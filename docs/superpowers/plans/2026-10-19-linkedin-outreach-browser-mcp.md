@@ -1129,9 +1129,22 @@ export const SELECTORS = {
 `tests/browser/adapter-writes.test.ts`:
 
 ```ts
-import { describe, expect, it } from 'vitest';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
 import { PlaywrightBrowser } from '../../src/browser/adapter.js';
 import type { SessionHandle } from '../../src/browser/session.js';
+
+const tempDirs: string[] = [];
+function tempDir(): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lmcp-'));
+  tempDirs.push(dir);
+  return dir;
+}
+afterEach(() => {
+  for (const dir of tempDirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
+});
 
 type Outcome = 'send' | 'pending-before' | 'connected-before' | 'no-confirmation';
 
@@ -1190,7 +1203,7 @@ describe('PlaywrightBrowser writes', () => {
 
   it('reports ambiguous when the click happens without readable confirmation', async () => {
     const { handle } = fakeSession('no-confirmation');
-    const browser = new PlaywrightBrowser(handle, 'screenshots');
+    const browser = new PlaywrightBrowser(handle, tempDir());
     await expect(browser.sendInvite('dana-reed', 'Hi Dana')).resolves.toEqual({ status: 'ambiguous' });
   });
 
