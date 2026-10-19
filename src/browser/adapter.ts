@@ -34,6 +34,7 @@ export class PlaywrightBrowser implements Browser {
   }
 
   private async navigate(url: string, step: string): Promise<string> {
+    await ensureSession(this.session);
     return withArtifacts(this.session.page, this.artifactsDir, step, () =>
       withRetry(async () => {
         await this.session.page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30_000 });
