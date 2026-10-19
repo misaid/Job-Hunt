@@ -407,10 +407,20 @@ export interface PageLike {
   content(): Promise<string>;
 }
 
-export async function captureArtifacts(page: PageLike, dir: string, step: string): Promise<string> {
-  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+export interface CaptureOptions {
+  /** Injected clock for deterministic artifact directory names in tests. */
+  now?: () => Date;
+}
+
+export async function captureArtifacts(page: PageLike, dir: string, step: string, opts: CaptureOptions = {}): Promise<string> {
+  const stamp = (opts.now ?? (() => new Date()))().toISOString().replace(/[:.]/g, '-');
   const target = path.join(dir, `${stamp}-${step}`);
-  fs.mkdirSync(target, { recursive: true, mode: 0o700 });
+  try {
+    fs.mkdirSync(target, { recursive: true, mode: 0o700 });
+  } catch {
+    // Diagnostics are best-effort: an unwritable artifact directory must not mask the original error.
+    return target;
+  }
   try {
     await page.screenshot({ path: path.join(target, 'page.png'), fullPage: true });
   } catch {
@@ -1146,7 +1156,7 @@ afterEach(() => {
   for (const dir of tempDirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
 });
 
-type Outcome = 'send' | 'pending-before' | 'connected-before' | 'no-confirmation';
+type Outcome = 'send' | 'pending-before' | 'connected-before' | 'no-confirmation' | 'no-composer';
 
 function fakeSession(outcome: Outcome) {
   const clicks: string[] = [];
@@ -1155,7 +1165,7 @@ function fakeSession(outcome: Outcome) {
     first: () => locator,
     click: async () => { clicks.push('click'); if (outcome === 'send') confirmed = true; },
     fill: async () => undefined,
-    waitFor: async () => { if (!confirmed && outcome === 'no-confirmation') throw new Error('timeout'); },
+    waitFor: async () => { if (outcome === 'no-composer' || (!confirmed && outcome === 'no-confirmation')) throw new Error('timeout'); },
     count: async () => (outcome === 'pending-before' || outcome === 'connected-before' ? 0 : 1),
     isVisible: async () => outcome !== 'pending-before' && outcome !== 'connected-before',
     getByText: () => locator,
@@ -1197,19 +1207,32 @@ describe('PlaywrightBrowser writes', () => {
 
   it('reports sent when the send click is confirmed', async () => {
     const { handle } = fakeSession('send');
-    const browser = new PlaywrightBrowser(handle, 'screenshots');
+    const browser = new PlaywrightBrowser(handle, tempDir());
     await expect(browser.sendInvite('dana-reed', 'Hi Dana')).resolves.toEqual({ status: 'sent' });
   });
 
+  it('sends without a note when none is given', async () => {
+    const { handle } = fakeSession('send');
+    const browser = new PlaywrightBrowser(handle, tempDir());
+    await expect(browser.sendInvite('dana-reed')).resolves.toEqual({ status: 'sent' });
+  });
+
   it('reports ambiguous when the click happens without readable confirmation', async () => {
-    const { handle } = fakeSession('no-confirmation');
+    const { handle, clicks } = fakeSession('no-confirmation');
     const browser = new PlaywrightBrowser(handle, tempDir());
     await expect(browser.sendInvite('dana-reed', 'Hi Dana')).resolves.toEqual({ status: 'ambiguous' });
+    expect(clicks.length).toBeGreaterThan(0);
+  });
+
+  it('raises a typed failure instead of ambiguous when the composer never opens', async () => {
+    const { handle } = fakeSession('no-composer');
+    const browser = new PlaywrightBrowser(handle, tempDir());
+    await expect(browser.sendMessage('dana-reed', 'Hello')).rejects.toMatchObject({ code: 'SELECTOR_FAILED' });
   });
 
   it('sends a message and reports sent', async () => {
     const { handle } = fakeSession('send');
-    const browser = new PlaywrightBrowser(handle, 'screenshots');
+    const browser = new PlaywrightBrowser(handle, tempDir());
     await expect(browser.sendMessage('dana-reed', 'Hello')).resolves.toEqual({ status: 'sent' });
   });
 });
@@ -1254,16 +1277,21 @@ import { SELECTORS } from './linkedin.js';
 
   async sendMessage(slug: string, text: string): Promise<MessageOutcome> {
     await this.navigate(LINKEDIN.profile(slug), 'message-precheck');
-    const sent = await withArtifacts(this.session.page, this.artifactsDir, 'message', async () => {
+
+    await withArtifacts(this.session.page, this.artifactsDir, 'message', async () => {
       await this.session.page.getByRole('button', { name: SELECTORS.messageButton }).first().click({ timeout: 10_000 });
       const editor = this.session.page.locator(SELECTORS.messageEditor).first();
       await editor.waitFor({ timeout: 15_000 });
       await editor.fill(text);
       await this.session.page.getByRole('button', { name: SELECTORS.sendButton }).first().click({ timeout: 10_000 });
+    });
+
+    const confirmed = await withArtifacts(this.session.page, this.artifactsDir, 'message-confirm', async () => {
       await this.session.page.getByText(text.slice(0, 40)).first().waitFor({ timeout: 15_000 });
       return true;
     }).catch(() => false);
-    return { status: sent ? 'sent' : 'ambiguous' };
+
+    return { status: confirmed ? 'sent' : 'ambiguous' };
   }
 ```
 

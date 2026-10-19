@@ -22,7 +22,12 @@ export async function captureArtifacts(
 ): Promise<string> {
   const stamp = (opts.now ?? defaultNow)().toISOString().replace(/[:.]/g, '-');
   const target = path.join(dir, `${stamp}-${step}`);
-  fs.mkdirSync(target, { recursive: true, mode: 0o700 });
+  try {
+    fs.mkdirSync(target, { recursive: true, mode: 0o700 });
+  } catch {
+    // Diagnostics are best-effort: an unwritable artifact directory must not mask the original error.
+    return target;
+  }
   try {
     await page.screenshot({ path: path.join(target, 'page.png'), fullPage: true });
   } catch {
