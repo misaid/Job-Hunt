@@ -1,7 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { AppError } from '../errors.js';
+import { APPROVAL_TTL_MS } from '../config.js';
 import type { StateFile, StateDoc } from './state.js';
 import type {
+  Approval,
+  ApprovalPayload,
   Campaign,
   CampaignStatus,
   Degree,
@@ -72,6 +75,13 @@ export interface SaveVariantInput {
   template: string;
 }
 
+export interface CreateApprovalInput {
+  kind: 'invite' | 'message';
+  payload: ApprovalPayload;
+  preview: string;
+  ttlMs?: number;
+}
+
 const NUMERIC_SETTING_KEYS = [
   'invitesPerDay', 'invitesPerWeek', 'messagesPerDay',
   'minDelayMs', 'maxDelayMs', 'noteMaxChars', 'messageMaxChars',
@@ -99,6 +109,36 @@ export class Store {
 
   private persist(): void {
     this.stateFile.persist();
+  }
+
+  persistNow(): void {
+    this.persist();
+  }
+
+  createApproval(input: CreateApprovalInput): Approval {
+    const created = this.clock();
+    const ttl = input.ttlMs ?? APPROVAL_TTL_MS;
+    const approval: Approval = {
+      id: `apr_${randomUUID()}`,
+      kind: input.kind,
+      payload: input.payload,
+      preview: input.preview,
+      createdAt: created.toISOString(),
+      expiresAt: new Date(created.getTime() + ttl).toISOString(),
+    };
+    this.raw().approvals.push(approval);
+    this.persist();
+    return approval;
+  }
+
+  getApproval(id: string): Approval {
+    const found = this.raw().approvals.find((a) => a.id === id);
+    if (!found) throw new AppError('NOT_FOUND', `No approval with id ${id}`, 'Call prepare_* again to get a fresh approval id.');
+    return found;
+  }
+
+  listApprovals(): Approval[] {
+    return [...this.raw().approvals];
   }
 
   createCampaign(input: CreateCampaignInput): Campaign {
