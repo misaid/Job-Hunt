@@ -8,3 +8,15 @@ export const LINKEDIN = {
     `&origin=FACETED_SEARCH${firstDegreeOnly ? '&network=%5B%22F%22%5D' : ''}`,
   invitationManager: 'https://www.linkedin.com/mynetwork/invitation-manager/',
 } as const;
+
+export const SELECTORS = {
+  connectButton: /connect/i,
+  pendingBadge: /pending/i,
+  addNoteButton: /add a note/i,
+  noteTextarea: 'textarea[name="message"], div[role="dialog"] textarea',
+  sendButton: /^send$/i,
+  messageButton: /^message$/i,
+  messageEditor: 'div[contenteditable="true"][role="textbox"], div.msg-form__contenteditable[contenteditable="true"]',
+  dialog: 'div[role="dialog"]',
+  toast: '[role="alert"], .artdeco-toast-item',
+} as const;
