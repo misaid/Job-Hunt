@@ -131,3 +131,11 @@ export interface RawProfile {
   relationship: Relationship;
   degree: Degree;
 }
+
+export interface InviteOutcome {
+  status: 'sent' | 'ambiguous' | 'already_pending' | 'already_connected';
+}
+
+export interface MessageOutcome {
+  status: 'sent' | 'ambiguous';
+}
