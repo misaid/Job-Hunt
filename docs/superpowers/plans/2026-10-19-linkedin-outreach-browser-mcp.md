@@ -963,7 +963,7 @@ describe('PlaywrightBrowser reads', () => {
     const browser = new PlaywrightBrowser(handle, 'screenshots');
     const people = await browser.searchPeople({ company: 'Acme Inc', limit: 10 });
     expect(people).toHaveLength(2);
-    expect(navigations[0]).toContain('keywords=Acme%20Inc');
+    expect(navigations.at(-1)).toContain('keywords=Acme%20Inc');
   });
 
   it('honours the limit and firstDegreeOnly filter', async () => {
@@ -971,7 +971,14 @@ describe('PlaywrightBrowser reads', () => {
     const browser = new PlaywrightBrowser(handle, 'screenshots');
     const people = await browser.searchPeople({ company: 'Acme', limit: 1, firstDegreeOnly: true });
     expect(people).toHaveLength(1);
-    expect(navigations[0]).toContain('network=%5B%22F%22%5D');
+    expect(navigations.at(-1)).toContain('network=%5B%22F%22%5D');
+  });
+
+  it('refuses to read with a dead session instead of returning empty results', async () => {
+    const { handle } = fakeSession(searchHtml);
+    (handle.context as unknown as { cookies: () => Promise<unknown[]> }).cookies = async () => [];
+    const browser = new PlaywrightBrowser(handle, 'screenshots');
+    await expect(browser.searchPeople({ company: 'Acme' })).rejects.toThrow(/session cookie/i);
   });
 
   it('reads a profile and maps relationship for the checked slug', async () => {
@@ -1036,6 +1043,7 @@ export class PlaywrightBrowser implements Browser {
   }
 
   private async navigate(url: string, step: string): Promise<string> {
+    await ensureSession(this.session);
     return withArtifacts(this.session.page, this.artifactsDir, step, () =>
       withRetry(async () => {
         await this.session.page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30_000 });
@@ -1078,7 +1086,7 @@ export class PlaywrightBrowser implements Browser {
 - [ ] **Step 4: Run the tests and typecheck**
 
 Run: `npx vitest run tests/browser/adapter-reads.test.ts && npm run typecheck`
-Expected: PASS (4 tests), typecheck clean.
+Expected: PASS (5 tests), typecheck clean.
 
 - [ ] **Step 5: Commit**
 
