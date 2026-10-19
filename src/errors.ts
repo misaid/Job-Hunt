@@ -1,0 +1,45 @@
+export type ErrorCode =
+  | 'SESSION_EXPIRED' | 'RATE_LIMITED' | 'APPROVAL_EXPIRED' | 'APPROVAL_USED'
+  | 'ALREADY_PENDING' | 'ALREADY_CONNECTED' | 'NOT_CONNECTED' | 'DUPLICATE_MESSAGE'
+  | 'SELECTOR_FAILED' | 'AMBIGUOUS_WRITE' | 'NOT_FOUND' | 'INVALID_INPUT';
+
+export interface ToolError {
+  code: ErrorCode;
+  message: string;
+  remedy: string;
+}
+
+export type ToolResult<T> = { ok: true; data: T } | { ok: false; error: ToolError };
+
+export class AppError extends Error {
+  readonly code: ErrorCode;
+  readonly remedy: string;
+  readonly details: Record<string, unknown>;
+
+  constructor(code: ErrorCode, message: string, remedy: string, details: Record<string, unknown> = {}) {
+    super(message);
+    this.name = 'AppError';
+    this.code = code;
+    this.remedy = remedy;
+    this.details = details;
+  }
+}
+
+export function ok<T>(data: T): ToolResult<T> {
+  return { ok: true, data };
+}
+
+export function toToolResult(err: unknown): ToolResult<never> {
+  if (err instanceof AppError) {
+    return { ok: false, error: { code: err.code, message: err.message, remedy: err.remedy } };
+  }
+  const message = err instanceof Error ? err.message : String(err);
+  return {
+    ok: false,
+    error: {
+      code: 'INVALID_INPUT',
+      message,
+      remedy: 'Report this as a bug if it repeats; no LinkedIn action was taken.',
+    },
+  };
+}

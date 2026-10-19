@@ -1,0 +1,40 @@
+import os from 'node:os';
+import path from 'node:path';
+import type { Settings } from './types.js';
+
+export const DEFAULT_SETTINGS: Settings = {
+  invitesPerDay: 10,
+  invitesPerWeek: 40,
+  messagesPerDay: 25,
+  minDelayMs: 3000,
+  maxDelayMs: 9000,
+  noteMaxChars: 300,
+  messageMaxChars: 1900,
+};
+
+export const APPROVAL_TTL_MS = 15 * 60 * 1000;
+export const DAY_MS = 24 * 60 * 60 * 1000;
+export const WEEK_MS = 7 * DAY_MS;
+export const DEFAULT_LOGIN_TIMEOUT_MS = 5 * 60 * 1000;
+
+export interface Config {
+  dataDir: string;
+  statePath: string;
+  artifactsDir: string;
+  profileDir: string;
+  loginTimeoutMs: number;
+}
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
+  const override = env.LINKEDIN_MCP_DATA_DIR?.trim();
+  const dataDir = override && override.length > 0
+    ? override
+    : path.join(os.homedir(), '.local', 'share', 'linkedin-mcp');
+  return {
+    dataDir,
+    statePath: path.join(dataDir, 'state.json'),
+    artifactsDir: path.join(dataDir, 'screenshots'),
+    profileDir: path.join(dataDir, 'profile'),
+    loginTimeoutMs: DEFAULT_LOGIN_TIMEOUT_MS,
+  };
+}
