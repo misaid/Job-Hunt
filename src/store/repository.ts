@@ -11,8 +11,11 @@ import type {
   RawPerson,
   Relationship,
   ScoreBreakdown,
+  Settings,
   Target,
   TargetStatus,
+  Variant,
+  VariantStage,
 } from '../types.js';
 
 export interface CreateCampaignInput {
@@ -61,6 +64,20 @@ export interface ListTargetsFilter {
   minScore?: number;
   limit?: number;
 }
+
+export interface SaveVariantInput {
+  id?: string;
+  name: string;
+  stage: VariantStage;
+  template: string;
+}
+
+const NUMERIC_SETTING_KEYS = [
+  'invitesPerDay', 'invitesPerWeek', 'messagesPerDay',
+  'minDelayMs', 'maxDelayMs', 'noteMaxChars', 'messageMaxChars',
+] as const satisfies readonly (keyof Settings)[];
+
+const MIN_ONE_SETTING_KEYS: ReadonlySet<keyof Settings> = new Set(['noteMaxChars', 'messageMaxChars']);
 
 export interface TargetRow {
   target: Target;
@@ -235,6 +252,63 @@ export class Store {
     target.updatedAt = this.clock().toISOString();
     this.persist();
     return target;
+  }
+
+  listVariants(): Variant[] {
+    return [...this.raw().variants];
+  }
+
+  saveVariant(input: SaveVariantInput): Variant {
+    const name = input.name?.trim();
+    if (!name) throw new AppError('INVALID_INPUT', 'variant name is required', 'Give the variant a short label.');
+    if (input.id !== undefined) {
+      const existing = this.raw().variants.find((v) => v.id === input.id);
+      if (!existing) throw new AppError('NOT_FOUND', `No variant with id ${input.id}`, 'Call list_variants for valid ids.');
+      existing.name = name;
+      existing.stage = input.stage;
+      existing.template = input.template ?? '';
+      this.persist();
+      return existing;
+    }
+    const variant: Variant = {
+      id: `var_${randomUUID()}`,
+      name,
+      stage: input.stage,
+      template: input.template ?? '',
+    };
+    this.raw().variants.push(variant);
+    this.persist();
+    return variant;
+  }
+
+  getSettings(): Settings {
+    return { ...this.raw().settings };
+  }
+
+  updateSettings(patch: Partial<Settings>): Settings {
+    const next: Settings = { ...this.raw().settings };
+    for (const key of NUMERIC_SETTING_KEYS) {
+      const value = patch[key];
+      if (value === undefined) continue;
+      if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+        throw new AppError('INVALID_INPUT', `${key} must be a non-negative number`, 'Pass a number of 0 or greater.');
+      }
+      if (MIN_ONE_SETTING_KEYS.has(key) && value < 1) {
+        throw new AppError('INVALID_INPUT', `${key} must be at least 1`, 'Pass a number of 1 or greater.');
+      }
+      next[key] = value;
+    }
+    if (next.minDelayMs > next.maxDelayMs) {
+      throw new AppError(
+        'INVALID_INPUT',
+        'minDelayMs must not exceed maxDelayMs',
+        'Keep the minimum delay at or below the maximum.',
+        { minDelayMs: next.minDelayMs, maxDelayMs: next.maxDelayMs },
+      );
+    }
+    this.raw().settings = next;
+    this.persist();
+    return { ...next };
   }
 
   appendInteraction(input: AppendInteractionInput): Interaction {
