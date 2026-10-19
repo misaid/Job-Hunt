@@ -111,6 +111,7 @@ export default defineConfig({
 node_modules/
 dist/
 *.log
+.superpowers/
 ```
 
 Run: `npm install`
@@ -1312,25 +1313,26 @@ const NUMERIC_SETTING_KEYS = [
   }
 
   updateSettings(patch: Partial<Settings>): Settings {
-    const settings = this.raw().settings;
+    const next: Settings = { ...this.raw().settings };
     for (const key of NUMERIC_SETTING_KEYS) {
       const value = patch[key];
       if (value === undefined) continue;
       if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
         throw new AppError('INVALID_INPUT', `${key} must be a non-negative number`, 'Pass a number of 0 or greater.');
       }
-      settings[key] = value;
+      next[key] = value;
     }
-    if (settings.minDelayMs > settings.maxDelayMs) {
+    if (next.minDelayMs > next.maxDelayMs) {
       throw new AppError(
         'INVALID_INPUT',
         'minDelayMs must not exceed maxDelayMs',
         'Keep the minimum delay at or below the maximum.',
-        { minDelayMs: settings.minDelayMs, maxDelayMs: settings.maxDelayMs },
+        { minDelayMs: next.minDelayMs, maxDelayMs: next.maxDelayMs },
       );
     }
+    this.raw().settings = next;
     this.persist();
-    return { ...settings };
+    return { ...next };
   }
 ```
 
@@ -1401,8 +1403,9 @@ describe('rankPerson', () => {
   it('classifies recruiters and caps the mutual bonus at 10', () => {
     const score = rankPerson({ headline: 'Technical Recruiter at Acme', roleTitle: 'Staff Engineer', degree: null, mutualConnections: 99 });
     expect(score.personaKind).toBe('recruiter');
+    expect(score.persona).toBe(20);
     expect(score.mutualBonus).toBe(10);
-    expect(score.total).toBe(70);
+    expect(score.total).toBe(30);
   });
 
   it('applies the unknown-title penalty for blank or private headlines', () => {
@@ -1415,7 +1418,7 @@ describe('rankPerson', () => {
   });
 
   it('gives partial credit for a shared function word and clamps to 0..100', () => {
-    const partial = rankPerson({ headline: 'Engineer at Globex', roleTitle: 'Data Scientist', degree: 2 });
+    const partial = rankPerson({ headline: 'Architect at Globex', roleTitle: 'Solutions Architect', degree: 2 });
     expect(partial.functionRelevance).toBe(25);
     const clamped = rankPerson({ headline: 'Director of Engineering', roleTitle: 'Engineer', degree: 1, mutualConnections: 99 });
     expect(clamped.total).toBeLessThanOrEqual(100);

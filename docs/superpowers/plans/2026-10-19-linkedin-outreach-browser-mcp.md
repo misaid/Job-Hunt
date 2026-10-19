@@ -1479,10 +1479,10 @@ const raw = (slug: string, headline: string, degree: 1 | 2 | 3): RawPerson => ({
 
 beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lmcp-'));
-  people = [raw('dana', 'Staff Engineer at Acme', 2), raw('sam', 'Technical Recruiter at Acme', 3)];
+  people = [raw('dana', 'Staff Engineer at Acme', 2), raw('sam', 'Technical Recruiter at Acme', 2)];
   profiles = {
     dana: { profileSlug: 'dana', name: 'dana', headline: 'Staff Engineer at Acme', company: 'Acme', relationship: 'connected', degree: 1 },
-    sam: { profileSlug: 'sam', name: 'sam', headline: 'Technical Recruiter at Acme', company: 'Acme', relationship: 'none', degree: 3 },
+    sam: { profileSlug: 'sam', name: 'sam', headline: 'Technical Recruiter at Acme', company: 'Acme', relationship: 'none', degree: 2 },
   };
   const store = new Store({ stateFile: new StateFile(path.join(dir, 'state.json')), now: () => new Date('2026-10-19T12:00:00Z') });
   deps = {
@@ -2236,7 +2236,8 @@ async function main(): Promise<void> {
     process.exitCode = 1;
     return;
   }
-  const company = process.argv[process.argv.indexOf('--company') + 1];
+  const flagIndex = process.argv.indexOf('--company');
+  const company = flagIndex === -1 ? undefined : process.argv[flagIndex + 1];
   if (!company || company.startsWith('--')) {
     console.error('usage: LINKEDIN_SMOKE=1 npm run smoke -- --company "Acme"');
     process.exitCode = 1;
