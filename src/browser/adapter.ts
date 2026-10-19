@@ -1,6 +1,6 @@
 import type { Degree, InviteOutcome, MessageOutcome, RawPerson, RawProfile, Relationship, SessionInfo } from '../types.js';
 import { ensureSession, type SessionHandle } from './session.js';
-import { LINKEDIN } from './linkedin.js';
+import { LINKEDIN, SELECTORS } from './linkedin.js';
 import { withArtifacts } from './artifacts.js';
 import { withRetry } from './retry.js';
 import { parseProfileHtml, parseSearchHtml } from './parsers.js';
@@ -68,7 +68,44 @@ export class PlaywrightBrowser implements Browser {
     return results;
   }
 
-  // sendInvite / sendMessage are added in Task 5.
-  sendInvite(): Promise<InviteOutcome> { throw new Error('not implemented'); }
-  sendMessage(): Promise<MessageOutcome> { throw new Error('not implemented'); }
+  async sendInvite(slug: string, note?: string): Promise<InviteOutcome> {
+    await this.navigate(LINKEDIN.profile(slug), 'invite-precheck');
+    const html = await this.session.page.content();
+    const { relationship } = parseProfileHtml(html, slug);
+    if (relationship === 'connected') return { status: 'already_connected' };
+    if (relationship === 'pending') return { status: 'already_pending' };
+
+    await withArtifacts(this.session.page, this.artifactsDir, 'invite', async () => {
+      const connect = this.session.page.getByRole('button', { name: SELECTORS.connectButton }).first();
+      await connect.click({ timeout: 10_000 });
+      if (note && note.trim().length > 0) {
+        const addNote = this.session.page.getByRole('button', { name: SELECTORS.addNoteButton }).first();
+        if (await addNote.isVisible().catch(() => false)) await addNote.click({ timeout: 5_000 });
+        const textarea = this.session.page.locator(SELECTORS.noteTextarea).first();
+        await textarea.fill(note);
+      }
+      await this.session.page.getByRole('button', { name: SELECTORS.sendButton }).first().click({ timeout: 10_000 });
+    });
+
+    const confirmed = await withArtifacts(this.session.page, this.artifactsDir, 'invite-confirm', async () => {
+      await this.session.page.getByText(SELECTORS.pendingBadge).first().waitFor({ timeout: 10_000 });
+      return true;
+    }).catch(() => false);
+
+    return { status: confirmed ? 'sent' : 'ambiguous' };
+  }
+
+  async sendMessage(slug: string, text: string): Promise<MessageOutcome> {
+    await this.navigate(LINKEDIN.profile(slug), 'message-precheck');
+    const sent = await withArtifacts(this.session.page, this.artifactsDir, 'message', async () => {
+      await this.session.page.getByRole('button', { name: SELECTORS.messageButton }).first().click({ timeout: 10_000 });
+      const editor = this.session.page.locator(SELECTORS.messageEditor).first();
+      await editor.waitFor({ timeout: 15_000 });
+      await editor.fill(text);
+      await this.session.page.getByRole('button', { name: SELECTORS.sendButton }).first().click({ timeout: 10_000 });
+      await this.session.page.getByText(text.slice(0, 40)).first().waitFor({ timeout: 15_000 });
+      return true;
+    }).catch(() => false);
+    return { status: sent ? 'sent' : 'ambiguous' };
+  }
 }
