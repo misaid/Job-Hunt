@@ -56,4 +56,11 @@ describe('parseProfileHtml', () => {
     expect(profile.relationship).toBe('none');
     expect(profile.name).toBe('ghost-user');
   });
+
+  it('never infers a degree from text inside embedded data', () => {
+    const html = '<html><body><code>{"headline":"1st Engineer at Acme"}</code><span>Dana Reed</span></body></html>';
+    const profile = parseProfileHtml(html, 'dana-reed');
+    expect(profile.degree).toBeNull();
+    expect(profile.relationship).not.toBe('connected');
+  });
 });

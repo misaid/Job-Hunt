@@ -101,7 +101,10 @@ export function parseProfileHtml(html: string, slug: string): RawProfile {
     });
   }
   const base = people[0];
-  const text = html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+  const text = html
+    .replace(/<(code|script)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ');
   const mutual = text.match(/(\d+)\s+mutual connections?/i);
   const degree = base?.degree ?? normalizeDegree(text.match(/\b([123])(?:st|nd|rd)\b/)?.[1]);
   const relationship = degree === 1 ? 'connected' : relationshipFromText(text);

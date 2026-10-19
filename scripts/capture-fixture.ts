@@ -18,9 +18,11 @@ async function main(): Promise<void> {
     const url = kind === 'search' ? LINKEDIN.searchPeople(argument, false) : LINKEDIN.profile(argument);
     await handle.page.goto(url, { waitUntil: 'domcontentloaded' });
     await handle.page.waitForTimeout(4000);
-    const out = path.join('tests', 'fixtures', `${kind}-captured.html`);
+    const out = path.join('tests', 'fixtures', 'raw', `${kind}-captured.html`);
+    fs.mkdirSync(path.dirname(out), { recursive: true });
     fs.writeFileSync(out, await handle.page.content());
-    console.log(`Saved ${out}. Review it and remove any names, photos, or identifiers you do not want committed.`);
+    console.log(`Saved ${out} (tests/fixtures/raw/ is gitignored because it holds real profile data).`);
+    console.log(`Sanitize a copy by hand, then commit it as tests/fixtures/${kind}.html instead.`);
   } finally {
     await handle.close();
   }
