@@ -3,4 +3,3 @@ dist/
 *.log
 .superpowers/
 tests/fixtures/raw/
-screenshots/
