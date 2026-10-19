@@ -33,7 +33,7 @@ describe('PlaywrightBrowser reads', () => {
     const browser = new PlaywrightBrowser(handle, 'screenshots');
     const people = await browser.searchPeople({ company: 'Acme Inc', limit: 10 });
     expect(people).toHaveLength(2);
-    expect(navigations[0]).toContain('keywords=Acme%20Inc');
+    expect(navigations.at(-1)).toContain('keywords=Acme%20Inc');
   });
 
   it('honours the limit and firstDegreeOnly filter', async () => {
@@ -41,7 +41,7 @@ describe('PlaywrightBrowser reads', () => {
     const browser = new PlaywrightBrowser(handle, 'screenshots');
     const people = await browser.searchPeople({ company: 'Acme', limit: 1, firstDegreeOnly: true });
     expect(people).toHaveLength(1);
-    expect(navigations[0]).toContain('network=%5B%22F%22%5D');
+    expect(navigations.at(-1)).toContain('network=%5B%22F%22%5D');
   });
 
   it('reads a profile and maps relationship for the checked slug', async () => {
@@ -58,5 +58,12 @@ describe('PlaywrightBrowser reads', () => {
     expect(await browser.checkRelationship([])).toEqual([]);
     const [state] = await browser.checkRelationship(['dana-reed']);
     expect(state).toMatchObject({ slug: 'dana-reed', relationship: 'connected', degree: 1 });
+  });
+
+  it('refuses to read with a dead session instead of returning empty results', async () => {
+    const { handle } = fakeSession(searchHtml);
+    (handle.context as unknown as { cookies: () => Promise<unknown[]> }).cookies = async () => [];
+    const browser = new PlaywrightBrowser(handle, 'screenshots');
+    await expect(browser.searchPeople({ company: 'Acme' })).rejects.toThrow(/session cookie/i);
   });
 });
