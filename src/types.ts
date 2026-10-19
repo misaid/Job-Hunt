@@ -1,0 +1,133 @@
+export type CampaignStatus = 'active' | 'paused' | 'closed';
+export type Relationship = 'none' | 'pending' | 'connected';
+export type Degree = 1 | 2 | 3 | null;
+export type TargetStatus =
+  | 'new' | 'requested' | 'connected' | 'messaged' | 'replied' | 'skipped' | 'unknown';
+export type InteractionType =
+  | 'search' | 'invite_prepared' | 'invite_sent' | 'accept_detected'
+  | 'message_prepared' | 'message_sent' | 'reply_logged' | 'note';
+export type PersonaKind = 'hiring_manager' | 'recruiter' | 'peer' | 'other';
+export type VariantStage = 'connection_note' | 'first_message' | 'follow_up';
+
+export interface Campaign {
+  id: string;
+  company: string;
+  companyUrl?: string;
+  roleTitle: string;
+  jobUrl?: string;
+  jobDescription: string;
+  appliedAt?: string;
+  status: CampaignStatus;
+  createdAt: string;
+}
+
+export interface Person {
+  id: string;
+  profileSlug: string;
+  name: string;
+  headline: string;
+  location?: string;
+  company: string;
+  profileUrl: string;
+  degree: Degree;
+  relationship: Relationship;
+  mutualConnections?: number;
+  discoveredAt: string;
+  lastSeenAt: string;
+  notes?: string;
+}
+
+export interface ScoreBreakdown {
+  functionRelevance: number;
+  persona: number;
+  personaKind: PersonaKind;
+  degreeBonus: number;
+  mutualBonus: number;
+  unknownTitlePenalty: number;
+  total: number;
+}
+
+export interface Target {
+  campaignId: string;
+  personId: string;
+  score: number;
+  scoreBreakdown: ScoreBreakdown;
+  status: TargetStatus;
+  variant?: string;
+  updatedAt: string;
+}
+
+export interface Interaction {
+  id: string;
+  type: InteractionType;
+  campaignId?: string;
+  personId?: string;
+  variant?: string;
+  text?: string;
+  approvalId?: string;
+  at: string;
+  outcome: 'ok' | 'error';
+  error?: string;
+}
+
+export interface ApprovalPayload {
+  personId: string;
+  profileSlug: string;
+  campaignId?: string;
+  note?: string;
+  text?: string;
+}
+
+export interface Approval {
+  id: string;
+  kind: 'invite' | 'message';
+  payload: ApprovalPayload;
+  preview: string;
+  createdAt: string;
+  expiresAt: string;
+  usedAt?: string;
+}
+
+export interface Variant {
+  id: string;
+  name: string;
+  stage: VariantStage;
+  template: string;
+}
+
+export interface Settings {
+  invitesPerDay: number;
+  invitesPerWeek: number;
+  messagesPerDay: number;
+  minDelayMs: number;
+  maxDelayMs: number;
+  noteMaxChars: number;
+  messageMaxChars: number;
+}
+
+export interface SessionInfo {
+  valid: boolean;
+  accountName?: string;
+  capturedAt?: string;
+}
+
+export interface RawPerson {
+  profileSlug: string;
+  name: string;
+  headline: string;
+  location?: string;
+  company: string;
+  profileUrl: string;
+  degree: Degree;
+}
+
+export interface RawProfile {
+  profileSlug: string;
+  name: string;
+  headline: string;
+  location?: string;
+  company: string;
+  mutualConnections?: number;
+  relationship: Relationship;
+  degree: Degree;
+}
