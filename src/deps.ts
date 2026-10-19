@@ -1,0 +1,36 @@
+import { loadConfig, type Config } from './config.js';
+import { StateFile } from './store/state.js';
+import { Store } from './store/repository.js';
+import { launchSession, type SessionHandle } from './browser/session.js';
+import { PlaywrightBrowser, type Browser } from './browser/adapter.js';
+
+export interface Deps {
+  store: Store;
+  browser: Browser;
+  config: Config;
+  now: () => Date;
+  sleep: (ms: number) => Promise<void>;
+  random: () => number;
+}
+
+export interface BuiltDeps extends Deps {
+  session: SessionHandle;
+}
+
+export async function buildDeps(config: Config = loadConfig()): Promise<BuiltDeps> {
+  const session = await launchSession(config.profileDir, true);
+  const store = new Store({ stateFile: new StateFile(config.statePath), now: () => new Date() });
+  return {
+    store,
+    browser: new PlaywrightBrowser(session, config.artifactsDir),
+    config,
+    now: () => new Date(),
+    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    random: Math.random,
+    session,
+  };
+}
+
+export async function closeDeps(deps: BuiltDeps): Promise<void> {
+  await deps.session.close();
+}
