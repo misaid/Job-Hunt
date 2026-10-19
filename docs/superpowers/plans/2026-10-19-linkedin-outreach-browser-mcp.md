@@ -700,6 +700,13 @@ describe('parseProfileHtml', () => {
     expect(profile.relationship).toBe('none');
     expect(profile.name).toBe('ghost-user');
   });
+
+  it('never infers a degree from text inside embedded data', () => {
+    const html = '<html><body><code>{"headline":"1st Engineer at Acme"}</code><span>Dana Reed</span></body></html>';
+    const profile = parseProfileHtml(html, 'dana-reed');
+    expect(profile.degree).toBeNull();
+    expect(profile.relationship).not.toBe('connected');
+  });
 });
 ```
 
@@ -814,7 +821,10 @@ export function parseProfileHtml(html: string, slug: string): RawProfile {
     });
   }
   const base = people[0];
-  const text = html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+  const text = html
+    .replace(/<(code|script)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ');
   const mutual = text.match(/(\d+)\s+mutual connections?/i);
   const degree = base?.degree ?? normalizeDegree(text.match(/\b([123])(?:st|nd|rd)\b/)?.[1]);
   const relationship = degree === 1 ? 'connected' : relationshipFromText(text);
@@ -854,9 +864,11 @@ async function main(): Promise<void> {
     const url = kind === 'search' ? LINKEDIN.searchPeople(argument, false) : LINKEDIN.profile(argument);
     await handle.page.goto(url, { waitUntil: 'domcontentloaded' });
     await handle.page.waitForTimeout(4000);
-    const out = path.join('tests', 'fixtures', `${kind}-captured.html`);
+    const out = path.join('tests', 'fixtures', 'raw', `${kind}-captured.html`);
+    fs.mkdirSync(path.dirname(out), { recursive: true });
     fs.writeFileSync(out, await handle.page.content());
-    console.log(`Saved ${out}. Review it and remove any names, photos, or identifiers you do not want committed.`);
+    console.log(`Saved ${out}. This directory is gitignored because it holds real profile data.`);
+    console.log(`Sanitize a copy by hand, then save it as tests/fixtures/${kind}.html and commit only that file.`);
   } finally {
     await handle.close();
   }
