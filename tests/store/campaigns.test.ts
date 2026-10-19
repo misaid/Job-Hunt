@@ -1,0 +1,45 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { StateFile } from '../../src/store/state.js';
+import { Store } from '../../src/store/repository.js';
+
+let dir: string;
+let store: Store;
+const NOW = new Date('2026-10-19T12:00:00.000Z');
+
+beforeEach(() => {
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lmcp-'));
+  store = new Store({ stateFile: new StateFile(path.join(dir, 'state.json')), now: () => NOW });
+});
+afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+describe('Store campaigns', () => {
+  it('creates an active campaign with an id and timestamp, persisted to disk', () => {
+    const campaign = store.createCampaign({
+      company: 'Acme', roleTitle: 'Staff Engineer', jobDescription: 'Build things.',
+    });
+    expect(campaign.id.startsWith('cmp_')).toBe(true);
+    expect(campaign.status).toBe('active');
+    expect(campaign.createdAt).toBe(NOW.toISOString());
+    expect(new StateFile(path.join(dir, 'state.json')).doc().campaigns).toHaveLength(1);
+  });
+
+  it('rejects an empty company or role title', () => {
+    expect(() => store.createCampaign({ company: ' ', roleTitle: 'x', jobDescription: 'y' }))
+      .toThrowError(/company is required/);
+    expect(() => store.createCampaign({ company: 'Acme', roleTitle: '', jobDescription: 'y' }))
+      .toThrowError(/role title is required/);
+  });
+
+  it('gets, lists, and updates campaigns, throwing NOT_FOUND for unknown ids', () => {
+    const a = store.createCampaign({ company: 'Acme', roleTitle: 'SWE', jobDescription: 'a' });
+    store.createCampaign({ company: 'Globex', roleTitle: 'SRE', jobDescription: 'b' });
+    expect(store.listCampaigns()).toHaveLength(2);
+    expect(store.getCampaign(a.id).company).toBe('Acme');
+    const paused = store.updateCampaign(a.id, { status: 'paused' });
+    expect(paused.status).toBe('paused');
+    expect(() => store.getCampaign('cmp_missing')).toThrowError(/No campaign/);
+  });
+});
