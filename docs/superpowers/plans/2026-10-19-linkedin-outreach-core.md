@@ -1536,7 +1536,7 @@ git commit -m "feat: add deterministic person ranking with score breakdown"
 
 **Interfaces:**
 - Consumes: `Store`, `Approval`, `ApprovalPayload`, `APPROVAL_TTL_MS`, `AppError`.
-- Produces: `Store.createApproval(input: CreateApprovalInput): Approval`, `getApproval(id): Approval`, `listApprovals(): Approval[]`, `prepareApproval(store, input: PrepareApprovalInput, now: Date): Approval`, `consumeApproval(store, id: string, now: Date): Approval`, `describeApproval(approval): string`.
+- Produces: `Store.createApproval(input: CreateApprovalInput): Approval`, `getApproval(id): Approval`, `listApprovals(): Approval[]`, `prepareApproval(store, input: PrepareApprovalInput, now: Date): Approval`, `consumeApproval(store, id: string, now: Date): Approval`.
 
 - [ ] **Step 1: Write the failing tests**
 
