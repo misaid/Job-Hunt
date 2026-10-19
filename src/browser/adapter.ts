@@ -97,15 +97,20 @@ export class PlaywrightBrowser implements Browser {
 
   async sendMessage(slug: string, text: string): Promise<MessageOutcome> {
     await this.navigate(LINKEDIN.profile(slug), 'message-precheck');
-    const sent = await withArtifacts(this.session.page, this.artifactsDir, 'message', async () => {
+
+    await withArtifacts(this.session.page, this.artifactsDir, 'message', async () => {
       await this.session.page.getByRole('button', { name: SELECTORS.messageButton }).first().click({ timeout: 10_000 });
       const editor = this.session.page.locator(SELECTORS.messageEditor).first();
       await editor.waitFor({ timeout: 15_000 });
       await editor.fill(text);
       await this.session.page.getByRole('button', { name: SELECTORS.sendButton }).first().click({ timeout: 10_000 });
+    });
+
+    const confirmed = await withArtifacts(this.session.page, this.artifactsDir, 'message-confirm', async () => {
       await this.session.page.getByText(text.slice(0, 40)).first().waitFor({ timeout: 15_000 });
       return true;
     }).catch(() => false);
-    return { status: sent ? 'sent' : 'ambiguous' };
+
+    return { status: confirmed ? 'sent' : 'ambiguous' };
   }
 }

@@ -15,7 +15,7 @@ afterEach(() => {
   for (const dir of tempDirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
 });
 
-type Outcome = 'send' | 'pending-before' | 'connected-before' | 'no-confirmation';
+type Outcome = 'send' | 'pending-before' | 'connected-before' | 'no-confirmation' | 'no-composer';
 
 function fakeSession(outcome: Outcome) {
   const clicks: string[] = [];
@@ -24,7 +24,7 @@ function fakeSession(outcome: Outcome) {
     first: () => locator,
     click: async () => { clicks.push('click'); if (outcome === 'send') confirmed = true; },
     fill: async () => undefined,
-    waitFor: async () => { if (!confirmed && outcome === 'no-confirmation') throw new Error('timeout'); },
+    waitFor: async () => { if (outcome === 'no-composer' || (!confirmed && outcome === 'no-confirmation')) throw new Error('timeout'); },
     count: async () => (outcome === 'pending-before' || outcome === 'connected-before' ? 0 : 1),
     isVisible: async () => outcome !== 'pending-before' && outcome !== 'connected-before',
     getByText: () => locator,
@@ -71,9 +71,22 @@ describe('PlaywrightBrowser writes', () => {
   });
 
   it('reports ambiguous when the click happens without readable confirmation', async () => {
-    const { handle } = fakeSession('no-confirmation');
+    const { handle, clicks } = fakeSession('no-confirmation');
     const browser = new PlaywrightBrowser(handle, tempDir());
     await expect(browser.sendInvite('dana-reed', 'Hi Dana')).resolves.toEqual({ status: 'ambiguous' });
+    expect(clicks.length).toBeGreaterThan(0);
+  });
+
+  it('sends without a note when none is given', async () => {
+    const { handle } = fakeSession('send');
+    const browser = new PlaywrightBrowser(handle, tempDir());
+    await expect(browser.sendInvite('dana-reed')).resolves.toEqual({ status: 'sent' });
+  });
+
+  it('raises a typed failure instead of ambiguous when the composer never opens', async () => {
+    const { handle } = fakeSession('no-composer');
+    const browser = new PlaywrightBrowser(handle, tempDir());
+    await expect(browser.sendMessage('dana-reed', 'Hello')).rejects.toMatchObject({ code: 'SELECTOR_FAILED' });
   });
 
   it('sends a message and reports sent', async () => {
