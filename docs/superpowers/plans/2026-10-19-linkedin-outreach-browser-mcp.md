@@ -495,6 +495,114 @@ git commit -m "feat: capture failure artifacts and retry only transient browser 
 
 ---
 
+### Task 2b: Append-only action log
+
+**Files:**
+- Create: `src/tools/log.ts`
+- Test: `tests/tools/log.test.ts`
+
+**Interfaces:**
+- Consumes: `Config` (type-only).
+- Produces: `interface ActionLogEntry { at: string; tool: string; outcome: 'ok' | 'error'; code?: string; personId?: string; campaignId?: string; approvalId?: string; detail?: string }`, `actionLogPath(config: Config): string`, `appendActionLog(file: string, entry: ActionLogEntry): void`, `readActionLog(file: string): ActionLogEntry[]`.
+
+The spec's storage layout promises a `logs/` directory that survives independently of `state.json`. `state.json` already records every action as an interaction, but it is rewritten wholesale on each persist; this JSONL file is the durable, greppable record a human can read after an ambiguous write. Task 7 appends one line per attempted write.
+
+- [ ] **Step 1: Write the failing tests**
+
+`tests/tools/log.test.ts`:
+
+```ts
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { actionLogPath, appendActionLog, readActionLog } from '../../src/tools/log.js';
+
+let dir: string;
+let file: string;
+beforeEach(() => {
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lmcp-'));
+  file = path.join(dir, 'logs', 'actions.jsonl');
+});
+afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+describe('action log', () => {
+  it('derives the log path from the config data dir', () => {
+    expect(actionLogPath({ dataDir: dir } as never)).toBe(path.join(dir, 'logs', 'actions.jsonl'));
+  });
+
+  it('creates the logs directory and appends one JSON object per line, private to the user', () => {
+    appendActionLog(file, { at: '2026-10-19T12:00:00.000Z', tool: 'send_connection_request', outcome: 'ok', personId: 'per_1' });
+    appendActionLog(file, { at: '2026-10-19T12:01:00.000Z', tool: 'send_message', outcome: 'error', code: 'AMBIGUOUS_WRITE' });
+    expect(fs.statSync(file).mode & 0o777).toBe(0o600);
+    const entries = readActionLog(file);
+    expect(entries).toHaveLength(2);
+    expect(entries[0]?.tool).toBe('send_connection_request');
+    expect(entries[1]?.code).toBe('AMBIGUOUS_WRITE');
+  });
+
+  it('returns an empty list when nothing has been logged yet', () => {
+    expect(readActionLog(file)).toEqual([]);
+  });
+});
+```
+
+- [ ] **Step 2: Run the tests to verify they fail**
+
+Run: `npx vitest run tests/tools/log.test.ts`
+Expected: FAIL — cannot resolve `../../src/tools/log.js`.
+
+- [ ] **Step 3: Implement `src/tools/log.ts`**
+
+```ts
+import fs from 'node:fs';
+import path from 'node:path';
+import type { Config } from '../config.js';
+
+export interface ActionLogEntry {
+  at: string;
+  tool: string;
+  outcome: 'ok' | 'error';
+  code?: string;
+  personId?: string;
+  campaignId?: string;
+  approvalId?: string;
+  detail?: string;
+}
+
+export function actionLogPath(config: Config): string {
+  return path.join(config.dataDir, 'logs', 'actions.jsonl');
+}
+
+export function appendActionLog(file: string, entry: ActionLogEntry): void {
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  fs.appendFileSync(file, `${JSON.stringify(entry)}\n`, { mode: 0o600 });
+}
+
+export function readActionLog(file: string): ActionLogEntry[] {
+  if (!fs.existsSync(file)) return [];
+  return fs
+    .readFileSync(file, 'utf8')
+    .split('\n')
+    .filter((line) => line.trim().length > 0)
+    .map((line) => JSON.parse(line) as ActionLogEntry);
+}
+```
+
+- [ ] **Step 4: Run the tests to verify they pass**
+
+Run: `npx vitest run tests/tools/log.test.ts`
+Expected: PASS (3 tests).
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add src/tools/log.ts tests/tools/log.test.ts
+git commit -m "feat: append an inspectable JSONL action log for each write"
+```
+
+---
+
 ### Task 3: Pure HTML parsers
 
 **Files:**
@@ -1711,6 +1819,7 @@ import { StateFile } from '../../src/store/state.js';
 import { Store } from '../../src/store/repository.js';
 import type { Deps } from '../../src/deps.js';
 import { prepareConnectionRequest, prepareMessage, sendConnectionRequest, sendMessage } from '../../src/tools/actions.js';
+import { actionLogPath, readActionLog } from '../../src/tools/log.js';
 
 let dir: string;
 let deps: Deps;
@@ -1727,7 +1836,7 @@ beforeEach(() => {
       sendInvite: async (slug: string, note?: string) => { sent.push(`invite:${slug}:${note ?? ''}`); return { status: 'sent' }; },
       sendMessage: async (slug: string, text: string) => { sent.push(`message:${slug}:${text}`); return { status: 'sent' }; },
     } as never,
-    config: {} as never,
+    config: { dataDir: dir } as never,
     now: () => new Date('2026-10-19T12:00:00Z'),
     sleep: async () => undefined,
     random: () => 0.5,
@@ -1759,6 +1868,9 @@ describe('connection request tools', () => {
     expect(result.status).toBe('sent');
     expect(sent).toEqual(['invite:dana:Hi Dana, saw the platform team.']);
     expect(deps.store.getTarget(campaign.id, person.id)?.status).toBe('requested');
+    expect(readActionLog(actionLogPath(deps.config))).toEqual([
+      expect.objectContaining({ tool: 'send_connection_request', outcome: 'ok', personId: person.id, approvalId: prepared.approvalId, campaignId: campaign.id, detail: 'sent' }),
+    ]);
   });
 
   it('refuses to prepare for an already-connected person', async () => {
@@ -1780,6 +1892,7 @@ describe('connection request tools', () => {
     await expect(sendConnectionRequest(deps, { approvalId: prepared.approvalId })).rejects.toThrow(/may or may not/);
     expect(deps.store.getTarget(campaign.id, person.id)?.status).toBe('unknown');
     expect(deps.store.listInteractions({ personId: person.id, type: 'invite_sent' })[0]?.outcome).toBe('error');
+    expect(readActionLog(actionLogPath(deps.config))[0]).toMatchObject({ tool: 'send_connection_request', outcome: 'error', code: 'AMBIGUOUS_WRITE' });
   });
 });
 
@@ -1797,6 +1910,7 @@ describe('message tools', () => {
     expect(sent[0]).toContain('message:dana:');
     expect(deps.store.messagesTo(person.id)).toHaveLength(1);
     expect(deps.store.getTarget(campaign.id, person.id)?.status).toBe('messaged');
+    expect(readActionLog(actionLogPath(deps.config))[0]).toMatchObject({ tool: 'send_message', outcome: 'ok', personId: person.id });
   });
 
   it('rejects an approval id that was never issued', async () => {
@@ -1816,6 +1930,7 @@ import { AppError } from '../errors.js';
 import { assertPacing, awaitDelay } from '../domain/pacing.js';
 import { assertMessageValid, assertNoteValid } from '../domain/validation.js';
 import { consumeApproval, prepareApproval } from '../domain/approvals.js';
+import { actionLogPath, appendActionLog } from './log.js';
 
 export async function prepareConnectionRequest(deps: Deps, input: { personId: string; campaignId?: string; note?: string }) {
   const person = deps.store.getPerson(input.personId);
@@ -1864,6 +1979,11 @@ export async function sendConnectionRequest(deps: Deps, input: { approvalId: str
   if (outcome.status === 'ambiguous') {
     if (approval.payload.campaignId) deps.store.updateTargetStatus(approval.payload.campaignId, person.id, 'unknown');
     deps.store.appendInteraction({ type: 'invite_sent', personId: person.id, approvalId: approval.id, outcome: 'error', error: 'ambiguous' });
+    appendActionLog(actionLogPath(deps.config), {
+      at: deps.now().toISOString(), tool: 'send_connection_request', outcome: 'error', code: 'AMBIGUOUS_WRITE',
+      personId: person.id, approvalId: approval.id,
+      ...(approval.payload.campaignId ? { campaignId: approval.payload.campaignId } : {}), detail: 'ambiguous',
+    });
     throw new AppError('AMBIGUOUS_WRITE', 'the connection request may or may not have been sent', 'Check LinkedIn manually. Do not retry this approval; if no request appears, prepare a new one.', { personId: person.id });
   }
   if (outcome.status === 'already_connected') deps.store.setPersonRelationship(person.id, 'connected', 1);
@@ -1873,6 +1993,11 @@ export async function sendConnectionRequest(deps: Deps, input: { approvalId: str
     deps.store.setPersonRelationship(person.id, 'pending');
     if (approval.payload.campaignId) deps.store.updateTargetStatus(approval.payload.campaignId, person.id, 'requested');
   }
+  appendActionLog(actionLogPath(deps.config), {
+    at: deps.now().toISOString(), tool: 'send_connection_request', outcome: 'ok',
+    personId: person.id, approvalId: approval.id,
+    ...(approval.payload.campaignId ? { campaignId: approval.payload.campaignId } : {}), detail: outcome.status,
+  });
   return { status: outcome.status, person: deps.store.getPerson(person.id) };
 }
 
@@ -1944,6 +2069,11 @@ export async function sendMessage(deps: Deps, input: { approvalId: string }) {
   if (outcome.status === 'ambiguous') {
     if (approval.payload.campaignId) deps.store.updateTargetStatus(approval.payload.campaignId, person.id, 'unknown');
     deps.store.appendInteraction({ type: 'message_sent', personId: person.id, approvalId: approval.id, text: approval.payload.text, outcome: 'error', error: 'ambiguous' });
+    appendActionLog(actionLogPath(deps.config), {
+      at: deps.now().toISOString(), tool: 'send_message', outcome: 'error', code: 'AMBIGUOUS_WRITE',
+      personId: person.id, approvalId: approval.id,
+      ...(approval.payload.campaignId ? { campaignId: approval.payload.campaignId } : {}), detail: 'ambiguous',
+    });
     throw new AppError('AMBIGUOUS_WRITE', 'the message may or may not have been sent', 'Check the LinkedIn thread manually. Do not retry this approval.', { personId: person.id });
   }
   deps.store.appendInteraction({
@@ -1952,6 +2082,11 @@ export async function sendMessage(deps: Deps, input: { approvalId: string }) {
     ...(prepared?.variant ? { variant: prepared.variant } : {}),
   });
   if (approval.payload.campaignId) deps.store.updateTargetStatus(approval.payload.campaignId, person.id, 'messaged', prepared?.variant);
+  appendActionLog(actionLogPath(deps.config), {
+    at: deps.now().toISOString(), tool: 'send_message', outcome: 'ok',
+    personId: person.id, approvalId: approval.id,
+    ...(approval.payload.campaignId ? { campaignId: approval.payload.campaignId } : {}), detail: outcome.status,
+  });
   return { status: outcome.status, person: deps.store.getPerson(person.id) };
 }
 
@@ -2366,8 +2501,9 @@ Do this once, in order, and stop at the first failure:
 10. `get_outreach_context` → includes the stored JD and prior note.
 11. Set `invitesPerDay` to 0 via `update_settings`, then `prepare_connection_request`
     → `RATE_LIMITED`; set it back.
-12. Confirm `state.json` is mode `0600` and `screenshots/` only contains entries if a
-    step actually failed.
+12. Confirm `state.json` is mode `0600`, `logs/actions.jsonl` has one line for the send with
+    `outcome: "ok"` (and one with `code: "AMBIGUOUS_WRITE"` if any step failed that way), and
+    `screenshots/` only contains entries if a step actually failed.
 
 - [ ] **Step 5: Commit**
 

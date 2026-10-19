@@ -96,7 +96,7 @@ environment variable. Never inside the repository.
 ```
 profile/         persistent Chromium profile created by the login command
 state.json       campaigns, people, targets, interactions, approvals, variants, settings
-logs/            JSONL append-only action log
+logs/            JSONL append-only action log (`logs/actions.jsonl`), one line per attempted write
 screenshots/     failure captures (screenshot + page HTML) for debugging
 ```
 
