@@ -5,6 +5,8 @@ import type {
   Campaign,
   CampaignStatus,
   Degree,
+  Interaction,
+  InteractionType,
   Person,
   RawPerson,
   Relationship,
@@ -33,6 +35,24 @@ export interface UpdateCampaignPatch {
 export interface StoreDeps {
   stateFile: StateFile;
   now: () => Date;
+}
+
+export interface AppendInteractionInput {
+  type: InteractionType;
+  campaignId?: string;
+  personId?: string;
+  variant?: string;
+  text?: string;
+  approvalId?: string;
+  outcome?: 'ok' | 'error';
+  error?: string;
+  at?: Date;
+}
+
+export interface ListInteractionsFilter {
+  campaignId?: string;
+  personId?: string;
+  type?: InteractionType | InteractionType[];
 }
 
 export interface ListTargetsFilter {
@@ -215,5 +235,71 @@ export class Store {
     target.updatedAt = this.clock().toISOString();
     this.persist();
     return target;
+  }
+
+  appendInteraction(input: AppendInteractionInput): Interaction {
+    const interaction: Interaction = {
+      id: `int_${randomUUID()}`,
+      type: input.type,
+      at: (input.at ?? this.clock()).toISOString(),
+      outcome: input.outcome ?? 'ok',
+      ...(input.campaignId !== undefined ? { campaignId: input.campaignId } : {}),
+      ...(input.personId !== undefined ? { personId: input.personId } : {}),
+      ...(input.variant !== undefined ? { variant: input.variant } : {}),
+      ...(input.text !== undefined ? { text: input.text } : {}),
+      ...(input.approvalId !== undefined ? { approvalId: input.approvalId } : {}),
+      ...(input.error !== undefined ? { error: input.error } : {}),
+    };
+    this.raw().interactions.push(interaction);
+    this.persist();
+    return interaction;
+  }
+
+  listInteractions(filter: ListInteractionsFilter = {}): Interaction[] {
+    const types = filter.type === undefined
+      ? undefined
+      : Array.isArray(filter.type) ? filter.type : [filter.type];
+    return this.raw().interactions.filter(
+      (i) =>
+        (filter.campaignId === undefined || i.campaignId === filter.campaignId) &&
+        (filter.personId === undefined || i.personId === filter.personId) &&
+        (types === undefined || types.includes(i.type)),
+    );
+  }
+
+  countInteractions(type: InteractionType, since: Date): number {
+    const sinceIso = since.toISOString();
+    return this.raw().interactions.filter(
+      (i) => i.type === type && i.outcome === 'ok' && i.at >= sinceIso,
+    ).length;
+  }
+
+  oldestInteractionSince(type: InteractionType, since: Date): Interaction | undefined {
+    const sinceIso = since.toISOString();
+    let oldest: Interaction | undefined;
+    for (const i of this.raw().interactions) {
+      if (i.type === type && i.outcome === 'ok' && i.at >= sinceIso && (oldest === undefined || i.at < oldest.at)) {
+        oldest = i;
+      }
+    }
+    return oldest;
+  }
+
+  messagesTo(personId: string): Interaction[] {
+    return this.listInteractions({ personId, type: 'message_sent' });
+  }
+
+  lastInteractionFor(personId: string, types?: InteractionType[]): Interaction | undefined {
+    let last: Interaction | undefined;
+    for (const i of this.listInteractions(types ? { personId, type: types } : { personId })) {
+      if (last === undefined || i.at >= last.at) last = i;
+    }
+    return last;
+  }
+
+  inviteStateFor(personId: string): 'none' | 'pending' | 'accepted' {
+    if (this.listInteractions({ personId, type: 'accept_detected' }).length > 0) return 'accepted';
+    if (this.listInteractions({ personId, type: 'invite_sent' }).length > 0) return 'pending';
+    return 'none';
   }
 }
