@@ -70,6 +70,25 @@ back ordered by how recently they were posted, and each one is stored so you can
 track it with `set_job_status` later. Searching is read-only: it never applies to
 anything.
 
+### Profile photos and logos
+
+Picture capture is off until you ask for it. Any browser work the server already
+does — a people search, a profile read, resolving a campaign's company — also
+screenshots the photo or logo that was already on screen, at no extra page load.
+
+To fill in the pictures for people and companies already stored:
+
+> "Backfill profile photos for the Acme campaign." → `capture_media`
+
+`capture_media` visits at most 10 entities per call by default, pacing every
+page load the same way sends are paced, and reports what it captured, what
+failed, and what is left. Call it again to continue; it never revisits something
+it already has, and it never runs on its own.
+
+Images live in `media/people/` and `media/companies/` inside the data directory
+(`~/.local/share/linkedin-mcp/`), mode `0600`, alongside `state.json`. Nothing is
+copied into this repository.
+
 ## Commands
 
 | command | purpose |
