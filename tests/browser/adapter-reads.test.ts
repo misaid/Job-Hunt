@@ -65,6 +65,15 @@ describe('PlaywrightBrowser reads', () => {
     expect(navigations.some((url) => url.includes('page=3'))).toBe(false);
   });
 
+  it('treats an empty shell past page 1 as the end of results, not a broken scrape', async () => {
+    const html = (url: string) => (url.includes('page=2') ? resultsPage() : manyCards(10));
+    const { handle, navigations } = fakeSession(html);
+    const browser = new PlaywrightBrowser(handle, 'screenshots');
+    const people = await browser.searchPeople({ companyId: '6035587', limit: 30, maxPages: 3, pace: async () => {} });
+    expect(people.map((p) => p.profileSlug)).toEqual(Array.from({ length: 10 }, (_, i) => `a${i}`));
+    expect(navigations.some((url) => url.includes('page=2'))).toBe(true);
+  });
+
   it('resolves a company id from a company page and refuses when ambiguous', async () => {
     const { handle } = fakeSession(companyHtml);
     const browser = new PlaywrightBrowser(handle, 'screenshots');
