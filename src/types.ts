@@ -162,3 +162,17 @@ export interface Job extends RawJob {
   lastSeenAt: string;
   notes?: string;
 }
+
+export type MediaKind = 'person' | 'company';
+export type MediaSource = 'search' | 'profile' | 'company_page' | 'backfill';
+
+export interface MediaRecord {
+  id: string;
+  kind: MediaKind;
+  /** profileSlug for people; the normalized company name for companies. */
+  key: string;
+  /** Path relative to the data dir, e.g. media/people/dana-reed.png */
+  file: string;
+  capturedAt: string;
+  source: MediaSource;
+}
