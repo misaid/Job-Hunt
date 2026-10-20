@@ -13,6 +13,7 @@ export interface Campaign {
   id: string;
   company: string;
   companyUrl?: string;
+  companyId?: string;
   roleTitle: string;
   jobUrl?: string;
   jobDescription: string;

@@ -11,6 +11,7 @@ import { checkAcceptedConnections, getOutreachContext, searchPeople, setPersonNo
 let dir: string;
 let deps: Deps;
 let people: RawPerson[];
+let connections: RawPerson[];
 let profiles: Record<string, RawProfile>;
 
 const raw = (slug: string, headline: string, degree: 1 | 2 | 3): RawPerson => ({
@@ -21,6 +22,7 @@ const raw = (slug: string, headline: string, degree: 1 | 2 | 3): RawPerson => ({
 beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lmcp-'));
   people = [raw('dana', 'Staff Engineer at Acme', 2), raw('sam', 'Technical Recruiter at Acme', 2)];
+  connections = [];
   profiles = {
     dana: { profileSlug: 'dana', name: 'dana', headline: 'Staff Engineer at Acme', company: 'Acme', relationship: 'connected', degree: 1 },
     sam: { profileSlug: 'sam', name: 'sam', headline: 'Technical Recruiter at Acme', company: 'Acme', relationship: 'none', degree: 2 },
@@ -30,7 +32,7 @@ beforeEach(() => {
     store,
     browser: {
       ensure: async () => ({ valid: true }),
-      searchPeople: async () => people,
+      searchPeople: async (input: { firstDegreeOnly?: boolean }) => (input.firstDegreeOnly ? connections : people),
       resolveCompanyId: async () => '6035587',
       getProfile: async (slug: string) => profiles[slug] as RawProfile,
       checkRelationship: async (slugs: string[]) => slugs.map((slug) => ({
@@ -65,6 +67,33 @@ describe('searchPeople', () => {
   it('requires a campaignId or company and rejects a missing campaign', async () => {
     await expect(searchPeople(deps, {})).rejects.toThrow(/company/);
     await expect(searchPeople(deps, { campaignId: 'cmp_nope' })).rejects.toThrow(/No campaign/);
+  });
+
+  it('always targets a connection that the faceted results missed', async () => {
+    connections = [raw('kundan', 'Product Manager at Acme', 1)];
+    const campaign = deps.store.createCampaign({ company: 'Acme', roleTitle: 'Staff Engineer', jobDescription: 'Build.' });
+    const result = await searchPeople(deps, { campaignId: campaign.id, company: 'Acme' });
+    const slugs = deps.store.listTargets({ campaignId: campaign.id }).map((row) => row.person.profileSlug);
+    expect(slugs).toContain('kundan');
+    expect(people.map((p) => p.profileSlug)).not.toContain('kundan');
+    expect(result.people.map((p) => p.person.profileSlug)).toContain('kundan');
+  });
+
+  it('resolves a company id once, caches it, and honours includeConnections: false', async () => {
+    connections = [raw('kundan', 'Product Manager at Acme', 1)];
+    let calls = 0;
+    (deps.browser as unknown as { resolveCompanyId: () => Promise<string> }).resolveCompanyId = async () => { calls += 1; return '6035587'; };
+    const campaign = deps.store.createCampaign({ company: 'Acme', roleTitle: 'Staff Engineer', jobDescription: 'Build.' });
+    await searchPeople(deps, { campaignId: campaign.id, company: 'Acme' });
+    expect(calls).toBe(1);
+    expect(deps.store.getCampaign(campaign.id).companyId).toBe('6035587');
+    expect(deps.store.listTargets({ campaignId: campaign.id }).map((row) => row.person.profileSlug)).toContain('kundan');
+    await searchPeople(deps, { campaignId: campaign.id, company: 'Acme' });
+    expect(calls).toBe(1);
+
+    const other = deps.store.createCampaign({ company: 'Acme', roleTitle: 'Staff Engineer', jobDescription: 'Build.' });
+    await searchPeople(deps, { campaignId: other.id, company: 'Acme', includeConnections: false });
+    expect(deps.store.listTargets({ campaignId: other.id }).map((row) => row.person.profileSlug)).not.toContain('kundan');
   });
 });
 

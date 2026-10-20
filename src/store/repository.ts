@@ -38,6 +38,7 @@ export interface UpdateCampaignPatch {
   roleTitle?: string;
   jobDescription?: string;
   jobUrl?: string;
+  companyId?: string;
   status?: CampaignStatus;
 }
 
@@ -187,6 +188,7 @@ export class Store {
     if (patch.roleTitle !== undefined) campaign.roleTitle = patch.roleTitle;
     if (patch.jobDescription !== undefined) campaign.jobDescription = patch.jobDescription;
     if (patch.jobUrl !== undefined) campaign.jobUrl = patch.jobUrl;
+    if (patch.companyId !== undefined && patch.companyId.trim()) campaign.companyId = patch.companyId.trim();
     if (patch.status !== undefined) campaign.status = patch.status;
     this.persist();
     return campaign;

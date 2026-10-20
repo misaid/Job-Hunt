@@ -4,8 +4,15 @@ import type { Deps } from '../deps.js';
 import { registerTool } from '../mcp/register.js';
 import { AppError } from '../errors.js';
 import { rankPerson } from '../domain/ranking.js';
-import { evaluatePacing } from '../domain/pacing.js';
-import type { RawPerson } from '../types.js';
+import { awaitDelay, evaluatePacing } from '../domain/pacing.js';
+import type { Campaign, RawPerson } from '../types.js';
+
+async function resolveCompanyId(deps: Deps, campaign: Campaign | undefined, input: { company: string; companyUrl?: string }): Promise<string> {
+  if (campaign?.companyId) return campaign.companyId;
+  const id = await deps.browser.resolveCompanyId(input);
+  if (campaign) deps.store.updateCampaign(campaign.id, { companyId: id });
+  return id;
+}
 
 export async function authStatus(deps: Deps, _input: Record<string, never>) {
   // accountName is best-effort: it stays undefined when the navigation bar cannot be parsed.
@@ -22,12 +29,28 @@ export async function searchPeople(
   const roleTitle = campaign?.roleTitle ?? input.roleTitle ?? '';
 
   await deps.browser.ensure();
-  const companyId = await deps.browser.resolveCompanyId({ company, companyUrl: campaign?.companyUrl });
-  const raw = await deps.browser.searchPeople({ companyId, firstDegreeOnly: false, limit: input.limit ?? 25 });
+  const companyId = await resolveCompanyId(deps, campaign, { company, companyUrl: campaign?.companyUrl });
   const includeFirst = input.includeConnections ?? true;
   const includeSecond = input.includeSecondDegree ?? true;
-  const filtered = raw.filter((person) => (person.degree === 1 ? includeFirst : person.degree === 2 ? includeSecond : false));
-  const ranked = filtered.map((person: RawPerson) => {
+  const limit = input.limit ?? 30;
+  const pace = async () => { await awaitDelay(deps.store.getSettings(), deps.sleep, deps.random); };
+
+  // The faceted employee list is ordered by LinkedIn's own relevance and is
+  // capped at a few pages, so a connection can fall outside it. The
+  // network=["F"] query is what guarantees every connection is a target.
+  const faceted = await deps.browser.searchPeople({ companyId, firstDegreeOnly: false, limit, maxPages: 3, pace });
+  const connections = includeFirst
+    ? await deps.browser.searchPeople({ companyId, firstDegreeOnly: true, limit, maxPages: 3, pace })
+    : [];
+
+  const seen = new Set<string>();
+  const union = [...faceted, ...connections].filter((person) => {
+    if (seen.has(person.profileSlug)) return false;
+    seen.add(person.profileSlug);
+    return person.degree === 1 ? includeFirst : person.degree === 2 ? includeSecond : false;
+  });
+
+  const ranked = union.map((person: RawPerson) => {
     const stored = deps.store.upsertPerson(person);
     const score = rankPerson({ headline: person.headline, degree: person.degree, mutualConnections: stored.mutualConnections, roleTitle });
     if (campaign) deps.store.upsertTarget(campaign.id, stored.id, score.total, score);
@@ -35,7 +58,7 @@ export async function searchPeople(
   }).sort((a, b) => b.score.total - a.score.total);
 
   deps.store.appendInteraction({ type: 'search', ...(campaign ? { campaignId: campaign.id } : {}), text: `search: ${company}` });
-  return { company, campaignId: campaign?.id, roleTitle, people: ranked };
+  return { company, companyId, campaignId: campaign?.id, roleTitle, people: ranked };
 }
 
 export async function listTargets(deps: Deps, input: { campaignId: string; status?: 'new' | 'requested' | 'connected' | 'messaged' | 'replied' | 'skipped' | 'unknown'; minScore?: number; limit?: number }) {
@@ -51,7 +74,7 @@ export async function listTargets(deps: Deps, input: { campaignId: string; statu
 export async function listConnections(deps: Deps, input: { company: string; campaignId?: string }) {
   await deps.browser.ensure();
   const campaign = input.campaignId ? deps.store.getCampaign(input.campaignId) : undefined;
-  const companyId = await deps.browser.resolveCompanyId({ company: input.company, companyUrl: campaign?.companyUrl });
+  const companyId = await resolveCompanyId(deps, campaign, { company: input.company, companyUrl: campaign?.companyUrl });
   const people = await deps.browser.searchPeople({ companyId, firstDegreeOnly: true });
   return people.map((person) => {
     const stored = deps.store.upsertPerson(person);
