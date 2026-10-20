@@ -34,9 +34,9 @@ function fakeSession(outcome: Outcome) {
     url: () => 'https://www.linkedin.com/in/dana-reed/',
     content: async () => (
       outcome === 'pending-before'
-        ? '<div aria-label="Dana Reed Verified Profile 2nd"><p>· 2nd</p><button>Pending</button></div>'
+        ? '<a href="https://www.linkedin.com/in/dana-reed/"><div aria-label="Dana Reed Verified Profile 2nd"><p>· 2nd</p><button>Pending</button></div></a>'
         : outcome === 'connected-before'
-          ? '<div aria-label="Dana Reed Verified Profile 1st"><p>· 1st</p><button>Message</button></div>'
+          ? '<a href="https://www.linkedin.com/in/dana-reed/"><div aria-label="Dana Reed Verified Profile 1st"><p>· 1st</p><button>Message</button></div></a>'
           : '<html></html>'
     ),
     waitForTimeout: async () => undefined,
