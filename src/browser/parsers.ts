@@ -250,12 +250,14 @@ export function looksLikeNoResultsPage(html: string): boolean {
   return NO_RESULTS_MARKER.test(html);
 }
 
-const SEARCH_SHELL = /(componentkey="SearchResults_[^"]*people"|data-component-type="LazyColumn")/i;
+const SEARCH_SHELL = /componentkey="SearchResults_[^"]*people"/i;
 
 /**
  * The results-list shell being present is what separates a genuinely empty
  * page (valid end of results) from a page our selectors no longer understand
- * (a broken scrape that must not read as "no people").
+ * (a broken scrape that must not read as "no people"). The signal is
+ * results-specific: the generic `LazyColumn` scaffold renders even when the
+ * people cards fail to parse, so it must never count as a valid empty page.
  */
 export function looksLikeSearchPage(html: string): boolean {
   return SEARCH_SHELL.test(html);

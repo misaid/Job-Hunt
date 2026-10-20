@@ -26,6 +26,12 @@ describe('parseCompanyIdFromHtml', () => {
     expect(parseCompanyIdFromHtml(html)).toBeNull();
   });
 
+  it('returns null when several distinct employees facets appear, even with a unique urn', () => {
+    const facet = (id: string) => `currentCompany=%5B%22${id}%22%5D`;
+    const html = `${facet('111')}${facet('222')}<code>{"u":"urn:li:fsd_company:111"}</code>`;
+    expect(parseCompanyIdFromHtml(html)).toBeNull();
+  });
+
   it('returns null when nothing looks like a company id', () => {
     expect(parseCompanyIdFromHtml('<html><body>Sign in</body></html>')).toBeNull();
   });

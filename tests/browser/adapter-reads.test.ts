@@ -74,6 +74,29 @@ describe('PlaywrightBrowser reads', () => {
     expect(navigations.some((url) => url.includes('page=2'))).toBe(true);
   });
 
+  it('does not read a scaffold-only page past page 1 as the end of results', async () => {
+    const html = (url: string) => (url.includes('page=2')
+      ? '<div data-component-type="LazyColumn"></div>'
+      : manyCards(10));
+    const { handle } = fakeSession(html);
+    const browser = new PlaywrightBrowser(handle, 'screenshots');
+    await expect(browser.searchPeople({ companyId: '6035587', limit: 30, maxPages: 3, pace: async () => {} }))
+      .rejects.toMatchObject({ code: 'SELECTOR_FAILED' });
+  });
+
+  it('fails loud on a page-1 empty result area that is not the no-results state', async () => {
+    const { handle } = fakeSession(resultsPage());
+    const browser = new PlaywrightBrowser(handle, 'screenshots');
+    await expect(browser.searchPeople({ companyId: '6035587', pace: async () => {} }))
+      .rejects.toMatchObject({ code: 'SELECTOR_FAILED' });
+  });
+
+  it('resolves the zero-state when page 1 shows the no-results phrase', async () => {
+    const { handle } = fakeSession(`${resultsPage()}<p>No results found for Acme</p>`);
+    const browser = new PlaywrightBrowser(handle, 'screenshots');
+    await expect(browser.searchPeople({ companyId: '6035587', pace: async () => {} })).resolves.toEqual([]);
+  });
+
   it('resolves a company id from a company page and refuses when ambiguous', async () => {
     const { handle } = fakeSession(companyHtml);
     const browser = new PlaywrightBrowser(handle, 'screenshots');

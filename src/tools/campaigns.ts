@@ -17,7 +17,7 @@ export async function getCampaign(deps: Deps, input: { campaignId: string }) {
   return { campaign, targetCounts: countTargets(deps, campaign.id) };
 }
 
-export async function updateCampaign(deps: Deps, input: { campaignId: string; company?: string; roleTitle?: string; jobDescription?: string; jobUrl?: string; status?: 'active' | 'paused' | 'closed' }) {
+export async function updateCampaign(deps: Deps, input: { campaignId: string; company?: string; roleTitle?: string; jobDescription?: string; jobUrl?: string; companyUrl?: string; status?: 'active' | 'paused' | 'closed' }) {
   const { campaignId, ...patch } = input;
   return deps.store.updateCampaign(campaignId, patch);
 }
@@ -32,6 +32,6 @@ export function registerCampaignTools(server: McpServer, deps: Deps): void {
   registerTool(server, deps, 'get_campaign', 'Read one campaign and its target counts.', z.object({ campaignId: z.string() }), getCampaign);
   registerTool(server, deps, 'update_campaign', 'Update a campaign, including pausing or closing it.', z.object({
     campaignId: z.string(), company: z.string().optional(), roleTitle: z.string().optional(),
-    jobDescription: z.string().optional(), jobUrl: z.string().optional(), status: z.enum(['active', 'paused', 'closed']).optional(),
+    jobDescription: z.string().optional(), jobUrl: z.string().optional(), companyUrl: z.string().url().optional(), status: z.enum(['active', 'paused', 'closed']).optional(),
   }), updateCampaign);
 }

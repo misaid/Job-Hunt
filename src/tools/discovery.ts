@@ -21,7 +21,7 @@ export async function authStatus(deps: Deps, _input: Record<string, never>) {
 
 export async function searchPeople(
   deps: Deps,
-  input: { campaignId?: string; company?: string; roleTitle?: string; keywords?: string[]; includeConnections?: boolean; includeSecondDegree?: boolean; limit?: number },
+  input: { campaignId?: string; company?: string; roleTitle?: string; includeConnections?: boolean; includeSecondDegree?: boolean; limit?: number },
 ) {
   const campaign = input.campaignId ? deps.store.getCampaign(input.campaignId) : undefined;
   const company = (input.company ?? campaign?.company ?? '').trim();
@@ -37,17 +37,21 @@ export async function searchPeople(
 
   // The faceted employee list is ordered by LinkedIn's own relevance and is
   // capped at a few pages, so a connection can fall outside it. The
-  // network=["F"] query is what guarantees every connection is a target.
+  // network=["F"] query brings in connections outside the faceted page window,
+  // up to the same limit/maxPages cap.
   const faceted = await deps.browser.searchPeople({ companyId, firstDegreeOnly: false, limit, maxPages: 3, pace });
   const connections = includeFirst
     ? await deps.browser.searchPeople({ companyId, firstDegreeOnly: true, limit, maxPages: 3, pace })
     : [];
 
+  const wanted = (person: RawPerson) => person.degree === 1 ? includeFirst : person.degree === 2 ? includeSecond : false;
   const seen = new Set<string>();
-  const union = [...faceted, ...connections].filter((person) => {
+  // Filter by degree before de-duping so a filtered-away first occurrence cannot
+  // shadow a later valid one with the same slug.
+  const union = [...faceted, ...connections].filter(wanted).filter((person) => {
     if (seen.has(person.profileSlug)) return false;
     seen.add(person.profileSlug);
-    return person.degree === 1 ? includeFirst : person.degree === 2 ? includeSecond : false;
+    return true;
   });
 
   const ranked = union.map((person: RawPerson) => {
