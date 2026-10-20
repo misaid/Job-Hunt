@@ -1,9 +1,9 @@
 import type { StateDoc } from '../store/state.js';
-import { companyMediaKey } from '../media/paths.js';
+import { companyMediaKey, personMediaKey } from '../media/paths.js';
 import { DAY_MS, WEEK_MS } from '../config.js';
 import { evaluatePacing } from './pacing.js';
 import type { Counter, PacingDecision } from './pacing.js';
-import type { Campaign, CampaignStatus, Interaction, ScoreBreakdown, Target } from '../types.js';
+import type { Approval, Campaign, CampaignStatus, Interaction, Job, Person, ScoreBreakdown, Target } from '../types.js';
 
 /** Everything analytics needs from the store, so it stays pure and testable. */
 export type AnalyticsInput = Pick<
@@ -289,4 +289,175 @@ export function campaignRollup(state: AnalyticsInput): CampaignRollup[] {
       topScore: scores.length === 0 ? null : Math.max(...scores),
     };
   });
+}
+
+export type RungKey = 'accepted_not_messaged' | 'replied_awaiting' | 'drafted_unsent' | 'new_jobs' | 'high_score_uncontacted';
+
+export interface RungEntry {
+  rung: RungKey;
+  personId?: string;
+  jobId?: string;
+  campaignId?: string;
+  title: string;
+  subtitle: string;
+  score?: number;
+  status?: string;
+  /** When the thing happened, so the UI can render an age. */
+  at: string;
+  mediaKey: string | null;
+  detail?: string;
+}
+
+export interface RungGroup {
+  rung: RungKey;
+  label: string;
+  entries: RungEntry[];
+}
+
+export interface RungsPayload {
+  groups: RungGroup[];
+  pendingApprovals: number;
+}
+
+const RUNG_LABELS: Array<{ rung: RungKey; label: string }> = [
+  { rung: 'accepted_not_messaged', label: 'Accepted — message them' },
+  { rung: 'replied_awaiting', label: 'Replied — your turn' },
+  { rung: 'drafted_unsent', label: 'Drafted, never sent' },
+  { rung: 'new_jobs', label: 'New jobs, not applied' },
+  { rung: 'high_score_uncontacted', label: 'High score, never contacted' },
+];
+
+const SENT_TYPES: Interaction['type'][] = ['invite_sent', 'message_sent'];
+const PREPARED_TYPES: Interaction['type'][] = ['invite_prepared', 'message_prepared'];
+const HIGH_SCORE_MIN_TARGETS = 5;
+const HIGH_SCORE_FALLBACK = 20;
+
+function latest(interactions: Interaction[], types: Interaction['type'][]): Interaction | undefined {
+  let found: Interaction | undefined;
+  for (const interaction of interactions) {
+    if (!types.includes(interaction.type)) continue;
+    if (found === undefined || interaction.at >= found.at) found = interaction;
+  }
+  return found;
+}
+
+function personEntry(rung: RungKey, person: Person, campaignId: string | undefined, at: string, extra: Partial<RungEntry> = {}): RungEntry {
+  return {
+    rung,
+    personId: person.id,
+    ...(campaignId ? { campaignId } : {}),
+    title: person.name,
+    subtitle: [person.headline, person.company].filter(Boolean).join(' · '),
+    at,
+    mediaKey: personMediaKey(person.profileSlug) || null,
+    ...extra,
+  };
+}
+
+/** The 70th percentile when a campaign has enough targets, else a flat floor. */
+function highScoreThreshold(scores: number[]): number {
+  if (scores.length < HIGH_SCORE_MIN_TARGETS) return HIGH_SCORE_FALLBACK;
+  const sorted = [...scores].sort((a, b) => a - b);
+  const index = Math.min(sorted.length - 1, Math.max(0, Math.ceil(0.7 * sorted.length) - 1));
+  return sorted[index] ?? HIGH_SCORE_FALLBACK;
+}
+
+export function todayRungs(state: AnalyticsInput, now: Date): RungsPayload {
+  const byPerson = new Map<string, Interaction[]>();
+  for (const interaction of state.interactions) {
+    if (!interaction.personId) continue;
+    const list = byPerson.get(interaction.personId) ?? [];
+    list.push(interaction);
+    byPerson.set(interaction.personId, list);
+  }
+  const personById = new Map(state.people.map((person) => [person.id, person]));
+
+  const accepted: RungEntry[] = [];
+  const replied: RungEntry[] = [];
+  const drafted: RungEntry[] = [];
+
+  for (const target of state.targets) {
+    const person = personById.get(target.personId);
+    if (!person) continue;
+    const history = byPerson.get(person.id) ?? [];
+    const acceptedAt = latest(history, ['accept_detected']);
+    if (target.status === 'connected' && acceptedAt) {
+      const sentAfter = history.some((interaction) => interaction.type === 'message_sent' && interaction.at >= acceptedAt.at);
+      if (!sentAfter) accepted.push(personEntry('accepted_not_messaged', person, target.campaignId, acceptedAt.at, { score: target.score, status: target.status }));
+    }
+  }
+
+  for (const person of state.people) {
+    const history = byPerson.get(person.id) ?? [];
+    const reply = latest(history, ['reply_logged']);
+    if (reply && !history.some((interaction) => interaction.type === 'message_sent' && interaction.at >= reply.at)) {
+      const campaignId = history.find((interaction) => interaction.campaignId)?.campaignId;
+      replied.push(personEntry('replied_awaiting', person, campaignId, reply.at));
+    }
+  }
+
+  for (const person of state.people) {
+    const history = byPerson.get(person.id) ?? [];
+    const prepared = latest(history, PREPARED_TYPES);
+    if (!prepared) continue;
+    if (history.some((interaction) => SENT_TYPES.includes(interaction.type) && interaction.at >= prepared.at)) continue;
+    const approval = state.approvals
+      .filter((candidate) => candidate.payload.personId === person.id && candidate.createdAt >= prepared.at)
+      .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))[0];
+    const expired = approval !== undefined && approval.expiresAt <= now.toISOString();
+    drafted.push(personEntry('drafted_unsent', person, prepared.campaignId, prepared.at, {
+      mediaKey: personMediaKey(person.profileSlug) || null,
+      detail: approval === undefined
+        ? 'no approval on file — prepare it again'
+        : expired ? `approval expired ${approval.expiresAt}` : `approval expires ${approval.expiresAt}`,
+      ...(prepared.text ? { subtitle: prepared.text.slice(0, 120) } : {}),
+    }));
+  }
+
+  const newJobs: RungEntry[] = state.jobs
+    .filter((job) => job.status === 'new')
+    .sort((a, b) => {
+      const left = a.postedAt ?? a.firstSeenAt;
+      const right = b.postedAt ?? b.firstSeenAt;
+      if (left === right) return 0;
+      return left < right ? 1 : -1;
+    })
+    .map((job) => ({
+      rung: 'new_jobs' as RungKey,
+      jobId: job.id,
+      title: job.title,
+      subtitle: [job.company, job.location, job.workplaceType.replace('_', '-')].filter(Boolean).join(' · '),
+      at: job.postedAt ?? job.firstSeenAt,
+      mediaKey: companyMediaKey(job.company) || null,
+    }));
+
+  const highScore: RungEntry[] = [];
+  for (const campaign of state.campaigns) {
+    const campaignTargets = state.targets.filter((target) => target.campaignId === campaign.id && target.status === 'new');
+    const threshold = highScoreThreshold(campaignTargets.map((target) => target.score));
+    for (const target of campaignTargets) {
+      const person = personById.get(target.personId);
+      if (!person || target.score < threshold) continue;
+      highScore.push(personEntry('high_score_uncontacted', person, campaign.id, target.updatedAt, {
+        score: target.score, status: target.status,
+      }));
+    }
+  }
+  highScore.sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
+
+  const groups: RungGroup[] = RUNG_LABELS.map(({ rung, label }) => ({
+    rung,
+    label,
+    entries: rung === 'accepted_not_messaged' ? accepted
+      : rung === 'replied_awaiting' ? replied
+      : rung === 'drafted_unsent' ? drafted
+      : rung === 'new_jobs' ? newJobs
+      : highScore,
+  }));
+
+  const nowIso = now.toISOString();
+  return {
+    groups,
+    pendingApprovals: state.approvals.filter((approval) => approval.usedAt === undefined && approval.expiresAt > nowIso).length,
+  };
 }
