@@ -32,7 +32,13 @@ function fakeSession(outcome: Outcome) {
   const page = {
     goto: async () => null,
     url: () => 'https://www.linkedin.com/in/dana-reed/',
-    content: async () => (outcome === 'pending-before' ? '<span>Pending</span>' : outcome === 'connected-before' ? '<span>1st</span><button>Message</button>' : '<html></html>'),
+    content: async () => (
+      outcome === 'pending-before'
+        ? '<div aria-label="Dana Reed Verified Profile 2nd"><p>· 2nd</p><button>Pending</button></div>'
+        : outcome === 'connected-before'
+          ? '<div aria-label="Dana Reed Verified Profile 1st"><p>· 1st</p><button>Message</button></div>'
+          : '<html></html>'
+    ),
     waitForTimeout: async () => undefined,
     waitForSelector: async () => ({}),
     getByRole: () => locator,
