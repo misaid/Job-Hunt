@@ -1,4 +1,4 @@
-import type { Degree, RawPerson, RawProfile, Relationship } from '../types.js';
+import type { Degree, RawJob, RawPerson, RawProfile, Relationship, WorkplaceType } from '../types.js';
 
 const ENTITY_TYPES = ['com.linkedin.voyager.dash.identity.profile.Profile', 'com.linkedin.voyager.identity.shared.MiniProfile'];
 
@@ -118,4 +118,138 @@ export function parseProfileHtml(html: string, slug: string): RawProfile {
     ...(base?.location ? { location: base.location } : {}),
     ...(mutual ? { mutualConnections: Number(mutual[1]) } : {}),
   };
+}
+
+const AGE_UNITS_MS: Record<string, number> = {
+  minute: 60_000,
+  hour: 3_600_000,
+  day: 86_400_000,
+  week: 604_800_000,
+  month: 2_592_000_000,
+  year: 31_536_000_000,
+};
+
+const NO_RESULTS_MARKER = /no matching jobs|no results found|didn'?t match|try a new search/i;
+
+const WORKPLACE_BY_FACET: Record<string, WorkplaceType> = { '1': 'on_site', '2': 'remote', '3': 'hybrid' };
+
+const JOB_URN = /jobPosting:(\d+)/;
+
+export function parseJobAge(text: string, now: Date): string | null {
+  const cleaned = text.replace(/reposted\s+/i, '').replace(/\s+/g, ' ').trim().toLowerCase();
+  if (cleaned === 'now' || cleaned === 'just now' || cleaned === 'today') return now.toISOString();
+  if (cleaned === 'yesterday') return new Date(now.getTime() - 86_400_000).toISOString();
+  const match = cleaned.match(/^(\d+)\+?\s*(minute|hour|day|week|month|year)s?\s+ago/);
+  if (!match) return null;
+  const amount = Number(match[1]);
+  const unit = AGE_UNITS_MS[match[2] ?? ''];
+  if (unit === undefined || !Number.isFinite(amount)) return null;
+  return new Date(now.getTime() - amount * unit).toISOString();
+}
+
+/** The facet urn is the authority; card words are the fallback; silence is `unknown`. */
+export function normalizeWorkplaceType(...sources: unknown[]): WorkplaceType {
+  for (const source of sources) {
+    if (typeof source === 'boolean') {
+      if (source) return 'remote';
+      continue;
+    }
+    if (Array.isArray(source)) {
+      const nested = normalizeWorkplaceType(...source);
+      if (nested !== 'unknown') return nested;
+      continue;
+    }
+    if (typeof source === 'string') {
+      const facet = source.match(/workplaceType:(\d+)/)?.[1];
+      const mapped = facet ? WORKPLACE_BY_FACET[facet] : undefined;
+      if (mapped) return mapped;
+      if (/\bremote\b|work from home/i.test(source)) return 'remote';
+      if (/\bhybrid\b/i.test(source)) return 'hybrid';
+      if (/\bon-?site\b/i.test(source)) return 'on_site';
+    }
+  }
+  return 'unknown';
+}
+
+export function looksLikeNoResultsPage(html: string): boolean {
+  return NO_RESULTS_MARKER.test(html);
+}
+
+function firstString(value: unknown): string {
+  return textOf(value).trim();
+}
+
+function isoOrNull(value: unknown): string | null {
+  if (typeof value === 'number' && Number.isFinite(value)) return new Date(value).toISOString();
+  if (typeof value === 'string') {
+    const parsed = new Date(value);
+    if (!Number.isNaN(parsed.getTime())) return parsed.toISOString();
+  }
+  return null;
+}
+
+function jobFromRecord(value: unknown, now: Date): RawJob | null {
+  if (!value || typeof value !== 'object') return null;
+  const obj = value as Record<string, unknown>;
+  const urn = firstString(obj.entityUrn) || firstString(obj.trackingUrn) || firstString(obj.dashEntityUrn);
+  const urnId = urn.match(JOB_URN)?.[1];
+  const postingId = typeof obj.jobPostingId === 'number'
+    ? String(obj.jobPostingId)
+    : firstString(obj.jobPostingId) || urnId || '';
+  const title = firstString(obj.title);
+  if (!postingId || !title) return null;
+  const postedText = firstString(obj.listedAtText) || firstString(obj.postedTimeAgo);
+  const postedAt = isoOrNull(obj.listedAt) ?? (postedText ? parseJobAge(postedText, now) : null);
+  return {
+    postingId,
+    title,
+    company: firstString(obj.companyName) || firstString(obj.company),
+    location: firstString(obj.formattedLocation) || firstString(obj.locationName),
+    workplaceType: normalizeWorkplaceType(obj.workplaceTypes, obj.workplaceType, obj.workRemoteAllowed),
+    url: `https://www.linkedin.com/jobs/view/${postingId}/`,
+    postedText,
+    postedAt,
+  };
+}
+
+function capture(block: string, pattern: RegExp): string {
+  const match = block.match(pattern);
+  return match ? unescapeHtml((match[1] ?? '').replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim() : '';
+}
+
+function jobCardsFromHtml(html: string, now: Date): RawJob[] {
+  const jobs: RawJob[] = [];
+  for (const block of html.split(/data-occludable-job-id="/).slice(1)) {
+    const postingId = block.match(/^(\d+)/)?.[1];
+    if (!postingId) continue;
+    const title = capture(block, /class="[^"]*job-card-list__title[^"]*"[^>]*>([\s\S]*?)<\//);
+    if (!title) continue;
+    const postedText = capture(block, /<time[^>]*>([\s\S]*?)<\/time>/);
+    const cardText = block.replace(/<[^>]+>/g, ' ');
+    jobs.push({
+      postingId,
+      title,
+      company: capture(block, /class="[^"]*job-card-container__(?:primary-description|company-name)[^"]*"[^>]*>([\s\S]*?)<\//),
+      location: capture(block, /class="[^"]*job-card-container__metadata-item[^"]*"[^>]*>([\s\S]*?)<\//),
+      workplaceType: normalizeWorkplaceType(cardText),
+      url: `https://www.linkedin.com/jobs/view/${postingId}/`,
+      postedText,
+      postedAt: postedText ? parseJobAge(postedText, now) : null,
+    });
+  }
+  return jobs;
+}
+
+export function parseJobsHtml(html: string, now: Date): RawJob[] {
+  const found = new Map<string, RawJob>();
+  for (const blob of extractJsonBlobs(html)) {
+    walk(blob, (obj) => {
+      const job = jobFromRecord(obj, now);
+      if (job && !found.has(job.postingId)) found.set(job.postingId, job);
+    });
+  }
+  for (const job of jobCardsFromHtml(html, now)) {
+    if (!found.has(job.postingId)) found.set(job.postingId, job);
+  }
+  return [...found.values()];
 }
