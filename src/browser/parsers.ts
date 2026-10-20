@@ -8,6 +8,23 @@ function unescapeHtml(text: string): string {
     .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>');
 }
 
+/** A visible degree badge, e.g. `• 2nd`. Anchored so unrelated text never matches. */
+export const DEGREE_LINE = /^[·•]?\s*([123])(?:st|nd|rd)$/i;
+/** A card control rendered as its own text line, never a person/location. */
+export const CONTROL_LINE = /^(connect|follow|message|pending)$/i;
+const PROFILE_ANCHOR = /linkedin\.com\/in\/([A-Za-z0-9\-_%]+)\//i;
+
+/** Flatten rendered HTML into the visible text lines a result card exposes. */
+export function stripTagsToLines(html: string): string[] {
+  return html
+    .replace(/<(script|style|svg)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<[^>]+>/g, '\n')
+    .split('\n')
+    .map((line) => unescapeHtml(line).replace(/\s+/g, ' ').trim())
+    .filter((line) => line.length > 0);
+}
+
 export function extractJsonBlobs(html: string): unknown[] {
   const blobs: unknown[] = [];
   const candidates = [
@@ -72,9 +89,43 @@ export function mapSearchEntity(value: unknown): RawPerson | null {
   };
 }
 
+function personFromResultCard(card: string, slug: string): RawPerson | null {
+  const lines = stripTagsToLines(card);
+  if (lines.length === 0) return null;
+  const name = lines[0] ?? slug;
+  const degreeIndex = lines.findIndex((line) => DEGREE_LINE.test(line));
+  const degree = degreeIndex === -1 ? null : normalizeDegree(lines[degreeIndex]!.match(/([123])/)![1]);
+  const headline = degreeIndex === -1 ? '' : (lines[degreeIndex + 1] ?? '');
+  const candidate = degreeIndex === -1 ? undefined : lines[degreeIndex + 2];
+  const location = candidate && !CONTROL_LINE.test(candidate) && !/^current:/i.test(candidate) ? candidate : undefined;
+  const currentIndex = lines.findIndex((line) => /^current:\s/i.test(line));
+  const company = (currentIndex === -1 ? undefined : lines[currentIndex + 1]) ?? companyFromHeadline(headline);
+  return {
+    profileSlug: slug,
+    name,
+    headline,
+    company,
+    profileUrl: `https://www.linkedin.com/in/${slug}/`,
+    degree,
+    ...(location ? { location } : {}),
+  };
+}
+
 export function parseSearchHtml(html: string): RawPerson[] {
   const seen = new Set<string>();
   const people: RawPerson[] = [];
+  // Current LinkedIn renders one result per `role="listitem"` card; the legacy
+  // embedded Voyager JSON is gone. Parse the cards, then fall back to the old
+  // blobs so an older page shape still yields something.
+  for (const card of html.split(/<[^>]*\brole="listitem"[^>]*>/i).slice(1)) {
+    const slug = card.match(PROFILE_ANCHOR)?.[1];
+    if (!slug || seen.has(slug)) continue;
+    const person = personFromResultCard(card, slug);
+    if (!person) continue;
+    seen.add(slug);
+    people.push(person);
+  }
+  if (people.length > 0) return people;
   for (const blob of extractJsonBlobs(html)) {
     walk(blob, (obj) => {
       const person = mapSearchEntity(obj);
