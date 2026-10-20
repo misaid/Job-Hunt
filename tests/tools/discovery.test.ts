@@ -1,0 +1,92 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { StateFile } from '../../src/store/state.js';
+import { Store } from '../../src/store/repository.js';
+import type { Deps } from '../../src/deps.js';
+import type { RawPerson, RawProfile } from '../../src/types.js';
+import { checkAcceptedConnections, getOutreachContext, searchPeople, setPersonNote } from '../../src/tools/discovery.js';
+
+let dir: string;
+let deps: Deps;
+let people: RawPerson[];
+let profiles: Record<string, RawProfile>;
+
+const raw = (slug: string, headline: string, degree: 1 | 2 | 3): RawPerson => ({
+  profileSlug: slug, name: slug, headline, company: 'Acme',
+  profileUrl: `https://www.linkedin.com/in/${slug}/`, degree,
+});
+
+beforeEach(() => {
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lmcp-'));
+  people = [raw('dana', 'Staff Engineer at Acme', 2), raw('sam', 'Technical Recruiter at Acme', 2)];
+  profiles = {
+    dana: { profileSlug: 'dana', name: 'dana', headline: 'Staff Engineer at Acme', company: 'Acme', relationship: 'connected', degree: 1 },
+    sam: { profileSlug: 'sam', name: 'sam', headline: 'Technical Recruiter at Acme', company: 'Acme', relationship: 'none', degree: 2 },
+  };
+  const store = new Store({ stateFile: new StateFile(path.join(dir, 'state.json')), now: () => new Date('2026-10-19T12:00:00Z') });
+  deps = {
+    store,
+    browser: {
+      ensure: async () => ({ valid: true }),
+      searchPeople: async () => people,
+      listConnections: async () => people.filter((p) => p.degree === 1),
+      getProfile: async (slug: string) => profiles[slug] as RawProfile,
+      checkRelationship: async (slugs: string[]) => slugs.map((slug) => ({
+        slug, relationship: profiles[slug]?.relationship ?? 'none', degree: profiles[slug]?.degree ?? null,
+      })),
+    } as never,
+    config: {} as never,
+    now: () => new Date('2026-10-19T12:00:00Z'),
+    sleep: async () => undefined,
+    random: () => 0.5,
+  };
+});
+afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+describe('searchPeople', () => {
+  it('persists people, ranks them, and creates targets when a campaign is given', async () => {
+    const campaign = deps.store.createCampaign({ company: 'Acme', roleTitle: 'Staff Engineer', jobDescription: 'Build.' });
+    const result = await searchPeople(deps, { campaignId: campaign.id, company: 'Acme' });
+    expect(result.people).toHaveLength(2);
+    expect(result.people[0]?.person.profileSlug).toBe('dana');
+    expect(result.people[0]?.score.total).toBeGreaterThan(result.people[1]?.score.total ?? 0);
+    expect(deps.store.listTargets({ campaignId: campaign.id })).toHaveLength(2);
+  });
+
+  it('requires a campaignId or company and rejects a missing campaign', async () => {
+    await expect(searchPeople(deps, {})).rejects.toThrow(/company/);
+    await expect(searchPeople(deps, { campaignId: 'cmp_nope' })).rejects.toThrow(/No campaign/);
+  });
+});
+
+describe('checkAcceptedConnections', () => {
+  it('flips only genuinely connected targets and reports their campaign context', async () => {
+    const campaign = deps.store.createCampaign({ company: 'Acme', roleTitle: 'Staff Engineer', jobDescription: 'Build.' });
+    await searchPeople(deps, { campaignId: campaign.id, company: 'Acme' });
+    for (const person of deps.store.raw().people) {
+      deps.store.updateTargetStatus(campaign.id, person.id, 'requested');
+    }
+    const result = await checkAcceptedConnections(deps, { campaignId: campaign.id });
+    expect(result.newlyConnected).toHaveLength(1);
+    expect(result.newlyConnected[0]).toMatchObject({
+      person: { profileSlug: 'dana' }, campaign: { roleTitle: 'Staff Engineer' }, relationship: 'connected',
+    });
+    expect(result.stillPending).toEqual(['sam']);
+  });
+});
+
+describe('getOutreachContext', () => {
+  it('returns usable context with campaign null when the person has no campaign', async () => {
+    const person = deps.store.upsertPerson(raw('dana', 'Staff Engineer at Acme', 2));
+    const context = await getOutreachContext(deps, { personId: person.id });
+    expect(context.person.profileSlug).toBe('dana');
+    expect(context.campaign).toBeNull();
+    expect(context.target).toBeNull();
+    expect(context.limits.noteMaxChars).toBe(300);
+    expect(context.pacing.invite.allowed).toBe(true);
+    await setPersonNote(deps, { personId: person.id, note: 'met at a conference' });
+    expect(deps.store.getPerson(person.id).notes).toBe('met at a conference');
+  });
+});
