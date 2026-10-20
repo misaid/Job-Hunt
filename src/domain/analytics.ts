@@ -1,8 +1,9 @@
 import type { StateDoc } from '../store/state.js';
+import { companyMediaKey } from '../media/paths.js';
 import { DAY_MS, WEEK_MS } from '../config.js';
 import { evaluatePacing } from './pacing.js';
 import type { Counter, PacingDecision } from './pacing.js';
-import type { Interaction } from '../types.js';
+import type { Campaign, CampaignStatus, Interaction, ScoreBreakdown, Target } from '../types.js';
 
 /** Everything analytics needs from the store, so it stays pure and testable. */
 export type AnalyticsInput = Pick<
@@ -207,4 +208,85 @@ export function pacingStatus(state: AnalyticsInput, now: Date): { rows: PacingRo
       message: evaluatePacing('message', counter, state.settings, now),
     },
   };
+}
+
+export type ScoreParts = Pick<
+  ScoreBreakdown,
+  'functionRelevance' | 'persona' | 'degreeBonus' | 'mutualBonus' | 'unknownTitlePenalty'
+>;
+
+export interface ScoreBucket {
+  min: number;
+  max: number;
+  count: number;
+  parts: ScoreParts;
+}
+
+export interface ScoreHistogram {
+  buckets: ScoreBucket[];
+  total: number;
+  min: number;
+  max: number;
+}
+
+const EMPTY_PARTS: ScoreParts = {
+  functionRelevance: 0, persona: 0, degreeBonus: 0, mutualBonus: 0, unknownTitlePenalty: 0,
+};
+
+const PART_KEYS: Array<keyof ScoreParts> = Object.keys(EMPTY_PARTS) as Array<keyof ScoreParts>;
+
+export function scoreDistribution(state: AnalyticsInput, input: { bucketSize?: number } = {}): ScoreHistogram {
+  const scores = state.targets.map((target) => target.score).filter((score) => Number.isFinite(score));
+  if (scores.length === 0) return { buckets: [], total: 0, min: 0, max: 0 };
+  const bucketSize = Math.max(1, input.bucketSize ?? 10);
+  const min = Math.min(...scores);
+  const max = Math.max(...scores);
+  const start = Math.floor(min / bucketSize) * bucketSize;
+  const buckets: ScoreBucket[] = [];
+  for (let edge = start; edge <= max; edge += bucketSize) {
+    buckets.push({ min: edge, max: edge + bucketSize - 1, count: 0, parts: { ...EMPTY_PARTS } });
+  }
+  for (const target of state.targets) {
+    const index = Math.floor((target.score - start) / bucketSize);
+    const bucket = buckets[index];
+    if (!bucket) continue;
+    bucket.count += 1;
+    for (const key of PART_KEYS) bucket.parts[key] += target.scoreBreakdown?.[key] ?? 0;
+  }
+  return { buckets, total: scores.length, min, max };
+}
+
+export interface CampaignRollup {
+  campaignId: string;
+  company: string;
+  roleTitle: string;
+  status: CampaignStatus;
+  companyMediaKey: string;
+  targets: number;
+  contacted: number;
+  accepted: number;
+  replied: number;
+  topScore: number | null;
+}
+
+const CONTACTED: Target['status'][] = ['requested', 'connected', 'messaged', 'replied'];
+const ACCEPTED: Target['status'][] = ['connected', 'messaged', 'replied'];
+
+export function campaignRollup(state: AnalyticsInput): CampaignRollup[] {
+  return state.campaigns.map((campaign) => {
+    const targets = state.targets.filter((target) => target.campaignId === campaign.id);
+    const scores = targets.map((target) => target.score);
+    return {
+      campaignId: campaign.id,
+      company: campaign.company,
+      roleTitle: campaign.roleTitle,
+      status: campaign.status,
+      companyMediaKey: companyMediaKey(campaign.company),
+      targets: targets.length,
+      contacted: targets.filter((target) => CONTACTED.includes(target.status)).length,
+      accepted: targets.filter((target) => ACCEPTED.includes(target.status)).length,
+      replied: targets.filter((target) => target.status === 'replied').length,
+      topScore: scores.length === 0 ? null : Math.max(...scores),
+    };
+  });
 }
