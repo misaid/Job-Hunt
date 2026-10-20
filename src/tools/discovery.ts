@@ -1,0 +1,137 @@
+import { z } from 'zod';
+import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import type { Deps } from '../deps.js';
+import { registerTool } from '../mcp/register.js';
+import { AppError } from '../errors.js';
+import { rankPerson } from '../domain/ranking.js';
+import { evaluatePacing } from '../domain/pacing.js';
+import type { RawPerson } from '../types.js';
+
+export async function authStatus(deps: Deps, _input: Record<string, never>) {
+  // accountName is best-effort: it stays undefined when the navigation bar cannot be parsed.
+  return deps.browser.info();
+}
+
+export async function searchPeople(
+  deps: Deps,
+  input: { campaignId?: string; company?: string; roleTitle?: string; keywords?: string[]; includeConnections?: boolean; includeSecondDegree?: boolean; limit?: number },
+) {
+  const campaign = input.campaignId ? deps.store.getCampaign(input.campaignId) : undefined;
+  const company = (input.company ?? campaign?.company ?? '').trim();
+  if (!company) throw new AppError('INVALID_INPUT', 'company is required when no campaignId is given', 'Pass the company you applied to, or a campaignId.');
+  const roleTitle = campaign?.roleTitle ?? input.roleTitle ?? '';
+
+  await deps.browser.ensure();
+  const raw = await deps.browser.searchPeople({ company, firstDegreeOnly: false, limit: input.limit ?? 25 });
+  const includeFirst = input.includeConnections ?? true;
+  const includeSecond = input.includeSecondDegree ?? true;
+  const filtered = raw.filter((person) => (person.degree === 1 ? includeFirst : person.degree === 2 ? includeSecond : false));
+  const ranked = filtered.map((person: RawPerson) => {
+    const stored = deps.store.upsertPerson(person);
+    const score = rankPerson({ headline: person.headline, degree: person.degree, mutualConnections: stored.mutualConnections, roleTitle });
+    if (campaign) deps.store.upsertTarget(campaign.id, stored.id, score.total, score);
+    return { person: stored, score };
+  }).sort((a, b) => b.score.total - a.score.total);
+
+  deps.store.appendInteraction({ type: 'search', ...(campaign ? { campaignId: campaign.id } : {}), text: `search: ${company}` });
+  return { company, campaignId: campaign?.id, roleTitle, people: ranked };
+}
+
+export async function listTargets(deps: Deps, input: { campaignId: string; status?: 'new' | 'requested' | 'connected' | 'messaged' | 'replied' | 'skipped' | 'unknown'; minScore?: number; limit?: number }) {
+  deps.store.getCampaign(input.campaignId);
+  return deps.store.listTargets({
+    campaignId: input.campaignId,
+    ...(input.status ? { status: input.status } : {}),
+    ...(input.minScore !== undefined ? { minScore: input.minScore } : {}),
+    ...(input.limit !== undefined ? { limit: input.limit } : {}),
+  });
+}
+
+export async function listConnections(deps: Deps, input: { company: string }) {
+  await deps.browser.ensure();
+  const people = await deps.browser.listConnections(input.company);
+  return people.map((person) => {
+    const stored = deps.store.upsertPerson(person);
+    return { person: stored, lastContactAt: deps.store.lastInteractionFor(stored.id)?.at };
+  });
+}
+
+export async function checkAcceptedConnections(deps: Deps, input: { campaignId?: string; since?: string }) {
+  const targets = deps.store.listTargets({ status: 'requested', ...(input.campaignId ? { campaignId: input.campaignId } : {}) })
+    .filter((row) => {
+      if (!input.since) return true;
+      const invite = deps.store.lastInteractionFor(row.person.id, ['invite_sent']);
+      return invite !== undefined && invite.at >= input.since;
+    });
+  if (targets.length === 0) return { newlyConnected: [], stillPending: [] };
+  const states = await deps.browser.checkRelationship(targets.map((row) => row.person.profileSlug));
+  const newlyConnected: Array<{ person: unknown; campaign: unknown; relationship: string }> = [];
+  const stillPending: string[] = [];
+  for (const state of states) {
+    const row = targets.find((candidate) => candidate.person.profileSlug === state.slug);
+    if (!row) continue;
+    if (state.relationship === 'connected') {
+      deps.store.setPersonRelationship(row.person.id, 'connected', 1);
+      deps.store.updateTargetStatus(row.target.campaignId, row.person.id, 'connected');
+      deps.store.appendInteraction({ type: 'accept_detected', campaignId: row.target.campaignId, personId: row.person.id });
+      newlyConnected.push({
+        person: deps.store.getPerson(row.person.id),
+        campaign: deps.store.getCampaign(row.target.campaignId),
+        relationship: 'connected',
+      });
+    } else {
+      stillPending.push(state.slug);
+    }
+  }
+  return { newlyConnected, stillPending };
+}
+
+export async function getOutreachContext(deps: Deps, input: { personId: string; campaignId?: string }) {
+  const person = deps.store.getPerson(input.personId);
+  const campaign = input.campaignId
+    ? deps.store.getCampaign(input.campaignId)
+    : deps.store.listCampaigns().find((candidate) => deps.store.getTarget(candidate.id, person.id));
+  const target = campaign ? deps.store.getTarget(campaign.id, person.id) : undefined;
+  const settings = deps.store.getSettings();
+  const now = deps.now();
+  return {
+    person,
+    campaign: campaign ?? null,
+    target: target ?? null,
+    priorMessages: deps.store.listInteractions({ personId: person.id, type: ['invite_sent', 'message_sent'] })
+      .map((interaction) => ({ type: interaction.type, text: interaction.text, at: interaction.at, variant: interaction.variant })),
+    variants: deps.store.listVariants(),
+    limits: { noteMaxChars: settings.noteMaxChars, messageMaxChars: settings.messageMaxChars },
+    relationship: person.relationship,
+    pacing: {
+      invite: evaluatePacing('invite', deps.store, settings, now),
+      message: evaluatePacing('message', deps.store, settings, now),
+    },
+  };
+}
+
+export async function setPersonNote(deps: Deps, input: { personId: string; note: string }) {
+  return deps.store.setPersonNote(input.personId, input.note);
+}
+
+export function registerDiscoveryTools(server: McpServer, deps: Deps): void {
+  registerTool(server, deps, 'auth_status', 'Check whether the stored LinkedIn session is usable.', z.object({}), authStatus);
+  registerTool(server, deps, 'search_people', 'Search LinkedIn for people at a company and rank them. Read-only.', z.object({
+    campaignId: z.string().optional(), company: z.string().optional(), roleTitle: z.string().optional(),
+    includeConnections: z.boolean().optional(), includeSecondDegree: z.boolean().optional(), limit: z.number().int().min(1).max(100).optional(),
+  }), searchPeople);
+  registerTool(server, deps, 'list_targets', 'List ranked targets for a campaign.', z.object({
+    campaignId: z.string(), status: z.enum(['new', 'requested', 'connected', 'messaged', 'replied', 'skipped', 'unknown']).optional(),
+    minScore: z.number().optional(), limit: z.number().int().min(1).optional(),
+  }), listTargets);
+  registerTool(server, deps, 'list_connections', 'List your existing 1st-degree connections at a company.', z.object({ company: z.string() }), listConnections);
+  registerTool(server, deps, 'check_accepted_connections', 'Refresh pending invitations and report who accepted.', z.object({
+    campaignId: z.string().optional(), since: z.string().optional(),
+  }), checkAcceptedConnections);
+  registerTool(server, deps, 'get_outreach_context', 'Everything needed to draft: person, campaign JD, prior messages, variants, limits, and pacing.', z.object({
+    personId: z.string(), campaignId: z.string().optional(),
+  }), getOutreachContext);
+  registerTool(server, deps, 'set_person_note', 'Store a personalization hook about a person.', z.object({
+    personId: z.string(), note: z.string(),
+  }), setPersonNote);
+}
