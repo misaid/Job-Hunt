@@ -276,7 +276,7 @@ New `media` collection in `StateDoc`, defaulting to `[]`:
 interface MediaRecord {
   id: string;
   kind: 'person' | 'company';
-  /** person.id, or the companyId when known, else a normalized company slug. */
+  /** profileSlug for people; the normalized company name for companies. */
   key: string;
   /** Path relative to the data dir, e.g. media/people/<key>.png */
   file: string;
@@ -289,6 +289,16 @@ Unique on `(kind, key)`; a later capture replaces the file and refreshes
 `capturedAt`. Reads tolerate a missing file and missing `media` array — an old
 `state.json` loads unchanged, since `StateFile.doc()` already merges parsed
 values over `defaultState()`.
+
+**Why these keys, and what it costs.** The browser layer knows a profile *slug*
+and a company *name*; it does not know internal `person.id` or a campaign's
+`companyId`, and inventing that plumbing to key files by internal ids would buy
+nothing for a single-user tool. Keying companies by normalized name means a
+company reached through a campaign and the same company reached through a job
+posting resolve to one shared logo. The cost is a real limit: two different
+companies with the same normalized name share one logo, and a company renamed
+between captures gets a second logo. Both are cosmetic failures on a personal
+dashboard, and both are accepted deliberately rather than discovered later.
 
 Files live at `<dataDir>/media/people/<key>.png` and
 `<dataDir>/media/companies/<key>.png`: directories `0700`, files `0600`, the
@@ -305,11 +315,12 @@ Every hook rides on HTML a call was already fetching:
 | `browser.searchPeople` (`src/browser/adapter.ts:92`) | each result card's avatar | cards are already parsed on that page |
 | `browser.resolveCompanyId` (`src/browser/adapter.ts:72`) | the company logo | it already loads the company page to read the org id, so every new campaign gets a logo at no cost |
 | `browser.getProfile` (`src/browser/adapter.ts:120`) | the avatar | profile page already loaded |
-| `browser.searchJobs` (`src/browser/adapter.ts:134`) | the job card's logo | already-fetched page; **unconfirmed** whether the modern job card carries a logo `<img>` |
+| `browser.searchJobs` (`src/browser/adapter.ts:134`) | the job card's logo — **deferred** | the modern job card's image markup is unconfirmed, so this hook is not implemented |
 
-Job cards fall back to the company logo captured in `resolveCompanyId`; when
-neither exists, the UI shows a placeholder monogram. This means the jobs rung
-is useful even if the job-card logo turns out not to be in the DOM.
+Job cards fall back to the company logo captured in `resolveCompanyId`; a
+company that appears only in a job posting is covered by the backfill tool's
+company pass, which visits it by name. When neither exists, the UI shows a
+placeholder monogram, so the jobs rung is useful regardless.
 
 ### Locating the image element
 
@@ -335,8 +346,10 @@ capture_media(campaignId?, kinds?: ['person','company'], limit?: number = 10)
 
 Behavior:
 
-- Walks stored people (and campaigns' companies) that lack a `media` record;
-  `campaignId` narrows to one campaign's people and company.
+- Walks stored people and companies that lack a `media` record. Companies are the
+  union of campaign companies and job-posting companies, so a company that only
+  ever showed up in a job search still gets a logo. `campaignId` narrows to one
+  campaign's people and company.
 - Loads one page per missing entity, captures, and paces every load with the
   existing `awaitDelay(settings, sleep, random)` — the same 3–9s spacing in
   `src/domain/pacing.ts:77` that every other multi-page operation uses.
