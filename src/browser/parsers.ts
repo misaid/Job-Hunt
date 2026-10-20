@@ -138,23 +138,32 @@ export function parseSearchHtml(html: string): RawPerson[] {
   return people;
 }
 
-/** The top card labels the person and their degree, e.g. `Dana Reed Verified Profile 2nd`. */
-const PROFILE_LABEL = /aria-label="([^"]+?)\s+Verified Profile\s+([123])(?:st|nd|rd)"/i;
+/**
+ * The verified label only counts when it sits inside an anchor for THIS slug.
+ * Matching the whole document instead would let another person's card (a
+ * "people also viewed" entry, say) supply the name and degree — and a stray
+ * `1st` there reads as "connected", the spec's worst failure.
+ */
+function profileLabelFor(html: string, slug: string): RegExpMatchArray | null {
+  const re = new RegExp(
+    `href="[^"]*linkedin\\.com/in/${slug}/"[^>]*>[\\s\\S]{0,4000}?aria-label="([^"]+?)\\s+Verified Profile\\s+([123])(?:st|nd|rd)"`,
+    'i',
+  );
+  return html.match(re);
+}
 
 function topCardHtml(html: string, slug: string): string {
-  const labelIndex = html.search(PROFILE_LABEL);
   const anchorIndex = html.search(new RegExp(`linkedin\\.com/in/${slug}/`, 'i'));
-  const source = labelIndex !== -1 ? labelIndex : anchorIndex;
-  // No profile card for this slug: never scrape unrelated page text (that is how
-  // a stranger once read as a 1st-degree connection).
-  if (source === -1) return '';
-  const start = html.lastIndexOf('<', source);
+  // No card for this slug: never scrape unrelated page text (that is how a
+  // stranger once read as a 1st-degree connection).
+  if (anchorIndex === -1) return '';
+  const start = html.lastIndexOf('<', anchorIndex);
   return html.slice(start, start + 40_000);
 }
 
 export function parseProfileHtml(html: string, slug: string): RawProfile {
   const lines = stripTagsToLines(topCardHtml(html, slug));
-  const label = html.match(PROFILE_LABEL);
+  const label = profileLabelFor(html, slug);
   const bulletLine = lines.find((line) => DEGREE_LINE.test(line));
   const degree = normalizeDegree(label?.[2]) ?? normalizeDegree(bulletLine?.match(/([123])/)?.[1]);
   const name = (label?.[1] ?? '').trim()
@@ -306,14 +315,18 @@ function jobCardsFromHtml(html: string, now: Date): RawJob[] {
   return jobs;
 }
 
+/** The selected card shows `Selected, <title>`; some show `<title> (Verified job)`. */
+function cleanJobTitle(text: string): string {
+  return text.replace(/^selected,\s*/i, '').replace(/\s*\(verified job\)\s*$/i, '').trim();
+}
+
 function jobFromCard(card: string, id: string, now: Date): RawJob | null {
   const lines = stripTagsToLines(card);
   if (lines.length === 0) return null;
-  // The selected card renders a `Selected, <title>` label before the title.
-  const title = (lines[0] ?? '').replace(/^selected,\s*/i, '').trim();
+  const title = cleanJobTitle(lines[0] ?? '');
   if (!title) return null;
   let index = 1;
-  if ((lines[index] ?? '').trim() === title) index += 1;
+  if (cleanJobTitle(lines[index] ?? '') === title) index += 1;
   const company = lines[index] ?? '';
   index += 1;
   const locationLine = lines[index] ?? '';

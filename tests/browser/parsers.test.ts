@@ -84,14 +84,25 @@ describe('parseProfileHtml', () => {
 
   it('reports a 2nd-degree stranger from the card, not stray 1st text', () => {
     const html = '<html><body><p>Marco 1st degree connection</p>'
-      + '<div aria-label="Dana Reed Verified Profile 2nd"><h1>Dana Reed</h1>'
+      + '<a href="https://www.linkedin.com/in/dana-reed/"><div aria-label="Dana Reed Verified Profile 2nd"><h1>Dana Reed</h1>'
       + '<p><span>· 2nd</span></p><p>Staff Engineer at Acme</p>'
-      + '<button>Connect</button><p>12 mutual connections</p></div></body></html>';
+      + '<button>Connect</button><p>12 mutual connections</p></div></a></body></html>';
     const profile = parseProfileHtml(html, 'dana-reed');
     expect(profile).toMatchObject({
       profileSlug: 'dana-reed', name: 'Dana Reed', degree: 2, relationship: 'none',
       company: 'Acme', mutualConnections: 12,
     });
+  });
+
+  it("ignores another person's verified label that precedes the target", () => {
+    const html = '<html><body>'
+      + '<div aria-label="Marco Polo Verified Profile 1st"><span>Marco Polo</span></div>'
+      + '<a href="https://www.linkedin.com/in/dana-reed/" componentkey="card">'
+      + '<div aria-label="Dana Reed Verified Profile 2nd"><span>Dana Reed</span>'
+      + '<p>· 2nd</p><p>Staff Engineer at Acme</p><button>Connect</button></div></a>'
+      + '</body></html>';
+    const profile = parseProfileHtml(html, 'dana-reed');
+    expect(profile).toMatchObject({ name: 'Dana Reed', degree: 2, relationship: 'none' });
   });
 });
 
@@ -167,5 +178,13 @@ describe('parseJobsHtml', () => {
     expect(ids).toEqual(['4001001', '4001002', '4001003', '4001004', '4001005']);
     expect(new Set(ids).size).toBe(ids.length);
     expect(jobs.find((job) => job.postingId === '4001001')?.title).toBe('Senior Product Manager');
+  });
+
+  it('strips the "Verified job" badge so company and location stay aligned', () => {
+    const jobs = parseJobsHtml(fixture('jobs.html'), now);
+    const job = jobs.find((candidate) => candidate.postingId === '4001004');
+    expect(job?.title).toBe('Technical Product Manager');
+    expect(job?.company).toBe('Northwind');
+    expect(job?.location).toBe('Denver, CO');
   });
 });
