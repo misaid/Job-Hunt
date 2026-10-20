@@ -94,9 +94,11 @@ export class PlaywrightBrowser implements Browser {
       const html = await this.navigate(LINKEDIN.searchPeople(input.companyId, input.firstDegreeOnly ?? false, page), `search-${page}`);
       const parsed = await withArtifacts(this.session.page, this.artifactsDir, `search-parse-${page}`, async () => {
         const found = parseSearchHtml(html);
-        // Empty is ambiguous. Only an explicit end marker or a present results
-        // shell may mean "no more people"; otherwise the scrape is broken.
-        if (found.length === 0 && !looksLikeNoResultsPage(html) && !looksLikeSearchPage(html)) {
+        // Empty is ambiguous. Page 1 must be a real, parseable result page: only an
+        // explicit no-results marker may mean "no people". Past page 1 an empty page
+        // is the normal end of results, so a present shell is accepted there.
+        const endOfResults = looksLikeNoResultsPage(html) || (page > 1 && looksLikeSearchPage(html));
+        if (found.length === 0 && !endOfResults) {
           throw new Error('the people page contained no recognizable results');
         }
         return found;
