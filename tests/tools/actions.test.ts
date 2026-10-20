@@ -88,7 +88,9 @@ describe('connection request tools', () => {
     (deps.browser as unknown as { sendInvite: () => Promise<never> }).sendInvite = async () => { throw new Error('target closed'); };
     await expect(sendConnectionRequest(deps, { approvalId: prepared.approvalId })).rejects.toThrow(/could not be confirmed/);
     expect(deps.store.getTarget(campaign.id, person.id)?.status).toBe('unknown');
+    expect(deps.store.listInteractions({ personId: person.id, type: 'invite_sent' })[0]).toMatchObject({ approvalId: prepared.approvalId, outcome: 'error' });
     expect(readActionLog(actionLogPath(deps.config))[0]).toMatchObject({ tool: 'send_connection_request', outcome: 'error' });
+    await expect(sendConnectionRequest(deps, { approvalId: prepared.approvalId })).rejects.toThrow(/already used/i);
   });
 });
 
