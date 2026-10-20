@@ -20,7 +20,7 @@ async function main(): Promise<void> {
     try {
       await closeDeps(deps);
     } catch (err) {
-      console.error(`Shutdown problem: ${err instanceof Error ? err.message : String(err)}`);
+      console.error(`Shutdown problem: ${safeMessage(err)}`);
     } finally {
       process.exit(0);
     }
@@ -29,7 +29,18 @@ async function main(): Promise<void> {
   process.on('SIGTERM', shutdown);
 }
 
+/** `String(err)` itself throws for a null-prototype object; reporting must not. */
+function safeMessage(err: unknown): string {
+  if (err instanceof AppError) return `${err.message} ${err.remedy}`;
+  if (err instanceof Error) return err.message;
+  try {
+    return String(err);
+  } catch {
+    return 'an error that could not be described';
+  }
+}
+
 main().catch((err) => {
-  console.error(err instanceof AppError ? `${err.message} ${err.remedy}` : err instanceof Error ? err.message : String(err));
+  console.error(safeMessage(err));
   process.exit(1);
 });

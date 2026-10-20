@@ -1460,11 +1460,19 @@ import { describe, expect, it, vi } from 'vitest';
 import { closeDeps, type BuiltDeps } from '../src/deps.js';
 
 describe('closeDeps', () => {
-  it('closes the session it built and is otherwise a no-op', async () => {
+  it('closes the session it built and leaves the browser alone', async () => {
     const close = vi.fn(async () => undefined);
-    const deps = { session: { close }, browser: {} } as unknown as BuiltDeps;
+    const browser = { ensure: vi.fn() };
+    const deps = { session: { close }, browser } as unknown as BuiltDeps;
     await closeDeps(deps);
     expect(close).toHaveBeenCalledTimes(1);
+    expect(browser.ensure).not.toHaveBeenCalled();
+  });
+
+  it('propagates a failure to close so the caller can report it', async () => {
+    const close = vi.fn(async () => { throw new Error('browser already gone'); });
+    const deps = { session: { close }, browser: {} } as unknown as BuiltDeps;
+    await expect(closeDeps(deps)).rejects.toThrow('browser already gone');
   });
 });
 ```
@@ -1599,7 +1607,7 @@ async function main(): Promise<void> {
     try {
       await closeDeps(deps);
     } catch (err) {
-      console.error(`Shutdown problem: ${err instanceof Error ? err.message : String(err)}`);
+      console.error(`Shutdown problem: ${safeMessage(err)}`);
     } finally {
       process.exit(0);
     }
@@ -1608,8 +1616,19 @@ async function main(): Promise<void> {
   process.on('SIGTERM', shutdown);
 }
 
+/** `String(err)` itself throws for a null-prototype object; reporting must not. */
+function safeMessage(err: unknown): string {
+  if (err instanceof AppError) return `${err.message} ${err.remedy}`;
+  if (err instanceof Error) return err.message;
+  try {
+    return String(err);
+  } catch {
+    return 'an error that could not be described';
+  }
+}
+
 main().catch((err) => {
-  console.error(err instanceof AppError ? `${err.message} ${err.remedy}` : err instanceof Error ? err.message : String(err));
+  console.error(safeMessage(err));
   process.exit(1);
 });
 ```
@@ -1617,7 +1636,7 @@ main().catch((err) => {
 - [ ] **Step 7: Run the test and typecheck (index will not compile until Tasks 7-8 add the modules; typecheck is expected to fail on missing tool modules at this point, so run the test only)**
 
 Run: `npx vitest run tests/mcp/register.test.ts tests/deps.test.ts`
-Expected: PASS (8 tests).
+Expected: PASS (9 tests).
 
 - [ ] **Step 8: Commit**
 
