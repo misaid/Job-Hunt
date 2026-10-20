@@ -6,6 +6,9 @@ export const LINKEDIN = {
   searchPeople: (company: string, firstDegreeOnly: boolean) =>
     `https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(company)}` +
     `&origin=FACETED_SEARCH${firstDegreeOnly ? '&network=%5B%22F%22%5D' : ''}`,
+  jobsSearch: (keywords: string, location: string) =>
+    `https://www.linkedin.com/jobs/search/?keywords=${encodeURIComponent(keywords)}` +
+    `&location=${encodeURIComponent(location)}&f_WT=1%2C3&sortBy=DD`,
   invitationManager: 'https://www.linkedin.com/mynetwork/invitation-manager/',
 } as const;
 

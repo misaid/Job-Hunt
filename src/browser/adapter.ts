@@ -1,14 +1,26 @@
-import type { Degree, InviteOutcome, MessageOutcome, RawPerson, RawProfile, Relationship, SessionInfo } from '../types.js';
+import type { Degree, InviteOutcome, MessageOutcome, RawJob, RawPerson, RawProfile, Relationship, SessionInfo } from '../types.js';
 import { ensureSession, type SessionHandle } from './session.js';
 import { LINKEDIN, SELECTORS } from './linkedin.js';
 import { withArtifacts } from './artifacts.js';
 import { withRetry } from './retry.js';
-import { parseProfileHtml, parseSearchHtml } from './parsers.js';
+import { looksLikeNoResultsPage, parseJobsHtml, parseProfileHtml, parseSearchHtml } from './parsers.js';
+import { selectRecentJobs } from '../domain/jobs.js';
 
 export interface SearchInput {
   company: string;
   firstDegreeOnly?: boolean;
   limit?: number;
+}
+
+export interface SearchJobsInput {
+  keywords: string;
+  location: string;
+  limit?: number;
+}
+
+export interface JobSearchResult {
+  jobs: RawJob[];
+  hiddenRemote: number;
 }
 
 export interface Browser {
@@ -18,12 +30,17 @@ export interface Browser {
   listConnections(company: string): Promise<RawPerson[]>;
   getProfile(slug: string): Promise<RawProfile>;
   checkRelationship(slugs: string[]): Promise<Array<{ slug: string; relationship: Relationship; degree: Degree }>>;
+  searchJobs(input: SearchJobsInput): Promise<JobSearchResult>;
   sendInvite(slug: string, note?: string): Promise<InviteOutcome>;
   sendMessage(slug: string, text: string): Promise<MessageOutcome>;
 }
 
 export class PlaywrightBrowser implements Browser {
-  constructor(private readonly session: SessionHandle, private readonly artifactsDir: string) {}
+  constructor(
+    private readonly session: SessionHandle,
+    private readonly artifactsDir: string,
+    private readonly now: () => Date = () => new Date(),
+  ) {}
 
   info(): Promise<SessionInfo> {
     return ensureSession(this.session);
@@ -66,6 +83,19 @@ export class PlaywrightBrowser implements Browser {
       results.push({ slug, relationship: profile.relationship, degree: profile.degree });
     }
     return results;
+  }
+
+  async searchJobs(input: SearchJobsInput): Promise<JobSearchResult> {
+    return withArtifacts(this.session.page, this.artifactsDir, 'jobs', async () => {
+      const html = await this.navigate(LINKEDIN.jobsSearch(input.keywords, input.location), 'jobs-navigate');
+      const parsed = parseJobsHtml(html, this.now());
+      // A page with no cards is either genuinely empty or no longer matches our
+      // selectors. Only an explicit no-results marker may mean "no jobs".
+      if (parsed.length === 0 && !looksLikeNoResultsPage(html)) {
+        throw new Error('the jobs page contained no recognizable postings');
+      }
+      return selectRecentJobs(parsed, input.limit === undefined ? {} : { limit: input.limit });
+    });
   }
 
   async sendInvite(slug: string, note?: string): Promise<InviteOutcome> {
