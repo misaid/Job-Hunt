@@ -186,6 +186,10 @@ const WORKPLACE_BY_FACET: Record<string, WorkplaceType> = { '1': 'on_site', '2':
 
 const JOB_URN = /jobPosting:(\d+)/;
 
+/** Current LinkedIn job cards carry `componentkey="job-card-component-ref-<id>"`. */
+const JOB_CARD_REF = /componentkey="job-card-component-ref-(\d+)"/g;
+const POSTED_LINE = /^(?:posted\s+)?(.+?ago|just now|today|yesterday)$/i;
+
 export function parseJobAge(text: string, now: Date): string | null {
   const cleaned = text.replace(/reposted\s+/i, '').replace(/\s+/g, ' ').trim().toLowerCase();
   if (cleaned === 'now' || cleaned === 'just now' || cleaned === 'today') return now.toISOString();
@@ -291,8 +295,52 @@ function jobCardsFromHtml(html: string, now: Date): RawJob[] {
   return jobs;
 }
 
+function jobFromCard(card: string, id: string, now: Date): RawJob | null {
+  const lines = stripTagsToLines(card);
+  if (lines.length === 0) return null;
+  // The selected card renders a `Selected, <title>` label before the title.
+  const title = (lines[0] ?? '').replace(/^selected,\s*/i, '').trim();
+  if (!title) return null;
+  let index = 1;
+  if ((lines[index] ?? '').trim() === title) index += 1;
+  const company = lines[index] ?? '';
+  index += 1;
+  const locationLine = lines[index] ?? '';
+  const location = locationLine.replace(/\s*\((?:remote|hybrid|on-?site)\)\s*$/i, '').trim();
+  const postedLine = lines.find((line) => POSTED_LINE.test(line)) ?? '';
+  const postedText = postedLine.replace(/^posted\s+/i, '').trim();
+  return {
+    postingId: id,
+    title,
+    company,
+    location,
+    workplaceType: normalizeWorkplaceType(locationLine, card),
+    url: `https://www.linkedin.com/jobs/view/${id}/`,
+    postedText,
+    postedAt: postedText ? parseJobAge(postedText, now) : null,
+  };
+}
+
 export function parseJobsHtml(html: string, now: Date): RawJob[] {
   const found = new Map<string, RawJob>();
+  // Current LinkedIn job cards are keyed by componentkey ref; each ref appears
+  // twice per card, so collapse on the id. Fall back to the old embedded JSON
+  // and card markup if no refs are present.
+  const starts: Array<{ id: string; index: number }> = [];
+  const seenIds = new Set<string>();
+  for (const match of html.matchAll(JOB_CARD_REF)) {
+    const id = match[1]!;
+    if (seenIds.has(id)) continue;
+    seenIds.add(id);
+    starts.push({ id, index: html.lastIndexOf('<', match.index) });
+  }
+  for (let i = 0; i < starts.length; i += 1) {
+    const { id, index } = starts[i]!;
+    const end = starts[i + 1]?.index ?? html.length;
+    const job = jobFromCard(html.slice(index, end), id, now);
+    if (job && !found.has(job.postingId)) found.set(job.postingId, job);
+  }
+  if (found.size > 0) return [...found.values()];
   for (const blob of extractJsonBlobs(html)) {
     walk(blob, (obj) => {
       const job = jobFromRecord(obj, now);

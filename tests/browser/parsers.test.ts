@@ -148,4 +148,12 @@ describe('parseJobsHtml', () => {
     expect(looksLikeNoResultsPage('<p>No matching jobs found. Try a new search.</p>')).toBe(true);
     expect(looksLikeNoResultsPage('<p>Something else entirely</p>')).toBe(false);
   });
+
+  it('reads componentkey cards, collapsing the repeated ref and the Selected prefix', () => {
+    const jobs = parseJobsHtml(fixture('jobs.html'), now);
+    const ids = jobs.map((job) => job.postingId);
+    expect(ids).toEqual(['4001001', '4001002', '4001003', '4001004', '4001005']);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(jobs.find((job) => job.postingId === '4001001')?.title).toBe('Senior Product Manager');
+  });
 });
