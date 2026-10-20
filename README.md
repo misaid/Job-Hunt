@@ -56,6 +56,20 @@ Or build once and point at `dist/index.js` with `node`.
 5. "Draft an advice-first message for Dana." → `get_outreach_context`, then
    `prepare_message`, then `send_message` after approval
 
+### Job search
+
+- `search_jobs` — search LinkedIn job postings by role and location. Sorted most recent
+  first; fully-remote postings are hidden and hybrid and on-site are kept. Read-only
+  on LinkedIn, and records what it finds.
+- `list_jobs` — list stored job records, newest first, optionally filtered by status or company.
+- `set_job_status` — mark a stored job `new`, `applied`, or `skipped`, with an optional note.
+
+`search_jobs` looks for postings matching a role in a place you name, and hides
+postings that are fully remote — hybrid and on-site are both welcome. Results come
+back ordered by how recently they were posted, and each one is stored so you can
+track it with `set_job_status` later. Searching is read-only: it never applies to
+anything.
+
 ## Commands
 
 | command | purpose |
@@ -86,6 +100,8 @@ Run once with a real account, in order; stop at the first failure.
 12. Confirm `state.json` is mode `0600`, `logs/actions.jsonl` has one line for the send with
     `outcome: "ok"` (and one with `code: "AMBIGUOUS_WRITE"` if any step failed that way), and
     `screenshots/` only contains entries if a step actually failed.
+13. `search_jobs` for a real role and city → recent postings, none of them fully
+    remote. Run it again → `discovered` is 0 and no duplicates appear in `list_jobs`.
 
 ## Safety model
 
