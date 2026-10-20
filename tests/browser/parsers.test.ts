@@ -81,6 +81,18 @@ describe('parseProfileHtml', () => {
     expect(profile.degree).toBeNull();
     expect(profile.relationship).not.toBe('connected');
   });
+
+  it('reports a 2nd-degree stranger from the card, not stray 1st text', () => {
+    const html = '<html><body><p>Marco 1st degree connection</p>'
+      + '<div aria-label="Dana Reed Verified Profile 2nd"><h1>Dana Reed</h1>'
+      + '<p><span>· 2nd</span></p><p>Staff Engineer at Acme</p>'
+      + '<button>Connect</button><p>12 mutual connections</p></div></body></html>';
+    const profile = parseProfileHtml(html, 'dana-reed');
+    expect(profile).toMatchObject({
+      profileSlug: 'dana-reed', name: 'Dana Reed', degree: 2, relationship: 'none',
+      company: 'Acme', mutualConnections: 12,
+    });
+  });
 });
 
 describe('parseJobAge', () => {
