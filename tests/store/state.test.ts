@@ -44,4 +44,13 @@ describe('StateFile', () => {
     expect(doc.settings.invitesPerDay).toBe(10);
     expect(doc.variants).toEqual([]);
   });
+
+  it('loads a state file written before job records existed', () => {
+    fs.writeFileSync(file, JSON.stringify({
+      version: 1, campaigns: [], people: [], targets: [], interactions: [], approvals: [], variants: [],
+      settings: { invitesPerDay: 10, invitesPerWeek: 40, messagesPerDay: 25, minDelayMs: 3000, maxDelayMs: 9000, noteMaxChars: 300, messageMaxChars: 1900 },
+    }));
+    const doc = new StateFile(file).doc();
+    expect(doc.jobs).toEqual([]);
+  });
 });

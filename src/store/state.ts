@@ -2,11 +2,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DEFAULT_SETTINGS } from '../config.js';
 import { AppError } from '../errors.js';
-import type { Approval, Campaign, Interaction, Person, Settings, Target, Variant } from '../types.js';
+import type { Approval, Campaign, Interaction, Job, Person, Settings, Target, Variant } from '../types.js';
 
 export interface StateDoc {
   version: 1;
   campaigns: Campaign[];
+  jobs: Job[];
   people: Person[];
   targets: Target[];
   interactions: Interaction[];
@@ -19,6 +20,7 @@ export function defaultState(): StateDoc {
   return {
     version: 1,
     campaigns: [],
+    jobs: [],
     people: [],
     targets: [],
     interactions: [],
@@ -57,6 +59,7 @@ export class StateFile {
       ...base,
       ...parsed,
       campaigns: parsed.campaigns ?? [],
+      jobs: parsed.jobs ?? [],
       people: parsed.people ?? [],
       targets: parsed.targets ?? [],
       interactions: parsed.interactions ?? [],

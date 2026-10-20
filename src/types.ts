@@ -139,3 +139,25 @@ export interface InviteOutcome {
 export interface MessageOutcome {
   status: 'sent' | 'ambiguous';
 }
+
+export type WorkplaceType = 'on_site' | 'remote' | 'hybrid' | 'unknown';
+export type JobStatus = 'new' | 'applied' | 'skipped';
+
+export interface RawJob {
+  postingId: string;
+  title: string;
+  company: string;
+  location: string;
+  workplaceType: WorkplaceType;
+  url: string;
+  postedText: string;
+  postedAt: string | null;
+}
+
+export interface Job extends RawJob {
+  id: string;
+  status: JobStatus;
+  firstSeenAt: string;
+  lastSeenAt: string;
+  notes?: string;
+}
