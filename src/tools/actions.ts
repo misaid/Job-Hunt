@@ -7,6 +7,47 @@ import { assertPacing, awaitDelay } from '../domain/pacing.js';
 import { assertMessageValid, assertNoteValid } from '../domain/validation.js';
 import { consumeApproval, prepareApproval } from '../domain/approvals.js';
 import { actionLogPath, appendActionLog } from './log.js';
+import type { Approval, Person } from '../types.js';
+
+/**
+ * A browser exception raised after the approval was consumed leaves the outcome
+ * genuinely unknown: the click may or may not have landed. Record it so the user
+ * can see what happened, and never retry automatically.
+ */
+function recordUnconfirmedWrite(
+  deps: Deps,
+  args: {
+    tool: string;
+    interaction: 'invite_sent' | 'message_sent';
+    person: Person;
+    approval: Approval;
+    err: unknown;
+    text?: string;
+    campaignId?: string;
+  },
+): void {
+  const { person, approval, campaignId } = args;
+  if (campaignId) deps.store.updateTargetStatus(campaignId, person.id, 'unknown');
+  deps.store.appendInteraction({
+    type: args.interaction,
+    personId: person.id,
+    approvalId: approval.id,
+    outcome: 'error',
+    error: 'unconfirmed',
+    ...(args.text ? { text: args.text } : {}),
+    ...(campaignId ? { campaignId } : {}),
+  });
+  appendActionLog(actionLogPath(deps.config), {
+    at: deps.now().toISOString(),
+    tool: args.tool,
+    outcome: 'error',
+    code: args.err instanceof AppError ? args.err.code : 'AMBIGUOUS_WRITE',
+    personId: person.id,
+    approvalId: approval.id,
+    ...(campaignId ? { campaignId } : {}),
+    detail: 'the adapter threw after the approval was consumed',
+  });
+}
 
 export async function prepareConnectionRequest(deps: Deps, input: { personId: string; campaignId?: string; note?: string }) {
   const person = deps.store.getPerson(input.personId);
@@ -51,7 +92,13 @@ export async function sendConnectionRequest(deps: Deps, input: { approvalId: str
   assertPacing('invite', deps.store, deps.store.getSettings(), deps.now());
   await awaitDelay(deps.store.getSettings(), deps.sleep, deps.random);
   consumeApproval(deps.store, input.approvalId, deps.now());
-  const outcome = await deps.browser.sendInvite(approval.payload.profileSlug, approval.payload.note);
+  let outcome;
+  try {
+    outcome = await deps.browser.sendInvite(approval.payload.profileSlug, approval.payload.note);
+  } catch (err) {
+    recordUnconfirmedWrite(deps, { tool: 'send_connection_request', interaction: 'invite_sent', person, approval, err, ...(approval.payload.campaignId ? { campaignId: approval.payload.campaignId } : {}) });
+    throw new AppError('AMBIGUOUS_WRITE', 'the connection request could not be confirmed', 'Check LinkedIn manually. Do not retry this approval; if no request appears, prepare a new one.', { personId: person.id, cause: err instanceof AppError ? err.code : 'unknown' });
+  }
   if (outcome.status === 'ambiguous') {
     if (approval.payload.campaignId) deps.store.updateTargetStatus(approval.payload.campaignId, person.id, 'unknown');
     deps.store.appendInteraction({ type: 'invite_sent', personId: person.id, approvalId: approval.id, outcome: 'error', error: 'ambiguous' });
@@ -141,7 +188,13 @@ export async function sendMessage(deps: Deps, input: { approvalId: string }) {
   consumeApproval(deps.store, input.approvalId, deps.now());
   const prepared = deps.store.listInteractions({ personId: person.id, type: 'message_prepared' })
     .find((interaction) => interaction.approvalId === approval.id);
-  const outcome = await deps.browser.sendMessage(approval.payload.profileSlug, approval.payload.text);
+  let outcome;
+  try {
+    outcome = await deps.browser.sendMessage(approval.payload.profileSlug, approval.payload.text);
+  } catch (err) {
+    recordUnconfirmedWrite(deps, { tool: 'send_message', interaction: 'message_sent', person, approval, err, text: approval.payload.text, ...(approval.payload.campaignId ? { campaignId: approval.payload.campaignId } : {}) });
+    throw new AppError('AMBIGUOUS_WRITE', 'the message could not be confirmed', 'Check the LinkedIn thread manually. Do not retry this approval.', { personId: person.id, cause: err instanceof AppError ? err.code : 'unknown' });
+  }
   if (outcome.status === 'ambiguous') {
     if (approval.payload.campaignId) deps.store.updateTargetStatus(approval.payload.campaignId, person.id, 'unknown');
     deps.store.appendInteraction({ type: 'message_sent', personId: person.id, approvalId: approval.id, text: approval.payload.text, outcome: 'error', error: 'ambiguous' });
