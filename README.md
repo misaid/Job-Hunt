@@ -65,6 +65,7 @@ Or build once and point at `dist/index.js` with `node`.
 | `npm test` | unit and fixture tests, no network |
 | `npm run typecheck` | strict TypeScript check |
 | `LINKEDIN_SMOKE=1 npm run smoke -- --company "Acme"` | read-only live search, never sends |
+| `npm run smoke` | refuses to run without the `LINKEDIN_SMOKE=1` env var by design |
 
 ## Manual end-to-end check
 
@@ -81,7 +82,7 @@ Run once with a real account, in order; stop at the first failure.
 9. `check_accepted_connections` → returns `stillPending` for that person.
 10. `get_outreach_context` → includes the stored JD and prior note.
 11. Set `invitesPerDay` to 0 via `update_settings`, then `prepare_connection_request`
-    → `RATE_LIMITED`; set it back.
+    → `RATE_LIMITED`; then set it back to `10`.
 12. Confirm `state.json` is mode `0600`, `logs/actions.jsonl` has one line for the send with
     `outcome: "ok"` (and one with `code: "AMBIGUOUS_WRITE"` if any step failed that way), and
     `screenshots/` only contains entries if a step actually failed.
