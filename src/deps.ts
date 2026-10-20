@@ -19,12 +19,13 @@ export interface BuiltDeps extends Deps {
 
 export async function buildDeps(config: Config = loadConfig()): Promise<BuiltDeps> {
   const session = await launchSession(config.profileDir, true);
-  const store = new Store({ stateFile: new StateFile(config.statePath), now: () => new Date() });
+  const now = (): Date => new Date();
+  const store = new Store({ stateFile: new StateFile(config.statePath), now });
   return {
     store,
     browser: new PlaywrightBrowser(session, config.artifactsDir),
     config,
-    now: () => new Date(),
+    now,
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     random: Math.random,
     session,

@@ -1,5 +1,6 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { AppError } from './errors.js';
 import { buildDeps, closeDeps } from './deps.js';
 import { registerCampaignTools } from './tools/campaigns.js';
 import { registerDiscoveryTools } from './tools/discovery.js';
@@ -15,12 +16,20 @@ async function main(): Promise<void> {
   registerStatsTools(server, deps);
   const transport = new StdioServerTransport();
   await server.connect(transport);
-  const shutdown = async () => { await closeDeps(deps); process.exit(0); };
+  const shutdown = async () => {
+    try {
+      await closeDeps(deps);
+    } catch (err) {
+      console.error(`Shutdown problem: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      process.exit(0);
+    }
+  };
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);
 }
 
 main().catch((err) => {
-  console.error(err instanceof Error ? err.message : String(err));
+  console.error(err instanceof AppError ? `${err.message} ${err.remedy}` : err instanceof Error ? err.message : String(err));
   process.exit(1);
 });

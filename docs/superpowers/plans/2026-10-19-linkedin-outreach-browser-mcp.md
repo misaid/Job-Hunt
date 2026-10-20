@@ -1315,7 +1315,7 @@ git commit -m "feat: add connection request and message sending with ambiguity r
 
 **Files:**
 - Create: `src/deps.ts`, `src/mcp/register.ts`, `src/index.ts`
-- Test: `tests/mcp/register.test.ts`
+- Test: `tests/mcp/register.test.ts`, `tests/deps.test.ts`
 
 **Interfaces:**
 - Consumes: `Store`, `StateFile`, `PlaywrightBrowser`, `Browser`, `Config`, `loadConfig`, `toToolResult`, `ok`.
@@ -1331,8 +1331,13 @@ Run: `node -e "console.log(require('@modelcontextprotocol/sdk/package.json').ver
 
 ```ts
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { AppError } from '../../src/errors.js';
-import { runTool } from '../../src/mcp/register.js';
+import { registerTool, runTool } from '../../src/mcp/register.js';
+import type { Deps } from '../../src/deps.js';
 
 describe('runTool', () => {
   it('wraps success as ok JSON text content', async () => {
@@ -1354,6 +1359,113 @@ describe('runTool', () => {
     expect(result.isError).toBe(true);
     expect(JSON.parse(result.content[0]?.text ?? '{}').error.message).toBe('kaboom');
   });
+
+  it('still returns an error result when the thrown value cannot be stringified', async () => {
+    const weird = Object.create(null) as object;
+    const result = await runTool(async () => { throw weird; });
+    expect(result.isError).toBe(true);
+    expect(JSON.parse(result.content[0]?.text ?? '{}').error.code).toBe('INVALID_INPUT');
+  });
+});
+
+// The three tests below drive the seam through the real SDK over an in-memory
+// transport (no sockets, no browser): they prove that the installed MCP version
+// accepts the zod input schema, the `ToolContent` result shape, and that a
+// throwing handler reaches the client as an error result rather than a protocol
+// failure.
+function stubDeps(): Deps {
+  return {
+    store: {} as never,
+    browser: {} as never,
+    config: {} as never,
+    now: () => new Date('2026-10-19T12:00:00Z'),
+    sleep: async () => undefined,
+    random: () => 0.5,
+  };
+}
+
+describe('registerTool', () => {
+  it('registers a tool the SDK can list and call', async () => {
+    const server = new McpServer({ name: 'test-server', version: '0.0.0' });
+    registerTool(server, stubDeps(), 'echo', 'Echo the value back.', z.object({ value: z.string() }), async (_deps, input) => ({
+      echoed: input.value,
+    }));
+
+    const client = new Client({ name: 'test-client', version: '0.0.0' });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    await Promise.all([client.connect(clientTransport), server.connect(serverTransport)]);
+
+    const listed = await client.listTools();
+    expect(listed.tools.map((tool) => tool.name)).toEqual(['echo']);
+    expect(listed.tools[0]?.description).toBe('Echo the value back.');
+    expect(listed.tools[0]?.inputSchema).toMatchObject({ type: 'object' });
+
+    const called = await client.callTool({ name: 'echo', arguments: { value: 'hello' } });
+    expect(called.isError).toBeFalsy();
+    const text = (called.content[0] as { type: 'text'; text: string } | undefined)?.text ?? '{}';
+    expect(JSON.parse(text)).toEqual({ ok: true, data: { echoed: 'hello' } });
+
+    await client.close();
+    await server.close();
+  });
+
+  it('registers a tool that takes no arguments', async () => {
+    const server = new McpServer({ name: 'test-server', version: '0.0.0' });
+    registerTool(server, stubDeps(), 'list_things', 'List things.', z.object({}), async () => ({ things: [] }));
+
+    const client = new Client({ name: 'test-client', version: '0.0.0' });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    await Promise.all([client.connect(clientTransport), server.connect(serverTransport)]);
+
+    const listed = await client.listTools();
+    expect(listed.tools[0]?.inputSchema).toMatchObject({ type: 'object' });
+
+    const called = await client.callTool({ name: 'list_things', arguments: {} });
+    expect(called.isError).toBeFalsy();
+    const text = (called.content[0] as { type: 'text'; text: string } | undefined)?.text ?? '{}';
+    expect(JSON.parse(text)).toEqual({ ok: true, data: { things: [] } });
+
+    await client.close();
+    await server.close();
+  });
+
+  it('reports a throwing handler as an error result over the wire', async () => {
+    const server = new McpServer({ name: 'test-server', version: '0.0.0' });
+    registerTool(server, stubDeps(), 'boom', 'Always fails.', z.object({}), async () => {
+      throw new AppError('NOT_FOUND', 'nothing here', 'pick another id');
+    });
+
+    const client = new Client({ name: 'test-client', version: '0.0.0' });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    await Promise.all([client.connect(clientTransport), server.connect(serverTransport)]);
+
+    const called = await client.callTool({ name: 'boom', arguments: {} });
+    expect(called.isError).toBe(true);
+    const text = (called.content[0] as { type: 'text'; text: string } | undefined)?.text ?? '{}';
+    expect(JSON.parse(text)).toEqual({
+      ok: false,
+      error: { code: 'NOT_FOUND', message: 'nothing here', remedy: 'pick another id' },
+    });
+
+    await client.close();
+    await server.close();
+  });
+});
+```
+
+`tests/deps.test.ts`:
+
+```ts
+import { describe, expect, it, vi } from 'vitest';
+import { closeDeps, type BuiltDeps } from '../src/deps.js';
+
+describe('closeDeps', () => {
+  it('closes the session it built and is otherwise a no-op', async () => {
+    const close = vi.fn(async () => undefined);
+    const deps = { session: { close }, browser: {} } as unknown as BuiltDeps;
+    await closeDeps(deps);
+    expect(close).toHaveBeenCalledTimes(1);
+  });
 });
 ```
 
@@ -1367,19 +1479,39 @@ Expected: FAIL — cannot resolve `../../src/mcp/register.js`.
 ```ts
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { z } from 'zod';
-import { toToolResult, ok } from '../errors.js';
+import { toToolResult, ok, type ToolError } from '../errors.js';
 import type { Deps } from '../deps.js';
 
-export interface ToolContent {
+// A type alias, not an interface: the SDK's result type carries a string index
+// signature, and only type aliases get the implicit index signature it needs.
+export type ToolContent = {
   content: Array<{ type: 'text'; text: string }>;
   isError?: boolean;
-}
+};
 
 export async function runTool<T>(fn: () => Promise<T>): Promise<ToolContent> {
   try {
     return { content: [{ type: 'text', text: JSON.stringify(ok(await fn())) }] };
   } catch (err) {
-    return { content: [{ type: 'text', text: JSON.stringify(toToolResult(err)) }], isError: true };
+    return { content: [{ type: 'text', text: stringifyToolResult(err) }], isError: true };
+  }
+}
+
+const FALLBACK_ERROR: ToolError = {
+  code: 'INVALID_INPUT',
+  message: 'An unexpected error could not be described.',
+  remedy: 'Report this as a bug if it repeats; no LinkedIn action was taken.',
+};
+
+/**
+ * `toToolResult` itself calls `String(err)`, which throws for a null-prototype
+ * object. Error shaping must never be the thing that escapes the tool boundary.
+ */
+function stringifyToolResult(err: unknown): string {
+  try {
+    return JSON.stringify(toToolResult(err));
+  } catch {
+    return JSON.stringify({ ok: false, error: FALLBACK_ERROR });
   }
 }
 
@@ -1391,7 +1523,10 @@ export function registerTool<Shape extends z.ZodRawShape, Out>(
   schema: z.ZodObject<Shape>,
   handler: (deps: Deps, input: z.infer<z.ZodObject<Shape>>) => Promise<Out>,
 ): void {
-  server.registerTool(name, { description, inputSchema: schema }, async (input) =>
+  // The SDK's `registerTool` is generic over its input schema type and infers it
+  // from the argument. Left to inference it picks this function's `Shape` type
+  // parameter instead of the schema, so the schema type is stated explicitly.
+  server.registerTool<never, z.ZodObject<Shape>>(name, { description, inputSchema: schema }, async (input) =>
     runTool(() => handler(deps, input as z.infer<z.ZodObject<Shape>>)),
   );
 }
@@ -1421,12 +1556,13 @@ export interface BuiltDeps extends Deps {
 
 export async function buildDeps(config: Config = loadConfig()): Promise<BuiltDeps> {
   const session = await launchSession(config.profileDir, true);
-  const store = new Store({ stateFile: new StateFile(config.statePath), now: () => new Date() });
+  const now = (): Date => new Date();
+  const store = new Store({ stateFile: new StateFile(config.statePath), now });
   return {
     store,
     browser: new PlaywrightBrowser(session, config.artifactsDir),
     config,
-    now: () => new Date(),
+    now,
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     random: Math.random,
     session,
@@ -1443,6 +1579,7 @@ export async function closeDeps(deps: BuiltDeps): Promise<void> {
 ```ts
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { AppError } from './errors.js';
 import { buildDeps, closeDeps } from './deps.js';
 import { registerCampaignTools } from './tools/campaigns.js';
 import { registerDiscoveryTools } from './tools/discovery.js';
@@ -1458,26 +1595,34 @@ async function main(): Promise<void> {
   registerStatsTools(server, deps);
   const transport = new StdioServerTransport();
   await server.connect(transport);
-  const shutdown = async () => { await closeDeps(deps); process.exit(0); };
+  const shutdown = async () => {
+    try {
+      await closeDeps(deps);
+    } catch (err) {
+      console.error(`Shutdown problem: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      process.exit(0);
+    }
+  };
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);
 }
 
 main().catch((err) => {
-  console.error(err instanceof Error ? err.message : String(err));
+  console.error(err instanceof AppError ? `${err.message} ${err.remedy}` : err instanceof Error ? err.message : String(err));
   process.exit(1);
 });
 ```
 
 - [ ] **Step 7: Run the test and typecheck (index will not compile until Tasks 7-8 add the modules; typecheck is expected to fail on missing tool modules at this point, so run the test only)**
 
-Run: `npx vitest run tests/mcp/register.test.ts`
-Expected: PASS (3 tests).
+Run: `npx vitest run tests/mcp/register.test.ts tests/deps.test.ts`
+Expected: PASS (8 tests).
 
 - [ ] **Step 8: Commit**
 
 ```bash
-git add src/deps.ts src/mcp/register.ts src/index.ts tests/mcp/register.test.ts package.json package-lock.json
+git add src/deps.ts src/mcp/register.ts src/index.ts tests/mcp/register.test.ts tests/deps.test.ts package.json package-lock.json
 git commit -m "feat: add MCP dependency container and error-safe tool registration"
 ```
 
