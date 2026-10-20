@@ -42,4 +42,10 @@ describe('Store campaigns', () => {
     expect(paused.status).toBe('paused');
     expect(() => store.getCampaign('cmp_missing')).toThrowError(/No campaign/);
   });
+
+  it('stores a company id only when it is a non-empty string', () => {
+    const campaign = store.createCampaign({ company: 'Acme', roleTitle: 'Staff Engineer', jobDescription: 'Build.' });
+    expect(store.updateCampaign(campaign.id, { companyId: ' 6035587 ' }).companyId).toBe('6035587');
+    expect(store.updateCampaign(campaign.id, { companyId: '   ' }).companyId).toBe('6035587');
+  });
 });
