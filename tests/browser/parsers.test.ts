@@ -1,7 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { extractJsonBlobs, parseProfileHtml, parseSearchHtml } from '../../src/browser/parsers.js';
+import {
+  extractJsonBlobs, looksLikeNoResultsPage, normalizeWorkplaceType, parseJobAge, parseJobsHtml, parseProfileHtml, parseSearchHtml,
+} from '../../src/browser/parsers.js';
 
 const fixture = (name: string) => fs.readFileSync(path.join('tests', 'fixtures', name), 'utf8');
 
@@ -62,5 +64,72 @@ describe('parseProfileHtml', () => {
     const profile = parseProfileHtml(html, 'dana-reed');
     expect(profile.degree).toBeNull();
     expect(profile.relationship).not.toBe('connected');
+  });
+});
+
+describe('parseJobAge', () => {
+  const now = new Date('2026-10-19T12:00:00.000Z');
+
+  it('parses the forms LinkedIn actually shows', () => {
+    expect(parseJobAge('3 hours ago', now)).toBe('2026-10-19T09:00:00.000Z');
+    expect(parseJobAge('2 days ago', now)).toBe('2026-10-17T12:00:00.000Z');
+    expect(parseJobAge('Reposted 3 weeks ago', now)).toBe('2026-09-28T12:00:00.000Z');
+    expect(parseJobAge('30+ days ago', now)).toBe('2026-09-19T12:00:00.000Z');
+    expect(parseJobAge('30 minutes ago', now)).toBe('2026-10-19T11:30:00.000Z');
+    expect(parseJobAge('1 month ago', now)).toBe('2026-09-19T12:00:00.000Z');
+  });
+
+  it('returns null for an age it does not recognise', () => {
+    expect(parseJobAge('', now)).toBeNull();
+    expect(parseJobAge('Promoted', now)).toBeNull();
+    expect(parseJobAge('a while back', now)).toBeNull();
+  });
+});
+
+describe('normalizeWorkplaceType', () => {
+  it('maps the facet urns and the card words', () => {
+    expect(normalizeWorkplaceType(['urn:li:fs_workplaceType:1'])).toBe('on_site');
+    expect(normalizeWorkplaceType(['urn:li:fs_workplaceType:2'])).toBe('remote');
+    expect(normalizeWorkplaceType(['urn:li:fs_workplaceType:3'])).toBe('hybrid');
+    expect(normalizeWorkplaceType('Work from home')).toBe('remote');
+    expect(normalizeWorkplaceType('Hybrid work')).toBe('hybrid');
+    expect(normalizeWorkplaceType('On-site')).toBe('on_site');
+    expect(normalizeWorkplaceType(undefined)).toBe('unknown');
+    expect(normalizeWorkplaceType('Denver, CO')).toBe('unknown');
+  });
+});
+
+describe('parseJobsHtml', () => {
+  const now = new Date('2026-10-19T12:00:00.000Z');
+
+  it('reads embedded postings and card markup, collapsing a duplicate id', () => {
+    const jobs = parseJobsHtml(fixture('jobs.html'), now);
+    expect(jobs).toHaveLength(5);
+
+    const senior = jobs.find((job) => job.postingId === '4001001');
+    expect(senior).toMatchObject({
+      title: 'Senior Product Manager', company: 'Northwind', location: 'Denver, CO',
+      workplaceType: 'hybrid', postedText: '3 hours ago', postedAt: '2026-10-19T09:00:00.000Z',
+      url: 'https://www.linkedin.com/jobs/view/4001001/',
+    });
+
+    expect(jobs.find((job) => job.postingId === '4001002')?.workplaceType).toBe('on_site');
+    expect(jobs.find((job) => job.postingId === '4001003')?.workplaceType).toBe('remote');
+    expect(jobs.find((job) => job.postingId === '4001004')?.postedAt).toBe('2026-09-28T12:00:00.000Z');
+
+    const card = jobs.find((job) => job.postingId === '4001005');
+    expect(card).toMatchObject({
+      title: 'Staff Product Manager', company: 'Umbrella', workplaceType: 'unknown', postedAt: '2026-09-19T12:00:00.000Z',
+    });
+  });
+
+  it('ignores a posting that has no id or no title', () => {
+    const html = '<code>{"a":{"title":{"text":"No id here"},"companyName":{"text":"Acme"}}}</code>';
+    expect(parseJobsHtml(html, now)).toEqual([]);
+  });
+
+  it('recognises a no-results page', () => {
+    expect(looksLikeNoResultsPage('<p>No matching jobs found. Try a new search.</p>')).toBe(true);
+    expect(looksLikeNoResultsPage('<p>Something else entirely</p>')).toBe(false);
   });
 });
