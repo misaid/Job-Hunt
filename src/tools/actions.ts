@@ -10,6 +10,18 @@ import { actionLogPath, appendActionLog } from './log.js';
 import type { Approval, Person } from '../types.js';
 
 /**
+ * Some failures prove nothing was sent: the session is verified (and the profile
+ * pre-check parsed) before any click. Treating those as "unconfirmed" would wedge
+ * the person and hide the real remedy (`npm run login`).
+ */
+function isKnownNotSent(err: unknown): boolean {
+  if (!(err instanceof AppError)) return false;
+  if (err.code === 'SESSION_EXPIRED') return true;
+  const step = err.details.step;
+  return err.code === 'SELECTOR_FAILED' && typeof step === 'string' && step.endsWith('-precheck');
+}
+
+/**
  * A browser exception raised after the approval was consumed leaves the outcome
  * genuinely unknown: the click may or may not have landed. Record it so the user
  * can see what happened, and never retry automatically.
@@ -96,8 +108,9 @@ export async function sendConnectionRequest(deps: Deps, input: { approvalId: str
   try {
     outcome = await deps.browser.sendInvite(approval.payload.profileSlug, approval.payload.note);
   } catch (err) {
+    if (isKnownNotSent(err)) throw err;
     recordUnconfirmedWrite(deps, { tool: 'send_connection_request', interaction: 'invite_sent', person, approval, err, ...(approval.payload.campaignId ? { campaignId: approval.payload.campaignId } : {}) });
-    throw new AppError('AMBIGUOUS_WRITE', 'the connection request could not be confirmed', 'Check LinkedIn manually. Do not retry this approval; if no request appears, prepare a new one.', { personId: person.id, cause: err instanceof AppError ? err.code : 'unknown' });
+    throw new AppError('AMBIGUOUS_WRITE', 'the connection request could not be confirmed', 'Check LinkedIn manually, then run check_accepted_connections. Do not retry this approval.', { personId: person.id, cause: err instanceof AppError ? err.code : 'unknown' });
   }
   if (outcome.status === 'ambiguous') {
     if (approval.payload.campaignId) deps.store.updateTargetStatus(approval.payload.campaignId, person.id, 'unknown');
@@ -107,7 +120,7 @@ export async function sendConnectionRequest(deps: Deps, input: { approvalId: str
       personId: person.id, approvalId: approval.id,
       ...(approval.payload.campaignId ? { campaignId: approval.payload.campaignId } : {}), detail: 'ambiguous',
     });
-    throw new AppError('AMBIGUOUS_WRITE', 'the connection request may or may not have been sent', 'Check LinkedIn manually. Do not retry this approval; if no request appears, prepare a new one.', { personId: person.id });
+    throw new AppError('AMBIGUOUS_WRITE', 'the connection request may or may not have been sent', 'Check LinkedIn manually, then run check_accepted_connections. Do not retry this approval.', { personId: person.id });
   }
   if (outcome.status === 'already_connected') deps.store.setPersonRelationship(person.id, 'connected', 1);
   if (outcome.status === 'already_pending') deps.store.setPersonRelationship(person.id, 'pending');
@@ -192,8 +205,9 @@ export async function sendMessage(deps: Deps, input: { approvalId: string }) {
   try {
     outcome = await deps.browser.sendMessage(approval.payload.profileSlug, approval.payload.text);
   } catch (err) {
+    if (isKnownNotSent(err)) throw err;
     recordUnconfirmedWrite(deps, { tool: 'send_message', interaction: 'message_sent', person, approval, err, text: approval.payload.text, ...(approval.payload.campaignId ? { campaignId: approval.payload.campaignId } : {}) });
-    throw new AppError('AMBIGUOUS_WRITE', 'the message could not be confirmed', 'Check the LinkedIn thread manually. Do not retry this approval.', { personId: person.id, cause: err instanceof AppError ? err.code : 'unknown' });
+    throw new AppError('AMBIGUOUS_WRITE', 'the message could not be confirmed', 'Check the LinkedIn thread manually, then run check_accepted_connections. Do not retry this approval.', { personId: person.id, cause: err instanceof AppError ? err.code : 'unknown' });
   }
   if (outcome.status === 'ambiguous') {
     if (approval.payload.campaignId) deps.store.updateTargetStatus(approval.payload.campaignId, person.id, 'unknown');
@@ -203,7 +217,7 @@ export async function sendMessage(deps: Deps, input: { approvalId: string }) {
       personId: person.id, approvalId: approval.id,
       ...(approval.payload.campaignId ? { campaignId: approval.payload.campaignId } : {}), detail: 'ambiguous',
     });
-    throw new AppError('AMBIGUOUS_WRITE', 'the message may or may not have been sent', 'Check the LinkedIn thread manually. Do not retry this approval.', { personId: person.id });
+    throw new AppError('AMBIGUOUS_WRITE', 'the message may or may not have been sent', 'Check the LinkedIn thread manually, then run check_accepted_connections. Do not retry this approval.', { personId: person.id });
   }
   deps.store.appendInteraction({
     type: 'message_sent', personId: person.id, approvalId: approval.id, text: approval.payload.text,

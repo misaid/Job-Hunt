@@ -194,6 +194,9 @@ export class Store {
       existing.company = input.company || existing.company;
       existing.profileUrl = input.profileUrl || existing.profileUrl;
       existing.degree = input.degree ?? existing.degree;
+      // A 1st-degree search result IS a connection. Deriving it here keeps
+      // `prepare_connection_request` from offering to connect someone who already is.
+      if (existing.degree === 1 && existing.relationship === 'none') existing.relationship = 'connected';
       if (input.location !== undefined) existing.location = input.location;
       if (opts.mutualConnections !== undefined) existing.mutualConnections = opts.mutualConnections;
       existing.lastSeenAt = at;
@@ -208,7 +211,7 @@ export class Store {
       company: input.company,
       profileUrl: input.profileUrl,
       degree: input.degree ?? null,
-      relationship: 'none',
+      relationship: (input.degree ?? null) === 1 ? 'connected' : 'none',
       discoveredAt: at,
       lastSeenAt: at,
       ...(input.location !== undefined ? { location: input.location } : {}),

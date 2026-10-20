@@ -7,6 +7,7 @@ import { Store } from '../../src/store/repository.js';
 import type { Deps } from '../../src/deps.js';
 import { prepareConnectionRequest, prepareMessage, sendConnectionRequest, sendMessage } from '../../src/tools/actions.js';
 import { actionLogPath, readActionLog } from '../../src/tools/log.js';
+import { AppError } from '../../src/errors.js';
 
 let dir: string;
 let deps: Deps;
@@ -91,6 +92,18 @@ describe('connection request tools', () => {
     expect(deps.store.listInteractions({ personId: person.id, type: 'invite_sent' })[0]).toMatchObject({ approvalId: prepared.approvalId, outcome: 'error' });
     expect(readActionLog(actionLogPath(deps.config))[0]).toMatchObject({ tool: 'send_connection_request', outcome: 'error' });
     await expect(sendConnectionRequest(deps, { approvalId: prepared.approvalId })).rejects.toThrow(/already used/i);
+  });
+
+  it('reports a dead session as SESSION_EXPIRED instead of wedging the target', async () => {
+    const { campaign, person } = seedPerson();
+    const prepared = await prepareConnectionRequest(deps, { personId: person.id, campaignId: campaign.id, note: 'Hi' });
+    (deps.browser as unknown as { sendInvite: () => Promise<never> }).sendInvite = async () => {
+      throw new AppError('SESSION_EXPIRED', 'LinkedIn redirected to the login wall.', 'Run `npm run login`, then retry.');
+    };
+    await expect(sendConnectionRequest(deps, { approvalId: prepared.approvalId })).rejects.toThrow(/login wall/i);
+    expect(deps.store.getTarget(campaign.id, person.id)?.status).toBe('new');
+    expect(deps.store.listInteractions({ personId: person.id, type: 'invite_sent' })).toHaveLength(0);
+    expect(readActionLog(actionLogPath(deps.config))).toEqual([]);
   });
 });
 

@@ -55,6 +55,13 @@ describe('searchPeople', () => {
     expect(deps.store.listTargets({ campaignId: campaign.id })).toHaveLength(2);
   });
 
+  it('stores a 1st-degree search result as an existing connection', async () => {
+    people = [raw('dana', 'Staff Engineer at Acme', 1)];
+    const campaign = deps.store.createCampaign({ company: 'Acme', roleTitle: 'Staff Engineer', jobDescription: 'Build.' });
+    const result = await searchPeople(deps, { campaignId: campaign.id, company: 'Acme' });
+    expect(result.people[0]?.person.relationship).toBe('connected');
+  });
+
   it('requires a campaignId or company and rejects a missing campaign', async () => {
     await expect(searchPeople(deps, {})).rejects.toThrow(/company/);
     await expect(searchPeople(deps, { campaignId: 'cmp_nope' })).rejects.toThrow(/No campaign/);
@@ -74,6 +81,18 @@ describe('checkAcceptedConnections', () => {
       person: { profileSlug: 'dana' }, campaign: { roleTitle: 'Staff Engineer' }, relationship: 'connected',
     });
     expect(result.stillPending).toEqual(['sam']);
+  });
+
+  it('re-checks a target left unknown by an ambiguous send', async () => {
+    const campaign = deps.store.createCampaign({ company: 'Acme', roleTitle: 'Staff Engineer', jobDescription: 'Build.' });
+    await searchPeople(deps, { campaignId: campaign.id, company: 'Acme' });
+    const sam = deps.store.getPersonBySlug('sam');
+    deps.store.updateTargetStatus(campaign.id, sam?.id ?? '', 'unknown');
+    profiles.sam = { ...profiles.sam, relationship: 'connected', degree: 1 } as RawProfile;
+
+    const result = await checkAcceptedConnections(deps, { campaignId: campaign.id });
+    expect(result.newlyConnected.map((row) => (row.person as { profileSlug: string }).profileSlug)).toContain('sam');
+    expect(deps.store.getTarget(campaign.id, sam?.id ?? '')?.status).toBe('connected');
   });
 });
 
