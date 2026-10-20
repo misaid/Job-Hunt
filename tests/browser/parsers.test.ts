@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
-  extractJsonBlobs, looksLikeNoResultsPage, normalizeWorkplaceType, parseJobAge, parseJobsHtml, parseProfileHtml, parseSearchHtml,
+  extractJsonBlobs, looksLikeNoResultsPage, looksLikeSearchPage, normalizeWorkplaceType, parseJobAge, parseJobsHtml, parseProfileHtml, parseSearchHtml,
 } from '../../src/browser/parsers.js';
 
 const fixture = (name: string) => fs.readFileSync(path.join('tests', 'fixtures', name), 'utf8');
@@ -186,5 +186,15 @@ describe('parseJobsHtml', () => {
     expect(job?.title).toBe('Technical Product Manager');
     expect(job?.company).toBe('Northwind');
     expect(job?.location).toBe('Denver, CO');
+  });
+});
+
+describe('looksLikeSearchPage', () => {
+  it('is true for a rendered results shell even with no cards', () => {
+    expect(looksLikeSearchPage('<div role="list" componentkey="SearchResults_FirstResult_people"></div>')).toBe(true);
+  });
+
+  it('is false when the page has no results shell at all', () => {
+    expect(looksLikeSearchPage('<html><body><div>Sign in</div></body></html>')).toBe(false);
   });
 });

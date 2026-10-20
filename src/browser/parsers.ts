@@ -250,6 +250,17 @@ export function looksLikeNoResultsPage(html: string): boolean {
   return NO_RESULTS_MARKER.test(html);
 }
 
+const SEARCH_SHELL = /(componentkey="SearchResults_[^"]*people"|data-component-type="LazyColumn")/i;
+
+/**
+ * The results-list shell being present is what separates a genuinely empty
+ * page (valid end of results) from a page our selectors no longer understand
+ * (a broken scrape that must not read as "no people").
+ */
+export function looksLikeSearchPage(html: string): boolean {
+  return SEARCH_SHELL.test(html);
+}
+
 function firstString(value: unknown): string {
   return textOf(value).trim();
 }
