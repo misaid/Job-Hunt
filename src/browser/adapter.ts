@@ -1,4 +1,5 @@
 import type { Degree, InviteOutcome, MessageOutcome, RawJob, RawPerson, RawProfile, Relationship, SessionInfo } from '../types.js';
+import type { Frame } from 'playwright';
 import { ensureSession, type SessionHandle } from './session.js';
 import { LINKEDIN, SELECTORS } from './linkedin.js';
 import { withArtifacts } from './artifacts.js';
@@ -170,19 +171,44 @@ export class PlaywrightBrowser implements Browser {
     return { status: confirmed ? 'sent' : 'ambiguous' };
   }
 
+  /**
+   * LinkedIn renders the message composer in whichever frame holds the editor —
+   * sometimes the main document's shadow DOM, sometimes a child "preload" frame.
+   * Playwright locators pierce shadow roots, so we search every frame for the
+   * editor. Polls a bounded number of times; the real wait is supplied by
+   * waitForTimeout, so this stays instant under a fake page.
+   */
+  private async composerFrame(attempts = 50): Promise<Frame> {
+    const page = this.session.page;
+    for (let i = 0; i < attempts; i += 1) {
+      for (const frame of page.frames()) {
+        const count = await frame.locator(SELECTORS.messageEditor).count().catch(() => 0);
+        if (count > 0) return frame;
+      }
+      await page.waitForTimeout(300);
+    }
+    throw new Error('the message composer did not appear');
+  }
+
   async sendMessage(slug: string, text: string): Promise<MessageOutcome> {
     await this.navigate(LINKEDIN.profile(slug), 'message-precheck');
 
     await withArtifacts(this.session.page, this.artifactsDir, 'message', async () => {
-      await this.session.page.getByRole('button', { name: SELECTORS.messageButton }).first().click({ timeout: 10_000 });
-      const editor = this.session.page.locator(SELECTORS.messageEditor).first();
+      const page = this.session.page;
+      // The profile's Message action is an anchor, not a button — matching a
+      // button role never finds it, which is why sends used to time out here.
+      await page.getByRole('link', { name: SELECTORS.messageButton }).first().click({ timeout: 10_000 });
+      const frame = await this.composerFrame();
+      const editor = frame.locator(SELECTORS.messageEditor).first();
       await editor.waitFor({ timeout: 15_000 });
       await editor.fill(text);
-      await this.session.page.getByRole('button', { name: SELECTORS.sendButton }).first().click({ timeout: 10_000 });
+      await frame.getByRole('button', { name: SELECTORS.sendButton }).first().click({ timeout: 10_000 });
     });
 
     const confirmed = await withArtifacts(this.session.page, this.artifactsDir, 'message-confirm', async () => {
-      await this.session.page.getByText(text.slice(0, 40)).first().waitFor({ timeout: 15_000 });
+      const frame = await this.composerFrame(17).catch(() => undefined);
+      const scope = frame ?? this.session.page;
+      await scope.getByText(text.slice(0, 40)).first().waitFor({ timeout: 15_000 });
       return true;
     }).catch(() => false);
 

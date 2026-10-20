@@ -22,7 +22,7 @@ export const SELECTORS = {
   noteTextarea: 'textarea[name="message"], div[role="dialog"] textarea',
   sendButton: /^send$/i,
   messageButton: /^message$/i,
-  messageEditor: 'div[contenteditable="true"][role="textbox"], div.msg-form__contenteditable[contenteditable="true"]',
+  messageEditor: 'div[contenteditable="true"][role="textbox"], div.msg-form__contenteditable[contenteditable="true"], [contenteditable="true"]',
   dialog: 'div[role="dialog"]',
   toast: '[role="alert"], .artdeco-toast-item',
 } as const;
