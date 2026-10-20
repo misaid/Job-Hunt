@@ -10,7 +10,7 @@ export interface PacingDecision {
   reason?: string;
 }
 
-interface Counter {
+export interface Counter {
   countInteractions(type: 'invite_sent' | 'message_sent', since: Date): number;
   oldestInteractionSince(type: 'invite_sent' | 'message_sent', since: Date): { at: string } | undefined;
 }

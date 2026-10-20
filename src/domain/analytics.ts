@@ -1,4 +1,7 @@
 import type { StateDoc } from '../store/state.js';
+import { DAY_MS, WEEK_MS } from '../config.js';
+import { evaluatePacing } from './pacing.js';
+import type { Counter, PacingDecision } from './pacing.js';
 import type { Interaction } from '../types.js';
 
 /** Everything analytics needs from the store, so it stays pure and testable. */
@@ -70,6 +73,138 @@ export function groupRates(state: AnalyticsInput, groupBy: GroupBy): { groupBy: 
       ...totals,
       acceptRate: totals.sent === 0 ? 0 : Math.round((totals.accepted / totals.sent) * 100),
       replyRate: totals.sent === 0 ? 0 : Math.round((totals.replied / totals.sent) * 100),
+    },
+  };
+}
+
+export type FunnelKey = 'discovered' | 'invited' | 'accepted' | 'messaged' | 'replied';
+
+export interface FunnelStep {
+  key: FunnelKey;
+  label: string;
+  count: number;
+  /** Percent of the previous step; null on the first step and when the previous step is 0. */
+  conversionFromPrevious: number | null;
+}
+
+const FUNNEL: Array<{ key: FunnelKey; label: string; types: Interaction['type'][] }> = [
+  { key: 'discovered', label: 'Discovered', types: [] },
+  { key: 'invited', label: 'Invited', types: ['invite_sent'] },
+  { key: 'accepted', label: 'Accepted', types: ['accept_detected'] },
+  { key: 'messaged', label: 'Messaged', types: ['message_sent'] },
+  { key: 'replied', label: 'Replied', types: ['reply_logged'] },
+];
+
+function distinctPeopleWith(state: AnalyticsInput, types: Interaction['type'][]): number {
+  if (types.length === 0) return state.people.length;
+  const people = new Set<string>();
+  for (const interaction of state.interactions) {
+    if (interaction.personId && types.includes(interaction.type)) people.add(interaction.personId);
+  }
+  return people.size;
+}
+
+export function funnel(state: AnalyticsInput): { steps: FunnelStep[] } {
+  const counts = FUNNEL.map((stage) => distinctPeopleWith(state, stage.types));
+  const steps = FUNNEL.map((stage, index) => {
+    const count = counts[index] ?? 0;
+    const previous = index === 0 ? null : counts[index - 1] ?? 0;
+    return {
+      key: stage.key,
+      label: stage.label,
+      count,
+      conversionFromPrevious: previous === null || previous === 0 ? (previous === null ? null : 0) : Math.round((count / previous) * 100),
+    };
+  });
+  return { steps };
+}
+
+export interface RatePoint extends RateTotals {
+  bucket: string;
+}
+
+/** Monday of the ISO week containing `at`, as YYYY-MM-DD. */
+function weekStart(at: string): string {
+  const date = new Date(at);
+  const offset = (date.getUTCDay() + 6) % 7;
+  date.setUTCDate(date.getUTCDate() - offset);
+  return date.toISOString().slice(0, 10);
+}
+
+export function ratesOverTime(state: AnalyticsInput, input: { bucket: 'day' | 'week' }): RatePoint[] {
+  const bucketOf = input.bucket === 'week' ? weekStart : (at: string) => at.slice(0, 10);
+  const buckets = new Map<string, { sent: number; accepted: number; replied: number }>();
+  const events = state.interactions.filter((interaction) => interaction.type === 'invite_sent' || interaction.type === 'message_sent');
+
+  for (const event of events) {
+    const key = bucketOf(event.at);
+    const bucket = buckets.get(key) ?? { sent: 0, accepted: 0, replied: 0 };
+    bucket.sent += 1;
+    const later = state.interactions.filter((candidate) =>
+      candidate.personId === event.personId && candidate.at >= event.at &&
+      (candidate.type === 'accept_detected' || candidate.type === 'reply_logged'));
+    if (later.some((candidate) => candidate.type === 'accept_detected')) bucket.accepted += 1;
+    if (later.some((candidate) => candidate.type === 'reply_logged')) bucket.replied += 1;
+    buckets.set(key, bucket);
+  }
+
+  return [...buckets.entries()]
+    .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
+    .map(([bucket, counts]) => ({
+      bucket,
+      ...counts,
+      acceptRate: counts.sent === 0 ? 0 : Math.round((counts.accepted / counts.sent) * 100),
+      replyRate: counts.sent === 0 ? 0 : Math.round((counts.replied / counts.sent) * 100),
+    }));
+}
+
+export interface PacingRow {
+  kind: 'invite' | 'message';
+  label: string;
+  today: number;
+  week: number;
+  dailyCap: number;
+  weeklyCap: number | null;
+}
+
+function counterFor(state: AnalyticsInput): Counter {
+  return {
+    countInteractions: (type, since) =>
+      state.interactions.filter((i) => i.type === type && i.outcome === 'ok' && i.at >= since.toISOString()).length,
+    oldestInteractionSince: (type, since) => {
+      const sinceIso = since.toISOString();
+      return state.interactions
+        .filter((i) => i.type === type && i.outcome === 'ok' && i.at >= sinceIso)
+        .sort((a, b) => (a.at < b.at ? -1 : 1))[0];
+    },
+  };
+}
+
+export function pacingStatus(state: AnalyticsInput, now: Date): { rows: PacingRow[]; decisions: Record<'invite' | 'message', PacingDecision> } {
+  const counter = counterFor(state);
+  const dayAgo = new Date(now.getTime() - DAY_MS);
+  const weekAgo = new Date(now.getTime() - WEEK_MS);
+  const rows: PacingRow[] = [
+    {
+      kind: 'invite', label: 'connection requests',
+      today: counter.countInteractions('invite_sent', dayAgo),
+      week: counter.countInteractions('invite_sent', weekAgo),
+      dailyCap: state.settings.invitesPerDay,
+      weeklyCap: state.settings.invitesPerWeek,
+    },
+    {
+      kind: 'message', label: 'messages',
+      today: counter.countInteractions('message_sent', dayAgo),
+      week: counter.countInteractions('message_sent', weekAgo),
+      dailyCap: state.settings.messagesPerDay,
+      weeklyCap: null,
+    },
+  ];
+  return {
+    rows,
+    decisions: {
+      invite: evaluatePacing('invite', counter, state.settings, now),
+      message: evaluatePacing('message', counter, state.settings, now),
     },
   };
 }
