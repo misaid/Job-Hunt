@@ -5,7 +5,7 @@ import { withArtifacts } from './artifacts.js';
 import { withRetry } from './retry.js';
 import { looksLikeNoResultsPage, looksLikeSearchPage, parseJobsHtml, parseProfileHtml, parseSearchHtml } from './parsers.js';
 import { selectRecentJobs } from '../domain/jobs.js';
-import { isCompanyPageUrl, parseCompanyIdFromHtml, parseSoleCompanyIdFromSearchHtml } from '../domain/company.js';
+import { isCompanyPageUrl, parseCompanyIdFromHtml, parseSoleCompanySlugFromSearchHtml } from '../domain/company.js';
 import { AppError } from '../errors.js';
 
 const PAGE_SIZE = 10;
@@ -70,17 +70,22 @@ export class PlaywrightBrowser implements Browser {
 
   async resolveCompanyId(input: { company: string; companyUrl?: string }): Promise<string> {
     const asPage = input.companyUrl && isCompanyPageUrl(input.companyUrl) ? input.companyUrl.split('?')[0] as string : undefined;
-    const url = asPage ?? LINKEDIN.companyLookup(input.company);
-    const html = await this.navigate(url, 'company');
-    const id = asPage ? parseCompanyIdFromHtml(html) : parseSoleCompanyIdFromSearchHtml(html);
-    if (!id) {
-      throw new AppError(
-        'COMPANY_NOT_FOUND',
-        `Could not resolve a LinkedIn company id for "${input.company}"`,
-        'Open the company\'s LinkedIn page in a browser and pass its URL as companyUrl, for example https://www.linkedin.com/company/acme/.',
-      );
+    if (asPage) {
+      const id = parseCompanyIdFromHtml(await this.navigate(asPage, 'company'));
+      if (id) return id;
+    } else {
+      // A companies search yields slugs, not ids, and only when it is unambiguous.
+      const slug = parseSoleCompanySlugFromSearchHtml(await this.navigate(LINKEDIN.companyLookup(input.company), 'company-search'));
+      if (slug) {
+        const id = parseCompanyIdFromHtml(await this.navigate(LINKEDIN.companyPage(slug), 'company'));
+        if (id) return id;
+      }
     }
-    return id;
+    throw new AppError(
+      'COMPANY_NOT_FOUND',
+      `Could not resolve a LinkedIn company id for "${input.company}"`,
+      'Open the company\'s LinkedIn page in a browser and pass its URL as companyUrl, for example https://www.linkedin.com/company/acme/.',
+    );
   }
 
   async searchPeople(input: SearchInput): Promise<RawPerson[]> {
