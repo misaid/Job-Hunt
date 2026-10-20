@@ -57,7 +57,9 @@ export async function listConnections(deps: Deps, input: { company: string }) {
 }
 
 export async function checkAcceptedConnections(deps: Deps, input: { campaignId?: string; since?: string }) {
-  const targets = deps.store.listTargets({ status: 'requested', ...(input.campaignId ? { campaignId: input.campaignId } : {}) })
+  // `unknown` targets are exactly the ones an ambiguous send left behind: the
+  // user has checked LinkedIn, so re-visiting them is how a person gets unstuck.
+  const targets = deps.store.listTargets({ status: ['requested', 'unknown'], ...(input.campaignId ? { campaignId: input.campaignId } : {}) })
     .filter((row) => {
       if (!input.since) return true;
       const invite = deps.store.lastInteractionFor(row.person.id, ['invite_sent']);

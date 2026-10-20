@@ -1840,6 +1840,13 @@ describe('searchPeople', () => {
     expect(deps.store.listTargets({ campaignId: campaign.id })).toHaveLength(2);
   });
 
+  it('stores a 1st-degree search result as an existing connection', async () => {
+    people = [raw('dana', 'Staff Engineer at Acme', 1)];
+    const campaign = deps.store.createCampaign({ company: 'Acme', roleTitle: 'Staff Engineer', jobDescription: 'Build.' });
+    const result = await searchPeople(deps, { campaignId: campaign.id, company: 'Acme' });
+    expect(result.people[0]?.person.relationship).toBe('connected');
+  });
+
   it('requires a campaignId or company and rejects a missing campaign', async () => {
     await expect(searchPeople(deps, {})).rejects.toThrow(/company/);
     await expect(searchPeople(deps, { campaignId: 'cmp_nope' })).rejects.toThrow(/No campaign/);
@@ -1859,6 +1866,18 @@ describe('checkAcceptedConnections', () => {
       person: { profileSlug: 'dana' }, campaign: { roleTitle: 'Staff Engineer' }, relationship: 'connected',
     });
     expect(result.stillPending).toEqual(['sam']);
+  });
+
+  it('re-checks a target left unknown by an ambiguous send', async () => {
+    const campaign = deps.store.createCampaign({ company: 'Acme', roleTitle: 'Staff Engineer', jobDescription: 'Build.' });
+    await searchPeople(deps, { campaignId: campaign.id, company: 'Acme' });
+    const sam = deps.store.getPersonBySlug('sam');
+    deps.store.updateTargetStatus(campaign.id, sam?.id ?? '', 'unknown');
+    profiles.sam = { ...profiles.sam, relationship: 'connected', degree: 1 } as RawProfile;
+
+    const result = await checkAcceptedConnections(deps, { campaignId: campaign.id });
+    expect(result.newlyConnected.map((row) => (row.person as { profileSlug: string }).profileSlug)).toContain('sam');
+    expect(deps.store.getTarget(campaign.id, sam?.id ?? '')?.status).toBe('connected');
   });
 });
 
@@ -1939,7 +1958,9 @@ export async function listConnections(deps: Deps, input: { company: string }) {
 }
 
 export async function checkAcceptedConnections(deps: Deps, input: { campaignId?: string; since?: string }) {
-  const targets = deps.store.listTargets({ status: 'requested', ...(input.campaignId ? { campaignId: input.campaignId } : {}) })
+  // `unknown` targets are exactly the ones an ambiguous send left behind: the
+  // user has checked LinkedIn, so re-visiting them is how a person gets unstuck.
+  const targets = deps.store.listTargets({ status: ['requested', 'unknown'], ...(input.campaignId ? { campaignId: input.campaignId } : {}) })
     .filter((row) => {
       if (!input.since) return true;
       const invite = deps.store.lastInteractionFor(row.person.id, ['invite_sent']);
@@ -2038,6 +2059,7 @@ import { Store } from '../../src/store/repository.js';
 import type { Deps } from '../../src/deps.js';
 import { prepareConnectionRequest, prepareMessage, sendConnectionRequest, sendMessage } from '../../src/tools/actions.js';
 import { actionLogPath, readActionLog } from '../../src/tools/log.js';
+import { AppError } from '../../src/errors.js';
 
 let dir: string;
 let deps: Deps;
@@ -2123,6 +2145,18 @@ describe('connection request tools', () => {
     expect(readActionLog(actionLogPath(deps.config))[0]).toMatchObject({ tool: 'send_connection_request', outcome: 'error' });
     await expect(sendConnectionRequest(deps, { approvalId: prepared.approvalId })).rejects.toThrow(/already used/i);
   });
+
+  it('reports a dead session as SESSION_EXPIRED instead of wedging the target', async () => {
+    const { campaign, person } = seedPerson();
+    const prepared = await prepareConnectionRequest(deps, { personId: person.id, campaignId: campaign.id, note: 'Hi' });
+    (deps.browser as unknown as { sendInvite: () => Promise<never> }).sendInvite = async () => {
+      throw new AppError('SESSION_EXPIRED', 'LinkedIn redirected to the login wall.', 'Run `npm run login`, then retry.');
+    };
+    await expect(sendConnectionRequest(deps, { approvalId: prepared.approvalId })).rejects.toThrow(/login wall/i);
+    expect(deps.store.getTarget(campaign.id, person.id)?.status).toBe('new');
+    expect(deps.store.listInteractions({ personId: person.id, type: 'invite_sent' })).toHaveLength(0);
+    expect(readActionLog(actionLogPath(deps.config))).toEqual([]);
+  });
 });
 
 describe('message tools', () => {
@@ -2174,6 +2208,18 @@ import { assertMessageValid, assertNoteValid } from '../domain/validation.js';
 import { consumeApproval, prepareApproval } from '../domain/approvals.js';
 import { actionLogPath, appendActionLog } from './log.js';
 import type { Approval, Person } from '../types.js';
+
+/**
+ * Some failures prove nothing was sent: the session is verified (and the profile
+ * pre-check parsed) before any click. Treating those as "unconfirmed" would wedge
+ * the person and hide the real remedy (`npm run login`).
+ */
+function isKnownNotSent(err: unknown): boolean {
+  if (!(err instanceof AppError)) return false;
+  if (err.code === 'SESSION_EXPIRED') return true;
+  const step = err.details.step;
+  return err.code === 'SELECTOR_FAILED' && typeof step === 'string' && step.endsWith('-precheck');
+}
 
 /**
  * A browser exception raised after the approval was consumed leaves the outcome
@@ -2262,8 +2308,9 @@ export async function sendConnectionRequest(deps: Deps, input: { approvalId: str
   try {
     outcome = await deps.browser.sendInvite(approval.payload.profileSlug, approval.payload.note);
   } catch (err) {
+    if (isKnownNotSent(err)) throw err;
     recordUnconfirmedWrite(deps, { tool: 'send_connection_request', interaction: 'invite_sent', person, approval, err, ...(approval.payload.campaignId ? { campaignId: approval.payload.campaignId } : {}) });
-    throw new AppError('AMBIGUOUS_WRITE', 'the connection request could not be confirmed', 'Check LinkedIn manually. Do not retry this approval; if no request appears, prepare a new one.', { personId: person.id, cause: err instanceof AppError ? err.code : 'unknown' });
+    throw new AppError('AMBIGUOUS_WRITE', 'the connection request could not be confirmed', 'Check LinkedIn manually, then run check_accepted_connections. Do not retry this approval.', { personId: person.id, cause: err instanceof AppError ? err.code : 'unknown' });
   }
   if (outcome.status === 'ambiguous') {
     if (approval.payload.campaignId) deps.store.updateTargetStatus(approval.payload.campaignId, person.id, 'unknown');
@@ -2273,7 +2320,7 @@ export async function sendConnectionRequest(deps: Deps, input: { approvalId: str
       personId: person.id, approvalId: approval.id,
       ...(approval.payload.campaignId ? { campaignId: approval.payload.campaignId } : {}), detail: 'ambiguous',
     });
-    throw new AppError('AMBIGUOUS_WRITE', 'the connection request may or may not have been sent', 'Check LinkedIn manually. Do not retry this approval; if no request appears, prepare a new one.', { personId: person.id });
+    throw new AppError('AMBIGUOUS_WRITE', 'the connection request may or may not have been sent', 'Check LinkedIn manually, then run check_accepted_connections. Do not retry this approval.', { personId: person.id });
   }
   if (outcome.status === 'already_connected') deps.store.setPersonRelationship(person.id, 'connected', 1);
   if (outcome.status === 'already_pending') deps.store.setPersonRelationship(person.id, 'pending');
@@ -2358,8 +2405,9 @@ export async function sendMessage(deps: Deps, input: { approvalId: string }) {
   try {
     outcome = await deps.browser.sendMessage(approval.payload.profileSlug, approval.payload.text);
   } catch (err) {
+    if (isKnownNotSent(err)) throw err;
     recordUnconfirmedWrite(deps, { tool: 'send_message', interaction: 'message_sent', person, approval, err, text: approval.payload.text, ...(approval.payload.campaignId ? { campaignId: approval.payload.campaignId } : {}) });
-    throw new AppError('AMBIGUOUS_WRITE', 'the message could not be confirmed', 'Check the LinkedIn thread manually. Do not retry this approval.', { personId: person.id, cause: err instanceof AppError ? err.code : 'unknown' });
+    throw new AppError('AMBIGUOUS_WRITE', 'the message could not be confirmed', 'Check the LinkedIn thread manually, then run check_accepted_connections. Do not retry this approval.', { personId: person.id, cause: err instanceof AppError ? err.code : 'unknown' });
   }
   if (outcome.status === 'ambiguous') {
     if (approval.payload.campaignId) deps.store.updateTargetStatus(approval.payload.campaignId, person.id, 'unknown');
@@ -2369,7 +2417,7 @@ export async function sendMessage(deps: Deps, input: { approvalId: string }) {
       personId: person.id, approvalId: approval.id,
       ...(approval.payload.campaignId ? { campaignId: approval.payload.campaignId } : {}), detail: 'ambiguous',
     });
-    throw new AppError('AMBIGUOUS_WRITE', 'the message may or may not have been sent', 'Check the LinkedIn thread manually. Do not retry this approval.', { personId: person.id });
+    throw new AppError('AMBIGUOUS_WRITE', 'the message may or may not have been sent', 'Check the LinkedIn thread manually, then run check_accepted_connections. Do not retry this approval.', { personId: person.id });
   }
   deps.store.appendInteraction({
     type: 'message_sent', personId: person.id, approvalId: approval.id, text: approval.payload.text,
