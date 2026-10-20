@@ -1,6 +1,6 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { z } from 'zod';
-import { AppError, toToolResult, ok, type ToolError } from '../errors.js';
+import { toToolResult, ok, type ToolError } from '../errors.js';
 import type { Deps } from '../deps.js';
 
 // A type alias, not an interface: the SDK's result type carries a string index
