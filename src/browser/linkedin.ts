@@ -3,9 +3,11 @@ export const LINKEDIN = {
   feed: 'https://www.linkedin.com/feed/',
   login: 'https://www.linkedin.com/login',
   profile: (slug: string) => `https://www.linkedin.com/in/${encodeURIComponent(slug)}/`,
-  searchPeople: (company: string, firstDegreeOnly: boolean) =>
-    `https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(company)}` +
-    `&origin=FACETED_SEARCH${firstDegreeOnly ? '&network=%5B%22F%22%5D' : ''}`,
+  searchPeople: (companyId: string, firstDegreeOnly: boolean, page: number) =>
+    `https://www.linkedin.com/search/results/people/?currentCompany=${encodeURIComponent(`["${companyId}"]`)}` +
+    `&origin=FACETED_SEARCH${firstDegreeOnly ? '&network=%5B%22F%22%5D' : ''}${page > 1 ? `&page=${page}` : ''}`,
+  companyLookup: (term: string) =>
+    `https://www.linkedin.com/search/results/companies/?keywords=${encodeURIComponent(term)}`,
   jobsSearch: (keywords: string, location: string) =>
     `https://www.linkedin.com/jobs/search/?keywords=${encodeURIComponent(keywords)}` +
     `&location=${encodeURIComponent(location)}&f_WT=1%2C3&sortBy=DD`,
