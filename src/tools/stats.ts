@@ -3,6 +3,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { Deps } from '../deps.js';
 import { registerTool } from '../mcp/register.js';
 import { AppError } from '../errors.js';
+import { groupRates } from '../domain/analytics.js';
 
 export async function saveVariant(deps: Deps, input: { id?: string; name: string; stage: 'connection_note' | 'first_message' | 'follow_up'; template: string }) {
   return deps.store.saveVariant(input);
@@ -25,51 +26,13 @@ export async function logReply(deps: Deps, input: { personId: string; campaignId
   return { person: deps.store.getPerson(person.id), target: campaign && target ? deps.store.getTarget(campaign.id, person.id) : null, sentiment: input.sentiment ?? null };
 }
 
-interface Group { key: string; sent: number; accepted: number; replied: number; acceptRate: number; replyRate: number }
-
 export async function getOutreachStats(deps: Deps, input: { campaignId?: string; groupBy: 'variant' | 'company' | 'day' }) {
-  const interactions = deps.store.listInteractions(input.campaignId ? { campaignId: input.campaignId } : {});
-  const campaigns = new Map(deps.store.listCampaigns().map((campaign) => [campaign.id, campaign]));
-  const sentEvents = interactions.filter((interaction) => interaction.type === 'invite_sent' || interaction.type === 'message_sent');
-  const groups = new Map<string, Group>();
-
-  const keyFor = (interaction: typeof sentEvents[number]): string => {
-    if (input.groupBy === 'day') return interaction.at.slice(0, 10);
-    if (input.groupBy === 'company') return (interaction.campaignId ? campaigns.get(interaction.campaignId)?.company : undefined) ?? 'unassigned';
-    return interaction.variant ?? 'none';
-  };
-
-  for (const event of sentEvents) {
-    const key = keyFor(event);
-    const group = groups.get(key) ?? { key, sent: 0, accepted: 0, replied: 0, acceptRate: 0, replyRate: 0 };
-    group.sent += 1;
-    const later = interactions.filter((candidate) =>
-      candidate.personId === event.personId && candidate.at >= event.at &&
-      (candidate.type === 'accept_detected' || candidate.type === 'reply_logged'));
-    if (later.some((candidate) => candidate.type === 'accept_detected')) group.accepted += 1;
-    if (later.some((candidate) => candidate.type === 'reply_logged')) group.replied += 1;
-    groups.set(key, group);
-  }
-
-  const withRates = [...groups.values()].map((group) => ({
-    ...group,
-    acceptRate: group.sent === 0 ? 0 : Math.round((group.accepted / group.sent) * 100),
-    replyRate: group.sent === 0 ? 0 : Math.round((group.replied / group.sent) * 100),
-  })).sort((a, b) => b.sent - a.sent);
-
-  const totals = withRates.reduce(
-    (acc, group) => ({ sent: acc.sent + group.sent, accepted: acc.accepted + group.accepted, replied: acc.replied + group.replied }),
-    { sent: 0, accepted: 0, replied: 0 },
-  );
-  return {
-    groupBy: input.groupBy,
-    groups: withRates,
-    totals: {
-      ...totals,
-      acceptRate: totals.sent === 0 ? 0 : Math.round((totals.accepted / totals.sent) * 100),
-      replyRate: totals.sent === 0 ? 0 : Math.round((totals.replied / totals.sent) * 100),
-    },
-  };
+  const state = deps.store.raw();
+  if (input.campaignId === undefined) return groupRates(state, input.groupBy);
+  // A campaign filter narrows interactions, not campaigns: the company grouping
+  // still needs every campaign to resolve a company name.
+  const filtered = { ...state, interactions: deps.store.listInteractions({ campaignId: input.campaignId }) };
+  return groupRates(filtered, input.groupBy);
 }
 
 export async function getSettings(deps: Deps, _input: Record<string, never>) {
