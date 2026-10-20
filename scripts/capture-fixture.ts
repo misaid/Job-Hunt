@@ -7,6 +7,7 @@ import { LINKEDIN } from '../src/browser/linkedin.js';
 function urlFor(kind: string, argument: string): string {
   if (kind === 'search') return LINKEDIN.searchPeople(argument, false, 1);
   if (kind === 'companies') return LINKEDIN.companyLookup(argument);
+  if (kind === 'company') return LINKEDIN.companyPage(argument);
   if (kind === 'profile') return LINKEDIN.profile(argument);
   if (kind === 'jobs') {
     const [keywords, location] = argument.split('|');
@@ -15,13 +16,13 @@ function urlFor(kind: string, argument: string): string {
     }
     return LINKEDIN.jobsSearch(keywords, location);
   }
-  throw new Error(`unknown kind "${kind}"; expected search, companies, profile, or jobs`);
+  throw new Error(`unknown kind "${kind}"; expected search, companies, company, profile, or jobs`);
 }
 
 async function main(): Promise<void> {
   const [, , kind, argument] = process.argv;
   if (!kind || !argument) {
-    console.error('usage: tsx scripts/capture-fixture.ts <search|companies|profile|jobs> <companyId|name|slug|"keywords|location">');
+    console.error('usage: tsx scripts/capture-fixture.ts <search|companies|company|profile|jobs> <companyId|name|slug|"keywords|location">');
     process.exitCode = 1;
     return;
   }
