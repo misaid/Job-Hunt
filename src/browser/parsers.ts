@@ -138,35 +138,46 @@ export function parseSearchHtml(html: string): RawPerson[] {
   return people;
 }
 
-function relationshipFromText(text: string): Relationship {
-  if (/\bPending\b/i.test(text)) return 'pending';
-  return 'none';
+/** The top card labels the person and their degree, e.g. `Dana Reed Verified Profile 2nd`. */
+const PROFILE_LABEL = /aria-label="([^"]+?)\s+Verified Profile\s+([123])(?:st|nd|rd)"/i;
+
+function topCardHtml(html: string, slug: string): string {
+  const labelIndex = html.search(PROFILE_LABEL);
+  const anchorIndex = html.search(new RegExp(`linkedin\\.com/in/${slug}/`, 'i'));
+  const source = labelIndex !== -1 ? labelIndex : anchorIndex;
+  // No profile card for this slug: never scrape unrelated page text (that is how
+  // a stranger once read as a 1st-degree connection).
+  if (source === -1) return '';
+  const start = html.lastIndexOf('<', source);
+  return html.slice(start, start + 40_000);
 }
 
 export function parseProfileHtml(html: string, slug: string): RawProfile {
-  const people: RawPerson[] = [];
-  for (const blob of extractJsonBlobs(html)) {
-    walk(blob, (obj) => {
-      const person = mapSearchEntity(obj);
-      if (person?.profileSlug === slug) people.push(person);
-    });
-  }
-  const base = people[0];
-  const text = html
-    .replace(/<(code|script)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/\s+/g, ' ');
-  const mutual = text.match(/(\d+)\s+mutual connections?/i);
-  const degree = base?.degree ?? normalizeDegree(text.match(/\b([123])(?:st|nd|rd)\b/)?.[1]);
-  const relationship = degree === 1 ? 'connected' : relationshipFromText(text);
+  const lines = stripTagsToLines(topCardHtml(html, slug));
+  const label = html.match(PROFILE_LABEL);
+  const bulletLine = lines.find((line) => DEGREE_LINE.test(line));
+  const degree = normalizeDegree(label?.[2]) ?? normalizeDegree(bulletLine?.match(/([123])/)?.[1]);
+  const name = (label?.[1] ?? '').trim()
+    || lines.find((line) => line !== slug && !CONTROL_LINE.test(line))
+    || slug;
+  const headline = lines.find((line) => line !== name && line !== slug && !CONTROL_LINE.test(line)
+    && !DEGREE_LINE.test(line) && !/^current:/i.test(line) && !/mutual connection/i.test(line)) ?? '';
+  const currentIndex = lines.findIndex((line) => /^current:\s/i.test(line));
+  const company = (currentIndex === -1 ? undefined : lines[currentIndex + 1]) ?? companyFromHeadline(headline);
+  const mutual = lines.join(' ').match(/(\d+)\s+mutual connections?/i);
+  // Only degree 1 (or an explicit pending state) proves a relationship. Absence of
+  // a control must never read as "connected": a false positive makes the flow
+  // message a stranger, the worst failure in the spec's risk table.
+  const relationship: Relationship = degree === 1
+    ? 'connected'
+    : lines.some((line) => /^pending$/i.test(line)) ? 'pending' : 'none';
   return {
     profileSlug: slug,
-    name: base?.name ?? slug,
-    headline: base?.headline ?? '',
-    company: base?.company ?? '',
+    name,
+    headline,
+    company,
     degree: degree ?? null,
     relationship,
-    ...(base?.location ? { location: base.location } : {}),
     ...(mutual ? { mutualConnections: Number(mutual[1]) } : {}),
   };
 }
