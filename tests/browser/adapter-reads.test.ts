@@ -8,6 +8,8 @@ import path from 'node:path';
 const searchHtml = fs.readFileSync(path.join('tests', 'fixtures', 'search.html'), 'utf8');
 const profileHtml = fs.readFileSync(path.join('tests', 'fixtures', 'profile.html'), 'utf8');
 const companyHtml = fs.readFileSync(path.join('tests', 'fixtures', 'company.html'), 'utf8');
+const companyPageHtml = fs.readFileSync(path.join('tests', 'fixtures', 'company-page.html'), 'utf8');
+const companiesSearchHtml = fs.readFileSync(path.join('tests', 'fixtures', 'companies-search.html'), 'utf8');
 
 function fakeSession(html: string | ((url: string) => string), urls: string[] = []) {
   const navigations: string[] = [];
@@ -97,15 +99,34 @@ describe('PlaywrightBrowser reads', () => {
     await expect(browser.searchPeople({ companyId: '6035587', pace: async () => {} })).resolves.toEqual([]);
   });
 
-  it('resolves a company id from a company page and refuses when ambiguous', async () => {
+  it('resolves the company id from a real company page that also lists its similar companies', async () => {
+    const { handle } = fakeSession(companyPageHtml);
+    const browser = new PlaywrightBrowser(handle, 'screenshots');
+    expect(await browser.resolveCompanyId({ company: 'LawDepot', companyUrl: 'https://www.linkedin.com/company/lawdepot/' }))
+      .toBe('2711891');
+  });
+
+  it("still resolves from an employees facet link when it is the page's only company", async () => {
     const { handle } = fakeSession(companyHtml);
     const browser = new PlaywrightBrowser(handle, 'screenshots');
     expect(await browser.resolveCompanyId({ company: 'LawDepot', companyUrl: 'https://www.linkedin.com/company/lawdepot/' }))
       .toBe('6035587');
+  });
 
-    const ambiguous = fakeSession('<code>{"u":"urn:li:fsd_company:111"}</code><code>{"u":"urn:li:fsd_company:222"}</code>');
-    const other = new PlaywrightBrowser(ambiguous.handle, 'screenshots');
-    await expect(other.resolveCompanyId({ company: 'Acme' })).rejects.toMatchObject({ code: 'COMPANY_NOT_FOUND' });
+  it('resolves a bare company name through its single companies-search result', async () => {
+    const html = (url: string) => (url.includes('/company/acme/')
+      ? companyPageHtml
+      : '<a href="https://www.linkedin.com/company/acme/">Acme</a>');
+    const { handle, navigations } = fakeSession(html);
+    const browser = new PlaywrightBrowser(handle, 'screenshots');
+    expect(await browser.resolveCompanyId({ company: 'Acme' })).toBe('2711891');
+    expect(navigations.some((url) => url.includes('/company/acme/'))).toBe(true);
+  });
+
+  it('refuses a bare company name that matches several companies', async () => {
+    const { handle } = fakeSession(companiesSearchHtml);
+    const browser = new PlaywrightBrowser(handle, 'screenshots');
+    await expect(browser.resolveCompanyId({ company: 'LawDepot' })).rejects.toMatchObject({ code: 'COMPANY_NOT_FOUND' });
   });
 
   it('reads a profile and maps relationship for the checked slug', async () => {

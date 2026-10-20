@@ -8,6 +8,7 @@ export const LINKEDIN = {
     `&origin=FACETED_SEARCH${firstDegreeOnly ? '&network=%5B%22F%22%5D' : ''}${page > 1 ? `&page=${page}` : ''}`,
   companyLookup: (term: string) =>
     `https://www.linkedin.com/search/results/companies/?keywords=${encodeURIComponent(term)}`,
+  companyPage: (slug: string) => `https://www.linkedin.com/company/${encodeURIComponent(slug)}/`,
   jobsSearch: (keywords: string, location: string) =>
     `https://www.linkedin.com/jobs/search/?keywords=${encodeURIComponent(keywords)}` +
     `&location=${encodeURIComponent(location)}&f_WT=1%2C3&sortBy=DD`,
