@@ -892,7 +892,7 @@ export interface TargetRow {
       existing.degree = input.degree ?? existing.degree;
       // A 1st-degree search result IS a connection. Deriving it here keeps
       // `prepare_connection_request` from offering to connect someone who already is.
-      if (existing.degree === 1 && existing.relationship === 'none') existing.relationship = 'connected';
+      if (input.degree === 1 && existing.relationship === 'none') existing.relationship = 'connected';
       if (input.location !== undefined) existing.location = input.location;
       if (opts.mutualConnections !== undefined) existing.mutualConnections = opts.mutualConnections;
       existing.lastSeenAt = at;
