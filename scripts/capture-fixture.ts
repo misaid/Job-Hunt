@@ -4,10 +4,23 @@ import { loadConfig } from '../src/config.js';
 import { launchSession, ensureSession } from '../src/browser/session.js';
 import { LINKEDIN } from '../src/browser/linkedin.js';
 
+function urlFor(kind: string, argument: string): string {
+  if (kind === 'search') return LINKEDIN.searchPeople(argument, false);
+  if (kind === 'profile') return LINKEDIN.profile(argument);
+  if (kind === 'jobs') {
+    const [keywords, location] = argument.split('|');
+    if (!keywords || !location) {
+      throw new Error('jobs needs "keywords|location", for example "data engineer|Edmonton, Alberta"');
+    }
+    return LINKEDIN.jobsSearch(keywords, location);
+  }
+  throw new Error(`unknown kind "${kind}"; expected search, profile, or jobs`);
+}
+
 async function main(): Promise<void> {
   const [, , kind, argument] = process.argv;
   if (!kind || !argument) {
-    console.error('usage: tsx scripts/capture-fixture.ts <search|profile> <company|slug>');
+    console.error('usage: tsx scripts/capture-fixture.ts <search|profile|jobs> <company|slug|"keywords|location">');
     process.exitCode = 1;
     return;
   }
@@ -15,8 +28,7 @@ async function main(): Promise<void> {
   const handle = await launchSession(config.profileDir, true);
   try {
     await ensureSession(handle);
-    const url = kind === 'search' ? LINKEDIN.searchPeople(argument, false) : LINKEDIN.profile(argument);
-    await handle.page.goto(url, { waitUntil: 'domcontentloaded' });
+    await handle.page.goto(urlFor(kind, argument), { waitUntil: 'domcontentloaded' });
     await handle.page.waitForTimeout(4000);
     const out = path.join('tests', 'fixtures', 'raw', `${kind}-captured.html`);
     fs.mkdirSync(path.dirname(out), { recursive: true });

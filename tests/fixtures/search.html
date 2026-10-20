@@ -1,4 +1,30 @@
 <!doctype html>
 <html><body>
-<code id="bpr-guid-1" style="display:none">{"included":[{"$type":"com.linkedin.voyager.dash.identity.profile.Profile","publicIdentifier":"dana-reed","firstName":"Dana","lastName":"Reed","headline":{"text":"Staff Engineer at Acme"},"locationName":"Berlin, Germany","distance":{"distanceValue":2},"entityUrn":"urn:li:fsd_profile:ACoAA1"},{"$type":"com.linkedin.voyager.dash.identity.profile.Profile","publicIdentifier":"sam-okafor","firstName":"Sam","lastName":"Okafor","headline":{"text":"Technical Recruiter at Acme"},"locationName":"London, UK","distance":{"distanceValue":3},"entityUrn":"urn:li:fsd_profile:ACoAA2"}]}</code>
+<div class="scaffold" data-testid="lazy-column" data-component-type="LazyColumn">
+  <div role="list" componentkey="SearchResults_FirstResult_people">
+    <div role="listitem" componentkey="SearchResults_FirstResult_people">
+      <a tabindex="0" href="https://www.linkedin.com/in/dana-reed/" componentkey="auto-component-dana"><div>
+        <div id="name-dana">Dana Reed<span> </span></div>
+        <figure aria-hidden="true" aria-labelledby="name-dana"><img alt="" src="about:blank"></figure>
+        <div><p componentkey="headline-dana"><a href="https://www.linkedin.com/in/dana-reed/">Dana Reed</a></p></div>
+        <div><p><span>• 2nd</span></p></div>
+        <div><p>Staff Engineer @ Acme</p></div>
+        <div><p>Berlin, Germany</p></div>
+        <div><button>Connect</button></div>
+      </div></a>
+      <p>Current: Staff Engineer at</p><p>Acme</p>
+      <p><a href="https://www.linkedin.com/in/priya-nair/">Priya Nair</a> &amp; 12 other mutual connections</p>
+    </div>
+    <div role="listitem" componentkey="SearchResults_SecondResult_people">
+      <a tabindex="0" href="https://www.linkedin.com/in/sam-okafor/"><div>
+        <div id="name-sam">Sam Okafor<span> </span></div>
+        <figure aria-hidden="true" aria-labelledby="name-sam"><img alt="" src="about:blank"></figure>
+        <div><p><a href="https://www.linkedin.com/in/sam-okafor/">Sam Okafor</a></p></div>
+        <div><p><span>• 3rd</span></p></div>
+        <div><p>Technical Recruiter at Acme</p></div>
+        <div><button>Connect</button></div>
+      </div></a>
+    </div>
+  </div>
+</div>
 </body></html>
