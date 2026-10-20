@@ -17,18 +17,60 @@ afterEach(() => {
 
 type Outcome = 'send' | 'pending-before' | 'connected-before' | 'no-confirmation' | 'no-composer';
 
+/**
+ * Models two facts of the real LinkedIn DOM that the old fake did not:
+ *  - the profile's Message action is a LINK (getByRole('link')), never a button;
+ *  - the composer editor lives in a CHILD FRAME, not the main document, so the
+ *    main document's locator for it never resolves.
+ */
 function fakeSession(outcome: Outcome) {
   const clicks: string[] = [];
+  const pageRoles: string[] = [];
+  const frameRoles: string[] = [];
   let confirmed = false;
-  const locator = {
-    first: () => locator,
-    click: async () => { clicks.push('click'); if (outcome === 'send') confirmed = true; },
-    fill: async () => undefined,
-    waitFor: async () => { if (outcome === 'no-composer' || (!confirmed && outcome === 'no-confirmation')) throw new Error('timeout'); },
-    count: async () => (outcome === 'pending-before' || outcome === 'connected-before' ? 0 : 1),
-    isVisible: async () => outcome !== 'pending-before' && outcome !== 'connected-before',
-    getByText: () => locator,
+
+  const locator = (kind: string) => {
+    const self = {
+      first: () => self,
+      click: async () => { clicks.push(kind); if (outcome === 'send' && kind !== 'editor') confirmed = true; },
+      fill: async () => undefined,
+      waitFor: async () => { if (outcome === 'no-composer' || (outcome === 'no-confirmation' && !confirmed && kind === 'text')) throw new Error('timeout'); },
+      count: async () => 1,
+      isVisible: async () => true,
+      getByText: () => self,
+    };
+    return self;
   };
+
+  // The main document has no composer editor: count 0 and a waitFor that fails,
+  // exactly as real profile HTML behaves (the editor is in a frame).
+  const mainDocLocator = {
+    first: () => mainDocLocator,
+    click: async () => { clicks.push('main'); },
+    fill: async () => undefined,
+    waitFor: async () => { throw new Error('not in the main document'); },
+    count: async () => 0,
+    isVisible: async () => false,
+    getByText: () => mainDocLocator,
+  };
+
+  const editor = locator('editor');
+  const send = locator('send');
+  const text = locator('text');
+  const action = locator('action');
+  const link = locator('link');
+
+  const composer = {
+    locator: () => editor,
+    getByRole: (role: string) => { frameRoles.push(role); return send; },
+    getByText: () => text,
+  };
+  const mainFrame = {
+    locator: () => mainDocLocator,
+    getByRole: () => text,
+    getByText: () => text,
+  };
+
   const page = {
     goto: async () => null,
     url: () => 'https://www.linkedin.com/in/dana-reed/',
@@ -41,9 +83,11 @@ function fakeSession(outcome: Outcome) {
     ),
     waitForTimeout: async () => undefined,
     waitForSelector: async () => ({}),
-    getByRole: () => locator,
-    getByText: () => locator,
-    locator: () => locator,
+    getByRole: (role: string) => { pageRoles.push(role); return role === 'link' ? link : action; },
+    getByText: () => text,
+    locator: () => mainDocLocator,
+    frames: () => (outcome === 'no-composer' ? [mainFrame] : [mainFrame, composer]),
+    mainFrame: () => mainFrame,
     screenshot: async () => undefined,
     keyboard: { press: async () => undefined },
   };
@@ -52,7 +96,7 @@ function fakeSession(outcome: Outcome) {
     page: page as never,
     close: async () => undefined,
   };
-  return { handle, clicks };
+  return { handle, clicks, pageRoles, frameRoles };
 }
 
 describe('PlaywrightBrowser writes', () => {
@@ -95,9 +139,18 @@ describe('PlaywrightBrowser writes', () => {
     await expect(browser.sendMessage('dana-reed', 'Hello')).rejects.toMatchObject({ code: 'SELECTOR_FAILED' });
   });
 
-  it('sends a message and reports sent', async () => {
-    const { handle } = fakeSession('send');
+  it('clicks the Message LINK (not a button) and sends from the composer frame', async () => {
+    const { handle, pageRoles, frameRoles } = fakeSession('send');
     const browser = new PlaywrightBrowser(handle, tempDir());
     await expect(browser.sendMessage('dana-reed', 'Hello')).resolves.toEqual({ status: 'sent' });
+    expect(pageRoles).toContain('link');
+    expect(pageRoles).not.toContain('button');
+    expect(frameRoles).toContain('button');
+  });
+
+  it('reports ambiguous when the message send is not confirmed', async () => {
+    const { handle } = fakeSession('no-confirmation');
+    const browser = new PlaywrightBrowser(handle, tempDir());
+    await expect(browser.sendMessage('dana-reed', 'Hello')).resolves.toEqual({ status: 'ambiguous' });
   });
 });
