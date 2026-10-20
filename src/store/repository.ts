@@ -10,6 +10,8 @@ import type {
   Degree,
   Interaction,
   InteractionType,
+  Job,
+  JobStatus,
   Person,
   RawPerson,
   Relationship,
@@ -19,6 +21,7 @@ import type {
   TargetStatus,
   Variant,
   VariantStage,
+  RawJob,
 } from '../types.js';
 
 export interface CreateCampaignInput {
@@ -65,6 +68,12 @@ export interface ListTargetsFilter {
   campaignId?: string;
   status?: TargetStatus | TargetStatus[];
   minScore?: number;
+  limit?: number;
+}
+
+export interface ListJobsFilter {
+  status?: JobStatus | JobStatus[];
+  company?: string;
   limit?: number;
 }
 
@@ -245,6 +254,82 @@ export class Store {
     person.notes = note;
     this.persist();
     return person;
+  }
+
+  upsertJob(input: RawJob): { job: Job; created: boolean } {
+    const postingId = String(input.postingId ?? '').trim();
+    if (!postingId) {
+      throw new AppError('INVALID_INPUT', 'postingId is required', 'Job results must include a LinkedIn posting id.');
+    }
+    const at = this.clock().toISOString();
+    const existing = this.raw().jobs.find((job) => job.postingId === postingId);
+    if (existing) {
+      // Refresh the posting facts; the user's own status, note, and first sighting survive.
+      existing.title = input.title || existing.title;
+      existing.company = input.company || existing.company;
+      existing.location = input.location || existing.location;
+      existing.workplaceType = input.workplaceType;
+      existing.url = input.url || existing.url;
+      existing.postedText = input.postedText || existing.postedText;
+      existing.postedAt = input.postedAt ?? existing.postedAt;
+      existing.lastSeenAt = at;
+      this.persist();
+      return { job: existing, created: false };
+    }
+    const job: Job = {
+      id: `job_${randomUUID()}`,
+      postingId,
+      title: input.title,
+      company: input.company,
+      location: input.location,
+      workplaceType: input.workplaceType,
+      url: input.url,
+      postedText: input.postedText,
+      postedAt: input.postedAt,
+      status: 'new',
+      firstSeenAt: at,
+      lastSeenAt: at,
+    };
+    this.raw().jobs.push(job);
+    this.persist();
+    return { job, created: true };
+  }
+
+  getJob(id: string): Job {
+    const found = this.raw().jobs.find((job) => job.id === id);
+    if (!found) {
+      throw new AppError('NOT_FOUND', `No job with id ${id}`, 'Call list_jobs for valid ids.');
+    }
+    return found;
+  }
+
+  listJobs(filter: ListJobsFilter = {}): Job[] {
+    const statuses = filter.status === undefined
+      ? undefined
+      : Array.isArray(filter.status) ? filter.status : [filter.status];
+    const rows = this.raw().jobs
+      .filter((job) => filter.company === undefined || job.company === filter.company)
+      .filter((job) => statuses === undefined || statuses.includes(job.status))
+      .sort((a, b) => {
+        if (a.postedAt && b.postedAt) {
+          if (a.postedAt !== b.postedAt) return a.postedAt < b.postedAt ? 1 : -1;
+        } else if (a.postedAt) {
+          return -1;
+        } else if (b.postedAt) {
+          return 1;
+        }
+        if (a.lastSeenAt === b.lastSeenAt) return 0;
+        return a.lastSeenAt < b.lastSeenAt ? 1 : -1;
+      });
+    return filter.limit === undefined ? rows : rows.slice(0, filter.limit);
+  }
+
+  setJobStatus(id: string, status: JobStatus, note?: string): Job {
+    const job = this.getJob(id);
+    job.status = status;
+    if (note !== undefined) job.notes = note;
+    this.persist();
+    return job;
   }
 
   upsertTarget(campaignId: string, personId: string, score: number, scoreBreakdown: ScoreBreakdown): Target {
