@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { Deps } from '../deps.js';
 import { registerTool } from '../mcp/register.js';
-import { campaignSummary, countTargets } from './shared.js';
+import { countTargets } from './shared.js';
 
 export async function createCampaign(deps: Deps, input: { company: string; roleTitle: string; jobDescription: string; companyUrl?: string; jobUrl?: string; appliedAt?: string }) {
   return deps.store.createCampaign(input);

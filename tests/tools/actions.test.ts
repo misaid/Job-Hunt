@@ -81,6 +81,15 @@ describe('connection request tools', () => {
     expect(deps.store.listInteractions({ personId: person.id, type: 'invite_sent' })[0]?.outcome).toBe('error');
     expect(readActionLog(actionLogPath(deps.config))[0]).toMatchObject({ tool: 'send_connection_request', outcome: 'error', code: 'AMBIGUOUS_WRITE' });
   });
+
+  it('records an unconfirmed attempt when the adapter throws after the approval is consumed', async () => {
+    const { campaign, person } = seedPerson();
+    const prepared = await prepareConnectionRequest(deps, { personId: person.id, campaignId: campaign.id, note: 'Hi' });
+    (deps.browser as unknown as { sendInvite: () => Promise<never> }).sendInvite = async () => { throw new Error('target closed'); };
+    await expect(sendConnectionRequest(deps, { approvalId: prepared.approvalId })).rejects.toThrow(/could not be confirmed/);
+    expect(deps.store.getTarget(campaign.id, person.id)?.status).toBe('unknown');
+    expect(readActionLog(actionLogPath(deps.config))[0]).toMatchObject({ tool: 'send_connection_request', outcome: 'error' });
+  });
 });
 
 describe('message tools', () => {
@@ -102,5 +111,18 @@ describe('message tools', () => {
 
   it('rejects an approval id that was never issued', async () => {
     await expect(sendMessage(deps, { approvalId: 'apr_nope' })).rejects.toThrow(/No approval/);
+  });
+
+  it('records an unconfirmed attempt when the adapter throws after the approval is consumed', async () => {
+    const { campaign, person } = seedPerson('connected');
+    const prepared = await prepareMessage(deps, { personId: person.id, campaignId: campaign.id, text: 'Hello there' });
+    (deps.browser as unknown as { sendMessage: () => Promise<never> }).sendMessage = async () => { throw new Error('target closed'); };
+    await expect(sendMessage(deps, { approvalId: prepared.approvalId })).rejects.toThrow(/could not be confirmed/);
+    expect(deps.store.getTarget(campaign.id, person.id)?.status).toBe('unknown');
+    expect(deps.store.listInteractions({ personId: person.id, type: 'message_sent' })[0]).toMatchObject({ approvalId: prepared.approvalId, outcome: 'error' });
+    expect(readActionLog(actionLogPath(deps.config))).toEqual([
+      expect.objectContaining({ tool: 'send_message', outcome: 'error' }),
+    ]);
+    await expect(sendMessage(deps, { approvalId: prepared.approvalId })).rejects.toThrow(/already used/i);
   });
 });
