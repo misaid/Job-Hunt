@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DEFAULT_SETTINGS } from '../config.js';
 import { AppError } from '../errors.js';
-import type { Approval, Campaign, Interaction, Job, Person, Settings, Target, Variant } from '../types.js';
+import type { Approval, Campaign, Interaction, Job, MediaRecord, Person, Settings, Target, Variant } from '../types.js';
 
 export interface StateDoc {
   version: 1;
@@ -13,6 +13,7 @@ export interface StateDoc {
   interactions: Interaction[];
   approvals: Approval[];
   variants: Variant[];
+  media: MediaRecord[];
   settings: Settings;
 }
 
@@ -26,6 +27,7 @@ export function defaultState(): StateDoc {
     interactions: [],
     approvals: [],
     variants: [],
+    media: [],
     settings: { ...DEFAULT_SETTINGS },
   };
 }
@@ -65,6 +67,7 @@ export class StateFile {
       interactions: parsed.interactions ?? [],
       approvals: parsed.approvals ?? [],
       variants: parsed.variants ?? [],
+      media: parsed.media ?? [],
       settings: { ...base.settings, ...(parsed.settings ?? {}) },
     };
     return this.cached;
