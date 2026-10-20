@@ -103,6 +103,18 @@ Run once with a real account, in order; stop at the first failure.
 13. `search_jobs` for a real role and city → recent postings, none of them fully
     remote. Run it again → `discovered` is 0 and no duplicates appear in `list_jobs`.
 
+## Parsing and fixtures
+
+LinkedIn serves search and profile results from a client-rendered page whose CSS
+class names are generated per build, so the parsers key on stable structure
+instead: `role="listitem"` result cards, `componentkey="job-card-component-ref-<id>"`
+job cards, and the `aria-label="… Verified Profile <degree>"` profile label. When a
+page yields no cards and shows no explicit no-results marker, the call fails with
+`SELECTOR_FAILED` and a screenshot rather than reporting an empty success — a layout
+change must never look like "no results". To refresh the fixtures after such a
+change, capture a live page with `tsx scripts/capture-fixture.ts <search|profile|jobs>`,
+sanitize a copy into `tests/fixtures/`, and commit it.
+
 ## Safety model
 
 - Reads are free to call. Writes require an approval id that expires in 15 minutes
