@@ -66,4 +66,16 @@ describe('PlaywrightBrowser reads', () => {
     const browser = new PlaywrightBrowser(handle, 'screenshots');
     await expect(browser.searchPeople({ company: 'Acme' })).rejects.toThrow(/session cookie/i);
   });
+
+  it('raises SELECTOR_FAILED instead of returning an empty list', async () => {
+    const { handle } = fakeSession('<html><body><div>Nothing recognisable</div></body></html>');
+    const browser = new PlaywrightBrowser(handle, '/tmp');
+    await expect(browser.searchPeople({ company: 'Acme' })).rejects.toMatchObject({ code: 'SELECTOR_FAILED' });
+  });
+
+  it('still returns an empty list for a genuine no-results page', async () => {
+    const { handle } = fakeSession('<html><body><p>No results found for Acme</p></body></html>');
+    const browser = new PlaywrightBrowser(handle, '/tmp');
+    await expect(browser.searchPeople({ company: 'Acme' })).resolves.toEqual([]);
+  });
 });

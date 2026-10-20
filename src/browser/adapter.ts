@@ -63,7 +63,16 @@ export class PlaywrightBrowser implements Browser {
 
   async searchPeople(input: SearchInput): Promise<RawPerson[]> {
     const html = await this.navigate(LINKEDIN.searchPeople(input.company, input.firstDegreeOnly ?? false), 'search');
-    const people = parseSearchHtml(html);
+    // A page with no cards is ambiguous: genuinely empty, or selectors that no
+    // longer match. Only an explicit no-results marker may mean "no people", so
+    // a broken scrape can never masquerade as a successful empty search.
+    const people = await withArtifacts(this.session.page, this.artifactsDir, 'search-parse', async () => {
+      const parsed = parseSearchHtml(html);
+      if (parsed.length === 0 && !looksLikeNoResultsPage(html)) {
+        throw new Error('the people page contained no recognizable results');
+      }
+      return parsed;
+    });
     return input.limit === undefined ? people : people.slice(0, input.limit);
   }
 
