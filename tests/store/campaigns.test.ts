@@ -48,4 +48,12 @@ describe('Store campaigns', () => {
     expect(store.updateCampaign(campaign.id, { companyId: ' 6035587 ' }).companyId).toBe('6035587');
     expect(store.updateCampaign(campaign.id, { companyId: '   ' }).companyId).toBe('6035587');
   });
+
+  it('adds a company URL through the update patch, trimmed and only when non-empty', () => {
+    const campaign = store.createCampaign({ company: 'Acme', roleTitle: 'Staff Engineer', jobDescription: 'Build.' });
+    expect(store.updateCampaign(campaign.id, { companyUrl: ' https://www.linkedin.com/company/acme/ ' }).companyUrl)
+      .toBe('https://www.linkedin.com/company/acme/');
+    expect(store.updateCampaign(campaign.id, { companyUrl: '   ' }).companyUrl)
+      .toBe('https://www.linkedin.com/company/acme/');
+  });
 });

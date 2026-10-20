@@ -79,6 +79,15 @@ describe('searchPeople', () => {
     expect(result.people.map((p) => p.person.profileSlug)).toContain('kundan');
   });
 
+  it('lets a valid connection land when the faceted list shadowed its slug with a filtered degree', async () => {
+    people = [raw('kundan', 'Product Manager at Acme', 3)];
+    connections = [raw('kundan', 'Product Manager at Acme', 1)];
+    const campaign = deps.store.createCampaign({ company: 'Acme', roleTitle: 'Staff Engineer', jobDescription: 'Build.' });
+    const result = await searchPeople(deps, { campaignId: campaign.id, company: 'Acme' });
+    expect(result.people.map((p) => p.person.profileSlug)).toContain('kundan');
+    expect(deps.store.listTargets({ campaignId: campaign.id }).map((row) => row.person.profileSlug)).toContain('kundan');
+  });
+
   it('resolves a company id once, caches it, and honours includeConnections: false', async () => {
     connections = [raw('kundan', 'Product Manager at Acme', 1)];
     let calls = 0;

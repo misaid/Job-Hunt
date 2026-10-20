@@ -21,6 +21,9 @@ export function isCompanyPageUrl(url: string): boolean {
 export function parseCompanyIdFromHtml(html: string): string | null {
   const facet = unique(idsFrom(html, EMPLOYEES_FACET));
   if (facet.length === 1) return facet[0] as string;
+  // Several distinct employees facets mean the page's own company is ambiguous;
+  // falling through to the urn set could pick a similar-company card instead.
+  if (facet.length > 1) return null;
   const urns = unique(idsFrom(html, COMPANY_URN));
   return urns.length === 1 ? (urns[0] as string) : null;
 }

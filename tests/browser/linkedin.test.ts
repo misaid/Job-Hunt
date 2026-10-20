@@ -5,6 +5,7 @@ describe('LINKEDIN.searchPeople', () => {
   it('uses the current-company facet and never a keyword search', () => {
     const url = LINKEDIN.searchPeople('6035587', false, 1);
     expect(url).toContain('currentCompany=%5B%226035587%22%5D');
+    expect(url).toContain('origin=FACETED_SEARCH');
     expect(url).not.toContain('keywords=');
   });
 
