@@ -1,0 +1,96 @@
+# LinkedIn Outreach MCP
+
+A local MCP server for job-hunting outreach on your own LinkedIn account. It finds
+people at a target company, ranks them, prepares connection requests, and — after
+someone accepts — hands your AI client the job context it needs to draft a specific
+first message.
+
+Nothing is sent without a prepared approval id. Nothing runs in the background.
+
+## Requirements
+
+- Node >= 22
+- A LinkedIn account you are willing to use for this (automation is against
+  LinkedIn's User Agreement; low volume and human approval reduce, but do not
+  remove, the risk of restriction)
+
+## Setup
+
+```bash
+npm install
+npx playwright install chromium
+npm run login        # sign in once in the window that opens
+npm test             # unit tests, no network
+```
+
+The session lives in `~/.local/share/linkedin-mcp/profile/` (override with
+`LINKEDIN_MCP_DATA_DIR`). `state.json`, screenshots, and logs live beside it.
+
+## Connect your MCP client
+
+Claude Desktop / Claude Code style config:
+
+```json
+{
+  "mcpServers": {
+    "linkedin-outreach": {
+      "command": "npx",
+      "args": ["tsx", "/absolute/path/to/linkedin-mcp/src/index.ts"],
+      "env": {}
+    }
+  }
+}
+```
+
+Or build once and point at `dist/index.js` with `node`.
+
+## Typical session
+
+1. "I applied to Staff Engineer at Acme. Here is the job description: ..."
+   → `create_campaign`
+2. "Find people there and rank them." → `search_people`
+3. "Connect with Dana and Sam, mention the platform team." → two
+   `prepare_connection_request` previews, then `send_connection_request` after you
+   approve each one
+4. Later: "Check if anybody accepted." → `check_accepted_connections`
+5. "Draft an advice-first message for Dana." → `get_outreach_context`, then
+   `prepare_message`, then `send_message` after approval
+
+## Commands
+
+| command | purpose |
+|---|---|
+| `npm run login` | one-time interactive sign-in; refreshes an expired session |
+| `npm run mcp` | run the server over stdio (what the client launches) |
+| `npm test` | unit and fixture tests, no network |
+| `npm run typecheck` | strict TypeScript check |
+| `LINKEDIN_SMOKE=1 npm run smoke -- --company "Acme"` | read-only live search, never sends |
+
+## Manual end-to-end check
+
+Run once with a real account, in order; stop at the first failure.
+
+1. `npm run login` — complete sign-in; the command prints "Session stored."
+2. `npm run mcp` in one terminal; it must not crash before the client connects.
+3. In the client, call `auth_status` → `{ok: true}`.
+4. Create a campaign with a real JD.
+5. `search_people` → ranked people with score breakdowns.
+6. `prepare_connection_request` → preview, char count, expiry. Do **not** send yet.
+7. `send_connection_request` with that id → status `sent`; confirm on LinkedIn.
+8. Call `send_connection_request` again with the same id → `APPROVAL_USED`.
+9. `check_accepted_connections` → returns `stillPending` for that person.
+10. `get_outreach_context` → includes the stored JD and prior note.
+11. Set `invitesPerDay` to 0 via `update_settings`, then `prepare_connection_request`
+    → `RATE_LIMITED`; set it back.
+12. Confirm `state.json` is mode `0600`, `logs/actions.jsonl` has one line for the send with
+    `outcome: "ok"` (and one with `code: "AMBIGUOUS_WRITE"` if any step failed that way), and
+    `screenshots/` only contains entries if a step actually failed.
+
+## Safety model
+
+- Reads are free to call. Writes require an approval id that expires in 15 minutes
+  and can be used once.
+- Pacing caps default to 10 invites/day, 40/week, 25 messages/day with 3–9s jitter.
+- An ambiguous send marks the target `unknown` and is never retried automatically —
+  check LinkedIn manually.
+- Everything is stored locally. Nothing is sent anywhere except LinkedIn.
