@@ -28,7 +28,7 @@ describe('parseSearchHtml', () => {
     const people = parseSearchHtml(fixture('search.html'));
     expect(people).toHaveLength(2);
     expect(people[0]).toMatchObject({
-      profileSlug: 'dana-reed', name: 'Dana Reed', headline: 'Staff Engineer at Acme',
+      profileSlug: 'dana-reed', name: 'Dana Reed', headline: 'Staff Engineer @ Acme',
       company: 'Acme', degree: 2, profileUrl: 'https://www.linkedin.com/in/dana-reed/',
     });
   });
@@ -40,6 +40,22 @@ describe('parseSearchHtml', () => {
   it('deduplicates the same slug appearing twice in embedded data', () => {
     const html = '<code>{"a":{"publicIdentifier":"dana-reed","firstName":"Dana","lastName":"Reed","headline":"Staff Engineer at Acme","distance":{"distanceValue":2}}}</code>';
     expect(parseSearchHtml(html)).toHaveLength(1);
+  });
+
+  it('reads cards from the rendered listitem DOM', () => {
+    const people = parseSearchHtml(fixture('search.html'));
+    expect(people.map((p) => p.profileSlug)).toEqual(['dana-reed', 'sam-okafor']);
+    expect(people[0]).toMatchObject({
+      profileSlug: 'dana-reed', name: 'Dana Reed', headline: 'Staff Engineer @ Acme',
+      company: 'Acme', degree: 2, location: 'Berlin, Germany',
+      profileUrl: 'https://www.linkedin.com/in/dana-reed/',
+    });
+  });
+
+  it('omits location when the card shows a control instead of a place', () => {
+    const people = parseSearchHtml(fixture('search.html'));
+    expect(people[1]?.location).toBeUndefined();
+    expect(people[1]?.degree).toBe(3);
   });
 });
 
