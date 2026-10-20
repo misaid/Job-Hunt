@@ -3,13 +3,20 @@ import { ensureSession, type SessionHandle } from './session.js';
 import { LINKEDIN, SELECTORS } from './linkedin.js';
 import { withArtifacts } from './artifacts.js';
 import { withRetry } from './retry.js';
-import { looksLikeNoResultsPage, parseJobsHtml, parseProfileHtml, parseSearchHtml } from './parsers.js';
+import { looksLikeNoResultsPage, looksLikeSearchPage, parseJobsHtml, parseProfileHtml, parseSearchHtml } from './parsers.js';
 import { selectRecentJobs } from '../domain/jobs.js';
+import { isCompanyPageUrl, parseCompanyIdFromHtml, parseSoleCompanyIdFromSearchHtml } from '../domain/company.js';
+import { AppError } from '../errors.js';
+
+const PAGE_SIZE = 10;
 
 export interface SearchInput {
-  company: string;
+  companyId: string;
   firstDegreeOnly?: boolean;
   limit?: number;
+  maxPages?: number;
+  /** Called before each page after the first, so callers control pacing. */
+  pace?: () => Promise<void>;
 }
 
 export interface SearchJobsInput {
@@ -27,7 +34,7 @@ export interface Browser {
   info(): Promise<SessionInfo>;
   ensure(): Promise<SessionInfo>;
   searchPeople(input: SearchInput): Promise<RawPerson[]>;
-  listConnections(company: string): Promise<RawPerson[]>;
+  resolveCompanyId(input: { company: string; companyUrl?: string }): Promise<string>;
   getProfile(slug: string): Promise<RawProfile>;
   checkRelationship(slugs: string[]): Promise<Array<{ slug: string; relationship: Relationship; degree: Degree }>>;
   searchJobs(input: SearchJobsInput): Promise<JobSearchResult>;
@@ -61,23 +68,45 @@ export class PlaywrightBrowser implements Browser {
     );
   }
 
-  async searchPeople(input: SearchInput): Promise<RawPerson[]> {
-    const html = await this.navigate(LINKEDIN.searchPeople(input.company, input.firstDegreeOnly ?? false), 'search');
-    // A page with no cards is ambiguous: genuinely empty, or selectors that no
-    // longer match. Only an explicit no-results marker may mean "no people", so
-    // a broken scrape can never masquerade as a successful empty search.
-    const people = await withArtifacts(this.session.page, this.artifactsDir, 'search-parse', async () => {
-      const parsed = parseSearchHtml(html);
-      if (parsed.length === 0 && !looksLikeNoResultsPage(html)) {
-        throw new Error('the people page contained no recognizable results');
-      }
-      return parsed;
-    });
-    return input.limit === undefined ? people : people.slice(0, input.limit);
+  async resolveCompanyId(input: { company: string; companyUrl?: string }): Promise<string> {
+    const asPage = input.companyUrl && isCompanyPageUrl(input.companyUrl) ? input.companyUrl.split('?')[0] as string : undefined;
+    const url = asPage ?? LINKEDIN.companyLookup(input.company);
+    const html = await this.navigate(url, 'company');
+    const id = asPage ? parseCompanyIdFromHtml(html) : parseSoleCompanyIdFromSearchHtml(html);
+    if (!id) {
+      throw new AppError(
+        'COMPANY_NOT_FOUND',
+        `Could not resolve a LinkedIn company id for "${input.company}"`,
+        'Open the company\'s LinkedIn page in a browser and pass its URL as companyUrl, for example https://www.linkedin.com/company/acme/.',
+      );
+    }
+    return id;
   }
 
-  listConnections(company: string): Promise<RawPerson[]> {
-    return this.searchPeople({ company, firstDegreeOnly: true });
+  async searchPeople(input: SearchInput): Promise<RawPerson[]> {
+    const limit = input.limit ?? 25;
+    const maxPages = input.maxPages ?? 3;
+    const pace = input.pace ?? (async () => { await this.session.page.waitForTimeout(2_000); });
+    const seen = new Set<string>();
+    const people: RawPerson[] = [];
+    for (let page = 1; page <= maxPages && people.length < limit; page += 1) {
+      if (page > 1) await pace();
+      const html = await this.navigate(LINKEDIN.searchPeople(input.companyId, input.firstDegreeOnly ?? false, page), `search-${page}`);
+      const parsed = await withArtifacts(this.session.page, this.artifactsDir, `search-parse-${page}`, async () => {
+        const found = parseSearchHtml(html);
+        // Empty is ambiguous. Only an explicit end marker or a present results
+        // shell may mean "no more people"; otherwise the scrape is broken.
+        if (found.length === 0 && !looksLikeNoResultsPage(html) && !looksLikeSearchPage(html)) {
+          throw new Error('the people page contained no recognizable results');
+        }
+        return found;
+      });
+      const fresh = parsed.filter((person) => !seen.has(person.profileSlug));
+      if (fresh.length === 0) break;
+      for (const person of fresh) { seen.add(person.profileSlug); people.push(person); }
+      if (parsed.length < PAGE_SIZE) break;
+    }
+    return people.slice(0, limit);
   }
 
   async getProfile(slug: string): Promise<RawProfile> {

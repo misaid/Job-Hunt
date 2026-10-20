@@ -18,7 +18,8 @@ async function main(): Promise<void> {
   const deps = await buildDeps(loadConfig());
   try {
     await deps.browser.ensure();
-    const people = await deps.browser.searchPeople({ company, limit: 5 });
+    const companyId = await deps.browser.resolveCompanyId({ company });
+    const people = await deps.browser.searchPeople({ companyId, limit: 5 });
     console.log(`${people.length} people found at ${company}:`);
     for (const person of people) {
       const score = rankPerson({ headline: person.headline, roleTitle: 'Engineer', degree: person.degree });
