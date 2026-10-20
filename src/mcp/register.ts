@@ -1,6 +1,6 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { z } from 'zod';
-import { toToolResult, ok } from '../errors.js';
+import { AppError, toToolResult, ok, type ToolError } from '../errors.js';
 import type { Deps } from '../deps.js';
 
 // A type alias, not an interface: the SDK's result type carries a string index
@@ -14,7 +14,25 @@ export async function runTool<T>(fn: () => Promise<T>): Promise<ToolContent> {
   try {
     return { content: [{ type: 'text', text: JSON.stringify(ok(await fn())) }] };
   } catch (err) {
-    return { content: [{ type: 'text', text: JSON.stringify(toToolResult(err)) }], isError: true };
+    return { content: [{ type: 'text', text: stringifyToolResult(err) }], isError: true };
+  }
+}
+
+const FALLBACK_ERROR: ToolError = {
+  code: 'INVALID_INPUT',
+  message: 'An unexpected error could not be described.',
+  remedy: 'Report this as a bug if it repeats; no LinkedIn action was taken.',
+};
+
+/**
+ * `toToolResult` itself calls `String(err)`, which throws for a null-prototype
+ * object. Error shaping must never be the thing that escapes the tool boundary.
+ */
+function stringifyToolResult(err: unknown): string {
+  try {
+    return JSON.stringify(toToolResult(err));
+  } catch {
+    return JSON.stringify({ ok: false, error: FALLBACK_ERROR });
   }
 }
 

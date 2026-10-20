@@ -27,6 +27,13 @@ describe('runTool', () => {
     expect(result.isError).toBe(true);
     expect(JSON.parse(result.content[0]?.text ?? '{}').error.message).toBe('kaboom');
   });
+
+  it('still returns an error result when the thrown value cannot be stringified', async () => {
+    const weird = Object.create(null) as object;
+    const result = await runTool(async () => { throw weird; });
+    expect(result.isError).toBe(true);
+    expect(JSON.parse(result.content[0]?.text ?? '{}').error.code).toBe('INVALID_INPUT');
+  });
 });
 
 function stubDeps(): Deps {
