@@ -23,7 +23,7 @@ export async function buildDeps(config: Config = loadConfig()): Promise<BuiltDep
   const store = new Store({ stateFile: new StateFile(config.statePath), now });
   return {
     store,
-    browser: new PlaywrightBrowser(session, config.artifactsDir),
+    browser: new PlaywrightBrowser(session, config.artifactsDir, now),
     config,
     now,
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
