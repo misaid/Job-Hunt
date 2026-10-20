@@ -7,12 +7,14 @@ import path from 'node:path';
 
 const searchHtml = fs.readFileSync(path.join('tests', 'fixtures', 'search.html'), 'utf8');
 const profileHtml = fs.readFileSync(path.join('tests', 'fixtures', 'profile.html'), 'utf8');
+const companyHtml = fs.readFileSync(path.join('tests', 'fixtures', 'company.html'), 'utf8');
 
-function fakeSession(html: string, urls: string[] = []) {
+function fakeSession(html: string | ((url: string) => string), urls: string[] = []) {
   const navigations: string[] = [];
+  const current = () => (typeof html === 'function' ? html(urls[urls.length - 1] ?? '') : html);
   const page = {
     goto: async (url: string) => { navigations.push(url); urls.push(url); return null; },
-    content: async () => html,
+    content: async () => current(),
     url: () => urls[urls.length - 1] ?? 'https://www.linkedin.com/feed/',
     waitForTimeout: async () => undefined,
     waitForSelector: async () => ({}),
@@ -27,21 +29,51 @@ function fakeSession(html: string, urls: string[] = []) {
   return { handle, navigations };
 }
 
+const card = (slug: string, degree: 1 | 2 = 2) =>
+  `<div role="listitem"><a href="https://www.linkedin.com/in/${slug}/"><div>` +
+  `<div id="name-${slug}">${slug}</div>` +
+  `<div><p><span>• ${degree}${degree === 1 ? 'st' : 'nd'}</span></p></div>` +
+  `<div><p>Engineer at Acme</p></div></div></a></div>`;
+const resultsPage = (...cards: string[]) =>
+  `<div role="list" componentkey="SearchResults_FirstResult_people">${cards.join('')}</div>`;
+const manyCards = (n: number, prefix = 'a') => resultsPage(...Array.from({ length: n }, (_, i) => card(`${prefix}${i}`)));
+
 describe('PlaywrightBrowser reads', () => {
-  it('searches people through the URL and parses the page', async () => {
+  it('searches through the facet URL and parses the page', async () => {
     const { handle, navigations } = fakeSession(searchHtml);
     const browser = new PlaywrightBrowser(handle, 'screenshots');
-    const people = await browser.searchPeople({ company: 'Acme Inc', limit: 10 });
+    const people = await browser.searchPeople({ companyId: '6035587', limit: 10, pace: async () => {} });
     expect(people).toHaveLength(2);
-    expect(navigations.at(-1)).toContain('keywords=Acme%20Inc');
+    expect(navigations.at(-1)).toContain('currentCompany=%5B%226035587%22%5D');
+    expect(navigations.every((url) => !url.includes('keywords='))).toBe(true);
   });
 
-  it('honours the limit and firstDegreeOnly filter', async () => {
+  it('honours firstDegreeOnly', async () => {
     const { handle, navigations } = fakeSession(searchHtml);
     const browser = new PlaywrightBrowser(handle, 'screenshots');
-    const people = await browser.searchPeople({ company: 'Acme', limit: 1, firstDegreeOnly: true });
-    expect(people).toHaveLength(1);
+    await browser.searchPeople({ companyId: '6035587', limit: 1, firstDegreeOnly: true, pace: async () => {} });
     expect(navigations.at(-1)).toContain('network=%5B%22F%22%5D');
+  });
+
+  it('follows the next page while short of the limit and de-dupes slugs', async () => {
+    const html = (url: string) => (url.includes('page=2') ? resultsPage(card('a0'), card('b0')) : manyCards(10));
+    const { handle, navigations } = fakeSession(html);
+    const browser = new PlaywrightBrowser(handle, 'screenshots');
+    const people = await browser.searchPeople({ companyId: '6035587', limit: 30, maxPages: 3, pace: async () => {} });
+    expect(people.map((p) => p.profileSlug)).toEqual([...Array.from({ length: 10 }, (_, i) => `a${i}`), 'b0']);
+    expect(navigations.some((url) => url.includes('page=2'))).toBe(true);
+    expect(navigations.some((url) => url.includes('page=3'))).toBe(false);
+  });
+
+  it('resolves a company id from a company page and refuses when ambiguous', async () => {
+    const { handle } = fakeSession(companyHtml);
+    const browser = new PlaywrightBrowser(handle, 'screenshots');
+    expect(await browser.resolveCompanyId({ company: 'LawDepot', companyUrl: 'https://www.linkedin.com/company/lawdepot/' }))
+      .toBe('6035587');
+
+    const ambiguous = fakeSession('<code>{"u":"urn:li:fsd_company:111"}</code><code>{"u":"urn:li:fsd_company:222"}</code>');
+    const other = new PlaywrightBrowser(ambiguous.handle, 'screenshots');
+    await expect(other.resolveCompanyId({ company: 'Acme' })).rejects.toMatchObject({ code: 'COMPANY_NOT_FOUND' });
   });
 
   it('reads a profile and maps relationship for the checked slug', async () => {
@@ -64,18 +96,18 @@ describe('PlaywrightBrowser reads', () => {
     const { handle } = fakeSession(searchHtml);
     (handle.context as unknown as { cookies: () => Promise<unknown[]> }).cookies = async () => [];
     const browser = new PlaywrightBrowser(handle, 'screenshots');
-    await expect(browser.searchPeople({ company: 'Acme' })).rejects.toThrow(/session cookie/i);
+    await expect(browser.searchPeople({ companyId: '6035587', pace: async () => {} })).rejects.toThrow(/session cookie/i);
   });
 
   it('raises SELECTOR_FAILED instead of returning an empty list', async () => {
     const { handle } = fakeSession('<html><body><div>Nothing recognisable</div></body></html>');
     const browser = new PlaywrightBrowser(handle, '/tmp');
-    await expect(browser.searchPeople({ company: 'Acme' })).rejects.toMatchObject({ code: 'SELECTOR_FAILED' });
+    await expect(browser.searchPeople({ companyId: '6035587', pace: async () => {} })).rejects.toMatchObject({ code: 'SELECTOR_FAILED' });
   });
 
   it('still returns an empty list for a genuine no-results page', async () => {
     const { handle } = fakeSession('<html><body><p>No results found for Acme</p></body></html>');
     const browser = new PlaywrightBrowser(handle, '/tmp');
-    await expect(browser.searchPeople({ company: 'Acme' })).resolves.toEqual([]);
+    await expect(browser.searchPeople({ companyId: '6035587', pace: async () => {} })).resolves.toEqual([]);
   });
 });

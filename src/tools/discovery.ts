@@ -22,7 +22,8 @@ export async function searchPeople(
   const roleTitle = campaign?.roleTitle ?? input.roleTitle ?? '';
 
   await deps.browser.ensure();
-  const raw = await deps.browser.searchPeople({ company, firstDegreeOnly: false, limit: input.limit ?? 25 });
+  const companyId = await deps.browser.resolveCompanyId({ company, companyUrl: campaign?.companyUrl });
+  const raw = await deps.browser.searchPeople({ companyId, firstDegreeOnly: false, limit: input.limit ?? 25 });
   const includeFirst = input.includeConnections ?? true;
   const includeSecond = input.includeSecondDegree ?? true;
   const filtered = raw.filter((person) => (person.degree === 1 ? includeFirst : person.degree === 2 ? includeSecond : false));
@@ -47,9 +48,11 @@ export async function listTargets(deps: Deps, input: { campaignId: string; statu
   });
 }
 
-export async function listConnections(deps: Deps, input: { company: string }) {
+export async function listConnections(deps: Deps, input: { company: string; campaignId?: string }) {
   await deps.browser.ensure();
-  const people = await deps.browser.listConnections(input.company);
+  const campaign = input.campaignId ? deps.store.getCampaign(input.campaignId) : undefined;
+  const companyId = await deps.browser.resolveCompanyId({ company: input.company, companyUrl: campaign?.companyUrl });
+  const people = await deps.browser.searchPeople({ companyId, firstDegreeOnly: true });
   return people.map((person) => {
     const stored = deps.store.upsertPerson(person);
     return { person: stored, lastContactAt: deps.store.lastInteractionFor(stored.id)?.at };
@@ -126,7 +129,9 @@ export function registerDiscoveryTools(server: McpServer, deps: Deps): void {
     campaignId: z.string(), status: z.enum(['new', 'requested', 'connected', 'messaged', 'replied', 'skipped', 'unknown']).optional(),
     minScore: z.number().optional(), limit: z.number().int().min(1).optional(),
   }), listTargets);
-  registerTool(server, deps, 'list_connections', 'List your existing 1st-degree connections at a company.', z.object({ company: z.string() }), listConnections);
+  registerTool(server, deps, 'list_connections', 'List your existing 1st-degree connections at a company.', z.object({
+    company: z.string(), campaignId: z.string().optional(),
+  }), listConnections);
   registerTool(server, deps, 'check_accepted_connections', 'Refresh pending invitations and report who accepted.', z.object({
     campaignId: z.string().optional(), since: z.string().optional(),
   }), checkAcceptedConnections);

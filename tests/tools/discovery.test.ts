@@ -31,7 +31,7 @@ beforeEach(() => {
     browser: {
       ensure: async () => ({ valid: true }),
       searchPeople: async () => people,
-      listConnections: async () => people.filter((p) => p.degree === 1),
+      resolveCompanyId: async () => '6035587',
       getProfile: async (slug: string) => profiles[slug] as RawProfile,
       checkRelationship: async (slugs: string[]) => slugs.map((slug) => ({
         slug, relationship: profiles[slug]?.relationship ?? 'none', degree: profiles[slug]?.degree ?? null,
