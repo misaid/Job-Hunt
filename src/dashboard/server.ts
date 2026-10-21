@@ -14,8 +14,6 @@ export const DASHBOARD_TOKEN_COOKIE = 'lmcp_dashboard';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(HERE, '..', '..');
-const WEB_DIR = path.join(REPO_ROOT, 'web');
-const UI_DIR = path.join(REPO_ROOT, 'dist', 'ui');
 
 export function resolveDashboardPort(env: NodeJS.ProcessEnv = process.env, fallback = DEFAULT_DASHBOARD_PORT): number {
   const raw = env.LINKEDIN_MCP_DASHBOARD_PORT?.trim();
@@ -92,9 +90,7 @@ export async function startDashboardServer(opts: {
     res.end(body);
   };
 
-  const newWebDir = opts.webDir ?? path.join(REPO_ROOT, 'dist', 'web');
-  const useNewWeb = process.env.DASHBOARD_WEB === 'new';
-  const webDir = useNewWeb ? newWebDir : WEB_DIR;
+  const webDir = opts.webDir ?? path.join(REPO_ROOT, 'dist', 'web');
 
   const handle = async (req: http.IncomingMessage, res: http.ServerResponse): Promise<void> => {
     try {
@@ -108,18 +104,9 @@ export async function startDashboardServer(opts: {
         sendFile(res, path.join(webDir, 'index.html'), extra);
         return;
       }
-      if (useNewWeb && url.pathname.startsWith('/assets/')) {
+      if (url.pathname.startsWith('/assets/')) {
         const name = url.pathname.slice('/assets/'.length).replace(/[^A-Za-z0-9._-]/g, '');
-        sendFile(res, path.join(newWebDir, 'assets', name));
-        return;
-      }
-      if (url.pathname === '/styles.css') {
-        sendFile(res, path.join(WEB_DIR, 'styles.css'));
-        return;
-      }
-      if (url.pathname.startsWith('/ui/')) {
-        const name = url.pathname.slice('/ui/'.length).replace(/[^A-Za-z0-9._-]/g, '');
-        sendFile(res, path.join(UI_DIR, name));
+        sendFile(res, path.join(webDir, 'assets', name));
         return;
       }
 
