@@ -19,7 +19,7 @@ import type { Approval, Campaign, CampaignStatus, Interaction, Job, Person, Scor
 /** Everything analytics needs from the store, so it stays pure and testable. */
 export type AnalyticsInput = Pick<
   StateDoc,
-  'campaigns' | 'jobs' | 'people' | 'targets' | 'interactions' | 'approvals' | 'variants' | 'settings'
+  'campaigns' | 'jobs' | 'people' | 'targets' | 'interactions' | 'approvals' | 'variants' | 'settings' | 'media'
 >;
 
 /**
@@ -256,7 +256,17 @@ function latest(interactions: Interaction[], types: Interaction['type'][]): Inte
   return found;
 }
 
-function personEntry(rung: RungKey, person: Person, campaignId: string | undefined, at: string, extra: Partial<RungEntry> = {}): RungEntry {
+/**
+ * A media key on an entry means "this picture exists". Emitting a derived key
+ * for an uncaptured person makes the view request a file that is not there and
+ * fall back to a broken image, so presence is checked against the store once.
+ */
+function mediaPresent(state: AnalyticsInput, kind: 'person' | 'company', key: string): string | null {
+  if (key.length === 0) return null;
+  return state.media.some((record) => record.kind === kind && record.key === key) ? key : null;
+}
+
+function personEntry(state: AnalyticsInput, rung: RungKey, person: Person, campaignId: string | undefined, at: string, extra: Partial<RungEntry> = {}): RungEntry {
   return {
     rung,
     personId: person.id,
@@ -264,7 +274,7 @@ function personEntry(rung: RungKey, person: Person, campaignId: string | undefin
     title: person.name,
     subtitle: [person.headline, person.company].filter(Boolean).join(' · '),
     at,
-    mediaKey: personMediaKey(person.profileSlug) || null,
+    mediaKey: mediaPresent(state, 'person', personMediaKey(person.profileSlug)),
     ...extra,
   };
 }
@@ -298,7 +308,7 @@ export function todayRungs(state: AnalyticsInput, now: Date): RungsPayload {
     const acceptedAt = latest(history, ['accept_detected']);
     if (target.status === 'connected' && acceptedAt) {
       const sentAfter = history.some((interaction) => interaction.type === 'message_sent' && interaction.at >= acceptedAt.at);
-      if (!sentAfter) accepted.push(personEntry('accepted_not_messaged', person, target.campaignId, acceptedAt.at, { score: target.score, status: target.status }));
+      if (!sentAfter) accepted.push(personEntry(state, 'accepted_not_messaged', person, target.campaignId, acceptedAt.at, { score: target.score, status: target.status }));
     }
   }
 
@@ -307,7 +317,7 @@ export function todayRungs(state: AnalyticsInput, now: Date): RungsPayload {
     const reply = latest(history, ['reply_logged']);
     if (reply && !history.some((interaction) => interaction.type === 'message_sent' && interaction.at >= reply.at)) {
       const campaignId = history.find((interaction) => interaction.campaignId)?.campaignId;
-      replied.push(personEntry('replied_awaiting', person, campaignId, reply.at));
+      replied.push(personEntry(state, 'replied_awaiting', person, campaignId, reply.at));
     }
   }
 
@@ -320,8 +330,8 @@ export function todayRungs(state: AnalyticsInput, now: Date): RungsPayload {
       .filter((candidate) => candidate.payload.personId === person.id && candidate.createdAt >= prepared.at)
       .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))[0];
     const expired = approval !== undefined && approval.expiresAt <= now.toISOString();
-    drafted.push(personEntry('drafted_unsent', person, prepared.campaignId, prepared.at, {
-      mediaKey: personMediaKey(person.profileSlug) || null,
+    drafted.push(personEntry(state, 'drafted_unsent', person, prepared.campaignId, prepared.at, {
+      mediaKey: mediaPresent(state, 'person', personMediaKey(person.profileSlug)),
       detail: approval === undefined
         ? 'no approval on file — prepare it again'
         : expired ? `approval expired ${approval.expiresAt}` : `approval expires ${approval.expiresAt}`,
@@ -343,7 +353,7 @@ export function todayRungs(state: AnalyticsInput, now: Date): RungsPayload {
       title: job.title,
       subtitle: [job.company, job.location, job.workplaceType.replace('_', '-')].filter(Boolean).join(' · '),
       at: job.postedAt ?? job.firstSeenAt,
-      mediaKey: companyMediaKey(job.company) || null,
+      mediaKey: mediaPresent(state, 'company', companyMediaKey(job.company)),
     }));
 
   const highScore: RungEntry[] = [];
@@ -353,7 +363,7 @@ export function todayRungs(state: AnalyticsInput, now: Date): RungsPayload {
     for (const target of campaignTargets) {
       const person = personById.get(target.personId);
       if (!person || target.score < threshold) continue;
-      highScore.push(personEntry('high_score_uncontacted', person, campaign.id, target.updatedAt, {
+      highScore.push(personEntry(state, 'high_score_uncontacted', person, campaign.id, target.updatedAt, {
         score: target.score, status: target.status,
       }));
     }

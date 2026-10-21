@@ -11,7 +11,10 @@
     "declaration": true,
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true,
-    "types": ["node"]
+    "types": ["node"],
+    "paths": {
+      "@/*": ["./src/web/*"]
+    }
   },
   "include": ["src/**/*.ts"],
   "exclude": ["src/ui"]
