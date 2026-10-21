@@ -5,7 +5,7 @@ import { mediaImagesSelector, personCardSelector, pickMediaImageIndex } from '..
 import { companyMediaKey, personMediaKey } from '../media/paths.js';
 import { ensureSession, type SessionHandle } from './session.js';
 import { LINKEDIN, SELECTORS } from './linkedin.js';
-import { withArtifacts } from './artifacts.js';
+import { captureArtifacts, withArtifacts } from './artifacts.js';
 import { withRetry } from './retry.js';
 import { looksLikeNoResultsPage, looksLikeSearchPage, parseJobsHtml, parseProfileHtml, parseSearchHtml } from './parsers.js';
 import { selectRecentJobs } from '../domain/jobs.js';
@@ -256,6 +256,21 @@ export class PlaywrightBrowser implements Browser {
 
   async sendMessage(slug: string, text: string): Promise<MessageOutcome> {
     await this.navigate(LINKEDIN.profile(slug), 'message-precheck');
+    // Bind the send to the profile we asked for. Without this, a redirect or a
+    // slow navigation can leave us typing into whoever is on screen.
+    this.assertOnProfile(slug);
+    // Close any conversation left open by an earlier send. LinkedIn does not
+    // reliably switch the composer when the Message action is clicked, so an
+    // open thread wins the frame search and receives the wrong person's text.
+    await this.closeOpenConversations();
+    if ((await this.openConversationCount()) > 0) {
+      throw new AppError(
+        'STALE_THREAD',
+        'a LinkedIn conversation was already open and could not be closed',
+        'Nothing was sent: that thread may belong to someone else. Close the messaging overlay in LinkedIn, then retry.',
+        { step: 'message-precheck', slug },
+      );
+    }
 
     await withArtifacts(this.session.page, this.artifactsDir, 'message', async () => {
       const page = this.session.page;
@@ -276,6 +291,45 @@ export class PlaywrightBrowser implements Browser {
       return true;
     }).catch(() => false);
 
-    return { status: confirmed ? 'sent' : 'ambiguous' };
+    // Keep the delivered thread on disk whether or not the click confirmed, so a
+    // wrong-thread send is visible after the fact instead of only inferred.
+    const artifactPath = await captureArtifacts(this.session.page, this.artifactsDir, 'message-sent').catch(() => undefined);
+    return artifactPath
+      ? { status: confirmed ? 'sent' : 'ambiguous', artifactPath }
+      : { status: confirmed ? 'sent' : 'ambiguous' };
+  }
+
+  /** The vanity name a profile URL points at, if it points at a profile at all. */
+  private profileSlugFromUrl(url: string): string | undefined {
+    try {
+      const match = /^\/in\/([^/?#]+)/.exec(new URL(url).pathname);
+      return match?.[1] ? decodeURIComponent(match[1]) : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  private assertOnProfile(slug: string): void {
+    const actual = this.profileSlugFromUrl(this.session.page.url());
+    if (actual !== undefined && actual.toLowerCase() === slug.toLowerCase()) return;
+    throw new AppError(
+      'WRONG_PROFILE',
+      `LinkedIn opened ${actual ? `/in/${actual}/` : 'an unrecognized page'} instead of /in/${slug}/`,
+      'Nothing was sent. Re-run the send; if it keeps landing elsewhere, open the profile manually and check that the stored slug is correct.',
+      { step: 'message-precheck', expected: slug, actual: actual ?? null },
+    );
+  }
+
+  private async openConversationCount(): Promise<number> {
+    return this.session.page.locator(SELECTORS.openConversation).count().catch(() => 0);
+  }
+
+  /** Escape closes an open messaging bubble; poll so a closing animation settles. */
+  private async closeOpenConversations(): Promise<void> {
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      if ((await this.openConversationCount()) === 0) return;
+      await this.session.page.keyboard.press('Escape');
+      await this.session.page.waitForTimeout(300);
+    }
   }
 }

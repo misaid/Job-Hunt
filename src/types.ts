@@ -139,6 +139,8 @@ export interface InviteOutcome {
 
 export interface MessageOutcome {
   status: 'sent' | 'ambiguous';
+  /** Directory holding the screenshot of the delivered thread, for diagnosis. */
+  artifactPath?: string;
 }
 
 export type WorkplaceType = 'on_site' | 'remote' | 'hybrid' | 'unknown';

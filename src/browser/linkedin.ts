@@ -31,6 +31,13 @@ export const SELECTORS = {
   sendButton: /^send/i,
   messageButton: /^message$/i,
   messageEditor: 'div[contenteditable="true"][role="textbox"], div.msg-form__contenteditable[contenteditable="true"], [contenteditable="true"]',
+  /**
+   * A conversation that is open right now. LinkedIn keeps this overlay mounted
+   * after a send, so a composer found after navigating to a new profile may still
+   * belong to the previous recipient. Minimised bubbles are excluded: they hold
+   * no editor and are normal between sends.
+   */
+  openConversation: '.msg-overlay-conversation-bubble:not(.msg-overlay-conversation-bubble--is-minimized), .msg-form__contenteditable[contenteditable="true"]',
   dialog: 'div[role="dialog"]',
   toast: '[role="alert"], .artdeco-toast-item',
 } as const;
