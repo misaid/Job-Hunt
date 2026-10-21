@@ -23,9 +23,10 @@ export function chip(text: string, kind = ''): string {
  * handles missing images.
  */
 export function mediaImg(kind: 'person' | 'company', mediaKey: string | null, label: string): string {
-  const monogram = `<span class="monogram" aria-hidden="true">${escapeHtml(initialsOf(label))}</span>`;
-  if (mediaKey === null) return monogram;
-  return `<span class="media-wrapper">${monogram}<img class="avatar" src="/media/${kind}/${encodeURIComponent(mediaKey)}" alt="" loading="lazy"></span>`;
+  // A media key only exists when a media record does, so the image is the whole
+  // avatar: rendering a monogram beside it doubles the identity up.
+  if (mediaKey === null) return `<span class="monogram" aria-hidden="true">${escapeHtml(initialsOf(label))}</span>`;
+  return `<img class="avatar" src="/media/${kind}/${encodeURIComponent(mediaKey)}" alt="" loading="lazy">`;
 }
 
 export type CardDensity = 'comfortable' | 'dense';
