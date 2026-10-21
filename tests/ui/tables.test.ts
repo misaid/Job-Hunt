@@ -45,6 +45,12 @@ describe('renderJobs', () => {
     expect(html).toContain('applied');
   });
 
+  it('keeps every job row in a dense table', () => {
+    const html = renderJobs(jobs);
+    expect(html).toContain('<table class="grid dense">');
+    expect(html.match(/<tr>/g)?.length).toBe(3);
+  });
+
   it('renders an empty state for no jobs', () => {
     expect(renderJobs({ jobs: [] })).toContain('No jobs yet');
   });

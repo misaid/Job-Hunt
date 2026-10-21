@@ -2,8 +2,8 @@ import type { CampaignDetailPayload, CampaignsPayload, JobsPayload, PeoplePayloa
 import { formatCount } from './format.js';
 import { chip, escapeHtml, mediaImg } from './render-kit.js';
 
-function table(headers: string[], rows: string[]): string {
-  return `<table class="grid"><thead><tr>${headers.map((header) => `<th>${escapeHtml(header)}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table>`;
+function table(headers: string[], rows: string[], variant = ''): string {
+  return `<table class="grid${variant === '' ? '' : ` ${variant}`}"><thead><tr>${headers.map((header) => `<th>${escapeHtml(header)}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table>`;
 }
 
 function workplaceLabel(value: string): string {
@@ -36,7 +36,7 @@ export function renderJobs(payload: JobsPayload): string {
     <td>${escapeHtml(job.postedText)}</td>
     <td>${chip(job.status, `status-${job.status}`)}</td>
   </tr>`);
-  return table(['company', 'title', 'location', 'workplace', 'posted', 'status'], rows);
+  return table(['company', 'title', 'location', 'workplace', 'posted', 'status'], rows, 'dense');
 }
 
 export function renderPeople(payload: PeoplePayload): string {
