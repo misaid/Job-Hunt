@@ -49,7 +49,15 @@ export function rungCards(entry: RungEntry, now: Date, density: CardDensity = 'c
   </article>`;
 }
 
+/**
+ * A control that routes to another tab. The delegated click handler in
+ * `main.ts` reads `data-tab`, so no client state is needed.
+ */
+export function tabLink(tab: string, label: string): string {
+  return `<button class="link" data-tab="${escapeHtml(tab)}">${escapeHtml(label)}</button>`;
+}
+
 /** The row that stands in for entries a capped rung does not show, linking to the tab that lists them. */
 export function moreRow(hidden: number, tab: string, tabLabel: string): string {
-  return `<p class="more"><button class="link" data-tab="${escapeHtml(tab)}">and ${formatCount(hidden)} more — see ${escapeHtml(tabLabel)}</button></p>`;
+  return `<p class="more">${tabLink(tab, `and ${formatCount(hidden)} more — see ${tabLabel}`)}</p>`;
 }

@@ -81,6 +81,34 @@ describe('renderToday', () => {
     expect(section).not.toContain('Person 0');
   });
 
+  it('routes the collapsed high-score rung to the People tab', () => {
+    const html = renderToday(withEntries('high_score_uncontacted', highScoreEntries(44)), NOW);
+    const section = rungSection(html, 'high_score_uncontacted');
+    // The collapsed line must not dead-end: it carries the same kind of
+    // control the capped job rung carries, pointing at the tab that lists
+    // the hidden people.
+    expect(section).toContain('<button class="link" data-tab="people">see People</button>');
+    expect(section).toContain('see People');
+  });
+
+  it('renders no more-row when the job count is exactly the cap', () => {
+    const html = renderToday(withEntries('new_jobs', jobEntries(6)), NOW);
+    const section = rungSection(html, 'new_jobs');
+    expect(section.match(/<article class="card/g)?.length).toBe(6);
+    // Nothing is hidden, so no "and N more" line — and never a "0 more" one.
+    expect(section).not.toMatch(/and \d+ more/);
+    expect(section).not.toContain('0 more');
+    expect(section).not.toContain('class="more"');
+  });
+
+  it('uses the singular noun for one high-scoring person', () => {
+    const html = renderToday(withEntries('high_score_uncontacted', highScoreEntries(1)), NOW);
+    const section = rungSection(html, 'high_score_uncontacted');
+    expect(section).toContain('1 high-scoring person you have not contacted');
+    expect(section).not.toContain('1 high-scoring people');
+    expect(section).not.toContain('people you have not contacted');
+  });
+
   it('gives a populated urgent rung an accent and leaves empty rungs as one muted line', () => {
     const html = renderToday(payload(), NOW);
     expect(rungSection(html, 'accepted_not_messaged')).toContain('rung accent');
