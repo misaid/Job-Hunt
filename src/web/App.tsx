@@ -2,8 +2,10 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useEndpoint } from '@/lib/api';
 import { formatAge } from '@/lib/format';
+import Performance from '@/views/Performance';
 import Today, { type Tab } from '@/views/Today';
-import type { SummaryPayload } from '../shared/api-contract';
+import type { GroupBy } from '../shared/analytics-contract';
+import type { PerfPayload, SummaryPayload } from '../shared/api-contract';
 
 const TABS: readonly Tab[] = ['today', 'performance', 'campaigns', 'jobs', 'people'];
 
@@ -17,6 +19,7 @@ const LABELS: Record<Tab, string> = {
 
 export default function App() {
   const [tab, setTab] = useState<Tab>('today');
+  const [groupBy, setGroupBy] = useState<GroupBy>('variant');
   const [generated, setGenerated] = useState<string | null>(null);
   const [refresh, setRefresh] = useState(0);
 
@@ -53,7 +56,9 @@ export default function App() {
         <TodayPanel onNavigate={setTab} onGenerated={setGenerated} />
       </TabsContent>
       <TabsContent value="performance" key={`performance-${refresh}`}>
-        <p className="empty text-sm text-muted-foreground">Performance is loading…</p>
+        <AsyncPanel<PerfPayload> path={`/api/perf?groupBy=${groupBy}`}>
+          {(payload) => <Performance payload={payload} groupBy={groupBy} onGroupBy={setGroupBy} />}
+        </AsyncPanel>
       </TabsContent>
       <TabsContent value="campaigns" key={`campaigns-${refresh}`}>
         <p className="empty text-sm text-muted-foreground">Campaigns are loading…</p>

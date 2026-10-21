@@ -1,0 +1,82 @@
+import { Bar, BarChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import type { PacingRow } from '../../../shared/analytics-contract';
+import { formatCount } from '@/lib/format';
+import { AXIS_TICK, ChartFrame } from './chart-kit';
+
+export interface PacingChartProps {
+  rows: PacingRow[];
+}
+
+/**
+ * Today's sends against the daily cap, and the week against the weekly one.
+ * The cap is a line across the bar, the way the old chart drew it, and it is
+ * written out beside the bar so the number is readable without the drawing.
+ */
+export function PacingChart({ rows }: PacingChartProps) {
+  return (
+    <>
+      {rows.map((row) => (
+        <div key={row.kind} className="pacing-chart">
+          <div className="flex items-baseline justify-between gap-2">
+            <h3 className="text-xs font-medium">{row.label} — today</h3>
+            <span className="text-xs tabular-nums text-muted-foreground">
+              {formatCount(row.today)}/{formatCount(row.dailyCap)} today · cap {formatCount(row.dailyCap)}
+            </span>
+          </div>
+          <ChartFrame id="pacing-today" caption={`${row.label} — today`} height={70}>
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart
+                data={[{ label: 'today', value: row.today }]}
+                layout="vertical"
+                margin={{ top: 4, right: 48, bottom: 4, left: 4 }}
+              >
+                <XAxis type="number" domain={[0, Math.max(row.dailyCap, row.today, 1)]} hide />
+                <YAxis type="category" dataKey="label" hide />
+                <Tooltip />
+                <Bar dataKey="value" fill="#5b8def" radius={[0, 2, 2, 0]} maxBarSize={18} />
+                {row.dailyCap > 0 ? (
+                  <ReferenceLine
+                    x={row.dailyCap}
+                    stroke="currentColor"
+                    strokeDasharray="4 3"
+                    label={{ value: `cap ${formatCount(row.dailyCap)}`, position: 'right', fontSize: 10 }}
+                  />
+                ) : null}
+              </BarChart>
+            </ResponsiveContainer>
+          </ChartFrame>
+          {row.weeklyCap === null ? null : (
+            <>
+              <div className="mt-3 flex items-baseline justify-between gap-2">
+                <h3 className="text-xs font-medium">{row.label} — week</h3>
+                <span className="text-xs tabular-nums text-muted-foreground">
+                  {formatCount(row.week)}/{formatCount(row.weeklyCap)} this week · cap {formatCount(row.weeklyCap)}
+                </span>
+              </div>
+              <ChartFrame id="pacing-week" caption={`${row.label} — week`} height={70}>
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart
+                    data={[{ label: 'week', value: row.week }]}
+                    layout="vertical"
+                    margin={{ top: 4, right: 48, bottom: 4, left: 4 }}
+                  >
+                    <XAxis type="number" domain={[0, Math.max(row.weeklyCap, row.week, 1)]} hide />
+                    <YAxis type="category" dataKey="label" hide />
+                    <Tooltip />
+                    <Bar dataKey="value" fill="#7d5bef" radius={[0, 2, 2, 0]} maxBarSize={18} />
+                    <ReferenceLine
+                      x={row.weeklyCap}
+                      stroke="currentColor"
+                      strokeDasharray="4 3"
+                      label={{ value: `cap ${formatCount(row.weeklyCap)}`, position: 'right', fontSize: 10 }}
+                    />
+                  </BarChart>
+                </ResponsiveContainer>
+              </ChartFrame>
+            </>
+          )}
+        </div>
+      ))}
+    </>
+  );
+}
