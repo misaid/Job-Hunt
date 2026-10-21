@@ -1,96 +1,102 @@
-import { useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Badge } from '@/components/ui/badge';
 import { useEndpoint } from '@/lib/api';
-interface SummaryPayload {
-  generatedAt: string;
-  counts: {
-    people: number;
-    campaigns: number;
-    jobsNew: number;
-    targets: number;
-    sent: number;
-    accepted: number;
-    replied: number;
-    acceptRate: number;
-    replyRate: number;
-    pendingApprovals: number;
-  };
-}
+import { formatAge } from '@/lib/format';
+import Today, { type Tab } from '@/views/Today';
+import type { SummaryPayload } from '../shared/api-contract';
 
-const TABS = ['today', 'performance', 'campaigns', 'jobs', 'people'] as const;
+const TABS: readonly Tab[] = ['today', 'performance', 'campaigns', 'jobs', 'people'];
 
-type Tab = (typeof TABS)[number];
+const LABELS: Record<Tab, string> = {
+  today: 'Today',
+  performance: 'Performance',
+  campaigns: 'Campaigns',
+  jobs: 'Jobs',
+  people: 'People',
+};
 
 export default function App() {
   const [tab, setTab] = useState<Tab>('today');
-  const { data, error, loading } = useEndpoint<SummaryPayload>('/api/summary');
+  const [generated, setGenerated] = useState<string | null>(null);
+  const [refresh, setRefresh] = useState(0);
 
   return (
-    <div className="min-h-screen bg-background text-foreground p-8">
-      <header className="mb-8">
-        <h1 className="text-3xl font-bold tracking-tight">LinkedIn outreach cockpit</h1>
+    <Tabs
+      value={tab}
+      onValueChange={(value: string) => setTab(value as Tab)}
+      className="mx-auto max-w-6xl px-4 py-4"
+    >
+      <header className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-4">
+          <h1 className="text-base font-semibold tracking-tight">Outreach cockpit</h1>
+          <TabsList>
+            {TABS.map((name) => (
+              <TabsTrigger key={name} value={name}>
+                {LABELS[name]}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </div>
+        <div className="flex items-center gap-3 text-xs text-muted-foreground">
+          {generated === null ? null : <span>as of {formatAge(generated, new Date())}</span>}
+          <button
+            type="button"
+            className="link font-medium underline underline-offset-2 hover:text-foreground"
+            onClick={() => setRefresh((value) => value + 1)}
+          >
+            refresh
+          </button>
+        </div>
       </header>
-      <Tabs defaultValue="today" value={tab} onValueChange={(v: string) => setTab(v as Tab)}>
-        <TabsList className="mb-6">
-          {TABS.map((t) => (
-            <TabsTrigger key={t} value={t} className="capitalize">
-              {t}
-            </TabsTrigger>
-          ))}
-        </TabsList>
-        {tab === 'today' && (
-          <section className="rounded-xl border bg-card p-6 shadow-sm">
-            <h2 className="text-xl font-semibold mb-4">Today</h2>
-            {loading && <p>Loading…</p>}
-            {error && <p className="text-destructive">{error}</p>}
-            {data && (
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                <div className="rounded-lg border p-4 bg-muted/30">
-                  <div className="text-sm text-muted-foreground">People</div>
-                  <div className="text-2xl font-bold">{data.counts.people}</div>
-                </div>
-                <div className="rounded-lg border p-4 bg-muted/30">
-                  <div className="text-sm text-muted-foreground">New jobs</div>
-                  <div className="text-2xl font-bold">{data.counts.jobsNew}</div>
-                </div>
-                <div className="rounded-lg border p-4 bg-muted/30">
-                  <div className="text-sm text-muted-foreground">Campaigns</div>
-                  <div className="text-2xl font-bold">{data.counts.campaigns}</div>
-                </div>
-                <div className="rounded-lg border p-4 bg-muted/30">
-                  <div className="text-sm text-muted-foreground">Targets</div>
-                  <div className="text-2xl font-bold">{data.counts.targets}</div>
-                </div>
-              </div>
-            )}
-          </section>
-        )}
-        {tab === 'performance' && (
-          <section className="rounded-xl border bg-card p-6 shadow-sm">
-            <h2 className="text-xl font-semibold">Performance</h2>
-            <p className="text-muted-foreground mt-2">Charts coming in Task 3.</p>
-          </section>
-        )}
-        {tab === 'campaigns' && (
-          <section className="rounded-xl border bg-card p-6 shadow-sm">
-            <h2 className="text-xl font-semibold">Campaigns</h2>
-            <p className="text-muted-foreground mt-2">Table coming in Task 4.</p>
-          </section>
-        )}
-        {tab === 'jobs' && (
-          <section className="rounded-xl border bg-card p-6 shadow-sm">
-            <h2 className="text-xl font-semibold">Jobs</h2>
-            <p className="text-muted-foreground mt-2">Table coming in Task 4.</p>
-          </section>
-        )}
-        {tab === 'people' && (
-          <section className="rounded-xl border bg-card p-6 shadow-sm">
-            <h2 className="text-xl font-semibold">People</h2>
-            <p className="text-muted-foreground mt-2">Table coming in Task 4.</p>
-          </section>
-        )}
-      </Tabs>
-    </div>
+
+      <TabsContent value="today" key={`today-${refresh}`}>
+        <TodayPanel onNavigate={setTab} onGenerated={setGenerated} />
+      </TabsContent>
+      <TabsContent value="performance" key={`performance-${refresh}`}>
+        <p className="empty text-sm text-muted-foreground">Performance is loading…</p>
+      </TabsContent>
+      <TabsContent value="campaigns" key={`campaigns-${refresh}`}>
+        <p className="empty text-sm text-muted-foreground">Campaigns are loading…</p>
+      </TabsContent>
+      <TabsContent value="jobs" key={`jobs-${refresh}`}>
+        <p className="empty text-sm text-muted-foreground">Jobs are loading…</p>
+      </TabsContent>
+      <TabsContent value="people" key={`people-${refresh}`}>
+        <p className="empty text-sm text-muted-foreground">People are loading…</p>
+      </TabsContent>
+    </Tabs>
   );
+}
+
+interface TodayPanelProps {
+  onNavigate: (tab: Tab) => void;
+  onGenerated: (generatedAt: string) => void;
+}
+
+function TodayPanel({ onNavigate, onGenerated }: TodayPanelProps) {
+  return (
+    <AsyncPanel<SummaryPayload> path="/api/summary" onLoaded={(payload) => onGenerated(payload.generatedAt)}>
+      {(payload) => <Today payload={payload} onNavigate={onNavigate} />}
+    </AsyncPanel>
+  );
+}
+
+/** Fetches one endpoint and hands the payload to its view, or says why it could not. */
+export function AsyncPanel<T>({
+  path,
+  children,
+  onLoaded,
+}: {
+  path: string;
+  children: (data: T) => ReactNode;
+  onLoaded?: (data: T) => void;
+}) {
+  const { data, error, loading } = useEndpoint<T>(path);
+  useEffect(() => {
+    if (data !== null && onLoaded !== undefined) onLoaded(data);
+  }, [data, onLoaded]);
+  if (loading) return <p className="empty text-sm text-muted-foreground">Loading…</p>;
+  if (error !== null) return <p className="empty text-sm text-destructive">{error}</p>;
+  if (data === null) return <p className="empty text-sm text-muted-foreground">Nothing to show.</p>;
+  return <>{children(data)}</>;
 }

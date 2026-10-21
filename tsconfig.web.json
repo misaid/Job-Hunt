@@ -15,6 +15,6 @@
       "@/*": ["./src/web/*"]
     }
   },
-  "include": ["src/web", "src/shared"],
+  "include": ["src/web", "src/shared", "tests/web"],
   "exclude": ["node_modules", "dist"]
 }
