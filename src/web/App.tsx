@@ -2,10 +2,21 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useEndpoint } from '@/lib/api';
 import { formatAge } from '@/lib/format';
+import CampaignDetail from '@/views/CampaignDetail';
+import Campaigns from '@/views/Campaigns';
+import Jobs from '@/views/Jobs';
+import People from '@/views/People';
 import Performance from '@/views/Performance';
 import Today, { type Tab } from '@/views/Today';
 import type { GroupBy } from '../shared/analytics-contract';
-import type { PerfPayload, SummaryPayload } from '../shared/api-contract';
+import type {
+  CampaignDetailPayload,
+  CampaignsPayload,
+  JobsPayload,
+  PeoplePayload,
+  PerfPayload,
+  SummaryPayload,
+} from '../shared/api-contract';
 
 const TABS: readonly Tab[] = ['today', 'performance', 'campaigns', 'jobs', 'people'];
 
@@ -20,13 +31,22 @@ const LABELS: Record<Tab, string> = {
 export default function App() {
   const [tab, setTab] = useState<Tab>('today');
   const [groupBy, setGroupBy] = useState<GroupBy>('variant');
+  const [campaignId, setCampaignId] = useState<string | null>(null);
   const [generated, setGenerated] = useState<string | null>(null);
   const [refresh, setRefresh] = useState(0);
+
+  const openCampaign = (id: string): void => {
+    setCampaignId(id);
+    setTab('campaigns');
+  };
 
   return (
     <Tabs
       value={tab}
-      onValueChange={(value: string) => setTab(value as Tab)}
+      onValueChange={(value: string) => {
+        setTab(value as Tab);
+        setCampaignId(null);
+      }}
       className="mx-auto max-w-6xl px-4 py-4"
     >
       <header className="mb-4 flex flex-wrap items-center justify-between gap-3">
@@ -61,13 +81,25 @@ export default function App() {
         </AsyncPanel>
       </TabsContent>
       <TabsContent value="campaigns" key={`campaigns-${refresh}`}>
-        <p className="empty text-sm text-muted-foreground">Campaigns are loading…</p>
+        {campaignId === null ? (
+          <AsyncPanel<CampaignsPayload> key="campaign-list" path="/api/campaigns">
+            {(payload) => <Campaigns payload={payload} onOpen={openCampaign} />}
+          </AsyncPanel>
+        ) : (
+          <AsyncPanel<CampaignDetailPayload> key="campaign-detail" path={`/api/campaign/${encodeURIComponent(campaignId)}`}>
+            {(payload) => <CampaignDetail payload={payload} onBack={() => setCampaignId(null)} />}
+          </AsyncPanel>
+        )}
       </TabsContent>
       <TabsContent value="jobs" key={`jobs-${refresh}`}>
-        <p className="empty text-sm text-muted-foreground">Jobs are loading…</p>
+        <AsyncPanel<JobsPayload> path="/api/jobs">
+          {(payload) => <Jobs payload={payload} />}
+        </AsyncPanel>
       </TabsContent>
       <TabsContent value="people" key={`people-${refresh}`}>
-        <p className="empty text-sm text-muted-foreground">People are loading…</p>
+        <AsyncPanel<PeoplePayload> path="/api/people">
+          {(payload) => <People payload={payload} />}
+        </AsyncPanel>
       </TabsContent>
     </Tabs>
   );
