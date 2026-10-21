@@ -79,6 +79,29 @@ describe('pickMediaImageIndex', () => {
     const avatar = 'https://media.licdn.com/dms/image/v2/D5603AQFlMuufechQJA/profile-displayphoto-shrink_100_100/0/1722188226303';
     expect(pickMediaImageIndex([unrelatedCdn, avatar])).toBe(1);
   });
+
+  it('does not reject a usable src just because it contains the word background', () => {
+    // The reject list matches specific cover/banner segments, not the bare
+    // word "background", so a plain non-CDN image stays usable as the
+    // last-resort fallback.
+    const plainBackground = 'https://example.com/background.jpg';
+    expect(pickMediaImageIndex([plainBackground])).toBe(0);
+    expect(pickMediaImageIndex(['about:blank', plainBackground])).toBe(1);
+
+    // A CDN image that merely contains "background" in a harmless position is
+    // not a known photo/logo, so a real profile-displayphoto still wins --
+    // whichever order the two appear in.
+    const backgroundTile = 'https://media.licdn.com/dms/image/v2/D563DQBackgroundTile/background-tile_100_100/0/1700000000009';
+    const avatar = 'https://media.licdn.com/dms/image/v2/D5603AQFlMuufechQJA/profile-displayphoto-shrink_100_100/0/1722188226303';
+    expect(pickMediaImageIndex([backgroundTile, avatar], 'person')).toBe(1);
+    expect(pickMediaImageIndex([avatar, backgroundTile], 'person')).toBe(0);
+
+    // Boundary: the rejection is segment-based, so the listed cover segments
+    // are still rejected (and are not offered as a fallback).
+    expect(pickMediaImageIndex(['https://example.com/backgroundimage.jpg'])).toBeUndefined();
+    expect(pickMediaImageIndex(['https://example.com/background_10000.jpg'])).toBeUndefined();
+    expect(pickMediaImageIndex(['https://example.com/company-background.jpg'])).toBeUndefined();
+  });
 });
 
 describe('pickMediaImageSrc', () => {

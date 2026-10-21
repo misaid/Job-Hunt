@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { pickMediaImageIndex, pickMediaImageSrc } from '../../src/media/locate.js';
+import { pickMediaImageIndex } from '../../src/media/locate.js';
 import type { MediaKind } from '../../src/types.js';
 
 const fixtureDir = path.join('tests', 'fixtures');
@@ -71,6 +71,10 @@ describe('media fixtures', () => {
     const coverIndex = srcs.findIndex((s) => s.includes('profile-displaybackgroundimage'));
     expect(photoIndex).toBeGreaterThan(-1);
     expect(coverIndex).toBeGreaterThan(-1);
+    // Pin the ordering the regression relies on: the cover must come BEFORE
+    // the photo, otherwise a reordered fixture would pass without ever
+    // putting the cover ahead of the photo in scope.
+    expect(coverIndex).toBeLessThan(photoIndex);
     expect(index).toBe(photoIndex);
     expect(index).not.toBe(coverIndex);
   });
@@ -90,6 +94,9 @@ describe('media fixtures', () => {
     const bannerIndex = srcs.findIndex((s) => s.includes('company-background'));
     expect(logoIndex).toBeGreaterThan(-1);
     expect(bannerIndex).toBeGreaterThan(-1);
+    // Same ordering guard as the profile case: the banner must precede the
+    // logo, otherwise the fixture no longer exercises the bug.
+    expect(bannerIndex).toBeLessThan(logoIndex);
     expect(index).toBe(logoIndex);
     expect(index).not.toBe(bannerIndex);
   });
