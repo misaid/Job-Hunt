@@ -160,6 +160,15 @@ describe('renderToday', () => {
     expect(html).toContain('Dana Reed');
   });
 
+  it('renders the photo alone, never beside its own monogram', () => {
+    // A media key is only present when a media record exists, so the image is
+    // guaranteed and a monogram next to it is duplication, not a fallback.
+    const html = renderToday(payload(), NOW);
+    expect(html).toContain('<img class="avatar"');
+    expect(html).not.toContain('class="monogram"');
+    expect(html).not.toContain('media-wrapper');
+  });
+
   it('renders a monogram instead of an image when there is no media key', () => {
     const base = payload();
     const groups = base.rungs.groups.map((group) => ({ ...group, entries: group.entries.map((entry) => ({ ...entry, mediaKey: null })) }));
