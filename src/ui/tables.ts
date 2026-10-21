@@ -73,7 +73,7 @@ export function renderCampaignDetail(payload: CampaignDetailPayload): string {
       <td>${escapeHtml(target.company)}</td>
       <td>${target.degree === null ? '—' : escapeHtml(String(target.degree))}</td>
       <td>${escapeHtml(target.relationship)}</td>
-      <td>${chip(target.status, `status-${target.status}`)}</td>
+      <td>${target.status === null ? '—' : chip(target.status, `status-${target.status}`)}</td>
       <td class="num">${formatCount(target.score ?? 0)}</td>
       <td><a href="${escapeHtml(target.profileUrl)}" rel="noreferrer noopener" target="_blank">profile</a></td>
     </tr>`));
