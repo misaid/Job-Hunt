@@ -17,6 +17,8 @@ import type { Approval, Person } from '../types.js';
 function isKnownNotSent(err: unknown): boolean {
   if (!(err instanceof AppError)) return false;
   if (err.code === 'SESSION_EXPIRED') return true;
+  // The adapter raised these before any click landed: nothing was sent.
+  if (err.code === 'NOTE_UNAVAILABLE' || err.code === 'INVITE_UNAVAILABLE') return true;
   const step = err.details.step;
   return err.code === 'SELECTOR_FAILED' && typeof step === 'string' && step.endsWith('-precheck');
 }
