@@ -1,7 +1,7 @@
 import type { RungGroup, RungKey } from '../shared/analytics-contract.js';
 import type { SummaryPayload } from '../shared/api-contract.js';
 import { formatCount, formatPercent } from './format.js';
-import { chip, escapeHtml, mediaImg, moreRow, rungCards } from './render-kit.js';
+import { chip, escapeHtml, mediaImg, moreRow, rungCards, tabLink } from './render-kit.js';
 
 /** How many new-job cards the Today ladder shows before pointing at the Jobs tab. */
 const NEW_JOBS_SHOWN = 6;
@@ -65,7 +65,9 @@ function renderRungBody(group: RungGroup, now: Date): string {
   }
   if (group.rung === 'high_score_uncontacted') {
     const noun = group.entries.length === 1 ? 'high-scoring person' : 'high-scoring people';
-    return `<p class="collapsed">${formatCount(group.entries.length)} ${noun} you have not contacted</p>`;
+    // The collapsed line keeps a route to the tab that lists the pool, so
+    // the rung never dead-ends behind a bare count.
+    return `<p class="collapsed">${formatCount(group.entries.length)} ${noun} you have not contacted — ${tabLink('people', 'see People')}</p>`;
   }
   if (group.rung === 'new_jobs') {
     const shown = group.entries.slice(0, NEW_JOBS_SHOWN);
