@@ -19,6 +19,8 @@ function isKnownNotSent(err: unknown): boolean {
   if (err.code === 'SESSION_EXPIRED') return true;
   // The adapter raised these before any click landed: nothing was sent.
   if (err.code === 'NOTE_UNAVAILABLE' || err.code === 'INVITE_UNAVAILABLE') return true;
+  // Both message guards fire before the composer is filled or Send is clicked.
+  if (err.code === 'WRONG_PROFILE' || err.code === 'STALE_THREAD') return true;
   const step = err.details.step;
   return err.code === 'SELECTOR_FAILED' && typeof step === 'string' && step.endsWith('-precheck');
 }
