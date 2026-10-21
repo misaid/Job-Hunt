@@ -12,6 +12,9 @@ import type {
   InteractionType,
   Job,
   JobStatus,
+  MediaKind,
+  MediaRecord,
+  MediaSource,
   Person,
   RawPerson,
   Relationship,
@@ -471,6 +474,41 @@ export class Store {
         (filter.personId === undefined || i.personId === filter.personId) &&
         (types === undefined || types.includes(i.type)),
     );
+  }
+
+  listPeople(): Person[] {
+    return [...this.raw().people];
+  }
+
+  listMedia(): MediaRecord[] {
+    return [...this.raw().media];
+  }
+
+  getMedia(kind: MediaKind, key: string): MediaRecord | undefined {
+    return this.raw().media.find((record) => record.kind === kind && record.key === key);
+  }
+
+  upsertMedia(input: { kind: MediaKind; key: string; file: string; source: MediaSource }): MediaRecord {
+    const at = this.clock().toISOString();
+    const existing = this.raw().media.find((record) => record.kind === input.kind && record.key === input.key);
+    if (existing) {
+      existing.file = input.file;
+      existing.source = input.source;
+      existing.capturedAt = at;
+      this.persist();
+      return existing;
+    }
+    const record: MediaRecord = {
+      id: `med_${randomUUID()}`,
+      kind: input.kind,
+      key: input.key,
+      file: input.file,
+      capturedAt: at,
+      source: input.source,
+    };
+    this.raw().media.push(record);
+    this.persist();
+    return record;
   }
 
   countInteractions(type: InteractionType, since: Date): number {
