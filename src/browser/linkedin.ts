@@ -16,11 +16,19 @@ export const LINKEDIN = {
 } as const;
 
 export const SELECTORS = {
-  connectButton: /connect/i,
+  /**
+   * The profile's own Connect control is an ANCHOR scoped to the person's vanity
+   * name, not a button. Matching `role=button` + `/connect/i` instead finds the
+   * "People also viewed" rail, i.e. a stranger's button.
+   */
+  connectControl: (slug: string) => `a[href*="custom-invite"][href*="vanityName=${slug}"]`,
+  /** The invitation dialog the Connect control opens. */
+  inviteDialog: 'div.send-invite, div[aria-labelledby="send-invite-modal"]',
   pendingBadge: /pending/i,
   addNoteButton: /add a note/i,
   noteTextarea: 'textarea[name="message"], div[role="dialog"] textarea',
-  sendButton: /^send$/i,
+  /** Matches both "Send" (with a note) and "Send without a note". */
+  sendButton: /^send/i,
   messageButton: /^message$/i,
   messageEditor: 'div[contenteditable="true"][role="textbox"], div.msg-form__contenteditable[contenteditable="true"], [contenteditable="true"]',
   dialog: 'div[role="dialog"]',
