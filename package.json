@@ -12,7 +12,8 @@
     "typecheck": "tsc --noEmit",
     "login": "tsx src/login.ts",
     "mcp": "tsx src/index.ts",
-    "smoke": "tsx scripts/smoke.ts"
+    "smoke": "tsx scripts/smoke.ts",
+    "dashboard": "tsx src/dashboard/main.ts"
   },
   "devDependencies": {
     "@types/node": "latest",
