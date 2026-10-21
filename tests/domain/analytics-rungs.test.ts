@@ -29,6 +29,10 @@ const job = (n: number, postedAt: string | null = null): Job => ({
 
 const state = (overrides: Partial<AnalyticsInput>): AnalyticsInput => ({
   campaigns: [{ id: 'cmp_1', company: 'Acme', roleTitle: 'SWE', jobDescription: '', status: 'active', createdAt: '2026-10-01T00:00:00.000Z' }],
+  media: [
+    ...[1, 2, 3, 4, 5].map((n) => ({ id: `med_p${n}`, kind: 'person' as const, key: `p${n}`, file: `media/people/p${n}.png`, capturedAt: '2026-10-01T00:00:00.000Z', source: 'search' as const })),
+    { id: 'med_acme', kind: 'company' as const, key: 'acme', file: 'media/companies/acme.png', capturedAt: '2026-10-01T00:00:00.000Z', source: 'search' as const },
+  ],
   jobs: [], people: [], targets: [], interactions: [], approvals: [], variants: [],
   settings: { ...DEFAULT_SETTINGS },
   ...overrides,
@@ -44,6 +48,22 @@ describe('todayRungs', () => {
     const [group] = todayRungs(input, NOW).groups;
     expect(group?.rung).toBe('accepted_not_messaged');
     expect(group?.entries[0]).toMatchObject({ personId: 'per_1', mediaKey: 'p1', at: '2026-10-18T09:00:00.000Z' });
+  });
+
+  it('leaves a person entry without a media key when no picture was captured', () => {
+    const input = state({
+      people: [person(1)],
+      targets: [target('per_1', 60, 'connected')],
+      interactions: [event('accept_detected', 'per_1', '2026-10-18T09:00:00.000Z')],
+      media: [],
+    });
+    expect(todayRungs(input, NOW).groups[0]?.entries[0]?.mediaKey).toBeNull();
+  });
+
+  it('leaves a job entry without a company key when no logo was captured', () => {
+    const input = state({ jobs: [job(1)], media: [] });
+    const jobs = todayRungs(input, NOW).groups.find((group) => group.rung === 'new_jobs');
+    expect(jobs?.entries[0]?.mediaKey).toBeNull();
   });
 
   it('does not list a connected target that was messaged after accepting', () => {
