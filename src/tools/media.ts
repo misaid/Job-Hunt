@@ -3,6 +3,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { Deps } from '../deps.js';
 import { registerTool } from '../mcp/register.js';
 import { companyMediaKey, personMediaKey } from '../media/paths.js';
+import { loadMediaAttempts, saveMediaAttempts } from '../media/attempts.js';
 import { awaitDelay } from '../domain/pacing.js';
 import type { MediaRecord, MediaKind } from '../types.js';
 
@@ -81,6 +82,13 @@ export async function captureMedia(
     })),
   ];
 
+  const attempts = loadMediaAttempts(deps.config.dataDir);
+  work.sort((a, b) => {
+    const aAttempt = attempts[a.key] ? new Date(attempts[a.key]!).getTime() : Number.NEGATIVE_INFINITY;
+    const bAttempt = attempts[b.key] ? new Date(attempts[b.key]!).getTime() : Number.NEGATIVE_INFINITY;
+    return aAttempt - bAttempt;
+  });
+
   const batch = work.slice(0, limit);
   const records: MediaRecord[] = [];
   let failed = 0;
@@ -96,12 +104,15 @@ export async function captureMedia(
     } catch {
       // A visit that throws is not automatically a failure: check the store below.
     }
+    attempts[item.key] = deps.now().toISOString();
     const record = deps.store.getMedia(item.kind, item.key);
     if (record === undefined) {
       failed += 1;
       failedKeys.push(item.key);
     } else records.push(record);
   }
+
+  saveMediaAttempts(deps.config.dataDir, attempts);
 
   const remaining = Math.max(0, work.length - records.length);
   const skipped = batch.length - records.length - failed;
