@@ -4,12 +4,11 @@
     "module": "ES2022",
     "moduleResolution": "Bundler",
     "lib": ["ES2022", "DOM"],
-    "types": ["node"],
+    "types": [],
     "rootDir": "src",
     "outDir": "dist",
-    "declaration": false,
-    "noUncheckedIndexedAccess": false
+    "declaration": false
   },
-  "include": ["src/ui/**/*.ts"],
+  "include": ["src/ui/**/*.ts", "src/shared/**/*.ts"],
   "exclude": []
 }

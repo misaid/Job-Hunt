@@ -1,4 +1,4 @@
-import type { FunnelStep, ScoreBucket, ScoreParts } from '../domain/analytics.js';
+import type { FunnelStep, ScoreBucket, ScoreParts } from '../shared/analytics-contract.js';
 
 const COLORS = ['#5b8def', '#7d5bef', '#2fb3a3', '#e0a34a', '#d2604f', '#8a8f98'];
 const PAD = { top: 14, right: 14, bottom: 30, left: 40 };
@@ -75,7 +75,7 @@ export function renderLineChart(series: LineSeries[], opts: { width?: number; he
     const color = entry.color ?? COLORS[seriesIndex % COLORS.length] ?? '#5b8def';
     const place = (index: number): { x: number; y: number } => ({
       x: x0 + (count <= 1 ? w / 2 : index * stepX),
-      y: y0 + h - (finite(entry.points[index]?.y) / maxY) * h,
+      y: y0 + h - (finite(entry.points[index]?.y ?? 0) / maxY) * h,
     });
     const path = entry.points.map((_point, index) => {
       const at = place(index);
@@ -101,7 +101,7 @@ export function renderFunnel(steps: FunnelStep[], opts: { width?: number; height
   const width = opts.width ?? 520;
   const height = opts.height ?? 220;
   const { w, h, x0, y0 } = plot(width, height);
-  const first = Math.max(1, finite(steps[0]?.count, 0));
+  const first = Math.max(1, finite(steps[0]?.count ?? 0, 0));
   const slot = w / steps.length;
   const body: string[] = [];
 
