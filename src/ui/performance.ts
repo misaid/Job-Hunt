@@ -28,11 +28,13 @@ export function renderPerformance(payload: PerfPayload, groupBy: 'variant' | 'co
     : renderHistogram(scores.buckets);
 
   const pacingBlock = pacing.rows.map((row) => {
-    const bars = [
-      { label: 'today', value: row.today },
-      ...(row.weeklyCap === null ? [] : [{ label: 'week', value: row.week }]),
-    ];
-    return `<h3>${escapeHtml(row.label)}</h3>${renderBarChart(bars, { cap: row.dailyCap, capLabel: `cap ${formatCount(row.dailyCap)}` })}`;
+    const todayBars = [{ label: 'today', value: row.today }];
+    const weekBars = row.weeklyCap !== null ? [{ label: 'week', value: row.week }] : [];
+    const todayChart = `<h3>${escapeHtml(row.label)} — today</h3>${renderBarChart(todayBars, { cap: row.dailyCap, capLabel: `cap ${formatCount(row.dailyCap)}` })}`;
+    const weekChart = row.weeklyCap !== null
+      ? `<h3>${escapeHtml(row.label)} — week</h3>${renderBarChart(weekBars, { cap: row.weeklyCap, capLabel: `cap ${formatCount(row.weeklyCap)}` })}`
+      : '';
+    return todayChart + weekChart;
   }).join('');
 
   return [

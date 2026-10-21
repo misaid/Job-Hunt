@@ -23,7 +23,7 @@ describe('renderPerformance', () => {
   it('says there is no activity yet instead of drawing an empty line chart', () => {
     const html = renderPerformance(base, 'company');
     expect(html).toContain('No sends yet');
-    expect(html.match(/<svg/g)?.length).toBe(2); // funnel + pacing
+    expect(html.match(/<svg/g)?.length).toBe(3); // funnel + today + week
   });
 
   it('draws bars, a line, and a histogram once there is data', () => {
@@ -45,9 +45,10 @@ describe('renderPerformance', () => {
       pacing: { rows: [{ kind: 'invite', label: 'connection requests', today: 3, week: 3, dailyCap: 10, weeklyCap: 40 }] },
     };
     const html = renderPerformance(rich, 'variant');
-    expect(html.match(/<svg/g)?.length).toBe(5);
+    expect(html.match(/<svg/g)?.length).toBe(6);
     expect(html).toContain('direct');
     expect(html).toContain('cap 10');
+    expect(html).toContain('cap 40');
   });
 
   it('says there are no scores when no targets exist', () => {
