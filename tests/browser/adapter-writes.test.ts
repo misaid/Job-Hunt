@@ -32,6 +32,7 @@ function fakeSession(outcome: Outcome) {
   const locator = (kind: string) => {
     const self = {
       first: () => self,
+      filter: () => self,
       click: async () => { clicks.push(kind); if (outcome === 'send' && kind !== 'editor') confirmed = true; },
       fill: async () => undefined,
       waitFor: async () => { if (outcome === 'no-composer' || (outcome === 'no-confirmation' && !confirmed && kind === 'text')) throw new Error('timeout'); },
@@ -46,6 +47,7 @@ function fakeSession(outcome: Outcome) {
   // exactly as real profile HTML behaves (the editor is in a frame).
   const mainDocLocator = {
     first: () => mainDocLocator,
+    filter: () => mainDocLocator,
     click: async () => { clicks.push('main'); },
     fill: async () => undefined,
     waitFor: async () => { throw new Error('not in the main document'); },
@@ -99,6 +101,84 @@ function fakeSession(outcome: Outcome) {
   return { handle, clicks, pageRoles, frameRoles };
 }
 
+const STRANGER_CONNECT = 'Invite Leslie Morra, CRSP to connect';
+
+/**
+ * Models the profile's Connect rail and the invitation dialog:
+ *  - the profile's own Connect control is an ANCHOR scoped to the person's vanity
+ *    name, rendered twice: a sticky-header copy under the global nav that never
+ *    becomes clickable, and the card copy that actually opens the dialog;
+ *  - the only role=button + /connect/i matches are strangers in the rail;
+ *  - when the account is out of free custom notes, the note box never appears.
+ */
+function fakeInviteSession(slug: string, opts: { noteAvailable?: boolean; confirmed?: boolean } = {}) {
+  const noteAvailable = opts.noteAvailable ?? true;
+  const confirmed = opts.confirmed ?? true;
+  const clicks: string[] = [];
+  let dialogOpen = false;
+
+  const locator = (id: string) => {
+    const self = {
+      first: () => self,
+      last: () => self,
+      filter: () => self,
+      nth: () => self,
+      count: async () => 1,
+      click: async () => {
+        clicks.push(id);
+        if (id === 'sticky-connect') throw new Error('locator.click: Timeout 5000ms exceeded');
+        if (id === 'card-connect') dialogOpen = true;
+      },
+      fill: async () => undefined,
+      isVisible: async () => {
+        if (id === 'invite-dialog') return dialogOpen;
+        if (id === 'note-textarea') return noteAvailable;
+        return true;
+      },
+      waitFor: async () => { if (id === 'pending' && !confirmed) throw new Error('timeout'); },
+      getByText: () => self,
+    };
+    return self;
+  };
+
+  const connectCandidates = {
+    filter: () => connectCandidates,
+    count: async () => 2,
+    nth: (i: number) => locator(i === 0 ? 'sticky-connect' : 'card-connect'),
+  };
+
+  const page = {
+    goto: async () => null,
+    url: () => `https://www.linkedin.com/in/${slug}/`,
+    content: async () => `<a href="https://www.linkedin.com/in/${slug}/">`
+      + `<div aria-label="Dana Reed Verified Profile 2nd"><h1>Dana Reed</h1><p>· 2nd</p></div></a>`,
+    waitForTimeout: async () => undefined,
+    getByRole: (role: string, o: { name?: RegExp } = {}) => {
+      if (role === 'button' && o.name && o.name.test(STRANGER_CONNECT)) return locator('stranger-connect-button');
+      if (role === 'button' && o.name && o.name.test('Add a note')) return locator('add-note');
+      if (role === 'button' && o.name && o.name.test('Send without a note')) return locator('send');
+      return locator(role);
+    },
+    getByText: () => locator('pending'),
+    locator: (selector: string) => {
+      if (selector.includes(slug)) return connectCandidates;
+      if (selector.includes('send-invite')) return locator('invite-dialog');
+      if (selector.includes('textarea')) return locator('note-textarea');
+      return locator('other');
+    },
+    frames: () => [],
+    mainFrame: () => ({ locator: () => locator('main'), getByRole: () => locator('button'), getByText: () => locator('text') }),
+    screenshot: async () => undefined,
+    keyboard: { press: async () => undefined },
+  };
+  const handle = {
+    context: { cookies: async () => [{ name: 'li_at', value: 'x'.repeat(120) }] },
+    page,
+    close: async () => undefined,
+  } as unknown as SessionHandle;
+  return { handle, clicks };
+}
+
 describe('PlaywrightBrowser writes', () => {
   it('reports already_pending without clicking when the profile is pending', async () => {
     const { handle, clicks } = fakeSession('pending-before');
@@ -115,22 +195,41 @@ describe('PlaywrightBrowser writes', () => {
   });
 
   it('reports sent when the send click is confirmed', async () => {
-    const { handle } = fakeSession('send');
+    const { handle, clicks } = fakeInviteSession('dana-reed');
     const browser = new PlaywrightBrowser(handle, tempDir());
     await expect(browser.sendInvite('dana-reed', 'Hi Dana')).resolves.toEqual({ status: 'sent' });
+    expect(clicks).toContain('add-note');
+    expect(clicks).toContain('send');
   });
 
-  it('reports ambiguous when the click happens without readable confirmation', async () => {
-    const { handle, clicks } = fakeSession('no-confirmation');
+  it('reports ambiguous when the send is not confirmed', async () => {
+    const { handle } = fakeInviteSession('dana-reed', { confirmed: false });
     const browser = new PlaywrightBrowser(handle, tempDir());
     await expect(browser.sendInvite('dana-reed', 'Hi Dana')).resolves.toEqual({ status: 'ambiguous' });
-    expect(clicks.length).toBeGreaterThan(0);
   });
 
   it('sends without a note when none is given', async () => {
-    const { handle } = fakeSession('send');
+    const { handle, clicks } = fakeInviteSession('dana-reed');
     const browser = new PlaywrightBrowser(handle, tempDir());
     await expect(browser.sendInvite('dana-reed')).resolves.toEqual({ status: 'sent' });
+    expect(clicks).not.toContain('add-note');
+    expect(clicks).toContain('send');
+  });
+
+  it("opens the dialog from the profile's own Connect control, not a stranger's carousel button", async () => {
+    const { handle, clicks } = fakeInviteSession('dana-reed');
+    const browser = new PlaywrightBrowser(handle, tempDir());
+    await browser.sendInvite('dana-reed');
+    expect(clicks).toContain('card-connect');
+    expect(clicks).not.toContain('sticky-connect');
+    expect(clicks).not.toContain('stranger-connect-button');
+  });
+
+  it('reports NOTE_UNAVAILABLE and sends nothing when the note box never appears', async () => {
+    const { handle, clicks } = fakeInviteSession('dana-reed', { noteAvailable: false });
+    const browser = new PlaywrightBrowser(handle, tempDir());
+    await expect(browser.sendInvite('dana-reed', 'Hi Dana')).rejects.toMatchObject({ code: 'NOTE_UNAVAILABLE' });
+    expect(clicks).not.toContain('send');
   });
 
   it('raises a typed failure instead of ambiguous when the composer never opens', async () => {
