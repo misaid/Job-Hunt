@@ -10,6 +10,7 @@ import type { Deps } from '../../src/deps.js';
 import type { Browser } from '../../src/browser/adapter.js';
 import type { RawPerson } from '../../src/types.js';
 import { personMediaKey, companyMediaKey, mediaFileFor } from '../../src/media/paths.js';
+import { mediaAttemptsPath, loadMediaAttempts, saveMediaAttempts } from '../../src/media/attempts.js';
 import type { MediaSink } from '../../src/media/sink.js';
 
 let dir: string;
@@ -204,5 +205,79 @@ describe('captureMedia', () => {
     expect(result.captured).toBe(1);
     expect(NAVIGATED).toContain('company:Specific');
     expect(NAVIGATED).not.toContain('company:Other');
+  });
+
+  it('does not starve on permanent failures — different entity on second call', async () => {
+    store.upsertPerson(raw('fail'));
+    store.upsertPerson(raw('next'));
+    const sink = fakeCapture(store);
+    const brokenBrowser = stubBrowser(sink, ['fail']);
+
+    NAVIGATED.length = 0;
+    await captureMedia(depsWith(brokenBrowser, sink), { kinds: ['person'], limit: 1 });
+    expect(NAVIGATED).toEqual(['profile:fail']);
+
+    NAVIGATED.length = 0;
+    const result2 = await captureMedia(depsWith(brokenBrowser, sink), { kinds: ['person'], limit: 1 });
+    expect(NAVIGATED).toEqual(['profile:next']);
+    expect(result2.captured).toBe(1);
+    expect(result2.failedKeys).toEqual([]);
+  });
+
+  it('never-attempted beats previously-attempted', async () => {
+    store.upsertPerson(raw('a'));
+    store.upsertPerson(raw('b'));
+    const sink = fakeCapture(store);
+    fs.mkdirSync(dir, { recursive: true });
+    saveMediaAttempts(dir, { [personMediaKey('b')]: '2026-01-01T00:00:00.000Z' });
+
+    NAVIGATED.length = 0;
+    await captureMedia(depsWith(stubBrowser(sink), sink), { kinds: ['person'], limit: 1 });
+    expect(NAVIGATED).toEqual(['profile:a']);
+  });
+
+  it('oldest attempt is retried first among previously-attempted', async () => {
+    store.upsertPerson(raw('a'));
+    store.upsertPerson(raw('b'));
+    const sink = fakeCapture(store);
+    fs.mkdirSync(dir, { recursive: true });
+    saveMediaAttempts(dir, {
+      [personMediaKey('a')]: '2026-01-01T00:00:00.000Z',
+      [personMediaKey('b')]: '2026-06-01T00:00:00.000Z',
+    });
+
+    NAVIGATED.length = 0;
+    await captureMedia(depsWith(stubBrowser(sink, ['a', 'b']), sink), { kinds: ['person'], limit: 1 });
+    expect(NAVIGATED).toEqual(['profile:a']);
+  });
+
+  it('ignores a corrupt attempts file and rewrites it valid', async () => {
+    store.createCampaign({ company: 'GoodCo', roleTitle: 'SWE', jobDescription: 'x' });
+    const sink = fakeCapture(store);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(mediaAttemptsPath(dir), '{"bad": "not-a-date"}', { mode: 0o600 });
+
+    const result = await captureMedia(depsWith(stubBrowser(sink), sink), { kinds: ['company'] });
+    expect(result.captured).toBe(1);
+
+    const attempts = loadMediaAttempts(dir);
+    expect(attempts).toBeDefined();
+    expect(typeof attempts).toBe('object');
+    expect(attempts).not.toHaveProperty('bad');
+  });
+
+  it('records an attempt even when the visit fails', async () => {
+    store.createCampaign({ company: 'BrokenCo', roleTitle: 'SWE', jobDescription: 'x' });
+    const sink = fakeCapture(store);
+    const brokenBrowser = stubBrowser(sink, []);
+    brokenBrowser.resolveCompanyId = async ({ company }) => {
+      NAVIGATED.push(`company:${company}`);
+      throw new Error('simulated failure');
+    };
+
+    await captureMedia(depsWith(brokenBrowser, sink), { kinds: ['company'] });
+    const attempts = loadMediaAttempts(dir);
+    expect(attempts[companyMediaKey('BrokenCo')]).toBeDefined();
+    expect(new Date(attempts[companyMediaKey('BrokenCo')]).toString()).not.toBe('Invalid Date');
   });
 });
