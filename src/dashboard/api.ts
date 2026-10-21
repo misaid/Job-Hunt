@@ -18,7 +18,7 @@ import type {
   CampaignsPayload, CampaignTargetPayload, CampaignDetailPayload, PerfPayload,
 } from '../shared/api-contract.js';
 
-export { SummaryPayload, JobPayload, JobsPayload, PersonPayload, PeoplePayload,
+export type { SummaryPayload, JobPayload, JobsPayload, PersonPayload, PeoplePayload,
   CampaignsPayload, CampaignTargetPayload, CampaignDetailPayload, PerfPayload,
 } from '../shared/api-contract.js';
 
