@@ -34,7 +34,88 @@ function payload(patch: Partial<SummaryPayload> = {}): SummaryPayload {
   };
 }
 
+/** The markup of one rung section, so assertions cannot leak across rungs. */
+function rungSection(html: string, rung: string): string {
+  const start = html.indexOf(`data-rung="${rung}"`);
+  if (start === -1) return '';
+  return html.slice(html.lastIndexOf('<section', start), html.indexOf('</section>', start));
+}
+
+function jobEntries(count: number): SummaryPayload['rungs']['groups'][number]['entries'] {
+  return Array.from({ length: count }, (_unused, index) => ({
+    rung: 'new_jobs' as const, jobId: `job_${index}`, title: `Job ${index}`, subtitle: 'Acme',
+    at: '2026-10-19T12:00:00.000Z', mediaKey: 'acme',
+  }));
+}
+
+function highScoreEntries(count: number): SummaryPayload['rungs']['groups'][number]['entries'] {
+  return Array.from({ length: count }, (_unused, index) => ({
+    rung: 'high_score_uncontacted' as const, personId: `per_${index}`, title: `Person ${index}`, subtitle: 'Acme',
+    at: '2026-10-19T12:00:00.000Z', mediaKey: null, score: 40,
+  }));
+}
+
+function withEntries(rung: string, entries: SummaryPayload['rungs']['groups'][number]['entries']): SummaryPayload {
+  const base = payload();
+  return {
+    ...base,
+    rungs: { ...base.rungs, groups: base.rungs.groups.map((group) => (group.rung === rung ? { ...group, entries } : group)) },
+  };
+}
+
 describe('renderToday', () => {
+  it('caps the new-jobs rung at six cards and names the rest', () => {
+    const html = renderToday(withEntries('new_jobs', jobEntries(59)), NOW);
+    const section = rungSection(html, 'new_jobs');
+    expect(section.match(/<article class="card/g)?.length).toBe(6);
+    expect(section).toContain('and 53 more');
+    expect(section).toContain('see Jobs');
+    expect(section).toContain('data-tab="jobs"');
+  });
+
+  it('collapses the high-score rung to a count line with no entry cards', () => {
+    const html = renderToday(withEntries('high_score_uncontacted', highScoreEntries(44)), NOW);
+    const section = rungSection(html, 'high_score_uncontacted');
+    expect(section).toContain('44 high-scoring people you have not contacted');
+    expect(section).not.toContain('<article');
+    expect(section).not.toContain('Person 0');
+  });
+
+  it('gives a populated urgent rung an accent and leaves empty rungs as one muted line', () => {
+    const html = renderToday(payload(), NOW);
+    expect(rungSection(html, 'accepted_not_messaged')).toContain('rung accent');
+    for (const rung of ['replied_awaiting', 'drafted_unsent', 'high_score_uncontacted']) {
+      const section = rungSection(html, rung);
+      expect(section).not.toContain('accent');
+      expect(section).not.toContain('<article');
+      expect(section.match(/<p class="empty"/g)?.length).toBe(1);
+    }
+  });
+
+  it('renders one stat chip per count, muting the zeros', () => {
+    const html = renderToday(payload(), NOW);
+    expect(html.match(/class="chip stat[ "]/g)?.length).toBe(7);
+    expect(html).toContain('<span class="chip stat muted">0 accepted</span>');
+    expect(html).toContain('<span class="chip stat">2 pending approvals</span>');
+    expect(html).not.toContain('class="stat-label"');
+  });
+
+  it('renders the funnel as a list with no svg on Today', () => {
+    const html = renderToday(payload(), NOW);
+    expect(html).not.toContain('<svg');
+    expect(html).toContain('Invited');
+    expect(html).toContain('33%');
+  });
+
+  it('still renders all five rung headings when every rung is empty', () => {
+    const base = payload();
+    const groups = base.rungs.groups.map((group) => ({ ...group, entries: [] }));
+    const html = renderToday({ ...base, rungs: { ...base.rungs, groups } }, NOW);
+    for (const label of ['Accepted — message them', 'Replied — your turn', 'Drafted, never sent', 'New jobs, not applied', 'High score, never contacted']) {
+      expect(html).toContain(label);
+    }
+  });
+
   it('renders every rung, including the empty ones', () => {
     const html = renderToday(payload(), NOW);
     for (const label of ['Accepted — message them', 'Replied — your turn', 'Drafted, never sent', 'New jobs, not applied', 'High score, never contacted']) {
@@ -61,13 +142,16 @@ describe('renderToday', () => {
 
   it('shows the top-strip counts and the funnel', () => {
     const html = renderToday(payload(), NOW);
-    // Label and value are in separate elements.
-    expect(html).toContain('pending approvals');
-    expect(html).toContain('2');
-    // The value '2' appears in the pending approvals cell specifically.
-    const pendingCell = html.match(/<span class="stat-label">pending approvals<\/span>/);
-    expect(pendingCell).not.toBeNull();
-    expect(html).toContain('<svg');
+    expect(html).toContain('<span class="chip stat">2 pending approvals</span>');
+    expect(html).toContain('<span class="chip stat muted">0 accepted</span>');
+    expect(html).toContain('<span class="chip stat muted">0% accept rate</span>');
+  });
+
+  it('shows the funnel conversion and pacing for today', () => {
+    const html = renderToday(payload(), NOW);
+    expect(html).toContain('Discovered');
+    expect(html).toContain('1/10 today');
+    expect(html).toContain('class="pacing-track"');
   });
 
   it('escapes a hostile name so it cannot inject markup', () => {

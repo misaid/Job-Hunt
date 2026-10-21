@@ -28,8 +28,10 @@ export function mediaImg(kind: 'person' | 'company', mediaKey: string | null, la
   return `<span class="media-wrapper">${monogram}<img class="avatar" src="/media/${kind}/${encodeURIComponent(mediaKey)}" alt="" loading="lazy"></span>`;
 }
 
+export type CardDensity = 'comfortable' | 'dense';
+
 /** One card for a ladder entry: picture, title, subtitle, chips, and the age. */
-export function rungCards(entry: RungEntry, now: Date): string {
+export function rungCards(entry: RungEntry, now: Date, density: CardDensity = 'comfortable'): string {
   const kind = entry.personId ? 'person' : 'company';
   const chips = [
     entry.score === undefined ? '' : chip(`score ${formatCount(entry.score)}`),
@@ -37,7 +39,7 @@ export function rungCards(entry: RungEntry, now: Date): string {
     entry.detail === undefined ? '' : chip(entry.detail),
   ].filter(Boolean).join('');
   const age = formatAge(entry.at, now);
-  return `<article class="card" data-key="${escapeHtml(entry.personId ?? entry.jobId ?? '')}">
+  return `<article class="card ${density}" data-key="${escapeHtml(entry.personId ?? entry.jobId ?? '')}">
     <div class="media">${mediaImg(kind, entry.mediaKey, entry.title)}</div>
     <div class="card-body">
       <h3>${escapeHtml(entry.title)}</h3>
@@ -45,4 +47,9 @@ export function rungCards(entry: RungEntry, now: Date): string {
       <div class="chips">${chips}${age === '' ? '' : chip(age)}</div>
     </div>
   </article>`;
+}
+
+/** The row that stands in for entries a capped rung does not show, linking to the tab that lists them. */
+export function moreRow(hidden: number, tab: string, tabLabel: string): string {
+  return `<p class="more"><button class="link" data-tab="${escapeHtml(tab)}">and ${formatCount(hidden)} more — see ${escapeHtml(tabLabel)}</button></p>`;
 }
