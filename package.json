@@ -28,7 +28,7 @@
     "tailwindcss": "^4.3.3",
     "tsx": "latest",
     "typescript": "latest",
-    "vite": "^7.3.7",
+    "vite": "^6.4.5",
     "vitest": "latest"
   },
   "dependencies": {
