@@ -94,6 +94,27 @@ describe('parseProfileHtml', () => {
     });
   });
 
+  it('ignores the hidden 1st-degree placeholder and reads the real badge', () => {
+    // LinkedIn renders a placeholder `· 1st` inside a `data-display-contents`
+    // wrapper before the real badge. Taking the first degree line read it as a
+    // 1st-degree connection whenever the optional verified label was absent.
+    const html = '<html><body><a href="https://www.linkedin.com/in/dana-reed/">'
+      + '<h1>Dana Reed</h1><p>She/Her</p>'
+      + '<div data-display-contents="true"><p>· 1st</p></div>'
+      + '<p>· 2nd</p><p>Staff Engineer at Acme</p><p>12 mutual connections</p></a></body></html>';
+    const profile = parseProfileHtml(html, 'dana-reed');
+    expect(profile).toMatchObject({ degree: 2, relationship: 'none' });
+  });
+
+  it('still reads a card whose only badge is 1st as connected', () => {
+    const html = '<html><body><a href="https://www.linkedin.com/in/dana-reed/">'
+      + '<h1>Dana Reed</h1><p>She/Her</p>'
+      + '<div data-display-contents="true"><p>· 1st</p></div>'
+      + '<p>Staff Engineer at Acme</p><button>Message</button></a></body></html>';
+    const profile = parseProfileHtml(html, 'dana-reed');
+    expect(profile).toMatchObject({ degree: 1, relationship: 'connected' });
+  });
+
   it("ignores another person's verified label that precedes the target", () => {
     const html = '<html><body>'
       + '<div aria-label="Marco Polo Verified Profile 1st"><span>Marco Polo</span></div>'
