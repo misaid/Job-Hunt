@@ -12,6 +12,7 @@ export interface CaptureMediaResult {
   failed: number;
   remaining: number;
   records: MediaRecord[];
+  failedKeys: string[];
 }
 
 export async function captureMedia(
@@ -29,14 +30,34 @@ export async function captureMedia(
       .filter((person) => deps.store.getMedia('person', personMediaKey(person.profileSlug)) === undefined)
     : [];
 
-  const companies = wantedCompanies
-    ? [...new Map(
-      deps.store.listCampaigns()
-        .filter((campaign) => input.campaignId === undefined || campaign.id === input.campaignId)
-        .map((campaign) => [companyMediaKey(campaign.company), campaign.company] as const),
-    ).entries()]
-      .filter(([key]) => deps.store.getMedia('company', key) === undefined)
+  // Jobs are not campaign-scoped in this store; when a campaign is selected,
+  // only that campaign's company is included.
+  const companyEntries: Array<{ key: string; name: string; companyUrl?: string; companyId?: string }> = [];
+  const campaignCompanies = wantedCompanies
+    ? deps.store.listCampaigns()
+      .filter((campaign) => input.campaignId === undefined || campaign.id === input.campaignId)
+      .map((campaign) => ({
+        key: companyMediaKey(campaign.company),
+        name: campaign.company,
+        companyUrl: campaign.companyUrl,
+        companyId: campaign.companyId,
+      }))
     : [];
+  const jobCompanies = (wantedCompanies && input.campaignId === undefined)
+    ? deps.store.listJobs().map((job) => ({
+        key: companyMediaKey(job.company),
+        name: job.company,
+      }))
+    : [];
+  const allCompanyEntries = [...campaignCompanies, ...jobCompanies];
+  const seenCompanyKeys = new Set<string>();
+  for (const entry of allCompanyEntries) {
+    if (seenCompanyKeys.has(entry.key)) continue;
+    seenCompanyKeys.add(entry.key);
+    if (deps.store.getMedia('company', entry.key) === undefined) {
+      companyEntries.push(entry);
+    }
+  }
 
   const work: Array<{ visit: () => Promise<void>; key: string; kind: MediaKind }> = [
     ...people.map((person) => ({
@@ -44,16 +65,26 @@ export async function captureMedia(
       key: personMediaKey(person.profileSlug),
       visit: async () => { await deps.browser.getProfile(person.profileSlug); },
     })),
-    ...companies.map(([key, name]) => ({
+    ...companyEntries.map((entry) => ({
       kind: 'company' as MediaKind,
-      key,
-      visit: async () => { await deps.browser.resolveCompanyId({ company: name }); },
+      key: entry.key,
+      visit: async () => {
+        const urlOpts: { company: string; companyUrl?: string } = { company: entry.name };
+        if (entry.companyUrl !== undefined && entry.companyUrl.trim() !== '') {
+          urlOpts.companyUrl = entry.companyUrl.trim();
+        } else if (entry.companyId !== undefined && entry.companyId.trim() !== '') {
+          // Synthesized company-page URL: satisfies isCompanyPageUrl
+          urlOpts.companyUrl = `https://www.linkedin.com/company/${entry.companyId.trim()}/`;
+        }
+        await deps.browser.resolveCompanyId(urlOpts);
+      },
     })),
   ];
 
   const batch = work.slice(0, limit);
   const records: MediaRecord[] = [];
   let failed = 0;
+  const failedKeys: string[] = [];
 
   for (let index = 0; index < batch.length; index += 1) {
     const item = batch[index]!;
@@ -66,8 +97,10 @@ export async function captureMedia(
       // A visit that throws is not automatically a failure: check the store below.
     }
     const record = deps.store.getMedia(item.kind, item.key);
-    if (record === undefined) failed += 1;
-    else records.push(record);
+    if (record === undefined) {
+      failed += 1;
+      failedKeys.push(item.key);
+    } else records.push(record);
   }
 
   const remaining = Math.max(0, work.length - records.length);
@@ -79,6 +112,7 @@ export async function captureMedia(
     failed,
     remaining,
     records,
+    failedKeys,
   };
 }
 

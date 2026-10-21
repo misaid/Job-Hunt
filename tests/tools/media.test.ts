@@ -27,8 +27,9 @@ function stubBrowser(sink: MediaSink, broken: string[] = []): Browser {
   return {
     info: async () => ({ valid: true }),
     ensure: async () => ({ valid: true }),
-    resolveCompanyId: async ({ company }) => {
-      NAVIGATED.push(`company:${company}`);
+    resolveCompanyId: async ({ company, companyUrl }) => {
+      if (companyUrl) NAVIGATED.push(`company:${companyUrl}`);
+      else NAVIGATED.push(`company:${company}`);
       await sink.capture({ kind: 'company', key: companyMediaKey(company), source: 'company_page' }, async () => undefined);
       return '2711891';
     },
@@ -119,5 +120,89 @@ describe('captureMedia', () => {
 
     expect(NAVIGATED).toEqual(['company:Acme, Inc.']);
     expect(result.captured).toBe(1);
+  });
+
+  it('includes a job-only company in the work list and visits it', async () => {
+    store.createCampaign({ company: 'CampaignCo', roleTitle: 'SWE', jobDescription: 'x' });
+    store.upsertJob({ postingId: '1', title: 'SWE', company: 'JobOnlyCo', location: 'NY', workplaceType: 'remote', url: 'https://example.com/job', postedText: 'now', postedAt: null });
+    const sink = fakeCapture(store);
+
+    const result = await captureMedia(depsWith(stubBrowser(sink), sink), { kinds: ['company'] });
+
+    expect(result.captured).toBe(2);
+    expect(NAVIGATED).toContain('company:CampaignCo');
+    expect(NAVIGATED).toContain('company:JobOnlyCo');
+  });
+
+  it('visits a company once when it appears as both campaign and job', async () => {
+    store.createCampaign({ company: 'SharedCo', roleTitle: 'SWE', jobDescription: 'x' });
+    store.upsertJob({ postingId: '1', title: 'SWE', company: 'SharedCo', location: 'NY', workplaceType: 'remote', url: 'https://example.com/job', postedText: 'now', postedAt: null });
+    const sink = fakeCapture(store);
+
+    const result = await captureMedia(depsWith(stubBrowser(sink), sink), { kinds: ['company'] });
+
+    expect(result.captured).toBe(1);
+    expect(NAVIGATED.filter((n) => n.includes('SharedCo'))).toHaveLength(1);
+  });
+
+  it('passes a synthesized company-page URL for campaign companyId', async () => {
+    const campaign = store.createCampaign({ company: 'NumericCo', roleTitle: 'SWE', jobDescription: 'x' });
+    store.updateCampaign(campaign.id, { companyId: '12345' });
+    const sink = fakeCapture(store);
+
+    const result = await captureMedia(depsWith(stubBrowser(sink), sink), { kinds: ['company'] });
+
+    expect(result.captured).toBe(1);
+    expect(NAVIGATED).toContain('company:https://www.linkedin.com/company/12345/');
+  });
+
+  it('passes companyUrl when present and bare name otherwise', async () => {
+    store.createCampaign({ company: 'UrlCo', roleTitle: 'SWE', jobDescription: 'x', companyUrl: 'https://www.linkedin.com/company/urlco/' });
+    store.createCampaign({ company: 'NameOnly', roleTitle: 'SWE', jobDescription: 'x' });
+    const sink = fakeCapture(store);
+
+    const result = await captureMedia(depsWith(stubBrowser(sink), sink), { kinds: ['company'], limit: 2 });
+
+    expect(result.captured).toBe(2);
+    expect(NAVIGATED).toContain('company:https://www.linkedin.com/company/urlco/');
+    expect(NAVIGATED).toContain('company:NameOnly');
+  });
+
+  it('names failed entities in failedKeys', async () => {
+    store.createCampaign({ company: 'BrokenCo', roleTitle: 'SWE', jobDescription: 'x' });
+    const sink = fakeCapture(store);
+    const brokenBrowser = stubBrowser(sink, []);
+    brokenBrowser.resolveCompanyId = async ({ company }) => {
+      NAVIGATED.push(`company:${company}`);
+      throw new Error('simulated failure');
+    };
+
+    const result = await captureMedia(depsWith(brokenBrowser, sink), { kinds: ['company'] });
+
+    expect(result.captured).toBe(0);
+    expect(result.failed).toBe(1);
+    expect(result.failedKeys).toEqual(['brokenco']);
+  });
+
+  it('has empty failedKeys when nothing fails', async () => {
+    store.createCampaign({ company: 'GoodCo', roleTitle: 'SWE', jobDescription: 'x' });
+    const sink = fakeCapture(store);
+
+    const result = await captureMedia(depsWith(stubBrowser(sink), sink), { kinds: ['company'] });
+
+    expect(result.failedKeys).toEqual([]);
+  });
+
+  it('narrows to campaign company when campaignId is given', async () => {
+    store.createCampaign({ company: 'Specific', roleTitle: 'SWE', jobDescription: 'x' });
+    store.createCampaign({ company: 'Other', roleTitle: 'SWE', jobDescription: 'x' });
+    const campaign = store.listCampaigns()[0]!;
+    const sink = fakeCapture(store);
+
+    const result = await captureMedia(depsWith(stubBrowser(sink), sink), { kinds: ['company'], campaignId: campaign.id });
+
+    expect(result.captured).toBe(1);
+    expect(NAVIGATED).toContain('company:Specific');
+    expect(NAVIGATED).not.toContain('company:Other');
   });
 });
