@@ -181,6 +181,26 @@ export class PlaywrightBrowser implements Browser {
     });
   }
 
+  /**
+   * The profile renders the same Connect anchor more than once. The sticky-header
+   * copy sits under the global nav and never becomes clickable, so try each
+   * visible copy until the invitation dialog opens.
+   */
+  private async openInviteDialog(slug: string): Promise<void> {
+    const candidates = this.session.page.locator(SELECTORS.connectControl(slug)).filter({ visible: true });
+    const count = await candidates.count();
+    for (let i = count - 1; i >= 0; i -= 1) {
+      await candidates.nth(i).click({ timeout: 5_000 }).catch(() => undefined);
+      if (await this.session.page.locator(SELECTORS.inviteDialog).first().isVisible().catch(() => false)) return;
+    }
+    throw new AppError(
+      'INVITE_UNAVAILABLE',
+      'could not open the invitation dialog',
+      'The profile offered no usable Connect control. Nothing was sent.',
+      { step: 'invite-open' },
+    );
+  }
+
   async sendInvite(slug: string, note?: string): Promise<InviteOutcome> {
     await this.navigate(LINKEDIN.profile(slug), 'invite-precheck');
     const html = await this.session.page.content();
@@ -189,12 +209,19 @@ export class PlaywrightBrowser implements Browser {
     if (relationship === 'pending') return { status: 'already_pending' };
 
     await withArtifacts(this.session.page, this.artifactsDir, 'invite', async () => {
-      const connect = this.session.page.getByRole('button', { name: SELECTORS.connectButton }).first();
-      await connect.click({ timeout: 10_000 });
+      await this.openInviteDialog(slug);
       if (note && note.trim().length > 0) {
-        const addNote = this.session.page.getByRole('button', { name: SELECTORS.addNoteButton }).first();
-        if (await addNote.isVisible().catch(() => false)) await addNote.click({ timeout: 5_000 });
+        await this.session.page.getByRole('button', { name: SELECTORS.addNoteButton }).first().click({ timeout: 10_000 });
         const textarea = this.session.page.locator(SELECTORS.noteTextarea).first();
+        if (!(await textarea.isVisible().catch(() => false))) {
+          // LinkedIn gates the note (e.g. "You're out of free custom notes").
+          // Nothing has been sent at this point.
+          throw new AppError(
+            'NOTE_UNAVAILABLE',
+            'LinkedIn did not offer a note box for this invitation',
+            'You may be out of free custom notes. Retry without a note, or try again after the monthly reset. Nothing was sent.',
+          );
+        }
         await textarea.fill(note);
       }
       await this.session.page.getByRole('button', { name: SELECTORS.sendButton }).first().click({ timeout: 10_000 });
