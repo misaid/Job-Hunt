@@ -67,6 +67,7 @@ export async function startDashboardServer(opts: {
   token: string;
   port?: number;
   now?: () => Date;
+  webDir?: string;
 }): Promise<DashboardServer> {
   const host = '127.0.0.1';
   const port = opts.port ?? resolveDashboardPort();
@@ -91,6 +92,10 @@ export async function startDashboardServer(opts: {
     res.end(body);
   };
 
+  const newWebDir = opts.webDir ?? path.join(REPO_ROOT, 'dist', 'web');
+  const useNewWeb = process.env.DASHBOARD_WEB === 'new';
+  const webDir = useNewWeb ? newWebDir : WEB_DIR;
+
   const handle = async (req: http.IncomingMessage, res: http.ServerResponse): Promise<void> => {
     try {
       const url = new URL(req.url ?? '/', `http://${host}`);
@@ -100,7 +105,12 @@ export async function startDashboardServer(opts: {
         const extra = sameToken(provided, opts.token)
           ? { 'set-cookie': `${DASHBOARD_TOKEN_COOKIE}=${opts.token}; Path=/; HttpOnly; SameSite=Strict` }
           : {};
-        sendFile(res, path.join(WEB_DIR, 'index.html'), extra);
+        sendFile(res, path.join(webDir, 'index.html'), extra);
+        return;
+      }
+      if (useNewWeb && url.pathname.startsWith('/assets/')) {
+        const name = url.pathname.slice('/assets/'.length).replace(/[^A-Za-z0-9._-]/g, '');
+        sendFile(res, path.join(newWebDir, 'assets', name));
         return;
       }
       if (url.pathname === '/styles.css') {
