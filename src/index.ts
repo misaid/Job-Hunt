@@ -7,6 +7,7 @@ import { registerDiscoveryTools } from './tools/discovery.js';
 import { registerActionTools } from './tools/actions.js';
 import { registerStatsTools } from './tools/stats.js';
 import { registerJobTools } from './tools/jobs.js';
+import { registerMediaTools } from './tools/media.js';
 
 async function main(): Promise<void> {
   const deps = await buildDeps();
@@ -16,6 +17,7 @@ async function main(): Promise<void> {
   registerActionTools(server, deps);
   registerStatsTools(server, deps);
   registerJobTools(server, deps);
+  registerMediaTools(server, deps);
   const transport = new StdioServerTransport();
   await server.connect(transport);
   const shutdown = async () => {

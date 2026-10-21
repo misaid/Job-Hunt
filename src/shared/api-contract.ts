@@ -1,0 +1,94 @@
+import type { FunnelStep, RatePoint, PacingRow, ScoreHistogram, RungsPayload, CampaignRollup, RateGroup, RateTotals, GroupBy } from './analytics-contract.js';
+
+export interface SummaryPayload {
+  generatedAt: string;
+  counts: {
+    people: number;
+    campaigns: number;
+    jobsNew: number;
+    targets: number;
+    sent: number;
+    accepted: number;
+    replied: number;
+    acceptRate: number;
+    replyRate: number;
+    pendingApprovals: number;
+  };
+  funnel: { steps: FunnelStep[] };
+  rungs: RungsPayload;
+  pacing: { rows: PacingRow[] };
+  scores: ScoreHistogram;
+}
+
+export interface JobPayload {
+  id: string;
+  title: string;
+  company: string;
+  location: string;
+  workplaceType: string;
+  url: string;
+  postedText: string;
+  postedAt: string | null;
+  status: string;
+  mediaKey: string | null;
+}
+
+export interface JobsPayload {
+  jobs: JobPayload[];
+}
+
+export interface PersonPayload {
+  id: string;
+  name: string;
+  headline: string;
+  company: string;
+  profileSlug: string;
+  profileUrl: string;
+  degree: number | null;
+  relationship: string;
+  location: string | null;
+  score: number | null;
+  status: string | null;
+  campaignId: string | null;
+  mediaKey: string | null;
+}
+
+export interface PeoplePayload {
+  people: PersonPayload[];
+}
+
+export interface CampaignsPayload {
+  campaigns: CampaignRollup[];
+}
+
+export interface CampaignTargetPayload extends PersonPayload {
+  personId: string;
+  targetUpdatedAt: string;
+}
+
+export interface CampaignDetailPayload {
+  campaign: {
+    id: string;
+    company: string;
+    roleTitle: string;
+    status: string;
+    companyMediaKey: string;
+    targets: number;
+    contacted: number;
+    accepted: number;
+    replied: number;
+    topScore: number | null;
+    jobDescription: string;
+    jobUrl: string | null;
+    companyUrl: string | null;
+  };
+  targets: CampaignTargetPayload[];
+}
+
+export interface PerfPayload {
+  funnel: FunnelStep[];
+  overTime: RatePoint[];
+  groups: { groupBy: GroupBy; groups: RateGroup[]; totals: RateTotals };
+  scores: ScoreHistogram;
+  pacing: { rows: PacingRow[] };
+}

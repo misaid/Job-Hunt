@@ -1,5 +1,8 @@
-import type { Degree, InviteOutcome, MessageOutcome, RawJob, RawPerson, RawProfile, Relationship, SessionInfo } from '../types.js';
+import type { Degree, InviteOutcome, MessageOutcome, MediaKind, MediaSource, RawJob, RawPerson, RawProfile, Relationship, SessionInfo } from '../types.js';
 import type { Frame } from 'playwright';
+import type { MediaSink } from '../media/sink.js';
+import { mediaImagesSelector, personCardSelector, pickMediaImageIndex } from '../media/locate.js';
+import { companyMediaKey, personMediaKey } from '../media/paths.js';
 import { ensureSession, type SessionHandle } from './session.js';
 import { LINKEDIN, SELECTORS } from './linkedin.js';
 import { withArtifacts } from './artifacts.js';
@@ -48,6 +51,8 @@ export class PlaywrightBrowser implements Browser {
     private readonly session: SessionHandle,
     private readonly artifactsDir: string,
     private readonly now: () => Date = () => new Date(),
+    /** Optional so tests that do not care about media need no stub. Production always passes one. */
+    private readonly media: MediaSink = { capture: async () => undefined },
   ) {}
 
   info(): Promise<SessionInfo> {
@@ -69,16 +74,43 @@ export class PlaywrightBrowser implements Browser {
     );
   }
 
+  /**
+   * Screenshot the photo or logo inside `scope` into the media sink. Best-effort:
+   * a scope with no usable image, a failed screenshot, or an unwritable directory
+   * leaves the parent operation unaffected.
+   */
+  private async captureScopedMedia(kind: MediaKind, key: string, source: MediaSource, scope: string): Promise<void> {
+    try {
+      await this.media.capture({ kind, key, source }, async (absPath) => {
+        const images = this.session.page.locator(mediaImagesSelector(scope));
+        const count = await images.count();
+        const srcs: Array<string | undefined> = [];
+        for (let index = 0; index < count; index += 1) {
+          srcs.push((await images.nth(index).getAttribute('src')) ?? undefined);
+        }
+        const chosen = pickMediaImageIndex(srcs, kind);
+        if (chosen === undefined) throw new Error('no usable image in scope');
+        await images.nth(chosen).screenshot({ path: absPath, timeout: 5_000 });
+      });
+    } catch {
+      // Best-effort: never break the parent operation.
+    }
+  }
+
   async resolveCompanyId(input: { company: string; companyUrl?: string }): Promise<string> {
     const asPage = input.companyUrl && isCompanyPageUrl(input.companyUrl) ? input.companyUrl.split('?')[0] as string : undefined;
     if (asPage) {
-      const id = parseCompanyIdFromHtml(await this.navigate(asPage, 'company'));
+      const companyHtml = await this.navigate(asPage, 'company');
+      await this.captureScopedMedia('company', companyMediaKey(input.company), 'company_page', 'main');
+      const id = parseCompanyIdFromHtml(companyHtml);
       if (id) return id;
     } else {
       // A companies search yields slugs, not ids, and only when it is unambiguous.
       const slug = parseSoleCompanySlugFromSearchHtml(await this.navigate(LINKEDIN.companyLookup(input.company), 'company-search'));
       if (slug) {
-        const id = parseCompanyIdFromHtml(await this.navigate(LINKEDIN.companyPage(slug), 'company'));
+        const companyPageHtml = await this.navigate(LINKEDIN.companyPage(slug), 'company');
+        await this.captureScopedMedia('company', companyMediaKey(input.company), 'company_page', 'main');
+        const id = parseCompanyIdFromHtml(companyPageHtml);
         if (id) return id;
       }
     }
@@ -111,7 +143,11 @@ export class PlaywrightBrowser implements Browser {
       });
       const fresh = parsed.filter((person) => !seen.has(person.profileSlug));
       if (fresh.length === 0) break;
-      for (const person of fresh) { seen.add(person.profileSlug); people.push(person); }
+      for (const person of fresh) {
+        seen.add(person.profileSlug);
+        people.push(person);
+        await this.captureScopedMedia('person', personMediaKey(person.profileSlug), 'search', personCardSelector(person.profileSlug));
+      }
       if (parsed.length < PAGE_SIZE) break;
     }
     return people.slice(0, limit);
@@ -119,6 +155,7 @@ export class PlaywrightBrowser implements Browser {
 
   async getProfile(slug: string): Promise<RawProfile> {
     const html = await this.navigate(LINKEDIN.profile(slug), 'profile');
+    await this.captureScopedMedia('person', personMediaKey(slug), 'profile', 'main');
     return parseProfileHtml(html, slug);
   }
 

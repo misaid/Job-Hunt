@@ -70,6 +70,25 @@ back ordered by how recently they were posted, and each one is stored so you can
 track it with `set_job_status` later. Searching is read-only: it never applies to
 anything.
 
+### Profile photos and logos
+
+Picture capture is off until you ask for it. Any browser work the server already
+does — a people search, a profile read, resolving a campaign's company — also
+screenshots the photo or logo that was already on screen, at no extra page load.
+
+To fill in the pictures for people and companies already stored:
+
+> "Backfill profile photos for the Acme campaign." → `capture_media`
+
+`capture_media` visits at most 10 entities per call by default, pacing every
+page load the same way sends are paced, and reports what it captured, what
+failed, and what is left. Call it again to continue; it never revisits something
+it already has, and it never runs on its own.
+
+Images live in `media/people/` and `media/companies/` inside the data directory
+(`~/.local/share/linkedin-mcp/`), mode `0600`, alongside `state.json`. Nothing is
+copied into this repository.
+
 ## Commands
 
 | command | purpose |
@@ -80,6 +99,27 @@ anything.
 | `npm run typecheck` | strict TypeScript check |
 | `LINKEDIN_SMOKE=1 npm run smoke -- --company "Acme"` | read-only live search, never sends |
 | `npm run smoke` | refuses to run without the `LINKEDIN_SMOKE=1` env var by design |
+| `npm run dashboard` | read-only cockpit UI over the local state file |
+
+## Dashboard
+
+```bash
+npm run dashboard      # http://127.0.0.1:8787 — prints a tokenised URL
+```
+
+A read-only cockpit over the same `state.json`. It never writes to the store and
+never opens a browser, so it is safe to run while the MCP server is running.
+`LINKEDIN_MCP_DASHBOARD_PORT` moves it off 8787.
+
+Tabs: **Today** (who accepted, who replied, what was drafted and never sent, new
+jobs, high-scoring people you have not contacted), **Performance** (funnel,
+accept/reply rates over time, by variant/company, score composition, pacing
+against your caps), **Campaigns**, **Jobs**, **People**.
+
+Everything is computed server-side from the store; the page only renders. Access
+requires the per-run token in the URL it prints, which is set as a cookie on
+first load — a convenient guard against another web page reading your outreach
+data out of your browser.
 
 ## Manual end-to-end check
 

@@ -1,0 +1,105 @@
+import { describe, expect, it } from 'vitest';
+import { funnel, pacingStatus, ratesOverTime, type AnalyticsInput } from '../../src/domain/analytics.js';
+import { DEFAULT_SETTINGS } from '../../src/config.js';
+import type { Interaction } from '../../src/types.js';
+
+const NOW = new Date('2026-10-20T12:00:00.000Z');
+
+const state = (interactions: Interaction[], overrides: Partial<AnalyticsInput> = {}): AnalyticsInput => ({
+  campaigns: [], jobs: [],
+  people: [1, 2, 3].map((n) => ({
+    id: `per_${n}`, profileSlug: `p${n}`, name: `P${n}`, headline: '', company: 'Acme',
+    profileUrl: `https://www.linkedin.com/in/p${n}`, degree: 2 as const, relationship: 'none' as const,
+    discoveredAt: '2026-10-01T00:00:00.000Z', lastSeenAt: '2026-10-01T00:00:00.000Z',
+  })),
+  targets: [], approvals: [], variants: [],
+  interactions,
+  settings: { ...DEFAULT_SETTINGS },
+  ...overrides,
+});
+
+const event = (type: Interaction['type'], personId: string, at: string, extra: Partial<Interaction> = {}): Interaction => ({
+  id: `int_${type}_${personId}_${at}`, type, personId, at, outcome: 'ok', ...extra,
+});
+
+describe('funnel', () => {
+  it('counts distinct people per stage and converts step to step', () => {
+    const input = state([
+      event('invite_sent', 'per_1', '2026-10-01T00:00:00.000Z'),
+      event('invite_sent', 'per_2', '2026-10-01T00:00:00.000Z'),
+      event('accept_detected', 'per_1', '2026-10-02T00:00:00.000Z'),
+      event('message_sent', 'per_1', '2026-10-03T00:00:00.000Z'),
+    ]);
+    const { steps } = funnel(input);
+    expect(steps.map((step) => [step.key, step.count])).toEqual([
+      ['discovered', 3], ['invited', 2], ['accepted', 1], ['messaged', 1], ['replied', 0],
+    ]);
+    expect(steps[1]?.conversionFromPrevious).toBe(67);
+    expect(steps[2]?.conversionFromPrevious).toBe(50);
+    expect(steps[3]?.conversionFromPrevious).toBe(100);
+    expect(steps[4]?.conversionFromPrevious).toBe(0);
+    expect(steps[0]?.conversionFromPrevious).toBeNull();
+  });
+
+  it('reports zero-safe conversions on an empty store', () => {
+    const { steps } = funnel(state([]));
+    expect(steps.map((step) => step.count)).toEqual([3, 0, 0, 0, 0]);
+    expect(steps.every((step) => step.conversionFromPrevious === null || step.conversionFromPrevious === 0)).toBe(true);
+  });
+
+  it('counts a repeated event for one person once', () => {
+    const input = state([
+      event('invite_sent', 'per_1', '2026-10-01T00:00:00.000Z'),
+      event('invite_sent', 'per_1', '2026-10-02T00:00:00.000Z'),
+    ]);
+    expect(funnel(input).steps[1]?.count).toBe(1);
+  });
+});
+
+describe('ratesOverTime', () => {
+  it('buckets by day, ascending, and never divides by zero', () => {
+    const input = state([
+      event('invite_sent', 'per_1', '2026-10-01T10:00:00.000Z'),
+      event('accept_detected', 'per_1', '2026-10-01T11:00:00.000Z'),
+      event('invite_sent', 'per_2', '2026-10-03T10:00:00.000Z'),
+    ]);
+    const points = ratesOverTime(input, { bucket: 'day' });
+    expect(points.map((point) => point.bucket)).toEqual(['2026-10-01', '2026-10-03']);
+    expect(points[0]).toMatchObject({ sent: 1, accepted: 1, acceptRate: 100 });
+    expect(points[1]).toMatchObject({ sent: 1, accepted: 0, acceptRate: 0 });
+  });
+
+  it('returns an empty series for a store with no sends', () => {
+    expect(ratesOverTime(state([]), { bucket: 'day' })).toEqual([]);
+  });
+
+  it('buckets a week to its Monday', () => {
+    const input = state([event('invite_sent', 'per_1', '2026-10-07T10:00:00.000Z')]);
+    expect(ratesOverTime(input, { bucket: 'week' })[0]?.bucket).toBe('2026-10-05');
+  });
+});
+
+describe('pacingStatus', () => {
+  it('reports counts against the configured caps', () => {
+    const input = state([
+      event('invite_sent', 'per_1', '2026-10-20T01:00:00.000Z'),
+      event('invite_sent', 'per_2', '2026-10-15T01:00:00.000Z'),
+      event('message_sent', 'per_3', '2026-10-20T02:00:00.000Z'),
+    ]);
+    const { rows, decisions } = pacingStatus(input, NOW);
+    expect(rows).toEqual([
+      { kind: 'invite', label: 'connection requests', today: 1, week: 2, dailyCap: 10, weeklyCap: 40 },
+      { kind: 'message', label: 'messages', today: 1, week: 1, dailyCap: 25, weeklyCap: null },
+    ]);
+    expect(decisions.invite.allowed).toBe(true);
+    expect(decisions.message.allowed).toBe(true);
+  });
+
+  it('marks a cap as blocked at the boundary and supplies the next slot', () => {
+    const settings = { ...DEFAULT_SETTINGS, invitesPerDay: 1 };
+    const input = state([event('invite_sent', 'per_1', '2026-10-20T01:00:00.000Z')], { settings });
+    const { decisions } = pacingStatus(input, NOW);
+    expect(decisions.invite.allowed).toBe(false);
+    expect(decisions.invite.nextSlotAt).toBe('2026-10-21T01:00:00.000Z');
+  });
+});

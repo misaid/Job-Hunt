@@ -1,0 +1,99 @@
+import { describe, expect, it } from 'vitest';
+import { campaignPayload, jobsPayload, peoplePayload, summaryPayload } from '../../src/dashboard/api.js';
+import { defaultState, type StateDoc } from '../../src/store/state.js';
+import { DEFAULT_SETTINGS } from '../../src/config.js';
+
+const NOW = new Date('2026-10-20T12:00:00.000Z');
+
+function state(patch: Partial<StateDoc>): StateDoc {
+  return { ...defaultState(), settings: { ...DEFAULT_SETTINGS }, ...patch };
+}
+
+const person = {
+  id: 'per_1', profileSlug: 'dana-reed', name: 'Dana Reed', headline: 'Staff Engineer @ Acme',
+  company: 'Acme', profileUrl: 'https://www.linkedin.com/in/dana-reed', degree: 2 as const,
+  relationship: 'none' as const, discoveredAt: '2026-10-01T00:00:00.000Z', lastSeenAt: '2026-10-01T00:00:00.000Z',
+};
+
+describe('summaryPayload', () => {
+  it('summarises an empty store without NaN', () => {
+    const payload = summaryPayload(defaultState(), NOW);
+    expect(payload.counts).toMatchObject({ people: 0, jobsNew: 0, sent: 0, accepted: 0, acceptRate: 0, pendingApprovals: 0 });
+    expect(payload.rungs.groups).toHaveLength(5);
+    expect(payload.funnel.steps[0]).toMatchObject({ key: 'discovered', count: 0 });
+    expect(JSON.stringify(payload)).not.toContain('NaN');
+  });
+
+  it('counts sent events and exposed media keys', () => {
+    const payload = summaryPayload(state({
+      people: [person],
+      interactions: [
+        { id: 'int_1', type: 'message_sent', personId: 'per_1', at: '2026-10-19T00:00:00.000Z', outcome: 'ok' },
+        { id: 'int_2', type: 'reply_logged', personId: 'per_1', at: '2026-10-19T01:00:00.000Z', outcome: 'ok' },
+      ],
+      media: [{ id: 'med_1', kind: 'person', key: 'dana-reed', file: 'media/people/dana-reed.png', capturedAt: NOW.toISOString(), source: 'search' }],
+    }), NOW);
+    expect(payload.counts).toMatchObject({ people: 1, sent: 1, replied: 1, replyRate: 100 });
+  });
+});
+
+describe('peoplePayload', () => {
+  it('attaches the score, status, and a media key only when the picture exists', () => {
+    const payload = peoplePayload(state({
+      people: [person],
+      campaigns: [{ id: 'cmp_1', company: 'Acme', roleTitle: 'SWE', jobDescription: '', status: 'active', createdAt: '2026-10-01T00:00:00.000Z' }],
+      targets: [{
+        campaignId: 'cmp_1', personId: 'per_1', score: 61, status: 'new', updatedAt: NOW.toISOString(),
+        scoreBreakdown: { functionRelevance: 40, persona: 15, personaKind: 'peer', degreeBonus: 6, mutualBonus: 0, unknownTitlePenalty: 0, total: 61 },
+      }],
+    }));
+    expect(payload.people[0]).toMatchObject({ id: 'per_1', score: 61, status: 'new', campaignId: 'cmp_1', mediaKey: null });
+  });
+});
+
+describe('jobsPayload', () => {
+  it('carries the workplace type and the company logo key', () => {
+    const payload = jobsPayload(state({
+      jobs: [{
+        id: 'job_1', postingId: '1', title: 'Data Engineer', company: 'Acme, Inc.', location: 'Edmonton',
+        workplaceType: 'hybrid', url: 'https://www.linkedin.com/jobs/view/1/', postedText: '1 day ago',
+        postedAt: '2026-10-19T00:00:00.000Z', status: 'new',
+        firstSeenAt: '2026-10-19T00:00:00.000Z', lastSeenAt: '2026-10-19T00:00:00.000Z',
+      }],
+    }));
+    expect(payload.jobs[0]).toMatchObject({ id: 'job_1', company: 'Acme, Inc.', mediaKey: null });
+  });
+
+  it('attaches the company logo key when the media record exists', () => {
+    const payload = jobsPayload(state({
+      jobs: [{
+        id: 'job_1', postingId: '1', title: 'Data Engineer', company: 'Acme, Inc.', location: 'Edmonton',
+        workplaceType: 'hybrid', url: 'https://www.linkedin.com/jobs/view/1/', postedText: '1 day ago',
+        postedAt: '2026-10-19T00:00:00.000Z', status: 'new',
+        firstSeenAt: '2026-10-19T00:00:00.000Z', lastSeenAt: '2026-10-19T00:00:00.000Z',
+      }],
+      media: [{ id: 'med_1', kind: 'company', key: 'acme-inc', file: 'media/companies/acme-inc.png', capturedAt: '2026-10-20T12:00:00.000Z', source: 'search' }],
+    }));
+    expect(payload.jobs[0]).toMatchObject({ id: 'job_1', company: 'Acme, Inc.', mediaKey: 'acme-inc' });
+  });
+});
+
+describe('campaignPayload', () => {
+  it('returns null for a campaign that does not exist instead of throwing', () => {
+    expect(campaignPayload(defaultState(), 'cmp_missing')).toBeNull();
+  });
+
+  it('lists the campaign targets ranked by score', () => {
+    const base = state({
+      people: [person],
+      campaigns: [{ id: 'cmp_1', company: 'Acme', roleTitle: 'SWE', jobDescription: 'jd', status: 'active', createdAt: '2026-10-01T00:00:00.000Z' }],
+      targets: [{
+        campaignId: 'cmp_1', personId: 'per_1', score: 61, status: 'requested', updatedAt: NOW.toISOString(),
+        scoreBreakdown: { functionRelevance: 40, persona: 15, personaKind: 'peer', degreeBonus: 6, mutualBonus: 0, unknownTitlePenalty: 0, total: 61 },
+      }],
+    });
+    const payload = campaignPayload(base, 'cmp_1');
+    expect(payload?.campaign).toMatchObject({ id: 'cmp_1', company: 'Acme', companyMediaKey: 'acme' });
+    expect(payload?.targets[0]).toMatchObject({ personId: 'per_1', score: 61, status: 'requested', name: 'Dana Reed' });
+  });
+});
