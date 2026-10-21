@@ -61,6 +61,19 @@ describe('jobsPayload', () => {
         firstSeenAt: '2026-10-19T00:00:00.000Z', lastSeenAt: '2026-10-19T00:00:00.000Z',
       }],
     }));
+    expect(payload.jobs[0]).toMatchObject({ id: 'job_1', company: 'Acme, Inc.', mediaKey: null });
+  });
+
+  it('attaches the company logo key when the media record exists', () => {
+    const payload = jobsPayload(state({
+      jobs: [{
+        id: 'job_1', postingId: '1', title: 'Data Engineer', company: 'Acme, Inc.', location: 'Edmonton',
+        workplaceType: 'hybrid', url: 'https://www.linkedin.com/jobs/view/1/', postedText: '1 day ago',
+        postedAt: '2026-10-19T00:00:00.000Z', status: 'new',
+        firstSeenAt: '2026-10-19T00:00:00.000Z', lastSeenAt: '2026-10-19T00:00:00.000Z',
+      }],
+      media: [{ id: 'med_1', kind: 'company', key: 'acme-inc', file: 'media/companies/acme-inc.png', capturedAt: '2026-10-20T12:00:00.000Z', source: 'search' }],
+    }));
     expect(payload.jobs[0]).toMatchObject({ id: 'job_1', company: 'Acme, Inc.', mediaKey: 'acme-inc' });
   });
 });
