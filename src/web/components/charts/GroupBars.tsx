@@ -1,0 +1,63 @@
+import { Bar, BarChart, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import type { RateGroup } from '../../../shared/analytics-contract';
+import type { GroupBy } from '../../../shared/analytics-contract';
+import { formatCount, formatPercent } from '@/lib/format';
+import { AXIS_TICK, ChartFrame, colorAt } from './chart-kit';
+
+export interface GroupBarsProps {
+  groupBy: GroupBy;
+  groups: RateGroup[];
+}
+
+/** Accept rate per variant, company or day, with the rollup under it. */
+export function GroupBars({ groupBy, groups }: GroupBarsProps) {
+  const data = groups.map((group) => ({ name: group.key, value: group.acceptRate }));
+  return (
+    <>
+      <ChartFrame
+        id="groups"
+        caption={`Accept rate by ${groupBy}`}
+        summary={groups.map((group) => `${group.key} ${formatPercent(group.acceptRate)}`).join(' · ')}
+        height={190}
+      >
+        <ResponsiveContainer width="100%" height="100%">
+          <BarChart data={data} margin={{ top: 12, right: 12, bottom: 24, left: 0 }}>
+            <XAxis dataKey="name" tick={AXIS_TICK} interval={0} />
+            <YAxis domain={[0, 100]} tick={AXIS_TICK} width={36} />
+            <Tooltip />
+            <Bar dataKey="value" radius={[2, 2, 0, 0]}>
+              {data.map((_entry, index) => (
+                <Cell key={index} fill={colorAt(index)} />
+              ))}
+            </Bar>
+          </BarChart>
+        </ResponsiveContainer>
+      </ChartFrame>
+      <Table className="mini mt-2 text-xs">
+        <TableHeader>
+          <TableRow>
+            <TableHead className="h-7 px-2 text-xs">{groupBy}</TableHead>
+            <TableHead className="h-7 px-2 text-right text-xs">sent</TableHead>
+            <TableHead className="h-7 px-2 text-right text-xs">accepted</TableHead>
+            <TableHead className="h-7 px-2 text-right text-xs">replied</TableHead>
+            <TableHead className="h-7 px-2 text-right text-xs">accept</TableHead>
+            <TableHead className="h-7 px-2 text-right text-xs">reply</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {groups.map((group) => (
+            <TableRow key={group.key}>
+              <TableCell className="px-2 py-1 font-medium">{group.key}</TableCell>
+              <TableCell className="px-2 py-1 text-right tabular-nums">{formatCount(group.sent)}</TableCell>
+              <TableCell className="px-2 py-1 text-right tabular-nums">{formatCount(group.accepted)}</TableCell>
+              <TableCell className="px-2 py-1 text-right tabular-nums">{formatCount(group.replied)}</TableCell>
+              <TableCell className="px-2 py-1 text-right tabular-nums">{formatPercent(group.acceptRate)}</TableCell>
+              <TableCell className="px-2 py-1 text-right tabular-nums">{formatPercent(group.replyRate)}</TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </>
+  );
+}
