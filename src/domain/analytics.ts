@@ -1,10 +1,12 @@
 export type {
   FunnelKey, FunnelStep, ScoreParts, ScoreBucket, ScoreHistogram,
   RateGroup, RateTotals, RatePoint, PacingRow, GroupBy,
+  RungKey, RungEntry, RungGroup, RungsPayload, CampaignRollup,
 } from '../shared/analytics-contract.js';
 import type {
   FunnelKey, FunnelStep, ScoreParts, ScoreBucket, ScoreHistogram,
   RateGroup, RateTotals, RatePoint, PacingRow, GroupBy,
+  RungKey, RungEntry, RungGroup, RungsPayload, CampaignRollup,
 } from '../shared/analytics-contract.js';
 
 import type { StateDoc } from '../store/state.js';
@@ -210,19 +212,6 @@ export function scoreDistribution(state: AnalyticsInput, input: { bucketSize?: n
   return { buckets, total: scores.length, min, max };
 }
 
-export interface CampaignRollup {
-  campaignId: string;
-  company: string;
-  roleTitle: string;
-  status: CampaignStatus;
-  companyMediaKey: string;
-  targets: number;
-  contacted: number;
-  accepted: number;
-  replied: number;
-  topScore: number | null;
-}
-
 const CONTACTED: Target['status'][] = ['requested', 'connected', 'messaged', 'replied'];
 const ACCEPTED: Target['status'][] = ['connected', 'messaged', 'replied'];
 
@@ -243,34 +232,6 @@ export function campaignRollup(state: AnalyticsInput): CampaignRollup[] {
       topScore: scores.length === 0 ? null : Math.max(...scores),
     };
   });
-}
-
-export type RungKey = 'accepted_not_messaged' | 'replied_awaiting' | 'drafted_unsent' | 'new_jobs' | 'high_score_uncontacted';
-
-export interface RungEntry {
-  rung: RungKey;
-  personId?: string;
-  jobId?: string;
-  campaignId?: string;
-  title: string;
-  subtitle: string;
-  score?: number;
-  status?: string;
-  /** When the thing happened, so the UI can render an age. */
-  at: string;
-  mediaKey: string | null;
-  detail?: string;
-}
-
-export interface RungGroup {
-  rung: RungKey;
-  label: string;
-  entries: RungEntry[];
-}
-
-export interface RungsPayload {
-  groups: RungGroup[];
-  pendingApprovals: number;
 }
 
 const RUNG_LABELS: Array<{ rung: RungKey; label: string }> = [

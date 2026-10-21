@@ -62,3 +62,43 @@ export interface ScoreHistogram {
   min: number;
   max: number;
 }
+
+export type RungKey = 'accepted_not_messaged' | 'replied_awaiting' | 'drafted_unsent' | 'new_jobs' | 'high_score_uncontacted';
+
+export interface RungEntry {
+  rung: RungKey;
+  personId?: string;
+  jobId?: string;
+  campaignId?: string;
+  title: string;
+  subtitle: string;
+  score?: number;
+  status?: string;
+  at: string;
+  mediaKey: string | null;
+  detail?: string;
+}
+
+export interface RungGroup {
+  rung: RungKey;
+  label: string;
+  entries: RungEntry[];
+}
+
+export interface RungsPayload {
+  groups: RungGroup[];
+  pendingApprovals: number;
+}
+
+export interface CampaignRollup {
+  campaignId: string;
+  company: string;
+  roleTitle: string;
+  status: string;
+  companyMediaKey: string;
+  targets: number;
+  contacted: number;
+  accepted: number;
+  replied: number;
+  topScore: number | null;
+}
