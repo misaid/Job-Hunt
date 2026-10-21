@@ -87,7 +87,14 @@ export function peoplePayload(state: StateDoc): PeoplePayload {
 }
 
 export function campaignsPayload(state: StateDoc): CampaignsPayload {
-  return { campaigns: campaignRollup(state) };
+  return {
+    campaigns: campaignRollup(state).map((rollup) => ({
+      ...rollup,
+      // The rollup carries the company's derived key; whether a logo exists is a
+      // separate fact, and without it the view renders a broken image.
+      companyMediaKey: mediaKeyFor(state.media, 'company', rollup.companyMediaKey),
+    })),
+  };
 }
 
 export function campaignPayload(state: StateDoc, campaignId: string): CampaignDetailPayload | null {
@@ -110,7 +117,7 @@ export function campaignPayload(state: StateDoc, campaignId: string): CampaignDe
       company: rollup.company,
       roleTitle: rollup.roleTitle,
       status: rollup.status,
-      companyMediaKey: rollup.companyMediaKey,
+      companyMediaKey: mediaKeyFor(state.media, 'company', rollup.companyMediaKey),
       targets: rollup.targets,
       contacted: rollup.contacted,
       accepted: rollup.accepted,

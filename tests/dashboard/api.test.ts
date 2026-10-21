@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { campaignPayload, jobsPayload, peoplePayload, summaryPayload } from '../../src/dashboard/api.js';
+import { campaignPayload, campaignsPayload, jobsPayload, peoplePayload, summaryPayload } from '../../src/dashboard/api.js';
 import { defaultState, type StateDoc } from '../../src/store/state.js';
 import { DEFAULT_SETTINGS } from '../../src/config.js';
 
@@ -93,7 +93,22 @@ describe('campaignPayload', () => {
       }],
     });
     const payload = campaignPayload(base, 'cmp_1');
-    expect(payload?.campaign).toMatchObject({ id: 'cmp_1', company: 'Acme', companyMediaKey: 'acme' });
+    expect(payload?.campaign).toMatchObject({ id: 'cmp_1', company: 'Acme', companyMediaKey: null });
     expect(payload?.targets[0]).toMatchObject({ personId: 'per_1', score: 61, status: 'requested', name: 'Dana Reed' });
+  });
+
+  it('reports a campaign logo only when the logo was actually captured', () => {
+    const campaign = { id: 'cmp_1', company: 'Acme', roleTitle: 'SWE', jobDescription: 'jd', status: 'active', createdAt: '2026-10-01T00:00:00.000Z' };
+    const withLogo = state({
+      campaigns: [campaign],
+      media: [{ id: 'med_1', kind: 'company', key: 'acme', file: 'media/companies/acme.png', capturedAt: NOW.toISOString(), source: 'search' }],
+    });
+    expect(campaignPayload(withLogo, 'cmp_1')?.campaign.companyMediaKey).toBe('acme');
+    expect(campaignsPayload(withLogo).campaigns[0]?.companyMediaKey).toBe('acme');
+
+    // The derived key must not pass for a captured logo, or the view renders a
+    // broken image for every company that was never captured.
+    const withoutLogo = state({ campaigns: [campaign], media: [] });
+    expect(campaignsPayload(withoutLogo).campaigns[0]?.companyMediaKey).toBeNull();
   });
 });

@@ -27,7 +27,7 @@ describe('renderCampaigns', () => {
   it('shows a company logo when captured and a monogram when not', () => {
     const html = renderCampaigns(campaigns);
     expect(html).toContain('src="/media/company/acme-inc"');
-    const without: CampaignsPayload = { campaigns: [{ ...campaigns.campaigns[0]!, companyMediaKey: 'globex' }] };
+    const without: CampaignsPayload = { campaigns: [{ ...campaigns.campaigns[0]!, companyMediaKey: null }] };
     expect(renderCampaigns(without)).toContain('class="monogram"');
   });
 

@@ -57,8 +57,10 @@ export interface PeoplePayload {
   people: PersonPayload[];
 }
 
+export type CampaignRow = Omit<CampaignRollup, 'companyMediaKey'> & { companyMediaKey: string | null };
+
 export interface CampaignsPayload {
-  campaigns: CampaignRollup[];
+  campaigns: CampaignRow[];
 }
 
 export interface CampaignTargetPayload extends PersonPayload {
@@ -72,7 +74,7 @@ export interface CampaignDetailPayload {
     company: string;
     roleTitle: string;
     status: string;
-    companyMediaKey: string;
+    companyMediaKey: string | null;
     targets: number;
     contacted: number;
     accepted: number;
