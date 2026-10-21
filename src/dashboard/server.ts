@@ -175,7 +175,7 @@ export async function startDashboardServer(opts: {
   return {
     server,
     port: actualPort,
-    url: `http://${host}:${actualPort}`,
+    url: `http://${host}:${actualPort}/?t=${opts.token}`,
     close: () => new Promise<void>((resolve) => { server.close(() => resolve()); }),
   };
 }

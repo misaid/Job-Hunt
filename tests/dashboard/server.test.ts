@@ -36,13 +36,13 @@ describe('resolveDashboardPort', () => {
 describe('startDashboardServer', () => {
   it('refuses a data route without the token', async () => {
     const server = await start();
-    const response = await fetch(`${server.url}/api/summary`);
+    const response = await fetch(new URL('/api/summary', server.url).toString());
     expect(response.status).toBe(401);
   });
 
   it('serves the summary with the token and reports an empty store', async () => {
     const server = await start();
-    const response = await fetch(`${server.url}/api/summary?t=${TOKEN}`);
+    const response = await fetch(new URL(`/api/summary?t=${TOKEN}`, server.url).toString());
     expect(response.status).toBe(200);
     const body = await response.json() as { counts: { people: number; acceptRate: number }; rungs: { groups: unknown[] } };
     expect(body.counts.people).toBe(0);
@@ -53,6 +53,7 @@ describe('startDashboardServer', () => {
   it('binds to localhost and fails loudly when the port is taken', async () => {
     const first = await start();
     expect(first.url).toContain('127.0.0.1');
+    expect(first.url).toContain(`?t=${TOKEN}`);
     await expect(startDashboardServer({
       config: { ...loadConfig({}), dataDir: dir, statePath: path.join(dir, 'state.json') },
       token: TOKEN,
