@@ -1,3 +1,12 @@
+export type {
+  FunnelKey, FunnelStep, ScoreParts, ScoreBucket, ScoreHistogram,
+  RateGroup, RateTotals, RatePoint, PacingRow, GroupBy,
+} from '../shared/analytics-contract.js';
+import type {
+  FunnelKey, FunnelStep, ScoreParts, ScoreBucket, ScoreHistogram,
+  RateGroup, RateTotals, RatePoint, PacingRow, GroupBy,
+} from '../shared/analytics-contract.js';
+
 import type { StateDoc } from '../store/state.js';
 import { companyMediaKey, personMediaKey } from '../media/paths.js';
 import { DAY_MS, WEEK_MS } from '../config.js';
@@ -10,19 +19,6 @@ export type AnalyticsInput = Pick<
   StateDoc,
   'campaigns' | 'jobs' | 'people' | 'targets' | 'interactions' | 'approvals' | 'variants' | 'settings'
 >;
-
-export interface RateGroup {
-  key: string;
-  sent: number;
-  accepted: number;
-  replied: number;
-  acceptRate: number;
-  replyRate: number;
-}
-
-export type RateTotals = Omit<RateGroup, 'key'>;
-
-export type GroupBy = 'variant' | 'company' | 'day';
 
 /**
  * Accept and reply rates per variant, company, or day. Moved here unchanged from
@@ -78,16 +74,6 @@ export function groupRates(state: AnalyticsInput, groupBy: GroupBy): { groupBy: 
   };
 }
 
-export type FunnelKey = 'discovered' | 'invited' | 'accepted' | 'messaged' | 'replied';
-
-export interface FunnelStep {
-  key: FunnelKey;
-  label: string;
-  count: number;
-  /** Percent of the previous step; null on the first step and when the previous step is 0. */
-  conversionFromPrevious: number | null;
-}
-
 const FUNNEL: Array<{ key: FunnelKey; label: string; types: Interaction['type'][] }> = [
   { key: 'discovered', label: 'Discovered', types: [] },
   { key: 'invited', label: 'Invited', types: ['invite_sent'] },
@@ -118,10 +104,6 @@ export function funnel(state: AnalyticsInput): { steps: FunnelStep[] } {
     };
   });
   return { steps };
-}
-
-export interface RatePoint extends RateTotals {
-  bucket: string;
 }
 
 /** Monday of the ISO week containing `at`, as YYYY-MM-DD. */
@@ -157,15 +139,6 @@ export function ratesOverTime(state: AnalyticsInput, input: { bucket: 'day' | 'w
       acceptRate: counts.sent === 0 ? 0 : Math.round((counts.accepted / counts.sent) * 100),
       replyRate: counts.sent === 0 ? 0 : Math.round((counts.replied / counts.sent) * 100),
     }));
-}
-
-export interface PacingRow {
-  kind: 'invite' | 'message';
-  label: string;
-  today: number;
-  week: number;
-  dailyCap: number;
-  weeklyCap: number | null;
 }
 
 function counterFor(state: AnalyticsInput): Counter {
@@ -208,25 +181,6 @@ export function pacingStatus(state: AnalyticsInput, now: Date): { rows: PacingRo
       message: evaluatePacing('message', counter, state.settings, now),
     },
   };
-}
-
-export type ScoreParts = Pick<
-  ScoreBreakdown,
-  'functionRelevance' | 'persona' | 'degreeBonus' | 'mutualBonus' | 'unknownTitlePenalty'
->;
-
-export interface ScoreBucket {
-  min: number;
-  max: number;
-  count: number;
-  parts: ScoreParts;
-}
-
-export interface ScoreHistogram {
-  buckets: ScoreBucket[];
-  total: number;
-  min: number;
-  max: number;
 }
 
 const EMPTY_PARTS: ScoreParts = {
