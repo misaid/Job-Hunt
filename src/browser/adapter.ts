@@ -88,7 +88,7 @@ export class PlaywrightBrowser implements Browser {
         for (let index = 0; index < count; index += 1) {
           srcs.push((await images.nth(index).getAttribute('src')) ?? undefined);
         }
-        const chosen = pickMediaImageIndex(srcs);
+        const chosen = pickMediaImageIndex(srcs, kind);
         if (chosen === undefined) throw new Error('no usable image in scope');
         await images.nth(chosen).screenshot({ path: absPath, timeout: 5_000 });
       });

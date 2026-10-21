@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  isMediaImageSrc, mediaImagesSelector, personCardSelector, pickMediaImageIndex, pickMediaImageSrc, safeSlugForSelector,
+  isMediaImageSrc, isKnownPhotoOrLogoSrc, mediaImagesSelector, personCardSelector, pickMediaImageIndex, pickMediaImageSrc, safeSlugForSelector,
 } from '../../src/media/locate.js';
 
 const CDN = 'https://media.licdn.com/dms/image/v2/D4E03AQHabc/profile-displayphoto-shrink_100_100/0/1699999999999?e=1&v=beta';
@@ -40,12 +40,64 @@ describe('pickMediaImageIndex', () => {
     expect(pickMediaImageIndex([])).toBeUndefined();
     expect(pickMediaImageIndex([undefined])).toBeUndefined();
   });
+
+  it('rejects cover/banner URLs and prefers known photo/logo segments', () => {
+    const coverProfile = 'https://media.licdn.com/dms/image/v2/C5116AQEMPFtbVCcRvg/profile-displaybackgroundimage-shrink_200_800/0/1572612593872';
+    const avatar = 'https://media.licdn.com/dms/image/v2/D5603AQFlMuufechQJA/profile-displayphoto-shrink_100_100/0/1722188226303';
+    const companyCover = 'https://media.licdn.com/dms/image/v2/C4E1BAQHwyKHqkCLY3A/company-background_10000/0/1630610106623';
+    const companyLogo = 'https://media.licdn.com/dms/image/v2/C560BAQGZvLCLYiM_Ag/company-logo_200_200/0/1630610106623';
+
+    // Cover should never win.
+    expect(pickMediaImageIndex([coverProfile, avatar])).toBe(1);
+    expect(pickMediaImageIndex([avatar, coverProfile])).toBe(0);
+
+    // Logo should win over cover.
+    expect(pickMediaImageIndex([companyCover, companyLogo])).toBe(1);
+    expect(pickMediaImageIndex([companyLogo, companyCover])).toBe(0);
+
+    // Profile photo should win over cover.
+    expect(pickMediaImageIndex([coverProfile, avatar, 'about:blank'])).toBe(1);
+
+    // All rejected -> undefined.
+    expect(pickMediaImageIndex([coverProfile, companyCover])).toBeUndefined();
+  });
+
+  it('falls back to the first usable non-CDN src when no CDN or rejected CDN is present', () => {
+    expect(pickMediaImageIndex(['https://static.licdn.com/aero-v1/sc/h/ghost', 'about:blank'])).toBe(0);
+  });
+
+  it('prefers company-logo over profile photos when kind is company', () => {
+    const profilePhoto = 'https://media.licdn.com/dms/image/v2/D5603AQGyVnTJ1wWd0A/profile-displayphoto-shrink_100_100/0/1749779253523';
+    const companyLogo = 'https://media.licdn.com/dms/image/v2/C560BAQGZvLCLYiM_Ag/company-logo_200_200/0/1630610106623';
+    // Profile photo appears first, but company-logo should win for company kind.
+    expect(pickMediaImageIndex([profilePhoto, companyLogo], 'company')).toBe(1);
+    expect(pickMediaImageIndex([companyLogo, profilePhoto], 'company')).toBe(0);
+  });
+
+  it('prefers a known photo/logo over an unrelated CDN image', () => {
+    const unrelatedCdn = 'https://media.licdn.com/dms/image/v2/D563DAQGIb98nmAeIaQ/image-scale_1';
+    const avatar = 'https://media.licdn.com/dms/image/v2/D5603AQFlMuufechQJA/profile-displayphoto-shrink_100_100/0/1722188226303';
+    expect(pickMediaImageIndex([unrelatedCdn, avatar])).toBe(1);
+  });
 });
 
 describe('pickMediaImageSrc', () => {
   it('returns the chosen src and tolerates undefined entries', () => {
     expect(pickMediaImageSrc([undefined, CDN])).toBe(CDN);
     expect(pickMediaImageSrc([])).toBeUndefined();
+  });
+});
+
+describe('isKnownPhotoOrLogoSrc', () => {
+  it('recognizes profile and company photo/logo segments', () => {
+    expect(isKnownPhotoOrLogoSrc('https://media.licdn.com/dms/image/v2/D5603AQFlMuufechQJA/profile-displayphoto-shrink_100_100/0/1722188226303')).toBe(true);
+    expect(isKnownPhotoOrLogoSrc('https://media.licdn.com/dms/image/v2/C560BAQGZvLCLYiM_Ag/company-logo_200_200/0/1630610106623')).toBe(true);
+    expect(isKnownPhotoOrLogoSrc('https://media.licdn.com/dms/image/v2/D5603AQFlMuufechQJA/profile-framedphoto-shrink_100_100/0/1722188226303')).toBe(true);
+  });
+
+  it('rejects cover/banner segments', () => {
+    expect(isKnownPhotoOrLogoSrc('https://media.licdn.com/dms/image/v2/C5116AQEMPFtbVCcRvg/profile-displaybackgroundimage-shrink_200_800/0/1572612593872')).toBe(false);
+    expect(isKnownPhotoOrLogoSrc('https://media.licdn.com/dms/image/v2/C4E1BAQHwyKHqkCLY3A/company-background_10000/0/1630610106623')).toBe(false);
   });
 });
 
