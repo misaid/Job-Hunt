@@ -38,6 +38,7 @@ export function Media({ kind, mediaKey, label, className }: MediaProps) {
   return (
     <Avatar
       data-media={kind}
+      data-media-key={mediaKey ?? undefined}
       className={cn('media h-9 w-9 shrink-0 overflow-hidden rounded-full bg-muted', className)}
     >
       {mediaKey !== null && failedKey !== mediaKey ? (

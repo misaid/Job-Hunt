@@ -15,6 +15,10 @@ export function useEndpoint<T>(path: string): EndpointResult<T> {
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true);
+    // A new path must never show the old payload: the two shapes are not
+    // interchangeable, and a stale one renders the wrong view.
+    setData(null);
+    setError(null);
     fetch(withToken(path), { signal: controller.signal, credentials: 'same-origin' })
       .then(async (res) => {
         if (!res.ok) {
