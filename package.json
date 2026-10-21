@@ -7,9 +7,9 @@
     "node": ">=22"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json && tsc -p tsconfig.ui.json",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.ui.json --noEmit",
     "login": "tsx src/login.ts",
     "mcp": "tsx src/index.ts",
     "smoke": "tsx scripts/smoke.ts",
