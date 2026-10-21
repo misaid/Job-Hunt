@@ -99,6 +99,27 @@ copied into this repository.
 | `npm run typecheck` | strict TypeScript check |
 | `LINKEDIN_SMOKE=1 npm run smoke -- --company "Acme"` | read-only live search, never sends |
 | `npm run smoke` | refuses to run without the `LINKEDIN_SMOKE=1` env var by design |
+| `npm run dashboard` | read-only cockpit UI over the local state file |
+
+## Dashboard
+
+```bash
+npm run dashboard      # http://127.0.0.1:8787 — prints a tokenised URL
+```
+
+A read-only cockpit over the same `state.json`. It never writes to the store and
+never opens a browser, so it is safe to run while the MCP server is running.
+`LINKEDIN_MCP_DASHBOARD_PORT` moves it off 8787.
+
+Tabs: **Today** (who accepted, who replied, what was drafted and never sent, new
+jobs, high-scoring people you have not contacted), **Performance** (funnel,
+accept/reply rates over time, by variant/company, score composition, pacing
+against your caps), **Campaigns**, **Jobs**, **People**.
+
+Everything is computed server-side from the store; the page only renders. Access
+requires the per-run token in the URL it prints, which is set as a cookie on
+first load — a convenient guard against another web page reading your outreach
+data out of your browser.
 
 ## Manual end-to-end check
 
