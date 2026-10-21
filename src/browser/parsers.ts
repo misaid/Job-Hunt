@@ -10,6 +10,13 @@ function unescapeHtml(text: string): string {
 
 /** A visible degree badge, e.g. `• 2nd`. Anchored so unrelated text never matches. */
 export const DEGREE_LINE = /^[·•]?\s*([123])(?:st|nd|rd)$/i;
+/**
+ * The card embeds a placeholder `· 1st` in a `data-display-contents` wrapper
+ * directly before the real badge, so the first degree line is always `1st`.
+ * Reading it reported every profile as a 1st-degree connection whenever the
+ * optional verified label was missing. Drop the wrapper before reading a badge.
+ */
+export const DEGREE_PLACEHOLDER = /<div[^>]*\bdata-display-contents="true"[^>]*>\s*<p[^>]*>\s*[·•]?\s*([123])(?:st|nd|rd)\s*<\/p>\s*<\/div>/gi;
 /** A card control rendered as its own text line, never a person/location. */
 export const CONTROL_LINE = /^(connect|follow|message|pending)$/i;
 const PROFILE_ANCHOR = /linkedin\.com\/in\/([A-Za-z0-9\-_%]+)\//i;
@@ -162,9 +169,15 @@ function topCardHtml(html: string, slug: string): string {
 }
 
 export function parseProfileHtml(html: string, slug: string): RawProfile {
-  const lines = stripTagsToLines(topCardHtml(html, slug));
+  const card = topCardHtml(html, slug);
+  const stripped = card.replace(DEGREE_PLACEHOLDER, ' ');
+  const visibleLines = stripTagsToLines(stripped);
+  // A card whose only badge is the placeholder falls back to it, so a 1st-degree
+  // connection is never mistaken for a stranger.
+  const bulletLine = visibleLines.find((line) => DEGREE_LINE.test(line))
+    ?? stripTagsToLines(card).find((line) => DEGREE_LINE.test(line));
+  const lines = visibleLines;
   const label = profileLabelFor(html, slug);
-  const bulletLine = lines.find((line) => DEGREE_LINE.test(line));
   const degree = normalizeDegree(label?.[2]) ?? normalizeDegree(bulletLine?.match(/([123])/)?.[1]);
   const name = (label?.[1] ?? '').trim()
     || lines.find((line) => line !== slug && !CONTROL_LINE.test(line))
