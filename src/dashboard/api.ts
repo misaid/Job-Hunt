@@ -43,6 +43,7 @@ export interface PeoplePayload { people: PersonPayload[] }
 
 export interface CampaignsPayload { campaigns: CampaignRollup[] }
 
+// `personId` is the row key (campaign + person) alongside the inherited `id` from PersonPayload.
 export interface CampaignTargetPayload extends PersonPayload { personId: string; targetUpdatedAt: string }
 
 export interface CampaignDetailPayload {
@@ -91,7 +92,7 @@ export function jobsPayload(state: StateDoc): JobsPayload {
       id: job.id, title: job.title, company: job.company, location: job.location,
       workplaceType: job.workplaceType, url: job.url, postedText: job.postedText,
       postedAt: job.postedAt, status: job.status,
-      mediaKey: companyMediaKey(job.company),
+      mediaKey: mediaKeyFor(state.media, 'company', companyMediaKey(job.company)),
     })),
   };
 }
