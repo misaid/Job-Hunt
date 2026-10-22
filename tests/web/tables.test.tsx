@@ -62,6 +62,12 @@ describe('Campaigns', () => {
   it('renders an empty state for no campaigns', () => {
     expect(renderToStaticMarkup(<Campaigns payload={{ campaigns: [] }} onOpen={() => {}} />)).toContain('No campaigns yet');
   });
+
+  it('offers a status filter chip with the right count and shows everything unfiltered', () => {
+    const html = renderToStaticMarkup(<Campaigns payload={campaigns} onOpen={() => {}} />);
+    expect(html).toContain('data-filter-chip="status:active"');
+    expect(html).toContain('1 of 1 campaigns');
+  });
 });
 
 describe('Jobs', () => {
@@ -101,6 +107,15 @@ describe('Jobs', () => {
   it('renders an empty state for no jobs', () => {
     expect(renderToStaticMarkup(<Jobs payload={{ jobs: [] }} />)).toContain('No jobs yet');
   });
+
+  it('offers status and workplace filter chips derived from the jobs shown', () => {
+    const html = renderToStaticMarkup(<Jobs payload={jobs} />);
+    expect(html).toContain('data-filter-chip="status:new"');
+    expect(html).toContain('data-filter-chip="status:applied"');
+    expect(html).toContain('data-filter-chip="workplace:hybrid"');
+    expect(html).toContain('data-filter-chip="workplace:on_site"');
+    expect(html).toContain('2 of 2 jobs');
+  });
 });
 
 describe('People', () => {
@@ -120,6 +135,14 @@ describe('People', () => {
 
   it('renders an empty state for no people', () => {
     expect(renderToStaticMarkup(<People payload={{ people: [] }} />)).toContain('No people yet');
+  });
+
+  it('offers status and relationship filter chips and a live match count', () => {
+    const html = renderToStaticMarkup(<People payload={people} />);
+    expect(html).toContain('data-filter-chip="status:requested"');
+    expect(html).toContain('data-filter-chip="status:new"');
+    expect(html).toContain('data-filter-chip="relationship:none"');
+    expect(html).toContain('2 of 2 people');
   });
 });
 
@@ -141,5 +164,11 @@ describe('CampaignDetail', () => {
   it('renders an empty state for a campaign without targets', () => {
     const empty: CampaignDetailPayload = { ...detail, targets: [] };
     expect(renderToStaticMarkup(<CampaignDetail payload={empty} onBack={() => {}} />)).toContain('No targets in this campaign yet');
+  });
+
+  it('offers a status filter over the target list', () => {
+    const html = renderToStaticMarkup(<CampaignDetail payload={detail} onBack={() => {}} />);
+    expect(html).toContain('data-filter-chip="status:requested"');
+    expect(html).toContain('1 of 1 targets');
   });
 });

@@ -1,3 +1,4 @@
+import { BarChart3, Building2, Calendar, Filter, Gauge, LineChart, Target, TrendingUp } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { FunnelChart } from '@/components/charts/FunnelChart';
@@ -5,10 +6,12 @@ import { GroupBars } from '@/components/charts/GroupBars';
 import { PacingChart } from '@/components/charts/PacingChart';
 import { RatesChart } from '@/components/charts/RatesChart';
 import { ScoreHistogram } from '@/components/charts/ScoreHistogram';
+import { cn } from '@/lib/utils';
 import type { GroupBy } from '../../shared/analytics-contract';
 import type { PerfPayload } from '../../shared/api-contract';
 
 const GROUP_BY_OPTIONS: readonly GroupBy[] = ['variant', 'company', 'day'];
+const GROUP_BY_ICONS: Record<GroupBy, typeof Filter> = { variant: Filter, company: Building2, day: Calendar };
 
 export interface PerformanceProps {
   payload: PerfPayload;
@@ -26,27 +29,34 @@ export default function Performance({ payload, groupBy, onGroupBy }: Performance
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-1.5">
-        {GROUP_BY_OPTIONS.map((option) => (
-          <Button
-            key={option}
-            type="button"
-            variant={option === groupBy ? 'default' : 'ghost'}
-            size="sm"
-            className="link h-7 px-2 text-xs"
-            data-group={option}
-            onClick={() => onGroupBy(option)}
-          >
-            by {option}
-          </Button>
-        ))}
+      <div className="inline-flex flex-wrap items-center gap-0.5 rounded-lg border bg-muted/50 p-1">
+        {GROUP_BY_OPTIONS.map((option) => {
+          const Icon = GROUP_BY_ICONS[option];
+          return (
+            <Button
+              key={option}
+              type="button"
+              variant={option === groupBy ? 'default' : 'ghost'}
+              size="sm"
+              className={cn('link h-7 gap-1.5 px-2.5 text-xs', option === groupBy ? '' : 'hover:bg-background')}
+              data-group={option}
+              onClick={() => onGroupBy(option)}
+            >
+              <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+              by {option}
+            </Button>
+          );
+        })}
       </div>
 
-      <Card>
-        <CardHeader className="p-3 pb-1">
-          <CardTitle className="text-sm">Funnel</CardTitle>
+      <Card className="shadow-sm">
+        <CardHeader className="p-3.5 pb-1">
+          <CardTitle className="flex items-center gap-2 text-sm">
+            <Target className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+            Funnel
+          </CardTitle>
         </CardHeader>
-        <CardContent className="p-3 pt-1">
+        <CardContent className="p-3.5 pt-1">
           {funnel.length === 0 ? (
             <p className="empty text-xs text-muted-foreground">No funnel yet.</p>
           ) : (
@@ -55,11 +65,14 @@ export default function Performance({ payload, groupBy, onGroupBy }: Performance
         </CardContent>
       </Card>
 
-      <Card>
-        <CardHeader className="p-3 pb-1">
-          <CardTitle className="text-sm">Rates over time</CardTitle>
+      <Card className="shadow-sm">
+        <CardHeader className="p-3.5 pb-1">
+          <CardTitle className="flex items-center gap-2 text-sm">
+            <LineChart className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+            Rates over time
+          </CardTitle>
         </CardHeader>
-        <CardContent className="p-3 pt-1">
+        <CardContent className="p-3.5 pt-1">
           {overTime.length === 0 ? (
             <p className="empty text-xs text-muted-foreground">
               No sends yet. Rates appear after the first connection request or message.
@@ -70,11 +83,14 @@ export default function Performance({ payload, groupBy, onGroupBy }: Performance
         </CardContent>
       </Card>
 
-      <Card>
-        <CardHeader className="p-3 pb-1">
-          <CardTitle className="text-sm">By {groupBy}</CardTitle>
+      <Card className="shadow-sm">
+        <CardHeader className="p-3.5 pb-1">
+          <CardTitle className="flex items-center gap-2 text-sm">
+            <BarChart3 className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+            By {groupBy}
+          </CardTitle>
         </CardHeader>
-        <CardContent className="p-3 pt-1">
+        <CardContent className="p-3.5 pt-1">
           {groups.groups.length === 0 ? (
             <p className="empty text-xs text-muted-foreground">
               No variants yet. Save one from your AI client with save_variant.
@@ -85,11 +101,14 @@ export default function Performance({ payload, groupBy, onGroupBy }: Performance
         </CardContent>
       </Card>
 
-      <Card>
-        <CardHeader className="p-3 pb-1">
-          <CardTitle className="text-sm">Target score composition</CardTitle>
+      <Card className="shadow-sm">
+        <CardHeader className="p-3.5 pb-1">
+          <CardTitle className="flex items-center gap-2 text-sm">
+            <TrendingUp className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+            Target score composition
+          </CardTitle>
         </CardHeader>
-        <CardContent className="p-3 pt-1">
+        <CardContent className="p-3.5 pt-1">
           {scores.buckets.length === 0 ? (
             <p className="empty text-xs text-muted-foreground">
               No scored targets yet. Search for people in a campaign first.
@@ -105,11 +124,14 @@ export default function Performance({ payload, groupBy, onGroupBy }: Performance
         </CardContent>
       </Card>
 
-      <Card>
-        <CardHeader className="p-3 pb-1">
-          <CardTitle className="text-sm">Pacing against caps</CardTitle>
+      <Card className="shadow-sm">
+        <CardHeader className="p-3.5 pb-1">
+          <CardTitle className="flex items-center gap-2 text-sm">
+            <Gauge className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+            Pacing against caps
+          </CardTitle>
         </CardHeader>
-        <CardContent className="p-3 pt-1">
+        <CardContent className="p-3.5 pt-1">
           {pacing.rows.length === 0 ? (
             <p className="empty text-xs text-muted-foreground">No pacing caps set.</p>
           ) : (

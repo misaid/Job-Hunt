@@ -1,3 +1,8 @@
+import type { ReactNode } from 'react';
+import {
+  Activity, Briefcase, CheckCircle2, Clock3, MessageSquareReply, Percent,
+  PenLine, Star, UserCheck, Users,
+} from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent } from '@/components/ui/card';
 import { Chip } from '@/components/Chip';
@@ -7,10 +12,19 @@ import { PacingBar } from '@/components/PacingBar';
 import { RungSection } from '@/components/RungSection';
 import { TabLink } from '@/components/TabLink';
 import { formatAge, formatCount, formatPercent } from '@/lib/format';
-import type { RungEntry, RungGroup } from '../../shared/analytics-contract';
+import { cn } from '@/lib/utils';
+import type { RungEntry, RungGroup, RungKey } from '../../shared/analytics-contract';
 import type { SummaryPayload } from '../../shared/api-contract';
 
-export type Tab = 'today' | 'performance' | 'campaigns' | 'jobs' | 'people';
+const RUNG_ICONS: Record<RungKey, ReactNode> = {
+  accepted_not_messaged: <UserCheck className="h-full w-full" />,
+  replied_awaiting: <MessageSquareReply className="h-full w-full" />,
+  drafted_unsent: <PenLine className="h-full w-full" />,
+  new_jobs: <Briefcase className="h-full w-full" />,
+  high_score_uncontacted: <Star className="h-full w-full" />,
+};
+
+export type Tab = 'today' | 'performance' | 'campaigns' | 'jobs' | 'people' | 'variants' | 'settings';
 
 /** How many new-job cards the Today ladder shows before pointing at the Jobs tab. */
 export const NEW_JOBS_SHOWN = 6;
@@ -38,34 +52,36 @@ export default function Today({ payload, onNavigate, now }: TodayProps) {
   const at = now ?? new Date(payload.generatedAt);
 
   const stats = [
-    { label: 'sent', value: counts.sent, text: formatCount(counts.sent) },
-    { label: 'accepted', value: counts.accepted, text: formatCount(counts.accepted) },
-    { label: 'replied', value: counts.replied, text: formatCount(counts.replied) },
-    { label: 'accept rate', value: counts.acceptRate, text: formatPercent(counts.acceptRate) },
-    { label: 'people', value: counts.people, text: formatCount(counts.people) },
-    { label: 'jobs new', value: counts.jobsNew, text: formatCount(counts.jobsNew) },
-    { label: 'pending approvals', value: counts.pendingApprovals, text: formatCount(counts.pendingApprovals) },
+    { label: 'sent', value: counts.sent, text: formatCount(counts.sent), icon: <Activity /> },
+    { label: 'accepted', value: counts.accepted, text: formatCount(counts.accepted), icon: <UserCheck /> },
+    { label: 'replied', value: counts.replied, text: formatCount(counts.replied), icon: <MessageSquareReply /> },
+    { label: 'accept rate', value: counts.acceptRate, text: formatPercent(counts.acceptRate), icon: <Percent /> },
+    { label: 'people', value: counts.people, text: formatCount(counts.people), icon: <Users /> },
+    { label: 'jobs new', value: counts.jobsNew, text: formatCount(counts.jobsNew), icon: <Briefcase /> },
+    { label: 'pending approvals', value: counts.pendingApprovals, text: formatCount(counts.pendingApprovals), icon: <Clock3 /> },
   ];
 
   return (
-    <div className="space-y-2">
-      <div className="top-strip flex flex-wrap gap-1.5">
+    <div className="space-y-3">
+      <div className="top-strip flex flex-wrap items-center gap-1.5 rounded-xl border bg-card p-2.5 shadow-sm">
         {stats.map((stat) => (
           <Chip
             key={stat.label}
+            icon={stat.icon}
             label={`${stat.text} ${stat.label}`}
             kind={stat.value > 0 ? 'stat' : 'stat muted'}
           />
         ))}
       </div>
 
-      <div className="ladder space-y-2">
+      <div className="ladder space-y-2.5">
         {rungs.groups.map((group) => (
           <RungSection
             key={group.rung}
             rung={group.rung}
             heading={group.label}
             count={group.entries.length}
+            icon={RUNG_ICONS[group.rung]}
             tone={URGENT_RUNGS.has(group.rung) ? 'urgent' : 'normal'}
             empty={group.entries.length === 0 ? EMPTY_BY_RUNG[group.rung] ?? 'Nothing here yet.' : undefined}
           >
@@ -74,16 +90,22 @@ export default function Today({ payload, onNavigate, now }: TodayProps) {
         ))}
       </div>
 
-      <Card>
-        <CardContent className="p-2.5">
-          <h2 className="mb-2 text-sm font-semibold">Funnel</h2>
+      <Card className="shadow-sm">
+        <CardContent className="p-3.5">
+          <h2 className="mb-2 flex items-center gap-2 text-sm font-semibold">
+            <CheckCircle2 className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+            Funnel
+          </h2>
           <FunnelList steps={funnel.steps} />
         </CardContent>
       </Card>
 
-      <Card>
-        <CardContent className="p-2.5">
-          <h2 className="mb-2 text-sm font-semibold">Pacing today</h2>
+      <Card className="shadow-sm">
+        <CardContent className="p-3.5">
+          <h2 className="mb-2 flex items-center gap-2 text-sm font-semibold">
+            <Clock3 className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+            Pacing today
+          </h2>
           <PacingBar rows={pacing.rows} />
         </CardContent>
       </Card>
@@ -151,11 +173,14 @@ function EntryCard({ entry, at, dense = false }: EntryCardProps) {
   const age = formatAge(entry.at, at);
   return (
     <article
-      className={dense ? 'card dense flex gap-2 rounded-lg border bg-card p-2' : 'card flex gap-2.5 rounded-lg border bg-card p-2.5'}
+      className={cn(
+        'card group flex rounded-lg border bg-card transition-colors hover:border-primary/30 hover:bg-accent/40',
+        dense ? 'dense gap-2 p-2' : 'gap-2.5 p-2.5'
+      )}
       data-key={entry.personId ?? entry.jobId ?? ''}
     >
       <div className="media shrink-0">
-        <Media kind={kind} mediaKey={entry.mediaKey} label={entry.title} />
+        <Media kind={kind} mediaKey={entry.mediaKey} label={entry.title} className="ring-1 ring-border" />
       </div>
       <div className="card-body min-w-0">
         <h3 className="truncate text-sm font-semibold">{entry.title}</h3>

@@ -1,4 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
+import {
+  BarChart3, Briefcase, LayoutGrid, Megaphone, RefreshCw, SlidersHorizontal, Users2, Zap,
+} from 'lucide-react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useEndpoint } from '@/lib/api';
 import { formatAge } from '@/lib/format';
@@ -6,8 +9,11 @@ import CampaignDetail from '@/views/CampaignDetail';
 import Campaigns from '@/views/Campaigns';
 import Jobs from '@/views/Jobs';
 import People from '@/views/People';
+import PersonDetail from '@/views/PersonDetail';
 import Performance from '@/views/Performance';
+import Settings from '@/views/Settings';
 import Today, { type Tab } from '@/views/Today';
+import Variants from '@/views/Variants';
 import type { GroupBy } from '../shared/analytics-contract';
 import type {
   CampaignDetailPayload,
@@ -15,10 +21,13 @@ import type {
   JobsPayload,
   PeoplePayload,
   PerfPayload,
+  PersonDetailPayload,
+  SettingsPayload,
   SummaryPayload,
+  VariantsPayload,
 } from '../shared/api-contract';
 
-const TABS: readonly Tab[] = ['today', 'performance', 'campaigns', 'jobs', 'people'];
+const TABS: readonly Tab[] = ['today', 'performance', 'campaigns', 'jobs', 'people', 'variants', 'settings'];
 
 const LABELS: Record<Tab, string> = {
   today: 'Today',
@@ -26,12 +35,25 @@ const LABELS: Record<Tab, string> = {
   campaigns: 'Campaigns',
   jobs: 'Jobs',
   people: 'People',
+  variants: 'Variants',
+  settings: 'Settings',
+};
+
+const ICONS: Record<Tab, ReactNode> = {
+  today: <Zap />,
+  performance: <BarChart3 />,
+  campaigns: <Megaphone />,
+  jobs: <Briefcase />,
+  people: <Users2 />,
+  variants: <LayoutGrid />,
+  settings: <SlidersHorizontal />,
 };
 
 export default function App() {
   const [tab, setTab] = useState<Tab>('today');
   const [groupBy, setGroupBy] = useState<GroupBy>('variant');
   const [campaignId, setCampaignId] = useState<string | null>(null);
+  const [personId, setPersonId] = useState<string | null>(null);
   const [generated, setGenerated] = useState<string | null>(null);
   const [refresh, setRefresh] = useState(0);
 
@@ -40,21 +62,33 @@ export default function App() {
     setTab('campaigns');
   };
 
+  const openPerson = (id: string): void => {
+    setPersonId(id);
+    setTab('people');
+  };
+
   return (
     <Tabs
       value={tab}
       onValueChange={(value: string) => {
         setTab(value as Tab);
         setCampaignId(null);
+        setPersonId(null);
       }}
-      className="mx-auto max-w-6xl px-4 py-4"
+      className="mx-auto max-w-6xl px-4 py-5 sm:px-6"
     >
       <header className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-4">
-          <h1 className="text-base font-semibold tracking-tight">Outreach cockpit</h1>
-          <TabsList>
+          <div className="flex items-center gap-2">
+            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+              <Zap className="h-4 w-4" aria-hidden="true" />
+            </span>
+            <h1 className="text-base font-semibold tracking-tight">Outreach cockpit</h1>
+          </div>
+          <TabsList className="h-auto flex-wrap gap-0.5 bg-muted/70 p-1">
             {TABS.map((name) => (
-              <TabsTrigger key={name} value={name}>
+              <TabsTrigger key={name} value={name} className="gap-1.5 px-2.5 py-1.5 [&_svg]:h-3.5 [&_svg]:w-3.5">
+                {ICONS[name]}
                 {LABELS[name]}
               </TabsTrigger>
             ))}
@@ -64,9 +98,10 @@ export default function App() {
           {generated === null ? null : <span>as of {formatAge(generated, new Date())}</span>}
           <button
             type="button"
-            className="link font-medium underline underline-offset-2 hover:text-foreground"
+            className="link inline-flex items-center gap-1 font-medium text-primary underline-offset-2 hover:text-primary/80 hover:underline"
             onClick={() => setRefresh((value) => value + 1)}
           >
+            <RefreshCw className="h-3 w-3" aria-hidden="true" />
             refresh
           </button>
         </div>
@@ -97,8 +132,24 @@ export default function App() {
         </AsyncPanel>
       </TabsContent>
       <TabsContent value="people" key={`people-${refresh}`}>
-        <AsyncPanel<PeoplePayload> path="/api/people">
-          {(payload) => <People payload={payload} />}
+        {personId === null ? (
+          <AsyncPanel<PeoplePayload> key="people-list" path="/api/people">
+            {(payload) => <People payload={payload} onOpen={openPerson} />}
+          </AsyncPanel>
+        ) : (
+          <AsyncPanel<PersonDetailPayload> key="person-detail" path={`/api/person/${encodeURIComponent(personId)}`}>
+            {(payload) => <PersonDetail payload={payload} onBack={() => setPersonId(null)} onOpenCampaign={openCampaign} />}
+          </AsyncPanel>
+        )}
+      </TabsContent>
+      <TabsContent value="variants" key={`variants-${refresh}`}>
+        <AsyncPanel<VariantsPayload> path="/api/variants">
+          {(payload) => <Variants payload={payload} />}
+        </AsyncPanel>
+      </TabsContent>
+      <TabsContent value="settings" key={`settings-${refresh}`}>
+        <AsyncPanel<SettingsPayload> path="/api/settings">
+          {(payload) => <Settings payload={payload} />}
         </AsyncPanel>
       </TabsContent>
     </Tabs>

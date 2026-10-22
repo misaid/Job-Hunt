@@ -142,9 +142,12 @@ describe('Today', () => {
     expect(html).toContain('2 pending approvals');
   });
 
-  it('renders the funnel as a list with no svg on Today', () => {
+  it('renders the funnel as a list, not a chart', () => {
+    // Today draws the funnel as text (FunnelList), unlike Performance's
+    // recharts version — no <figure data-chart> for it, even though the page
+    // carries lucide icons elsewhere (svg is no longer page-wide forbidden).
     const html = render(payload());
-    expect(html).not.toContain('<svg');
+    expect(html).not.toContain('data-chart="funnel"');
     expect(html).toContain('Invited');
     expect(html).toContain('33%');
   });

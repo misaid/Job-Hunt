@@ -16,10 +16,12 @@ function mediaKeyFor(media: MediaRecord[], kind: MediaRecord['kind'], key: strin
 import type {
   SummaryPayload, JobPayload, JobsPayload, PersonPayload, PeoplePayload,
   CampaignsPayload, CampaignTargetPayload, CampaignDetailPayload, PerfPayload,
+  VariantsPayload, SettingsPayload, PersonDetailPayload,
 } from '../shared/api-contract.js';
 
 export type { SummaryPayload, JobPayload, JobsPayload, PersonPayload, PeoplePayload,
   CampaignsPayload, CampaignTargetPayload, CampaignDetailPayload, PerfPayload,
+  VariantsPayload, SettingsPayload, PersonDetailPayload,
 } from '../shared/api-contract.js';
 
 export function summaryPayload(state: StateDoc, now: Date): SummaryPayload {
@@ -139,5 +141,68 @@ export function perfPayload(state: StateDoc, groupBy: GroupBy, now: Date): PerfP
     groups: groupRates(input, groupBy),
     scores: scoreDistribution(input),
     pacing: { rows: pacingStatus(input, now).rows },
+  };
+}
+
+export function variantsPayload(state: StateDoc): VariantsPayload {
+  const input: Input = state;
+  // A send records the variant's id (prepareMessage / prepareConnectionRequest),
+  // so that id is the join key back from the rollup to the variant it belongs to.
+  const byKey = new Map(groupRates(input, 'variant').groups.map((group) => [group.key, group]));
+  return {
+    variants: state.variants.map((variant) => ({
+      id: variant.id,
+      name: variant.name,
+      stage: variant.stage,
+      template: variant.template,
+      stats: byKey.get(variant.id) ?? null,
+    })),
+  };
+}
+
+export function settingsPayload(state: StateDoc, now: Date): SettingsPayload {
+  const input: Input = state;
+  return {
+    settings: { ...state.settings },
+    pacing: { rows: pacingStatus(input, now).rows },
+  };
+}
+
+export function personDetailPayload(state: StateDoc, personId: string): PersonDetailPayload | null {
+  const person = peoplePayload(state).people.find((candidate) => candidate.id === personId);
+  if (!person) return null;
+  const campaignById = new Map(state.campaigns.map((campaign) => [campaign.id, campaign]));
+  const targets = state.targets
+    .filter((target) => target.personId === personId)
+    .sort((a, b) => b.score - a.score);
+  const best = targets[0];
+  const original = state.people.find((candidate) => candidate.id === personId);
+  return {
+    person,
+    scoreBreakdown: best?.scoreBreakdown ?? null,
+    notes: original?.notes ?? null,
+    campaigns: targets.flatMap((target) => {
+      const campaign = campaignById.get(target.campaignId);
+      if (!campaign) return [];
+      return [{
+        campaignId: target.campaignId,
+        company: campaign.company,
+        roleTitle: campaign.roleTitle,
+        status: target.status,
+        score: target.score,
+        variant: target.variant ?? null,
+      }];
+    }),
+    interactions: state.interactions
+      .filter((interaction) => interaction.personId === personId)
+      .sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0))
+      .map((interaction) => ({
+        id: interaction.id,
+        type: interaction.type,
+        at: interaction.at,
+        text: interaction.text ?? null,
+        outcome: interaction.outcome,
+        campaignId: interaction.campaignId ?? null,
+      })),
   };
 }

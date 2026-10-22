@@ -15,13 +15,20 @@ export interface PacingBarProps {
   className?: string;
 }
 
+/** Green with room to spare, amber approaching the cap, red at or past it. */
+function trackColor(pct: number): string {
+  if (pct >= 100) return 'bg-rose-500';
+  if (pct >= 75) return 'bg-amber-500';
+  return 'bg-emerald-500';
+}
+
 /** How close today is to the daily cap, with the week beside it. */
 export function PacingBar({ rows, className }: PacingBarProps) {
   if (rows.length === 0) {
     return <p className="empty text-xs text-muted-foreground">No pacing caps set.</p>;
   }
   return (
-    <div className={cn('space-y-2', className)}>
+    <div className={cn('space-y-3', className)}>
       {rows.map((row) => {
         const daily = row.dailyCap === 0 ? 0 : Math.min(100, Math.round((row.today / row.dailyCap) * 100));
         const weekly = row.weeklyCap ? ` · ${formatCount(row.week)}/${formatCount(row.weeklyCap)} this week` : '';
@@ -33,8 +40,8 @@ export function PacingBar({ rows, className }: PacingBarProps) {
                 {formatCount(row.today)}/{formatCount(row.dailyCap)} today{weekly}
               </span>
             </div>
-            <span className="pacing-track mt-1 block h-1.5 w-full overflow-hidden rounded-full bg-muted" aria-hidden="true">
-              <i className="block h-full rounded-full bg-amber-500" style={{ width: `${daily}%` }} />
+            <span className="pacing-track mt-1.5 block h-1.5 w-full overflow-hidden rounded-full bg-muted" aria-hidden="true">
+              <i className={cn('block h-full rounded-full transition-all', trackColor(daily))} style={{ width: `${daily}%` }} />
             </span>
           </div>
         );

@@ -50,6 +50,21 @@ describe('startDashboardServer', () => {
     expect(body.rungs.groups).toHaveLength(5);
   });
 
+  it('serves variants, settings, and a 404 for a person that does not exist', async () => {
+    const server = await start();
+    const variants = await fetch(new URL(`/api/variants?t=${TOKEN}`, server.url).toString());
+    expect(variants.status).toBe(200);
+    expect(await variants.json()).toMatchObject({ variants: [] });
+
+    const settings = await fetch(new URL(`/api/settings?t=${TOKEN}`, server.url).toString());
+    expect(settings.status).toBe(200);
+    const settingsBody = await settings.json() as { settings: { invitesPerDay: number } };
+    expect(settingsBody.settings.invitesPerDay).toBe(10);
+
+    const missingPerson = await fetch(new URL(`/api/person/per_missing?t=${TOKEN}`, server.url).toString());
+    expect(missingPerson.status).toBe(404);
+  });
+
   it('binds to localhost and fails loudly when the port is taken', async () => {
     const first = await start();
     expect(first.url).toContain('127.0.0.1');

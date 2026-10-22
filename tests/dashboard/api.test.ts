@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { campaignPayload, campaignsPayload, jobsPayload, peoplePayload, summaryPayload } from '../../src/dashboard/api.js';
+import {
+  campaignPayload, campaignsPayload, jobsPayload, peoplePayload, summaryPayload,
+  variantsPayload, settingsPayload, personDetailPayload,
+} from '../../src/dashboard/api.js';
 import { defaultState, type StateDoc } from '../../src/store/state.js';
 import { DEFAULT_SETTINGS } from '../../src/config.js';
 
@@ -110,5 +113,58 @@ describe('campaignPayload', () => {
     // broken image for every company that was never captured.
     const withoutLogo = state({ campaigns: [campaign], media: [] });
     expect(campaignsPayload(withoutLogo).campaigns[0]?.companyMediaKey).toBeNull();
+  });
+});
+
+describe('variantsPayload', () => {
+  it('joins each variant to its send stats by id', () => {
+    const payload = variantsPayload(state({
+      variants: [{ id: 'var_1', name: 'Direct ask', stage: 'first_message', template: 'hi' }],
+      interactions: [
+        { id: 'int_1', type: 'message_sent', personId: 'per_1', variant: 'var_1', at: '2026-10-19T00:00:00.000Z', outcome: 'ok' },
+        { id: 'int_2', type: 'accept_detected', personId: 'per_1', at: '2026-10-19T01:00:00.000Z', outcome: 'ok' },
+      ],
+    }));
+    expect(payload.variants).toHaveLength(1);
+    expect(payload.variants[0]).toMatchObject({ id: 'var_1', name: 'Direct ask', stats: { sent: 1, accepted: 1, acceptRate: 100 } });
+  });
+
+  it('reports stats as null for a variant that has never been sent', () => {
+    const payload = variantsPayload(state({
+      variants: [{ id: 'var_1', name: 'Unused', stage: 'connection_note', template: '' }],
+    }));
+    expect(payload.variants[0]).toMatchObject({ id: 'var_1', stats: null });
+  });
+});
+
+describe('settingsPayload', () => {
+  it('carries the raw caps and today/week pacing', () => {
+    const payload = settingsPayload(state({}), NOW);
+    expect(payload.settings).toMatchObject(DEFAULT_SETTINGS);
+    expect(payload.pacing.rows).toHaveLength(2);
+  });
+});
+
+describe('personDetailPayload', () => {
+  it('returns null for a person that does not exist instead of throwing', () => {
+    expect(personDetailPayload(defaultState(), 'per_missing')).toBeNull();
+  });
+
+  it('carries the best score breakdown, notes, campaigns, and history', () => {
+    const breakdown = { functionRelevance: 40, persona: 15, personaKind: 'peer' as const, degreeBonus: 6, mutualBonus: 0, unknownTitlePenalty: 0, total: 61 };
+    const base = state({
+      people: [{ ...person, notes: 'met at a conference' }],
+      campaigns: [{ id: 'cmp_1', company: 'Acme', roleTitle: 'SWE', jobDescription: '', status: 'active', createdAt: '2026-10-01T00:00:00.000Z' }],
+      targets: [{ campaignId: 'cmp_1', personId: 'per_1', score: 61, status: 'requested', updatedAt: NOW.toISOString(), scoreBreakdown: breakdown }],
+      interactions: [
+        { id: 'int_1', type: 'invite_sent', personId: 'per_1', campaignId: 'cmp_1', at: '2026-10-18T00:00:00.000Z', outcome: 'ok' },
+      ],
+    });
+    const payload = personDetailPayload(base, 'per_1');
+    expect(payload?.notes).toBe('met at a conference');
+    expect(payload?.scoreBreakdown).toMatchObject({ total: 61 });
+    expect(payload?.campaigns[0]).toMatchObject({ campaignId: 'cmp_1', company: 'Acme', score: 61, status: 'requested' });
+    expect(payload?.interactions).toHaveLength(1);
+    expect(payload?.interactions[0]).toMatchObject({ type: 'invite_sent', campaignId: 'cmp_1' });
   });
 });
