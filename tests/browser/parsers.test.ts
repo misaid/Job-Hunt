@@ -125,6 +125,21 @@ describe('parseProfileHtml', () => {
     const profile = parseProfileHtml(html, 'dana-reed');
     expect(profile).toMatchObject({ name: 'Dana Reed', degree: 2, relationship: 'none' });
   });
+
+  it("ignores a neighbour's verified label that links back to the target", () => {
+    // Real page shape: the hero says 1st, then a "more profiles" card contains
+    // another link to this slug followed by a different person's verified
+    // label. That label used to win and report the neighbour's name and degree.
+    const html = '<html><body>'
+      + '<a href="https://www.linkedin.com/in/kaevon/">'
+      + '<h1>Kaevon Khoozani</h1><p>He/Him</p><p>· 1st</p>'
+      + '<p>Founder of Bells of Steel</p><button>Message</button></a>'
+      + '<a href="https://www.linkedin.com/in/kaevon/"><span>Kaevon is a new connection</span></a>'
+      + '<div aria-label="Lisa Coleman Verified Profile 2nd"><span>Lisa Coleman</span></div>'
+      + '</body></html>';
+    const profile = parseProfileHtml(html, 'kaevon');
+    expect(profile).toMatchObject({ name: 'Kaevon Khoozani', degree: 1, relationship: 'connected' });
+  });
 });
 
 describe('parseJobAge', () => {

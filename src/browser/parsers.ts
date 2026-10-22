@@ -177,10 +177,13 @@ export function parseProfileHtml(html: string, slug: string): RawProfile {
   const bulletLine = visibleLines.find((line) => DEGREE_LINE.test(line))
     ?? stripTagsToLines(card).find((line) => DEGREE_LINE.test(line));
   const lines = visibleLines;
-  const label = profileLabelFor(html, slug);
-  const degree = normalizeDegree(label?.[2]) ?? normalizeDegree(bulletLine?.match(/([123])/)?.[1]);
-  const name = (label?.[1] ?? '').trim()
-    || lines.find((line) => line !== slug && !CONTROL_LINE.test(line))
+  const label = profileLabelFor(card, slug);
+  // The visible badge on the top card wins over a verified-profile aria-label.
+  // The label regex can otherwise latch onto a "more profiles" card that links
+  // back to this slug but describes a different person.
+  const degree = normalizeDegree(bulletLine?.match(/([123])/)?.[1]) ?? normalizeDegree(label?.[2]);
+  const name = lines.find((line) => line !== slug && !CONTROL_LINE.test(line))
+    || (label?.[1] ?? '').trim()
     || slug;
   const headline = lines.find((line) => line !== name && line !== slug && !CONTROL_LINE.test(line)
     && !DEGREE_LINE.test(line) && !/^current:/i.test(line) && !/mutual connection/i.test(line)) ?? '';
