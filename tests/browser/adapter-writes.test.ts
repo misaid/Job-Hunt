@@ -205,9 +205,20 @@ function fakeMessagingSession(opts: {
   let draft = '';
   let sentText = '';
 
+  const closeButton = {
+    first: () => closeButton,
+    isVisible: async () => open !== null,
+    click: async () => {
+      events.push('close-click');
+      if (overlayClosable) open = null;
+    },
+  };
+
   const overlayLocator = {
     first: () => overlayLocator,
     filter: () => overlayLocator,
+    nth: () => overlayLocator,
+    getByRole: () => closeButton,
     count: async () => (open ? 1 : 0),
     isVisible: async () => open !== null,
   };
@@ -254,9 +265,9 @@ function fakeMessagingSession(opts: {
     waitForTimeout: async () => undefined,
     keyboard: {
       press: async (key: string) => {
-        if (key !== 'Escape' || open === null) return;
-        events.push('escape');
-        if (overlayClosable) open = null;
+        // Real LinkedIn does not reliably close an open bubble on Escape, which
+        // is why the adapter must click the bubble's own close control.
+        if (key === 'Escape') events.push('escape');
       },
     },
     locator: (selector: string) => (selector.includes('msg-overlay') ? overlayLocator : overlayLocator),
@@ -290,9 +301,11 @@ function fakeMessagingSession(opts: {
 
 describe('PlaywrightBrowser message targeting', () => {
   it('sends to the profile it opened, not a conversation left open by the previous send', async () => {
-    const { handle, delivered } = fakeMessagingSession({ slug: 'parinay-kapoor', leftover: 'abdxl' });
+    const { handle, delivered, events } = fakeMessagingSession({ slug: 'parinay-kapoor', leftover: 'abdxl' });
     const browser = new PlaywrightBrowser(handle, tempDir());
     await browser.sendMessage('parinay-kapoor', 'Hey Parinay');
+    expect(events).toContain('close-click');
+    expect(events).not.toContain('escape');
     expect(delivered).toEqual([{ to: 'parinay-kapoor', text: 'Hey Parinay' }]);
   });
 
@@ -300,6 +313,7 @@ describe('PlaywrightBrowser message targeting', () => {
     const { handle, delivered, events } = fakeMessagingSession({ slug: 'parinay-kapoor', leftover: 'abdxl', overlayClosable: false });
     const browser = new PlaywrightBrowser(handle, tempDir());
     await expect(browser.sendMessage('parinay-kapoor', 'Hey Parinay')).rejects.toMatchObject({ code: 'STALE_THREAD' });
+    expect(events).toContain('close-click');
     expect(events).not.toContain('message-click');
     expect(delivered).toEqual([]);
   });

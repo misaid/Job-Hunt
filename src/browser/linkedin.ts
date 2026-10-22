@@ -37,7 +37,9 @@ export const SELECTORS = {
    * belong to the previous recipient. Minimised bubbles are excluded: they hold
    * no editor and are normal between sends.
    */
-  openConversation: '.msg-overlay-conversation-bubble:not(.msg-overlay-conversation-bubble--is-minimized), .msg-form__contenteditable[contenteditable="true"]',
+  conversationBubble: '.msg-overlay-conversation-bubble:not(.msg-overlay-conversation-bubble--is-minimized)',
+  /** The header control that dismisses a whole conversation, not just the draft. */
+  closeConversationButton: /close your .*conversation/i,
   dialog: 'div[role="dialog"]',
   toast: '[role="alert"], .artdeco-toast-item',
 } as const;
