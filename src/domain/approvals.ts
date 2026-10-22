@@ -20,14 +20,17 @@ export function prepareApproval(store: Store, input: PrepareApprovalInput, now: 
 }
 
 export function consumeApproval(store: Store, id: string, now: Date): Approval {
-  const approval = store.getApproval(id);
-  if (approval.usedAt) {
-    throw new AppError('APPROVAL_USED', `Approval ${id} was already used at ${approval.usedAt}.`, 'Nothing was sent again. Prepare a new approval if you intend another action.', { approvalId: id });
-  }
-  if (now.getTime() >= new Date(approval.expiresAt).getTime()) {
-    throw new AppError('APPROVAL_EXPIRED', `Approval ${id} expired at ${approval.expiresAt}.`, 'Prepare the action again so the user can approve the current wording.', { approvalId: id });
-  }
-  approval.usedAt = now.toISOString();
-  store.persistNow();
-  return approval;
+  // Validate and mark used in one locked section: two processes must not both
+  // believe they consumed the same approval.
+  return store.update(() => {
+    const approval = store.getApproval(id);
+    if (approval.usedAt) {
+      throw new AppError('APPROVAL_USED', `Approval ${id} was already used at ${approval.usedAt}.`, 'Nothing was sent again. Prepare a new approval if you intend another action.', { approvalId: id });
+    }
+    if (now.getTime() >= new Date(approval.expiresAt).getTime()) {
+      throw new AppError('APPROVAL_EXPIRED', `Approval ${id} expired at ${approval.expiresAt}.`, 'Prepare the action again so the user can approve the current wording.', { approvalId: id });
+    }
+    approval.usedAt = now.toISOString();
+    return approval;
+  });
 }

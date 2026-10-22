@@ -121,12 +121,12 @@ export class Store {
     return this.stateFile.doc();
   }
 
-  private persist(): void {
-    this.stateFile.persist();
-  }
-
-  persistNow(): void {
-    this.persist();
+  /**
+   * Low-level locked mutation. Public for domain helpers that need to validate
+   * and write in one critical section (see `consumeApproval`).
+   */
+  update<T>(fn: (doc: StateDoc) => T): T {
+    return this.stateFile.update(fn);
   }
 
   createApproval(input: CreateApprovalInput): Approval {
@@ -140,9 +140,10 @@ export class Store {
       createdAt: created.toISOString(),
       expiresAt: new Date(created.getTime() + ttl).toISOString(),
     };
-    this.raw().approvals.push(approval);
-    this.persist();
-    return approval;
+    return this.update((doc) => {
+      doc.approvals.push(approval);
+      return approval;
+    });
   }
 
   getApproval(id: string): Approval {
@@ -171,9 +172,10 @@ export class Store {
       ...(input.jobUrl ? { jobUrl: input.jobUrl } : {}),
       ...(input.appliedAt ? { appliedAt: input.appliedAt } : {}),
     };
-    this.raw().campaigns.push(campaign);
-    this.persist();
-    return campaign;
+    return this.update((doc) => {
+      doc.campaigns.push(campaign);
+      return campaign;
+    });
   }
 
   getCampaign(id: string): Campaign {
@@ -187,55 +189,56 @@ export class Store {
   }
 
   updateCampaign(id: string, patch: UpdateCampaignPatch): Campaign {
-    const campaign = this.getCampaign(id);
-    if (patch.company !== undefined) campaign.company = patch.company;
-    if (patch.roleTitle !== undefined) campaign.roleTitle = patch.roleTitle;
-    if (patch.jobDescription !== undefined) campaign.jobDescription = patch.jobDescription;
-    if (patch.jobUrl !== undefined) campaign.jobUrl = patch.jobUrl;
-    if (patch.companyUrl !== undefined && patch.companyUrl.trim()) campaign.companyUrl = patch.companyUrl.trim();
-    if (patch.companyId !== undefined && patch.companyId.trim()) campaign.companyId = patch.companyId.trim();
-    if (patch.status !== undefined) campaign.status = patch.status;
-    this.persist();
-    return campaign;
+    return this.update(() => {
+      const campaign = this.getCampaign(id);
+      if (patch.company !== undefined) campaign.company = patch.company;
+      if (patch.roleTitle !== undefined) campaign.roleTitle = patch.roleTitle;
+      if (patch.jobDescription !== undefined) campaign.jobDescription = patch.jobDescription;
+      if (patch.jobUrl !== undefined) campaign.jobUrl = patch.jobUrl;
+      if (patch.companyUrl !== undefined && patch.companyUrl.trim()) campaign.companyUrl = patch.companyUrl.trim();
+      if (patch.companyId !== undefined && patch.companyId.trim()) campaign.companyId = patch.companyId.trim();
+      if (patch.status !== undefined) campaign.status = patch.status;
+      return campaign;
+    });
   }
 
   upsertPerson(input: RawPerson, opts: { mutualConnections?: number } = {}): Person {
     const slug = input.profileSlug?.trim();
     if (!slug) throw new AppError('INVALID_INPUT', 'profileSlug is required', 'Search results must include a profile slug.');
     const at = this.clock().toISOString();
-    const existing = this.raw().people.find((p) => p.profileSlug === slug);
-    if (existing) {
-      existing.name = input.name || existing.name;
-      existing.headline = input.headline ?? existing.headline;
-      existing.company = input.company || existing.company;
-      existing.profileUrl = input.profileUrl || existing.profileUrl;
-      existing.degree = input.degree ?? existing.degree;
-      // A 1st-degree search result IS a connection. Deriving it here keeps
-      // `prepare_connection_request` from offering to connect someone who already is.
-      if (input.degree === 1 && existing.relationship === 'none') existing.relationship = 'connected';
-      if (input.location !== undefined) existing.location = input.location;
-      if (opts.mutualConnections !== undefined) existing.mutualConnections = opts.mutualConnections;
-      existing.lastSeenAt = at;
-      this.persist();
-      return existing;
-    }
-    const person: Person = {
-      id: `per_${randomUUID()}`,
-      profileSlug: slug,
-      name: input.name,
-      headline: input.headline ?? '',
-      company: input.company,
-      profileUrl: input.profileUrl,
-      degree: input.degree ?? null,
-      relationship: (input.degree ?? null) === 1 ? 'connected' : 'none',
-      discoveredAt: at,
-      lastSeenAt: at,
-      ...(input.location !== undefined ? { location: input.location } : {}),
-      ...(opts.mutualConnections !== undefined ? { mutualConnections: opts.mutualConnections } : {}),
-    };
-    this.raw().people.push(person);
-    this.persist();
-    return person;
+    return this.update((doc) => {
+      const existing = doc.people.find((p) => p.profileSlug === slug);
+      if (existing) {
+        existing.name = input.name || existing.name;
+        existing.headline = input.headline ?? existing.headline;
+        existing.company = input.company || existing.company;
+        existing.profileUrl = input.profileUrl || existing.profileUrl;
+        existing.degree = input.degree ?? existing.degree;
+        // A 1st-degree search result IS a connection. Deriving it here keeps
+        // `prepare_connection_request` from offering to connect someone who already is.
+        if (input.degree === 1 && existing.relationship === 'none') existing.relationship = 'connected';
+        if (input.location !== undefined) existing.location = input.location;
+        if (opts.mutualConnections !== undefined) existing.mutualConnections = opts.mutualConnections;
+        existing.lastSeenAt = at;
+        return existing;
+      }
+      const person: Person = {
+        id: `per_${randomUUID()}`,
+        profileSlug: slug,
+        name: input.name,
+        headline: input.headline ?? '',
+        company: input.company,
+        profileUrl: input.profileUrl,
+        degree: input.degree ?? null,
+        relationship: (input.degree ?? null) === 1 ? 'connected' : 'none',
+        discoveredAt: at,
+        lastSeenAt: at,
+        ...(input.location !== undefined ? { location: input.location } : {}),
+        ...(opts.mutualConnections !== undefined ? { mutualConnections: opts.mutualConnections } : {}),
+      };
+      doc.people.push(person);
+      return person;
+    });
   }
 
   getPerson(id: string): Person {
@@ -249,18 +252,20 @@ export class Store {
   }
 
   setPersonRelationship(personId: string, relationship: Relationship, degree?: Degree): Person {
-    const person = this.getPerson(personId);
-    person.relationship = relationship;
-    if (degree !== undefined) person.degree = degree;
-    this.persist();
-    return person;
+    return this.update(() => {
+      const person = this.getPerson(personId);
+      person.relationship = relationship;
+      if (degree !== undefined) person.degree = degree;
+      return person;
+    });
   }
 
   setPersonNote(personId: string, note: string): Person {
-    const person = this.getPerson(personId);
-    person.notes = note;
-    this.persist();
-    return person;
+    return this.update(() => {
+      const person = this.getPerson(personId);
+      person.notes = note;
+      return person;
+    });
   }
 
   upsertJob(input: RawJob): { job: Job; created: boolean } {
@@ -269,37 +274,37 @@ export class Store {
       throw new AppError('INVALID_INPUT', 'postingId is required', 'Job results must include a LinkedIn posting id.');
     }
     const at = this.clock().toISOString();
-    const existing = this.raw().jobs.find((job) => job.postingId === postingId);
-    if (existing) {
-      // Refresh the posting facts; the user's own status, note, and first sighting survive.
-      existing.title = input.title || existing.title;
-      existing.company = input.company || existing.company;
-      existing.location = input.location || existing.location;
-      existing.workplaceType = input.workplaceType;
-      existing.url = input.url || existing.url;
-      existing.postedText = input.postedText || existing.postedText;
-      existing.postedAt = input.postedAt ?? existing.postedAt;
-      existing.lastSeenAt = at;
-      this.persist();
-      return { job: existing, created: false };
-    }
-    const job: Job = {
-      id: `job_${randomUUID()}`,
-      postingId,
-      title: input.title,
-      company: input.company,
-      location: input.location,
-      workplaceType: input.workplaceType,
-      url: input.url,
-      postedText: input.postedText,
-      postedAt: input.postedAt,
-      status: 'new',
-      firstSeenAt: at,
-      lastSeenAt: at,
-    };
-    this.raw().jobs.push(job);
-    this.persist();
-    return { job, created: true };
+    return this.update((doc) => {
+      const existing = doc.jobs.find((job) => job.postingId === postingId);
+      if (existing) {
+        // Refresh the posting facts; the user's own status, note, and first sighting survive.
+        existing.title = input.title || existing.title;
+        existing.company = input.company || existing.company;
+        existing.location = input.location || existing.location;
+        existing.workplaceType = input.workplaceType;
+        existing.url = input.url || existing.url;
+        existing.postedText = input.postedText || existing.postedText;
+        existing.postedAt = input.postedAt ?? existing.postedAt;
+        existing.lastSeenAt = at;
+        return { job: existing, created: false };
+      }
+      const job: Job = {
+        id: `job_${randomUUID()}`,
+        postingId,
+        title: input.title,
+        company: input.company,
+        location: input.location,
+        workplaceType: input.workplaceType,
+        url: input.url,
+        postedText: input.postedText,
+        postedAt: input.postedAt,
+        status: 'new',
+        firstSeenAt: at,
+        lastSeenAt: at,
+      };
+      doc.jobs.push(job);
+      return { job, created: true };
+    });
   }
 
   getJob(id: string): Job {
@@ -332,32 +337,33 @@ export class Store {
   }
 
   setJobStatus(id: string, status: JobStatus, note?: string): Job {
-    const job = this.getJob(id);
-    job.status = status;
-    if (note !== undefined) job.notes = note;
-    this.persist();
-    return job;
+    return this.update(() => {
+      const job = this.getJob(id);
+      job.status = status;
+      if (note !== undefined) job.notes = note;
+      return job;
+    });
   }
 
   upsertTarget(campaignId: string, personId: string, score: number, scoreBreakdown: ScoreBreakdown): Target {
-    this.getCampaign(campaignId);
-    this.getPerson(personId);
-    const existing = this.getTarget(campaignId, personId);
-    if (existing) {
-      existing.score = score;
-      existing.scoreBreakdown = scoreBreakdown;
-      existing.updatedAt = this.clock().toISOString();
-      this.persist();
-      return existing;
-    }
-    const target: Target = {
-      campaignId, personId, score, scoreBreakdown,
-      status: 'new',
-      updatedAt: this.clock().toISOString(),
-    };
-    this.raw().targets.push(target);
-    this.persist();
-    return target;
+    return this.update(() => {
+      this.getCampaign(campaignId);
+      this.getPerson(personId);
+      const existing = this.getTarget(campaignId, personId);
+      if (existing) {
+        existing.score = score;
+        existing.scoreBreakdown = scoreBreakdown;
+        existing.updatedAt = this.clock().toISOString();
+        return existing;
+      }
+      const target: Target = {
+        campaignId, personId, score, scoreBreakdown,
+        status: 'new',
+        updatedAt: this.clock().toISOString(),
+      };
+      this.raw().targets.push(target);
+      return target;
+    });
   }
 
   getTarget(campaignId: string, personId: string): Target | undefined {
@@ -378,15 +384,16 @@ export class Store {
   }
 
   updateTargetStatus(campaignId: string, personId: string, status: TargetStatus, variant?: string): Target {
-    const target = this.getTarget(campaignId, personId);
-    if (!target) {
-      throw new AppError('NOT_FOUND', `No target for person ${personId} in campaign ${campaignId}`, 'Run search_people for this campaign first.');
-    }
-    target.status = status;
-    if (variant !== undefined) target.variant = variant;
-    target.updatedAt = this.clock().toISOString();
-    this.persist();
-    return target;
+    return this.update(() => {
+      const target = this.getTarget(campaignId, personId);
+      if (!target) {
+        throw new AppError('NOT_FOUND', `No target for person ${personId} in campaign ${campaignId}`, 'Run search_people for this campaign first.');
+      }
+      target.status = status;
+      if (variant !== undefined) target.variant = variant;
+      target.updatedAt = this.clock().toISOString();
+      return target;
+    });
   }
 
   listVariants(): Variant[] {
@@ -397,13 +404,14 @@ export class Store {
     const name = input.name?.trim();
     if (!name) throw new AppError('INVALID_INPUT', 'variant name is required', 'Give the variant a short label.');
     if (input.id !== undefined) {
-      const existing = this.raw().variants.find((v) => v.id === input.id);
-      if (!existing) throw new AppError('NOT_FOUND', `No variant with id ${input.id}`, 'Call list_variants for valid ids.');
-      existing.name = name;
-      existing.stage = input.stage;
-      existing.template = input.template ?? '';
-      this.persist();
-      return existing;
+      return this.update((doc) => {
+        const existing = doc.variants.find((v) => v.id === input.id);
+        if (!existing) throw new AppError('NOT_FOUND', `No variant with id ${input.id}`, 'Call list_variants for valid ids.');
+        existing.name = name;
+        existing.stage = input.stage;
+        existing.template = input.template ?? '';
+        return existing;
+      });
     }
     const variant: Variant = {
       id: `var_${randomUUID()}`,
@@ -411,9 +419,10 @@ export class Store {
       stage: input.stage,
       template: input.template ?? '',
     };
-    this.raw().variants.push(variant);
-    this.persist();
-    return variant;
+    return this.update((doc) => {
+      doc.variants.push(variant);
+      return variant;
+    });
   }
 
   getSettings(): Settings {
@@ -421,29 +430,30 @@ export class Store {
   }
 
   updateSettings(patch: Partial<Settings>): Settings {
-    const next: Settings = { ...this.raw().settings };
-    for (const key of NUMERIC_SETTING_KEYS) {
-      const value = patch[key];
-      if (value === undefined) continue;
-      if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
-        throw new AppError('INVALID_INPUT', `${key} must be a non-negative number`, 'Pass a number of 0 or greater.');
+    return this.update((doc) => {
+      const next: Settings = { ...doc.settings };
+      for (const key of NUMERIC_SETTING_KEYS) {
+        const value = patch[key];
+        if (value === undefined) continue;
+        if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+          throw new AppError('INVALID_INPUT', `${key} must be a non-negative number`, 'Pass a number of 0 or greater.');
+        }
+        if (MIN_ONE_SETTING_KEYS.has(key) && value < 1) {
+          throw new AppError('INVALID_INPUT', `${key} must be at least 1`, 'Pass a number of 1 or greater.');
+        }
+        next[key] = value;
       }
-      if (MIN_ONE_SETTING_KEYS.has(key) && value < 1) {
-        throw new AppError('INVALID_INPUT', `${key} must be at least 1`, 'Pass a number of 1 or greater.');
+      if (next.minDelayMs > next.maxDelayMs) {
+        throw new AppError(
+          'INVALID_INPUT',
+          'minDelayMs must not exceed maxDelayMs',
+          'Keep the minimum delay at or below the maximum.',
+          { minDelayMs: next.minDelayMs, maxDelayMs: next.maxDelayMs },
+        );
       }
-      next[key] = value;
-    }
-    if (next.minDelayMs > next.maxDelayMs) {
-      throw new AppError(
-        'INVALID_INPUT',
-        'minDelayMs must not exceed maxDelayMs',
-        'Keep the minimum delay at or below the maximum.',
-        { minDelayMs: next.minDelayMs, maxDelayMs: next.maxDelayMs },
-      );
-    }
-    this.raw().settings = next;
-    this.persist();
-    return { ...next };
+      doc.settings = next;
+      return { ...next };
+    });
   }
 
   appendInteraction(input: AppendInteractionInput): Interaction {
@@ -459,9 +469,10 @@ export class Store {
       ...(input.approvalId !== undefined ? { approvalId: input.approvalId } : {}),
       ...(input.error !== undefined ? { error: input.error } : {}),
     };
-    this.raw().interactions.push(interaction);
-    this.persist();
-    return interaction;
+    return this.update((doc) => {
+      doc.interactions.push(interaction);
+      return interaction;
+    });
   }
 
   listInteractions(filter: ListInteractionsFilter = {}): Interaction[] {
@@ -490,25 +501,25 @@ export class Store {
 
   upsertMedia(input: { kind: MediaKind; key: string; file: string; source: MediaSource }): MediaRecord {
     const at = this.clock().toISOString();
-    const existing = this.raw().media.find((record) => record.kind === input.kind && record.key === input.key);
-    if (existing) {
-      existing.file = input.file;
-      existing.source = input.source;
-      existing.capturedAt = at;
-      this.persist();
-      return existing;
-    }
-    const record: MediaRecord = {
-      id: `med_${randomUUID()}`,
-      kind: input.kind,
-      key: input.key,
-      file: input.file,
-      capturedAt: at,
-      source: input.source,
-    };
-    this.raw().media.push(record);
-    this.persist();
-    return record;
+    return this.update((doc) => {
+      const existing = doc.media.find((record) => record.kind === input.kind && record.key === input.key);
+      if (existing) {
+        existing.file = input.file;
+        existing.source = input.source;
+        existing.capturedAt = at;
+        return existing;
+      }
+      const record: MediaRecord = {
+        id: `med_${randomUUID()}`,
+        kind: input.kind,
+        key: input.key,
+        file: input.file,
+        capturedAt: at,
+        source: input.source,
+      };
+      doc.media.push(record);
+      return record;
+    });
   }
 
   countInteractions(type: InteractionType, since: Date): number {
