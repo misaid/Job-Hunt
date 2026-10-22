@@ -40,6 +40,10 @@ export const SELECTORS = {
   conversationBubble: '.msg-overlay-conversation-bubble:not(.msg-overlay-conversation-bubble--is-minimized)',
   /** The header control that dismisses a whole conversation, not just the draft. */
   closeConversationButton: /close your .*conversation/i,
+  /** A delivered message body. Drafts live in the editor, never here. */
+  sentMessageBody: '.msg-s-event-listitem__body',
+  /** Recipient pills inside a brand-new compose (the header only says "New message"). */
+  composeRecipients: '.msg-connections-typeahead__added-recipients button.artdeco-pill',
   dialog: 'div[role="dialog"]',
   toast: '[role="alert"], .artdeco-toast-item',
 } as const;

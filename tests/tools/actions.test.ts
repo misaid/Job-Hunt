@@ -22,7 +22,7 @@ beforeEach(() => {
     browser: {
       ensure: async () => ({ valid: true }),
       sendInvite: async (slug: string, note?: string) => { sent.push(`invite:${slug}:${note ?? ''}`); return { status: 'sent' }; },
-      sendMessage: async (slug: string, text: string) => { sent.push(`message:${slug}:${text}`); return { status: 'sent' }; },
+      sendMessage: async (slug: string, text: string, recipientName: string) => { sent.push(`message:${slug}:${recipientName}:${text}`); return { status: 'sent' }; },
     } as never,
     config: { dataDir: dir } as never,
     now: () => new Date('2026-10-19T12:00:00Z'),
@@ -126,6 +126,18 @@ describe('message tools', () => {
 
   it('rejects an approval id that was never issued', async () => {
     await expect(sendMessage(deps, { approvalId: 'apr_nope' })).rejects.toThrow(/No approval/);
+  });
+
+  it('treats a wrong-recipient guard as known not sent', async () => {
+    const { campaign, person } = seedPerson('connected');
+    const prepared = await prepareMessage(deps, { personId: person.id, campaignId: campaign.id, text: 'Hello there' });
+    (deps.browser as unknown as { sendMessage: () => Promise<never> }).sendMessage = async () => {
+      throw new AppError('WRONG_RECIPIENT', 'the open conversation is with someone else', 'Nothing was sent.');
+    };
+    await expect(sendMessage(deps, { approvalId: prepared.approvalId })).rejects.toMatchObject({ code: 'WRONG_RECIPIENT' });
+    expect(deps.store.getTarget(campaign.id, person.id)?.status).toBe('new');
+    expect(deps.store.listInteractions({ personId: person.id, type: 'message_sent' })).toHaveLength(0);
+    expect(readActionLog(actionLogPath(deps.config))).toEqual([]);
   });
 
   it('records an unconfirmed attempt when the adapter throws after the approval is consumed', async () => {

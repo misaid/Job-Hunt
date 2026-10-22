@@ -181,29 +181,66 @@ function fakeInviteSession(slug: string, opts: { noteAvailable?: boolean; confir
 
 /**
  * Models the failure that sent two different messages into one thread: LinkedIn
- * keeps a conversation overlay mounted after a send, and the profile's Message
- * action does not reliably switch away from it. So the composer that is open is
- * whatever conversation was open before, and the recipient is decided by that —
- * not by the profile we navigated to.
+ * briefly restores the previous conversation after the profile's Message action
+ * is clicked, so the first editor on screen belongs to the previous recipient.
  *
- * `delivered` records the conversation each send actually landed in.
+ * `delivered` records the conversation each send actually landed in. Until the
+ * adapter verifies the bubble header, a send lands in `leftover`.
  */
 function fakeMessagingSession(opts: {
   slug: string;
   /** Slug of a conversation left open from an earlier send. */
   leftover?: string;
   overlayClosable?: boolean;
+  /** Simulate LinkedIn restoring the leftover thread after the Message click. */
+  staleOnMessageClick?: boolean;
+  /** Polls before the stale thread switches to the target; omit to never switch. */
+  switchAfterPolls?: number;
   /** What the page URL resolves to, when it differs from the requested slug. */
   landingSlug?: string;
   confirm?: boolean;
+  noComposer?: boolean;
+  /** Model a first-time message: header says "New message", recipient is a pill. */
+  newCompose?: boolean;
 }) {
   const overlayClosable = opts.overlayClosable ?? true;
   const confirm = opts.confirm ?? true;
+  const names: Record<string, string> = {
+    'parinay-kapoor': 'Parinay Kapoor',
+    abdxl: 'Abdul Rahman',
+    'dana-reed': 'Dana Reed',
+    kaevon: 'Kaevon Khoozani',
+    kellyredinger: 'Kelly Redinger',
+    nimi: 'Nimi Akinroye',
+  };
+  const displayName = (slug: string) => names[slug] ?? slug;
   const delivered: Array<{ to: string | null; text: string }> = [];
   const events: string[] = [];
+  const bubbleRoles: string[] = [];
+  const pageRoles: string[] = [];
   let open: string | null = opts.leftover ?? null;
+  let pollsUntilSwitch: number | null = null;
   let draft = '';
   let sentText = '';
+
+  const headerText = (slug: string) => (opts.newCompose
+    ? 'New message\nMinimize your conversation\nClose your draft conversation'
+    : `Status is online\n${displayName(slug)}\nActive now`
+      + `\nOpen the options list in your conversation with ${displayName(slug)} and Mohamed Said`
+      + `\nMinimize your conversation with ${displayName(slug)}\nClose your conversation with ${displayName(slug)} and Mohamed Said`);
+
+  const recipientPill = {
+    allInnerTexts: async () => (opts.newCompose && open ? [displayName(open)] : []),
+  };
+
+  const headerLocator = (pattern?: RegExp) => {
+    const self = {
+      _pattern: pattern,
+      first: () => self,
+      innerText: async () => (open ? headerText(open) : ''),
+    };
+    return self;
+  };
 
   const closeButton = {
     first: () => closeButton,
@@ -214,55 +251,90 @@ function fakeMessagingSession(opts: {
     },
   };
 
-  const overlayLocator = {
-    first: () => overlayLocator,
-    filter: () => overlayLocator,
-    nth: () => overlayLocator,
-    getByRole: () => closeButton,
-    count: async () => (open ? 1 : 0),
-    isVisible: async () => open !== null,
-  };
-
   const editor = {
     first: () => editor,
     count: async () => (open ? 1 : 0),
     waitFor: async () => { if (!open) throw new Error('no composer'); },
-    fill: async (value: string) => { draft = value; },
+    fill: async (value: string) => { draft = value; events.push(`fill:${open ?? 'none'}`); },
   };
 
   const sendButton = {
     first: () => sendButton,
     click: async () => {
       delivered.push({ to: open, text: draft });
-      events.push('send');
+      events.push(`send:${open ?? 'none'}`);
       sentText = draft;
       draft = '';
     },
   };
 
-  const confirmation = {
-    first: () => confirmation,
-    waitFor: async () => {
+  const sentBodies = {
+    first: () => sentBodies,
+    filter: () => sentBodies,
+    waitFor: async (o: { timeout?: number } = {}) => {
       if (!confirm || sentText === '') throw new Error('timeout');
     },
   };
 
-  const composerFrame = {
-    locator: () => editor,
-    getByRole: (role: string) => (role === 'button' ? sendButton : confirmation),
-    getByText: () => confirmation,
+  const bubble = (pattern?: RegExp) => {
+    const matches = () => open !== null && (pattern === undefined || pattern.test(displayName(open)));
+    const self = {
+      locator: (selector: string) => {
+        if (selector.includes('header')) return headerLocator();
+        if (selector.includes('artdeco-pill')) return recipientPill;
+        if (selector.includes('contenteditable') || selector.includes('textbox')) return editor;
+        if (selector.includes('msg-s-event-listitem__body')) return sentBodies;
+        return sentBodies;
+      },
+      getByRole: (role: string, o: { name?: RegExp } = {}) => {
+        bubbleRoles.push(role);
+        if (o.name && o.name.test('Close your conversation with Test')) return closeButton;
+        if (o.name && o.name.test('Send')) return sendButton;
+        return sentBodies;
+      },
+      getByText: () => sentBodies,
+      innerText: async () => (open ? headerText(open) : ''),
+      count: async () => (matches() ? 1 : 0),
+      isVisible: async () => matches(),
+    };
+    return self;
   };
+
+  const bubbles = (pattern?: RegExp) => {
+    const matches = () => open !== null && (pattern === undefined || pattern.test(displayName(open)));
+    const self = {
+      count: async () => (matches() ? 1 : 0),
+      first: () => bubble(pattern),
+      nth: () => bubble(pattern),
+      filter: (o: { has?: { _pattern?: RegExp } } = {}) => bubbles(o.has?._pattern ?? pattern),
+      isVisible: async () => matches(),
+    };
+    return self;
+  };
+
   const mainFrame = {
-    locator: () => ({ count: async () => 0, first: () => mainFrame, waitFor: async () => { throw new Error('timeout'); } }),
-    getByRole: () => confirmation,
-    getByText: () => confirmation,
+    locator: (selector: string, o: { hasText?: RegExp } = {}) => {
+      if (selector.includes('msg-overlay')) return bubbles();
+      if (selector.includes('header')) return headerLocator(o.hasText);
+      return bubbles();
+    },
+    getByRole: () => bubble(),
+    getByText: () => sentBodies,
   };
 
   const page = {
     goto: async (url: string) => { events.push(`goto:${url}`); return null; },
     url: () => `https://www.linkedin.com/in/${opts.landingSlug ?? opts.slug}/`,
     content: async () => `<html data-open="${open ?? 'none'}"></html>`,
-    waitForTimeout: async () => undefined,
+    waitForTimeout: async () => {
+      if (pollsUntilSwitch !== null) {
+        pollsUntilSwitch -= 1;
+        if (pollsUntilSwitch <= 0) {
+          open = opts.slug;
+          pollsUntilSwitch = null;
+        }
+      }
+    },
     keyboard: {
       press: async (key: string) => {
         // Real LinkedIn does not reliably close an open bubble on Escape, which
@@ -270,23 +342,34 @@ function fakeMessagingSession(opts: {
         if (key === 'Escape') events.push('escape');
       },
     },
-    locator: (selector: string) => (selector.includes('msg-overlay') ? overlayLocator : overlayLocator),
+    locator: (selector: string, o: { hasText?: RegExp } = {}) => {
+      if (selector.includes('msg-overlay')) return bubbles();
+      if (selector === 'header') return headerLocator(o.hasText);
+      return bubbles();
+    },
     getByRole: (role: string, o: { name?: RegExp } = {}) => {
+      pageRoles.push(role);
       if (role === 'link' && o.name && o.name.test('Message')) {
         return {
           first: () => ({
             click: async () => {
               events.push('message-click');
-              // The bug: an already-open conversation survives the click.
-              if (open === null) open = opts.slug;
+              if (opts.noComposer) {
+                open = null;
+              } else if (opts.staleOnMessageClick && opts.leftover) {
+                open = opts.leftover;
+                pollsUntilSwitch = opts.switchAfterPolls ?? Infinity;
+              } else {
+                open = opts.slug;
+              }
             },
           }),
         };
       }
-      return confirmation;
+      return sentBodies;
     },
-    getByText: () => confirmation,
-    frames: () => (open ? [mainFrame, composerFrame] : [mainFrame]),
+    getByText: () => sentBodies,
+    frames: () => [mainFrame],
     mainFrame: () => mainFrame,
     screenshot: async () => undefined,
   };
@@ -296,23 +379,73 @@ function fakeMessagingSession(opts: {
     page,
     close: async () => undefined,
   } as unknown as SessionHandle;
-  return { handle, delivered, events };
+  return { handle, delivered, events, bubbleRoles, pageRoles };
 }
 
 describe('PlaywrightBrowser message targeting', () => {
   it('sends to the profile it opened, not a conversation left open by the previous send', async () => {
     const { handle, delivered, events } = fakeMessagingSession({ slug: 'parinay-kapoor', leftover: 'abdxl' });
     const browser = new PlaywrightBrowser(handle, tempDir());
-    await browser.sendMessage('parinay-kapoor', 'Hey Parinay');
+    await browser.sendMessage('parinay-kapoor', 'Hey Parinay', 'Parinay Kapoor');
     expect(events).toContain('close-click');
     expect(events).not.toContain('escape');
     expect(delivered).toEqual([{ to: 'parinay-kapoor', text: 'Hey Parinay' }]);
   });
 
+  it('refuses to type when the Message action leaves the previous thread open', async () => {
+    const { handle, delivered, events } = fakeMessagingSession({
+      slug: 'parinay-kapoor',
+      leftover: 'abdxl',
+      staleOnMessageClick: true,
+    });
+    const browser = new PlaywrightBrowser(handle, tempDir());
+    await expect(browser.sendMessage('parinay-kapoor', 'Hey Parinay', 'Parinay Kapoor'))
+      .rejects.toMatchObject({ code: 'WRONG_RECIPIENT' });
+    expect(events).toContain('message-click');
+    expect(events.some((event) => event.startsWith('fill:'))).toBe(false);
+    expect(delivered).toEqual([]);
+  });
+
+  it('waits out a stale thread, then sends to the intended recipient', async () => {
+    const { handle, delivered, events } = fakeMessagingSession({
+      slug: 'parinay-kapoor',
+      leftover: 'abdxl',
+      staleOnMessageClick: true,
+      switchAfterPolls: 2,
+    });
+    const browser = new PlaywrightBrowser(handle, tempDir());
+    await expect(browser.sendMessage('parinay-kapoor', 'Hey Parinay', 'Parinay Kapoor'))
+      .resolves.toMatchObject({ status: 'sent' });
+    expect(events).toContain('fill:parinay-kapoor');
+    expect(delivered).toEqual([{ to: 'parinay-kapoor', text: 'Hey Parinay' }]);
+  });
+
+  it('sends a first-time message when only the compose recipient pill names the person', async () => {
+    const { handle, delivered } = fakeMessagingSession({ slug: 'nimi', newCompose: true });
+    const browser = new PlaywrightBrowser(handle, tempDir());
+    await expect(browser.sendMessage('nimi', 'Hello Nimi', 'Nimi Akinroye'))
+      .resolves.toMatchObject({ status: 'sent' });
+    expect(delivered).toEqual([{ to: 'nimi', text: 'Hello Nimi' }]);
+  });
+
+  it('refuses a first-time compose whose recipient pill names someone else', async () => {
+    const { handle, delivered, events } = fakeMessagingSession({
+      slug: 'nimi',
+      leftover: 'abdxl',
+      staleOnMessageClick: true,
+      newCompose: true,
+    });
+    const browser = new PlaywrightBrowser(handle, tempDir());
+    await expect(browser.sendMessage('nimi', 'Hello Nimi', 'Nimi Akinroye'))
+      .rejects.toMatchObject({ code: 'WRONG_RECIPIENT' });
+    expect(events.some((event) => event.startsWith('fill:'))).toBe(false);
+    expect(delivered).toEqual([]);
+  });
+
   it('refuses to send, and clicks nothing, when the old conversation will not close', async () => {
     const { handle, delivered, events } = fakeMessagingSession({ slug: 'parinay-kapoor', leftover: 'abdxl', overlayClosable: false });
     const browser = new PlaywrightBrowser(handle, tempDir());
-    await expect(browser.sendMessage('parinay-kapoor', 'Hey Parinay')).rejects.toMatchObject({ code: 'STALE_THREAD' });
+    await expect(browser.sendMessage('parinay-kapoor', 'Hey Parinay', 'Parinay Kapoor')).rejects.toMatchObject({ code: 'STALE_THREAD' });
     expect(events).toContain('close-click');
     expect(events).not.toContain('message-click');
     expect(delivered).toEqual([]);
@@ -321,7 +454,7 @@ describe('PlaywrightBrowser message targeting', () => {
   it('refuses to send when LinkedIn lands on a different profile', async () => {
     const { handle, delivered } = fakeMessagingSession({ slug: 'parinay-kapoor', landingSlug: 'abdxl' });
     const browser = new PlaywrightBrowser(handle, tempDir());
-    await expect(browser.sendMessage('parinay-kapoor', 'Hey Parinay')).rejects.toMatchObject({ code: 'WRONG_PROFILE' });
+    await expect(browser.sendMessage('parinay-kapoor', 'Hey Parinay', 'Parinay Kapoor')).rejects.toMatchObject({ code: 'WRONG_PROFILE' });
     expect(delivered).toEqual([]);
   });
 
@@ -329,7 +462,7 @@ describe('PlaywrightBrowser message targeting', () => {
     const dir = tempDir();
     const { handle } = fakeMessagingSession({ slug: 'dana-reed' });
     const browser = new PlaywrightBrowser(handle, dir);
-    await browser.sendMessage('dana-reed', 'Hello');
+    await browser.sendMessage('dana-reed', 'Hello', 'Dana Reed');
     expect(fs.readdirSync(dir).filter((name) => name.endsWith('-message-sent'))).toHaveLength(1);
   });
 });
@@ -388,23 +521,23 @@ describe('PlaywrightBrowser writes', () => {
   });
 
   it('raises a typed failure instead of ambiguous when the composer never opens', async () => {
-    const { handle } = fakeSession('no-composer');
+    const { handle } = fakeMessagingSession({ slug: 'dana-reed', noComposer: true });
     const browser = new PlaywrightBrowser(handle, tempDir());
-    await expect(browser.sendMessage('dana-reed', 'Hello')).rejects.toMatchObject({ code: 'SELECTOR_FAILED' });
+    await expect(browser.sendMessage('dana-reed', 'Hello', 'Dana Reed')).rejects.toMatchObject({ code: 'WRONG_RECIPIENT' });
   });
 
-  it('clicks the Message LINK (not a button) and sends from the composer frame', async () => {
-    const { handle, pageRoles, frameRoles } = fakeSession('send');
+  it('clicks the Message LINK and sends from the verified conversation bubble', async () => {
+    const { handle, pageRoles, bubbleRoles } = fakeMessagingSession({ slug: 'dana-reed' });
     const browser = new PlaywrightBrowser(handle, tempDir());
-    await expect(browser.sendMessage('dana-reed', 'Hello')).resolves.toMatchObject({ status: 'sent' });
+    await expect(browser.sendMessage('dana-reed', 'Hello', 'Dana Reed')).resolves.toMatchObject({ status: 'sent' });
     expect(pageRoles).toContain('link');
     expect(pageRoles).not.toContain('button');
-    expect(frameRoles).toContain('button');
+    expect(bubbleRoles).toContain('button');
   });
 
   it('reports ambiguous when the message send is not confirmed', async () => {
-    const { handle } = fakeSession('no-confirmation');
+    const { handle } = fakeMessagingSession({ slug: 'dana-reed', confirm: false });
     const browser = new PlaywrightBrowser(handle, tempDir());
-    await expect(browser.sendMessage('dana-reed', 'Hello')).resolves.toMatchObject({ status: 'ambiguous' });
+    await expect(browser.sendMessage('dana-reed', 'Hello', 'Dana Reed')).resolves.toMatchObject({ status: 'ambiguous' });
   });
 });

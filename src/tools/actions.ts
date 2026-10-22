@@ -19,8 +19,8 @@ function isKnownNotSent(err: unknown): boolean {
   if (err.code === 'SESSION_EXPIRED') return true;
   // The adapter raised these before any click landed: nothing was sent.
   if (err.code === 'NOTE_UNAVAILABLE' || err.code === 'INVITE_UNAVAILABLE') return true;
-  // Both message guards fire before the composer is filled or Send is clicked.
-  if (err.code === 'WRONG_PROFILE' || err.code === 'STALE_THREAD') return true;
+  // The message guards fire before the composer is filled or Send is clicked.
+  if (err.code === 'WRONG_PROFILE' || err.code === 'WRONG_RECIPIENT' || err.code === 'STALE_THREAD') return true;
   const step = err.details.step;
   return err.code === 'SELECTOR_FAILED' && typeof step === 'string' && step.endsWith('-precheck');
 }
@@ -207,7 +207,7 @@ export async function sendMessage(deps: Deps, input: { approvalId: string }) {
     .find((interaction) => interaction.approvalId === approval.id);
   let outcome;
   try {
-    outcome = await deps.browser.sendMessage(approval.payload.profileSlug, approval.payload.text);
+    outcome = await deps.browser.sendMessage(approval.payload.profileSlug, approval.payload.text, person.name);
   } catch (err) {
     if (isKnownNotSent(err)) throw err;
     recordUnconfirmedWrite(deps, { tool: 'send_message', interaction: 'message_sent', person, approval, err, text: approval.payload.text, ...(approval.payload.campaignId ? { campaignId: approval.payload.campaignId } : {}) });
