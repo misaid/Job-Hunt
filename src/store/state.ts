@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DEFAULT_SETTINGS } from '../config.js';
@@ -32,17 +33,105 @@ export function defaultState(): StateDoc {
   };
 }
 
+/** A lock older than this, held by a pid that no longer exists, is broken. */
+const LOCK_STALE_MS = 5_000;
+/** How long a writer waits for another process to finish its mutation. */
+const LOCK_WAIT_MS = 10_000;
+const LOCK_RETRY_MS = 10;
+
+/** Synchronous sleep: the store API is synchronous, and mutations are short. */
+function sleepSync(ms: number): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+function processAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+
+/**
+ * The JSON document behind the store.
+ *
+ * Several MCP server processes can point at the same file (a desktop client
+ * restarting a session, a terminal client, a leftover process). Writing a whole
+ * cached document back is therefore a lost-update hazard: a process that loaded
+ * state before another process accepted a connection would erase that
+ * acceptance on its next invite. `update` serialises read-modify-write with a
+ * sibling lock file and always starts from the file on disk.
+ */
 export class StateFile {
   private cached: StateDoc | null = null;
+  private stamp: string | null = null;
+  private loaded = false;
+  private inMutation = false;
 
   constructor(private readonly filePath: string) {}
 
   doc(): StateDoc {
-    if (this.cached) return this.cached;
-    if (!fs.existsSync(this.filePath)) {
-      this.cached = defaultState();
-      return this.cached;
+    if (this.inMutation && this.cached) return this.cached;
+
+    const stamp = this.stampNow();
+    if (!this.loaded || stamp !== this.stamp) {
+      this.cached = this.read();
+      this.stamp = stamp;
+      this.loaded = true;
     }
+    return this.cached as StateDoc;
+  }
+
+  /**
+   * Run a mutation against a freshly loaded document while holding the lock,
+   * then persist atomically. The callback may read through `doc()` as usual.
+   */
+  update<T>(fn: (doc: StateDoc) => T): T {
+    if (this.inMutation && this.cached) return fn(this.cached);
+
+    fs.mkdirSync(path.dirname(this.filePath), { recursive: true, mode: 0o700 });
+    const release = this.acquireLock();
+    try {
+      this.cached = this.read();
+      this.stamp = this.stampNow();
+      this.loaded = true;
+      this.inMutation = true;
+      try {
+        const result = fn(this.cached);
+        this.write(this.cached);
+        this.stamp = this.stampNow();
+        return result;
+      } catch (err) {
+        // The on-disk document is still the truth; discard the partial mutation.
+        this.loaded = false;
+        throw err;
+      } finally {
+        this.inMutation = false;
+      }
+    } finally {
+      release();
+    }
+  }
+
+  /** Persist the current document. Used by tests and by update's write path. */
+  persist(): void {
+    const doc = this.inMutation && this.cached ? this.cached : this.doc();
+    this.write(doc);
+    this.stamp = this.stampNow();
+    this.loaded = true;
+  }
+
+  private write(doc: StateDoc): void {
+    fs.mkdirSync(path.dirname(this.filePath), { recursive: true, mode: 0o700 });
+    const tmp = `${this.filePath}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(doc, null, 2), { mode: 0o600 });
+    fs.chmodSync(tmp, 0o600);
+    fs.renameSync(tmp, this.filePath);
+  }
+
+  private read(): StateDoc {
+    if (!fs.existsSync(this.filePath)) return defaultState();
     const raw = fs.readFileSync(this.filePath, 'utf8');
     let parsed: Partial<StateDoc>;
     try {
@@ -57,7 +146,7 @@ export class StateFile {
       );
     }
     const base = defaultState();
-    this.cached = {
+    return {
       ...base,
       ...parsed,
       campaigns: parsed.campaigns ?? [],
@@ -70,16 +159,66 @@ export class StateFile {
       media: parsed.media ?? [],
       settings: { ...base.settings, ...(parsed.settings ?? {}) },
     };
-    return this.cached;
   }
 
-  persist(): void {
-    const target = this.doc();
-    const dir = path.dirname(this.filePath);
-    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-    const tmp = `${this.filePath}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(target, null, 2), { mode: 0o600 });
-    fs.chmodSync(tmp, 0o600);
-    fs.renameSync(tmp, this.filePath);
+  private stampNow(): string | null {
+    try {
+      const stat = fs.statSync(this.filePath);
+      return `${stat.mtimeMs}:${stat.size}`;
+    } catch {
+      return null;
+    }
+  }
+
+  private get lockPath(): string {
+    return `${this.filePath}.lock`;
+  }
+
+  private acquireLock(): () => void {
+    const token = randomUUID();
+    const deadline = Date.now() + LOCK_WAIT_MS;
+    for (;;) {
+      try {
+        const fd = fs.openSync(this.lockPath, 'wx', 0o600);
+        fs.writeFileSync(fd, `${process.pid} ${token}`);
+        fs.closeSync(fd);
+        return () => this.releaseLock(token);
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
+        if (this.breakDeadLock()) continue;
+        if (Date.now() >= deadline) {
+          throw new AppError(
+            'STATE_BUSY',
+            `Another process is still writing ${this.filePath}.`,
+            'Close duplicate linkedin-mcp servers (or wait a moment) and retry. No data was changed.',
+            { statePath: this.filePath, lockPath: this.lockPath },
+          );
+        }
+        sleepSync(LOCK_RETRY_MS);
+      }
+    }
+  }
+
+  private breakDeadLock(): boolean {
+    try {
+      const stat = fs.statSync(this.lockPath);
+      if (Date.now() - stat.mtimeMs < LOCK_STALE_MS) return false;
+      const [rawPid] = fs.readFileSync(this.lockPath, 'utf8').split(' ');
+      const pid = Number(rawPid);
+      if (Number.isInteger(pid) && pid > 0 && processAlive(pid)) return false;
+      fs.unlinkSync(this.lockPath);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  private releaseLock(token: string): void {
+    try {
+      if (!fs.readFileSync(this.lockPath, 'utf8').endsWith(token)) return;
+      fs.unlinkSync(this.lockPath);
+    } catch {
+      // Already gone: a stale-lock sweep or a crash cleanup won the race.
+    }
   }
 }
