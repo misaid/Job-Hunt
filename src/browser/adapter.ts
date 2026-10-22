@@ -321,14 +321,35 @@ export class PlaywrightBrowser implements Browser {
   }
 
   private async openConversationCount(): Promise<number> {
-    return this.session.page.locator(SELECTORS.openConversation).count().catch(() => 0);
+    // Count only bubbles a person can actually see. LinkedIn leaves dismissed
+    // overlays mounted in the DOM, and an invisible leftover would otherwise
+    // block every send until the browser restarts.
+    return this.session.page
+      .locator(SELECTORS.conversationBubble)
+      .filter({ visible: true })
+      .count()
+      .catch(() => 0);
   }
 
-  /** Escape closes an open messaging bubble; poll so a closing animation settles. */
+  /**
+   * Close each open messaging bubble with its own close control. Escape alone is
+   * not enough: LinkedIn's overlay handles it inconsistently, and when it does
+   * nothing the leftover thread keeps winning the composer search.
+   */
   private async closeOpenConversations(): Promise<void> {
     for (let attempt = 0; attempt < 3; attempt += 1) {
-      if ((await this.openConversationCount()) === 0) return;
-      await this.session.page.keyboard.press('Escape');
+      const bubbles = this.session.page.locator(SELECTORS.conversationBubble).filter({ visible: true });
+      const count = await bubbles.count().catch(() => 0);
+      if (count === 0) return;
+      let dismissed = false;
+      for (let i = count - 1; i >= 0; i -= 1) {
+        const bubble = bubbles.nth(i);
+        const close = bubble.getByRole('button', { name: SELECTORS.closeConversationButton }).first();
+        if (!(await close.isVisible().catch(() => false))) continue;
+        await close.click({ timeout: 3_000 }).catch(() => undefined);
+        dismissed = true;
+      }
+      if (!dismissed) await this.session.page.keyboard.press('Escape');
       await this.session.page.waitForTimeout(300);
     }
   }
