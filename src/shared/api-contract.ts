@@ -1,4 +1,5 @@
 import type { FunnelStep, RatePoint, PacingRow, ScoreHistogram, RungsPayload, CampaignRollup, RateGroup, RateTotals, GroupBy } from './analytics-contract.js';
+import type { InteractionType, ScoreBreakdown, Settings, TargetStatus, VariantStage } from '../types.js';
 
 export interface SummaryPayload {
   generatedAt: string;
@@ -93,4 +94,48 @@ export interface PerfPayload {
   groups: { groupBy: GroupBy; groups: RateGroup[]; totals: RateTotals };
   scores: ScoreHistogram;
   pacing: { rows: PacingRow[] };
+}
+
+export interface VariantPayload {
+  id: string;
+  name: string;
+  stage: VariantStage;
+  template: string;
+  /** Null when the variant has never been sent, so there is nothing to roll up. */
+  stats: RateGroup | null;
+}
+
+export interface VariantsPayload {
+  variants: VariantPayload[];
+}
+
+export interface SettingsPayload {
+  settings: Settings;
+  pacing: { rows: PacingRow[] };
+}
+
+export interface PersonCampaignRow {
+  campaignId: string;
+  company: string;
+  roleTitle: string;
+  status: TargetStatus;
+  score: number;
+  variant: string | null;
+}
+
+export interface PersonInteractionRow {
+  id: string;
+  type: InteractionType;
+  at: string;
+  text: string | null;
+  outcome: 'ok' | 'error';
+  campaignId: string | null;
+}
+
+export interface PersonDetailPayload {
+  person: PersonPayload;
+  scoreBreakdown: ScoreBreakdown | null;
+  notes: string | null;
+  campaigns: PersonCampaignRow[];
+  interactions: PersonInteractionRow[];
 }

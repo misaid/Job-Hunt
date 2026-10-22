@@ -16,7 +16,7 @@ export function TabLink<T extends string>({ tab, label, onNavigate, className }:
   return (
     <button
       type="button"
-      className={cn('link font-medium text-amber-600 underline underline-offset-2 hover:text-amber-700', className)}
+      className={cn('link font-medium text-primary underline underline-offset-2 hover:text-primary/80', className)}
       data-tab={tab}
       onClick={() => onNavigate(tab)}
     >

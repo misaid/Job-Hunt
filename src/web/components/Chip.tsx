@@ -1,26 +1,31 @@
+import type { ReactNode } from 'react';
 import { Badge } from '@/components/ui/badge';
+import { toneFor } from '@/lib/status-tone';
 import { cn } from '@/lib/utils';
 
 export interface ChipProps {
   label: string;
   /** `stat`, `stat muted`, `status-<status>` — the classes the old view used. */
   kind?: string;
+  icon?: ReactNode;
   className?: string;
 }
 
-/** A small pill. Zero counts stay muted so the eye skips them. */
-export function Chip({ label, kind = '', className }: ChipProps) {
+/** A small pill. Zero counts stay muted so the eye skips them; status chips carry a tone. */
+export function Chip({ label, kind = '', icon, className }: ChipProps) {
   const muted = kind.includes('muted');
+  const tone = toneFor(kind);
   return (
     <Badge
       variant={muted ? 'outline' : 'secondary'}
       className={cn(
-        'chip rounded-full font-medium',
+        'chip inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium',
         kind,
-        muted ? 'border-transparent text-muted-foreground' : 'border-transparent',
+        tone ?? (muted ? 'border-transparent text-muted-foreground' : 'border-transparent'),
         className
       )}
     >
+      {icon === undefined ? null : <span className="-ml-0.5 flex h-3 w-3 items-center justify-center [&>svg]:h-3 [&>svg]:w-3">{icon}</span>}
       {label}
     </Badge>
   );

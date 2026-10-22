@@ -7,7 +7,10 @@ import { AppError } from '../errors.js';
 import type { Config } from '../config.js';
 import { mediaAbsPath } from '../media/paths.js';
 import { createStateReader } from './state-reader.js';
-import { summaryPayload, jobsPayload, peoplePayload, campaignsPayload, campaignPayload, perfPayload } from './api.js';
+import {
+  summaryPayload, jobsPayload, peoplePayload, campaignsPayload, campaignPayload, perfPayload,
+  variantsPayload, settingsPayload, personDetailPayload,
+} from './api.js';
 
 export const DEFAULT_DASHBOARD_PORT = 8787;
 export const DASHBOARD_TOKEN_COOKIE = 'lmcp_dashboard';
@@ -125,11 +128,21 @@ export async function startDashboardServer(opts: {
         json(res, 200, perfPayload(state, groupBy === 'company' || groupBy === 'day' ? groupBy : 'variant', now()));
         return;
       }
+      if (url.pathname === '/api/variants') { json(res, 200, variantsPayload(state)); return; }
+      if (url.pathname === '/api/settings') { json(res, 200, settingsPayload(state, now())); return; }
 
       const detail = /^\/api\/campaign\/([A-Za-z0-9_-]+)$/.exec(url.pathname);
       if (detail) {
         const payload = campaignPayload(state, detail[1] as string);
         if (payload === null) { json(res, 404, { error: 'no such campaign' }); return; }
+        json(res, 200, payload);
+        return;
+      }
+
+      const personDetail = /^\/api\/person\/([A-Za-z0-9_-]+)$/.exec(url.pathname);
+      if (personDetail) {
+        const payload = personDetailPayload(state, personDetail[1] as string);
+        if (payload === null) { json(res, 404, { error: 'no such person' }); return; }
         json(res, 200, payload);
         return;
       }
