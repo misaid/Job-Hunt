@@ -1,5 +1,5 @@
 import type { Degree, InviteOutcome, MessageOutcome, MediaKind, MediaSource, RawJob, RawPerson, RawProfile, Relationship, SessionInfo } from '../types.js';
-import type { Frame } from 'playwright';
+import type { Locator } from 'playwright';
 import type { MediaSink } from '../media/sink.js';
 import { mediaImagesSelector, personCardSelector, pickMediaImageIndex } from '../media/locate.js';
 import { companyMediaKey, personMediaKey } from '../media/paths.js';
@@ -43,7 +43,44 @@ export interface Browser {
   checkRelationship(slugs: string[]): Promise<Array<{ slug: string; relationship: Relationship; degree: Degree }>>;
   searchJobs(input: SearchJobsInput): Promise<JobSearchResult>;
   sendInvite(slug: string, note?: string): Promise<InviteOutcome>;
-  sendMessage(slug: string, text: string): Promise<MessageOutcome>;
+  /**
+   * `recipientName` is the person the text is meant for. The adapter refuses to
+   * type or send unless the open conversation identifies that person, so a
+   * stale overlay can never receive someone else's message.
+   */
+  sendMessage(slug: string, text: string, recipientName: string): Promise<MessageOutcome>;
+}
+
+/** Case-, accent-, and punctuation-insensitive form used to compare names. */
+function normaliseName(value: string): string {
+  return value
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * True when a candidate name is exactly the recipient's. Candidates come from
+ * the thread header (existing conversations) or the recipient pill (a brand-new
+ * compose, whose header only says "New message"). Exact equality means a group
+ * thread or a similarly named person can never satisfy the check.
+ */
+function namesRecipient(candidates: string[], recipientName: string): boolean {
+  const target = normaliseName(recipientName);
+  if (target === '') return false;
+  return candidates
+    .map((candidate) => normaliseName(candidate))
+    .some((candidate) => candidate === target);
+}
+
+interface ConversationScope {
+  bubble: Locator;
 }
 
 export class PlaywrightBrowser implements Browser {
@@ -235,33 +272,89 @@ export class PlaywrightBrowser implements Browser {
     return { status: confirmed ? 'sent' : 'ambiguous' };
   }
 
+  /** Visible text of a conversation bubble's header (recipient name + status). */
+  private async readConversationHeader(bubble: Locator): Promise<string> {
+    return bubble.locator('header').first().innerText({ timeout: 1_000 }).catch(() => '');
+  }
+
   /**
-   * LinkedIn renders the message composer in whichever frame holds the editor —
-   * sometimes the main document's shadow DOM, sometimes a child "preload" frame.
-   * Playwright locators pierce shadow roots, so we search every frame for the
-   * editor. Polls a bounded number of times; the real wait is supplied by
-   * waitForTimeout, so this stays instant under a fake page.
+   * Every name the open bubble associates with its recipient: header lines for
+   * an existing thread, plus the recipient pill for a brand-new compose.
    */
-  private async composerFrame(attempts = 50): Promise<Frame> {
+  private async readConversationRecipients(bubble: Locator): Promise<string[]> {
+    const header = await this.readConversationHeader(bubble);
+    const headerNames = header
+      .split('\n')
+      .map((line) => line.trim())
+      .filter((line) => line !== '' && !/^(status is|active |new message$|open the options|minimize |close your )/i.test(line));
+    const pills = await bubble.locator(SELECTORS.composeRecipients).allInnerTexts().catch(() => []);
+    return [...headerNames, ...pills.map((pill) => pill.trim()).filter((pill) => pill !== '')];
+  }
+
+  /**
+   * Wait until a visible conversation actually belongs to `recipientName`.
+   * LinkedIn can surface the previous conversation for a moment after the
+   * profile's Message action is clicked; returning as soon as *any* editor
+   * exists is what delivered one person's text into another's thread.
+   */
+  private async findConversation(recipientName: string, attempts = 50): Promise<ConversationScope | undefined> {
     const page = this.session.page;
-    for (let i = 0; i < attempts; i += 1) {
+    const pattern = new RegExp(escapeRegExp(recipientName), 'i');
+    for (let attempt = 0; attempt < attempts; attempt += 1) {
       for (const frame of page.frames()) {
-        const count = await frame.locator(SELECTORS.messageEditor).count().catch(() => 0);
-        if (count > 0) return frame;
+        // Filter by the recipient identity first so the returned locator is
+        // pinned to that person, not to a position that changes as bubbles come
+        // and go.
+        const bubbles = frame
+          .locator(SELECTORS.conversationBubble)
+          .filter({ visible: true })
+          .filter({ has: frame.locator(`header, ${SELECTORS.composeRecipients}`, { hasText: pattern }) });
+        const count = await bubbles.count().catch(() => 0);
+        for (let i = 0; i < count; i += 1) {
+          const bubble = bubbles.nth(i);
+          // Re-read line by line: a substring match alone must not pass.
+          if (namesRecipient(await this.readConversationRecipients(bubble), recipientName)) {
+            return { bubble };
+          }
+        }
       }
       await page.waitForTimeout(300);
     }
-    throw new Error('the message composer did not appear');
+    return undefined;
   }
 
-  async sendMessage(slug: string, text: string): Promise<MessageOutcome> {
+  /** Recipients of every visible conversation, for a useful failure message. */
+  private async openConversationRecipients(): Promise<string[]> {
+    const names: string[] = [];
+    for (const frame of this.session.page.frames()) {
+      const bubbles = frame.locator(SELECTORS.conversationBubble).filter({ visible: true });
+      const count = await bubbles.count().catch(() => 0);
+      for (let i = 0; i < count; i += 1) {
+        names.push(...await this.readConversationRecipients(bubbles.nth(i)));
+      }
+    }
+    return [...new Set(names)];
+  }
+
+  private wrongRecipient(recipientName: string, open: string[]): AppError {
+    return new AppError(
+      'WRONG_RECIPIENT',
+      open.length > 0
+        ? `LinkedIn opened the conversation with ${open.join(', ')} instead of ${recipientName}`
+        : `could not confirm a conversation with ${recipientName}`,
+      'Nothing was sent. Close the messaging overlay in LinkedIn, then retry. If it keeps opening a different thread, message this person manually.',
+      { step: 'message-recipient', expected: recipientName, open },
+    );
+  }
+
+  async sendMessage(slug: string, text: string, recipientName: string): Promise<MessageOutcome> {
     await this.navigate(LINKEDIN.profile(slug), 'message-precheck');
     // Bind the send to the profile we asked for. Without this, a redirect or a
     // slow navigation can leave us typing into whoever is on screen.
     this.assertOnProfile(slug);
-    // Close any conversation left open by an earlier send. LinkedIn does not
-    // reliably switch the composer when the Message action is clicked, so an
-    // open thread wins the frame search and receives the wrong person's text.
+    // Close any conversation left open by an earlier send. This narrows the
+    // window in which LinkedIn can restore the previous thread, but it is not
+    // trusted on its own: the recipient check below is the actual guard.
     await this.closeOpenConversations();
     if ((await this.openConversationCount()) > 0) {
       throw new AppError(
@@ -277,17 +370,34 @@ export class PlaywrightBrowser implements Browser {
       // The profile's Message action is an anchor, not a button — matching a
       // button role never finds it, which is why sends used to time out here.
       await page.getByRole('link', { name: SELECTORS.messageButton }).first().click({ timeout: 10_000 });
-      const frame = await this.composerFrame();
-      const editor = frame.locator(SELECTORS.messageEditor).first();
+
+      const conversation = await this.findConversation(recipientName);
+      if (!conversation) throw this.wrongRecipient(recipientName, await this.openConversationRecipients());
+
+      // Every element below is scoped to the verified bubble: the editor and the
+      // Send button cannot be borrowed from another conversation.
+      const editor = conversation.bubble.locator(SELECTORS.messageEditor).first();
       await editor.waitFor({ timeout: 15_000 });
       await editor.fill(text);
-      await frame.getByRole('button', { name: SELECTORS.sendButton }).first().click({ timeout: 10_000 });
+
+      // Belt and braces: confirm the bubble still names the recipient in the
+      // instant before the click. A mid-send switch aborts instead of delivering.
+      if (!namesRecipient(await this.readConversationRecipients(conversation.bubble), recipientName)) {
+        throw this.wrongRecipient(recipientName, await this.openConversationRecipients());
+      }
+      await conversation.bubble.getByRole('button', { name: SELECTORS.sendButton }).first().click({ timeout: 10_000 });
     });
 
     const confirmed = await withArtifacts(this.session.page, this.artifactsDir, 'message-confirm', async () => {
-      const frame = await this.composerFrame(17).catch(() => undefined);
-      const scope = frame ?? this.session.page;
-      await scope.getByText(text.slice(0, 40)).first().waitFor({ timeout: 15_000 });
+      const conversation = await this.findConversation(recipientName, 17);
+      if (!conversation) throw new Error('the verified conversation disappeared before delivery could be confirmed');
+      // Confirm the delivered bubble itself, not the draft editor: a composer
+      // that still holds the text must never read as "sent".
+      await conversation.bubble
+        .locator(SELECTORS.sentMessageBody)
+        .filter({ hasText: text.slice(0, 40) })
+        .first()
+        .waitFor({ timeout: 15_000 });
       return true;
     }).catch(() => false);
 
