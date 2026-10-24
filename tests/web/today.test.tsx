@@ -11,8 +11,8 @@ function payload(): SummaryPayload {
     generatedAt: NOW.toISOString(),
     counts: { people: 3, campaigns: 1, jobsNew: 2, targets: 3, sent: 1, accepted: 0, replied: 0, acceptRate: 0, replyRate: 0, pendingApprovals: 2 },
     funnel: { steps: [
-      { key: 'discovered', label: 'Discovered', count: 3, conversionFromPrevious: null },
-      { key: 'invited', label: 'Invited', count: 1, conversionFromPrevious: 33 },
+      { key: 'discovered', label: 'Discovered', count: 3, percentOfDiscovered: null },
+      { key: 'invited', label: 'Invited', count: 1, percentOfDiscovered: 33 },
     ] },
     rungs: {
       groups: [

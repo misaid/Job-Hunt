@@ -1,16 +1,22 @@
-import { Bar, BarChart, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import type { RateGroup } from '../../../shared/analytics-contract';
 import type { GroupBy } from '../../../shared/analytics-contract';
 import { formatCount, formatPercent } from '@/lib/format';
-import { AXIS_TICK, ChartFrame, colorAt } from './chart-kit';
+import { AXIS_TICK, ChartFrame, SERIES_COLOR } from './chart-kit';
 
 export interface GroupBarsProps {
   groupBy: GroupBy;
   groups: RateGroup[];
 }
 
-/** Accept rate per variant, company or day, with the rollup under it. */
+/**
+ * Accept rate per variant, company or day, with the rollup under it. One
+ * metric across nominal categories — not distinct identities being compared
+ * — so every bar is the same hue; a different colour per bar would imply an
+ * identity distinction (like a legend mapping colour to company) that isn't
+ * there and isn't explained anywhere on the chart.
+ */
 export function GroupBars({ groupBy, groups }: GroupBarsProps) {
   const data = groups.map((group) => ({ name: group.key, value: group.acceptRate }));
   return (
@@ -25,12 +31,8 @@ export function GroupBars({ groupBy, groups }: GroupBarsProps) {
           <BarChart data={data} margin={{ top: 12, right: 12, bottom: 24, left: 0 }}>
             <XAxis dataKey="name" tick={AXIS_TICK} interval={0} />
             <YAxis domain={[0, 100]} tick={AXIS_TICK} width={36} />
-            <Tooltip />
-            <Bar dataKey="value" radius={[2, 2, 0, 0]}>
-              {data.map((_entry, index) => (
-                <Cell key={index} fill={colorAt(index)} />
-              ))}
-            </Bar>
+            <Tooltip formatter={(value) => formatPercent(Number(value))} />
+            <Bar dataKey="value" fill={SERIES_COLOR} radius={[2, 2, 0, 0]} maxBarSize={40} />
           </BarChart>
         </ResponsiveContainer>
       </ChartFrame>

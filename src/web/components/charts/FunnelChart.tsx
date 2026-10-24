@@ -1,36 +1,53 @@
-import { Bar, BarChart, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { Cell, Funnel, FunnelChart as RechartsFunnelChart, LabelList, ResponsiveContainer, Tooltip } from 'recharts';
 import type { FunnelStep } from '../../../shared/analytics-contract';
-import { AXIS_TICK, ChartFrame, colorAt } from './chart-kit';
+import { formatCount, formatPercent } from '@/lib/format';
+import { ChartFrame, FUNNEL_COLORS, SURFACE_COLOR } from './chart-kit';
 
 export interface FunnelChartProps {
   steps: FunnelStep[];
 }
 
-/** One bar per stage, scaled to the first stage, as the old funnel drew it. */
+/**
+ * A true proportional funnel (recharts' native Funnel), not a bar chart on a
+ * shared y-axis. The first stage (everyone discovered) routinely dwarfs the
+ * rest — 155 discovered against single-digit replies — and a linear y-axis
+ * bar chart renders every later stage as a sliver too short to read. A
+ * funnel's trapezoid width is scaled stage-to-stage instead, and every stage
+ * carries its own count and share directly as a label, so a small-but-nonzero
+ * stage stays legible without squinting at axis gridlines.
+ *
+ * Colour is the ordinal ramp (one hue, light→dark): these are stages in a
+ * sequence, not unrelated categories, so a rainbow would imply an identity
+ * distinction that isn't there.
+ */
 export function FunnelChart({ steps }: FunnelChartProps) {
   const data = steps.map((step) => ({
+    key: step.key,
     name: step.label,
-    count: step.count,
-    rate: step.conversionFromPrevious === null ? '—' : `${Math.round(step.conversionFromPrevious)}%`,
+    value: step.count,
+    labelText: [
+      step.label,
+      formatCount(step.count),
+      step.percentOfDiscovered === null ? null : `${formatPercent(step.percentOfDiscovered)} of discovered`,
+    ].filter(Boolean).join('  ·  '),
   }));
   return (
     <ChartFrame
       id="funnel"
       caption="Funnel"
       summary={steps.map((step) => `${step.label} ${step.count}`).join(' · ')}
-      height={220}
+      height={240}
     >
       <ResponsiveContainer width="100%" height="100%">
-        <BarChart data={data} margin={{ top: 12, right: 12, bottom: 24, left: 0 }}>
-          <XAxis dataKey="name" tick={AXIS_TICK} interval={0} />
-          <YAxis allowDecimals={false} tick={AXIS_TICK} width={36} />
-          <Tooltip />
-          <Bar dataKey="count" radius={[2, 2, 0, 0]}>
-            {data.map((_entry, index) => (
-              <Cell key={index} fill={colorAt(index)} />
+        <RechartsFunnelChart>
+          <Tooltip formatter={(value) => formatCount(Number(value))} />
+          <Funnel dataKey="value" data={data} nameKey="name" isAnimationActive={false}>
+            {data.map((entry, index) => (
+              <Cell key={entry.key} fill={FUNNEL_COLORS[index] ?? FUNNEL_COLORS[0]} stroke={SURFACE_COLOR} strokeWidth={2} />
             ))}
-          </Bar>
-        </BarChart>
+            <LabelList dataKey="labelText" position="right" fill="var(--lmcp-foreground)" stroke="none" fontSize={11} />
+          </Funnel>
+        </RechartsFunnelChart>
       </ResponsiveContainer>
     </ChartFrame>
   );

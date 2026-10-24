@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
-import { ChevronRight } from 'lucide-react';
+import { ChevronRight, Megaphone } from 'lucide-react';
 import { Chip } from '@/components/Chip';
+import { EmptyState } from '@/components/EmptyState';
 import { FilterBar, type FilterGroup } from '@/components/FilterBar';
 import { MediaCell } from '@/components/MediaCell';
 import { Button } from '@/components/ui/button';
@@ -54,7 +55,13 @@ export default function Campaigns({ payload, onOpen }: CampaignsProps) {
   }, [payload.campaigns, search, statusActive]);
 
   if (payload.campaigns.length === 0) {
-    return <p className="empty text-sm text-muted-foreground">No campaigns yet. Create one from your AI client.</p>;
+    return (
+      <EmptyState
+        icon={<Megaphone aria-hidden="true" />}
+        title="No campaigns yet"
+        description="Create one from your AI client to start tracking targets against a role."
+      />
+    );
   }
 
   const groups: FilterGroup[] = [

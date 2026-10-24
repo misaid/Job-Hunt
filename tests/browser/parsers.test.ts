@@ -3,9 +3,19 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   extractJsonBlobs, looksLikeNoResultsPage, looksLikeSearchPage, normalizeWorkplaceType, parseJobAge, parseJobsHtml, parseProfileHtml, parseSearchHtml,
+  stripTagsToLines,
 } from '../../src/browser/parsers.js';
 
 const fixture = (name: string) => fs.readFileSync(path.join('tests', 'fixtures', name), 'utf8');
+
+describe('stripTagsToLines', () => {
+  it('decodes nbsp entities to a plain space instead of leaving them literal', () => {
+    expect(stripTagsToLines('<span>Soutien&nbsp;Technique&nbsp;TI (L2+)</span>')).toEqual([
+      'Soutien Technique TI (L2+)',
+    ]);
+    expect(stripTagsToLines('<span>A&#160;B</span>')).toEqual(['A B']);
+  });
+});
 
 describe('extractJsonBlobs', () => {
   it('parses JSON from code and script tags and ignores non-JSON', () => {

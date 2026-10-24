@@ -27,8 +27,8 @@ export interface FunnelStep {
   key: FunnelKey;
   label: string;
   count: number;
-  /** Percent of the previous step; null on the first step and when the previous step is 0. */
-  conversionFromPrevious: number | null;
+  /** Percent of everyone discovered (not of the previous step — later stages are not strict subsets). Null on the first step and when nobody is discovered. */
+  percentOfDiscovered: number | null;
 }
 
 export interface RatePoint extends RateTotals {

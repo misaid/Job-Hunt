@@ -1,7 +1,7 @@
 import { Bar, BarChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import type { PacingRow } from '../../../shared/analytics-contract';
 import { formatCount } from '@/lib/format';
-import { AXIS_TICK, ChartFrame } from './chart-kit';
+import { ChartFrame, SERIES_COLOR } from './chart-kit';
 
 export interface PacingChartProps {
   rows: PacingRow[];
@@ -33,7 +33,7 @@ export function PacingChart({ rows }: PacingChartProps) {
                 <XAxis type="number" domain={[0, Math.max(row.dailyCap, row.today, 1)]} hide />
                 <YAxis type="category" dataKey="label" hide />
                 <Tooltip />
-                <Bar dataKey="value" fill="#5b8def" radius={[0, 2, 2, 0]} maxBarSize={18} />
+                <Bar dataKey="value" fill={SERIES_COLOR} radius={[0, 2, 2, 0]} maxBarSize={18} />
                 {row.dailyCap > 0 ? (
                   <ReferenceLine
                     x={row.dailyCap}
@@ -63,7 +63,7 @@ export function PacingChart({ rows }: PacingChartProps) {
                     <XAxis type="number" domain={[0, Math.max(row.weeklyCap, row.week, 1)]} hide />
                     <YAxis type="category" dataKey="label" hide />
                     <Tooltip />
-                    <Bar dataKey="value" fill="#7d5bef" radius={[0, 2, 2, 0]} maxBarSize={18} />
+                    <Bar dataKey="value" fill={SERIES_COLOR} radius={[0, 2, 2, 0]} maxBarSize={18} />
                     <ReferenceLine
                       x={row.weeklyCap}
                       stroke="currentColor"

@@ -5,8 +5,8 @@ import type { PerfPayload } from '../../src/shared/api-contract';
 
 const base: PerfPayload = {
   funnel: [
-    { key: 'discovered', label: 'Discovered', count: 48, conversionFromPrevious: null },
-    { key: 'invited', label: 'Invited', count: 0, conversionFromPrevious: 0 },
+    { key: 'discovered', label: 'Discovered', count: 48, percentOfDiscovered: null },
+    { key: 'invited', label: 'Invited', count: 0, percentOfDiscovered: 0 },
   ],
   overTime: [],
   groups: { groupBy: 'variant', groups: [], totals: { sent: 0, accepted: 0, replied: 0, acceptRate: 0, replyRate: 0 } },

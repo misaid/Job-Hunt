@@ -10,6 +10,7 @@ import type {
 } from '../shared/analytics-contract.js';
 
 import type { StateDoc } from '../store/state.js';
+import { unescapeHtml } from '../shared/html.js';
 import { companyMediaKey, personMediaKey } from '../media/paths.js';
 import { DAY_MS, WEEK_MS } from '../config.js';
 import { evaluatePacing } from './pacing.js';
@@ -21,6 +22,40 @@ export type AnalyticsInput = Pick<
   StateDoc,
   'campaigns' | 'jobs' | 'people' | 'targets' | 'interactions' | 'approvals' | 'variants' | 'settings' | 'media'
 >;
+
+/** One bucket's distinct people, built up while scanning sent events in order. */
+interface RateAccumulator {
+  invited: Set<string>;
+  reached: Set<string>;
+  accepted: Set<string>;
+  replied: Set<string>;
+}
+
+function emptyAccumulator(): RateAccumulator {
+  return { invited: new Set(), reached: new Set(), accepted: new Set(), replied: new Set() };
+}
+
+/**
+ * Folds a bucket's accumulator into a reportable rate row. "sent" is the count of
+ * distinct people reached in the bucket (not the count of send events), so a
+ * person who got both an invite and a message in the same bucket is one person,
+ * not two — counting per event was the bug that let "replied" read higher than
+ * the number of people who had actually replied.
+ *
+ * Accept rate divides by people *invited*, not by everyone reached: acceptance is
+ * a connection-request outcome, and a bucket with only message sends has no
+ * invites to accept. Folding messages into the denominator understated the rate.
+ */
+function finishRateRow(key: string, acc: RateAccumulator): RateGroup {
+  const sent = acc.reached.size;
+  const accepted = acc.accepted.size;
+  const replied = acc.replied.size;
+  return {
+    key, sent, accepted, replied,
+    acceptRate: acc.invited.size === 0 ? 0 : Math.round((accepted / acc.invited.size) * 100),
+    replyRate: sent === 0 ? 0 : Math.round((replied / sent) * 100),
+  };
+}
 
 /**
  * Accept and reply rates per variant, company, or day. Moved here unchanged from
@@ -34,7 +69,7 @@ export function groupRates(state: AnalyticsInput, groupBy: GroupBy): { groupBy: 
   const interactions = state.interactions;
   const campaigns = new Map(state.campaigns.map((campaign) => [campaign.id, campaign]));
   const sentEvents = interactions.filter((interaction) => interaction.type === 'invite_sent' || interaction.type === 'message_sent');
-  const groups = new Map<string, RateGroup>();
+  const buckets = new Map<string, RateAccumulator>();
 
   const keyFor = (interaction: Interaction): string => {
     if (groupBy === 'day') return interaction.at.slice(0, 10);
@@ -43,36 +78,41 @@ export function groupRates(state: AnalyticsInput, groupBy: GroupBy): { groupBy: 
   };
 
   for (const event of sentEvents) {
+    if (!event.personId) continue;
     const key = keyFor(event);
-    const group = groups.get(key) ?? { key, sent: 0, accepted: 0, replied: 0, acceptRate: 0, replyRate: 0 };
-    group.sent += 1;
+    const bucket = buckets.get(key) ?? emptyAccumulator();
+    bucket.reached.add(event.personId);
+    if (event.type === 'invite_sent') bucket.invited.add(event.personId);
     const later = interactions.filter((candidate) =>
       candidate.personId === event.personId && candidate.at >= event.at &&
       (candidate.type === 'accept_detected' || candidate.type === 'reply_logged'));
-    if (later.some((candidate) => candidate.type === 'accept_detected')) group.accepted += 1;
-    if (later.some((candidate) => candidate.type === 'reply_logged')) group.replied += 1;
-    groups.set(key, group);
+    if (later.some((candidate) => candidate.type === 'accept_detected')) bucket.accepted.add(event.personId);
+    if (later.some((candidate) => candidate.type === 'reply_logged')) bucket.replied.add(event.personId);
+    buckets.set(key, bucket);
   }
 
-  const withRates = [...groups.values()].map((group) => ({
-    ...group,
-    acceptRate: group.sent === 0 ? 0 : Math.round((group.accepted / group.sent) * 100),
-    replyRate: group.sent === 0 ? 0 : Math.round((group.replied / group.sent) * 100),
-  })).sort((a, b) => b.sent - a.sent);
+  const groups = [...buckets.entries()]
+    .map(([key, bucket]) => finishRateRow(key, bucket))
+    .sort((a, b) => b.sent - a.sent);
 
-  const totals = withRates.reduce(
-    (acc, group) => ({ sent: acc.sent + group.sent, accepted: acc.accepted + group.accepted, replied: acc.replied + group.replied }),
-    { sent: 0, accepted: 0, replied: 0 },
-  );
+  const totalInvited = new Set<string>();
+  const totalReached = new Set<string>();
+  const totalAccepted = new Set<string>();
+  const totalReplied = new Set<string>();
+  for (const bucket of buckets.values()) {
+    for (const id of bucket.invited) totalInvited.add(id);
+    for (const id of bucket.reached) totalReached.add(id);
+    for (const id of bucket.accepted) totalAccepted.add(id);
+    for (const id of bucket.replied) totalReplied.add(id);
+  }
+  const totalsRow = finishRateRow('__totals__', {
+    invited: totalInvited, reached: totalReached, accepted: totalAccepted, replied: totalReplied,
+  });
 
   return {
     groupBy,
-    groups: withRates,
-    totals: {
-      ...totals,
-      acceptRate: totals.sent === 0 ? 0 : Math.round((totals.accepted / totals.sent) * 100),
-      replyRate: totals.sent === 0 ? 0 : Math.round((totals.replied / totals.sent) * 100),
-    },
+    groups,
+    totals: { sent: totalsRow.sent, accepted: totalsRow.accepted, replied: totalsRow.replied, acceptRate: totalsRow.acceptRate, replyRate: totalsRow.replyRate },
   };
 }
 
@@ -84,7 +124,8 @@ const FUNNEL: Array<{ key: FunnelKey; label: string; types: Interaction['type'][
   { key: 'replied', label: 'Replied', types: ['reply_logged'] },
 ];
 
-function distinctPeopleWith(state: AnalyticsInput, types: Interaction['type'][]): number {
+/** Distinct people with at least one interaction of any of `types`. An empty list means everyone discovered. */
+export function distinctPeopleWith(state: AnalyticsInput, types: Interaction['type'][]): number {
   if (types.length === 0) return state.people.length;
   const people = new Set<string>();
   for (const interaction of state.interactions) {
@@ -93,16 +134,24 @@ function distinctPeopleWith(state: AnalyticsInput, types: Interaction['type'][])
   return people.size;
 }
 
+/**
+ * Each stage's share of everyone discovered — not of the previous stage. A
+ * later stage is not necessarily a subset of the one before it (someone can be
+ * messaged without a logged accept, e.g. an InMail), so "percent converted from
+ * the previous stage" could read over 100%. Share of discovered is always a
+ * valid percentage, because every stage is itself a subset of the full people
+ * list.
+ */
 export function funnel(state: AnalyticsInput): { steps: FunnelStep[] } {
   const counts = FUNNEL.map((stage) => distinctPeopleWith(state, stage.types));
+  const discovered = counts[0] ?? 0;
   const steps = FUNNEL.map((stage, index) => {
     const count = counts[index] ?? 0;
-    const previous = index === 0 ? null : counts[index - 1] ?? 0;
     return {
       key: stage.key,
       label: stage.label,
       count,
-      conversionFromPrevious: previous === null || previous === 0 ? (previous === null ? null : 0) : Math.round((count / previous) * 100),
+      percentOfDiscovered: index === 0 || discovered === 0 ? null : Math.round((count / discovered) * 100),
     };
   });
   return { steps };
@@ -118,29 +167,29 @@ function weekStart(at: string): string {
 
 export function ratesOverTime(state: AnalyticsInput, input: { bucket: 'day' | 'week' }): RatePoint[] {
   const bucketOf = input.bucket === 'week' ? weekStart : (at: string) => at.slice(0, 10);
-  const buckets = new Map<string, { sent: number; accepted: number; replied: number }>();
+  const buckets = new Map<string, RateAccumulator>();
   const events = state.interactions.filter((interaction) => interaction.type === 'invite_sent' || interaction.type === 'message_sent');
 
   for (const event of events) {
+    if (!event.personId) continue;
     const key = bucketOf(event.at);
-    const bucket = buckets.get(key) ?? { sent: 0, accepted: 0, replied: 0 };
-    bucket.sent += 1;
+    const bucket = buckets.get(key) ?? emptyAccumulator();
+    bucket.reached.add(event.personId);
+    if (event.type === 'invite_sent') bucket.invited.add(event.personId);
     const later = state.interactions.filter((candidate) =>
       candidate.personId === event.personId && candidate.at >= event.at &&
       (candidate.type === 'accept_detected' || candidate.type === 'reply_logged'));
-    if (later.some((candidate) => candidate.type === 'accept_detected')) bucket.accepted += 1;
-    if (later.some((candidate) => candidate.type === 'reply_logged')) bucket.replied += 1;
+    if (later.some((candidate) => candidate.type === 'accept_detected')) bucket.accepted.add(event.personId);
+    if (later.some((candidate) => candidate.type === 'reply_logged')) bucket.replied.add(event.personId);
     buckets.set(key, bucket);
   }
 
   return [...buckets.entries()]
     .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
-    .map(([bucket, counts]) => ({
-      bucket,
-      ...counts,
-      acceptRate: counts.sent === 0 ? 0 : Math.round((counts.accepted / counts.sent) * 100),
-      replyRate: counts.sent === 0 ? 0 : Math.round((counts.replied / counts.sent) * 100),
-    }));
+    .map(([bucket, acc]) => {
+      const row = finishRateRow(bucket, acc);
+      return { bucket, sent: row.sent, accepted: row.accepted, replied: row.replied, acceptRate: row.acceptRate, replyRate: row.replyRate };
+    });
 }
 
 function counterFor(state: AnalyticsInput): Counter {
@@ -350,8 +399,8 @@ export function todayRungs(state: AnalyticsInput, now: Date): RungsPayload {
     .map((job) => ({
       rung: 'new_jobs' as RungKey,
       jobId: job.id,
-      title: job.title,
-      subtitle: [job.company, job.location, job.workplaceType.replace('_', '-')].filter(Boolean).join(' · '),
+      title: unescapeHtml(job.title),
+      subtitle: [unescapeHtml(job.company), unescapeHtml(job.location), job.workplaceType.replace('_', '-')].filter(Boolean).join(' · '),
       at: job.postedAt ?? job.firstSeenAt,
       mediaKey: mediaPresent(state, 'company', companyMediaKey(job.company)),
     }));

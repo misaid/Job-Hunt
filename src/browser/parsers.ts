@@ -1,12 +1,7 @@
 import type { Degree, RawJob, RawPerson, RawProfile, Relationship, WorkplaceType } from '../types.js';
+import { unescapeHtml } from '../shared/html.js';
 
 const ENTITY_TYPES = ['com.linkedin.voyager.dash.identity.profile.Profile', 'com.linkedin.voyager.identity.shared.MiniProfile'];
-
-function unescapeHtml(text: string): string {
-  return text
-    .replace(/&quot;/g, '"').replace(/&#34;/g, '"')
-    .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>');
-}
 
 /** A visible degree badge, e.g. `• 2nd`. Anchored so unrelated text never matches. */
 export const DEGREE_LINE = /^[·•]?\s*([123])(?:st|nd|rd)$/i;

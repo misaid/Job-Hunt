@@ -5,7 +5,7 @@ export interface FunnelStep {
   key: string;
   label: string;
   count: number;
-  conversionFromPrevious: number | null;
+  percentOfDiscovered: number | null;
 }
 
 export interface FunnelListProps {
@@ -15,7 +15,10 @@ export interface FunnelListProps {
 
 /**
  * The funnel as a compact list. Today shows no chart: the numbers matter,
- * the shape does not.
+ * the shape does not. The right-hand percent is each stage's share of
+ * everyone discovered, not a step-to-step conversion — later stages are not
+ * guaranteed subsets of earlier ones (a message can go out with no logged
+ * accept), so a from-previous percent could read over 100%.
  */
 export function FunnelList({ steps, className }: FunnelListProps) {
   if (steps.length === 0) {
@@ -28,7 +31,7 @@ export function FunnelList({ steps, className }: FunnelListProps) {
           <span className="funnel-label min-w-24 font-medium">{step.label}</span>
           <span className="funnel-count tabular-nums">{formatCount(step.count)}</span>
           <span className="funnel-rate ml-auto text-muted-foreground">
-            {step.conversionFromPrevious === null ? '—' : formatPercent(step.conversionFromPrevious)}
+            {step.percentOfDiscovered === null ? '—' : `${formatPercent(step.percentOfDiscovered)} of discovered`}
           </span>
         </li>
       ))}
