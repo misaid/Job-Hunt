@@ -119,9 +119,9 @@ describe('campaignPayload', () => {
 describe('variantsPayload', () => {
   it('joins each variant to its send stats by id', () => {
     const payload = variantsPayload(state({
-      variants: [{ id: 'var_1', name: 'Direct ask', stage: 'first_message', template: 'hi' }],
+      variants: [{ id: 'var_1', name: 'Direct ask', stage: 'connection_note', template: 'hi' }],
       interactions: [
-        { id: 'int_1', type: 'message_sent', personId: 'per_1', variant: 'var_1', at: '2026-10-19T00:00:00.000Z', outcome: 'ok' },
+        { id: 'int_1', type: 'invite_sent', personId: 'per_1', variant: 'var_1', at: '2026-10-19T00:00:00.000Z', outcome: 'ok' },
         { id: 'int_2', type: 'accept_detected', personId: 'per_1', at: '2026-10-19T01:00:00.000Z', outcome: 'ok' },
       ],
     }));

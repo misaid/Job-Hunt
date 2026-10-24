@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
-import { ExternalLink } from 'lucide-react';
+import { Briefcase, ExternalLink } from 'lucide-react';
 import { Chip } from '@/components/Chip';
+import { EmptyState } from '@/components/EmptyState';
 import { FilterBar, type FilterGroup } from '@/components/FilterBar';
 import { MediaCell } from '@/components/MediaCell';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -53,7 +54,13 @@ export default function Jobs({ payload }: JobsProps) {
   }, [payload.jobs, search, statusActive, workplaceActive]);
 
   if (payload.jobs.length === 0) {
-    return <p className="empty text-sm text-muted-foreground">No jobs yet. Run search_jobs from your AI client.</p>;
+    return (
+      <EmptyState
+        icon={<Briefcase aria-hidden="true" />}
+        title="No jobs yet"
+        description="Run search_jobs from your AI client to start pulling in postings."
+      />
+    );
   }
 
   const groups: FilterGroup[] = [

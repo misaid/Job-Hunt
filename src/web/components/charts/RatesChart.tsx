@@ -1,12 +1,18 @@
-import { Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import type { RatePoint } from '../../../shared/analytics-contract';
-import { AXIS_TICK, ChartFrame } from './chart-kit';
+import { formatPercent } from '@/lib/format';
+import { AXIS_TICK, ChartFrame, CHART_COLORS } from './chart-kit';
 
 export interface RatesChartProps {
   points: RatePoint[];
 }
 
-/** Accept and reply rate over time, the way the old line chart drew them. */
+/**
+ * Accept and reply rate over time. Two series, so a legend is always on
+ * (never rely on the reader matching colour to line unaided), and dots are
+ * kept large enough to read individually — with only a handful of send days
+ * so far, most of the story here is a few dots, not a long line.
+ */
 export function RatesChart({ points }: RatesChartProps) {
   const data = points.map((point) => ({
     bucket: point.bucket,
@@ -20,15 +26,16 @@ export function RatesChart({ points }: RatesChartProps) {
       summary={points
         .map((point) => `${point.bucket} accept ${Math.round(point.acceptRate)}% reply ${Math.round(point.replyRate)}%`)
         .join(' · ')}
-      height={210}
+      height={230}
     >
       <ResponsiveContainer width="100%" height="100%">
         <LineChart data={data} margin={{ top: 12, right: 12, bottom: 24, left: 0 }}>
           <XAxis dataKey="bucket" tick={AXIS_TICK} />
           <YAxis domain={[0, 100]} tick={AXIS_TICK} width={36} />
-          <Tooltip />
-          <Line type="monotone" dataKey="accept" name="accept rate" stroke="#5b8def" dot={{ r: 3 }} />
-          <Line type="monotone" dataKey="reply" name="reply rate" stroke="#7d5bef" dot={{ r: 3 }} />
+          <Tooltip formatter={(value) => formatPercent(Number(value))} />
+          <Legend wrapperStyle={{ fontSize: 11 }} />
+          <Line type="monotone" dataKey="accept" name="accept rate" stroke={CHART_COLORS[0]} strokeWidth={2} dot={{ r: 4 }} connectNulls />
+          <Line type="monotone" dataKey="reply" name="reply rate" stroke={CHART_COLORS[1]} strokeWidth={2} dot={{ r: 4 }} connectNulls />
         </LineChart>
       </ResponsiveContainer>
     </ChartFrame>

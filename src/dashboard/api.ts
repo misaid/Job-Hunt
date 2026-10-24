@@ -1,8 +1,9 @@
 import {
-  campaignRollup, funnel, groupRates, pacingStatus, ratesOverTime, scoreDistribution, todayRungs,
+  campaignRollup, distinctPeopleWith, funnel, groupRates, pacingStatus, ratesOverTime, scoreDistribution, todayRungs,
   type AnalyticsInput, type CampaignRollup, type FunnelStep, type GroupBy, type PacingRow,
   type RatePoint, type RungsPayload, type ScoreHistogram,
 } from '../domain/analytics.js';
+import { unescapeHtml } from '../shared/html.js';
 import { companyMediaKey, personMediaKey } from '../media/paths.js';
 import type { StateDoc } from '../store/state.js';
 import type { MediaRecord } from '../types.js';
@@ -26,10 +27,21 @@ export type { SummaryPayload, JobPayload, JobsPayload, PersonPayload, PeoplePayl
 
 export function summaryPayload(state: StateDoc, now: Date): SummaryPayload {
   const input: Input = state;
-  const stats = groupRates(input, 'variant');
+  const { steps } = funnel(input);
+  const byKey = new Map(steps.map((step) => [step.key, step.count]));
   const rungs = todayRungs(input, now);
   const jobsNew = state.jobs.filter((job) => job.status === 'new').length;
   const paced = pacingStatus(input, now);
+  // The top strip's accepted/replied/accept-rate come from the same distinct-people
+  // funnel the Funnel card renders, so the two can never disagree (that disagreement —
+  // "4 replied" up top against "Replied 2" in the funnel — was the bug). "sent" stays a
+  // raw count of send actions (an activity total, not a people count); the rates below
+  // are each divided by the people they actually apply to, not by that activity total.
+  const invited = byKey.get('invited') ?? 0;
+  const accepted = byKey.get('accepted') ?? 0;
+  const replied = byKey.get('replied') ?? 0;
+  const reached = distinctPeopleWith(input, ['invite_sent', 'message_sent']);
+  const sentEvents = state.interactions.filter((i) => i.type === 'invite_sent' || i.type === 'message_sent').length;
   return {
     generatedAt: now.toISOString(),
     counts: {
@@ -37,14 +49,14 @@ export function summaryPayload(state: StateDoc, now: Date): SummaryPayload {
       campaigns: state.campaigns.length,
       jobsNew,
       targets: state.targets.length,
-      sent: stats.totals.sent,
-      accepted: stats.totals.accepted,
-      replied: stats.totals.replied,
-      acceptRate: stats.totals.acceptRate,
-      replyRate: stats.totals.replyRate,
+      sent: sentEvents,
+      accepted,
+      replied,
+      acceptRate: invited === 0 ? 0 : Math.round((accepted / invited) * 100),
+      replyRate: reached === 0 ? 0 : Math.round((replied / reached) * 100),
       pendingApprovals: rungs.pendingApprovals,
     },
-    funnel: { steps: funnel(input).steps },
+    funnel: { steps },
     rungs,
     pacing: { rows: paced.rows },
     scores: scoreDistribution(input),
@@ -54,7 +66,7 @@ export function summaryPayload(state: StateDoc, now: Date): SummaryPayload {
 export function jobsPayload(state: StateDoc): JobsPayload {
   return {
     jobs: state.jobs.map((job) => ({
-      id: job.id, title: job.title, company: job.company, location: job.location,
+      id: job.id, title: unescapeHtml(job.title), company: unescapeHtml(job.company), location: unescapeHtml(job.location),
       workplaceType: job.workplaceType, url: job.url, postedText: job.postedText,
       postedAt: job.postedAt, status: job.status,
       mediaKey: mediaKeyFor(state.media, 'company', companyMediaKey(job.company)),

@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
-import { FileEdit, MessageSquarePlus, Repeat, UserPlus } from 'lucide-react';
+import { FileEdit, LayoutGrid, MessageSquarePlus, Repeat, UserPlus } from 'lucide-react';
+import { EmptyState } from '@/components/EmptyState';
 import { FilterBar, type FilterGroup } from '@/components/FilterBar';
 import { Card, CardContent } from '@/components/ui/card';
 import { formatCount, formatPercent } from '@/lib/format';
@@ -60,9 +61,11 @@ export default function Variants({ payload }: VariantsProps) {
 
   if (payload.variants.length === 0) {
     return (
-      <p className="empty text-sm text-muted-foreground">
-        No variants yet. Save one from your AI client with save_variant.
-      </p>
+      <EmptyState
+        icon={<LayoutGrid aria-hidden="true" />}
+        title="No variants yet"
+        description="Save a connection note, first message, or follow-up template from your AI client with save_variant to start tracking its accept and reply rate."
+      />
     );
   }
 

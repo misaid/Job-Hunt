@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
-import { ChevronRight } from 'lucide-react';
+import { ChevronRight, Users2 } from 'lucide-react';
 import { Chip } from '@/components/Chip';
+import { EmptyState } from '@/components/EmptyState';
 import { FilterBar, type FilterGroup } from '@/components/FilterBar';
 import { MediaCell } from '@/components/MediaCell';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -62,7 +63,13 @@ export default function People({ payload, onOpen }: PeopleProps) {
   }, [ranked, search, statusActive, relationshipActive]);
 
   if (payload.people.length === 0) {
-    return <p className="empty text-sm text-muted-foreground">No people yet. Search for people in a campaign.</p>;
+    return (
+      <EmptyState
+        icon={<Users2 aria-hidden="true" />}
+        title="No people yet"
+        description="Search for people in a campaign from your AI client to start building a roster."
+      />
+    );
   }
 
   const groups: FilterGroup[] = [
