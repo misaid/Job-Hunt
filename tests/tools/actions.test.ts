@@ -94,6 +94,18 @@ describe('connection request tools', () => {
     await expect(sendConnectionRequest(deps, { approvalId: prepared.approvalId })).rejects.toThrow(/already used/i);
   });
 
+  it('refuses to prepare or send during quiet hours', async () => {
+    const { campaign, person } = seedPerson();
+    const hour = deps.now().getHours();
+    deps.store.updateSettings({ quietHoursEnabled: true, quietHoursStartHour: hour, quietHoursEndHour: (hour + 1) % 24 });
+    await expect(prepareConnectionRequest(deps, { personId: person.id, campaignId: campaign.id })).rejects.toMatchObject({ code: 'QUIET_HOURS' });
+    deps.store.updateSettings({ quietHoursEnabled: false });
+    const prepared = await prepareConnectionRequest(deps, { personId: person.id, campaignId: campaign.id });
+    deps.store.updateSettings({ quietHoursEnabled: true, quietHoursStartHour: hour, quietHoursEndHour: (hour + 1) % 24 });
+    await expect(sendConnectionRequest(deps, { approvalId: prepared.approvalId })).rejects.toMatchObject({ code: 'QUIET_HOURS' });
+    expect(sent).toEqual([]);
+  });
+
   it('reports a dead session as SESSION_EXPIRED instead of wedging the target', async () => {
     const { campaign, person } = seedPerson();
     const prepared = await prepareConnectionRequest(deps, { personId: person.id, campaignId: campaign.id, note: 'Hi' });

@@ -12,6 +12,8 @@ const base: PerfPayload = {
   groups: { groupBy: 'variant', groups: [], totals: { sent: 0, accepted: 0, replied: 0, acceptRate: 0, replyRate: 0 } },
   scores: { buckets: [], total: 0, min: 0, max: 0 },
   pacing: { rows: [{ kind: 'invite', label: 'connection requests', today: 0, week: 0, dailyCap: 10, weeklyCap: 40 }] },
+  timeToAccept: { buckets: [], total: 0, min: 0, max: 0, unit: 'days' },
+  timeToReply: { buckets: [], total: 0, min: 0, max: 0, unit: 'days' },
 };
 
 const rich: PerfPayload = {
@@ -30,6 +32,8 @@ const rich: PerfPayload = {
   },
   scores: { buckets: [{ min: 0, max: 9, count: 1, parts: { functionRelevance: 8, persona: 0, degreeBonus: 0, mutualBonus: 0, unknownTitlePenalty: 0 } }], total: 1, min: 8, max: 8 },
   pacing: { rows: [{ kind: 'invite', label: 'connection requests', today: 3, week: 3, dailyCap: 10, weeklyCap: 40 }] },
+  timeToAccept: { buckets: [{ min: 0, max: 1, count: 1 }], total: 1, min: 0.5, max: 0.5, unit: 'days' },
+  timeToReply: { buckets: [{ min: 1, max: 2, count: 1 }], total: 1, min: 1, max: 1, unit: 'days' },
 };
 
 function render(payload: PerfPayload, groupBy: 'variant' | 'company' | 'day' = 'variant'): string {
@@ -67,10 +71,20 @@ describe('Performance', () => {
       'scores',
       'pacing-today',
       'pacing-week',
+      'time-to-accept',
+      'time-to-reply',
     ]);
     expect(html).toContain('direct');
     expect(html).toContain('cap 10');
     expect(html).toContain('cap 40');
+  });
+
+  it('says there is no accept/reply timing yet instead of drawing an empty histogram', () => {
+    const html = render(base);
+    expect(html).toContain('No accepted connections yet');
+    expect(html).toContain('No logged replies yet');
+    expect(chartNames(html)).not.toContain('time-to-accept');
+    expect(chartNames(html)).not.toContain('time-to-reply');
   });
 
   it('says there are no scores when no targets exist', () => {

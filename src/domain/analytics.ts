@@ -2,11 +2,13 @@ export type {
   FunnelKey, FunnelStep, ScoreParts, ScoreBucket, ScoreHistogram,
   RateGroup, RateTotals, RatePoint, PacingRow, GroupBy,
   RungKey, RungEntry, RungGroup, RungsPayload, CampaignRollup,
+  DurationBucket, DurationHistogram,
 } from '../shared/analytics-contract.js';
 import type {
   FunnelKey, FunnelStep, ScoreParts, ScoreBucket, ScoreHistogram,
   RateGroup, RateTotals, RatePoint, PacingRow, GroupBy,
   RungKey, RungEntry, RungGroup, RungsPayload, CampaignRollup,
+  DurationHistogram,
 } from '../shared/analytics-contract.js';
 
 import type { StateDoc } from '../store/state.js';
@@ -261,8 +263,88 @@ export function scoreDistribution(state: AnalyticsInput, input: { bucketSize?: n
   return { buckets, total: scores.length, min, max };
 }
 
+/**
+ * Days from each `fromType` interaction to the earliest later `toType`
+ * interaction for the same person — the invite-to-accept or message-to-reply
+ * gap. A failed send (outcome 'error') never started a real clock, and an
+ * event with no later match (not yet accepted/replied) contributes nothing
+ * rather than an unbounded or made-up duration.
+ */
+function durationsBetween(interactions: Interaction[], fromType: Interaction['type'], toType: Interaction['type']): number[] {
+  const byPerson = new Map<string, Interaction[]>();
+  for (const interaction of interactions) {
+    if (!interaction.personId) continue;
+    const list = byPerson.get(interaction.personId) ?? [];
+    list.push(interaction);
+    byPerson.set(interaction.personId, list);
+  }
+  const durations: number[] = [];
+  for (const start of interactions) {
+    if (start.type !== fromType || start.outcome !== 'ok' || !start.personId) continue;
+    const match = (byPerson.get(start.personId) ?? [])
+      .filter((candidate) => candidate.type === toType && candidate.outcome === 'ok' && candidate.at >= start.at)
+      .sort((a, b) => (a.at < b.at ? -1 : 1))[0];
+    if (!match) continue;
+    durations.push((new Date(match.at).getTime() - new Date(start.at).getTime()) / DAY_MS);
+  }
+  return durations;
+}
+
+/** Same bucketing shape as scoreDistribution, one day per bucket by default. */
+function durationHistogram(durations: number[], bucketSizeDays = 1): DurationHistogram {
+  if (durations.length === 0) return { buckets: [], total: 0, min: 0, max: 0, unit: 'days' };
+  const min = Math.min(...durations);
+  const max = Math.max(...durations);
+  const start = Math.floor(min / bucketSizeDays) * bucketSizeDays;
+  const buckets: { min: number; max: number; count: number }[] = [];
+  for (let edge = start; edge <= max; edge += bucketSizeDays) {
+    buckets.push({ min: edge, max: edge + bucketSizeDays, count: 0 });
+  }
+  for (const duration of durations) {
+    const index = Math.floor((duration - start) / bucketSizeDays);
+    const bucket = buckets[index];
+    if (bucket) bucket.count += 1;
+  }
+  return { buckets, total: durations.length, min, max, unit: 'days' };
+}
+
+/** How long a sent connection request takes to be accepted, in day buckets. */
+export function timeToAccept(state: AnalyticsInput, opts: { bucketSizeDays?: number } = {}): DurationHistogram {
+  return durationHistogram(durationsBetween(state.interactions, 'invite_sent', 'accept_detected'), opts.bucketSizeDays ?? 1);
+}
+
+/** How long a sent message takes to get a logged reply, in day buckets. */
+export function timeToReply(state: AnalyticsInput, opts: { bucketSizeDays?: number } = {}): DurationHistogram {
+  return durationHistogram(durationsBetween(state.interactions, 'message_sent', 'reply_logged'), opts.bucketSizeDays ?? 1);
+}
+
 const CONTACTED: Target['status'][] = ['requested', 'connected', 'messaged', 'replied'];
 const ACCEPTED: Target['status'][] = ['connected', 'messaged', 'replied'];
+
+export interface JobOutreach {
+  contacted: number;
+  accepted: number;
+  replied: number;
+}
+
+/**
+ * How much outreach has happened at a job's company, summed across every
+ * campaign there. Jobs and campaigns have no foreign key between them — both
+ * sides only carry a company name — so this joins the same way the company
+ * logo already does: by the normalized company key, not by id.
+ */
+export function jobOutreach(state: AnalyticsInput, company: string): JobOutreach {
+  const key = companyMediaKey(company);
+  const rollups = campaignRollup(state).filter((rollup) => rollup.companyMediaKey === key);
+  return rollups.reduce<JobOutreach>(
+    (acc, rollup) => ({
+      contacted: acc.contacted + rollup.contacted,
+      accepted: acc.accepted + rollup.accepted,
+      replied: acc.replied + rollup.replied,
+    }),
+    { contacted: 0, accepted: 0, replied: 0 },
+  );
+}
 
 export function campaignRollup(state: AnalyticsInput): CampaignRollup[] {
   return state.campaigns.map((campaign) => {

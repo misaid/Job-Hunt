@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Briefcase, ExternalLink } from 'lucide-react';
 import { Chip } from '@/components/Chip';
 import { EmptyState } from '@/components/EmptyState';
+import { ExportCsvButton } from '@/components/ExportCsvButton';
 import { FilterBar, type FilterGroup } from '@/components/FilterBar';
 import { MediaCell } from '@/components/MediaCell';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -95,6 +96,13 @@ export default function Jobs({ payload }: JobsProps) {
           clearStatus();
           clearWorkplace();
         }}
+        actions={
+          <ExportCsvButton
+            filename="jobs.csv"
+            headers={['title', 'company', 'location', 'workplace', 'posted', 'status', 'url']}
+            rows={filtered.map((job) => [job.title, job.company, job.location, job.workplaceType, job.postedText, job.status, job.url])}
+          />
+        }
       />
       {filtered.length === 0 ? (
         <p className="empty text-sm text-muted-foreground">No jobs match these filters.</p>
@@ -108,6 +116,7 @@ export default function Jobs({ payload }: JobsProps) {
               <TableHead className="h-8 px-2 text-xs">workplace</TableHead>
               <TableHead className="h-8 px-2 text-xs">posted</TableHead>
               <TableHead className="h-8 px-2 text-xs">status</TableHead>
+              <TableHead className="h-8 px-2 text-xs">outreach</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -132,6 +141,9 @@ export default function Jobs({ payload }: JobsProps) {
                 <TableCell className="px-2 py-1.5 text-muted-foreground">{job.postedText}</TableCell>
                 <TableCell className="px-2 py-1.5">
                   <Chip label={job.status} kind={`status-${job.status}`} />
+                </TableCell>
+                <TableCell className="px-2 py-1.5 text-muted-foreground">
+                  {job.contacted === 0 ? '—' : `${job.contacted} contacted · ${job.replied} replied`}
                 </TableCell>
               </TableRow>
             ))}

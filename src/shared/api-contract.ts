@@ -1,4 +1,4 @@
-import type { FunnelStep, RatePoint, PacingRow, ScoreHistogram, RungsPayload, CampaignRollup, RateGroup, RateTotals, GroupBy } from './analytics-contract.js';
+import type { FunnelStep, RatePoint, PacingRow, ScoreHistogram, RungsPayload, CampaignRollup, RateGroup, RateTotals, GroupBy, DurationHistogram } from './analytics-contract.js';
 import type { InteractionType, ScoreBreakdown, Settings, TargetStatus, VariantStage } from '../types.js';
 
 export interface SummaryPayload {
@@ -32,6 +32,10 @@ export interface JobPayload {
   postedAt: string | null;
   status: string;
   mediaKey: string | null;
+  /** Outreach at this job's company, summed across every campaign there (joined by company name). */
+  contacted: number;
+  accepted: number;
+  replied: number;
 }
 
 export interface JobsPayload {
@@ -94,6 +98,8 @@ export interface PerfPayload {
   groups: { groupBy: GroupBy; groups: RateGroup[]; totals: RateTotals };
   scores: ScoreHistogram;
   pacing: { rows: PacingRow[] };
+  timeToAccept: DurationHistogram;
+  timeToReply: DurationHistogram;
 }
 
 export interface VariantPayload {

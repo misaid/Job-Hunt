@@ -39,7 +39,11 @@ export async function getSettings(deps: Deps, _input: Record<string, never>) {
   return deps.store.getSettings();
 }
 
-export async function updateSettings(deps: Deps, input: Partial<{ invitesPerDay: number; invitesPerWeek: number; messagesPerDay: number; minDelayMs: number; maxDelayMs: number; noteMaxChars: number; messageMaxChars: number }>) {
+export async function updateSettings(deps: Deps, input: Partial<{
+  invitesPerDay: number; invitesPerWeek: number; messagesPerDay: number; minDelayMs: number; maxDelayMs: number;
+  noteMaxChars: number; messageMaxChars: number;
+  quietHoursEnabled: boolean; quietHoursStartHour: number; quietHoursEndHour: number;
+}>) {
   if (Object.keys(input).length === 0) throw new AppError('INVALID_INPUT', 'no settings were provided', 'Pass at least one setting to update.');
   return deps.store.updateSettings(input);
 }
@@ -57,11 +61,14 @@ export function registerStatsTools(server: McpServer, deps: Deps): void {
   registerTool(server, deps, 'get_outreach_stats', 'Accept and reply rates grouped by variant, company, or day.', z.object({
     campaignId: z.string().optional(), groupBy: z.enum(['variant', 'company', 'day']),
   }), getOutreachStats);
-  registerTool(server, deps, 'get_settings', 'Read pacing caps and character limits.', z.object({}), getSettings);
-  registerTool(server, deps, 'update_settings', 'Update pacing caps and character limits.', z.object({
+  registerTool(server, deps, 'get_settings', 'Read pacing caps, character limits, and the quiet-hours window.', z.object({}), getSettings);
+  registerTool(server, deps, 'update_settings', 'Update pacing caps, character limits, and the quiet-hours do-not-send window.', z.object({
     invitesPerDay: z.number().int().min(0).optional(), invitesPerWeek: z.number().int().min(0).optional(),
     messagesPerDay: z.number().int().min(0).optional(), minDelayMs: z.number().int().min(0).optional(),
     maxDelayMs: z.number().int().min(0).optional(), noteMaxChars: z.number().int().min(1).optional(),
     messageMaxChars: z.number().int().min(1).optional(),
+    quietHoursEnabled: z.boolean().optional(),
+    quietHoursStartHour: z.number().int().min(0).max(23).optional(),
+    quietHoursEndHour: z.number().int().min(0).max(23).optional(),
   }), updateSettings);
 }

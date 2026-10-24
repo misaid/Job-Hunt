@@ -27,7 +27,10 @@ export async function searchJobs(deps: Deps, input: { keywords: string; location
   return { jobs, discovered, hiddenRemote: found.hiddenRemote };
 }
 
-export async function listJobs(deps: Deps, input: { status?: 'new' | 'applied' | 'skipped'; company?: string; limit?: number }) {
+const JOB_STATUSES = ['new', 'applied', 'phone_screen', 'onsite', 'offer', 'rejected', 'skipped'] as const;
+type JobStatusInput = (typeof JOB_STATUSES)[number];
+
+export async function listJobs(deps: Deps, input: { status?: JobStatusInput; company?: string; limit?: number }) {
   return deps.store.listJobs({
     ...(input.status ? { status: input.status } : {}),
     ...(input.company ? { company: input.company } : {}),
@@ -35,7 +38,7 @@ export async function listJobs(deps: Deps, input: { status?: 'new' | 'applied' |
   });
 }
 
-export async function setJobStatus(deps: Deps, input: { jobId: string; status: 'new' | 'applied' | 'skipped'; note?: string }) {
+export async function setJobStatus(deps: Deps, input: { jobId: string; status: JobStatusInput; note?: string }) {
   return deps.store.setJobStatus(input.jobId, input.status, input.note);
 }
 
@@ -44,11 +47,11 @@ export function registerJobTools(server: McpServer, deps: Deps): void {
     keywords: z.string(), location: z.string(), limit: z.number().int().min(1).max(100).optional(),
   }), searchJobs);
   registerTool(server, deps, 'list_jobs', 'List stored job records, newest first.', z.object({
-    status: z.enum(['new', 'applied', 'skipped']).optional(),
+    status: z.enum(JOB_STATUSES).optional(),
     company: z.string().optional(),
     limit: z.number().int().min(1).max(100).optional(),
   }), listJobs);
-  registerTool(server, deps, 'set_job_status', "Set a stored job record's status and optional note. jobId is the internal job_... id from search_jobs or list_jobs, not LinkedIn's posting id.", z.object({
-    jobId: z.string(), status: z.enum(['new', 'applied', 'skipped']), note: z.string().optional(),
+  registerTool(server, deps, 'set_job_status', "Set a stored job record's status and optional note, including an interview-pipeline stage (phone_screen, onsite, offer, rejected). jobId is the internal job_... id from search_jobs or list_jobs, not LinkedIn's posting id.", z.object({
+    jobId: z.string(), status: z.enum(JOB_STATUSES), note: z.string().optional(),
   }), setJobStatus);
 }

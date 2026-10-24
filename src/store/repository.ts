@@ -103,6 +103,8 @@ const NUMERIC_SETTING_KEYS = [
 
 const MIN_ONE_SETTING_KEYS: ReadonlySet<keyof Settings> = new Set(['noteMaxChars', 'messageMaxChars']);
 
+const HOUR_SETTING_KEYS = ['quietHoursStartHour', 'quietHoursEndHour'] as const satisfies readonly (keyof Settings)[];
+
 export interface TargetRow {
   target: Target;
   person: Person;
@@ -442,6 +444,20 @@ export class Store {
           throw new AppError('INVALID_INPUT', `${key} must be at least 1`, 'Pass a number of 1 or greater.');
         }
         next[key] = value;
+      }
+      for (const key of HOUR_SETTING_KEYS) {
+        const value = patch[key];
+        if (value === undefined) continue;
+        if (typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value > 23) {
+          throw new AppError('INVALID_INPUT', `${key} must be an hour between 0 and 23`, 'Pass an integer from 0 (midnight) to 23 (11pm).');
+        }
+        next[key] = value;
+      }
+      if (patch.quietHoursEnabled !== undefined) {
+        if (typeof patch.quietHoursEnabled !== 'boolean') {
+          throw new AppError('INVALID_INPUT', 'quietHoursEnabled must be a boolean', 'Pass true or false.');
+        }
+        next.quietHoursEnabled = patch.quietHoursEnabled;
       }
       if (next.minDelayMs > next.maxDelayMs) {
         throw new AppError(

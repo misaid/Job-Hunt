@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { ChevronRight, Users2 } from 'lucide-react';
 import { Chip } from '@/components/Chip';
 import { EmptyState } from '@/components/EmptyState';
+import { ExportCsvButton } from '@/components/ExportCsvButton';
 import { FilterBar, type FilterGroup } from '@/components/FilterBar';
 import { MediaCell } from '@/components/MediaCell';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -104,6 +105,13 @@ export default function People({ payload, onOpen }: PeopleProps) {
           clearStatus();
           clearRelationship();
         }}
+        actions={
+          <ExportCsvButton
+            filename="people.csv"
+            headers={['name', 'headline', 'company', 'degree', 'relationship', 'status', 'score', 'profileUrl']}
+            rows={filtered.map((person) => [person.name, person.headline, person.company, person.degree, person.relationship, person.status, person.score, person.profileUrl])}
+          />
+        }
       />
       {filtered.length === 0 ? (
         <p className="empty text-sm text-muted-foreground">No one matches these filters.</p>

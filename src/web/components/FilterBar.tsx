@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { Search, X } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { formatCount } from '@/lib/format';
@@ -30,6 +31,8 @@ export interface FilterBarProps {
   noun: string;
   onClear: () => void;
   className?: string;
+  /** Trailing controls for this view's own table, e.g. an export button. */
+  actions?: ReactNode;
 }
 
 /** A search box plus toggleable status/type chips, with a live match count. */
@@ -43,6 +46,7 @@ export function FilterBar({
   noun,
   onClear,
   className,
+  actions,
 }: FilterBarProps) {
   const anyActive = search.trim() !== '' || groups.some((group) => group.active.size > 0);
   return (
@@ -73,6 +77,7 @@ export function FilterBar({
             clear
           </button>
         ) : null}
+        {actions ? <div className="flex shrink-0 items-center gap-1.5">{actions}</div> : null}
       </div>
       {groups.map((group) => (
         <div key={group.key} data-filter-group={group.key} className="flex flex-wrap items-center gap-1.5">

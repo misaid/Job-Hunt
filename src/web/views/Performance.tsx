@@ -1,6 +1,7 @@
-import { BarChart3, Building2, Calendar, Filter, Gauge, LineChart, Target, TrendingUp } from 'lucide-react';
+import { BarChart3, Building2, Calendar, Filter, Gauge, Hourglass, LineChart, Target, TrendingUp } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { DurationHistogram } from '@/components/charts/DurationHistogram';
 import { FunnelChart } from '@/components/charts/FunnelChart';
 import { GroupBars } from '@/components/charts/GroupBars';
 import { PacingChart } from '@/components/charts/PacingChart';
@@ -25,7 +26,7 @@ export interface PerformanceProps {
  * An empty payload gets its own copy instead of a blank panel.
  */
 export default function Performance({ payload, groupBy, onGroupBy }: PerformanceProps) {
-  const { funnel, overTime, groups, scores, pacing } = payload;
+  const { funnel, overTime, groups, scores, pacing, timeToAccept, timeToReply } = payload;
 
   return (
     <div className="space-y-3">
@@ -136,6 +137,38 @@ export default function Performance({ payload, groupBy, onGroupBy }: Performance
             <p className="empty text-xs text-muted-foreground">No pacing caps set.</p>
           ) : (
             <PacingChart rows={pacing.rows} />
+          )}
+        </CardContent>
+      </Card>
+
+      <Card className="shadow-sm">
+        <CardHeader className="p-3.5 pb-1">
+          <CardTitle className="flex items-center gap-2 text-sm">
+            <Hourglass className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+            Time to accept
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="p-3.5 pt-1">
+          {timeToAccept.buckets.length === 0 ? (
+            <p className="empty text-xs text-muted-foreground">No accepted connections yet.</p>
+          ) : (
+            <DurationHistogram id="time-to-accept" caption="Days from connection request to acceptance" buckets={timeToAccept.buckets} />
+          )}
+        </CardContent>
+      </Card>
+
+      <Card className="shadow-sm">
+        <CardHeader className="p-3.5 pb-1">
+          <CardTitle className="flex items-center gap-2 text-sm">
+            <Hourglass className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+            Time to reply
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="p-3.5 pt-1">
+          {timeToReply.buckets.length === 0 ? (
+            <p className="empty text-xs text-muted-foreground">No logged replies yet.</p>
+          ) : (
+            <DurationHistogram id="time-to-reply" caption="Days from message to logged reply" buckets={timeToReply.buckets} />
           )}
         </CardContent>
       </Card>

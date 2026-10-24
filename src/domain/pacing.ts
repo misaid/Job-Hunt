@@ -69,6 +69,27 @@ export function assertPacing(kind: PacingKind, counter: Counter, settings: Setti
   );
 }
 
+/** Hour-of-day (local time) window check. A start after the end wraps past midnight. */
+export function isQuietHours(settings: Settings, now: Date): boolean {
+  if (!settings.quietHoursEnabled) return false;
+  const hour = now.getHours();
+  const { quietHoursStartHour: start, quietHoursEndHour: end } = settings;
+  if (start === end) return true;
+  if (start < end) return hour >= start && hour < end;
+  return hour >= start || hour < end;
+}
+
+export function assertQuietHours(settings: Settings, now: Date): void {
+  if (!isQuietHours(settings, now)) return;
+  const { quietHoursStartHour: start, quietHoursEndHour: end } = settings;
+  throw new AppError(
+    'QUIET_HOURS',
+    `sending is paused during quiet hours (${start}:00–${end}:00 local time)`,
+    'Wait until quiet hours end, or disable quietHoursEnabled via update_settings if you accept sending at this hour.',
+    { quietHoursStartHour: start, quietHoursEndHour: end },
+  );
+}
+
 export function delayFor(settings: Settings, random: () => number): number {
   const span = Math.max(0, settings.maxDelayMs - settings.minDelayMs);
   return Math.round(settings.minDelayMs + random() * span);

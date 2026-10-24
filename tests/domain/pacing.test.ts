@@ -4,7 +4,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { StateFile } from '../../src/store/state.js';
 import { Store } from '../../src/store/repository.js';
-import { assertPacing, delayFor, evaluatePacing } from '../../src/domain/pacing.js';
+import { assertPacing, assertQuietHours, delayFor, evaluatePacing, isQuietHours } from '../../src/domain/pacing.js';
 import { DEFAULT_SETTINGS } from '../../src/config.js';
 
 let dir: string;
@@ -81,6 +81,45 @@ describe('assertPacing', () => {
       expect((err as { code?: string }).code).toBe('RATE_LIMITED');
       expect((err as { details?: { nextSlotAt?: string } }).details?.nextSlotAt).toBeTruthy();
     }
+  });
+});
+
+describe('isQuietHours', () => {
+  it('is always false when quiet hours are disabled', () => {
+    expect(isQuietHours({ ...DEFAULT_SETTINGS, quietHoursEnabled: false, quietHoursStartHour: 0, quietHoursEndHour: 23 }, clock)).toBe(false);
+  });
+
+  it('treats a same-day window as [start, end)', () => {
+    const settings = { ...DEFAULT_SETTINGS, quietHoursEnabled: true, quietHoursStartHour: 9, quietHoursEndHour: 17 };
+    expect(isQuietHours(settings, new Date('2026-10-19T09:00:00'))).toBe(true);
+    expect(isQuietHours(settings, new Date('2026-10-19T16:59:00'))).toBe(true);
+    expect(isQuietHours(settings, new Date('2026-10-19T17:00:00'))).toBe(false);
+    expect(isQuietHours(settings, new Date('2026-10-19T08:59:00'))).toBe(false);
+  });
+
+  it('wraps past midnight when start is after end', () => {
+    const settings = { ...DEFAULT_SETTINGS, quietHoursEnabled: true, quietHoursStartHour: 22, quietHoursEndHour: 7 };
+    expect(isQuietHours(settings, new Date('2026-10-19T23:00:00'))).toBe(true);
+    expect(isQuietHours(settings, new Date('2026-10-19T03:00:00'))).toBe(true);
+    expect(isQuietHours(settings, new Date('2026-10-19T12:00:00'))).toBe(false);
+    expect(isQuietHours(settings, new Date('2026-10-19T07:00:00'))).toBe(false);
+  });
+});
+
+describe('assertQuietHours', () => {
+  it('throws QUIET_HOURS inside the window and passes outside it', () => {
+    const settings = { ...DEFAULT_SETTINGS, quietHoursEnabled: true, quietHoursStartHour: 22, quietHoursEndHour: 7 };
+    try {
+      assertQuietHours(settings, new Date('2026-10-19T23:00:00'));
+      throw new Error('expected a throw');
+    } catch (err) {
+      expect((err as { code?: string }).code).toBe('QUIET_HOURS');
+    }
+    expect(() => assertQuietHours(settings, new Date('2026-10-19T12:00:00'))).not.toThrow();
+  });
+
+  it('never throws when quiet hours are disabled', () => {
+    expect(() => assertQuietHours(DEFAULT_SETTINGS, new Date('2026-10-19T23:00:00'))).not.toThrow();
   });
 });
 

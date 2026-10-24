@@ -14,6 +14,9 @@ const SETTINGS = {
   maxDelayMs: 9000,
   noteMaxChars: 300,
   messageMaxChars: 1900,
+  quietHoursEnabled: false,
+  quietHoursStartHour: 22,
+  quietHoursEndHour: 7,
 };
 
 const payload: SettingsPayload = {
@@ -42,5 +45,17 @@ describe('Settings', () => {
     expect(html).toContain(`${SETTINGS.noteMaxChars} chars`);
     expect(html).toContain(`${SETTINGS.messageMaxChars} chars`);
     expect(html).toContain(`${Math.round(SETTINGS.minDelayMs / 1000)}s`);
+  });
+
+  it('says quiet hours are disabled when they are', () => {
+    const html = renderToStaticMarkup(<Settings payload={payload} />);
+    expect(html).toContain('Disabled');
+  });
+
+  it('shows the quiet-hours window in 12-hour time when enabled', () => {
+    const enabled: SettingsPayload = { ...payload, settings: { ...SETTINGS, quietHoursEnabled: true, quietHoursStartHour: 22, quietHoursEndHour: 7 } };
+    const html = renderToStaticMarkup(<Settings payload={enabled} />);
+    expect(html).toContain('10pm');
+    expect(html).toContain('7am');
   });
 });
