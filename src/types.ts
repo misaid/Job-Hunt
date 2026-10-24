@@ -104,6 +104,10 @@ export interface Settings {
   maxDelayMs: number;
   noteMaxChars: number;
   messageMaxChars: number;
+  /** Local-time do-not-send window. Disabled by default; start/end are hours 0-23 and may wrap past midnight. */
+  quietHoursEnabled: boolean;
+  quietHoursStartHour: number;
+  quietHoursEndHour: number;
 }
 
 export interface SessionInfo {
@@ -144,7 +148,7 @@ export interface MessageOutcome {
 }
 
 export type WorkplaceType = 'on_site' | 'remote' | 'hybrid' | 'unknown';
-export type JobStatus = 'new' | 'applied' | 'skipped';
+export type JobStatus = 'new' | 'applied' | 'phone_screen' | 'onsite' | 'offer' | 'rejected' | 'skipped';
 
 export interface RawJob {
   postingId: string;

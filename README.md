@@ -62,7 +62,8 @@ Or build once and point at `dist/index.js` with `node`.
   first; fully-remote postings are hidden and hybrid and on-site are kept. Read-only
   on LinkedIn, and records what it finds.
 - `list_jobs` — list stored job records, newest first, optionally filtered by status or company.
-- `set_job_status` — mark a stored job `new`, `applied`, or `skipped`, with an optional note.
+- `set_job_status` — move a stored job through `new` → `applied` → `phone_screen` →
+  `onsite` → `offer` / `rejected`, or `skipped`, with an optional note.
 
 `search_jobs` looks for postings matching a role in a place you name, and hides
 postings that are fully remote — hybrid and on-site are both welcome. Results come
@@ -113,8 +114,14 @@ never opens a browser, so it is safe to run while the MCP server is running.
 
 Tabs: **Today** (who accepted, who replied, what was drafted and never sent, new
 jobs, high-scoring people you have not contacted), **Performance** (funnel,
-accept/reply rates over time, by variant/company, score composition, pacing
-against your caps), **Campaigns**, **Jobs**, **People**.
+accept/reply rates over time, by variant/company, score composition, time to
+accept and time to reply, pacing against your caps), **Campaigns**, **Jobs**
+(each posting also shows how much outreach has happened at that company, joined
+by company name), **People**, **Settings** (also shows the quiet-hours window).
+
+Jobs, People, and Campaigns each have an **export CSV** button next to their
+filter bar — it exports exactly the rows the current filters and search leave on
+screen, not the whole table.
 
 Everything is computed server-side from the store; the page only renders. Access
 requires the per-run token in the URL it prints, which is set as a cookie on
@@ -160,6 +167,10 @@ sanitize a copy into `tests/fixtures/`, and commit it.
 - Reads are free to call. Writes require an approval id that expires in 15 minutes
   and can be used once.
 - Pacing caps default to 10 invites/day, 40/week, 25 messages/day with 3–9s jitter.
+- Quiet hours are off by default; once enabled via `update_settings`
+  (`quietHoursEnabled`, `quietHoursStartHour`, `quietHoursEndHour`, local time),
+  preparing or sending a connection request or message inside the window fails
+  with `QUIET_HOURS` instead of jittering into the middle of the night.
 - An ambiguous send marks the target `unknown` and is never retried automatically —
   check LinkedIn manually.
 - Everything is stored locally. Nothing is sent anywhere except LinkedIn.

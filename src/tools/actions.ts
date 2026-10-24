@@ -3,7 +3,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { Deps } from '../deps.js';
 import { registerTool } from '../mcp/register.js';
 import { AppError } from '../errors.js';
-import { assertPacing, awaitDelay } from '../domain/pacing.js';
+import { assertPacing, assertQuietHours, awaitDelay } from '../domain/pacing.js';
 import { assertMessageValid, assertNoteValid } from '../domain/validation.js';
 import { consumeApproval, prepareApproval } from '../domain/approvals.js';
 import { actionLogPath, appendActionLog } from './log.js';
@@ -75,6 +75,7 @@ export async function prepareConnectionRequest(deps: Deps, input: { personId: st
   }
   const settings = deps.store.getSettings();
   assertNoteValid(input.note, settings);
+  assertQuietHours(settings, deps.now());
   assertPacing('invite', deps.store, settings, deps.now());
   const preview = `Connect with ${person.name}${input.note ? `\n\nNote: ${input.note}` : ''}`;
   const approval = prepareApproval(deps.store, {
@@ -105,6 +106,7 @@ export async function sendConnectionRequest(deps: Deps, input: { approvalId: str
   const person = deps.store.getPerson(approval.payload.personId);
   if (person.relationship === 'connected') throw new AppError('ALREADY_CONNECTED', 'this person is already connected', 'No request was sent.');
   if (person.relationship === 'pending') throw new AppError('ALREADY_PENDING', 'a request is already pending', 'No request was sent.');
+  assertQuietHours(deps.store.getSettings(), deps.now());
   assertPacing('invite', deps.store, deps.store.getSettings(), deps.now());
   await awaitDelay(deps.store.getSettings(), deps.sleep, deps.random);
   consumeApproval(deps.store, input.approvalId, deps.now());
@@ -153,6 +155,7 @@ export async function prepareMessage(deps: Deps, input: { personId: string; camp
     settings,
     priorMessages: deps.store.messagesTo(person.id).map((interaction) => interaction.text ?? ''),
   });
+  assertQuietHours(settings, deps.now());
   assertPacing('message', deps.store, settings, deps.now());
   const variant = input.variantId
     ? deps.store.listVariants().find((candidate) => candidate.id === input.variantId)
@@ -200,6 +203,7 @@ export async function sendMessage(deps: Deps, input: { approvalId: string }) {
     settings: deps.store.getSettings(),
     priorMessages: deps.store.messagesTo(person.id).map((interaction) => interaction.text ?? ''),
   });
+  assertQuietHours(deps.store.getSettings(), deps.now());
   assertPacing('message', deps.store, deps.store.getSettings(), deps.now());
   await awaitDelay(deps.store.getSettings(), deps.sleep, deps.random);
   consumeApproval(deps.store, input.approvalId, deps.now());

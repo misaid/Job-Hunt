@@ -53,4 +53,19 @@ describe('settings', () => {
   it('accepts zero caps, which means "refuse everything"', () => {
     expect(store.updateSettings({ invitesPerDay: 0 }).invitesPerDay).toBe(0);
   });
+
+  it('defaults quiet hours to disabled, 22:00-7:00', () => {
+    expect(store.getSettings()).toMatchObject({ quietHoursEnabled: false, quietHoursStartHour: 22, quietHoursEndHour: 7 });
+  });
+
+  it('updates quiet hours independently', () => {
+    const updated = store.updateSettings({ quietHoursEnabled: true, quietHoursStartHour: 21, quietHoursEndHour: 8 });
+    expect(updated).toMatchObject({ quietHoursEnabled: true, quietHoursStartHour: 21, quietHoursEndHour: 8 });
+  });
+
+  it('rejects an hour outside 0-23 and a non-boolean enabled flag', () => {
+    expect(() => store.updateSettings({ quietHoursStartHour: 24 })).toThrowError(/quietHoursStartHour/);
+    expect(() => store.updateSettings({ quietHoursEndHour: -1 })).toThrowError(/quietHoursEndHour/);
+    expect(() => store.updateSettings({ quietHoursEnabled: 'yes' as unknown as boolean })).toThrowError(/quietHoursEnabled/);
+  });
 });

@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react';
-import { Clock3, Info, MessageSquareText, ShieldCheck, Timer } from 'lucide-react';
+import { Clock3, Info, Moon, MessageSquareText, ShieldCheck, Timer } from 'lucide-react';
 import { PacingBar } from '@/components/PacingBar';
 import { Card, CardContent } from '@/components/ui/card';
 import type { SettingsPayload } from '../../shared/api-contract';
+import { formatHour } from '@/lib/format';
 
 export interface SettingsProps {
   payload: SettingsPayload;
@@ -48,6 +49,25 @@ export default function Settings({ payload }: SettingsProps) {
             <SettingTile icon={<MessageSquareText className="h-3.5 w-3.5" />} label="note limit" value={`${settings.noteMaxChars} chars`} />
             <SettingTile icon={<MessageSquareText className="h-3.5 w-3.5" />} label="message limit" value={`${settings.messageMaxChars} chars`} />
           </div>
+        </CardContent>
+      </Card>
+
+      <Card className="shadow-sm">
+        <CardContent className="p-3.5">
+          <h2 className="mb-2.5 flex items-center gap-2 text-sm font-semibold">
+            <Moon className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+            Quiet hours
+          </h2>
+          {settings.quietHoursEnabled ? (
+            <p className="text-sm">
+              No sends from <span className="font-medium tabular-nums">{formatHour(settings.quietHoursStartHour)}</span> to{' '}
+              <span className="font-medium tabular-nums">{formatHour(settings.quietHoursEndHour)}</span>, local time.
+            </p>
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              Disabled — sends are only limited by the pacing caps above, any hour.
+            </p>
+          )}
         </CardContent>
       </Card>
     </div>

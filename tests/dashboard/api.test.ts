@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  campaignPayload, campaignsPayload, jobsPayload, peoplePayload, summaryPayload,
+  campaignPayload, campaignsPayload, jobsPayload, peoplePayload, perfPayload, summaryPayload,
   variantsPayload, settingsPayload, personDetailPayload,
 } from '../../src/dashboard/api.js';
 import { defaultState, type StateDoc } from '../../src/store/state.js';
@@ -79,6 +79,36 @@ describe('jobsPayload', () => {
     }));
     expect(payload.jobs[0]).toMatchObject({ id: 'job_1', company: 'Acme, Inc.', mediaKey: 'acme-inc' });
   });
+
+  it('sums outreach from campaigns at the same company, joined by company name', () => {
+    const payload = jobsPayload(state({
+      jobs: [{
+        id: 'job_1', postingId: '1', title: 'Data Engineer', company: 'Acme, Inc.', location: 'Edmonton',
+        workplaceType: 'hybrid', url: 'https://www.linkedin.com/jobs/view/1/', postedText: '1 day ago',
+        postedAt: '2026-10-19T00:00:00.000Z', status: 'new',
+        firstSeenAt: '2026-10-19T00:00:00.000Z', lastSeenAt: '2026-10-19T00:00:00.000Z',
+      }],
+      people: [person],
+      campaigns: [{ id: 'cmp_1', company: 'Acme, Inc.', roleTitle: 'SWE', jobDescription: '', status: 'active', createdAt: '2026-10-01T00:00:00.000Z' }],
+      targets: [{
+        campaignId: 'cmp_1', personId: 'per_1', score: 61, status: 'replied', updatedAt: NOW.toISOString(),
+        scoreBreakdown: { functionRelevance: 40, persona: 15, personaKind: 'peer', degreeBonus: 6, mutualBonus: 0, unknownTitlePenalty: 0, total: 61 },
+      }],
+    }));
+    expect(payload.jobs[0]).toMatchObject({ contacted: 1, accepted: 1, replied: 1 });
+  });
+
+  it('reports zero outreach for a job with no campaign at its company', () => {
+    const payload = jobsPayload(state({
+      jobs: [{
+        id: 'job_1', postingId: '1', title: 'Data Engineer', company: 'Acme, Inc.', location: 'Edmonton',
+        workplaceType: 'hybrid', url: 'https://www.linkedin.com/jobs/view/1/', postedText: '1 day ago',
+        postedAt: '2026-10-19T00:00:00.000Z', status: 'new',
+        firstSeenAt: '2026-10-19T00:00:00.000Z', lastSeenAt: '2026-10-19T00:00:00.000Z',
+      }],
+    }));
+    expect(payload.jobs[0]).toMatchObject({ contacted: 0, accepted: 0, replied: 0 });
+  });
 });
 
 describe('campaignPayload', () => {
@@ -113,6 +143,19 @@ describe('campaignPayload', () => {
     // broken image for every company that was never captured.
     const withoutLogo = state({ campaigns: [campaign], media: [] });
     expect(campaignsPayload(withoutLogo).campaigns[0]?.companyMediaKey).toBeNull();
+  });
+});
+
+describe('perfPayload', () => {
+  it('carries time-to-accept and time-to-reply histograms alongside the rest', () => {
+    const payload = perfPayload(state({
+      interactions: [
+        { id: 'i1', type: 'invite_sent', personId: 'per_1', at: '2026-10-17T00:00:00.000Z', outcome: 'ok' },
+        { id: 'i2', type: 'accept_detected', personId: 'per_1', at: '2026-10-18T00:00:00.000Z', outcome: 'ok' },
+      ],
+    }), 'variant', NOW);
+    expect(payload.timeToAccept).toMatchObject({ total: 1, min: 1, max: 1 });
+    expect(payload.timeToReply).toEqual({ buckets: [], total: 0, min: 0, max: 0, unit: 'days' });
   });
 });
 

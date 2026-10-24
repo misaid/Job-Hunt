@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { ChevronRight, Megaphone } from 'lucide-react';
 import { Chip } from '@/components/Chip';
 import { EmptyState } from '@/components/EmptyState';
+import { ExportCsvButton } from '@/components/ExportCsvButton';
 import { FilterBar, type FilterGroup } from '@/components/FilterBar';
 import { MediaCell } from '@/components/MediaCell';
 import { Button } from '@/components/ui/button';
@@ -88,6 +89,13 @@ export default function Campaigns({ payload, onOpen }: CampaignsProps) {
           setSearch('');
           clearStatus();
         }}
+        actions={
+          <ExportCsvButton
+            filename="campaigns.csv"
+            headers={['company', 'role', 'status', 'targets', 'contacted', 'accepted', 'replied', 'topScore']}
+            rows={filtered.map((campaign) => [campaign.company, campaign.roleTitle, campaign.status, campaign.targets, campaign.contacted, campaign.accepted, campaign.replied, campaign.topScore])}
+          />
+        }
       />
       {filtered.length === 0 ? (
         <p className="empty text-sm text-muted-foreground">No campaigns match these filters.</p>

@@ -65,4 +65,12 @@ describe('list_jobs and set_job_status', () => {
   it('reports an unknown job id', async () => {
     await expect(setJobStatus(deps, { jobId: 'job_nope', status: 'applied' })).rejects.toThrow(/No job/);
   });
+
+  it('accepts interview-pipeline stages', async () => {
+    await searchJobs(deps, { keywords: 'pm', location: 'Denver' });
+    const [first] = deps.store.listJobs();
+    const updated = await setJobStatus(deps, { jobId: first?.id ?? '', status: 'onsite' });
+    expect(updated.status).toBe('onsite');
+    expect(await listJobs(deps, { status: 'onsite' })).toHaveLength(1);
+  });
 });

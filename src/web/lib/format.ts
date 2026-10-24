@@ -9,6 +9,14 @@ export function formatPercent(value: number): string {
   return `${Math.round(value)}%`;
 }
 
+/** 0-23 as a 12-hour clock label, e.g. 22 -> "10pm", 0 -> "12am". */
+export function formatHour(hour: number): string {
+  const normalized = ((hour % 24) + 24) % 24;
+  const period = normalized < 12 ? 'am' : 'pm';
+  const twelve = normalized % 12 === 0 ? 12 : normalized % 12;
+  return `${twelve}${period}`;
+}
+
 const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;

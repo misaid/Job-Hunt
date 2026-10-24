@@ -90,6 +90,20 @@ export interface RungsPayload {
   pendingApprovals: number;
 }
 
+export interface DurationBucket {
+  min: number;
+  max: number;
+  count: number;
+}
+
+export interface DurationHistogram {
+  buckets: DurationBucket[];
+  total: number;
+  min: number;
+  max: number;
+  unit: 'days';
+}
+
 export interface CampaignRollup {
   campaignId: string;
   company: string;

@@ -67,4 +67,18 @@ describe('job records', () => {
     expect(() => store.getJob('job_nope')).toThrow(/No job/);
     expect(() => store.setJobStatus('job_nope', 'applied')).toThrow(/No job/);
   });
+
+  it('moves a job through the interview pipeline stages', () => {
+    const { job } = store.upsertJob(raw('4001001'));
+    for (const status of ['applied', 'phone_screen', 'onsite', 'offer'] as const) {
+      expect(store.setJobStatus(job.id, status).status).toBe(status);
+    }
+    expect(store.listJobs({ status: 'offer' }).map((j) => j.id)).toEqual([job.id]);
+  });
+
+  it('allows moving a job to rejected from any stage', () => {
+    const { job } = store.upsertJob(raw('4001001'));
+    store.setJobStatus(job.id, 'onsite');
+    expect(store.setJobStatus(job.id, 'rejected').status).toBe('rejected');
+  });
 });

@@ -1,5 +1,5 @@
 import {
-  campaignRollup, distinctPeopleWith, funnel, groupRates, pacingStatus, ratesOverTime, scoreDistribution, todayRungs,
+  campaignRollup, distinctPeopleWith, funnel, groupRates, jobOutreach, pacingStatus, ratesOverTime, scoreDistribution, timeToAccept, timeToReply, todayRungs,
   type AnalyticsInput, type CampaignRollup, type FunnelStep, type GroupBy, type PacingRow,
   type RatePoint, type RungsPayload, type ScoreHistogram,
 } from '../domain/analytics.js';
@@ -64,12 +64,14 @@ export function summaryPayload(state: StateDoc, now: Date): SummaryPayload {
 }
 
 export function jobsPayload(state: StateDoc): JobsPayload {
+  const input: Input = state;
   return {
     jobs: state.jobs.map((job) => ({
       id: job.id, title: unescapeHtml(job.title), company: unescapeHtml(job.company), location: unescapeHtml(job.location),
       workplaceType: job.workplaceType, url: job.url, postedText: job.postedText,
       postedAt: job.postedAt, status: job.status,
       mediaKey: mediaKeyFor(state.media, 'company', companyMediaKey(job.company)),
+      ...jobOutreach(input, job.company),
     })),
   };
 }
@@ -153,6 +155,8 @@ export function perfPayload(state: StateDoc, groupBy: GroupBy, now: Date): PerfP
     groups: groupRates(input, groupBy),
     scores: scoreDistribution(input),
     pacing: { rows: pacingStatus(input, now).rows },
+    timeToAccept: timeToAccept(input),
+    timeToReply: timeToReply(input),
   };
 }
 

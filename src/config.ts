@@ -10,6 +10,9 @@ export const DEFAULT_SETTINGS: Settings = {
   maxDelayMs: 9000,
   noteMaxChars: 300,
   messageMaxChars: 1900,
+  quietHoursEnabled: false,
+  quietHoursStartHour: 22,
+  quietHoursEndHour: 7,
 };
 
 export const APPROVAL_TTL_MS = 15 * 60 * 1000;

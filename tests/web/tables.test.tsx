@@ -15,8 +15,8 @@ const campaigns: CampaignsPayload = {
 
 const jobs: JobsPayload = {
   jobs: [
-    { id: 'job_1', title: 'Data Engineer', company: 'Acme', location: 'Edmonton', workplaceType: 'hybrid', url: 'https://example.com/1', postedText: '1 day ago', postedAt: '2026-10-19T00:00:00.000Z', status: 'new', mediaKey: 'acme' },
-    { id: 'job_2', title: 'Platform Engineer', company: 'Globex', location: 'Remote (CA)', workplaceType: 'on_site', url: 'https://example.com/2', postedText: '3 days ago', postedAt: '2026-10-17T00:00:00.000Z', status: 'applied', mediaKey: null },
+    { id: 'job_1', title: 'Data Engineer', company: 'Acme', location: 'Edmonton', workplaceType: 'hybrid', url: 'https://example.com/1', postedText: '1 day ago', postedAt: '2026-10-19T00:00:00.000Z', status: 'new', mediaKey: 'acme', contacted: 2, accepted: 1, replied: 1 },
+    { id: 'job_2', title: 'Platform Engineer', company: 'Globex', location: 'Remote (CA)', workplaceType: 'on_site', url: 'https://example.com/2', postedText: '3 days ago', postedAt: '2026-10-17T00:00:00.000Z', status: 'applied', mediaKey: null, contacted: 0, accepted: 0, replied: 0 },
   ],
 };
 
@@ -106,6 +106,12 @@ describe('Jobs', () => {
 
   it('renders an empty state for no jobs', () => {
     expect(renderToStaticMarkup(<Jobs payload={{ jobs: [] }} />)).toContain('No jobs yet');
+  });
+
+  it('shows outreach at the job\'s company, or a dash when none', () => {
+    const html = renderToStaticMarkup(<Jobs payload={jobs} />);
+    expect(html).toContain('2 contacted · 1 replied');
+    expect(html).toContain('>—<');
   });
 
   it('offers status and workplace filter chips derived from the jobs shown', () => {
