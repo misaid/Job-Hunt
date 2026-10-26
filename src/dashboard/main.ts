@@ -9,7 +9,7 @@ async function main(): Promise<void> {
   const server = await startDashboardServer({ config, token });
   // This process never touches Chromium, so it is safe to run beside the MCP.
   console.log(`LinkedIn outreach dashboard: ${server.url}`);
-  console.log('Read-only. Nothing here writes to state.json or LinkedIn.');
+  console.log('Read-only except for clearing Today rungs; it never drives LinkedIn.');
   const shutdown = async (): Promise<void> => {
     await server.close();
     process.exit(0);

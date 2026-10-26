@@ -9,15 +9,18 @@ export interface ChipProps {
   kind?: string;
   icon?: ReactNode;
   className?: string;
+  /** Native tooltip, e.g. the denominator behind a rate. */
+  title?: string;
 }
 
 /** A small pill. Zero counts stay muted so the eye skips them; status chips carry a tone. */
-export function Chip({ label, kind = '', icon, className }: ChipProps) {
+export function Chip({ label, kind = '', icon, className, title }: ChipProps) {
   const muted = kind.includes('muted');
   const tone = toneFor(kind);
   return (
     <Badge
       variant={muted ? 'outline' : 'secondary'}
+      title={title}
       className={cn(
         'chip inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium',
         kind,

@@ -13,6 +13,8 @@ export interface RungSectionProps {
   icon?: ReactNode;
   /** Copy for an empty rung. Rendered instead of the children, never as blank space. */
   empty?: string;
+  /** A small control in the heading, e.g. a clear action for a to-do rung. */
+  action?: ReactNode;
   children?: ReactNode;
   footer?: ReactNode;
   className?: string;
@@ -31,6 +33,7 @@ export function RungSection({
   tone = 'normal',
   icon,
   empty,
+  action,
   children,
   footer,
   className,
@@ -60,6 +63,7 @@ export function RungSection({
         >
           {formatCount(count)}
         </span>
+        {action}
       </h2>
       {empty === undefined ? (
         <>

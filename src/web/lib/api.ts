@@ -42,3 +42,29 @@ export function useEndpoint<T>(path: string): EndpointResult<T> {
 
   return { data, error, loading };
 }
+
+/**
+ * One write call, for actions the cockpit owns rather than LinkedIn. Sends the
+ * dashboard token the same way reads do, and surfaces the server's own error
+ * text so a refused clear does not look like a dead button.
+ */
+export async function postJson<T>(path: string, body: unknown): Promise<T> {
+  const res = await fetch(withToken(path), {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+    credentials: 'same-origin',
+  });
+  const text = await res.text();
+  if (!res.ok) {
+    let message = text || `HTTP ${res.status}`;
+    try {
+      const parsed = JSON.parse(text) as { error?: unknown };
+      if (typeof parsed.error === 'string') message = parsed.error;
+    } catch {
+      // Not JSON; keep the raw text.
+    }
+    throw new Error(message);
+  }
+  return JSON.parse(text) as T;
+}

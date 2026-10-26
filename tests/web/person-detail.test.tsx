@@ -9,14 +9,14 @@ const payload: PersonDetailPayload = {
   person: {
     id: 'per_1', name: 'Dana Reed', headline: 'Staff Engineer', company: 'Acme', profileSlug: 'dana-reed',
     profileUrl: 'https://www.linkedin.com/in/dana-reed', degree: 2, relationship: 'connected',
-    location: null, score: 61, status: 'connected', campaignId: 'cmp_1', mediaKey: null,
+    location: null, score: 61, status: 'connected', campaignId: 'cmp_1', campaignRole: 'Staff Engineer', campaignCompany: 'Acme', mediaKey: null,
   },
   scoreBreakdown: { functionRelevance: 40, persona: 15, personaKind: 'peer', degreeBonus: 6, mutualBonus: 0, unknownTitlePenalty: 0, total: 61 },
   notes: 'Met at a conference in May.',
   campaigns: [{ campaignId: 'cmp_1', company: 'Acme', roleTitle: 'Staff Engineer', status: 'connected', score: 61, variant: null }],
   interactions: [
-    { id: 'int_2', type: 'accept_detected', at: '2026-10-19T00:00:00.000Z', text: null, outcome: 'ok', campaignId: 'cmp_1' },
-    { id: 'int_1', type: 'invite_sent', at: '2026-10-18T00:00:00.000Z', text: null, outcome: 'ok', campaignId: 'cmp_1' },
+    { id: 'int_2', type: 'accept_detected', at: '2026-10-19T00:00:00.000Z', text: null, outcome: 'ok', error: null, campaignId: 'cmp_1', approvalId: null, draftText: null, variant: null },
+    { id: 'int_1', type: 'invite_sent', at: '2026-10-18T00:00:00.000Z', text: null, outcome: 'ok', error: null, campaignId: 'cmp_1', approvalId: 'apr_1', draftText: null, variant: null },
   ],
 };
 
@@ -44,14 +44,52 @@ describe('PersonDetail', () => {
     expect(html).toContain('Staff Engineer');
   });
 
-  it('renders the interaction history newest first with an age', () => {
+  it('renders the conversation chain oldest first with an age', () => {
     const html = render(payload);
-    const acceptedAt = html.indexOf('accepted the connection');
-    const sentAt = html.indexOf('connection request sent');
-    expect(acceptedAt).toBeGreaterThan(-1);
+    const sentAt = html.indexOf('Connection request');
+    const acceptedAt = html.indexOf('Accepted the connection');
     expect(sentAt).toBeGreaterThan(-1);
-    expect(acceptedAt).toBeLessThan(sentAt);
+    expect(acceptedAt).toBeGreaterThan(-1);
+    expect(sentAt).toBeLessThan(acceptedAt);
     expect(html).toContain('2 days ago');
+  });
+
+  it('pairs a prepared draft with its send and shows the draft text', () => {
+    const html = render({
+      ...payload,
+      interactions: [
+        {
+          id: 'int_p', type: 'message_prepared', at: '2026-10-19T09:00:00.000Z', text: null,
+          outcome: 'ok', error: null, campaignId: 'cmp_1', approvalId: 'apr_2',
+          draftText: 'Hi Dana, thanks for connecting.', variant: null,
+        },
+        {
+          id: 'int_s', type: 'message_sent', at: '2026-10-19T09:05:00.000Z', text: 'Hi Dana, thanks for connecting.',
+          outcome: 'ok', error: null, campaignId: 'cmp_1', approvalId: 'apr_2', draftText: null, variant: null,
+        },
+        {
+          id: 'int_r', type: 'reply_logged', at: '2026-10-20T09:00:00.000Z', text: 'Happy to chat next week.',
+          outcome: 'ok', error: null, campaignId: 'cmp_1', approvalId: null, draftText: null, variant: null,
+        },
+      ],
+    });
+    expect(html).toContain('Message sent');
+    expect(html).toContain('Hi Dana, thanks for connecting.');
+    expect(html).toContain('Happy to chat next week.');
+    expect(html).toContain('1 message');
+    expect(html).toContain('1 reply');
+  });
+
+  it('collapses repeated unsent drafts into one step', () => {
+    const drafts = Array.from({ length: 4 }, (_unused, index) => ({
+      id: `int_d${index}`, type: 'message_prepared' as const, at: `2026-10-19T09:0${index}:00.000Z`, text: null,
+      outcome: 'ok' as const, error: null, campaignId: 'cmp_1', approvalId: `apr_${index}`,
+      draftText: `Draft ${index}`, variant: null,
+    }));
+    const html = render({ ...payload, interactions: drafts });
+    expect(html).toContain('Message drafts (4)');
+    expect(html).toContain('4 drafts · never sent');
+    expect(html).toContain('Draft 3');
   });
 
   it('renders an empty state when there is no score breakdown or history', () => {

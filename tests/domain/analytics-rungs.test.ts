@@ -95,6 +95,27 @@ describe('todayRungs', () => {
     expect(todayRungs(followedUp, NOW).groups[1]?.entries).toEqual([]);
   });
 
+  it('drops a reply only after an explicit reply_cleared marker', () => {
+    const cleared = state({
+      people: [person(1)],
+      targets: [target('per_1', 60, 'messaged')],
+      interactions: [
+        event('reply_logged', 'per_1', '2026-10-19T09:00:00.000Z'),
+        event('reply_cleared', 'per_1', '2026-10-19T10:00:00.000Z'),
+      ],
+    });
+    expect(todayRungs(cleared, NOW).groups[1]?.entries).toEqual([]);
+
+    // A follow-up send rewrites the target to `messaged`; that alone must not
+    // hide the reply. Only the marker (or an outbound answer) does.
+    const stillWaiting = state({
+      people: [person(1)],
+      targets: [target('per_1', 60, 'messaged')],
+      interactions: [event('reply_logged', 'per_1', '2026-10-19T09:00:00.000Z')],
+    });
+    expect(todayRungs(stillWaiting, NOW).groups[1]?.entries).toHaveLength(1);
+  });
+
   it('lists a prepared draft that never became a send, with its approval expiry', () => {
     const approval: Approval = {
       id: 'apr_1', kind: 'message',
@@ -120,6 +141,27 @@ describe('todayRungs', () => {
       ],
     });
     expect(todayRungs(input, NOW).groups[2]?.entries).toEqual([]);
+  });
+
+  it('drops a draft that was explicitly cleared', () => {
+    const cleared = state({
+      people: [person(1)],
+      interactions: [
+        event('message_prepared', 'per_1', '2026-10-20T11:00:00.000Z'),
+        event('draft_cleared', 'per_1', '2026-10-20T11:05:00.000Z'),
+      ],
+    });
+    expect(todayRungs(cleared, NOW).groups[2]?.entries).toEqual([]);
+
+    // A clear from before the draft was prepared cannot hide the new draft.
+    const staleClear = state({
+      people: [person(1)],
+      interactions: [
+        event('draft_cleared', 'per_1', '2026-10-20T10:00:00.000Z'),
+        event('message_prepared', 'per_1', '2026-10-20T11:00:00.000Z'),
+      ],
+    });
+    expect(todayRungs(staleClear, NOW).groups[2]?.entries).toHaveLength(1);
   });
 
   it('lists new jobs newest first with the company logo key', () => {

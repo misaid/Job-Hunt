@@ -46,9 +46,9 @@ function chartNames(html: string): string[] {
 }
 
 describe('Performance', () => {
-  it('shows an explicit empty state for a variant grouping with no variants', () => {
+  it('shows an explicit empty state for a variant grouping with no tagged sends', () => {
     const html = render(base);
-    expect(html).toContain('No variants yet');
+    expect(html).toContain('No sends tagged to a variant yet');
     expect(html).toContain('Discovered');
   });
 

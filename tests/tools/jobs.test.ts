@@ -6,7 +6,7 @@ import { StateFile } from '../../src/store/state.js';
 import { Store } from '../../src/store/repository.js';
 import type { Deps } from '../../src/deps.js';
 import type { RawJob } from '../../src/types.js';
-import { listJobs, searchJobs, setJobStatus } from '../../src/tools/jobs.js';
+import { addJobForCampaign, listJobs, searchJobs, setJobStatus } from '../../src/tools/jobs.js';
 
 let dir: string;
 let deps: Deps;
@@ -72,5 +72,23 @@ describe('list_jobs and set_job_status', () => {
     const updated = await setJobStatus(deps, { jobId: first?.id ?? '', status: 'onsite' });
     expect(updated.status).toBe('onsite');
     expect(await listJobs(deps, { status: 'onsite' })).toHaveLength(1);
+  });
+});
+
+describe('add_job_for_campaign', () => {
+  it('creates a job for a campaign applied to directly, then tracks it like any other', async () => {
+    const campaign = deps.store.createCampaign({ company: 'Michetti', roleTitle: 'Junior Developer', jobDescription: 'x', appliedAt: '2026-10-21' });
+    const created = await addJobForCampaign(deps, { campaignId: campaign.id });
+    expect(created.job.campaignId).toBe(campaign.id);
+    expect(created.job.status).toBe('applied');
+    expect(created.created).toBe(true);
+
+    const onsite = await setJobStatus(deps, { jobId: created.job.id, status: 'onsite' });
+    expect(onsite.status).toBe('onsite');
+    expect(await listJobs(deps, { company: 'Michetti' })).toHaveLength(1);
+  });
+
+  it('reports an unknown campaign id', async () => {
+    await expect(addJobForCampaign(deps, { campaignId: 'cmp_missing' })).rejects.toThrow(/No campaign/);
   });
 });

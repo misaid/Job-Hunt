@@ -30,7 +30,7 @@ describe('campaign tools', () => {
     expect(created.id.startsWith('cmp_')).toBe(true);
     const fetched = await getCampaign(deps, { campaignId: created.id });
     expect(fetched.campaign.company).toBe('Acme');
-    expect(fetched.targetCounts).toEqual({ new: 0, requested: 0, connected: 0, messaged: 0, replied: 0, skipped: 0, unknown: 0 });
+    expect(fetched.targetCounts).toEqual({ new: 0, requested: 0, connected: 0, not_reached_out: 0, messaged: 0, replied: 0, skipped: 0, unknown: 0 });
   });
 
   it('lists and updates campaigns', async () => {

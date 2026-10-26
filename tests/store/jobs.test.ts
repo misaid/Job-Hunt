@@ -82,3 +82,45 @@ describe('job records', () => {
     expect(store.setJobStatus(job.id, 'rejected').status).toBe('rejected');
   });
 });
+
+describe('addJobForCampaign', () => {
+  it('creates a job from the campaign\'s own fields, defaulting status by whether it was applied to', () => {
+    const applied = store.createCampaign({ company: 'Michetti', roleTitle: 'Junior Developer', jobDescription: 'x', appliedAt: '2026-10-21' });
+    const { job, created } = store.addJobForCampaign(applied.id);
+    expect(created).toBe(true);
+    expect(job.campaignId).toBe(applied.id);
+    expect(job.company).toBe('Michetti');
+    expect(job.title).toBe('Junior Developer');
+    expect(job.status).toBe('applied');
+
+    const notApplied = store.createCampaign({ company: 'Globex', roleTitle: 'SWE', jobDescription: 'y' });
+    expect(store.addJobForCampaign(notApplied.id).job.status).toBe('new');
+  });
+
+  it('accepts overrides for title, location, workplaceType, url, and postedAt', () => {
+    const campaign = store.createCampaign({ company: 'Michetti', roleTitle: 'Junior Developer', jobDescription: 'x' });
+    const { job } = store.addJobForCampaign(campaign.id, {
+      title: 'Junior Dev (confirmed)', location: 'Edmonton, AB', workplaceType: 'on_site',
+      url: 'https://example.com/posting', postedAt: '2026-10-15T00:00:00.000Z',
+    });
+    expect(job).toMatchObject({
+      title: 'Junior Dev (confirmed)', location: 'Edmonton, AB', workplaceType: 'on_site',
+      url: 'https://example.com/posting', postedAt: '2026-10-15T00:00:00.000Z',
+    });
+  });
+
+  it('is idempotent: a second call returns the same job instead of creating a duplicate', () => {
+    const campaign = store.createCampaign({ company: 'Michetti', roleTitle: 'Junior Developer', jobDescription: 'x' });
+    const first = store.addJobForCampaign(campaign.id);
+    store.setJobStatus(first.job.id, 'onsite');
+    const second = store.addJobForCampaign(campaign.id);
+    expect(second.created).toBe(false);
+    expect(second.job.id).toBe(first.job.id);
+    expect(second.job.status).toBe('onsite');
+    expect(store.listJobs({}).filter((j) => j.campaignId === campaign.id)).toHaveLength(1);
+  });
+
+  it('reports an unknown campaign id', () => {
+    expect(() => store.addJobForCampaign('cmp_missing')).toThrowError(/No campaign/);
+  });
+});

@@ -11,9 +11,9 @@ export interface MediaCellProps {
 /** A picture or a monogram, beside the name it belongs to. */
 export function MediaCell({ kind, mediaKey, label, className }: MediaCellProps) {
   return (
-    <span className={cn('with-media flex items-center gap-2', className)}>
+    <span className={cn('with-media flex min-w-0 items-center gap-2', className)}>
       <Media kind={kind} mediaKey={mediaKey} label={label} />
-      <span className="truncate">{label}</span>
+      <span className="min-w-0 truncate">{label}</span>
     </span>
   );
 }

@@ -9,7 +9,11 @@ const NOW = new Date('2026-10-20T12:00:00.000Z');
 function payload(): SummaryPayload {
   return {
     generatedAt: NOW.toISOString(),
-    counts: { people: 3, campaigns: 1, jobsNew: 2, targets: 3, sent: 1, accepted: 0, replied: 0, acceptRate: 0, replyRate: 0, pendingApprovals: 2 },
+    counts: {
+      people: 3, campaigns: 1, jobsNew: 2, targets: 3,
+      sent: 1, reached: 1, invited: 1, messaged: 1,
+      accepted: 0, replied: 0, acceptRate: 0, replyRate: 0, pendingApprovals: 2,
+    },
     funnel: { steps: [
       { key: 'discovered', label: 'Discovered', count: 3, percentOfDiscovered: null },
       { key: 'invited', label: 'Invited', count: 1, percentOfDiscovered: 33 },
@@ -76,7 +80,9 @@ function withEntries(rung: RungKey, entries: RungEntry[]): SummaryPayload {
 }
 
 function render(data: SummaryPayload): string {
-  return renderToStaticMarkup(<Today payload={data} onNavigate={() => {}} now={NOW} />);
+  return renderToStaticMarkup(
+    <Today payload={data} onNavigate={() => {}} onShowPeople={() => {}} onClearRung={() => {}} now={NOW} />
+  );
 }
 
 describe('Today', () => {
@@ -88,20 +94,24 @@ describe('Today', () => {
     expect(section).toContain('data-tab="jobs"');
   });
 
-  it('collapses the high-score rung to a count line with no entry cards', () => {
+  it('renders the high-score rung as cards, capped at six', () => {
     const section = rungSection(render(withEntries('high_score_uncontacted', highScoreEntries(44))), 'high_score_uncontacted');
-    expect(section).toContain('44 high-scoring people you have not contacted');
-    expect(section).not.toContain('<article');
-    expect(section).not.toContain('Person 0');
+    expect(section.match(/<article/g)?.length).toBe(6);
+    expect(section).toContain('Person 0');
+    expect(section).toContain('score 40');
   });
 
-  it('routes the collapsed high-score rung to the People tab', () => {
+  it('routes every high scorer to People, not just the six shown', () => {
     const section = rungSection(render(withEntries('high_score_uncontacted', highScoreEntries(44))), 'high_score_uncontacted');
-    // The collapsed line must not dead-end: it carries the same kind of
-    // control the capped job rung carries, pointing at the tab that lists
-    // the hidden people.
-    expect(section).toContain('data-tab="people"');
-    expect(section).toContain('see People');
+    expect(section).toContain('data-show-high-scorers');
+    expect(section).toContain('see all 44 in People');
+  });
+
+  it('keeps the route for a single high scorer too', () => {
+    const section = rungSection(render(withEntries('high_score_uncontacted', highScoreEntries(1))), 'high_score_uncontacted');
+    expect(section.match(/<article/g)?.length).toBe(1);
+    expect(section).toContain('see all 1 in People');
+    expect(section).not.toContain('1 in Peoples');
   });
 
   it('renders no more-row when the job count is exactly the cap', () => {
@@ -115,9 +125,32 @@ describe('Today', () => {
 
   it('uses the singular noun for one high-scoring person', () => {
     const section = rungSection(render(withEntries('high_score_uncontacted', highScoreEntries(1))), 'high_score_uncontacted');
-    expect(section).toContain('1 high-scoring person you have not contacted');
-    expect(section).not.toContain('1 high-scoring people');
-    expect(section).not.toContain('people you have not contacted');
+    expect(section).toContain('see all 1 in People');
+    expect(section).not.toContain('see all 1 in Peoples');
+  });
+
+  it('offers a clear control on each populated urgent rung only', () => {
+    const html = render(payload());
+    const accepted = rungSection(html, 'accepted_not_messaged');
+    expect(accepted).toContain('data-clear-rung="accepted_not_messaged"');
+    expect(accepted).toContain('>clear<');
+
+    const emptyReply = rungSection(html, 'replied_awaiting');
+    expect(emptyReply).not.toContain('data-clear-rung');
+
+    const highScore = rungSection(render(withEntries('high_score_uncontacted', highScoreEntries(2))), 'high_score_uncontacted');
+    expect(highScore).not.toContain('data-clear-rung');
+  });
+
+  it('offers a clear control on a stale draft', () => {
+    const drafted = withEntries('drafted_unsent', [{
+      rung: 'drafted_unsent', personId: 'per_1', campaignId: 'cmp_1', title: 'Dana Reed',
+      subtitle: 'Hi Dana…', at: '2026-10-19T12:00:00.000Z', mediaKey: null,
+      detail: 'approval expired 2026-10-19T12:15:00.000Z',
+    }]);
+    const section = rungSection(render(drafted), 'drafted_unsent');
+    expect(section).toContain('data-clear-rung="drafted_unsent"');
+    expect(section).toContain('>clear<');
   });
 
   it('gives a populated urgent rung an accent and leaves empty rungs as one muted line', () => {
@@ -135,11 +168,12 @@ describe('Today', () => {
     const html = render(payload());
     const chips = (html.match(/class="[^"]*"/g) ?? []).filter((attr) => /\bchip\b/.test(attr));
     const stats = chips.filter((chip) => /\bstat\b/.test(chip));
-    expect(stats.length).toBe(7);
+    expect(stats.length).toBe(8);
     const muted = stats.filter((chip) => /\bmuted\b/.test(chip));
-    expect(muted.length).toBe(3);
+    expect(muted.length).toBe(4);
     expect(html).toContain('0 accepted');
     expect(html).toContain('2 pending approvals');
+    expect(html).toContain('1 reached');
   });
 
   it('renders the funnel as a list, not a chart', () => {

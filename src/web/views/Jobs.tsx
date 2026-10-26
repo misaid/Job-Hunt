@@ -8,8 +8,31 @@ import { MediaCell } from '@/components/MediaCell';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import type { JobsPayload } from '../../shared/api-contract';
 
+/**
+ * Postings you are actually in process on. Everything else — `new` and
+ * `skipped` — is still in triage. Kept here so the Applied tab and the
+ * status tone map cannot disagree about what counts as a live application.
+ */
+export const APPLIED_STATUSES: ReadonlySet<string> = new Set([
+  'applied', 'phone_screen', 'onsite', 'offer', 'rejected',
+]);
+
 export interface JobsProps {
   payload: JobsPayload;
+  /** `all` is the triage table; `applied` is the same table narrowed to postings already in process. */
+  scope?: 'all' | 'applied';
+  /** Opens the campaign at this company, when one exists. */
+  onOpenCampaign?: (campaignId: string) => void;
+}
+
+/** A stable short date, so the exact posting day is visible next to the scraped age. */
+function formatPostedDate(postedAt: string | null): string {
+  if (postedAt === null) return '';
+  const date = new Date(postedAt);
+  if (Number.isNaN(date.getTime())) return '';
+  // Fixed timezone: the timestamp is midnight UTC for scraped postings, and a
+  // local rendering would call it the previous day west of Greenwich.
+  return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 }
 
 function useToggle(): [ReadonlySet<string>, (value: string) => void, () => void] {
@@ -36,26 +59,39 @@ function countBy<T>(items: T[], pick: (item: T) => string): Map<string, number> 
 }
 
 /** Every job the search found, in a dense table — filterable by status and workplace type. */
-export default function Jobs({ payload }: JobsProps) {
+export default function Jobs({ payload, scope = 'all', onOpenCampaign }: JobsProps) {
   const [search, setSearch] = useState('');
   const [statusActive, toggleStatus, clearStatus] = useToggle();
   const [workplaceActive, toggleWorkplace, clearWorkplace] = useToggle();
 
-  const statusCounts = useMemo(() => countBy(payload.jobs, (job) => job.status), [payload.jobs]);
-  const workplaceCounts = useMemo(() => countBy(payload.jobs, (job) => job.workplaceType), [payload.jobs]);
+  // Narrow at the source, not with a pre-set status chip: clearing the chips
+  // must not pull this tab back out to the full triage list.
+  const inScope = useMemo(
+    () => (scope === 'applied' ? payload.jobs.filter((job) => APPLIED_STATUSES.has(job.status)) : payload.jobs),
+    [payload.jobs, scope]
+  );
+
+  const statusCounts = useMemo(() => countBy(inScope, (job) => job.status), [inScope]);
+  const workplaceCounts = useMemo(() => countBy(inScope, (job) => job.workplaceType), [inScope]);
 
   const filtered = useMemo(() => {
     const needle = search.trim().toLowerCase();
-    return payload.jobs.filter((job) => {
+    return inScope.filter((job) => {
       if (statusActive.size > 0 && !statusActive.has(job.status)) return false;
       if (workplaceActive.size > 0 && !workplaceActive.has(job.workplaceType)) return false;
       if (needle === '') return true;
       return [job.title, job.company, job.location].some((field) => field.toLowerCase().includes(needle));
     });
-  }, [payload.jobs, search, statusActive, workplaceActive]);
+  }, [inScope, search, statusActive, workplaceActive]);
 
-  if (payload.jobs.length === 0) {
-    return (
+  if (inScope.length === 0) {
+    return scope === 'applied' ? (
+      <EmptyState
+        icon={<Briefcase aria-hidden="true" />}
+        title="No applications yet"
+        description="Set a job's status to applied from your AI client and it will show up here."
+      />
+    ) : (
       <EmptyState
         icon={<Briefcase aria-hidden="true" />}
         title="No jobs yet"
@@ -89,7 +125,7 @@ export default function Jobs({ payload }: JobsProps) {
         searchPlaceholder="Search title, company, or location…"
         groups={groups}
         matched={filtered.length}
-        total={payload.jobs.length}
+        total={inScope.length}
         noun="jobs"
         onClear={() => {
           setSearch('');
@@ -98,7 +134,7 @@ export default function Jobs({ payload }: JobsProps) {
         }}
         actions={
           <ExportCsvButton
-            filename="jobs.csv"
+            filename={scope === 'applied' ? 'applications.csv' : 'jobs.csv'}
             headers={['title', 'company', 'location', 'workplace', 'posted', 'status', 'url']}
             rows={filtered.map((job) => [job.title, job.company, job.location, job.workplaceType, job.postedText, job.status, job.url])}
           />
@@ -123,27 +159,60 @@ export default function Jobs({ payload }: JobsProps) {
             {filtered.map((job) => (
               <TableRow key={job.id}>
                 <TableCell className="px-2 py-1.5">
-                  <MediaCell kind="company" mediaKey={job.mediaKey} label={job.company} />
+                  {job.campaignId === null || onOpenCampaign === undefined ? (
+                    <MediaCell kind="company" mediaKey={job.mediaKey} label={job.company} />
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => onOpenCampaign(job.campaignId as string)}
+                      title={`Open campaign for ${job.company}`}
+                      className="flex max-w-full items-center gap-2 rounded text-left hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                    >
+                      <MediaCell kind="company" mediaKey={job.mediaKey} label={job.company} />
+                    </button>
+                  )}
                 </TableCell>
                 <TableCell className="px-2 py-1.5">
-                  <a
-                    href={job.url}
-                    rel="noreferrer noopener"
-                    target="_blank"
-                    className="inline-flex items-center gap-1 text-primary underline underline-offset-2"
-                  >
-                    {job.title}
-                    <ExternalLink className="h-3 w-3 shrink-0 opacity-60" aria-hidden="true" />
-                  </a>
+                  {job.url ? (
+                    <a
+                      href={job.url}
+                      rel="noreferrer noopener"
+                      target="_blank"
+                      className="inline-flex items-center gap-1 text-primary underline underline-offset-2"
+                    >
+                      {job.title}
+                      <ExternalLink className="h-3 w-3 shrink-0 opacity-60" aria-hidden="true" />
+                    </a>
+                  ) : (
+                    job.title
+                  )}
                 </TableCell>
                 <TableCell className="px-2 py-1.5">{job.location}</TableCell>
                 <TableCell className="px-2 py-1.5">{job.workplaceType.replace(/_/g, ' ')}</TableCell>
-                <TableCell className="px-2 py-1.5 text-muted-foreground">{job.postedText}</TableCell>
+                <TableCell className="whitespace-nowrap px-2 py-1.5 text-muted-foreground">
+                  <span className="block">{job.postedText}</span>
+                  <span className="block text-[10px] opacity-75" title="Exact posting date from the job record">
+                    {formatPostedDate(job.postedAt)}
+                  </span>
+                </TableCell>
                 <TableCell className="px-2 py-1.5">
                   <Chip label={job.status} kind={`status-${job.status}`} />
                 </TableCell>
                 <TableCell className="px-2 py-1.5 text-muted-foreground">
-                  {job.contacted === 0 ? '—' : `${job.contacted} contacted · ${job.replied} replied`}
+                  {job.contacted === 0 ? (
+                    '—'
+                  ) : job.campaignId !== null && onOpenCampaign !== undefined ? (
+                    <button
+                      type="button"
+                      onClick={() => onOpenCampaign(job.campaignId as string)}
+                      title="Open the campaign behind this outreach"
+                      className="rounded text-left hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                    >
+                      {job.contacted} contacted · {job.accepted} accepted · {job.replied} replied
+                    </button>
+                  ) : (
+                    `${job.contacted} contacted · ${job.accepted} accepted · ${job.replied} replied`
+                  )}
                 </TableCell>
               </TableRow>
             ))}

@@ -65,7 +65,7 @@ export async function searchPeople(
   return { company, companyId, campaignId: campaign?.id, roleTitle, people: ranked };
 }
 
-export async function listTargets(deps: Deps, input: { campaignId: string; status?: 'new' | 'requested' | 'connected' | 'messaged' | 'replied' | 'skipped' | 'unknown'; minScore?: number; limit?: number }) {
+export async function listTargets(deps: Deps, input: { campaignId: string; status?: 'new' | 'requested' | 'connected' | 'not_reached_out' | 'messaged' | 'replied' | 'skipped' | 'unknown'; minScore?: number; limit?: number }) {
   deps.store.getCampaign(input.campaignId);
   return deps.store.listTargets({
     campaignId: input.campaignId,
@@ -153,7 +153,7 @@ export function registerDiscoveryTools(server: McpServer, deps: Deps): void {
     includeConnections: z.boolean().optional(), includeSecondDegree: z.boolean().optional(), limit: z.number().int().min(1).max(100).optional(),
   }), searchPeople);
   registerTool(server, deps, 'list_targets', 'List ranked targets for a campaign.', z.object({
-    campaignId: z.string(), status: z.enum(['new', 'requested', 'connected', 'messaged', 'replied', 'skipped', 'unknown']).optional(),
+    campaignId: z.string(), status: z.enum(['new', 'requested', 'connected', 'not_reached_out', 'messaged', 'replied', 'skipped', 'unknown']).optional(),
     minScore: z.number().optional(), limit: z.number().int().min(1).optional(),
   }), listTargets);
   registerTool(server, deps, 'list_connections', 'List your existing 1st-degree connections at a company.', z.object({

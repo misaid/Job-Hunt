@@ -7,6 +7,10 @@ import { AppError } from '../errors.js';
 import type { Config } from '../config.js';
 import { mediaAbsPath } from '../media/paths.js';
 import { createStateReader } from './state-reader.js';
+import { Store } from '../store/repository.js';
+import { StateFile } from '../store/state.js';
+import { clearRung } from '../domain/today-clear.js';
+import type { ClearableRung } from '../shared/analytics-contract.js';
 import {
   summaryPayload, jobsPayload, peoplePayload, campaignsPayload, campaignPayload, perfPayload,
   variantsPayload, settingsPayload, personDetailPayload,
@@ -74,10 +78,33 @@ export async function startDashboardServer(opts: {
   const port = opts.port ?? resolveDashboardPort();
   const now = opts.now ?? ((): Date => new Date());
   const reader = createStateReader(opts.config.statePath);
+  // Writes go through the same locked store the MCP server uses; the reader
+  // above stays the cheap path for the read-only routes.
+  const store = new Store({ stateFile: new StateFile(opts.config.statePath), now });
 
   const json = (res: http.ServerResponse, status: number, body: unknown): void => {
     res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
     res.end(JSON.stringify(body));
+  };
+
+  const readJsonBody = async (req: http.IncomingMessage): Promise<unknown> => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    for await (const chunk of req) {
+      const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      size += buffer.length;
+      if (size > 64 * 1024) {
+        throw new AppError('INVALID_INPUT', 'request body is too large', 'Send a small JSON object.');
+      }
+      chunks.push(buffer);
+    }
+    const text = Buffer.concat(chunks).toString('utf8').trim();
+    if (text === '') return {};
+    try {
+      return JSON.parse(text);
+    } catch {
+      throw new AppError('INVALID_INPUT', 'request body is not valid JSON', 'Send {"rung":"accepted_not_messaged"}, {"rung":"replied_awaiting"}, or {"rung":"drafted_unsent"}.');
+    }
   };
 
   const sendFile = (res: http.ServerResponse, file: string, extra: http.OutgoingHttpHeaders = {}): void => {
@@ -115,6 +142,19 @@ export async function startDashboardServer(opts: {
 
       if (!sameToken(provided, opts.token)) {
         json(res, 401, { error: 'missing or invalid dashboard token' });
+        return;
+      }
+
+      if (url.pathname === '/api/today/clear') {
+        if (req.method !== 'POST') { json(res, 405, { error: 'use POST to clear a rung' }); return; }
+        const body = await readJsonBody(req);
+        const rung = (body as { rung?: unknown }).rung;
+        if (rung !== 'accepted_not_messaged' && rung !== 'replied_awaiting' && rung !== 'drafted_unsent') {
+          json(res, 400, { error: 'rung must be accepted_not_messaged, replied_awaiting, or drafted_unsent' });
+          return;
+        }
+        const result = clearRung(store, rung as ClearableRung, now());
+        json(res, 200, result);
         return;
       }
 
@@ -159,7 +199,8 @@ export async function startDashboardServer(opts: {
 
       json(res, 404, { error: 'unknown route' });
     } catch (err) {
-      json(res, 500, { error: err instanceof Error ? err.message : 'dashboard error' });
+      const status = err instanceof AppError && err.code === 'INVALID_INPUT' ? 400 : 500;
+      json(res, status, { error: err instanceof Error ? err.message : 'dashboard error' });
     }
   };
 
