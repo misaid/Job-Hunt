@@ -8,7 +8,12 @@ export interface SummaryPayload {
     campaigns: number;
     jobsNew: number;
     targets: number;
+    /** Delivered send actions (successful invites + messages), not distinct people. */
     sent: number;
+    /** Distinct people with at least one delivered send. */
+    reached: number;
+    invited: number;
+    messaged: number;
     accepted: number;
     replied: number;
     acceptRate: number;
@@ -32,6 +37,8 @@ export interface JobPayload {
   postedAt: string | null;
   status: string;
   mediaKey: string | null;
+  /** The campaign linked to this posting when one exists, so the row can open it. */
+  campaignId: string | null;
   /** Outreach at this job's company, summed across every campaign there (joined by company name). */
   contacted: number;
   accepted: number;
@@ -55,6 +62,10 @@ export interface PersonPayload {
   score: number | null;
   status: string | null;
   campaignId: string | null;
+  /** The role of the best-scoring campaign this person belongs to. */
+  campaignRole: string | null;
+  /** Company on that campaign, used when the profile itself has no company. */
+  campaignCompany: string | null;
   mediaKey: string | null;
 }
 
@@ -135,7 +146,13 @@ export interface PersonInteractionRow {
   at: string;
   text: string | null;
   outcome: 'ok' | 'error';
+  error: string | null;
   campaignId: string | null;
+  /** Links a prepared draft to the send that used it. */
+  approvalId: string | null;
+  /** The prepared text, read back from the approval so a draft is never blank. */
+  draftText: string | null;
+  variant: string | null;
 }
 
 export interface PersonDetailPayload {

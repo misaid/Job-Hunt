@@ -25,6 +25,7 @@ import type {
   Variant,
   VariantStage,
   RawJob,
+  WorkplaceType,
 } from '../types.js';
 
 export interface CreateCampaignInput {
@@ -336,6 +337,43 @@ export class Store {
         return a.lastSeenAt < b.lastSeenAt ? 1 : -1;
       });
     return filter.limit === undefined ? rows : rows.slice(0, filter.limit);
+  }
+
+  /**
+   * Bridges a campaign that has no backing job record — e.g. one applied to
+   * directly, never found through search_jobs — so set_job_status and the
+   * dashboard's interview-pipeline tracking work the same way for it as for
+   * any discovered posting. `postingId` is synthesized from the campaign id
+   * (never a real LinkedIn posting id), so it can never collide with one.
+   * Idempotent: calling it again for the same campaign returns the existing
+   * job, preserving whatever status and notes it has gathered since.
+   */
+  addJobForCampaign(campaignId: string, input: {
+    title?: string; location?: string; workplaceType?: WorkplaceType; url?: string; postedAt?: string;
+  } = {}): { job: Job; created: boolean } {
+    return this.update((doc) => {
+      const campaign = this.getCampaign(campaignId);
+      const existing = doc.jobs.find((job) => job.campaignId === campaignId);
+      if (existing) return { job: existing, created: false };
+      const at = this.clock().toISOString();
+      const job: Job = {
+        id: `job_${randomUUID()}`,
+        postingId: `campaign:${campaign.id}`,
+        title: input.title ?? campaign.roleTitle,
+        company: campaign.company,
+        location: input.location ?? '',
+        workplaceType: input.workplaceType ?? 'unknown',
+        url: input.url ?? campaign.jobUrl ?? '',
+        postedText: '',
+        postedAt: input.postedAt ?? campaign.appliedAt ?? null,
+        status: campaign.appliedAt ? 'applied' : 'new',
+        campaignId: campaign.id,
+        firstSeenAt: at,
+        lastSeenAt: at,
+      };
+      doc.jobs.push(job);
+      return { job, created: true };
+    });
   }
 
   setJobStatus(id: string, status: JobStatus, note?: string): Job {

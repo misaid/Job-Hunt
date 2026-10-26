@@ -15,15 +15,15 @@ const campaigns: CampaignsPayload = {
 
 const jobs: JobsPayload = {
   jobs: [
-    { id: 'job_1', title: 'Data Engineer', company: 'Acme', location: 'Edmonton', workplaceType: 'hybrid', url: 'https://example.com/1', postedText: '1 day ago', postedAt: '2026-10-19T00:00:00.000Z', status: 'new', mediaKey: 'acme', contacted: 2, accepted: 1, replied: 1 },
-    { id: 'job_2', title: 'Platform Engineer', company: 'Globex', location: 'Remote (CA)', workplaceType: 'on_site', url: 'https://example.com/2', postedText: '3 days ago', postedAt: '2026-10-17T00:00:00.000Z', status: 'applied', mediaKey: null, contacted: 0, accepted: 0, replied: 0 },
+    { id: 'job_1', title: 'Data Engineer', company: 'Acme', location: 'Edmonton', workplaceType: 'hybrid', url: 'https://example.com/1', postedText: '1 day ago', postedAt: '2026-10-19T00:00:00.000Z', status: 'new', mediaKey: 'acme', campaignId: 'cmp_1', contacted: 2, accepted: 1, replied: 1 },
+    { id: 'job_2', title: 'Platform Engineer', company: 'Globex', location: 'Remote (CA)', workplaceType: 'on_site', url: 'https://example.com/2', postedText: '3 days ago', postedAt: '2026-10-17T00:00:00.000Z', status: 'applied', mediaKey: null, campaignId: null, contacted: 0, accepted: 0, replied: 0 },
   ],
 };
 
 const people: PeoplePayload = {
   people: [
-    { id: 'per_1', name: 'Dana Reed', headline: 'Staff Engineer', company: 'Acme', profileSlug: 'dana-reed', profileUrl: 'https://www.linkedin.com/in/dana-reed', degree: 2, relationship: 'none', location: null, score: 61, status: 'requested', campaignId: 'cmp_1', mediaKey: 'dana-reed' },
-    { id: 'per_2', name: 'Bo Low', headline: 'Analyst', company: 'Globex', profileSlug: 'bo-low', profileUrl: 'https://www.linkedin.com/in/bo-low', degree: 1, relationship: 'none', location: null, score: 12, status: 'new', campaignId: 'cmp_1', mediaKey: null },
+    { id: 'per_1', name: 'Dana Reed', headline: 'Staff Engineer', company: 'Acme', profileSlug: 'dana-reed', profileUrl: 'https://www.linkedin.com/in/dana-reed', degree: 2, relationship: 'none', location: null, score: 61, status: 'requested', campaignId: 'cmp_1', campaignRole: 'Data Engineer', campaignCompany: 'Acme', mediaKey: 'dana-reed' },
+    { id: 'per_2', name: 'Bo Low', headline: 'Analyst', company: 'Globex', profileSlug: 'bo-low', profileUrl: 'https://www.linkedin.com/in/bo-low', degree: 1, relationship: 'none', location: null, score: 12, status: 'new', campaignId: 'cmp_1', campaignRole: 'Data Engineer', campaignCompany: 'Acme', mediaKey: null },
   ],
 };
 
@@ -36,7 +36,7 @@ const detail: CampaignDetailPayload = {
   targets: [{
     id: 'per_1', personId: 'per_1', name: 'Dana Reed', headline: 'Staff Engineer', company: 'Acme', profileSlug: 'dana-reed',
     profileUrl: 'https://www.linkedin.com/in/dana-reed', degree: 2, relationship: 'none', location: null,
-    score: 61, status: 'requested', campaignId: 'cmp_1', mediaKey: 'dana-reed', targetUpdatedAt: '2026-10-19T00:00:00.000Z',
+    score: 61, status: 'requested', campaignId: 'cmp_1', campaignRole: 'Data Engineer', campaignCompany: 'Acme', mediaKey: 'dana-reed', targetUpdatedAt: '2026-10-19T00:00:00.000Z',
   }],
 };
 
@@ -108,9 +108,17 @@ describe('Jobs', () => {
     expect(renderToStaticMarkup(<Jobs payload={{ jobs: [] }} />)).toContain('No jobs yet');
   });
 
+  it('renders the title as plain text, not a link, for a job with no url', () => {
+    const noUrl: JobsPayload = { jobs: [{ ...jobs.jobs[0]!, url: '' }] };
+    const html = renderToStaticMarkup(<Jobs payload={noUrl} />);
+    expect(html).not.toContain('<a');
+    expect(html).toContain('Data Engineer');
+  });
+
   it('shows outreach at the job\'s company, or a dash when none', () => {
     const html = renderToStaticMarkup(<Jobs payload={jobs} />);
-    expect(html).toContain('2 contacted · 1 replied');
+    expect(html).toContain('2 contacted · 1 accepted · 1 replied');
+    expect(html).toContain('Oct 19, 2026');
     expect(html).toContain('>—<');
   });
 
@@ -121,6 +129,42 @@ describe('Jobs', () => {
     expect(html).toContain('data-filter-chip="workplace:hybrid"');
     expect(html).toContain('data-filter-chip="workplace:on_site"');
     expect(html).toContain('2 of 2 jobs');
+  });
+
+  it('narrows to postings in process when scoped to applied', () => {
+    const html = renderToStaticMarkup(<Jobs payload={jobs} scope="applied" />);
+    expect(html).toContain('Platform Engineer');
+    expect(html).not.toContain('Data Engineer');
+    expect(html).toContain('1 of 1 jobs');
+    expect(html).toContain('data-filter-chip="status:applied"');
+    expect(html).not.toContain('data-filter-chip="status:new"');
+  });
+
+  it('leaves both new and skipped postings out of the applied scope', () => {
+    const mixed: JobsPayload = {
+      jobs: [
+        { ...jobs.jobs[0]!, id: 'job_new', status: 'new' },
+        { ...jobs.jobs[0]!, id: 'job_skipped', status: 'skipped' },
+        { ...jobs.jobs[1]!, id: 'job_onsite', status: 'onsite' },
+      ],
+    };
+    const html = renderToStaticMarkup(<Jobs payload={mixed} scope="applied" />);
+    const body = html.match(/<tbody[^>]*>([\s\S]*?)<\/tbody>/)?.[1] ?? '';
+    expect(body.match(/<tr/g)?.length).toBe(1);
+    expect(html).toContain('onsite');
+    expect(html).toContain('1 of 1 jobs');
+  });
+
+  it('renders an applied empty state, not the triage one, when nothing is in process', () => {
+    const html = renderToStaticMarkup(<Jobs payload={{ jobs: [jobs.jobs[0]!] }} scope="applied" />);
+    expect(html).toContain('No applications yet');
+    expect(html).not.toContain('No jobs yet');
+  });
+
+  it('names the applied export for what it contains', () => {
+    const html = renderToStaticMarkup(<Jobs payload={jobs} scope="applied" />);
+    expect(html).toContain('applications.csv');
+    expect(html).not.toContain('jobs.csv');
   });
 });
 
@@ -149,6 +193,20 @@ describe('People', () => {
     expect(html).toContain('data-filter-chip="status:new"');
     expect(html).toContain('data-filter-chip="relationship:none"');
     expect(html).toContain('2 of 2 people');
+  });
+
+  it('scopes the roster to the high-score focus ids and offers a way back', () => {
+    const html = renderToStaticMarkup(<People payload={people} focusIds={['per_1']} onClearFocus={() => {}} />);
+    expect(html).toContain('data-focus-count');
+    expect(html).toContain('Showing 1 high scorers');
+    expect(html).toContain('data-clear-focus');
+    expect(html).toContain('Dana Reed');
+    expect(html).not.toContain('Bo Low');
+    expect(html).toContain('1 of 1 people');
+  });
+
+  it('shows everyone when no focus scope is set', () => {
+    expect(renderToStaticMarkup(<People payload={people} focusIds={null} />)).not.toContain('data-focus-count');
   });
 });
 

@@ -123,7 +123,13 @@ export default function Campaigns({ payload, onOpen }: CampaignsProps) {
                 onClick={() => onOpen(campaign.campaignId)}
               >
                 <TableCell className="px-2 py-1.5">
-                  <MediaCell kind="company" mediaKey={campaign.companyMediaKey} label={campaign.company} />
+                  <button
+                    type="button"
+                    onClick={(event) => { event.stopPropagation(); onOpen(campaign.campaignId); }}
+                    className="flex max-w-full items-center gap-2 rounded text-left font-medium hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                  >
+                    <MediaCell kind="company" mediaKey={campaign.companyMediaKey} label={campaign.company} />
+                  </button>
                 </TableCell>
                 <TableCell className="px-2 py-1.5">{campaign.roleTitle}</TableCell>
                 <TableCell className="px-2 py-1.5">

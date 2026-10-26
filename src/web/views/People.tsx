@@ -13,6 +13,12 @@ export interface PeopleProps {
   payload: PeoplePayload;
   /** Opens the detail panel for one person. Optional so the view still renders standalone. */
   onOpen?: (personId: string) => void;
+  /** Opens the campaign a person is a target in. */
+  onOpenCampaign?: (campaignId: string) => void;
+  /** Narrows the roster to these people — the high-score rung's own list. */
+  focusIds?: readonly string[] | null;
+  /** Drops the focus scope and shows everyone again. */
+  onClearFocus?: () => void;
 }
 
 function useToggle(): [ReadonlySet<string>, (value: string) => void, () => void] {
@@ -40,7 +46,7 @@ function countBy<T>(items: T[], pick: (item: T) => string | null): Map<string, n
 }
 
 /** Everyone the searches found, best score first — filterable by status and relationship. */
-export default function People({ payload, onOpen }: PeopleProps) {
+export default function People({ payload, onOpen, onOpenCampaign, focusIds, onClearFocus }: PeopleProps) {
   const [search, setSearch] = useState('');
   const [statusActive, toggleStatus, clearStatus] = useToggle();
   const [relationshipActive, toggleRelationship, clearRelationship] = useToggle();
@@ -50,18 +56,29 @@ export default function People({ payload, onOpen }: PeopleProps) {
     [payload.people]
   );
 
-  const statusCounts = useMemo(() => countBy(ranked, (p) => p.status), [ranked]);
-  const relationshipCounts = useMemo(() => countBy(ranked, (p) => p.relationship), [ranked]);
+  // A focus scope is a different starting roster, not a filter chip: counts,
+  // search, and the export all see only these people until it is cleared.
+  const focus = useMemo(
+    () => (focusIds === null || focusIds === undefined ? null : new Set(focusIds)),
+    [focusIds]
+  );
+  const scoped = useMemo(
+    () => (focus === null ? ranked : ranked.filter((person) => focus.has(person.id))),
+    [ranked, focus]
+  );
+
+  const statusCounts = useMemo(() => countBy(scoped, (p) => p.status), [scoped]);
+  const relationshipCounts = useMemo(() => countBy(scoped, (p) => p.relationship), [scoped]);
 
   const filtered = useMemo(() => {
     const needle = search.trim().toLowerCase();
-    return ranked.filter((person) => {
+    return scoped.filter((person) => {
       if (statusActive.size > 0 && (person.status === null || !statusActive.has(person.status))) return false;
       if (relationshipActive.size > 0 && !relationshipActive.has(person.relationship)) return false;
       if (needle === '') return true;
       return [person.name, person.headline, person.company].some((field) => field.toLowerCase().includes(needle));
     });
-  }, [ranked, search, statusActive, relationshipActive]);
+  }, [scoped, search, statusActive, relationshipActive]);
 
   if (payload.people.length === 0) {
     return (
@@ -98,12 +115,13 @@ export default function People({ payload, onOpen }: PeopleProps) {
         searchPlaceholder="Search name, headline, or company…"
         groups={groups}
         matched={filtered.length}
-        total={ranked.length}
+        total={scoped.length}
         noun="people"
         onClear={() => {
           setSearch('');
           clearStatus();
           clearRelationship();
+          onClearFocus?.();
         }}
         actions={
           <ExportCsvButton
@@ -113,20 +131,33 @@ export default function People({ payload, onOpen }: PeopleProps) {
           />
         }
       />
+      {focus === null ? null : (
+        <p className="focus-scope flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
+          <span data-focus-count>Showing {formatCount(scoped.length)} high scorers.</span>
+          <button
+            type="button"
+            data-clear-focus
+            onClick={() => onClearFocus?.()}
+            className="link font-medium text-primary underline underline-offset-2 hover:text-primary/80"
+          >
+            show everyone
+          </button>
+        </p>
+      )}
       {filtered.length === 0 ? (
         <p className="empty text-sm text-muted-foreground">No one matches these filters.</p>
       ) : (
-        <Table className="text-xs">
+        <Table className="table-fixed text-xs">
           <TableHeader>
             <TableRow>
-              <TableHead className="h-8 px-2 text-xs">name</TableHead>
-              <TableHead className="h-8 px-2 text-xs">headline</TableHead>
-              <TableHead className="h-8 px-2 text-xs">company</TableHead>
-              <TableHead className="h-8 px-2 text-xs">degree</TableHead>
-              <TableHead className="h-8 px-2 text-xs">relationship</TableHead>
-              <TableHead className="h-8 px-2 text-xs">status</TableHead>
-              <TableHead className="h-8 px-2 text-right text-xs">score</TableHead>
-              <TableHead className="h-8 px-2 text-xs" />
+              <TableHead className="h-8 w-[24%] px-2 text-xs">name</TableHead>
+              <TableHead className="h-8 w-[26%] px-2 text-xs">headline</TableHead>
+              <TableHead className="hidden h-8 w-[18%] px-2 text-xs md:table-cell">company</TableHead>
+              <TableHead className="hidden h-8 w-[6%] px-2 text-xs lg:table-cell">degree</TableHead>
+              <TableHead className="hidden h-8 w-[9%] px-2 text-xs lg:table-cell">relationship</TableHead>
+              <TableHead className="h-8 w-[10%] px-2 text-xs">status</TableHead>
+              <TableHead className="h-8 w-[5%] px-2 text-right text-xs">score</TableHead>
+              <TableHead className="h-8 w-[4%] px-1 text-xs" />
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -137,29 +168,59 @@ export default function People({ payload, onOpen }: PeopleProps) {
                 className={onOpen ? 'cursor-pointer' : undefined}
                 onClick={onOpen ? () => onOpen(person.id) : undefined}
               >
-                <TableCell className="px-2 py-1.5">
-                  <MediaCell kind="person" mediaKey={person.mediaKey} label={person.name} />
+                <TableCell className="max-w-0 px-2 py-1.5">
+                  {onOpen === undefined ? (
+                    <MediaCell kind="person" mediaKey={person.mediaKey} label={person.name} />
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={(event) => { event.stopPropagation(); onOpen(person.id); }}
+                      className="flex w-full min-w-0 max-w-full items-center gap-2 rounded text-left font-medium hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                    >
+                      <MediaCell kind="person" mediaKey={person.mediaKey} label={person.name} />
+                    </button>
+                  )}
                 </TableCell>
-                <TableCell className="max-w-80 truncate px-2 py-1.5">{person.headline}</TableCell>
-                <TableCell className="max-w-56 truncate px-2 py-1.5">{person.company}</TableCell>
-                <TableCell className="px-2 py-1.5">{person.degree === null ? '—' : String(person.degree)}</TableCell>
-                <TableCell className="px-2 py-1.5">{person.relationship}</TableCell>
+                <TableCell className="px-2 py-1.5">
+                  <span className="block truncate" title={person.headline}>{person.headline}</span>
+                  <span className="block truncate text-[10px] text-muted-foreground md:hidden">{person.company}</span>
+                </TableCell>
+                <TableCell className="hidden max-w-0 px-2 py-1.5 md:table-cell">
+                  {person.campaignId !== null && onOpenCampaign !== undefined ? (
+                    <button
+                      type="button"
+                      onClick={(event) => { event.stopPropagation(); onOpenCampaign(person.campaignId as string); }}
+                      title={person.campaignRole === null ? 'Open campaign' : `Open campaign: ${person.campaignRole}`}
+                      className="block max-w-full truncate text-left hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                    >
+                      {person.company || person.campaignCompany || 'Campaign'}
+                    </button>
+                  ) : (
+                    <span className="block truncate">{person.company === '' ? '—' : person.company}</span>
+                  )}
+                  {person.campaignRole === null ? null : (
+                    <span className="block truncate text-[10px] text-muted-foreground">{person.campaignRole}</span>
+                  )}
+                </TableCell>
+                <TableCell className="hidden px-2 py-1.5 lg:table-cell">{person.degree === null ? '—' : String(person.degree)}</TableCell>
+                <TableCell className="hidden px-2 py-1.5 lg:table-cell">{person.relationship}</TableCell>
                 <TableCell className="px-2 py-1.5">
                   {person.status === null ? '—' : <Chip label={person.status} kind={`status-${person.status}`} />}
                 </TableCell>
                 <TableCell className="px-2 py-1.5 text-right font-medium tabular-nums">
                   {person.score === null ? '—' : formatCount(person.score)}
                 </TableCell>
-                <TableCell className="px-2 py-1.5">
-                  <div className="flex items-center gap-2">
+                <TableCell className="px-1 py-1.5">
+                  <div className="flex items-center gap-1">
                     <a
                       href={person.profileUrl}
                       rel="noreferrer noopener"
                       target="_blank"
+                      title="Open LinkedIn profile"
                       onClick={(event) => event.stopPropagation()}
-                      className="text-primary underline underline-offset-2"
+                      className="rounded text-primary underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
                     >
-                      profile
+                      ↗
                     </a>
                     {onOpen ? <ChevronRight className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" /> : null}
                   </div>

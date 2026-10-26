@@ -18,6 +18,7 @@ export const STATUS_TONES: Record<string, string> = {
   'status-pending': 'bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-400',
   'status-paused': 'bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-400',
   'status-skipped': 'bg-muted text-muted-foreground',
+  'status-not_reached_out': 'bg-muted text-muted-foreground',
   'status-closed': 'bg-muted text-muted-foreground',
   'status-unknown': 'bg-muted text-muted-foreground',
   'status-rejected': 'bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-400',

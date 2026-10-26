@@ -2,10 +2,10 @@ export type CampaignStatus = 'active' | 'paused' | 'closed';
 export type Relationship = 'none' | 'pending' | 'connected';
 export type Degree = 1 | 2 | 3 | null;
 export type TargetStatus =
-  | 'new' | 'requested' | 'connected' | 'messaged' | 'replied' | 'skipped' | 'unknown';
+  | 'new' | 'requested' | 'connected' | 'not_reached_out' | 'messaged' | 'replied' | 'skipped' | 'unknown';
 export type InteractionType =
   | 'search' | 'invite_prepared' | 'invite_sent' | 'accept_detected'
-  | 'message_prepared' | 'message_sent' | 'reply_logged' | 'note';
+  | 'message_prepared' | 'message_sent' | 'reply_logged' | 'reply_cleared' | 'draft_cleared' | 'note';
 export type PersonaKind = 'hiring_manager' | 'recruiter' | 'peer' | 'other';
 export type VariantStage = 'connection_note' | 'first_message' | 'follow_up';
 
@@ -167,6 +167,8 @@ export interface Job extends RawJob {
   firstSeenAt: string;
   lastSeenAt: string;
   notes?: string;
+  /** Set when this job was created for a campaign (add_job_for_campaign) rather than found by search_jobs. */
+  campaignId?: string;
 }
 
 export type MediaKind = 'person' | 'company';

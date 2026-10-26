@@ -1,9 +1,9 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import {
-  BarChart3, Briefcase, LayoutGrid, Megaphone, RefreshCw, SlidersHorizontal, Users2, Zap,
+  BarChart3, Briefcase, Kanban, LayoutGrid, Megaphone, RefreshCw, SlidersHorizontal, Users2, Zap,
 } from 'lucide-react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { useEndpoint } from '@/lib/api';
+import { useEndpoint, postJson } from '@/lib/api';
 import { formatAge } from '@/lib/format';
 import CampaignDetail from '@/views/CampaignDetail';
 import Campaigns from '@/views/Campaigns';
@@ -12,7 +12,7 @@ import People from '@/views/People';
 import PersonDetail from '@/views/PersonDetail';
 import Performance from '@/views/Performance';
 import Settings from '@/views/Settings';
-import Today, { type Tab } from '@/views/Today';
+import Today, { type ClearableRung, type Tab } from '@/views/Today';
 import Variants from '@/views/Variants';
 import type { GroupBy } from '../shared/analytics-contract';
 import type {
@@ -27,13 +27,14 @@ import type {
   VariantsPayload,
 } from '../shared/api-contract';
 
-const TABS: readonly Tab[] = ['today', 'performance', 'campaigns', 'jobs', 'people', 'variants', 'settings'];
+const TABS: readonly Tab[] = ['today', 'performance', 'campaigns', 'jobs', 'applied', 'people', 'variants', 'settings'];
 
 const LABELS: Record<Tab, string> = {
   today: 'Today',
   performance: 'Performance',
   campaigns: 'Campaigns',
   jobs: 'Jobs',
+  applied: 'Applied',
   people: 'People',
   variants: 'Variants',
   settings: 'Settings',
@@ -44,6 +45,7 @@ const ICONS: Record<Tab, ReactNode> = {
   performance: <BarChart3 />,
   campaigns: <Megaphone />,
   jobs: <Briefcase />,
+  applied: <Kanban />,
   people: <Users2 />,
   variants: <LayoutGrid />,
   settings: <SlidersHorizontal />,
@@ -51,20 +53,53 @@ const ICONS: Record<Tab, ReactNode> = {
 
 export default function App() {
   const [tab, setTab] = useState<Tab>('today');
-  const [groupBy, setGroupBy] = useState<GroupBy>('variant');
+  // Company grouping is the useful default: variant attribution only exists
+  // for sends that recorded a variantId, which older rows never did.
+  const [groupBy, setGroupBy] = useState<GroupBy>('company');
   const [campaignId, setCampaignId] = useState<string | null>(null);
+  const [campaignOrigin, setCampaignOrigin] = useState<'campaigns' | 'person'>('campaigns');
   const [personId, setPersonId] = useState<string | null>(null);
+  const [peopleFocus, setPeopleFocus] = useState<readonly string[] | null>(null);
+  const [clearing, setClearing] = useState<ClearableRung | null>(null);
+  const [clearError, setClearError] = useState<string | null>(null);
   const [generated, setGenerated] = useState<string | null>(null);
   const [refresh, setRefresh] = useState(0);
 
-  const openCampaign = (id: string): void => {
+  const openCampaign = (id: string, origin: 'campaigns' | 'person' = 'campaigns'): void => {
+    setCampaignOrigin(origin);
     setCampaignId(id);
     setTab('campaigns');
+  };
+
+  const closeCampaign = (): void => {
+    setCampaignId(null);
+    // Opening a campaign from a person should return to that person, not dump
+    // the reader on the campaign list they never visited.
+    if (campaignOrigin === 'person') setTab('people');
   };
 
   const openPerson = (id: string): void => {
     setPersonId(id);
     setTab('people');
+  };
+
+  const showPeople = (ids: readonly string[]): void => {
+    setPeopleFocus(ids);
+    setPersonId(null);
+    setTab('people');
+  };
+
+  const clearRung = async (rung: ClearableRung): Promise<void> => {
+    setClearing(rung);
+    setClearError(null);
+    try {
+      await postJson<{ cleared: number }>('/api/today/clear', { rung });
+      setRefresh((value) => value + 1);
+    } catch (err) {
+      setClearError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setClearing(null);
+    }
   };
 
   return (
@@ -74,6 +109,9 @@ export default function App() {
         setTab(value as Tab);
         setCampaignId(null);
         setPersonId(null);
+        // The scope belongs to the high-score link that opened it, not to the tab.
+        setPeopleFocus(null);
+        setClearError(null);
       }}
       className="mx-auto max-w-6xl px-4 py-5 sm:px-6"
     >
@@ -85,9 +123,9 @@ export default function App() {
             </span>
             <h1 className="text-base font-semibold tracking-tight">Outreach cockpit</h1>
           </div>
-          <TabsList className="h-auto flex-wrap gap-0.5 bg-muted/70 p-1">
+          <TabsList className="h-auto max-w-full flex-nowrap justify-start gap-0.5 overflow-x-auto bg-muted/70 p-1">
             {TABS.map((name) => (
-              <TabsTrigger key={name} value={name} className="gap-1.5 px-2.5 py-1.5 [&_svg]:h-3.5 [&_svg]:w-3.5">
+              <TabsTrigger key={name} value={name} className="shrink-0 gap-1.5 px-2.5 py-1.5 focus-visible:ring-1 focus-visible:ring-ring/40 focus-visible:ring-offset-1 [&_svg]:h-3.5 [&_svg]:w-3.5">
                 {ICONS[name]}
                 {LABELS[name]}
               </TabsTrigger>
@@ -95,6 +133,7 @@ export default function App() {
           </TabsList>
         </div>
         <div className="flex items-center gap-3 text-xs text-muted-foreground">
+          {clearError === null ? null : <span className="text-destructive" data-clear-error>{clearError}</span>}
           {generated === null ? null : <span>as of {formatAge(generated, new Date())}</span>}
           <button
             type="button"
@@ -108,7 +147,16 @@ export default function App() {
       </header>
 
       <TabsContent value="today" key={`today-${refresh}`}>
-        <TodayPanel onNavigate={setTab} onGenerated={setGenerated} />
+        <TodayPanel
+          onNavigate={setTab}
+          onOpenPerson={openPerson}
+          onOpenCampaign={openCampaign}
+          onOpenJob={() => setTab('jobs')}
+          onGenerated={setGenerated}
+          onShowPeople={showPeople}
+          onClearRung={(rung) => { void clearRung(rung); }}
+          clearing={clearing}
+        />
       </TabsContent>
       <TabsContent value="performance" key={`performance-${refresh}`}>
         <AsyncPanel<PerfPayload> path={`/api/perf?groupBy=${groupBy}`}>
@@ -122,23 +170,48 @@ export default function App() {
           </AsyncPanel>
         ) : (
           <AsyncPanel<CampaignDetailPayload> key="campaign-detail" path={`/api/campaign/${encodeURIComponent(campaignId)}`}>
-            {(payload) => <CampaignDetail payload={payload} onBack={() => setCampaignId(null)} />}
+            {(payload) => (
+              <CampaignDetail
+                payload={payload}
+                onBack={closeCampaign}
+                onOpenPerson={openPerson}
+              />
+            )}
           </AsyncPanel>
         )}
       </TabsContent>
       <TabsContent value="jobs" key={`jobs-${refresh}`}>
         <AsyncPanel<JobsPayload> path="/api/jobs">
-          {(payload) => <Jobs payload={payload} />}
+          {(payload) => <Jobs payload={payload} onOpenCampaign={openCampaign} />}
+        </AsyncPanel>
+      </TabsContent>
+      <TabsContent value="applied" key={`applied-${refresh}`}>
+        <AsyncPanel<JobsPayload> path="/api/jobs">
+          {(payload) => <Jobs payload={payload} scope="applied" onOpenCampaign={openCampaign} />}
         </AsyncPanel>
       </TabsContent>
       <TabsContent value="people" key={`people-${refresh}`}>
         {personId === null ? (
           <AsyncPanel<PeoplePayload> key="people-list" path="/api/people">
-            {(payload) => <People payload={payload} onOpen={openPerson} />}
+            {(payload) => (
+              <People
+                payload={payload}
+                onOpen={openPerson}
+                onOpenCampaign={openCampaign}
+                focusIds={peopleFocus}
+                onClearFocus={() => setPeopleFocus(null)}
+              />
+            )}
           </AsyncPanel>
         ) : (
           <AsyncPanel<PersonDetailPayload> key="person-detail" path={`/api/person/${encodeURIComponent(personId)}`}>
-            {(payload) => <PersonDetail payload={payload} onBack={() => setPersonId(null)} onOpenCampaign={openCampaign} />}
+            {(payload) => (
+              <PersonDetail
+                payload={payload}
+                onBack={() => setPersonId(null)}
+                onOpenCampaign={(id) => openCampaign(id, 'person')}
+              />
+            )}
           </AsyncPanel>
         )}
       </TabsContent>
@@ -158,13 +231,32 @@ export default function App() {
 
 interface TodayPanelProps {
   onNavigate: (tab: Tab) => void;
+  onOpenPerson: (personId: string) => void;
+  onOpenCampaign: (campaignId: string) => void;
+  onOpenJob: (jobId: string) => void;
   onGenerated: (generatedAt: string) => void;
+  onShowPeople: (personIds: readonly string[]) => void;
+  onClearRung: (rung: ClearableRung) => void;
+  clearing: ClearableRung | null;
 }
 
-function TodayPanel({ onNavigate, onGenerated }: TodayPanelProps) {
+function TodayPanel({
+  onNavigate, onOpenPerson, onOpenCampaign, onOpenJob, onGenerated, onShowPeople, onClearRung, clearing,
+}: TodayPanelProps) {
   return (
     <AsyncPanel<SummaryPayload> path="/api/summary" onLoaded={(payload) => onGenerated(payload.generatedAt)}>
-      {(payload) => <Today payload={payload} onNavigate={onNavigate} />}
+      {(payload) => (
+        <Today
+          payload={payload}
+          onNavigate={onNavigate}
+          onOpenPerson={onOpenPerson}
+          onOpenCampaign={onOpenCampaign}
+          onOpenJob={onOpenJob}
+          onShowPeople={onShowPeople}
+          onClearRung={onClearRung}
+          clearing={clearing}
+        />
+      )}
     </AsyncPanel>
   );
 }

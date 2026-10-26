@@ -40,8 +40,13 @@ export function summaryPayload(state: StateDoc, now: Date): SummaryPayload {
   const invited = byKey.get('invited') ?? 0;
   const accepted = byKey.get('accepted') ?? 0;
   const replied = byKey.get('replied') ?? 0;
+  const messaged = byKey.get('messaged') ?? 0;
   const reached = distinctPeopleWith(input, ['invite_sent', 'message_sent']);
-  const sentEvents = state.interactions.filter((i) => i.type === 'invite_sent' || i.type === 'message_sent').length;
+  // Only delivered sends count as "sent": a failed attempt is not outreach.
+  // The label is "sends" in the UI because this is an action total, while the
+  // rates beside it divide by the people each one actually applies to.
+  const sent = state.interactions.filter((i) =>
+    i.outcome === 'ok' && (i.type === 'invite_sent' || i.type === 'message_sent')).length;
   return {
     generatedAt: now.toISOString(),
     counts: {
@@ -49,11 +54,14 @@ export function summaryPayload(state: StateDoc, now: Date): SummaryPayload {
       campaigns: state.campaigns.length,
       jobsNew,
       targets: state.targets.length,
-      sent: sentEvents,
+      sent,
+      reached,
+      invited,
+      messaged,
       accepted,
       replied,
       acceptRate: invited === 0 ? 0 : Math.round((accepted / invited) * 100),
-      replyRate: reached === 0 ? 0 : Math.round((replied / reached) * 100),
+      replyRate: messaged === 0 ? 0 : Math.round((replied / messaged) * 100),
       pendingApprovals: rungs.pendingApprovals,
     },
     funnel: { steps },
@@ -65,12 +73,20 @@ export function summaryPayload(state: StateDoc, now: Date): SummaryPayload {
 
 export function jobsPayload(state: StateDoc): JobsPayload {
   const input: Input = state;
+  // Prefer the link stored on the job. Older rows have none, so fall back to
+  // the campaign at the same normalized company.
+  const campaignByCompany = new Map<string, string>();
+  for (const campaign of state.campaigns) {
+    const key = companyMediaKey(campaign.company);
+    if (!campaignByCompany.has(key) || campaign.status === 'active') campaignByCompany.set(key, campaign.id);
+  }
   return {
     jobs: state.jobs.map((job) => ({
       id: job.id, title: unescapeHtml(job.title), company: unescapeHtml(job.company), location: unescapeHtml(job.location),
       workplaceType: job.workplaceType, url: job.url, postedText: job.postedText,
       postedAt: job.postedAt, status: job.status,
       mediaKey: mediaKeyFor(state.media, 'company', companyMediaKey(job.company)),
+      campaignId: job.campaignId ?? campaignByCompany.get(companyMediaKey(job.company)) ?? null,
       ...jobOutreach(input, job.company),
     })),
   };
@@ -83,6 +99,7 @@ export function peoplePayload(state: StateDoc): PeoplePayload {
       // so the roster shows the strongest reason this person matters.
       const targets = state.targets.filter((target) => target.personId === person.id);
       const best = targets.slice().sort((a, b) => b.score - a.score)[0];
+      const bestCampaign = best === undefined ? undefined : state.campaigns.find((campaign) => campaign.id === best.campaignId);
       return {
         id: person.id,
         name: person.name,
@@ -96,6 +113,8 @@ export function peoplePayload(state: StateDoc): PeoplePayload {
         score: best?.score ?? null,
         status: best?.status ?? null,
         campaignId: best?.campaignId ?? null,
+        campaignRole: bestCampaign?.roleTitle ?? null,
+        campaignCompany: bestCampaign?.company ?? null,
         mediaKey: mediaKeyFor(state.media, 'person', personMediaKey(person.profileSlug)),
       };
     }),
@@ -193,6 +212,10 @@ export function personDetailPayload(state: StateDoc, personId: string): PersonDe
     .sort((a, b) => b.score - a.score);
   const best = targets[0];
   const original = state.people.find((candidate) => candidate.id === personId);
+  // Old interactions stored no text on the prepared event — the draft lives on
+  // the approval. Join it back so the timeline can show what was prepared
+  // instead of a blank row.
+  const approvalById = new Map(state.approvals.map((approval) => [approval.id, approval]));
   return {
     person,
     scoreBreakdown: best?.scoreBreakdown ?? null,
@@ -211,14 +234,23 @@ export function personDetailPayload(state: StateDoc, personId: string): PersonDe
     }),
     interactions: state.interactions
       .filter((interaction) => interaction.personId === personId)
-      .sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0))
-      .map((interaction) => ({
-        id: interaction.id,
-        type: interaction.type,
-        at: interaction.at,
-        text: interaction.text ?? null,
-        outcome: interaction.outcome,
-        campaignId: interaction.campaignId ?? null,
-      })),
+      // Oldest first: the conversation chain reads top-to-bottom.
+      .sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0))
+      .map((interaction) => {
+        const approval = interaction.approvalId === undefined ? undefined : approvalById.get(interaction.approvalId);
+        const draft = approval?.payload.text ?? approval?.payload.note ?? null;
+        return {
+          id: interaction.id,
+          type: interaction.type,
+          at: interaction.at,
+          text: interaction.text ?? null,
+          outcome: interaction.outcome,
+          error: interaction.error ?? null,
+          campaignId: interaction.campaignId ?? null,
+          approvalId: interaction.approvalId ?? null,
+          draftText: draft,
+          variant: interaction.variant ?? null,
+        };
+      }),
   };
 }

@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
-import { ExternalLink } from 'lucide-react';
+import { Briefcase, Building2, ChevronRight, ExternalLink } from 'lucide-react';
 import { Chip } from '@/components/Chip';
 import { FilterBar, type FilterGroup } from '@/components/FilterBar';
+import { Media } from '@/components/Media';
 import { MediaCell } from '@/components/MediaCell';
 import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -10,8 +11,10 @@ import type { CampaignDetailPayload } from '../../shared/api-contract';
 
 export interface CampaignDetailProps {
   payload: CampaignDetailPayload;
-  /** Goes back to the campaign list. */
+  /** Goes back to where the campaign was opened from. */
   onBack: () => void;
+  /** Opens one target's person detail. */
+  onOpenPerson?: (personId: string) => void;
 }
 
 function useToggle(): [ReadonlySet<string>, (value: string) => void, () => void] {
@@ -29,7 +32,7 @@ function useToggle(): [ReadonlySet<string>, (value: string) => void, () => void]
 }
 
 /** One campaign and the people it targets, with their scores — targets filterable by status. */
-export default function CampaignDetail({ payload, onBack }: CampaignDetailProps) {
+export default function CampaignDetail({ payload, onBack, onOpenPerson }: CampaignDetailProps) {
   const { campaign, targets } = payload;
   const [search, setSearch] = useState('');
   const [statusActive, toggleStatus, clearStatus] = useToggle();
@@ -68,25 +71,53 @@ export default function CampaignDetail({ payload, onBack }: CampaignDetailProps)
         ← all campaigns
       </Button>
 
-      <div className="flex flex-wrap items-center gap-2 rounded-xl border bg-card p-3.5 shadow-sm">
-        <h2 className="text-sm font-semibold">
-          {campaign.company} — {campaign.roleTitle}
-        </h2>
-        <div className="chips flex flex-wrap items-center gap-1">
-          <Chip label={campaign.status} kind={`status-${campaign.status}`} />
-          <Chip label={`${formatCount(campaign.targets)} targets`} />
-          <Chip label={`${formatCount(campaign.accepted)} accepted`} />
+      <div className="rounded-xl border bg-card p-3.5 shadow-sm">
+        <div className="flex flex-wrap items-start gap-3">
+          <Media kind="company" mediaKey={campaign.companyMediaKey} label={campaign.company} className="h-10 w-10 rounded-lg text-xs ring-1 ring-border" />
+          <div className="min-w-0 flex-1">
+            <h2 className="text-sm font-semibold">
+              {campaign.company} — {campaign.roleTitle}
+            </h2>
+            <div className="chips mt-1.5 flex flex-wrap items-center gap-1">
+              <Chip label={campaign.status} kind={`status-${campaign.status}`} />
+              <Chip label={`${formatCount(campaign.targets)} targets`} />
+              <Chip label={`${formatCount(campaign.contacted)} contacted`} />
+              <Chip label={`${formatCount(campaign.accepted)} accepted`} />
+              <Chip label={`${formatCount(campaign.replied)} replied`} />
+              {campaign.topScore === null ? null : <Chip label={`top score ${formatCount(campaign.topScore)}`} />}
+            </div>
+          </div>
+          <div className="flex shrink-0 flex-wrap items-center gap-3 text-xs">
+            {campaign.companyUrl === null ? null : (
+              <a
+                href={campaign.companyUrl}
+                rel="noreferrer noopener"
+                target="_blank"
+                className="inline-flex items-center gap-1 text-primary underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+              >
+                <Building2 className="h-3 w-3" aria-hidden="true" />
+                company
+              </a>
+            )}
+            {campaign.jobUrl === null ? null : (
+              <a
+                href={campaign.jobUrl}
+                rel="noreferrer noopener"
+                target="_blank"
+                className="inline-flex items-center gap-1 text-primary underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+              >
+                <Briefcase className="h-3 w-3" aria-hidden="true" />
+                job posting
+                <ExternalLink className="h-3 w-3" aria-hidden="true" />
+              </a>
+            )}
+          </div>
         </div>
-        {campaign.jobUrl === null ? null : (
-          <a
-            href={campaign.jobUrl}
-            rel="noreferrer noopener"
-            target="_blank"
-            className="note ml-auto inline-flex items-center gap-1 text-xs text-primary underline underline-offset-2"
-          >
-            job posting
-            <ExternalLink className="h-3 w-3" aria-hidden="true" />
-          </a>
+        {campaign.jobDescription.trim() === '' ? null : (
+          <details className="mt-2.5 rounded-lg border bg-muted/30 px-2.5 py-1.5 text-xs">
+            <summary className="cursor-pointer select-none font-medium text-muted-foreground">Job description</summary>
+            <p className="mt-1.5 max-h-48 overflow-y-auto whitespace-pre-wrap text-muted-foreground">{campaign.jobDescription}</p>
+          </details>
         )}
       </div>
 
@@ -110,42 +141,69 @@ export default function CampaignDetail({ payload, onBack }: CampaignDetailProps)
           {filtered.length === 0 ? (
             <p className="empty text-sm text-muted-foreground">No targets match these filters.</p>
           ) : (
-            <Table className="text-xs">
+            <Table className="table-fixed text-xs">
               <TableHeader>
                 <TableRow>
-                  <TableHead className="h-8 px-2 text-xs">name</TableHead>
-                  <TableHead className="h-8 px-2 text-xs">headline</TableHead>
-                  <TableHead className="h-8 px-2 text-xs">company</TableHead>
-                  <TableHead className="h-8 px-2 text-xs">degree</TableHead>
-                  <TableHead className="h-8 px-2 text-xs">relationship</TableHead>
-                  <TableHead className="h-8 px-2 text-xs">status</TableHead>
-                  <TableHead className="h-8 px-2 text-right text-xs">score</TableHead>
-                  <TableHead className="h-8 px-2 text-xs" />
+                  <TableHead className="h-8 w-[25%] px-2 text-xs">name</TableHead>
+                  <TableHead className="h-8 w-[27%] px-2 text-xs">headline</TableHead>
+                  <TableHead className="hidden h-8 w-[14%] px-2 text-xs md:table-cell">company</TableHead>
+                  <TableHead className="hidden h-8 w-[6%] px-2 text-xs lg:table-cell">degree</TableHead>
+                  <TableHead className="hidden h-8 w-[9%] px-2 text-xs lg:table-cell">relationship</TableHead>
+                  <TableHead className="h-8 w-[10%] px-2 text-xs">status</TableHead>
+                  <TableHead className="h-8 w-[5%] px-2 text-right text-xs">score</TableHead>
+                  <TableHead className="h-8 w-[4%] px-1 text-xs" />
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {filtered.map((target) => (
-                  <TableRow key={target.personId}>
-                    <TableCell className="px-2 py-1.5">
-                      <MediaCell kind="person" mediaKey={target.mediaKey} label={target.name} />
+                  <TableRow
+                    key={target.personId}
+                    data-person={target.personId}
+                    className={onOpenPerson === undefined ? undefined : 'cursor-pointer'}
+                    onClick={onOpenPerson === undefined ? undefined : () => onOpenPerson(target.personId)}
+                  >
+                    <TableCell className="max-w-0 px-2 py-1.5">
+                      {onOpenPerson === undefined ? (
+                        <MediaCell kind="person" mediaKey={target.mediaKey} label={target.name} />
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={(event) => { event.stopPropagation(); onOpenPerson(target.personId); }}
+                          className="flex w-full min-w-0 max-w-full items-center gap-2 rounded text-left font-medium hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                        >
+                          <MediaCell kind="person" mediaKey={target.mediaKey} label={target.name} />
+                        </button>
+                      )}
                     </TableCell>
-                    <TableCell className="max-w-80 truncate px-2 py-1.5">{target.headline}</TableCell>
-                    <TableCell className="max-w-56 truncate px-2 py-1.5">{target.company}</TableCell>
-                    <TableCell className="px-2 py-1.5">{target.degree === null ? '—' : String(target.degree)}</TableCell>
-                    <TableCell className="px-2 py-1.5">{target.relationship}</TableCell>
+                    <TableCell className="max-w-0 px-2 py-1.5">
+                      <span className="block truncate" title={target.headline}>{target.headline}</span>
+                      <span className="block truncate text-[10px] text-muted-foreground md:hidden">
+                        {[target.company, target.degree === null ? null : `${target.degree}${target.degree === 1 ? 'st' : target.degree === 2 ? 'nd' : 'rd'} degree`, target.relationship].filter(Boolean).join(' · ')}
+                      </span>
+                    </TableCell>
+                    <TableCell className="hidden max-w-0 px-2 py-1.5 md:table-cell">
+                      <span className="block truncate" title={target.company}>{target.company === '' ? '—' : target.company}</span>
+                    </TableCell>
+                    <TableCell className="hidden px-2 py-1.5 lg:table-cell">{target.degree === null ? '—' : String(target.degree)}</TableCell>
+                    <TableCell className="hidden px-2 py-1.5 lg:table-cell">{target.relationship}</TableCell>
                     <TableCell className="px-2 py-1.5">
                       {target.status === null ? '—' : <Chip label={target.status} kind={`status-${target.status}`} />}
                     </TableCell>
                     <TableCell className="px-2 py-1.5 text-right font-medium tabular-nums">{formatCount(target.score ?? 0)}</TableCell>
-                    <TableCell className="px-2 py-1.5">
-                      <a
-                        href={target.profileUrl}
-                        rel="noreferrer noopener"
-                        target="_blank"
-                        className="text-primary underline underline-offset-2"
-                      >
-                        profile
-                      </a>
+                    <TableCell className="px-1 py-1.5">
+                      <div className="flex items-center gap-1">
+                        <a
+                          href={target.profileUrl}
+                          rel="noreferrer noopener"
+                          target="_blank"
+                          title="Open LinkedIn profile"
+                          onClick={(event) => event.stopPropagation()}
+                          className="rounded text-primary underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                        >
+                          ↗
+                        </a>
+                        {onOpenPerson === undefined ? null : <ChevronRight className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />}
+                      </div>
                     </TableCell>
                   </TableRow>
                 ))}

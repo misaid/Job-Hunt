@@ -17,6 +17,7 @@ export function ExportCsvButton({ filename, headers, rows }: ExportCsvButtonProp
       size="sm"
       className="h-8 gap-1.5 px-2.5 text-xs"
       data-export-csv
+      data-export-filename={filename}
       onClick={() => downloadCsv(filename, toCsv(headers, rows))}
     >
       <Download className="h-3.5 w-3.5" aria-hidden="true" />

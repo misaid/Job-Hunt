@@ -56,6 +56,18 @@ Or build once and point at `dist/index.js` with `node`.
 5. "Draft an advice-first message for Dana." → `get_outreach_context`, then
    `prepare_message`, then `send_message` after approval
 
+Messages and connection notes are locked against unfilled template tokens:
+`prepare_message` (and the send path) refuse any text that still contains
+`{{...}}`, `[name]`, `[first_name]`, `[role]`, `[company]`, or a close variant,
+returning `UNRESOLVED_PLACEHOLDER` before an approval exists. Variants can keep
+those tokens — fill them with this person's real details when you write the draft.
+
+Connection requests work with or without a note: when `prepare_connection_request`
+gets no note, `send_connection_request` clicks Send directly and never opens the
+note box. When a note is supplied but LinkedIn withholds the box (for example,
+you are out of free custom notes), it raises `NOTE_UNAVAILABLE` before sending
+anything; retry without a note if you still want to connect.
+
 ### Job search
 
 - `search_jobs` — search LinkedIn job postings by role and location. Sorted most recent
@@ -64,6 +76,10 @@ Or build once and point at `dist/index.js` with `node`.
 - `list_jobs` — list stored job records, newest first, optionally filtered by status or company.
 - `set_job_status` — move a stored job through `new` → `applied` → `phone_screen` →
   `onsite` → `offer` / `rejected`, or `skipped`, with an optional note.
+- `add_job_for_campaign` — create a job record for a campaign that has none, so a
+  job you applied to directly (never found through `search_jobs`) can still be
+  tracked through the interview pipeline. Fields default from the campaign; call
+  it again for the same campaign and you get the existing job back, unchanged.
 
 `search_jobs` looks for postings matching a role in a place you name, and hides
 postings that are fully remote — hybrid and on-site are both welcome. Results come
@@ -100,7 +116,7 @@ copied into this repository.
 | `npm run typecheck` | strict TypeScript check |
 | `LINKEDIN_SMOKE=1 npm run smoke -- --company "Acme"` | read-only live search, never sends |
 | `npm run smoke` | refuses to run without the `LINKEDIN_SMOKE=1` env var by design |
-| `npm run dashboard` | read-only cockpit UI over the local state file |
+| `npm run dashboard` | cockpit UI over the local state file (read-only except clearing Today rungs) |
 
 ## Dashboard
 
@@ -108,16 +124,28 @@ copied into this repository.
 npm run dashboard      # http://127.0.0.1:8787 — prints a tokenised URL
 ```
 
-A read-only cockpit over the same `state.json`. It never writes to the store and
-never opens a browser, so it is safe to run while the MCP server is running.
-`LINKEDIN_MCP_DASHBOARD_PORT` moves it off 8787.
+A cockpit over the same `state.json`. It never opens a browser, so it is safe to
+run while the MCP server is running. `LINKEDIN_MCP_DASHBOARD_PORT` moves it off 8787.
 
 Tabs: **Today** (who accepted, who replied, what was drafted and never sent, new
 jobs, high-scoring people you have not contacted), **Performance** (funnel,
 accept/reply rates over time, by variant/company, score composition, time to
 accept and time to reply, pacing against your caps), **Campaigns**, **Jobs**
 (each posting also shows how much outreach has happened at that company, joined
-by company name), **People**, **Settings** (also shows the quiet-hours window).
+by company name), **Applied** (the same job table narrowed to postings in
+process), **People**, **Settings** (also shows the quiet-hours window).
+
+The three to-do Today rungs (**Accepted — message them**, **Replied — your turn**,
+**Drafted, never sent**) have a **clear** button. It is the only thing in the
+dashboard that writes: clearing an accepted person sets their target to
+`not_reached_out`, clearing a reply sets the replied target to `messaged`, and
+clearing a draft appends a `draft_cleared` marker so a prepared draft that is no
+longer worth sending stops waiting on you. None of them records a send, so the
+funnel and pacing stay accurate. Entries whose reply was logged outside a
+campaign have no target to move and are reported as skipped.
+
+High-scoring people render as cards; **see all N in People** opens the People tab
+scoped to exactly those people, with a "show everyone" link to drop the scope.
 
 Jobs, People, and Campaigns each have an **export CSV** button next to their
 filter bar — it exports exactly the rows the current filters and search leave on

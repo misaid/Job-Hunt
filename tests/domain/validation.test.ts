@@ -27,6 +27,11 @@ describe('assertNoteValid', () => {
     expect(() => assertNoteValid(undefined, settings)).not.toThrow();
     expect(() => assertNoteValid('   ', settings)).not.toThrow();
   });
+
+  it('refuses a note that still carries a template token', () => {
+    expect(() => assertNoteValid('Hi [name], would love to connect.', settings))
+      .toThrowError(/unfilled placeholder/);
+  });
 });
 
 describe('assertMessageValid', () => {
@@ -49,6 +54,41 @@ describe('assertMessageValid', () => {
     expect(() => assertMessageValid({
       text: 'Hi Dana, following up on the platform role.',
       personId: 'per_1', settings, priorMessages: ['Hi Dana, thanks!'],
+    })).not.toThrow();
+  });
+
+  it('locks out unfilled template tokens instead of sending them', () => {
+    for (const text of [
+      'Hi [name], saw your work at [company].',
+      'Hi {{first_name}}, the {{role}} looks great.',
+      'Hi [First Name], quick question.',
+      'Hi {name}, is {company} hiring?',
+    ]) {
+      try {
+        assertMessageValid({ text, personId: 'per_1', settings, priorMessages: [] });
+        throw new Error('expected a throw');
+      } catch (err) {
+        expect((err as { code?: string }).code).toBe('UNRESOLVED_PLACEHOLDER');
+        expect((err as Error).message).toMatch(/unfilled placeholder/);
+      }
+    }
+  });
+
+  it('names every placeholder it found so the draft can be fixed', () => {
+    try {
+      assertMessageValid({ text: 'Hi [name], is [role] open at [company]?', personId: 'per_1', settings, priorMessages: [] });
+      throw new Error('expected a throw');
+    } catch (err) {
+      expect((err as Error).message).toContain('[name]');
+      expect((err as Error).message).toContain('[role]');
+      expect((err as Error).message).toContain('[company]');
+    }
+  });
+
+  it('does not trip on brackets used as ordinary prose', () => {
+    expect(() => assertMessageValid({
+      text: 'Hi Dana, I saw the [Edmonton] posting and had a question about the team.',
+      personId: 'per_1', settings, priorMessages: [],
     })).not.toThrow();
   });
 });

@@ -9,8 +9,46 @@ export function charCount(text: string): number {
   return [...text].length;
 }
 
+/**
+ * Tokens a variant template uses for personalization. They are meant to be
+ * replaced before a draft is prepared — this guard is the lock that keeps a
+ * raw one from ever reaching the recipient.
+ */
+const PLACEHOLDER_PATTERNS: readonly RegExp[] = [
+  /\{\{\s*[^{}\n]+\s*\}\}/g,
+  /\{\s*(?:first[\s_-]?name|last[\s_-]?name|full[\s_-]?name|name|role|title|job[\s_-]?title|company|company[\s_-]?name|position)\s*\}/gi,
+  /\[\s*(?:first[\s_-]?name|last[\s_-]?name|full[\s_-]?name|name|role|title|job[\s_-]?title|company|company[\s_-]?name|position)\s*\]/gi,
+];
+
+/** Every placeholder token still present in a draft, in the order it appears. */
+export function unresolvedPlaceholders(text: string): string[] {
+  const found: string[] = [];
+  for (const pattern of PLACEHOLDER_PATTERNS) {
+    for (const match of text.matchAll(pattern)) found.push(match[0]);
+  }
+  return found;
+}
+
+/**
+ * Refuses to prepare or send text that still carries a template token. A
+ * placeholder that survives into `prepare_message` would be sent literally,
+ * showing the recipient the machinery instead of their own details, so this
+ * fires before any approval exists and again on the send path.
+ */
+export function assertNoUnresolvedPlaceholders(text: string, kind: 'message' | 'connection note'): void {
+  const found = unresolvedPlaceholders(text);
+  if (found.length === 0) return;
+  throw new AppError(
+    'UNRESOLVED_PLACEHOLDER',
+    `the ${kind} still contains an unfilled placeholder: ${found.join(', ')}`,
+    `Replace ${found.length === 1 ? 'it' : 'them'} with this person's actual name, role, and company before preparing the draft. Nothing was sent.`,
+    { placeholders: found },
+  );
+}
+
 export function assertNoteValid(note: string | undefined, settings: Settings): void {
   if (note === undefined || note.trim().length === 0) return;
+  assertNoUnresolvedPlaceholders(note, 'connection note');
   const count = charCount(note);
   if (count > settings.noteMaxChars) {
     throw new AppError(
@@ -34,6 +72,7 @@ export function assertMessageValid(input: MessageValidationInput): void {
   if (normalizeMessage(text).length === 0) {
     throw new AppError('INVALID_INPUT', 'message is empty', 'Draft a message before preparing it.');
   }
+  assertNoUnresolvedPlaceholders(text, 'message');
   const count = charCount(text);
   if (count > settings.messageMaxChars) {
     throw new AppError(

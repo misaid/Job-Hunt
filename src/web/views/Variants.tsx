@@ -145,7 +145,7 @@ function VariantCard({ variant }: { variant: VariantPayload }) {
           {variant.template.trim() === '' ? 'No template text.' : variant.template}
         </p>
         {variant.stats === null ? (
-          <p className="empty text-xs text-muted-foreground">Never sent.</p>
+          <p className="empty text-xs text-muted-foreground">No sends tagged to this template yet.</p>
         ) : (
           <dl className="grid grid-cols-4 gap-2 border-t pt-2 text-center text-xs">
             <Stat label="sent" value={formatCount(variant.stats.sent)} />

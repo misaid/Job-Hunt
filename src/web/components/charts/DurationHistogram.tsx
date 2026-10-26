@@ -12,7 +12,9 @@ export interface DurationHistogramProps {
 
 function formatRange(bucket: DurationBucket): string {
   const round = (value: number): string => (Number.isInteger(value) ? String(value) : value.toFixed(1));
-  return `${round(bucket.min)}–${round(bucket.max)}d`;
+  // Buckets are [min, max), not inclusive. Writing "0–1d" and "1–2d" made a
+  // duration of exactly one day look like it belonged to both.
+  return `${round(bucket.min)}–<${round(bucket.max)}d`;
 }
 
 /** One bar per day-wide bucket; a single series, so no stacking or legend is needed. */

@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import {
-  Activity, Briefcase, CheckCircle2, Clock3, MessageSquareReply, Percent,
+  Activity, Briefcase, CheckCircle2, ChevronRight, Clock3, MessageSquareReply, Percent,
   PenLine, Star, UserCheck, Users,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
@@ -13,8 +13,9 @@ import { RungSection } from '@/components/RungSection';
 import { TabLink } from '@/components/TabLink';
 import { formatAge, formatCount, formatPercent } from '@/lib/format';
 import { cn } from '@/lib/utils';
-import type { RungEntry, RungGroup, RungKey } from '../../shared/analytics-contract';
+import type { ClearableRung, RungEntry, RungGroup, RungKey } from '../../shared/analytics-contract';
 import type { SummaryPayload } from '../../shared/api-contract';
+export type { ClearableRung } from '../../shared/analytics-contract';
 
 const RUNG_ICONS: Record<RungKey, ReactNode> = {
   accepted_not_messaged: <UserCheck className="h-full w-full" />,
@@ -24,13 +25,19 @@ const RUNG_ICONS: Record<RungKey, ReactNode> = {
   high_score_uncontacted: <Star className="h-full w-full" />,
 };
 
-export type Tab = 'today' | 'performance' | 'campaigns' | 'jobs' | 'people' | 'variants' | 'settings';
+export type Tab = 'today' | 'performance' | 'campaigns' | 'jobs' | 'applied' | 'people' | 'variants' | 'settings';
 
 /** How many new-job cards the Today ladder shows before pointing at the Jobs tab. */
 export const NEW_JOBS_SHOWN = 6;
 
+/** How many high-scoring people the Today ladder shows before pointing at People. */
+export const HIGH_SCORE_SHOWN = 6;
+
 /** Rungs whose populated state is a to-do, so they get the accent edge. */
 export const URGENT_RUNGS: ReadonlySet<string> = new Set(['accepted_not_messaged', 'replied_awaiting']);
+
+/** Rungs the dashboard can clear — the to-dos plus stale drafts. */
+export const CLEARABLE_RUNGS: ReadonlySet<string> = new Set(['accepted_not_messaged', 'replied_awaiting', 'drafted_unsent']);
 
 const EMPTY_BY_RUNG: Record<string, string> = {
   accepted_not_messaged: 'No one yet. Check accepted connections after your next batch of invites.',
@@ -43,22 +50,37 @@ const EMPTY_BY_RUNG: Record<string, string> = {
 export interface TodayProps {
   payload: SummaryPayload;
   onNavigate: (tab: Tab) => void;
+  /** Opens one person's detail view. */
+  onOpenPerson?: (personId: string) => void;
+  /** Opens the campaign that produced an entry. */
+  onOpenCampaign?: (campaignId: string) => void;
+  /** Falls back to the Jobs tab when a posting has no campaign. */
+  onOpenJob?: (jobId: string) => void;
+  /** Opens People scoped to these people — the high-score rung's own list. */
+  onShowPeople?: (personIds: readonly string[]) => void;
+  /** Clears an urgent rung via the dashboard's write endpoint. */
+  onClearRung?: (rung: ClearableRung) => void;
+  /** Which rung, if any, is mid-clear; its button stays disabled. */
+  clearing?: ClearableRung | null;
   /** Pins the clock, so an age in the markup is reproducible. */
   now?: Date;
 }
 
-export default function Today({ payload, onNavigate, now }: TodayProps) {
+export default function Today({
+  payload, onNavigate, onOpenPerson, onOpenCampaign, onOpenJob, onShowPeople, onClearRung, clearing = null, now,
+}: TodayProps) {
   const { counts, rungs, funnel, pacing } = payload;
   const at = now ?? new Date(payload.generatedAt);
 
   const stats = [
-    { label: 'sent', value: counts.sent, text: formatCount(counts.sent), icon: <Activity /> },
-    { label: 'accepted', value: counts.accepted, text: formatCount(counts.accepted), icon: <UserCheck /> },
-    { label: 'replied', value: counts.replied, text: formatCount(counts.replied), icon: <MessageSquareReply /> },
-    { label: 'accept rate', value: counts.acceptRate, text: formatPercent(counts.acceptRate), icon: <Percent /> },
-    { label: 'people', value: counts.people, text: formatCount(counts.people), icon: <Users /> },
-    { label: 'jobs new', value: counts.jobsNew, text: formatCount(counts.jobsNew), icon: <Briefcase /> },
-    { label: 'pending approvals', value: counts.pendingApprovals, text: formatCount(counts.pendingApprovals), icon: <Clock3 /> },
+    { label: 'sends', value: counts.sent, text: formatCount(counts.sent), icon: <Activity />, title: 'Delivered invites and messages' },
+    { label: 'reached', value: counts.reached, text: formatCount(counts.reached), icon: <Users />, title: 'Distinct people with a delivered send' },
+    { label: 'accepted', value: counts.accepted, text: formatCount(counts.accepted), icon: <UserCheck />, title: `${counts.accepted}/${counts.invited} invited` },
+    { label: 'replied', value: counts.replied, text: formatCount(counts.replied), icon: <MessageSquareReply />, title: `${counts.replied}/${counts.messaged} messaged` },
+    { label: 'accept rate', value: counts.acceptRate, text: formatPercent(counts.acceptRate), icon: <Percent />, title: `${counts.accepted}/${counts.invited} invited` },
+    { label: 'reply rate', value: counts.replyRate, text: formatPercent(counts.replyRate), icon: <Percent />, title: `${counts.replied}/${counts.messaged} messaged` },
+    { label: 'jobs new', value: counts.jobsNew, text: formatCount(counts.jobsNew), icon: <Briefcase />, title: 'Postings never triaged' },
+    { label: 'pending approvals', value: counts.pendingApprovals, text: formatCount(counts.pendingApprovals), icon: <Clock3 />, title: 'Approvals that have not expired' },
   ];
 
   return (
@@ -70,6 +92,7 @@ export default function Today({ payload, onNavigate, now }: TodayProps) {
             icon={stat.icon}
             label={`${stat.text} ${stat.label}`}
             kind={stat.value > 0 ? 'stat' : 'stat muted'}
+            title={stat.title}
           />
         ))}
       </div>
@@ -84,8 +107,29 @@ export default function Today({ payload, onNavigate, now }: TodayProps) {
             icon={RUNG_ICONS[group.rung]}
             tone={URGENT_RUNGS.has(group.rung) ? 'urgent' : 'normal'}
             empty={group.entries.length === 0 ? EMPTY_BY_RUNG[group.rung] ?? 'Nothing here yet.' : undefined}
+            action={
+              onClearRung !== undefined && CLEARABLE_RUNGS.has(group.rung) && group.entries.length > 0 ? (
+                <button
+                  type="button"
+                  data-clear-rung={group.rung}
+                  disabled={clearing === group.rung}
+                  onClick={() => onClearRung(group.rung as ClearableRung)}
+                  className="clear-rung rounded-full border border-input bg-background px-2 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground disabled:opacity-50"
+                >
+                  {clearing === group.rung ? 'clearing…' : 'clear'}
+                </button>
+              ) : undefined
+            }
           >
-            <RungBody group={group} at={at} onNavigate={onNavigate} />
+            <RungBody
+              group={group}
+              at={at}
+              onNavigate={onNavigate}
+              onOpenPerson={onOpenPerson}
+              onOpenCampaign={onOpenCampaign}
+              onOpenJob={onOpenJob}
+              onShowPeople={onShowPeople}
+            />
           </RungSection>
         ))}
       </div>
@@ -117,20 +161,36 @@ interface RungBodyProps {
   group: RungGroup;
   at: Date;
   onNavigate: (tab: Tab) => void;
+  onOpenPerson?: (personId: string) => void;
+  onOpenCampaign?: (campaignId: string) => void;
+  onOpenJob?: (jobId: string) => void;
+  onShowPeople?: (personIds: readonly string[]) => void;
 }
 
-function RungBody({ group, at, onNavigate }: RungBodyProps) {
+function RungBody({ group, at, onNavigate, onOpenPerson, onOpenCampaign, onOpenJob, onShowPeople }: RungBodyProps) {
   if (group.entries.length === 0) return null;
 
-  // The high-score pool stays collapsed to a count line, but the line keeps a
-  // route to the tab that lists the people, so the rung never dead-ends.
   if (group.rung === 'high_score_uncontacted') {
-    const noun = group.entries.length === 1 ? 'high-scoring person' : 'high-scoring people';
+    const shown = group.entries.slice(0, HIGH_SCORE_SHOWN);
+    const personIds = group.entries.flatMap((entry) => (entry.personId === undefined ? [] : [entry.personId]));
     return (
-      <p className="collapsed text-xs">
-        {formatCount(group.entries.length)} {noun} you have not contacted —{' '}
-        <TabLink tab="people" label="see People" onNavigate={onNavigate} />
-      </p>
+      <>
+        <div className="cards grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+          {shown.map((entry) => (
+            <EntryCard key={entry.personId ?? entry.title} entry={entry} at={at} onOpenPerson={onOpenPerson} />
+          ))}
+        </div>
+        <p className="more mt-2 text-xs">
+          <button
+            type="button"
+            data-show-high-scorers
+            onClick={() => onShowPeople?.(personIds)}
+            className="link font-medium text-primary underline underline-offset-2 hover:text-primary/80"
+          >
+            see all {formatCount(group.entries.length)} in People
+          </button>
+        </p>
+      </>
     );
   }
 
@@ -141,7 +201,14 @@ function RungBody({ group, at, onNavigate }: RungBodyProps) {
       <>
         <div className="cards grid grid-cols-1 gap-1.5 sm:grid-cols-2">
           {shown.map((entry) => (
-            <EntryCard key={entry.jobId ?? entry.title} entry={entry} at={at} dense />
+            <EntryCard
+              key={entry.jobId ?? entry.title}
+              entry={entry}
+              at={at}
+              dense
+              onOpenCampaign={onOpenCampaign}
+              onOpenJob={onOpenJob}
+            />
           ))}
         </div>
         {hidden > 0 ? (
@@ -156,7 +223,14 @@ function RungBody({ group, at, onNavigate }: RungBodyProps) {
   return (
     <div className="cards grid grid-cols-1 gap-1.5 sm:grid-cols-2">
       {group.entries.map((entry) => (
-        <EntryCard key={entry.personId ?? entry.jobId ?? entry.title} entry={entry} at={at} />
+        <EntryCard
+          key={entry.personId ?? entry.jobId ?? entry.title}
+          entry={entry}
+          at={at}
+          onOpenPerson={onOpenPerson}
+          onOpenCampaign={onOpenCampaign}
+          onOpenJob={onOpenJob}
+        />
       ))}
     </div>
   );
@@ -166,24 +240,32 @@ interface EntryCardProps {
   entry: RungEntry;
   at: Date;
   dense?: boolean;
+  onOpenPerson?: (personId: string) => void;
+  onOpenCampaign?: (campaignId: string) => void;
+  onOpenJob?: (jobId: string) => void;
 }
 
-function EntryCard({ entry, at, dense = false }: EntryCardProps) {
+function EntryCard({ entry, at, dense = false, onOpenPerson, onOpenCampaign, onOpenJob }: EntryCardProps) {
   const kind = entry.personId === undefined ? 'company' : 'person';
   const age = formatAge(entry.at, at);
-  return (
-    <article
-      className={cn(
-        'card group flex rounded-lg border bg-card transition-colors hover:border-primary/30 hover:bg-accent/40',
-        dense ? 'dense gap-2 p-2' : 'gap-2.5 p-2.5'
-      )}
-      data-key={entry.personId ?? entry.jobId ?? ''}
-    >
+
+  // A job card opens the campaign at that company when one exists. Without a
+  // campaign the best it can do is the Jobs tab, not nothing at all.
+  const open = entry.personId !== undefined && onOpenPerson !== undefined
+    ? () => onOpenPerson(entry.personId as string)
+    : entry.campaignId !== undefined && onOpenCampaign !== undefined
+      ? () => onOpenCampaign(entry.campaignId as string)
+      : entry.jobId !== undefined && onOpenJob !== undefined
+        ? () => onOpenJob(entry.jobId as string)
+        : undefined;
+
+  const body = (
+    <>
       <div className="media shrink-0">
         <Media kind={kind} mediaKey={entry.mediaKey} label={entry.title} className="ring-1 ring-border" />
       </div>
-      <div className="card-body min-w-0">
-        <h3 className="truncate text-sm font-semibold">{entry.title}</h3>
+      <div className="card-body min-w-0 flex-1">
+        <h3 className="truncate text-sm font-semibold group-hover:text-primary">{entry.title}</h3>
         <p className="subtitle truncate text-xs text-muted-foreground">{entry.subtitle}</p>
         <div className="chips mt-1.5 flex flex-wrap items-center gap-1">
           {entry.score === undefined ? null : <Chip label={`score ${formatCount(entry.score)}`} />}
@@ -196,8 +278,36 @@ function EntryCard({ entry, at, dense = false }: EntryCardProps) {
               {age}
             </Badge>
           )}
+          {open === undefined ? null : <ChevronRight className="ml-auto h-3.5 w-3.5 shrink-0 text-muted-foreground/70" aria-hidden="true" />}
         </div>
       </div>
+    </>
+  );
+
+  return (
+    <article
+      className={cn(
+        'card group rounded-lg border bg-card transition-colors',
+        dense ? 'dense' : '',
+        open === undefined ? '' : 'focus-within:border-primary/40 hover:border-primary/30 hover:bg-accent/40'
+      )}
+      data-key={entry.personId ?? entry.jobId ?? ''}
+    >
+      {open === undefined ? (
+        <div className={cn('flex', dense ? 'gap-2 p-2' : 'gap-2.5 p-2.5')}>{body}</div>
+      ) : (
+        <button
+          type="button"
+          onClick={open}
+          aria-label={`Open ${entry.personId === undefined ? 'campaign' : 'person'} for ${entry.title}`}
+          className={cn(
+            'flex w-full rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
+            dense ? 'gap-2 p-2' : 'gap-2.5 p-2.5'
+          )}
+        >
+          {body}
+        </button>
+      )}
     </article>
   );
 }

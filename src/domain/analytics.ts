@@ -29,12 +29,13 @@ export type AnalyticsInput = Pick<
 interface RateAccumulator {
   invited: Set<string>;
   reached: Set<string>;
+  messaged: Set<string>;
   accepted: Set<string>;
   replied: Set<string>;
 }
 
 function emptyAccumulator(): RateAccumulator {
-  return { invited: new Set(), reached: new Set(), accepted: new Set(), replied: new Set() };
+  return { invited: new Set(), reached: new Set(), messaged: new Set(), accepted: new Set(), replied: new Set() };
 }
 
 /**
@@ -55,7 +56,10 @@ function finishRateRow(key: string, acc: RateAccumulator): RateGroup {
   return {
     key, sent, accepted, replied,
     acceptRate: acc.invited.size === 0 ? 0 : Math.round((accepted / acc.invited.size) * 100),
-    replyRate: sent === 0 ? 0 : Math.round((replied / sent) * 100),
+    // Replies can only follow a message. Dividing by everyone reached (invites
+    // included) understated this whenever a campaign sent both an invite and a
+    // later message to the same person.
+    replyRate: acc.messaged.size === 0 ? 0 : Math.round((replied / acc.messaged.size) * 100),
   };
 }
 
@@ -70,7 +74,9 @@ function finishRateRow(key: string, acc: RateAccumulator): RateGroup {
 export function groupRates(state: AnalyticsInput, groupBy: GroupBy): { groupBy: GroupBy; groups: RateGroup[]; totals: RateTotals } {
   const interactions = state.interactions;
   const campaigns = new Map(state.campaigns.map((campaign) => [campaign.id, campaign]));
-  const sentEvents = interactions.filter((interaction) => interaction.type === 'invite_sent' || interaction.type === 'message_sent');
+  // A failed send never reached anyone; counting it inflated every rate row.
+  const sentEvents = interactions.filter((interaction) =>
+    interaction.outcome === 'ok' && (interaction.type === 'invite_sent' || interaction.type === 'message_sent'));
   const buckets = new Map<string, RateAccumulator>();
 
   const keyFor = (interaction: Interaction): string => {
@@ -85,8 +91,9 @@ export function groupRates(state: AnalyticsInput, groupBy: GroupBy): { groupBy: 
     const bucket = buckets.get(key) ?? emptyAccumulator();
     bucket.reached.add(event.personId);
     if (event.type === 'invite_sent') bucket.invited.add(event.personId);
+    if (event.type === 'message_sent') bucket.messaged.add(event.personId);
     const later = interactions.filter((candidate) =>
-      candidate.personId === event.personId && candidate.at >= event.at &&
+      candidate.personId === event.personId && candidate.at >= event.at && candidate.outcome === 'ok' &&
       (candidate.type === 'accept_detected' || candidate.type === 'reply_logged'));
     if (later.some((candidate) => candidate.type === 'accept_detected')) bucket.accepted.add(event.personId);
     if (later.some((candidate) => candidate.type === 'reply_logged')) bucket.replied.add(event.personId);
@@ -95,20 +102,24 @@ export function groupRates(state: AnalyticsInput, groupBy: GroupBy): { groupBy: 
 
   const groups = [...buckets.entries()]
     .map(([key, bucket]) => finishRateRow(key, bucket))
-    .sort((a, b) => b.sent - a.sent);
+    // Days read as a timeline, so they sort oldest-first; categories keep the
+    // volume ordering that puts the most-used variant or company on top.
+    .sort((a, b) => (groupBy === 'day' ? (a.key < b.key ? -1 : a.key > b.key ? 1 : 0) : b.sent - a.sent));
 
   const totalInvited = new Set<string>();
   const totalReached = new Set<string>();
+  const totalMessaged = new Set<string>();
   const totalAccepted = new Set<string>();
   const totalReplied = new Set<string>();
   for (const bucket of buckets.values()) {
     for (const id of bucket.invited) totalInvited.add(id);
     for (const id of bucket.reached) totalReached.add(id);
+    for (const id of bucket.messaged) totalMessaged.add(id);
     for (const id of bucket.accepted) totalAccepted.add(id);
     for (const id of bucket.replied) totalReplied.add(id);
   }
   const totalsRow = finishRateRow('__totals__', {
-    invited: totalInvited, reached: totalReached, accepted: totalAccepted, replied: totalReplied,
+    invited: totalInvited, reached: totalReached, messaged: totalMessaged, accepted: totalAccepted, replied: totalReplied,
   });
 
   return {
@@ -131,6 +142,7 @@ export function distinctPeopleWith(state: AnalyticsInput, types: Interaction['ty
   if (types.length === 0) return state.people.length;
   const people = new Set<string>();
   for (const interaction of state.interactions) {
+    if (interaction.outcome === 'error') continue;
     if (interaction.personId && types.includes(interaction.type)) people.add(interaction.personId);
   }
   return people.size;
@@ -170,7 +182,8 @@ function weekStart(at: string): string {
 export function ratesOverTime(state: AnalyticsInput, input: { bucket: 'day' | 'week' }): RatePoint[] {
   const bucketOf = input.bucket === 'week' ? weekStart : (at: string) => at.slice(0, 10);
   const buckets = new Map<string, RateAccumulator>();
-  const events = state.interactions.filter((interaction) => interaction.type === 'invite_sent' || interaction.type === 'message_sent');
+  const events = state.interactions.filter((interaction) =>
+    interaction.outcome === 'ok' && (interaction.type === 'invite_sent' || interaction.type === 'message_sent'));
 
   for (const event of events) {
     if (!event.personId) continue;
@@ -178,8 +191,9 @@ export function ratesOverTime(state: AnalyticsInput, input: { bucket: 'day' | 'w
     const bucket = buckets.get(key) ?? emptyAccumulator();
     bucket.reached.add(event.personId);
     if (event.type === 'invite_sent') bucket.invited.add(event.personId);
+    if (event.type === 'message_sent') bucket.messaged.add(event.personId);
     const later = state.interactions.filter((candidate) =>
-      candidate.personId === event.personId && candidate.at >= event.at &&
+      candidate.personId === event.personId && candidate.at >= event.at && candidate.outcome === 'ok' &&
       (candidate.type === 'accept_detected' || candidate.type === 'reply_logged'));
     if (later.some((candidate) => candidate.type === 'accept_detected')) bucket.accepted.add(event.personId);
     if (later.some((candidate) => candidate.type === 'reply_logged')) bucket.replied.add(event.personId);
@@ -347,9 +361,19 @@ export function jobOutreach(state: AnalyticsInput, company: string): JobOutreach
 }
 
 export function campaignRollup(state: AnalyticsInput): CampaignRollup[] {
+  const repliedPeople = new Set(
+    state.interactions
+      .filter((interaction) => interaction.type === 'reply_logged' && interaction.outcome === 'ok' && interaction.campaignId)
+      .map((interaction) => `${interaction.campaignId}:${interaction.personId ?? ''}`),
+  );
   return state.campaigns.map((campaign) => {
     const targets = state.targets.filter((target) => target.campaignId === campaign.id);
     const scores = targets.map((target) => target.score);
+    // A reply is a historical fact. A follow-up message rewrites the target
+    // status back to `messaged`, so status alone under-reported every campaign
+    // that kept the conversation going after the reply.
+    const replied = targets.filter((target) =>
+      target.status === 'replied' || repliedPeople.has(`${campaign.id}:${target.personId}`)).length;
     return {
       campaignId: campaign.id,
       company: campaign.company,
@@ -359,7 +383,7 @@ export function campaignRollup(state: AnalyticsInput): CampaignRollup[] {
       targets: targets.length,
       contacted: targets.filter((target) => CONTACTED.includes(target.status)).length,
       accepted: targets.filter((target) => ACCEPTED.includes(target.status)).length,
-      replied: targets.filter((target) => target.status === 'replied').length,
+      replied,
       topScore: scores.length === 0 ? null : Math.max(...scores),
     };
   });
@@ -377,6 +401,8 @@ const SENT_TYPES: Interaction['type'][] = ['invite_sent', 'message_sent'];
 const PREPARED_TYPES: Interaction['type'][] = ['invite_prepared', 'message_prepared'];
 const HIGH_SCORE_MIN_TARGETS = 5;
 const HIGH_SCORE_FALLBACK = 20;
+/** A percentile alone lets a weak campaign call score 8 "high"; this is the floor. */
+const HIGH_SCORE_FLOOR = 25;
 
 function latest(interactions: Interaction[], types: Interaction['type'][]): Interaction | undefined {
   let found: Interaction | undefined;
@@ -432,31 +458,56 @@ export function todayRungs(state: AnalyticsInput, now: Date): RungsPayload {
   const replied: RungEntry[] = [];
   const drafted: RungEntry[] = [];
 
-  for (const target of state.targets) {
-    const person = personById.get(target.personId);
-    if (!person) continue;
+  // "Accepted, not messaged" is a relationship fact, not a target-status fact:
+  // the store has connected people whose target is still `new` or `requested`,
+  // and a status-only rule hid all of them. Target statuses that mean "already
+  // handled" (messaged, replied, skipped, cleared) still suppress the rung so
+  // the dashboard's own clear action stays effective.
+  for (const person of state.people) {
     const history = byPerson.get(person.id) ?? [];
     const acceptedAt = latest(history, ['accept_detected']);
-    if (target.status === 'connected' && acceptedAt) {
-      const sentAfter = history.some((interaction) => interaction.type === 'message_sent' && interaction.at >= acceptedAt.at);
-      if (!sentAfter) accepted.push(personEntry(state, 'accepted_not_messaged', person, target.campaignId, acceptedAt.at, { score: target.score, status: target.status }));
-    }
+    if (person.relationship !== 'connected' && acceptedAt === undefined) continue;
+    const targets = state.targets.filter((target) => target.personId === person.id);
+    const open = targets.filter((target) => !['not_reached_out', 'messaged', 'replied', 'skipped', 'unknown'].includes(target.status));
+    if (targets.length > 0 && open.length === 0) continue;
+    const since = acceptedAt?.at ?? person.lastSeenAt;
+    const messagedAfter = history.some((interaction) =>
+      interaction.type === 'message_sent' && interaction.outcome === 'ok' && interaction.at >= since);
+    if (messagedAfter) continue;
+    const target = open[0];
+    accepted.push(personEntry(state, 'accepted_not_messaged', person, target?.campaignId, since, {
+      ...(target === undefined ? {} : { score: target.score, status: target.status }),
+    }));
   }
 
   for (const person of state.people) {
     const history = byPerson.get(person.id) ?? [];
     const reply = latest(history, ['reply_logged']);
-    if (reply && !history.some((interaction) => interaction.type === 'message_sent' && interaction.at >= reply.at)) {
-      const campaignId = history.find((interaction) => interaction.campaignId)?.campaignId;
-      replied.push(personEntry(state, 'replied_awaiting', person, campaignId, reply.at));
-    }
+    if (!reply) continue;
+    // A reply stops waiting once you answer it, or once the dashboard's clear
+    // action records `reply_cleared`. Target status is deliberately not the
+    // gate: a follow-up send rewrites it to `messaged`, and the reply would
+    // vanish from every view even though nobody had answered it.
+    const cleared = latest(history, ['reply_cleared']);
+    if (cleared && cleared.at >= reply.at) continue;
+    if (history.some((interaction) =>
+      interaction.type === 'message_sent' && interaction.outcome === 'ok' && interaction.at >= reply.at)) continue;
+    const campaignId = history.find((interaction) => interaction.campaignId)?.campaignId;
+    replied.push(personEntry(state, 'replied_awaiting', person, campaignId, reply.at));
   }
 
   for (const person of state.people) {
     const history = byPerson.get(person.id) ?? [];
     const prepared = latest(history, PREPARED_TYPES);
     if (!prepared) continue;
-    if (history.some((interaction) => SENT_TYPES.includes(interaction.type) && interaction.at >= prepared.at)) continue;
+    // A failed send is not a send: the draft is still waiting.
+    if (history.some((interaction) =>
+      SENT_TYPES.includes(interaction.type) && interaction.outcome === 'ok' && interaction.at >= prepared.at)) continue;
+    // A draft you dismissed is not still waiting on you. The marker is an
+    // interaction rather than an approval field, because an expired approval
+    // may not exist any more while the prepared event still does.
+    const cleared = latest(history, ['draft_cleared']);
+    if (cleared && cleared.at >= prepared.at) continue;
     const approval = state.approvals
       .filter((candidate) => candidate.payload.personId === person.id && candidate.createdAt >= prepared.at)
       .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))[0];
@@ -470,6 +521,13 @@ export function todayRungs(state: AnalyticsInput, now: Date): RungsPayload {
     }));
   }
 
+  // A job's company usually has a campaign; carrying that id lets a Today card
+  // open the campaign instead of dead-ending on a static title.
+  const campaignByCompany = new Map<string, string>();
+  for (const campaign of state.campaigns) {
+    const key = companyMediaKey(campaign.company);
+    if (!campaignByCompany.has(key) || campaign.status === 'active') campaignByCompany.set(key, campaign.id);
+  }
   const newJobs: RungEntry[] = state.jobs
     .filter((job) => job.status === 'new')
     .sort((a, b) => {
@@ -478,22 +536,30 @@ export function todayRungs(state: AnalyticsInput, now: Date): RungsPayload {
       if (left === right) return 0;
       return left < right ? 1 : -1;
     })
-    .map((job) => ({
-      rung: 'new_jobs' as RungKey,
-      jobId: job.id,
-      title: unescapeHtml(job.title),
-      subtitle: [unescapeHtml(job.company), unescapeHtml(job.location), job.workplaceType.replace('_', '-')].filter(Boolean).join(' · '),
-      at: job.postedAt ?? job.firstSeenAt,
-      mediaKey: mediaPresent(state, 'company', companyMediaKey(job.company)),
-    }));
+    .map((job) => {
+      const campaignId = campaignByCompany.get(companyMediaKey(job.company));
+      return {
+        rung: 'new_jobs' as RungKey,
+        jobId: job.id,
+        ...(campaignId === undefined ? {} : { campaignId }),
+        title: unescapeHtml(job.title),
+        subtitle: [unescapeHtml(job.company), unescapeHtml(job.location), job.workplaceType.replace('_', '-')].filter(Boolean).join(' · '),
+        at: job.postedAt ?? job.firstSeenAt,
+        mediaKey: mediaPresent(state, 'company', companyMediaKey(job.company)),
+      };
+    });
 
   const highScore: RungEntry[] = [];
   for (const campaign of state.campaigns) {
     const campaignTargets = state.targets.filter((target) => target.campaignId === campaign.id && target.status === 'new');
-    const threshold = highScoreThreshold(campaignTargets.map((target) => target.score));
+    const threshold = Math.max(HIGH_SCORE_FLOOR, highScoreThreshold(campaignTargets.map((target) => target.score)));
     for (const target of campaignTargets) {
       const person = personById.get(target.personId);
       if (!person || target.score < threshold) continue;
+      // Connected people belong to the "accepted, not messaged" rung. Leaving
+      // them here too made one person appear twice with different next steps.
+      const history = byPerson.get(person.id) ?? [];
+      if (person.relationship === 'connected' || history.some((item) => item.type === 'accept_detected')) continue;
       highScore.push(personEntry(state, 'high_score_uncontacted', person, campaign.id, target.updatedAt, {
         score: target.score, status: target.status,
       }));

@@ -79,7 +79,13 @@ export default function Performance({ payload, groupBy, onGroupBy }: Performance
               No sends yet. Rates appear after the first connection request or message.
             </p>
           ) : (
-            <RatesChart points={overTime} />
+            <>
+              <RatesChart points={overTime} />
+              <p className="note text-xs text-muted-foreground">
+                Each point is the rate for sends made in that bucket, not a running total;
+                the most recent bucket may still be incomplete.
+              </p>
+            </>
           )}
         </CardContent>
       </Card>
@@ -94,10 +100,23 @@ export default function Performance({ payload, groupBy, onGroupBy }: Performance
         <CardContent className="p-3.5 pt-1">
           {groups.groups.length === 0 ? (
             <p className="empty text-xs text-muted-foreground">
-              No variants yet. Save one from your AI client with save_variant.
+              {groupBy === 'variant'
+                ? 'No sends tagged to a variant yet. Pass a variantId when preparing a message.'
+                : `No sends grouped by ${groupBy} yet.`}
             </p>
           ) : (
-            <GroupBars groupBy={groupBy} groups={groups.groups} />
+            <>
+              <GroupBars groupBy={groupBy} groups={groups.groups} />
+              <p className="note mt-2 text-xs text-muted-foreground">
+                Accept rate is accepted ÷ invited; reply rate is replied ÷ messaged, not ÷ everyone reached.
+              </p>
+              {groupBy === 'variant' && groups.groups.some((group) => group.key === 'none') ? (
+                <p className="note mt-2 text-xs text-muted-foreground">
+                  Some sends recorded no variant, so their results are grouped as untagged.
+                  Pass a variantId when preparing a message to attribute future sends.
+                </p>
+              ) : null}
+            </>
           )}
         </CardContent>
       </Card>

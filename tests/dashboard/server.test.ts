@@ -4,6 +4,8 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { resolveDashboardPort, startDashboardServer, type DashboardServer } from '../../src/dashboard/server.js';
 import { loadConfig } from '../../src/config.js';
+import { StateFile } from '../../src/store/state.js';
+import { Store } from '../../src/store/repository.js';
 
 let dir: string;
 let running: DashboardServer | undefined;
@@ -74,5 +76,74 @@ describe('startDashboardServer', () => {
       token: TOKEN,
       port: first.port,
     })).rejects.toThrow(/already in use/);
+  });
+
+  it('clears an accepted rung over POST with the token', async () => {
+    const statePath = path.join(dir, 'state.json');
+    const seed = new Store({ stateFile: new StateFile(statePath), now: () => new Date() });
+    const created = seed.createCampaign({ company: 'Acme', roleTitle: 'SWE', jobDescription: 'jd' });
+    const person = seed.upsertPerson({
+      profileSlug: 'dana', name: 'Dana', headline: 'Engineer', company: 'Acme',
+      profileUrl: 'https://www.linkedin.com/in/dana', degree: 1,
+    });
+    seed.upsertTarget(created.id, person.id, 60, {
+      functionRelevance: 60, persona: 0, personaKind: 'other', degreeBonus: 0, mutualBonus: 0, unknownTitlePenalty: 0, total: 60,
+    });
+    seed.updateTargetStatus(created.id, person.id, 'connected');
+    seed.appendInteraction({ type: 'accept_detected', personId: person.id, campaignId: created.id });
+
+    const server = await start();
+
+    const anonymous = await fetch(new URL('/api/today/clear', server.url), {
+      method: 'POST', body: JSON.stringify({ rung: 'accepted_not_messaged' }),
+    });
+    expect(anonymous.status).toBe(401);
+
+    const wrongMethod = await fetch(new URL(`/api/today/clear?t=${TOKEN}`, server.url));
+    expect(wrongMethod.status).toBe(405);
+
+    const unknownRung = await fetch(new URL(`/api/today/clear?t=${TOKEN}`, server.url), {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ rung: 'new_jobs' }),
+    });
+    expect(unknownRung.status).toBe(400);
+
+    const cleared = await fetch(new URL(`/api/today/clear?t=${TOKEN}`, server.url), {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ rung: 'accepted_not_messaged' }),
+    });
+    expect(cleared.status).toBe(200);
+    expect(await cleared.json()).toEqual({ cleared: 1, skipped: 0 });
+    expect(seed.getTarget(created.id, person.id)?.status).toBe('not_reached_out');
+  });
+
+  it('refuses a clear with a malformed body', async () => {
+    const server = await start();
+    const response = await fetch(new URL(`/api/today/clear?t=${TOKEN}`, server.url), {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: '{not json',
+    });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ error: expect.stringMatching(/valid JSON/) });
+  });
+
+  it('clears a stale draft without recording a send', async () => {
+    const statePath = path.join(dir, 'state.json');
+    const seed = new Store({ stateFile: new StateFile(statePath), now: () => new Date() });
+    const created = seed.createCampaign({ company: 'Acme', roleTitle: 'SWE', jobDescription: 'jd' });
+    const person = seed.upsertPerson({
+      profileSlug: 'dana', name: 'Dana', headline: 'Engineer', company: 'Acme',
+      profileUrl: 'https://www.linkedin.com/in/dana', degree: 2,
+    });
+    seed.appendInteraction({ type: 'message_prepared', personId: person.id, campaignId: created.id });
+
+    const server = await start();
+    const cleared = await fetch(new URL(`/api/today/clear?t=${TOKEN}`, server.url), {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ rung: 'drafted_unsent' }),
+    });
+    expect(cleared.status).toBe(200);
+    expect(await cleared.json()).toEqual({ cleared: 1, skipped: 0 });
+
+    const summary = await fetch(new URL(`/api/summary?t=${TOKEN}`, server.url).toString());
+    const body = await summary.json() as { rungs: { groups: Array<{ rung: string; entries: unknown[] }> } };
+    expect(body.rungs.groups.find((group) => group.rung === 'drafted_unsent')?.entries).toEqual([]);
+    expect(seed.listInteractions({ personId: person.id, type: 'message_sent' })).toEqual([]);
   });
 });
