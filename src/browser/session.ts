@@ -17,6 +17,7 @@ export async function launchSession(profileDir: string, headless: boolean): Prom
   try {
     const context = await chromium.launchPersistentContext(profileDir, {
       headless,
+      args: headless ? ['--headless', '--disable-gpu', '--no-sandbox'] : ['--disable-gpu'],
       viewport: { width: 1280, height: 900 },
       locale: 'en-US',
       timeout: 30_000,
