@@ -47,6 +47,12 @@ describe('followUpStatus', () => {
     expect(result).toMatchObject({ due: false, reason: 'replied' });
   });
 
+  it('is not due when a reply was detected in the inbox list after the last message', () => {
+    const detected = { ...reply('2026-10-02T12:00:00.000Z'), type: 'reply_detected' as const };
+    const result = followUpStatus({ person: person(), interactions: [sent('2026-10-01T12:00:00.000Z'), detected], settings, now: NOW });
+    expect(result).toMatchObject({ due: false, reason: 'replied' });
+  });
+
   it('is not due when a follow-up has just been sent', () => {
     const result = followUpStatus({
       person: person(),

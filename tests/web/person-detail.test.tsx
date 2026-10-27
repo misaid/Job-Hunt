@@ -99,4 +99,16 @@ describe('PersonDetail', () => {
     expect(html).toContain('No activity recorded');
     expect(html).not.toContain('Score breakdown');
   });
+
+  it('shows a detected reply as unopened, with the snippet LinkedIn showed', () => {
+    const html = render({
+      ...payload,
+      interactions: [
+        ...payload.interactions,
+        { id: 'int_9', type: 'reply_detected', at: '2026-10-20T08:00:00.000Z', text: 'Happy to chat', outcome: 'ok', error: null, campaignId: 'cmp_1', approvalId: null, draftText: null, variant: null },
+      ],
+    });
+    expect(html).toContain('Happy to chat');
+    expect(html).toContain('Reply (not opened)');
+  });
 });

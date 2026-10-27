@@ -508,7 +508,7 @@ export function todayRungs(state: AnalyticsInput, now: Date): RungsPayload {
 
   for (const person of state.people) {
     const history = byPerson.get(person.id) ?? [];
-    const reply = latest(history, ['reply_logged']);
+    const reply = latest(history, ['reply_logged', 'reply_detected']);
     if (!reply) continue;
     // A reply stops waiting once you answer it, or once the dashboard's clear
     // action records `reply_cleared`. Target status is deliberately not the
@@ -519,7 +519,9 @@ export function todayRungs(state: AnalyticsInput, now: Date): RungsPayload {
     if (history.some((interaction) =>
       interaction.type === 'message_sent' && interaction.outcome === 'ok' && interaction.at >= reply.at)) continue;
     const campaignId = history.find((interaction) => interaction.campaignId)?.campaignId;
-    replied.push(personEntry(state, 'replied_awaiting', person, campaignId, reply.at));
+    replied.push(personEntry(state, 'replied_awaiting', person, campaignId, reply.at, reply.type === 'reply_detected'
+      ? { detail: 'New reply, not opened', ...(reply.text ? { subtitle: reply.text.slice(0, 160) } : {}) }
+      : {}));
   }
 
   for (const person of state.people) {
