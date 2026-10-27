@@ -10,7 +10,7 @@
     "exactOptionalPropertyTypes": false,
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true,
-    "types": [],
+    "types": ["node"],
     "paths": {
       "@/*": ["./src/web/*"]
     }
