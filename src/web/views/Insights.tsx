@@ -1,0 +1,115 @@
+import type { ReactNode } from 'react';
+import { motion } from 'motion/react';
+import Performance, { type PerformanceProps } from '@/views/Performance';
+import { formatCount, formatPercent } from '@/lib/format';
+
+function Panel({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="rounded-2xl bg-surface p-4">
+      <h3 className="mb-3 text-base font-extrabold text-ink">{title}</h3>
+      {children}
+    </section>
+  );
+}
+
+function Kpi({ id, label, value, sub }: { id: string; label: string; value: string; sub?: string }) {
+  return (
+    <motion.div data-kpi={id} className="rounded-2xl bg-surface p-3.5" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}>
+      <small className="text-xs font-bold text-ink-muted">{label}</small>
+      <b className="block text-2xl font-extrabold tabular-nums text-ink">{value}</b>
+      {sub === undefined ? null : <span className="text-xs text-ink-muted">{sub}</span>}
+    </motion.div>
+  );
+}
+
+/** The headline numbers and the new panels, with the detailed charts underneath. */
+export default function Insights(props: PerformanceProps) {
+  const { payload } = props;
+  const { totals } = payload.groups;
+  const applied = payload.pipeline.reduce((sum, row) => sum + row.count, 0);
+  const needYou = payload.attention.reduce((sum, row) => sum + row.count, 0);
+  const discovered = payload.funnel.find((step) => step.key === 'discovered')?.count ?? 0;
+  const maxPipeline = Math.max(1, ...payload.pipeline.map((row) => row.count));
+
+  return (
+    <div className="space-y-4">
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+        <Kpi id="sent" label="Sent" value={formatCount(totals.sent)} />
+        <Kpi id="accepted" label="Accept rate" value={formatPercent(totals.acceptRate)} sub={`${formatCount(totals.accepted)} accepted`} />
+        <Kpi id="replied" label="Reply rate" value={formatPercent(totals.replyRate)} sub={`${formatCount(totals.replied)} replied`} />
+        <Kpi id="discovered" label="People found" value={formatCount(discovered)} />
+        <Kpi id="applied" label="Applications" value={formatCount(applied)} />
+        <Kpi id="need-you" label="Need you" value={formatCount(needYou)} />
+      </div>
+
+      <div className="grid gap-3 lg:grid-cols-2">
+        <Panel title="Send-time heatmap">
+          <div className="grid grid-cols-[3rem_repeat(4,minmax(0,1fr))] gap-1 text-xs text-ink-muted">
+            <span />
+            {payload.heatmap.dayparts.map((part) => <span key={part} className="text-center">{part}</span>)}
+            {payload.heatmap.rows.map((row) => (
+              <div key={row.day} className="contents">
+                <span className="self-center">{row.day}</span>
+                {row.counts.map((count, index) => (
+                  <span
+                    key={index}
+                    role="img"
+                    aria-label={`${row.day} ${payload.heatmap.dayparts[index]}: ${count} sends`}
+                    className="flex h-7 items-center justify-center rounded-md bg-surface-2 text-[11px] font-bold text-ink"
+                    style={count === 0 ? undefined : { backgroundColor: `color-mix(in srgb, var(--jh-violet) ${Math.max(18, Math.round((count / payload.heatmap.max) * 100))}%, transparent)` }}
+                  >
+                    {count === 0 ? '' : count}
+                  </span>
+                ))}
+              </div>
+            ))}
+          </div>
+        </Panel>
+
+        <Panel title="Job pipeline">
+          <ul className="space-y-2">
+            {payload.pipeline.map((row) => (
+              <li key={row.stage} className="flex items-center gap-3 text-sm">
+                <span className="w-28 text-ink-muted">{row.label}</span>
+                <span className="h-2.5 flex-1 overflow-hidden rounded-full bg-surface-2">
+                  <span className="block h-full rounded-full bg-violet" style={{ width: `${(row.count / maxPipeline) * 100}%` }} />
+                </span>
+                <b className="w-6 text-right tabular-nums text-ink">{row.count}</b>
+              </li>
+            ))}
+          </ul>
+        </Panel>
+
+        <Panel title="Needs attention">
+          <ul className="space-y-1.5 text-sm">
+            {payload.attention.map((row) => (
+              <li key={row.rung} className="flex items-center justify-between">
+                <span className="text-ink-muted">{row.label}</span>
+                <span className={`rounded-full px-2 text-xs font-bold ${row.count > 0 ? 'bg-coral-soft text-coral-ink' : 'bg-surface-2 text-ink-muted'}`}>{row.count}</span>
+              </li>
+            ))}
+          </ul>
+        </Panel>
+
+        <Panel title="Campaign leaderboard">
+          {payload.leaderboard.length === 0 ? (
+            <p className="text-sm text-ink-muted">No campaign has been contacted yet.</p>
+          ) : (
+            <ol className="space-y-1.5 text-sm">
+              {payload.leaderboard.map((row, index) => (
+                <li key={row.campaignId} className="flex items-center gap-3">
+                  <span className="w-5 text-ink-muted">{index + 1}</span>
+                  <span className="min-w-0 flex-1 truncate"><b className="text-ink">{row.company}</b> <span className="text-ink-muted">{row.roleTitle}</span></span>
+                  <span className="text-xs text-ink-muted">{row.replied}/{row.contacted} replied</span>
+                  <b className="w-10 text-right tabular-nums text-ink">{formatPercent((row.replied / row.contacted) * 100)}</b>
+                </li>
+              ))}
+            </ol>
+          )}
+        </Panel>
+      </div>
+
+      <Performance {...props} />
+    </div>
+  );
+}

@@ -1,5 +1,5 @@
 import {
-  campaignRollup, distinctPeopleWith, funnel, groupRates, jobOutreach, pacingStatus, ratesOverTime, scoreDistribution, timeToAccept, timeToReply, todayRungs,
+  attentionCounts, campaignLeaderboard, campaignRollup, distinctPeopleWith, funnel, groupRates, jobOutreach, jobPipeline, pacingStatus, ratesOverTime, scoreDistribution, sendHeatmap, timeToAccept, timeToReply, todayRungs,
   type AnalyticsInput, type CampaignRollup, type FunnelStep, type GroupBy, type PacingRow,
   type RatePoint, type RungsPayload, type ScoreHistogram,
 } from '../domain/analytics.js';
@@ -233,6 +233,10 @@ export function perfPayload(state: StateDoc, groupBy: GroupBy, now: Date): PerfP
     pacing: { rows: pacingStatus(input, now).rows },
     timeToAccept: timeToAccept(input),
     timeToReply: timeToReply(input),
+    heatmap: sendHeatmap(input),
+    pipeline: jobPipeline(input),
+    leaderboard: campaignLeaderboard(input, 5).map((row) => ({ ...row, companyMediaKey: mediaKeyFor(state.media, 'company', row.companyMediaKey) })),
+    attention: attentionCounts(input, now),
   };
 }
 

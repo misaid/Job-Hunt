@@ -10,7 +10,7 @@ import Campaigns from '@/views/Campaigns';
 import Outreach from '@/views/Outreach';
 import People from '@/views/People';
 import PersonDetail from '@/views/PersonDetail';
-import Performance from '@/views/Performance';
+import Insights from '@/views/Insights';
 import Settings from '@/views/Settings';
 import Variants from '@/views/Variants';
 import type { GroupBy } from '../shared/analytics-contract';
@@ -135,7 +135,7 @@ export default function App() {
         ) : null}
         {tab === 'insights' ? (
           <AsyncPanel<PerfPayload> key={`insights-${refresh}`} path={`/api/perf?groupBy=${groupBy}`}>
-            {(payload) => <Performance payload={payload} groupBy={groupBy} onGroupBy={setGroupBy} />}
+            {(payload) => <Insights payload={payload} groupBy={groupBy} onGroupBy={setGroupBy} />}
           </AsyncPanel>
         ) : null}
         {tab === 'settings' ? (

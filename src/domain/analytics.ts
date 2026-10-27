@@ -2,13 +2,13 @@ export type {
   FunnelKey, FunnelStep, ScoreParts, ScoreBucket, ScoreHistogram,
   RateGroup, RateTotals, RatePoint, PacingRow, GroupBy,
   RungKey, RungEntry, RungGroup, RungsPayload, CampaignRollup,
-  DurationBucket, DurationHistogram,
+  DurationBucket, DurationHistogram, SendHeatmap, PipelineRow, AttentionRow,
 } from '../shared/analytics-contract.js';
 import type {
   FunnelKey, FunnelStep, ScoreParts, ScoreBucket, ScoreHistogram,
   RateGroup, RateTotals, RatePoint, PacingRow, GroupBy,
   RungKey, RungEntry, RungGroup, RungsPayload, CampaignRollup,
-  DurationHistogram,
+  DurationHistogram, SendHeatmap, PipelineRow, AttentionRow,
 } from '../shared/analytics-contract.js';
 
 import type { StateDoc } from '../store/state.js';
@@ -634,4 +634,65 @@ export function todayRungs(state: AnalyticsInput, now: Date): RungsPayload {
     pendingApprovals: state.approvals.filter((approval) =>
       approval.usedAt === undefined && approval.canceledAt === undefined && approval.expiresAt > nowIso).length,
   };
+}
+
+const HEATMAP_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const;
+const HEATMAP_DAYPARTS = ['Morning', 'Midday', 'Afternoon', 'Evening'] as const;
+
+function daypartOf(hour: number): number {
+  if (hour >= 6 && hour < 11) return 0;
+  if (hour >= 11 && hour < 14) return 1;
+  if (hour >= 14 && hour < 18) return 2;
+  return 3;
+}
+
+/** Delivered invites and messages by weekday and time of day, read in the person's configured timezone. */
+export function sendHeatmap(state: AnalyticsInput): SendHeatmap {
+  const make = (timeZone: string): Intl.DateTimeFormat => new Intl.DateTimeFormat('en-US', { timeZone, weekday: 'short', hour: 'numeric', hourCycle: 'h23' });
+  let format: Intl.DateTimeFormat;
+  try {
+    format = make(state.settings.timezone || 'UTC');
+  } catch {
+    format = make('UTC');
+  }
+  const rows = HEATMAP_DAYS.map((day) => ({ day: day as string, counts: [0, 0, 0, 0] }));
+  for (const interaction of state.interactions) {
+    if (interaction.outcome !== 'ok' || (interaction.type !== 'invite_sent' && interaction.type !== 'message_sent')) continue;
+    const parts = format.formatToParts(new Date(interaction.at));
+    const weekday = parts.find((part) => part.type === 'weekday')?.value;
+    const hour = Number(parts.find((part) => part.type === 'hour')?.value ?? '0') % 24;
+    const row = rows.find((candidate) => candidate.day === weekday);
+    if (row !== undefined) row.counts[daypartOf(hour)] = (row.counts[daypartOf(hour)] ?? 0) + 1;
+  }
+  return { dayparts: HEATMAP_DAYPARTS, rows, max: Math.max(0, ...rows.flatMap((row) => row.counts)) };
+}
+
+const PIPELINE_STAGES: { stage: PipelineRow['stage']; label: string }[] = [
+  { stage: 'applied', label: 'Applied' },
+  { stage: 'phone_screen', label: 'Phone screen' },
+  { stage: 'onsite', label: 'Onsite' },
+  { stage: 'offer', label: 'Offer' },
+];
+
+export function jobPipeline(state: AnalyticsInput): PipelineRow[] {
+  return PIPELINE_STAGES.map(({ stage, label }) => ({ stage, label, count: state.jobs.filter((job) => job.status === stage).length }));
+}
+
+/** Contacted campaigns, best reply rate first, then most contacted. Campaigns nobody has been reached in are left out. */
+export function campaignLeaderboard(state: AnalyticsInput, limit: number): CampaignRollup[] {
+  return campaignRollup(state)
+    .filter((rollup) => rollup.contacted > 0)
+    .sort((a, b) => b.replied / b.contacted - a.replied / a.contacted || b.contacted - a.contacted)
+    .slice(0, limit);
+}
+
+const ATTENTION_RUNGS: RungKey[] = ['replied_awaiting', 'accepted_not_messaged', 'drafted_unsent', 'followups_due'];
+
+/** How many people wait in each to-do queue, for the "needs attention" panel. */
+export function attentionCounts(state: AnalyticsInput, now: Date): AttentionRow[] {
+  const groups = todayRungs(state, now).groups;
+  return ATTENTION_RUNGS.map((rung) => {
+    const group = groups.find((candidate) => candidate.rung === rung);
+    return { rung, label: group?.label ?? rung, count: group?.entries.length ?? 0 };
+  });
 }
