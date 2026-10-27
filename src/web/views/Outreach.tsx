@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useEndpoint } from '@/lib/api';
-import { bubbles, currentDraft, queueFromRungs, type QueueGroup } from '@/lib/outreach';
+import { bubbles, currentDraft, queueFromRungs, type Bubble, type QueueGroup } from '@/lib/outreach';
 import { formatAge } from '@/lib/format';
 import type { PersonDetailPayload, SummaryPayload } from '../../shared/api-contract';
 
@@ -98,15 +98,7 @@ function PersonPane({ personId, title, subtitle, score, onSkip, onOpenPerson }: 
         </div>
         {error === null ? null : <p className="text-sm text-coral-ink">{error}</p>}
         {data === null && error === null ? <p className="text-sm text-ink-muted">Loading…</p> : null}
-        <div className="space-y-2">
-          {thread.map((bubble) => (
-            <div key={bubble.id} className={`max-w-[85%] rounded-2xl px-3 py-2 text-sm ${bubble.direction === 'out' ? 'ml-auto bg-violet text-on-violet' : 'bg-surface-2 text-ink'}`}>
-              <small className="block text-[11px] opacity-70">{bubble.direction === 'out' ? 'You' : title} · {formatAge(bubble.at, new Date())}</small>
-              {bubble.text}
-            </div>
-          ))}
-          {data !== null && thread.length === 0 ? <p className="text-sm text-ink-muted">No messages yet.</p> : null}
-        </div>
+        {data === null ? null : <ThreadView name={title} thread={thread} />}
         <div className="rounded-xl bg-violet-soft p-3">
           <small className="text-xs font-bold text-violet-ink">{draft === null ? 'No draft yet' : 'Draft · not sent'}</small>
           {draft === null ? null : <p className="mt-1 whitespace-pre-line text-sm text-ink">{draft.text}</p>}
@@ -145,5 +137,26 @@ function SidePane({ detail }: { detail: PersonDetailPayload | null }) {
         <div><h4 className="mb-1.5 text-sm font-extrabold text-ink">Your note</h4><p className="text-sm text-ink-muted">{detail.notes}</p></div>
       )}
     </aside>
+  );
+}
+
+/** The conversation so far. A reply known only from the inbox preview is marked as such, since reading the whole thread marks it seen. */
+export function ThreadView({ name, thread }: { name: string; thread: readonly Bubble[] }) {
+  const preview = thread.some((bubble) => bubble.unopened);
+  return (
+    <div className="space-y-2">
+      {thread.map((bubble) => (
+        <div key={bubble.id} className={`max-w-[85%] rounded-2xl px-3 py-2 text-sm ${bubble.direction === 'out' ? 'ml-auto bg-violet text-on-violet' : 'bg-surface-2 text-ink'}`}>
+          <small className="block text-[11px] opacity-70">{bubble.direction === 'out' ? 'You' : name} · {formatAge(bubble.at, new Date())}{bubble.unopened ? ' · Preview only' : ''}</small>
+          {bubble.text}
+        </div>
+      ))}
+      {thread.length === 0 ? <p className="text-sm text-ink-muted">No messages yet.</p> : null}
+      {preview ? (
+        <p className="rounded-xl bg-sun-soft px-3 py-2 text-xs text-sun-ink">
+          This is LinkedIn's preview of their latest message; the thread hasn't been opened. When you're ready to answer, ask Claude to run check_replies for {name}: that opens only their conversation and marks it seen.
+        </p>
+      ) : null}
+    </div>
   );
 }
