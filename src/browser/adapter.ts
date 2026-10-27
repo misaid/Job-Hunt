@@ -490,7 +490,7 @@ export class PlaywrightBrowser implements Browser {
     return parseThreadHtml(html);
   }
 
-  /** Expand the Messaging dock on the feed and read its list. Never clicks a conversation. */
+  /** Expand the Messaging dock on the feed and read its Focused list. Never clicks a conversation. */
   async readInboxList(): Promise<InboxRow[]> {
     await this.navigate(LINKEDIN.feed, 'inbox-list');
     const html = await withArtifacts(this.session.page, this.artifactsDir, 'inbox-list-read', async () => {
@@ -502,6 +502,9 @@ export class PlaywrightBrowser implements Browser {
         await page.locator('#interop-outlet').getByText('Messaging', { exact: true }).first().click({ timeout: 10_000 });
       }
       await list.waitFor({ state: 'visible', timeout: 10_000 });
+      // Only the Focused inbox is read, never "Other". Switching tabs is not opening a conversation.
+      const focused = page.locator('#interop-outlet').getByRole('tab', { name: 'Focused' }).first();
+      if ((await focused.getAttribute('aria-selected').catch(() => 'true')) === 'false') await focused.click({ timeout: 5_000 });
       await page.locator('#interop-outlet .msg-conversation-card').first().waitFor({ timeout: 10_000 }).catch(() => undefined);
       return page.evaluate(() => document.querySelector('#interop-outlet')?.shadowRoot?.innerHTML ?? '');
     });
