@@ -3,15 +3,15 @@ import { AnimatePresence, MotionConfig } from 'motion/react';
 import JobPanel from '@/components/JobPanel';
 import Shell from '@/components/Shell';
 import { useEndpoint, postJson } from '@/lib/api';
-import { applyTheme, fromLegacyTab, readTheme, type LegacyTab, type Tab, type ThemePref } from '@/lib/tabs';
+import { applyTheme, readTheme, type Tab, type ThemePref } from '@/lib/tabs';
 import CampaignDetail from '@/views/CampaignDetail';
 import Board from '@/views/Board';
 import Campaigns from '@/views/Campaigns';
+import Outreach from '@/views/Outreach';
 import People from '@/views/People';
 import PersonDetail from '@/views/PersonDetail';
 import Performance from '@/views/Performance';
 import Settings from '@/views/Settings';
-import Today, { type ClearableRung } from '@/views/Today';
 import Variants from '@/views/Variants';
 import type { GroupBy } from '../shared/analytics-contract';
 import type {
@@ -36,8 +36,6 @@ export default function App() {
   const [campaignOrigin, setCampaignOrigin] = useState<'campaigns' | 'person'>('campaigns');
   const [personId, setPersonId] = useState<string | null>(null);
   const [peopleFocus, setPeopleFocus] = useState<readonly string[] | null>(null);
-  const [clearing, setClearing] = useState<ClearableRung | null>(null);
-  const [clearError, setClearError] = useState<string | null>(null);
   const [generated, setGenerated] = useState<string | null>(null);
   const [refresh, setRefresh] = useState(0);
   const [theme, setTheme] = useState<ThemePref>(() => readTheme());
@@ -61,7 +59,6 @@ export default function App() {
     setPersonId(null);
     // The scope belongs to the high-score link that opened it, not to the tab.
     setPeopleFocus(null);
-    setClearError(null);
   };
 
   const openCampaign = (id: string, origin: 'campaigns' | 'person' = 'campaigns'): void => {
@@ -83,25 +80,6 @@ export default function App() {
     setTab('people');
   };
 
-  const showPeople = (ids: readonly string[]): void => {
-    setPeopleFocus(ids);
-    setPersonId(null);
-    setTab('people');
-  };
-
-  const clearRung = async (rung: ClearableRung): Promise<void> => {
-    setClearing(rung);
-    setClearError(null);
-    try {
-      await postJson<{ cleared: number }>('/api/today/clear', { rung });
-      setRefresh((value) => value + 1);
-    } catch (err) {
-      setClearError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setClearing(null);
-    }
-  };
-
   return (
     <MotionConfig reducedMotion="user">
       <Shell
@@ -113,24 +91,15 @@ export default function App() {
         theme={theme}
         onTheme={setTheme}
       >
-        {clearError === null ? null : <p className="mb-3 text-sm text-coral-ink" data-clear-error>{clearError}</p>}
         {tab === 'board' ? (
           <AsyncPanel<JobsPayload> key={`board-${refresh}`} path="/api/jobs">
             {(payload) => <Board payload={payload} onOpenJob={setJobId} />}
           </AsyncPanel>
         ) : null}
         {tab === 'outreach' ? (
-          <TodayPanel
-            key={`outreach-${refresh}`}
-            onNavigate={(next: LegacyTab) => changeTab(fromLegacyTab(next))}
-            onOpenPerson={openPerson}
-            onOpenCampaign={openCampaign}
-            onOpenJob={() => changeTab('board')}
-            onGenerated={setGenerated}
-            onShowPeople={showPeople}
-            onClearRung={(rung) => { void clearRung(rung); }}
-            clearing={clearing}
-          />
+          <AsyncPanel<SummaryPayload> key={`outreach-${refresh}`} path="/api/summary" onLoaded={(payload) => setGenerated(payload.generatedAt)}>
+            {(payload) => <Outreach payload={payload} onOpenPerson={openPerson} />}
+          </AsyncPanel>
         ) : null}
         {tab === 'campaigns' ? (
           campaignId === null ? (
@@ -194,38 +163,6 @@ export default function App() {
         </AnimatePresence>
       </Shell>
     </MotionConfig>
-  );
-}
-
-interface TodayPanelProps {
-  onNavigate: (tab: LegacyTab) => void;
-  onOpenPerson: (personId: string) => void;
-  onOpenCampaign: (campaignId: string) => void;
-  onOpenJob: (jobId: string) => void;
-  onGenerated: (generatedAt: string) => void;
-  onShowPeople: (personIds: readonly string[]) => void;
-  onClearRung: (rung: ClearableRung) => void;
-  clearing: ClearableRung | null;
-}
-
-function TodayPanel({
-  onNavigate, onOpenPerson, onOpenCampaign, onOpenJob, onGenerated, onShowPeople, onClearRung, clearing,
-}: TodayPanelProps) {
-  return (
-    <AsyncPanel<SummaryPayload> path="/api/summary" onLoaded={(payload) => onGenerated(payload.generatedAt)}>
-      {(payload) => (
-        <Today
-          payload={payload}
-          onNavigate={onNavigate}
-          onOpenPerson={onOpenPerson}
-          onOpenCampaign={onOpenCampaign}
-          onOpenJob={onOpenJob}
-          onShowPeople={onShowPeople}
-          onClearRung={onClearRung}
-          clearing={clearing}
-        />
-      )}
-    </AsyncPanel>
   );
 }
 
