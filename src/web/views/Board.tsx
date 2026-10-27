@@ -5,7 +5,7 @@ import { Segmented } from '@/components/Segmented';
 import { Toast, type ToastMessage } from '@/components/Toast';
 import { postJson } from '@/lib/api';
 import {
-  applyStageChange, clearedJobs, fitTone, groupByStage, nextStage, STAGES, stageLabel, type BoardStage,
+  applyStageChange, clearedJobs, createWriteTracker, fitTone, groupByStage, isCleared, nextStage, STAGES, stageLabel, type BoardStage,
 } from '@/lib/board';
 import { celebrate } from '@/lib/confetti';
 import type { JobPayload, JobsPayload } from '../../shared/api-contract';
@@ -31,38 +31,39 @@ export default function Board({ payload, onOpenJob }: BoardProps) {
   const jobsRef = useRef(jobs);
   jobsRef.current = jobs;
 
-  const restore = useCallback(async (id: string): Promise<void> => {
+  const tracker = useRef(createWriteTracker()).current;
+
+  /** Optimistic move with rollback. Writes for one card are sent in click order, and only the newest one may roll the card back. */
+  const write = useCallback(async (id: string, status: string, route: 'status' | 'restore', onDone: (title: string) => void): Promise<void> => {
     const before = jobsRef.current.find((job) => job.id === id);
     if (before === undefined) return;
-    const target = before.previousStatus ?? 'applied';
-    setJobs((current) => applyStageChange(current, id, target));
+    const call = tracker.begin(id);
+    setJobs((current) => applyStageChange(current, id, status));
     try {
-      await postJson<JobPayload>(`/api/job/${encodeURIComponent(id)}/restore`, {});
-      say(`${before.title} restored`);
+      await call.run(() => postJson<JobPayload>(`/api/job/${encodeURIComponent(id)}/${route}`, route === 'status' ? { status } : {}));
+      onDone(before.title);
     } catch (err) {
-      setJobs((current) => current.map((job) => (job.id === id ? before : job)));
+      if (call.isLatest()) setJobs((current) => current.map((job) => (job.id === id ? before : job)));
       say(err instanceof Error ? err.message : String(err));
     }
-  }, [say]);
+  }, [say, tracker]);
 
-  const setStage = useCallback(async (id: string, status: string, announce = true): Promise<void> => {
+  const restore = useCallback(async (id: string): Promise<void> => {
+    const before = jobsRef.current.find((job) => job.id === id);
+    // An Undo that arrives after the job has moved on must not drag it back.
+    if (before === undefined || before.status !== 'skipped') return;
+    await write(id, before.previousStatus ?? 'applied', 'restore', (title) => say(`${title} restored`));
+  }, [say, write]);
+
+  const setStage = useCallback(async (id: string, status: string): Promise<void> => {
     const before = jobsRef.current.find((job) => job.id === id);
     if (before === undefined || before.status === status) return;
-    const snapshot = jobsRef.current;
-    setJobs(applyStageChange(snapshot, id, status));
-    try {
-      await postJson<JobPayload>(`/api/job/${encodeURIComponent(id)}/status`, { status });
+    await write(id, status, 'status', (title) => {
       if (status === 'offer') celebrate();
-      if (status === 'skipped') {
-        say(`${before.title} cleared`, () => { void restore(id); });
-      } else if (announce) {
-        say(`${before.title} moved to ${stageLabel(status)}`);
-      }
-    } catch (err) {
-      setJobs((current) => current.map((job) => (job.id === id ? before : job)));
-      say(err instanceof Error ? err.message : String(err));
-    }
-  }, [say, restore]);
+      if (status === 'skipped') say(`${title} cleared`, () => { void restore(id); });
+      else say(`${title} moved to ${stageLabel(status)}`);
+    });
+  }, [say, restore, write]);
 
   const add = useCallback(async (title: string, company: string): Promise<boolean> => {
     try {
@@ -178,7 +179,7 @@ function JobsList({ jobs, onOpenJob, onStage }: { jobs: JobPayload[]; onOpenJob:
   const [sort, setSort] = useState<ListSort>('time');
   const inBoard = (job: JobPayload): boolean => STAGES.some((stage) => stage.id === job.status);
   const rows = jobs
-    .filter((job) => (filter === 'all' ? inBoard(job) : job.status === filter))
+    .filter((job) => (filter === 'all' ? inBoard(job) : filter === 'skipped' ? isCleared(job) : job.status === filter))
     .filter((job) => `${job.title} ${job.company}`.toLowerCase().includes(query.toLowerCase()))
     .sort((a, b) => {
       if (sort === 'fit') return (b.fit ?? -1) - (a.fit ?? -1);
