@@ -63,7 +63,7 @@ export interface ScoreHistogram {
   max: number;
 }
 
-export type RungKey = 'accepted_not_messaged' | 'replied_awaiting' | 'drafted_unsent' | 'new_jobs' | 'high_score_uncontacted';
+export type RungKey = 'accepted_not_messaged' | 'replied_awaiting' | 'drafted_unsent' | 'new_jobs' | 'high_score_uncontacted' | 'followups_due';
 
 /** The rungs the dashboard can clear. `new_jobs` and `high_score_uncontacted` are pools, not to-dos. */
 export type ClearableRung = 'accepted_not_messaged' | 'replied_awaiting' | 'drafted_unsent';

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { AppError } from '../errors.js';
 import { APPROVAL_TTL_MS } from '../config.js';
+import { applySettingsPatch } from '../domain/settings.js';
 import type { StateFile, StateDoc } from './state.js';
 import type {
   Approval,
@@ -98,15 +99,6 @@ export interface CreateApprovalInput {
   preview: string;
   ttlMs?: number;
 }
-
-const NUMERIC_SETTING_KEYS = [
-  'invitesPerDay', 'invitesPerWeek', 'messagesPerDay',
-  'minDelayMs', 'maxDelayMs', 'noteMaxChars', 'messageMaxChars',
-] as const satisfies readonly (keyof Settings)[];
-
-const MIN_ONE_SETTING_KEYS: ReadonlySet<keyof Settings> = new Set(['noteMaxChars', 'messageMaxChars']);
-
-const HOUR_SETTING_KEYS = ['quietHoursStartHour', 'quietHoursEndHour'] as const satisfies readonly (keyof Settings)[];
 
 export interface TargetRow {
   target: Target;
@@ -559,42 +551,8 @@ export class Store {
 
   updateSettings(patch: Partial<Settings>): Settings {
     return this.update((doc) => {
-      const next: Settings = { ...doc.settings };
-      for (const key of NUMERIC_SETTING_KEYS) {
-        const value = patch[key];
-        if (value === undefined) continue;
-        if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
-          throw new AppError('INVALID_INPUT', `${key} must be a non-negative number`, 'Pass a number of 0 or greater.');
-        }
-        if (MIN_ONE_SETTING_KEYS.has(key) && value < 1) {
-          throw new AppError('INVALID_INPUT', `${key} must be at least 1`, 'Pass a number of 1 or greater.');
-        }
-        next[key] = value;
-      }
-      for (const key of HOUR_SETTING_KEYS) {
-        const value = patch[key];
-        if (value === undefined) continue;
-        if (typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value > 23) {
-          throw new AppError('INVALID_INPUT', `${key} must be an hour between 0 and 23`, 'Pass an integer from 0 (midnight) to 23 (11pm).');
-        }
-        next[key] = value;
-      }
-      if (patch.quietHoursEnabled !== undefined) {
-        if (typeof patch.quietHoursEnabled !== 'boolean') {
-          throw new AppError('INVALID_INPUT', 'quietHoursEnabled must be a boolean', 'Pass true or false.');
-        }
-        next.quietHoursEnabled = patch.quietHoursEnabled;
-      }
-      if (next.minDelayMs > next.maxDelayMs) {
-        throw new AppError(
-          'INVALID_INPUT',
-          'minDelayMs must not exceed maxDelayMs',
-          'Keep the minimum delay at or below the maximum.',
-          { minDelayMs: next.minDelayMs, maxDelayMs: next.maxDelayMs },
-        );
-      }
-      doc.settings = next;
-      return { ...next };
+      doc.settings = applySettingsPatch(doc.settings, patch);
+      return { ...doc.settings };
     });
   }
 
@@ -668,6 +626,13 @@ export class Store {
     const sinceIso = since.toISOString();
     return this.raw().interactions.filter(
       (i) => i.type === type && i.outcome === 'ok' && i.at >= sinceIso,
+    ).length;
+  }
+
+  countCampaignInteractions(type: InteractionType, since: Date, campaignId: string): number {
+    const sinceIso = since.toISOString();
+    return this.raw().interactions.filter(
+      (i) => i.type === type && i.outcome === 'ok' && i.campaignId === campaignId && i.at >= sinceIso,
     ).length;
   }
 
