@@ -16,6 +16,18 @@ const rungs = {
 } as unknown as RungsPayload;
 
 describe('queueFromRungs', () => {
+  it('lists a person once, under the most urgent group they qualify for', () => {
+    const both = {
+      pendingApprovals: 0,
+      groups: [
+        { rung: 'accepted_not_messaged', label: 'Accepted', entries: [entry('accepted_not_messaged', 'p2', 'Bo')] },
+        { rung: 'drafted_unsent', label: 'Drafts', entries: [entry('drafted_unsent', 'p2', 'Bo'), entry('drafted_unsent', 'p9', 'Eve')] },
+      ],
+    } as unknown as RungsPayload;
+    const groups = queueFromRungs(both, new Set());
+    expect(groups.map((g) => [g.rung, g.entries.map((e) => e.personId)])).toEqual([['accepted_not_messaged', ['p2']], ['drafted_unsent', ['p9']]]);
+  });
+
   it('keeps only the four to-do groups that have people, in reply-first order', () => {
     const groups = queueFromRungs(rungs, new Set());
     expect(groups.map((g) => g.rung)).toEqual(['replied_awaiting', 'accepted_not_messaged', 'followups_due']);

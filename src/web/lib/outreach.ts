@@ -19,11 +19,13 @@ export interface QueueGroup {
 /** The people who need you, grouped. Entries without a person and people skipped this session are left out. */
 export function queueFromRungs(rungs: RungsPayload, skipped: ReadonlySet<string>): QueueGroup[] {
   const groups: QueueGroup[] = [];
+  const listed = new Set<string>();
   for (const spec of QUEUE_GROUPS) {
     const source = rungs.groups.find((group) => group.rung === spec.rung);
     const entries = (source?.entries ?? []).filter(
-      (entry): entry is RungEntry & { personId: string } => entry.personId !== undefined && !skipped.has(entry.personId),
+      (entry): entry is RungEntry & { personId: string } => entry.personId !== undefined && !skipped.has(entry.personId) && !listed.has(entry.personId),
     );
+    for (const entry of entries) listed.add(entry.personId);
     if (entries.length > 0) groups.push({ ...spec, entries });
   }
   return groups;
