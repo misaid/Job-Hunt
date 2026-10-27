@@ -36,14 +36,30 @@ export interface Bubble {
   direction: 'in' | 'out';
   text: string;
   at: string;
+  /** True for a reply known only from the inbox list preview: the full thread has not been read. */
+  unopened: boolean;
+}
+
+/** People whose reply is waiting, which is what the Outreach tab badge counts. */
+export function waitingReplyCount(rungs: RungsPayload): number {
+  return rungs.groups.find((group) => group.rung === 'replied_awaiting')?.entries.filter((entry) => entry.personId !== undefined).length ?? 0;
 }
 
 /** The delivered conversation, oldest first. Drafts and failed sends are not part of it. */
 export function bubbles(interactions: readonly PersonInteractionRow[]): Bubble[] {
+  const lastLogged = interactions.filter((row) => row.type === 'reply_logged').reduce((max, row) => (row.at > max ? row.at : max), '');
   return interactions
+    // A detected reply is only a preview; once the full reply is logged after it, the preview is redundant.
+    .filter((row) => !(row.type === 'reply_detected' && row.at <= lastLogged))
     .filter((row) => row.outcome === 'ok' && row.text !== null && row.text !== ''
-      && (row.type === 'invite_sent' || row.type === 'message_sent' || row.type === 'reply_logged'))
-    .map((row) => ({ id: row.id, direction: row.type === 'reply_logged' ? 'in' as const : 'out' as const, text: row.text ?? '', at: row.at }))
+      && (row.type === 'invite_sent' || row.type === 'message_sent' || row.type === 'reply_logged' || row.type === 'reply_detected'))
+    .map((row) => ({
+      id: row.id,
+      direction: row.type === 'reply_logged' || row.type === 'reply_detected' ? 'in' as const : 'out' as const,
+      text: row.text ?? '',
+      at: row.at,
+      unopened: row.type === 'reply_detected',
+    }))
     .sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
 }
 

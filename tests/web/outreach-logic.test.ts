@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bubbles, currentDraft, queueFromRungs } from '@/lib/outreach';
+import { bubbles, currentDraft, queueFromRungs, waitingReplyCount } from '@/lib/outreach';
 import type { RungsPayload } from '../../src/shared/analytics-contract';
 import type { PersonInteractionRow } from '../../src/shared/api-contract';
 
@@ -77,3 +77,29 @@ describe('currentDraft', () => {
     expect(currentDraft([])).toBeNull();
   });
 });
+
+describe('bubbles with a detected reply', () => {
+  it('shows a reply found in the inbox list as an unopened incoming message', () => {
+    const out = bubbles([
+      row('1', 'message_sent', '2026-10-01T00:00:00.000Z', { text: 'Hi' }),
+      row('2', 'reply_detected', '2026-10-02T00:00:00.000Z', { text: 'Happy to chat' }),
+    ]);
+    expect(out.map((b) => [b.direction, b.text, b.unopened])).toEqual([['out', 'Hi', false], ['in', 'Happy to chat', true]]);
+  });
+
+  it('drops the unopened marker once the full reply is logged after it', () => {
+    const out = bubbles([
+      row('1', 'reply_detected', '2026-10-02T00:00:00.000Z', { text: 'Happy to chat' }),
+      row('2', 'reply_logged', '2026-10-02T01:00:00.000Z', { text: 'Happy to chat, Thursday works' }),
+    ]);
+    expect(out.map((b) => b.text)).toEqual(['Happy to chat, Thursday works']);
+  });
+});
+
+describe('waitingReplyCount', () => {
+  it('counts the people whose reply is waiting, for the Outreach badge', () => {
+    expect(waitingReplyCount(rungs)).toBe(1);
+    expect(waitingReplyCount({ pendingApprovals: 0, groups: [] } as unknown as RungsPayload)).toBe(0);
+  });
+});
+

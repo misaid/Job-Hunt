@@ -3,6 +3,7 @@ import { AnimatePresence, MotionConfig } from 'motion/react';
 import JobPanel from '@/components/JobPanel';
 import Shell from '@/components/Shell';
 import { useEndpoint, postJson } from '@/lib/api';
+import { waitingReplyCount } from '@/lib/outreach';
 import { applyTheme, readTheme, type Tab, type ThemePref } from '@/lib/tabs';
 import CampaignDetail from '@/views/CampaignDetail';
 import Board from '@/views/Board';
@@ -50,7 +51,7 @@ export default function App() {
   }, [jobId]);
 
   const summary = useEndpoint<SummaryPayload>(`/api/summary?r=${refresh}`);
-  const needCount = summary.data?.counts.pendingApprovals ?? 0;
+  const needCount = summary.data === null ? 0 : waitingReplyCount(summary.data.rungs);
 
   const changeTab = (next: Tab): void => {
     setTab(next);
