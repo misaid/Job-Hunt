@@ -36,6 +36,10 @@ export interface JobPayload {
   postedText: string;
   postedAt: string | null;
   status: string;
+  /** The stage a cleared job came from, so the UI can say where Restore will put it. */
+  previousStatus: string | null;
+  /** When the linked campaign says the application went in. */
+  appliedAt: string | null;
   mediaKey: string | null;
   /** The campaign linked to this posting when one exists, so the row can open it. */
   campaignId: string | null;
@@ -45,6 +49,22 @@ export interface JobPayload {
   contacted: number;
   accepted: number;
   replied: number;
+}
+
+export interface JobDetailPayload {
+  job: JobPayload;
+  /** Null when no candidate profile is saved. `partial` means no description was available to read skills from. */
+  fit: {
+    total: number;
+    partial: boolean;
+    breakdown: { title: number; skills: number; location: number };
+    matchedSkills: string[];
+    missingSkills: string[];
+  } | null;
+  description: string;
+  campaign: { id: string; company: string; targets: number } | null;
+  /** The three highest-scoring contacts in the job's campaign. */
+  topContacts: CampaignTargetPayload[];
 }
 
 export interface JobsPayload {
