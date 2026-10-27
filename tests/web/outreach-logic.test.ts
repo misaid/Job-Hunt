@@ -41,7 +41,7 @@ describe('queueFromRungs', () => {
 });
 
 const row = (id: string, type: PersonInteractionRow['type'], at: string, over: Partial<PersonInteractionRow> = {}): PersonInteractionRow => ({
-  id, type, at, text: null, outcome: 'ok', error: null, campaignId: null, approvalId: null, draftText: null, variant: null, ...over,
+  id, type, at, text: null, outcome: 'ok', error: null, campaignId: null, approvalId: null, draftText: null, variant: null, sentiment: null, ...over,
 });
 
 describe('bubbles', () => {

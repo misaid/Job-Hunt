@@ -4,6 +4,7 @@ import { APPROVAL_TTL_MS } from '../config.js';
 import { applySettingsPatch } from '../domain/settings.js';
 import type { StateFile, StateDoc } from './state.js';
 import type {
+  ThreadMessage,
   Approval,
   ApprovalPayload,
   Campaign,
@@ -333,6 +334,15 @@ export class Store {
       const person = this.getPerson(personId);
       person.relationship = relationship;
       if (degree !== undefined) person.degree = degree;
+      return person;
+    });
+  }
+
+  /** Keep the conversation that was just read for this one person, replacing any earlier snapshot. Writes no interaction. */
+  saveThread(personId: string, messages: ThreadMessage[]): Person {
+    return this.update(() => {
+      const person = this.getPerson(personId);
+      person.thread = { readAt: this.clock().toISOString(), messages: messages.map((message) => ({ ...message })) };
       return person;
     });
   }

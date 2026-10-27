@@ -351,7 +351,9 @@ export function personDetailPayload(state: StateDoc, personId: string): PersonDe
           approvalId: interaction.approvalId ?? null,
           draftText: draft,
           variant: interaction.variant ?? null,
+          sentiment: interaction.sentiment ?? null,
         };
       }),
+    thread: original?.thread ?? null,
   };
 }

@@ -191,6 +191,8 @@ export interface PersonInteractionRow {
   /** The prepared text, read back from the approval so a draft is never blank. */
   draftText: string | null;
   variant: string | null;
+  /** For a recorded reply: the sentiment it was logged with. */
+  sentiment: 'positive' | 'neutral' | 'negative' | null;
 }
 
 export interface PersonDetailPayload {
@@ -199,4 +201,6 @@ export interface PersonDetailPayload {
   notes: string | null;
   campaigns: PersonCampaignRow[];
   interactions: PersonInteractionRow[];
+  /** The whole conversation from the last time check_replies read it, or null if it never has. */
+  thread: { readAt: string; messages: { direction: 'in' | 'out'; text: string; atText?: string }[] } | null;
 }
