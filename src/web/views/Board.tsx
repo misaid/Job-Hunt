@@ -170,12 +170,12 @@ function Columns({ jobs, onOpenJob, onClear, onAdvance, onDrop, onRestore }: {
   );
 }
 
-type ListFilter = 'all' | BoardStage | 'skipped';
+type ListFilter = 'all' | BoardStage | 'skipped' | 'rejected';
 type ListSort = 'time' | 'alpha' | 'fit';
 
-function JobsList({ jobs, onOpenJob, onStage }: { jobs: JobPayload[]; onOpenJob: (id: string) => void; onStage: (id: string, status: string) => void }) {
+export function JobsList({ jobs, onOpenJob, onStage, initialFilter = 'all' }: { jobs: JobPayload[]; onOpenJob: (id: string) => void; onStage: (id: string, status: string) => void; initialFilter?: ListFilter }) {
   const [query, setQuery] = useState('');
-  const [filter, setFilter] = useState<ListFilter>('all');
+  const [filter, setFilter] = useState<ListFilter>(initialFilter);
   const [sort, setSort] = useState<ListSort>('time');
   const inBoard = (job: JobPayload): boolean => STAGES.some((stage) => stage.id === job.status);
   const rows = jobs
@@ -196,7 +196,7 @@ function JobsList({ jobs, onOpenJob, onStage }: { jobs: JobPayload[]; onOpenJob:
           onChange={(event) => setQuery(event.target.value)}
           className="min-w-52 rounded-xl bg-surface px-3 py-1.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-violet-ink"
         />
-        <Segmented<ListFilter> label="Stage filter" value={filter} onChange={setFilter} options={[['all', 'Open'], ['applied', 'Applied'], ['phone_screen', 'Phone'], ['onsite', 'Onsite'], ['offer', 'Offer'], ['skipped', 'Cleared']]} />
+        <Segmented<ListFilter> label="Stage filter" value={filter} onChange={setFilter} options={[['all', 'Open'], ['applied', 'Applied'], ['phone_screen', 'Phone'], ['onsite', 'Onsite'], ['offer', 'Offer'], ['skipped', 'Cleared'], ['rejected', 'Rejected']]} />
         <span className="flex-1" />
         <Segmented<ListSort> label="Sort" value={sort} onChange={setSort} options={[['time', 'Newest'], ['alpha', 'A–Z'], ['fit', 'Fit']]} />
       </div>
@@ -216,6 +216,7 @@ function JobsList({ jobs, onOpenJob, onStage }: { jobs: JobPayload[]; onOpenJob:
                   <select aria-label={`Stage for ${job.title}`} value={job.status} onChange={(event) => onStage(job.id, event.target.value)} className="rounded-lg bg-surface-2 px-2 py-1">
                     {STAGES.map((stage) => <option key={stage.id} value={stage.id}>{stage.name}</option>)}
                     <option value="skipped">Cleared</option>
+                    {job.status === 'rejected' ? <option value="rejected" disabled>Rejected</option> : null}
                   </select>
                 </td>
               </tr>
