@@ -41,7 +41,7 @@ export function followUpStatus(input: FollowUpInput): FollowUpStatus {
 
   const replied = input.interactions.some((item) =>
     item.personId === person.id
-    && item.type === 'reply_logged'
+    && (item.type === 'reply_logged' || item.type === 'reply_detected')
     && item.outcome === 'ok'
     && (campaignId === undefined || item.campaignId === campaignId)
     && item.at > last.at);

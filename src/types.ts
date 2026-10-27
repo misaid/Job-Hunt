@@ -7,7 +7,7 @@ export type TargetStatus =
   | 'new' | 'requested' | 'connected' | 'not_reached_out' | 'messaged' | 'replied' | 'skipped' | 'unknown';
 export type InteractionType =
   | 'search' | 'invite_prepared' | 'invite_sent' | 'accept_detected'
-  | 'message_prepared' | 'message_sent' | 'reply_logged' | 'reply_cleared' | 'draft_cleared' | 'note';
+  | 'message_prepared' | 'message_sent' | 'reply_logged' | 'reply_detected' | 'reply_cleared' | 'draft_cleared' | 'note';
 export type PersonaKind = 'hiring_manager' | 'recruiter' | 'peer' | 'other';
 export type VariantStage = 'connection_note' | 'first_message' | 'follow_up';
 
@@ -94,6 +94,8 @@ export interface Interaction {
   sentiment?: ReplySentiment;
   /** Set on a message that was deliberately sent as a follow-up. */
   stage?: 'follow_up';
+  /** For `reply_detected`: the date or time label LinkedIn showed beside the snippet, used to tell one reply from the next. */
+  dateLabel?: string;
 }
 
 export interface ApprovalPayload {
