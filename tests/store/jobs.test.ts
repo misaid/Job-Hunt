@@ -198,3 +198,47 @@ describe('addCampaignForJob', () => {
     expect(() => store.addCampaignForJob('job_missing')).toThrowError(/No job/);
   });
 });
+
+describe('clearing and restoring jobs', () => {
+  const appliedAt = (stage: 'applied' | 'onsite') => {
+    const job = store.addAppliedJob({ company: 'Acme', title: 'Engineer' });
+    if (stage !== 'applied') store.setJobStatus(job.id, stage);
+    return job.id;
+  };
+
+  it('records the stage a job was cleared from', () => {
+    const id = appliedAt('onsite');
+    const cleared = store.setJobStatus(id, 'skipped');
+    expect(cleared.previousStatus).toBe('onsite');
+  });
+
+  it('restores a cleared job to its previous stage', () => {
+    const id = appliedAt('onsite');
+    store.setJobStatus(id, 'skipped');
+    const restored = store.restoreJob(id);
+    expect(restored.status).toBe('onsite');
+    expect(restored.previousStatus).toBeUndefined();
+  });
+
+  it('restores to applied when no previous stage was recorded', () => {
+    const { job } = store.upsertJob(raw('5001'));
+    store.update((doc) => { doc.jobs.find((j) => j.id === job.id)!.status = 'skipped'; });
+    expect(store.restoreJob(job.id).status).toBe('applied');
+  });
+
+  it('keeps the original previous stage when an already cleared job is cleared again', () => {
+    const id = appliedAt('onsite');
+    store.setJobStatus(id, 'skipped');
+    expect(store.setJobStatus(id, 'skipped').previousStatus).toBe('onsite');
+  });
+
+  it('forgets the previous stage once the job moves out of cleared', () => {
+    const id = appliedAt('applied');
+    store.setJobStatus(id, 'skipped');
+    expect(store.setJobStatus(id, 'offer').previousStatus).toBeUndefined();
+  });
+
+  it('reports an unknown job id on restore', () => {
+    expect(() => store.restoreJob('job_missing')).toThrowError(/No job/);
+  });
+});

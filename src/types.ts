@@ -206,6 +206,8 @@ export interface RawJob {
 export interface Job extends RawJob {
   id: string;
   status: JobStatus;
+  /** The stage a job was in when it was cleared (status `skipped`), so Restore can put it back. */
+  previousStatus?: JobStatus;
   firstSeenAt: string;
   lastSeenAt: string;
   notes?: string;
