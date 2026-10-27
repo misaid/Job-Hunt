@@ -145,14 +145,17 @@ const SENTIMENT_CHIP = { positive: 'bg-mint-soft text-mint-ink', neutral: 'bg-su
 /**
  * The conversation so far. With a saved thread it is the whole conversation as read; otherwise it is your sends plus
  * any reply known only from the inbox preview, which is marked as such since reading the whole thread marks it seen.
- * A summary you logged is shown apart from the messages, with its sentiment.
+ * Only real messages are shown, with the overall sentiment of the thread once it has been rated.
  */
 export function ThreadView({ name, conversation: convo }: { name: string; conversation: Conversation }) {
   const preview = convo.messages.some((bubble) => bubble.unopened);
   return (
     <div className="space-y-2">
       {convo.full && convo.readAt !== null ? (
-        <p className="text-xs text-ink-muted">Full conversation · read {formatAge(convo.readAt, new Date())}</p>
+        <p className="flex items-center gap-2 text-xs text-ink-muted">
+          Full conversation · read {formatAge(convo.readAt, new Date())}
+          {convo.sentiment === null ? null : <span className={`rounded-full px-2 py-0.5 font-bold ${SENTIMENT_CHIP[convo.sentiment]}`}>Overall: {convo.sentiment}</span>}
+        </p>
       ) : null}
       {convo.messages.map((bubble) => (
         <div key={bubble.id} className={`max-w-[85%] rounded-2xl px-3 py-2 text-sm ${bubble.direction === 'out' ? 'ml-auto bg-violet text-on-violet' : 'bg-surface-2 text-ink'}`}>
@@ -168,13 +171,6 @@ export function ThreadView({ name, conversation: convo }: { name: string; conver
           This is LinkedIn's preview of their latest message; the thread hasn't been opened. When you're ready to answer, ask Claude to run check_replies for {name}: that opens only their conversation and marks it seen.
         </p>
       ) : null}
-      {convo.notes.map((note) => (
-        <div key={note.id} className="rounded-xl border border-line px-3 py-2 text-xs text-ink-muted">
-          <b className="text-ink">Summary (logged)</b> · {formatAge(note.at, new Date())}
-          {note.sentiment ? <span className={`ml-2 rounded-full px-2 py-0.5 font-bold ${SENTIMENT_CHIP[note.sentiment]}`}>{note.sentiment}</span> : null}
-          <p className="mt-1 text-sm text-ink">{note.text}</p>
-        </div>
-      ))}
     </div>
   );
 }

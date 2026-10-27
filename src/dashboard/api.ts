@@ -354,6 +354,6 @@ export function personDetailPayload(state: StateDoc, personId: string): PersonDe
           sentiment: interaction.sentiment ?? null,
         };
       }),
-    thread: original?.thread ?? null,
+    thread: original?.thread === undefined ? null : { readAt: original.thread.readAt, messages: original.thread.messages, sentiment: original.thread.sentiment ?? null },
   };
 }

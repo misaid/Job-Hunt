@@ -45,7 +45,7 @@ const row = (id: string, type: PersonInteractionRow['type'], at: string, over: P
 });
 
 describe('bubbles', () => {
-  it('turns sends and replies into a chronological conversation, ignoring drafts and failures', () => {
+  it('turns sends into a chronological conversation, ignoring drafts, failures and logged replies', () => {
     const out = bubbles([
       row('3', 'reply_logged', '2026-10-03T00:00:00.000Z', { text: 'Sounds good' }),
       row('1', 'invite_sent', '2026-10-01T00:00:00.000Z', { text: 'Hi Dana' }),
@@ -53,7 +53,7 @@ describe('bubbles', () => {
       row('4', 'message_sent', '2026-10-04T00:00:00.000Z', { outcome: 'error', error: 'x', text: 'failed one' }),
       row('5', 'message_sent', '2026-10-05T00:00:00.000Z', { text: 'Thanks!' }),
     ]);
-    expect(out.map((b) => [b.direction, b.text])).toEqual([['out', 'Hi Dana'], ['in', 'Sounds good'], ['out', 'Thanks!']]);
+    expect(out.map((b) => [b.direction, b.text])).toEqual([['out', 'Hi Dana'], ['out', 'Thanks!']]);
   });
 });
 
@@ -87,12 +87,12 @@ describe('bubbles with a detected reply', () => {
     expect(out.map((b) => [b.direction, b.text, b.unopened])).toEqual([['out', 'Hi', false], ['in', 'Happy to chat', true]]);
   });
 
-  it('keeps the preview when a summary is logged after it, since a summary is not the message itself', () => {
+  it('keeps the preview when a reply is logged after it, and never shows the logged text', () => {
     const out = bubbles([
       row('1', 'reply_detected', '2026-10-02T00:00:00.000Z', { text: 'Happy to chat' }),
       row('2', 'reply_logged', '2026-10-02T01:00:00.000Z', { text: 'They want to chat' }),
     ]);
-    expect(out.map((b) => [b.text, b.kind])).toEqual([['Happy to chat', 'message'], ['They want to chat', 'summary']]);
+    expect(out.map((b) => b.text)).toEqual(['Happy to chat']);
   });
 });
 
@@ -119,10 +119,16 @@ describe('conversation', () => {
     ]);
   });
 
-  it('keeps a logged summary apart from the messages, with its sentiment', () => {
+  it('never shows a logged text as a message, and has no summaries at all', () => {
     const c = conversation([row('1', 'reply_logged', '2026-10-20T11:00:00.000Z', { text: 'Curious, asks why', sentiment: 'neutral' })], thread);
     expect(c.messages.map((m) => m.text)).not.toContain('Curious, asks why');
-    expect(c.notes).toEqual([expect.objectContaining({ text: 'Curious, asks why', sentiment: 'neutral' })]);
+    expect(c).not.toHaveProperty('notes');
+  });
+
+  it('carries the overall sentiment rated on the thread', () => {
+    expect(conversation([], { ...thread, sentiment: 'positive' }).sentiment).toBe('positive');
+    expect(conversation([], thread).sentiment).toBeNull();
+    expect(conversation([], null).sentiment).toBeNull();
   });
 
   it('adds a reply seen in the inbox list only if it arrived after the thread was read', () => {
@@ -133,16 +139,15 @@ describe('conversation', () => {
     expect(c.messages.at(-1)).toMatchObject({ text: 'newer preview', unopened: true });
   });
 
-  it('without a saved thread, shows sends and previews, not the logged summary', () => {
+  it('without a saved thread, shows sends and previews only', () => {
     const c = conversation([
       row('1', 'message_sent', '2026-10-18T00:00:00.000Z', { text: 'Hi Dana' }),
       row('2', 'reply_detected', '2026-10-19T00:00:00.000Z', { text: 'Preview text' }),
-      row('3', 'reply_logged', '2026-10-19T01:00:00.000Z', { text: 'My summary', sentiment: 'positive' }),
+      row('3', 'reply_logged', '2026-10-19T01:00:00.000Z', { text: 'Anything logged here', sentiment: 'positive' }),
     ], null);
     expect(c.full).toBe(false);
     expect(c.readAt).toBeNull();
     expect(c.messages.map((m) => m.text)).toEqual(['Hi Dana', 'Preview text']);
-    expect(c.notes.map((n) => [n.text, n.sentiment])).toEqual([['My summary', 'positive']]);
   });
 });
 

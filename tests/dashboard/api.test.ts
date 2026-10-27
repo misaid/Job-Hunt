@@ -400,7 +400,14 @@ describe('personDetailPayload thread and sentiment', () => {
 
   it('carries the saved thread and when it was read', () => {
     const withThread = state({ people: [{ ...person, thread: { readAt: '2026-10-20T11:00:00.000Z', messages: [{ direction: 'in' as const, text: 'Hello', atText: '1:47 PM' }] } }] });
-    expect(personDetailPayload(withThread, 'per_1')?.thread).toEqual({ readAt: '2026-10-20T11:00:00.000Z', messages: [{ direction: 'in', text: 'Hello', atText: '1:47 PM' }] });
+    expect(personDetailPayload(withThread, 'per_1')?.thread).toEqual({ readAt: '2026-10-20T11:00:00.000Z', messages: [{ direction: 'in', text: 'Hello', atText: '1:47 PM' }], sentiment: null });
+  });
+
+  it('carries the overall sentiment rated on the thread', () => {
+    const rated = state({ people: [{ ...person, thread: { readAt: '2026-10-20T11:00:00.000Z', sentiment: 'neutral' as const, messages: [] } }] });
+    expect(personDetailPayload(rated, 'per_1')?.thread?.sentiment).toBe('neutral');
+    const unrated = state({ people: [{ ...person, thread: { readAt: '2026-10-20T11:00:00.000Z', messages: [] } }] });
+    expect(personDetailPayload(unrated, 'per_1')?.thread?.sentiment).toBeNull();
   });
 
   it('reports the sentiment recorded with a reply', () => {

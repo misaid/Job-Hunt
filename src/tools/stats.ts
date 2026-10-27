@@ -13,13 +13,25 @@ export async function listVariants(deps: Deps, _input: Record<string, never>) {
   return deps.store.listVariants();
 }
 
-export async function logReply(deps: Deps, input: { personId: string; campaignId?: string; summary?: string; sentiment?: 'positive' | 'neutral' | 'negative' }) {
+export const logReplySchema = z.object({
+  personId: z.string(), campaignId: z.string().optional(),
+  sentiment: z.enum(['positive', 'neutral', 'negative']).optional(),
+});
+
+export const rateThreadSchema = z.object({ personId: z.string(), sentiment: z.enum(['positive', 'neutral', 'negative']) });
+
+/** Save the overall sentiment of the whole conversation that check_replies last read for this person. */
+export async function rateThread(deps: Deps, input: { personId: string; sentiment: 'positive' | 'neutral' | 'negative' }) {
+  return deps.store.setThreadSentiment(input.personId, input.sentiment);
+}
+
+/** Record that a person replied. Only the sentiment is kept: the messages themselves come from the saved thread. */
+export async function logReply(deps: Deps, input: { personId: string; campaignId?: string; sentiment?: 'positive' | 'neutral' | 'negative' }) {
   const person = deps.store.getPerson(input.personId);
   const campaign = input.campaignId ? deps.store.getCampaign(input.campaignId) : undefined;
   deps.store.appendInteraction({
     type: 'reply_logged', personId: person.id,
     ...(campaign ? { campaignId: campaign.id } : {}),
-    ...(input.summary ? { text: input.summary } : {}),
     ...(input.sentiment ? { sentiment: input.sentiment } : {}),
   });
   const target = campaign ? deps.store.getTarget(campaign.id, person.id) : undefined;
@@ -75,10 +87,8 @@ export function registerStatsTools(server: McpServer, deps: Deps): void {
     stage: z.enum(['connection_note', 'first_message', 'follow_up']), template: z.string(),
   }), saveVariant);
   registerTool(server, deps, 'list_variants', 'List saved message variants.', z.object({}), listVariants);
-  registerTool(server, deps, 'log_reply', 'Record that a person replied, with an optional summary.', z.object({
-    personId: z.string(), campaignId: z.string().optional(), summary: z.string().optional(),
-    sentiment: z.enum(['positive', 'neutral', 'negative']).optional(),
-  }), logReply);
+  registerTool(server, deps, 'log_reply', 'Record that a person replied, with an optional sentiment. No summary is kept: the dashboard shows the real messages from the saved thread.', logReplySchema, logReply);
+  registerTool(server, deps, 'rate_thread', 'Save your overall read (positive, neutral or negative) of the WHOLE conversation that check_replies last read for this person. Judge the full thread, not just the newest message. Shown at the top of the conversation in the dashboard.', rateThreadSchema, rateThread);
   registerTool(server, deps, 'get_outreach_stats', 'Accept and reply rates grouped by variant, company, or day.', z.object({
     campaignId: z.string().optional(), groupBy: z.enum(['variant', 'company', 'day']),
   }), getOutreachStats);

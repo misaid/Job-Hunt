@@ -38,12 +38,8 @@ export interface Bubble {
   at: string;
   /** True for a reply known only from the inbox list preview: the full thread has not been read. */
   unopened: boolean;
-  /** A message someone wrote, or a summary you logged with log_reply (which is not a message). */
-  kind: 'message' | 'summary';
   /** LinkedIn's own time label for a message read from the thread, such as "1:47 PM". */
   label?: string;
-  /** For a logged reply: the sentiment it was logged with. */
-  sentiment?: 'positive' | 'neutral' | 'negative' | null;
 }
 
 /** People whose reply is waiting, which is what the Outreach tab badge counts. */
@@ -55,15 +51,13 @@ export function waitingReplyCount(rungs: RungsPayload): number {
 export function bubbles(interactions: readonly PersonInteractionRow[]): Bubble[] {
   return interactions
     .filter((row) => row.outcome === 'ok' && row.text !== null && row.text !== ''
-      && (row.type === 'invite_sent' || row.type === 'message_sent' || row.type === 'reply_logged' || row.type === 'reply_detected'))
+      && (row.type === 'invite_sent' || row.type === 'message_sent' || row.type === 'reply_detected'))
     .map((row) => ({
       id: row.id,
-      direction: row.type === 'reply_logged' || row.type === 'reply_detected' ? 'in' as const : 'out' as const,
+      direction: row.type === 'reply_detected' ? 'in' as const : 'out' as const,
       text: row.text ?? '',
       at: row.at,
       unopened: row.type === 'reply_detected',
-      kind: row.type === 'reply_logged' ? 'summary' as const : 'message' as const,
-      sentiment: row.sentiment,
     }))
     .sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
 }
@@ -84,35 +78,32 @@ export function currentDraft(interactions: readonly PersonInteractionRow[]): { t
 export interface Conversation {
   /** What was said, oldest first: the whole saved thread when there is one, else your sends and inbox previews. */
   messages: Bubble[];
-  /** Summaries you logged with log_reply. They are notes about a reply, not messages. */
-  notes: Bubble[];
   /** True when `messages` is the whole thread as read by check_replies. */
   full: boolean;
   readAt: string | null;
+  /** The overall sentiment of the whole saved thread, once it has been rated. */
+  sentiment: 'positive' | 'neutral' | 'negative' | null;
 }
 
 /**
  * Build the conversation for one person. With a saved thread it is the whole thing, plus any reply seen in the
- * inbox list after the thread was read. Without one it is your sends and inbox previews. A logged summary is never
- * mixed in with the messages.
+ * inbox list after the thread was read. Without one it is your sends and inbox previews. Only real messages appear;
+ * nothing logged by hand is shown as text.
  */
 export function conversation(
   interactions: readonly PersonInteractionRow[],
-  thread: { readAt: string; messages: readonly { direction: 'in' | 'out'; text: string; atText?: string }[] } | null,
+  thread: { readAt: string; sentiment?: 'positive' | 'neutral' | 'negative' | null; messages: readonly { direction: 'in' | 'out'; text: string; atText?: string }[] } | null,
 ): Conversation {
-  const all = bubbles(interactions);
-  const notes = all.filter((bubble) => bubble.kind === 'summary');
-  const others = all.filter((bubble) => bubble.kind === 'message');
-  if (thread === null) return { messages: others, notes, full: false, readAt: null };
+  const others = bubbles(interactions);
+  if (thread === null) return { messages: others, full: false, readAt: null, sentiment: null };
   const saved: Bubble[] = thread.messages.map((message, index) => ({
     id: `thread-${index}`,
     direction: message.direction,
     text: message.text,
     at: thread.readAt,
     unopened: false,
-    kind: 'message' as const,
     ...(message.atText === undefined ? {} : { label: message.atText }),
   }));
   const newer = others.filter((bubble) => bubble.unopened && bubble.at > thread.readAt);
-  return { messages: [...saved, ...newer], notes, full: true, readAt: thread.readAt };
+  return { messages: [...saved, ...newer], full: true, readAt: thread.readAt, sentiment: thread.sentiment ?? null };
 }

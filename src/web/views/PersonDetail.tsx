@@ -164,6 +164,8 @@ function stepText(step: ChainStep): string | null {
   if (step.kind === 'invite' || step.kind === 'message') {
     return step.sent?.text ?? step.prepared?.draftText ?? step.prepared?.text ?? null;
   }
+  // A logged reply is only a marker that the person replied; the messages themselves are never shown from it.
+  if (step.event?.type === 'reply_logged') return null;
   return step.event?.text ?? null;
 }
 

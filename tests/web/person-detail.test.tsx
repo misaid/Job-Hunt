@@ -77,7 +77,7 @@ describe('PersonDetail', () => {
     });
     expect(html).toContain('Message sent');
     expect(html).toContain('Hi Dana, thanks for connecting.');
-    expect(html).toContain('Happy to chat next week.');
+    expect(html).not.toContain('Happy to chat next week.');
     expect(html).toContain('1 message');
     expect(html).toContain('1 reply');
   });
@@ -111,5 +111,16 @@ describe('PersonDetail', () => {
     });
     expect(html).toContain('Happy to chat');
     expect(html).toContain('Reply (not opened)');
+  });
+
+  it('shows that a reply was logged without printing any logged text as a message', () => {
+    const html = render({
+      ...payload,
+      interactions: [
+        ...payload.interactions,
+        { id: 'int_r', type: 'reply_logged', at: '2026-10-20T09:00:00.000Z', text: 'ANY LOGGED SUMMARY', outcome: 'ok', error: null, campaignId: 'cmp_1', approvalId: null, draftText: null, variant: null, sentiment: 'neutral' },
+      ],
+    });
+    expect(html).not.toContain('ANY LOGGED SUMMARY');
   });
 });
