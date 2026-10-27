@@ -5,7 +5,7 @@ import type { CampaignDetailPayload, CampaignTargetPayload, JobPayload } from '.
 
 const job = (id: string, title: string): JobPayload => ({
   id, title, company: 'Acme', location: 'Edmonton', workplaceType: 'hybrid', url: '', postedText: '', postedAt: null, status: 'applied',
-  previousStatus: null, appliedAt: null, mediaKey: null, campaignId: 'cmp_1', fit: 70, contacted: 0, accepted: 0, replied: 0,
+  previousStatus: null, interviewAt: null, appliedAt: null, mediaKey: null, campaignId: 'cmp_1', fit: 70, contacted: 0, accepted: 0, replied: 0,
 });
 const target = (n: number, bestJobId: string | null): CampaignTargetPayload => ({
   id: `per_${n}`, personId: `per_${n}`, name: `Person ${n}`, headline: 'Engineer', company: 'Acme', profileSlug: `s${n}`, profileUrl: '',

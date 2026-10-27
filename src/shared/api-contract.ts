@@ -24,6 +24,9 @@ export interface SummaryPayload {
   rungs: RungsPayload;
   pacing: { rows: PacingRow[] };
   scores: ScoreHistogram;
+  /** Today's progress against the daily goals in Settings (a goal of 0 means hide the ring). */
+  goals: Record<'applied' | 'invites' | 'messages', { value: number; goal: number }>;
+  nextInterview: { jobId: string; title: string; company: string; at: string } | null;
 }
 
 export interface JobPayload {
@@ -38,6 +41,8 @@ export interface JobPayload {
   status: string;
   /** The stage a cleared job came from, so the UI can say where Restore will put it. */
   previousStatus: string | null;
+  /** ISO time of the next interview for this job, when one is set. */
+  interviewAt: string | null;
   /** When the linked campaign says the application went in. */
   appliedAt: string | null;
   mediaKey: string | null;

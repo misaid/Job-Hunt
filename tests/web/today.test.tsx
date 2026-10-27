@@ -36,6 +36,8 @@ function payload(): SummaryPayload {
     },
     pacing: { rows: [{ kind: 'invite', label: 'connection requests', today: 1, week: 1, dailyCap: 10, weeklyCap: 40 }] },
     scores: { buckets: [], total: 0, min: 0, max: 0 },
+    goals: { applied: { value: 0, goal: 5 }, invites: { value: 0, goal: 15 }, messages: { value: 0, goal: 5 } },
+    nextInterview: null,
   };
 }
 

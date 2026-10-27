@@ -26,6 +26,38 @@ export type { SummaryPayload, JobPayload, JobsPayload, PersonPayload, PeoplePayl
   VariantsPayload, SettingsPayload, PersonDetailPayload, JobDetailPayload,
 } from '../shared/api-contract.js';
 
+/** The calendar day of an instant in a timezone, as YYYY-MM-DD. A bad zone falls back to UTC. */
+function dayIn(at: string | Date, timeZone: string): string {
+  const date = typeof at === 'string' ? new Date(at) : at;
+  try {
+    return new Intl.DateTimeFormat('en-CA', { timeZone: timeZone || 'UTC' }).format(date);
+  } catch {
+    return new Intl.DateTimeFormat('en-CA', { timeZone: 'UTC' }).format(date);
+  }
+}
+
+function goalsFor(state: StateDoc, now: Date): SummaryPayload['goals'] {
+  const zone = state.settings.timezone;
+  const today = dayIn(now, zone);
+  const isToday = (at: string): boolean => dayIn(at, zone) === today;
+  const sentToday = (type: 'invite_sent' | 'message_sent'): number =>
+    state.interactions.filter((i) => i.outcome === 'ok' && i.type === type && isToday(i.at)).length;
+  const appliedToday = state.jobs.filter((job) => (job.history ?? []).some((entry) => entry.status === 'applied' && isToday(entry.at))).length;
+  return {
+    applied: { value: appliedToday, goal: state.settings.dailyGoalApplied },
+    invites: { value: sentToday('invite_sent'), goal: state.settings.dailyGoalInvites },
+    messages: { value: sentToday('message_sent'), goal: state.settings.dailyGoalMessages },
+  };
+}
+
+function nextInterviewFor(state: StateDoc, now: Date): SummaryPayload['nextInterview'] {
+  const upcoming = state.jobs
+    .filter((job) => job.interviewAt !== undefined && job.status !== 'skipped' && job.status !== 'rejected' && Date.parse(job.interviewAt) >= now.getTime())
+    .sort((a, b) => Date.parse(a.interviewAt as string) - Date.parse(b.interviewAt as string))[0];
+  if (upcoming === undefined) return null;
+  return { jobId: upcoming.id, title: unescapeHtml(upcoming.title), company: unescapeHtml(upcoming.company), at: upcoming.interviewAt as string };
+}
+
 export function summaryPayload(state: StateDoc, now: Date): SummaryPayload {
   const input: Input = state;
   const { steps } = funnel(input);
@@ -69,6 +101,8 @@ export function summaryPayload(state: StateDoc, now: Date): SummaryPayload {
     rungs,
     pacing: { rows: paced.rows },
     scores: scoreDistribution(input),
+    goals: goalsFor(state, now),
+    nextInterview: nextInterviewFor(state, now),
   };
 }
 
@@ -89,6 +123,7 @@ function jobRow(state: StateDoc, job: Job, byCompany: Map<string, string>): JobP
     workplaceType: job.workplaceType, url: job.url, postedText: job.postedText,
     postedAt: job.postedAt, status: job.status,
     previousStatus: job.previousStatus ?? null,
+    interviewAt: job.interviewAt ?? null,
     appliedAt: campaign?.appliedAt ?? null,
     mediaKey: mediaKeyFor(state.media, 'company', companyMediaKey(job.company)),
     campaignId,

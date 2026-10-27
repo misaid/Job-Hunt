@@ -13,7 +13,7 @@ const contact = (n: number, score: number): CampaignTargetPayload => ({
 const base: JobDetailPayload = {
   job: {
     id: 'job_1', title: 'Data Engineer', company: 'Acme', location: 'Edmonton', workplaceType: 'hybrid', url: '', postedText: '2 days ago',
-    postedAt: '2026-10-10T00:00:00.000Z', status: 'onsite', previousStatus: null, appliedAt: null, mediaKey: null,
+    postedAt: '2026-10-10T00:00:00.000Z', status: 'onsite', previousStatus: null, interviewAt: null, appliedAt: null, mediaKey: null,
     campaignId: 'cmp_1', fit: 80, contacted: 0, accepted: 0, replied: 0,
   },
   fit: { total: 83, partial: false, breakdown: { title: 40, skills: 33, location: 10 }, matchedSkills: ['Python', 'SQL'], missingSkills: ['Rust'] },
@@ -24,7 +24,7 @@ const base: JobDetailPayload = {
 
 const noop = () => {};
 const render = (detail: JobDetailPayload) => renderToStaticMarkup(
-  <JobPanel detail={detail} onClose={noop} onOpenCampaign={noop} onOpenOutreach={noop} onClear={noop} onRestore={noop} />,
+  <JobPanel detail={detail} onClose={noop} onOpenCampaign={noop} onOpenOutreach={noop} onClear={noop} onRestore={noop} onSetInterview={noop} />,
 );
 
 describe('JobPanel', () => {
@@ -70,5 +70,17 @@ describe('JobPanel', () => {
 
   it('is a modal dialog', () => {
     expect(render(base)).toContain('aria-modal="true"');
+  });
+
+  it('lets you set an interview time, and clear one that is set', () => {
+    const none = render(base);
+    expect(none).toContain('aria-label="Interview time"');
+    expect(none).not.toContain('Clear interview');
+    const set = render({ ...base, job: { ...base.job, interviewAt: '2026-10-30T20:00:00.000Z' } });
+    expect(set).toContain('Clear interview');
+  });
+
+  it('has no interview field for a cleared job', () => {
+    expect(render({ ...base, job: { ...base.job, status: 'skipped', previousStatus: 'onsite' } })).not.toContain('Interview time');
   });
 });

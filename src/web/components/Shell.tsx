@@ -3,6 +3,7 @@ import { LayoutGroup, motion } from 'motion/react';
 import { Monitor, Moon, RefreshCw, Sun } from 'lucide-react';
 import { TABS, type Tab, type ThemePref } from '@/lib/tabs';
 import { formatAge } from '@/lib/format';
+import type { SummaryPayload } from '../../shared/api-contract';
 
 interface ShellProps {
   tab: Tab;
@@ -13,6 +14,9 @@ interface ShellProps {
   onRefresh: () => void;
   theme: ThemePref;
   onTheme: (next: ThemePref) => void;
+  /** Today's progress; null until the summary has loaded. */
+  goals: SummaryPayload['goals'] | null;
+  nextInterview: SummaryPayload['nextInterview'];
   children: ReactNode;
 }
 
@@ -23,7 +27,28 @@ const THEME_ICON: Record<ThemePref, ReactNode> = {
   dark: <Moon className="h-3.5 w-3.5" aria-hidden="true" />,
 };
 
-export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, theme, onTheme, children }: ShellProps) {
+const RING_LABELS = [['applied', 'Applied'], ['invites', 'Invites'], ['messages', 'Messages today']] as const;
+
+function Ring({ id, label, value, goal }: { id: string; label: string; value: number; goal: number }) {
+  const fraction = Math.min(1, value / goal);
+  return (
+    <div data-ring={id} className="flex items-center gap-2">
+      <svg viewBox="0 0 44 44" className="h-10 w-10" aria-hidden="true">
+        <circle cx="22" cy="22" r="17" fill="none" stroke="var(--jh-line)" strokeWidth="6" />
+        <motion.circle
+          cx="22" cy="22" r="17" fill="none" stroke="var(--jh-violet)" strokeWidth="6" strokeLinecap="round" transform="rotate(-90 22 22)"
+          initial={{ pathLength: 0 }} animate={{ pathLength: fraction }} transition={{ duration: 1, ease: 'easeOut' }}
+        />
+      </svg>
+      <div className="leading-tight"><small className="block text-[11px] font-bold text-ink-muted">{label}</small><b className="text-sm text-ink">{value} / {goal}</b></div>
+    </div>
+  );
+}
+
+const interviewLabel = (at: string): string =>
+  new Date(at).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+
+export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, theme, onTheme, goals, nextInterview, children }: ShellProps) {
   return (
     <div className="mx-auto max-w-6xl px-4 py-5 sm:px-6">
       <header className="mb-4 flex flex-wrap items-center justify-between gap-3">
@@ -34,6 +59,15 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, t
             </svg>
           </span>
           <h1 className="text-[28px] font-extrabold leading-8 tracking-tight text-ink">J*b Hunt</h1>
+        </div>
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+          {goals === null ? null : RING_LABELS.map(([id, label]) => (goals[id].goal > 0 ? <Ring key={id} id={id} label={label} value={goals[id].value} goal={goals[id].goal} /> : null))}
+          {nextInterview === null ? null : (
+            <div className="rounded-xl bg-violet-soft px-3 py-1.5 leading-tight" title={`${nextInterview.title} at ${nextInterview.company}`}>
+              <small className="block text-[11px] font-bold text-violet-ink">Next interview</small>
+              <b className="text-sm text-ink">{interviewLabel(nextInterview.at)} · {nextInterview.company}</b>
+            </div>
+          )}
         </div>
         <div className="flex items-center gap-3 text-xs text-ink-muted">
           {generatedAt === null ? null : <span>as of {formatAge(generatedAt, new Date())}</span>}

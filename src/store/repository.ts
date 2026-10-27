@@ -527,6 +527,7 @@ export class Store {
         postedText: '',
         postedAt: input.postedAt ?? at,
         status: 'applied',
+        history: [{ status: 'applied', at }],
         firstSeenAt: at,
         lastSeenAt: at,
         ...(input.note !== undefined ? { notes: input.note } : {}),
@@ -539,6 +540,7 @@ export class Store {
   setJobStatus(id: string, status: JobStatus, note?: string): Job {
     return this.update(() => {
       const job = this.getJob(id);
+      if (job.status !== status) (job.history ??= []).push({ status, at: this.clock().toISOString() });
       if (status === 'skipped') {
         // Clearing remembers where the job was so Restore can put it back; clearing twice keeps the first stage.
         if (job.status !== 'skipped') job.previousStatus = job.status;
@@ -557,8 +559,23 @@ export class Store {
       const job = this.getJob(id);
       // A stale Undo or a double click must not demote a job that has since moved on.
       if (job.status !== 'skipped') throw new AppError('INVALID_INPUT', `Job ${id} is not cleared`, 'Only a cleared job can be restored.');
-      job.status = job.previousStatus ?? 'applied';
+      const restored = job.previousStatus ?? 'applied';
+      (job.history ??= []).push({ status: restored, at: this.clock().toISOString() });
+      job.status = restored;
       delete job.previousStatus;
+      return job;
+    });
+  }
+
+  /** Set or clear (null) the time of a job's next interview. */
+  setJobInterview(id: string, at: string | null): Job {
+    if (at !== null && Number.isNaN(Date.parse(at))) {
+      throw new AppError('INVALID_INPUT', 'interview time is not a valid date', 'Pass an ISO date-time such as 2026-10-22T14:00:00-06:00, or null to clear it.');
+    }
+    return this.update(() => {
+      const job = this.getJob(id);
+      if (at === null) delete job.interviewAt;
+      else job.interviewAt = new Date(at).toISOString();
       return job;
     });
   }

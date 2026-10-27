@@ -5,7 +5,7 @@ import type { JobPayload, JobsPayload } from '../../src/shared/api-contract';
 
 const job = (id: string, status: string, over: Partial<JobPayload> = {}): JobPayload => ({
   id, title: `Role ${id}`, company: 'Acme', location: 'Edmonton', workplaceType: 'hybrid', url: '', postedText: '2 days ago',
-  postedAt: '2026-10-10T00:00:00.000Z', status, previousStatus: null, appliedAt: null, mediaKey: null,
+  postedAt: '2026-10-10T00:00:00.000Z', status, previousStatus: null, interviewAt: null, appliedAt: null, mediaKey: null,
   campaignId: null, fit: 72, contacted: 0, accepted: 0, replied: 0, ...over,
 });
 

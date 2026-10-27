@@ -328,3 +328,53 @@ describe('perfPayload insights', () => {
   });
 });
 
+describe('summaryPayload goals and next interview', () => {
+  const job = (id: string, over: Record<string, unknown> = {}) => ({
+    id, postingId: id, title: `Role ${id}`, company: 'Acme', location: '', workplaceType: 'remote' as const, url: '', postedText: '',
+    postedAt: null, status: 'applied' as const, firstSeenAt: '2026-10-19T00:00:00.000Z', lastSeenAt: '2026-10-19T00:00:00.000Z', ...over,
+  });
+
+  it('counts applications entered today against the daily goal, in the settings timezone', () => {
+    const payload = summaryPayload(state({
+      settings: { ...DEFAULT_SETTINGS, timezone: 'UTC', dailyGoalApplied: 3 },
+      jobs: [
+        job('a', { history: [{ status: 'applied', at: '2026-10-20T01:00:00.000Z' }] }),
+        job('b', { history: [{ status: 'applied', at: '2026-10-20T11:00:00.000Z' }] }),
+        job('c', { history: [{ status: 'applied', at: '2026-10-19T11:00:00.000Z' }] }),
+        job('d', { history: [{ status: 'applied', at: '2026-10-20T09:00:00.000Z' }, { status: 'phone_screen', at: '2026-10-20T10:00:00.000Z' }] }),
+        job('e'),
+      ],
+    }), NOW);
+    expect(payload.goals.applied).toEqual({ value: 3, goal: 3 });
+  });
+
+  it('reports invites and messages sent today against their goals', () => {
+    const payload = summaryPayload(state({
+      settings: { ...DEFAULT_SETTINGS, timezone: 'UTC', dailyGoalInvites: 15, dailyGoalMessages: 5 },
+      interactions: [
+        { id: 'i1', type: 'invite_sent', personId: 'p', at: '2026-10-20T08:00:00.000Z', outcome: 'ok' },
+        { id: 'i2', type: 'message_sent', personId: 'p', at: '2026-10-20T09:00:00.000Z', outcome: 'ok' },
+        { id: 'i3', type: 'message_sent', personId: 'p', at: '2026-10-19T09:00:00.000Z', outcome: 'ok' },
+      ],
+    }), NOW);
+    expect(payload.goals.invites).toEqual({ value: 1, goal: 15 });
+    expect(payload.goals.messages).toEqual({ value: 1, goal: 5 });
+  });
+
+  it('picks the soonest upcoming interview and ignores past ones and cleared jobs', () => {
+    const payload = summaryPayload(state({
+      jobs: [
+        job('past', { interviewAt: '2026-10-19T14:00:00.000Z' }),
+        job('later', { interviewAt: '2026-10-25T14:00:00.000Z' }),
+        job('soon', { interviewAt: '2026-10-22T14:00:00.000Z', company: 'Globex' }),
+        job('gone', { interviewAt: '2026-10-21T14:00:00.000Z', status: 'skipped' as const }),
+      ],
+    }), NOW);
+    expect(payload.nextInterview).toEqual({ jobId: 'soon', title: 'Role soon', company: 'Globex', at: '2026-10-22T14:00:00.000Z' });
+  });
+
+  it('has no next interview when none is scheduled', () => {
+    expect(summaryPayload(defaultState(), NOW).nextInterview).toBeNull();
+  });
+});
+

@@ -254,3 +254,31 @@ describe('clearing and restoring jobs', () => {
     expect(store.restoreJob(job.id).status).toBe('new');
   });
 });
+
+describe('job history and interviews', () => {
+  it('records when a job entered each stage', () => {
+    const job = store.addAppliedJob({ company: 'Acme', title: 'Engineer' });
+    store.setJobStatus(job.id, 'phone_screen');
+    expect(store.getJob(job.id).history).toEqual([
+      { status: 'applied', at: '2026-10-19T12:00:00.000Z' },
+      { status: 'phone_screen', at: '2026-10-19T12:00:00.000Z' },
+    ]);
+  });
+
+  it('does not log a stage change that changes nothing', () => {
+    const job = store.addAppliedJob({ company: 'Acme', title: 'Engineer' });
+    store.setJobStatus(job.id, 'applied');
+    expect(store.getJob(job.id).history).toHaveLength(1);
+  });
+
+  it('sets and clears an interview time', () => {
+    const job = store.addAppliedJob({ company: 'Acme', title: 'Engineer' });
+    expect(store.setJobInterview(job.id, '2026-10-22T20:00:00.000Z').interviewAt).toBe('2026-10-22T20:00:00.000Z');
+    expect(store.setJobInterview(job.id, null).interviewAt).toBeUndefined();
+  });
+
+  it('rejects an interview time that is not a date', () => {
+    const job = store.addAppliedJob({ company: 'Acme', title: 'Engineer' });
+    expect(() => store.setJobInterview(job.id, 'soon')).toThrowError(/valid date/);
+  });
+});

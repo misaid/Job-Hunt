@@ -242,6 +242,19 @@ describe('startDashboardServer', () => {
       expect(seed.getJob(job.id).status).toBe('onsite');
     });
 
+    it('sets and clears an interview time', async () => {
+      const { seed, job } = seedJob();
+      const server = await start();
+      const set = await post(server, `/api/job/${job.id}/interview`, { at: '2026-10-30T20:00:00.000Z' });
+      expect(await set.json()).toMatchObject({ id: job.id, interviewAt: '2026-10-30T20:00:00.000Z' });
+      expect(seed.getJob(job.id).interviewAt).toBe('2026-10-30T20:00:00.000Z');
+      const cleared = await post(server, `/api/job/${job.id}/interview`, { at: null });
+      expect(await cleared.json()).toMatchObject({ interviewAt: null });
+      expect((await post(server, `/api/job/${job.id}/interview`, { at: 'soon' })).status).toBe(400);
+      expect((await post(server, `/api/job/${job.id}/interview`, {})).status).toBe(400);
+      expect((await post(server, '/api/job/job_missing/interview', { at: null })).status).toBe(404);
+    });
+
     it('adds an application as an applied job', async () => {
       const server = await start();
       const res = await post(server, '/api/jobs', { title: '  Data Engineer ', company: 'Globex' });
