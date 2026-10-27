@@ -5,9 +5,8 @@ import { EmptyState } from '@/components/EmptyState';
 import { ExportCsvButton } from '@/components/ExportCsvButton';
 import { FilterBar, type FilterGroup } from '@/components/FilterBar';
 import { MediaCell } from '@/components/MediaCell';
-import { SortHeader, type SortDirection } from '@/components/SortableHeader';
+import { Segmented } from '@/components/Segmented';
 import { Button } from '@/components/ui/button';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { formatCount, formatDate } from '@/lib/format';
 import type { CampaignsPayload } from '../../shared/api-contract';
 
@@ -43,9 +42,7 @@ function countBy<T>(items: T[], pick: (item: T) => string): Map<string, number> 
 /** One row per campaign, with the rollup the old table carried — filterable by status. */
 export default function Campaigns({ payload, onOpen }: CampaignsProps) {
   const [search, setSearch] = useState('');
-  const [sort, setSort] = useState<{ key: 'company' | 'created'; dir: SortDirection } | null>(null);
-  const toggleSort = (key: 'company' | 'created'): void =>
-    setSort((prev) => (prev?.key === key ? { key, dir: prev.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: 'asc' }));
+  const [sortKey, setSortKey] = useState<'company' | 'created'>('created');
   const [statusActive, toggleStatus, clearStatus] = useToggle();
 
   const statusCounts = useMemo(() => countBy(payload.campaigns, (campaign) => campaign.status), [payload.campaigns]);
@@ -60,13 +57,11 @@ export default function Campaigns({ payload, onOpen }: CampaignsProps) {
   }, [payload.campaigns, search, statusActive]);
 
   const sorted = useMemo(() => {
-    if (sort === null) return filtered;
-    const mul = sort.dir === 'asc' ? 1 : -1;
     const arr = [...filtered];
-    if (sort.key === 'company') arr.sort((a, b) => mul * (a.company.localeCompare(b.company) || a.roleTitle.localeCompare(b.roleTitle)));
-    if (sort.key === 'created') arr.sort((a, b) => mul * a.createdAt.localeCompare(b.createdAt));
+    if (sortKey === 'company') arr.sort((x, y) => x.company.localeCompare(y.company) || x.roleTitle.localeCompare(y.roleTitle));
+    else arr.sort((x, y) => y.createdAt.localeCompare(x.createdAt));
     return arr;
-  }, [filtered, sort]);
+  }, [filtered, sortKey]);
 
   if (payload.campaigns.length === 0) {
     return (
@@ -110,83 +105,59 @@ export default function Campaigns({ payload, onOpen }: CampaignsProps) {
           />
         }
       />
+      <div className="flex justify-end">
+        <Segmented<'created' | 'company'> label="Sort" value={sortKey} onChange={setSortKey} options={[['created', 'Newest'], ['company', 'A–Z']]} />
+      </div>
       {filtered.length === 0 ? (
         <p className="empty text-sm text-muted-foreground">No campaigns match these filters.</p>
       ) : (
-        <Table className="dense text-xs">
-          <TableHeader>
-            <TableRow>
-              <SortHeader
-                label="company"
-                active={sort?.key === 'company'}
-                direction={sort?.key === 'company' ? sort.dir : 'asc'}
-                onClick={() => toggleSort('company')}
-              />
-              <TableHead className="h-8 px-2 text-xs">role</TableHead>
-              <SortHeader
-                label="created"
-                active={sort?.key === 'created'}
-                direction={sort?.key === 'created' ? sort.dir : 'asc'}
-                onClick={() => toggleSort('created')}
-              />
-              <TableHead className="h-8 px-2 text-xs">status</TableHead>
-              <TableHead className="h-8 px-2 text-right text-xs">targets</TableHead>
-              <TableHead className="h-8 px-2 text-right text-xs">contacted</TableHead>
-              <TableHead className="h-8 px-2 text-right text-xs">accepted</TableHead>
-              <TableHead className="h-8 px-2 text-right text-xs">replied</TableHead>
-              <TableHead className="h-8 px-2 text-right text-xs">top score</TableHead>
-              <TableHead className="h-8 px-2 text-xs" />
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {sorted.map((campaign) => (
-              <TableRow
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          {sorted.map((campaign) => {
+            const progress = campaign.targets === 0 ? 0 : Math.round((campaign.contacted / campaign.targets) * 100);
+            return (
+              <article
                 key={campaign.campaignId}
                 data-campaign={campaign.campaignId}
-                className="cursor-pointer"
+                data-campaign-card={campaign.campaignId}
+                className="cursor-pointer rounded-2xl bg-surface p-4 shadow-sm hover:shadow-md"
                 onClick={() => onOpen(campaign.campaignId)}
               >
-                <TableCell className="px-2 py-1.5">
-                  <button
-                    type="button"
-                    onClick={(event) => { event.stopPropagation(); onOpen(campaign.campaignId); }}
-                    className="flex max-w-full items-center gap-2 rounded text-left font-medium hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-                  >
+                <div className="flex items-start gap-2">
+                  <div className="min-w-0 flex-1">
                     <MediaCell kind="company" mediaKey={campaign.companyMediaKey} label={campaign.company} />
-                  </button>
-                </TableCell>
-                <TableCell className="px-2 py-1.5">{campaign.roleTitle}</TableCell>
-                <TableCell className="px-2 py-1.5 whitespace-nowrap text-muted-foreground">{formatDate(campaign.createdAt)}</TableCell>
-                <TableCell className="px-2 py-1.5">
+                    <p className="mt-1 truncate text-sm text-ink-muted">{campaign.roleTitle}</p>
+                  </div>
                   <Chip label={campaign.status} kind={`status-${campaign.status}`} />
-                </TableCell>
-                <TableCell className="px-2 py-1.5 text-right tabular-nums">{formatCount(campaign.targets)}</TableCell>
-                <TableCell className="px-2 py-1.5 text-right tabular-nums">{formatCount(campaign.contacted)}</TableCell>
-                <TableCell className="px-2 py-1.5 text-right tabular-nums">{formatCount(campaign.accepted)}</TableCell>
-                <TableCell className="px-2 py-1.5 text-right tabular-nums">{formatCount(campaign.replied)}</TableCell>
-                <TableCell className="px-2 py-1.5 text-right font-medium tabular-nums">
-                  {campaign.topScore === null ? '—' : formatCount(campaign.topScore)}
-                </TableCell>
-                <TableCell className="px-2 py-1.5">
+                </div>
+                <dl className="mt-3 grid grid-cols-4 gap-2 text-center">
+                  {([['targets', campaign.targets], ['contacted', campaign.contacted], ['accepted', campaign.accepted], ['replied', campaign.replied]] as const).map(([label, value]) => (
+                    <div key={label}>
+                      <dd className="text-lg font-extrabold tabular-nums text-ink">{formatCount(value)}</dd>
+                      <dt className="text-[11px] text-ink-muted">{label}</dt>
+                    </div>
+                  ))}
+                </dl>
+                <div role="progressbar" aria-label="Contacted share of targets" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress} className="mt-3 h-1.5 overflow-hidden rounded-full bg-surface-2">
+                  <div className="h-full rounded-full bg-violet" style={{ width: `${progress}%` }} />
+                </div>
+                <div className="mt-2 flex items-center justify-between text-xs text-ink-muted">
+                  <span>{campaign.topScore === null ? 'no score yet' : `top score ${formatCount(campaign.topScore)}`} · {formatDate(campaign.createdAt)}</span>
                   <Button
                     type="button"
                     variant="link"
                     size="sm"
                     className="link h-auto gap-0.5 p-0 text-xs"
                     data-open-campaign={campaign.campaignId}
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      onOpen(campaign.campaignId);
-                    }}
+                    onClick={(event) => { event.stopPropagation(); onOpen(campaign.campaignId); }}
                   >
                     detail
                     <ChevronRight className="h-3 w-3" aria-hidden="true" />
                   </Button>
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+                </div>
+              </article>
+            );
+          })}
+        </div>
       )}
     </div>
   );
