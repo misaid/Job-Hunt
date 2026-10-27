@@ -5,7 +5,7 @@ import { Segmented } from '@/components/Segmented';
 import { Toast, type ToastMessage } from '@/components/Toast';
 import { postJson } from '@/lib/api';
 import {
-  applyStageChange, clearedJobs, fitTone, groupByStage, nextStage, STAGES, type BoardStage,
+  applyStageChange, clearedJobs, fitTone, groupByStage, nextStage, STAGES, stageLabel, type BoardStage,
 } from '@/lib/board';
 import { celebrate } from '@/lib/confetti';
 import type { JobPayload, JobsPayload } from '../../shared/api-contract';
@@ -16,9 +16,6 @@ export interface BoardProps {
 }
 
 const FIT_TEXT = { mint: 'text-mint-ink', sun: 'text-sun-ink', coral: 'text-coral-ink', mute: 'text-ink-muted' } as const;
-
-const stageName = (status: string): string =>
-  status === 'skipped' ? 'Cleared' : STAGES.find((stage) => stage.id === status)?.name ?? status;
 
 /** Applied jobs as a kanban or a list. Moves are optimistic; a refused write puts the card back and says why. */
 export default function Board({ payload, onOpenJob }: BoardProps) {
@@ -59,7 +56,7 @@ export default function Board({ payload, onOpenJob }: BoardProps) {
       if (status === 'skipped') {
         say(`${before.title} cleared`, () => { void restore(id); });
       } else if (announce) {
-        say(`${before.title} moved to ${stageName(status)}`);
+        say(`${before.title} moved to ${stageLabel(status)}`);
       }
     } catch (err) {
       setJobs((current) => current.map((job) => (job.id === id ? before : job)));
@@ -158,7 +155,7 @@ function Columns({ jobs, onOpenJob, onClear, onAdvance, onDrop, onRestore }: {
                 <ul className="divide-y divide-line">
                   {cleared.map((job) => (
                     <li key={job.id} className="flex items-center gap-3 py-2">
-                      <span className="min-w-0 flex-1 text-sm"><b>{job.title}</b> <small className="text-ink-muted">{job.company} · was {stageName(job.previousStatus ?? 'applied')}</small></span>
+                      <span className="min-w-0 flex-1 text-sm"><b>{job.title}</b> <small className="text-ink-muted">{job.company} · was {stageLabel(job.previousStatus ?? 'applied')}</small></span>
                       <button type="button" className="rounded-lg bg-surface-2 px-2.5 py-1 text-xs font-bold" onClick={() => onRestore(job.id)}>Restore</button>
                     </li>
                   ))}
