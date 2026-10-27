@@ -228,6 +228,27 @@ export class Store {
     };
     return this.update((doc) => {
       doc.campaigns.push(campaign);
+      if (input.appliedAt) {
+        const existingJob = doc.jobs.find((j) => j.campaignId === campaign.id);
+        if (!existingJob) {
+          const at = this.clock().toISOString();
+          doc.jobs.push({
+            id: `job_${randomUUID()}`,
+            postingId: `campaign:${campaign.id}`,
+            title: campaign.roleTitle,
+            company: campaign.company,
+            location: '',
+            workplaceType: 'unknown',
+            url: campaign.jobUrl ?? '',
+            postedText: '',
+            postedAt: campaign.appliedAt ?? null,
+            status: 'applied',
+            campaignId: campaign.id,
+            firstSeenAt: at,
+            lastSeenAt: at,
+          } as import('../types.js').Job);
+        }
+      }
       return campaign;
     });
   }
@@ -446,6 +467,32 @@ export class Store {
       };
       doc.jobs.push(job);
       return { job, created: true };
+    });
+  }
+
+  addCampaignForJob(jobId: string, input?: { company?: string; roleTitle?: string; appliedAt?: string }): Campaign | null {
+    const job = this.getJob(jobId);
+    const existingCampaign = this.raw().campaigns.find((c) => c.id === job.campaignId);
+    if (existingCampaign) return existingCampaign;
+    const company = input?.company ?? job.company ?? 'Unknown';
+    const roleTitle = input?.roleTitle ?? job.title ?? 'Unknown';
+    const appliedAt = input?.appliedAt ?? job.postedAt ?? null;
+    const campaign: Campaign = {
+      id: `cmp_${randomUUID()}`,
+      company,
+      roleTitle,
+      jobDescription: '',
+      status: appliedAt ? 'active' : 'active',
+      createdAt: this.clock().toISOString(),
+      jobUrl: job.url,
+      appliedAt: appliedAt ?? undefined,
+      companyId: '',
+    };
+    return this.update((doc) => {
+      doc.campaigns.push(campaign);
+      const existingJob = doc.jobs.find((j) => j.id === jobId);
+      if (existingJob) existingJob.campaignId = campaign.id;
+      return campaign;
     });
   }
 

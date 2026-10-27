@@ -39,6 +39,8 @@ export interface JobPayload {
   mediaKey: string | null;
   /** The campaign linked to this posting when one exists, so the row can open it. */
   campaignId: string | null;
+  /** Job fit score (0-100) computed from profile match, shown in the table header. */
+  fit: number | null;
   /** Outreach at this job's company, summed across every campaign there (joined by company name). */
   contacted: number;
   accepted: number;
