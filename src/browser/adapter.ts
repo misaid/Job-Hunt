@@ -11,6 +11,7 @@ import { looksLikeNoResultsPage, looksLikeSearchPage, parseJobDetailHtml, parseJ
 import { selectRecentJobs } from '../domain/jobs.js';
 import { isCompanyPageUrl, parseCompanyIdFromHtml, parseSoleCompanySlugFromSearchHtml } from '../domain/company.js';
 import { AppError } from '../errors.js';
+import { assertSendableText } from '../domain/validation.js';
 
 const PAGE_SIZE = 10;
 
@@ -261,6 +262,7 @@ export class PlaywrightBrowser implements Browser {
   }
 
   async sendInvite(slug: string, note?: string): Promise<InviteOutcome> {
+    if (note !== undefined && note.trim().length > 0) assertSendableText(note, 'connection note');
     await this.navigate(LINKEDIN.profile(slug), 'invite-precheck');
     const html = await this.session.page.content();
     const { relationship } = parseProfileHtml(html, slug);
@@ -370,6 +372,7 @@ export class PlaywrightBrowser implements Browser {
   }
 
   async sendMessage(slug: string, text: string, recipientName: string): Promise<MessageOutcome> {
+    assertSendableText(text, 'message');
     await this.navigate(LINKEDIN.profile(slug), 'message-precheck');
     // Bind the send to the profile we asked for. Without this, a redirect or a
     // slow navigation can leave us typing into whoever is on screen.

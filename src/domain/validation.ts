@@ -46,8 +46,41 @@ export function assertNoUnresolvedPlaceholders(text: string, kind: 'message' | '
   );
 }
 
+const FORBIDDEN_CHARACTERS = new Set(['[', ']', '<', '>', '{', '}']);
+
+/**
+ * Distinct characters in `text` that must never be sent, in order of first
+ * appearance. Text is NFKC-normalized first so fullwidth look-alikes such as
+ * "［" are caught as the ASCII bracket they stand in for.
+ */
+export function forbiddenCharactersIn(text: string): string[] {
+  const found: string[] = [];
+  for (const ch of text.normalize('NFKC')) {
+    if (FORBIDDEN_CHARACTERS.has(ch) && !found.includes(ch)) found.push(ch);
+  }
+  return found;
+}
+
+export function assertNoForbiddenCharacters(text: string, kind: 'message' | 'connection note'): void {
+  const characters = forbiddenCharactersIn(text);
+  if (characters.length === 0) return;
+  throw new AppError(
+    'FORBIDDEN_CHARACTERS',
+    `the ${kind} contains characters that are never sent: ${characters.join(' ')}`,
+    `Remove ${characters.join(' ')} from the ${kind} and reword it. Nothing was sent.`,
+    { characters },
+  );
+}
+
+/** Forbidden characters first, then unresolved placeholders. */
+export function assertSendableText(text: string, kind: 'message' | 'connection note'): void {
+  assertNoForbiddenCharacters(text, kind);
+  assertNoUnresolvedPlaceholders(text, kind);
+}
+
 export function assertNoteValid(note: string | undefined, settings: Settings): void {
   if (note === undefined || note.trim().length === 0) return;
+  assertNoForbiddenCharacters(note, 'connection note');
   assertNoUnresolvedPlaceholders(note, 'connection note');
   const count = charCount(note);
   if (count > settings.noteMaxChars) {
@@ -72,6 +105,7 @@ export function assertMessageValid(input: MessageValidationInput): void {
   if (normalizeMessage(text).length === 0) {
     throw new AppError('INVALID_INPUT', 'message is empty', 'Draft a message before preparing it.');
   }
+  assertNoForbiddenCharacters(text, 'message');
   assertNoUnresolvedPlaceholders(text, 'message');
   const count = charCount(text);
   if (count > settings.messageMaxChars) {

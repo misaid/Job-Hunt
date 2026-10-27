@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SETTINGS } from '../../src/config.js';
-import { assertMessageValid, assertNoteValid, normalizeMessage } from '../../src/domain/validation.js';
+import { assertMessageValid, assertNoteValid, assertNoUnresolvedPlaceholders, normalizeMessage } from '../../src/domain/validation.js';
 
 const settings = DEFAULT_SETTINGS;
 
@@ -29,7 +29,8 @@ describe('assertNoteValid', () => {
   });
 
   it('refuses a note that still carries a template token', () => {
-    expect(() => assertNoteValid('Hi [name], would love to connect.', settings))
+    // Brackets are now rejected earlier as forbidden characters; the placeholder lock still holds on its own.
+    expect(() => assertNoUnresolvedPlaceholders('Hi [name], would love to connect.', 'connection note'))
       .toThrowError(/unfilled placeholder/);
   });
 });
@@ -65,7 +66,7 @@ describe('assertMessageValid', () => {
       'Hi {name}, is {company} hiring?',
     ]) {
       try {
-        assertMessageValid({ text, personId: 'per_1', settings, priorMessages: [] });
+        assertNoUnresolvedPlaceholders(text, 'message');
         throw new Error('expected a throw');
       } catch (err) {
         expect((err as { code?: string }).code).toBe('UNRESOLVED_PLACEHOLDER');
@@ -76,7 +77,7 @@ describe('assertMessageValid', () => {
 
   it('names every placeholder it found so the draft can be fixed', () => {
     try {
-      assertMessageValid({ text: 'Hi [name], is [role] open at [company]?', personId: 'per_1', settings, priorMessages: [] });
+      assertNoUnresolvedPlaceholders('Hi [name], is [role] open at [company]?', 'message');
       throw new Error('expected a throw');
     } catch (err) {
       expect((err as Error).message).toContain('[name]');
@@ -85,10 +86,8 @@ describe('assertMessageValid', () => {
     }
   });
 
-  it('does not trip on brackets used as ordinary prose', () => {
-    expect(() => assertMessageValid({
-      text: 'Hi Dana, I saw the [Edmonton] posting and had a question about the team.',
-      personId: 'per_1', settings, priorMessages: [],
-    })).not.toThrow();
+  it('does not trip the placeholder lock on brackets used as ordinary prose', () => {
+    expect(() => assertNoUnresolvedPlaceholders('Hi Dana, I saw the [Edmonton] posting and had a question about the team.', 'message'))
+      .not.toThrow();
   });
 });
