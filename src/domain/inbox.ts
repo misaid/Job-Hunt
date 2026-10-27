@@ -12,17 +12,27 @@ export interface InboxDetection {
 
 const fold = (value: string): string => value.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
 
-/** "Yousuf J." -> { first: "yousuf", initial: "j" }; a one-word name has no initial. */
-function displayName(name: string): { first: string; initial: string | null } {
-  const parts = fold(name).replace(/\./g, '').split(/\s+/).filter(Boolean);
-  return { first: parts[0] ?? '', initial: parts.length > 1 ? (parts[parts.length - 1]?.[0] ?? null) : null };
+/**
+ * LinkedIn lists a name as the person set it: "Yousuf J." (an initial), "Dana Reed" (a full name) or "Dana".
+ * `last` is the whole last name when one was shown, and `initial` is its first letter.
+ */
+function displayName(name: string): { first: string; last: string | null; initial: string | null } {
+  const parts = fold(name).split(/\s+/).filter(Boolean);
+  const first = (parts[0] ?? '').replace(/\./g, '');
+  const lastRaw = parts.length > 1 ? (parts[parts.length - 1] as string) : null;
+  if (lastRaw === null) return { first, last: null, initial: null };
+  const bare = lastRaw.replace(/\./g, '');
+  const isInitial = lastRaw.endsWith('.') || bare.length <= 1;
+  return { first, last: isInitial ? null : bare, initial: bare[0] ?? null };
 }
 
-function matches(display: { first: string; initial: string | null }, person: Person): boolean {
+function matches(display: { first: string; last: string | null; initial: string | null }, person: Person): boolean {
   const parts = fold(person.name).replace(/\./g, '').split(/\s+/).filter(Boolean);
   if (parts[0] !== display.first) return false;
   if (display.initial === null) return true;
-  return (parts.length > 1 ? parts[parts.length - 1]?.[0] : undefined) === display.initial;
+  const last = parts.length > 1 ? parts[parts.length - 1] : undefined;
+  if (last === undefined) return false;
+  return display.last === null ? last[0] === display.initial : last === display.last;
 }
 
 /**
