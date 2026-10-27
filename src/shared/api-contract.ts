@@ -1,4 +1,4 @@
-import type { FunnelStep, RatePoint, PacingRow, ScoreHistogram, RungsPayload, CampaignRollup, RateGroup, RateTotals, GroupBy, DurationHistogram } from './analytics-contract.js';
+import type { SendHeatmap, PipelineRow, AttentionRow, FunnelStep, RatePoint, PacingRow, ScoreHistogram, RungsPayload, CampaignRollup, RateGroup, RateTotals, GroupBy, DurationHistogram } from './analytics-contract.js';
 import type { InteractionType, ScoreBreakdown, Settings, TargetStatus, VariantStage } from '../types.js';
 
 export interface SummaryPayload {
@@ -139,6 +139,11 @@ export interface PerfPayload {
   pacing: { rows: PacingRow[] };
   timeToAccept: DurationHistogram;
   timeToReply: DurationHistogram;
+  heatmap: SendHeatmap;
+  pipeline: PipelineRow[];
+  /** Best-replying campaigns, at most five. */
+  leaderboard: CampaignRow[];
+  attention: AttentionRow[];
 }
 
 export interface VariantPayload {

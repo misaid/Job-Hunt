@@ -317,3 +317,14 @@ describe('campaignPayload jobs', () => {
   });
 });
 
+describe('perfPayload insights', () => {
+  it('carries the heatmap, pipeline, leaderboard and attention panels, empty on a fresh store', () => {
+    const payload = perfPayload(defaultState(), 'company', NOW);
+    expect(payload.heatmap.rows).toHaveLength(7);
+    expect(payload.pipeline.map((row) => row.count)).toEqual([0, 0, 0, 0]);
+    expect(payload.leaderboard).toEqual([]);
+    expect(payload.attention.map((row) => row.rung)).toEqual(['replied_awaiting', 'accepted_not_messaged', 'drafted_unsent', 'followups_due']);
+    expect(JSON.stringify(payload)).not.toContain('NaN');
+  });
+});
+
