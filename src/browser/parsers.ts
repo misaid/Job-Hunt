@@ -487,3 +487,47 @@ function htmlFragmentToLines(fragment: string): string {
     .filter((line) => line !== '')
     .join('\n');
 }
+
+/** One conversation in the Messaging dock's list, read without opening it. */
+export interface InboxRow {
+  /** As LinkedIn shows it, e.g. "Yousuf J." (first name and last initial) or a comma list for a group. */
+  name: string;
+  /** The latest message with the sender prefix removed. */
+  snippet: string;
+  /** Who sent the latest message; `unknown` when the snippet has no "Name:" prefix (deleted, system, sponsored). */
+  direction: 'in' | 'out' | 'unknown';
+  /** The label LinkedIn shows: a date like "Oct 20" or a clock time for today. */
+  dateLabel: string;
+  group: boolean;
+}
+
+const INBOX_CARD = /<div[^>]*\bclass="[^"]*\bmsg-conversation-card\b(?!_)[^"]*"[^>]*>/gi;
+const INBOX_NAME = /<h3[^>]*\bmsg-conversation-card__participant-names\b[^>]*>([\s\S]*?)<\/h3>/i;
+const INBOX_TIME = /<time[^>]*>([\s\S]*?)<\/time>/i;
+const INBOX_SNIPPET = /<p[^>]*\bmsg-overlay-list-bubble__message-snippet[^>]*>([\s\S]*?)<\/p>/i;
+
+/**
+ * Parse the conversation list from the Messaging dock. Nothing here opens a thread, so reading it does
+ * not mark anything as read. A card without a name or snippet is skipped.
+ */
+export function parseInboxListHtml(html: string): InboxRow[] {
+  const starts = [...html.matchAll(INBOX_CARD)].map((match) => match.index ?? 0);
+  const rows: InboxRow[] = [];
+  starts.forEach((start, index) => {
+    const chunk = html.slice(start, starts[index + 1] ?? html.length);
+    const name = htmlFragmentToText(INBOX_NAME.exec(chunk)?.[1] ?? '');
+    const raw = htmlFragmentToText(INBOX_SNIPPET.exec(chunk)?.[1] ?? '');
+    if (name === '' || raw === '') return;
+    const dateLabel = htmlFragmentToText(INBOX_TIME.exec(chunk)?.[1] ?? '');
+    // LinkedIn marks a group's avatar with a multiple-participants class and lists names with commas; either is enough.
+    const group = /\bmsg-facepile-grid__img--multiple-participants\b/.test(chunk) || name.includes(',');
+    const prefixed = /^([^:]{1,60}):\s+([\s\S]+)$/.exec(raw);
+    if (prefixed === null) {
+      rows.push({ name, snippet: raw, direction: 'unknown', dateLabel, group });
+      return;
+    }
+    const direction = prefixed[1]?.trim().toLowerCase() === 'you' ? 'out' : 'in';
+    rows.push({ name, snippet: (prefixed[2] ?? '').trim(), direction, dateLabel, group });
+  });
+  return rows;
+}
