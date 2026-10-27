@@ -15,7 +15,8 @@
     "login": "tsx src/login.ts",
     "mcp": "tsx src/index.ts",
     "smoke": "tsx scripts/smoke.ts",
-    "dashboard": "tsx src/dashboard/main.ts"
+    "dashboard": "tsx src/dashboard/main.ts",
+    "gen:tokens": "tsx scripts/gen-tokens.ts"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.3",
