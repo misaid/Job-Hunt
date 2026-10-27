@@ -93,6 +93,26 @@ describe('checkReplies', () => {
     expect(deps.store.raw().interactions).toHaveLength(before);
   });
 
+  it('saves the whole thread for that one person so the dashboard can show it', async () => {
+    const { campaign, person } = seed({ connected: true });
+    const other = seed({ connected: true, slug: 'bo' });
+    deps.store.appendInteraction({ type: 'message_sent', personId: person.id, campaignId: campaign.id });
+    await checkReplies(deps, { personId: person.id });
+    expect(deps.store.getPerson(person.id).thread).toEqual({
+      readAt: '2026-10-19T12:00:00.000Z',
+      messages: [{ direction: 'out', text: 'Hi Dana' }, { direction: 'in', text: 'Interested — tell me more' }],
+    });
+    expect(deps.store.getPerson(other.person.id).thread).toBeUndefined();
+  });
+
+  it('saves nothing when the thread could not be read', async () => {
+    const { campaign, person } = seed({ connected: true });
+    deps.store.appendInteraction({ type: 'message_sent', personId: person.id, campaignId: campaign.id });
+    (deps.browser as unknown as { readThread: () => Promise<unknown> }).readThread = async () => { throw new AppError('SELECTOR_FAILED', 'unreadable', 'x'); };
+    await checkReplies(deps, { personId: person.id });
+    expect(deps.store.getPerson(person.id).thread).toBeUndefined();
+  });
+
   it('opens only the requested thread even when other connected people were messaged', async () => {
     const first = seed({ connected: true });
     const second = seed({ connected: true, slug: 'bo' });

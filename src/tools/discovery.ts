@@ -127,7 +127,8 @@ export const checkRepliesSchema = z.object({
 
 /**
  * Reads exactly one conversation. Opening a thread marks it read on LinkedIn, so this is never a scan:
- * the person is required, and nothing else's thread is touched. Read-only; it never records a reply.
+ * the person is required, and nothing else's thread is touched. It never changes anything on LinkedIn and never
+ * records a reply; it saves the conversation it read onto that person so the dashboard can show it.
  */
 export async function checkReplies(deps: Deps, input: { personId: string; campaignId?: string }) {
   if (typeof input.personId !== 'string' || input.personId.trim() === '') {
@@ -149,6 +150,8 @@ export async function checkReplies(deps: Deps, input: { personId: string; campai
   const failed: Array<{ personId: string; code: string; message: string }> = [];
   try {
     const messages = await deps.browser.readThread(person.profileSlug, person.name);
+    // Keep what was read, for this person only, so the dashboard can show the whole conversation.
+    deps.store.saveThread(person.id, messages);
     const lastOut = messages.map((message) => message.direction).lastIndexOf('out');
     const newReplies = (lastOut === -1 ? messages : messages.slice(lastOut + 1))
       .filter((message) => message.direction === 'in');
@@ -328,7 +331,7 @@ export function registerDiscoveryTools(server: McpServer, deps: Deps): void {
     personId: z.string(), campaignId: z.string().optional(),
   }), getOutreachContext);
   registerTool(server, deps, 'check_inbox', 'Look at the LinkedIn Messaging list (the Focused inbox only) for new replies from connected people you track (messaged, or a campaign target). Read-only and does NOT open any conversation, so nothing is marked as read. Returns who replied and the latest snippet only; conversations that do not match a tracked person are discarded. Follow up with check_replies for ONE person when the user wants to read and answer.', z.object({}), checkInbox);
-  registerTool(server, deps, 'check_replies', 'Open ONE connected person\'s conversation and return the inbound messages since your last message. Read-only. personId is required: opening a thread marks it as read on LinkedIn, so there is deliberately no bulk mode. Only call this for a person the user wants to answer now.', checkRepliesSchema, checkReplies);
+  registerTool(server, deps, 'check_replies', 'Open ONE connected person\'s conversation and return the inbound messages since your last message. Never changes anything on LinkedIn; saves the thread it read on that person so the dashboard shows the whole conversation. personId is required: opening a thread marks it as read on LinkedIn, so there is deliberately no bulk mode. Only call this for a person the user wants to answer now.', checkRepliesSchema, checkReplies);
   registerTool(server, deps, 'set_person_note', 'Store a personalization hook about a person.', z.object({
     personId: z.string(), note: z.string(),
   }), setPersonNote);

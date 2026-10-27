@@ -391,3 +391,25 @@ describe('campaignPayload jobs at the same company under separate campaigns', ()
   });
 });
 
+describe('personDetailPayload thread and sentiment', () => {
+  const base = state({ people: [person] });
+
+  it('has no thread until one has been read', () => {
+    expect(personDetailPayload(base, 'per_1')?.thread).toBeNull();
+  });
+
+  it('carries the saved thread and when it was read', () => {
+    const withThread = state({ people: [{ ...person, thread: { readAt: '2026-10-20T11:00:00.000Z', messages: [{ direction: 'in' as const, text: 'Hello', atText: '1:47 PM' }] } }] });
+    expect(personDetailPayload(withThread, 'per_1')?.thread).toEqual({ readAt: '2026-10-20T11:00:00.000Z', messages: [{ direction: 'in', text: 'Hello', atText: '1:47 PM' }] });
+  });
+
+  it('reports the sentiment recorded with a reply', () => {
+    const withReply = state({
+      people: [person],
+      interactions: [{ id: 'i1', type: 'reply_logged', personId: 'per_1', text: 'summary', sentiment: 'positive', at: '2026-10-20T11:00:00.000Z', outcome: 'ok' }],
+    });
+    expect(personDetailPayload(withReply, 'per_1')?.interactions[0]?.sentiment).toBe('positive');
+    expect(personDetailPayload(state({ people: [person], interactions: [{ id: 'i2', type: 'note', personId: 'per_1', at: '2026-10-20T11:00:00.000Z', outcome: 'ok' }] }), 'per_1')?.interactions[0]?.sentiment).toBeNull();
+  });
+});
+
