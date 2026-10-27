@@ -470,7 +470,13 @@ export class Store {
     });
   }
 
-  addCampaignForJob(jobId: string, input?: { company?: string; roleTitle?: string; appliedAt?: string }): Campaign | null {
+  /**
+   * The lean counterpart to a full campaign scrape: a job applied to directly
+   * rarely has a description to fetch, so this skips that and only carries
+   * over company, title, and the applied date. Idempotent: calling it again
+   * for the same job returns the campaign it already made.
+   */
+  addCampaignForJob(jobId: string, input?: { company?: string; roleTitle?: string; appliedAt?: string }): Campaign {
     const job = this.getJob(jobId);
     const existingCampaign = this.raw().campaigns.find((c) => c.id === job.campaignId);
     if (existingCampaign) return existingCampaign;
@@ -482,7 +488,7 @@ export class Store {
       company,
       roleTitle,
       jobDescription: '',
-      status: appliedAt ? 'active' : 'active',
+      status: 'active',
       createdAt: this.clock().toISOString(),
       jobUrl: job.url,
       appliedAt: appliedAt ?? undefined,
@@ -493,6 +499,40 @@ export class Store {
       const existingJob = doc.jobs.find((j) => j.id === jobId);
       if (existingJob) existingJob.campaignId = campaign.id;
       return campaign;
+    });
+  }
+
+  /**
+   * Registers a job applied to outside search_jobs — e.g. directly on a
+   * company site — with no campaign yet. Each call creates a new record;
+   * there is no natural key to dedupe on, unlike upsertJob's postingId.
+   */
+  addAppliedJob(input: {
+    company: string; title: string; location?: string; workplaceType?: WorkplaceType; url?: string; postedAt?: string; note?: string;
+  }): Job {
+    const company = input.company.trim();
+    const title = input.title.trim();
+    if (!company) throw new AppError('INVALID_INPUT', 'company is required', 'Pass the company name.');
+    if (!title) throw new AppError('INVALID_INPUT', 'title is required', 'Pass the role title you applied for.');
+    return this.update((doc) => {
+      const at = this.clock().toISOString();
+      const job: Job = {
+        id: `job_${randomUUID()}`,
+        postingId: `applied:${randomUUID()}`,
+        title,
+        company,
+        location: input.location ?? '',
+        workplaceType: input.workplaceType ?? 'unknown',
+        url: input.url ?? '',
+        postedText: '',
+        postedAt: input.postedAt ?? at,
+        status: 'applied',
+        firstSeenAt: at,
+        lastSeenAt: at,
+        ...(input.note !== undefined ? { notes: input.note } : {}),
+      };
+      doc.jobs.push(job);
+      return job;
     });
   }
 

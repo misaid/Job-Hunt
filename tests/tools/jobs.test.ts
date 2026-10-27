@@ -6,7 +6,7 @@ import { StateFile } from '../../src/store/state.js';
 import { Store } from '../../src/store/repository.js';
 import type { Deps } from '../../src/deps.js';
 import type { RawJob } from '../../src/types.js';
-import { addJobForCampaign, listJobs, searchJobs, setJobStatus } from '../../src/tools/jobs.js';
+import { addAppliedJob, addCampaignForJob, addJobForCampaign, listJobs, searchJobs, setJobStatus } from '../../src/tools/jobs.js';
 
 let dir: string;
 let deps: Deps;
@@ -78,10 +78,12 @@ describe('list_jobs and set_job_status', () => {
 describe('add_job_for_campaign', () => {
   it('creates a job for a campaign applied to directly, then tracks it like any other', async () => {
     const campaign = deps.store.createCampaign({ company: 'Michetti', roleTitle: 'Junior Developer', jobDescription: 'x', appliedAt: '2026-10-21' });
+    // createCampaign with appliedAt already backed itself with a job, so this
+    // call is the idempotent no-op path, not the creating one.
     const created = await addJobForCampaign(deps, { campaignId: campaign.id });
     expect(created.job.campaignId).toBe(campaign.id);
     expect(created.job.status).toBe('applied');
-    expect(created.created).toBe(true);
+    expect(created.created).toBe(false);
 
     const onsite = await setJobStatus(deps, { jobId: created.job.id, status: 'onsite' });
     expect(onsite.status).toBe('onsite');
@@ -90,5 +92,41 @@ describe('add_job_for_campaign', () => {
 
   it('reports an unknown campaign id', async () => {
     await expect(addJobForCampaign(deps, { campaignId: 'cmp_missing' })).rejects.toThrow(/No campaign/);
+  });
+});
+
+describe('add_applied_job', () => {
+  it('records a job applied to outside search_jobs, with no campaign yet', async () => {
+    const job = await addAppliedJob(deps, { company: 'Michetti', title: 'Junior Developer' });
+    expect(job.status).toBe('applied');
+    expect(job.campaignId).toBeUndefined();
+    expect(await listJobs(deps, { company: 'Michetti' })).toHaveLength(1);
+  });
+
+  it('rejects a blank company', async () => {
+    await expect(addAppliedJob(deps, { company: ' ', title: 'Junior Developer' })).rejects.toThrow(/company is required/);
+  });
+});
+
+describe('add_campaign_for_job', () => {
+  it('creates and links a campaign for a job with none, reporting existing: false', async () => {
+    const job = await addAppliedJob(deps, { company: 'Michetti', title: 'Junior Developer', postedAt: '2026-10-21T00:00:00.000Z' });
+    const result = await addCampaignForJob(deps, { jobId: job.id });
+    expect(result.existing).toBe(false);
+    expect(result.campaign.company).toBe('Michetti');
+    expect(result.campaign.appliedAt).toBe('2026-10-21T00:00:00.000Z');
+    expect(result.job.campaignId).toBe(result.campaign.id);
+  });
+
+  it('is idempotent, reporting existing: true on the second call', async () => {
+    const job = await addAppliedJob(deps, { company: 'Michetti', title: 'Junior Developer' });
+    const first = await addCampaignForJob(deps, { jobId: job.id });
+    const second = await addCampaignForJob(deps, { jobId: job.id });
+    expect(second.existing).toBe(true);
+    expect(second.campaign.id).toBe(first.campaign.id);
+  });
+
+  it('reports an unknown job id', async () => {
+    await expect(addCampaignForJob(deps, { jobId: 'job_missing' })).rejects.toThrow(/No job/);
   });
 });

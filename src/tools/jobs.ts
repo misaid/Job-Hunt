@@ -103,6 +103,22 @@ export async function addJobForCampaign(deps: Deps, input: {
   return deps.store.addJobForCampaign(campaignId, rest);
 }
 
+export async function addAppliedJob(deps: Deps, input: {
+  company: string; title: string; location?: string; workplaceType?: (typeof WORKPLACE_TYPES)[number]; url?: string; postedAt?: string; note?: string;
+}) {
+  return deps.store.addAppliedJob(input);
+}
+
+export async function addCampaignForJob(deps: Deps, input: {
+  jobId: string; company?: string; roleTitle?: string; appliedAt?: string;
+}) {
+  const before = deps.store.getJob(input.jobId);
+  const existing = before.campaignId !== undefined;
+  const { jobId, ...rest } = input;
+  const campaign = deps.store.addCampaignForJob(jobId, rest);
+  return { campaign, job: deps.store.getJob(jobId), existing };
+}
+
 export function registerJobTools(server: McpServer, deps: Deps): void {
   registerTool(server, deps, 'search_jobs', 'Search LinkedIn job postings by role and location. Results are ordered most recent first and fully-remote postings are hidden. Read-only on LinkedIn.', z.object({
     keywords: z.string(), location: z.string(), limit: z.number().int().min(1).max(100).optional(),
@@ -119,6 +135,14 @@ export function registerJobTools(server: McpServer, deps: Deps): void {
     campaignId: z.string(), title: z.string().optional(), location: z.string().optional(),
     workplaceType: z.enum(WORKPLACE_TYPES).optional(), url: z.string().optional(), postedAt: z.string().optional(),
   }), addJobForCampaign);
+  registerTool(server, deps, 'add_applied_job', 'Record a job you already applied to outside search_jobs — e.g. applied directly on a company\'s own site — as a stored job with status "applied", so it shows up in list_jobs, the Applied tab, and set_job_status like any discovered posting. It has no campaign yet; follow up with add_campaign_for_job or create_campaign_from_job to track outreach against it. Each call creates a new job record — there\'s no posting id to dedupe on, so don\'t call it twice for the same application.', z.object({
+    company: z.string(), title: z.string(), location: z.string().optional(),
+    workplaceType: z.enum(WORKPLACE_TYPES).optional(), url: z.string().optional(), postedAt: z.string().optional(),
+    note: z.string().optional(),
+  }), addAppliedJob);
+  registerTool(server, deps, 'add_campaign_for_job', 'Create a campaign for a stored job that has none and link the two — the lean counterpart to create_campaign_from_job for a job with no description to fetch, such as one from add_applied_job. Unlike create_campaign_from_job, it never fetches the posting; company, roleTitle, and appliedAt default from the job and can be overridden. Calling it again for the same job returns the existing campaign unchanged.', z.object({
+    jobId: z.string(), company: z.string().optional(), roleTitle: z.string().optional(), appliedAt: z.string().optional(),
+  }), addCampaignForJob);
   registerTool(server, deps, 'create_campaign_from_job', 'Create a campaign from a stored job and link the two. Fetches the posting description unless jobDescription is passed. Nothing is sent.', z.object({
     jobId: z.string(), fetchDescription: z.boolean().optional(), jobDescription: z.string().optional(),
   }), createCampaignFromJob);
