@@ -539,8 +539,24 @@ export class Store {
   setJobStatus(id: string, status: JobStatus, note?: string): Job {
     return this.update(() => {
       const job = this.getJob(id);
+      if (status === 'skipped') {
+        // Clearing remembers where the job was so Restore can put it back; clearing twice keeps the first stage.
+        if (job.status !== 'skipped') job.previousStatus = job.status;
+      } else {
+        delete job.previousStatus;
+      }
       job.status = status;
       if (note !== undefined) job.notes = note;
+      return job;
+    });
+  }
+
+  /** Undo a clear: back to the stage the job was cleared from, or applied when none was recorded. */
+  restoreJob(id: string): Job {
+    return this.update(() => {
+      const job = this.getJob(id);
+      job.status = job.previousStatus ?? 'applied';
+      delete job.previousStatus;
       return job;
     });
   }
