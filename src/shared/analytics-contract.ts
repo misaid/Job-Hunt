@@ -132,4 +132,5 @@ export interface CampaignRollup {
   accepted: number;
   replied: number;
   topScore: number | null;
+  createdAt: string;
 }

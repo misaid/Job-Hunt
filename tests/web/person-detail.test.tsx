@@ -10,6 +10,7 @@ const payload: PersonDetailPayload = {
     id: 'per_1', name: 'Dana Reed', headline: 'Staff Engineer', company: 'Acme', profileSlug: 'dana-reed',
     profileUrl: 'https://www.linkedin.com/in/dana-reed', degree: 2, relationship: 'connected',
     location: null, score: 61, status: 'connected', campaignId: 'cmp_1', campaignRole: 'Staff Engineer', campaignCompany: 'Acme', mediaKey: null,
+    discoveredAt: '2026-09-01T00:00:00.000Z',
   },
   scoreBreakdown: { functionRelevance: 40, persona: 15, personaKind: 'peer', degreeBonus: 6, mutualBonus: 0, unknownTitlePenalty: 0, total: 61 },
   notes: 'Met at a conference in May.',

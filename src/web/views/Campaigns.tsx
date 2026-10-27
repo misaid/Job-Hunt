@@ -42,6 +42,7 @@ function countBy<T>(items: T[], pick: (item: T) => string): Map<string, number> 
 /** One row per campaign, with the rollup the old table carried — filterable by status. */
 export default function Campaigns({ payload, onOpen }: CampaignsProps) {
   const [search, setSearch] = useState('');
+  const [sort, setSort] = useState<'time' | 'alpha' | null>(null);
   const [statusActive, toggleStatus, clearStatus] = useToggle();
 
   const statusCounts = useMemo(() => countBy(payload.campaigns, (campaign) => campaign.status), [payload.campaigns]);
@@ -54,6 +55,13 @@ export default function Campaigns({ payload, onOpen }: CampaignsProps) {
       return [campaign.company, campaign.roleTitle].some((field) => field.toLowerCase().includes(needle));
     });
   }, [payload.campaigns, search, statusActive]);
+
+  const sorted = useMemo(() => {
+    const arr = [...filtered];
+    if (sort === 'time') arr.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.company.localeCompare(b.company));
+    if (sort === 'alpha') arr.sort((a, b) => a.company.localeCompare(b.company) || a.roleTitle.localeCompare(b.roleTitle));
+    return arr;
+  }, [filtered, sort]);
 
   if (payload.campaigns.length === 0) {
     return (
@@ -103,7 +111,7 @@ export default function Campaigns({ payload, onOpen }: CampaignsProps) {
         <Table className="dense text-xs">
           <TableHeader>
             <TableRow>
-              <TableHead className="h-8 px-2 text-xs">company</TableHead>
+              <TableHead className="h-8 px-2 text-xs cursor-pointer" onClick={() => setSort(s => s === 'alpha' ? 'time' : 'alpha')}>company{sort === 'alpha' ? ' ▲' : ''}</TableHead>
               <TableHead className="h-8 px-2 text-xs">role</TableHead>
               <TableHead className="h-8 px-2 text-xs">status</TableHead>
               <TableHead className="h-8 px-2 text-right text-xs">targets</TableHead>
@@ -115,7 +123,7 @@ export default function Campaigns({ payload, onOpen }: CampaignsProps) {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {filtered.map((campaign) => (
+            {sorted.map((campaign) => (
               <TableRow
                 key={campaign.campaignId}
                 data-campaign={campaign.campaignId}
