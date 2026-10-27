@@ -5,6 +5,7 @@ import { registerTool } from '../mcp/register.js';
 import { AppError } from '../errors.js';
 import { rankPerson } from '../domain/ranking.js';
 import { awaitDelay, evaluatePacing } from '../domain/pacing.js';
+import { followUpStatus } from '../domain/followup.js';
 import type { Campaign, RawPerson } from '../types.js';
 
 async function resolveCompanyId(deps: Deps, campaign: Campaign | undefined, input: { company: string; companyUrl?: string }): Promise<string> {
@@ -118,6 +119,54 @@ export async function checkAcceptedConnections(deps: Deps, input: { campaignId?:
   return { newlyConnected, stillPending };
 }
 
+export async function checkReplies(deps: Deps, input: { campaignId?: string; personId?: string; limit?: number }) {
+  const limit = Math.min(Math.max(input.limit ?? 10, 1), 50);
+  const people = (input.personId ? [deps.store.getPerson(input.personId)] : deps.store.listPeople())
+    .filter((person) => person.relationship === 'connected');
+  const candidates = people
+    .map((person) => {
+      const sends = deps.store.listInteractions({
+        personId: person.id,
+        type: 'message_sent',
+        ...(input.campaignId ? { campaignId: input.campaignId } : {}),
+      }).filter((interaction) => interaction.outcome === 'ok')
+        .sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
+      const last = sends.at(-1);
+      return last === undefined ? undefined : { person, last, campaignId: input.campaignId ?? last.campaignId };
+    })
+    .filter((entry): entry is NonNullable<typeof entry> => entry !== undefined)
+    .sort((a, b) => (a.last.at < b.last.at ? 1 : a.last.at > b.last.at ? -1 : 0))
+    .slice(0, limit);
+
+  const threads: Array<Record<string, unknown>> = [];
+  const failed: Array<{ personId: string; code: string; message: string }> = [];
+  for (const [index, candidate] of candidates.entries()) {
+    if (index > 0) await awaitDelay(deps.store.getSettings(), deps.sleep, deps.random);
+    try {
+      const messages = await deps.browser.readThread(candidate.person.profileSlug, candidate.person.name);
+      const lastOut = messages.map((message) => message.direction).lastIndexOf('out');
+      const newReplies = (lastOut === -1 ? messages : messages.slice(lastOut + 1))
+        .filter((message) => message.direction === 'in');
+      threads.push({
+        personId: candidate.person.id,
+        person: candidate.person,
+        campaignId: candidate.campaignId ?? null,
+        lastOutboundAt: candidate.last.at,
+        messages,
+        newReplies,
+        needsReply: newReplies.length > 0,
+      });
+    } catch (err) {
+      failed.push({
+        personId: candidate.person.id,
+        code: err instanceof AppError ? err.code : 'SELECTOR_FAILED',
+        message: err instanceof Error ? err.message : 'the thread could not be read',
+      });
+    }
+  }
+  return { checked: candidates.length, threads, failed };
+}
+
 export async function getOutreachContext(deps: Deps, input: { personId: string; campaignId?: string }) {
   const person = deps.store.getPerson(input.personId);
   const campaign = input.campaignId
@@ -130,6 +179,14 @@ export async function getOutreachContext(deps: Deps, input: { personId: string; 
     person,
     campaign: campaign ?? null,
     target: target ?? null,
+    profile: deps.store.getProfile(),
+    followUp: followUpStatus({
+      person,
+      ...(campaign ? { campaignId: campaign.id } : {}),
+      interactions: deps.store.listInteractions({ personId: person.id }),
+      settings,
+      now,
+    }),
     priorMessages: deps.store.listInteractions({ personId: person.id, type: ['invite_sent', 'message_sent'] })
       .map((interaction) => ({ type: interaction.type, text: interaction.text, at: interaction.at, variant: interaction.variant })),
     variants: deps.store.listVariants(),
@@ -162,9 +219,12 @@ export function registerDiscoveryTools(server: McpServer, deps: Deps): void {
   registerTool(server, deps, 'check_accepted_connections', 'Refresh pending invitations and report who accepted.', z.object({
     campaignId: z.string().optional(), since: z.string().optional(),
   }), checkAcceptedConnections);
-  registerTool(server, deps, 'get_outreach_context', 'Everything needed to draft: person, campaign JD, prior messages, variants, limits, and pacing.', z.object({
+  registerTool(server, deps, 'get_outreach_context', 'Everything needed to draft: person, campaign JD, profile, follow-up state, prior messages, variants, limits, and pacing.', z.object({
     personId: z.string(), campaignId: z.string().optional(),
   }), getOutreachContext);
+  registerTool(server, deps, 'check_replies', 'Read the conversations of connected people and return inbound messages since your last message. Read-only.', z.object({
+    campaignId: z.string().optional(), personId: z.string().optional(), limit: z.number().int().min(1).max(50).optional(),
+  }), checkReplies);
   registerTool(server, deps, 'set_person_note', 'Store a personalization hook about a person.', z.object({
     personId: z.string(), note: z.string(),
   }), setPersonNote);

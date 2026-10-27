@@ -6,6 +6,7 @@ import { AppError } from '../errors.js';
 import { assertPacing, assertQuietHours, awaitDelay } from '../domain/pacing.js';
 import { assertMessageValid, assertNoteValid } from '../domain/validation.js';
 import { consumeApproval, prepareApproval } from '../domain/approvals.js';
+import { followUpStatus } from '../domain/followup.js';
 import { actionLogPath, appendActionLog } from './log.js';
 import type { Approval, Person } from '../types.js';
 
@@ -99,6 +100,9 @@ export async function prepareConnectionRequest(deps: Deps, input: { personId: st
 
 export async function sendConnectionRequest(deps: Deps, input: { approvalId: string }) {
   const approval = deps.store.getApproval(input.approvalId);
+  if (approval.canceledAt) {
+    throw new AppError('APPROVAL_CANCELED', `Approval ${approval.id} was canceled at ${approval.canceledAt}.`, 'Nothing was sent. Prepare a new approval if you change your mind.', { approvalId: approval.id });
+  }
   if (approval.usedAt) {
     throw new AppError('APPROVAL_USED', `Approval ${approval.id} was already used at ${approval.usedAt}.`, 'Nothing was sent again. Prepare a new approval if you intend another action.', { approvalId: approval.id });
   }
@@ -143,7 +147,7 @@ export async function sendConnectionRequest(deps: Deps, input: { approvalId: str
   return { status: outcome.status, person: deps.store.getPerson(person.id) };
 }
 
-export async function prepareMessage(deps: Deps, input: { personId: string; campaignId?: string; text: string; variantId?: string }) {
+export async function prepareMessage(deps: Deps, input: { personId: string; campaignId?: string; text: string; variantId?: string; stage?: 'follow_up' }) {
   const person = deps.store.getPerson(input.personId);
   if (person.relationship !== 'connected' && deps.store.inviteStateFor(person.id) !== 'accepted') {
     throw new AppError('NOT_CONNECTED', 'this person is not connected as a 1st-degree connection', 'Send a connection request first, then wait for acceptance.');
@@ -168,6 +172,7 @@ export async function prepareMessage(deps: Deps, input: { personId: string; camp
       profileSlug: person.profileSlug,
       text: input.text,
       ...(input.campaignId ? { campaignId: input.campaignId } : {}),
+      ...(input.stage ? { stage: input.stage } : {}),
     },
     preview: `Message ${person.name} (${[...input.text].length} chars):\n\n${input.text}`,
   }, deps.now());
@@ -187,6 +192,9 @@ export async function prepareMessage(deps: Deps, input: { personId: string; camp
 
 export async function sendMessage(deps: Deps, input: { approvalId: string }) {
   const approval = deps.store.getApproval(input.approvalId);
+  if (approval.canceledAt) {
+    throw new AppError('APPROVAL_CANCELED', `Approval ${approval.id} was canceled at ${approval.canceledAt}.`, 'Nothing was sent. Prepare a new approval if you change your mind.', { approvalId: approval.id });
+  }
   if (approval.usedAt) {
     throw new AppError('APPROVAL_USED', `Approval ${approval.id} was already used at ${approval.usedAt}.`, 'Nothing was sent again. Prepare a new approval if you intend another action.', { approvalId: approval.id });
   }
@@ -231,6 +239,7 @@ export async function sendMessage(deps: Deps, input: { approvalId: string }) {
     type: 'message_sent', personId: person.id, approvalId: approval.id, text: approval.payload.text,
     ...(approval.payload.campaignId ? { campaignId: approval.payload.campaignId } : {}),
     ...(prepared?.variant ? { variant: prepared.variant } : {}),
+    ...(approval.payload.stage ? { stage: approval.payload.stage } : {}),
   });
   if (approval.payload.campaignId) deps.store.updateTargetStatus(approval.payload.campaignId, person.id, 'messaged', prepared?.variant);
   appendActionLog(actionLogPath(deps.config), {
@@ -241,17 +250,115 @@ export async function sendMessage(deps: Deps, input: { approvalId: string }) {
   return { status: outcome.status, person: deps.store.getPerson(person.id) };
 }
 
+export type ApprovalStatus = 'pending' | 'expired' | 'used' | 'canceled';
+
+function approvalStatus(approval: Approval, nowIso: string): ApprovalStatus {
+  if (approval.usedAt !== undefined) return 'used';
+  if (approval.canceledAt !== undefined) return 'canceled';
+  return approval.expiresAt <= nowIso ? 'expired' : 'pending';
+}
+
+export async function listApprovals(deps: Deps, input: { status?: ApprovalStatus }) {
+  const nowIso = deps.now().toISOString();
+  const approvals = deps.store.listApprovals()
+    .map((approval) => ({ ...approval, status: approvalStatus(approval, nowIso) }))
+    .filter((approval) => input.status === undefined || approval.status === input.status);
+  return { approvals };
+}
+
+export async function cancelApproval(deps: Deps, input: { approvalId: string }) {
+  return { approval: deps.store.cancelApproval(input.approvalId) };
+}
+
+/**
+ * A follow-up is only a normal message with a due check and a marker. The
+ * approval still controls the send, so a due reminder can never become an
+ * automatic one.
+ */
+export async function prepareFollowUp(deps: Deps, input: { personId: string; campaignId?: string; text: string; variantId?: string }) {
+  const person = deps.store.getPerson(input.personId);
+  const status = followUpStatus({
+    person,
+    ...(input.campaignId ? { campaignId: input.campaignId } : {}),
+    interactions: deps.store.listInteractions({ personId: person.id }),
+    settings: deps.store.getSettings(),
+    now: deps.now(),
+  });
+  if (!status.due) {
+    throw new AppError(
+      'NOT_DUE',
+      `a follow-up is not due for ${person.name} (${status.reason})`,
+      status.dueAt === null
+        ? 'Follow-ups need a connected person and a prior outbound message. Send a first message before following up.'
+        : `The follow-up window opens at ${status.dueAt}. Do not nudge someone who has replied.`,
+      { personId: person.id, reason: status.reason, dueAt: status.dueAt },
+    );
+  }
+  const prepared = await prepareMessage(deps, { ...input, stage: 'follow_up' });
+  return { ...prepared, followUp: { dueAt: status.dueAt, daysSinceLastMessage: status.daysSinceLastMessage } };
+}
+
+const MAX_BATCH = 25;
+
+/**
+ * Prepare many connection requests at once. Each success still has its own
+ * single-use approval; a failure for one person never prevents the rest.
+ */
+export async function prepareConnectionRequests(
+  deps: Deps,
+  input: { requests: Array<{ personId: string; campaignId?: string; note?: string }> },
+) {
+  if (input.requests.length === 0) {
+    throw new AppError('INVALID_INPUT', 'the batch is empty', 'Pass at least one request.');
+  }
+  if (input.requests.length > MAX_BATCH) {
+    throw new AppError('INVALID_INPUT', `a batch is limited to ${MAX_BATCH} requests`, `Split the batch into groups of ${MAX_BATCH} or fewer.`);
+  }
+  const seen = new Set<string>();
+  const prepared: Array<{ personId: string; approvalId: string; preview: string; expiresAt: string }> = [];
+  const failed: Array<{ personId: string; code: string; message: string }> = [];
+  for (const request of input.requests) {
+    if (seen.has(request.personId)) {
+      failed.push({ personId: request.personId, code: 'INVALID_INPUT', message: 'duplicate person in the batch' });
+      continue;
+    }
+    seen.add(request.personId);
+    try {
+      const result = await prepareConnectionRequest(deps, request);
+      prepared.push({ personId: request.personId, approvalId: result.approvalId, preview: result.preview, expiresAt: result.expiresAt });
+    } catch (err) {
+      if (!(err instanceof AppError)) throw err;
+      failed.push({ personId: request.personId, code: err.code, message: err.message });
+    }
+  }
+  return { prepared, failed };
+}
+
 export function registerActionTools(server: McpServer, deps: Deps): void {
   registerTool(server, deps, 'prepare_connection_request', 'Validate and preview a connection request. Nothing is sent.', z.object({
     personId: z.string(), campaignId: z.string().optional(), note: z.string().optional(),
   }), prepareConnectionRequest);
+  registerTool(server, deps, 'prepare_connection_requests', 'Prepare up to 25 connection requests, each with its own approval. Nothing is sent.', z.object({
+    requests: z.array(z.object({
+      personId: z.string(), campaignId: z.string().optional(), note: z.string().optional(),
+    })).min(1).max(25),
+  }), prepareConnectionRequests);
   registerTool(server, deps, 'send_connection_request', 'Send the prepared connection request. Requires its approval id.', z.object({
     approvalId: z.string(),
   }), sendConnectionRequest);
   registerTool(server, deps, 'prepare_message', 'Validate and preview a message. Nothing is sent.', z.object({
     personId: z.string(), campaignId: z.string().optional(), text: z.string(), variantId: z.string().optional(),
   }), prepareMessage);
+  registerTool(server, deps, 'prepare_follow_up', 'Prepare a follow-up for a connected person whose window is due. Nothing is sent.', z.object({
+    personId: z.string(), campaignId: z.string().optional(), text: z.string(), variantId: z.string().optional(),
+  }), prepareFollowUp);
   registerTool(server, deps, 'send_message', 'Send the prepared message. Requires its approval id.', z.object({
     approvalId: z.string(),
   }), sendMessage);
+  registerTool(server, deps, 'list_approvals', 'List prepared approvals by status (pending, expired, used, canceled).', z.object({
+    status: z.enum(['pending', 'expired', 'used', 'canceled']).optional(),
+  }), listApprovals);
+  registerTool(server, deps, 'cancel_approval', 'Cancel a pending approval. A canceled approval can never be sent.', z.object({
+    approvalId: z.string(),
+  }), cancelApproval);
 }
