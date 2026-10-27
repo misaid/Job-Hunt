@@ -8,7 +8,8 @@ import type { Deps } from '../../src/deps.js';
 import {
   cancelApproval, listApprovals, prepareConnectionRequests, prepareFollowUp, sendMessage,
 } from '../../src/tools/actions.js';
-import { checkReplies, checkRepliesSchema } from '../../src/tools/discovery.js';
+import { checkInbox, checkReplies, checkRepliesSchema } from '../../src/tools/discovery.js';
+import type { InboxRow } from '../../src/browser/parsers.js';
 import { getMyProfile, saveMyProfile } from '../../src/tools/profile.js';
 import { AppError } from '../../src/errors.js';
 
@@ -16,11 +17,15 @@ let dir: string;
 let deps: Deps;
 let clock: Date;
 let reads: string[];
+let inboxRows: InboxRow[];
+let inboxReads: number;
 
 beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lmcp-'));
   clock = new Date('2026-10-19T12:00:00Z');
   reads = [];
+  inboxRows = [];
+  inboxReads = 0;
   const store = new Store({ stateFile: new StateFile(path.join(dir, 'state.json')), now: () => clock });
   deps = {
     store,
@@ -32,6 +37,7 @@ beforeEach(() => {
           { direction: 'in', text: 'Interested — tell me more' },
         ];
       },
+      readInboxList: async () => { inboxReads += 1; return inboxRows; },
       sendMessage: async () => ({ status: 'sent' }),
     } as never,
     config: { dataDir: dir } as never,
@@ -119,6 +125,54 @@ describe('checkReplies', () => {
     const result = await checkReplies(deps, { personId: person.id });
     expect(result.threads).toHaveLength(0);
     expect(result.failed).toEqual([expect.objectContaining({ personId: person.id, code: 'SELECTOR_FAILED' })]);
+  });
+});
+
+describe('checkInbox', () => {
+  const row = (name: string, snippet: string, over: Partial<InboxRow> = {}): InboxRow => ({ name, snippet, direction: 'in', dateLabel: 'Oct 20', group: false, ...over });
+
+  it('records a reply for the matching person without opening any thread', async () => {
+    const { campaign, person } = seed({ connected: true });
+    deps.store.appendInteraction({ type: 'message_sent', personId: person.id, campaignId: campaign.id, text: 'Hi Dana' });
+    inboxRows = [row('Dana R.', 'Happy to chat'), row('Stranger S.', 'private words')];
+
+    const result = await checkInbox(deps, {});
+    expect(result.newReplies).toEqual([{ personId: person.id, name: 'Dana Reed', snippet: 'Happy to chat', dateLabel: 'Oct 20' }]);
+    expect(reads).toEqual([]);
+    expect(deps.store.lastInteractionFor(person.id, ['reply_detected'])).toMatchObject({ text: 'Happy to chat', dateLabel: 'Oct 20', campaignId: campaign.id });
+  });
+
+  it('never returns or stores anyone it did not match', async () => {
+    const { campaign, person } = seed({ connected: true });
+    deps.store.appendInteraction({ type: 'message_sent', personId: person.id, campaignId: campaign.id });
+    inboxRows = [row('Dana R.', 'hi'), row('Stranger S.', 'private words'), row('Other O.', 'more private words')];
+    const result = await checkInbox(deps, {});
+    const everything = JSON.stringify([result, deps.store.raw()]);
+    expect(everything).not.toContain('private words');
+    expect(everything).not.toContain('Stranger');
+    expect(result.checked).toBe(3);
+  });
+
+  it('does not record the same reply on a second run', async () => {
+    const { campaign, person } = seed({ connected: true });
+    deps.store.appendInteraction({ type: 'message_sent', personId: person.id, campaignId: campaign.id });
+    inboxRows = [row('Dana R.', 'Happy to chat')];
+    await checkInbox(deps, {});
+    const second = await checkInbox(deps, {});
+    expect(second.newReplies).toEqual([]);
+    expect(deps.store.raw().interactions.filter((i) => i.type === 'reply_detected')).toHaveLength(1);
+  });
+
+  it('reports ambiguous names without recording anything', async () => {
+    const first = seed({ connected: true });
+    deps.store.appendInteraction({ type: 'message_sent', personId: first.person.id, campaignId: first.campaign.id });
+    const rios = deps.store.upsertPerson({ profileSlug: 'rios', name: 'Dana Rios', headline: '', company: 'Acme', profileUrl: 'https://www.linkedin.com/in/rios/', degree: 1 });
+    deps.store.setPersonRelationship(rios.id, 'connected', 1);
+    deps.store.appendInteraction({ type: 'message_sent', personId: rios.id, campaignId: first.campaign.id });
+    inboxRows = [row('Dana R.', 'hi')];
+    const result = await checkInbox(deps, {});
+    expect(result).toMatchObject({ newReplies: [], ambiguous: 1 });
+    expect(deps.store.raw().interactions.some((i) => i.type === 'reply_detected')).toBe(false);
   });
 });
 

@@ -7,7 +7,7 @@ import { ensureSession, type SessionHandle } from './session.js';
 import { LINKEDIN, SELECTORS } from './linkedin.js';
 import { captureArtifacts, withArtifacts } from './artifacts.js';
 import { withRetry } from './retry.js';
-import { looksLikeNoResultsPage, looksLikeSearchPage, parseJobDetailHtml, parseJobsHtml, parseProfileHtml, parseSearchHtml, parseThreadHtml } from './parsers.js';
+import { looksLikeNoResultsPage, looksLikeSearchPage, parseJobDetailHtml, parseJobsHtml, parseProfileHtml, parseSearchHtml, parseThreadHtml, parseInboxListHtml, type InboxRow } from './parsers.js';
 import { selectRecentJobs } from '../domain/jobs.js';
 import { isCompanyPageUrl, parseCompanyIdFromHtml, parseSoleCompanySlugFromSearchHtml } from '../domain/company.js';
 import { AppError } from '../errors.js';
@@ -54,6 +54,11 @@ export interface Browser {
    * Returns [] when the thread has no delivered messages yet.
    */
   readThread(slug: string, recipientName: string): Promise<ThreadMessage[]>;
+  /**
+   * Read the Messaging dock's conversation list (who, latest snippet, who sent it) without opening any
+   * thread, so nothing is marked as read. Returns every row; the caller decides which ones matter.
+   */
+  readInboxList(): Promise<InboxRow[]>;
   /** Read a job posting's description text. */
   getJobDescription(url: string): Promise<{ description: string }>;
   isReady(): Promise<{ ready: boolean; info?: SessionInfo }>;
@@ -483,6 +488,24 @@ export class PlaywrightBrowser implements Browser {
     });
     await this.closeOpenConversations();
     return parseThreadHtml(html);
+  }
+
+  /** Expand the Messaging dock on the feed and read its list. Never clicks a conversation. */
+  async readInboxList(): Promise<InboxRow[]> {
+    await this.navigate(LINKEDIN.feed, 'inbox-list');
+    const html = await withArtifacts(this.session.page, this.artifactsDir, 'inbox-list-read', async () => {
+      const page = this.session.page;
+      // The dock lives in the #interop-outlet shadow root; Playwright's CSS locators pierce it.
+      const list = page.locator('#interop-outlet .msg-overlay-list-bubble').first();
+      if (!(await list.isVisible().catch(() => false))) {
+        // Only the dock header is clicked, which expands the list. A conversation row is never touched.
+        await page.locator('#interop-outlet').getByText('Messaging', { exact: true }).first().click({ timeout: 10_000 });
+      }
+      await list.waitFor({ state: 'visible', timeout: 10_000 });
+      await page.locator('#interop-outlet .msg-conversation-card').first().waitFor({ timeout: 10_000 }).catch(() => undefined);
+      return page.evaluate(() => document.querySelector('#interop-outlet')?.shadowRoot?.innerHTML ?? '');
+    });
+    return parseInboxListHtml(html);
   }
 
   private assertOnProfile(slug: string): void {
