@@ -67,4 +67,17 @@ describe('matchInboxReplies', () => {
     expect(matchInboxReplies([row('Dana', 'hi')], [person('p1', 'Dana Reed')], [sent('p1')]).detections).toHaveLength(1);
     expect(matchInboxReplies([row('Dana', 'hi')], [person('p1', 'Dana Reed'), person('p2', 'Dana Rios')], [sent('p1'), sent('p2')]).ambiguous).toBe(1);
   });
+
+  it('compares the whole last name when LinkedIn shows a full name, so Dana Reed is not Dana Rios', () => {
+    const people = [person('p1', 'Dana Reed'), person('p2', 'Dana Rios')];
+    const result = matchInboxReplies([row('Dana Reed', 'hi')], people, [sent('p1'), sent('p2')]);
+    expect(result.detections.map((d) => d.personId)).toEqual(['p1']);
+    expect(result.ambiguous).toBe(0);
+  });
+
+  it('still treats a shown initial as just an initial', () => {
+    const people = [person('p1', 'Dana Reed')];
+    expect(matchInboxReplies([row('Dana R', 'hi')], people, [sent('p1')]).detections).toHaveLength(1);
+    expect(matchInboxReplies([row('Dana Q.', 'hi')], people, [sent('p1')]).detections).toHaveLength(0);
+  });
 });
