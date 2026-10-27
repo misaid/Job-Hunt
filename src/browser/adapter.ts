@@ -56,6 +56,7 @@ export interface Browser {
   readThread(slug: string, recipientName: string): Promise<ThreadMessage[]>;
   /** Read a job posting's description text. */
   getJobDescription(url: string): Promise<{ description: string }>;
+  isReady(): Promise<{ ready: boolean; info?: SessionInfo }>;
 }
 
 /** Case-, accent-, and punctuation-insensitive form used to compare names. */
@@ -105,6 +106,15 @@ export class PlaywrightBrowser implements Browser {
 
   ensure(): Promise<SessionInfo> {
     return ensureSession(this.session);
+  }
+
+  async isReady(): Promise<{ ready: boolean; info?: SessionInfo }> {
+    try {
+      const info = await ensureSession(this.session, { maxAgeMs: 5000 });
+      return { ready: true, info };
+    } catch {
+      return { ready: false };
+    }
   }
 
   private async navigate(url: string, step: string): Promise<string> {
