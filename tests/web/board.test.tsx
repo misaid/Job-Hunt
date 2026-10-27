@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import Board from '@/views/Board';
+import Board, { JobsList } from '@/views/Board';
 import type { JobPayload, JobsPayload } from '../../src/shared/api-contract';
 
 const job = (id: string, status: string, over: Partial<JobPayload> = {}): JobPayload => ({
@@ -57,3 +57,16 @@ describe('Board', () => {
     expect(html).toContain('shrink-0');
   });
 });
+
+describe('JobsList', () => {
+  const list = (jobs: JobPayload[]) => renderToStaticMarkup(<JobsList jobs={jobs} onOpenJob={() => {}} onStage={() => {}} initialFilter="rejected" />);
+
+  it('offers a Rejected filter that shows rejected jobs, with a disabled stage option', () => {
+    const html = list([job('a', 'applied'), job('r', 'rejected')]);
+    expect(html).toContain('>Rejected<');
+    expect(html).toContain('Role r');
+    expect(html).not.toContain('Role a');
+    expect(html).toMatch(/<option[^>]*value="rejected"[^>]*disabled/);
+  });
+});
+

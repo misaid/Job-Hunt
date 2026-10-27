@@ -75,4 +75,13 @@ describe('Settings', () => {
     expect(html).toContain('value="22"');
     expect(html).toContain('value="7"');
   });
+
+  it('has daily goals for the header rings, pre-filled', () => {
+    const html = renderToStaticMarkup(<Settings payload={payload} />);
+    expect(html).toContain('Daily goals');
+    expect(html).toContain('Applications per day');
+    expect(html).toContain('Invites per day goal');
+    expect(html).toContain('Messages per day goal');
+    expect(html).toContain('0 hides the ring');
+  });
 });
