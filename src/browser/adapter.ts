@@ -466,6 +466,11 @@ export class PlaywrightBrowser implements Browser {
   async readThread(slug: string, recipientName: string): Promise<ThreadMessage[]> {
     await this.navigate(LINKEDIN.profile(slug), 'thread-precheck');
     this.assertOnProfile(slug);
+    // Verify the conversation header links back to the same profile URL
+    const profileUrlFromThread = await this.session.page.locator('a[href*="linkedin.com/in/"]').first().getAttribute('href').catch(() => undefined);
+    if (profileUrlFromThread && !profileUrlFromThread.includes(slug)) {
+      throw new AppError('STALE_THREAD', `the open conversation links to a different profile (${profileUrlFromThread})`, 'Close the overlay and retry.');
+    }
     const html = await withArtifacts(this.session.page, this.artifactsDir, 'thread-read', async () => {
       const page = this.session.page;
       await page.getByRole('link', { name: SELECTORS.messageButton }).first().click({ timeout: 10_000 });
