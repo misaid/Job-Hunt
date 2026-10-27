@@ -3,6 +3,7 @@ import {
   type AnalyticsInput, type CampaignRollup, type FunnelStep, type GroupBy, type PacingRow,
   type RatePoint, type RungsPayload, type ScoreHistogram,
 } from '../domain/analytics.js';
+import { scoreJobFit } from '../domain/fit.js';
 import { unescapeHtml } from '../shared/html.js';
 import { companyMediaKey, personMediaKey } from '../media/paths.js';
 import type { StateDoc } from '../store/state.js';
@@ -87,6 +88,7 @@ export function jobsPayload(state: StateDoc): JobsPayload {
       postedAt: job.postedAt, status: job.status,
       mediaKey: mediaKeyFor(state.media, 'company', companyMediaKey(job.company)),
       campaignId: job.campaignId ?? campaignByCompany.get(companyMediaKey(job.company)) ?? null,
+      fit: state.profile ? scoreJobFit(state.profile, job, '').total : null,
       ...jobOutreach(input, job.company),
     })),
   };

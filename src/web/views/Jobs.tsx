@@ -61,6 +61,7 @@ function countBy<T>(items: T[], pick: (item: T) => string): Map<string, number> 
 /** Every job the search found, in a dense table — filterable by status and workplace type. */
 export default function Jobs({ payload, scope = 'all', onOpenCampaign }: JobsProps) {
   const [search, setSearch] = useState('');
+  const [sort, setSort] = useState<'time' | 'alpha' | null>(null);
   const [statusActive, toggleStatus, clearStatus] = useToggle();
   const [workplaceActive, toggleWorkplace, clearWorkplace] = useToggle();
 
@@ -70,6 +71,13 @@ export default function Jobs({ payload, scope = 'all', onOpenCampaign }: JobsPro
     () => (scope === 'applied' ? payload.jobs.filter((job) => APPLIED_STATUSES.has(job.status)) : payload.jobs),
     [payload.jobs, scope]
   );
+
+  const sorted = useMemo(() => {
+    const arr = [...filtered];
+    if (sort === 'time') arr.sort((a, b) => (a.postedAt ?? '').localeCompare(b.postedAt ?? '') || a.title.localeCompare(b.title));
+    if (sort === 'alpha') arr.sort((a, b) => a.title.localeCompare(b.title) || a.company.localeCompare(b.company));
+    return arr;
+  }, [filtered, sort]);
 
   const statusCounts = useMemo(() => countBy(inScope, (job) => job.status), [inScope]);
   const workplaceCounts = useMemo(() => countBy(inScope, (job) => job.workplaceType), [inScope]);
@@ -146,17 +154,18 @@ export default function Jobs({ payload, scope = 'all', onOpenCampaign }: JobsPro
         <Table className="dense text-xs">
           <TableHeader>
             <TableRow>
-              <TableHead className="h-8 px-2 text-xs">company</TableHead>
+              <TableHead className="h-8 px-2 text-xs cursor-pointer" onClick={() => setSort(s => s === 'alpha' ? 'time' : 'alpha')}>company {sort === 'alpha' ? '▲' : ''}</TableHead>
               <TableHead className="h-8 px-2 text-xs">title</TableHead>
               <TableHead className="h-8 px-2 text-xs">location</TableHead>
               <TableHead className="h-8 px-2 text-xs">workplace</TableHead>
               <TableHead className="h-8 px-2 text-xs">posted</TableHead>
               <TableHead className="h-8 px-2 text-xs">status</TableHead>
+              <TableHead className="h-8 px-2 text-xs">fit</TableHead>
               <TableHead className="h-8 px-2 text-xs">outreach</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
-            {filtered.map((job) => (
+            {sorted.map((job) => (
               <TableRow key={job.id}>
                 <TableCell className="px-2 py-1.5">
                   {job.campaignId === null || onOpenCampaign === undefined ? (
@@ -197,6 +206,9 @@ export default function Jobs({ payload, scope = 'all', onOpenCampaign }: JobsPro
                 </TableCell>
                 <TableCell className="px-2 py-1.5">
                   <Chip label={job.status} kind={`status-${job.status}`} />
+                </TableCell>
+                <TableCell className="px-2 py-1.5 text-xs font-medium text-foreground">
+                  {job.fit !== undefined && job.fit !== null ? `${job.fit}` : '—'}
                 </TableCell>
                 <TableCell className="px-2 py-1.5 text-muted-foreground">
                   {job.contacted === 0 ? (

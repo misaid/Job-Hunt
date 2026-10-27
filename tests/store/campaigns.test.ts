@@ -56,4 +56,25 @@ describe('Store campaigns', () => {
     expect(store.updateCampaign(campaign.id, { companyUrl: '   ' }).companyUrl)
       .toBe('https://www.linkedin.com/company/acme/');
   });
+
+  it('creates backing job with applied status when appliedAt is set', () => {
+    const campaign = store.createCampaign({ company: 'Planview', roleTitle: 'SWE', jobDescription: 'D.', appliedAt: '2026-10-26' });
+    const job = store.listJobs({ status: 'applied' });
+    expect(job).toHaveLength(1);
+    expect(job[0].campaignId).toBe(campaign.id);
+    expect(job[0].status).toBe('applied');
+  });
+
+  it('does not create backing job when appliedAt is missing', () => {
+    store.createCampaign({ company: 'Planview', roleTitle: 'SWE', jobDescription: 'D.' });
+    expect(store.listJobs()).toHaveLength(0);
+  });
+
+  it('addCampaignForJob links job to new campaign and is idempotent', () => {
+    const job = store.upsertJob({ postingId: '123', title: 'SWE', company: 'Planview' });
+    const campaign = store.addCampaignForJob(job.job.id);
+    expect(campaign).not.toBeNull();
+    expect(store.getCampaign(campaign!.id)).toBeDefined();
+    expect(store.addCampaignForJob(job.job.id)).toBe(campaign);
+  });
 });
