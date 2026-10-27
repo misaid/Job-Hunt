@@ -1,0 +1,47 @@
+import { describe, expect, it } from 'vitest';
+import { assertMessageValid, assertNoteValid, assertSendableText, forbiddenCharactersIn } from '../../src/domain/validation.js';
+import { DEFAULT_SETTINGS } from '../../src/config.js';
+
+const settings = DEFAULT_SETTINGS;
+
+function codeOf(fn: () => void): { code?: string; remedy?: string } {
+  try { fn(); } catch (err) { return err as { code?: string; remedy?: string }; }
+  throw new Error('expected a throw');
+}
+
+describe('forbiddenCharactersIn', () => {
+  it('lists distinct forbidden characters in order', () => {
+    expect(forbiddenCharactersIn('a [b] <c> {d}')).toEqual(['[', ']', '<', '>', '{', '}']);
+    expect(forbiddenCharactersIn('plain text, 3 < 4? no')).toEqual(['<']);
+    expect(forbiddenCharactersIn('[[x]]')).toEqual(['[', ']']);
+  });
+  it('catches fullwidth look-alikes via NFKC', () => {
+    expect(forbiddenCharactersIn('［x］')).toEqual(['[', ']']);
+  });
+  it('returns nothing for clean text', () => {
+    expect(forbiddenCharactersIn('Hello Dana')).toEqual([]);
+  });
+});
+
+describe('forbidden characters on validators', () => {
+  it('assertMessageValid rejects brackets and angle brackets', () => {
+    for (const text of ['Hi [name]', 'Hi <3']) {
+      const err = codeOf(() => assertMessageValid({ text, personId: 'p', settings, priorMessages: [] }));
+      expect(err.code).toBe('FORBIDDEN_CHARACTERS');
+    }
+  });
+  it('assertNoteValid rejects braces and names them in the remedy', () => {
+    const err = codeOf(() => assertNoteValid('Hi {x}', settings));
+    expect(err.code).toBe('FORBIDDEN_CHARACTERS');
+    expect(err.remedy).toContain('{');
+    expect(err.remedy).toContain('}');
+  });
+  it('assertSendableText checks forbidden characters before placeholders', () => {
+    expect(codeOf(() => assertSendableText('Hi [name]', 'message')).code).toBe('FORBIDDEN_CHARACTERS');
+    expect(() => assertSendableText('Hi Dana', 'message')).not.toThrow();
+  });
+  it('clean text passes', () => {
+    expect(() => assertNoteValid('Hi Dana, would love to connect.', settings)).not.toThrow();
+    expect(() => assertMessageValid({ text: 'Hi Dana', personId: 'p', settings, priorMessages: [] })).not.toThrow();
+  });
+});
