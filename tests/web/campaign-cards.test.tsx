@@ -1,0 +1,30 @@
+import { describe, expect, it } from 'vitest';
+import { renderToStaticMarkup } from 'react-dom/server';
+import Campaigns from '@/views/Campaigns';
+import type { CampaignsPayload } from '../../src/shared/api-contract';
+
+const row = (id: string, company: string, over: Partial<CampaignsPayload['campaigns'][number]> = {}) => ({
+  campaignId: id, company, roleTitle: 'Data Engineer', status: 'active', companyMediaKey: null, targets: 12, contacted: 3,
+  accepted: 2, replied: 1, topScore: 61, createdAt: '2026-10-15T00:00:00.000Z', ...over,
+});
+const render = (campaigns: CampaignsPayload['campaigns']) => renderToStaticMarkup(<Campaigns payload={{ campaigns }} onOpen={() => {}} />);
+
+describe('Campaigns cards', () => {
+  it('shows each campaign as a card with its four counts and a progress track', () => {
+    const html = render([row('c1', 'Acme')]);
+    expect(html).toContain('data-campaign-card="c1"');
+    for (const label of ['targets', 'contacted', 'accepted', 'replied']) expect(html).toContain(`>${label}<`);
+    expect(html).toContain('role="progressbar"');
+    expect(html).toContain('aria-valuenow="25"');
+  });
+
+  it('keeps progress at zero for a campaign with no targets', () => {
+    expect(render([row('c1', 'Acme', { targets: 0, contacted: 0 })])).toContain('aria-valuenow="0"');
+  });
+
+  it('can order the cards newest first or A to Z', () => {
+    const html = render([row('a', 'Zeta', { createdAt: '2026-10-01T00:00:00.000Z' }), row('b', 'Alpha', { createdAt: '2026-10-20T00:00:00.000Z' })]);
+    expect(html.indexOf('Alpha')).toBeLessThan(html.indexOf('Zeta'));
+    expect(html).toContain('aria-label="Sort"');
+  });
+});
