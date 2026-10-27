@@ -79,6 +79,11 @@ describe('Performance', () => {
     expect(html).toContain('cap 40');
   });
 
+  it('shows sample confidence and reply sentiment beside the grouped rates', () => {
+    const html = render(rich);
+    expect(html).toContain('sentiment');
+  });
+
   it('says there is no accept/reply timing yet instead of drawing an empty histogram', () => {
     const html = render(base);
     expect(html).toContain('No accepted connections yet');

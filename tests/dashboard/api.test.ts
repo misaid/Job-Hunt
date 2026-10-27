@@ -27,6 +27,27 @@ describe('summaryPayload', () => {
     expect(JSON.stringify(payload)).not.toContain('NaN');
   });
 
+  it('drops a draft from the cockpit once its approval expires, and keeps a live one', () => {
+    const prepared = {
+      id: 'int_prepared', type: 'message_prepared' as const, personId: 'per_1',
+      approvalId: 'apr_1', at: '2026-10-20T11:00:00.000Z', outcome: 'ok' as const,
+    };
+    const approval = (expiresAt: string) => ({
+      id: 'apr_1', kind: 'message' as const,
+      payload: { personId: 'per_1', profileSlug: 'dana-reed', text: 'Hi Dana' },
+      preview: 'Hi Dana', createdAt: '2026-10-20T11:00:00.000Z', expiresAt,
+    });
+    const expired = summaryPayload(state({
+      people: [person], interactions: [prepared], approvals: [approval('2026-10-20T11:30:00.000Z')],
+    }), NOW);
+    expect(expired.rungs.groups.find((group) => group.rung === 'drafted_unsent')?.entries).toEqual([]);
+
+    const live = summaryPayload(state({
+      people: [person], interactions: [prepared], approvals: [approval('2026-10-20T13:00:00.000Z')],
+    }), NOW);
+    expect(live.rungs.groups.find((group) => group.rung === 'drafted_unsent')?.entries).toHaveLength(1);
+  });
+
   it('counts sent events and exposed media keys', () => {
     const payload = summaryPayload(state({
       people: [person],

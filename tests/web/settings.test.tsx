@@ -32,34 +32,46 @@ const payload: SettingsPayload = {
 };
 
 describe('Settings', () => {
-  it('says the view is read-only and points at update_settings', () => {
+  it('is an editable form, not a read-only panel', () => {
     const html = renderToStaticMarkup(<Settings payload={payload} />);
-    expect(html).toContain('read-only');
-    expect(html).toContain('update_settings');
+    expect(html).toContain('<form');
+    expect(html).toContain('Save settings');
+    expect(html).not.toContain('This view is read-only');
   });
 
-  it('shows the pacing caps from the live payload, not hardcoded ones', () => {
+  it('pre-fills caps, delays, and limits from the live payload', () => {
     const html = renderToStaticMarkup(<Settings payload={payload} />);
+    expect(html).toContain('Invites per day');
+    expect(html).toContain('Invites per week');
+    expect(html).toContain('Messages per day');
+    expect(html).toContain('Min delay');
+    expect(html).toContain('Max delay');
+    expect(html).toContain('Note limit');
+    expect(html).toContain('Message limit');
+    expect(html).toMatch(/value="10"/);
+    expect(html).toMatch(/value="3000"/);
     expect(html).toContain('3/10 today');
     expect(html).toContain('1/25 today');
   });
 
-  it('shows the delay window and character limits', () => {
+  it('pre-fills the follow-up window, timezone, and per-campaign caps', () => {
     const html = renderToStaticMarkup(<Settings payload={payload} />);
-    expect(html).toContain(`${SETTINGS.noteMaxChars} chars`);
-    expect(html).toContain(`${SETTINGS.messageMaxChars} chars`);
-    expect(html).toContain(`${Math.round(SETTINGS.minDelayMs / 1000)}s`);
+    expect(html).toContain('Follow-up after');
+    expect(html).toContain('Timezone');
+    expect(html).toContain('value="America/Vancouver"');
+    expect(html).toContain('Max per-campaign per day');
   });
 
-  it('says quiet hours are disabled when they are', () => {
+  it('explains the disabled state clearly', () => {
     const html = renderToStaticMarkup(<Settings payload={payload} />);
-    expect(html).toContain('Disabled');
+    expect(html).toContain('Enable quiet hours');
   });
 
-  it('shows the quiet-hours window in 12-hour time when enabled', () => {
+  it('shows the quiet-hours controls when enabled', () => {
     const enabled: SettingsPayload = { ...payload, settings: { ...SETTINGS, quietHoursEnabled: true, quietHoursStartHour: 22, quietHoursEndHour: 7 } };
     const html = renderToStaticMarkup(<Settings payload={enabled} />);
-    expect(html).toContain('10pm');
-    expect(html).toContain('7am');
+    expect(html).toContain('checked=""');
+    expect(html).toContain('value="22"');
+    expect(html).toContain('value="7"');
   });
 });

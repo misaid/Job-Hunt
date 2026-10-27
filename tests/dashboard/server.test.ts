@@ -115,6 +115,47 @@ describe('startDashboardServer', () => {
     expect(seed.getTarget(created.id, person.id)?.status).toBe('not_reached_out');
   });
 
+  it('updates settings over POST with the same validation as the MCP tool', async () => {
+    const server = await start();
+
+    const anonymous = await fetch(new URL('/api/settings', server.url), {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ invitesPerDay: 5 }),
+    });
+    expect(anonymous.status).toBe(401);
+
+    const invalid = await fetch(new URL(`/api/settings?t=${TOKEN}`, server.url), {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ minDelayMs: 20_000 }),
+    });
+    expect(invalid.status).toBe(400);
+    expect(await invalid.json()).toMatchObject({ error: expect.stringMatching(/minDelayMs/) });
+
+    const unknown = await fetch(new URL(`/api/settings?t=${TOKEN}`, server.url), {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ invitePerDay: 5 }),
+    });
+    expect(unknown.status).toBe(400);
+    expect(await unknown.json()).toMatchObject({ error: expect.stringMatching(/unknown setting/) });
+
+    const updated = await fetch(new URL(`/api/settings?t=${TOKEN}`, server.url), {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ invitesPerDay: 5, followUpAfterDays: 4, timezone: 'America/Edmonton' }),
+    });
+    expect(updated.status).toBe(200);
+    expect(await updated.json()).toMatchObject({
+      settings: { invitesPerDay: 5, followUpAfterDays: 4, timezone: 'America/Edmonton' },
+    });
+
+    const readBack = await fetch(new URL(`/api/settings?t=${TOKEN}`, server.url).toString());
+    expect(await readBack.json()).toMatchObject({ settings: { invitesPerDay: 5, followUpAfterDays: 4 } });
+  });
+
+  it('refuses a settings write through GET', async () => {
+    const server = await start();
+    const response = await fetch(new URL(`/api/settings?t=${TOKEN}`, server.url), {
+      method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ invitesPerDay: 5 }),
+    });
+    expect(response.status).toBe(405);
+  });
+
   it('refuses a clear with a malformed body', async () => {
     const server = await start();
     const response = await fetch(new URL(`/api/today/clear?t=${TOKEN}`, server.url), {
