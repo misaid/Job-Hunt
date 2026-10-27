@@ -142,13 +142,13 @@ export class StateFile {
     // Remove oldest (highest number) if over limit
     if (backups.length >= maxBackups) {
       backups.sort();
-      const oldest = backups[backups.length - 1];
+      const oldest = backups[backups.length - 1]!;
       try { fs.unlinkSync(oldest); } catch { /* ignore */ }
     }
     // Rotate: .bak-1 -> .bak-2, etc.
     for (let i = backups.length - 1; i >= 1; i--) {
       try {
-        fs.renameSync(backups[i - 1], backups[i]);
+        fs.renameSync(backups[i - 1]!, backups[i]!);
       } catch {
         // ignore rotation errors
       }
