@@ -46,10 +46,28 @@ export async function updateSettings(deps: Deps, input: Partial<{
   quietHoursEnabled: boolean; quietHoursStartHour: number; quietHoursEndHour: number;
   timezone: string; followUpAfterDays: number;
   maxInvitesPerCampaignPerDay: number; maxMessagesPerCampaignPerDay: number;
+  dailyGoalApplied: number; dailyGoalInvites: number; dailyGoalMessages: number;
 }>) {
   if (Object.keys(input).length === 0) throw new AppError('INVALID_INPUT', 'no settings were provided', 'Pass at least one setting to update.');
   return deps.store.updateSettings(input);
 }
+
+export const updateSettingsSchema = z.object({
+    invitesPerDay: z.number().int().min(0).optional(), invitesPerWeek: z.number().int().min(0).optional(),
+    messagesPerDay: z.number().int().min(0).optional(), minDelayMs: z.number().int().min(0).optional(),
+    maxDelayMs: z.number().int().min(0).optional(), noteMaxChars: z.number().int().min(1).optional(),
+    messageMaxChars: z.number().int().min(1).optional(),
+    quietHoursEnabled: z.boolean().optional(),
+    quietHoursStartHour: z.number().int().min(0).max(23).optional(),
+    quietHoursEndHour: z.number().int().min(0).max(23).optional(),
+    timezone: z.string().max(80).optional(),
+    followUpAfterDays: z.number().int().min(0).optional(),
+    maxInvitesPerCampaignPerDay: z.number().int().min(0).optional(),
+    maxMessagesPerCampaignPerDay: z.number().int().min(0).optional(),
+  dailyGoalApplied: z.number().int().min(0).optional(),
+  dailyGoalInvites: z.number().int().min(0).optional(),
+  dailyGoalMessages: z.number().int().min(0).optional(),
+});
 
 export function registerStatsTools(server: McpServer, deps: Deps): void {
   registerTool(server, deps, 'save_variant', 'Create or update a message variant for A/B testing.', z.object({
@@ -65,17 +83,5 @@ export function registerStatsTools(server: McpServer, deps: Deps): void {
     campaignId: z.string().optional(), groupBy: z.enum(['variant', 'company', 'day']),
   }), getOutreachStats);
   registerTool(server, deps, 'get_settings', 'Read pacing caps, character limits, and the quiet-hours window.', z.object({}), getSettings);
-  registerTool(server, deps, 'update_settings', 'Update pacing caps, character limits, and the quiet-hours do-not-send window.', z.object({
-    invitesPerDay: z.number().int().min(0).optional(), invitesPerWeek: z.number().int().min(0).optional(),
-    messagesPerDay: z.number().int().min(0).optional(), minDelayMs: z.number().int().min(0).optional(),
-    maxDelayMs: z.number().int().min(0).optional(), noteMaxChars: z.number().int().min(1).optional(),
-    messageMaxChars: z.number().int().min(1).optional(),
-    quietHoursEnabled: z.boolean().optional(),
-    quietHoursStartHour: z.number().int().min(0).max(23).optional(),
-    quietHoursEndHour: z.number().int().min(0).max(23).optional(),
-    timezone: z.string().max(80).optional(),
-    followUpAfterDays: z.number().int().min(0).optional(),
-    maxInvitesPerCampaignPerDay: z.number().int().min(0).optional(),
-    maxMessagesPerCampaignPerDay: z.number().int().min(0).optional(),
-  }), updateSettings);
+  registerTool(server, deps, 'update_settings', 'Update pacing caps, character limits, the quiet-hours do-not-send window, and the daily goals shown in the dashboard header.', updateSettingsSchema, updateSettings);
 }
