@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { MotionConfig } from 'motion/react';
 import Shell from '@/components/Shell';
 import { useEndpoint, postJson } from '@/lib/api';
-import { applyTheme, fromLegacyTab, readTheme, type Tab, type ThemePref } from '@/lib/tabs';
+import { applyTheme, fromLegacyTab, readTheme, type LegacyTab, type Tab, type ThemePref } from '@/lib/tabs';
 import CampaignDetail from '@/views/CampaignDetail';
 import Campaigns from '@/views/Campaigns';
 import Jobs from '@/views/Jobs';
@@ -10,7 +10,7 @@ import People from '@/views/People';
 import PersonDetail from '@/views/PersonDetail';
 import Performance from '@/views/Performance';
 import Settings from '@/views/Settings';
-import Today, { type ClearableRung, type Tab as LegacyTab } from '@/views/Today';
+import Today, { type ClearableRung } from '@/views/Today';
 import Variants from '@/views/Variants';
 import type { GroupBy } from '../shared/analytics-contract';
 import type {

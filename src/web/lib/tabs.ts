@@ -1,4 +1,5 @@
-import type { Tab as LegacyTab } from '../views/Today';
+/** The tab names the pre-v2 views navigate with. */
+export type LegacyTab = 'today' | 'performance' | 'campaigns' | 'jobs' | 'applied' | 'people' | 'variants' | 'settings';
 
 export type Tab = 'board' | 'outreach' | 'campaigns' | 'people' | 'insights' | 'settings';
 
