@@ -118,6 +118,7 @@ export function peoplePayload(state: StateDoc): PeoplePayload {
         campaignRole: bestCampaign?.roleTitle ?? null,
         campaignCompany: bestCampaign?.company ?? null,
         mediaKey: mediaKeyFor(state.media, 'person', personMediaKey(person.profileSlug)),
+        discoveredAt: person.discoveredAt,
       };
     }),
   };

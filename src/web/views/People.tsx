@@ -48,6 +48,7 @@ function countBy<T>(items: T[], pick: (item: T) => string | null): Map<string, n
 /** Everyone the searches found, best score first — filterable by status and relationship. */
 export default function People({ payload, onOpen, onOpenCampaign, focusIds, onClearFocus }: PeopleProps) {
   const [search, setSearch] = useState('');
+  const [sort, setSort] = useState<'time' | 'alpha' | null>(null);
   const [statusActive, toggleStatus, clearStatus] = useToggle();
   const [relationshipActive, toggleRelationship, clearRelationship] = useToggle();
 
@@ -79,6 +80,13 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
       return [person.name, person.headline, person.company].some((field) => field.toLowerCase().includes(needle));
     });
   }, [scoped, search, statusActive, relationshipActive]);
+
+  const sorted = useMemo(() => {
+    const arr = [...filtered];
+    if (sort === 'time') arr.sort((a, b) => a.discoveredAt.localeCompare(b.discoveredAt) || a.name.localeCompare(b.name));
+    if (sort === 'alpha') arr.sort((a, b) => a.name.localeCompare(b.name));
+    return arr;
+  }, [filtered, sort]);
 
   if (payload.people.length === 0) {
     return (
@@ -150,7 +158,7 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
         <Table className="table-fixed text-xs">
           <TableHeader>
             <TableRow>
-              <TableHead className="h-8 w-[24%] px-2 text-xs">name</TableHead>
+              <TableHead className="h-8 w-[24%] px-2 text-xs cursor-pointer" onClick={() => setSort(s => s === 'alpha' ? 'time' : 'alpha')}>name{sort === 'alpha' ? ' ▲' : ''}</TableHead>
               <TableHead className="h-8 w-[26%] px-2 text-xs">headline</TableHead>
               <TableHead className="hidden h-8 w-[18%] px-2 text-xs md:table-cell">company</TableHead>
               <TableHead className="hidden h-8 w-[6%] px-2 text-xs lg:table-cell">degree</TableHead>
@@ -161,7 +169,7 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
             </TableRow>
           </TableHeader>
           <TableBody>
-            {filtered.map((person) => (
+            {sorted.map((person) => (
               <TableRow
                 key={person.id}
                 data-person={person.id}

@@ -69,6 +69,8 @@ export interface PersonPayload {
   /** Company on that campaign, used when the profile itself has no company. */
   campaignCompany: string | null;
   mediaKey: string | null;
+  /** When this person was first found by a search, used to sort the roster by date. */
+  discoveredAt: string;
 }
 
 export interface PeoplePayload {

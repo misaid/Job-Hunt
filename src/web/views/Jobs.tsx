@@ -72,16 +72,6 @@ export default function Jobs({ payload, scope = 'all', onOpenCampaign }: JobsPro
     [payload.jobs, scope]
   );
 
-  const sorted = useMemo(() => {
-    const arr = [...filtered];
-    if (sort === 'time') arr.sort((a, b) => (a.postedAt ?? '').localeCompare(b.postedAt ?? '') || a.title.localeCompare(b.title));
-    if (sort === 'alpha') arr.sort((a, b) => a.title.localeCompare(b.title) || a.company.localeCompare(b.company));
-    return arr;
-  }, [filtered, sort]);
-
-  const statusCounts = useMemo(() => countBy(inScope, (job) => job.status), [inScope]);
-  const workplaceCounts = useMemo(() => countBy(inScope, (job) => job.workplaceType), [inScope]);
-
   const filtered = useMemo(() => {
     const needle = search.trim().toLowerCase();
     return inScope.filter((job) => {
@@ -91,6 +81,16 @@ export default function Jobs({ payload, scope = 'all', onOpenCampaign }: JobsPro
       return [job.title, job.company, job.location].some((field) => field.toLowerCase().includes(needle));
     });
   }, [inScope, search, statusActive, workplaceActive]);
+
+  const sorted = useMemo(() => {
+    const arr = [...filtered];
+    if (sort === 'time') arr.sort((a, b) => (a.postedAt ?? '').localeCompare(b.postedAt ?? '') || a.title.localeCompare(b.title));
+    if (sort === 'alpha') arr.sort((a, b) => a.title.localeCompare(b.title) || a.company.localeCompare(b.company));
+    return arr;
+  }, [filtered, sort]);
+
+  const statusCounts = useMemo(() => countBy(inScope, (job) => job.status), [inScope]);
+  const workplaceCounts = useMemo(() => countBy(inScope, (job) => job.workplaceType), [inScope]);
 
   if (inScope.length === 0) {
     return scope === 'applied' ? (
@@ -154,7 +154,7 @@ export default function Jobs({ payload, scope = 'all', onOpenCampaign }: JobsPro
         <Table className="dense text-xs">
           <TableHeader>
             <TableRow>
-              <TableHead className="h-8 px-2 text-xs cursor-pointer" onClick={() => setSort(s => s === 'alpha' ? 'time' : 'alpha')}>company {sort === 'alpha' ? '▲' : ''}</TableHead>
+              <TableHead className="h-8 px-2 text-xs cursor-pointer" onClick={() => setSort(s => s === 'alpha' ? 'time' : 'alpha')}>company{sort === 'alpha' ? ' ▲' : ''}</TableHead>
               <TableHead className="h-8 px-2 text-xs">title</TableHead>
               <TableHead className="h-8 px-2 text-xs">location</TableHead>
               <TableHead className="h-8 px-2 text-xs">workplace</TableHead>

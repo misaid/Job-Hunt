@@ -10,20 +10,21 @@ const campaigns: CampaignsPayload = {
   campaigns: [{
     campaignId: 'cmp_1', company: 'Acme, Inc.', roleTitle: 'Data Engineer', status: 'active',
     companyMediaKey: 'acme-inc', targets: 12, contacted: 3, accepted: 2, replied: 1, topScore: 61,
+    createdAt: '2026-10-15T00:00:00.000Z',
   }],
 };
 
 const jobs: JobsPayload = {
   jobs: [
-    { id: 'job_1', title: 'Data Engineer', company: 'Acme', location: 'Edmonton', workplaceType: 'hybrid', url: 'https://example.com/1', postedText: '1 day ago', postedAt: '2026-10-19T00:00:00.000Z', status: 'new', mediaKey: 'acme', campaignId: 'cmp_1', contacted: 2, accepted: 1, replied: 1 },
-    { id: 'job_2', title: 'Platform Engineer', company: 'Globex', location: 'Remote (CA)', workplaceType: 'on_site', url: 'https://example.com/2', postedText: '3 days ago', postedAt: '2026-10-17T00:00:00.000Z', status: 'applied', mediaKey: null, campaignId: null, contacted: 0, accepted: 0, replied: 0 },
+    { id: 'job_1', title: 'Data Engineer', company: 'Acme', location: 'Edmonton', workplaceType: 'hybrid', url: 'https://example.com/1', postedText: '1 day ago', postedAt: '2026-10-19T00:00:00.000Z', status: 'new', mediaKey: 'acme', campaignId: 'cmp_1', fit: 72, contacted: 2, accepted: 1, replied: 1 },
+    { id: 'job_2', title: 'Platform Engineer', company: 'Globex', location: 'Remote (CA)', workplaceType: 'on_site', url: 'https://example.com/2', postedText: '3 days ago', postedAt: '2026-10-17T00:00:00.000Z', status: 'applied', mediaKey: null, campaignId: null, fit: null, contacted: 0, accepted: 0, replied: 0 },
   ],
 };
 
 const people: PeoplePayload = {
   people: [
-    { id: 'per_1', name: 'Dana Reed', headline: 'Staff Engineer', company: 'Acme', profileSlug: 'dana-reed', profileUrl: 'https://www.linkedin.com/in/dana-reed', degree: 2, relationship: 'none', location: null, score: 61, status: 'requested', campaignId: 'cmp_1', campaignRole: 'Data Engineer', campaignCompany: 'Acme', mediaKey: 'dana-reed' },
-    { id: 'per_2', name: 'Bo Low', headline: 'Analyst', company: 'Globex', profileSlug: 'bo-low', profileUrl: 'https://www.linkedin.com/in/bo-low', degree: 1, relationship: 'none', location: null, score: 12, status: 'new', campaignId: 'cmp_1', campaignRole: 'Data Engineer', campaignCompany: 'Acme', mediaKey: null },
+    { id: 'per_1', name: 'Dana Reed', headline: 'Staff Engineer', company: 'Acme', profileSlug: 'dana-reed', profileUrl: 'https://www.linkedin.com/in/dana-reed', degree: 2, relationship: 'none', location: null, score: 61, status: 'requested', campaignId: 'cmp_1', campaignRole: 'Data Engineer', campaignCompany: 'Acme', mediaKey: 'dana-reed', discoveredAt: '2026-10-14T00:00:00.000Z' },
+    { id: 'per_2', name: 'Bo Low', headline: 'Analyst', company: 'Globex', profileSlug: 'bo-low', profileUrl: 'https://www.linkedin.com/in/bo-low', degree: 1, relationship: 'none', location: null, score: 12, status: 'new', campaignId: 'cmp_1', campaignRole: 'Data Engineer', campaignCompany: 'Acme', mediaKey: null, discoveredAt: '2026-10-16T00:00:00.000Z' },
   ],
 };
 
@@ -36,7 +37,7 @@ const detail: CampaignDetailPayload = {
   targets: [{
     id: 'per_1', personId: 'per_1', name: 'Dana Reed', headline: 'Staff Engineer', company: 'Acme', profileSlug: 'dana-reed',
     profileUrl: 'https://www.linkedin.com/in/dana-reed', degree: 2, relationship: 'none', location: null,
-    score: 61, status: 'requested', campaignId: 'cmp_1', campaignRole: 'Data Engineer', campaignCompany: 'Acme', mediaKey: 'dana-reed', targetUpdatedAt: '2026-10-19T00:00:00.000Z',
+    score: 61, status: 'requested', campaignId: 'cmp_1', campaignRole: 'Data Engineer', campaignCompany: 'Acme', mediaKey: 'dana-reed', discoveredAt: '2026-10-14T00:00:00.000Z', targetUpdatedAt: '2026-10-19T00:00:00.000Z',
   }],
 };
 

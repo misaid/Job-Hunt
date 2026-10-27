@@ -409,6 +409,7 @@ export function campaignRollup(state: AnalyticsInput): CampaignRollup[] {
       accepted: targets.filter((target) => ACCEPTED.includes(target.status)).length,
       replied,
       topScore: scores.length === 0 ? null : Math.max(...scores),
+      createdAt: campaign.createdAt,
     };
   });
 }
