@@ -3,6 +3,7 @@ export interface RetryOptions {
   baseDelayMs?: number;
   sleep?: (ms: number) => Promise<void>;
   isRetryable?: (err: unknown) => boolean;
+  onRetry?: (attempt: number, err: unknown) => void;
 }
 
 function defaultRetryable(err: unknown): boolean {
@@ -23,6 +24,7 @@ export async function withRetry<T>(fn: () => Promise<T>, opts: RetryOptions = {}
     } catch (err) {
       lastError = err;
       if (attempt === attempts || !isRetryable(err)) break;
+      if (opts.onRetry) opts.onRetry(attempt, err);
       await sleep(baseDelayMs * 2 ** (attempt - 1));
     }
   }
