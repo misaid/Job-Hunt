@@ -178,6 +178,11 @@ export async function checkReplies(deps: Deps, input: { personId: string; campai
  */
 export async function checkInbox(deps: Deps, _input: Record<string, never>) {
   const rows = await deps.browser.readInboxList();
+  // An empty list is far more likely a page that did not render than an inbox with no conversations, and
+  // reporting "nothing new" would hide that. Say so instead.
+  if (rows.length === 0) {
+    throw new AppError('SELECTOR_FAILED', 'no conversations were read from the Messaging list', 'Run check_inbox again. If it keeps coming back empty, open LinkedIn and check that the Messaging list under Focused shows conversations.');
+  }
   const state = deps.store.raw();
   const { detections, ambiguous } = matchInboxReplies(rows, state.people, state.interactions, state.targets);
   const newReplies = detections.map((detection) => {

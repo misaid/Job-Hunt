@@ -496,12 +496,16 @@ export class PlaywrightBrowser implements Browser {
     const html = await withArtifacts(this.session.page, this.artifactsDir, 'inbox-list-read', async () => {
       const page = this.session.page;
       // The dock lives in the #interop-outlet shadow root; Playwright's CSS locators pierce it.
-      const list = page.locator('#interop-outlet .msg-overlay-list-bubble').first();
-      if (!(await list.isVisible().catch(() => false))) {
-        // Only the dock header is clicked, which expands the list. A conversation row is never touched.
-        await page.locator('#interop-outlet').getByText('Messaging', { exact: true }).first().click({ timeout: 10_000 });
+      const outlet = page.locator('#interop-outlet');
+      const cards = outlet.locator('.msg-conversation-card');
+      // Give the dock time to render in whatever state LinkedIn restored. Clicking its header before it has
+      // settled would collapse a dock that is already open.
+      await cards.first().waitFor({ timeout: 8_000 }).catch(() => undefined);
+      if (!(await cards.first().isVisible().catch(() => false))) {
+        // Collapsed: click only the dock header, which expands the list. A conversation row is never touched.
+        await outlet.getByText('Messaging', { exact: true }).first().click({ timeout: 10_000 });
+        await cards.first().waitFor({ timeout: 10_000 }).catch(() => undefined);
       }
-      await list.waitFor({ state: 'visible', timeout: 10_000 });
       // Only the Focused inbox is read, never "Other". Switching tabs is not opening a conversation.
       const focused = page.locator('#interop-outlet').getByRole('tab', { name: 'Focused' }).first();
       if ((await focused.getAttribute('aria-selected').catch(() => 'true')) === 'false') await focused.click({ timeout: 5_000 });

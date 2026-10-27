@@ -129,6 +129,13 @@ describe('checkReplies', () => {
 });
 
 describe('checkInbox', () => {
+  it('fails loudly when the list comes back empty instead of reporting nothing new', async () => {
+    seed({ connected: true });
+    inboxRows = [];
+    await expect(checkInbox(deps, {})).rejects.toMatchObject({ code: 'SELECTOR_FAILED' });
+    expect(deps.store.raw().interactions.some((i) => i.type === 'reply_detected')).toBe(false);
+  });
+
   const row = (name: string, snippet: string, over: Partial<InboxRow> = {}): InboxRow => ({ name, snippet, direction: 'in', dateLabel: 'Oct 20', group: false, ...over });
 
   it('records a reply for the matching person without opening any thread', async () => {
