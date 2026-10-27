@@ -1,0 +1,70 @@
+import { describe, expect, it } from 'vitest';
+import { renderToStaticMarkup } from 'react-dom/server';
+import JobPanel from '@/components/JobPanel';
+import type { CampaignTargetPayload, JobDetailPayload } from '../../src/shared/api-contract';
+
+const contact = (n: number, score: number): CampaignTargetPayload => ({
+  id: `per_${n}`, personId: `per_${n}`, name: `Contact ${n}`, headline: 'Engineer', company: 'Acme', profileSlug: `c${n}`,
+  profileUrl: '', degree: 2, relationship: 'none', location: null, score, status: 'requested', campaignId: 'cmp_1',
+  campaignRole: 'Data Engineer', campaignCompany: 'Acme', mediaKey: null, discoveredAt: '2026-10-01T00:00:00.000Z',
+  targetUpdatedAt: '2026-10-02T00:00:00.000Z',
+});
+
+const base: JobDetailPayload = {
+  job: {
+    id: 'job_1', title: 'Data Engineer', company: 'Acme', location: 'Edmonton', workplaceType: 'hybrid', url: '', postedText: '2 days ago',
+    postedAt: '2026-10-10T00:00:00.000Z', status: 'onsite', previousStatus: null, appliedAt: null, mediaKey: null,
+    campaignId: 'cmp_1', fit: 80, contacted: 0, accepted: 0, replied: 0,
+  },
+  fit: { total: 83, partial: false, breakdown: { title: 40, skills: 33, location: 10 }, matchedSkills: ['Python', 'SQL'], missingSkills: ['Rust'] },
+  description: 'We use Python and SQL daily.',
+  campaign: { id: 'cmp_1', company: 'Acme', targets: 4 },
+  topContacts: [contact(1, 90), contact(2, 60), contact(3, 30)],
+};
+
+const noop = () => {};
+const render = (detail: JobDetailPayload) => renderToStaticMarkup(
+  <JobPanel detail={detail} onClose={noop} onOpenCampaign={noop} onOpenOutreach={noop} onClear={noop} onRestore={noop} />,
+);
+
+describe('JobPanel', () => {
+  it('shows the fit breakdown, skills, and best contacts', () => {
+    const html = render(base);
+    expect(html).toContain('role="dialog"');
+    expect(html).toContain('aria-label="Data Engineer"');
+    expect(html).toContain('Skills match · 33/50');
+    expect(html).toContain('Title match · 40/40');
+    expect(html).toContain('Location · 10/10');
+    expect(html).toContain('✓ Python');
+    expect(html).toContain('Rust');
+    expect(html).toContain('Contact 1');
+    expect(html).toContain('Open in Outreach');
+    expect(html).toContain('Clear job');
+  });
+
+  it('links to the whole campaign when there are more contacts than shown', () => {
+    expect(render(base)).toContain('See all 4 in Acme campaign →');
+    expect(render({ ...base, campaign: { id: 'cmp_1', company: 'Acme', targets: 3 } })).toContain('Open Acme campaign →');
+  });
+
+  it('copes with a job that has no campaign, description, or profile', () => {
+    const html = render({ ...base, fit: null, description: '', campaign: null, topContacts: [], job: { ...base.job, campaignId: null, fit: null } });
+    expect(html).toContain('No description saved for this job.');
+    expect(html).toContain('No contacts found yet.');
+    expect(html).not.toContain('campaign →');
+    expect(html).not.toContain('Skills match');
+  });
+
+  it('says when fit is partial because there is no description', () => {
+    const html = render({ ...base, description: '', fit: { ...base.fit!, partial: true, matchedSkills: [] } });
+    expect(html).toContain('Skills unknown without a description');
+  });
+
+  it('offers Restore, not Outreach, for a cleared job', () => {
+    const html = render({ ...base, job: { ...base.job, status: 'skipped', previousStatus: 'onsite' } });
+    expect(html).toContain('>Cleared<');
+    expect(html).toContain('Restore');
+    expect(html).not.toContain('Open in Outreach');
+    expect(html).not.toContain('Clear job');
+  });
+});

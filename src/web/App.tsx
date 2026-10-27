@@ -1,11 +1,12 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { MotionConfig } from 'motion/react';
+import { AnimatePresence, MotionConfig } from 'motion/react';
+import JobPanel from '@/components/JobPanel';
 import Shell from '@/components/Shell';
 import { useEndpoint, postJson } from '@/lib/api';
 import { applyTheme, fromLegacyTab, readTheme, type LegacyTab, type Tab, type ThemePref } from '@/lib/tabs';
 import CampaignDetail from '@/views/CampaignDetail';
+import Board from '@/views/Board';
 import Campaigns from '@/views/Campaigns';
-import Jobs from '@/views/Jobs';
 import People from '@/views/People';
 import PersonDetail from '@/views/PersonDetail';
 import Performance from '@/views/Performance';
@@ -16,6 +17,7 @@ import type { GroupBy } from '../shared/analytics-contract';
 import type {
   CampaignDetailPayload,
   CampaignsPayload,
+  JobDetailPayload,
   JobsPayload,
   PeoplePayload,
   PerfPayload,
@@ -39,14 +41,22 @@ export default function App() {
   const [generated, setGenerated] = useState<string | null>(null);
   const [refresh, setRefresh] = useState(0);
   const [theme, setTheme] = useState<ThemePref>(() => readTheme());
+  const [jobId, setJobId] = useState<string | null>(null);
 
   useEffect(() => { applyTheme(theme); }, [theme]);
+  useEffect(() => {
+    if (jobId === null) return undefined;
+    const onKey = (event: KeyboardEvent): void => { if (event.key === 'Escape') setJobId(null); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [jobId]);
 
   const summary = useEndpoint<SummaryPayload>(`/api/summary?r=${refresh}`);
   const needCount = summary.data?.counts.pendingApprovals ?? 0;
 
   const changeTab = (next: Tab): void => {
     setTab(next);
+    setJobId(null);
     setCampaignId(null);
     setPersonId(null);
     // The scope belongs to the high-score link that opened it, not to the tab.
@@ -56,6 +66,7 @@ export default function App() {
 
   const openCampaign = (id: string, origin: 'campaigns' | 'person' = 'campaigns'): void => {
     setCampaignOrigin(origin);
+    setJobId(null);
     setCampaignId(id);
     setTab('campaigns');
   };
@@ -105,7 +116,7 @@ export default function App() {
         {clearError === null ? null : <p className="mb-3 text-sm text-coral-ink" data-clear-error>{clearError}</p>}
         {tab === 'board' ? (
           <AsyncPanel<JobsPayload> key={`board-${refresh}`} path="/api/jobs">
-            {(payload) => <Jobs payload={payload} scope="applied" onOpenCampaign={openCampaign} />}
+            {(payload) => <Board payload={payload} onOpenJob={setJobId} />}
           </AsyncPanel>
         ) : null}
         {tab === 'outreach' ? (
@@ -168,6 +179,19 @@ export default function App() {
             </AsyncPanel>
           </div>
         ) : null}
+        <AnimatePresence>
+          {jobId === null ? null : (
+            <JobPanelHost
+              key={jobId}
+              jobId={jobId}
+              refresh={refresh}
+              onClose={() => setJobId(null)}
+              onOpenCampaign={openCampaign}
+              onOpenOutreach={() => changeTab('outreach')}
+              onChanged={() => { setJobId(null); setRefresh((value) => value + 1); }}
+            />
+          )}
+        </AnimatePresence>
       </Shell>
     </MotionConfig>
   );
@@ -223,4 +247,42 @@ export function AsyncPanel<T>({
   if (error !== null) return <p className="empty text-sm text-destructive">{error}</p>;
   if (data === null) return <p className="empty text-sm text-muted-foreground">Nothing to show.</p>;
   return <>{children(data)}</>;
+}
+
+interface JobPanelHostProps {
+  jobId: string;
+  refresh: number;
+  onClose: () => void;
+  onOpenCampaign: (campaignId: string) => void;
+  onOpenOutreach: (jobId: string) => void;
+  /** Called after a clear or restore from the panel, so the board reloads. */
+  onChanged: () => void;
+}
+
+/** Loads one job's detail and shows the drawer; stays out of the way until the payload is here. */
+function JobPanelHost({ jobId, refresh, onClose, onOpenCampaign, onOpenOutreach, onChanged }: JobPanelHostProps) {
+  const { data, error } = useEndpoint<JobDetailPayload>(`/api/job/${encodeURIComponent(jobId)}?r=${refresh}`);
+  const [writeError, setWriteError] = useState<string | null>(null);
+  if (data === null) return error === null ? null : <p className="fixed bottom-4 right-4 z-50 rounded-xl bg-coral-soft px-3 py-2 text-sm text-coral-ink">{error}</p>;
+  const write = async (route: string, body: unknown): Promise<void> => {
+    try {
+      await postJson(`/api/job/${encodeURIComponent(jobId)}/${route}`, body);
+      onChanged();
+    } catch (err) {
+      setWriteError(err instanceof Error ? err.message : String(err));
+    }
+  };
+  return (
+    <>
+      <JobPanel
+        detail={data}
+        onClose={onClose}
+        onOpenCampaign={onOpenCampaign}
+        onOpenOutreach={onOpenOutreach}
+        onClear={() => { void write('status', { status: 'skipped' }); }}
+        onRestore={() => { void write('restore', {}); }}
+      />
+      {writeError === null ? null : <p role="alert" className="fixed bottom-4 right-4 z-[60] rounded-xl bg-coral-soft px-3 py-2 text-sm text-coral-ink">{writeError}</p>}
+    </>
+  );
 }

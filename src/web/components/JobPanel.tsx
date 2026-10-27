@@ -1,0 +1,109 @@
+import { Fragment, useState } from 'react';
+import { motion } from 'motion/react';
+import { fitTone, stageLabel } from '@/lib/board';
+import type { JobDetailPayload } from '../../shared/api-contract';
+
+const FIT_TEXT = { mint: 'text-mint-ink', sun: 'text-sun-ink', coral: 'text-coral-ink', mute: 'text-ink-muted' } as const;
+const flag = 'rounded-full px-2.5 py-0.5 text-xs font-bold';
+
+export interface JobPanelProps {
+  detail: JobDetailPayload;
+  onClose: () => void;
+  onOpenCampaign: (campaignId: string) => void;
+  onOpenOutreach: (jobId: string) => void;
+  onClear: (jobId: string) => void;
+  onRestore: (jobId: string) => void;
+}
+
+/** Right-hand drawer with everything known about one job. Esc and the scrim close it (Esc is handled by the app). */
+export default function JobPanel({ detail, onClose, onOpenCampaign, onOpenOutreach, onClear, onRestore }: JobPanelProps) {
+  const { job, fit, description, campaign, topContacts } = detail;
+  const [more, setMore] = useState(false);
+  const cleared = job.status === 'skipped';
+  const total = fit?.total ?? job.fit;
+  return (
+    <Fragment>
+      <motion.div className="fixed inset-0 z-40 bg-scrim-ink/40" onClick={onClose} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} />
+      <motion.aside
+        role="dialog"
+        aria-label={job.title}
+        className="fixed inset-y-0 right-0 z-50 w-full max-w-md overflow-y-auto bg-surface p-5 shadow-2xl"
+        initial={{ x: 60, opacity: 0 }}
+        animate={{ x: 0, opacity: 1 }}
+        exit={{ x: 60, opacity: 0 }}
+        transition={{ type: 'spring', stiffness: 380, damping: 36 }}
+      >
+        <button type="button" aria-label="Close" className="absolute right-4 top-4 h-8 w-8 rounded-full text-xl text-ink-muted hover:bg-surface-2" onClick={onClose}>×</button>
+        <h2 className="pr-10 text-xl font-extrabold text-ink">{job.title}</h2>
+        <small className="text-ink-muted">{job.company}</small>
+        <div className="mt-2.5 flex flex-wrap gap-1.5">
+          <span className={`${flag} bg-violet-soft text-violet-ink`}>{stageLabel(job.status)}</span>
+          {job.location === '' ? null : <span className={`${flag} bg-surface-2 text-ink-muted`}>{job.location}</span>}
+          {job.workplaceType === 'unknown' ? null : <span className={`${flag} bg-surface-2 text-ink-muted`}>{job.workplaceType.replace('_', '-')}</span>}
+          {job.postedText === '' ? null : <span className={`${flag} bg-surface-2 text-ink-muted`}>{job.postedText}</span>}
+        </div>
+
+        {total === null ? null : (
+          <div className="mt-4 flex items-center gap-4">
+            <div className={`text-5xl font-extrabold tabular-nums ${FIT_TEXT[fitTone(total)]}`}>{total}</div>
+            {fit === null ? null : (
+              <ul className="text-sm text-ink-muted">
+                <li>Skills match · {fit.breakdown.skills}/50</li>
+                <li>Title match · {fit.breakdown.title}/40</li>
+                <li>Location · {fit.breakdown.location}/10</li>
+              </ul>
+            )}
+          </div>
+        )}
+
+        {fit === null ? null : (
+          <>
+            <h4 className="mb-1.5 mt-5 text-sm font-extrabold text-ink">Skills</h4>
+            {fit.partial ? <p className="mb-1.5 text-xs text-ink-muted">Skills unknown without a description</p> : null}
+            <div className="flex flex-wrap gap-1.5">
+              {fit.matchedSkills.map((skill) => <span key={skill} className={`${flag} bg-mint-soft text-mint-ink`}>✓ {skill}</span>)}
+              {fit.missingSkills.map((skill) => <span key={skill} className={`${flag} bg-surface-2 text-ink-muted`}>{skill}</span>)}
+            </div>
+          </>
+        )}
+
+        <h4 className="mb-1.5 mt-5 text-sm font-extrabold text-ink">Description</h4>
+        {description === '' ? (
+          <p className="text-sm text-ink-muted">No description saved for this job.</p>
+        ) : (
+          <>
+            <p className={`whitespace-pre-line text-sm text-ink ${more ? '' : 'line-clamp-4'}`}>{description}</p>
+            <button type="button" className="mt-1 text-xs font-bold text-violet-ink hover:underline" onClick={() => setMore(!more)}>{more ? 'Show less' : 'Show more'}</button>
+          </>
+        )}
+
+        <h4 className="mb-1.5 mt-5 text-sm font-extrabold text-ink">Best contacts for this job</h4>
+        {topContacts.length === 0 ? (
+          <p className="text-sm text-ink-muted">No contacts found yet.</p>
+        ) : (
+          <ul className="space-y-1.5">
+            {topContacts.map((contact) => (
+              <li key={contact.id} className="flex flex-wrap items-center gap-2 text-sm">
+                <b className="text-ink">{contact.name}</b>
+                <span className={`${flag} bg-surface-2 text-ink-muted`}>{contact.status}</span>
+                <small className="text-ink-muted">{contact.headline} · score {contact.score}</small>
+              </li>
+            ))}
+          </ul>
+        )}
+        {campaign === null ? null : (
+          <button type="button" className="mt-2 text-sm font-bold text-violet-ink hover:underline" onClick={() => onOpenCampaign(campaign.id)}>
+            {campaign.targets > topContacts.length ? `See all ${campaign.targets} in ${campaign.company} campaign →` : `Open ${campaign.company} campaign →`}
+          </button>
+        )}
+
+        <div className="mt-6 flex gap-2">
+          {cleared ? null : <button type="button" className="rounded-xl bg-violet px-3.5 py-2 text-sm font-bold text-on-violet" onClick={() => onOpenOutreach(job.id)}>Open in Outreach</button>}
+          {cleared
+            ? <button type="button" className="rounded-xl bg-surface-2 px-3.5 py-2 text-sm font-bold text-ink" onClick={() => onRestore(job.id)}>Restore</button>
+            : <button type="button" className="rounded-xl bg-surface-2 px-3.5 py-2 text-sm font-bold text-ink" onClick={() => onClear(job.id)}>Clear job</button>}
+        </div>
+      </motion.aside>
+    </Fragment>
+  );
+}

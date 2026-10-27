@@ -59,3 +59,6 @@ export function fitTone(fit: number | null): 'mint' | 'sun' | 'coral' | 'mute' {
   if (fit >= 50) return 'sun';
   return 'coral';
 }
+
+export const stageLabel = (status: string): string =>
+  status === 'skipped' ? 'Cleared' : STAGES.find((stage) => stage.id === status)?.name ?? status;
