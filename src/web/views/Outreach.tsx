@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useEndpoint } from '@/lib/api';
-import { bubbles, currentDraft, queueFromRungs, type Bubble, type QueueGroup } from '@/lib/outreach';
+import { conversation, currentDraft, queueFromRungs, type Conversation, type QueueGroup } from '@/lib/outreach';
 import { formatAge } from '@/lib/format';
 import type { PersonDetailPayload, SummaryPayload } from '../../shared/api-contract';
 
@@ -86,7 +86,7 @@ function PersonPane({ personId, title, subtitle, score, onSkip, onOpenPerson }: 
   onSkip: (personId: string) => void; onOpenPerson: ((personId: string) => void) | undefined;
 }) {
   const { data, error } = useEndpoint<PersonDetailPayload>(`/api/person/${encodeURIComponent(personId)}`);
-  const thread = data === null ? [] : bubbles(data.interactions);
+  const convo = data === null ? null : conversation(data.interactions, data.thread);
   const draft = data === null ? null : currentDraft(data.interactions);
   return (
     <>
@@ -98,7 +98,7 @@ function PersonPane({ personId, title, subtitle, score, onSkip, onOpenPerson }: 
         </div>
         {error === null ? null : <p className="text-sm text-coral-ink">{error}</p>}
         {data === null && error === null ? <p className="text-sm text-ink-muted">Loading…</p> : null}
-        {data === null ? null : <ThreadView name={title} thread={thread} />}
+        {convo === null ? null : <ThreadView name={title} conversation={convo} />}
         <div className="rounded-xl bg-violet-soft p-3">
           <small className="text-xs font-bold text-violet-ink">{draft === null ? 'No draft yet' : 'Draft · not sent'}</small>
           {draft === null ? null : <p className="mt-1 whitespace-pre-line text-sm text-ink">{draft.text}</p>}
@@ -140,23 +140,41 @@ function SidePane({ detail }: { detail: PersonDetailPayload | null }) {
   );
 }
 
-/** The conversation so far. A reply known only from the inbox preview is marked as such, since reading the whole thread marks it seen. */
-export function ThreadView({ name, thread }: { name: string; thread: readonly Bubble[] }) {
-  const preview = thread.some((bubble) => bubble.unopened);
+const SENTIMENT_CHIP = { positive: 'bg-mint-soft text-mint-ink', neutral: 'bg-surface-2 text-ink-muted', negative: 'bg-coral-soft text-coral-ink' } as const;
+
+/**
+ * The conversation so far. With a saved thread it is the whole conversation as read; otherwise it is your sends plus
+ * any reply known only from the inbox preview, which is marked as such since reading the whole thread marks it seen.
+ * A summary you logged is shown apart from the messages, with its sentiment.
+ */
+export function ThreadView({ name, conversation: convo }: { name: string; conversation: Conversation }) {
+  const preview = convo.messages.some((bubble) => bubble.unopened);
   return (
     <div className="space-y-2">
-      {thread.map((bubble) => (
+      {convo.full && convo.readAt !== null ? (
+        <p className="text-xs text-ink-muted">Full conversation · read {formatAge(convo.readAt, new Date())}</p>
+      ) : null}
+      {convo.messages.map((bubble) => (
         <div key={bubble.id} className={`max-w-[85%] rounded-2xl px-3 py-2 text-sm ${bubble.direction === 'out' ? 'ml-auto bg-violet text-on-violet' : 'bg-surface-2 text-ink'}`}>
-          <small className="block text-[11px] opacity-70">{bubble.direction === 'out' ? 'You' : name} · {formatAge(bubble.at, new Date())}{bubble.unopened ? ' · Preview only' : ''}</small>
+          <small className="block text-[11px] opacity-70">
+            {bubble.direction === 'out' ? 'You' : name} · {bubble.label ?? formatAge(bubble.at, new Date())}{bubble.unopened ? ' · Preview only' : ''}
+          </small>
           {bubble.text}
         </div>
       ))}
-      {thread.length === 0 ? <p className="text-sm text-ink-muted">No messages yet.</p> : null}
+      {convo.messages.length === 0 ? <p className="text-sm text-ink-muted">No messages yet.</p> : null}
       {preview ? (
         <p className="rounded-xl bg-sun-soft px-3 py-2 text-xs text-sun-ink">
           This is LinkedIn's preview of their latest message; the thread hasn't been opened. When you're ready to answer, ask Claude to run check_replies for {name}: that opens only their conversation and marks it seen.
         </p>
       ) : null}
+      {convo.notes.map((note) => (
+        <div key={note.id} className="rounded-xl border border-line px-3 py-2 text-xs text-ink-muted">
+          <b className="text-ink">Summary (logged)</b> · {formatAge(note.at, new Date())}
+          {note.sentiment ? <span className={`ml-2 rounded-full px-2 py-0.5 font-bold ${SENTIMENT_CHIP[note.sentiment]}`}>{note.sentiment}</span> : null}
+          <p className="mt-1 text-sm text-ink">{note.text}</p>
+        </div>
+      ))}
     </div>
   );
 }
