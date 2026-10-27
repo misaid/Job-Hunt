@@ -15,7 +15,7 @@ export function dashboardTokenPath(dataDir: string): string {
   return path.join(dataDir, 'dashboard-token');
 }
 
-export function loadOrCreateDashboardToken(dataDir: string): string {
+export function loadOrCreateDashboardToken(dataDir: string, rotate?: boolean): string {
   const file = dashboardTokenPath(dataDir);
   try {
     const existing = fs.readFileSync(file, 'utf8').trim();
@@ -24,6 +24,13 @@ export function loadOrCreateDashboardToken(dataDir: string): string {
     if (TOKEN_PATTERN.test(existing)) return existing;
   } catch {
     // Missing or unreadable: fall through and issue a new one.
+  }
+
+  if (rotate) {
+    const newToken = crypto.randomBytes(TOKEN_BYTES).toString('hex');
+    fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+    fs.writeFileSync(file, `${newToken}\n`, { mode: 0o600 });
+    return newToken;
   }
 
   const token = crypto.randomBytes(TOKEN_BYTES).toString('hex');

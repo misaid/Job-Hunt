@@ -11,6 +11,7 @@ import { registerProfileTools } from './tools/profile.js';
 import { registerDataTools } from './tools/data.js';
 import { registerExtras } from './mcp/extras.js';
 import { registerMediaTools } from './tools/media.js';
+import { registerHealthTools } from './tools/health.js';
 
 async function main(): Promise<void> {
   const deps = await buildDeps();
@@ -24,6 +25,7 @@ async function main(): Promise<void> {
   registerDataTools(server, deps);
   registerExtras(server, deps);
   registerMediaTools(server, deps);
+  registerHealthTools(server, deps);
   const transport = new StdioServerTransport();
   await server.connect(transport);
   const shutdown = async () => {
