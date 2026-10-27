@@ -44,7 +44,7 @@ export async function draftOutreachPrompt(deps: Deps, args: { personId: string; 
     '- Nothing is sent from this prompt. Return the draft only.',
     `- After the human approves the wording, call ${PREPARE_TOOL[stage]}, show the preview and approvalId, and wait.`,
     '- Never invent an employer, a metric, or a shared connection.',
-    '- If the person already replied, a follow-up is the wrong action; use check_replies first.',
+    '- If the person already replied, a follow-up is the wrong action; use check_replies for that one person first.',
     '',
     'Context packet:',
     JSON.stringify(context, null, 2),
