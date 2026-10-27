@@ -6,6 +6,7 @@ import { AppError } from '../errors.js';
 import { rankPerson } from '../domain/ranking.js';
 import { awaitDelay, evaluatePacing } from '../domain/pacing.js';
 import { followUpStatus } from '../domain/followup.js';
+import { matchInboxReplies } from '../domain/inbox.js';
 import type { Campaign, RawPerson } from '../types.js';
 
 async function resolveCompanyId(deps: Deps, campaign: Campaign | undefined, input: { company: string; companyUrl?: string }): Promise<string> {
@@ -170,6 +171,26 @@ export async function checkReplies(deps: Deps, input: { personId: string; campai
   return { checked: 1, threads, failed };
 }
 
+/**
+ * Look at the Messaging list for new replies from people you track, without opening any conversation, so
+ * nothing is marked as read. Each new reply is saved as `reply_detected` with the snippet LinkedIn shows.
+ * Conversations that do not match a connected person you have messaged are dropped, never stored or returned.
+ */
+export async function checkInbox(deps: Deps, _input: Record<string, never>) {
+  const rows = await deps.browser.readInboxList();
+  const state = deps.store.raw();
+  const { detections, ambiguous } = matchInboxReplies(rows, state.people, state.interactions);
+  const newReplies = detections.map((detection) => {
+    deps.store.appendInteraction({
+      type: 'reply_detected', personId: detection.personId,
+      ...(detection.campaignId !== undefined ? { campaignId: detection.campaignId } : {}),
+      text: detection.snippet, dateLabel: detection.dateLabel,
+    });
+    return { personId: detection.personId, name: deps.store.getPerson(detection.personId).name, snippet: detection.snippet, dateLabel: detection.dateLabel };
+  });
+  return { checked: rows.length, newReplies, ambiguous };
+}
+
 export async function refreshPeople(deps: Deps, input: { campaignId?: string; personIds?: string[]; limit?: number }) {
   const limit = Math.min(Math.max(input.limit ?? 10, 1), 50);
   const selected = input.personIds
@@ -301,6 +322,7 @@ export function registerDiscoveryTools(server: McpServer, deps: Deps): void {
   registerTool(server, deps, 'get_outreach_context', 'Everything needed to draft: person, campaign JD, profile, follow-up state, prior messages, variants, limits, and pacing.', z.object({
     personId: z.string(), campaignId: z.string().optional(),
   }), getOutreachContext);
+  registerTool(server, deps, 'check_inbox', 'Look at the LinkedIn Messaging list for new replies from people you have messaged. Read-only and does NOT open any conversation, so nothing is marked as read. Returns who replied and the latest snippet only; conversations that do not match a tracked person are discarded. Follow up with check_replies for ONE person when the user wants to read and answer.', z.object({}), checkInbox);
   registerTool(server, deps, 'check_replies', 'Open ONE connected person\'s conversation and return the inbound messages since your last message. Read-only. personId is required: opening a thread marks it as read on LinkedIn, so there is deliberately no bulk mode. Only call this for a person the user wants to answer now.', checkRepliesSchema, checkReplies);
   registerTool(server, deps, 'set_person_note', 'Store a personalization hook about a person.', z.object({
     personId: z.string(), note: z.string(),
