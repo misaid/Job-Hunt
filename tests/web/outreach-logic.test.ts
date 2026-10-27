@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bubbles, currentDraft, queueFromRungs, waitingReplyCount } from '@/lib/outreach';
+import { bubbles, conversation, currentDraft, queueFromRungs, waitingReplyCount } from '@/lib/outreach';
 import type { RungsPayload } from '../../src/shared/analytics-contract';
 import type { PersonInteractionRow } from '../../src/shared/api-contract';
 
@@ -87,12 +87,12 @@ describe('bubbles with a detected reply', () => {
     expect(out.map((b) => [b.direction, b.text, b.unopened])).toEqual([['out', 'Hi', false], ['in', 'Happy to chat', true]]);
   });
 
-  it('drops the unopened marker once the full reply is logged after it', () => {
+  it('keeps the preview when a summary is logged after it, since a summary is not the message itself', () => {
     const out = bubbles([
       row('1', 'reply_detected', '2026-10-02T00:00:00.000Z', { text: 'Happy to chat' }),
-      row('2', 'reply_logged', '2026-10-02T01:00:00.000Z', { text: 'Happy to chat, Thursday works' }),
+      row('2', 'reply_logged', '2026-10-02T01:00:00.000Z', { text: 'They want to chat' }),
     ]);
-    expect(out.map((b) => b.text)).toEqual(['Happy to chat, Thursday works']);
+    expect(out.map((b) => [b.text, b.kind])).toEqual([['Happy to chat', 'message'], ['They want to chat', 'summary']]);
   });
 });
 
@@ -100,6 +100,49 @@ describe('waitingReplyCount', () => {
   it('counts the people whose reply is waiting, for the Outreach badge', () => {
     expect(waitingReplyCount(rungs)).toBe(1);
     expect(waitingReplyCount({ pendingApprovals: 0, groups: [] } as unknown as RungsPayload)).toBe(0);
+  });
+});
+
+describe('conversation', () => {
+  const thread = { readAt: '2026-10-20T10:00:00.000Z', messages: [
+    { direction: 'out' as const, text: 'Hi Dana', atText: 'Oct 18' },
+    { direction: 'in' as const, text: 'Hello', atText: '1:47 PM' },
+    { direction: 'in' as const, text: 'Why did you reach out?', atText: '2:47 PM' },
+  ] };
+
+  it('shows the whole saved thread, in order, with LinkedIn\'s own time labels', () => {
+    const c = conversation([], thread);
+    expect(c.full).toBe(true);
+    expect(c.readAt).toBe('2026-10-20T10:00:00.000Z');
+    expect(c.messages.map((m) => [m.direction, m.text, m.label, m.unopened])).toEqual([
+      ['out', 'Hi Dana', 'Oct 18', false], ['in', 'Hello', '1:47 PM', false], ['in', 'Why did you reach out?', '2:47 PM', false],
+    ]);
+  });
+
+  it('keeps a logged summary apart from the messages, with its sentiment', () => {
+    const c = conversation([row('1', 'reply_logged', '2026-10-20T11:00:00.000Z', { text: 'Curious, asks why', sentiment: 'neutral' })], thread);
+    expect(c.messages.map((m) => m.text)).not.toContain('Curious, asks why');
+    expect(c.notes).toEqual([expect.objectContaining({ text: 'Curious, asks why', sentiment: 'neutral' })]);
+  });
+
+  it('adds a reply seen in the inbox list only if it arrived after the thread was read', () => {
+    const before = row('1', 'reply_detected', '2026-10-20T09:00:00.000Z', { text: 'older preview' });
+    const after = row('2', 'reply_detected', '2026-10-20T12:00:00.000Z', { text: 'newer preview' });
+    const c = conversation([before, after], thread);
+    expect(c.messages.map((m) => m.text)).not.toContain('older preview');
+    expect(c.messages.at(-1)).toMatchObject({ text: 'newer preview', unopened: true });
+  });
+
+  it('without a saved thread, shows sends and previews, not the logged summary', () => {
+    const c = conversation([
+      row('1', 'message_sent', '2026-10-18T00:00:00.000Z', { text: 'Hi Dana' }),
+      row('2', 'reply_detected', '2026-10-19T00:00:00.000Z', { text: 'Preview text' }),
+      row('3', 'reply_logged', '2026-10-19T01:00:00.000Z', { text: 'My summary', sentiment: 'positive' }),
+    ], null);
+    expect(c.full).toBe(false);
+    expect(c.readAt).toBeNull();
+    expect(c.messages.map((m) => m.text)).toEqual(['Hi Dana', 'Preview text']);
+    expect(c.notes.map((n) => [n.text, n.sentiment])).toEqual([['My summary', 'positive']]);
   });
 });
 

@@ -251,5 +251,24 @@ describe('detected replies in the replied_awaiting rung', () => {
     expect(entries).toHaveLength(1);
     expect(entries[0]?.detail).toBeUndefined();
   });
-});
 
+  it('drops the not-opened label once the thread has been read after the reply was detected', () => {
+    const read = state({
+      people: [{ ...person(1), relationship: 'connected', thread: { readAt: '2026-10-19T03:00:00.000Z', messages: [{ direction: 'in', text: 'Happy to chat' }] } }],
+      targets: [target('per_1', 60, 'messaged')],
+      interactions: [event('message_sent', 'per_1', '2026-10-18T00:00:00.000Z'), event('reply_detected', 'per_1', '2026-10-19T00:00:00.000Z', { text: 'Happy to chat' })],
+    });
+    const entries = todayRungs(read, NOW).groups.find((g) => g.rung === 'replied_awaiting')?.entries ?? [];
+    expect(entries).toHaveLength(1);
+    expect(entries[0]?.detail).toBe('Thread read, your turn');
+  });
+
+  it('keeps the not-opened label when a newer reply was detected after the last read', () => {
+    const stale = state({
+      people: [{ ...person(1), relationship: 'connected', thread: { readAt: '2026-10-19T00:00:00.000Z', messages: [] } }],
+      targets: [target('per_1', 60, 'messaged')],
+      interactions: [event('message_sent', 'per_1', '2026-10-18T00:00:00.000Z'), event('reply_detected', 'per_1', '2026-10-19T06:00:00.000Z', { text: 'Another' })],
+    });
+    expect(todayRungs(stale, NOW).groups.find((g) => g.rung === 'replied_awaiting')?.entries[0]?.detail).toBe('New reply, not opened');
+  });
+});

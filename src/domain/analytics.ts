@@ -519,8 +519,10 @@ export function todayRungs(state: AnalyticsInput, now: Date): RungsPayload {
     if (history.some((interaction) =>
       interaction.type === 'message_sent' && interaction.outcome === 'ok' && interaction.at >= reply.at)) continue;
     const campaignId = history.find((interaction) => interaction.campaignId)?.campaignId;
+    // A reply seen only in the inbox list is "not opened" until the thread has been read after it arrived.
+    const threadRead = person.thread !== undefined && person.thread.readAt >= reply.at;
     replied.push(personEntry(state, 'replied_awaiting', person, campaignId, reply.at, reply.type === 'reply_detected'
-      ? { detail: 'New reply, not opened', ...(reply.text ? { subtitle: reply.text.slice(0, 160) } : {}) }
+      ? { detail: threadRead ? 'Thread read, your turn' : 'New reply, not opened', ...(reply.text ? { subtitle: reply.text.slice(0, 160) } : {}) }
       : {}));
   }
 

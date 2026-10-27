@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import Outreach, { ThreadView } from '@/views/Outreach';
+import type { Conversation } from '@/lib/outreach';
 import type { SummaryPayload } from '../../src/shared/api-contract';
 
 const entry = (rung: string, personId: string, title: string) => ({ rung, personId, title, subtitle: 'Acme · Staff Engineer', at: '2026-10-20T00:00:00.000Z', mediaKey: null, score: 61 });
@@ -47,21 +48,33 @@ describe('Outreach', () => {
 
 describe('ThreadView', () => {
   const at = '2026-10-20T00:00:00.000Z';
+  const conv = (over: Partial<Conversation>): Conversation => ({ messages: [], notes: [], full: false, readAt: null, ...over });
+  const msg = (over: Partial<Conversation['messages'][number]>) => ({ id: '1', direction: 'in' as const, text: 'x', at, unopened: false, kind: 'message' as const, ...over });
+
   it('marks a reply known only from the inbox preview and says how to read the full thread', () => {
-    const html = renderToStaticMarkup(<ThreadView name="Yousuf Jamal" thread={[{ id: '1', direction: 'in', text: 'Bing chiling', at, unopened: true }]} />);
+    const html = renderToStaticMarkup(<ThreadView name="Yousuf Jamal" conversation={conv({ messages: [msg({ text: 'Bing chiling', unopened: true })] })} />);
     expect(html).toContain('Bing chiling');
     expect(html).toContain('Preview only');
     expect(html).toContain('check_replies');
     expect(html).toContain('marks it seen');
   });
 
-  it('shows no preview notice when every message was read in full', () => {
-    const html = renderToStaticMarkup(<ThreadView name="Dana" thread={[{ id: '1', direction: 'in', text: 'Happy to chat', at, unopened: false }]} />);
+  it('shows the whole thread with a note saying when it was read, and no preview notice', () => {
+    const html = renderToStaticMarkup(<ThreadView name="Dana" conversation={conv({ full: true, readAt: at, messages: [msg({ text: 'Hello', label: '1:47 PM' }), msg({ id: '2', direction: 'out', text: 'Hi Dana', label: 'Oct 18' })] })} />);
+    expect(html).toContain('Full conversation');
+    expect(html).toContain('1:47 PM');
+    expect(html).toContain('Hi Dana');
     expect(html).not.toContain('Preview only');
   });
 
+  it('shows a logged summary as a summary with its sentiment, not as something they said', () => {
+    const html = renderToStaticMarkup(<ThreadView name="Dana" conversation={conv({ messages: [msg({ text: 'Hi' })], notes: [msg({ id: 'n', kind: 'summary', text: 'Curious, asks why', sentiment: 'neutral' })] })} />);
+    expect(html).toContain('Summary (logged)');
+    expect(html).toContain('Curious, asks why');
+    expect(html).toContain('neutral');
+  });
+
   it('says there are no messages for an empty thread', () => {
-    expect(renderToStaticMarkup(<ThreadView name="Dana" thread={[]} />)).toContain('No messages yet.');
+    expect(renderToStaticMarkup(<ThreadView name="Dana" conversation={conv({})} />)).toContain('No messages yet.');
   });
 });
-
