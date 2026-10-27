@@ -7,7 +7,7 @@ import { rankPerson } from '../domain/ranking.js';
 import { awaitDelay, evaluatePacing } from '../domain/pacing.js';
 import { followUpStatus } from '../domain/followup.js';
 import { matchInboxReplies } from '../domain/inbox.js';
-import type { Campaign, RawPerson } from '../types.js';
+import type { Campaign, Person, RawPerson } from '../types.js';
 
 async function resolveCompanyId(deps: Deps, campaign: Campaign | undefined, input: { company: string; companyUrl?: string }): Promise<string> {
   if (campaign?.companyId) return campaign.companyId;
@@ -275,6 +275,28 @@ export async function resolveUnknown(deps: Deps, input: {
   };
 }
 
+/**
+ * The conversation to write a reply from: the whole thread as last read, its overall sentiment, and any reply seen
+ * in the inbox list after that. Null when there is nothing to go on. With only a preview it says to read the thread
+ * first, so a reply is never written from a snippet alone.
+ */
+function conversationFor(deps: Deps, person: Person) {
+  const detected = deps.store.listInteractions({ personId: person.id, type: ['reply_detected'] })
+    .filter((interaction) => interaction.text !== undefined)
+    .sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0))[0];
+  const thread = person.thread;
+  const newer = detected !== undefined && (thread === undefined || detected.at > thread.readAt) ? detected : undefined;
+  if (thread === undefined && newer === undefined) return null;
+  return {
+    threadRead: thread !== undefined,
+    readAt: thread?.readAt ?? null,
+    sentiment: thread?.sentiment ?? null,
+    messages: thread?.messages ?? [],
+    newerPreview: newer === undefined ? null : { text: newer.text ?? '', dateLabel: newer.dateLabel ?? null, at: newer.at },
+    ...(thread === undefined ? { advice: 'Only a preview of the latest message is known. Run check_replies for this person to read the whole thread before drafting.' } : {}),
+  };
+}
+
 export async function getOutreachContext(deps: Deps, input: { personId: string; campaignId?: string }) {
   const person = deps.store.getPerson(input.personId);
   const campaign = input.campaignId
@@ -295,6 +317,7 @@ export async function getOutreachContext(deps: Deps, input: { personId: string; 
       settings,
       now,
     }),
+    conversation: conversationFor(deps, person),
     priorMessages: deps.store.listInteractions({ personId: person.id, type: ['invite_sent', 'message_sent'] })
       .map((interaction) => ({ type: interaction.type, text: interaction.text, at: interaction.at, variant: interaction.variant })),
     variants: deps.store.listVariants(),
@@ -327,7 +350,7 @@ export function registerDiscoveryTools(server: McpServer, deps: Deps): void {
   registerTool(server, deps, 'check_accepted_connections', 'Refresh pending invitations and report who accepted.', z.object({
     campaignId: z.string().optional(), since: z.string().optional(),
   }), checkAcceptedConnections);
-  registerTool(server, deps, 'get_outreach_context', 'Everything needed to draft: person, campaign JD, profile, follow-up state, prior messages, variants, limits, and pacing.', z.object({
+  registerTool(server, deps, 'get_outreach_context', 'Everything needed to draft: person, campaign JD, profile, follow-up state, the conversation (whole saved thread, overall sentiment, any newer preview), your sent messages, variants, limits, and pacing.', z.object({
     personId: z.string(), campaignId: z.string().optional(),
   }), getOutreachContext);
   registerTool(server, deps, 'check_inbox', 'Look at the LinkedIn Messaging list (the Focused inbox only) for new replies from connected people you track (messaged, or a campaign target). Read-only and does NOT open any conversation, so nothing is marked as read. Returns who replied and the latest snippet only; conversations that do not match a tracked person are discarded. Follow up with check_replies for ONE person when the user wants to read and answer.', z.object({}), checkInbox);
