@@ -160,7 +160,7 @@ export default function JobPanel({ detail, onClose, onOpenCampaign, onOpenOutrea
           {cleared ? null : <button type="button" className="rounded-xl bg-violet px-3.5 py-2 text-sm font-bold text-on-violet" onClick={() => onOpenOutreach(job.id)}>Open in Outreach</button>}
           {cleared
             ? <button type="button" className="rounded-xl bg-surface-2 px-3.5 py-2 text-sm font-bold text-ink" onClick={() => onRestore(job.id)}>Restore</button>
-            : <button type="button" className="rounded-xl bg-surface-2 px-3.5 py-2 text-sm font-bold text-ink" onClick={() => onClear(job.id)}>Clear job</button>}
+            : <button type="button" className="rounded-xl bg-surface-2 px-3.5 py-2 text-sm font-bold text-ink" onClick={() => onClear(job.id)}>Archive job</button>}
         </div>
       </motion.aside>
     </Fragment>

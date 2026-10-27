@@ -60,7 +60,7 @@ export default function Board({ payload, onOpenJob }: BoardProps) {
     if (before === undefined || before.status === status) return;
     await write(id, status, 'status', (title) => {
       if (status === 'offer') celebrate();
-      if (status === 'skipped') say(`${title} cleared`, () => { void restore(id); });
+      if (status === 'skipped') say(`${title} archived`, () => { void restore(id); });
       else say(`${title} moved to ${stageLabel(status)}`);
     });
   }, [say, restore, write]);
@@ -143,7 +143,7 @@ function Columns({ jobs, onOpenJob, onClear, onAdvance, onDrop, onRestore }: {
       </LayoutGroup>
       <section className="rounded-2xl bg-surface p-3">
         <button type="button" aria-expanded={showCleared} className="flex w-full items-center gap-2 text-left" onClick={() => setShowCleared(!showCleared)}>
-          <b className="text-sm text-ink">Cleared jobs</b><span className="rounded-full bg-surface-2 px-2 text-xs font-bold text-ink-muted">{cleared.length}</span>
+          <b className="text-sm text-ink">Archive</b><span className="rounded-full bg-surface-2 px-2 text-xs font-bold text-ink-muted">{cleared.length}</span>
           <span className="flex-1" />
           <span className="text-xs text-ink-muted">{showCleared ? 'Hide' : 'Show'}</span>
         </button>
@@ -151,7 +151,7 @@ function Columns({ jobs, onOpenJob, onClear, onAdvance, onDrop, onRestore }: {
           {showCleared ? (
             <motion.div key="cleared" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="overflow-hidden">
               {cleared.length === 0 ? (
-                <p className="py-3 text-sm text-ink-muted">Nothing cleared. Cleared jobs stay here until you restore them.</p>
+                <p className="py-3 text-sm text-ink-muted">Nothing archived. Archived jobs stay here until you restore them.</p>
               ) : (
                 <ul className="divide-y divide-line">
                   {cleared.map((job) => (
@@ -196,7 +196,7 @@ export function JobsList({ jobs, onOpenJob, onStage, initialFilter = 'all' }: { 
           onChange={(event) => setQuery(event.target.value)}
           className="min-w-52 rounded-xl bg-surface px-3 py-1.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-violet-ink"
         />
-        <Segmented<ListFilter> label="Stage filter" value={filter} onChange={setFilter} options={[['all', 'Open'], ['applied', 'Applied'], ['phone_screen', 'Phone'], ['onsite', 'Onsite'], ['offer', 'Offer'], ['skipped', 'Cleared'], ['rejected', 'Rejected']]} />
+        <Segmented<ListFilter> label="Stage filter" value={filter} onChange={setFilter} options={[['all', 'Open'], ['applied', 'Applied'], ['phone_screen', 'Phone'], ['onsite', 'Onsite'], ['offer', 'Offer'], ['skipped', 'Archived'], ['rejected', 'Rejected']]} />
         <span className="flex-1" />
         <Segmented<ListSort> label="Sort" value={sort} onChange={setSort} options={[['time', 'Newest'], ['alpha', 'A–Z'], ['fit', 'Fit']]} />
       </div>
@@ -215,7 +215,7 @@ export function JobsList({ jobs, onOpenJob, onStage, initialFilter = 'all' }: { 
                 <td className="p-2">
                   <select aria-label={`Stage for ${job.title}`} value={job.status} onChange={(event) => onStage(job.id, event.target.value)} className="rounded-lg bg-surface-2 px-2 py-1">
                     {STAGES.map((stage) => <option key={stage.id} value={stage.id}>{stage.name}</option>)}
-                    <option value="skipped">Cleared</option>
+                    <option value="skipped">Archived</option>
                     {job.status === 'rejected' ? <option value="rejected" disabled>Rejected</option> : null}
                   </select>
                 </td>

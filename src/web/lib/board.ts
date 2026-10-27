@@ -64,7 +64,7 @@ export function fitTone(fit: number | null): 'mint' | 'sun' | 'coral' | 'mute' {
 }
 
 export const stageLabel = (status: string): string =>
-  status === 'skipped' ? 'Cleared' : STAGES.find((stage) => stage.id === status)?.name ?? status;
+  status === 'skipped' ? 'Archived' : STAGES.find((stage) => stage.id === status)?.name ?? status;
 
 export interface TrackedWrite {
   /** False once a newer write for the same job has started, so a stale failure must not roll the card back. */

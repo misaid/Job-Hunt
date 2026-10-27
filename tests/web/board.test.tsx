@@ -32,7 +32,7 @@ describe('Board', () => {
   it('gives each card a details button and a clear button with the job title', () => {
     const html = render([job('a', 'applied')]);
     expect(html).toContain('aria-label="Details for Role a"');
-    expect(html).toContain('aria-label="Clear Role a"');
+    expect(html).toContain('aria-label="Archive Role a"');
   });
 
   it('offers to move a card on, except from Offer', () => {
@@ -45,9 +45,9 @@ describe('Board', () => {
     expect(render([job('a', 'applied')])).toContain('Drag a job here when an offer lands.');
   });
 
-  it('counts cleared jobs in the Cleared jobs header', () => {
+  it('counts archived jobs in the Archive header', () => {
     const html = render([job('a', 'applied'), job('x', 'skipped', { previousStatus: 'onsite' })]);
-    expect(html).toMatch(/Cleared jobs<\/b><span[^>]*>1</);
+    expect(html).toMatch(/Archive<\/b><span[^>]*>1</);
     expect(html).toContain('1 applications');
   });
 
@@ -70,3 +70,11 @@ describe('JobsList', () => {
   });
 });
 
+
+describe('Archive wording', () => {
+  it('calls the stage Archived and the empty state an archive, never Cleared', () => {
+    const html = renderToStaticMarkup(<JobsList jobs={[job('x', 'skipped', { previousStatus: 'onsite' })]} onOpenJob={() => {}} onStage={() => {}} initialFilter="skipped" />);
+    expect(html).toContain('>Archived<');
+    expect(html).not.toContain('Cleared');
+  });
+});

@@ -66,8 +66,8 @@ export function JobCard({ job, onOpenJob, onClear, onAdvance, onDrop, onHover }:
           </button>
           <button
             type="button"
-            aria-label={`Clear ${job.title}`}
-            title="Clear this job"
+            aria-label={`Archive ${job.title}`}
+            title="Archive this job"
             className="h-6 w-6 rounded-full text-base leading-none text-ink-muted hover:bg-surface-2 hover:text-ink"
             onClick={(event) => { event.stopPropagation(); onClear(job.id); }}
             {...stop}

@@ -39,7 +39,7 @@ describe('JobPanel', () => {
     expect(html).toContain('Rust');
     expect(html).toContain('Contact 1');
     expect(html).toContain('Open in Outreach');
-    expect(html).toContain('Clear job');
+    expect(html).toContain('Archive job');
   });
 
   it('links to the whole campaign when there are more contacts than shown', () => {
@@ -60,12 +60,12 @@ describe('JobPanel', () => {
     expect(html).toContain('Skills unknown without a description');
   });
 
-  it('offers Restore, not Outreach, for a cleared job', () => {
+  it('offers Restore, not Outreach, for an archived job', () => {
     const html = render({ ...base, job: { ...base.job, status: 'skipped', previousStatus: 'onsite' } });
-    expect(html).toContain('>Cleared<');
+    expect(html).toContain('>Archived<');
     expect(html).toContain('Restore');
     expect(html).not.toContain('Open in Outreach');
-    expect(html).not.toContain('Clear job');
+    expect(html).not.toContain('Archive job');
   });
 
   it('is a modal dialog', () => {
@@ -80,7 +80,7 @@ describe('JobPanel', () => {
     expect(set).toContain('Clear interview');
   });
 
-  it('has no interview field for a cleared job', () => {
+  it('has no interview field for an archived job', () => {
     expect(render({ ...base, job: { ...base.job, status: 'skipped', previousStatus: 'onsite' } })).not.toContain('Interview time');
   });
 });
