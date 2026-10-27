@@ -184,6 +184,14 @@ export interface MessageOutcome {
 export type WorkplaceType = 'on_site' | 'remote' | 'hybrid' | 'unknown';
 export type JobStatus = 'new' | 'applied' | 'phone_screen' | 'onsite' | 'offer' | 'rejected' | 'skipped';
 
+/** One delivered message in a LinkedIn conversation. */
+export interface ThreadMessage {
+  direction: 'in' | 'out';
+  text: string;
+  /** The rendered timestamp label (not parsed into a date; LinkedIn localises it). */
+  atText?: string;
+}
+
 export interface RawJob {
   postingId: string;
   title: string;

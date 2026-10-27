@@ -1,4 +1,4 @@
-import type { Degree, InviteOutcome, MessageOutcome, MediaKind, MediaSource, RawJob, RawPerson, RawProfile, Relationship, SessionInfo } from '../types.js';
+import type { Degree, InviteOutcome, MessageOutcome, MediaKind, MediaSource, RawJob, RawPerson, RawProfile, Relationship, SessionInfo, ThreadMessage } from '../types.js';
 import type { Locator } from 'playwright';
 import type { MediaSink } from '../media/sink.js';
 import { mediaImagesSelector, personCardSelector, pickMediaImageIndex } from '../media/locate.js';
@@ -7,7 +7,7 @@ import { ensureSession, type SessionHandle } from './session.js';
 import { LINKEDIN, SELECTORS } from './linkedin.js';
 import { captureArtifacts, withArtifacts } from './artifacts.js';
 import { withRetry } from './retry.js';
-import { looksLikeNoResultsPage, looksLikeSearchPage, parseJobsHtml, parseProfileHtml, parseSearchHtml } from './parsers.js';
+import { looksLikeNoResultsPage, looksLikeSearchPage, parseJobDetailHtml, parseJobsHtml, parseProfileHtml, parseSearchHtml, parseThreadHtml } from './parsers.js';
 import { selectRecentJobs } from '../domain/jobs.js';
 import { isCompanyPageUrl, parseCompanyIdFromHtml, parseSoleCompanySlugFromSearchHtml } from '../domain/company.js';
 import { AppError } from '../errors.js';
@@ -49,6 +49,13 @@ export interface Browser {
    * stale overlay can never receive someone else's message.
    */
   sendMessage(slug: string, text: string, recipientName: string): Promise<MessageOutcome>;
+  /**
+   * Read the existing conversation with this person, without sending anything.
+   * Returns [] when the thread has no delivered messages yet.
+   */
+  readThread(slug: string, recipientName: string): Promise<ThreadMessage[]>;
+  /** Read a job posting's description text. */
+  getJobDescription(url: string): Promise<{ description: string }>;
 }
 
 /** Case-, accent-, and punctuation-insensitive form used to compare names. */
@@ -409,6 +416,28 @@ export class PlaywrightBrowser implements Browser {
       : { status: confirmed ? 'sent' : 'ambiguous' };
   }
 
+  async getJobDescription(url: string): Promise<{ description: string }> {
+    if (!/^https?:\/\/([a-z0-9-]+\.)*linkedin\.com\/jobs\//i.test(url)) {
+      throw new AppError('INVALID_INPUT', 'the URL is not a LinkedIn job posting', 'Pass the job\'s linkedin.com/jobs/view/… URL.');
+    }
+    return withArtifacts(this.session.page, this.artifactsDir, 'job-detail', async () => {
+      await ensureSession(this.session);
+      await this.session.page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30_000 });
+      await this.session.page.waitForTimeout(1_500);
+      const html = await this.session.page.content();
+      const parsed = parseJobDetailHtml(html);
+      if (parsed.description === '') {
+        throw new AppError(
+          'SELECTOR_FAILED',
+          'the job page contained no recognizable description',
+          'Open the posting manually; the description may be behind a login wall or a changed layout. No campaign was created.',
+          { step: 'job-detail', url },
+        );
+      }
+      return parsed;
+    });
+  }
+
   /** The vanity name a profile URL points at, if it points at a profile at all. */
   private profileSlugFromUrl(url: string): string | undefined {
     try {
@@ -417,6 +446,28 @@ export class PlaywrightBrowser implements Browser {
     } catch {
       return undefined;
     }
+  }
+
+  /**
+   * Open the conversation and read the page. This never types, never clicks
+   * Send, and never records an outcome: capture is a human-confirmed step in the
+   * tool layer, not something the browser decides.
+   */
+  async readThread(slug: string, recipientName: string): Promise<ThreadMessage[]> {
+    await this.navigate(LINKEDIN.profile(slug), 'thread-precheck');
+    this.assertOnProfile(slug);
+    const html = await withArtifacts(this.session.page, this.artifactsDir, 'thread-read', async () => {
+      const page = this.session.page;
+      await page.getByRole('link', { name: SELECTORS.messageButton }).first().click({ timeout: 10_000 });
+      const conversation = await this.findConversation(recipientName);
+      if (!conversation) throw this.wrongRecipient(recipientName, await this.openConversationRecipients());
+      // A brand-new thread has no delivered body; waiting briefly lets an
+      // existing thread render its history without failing the read.
+      await conversation.bubble.locator(SELECTORS.sentMessageBody).first().waitFor({ timeout: 5_000 }).catch(() => undefined);
+      return page.content();
+    });
+    await this.closeOpenConversations();
+    return parseThreadHtml(html);
   }
 
   private assertOnProfile(slug: string): void {

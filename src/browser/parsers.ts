@@ -1,4 +1,4 @@
-import type { Degree, RawJob, RawPerson, RawProfile, Relationship, WorkplaceType } from '../types.js';
+import type { Degree, RawJob, RawPerson, RawProfile, Relationship, ThreadMessage, WorkplaceType } from '../types.js';
 import { unescapeHtml } from '../shared/html.js';
 
 const ENTITY_TYPES = ['com.linkedin.voyager.dash.identity.profile.Profile', 'com.linkedin.voyager.identity.shared.MiniProfile'];
@@ -313,7 +313,7 @@ function jobFromRecord(value: unknown, now: Date): RawJob | null {
 
 function capture(block: string, pattern: RegExp): string {
   const match = block.match(pattern);
-  return match ? unescapeHtml((match[1] ?? '').replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim() : '';
+  return match ? unescapeHtml((match[1] ?? '').replace(/<[^>]+>/g, '')).replace(/\s+/g, ' ').trim() : '';
 }
 
 function jobCardsFromHtml(html: string, now: Date): RawJob[] {
@@ -324,7 +324,7 @@ function jobCardsFromHtml(html: string, now: Date): RawJob[] {
     const title = capture(block, /class="[^"]*job-card-list__title[^"]*"[^>]*>([\s\S]*?)<\//);
     if (!title) continue;
     const postedText = capture(block, /<time[^>]*>([\s\S]*?)<\/time>/);
-    const cardText = block.replace(/<[^>]+>/g, ' ');
+    const cardText = block.replace(/<[^>]+>/g, '');
     jobs.push({
       postingId,
       title,
@@ -399,4 +399,91 @@ export function parseJobsHtml(html: string, now: Date): RawJob[] {
     if (!found.has(job.postingId)) found.set(job.postingId, job);
   }
   return [...found.values()];
+}
+
+const THREAD_ITEM = /<li[^>]*class="([^"]*\bmsg-s-event-listitem\b[^"]*)"[^>]*>([\s\S]*?)<\/li>/gi;
+const THREAD_BODY = /<div[^>]*class="[^"]*\bmsg-s-event-listitem__body\b[^"]*"[^>]*>([\s\S]*?)<\/div>/i;
+const THREAD_TIME = /<time[^>]*>([\s\S]*?)<\/time>/i;
+
+function htmlFragmentToText(fragment: string): string {
+  return unescapeHtml(
+    fragment
+      .replace(/<br\s*\/?>/gi, '\n')
+      .replace(/<\/(p|div|li)>/gi, '\n')
+      .replace(/<[^>]+>/g, ''),
+  )
+    .split('\n')
+    .map((line) => line.replace(/\s+/g, ' ').trim())
+    .filter((line) => line !== '')
+    .join(' ');
+}
+
+/**
+ * Read the delivered messages out of an open LinkedIn conversation. Direction is
+ * carried only by the item class, so it is read from the opening tag; a draft
+ * or empty-state item has no body and is skipped.
+ */
+export function parseThreadHtml(html: string): ThreadMessage[] {
+  const messages: ThreadMessage[] = [];
+  for (const match of html.matchAll(THREAD_ITEM)) {
+    const classes = match[1] ?? '';
+    const item = match[2] ?? '';
+    const direction = /\bmsg-s-event-listitem--other\b/.test(classes)
+      ? 'in'
+      : /\bmsg-s-event-listitem--self\b/.test(classes) ? 'out' : null;
+    if (direction === null) continue;
+    const body = THREAD_BODY.exec(item);
+    const text = body ? htmlFragmentToText(body[1] ?? '') : '';
+    if (text === '') continue;
+    const time = THREAD_TIME.exec(item);
+    const atText = time ? htmlFragmentToText(time[1] ?? '') : '';
+    messages.push({ direction, text, ...(atText ? { atText } : {}) });
+  }
+  return messages;
+}
+
+const JOB_DESCRIPTION_CONTAINERS = [
+  /<div[^>]*\bid="job-details"[^>]*>/i,
+  /<div[^>]*class="[^"]*\bjobs-description-content__text\b[^"]*"[^>]*>/i,
+  /<div[^>]*class="[^"]*\bjobs-description__content\b[^"]*"[^>]*>/i,
+  /<div[^>]*class="[^"]*\bshow-more-less-html__markup\b[^"]*"[^>]*>/i,
+];
+
+/** Return the inner HTML of the element opened at `opening.index`, balancing nested divs. */
+function divInnerHtml(html: string, opening: RegExpExecArray): string {
+  const start = opening.index + opening[0].length;
+  const tokens = /<\/?div\b[^>]*>/gi;
+  tokens.lastIndex = start;
+  let depth = 1;
+  for (let match = tokens.exec(html); match !== null; match = tokens.exec(html)) {
+    depth += match[0].startsWith('</') ? -1 : 1;
+    if (depth === 0) return html.slice(start, match.index);
+  }
+  return html.slice(start);
+}
+
+/** Read the visible job description from a detail page. Empty means no container matched. */
+export function parseJobDetailHtml(html: string): { description: string } {
+  for (const pattern of JOB_DESCRIPTION_CONTAINERS) {
+    const opening = pattern.exec(html);
+    if (!opening) continue;
+    const text = htmlFragmentToLines(divInnerHtml(html, opening));
+    if (text !== '') return { description: text };
+  }
+  return { description: '' };
+}
+
+function htmlFragmentToLines(fragment: string): string {
+  return unescapeHtml(
+    fragment
+      .replace(/<(script|style|svg)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ')
+      .replace(/<br\s*\/?>/gi, '\n')
+      .replace(/<li[^>]*>/gi, '\n• ')
+      .replace(/<\/(p|div|li|h[1-6]|ul|ol)>/gi, '\n')
+      .replace(/<[^>]+>/g, ''),
+  )
+    .split('\n')
+    .map((line) => line.replace(/[ \t]+/g, ' ').trim())
+    .filter((line) => line !== '')
+    .join('\n');
 }
