@@ -1,0 +1,67 @@
+import { describe, expect, it } from 'vitest';
+import { bubbles, currentDraft, queueFromRungs } from '@/lib/outreach';
+import type { RungsPayload } from '../../src/shared/analytics-contract';
+import type { PersonInteractionRow } from '../../src/shared/api-contract';
+
+const entry = (rung: string, personId: string | undefined, title = 'T') => ({ rung, personId, title, subtitle: 's', at: '2026-10-20T00:00:00.000Z', mediaKey: null });
+const rungs = {
+  pendingApprovals: 1,
+  groups: [
+    { rung: 'new_jobs', label: 'New jobs', entries: [entry('new_jobs', undefined)] },
+    { rung: 'replied_awaiting', label: 'Replied', entries: [entry('replied_awaiting', 'p1', 'Dana'), entry('replied_awaiting', undefined, 'No person')] },
+    { rung: 'accepted_not_messaged', label: 'Accepted', entries: [entry('accepted_not_messaged', 'p2', 'Bo')] },
+    { rung: 'drafted_unsent', label: 'Drafts', entries: [] },
+    { rung: 'followups_due', label: 'Follow-ups', entries: [entry('followups_due', 'p3', 'Cy')] },
+  ],
+} as unknown as RungsPayload;
+
+describe('queueFromRungs', () => {
+  it('keeps only the four to-do groups that have people, in reply-first order', () => {
+    const groups = queueFromRungs(rungs, new Set());
+    expect(groups.map((g) => g.rung)).toEqual(['replied_awaiting', 'accepted_not_messaged', 'followups_due']);
+    expect(groups[0]?.entries.map((e) => e.personId)).toEqual(['p1']);
+  });
+
+  it('drops people the person skipped this session, and empties vanish', () => {
+    const groups = queueFromRungs(rungs, new Set(['p1', 'p2']));
+    expect(groups.map((g) => g.rung)).toEqual(['followups_due']);
+  });
+});
+
+const row = (id: string, type: PersonInteractionRow['type'], at: string, over: Partial<PersonInteractionRow> = {}): PersonInteractionRow => ({
+  id, type, at, text: null, outcome: 'ok', error: null, campaignId: null, approvalId: null, draftText: null, variant: null, ...over,
+});
+
+describe('bubbles', () => {
+  it('turns sends and replies into a chronological conversation, ignoring drafts and failures', () => {
+    const out = bubbles([
+      row('3', 'reply_logged', '2026-10-03T00:00:00.000Z', { text: 'Sounds good' }),
+      row('1', 'invite_sent', '2026-10-01T00:00:00.000Z', { text: 'Hi Dana' }),
+      row('2', 'message_prepared', '2026-10-02T00:00:00.000Z', { draftText: 'draft' }),
+      row('4', 'message_sent', '2026-10-04T00:00:00.000Z', { outcome: 'error', error: 'x', text: 'failed one' }),
+      row('5', 'message_sent', '2026-10-05T00:00:00.000Z', { text: 'Thanks!' }),
+    ]);
+    expect(out.map((b) => [b.direction, b.text])).toEqual([['out', 'Hi Dana'], ['in', 'Sounds good'], ['out', 'Thanks!']]);
+  });
+});
+
+describe('currentDraft', () => {
+  it('returns the latest prepared draft that has not been sent or cleared', () => {
+    expect(currentDraft([
+      row('1', 'message_prepared', '2026-10-01T00:00:00.000Z', { draftText: 'old' }),
+      row('2', 'message_prepared', '2026-10-02T00:00:00.000Z', { draftText: 'new' }),
+    ])?.text).toBe('new');
+  });
+
+  it('is null once the draft was sent, cleared, or never existed', () => {
+    expect(currentDraft([
+      row('1', 'message_prepared', '2026-10-01T00:00:00.000Z', { draftText: 'd' }),
+      row('2', 'message_sent', '2026-10-02T00:00:00.000Z', { text: 'd' }),
+    ])).toBeNull();
+    expect(currentDraft([
+      row('1', 'message_prepared', '2026-10-01T00:00:00.000Z', { draftText: 'd' }),
+      row('2', 'draft_cleared', '2026-10-02T00:00:00.000Z'),
+    ])).toBeNull();
+    expect(currentDraft([])).toBeNull();
+  });
+});
