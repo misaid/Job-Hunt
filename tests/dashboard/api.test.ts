@@ -278,3 +278,42 @@ describe('jobDetailPayload', () => {
     expect(payload?.job).toMatchObject({ status: 'skipped', previousStatus: 'onsite' });
   });
 });
+
+describe('campaignPayload jobs', () => {
+  const mkJob = (id: string, title: string, over: Record<string, unknown> = {}) => ({
+    id, postingId: id, title, company: 'Acme', location: 'Edmonton', workplaceType: 'hybrid' as const, url: '', postedText: '',
+    postedAt: '2026-10-19T00:00:00.000Z', status: 'applied' as const,
+    firstSeenAt: '2026-10-19T00:00:00.000Z', lastSeenAt: '2026-10-19T00:00:00.000Z', ...over,
+  });
+  const breakdown = { functionRelevance: 40, persona: 15, personaKind: 'peer' as const, degreeBonus: 6, mutualBonus: 0, unknownTitlePenalty: 0, total: 61 };
+  const base = (jobs: ReturnType<typeof mkJob>[], headlines: string[]) => state({
+    jobs,
+    people: headlines.map((headline, i) => ({ ...person, id: `per_${i}`, profileSlug: `s${i}`, headline })),
+    campaigns: [{ id: 'cmp_1', company: 'Acme', roleTitle: 'Data Engineer', jobDescription: '', status: 'active', createdAt: '2026-10-01T00:00:00.000Z' }],
+    targets: headlines.map((_, i) => ({ campaignId: 'cmp_1', personId: `per_${i}`, score: 50 - i, status: 'requested' as const, updatedAt: NOW.toISOString(), scoreBreakdown: breakdown })),
+  });
+
+  it('lists the jobs at the campaign company, including ones linked only by company name', () => {
+    const payload = campaignPayload(base([mkJob('job_1', 'Data Engineer', { campaignId: 'cmp_1' }), mkJob('job_2', 'Platform Engineer'), mkJob('job_3', 'Chef', { company: 'Other' })], ['x']), 'cmp_1');
+    expect(payload?.jobs.map((j) => j.id).sort()).toEqual(['job_1', 'job_2']);
+  });
+
+  it('gives each person a best-match job only when the campaign has two or more jobs', () => {
+    const one = campaignPayload(base([mkJob('job_1', 'Data Engineer', { campaignId: 'cmp_1' })], ['Data Engineer at Acme']), 'cmp_1');
+    expect(one?.targets[0]?.bestJobId).toBeNull();
+    const two = campaignPayload(base(
+      [mkJob('job_1', 'Data Engineer', { campaignId: 'cmp_1' }), mkJob('job_2', 'Platform Reliability Engineer', { campaignId: 'cmp_1' })],
+      ['Staff Platform Reliability lead', 'Senior Data Engineer'],
+    ), 'cmp_1');
+    expect(two?.targets.map((t) => t.bestJobId)).toEqual(['job_2', 'job_1']);
+  });
+
+  it('falls back to the first job when nothing in the headline matches', () => {
+    const payload = campaignPayload(base(
+      [mkJob('job_1', 'Data Engineer', { campaignId: 'cmp_1' }), mkJob('job_2', 'Platform Engineer', { campaignId: 'cmp_1' })],
+      ['Recruiter'],
+    ), 'cmp_1');
+    expect(payload?.targets[0]?.bestJobId).toBe('job_1');
+  });
+});
+

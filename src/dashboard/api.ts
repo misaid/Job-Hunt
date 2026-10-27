@@ -166,20 +166,42 @@ export function campaignsPayload(state: StateDoc): CampaignsPayload {
   };
 }
 
+const words = (text: string): Set<string> => new Set(text.toLowerCase().split(/[^a-z0-9+#.]+/).filter((word) => word.length >= 3));
+
+/**
+ * The campaign job a person's headline reads closest to, by shared words with the job title. Only meaningful
+ * with two or more jobs; ties and no overlap go to the first job, which keeps the answer stable.
+ */
+export function bestJobId(headline: string, jobs: readonly JobPayload[]): string | null {
+  if (jobs.length < 2) return null;
+  const have = words(headline);
+  let best = jobs[0] as JobPayload;
+  let bestScore = -1;
+  for (const job of jobs) {
+    let score = 0;
+    for (const word of words(job.title)) if (have.has(word)) score += 1;
+    if (score > bestScore) { best = job; bestScore = score; }
+  }
+  return best.id;
+}
+
 export function campaignPayload(state: StateDoc, campaignId: string): CampaignDetailPayload | null {
   const rollup = campaignRollup(state).find((candidate) => candidate.campaignId === campaignId);
   if (!rollup) return null;
   const campaign = state.campaigns.find((candidate) => candidate.id === campaignId);
   if (!campaign) return null;
   const people = peoplePayload(state).people;
-  const targets = state.targets
+  const targets: CampaignTargetPayload[] = state.targets
     .filter((target) => target.campaignId === campaignId)
     .sort((a, b) => b.score - a.score)
     .flatMap((target) => {
       const person = people.find((candidate) => candidate.id === target.personId);
       if (!person) return [];
-      return [{ ...person, personId: target.personId, score: target.score, status: target.status, targetUpdatedAt: target.updatedAt }];
+      return [{ ...person, personId: target.personId, score: target.score, status: target.status, targetUpdatedAt: target.updatedAt, bestJobId: null }];
     });
+  const byCompany = campaignIdsByCompany(state);
+  const jobs = state.jobs.map((job) => jobRow(state, job, byCompany)).filter((row) => row.campaignId === campaignId);
+  for (const target of targets) target.bestJobId = bestJobId(target.headline, jobs);
   return {
     campaign: {
       id: rollup.campaignId,
@@ -196,6 +218,7 @@ export function campaignPayload(state: StateDoc, campaignId: string): CampaignDe
       jobUrl: campaign.jobUrl ?? null,
       companyUrl: campaign.companyUrl ?? null,
     },
+    jobs,
     targets,
   };
 }

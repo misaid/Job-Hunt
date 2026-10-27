@@ -34,10 +34,11 @@ const detail: CampaignDetailPayload = {
     targets: 12, contacted: 3, accepted: 2, replied: 1, topScore: 61, jobDescription: 'jd', jobUrl: null,
     companyUrl: 'https://www.linkedin.com/company/acme/',
   },
+  jobs: [],
   targets: [{
     id: 'per_1', personId: 'per_1', name: 'Dana Reed', headline: 'Staff Engineer', company: 'Acme', profileSlug: 'dana-reed',
     profileUrl: 'https://www.linkedin.com/in/dana-reed', degree: 2, relationship: 'none', location: null,
-    score: 61, status: 'requested', campaignId: 'cmp_1', campaignRole: 'Data Engineer', campaignCompany: 'Acme', mediaKey: 'dana-reed', discoveredAt: '2026-10-14T00:00:00.000Z', targetUpdatedAt: '2026-10-19T00:00:00.000Z',
+    score: 61, status: 'requested', campaignId: 'cmp_1', campaignRole: 'Data Engineer', campaignCompany: 'Acme', mediaKey: 'dana-reed', discoveredAt: '2026-10-14T00:00:00.000Z', targetUpdatedAt: '2026-10-19T00:00:00.000Z', bestJobId: null,
   }],
 };
 
