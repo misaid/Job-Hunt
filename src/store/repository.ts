@@ -64,6 +64,8 @@ export interface AppendInteractionInput {
   approvalId?: string;
   outcome?: 'ok' | 'error';
   error?: string;
+  sentiment?: 'positive' | 'neutral' | 'negative';
+  stage?: 'follow_up';
   at?: Date;
 }
 
@@ -568,6 +570,8 @@ export class Store {
       ...(input.text !== undefined ? { text: input.text } : {}),
       ...(input.approvalId !== undefined ? { approvalId: input.approvalId } : {}),
       ...(input.error !== undefined ? { error: input.error } : {}),
+      ...(input.sentiment !== undefined ? { sentiment: input.sentiment } : {}),
+      ...(input.stage !== undefined ? { stage: input.stage } : {}),
     };
     return this.update((doc) => {
       doc.interactions.push(interaction);

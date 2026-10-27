@@ -20,6 +20,7 @@ export async function logReply(deps: Deps, input: { personId: string; campaignId
     type: 'reply_logged', personId: person.id,
     ...(campaign ? { campaignId: campaign.id } : {}),
     ...(input.summary ? { text: input.summary } : {}),
+    ...(input.sentiment ? { sentiment: input.sentiment } : {}),
   });
   const target = campaign ? deps.store.getTarget(campaign.id, person.id) : undefined;
   if (campaign && target) deps.store.updateTargetStatus(campaign.id, person.id, 'replied');

@@ -22,7 +22,7 @@ describe('summaryPayload', () => {
   it('summarises an empty store without NaN', () => {
     const payload = summaryPayload(defaultState(), NOW);
     expect(payload.counts).toMatchObject({ people: 0, jobsNew: 0, sent: 0, accepted: 0, acceptRate: 0, pendingApprovals: 0 });
-    expect(payload.rungs.groups).toHaveLength(5);
+    expect(payload.rungs.groups).toHaveLength(6);
     expect(payload.funnel.steps[0]).toMatchObject({ key: 'discovered', count: 0 });
     expect(JSON.stringify(payload)).not.toContain('NaN');
   });

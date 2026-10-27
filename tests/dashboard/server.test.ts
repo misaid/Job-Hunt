@@ -49,7 +49,7 @@ describe('startDashboardServer', () => {
     const body = await response.json() as { counts: { people: number; acceptRate: number }; rungs: { groups: unknown[] } };
     expect(body.counts.people).toBe(0);
     expect(body.counts.acceptRate).toBe(0);
-    expect(body.rungs.groups).toHaveLength(5);
+    expect(body.rungs.groups).toHaveLength(6);
   });
 
   it('serves variants, settings, and a 404 for a person that does not exist', async () => {

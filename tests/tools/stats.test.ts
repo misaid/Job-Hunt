@@ -48,7 +48,10 @@ describe('logReply', () => {
     const person = people[0]!;
     const reply = await logReply(deps, { personId: person.id, campaignId: campaign.id, summary: 'happy to chat', sentiment: 'positive' });
     expect(reply.target?.status).toBe('replied');
-    expect(deps.store.lastInteractionFor(person.id)?.type).toBe('reply_logged');
+    const logged = deps.store.lastInteractionFor(person.id);
+    expect(logged?.type).toBe('reply_logged');
+    expect(logged?.sentiment).toBe('positive');
+    expect(logged?.text).toBe('happy to chat');
   });
 });
 

@@ -33,10 +33,16 @@ interface RateAccumulator {
   messaged: Set<string>;
   accepted: Set<string>;
   replied: Set<string>;
+  positive: number;
+  neutral: number;
+  negative: number;
 }
 
 function emptyAccumulator(): RateAccumulator {
-  return { invited: new Set(), reached: new Set(), messaged: new Set(), accepted: new Set(), replied: new Set() };
+  return {
+    invited: new Set(), reached: new Set(), messaged: new Set(), accepted: new Set(), replied: new Set(),
+    positive: 0, neutral: 0, negative: 0,
+  };
 }
 
 /**
@@ -54,6 +60,7 @@ function finishRateRow(key: string, acc: RateAccumulator): RateGroup {
   const sent = acc.reached.size;
   const accepted = acc.accepted.size;
   const replied = acc.replied.size;
+  const sentiments = acc.positive + acc.neutral + acc.negative;
   return {
     key, sent, accepted, replied,
     acceptRate: acc.invited.size === 0 ? 0 : Math.round((accepted / acc.invited.size) * 100),
@@ -61,6 +68,11 @@ function finishRateRow(key: string, acc: RateAccumulator): RateGroup {
     // included) understated this whenever a campaign sent both an invite and a
     // later message to the same person.
     replyRate: acc.messaged.size === 0 ? 0 : Math.round((replied / acc.messaged.size) * 100),
+    confidence: sent < 5 ? 'low' : sent < 20 ? 'medium' : 'good',
+    positive: acc.positive,
+    neutral: acc.neutral,
+    negative: acc.negative,
+    positiveRate: sentiments === 0 ? 0 : Math.round((acc.positive / sentiments) * 100),
   };
 }
 
@@ -101,6 +113,16 @@ export function groupRates(state: AnalyticsInput, groupBy: GroupBy): { groupBy: 
     buckets.set(key, bucket);
   }
 
+  // Sentiment is about the answer, not the send, so it is counted from reply
+  // events and only into buckets that already exist (a reply without a send in
+  // that grouping should not invent an empty volume row).
+  for (const event of interactions) {
+    if (event.type !== 'reply_logged' || event.outcome === 'error' || !event.personId) continue;
+    const bucket = buckets.get(keyFor(event));
+    if (!bucket || event.sentiment === undefined) continue;
+    bucket[event.sentiment] += 1;
+  }
+
   const groups = [...buckets.entries()]
     .map(([key, bucket]) => finishRateRow(key, bucket))
     // Days read as a timeline, so they sort oldest-first; categories keep the
@@ -121,6 +143,7 @@ export function groupRates(state: AnalyticsInput, groupBy: GroupBy): { groupBy: 
   }
   const totalsRow = finishRateRow('__totals__', {
     invited: totalInvited, reached: totalReached, messaged: totalMessaged, accepted: totalAccepted, replied: totalReplied,
+    positive: 0, neutral: 0, negative: 0,
   });
 
   return {
