@@ -281,4 +281,14 @@ describe('job history and interviews', () => {
     const job = store.addAppliedJob({ company: 'Acme', title: 'Engineer' });
     expect(() => store.setJobInterview(job.id, 'soon')).toThrowError(/valid date/);
   });
+
+  it('records the applied stage for jobs created through a campaign with an applied date', () => {
+    const campaign = store.createCampaign({ company: 'Acme', roleTitle: 'Engineer', jobDescription: '', appliedAt: '2026-10-19T00:00:00.000Z' });
+    const viaCreate = store.listJobs().find((j) => j.campaignId === campaign.id);
+    expect(viaCreate?.history).toEqual([{ status: 'applied', at: '2026-10-19T12:00:00.000Z' }]);
+    const second = store.createCampaign({ company: 'Globex', roleTitle: 'Dev', jobDescription: '' });
+    store.update((doc) => { doc.campaigns.find((c) => c.id === second.id)!.appliedAt = '2026-10-19T00:00:00.000Z'; });
+    const { job } = store.addJobForCampaign(second.id);
+    expect(job.history).toEqual([{ status: 'applied', at: '2026-10-19T12:00:00.000Z' }]);
+  });
 });

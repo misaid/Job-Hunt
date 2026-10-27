@@ -235,7 +235,12 @@ export function campaignPayload(state: StateDoc, campaignId: string): CampaignDe
       return [{ ...person, personId: target.personId, score: target.score, status: target.status, targetUpdatedAt: target.updatedAt, bestJobId: null }];
     });
   const byCompany = campaignIdsByCompany(state);
-  const jobs = state.jobs.map((job) => jobRow(state, job, byCompany)).filter((row) => row.campaignId === campaignId);
+  // A campaign is one role at a company, so a second role there lives under its own campaign. The jobs at the
+  // company are listed on each, which is what lets a person be matched to the role they fit best.
+  const key = companyMediaKey(campaign.company);
+  const jobs = state.jobs
+    .filter((job) => job.campaignId === campaignId || companyMediaKey(job.company) === key)
+    .map((job) => jobRow(state, job, byCompany));
   for (const target of targets) target.bestJobId = bestJobId(target.headline, jobs);
   return {
     campaign: {

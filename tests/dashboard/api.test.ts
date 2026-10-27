@@ -378,3 +378,16 @@ describe('summaryPayload goals and next interview', () => {
   });
 });
 
+describe('campaignPayload jobs at the same company under separate campaigns', () => {
+  it('lists every job at the company on each campaign, so a second role shows up', () => {
+    const mk = (id: string, title: string, campaignId: string) => ({
+      id, postingId: id, title, company: 'Acme', location: '', workplaceType: 'remote' as const, url: '', postedText: '', postedAt: null,
+      status: 'applied' as const, campaignId, firstSeenAt: '2026-10-19T00:00:00.000Z', lastSeenAt: '2026-10-19T00:00:00.000Z',
+    });
+    const camp = (id: string, roleTitle: string) => ({ id, company: 'Acme', roleTitle, jobDescription: '', status: 'active' as const, createdAt: '2026-10-01T00:00:00.000Z' });
+    const s = state({ jobs: [mk('j1', 'Data Engineer', 'cmp_a'), mk('j2', 'Platform Engineer', 'cmp_b')], campaigns: [camp('cmp_a', 'Data Engineer'), camp('cmp_b', 'Platform Engineer')] });
+    expect(campaignPayload(s, 'cmp_a')?.jobs.map((j) => j.id).sort()).toEqual(['j1', 'j2']);
+    expect(campaignPayload(s, 'cmp_b')?.jobs.map((j) => j.id).sort()).toEqual(['j1', 'j2']);
+  });
+});
+

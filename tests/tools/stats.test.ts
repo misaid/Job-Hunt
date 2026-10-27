@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { StateFile } from '../../src/store/state.js';
 import { Store } from '../../src/store/repository.js';
 import type { Deps } from '../../src/deps.js';
-import { getOutreachStats, logReply, saveVariant, updateSettings } from '../../src/tools/stats.js';
+import { getOutreachStats, logReply, saveVariant, updateSettings, updateSettingsSchema } from '../../src/tools/stats.js';
 
 let dir: string;
 let deps: Deps;
@@ -82,5 +82,13 @@ describe('settings', () => {
     const updated = await updateSettings(deps, { invitesPerDay: 4 });
     expect(updated.invitesPerDay).toBe(4);
     await expect(updateSettings(deps, { minDelayMs: 9000, maxDelayMs: 1000 })).rejects.toThrow(/minDelayMs/);
+  });
+
+  it('lets the MCP tool set the daily goals, keeping them through validation', async () => {
+    const parsed = updateSettingsSchema.parse({ dailyGoalApplied: 3, dailyGoalInvites: 20, dailyGoalMessages: 0 });
+    expect(parsed).toEqual({ dailyGoalApplied: 3, dailyGoalInvites: 20, dailyGoalMessages: 0 });
+    expect(() => updateSettingsSchema.parse({ dailyGoalApplied: -1 })).toThrow();
+    const updated = await updateSettings(deps, parsed);
+    expect(updated).toMatchObject({ dailyGoalApplied: 3, dailyGoalInvites: 20, dailyGoalMessages: 0 });
   });
 });
