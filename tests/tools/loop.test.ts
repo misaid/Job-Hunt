@@ -1,0 +1,158 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { StateFile } from '../../src/store/state.js';
+import { Store } from '../../src/store/repository.js';
+import type { Deps } from '../../src/deps.js';
+import {
+  cancelApproval, listApprovals, prepareConnectionRequests, prepareFollowUp, sendMessage,
+} from '../../src/tools/actions.js';
+import { checkReplies } from '../../src/tools/discovery.js';
+import { getMyProfile, saveMyProfile } from '../../src/tools/profile.js';
+import { AppError } from '../../src/errors.js';
+
+let dir: string;
+let deps: Deps;
+let clock: Date;
+let reads: string[];
+
+beforeEach(() => {
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lmcp-'));
+  clock = new Date('2026-10-19T12:00:00Z');
+  reads = [];
+  const store = new Store({ stateFile: new StateFile(path.join(dir, 'state.json')), now: () => clock });
+  deps = {
+    store,
+    browser: {
+      readThread: async (slug: string) => {
+        reads.push(slug);
+        return [
+          { direction: 'out', text: 'Hi Dana' },
+          { direction: 'in', text: 'Interested — tell me more' },
+        ];
+      },
+      sendMessage: async () => ({ status: 'sent' }),
+    } as never,
+    config: { dataDir: dir } as never,
+    now: () => clock,
+    sleep: async () => undefined,
+    random: () => 0.5,
+  };
+});
+afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+function seed(opts: { connected?: boolean; slug?: string } = {}) {
+  const campaign = deps.store.createCampaign({ company: 'Acme', roleTitle: 'Staff Engineer', jobDescription: 'Build.' });
+  const person = deps.store.upsertPerson({
+    profileSlug: opts.slug ?? 'dana', name: 'Dana Reed', headline: 'Engineer', company: 'Acme',
+    profileUrl: `https://www.linkedin.com/in/${opts.slug ?? 'dana'}/`, degree: opts.connected ? 1 : 2,
+  });
+  if (opts.connected) deps.store.setPersonRelationship(person.id, 'connected', 1);
+  deps.store.upsertTarget(campaign.id, person.id, 70, {
+    functionRelevance: 40, persona: 18, personaKind: 'peer', degreeBonus: 8, mutualBonus: 4, unknownTitlePenalty: 0, total: 70,
+  });
+  return { campaign, person };
+}
+
+describe('candidate profile tools', () => {
+  it('saves and reads a trimmed profile', async () => {
+    expect(await getMyProfile(deps, {})).toEqual({ profile: null });
+    const saved = await saveMyProfile(deps, {
+      headline: ' Staff Engineer ', summary: ' Builds platforms. ',
+      skills: ['TypeScript', 'TypeScript', ' Go '], targetRoles: ['Staff Engineer'],
+      proofPoints: ['Cut p95 by 40%'], location: 'Vancouver',
+    });
+    expect(saved.profile.headline).toBe('Staff Engineer');
+    expect(saved.profile.skills).toEqual(['TypeScript', 'Go']);
+    expect((await getMyProfile(deps, {})).profile?.location).toBe('Vancouver');
+  });
+});
+
+describe('checkReplies', () => {
+  it('returns inbound messages after the last outbound one and writes nothing', async () => {
+    const { campaign, person } = seed({ connected: true });
+    deps.store.appendInteraction({ type: 'message_sent', personId: person.id, campaignId: campaign.id, text: 'Hi Dana' });
+    const before = deps.store.raw().interactions.length;
+
+    const result = await checkReplies(deps, {});
+    expect(result.checked).toBe(1);
+    expect(result.threads[0]).toMatchObject({
+      personId: person.id,
+      campaignId: campaign.id,
+      needsReply: true,
+      newReplies: [{ direction: 'in', text: 'Interested — tell me more' }],
+    });
+    expect(reads).toEqual(['dana']);
+    expect(deps.store.raw().interactions).toHaveLength(before);
+  });
+
+  it('reports a per-person failure without aborting the scan', async () => {
+    const first = seed({ connected: true });
+    const second = seed({ connected: true, slug: 'bo' });
+    deps.store.appendInteraction({ type: 'message_sent', personId: first.person.id, campaignId: first.campaign.id });
+    deps.store.appendInteraction({ type: 'message_sent', personId: second.person.id, campaignId: second.campaign.id });
+    (deps.browser as unknown as { readThread: (slug: string) => Promise<unknown> }).readThread = async (slug: string) => {
+      if (slug === 'bo') throw new AppError('SELECTOR_FAILED', 'thread unreadable', 'Open it manually.');
+      return [{ direction: 'in', text: 'Hello' }];
+    };
+    const result = await checkReplies(deps, {});
+    expect(result.threads).toHaveLength(1);
+    expect(result.failed).toEqual([expect.objectContaining({ personId: second.person.id, code: 'SELECTOR_FAILED' })]);
+  });
+});
+
+describe('follow-ups', () => {
+  it('refuses when not due and prepares a marked follow-up when due', async () => {
+    const { campaign, person } = seed({ connected: true });
+    await expect(prepareFollowUp(deps, { personId: person.id, campaignId: campaign.id, text: 'Following up' }))
+      .rejects.toMatchObject({ code: 'NOT_DUE' });
+
+    deps.store.appendInteraction({
+      type: 'message_sent', personId: person.id, campaignId: campaign.id,
+      text: 'Hi', at: new Date('2026-10-01T12:00:00Z'),
+    });
+    const prepared = await prepareFollowUp(deps, { personId: person.id, campaignId: campaign.id, text: 'Following up' });
+    expect(prepared.followUp.dueAt).toBe('2026-10-08T12:00:00.000Z');
+    expect(deps.store.getApproval(prepared.approvalId).payload.stage).toBe('follow_up');
+
+    await sendMessage(deps, { approvalId: prepared.approvalId });
+    expect(deps.store.lastInteractionFor(person.id, ['message_sent'])?.stage).toBe('follow_up');
+  });
+});
+
+describe('approval management', () => {
+  it('lists derived statuses and cancels a pending approval', async () => {
+    const { campaign, person } = seed({ connected: true });
+
+    const approval = deps.store.createApproval({ kind: 'message', payload: { personId: person.id, profileSlug: person.profileSlug, campaignId: campaign.id, text: 'Hi' }, preview: 'Hi' });
+    expect((await listApprovals(deps, {})).approvals[0]).toMatchObject({ id: approval.id, status: 'pending' });
+    await cancelApproval(deps, { approvalId: approval.id });
+    expect((await listApprovals(deps, { status: 'canceled' })).approvals[0]).toMatchObject({ id: approval.id });
+    await expect(sendMessage(deps, { approvalId: approval.id })).rejects.toMatchObject({ code: 'APPROVAL_CANCELED' });
+  });
+});
+
+describe('batch prepare', () => {
+  it('returns one approval per success and a partial failure for a connected person', async () => {
+    const campaign = deps.store.createCampaign({ company: 'Acme', roleTitle: 'Staff Engineer', jobDescription: 'Build.' });
+    const people = ['a', 'b'].map((slug) => deps.store.upsertPerson({
+      profileSlug: slug, name: slug, headline: '', company: 'Acme',
+      profileUrl: `https://www.linkedin.com/in/${slug}/`, degree: 2,
+    }));
+    deps.store.setPersonRelationship(people[1]!.id, 'connected', 1);
+    const result = await prepareConnectionRequests(deps, {
+      requests: [
+        { personId: people[0]!.id, campaignId: campaign.id, note: 'Hi A' },
+        { personId: people[1]!.id, campaignId: campaign.id, note: 'Hi B' },
+      ],
+    });
+    expect(result.prepared).toHaveLength(1);
+    expect(result.failed).toEqual([expect.objectContaining({ personId: people[1]!.id, code: 'ALREADY_CONNECTED' })]);
+    expect(deps.store.listApprovals()).toHaveLength(1);
+  });
+
+  it('rejects an empty batch', async () => {
+    await expect(prepareConnectionRequests(deps, { requests: [] })).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+  });
+});

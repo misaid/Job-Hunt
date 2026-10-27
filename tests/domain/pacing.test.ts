@@ -62,6 +62,19 @@ describe('evaluatePacing', () => {
     expect(evaluatePacing('invite', store, store.getSettings(), clock).allowed).toBe(true);
   });
 
+  it('enforces a per-campaign cap without blocking other campaigns', () => {
+    store.updateSettings({ maxInvitesPerCampaignPerDay: 1 });
+    store.appendInteraction({ type: 'invite_sent', personId: 'per_x', campaignId: 'cmp_a' });
+    expect(evaluatePacing('invite', store, store.getSettings(), clock, { campaignId: 'cmp_a' }).allowed).toBe(false);
+    expect(evaluatePacing('invite', store, store.getSettings(), clock, { campaignId: 'cmp_b' }).allowed).toBe(true);
+  });
+
+  it('treats a per-campaign cap of zero as unlimited', () => {
+    store.updateSettings({ maxInvitesPerCampaignPerDay: 0 });
+    store.appendInteraction({ type: 'invite_sent', personId: 'per_x', campaignId: 'cmp_a' });
+    expect(evaluatePacing('invite', store, store.getSettings(), clock, { campaignId: 'cmp_a' }).allowed).toBe(true);
+  });
+
   it('treats a cap of zero as refuse-always with a finite next slot', () => {
     store.updateSettings({ invitesPerDay: 0 });
     const decision = evaluatePacing('invite', store, store.getSettings(), clock);

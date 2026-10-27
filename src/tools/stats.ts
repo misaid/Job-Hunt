@@ -20,6 +20,7 @@ export async function logReply(deps: Deps, input: { personId: string; campaignId
     type: 'reply_logged', personId: person.id,
     ...(campaign ? { campaignId: campaign.id } : {}),
     ...(input.summary ? { text: input.summary } : {}),
+    ...(input.sentiment ? { sentiment: input.sentiment } : {}),
   });
   const target = campaign ? deps.store.getTarget(campaign.id, person.id) : undefined;
   if (campaign && target) deps.store.updateTargetStatus(campaign.id, person.id, 'replied');
@@ -43,6 +44,8 @@ export async function updateSettings(deps: Deps, input: Partial<{
   invitesPerDay: number; invitesPerWeek: number; messagesPerDay: number; minDelayMs: number; maxDelayMs: number;
   noteMaxChars: number; messageMaxChars: number;
   quietHoursEnabled: boolean; quietHoursStartHour: number; quietHoursEndHour: number;
+  timezone: string; followUpAfterDays: number;
+  maxInvitesPerCampaignPerDay: number; maxMessagesPerCampaignPerDay: number;
 }>) {
   if (Object.keys(input).length === 0) throw new AppError('INVALID_INPUT', 'no settings were provided', 'Pass at least one setting to update.');
   return deps.store.updateSettings(input);
@@ -70,5 +73,9 @@ export function registerStatsTools(server: McpServer, deps: Deps): void {
     quietHoursEnabled: z.boolean().optional(),
     quietHoursStartHour: z.number().int().min(0).max(23).optional(),
     quietHoursEndHour: z.number().int().min(0).max(23).optional(),
+    timezone: z.string().max(80).optional(),
+    followUpAfterDays: z.number().int().min(0).optional(),
+    maxInvitesPerCampaignPerDay: z.number().int().min(0).optional(),
+    maxMessagesPerCampaignPerDay: z.number().int().min(0).optional(),
   }), updateSettings);
 }

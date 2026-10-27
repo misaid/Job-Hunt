@@ -3,6 +3,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { Deps } from '../deps.js';
 import { registerTool } from '../mcp/register.js';
 import { AppError } from '../errors.js';
+import { scoreJobFit } from '../domain/fit.js';
 
 export async function searchJobs(deps: Deps, input: { keywords: string; location: string; limit?: number }) {
   const keywords = input.keywords.trim();
@@ -31,11 +32,62 @@ const JOB_STATUSES = ['new', 'applied', 'phone_screen', 'onsite', 'offer', 'reje
 type JobStatusInput = (typeof JOB_STATUSES)[number];
 
 export async function listJobs(deps: Deps, input: { status?: JobStatusInput; company?: string; limit?: number }) {
-  return deps.store.listJobs({
+  const jobs = deps.store.listJobs({
     ...(input.status ? { status: input.status } : {}),
     ...(input.company ? { company: input.company } : {}),
     ...(input.limit !== undefined ? { limit: input.limit } : {}),
   });
+  const profile = deps.store.getProfile();
+  if (!profile) return jobs;
+  return jobs.map((job) => {
+    const campaign = job.campaignId ? deps.store.listCampaigns().find((candidate) => candidate.id === job.campaignId) : undefined;
+    return { ...job, fit: scoreJobFit(profile, job, campaign?.jobDescription) };
+  });
+}
+
+export async function createCampaignFromJob(deps: Deps, input: {
+  jobId: string; fetchDescription?: boolean; jobDescription?: string;
+}) {
+  const job = deps.store.getJob(input.jobId);
+  if (job.campaignId) {
+    return {
+      campaign: deps.store.getCampaign(job.campaignId),
+      job,
+      descriptionFetched: false,
+      existing: true,
+    };
+  }
+  let description = (input.jobDescription ?? '').trim();
+  let descriptionFetched = false;
+  if (description === '' && input.fetchDescription !== false) {
+    if (job.url.trim() === '') {
+      throw new AppError('INVALID_INPUT', 'this job has no URL to fetch a description from', 'Pass jobDescription, or add a job with a URL.');
+    }
+    // A fetch failure must not create a campaign with an empty JD: the campaign
+    // is the input to drafting, and a blank JD silently weakens every draft.
+    const fetched = await deps.browser.getJobDescription(job.url);
+    description = fetched.description;
+    descriptionFetched = true;
+  }
+  const campaign = deps.store.createCampaign({
+    company: job.company,
+    roleTitle: job.title,
+    jobDescription: description,
+    ...(job.url ? { jobUrl: job.url } : {}),
+  });
+  const linked = deps.store.setJobCampaign(job.id, campaign.id);
+  return { campaign, job: linked, descriptionFetched, existing: false };
+}
+
+export async function scoreJobFitTool(deps: Deps, input: { jobId: string; description?: string }) {
+  const profile = deps.store.getProfile();
+  if (!profile) {
+    throw new AppError('PROFILE_MISSING', 'no candidate profile is saved', 'Run save_my_profile first so fit can compare your skills and target roles.');
+  }
+  const job = deps.store.getJob(input.jobId);
+  const campaign = job.campaignId ? deps.store.listCampaigns().find((candidate) => candidate.id === job.campaignId) : undefined;
+  const description = input.description ?? campaign?.jobDescription;
+  return { job, fit: scoreJobFit(profile, job, description) };
 }
 
 export async function setJobStatus(deps: Deps, input: { jobId: string; status: JobStatusInput; note?: string }) {
@@ -67,4 +119,10 @@ export function registerJobTools(server: McpServer, deps: Deps): void {
     campaignId: z.string(), title: z.string().optional(), location: z.string().optional(),
     workplaceType: z.enum(WORKPLACE_TYPES).optional(), url: z.string().optional(), postedAt: z.string().optional(),
   }), addJobForCampaign);
+  registerTool(server, deps, 'create_campaign_from_job', 'Create a campaign from a stored job and link the two. Fetches the posting description unless jobDescription is passed. Nothing is sent.', z.object({
+    jobId: z.string(), fetchDescription: z.boolean().optional(), jobDescription: z.string().optional(),
+  }), createCampaignFromJob);
+  registerTool(server, deps, 'score_job_fit', 'Score a stored job against the saved candidate profile (title, skills, location).', z.object({
+    jobId: z.string(), description: z.string().optional(),
+  }), scoreJobFitTool);
 }

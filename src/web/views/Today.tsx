@@ -23,6 +23,7 @@ const RUNG_ICONS: Record<RungKey, ReactNode> = {
   drafted_unsent: <PenLine className="h-full w-full" />,
   new_jobs: <Briefcase className="h-full w-full" />,
   high_score_uncontacted: <Star className="h-full w-full" />,
+  followups_due: <Clock3 className="h-full w-full" />,
 };
 
 export type Tab = 'today' | 'performance' | 'campaigns' | 'jobs' | 'applied' | 'people' | 'variants' | 'settings';
@@ -45,6 +46,7 @@ const EMPTY_BY_RUNG: Record<string, string> = {
   drafted_unsent: 'Nothing drafted and left unsent.',
   new_jobs: 'Nothing here yet. Run a job search from your AI client.',
   high_score_uncontacted: 'No uncontacted high scorers. Search for people in a campaign to fill this.',
+  followups_due: 'No follow-ups due. Follow-ups appear after the window set in Settings.',
 };
 
 export interface TodayProps {

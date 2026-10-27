@@ -56,6 +56,8 @@ export function GroupBars({ groupBy, groups }: GroupBarsProps) {
             <TableHead className="h-7 px-2 text-right text-xs">replied</TableHead>
             <TableHead className="h-7 px-2 text-right text-xs">accept</TableHead>
             <TableHead className="h-7 px-2 text-right text-xs">reply</TableHead>
+            <TableHead className="h-7 px-2 text-right text-xs">confidence</TableHead>
+            <TableHead className="h-7 px-2 text-right text-xs">sentiment</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -67,6 +69,12 @@ export function GroupBars({ groupBy, groups }: GroupBarsProps) {
               <TableCell className="px-2 py-1 text-right tabular-nums">{formatCount(group.replied)}</TableCell>
               <TableCell className="px-2 py-1 text-right tabular-nums">{formatPercent(group.acceptRate)}</TableCell>
               <TableCell className="px-2 py-1 text-right tabular-nums">{formatPercent(group.replyRate)}</TableCell>
+              <TableCell className="px-2 py-1 text-right tabular-nums">{group.confidence}</TableCell>
+              <TableCell className="px-2 py-1 text-right tabular-nums">
+                <span title={`${group.positive} + / ${group.neutral} / ${group.negative} -`}>
+                  +{group.positive} / {group.neutral} / −{group.negative}
+                </span>
+              </TableCell>
             </TableRow>
           ))}
         </TableBody>

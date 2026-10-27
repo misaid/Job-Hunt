@@ -13,6 +13,10 @@ export const DEFAULT_SETTINGS: Settings = {
   quietHoursEnabled: false,
   quietHoursStartHour: 22,
   quietHoursEndHour: 7,
+  timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+  followUpAfterDays: 7,
+  maxInvitesPerCampaignPerDay: 0,
+  maxMessagesPerCampaignPerDay: 0,
 };
 
 export const APPROVAL_TTL_MS = 15 * 60 * 1000;

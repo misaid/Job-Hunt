@@ -1,0 +1,98 @@
+import { z } from 'zod';
+import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import type { Deps } from '../deps.js';
+import { todayRungs } from '../domain/analytics.js';
+import { getOutreachContext } from '../tools/discovery.js';
+import { AppError } from '../errors.js';
+
+const STAGES = ['connection_note', 'first_message', 'follow_up'] as const;
+type Stage = (typeof STAGES)[number];
+
+const STAGE_GUIDANCE: Record<Stage, string> = {
+  connection_note: 'Write a connection note using the campaign, the person, and the profile. Respect noteMaxChars. No links, no resume talk, no flattery about "synergy".',
+  first_message: 'Write the first message after acceptance. Reference the actual role and one concrete proof point from the profile. Respect messageMaxChars.',
+  follow_up: 'Write a short follow-up that adds one new piece of value. Do not guilt them, do not ask "just checking in". Respect messageMaxChars.',
+};
+
+const PREPARE_TOOL: Record<Stage, string> = {
+  connection_note: 'prepare_connection_request',
+  first_message: 'prepare_message',
+  follow_up: 'prepare_follow_up',
+};
+
+/**
+ * The drafting prompt is a stable place to put the whole context packet and the
+ * safety rules. A client that uses it cannot forget the approval boundary
+ * between drafting and sending.
+ */
+export async function draftOutreachPrompt(deps: Deps, args: { personId: string; campaignId?: string; stage?: Stage }) {
+  const context = await getOutreachContext(deps, {
+    personId: args.personId,
+    ...(args.campaignId ? { campaignId: args.campaignId } : {}),
+  });
+  const stage = args.stage ?? (context.relationship === 'connected' ? 'first_message' : 'connection_note');
+  const profile = context.profile;
+  if (profile === null) {
+    throw new AppError('PROFILE_MISSING', 'no candidate profile is saved', 'Run save_my_profile before asking for a draft, or the draft will invent your background.');
+  }
+  const text = [
+    `Draft a LinkedIn ${stage.replace('_', ' ')} for ${context.person.name}.`,
+    '',
+    STAGE_GUIDANCE[stage],
+    '',
+    'Rules:',
+    '- Nothing is sent from this prompt. Return the draft only.',
+    `- After the human approves the wording, call ${PREPARE_TOOL[stage]}, show the preview and approvalId, and wait.`,
+    '- Never invent an employer, a metric, or a shared connection.',
+    '- If the person already replied, a follow-up is the wrong action; use check_replies first.',
+    '',
+    'Context packet:',
+    JSON.stringify(context, null, 2),
+  ].join('\n');
+  return { messages: [{ role: 'user' as const, content: { type: 'text' as const, text } }] };
+}
+
+export function registerExtras(server: McpServer, deps: Deps): void {
+  server.registerPrompt('draft_outreach', {
+    title: 'Draft outreach',
+    description: 'Draft a connection note, first message, or follow-up with the full person/campaign/profile packet and approval rules.',
+    argsSchema: {
+      personId: z.string(),
+      campaignId: z.string().optional(),
+      stage: z.enum(STAGES).optional(),
+    },
+  }, async (args) => draftOutreachPrompt(deps, args));
+
+  server.registerResource('today', 'linkedin-mcp://today', {
+    title: 'Today',
+    description: 'The current Today rungs and pending approval count.',
+    mimeType: 'application/json',
+  }, async (uri) => ({
+    contents: [{
+      uri: uri.href,
+      mimeType: 'application/json',
+      text: JSON.stringify(todayRungs(deps.store.raw(), deps.now())),
+    }],
+  }));
+
+  server.registerResource('approvals', 'linkedin-mcp://approvals', {
+    title: 'Pending approvals',
+    description: 'Prepared actions waiting for a single-use approval id.',
+    mimeType: 'application/json',
+  }, async (uri) => {
+    const nowIso = deps.now().toISOString();
+    const approvals = deps.store.listApprovals().filter((approval) =>
+      approval.usedAt === undefined && approval.canceledAt === undefined && approval.expiresAt > nowIso);
+    return {
+      contents: [{ uri: uri.href, mimeType: 'application/json', text: JSON.stringify({ approvals }) }],
+    };
+  });
+
+  server.registerResource('profile', 'linkedin-mcp://profile', {
+    title: 'Candidate profile',
+    description: 'The saved candidate profile used for drafts and fit scores.',
+    mimeType: 'application/json',
+  }, async (uri) => ({
+    contents: [{ uri: uri.href, mimeType: 'application/json', text: JSON.stringify({ profile: deps.store.getProfile() }) }],
+  }));
+}

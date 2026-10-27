@@ -1,3 +1,5 @@
+export type StateVersion = 2;
+export type ReplySentiment = 'positive' | 'neutral' | 'negative';
 export type CampaignStatus = 'active' | 'paused' | 'closed';
 export type Relationship = 'none' | 'pending' | 'connected';
 export type Degree = 1 | 2 | 3 | null;
@@ -36,6 +38,25 @@ export interface Person {
   discoveredAt: string;
   lastSeenAt: string;
   notes?: string;
+  /** Last time refresh_people re-read this profile from LinkedIn. */
+  lastVerifiedAt?: string;
+  /** Set when a refresh found a different current company. */
+  companyChangedAt?: string;
+}
+
+/**
+ * The candidate's own story, used to ground drafts and to score job fit.
+ * Structured text only: no resume file, no credentials.
+ */
+export interface CandidateProfile {
+  headline: string;
+  summary: string;
+  skills: string[];
+  targetRoles: string[];
+  proofPoints: string[];
+  location?: string;
+  links?: string[];
+  updatedAt: string;
 }
 
 export interface ScoreBreakdown {
@@ -69,6 +90,10 @@ export interface Interaction {
   at: string;
   outcome: 'ok' | 'error';
   error?: string;
+  /** Reply sentiment, persisted so outcomes can be grouped. */
+  sentiment?: ReplySentiment;
+  /** Set on a message that was deliberately sent as a follow-up. */
+  stage?: 'follow_up';
 }
 
 export interface ApprovalPayload {
@@ -77,6 +102,8 @@ export interface ApprovalPayload {
   campaignId?: string;
   note?: string;
   text?: string;
+  /** Marks a message approval as a deliberate follow-up. */
+  stage?: 'follow_up';
 }
 
 export interface Approval {
@@ -87,6 +114,7 @@ export interface Approval {
   createdAt: string;
   expiresAt: string;
   usedAt?: string;
+  canceledAt?: string;
 }
 
 export interface Variant {
@@ -108,6 +136,12 @@ export interface Settings {
   quietHoursEnabled: boolean;
   quietHoursStartHour: number;
   quietHoursEndHour: number;
+  /** IANA zone used to evaluate quiet hours. Empty means the host zone. */  timezone: string;
+  /** Days after the last outbound message before a follow-up is due. 0 disables. */
+  followUpAfterDays: number;
+  /** Per-campaign daily caps. 0 means unlimited (unlike the global caps). */
+  maxInvitesPerCampaignPerDay: number;
+  maxMessagesPerCampaignPerDay: number;
 }
 
 export interface SessionInfo {
@@ -149,6 +183,14 @@ export interface MessageOutcome {
 
 export type WorkplaceType = 'on_site' | 'remote' | 'hybrid' | 'unknown';
 export type JobStatus = 'new' | 'applied' | 'phone_screen' | 'onsite' | 'offer' | 'rejected' | 'skipped';
+
+/** One delivered message in a LinkedIn conversation. */
+export interface ThreadMessage {
+  direction: 'in' | 'out';
+  text: string;
+  /** The rendered timestamp label (not parsed into a date; LinkedIn localises it). */
+  atText?: string;
+}
 
 export interface RawJob {
   postingId: string;

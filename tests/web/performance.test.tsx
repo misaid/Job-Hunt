@@ -25,8 +25,8 @@ const rich: PerfPayload = {
   groups: {
     groupBy: 'variant',
     groups: [
-      { key: 'direct', sent: 2, accepted: 1, replied: 1, acceptRate: 50, replyRate: 50 },
-      { key: 'none', sent: 1, accepted: 0, replied: 0, acceptRate: 0, replyRate: 0 },
+      { key: 'direct', sent: 2, accepted: 1, replied: 1, acceptRate: 50, replyRate: 50, confidence: 'low', positive: 1, neutral: 0, negative: 0, positiveRate: 100 },
+      { key: 'none', sent: 1, accepted: 0, replied: 0, acceptRate: 0, replyRate: 0, confidence: 'low', positive: 0, neutral: 0, negative: 0, positiveRate: 0 },
     ],
     totals: { sent: 3, accepted: 1, replied: 1, acceptRate: 33, replyRate: 33 },
   },
@@ -77,6 +77,11 @@ describe('Performance', () => {
     expect(html).toContain('direct');
     expect(html).toContain('cap 10');
     expect(html).toContain('cap 40');
+  });
+
+  it('shows sample confidence and reply sentiment beside the grouped rates', () => {
+    const html = render(rich);
+    expect(html).toContain('sentiment');
   });
 
   it('says there is no accept/reply timing yet instead of drawing an empty histogram', () => {

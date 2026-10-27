@@ -26,6 +26,13 @@ npm test             # unit tests, no network
 The session lives in `~/.local/share/linkedin-mcp/profile/` (override with
 `LINKEDIN_MCP_DATA_DIR`). `state.json`, screenshots, and logs live beside it.
 
+State file version is 2 (`state.json.v2`). An upgrade from v1 writes a `.v1.bak`
+once; future versions will be rejected with `STATE_VERSION`.
+
+New error codes: `APPROVAL_CANCELED` (approval was canceled before send),
+`PROFILE_MISSING` (no saved profile for fit/draft), `NOT_DUE` (follow-up window
+not open), `STATE_VERSION` (unsupported state version on import).
+
 ## Connect your MCP client
 
 Claude Desktop / Claude Code style config:

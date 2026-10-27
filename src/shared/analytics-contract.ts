@@ -8,6 +8,8 @@ export interface ScoreBreakdown {
   total: number;
 }
 
+export type RateConfidence = 'low' | 'medium' | 'good';
+
 export interface RateGroup {
   key: string;
   sent: number;
@@ -15,9 +17,21 @@ export interface RateGroup {
   replied: number;
   acceptRate: number;
   replyRate: number;
+  /** Sample-size hint: <5 sends is low, <20 is medium, otherwise good. */
+  confidence: RateConfidence;
+  positive: number;
+  neutral: number;
+  negative: number;
+  positiveRate: number;
 }
 
-export type RateTotals = Omit<RateGroup, 'key'>;
+export interface RateTotals {
+  sent: number;
+  accepted: number;
+  replied: number;
+  acceptRate: number;
+  replyRate: number;
+}
 
 export type GroupBy = 'variant' | 'company' | 'day';
 
@@ -63,7 +77,7 @@ export interface ScoreHistogram {
   max: number;
 }
 
-export type RungKey = 'accepted_not_messaged' | 'replied_awaiting' | 'drafted_unsent' | 'new_jobs' | 'high_score_uncontacted';
+export type RungKey = 'accepted_not_messaged' | 'replied_awaiting' | 'drafted_unsent' | 'new_jobs' | 'high_score_uncontacted' | 'followups_due';
 
 /** The rungs the dashboard can clear. `new_jobs` and `high_score_uncontacted` are pools, not to-dos. */
 export type ClearableRung = 'accepted_not_messaged' | 'replied_awaiting' | 'drafted_unsent';

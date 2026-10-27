@@ -7,6 +7,9 @@ import { registerDiscoveryTools } from './tools/discovery.js';
 import { registerActionTools } from './tools/actions.js';
 import { registerStatsTools } from './tools/stats.js';
 import { registerJobTools } from './tools/jobs.js';
+import { registerProfileTools } from './tools/profile.js';
+import { registerDataTools } from './tools/data.js';
+import { registerExtras } from './mcp/extras.js';
 import { registerMediaTools } from './tools/media.js';
 
 async function main(): Promise<void> {
@@ -17,6 +20,9 @@ async function main(): Promise<void> {
   registerActionTools(server, deps);
   registerStatsTools(server, deps);
   registerJobTools(server, deps);
+  registerProfileTools(server, deps);
+  registerDataTools(server, deps);
+  registerExtras(server, deps);
   registerMediaTools(server, deps);
   const transport = new StdioServerTransport();
   await server.connect(transport);

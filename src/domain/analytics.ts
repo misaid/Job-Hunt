@@ -17,6 +17,7 @@ import { companyMediaKey, personMediaKey } from '../media/paths.js';
 import { DAY_MS, WEEK_MS } from '../config.js';
 import { evaluatePacing } from './pacing.js';
 import type { Counter, PacingDecision } from './pacing.js';
+import { followUpStatus } from './followup.js';
 import type { Approval, Campaign, CampaignStatus, Interaction, Job, Person, ScoreBreakdown, Target } from '../types.js';
 
 /** Everything analytics needs from the store, so it stays pure and testable. */
@@ -32,10 +33,16 @@ interface RateAccumulator {
   messaged: Set<string>;
   accepted: Set<string>;
   replied: Set<string>;
+  positive: number;
+  neutral: number;
+  negative: number;
 }
 
 function emptyAccumulator(): RateAccumulator {
-  return { invited: new Set(), reached: new Set(), messaged: new Set(), accepted: new Set(), replied: new Set() };
+  return {
+    invited: new Set(), reached: new Set(), messaged: new Set(), accepted: new Set(), replied: new Set(),
+    positive: 0, neutral: 0, negative: 0,
+  };
 }
 
 /**
@@ -53,6 +60,7 @@ function finishRateRow(key: string, acc: RateAccumulator): RateGroup {
   const sent = acc.reached.size;
   const accepted = acc.accepted.size;
   const replied = acc.replied.size;
+  const sentiments = acc.positive + acc.neutral + acc.negative;
   return {
     key, sent, accepted, replied,
     acceptRate: acc.invited.size === 0 ? 0 : Math.round((accepted / acc.invited.size) * 100),
@@ -60,6 +68,11 @@ function finishRateRow(key: string, acc: RateAccumulator): RateGroup {
     // included) understated this whenever a campaign sent both an invite and a
     // later message to the same person.
     replyRate: acc.messaged.size === 0 ? 0 : Math.round((replied / acc.messaged.size) * 100),
+    confidence: sent < 5 ? 'low' : sent < 20 ? 'medium' : 'good',
+    positive: acc.positive,
+    neutral: acc.neutral,
+    negative: acc.negative,
+    positiveRate: sentiments === 0 ? 0 : Math.round((acc.positive / sentiments) * 100),
   };
 }
 
@@ -100,6 +113,16 @@ export function groupRates(state: AnalyticsInput, groupBy: GroupBy): { groupBy: 
     buckets.set(key, bucket);
   }
 
+  // Sentiment is about the answer, not the send, so it is counted from reply
+  // events and only into buckets that already exist (a reply without a send in
+  // that grouping should not invent an empty volume row).
+  for (const event of interactions) {
+    if (event.type !== 'reply_logged' || event.outcome === 'error' || !event.personId) continue;
+    const bucket = buckets.get(keyFor(event));
+    if (!bucket || event.sentiment === undefined) continue;
+    bucket[event.sentiment] += 1;
+  }
+
   const groups = [...buckets.entries()]
     .map(([key, bucket]) => finishRateRow(key, bucket))
     // Days read as a timeline, so they sort oldest-first; categories keep the
@@ -120,6 +143,7 @@ export function groupRates(state: AnalyticsInput, groupBy: GroupBy): { groupBy: 
   }
   const totalsRow = finishRateRow('__totals__', {
     invited: totalInvited, reached: totalReached, messaged: totalMessaged, accepted: totalAccepted, replied: totalReplied,
+    positive: 0, neutral: 0, negative: 0,
   });
 
   return {
@@ -395,6 +419,7 @@ const RUNG_LABELS: Array<{ rung: RungKey; label: string }> = [
   { rung: 'drafted_unsent', label: 'Drafted, never sent' },
   { rung: 'new_jobs', label: 'New jobs, not applied' },
   { rung: 'high_score_uncontacted', label: 'High score, never contacted' },
+  { rung: 'followups_due', label: 'Follow-ups due' },
 ];
 
 const SENT_TYPES: Interaction['type'][] = ['invite_sent', 'message_sent'];
@@ -511,15 +536,39 @@ export function todayRungs(state: AnalyticsInput, now: Date): RungsPayload {
     const approval = state.approvals
       .filter((candidate) => candidate.payload.personId === person.id && candidate.createdAt >= prepared.at)
       .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))[0];
-    const expired = approval !== undefined && approval.expiresAt <= now.toISOString();
+    // An expired approval is no longer a draft waiting on you: the window to
+    // send it closed, so it must not sit in the cockpit as live work.
+    if (approval !== undefined && approval.expiresAt <= now.toISOString()) continue;
     drafted.push(personEntry(state, 'drafted_unsent', person, prepared.campaignId, prepared.at, {
       mediaKey: mediaPresent(state, 'person', personMediaKey(person.profileSlug)),
       detail: approval === undefined
         ? 'no approval on file — prepare it again'
-        : expired ? `approval expired ${approval.expiresAt}` : `approval expires ${approval.expiresAt}`,
+        : `approval expires ${approval.expiresAt}`,
       ...(prepared.text ? { subtitle: prepared.text.slice(0, 120) } : {}),
     }));
   }
+
+  // Follow-ups are derived from the interaction log: connected, messaged at
+  // least N days ago, no reply since. Nothing is scheduled and nothing is sent
+  // here; this only tells the cockpit whose turn it is.
+  const followups: RungEntry[] = [];
+  const repliedIds = new Set(replied.map((entry) => entry.personId));
+  for (const person of state.people) {
+    if (person.relationship !== 'connected' || repliedIds.has(person.id)) continue;
+    const history = byPerson.get(person.id) ?? [];
+    for (const target of state.targets.filter((candidate) => candidate.personId === person.id)) {
+      if (target.status === 'skipped' || target.status === 'unknown') continue;
+      const status = followUpStatus({
+        person, campaignId: target.campaignId, interactions: history, settings: state.settings, now,
+      });
+      if (!status.due) continue;
+      followups.push(personEntry(state, 'followups_due', person, target.campaignId, status.dueAt ?? person.lastSeenAt, {
+        subtitle: `${status.daysSinceLastMessage ?? 0} days since your last message`,
+        score: target.score,
+      }));
+    }
+  }
+  followups.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
 
   // A job's company usually has a campaign; carrying that id lets a Today card
   // open the campaign instead of dead-ending on a static title.
@@ -574,12 +623,14 @@ export function todayRungs(state: AnalyticsInput, now: Date): RungsPayload {
       : rung === 'replied_awaiting' ? replied
       : rung === 'drafted_unsent' ? drafted
       : rung === 'new_jobs' ? newJobs
+      : rung === 'followups_due' ? followups
       : highScore,
   }));
 
   const nowIso = now.toISOString();
   return {
     groups,
-    pendingApprovals: state.approvals.filter((approval) => approval.usedAt === undefined && approval.expiresAt > nowIso).length,
+    pendingApprovals: state.approvals.filter((approval) =>
+      approval.usedAt === undefined && approval.canceledAt === undefined && approval.expiresAt > nowIso).length,
   };
 }

@@ -49,7 +49,7 @@ describe('startDashboardServer', () => {
     const body = await response.json() as { counts: { people: number; acceptRate: number }; rungs: { groups: unknown[] } };
     expect(body.counts.people).toBe(0);
     expect(body.counts.acceptRate).toBe(0);
-    expect(body.rungs.groups).toHaveLength(5);
+    expect(body.rungs.groups).toHaveLength(6);
   });
 
   it('serves variants, settings, and a 404 for a person that does not exist', async () => {
@@ -113,6 +113,47 @@ describe('startDashboardServer', () => {
     expect(cleared.status).toBe(200);
     expect(await cleared.json()).toEqual({ cleared: 1, skipped: 0 });
     expect(seed.getTarget(created.id, person.id)?.status).toBe('not_reached_out');
+  });
+
+  it('updates settings over POST with the same validation as the MCP tool', async () => {
+    const server = await start();
+
+    const anonymous = await fetch(new URL('/api/settings', server.url), {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ invitesPerDay: 5 }),
+    });
+    expect(anonymous.status).toBe(401);
+
+    const invalid = await fetch(new URL(`/api/settings?t=${TOKEN}`, server.url), {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ minDelayMs: 20_000 }),
+    });
+    expect(invalid.status).toBe(400);
+    expect(await invalid.json()).toMatchObject({ error: expect.stringMatching(/minDelayMs/) });
+
+    const unknown = await fetch(new URL(`/api/settings?t=${TOKEN}`, server.url), {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ invitePerDay: 5 }),
+    });
+    expect(unknown.status).toBe(400);
+    expect(await unknown.json()).toMatchObject({ error: expect.stringMatching(/unknown setting/) });
+
+    const updated = await fetch(new URL(`/api/settings?t=${TOKEN}`, server.url), {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ invitesPerDay: 5, followUpAfterDays: 4, timezone: 'America/Edmonton' }),
+    });
+    expect(updated.status).toBe(200);
+    expect(await updated.json()).toMatchObject({
+      settings: { invitesPerDay: 5, followUpAfterDays: 4, timezone: 'America/Edmonton' },
+    });
+
+    const readBack = await fetch(new URL(`/api/settings?t=${TOKEN}`, server.url).toString());
+    expect(await readBack.json()).toMatchObject({ settings: { invitesPerDay: 5, followUpAfterDays: 4 } });
+  });
+
+  it('refuses a settings write through GET', async () => {
+    const server = await start();
+    const response = await fetch(new URL(`/api/settings?t=${TOKEN}`, server.url), {
+      method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ invitesPerDay: 5 }),
+    });
+    expect(response.status).toBe(405);
   });
 
   it('refuses a clear with a malformed body', async () => {

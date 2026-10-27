@@ -7,7 +7,7 @@ const payload: VariantsPayload = {
   variants: [
     {
       id: 'var_1', name: 'Direct ask', stage: 'first_message', template: 'Hi {{name}}, I noticed...',
-      stats: { key: 'var_1', sent: 4, accepted: 2, replied: 1, acceptRate: 50, replyRate: 25 },
+      stats: { key: 'var_1', sent: 4, accepted: 2, replied: 1, acceptRate: 50, replyRate: 25, confidence: 'low', positive: 1, neutral: 0, negative: 0, positiveRate: 100 },
     },
     { id: 'var_2', name: 'Warm intro', stage: 'connection_note', template: 'Loved your work on X.', stats: null },
   ],
