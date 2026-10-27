@@ -167,6 +167,82 @@ export async function checkReplies(deps: Deps, input: { campaignId?: string; per
   return { checked: candidates.length, threads, failed };
 }
 
+export async function refreshPeople(deps: Deps, input: { campaignId?: string; personIds?: string[]; limit?: number }) {
+  const limit = Math.min(Math.max(input.limit ?? 10, 1), 50);
+  const selected = input.personIds
+    ? input.personIds.map((id) => deps.store.getPerson(id))
+    : input.campaignId
+      ? deps.store.listTargets({ campaignId: input.campaignId }).map((row) => row.person)
+      : deps.store.listPeople();
+  const unique = [...new Map(selected.map((person) => [person.id, person])).values()].slice(0, limit);
+
+  const refreshed: Array<{ personId: string; company: string; companyChangedFrom: string | null }> = [];
+  const failed: Array<{ personId: string; code: string; message: string }> = [];
+  for (const [index, person] of unique.entries()) {
+    if (index > 0) await awaitDelay(deps.store.getSettings(), deps.sleep, deps.random);
+    try {
+      const raw = await deps.browser.getProfile(person.profileSlug);
+      const result = deps.store.applyProfileRefresh(person.id, raw, deps.now());
+      if (result.companyChangedFrom !== null) {
+        deps.store.appendInteraction({
+          type: 'note', personId: person.id,
+          text: `Company changed from ${result.companyChangedFrom} → ${result.person.company}`,
+        });
+      }
+      refreshed.push({
+        personId: person.id,
+        company: result.person.company,
+        companyChangedFrom: result.companyChangedFrom,
+      });
+    } catch (err) {
+      failed.push({
+        personId: person.id,
+        code: err instanceof AppError ? err.code : 'SELECTOR_FAILED',
+        message: err instanceof Error ? err.message : 'the profile could not be read',
+      });
+    }
+  }
+  return { checked: unique.length, refreshed, failed };
+}
+
+export type UnknownOutcome = 'requested' | 'connected' | 'not_sent' | 'not_reached_out';
+
+export async function resolveUnknown(deps: Deps, input: {
+  personId: string; campaignId?: string; outcome: UnknownOutcome; note?: string;
+}) {
+  const person = deps.store.getPerson(input.personId);
+  const target = input.campaignId
+    ? deps.store.getTarget(input.campaignId, person.id)
+    : deps.store.listTargets().find((row) => row.person.id === person.id)?.target;
+  if (!target) {
+    throw new AppError('NOT_FOUND', `no target exists for ${person.name}`, 'Add this person to a campaign first.');
+  }
+  if (target.status !== 'unknown') {
+    throw new AppError(
+      'INVALID_INPUT',
+      `this target is "${target.status}", not "unknown"`,
+      'resolve_unknown is only for targets left ambiguous by an unconfirmed write. Use check_accepted_connections for pending invitations.',
+      { targetStatus: target.status },
+    );
+  }
+  const next = input.outcome === 'not_sent' ? 'not_reached_out' : input.outcome;
+  deps.store.updateTargetStatus(target.campaignId, person.id, next);
+  if (input.outcome === 'connected') {
+    deps.store.setPersonRelationship(person.id, 'connected', 1);
+    deps.store.appendInteraction({ type: 'accept_detected', personId: person.id, campaignId: target.campaignId });
+  } else if (input.outcome === 'requested') {
+    deps.store.setPersonRelationship(person.id, 'pending');
+  }
+  deps.store.appendInteraction({
+    type: 'note', personId: person.id, campaignId: target.campaignId,
+    text: `Resolved unknown as ${input.outcome}${input.note ? `: ${input.note}` : ''}`,
+  });
+  return {
+    target: deps.store.getTarget(target.campaignId, person.id),
+    person: deps.store.getPerson(person.id),
+  };
+}
+
 export async function getOutreachContext(deps: Deps, input: { personId: string; campaignId?: string }) {
   const person = deps.store.getPerson(input.personId);
   const campaign = input.campaignId
@@ -228,4 +304,13 @@ export function registerDiscoveryTools(server: McpServer, deps: Deps): void {
   registerTool(server, deps, 'set_person_note', 'Store a personalization hook about a person.', z.object({
     personId: z.string(), note: z.string(),
   }), setPersonNote);
+  registerTool(server, deps, 'refresh_people', 'Re-read stored profiles and record job/company changes. Paced and read-only.', z.object({
+    campaignId: z.string().optional(), personIds: z.array(z.string()).optional(),
+    limit: z.number().int().min(1).max(50).optional(),
+  }), refreshPeople);
+  registerTool(server, deps, 'resolve_unknown', 'Resolve a target left "unknown" by an unconfirmed send, after checking LinkedIn yourself.', z.object({
+    personId: z.string(), campaignId: z.string().optional(),
+    outcome: z.enum(['requested', 'connected', 'not_sent', 'not_reached_out']),
+    note: z.string().optional(),
+  }), resolveUnknown);
 }
