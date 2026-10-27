@@ -31,7 +31,7 @@ const SETTINGS_KEYS = new Set<keyof Settings>([
   'invitesPerDay', 'invitesPerWeek', 'messagesPerDay', 'minDelayMs', 'maxDelayMs',
   'noteMaxChars', 'messageMaxChars', 'quietHoursEnabled', 'quietHoursStartHour',
   'quietHoursEndHour', 'timezone', 'followUpAfterDays', 'maxInvitesPerCampaignPerDay',
-  'maxMessagesPerCampaignPerDay',
+  'maxMessagesPerCampaignPerDay', 'dailyGoalApplied', 'dailyGoalInvites', 'dailyGoalMessages',
 ]);
 
 export function resolveDashboardPort(env: NodeJS.ProcessEnv = process.env, fallback = DEFAULT_DASHBOARD_PORT): number {
@@ -202,7 +202,7 @@ export async function startDashboardServer(opts: {
         return;
       }
 
-      const jobWrite = /^\/api\/job\/([A-Za-z0-9_-]+)\/(status|restore)$/.exec(url.pathname);
+      const jobWrite = /^\/api\/job\/([A-Za-z0-9_-]+)\/(status|restore|interview)$/.exec(url.pathname);
       if (jobWrite) {
         if (req.method !== 'POST') { json(res, 405, { error: 'use POST to change a job' }); return; }
         const jobId = jobWrite[1] as string;
@@ -210,6 +210,10 @@ export async function startDashboardServer(opts: {
         if (!store.raw().jobs.some((job) => job.id === jobId)) { json(res, 404, { error: 'no such job' }); return; }
         if (jobWrite[2] === 'restore') {
           store.restoreJob(jobId);
+        } else if (jobWrite[2] === 'interview') {
+          const at = (body as { at?: unknown }).at;
+          if (at !== null && typeof at !== 'string') { json(res, 400, { error: 'at must be an ISO date-time string, or null to clear' }); return; }
+          store.setJobInterview(jobId, at);
         } else {
           if (typeof body.status !== 'string' || !BOARD_STATUSES.has(body.status)) {
             json(res, 400, { error: 'status must be applied, phone_screen, onsite, offer, or skipped' });

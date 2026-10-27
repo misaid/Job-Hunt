@@ -13,12 +13,24 @@ export interface JobPanelProps {
   onOpenOutreach: (jobId: string) => void;
   onClear: (jobId: string) => void;
   onRestore: (jobId: string) => void;
+  /** `at` is an ISO time, or null to clear. */
+  onSetInterview: (jobId: string, at: string | null) => void;
+}
+
+/** An ISO time as the `YYYY-MM-DDTHH:mm` a datetime-local input wants, in the browser's zone. */
+function toLocalInput(iso: string | null): string {
+  if (iso === null) return '';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  const pad = (n: number): string => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
 /** Right-hand drawer with everything known about one job. Esc and the scrim close it (Esc is handled by the app). */
-export default function JobPanel({ detail, onClose, onOpenCampaign, onOpenOutreach, onClear, onRestore }: JobPanelProps) {
+export default function JobPanel({ detail, onClose, onOpenCampaign, onOpenOutreach, onClear, onRestore, onSetInterview }: JobPanelProps) {
   const { job, fit, description, campaign, topContacts } = detail;
   const [more, setMore] = useState(false);
+  const [interview, setInterview] = useState(toLocalInput(detail.job.interviewAt));
   const panel = useRef<HTMLElement>(null);
   // Modal behaviour: focus moves in, Tab stays inside, and focus returns to whatever opened the drawer.
   useEffect(() => {
@@ -116,6 +128,32 @@ export default function JobPanel({ detail, onClose, onOpenCampaign, onOpenOutrea
           <button type="button" className="mt-2 text-sm font-bold text-violet-ink hover:underline" onClick={() => onOpenCampaign(campaign.id)}>
             {campaign.targets > topContacts.length ? `See all ${campaign.targets} in ${campaign.company} campaign →` : `Open ${campaign.company} campaign →`}
           </button>
+        )}
+
+        {cleared ? null : (
+          <>
+            <h4 className="mb-1.5 mt-5 text-sm font-extrabold text-ink">Interview</h4>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="datetime-local"
+                aria-label="Interview time"
+                value={interview}
+                onChange={(event) => setInterview(event.target.value)}
+                className="rounded-xl bg-surface-2 px-3 py-1.5 text-sm text-ink"
+              />
+              <button
+                type="button"
+                disabled={interview === ''}
+                className="rounded-xl bg-surface-2 px-3 py-1.5 text-sm font-bold text-ink disabled:opacity-50"
+                onClick={() => onSetInterview(job.id, new Date(interview).toISOString())}
+              >
+                Save
+              </button>
+              {job.interviewAt === null ? null : (
+                <button type="button" className="text-sm font-bold text-violet-ink hover:underline" onClick={() => { setInterview(''); onSetInterview(job.id, null); }}>Clear interview</button>
+              )}
+            </div>
+          </>
         )}
 
         <div className="mt-6 flex gap-2">

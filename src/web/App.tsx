@@ -90,6 +90,8 @@ export default function App() {
         onRefresh={() => setRefresh((value) => value + 1)}
         theme={theme}
         onTheme={setTheme}
+        goals={summary.data?.goals ?? null}
+        nextInterview={summary.data?.nextInterview ?? null}
       >
         {tab === 'board' ? (
           <AsyncPanel<JobsPayload> key={`board-${refresh}`} path="/api/jobs">
@@ -157,7 +159,7 @@ export default function App() {
               onClose={() => setJobId(null)}
               onOpenCampaign={openCampaign}
               onOpenOutreach={() => changeTab('outreach')}
-              onChanged={() => { setJobId(null); setRefresh((value) => value + 1); }}
+              onChanged={(close) => { if (close) setJobId(null); setRefresh((value) => value + 1); }}
             />
           )}
         </AnimatePresence>
@@ -193,7 +195,7 @@ interface JobPanelHostProps {
   onOpenCampaign: (campaignId: string) => void;
   onOpenOutreach: (jobId: string) => void;
   /** Called after a clear or restore from the panel, so the board reloads. */
-  onChanged: () => void;
+  onChanged: (close: boolean) => void;
 }
 
 /** Loads one job's detail and shows the drawer; stays out of the way until the payload is here. */
@@ -204,7 +206,7 @@ function JobPanelHost({ jobId, refresh, onClose, onOpenCampaign, onOpenOutreach,
   const write = async (route: string, body: unknown): Promise<void> => {
     try {
       await postJson(`/api/job/${encodeURIComponent(jobId)}/${route}`, body);
-      onChanged();
+      onChanged(route !== 'interview');
     } catch (err) {
       setWriteError(err instanceof Error ? err.message : String(err));
     }
@@ -218,6 +220,7 @@ function JobPanelHost({ jobId, refresh, onClose, onOpenCampaign, onOpenOutreach,
         onOpenOutreach={onOpenOutreach}
         onClear={() => { void write('status', { status: 'skipped' }); }}
         onRestore={() => { void write('restore', {}); }}
+        onSetInterview={(_, at) => { void write('interview', { at }); }}
       />
       {writeError === null ? null : <p role="alert" className="fixed bottom-4 right-4 z-[60] rounded-xl bg-coral-soft px-3 py-2 text-sm text-coral-ink">{writeError}</p>}
     </>

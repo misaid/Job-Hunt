@@ -3,8 +3,11 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import Shell from '@/components/Shell';
 import { TABS, fromLegacyTab } from '@/lib/tabs';
 
-const render = (needCount: number) => renderToStaticMarkup(
-  <Shell tab="board" onTab={() => {}} needCount={needCount} generatedAt={null} onRefresh={() => {}} theme="system" onTheme={() => {}}>
+const goals = { applied: { value: 3, goal: 5 }, invites: { value: 12, goal: 15 }, messages: { value: 0, goal: 0 } };
+const interview = { jobId: 'j1', title: 'Data Engineer', company: 'Acme', at: '2026-10-29T20:00:00.000Z' };
+
+const render = (needCount: number, extra: { goals?: typeof goals; nextInterview?: typeof interview | null } = {}) => renderToStaticMarkup(
+  <Shell tab="board" onTab={() => {}} needCount={needCount} generatedAt={null} onRefresh={() => {}} theme="system" onTheme={() => {}} goals={extra.goals ?? null} nextInterview={extra.nextInterview ?? null}>
     <p>body</p>
   </Shell>,
 );
@@ -38,5 +41,24 @@ describe('Shell', () => {
     expect(fromLegacyTab('variants')).toBe('settings');
     expect(fromLegacyTab('today')).toBe('outreach');
     expect(fromLegacyTab('people')).toBe('people');
+  });
+
+  it('shows goal rings with progress and hides a ring whose goal is zero', () => {
+    const html = render(0, { goals });
+    expect(html).toContain('data-ring="applied"');
+    expect(html).toContain('3 / 5');
+    expect(html).toContain('12 / 15');
+    expect(html).not.toContain('data-ring="messages"');
+  });
+
+  it('shows no rings before the summary has loaded', () => {
+    expect(render(0)).not.toContain('data-ring');
+  });
+
+  it('shows the next interview, and nothing when there is none', () => {
+    const html = render(0, { nextInterview: interview });
+    expect(html).toContain('Next interview');
+    expect(html).toContain('Acme');
+    expect(render(0)).not.toContain('Next interview');
   });
 });

@@ -142,6 +142,10 @@ export interface Settings {
   /** Per-campaign daily caps. 0 means unlimited (unlike the global caps). */
   maxInvitesPerCampaignPerDay: number;
   maxMessagesPerCampaignPerDay: number;
+  /** Daily targets shown as goal rings in the dashboard header. 0 hides the ring. */
+  dailyGoalApplied: number;
+  dailyGoalInvites: number;
+  dailyGoalMessages: number;
 }
 
 export interface SessionInfo {
@@ -208,6 +212,10 @@ export interface Job extends RawJob {
   status: JobStatus;
   /** The stage a job was in when it was cleared (status `skipped`), so Restore can put it back. */
   previousStatus?: JobStatus;
+  /** When the job entered each stage, oldest first. Jobs from before this was recorded start with their next change. */
+  history?: { status: JobStatus; at: string }[];
+  /** When the next interview for this job is, as an ISO time. */
+  interviewAt?: string;
   firstSeenAt: string;
   lastSeenAt: string;
   notes?: string;
