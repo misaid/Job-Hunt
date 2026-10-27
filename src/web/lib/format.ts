@@ -1,3 +1,13 @@
+/** A stable short date (e.g. "Oct 19, 2026"), for a column next to a relative age. */
+export function formatDate(at: string | null): string {
+  if (at === null) return '';
+  const date = new Date(at);
+  if (Number.isNaN(date.getTime())) return '';
+  // Fixed timezone: these timestamps are midnight UTC for scraped data, and a
+  // local rendering would call it the previous day west of Greenwich.
+  return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+}
+
 /** Never renders NaN or Infinity: a chart label is not worth a broken number. */
 export function formatCount(value: number): string {
   if (!Number.isFinite(value)) return '0';

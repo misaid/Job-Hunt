@@ -5,7 +5,9 @@ import { EmptyState } from '@/components/EmptyState';
 import { ExportCsvButton } from '@/components/ExportCsvButton';
 import { FilterBar, type FilterGroup } from '@/components/FilterBar';
 import { MediaCell } from '@/components/MediaCell';
+import { SortHeader, type SortDirection } from '@/components/SortableHeader';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { formatDate } from '@/lib/format';
 import type { JobsPayload } from '../../shared/api-contract';
 
 /**
@@ -23,16 +25,6 @@ export interface JobsProps {
   scope?: 'all' | 'applied';
   /** Opens the campaign at this company, when one exists. */
   onOpenCampaign?: (campaignId: string) => void;
-}
-
-/** A stable short date, so the exact posting day is visible next to the scraped age. */
-function formatPostedDate(postedAt: string | null): string {
-  if (postedAt === null) return '';
-  const date = new Date(postedAt);
-  if (Number.isNaN(date.getTime())) return '';
-  // Fixed timezone: the timestamp is midnight UTC for scraped postings, and a
-  // local rendering would call it the previous day west of Greenwich.
-  return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 }
 
 function useToggle(): [ReadonlySet<string>, (value: string) => void, () => void] {
@@ -61,7 +53,9 @@ function countBy<T>(items: T[], pick: (item: T) => string): Map<string, number> 
 /** Every job the search found, in a dense table — filterable by status and workplace type. */
 export default function Jobs({ payload, scope = 'all', onOpenCampaign }: JobsProps) {
   const [search, setSearch] = useState('');
-  const [sort, setSort] = useState<'time' | 'alpha' | null>(null);
+  const [sort, setSort] = useState<{ key: 'company' | 'posted'; dir: SortDirection } | null>(null);
+  const toggleSort = (key: 'company' | 'posted'): void =>
+    setSort((prev) => (prev?.key === key ? { key, dir: prev.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: 'asc' }));
   const [statusActive, toggleStatus, clearStatus] = useToggle();
   const [workplaceActive, toggleWorkplace, clearWorkplace] = useToggle();
 
@@ -83,9 +77,11 @@ export default function Jobs({ payload, scope = 'all', onOpenCampaign }: JobsPro
   }, [inScope, search, statusActive, workplaceActive]);
 
   const sorted = useMemo(() => {
+    if (sort === null) return filtered;
+    const mul = sort.dir === 'asc' ? 1 : -1;
     const arr = [...filtered];
-    if (sort === 'time') arr.sort((a, b) => (a.postedAt ?? '').localeCompare(b.postedAt ?? '') || a.title.localeCompare(b.title));
-    if (sort === 'alpha') arr.sort((a, b) => a.title.localeCompare(b.title) || a.company.localeCompare(b.company));
+    if (sort.key === 'company') arr.sort((a, b) => mul * (a.company.localeCompare(b.company) || a.title.localeCompare(b.title)));
+    if (sort.key === 'posted') arr.sort((a, b) => mul * (a.postedAt ?? '').localeCompare(b.postedAt ?? ''));
     return arr;
   }, [filtered, sort]);
 
@@ -154,11 +150,21 @@ export default function Jobs({ payload, scope = 'all', onOpenCampaign }: JobsPro
         <Table className="dense text-xs">
           <TableHeader>
             <TableRow>
-              <TableHead className="h-8 px-2 text-xs cursor-pointer" onClick={() => setSort(s => s === 'alpha' ? 'time' : 'alpha')}>company{sort === 'alpha' ? ' ▲' : ''}</TableHead>
+              <SortHeader
+                label="company"
+                active={sort?.key === 'company'}
+                direction={sort?.key === 'company' ? sort.dir : 'asc'}
+                onClick={() => toggleSort('company')}
+              />
               <TableHead className="h-8 px-2 text-xs">title</TableHead>
               <TableHead className="h-8 px-2 text-xs">location</TableHead>
               <TableHead className="h-8 px-2 text-xs">workplace</TableHead>
-              <TableHead className="h-8 px-2 text-xs">posted</TableHead>
+              <SortHeader
+                label="posted"
+                active={sort?.key === 'posted'}
+                direction={sort?.key === 'posted' ? sort.dir : 'asc'}
+                onClick={() => toggleSort('posted')}
+              />
               <TableHead className="h-8 px-2 text-xs">status</TableHead>
               <TableHead className="h-8 px-2 text-xs">fit</TableHead>
               <TableHead className="h-8 px-2 text-xs">outreach</TableHead>
@@ -201,7 +207,7 @@ export default function Jobs({ payload, scope = 'all', onOpenCampaign }: JobsPro
                 <TableCell className="whitespace-nowrap px-2 py-1.5 text-muted-foreground">
                   <span className="block">{job.postedText}</span>
                   <span className="block text-[10px] opacity-75" title="Exact posting date from the job record">
-                    {formatPostedDate(job.postedAt)}
+                    {formatDate(job.postedAt)}
                   </span>
                 </TableCell>
                 <TableCell className="px-2 py-1.5">

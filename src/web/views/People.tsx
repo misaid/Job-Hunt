@@ -5,8 +5,9 @@ import { EmptyState } from '@/components/EmptyState';
 import { ExportCsvButton } from '@/components/ExportCsvButton';
 import { FilterBar, type FilterGroup } from '@/components/FilterBar';
 import { MediaCell } from '@/components/MediaCell';
+import { SortHeader, type SortDirection } from '@/components/SortableHeader';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { formatCount } from '@/lib/format';
+import { formatCount, formatDate } from '@/lib/format';
 import type { PeoplePayload } from '../../shared/api-contract';
 
 export interface PeopleProps {
@@ -48,7 +49,9 @@ function countBy<T>(items: T[], pick: (item: T) => string | null): Map<string, n
 /** Everyone the searches found, best score first — filterable by status and relationship. */
 export default function People({ payload, onOpen, onOpenCampaign, focusIds, onClearFocus }: PeopleProps) {
   const [search, setSearch] = useState('');
-  const [sort, setSort] = useState<'time' | 'alpha' | null>(null);
+  const [sort, setSort] = useState<{ key: 'name' | 'discovered'; dir: SortDirection } | null>(null);
+  const toggleSort = (key: 'name' | 'discovered'): void =>
+    setSort((prev) => (prev?.key === key ? { key, dir: prev.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: 'asc' }));
   const [statusActive, toggleStatus, clearStatus] = useToggle();
   const [relationshipActive, toggleRelationship, clearRelationship] = useToggle();
 
@@ -82,9 +85,11 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
   }, [scoped, search, statusActive, relationshipActive]);
 
   const sorted = useMemo(() => {
+    if (sort === null) return filtered;
+    const mul = sort.dir === 'asc' ? 1 : -1;
     const arr = [...filtered];
-    if (sort === 'time') arr.sort((a, b) => a.discoveredAt.localeCompare(b.discoveredAt) || a.name.localeCompare(b.name));
-    if (sort === 'alpha') arr.sort((a, b) => a.name.localeCompare(b.name));
+    if (sort.key === 'name') arr.sort((a, b) => mul * a.name.localeCompare(b.name));
+    if (sort.key === 'discovered') arr.sort((a, b) => mul * a.discoveredAt.localeCompare(b.discoveredAt));
     return arr;
   }, [filtered, sort]);
 
@@ -134,8 +139,8 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
         actions={
           <ExportCsvButton
             filename="people.csv"
-            headers={['name', 'headline', 'company', 'degree', 'relationship', 'status', 'score', 'profileUrl']}
-            rows={filtered.map((person) => [person.name, person.headline, person.company, person.degree, person.relationship, person.status, person.score, person.profileUrl])}
+            headers={['name', 'headline', 'company', 'degree', 'relationship', 'discovered', 'status', 'score', 'profileUrl']}
+            rows={filtered.map((person) => [person.name, person.headline, person.company, person.degree, person.relationship, person.discoveredAt, person.status, person.score, person.profileUrl])}
           />
         }
       />
@@ -158,11 +163,24 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
         <Table className="table-fixed text-xs">
           <TableHeader>
             <TableRow>
-              <TableHead className="h-8 w-[24%] px-2 text-xs cursor-pointer" onClick={() => setSort(s => s === 'alpha' ? 'time' : 'alpha')}>name{sort === 'alpha' ? ' ▲' : ''}</TableHead>
-              <TableHead className="h-8 w-[26%] px-2 text-xs">headline</TableHead>
-              <TableHead className="hidden h-8 w-[18%] px-2 text-xs md:table-cell">company</TableHead>
+              <SortHeader
+                label="name"
+                active={sort?.key === 'name'}
+                direction={sort?.key === 'name' ? sort.dir : 'asc'}
+                className="w-[22%]"
+                onClick={() => toggleSort('name')}
+              />
+              <TableHead className="h-8 w-[22%] px-2 text-xs">headline</TableHead>
+              <TableHead className="hidden h-8 w-[16%] px-2 text-xs md:table-cell">company</TableHead>
               <TableHead className="hidden h-8 w-[6%] px-2 text-xs lg:table-cell">degree</TableHead>
               <TableHead className="hidden h-8 w-[9%] px-2 text-xs lg:table-cell">relationship</TableHead>
+              <SortHeader
+                label="discovered"
+                active={sort?.key === 'discovered'}
+                direction={sort?.key === 'discovered' ? sort.dir : 'asc'}
+                className="hidden w-[9%] lg:table-cell"
+                onClick={() => toggleSort('discovered')}
+              />
               <TableHead className="h-8 w-[10%] px-2 text-xs">status</TableHead>
               <TableHead className="h-8 w-[5%] px-2 text-right text-xs">score</TableHead>
               <TableHead className="h-8 w-[4%] px-1 text-xs" />
@@ -212,6 +230,7 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
                 </TableCell>
                 <TableCell className="hidden px-2 py-1.5 lg:table-cell">{person.degree === null ? '—' : String(person.degree)}</TableCell>
                 <TableCell className="hidden px-2 py-1.5 lg:table-cell">{person.relationship}</TableCell>
+                <TableCell className="hidden whitespace-nowrap px-2 py-1.5 text-muted-foreground lg:table-cell">{formatDate(person.discoveredAt)}</TableCell>
                 <TableCell className="px-2 py-1.5">
                   {person.status === null ? '—' : <Chip label={person.status} kind={`status-${person.status}`} />}
                 </TableCell>

@@ -5,9 +5,10 @@ import { EmptyState } from '@/components/EmptyState';
 import { ExportCsvButton } from '@/components/ExportCsvButton';
 import { FilterBar, type FilterGroup } from '@/components/FilterBar';
 import { MediaCell } from '@/components/MediaCell';
+import { SortHeader, type SortDirection } from '@/components/SortableHeader';
 import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { formatCount } from '@/lib/format';
+import { formatCount, formatDate } from '@/lib/format';
 import type { CampaignsPayload } from '../../shared/api-contract';
 
 export interface CampaignsProps {
@@ -42,7 +43,9 @@ function countBy<T>(items: T[], pick: (item: T) => string): Map<string, number> 
 /** One row per campaign, with the rollup the old table carried — filterable by status. */
 export default function Campaigns({ payload, onOpen }: CampaignsProps) {
   const [search, setSearch] = useState('');
-  const [sort, setSort] = useState<'time' | 'alpha' | null>(null);
+  const [sort, setSort] = useState<{ key: 'company' | 'created'; dir: SortDirection } | null>(null);
+  const toggleSort = (key: 'company' | 'created'): void =>
+    setSort((prev) => (prev?.key === key ? { key, dir: prev.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: 'asc' }));
   const [statusActive, toggleStatus, clearStatus] = useToggle();
 
   const statusCounts = useMemo(() => countBy(payload.campaigns, (campaign) => campaign.status), [payload.campaigns]);
@@ -57,9 +60,11 @@ export default function Campaigns({ payload, onOpen }: CampaignsProps) {
   }, [payload.campaigns, search, statusActive]);
 
   const sorted = useMemo(() => {
+    if (sort === null) return filtered;
+    const mul = sort.dir === 'asc' ? 1 : -1;
     const arr = [...filtered];
-    if (sort === 'time') arr.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.company.localeCompare(b.company));
-    if (sort === 'alpha') arr.sort((a, b) => a.company.localeCompare(b.company) || a.roleTitle.localeCompare(b.roleTitle));
+    if (sort.key === 'company') arr.sort((a, b) => mul * (a.company.localeCompare(b.company) || a.roleTitle.localeCompare(b.roleTitle)));
+    if (sort.key === 'created') arr.sort((a, b) => mul * a.createdAt.localeCompare(b.createdAt));
     return arr;
   }, [filtered, sort]);
 
@@ -100,8 +105,8 @@ export default function Campaigns({ payload, onOpen }: CampaignsProps) {
         actions={
           <ExportCsvButton
             filename="campaigns.csv"
-            headers={['company', 'role', 'status', 'targets', 'contacted', 'accepted', 'replied', 'topScore']}
-            rows={filtered.map((campaign) => [campaign.company, campaign.roleTitle, campaign.status, campaign.targets, campaign.contacted, campaign.accepted, campaign.replied, campaign.topScore])}
+            headers={['company', 'role', 'created', 'status', 'targets', 'contacted', 'accepted', 'replied', 'topScore']}
+            rows={filtered.map((campaign) => [campaign.company, campaign.roleTitle, campaign.createdAt, campaign.status, campaign.targets, campaign.contacted, campaign.accepted, campaign.replied, campaign.topScore])}
           />
         }
       />
@@ -111,8 +116,19 @@ export default function Campaigns({ payload, onOpen }: CampaignsProps) {
         <Table className="dense text-xs">
           <TableHeader>
             <TableRow>
-              <TableHead className="h-8 px-2 text-xs cursor-pointer" onClick={() => setSort(s => s === 'alpha' ? 'time' : 'alpha')}>company{sort === 'alpha' ? ' ▲' : ''}</TableHead>
+              <SortHeader
+                label="company"
+                active={sort?.key === 'company'}
+                direction={sort?.key === 'company' ? sort.dir : 'asc'}
+                onClick={() => toggleSort('company')}
+              />
               <TableHead className="h-8 px-2 text-xs">role</TableHead>
+              <SortHeader
+                label="created"
+                active={sort?.key === 'created'}
+                direction={sort?.key === 'created' ? sort.dir : 'asc'}
+                onClick={() => toggleSort('created')}
+              />
               <TableHead className="h-8 px-2 text-xs">status</TableHead>
               <TableHead className="h-8 px-2 text-right text-xs">targets</TableHead>
               <TableHead className="h-8 px-2 text-right text-xs">contacted</TableHead>
@@ -140,6 +156,7 @@ export default function Campaigns({ payload, onOpen }: CampaignsProps) {
                   </button>
                 </TableCell>
                 <TableCell className="px-2 py-1.5">{campaign.roleTitle}</TableCell>
+                <TableCell className="px-2 py-1.5 whitespace-nowrap text-muted-foreground">{formatDate(campaign.createdAt)}</TableCell>
                 <TableCell className="px-2 py-1.5">
                   <Chip label={campaign.status} kind={`status-${campaign.status}`} />
                 </TableCell>
