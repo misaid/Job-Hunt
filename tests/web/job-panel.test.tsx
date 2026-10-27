@@ -7,7 +7,7 @@ const contact = (n: number, score: number): CampaignTargetPayload => ({
   id: `per_${n}`, personId: `per_${n}`, name: `Contact ${n}`, headline: 'Engineer', company: 'Acme', profileSlug: `c${n}`,
   profileUrl: '', degree: 2, relationship: 'none', location: null, score, status: 'requested', campaignId: 'cmp_1',
   campaignRole: 'Data Engineer', campaignCompany: 'Acme', mediaKey: null, discoveredAt: '2026-10-01T00:00:00.000Z',
-  targetUpdatedAt: '2026-10-02T00:00:00.000Z',
+  targetUpdatedAt: '2026-10-02T00:00:00.000Z', bestJobId: null,
 });
 
 const base: JobDetailPayload = {

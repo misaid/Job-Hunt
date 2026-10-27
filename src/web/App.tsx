@@ -108,7 +108,7 @@ export default function App() {
             </AsyncPanel>
           ) : (
             <AsyncPanel<CampaignDetailPayload> key={`campaign-detail-${refresh}`} path={`/api/campaign/${encodeURIComponent(campaignId)}`}>
-              {(payload) => <CampaignDetail payload={payload} onBack={closeCampaign} onOpenPerson={openPerson} />}
+              {(payload) => <CampaignDetail payload={payload} onBack={closeCampaign} onOpenPerson={openPerson} onOpenJob={setJobId} />}
             </AsyncPanel>
           )
         ) : null}

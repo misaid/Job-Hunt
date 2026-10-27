@@ -106,6 +106,8 @@ export interface CampaignsPayload {
 export interface CampaignTargetPayload extends PersonPayload {
   personId: string;
   targetUpdatedAt: string;
+  /** The campaign job this person's headline fits best; null unless the campaign has two or more jobs. */
+  bestJobId: string | null;
 }
 
 export interface CampaignDetailPayload {
@@ -124,6 +126,8 @@ export interface CampaignDetailPayload {
     jobUrl: string | null;
     companyUrl: string | null;
   };
+  /** Jobs at this campaign's company, linked by campaign id or by company name. */
+  jobs: JobPayload[];
   targets: CampaignTargetPayload[];
 }
 
