@@ -79,6 +79,14 @@ export class StateFile {
     if (this.inMutation && this.cached) return fn(this.cached);
 
     fs.mkdirSync(path.dirname(this.filePath), { recursive: true, mode: 0o700 });
+    // Pre-mutation backup for durability
+    const bakPre = `${this.filePath}.bak-pre`;
+    try {
+      fs.copyFileSync(this.filePath, bakPre);
+      fs.chmodSync(bakPre, 0o600);
+    } catch {
+      // Best-effort: proceed if backup fails
+    }
     const release = this.acquireLock();
     try {
       this.cached = this.read();
@@ -88,6 +96,7 @@ export class StateFile {
       try {
         const result = fn(this.cached);
         this.write(this.cached);
+        this.rotateBackups();
         this.stamp = this.stampNow();
         return result;
       } catch (err) {
@@ -116,6 +125,41 @@ export class StateFile {
     fs.writeFileSync(tmp, JSON.stringify(doc, null, 2), { mode: 0o600 });
     fs.chmodSync(tmp, 0o600);
     fs.renameSync(tmp, this.filePath);
+  }
+
+  private rotateBackups(): void {
+    const maxBackups = 5;
+    const backups: string[] = [];
+    for (let i = 1; i <= maxBackups; i++) {
+      const pathName = `${this.filePath}.bak-${i}`;
+      try {
+        fs.accessSync(pathName);
+        backups.push(pathName);
+      } catch {
+        // missing
+      }
+    }
+    // Remove oldest (highest number) if over limit
+    if (backups.length >= maxBackups) {
+      backups.sort();
+      const oldest = backups[backups.length - 1];
+      try { fs.unlinkSync(oldest); } catch { /* ignore */ }
+    }
+    // Rotate: .bak-1 -> .bak-2, etc.
+    for (let i = backups.length - 1; i >= 1; i--) {
+      try {
+        fs.renameSync(backups[i - 1], backups[i]);
+      } catch {
+        // ignore rotation errors
+      }
+    }
+    // Move current .bak-pre to .bak-1
+    const pre = `${this.filePath}.bak-pre`;
+    try {
+      fs.renameSync(pre, `${this.filePath}.bak-1`);
+    } catch {
+      // ignore
+    }
   }
 
   private read(): StateDoc {
