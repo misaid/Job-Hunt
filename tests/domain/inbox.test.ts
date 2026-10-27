@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { matchInboxReplies } from '../../src/domain/inbox.js';
 import type { InboxRow } from '../../src/browser/parsers.js';
-import type { Interaction, Person } from '../../src/types.js';
+import type { Interaction, Person, Target } from '../../src/types.js';
 
 const person = (id: string, name: string, over: Partial<Person> = {}): Person => ({
   id, profileSlug: id, name, headline: '', company: 'Acme', profileUrl: '', degree: 1, relationship: 'connected',
@@ -79,5 +79,24 @@ describe('matchInboxReplies', () => {
     const people = [person('p1', 'Dana Reed')];
     expect(matchInboxReplies([row('Dana R', 'hi')], people, [sent('p1')]).detections).toHaveLength(1);
     expect(matchInboxReplies([row('Dana Q.', 'hi')], people, [sent('p1')]).detections).toHaveLength(0);
+  });
+
+  const target = (personId: string, campaignId: string, score = 40): Target => ({
+    campaignId, personId, score, status: 'connected', updatedAt: '2026-10-01T00:00:00.000Z',
+    scoreBreakdown: { functionRelevance: 0, persona: 0, personaKind: 'other', degreeBonus: 0, mutualBonus: 0, unknownTitlePenalty: 0, total: score },
+  });
+
+  it('also watches a connected campaign target you have not messaged yet, since they may write first', () => {
+    const result = matchInboxReplies([row('Dana R.', 'hi')], [person('p1', 'Dana Reed')], [], [target('p1', 'cmp_t')]);
+    expect(result.detections).toEqual([expect.objectContaining({ personId: 'p1', campaignId: 'cmp_t' })]);
+  });
+
+  it('does not watch a connected person who is in no campaign and was never messaged', () => {
+    expect(matchInboxReplies([row('Dana R.', 'hi')], [person('p1', 'Dana Reed')], [], []).detections).toEqual([]);
+  });
+
+  it('uses the best-scoring campaign for a target who has not been messaged', () => {
+    const result = matchInboxReplies([row('Dana R.', 'hi')], [person('p1', 'Dana Reed')], [], [target('p1', 'low', 10), target('p1', 'high', 90)]);
+    expect(result.detections[0]?.campaignId).toBe('high');
   });
 });

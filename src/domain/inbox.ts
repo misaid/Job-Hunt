@@ -1,5 +1,5 @@
 import type { InboxRow } from '../browser/parsers.js';
-import type { Interaction, Person } from '../types.js';
+import type { Interaction, Person, Target } from '../types.js';
 
 export interface InboxDetection {
   personId: string;
@@ -37,13 +37,14 @@ function matches(display: { first: string; last: string | null; initial: string 
 
 /**
  * Turn the Messaging list into "this person replied" detections. Only incoming, one-to-one conversations with
- * a connected person you have already messaged are considered, and an ambiguous name is skipped rather than
+ * a connected person you track (messaged, or a campaign target who may write first) are considered, and an ambiguous name is skipped rather than
  * guessed. Rows that match nobody are dropped here: nothing about them is returned or stored.
  */
 export function matchInboxReplies(
   rows: readonly InboxRow[],
   people: readonly Person[],
   interactions: readonly Interaction[],
+  targets: readonly Target[] = [],
 ): { detections: InboxDetection[]; ambiguous: number } {
   const lastSend = new Map<string, Interaction>();
   for (const interaction of interactions) {
@@ -51,7 +52,12 @@ export function matchInboxReplies(
     const previous = lastSend.get(interaction.personId);
     if (previous === undefined || interaction.at > previous.at) lastSend.set(interaction.personId, interaction);
   }
-  const candidates = people.filter((person) => person.relationship === 'connected' && lastSend.has(person.id));
+  const bestTarget = new Map<string, Target>();
+  for (const target of targets) {
+    const previous = bestTarget.get(target.personId);
+    if (previous === undefined || target.score > previous.score) bestTarget.set(target.personId, target);
+  }
+  const candidates = people.filter((person) => person.relationship === 'connected' && (lastSend.has(person.id) || bestTarget.has(person.id)));
   const seen = new Set(
     interactions.filter((i) => i.type === 'reply_detected' && i.personId !== undefined)
       .map((i) => `${i.personId}|${i.text ?? ''}|${i.dateLabel ?? ''}`),
@@ -67,7 +73,7 @@ export function matchInboxReplies(
     if (found.length > 1) { ambiguous += 1; continue; }
     const person = found[0] as Person;
     if (seen.has(`${person.id}|${row.snippet}|${row.dateLabel}`)) continue;
-    detections.push({ personId: person.id, campaignId: lastSend.get(person.id)?.campaignId, name: row.name, snippet: row.snippet, dateLabel: row.dateLabel });
+    detections.push({ personId: person.id, campaignId: lastSend.get(person.id)?.campaignId ?? bestTarget.get(person.id)?.campaignId, name: row.name, snippet: row.snippet, dateLabel: row.dateLabel });
   }
   return { detections, ambiguous };
 }
