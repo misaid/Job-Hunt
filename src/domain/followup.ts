@@ -34,6 +34,7 @@ export function followUpStatus(input: FollowUpInput): FollowUpStatus {
   const sent = input.interactions
     .filter((item) => item.personId === person.id && item.type === 'message_sent' && item.outcome === 'ok')
     .filter((item) => campaignId === undefined || item.campaignId === campaignId)
+    .filter((item) => !item.stage || item.stage === 'follow_up')
     .sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
   const last = sent[0];
   if (!last) return none('no_message');
