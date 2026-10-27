@@ -5,6 +5,7 @@ import { applySettingsPatch } from '../domain/settings.js';
 import type { StateFile, StateDoc } from './state.js';
 import type {
   ThreadMessage,
+  ReplySentiment,
   Approval,
   ApprovalPayload,
   Campaign,
@@ -343,6 +344,18 @@ export class Store {
     return this.update(() => {
       const person = this.getPerson(personId);
       person.thread = { readAt: this.clock().toISOString(), messages: messages.map((message) => ({ ...message })) };
+      return person;
+    });
+  }
+
+  /** Record the overall sentiment of the conversation that was last read. A new read clears it. */
+  setThreadSentiment(personId: string, sentiment: ReplySentiment): Person {
+    return this.update(() => {
+      const person = this.getPerson(personId);
+      if (person.thread === undefined) {
+        throw new AppError('NO_THREAD', 'no conversation has been read for this person yet', 'Run check_replies for this person first, then rate the thread.');
+      }
+      person.thread.sentiment = sentiment;
       return person;
     });
   }

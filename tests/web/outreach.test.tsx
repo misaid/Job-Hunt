@@ -48,7 +48,7 @@ describe('Outreach', () => {
 
 describe('ThreadView', () => {
   const at = '2026-10-20T00:00:00.000Z';
-  const conv = (over: Partial<Conversation>): Conversation => ({ messages: [], notes: [], full: false, readAt: null, ...over });
+  const conv = (over: Partial<Conversation>): Conversation => ({ messages: [], full: false, readAt: null, sentiment: null, ...over });
   const msg = (over: Partial<Conversation['messages'][number]>) => ({ id: '1', direction: 'in' as const, text: 'x', at, unopened: false, kind: 'message' as const, ...over });
 
   it('marks a reply known only from the inbox preview and says how to read the full thread', () => {
@@ -67,11 +67,15 @@ describe('ThreadView', () => {
     expect(html).not.toContain('Preview only');
   });
 
-  it('shows a logged summary as a summary with its sentiment, not as something they said', () => {
-    const html = renderToStaticMarkup(<ThreadView name="Dana" conversation={conv({ messages: [msg({ text: 'Hi' })], notes: [msg({ id: 'n', kind: 'summary', text: 'Curious, asks why', sentiment: 'neutral' })] })} />);
-    expect(html).toContain('Summary (logged)');
-    expect(html).toContain('Curious, asks why');
-    expect(html).toContain('neutral');
+  it('shows the overall sentiment next to the full-conversation line, and nothing about summaries', () => {
+    const html = renderToStaticMarkup(<ThreadView name="Dana" conversation={conv({ full: true, readAt: at, sentiment: 'neutral', messages: [msg({ text: 'Hi' })] })} />);
+    expect(html).toContain('Overall: neutral');
+    expect(html).not.toContain('Summary');
+  });
+
+  it('shows no sentiment chip until the thread has been rated', () => {
+    const html = renderToStaticMarkup(<ThreadView name="Dana" conversation={conv({ full: true, readAt: at, messages: [msg({ text: 'Hi' })] })} />);
+    expect(html).not.toContain('Overall:');
   });
 
   it('says there are no messages for an empty thread', () => {

@@ -202,5 +202,5 @@ export interface PersonDetailPayload {
   campaigns: PersonCampaignRow[];
   interactions: PersonInteractionRow[];
   /** The whole conversation from the last time check_replies read it, or null if it never has. */
-  thread: { readAt: string; messages: { direction: 'in' | 'out'; text: string; atText?: string }[] } | null;
+  thread: { readAt: string; messages: { direction: 'in' | 'out'; text: string; atText?: string }[]; sentiment: 'positive' | 'neutral' | 'negative' | null } | null;
 }
