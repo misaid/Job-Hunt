@@ -28,7 +28,10 @@ export function groupByStage(jobs: readonly JobPayload[]): Record<BoardStage, Jo
   return groups;
 }
 
-export const clearedJobs = (jobs: readonly JobPayload[]): JobPayload[] => jobs.filter((job) => job.status === 'skipped');
+/** Applications the person cleared. Postings skipped during search (never applied to) are not part of the board. */
+export const isCleared = (job: JobPayload): boolean => job.status === 'skipped' && isBoardStage(job.previousStatus ?? undefined);
+
+export const clearedJobs = (jobs: readonly JobPayload[]): JobPayload[] => jobs.filter(isCleared);
 
 export function nextStage(status: string): BoardStage | null {
   const index = STAGES.findIndex((stage) => stage.id === status);
@@ -62,3 +65,29 @@ export function fitTone(fit: number | null): 'mint' | 'sun' | 'coral' | 'mute' {
 
 export const stageLabel = (status: string): string =>
   status === 'skipped' ? 'Cleared' : STAGES.find((stage) => stage.id === status)?.name ?? status;
+
+export interface TrackedWrite {
+  /** False once a newer write for the same job has started, so a stale failure must not roll the card back. */
+  isLatest: () => boolean;
+  /** Runs `task` after every earlier write for this job has settled, so the server sees them in click order. */
+  run: <T>(task: () => Promise<T>) => Promise<T>;
+}
+
+export function createWriteTracker(): { begin: (jobId: string) => TrackedWrite } {
+  const tails = new Map<string, Promise<unknown>>();
+  const counters = new Map<string, number>();
+  return {
+    begin(jobId) {
+      const mine = (counters.get(jobId) ?? 0) + 1;
+      counters.set(jobId, mine);
+      return {
+        isLatest: () => counters.get(jobId) === mine,
+        run: <T>(task: () => Promise<T>): Promise<T> => {
+          const result = (tails.get(jobId) ?? Promise.resolve()).then(task, task);
+          tails.set(jobId, result.catch(() => undefined));
+          return result;
+        },
+      };
+    },
+  };
+}

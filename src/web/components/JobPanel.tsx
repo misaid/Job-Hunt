@@ -1,4 +1,4 @@
-import { Fragment, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { fitTone, stageLabel } from '@/lib/board';
 import type { JobDetailPayload } from '../../shared/api-contract';
@@ -19,13 +19,34 @@ export interface JobPanelProps {
 export default function JobPanel({ detail, onClose, onOpenCampaign, onOpenOutreach, onClear, onRestore }: JobPanelProps) {
   const { job, fit, description, campaign, topContacts } = detail;
   const [more, setMore] = useState(false);
+  const panel = useRef<HTMLElement>(null);
+  // Modal behaviour: focus moves in, Tab stays inside, and focus returns to whatever opened the drawer.
+  useEffect(() => {
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const node = panel.current;
+    node?.querySelector<HTMLElement>('[aria-label="Close"]')?.focus();
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key !== 'Tab' || node === null) return;
+      const items = [...node.querySelectorAll<HTMLElement>('button, [href], input, select, [tabindex]:not([tabindex="-1"])')];
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (first === undefined || last === undefined) return;
+      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+      else if (!node.contains(document.activeElement)) { event.preventDefault(); first.focus(); }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('keydown', onKey); opener?.focus(); };
+  }, []);
   const cleared = job.status === 'skipped';
   const total = fit?.total ?? job.fit;
   return (
     <Fragment>
       <motion.div className="fixed inset-0 z-40 bg-scrim-ink/40" onClick={onClose} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} />
       <motion.aside
+        ref={panel}
         role="dialog"
+        aria-modal="true"
         aria-label={job.title}
         className="fixed inset-y-0 right-0 z-50 w-full max-w-md overflow-y-auto bg-surface p-5 shadow-2xl"
         initial={{ x: 60, opacity: 0 }}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  STAGES, applyStageChange, clearedJobs, dropTarget, fitTone, groupByStage, nextStage,
+  STAGES, applyStageChange, clearedJobs, createWriteTracker, dropTarget, fitTone, groupByStage, nextStage,
 } from '@/lib/board';
 import type { JobPayload } from '../../src/shared/api-contract';
 
@@ -35,8 +35,39 @@ describe('groupByStage', () => {
 });
 
 describe('clearedJobs', () => {
-  it('lists only cleared jobs', () => {
-    expect(clearedJobs([job('a', 'applied'), job('b', 'skipped')]).map((j) => j.id)).toEqual(['b']);
+  it('lists cleared applications, not postings skipped during search', () => {
+    const jobs = [
+      job('a', 'applied'),
+      job('b', 'skipped', { previousStatus: 'onsite' }),
+      job('legacy', 'skipped', { previousStatus: null }),
+      job('triage', 'skipped', { previousStatus: 'new' }),
+    ];
+    expect(clearedJobs(jobs).map((j) => j.id)).toEqual(['b']);
+  });
+});
+
+describe('createWriteTracker', () => {
+  it('runs writes for one job in the order they were started', async () => {
+    const tracker = createWriteTracker();
+    const order: string[] = [];
+    const slow = tracker.begin('a').run(async () => { await new Promise((r) => setTimeout(r, 20)); order.push('first'); });
+    const fast = tracker.begin('a').run(async () => { order.push('second'); });
+    await Promise.all([slow, fast]);
+    expect(order).toEqual(['first', 'second']);
+  });
+
+  it('only the most recent write for a job counts as latest', () => {
+    const tracker = createWriteTracker();
+    const first = tracker.begin('a');
+    const second = tracker.begin('a');
+    const other = tracker.begin('b');
+    expect([first.isLatest(), second.isLatest(), other.isLatest()]).toEqual([false, true, true]);
+  });
+
+  it('keeps going after a failed write', async () => {
+    const tracker = createWriteTracker();
+    await expect(tracker.begin('a').run(async () => { throw new Error('nope'); })).rejects.toThrow('nope');
+    await expect(tracker.begin('a').run(async () => 'ok')).resolves.toBe('ok');
   });
 });
 

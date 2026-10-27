@@ -67,4 +67,8 @@ describe('JobPanel', () => {
     expect(html).not.toContain('Open in Outreach');
     expect(html).not.toContain('Clear job');
   });
+
+  it('is a modal dialog', () => {
+    expect(render(base)).toContain('aria-modal="true"');
+  });
 });

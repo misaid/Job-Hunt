@@ -555,6 +555,8 @@ export class Store {
   restoreJob(id: string): Job {
     return this.update(() => {
       const job = this.getJob(id);
+      // A stale Undo or a double click must not demote a job that has since moved on.
+      if (job.status !== 'skipped') throw new AppError('INVALID_INPUT', `Job ${id} is not cleared`, 'Only a cleared job can be restored.');
       job.status = job.previousStatus ?? 'applied';
       delete job.previousStatus;
       return job;

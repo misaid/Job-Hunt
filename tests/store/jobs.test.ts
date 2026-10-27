@@ -241,4 +241,16 @@ describe('clearing and restoring jobs', () => {
   it('reports an unknown job id on restore', () => {
     expect(() => store.restoreJob('job_missing')).toThrowError(/No job/);
   });
+
+  it('refuses to restore a job that is not cleared', () => {
+    const id = appliedAt('onsite');
+    expect(() => store.restoreJob(id)).toThrowError(/not cleared/);
+    expect(store.getJob(id).status).toBe('onsite');
+  });
+
+  it('restores a posting skipped from new back to new', () => {
+    const { job } = store.upsertJob(raw('6001'));
+    store.setJobStatus(job.id, 'skipped');
+    expect(store.restoreJob(job.id).status).toBe('new');
+  });
 });
