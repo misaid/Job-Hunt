@@ -41,6 +41,9 @@ The owner's overriding concern is that a wrong message, or a message to the wron
 - Dashboard lifetime equals MCP lifetime; the dashboard may be run on its own as read-only.
 - One MCP at a time; a new one informs the owner and asks whether to take over.
 - Claude via the owner's Claude Code subscription.
+- **Both ways to send stay.** An AI client keeps `prepare_message` and `send_message` (iterative drafting in a chat, then sending with the owner's approval there), and the dashboard is the manual route with the two-step review. Both paths get the same server-side rules (bracket ban, recipient check, duplicate check, limits). The dashboard may send an approval an AI client created, and an AI client may send an approval the dashboard created, since the rules live in the server.
+
+Status: design approved by the owner on 2026-10-27 ("This looks good, continue").
 
 ## Calls I made (the owner has not seen these, please check them)
 
