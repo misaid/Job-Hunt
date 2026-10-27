@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   campaignPayload, campaignsPayload, jobsPayload, peoplePayload, perfPayload, summaryPayload,
-  variantsPayload, settingsPayload, personDetailPayload,
+  variantsPayload, settingsPayload, personDetailPayload, jobDetailPayload,
 } from '../../src/dashboard/api.js';
 import { defaultState, type StateDoc } from '../../src/store/state.js';
 import { DEFAULT_SETTINGS } from '../../src/config.js';
@@ -230,5 +230,51 @@ describe('personDetailPayload', () => {
     expect(payload?.campaigns[0]).toMatchObject({ campaignId: 'cmp_1', company: 'Acme', score: 61, status: 'requested' });
     expect(payload?.interactions).toHaveLength(1);
     expect(payload?.interactions[0]).toMatchObject({ type: 'invite_sent', campaignId: 'cmp_1' });
+  });
+});
+
+describe('jobDetailPayload', () => {
+  const job = {
+    id: 'job_1', postingId: '1', title: 'Data Engineer', company: 'Acme', location: 'Edmonton',
+    workplaceType: 'hybrid' as const, url: 'https://www.linkedin.com/jobs/view/1/', postedText: '1 day ago',
+    postedAt: '2026-10-19T00:00:00.000Z', status: 'applied' as const, campaignId: 'cmp_1',
+    firstSeenAt: '2026-10-19T00:00:00.000Z', lastSeenAt: '2026-10-19T00:00:00.000Z',
+  };
+  const profile = { headline: 'h', summary: 's', skills: ['Python', 'SQL', 'Rust'], targetRoles: ['Data Engineer'], proofPoints: [], location: 'Edmonton', updatedAt: NOW.toISOString() };
+  const breakdown = { functionRelevance: 40, persona: 15, personaKind: 'peer' as const, degreeBonus: 6, mutualBonus: 0, unknownTitlePenalty: 0, total: 61 };
+  const target = (personId: string, score: number) => ({ campaignId: 'cmp_1', personId, score, status: 'requested' as const, updatedAt: NOW.toISOString(), scoreBreakdown: breakdown });
+  const people = ['per_1', 'per_2', 'per_3', 'per_4'].map((id, i) => ({ ...person, id, profileSlug: `slug-${i}`, name: `Person ${i}` }));
+
+  it('returns null for a job that does not exist', () => {
+    expect(jobDetailPayload(defaultState(), 'job_missing')).toBeNull();
+  });
+
+  it('carries the campaign description, the fit breakdown, and the three best contacts', () => {
+    const payload = jobDetailPayload(state({
+      jobs: [job], profile, people,
+      campaigns: [{ id: 'cmp_1', company: 'Acme', roleTitle: 'Data Engineer', jobDescription: 'We use Python and SQL daily.', status: 'active', createdAt: '2026-10-01T00:00:00.000Z', appliedAt: '2026-10-05T00:00:00.000Z' }],
+      targets: [target('per_1', 30), target('per_2', 90), target('per_3', 60), target('per_4', 10)],
+    }), 'job_1');
+    expect(payload?.description).toBe('We use Python and SQL daily.');
+    expect(payload?.fit).toMatchObject({ partial: false, matchedSkills: ['Python', 'SQL'], missingSkills: ['Rust'] });
+    expect(payload?.fit?.breakdown).toEqual({ title: 40, skills: 33, location: 10 });
+    expect(payload?.campaign).toEqual({ id: 'cmp_1', company: 'Acme', targets: 4 });
+    expect(payload?.topContacts.map((t) => t.score)).toEqual([90, 60, 30]);
+    expect(payload?.job.appliedAt).toBe('2026-10-05T00:00:00.000Z');
+  });
+
+  it('copes with a job that has no campaign, description, or profile', () => {
+    const payload = jobDetailPayload(state({ jobs: [{ ...job, campaignId: undefined }] }), 'job_1');
+    expect(payload).toMatchObject({ description: '', campaign: null, topContacts: [], fit: null });
+  });
+
+  it('marks fit partial when there is no description to read skills from', () => {
+    const payload = jobDetailPayload(state({ jobs: [{ ...job, campaignId: undefined }], profile }), 'job_1');
+    expect(payload?.fit?.partial).toBe(true);
+  });
+
+  it('reports the stage a cleared job came from', () => {
+    const payload = jobDetailPayload(state({ jobs: [{ ...job, status: 'skipped' as const, previousStatus: 'onsite' as const, campaignId: undefined }] }), 'job_1');
+    expect(payload?.job).toMatchObject({ status: 'skipped', previousStatus: 'onsite' });
   });
 });

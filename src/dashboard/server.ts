@@ -11,11 +11,14 @@ import { Store } from '../store/repository.js';
 import { StateFile } from '../store/state.js';
 import { clearRung } from '../domain/today-clear.js';
 import type { ClearableRung } from '../shared/analytics-contract.js';
-import type { Settings } from '../types.js';
+import type { JobStatus, Settings } from '../types.js';
 import {
   summaryPayload, jobsPayload, peoplePayload, campaignsPayload, campaignPayload, perfPayload,
-  variantsPayload, settingsPayload, personDetailPayload,
+  variantsPayload, settingsPayload, personDetailPayload, jobDetailPayload,
 } from './api.js';
+
+/** The stages the board can put a job in; `skipped` is the board's "cleared". */
+const BOARD_STATUSES = new Set(['applied', 'phone_screen', 'onsite', 'offer', 'skipped']);
 
 export const DEFAULT_DASHBOARD_PORT = 8787;
 export const DASHBOARD_TOKEN_COOKIE = 'lmcp_dashboard';
@@ -189,6 +192,35 @@ export async function startDashboardServer(opts: {
         return;
       }
 
+      if (url.pathname === '/api/jobs' && req.method === 'POST') {
+        const body = await readJsonBody(req) as { title?: unknown; company?: unknown };
+        const title = typeof body.title === 'string' ? body.title.trim() : '';
+        const company = typeof body.company === 'string' ? body.company.trim() : '';
+        if (title === '' || company === '') { json(res, 400, { error: 'title and company are required' }); return; }
+        const job = store.addAppliedJob({ title, company });
+        json(res, 201, jobDetailPayload(store.raw(), job.id)?.job);
+        return;
+      }
+
+      const jobWrite = /^\/api\/job\/([A-Za-z0-9_-]+)\/(status|restore)$/.exec(url.pathname);
+      if (jobWrite) {
+        if (req.method !== 'POST') { json(res, 405, { error: 'use POST to change a job' }); return; }
+        const jobId = jobWrite[1] as string;
+        const body = await readJsonBody(req) as { status?: unknown };
+        if (!store.raw().jobs.some((job) => job.id === jobId)) { json(res, 404, { error: 'no such job' }); return; }
+        if (jobWrite[2] === 'restore') {
+          store.restoreJob(jobId);
+        } else {
+          if (typeof body.status !== 'string' || !BOARD_STATUSES.has(body.status)) {
+            json(res, 400, { error: 'status must be applied, phone_screen, onsite, offer, or skipped' });
+            return;
+          }
+          store.setJobStatus(jobId, body.status as JobStatus);
+        }
+        json(res, 200, jobDetailPayload(store.raw(), jobId)?.job);
+        return;
+      }
+
       const state = reader.read();
       if (url.pathname === '/api/summary') { json(res, 200, summaryPayload(state, now())); return; }
       if (url.pathname === '/api/jobs') { json(res, 200, jobsPayload(state)); return; }
@@ -201,6 +233,14 @@ export async function startDashboardServer(opts: {
       }
       if (url.pathname === '/api/variants') { json(res, 200, variantsPayload(state)); return; }
       if (url.pathname === '/api/settings') { json(res, 200, settingsPayload(state, now())); return; }
+
+      const jobDetail = /^\/api\/job\/([A-Za-z0-9_-]+)$/.exec(url.pathname);
+      if (jobDetail) {
+        const payload = jobDetailPayload(state, jobDetail[1] as string);
+        if (payload === null) { json(res, 404, { error: 'no such job' }); return; }
+        json(res, 200, payload);
+        return;
+      }
 
       const detail = /^\/api\/campaign\/([A-Za-z0-9_-]+)$/.exec(url.pathname);
       if (detail) {

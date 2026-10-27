@@ -7,7 +7,7 @@ import { scoreJobFit } from '../domain/fit.js';
 import { unescapeHtml } from '../shared/html.js';
 import { companyMediaKey, personMediaKey } from '../media/paths.js';
 import type { StateDoc } from '../store/state.js';
-import type { MediaRecord } from '../types.js';
+import type { Job, MediaRecord } from '../types.js';
 
 type Input = AnalyticsInput;
 
@@ -18,12 +18,12 @@ function mediaKeyFor(media: MediaRecord[], kind: MediaRecord['kind'], key: strin
 import type {
   SummaryPayload, JobPayload, JobsPayload, PersonPayload, PeoplePayload,
   CampaignsPayload, CampaignTargetPayload, CampaignDetailPayload, PerfPayload,
-  VariantsPayload, SettingsPayload, PersonDetailPayload,
+  VariantsPayload, SettingsPayload, PersonDetailPayload, JobDetailPayload,
 } from '../shared/api-contract.js';
 
 export type { SummaryPayload, JobPayload, JobsPayload, PersonPayload, PeoplePayload,
   CampaignsPayload, CampaignTargetPayload, CampaignDetailPayload, PerfPayload,
-  VariantsPayload, SettingsPayload, PersonDetailPayload,
+  VariantsPayload, SettingsPayload, PersonDetailPayload, JobDetailPayload,
 } from '../shared/api-contract.js';
 
 export function summaryPayload(state: StateDoc, now: Date): SummaryPayload {
@@ -72,25 +72,56 @@ export function summaryPayload(state: StateDoc, now: Date): SummaryPayload {
   };
 }
 
-export function jobsPayload(state: StateDoc): JobsPayload {
-  const input: Input = state;
-  // Prefer the link stored on the job. Older rows have none, so fall back to
-  // the campaign at the same normalized company.
-  const campaignByCompany = new Map<string, string>();
+function campaignIdsByCompany(state: StateDoc): Map<string, string> {
+  const byCompany = new Map<string, string>();
   for (const campaign of state.campaigns) {
     const key = companyMediaKey(campaign.company);
-    if (!campaignByCompany.has(key) || campaign.status === 'active') campaignByCompany.set(key, campaign.id);
+    if (!byCompany.has(key) || campaign.status === 'active') byCompany.set(key, campaign.id);
   }
+  return byCompany;
+}
+
+function jobRow(state: StateDoc, job: Job, byCompany: Map<string, string>): JobPayload {
+  const campaignId = job.campaignId ?? byCompany.get(companyMediaKey(job.company)) ?? null;
+  const campaign = campaignId === null ? undefined : state.campaigns.find((candidate) => candidate.id === campaignId);
   return {
-    jobs: state.jobs.map((job) => ({
-      id: job.id, title: unescapeHtml(job.title), company: unescapeHtml(job.company), location: unescapeHtml(job.location),
-      workplaceType: job.workplaceType, url: job.url, postedText: job.postedText,
-      postedAt: job.postedAt, status: job.status,
-      mediaKey: mediaKeyFor(state.media, 'company', companyMediaKey(job.company)),
-      campaignId: job.campaignId ?? campaignByCompany.get(companyMediaKey(job.company)) ?? null,
-      fit: state.profile ? scoreJobFit(state.profile, job, '').total : null,
-      ...jobOutreach(input, job.company),
-    })),
+    id: job.id, title: unescapeHtml(job.title), company: unescapeHtml(job.company), location: unescapeHtml(job.location),
+    workplaceType: job.workplaceType, url: job.url, postedText: job.postedText,
+    postedAt: job.postedAt, status: job.status,
+    previousStatus: job.previousStatus ?? null,
+    appliedAt: campaign?.appliedAt ?? null,
+    mediaKey: mediaKeyFor(state.media, 'company', companyMediaKey(job.company)),
+    campaignId,
+    fit: state.profile ? scoreJobFit(state.profile, job, '').total : null,
+    ...jobOutreach(state, job.company),
+  };
+}
+
+export function jobsPayload(state: StateDoc): JobsPayload {
+  // Prefer the link stored on the job. Older rows have none, so fall back to
+  // the campaign at the same normalized company.
+  const byCompany = campaignIdsByCompany(state);
+  return { jobs: state.jobs.map((job) => jobRow(state, job, byCompany)) };
+}
+
+/** One job with its fit breakdown, description, and best-matching contacts, or null when the id is unknown. */
+export function jobDetailPayload(state: StateDoc, jobId: string): JobDetailPayload | null {
+  const job = state.jobs.find((candidate) => candidate.id === jobId);
+  if (!job) return null;
+  const row = jobRow(state, job, campaignIdsByCompany(state));
+  const campaign = row.campaignId === null ? undefined : state.campaigns.find((candidate) => candidate.id === row.campaignId);
+  const description = campaign?.jobDescription ?? '';
+  const fit = state.profile ? scoreJobFit(state.profile, job, description) : null;
+  const detail = campaign === undefined ? null : campaignPayload(state, campaign.id);
+  return {
+    job: row,
+    fit: fit === null ? null : {
+      total: fit.total, partial: fit.partial, breakdown: fit.breakdown,
+      matchedSkills: fit.matchedSkills, missingSkills: fit.missingSkills,
+    },
+    description,
+    campaign: campaign === undefined ? null : { id: campaign.id, company: campaign.company, targets: detail?.targets.length ?? 0 },
+    topContacts: detail?.targets.slice(0, 3) ?? [],
   };
 }
 
