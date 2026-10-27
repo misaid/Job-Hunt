@@ -84,17 +84,27 @@ describe('job records', () => {
 });
 
 describe('addJobForCampaign', () => {
-  it('creates a job from the campaign\'s own fields, defaulting status by whether it was applied to', () => {
+  it('creates a job from the campaign\'s own fields when none exists yet', () => {
+    // createCampaign with appliedAt already backs itself with a job (see
+    // campaigns.test.ts); addJobForCampaign only needs to create one for a
+    // campaign that has none — the not-applied-to case below.
+    const notApplied = store.createCampaign({ company: 'Globex', roleTitle: 'SWE', jobDescription: 'y' });
+    const { job, created } = store.addJobForCampaign(notApplied.id);
+    expect(created).toBe(true);
+    expect(job.campaignId).toBe(notApplied.id);
+    expect(job.company).toBe('Globex');
+    expect(job.title).toBe('SWE');
+    expect(job.status).toBe('new');
+  });
+
+  it('is a no-op for a campaign createCampaign already backed with a job (appliedAt was set)', () => {
     const applied = store.createCampaign({ company: 'Michetti', roleTitle: 'Junior Developer', jobDescription: 'x', appliedAt: '2026-10-21' });
     const { job, created } = store.addJobForCampaign(applied.id);
-    expect(created).toBe(true);
+    expect(created).toBe(false);
     expect(job.campaignId).toBe(applied.id);
     expect(job.company).toBe('Michetti');
     expect(job.title).toBe('Junior Developer');
     expect(job.status).toBe('applied');
-
-    const notApplied = store.createCampaign({ company: 'Globex', roleTitle: 'SWE', jobDescription: 'y' });
-    expect(store.addJobForCampaign(notApplied.id).job.status).toBe('new');
   });
 
   it('accepts overrides for title, location, workplaceType, url, and postedAt', () => {
@@ -122,5 +132,69 @@ describe('addJobForCampaign', () => {
 
   it('reports an unknown campaign id', () => {
     expect(() => store.addJobForCampaign('cmp_missing')).toThrowError(/No campaign/);
+  });
+});
+
+describe('addAppliedJob', () => {
+  it('creates an applied job with no campaign from company and title alone', () => {
+    const job = store.addAppliedJob({ company: 'Michetti', title: 'Junior Developer' });
+    expect(job.id.startsWith('job_')).toBe(true);
+    expect(job.company).toBe('Michetti');
+    expect(job.title).toBe('Junior Developer');
+    expect(job.status).toBe('applied');
+    expect(job.campaignId).toBeUndefined();
+    expect(job.postedAt).toBe('2026-10-19T12:00:00.000Z');
+  });
+
+  it('accepts overrides for location, workplaceType, url, postedAt, and note', () => {
+    const job = store.addAppliedJob({
+      company: 'Michetti', title: 'Junior Developer', location: 'Edmonton, AB', workplaceType: 'on_site',
+      url: 'https://example.com/posting', postedAt: '2026-10-15T00:00:00.000Z', note: 'applied through referral',
+    });
+    expect(job).toMatchObject({
+      location: 'Edmonton, AB', workplaceType: 'on_site', url: 'https://example.com/posting',
+      postedAt: '2026-10-15T00:00:00.000Z', notes: 'applied through referral',
+    });
+  });
+
+  it('creates a separate job record on each call, with no dedup key', () => {
+    store.addAppliedJob({ company: 'Michetti', title: 'Junior Developer' });
+    store.addAppliedJob({ company: 'Michetti', title: 'Junior Developer' });
+    expect(store.listJobs({ company: 'Michetti' })).toHaveLength(2);
+  });
+
+  it('rejects a blank company or title', () => {
+    expect(() => store.addAppliedJob({ company: ' ', title: 'x' })).toThrowError(/company is required/);
+    expect(() => store.addAppliedJob({ company: 'Acme', title: '  ' })).toThrowError(/title is required/);
+  });
+});
+
+describe('addCampaignForJob', () => {
+  it('creates and links a campaign from the job\'s own fields', () => {
+    const job = store.addAppliedJob({ company: 'Michetti', title: 'Junior Developer', postedAt: '2026-10-21T00:00:00.000Z' });
+    const campaign = store.addCampaignForJob(job.id);
+    expect(campaign.company).toBe('Michetti');
+    expect(campaign.roleTitle).toBe('Junior Developer');
+    expect(campaign.appliedAt).toBe('2026-10-21T00:00:00.000Z');
+    expect(campaign.status).toBe('active');
+    expect(store.getJob(job.id).campaignId).toBe(campaign.id);
+  });
+
+  it('accepts overrides for company, roleTitle, and appliedAt', () => {
+    const job = store.addAppliedJob({ company: 'Michetti', title: 'Junior Developer' });
+    const campaign = store.addCampaignForJob(job.id, { company: 'Michetti Inc.', roleTitle: 'Developer II', appliedAt: '2026-10-01T00:00:00.000Z' });
+    expect(campaign).toMatchObject({ company: 'Michetti Inc.', roleTitle: 'Developer II', appliedAt: '2026-10-01T00:00:00.000Z' });
+  });
+
+  it('is idempotent: a second call returns the same campaign', () => {
+    const job = store.addAppliedJob({ company: 'Michetti', title: 'Junior Developer' });
+    const first = store.addCampaignForJob(job.id);
+    const second = store.addCampaignForJob(job.id);
+    expect(second).toBe(first);
+    expect(store.listCampaigns()).toHaveLength(1);
+  });
+
+  it('reports an unknown job id', () => {
+    expect(() => store.addCampaignForJob('job_missing')).toThrowError(/No job/);
   });
 });
