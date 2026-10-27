@@ -1,0 +1,71 @@
+import { DEFAULT_SETTINGS } from '../config.js';
+import { AppError } from '../errors.js';
+import type { StateDoc } from './state.js';
+
+export const CURRENT_STATE_VERSION = 2;
+
+export function defaultState(): StateDoc {
+  return {
+    version: CURRENT_STATE_VERSION,
+    profile: null,
+    campaigns: [],
+    jobs: [],
+    people: [],
+    targets: [],
+    interactions: [],
+    approvals: [],
+    variants: [],
+    media: [],
+    settings: { ...DEFAULT_SETTINGS },
+  };
+}
+
+function invalid(why: string): AppError {
+  return new AppError(
+    'INVALID_INPUT',
+    `The state document is not a valid state document: ${why}.`,
+    'Inspect or move the state file aside, or restore it from a backup, then retry.',
+  );
+}
+
+/**
+ * Read a state document from any supported schema version and return the
+ * current shape. A future version is refused rather than half-read: writing it
+ * back would silently drop the fields a newer server added.
+ */
+export function migrateState(raw: unknown): StateDoc {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    throw invalid('expected a JSON object');
+  }
+  const source = raw as Partial<StateDoc> & { version?: unknown };
+  const version = source.version ?? 1;
+  if (typeof version !== 'number' || !Number.isInteger(version) || version < 1) {
+    throw invalid('missing or invalid version');
+  }
+  if (version > CURRENT_STATE_VERSION) {
+    throw new AppError(
+      'STATE_VERSION',
+      `The state file uses schema version ${version}, but this server supports ${CURRENT_STATE_VERSION}.`,
+      'Update linkedin-mcp, or restore a backup made by this version. The file has been left untouched.',
+      { version },
+    );
+  }
+  if (!Array.isArray(source.campaigns)) throw invalid('campaigns must be an array');
+
+  const base = defaultState();
+  return {
+    ...base,
+    ...source,
+    version: CURRENT_STATE_VERSION,
+    profile: source.profile ?? null,
+    campaigns: source.campaigns ?? [],
+    jobs: Array.isArray(source.jobs) ? source.jobs : [],
+    people: Array.isArray(source.people) ? source.people : [],
+    targets: Array.isArray(source.targets) ? source.targets : [],
+    interactions: Array.isArray(source.interactions) ? source.interactions : [],
+    approvals: Array.isArray(source.approvals) ? source.approvals : [],
+    variants: Array.isArray(source.variants) ? source.variants : [],
+    media: Array.isArray(source.media) ? source.media : [],
+    settings: { ...base.settings, ...(source.settings ?? {}) },
+  };
+}

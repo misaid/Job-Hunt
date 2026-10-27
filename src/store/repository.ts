@@ -7,6 +7,7 @@ import type {
   ApprovalPayload,
   Campaign,
   CampaignStatus,
+  CandidateProfile,
   Degree,
   Interaction,
   InteractionType,
@@ -17,6 +18,7 @@ import type {
   MediaSource,
   Person,
   RawPerson,
+  RawProfile,
   Relationship,
   ScoreBreakdown,
   Settings,
@@ -132,6 +134,28 @@ export class Store {
     return this.stateFile.update(fn);
   }
 
+  /**
+   * Replace every collection with a validated document. Used by import_data.
+   * The current file is copied first so an import can always be undone.
+   */
+  replaceAll(next: StateDoc): StateDoc {
+    this.stateFile.backup(`bak-${this.clock().toISOString().replace(/[:.]/g, '-')}`);
+    return this.update((doc) => {
+      doc.version = next.version;
+      doc.profile = next.profile;
+      doc.campaigns = next.campaigns;
+      doc.jobs = next.jobs;
+      doc.people = next.people;
+      doc.targets = next.targets;
+      doc.interactions = next.interactions;
+      doc.approvals = next.approvals;
+      doc.variants = next.variants;
+      doc.media = next.media;
+      doc.settings = next.settings;
+      return doc;
+    });
+  }
+
   createApproval(input: CreateApprovalInput): Approval {
     const created = this.clock();
     const ttl = input.ttlMs ?? APPROVAL_TTL_MS;
@@ -157,6 +181,39 @@ export class Store {
 
   listApprovals(): Approval[] {
     return [...this.raw().approvals];
+  }
+
+  cancelApproval(id: string): Approval {
+    return this.update(() => {
+      const approval = this.getApproval(id);
+      if (approval.usedAt) {
+        throw new AppError('APPROVAL_USED', `Approval ${approval.id} was already used at ${approval.usedAt}.`, 'Nothing was sent again. Prepare a new approval if you intend another action.', { approvalId: approval.id });
+      }
+      if (!approval.canceledAt) approval.canceledAt = this.clock().toISOString();
+      return approval;
+    });
+  }
+
+  getProfile(): CandidateProfile | null {
+    return this.raw().profile;
+  }
+
+  saveProfile(input: Omit<CandidateProfile, 'updatedAt'>): CandidateProfile {
+    const clean = (values: string[]): string[] => [...new Set(values.map((value) => value.trim()).filter(Boolean))];
+    const profile: CandidateProfile = {
+      headline: input.headline.trim(),
+      summary: input.summary.trim(),
+      skills: clean(input.skills),
+      targetRoles: clean(input.targetRoles),
+      proofPoints: clean(input.proofPoints),
+      updatedAt: this.clock().toISOString(),
+      ...(input.location?.trim() ? { location: input.location.trim() } : {}),
+      ...(input.links ? { links: clean(input.links) } : {}),
+    };
+    return this.update((doc) => {
+      doc.profile = profile;
+      return profile;
+    });
   }
 
   createCampaign(input: CreateCampaignInput): Campaign {
@@ -271,6 +328,28 @@ export class Store {
     });
   }
 
+  /**
+   * Record a fresh profile read. A changed company is the interesting event:
+   * it means an old target may no longer work where the campaign is aimed, so
+   * the timestamp preserves that finding for the UI and later decisions.
+   */
+  applyProfileRefresh(personId: string, raw: RawProfile, at: Date): { person: Person; companyChangedFrom: string | null } {
+    return this.update(() => {
+      const person = this.getPerson(personId);
+      const before = person.company;
+      person.headline = raw.headline || person.headline;
+      if (raw.company) person.company = raw.company;
+      if (raw.location !== undefined) person.location = raw.location;
+      if (raw.degree !== null) person.degree = raw.degree;
+      if (raw.relationship !== 'none') person.relationship = raw.relationship;
+      if (raw.mutualConnections !== undefined) person.mutualConnections = raw.mutualConnections;
+      person.lastVerifiedAt = at.toISOString();
+      const changed = before !== person.company;
+      if (changed) person.companyChangedAt = at.toISOString();
+      return { person, companyChangedFrom: changed ? before : null };
+    });
+  }
+
   upsertJob(input: RawJob): { job: Job; created: boolean } {
     const postingId = String(input.postingId ?? '').trim();
     if (!postingId) {
@@ -381,6 +460,15 @@ export class Store {
       const job = this.getJob(id);
       job.status = status;
       if (note !== undefined) job.notes = note;
+      return job;
+    });
+  }
+
+  setJobCampaign(jobId: string, campaignId: string): Job {
+    return this.update(() => {
+      this.getCampaign(campaignId);
+      const job = this.getJob(jobId);
+      job.campaignId = campaignId;
       return job;
     });
   }

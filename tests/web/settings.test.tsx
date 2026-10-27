@@ -17,6 +17,10 @@ const SETTINGS = {
   quietHoursEnabled: false,
   quietHoursStartHour: 22,
   quietHoursEndHour: 7,
+  timezone: 'America/Vancouver',
+  followUpAfterDays: 7,
+  maxInvitesPerCampaignPerDay: 0,
+  maxMessagesPerCampaignPerDay: 0,
 };
 
 const payload: SettingsPayload = {
