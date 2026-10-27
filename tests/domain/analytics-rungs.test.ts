@@ -116,7 +116,7 @@ describe('todayRungs', () => {
     expect(todayRungs(stillWaiting, NOW).groups[1]?.entries).toHaveLength(1);
   });
 
-  it('lists a prepared draft that never became a send, with its approval expiry', () => {
+  it('hides a prepared draft whose approval has expired', () => {
     const approval: Approval = {
       id: 'apr_1', kind: 'message',
       payload: { personId: 'per_1', profileSlug: 'p1', text: 'hi' },
@@ -129,7 +129,16 @@ describe('todayRungs', () => {
     });
     const [group] = todayRungs(input, NOW).groups.slice(2, 3);
     expect(group?.rung).toBe('drafted_unsent');
-    expect(group?.entries[0]).toMatchObject({ personId: 'per_1', detail: 'approval expired 2026-10-20T11:15:00.000Z' });
+    expect(group?.entries).toEqual([]);
+  });
+
+  it('keeps a draft that predates any approval record', () => {
+    const input = state({
+      people: [person(1)],
+      interactions: [event('message_prepared', 'per_1', '2026-10-20T11:00:00.000Z')],
+    });
+    const [group] = todayRungs(input, NOW).groups.slice(2, 3);
+    expect(group?.entries[0]).toMatchObject({ personId: 'per_1', detail: 'no approval on file — prepare it again' });
   });
 
   it('does not list a draft whose send succeeded later', () => {
@@ -186,19 +195,30 @@ describe('todayRungs', () => {
     expect(todayRungs(large, NOW).groups[4]?.entries.map((entry) => entry.score)).toEqual([50, 40]);
   });
 
-  it('counts unexpired unused approvals and ignores expired ones', () => {
+  it('counts unexpired unused approvals and ignores expired and canceled ones', () => {
     const approvals: Approval[] = [
       { id: 'apr_live', kind: 'invite', payload: { personId: 'per_1', profileSlug: 'p1' }, preview: '', createdAt: '2026-10-20T11:55:00.000Z', expiresAt: '2026-10-20T12:10:00.000Z' },
       { id: 'apr_dead', kind: 'invite', payload: { personId: 'per_2', profileSlug: 'p2' }, preview: '', createdAt: '2026-10-20T10:00:00.000Z', expiresAt: '2026-10-20T10:15:00.000Z' },
       { id: 'apr_used', kind: 'invite', payload: { personId: 'per_3', profileSlug: 'p3' }, preview: '', createdAt: '2026-10-20T11:55:00.000Z', expiresAt: '2026-10-20T12:10:00.000Z', usedAt: '2026-10-20T11:56:00.000Z' },
+      { id: 'apr_canceled', kind: 'invite', payload: { personId: 'per_4', profileSlug: 'p4' }, preview: '', createdAt: '2026-10-20T11:55:00.000Z', expiresAt: '2026-10-20T12:10:00.000Z', canceledAt: '2026-10-20T11:56:00.000Z' },
     ];
     expect(todayRungs(state({ approvals }), NOW).pendingApprovals).toBe(1);
   });
 
-  it('exposes the five rungs in order even when they are empty', () => {
+  it('surfaces a connected person whose last message is older than the follow-up window', () => {
+    const input = state({
+      people: [{ ...person(1), relationship: 'connected' }],
+      targets: [{ ...target('per_1', 50, 'messaged') }],
+      interactions: [event('message_sent', 'per_1', '2026-10-01T12:00:00.000Z')],
+    });
+    const group = todayRungs(input, NOW).groups.find((candidate) => candidate.rung === 'followups_due');
+    expect(group?.entries[0]).toMatchObject({ personId: 'per_1', campaignId: 'cmp_1' });
+  });
+
+  it('exposes the rungs in order even when they are empty', () => {
     const payload = todayRungs(state({}), NOW);
     expect(payload.groups.map((group) => group.rung)).toEqual([
-      'accepted_not_messaged', 'replied_awaiting', 'drafted_unsent', 'new_jobs', 'high_score_uncontacted',
+      'accepted_not_messaged', 'replied_awaiting', 'drafted_unsent', 'new_jobs', 'high_score_uncontacted', 'followups_due',
     ]);
     expect(payload.groups.every((group) => group.entries.length === 0)).toBe(true);
   });

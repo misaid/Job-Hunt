@@ -11,6 +11,7 @@ import { Store } from '../store/repository.js';
 import { StateFile } from '../store/state.js';
 import { clearRung } from '../domain/today-clear.js';
 import type { ClearableRung } from '../shared/analytics-contract.js';
+import type { Settings } from '../types.js';
 import {
   summaryPayload, jobsPayload, peoplePayload, campaignsPayload, campaignPayload, perfPayload,
   variantsPayload, settingsPayload, personDetailPayload,
@@ -21,6 +22,14 @@ export const DASHBOARD_TOKEN_COOKIE = 'lmcp_dashboard';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(HERE, '..', '..');
+
+/** Every writable setting. Rejecting unknown keys turns a typo into an error instead of a no-op. */
+const SETTINGS_KEYS = new Set<keyof Settings>([
+  'invitesPerDay', 'invitesPerWeek', 'messagesPerDay', 'minDelayMs', 'maxDelayMs',
+  'noteMaxChars', 'messageMaxChars', 'quietHoursEnabled', 'quietHoursStartHour',
+  'quietHoursEndHour', 'timezone', 'followUpAfterDays', 'maxInvitesPerCampaignPerDay',
+  'maxMessagesPerCampaignPerDay',
+]);
 
 export function resolveDashboardPort(env: NodeJS.ProcessEnv = process.env, fallback = DEFAULT_DASHBOARD_PORT): number {
   const raw = env.LINKEDIN_MCP_DASHBOARD_PORT?.trim();
@@ -155,6 +164,28 @@ export async function startDashboardServer(opts: {
         }
         const result = clearRung(store, rung as ClearableRung, now());
         json(res, 200, result);
+        return;
+      }
+
+      if (url.pathname === '/api/settings' && req.method !== 'GET') {
+        if (req.method !== 'POST') { json(res, 405, { error: 'use POST to update settings' }); return; }
+        const body = await readJsonBody(req);
+        if (body === null || typeof body !== 'object' || Array.isArray(body)) {
+          json(res, 400, { error: 'settings must be a JSON object' });
+          return;
+        }
+        const patch: Record<string, unknown> = { ...(body as Record<string, unknown>) };
+        const unknown = Object.keys(patch).filter((key) => !SETTINGS_KEYS.has(key as keyof Settings));
+        if (unknown.length > 0) {
+          json(res, 400, { error: `unknown setting${unknown.length === 1 ? '' : 's'}: ${unknown.join(', ')}` });
+          return;
+        }
+        if (Object.keys(patch).length === 0) {
+          json(res, 400, { error: 'no settings were provided' });
+          return;
+        }
+        store.updateSettings(patch as Partial<Settings>);
+        json(res, 200, settingsPayload(store.raw(), now()));
         return;
       }
 

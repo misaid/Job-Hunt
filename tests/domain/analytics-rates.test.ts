@@ -88,7 +88,10 @@ describe('groupRates', () => {
     ]);
     const { totals, groups } = groupRates(input, 'variant');
     expect(totals).toMatchObject({ sent: 1, replied: 1 });
-    expect(groups).toEqual([{ key: 'none', sent: 1, accepted: 0, replied: 1, acceptRate: 0, replyRate: 100 }]);
+    expect(groups).toEqual([{
+      key: 'none', sent: 1, accepted: 0, replied: 1, acceptRate: 0, replyRate: 100,
+      confidence: 'low', positive: 0, neutral: 0, negative: 0, positiveRate: 0,
+    }]);
   });
 
   it('bases accept rate on people invited, not on everyone sent to', () => {

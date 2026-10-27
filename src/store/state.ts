@@ -1,12 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { DEFAULT_SETTINGS } from '../config.js';
 import { AppError } from '../errors.js';
-import type { Approval, Campaign, Interaction, Job, MediaRecord, Person, Settings, Target, Variant } from '../types.js';
+import { defaultState, migrateState } from './migrate.js';
+import type { Approval, Campaign, CandidateProfile, Interaction, Job, MediaRecord, Person, Settings, Target, Variant } from '../types.js';
+
+export { defaultState } from './migrate.js';
 
 export interface StateDoc {
-  version: 1;
+  version: 2;
+  profile: CandidateProfile | null;
   campaigns: Campaign[];
   jobs: Job[];
   people: Person[];
@@ -16,21 +19,6 @@ export interface StateDoc {
   variants: Variant[];
   media: MediaRecord[];
   settings: Settings;
-}
-
-export function defaultState(): StateDoc {
-  return {
-    version: 1,
-    campaigns: [],
-    jobs: [],
-    people: [],
-    targets: [],
-    interactions: [],
-    approvals: [],
-    variants: [],
-    media: [],
-    settings: { ...DEFAULT_SETTINGS },
-  };
 }
 
 /** A lock older than this, held by a pid that no longer exists, is broken. */
@@ -133,10 +121,9 @@ export class StateFile {
   private read(): StateDoc {
     if (!fs.existsSync(this.filePath)) return defaultState();
     const raw = fs.readFileSync(this.filePath, 'utf8');
-    let parsed: Partial<StateDoc>;
+    let parsed: unknown;
     try {
-      parsed = JSON.parse(raw) as Partial<StateDoc>;
-      if (parsed.version !== 1 || !Array.isArray(parsed.campaigns)) throw new Error('unexpected shape');
+      parsed = JSON.parse(raw);
     } catch {
       throw new AppError(
         'INVALID_INPUT',
@@ -145,20 +132,25 @@ export class StateFile {
         { statePath: this.filePath },
       );
     }
-    const base = defaultState();
-    return {
-      ...base,
-      ...parsed,
-      campaigns: parsed.campaigns ?? [],
-      jobs: parsed.jobs ?? [],
-      people: parsed.people ?? [],
-      targets: parsed.targets ?? [],
-      interactions: parsed.interactions ?? [],
-      approvals: parsed.approvals ?? [],
-      variants: parsed.variants ?? [],
-      media: parsed.media ?? [],
-      settings: { ...base.settings, ...(parsed.settings ?? {}) },
-    };
+    const version = (parsed as { version?: unknown } | null)?.version ?? 1;
+    // Keep the pre-migration document once. If a later write is wrong, the
+    // original is still recoverable without git or a manual copy.
+    if (version === 1) {
+      const backup = `${this.filePath}.v1.bak`;
+      if (!fs.existsSync(backup)) {
+        try { fs.copyFileSync(this.filePath, backup); fs.chmodSync(backup, 0o600); } catch { /* best effort */ }
+      }
+    }
+    return migrateState(parsed);
+  }
+
+  /** Copy the current file beside itself. Returns the path, or null when no file exists. */
+  backup(label: string): string | null {
+    if (!fs.existsSync(this.filePath)) return null;
+    const target = `${this.filePath}.${label}`;
+    fs.copyFileSync(this.filePath, target);
+    fs.chmodSync(target, 0o600);
+    return target;
   }
 
   private stampNow(): string | null {

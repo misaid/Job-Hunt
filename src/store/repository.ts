@@ -1,12 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { AppError } from '../errors.js';
 import { APPROVAL_TTL_MS } from '../config.js';
+import { applySettingsPatch } from '../domain/settings.js';
 import type { StateFile, StateDoc } from './state.js';
 import type {
   Approval,
   ApprovalPayload,
   Campaign,
   CampaignStatus,
+  CandidateProfile,
   Degree,
   Interaction,
   InteractionType,
@@ -17,6 +19,7 @@ import type {
   MediaSource,
   Person,
   RawPerson,
+  RawProfile,
   Relationship,
   ScoreBreakdown,
   Settings,
@@ -61,6 +64,8 @@ export interface AppendInteractionInput {
   approvalId?: string;
   outcome?: 'ok' | 'error';
   error?: string;
+  sentiment?: 'positive' | 'neutral' | 'negative';
+  stage?: 'follow_up';
   at?: Date;
 }
 
@@ -97,15 +102,6 @@ export interface CreateApprovalInput {
   ttlMs?: number;
 }
 
-const NUMERIC_SETTING_KEYS = [
-  'invitesPerDay', 'invitesPerWeek', 'messagesPerDay',
-  'minDelayMs', 'maxDelayMs', 'noteMaxChars', 'messageMaxChars',
-] as const satisfies readonly (keyof Settings)[];
-
-const MIN_ONE_SETTING_KEYS: ReadonlySet<keyof Settings> = new Set(['noteMaxChars', 'messageMaxChars']);
-
-const HOUR_SETTING_KEYS = ['quietHoursStartHour', 'quietHoursEndHour'] as const satisfies readonly (keyof Settings)[];
-
 export interface TargetRow {
   target: Target;
   person: Person;
@@ -130,6 +126,28 @@ export class Store {
    */
   update<T>(fn: (doc: StateDoc) => T): T {
     return this.stateFile.update(fn);
+  }
+
+  /**
+   * Replace every collection with a validated document. Used by import_data.
+   * The current file is copied first so an import can always be undone.
+   */
+  replaceAll(next: StateDoc): StateDoc {
+    this.stateFile.backup(`bak-${this.clock().toISOString().replace(/[:.]/g, '-')}`);
+    return this.update((doc) => {
+      doc.version = next.version;
+      doc.profile = next.profile;
+      doc.campaigns = next.campaigns;
+      doc.jobs = next.jobs;
+      doc.people = next.people;
+      doc.targets = next.targets;
+      doc.interactions = next.interactions;
+      doc.approvals = next.approvals;
+      doc.variants = next.variants;
+      doc.media = next.media;
+      doc.settings = next.settings;
+      return doc;
+    });
   }
 
   createApproval(input: CreateApprovalInput): Approval {
@@ -157,6 +175,39 @@ export class Store {
 
   listApprovals(): Approval[] {
     return [...this.raw().approvals];
+  }
+
+  cancelApproval(id: string): Approval {
+    return this.update(() => {
+      const approval = this.getApproval(id);
+      if (approval.usedAt) {
+        throw new AppError('APPROVAL_USED', `Approval ${approval.id} was already used at ${approval.usedAt}.`, 'Nothing was sent again. Prepare a new approval if you intend another action.', { approvalId: approval.id });
+      }
+      if (!approval.canceledAt) approval.canceledAt = this.clock().toISOString();
+      return approval;
+    });
+  }
+
+  getProfile(): CandidateProfile | null {
+    return this.raw().profile;
+  }
+
+  saveProfile(input: Omit<CandidateProfile, 'updatedAt'>): CandidateProfile {
+    const clean = (values: string[]): string[] => [...new Set(values.map((value) => value.trim()).filter(Boolean))];
+    const profile: CandidateProfile = {
+      headline: input.headline.trim(),
+      summary: input.summary.trim(),
+      skills: clean(input.skills),
+      targetRoles: clean(input.targetRoles),
+      proofPoints: clean(input.proofPoints),
+      updatedAt: this.clock().toISOString(),
+      ...(input.location?.trim() ? { location: input.location.trim() } : {}),
+      ...(input.links ? { links: clean(input.links) } : {}),
+    };
+    return this.update((doc) => {
+      doc.profile = profile;
+      return profile;
+    });
   }
 
   createCampaign(input: CreateCampaignInput): Campaign {
@@ -268,6 +319,28 @@ export class Store {
       const person = this.getPerson(personId);
       person.notes = note;
       return person;
+    });
+  }
+
+  /**
+   * Record a fresh profile read. A changed company is the interesting event:
+   * it means an old target may no longer work where the campaign is aimed, so
+   * the timestamp preserves that finding for the UI and later decisions.
+   */
+  applyProfileRefresh(personId: string, raw: RawProfile, at: Date): { person: Person; companyChangedFrom: string | null } {
+    return this.update(() => {
+      const person = this.getPerson(personId);
+      const before = person.company;
+      person.headline = raw.headline || person.headline;
+      if (raw.company) person.company = raw.company;
+      if (raw.location !== undefined) person.location = raw.location;
+      if (raw.degree !== null) person.degree = raw.degree;
+      if (raw.relationship !== 'none') person.relationship = raw.relationship;
+      if (raw.mutualConnections !== undefined) person.mutualConnections = raw.mutualConnections;
+      person.lastVerifiedAt = at.toISOString();
+      const changed = before !== person.company;
+      if (changed) person.companyChangedAt = at.toISOString();
+      return { person, companyChangedFrom: changed ? before : null };
     });
   }
 
@@ -385,6 +458,15 @@ export class Store {
     });
   }
 
+  setJobCampaign(jobId: string, campaignId: string): Job {
+    return this.update(() => {
+      this.getCampaign(campaignId);
+      const job = this.getJob(jobId);
+      job.campaignId = campaignId;
+      return job;
+    });
+  }
+
   upsertTarget(campaignId: string, personId: string, score: number, scoreBreakdown: ScoreBreakdown): Target {
     return this.update(() => {
       this.getCampaign(campaignId);
@@ -471,42 +553,8 @@ export class Store {
 
   updateSettings(patch: Partial<Settings>): Settings {
     return this.update((doc) => {
-      const next: Settings = { ...doc.settings };
-      for (const key of NUMERIC_SETTING_KEYS) {
-        const value = patch[key];
-        if (value === undefined) continue;
-        if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
-          throw new AppError('INVALID_INPUT', `${key} must be a non-negative number`, 'Pass a number of 0 or greater.');
-        }
-        if (MIN_ONE_SETTING_KEYS.has(key) && value < 1) {
-          throw new AppError('INVALID_INPUT', `${key} must be at least 1`, 'Pass a number of 1 or greater.');
-        }
-        next[key] = value;
-      }
-      for (const key of HOUR_SETTING_KEYS) {
-        const value = patch[key];
-        if (value === undefined) continue;
-        if (typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value > 23) {
-          throw new AppError('INVALID_INPUT', `${key} must be an hour between 0 and 23`, 'Pass an integer from 0 (midnight) to 23 (11pm).');
-        }
-        next[key] = value;
-      }
-      if (patch.quietHoursEnabled !== undefined) {
-        if (typeof patch.quietHoursEnabled !== 'boolean') {
-          throw new AppError('INVALID_INPUT', 'quietHoursEnabled must be a boolean', 'Pass true or false.');
-        }
-        next.quietHoursEnabled = patch.quietHoursEnabled;
-      }
-      if (next.minDelayMs > next.maxDelayMs) {
-        throw new AppError(
-          'INVALID_INPUT',
-          'minDelayMs must not exceed maxDelayMs',
-          'Keep the minimum delay at or below the maximum.',
-          { minDelayMs: next.minDelayMs, maxDelayMs: next.maxDelayMs },
-        );
-      }
-      doc.settings = next;
-      return { ...next };
+      doc.settings = applySettingsPatch(doc.settings, patch);
+      return { ...doc.settings };
     });
   }
 
@@ -522,6 +570,8 @@ export class Store {
       ...(input.text !== undefined ? { text: input.text } : {}),
       ...(input.approvalId !== undefined ? { approvalId: input.approvalId } : {}),
       ...(input.error !== undefined ? { error: input.error } : {}),
+      ...(input.sentiment !== undefined ? { sentiment: input.sentiment } : {}),
+      ...(input.stage !== undefined ? { stage: input.stage } : {}),
     };
     return this.update((doc) => {
       doc.interactions.push(interaction);
@@ -580,6 +630,13 @@ export class Store {
     const sinceIso = since.toISOString();
     return this.raw().interactions.filter(
       (i) => i.type === type && i.outcome === 'ok' && i.at >= sinceIso,
+    ).length;
+  }
+
+  countCampaignInteractions(type: InteractionType, since: Date, campaignId: string): number {
+    const sinceIso = since.toISOString();
+    return this.raw().interactions.filter(
+      (i) => i.type === type && i.outcome === 'ok' && i.campaignId === campaignId && i.at >= sinceIso,
     ).length;
   }
 

@@ -1,6 +1,7 @@
 import { DAY_MS, WEEK_MS } from '../config.js';
 import { AppError } from '../errors.js';
 import type { Settings } from '../types.js';
+import { hourInZone } from './timezone.js';
 
 export type PacingKind = 'invite' | 'message';
 
@@ -12,7 +13,14 @@ export interface PacingDecision {
 
 export interface Counter {
   countInteractions(type: 'invite_sent' | 'message_sent', since: Date): number;
+  /** Optional so pure tests can supply a minimal counter. */
+  countCampaignInteractions?(type: 'invite_sent' | 'message_sent', since: Date, campaignId: string): number;
   oldestInteractionSince(type: 'invite_sent' | 'message_sent', since: Date): { at: string } | undefined;
+}
+
+export interface PacingOptions {
+  /** When given, the per-campaign cap is enforced for this campaign. */
+  campaignId?: string;
 }
 
 const LIMITS: Record<PacingKind, { daily: keyof Settings; weekly?: keyof Settings; type: 'invite_sent' | 'message_sent'; label: string }> = {
@@ -44,7 +52,7 @@ function windowDecision(
   };
 }
 
-export function evaluatePacing(kind: PacingKind, counter: Counter, settings: Settings, now: Date): PacingDecision {
+export function evaluatePacing(kind: PacingKind, counter: Counter, settings: Settings, now: Date, opts: PacingOptions = {}): PacingDecision {
   const limits = LIMITS[kind];
   const daily = windowDecision(counter, limits.type, settings[limits.daily] as number, DAY_MS, now, 'daily');
   if (!daily.allowed) return daily;
@@ -52,11 +60,19 @@ export function evaluatePacing(kind: PacingKind, counter: Counter, settings: Set
     const weekly = windowDecision(counter, limits.type, settings[limits.weekly] as number, WEEK_MS, now, 'weekly');
     if (!weekly.allowed) return weekly;
   }
+  const campaignCap = kind === 'invite' ? settings.maxInvitesPerCampaignPerDay : settings.maxMessagesPerCampaignPerDay;
+  if (opts.campaignId !== undefined && campaignCap > 0) {
+    const since = new Date(now.getTime() - DAY_MS);
+    const count = counter.countCampaignInteractions?.(limits.type, since, opts.campaignId) ?? 0;
+    if (count >= campaignCap) {
+      return { allowed: false, reason: `daily per-campaign cap of ${campaignCap} reached` };
+    }
+  }
   return { allowed: true };
 }
 
-export function assertPacing(kind: PacingKind, counter: Counter, settings: Settings, now: Date): void {
-  const decision = evaluatePacing(kind, counter, settings, now);
+export function assertPacing(kind: PacingKind, counter: Counter, settings: Settings, now: Date, opts: PacingOptions = {}): void {
+  const decision = evaluatePacing(kind, counter, settings, now, opts);
   if (decision.allowed) return;
   const when = decision.nextSlotAt
     ? `The next ${kind === 'invite' ? 'connection request' : 'message'} slot opens at ${decision.nextSlotAt}.`
@@ -65,14 +81,14 @@ export function assertPacing(kind: PacingKind, counter: Counter, settings: Setti
     'RATE_LIMITED',
     `${decision.reason ?? 'pacing cap reached'} for ${LIMITS[kind].label}`,
     `${when} Pace is deliberately conservative; raise it with update_settings only if you accept the account risk.`,
-    { kind, ...(decision.nextSlotAt ? { nextSlotAt: decision.nextSlotAt } : {}) },
+    { kind, ...(decision.nextSlotAt ? { nextSlotAt: decision.nextSlotAt } : {}), ...(opts.campaignId ? { campaignId: opts.campaignId } : {}) },
   );
 }
 
-/** Hour-of-day (local time) window check. A start after the end wraps past midnight. */
+/** Hour-of-day window check in `settings.timezone`. A start after the end wraps past midnight. */
 export function isQuietHours(settings: Settings, now: Date): boolean {
   if (!settings.quietHoursEnabled) return false;
-  const hour = now.getHours();
+  const hour = hourInZone(now, settings.timezone);
   const { quietHoursStartHour: start, quietHoursEndHour: end } = settings;
   if (start === end) return true;
   if (start < end) return hour >= start && hour < end;
@@ -82,11 +98,12 @@ export function isQuietHours(settings: Settings, now: Date): boolean {
 export function assertQuietHours(settings: Settings, now: Date): void {
   if (!isQuietHours(settings, now)) return;
   const { quietHoursStartHour: start, quietHoursEndHour: end } = settings;
+  const zone = settings.timezone.trim() || 'host time';
   throw new AppError(
     'QUIET_HOURS',
-    `sending is paused during quiet hours (${start}:00–${end}:00 local time)`,
+    `sending is paused during quiet hours (${start}:00–${end}:00 ${zone})`,
     'Wait until quiet hours end, or disable quietHoursEnabled via update_settings if you accept sending at this hour.',
-    { quietHoursStartHour: start, quietHoursEndHour: end },
+    { quietHoursStartHour: start, quietHoursEndHour: end, timezone: settings.timezone },
   );
 }
 
