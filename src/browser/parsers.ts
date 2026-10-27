@@ -401,8 +401,9 @@ export function parseJobsHtml(html: string, now: Date): RawJob[] {
   return [...found.values()];
 }
 
-const THREAD_ITEM = /<li[^>]*class="([^"]*\bmsg-s-event-listitem\b[^"]*)"[^>]*>([\s\S]*?)<\/li>/gi;
-const THREAD_BODY = /<div[^>]*class="[^"]*\bmsg-s-event-listitem__body\b[^"]*"[^>]*>([\s\S]*?)<\/div>/i;
+/** The start of one message. It was an `li`; the overlay now renders it as a `div` inside the `li`, so either is read. */
+const THREAD_ITEM_START = /<(?:li|div)\b[^>]*\bclass="([^"]*\bmsg-s-event-listitem\b[^"]*)"[^>]*>/gi;
+const THREAD_BODY = /<(p|div)[^>]*class="[^"]*\bmsg-s-event-listitem__body\b[^"]*"[^>]*>([\s\S]*?)<\/\1>/i;
 const THREAD_TIME = /<time[^>]*>([\s\S]*?)<\/time>/i;
 
 function htmlFragmentToText(fragment: string): string {
@@ -425,15 +426,17 @@ function htmlFragmentToText(fragment: string): string {
  */
 export function parseThreadHtml(html: string): ThreadMessage[] {
   const messages: ThreadMessage[] = [];
-  for (const match of html.matchAll(THREAD_ITEM)) {
+  const starts = [...html.matchAll(THREAD_ITEM_START)];
+  for (const [index, match] of starts.entries()) {
     const classes = match[1] ?? '';
-    const item = match[2] ?? '';
+    const begin = (match.index ?? 0) + match[0].length;
+    const item = html.slice(begin, starts[index + 1]?.index ?? html.length);
     const direction = /\bmsg-s-event-listitem--other\b/.test(classes)
       ? 'in'
       : /\bmsg-s-event-listitem--self\b/.test(classes) ? 'out' : null;
     if (direction === null) continue;
     const body = THREAD_BODY.exec(item);
-    const text = body ? htmlFragmentToText(body[1] ?? '') : '';
+    const text = body ? htmlFragmentToText(body[2] ?? '') : '';
     if (text === '') continue;
     const time = THREAD_TIME.exec(item);
     const atText = time ? htmlFragmentToText(time[1] ?? '') : '';

@@ -484,7 +484,9 @@ export class PlaywrightBrowser implements Browser {
       // A brand-new thread has no delivered body; waiting briefly lets an
       // existing thread render its history without failing the read.
       await conversation.bubble.locator(SELECTORS.sentMessageBody).first().waitFor({ timeout: 5_000 }).catch(() => undefined);
-      return page.content();
+      // The conversation overlay now lives in the #interop-outlet shadow root, which page.content() leaves out.
+      const overlay = await page.evaluate(() => document.querySelector('#interop-outlet')?.shadowRoot?.innerHTML ?? '').catch(() => '');
+      return `${await page.content()}\n${overlay}`;
     });
     await this.closeOpenConversations();
     return parseThreadHtml(html);
