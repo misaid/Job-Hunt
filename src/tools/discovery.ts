@@ -119,52 +119,55 @@ export async function checkAcceptedConnections(deps: Deps, input: { campaignId?:
   return { newlyConnected, stillPending };
 }
 
-export async function checkReplies(deps: Deps, input: { campaignId?: string; personId?: string; limit?: number }) {
-  const limit = Math.min(Math.max(input.limit ?? 10, 1), 50);
-  const people = (input.personId ? [deps.store.getPerson(input.personId)] : deps.store.listPeople())
-    .filter((person) => person.relationship === 'connected');
-  const candidates = people
-    .map((person) => {
-      const sends = deps.store.listInteractions({
-        personId: person.id,
-        type: 'message_sent',
-        ...(input.campaignId ? { campaignId: input.campaignId } : {}),
-      }).filter((interaction) => interaction.outcome === 'ok')
-        .sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
-      const last = sends.at(-1);
-      return last === undefined ? undefined : { person, last, campaignId: input.campaignId ?? last.campaignId };
-    })
-    .filter((entry): entry is NonNullable<typeof entry> => entry !== undefined)
-    .sort((a, b) => (a.last.at < b.last.at ? 1 : a.last.at > b.last.at ? -1 : 0))
-    .slice(0, limit);
+export const checkRepliesSchema = z.object({
+  personId: z.string().min(1),
+  campaignId: z.string().optional(),
+});
+
+/**
+ * Reads exactly one conversation. Opening a thread marks it read on LinkedIn, so this is never a scan:
+ * the person is required, and nothing else's thread is touched. Read-only; it never records a reply.
+ */
+export async function checkReplies(deps: Deps, input: { personId: string; campaignId?: string }) {
+  if (typeof input.personId !== 'string' || input.personId.trim() === '') {
+    throw new AppError('INVALID_INPUT', 'check_replies reads one person at a time', 'Pass the personId of the conversation you want to open. Opening a thread marks it as read on LinkedIn, so there is no bulk mode.');
+  }
+  const person = deps.store.getPerson(input.personId);
+  if (person.relationship !== 'connected') {
+    throw new AppError('NOT_CONNECTED', 'this person is not a confirmed connection, so there is no conversation to read', 'Run check_accepted_connections to confirm the connection first. Nothing was opened.');
+  }
+  const last = deps.store.listInteractions({
+    personId: person.id,
+    type: 'message_sent',
+    ...(input.campaignId ? { campaignId: input.campaignId } : {}),
+  }).filter((interaction) => interaction.outcome === 'ok')
+    .sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0))
+    .at(-1);
 
   const threads: Array<Record<string, unknown>> = [];
   const failed: Array<{ personId: string; code: string; message: string }> = [];
-  for (const [index, candidate] of candidates.entries()) {
-    if (index > 0) await awaitDelay(deps.store.getSettings(), deps.sleep, deps.random);
-    try {
-      const messages = await deps.browser.readThread(candidate.person.profileSlug, candidate.person.name);
-      const lastOut = messages.map((message) => message.direction).lastIndexOf('out');
-      const newReplies = (lastOut === -1 ? messages : messages.slice(lastOut + 1))
-        .filter((message) => message.direction === 'in');
-      threads.push({
-        personId: candidate.person.id,
-        person: candidate.person,
-        campaignId: candidate.campaignId ?? null,
-        lastOutboundAt: candidate.last.at,
-        messages,
-        newReplies,
-        needsReply: newReplies.length > 0,
-      });
-    } catch (err) {
-      failed.push({
-        personId: candidate.person.id,
-        code: err instanceof AppError ? err.code : 'SELECTOR_FAILED',
-        message: err instanceof Error ? err.message : 'the thread could not be read',
-      });
-    }
+  try {
+    const messages = await deps.browser.readThread(person.profileSlug, person.name);
+    const lastOut = messages.map((message) => message.direction).lastIndexOf('out');
+    const newReplies = (lastOut === -1 ? messages : messages.slice(lastOut + 1))
+      .filter((message) => message.direction === 'in');
+    threads.push({
+      personId: person.id,
+      person,
+      campaignId: input.campaignId ?? last?.campaignId ?? null,
+      lastOutboundAt: last?.at ?? null,
+      messages,
+      newReplies,
+      needsReply: newReplies.length > 0,
+    });
+  } catch (err) {
+    failed.push({
+      personId: person.id,
+      code: err instanceof AppError ? err.code : 'SELECTOR_FAILED',
+      message: err instanceof Error ? err.message : 'the thread could not be read',
+    });
   }
-  return { checked: candidates.length, threads, failed };
+  return { checked: 1, threads, failed };
 }
 
 export async function refreshPeople(deps: Deps, input: { campaignId?: string; personIds?: string[]; limit?: number }) {
@@ -298,9 +301,7 @@ export function registerDiscoveryTools(server: McpServer, deps: Deps): void {
   registerTool(server, deps, 'get_outreach_context', 'Everything needed to draft: person, campaign JD, profile, follow-up state, prior messages, variants, limits, and pacing.', z.object({
     personId: z.string(), campaignId: z.string().optional(),
   }), getOutreachContext);
-  registerTool(server, deps, 'check_replies', 'Read the conversations of connected people and return inbound messages since your last message. Read-only.', z.object({
-    campaignId: z.string().optional(), personId: z.string().optional(), limit: z.number().int().min(1).max(50).optional(),
-  }), checkReplies);
+  registerTool(server, deps, 'check_replies', 'Open ONE connected person\'s conversation and return the inbound messages since your last message. Read-only. personId is required: opening a thread marks it as read on LinkedIn, so there is deliberately no bulk mode. Only call this for a person the user wants to answer now.', checkRepliesSchema, checkReplies);
   registerTool(server, deps, 'set_person_note', 'Store a personalization hook about a person.', z.object({
     personId: z.string(), note: z.string(),
   }), setPersonNote);
