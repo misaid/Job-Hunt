@@ -171,7 +171,7 @@ describe('Jobs', () => {
 describe('People', () => {
   it('ranks people by score', () => {
     const html = renderToStaticMarkup(<People payload={people} />);
-    const names = [...html.matchAll(/<span class="truncate">([^<]*)<\/span>/g)].map((match) => match[1]);
+    const names = [...html.matchAll(/<span class="min-w-0 truncate">([^<]*)<\/span>/g)].map((match) => match[1]);
     expect(names).toEqual(['Dana Reed', 'Bo Low']);
   });
 
