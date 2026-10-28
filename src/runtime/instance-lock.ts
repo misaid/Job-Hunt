@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { AppError } from '../errors.js';
@@ -77,15 +78,70 @@ function writeAtomic(file: string, holder: LockHolder): void {
   fs.renameSync(tmp, file);
 }
 
-/** Returns the live holder, or null after clearing a stale/unreadable lock. */
+/** An unparsable lock file younger than this is assumed to be mid-write by a live starter. */
+const CORRUPT_GRACE_MS = 2_000;
+
+type Inspection =
+  | { kind: 'none' }
+  | { kind: 'live'; holder: LockHolder }
+  | { kind: 'unknown' }
+  | { kind: 'stale' };
+
+function inspect(file: string): Inspection {
+  let raw: string;
+  let mtimeMs: number;
+  try {
+    raw = fs.readFileSync(file, 'utf8');
+    mtimeMs = fs.statSync(file).mtimeMs;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return { kind: 'none' };
+    throw err;
+  }
+  const holder = parseHolder(raw);
+  if (holder) return processAlive(holder.pid) ? { kind: 'live', holder } : { kind: 'stale' };
+  return Date.now() - mtimeMs < CORRUPT_GRACE_MS ? { kind: 'unknown' } : { kind: 'stale' };
+}
+
+/**
+ * Remove a lock we judged stale without racing a starter that already replaced it:
+ * move it aside, re-check what we actually moved, and put it back if it is live.
+ */
+function clearStale(file: string): void {
+  const aside = `${file}.stale.${process.pid}.${randomBytes(4).toString('hex')}`;
+  try {
+    fs.renameSync(file, aside);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return;
+    throw err;
+  }
+  const moved = inspect(aside);
+  if (moved.kind === 'live' || moved.kind === 'unknown') {
+    try {
+      fs.linkSync(aside, file);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
+    }
+  }
+  removeIfExists(aside);
+}
+
+/** Publish the lock atomically: a fully written temp file is hard-linked into place (EEXIST if held). */
+function publishExclusive(file: string, holder: LockHolder): void {
+  const tmp = `${file}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(holder));
+  try {
+    fs.linkSync(tmp, file);
+  } finally {
+    removeIfExists(tmp);
+  }
+}
+
+/** Returns the live holder, or null after clearing a stale lock. */
 export function readLockHolder(dataDir: string): LockHolder | null {
   const file = lockPath(dataDir);
-  if (!fs.existsSync(file)) return null;
-  const holder = readRaw(file);
-  if (holder && processAlive(holder.pid)) return holder;
-  // A file that vanished or is mid-write by a live starter is not ours to delete.
-  if (!holder && !fs.existsSync(file)) return null;
-  removeIfExists(file);
+  const r = inspect(file);
+  if (r.kind === 'live') return r.holder;
+  if (r.kind === 'stale') clearStale(file);
   return null;
 }
 
@@ -99,17 +155,18 @@ export function acquireInstanceLock(dataDir: string, now: () => Date = () => new
 
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
-      fs.writeFileSync(file, JSON.stringify(state), { flag: 'wx' });
+      publishExclusive(file, state);
       return { status: 'acquired', lock: makeLock(file, state, now) };
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
     }
-    const holder = readLockHolder(dataDir);
-    if (holder) return { status: 'held', holder };
-    // Stale lock was cleared (or vanished): retry the exclusive create.
+    const r = inspect(file);
+    if (r.kind === 'live') return { status: 'held', holder: r.holder };
+    if (r.kind === 'unknown') {
+      return { status: 'held', holder: { pid: 0, startedAt: '', lastActivityAt: '', busy: true, dashboardUrl: null } };
+    }
+    if (r.kind === 'stale') clearStale(file);
   }
-  const holder = readLockHolder(dataDir);
-  if (holder) return { status: 'held', holder };
   throw new AppError('MCP_RUNNING', 'Could not acquire the MCP instance lock.', 'Retry in a moment.');
 }
 
@@ -147,7 +204,9 @@ export async function requestTakeOver(
   holder: LockHolder,
   opts: { timeoutMs?: number; signal?: (pid: number) => void } = {},
 ): Promise<'taken_over' | 'refused_busy' | 'timed_out'> {
-  if (holder.busy) return 'refused_busy';
+  const file = lockPath(dataDir);
+  // Trust the file, not the caller's snapshot: the holder may have started sending since.
+  if (holder.busy || readRaw(file)?.busy) return 'refused_busy';
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TAKEOVER_TIMEOUT_MS;
   const signal = opts.signal ?? ((pid: number) => { process.kill(pid, 'SIGTERM'); });
   try {
@@ -155,7 +214,6 @@ export async function requestTakeOver(
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== 'ESRCH') throw err;
   }
-  const file = lockPath(dataDir);
   const deadline = Date.now() + timeoutMs;
   for (;;) {
     if (!fs.existsSync(file)) return 'taken_over';
