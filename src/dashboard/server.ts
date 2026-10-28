@@ -193,14 +193,18 @@ export async function startDashboardServer(opts: {
         return;
       }
 
+      if (req.method !== 'GET' && req.method !== 'HEAD' && url.pathname.startsWith('/api/') && !requireSameOrigin(req)) {
+        json(res, 403, { error: 'cross-origin request refused' });
+        return;
+      }
+
       const actionRoute = ACTION_ROUTE.exec(url.pathname);
       if (actionRoute) {
         if (req.method !== 'POST') { json(res, 405, { error: 'use POST' }); return; }
-        if (!requireSameOrigin(req)) { json(res, 403, { error: 'cross-origin request refused' }); return; }
         const actions = opts.actions;
         if (!actions) { json(res, 503, { error: 'start the MCP to use this', code: 'DASHBOARD_READONLY' }); return; }
-        const body = await readJsonBody(req);
         try {
+          const body = await readJsonBody(req);
           const kind = actionRoute[2] ?? actionRoute[4];
           if (kind === 'read-and-draft') {
             json(res, 200, await actions.readAndDraft(actionRoute[1] as string));
@@ -369,7 +373,7 @@ export async function startDashboardServer(opts: {
     server,
     port: actualPort,
     url: `http://${host}:${actualPort}/?t=${opts.token}`,
-    close: () => new Promise<void>((resolve) => { server.close(() => resolve()); }),
+    close: () => new Promise<void>((resolve) => { server.close(() => resolve()); server.closeAllConnections(); }),
   };
 }
 

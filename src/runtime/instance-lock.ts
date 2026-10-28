@@ -76,7 +76,7 @@ function removeIfExists(file: string): void {
 /** Atomic-enough replace of a small JSON file: write a temp file, then rename. */
 function writeAtomic(file: string, holder: LockHolder): void {
   const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(holder));
+  fs.writeFileSync(tmp, JSON.stringify(holder), { mode: 0o600 });
   fs.renameSync(tmp, file);
 }
 
@@ -131,7 +131,7 @@ function clearStale(file: string): void {
 /** Publish the lock atomically: a fully written temp file is hard-linked into place (EEXIST if held). */
 function publishExclusive(file: string, holder: LockHolder): void {
   const tmp = `${file}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(holder));
+  fs.writeFileSync(tmp, JSON.stringify(holder), { mode: 0o600 });
   try {
     fs.linkSync(tmp, file);
   } finally {
@@ -149,7 +149,7 @@ export function readLockHolder(dataDir: string): LockHolder | null {
 }
 
 export function acquireInstanceLock(dataDir: string, now: () => Date = () => new Date()): LockResult {
-  fs.mkdirSync(dataDir, { recursive: true });
+  fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
   const file = lockPath(dataDir);
   const stamp = now().toISOString();
   const state: LockHolder = {

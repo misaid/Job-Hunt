@@ -205,3 +205,21 @@ describe('requestTakeOver', () => {
     expect(r).toBe('timed_out');
   });
 });
+
+describe('lock file permissions', () => {
+  it.skipIf(process.platform === 'win32')('is private to the owner', async () => {
+    const fs = await import('node:fs');
+    const os = await import('node:os');
+    const path = await import('node:path');
+    const base = fs.mkdtempSync(path.join(os.tmpdir(), 'perm-'));
+    const dataDir = path.join(base, 'fresh');
+    const { acquireInstanceLock } = await import('../../src/runtime/instance-lock.js');
+    const res = acquireInstanceLock(dataDir);
+    if (res.status !== 'acquired') throw new Error('lock');
+    res.lock.setDashboardUrl('http://127.0.0.1:1/?t=x');
+    expect(fs.statSync(path.join(dataDir, 'mcp.lock')).mode & 0o777).toBe(0o600);
+    expect(fs.statSync(dataDir).mode & 0o777).toBe(0o700);
+    res.lock.release();
+    fs.rmSync(base, { recursive: true, force: true });
+  });
+});
