@@ -18,7 +18,7 @@ const fakeLock = { touch() {}, setBusy() {}, setDashboardUrl() {}, release() {} 
 
 async function setup(opts: Parameters<typeof registerRuntimeTools>[2], deps: Deps, extra?: (s: McpServer) => void) {
   const server = new McpServer({ name: 's', version: '0' });
-  registerRuntimeTools(server, deps, opts);
+  registerRuntimeTools(server, deps, { readHolder: () => holder, ...opts });
   extra?.(server);
   const client = new Client({ name: 'c', version: '0' });
   const [a, b] = InMemoryTransport.createLinkedPair();
@@ -120,6 +120,37 @@ describe('standby deps are a mutable holder', () => {
     await call('take_over');
     const after = await call('peek');
     expect(after.body.data).toEqual({ ready: 'fake' });
+    await close();
+  });
+});
+
+describe('take_over re-reads the holder', () => {
+  it('a free lock goes straight to activate without asking anyone', async () => {
+    const requestTakeOver = vi.fn(async () => 'taken_over' as const);
+    const activate = vi.fn(async () => { runtime.setActive(fakeLock); });
+    const { call, close } = await setup({ requestTakeOver, activate, readHolder: () => null }, dataDeps());
+    expect((await call('take_over')).body.data.status).toBe('active');
+    expect(requestTakeOver).not.toHaveBeenCalled();
+    expect(activate).toHaveBeenCalledTimes(1);
+    await close();
+  });
+
+  it('uses the fresh holder for the request and the standby record', async () => {
+    const fresh = { ...holder, pid: 9999 };
+    const requestTakeOver = vi.fn(async () => 'timed_out' as const);
+    const { call, close } = await setup({ requestTakeOver, activate: async () => undefined, readHolder: () => fresh }, dataDeps());
+    await call('take_over');
+    expect(requestTakeOver).toHaveBeenCalledWith(expect.anything(), fresh);
+    expect(runtime.holder()?.pid).toBe(9999);
+    await close();
+  });
+
+  it('three concurrent calls activate exactly once', async () => {
+    const activate = vi.fn(async () => { await new Promise((r) => setTimeout(r, 20)); runtime.setActive(fakeLock); });
+    const { call, close } = await setup({ requestTakeOver: async () => 'taken_over', activate }, dataDeps());
+    const results = await Promise.all([call('take_over'), call('take_over'), call('take_over')]);
+    expect(activate).toHaveBeenCalledTimes(1);
+    expect(results.map((r) => r.body.data.status).sort()).toEqual(['active', 'already_active', 'already_active']);
     await close();
   });
 });

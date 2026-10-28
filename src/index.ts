@@ -4,7 +4,8 @@ import { AppError } from './errors.js';
 import { buildStandbyDeps } from './deps.js';
 import { loadConfig } from './config.js';
 import { acquireInstanceLock, readLockHolder, type LockResult } from './runtime/instance-lock.js';
-import { activate } from './runtime/activate.js';
+import { activate, stopDashboard } from './runtime/activate.js';
+import { createShutdown } from './runtime/shutdown.js';
 import { runtime } from './runtime/runtime.js';
 import { registerRuntimeTools } from './tools/runtime.js';
 import { registerCampaignTools } from './tools/campaigns.js';
@@ -33,6 +34,16 @@ async function acquireWithRetry(dataDir: string): Promise<LockResult> {
 async function main(): Promise<void> {
   const config = loadConfig();
   const deps = buildStandbyDeps(config);
+  // Installed before the lock is taken, so a signal mid-launch still releases it and closes Chromium.
+  const shutdown = createShutdown({
+    stopDashboard,
+    closeSession: async () => { await deps.session?.close(); },
+    releaseLock: () => runtime.releaseLock(),
+    exit: (code) => process.exit(code),
+    log: (message) => console.error(message),
+  });
+  process.on('SIGINT', () => { void shutdown(); });
+  process.on('SIGTERM', () => { void shutdown(); });
   const lockResult = await acquireWithRetry(config.dataDir);
   if (lockResult.status === 'acquired') {
     await activate(deps, { lock: lockResult.lock });
@@ -55,18 +66,10 @@ async function main(): Promise<void> {
   registerRuntimeTools(server, deps);
   const transport = new StdioServerTransport();
   await server.connect(transport);
-  const shutdown = async () => {
-    try {
-      await deps.session?.close();
-    } catch (err) {
-      console.error(`Shutdown problem: ${safeMessage(err)}`);
-    } finally {
-      runtime.releaseLock();
-      process.exit(0);
-    }
-  };
-  process.on('SIGINT', shutdown);
-  process.on('SIGTERM', shutdown);
+  // The dashboard lives and dies with the MCP session: stop when the client closes the pipe.
+  server.server.onclose = () => { void shutdown(); };
+  process.stdin.on('end', () => { void shutdown(); });
+  process.stdin.on('close', () => { void shutdown(); });
 }
 
 /** `String(err)` itself throws for a null-prototype object; reporting must not. */

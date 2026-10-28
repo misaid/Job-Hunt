@@ -1,5 +1,5 @@
 import type { SendHeatmap, PipelineRow, AttentionRow, FunnelStep, RatePoint, PacingRow, ScoreHistogram, RungsPayload, CampaignRollup, RateGroup, RateTotals, GroupBy, DurationHistogram } from './analytics-contract.js';
-import type { InteractionType, ScoreBreakdown, Settings, TargetStatus, VariantStage } from '../types.js';
+import type { InteractionType, ReplySentiment, ScoreBreakdown, Settings, TargetStatus, ThreadMessage, VariantStage } from '../types.js';
 
 export interface SummaryPayload {
   generatedAt: string;
@@ -204,3 +204,8 @@ export interface PersonDetailPayload {
   /** The whole conversation from the last time check_replies read it, or null if it never has. */
   thread: { readAt: string; messages: { direction: 'in' | 'out'; text: string; atText?: string }[]; sentiment: 'positive' | 'neutral' | 'negative' | null } | null;
 }
+
+export interface ReadAndDraftResult { messages: ThreadMessage[]; sentiment: ReplySentiment; draft: string; approvalId: string; textHash: string; expiresAt: string }
+export interface DraftCheck { ok: boolean; problems: { code: 'EMPTY' | 'FORBIDDEN_CHARACTERS' | 'UNRESOLVED_PLACEHOLDER' | 'TOO_LONG' | 'DUPLICATE' | 'QUIET_HOURS' | 'RATE_LIMITED'; message: string }[]; charCount: number; limit: number }
+export interface ReviewResult { approvalId: string; text: string; textHash: string; recipient: { personId: string; name: string; profileUrl: string; mediaKey: string | null }; checks: string[]; expiresAt: string }
+export type SendResult = { status: 'sent' | 'ambiguous'; interactionAt: string }

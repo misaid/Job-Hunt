@@ -6,12 +6,30 @@ import type { MutableDeps } from '../deps.js';
 import { acquireInstanceLock, type InstanceLock } from './instance-lock.js';
 import { BrowserMutex } from './browser-mutex.js';
 import { runtime } from './runtime.js';
+import type { DashboardActions } from '../dashboard/actions.js';
+import { startDashboardServerNear, type DashboardServer } from '../dashboard/server.js';
+import { loadOrCreateDashboardToken } from '../dashboard/token.js';
 
 export interface ActivateOptions {
   /** A lock the caller already acquired (startup). Otherwise activate acquires one. */
   lock?: InstanceLock;
   /** Injectable so tests never launch a real browser. */
   launch?: (profileDir: string, headless: boolean) => Promise<SessionHandle>;
+  /** Builds the dashboard's send-flow actions. Absent means the embedded dashboard stays read-only. */
+  createActions?: (deps: MutableDeps, ctx: { mutex: BrowserMutex }) => DashboardActions;
+  /** Preferred dashboard port; defaults to LINKEDIN_MCP_DASHBOARD_PORT or 8787. */
+  dashboardPort?: number;
+  /** Injectable so tests can force a dashboard failure. */
+  startDashboard?: typeof startDashboardServerNear;
+}
+
+let dashboard: DashboardServer | null = null;
+
+/** Stop the embedded dashboard if one is running. Idempotent. */
+export async function stopDashboard(): Promise<void> {
+  const d = dashboard;
+  dashboard = null;
+  await d?.close();
 }
 
 /**
@@ -45,4 +63,23 @@ export async function activate(deps: MutableDeps, opts: ActivateOptions = {}): P
   deps.browser = withBrowserMutex(raw, mutex);
   deps.session = session;
   runtime.setActive(lock);
+  await startEmbeddedDashboard(deps, mutex, opts);
+}
+
+async function startEmbeddedDashboard(deps: MutableDeps, mutex: BrowserMutex, opts: ActivateOptions): Promise<void> {
+  try {
+    await stopDashboard();
+    const server = await (opts.startDashboard ?? startDashboardServerNear)({
+      config: deps.config,
+      token: loadOrCreateDashboardToken(deps.config.dataDir),
+      now: deps.now,
+      port: opts.dashboardPort,
+      actions: opts.createActions?.(deps, { mutex }),
+    });
+    dashboard = server;
+    runtime.setDashboardUrl(server.url);
+  } catch (err) {
+    // The MCP's tools do not depend on the dashboard; report and carry on.
+    console.error(`Dashboard did not start: ${err instanceof Error ? err.message : 'unknown error'}`);
+  }
 }

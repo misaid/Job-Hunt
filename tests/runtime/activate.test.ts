@@ -3,14 +3,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { runtime, resetRuntimeForTests } from '../../src/runtime/runtime.js';
-import { activate } from '../../src/runtime/activate.js';
+import { activate, stopDashboard } from '../../src/runtime/activate.js';
 import { buildStandbyDeps } from '../../src/deps.js';
 import { loadConfig } from '../../src/config.js';
 import { acquireInstanceLock } from '../../src/runtime/instance-lock.js';
 
 let dir: string;
 beforeEach(() => { resetRuntimeForTests(); dir = fs.mkdtempSync(path.join(os.tmpdir(), 'act-')); });
-afterEach(() => { runtime.releaseLock(); resetRuntimeForTests(); });
+afterEach(async () => { await stopDashboard(); runtime.releaseLock(); resetRuntimeForTests(); });
 
 const fakeSession = () => ({ close: vi.fn(async () => undefined), page: {}, context: {} }) as never;
 
@@ -56,5 +56,39 @@ describe('activate', () => {
     await expect(activate(deps, { launch: async () => { throw new Error('no browser'); } })).rejects.toThrow('no browser');
     expect(fs.existsSync(path.join(dir, 'mcp.lock'))).toBe(false);
     expect(runtime.mode()).toBe('standby');
+  });
+
+  it('starts the embedded dashboard, records its url in the lock and runtime, and stopDashboard ends it', async () => {
+    const deps = buildStandbyDeps(loadConfig({ LINKEDIN_MCP_DATA_DIR: dir }));
+    const createActions = vi.fn(() => ({ readAndDraft: async () => ({ draft: 'from-actions' }) }) as never);
+    await activate(deps, { launch: async () => fakeSession(), createActions, dashboardPort: 0 });
+    expect(createActions).toHaveBeenCalledTimes(1);
+    const [calledDeps, ctx] = createActions.mock.calls[0] as unknown as [unknown, { mutex: unknown }];
+    expect(calledDeps).toBe(deps);
+    expect(ctx.mutex).toBeDefined();
+    const url = runtime.dashboardUrl();
+    expect(url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/\?t=/);
+    expect(JSON.parse(fs.readFileSync(path.join(dir, 'mcp.lock'), 'utf8')).dashboardUrl).toBe(url);
+    const res = await fetch(url!.replace('/?t=', '/api/person/p1/read-and-draft?t='), { method: 'POST' });
+    expect((await res.json()).draft).toBe('from-actions');
+    await stopDashboard();
+    await expect(fetch(url!)).rejects.toThrow();
+  });
+
+  it('without createActions the embedded dashboard is read-only', async () => {
+    const deps = buildStandbyDeps(loadConfig({ LINKEDIN_MCP_DATA_DIR: dir }));
+    await activate(deps, { launch: async () => fakeSession(), dashboardPort: 0 });
+    const url = runtime.dashboardUrl()!;
+    const res = await fetch(url.replace('/?t=', '/api/person/p1/review?t='), { method: 'POST' });
+    expect(res.status).toBe(503);
+  });
+
+  it('stays active without a dashboard if it cannot start', async () => {
+    const deps = buildStandbyDeps(loadConfig({ LINKEDIN_MCP_DATA_DIR: dir }));
+    const err = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await activate(deps, { launch: async () => fakeSession(), startDashboard: async () => { throw new Error('ports gone'); } });
+    expect(runtime.mode()).toBe('active');
+    expect(runtime.dashboardUrl()).toBeNull();
+    err.mockRestore();
   });
 });

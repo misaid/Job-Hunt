@@ -3,7 +3,9 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { z } from 'zod';
 import { AppError } from '../errors.js';
+import type { DashboardActions } from './actions.js';
 import type { Config } from '../config.js';
 import { mediaAbsPath } from '../media/paths.js';
 import { createStateReader } from './state-reader.js';
@@ -47,6 +49,38 @@ export function resolveDashboardPort(env: NodeJS.ProcessEnv = process.env, fallb
   return port;
 }
 
+
+/** True unless an `Origin` header is present and differs from this server's own origin. */
+export function requireSameOrigin(req: http.IncomingMessage): boolean {
+  const origin = req.headers.origin;
+  if (origin === undefined) return true;
+  return origin === `http://${req.headers.host ?? ''}`;
+}
+
+const VALIDATION_CODES = new Set<string>([
+  'INVALID_INPUT', 'UNRESOLVED_PLACEHOLDER', 'FORBIDDEN_CHARACTERS', 'DUPLICATE_MESSAGE', 'QUIET_HOURS', 'RATE_LIMITED', 'WRONG_RECIPIENT',
+]);
+const CONFLICT_CODES = new Set<string>([
+  'IN_FLIGHT', 'APPROVAL_USED', 'APPROVAL_CANCELED', 'APPROVAL_EXPIRED', 'REVIEW_STALE', 'BROWSER_BUSY',
+]);
+const UNAVAILABLE_CODES = new Set<string>(['DRAFT_UNAVAILABLE', 'MCP_STANDBY', 'DASHBOARD_READONLY']);
+
+/** The one place an action's AppError becomes an HTTP response. Later tasks only add codes here. */
+export function actionErrorResponse(err: unknown): { status: number; body: { error: string; code?: string; remedy?: string } } {
+  if (!(err instanceof AppError)) return { status: 500, body: { error: err instanceof Error ? err.message : 'dashboard error' } };
+  const status = VALIDATION_CODES.has(err.code) ? 400
+    : CONFLICT_CODES.has(err.code) ? 409
+    : UNAVAILABLE_CODES.has(err.code) ? 503
+    : err.code === 'NOT_FOUND' ? 404
+    : 500;
+  return { status, body: { error: err.message, code: err.code, remedy: err.remedy } };
+}
+
+const TextBody = z.object({ text: z.string() });
+const SendBody = z.object({ personId: z.string().min(1), textHash: z.string().min(1) });
+const ID = '([A-Za-z0-9_-]+)';
+const ACTION_ROUTE = new RegExp(`^/api/(?:person/${ID}/(read-and-draft|draft-check|review)|approval/${ID}/(send))$`);
+
 export interface DashboardServer {
   server: http.Server;
   port: number;
@@ -85,6 +119,8 @@ export async function startDashboardServer(opts: {
   port?: number;
   now?: () => Date;
   webDir?: string;
+  /** Present only when the MCP embeds the dashboard; absent means the action routes answer 503. */
+  actions?: DashboardActions;
 }): Promise<DashboardServer> {
   const host = '127.0.0.1';
   const port = opts.port ?? resolveDashboardPort();
@@ -154,6 +190,36 @@ export async function startDashboardServer(opts: {
 
       if (!sameToken(provided, opts.token)) {
         json(res, 401, { error: 'missing or invalid dashboard token' });
+        return;
+      }
+
+      const actionRoute = ACTION_ROUTE.exec(url.pathname);
+      if (actionRoute) {
+        if (req.method !== 'POST') { json(res, 405, { error: 'use POST' }); return; }
+        if (!requireSameOrigin(req)) { json(res, 403, { error: 'cross-origin request refused' }); return; }
+        const actions = opts.actions;
+        if (!actions) { json(res, 503, { error: 'start the MCP to use this', code: 'DASHBOARD_READONLY' }); return; }
+        const body = await readJsonBody(req);
+        try {
+          const kind = actionRoute[2] ?? actionRoute[4];
+          if (kind === 'read-and-draft') {
+            json(res, 200, await actions.readAndDraft(actionRoute[1] as string));
+            return;
+          }
+          if (kind === 'send') {
+            const parsed = SendBody.safeParse(body);
+            if (!parsed.success) { json(res, 400, { error: 'personId and textHash are required', code: 'INVALID_INPUT' }); return; }
+            json(res, 200, await actions.send({ approvalId: actionRoute[3] as string, ...parsed.data }));
+            return;
+          }
+          const parsed = TextBody.safeParse(body);
+          if (!parsed.success) { json(res, 400, { error: 'text must be a string', code: 'INVALID_INPUT' }); return; }
+          const personId = actionRoute[1] as string;
+          json(res, 200, kind === 'draft-check' ? actions.checkDraft(personId, parsed.data.text) : await actions.review(personId, parsed.data.text));
+        } catch (err) {
+          const { status, body: errBody } = actionErrorResponse(err);
+          json(res, status, errBody);
+        }
         return;
       }
 
@@ -288,6 +354,7 @@ export async function startDashboardServer(opts: {
           'INVALID_INPUT',
           `Dashboard port ${port} is already in use`,
           `Set LINKEDIN_MCP_DASHBOARD_PORT to a free port, or stop whatever is listening on ${port}.`,
+          { portInUse: true },
         ));
         return;
       }
@@ -304,4 +371,19 @@ export async function startDashboardServer(opts: {
     url: `http://${host}:${actualPort}/?t=${opts.token}`,
     close: () => new Promise<void>((resolve) => { server.close(() => resolve()); }),
   };
+}
+
+/** Embedded start: the preferred port, then the next ten, so a second MCP or a standalone dashboard cannot block it. */
+export async function startDashboardServerNear(opts: Parameters<typeof startDashboardServer>[0]): Promise<DashboardServer> {
+  const first = opts.port ?? resolveDashboardPort();
+  let lastErr: unknown;
+  for (let port = first; port <= Math.min(first + 10, 65535); port++) {
+    try {
+      return await startDashboardServer({ ...opts, port });
+    } catch (err) {
+      if (!(err instanceof AppError) || err.details.portInUse !== true) throw err;
+      lastErr = err;
+    }
+  }
+  throw lastErr;
 }
