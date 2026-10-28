@@ -43,6 +43,14 @@ export function useEndpoint<T>(path: string): EndpointResult<T> {
   return { data, error, loading };
 }
 
+/** A refused action: carries the server's code and remedy so the UI can react to them. */
+export class ApiError extends Error {
+  constructor(message: string, readonly code: string | undefined, readonly remedy: string | undefined) {
+    super(message);
+    this.name = 'ApiError';
+  }
+}
+
 /**
  * One write call, for actions the cockpit owns rather than LinkedIn. Sends the
  * dashboard token the same way reads do, and surfaces the server's own error
@@ -58,13 +66,17 @@ export async function postJson<T>(path: string, body: unknown): Promise<T> {
   const text = await res.text();
   if (!res.ok) {
     let message = text || `HTTP ${res.status}`;
+    let code: string | undefined;
+    let remedy: string | undefined;
     try {
-      const parsed = JSON.parse(text) as { error?: unknown };
+      const parsed = JSON.parse(text) as { error?: unknown; code?: unknown; remedy?: unknown };
       if (typeof parsed.error === 'string') message = parsed.error;
+      if (typeof parsed.code === 'string') code = parsed.code;
+      if (typeof parsed.remedy === 'string') remedy = parsed.remedy;
     } catch {
       // Not JSON; keep the raw text.
     }
-    throw new Error(message);
+    throw new ApiError(message, code, remedy);
   }
   return JSON.parse(text) as T;
 }
