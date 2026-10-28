@@ -3,7 +3,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { AppError } from './errors.js';
 import { buildStandbyDeps } from './deps.js';
 import { loadConfig } from './config.js';
-import { acquireInstanceLock, readLockHolder, type LockResult } from './runtime/instance-lock.js';
+import { acquireInstanceLock, clearTakeOverRequest, readLockHolder, type LockResult } from './runtime/instance-lock.js';
 import { activate, productionActions, stopDashboard } from './runtime/activate.js';
 import { createShutdown } from './runtime/shutdown.js';
 import { runtime } from './runtime/runtime.js';
@@ -39,7 +39,12 @@ async function main(): Promise<void> {
   const shutdown = createShutdown({
     stopDashboard,
     closeSession: async () => { await deps.session?.close(); },
-    releaseLock: () => { runtime.releaseLock(); acquired?.release(); },
+    releaseLock: () => {
+      // Only the owner clears a pending request; a standby must not wipe one aimed at someone else's dashboard.
+      if (runtime.mode() === 'active') { try { clearTakeOverRequest(config.dataDir); } catch { /* best effort */ } }
+      runtime.releaseLock();
+      acquired?.release();
+    },
     exit: (code) => process.exit(code),
     log: (message) => console.error(message),
   });
@@ -48,7 +53,7 @@ async function main(): Promise<void> {
   const lockResult = await acquireWithRetry(config.dataDir);
   if (lockResult.status === 'acquired') {
     acquired = lockResult.lock;
-    await activate(deps, { lock: lockResult.lock, createActions: productionActions });
+    await activate(deps, { lock: lockResult.lock, createActions: productionActions, shutdown });
   } else {
     // 'held', or still 'starting' after the retries: stay in standby with whatever holder is readable.
     const holder = lockResult.status === 'held' ? lockResult.holder : readLockHolder(config.dataDir);
@@ -65,7 +70,7 @@ async function main(): Promise<void> {
   registerExtras(server, deps);
   registerMediaTools(server, deps);
   registerHealthTools(server, deps);
-  registerRuntimeTools(server, deps);
+  registerRuntimeTools(server, deps, { shutdown });
   const transport = new StdioServerTransport();
   await server.connect(transport);
   // The dashboard lives and dies with the MCP session: stop when the client closes the pipe.

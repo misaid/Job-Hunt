@@ -3,18 +3,22 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { MutableDeps } from '../deps.js';
 import { registerTool } from '../mcp/register.js';
 import { runtime } from '../runtime/runtime.js';
-import { requestTakeOver as realRequestTakeOver, readLockHolder as realReadLockHolder, type LockHolder } from '../runtime/instance-lock.js';
+import {
+  requestTakeOver as realRequestTakeOver, readLockHolder as realReadLockHolder, writeTakeOverRequest, clearTakeOverRequest, type LockHolder,
+} from '../runtime/instance-lock.js';
 import { activate as realActivate, productionActions } from '../runtime/activate.js';
 
 export interface RuntimeToolHooks {
   requestTakeOver?: typeof realRequestTakeOver;
   activate?: (deps: MutableDeps) => Promise<void>;
   readHolder?: (dataDir: string) => LockHolder | null;
+  /** The process's graceful shutdown, handed to the dashboard this tool starts so "Hand over" works there too. */
+  shutdown?: () => void | Promise<void>;
 }
 
 export function registerRuntimeTools(server: McpServer, deps: MutableDeps, hooks: RuntimeToolHooks = {}): void {
   const request = hooks.requestTakeOver ?? realRequestTakeOver;
-  const activate = hooks.activate ?? ((d: MutableDeps) => realActivate(d, { createActions: productionActions }));
+  const activate = hooks.activate ?? ((d: MutableDeps) => realActivate(d, { createActions: productionActions, shutdown: hooks.shutdown }));
   const readHolder = hooks.readHolder ?? realReadLockHolder;
   let inFlight: Promise<unknown> | null = null;
 
@@ -37,12 +41,20 @@ export function registerRuntimeTools(server: McpServer, deps: MutableDeps, hooks
         const holder = readHolder(deps.config.dataDir);
         if (holder) {
           runtime.setStandby(holder);
-          const result = await request(deps.config.dataDir, holder);
+          // Let the running dashboard show a banner. Best effort: the owner already agreed in their AI client.
+          let wrote = false;
+          try { writeTakeOverRequest(deps.config.dataDir, { requesterPid: process.pid }); wrote = true; } catch { /* banner is optional */ }
+          let result: Awaited<ReturnType<typeof request>>;
+          try {
+            result = await request(deps.config.dataDir, holder);
+          } finally {
+            if (wrote) { try { clearTakeOverRequest(deps.config.dataDir); } catch { /* best effort */ } }
+          }
           if (result === 'refused_busy') {
             return { status: 'refused_busy', message: `The owner (pid ${holder.pid}) is busy with a browser action. Wait for it to finish, then call take_over again.` };
           }
           if (result === 'timed_out') {
-            return { status: 'timed_out', message: `The owner (pid ${holder.pid}) did not step down in time. This MCP stays on standby.` };
+            return { status: 'timed_out', message: `The owner (pid ${holder.pid}) did not step down in time. They may have chosen "Keep this one" on the running dashboard. This MCP stays on standby.` };
           }
         }
         await activate(deps);

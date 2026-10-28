@@ -80,3 +80,46 @@ export async function postJson<T>(path: string, body: unknown): Promise<T> {
   }
   return JSON.parse(text) as T;
 }
+
+export interface TakeOverState {
+  /** Null when no newer MCP is waiting. */
+  request: { requestedAt: string } | null;
+  pending: boolean;
+  error: string | null;
+  handOver: () => void;
+  keep: () => void;
+}
+
+const TAKEOVER_POLL_MS = 5_000;
+
+/** Polls /api/runtime so the owner sees a newer MCP's request, and posts the owner's answer. */
+export function useTakeOverRequest(): TakeOverState {
+  const [request, setRequest] = useState<{ requestedAt: string } | null>(null);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    const poll = (): void => {
+      fetch(withToken('/api/runtime'), { credentials: 'same-origin' })
+        .then((res) => (res.ok ? res.json() as Promise<{ takeOverRequest: { requestedAt: string } | null }> : null))
+        .then((body) => { if (live && body) { setRequest(body.takeOverRequest); if (body.takeOverRequest === null) setError(null); } })
+        .catch(() => undefined);
+    };
+    poll();
+    const timer = setInterval(poll, TAKEOVER_POLL_MS);
+    return () => { live = false; clearInterval(timer); };
+  }, []);
+
+  const answer = (route: 'handover' | 'keep'): void => {
+    if (pending) return;
+    setPending(true);
+    setError(null);
+    postJson<unknown>(`/api/runtime/${route}`, {})
+      .then(() => { if (route === 'keep') setRequest(null); })
+      .catch((err) => setError(err instanceof Error ? err.message : String(err)))
+      .finally(() => setPending(false));
+  };
+
+  return { request, pending, error, handOver: () => answer('handover'), keep: () => answer('keep') };
+}

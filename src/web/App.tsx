@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { AnimatePresence, MotionConfig } from 'motion/react';
 import JobPanel from '@/components/JobPanel';
 import Shell from '@/components/Shell';
-import { useEndpoint, postJson } from '@/lib/api';
+import { useEndpoint, postJson, useTakeOverRequest } from '@/lib/api';
 import { waitingReplyCount } from '@/lib/outreach';
 import { applyTheme, readTheme, type Tab, type ThemePref } from '@/lib/tabs';
 import CampaignDetail from '@/views/CampaignDetail';
@@ -50,6 +50,7 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, [jobId]);
 
+  const takeOver = useTakeOverRequest();
   const summary = useEndpoint<SummaryPayload>(`/api/summary?r=${refresh}`);
   const needCount = summary.data === null ? 0 : waitingReplyCount(summary.data.rungs);
 
@@ -93,6 +94,10 @@ export default function App() {
         onTheme={setTheme}
         goals={summary.data?.goals ?? null}
         nextInterview={summary.data?.nextInterview ?? null}
+        takeOver={takeOver.request === null ? null : {
+          requestedAt: takeOver.request.requestedAt, pending: takeOver.pending, error: takeOver.error,
+          onHandOver: takeOver.handOver, onKeep: takeOver.keep,
+        }}
       >
         {tab === 'board' ? (
           <AsyncPanel<JobsPayload> key={`board-${refresh}`} path="/api/jobs">

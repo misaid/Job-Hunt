@@ -17,7 +17,34 @@ interface ShellProps {
   /** Today's progress; null until the summary has loaded. */
   goals: SummaryPayload['goals'] | null;
   nextInterview: SummaryPayload['nextInterview'];
+  /** A newer MCP session is asking for the browser; null when nobody is. */
+  takeOver?: TakeOverBannerState | null;
   children: ReactNode;
+}
+
+export interface TakeOverBannerState {
+  requestedAt: string;
+  /** A hand-over or keep request is posting; both buttons stay disabled. */
+  pending: boolean;
+  error: string | null;
+  onHandOver: () => void;
+  onKeep: () => void;
+}
+
+function TakeOverBanner({ state }: { state: TakeOverBannerState }) {
+  const button = 'rounded-lg px-3 py-1 text-sm font-bold disabled:opacity-50';
+  return (
+    <div role="alert" data-takeover className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-coral-soft px-4 py-3 text-coral-ink">
+      <div className="leading-tight">
+        <b className="text-sm">A newer MCP session wants to take over</b>
+        {state.error === null ? null : <small className="mt-0.5 block text-xs">{state.error}</small>}
+      </div>
+      <div className="flex gap-2">
+        <button type="button" className={`${button} bg-violet text-on-violet`} disabled={state.pending} onClick={state.onHandOver}>Hand over</button>
+        <button type="button" className={`${button} bg-surface text-ink`} disabled={state.pending} onClick={state.onKeep}>Keep this one</button>
+      </div>
+    </div>
+  );
 }
 
 const NEXT_THEME: Record<ThemePref, ThemePref> = { system: 'light', light: 'dark', dark: 'system' };
@@ -48,9 +75,10 @@ function Ring({ id, label, value, goal }: { id: string; label: string; value: nu
 const interviewLabel = (at: string): string =>
   new Date(at).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' });
 
-export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, theme, onTheme, goals, nextInterview, children }: ShellProps) {
+export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, theme, onTheme, goals, nextInterview, takeOver, children }: ShellProps) {
   return (
     <div className="mx-auto max-w-6xl px-4 py-5 sm:px-6">
+      {takeOver ? <TakeOverBanner state={takeOver} /> : null}
       <header className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
           <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-violet text-on-violet">

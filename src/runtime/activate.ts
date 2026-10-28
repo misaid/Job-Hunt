@@ -23,6 +23,8 @@ export interface ActivateOptions {
   dashboardPort?: number;
   /** Injectable so tests can force a dashboard failure. */
   startDashboard?: typeof startDashboardServerNear;
+  /** The graceful shutdown a "Hand over" click runs. Absent means the embedded dashboard cannot hand over. */
+  shutdown?: () => void | Promise<void>;
 }
 
 let dashboard: DashboardServer | null = null;
@@ -87,6 +89,7 @@ async function startEmbeddedDashboard(deps: MutableDeps, mutex: BrowserMutex, se
       now: deps.now,
       port: opts.dashboardPort,
       actions: opts.createActions?.(deps, { mutex, setBusy }),
+      runtime: opts.shutdown ? { shutdown: opts.shutdown } : undefined,
     });
     dashboard = server;
     runtime.setDashboardUrl(server.url);
