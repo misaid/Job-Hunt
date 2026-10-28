@@ -163,6 +163,38 @@ requires the per-run token in the URL it prints, which is set as a cookie on
 first load — a convenient guard against another web page reading your outreach
 data out of your browser.
 
+## Dashboard actions
+
+When the MCP server is running, the dashboard on its URL can act on **Replied** and
+accepted people, not just show them. Everything goes through the same checks as the
+`send_message` tool.
+
+- **Read thread and draft** opens that one person's LinkedIn thread, saves it, and has
+  Claude draft a reply. The draft is a suggestion only; nothing is sent.
+- **Edit or write your own** in the box. Live checks show problems as you type
+  (forbidden characters, repeated text, quiet hours, pacing).
+- **Review** prepares an approval for exactly that text. The button then reads
+  "Yes, send to <name>", and the send is refused if the text, person, or approval no
+  longer match what you reviewed.
+- The characters `[ ] < > { }` are never sent. Text containing them cannot be reviewed.
+- Claude drafting runs through your local `claude` CLI with no tools, so it can only
+  return text.
+- The standalone `npm run dashboard` stays read-only: the buttons answer "start the
+  MCP to use this".
+
+## One MCP at a time
+
+Only one MCP server may drive the browser profile. The server that starts first takes
+a lock (`mcp.lock` in the data directory) and stays active. A second one starts in
+**standby**: it serves `mcp_status` but refuses browser tools until it is active.
+
+- `mcp_status` reports whether this server is active or on standby and where the
+  dashboard is.
+- `take_over` asks the active server to let go. The active dashboard then shows a
+  banner with **Hand over** (release the lock; the waiting one activates) or
+  **Keep this one** (decline; the waiter stays on standby).
+- `npm run login` and `npm run smoke` refuse to run while an MCP server is running.
+
 ## Manual end-to-end check
 
 Run once with a real account, in order; stop at the first failure.
