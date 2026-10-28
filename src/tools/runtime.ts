@@ -4,7 +4,7 @@ import type { MutableDeps } from '../deps.js';
 import { registerTool } from '../mcp/register.js';
 import { runtime } from '../runtime/runtime.js';
 import { requestTakeOver as realRequestTakeOver, readLockHolder as realReadLockHolder, type LockHolder } from '../runtime/instance-lock.js';
-import { activate as realActivate } from '../runtime/activate.js';
+import { activate as realActivate, productionActions } from '../runtime/activate.js';
 
 export interface RuntimeToolHooks {
   requestTakeOver?: typeof realRequestTakeOver;
@@ -14,7 +14,7 @@ export interface RuntimeToolHooks {
 
 export function registerRuntimeTools(server: McpServer, deps: MutableDeps, hooks: RuntimeToolHooks = {}): void {
   const request = hooks.requestTakeOver ?? realRequestTakeOver;
-  const activate = hooks.activate ?? ((d: MutableDeps) => realActivate(d));
+  const activate = hooks.activate ?? ((d: MutableDeps) => realActivate(d, { createActions: productionActions }));
   const readHolder = hooks.readHolder ?? realReadLockHolder;
   let inFlight: Promise<unknown> | null = null;
 
