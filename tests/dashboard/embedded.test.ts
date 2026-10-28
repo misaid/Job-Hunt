@@ -101,6 +101,30 @@ describe('dashboard with actions', () => {
   });
 });
 
+describe('every write route', () => {
+  it('rejects a cross-origin request with 403', async () => {
+    const s = await start(undefined);
+    const evil = { origin: 'http://127.0.0.1:1' };
+    const routes: Array<[string, unknown]> = [
+      ['/api/today/clear', { rung: 'drafted_unsent' }],
+      ['/api/settings', { invitesPerDay: 5 }],
+      ['/api/jobs', { title: 'a', company: 'b' }],
+      ...ROUTES,
+    ];
+    for (const [p, body] of routes) expect([p, (await post(s, p, body, evil)).status]).toEqual([p, 403]);
+  });
+  it('answers 400 with code INVALID_INPUT for invalid JSON on an action route', async () => {
+    const s = await start();
+    const a = { readAndDraft: async () => ({}) } as never;
+    const t = await startDashboardServer({ config: cfg(), token: TOKEN, port: 0, actions: a });
+    running.push(t);
+    const r = await fetch(`http://127.0.0.1:${t.port}/api/person/p1/review?t=${TOKEN}`, { method: 'POST', body: '{nope' });
+    expect(r.status).toBe(400);
+    expect((await r.json()).code).toBe('INVALID_INPUT');
+    void s;
+  });
+});
+
 describe('requireSameOrigin', () => {
   const req = (origin: string | undefined, host = '127.0.0.1:8787') => ({ headers: { origin, host } }) as unknown as http.IncomingMessage;
   it('is true without Origin or when it matches the Host', () => {

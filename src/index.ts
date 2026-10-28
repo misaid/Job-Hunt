@@ -34,11 +34,12 @@ async function acquireWithRetry(dataDir: string): Promise<LockResult> {
 async function main(): Promise<void> {
   const config = loadConfig();
   const deps = buildStandbyDeps(config);
-  // Installed before the lock is taken, so a signal mid-launch still releases it and closes Chromium.
+  // Installed before the lock is taken, and the acquired lock is tracked here, so a signal mid-launch still releases it.
+  let acquired: { release(): void } | null = null;
   const shutdown = createShutdown({
     stopDashboard,
     closeSession: async () => { await deps.session?.close(); },
-    releaseLock: () => runtime.releaseLock(),
+    releaseLock: () => { runtime.releaseLock(); acquired?.release(); },
     exit: (code) => process.exit(code),
     log: (message) => console.error(message),
   });
@@ -46,6 +47,7 @@ async function main(): Promise<void> {
   process.on('SIGTERM', () => { void shutdown(); });
   const lockResult = await acquireWithRetry(config.dataDir);
   if (lockResult.status === 'acquired') {
+    acquired = lockResult.lock;
     await activate(deps, { lock: lockResult.lock });
   } else {
     // 'held', or still 'starting' after the retries: stay in standby with whatever holder is readable.
