@@ -38,6 +38,12 @@ export const SELECTORS = {
    * no editor and are normal between sends.
    */
   conversationBubble: '.msg-overlay-conversation-bubble:not(.msg-overlay-conversation-bubble--is-minimized)',
+  /**
+   * Every conversation bubble, minimized included. `closeOverlay` uses this so a
+   * minimized thread is dismissed and reported instead of being silently left
+   * behind; the send precheck keeps the narrower selector above.
+   */
+  allConversationBubble: '.msg-overlay-conversation-bubble',
   /** The header control that dismisses a whole conversation, not just the draft. */
   closeConversationButton: /close your .*conversation/i,
   /** A delivered message body. Drafts live in the editor, never here. */

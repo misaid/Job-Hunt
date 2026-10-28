@@ -22,7 +22,7 @@ Nothing is sent without a prepared approval id. Nothing runs in the background.
 | Profile and variants | Candidate profile for fit and drafting; message variants | `save_my_profile`, `get_my_profile`, `save_variant`, `list_variants` |
 | Photos and logos | On-demand capture, paced, 10 per call | `capture_media` |
 | Stats, settings, data | Stats, pacing, quiet hours, daily goals, export and import | `get_outreach_stats`, `get_settings`, `update_settings`, `export_data`, `import_data` |
-| Session and runtime | Sign-in, readiness, standby and take-over | `auth_status`, `is_ready`, `mcp_status`, `take_over` |
+| Session and runtime | Sign-in, readiness, closing a stuck messaging overlay, standby and take-over | `auth_status`, `is_ready`, `close_overlay`, `mcp_status`, `take_over` |
 
 **Dashboard (J\*b Hunt)**: Board (kanban and list of applied jobs, archive with undo, restore, job drawer with fit and best contacts), Outreach (who replied, accepted or is due a follow-up; read thread and draft; edit; review; "Yes, send to <name>"), Campaigns, Insights (KPIs, send-time heatmap, pipeline, leaderboard) and Settings (daily goals, variants). It runs inside the MCP; `npm run dashboard` alone is read-only.
 

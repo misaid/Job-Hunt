@@ -467,6 +467,207 @@ describe('PlaywrightBrowser message targeting', () => {
   });
 });
 
+describe('PlaywrightBrowser closeOverlay', () => {
+  it('closes a conversation left open by an earlier send and reports it cleared', async () => {
+    const { handle, delivered, events } = fakeMessagingSession({ slug: 'dana-reed', leftover: 'abdxl' });
+    const browser = new PlaywrightBrowser(handle, tempDir());
+    await expect(browser.closeOverlay()).resolves.toEqual({
+      closed: true, complete: true, remaining: 0, recipients: [], drafts: [],
+    });
+    expect(events).toContain('close-click');
+    expect(events.some((event) => event.startsWith('goto:'))).toBe(false);
+    expect(delivered).toEqual([]);
+  });
+
+  it('reports the recipient when a conversation refuses to close', async () => {
+    const { handle, delivered } = fakeMessagingSession({
+      slug: 'dana-reed',
+      leftover: 'abdxl',
+      overlayClosable: false,
+    });
+    const browser = new PlaywrightBrowser(handle, tempDir());
+    await expect(browser.closeOverlay()).resolves.toEqual({
+      closed: false,
+      complete: true,
+      remaining: 1,
+      recipients: ['Abdul Rahman'],
+      drafts: [],
+    });
+    expect(delivered).toEqual([]);
+  });
+
+  it('does nothing when no conversation is open', async () => {
+    const { handle, events } = fakeMessagingSession({ slug: 'dana-reed' });
+    const browser = new PlaywrightBrowser(handle, tempDir());
+    await expect(browser.closeOverlay()).resolves.toEqual({
+      closed: true, complete: true, remaining: 0, recipients: [], drafts: [],
+    });
+    expect(events).toEqual([]);
+  });
+});
+
+interface FakeConversation {
+  name: string;
+  minimized?: boolean;
+  draft?: string;
+  disabled?: boolean;
+}
+
+/**
+ * Models the overlay states the original single-bubble fake cannot express:
+ * several conversations across two frames, a minimized bubble, a disabled close
+ * control, an unsent draft, and a frame whose count fails.
+ */
+function fakeOverlaySession(opts: {
+  main?: FakeConversation[];
+  other?: FakeConversation[];
+  countThrows?: boolean;
+}) {
+  const events: string[] = [];
+  type Conv = { name: string; minimized: boolean; draft: string; disabled: boolean; open: boolean };
+  const conv = (c: FakeConversation): Conv => ({
+    name: c.name,
+    minimized: c.minimized ?? false,
+    draft: c.draft ?? '',
+    disabled: c.disabled ?? false,
+    open: true,
+  });
+  const main = (opts.main ?? []).map(conv);
+  const other = (opts.other ?? []).map(conv);
+
+  const collection = (list: Conv[]) => {
+    const current = () => list.filter((c) => c.open);
+    return {
+      filter: () => collection(list),
+      count: async () => {
+        if (opts.countThrows) throw new Error('frame detached');
+        return current().length;
+      },
+      nth: (i: number) => bubble(current()[i] as Conv),
+    };
+  };
+
+  const bubble = (c: Conv) => ({
+    getByRole: () => ({
+      first: () => ({
+        isVisible: async () => c.open,
+        isEnabled: async () => !c.disabled,
+        click: async () => {
+          events.push(`close:${c.name}`);
+          c.open = false;
+        },
+      }),
+    }),
+    locator: (selector: string) => {
+      if (selector === 'header') {
+        return { first: () => ({ innerText: async () => `${c.name}\nActive now` }) };
+      }
+      if (selector.includes('contenteditable') || selector.includes('textbox')) {
+        return { first: () => ({ isVisible: async () => c.draft !== '', innerText: async () => c.draft }) };
+      }
+      return { allInnerTexts: async () => [] };
+    },
+  });
+
+  const frame = (convs: Conv[]) => ({
+    locator: (selector: string) => {
+      const includeMinimized = !selector.includes(':not(');
+      return collection(includeMinimized ? convs : convs.filter((c) => !c.minimized));
+    },
+  });
+
+  const page = {
+    frames: () => [frame(main), frame(other)],
+    waitForTimeout: async () => undefined,
+    keyboard: { press: async (key: string) => { events.push(`key:${key}`); } },
+    screenshot: async () => undefined,
+    content: async () => '<html></html>',
+    url: () => 'https://www.linkedin.com/in/dana-reed/',
+  };
+
+  const handle = {
+    context: { cookies: async () => [{ name: 'li_at', value: 'x'.repeat(120) }] },
+    page,
+    close: async () => undefined,
+  } as unknown as SessionHandle;
+  return { handle, events };
+}
+
+describe('PlaywrightBrowser closeOverlay across frames', () => {
+  it('closes conversations in more than one frame', async () => {
+    const { handle, events } = fakeOverlaySession({
+      main: [{ name: 'Mason Bullock' }],
+      other: [{ name: 'Dana Reed' }],
+    });
+    const browser = new PlaywrightBrowser(handle, tempDir());
+    await expect(browser.closeOverlay()).resolves.toEqual({
+      closed: true, complete: true, remaining: 0, recipients: [], drafts: [],
+    });
+    expect(events).toEqual(['close:Mason Bullock', 'close:Dana Reed']);
+  });
+
+  it('dismisses a minimized conversation instead of reporting a false success', async () => {
+    const { handle, events } = fakeOverlaySession({
+      main: [{ name: 'Mason Bullock', minimized: true }],
+    });
+    const browser = new PlaywrightBrowser(handle, tempDir());
+    await expect(browser.closeOverlay()).resolves.toMatchObject({ closed: true, remaining: 0 });
+    expect(events).toContain('close:Mason Bullock');
+  });
+
+  it('leaves a conversation with an unsent draft open and reports it', async () => {
+    const { handle, events } = fakeOverlaySession({
+      main: [{ name: 'Mason Bullock', draft: 'I wanted to follow up about' }],
+    });
+    const browser = new PlaywrightBrowser(handle, tempDir());
+    await expect(browser.closeOverlay()).resolves.toEqual({
+      closed: false,
+      complete: true,
+      remaining: 1,
+      recipients: ['Mason Bullock'],
+      drafts: ['Mason Bullock'],
+    });
+    expect(events).not.toContain('close:Mason Bullock');
+  });
+
+  it('still closes the other bubbles when one close control is disabled', async () => {
+    const { handle, events } = fakeOverlaySession({
+      main: [{ name: 'Mason Bullock', disabled: true }, { name: 'Dana Reed' }],
+    });
+    const browser = new PlaywrightBrowser(handle, tempDir());
+    await expect(browser.closeOverlay()).resolves.toEqual({
+      closed: false,
+      complete: true,
+      remaining: 1,
+      recipients: ['Mason Bullock'],
+      drafts: [],
+    });
+    expect(events).toContain('close:Dana Reed');
+    expect(events).not.toContain('close:Mason Bullock');
+    expect(events).toContain('key:Escape');
+  });
+
+  it('never presses Escape while preserving a draft', async () => {
+    const { handle, events } = fakeOverlaySession({
+      main: [{ name: 'Mason Bullock', draft: 'half-written' }, { name: 'Dana Reed', disabled: true }],
+    });
+    const browser = new PlaywrightBrowser(handle, tempDir());
+    await expect(browser.closeOverlay()).resolves.toMatchObject({
+      closed: false,
+      drafts: ['Mason Bullock'],
+    });
+    expect(events).not.toContain('key:Escape');
+  });
+
+  it('never reports closed when a frame could not be counted', async () => {
+    const { handle } = fakeOverlaySession({ main: [{ name: 'Mason Bullock' }], countThrows: true });
+    const browser = new PlaywrightBrowser(handle, tempDir());
+    await expect(browser.closeOverlay()).resolves.toEqual({
+      closed: false, complete: false, remaining: 0, recipients: [], drafts: [],
+    });
+  });
+});
+
 describe('PlaywrightBrowser writes', () => {
   it('reports already_pending without clicking when the profile is pending', async () => {
     const { handle, clicks } = fakeSession('pending-before');
