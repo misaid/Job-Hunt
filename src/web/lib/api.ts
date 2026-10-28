@@ -85,6 +85,8 @@ export interface TakeOverState {
   /** Null when no newer MCP is waiting. */
   request: { requestedAt: string } | null;
   pending: boolean;
+  /** "Hand over" was accepted (202): this session is shutting down and neither answer can be given again. */
+  handingOver: boolean;
   error: string | null;
   handOver: () => void;
   keep: () => void;
@@ -92,34 +94,72 @@ export interface TakeOverState {
 
 const TAKEOVER_POLL_MS = 5_000;
 
+export type TakeOverAnswerState = { pending: boolean; handingOver: boolean; error: string | null };
+
+/**
+ * The banner's answer logic, free of React so it can be tested without a DOM. One answer at a
+ * time; once a hand-over is accepted both answers stay off for good (the server refuses them too).
+ */
+export class TakeOverAnswer {
+  state: TakeOverAnswerState = { pending: false, handingOver: false, error: null };
+
+  constructor(
+    private readonly post: <T>(path: string, body: unknown) => Promise<T>,
+    private readonly onChange: (state: TakeOverAnswerState) => void,
+    private readonly onKept: () => void,
+  ) {}
+
+  private set(patch: Partial<TakeOverAnswerState>): void {
+    this.state = { ...this.state, ...patch };
+    this.onChange(this.state);
+  }
+
+  clearError(): void {
+    if (this.state.error !== null) this.set({ error: null });
+  }
+
+  async answer(route: 'handover' | 'keep'): Promise<void> {
+    if (this.state.pending || this.state.handingOver) return;
+    this.set({ pending: true, error: null });
+    try {
+      await this.post<unknown>(`/api/runtime/${route}`, {});
+      if (route === 'handover') this.set({ handingOver: true });
+      else this.onKept();
+    } catch (err) {
+      // SHUTTING_DOWN: this session is already going away; keep the buttons off.
+      if (err instanceof ApiError && err.code === 'SHUTTING_DOWN') this.set({ handingOver: true });
+      this.set({ error: err instanceof Error ? err.message : String(err) });
+    } finally {
+      this.set({ pending: false });
+    }
+  }
+}
+
 /** Polls /api/runtime so the owner sees a newer MCP's request, and posts the owner's answer. */
 export function useTakeOverRequest(): TakeOverState {
   const [request, setRequest] = useState<{ requestedAt: string } | null>(null);
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [answerState, setAnswerState] = useState<TakeOverAnswerState>({ pending: false, handingOver: false, error: null });
+  const [flow] = useState(() => new TakeOverAnswer(postJson, setAnswerState, () => setRequest(null)));
 
   useEffect(() => {
     let live = true;
     const poll = (): void => {
       fetch(withToken('/api/runtime'), { credentials: 'same-origin' })
         .then((res) => (res.ok ? res.json() as Promise<{ takeOverRequest: { requestedAt: string } | null }> : null))
-        .then((body) => { if (live && body) { setRequest(body.takeOverRequest); if (body.takeOverRequest === null) setError(null); } })
+        .then((body) => { if (live && body) { setRequest(body.takeOverRequest); if (body.takeOverRequest === null) flow.clearError(); } })
         .catch(() => undefined);
     };
     poll();
     const timer = setInterval(poll, TAKEOVER_POLL_MS);
     return () => { live = false; clearInterval(timer); };
-  }, []);
+  }, [flow]);
 
-  const answer = (route: 'handover' | 'keep'): void => {
-    if (pending) return;
-    setPending(true);
-    setError(null);
-    postJson<unknown>(`/api/runtime/${route}`, {})
-      .then(() => { if (route === 'keep') setRequest(null); })
-      .catch((err) => setError(err instanceof Error ? err.message : String(err)))
-      .finally(() => setPending(false));
+  return {
+    request,
+    pending: answerState.pending,
+    handingOver: answerState.handingOver,
+    error: answerState.error,
+    handOver: () => { void flow.answer('handover'); },
+    keep: () => { void flow.answer('keep'); },
   };
-
-  return { request, pending, error, handOver: () => answer('handover'), keep: () => answer('keep') };
 }

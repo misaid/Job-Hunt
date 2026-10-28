@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import Shell from '@/components/Shell';
+import { ApiError, TakeOverAnswer } from '@/lib/api';
 
-const render = (takeOver: { requestedAt: string; pending: boolean; error: string | null } | null) => renderToStaticMarkup(
+const render = (takeOver: { requestedAt: string; pending: boolean; handingOver?: boolean; error: string | null } | null) => renderToStaticMarkup(
   <Shell
     tab="board" onTab={() => {}} needCount={0} generatedAt={null} onRefresh={() => {}} theme="system" onTheme={() => {}}
     goals={null} nextInterview={null}
@@ -34,5 +35,45 @@ describe('take-over banner', () => {
     const html = render(null);
     expect(html).not.toContain('wants to take over');
     expect(html).not.toContain('Hand over');
+  });
+});
+
+describe('after Hand over is accepted', () => {
+  it('the banner says Handing over… with both buttons disabled', () => {
+    const html = render({ requestedAt: 'x', pending: false, handingOver: true, error: null });
+    expect(html).toContain('Handing over…');
+    expect(html).not.toContain('wants to take over');
+    expect(html.match(/disabled=""/g)?.length).toBe(2);
+  });
+
+  it('a 202 keeps both answers off: neither handover nor keep posts again', async () => {
+    const posts: string[] = [];
+    const flow = new TakeOverAnswer(async (p) => { posts.push(p); return { status: 'handing_over' } as never; }, () => {}, () => {});
+    await flow.answer('handover');
+    expect(flow.state).toEqual({ pending: false, handingOver: true, error: null });
+    await flow.answer('keep');
+    await flow.answer('handover');
+    expect(posts).toEqual(['/api/runtime/handover']);
+  });
+
+  it('a SHUTTING_DOWN refusal also turns both answers off and shows why', async () => {
+    const flow = new TakeOverAnswer(async () => { throw new ApiError('this MCP is shutting down', 'SHUTTING_DOWN', 'x'); }, () => {}, () => {});
+    await flow.answer('keep');
+    expect(flow.state).toMatchObject({ pending: false, handingOver: true, error: 'this MCP is shutting down' });
+  });
+
+  it('keep clears the request and leaves the buttons usable; one answer at a time', async () => {
+    let kept = 0;
+    let release!: () => void;
+    const posts: string[] = [];
+    const flow = new TakeOverAnswer(async (p) => { posts.push(p); await new Promise<void>((r) => { release = r; }); return {} as never; }, () => {}, () => { kept += 1; });
+    const first = flow.answer('keep');
+    expect(flow.state.pending).toBe(true);
+    await flow.answer('handover');
+    release();
+    await first;
+    expect(posts).toEqual(['/api/runtime/keep']);
+    expect(kept).toBe(1);
+    expect(flow.state).toEqual({ pending: false, handingOver: false, error: null });
   });
 });

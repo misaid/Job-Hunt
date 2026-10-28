@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { runtime, resetRuntimeForTests } from '../../src/runtime/runtime.js';
-import { activate, stopDashboard } from '../../src/runtime/activate.js';
+import { activate, drainBrowser, stopDashboard } from '../../src/runtime/activate.js';
 import { buildStandbyDeps } from '../../src/deps.js';
 import { loadConfig } from '../../src/config.js';
 import { acquireInstanceLock } from '../../src/runtime/instance-lock.js';
@@ -105,5 +105,46 @@ describe('activate', () => {
     expect(runtime.mode()).toBe('active');
     expect(runtime.dashboardUrl()).toBeNull();
     err.mockRestore();
+  });
+});
+
+describe('activate and the shutdown drain', () => {
+  it('drainBrowser waits for a running dashboard send, then the browser refuses new work', async () => {
+    const deps = buildStandbyDeps(loadConfig({ LINKEDIN_MCP_DATA_DIR: dir }));
+    let ctx: { setBusy: (busy: boolean) => void } | null = null;
+    const startDashboard = vi.fn(async (o: { runtime?: { isShuttingDown?: () => boolean } }) => {
+      expect(o.runtime?.isShuttingDown?.()).toBe(false);
+      runtime.beginShutdown();
+      expect(o.runtime?.isShuttingDown?.()).toBe(true);
+      resetRuntimeForTests();
+      return { server: {} as never, port: 0, url: 'http://127.0.0.1:0/?t=x', close: async () => undefined };
+    });
+    await activate(deps, {
+      launch: async () => fakeSession(),
+      shutdown: vi.fn(),
+      startDashboard: startDashboard as never,
+      createActions: (_d, c) => { ctx = c; return {} as never; },
+    });
+    runtime.setActive({ touch() {}, setBusy() {}, setDashboardUrl() {}, release() {} } as never);
+    expect(startDashboard).toHaveBeenCalledTimes(1);
+    ctx!.setBusy(true);
+    let drained = false;
+    const draining = drainBrowser({ timeoutMs: 5_000 }).then(() => { drained = true; });
+    await new Promise((r) => setTimeout(r, 60));
+    expect(drained).toBe(false);
+    ctx!.setBusy(false);
+    await draining;
+    expect(drained).toBe(true);
+    await expect(deps.browser.isReady()).rejects.toMatchObject({ code: 'SHUTTING_DOWN' });
+  });
+
+  it('refuses to activate once shutdown began', async () => {
+    const deps = buildStandbyDeps(loadConfig({ LINKEDIN_MCP_DATA_DIR: dir }));
+    runtime.setStandby({ pid: 1234, startedAt: '', lastActivityAt: '', busy: false, dashboardUrl: null });
+    runtime.beginShutdown();
+    const launch = vi.fn(async () => fakeSession());
+    await expect(activate(deps, { launch })).rejects.toMatchObject({ code: 'SHUTTING_DOWN' });
+    expect(launch).not.toHaveBeenCalled();
+    expect(fs.existsSync(path.join(dir, 'mcp.lock'))).toBe(false);
   });
 });

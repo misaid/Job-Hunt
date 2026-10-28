@@ -5,7 +5,8 @@ import { launchSession, type SessionHandle } from '../browser/session.js';
 import type { MutableDeps } from '../deps.js';
 import { acquireInstanceLock, type InstanceLock } from './instance-lock.js';
 import { BrowserMutex } from './browser-mutex.js';
-import { runtime } from './runtime.js';
+import { runtime, shuttingDownError } from './runtime.js';
+import { drainBrowserWork, type DrainTarget } from './shutdown.js';
 import type { DashboardActions } from '../dashboard/actions.js';
 import { createDashboardActions } from '../dashboard/actions-impl.js';
 import { runClaudeCli } from '../agent/claude-draft.js';
@@ -28,6 +29,17 @@ export interface ActivateOptions {
 }
 
 let dashboard: DashboardServer | null = null;
+/** The active browser's mutex and dashboard-send count, for the shutdown drain. */
+let drainTarget: DrainTarget | null = null;
+
+/**
+ * Shutdown drain: refuse new browser work, then wait (bounded) for a running browser action or
+ * dashboard send to finish and record its outcome. A no-op on standby.
+ */
+export async function drainBrowser(opts: { timeoutMs?: number; log?: (m: string) => void } = {}): Promise<void> {
+  const target = drainTarget;
+  if (target) await drainBrowserWork(target, opts);
+}
 
 /** The production seam: the embedded dashboard gets the real send-flow actions, drafting through the claude CLI. */
 export const productionActions: NonNullable<ActivateOptions['createActions']> = (deps, { mutex, setBusy }) =>
@@ -45,6 +57,8 @@ export async function stopDashboard(): Promise<void> {
  * at registration, so the browser and session are assigned onto the same object.
  */
 export async function activate(deps: MutableDeps, opts: ActivateOptions = {}): Promise<void> {
+  // Shutdown already began (the caller still owns and releases any lock it passed in).
+  if (runtime.isShuttingDown()) throw shuttingDownError();
   let lock = opts.lock;
   if (!lock) {
     const res = acquireInstanceLock(deps.config.dataDir, deps.now);
@@ -76,6 +90,7 @@ export async function activate(deps: MutableDeps, opts: ActivateOptions = {}): P
   const raw = new PlaywrightBrowser(session, deps.config.artifactsDir, deps.now, deps.media);
   deps.browser = withBrowserMutex(raw, mutex);
   deps.session = session;
+  drainTarget = { mutex, sends: () => sends };
   runtime.setActive(lock);
   await startEmbeddedDashboard(deps, mutex, setBusy, opts);
 }
@@ -89,7 +104,7 @@ async function startEmbeddedDashboard(deps: MutableDeps, mutex: BrowserMutex, se
       now: deps.now,
       port: opts.dashboardPort,
       actions: opts.createActions?.(deps, { mutex, setBusy }),
-      runtime: opts.shutdown ? { shutdown: opts.shutdown } : undefined,
+      runtime: opts.shutdown ? { shutdown: opts.shutdown, isShuttingDown: () => runtime.isShuttingDown() } : undefined,
     });
     dashboard = server;
     runtime.setDashboardUrl(server.url);
