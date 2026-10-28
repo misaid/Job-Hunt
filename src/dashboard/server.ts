@@ -8,7 +8,7 @@ import { AppError } from '../errors.js';
 import type { DashboardActions } from './actions.js';
 import type { Config } from '../config.js';
 import { mediaAbsPath } from '../media/paths.js';
-import { clearTakeOverRequest, readLockHolder, readTakeOverRequest } from '../runtime/instance-lock.js';
+import { clearTakeOverRequest, markTakeOverHandedOver, readLockHolder, readTakeOverRequest } from '../runtime/instance-lock.js';
 import { createStateReader } from './state-reader.js';
 import { Store } from '../store/repository.js';
 import { StateFile } from '../store/state.js';
@@ -228,6 +228,8 @@ export async function startDashboardServer(opts: {
         }
         if (!handingOver) {
           handingOver = true;
+          // Leave the request in place, marked: the waiting session reads it once our lock is gone.
+          markTakeOverHandedOver(dataDir, now);
           // Answer first so the browser gets its reply, then run the same graceful shutdown as SIGTERM.
           res.once('finish', () => { void Promise.resolve().then(() => rt.shutdown()).catch((err) => console.error(`Handover shutdown failed: ${err instanceof Error ? err.message : 'unknown error'}`)); });
         }

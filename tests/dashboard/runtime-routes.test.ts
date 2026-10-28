@@ -57,6 +57,8 @@ describe('POST /api/runtime/handover and keep', () => {
     const r = await post(s, '/api/runtime/handover');
     expect(r.status).toBe(202);
     await vi.waitFor(() => expect(shutdown).toHaveBeenCalledTimes(1));
+    // The request stays, marked, for the waiting session.
+    expect(readTakeOverRequest(dir)).toMatchObject({ requesterPid: process.pid, handedOver: true });
     await post(s, '/api/runtime/handover').catch(() => undefined);
     expect(shutdown).toHaveBeenCalledTimes(1);
   });

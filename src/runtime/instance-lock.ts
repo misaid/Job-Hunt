@@ -236,6 +236,9 @@ const REQUEST_FILE = 'takeover-request.json';
 export interface TakeOverRequest {
   requestedAt: string;
   requesterPid: number;
+  /** Set by the running owner's "Hand over" click: the waiting session may activate once the lock is free. */
+  handedOver?: boolean;
+  handedOverAt?: string;
 }
 
 function requestPath(dataDir: string): string {
@@ -245,14 +248,35 @@ function requestPath(dataDir: string): string {
 /** Record that a newer MCP wants the browser. Private (0o600) and atomic, like the lock. */
 export function writeTakeOverRequest(dataDir: string, req: { requesterPid: number }, now: () => Date = () => new Date()): void {
   fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+  writeRequestFile(dataDir, { requestedAt: now().toISOString(), requesterPid: req.requesterPid });
+}
+
+function writeRequestFile(dataDir: string, body: TakeOverRequest): void {
   const file = requestPath(dataDir);
   const tmp = `${file}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`;
-  const body: TakeOverRequest = { requestedAt: now().toISOString(), requesterPid: req.requesterPid };
   try {
     fs.writeFileSync(tmp, JSON.stringify(body), { mode: 0o600 });
     fs.renameSync(tmp, file);
   } finally {
     removeIfExists(tmp);
+  }
+}
+
+/** The owner answered "Hand over": record it in the request (kept, not cleared) for the waiting session. False if no live request. */
+export function markTakeOverHandedOver(dataDir: string, now: () => Date = () => new Date()): boolean {
+  const req = readTakeOverRequest(dataDir);
+  if (!req) return false;
+  writeRequestFile(dataDir, { ...req, handedOver: true, handedOverAt: now().toISOString() });
+  return true;
+}
+
+/** Clear the request only if it belongs to `pid` (a session cleaning up its own waiting request). */
+export function clearOwnTakeOverRequest(dataDir: string, pid: number): void {
+  try {
+    const v = JSON.parse(fs.readFileSync(requestPath(dataDir), 'utf8')) as Partial<TakeOverRequest>;
+    if (v.requesterPid === pid) clearTakeOverRequest(dataDir);
+  } catch {
+    // missing or unreadable: nothing of ours to clear
   }
 }
 
@@ -275,6 +299,10 @@ export function readTakeOverRequest(dataDir: string): TakeOverRequest | null {
     if (typeof v.requesterPid === 'number' && Number.isInteger(v.requesterPid) && v.requesterPid > 1
       && typeof v.requestedAt === 'string' && processAlive(v.requesterPid)) {
       req = { requestedAt: v.requestedAt, requesterPid: v.requesterPid };
+      if (v.handedOver === true) {
+        req.handedOver = true;
+        if (typeof v.handedOverAt === 'string') req.handedOverAt = v.handedOverAt;
+      }
     }
   } catch {
     // fall through: treated as corrupt

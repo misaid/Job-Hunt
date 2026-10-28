@@ -10,6 +10,8 @@ interface State {
   holder: LockHolder | null;
   lock: InstanceLock | null;
   dashboardUrl: string | null;
+  /** The owner answered "Keep this one" to this standby's request. */
+  ownerKept?: boolean;
 }
 
 let state: State = { mode: 'active', holder: null, lock: null, dashboardUrl: null };
@@ -31,7 +33,8 @@ export const runtime = {
   standbyError(): AppError {
     const h = state.holder;
     const who = h ? `another LinkedIn outreach MCP owns the browser (${describe(h)})` : 'another LinkedIn outreach MCP owns the browser';
-    return new AppError('MCP_STANDBY', `This MCP is on standby: ${who}.`, STANDBY_REMEDY, h ? { pid: h.pid } : {});
+    const kept = state.ownerKept ? ' The owner chose to keep that session; call take_over if they change their mind.' : '';
+    return new AppError('MCP_STANDBY', `This MCP is on standby: ${who}.${kept}`, STANDBY_REMEDY, h ? { pid: h.pid } : {});
   },
   guard(toolName: string): void {
     if (state.mode === 'active') {
@@ -40,6 +43,12 @@ export const runtime = {
     }
     if (ALWAYS_ALLOWED.has(toolName)) return;
     throw runtime.standbyError();
+  },
+  ownerKept(): boolean {
+    return state.ownerKept === true;
+  },
+  noteOwnerKept(): void {
+    if (state.mode === 'standby') state = { ...state, ownerKept: true };
   },
   touch(): void {
     state.lock?.touch();

@@ -6,6 +6,7 @@ import { runtime } from '../runtime/runtime.js';
 import {
   requestTakeOver as realRequestTakeOver, readLockHolder as realReadLockHolder, writeTakeOverRequest, clearTakeOverRequest, type LockHolder,
 } from '../runtime/instance-lock.js';
+import { startStandbyWatch } from '../runtime/standby-watch.js';
 import { activate as realActivate, productionActions } from '../runtime/activate.js';
 
 export interface RuntimeToolHooks {
@@ -14,18 +15,47 @@ export interface RuntimeToolHooks {
   readHolder?: (dataDir: string) => LockHolder | null;
   /** The process's graceful shutdown, handed to the dashboard this tool starts so "Hand over" works there too. */
   shutdown?: () => void | Promise<void>;
+  /** Poll for the owner's "Hand over" while on standby (startup only; tests opt in). */
+  watchStandby?: boolean;
+  watchIntervalMs?: number;
 }
 
-export function registerRuntimeTools(server: McpServer, deps: MutableDeps, hooks: RuntimeToolHooks = {}): void {
+/** Returns stop() for the standby watch (a no-op when it was not started). */
+export function registerRuntimeTools(server: McpServer, deps: MutableDeps, hooks: RuntimeToolHooks = {}): () => void {
   const request = hooks.requestTakeOver ?? realRequestTakeOver;
   const activate = hooks.activate ?? ((d: MutableDeps) => realActivate(d, { createActions: productionActions, shutdown: hooks.shutdown }));
   const readHolder = hooks.readHolder ?? realReadLockHolder;
   let inFlight: Promise<unknown> | null = null;
+  let stopWatch: () => void = () => undefined;
+
+  // The one activation queue: take_over and the standby watch both go through `inFlight`, so only one activates.
+  const activateFromWatch = async (): Promise<void> => {
+    if (inFlight) return;
+    const run = (async () => {
+      if (runtime.mode() === 'active') return;
+      if (readHolder(deps.config.dataDir)) return;
+      await activate(deps);
+      try { clearTakeOverRequest(deps.config.dataDir); } catch { /* best effort */ }
+    })();
+    inFlight = run;
+    try { await run; } finally { inFlight = null; }
+  };
+  if (hooks.watchStandby && runtime.mode() === 'standby') {
+    stopWatch = startStandbyWatch({
+      dataDir: deps.config.dataDir,
+      isStandby: () => runtime.mode() === 'standby',
+      readHolder,
+      activate: activateFromWatch,
+      onKept: () => runtime.noteOwnerKept(),
+      intervalMs: hooks.watchIntervalMs,
+    });
+  }
 
   registerTool(server, deps, 'mcp_status', 'Report whether this MCP is active or on standby, and who holds the browser.', z.object({}), async () => ({
     mode: runtime.mode(),
     holder: runtime.holder(),
     dashboardUrl: runtime.dashboardUrl(),
+    ...(runtime.ownerKept() ? { note: 'The owner chose to keep the other session. Call take_over if they change their mind.' } : {}),
   }));
 
   registerTool(
@@ -40,6 +70,7 @@ export function registerRuntimeTools(server: McpServer, deps: MutableDeps, hooks
         // The recorded holder may be long gone: look again before asking anyone to step down.
         const holder = readHolder(deps.config.dataDir);
         if (holder) {
+          stopWatch(); // take_over now owns the request; the watch must not read its clearing as "kept"
           runtime.setStandby(holder);
           // Let the running dashboard show a banner. Best effort: the owner already agreed in their AI client.
           let wrote = false;
@@ -68,4 +99,5 @@ export function registerRuntimeTools(server: McpServer, deps: MutableDeps, hooks
       }
     },
   );
+  return () => stopWatch();
 }
