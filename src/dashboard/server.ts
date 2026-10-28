@@ -8,6 +8,7 @@ import { AppError } from '../errors.js';
 import type { DashboardActions } from './actions.js';
 import type { Config } from '../config.js';
 import { mediaAbsPath } from '../media/paths.js';
+import { clearTakeOverRequest, readLockHolder, readTakeOverRequest } from '../runtime/instance-lock.js';
 import { createStateReader } from './state-reader.js';
 import { Store } from '../store/repository.js';
 import { StateFile } from '../store/state.js';
@@ -122,6 +123,8 @@ export async function startDashboardServer(opts: {
   webDir?: string;
   /** Present only when the MCP embeds the dashboard; absent means the action routes answer 503. */
   actions?: DashboardActions;
+  /** Present only when the MCP embeds the dashboard: lets the owner hand the browser over. */
+  runtime?: { shutdown(): void | Promise<void> };
 }): Promise<DashboardServer> {
   const host = '127.0.0.1';
   const port = opts.port ?? resolveDashboardPort();
@@ -169,6 +172,7 @@ export async function startDashboardServer(opts: {
     res.end(body);
   };
 
+  let handingOver = false;
   const webDir = opts.webDir ?? path.join(REPO_ROOT, 'dist', 'web');
 
   const handle = async (req: http.IncomingMessage, res: http.ServerResponse): Promise<void> => {
@@ -196,6 +200,38 @@ export async function startDashboardServer(opts: {
 
       if (req.method !== 'GET' && req.method !== 'HEAD' && url.pathname.startsWith('/api/') && !requireSameOrigin(req)) {
         json(res, 403, { error: 'cross-origin request refused' });
+        return;
+      }
+
+      if (url.pathname === '/api/runtime') {
+        if (req.method !== 'GET') { json(res, 405, { error: 'use GET' }); return; }
+        const request = opts.runtime ? readTakeOverRequest(opts.config.dataDir) : null;
+        json(res, 200, { takeOverRequest: request ? { requestedAt: request.requestedAt } : null });
+        return;
+      }
+
+      if (url.pathname === '/api/runtime/handover' || url.pathname === '/api/runtime/keep') {
+        if (req.method !== 'POST') { json(res, 405, { error: 'use POST' }); return; }
+        const rt = opts.runtime;
+        if (!rt) { json(res, 503, { error: 'start the MCP to use this', code: 'DASHBOARD_READONLY' }); return; }
+        const dataDir = opts.config.dataDir;
+        if (url.pathname === '/api/runtime/keep') {
+          clearTakeOverRequest(dataDir);
+          json(res, 200, { takeOverRequest: null });
+          return;
+        }
+        if (!readTakeOverRequest(dataDir)) { json(res, 409, { error: 'no MCP session is asking to take over', code: 'NO_TAKEOVER_REQUEST' }); return; }
+        // The lock's busy flag covers a running dashboard send and a held browser mutex.
+        if (readLockHolder(dataDir)?.busy) {
+          json(res, 409, { error: 'a message is being sent; try again when it finishes', code: 'IN_FLIGHT' });
+          return;
+        }
+        if (!handingOver) {
+          handingOver = true;
+          // Answer first so the browser gets its reply, then run the same graceful shutdown as SIGTERM.
+          res.once('finish', () => { void Promise.resolve().then(() => rt.shutdown()).catch((err) => console.error(`Handover shutdown failed: ${err instanceof Error ? err.message : 'unknown error'}`)); });
+        }
+        json(res, 202, { status: 'handing_over' });
         return;
       }
 

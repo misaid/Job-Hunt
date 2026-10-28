@@ -230,3 +230,55 @@ export async function requestTakeOver(
     await new Promise((r) => setTimeout(r, Math.min(POLL_MS, Math.max(1, deadline - Date.now()))));
   }
 }
+
+const REQUEST_FILE = 'takeover-request.json';
+
+export interface TakeOverRequest {
+  requestedAt: string;
+  requesterPid: number;
+}
+
+function requestPath(dataDir: string): string {
+  return path.join(dataDir, REQUEST_FILE);
+}
+
+/** Record that a newer MCP wants the browser. Private (0o600) and atomic, like the lock. */
+export function writeTakeOverRequest(dataDir: string, req: { requesterPid: number }, now: () => Date = () => new Date()): void {
+  fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+  const file = requestPath(dataDir);
+  const tmp = `${file}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`;
+  const body: TakeOverRequest = { requestedAt: now().toISOString(), requesterPid: req.requesterPid };
+  try {
+    fs.writeFileSync(tmp, JSON.stringify(body), { mode: 0o600 });
+    fs.renameSync(tmp, file);
+  } finally {
+    removeIfExists(tmp);
+  }
+}
+
+export function clearTakeOverRequest(dataDir: string): void {
+  removeIfExists(requestPath(dataDir));
+}
+
+/** The pending request, or null. A corrupt request, or one from a dead requester, is deleted and ignored. */
+export function readTakeOverRequest(dataDir: string): TakeOverRequest | null {
+  const file = requestPath(dataDir);
+  let raw: string;
+  try {
+    raw = fs.readFileSync(file, 'utf8');
+  } catch {
+    return null;
+  }
+  let req: TakeOverRequest | null = null;
+  try {
+    const v = JSON.parse(raw) as Partial<TakeOverRequest>;
+    if (typeof v.requesterPid === 'number' && Number.isInteger(v.requesterPid) && v.requesterPid > 1
+      && typeof v.requestedAt === 'string' && processAlive(v.requesterPid)) {
+      req = { requestedAt: v.requestedAt, requesterPid: v.requesterPid };
+    }
+  } catch {
+    // fall through: treated as corrupt
+  }
+  if (!req) clearTakeOverRequest(dataDir);
+  return req;
+}

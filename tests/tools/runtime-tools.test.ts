@@ -1,10 +1,13 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { runtime, resetRuntimeForTests } from '../../src/runtime/runtime.js';
-import type { LockHolder } from '../../src/runtime/instance-lock.js';
+import { readTakeOverRequest, type LockHolder } from '../../src/runtime/instance-lock.js';
 import { registerRuntimeTools } from '../../src/tools/runtime.js';
 import { registerTool } from '../../src/mcp/register.js';
 import { buildStandbyDeps, type Deps } from '../../src/deps.js';
@@ -69,6 +72,30 @@ describe('take_over', () => {
     expect(activate).not.toHaveBeenCalled();
     expect(runtime.mode()).toBe('standby');
     await close();
+  });
+
+  it('timed_out says the owner may have kept the running dashboard', async () => {
+    const requestTakeOver = vi.fn(async () => 'timed_out' as const);
+    const { call, close } = await setup({ requestTakeOver, activate: vi.fn() }, dataDeps());
+    const r = await call('take_over');
+    expect(r.body.data.message).toContain('Keep this one');
+    await close();
+  });
+
+  it('writes the request before signaling and clears it afterwards', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rt-tool-'));
+    try {
+      let seen: unknown = 'unset';
+      const requestTakeOver = vi.fn(async () => { seen = readTakeOverRequest(dir); return 'timed_out' as const; });
+      const { call, close } = await setup({ requestTakeOver, activate: vi.fn() }, buildStandbyDeps(loadConfig({ LINKEDIN_MCP_DATA_DIR: dir })));
+      await call('take_over');
+      expect(seen).toMatchObject({ requesterPid: process.pid });
+      expect(readTakeOverRequest(dir)).toBeNull();
+      expect(fs.existsSync(path.join(dir, 'takeover-request.json'))).toBe(false);
+      await close();
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('taken_over calls activate once and the mode becomes active', async () => {
