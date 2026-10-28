@@ -114,3 +114,17 @@ describe('the same text to the same person from two clients', () => {
     expect(sent).toEqual(['message:dana:Hello Dana']);
   });
 });
+
+describe('look-alike brackets on every send path', () => {
+  it('prepare_message, dashboard checkDraft and dashboard review all refuse ⟨ ⟩ and ‹', async () => {
+    const person = seed('connected');
+    for (const text of ['Hi ⟨Dana⟩', 'Hi ‹Dana', 'Hi 【Dana】']) {
+      await expect(prepareMessage(deps, { personId: person.id, text })).rejects.toMatchObject({ code: 'FORBIDDEN_CHARACTERS' });
+      const actions = createDashboardActions(deps, { mutex: new BrowserMutex() });
+      expect(actions.checkDraft(person.id, text).problems.map((p) => p.code)).toContain('FORBIDDEN_CHARACTERS');
+      await expect(actions.review(person.id, text)).rejects.toMatchObject({ code: 'FORBIDDEN_CHARACTERS' });
+    }
+    expect(deps.store.listApprovals()).toEqual([]);
+    expect(sent).toEqual([]);
+  });
+});

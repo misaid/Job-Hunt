@@ -49,14 +49,37 @@ export function assertNoUnresolvedPlaceholders(text: string, kind: 'message' | '
 const FORBIDDEN_CHARACTERS = new Set(['[', ']', '<', '>', '{', '}']);
 
 /**
+ * Bracket look-alikes NFKC does not fold to ASCII. Reported as the character itself.
+ * U+2329/U+232A fold (canonically) to U+3008/U+3009, so the original is checked too.
+ */
+const LOOK_ALIKE_BRACKETS = new Set([
+  '\u3008', '\u3009', // 〈 〉 CJK angle brackets
+  '\u2329', '\u232A', // 〈 〉 angle brackets
+  '\u27E8', '\u27E9', // ⟨ ⟩ mathematical angle brackets
+  '\u2039', '\u203A', // ‹ › single angle quotation marks
+  '\u3010', '\u3011', // 【 】 black lenticular brackets
+  '\u276C', '\u276D', '\u276E', '\u276F', // ❬ ❭ ❮ ❯ ornament brackets
+]);
+
+/**
  * Distinct characters in `text` that must never be sent, in order of first
- * appearance. Text is NFKC-normalized first so fullwidth look-alikes such as
- * "［" are caught as the ASCII bracket they stand in for.
+ * appearance. Each character is NFKC-normalized so fullwidth look-alikes such as
+ * "［" are caught as the ASCII bracket they stand in for; look-alikes NFKC leaves
+ * alone (such as "〈" or "‹") are caught and reported as themselves. The whole
+ * text is also checked after NFKC, so nothing the old whole-string check caught is lost.
  */
 export function forbiddenCharactersIn(text: string): string[] {
   const found: string[] = [];
+  const add = (ch: string): void => { if (!found.includes(ch)) found.push(ch); };
+  for (const original of text) {
+    if (LOOK_ALIKE_BRACKETS.has(original)) { add(original); continue; }
+    for (const ch of original.normalize('NFKC')) {
+      if (FORBIDDEN_CHARACTERS.has(ch)) add(ch);
+      else if (LOOK_ALIKE_BRACKETS.has(ch)) add(original);
+    }
+  }
   for (const ch of text.normalize('NFKC')) {
-    if (FORBIDDEN_CHARACTERS.has(ch) && !found.includes(ch)) found.push(ch);
+    if (FORBIDDEN_CHARACTERS.has(ch)) add(ch);
   }
   return found;
 }

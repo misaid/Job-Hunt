@@ -46,4 +46,15 @@ describe('send guard', () => {
       .rejects.toMatchObject({ code: 'FORBIDDEN_CHARACTERS' });
     expect(calls).toEqual([]);
   });
+
+  it('sendMessage and sendInvite refuse look-alike brackets NFKC leaves alone', async () => {
+    for (const ch of ['\u3008', '\u2329', '\u27E8', '\u2039', '\u3010', '\u276E', '\uFF1C']) {
+      const { handle, calls } = guardedSession();
+      await expect(new PlaywrightBrowser(handle, '/tmp/lmcp-unused').sendMessage('dana', `Hi ${ch}Dana`, 'Dana Reed'))
+        .rejects.toMatchObject({ code: 'FORBIDDEN_CHARACTERS' });
+      await expect(new PlaywrightBrowser(handle, '/tmp/lmcp-unused').sendInvite('dana', `Hi ${ch}`))
+        .rejects.toMatchObject({ code: 'FORBIDDEN_CHARACTERS' });
+      expect(calls).toEqual([]);
+    }
+  });
 });
