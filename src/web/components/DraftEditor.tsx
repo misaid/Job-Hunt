@@ -8,10 +8,12 @@ export interface DraftEditorProps {
   /** Passed checks to show as green lines (the review step supplies the full list). */
   checks?: readonly string[];
   onWriteOwn: () => void;
+  /** True while a review request is in flight. */
+  readOnly?: boolean;
 }
 
 /** The draft as editable text, with the live count and one line per check. */
-export default function DraftEditor({ draft, onChange, check, checks = [], onWriteOwn }: DraftEditorProps) {
+export default function DraftEditor({ draft, onChange, check, checks = [], onWriteOwn, readOnly = false }: DraftEditorProps) {
   const ref = useRef<HTMLTextAreaElement>(null);
   const over = check !== null && check.charCount > check.limit;
   return (
@@ -21,6 +23,7 @@ export default function DraftEditor({ draft, onChange, check, checks = [], onWri
         aria-label="Message"
         value={draft}
         rows={6}
+        readOnly={readOnly}
         onChange={(event) => onChange(event.target.value)}
         className="w-full rounded-xl border border-line bg-surface p-3 text-sm text-ink"
       />

@@ -1,5 +1,5 @@
 import { ApiError } from './api.js';
-import type { DraftCheck } from '../../shared/api-contract.js';
+import type { DraftCheck, ReviewResult, SendResult } from '../../shared/api-contract.js';
 
 /** The gate for "Review and send". The server stays the authority; this is a courtesy so the button says why it is off. */
 export function canReview(check: DraftCheck | null, busy: boolean): { enabled: boolean; reason: string | null } {
@@ -35,3 +35,93 @@ export function describeActionError(err: unknown): ActionError {
 
 /** Wait this long after the last keystroke before asking the server to check the draft. */
 export const CHECK_DEBOUNCE_MS = 300;
+
+export type Post = <T>(path: string, body: unknown) => Promise<T>;
+
+export interface ReviewFlowState {
+  review: ReviewResult | null;
+  /** A /review request is in flight: the textarea must not change. */
+  reviewing: boolean;
+  sending: boolean;
+  error: ActionError | null;
+  /** An unconfirmed send or stale review: this approval can never be confirmed again. */
+  locked: boolean;
+}
+
+/**
+ * The review-and-send state machine, free of React so it can be tested without a DOM.
+ * Any edit bumps a version; a /review answer for an older version is dropped, so the
+ * dialog can never show text that differs from the textarea. A send is posted at most
+ * once per review and only from `confirm`.
+ */
+export class ReviewFlow {
+  state: ReviewFlowState = { review: null, reviewing: false, sending: false, error: null, locked: false };
+  private version = 0;
+  private inFlight = false;
+
+  constructor(
+    private readonly post: Post,
+    private readonly base: string,
+    private readonly onChange: () => void,
+    private readonly onSent: (name: string) => void,
+    private readonly onReadonly: () => void,
+  ) {}
+
+  get sending(): boolean { return this.inFlight; }
+
+  private set(patch: Partial<ReviewFlowState>): void {
+    this.state = { ...this.state, ...patch };
+    this.onChange();
+  }
+
+  /** Call on every change to the message text. */
+  edit(): void {
+    this.version += 1;
+    this.set({ review: null, error: null, locked: false });
+  }
+
+  async start(text: string): Promise<void> {
+    const version = this.version;
+    this.set({ reviewing: true, error: null });
+    try {
+      const review = await this.post<ReviewResult>(`${this.base}/review`, { text });
+      if (version !== this.version) { this.set({ reviewing: false }); return; }
+      this.set({ review, reviewing: false, error: null, locked: false });
+    } catch (err) {
+      const described = describeActionError(err);
+      if (described.kind === 'readonly') this.onReadonly();
+      this.set({ reviewing: false, ...(version === this.version ? { error: described } : {}) });
+    }
+  }
+
+  cancel(): void {
+    if (this.inFlight) return;
+    this.set({ review: null, error: null, locked: false });
+  }
+
+  async confirm(): Promise<void> {
+    const review = this.state.review;
+    if (review === null || this.inFlight || this.state.locked) return;
+    this.inFlight = true;
+    this.set({ sending: true, error: null });
+    try {
+      const result = await this.post<SendResult>(`/api/approval/${encodeURIComponent(review.approvalId)}/send`, {
+        personId: review.recipient.personId,
+        textHash: review.textHash,
+      });
+      if (result.status === 'ambiguous') {
+        this.set({ error: { kind: 'ambiguous', text: 'LinkedIn did not confirm the send. Do not retry this approval; check LinkedIn manually.' }, locked: true });
+        return;
+      }
+      this.set({ review: null });
+      this.onSent(review.recipient.name);
+    } catch (err) {
+      const described = describeActionError(err);
+      if (described.kind === 'readonly') { this.set({ review: null }); this.onReadonly(); }
+      else this.set({ error: described, locked: described.kind === 'ambiguous' || described.kind === 'stale' });
+    } finally {
+      this.inFlight = false;
+      this.set({ sending: false });
+    }
+  }
+}
