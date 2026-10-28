@@ -15,6 +15,12 @@ interface State {
 }
 
 let state: State = { mode: 'active', holder: null, lock: null, dashboardUrl: null };
+/** Set once shutdown (or a hand-over) begins; never cleared in this process. */
+let shuttingDown = false;
+
+export function shuttingDownError(): AppError {
+  return new AppError('SHUTTING_DOWN', 'This MCP is shutting down', 'Nothing new was started. Wait for the new session, then try again there.');
+}
 
 function describe(h: LockHolder): string {
   return `pid ${h.pid}, started ${h.startedAt || 'at an unknown time'}, last active ${h.lastActivityAt || 'at an unknown time'}`;
@@ -32,17 +38,29 @@ export const runtime = {
   },
   standbyError(): AppError {
     const h = state.holder;
-    const who = h ? `another LinkedIn outreach MCP owns the browser (${describe(h)})` : 'another LinkedIn outreach MCP owns the browser';
+    // pid <= 1 is the placeholder for a lock whose owner is still starting (nothing readable yet).
+    const who = h && h.pid <= 1
+      ? 'another LinkedIn outreach MCP is starting; try again in a moment'
+      : h ? `another LinkedIn outreach MCP owns the browser (${describe(h)})` : 'another LinkedIn outreach MCP owns the browser';
     const kept = state.ownerKept ? ' The owner chose to keep that session; call take_over if they change their mind.' : '';
-    return new AppError('MCP_STANDBY', `This MCP is on standby: ${who}.${kept}`, STANDBY_REMEDY, h ? { pid: h.pid } : {});
+    return new AppError('MCP_STANDBY', `This MCP is on standby: ${who}.${kept}`, STANDBY_REMEDY, h && h.pid > 1 ? { pid: h.pid } : {});
   },
   guard(toolName: string): void {
+    // While draining, only mcp_status answers: no new browser work, no new approvals, no take_over.
+    if (shuttingDown && toolName !== 'mcp_status') throw shuttingDownError();
     if (state.mode === 'active') {
       runtime.touch();
       return;
     }
     if (ALWAYS_ALLOWED.has(toolName)) return;
     throw runtime.standbyError();
+  },
+  /** Refuse new work from now on. Idempotent. */
+  beginShutdown(): void {
+    shuttingDown = true;
+  },
+  isShuttingDown(): boolean {
+    return shuttingDown;
   },
   ownerKept(): boolean {
     return state.ownerKept === true;
@@ -75,4 +93,5 @@ export const runtime = {
 
 export function resetRuntimeForTests(): void {
   state = { mode: 'active', holder: null, lock: null, dashboardUrl: null };
+  shuttingDown = false;
 }

@@ -67,9 +67,14 @@ export class BrowserMutex {
     this.closing = true;
   }
 
+  /** Nothing holds the lock and nobody is queued for it. */
+  isIdle(): boolean {
+    return this.currentLabel === null && this.queue.length === 0;
+  }
+
   /** Resolves once nothing holds the lock and nobody is queued for it. */
   whenIdle(): Promise<void> {
-    if (this.currentLabel === null && this.queue.length === 0) return Promise.resolve();
+    if (this.isIdle()) return Promise.resolve();
     return new Promise<void>((resolve) => { this.idleWaiters.push(resolve); });
   }
 

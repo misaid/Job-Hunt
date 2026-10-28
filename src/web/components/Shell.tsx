@@ -26,6 +26,8 @@ export interface TakeOverBannerState {
   requestedAt: string;
   /** A hand-over or keep request is posting; both buttons stay disabled. */
   pending: boolean;
+  /** The hand-over was accepted: this session is shutting down; both buttons stay disabled for good. */
+  handingOver?: boolean;
   error: string | null;
   onHandOver: () => void;
   onKeep: () => void;
@@ -36,12 +38,12 @@ function TakeOverBanner({ state }: { state: TakeOverBannerState }) {
   return (
     <div role="alert" data-takeover className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-coral-soft px-4 py-3 text-coral-ink">
       <div className="leading-tight">
-        <b className="text-sm">A newer MCP session wants to take over</b>
+        <b className="text-sm">{state.handingOver ? 'Handing over…' : 'A newer MCP session wants to take over'}</b>
         {state.error === null ? null : <small className="mt-0.5 block text-xs">{state.error}</small>}
       </div>
       <div className="flex gap-2">
-        <button type="button" className={`${button} bg-violet text-on-violet`} disabled={state.pending} onClick={state.onHandOver}>Hand over</button>
-        <button type="button" className={`${button} bg-surface text-ink`} disabled={state.pending} onClick={state.onKeep}>Keep this one</button>
+        <button type="button" className={`${button} bg-violet text-on-violet`} disabled={state.pending || state.handingOver === true} onClick={state.onHandOver}>Hand over</button>
+        <button type="button" className={`${button} bg-surface text-ink`} disabled={state.pending || state.handingOver === true} onClick={state.onKeep}>Keep this one</button>
       </div>
     </div>
   );

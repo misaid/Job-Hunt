@@ -96,3 +96,34 @@ describe('runtime guard', () => {
     expect(runtime.holder()).toBeNull();
   });
 });
+
+describe('runtime guard while shutting down', () => {
+  it('refuses every tool but mcp_status with SHUTTING_DOWN, active or standby', async () => {
+    runtime.beginShutdown();
+    runtime.beginShutdown();
+    expect(runtime.isShuttingDown()).toBe(true);
+    expect(() => runtime.guard('mcp_status')).not.toThrow();
+    for (const tool of ['send_message', 'prepare_message', 'take_over', 'check_replies']) {
+      expect(() => runtime.guard(tool)).toThrow(expect.objectContaining({ code: 'SHUTTING_DOWN' }));
+    }
+    runtime.setStandby(holder);
+    expect(() => runtime.guard('take_over')).toThrow(expect.objectContaining({ code: 'SHUTTING_DOWN' }));
+    const handler = vi.fn(async () => ({ x: 1 }));
+    const { call, close } = await connect((s) => registerTool(s, deps, 'send_message', 'd', z.object({}), handler));
+    const r = await call('send_message');
+    expect(handler).not.toHaveBeenCalled();
+    expect(r.body.error.code).toBe('SHUTTING_DOWN');
+    await close();
+  });
+});
+
+describe('standby error for a lock whose owner is still starting', () => {
+  it('says another MCP is starting instead of naming pid 0', () => {
+    runtime.setStandby({ pid: 0, startedAt: '', lastActivityAt: '', busy: false, dashboardUrl: null });
+    const e = runtime.standbyError();
+    expect(e.code).toBe('MCP_STANDBY');
+    expect(e.message).toContain('another LinkedIn outreach MCP is starting; try again in a moment');
+    expect(e.message).not.toContain('pid 0');
+    expect(e.message).not.toContain('unknown time');
+  });
+});

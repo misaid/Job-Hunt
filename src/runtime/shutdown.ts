@@ -1,4 +1,8 @@
 export interface ShutdownSteps {
+  /** Synchronous, first: refuse new tools, dashboard actions and browser work from here on. */
+  beginDrain?: () => void;
+  /** Wait (bounded) for a running browser action or dashboard send to finish and record its outcome. */
+  drain?: () => Promise<void>;
   stopDashboard: () => Promise<void>;
   closeSession: () => Promise<void>;
   releaseLock: () => void;
@@ -6,13 +10,26 @@ export interface ShutdownSteps {
   log?: (message: string) => void;
 }
 
-/** Idempotent: signals, stdin end and transport close can all fire; only the first one acts. */
+/**
+ * Idempotent: signals, stdin end, transport close and "Hand over" can all fire; only the first one
+ * acts, and every later call returns the same promise, so a second signal never skips the drain.
+ * Order: refuse new work, drain, stop the dashboard, close the browser, release the lock, exit.
+ */
 export function createShutdown(steps: ShutdownSteps): () => Promise<void> {
   let running: Promise<void> | null = null;
   const log = steps.log ?? ((m: string) => console.error(m));
   return () => {
     running ??= (async () => {
-      for (const [name, step] of [['dashboard', steps.stopDashboard], ['browser', steps.closeSession]] as const) {
+      try {
+        steps.beginDrain?.();
+      } catch (err) {
+        log(`Shutdown problem refusing new work: ${err instanceof Error ? err.message : 'unknown error'}`);
+      }
+      for (const [name, step] of [
+        ['running browser work', steps.drain ?? (async () => undefined)],
+        ['dashboard', steps.stopDashboard],
+        ['browser', steps.closeSession],
+      ] as const) {
         try {
           await step();
         } catch (err) {
@@ -27,4 +44,34 @@ export function createShutdown(steps: ShutdownSteps): () => Promise<void> {
     })();
     return running;
   };
+}
+
+export const DRAIN_TIMEOUT_MS = 60_000;
+
+export interface DrainTarget {
+  /** The browser mutex: closed so nothing new starts, then watched until idle. */
+  mutex: { close(): void; isIdle(): boolean };
+  /** Dashboard sends still running (including their bookkeeping after the browser call). */
+  sends: () => number;
+}
+
+/**
+ * Refuse new browser work, then wait until the mutex is idle and no dashboard send is running, so a
+ * send that is mid-click finishes and records its message_sent before the browser closes. Bounded:
+ * after `timeoutMs` it logs to stderr and returns. Returns true when idle was reached.
+ */
+export async function drainBrowserWork(target: DrainTarget, opts: { timeoutMs?: number; pollMs?: number; log?: (m: string) => void } = {}): Promise<boolean> {
+  target.mutex.close();
+  const timeoutMs = opts.timeoutMs ?? DRAIN_TIMEOUT_MS;
+  const pollMs = opts.pollMs ?? 25;
+  const log = opts.log ?? ((m: string) => console.error(m));
+  const deadline = Date.now() + timeoutMs;
+  while (!(target.mutex.isIdle() && target.sends() === 0)) {
+    if (Date.now() >= deadline) {
+      log(`Shutdown: a browser action was still running after ${Math.ceil(timeoutMs / 1000)}s; closing anyway. Check LinkedIn for a message that may have been sent and run check_replies before sending again.`);
+      return false;
+    }
+    await new Promise((resolve) => setTimeout(resolve, pollMs));
+  }
+  return true;
 }

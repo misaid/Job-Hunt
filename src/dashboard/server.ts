@@ -65,7 +65,7 @@ const CONFLICT_CODES = new Set<string>([
   'IN_FLIGHT', 'APPROVAL_USED', 'APPROVAL_CANCELED', 'APPROVAL_EXPIRED', 'REVIEW_STALE', 'BROWSER_BUSY',
   'RECIPIENT_MISMATCH', 'AMBIGUOUS_WRITE', 'NOT_CONNECTED',
 ]);
-const UNAVAILABLE_CODES = new Set<string>(['DRAFT_UNAVAILABLE', 'MCP_STANDBY', 'DASHBOARD_READONLY']);
+const UNAVAILABLE_CODES = new Set<string>(['DRAFT_UNAVAILABLE', 'MCP_STANDBY', 'DASHBOARD_READONLY', 'SHUTTING_DOWN']);
 
 /** The one place an action's AppError becomes an HTTP response. Later tasks only add codes here. */
 export function actionErrorResponse(err: unknown): { status: number; body: { error: string; code?: string; remedy?: string } } {
@@ -124,7 +124,7 @@ export async function startDashboardServer(opts: {
   /** Present only when the MCP embeds the dashboard; absent means the action routes answer 503. */
   actions?: DashboardActions;
   /** Present only when the MCP embeds the dashboard: lets the owner hand the browser over. */
-  runtime?: { shutdown(): void | Promise<void> };
+  runtime?: { shutdown(): void | Promise<void>; isShuttingDown?: () => boolean };
 }): Promise<DashboardServer> {
   const host = '127.0.0.1';
   const port = opts.port ?? resolveDashboardPort();
@@ -173,6 +173,15 @@ export async function startDashboardServer(opts: {
   };
 
   let handingOver = false;
+  /** A hand-over was accepted, or the MCP began shutting down: no new reads, reviews, sends or answers. */
+  const draining = (): boolean => handingOver || opts.runtime?.isShuttingDown?.() === true;
+  const shuttingDown = (): AppError => new AppError(
+    'SHUTTING_DOWN', 'this MCP is shutting down', 'Nothing new was started. Open the dashboard of the new session once it is running.',
+  );
+  const refuse = (res: http.ServerResponse, err: unknown): void => {
+    const { status, body } = actionErrorResponse(err);
+    json(res, status, body);
+  };
   const webDir = opts.webDir ?? path.join(REPO_ROOT, 'dist', 'web');
 
   const handle = async (req: http.IncomingMessage, res: http.ServerResponse): Promise<void> => {
@@ -215,6 +224,8 @@ export async function startDashboardServer(opts: {
         const rt = opts.runtime;
         if (!rt) { json(res, 503, { error: 'start the MCP to use this', code: 'DASHBOARD_READONLY' }); return; }
         const dataDir = opts.config.dataDir;
+        // After an accepted hand-over (or any shutdown) neither answer can change anything any more.
+        if (draining()) { refuse(res, shuttingDown()); return; }
         if (url.pathname === '/api/runtime/keep') {
           clearTakeOverRequest(dataDir);
           json(res, 200, { takeOverRequest: null });
@@ -226,13 +237,11 @@ export async function startDashboardServer(opts: {
           json(res, 409, { error: 'a message is being sent; try again when it finishes', code: 'IN_FLIGHT' });
           return;
         }
-        if (!handingOver) {
-          handingOver = true;
-          // Leave the request in place, marked: the waiting session reads it once our lock is gone.
-          markTakeOverHandedOver(dataDir, now);
-          // Answer first so the browser gets its reply, then run the same graceful shutdown as SIGTERM.
-          res.once('finish', () => { void Promise.resolve().then(() => rt.shutdown()).catch((err) => console.error(`Handover shutdown failed: ${err instanceof Error ? err.message : 'unknown error'}`)); });
-        }
+        handingOver = true;
+        // Leave the request in place, marked: the waiting session reads it once our lock is gone.
+        markTakeOverHandedOver(dataDir, now);
+        // Answer first so the browser gets its reply, then run the same graceful shutdown as SIGTERM.
+        res.once('finish', () => { void Promise.resolve().then(() => rt.shutdown()).catch((err) => console.error(`Handover shutdown failed: ${err instanceof Error ? err.message : 'unknown error'}`)); });
         json(res, 202, { status: 'handing_over' });
         return;
       }
@@ -245,6 +254,9 @@ export async function startDashboardServer(opts: {
         try {
           const body = await readJsonBody(req);
           const kind = actionRoute[2] ?? actionRoute[4];
+          // Checked after the body is read, right before the action: nothing new starts while draining.
+          // A courtesy draft-check touches no browser and no approval, so it still answers.
+          if (kind !== 'draft-check' && draining()) throw shuttingDown();
           if (kind === 'read-and-draft') {
             json(res, 200, await actions.readAndDraft(actionRoute[1] as string));
             return;

@@ -4,7 +4,7 @@ import { AppError } from './errors.js';
 import { buildStandbyDeps } from './deps.js';
 import { loadConfig } from './config.js';
 import { acquireInstanceLock, readLockHolder, type LockResult } from './runtime/instance-lock.js';
-import { activate, productionActions, stopDashboard } from './runtime/activate.js';
+import { activate, drainBrowser, productionActions, stopDashboard } from './runtime/activate.js';
 import { announceStandby, withdrawStandby } from './runtime/standby-watch.js';
 import { createShutdown } from './runtime/shutdown.js';
 import { runtime } from './runtime/runtime.js';
@@ -37,19 +37,33 @@ async function main(): Promise<void> {
   const deps = buildStandbyDeps(config);
   // Installed before the lock is taken, and the acquired lock is tracked here, so a signal mid-launch still releases it.
   let acquired: { release(): void } | null = null;
+  const log = (message: string): void => { console.error(message); };
+  const releaseAll = (): void => {
+    // Only our own waiting request is ours to clear. After a hand-over the owner leaves the waiting session's request intact.
+    withdrawStandby(config.dataDir);
+    runtime.releaseLock();
+    acquired?.release();
+  };
   const shutdown = createShutdown({
+    // Refuse new tools, dashboard actions and browser work, then let a running send finish and record itself.
+    beginDrain: () => runtime.beginShutdown(),
+    drain: () => drainBrowser({ log }),
     stopDashboard,
     closeSession: async () => { await deps.session?.close(); },
-    releaseLock: () => {
-      // Only our own waiting request is ours to clear. After a hand-over the owner leaves the waiting session's request intact.
-      withdrawStandby(config.dataDir);
-      runtime.releaseLock();
-      acquired?.release();
-    },
+    releaseLock: releaseAll,
     exit: (code) => process.exit(code),
-    log: (message) => console.error(message),
+    log,
   });
-  process.on('SIGINT', () => { void shutdown(); });
+  // A second signal joins the running drain. A third Ctrl-C is the owner insisting: exit now.
+  let interrupts = 0;
+  process.on('SIGINT', () => {
+    interrupts += 1;
+    if (interrupts >= 3) {
+      log('Third interrupt: exiting without waiting for the running browser action. Check LinkedIn for a message that may have been sent before sending again.');
+      try { releaseAll(); } finally { process.exit(130); }
+    }
+    void shutdown();
+  });
   process.on('SIGTERM', () => { void shutdown(); });
   const lockResult = await acquireWithRetry(config.dataDir);
   if (lockResult.status === 'acquired') {

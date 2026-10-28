@@ -95,7 +95,7 @@ export default function App() {
         goals={summary.data?.goals ?? null}
         nextInterview={summary.data?.nextInterview ?? null}
         takeOver={takeOver.request === null ? null : {
-          requestedAt: takeOver.request.requestedAt, pending: takeOver.pending, error: takeOver.error,
+          requestedAt: takeOver.request.requestedAt, pending: takeOver.pending, handingOver: takeOver.handingOver, error: takeOver.error,
           onHandOver: takeOver.handOver, onKeep: takeOver.keep,
         }}
       >
