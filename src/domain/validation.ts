@@ -46,8 +46,64 @@ export function assertNoUnresolvedPlaceholders(text: string, kind: 'message' | '
   );
 }
 
+const FORBIDDEN_CHARACTERS = new Set(['[', ']', '<', '>', '{', '}']);
+
+/**
+ * Bracket look-alikes NFKC does not fold to ASCII. Reported as the character itself.
+ * U+2329/U+232A fold (canonically) to U+3008/U+3009, so the original is checked too.
+ */
+const LOOK_ALIKE_BRACKETS = new Set([
+  '\u3008', '\u3009', // 〈 〉 CJK angle brackets
+  '\u2329', '\u232A', // 〈 〉 angle brackets
+  '\u27E8', '\u27E9', // ⟨ ⟩ mathematical angle brackets
+  '\u2039', '\u203A', // ‹ › single angle quotation marks
+  '\u3010', '\u3011', // 【 】 black lenticular brackets
+  '\u276C', '\u276D', '\u276E', '\u276F', // ❬ ❭ ❮ ❯ ornament brackets
+]);
+
+/**
+ * Distinct characters in `text` that must never be sent, in order of first
+ * appearance. Each character is NFKC-normalized so fullwidth look-alikes such as
+ * "［" are caught as the ASCII bracket they stand in for; look-alikes NFKC leaves
+ * alone (such as "〈" or "‹") are caught and reported as themselves. The whole
+ * text is also checked after NFKC, so nothing the old whole-string check caught is lost.
+ */
+export function forbiddenCharactersIn(text: string): string[] {
+  const found: string[] = [];
+  const add = (ch: string): void => { if (!found.includes(ch)) found.push(ch); };
+  for (const original of text) {
+    if (LOOK_ALIKE_BRACKETS.has(original)) { add(original); continue; }
+    for (const ch of original.normalize('NFKC')) {
+      if (FORBIDDEN_CHARACTERS.has(ch)) add(ch);
+      else if (LOOK_ALIKE_BRACKETS.has(ch)) add(original);
+    }
+  }
+  for (const ch of text.normalize('NFKC')) {
+    if (FORBIDDEN_CHARACTERS.has(ch)) add(ch);
+  }
+  return found;
+}
+
+export function assertNoForbiddenCharacters(text: string, kind: 'message' | 'connection note'): void {
+  const characters = forbiddenCharactersIn(text);
+  if (characters.length === 0) return;
+  throw new AppError(
+    'FORBIDDEN_CHARACTERS',
+    `the ${kind} contains characters that are never sent: ${characters.join(' ')}`,
+    `Remove ${characters.join(' ')} from the ${kind} and reword it. Nothing was sent.`,
+    { characters },
+  );
+}
+
+/** Forbidden characters first, then unresolved placeholders. */
+export function assertSendableText(text: string, kind: 'message' | 'connection note'): void {
+  assertNoForbiddenCharacters(text, kind);
+  assertNoUnresolvedPlaceholders(text, kind);
+}
+
 export function assertNoteValid(note: string | undefined, settings: Settings): void {
   if (note === undefined || note.trim().length === 0) return;
+  assertNoForbiddenCharacters(note, 'connection note');
   assertNoUnresolvedPlaceholders(note, 'connection note');
   const count = charCount(note);
   if (count > settings.noteMaxChars) {
@@ -67,29 +123,69 @@ export interface MessageValidationInput {
   priorMessages: string[];
 }
 
-export function assertMessageValid(input: MessageValidationInput): void {
+export type MessageProblemCode = 'EMPTY' | 'FORBIDDEN_CHARACTERS' | 'UNRESOLVED_PLACEHOLDER' | 'TOO_LONG' | 'DUPLICATE';
+
+export interface MessageProblem {
+  code: MessageProblemCode;
+  message: string;
+  /** The exact error assertMessageValid throws for this problem. */
+  error: AppError;
+}
+
+/**
+ * Every rule the text breaks, in the order assertMessageValid checks them.
+ * An empty message reports only itself; otherwise nothing stops at the first.
+ */
+export function messageProblems(input: MessageValidationInput): MessageProblem[] {
   const { text, settings, priorMessages } = input;
+  const problems: MessageProblem[] = [];
+  const add = (code: MessageProblemCode, message: string, error: AppError): void => {
+    problems.push({ code, message, error });
+  };
   if (normalizeMessage(text).length === 0) {
-    throw new AppError('INVALID_INPUT', 'message is empty', 'Draft a message before preparing it.');
+    add('EMPTY', 'The message is empty', new AppError('INVALID_INPUT', 'message is empty', 'Draft a message before preparing it.'));
+    return problems;
   }
-  assertNoUnresolvedPlaceholders(text, 'message');
+  const characters = forbiddenCharactersIn(text);
+  if (characters.length > 0) {
+    add('FORBIDDEN_CHARACTERS', `Remove ${characters.join(' ')} from the message`, new AppError(
+      'FORBIDDEN_CHARACTERS',
+      `the message contains characters that are never sent: ${characters.join(' ')}`,
+      `Remove ${characters.join(' ')} from the message and reword it. Nothing was sent.`,
+      { characters },
+    ));
+  }
+  const found = unresolvedPlaceholders(text);
+  if (found.length > 0) {
+    add('UNRESOLVED_PLACEHOLDER', `Fill in ${found.join(', ')} with real details`, new AppError(
+      'UNRESOLVED_PLACEHOLDER',
+      `the message still contains an unfilled placeholder: ${found.join(', ')}`,
+      `Replace ${found.length === 1 ? 'it' : 'them'} with this person's actual name, role, and company before preparing the draft. Nothing was sent.`,
+      { placeholders: found },
+    ));
+  }
   const count = charCount(text);
   if (count > settings.messageMaxChars) {
-    throw new AppError(
+    add('TOO_LONG', `Shorten the message by at least ${count - settings.messageMaxChars} characters (${count} of ${settings.messageMaxChars})`, new AppError(
       'INVALID_INPUT',
       `message is ${count} characters, the limit is ${settings.messageMaxChars}`,
       `Shorten the message by at least ${count - settings.messageMaxChars} characters.`,
       { charCount: count, limit: settings.messageMaxChars },
-    );
+    ));
   }
   const normalized = normalizeMessage(text);
-  const duplicate = priorMessages.some((prior) => normalizeMessage(prior) === normalized);
-  if (duplicate) {
-    throw new AppError(
+  if (priorMessages.some((prior) => normalizeMessage(prior) === normalized)) {
+    add('DUPLICATE', 'This is identical to a message already sent to this person', new AppError(
       'DUPLICATE_MESSAGE',
       'this message is identical to one already sent to this person',
       'Change the wording, or log the reply and continue the existing thread instead.',
       { personId: input.personId },
-    );
+    ));
   }
+  return problems;
+}
+
+export function assertMessageValid(input: MessageValidationInput): void {
+  const first = messageProblems(input)[0];
+  if (first) throw first.error;
 }

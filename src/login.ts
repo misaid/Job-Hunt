@@ -1,11 +1,13 @@
 import { loadConfig } from './config.js';
 import { launchSession, hasSessionCookie } from './browser/session.js';
 import { LINKEDIN } from './browser/linkedin.js';
+import { ensureNoMcp } from './runtime/script-guard.js';
 
 const POLL_MS = 2_000;
 
 async function main(): Promise<void> {
   const config = loadConfig();
+  ensureNoMcp(config);
   console.error(`Opening Chromium with profile ${config.profileDir}`);
   console.error('Sign in to LinkedIn in the window. This command exits automatically once the session is stored.');
   const handle = await launchSession(config.profileDir, false);

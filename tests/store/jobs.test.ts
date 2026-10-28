@@ -198,3 +198,97 @@ describe('addCampaignForJob', () => {
     expect(() => store.addCampaignForJob('job_missing')).toThrowError(/No job/);
   });
 });
+
+describe('clearing and restoring jobs', () => {
+  const appliedAt = (stage: 'applied' | 'onsite') => {
+    const job = store.addAppliedJob({ company: 'Acme', title: 'Engineer' });
+    if (stage !== 'applied') store.setJobStatus(job.id, stage);
+    return job.id;
+  };
+
+  it('records the stage a job was cleared from', () => {
+    const id = appliedAt('onsite');
+    const cleared = store.setJobStatus(id, 'skipped');
+    expect(cleared.previousStatus).toBe('onsite');
+  });
+
+  it('restores a cleared job to its previous stage', () => {
+    const id = appliedAt('onsite');
+    store.setJobStatus(id, 'skipped');
+    const restored = store.restoreJob(id);
+    expect(restored.status).toBe('onsite');
+    expect(restored.previousStatus).toBeUndefined();
+  });
+
+  it('restores to applied when no previous stage was recorded', () => {
+    const { job } = store.upsertJob(raw('5001'));
+    store.update((doc) => { doc.jobs.find((j) => j.id === job.id)!.status = 'skipped'; });
+    expect(store.restoreJob(job.id).status).toBe('applied');
+  });
+
+  it('keeps the original previous stage when an already cleared job is cleared again', () => {
+    const id = appliedAt('onsite');
+    store.setJobStatus(id, 'skipped');
+    expect(store.setJobStatus(id, 'skipped').previousStatus).toBe('onsite');
+  });
+
+  it('forgets the previous stage once the job moves out of cleared', () => {
+    const id = appliedAt('applied');
+    store.setJobStatus(id, 'skipped');
+    expect(store.setJobStatus(id, 'offer').previousStatus).toBeUndefined();
+  });
+
+  it('reports an unknown job id on restore', () => {
+    expect(() => store.restoreJob('job_missing')).toThrowError(/No job/);
+  });
+
+  it('refuses to restore a job that is not cleared', () => {
+    const id = appliedAt('onsite');
+    expect(() => store.restoreJob(id)).toThrowError(/not cleared/);
+    expect(store.getJob(id).status).toBe('onsite');
+  });
+
+  it('restores a posting skipped from new back to new', () => {
+    const { job } = store.upsertJob(raw('6001'));
+    store.setJobStatus(job.id, 'skipped');
+    expect(store.restoreJob(job.id).status).toBe('new');
+  });
+});
+
+describe('job history and interviews', () => {
+  it('records when a job entered each stage', () => {
+    const job = store.addAppliedJob({ company: 'Acme', title: 'Engineer' });
+    store.setJobStatus(job.id, 'phone_screen');
+    expect(store.getJob(job.id).history).toEqual([
+      { status: 'applied', at: '2026-10-19T12:00:00.000Z' },
+      { status: 'phone_screen', at: '2026-10-19T12:00:00.000Z' },
+    ]);
+  });
+
+  it('does not log a stage change that changes nothing', () => {
+    const job = store.addAppliedJob({ company: 'Acme', title: 'Engineer' });
+    store.setJobStatus(job.id, 'applied');
+    expect(store.getJob(job.id).history).toHaveLength(1);
+  });
+
+  it('sets and clears an interview time', () => {
+    const job = store.addAppliedJob({ company: 'Acme', title: 'Engineer' });
+    expect(store.setJobInterview(job.id, '2026-10-22T20:00:00.000Z').interviewAt).toBe('2026-10-22T20:00:00.000Z');
+    expect(store.setJobInterview(job.id, null).interviewAt).toBeUndefined();
+  });
+
+  it('rejects an interview time that is not a date', () => {
+    const job = store.addAppliedJob({ company: 'Acme', title: 'Engineer' });
+    expect(() => store.setJobInterview(job.id, 'soon')).toThrowError(/valid date/);
+  });
+
+  it('records the applied stage for jobs created through a campaign with an applied date', () => {
+    const campaign = store.createCampaign({ company: 'Acme', roleTitle: 'Engineer', jobDescription: '', appliedAt: '2026-10-19T00:00:00.000Z' });
+    const viaCreate = store.listJobs().find((j) => j.campaignId === campaign.id);
+    expect(viaCreate?.history).toEqual([{ status: 'applied', at: '2026-10-19T12:00:00.000Z' }]);
+    const second = store.createCampaign({ company: 'Globex', roleTitle: 'Dev', jobDescription: '' });
+    store.update((doc) => { doc.campaigns.find((c) => c.id === second.id)!.appliedAt = '2026-10-19T00:00:00.000Z'; });
+    const { job } = store.addJobForCampaign(second.id);
+    expect(job.history).toEqual([{ status: 'applied', at: '2026-10-19T12:00:00.000Z' }]);
+  });
+});

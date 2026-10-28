@@ -1,5 +1,5 @@
-import type { FunnelStep, RatePoint, PacingRow, ScoreHistogram, RungsPayload, CampaignRollup, RateGroup, RateTotals, GroupBy, DurationHistogram } from './analytics-contract.js';
-import type { InteractionType, ScoreBreakdown, Settings, TargetStatus, VariantStage } from '../types.js';
+import type { SendHeatmap, PipelineRow, AttentionRow, FunnelStep, RatePoint, PacingRow, ScoreHistogram, RungsPayload, CampaignRollup, RateGroup, RateTotals, GroupBy, DurationHistogram } from './analytics-contract.js';
+import type { InteractionType, ReplySentiment, ScoreBreakdown, Settings, TargetStatus, ThreadMessage, VariantStage } from '../types.js';
 
 export interface SummaryPayload {
   generatedAt: string;
@@ -24,6 +24,9 @@ export interface SummaryPayload {
   rungs: RungsPayload;
   pacing: { rows: PacingRow[] };
   scores: ScoreHistogram;
+  /** Today's progress against the daily goals in Settings (a goal of 0 means hide the ring). */
+  goals: Record<'applied' | 'invites' | 'messages', { value: number; goal: number }>;
+  nextInterview: { jobId: string; title: string; company: string; at: string } | null;
 }
 
 export interface JobPayload {
@@ -36,6 +39,12 @@ export interface JobPayload {
   postedText: string;
   postedAt: string | null;
   status: string;
+  /** The stage a cleared job came from, so the UI can say where Restore will put it. */
+  previousStatus: string | null;
+  /** ISO time of the next interview for this job, when one is set. */
+  interviewAt: string | null;
+  /** When the linked campaign says the application went in. */
+  appliedAt: string | null;
   mediaKey: string | null;
   /** The campaign linked to this posting when one exists, so the row can open it. */
   campaignId: string | null;
@@ -45,6 +54,22 @@ export interface JobPayload {
   contacted: number;
   accepted: number;
   replied: number;
+}
+
+export interface JobDetailPayload {
+  job: JobPayload;
+  /** Null when no candidate profile is saved. `partial` means no description was available to read skills from. */
+  fit: {
+    total: number;
+    partial: boolean;
+    breakdown: { title: number; skills: number; location: number };
+    matchedSkills: string[];
+    missingSkills: string[];
+  } | null;
+  description: string;
+  campaign: { id: string; company: string; targets: number } | null;
+  /** The three highest-scoring contacts in the job's campaign. */
+  topContacts: CampaignTargetPayload[];
 }
 
 export interface JobsPayload {
@@ -86,6 +111,8 @@ export interface CampaignsPayload {
 export interface CampaignTargetPayload extends PersonPayload {
   personId: string;
   targetUpdatedAt: string;
+  /** The campaign job this person's headline fits best; null unless the campaign has two or more jobs. */
+  bestJobId: string | null;
 }
 
 export interface CampaignDetailPayload {
@@ -104,6 +131,8 @@ export interface CampaignDetailPayload {
     jobUrl: string | null;
     companyUrl: string | null;
   };
+  /** Jobs at this campaign's company, linked by campaign id or by company name. */
+  jobs: JobPayload[];
   targets: CampaignTargetPayload[];
 }
 
@@ -115,6 +144,11 @@ export interface PerfPayload {
   pacing: { rows: PacingRow[] };
   timeToAccept: DurationHistogram;
   timeToReply: DurationHistogram;
+  heatmap: SendHeatmap;
+  pipeline: PipelineRow[];
+  /** Best-replying campaigns, at most five. */
+  leaderboard: CampaignRow[];
+  attention: AttentionRow[];
 }
 
 export interface VariantPayload {
@@ -157,6 +191,8 @@ export interface PersonInteractionRow {
   /** The prepared text, read back from the approval so a draft is never blank. */
   draftText: string | null;
   variant: string | null;
+  /** For a recorded reply: the sentiment it was logged with. */
+  sentiment: 'positive' | 'neutral' | 'negative' | null;
 }
 
 export interface PersonDetailPayload {
@@ -165,4 +201,12 @@ export interface PersonDetailPayload {
   notes: string | null;
   campaigns: PersonCampaignRow[];
   interactions: PersonInteractionRow[];
+  /** The whole conversation from the last time check_replies read it, or null if it never has. */
+  thread: { readAt: string; messages: { direction: 'in' | 'out'; text: string; atText?: string }[]; sentiment: 'positive' | 'neutral' | 'negative' | null } | null;
 }
+
+/** No approval: the owner reviews (which creates one) before anything can be sent. */
+export interface ReadAndDraftResult { messages: ThreadMessage[]; sentiment: ReplySentiment; draft: string; check: DraftCheck }
+export interface DraftCheck { ok: boolean; problems: { code: 'EMPTY' | 'FORBIDDEN_CHARACTERS' | 'UNRESOLVED_PLACEHOLDER' | 'TOO_LONG' | 'DUPLICATE' | 'QUIET_HOURS' | 'RATE_LIMITED'; message: string }[]; charCount: number; limit: number }
+export interface ReviewResult { approvalId: string; text: string; textHash: string; recipient: { personId: string; name: string; profileUrl: string; mediaKey: string | null }; checks: string[]; expiresAt: string }
+export type SendResult = { status: 'sent' | 'ambiguous'; interactionAt: string }

@@ -146,4 +146,41 @@ describe('getOutreachContext', () => {
     await setPersonNote(deps, { personId: person.id, note: 'met at a conference' });
     expect(deps.store.getPerson(person.id).notes).toBe('met at a conference');
   });
+
+  describe('conversation', () => {
+    const person = () => deps.store.upsertPerson(raw('dana', 'Staff Engineer at Acme', 1));
+
+    it('is null when nothing has been read or detected', async () => {
+      expect((await getOutreachContext(deps, { personId: person().id })).conversation).toBeNull();
+    });
+
+    it('carries the whole saved thread with its read time and overall sentiment', async () => {
+      const p = person();
+      deps.store.saveThread(p.id, [{ direction: 'out', text: 'Hi Dana', atText: 'Oct 18' }, { direction: 'in', text: 'Hello', atText: '1:47 PM' }]);
+      deps.store.setThreadSentiment(p.id, 'neutral');
+      const { conversation } = await getOutreachContext(deps, { personId: p.id });
+      expect(conversation).toMatchObject({
+        threadRead: true, sentiment: 'neutral', newerPreview: null,
+        messages: [{ direction: 'out', text: 'Hi Dana', atText: 'Oct 18' }, { direction: 'in', text: 'Hello', atText: '1:47 PM' }],
+      });
+      expect(conversation?.readAt).toBeTruthy();
+    });
+
+    it('adds a reply seen in the inbox list after the thread was read, as a preview', async () => {
+      const p = person();
+      deps.store.saveThread(p.id, [{ direction: 'in', text: 'Hello' }]);
+      deps.store.appendInteraction({ type: 'reply_detected', personId: p.id, text: 'Newer words', dateLabel: '3:00 PM', at: new Date(Date.now() + 60_000) });
+      const { conversation } = await getOutreachContext(deps, { personId: p.id });
+      expect(conversation?.newerPreview).toMatchObject({ text: 'Newer words', dateLabel: '3:00 PM' });
+    });
+
+    it('with only a preview, says the thread has not been read so the draft is not written from a snippet alone', async () => {
+      const p = person();
+      deps.store.appendInteraction({ type: 'reply_detected', personId: p.id, text: 'Just a snippet', dateLabel: 'Oct 20' });
+      const { conversation } = await getOutreachContext(deps, { personId: p.id });
+      expect(conversation).toMatchObject({ threadRead: false, messages: [], sentiment: null, newerPreview: { text: 'Just a snippet' } });
+      expect(conversation?.advice).toMatch(/check_replies/);
+    });
+  });
 });
+

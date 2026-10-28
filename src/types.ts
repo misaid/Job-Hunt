@@ -7,7 +7,7 @@ export type TargetStatus =
   | 'new' | 'requested' | 'connected' | 'not_reached_out' | 'messaged' | 'replied' | 'skipped' | 'unknown';
 export type InteractionType =
   | 'search' | 'invite_prepared' | 'invite_sent' | 'accept_detected'
-  | 'message_prepared' | 'message_sent' | 'reply_logged' | 'reply_cleared' | 'draft_cleared' | 'note';
+  | 'message_prepared' | 'message_sent' | 'reply_logged' | 'reply_detected' | 'reply_cleared' | 'draft_cleared' | 'note';
 export type PersonaKind = 'hiring_manager' | 'recruiter' | 'peer' | 'other';
 export type VariantStage = 'connection_note' | 'first_message' | 'follow_up';
 
@@ -38,6 +38,8 @@ export interface Person {
   discoveredAt: string;
   lastSeenAt: string;
   notes?: string;
+  /** The whole conversation as of the last time check_replies read it, so the dashboard can show it. Replaced on each read. */
+  thread?: { readAt: string; messages: ThreadMessage[]; /** The AI client's overall read of the whole conversation, set by rate_thread. Cleared by the next read. */ sentiment?: ReplySentiment };
   /** Last time refresh_people re-read this profile from LinkedIn. */
   lastVerifiedAt?: string;
   /** Set when a refresh found a different current company. */
@@ -94,6 +96,8 @@ export interface Interaction {
   sentiment?: ReplySentiment;
   /** Set on a message that was deliberately sent as a follow-up. */
   stage?: 'follow_up';
+  /** For `reply_detected`: the date or time label LinkedIn showed beside the snippet, used to tell one reply from the next. */
+  dateLabel?: string;
 }
 
 export interface ApprovalPayload {
@@ -142,6 +146,10 @@ export interface Settings {
   /** Per-campaign daily caps. 0 means unlimited (unlike the global caps). */
   maxInvitesPerCampaignPerDay: number;
   maxMessagesPerCampaignPerDay: number;
+  /** Daily targets shown as goal rings in the dashboard header. 0 hides the ring. */
+  dailyGoalApplied: number;
+  dailyGoalInvites: number;
+  dailyGoalMessages: number;
 }
 
 export interface SessionInfo {
@@ -206,6 +214,12 @@ export interface RawJob {
 export interface Job extends RawJob {
   id: string;
   status: JobStatus;
+  /** The stage a job was in when it was cleared (status `skipped`), so Restore can put it back. */
+  previousStatus?: JobStatus;
+  /** When the job entered each stage, oldest first. Jobs from before this was recorded start with their next change. */
+  history?: { status: JobStatus; at: string }[];
+  /** When the next interview for this job is, as an ISO time. */
+  interviewAt?: string;
   firstSeenAt: string;
   lastSeenAt: string;
   notes?: string;

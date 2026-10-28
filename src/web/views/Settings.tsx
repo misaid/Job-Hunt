@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Clock3, Info, Moon, MessageSquareText, ShieldCheck, Timer } from 'lucide-react';
+import { Clock3, Info, Moon, MessageSquareText, ShieldCheck, Target, Timer } from 'lucide-react';
 import { PacingBar } from '@/components/PacingBar';
 import { Card, CardContent } from '@/components/ui/card';
 import { postJson } from '../lib/api';
@@ -78,6 +78,24 @@ export default function Settings({ payload }: SettingsProps) {
                 <span className="text-muted-foreground">Max per-campaign per day (messages)</span>
                 <input type="number" min={0} className="rounded border px-2 py-1 text-sm tabular-nums" value={form.maxMessagesPerCampaignPerDay} onChange={(e) => handleInput('maxMessagesPerCampaignPerDay', Number(e.target.value || 0))} />
               </label>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="shadow-sm">
+          <CardContent className="p-3.5">
+            <h2 className="mb-2.5 flex items-center gap-2 text-sm font-semibold">
+              <Target className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+              Daily goals
+            </h2>
+            <p className="mb-2 text-xs text-muted-foreground">Targets for the rings in the header. A goal of 0 hides the ring.</p>
+            <div className="grid grid-cols-3 gap-3">
+              {([['dailyGoalApplied', 'Applications per day'], ['dailyGoalInvites', 'Invites per day goal'], ['dailyGoalMessages', 'Messages per day goal']] as const).map(([key, label]) => (
+                <label key={key} className="flex flex-col gap-1 text-xs">
+                  <span className="text-muted-foreground">{label}</span>
+                  <input type="number" min={0} step={1} className="rounded border px-2 py-1 text-sm tabular-nums" value={form[key]} onChange={(e) => handleInput(key, Number(e.target.value || 0))} />
+                </label>
+              ))}
             </div>
           </CardContent>
         </Card>

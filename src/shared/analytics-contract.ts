@@ -134,3 +134,22 @@ export interface CampaignRollup {
   topScore: number | null;
   createdAt: string;
 }
+
+export interface SendHeatmap {
+  dayparts: readonly string[];
+  /** Monday first; `counts` lines up with `dayparts`. */
+  rows: { day: string; counts: number[] }[];
+  max: number;
+}
+
+export interface PipelineRow {
+  stage: 'applied' | 'phone_screen' | 'onsite' | 'offer';
+  label: string;
+  count: number;
+}
+
+export interface AttentionRow {
+  rung: RungKey;
+  label: string;
+  count: number;
+}

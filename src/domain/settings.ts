@@ -6,12 +6,14 @@ const NUMERIC_KEYS = [
   'invitesPerDay', 'invitesPerWeek', 'messagesPerDay',
   'minDelayMs', 'maxDelayMs', 'noteMaxChars', 'messageMaxChars',
   'followUpAfterDays', 'maxInvitesPerCampaignPerDay', 'maxMessagesPerCampaignPerDay',
+  'dailyGoalApplied', 'dailyGoalInvites', 'dailyGoalMessages',
 ] as const satisfies readonly (keyof Settings)[];
 
 const MIN_ONE_KEYS: ReadonlySet<keyof Settings> = new Set(['noteMaxChars', 'messageMaxChars']);
 
 const INTEGER_KEYS: ReadonlySet<keyof Settings> = new Set([
   'followUpAfterDays', 'maxInvitesPerCampaignPerDay', 'maxMessagesPerCampaignPerDay',
+  'dailyGoalApplied', 'dailyGoalInvites', 'dailyGoalMessages',
 ]);
 
 const HOUR_KEYS = ['quietHoursStartHour', 'quietHoursEndHour'] as const satisfies readonly (keyof Settings)[];

@@ -1,0 +1,28 @@
+<!-- Synthetic fixture: the conversation overlay as it now renders inside the #interop-outlet shadow root.
+     Each message is a div (not an li) inside li.msg-s-message-list__event, and the body is a p. Text is invented. -->
+<div class="msg-convo-wrapper msg-overlay-conversation-bubble msg-overlay-conversation-bubble--default-inactive ml4">
+  <ul class="msg-s-message-list-content list-style-none">
+    <li class="msg-s-message-list__event clearfix">
+      <time class="msg-s-message-list__time-heading t-12">Today</time>
+      <div class="msg-s-event-listitem msg-s-event-listitem--other msg-s-event-listitem--last-in-group">
+        <div class="msg-s-message-group__meta"><time class="msg-s-message-group__timestamp"> 1:47 PM </time></div>
+        <div class="msg-s-event__content"><p class="msg-s-event-listitem__body t-14 t-black--light"> Hello </p></div>
+      </div>
+    </li>
+    <li class="msg-s-message-list__event clearfix">
+      <div class="msg-s-event-listitem msg-s-event-listitem--self msg-s-event-listitem--last-in-group">
+        <time class="msg-s-message-group__timestamp"> 2:10 PM </time>
+        <div class="msg-s-event__content"><p class="msg-s-event-listitem__body t-14 t-black--light"> Thanks for reaching out &amp; saying hi. </p></div>
+      </div>
+    </li>
+    <li class="msg-s-message-list__event clearfix">
+      <div class="msg-s-event-listitem msg-s-event-listitem--other msg-s-event-listitem--has-seen-receipts">
+        <time class="msg-s-message-group__timestamp"> 2:47 PM </time>
+        <div class="msg-s-event__content"><p class="msg-s-event-listitem__body t-14 t-black--light"> Why did you reach out?<br>I have a question. </p></div>
+      </div>
+    </li>
+    <li class="msg-s-message-list__event clearfix">
+      <div class="msg-s-event-listitem msg-s-event-listitem--other"><div class="msg-s-event__content"></div></div>
+    </li>
+  </ul>
+</div>

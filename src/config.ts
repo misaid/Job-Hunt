@@ -17,6 +17,9 @@ export const DEFAULT_SETTINGS: Settings = {
   followUpAfterDays: 7,
   maxInvitesPerCampaignPerDay: 0,
   maxMessagesPerCampaignPerDay: 0,
+  dailyGoalApplied: 5,
+  dailyGoalInvites: 15,
+  dailyGoalMessages: 5,
 };
 
 export const APPROVAL_TTL_MS = 15 * 60 * 1000;

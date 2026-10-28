@@ -15,9 +15,10 @@ const payload: PersonDetailPayload = {
   scoreBreakdown: { functionRelevance: 40, persona: 15, personaKind: 'peer', degreeBonus: 6, mutualBonus: 0, unknownTitlePenalty: 0, total: 61 },
   notes: 'Met at a conference in May.',
   campaigns: [{ campaignId: 'cmp_1', company: 'Acme', roleTitle: 'Staff Engineer', status: 'connected', score: 61, variant: null }],
+  thread: null,
   interactions: [
-    { id: 'int_2', type: 'accept_detected', at: '2026-10-19T00:00:00.000Z', text: null, outcome: 'ok', error: null, campaignId: 'cmp_1', approvalId: null, draftText: null, variant: null },
-    { id: 'int_1', type: 'invite_sent', at: '2026-10-18T00:00:00.000Z', text: null, outcome: 'ok', error: null, campaignId: 'cmp_1', approvalId: 'apr_1', draftText: null, variant: null },
+    { id: 'int_2', type: 'accept_detected', at: '2026-10-19T00:00:00.000Z', text: null, outcome: 'ok', error: null, campaignId: 'cmp_1', approvalId: null, draftText: null, variant: null, sentiment: null },
+    { id: 'int_1', type: 'invite_sent', at: '2026-10-18T00:00:00.000Z', text: null, outcome: 'ok', error: null, campaignId: 'cmp_1', approvalId: 'apr_1', draftText: null, variant: null, sentiment: null },
   ],
 };
 
@@ -62,21 +63,21 @@ describe('PersonDetail', () => {
         {
           id: 'int_p', type: 'message_prepared', at: '2026-10-19T09:00:00.000Z', text: null,
           outcome: 'ok', error: null, campaignId: 'cmp_1', approvalId: 'apr_2',
-          draftText: 'Hi Dana, thanks for connecting.', variant: null,
+          draftText: 'Hi Dana, thanks for connecting.', variant: null, sentiment: null,
         },
         {
           id: 'int_s', type: 'message_sent', at: '2026-10-19T09:05:00.000Z', text: 'Hi Dana, thanks for connecting.',
-          outcome: 'ok', error: null, campaignId: 'cmp_1', approvalId: 'apr_2', draftText: null, variant: null,
+          outcome: 'ok', error: null, campaignId: 'cmp_1', approvalId: 'apr_2', draftText: null, variant: null, sentiment: null,
         },
         {
           id: 'int_r', type: 'reply_logged', at: '2026-10-20T09:00:00.000Z', text: 'Happy to chat next week.',
-          outcome: 'ok', error: null, campaignId: 'cmp_1', approvalId: null, draftText: null, variant: null,
+          outcome: 'ok', error: null, campaignId: 'cmp_1', approvalId: null, draftText: null, variant: null, sentiment: null,
         },
       ],
     });
     expect(html).toContain('Message sent');
     expect(html).toContain('Hi Dana, thanks for connecting.');
-    expect(html).toContain('Happy to chat next week.');
+    expect(html).not.toContain('Happy to chat next week.');
     expect(html).toContain('1 message');
     expect(html).toContain('1 reply');
   });
@@ -85,7 +86,7 @@ describe('PersonDetail', () => {
     const drafts = Array.from({ length: 4 }, (_unused, index) => ({
       id: `int_d${index}`, type: 'message_prepared' as const, at: `2026-10-19T09:0${index}:00.000Z`, text: null,
       outcome: 'ok' as const, error: null, campaignId: 'cmp_1', approvalId: `apr_${index}`,
-      draftText: `Draft ${index}`, variant: null,
+      draftText: `Draft ${index}`, variant: null, sentiment: null,
     }));
     const html = render({ ...payload, interactions: drafts });
     expect(html).toContain('Message drafts (4)');
@@ -98,5 +99,28 @@ describe('PersonDetail', () => {
     expect(html).toContain('Not a target in any campaign yet');
     expect(html).toContain('No activity recorded');
     expect(html).not.toContain('Score breakdown');
+  });
+
+  it('shows a detected reply as unopened, with the snippet LinkedIn showed', () => {
+    const html = render({
+      ...payload,
+      interactions: [
+        ...payload.interactions,
+        { id: 'int_9', type: 'reply_detected', at: '2026-10-20T08:00:00.000Z', text: 'Happy to chat', outcome: 'ok', error: null, campaignId: 'cmp_1', approvalId: null, draftText: null, variant: null, sentiment: null },
+      ],
+    });
+    expect(html).toContain('Happy to chat');
+    expect(html).toContain('Reply (not opened)');
+  });
+
+  it('shows that a reply was logged without printing any logged text as a message', () => {
+    const html = render({
+      ...payload,
+      interactions: [
+        ...payload.interactions,
+        { id: 'int_r', type: 'reply_logged', at: '2026-10-20T09:00:00.000Z', text: 'ANY LOGGED SUMMARY', outcome: 'ok', error: null, campaignId: 'cmp_1', approvalId: null, draftText: null, variant: null, sentiment: 'neutral' },
+      ],
+    });
+    expect(html).not.toContain('ANY LOGGED SUMMARY');
   });
 });

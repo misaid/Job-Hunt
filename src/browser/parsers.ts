@@ -401,8 +401,9 @@ export function parseJobsHtml(html: string, now: Date): RawJob[] {
   return [...found.values()];
 }
 
-const THREAD_ITEM = /<li[^>]*class="([^"]*\bmsg-s-event-listitem\b[^"]*)"[^>]*>([\s\S]*?)<\/li>/gi;
-const THREAD_BODY = /<div[^>]*class="[^"]*\bmsg-s-event-listitem__body\b[^"]*"[^>]*>([\s\S]*?)<\/div>/i;
+/** The start of one message. It was an `li`; the overlay now renders it as a `div` inside the `li`, so either is read. */
+const THREAD_ITEM_START = /<(?:li|div)\b[^>]*\bclass="([^"]*\bmsg-s-event-listitem\b[^"]*)"[^>]*>/gi;
+const THREAD_BODY = /<(p|div)[^>]*class="[^"]*\bmsg-s-event-listitem__body\b[^"]*"[^>]*>([\s\S]*?)<\/\1>/i;
 const THREAD_TIME = /<time[^>]*>([\s\S]*?)<\/time>/i;
 
 function htmlFragmentToText(fragment: string): string {
@@ -425,15 +426,17 @@ function htmlFragmentToText(fragment: string): string {
  */
 export function parseThreadHtml(html: string): ThreadMessage[] {
   const messages: ThreadMessage[] = [];
-  for (const match of html.matchAll(THREAD_ITEM)) {
+  const starts = [...html.matchAll(THREAD_ITEM_START)];
+  for (const [index, match] of starts.entries()) {
     const classes = match[1] ?? '';
-    const item = match[2] ?? '';
+    const begin = (match.index ?? 0) + match[0].length;
+    const item = html.slice(begin, starts[index + 1]?.index ?? html.length);
     const direction = /\bmsg-s-event-listitem--other\b/.test(classes)
       ? 'in'
       : /\bmsg-s-event-listitem--self\b/.test(classes) ? 'out' : null;
     if (direction === null) continue;
     const body = THREAD_BODY.exec(item);
-    const text = body ? htmlFragmentToText(body[1] ?? '') : '';
+    const text = body ? htmlFragmentToText(body[2] ?? '') : '';
     if (text === '') continue;
     const time = THREAD_TIME.exec(item);
     const atText = time ? htmlFragmentToText(time[1] ?? '') : '';
@@ -486,4 +489,48 @@ function htmlFragmentToLines(fragment: string): string {
     .map((line) => line.replace(/[ \t]+/g, ' ').trim())
     .filter((line) => line !== '')
     .join('\n');
+}
+
+/** One conversation in the Messaging dock's list, read without opening it. */
+export interface InboxRow {
+  /** As LinkedIn shows it, e.g. "Yousuf J." (first name and last initial) or a comma list for a group. */
+  name: string;
+  /** The latest message with the sender prefix removed. */
+  snippet: string;
+  /** Who sent the latest message; `unknown` when the snippet has no "Name:" prefix (deleted, system, sponsored). */
+  direction: 'in' | 'out' | 'unknown';
+  /** The label LinkedIn shows: a date like "Oct 20" or a clock time for today. */
+  dateLabel: string;
+  group: boolean;
+}
+
+const INBOX_CARD = /<div[^>]*\bclass="[^"]*\bmsg-conversation-card\b(?!_)[^"]*"[^>]*>/gi;
+const INBOX_NAME = /<h3[^>]*\bmsg-conversation-card__participant-names\b[^>]*>([\s\S]*?)<\/h3>/i;
+const INBOX_TIME = /<time[^>]*>([\s\S]*?)<\/time>/i;
+const INBOX_SNIPPET = /<p[^>]*\bmsg-overlay-list-bubble__message-snippet[^>]*>([\s\S]*?)<\/p>/i;
+
+/**
+ * Parse the conversation list from the Messaging dock. Nothing here opens a thread, so reading it does
+ * not mark anything as read. A card without a name or snippet is skipped.
+ */
+export function parseInboxListHtml(html: string): InboxRow[] {
+  const starts = [...html.matchAll(INBOX_CARD)].map((match) => match.index ?? 0);
+  const rows: InboxRow[] = [];
+  starts.forEach((start, index) => {
+    const chunk = html.slice(start, starts[index + 1] ?? html.length);
+    const name = htmlFragmentToText(INBOX_NAME.exec(chunk)?.[1] ?? '');
+    const raw = htmlFragmentToText(INBOX_SNIPPET.exec(chunk)?.[1] ?? '');
+    if (name === '' || raw === '') return;
+    const dateLabel = htmlFragmentToText(INBOX_TIME.exec(chunk)?.[1] ?? '');
+    // LinkedIn marks a group's avatar with a multiple-participants class and lists names with commas; either is enough.
+    const group = /\bmsg-facepile-grid__img--multiple-participants\b/.test(chunk) || name.includes(',');
+    const prefixed = /^([^:]{1,60}):\s+([\s\S]+)$/.exec(raw);
+    if (prefixed === null) {
+      rows.push({ name, snippet: raw, direction: 'unknown', dateLabel, group });
+      return;
+    }
+    const direction = prefixed[1]?.trim().toLowerCase() === 'you' ? 'out' : 'in';
+    rows.push({ name, snippet: (prefixed[2] ?? '').trim(), direction, dateLabel, group });
+  });
+  return rows;
 }
