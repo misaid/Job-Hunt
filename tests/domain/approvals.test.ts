@@ -4,7 +4,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { StateFile } from '../../src/store/state.js';
 import { Store } from '../../src/store/repository.js';
-import { APPROVAL_TTL_MS, consumeApproval, prepareApproval } from '../../src/domain/approvals.js';
+import { APPROVAL_TTL_MS, consumeApproval, prepareApproval, releaseMessageClaim } from '../../src/domain/approvals.js';
 
 let dir: string;
 let store: Store;
@@ -48,6 +48,34 @@ describe('approvals', () => {
     } catch (err) {
       expect((err as { code?: string }).code).toBe('APPROVAL_EXPIRED');
     }
+  });
+
+  it('refuses a canceled approval with APPROVAL_CANCELED and leaves it unused', () => {
+    const approval = prepareApproval(store, { kind: 'invite', payload, preview: 'p' }, clock);
+    store.cancelApproval(approval.id);
+    expect(() => consumeApproval(store, approval.id, clock)).toThrow(expect.objectContaining({ code: 'APPROVAL_CANCELED' }));
+    expect(store.getApproval(approval.id).usedAt).toBeUndefined();
+  });
+
+  it('refuses a message whose text matches one already sent to that person, leaving it unused', () => {
+    store.appendInteraction({ type: 'message_sent', personId: 'per_1', text: 'Hello  Dana' });
+    const approval = prepareApproval(store, { kind: 'message', payload: { personId: 'per_1', profileSlug: 'dana-reed', text: 'Hello Dana' }, preview: 'p' }, clock);
+    expect(() => consumeApproval(store, approval.id, clock)).toThrow(expect.objectContaining({ code: 'DUPLICATE_MESSAGE' }));
+    expect(store.getApproval(approval.id).usedAt).toBeUndefined();
+  });
+
+  it('counts a consumed message still in flight as claimed until it is released', () => {
+    const msg = (text: string) => prepareApproval(store, { kind: 'message', payload: { personId: 'per_1', profileSlug: 'dana-reed', text }, preview: 'p' }, clock);
+    const a = msg('Hello Dana');
+    const b = msg('Hello Dana');
+    const other = msg('Hello Dana');
+    consumeApproval(store, a.id, clock);
+    expect(() => consumeApproval(store, b.id, clock)).toThrow(expect.objectContaining({ code: 'DUPLICATE_MESSAGE' }));
+    expect(store.getApproval(b.id).usedAt).toBeUndefined();
+    releaseMessageClaim(a.id);
+    // Released without a recorded send (known not sent): the text is free again.
+    expect(consumeApproval(store, other.id, clock).usedAt).toBeTruthy();
+    releaseMessageClaim(other.id);
   });
 
   it('refuses an unknown approval with NOT_FOUND', () => {

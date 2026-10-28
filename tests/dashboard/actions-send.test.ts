@@ -265,6 +265,43 @@ describe('send', () => {
 });
 
 describe('review ordering', () => {
+  it('a send that starts while review is preparing makes review back off without canceling it', async () => {
+    const a = make();
+    const first = await a.review(personId, 'First version');
+    let release!: () => void;
+    next = () => new Promise((resolve) => { release = () => resolve({ status: 'sent' }); });
+    const reviewing = a.review(personId, 'Second version');
+    const sending = a.send({ approvalId: first.approvalId, personId, textHash: first.textHash });
+    await expect(reviewing).rejects.toMatchObject({ code: 'IN_FLIGHT' });
+    expect(deps.store.getApproval(first.approvalId).canceledAt).toBeUndefined();
+    // The approval review had just created is canceled, never left pending and untracked.
+    const orphan = deps.store.listApprovals().find((x) => x.payload.text === 'Second version');
+    expect(orphan?.canceledAt).toBeTruthy();
+    await new Promise((res) => setTimeout(res, 10));
+    release();
+    await expect(sending).resolves.toMatchObject({ status: 'sent' });
+    expect(calls).toEqual([{ slug: 'dana', text: 'First version', name: 'Dana Reed' }]);
+  });
+
+  it('an earlier approval used elsewhere mid-review is skipped and the new one stays tracked', async () => {
+    const a = make();
+    const first = await a.review(personId, 'First version');
+    const realCancel = deps.store.cancelApproval.bind(deps.store);
+    let once = true;
+    deps.store.cancelApproval = (id: string) => {
+      if (once && id === first.approvalId) {
+        once = false;
+        deps.store.update((doc) => { const x = doc.approvals.find((y) => y.id === id); if (x) x.usedAt = clock.toISOString(); });
+        return realCancel(id); // throws APPROVAL_USED, as another process would cause
+      }
+      return realCancel(id);
+    };
+    const second = await a.review(personId, 'Second version');
+    expect(deps.store.getApproval(second.approvalId).canceledAt).toBeUndefined();
+    await a.review(personId, 'Third version');
+    expect(deps.store.getApproval(second.approvalId).canceledAt).toBeTruthy();
+  });
+
   it('a failed prepare never cancels the earlier dashboard approval', async () => {
     const a = make();
     const good = await a.review(personId, 'Good text');
@@ -313,6 +350,18 @@ describe('POST /api/approval/:id/send', () => {
     expect(json.code).toBe('AMBIGUOUS_WRITE');
     expect(json.remedy).toContain('Do not retry this approval.');
     expect(calls).toHaveLength(1);
+  });
+
+  it('maps NOT_CONNECTED from a send to 409 with its remedy', async () => {
+    await start();
+    const r = await make().review(personId, 'Hello Dana');
+    deps.store.setPersonRelationship(personId, 'none', 2);
+    const res = await post(`/api/approval/${r.approvalId}/send`, { personId, textHash: r.textHash });
+    expect(res.status).toBe(409);
+    const json = await res.json();
+    expect(json.code).toBe('NOT_CONNECTED');
+    expect(json.remedy).toContain('Nothing was sent');
+    expect(calls).toEqual([]);
   });
 
   it('a correct send over the route returns sent', async () => {

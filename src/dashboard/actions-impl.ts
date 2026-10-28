@@ -70,14 +70,27 @@ export function createDashboardActions(
     const campaignId = campaignOf.get(personId)
       ?? deps.store.listInteractions({ personId }).filter((i) => i.campaignId).at(-1)?.campaignId;
     const prepared = await prepareMessage(deps, { personId, ...(campaignId ? { campaignId } : {}), text });
+    // A send may have started while prepareMessage ran: back off, and withdraw the approval just made.
+    if ([...sending.values()].includes(personId)) {
+      deps.store.cancelApproval(prepared.approvalId);
+      throw new AppError('IN_FLIGHT', `a send to ${person.name} is running`, 'Wait for it to finish. Nothing new was prepared.');
+    }
+    // Track the new approval first, so a failure below never leaves it pending and untracked.
+    own(personId, prepared.approvalId);
     // Only now that the new approval exists: a failed prepare must never cancel a good earlier one.
     const now = deps.now().getTime();
     for (const id of cancelable) {
       const a = deps.store.getApproval(id);
-      if (!a.usedAt && !a.canceledAt && new Date(a.expiresAt).getTime() > now) deps.store.cancelApproval(id);
+      if (!a.usedAt && !a.canceledAt && new Date(a.expiresAt).getTime() > now) {
+        try {
+          deps.store.cancelApproval(id);
+        } catch (err) {
+          // Used elsewhere since we looked (another process): nothing left to cancel.
+          if (!(err instanceof AppError && err.code === 'APPROVAL_USED')) throw err;
+        }
+      }
+      owned.get(personId)?.delete(id);
     }
-    owned.delete(personId);
-    own(personId, prepared.approvalId);
     const stored = deps.store.getApproval(prepared.approvalId);
     const storedText = stored.payload.text ?? text;
     const media = deps.store.getMedia('person', personMediaKey(person.profileSlug)) !== undefined;
