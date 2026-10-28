@@ -1,6 +1,6 @@
 # Dashboard ↔ agent link: read, draft, edit and send from the dashboard
 
-Status: draft for approval. Date: 2026-10-27. Branch: `feat/dashboard-redesign-v2`.
+Status: implemented on this branch (2026-10-27), pending the owner's live check. Date: 2026-10-27. Branch: `feat/dashboard-redesign-v2`.
 
 ## Intent and why
 
