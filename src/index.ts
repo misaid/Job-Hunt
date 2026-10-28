@@ -1,7 +1,12 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { AppError } from './errors.js';
-import { buildDeps, closeDeps } from './deps.js';
+import { buildStandbyDeps } from './deps.js';
+import { loadConfig } from './config.js';
+import { acquireInstanceLock, readLockHolder, type LockResult } from './runtime/instance-lock.js';
+import { activate } from './runtime/activate.js';
+import { runtime } from './runtime/runtime.js';
+import { registerRuntimeTools } from './tools/runtime.js';
 import { registerCampaignTools } from './tools/campaigns.js';
 import { registerDiscoveryTools } from './tools/discovery.js';
 import { registerActionTools } from './tools/actions.js';
@@ -13,8 +18,29 @@ import { registerExtras } from './mcp/extras.js';
 import { registerMediaTools } from './tools/media.js';
 import { registerHealthTools } from './tools/health.js';
 
+const START_RETRIES = 5;
+const START_RETRY_MS = 500;
+
+async function acquireWithRetry(dataDir: string): Promise<LockResult> {
+  let result = acquireInstanceLock(dataDir);
+  for (let i = 0; i < START_RETRIES && result.status === 'starting'; i++) {
+    await new Promise((resolve) => setTimeout(resolve, START_RETRY_MS));
+    result = acquireInstanceLock(dataDir);
+  }
+  return result;
+}
+
 async function main(): Promise<void> {
-  const deps = await buildDeps();
+  const config = loadConfig();
+  const deps = buildStandbyDeps(config);
+  const lockResult = await acquireWithRetry(config.dataDir);
+  if (lockResult.status === 'acquired') {
+    await activate(deps, { lock: lockResult.lock });
+  } else {
+    // 'held', or still 'starting' after the retries: stay in standby with whatever holder is readable.
+    const holder = lockResult.status === 'held' ? lockResult.holder : readLockHolder(config.dataDir);
+    runtime.setStandby(holder ?? { pid: 0, startedAt: '', lastActivityAt: '', busy: false, dashboardUrl: null });
+  }
   const server = new McpServer({ name: 'linkedin-outreach', version: '0.1.0' });
   registerCampaignTools(server, deps);
   registerDiscoveryTools(server, deps);
@@ -26,14 +52,16 @@ async function main(): Promise<void> {
   registerExtras(server, deps);
   registerMediaTools(server, deps);
   registerHealthTools(server, deps);
+  registerRuntimeTools(server, deps);
   const transport = new StdioServerTransport();
   await server.connect(transport);
   const shutdown = async () => {
     try {
-      await closeDeps(deps);
+      await deps.session?.close();
     } catch (err) {
       console.error(`Shutdown problem: ${safeMessage(err)}`);
     } finally {
+      runtime.releaseLock();
       process.exit(0);
     }
   };
