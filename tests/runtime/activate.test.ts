@@ -75,6 +75,21 @@ describe('activate', () => {
     await expect(fetch(url!)).rejects.toThrow();
   });
 
+  it('passes a setBusy that marks the lock busy and is not cleared by the mutex releasing', async () => {
+    const deps = buildStandbyDeps(loadConfig({ LINKEDIN_MCP_DATA_DIR: dir }));
+    const createActions = vi.fn(() => ({}) as never);
+    await activate(deps, { launch: async () => fakeSession(), createActions, dashboardPort: 0 });
+    const ctx = (createActions.mock.calls[0] as unknown as [unknown, { mutex: { run: (l: string, f: () => Promise<void>) => Promise<void> }; setBusy: (b: boolean) => void }])[1];
+    const lockBusy = () => JSON.parse(fs.readFileSync(path.join(dir, 'mcp.lock'), 'utf8')).busy;
+    expect(lockBusy()).toBe(false);
+    ctx.setBusy(true);
+    expect(lockBusy()).toBe(true);
+    await ctx.mutex.run('readThread', async () => { expect(lockBusy()).toBe(true); });
+    expect(lockBusy()).toBe(true);
+    ctx.setBusy(false);
+    expect(lockBusy()).toBe(false);
+  });
+
   it('without createActions the embedded dashboard is read-only', async () => {
     const deps = buildStandbyDeps(loadConfig({ LINKEDIN_MCP_DATA_DIR: dir }));
     await activate(deps, { launch: async () => fakeSession(), dashboardPort: 0 });

@@ -4,26 +4,24 @@ import { AppError, type ErrorCode } from '../errors.js';
 import type { BrowserMutex } from '../runtime/browser-mutex.js';
 import { draftReply, runClaudeCli, type ClaudeRunner } from '../agent/claude-draft.js';
 import { checkReplies, getOutreachContext } from '../tools/discovery.js';
-import { prepareMessage } from '../tools/actions.js';
+import { prepareMessage, sendMessage } from '../tools/actions.js';
 import { personMediaKey } from '../media/paths.js';
-import type { ThreadMessage } from '../types.js';
+import type { Approval, ThreadMessage } from '../types.js';
 import { charCount, messageProblems } from '../domain/validation.js';
 import { assertPacing, assertQuietHours } from '../domain/pacing.js';
-import type { DashboardActions, DraftCheck, ReadAndDraftResult, ReviewResult } from './actions.js';
+import type { DashboardActions, DraftCheck, ReadAndDraftResult, ReviewResult, SendResult } from './actions.js';
 
 /** sha256 hex of the NFC-normalized text. */
 export const textHash = (text: string): string =>
   createHash('sha256').update(text.normalize('NFC'), 'utf8').digest('hex');
 
-const NOT_YET = (): never => {
-  throw new AppError('INVALID_INPUT', 'not available yet', 'This action is not implemented yet.');
-};
-
 export function createDashboardActions(
   deps: Deps,
-  opts: { runClaude?: ClaudeRunner; mutex: BrowserMutex },
+  opts: { runClaude?: ClaudeRunner; mutex: BrowserMutex; setBusy?: (busy: boolean) => void },
 ): DashboardActions {
   const inFlight = new Set<string>();
+  /** Approval ids with a send running, and the person each one is for. */
+  const sending = new Map<string, string>();
   /** Approvals this dashboard created, per person. Never includes an AI client's. */
   const owned = new Map<string, Set<string>>();
   const campaignOf = new Map<string, string>();
@@ -63,17 +61,22 @@ export function createDashboardActions(
     if (textProblem) throw textProblem.error;
     assertQuietHours(settings, deps.now());
     assertPacing('message', deps.store, settings, deps.now());
+    // Never cancel an approval whose send is running: that text is already on its way.
+    if ([...sending.values()].includes(personId)) {
+      throw new AppError('IN_FLIGHT', `a send to ${person.name} is running`, 'Wait for it to finish. Nothing new was prepared.');
+    }
     const check = checkDraft(personId, text);
     const cancelable = [...(owned.get(personId) ?? [])];
+    const campaignId = campaignOf.get(personId)
+      ?? deps.store.listInteractions({ personId }).filter((i) => i.campaignId).at(-1)?.campaignId;
+    const prepared = await prepareMessage(deps, { personId, ...(campaignId ? { campaignId } : {}), text });
+    // Only now that the new approval exists: a failed prepare must never cancel a good earlier one.
     const now = deps.now().getTime();
     for (const id of cancelable) {
       const a = deps.store.getApproval(id);
       if (!a.usedAt && !a.canceledAt && new Date(a.expiresAt).getTime() > now) deps.store.cancelApproval(id);
     }
     owned.delete(personId);
-    const campaignId = campaignOf.get(personId)
-      ?? deps.store.listInteractions({ personId }).filter((i) => i.campaignId).at(-1)?.campaignId;
-    const prepared = await prepareMessage(deps, { personId, ...(campaignId ? { campaignId } : {}), text });
     own(personId, prepared.approvalId);
     const stored = deps.store.getApproval(prepared.approvalId);
     const storedText = stored.payload.text ?? text;
@@ -148,11 +151,62 @@ export function createDashboardActions(
     }
   }
 
+  /**
+   * Refuses unless this approval is a message to exactly `personId` with exactly the reviewed text.
+   * Run before anything else, and again by sendMessage on the snapshot it actually sends.
+   */
+  function assertSendable(approval: Approval, input: { personId: string; textHash: string }): void {
+    if (approval.kind !== 'message' || typeof approval.payload.text !== 'string') {
+      throw new AppError('INVALID_INPUT', 'this approval is not a message', 'Review the message again in the dashboard. Nothing was sent.');
+    }
+    const remedy = 'Review the message again in the dashboard. Nothing was sent.';
+    if (approval.payload.personId !== input.personId) {
+      throw new AppError('RECIPIENT_MISMATCH', 'this approval is for a different person than the one on screen', remedy);
+    }
+    const person = deps.store.getPerson(approval.payload.personId);
+    if (approval.payload.profileSlug !== person.profileSlug) {
+      throw new AppError('RECIPIENT_MISMATCH', `this approval no longer points at ${person.name}'s profile`, remedy);
+    }
+    if (textHash(approval.payload.text) !== input.textHash) {
+      throw new AppError('REVIEW_STALE', 'the approved text is not the text you reviewed', remedy);
+    }
+  }
+
+  async function send(input: { approvalId: string; personId: string; textHash: string }): Promise<SendResult> {
+    const approval = deps.store.getApproval(input.approvalId);
+    assertSendable(approval, input);
+    if (sending.has(approval.id)) {
+      throw new AppError('IN_FLIGHT', 'this message is already being sent', 'Wait for it to finish. Do not send it again.');
+    }
+    sending.set(approval.id, approval.payload.personId);
+    try {
+      opts.setBusy?.(true);
+      try {
+        await opts.mutex.run('sendMessage', () => sendMessage(deps, { approvalId: approval.id }, {
+          verify: (snapshot) => assertSendable(snapshot, input),
+        }));
+      } finally {
+        opts.setBusy?.(false);
+        // Sent, ambiguous or refused after consuming: this approval can never be sent again.
+        const used = deps.store.listApprovals().find((a) => a.id === approval.id)?.usedAt;
+        if (used) owned.get(approval.payload.personId)?.delete(approval.id);
+      }
+      const sent = deps.store.listInteractions({ personId: approval.payload.personId, type: 'message_sent' })
+        .find((i) => i.approvalId === approval.id && i.outcome === 'ok');
+      if (!sent) {
+        throw new AppError('AMBIGUOUS_WRITE', 'the message could not be confirmed', 'Check the LinkedIn thread manually. Do not retry this approval.', { personId: approval.payload.personId });
+      }
+      return { status: 'sent', interactionAt: sent.at };
+    } finally {
+      sending.delete(approval.id);
+    }
+  }
+
   return {
     readAndDraft,
     checkDraft,
     review,
-    send: async () => NOT_YET(),
+    send,
   };
 }
 

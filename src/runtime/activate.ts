@@ -18,7 +18,7 @@ export interface ActivateOptions {
   /** Injectable so tests never launch a real browser. */
   launch?: (profileDir: string, headless: boolean) => Promise<SessionHandle>;
   /** Builds the dashboard's send-flow actions. Absent means the embedded dashboard stays read-only. */
-  createActions?: (deps: MutableDeps, ctx: { mutex: BrowserMutex }) => DashboardActions;
+  createActions?: (deps: MutableDeps, ctx: { mutex: BrowserMutex; setBusy: (busy: boolean) => void }) => DashboardActions;
   /** Preferred dashboard port; defaults to LINKEDIN_MCP_DASHBOARD_PORT or 8787. */
   dashboardPort?: number;
   /** Injectable so tests can force a dashboard failure. */
@@ -28,8 +28,8 @@ export interface ActivateOptions {
 let dashboard: DashboardServer | null = null;
 
 /** The production seam: the embedded dashboard gets the real send-flow actions, drafting through the claude CLI. */
-export const productionActions: NonNullable<ActivateOptions['createActions']> = (deps, { mutex }) =>
-  createDashboardActions(deps, { runClaude: runClaudeCli, mutex });
+export const productionActions: NonNullable<ActivateOptions['createActions']> = (deps, { mutex, setBusy }) =>
+  createDashboardActions(deps, { runClaude: runClaudeCli, mutex, setBusy });
 
 /** Stop the embedded dashboard if one is running. Idempotent. */
 export async function stopDashboard(): Promise<void> {
@@ -64,15 +64,21 @@ export async function activate(deps: MutableDeps, opts: ActivateOptions = {}): P
     lock.release();
     throw err;
   }
-  const mutex = new BrowserMutex({ onBusyChange: (busy) => runtime.setBusy(busy) });
+  // The lock is busy while the browser mutex is held or a dashboard send is running (which also
+  // covers its wait for the mutex). Neither source may clear the other's busy.
+  let mutexBusy = false;
+  let sends = 0;
+  const syncBusy = (): void => runtime.setBusy(mutexBusy || sends > 0);
+  const mutex = new BrowserMutex({ onBusyChange: (busy) => { mutexBusy = busy; syncBusy(); } });
+  const setBusy = (busy: boolean): void => { sends = Math.max(0, sends + (busy ? 1 : -1)); syncBusy(); };
   const raw = new PlaywrightBrowser(session, deps.config.artifactsDir, deps.now, deps.media);
   deps.browser = withBrowserMutex(raw, mutex);
   deps.session = session;
   runtime.setActive(lock);
-  await startEmbeddedDashboard(deps, mutex, opts);
+  await startEmbeddedDashboard(deps, mutex, setBusy, opts);
 }
 
-async function startEmbeddedDashboard(deps: MutableDeps, mutex: BrowserMutex, opts: ActivateOptions): Promise<void> {
+async function startEmbeddedDashboard(deps: MutableDeps, mutex: BrowserMutex, setBusy: (busy: boolean) => void, opts: ActivateOptions): Promise<void> {
   try {
     await stopDashboard();
     const server = await (opts.startDashboard ?? startDashboardServerNear)({
@@ -80,7 +86,7 @@ async function startEmbeddedDashboard(deps: MutableDeps, mutex: BrowserMutex, op
       token: loadOrCreateDashboardToken(deps.config.dataDir),
       now: deps.now,
       port: opts.dashboardPort,
-      actions: opts.createActions?.(deps, { mutex }),
+      actions: opts.createActions?.(deps, { mutex, setBusy }),
     });
     dashboard = server;
     runtime.setDashboardUrl(server.url);
