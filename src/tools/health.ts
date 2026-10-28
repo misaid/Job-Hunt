@@ -8,6 +8,16 @@ export async function isReady(deps: Deps) {
   return info;
 }
 
+export async function closeOverlay(deps: Deps) {
+  return deps.browser.closeOverlay();
+}
+
 export function registerHealthTools(server: McpServer, deps: Deps): void {
   registerTool(server, deps, 'is_ready', 'Check server readiness.', z.object({}), isReady);
+  registerTool(
+    server, deps, 'close_overlay',
+    'Dismiss any LinkedIn messaging conversation left open in the browser. Sends nothing; a conversation holding an unsent draft is left open and reported.',
+    z.object({}),
+    closeOverlay,
+  );
 }

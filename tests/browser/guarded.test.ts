@@ -6,7 +6,7 @@ import type { Browser } from '../../src/browser/adapter.js';
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 function fakeBrowser(log: string[]): Browser {
-  const names = ['info', 'ensure', 'searchPeople', 'resolveCompanyId', 'getProfile', 'checkRelationship', 'searchJobs', 'sendInvite', 'sendMessage', 'readThread', 'readInboxList', 'getJobDescription', 'isReady'];
+  const names = ['info', 'ensure', 'searchPeople', 'resolveCompanyId', 'getProfile', 'checkRelationship', 'searchJobs', 'sendInvite', 'sendMessage', 'readThread', 'readInboxList', 'closeOverlay', 'getJobDescription', 'isReady'];
   const o: Record<string, unknown> = {};
   for (const n of names) o[n] = async () => { log.push(`${n}:start`); await sleep(10); log.push(`${n}:end`); return undefined; };
   return o as unknown as Browser;

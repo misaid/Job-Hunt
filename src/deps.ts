@@ -21,7 +21,7 @@ export type MutableDeps = Deps & { session?: SessionHandle };
 
 const BROWSER_METHODS = [
   'info', 'ensure', 'searchPeople', 'resolveCompanyId', 'getProfile', 'checkRelationship',
-  'searchJobs', 'sendInvite', 'sendMessage', 'readThread', 'readInboxList', 'getJobDescription', 'isReady',
+  'searchJobs', 'sendInvite', 'sendMessage', 'readThread', 'readInboxList', 'closeOverlay', 'getJobDescription', 'isReady',
 ] as const satisfies readonly (keyof Browser)[];
 
 /** A browser whose every method rejects with MCP_STANDBY, so a leaked call can never reach LinkedIn. */

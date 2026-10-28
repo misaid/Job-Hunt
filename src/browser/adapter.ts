@@ -60,6 +60,13 @@ export interface Browser {
    * thread, so nothing is marked as read. Returns every row; the caller decides which ones matter.
    */
   readInboxList(): Promise<InboxRow[]>;
+  /**
+   * Dismiss every visible messaging conversation, minimized ones included, so a
+   * leftover overlay cannot block the next send. Never navigates and never
+   * types. A conversation whose composer holds text is left open and reported
+   * in `drafts` rather than discarded.
+   */
+  closeOverlay(): Promise<OverlayState>;
   /** Read a job posting's description text. */
   getJobDescription(url: string): Promise<{ description: string }>;
   isReady(): Promise<{ ready: boolean; info?: SessionInfo }>;
@@ -95,6 +102,19 @@ function namesRecipient(candidates: string[], recipientName: string): boolean {
 
 interface ConversationScope {
   bubble: Locator;
+}
+
+export interface OverlayState {
+  /** True when no conversation remains and every frame could be inspected. */
+  closed: boolean;
+  /** False when a frame could not be counted, so `closed` cannot be trusted. */
+  complete: boolean;
+  /** Conversations still visible after the attempt (minimized ones included). */
+  remaining: number;
+  /** Recipient names still open; deduplicated, so not a per-bubble mapping. */
+  recipients: string[];
+  /** Recipients whose conversation was left open because its composer held text. */
+  drafts: string[];
 }
 
 export class PlaywrightBrowser implements Browser {
@@ -348,10 +368,10 @@ export class PlaywrightBrowser implements Browser {
   }
 
   /** Recipients of every visible conversation, for a useful failure message. */
-  private async openConversationRecipients(): Promise<string[]> {
+  private async openConversationRecipients(selector: string = SELECTORS.conversationBubble): Promise<string[]> {
     const names: string[] = [];
     for (const frame of this.session.page.frames()) {
-      const bubbles = frame.locator(SELECTORS.conversationBubble).filter({ visible: true });
+      const bubbles = frame.locator(selector).filter({ visible: true });
       const count = await bubbles.count().catch(() => 0);
       for (let i = 0; i < count; i += 1) {
         names.push(...await this.readConversationRecipients(bubbles.nth(i)));
@@ -366,7 +386,7 @@ export class PlaywrightBrowser implements Browser {
       open.length > 0
         ? `LinkedIn opened the conversation with ${open.join(', ')} instead of ${recipientName}`
         : `could not confirm a conversation with ${recipientName}`,
-      'Nothing was sent. Close the messaging overlay in LinkedIn, then retry. If it keeps opening a different thread, message this person manually.',
+      'Nothing was sent. Call close_overlay, then retry. If it keeps opening a different thread, message this person manually.',
       { step: 'message-recipient', expected: recipientName, open },
     );
   }
@@ -385,7 +405,7 @@ export class PlaywrightBrowser implements Browser {
       throw new AppError(
         'STALE_THREAD',
         'a LinkedIn conversation was already open and could not be closed',
-        'Nothing was sent: that thread may belong to someone else. Close the messaging overlay in LinkedIn, then retry.',
+        'Nothing was sent: that thread may belong to someone else. Call close_overlay, then retry. If it reports a kept draft or a conversation still open, finish or discard that thread manually in LinkedIn.',
         { step: 'message-precheck', slug },
       );
     }
@@ -477,7 +497,7 @@ export class PlaywrightBrowser implements Browser {
     // Verify the conversation header links back to the same profile URL
     const profileUrlFromThread = await this.session.page.locator('a[href*="linkedin.com/in/"]').first().getAttribute('href').catch(() => undefined);
     if (profileUrlFromThread && !profileUrlFromThread.includes(slug)) {
-      throw new AppError('STALE_THREAD', `the open conversation links to a different profile (${profileUrlFromThread})`, 'Close the overlay and retry.');
+      throw new AppError('STALE_THREAD', `the open conversation links to a different profile (${profileUrlFromThread})`, 'Call close_overlay, then retry.');
     }
     const html = await withArtifacts(this.session.page, this.artifactsDir, 'thread-read', async () => {
       const page = this.session.page;
@@ -520,6 +540,34 @@ export class PlaywrightBrowser implements Browser {
     return parseInboxListHtml(html);
   }
 
+  /**
+   * Dismiss the messaging overlay without touching the profile or sending
+   * anything. A bubble whose composer already holds text is left open and its
+   * recipient is reported in `drafts`, so closing a stuck thread can never
+   * silently discard someone's unsent message. Minimized bubbles are included.
+   */
+  async closeOverlay(): Promise<OverlayState> {
+    const before = await this.countConversations(SELECTORS.allConversationBubble);
+    // A frame that could not be inspected makes any "nothing is open" claim a guess.
+    if (!before.complete) {
+      return { closed: false, complete: false, remaining: 0, recipients: [], drafts: [] };
+    }
+    if (before.count === 0) {
+      return { closed: true, complete: true, remaining: 0, recipients: [], drafts: [] };
+    }
+    return withArtifacts(this.session.page, this.artifactsDir, 'close-overlay', async () => {
+      const drafts = await this.closeOpenConversations({ includeMinimized: true });
+      const after = await this.countConversations(SELECTORS.allConversationBubble);
+      return {
+        closed: after.complete && after.count === 0,
+        complete: after.complete,
+        remaining: after.count,
+        recipients: after.count === 0 ? [] : await this.openConversationRecipients(SELECTORS.allConversationBubble),
+        drafts,
+      };
+    });
+  }
+
   private assertOnProfile(slug: string): void {
     const actual = this.profileSlugFromUrl(this.session.page.url());
     if (actual !== undefined && actual.toLowerCase() === slug.toLowerCase()) return;
@@ -535,33 +583,96 @@ export class PlaywrightBrowser implements Browser {
     // Count only bubbles a person can actually see. LinkedIn leaves dismissed
     // overlays mounted in the DOM, and an invisible leftover would otherwise
     // block every send until the browser restarts.
-    return this.session.page
-      .locator(SELECTORS.conversationBubble)
-      .filter({ visible: true })
-      .count()
-      .catch(() => 0);
+    const result = await this.countConversations(SELECTORS.conversationBubble);
+    return result.count;
+  }
+
+  /**
+   * Count visible bubbles in every frame. `complete` is false when a frame could
+   * not be inspected, so a caller that reports its result can avoid claiming a
+   * clean state it did not actually observe.
+   */
+  private async countConversations(selector: string): Promise<{ count: number; complete: boolean }> {
+    let frames;
+    try {
+      frames = this.session.page.frames();
+    } catch {
+      return { count: 0, complete: false };
+    }
+    let count = 0;
+    for (const frame of frames) {
+      try {
+        count += await frame.locator(selector).filter({ visible: true }).count();
+      } catch {
+        return { count, complete: false };
+      }
+    }
+    return { count, complete: true };
+  }
+
+  /** Text currently in a bubble's composer, for draft preservation. */
+  private async conversationDraft(bubble: Locator): Promise<string> {
+    try {
+      const editor = bubble.locator(SELECTORS.messageEditor).first();
+      if (!(await editor.isVisible())) return '';
+      return (await editor.innerText({ timeout: 1_000 })).trim();
+    } catch {
+      return '';
+    }
   }
 
   /**
    * Close each open messaging bubble with its own close control. Escape alone is
    * not enough: LinkedIn's overlay handles it inconsistently, and when it does
    * nothing the leftover thread keeps winning the composer search.
+   *
+   * A bubble holding text in its composer is skipped and its recipient returned:
+   * dismissing a conversation also discards an unsent draft. Returns the
+   * recipients whose drafts were preserved.
    */
-  private async closeOpenConversations(): Promise<void> {
+  private async closeOpenConversations(opts: { includeMinimized?: boolean } = {}): Promise<string[]> {
+    const page = this.session.page;
+    const selector = opts.includeMinimized ? SELECTORS.allConversationBubble : SELECTORS.conversationBubble;
+    const drafts: string[] = [];
     for (let attempt = 0; attempt < 3; attempt += 1) {
-      const bubbles = this.session.page.locator(SELECTORS.conversationBubble).filter({ visible: true });
-      const count = await bubbles.count().catch(() => 0);
-      if (count === 0) return;
-      let dismissed = false;
-      for (let i = count - 1; i >= 0; i -= 1) {
-        const bubble = bubbles.nth(i);
-        const close = bubble.getByRole('button', { name: SELECTORS.closeConversationButton }).first();
-        if (!(await close.isVisible().catch(() => false))) continue;
-        await close.click({ timeout: 3_000 }).catch(() => undefined);
-        dismissed = true;
+      let open = 0;
+      let attempted = 0;
+      let closed = 0;
+      // The overlay may be mounted in a child frame as well as the main document.
+      for (const frame of page.frames()) {
+        const bubbles = frame.locator(selector).filter({ visible: true });
+        const count = await bubbles.count().catch(() => 0);
+        open += count;
+        for (let i = count - 1; i >= 0; i -= 1) {
+          const bubble = bubbles.nth(i);
+          if ((await this.conversationDraft(bubble)) !== '') {
+            const name = (await this.readConversationRecipients(bubble))[0];
+            if (name && !drafts.includes(name)) drafts.push(name);
+            continue;
+          }
+          attempted += 1;
+          const close = bubble.getByRole('button', { name: SELECTORS.closeConversationButton }).first();
+          if (await this.clickIfVisible(close)) closed += 1;
+        }
       }
-      if (!dismissed) await this.session.page.keyboard.press('Escape');
-      await this.session.page.waitForTimeout(300);
+      if (open === 0) break;
+      // Escape is page-wide, so it is never pressed once a draft has been found:
+      // the keyboard could dismiss the very conversation we are preserving.
+      if (drafts.length === 0 && closed < attempted) await page.keyboard.press('Escape');
+      await page.waitForTimeout(300);
+    }
+    return drafts;
+  }
+
+  /** Click a control when it is actually there and enabled. */
+  private async clickIfVisible(locator: Locator): Promise<boolean> {
+    try {
+      if (!(await locator.isVisible())) return false;
+      if (typeof locator.isEnabled === 'function' && !(await locator.isEnabled())) return false;
+      await locator.click({ timeout: 3_000 });
+      return true;
+    } catch {
+      return false;
     }
   }
 }

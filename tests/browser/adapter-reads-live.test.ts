@@ -51,6 +51,13 @@ describe('getJobDescription', () => {
 
 function threadPage(opts: { content: string; shadow: string; navigations: string[]; clicks: string[] }) {
   const bubble = {
+    getByRole: () => ({
+      first: () => ({
+        isVisible: async () => false,
+        isEnabled: async () => false,
+        click: async () => undefined,
+      }),
+    }),
     locator: (selector: string) => ({
       first: () => ({
         innerText: async () => (selector === 'header' ? 'Dana Reed\nActive now' : ''),
