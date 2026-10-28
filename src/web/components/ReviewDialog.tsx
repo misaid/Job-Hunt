@@ -1,0 +1,47 @@
+import { Media } from '@/components/Media';
+import type { ActionError } from '@/lib/compose';
+import type { ReviewResult } from '../../shared/api-contract';
+
+export interface ReviewDialogProps {
+  review: ReviewResult;
+  onConfirm: () => void;
+  onCancel: () => void;
+  sending: boolean;
+  error: ActionError | null;
+}
+
+/** The last look before a send: exactly what goes out, to whom, and the one button that sends it. */
+export default function ReviewDialog({ review, onConfirm, onCancel, sending, error }: ReviewDialogProps) {
+  const { recipient } = review;
+  // An unknown outcome or a stale review can never be confirmed again; the user starts a new review.
+  const locked = error !== null && (error.kind === 'ambiguous' || error.kind === 'stale');
+  return (
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-scrim-ink/50 p-4">
+      <div role="dialog" aria-modal="true" aria-label="Review before sending" className="w-full max-w-lg space-y-3 rounded-2xl bg-surface p-5 shadow-lg">
+        <div className="flex items-center gap-3">
+          <Media kind="person" mediaKey={recipient.mediaKey} label={recipient.name} />
+          <div className="min-w-0">
+            <b className="block truncate text-ink">{recipient.name}</b>
+            <a href={recipient.profileUrl} target="_blank" rel="noreferrer" className="block truncate text-xs font-bold text-violet-ink hover:underline">{recipient.profileUrl}</a>
+          </div>
+        </div>
+        <p className="whitespace-pre-line rounded-xl bg-surface-2 p-3 text-sm text-ink">{review.text}</p>
+        <ul className="space-y-0.5 text-xs">
+          {review.checks.map((line) => <li key={line} className="text-mint-ink">✓ {line}</li>)}
+        </ul>
+        {error === null ? null : <p role="alert" className="rounded-xl bg-coral-soft px-3 py-2 text-sm text-coral-ink">{error.text}</p>}
+        <div className="flex flex-wrap justify-end gap-2">
+          <button type="button" className="rounded-xl bg-surface-2 px-3.5 py-2 text-sm font-bold text-ink" onClick={onCancel}>{locked ? 'Close' : 'Back to editing'}</button>
+          <button
+            type="button"
+            disabled={sending || locked}
+            onClick={onConfirm}
+            className="rounded-xl bg-violet px-3.5 py-2 text-sm font-bold text-on-violet disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {sending ? 'Sending…' : `Yes, send to ${recipient.name}`}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

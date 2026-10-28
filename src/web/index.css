@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./tokens.css";
 
 /*
  * The palette lives in its own variables so the utilities can point at them.
@@ -7,27 +8,27 @@
  * dark block below actually reaches the utility classes.
  */
 :root {
-  --lmcp-background: hsl(240 20% 99%);
-  --lmcp-foreground: hsl(240 10% 12%);
-  --lmcp-card: hsl(0 0% 100%);
-  --lmcp-card-foreground: hsl(240 10% 12%);
-  --lmcp-popover: hsl(0 0% 100%);
-  --lmcp-popover-foreground: hsl(240 10% 12%);
+  --lmcp-background: var(--jh-canvas);
+  --lmcp-foreground: var(--jh-ink);
+  --lmcp-card: var(--jh-surface);
+  --lmcp-card-foreground: var(--jh-ink);
+  --lmcp-popover: var(--jh-surface);
+  --lmcp-popover-foreground: var(--jh-ink);
   /* The one accent: used for primary actions, the active tab, selection, and
      focus — never as page decoration. */
-  --lmcp-primary: hsl(243 75% 59%);
-  --lmcp-primary-foreground: hsl(0 0% 100%);
-  --lmcp-secondary: hsl(240 15% 95.5%);
-  --lmcp-secondary-foreground: hsl(240 10% 20%);
-  --lmcp-muted: hsl(240 15% 95.5%);
-  --lmcp-muted-foreground: hsl(240 6% 46%);
-  --lmcp-accent: hsl(240 15% 95.5%);
-  --lmcp-accent-foreground: hsl(240 10% 20%);
-  --lmcp-destructive: hsl(0 72% 51%);
-  --lmcp-destructive-foreground: hsl(0 0% 100%);
-  --lmcp-border: hsl(240 12% 90%);
-  --lmcp-input: hsl(240 12% 88%);
-  --lmcp-ring: hsl(243 75% 59%);
+  --lmcp-primary: var(--jh-violet);
+  --lmcp-primary-foreground: var(--jh-on-violet);
+  --lmcp-secondary: var(--jh-surface-2);
+  --lmcp-secondary-foreground: var(--jh-ink);
+  --lmcp-muted: var(--jh-surface-2);
+  --lmcp-muted-foreground: var(--jh-ink-muted);
+  --lmcp-accent: var(--jh-surface-2);
+  --lmcp-accent-foreground: var(--jh-ink);
+  --lmcp-destructive: var(--jh-coral-ink);
+  --lmcp-destructive-foreground: var(--jh-coral-soft);
+  --lmcp-border: var(--jh-line);
+  --lmcp-input: var(--jh-line);
+  --lmcp-ring: var(--jh-violet-ink);
 
   /* Chart palette — validated with the dataviz skill's contrast/CVD checker
      against this surface. Categorical: fixed hue order, never cycled past
@@ -45,27 +46,7 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  :root {
-    --lmcp-background: hsl(240 14% 7%);
-    --lmcp-foreground: hsl(240 15% 94%);
-    --lmcp-card: hsl(240 13% 9.5%);
-    --lmcp-card-foreground: hsl(240 15% 94%);
-    --lmcp-popover: hsl(240 13% 9.5%);
-    --lmcp-popover-foreground: hsl(240 15% 94%);
-    --lmcp-primary: hsl(243 92% 76%);
-    --lmcp-primary-foreground: hsl(243 45% 14%);
-    --lmcp-secondary: hsl(240 10% 15%);
-    --lmcp-secondary-foreground: hsl(240 15% 94%);
-    --lmcp-muted: hsl(240 10% 15%);
-    --lmcp-muted-foreground: hsl(240 8% 64%);
-    --lmcp-accent: hsl(240 10% 16%);
-    --lmcp-accent-foreground: hsl(240 15% 94%);
-    --lmcp-destructive: hsl(0 72% 57%);
-    --lmcp-destructive-foreground: hsl(0 0% 100%);
-    --lmcp-border: hsl(240 10% 17%);
-    --lmcp-input: hsl(240 10% 20%);
-    --lmcp-ring: hsl(243 92% 76%);
-
+  :root:not([data-theme="light"]) {
     --lmcp-chart-blue: #3987e5;
     --lmcp-chart-orange: #d95926;
     --lmcp-chart-aqua: #199e70;
@@ -77,6 +58,19 @@
     --lmcp-chart-funnel-4: #256abf;
     --lmcp-chart-funnel-5: #184f95;
   }
+}
+
+:root[data-theme="dark"] {
+  --lmcp-chart-blue: #3987e5;
+  --lmcp-chart-orange: #d95926;
+  --lmcp-chart-aqua: #199e70;
+  --lmcp-chart-yellow: #c98500;
+  --lmcp-chart-magenta: #d55181;
+  --lmcp-chart-funnel-1: #9ec5f4;
+  --lmcp-chart-funnel-2: #6da7ec;
+  --lmcp-chart-funnel-3: #3987e5;
+  --lmcp-chart-funnel-4: #256abf;
+  --lmcp-chart-funnel-5: #184f95;
 }
 
 @theme inline {
@@ -117,7 +111,7 @@ body {
 
 /* Browser surfaces nobody draws, themed from the same palette instead of
    left at the user-agent default. */
-::selection { background-color: hsl(243 75% 59% / 0.24); color: var(--lmcp-foreground); }
+::selection { background-color: var(--jh-violet-soft); color: var(--lmcp-foreground); }
 
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-track { background: transparent; }

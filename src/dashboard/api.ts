@@ -1,5 +1,5 @@
 import {
-  campaignRollup, distinctPeopleWith, funnel, groupRates, jobOutreach, pacingStatus, ratesOverTime, scoreDistribution, timeToAccept, timeToReply, todayRungs,
+  attentionCounts, campaignLeaderboard, campaignRollup, distinctPeopleWith, funnel, groupRates, jobOutreach, jobPipeline, pacingStatus, ratesOverTime, scoreDistribution, sendHeatmap, timeToAccept, timeToReply, todayRungs,
   type AnalyticsInput, type CampaignRollup, type FunnelStep, type GroupBy, type PacingRow,
   type RatePoint, type RungsPayload, type ScoreHistogram,
 } from '../domain/analytics.js';
@@ -7,7 +7,7 @@ import { scoreJobFit } from '../domain/fit.js';
 import { unescapeHtml } from '../shared/html.js';
 import { companyMediaKey, personMediaKey } from '../media/paths.js';
 import type { StateDoc } from '../store/state.js';
-import type { MediaRecord } from '../types.js';
+import type { Job, MediaRecord } from '../types.js';
 
 type Input = AnalyticsInput;
 
@@ -18,13 +18,45 @@ function mediaKeyFor(media: MediaRecord[], kind: MediaRecord['kind'], key: strin
 import type {
   SummaryPayload, JobPayload, JobsPayload, PersonPayload, PeoplePayload,
   CampaignsPayload, CampaignTargetPayload, CampaignDetailPayload, PerfPayload,
-  VariantsPayload, SettingsPayload, PersonDetailPayload,
+  VariantsPayload, SettingsPayload, PersonDetailPayload, JobDetailPayload,
 } from '../shared/api-contract.js';
 
 export type { SummaryPayload, JobPayload, JobsPayload, PersonPayload, PeoplePayload,
   CampaignsPayload, CampaignTargetPayload, CampaignDetailPayload, PerfPayload,
-  VariantsPayload, SettingsPayload, PersonDetailPayload,
+  VariantsPayload, SettingsPayload, PersonDetailPayload, JobDetailPayload,
 } from '../shared/api-contract.js';
+
+/** The calendar day of an instant in a timezone, as YYYY-MM-DD. A bad zone falls back to UTC. */
+function dayIn(at: string | Date, timeZone: string): string {
+  const date = typeof at === 'string' ? new Date(at) : at;
+  try {
+    return new Intl.DateTimeFormat('en-CA', { timeZone: timeZone || 'UTC' }).format(date);
+  } catch {
+    return new Intl.DateTimeFormat('en-CA', { timeZone: 'UTC' }).format(date);
+  }
+}
+
+function goalsFor(state: StateDoc, now: Date): SummaryPayload['goals'] {
+  const zone = state.settings.timezone;
+  const today = dayIn(now, zone);
+  const isToday = (at: string): boolean => dayIn(at, zone) === today;
+  const sentToday = (type: 'invite_sent' | 'message_sent'): number =>
+    state.interactions.filter((i) => i.outcome === 'ok' && i.type === type && isToday(i.at)).length;
+  const appliedToday = state.jobs.filter((job) => (job.history ?? []).some((entry) => entry.status === 'applied' && isToday(entry.at))).length;
+  return {
+    applied: { value: appliedToday, goal: state.settings.dailyGoalApplied },
+    invites: { value: sentToday('invite_sent'), goal: state.settings.dailyGoalInvites },
+    messages: { value: sentToday('message_sent'), goal: state.settings.dailyGoalMessages },
+  };
+}
+
+function nextInterviewFor(state: StateDoc, now: Date): SummaryPayload['nextInterview'] {
+  const upcoming = state.jobs
+    .filter((job) => job.interviewAt !== undefined && job.status !== 'skipped' && job.status !== 'rejected' && Date.parse(job.interviewAt) >= now.getTime())
+    .sort((a, b) => Date.parse(a.interviewAt as string) - Date.parse(b.interviewAt as string))[0];
+  if (upcoming === undefined) return null;
+  return { jobId: upcoming.id, title: unescapeHtml(upcoming.title), company: unescapeHtml(upcoming.company), at: upcoming.interviewAt as string };
+}
 
 export function summaryPayload(state: StateDoc, now: Date): SummaryPayload {
   const input: Input = state;
@@ -69,28 +101,62 @@ export function summaryPayload(state: StateDoc, now: Date): SummaryPayload {
     rungs,
     pacing: { rows: paced.rows },
     scores: scoreDistribution(input),
+    goals: goalsFor(state, now),
+    nextInterview: nextInterviewFor(state, now),
+  };
+}
+
+function campaignIdsByCompany(state: StateDoc): Map<string, string> {
+  const byCompany = new Map<string, string>();
+  for (const campaign of state.campaigns) {
+    const key = companyMediaKey(campaign.company);
+    if (!byCompany.has(key) || campaign.status === 'active') byCompany.set(key, campaign.id);
+  }
+  return byCompany;
+}
+
+function jobRow(state: StateDoc, job: Job, byCompany: Map<string, string>): JobPayload {
+  const campaignId = job.campaignId ?? byCompany.get(companyMediaKey(job.company)) ?? null;
+  const campaign = campaignId === null ? undefined : state.campaigns.find((candidate) => candidate.id === campaignId);
+  return {
+    id: job.id, title: unescapeHtml(job.title), company: unescapeHtml(job.company), location: unescapeHtml(job.location),
+    workplaceType: job.workplaceType, url: job.url, postedText: job.postedText,
+    postedAt: job.postedAt, status: job.status,
+    previousStatus: job.previousStatus ?? null,
+    interviewAt: job.interviewAt ?? null,
+    appliedAt: campaign?.appliedAt ?? null,
+    mediaKey: mediaKeyFor(state.media, 'company', companyMediaKey(job.company)),
+    campaignId,
+    fit: state.profile ? scoreJobFit(state.profile, job, '').total : null,
+    ...jobOutreach(state, job.company),
   };
 }
 
 export function jobsPayload(state: StateDoc): JobsPayload {
-  const input: Input = state;
   // Prefer the link stored on the job. Older rows have none, so fall back to
   // the campaign at the same normalized company.
-  const campaignByCompany = new Map<string, string>();
-  for (const campaign of state.campaigns) {
-    const key = companyMediaKey(campaign.company);
-    if (!campaignByCompany.has(key) || campaign.status === 'active') campaignByCompany.set(key, campaign.id);
-  }
+  const byCompany = campaignIdsByCompany(state);
+  return { jobs: state.jobs.map((job) => jobRow(state, job, byCompany)) };
+}
+
+/** One job with its fit breakdown, description, and best-matching contacts, or null when the id is unknown. */
+export function jobDetailPayload(state: StateDoc, jobId: string): JobDetailPayload | null {
+  const job = state.jobs.find((candidate) => candidate.id === jobId);
+  if (!job) return null;
+  const row = jobRow(state, job, campaignIdsByCompany(state));
+  const campaign = row.campaignId === null ? undefined : state.campaigns.find((candidate) => candidate.id === row.campaignId);
+  const description = campaign?.jobDescription ?? '';
+  const fit = state.profile ? scoreJobFit(state.profile, job, description) : null;
+  const detail = campaign === undefined ? null : campaignPayload(state, campaign.id);
   return {
-    jobs: state.jobs.map((job) => ({
-      id: job.id, title: unescapeHtml(job.title), company: unescapeHtml(job.company), location: unescapeHtml(job.location),
-      workplaceType: job.workplaceType, url: job.url, postedText: job.postedText,
-      postedAt: job.postedAt, status: job.status,
-      mediaKey: mediaKeyFor(state.media, 'company', companyMediaKey(job.company)),
-      campaignId: job.campaignId ?? campaignByCompany.get(companyMediaKey(job.company)) ?? null,
-      fit: state.profile ? scoreJobFit(state.profile, job, '').total : null,
-      ...jobOutreach(input, job.company),
-    })),
+    job: row,
+    fit: fit === null ? null : {
+      total: fit.total, partial: fit.partial, breakdown: fit.breakdown,
+      matchedSkills: fit.matchedSkills, missingSkills: fit.missingSkills,
+    },
+    description,
+    campaign: campaign === undefined ? null : { id: campaign.id, company: campaign.company, targets: detail?.targets.length ?? 0 },
+    topContacts: detail?.targets.slice(0, 3) ?? [],
   };
 }
 
@@ -135,20 +201,47 @@ export function campaignsPayload(state: StateDoc): CampaignsPayload {
   };
 }
 
+const words = (text: string): Set<string> => new Set(text.toLowerCase().split(/[^a-z0-9+#.]+/).filter((word) => word.length >= 3));
+
+/**
+ * The campaign job a person's headline reads closest to, by shared words with the job title. Only meaningful
+ * with two or more jobs; ties and no overlap go to the first job, which keeps the answer stable.
+ */
+export function bestJobId(headline: string, jobs: readonly JobPayload[]): string | null {
+  if (jobs.length < 2) return null;
+  const have = words(headline);
+  let best = jobs[0] as JobPayload;
+  let bestScore = -1;
+  for (const job of jobs) {
+    let score = 0;
+    for (const word of words(job.title)) if (have.has(word)) score += 1;
+    if (score > bestScore) { best = job; bestScore = score; }
+  }
+  return best.id;
+}
+
 export function campaignPayload(state: StateDoc, campaignId: string): CampaignDetailPayload | null {
   const rollup = campaignRollup(state).find((candidate) => candidate.campaignId === campaignId);
   if (!rollup) return null;
   const campaign = state.campaigns.find((candidate) => candidate.id === campaignId);
   if (!campaign) return null;
   const people = peoplePayload(state).people;
-  const targets = state.targets
+  const targets: CampaignTargetPayload[] = state.targets
     .filter((target) => target.campaignId === campaignId)
     .sort((a, b) => b.score - a.score)
     .flatMap((target) => {
       const person = people.find((candidate) => candidate.id === target.personId);
       if (!person) return [];
-      return [{ ...person, personId: target.personId, score: target.score, status: target.status, targetUpdatedAt: target.updatedAt }];
+      return [{ ...person, personId: target.personId, score: target.score, status: target.status, targetUpdatedAt: target.updatedAt, bestJobId: null }];
     });
+  const byCompany = campaignIdsByCompany(state);
+  // A campaign is one role at a company, so a second role there lives under its own campaign. The jobs at the
+  // company are listed on each, which is what lets a person be matched to the role they fit best.
+  const key = companyMediaKey(campaign.company);
+  const jobs = state.jobs
+    .filter((job) => job.campaignId === campaignId || companyMediaKey(job.company) === key)
+    .map((job) => jobRow(state, job, byCompany));
+  for (const target of targets) target.bestJobId = bestJobId(target.headline, jobs);
   return {
     campaign: {
       id: rollup.campaignId,
@@ -165,6 +258,7 @@ export function campaignPayload(state: StateDoc, campaignId: string): CampaignDe
       jobUrl: campaign.jobUrl ?? null,
       companyUrl: campaign.companyUrl ?? null,
     },
+    jobs,
     targets,
   };
 }
@@ -179,6 +273,10 @@ export function perfPayload(state: StateDoc, groupBy: GroupBy, now: Date): PerfP
     pacing: { rows: pacingStatus(input, now).rows },
     timeToAccept: timeToAccept(input),
     timeToReply: timeToReply(input),
+    heatmap: sendHeatmap(input),
+    pipeline: jobPipeline(input),
+    leaderboard: campaignLeaderboard(input, 5).map((row) => ({ ...row, companyMediaKey: mediaKeyFor(state.media, 'company', row.companyMediaKey) })),
+    attention: attentionCounts(input, now),
   };
 }
 
@@ -253,7 +351,9 @@ export function personDetailPayload(state: StateDoc, personId: string): PersonDe
           approvalId: interaction.approvalId ?? null,
           draftText: draft,
           variant: interaction.variant ?? null,
+          sentiment: interaction.sentiment ?? null,
         };
       }),
+    thread: original?.thread === undefined ? null : { readAt: original.thread.readAt, messages: original.thread.messages, sentiment: original.thread.sentiment ?? null },
   };
 }

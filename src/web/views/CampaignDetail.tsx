@@ -15,6 +15,8 @@ export interface CampaignDetailProps {
   onBack: () => void;
   /** Opens one target's person detail. */
   onOpenPerson?: (personId: string) => void;
+  /** Opens the job panel for one of this campaign's jobs. */
+  onOpenJob?: (jobId: string) => void;
 }
 
 function useToggle(): [ReadonlySet<string>, (value: string) => void, () => void] {
@@ -32,8 +34,11 @@ function useToggle(): [ReadonlySet<string>, (value: string) => void, () => void]
 }
 
 /** One campaign and the people it targets, with their scores — targets filterable by status. */
-export default function CampaignDetail({ payload, onBack, onOpenPerson }: CampaignDetailProps) {
-  const { campaign, targets } = payload;
+export default function CampaignDetail({ payload, onBack, onOpenPerson, onOpenJob }: CampaignDetailProps) {
+  const { campaign, targets, jobs } = payload;
+  const manyJobs = jobs.length >= 2;
+  const [jobFilter, setJobFilter] = useState('all');
+  const jobTitle = (id: string | null): string => jobs.find((job) => job.id === id)?.title ?? '—';
   const [search, setSearch] = useState('');
   const [statusActive, toggleStatus, clearStatus] = useToggle();
 
@@ -49,11 +54,12 @@ export default function CampaignDetail({ payload, onBack, onOpenPerson }: Campai
   const filtered = useMemo(() => {
     const needle = search.trim().toLowerCase();
     return targets.filter((target) => {
+      if (manyJobs && jobFilter !== 'all' && target.bestJobId !== jobFilter) return false;
       if (statusActive.size > 0 && (target.status === null || !statusActive.has(target.status))) return false;
       if (needle === '') return true;
       return [target.name, target.headline, target.company].some((field) => field.toLowerCase().includes(needle));
     });
-  }, [targets, search, statusActive]);
+  }, [targets, search, statusActive, manyJobs, jobFilter]);
 
   const groups: FilterGroup[] = [
     {
@@ -121,6 +127,25 @@ export default function CampaignDetail({ payload, onBack, onOpenPerson }: Campai
         )}
       </div>
 
+      <section className="rounded-xl border bg-card p-3.5 shadow-sm">
+        <h3 className="mb-2 text-sm font-semibold">Jobs in this campaign</h3>
+        {jobs.length === 0 ? (
+          <p className="text-xs text-muted-foreground">No jobs recorded for this campaign yet.</p>
+        ) : (
+          <ul className="divide-y">
+            {jobs.map((job) => (
+              <li key={job.id} className="flex items-center gap-3 py-1.5 text-xs">
+                <span className="min-w-0 flex-1"><b>{job.title}</b> <span className="text-muted-foreground">{job.location}</span></span>
+                <Chip label={job.status} kind={`status-${job.status}`} />
+                {onOpenJob === undefined ? null : (
+                  <Button type="button" variant="link" size="sm" className="h-auto p-0 text-xs" onClick={() => onOpenJob(job.id)}>Open job</Button>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
       {targets.length === 0 ? (
         <p className="empty text-sm text-muted-foreground">No targets in this campaign yet.</p>
       ) : (
@@ -138,6 +163,15 @@ export default function CampaignDetail({ payload, onBack, onOpenPerson }: Campai
               clearStatus();
             }}
           />
+          {manyJobs ? (
+            <label className="flex items-center gap-2 text-xs text-muted-foreground">
+              Best for
+              <select aria-label="Filter by job" value={jobFilter} onChange={(event) => setJobFilter(event.target.value)} className="rounded-md border bg-background px-2 py-1 text-xs">
+                <option value="all">All jobs</option>
+                {jobs.map((job) => <option key={job.id} value={job.id}>{job.title}</option>)}
+              </select>
+            </label>
+          ) : null}
           {filtered.length === 0 ? (
             <p className="empty text-sm text-muted-foreground">No targets match these filters.</p>
           ) : (
@@ -149,6 +183,7 @@ export default function CampaignDetail({ payload, onBack, onOpenPerson }: Campai
                   <TableHead className="hidden h-8 w-[14%] px-2 text-xs md:table-cell">company</TableHead>
                   <TableHead className="hidden h-8 w-[6%] px-2 text-xs lg:table-cell">degree</TableHead>
                   <TableHead className="hidden h-8 w-[9%] px-2 text-xs lg:table-cell">relationship</TableHead>
+                  {manyJobs ? <TableHead className="hidden h-8 w-[12%] px-2 text-xs md:table-cell">best for</TableHead> : null}
                   <TableHead className="h-8 w-[10%] px-2 text-xs">status</TableHead>
                   <TableHead className="h-8 w-[5%] px-2 text-right text-xs">score</TableHead>
                   <TableHead className="h-8 w-[4%] px-1 text-xs" />
@@ -186,6 +221,11 @@ export default function CampaignDetail({ payload, onBack, onOpenPerson }: Campai
                     </TableCell>
                     <TableCell className="hidden px-2 py-1.5 lg:table-cell">{target.degree === null ? '—' : String(target.degree)}</TableCell>
                     <TableCell className="hidden px-2 py-1.5 lg:table-cell">{target.relationship}</TableCell>
+                    {manyJobs ? (
+                      <TableCell className="hidden max-w-0 px-2 py-1.5 md:table-cell">
+                        <span className="block truncate" title={jobTitle(target.bestJobId)}>{jobTitle(target.bestJobId)}</span>
+                      </TableCell>
+                    ) : null}
                     <TableCell className="px-2 py-1.5">
                       {target.status === null ? '—' : <Chip label={target.status} kind={`status-${target.status}`} />}
                     </TableCell>

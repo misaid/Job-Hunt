@@ -1,0 +1,257 @@
+import { useCallback, useRef, useState } from 'react';
+import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
+import { JobCard } from '@/components/JobCard';
+import { Segmented } from '@/components/Segmented';
+import { Toast, type ToastMessage } from '@/components/Toast';
+import { postJson } from '@/lib/api';
+import {
+  applyStageChange, clearedJobs, createWriteTracker, fitTone, groupByStage, isCleared, nextStage, STAGES, stageLabel, type BoardStage,
+} from '@/lib/board';
+import { celebrate } from '@/lib/confetti';
+import type { JobPayload, JobsPayload } from '../../shared/api-contract';
+
+export interface BoardProps {
+  payload: JobsPayload;
+  onOpenJob: (id: string) => void;
+}
+
+const FIT_TEXT = { mint: 'text-mint-ink', sun: 'text-sun-ink', coral: 'text-coral-ink', mute: 'text-ink-muted' } as const;
+
+/** Applied jobs as a kanban or a list. Moves are optimistic; a refused write puts the card back and says why. */
+export default function Board({ payload, onOpenJob }: BoardProps) {
+  const [jobs, setJobs] = useState<JobPayload[]>(payload.jobs);
+  const [mode, setMode] = useState<'board' | 'list'>('board');
+  const [toast, setToast] = useState<ToastMessage | null>(null);
+  const toastId = useRef(0);
+  const say = useCallback((text: string, undo?: () => void): void => {
+    toastId.current += 1;
+    setToast({ id: toastId.current, text, ...(undo === undefined ? {} : { undo }) });
+  }, []);
+  const dismiss = useCallback(() => setToast(null), []);
+  const jobsRef = useRef(jobs);
+  jobsRef.current = jobs;
+
+  const tracker = useRef(createWriteTracker()).current;
+
+  /** Optimistic move with rollback. Writes for one card are sent in click order, and only the newest one may roll the card back. */
+  const write = useCallback(async (id: string, status: string, route: 'status' | 'restore', onDone: (title: string) => void): Promise<void> => {
+    const before = jobsRef.current.find((job) => job.id === id);
+    if (before === undefined) return;
+    const call = tracker.begin(id);
+    setJobs((current) => applyStageChange(current, id, status));
+    try {
+      await call.run(() => postJson<JobPayload>(`/api/job/${encodeURIComponent(id)}/${route}`, route === 'status' ? { status } : {}));
+      onDone(before.title);
+    } catch (err) {
+      if (call.isLatest()) setJobs((current) => current.map((job) => (job.id === id ? before : job)));
+      say(err instanceof Error ? err.message : String(err));
+    }
+  }, [say, tracker]);
+
+  const restore = useCallback(async (id: string): Promise<void> => {
+    const before = jobsRef.current.find((job) => job.id === id);
+    // An Undo that arrives after the job has moved on must not drag it back.
+    if (before === undefined || before.status !== 'skipped') return;
+    await write(id, before.previousStatus ?? 'applied', 'restore', (title) => say(`${title} restored`));
+  }, [say, write]);
+
+  const setStage = useCallback(async (id: string, status: string): Promise<void> => {
+    const before = jobsRef.current.find((job) => job.id === id);
+    if (before === undefined || before.status === status) return;
+    await write(id, status, 'status', (title) => {
+      if (status === 'offer') celebrate();
+      if (status === 'skipped') say(`${title} archived`, () => { void restore(id); });
+      else say(`${title} moved to ${stageLabel(status)}`);
+    });
+  }, [say, restore, write]);
+
+  const add = useCallback(async (title: string, company: string): Promise<boolean> => {
+    try {
+      const created = await postJson<JobPayload>('/api/jobs', { title, company });
+      setJobs((current) => [created, ...current]);
+      say(`${created.title} added to Applied`);
+      return true;
+    } catch (err) {
+      say(err instanceof Error ? err.message : String(err));
+      return false;
+    }
+  }, [say]);
+
+  const advance = (id: string): void => {
+    const job = jobs.find((candidate) => candidate.id === id);
+    const next = job === undefined ? null : nextStage(job.status);
+    if (next !== null) void setStage(id, next);
+  };
+
+  const open = jobs.filter((job) => STAGES.some((stage) => stage.id === job.status)).length;
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-3">
+        <Segmented label="View" value={mode} onChange={setMode} options={[['board', 'Board'], ['list', 'List']]} />
+        <span className="flex-1" />
+        <AddApplication onAdd={add} />
+        <span className="text-xs text-ink-muted">{`${open} applications · drag a card to change its stage`}</span>
+      </div>
+      {mode === 'board'
+        ? <Columns jobs={jobs} onOpenJob={onOpenJob} onClear={(id) => { void setStage(id, 'skipped'); }} onAdvance={advance} onDrop={(id, stage) => { void setStage(id, stage); }} onRestore={(id) => { void restore(id); }} />
+        : <JobsList jobs={jobs} onOpenJob={onOpenJob} onStage={(id, status) => { void setStage(id, status); }} />}
+      <Toast toast={toast} onDone={dismiss} />
+    </div>
+  );
+}
+
+function Columns({ jobs, onOpenJob, onClear, onAdvance, onDrop, onRestore }: {
+  jobs: JobPayload[];
+  onOpenJob: (id: string) => void;
+  onClear: (id: string) => void;
+  onAdvance: (id: string) => void;
+  onDrop: (id: string, stage: BoardStage) => void;
+  onRestore: (id: string) => void;
+}) {
+  const [over, setOver] = useState<BoardStage | null>(null);
+  const [showCleared, setShowCleared] = useState(false);
+  const groups = groupByStage(jobs);
+  const cleared = clearedJobs(jobs);
+  return (
+    <div className="space-y-4">
+      <LayoutGroup>
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
+          {STAGES.map((stage) => {
+            const column = groups[stage.id];
+            return (
+              <section
+                key={stage.id}
+                data-stage={stage.id}
+                className={`min-h-40 rounded-2xl p-2.5 ${over === stage.id ? 'bg-violet-soft' : 'bg-surface-2'}`}
+              >
+                <h3 className="mb-2 flex items-center gap-2 px-1 text-base font-extrabold text-ink">{stage.name}<span className="rounded-full bg-surface px-2 text-xs font-bold text-ink-muted">{column.length}</span></h3>
+                <AnimatePresence mode="popLayout">
+                  {column.map((job) => (
+                    <JobCard key={job.id} job={job} onOpenJob={onOpenJob} onClear={onClear} onAdvance={onAdvance} onDrop={onDrop} onHover={setOver} />
+                  ))}
+                </AnimatePresence>
+                {column.length === 0 ? (
+                  <p className="px-1 py-6 text-center text-sm text-ink-muted">
+                    {over === stage.id ? 'Drop here' : stage.id === 'offer' ? 'Drag a job here when an offer lands.' : 'Nothing here yet.'}
+                  </p>
+                ) : null}
+              </section>
+            );
+          })}
+        </div>
+      </LayoutGroup>
+      <section className="rounded-2xl bg-surface p-3">
+        <button type="button" aria-expanded={showCleared} className="flex w-full items-center gap-2 text-left" onClick={() => setShowCleared(!showCleared)}>
+          <b className="text-sm text-ink">Archive</b><span className="rounded-full bg-surface-2 px-2 text-xs font-bold text-ink-muted">{cleared.length}</span>
+          <span className="flex-1" />
+          <span className="text-xs text-ink-muted">{showCleared ? 'Hide' : 'Show'}</span>
+        </button>
+        <AnimatePresence>
+          {showCleared ? (
+            <motion.div key="cleared" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="overflow-hidden">
+              {cleared.length === 0 ? (
+                <p className="py-3 text-sm text-ink-muted">Nothing archived. Archived jobs stay here until you restore them.</p>
+              ) : (
+                <ul className="divide-y divide-line">
+                  {cleared.map((job) => (
+                    <li key={job.id} className="flex items-center gap-3 py-2">
+                      <span className="min-w-0 flex-1 text-sm"><b>{job.title}</b> <small className="text-ink-muted">{job.company} · was {stageLabel(job.previousStatus ?? 'applied')}</small></span>
+                      <button type="button" className="rounded-lg bg-surface-2 px-2.5 py-1 text-xs font-bold" onClick={() => onRestore(job.id)}>Restore</button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </motion.div>
+          ) : null}
+        </AnimatePresence>
+      </section>
+    </div>
+  );
+}
+
+type ListFilter = 'all' | BoardStage | 'skipped' | 'rejected';
+type ListSort = 'time' | 'alpha' | 'fit';
+
+export function JobsList({ jobs, onOpenJob, onStage, initialFilter = 'all' }: { jobs: JobPayload[]; onOpenJob: (id: string) => void; onStage: (id: string, status: string) => void; initialFilter?: ListFilter }) {
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState<ListFilter>(initialFilter);
+  const [sort, setSort] = useState<ListSort>('time');
+  const inBoard = (job: JobPayload): boolean => STAGES.some((stage) => stage.id === job.status);
+  const rows = jobs
+    .filter((job) => (filter === 'all' ? inBoard(job) : filter === 'skipped' ? isCleared(job) : job.status === filter))
+    .filter((job) => `${job.title} ${job.company}`.toLowerCase().includes(query.toLowerCase()))
+    .sort((a, b) => {
+      if (sort === 'fit') return (b.fit ?? -1) - (a.fit ?? -1);
+      if (sort === 'alpha') return a.title.localeCompare(b.title);
+      return (Date.parse(b.appliedAt ?? b.postedAt ?? '') || 0) - (Date.parse(a.appliedAt ?? a.postedAt ?? '') || 0);
+    });
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-3">
+        <input
+          aria-label="Search jobs"
+          placeholder="Search title or company"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          className="min-w-52 rounded-xl bg-surface px-3 py-1.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-violet-ink"
+        />
+        <Segmented<ListFilter> label="Stage filter" value={filter} onChange={setFilter} options={[['all', 'Open'], ['applied', 'Applied'], ['phone_screen', 'Phone'], ['onsite', 'Onsite'], ['offer', 'Offer'], ['skipped', 'Archived'], ['rejected', 'Rejected']]} />
+        <span className="flex-1" />
+        <Segmented<ListSort> label="Sort" value={sort} onChange={setSort} options={[['time', 'Newest'], ['alpha', 'A–Z'], ['fit', 'Fit']]} />
+      </div>
+      <div className="overflow-x-auto rounded-2xl bg-surface p-2">
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="text-left text-xs text-ink-muted"><th className="p-2">Job</th><th className="p-2">Where</th><th className="p-2">Fit</th><th className="p-2">Outreach</th><th className="p-2">Stage</th></tr>
+          </thead>
+          <tbody className="divide-y divide-line">
+            {rows.map((job) => (
+              <tr key={job.id}>
+                <td className="p-2"><button type="button" className="font-bold text-ink hover:underline" onClick={() => onOpenJob(job.id)}>{job.title}</button> <small className="text-ink-muted">{job.company}</small></td>
+                <td className="p-2"><small>{job.location}</small></td>
+                <td className="p-2">{job.fit === null ? '—' : <span className={`font-bold ${FIT_TEXT[fitTone(job.fit)]}`}>{job.fit}</span>}</td>
+                <td className="p-2"><small>{job.contacted} contacted · {job.accepted} accepted · {job.replied} replied</small></td>
+                <td className="p-2">
+                  <select aria-label={`Stage for ${job.title}`} value={job.status} onChange={(event) => onStage(job.id, event.target.value)} className="rounded-lg bg-surface-2 px-2 py-1">
+                    {STAGES.map((stage) => <option key={stage.id} value={stage.id}>{stage.name}</option>)}
+                    <option value="skipped">Archived</option>
+                    {job.status === 'rejected' ? <option value="rejected" disabled>Rejected</option> : null}
+                  </select>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {rows.length === 0 ? <p className="p-4 text-center text-sm text-ink-muted">No jobs match.</p> : null}
+      </div>
+    </div>
+  );
+}
+
+function AddApplication({ onAdd }: { onAdd: (title: string, company: string) => Promise<boolean> }) {
+  const [open, setOpen] = useState(false);
+  const [title, setTitle] = useState('');
+  const [company, setCompany] = useState('');
+  if (!open) {
+    return <button type="button" className="rounded-xl bg-violet px-3 py-1.5 text-sm font-bold text-on-violet" onClick={() => setOpen(true)}>+ Add application</button>;
+  }
+  const submit = async (event: React.FormEvent): Promise<void> => {
+    event.preventDefault();
+    if (title.trim() === '' || company.trim() === '') return;
+    if (await onAdd(title.trim(), company.trim())) {
+      setTitle('');
+      setCompany('');
+      setOpen(false);
+    }
+  };
+  const field = 'rounded-xl bg-surface px-3 py-1.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-violet-ink';
+  return (
+    <form className="flex flex-wrap items-center gap-2" onSubmit={(event) => { void submit(event); }}>
+      <input className={field} aria-label="Job title" placeholder="Job title" value={title} onChange={(event) => setTitle(event.target.value)} />
+      <input className={field} aria-label="Company" placeholder="Company" value={company} onChange={(event) => setCompany(event.target.value)} />
+      <button type="submit" className="rounded-xl bg-violet px-3 py-1.5 text-sm font-bold text-on-violet">Add</button>
+      <button type="button" className="rounded-xl bg-surface-2 px-3 py-1.5 text-sm font-bold" onClick={() => setOpen(false)}>Cancel</button>
+    </form>
+  );
+}

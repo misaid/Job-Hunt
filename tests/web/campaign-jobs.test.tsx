@@ -1,0 +1,41 @@
+import { describe, expect, it } from 'vitest';
+import { renderToStaticMarkup } from 'react-dom/server';
+import CampaignDetail from '@/views/CampaignDetail';
+import type { CampaignDetailPayload, CampaignTargetPayload, JobPayload } from '../../src/shared/api-contract';
+
+const job = (id: string, title: string): JobPayload => ({
+  id, title, company: 'Acme', location: 'Edmonton', workplaceType: 'hybrid', url: '', postedText: '', postedAt: null, status: 'applied',
+  previousStatus: null, interviewAt: null, appliedAt: null, mediaKey: null, campaignId: 'cmp_1', fit: 70, contacted: 0, accepted: 0, replied: 0,
+});
+const target = (n: number, bestJobId: string | null): CampaignTargetPayload => ({
+  id: `per_${n}`, personId: `per_${n}`, name: `Person ${n}`, headline: 'Engineer', company: 'Acme', profileSlug: `s${n}`, profileUrl: '',
+  degree: 2, relationship: 'none', location: null, score: 50, status: 'requested', campaignId: 'cmp_1', campaignRole: 'x', campaignCompany: 'Acme',
+  mediaKey: null, discoveredAt: '2026-10-01T00:00:00.000Z', targetUpdatedAt: '2026-10-02T00:00:00.000Z', bestJobId,
+});
+const detail = (jobs: JobPayload[], targets: CampaignTargetPayload[]): CampaignDetailPayload => ({
+  campaign: { id: 'cmp_1', company: 'Acme', roleTitle: 'Data Engineer', status: 'active', companyMediaKey: null, targets: targets.length, contacted: 0, accepted: 0, replied: 0, topScore: 50, jobDescription: '', jobUrl: null, companyUrl: null },
+  jobs, targets,
+});
+const render = (p: CampaignDetailPayload) => renderToStaticMarkup(<CampaignDetail payload={p} onBack={() => {}} onOpenJob={() => {}} />);
+
+describe('CampaignDetail jobs', () => {
+  it('lists the campaign jobs with an Open job button each', () => {
+    const html = render(detail([job('j1', 'Data Engineer'), job('j2', 'Platform Engineer')], [target(1, 'j1')]));
+    expect(html).toContain('Jobs in this campaign');
+    expect(html.match(/Open job/g)).toHaveLength(2);
+  });
+
+  it('shows the Best for column and a job filter only with two or more jobs', () => {
+    const two = render(detail([job('j1', 'Data Engineer'), job('j2', 'Platform Engineer')], [target(1, 'j2')]));
+    expect(two).toContain('best for');
+    expect(two).toContain('aria-label="Filter by job"');
+    const one = render(detail([job('j1', 'Data Engineer')], [target(1, null)]));
+    expect(one).not.toContain('best for');
+    expect(one).not.toContain('Filter by job');
+  });
+
+  it('copes with a campaign that has no jobs', () => {
+    const html = render(detail([], [target(1, null)]));
+    expect(html).toContain('No jobs recorded for this campaign yet.');
+  });
+});

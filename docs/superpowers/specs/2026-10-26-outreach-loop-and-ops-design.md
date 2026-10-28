@@ -35,7 +35,7 @@ call.** No background work, no scheduler, no auto-apply, no auto-reply.
 ### In scope
 
 **Tier 1 — loop closure**
-- `check_replies`: read-only thread scan; never records a reply.
+- `check_replies`: read-only read of one person's thread (no bulk mode, since opening a thread marks it read); never records a reply.
 - Candidate profile: `save_my_profile`, `get_my_profile`, included in
   `get_outreach_context`.
 - Follow-ups: due-state derivation, `prepare_follow_up`, dashboard rung.
@@ -125,13 +125,13 @@ copies the original file to `state.json.v1.bak` before writing.
 
 ### Reply scan
 
-`check_replies({campaignId?, personId?, limit?})` selects connected targets,
-newest outbound message first, paced like sends. For each, the adapter opens the
-existing conversation read-only, captures the page HTML, and parses delivered
-messages with `parseThreadHtml`. It returns every message plus the inbound
-messages that arrived after the last outbound one. It never writes. A failure on
-one person is reported per person (`{personId, code, message}`) and does not
-abort the rest.
+`check_replies({personId, campaignId?})` reads exactly one person's conversation.
+Opening a thread marks it read on LinkedIn, so there is deliberately no bulk mode:
+`personId` is required and the person must be a confirmed connection. The adapter
+opens the existing conversation read-only, captures the page HTML, and parses
+delivered messages with `parseThreadHtml`. It returns every message plus the
+inbound messages that arrived after the last outbound one. It never writes. An
+unreadable thread is reported as `{personId, code, message}` in `failed`.
 
 ### Follow-ups
 

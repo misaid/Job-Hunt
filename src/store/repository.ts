@@ -4,6 +4,8 @@ import { APPROVAL_TTL_MS } from '../config.js';
 import { applySettingsPatch } from '../domain/settings.js';
 import type { StateFile, StateDoc } from './state.js';
 import type {
+  ThreadMessage,
+  ReplySentiment,
   Approval,
   ApprovalPayload,
   Campaign,
@@ -66,6 +68,7 @@ export interface AppendInteractionInput {
   error?: string;
   sentiment?: 'positive' | 'neutral' | 'negative';
   stage?: 'follow_up';
+  dateLabel?: string;
   at?: Date;
 }
 
@@ -243,6 +246,7 @@ export class Store {
             postedText: '',
             postedAt: campaign.appliedAt ?? null,
             status: 'applied',
+            history: [{ status: 'applied', at }],
             campaignId: campaign.id,
             firstSeenAt: at,
             lastSeenAt: at,
@@ -331,6 +335,27 @@ export class Store {
       const person = this.getPerson(personId);
       person.relationship = relationship;
       if (degree !== undefined) person.degree = degree;
+      return person;
+    });
+  }
+
+  /** Keep the conversation that was just read for this one person, replacing any earlier snapshot. Writes no interaction. */
+  saveThread(personId: string, messages: ThreadMessage[]): Person {
+    return this.update(() => {
+      const person = this.getPerson(personId);
+      person.thread = { readAt: this.clock().toISOString(), messages: messages.map((message) => ({ ...message })) };
+      return person;
+    });
+  }
+
+  /** Record the overall sentiment of the conversation that was last read. A new read clears it. */
+  setThreadSentiment(personId: string, sentiment: ReplySentiment): Person {
+    return this.update(() => {
+      const person = this.getPerson(personId);
+      if (person.thread === undefined) {
+        throw new AppError('NO_THREAD', 'no conversation has been read for this person yet', 'Run check_replies for this person first, then rate the thread.');
+      }
+      person.thread.sentiment = sentiment;
       return person;
     });
   }
@@ -461,6 +486,7 @@ export class Store {
         postedText: '',
         postedAt: input.postedAt ?? campaign.appliedAt ?? null,
         status: campaign.appliedAt ? 'applied' : 'new',
+        ...(campaign.appliedAt ? { history: [{ status: 'applied' as const, at }] } : {}),
         campaignId: campaign.id,
         firstSeenAt: at,
         lastSeenAt: at,
@@ -527,6 +553,7 @@ export class Store {
         postedText: '',
         postedAt: input.postedAt ?? at,
         status: 'applied',
+        history: [{ status: 'applied', at }],
         firstSeenAt: at,
         lastSeenAt: at,
         ...(input.note !== undefined ? { notes: input.note } : {}),
@@ -539,8 +566,42 @@ export class Store {
   setJobStatus(id: string, status: JobStatus, note?: string): Job {
     return this.update(() => {
       const job = this.getJob(id);
+      if (job.status !== status) (job.history ??= []).push({ status, at: this.clock().toISOString() });
+      if (status === 'skipped') {
+        // Clearing remembers where the job was so Restore can put it back; clearing twice keeps the first stage.
+        if (job.status !== 'skipped') job.previousStatus = job.status;
+      } else {
+        delete job.previousStatus;
+      }
       job.status = status;
       if (note !== undefined) job.notes = note;
+      return job;
+    });
+  }
+
+  /** Undo a clear: back to the stage the job was cleared from, or applied when none was recorded. */
+  restoreJob(id: string): Job {
+    return this.update(() => {
+      const job = this.getJob(id);
+      // A stale Undo or a double click must not demote a job that has since moved on.
+      if (job.status !== 'skipped') throw new AppError('INVALID_INPUT', `Job ${id} is not cleared`, 'Only a cleared job can be restored.');
+      const restored = job.previousStatus ?? 'applied';
+      (job.history ??= []).push({ status: restored, at: this.clock().toISOString() });
+      job.status = restored;
+      delete job.previousStatus;
+      return job;
+    });
+  }
+
+  /** Set or clear (null) the time of a job's next interview. */
+  setJobInterview(id: string, at: string | null): Job {
+    if (at !== null && Number.isNaN(Date.parse(at))) {
+      throw new AppError('INVALID_INPUT', 'interview time is not a valid date', 'Pass an ISO date-time such as 2026-10-22T14:00:00-06:00, or null to clear it.');
+    }
+    return this.update(() => {
+      const job = this.getJob(id);
+      if (at === null) delete job.interviewAt;
+      else job.interviewAt = new Date(at).toISOString();
       return job;
     });
   }
@@ -659,6 +720,7 @@ export class Store {
       ...(input.error !== undefined ? { error: input.error } : {}),
       ...(input.sentiment !== undefined ? { sentiment: input.sentiment } : {}),
       ...(input.stage !== undefined ? { stage: input.stage } : {}),
+      ...(input.dateLabel !== undefined ? { dateLabel: input.dateLabel } : {}),
     };
     return this.update((doc) => {
       doc.interactions.push(interaction);

@@ -34,3 +34,19 @@ describe('parseJobDetailHtml', () => {
     expect(parseJobDetailHtml('<html><body><p>Nothing here</p></body></html>').description).toBe('');
   });
 });
+
+describe('parseThreadHtml with the overlay markup', () => {
+  const messages = parseThreadHtml(fs.readFileSync(path.join('tests', 'fixtures', 'thread-overlay.html'), 'utf8'));
+
+  it('reads messages whose item is a div and whose body is a p', () => {
+    expect(messages.map((m) => [m.direction, m.text])).toEqual([
+      ['in', 'Hello'],
+      ['out', 'Thanks for reaching out & saying hi.'],
+      ['in', 'Why did you reach out? I have a question.'],
+    ]);
+  });
+
+  it('keeps each message time, and skips an item with no body', () => {
+    expect(messages.map((m) => m.atText)).toEqual(['1:47 PM', '2:10 PM', '2:47 PM']);
+  });
+});

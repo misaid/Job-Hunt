@@ -7,6 +7,29 @@ first message.
 
 Nothing is sent without a prepared approval id. Nothing runs in the background.
 
+## Features
+
+**Outreach from an AI client**
+
+| Area | What it does | Tools |
+|---|---|---|
+| Campaigns | A campaign per job you applied to; update, list, inspect | `create_campaign`, `create_campaign_from_job`, `add_campaign_for_job`, `update_campaign`, `list_campaigns`, `get_campaign`, `list_targets` |
+| People | Search a company, rank by role fit, persona, degree and mutuals; notes | `search_people`, `list_connections`, `refresh_people`, `resolve_unknown`, `set_person_note` |
+| Connection requests | With or without a note, sent only after approval | `prepare_connection_request(s)`, `send_connection_request`, `check_accepted_connections` |
+| Messages | Drafting context, messages and follow-ups, sent only after approval | `get_outreach_context`, `prepare_message`, `prepare_follow_up`, `send_message`, `list_approvals`, `cancel_approval`, `log_reply` |
+| Replies | Read the Focused inbox list without opening threads; read one chosen person's thread; rate it | `check_inbox`, `check_replies`, `rate_thread` |
+| Jobs | Search postings (newest first, fully remote hidden), track the pipeline, score fit | `search_jobs`, `list_jobs`, `set_job_status`, `add_job_for_campaign`, `add_applied_job`, `score_job_fit` |
+| Profile and variants | Candidate profile for fit and drafting; message variants | `save_my_profile`, `get_my_profile`, `save_variant`, `list_variants` |
+| Photos and logos | On-demand capture, paced, 10 per call | `capture_media` |
+| Stats, settings, data | Stats, pacing, quiet hours, daily goals, export and import | `get_outreach_stats`, `get_settings`, `update_settings`, `export_data`, `import_data` |
+| Session and runtime | Sign-in, readiness, standby and take-over | `auth_status`, `is_ready`, `mcp_status`, `take_over` |
+
+**Dashboard (J\*b Hunt)**: Board (kanban and list of applied jobs, archive with undo, restore, job drawer with fit and best contacts), Outreach (who replied, accepted or is due a follow-up; read thread and draft; edit; review; "Yes, send to <name>"), Campaigns, Insights (KPIs, send-time heatmap, pipeline, leaderboard) and Settings (daily goals, variants). It runs inside the MCP; `npm run dashboard` alone is read-only.
+
+**Safety**: single-use approvals with a 15 minute life; `[ ] < > { }` and look-alikes refused on every send path; placeholder, recipient, duplicate, pacing and quiet-hours checks at send time; a canceled approval is never sent; one MCP, one Chromium and one dashboard at a time; shutdown waits for a send in progress.
+
+**Added in v2**: the J\*b Hunt dashboard redesign, inbox reading without opening threads (`check_inbox`, single-person `check_replies`, `rate_thread`), sending from the dashboard with review and confirm, the forbidden-character rule, stronger approval checks, and the one-MCP lock with standby, `mcp_status`, `take_over` and the Hand over banner.
+
 ## Requirements
 
 - Node >= 22
@@ -162,6 +185,38 @@ Everything is computed server-side from the store; the page only renders. Access
 requires the per-run token in the URL it prints, which is set as a cookie on
 first load — a convenient guard against another web page reading your outreach
 data out of your browser.
+
+## Dashboard actions
+
+When the MCP server is running, the dashboard on its URL can act on **Replied** and
+accepted people, not just show them. Everything goes through the same checks as the
+`send_message` tool.
+
+- **Read thread and draft** opens that one person's LinkedIn thread, saves it, and has
+  Claude draft a reply. The draft is a suggestion only; nothing is sent.
+- **Edit or write your own** in the box. Live checks show problems as you type
+  (forbidden characters, repeated text, quiet hours, pacing).
+- **Review** prepares an approval for exactly that text. The button then reads
+  "Yes, send to <name>", and the send is refused if the text, person, or approval no
+  longer match what you reviewed.
+- The characters `[ ] < > { }` are never sent. Text containing them cannot be reviewed.
+- Claude drafting runs through your local `claude` CLI with no tools, so it can only
+  return text.
+- The standalone `npm run dashboard` stays read-only: the buttons answer "start the
+  MCP to use this".
+
+## One MCP at a time
+
+Only one MCP server may drive the browser profile. The server that starts first takes
+a lock (`mcp.lock` in the data directory) and stays active. A second one starts in
+**standby**: it serves `mcp_status` but refuses browser tools until it is active.
+
+- `mcp_status` reports whether this server is active or on standby and where the
+  dashboard is.
+- `take_over` asks the active server to let go. The active dashboard then shows a
+  banner with **Hand over** (release the lock; the waiting one activates) or
+  **Keep this one** (decline; the waiter stays on standby).
+- `npm run login` and `npm run smoke` refuse to run while an MCP server is running.
 
 ## Manual end-to-end check
 

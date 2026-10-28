@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { StateFile } from '../../src/store/state.js';
 import { Store } from '../../src/store/repository.js';
 import type { Deps } from '../../src/deps.js';
-import { getOutreachStats, logReply, saveVariant, updateSettings } from '../../src/tools/stats.js';
+import { getOutreachStats, logReply, logReplySchema, rateThread, rateThreadSchema, saveVariant, updateSettings, updateSettingsSchema } from '../../src/tools/stats.js';
 
 let dir: string;
 let deps: Deps;
@@ -43,15 +43,57 @@ describe('variants', () => {
 });
 
 describe('logReply', () => {
-  it('marks the target replied and records a summary', async () => {
+  it('marks the target replied and records the sentiment, with no text of its own', async () => {
     const { campaign, people } = seed();
     const person = people[0]!;
-    const reply = await logReply(deps, { personId: person.id, campaignId: campaign.id, summary: 'happy to chat', sentiment: 'positive' });
+    const reply = await logReply(deps, { personId: person.id, campaignId: campaign.id, sentiment: 'positive' });
     expect(reply.target?.status).toBe('replied');
     const logged = deps.store.lastInteractionFor(person.id);
     expect(logged?.type).toBe('reply_logged');
     expect(logged?.sentiment).toBe('positive');
-    expect(logged?.text).toBe('happy to chat');
+    expect(logged?.text).toBeUndefined();
+  });
+
+  it('has no summary field: one passed in is dropped, never stored', async () => {
+    expect(logReplySchema.parse({ personId: 'p', sentiment: 'neutral', summary: 'a summary' })).toEqual({ personId: 'p', sentiment: 'neutral' });
+    const { people } = seed();
+    await logReply(deps, { personId: people[0]!.id, summary: 'a summary' } as never);
+    expect(deps.store.lastInteractionFor(people[0]!.id)?.text).toBeUndefined();
+  });
+});
+
+describe('rateThread', () => {
+  it('records one overall sentiment for the conversation that was read', async () => {
+    const { people } = seed();
+    const person = people[0]!;
+    deps.store.saveThread(person.id, [{ direction: 'in', text: 'Sounds great, let us talk' }]);
+    const result = await rateThread(deps, { personId: person.id, sentiment: 'positive' });
+    expect(result.thread?.sentiment).toBe('positive');
+    expect(deps.store.getPerson(person.id).thread?.sentiment).toBe('positive');
+    expect(rateThreadSchema.safeParse({ personId: 'p', sentiment: 'angry' }).success).toBe(false);
+  });
+
+  it('can be changed later and does not touch the messages', async () => {
+    const { people } = seed();
+    const person = people[0]!;
+    deps.store.saveThread(person.id, [{ direction: 'in', text: 'ok' }]);
+    await rateThread(deps, { personId: person.id, sentiment: 'neutral' });
+    await rateThread(deps, { personId: person.id, sentiment: 'negative' });
+    expect(deps.store.getPerson(person.id).thread).toMatchObject({ sentiment: 'negative', messages: [{ direction: 'in', text: 'ok' }] });
+  });
+
+  it('asks for the thread to be read first when there is none', async () => {
+    const { people } = seed();
+    await expect(rateThread(deps, { personId: people[0]!.id, sentiment: 'neutral' })).rejects.toMatchObject({ code: 'NO_THREAD' });
+  });
+
+  it('a new read keeps the messages fresh and drops the old rating, since it described an older conversation', async () => {
+    const { people } = seed();
+    const person = people[0]!;
+    deps.store.saveThread(person.id, [{ direction: 'in', text: 'a' }]);
+    await rateThread(deps, { personId: person.id, sentiment: 'positive' });
+    deps.store.saveThread(person.id, [{ direction: 'in', text: 'a' }, { direction: 'in', text: 'b' }]);
+    expect(deps.store.getPerson(person.id).thread?.sentiment).toBeUndefined();
   });
 });
 
@@ -82,5 +124,13 @@ describe('settings', () => {
     const updated = await updateSettings(deps, { invitesPerDay: 4 });
     expect(updated.invitesPerDay).toBe(4);
     await expect(updateSettings(deps, { minDelayMs: 9000, maxDelayMs: 1000 })).rejects.toThrow(/minDelayMs/);
+  });
+
+  it('lets the MCP tool set the daily goals, keeping them through validation', async () => {
+    const parsed = updateSettingsSchema.parse({ dailyGoalApplied: 3, dailyGoalInvites: 20, dailyGoalMessages: 0 });
+    expect(parsed).toEqual({ dailyGoalApplied: 3, dailyGoalInvites: 20, dailyGoalMessages: 0 });
+    expect(() => updateSettingsSchema.parse({ dailyGoalApplied: -1 })).toThrow();
+    const updated = await updateSettings(deps, parsed);
+    expect(updated).toMatchObject({ dailyGoalApplied: 3, dailyGoalInvites: 20, dailyGoalMessages: 0 });
   });
 });

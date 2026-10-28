@@ -1,0 +1,115 @@
+import { AppError } from '../errors.js';
+import { PlaywrightBrowser } from '../browser/adapter.js';
+import { withBrowserMutex } from '../browser/guarded.js';
+import { launchSession, type SessionHandle } from '../browser/session.js';
+import type { MutableDeps } from '../deps.js';
+import { acquireInstanceLock, type InstanceLock } from './instance-lock.js';
+import { BrowserMutex } from './browser-mutex.js';
+import { runtime, shuttingDownError } from './runtime.js';
+import { drainBrowserWork, type DrainTarget } from './shutdown.js';
+import type { DashboardActions } from '../dashboard/actions.js';
+import { createDashboardActions } from '../dashboard/actions-impl.js';
+import { runClaudeCli } from '../agent/claude-draft.js';
+import { startDashboardServerNear, type DashboardServer } from '../dashboard/server.js';
+import { loadOrCreateDashboardToken } from '../dashboard/token.js';
+
+export interface ActivateOptions {
+  /** A lock the caller already acquired (startup). Otherwise activate acquires one. */
+  lock?: InstanceLock;
+  /** Injectable so tests never launch a real browser. */
+  launch?: (profileDir: string, headless: boolean) => Promise<SessionHandle>;
+  /** Builds the dashboard's send-flow actions. Absent means the embedded dashboard stays read-only. */
+  createActions?: (deps: MutableDeps, ctx: { mutex: BrowserMutex; setBusy: (busy: boolean) => void }) => DashboardActions;
+  /** Preferred dashboard port; defaults to LINKEDIN_MCP_DASHBOARD_PORT or 8787. */
+  dashboardPort?: number;
+  /** Injectable so tests can force a dashboard failure. */
+  startDashboard?: typeof startDashboardServerNear;
+  /** The graceful shutdown a "Hand over" click runs. Absent means the embedded dashboard cannot hand over. */
+  shutdown?: () => void | Promise<void>;
+}
+
+let dashboard: DashboardServer | null = null;
+/** The active browser's mutex and dashboard-send count, for the shutdown drain. */
+let drainTarget: DrainTarget | null = null;
+
+/**
+ * Shutdown drain: refuse new browser work, then wait (bounded) for a running browser action or
+ * dashboard send to finish and record its outcome. A no-op on standby.
+ */
+export async function drainBrowser(opts: { timeoutMs?: number; log?: (m: string) => void } = {}): Promise<void> {
+  const target = drainTarget;
+  if (target) await drainBrowserWork(target, opts);
+}
+
+/** The production seam: the embedded dashboard gets the real send-flow actions, drafting through the claude CLI. */
+export const productionActions: NonNullable<ActivateOptions['createActions']> = (deps, { mutex, setBusy }) =>
+  createDashboardActions(deps, { runClaude: runClaudeCli, mutex, setBusy });
+
+/** Stop the embedded dashboard if one is running. Idempotent. */
+export async function stopDashboard(): Promise<void> {
+  const d = dashboard;
+  dashboard = null;
+  await d?.close();
+}
+
+/**
+ * Turn a standby (or freshly built) deps object into an active one, in place: tools captured `deps`
+ * at registration, so the browser and session are assigned onto the same object.
+ */
+export async function activate(deps: MutableDeps, opts: ActivateOptions = {}): Promise<void> {
+  // Shutdown already began (the caller still owns and releases any lock it passed in).
+  if (runtime.isShuttingDown()) throw shuttingDownError();
+  let lock = opts.lock;
+  if (!lock) {
+    const res = acquireInstanceLock(deps.config.dataDir, deps.now);
+    if (res.status !== 'acquired') {
+      throw new AppError(
+        'MCP_RUNNING',
+        res.status === 'held'
+          ? `Another LinkedIn outreach MCP (pid ${res.holder.pid}) still holds the lock.`
+          : 'Another LinkedIn outreach MCP is starting and holds the lock.',
+        'Stay in standby; ask the owner, then call take_over again.',
+      );
+    }
+    lock = res.lock;
+  }
+  let session: SessionHandle;
+  try {
+    session = await (opts.launch ?? launchSession)(deps.config.profileDir, true);
+  } catch (err) {
+    lock.release();
+    throw err;
+  }
+  // The lock is busy while the browser mutex is held or a dashboard send is running (which also
+  // covers its wait for the mutex). Neither source may clear the other's busy.
+  let mutexBusy = false;
+  let sends = 0;
+  const syncBusy = (): void => runtime.setBusy(mutexBusy || sends > 0);
+  const mutex = new BrowserMutex({ onBusyChange: (busy) => { mutexBusy = busy; syncBusy(); } });
+  const setBusy = (busy: boolean): void => { sends = Math.max(0, sends + (busy ? 1 : -1)); syncBusy(); };
+  const raw = new PlaywrightBrowser(session, deps.config.artifactsDir, deps.now, deps.media);
+  deps.browser = withBrowserMutex(raw, mutex);
+  deps.session = session;
+  drainTarget = { mutex, sends: () => sends };
+  runtime.setActive(lock);
+  await startEmbeddedDashboard(deps, mutex, setBusy, opts);
+}
+
+async function startEmbeddedDashboard(deps: MutableDeps, mutex: BrowserMutex, setBusy: (busy: boolean) => void, opts: ActivateOptions): Promise<void> {
+  try {
+    await stopDashboard();
+    const server = await (opts.startDashboard ?? startDashboardServerNear)({
+      config: deps.config,
+      token: loadOrCreateDashboardToken(deps.config.dataDir),
+      now: deps.now,
+      port: opts.dashboardPort,
+      actions: opts.createActions?.(deps, { mutex, setBusy }),
+      runtime: opts.shutdown ? { shutdown: opts.shutdown, isShuttingDown: () => runtime.isShuttingDown() } : undefined,
+    });
+    dashboard = server;
+    runtime.setDashboardUrl(server.url);
+  } catch (err) {
+    // The MCP's tools do not depend on the dashboard; report and carry on.
+    console.error(`Dashboard did not start: ${err instanceof Error ? err.message : 'unknown error'}`);
+  }
+}

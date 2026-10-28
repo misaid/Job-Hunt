@@ -6,7 +6,8 @@ import { AppError } from '../errors.js';
 import { rankPerson } from '../domain/ranking.js';
 import { awaitDelay, evaluatePacing } from '../domain/pacing.js';
 import { followUpStatus } from '../domain/followup.js';
-import type { Campaign, RawPerson } from '../types.js';
+import { matchInboxReplies } from '../domain/inbox.js';
+import type { Campaign, Person, RawPerson } from '../types.js';
 
 async function resolveCompanyId(deps: Deps, campaign: Campaign | undefined, input: { company: string; companyUrl?: string }): Promise<string> {
   if (campaign?.companyId) return campaign.companyId;
@@ -119,52 +120,83 @@ export async function checkAcceptedConnections(deps: Deps, input: { campaignId?:
   return { newlyConnected, stillPending };
 }
 
-export async function checkReplies(deps: Deps, input: { campaignId?: string; personId?: string; limit?: number }) {
-  const limit = Math.min(Math.max(input.limit ?? 10, 1), 50);
-  const people = (input.personId ? [deps.store.getPerson(input.personId)] : deps.store.listPeople())
-    .filter((person) => person.relationship === 'connected');
-  const candidates = people
-    .map((person) => {
-      const sends = deps.store.listInteractions({
-        personId: person.id,
-        type: 'message_sent',
-        ...(input.campaignId ? { campaignId: input.campaignId } : {}),
-      }).filter((interaction) => interaction.outcome === 'ok')
-        .sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
-      const last = sends.at(-1);
-      return last === undefined ? undefined : { person, last, campaignId: input.campaignId ?? last.campaignId };
-    })
-    .filter((entry): entry is NonNullable<typeof entry> => entry !== undefined)
-    .sort((a, b) => (a.last.at < b.last.at ? 1 : a.last.at > b.last.at ? -1 : 0))
-    .slice(0, limit);
+export const checkRepliesSchema = z.object({
+  personId: z.string().min(1),
+  campaignId: z.string().optional(),
+});
+
+/**
+ * Reads exactly one conversation. Opening a thread marks it read on LinkedIn, so this is never a scan:
+ * the person is required, and nothing else's thread is touched. It never changes anything on LinkedIn and never
+ * records a reply; it saves the conversation it read onto that person so the dashboard can show it.
+ */
+export async function checkReplies(deps: Deps, input: { personId: string; campaignId?: string }) {
+  if (typeof input.personId !== 'string' || input.personId.trim() === '') {
+    throw new AppError('INVALID_INPUT', 'check_replies reads one person at a time', 'Pass the personId of the conversation you want to open. Opening a thread marks it as read on LinkedIn, so there is no bulk mode.');
+  }
+  const person = deps.store.getPerson(input.personId);
+  if (person.relationship !== 'connected') {
+    throw new AppError('NOT_CONNECTED', 'this person is not a confirmed connection, so there is no conversation to read', 'Run check_accepted_connections to confirm the connection first. Nothing was opened.');
+  }
+  const last = deps.store.listInteractions({
+    personId: person.id,
+    type: 'message_sent',
+    ...(input.campaignId ? { campaignId: input.campaignId } : {}),
+  }).filter((interaction) => interaction.outcome === 'ok')
+    .sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0))
+    .at(-1);
 
   const threads: Array<Record<string, unknown>> = [];
   const failed: Array<{ personId: string; code: string; message: string }> = [];
-  for (const [index, candidate] of candidates.entries()) {
-    if (index > 0) await awaitDelay(deps.store.getSettings(), deps.sleep, deps.random);
-    try {
-      const messages = await deps.browser.readThread(candidate.person.profileSlug, candidate.person.name);
-      const lastOut = messages.map((message) => message.direction).lastIndexOf('out');
-      const newReplies = (lastOut === -1 ? messages : messages.slice(lastOut + 1))
-        .filter((message) => message.direction === 'in');
-      threads.push({
-        personId: candidate.person.id,
-        person: candidate.person,
-        campaignId: candidate.campaignId ?? null,
-        lastOutboundAt: candidate.last.at,
-        messages,
-        newReplies,
-        needsReply: newReplies.length > 0,
-      });
-    } catch (err) {
-      failed.push({
-        personId: candidate.person.id,
-        code: err instanceof AppError ? err.code : 'SELECTOR_FAILED',
-        message: err instanceof Error ? err.message : 'the thread could not be read',
-      });
-    }
+  try {
+    const messages = await deps.browser.readThread(person.profileSlug, person.name);
+    // Keep what was read, for this person only, so the dashboard can show the whole conversation.
+    deps.store.saveThread(person.id, messages);
+    const lastOut = messages.map((message) => message.direction).lastIndexOf('out');
+    const newReplies = (lastOut === -1 ? messages : messages.slice(lastOut + 1))
+      .filter((message) => message.direction === 'in');
+    threads.push({
+      personId: person.id,
+      person,
+      campaignId: input.campaignId ?? last?.campaignId ?? null,
+      lastOutboundAt: last?.at ?? null,
+      messages,
+      newReplies,
+      needsReply: newReplies.length > 0,
+    });
+  } catch (err) {
+    failed.push({
+      personId: person.id,
+      code: err instanceof AppError ? err.code : 'SELECTOR_FAILED',
+      message: err instanceof Error ? err.message : 'the thread could not be read',
+    });
   }
-  return { checked: candidates.length, threads, failed };
+  return { checked: 1, threads, failed };
+}
+
+/**
+ * Look at the Messaging list for new replies from people you track, without opening any conversation, so
+ * nothing is marked as read. Each new reply is saved as `reply_detected` with the snippet LinkedIn shows.
+ * Conversations that do not match a connected person you have messaged are dropped, never stored or returned.
+ */
+export async function checkInbox(deps: Deps, _input: Record<string, never>) {
+  const rows = await deps.browser.readInboxList();
+  // An empty list is far more likely a page that did not render than an inbox with no conversations, and
+  // reporting "nothing new" would hide that. Say so instead.
+  if (rows.length === 0) {
+    throw new AppError('SELECTOR_FAILED', 'no conversations were read from the Messaging list', 'Run check_inbox again. If it keeps coming back empty, open LinkedIn and check that the Messaging list under Focused shows conversations.');
+  }
+  const state = deps.store.raw();
+  const { detections, ambiguous } = matchInboxReplies(rows, state.people, state.interactions, state.targets);
+  const newReplies = detections.map((detection) => {
+    deps.store.appendInteraction({
+      type: 'reply_detected', personId: detection.personId,
+      ...(detection.campaignId !== undefined ? { campaignId: detection.campaignId } : {}),
+      text: detection.snippet, dateLabel: detection.dateLabel,
+    });
+    return { personId: detection.personId, name: deps.store.getPerson(detection.personId).name, snippet: detection.snippet, dateLabel: detection.dateLabel };
+  });
+  return { checked: rows.length, newReplies, ambiguous };
 }
 
 export async function refreshPeople(deps: Deps, input: { campaignId?: string; personIds?: string[]; limit?: number }) {
@@ -243,6 +275,28 @@ export async function resolveUnknown(deps: Deps, input: {
   };
 }
 
+/**
+ * The conversation to write a reply from: the whole thread as last read, its overall sentiment, and any reply seen
+ * in the inbox list after that. Null when there is nothing to go on. With only a preview it says to read the thread
+ * first, so a reply is never written from a snippet alone.
+ */
+function conversationFor(deps: Deps, person: Person) {
+  const detected = deps.store.listInteractions({ personId: person.id, type: ['reply_detected'] })
+    .filter((interaction) => interaction.text !== undefined)
+    .sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0))[0];
+  const thread = person.thread;
+  const newer = detected !== undefined && (thread === undefined || detected.at > thread.readAt) ? detected : undefined;
+  if (thread === undefined && newer === undefined) return null;
+  return {
+    threadRead: thread !== undefined,
+    readAt: thread?.readAt ?? null,
+    sentiment: thread?.sentiment ?? null,
+    messages: thread?.messages ?? [],
+    newerPreview: newer === undefined ? null : { text: newer.text ?? '', dateLabel: newer.dateLabel ?? null, at: newer.at },
+    ...(thread === undefined ? { advice: 'Only a preview of the latest message is known. Run check_replies for this person to read the whole thread before drafting.' } : {}),
+  };
+}
+
 export async function getOutreachContext(deps: Deps, input: { personId: string; campaignId?: string }) {
   const person = deps.store.getPerson(input.personId);
   const campaign = input.campaignId
@@ -263,6 +317,7 @@ export async function getOutreachContext(deps: Deps, input: { personId: string; 
       settings,
       now,
     }),
+    conversation: conversationFor(deps, person),
     priorMessages: deps.store.listInteractions({ personId: person.id, type: ['invite_sent', 'message_sent'] })
       .map((interaction) => ({ type: interaction.type, text: interaction.text, at: interaction.at, variant: interaction.variant })),
     variants: deps.store.listVariants(),
@@ -295,12 +350,11 @@ export function registerDiscoveryTools(server: McpServer, deps: Deps): void {
   registerTool(server, deps, 'check_accepted_connections', 'Refresh pending invitations and report who accepted.', z.object({
     campaignId: z.string().optional(), since: z.string().optional(),
   }), checkAcceptedConnections);
-  registerTool(server, deps, 'get_outreach_context', 'Everything needed to draft: person, campaign JD, profile, follow-up state, prior messages, variants, limits, and pacing.', z.object({
+  registerTool(server, deps, 'get_outreach_context', 'Everything needed to draft: person, campaign JD, profile, follow-up state, the conversation (whole saved thread, overall sentiment, any newer preview), your sent messages, variants, limits, and pacing.', z.object({
     personId: z.string(), campaignId: z.string().optional(),
   }), getOutreachContext);
-  registerTool(server, deps, 'check_replies', 'Read the conversations of connected people and return inbound messages since your last message. Read-only.', z.object({
-    campaignId: z.string().optional(), personId: z.string().optional(), limit: z.number().int().min(1).max(50).optional(),
-  }), checkReplies);
+  registerTool(server, deps, 'check_inbox', 'Look at the LinkedIn Messaging list (the Focused inbox only) for new replies from connected people you track (messaged, or a campaign target). Read-only and does NOT open any conversation, so nothing is marked as read. Returns who replied and the latest snippet only; conversations that do not match a tracked person are discarded. Follow up with check_replies for ONE person when the user wants to read and answer.', z.object({}), checkInbox);
+  registerTool(server, deps, 'check_replies', 'Open ONE connected person\'s conversation and return the inbound messages since your last message. Never changes anything on LinkedIn; saves the thread it read on that person so the dashboard shows the whole conversation. personId is required: opening a thread marks it as read on LinkedIn, so there is deliberately no bulk mode. Only call this for a person the user wants to answer now.', checkRepliesSchema, checkReplies);
   registerTool(server, deps, 'set_person_note', 'Store a personalization hook about a person.', z.object({
     personId: z.string(), note: z.string(),
   }), setPersonNote);

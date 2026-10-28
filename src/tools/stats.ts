@@ -13,13 +13,25 @@ export async function listVariants(deps: Deps, _input: Record<string, never>) {
   return deps.store.listVariants();
 }
 
-export async function logReply(deps: Deps, input: { personId: string; campaignId?: string; summary?: string; sentiment?: 'positive' | 'neutral' | 'negative' }) {
+export const logReplySchema = z.object({
+  personId: z.string(), campaignId: z.string().optional(),
+  sentiment: z.enum(['positive', 'neutral', 'negative']).optional(),
+});
+
+export const rateThreadSchema = z.object({ personId: z.string(), sentiment: z.enum(['positive', 'neutral', 'negative']) });
+
+/** Save the overall sentiment of the whole conversation that check_replies last read for this person. */
+export async function rateThread(deps: Deps, input: { personId: string; sentiment: 'positive' | 'neutral' | 'negative' }) {
+  return deps.store.setThreadSentiment(input.personId, input.sentiment);
+}
+
+/** Record that a person replied. Only the sentiment is kept: the messages themselves come from the saved thread. */
+export async function logReply(deps: Deps, input: { personId: string; campaignId?: string; sentiment?: 'positive' | 'neutral' | 'negative' }) {
   const person = deps.store.getPerson(input.personId);
   const campaign = input.campaignId ? deps.store.getCampaign(input.campaignId) : undefined;
   deps.store.appendInteraction({
     type: 'reply_logged', personId: person.id,
     ...(campaign ? { campaignId: campaign.id } : {}),
-    ...(input.summary ? { text: input.summary } : {}),
     ...(input.sentiment ? { sentiment: input.sentiment } : {}),
   });
   const target = campaign ? deps.store.getTarget(campaign.id, person.id) : undefined;
@@ -46,26 +58,13 @@ export async function updateSettings(deps: Deps, input: Partial<{
   quietHoursEnabled: boolean; quietHoursStartHour: number; quietHoursEndHour: number;
   timezone: string; followUpAfterDays: number;
   maxInvitesPerCampaignPerDay: number; maxMessagesPerCampaignPerDay: number;
+  dailyGoalApplied: number; dailyGoalInvites: number; dailyGoalMessages: number;
 }>) {
   if (Object.keys(input).length === 0) throw new AppError('INVALID_INPUT', 'no settings were provided', 'Pass at least one setting to update.');
   return deps.store.updateSettings(input);
 }
 
-export function registerStatsTools(server: McpServer, deps: Deps): void {
-  registerTool(server, deps, 'save_variant', 'Create or update a message variant for A/B testing.', z.object({
-    id: z.string().optional(), name: z.string().min(1),
-    stage: z.enum(['connection_note', 'first_message', 'follow_up']), template: z.string(),
-  }), saveVariant);
-  registerTool(server, deps, 'list_variants', 'List saved message variants.', z.object({}), listVariants);
-  registerTool(server, deps, 'log_reply', 'Record that a person replied, with an optional summary.', z.object({
-    personId: z.string(), campaignId: z.string().optional(), summary: z.string().optional(),
-    sentiment: z.enum(['positive', 'neutral', 'negative']).optional(),
-  }), logReply);
-  registerTool(server, deps, 'get_outreach_stats', 'Accept and reply rates grouped by variant, company, or day.', z.object({
-    campaignId: z.string().optional(), groupBy: z.enum(['variant', 'company', 'day']),
-  }), getOutreachStats);
-  registerTool(server, deps, 'get_settings', 'Read pacing caps, character limits, and the quiet-hours window.', z.object({}), getSettings);
-  registerTool(server, deps, 'update_settings', 'Update pacing caps, character limits, and the quiet-hours do-not-send window.', z.object({
+export const updateSettingsSchema = z.object({
     invitesPerDay: z.number().int().min(0).optional(), invitesPerWeek: z.number().int().min(0).optional(),
     messagesPerDay: z.number().int().min(0).optional(), minDelayMs: z.number().int().min(0).optional(),
     maxDelayMs: z.number().int().min(0).optional(), noteMaxChars: z.number().int().min(1).optional(),
@@ -77,5 +76,22 @@ export function registerStatsTools(server: McpServer, deps: Deps): void {
     followUpAfterDays: z.number().int().min(0).optional(),
     maxInvitesPerCampaignPerDay: z.number().int().min(0).optional(),
     maxMessagesPerCampaignPerDay: z.number().int().min(0).optional(),
-  }), updateSettings);
+  dailyGoalApplied: z.number().int().min(0).optional(),
+  dailyGoalInvites: z.number().int().min(0).optional(),
+  dailyGoalMessages: z.number().int().min(0).optional(),
+});
+
+export function registerStatsTools(server: McpServer, deps: Deps): void {
+  registerTool(server, deps, 'save_variant', 'Create or update a message variant for A/B testing.', z.object({
+    id: z.string().optional(), name: z.string().min(1),
+    stage: z.enum(['connection_note', 'first_message', 'follow_up']), template: z.string(),
+  }), saveVariant);
+  registerTool(server, deps, 'list_variants', 'List saved message variants.', z.object({}), listVariants);
+  registerTool(server, deps, 'log_reply', 'Record that a person replied, with an optional sentiment. No summary is kept: the dashboard shows the real messages from the saved thread.', logReplySchema, logReply);
+  registerTool(server, deps, 'rate_thread', 'Save your overall read (positive, neutral or negative) of the WHOLE conversation that check_replies last read for this person. Judge the full thread, not just the newest message. Shown at the top of the conversation in the dashboard.', rateThreadSchema, rateThread);
+  registerTool(server, deps, 'get_outreach_stats', 'Accept and reply rates grouped by variant, company, or day.', z.object({
+    campaignId: z.string().optional(), groupBy: z.enum(['variant', 'company', 'day']),
+  }), getOutreachStats);
+  registerTool(server, deps, 'get_settings', 'Read pacing caps, character limits, and the quiet-hours window.', z.object({}), getSettings);
+  registerTool(server, deps, 'update_settings', 'Update pacing caps, character limits, the quiet-hours do-not-send window, and the daily goals shown in the dashboard header.', updateSettingsSchema, updateSettings);
 }

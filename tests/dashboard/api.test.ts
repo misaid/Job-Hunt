@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   campaignPayload, campaignsPayload, jobsPayload, peoplePayload, perfPayload, summaryPayload,
-  variantsPayload, settingsPayload, personDetailPayload,
+  variantsPayload, settingsPayload, personDetailPayload, jobDetailPayload,
 } from '../../src/dashboard/api.js';
 import { defaultState, type StateDoc } from '../../src/store/state.js';
 import { DEFAULT_SETTINGS } from '../../src/config.js';
@@ -232,3 +232,191 @@ describe('personDetailPayload', () => {
     expect(payload?.interactions[0]).toMatchObject({ type: 'invite_sent', campaignId: 'cmp_1' });
   });
 });
+
+describe('jobDetailPayload', () => {
+  const job = {
+    id: 'job_1', postingId: '1', title: 'Data Engineer', company: 'Acme', location: 'Edmonton',
+    workplaceType: 'hybrid' as const, url: 'https://www.linkedin.com/jobs/view/1/', postedText: '1 day ago',
+    postedAt: '2026-10-19T00:00:00.000Z', status: 'applied' as const, campaignId: 'cmp_1',
+    firstSeenAt: '2026-10-19T00:00:00.000Z', lastSeenAt: '2026-10-19T00:00:00.000Z',
+  };
+  const profile = { headline: 'h', summary: 's', skills: ['Python', 'SQL', 'Rust'], targetRoles: ['Data Engineer'], proofPoints: [], location: 'Edmonton', updatedAt: NOW.toISOString() };
+  const breakdown = { functionRelevance: 40, persona: 15, personaKind: 'peer' as const, degreeBonus: 6, mutualBonus: 0, unknownTitlePenalty: 0, total: 61 };
+  const target = (personId: string, score: number) => ({ campaignId: 'cmp_1', personId, score, status: 'requested' as const, updatedAt: NOW.toISOString(), scoreBreakdown: breakdown });
+  const people = ['per_1', 'per_2', 'per_3', 'per_4'].map((id, i) => ({ ...person, id, profileSlug: `slug-${i}`, name: `Person ${i}` }));
+
+  it('returns null for a job that does not exist', () => {
+    expect(jobDetailPayload(defaultState(), 'job_missing')).toBeNull();
+  });
+
+  it('carries the campaign description, the fit breakdown, and the three best contacts', () => {
+    const payload = jobDetailPayload(state({
+      jobs: [job], profile, people,
+      campaigns: [{ id: 'cmp_1', company: 'Acme', roleTitle: 'Data Engineer', jobDescription: 'We use Python and SQL daily.', status: 'active', createdAt: '2026-10-01T00:00:00.000Z', appliedAt: '2026-10-05T00:00:00.000Z' }],
+      targets: [target('per_1', 30), target('per_2', 90), target('per_3', 60), target('per_4', 10)],
+    }), 'job_1');
+    expect(payload?.description).toBe('We use Python and SQL daily.');
+    expect(payload?.fit).toMatchObject({ partial: false, matchedSkills: ['Python', 'SQL'], missingSkills: ['Rust'] });
+    expect(payload?.fit?.breakdown).toEqual({ title: 40, skills: 33, location: 10 });
+    expect(payload?.campaign).toEqual({ id: 'cmp_1', company: 'Acme', targets: 4 });
+    expect(payload?.topContacts.map((t) => t.score)).toEqual([90, 60, 30]);
+    expect(payload?.job.appliedAt).toBe('2026-10-05T00:00:00.000Z');
+  });
+
+  it('copes with a job that has no campaign, description, or profile', () => {
+    const payload = jobDetailPayload(state({ jobs: [{ ...job, campaignId: undefined }] }), 'job_1');
+    expect(payload).toMatchObject({ description: '', campaign: null, topContacts: [], fit: null });
+  });
+
+  it('marks fit partial when there is no description to read skills from', () => {
+    const payload = jobDetailPayload(state({ jobs: [{ ...job, campaignId: undefined }], profile }), 'job_1');
+    expect(payload?.fit?.partial).toBe(true);
+  });
+
+  it('reports the stage a cleared job came from', () => {
+    const payload = jobDetailPayload(state({ jobs: [{ ...job, status: 'skipped' as const, previousStatus: 'onsite' as const, campaignId: undefined }] }), 'job_1');
+    expect(payload?.job).toMatchObject({ status: 'skipped', previousStatus: 'onsite' });
+  });
+});
+
+describe('campaignPayload jobs', () => {
+  const mkJob = (id: string, title: string, over: Record<string, unknown> = {}) => ({
+    id, postingId: id, title, company: 'Acme', location: 'Edmonton', workplaceType: 'hybrid' as const, url: '', postedText: '',
+    postedAt: '2026-10-19T00:00:00.000Z', status: 'applied' as const,
+    firstSeenAt: '2026-10-19T00:00:00.000Z', lastSeenAt: '2026-10-19T00:00:00.000Z', ...over,
+  });
+  const breakdown = { functionRelevance: 40, persona: 15, personaKind: 'peer' as const, degreeBonus: 6, mutualBonus: 0, unknownTitlePenalty: 0, total: 61 };
+  const base = (jobs: ReturnType<typeof mkJob>[], headlines: string[]) => state({
+    jobs,
+    people: headlines.map((headline, i) => ({ ...person, id: `per_${i}`, profileSlug: `s${i}`, headline })),
+    campaigns: [{ id: 'cmp_1', company: 'Acme', roleTitle: 'Data Engineer', jobDescription: '', status: 'active', createdAt: '2026-10-01T00:00:00.000Z' }],
+    targets: headlines.map((_, i) => ({ campaignId: 'cmp_1', personId: `per_${i}`, score: 50 - i, status: 'requested' as const, updatedAt: NOW.toISOString(), scoreBreakdown: breakdown })),
+  });
+
+  it('lists the jobs at the campaign company, including ones linked only by company name', () => {
+    const payload = campaignPayload(base([mkJob('job_1', 'Data Engineer', { campaignId: 'cmp_1' }), mkJob('job_2', 'Platform Engineer'), mkJob('job_3', 'Chef', { company: 'Other' })], ['x']), 'cmp_1');
+    expect(payload?.jobs.map((j) => j.id).sort()).toEqual(['job_1', 'job_2']);
+  });
+
+  it('gives each person a best-match job only when the campaign has two or more jobs', () => {
+    const one = campaignPayload(base([mkJob('job_1', 'Data Engineer', { campaignId: 'cmp_1' })], ['Data Engineer at Acme']), 'cmp_1');
+    expect(one?.targets[0]?.bestJobId).toBeNull();
+    const two = campaignPayload(base(
+      [mkJob('job_1', 'Data Engineer', { campaignId: 'cmp_1' }), mkJob('job_2', 'Platform Reliability Engineer', { campaignId: 'cmp_1' })],
+      ['Staff Platform Reliability lead', 'Senior Data Engineer'],
+    ), 'cmp_1');
+    expect(two?.targets.map((t) => t.bestJobId)).toEqual(['job_2', 'job_1']);
+  });
+
+  it('falls back to the first job when nothing in the headline matches', () => {
+    const payload = campaignPayload(base(
+      [mkJob('job_1', 'Data Engineer', { campaignId: 'cmp_1' }), mkJob('job_2', 'Platform Engineer', { campaignId: 'cmp_1' })],
+      ['Recruiter'],
+    ), 'cmp_1');
+    expect(payload?.targets[0]?.bestJobId).toBe('job_1');
+  });
+});
+
+describe('perfPayload insights', () => {
+  it('carries the heatmap, pipeline, leaderboard and attention panels, empty on a fresh store', () => {
+    const payload = perfPayload(defaultState(), 'company', NOW);
+    expect(payload.heatmap.rows).toHaveLength(7);
+    expect(payload.pipeline.map((row) => row.count)).toEqual([0, 0, 0, 0]);
+    expect(payload.leaderboard).toEqual([]);
+    expect(payload.attention.map((row) => row.rung)).toEqual(['replied_awaiting', 'accepted_not_messaged', 'drafted_unsent', 'followups_due']);
+    expect(JSON.stringify(payload)).not.toContain('NaN');
+  });
+});
+
+describe('summaryPayload goals and next interview', () => {
+  const job = (id: string, over: Record<string, unknown> = {}) => ({
+    id, postingId: id, title: `Role ${id}`, company: 'Acme', location: '', workplaceType: 'remote' as const, url: '', postedText: '',
+    postedAt: null, status: 'applied' as const, firstSeenAt: '2026-10-19T00:00:00.000Z', lastSeenAt: '2026-10-19T00:00:00.000Z', ...over,
+  });
+
+  it('counts applications entered today against the daily goal, in the settings timezone', () => {
+    const payload = summaryPayload(state({
+      settings: { ...DEFAULT_SETTINGS, timezone: 'UTC', dailyGoalApplied: 3 },
+      jobs: [
+        job('a', { history: [{ status: 'applied', at: '2026-10-20T01:00:00.000Z' }] }),
+        job('b', { history: [{ status: 'applied', at: '2026-10-20T11:00:00.000Z' }] }),
+        job('c', { history: [{ status: 'applied', at: '2026-10-19T11:00:00.000Z' }] }),
+        job('d', { history: [{ status: 'applied', at: '2026-10-20T09:00:00.000Z' }, { status: 'phone_screen', at: '2026-10-20T10:00:00.000Z' }] }),
+        job('e'),
+      ],
+    }), NOW);
+    expect(payload.goals.applied).toEqual({ value: 3, goal: 3 });
+  });
+
+  it('reports invites and messages sent today against their goals', () => {
+    const payload = summaryPayload(state({
+      settings: { ...DEFAULT_SETTINGS, timezone: 'UTC', dailyGoalInvites: 15, dailyGoalMessages: 5 },
+      interactions: [
+        { id: 'i1', type: 'invite_sent', personId: 'p', at: '2026-10-20T08:00:00.000Z', outcome: 'ok' },
+        { id: 'i2', type: 'message_sent', personId: 'p', at: '2026-10-20T09:00:00.000Z', outcome: 'ok' },
+        { id: 'i3', type: 'message_sent', personId: 'p', at: '2026-10-19T09:00:00.000Z', outcome: 'ok' },
+      ],
+    }), NOW);
+    expect(payload.goals.invites).toEqual({ value: 1, goal: 15 });
+    expect(payload.goals.messages).toEqual({ value: 1, goal: 5 });
+  });
+
+  it('picks the soonest upcoming interview and ignores past ones and cleared jobs', () => {
+    const payload = summaryPayload(state({
+      jobs: [
+        job('past', { interviewAt: '2026-10-19T14:00:00.000Z' }),
+        job('later', { interviewAt: '2026-10-25T14:00:00.000Z' }),
+        job('soon', { interviewAt: '2026-10-22T14:00:00.000Z', company: 'Globex' }),
+        job('gone', { interviewAt: '2026-10-21T14:00:00.000Z', status: 'skipped' as const }),
+      ],
+    }), NOW);
+    expect(payload.nextInterview).toEqual({ jobId: 'soon', title: 'Role soon', company: 'Globex', at: '2026-10-22T14:00:00.000Z' });
+  });
+
+  it('has no next interview when none is scheduled', () => {
+    expect(summaryPayload(defaultState(), NOW).nextInterview).toBeNull();
+  });
+});
+
+describe('campaignPayload jobs at the same company under separate campaigns', () => {
+  it('lists every job at the company on each campaign, so a second role shows up', () => {
+    const mk = (id: string, title: string, campaignId: string) => ({
+      id, postingId: id, title, company: 'Acme', location: '', workplaceType: 'remote' as const, url: '', postedText: '', postedAt: null,
+      status: 'applied' as const, campaignId, firstSeenAt: '2026-10-19T00:00:00.000Z', lastSeenAt: '2026-10-19T00:00:00.000Z',
+    });
+    const camp = (id: string, roleTitle: string) => ({ id, company: 'Acme', roleTitle, jobDescription: '', status: 'active' as const, createdAt: '2026-10-01T00:00:00.000Z' });
+    const s = state({ jobs: [mk('j1', 'Data Engineer', 'cmp_a'), mk('j2', 'Platform Engineer', 'cmp_b')], campaigns: [camp('cmp_a', 'Data Engineer'), camp('cmp_b', 'Platform Engineer')] });
+    expect(campaignPayload(s, 'cmp_a')?.jobs.map((j) => j.id).sort()).toEqual(['j1', 'j2']);
+    expect(campaignPayload(s, 'cmp_b')?.jobs.map((j) => j.id).sort()).toEqual(['j1', 'j2']);
+  });
+});
+
+describe('personDetailPayload thread and sentiment', () => {
+  const base = state({ people: [person] });
+
+  it('has no thread until one has been read', () => {
+    expect(personDetailPayload(base, 'per_1')?.thread).toBeNull();
+  });
+
+  it('carries the saved thread and when it was read', () => {
+    const withThread = state({ people: [{ ...person, thread: { readAt: '2026-10-20T11:00:00.000Z', messages: [{ direction: 'in' as const, text: 'Hello', atText: '1:47 PM' }] } }] });
+    expect(personDetailPayload(withThread, 'per_1')?.thread).toEqual({ readAt: '2026-10-20T11:00:00.000Z', messages: [{ direction: 'in', text: 'Hello', atText: '1:47 PM' }], sentiment: null });
+  });
+
+  it('carries the overall sentiment rated on the thread', () => {
+    const rated = state({ people: [{ ...person, thread: { readAt: '2026-10-20T11:00:00.000Z', sentiment: 'neutral' as const, messages: [] } }] });
+    expect(personDetailPayload(rated, 'per_1')?.thread?.sentiment).toBe('neutral');
+    const unrated = state({ people: [{ ...person, thread: { readAt: '2026-10-20T11:00:00.000Z', messages: [] } }] });
+    expect(personDetailPayload(unrated, 'per_1')?.thread?.sentiment).toBeNull();
+  });
+
+  it('reports the sentiment recorded with a reply', () => {
+    const withReply = state({
+      people: [person],
+      interactions: [{ id: 'i1', type: 'reply_logged', personId: 'per_1', text: 'summary', sentiment: 'positive', at: '2026-10-20T11:00:00.000Z', outcome: 'ok' }],
+    });
+    expect(personDetailPayload(withReply, 'per_1')?.interactions[0]?.sentiment).toBe('positive');
+    expect(personDetailPayload(state({ people: [person], interactions: [{ id: 'i2', type: 'note', personId: 'per_1', at: '2026-10-20T11:00:00.000Z', outcome: 'ok' }] }), 'per_1')?.interactions[0]?.sentiment).toBeNull();
+  });
+});
+

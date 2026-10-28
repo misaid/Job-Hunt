@@ -187,4 +187,81 @@ describe('startDashboardServer', () => {
     expect(body.rungs.groups.find((group) => group.rung === 'drafted_unsent')?.entries).toEqual([]);
     expect(seed.listInteractions({ personId: person.id, type: 'message_sent' })).toEqual([]);
   });
+
+  describe('job routes', () => {
+    const seedJob = () => {
+      const seed = new Store({ stateFile: new StateFile(path.join(dir, 'state.json')), now: () => new Date() });
+      return { seed, job: seed.addAppliedJob({ company: 'Acme', title: 'Engineer' }) };
+    };
+    const post = (server: DashboardServer, route: string, body: unknown) => fetch(new URL(`${route}?t=${TOKEN}`, server.url), {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+    });
+
+    it('serves job detail and 404s for an unknown job', async () => {
+      const { job } = seedJob();
+      const server = await start();
+      const ok = await fetch(new URL(`/api/job/${job.id}?t=${TOKEN}`, server.url));
+      expect(ok.status).toBe(200);
+      expect(await ok.json()).toMatchObject({ job: { id: job.id, title: 'Engineer' }, campaign: null });
+      expect((await fetch(new URL(`/api/job/job_missing?t=${TOKEN}`, server.url))).status).toBe(404);
+    });
+
+    it('moves a job to a board stage and persists it', async () => {
+      const { seed, job } = seedJob();
+      const server = await start();
+      const res = await post(server, `/api/job/${job.id}/status`, { status: 'onsite' });
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({ id: job.id, status: 'onsite' });
+      expect(seed.getJob(job.id).status).toBe('onsite');
+    });
+
+    it('refuses statuses the board does not set, and unknown jobs', async () => {
+      const { job } = seedJob();
+      const server = await start();
+      expect((await post(server, `/api/job/${job.id}/status`, { status: 'rejected' })).status).toBe(400);
+      expect((await post(server, `/api/job/${job.id}/status`, {})).status).toBe(400);
+      expect((await post(server, '/api/job/job_missing/status', { status: 'offer' })).status).toBe(404);
+      expect((await post(server, '/api/job/job_missing/restore', {})).status).toBe(404);
+    });
+
+    it('requires the token for job writes', async () => {
+      const { job } = seedJob();
+      const server = await start();
+      const res = await fetch(new URL(`/api/job/${job.id}/status`, server.url), { method: 'POST', body: JSON.stringify({ status: 'offer' }) });
+      expect(res.status).toBe(401);
+    });
+
+    it('clears a job and restores it to the stage it came from', async () => {
+      const { seed, job } = seedJob();
+      const server = await start();
+      await post(server, `/api/job/${job.id}/status`, { status: 'onsite' });
+      const cleared = await post(server, `/api/job/${job.id}/status`, { status: 'skipped' });
+      expect(await cleared.json()).toMatchObject({ status: 'skipped', previousStatus: 'onsite' });
+      const restored = await post(server, `/api/job/${job.id}/restore`, {});
+      expect(await restored.json()).toMatchObject({ status: 'onsite', previousStatus: null });
+      expect(seed.getJob(job.id).status).toBe('onsite');
+    });
+
+    it('sets and clears an interview time', async () => {
+      const { seed, job } = seedJob();
+      const server = await start();
+      const set = await post(server, `/api/job/${job.id}/interview`, { at: '2026-10-30T20:00:00.000Z' });
+      expect(await set.json()).toMatchObject({ id: job.id, interviewAt: '2026-10-30T20:00:00.000Z' });
+      expect(seed.getJob(job.id).interviewAt).toBe('2026-10-30T20:00:00.000Z');
+      const cleared = await post(server, `/api/job/${job.id}/interview`, { at: null });
+      expect(await cleared.json()).toMatchObject({ interviewAt: null });
+      expect((await post(server, `/api/job/${job.id}/interview`, { at: 'soon' })).status).toBe(400);
+      expect((await post(server, `/api/job/${job.id}/interview`, {})).status).toBe(400);
+      expect((await post(server, '/api/job/job_missing/interview', { at: null })).status).toBe(404);
+    });
+
+    it('adds an application as an applied job', async () => {
+      const server = await start();
+      const res = await post(server, '/api/jobs', { title: '  Data Engineer ', company: 'Globex' });
+      expect(res.status).toBe(201);
+      expect(await res.json()).toMatchObject({ title: 'Data Engineer', company: 'Globex', status: 'applied' });
+      expect((await post(server, '/api/jobs', { title: 'Data Engineer', company: '   ' })).status).toBe(400);
+      expect((await post(server, '/api/jobs', { company: 'Globex' })).status).toBe(400);
+    });
+  });
 });

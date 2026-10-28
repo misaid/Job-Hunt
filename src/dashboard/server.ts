@@ -3,19 +3,25 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { z } from 'zod';
 import { AppError } from '../errors.js';
+import type { DashboardActions } from './actions.js';
 import type { Config } from '../config.js';
 import { mediaAbsPath } from '../media/paths.js';
+import { clearTakeOverRequest, markTakeOverHandedOver, readLockHolder, readTakeOverRequest } from '../runtime/instance-lock.js';
 import { createStateReader } from './state-reader.js';
 import { Store } from '../store/repository.js';
 import { StateFile } from '../store/state.js';
 import { clearRung } from '../domain/today-clear.js';
 import type { ClearableRung } from '../shared/analytics-contract.js';
-import type { Settings } from '../types.js';
+import type { JobStatus, Settings } from '../types.js';
 import {
   summaryPayload, jobsPayload, peoplePayload, campaignsPayload, campaignPayload, perfPayload,
-  variantsPayload, settingsPayload, personDetailPayload,
+  variantsPayload, settingsPayload, personDetailPayload, jobDetailPayload,
 } from './api.js';
+
+/** The stages the board can put a job in; `skipped` is the board's "cleared". */
+const BOARD_STATUSES = new Set(['applied', 'phone_screen', 'onsite', 'offer', 'skipped']);
 
 export const DEFAULT_DASHBOARD_PORT = 8787;
 export const DASHBOARD_TOKEN_COOKIE = 'lmcp_dashboard';
@@ -28,7 +34,7 @@ const SETTINGS_KEYS = new Set<keyof Settings>([
   'invitesPerDay', 'invitesPerWeek', 'messagesPerDay', 'minDelayMs', 'maxDelayMs',
   'noteMaxChars', 'messageMaxChars', 'quietHoursEnabled', 'quietHoursStartHour',
   'quietHoursEndHour', 'timezone', 'followUpAfterDays', 'maxInvitesPerCampaignPerDay',
-  'maxMessagesPerCampaignPerDay',
+  'maxMessagesPerCampaignPerDay', 'dailyGoalApplied', 'dailyGoalInvites', 'dailyGoalMessages',
 ]);
 
 export function resolveDashboardPort(env: NodeJS.ProcessEnv = process.env, fallback = DEFAULT_DASHBOARD_PORT): number {
@@ -43,6 +49,39 @@ export function resolveDashboardPort(env: NodeJS.ProcessEnv = process.env, fallb
   }
   return port;
 }
+
+
+/** True unless an `Origin` header is present and differs from this server's own origin. */
+export function requireSameOrigin(req: http.IncomingMessage): boolean {
+  const origin = req.headers.origin;
+  if (origin === undefined) return true;
+  return origin === `http://${req.headers.host ?? ''}`;
+}
+
+const VALIDATION_CODES = new Set<string>([
+  'INVALID_INPUT', 'UNRESOLVED_PLACEHOLDER', 'FORBIDDEN_CHARACTERS', 'DUPLICATE_MESSAGE', 'QUIET_HOURS', 'RATE_LIMITED', 'WRONG_RECIPIENT',
+]);
+const CONFLICT_CODES = new Set<string>([
+  'IN_FLIGHT', 'APPROVAL_USED', 'APPROVAL_CANCELED', 'APPROVAL_EXPIRED', 'REVIEW_STALE', 'BROWSER_BUSY',
+  'RECIPIENT_MISMATCH', 'AMBIGUOUS_WRITE', 'NOT_CONNECTED',
+]);
+const UNAVAILABLE_CODES = new Set<string>(['DRAFT_UNAVAILABLE', 'MCP_STANDBY', 'DASHBOARD_READONLY', 'SHUTTING_DOWN']);
+
+/** The one place an action's AppError becomes an HTTP response. Later tasks only add codes here. */
+export function actionErrorResponse(err: unknown): { status: number; body: { error: string; code?: string; remedy?: string } } {
+  if (!(err instanceof AppError)) return { status: 500, body: { error: err instanceof Error ? err.message : 'dashboard error' } };
+  const status = VALIDATION_CODES.has(err.code) ? 400
+    : CONFLICT_CODES.has(err.code) ? 409
+    : UNAVAILABLE_CODES.has(err.code) ? 503
+    : err.code === 'NOT_FOUND' ? 404
+    : 500;
+  return { status, body: { error: err.message, code: err.code, remedy: err.remedy } };
+}
+
+const TextBody = z.object({ text: z.string() });
+const SendBody = z.object({ personId: z.string().min(1), textHash: z.string().min(1) });
+const ID = '([A-Za-z0-9_-]+)';
+const ACTION_ROUTE = new RegExp(`^/api/(?:person/${ID}/(read-and-draft|draft-check|review)|approval/${ID}/(send))$`);
 
 export interface DashboardServer {
   server: http.Server;
@@ -82,6 +121,10 @@ export async function startDashboardServer(opts: {
   port?: number;
   now?: () => Date;
   webDir?: string;
+  /** Present only when the MCP embeds the dashboard; absent means the action routes answer 503. */
+  actions?: DashboardActions;
+  /** Present only when the MCP embeds the dashboard: lets the owner hand the browser over. */
+  runtime?: { shutdown(): void | Promise<void>; isShuttingDown?: () => boolean };
 }): Promise<DashboardServer> {
   const host = '127.0.0.1';
   const port = opts.port ?? resolveDashboardPort();
@@ -129,6 +172,16 @@ export async function startDashboardServer(opts: {
     res.end(body);
   };
 
+  let handingOver = false;
+  /** A hand-over was accepted, or the MCP began shutting down: no new reads, reviews, sends or answers. */
+  const draining = (): boolean => handingOver || opts.runtime?.isShuttingDown?.() === true;
+  const shuttingDown = (): AppError => new AppError(
+    'SHUTTING_DOWN', 'this MCP is shutting down', 'Nothing new was started. Open the dashboard of the new session once it is running.',
+  );
+  const refuse = (res: http.ServerResponse, err: unknown): void => {
+    const { status, body } = actionErrorResponse(err);
+    json(res, status, body);
+  };
   const webDir = opts.webDir ?? path.join(REPO_ROOT, 'dist', 'web');
 
   const handle = async (req: http.IncomingMessage, res: http.ServerResponse): Promise<void> => {
@@ -151,6 +204,77 @@ export async function startDashboardServer(opts: {
 
       if (!sameToken(provided, opts.token)) {
         json(res, 401, { error: 'missing or invalid dashboard token' });
+        return;
+      }
+
+      if (req.method !== 'GET' && req.method !== 'HEAD' && url.pathname.startsWith('/api/') && !requireSameOrigin(req)) {
+        json(res, 403, { error: 'cross-origin request refused' });
+        return;
+      }
+
+      if (url.pathname === '/api/runtime') {
+        if (req.method !== 'GET') { json(res, 405, { error: 'use GET' }); return; }
+        const request = opts.runtime ? readTakeOverRequest(opts.config.dataDir) : null;
+        json(res, 200, { takeOverRequest: request ? { requestedAt: request.requestedAt } : null });
+        return;
+      }
+
+      if (url.pathname === '/api/runtime/handover' || url.pathname === '/api/runtime/keep') {
+        if (req.method !== 'POST') { json(res, 405, { error: 'use POST' }); return; }
+        const rt = opts.runtime;
+        if (!rt) { json(res, 503, { error: 'start the MCP to use this', code: 'DASHBOARD_READONLY' }); return; }
+        const dataDir = opts.config.dataDir;
+        // After an accepted hand-over (or any shutdown) neither answer can change anything any more.
+        if (draining()) { refuse(res, shuttingDown()); return; }
+        if (url.pathname === '/api/runtime/keep') {
+          clearTakeOverRequest(dataDir);
+          json(res, 200, { takeOverRequest: null });
+          return;
+        }
+        if (!readTakeOverRequest(dataDir)) { json(res, 409, { error: 'no MCP session is asking to take over', code: 'NO_TAKEOVER_REQUEST' }); return; }
+        // The lock's busy flag covers a running dashboard send and a held browser mutex.
+        if (readLockHolder(dataDir)?.busy) {
+          json(res, 409, { error: 'a message is being sent; try again when it finishes', code: 'IN_FLIGHT' });
+          return;
+        }
+        handingOver = true;
+        // Leave the request in place, marked: the waiting session reads it once our lock is gone.
+        markTakeOverHandedOver(dataDir, now);
+        // Answer first so the browser gets its reply, then run the same graceful shutdown as SIGTERM.
+        res.once('finish', () => { void Promise.resolve().then(() => rt.shutdown()).catch((err) => console.error(`Handover shutdown failed: ${err instanceof Error ? err.message : 'unknown error'}`)); });
+        json(res, 202, { status: 'handing_over' });
+        return;
+      }
+
+      const actionRoute = ACTION_ROUTE.exec(url.pathname);
+      if (actionRoute) {
+        if (req.method !== 'POST') { json(res, 405, { error: 'use POST' }); return; }
+        const actions = opts.actions;
+        if (!actions) { json(res, 503, { error: 'start the MCP to use this', code: 'DASHBOARD_READONLY' }); return; }
+        try {
+          const body = await readJsonBody(req);
+          const kind = actionRoute[2] ?? actionRoute[4];
+          // Checked after the body is read, right before the action: nothing new starts while draining.
+          // A courtesy draft-check touches no browser and no approval, so it still answers.
+          if (kind !== 'draft-check' && draining()) throw shuttingDown();
+          if (kind === 'read-and-draft') {
+            json(res, 200, await actions.readAndDraft(actionRoute[1] as string));
+            return;
+          }
+          if (kind === 'send') {
+            const parsed = SendBody.safeParse(body);
+            if (!parsed.success) { json(res, 400, { error: 'personId and textHash are required', code: 'INVALID_INPUT' }); return; }
+            json(res, 200, await actions.send({ approvalId: actionRoute[3] as string, ...parsed.data }));
+            return;
+          }
+          const parsed = TextBody.safeParse(body);
+          if (!parsed.success) { json(res, 400, { error: 'text must be a string', code: 'INVALID_INPUT' }); return; }
+          const personId = actionRoute[1] as string;
+          json(res, 200, kind === 'draft-check' ? actions.checkDraft(personId, parsed.data.text) : await actions.review(personId, parsed.data.text));
+        } catch (err) {
+          const { status, body: errBody } = actionErrorResponse(err);
+          json(res, status, errBody);
+        }
         return;
       }
 
@@ -189,6 +313,39 @@ export async function startDashboardServer(opts: {
         return;
       }
 
+      if (url.pathname === '/api/jobs' && req.method === 'POST') {
+        const body = await readJsonBody(req) as { title?: unknown; company?: unknown };
+        const title = typeof body.title === 'string' ? body.title.trim() : '';
+        const company = typeof body.company === 'string' ? body.company.trim() : '';
+        if (title === '' || company === '') { json(res, 400, { error: 'title and company are required' }); return; }
+        const job = store.addAppliedJob({ title, company });
+        json(res, 201, jobDetailPayload(store.raw(), job.id)?.job);
+        return;
+      }
+
+      const jobWrite = /^\/api\/job\/([A-Za-z0-9_-]+)\/(status|restore|interview)$/.exec(url.pathname);
+      if (jobWrite) {
+        if (req.method !== 'POST') { json(res, 405, { error: 'use POST to change a job' }); return; }
+        const jobId = jobWrite[1] as string;
+        const body = await readJsonBody(req) as { status?: unknown };
+        if (!store.raw().jobs.some((job) => job.id === jobId)) { json(res, 404, { error: 'no such job' }); return; }
+        if (jobWrite[2] === 'restore') {
+          store.restoreJob(jobId);
+        } else if (jobWrite[2] === 'interview') {
+          const at = (body as { at?: unknown }).at;
+          if (at !== null && typeof at !== 'string') { json(res, 400, { error: 'at must be an ISO date-time string, or null to clear' }); return; }
+          store.setJobInterview(jobId, at);
+        } else {
+          if (typeof body.status !== 'string' || !BOARD_STATUSES.has(body.status)) {
+            json(res, 400, { error: 'status must be applied, phone_screen, onsite, offer, or skipped' });
+            return;
+          }
+          store.setJobStatus(jobId, body.status as JobStatus);
+        }
+        json(res, 200, jobDetailPayload(store.raw(), jobId)?.job);
+        return;
+      }
+
       const state = reader.read();
       if (url.pathname === '/api/summary') { json(res, 200, summaryPayload(state, now())); return; }
       if (url.pathname === '/api/jobs') { json(res, 200, jobsPayload(state)); return; }
@@ -201,6 +358,14 @@ export async function startDashboardServer(opts: {
       }
       if (url.pathname === '/api/variants') { json(res, 200, variantsPayload(state)); return; }
       if (url.pathname === '/api/settings') { json(res, 200, settingsPayload(state, now())); return; }
+
+      const jobDetail = /^\/api\/job\/([A-Za-z0-9_-]+)$/.exec(url.pathname);
+      if (jobDetail) {
+        const payload = jobDetailPayload(state, jobDetail[1] as string);
+        if (payload === null) { json(res, 404, { error: 'no such job' }); return; }
+        json(res, 200, payload);
+        return;
+      }
 
       const detail = /^\/api\/campaign\/([A-Za-z0-9_-]+)$/.exec(url.pathname);
       if (detail) {
@@ -244,6 +409,7 @@ export async function startDashboardServer(opts: {
           'INVALID_INPUT',
           `Dashboard port ${port} is already in use`,
           `Set LINKEDIN_MCP_DASHBOARD_PORT to a free port, or stop whatever is listening on ${port}.`,
+          { portInUse: true },
         ));
         return;
       }
@@ -258,6 +424,21 @@ export async function startDashboardServer(opts: {
     server,
     port: actualPort,
     url: `http://${host}:${actualPort}/?t=${opts.token}`,
-    close: () => new Promise<void>((resolve) => { server.close(() => resolve()); }),
+    close: () => new Promise<void>((resolve) => { server.close(() => resolve()); server.closeAllConnections(); }),
   };
+}
+
+/** Embedded start: the preferred port, then the next ten, so a second MCP or a standalone dashboard cannot block it. */
+export async function startDashboardServerNear(opts: Parameters<typeof startDashboardServer>[0]): Promise<DashboardServer> {
+  const first = opts.port ?? resolveDashboardPort();
+  let lastErr: unknown;
+  for (let port = first; port <= Math.min(first + 10, 65535); port++) {
+    try {
+      return await startDashboardServer({ ...opts, port });
+    } catch (err) {
+      if (!(err instanceof AppError) || err.details.portInUse !== true) throw err;
+      lastErr = err;
+    }
+  }
+  throw lastErr;
 }

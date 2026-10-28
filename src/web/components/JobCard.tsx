@@ -1,0 +1,102 @@
+import { motion } from 'motion/react';
+import { dropTarget, fitTone, nextStage, STAGES, type BoardStage } from '@/lib/board';
+import type { JobPayload } from '../../shared/api-contract';
+
+const TONE_BAR: Record<ReturnType<typeof fitTone>, string> = {
+  mint: 'bg-mint', sun: 'bg-sun', coral: 'bg-coral', mute: 'bg-line',
+};
+
+function stageAt(point: { x: number; y: number }, current: string): BoardStage | null {
+  const under = document.elementsFromPoint(point.x - window.scrollX, point.y - window.scrollY) as HTMLElement[];
+  return dropTarget(under, current);
+}
+
+export interface JobCardProps {
+  job: JobPayload;
+  onOpenJob: (id: string) => void;
+  onClear: (id: string) => void;
+  onAdvance: (id: string) => void;
+  onDrop: (id: string, stage: BoardStage) => void;
+  onHover: (stage: BoardStage | null) => void;
+}
+
+/** One application. Dragging moves it between columns; only the (i) button opens the job panel. */
+export function JobCard({ job, onOpenJob, onClear, onAdvance, onDrop, onHover }: JobCardProps) {
+  const next = nextStage(job.status);
+  const nextName = STAGES.find((stage) => stage.id === next)?.name;
+  const tone = fitTone(job.fit);
+  const stop = { onPointerDown: (event: React.PointerEvent) => event.stopPropagation() };
+  return (
+    <motion.div
+      layout
+      layoutId={`job-${job.id}`}
+      drag
+      dragSnapToOrigin
+      dragMomentum={false}
+      dragElastic={0.12}
+      whileDrag={{ scale: 1.04, zIndex: 60, cursor: 'grabbing' }}
+      onDrag={(_, info) => onHover(stageAt(info.point, job.status))}
+      onDragEnd={(_, info) => {
+        const stage = stageAt(info.point, job.status);
+        onHover(null);
+        if (stage !== null) onDrop(job.id, stage);
+      }}
+      initial={{ opacity: 0, y: 16 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, scale: 0.9 }}
+      whileHover={{ y: -2 }}
+      transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+      className="mb-2.5 cursor-grab touch-none rounded-2xl bg-surface p-3 shadow-sm"
+    >
+      <div className="flex items-start gap-2">
+        <div className="min-w-0 flex-1">
+          <b className="block break-words text-sm font-extrabold leading-5 text-ink">{job.title}</b>
+          <small className="block break-words text-xs text-ink-muted">{job.company}{job.location === '' ? '' : ` · ${job.location}`}</small>
+        </div>
+        <div className="flex shrink-0 items-center gap-1">
+          <button
+            type="button"
+            aria-label={`Details for ${job.title}`}
+            title="Job details"
+            className="h-6 w-6 rounded-full bg-violet-soft text-xs font-bold italic text-violet-ink"
+            onClick={(event) => { event.stopPropagation(); onOpenJob(job.id); }}
+            {...stop}
+          >
+            i
+          </button>
+          <button
+            type="button"
+            aria-label={`Archive ${job.title}`}
+            title="Archive this job"
+            className="h-6 w-6 rounded-full text-base leading-none text-ink-muted hover:bg-surface-2 hover:text-ink"
+            onClick={(event) => { event.stopPropagation(); onClear(job.id); }}
+            {...stop}
+          >
+            ×
+          </button>
+        </div>
+      </div>
+      <div className="mt-2 flex items-center gap-2 text-xs font-bold text-ink-muted">
+        fit {job.fit ?? '—'}
+        <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-2">
+          <motion.span
+            className={`block h-full rounded-full ${TONE_BAR[tone]}`}
+            initial={{ width: 0 }}
+            animate={{ width: `${job.fit ?? 0}%` }}
+            transition={{ duration: 0.8 }}
+          />
+        </span>
+      </div>
+      {next === null ? null : (
+        <button
+          type="button"
+          className="mt-2 text-xs font-bold text-violet-ink hover:underline"
+          onClick={() => onAdvance(job.id)}
+          {...stop}
+        >
+          Move to {nextName} →
+        </button>
+      )}
+    </motion.div>
+  );
+}

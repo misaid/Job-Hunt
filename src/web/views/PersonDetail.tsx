@@ -31,6 +31,7 @@ const INTERACTION_ICONS: Record<InteractionType, ReactNode> = {
   message_prepared: <FileEdit className="h-3.5 w-3.5" />,
   message_sent: <Send className="h-3.5 w-3.5" />,
   reply_logged: <MessageSquareReply className="h-3.5 w-3.5" />,
+  reply_detected: <MessageSquareReply className="h-3.5 w-3.5" />,
   reply_cleared: <Undo2 className="h-3.5 w-3.5" />,
   draft_cleared: <XCircle className="h-3.5 w-3.5" />,
   note: <StickyNote className="h-3.5 w-3.5" />,
@@ -97,7 +98,7 @@ function buildChain(interactions: PersonInteractionRow[]): ChainStep[] {
   for (const row of rows) {
     if (row.type === 'accept_detected') {
       steps.push({ key: row.id, kind: 'accept', at: row.at, event: row, campaignId: row.campaignId });
-    } else if (row.type === 'reply_logged') {
+    } else if (row.type === 'reply_logged' || row.type === 'reply_detected') {
       steps.push({ key: row.id, kind: 'reply', at: row.at, event: row, campaignId: row.campaignId });
     } else if (row.type === 'reply_cleared') {
       steps.push({ key: row.id, kind: 'reply_cleared', at: row.at, event: row, campaignId: row.campaignId });
@@ -163,6 +164,8 @@ function stepText(step: ChainStep): string | null {
   if (step.kind === 'invite' || step.kind === 'message') {
     return step.sent?.text ?? step.prepared?.draftText ?? step.prepared?.text ?? null;
   }
+  // A logged reply is only a marker that the person replied; the messages themselves are never shown from it.
+  if (step.event?.type === 'reply_logged') return null;
   return step.event?.text ?? null;
 }
 
@@ -449,7 +452,7 @@ function ChainStepCard({ step, at, campaign, showCampaign, onOpenCampaign }: Cha
               : draftOnly
                 ? 'draft'
                 : 'sent'}
-          label={step.kind === 'reply' ? 'Reply' : failed ? 'Error' : draftOnly ? 'Draft' : 'Message'}
+          label={step.kind === 'reply' ? (step.event?.type === 'reply_detected' ? 'Reply (not opened)' : 'Reply') : failed ? 'Error' : draftOnly ? 'Draft' : 'Message'}
         />
       )}
       {failed && step.sent?.error !== null && step.sent?.error !== undefined ? (
