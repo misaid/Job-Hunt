@@ -18,6 +18,8 @@ import type { Approval, Person } from '../types.js';
 function isKnownNotSent(err: unknown): boolean {
   if (!(err instanceof AppError)) return false;
   if (err.code === 'SESSION_EXPIRED') return true;
+  // The browser mutex refuses new actions while shutting down, before the wrapped call runs.
+  if (err.code === 'SHUTTING_DOWN') return true;
   // The adapter raised these before any click landed: nothing was sent.
   if (err.code === 'NOTE_UNAVAILABLE' || err.code === 'INVITE_UNAVAILABLE') return true;
   // The message guards fire before the composer is filled or Send is clicked.

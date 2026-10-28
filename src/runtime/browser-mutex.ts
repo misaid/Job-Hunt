@@ -7,6 +7,13 @@ export interface BrowserMutexOptions {
   onBusyChange?: (busy: boolean, label: string | null) => void;
 }
 
+/** One per held run. Cleared on release, so a continuation that outlives the run (a stray timer, a
+ * fire-and-forget promise) finds it inactive and queues like anyone else. */
+interface Hold {
+  owner: BrowserMutex;
+  active: boolean;
+}
+
 interface Waiter {
   label: string;
   grant: () => void;
@@ -20,9 +27,11 @@ interface Waiter {
 export class BrowserMutex {
   private readonly waitMs: number;
   private readonly onBusyChange?: (busy: boolean, label: string | null) => void;
-  private readonly held = new AsyncLocalStorage<BrowserMutex>();
+  private readonly held = new AsyncLocalStorage<Hold>();
   private readonly queue: Waiter[] = [];
   private currentLabel: string | null = null;
+  private closing = false;
+  private idleWaiters: (() => void)[] = [];
 
   constructor(opts: BrowserMutexOptions = {}) {
     this.waitMs = opts.waitMs ?? 20_000;
@@ -34,13 +43,34 @@ export class BrowserMutex {
   }
 
   async run<T>(label: string, fn: () => Promise<T>): Promise<T> {
-    if (this.held.getStore() === this) return fn();
+    const store = this.held.getStore();
+    if (store !== undefined && store.owner === this && store.active) return fn();
+    if (this.closing) {
+      // Raised before the wrapped action runs: nothing reached the browser.
+      throw new AppError('SHUTTING_DOWN', `browser closing: ${label} was not started`, 'This MCP is shutting down. Nothing was sent; try again in the new session.');
+    }
     await this.acquire(label);
+    const hold: Hold = { owner: this, active: true };
     try {
-      return await this.held.run(this, fn);
+      return await this.held.run(hold, fn);
     } finally {
+      hold.active = false;
       this.release();
     }
+  }
+
+  /**
+   * Shutdown: refuse every new acquisition (reentrant calls inside a held run and callers already
+   * queued still run). Idempotent.
+   */
+  close(): void {
+    this.closing = true;
+  }
+
+  /** Resolves once nothing holds the lock and nobody is queued for it. */
+  whenIdle(): Promise<void> {
+    if (this.currentLabel === null && this.queue.length === 0) return Promise.resolve();
+    return new Promise<void>((resolve) => { this.idleWaiters.push(resolve); });
   }
 
   private acquire(label: string): Promise<void> {
@@ -84,5 +114,8 @@ export class BrowserMutex {
     }
     this.currentLabel = null;
     this.onBusyChange?.(false, null);
+    const waiters = this.idleWaiters;
+    this.idleWaiters = [];
+    for (const resolve of waiters) resolve();
   }
 }
