@@ -106,7 +106,7 @@ describe('lock races', () => {
     fs.writeFileSync(lockFile(), '{"pid":');
     expect(readLockHolder(dir)).toBeNull();
     expect(fs.existsSync(lockFile())).toBe(true);
-    expect(acquireInstanceLock(dir).status).toBe('held');
+    expect(acquireInstanceLock(dir).status).toBe('starting');
     expect(fs.readFileSync(lockFile(), 'utf8')).toBe('{"pid":');
   });
 
@@ -139,7 +139,33 @@ describe('lock races', () => {
   });
 });
 
+describe('invalid pids', () => {
+  for (const pid of [0, -1, 1]) {
+    it(`treats a lock naming pid ${pid} as corrupt and never signals it`, async () => {
+      const signals: number[] = [];
+      writeLock({ pid });
+      expect(acquireInstanceLock(dir).status).toBe('starting');
+      expect(readLockHolder(dir)).toBeNull();
+      const holder = { pid, startedAt: '', lastActivityAt: '', busy: false, dashboardUrl: null };
+      expect(await requestTakeOver(dir, holder, { signal: (p) => { signals.push(p); } })).toBe('refused_busy');
+      expect(signals).toEqual([]);
+      const old = new Date(Date.now() - 60_000);
+      fs.utimesSync(lockFile(), old, old);
+      expect(acquireInstanceLock(dir).status).toBe('acquired');
+    });
+  }
+});
+
 describe('requestTakeOver', () => {
+  it('does not signal when the file names a different pid than the holder', async () => {
+    const signals: number[] = [];
+    writeLock({ pid: process.pid });
+    const holder = { pid: process.ppid, startedAt: '', lastActivityAt: '', busy: false, dashboardUrl: null };
+    const r = await requestTakeOver(dir, holder, { signal: (p) => { signals.push(p); } });
+    expect(r).toBe('refused_busy');
+    expect(signals).toEqual([]);
+  });
+
   it('refuses when the lock file says busy even though the snapshot says idle', async () => {
     let signaled = false;
     const snapshot = writeLock({ busy: false });

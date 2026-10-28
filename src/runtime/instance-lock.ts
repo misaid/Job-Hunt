@@ -20,7 +20,9 @@ export interface InstanceLock {
 
 export type LockResult =
   | { status: 'acquired'; lock: InstanceLock }
-  | { status: 'held'; holder: LockHolder };
+  | { status: 'held'; holder: LockHolder }
+  /** A lock file exists but is too young to parse: another instance is mid-start; retry. */
+  | { status: 'starting' };
 
 const LOCK_FILE = 'mcp.lock';
 const POLL_MS = 100;
@@ -42,7 +44,7 @@ function processAlive(pid: number): boolean {
 function parseHolder(raw: string): LockHolder | null {
   try {
     const v = JSON.parse(raw) as Partial<LockHolder>;
-    if (typeof v.pid !== 'number' || !Number.isInteger(v.pid)) return null;
+    if (typeof v.pid !== 'number' || !Number.isInteger(v.pid) || v.pid <= 1) return null;
     return {
       pid: v.pid,
       startedAt: typeof v.startedAt === 'string' ? v.startedAt : '',
@@ -114,6 +116,7 @@ function clearStale(file: string): void {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return;
     throw err;
   }
+  // Residual window: with three starters, one may create a fresh lock between our rename and the link restore below.
   const moved = inspect(aside);
   if (moved.kind === 'live' || moved.kind === 'unknown') {
     try {
@@ -163,7 +166,7 @@ export function acquireInstanceLock(dataDir: string, now: () => Date = () => new
     const r = inspect(file);
     if (r.kind === 'live') return { status: 'held', holder: r.holder };
     if (r.kind === 'unknown') {
-      return { status: 'held', holder: { pid: 0, startedAt: '', lastActivityAt: '', busy: true, dashboardUrl: null } };
+      return { status: 'starting' };
     }
     if (r.kind === 'stale') clearStale(file);
   }
@@ -206,7 +209,13 @@ export async function requestTakeOver(
 ): Promise<'taken_over' | 'refused_busy' | 'timed_out'> {
   const file = lockPath(dataDir);
   // Trust the file, not the caller's snapshot: the holder may have started sending since.
-  if (holder.busy || readRaw(file)?.busy) return 'refused_busy';
+  if (holder.busy) return 'refused_busy';
+  // Never signal pid 0/1/negative: kill(0) targets the whole process group.
+  if (!Number.isInteger(holder.pid) || holder.pid <= 1) return 'refused_busy';
+  // Trust the file, not the caller's snapshot: the holder may have started sending, or been replaced.
+  const current = readRaw(file);
+  if (!current || !processAlive(current.pid)) return 'taken_over';
+  if (current.pid !== holder.pid || current.busy) return 'refused_busy';
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TAKEOVER_TIMEOUT_MS;
   const signal = opts.signal ?? ((pid: number) => { process.kill(pid, 'SIGTERM'); });
   try {
