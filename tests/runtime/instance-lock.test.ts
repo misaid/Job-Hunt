@@ -2,7 +2,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppError } from '../../src/errors.js';
 import {
   acquireInstanceLock,
@@ -101,7 +101,54 @@ describe('instance lock', () => {
   });
 });
 
+describe('lock races', () => {
+  it('does not delete or steal a corrupt lock file younger than the grace window', () => {
+    fs.writeFileSync(lockFile(), '{"pid":');
+    expect(readLockHolder(dir)).toBeNull();
+    expect(fs.existsSync(lockFile())).toBe(true);
+    expect(acquireInstanceLock(dir).status).toBe('held');
+    expect(fs.readFileSync(lockFile(), 'utf8')).toBe('{"pid":');
+  });
+
+  it('clears a corrupt lock file once it is older than the grace window', () => {
+    fs.writeFileSync(lockFile(), '{"pid":');
+    const old = new Date(Date.now() - 60_000);
+    fs.utimesSync(lockFile(), old, old);
+    expect(acquireInstanceLock(dir).status).toBe('acquired');
+  });
+
+  it('does not delete a live lock that replaced the stale one after this starter decided', () => {
+    writeLock({ pid: DEAD_PID });
+    const realRename = fs.renameSync.bind(fs);
+    const spy = vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+      if (String(to).includes('.stale.')) {
+        // Another starter wins between our stale decision and our removal.
+        fs.rmSync(lockFile());
+        writeLock({ pid: process.pid });
+        spy.mockRestore();
+      }
+      return realRename(from, to);
+    });
+    try {
+      readLockHolder(dir);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(JSON.parse(fs.readFileSync(lockFile(), 'utf8')).pid).toBe(process.pid);
+    expect(fs.readdirSync(dir).filter((f) => f.includes('.stale.'))).toEqual([]);
+  });
+});
+
 describe('requestTakeOver', () => {
+  it('refuses when the lock file says busy even though the snapshot says idle', async () => {
+    let signaled = false;
+    const snapshot = writeLock({ busy: false });
+    writeLock({ busy: true });
+    const r = await requestTakeOver(dir, snapshot, { signal: () => { signaled = true; } });
+    expect(r).toBe('refused_busy');
+    expect(signaled).toBe(false);
+  });
+
   it('refuses when busy without signaling', async () => {
     let signaled = false;
     const holder = writeLock({ busy: true });
@@ -113,7 +160,10 @@ describe('requestTakeOver', () => {
   it('takes over a real child that exits on SIGTERM', async () => {
     child = spawn(process.execPath, [path.resolve('tests/fixtures/lock-holder.mjs'), dir], { stdio: 'ignore' });
     const deadline = Date.now() + 5000;
-    while (!fs.existsSync(lockFile()) || !readLockHolder(dir)) {
+    const childWroteLock = () => {
+      try { return JSON.parse(fs.readFileSync(lockFile(), 'utf8')).pid === child?.pid; } catch { return false; }
+    };
+    while (!childWroteLock()) {
       if (Date.now() > deadline) throw new Error('child never wrote lock');
       await new Promise((r) => setTimeout(r, 25));
     }
