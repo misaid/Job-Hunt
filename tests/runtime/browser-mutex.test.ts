@@ -87,4 +87,47 @@ describe('BrowserMutex', () => {
     await Promise.all([outer, other]);
     expect(log).toEqual(['outer:start', 'inner', 'outer:end', 'other']);
   });
+
+  it('a timer scheduled inside a held run that fires after release queues normally', async () => {
+    const m = new BrowserMutex();
+    const log: string[] = [];
+    let late: Promise<void> | null = null;
+    let fired!: () => void;
+    const firedP = new Promise<void>((r) => { fired = r; });
+    await m.run('outer', async () => {
+      setTimeout(() => {
+        late = m.run('late', async () => { log.push('late'); });
+        fired();
+      }, 20);
+    });
+    // Someone else takes the lock before the stray timer fires.
+    const other = m.run('other', async () => { await sleep(60); log.push('other'); });
+    await firedP;
+    expect(m.current()).toBe('other');
+    await other;
+    await late;
+    expect(log).toEqual(['other', 'late']);
+  });
+
+  it('close() refuses new callers with SHUTTING_DOWN, lets the running and queued ones finish, and whenIdle resolves after', async () => {
+    const m = new BrowserMutex();
+    const log: string[] = [];
+    const first = m.run('first', async () => {
+      await sleep(20);
+      await m.run('nested', async () => { log.push('nested'); });
+      log.push('first');
+    });
+    const queued = m.run('queued', async () => { log.push('queued'); });
+    m.close();
+    m.close();
+    await expect(m.run('late', async () => { log.push('late'); })).rejects.toMatchObject({ code: 'SHUTTING_DOWN' });
+    let idle = false;
+    const idleP = m.whenIdle().then(() => { idle = true; });
+    await sleep(5);
+    expect(idle).toBe(false);
+    await Promise.all([first, queued, idleP]);
+    expect(log).toEqual(['nested', 'first', 'queued']);
+    expect(idle).toBe(true);
+    await expect(m.whenIdle()).resolves.toBeUndefined();
+  });
 });
