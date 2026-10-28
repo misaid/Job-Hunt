@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import Outreach, { ThreadView } from '@/views/Outreach';
+import Outreach, { ThreadView, ComposeView } from '@/views/Outreach';
+import type { DraftCheck } from '../../src/shared/api-contract';
 import type { Conversation } from '@/lib/outreach';
 import type { SummaryPayload } from '../../src/shared/api-contract';
 
@@ -34,10 +35,12 @@ describe('Outreach', () => {
     expect(html).toMatch(/<b[^>]*>2<\/b>\s*need you/);
   });
 
-  it('opens the first person by default and says sending is not connected yet', () => {
+  it('opens the first person by default and offers to read the waiting reply, with no send button', () => {
     const html = render(payload);
     expect(html).toContain('aria-current="true"');
-    expect(html).toContain('Sending from the dashboard is not connected yet');
+    expect(html).toContain('Read thread and draft');
+    expect(html).not.toContain('Review and send');
+    expect(html).not.toContain('Approve');
   });
 
   it('shows inbox zero when nobody needs you', () => {
@@ -80,5 +83,35 @@ describe('ThreadView', () => {
 
   it('says there are no messages for an empty thread', () => {
     expect(renderToStaticMarkup(<ThreadView name="Dana" conversation={conv({})} />)).toContain('No messages yet.');
+  });
+});
+
+describe('ComposeView', () => {
+  const noop = () => {};
+  const clean: DraftCheck = { ok: true, problems: [], charCount: 12, limit: 1900 };
+  const base = { name: 'Dana Reed', waiting: false, draft: null, check: null, checks: [], busy: false, readonly: false, error: null, onRead: noop, onChange: noop, onWriteOwn: noop, onReview: noop };
+
+  it('offers Read thread and draft when a reply is waiting and there is no draft', () => {
+    const html = renderToStaticMarkup(<ComposeView {...base} waiting />);
+    expect(html).toContain('Read thread and draft');
+    expect(html).not.toContain('Review and send');
+  });
+  it('shows the editor and Review and send for a draft', () => {
+    const html = renderToStaticMarkup(<ComposeView {...base} draft="Hello Dana" check={clean} />);
+    expect(html).toContain('12 / 1900');
+    expect(html).toContain('Review and send');
+    expect(html).not.toMatch(/<button[^>]*disabled=""[^>]*>Review and send/);
+  });
+  it('disables Review and send and says why', () => {
+    const bad: DraftCheck = { ok: false, charCount: 3, limit: 1900, problems: [{ code: 'FORBIDDEN_CHARACTERS', message: 'Remove [ ] from the message' }] };
+    const html = renderToStaticMarkup(<ComposeView {...base} draft="a[b]" check={bad} />);
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Review and send/);
+    expect(html).toContain('Remove [ ] from the message');
+  });
+  it('shows the start-the-MCP message and no action buttons when read-only', () => {
+    const html = renderToStaticMarkup(<ComposeView {...base} waiting draft="Hi" check={clean} readonly />);
+    expect(html).toContain('Start the MCP to use this');
+    expect(html).not.toContain('Review and send');
+    expect(html).not.toContain('Read thread and draft');
   });
 });
