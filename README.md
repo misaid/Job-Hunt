@@ -7,6 +7,29 @@ first message.
 
 Nothing is sent without a prepared approval id. Nothing runs in the background.
 
+## Features
+
+**Outreach from an AI client**
+
+| Area | What it does | Tools |
+|---|---|---|
+| Campaigns | A campaign per job you applied to; update, list, inspect | `create_campaign`, `create_campaign_from_job`, `add_campaign_for_job`, `update_campaign`, `list_campaigns`, `get_campaign`, `list_targets` |
+| People | Search a company, rank by role fit, persona, degree and mutuals; notes | `search_people`, `list_connections`, `refresh_people`, `resolve_unknown`, `set_person_note` |
+| Connection requests | With or without a note, sent only after approval | `prepare_connection_request(s)`, `send_connection_request`, `check_accepted_connections` |
+| Messages | Drafting context, messages and follow-ups, sent only after approval | `get_outreach_context`, `prepare_message`, `prepare_follow_up`, `send_message`, `list_approvals`, `cancel_approval`, `log_reply` |
+| Replies | Read the Focused inbox list without opening threads; read one chosen person's thread; rate it | `check_inbox`, `check_replies`, `rate_thread` |
+| Jobs | Search postings (newest first, fully remote hidden), track the pipeline, score fit | `search_jobs`, `list_jobs`, `set_job_status`, `add_job_for_campaign`, `add_applied_job`, `score_job_fit` |
+| Profile and variants | Candidate profile for fit and drafting; message variants | `save_my_profile`, `get_my_profile`, `save_variant`, `list_variants` |
+| Photos and logos | On-demand capture, paced, 10 per call | `capture_media` |
+| Stats, settings, data | Stats, pacing, quiet hours, daily goals, export and import | `get_outreach_stats`, `get_settings`, `update_settings`, `export_data`, `import_data` |
+| Session and runtime | Sign-in, readiness, standby and take-over | `auth_status`, `is_ready`, `mcp_status`, `take_over` |
+
+**Dashboard (J\*b Hunt)**: Board (kanban and list of applied jobs, archive with undo, restore, job drawer with fit and best contacts), Outreach (who replied, accepted or is due a follow-up; read thread and draft; edit; review; "Yes, send to <name>"), Campaigns, Insights (KPIs, send-time heatmap, pipeline, leaderboard) and Settings (daily goals, variants). It runs inside the MCP; `npm run dashboard` alone is read-only.
+
+**Safety**: single-use approvals with a 15 minute life; `[ ] < > { }` and look-alikes refused on every send path; placeholder, recipient, duplicate, pacing and quiet-hours checks at send time; a canceled approval is never sent; one MCP, one Chromium and one dashboard at a time; shutdown waits for a send in progress.
+
+**Added in v2**: the J\*b Hunt dashboard redesign, inbox reading without opening threads (`check_inbox`, single-person `check_replies`, `rate_thread`), sending from the dashboard with review and confirm, the forbidden-character rule, stronger approval checks, and the one-MCP lock with standby, `mcp_status`, `take_over` and the Hand over banner.
+
 ## Requirements
 
 - Node >= 22
