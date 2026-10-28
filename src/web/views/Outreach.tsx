@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useEndpoint, postJson } from '@/lib/api';
-import { canReview, describeActionError, CHECK_DEBOUNCE_MS, ReviewFlow, type ActionError } from '@/lib/compose';
+import { canReview, describeActionError, draftSeed, CHECK_DEBOUNCE_MS, ReviewFlow, type ActionError } from '@/lib/compose';
 import DraftEditor from '@/components/DraftEditor';
 import ReviewDialog from '@/components/ReviewDialog';
 import { Toast, type ToastMessage } from '@/components/Toast';
@@ -104,6 +104,8 @@ function PersonPane({ personId, title, subtitle, score, waiting, onSkip, onOpenP
   const [actionError, setActionError] = useState<ActionError | null>(null);
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const [, rerender] = useReducer((n: number) => n + 1, 0);
+  /** Bumped on every real change to the text, so a late read-and-draft answer never overwrites the owner's typing. */
+  const edits = useRef(0);
   const flowRef = useRef<ReviewFlow | null>(null);
   if (flowRef.current === null) {
     flowRef.current = new ReviewFlow(
@@ -147,6 +149,9 @@ function PersonPane({ personId, title, subtitle, score, waiting, onSkip, onOpenP
     if (reviewing || sending) return;
     setText(next);
     setCleared(false);
+    // Same text (e.g. a no-op change event): keep the check, or "Checking…" would stick with no new check coming.
+    if (next === draft) return;
+    edits.current += 1;
     setCheck(null);
     flow.edit();
   };
@@ -154,10 +159,19 @@ function PersonPane({ personId, title, subtitle, score, waiting, onSkip, onOpenP
   const readAndDraft = async (): Promise<void> => {
     setBusy(true);
     setActionError(null);
+    const editsAtStart = edits.current;
     try {
       const result = await postJson<ReadAndDraftResult>(`${base}/read-and-draft`, {});
+      // Show the thread that was just read either way.
       setRead(result);
-      edit(result.draft);
+      const seed = draftSeed(result, editsAtStart, edits.current, flow.state.reviewing || flow.sending);
+      if (seed !== null) {
+        edits.current += 1;
+        setText(seed.text);
+        setCleared(false);
+        setCheck(seed.check);
+        flow.edit();
+      }
     } catch (err) {
       setActionError(fail(err));
     } finally {
@@ -246,7 +260,7 @@ export function ComposeView({ name, waiting, draft, check, checks, busy, editLoc
         {children}
       </div>
       {!readonly && draft === null && waiting ? (
-        <button type="button" className="mt-2 text-sm font-bold text-violet-ink hover:underline" onClick={onWriteOwn}>Write my own</button>
+        <button type="button" disabled={busy} className="mt-2 text-sm font-bold text-violet-ink hover:underline disabled:cursor-not-allowed disabled:opacity-50" onClick={onWriteOwn}>Write my own</button>
       ) : null}
       {readonly ? <p className="mt-2 text-sm text-coral-ink">Start the MCP to use this</p> : null}
       {readonly || draft === null || gate.reason === null || check === null ? null : <p className="mt-2 text-xs text-ink-muted">{gate.reason}</p>}

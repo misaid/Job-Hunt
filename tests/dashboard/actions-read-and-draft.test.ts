@@ -75,15 +75,34 @@ const make = () => createDashboardActions(deps, { runClaude: (p, o) => runner(p,
 const approvals = () => deps.store.raw().approvals.length;
 
 describe('readAndDraft', () => {
-  it('reads the thread, rates it, drafts, and creates an approval', async () => {
+  it('reads the thread, rates it, drafts, checks the draft, and creates no approval', async () => {
     const res = await make().readAndDraft(personId);
     expect(res.messages).toEqual(thread);
     expect(res.sentiment).toBe('neutral');
     expect(res.draft).toBe('Thanks Dana, happy to share more.');
-    expect(res.textHash).toBe(textHash(res.draft));
+    expect(res.check).toMatchObject({ ok: true, problems: [], charCount: res.draft.length });
+    expect(Object.keys(res).sort()).toEqual(['check', 'draft', 'messages', 'sentiment']);
     expect(deps.store.getPerson(personId).thread?.sentiment).toBe('neutral');
-    expect(deps.store.getApproval(res.approvalId)).toMatchObject({ payload: { personId, campaignId, text: res.draft } });
+    expect(approvals()).toBe(0);
+    expect(deps.store.listInteractions({ personId, type: 'message_prepared' })).toEqual([]);
     expect(reads).toEqual(['dana']);
+  });
+
+  it('a later review uses the campaign of the thread it read', async () => {
+    const actions = make();
+    const res = await actions.readAndDraft(personId);
+    const review = await actions.review(personId, res.draft);
+    expect(deps.store.getApproval(review.approvalId)).toMatchObject({ payload: { personId, campaignId, text: res.draft } });
+    expect(approvals()).toBe(1);
+  });
+
+  it('quiet hours keep the draft: they come back as a problem in check, not a thrown error', async () => {
+    deps.store.updateSettings({ quietHoursEnabled: true, quietHoursStartHour: 0, quietHoursEndHour: 23, timezone: 'UTC' });
+    const res = await make().readAndDraft(personId);
+    expect(res.draft).toBe('Thanks Dana, happy to share more.');
+    expect(res.check.ok).toBe(false);
+    expect(res.check.problems.map((p) => p.code)).toContain('QUIET_HOURS');
+    expect(approvals()).toBe(0);
   });
 
   it('textHash is sha256 hex of NFC text', () => {
@@ -140,11 +159,12 @@ describe('readAndDraft', () => {
     expect(approvals()).toBe(0);
   });
 
-  it('surfaces prepareMessage validation errors with no approval', async () => {
+  it('a draft that repeats an earlier message comes back with a DUPLICATE problem and no approval', async () => {
     runner = async () => JSON.stringify({ draft: 'Hi Dana', sentiment: 'positive' }); // repeats an earlier message
-    const err = await make().readAndDraft(personId).catch((e: unknown) => e);
-    expect(err).toBeInstanceOf(AppError);
-    expect((err as AppError).code).not.toBe('DRAFT_UNAVAILABLE');
+    const res = await make().readAndDraft(personId);
+    expect(res.draft).toBe('Hi Dana');
+    expect(res.check.ok).toBe(false);
+    expect(res.check.problems.map((p) => p.code)).toContain('DUPLICATE');
     expect(approvals()).toBe(0);
   });
 
@@ -157,7 +177,7 @@ describe('readAndDraft', () => {
     release();
     await first;
     expect(reads).toEqual(['dana']);
-    expect(approvals()).toBe(1);
+    expect(approvals()).toBe(0);
   });
 
   it('releases the in-flight guard after an error', async () => {

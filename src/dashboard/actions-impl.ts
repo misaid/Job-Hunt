@@ -22,7 +22,7 @@ export function createDashboardActions(
   const inFlight = new Set<string>();
   /** Approval ids with a send running, and the person each one is for. */
   const sending = new Map<string, string>();
-  /** Approvals this dashboard created, per person. Never includes an AI client's. */
+  /** Approvals this dashboard's review() created, per person. Never includes an AI client's. */
   const owned = new Map<string, Set<string>>();
   const campaignOf = new Map<string, string>();
   const own = (personId: string, approvalId: string): void => {
@@ -148,17 +148,10 @@ export function createDashboardActions(
       }, opts.runClaude ?? runClaudeCli);
 
       deps.store.setThreadSentiment(personId, out.sentiment);
-      const prepared = await prepareMessage(deps, { personId, ...(campaignId ? { campaignId } : {}), text: out.draft });
-      own(personId, prepared.approvalId);
       if (campaignId) campaignOf.set(personId, campaignId);
-      return {
-        messages,
-        sentiment: out.sentiment,
-        draft: out.draft,
-        approvalId: prepared.approvalId,
-        textHash: textHash(out.draft),
-        expiresAt: prepared.expiresAt,
-      };
+      // No approval here: review() is the dashboard's only approval creator. Quiet hours, pacing or a
+      // duplicate show up as problems in `check` instead of throwing away the draft just made.
+      return { messages, sentiment: out.sentiment, draft: out.draft, check: checkDraft(personId, out.draft) };
     } finally {
       inFlight.delete(personId);
     }

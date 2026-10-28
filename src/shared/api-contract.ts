@@ -205,7 +205,8 @@ export interface PersonDetailPayload {
   thread: { readAt: string; messages: { direction: 'in' | 'out'; text: string; atText?: string }[]; sentiment: 'positive' | 'neutral' | 'negative' | null } | null;
 }
 
-export interface ReadAndDraftResult { messages: ThreadMessage[]; sentiment: ReplySentiment; draft: string; approvalId: string; textHash: string; expiresAt: string }
+/** No approval: the owner reviews (which creates one) before anything can be sent. */
+export interface ReadAndDraftResult { messages: ThreadMessage[]; sentiment: ReplySentiment; draft: string; check: DraftCheck }
 export interface DraftCheck { ok: boolean; problems: { code: 'EMPTY' | 'FORBIDDEN_CHARACTERS' | 'UNRESOLVED_PLACEHOLDER' | 'TOO_LONG' | 'DUPLICATE' | 'QUIET_HOURS' | 'RATE_LIMITED'; message: string }[]; charCount: number; limit: number }
 export interface ReviewResult { approvalId: string; text: string; textHash: string; recipient: { personId: string; name: string; profileUrl: string; mediaKey: string | null }; checks: string[]; expiresAt: string }
 export type SendResult = { status: 'sent' | 'ambiguous'; interactionAt: string }

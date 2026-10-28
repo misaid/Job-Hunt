@@ -1,5 +1,5 @@
 import { ApiError } from './api.js';
-import type { DraftCheck, ReviewResult, SendResult } from '../../shared/api-contract.js';
+import type { DraftCheck, ReadAndDraftResult, ReviewResult, SendResult } from '../../shared/api-contract.js';
 
 /** The gate for "Review and send". The server stays the authority; this is a courtesy so the button says why it is off. */
 export function canReview(check: DraftCheck | null, busy: boolean): { enabled: boolean; reason: string | null } {
@@ -31,6 +31,16 @@ export function describeActionError(err: unknown): ActionError {
   }
   if (err.code === 'BROWSER_BUSY' || err.code === 'IN_FLIGHT') return { kind: 'busy', text: withRemedy };
   return { kind: 'other', text: withRemedy };
+}
+
+/**
+ * What a read-and-draft answer may do to the editor. It seeds the draft and its check only when the
+ * owner has not edited since the request started (`editsAtStart` vs `editsNow`) and the text is not
+ * locked; otherwise the owner's text wins and only the thread is shown.
+ */
+export function draftSeed(result: ReadAndDraftResult, editsAtStart: number, editsNow: number, locked: boolean): { text: string; check: DraftCheck } | null {
+  if (locked || editsAtStart !== editsNow) return null;
+  return { text: result.draft, check: result.check };
 }
 
 /** Wait this long after the last keystroke before asking the server to check the draft. */

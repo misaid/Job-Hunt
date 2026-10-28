@@ -73,6 +73,11 @@ describe('dashboard send flow end to end', () => {
   it('read-and-draft, edit, check, review, send: one send of the reviewed text', async () => {
     const drafted = await (await postT(`/api/person/${personId}/read-and-draft`, {})).json();
     expect(drafted.draft).toBe('Thanks Dana, happy to share more.');
+    expect(drafted.check).toMatchObject({ ok: true, problems: [] });
+    expect(drafted.messages.some((m: { direction: string }) => m.direction === 'in')).toBe(true);
+    expect(drafted).not.toHaveProperty('approvalId');
+    expect(drafted).not.toHaveProperty('textHash');
+    expect(deps.store.listApprovals()).toEqual([]); // reading and drafting never creates an approval
     expect(reads).toEqual(['dana']);
 
     const edited = 'Thanks Dana, glad you replied. Happy to share more on Thursday.';
@@ -82,6 +87,7 @@ describe('dashboard send flow end to end', () => {
 
     const review = await (await postT(`/api/person/${personId}/review`, { text: edited })).json();
     expect(review.textHash).toBe(textHash(edited));
+    expect(deps.store.listApprovals().map((a) => a.id)).toEqual([review.approvalId]);
     expect(sends).toEqual([]);
 
     const sent = await postT(`/api/approval/${review.approvalId}/send`, { personId, textHash: review.textHash });
