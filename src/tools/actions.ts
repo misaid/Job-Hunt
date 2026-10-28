@@ -5,7 +5,7 @@ import { registerTool } from '../mcp/register.js';
 import { AppError } from '../errors.js';
 import { assertPacing, assertQuietHours, awaitDelay } from '../domain/pacing.js';
 import { assertMessageValid, assertNoteValid } from '../domain/validation.js';
-import { consumeApproval, prepareApproval } from '../domain/approvals.js';
+import { consumeApproval, prepareApproval, releaseMessageClaim } from '../domain/approvals.js';
 import { followUpStatus } from '../domain/followup.js';
 import { actionLogPath, appendActionLog } from './log.js';
 import type { Approval, Person } from '../types.js';
@@ -220,39 +220,50 @@ export async function sendMessage(deps: Deps, input: { approvalId: string }, gua
   assertPacing('message', deps.store, deps.store.getSettings(), deps.now());
   await awaitDelay(deps.store.getSettings(), deps.sleep, deps.random);
   consumeApproval(deps.store, input.approvalId, deps.now());
-  const prepared = deps.store.listInteractions({ personId: person.id, type: 'message_prepared' })
-    .find((interaction) => interaction.approvalId === approval.id);
-  let outcome;
+  // The text stays claimed until its outcome is recorded as a message_sent (or it is known not
+  // sent), so a second approval with the same text cannot slip through meanwhile. If recording
+  // itself fails the claim is kept: refusing a later duplicate is the safe side.
+  let settled = false;
   try {
-    outcome = await deps.browser.sendMessage(approval.payload.profileSlug, approval.payload.text, person.name);
-  } catch (err) {
-    if (isKnownNotSent(err)) throw err;
-    recordUnconfirmedWrite(deps, { tool: 'send_message', interaction: 'message_sent', person, approval, err, text: approval.payload.text, ...(approval.payload.campaignId ? { campaignId: approval.payload.campaignId } : {}) });
-    throw new AppError('AMBIGUOUS_WRITE', 'the message could not be confirmed', 'Check the LinkedIn thread manually, then run check_accepted_connections. Do not retry this approval.', { personId: person.id, cause: err instanceof AppError ? err.code : 'unknown' });
-  }
-  if (outcome.status === 'ambiguous') {
-    if (approval.payload.campaignId) deps.store.updateTargetStatus(approval.payload.campaignId, person.id, 'unknown');
-    deps.store.appendInteraction({ type: 'message_sent', personId: person.id, approvalId: approval.id, text: approval.payload.text, outcome: 'error', error: 'ambiguous' });
-    appendActionLog(actionLogPath(deps.config), {
-      at: deps.now().toISOString(), tool: 'send_message', outcome: 'error', code: 'AMBIGUOUS_WRITE',
-      personId: person.id, approvalId: approval.id,
-      ...(approval.payload.campaignId ? { campaignId: approval.payload.campaignId } : {}), detail: 'ambiguous',
+    const prepared = deps.store.listInteractions({ personId: person.id, type: 'message_prepared' })
+      .find((interaction) => interaction.approvalId === approval.id);
+    let outcome;
+    try {
+      outcome = await deps.browser.sendMessage(approval.payload.profileSlug, approval.payload.text, person.name);
+    } catch (err) {
+      if (isKnownNotSent(err)) { settled = true; throw err; }
+      recordUnconfirmedWrite(deps, { tool: 'send_message', interaction: 'message_sent', person, approval, err, text: approval.payload.text, ...(approval.payload.campaignId ? { campaignId: approval.payload.campaignId } : {}) });
+      settled = true;
+      throw new AppError('AMBIGUOUS_WRITE', 'the message could not be confirmed', 'Check the LinkedIn thread manually, then run check_accepted_connections. Do not retry this approval.', { personId: person.id, cause: err instanceof AppError ? err.code : 'unknown' });
+    }
+    if (outcome.status === 'ambiguous') {
+      if (approval.payload.campaignId) deps.store.updateTargetStatus(approval.payload.campaignId, person.id, 'unknown');
+      deps.store.appendInteraction({ type: 'message_sent', personId: person.id, approvalId: approval.id, text: approval.payload.text, outcome: 'error', error: 'ambiguous' });
+      settled = true;
+      appendActionLog(actionLogPath(deps.config), {
+        at: deps.now().toISOString(), tool: 'send_message', outcome: 'error', code: 'AMBIGUOUS_WRITE',
+        personId: person.id, approvalId: approval.id,
+        ...(approval.payload.campaignId ? { campaignId: approval.payload.campaignId } : {}), detail: 'ambiguous',
+      });
+      throw new AppError('AMBIGUOUS_WRITE', 'the message may or may not have been sent', 'Check the LinkedIn thread manually, then run check_accepted_connections. Do not retry this approval.', { personId: person.id });
+    }
+    deps.store.appendInteraction({
+      type: 'message_sent', personId: person.id, approvalId: approval.id, text: approval.payload.text,
+      ...(approval.payload.campaignId ? { campaignId: approval.payload.campaignId } : {}),
+      ...(prepared?.variant ? { variant: prepared.variant } : {}),
+      ...(approval.payload.stage ? { stage: approval.payload.stage } : {}),
     });
-    throw new AppError('AMBIGUOUS_WRITE', 'the message may or may not have been sent', 'Check the LinkedIn thread manually, then run check_accepted_connections. Do not retry this approval.', { personId: person.id });
+    settled = true;
+    if (approval.payload.campaignId) deps.store.updateTargetStatus(approval.payload.campaignId, person.id, 'messaged', prepared?.variant);
+    appendActionLog(actionLogPath(deps.config), {
+      at: deps.now().toISOString(), tool: 'send_message', outcome: 'ok',
+      personId: person.id, approvalId: approval.id,
+      ...(approval.payload.campaignId ? { campaignId: approval.payload.campaignId } : {}), detail: outcome.status,
+    });
+    return { status: outcome.status, person: deps.store.getPerson(person.id) };
+  } finally {
+    if (settled) releaseMessageClaim(approval.id);
   }
-  deps.store.appendInteraction({
-    type: 'message_sent', personId: person.id, approvalId: approval.id, text: approval.payload.text,
-    ...(approval.payload.campaignId ? { campaignId: approval.payload.campaignId } : {}),
-    ...(prepared?.variant ? { variant: prepared.variant } : {}),
-    ...(approval.payload.stage ? { stage: approval.payload.stage } : {}),
-  });
-  if (approval.payload.campaignId) deps.store.updateTargetStatus(approval.payload.campaignId, person.id, 'messaged', prepared?.variant);
-  appendActionLog(actionLogPath(deps.config), {
-    at: deps.now().toISOString(), tool: 'send_message', outcome: 'ok',
-    personId: person.id, approvalId: approval.id,
-    ...(approval.payload.campaignId ? { campaignId: approval.payload.campaignId } : {}), detail: outcome.status,
-  });
-  return { status: outcome.status, person: deps.store.getPerson(person.id) };
 }
 
 export type ApprovalStatus = 'pending' | 'expired' | 'used' | 'canceled';
