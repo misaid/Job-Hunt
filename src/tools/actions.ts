@@ -190,8 +190,13 @@ export async function prepareMessage(deps: Deps, input: { personId: string; camp
   };
 }
 
-export async function sendMessage(deps: Deps, input: { approvalId: string }) {
+/**
+ * `guard.verify` (optional, used by the dashboard) runs on the very approval snapshot whose text and
+ * slug are sent, before anything else happens; it throws to refuse. The AI client never passes it.
+ */
+export async function sendMessage(deps: Deps, input: { approvalId: string }, guard: { verify?: (approval: Approval) => void } = {}) {
   const approval = deps.store.getApproval(input.approvalId);
+  guard.verify?.(approval);
   if (approval.canceledAt) {
     throw new AppError('APPROVAL_CANCELED', `Approval ${approval.id} was canceled at ${approval.canceledAt}.`, 'Nothing was sent. Prepare a new approval if you change your mind.', { approvalId: approval.id });
   }
