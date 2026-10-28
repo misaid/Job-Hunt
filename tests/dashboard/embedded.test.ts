@@ -52,7 +52,7 @@ describe('dashboard with actions', () => {
     const calls: unknown[] = [];
     return {
       calls,
-      readAndDraft: vi.fn(async (id: string) => { calls.push(['rad', id]); return { messages: [], sentiment: 'neutral', draft: 'd', approvalId: 'a', textHash: 'h', expiresAt: 'x' } as never; }),
+      readAndDraft: vi.fn(async (id: string) => { calls.push(['rad', id]); return { messages: [], sentiment: 'neutral', draft: 'd', check: { ok: true, problems: [], charCount: 1, limit: 300 } }; }),
       checkDraft: vi.fn((id: string, text: string) => { calls.push(['chk', id, text]); return { ok: true, problems: [], charCount: text.length, limit: 300 }; }),
       review: vi.fn(async (id: string, text: string) => { calls.push(['rev', id, text]); return { approvalId: 'a' } as never; }),
       send: vi.fn(async (input) => { calls.push(['send', input]); return { status: 'sent', interactionAt: 'now' } as const; }),

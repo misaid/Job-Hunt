@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { canReview, describeActionError } from '@/lib/compose';
+import { canReview, describeActionError, draftSeed } from '@/lib/compose';
 import { ApiError } from '@/lib/api';
-import type { DraftCheck } from '../../src/shared/api-contract';
+import type { DraftCheck, ReadAndDraftResult } from '../../src/shared/api-contract';
 
 const clean: DraftCheck = { ok: true, problems: [], charCount: 146, limit: 1900 };
 
@@ -40,5 +40,20 @@ describe('describeActionError', () => {
   });
   it('falls back to the message', () => {
     expect(describeActionError(new Error('boom'))).toMatchObject({ kind: 'other', text: 'boom' });
+  });
+});
+
+describe('draftSeed', () => {
+  const result: ReadAndDraftResult = {
+    messages: [{ direction: 'in', text: 'Tell me more' }], sentiment: 'positive', draft: 'Thanks Dana', check: clean,
+  };
+  it('seeds the editor with the draft and the returned check when nothing changed meanwhile', () => {
+    expect(draftSeed(result, 3, 3, false)).toEqual({ text: 'Thanks Dana', check: clean });
+  });
+  it('ignores a late draft once the owner has edited since the request started', () => {
+    expect(draftSeed(result, 3, 4, false)).toBeNull();
+  });
+  it('never seeds while a review or send has the text locked', () => {
+    expect(draftSeed(result, 3, 3, true)).toBeNull();
   });
 });

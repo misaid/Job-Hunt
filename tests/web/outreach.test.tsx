@@ -123,6 +123,12 @@ describe('ComposeView', () => {
     const html = renderToStaticMarkup(<ComposeView {...base} draft="Hi" check={clean} editLocked busy />);
     expect(html).toMatch(/<textarea[^>]*readOnly=""|<textarea[^>]*readonly=""/i);
   });
+  it('disables Write my own while read-and-draft is in flight', () => {
+    const html = renderToStaticMarkup(<ComposeView {...base} waiting busy />);
+    expect(html).toContain('Reading…');
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Write my own/);
+    expect(renderToStaticMarkup(<ComposeView {...base} waiting />)).not.toMatch(/<button[^>]*disabled=""[^>]*>Write my own/);
+  });
   it('shows Checking… right after an edit until the new check returns', () => {
     const html = renderToStaticMarkup(<ComposeView {...base} draft="Hi!" check={null} />);
     expect(html).toContain('Checking…');
