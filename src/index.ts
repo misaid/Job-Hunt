@@ -3,8 +3,9 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { AppError } from './errors.js';
 import { buildStandbyDeps } from './deps.js';
 import { loadConfig } from './config.js';
-import { acquireInstanceLock, clearTakeOverRequest, readLockHolder, type LockResult } from './runtime/instance-lock.js';
+import { acquireInstanceLock, readLockHolder, type LockResult } from './runtime/instance-lock.js';
 import { activate, productionActions, stopDashboard } from './runtime/activate.js';
+import { announceStandby, withdrawStandby } from './runtime/standby-watch.js';
 import { createShutdown } from './runtime/shutdown.js';
 import { runtime } from './runtime/runtime.js';
 import { registerRuntimeTools } from './tools/runtime.js';
@@ -40,8 +41,8 @@ async function main(): Promise<void> {
     stopDashboard,
     closeSession: async () => { await deps.session?.close(); },
     releaseLock: () => {
-      // Only the owner clears a pending request; a standby must not wipe one aimed at someone else's dashboard.
-      if (runtime.mode() === 'active') { try { clearTakeOverRequest(config.dataDir); } catch { /* best effort */ } }
+      // Only our own waiting request is ours to clear. After a hand-over the owner leaves the waiting session's request intact.
+      withdrawStandby(config.dataDir);
       runtime.releaseLock();
       acquired?.release();
     },
@@ -58,6 +59,8 @@ async function main(): Promise<void> {
     // 'held', or still 'starting' after the retries: stay in standby with whatever holder is readable.
     const holder = lockResult.status === 'held' ? lockResult.holder : readLockHolder(config.dataDir);
     runtime.setStandby(holder ?? { pid: 0, startedAt: '', lastActivityAt: '', busy: false, dashboardUrl: null });
+    // Waiting: let the running dashboard offer its owner "Hand over" or "Keep this one".
+    announceStandby(config.dataDir);
   }
   const server = new McpServer({ name: 'linkedin-outreach', version: '0.1.0' });
   registerCampaignTools(server, deps);
@@ -70,7 +73,7 @@ async function main(): Promise<void> {
   registerExtras(server, deps);
   registerMediaTools(server, deps);
   registerHealthTools(server, deps);
-  registerRuntimeTools(server, deps, { shutdown });
+  registerRuntimeTools(server, deps, { shutdown, watchStandby: true });
   const transport = new StdioServerTransport();
   await server.connect(transport);
   // The dashboard lives and dies with the MCP session: stop when the client closes the pipe.

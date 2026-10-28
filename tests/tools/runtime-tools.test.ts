@@ -7,7 +7,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { runtime, resetRuntimeForTests } from '../../src/runtime/runtime.js';
-import { readTakeOverRequest, type LockHolder } from '../../src/runtime/instance-lock.js';
+import { markTakeOverHandedOver, readTakeOverRequest, writeTakeOverRequest, type LockHolder } from '../../src/runtime/instance-lock.js';
 import { registerRuntimeTools } from '../../src/tools/runtime.js';
 import { registerTool } from '../../src/mcp/register.js';
 import { buildStandbyDeps, type Deps } from '../../src/deps.js';
@@ -92,6 +92,48 @@ describe('take_over', () => {
       expect(seen).toMatchObject({ requesterPid: process.pid });
       expect(readTakeOverRequest(dir)).toBeNull();
       expect(fs.existsSync(path.join(dir, 'takeover-request.json'))).toBe(false);
+      await close();
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('the standby watch and take_over racing activate exactly once', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rt-race-'));
+    try {
+      writeTakeOverRequest(dir, { requesterPid: process.pid });
+      markTakeOverHandedOver(dir);
+      let release!: () => void;
+      const gate = new Promise<void>((r) => { release = r; });
+      const activate = vi.fn(async () => { await gate; runtime.setActive(fakeLock); });
+      let held: LockHolder | null = null; // the old owner is gone: lock free
+      const { call, close } = await setup(
+        { requestTakeOver: vi.fn(async () => 'taken_over' as const), activate, readHolder: () => held, watchStandby: true, watchIntervalMs: 10 },
+        buildStandbyDeps(loadConfig({ LINKEDIN_MCP_DATA_DIR: dir })),
+      );
+      await vi.waitFor(() => expect(activate).toHaveBeenCalledTimes(1)); // the watch got in first
+      const racing = call('take_over'); // queues behind it, then sees active
+      await new Promise((r) => setTimeout(r, 50));
+      release();
+      expect((await racing).body.data.status).toBe('already_active');
+      expect(activate).toHaveBeenCalledTimes(1);
+      expect(readTakeOverRequest(dir)).toBeNull();
+      held = null;
+      await close();
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('the standby watch notes when the owner chose to keep, and the status says so', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rt-kept-'));
+    try {
+      writeTakeOverRequest(dir, { requesterPid: process.pid });
+      const { call, close } = await setup({ activate: vi.fn(), watchStandby: true, watchIntervalMs: 10 }, buildStandbyDeps(loadConfig({ LINKEDIN_MCP_DATA_DIR: dir })));
+      fs.rmSync(path.join(dir, 'takeover-request.json'));
+      await vi.waitFor(() => expect(runtime.ownerKept()).toBe(true));
+      expect(runtime.standbyError().message).toContain('chose to keep');
+      expect((await call('mcp_status')).body.data.note).toMatch(/keep/);
       await close();
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
