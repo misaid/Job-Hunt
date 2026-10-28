@@ -7,6 +7,8 @@ import { acquireInstanceLock, type InstanceLock } from './instance-lock.js';
 import { BrowserMutex } from './browser-mutex.js';
 import { runtime } from './runtime.js';
 import type { DashboardActions } from '../dashboard/actions.js';
+import { createDashboardActions } from '../dashboard/actions-impl.js';
+import { runClaudeCli } from '../agent/claude-draft.js';
 import { startDashboardServerNear, type DashboardServer } from '../dashboard/server.js';
 import { loadOrCreateDashboardToken } from '../dashboard/token.js';
 
@@ -24,6 +26,10 @@ export interface ActivateOptions {
 }
 
 let dashboard: DashboardServer | null = null;
+
+/** The production seam: the embedded dashboard gets the real send-flow actions, drafting through the claude CLI. */
+export const productionActions: NonNullable<ActivateOptions['createActions']> = (deps, { mutex }) =>
+  createDashboardActions(deps, { runClaude: runClaudeCli, mutex });
 
 /** Stop the embedded dashboard if one is running. Idempotent. */
 export async function stopDashboard(): Promise<void> {

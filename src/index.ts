@@ -4,7 +4,7 @@ import { AppError } from './errors.js';
 import { buildStandbyDeps } from './deps.js';
 import { loadConfig } from './config.js';
 import { acquireInstanceLock, readLockHolder, type LockResult } from './runtime/instance-lock.js';
-import { activate, stopDashboard } from './runtime/activate.js';
+import { activate, productionActions, stopDashboard } from './runtime/activate.js';
 import { createShutdown } from './runtime/shutdown.js';
 import { runtime } from './runtime/runtime.js';
 import { registerRuntimeTools } from './tools/runtime.js';
@@ -48,7 +48,7 @@ async function main(): Promise<void> {
   const lockResult = await acquireWithRetry(config.dataDir);
   if (lockResult.status === 'acquired') {
     acquired = lockResult.lock;
-    await activate(deps, { lock: lockResult.lock });
+    await activate(deps, { lock: lockResult.lock, createActions: productionActions });
   } else {
     // 'held', or still 'starting' after the retries: stay in standby with whatever holder is readable.
     const holder = lockResult.status === 'held' ? lockResult.holder : readLockHolder(config.dataDir);
