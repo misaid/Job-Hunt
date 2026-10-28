@@ -1,13 +1,13 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useEndpoint, postJson } from '@/lib/api';
-import { canReview, describeActionError, CHECK_DEBOUNCE_MS, type ActionError } from '@/lib/compose';
+import { canReview, describeActionError, CHECK_DEBOUNCE_MS, ReviewFlow, type ActionError } from '@/lib/compose';
 import DraftEditor from '@/components/DraftEditor';
 import ReviewDialog from '@/components/ReviewDialog';
 import { Toast, type ToastMessage } from '@/components/Toast';
 import { conversation, currentDraft, queueFromRungs, type Conversation, type QueueGroup } from '@/lib/outreach';
 import { formatAge } from '@/lib/format';
-import type { DraftCheck, PersonDetailPayload, ReadAndDraftResult, ReviewResult, SendResult, SummaryPayload } from '../../shared/api-contract';
+import type { DraftCheck, PersonDetailPayload, ReadAndDraftResult, SummaryPayload } from '../../shared/api-contract';
 
 const TONE_FLAG = { mint: 'bg-mint-soft text-mint-ink', violet: 'bg-violet-soft text-violet-ink', sun: 'bg-sun-soft text-sun-ink' } as const;
 
@@ -20,6 +20,7 @@ export interface OutreachProps {
 export default function Outreach({ payload, onOpenPerson }: OutreachProps) {
   const [skipped, setSkipped] = useState<ReadonlySet<string>>(new Set());
   const [picked, setPicked] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
   const groups = queueFromRungs(payload.rungs, skipped);
   const all = groups.flatMap((group) => group.entries);
   const current = all.find((entry) => entry.personId === picked) ?? all[0] ?? null;
@@ -45,15 +46,15 @@ export default function Outreach({ payload, onOpenPerson }: OutreachProps) {
         </div>
       ) : (
         <div className="grid gap-3 lg:grid-cols-[290px_minmax(0,1fr)] xl:grid-cols-[290px_minmax(0,1fr)_280px]">
-          <Queue groups={groups} currentId={current.personId} onPick={setPicked} />
-          <PersonPane key={current.personId} personId={current.personId} title={current.title} subtitle={current.subtitle} score={current.score} waiting={groups.find((group) => group.entries.includes(current))?.rung === 'replied_awaiting'} onSkip={skip} onOpenPerson={onOpenPerson} />
+          <Queue groups={groups} currentId={current.personId} onPick={setPicked} disabled={sending} />
+          <PersonPane key={current.personId} personId={current.personId} title={current.title} subtitle={current.subtitle} score={current.score} waiting={groups.find((group) => group.entries.includes(current))?.rung === 'replied_awaiting'} onSkip={skip} onOpenPerson={onOpenPerson} locked={sending} onSendingChange={setSending} />
         </div>
       )}
     </div>
   );
 }
 
-function Queue({ groups, currentId, onPick }: { groups: QueueGroup[]; currentId: string; onPick: (personId: string) => void }) {
+function Queue({ groups, currentId, onPick, disabled }: { groups: QueueGroup[]; currentId: string; onPick: (personId: string) => void; disabled: boolean }) {
   return (
     <aside className="max-h-[70vh] space-y-3 overflow-y-auto rounded-2xl bg-surface p-2">
       {groups.map((group) => (
@@ -69,6 +70,8 @@ function Queue({ groups, currentId, onPick }: { groups: QueueGroup[]; currentId:
                   exit={{ opacity: 0, x: 60 }}
                   type="button"
                   aria-current={on ? 'true' : undefined}
+                  disabled={disabled}
+                  title={disabled ? 'Wait for the send to finish' : undefined}
                   onClick={() => onPick(entry.personId)}
                   className={`block w-full rounded-xl px-2.5 py-2 text-left ${on ? 'bg-violet-soft' : 'hover:bg-surface-2'}`}
                 >
@@ -85,8 +88,8 @@ function Queue({ groups, currentId, onPick }: { groups: QueueGroup[]; currentId:
   );
 }
 
-function PersonPane({ personId, title, subtitle, score, waiting, onSkip, onOpenPerson }: {
-  personId: string; title: string; subtitle: string; score: number | undefined; waiting: boolean;
+function PersonPane({ personId, title, subtitle, score, waiting, onSkip, onOpenPerson, locked, onSendingChange }: {
+  personId: string; title: string; subtitle: string; score: number | undefined; waiting: boolean; locked: boolean; onSendingChange: (sending: boolean) => void;
   onSkip: (personId: string) => void; onOpenPerson: ((personId: string) => void) | undefined;
 }) {
   const { data, error } = useEndpoint<PersonDetailPayload>(`/api/person/${encodeURIComponent(personId)}`);
@@ -99,11 +102,21 @@ function PersonPane({ personId, title, subtitle, score, waiting, onSkip, onOpenP
   const [busy, setBusy] = useState(false);
   const [readonly, setReadonly] = useState(false);
   const [actionError, setActionError] = useState<ActionError | null>(null);
-  const [review, setReview] = useState<ReviewResult | null>(null);
-  const [sending, setSending] = useState(false);
-  const [reviewError, setReviewError] = useState<ActionError | null>(null);
   const [toast, setToast] = useState<ToastMessage | null>(null);
-  const sendingRef = useRef(false);
+  const [, rerender] = useReducer((n: number) => n + 1, 0);
+  const flowRef = useRef<ReviewFlow | null>(null);
+  if (flowRef.current === null) {
+    flowRef.current = new ReviewFlow(
+      postJson,
+      `/api/person/${encodeURIComponent(personId)}`,
+      rerender,
+      (name) => { setText(null); setCleared(true); setCheck(null); setToast({ id: Date.now(), text: `Sent to ${name}` }); },
+      () => setReadonly(true),
+    );
+  }
+  const flow = flowRef.current;
+  const { review, reviewing, sending, error: reviewError } = flow.state;
+  useEffect(() => { onSendingChange(sending); }, [sending, onSendingChange]);
   const dismiss = useCallback(() => setToast(null), []);
 
   const draft = cleared ? null : text ?? savedDraft?.text ?? null;
@@ -131,10 +144,11 @@ function PersonPane({ personId, title, subtitle, score, waiting, onSkip, onOpenP
   }, [draft, base]);
 
   const edit = (next: string): void => {
+    if (reviewing || sending) return;
     setText(next);
     setCleared(false);
-    setReview(null);
-    setReviewError(null);
+    setCheck(null);
+    flow.edit();
   };
 
   const readAndDraft = async (): Promise<void> => {
@@ -148,51 +162,6 @@ function PersonPane({ personId, title, subtitle, score, waiting, onSkip, onOpenP
       setActionError(fail(err));
     } finally {
       setBusy(false);
-    }
-  };
-
-  const startReview = async (): Promise<void> => {
-    if (draft === null) return;
-    setBusy(true);
-    setActionError(null);
-    try {
-      setReview(await postJson<ReviewResult>(`${base}/review`, { text: draft }));
-      setReviewError(null);
-    } catch (err) {
-      setActionError(fail(err));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  // The only place a send starts: the confirm button of the dialog for the review on screen.
-  const confirmSend = async (): Promise<void> => {
-    if (review === null || sendingRef.current) return;
-    sendingRef.current = true;
-    setSending(true);
-    setReviewError(null);
-    try {
-      const result = await postJson<SendResult>(`/api/approval/${encodeURIComponent(review.approvalId)}/send`, {
-        personId: review.recipient.personId,
-        textHash: review.textHash,
-      });
-      if (result.status === 'ambiguous') {
-        setReviewError({ kind: 'ambiguous', text: 'LinkedIn did not confirm the send. Do not retry this approval; check LinkedIn manually.' });
-        return;
-      }
-      const name = review.recipient.name;
-      setReview(null);
-      setText(null);
-      setCleared(true);
-      setCheck(null);
-      setToast({ id: Date.now(), text: `Sent to ${name}` });
-    } catch (err) {
-      const described = fail(err);
-      if (described.kind === 'readonly') setReview(null);
-      else setReviewError(described);
-    } finally {
-      sendingRef.current = false;
-      setSending(false);
     }
   };
 
@@ -212,21 +181,22 @@ function PersonPane({ personId, title, subtitle, score, waiting, onSkip, onOpenP
           waiting={waiting}
           draft={draft}
           check={check}
-          busy={busy}
+          busy={busy || reviewing}
+          editLocked={reviewing || sending}
           readonly={readonly}
           error={actionError}
           onRead={() => void readAndDraft()}
           onChange={edit}
           onWriteOwn={() => edit('')}
-          onReview={() => void startReview()}
+          onReview={() => { if (draft !== null) void flow.start(draft); }}
         >
-          <button type="button" className="rounded-xl bg-surface px-3.5 py-2 text-sm font-bold text-ink" onClick={() => onSkip(personId)}>Skip</button>
-          {onOpenPerson === undefined ? null : <button type="button" className="text-sm font-bold text-violet-ink hover:underline" onClick={() => onOpenPerson(personId)}>Open person →</button>}
+          <button type="button" className="rounded-xl bg-surface px-3.5 py-2 text-sm font-bold text-ink" disabled={locked} onClick={() => onSkip(personId)}>Skip</button>
+          {onOpenPerson === undefined ? null : <button type="button" disabled={locked} className="text-sm font-bold text-violet-ink hover:underline disabled:opacity-50" onClick={() => onOpenPerson(personId)}>Open person →</button>}
         </ComposeView>
       </section>
       <SidePane detail={data} />
       {review === null || readonly ? null : (
-        <ReviewDialog review={review} sending={sending} error={reviewError} onConfirm={() => void confirmSend()} onCancel={() => { setReview(null); setReviewError(null); }} />
+        <ReviewDialog review={review} sending={sending} error={reviewError} onConfirm={() => void flow.confirm()} onCancel={() => flow.cancel()} />
       )}
       <Toast toast={toast} onDone={dismiss} />
     </>
@@ -241,6 +211,8 @@ export interface ComposeViewProps {
   check: DraftCheck | null;
   checks?: readonly string[];
   busy: boolean;
+  /** The message must not change right now (review requested or send in flight). */
+  editLocked?: boolean;
   readonly: boolean;
   error: ActionError | null;
   onRead: () => void;
@@ -251,14 +223,14 @@ export interface ComposeViewProps {
 }
 
 /** The draft area: read the thread, edit, and start the review. Pure, so it renders from props. */
-export function ComposeView({ name, waiting, draft, check, checks, busy, readonly, error, onRead, onChange, onWriteOwn, onReview, children }: ComposeViewProps) {
+export function ComposeView({ name, waiting, draft, check, checks, busy, editLocked = false, readonly, error, onRead, onChange, onWriteOwn, onReview, children }: ComposeViewProps) {
   const gate = canReview(check, busy);
   return (
     <div className="rounded-xl bg-violet-soft p-3">
       <small className="text-xs font-bold text-violet-ink">{draft === null ? 'No draft yet' : 'Draft · not sent'}</small>
       {draft === null ? null : (
         <div className="mt-2">
-          <DraftEditor draft={draft} onChange={onChange} check={check} {...(checks === undefined ? {} : { checks })} onWriteOwn={onWriteOwn} />
+          <DraftEditor draft={draft} onChange={onChange} check={check} readOnly={editLocked} {...(checks === undefined ? {} : { checks })} onWriteOwn={onWriteOwn} />
         </div>
       )}
       <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -273,6 +245,9 @@ export function ComposeView({ name, waiting, draft, check, checks, busy, readonl
         )}
         {children}
       </div>
+      {!readonly && draft === null && waiting ? (
+        <button type="button" className="mt-2 text-sm font-bold text-violet-ink hover:underline" onClick={onWriteOwn}>Write my own</button>
+      ) : null}
       {readonly ? <p className="mt-2 text-sm text-coral-ink">Start the MCP to use this</p> : null}
       {readonly || draft === null || gate.reason === null || check === null ? null : <p className="mt-2 text-xs text-ink-muted">{gate.reason}</p>}
       {error === null || readonly ? null : <p role="alert" className="mt-2 text-sm text-coral-ink">{error.text}</p>}

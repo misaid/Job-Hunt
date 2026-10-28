@@ -114,4 +114,18 @@ describe('ComposeView', () => {
     expect(html).not.toContain('Review and send');
     expect(html).not.toContain('Read thread and draft');
   });
+  it('always offers Write my own when a reply is waiting and drafting failed', () => {
+    const html = renderToStaticMarkup(<ComposeView {...base} waiting error={{ kind: 'other', text: 'Claude is unavailable' }} />);
+    expect(html).toContain('Claude is unavailable');
+    expect(html).toContain('Write my own');
+  });
+  it('makes the textarea read-only while a review is requested', () => {
+    const html = renderToStaticMarkup(<ComposeView {...base} draft="Hi" check={clean} editLocked busy />);
+    expect(html).toMatch(/<textarea[^>]*readOnly=""|<textarea[^>]*readonly=""/i);
+  });
+  it('shows Checking… right after an edit until the new check returns', () => {
+    const html = renderToStaticMarkup(<ComposeView {...base} draft="Hi!" check={null} />);
+    expect(html).toContain('Checking…');
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Review and send/);
+  });
 });
