@@ -6,7 +6,7 @@ import { runtime } from '../runtime/runtime.js';
 import {
   requestTakeOver as realRequestTakeOver, readLockHolder as realReadLockHolder, writeTakeOverRequest, clearTakeOverRequest, type LockHolder,
 } from '../runtime/instance-lock.js';
-import { startStandbyWatch } from '../runtime/standby-watch.js';
+import { announceStandby, startStandbyWatch } from '../runtime/standby-watch.js';
 import { activate as realActivate, productionActions } from '../runtime/activate.js';
 
 export interface RuntimeToolHooks {
@@ -32,7 +32,7 @@ export function registerRuntimeTools(server: McpServer, deps: MutableDeps, hooks
   const activateFromWatch = async (): Promise<void> => {
     if (inFlight) return;
     const run = (async () => {
-      if (runtime.mode() === 'active') return;
+      if (runtime.mode() === 'active' || runtime.isShuttingDown()) return;
       if (readHolder(deps.config.dataDir)) return;
       await activate(deps);
       try { clearTakeOverRequest(deps.config.dataDir); } catch { /* best effort */ }
@@ -40,7 +40,8 @@ export function registerRuntimeTools(server: McpServer, deps: MutableDeps, hooks
     inFlight = run;
     try { await run; } finally { inFlight = null; }
   };
-  if (hooks.watchStandby && runtime.mode() === 'standby') {
+  const startWatch = (): void => {
+    stopWatch();
     stopWatch = startStandbyWatch({
       dataDir: deps.config.dataDir,
       isStandby: () => runtime.mode() === 'standby',
@@ -49,7 +50,14 @@ export function registerRuntimeTools(server: McpServer, deps: MutableDeps, hooks
       onKept: () => runtime.noteOwnerKept(),
       intervalMs: hooks.watchIntervalMs,
     });
-  }
+  };
+  if (hooks.watchStandby && runtime.mode() === 'standby') startWatch();
+  /** take_over did not get the browser: wait again for the owner's "Hand over", as at startup. */
+  const resumeWaiting = (): void => {
+    if (!hooks.watchStandby || runtime.mode() !== 'standby' || runtime.isShuttingDown()) return;
+    announceStandby(deps.config.dataDir);
+    startWatch();
+  };
 
   registerTool(server, deps, 'mcp_status', 'Report whether this MCP is active or on standby, and who holds the browser.', z.object({}), async () => ({
     mode: runtime.mode(),
@@ -81,6 +89,7 @@ export function registerRuntimeTools(server: McpServer, deps: MutableDeps, hooks
           } finally {
             if (wrote) { try { clearTakeOverRequest(deps.config.dataDir); } catch { /* best effort */ } }
           }
+          if (result === 'refused_busy' || result === 'timed_out') resumeWaiting();
           if (result === 'refused_busy') {
             return { status: 'refused_busy', message: `The owner (pid ${holder.pid}) is busy with a browser action. Wait for it to finish, then call take_over again.` };
           }

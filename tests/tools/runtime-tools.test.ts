@@ -125,6 +125,51 @@ describe('take_over', () => {
     }
   });
 
+  for (const outcome of ['refused_busy', 'timed_out'] as const) {
+    it(`after ${outcome} the standby re-announces and the watch still activates on Hand over`, async () => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rt-resume-'));
+      try {
+        let held: LockHolder | null = holder;
+        const activate = vi.fn(async () => { runtime.setActive(fakeLock); });
+        const { call, close } = await setup(
+          { requestTakeOver: vi.fn(async () => outcome), activate, readHolder: () => held, watchStandby: true, watchIntervalMs: 10 },
+          buildStandbyDeps(loadConfig({ LINKEDIN_MCP_DATA_DIR: dir })),
+        );
+        expect((await call('take_over')).body.data.status).toBe(outcome);
+        expect(runtime.mode()).toBe('standby');
+        // Waiting again: the banner has a request to show, and it is ours.
+        expect(readTakeOverRequest(dir)).toMatchObject({ requesterPid: process.pid });
+        await new Promise((r) => setTimeout(r, 40));
+        expect(runtime.ownerKept()).toBe(false);
+        expect(activate).not.toHaveBeenCalled();
+        // The owner clicks Hand over on the running dashboard and it goes away.
+        markTakeOverHandedOver(dir);
+        held = null;
+        await vi.waitFor(() => expect(activate).toHaveBeenCalledTimes(1));
+        expect(runtime.mode()).toBe('active');
+        await close();
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    });
+  }
+
+  it('the standby watch does not activate once shutdown has begun', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rt-sd-'));
+    try {
+      writeTakeOverRequest(dir, { requesterPid: process.pid });
+      markTakeOverHandedOver(dir);
+      runtime.beginShutdown();
+      const activate = vi.fn(async () => { runtime.setActive(fakeLock); });
+      const { close } = await setup({ activate, readHolder: () => null, watchStandby: true, watchIntervalMs: 10 }, buildStandbyDeps(loadConfig({ LINKEDIN_MCP_DATA_DIR: dir })));
+      await new Promise((r) => setTimeout(r, 60));
+      expect(activate).not.toHaveBeenCalled();
+      await close();
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('the standby watch notes when the owner chose to keep, and the status says so', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rt-kept-'));
     try {
