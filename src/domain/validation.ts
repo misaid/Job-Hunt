@@ -100,30 +100,69 @@ export interface MessageValidationInput {
   priorMessages: string[];
 }
 
-export function assertMessageValid(input: MessageValidationInput): void {
+export type MessageProblemCode = 'EMPTY' | 'FORBIDDEN_CHARACTERS' | 'UNRESOLVED_PLACEHOLDER' | 'TOO_LONG' | 'DUPLICATE';
+
+export interface MessageProblem {
+  code: MessageProblemCode;
+  message: string;
+  /** The exact error assertMessageValid throws for this problem. */
+  error: AppError;
+}
+
+/**
+ * Every rule the text breaks, in the order assertMessageValid checks them.
+ * An empty message reports only itself; otherwise nothing stops at the first.
+ */
+export function messageProblems(input: MessageValidationInput): MessageProblem[] {
   const { text, settings, priorMessages } = input;
+  const problems: MessageProblem[] = [];
+  const add = (code: MessageProblemCode, message: string, error: AppError): void => {
+    problems.push({ code, message, error });
+  };
   if (normalizeMessage(text).length === 0) {
-    throw new AppError('INVALID_INPUT', 'message is empty', 'Draft a message before preparing it.');
+    add('EMPTY', 'The message is empty', new AppError('INVALID_INPUT', 'message is empty', 'Draft a message before preparing it.'));
+    return problems;
   }
-  assertNoForbiddenCharacters(text, 'message');
-  assertNoUnresolvedPlaceholders(text, 'message');
+  const characters = forbiddenCharactersIn(text);
+  if (characters.length > 0) {
+    add('FORBIDDEN_CHARACTERS', `Remove ${characters.join(' ')} from the message`, new AppError(
+      'FORBIDDEN_CHARACTERS',
+      `the message contains characters that are never sent: ${characters.join(' ')}`,
+      `Remove ${characters.join(' ')} from the message and reword it. Nothing was sent.`,
+      { characters },
+    ));
+  }
+  const found = unresolvedPlaceholders(text);
+  if (found.length > 0) {
+    add('UNRESOLVED_PLACEHOLDER', `Fill in ${found.join(', ')} with real details`, new AppError(
+      'UNRESOLVED_PLACEHOLDER',
+      `the message still contains an unfilled placeholder: ${found.join(', ')}`,
+      `Replace ${found.length === 1 ? 'it' : 'them'} with this person's actual name, role, and company before preparing the draft. Nothing was sent.`,
+      { placeholders: found },
+    ));
+  }
   const count = charCount(text);
   if (count > settings.messageMaxChars) {
-    throw new AppError(
+    add('TOO_LONG', `Shorten the message by at least ${count - settings.messageMaxChars} characters (${count} of ${settings.messageMaxChars})`, new AppError(
       'INVALID_INPUT',
       `message is ${count} characters, the limit is ${settings.messageMaxChars}`,
       `Shorten the message by at least ${count - settings.messageMaxChars} characters.`,
       { charCount: count, limit: settings.messageMaxChars },
-    );
+    ));
   }
   const normalized = normalizeMessage(text);
-  const duplicate = priorMessages.some((prior) => normalizeMessage(prior) === normalized);
-  if (duplicate) {
-    throw new AppError(
+  if (priorMessages.some((prior) => normalizeMessage(prior) === normalized)) {
+    add('DUPLICATE', 'This is identical to a message already sent to this person', new AppError(
       'DUPLICATE_MESSAGE',
       'this message is identical to one already sent to this person',
       'Change the wording, or log the reply and continue the existing thread instead.',
       { personId: input.personId },
-    );
+    ));
   }
+  return problems;
+}
+
+export function assertMessageValid(input: MessageValidationInput): void {
+  const first = messageProblems(input)[0];
+  if (first) throw first.error;
 }
