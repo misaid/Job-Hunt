@@ -1,5 +1,8 @@
 import { loadConfig } from '../src/config.js';
-import { buildDeps, closeDeps } from '../src/deps.js';
+import { buildStandbyDeps } from '../src/deps.js';
+import { launchSession } from '../src/browser/session.js';
+import { PlaywrightBrowser } from '../src/browser/adapter.js';
+import { ensureNoMcp } from '../src/runtime/script-guard.js';
 import { rankPerson } from '../src/domain/ranking.js';
 
 async function main(): Promise<void> {
@@ -15,7 +18,11 @@ async function main(): Promise<void> {
     process.exitCode = 1;
     return;
   }
-  const deps = await buildDeps(loadConfig());
+  const config = loadConfig();
+  ensureNoMcp(config);
+  const deps = buildStandbyDeps(config);
+  const session = await launchSession(config.profileDir, true);
+  deps.browser = new PlaywrightBrowser(session, config.artifactsDir, deps.now, deps.media);
   try {
     await deps.browser.ensure();
     const companyId = await deps.browser.resolveCompanyId({ company });
@@ -27,7 +34,7 @@ async function main(): Promise<void> {
     }
     console.log('Read-only smoke run complete. Nothing was sent.');
   } finally {
-    await closeDeps(deps);
+    await session.close();
   }
 }
 
