@@ -100,7 +100,7 @@ export function createDashboardActions(
       textHash: textHash(storedText),
       recipient: { personId: person.id, name: person.name, profileUrl: person.profileUrl, mediaKey: media ? personMediaKey(person.profileSlug) : null },
       checks: [
-        'No [ ] < > { } characters',
+        'No [ ] < > { } characters or look-alikes',
         'No unfilled placeholders',
         `Under ${check.limit} characters (${check.charCount})`,
         'Not a repeat of an earlier message',

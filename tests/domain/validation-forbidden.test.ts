@@ -45,3 +45,29 @@ describe('forbidden characters on validators', () => {
     expect(() => assertMessageValid({ text: 'Hi Dana', personId: 'p', settings, priorMessages: [] })).not.toThrow();
   });
 });
+
+describe('look-alike brackets NFKC does not fold', () => {
+  const LOOK_ALIKES = ['〈', '〉', '〈', '〉', '⟨', '⟩', '‹', '›', '【', '】', '❬', '❭', '❮', '❯'];
+  for (const ch of LOOK_ALIKES) {
+    it(`refuses U+${ch.codePointAt(0)!.toString(16).toUpperCase()} and reports it as found`, () => {
+      expect(forbiddenCharactersIn(`Hi ${ch}Dana`)).toEqual([ch]);
+      const err = codeOf(() => assertMessageValid({ text: `Hi ${ch}Dana`, personId: 'p', settings, priorMessages: [] })) as { code?: string; message?: string };
+      expect(err.code).toBe('FORBIDDEN_CHARACTERS');
+      expect(err.message).toContain(ch);
+      expect(codeOf(() => assertNoteValid(`Hi ${ch}`, settings)).code).toBe('FORBIDDEN_CHARACTERS');
+      expect(codeOf(() => assertSendableText(`Hi ${ch}`, 'message')).code).toBe('FORBIDDEN_CHARACTERS');
+    });
+  }
+  it('still folds fullwidth ＜ ＞ ｛ ｝ to their ASCII brackets', () => {
+    expect(forbiddenCharactersIn('＜x＞ ｛y｝')).toEqual(['<', '>', '{', '}']);
+    for (const ch of ['＜', '＞', '｛', '｝']) {
+      expect(codeOf(() => assertSendableText(`Hi ${ch}`, 'message')).code).toBe('FORBIDDEN_CHARACTERS');
+    }
+  });
+  it('catches < hidden under a combining overlay that NFKC composes away', () => {
+    expect(forbiddenCharactersIn('a ≮ b')).toEqual(['<']);
+  });
+  it('reports each look-alike once, in order', () => {
+    expect(forbiddenCharactersIn('⟨x⟩ ⟨y⟩')).toEqual(['⟨', '⟩']);
+  });
+});
