@@ -116,6 +116,46 @@ describe('parseProfileHtml', () => {
     expect(profile).toMatchObject({ degree: 2, relationship: 'none' });
   });
 
+  it('reads a connected profile from the live hero card without a verified label', () => {
+    // Captured from Reem Rashid's profile: the visible badge is a plain `· 1st`
+    // and the hidden `· 2nd` alternative sits in a data-display-contents
+    // wrapper. There is no "Verified Profile" aria-label on the hero.
+    const profile = parseProfileHtml(fixture('profile-reem.html'), 'reemsrashid');
+    expect(profile).toMatchObject({
+      profileSlug: 'reemsrashid', name: 'Reem Rashid', degree: 1, relationship: 'connected',
+    });
+  });
+
+  it('reads a 2nd-degree profile when the placeholder comes first', () => {
+    // Captured from Himanshi T.'s profile: the hidden `· 1st` alternative comes
+    // first and the visible `· 2nd` badge follows it.
+    const profile = parseProfileHtml(fixture('profile-himanshi.html'), 'himanshi-topiwala');
+    expect(profile).toMatchObject({ profileSlug: 'himanshi-topiwala', degree: 2, relationship: 'none' });
+  });
+
+  it('reads the real badge even when it is the one inside a display-contents wrapper', () => {
+    // The wrapper is a layout utility, not proof of a placeholder. Its badge may
+    // be the only (and real) one, with the degree text split across inline tags.
+    const profile = parseProfileHtml(fixture('profile-wrapped-real.html'), 'dana-reed');
+    expect(profile).toMatchObject({ name: 'Dana Reed', degree: 2, relationship: 'none' });
+  });
+
+  it('reads a degree whose text is split by an inline icon or span', () => {
+    const html = '<html><body><a href="https://www.linkedin.com/in/dana-reed/">'
+      + '<h1>Dana Reed</h1><p><span aria-hidden="true">·</span> <span>1st</span></p>'
+      + '<p>Staff Engineer at Acme</p><button>Message</button></a></body></html>';
+    const profile = parseProfileHtml(html, 'dana-reed');
+    expect(profile).toMatchObject({ degree: 1, relationship: 'connected' });
+  });
+
+  it('finds the hero card when the profile link has no trailing slash or a query', () => {
+    const html = '<html><body><a href="https://www.linkedin.com/in/dana-reed?trk=public_profile">'
+      + '<h1>Dana Reed</h1><p>· 2nd</p><p>Staff Engineer at Acme</p><button>Connect</button></a>'
+      + '</body></html>';
+    const profile = parseProfileHtml(html, 'dana-reed');
+    expect(profile).toMatchObject({ name: 'Dana Reed', degree: 2, relationship: 'none' });
+  });
+
   it('still reads a card whose only badge is 1st as connected', () => {
     const html = '<html><body><a href="https://www.linkedin.com/in/dana-reed/">'
       + '<h1>Dana Reed</h1><p>She/Her</p>'

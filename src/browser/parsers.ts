@@ -5,16 +5,22 @@ const ENTITY_TYPES = ['com.linkedin.voyager.dash.identity.profile.Profile', 'com
 
 /** A visible degree badge, e.g. `• 2nd`. Anchored so unrelated text never matches. */
 export const DEGREE_LINE = /^[·•]?\s*([123])(?:st|nd|rd)$/i;
-/**
- * The card embeds a placeholder `· 1st` in a `data-display-contents` wrapper
- * directly before the real badge, so the first degree line is always `1st`.
- * Reading it reported every profile as a 1st-degree connection whenever the
- * optional verified label was missing. Drop the wrapper before reading a badge.
- */
-export const DEGREE_PLACEHOLDER = /<div[^>]*\bdata-display-contents="true"[^>]*>\s*<p[^>]*>\s*[·•]?\s*([123])(?:st|nd|rd)\s*<\/p>\s*<\/div>/gi;
 /** A card control rendered as its own text line, never a person/location. */
 export const CONTROL_LINE = /^(connect|follow|message|pending)$/i;
-const PROFILE_ANCHOR = /linkedin\.com\/in\/([A-Za-z0-9\-_%]+)\//i;
+const PROFILE_ANCHOR = /linkedin\.com\/in\/([A-Za-z0-9\-_%]+)(?=[/?#"'\s]|$)/i;
+const BLOCK_TAG = /^(?:address|article|aside|blockquote|br|button|dd|div|dl|dt|fieldset|figcaption|figure|footer|form|h[1-6]|header|hr|li|main|nav|ol|p|pre|section|table|tbody|td|tfoot|th|thead|tr|ul)$/;
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * Match a profile URL for this slug whether LinkedIn writes a trailing slash,
+ * a query string, or neither. Hrefs are presentation, not identity.
+ */
+function profileUrlPattern(slug: string): RegExp {
+  return new RegExp(`linkedin\\.com/in/${escapeRegExp(slug)}(?=[/?#"']|$)`, 'i');
+}
 
 /** Flatten rendered HTML into the visible text lines a result card exposes. */
 export function stripTagsToLines(html: string): string[] {
@@ -25,6 +31,91 @@ export function stripTagsToLines(html: string): string[] {
     .split('\n')
     .map((line) => unescapeHtml(line).replace(/\s+/g, ' ').trim())
     .filter((line) => line.length > 0);
+}
+
+const VOID_TAG = /^(?:area|base|br|col|embed|hr|img|input|link|meta|param|source|track|wbr)$/;
+const DISPLAY_CONTENTS_ATTR = /\bdata-display-contents\s*=\s*(?:"true"|'true'|true)(?=[\s/>]|$)/i;
+
+interface TextRun {
+  text: string;
+  /** True when the run is directly wrapped as the hidden alternative badge. */
+  inDisplayContents: boolean;
+}
+
+/**
+ * Like `stripTagsToLines`, but inline markup stays attached to the text around
+ * it (a badge rendered as `<span>·</span> <span>2nd</span>` is one run), and
+ * each run remembers whether a `data-display-contents` wrapper directly wraps
+ * its block.
+ *
+ * The wrapper is how LinkedIn hides the alternative badge with CSS, but the
+ * same attribute is also used for layout, so it is a hint, not proof.
+ */
+function visibleTextRuns(html: string): TextRun[] {
+  const cleaned = html.replace(/<(script|style|svg)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ');
+  const runs: TextRun[] = [];
+  const stack: Array<{ name: string; block: boolean; displayContents: boolean }> = [];
+  let buffer = '';
+  const flush = () => {
+    const text = unescapeHtml(buffer).replace(/\s+/g, ' ').trim();
+    buffer = '';
+    if (!text) return;
+    // A page-wide `data-display-contents` layout wrapper can enclose the whole
+    // hero, so "any ancestor has the attribute" would mark the real badge too.
+    // The hidden placeholder is wrapped *directly*: wrapper > badge block.
+    const lastBlockIndex = (() => {
+      for (let index = stack.length - 1; index >= 0; index -= 1) {
+        if (stack[index]!.block) return index;
+      }
+      return -1;
+    })();
+    const lastBlock = stack[lastBlockIndex];
+    const parent = stack[lastBlockIndex - 1];
+    runs.push({
+      text,
+      inDisplayContents: Boolean(lastBlock && (lastBlock.displayContents || parent?.displayContents)),
+    });
+  };
+  const tagPattern = /<(\/?)([a-zA-Z][a-zA-Z0-9:-]*)([^>]*?)(\/?)>/g;
+  let lastIndex = 0;
+  for (let match = tagPattern.exec(cleaned); match; match = tagPattern.exec(cleaned)) {
+    buffer += cleaned.slice(lastIndex, match.index);
+    lastIndex = tagPattern.lastIndex;
+    const closing = match[1] === '/';
+    const name = match[2]!.toLowerCase();
+    const attributes = match[3] ?? '';
+    const selfClosing = match[4] === '/' || VOID_TAG.test(name);
+    // Flush before opening a block (its text is outside) and before closing one
+    // (its text is still inside the wrapper it may belong to).
+    if (BLOCK_TAG.test(name)) flush();
+    if (selfClosing) continue;
+    if (closing) {
+      const index = stack.map((entry) => entry.name).lastIndexOf(name);
+      if (index !== -1) stack.length = index;
+    } else {
+      stack.push({ name, block: BLOCK_TAG.test(name), displayContents: DISPLAY_CONTENTS_ATTR.test(attributes) });
+    }
+  }
+  buffer += cleaned.slice(lastIndex);
+  flush();
+  return runs;
+}
+
+/**
+ * Read the profile's degree badge without deleting anything first. A badge
+ * inside a `data-display-contents` wrapper is usually the hidden alternative,
+ * so prefer an unwrapped one; fall back to the wrapped badge if it is the only
+ * badge on the card. Deleting wrappers wholesale loses the real badge when
+ * LinkedIn uses the attribute for layout too.
+ */
+function degreeFromCard(card: string): Degree {
+  const candidates = visibleTextRuns(card).flatMap((run) => {
+    const degree = normalizeDegree(run.text.match(DEGREE_LINE)?.[1]);
+    return degree === null ? [] : [{ degree, inDisplayContents: run.inDisplayContents }];
+  });
+  return candidates.find((candidate) => !candidate.inDisplayContents)?.degree
+    ?? candidates[0]?.degree
+    ?? null;
 }
 
 export function extractJsonBlobs(html: string): unknown[] {
@@ -148,14 +239,14 @@ export function parseSearchHtml(html: string): RawPerson[] {
  */
 function profileLabelFor(html: string, slug: string): RegExpMatchArray | null {
   const re = new RegExp(
-    `href="[^"]*linkedin\\.com/in/${slug}/"[^>]*>[\\s\\S]{0,4000}?aria-label="([^"]+?)\\s+Verified Profile\\s+([123])(?:st|nd|rd)"`,
+    `href="[^"]*linkedin\\.com/in/${escapeRegExp(slug)}(?:[/?#][^"]*)?"[^>]*>[\\s\\S]{0,4000}?aria-label="([^"]+?)\\s+Verified Profile\\s+[·•]?\\s*([123])(?:st|nd|rd)"`,
     'i',
   );
   return html.match(re);
 }
 
 function topCardHtml(html: string, slug: string): string {
-  const anchorIndex = html.search(new RegExp(`linkedin\\.com/in/${slug}/`, 'i'));
+  const anchorIndex = html.search(profileUrlPattern(slug));
   // No card for this slug: never scrape unrelated page text (that is how a
   // stranger once read as a 1st-degree connection).
   if (anchorIndex === -1) return '';
@@ -165,19 +256,13 @@ function topCardHtml(html: string, slug: string): string {
 
 export function parseProfileHtml(html: string, slug: string): RawProfile {
   const card = topCardHtml(html, slug);
-  const stripped = card.replace(DEGREE_PLACEHOLDER, ' ');
-  const visibleLines = stripTagsToLines(stripped);
-  // A card whose only badge is the placeholder falls back to it, so a 1st-degree
-  // connection is never mistaken for a stranger.
-  const bulletLine = visibleLines.find((line) => DEGREE_LINE.test(line))
-    ?? stripTagsToLines(card).find((line) => DEGREE_LINE.test(line));
-  const lines = visibleLines;
+  const lines = stripTagsToLines(card);
   const label = profileLabelFor(card, slug);
   // The visible badge on the top card wins over a verified-profile aria-label.
   // The label regex can otherwise latch onto a "more profiles" card that links
   // back to this slug but describes a different person.
-  const degree = normalizeDegree(bulletLine?.match(/([123])/)?.[1]) ?? normalizeDegree(label?.[2]);
-  const name = lines.find((line) => line !== slug && !CONTROL_LINE.test(line))
+  const degree = degreeFromCard(card) ?? normalizeDegree(label?.[2]);
+  const name = lines.find((line) => line !== slug && !CONTROL_LINE.test(line) && !DEGREE_LINE.test(line))
     || (label?.[1] ?? '').trim()
     || slug;
   const headline = lines.find((line) => line !== name && line !== slug && !CONTROL_LINE.test(line)
