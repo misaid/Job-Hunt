@@ -1,0 +1,80 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { AsyncPanel, panelState } from '@/components/AsyncPanel';
+
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+describe('panelState', () => {
+  it('lets a payload already on screen win over loading and over a failed refresh', () => {
+    expect(panelState({ data: null, error: null, loading: true })).toBe('loading');
+    expect(panelState({ data: null, error: 'x', loading: false })).toBe('error');
+    expect(panelState({ data: null, error: null, loading: false })).toBe('empty');
+    expect(panelState({ data: {}, error: null, loading: true })).toBe('ready');
+    expect(panelState({ data: {}, error: 'x', loading: false })).toBe('ready-with-error');
+  });
+});
+
+function stubFetch(handler: (n: number) => Response | Promise<Response>) {
+  let calls = 0;
+  vi.stubGlobal('fetch', vi.fn(async () => handler(++calls)));
+  return () => calls;
+}
+
+describe('AsyncPanel', () => {
+  it('announces loading politely, then shows the view', async () => {
+    stubFetch(() => new Response(JSON.stringify({ n: 1 }), { status: 200 }));
+    render(<AsyncPanel<{ n: number }> path="/api/x" label="Campaigns">{(d) => <p>value {d.n}</p>}</AsyncPanel>);
+    const loading = screen.getByRole('status');
+    expect(loading.getAttribute('aria-live')).toBe('polite');
+    expect(loading.textContent).toBe('Loading campaigns…');
+    expect(await screen.findByText('value 1')).toBeTruthy();
+  });
+
+  it('keeps the view mounted (and its local state) when the reload key changes, then swaps in the new data', async () => {
+    const calls = stubFetch((n) => new Response(JSON.stringify({ n }), { status: 200 }));
+    const View = ({ n }: { n: number }) => <input aria-label="filter" defaultValue="" data-n={n} />;
+    const { rerender } = render(<AsyncPanel<{ n: number }> path="/api/x" reloadKey={0}>{(d) => <View n={d.n} />}</AsyncPanel>);
+    const box = (await screen.findByLabelText('filter')) as HTMLInputElement;
+    fireEvent.change(box, { target: { value: 'acme' } });
+
+    rerender(<AsyncPanel<{ n: number }> path="/api/x" reloadKey={1}>{(d) => <View n={d.n} />}</AsyncPanel>);
+    // Never "Loading…" in between, and the same input element survives with what was typed.
+    expect(screen.queryByText(/Loading/)).toBeNull();
+    await waitFor(() => expect(calls()).toBe(2));
+    await waitFor(() => expect((screen.getByLabelText('filter') as HTMLElement).dataset.n).toBe('2'));
+    expect(screen.getByLabelText('filter')).toBe(box);
+    expect(box.value).toBe('acme');
+  });
+
+  it('says what failed, with a Try again that refetches', async () => {
+    const calls = stubFetch((n) => (n === 1 ? new Response('boom', { status: 500 }) : new Response(JSON.stringify({ n: 7 }), { status: 200 })));
+    render(<AsyncPanel<{ n: number }> path="/api/x" label="Insights">{(d) => <p>value {d.n}</p>}</AsyncPanel>);
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('Insights could not load.');
+    expect(alert.textContent).toContain('boom');
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('value 7')).toBeTruthy();
+    expect(calls()).toBe(2);
+  });
+
+  it('keeps showing the old data, with an alert and a retry, when a refresh fails', async () => {
+    stubFetch((n) => (n === 1 ? new Response(JSON.stringify({ n: 1 }), { status: 200 }) : new Response('down', { status: 503 })));
+    const { rerender } = render(<AsyncPanel<{ n: number }> path="/api/x" reloadKey={0}>{(d) => <p>value {d.n}</p>}</AsyncPanel>);
+    await screen.findByText('value 1');
+    rerender(<AsyncPanel<{ n: number }> path="/api/x" reloadKey={1}>{(d) => <p>value {d.n}</p>}</AsyncPanel>);
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('Could not refresh');
+    expect(screen.getByText('value 1')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+  });
+
+  it('starts clean when the path changes: a different payload shape is never shown', async () => {
+    stubFetch(() => new Response(JSON.stringify({ n: 1 }), { status: 200 }));
+    const { rerender } = render(<AsyncPanel<{ n: number }> path="/api/a">{(d) => <p>a {d.n}</p>}</AsyncPanel>);
+    await screen.findByText('a 1');
+    rerender(<AsyncPanel<{ n: number }> path="/api/b">{(d) => <p>b {d.n}</p>}</AsyncPanel>);
+    expect(screen.queryByText('a 1')).toBeNull();
+    expect(await screen.findByText('b 1')).toBeTruthy();
+  });
+});

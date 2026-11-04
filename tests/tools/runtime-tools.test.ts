@@ -74,11 +74,13 @@ describe('take_over', () => {
     await close();
   });
 
-  it('timed_out says the owner may have kept the running dashboard', async () => {
+  it('timed_out does not claim the owner chose Keep (take_over signals it directly)', async () => {
     const requestTakeOver = vi.fn(async () => 'timed_out' as const);
     const { call, close } = await setup({ requestTakeOver, activate: vi.fn() }, dataDeps());
     const r = await call('take_over');
-    expect(r.body.data.message).toContain('Keep this one');
+    expect(r.body.data.message).toContain('still running');
+    expect(r.body.data.message).toContain('does not apply');
+    expect(r.body.data.message).not.toContain('may have chosen');
     await close();
   });
 

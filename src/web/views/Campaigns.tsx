@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { Archive, ArchiveRestore, ChevronRight, Megaphone } from 'lucide-react';
 import { Chip } from '@/components/Chip';
 import { EmptyState } from '@/components/EmptyState';
@@ -6,6 +6,7 @@ import { ExportCsvButton } from '@/components/ExportCsvButton';
 import { FilterBar, type FilterGroup } from '@/components/FilterBar';
 import { MediaCell } from '@/components/MediaCell';
 import { Segmented } from '@/components/Segmented';
+import { Toast, type ToastMessage } from '@/components/Toast';
 import { Button } from '@/components/ui/button';
 import { setCampaignArchived } from '@/lib/api';
 import { formatCount, formatDate } from '@/lib/format';
@@ -55,12 +56,23 @@ export default function Campaigns({ payload, onOpen, onChanged }: CampaignsProps
 
   const archivedCount = payload.campaigns.filter(isArchived).length;
 
-  const toggleArchived = async (campaignId: string, archived: boolean): Promise<void> => {
+  const [toast, setToast] = useState<ToastMessage | null>(null);
+  const toastId = useRef(0);
+  const dismiss = useCallback(() => setToast(null), []);
+
+  const toggleArchived = async (campaignId: string, archived: boolean, label: string, undoable = true): Promise<void> => {
     setError(null);
     try {
       await setCampaignArchived(campaignId, archived);
       setOverrides((prev) => new Map(prev).set(campaignId, archived));
       onChanged?.();
+      toastId.current += 1;
+      // Undo is the inverse call, and is itself final: undoing an undo is just a click on the card.
+      setToast({
+        id: toastId.current,
+        text: `${label} ${archived ? 'archived' : 'restored'}`,
+        ...(undoable ? { undo: () => { void toggleArchived(campaignId, !archived, label, false); } } : {}),
+      });
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
@@ -154,9 +166,11 @@ export default function Campaigns({ payload, onOpen, onChanged }: CampaignsProps
                 data-campaign={campaign.campaignId}
                 data-campaign-card={campaign.campaignId}
                 data-archived={archived ? 'true' : undefined}
-                className={`cursor-pointer rounded-2xl bg-surface p-4 shadow-sm hover:shadow-md${archived ? ' opacity-60' : ''}`}
+                className="cursor-pointer rounded-2xl bg-surface p-4 shadow-sm hover:shadow-md"
                 onClick={() => onOpen(campaign.campaignId)}
               >
+                {/* Only the summary dims for an archived campaign; the action links below stay at full contrast. */}
+                <div className={archived ? 'opacity-60' : undefined}>
                 <div className="flex items-start gap-2">
                   <div className="min-w-0 flex-1">
                     <MediaCell kind="company" mediaKey={campaign.companyMediaKey} label={campaign.company} />
@@ -178,15 +192,16 @@ export default function Campaigns({ payload, onOpen, onChanged }: CampaignsProps
                 <div role="progressbar" aria-label="Contacted share of targets" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress} className="mt-3 h-1.5 overflow-hidden rounded-full bg-surface-2">
                   <div className="h-full rounded-full bg-violet" style={{ width: `${progress}%` }} />
                 </div>
+                </div>
                 <div className="mt-2 flex items-center justify-between text-xs text-ink-muted">
-                  <span>{campaign.topScore === null ? 'no score yet' : `top score ${formatCount(campaign.topScore)}`} · {formatDate(campaign.createdAt)}</span>
+                  <span className={archived ? 'opacity-60' : undefined}>{campaign.topScore === null ? 'no score yet' : `top score ${formatCount(campaign.topScore)}`} · {formatDate(campaign.createdAt)}</span>
                   <Button
                     type="button"
                     variant="link"
                     size="sm"
                     className="h-auto gap-1 p-0 text-xs"
                     data-archive-campaign={campaign.campaignId}
-                    onClick={(event) => { event.stopPropagation(); void toggleArchived(campaign.campaignId, !archived); }}
+                    onClick={(event) => { event.stopPropagation(); void toggleArchived(campaign.campaignId, !archived, `${campaign.company} · ${campaign.roleTitle}`); }}
                   >
                     {archived ? <ArchiveRestore className="h-3 w-3" aria-hidden="true" /> : <Archive className="h-3 w-3" aria-hidden="true" />}
                     {archived ? 'restore' : 'archive'}
@@ -208,6 +223,7 @@ export default function Campaigns({ payload, onOpen, onChanged }: CampaignsProps
           })}
         </div>
       )}
+      <Toast toast={toast} onDone={dismiss} />
     </div>
   );
 }

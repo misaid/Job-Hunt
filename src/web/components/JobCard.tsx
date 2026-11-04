@@ -1,4 +1,5 @@
-import { motion } from 'motion/react';
+import { motion, useDragControls } from 'motion/react';
+import { GripVertical } from 'lucide-react';
 import { dropTarget, fitTone, nextStage, STAGES, type BoardStage } from '@/lib/board';
 import type { JobPayload } from '../../shared/api-contract';
 
@@ -26,11 +27,16 @@ export function JobCard({ job, onOpenJob, onClear, onAdvance, onDrop, onHover }:
   const nextName = STAGES.find((stage) => stage.id === next)?.name;
   const tone = fitTone(job.fit);
   const stop = { onPointerDown: (event: React.PointerEvent) => event.stopPropagation() };
+  // Only the grip starts a drag. The rest of the card is plain content, so a finger that lands on it
+  // scrolls the page instead of being captured (the whole card used to be touch-action: none).
+  const controls = useDragControls();
   return (
     <motion.div
       layout
       layoutId={`job-${job.id}`}
       drag
+      dragListener={false}
+      dragControls={controls}
       dragSnapToOrigin
       dragMomentum={false}
       dragElastic={0.12}
@@ -46,9 +52,19 @@ export function JobCard({ job, onOpenJob, onClear, onAdvance, onDrop, onHover }:
       exit={{ opacity: 0, scale: 0.9 }}
       whileHover={{ y: -2 }}
       transition={{ type: 'spring', stiffness: 420, damping: 34 }}
-      className="mb-2.5 cursor-grab touch-none rounded-2xl bg-surface p-3 shadow-sm"
+      className="mb-2.5 rounded-2xl bg-surface p-3 shadow-sm"
     >
       <div className="flex items-start gap-2">
+        <button
+          type="button"
+          aria-label={`Drag ${job.title} to another stage`}
+          title="Drag to another stage"
+          data-drag-handle
+          className="-ml-1 mt-0.5 h-6 w-5 shrink-0 cursor-grab touch-none rounded text-ink-muted hover:bg-surface-2 hover:text-ink active:cursor-grabbing"
+          onPointerDown={(event) => { event.preventDefault(); controls.start(event); }}
+        >
+          <GripVertical className="mx-auto h-4 w-4" aria-hidden="true" />
+        </button>
         <div className="min-w-0 flex-1">
           <b className="block break-words text-sm font-extrabold leading-5 text-ink">{job.title}</b>
           <small className="block break-words text-xs text-ink-muted">{job.company}{job.location === '' ? '' : ` · ${job.location}`}</small>

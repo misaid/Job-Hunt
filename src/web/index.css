@@ -130,3 +130,20 @@ body {
 ::-webkit-scrollbar-thumb { background-color: var(--lmcp-border); border-radius: 999px; border: 2px solid var(--lmcp-background); }
 ::-webkit-scrollbar-thumb:hover { background-color: var(--lmcp-muted-foreground); }
 * { scrollbar-width: thin; scrollbar-color: var(--lmcp-border) transparent; }
+
+/*
+ * Focus: a 2px violet-ink ring with a 2px offset on every focusable element (design system, "Focus").
+ * Components that draw their own ring with focus-visible:ring-* keep it; this is the floor for the rest.
+ */
+:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--jh-violet-ink);
+  outline-offset: 2px;
+}
+
+/* The "nothing here" line inside a panel: a quiet, bounded box instead of floating text. */
+.empty {
+  border: 1px dashed var(--lmcp-border);
+  border-radius: 0.75rem;
+  padding: 0.75rem 1rem;
+  text-align: center;
+}

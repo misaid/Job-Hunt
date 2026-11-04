@@ -105,11 +105,15 @@ export interface TakeOverState {
   /** "Hand over" was accepted (202): this session is shutting down and neither answer can be given again. */
   handingOver: boolean;
   error: string | null;
+  /** The runtime endpoint has failed repeatedly: the MCP server is gone (a hand-over finished, or it stopped). */
+  disconnected: boolean;
   handOver: () => void;
   keep: () => void;
 }
 
 const TAKEOVER_POLL_MS = 5_000;
+/** Consecutive failed polls before the dashboard calls itself disconnected (one blip is not an outage). */
+export const DISCONNECT_AFTER_FAILURES = 2;
 
 export type TakeOverAnswerState = { pending: boolean; handingOver: boolean; error: string | null };
 
@@ -157,14 +161,29 @@ export function useTakeOverRequest(): TakeOverState {
   const [request, setRequest] = useState<{ requestedAt: string } | null>(null);
   const [answerState, setAnswerState] = useState<TakeOverAnswerState>({ pending: false, handingOver: false, error: null });
   const [flow] = useState(() => new TakeOverAnswer(postJson, setAnswerState, () => setRequest(null)));
+  const [disconnected, setDisconnected] = useState(false);
 
   useEffect(() => {
     let live = true;
+    let failures = 0;
+    const failed = (): void => {
+      failures += 1;
+      if (live && failures >= DISCONNECT_AFTER_FAILURES) setDisconnected(true);
+    };
     const poll = (): void => {
       fetch(withToken('/api/runtime'), { credentials: 'same-origin' })
-        .then((res) => (res.ok ? res.json() as Promise<{ takeOverRequest: { requestedAt: string } | null }> : null))
-        .then((body) => { if (live && body) { setRequest(body.takeOverRequest); if (body.takeOverRequest === null) flow.clearError(); } })
-        .catch(() => undefined);
+        .then((res) => {
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          return res.json() as Promise<{ takeOverRequest: { requestedAt: string } | null }>;
+        })
+        .then((body) => {
+          failures = 0;
+          if (!live) return;
+          setDisconnected(false);
+          setRequest(body.takeOverRequest);
+          if (body.takeOverRequest === null) flow.clearError();
+        })
+        .catch(failed);
     };
     poll();
     const timer = setInterval(poll, TAKEOVER_POLL_MS);
@@ -176,6 +195,7 @@ export function useTakeOverRequest(): TakeOverState {
     pending: answerState.pending,
     handingOver: answerState.handingOver,
     error: answerState.error,
+    disconnected,
     handOver: () => { void flow.answer('handover'); },
     keep: () => { void flow.answer('keep'); },
   };

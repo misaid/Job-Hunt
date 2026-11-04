@@ -4,37 +4,54 @@ import { PacingBar } from '@/components/PacingBar';
 import { Card, CardContent } from '@/components/ui/card';
 import { postJson } from '../lib/api';
 import type { SettingsPayload } from '../../shared/api-contract';
-import { formatHour } from '@/lib/format';
+import { settingsRequest, type SettingsForm } from '@/lib/settings-form';
 
 export interface SettingsProps {
   payload: SettingsPayload;
 }
 
+/** A number box that can be empty while typing: clearing it must not snap to 0 under the cursor. */
+function NumField({ value, onChange, min, max }: { value: number | ''; onChange: (value: number | '') => void; min: number; max?: number }) {
+  return (
+    <input
+      type="number"
+      min={min}
+      {...(max === undefined ? {} : { max })}
+      aria-invalid={value === '' ? true : undefined}
+      className="rounded border px-2 py-1 text-sm tabular-nums aria-[invalid=true]:border-coral-ink"
+      value={value}
+      onChange={(e) => onChange(e.target.value === '' ? '' : Number(e.target.value))}
+    />
+  );
+}
+
 export default function Settings({ payload }: SettingsProps) {
   const { settings, pacing } = payload;
-  const [form, setForm] = useState({ ...settings });
+  const [form, setForm] = useState<SettingsForm>({ ...settings });
+  const [pacingNow, setPacingNow] = useState(pacing);
   const [saving, setSaving] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
+  const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
 
   const handleInput = (key: string, value: string | number | boolean) => {
-    setForm((prev) => {
-      const next: typeof prev = { ...prev, [key]: value };
-      if (key === 'minDelayMs' && typeof value === 'number') {
-        next.minDelayMs = value;
-      }
-      return next;
-    });
+    setForm((prev) => ({ ...prev, [key]: value }));
   };
 
   const save = async () => {
-    setSaving(true);
     setMessage(null);
+    const body = settingsRequest(form);
+    if (!body.ok) {
+      setMessage({ kind: 'error', text: `Enter a number for: ${body.missing.join(', ')}.` });
+      return;
+    }
+    setSaving(true);
     try {
-      const result = await postJson<{ settings: typeof settings; pacing: typeof pacing }>('/api/settings', form);
+      const result = await postJson<{ settings: typeof settings; pacing: typeof pacing }>('/api/settings', body.settings);
       setForm({ ...result.settings });
-      setMessage('Saved.');
+      // The caps just changed: the bars above must show them, not the values from page load.
+      setPacingNow(result.pacing);
+      setMessage({ kind: 'ok', text: 'Saved.' });
     } catch (err) {
-      setMessage(err instanceof Error ? err.message : 'Failed to save.');
+      setMessage({ kind: 'error', text: err instanceof Error ? err.message : 'Failed to save.' });
     } finally {
       setSaving(false);
     }
@@ -56,27 +73,27 @@ export default function Settings({ payload }: SettingsProps) {
               <ShieldCheck className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
               Pacing caps
             </h2>
-            <PacingBar rows={pacing.rows} />
+            <PacingBar rows={pacingNow.rows} />
             <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-2">
               <label className="flex flex-col gap-1 text-xs">
                 <span className="text-muted-foreground">Invites per day</span>
-                <input type="number" min={1} className="rounded border px-2 py-1 text-sm tabular-nums" value={form.invitesPerDay} onChange={(e) => handleInput('invitesPerDay', Number(e.target.value || 0))} />
+                <NumField min={1} value={form.invitesPerDay} onChange={(v) => handleInput('invitesPerDay', v)} />
               </label>
               <label className="flex flex-col gap-1 text-xs">
                 <span className="text-muted-foreground">Invites per week</span>
-                <input type="number" min={1} className="rounded border px-2 py-1 text-sm tabular-nums" value={form.invitesPerWeek} onChange={(e) => handleInput('invitesPerWeek', Number(e.target.value || 0))} />
+                <NumField min={1} value={form.invitesPerWeek} onChange={(v) => handleInput('invitesPerWeek', v)} />
               </label>
               <label className="flex flex-col gap-1 text-xs">
                 <span className="text-muted-foreground">Messages per day</span>
-                <input type="number" min={1} className="rounded border px-2 py-1 text-sm tabular-nums" value={form.messagesPerDay} onChange={(e) => handleInput('messagesPerDay', Number(e.target.value || 0))} />
+                <NumField min={1} value={form.messagesPerDay} onChange={(v) => handleInput('messagesPerDay', v)} />
               </label>
               <label className="flex flex-col gap-1 text-xs">
                 <span className="text-muted-foreground">Max per-campaign per day (invites)</span>
-                <input type="number" min={0} className="rounded border px-2 py-1 text-sm tabular-nums" value={form.maxInvitesPerCampaignPerDay} onChange={(e) => handleInput('maxInvitesPerCampaignPerDay', Number(e.target.value || 0))} />
+                <NumField min={0} value={form.maxInvitesPerCampaignPerDay} onChange={(v) => handleInput('maxInvitesPerCampaignPerDay', v)} />
               </label>
               <label className="flex flex-col gap-1 text-xs sm:col-span-2">
                 <span className="text-muted-foreground">Max per-campaign per day (messages)</span>
-                <input type="number" min={0} className="rounded border px-2 py-1 text-sm tabular-nums" value={form.maxMessagesPerCampaignPerDay} onChange={(e) => handleInput('maxMessagesPerCampaignPerDay', Number(e.target.value || 0))} />
+                <NumField min={0} value={form.maxMessagesPerCampaignPerDay} onChange={(v) => handleInput('maxMessagesPerCampaignPerDay', v)} />
               </label>
             </div>
           </CardContent>
@@ -89,11 +106,11 @@ export default function Settings({ payload }: SettingsProps) {
               Daily goals
             </h2>
             <p className="mb-2 text-xs text-muted-foreground">Targets for the rings in the header. A goal of 0 hides the ring.</p>
-            <div className="grid grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               {([['dailyGoalApplied', 'Applications per day'], ['dailyGoalInvites', 'Invites per day goal'], ['dailyGoalMessages', 'Messages per day goal']] as const).map(([key, label]) => (
                 <label key={key} className="flex flex-col gap-1 text-xs">
                   <span className="text-muted-foreground">{label}</span>
-                  <input type="number" min={0} step={1} className="rounded border px-2 py-1 text-sm tabular-nums" value={form[key]} onChange={(e) => handleInput(key, Number(e.target.value || 0))} />
+                  <NumField min={0} value={form[key]} onChange={(v) => handleInput(key, v)} />
                 </label>
               ))}
             </div>
@@ -109,19 +126,19 @@ export default function Settings({ payload }: SettingsProps) {
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               <label className="flex flex-col gap-1 text-xs">
                 <span className="text-muted-foreground">Min delay (ms)</span>
-                <input type="number" min={0} className="rounded border px-2 py-1 text-sm tabular-nums" value={form.minDelayMs} onChange={(e) => handleInput('minDelayMs', Number(e.target.value || 0))} />
+                <NumField min={0} value={form.minDelayMs} onChange={(v) => handleInput('minDelayMs', v)} />
               </label>
               <label className="flex flex-col gap-1 text-xs">
                 <span className="text-muted-foreground">Max delay (ms)</span>
-                <input type="number" min={0} className="rounded border px-2 py-1 text-sm tabular-nums" value={form.maxDelayMs} onChange={(e) => handleInput('maxDelayMs', Number(e.target.value || 0))} />
+                <NumField min={0} value={form.maxDelayMs} onChange={(v) => handleInput('maxDelayMs', v)} />
               </label>
               <label className="flex flex-col gap-1 text-xs">
                 <span className="text-muted-foreground">Note limit (chars)</span>
-                <input type="number" min={1} className="rounded border px-2 py-1 text-sm tabular-nums" value={form.noteMaxChars} onChange={(e) => handleInput('noteMaxChars', Number(e.target.value || 0))} />
+                <NumField min={1} value={form.noteMaxChars} onChange={(v) => handleInput('noteMaxChars', v)} />
               </label>
               <label className="flex flex-col gap-1 text-xs">
                 <span className="text-muted-foreground">Message limit (chars)</span>
-                <input type="number" min={1} className="rounded border px-2 py-1 text-sm tabular-nums" value={form.messageMaxChars} onChange={(e) => handleInput('messageMaxChars', Number(e.target.value || 0))} />
+                <NumField min={1} value={form.messageMaxChars} onChange={(v) => handleInput('messageMaxChars', v)} />
               </label>
             </div>
           </CardContent>
@@ -140,11 +157,11 @@ export default function Settings({ payload }: SettingsProps) {
               </label>
               <label className="flex flex-col gap-1 text-xs">
                 <span className="text-muted-foreground">Start hour</span>
-                <input type="number" min={0} max={23} className="rounded border px-2 py-1 text-sm tabular-nums" value={form.quietHoursStartHour} onChange={(e) => handleInput('quietHoursStartHour', Number(e.target.value || 0))} />
+                <NumField min={0} max={23} value={form.quietHoursStartHour} onChange={(v) => handleInput('quietHoursStartHour', v)} />
               </label>
               <label className="flex flex-col gap-1 text-xs">
                 <span className="text-muted-foreground">End hour</span>
-                <input type="number" min={0} max={23} className="rounded border px-2 py-1 text-sm tabular-nums" value={form.quietHoursEndHour} onChange={(e) => handleInput('quietHoursEndHour', Number(e.target.value || 0))} />
+                <NumField min={0} max={23} value={form.quietHoursEndHour} onChange={(v) => handleInput('quietHoursEndHour', v)} />
               </label>
               <label className="flex flex-col gap-1 text-xs">
                 <span className="text-muted-foreground">Timezone</span>
@@ -152,7 +169,7 @@ export default function Settings({ payload }: SettingsProps) {
               </label>
               <label className="flex flex-col gap-1 text-xs sm:col-span-4">
                 <span className="text-muted-foreground">Follow-up after (days)</span>
-                <input type="number" min={0} className="rounded border px-2 py-1 text-sm tabular-nums" value={form.followUpAfterDays} onChange={(e) => handleInput('followUpAfterDays', Number(e.target.value || 0))} />
+                <NumField min={0} value={form.followUpAfterDays} onChange={(v) => handleInput('followUpAfterDays', v)} />
               </label>
             </div>
           </CardContent>
@@ -160,7 +177,9 @@ export default function Settings({ payload }: SettingsProps) {
 
         <div className="flex items-center justify-between gap-3">
           <div>
-            {message ? <p className="text-xs text-emerald-600 dark:text-emerald-400">{message}</p> : null}
+            {message === null ? null : message.kind === 'ok'
+              ? <p role="status" className="text-xs text-emerald-600 dark:text-emerald-400">{message.text}</p>
+              : <p role="alert" className="rounded-lg bg-coral-soft px-3 py-2 text-xs font-semibold text-coral-ink">{message.text}</p>}
           </div>
           <button
             type="submit"
