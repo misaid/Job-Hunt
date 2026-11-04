@@ -15,26 +15,33 @@ export function dashboardTokenPath(dataDir: string): string {
   return path.join(dataDir, 'dashboard-token');
 }
 
-export function loadOrCreateDashboardToken(dataDir: string, rotate?: boolean): string {
-  const file = dashboardTokenPath(dataDir);
-  try {
-    const existing = fs.readFileSync(file, 'utf8').trim();
-    // Anything that is not the shape we issue is treated as absent: a truncated
-    // or hand-edited file must never become a weak credential.
-    if (TOKEN_PATTERN.test(existing)) return existing;
-  } catch {
-    // Missing or unreadable: fall through and issue a new one.
-  }
+/** Set this to start with a fresh token (the old bookmark and cookie stop working). */
+export const ROTATE_TOKEN_ENV = 'LINKEDIN_MCP_ROTATE_DASHBOARD_TOKEN';
 
-  if (rotate) {
-    const newToken = crypto.randomBytes(TOKEN_BYTES).toString('hex');
-    fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
-    fs.writeFileSync(file, `${newToken}\n`, { mode: 0o600 });
-    return newToken;
+/** True when the environment asks for a fresh token. */
+export function shouldRotateToken(env: NodeJS.ProcessEnv = process.env): boolean {
+  const value = env[ROTATE_TOKEN_ENV]?.trim().toLowerCase();
+  return value === '1' || value === 'true';
+}
+
+export function loadOrCreateDashboardToken(dataDir: string, rotate = false): string {
+  const file = dashboardTokenPath(dataDir);
+  if (!rotate) {
+    try {
+      const existing = fs.readFileSync(file, 'utf8').trim();
+      // Anything that is not the shape we issue is treated as absent: a truncated
+      // or hand-edited file must never become a weak credential.
+      if (TOKEN_PATTERN.test(existing)) return existing;
+    } catch {
+      // Missing or unreadable: fall through and issue a new one.
+    }
   }
 
   const token = crypto.randomBytes(TOKEN_BYTES).toString('hex');
   fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
-  fs.writeFileSync(file, `${token}\n`, { mode: 0o600 });
+  // Write beside the file and rename, so a crash never leaves a half-written credential.
+  const tmp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, `${token}\n`, { mode: 0o600 });
+  fs.renameSync(tmp, file);
   return token;
 }
