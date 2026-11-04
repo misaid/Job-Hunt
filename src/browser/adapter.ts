@@ -82,6 +82,25 @@ function normaliseName(value: string): string {
     .trim();
 }
 
+/** The text as LinkedIn would render it for comparison: composed, whitespace collapsed, trimmed. */
+export function normalizeMessageText(value: string): string {
+  return value.normalize('NFC').replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * How many delivered message bodies read exactly as `text`. Delivery is confirmed by this count going
+ * up across the click, never by a prefix match: two messages that open the same way (a template) must
+ * not confirm each other, and neither may an identical message sent earlier.
+ */
+export function deliveredCount(bodies: readonly string[], text: string): number {
+  const wanted = normalizeMessageText(text);
+  return bodies.filter((body) => normalizeMessageText(body) === wanted).length;
+}
+
+const CONFIRM_POLL_MS = 500;
+/** About 15 seconds of polling for the delivered bubble. */
+const CONFIRM_POLLS = 30;
+
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
@@ -410,6 +429,7 @@ export class PlaywrightBrowser implements Browser {
       );
     }
 
+    let deliveredBefore = 0;
     await withArtifacts(this.session.page, this.artifactsDir, 'message', async () => {
       const page = this.session.page;
       // The profile's Message action is an anchor, not a button — matching a
@@ -430,20 +450,28 @@ export class PlaywrightBrowser implements Browser {
       if (!namesRecipient(await this.readConversationRecipients(conversation.bubble), recipientName)) {
         throw this.wrongRecipient(recipientName, await this.openConversationRecipients());
       }
+      // What the thread already shows, so only a *new* matching bubble can confirm this send.
+      try {
+        deliveredBefore = deliveredCount(await conversation.bubble.locator(SELECTORS.sentMessageBody).allInnerTexts(), text);
+      } catch (err) {
+        // Without the baseline a later match could be an old message: do not click.
+        throw new AppError('SELECTOR_FAILED', 'could not read the conversation before sending', 'Nothing was sent. Call close_overlay and retry.', { step: 'message-precheck', cause: err instanceof Error ? err.message : String(err) });
+      }
       await conversation.bubble.getByRole('button', { name: SELECTORS.sendButton }).first().click({ timeout: 10_000 });
     });
 
     const confirmed = await withArtifacts(this.session.page, this.artifactsDir, 'message-confirm', async () => {
       const conversation = await this.findConversation(recipientName, 17);
       if (!conversation) throw new Error('the verified conversation disappeared before delivery could be confirmed');
-      // Confirm the delivered bubble itself, not the draft editor: a composer
-      // that still holds the text must never read as "sent".
-      await conversation.bubble
-        .locator(SELECTORS.sentMessageBody)
-        .filter({ hasText: text.slice(0, 40) })
-        .first()
-        .waitFor({ timeout: 15_000 });
-      return true;
+      // Confirm a new delivered bubble with the full text, not the draft editor: a composer that
+      // still holds the text must never read as "sent".
+      const bodies = conversation.bubble.locator(SELECTORS.sentMessageBody);
+      for (let poll = 0; poll < CONFIRM_POLLS; poll += 1) {
+        const now = deliveredCount(await bodies.allInnerTexts().catch(() => []), text);
+        if (now > deliveredBefore) return true;
+        await this.session.page.waitForTimeout(CONFIRM_POLL_MS);
+      }
+      return false;
     }).catch(() => false);
 
     // Keep the delivered thread on disk whether or not the click confirmed, so a

@@ -5,6 +5,7 @@ import { launchSession, type SessionHandle } from '../browser/session.js';
 import type { MutableDeps } from '../deps.js';
 import { acquireInstanceLock, type InstanceLock } from './instance-lock.js';
 import { BrowserMutex } from './browser-mutex.js';
+import { reconcileInterruptedSends } from './reconcile.js';
 import { runtime, shuttingDownError } from './runtime.js';
 import { drainBrowserWork, type DrainTarget } from './shutdown.js';
 import type { DashboardActions } from '../dashboard/actions.js';
@@ -92,8 +93,25 @@ export async function activate(deps: MutableDeps, opts: ActivateOptions = {}): P
   deps.serialize = (label, fn) => mutex.run(label, fn);
   deps.session = session;
   drainTarget = { mutex, sends: () => sends };
+  settleInterruptedSends(deps);
   runtime.setActive(lock);
   await startEmbeddedDashboard(deps, mutex, setBusy, opts);
+}
+
+/** With the lock held nobody else is sending, so a started-but-unsettled send is a crash leftover. Never blocks activation. */
+function settleInterruptedSends(deps: MutableDeps): void {
+  try {
+    const interrupted = reconcileInterruptedSends(deps);
+    if (interrupted.length > 0) {
+      process.stderr.write(
+        `linkedin-mcp: ${interrupted.length} send(s) were interrupted before their outcome was recorded; `
+        + 'they are marked unconfirmed. Check LinkedIn manually for: '
+        + `${interrupted.map((send) => `${send.kind} ${send.personId}`).join(', ')}\n`,
+      );
+    }
+  } catch (err) {
+    process.stderr.write(`linkedin-mcp: could not reconcile interrupted sends: ${err instanceof Error ? err.message : String(err)}\n`);
+  }
 }
 
 async function startEmbeddedDashboard(deps: MutableDeps, mutex: BrowserMutex, setBusy: (busy: boolean) => void, opts: ActivateOptions): Promise<void> {

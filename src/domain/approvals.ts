@@ -60,6 +60,7 @@ export function consumeApproval(store: Store, id: string, now: Date): Approval {
       if (duplicate) throw duplicate.error;
     }
     approval.usedAt = now.toISOString();
+    approval.sendStartedAt = approval.usedAt;
     if (text !== undefined) claimedMessages.set(id, { personId: approval.payload.personId, text });
     return approval;
   });

@@ -159,6 +159,9 @@ const approval = z.object({
   createdAt: ts,
   expiresAt: ts,
   usedAt: ts.optional(),
+  sendStartedAt: ts.optional(),
+  settledAt: ts.optional(),
+  settledAs: z.enum(['sent', 'not_sent', 'unconfirmed']).optional(),
   canceledAt: ts.optional(),
 });
 
