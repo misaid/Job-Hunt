@@ -1,0 +1,281 @@
+import { z } from 'zod';
+import { DEFAULT_SETTINGS } from '../config.js';
+import { applySettingsPatch } from '../domain/settings.js';
+import { AppError } from '../errors.js';
+import { mediaFileFor } from '../media/paths.js';
+import type { Settings } from '../types.js';
+import { defaultState } from './migrate.js';
+import type { StateDoc } from './state.js';
+
+/**
+ * `import_data` takes a document from outside the process, so it is hostile input:
+ * the state file is trusted (this server wrote it), an import is not. Every
+ * collection is parsed against a schema that strips unknown keys; a record that
+ * does not fit is dropped (and counted) rather than carried into state. Media
+ * paths are re-derived from kind and key, settings go through the same validator
+ * as `update_settings`, and no imported approval stays usable.
+ */
+
+const ts = z.string().max(64).refine((value) => !Number.isNaN(Date.parse(value)), 'not a timestamp');
+const id = z.string().min(1).max(200);
+const short = z.string().max(500);
+const text = z.string().max(50_000);
+const url = z.string().max(2_000);
+
+const campaign = z.object({
+  id,
+  company: short,
+  companyUrl: url.optional(),
+  companyId: short.optional(),
+  roleTitle: short,
+  jobUrl: url.optional(),
+  jobDescription: text,
+  appliedAt: ts.optional(),
+  status: z.enum(['active', 'paused', 'closed']),
+  archivedAt: ts.optional(),
+  createdAt: ts,
+});
+
+const threadMessage = z.object({
+  direction: z.enum(['in', 'out']),
+  text,
+  atText: short.optional(),
+});
+
+const sentiment = z.enum(['positive', 'neutral', 'negative']);
+
+const person = z.object({
+  id,
+  profileSlug: z.string().min(1).max(200),
+  name: short,
+  headline: text,
+  location: short.optional(),
+  company: short,
+  profileUrl: url,
+  degree: z.union([z.literal(1), z.literal(2), z.literal(3), z.null()]),
+  relationship: z.enum(['none', 'pending', 'connected']),
+  mutualConnections: z.number().int().min(0).optional(),
+  discoveredAt: ts,
+  lastSeenAt: ts,
+  notes: text.optional(),
+  thread: z.object({
+    readAt: ts,
+    messages: z.array(threadMessage).max(5_000),
+    sentiment: sentiment.optional(),
+  }).optional(),
+  lastVerifiedAt: ts.optional(),
+  companyChangedAt: ts.optional(),
+});
+
+const scoreBreakdown = z.object({
+  functionRelevance: z.number(),
+  persona: z.number(),
+  personaKind: z.enum(['hiring_manager', 'recruiter', 'peer', 'other']),
+  degreeBonus: z.number(),
+  mutualBonus: z.number(),
+  unknownTitlePenalty: z.number(),
+  total: z.number(),
+});
+
+const target = z.object({
+  campaignId: id,
+  personId: id,
+  score: z.number(),
+  scoreBreakdown,
+  status: z.enum(['new', 'requested', 'connected', 'not_reached_out', 'messaged', 'replied', 'skipped', 'unknown']),
+  variant: short.optional(),
+  updatedAt: ts,
+});
+
+const interaction = z.object({
+  id,
+  type: z.enum([
+    'search', 'invite_prepared', 'invite_sent', 'accept_detected', 'message_prepared', 'message_sent',
+    'reply_logged', 'reply_detected', 'reply_cleared', 'draft_cleared', 'note',
+  ]),
+  campaignId: id.optional(),
+  personId: id.optional(),
+  variant: short.optional(),
+  text: text.optional(),
+  approvalId: id.optional(),
+  at: ts,
+  outcome: z.enum(['ok', 'error']),
+  error: text.optional(),
+  sentiment: sentiment.optional(),
+  stage: z.literal('follow_up').optional(),
+  dateLabel: short.optional(),
+});
+
+const jobStatus = z.enum(['new', 'applied', 'phone_screen', 'onsite', 'offer', 'rejected', 'skipped']);
+
+const job = z.object({
+  id,
+  postingId: short,
+  title: short,
+  company: short,
+  location: short,
+  workplaceType: z.enum(['on_site', 'remote', 'hybrid', 'unknown']),
+  url,
+  postedText: short,
+  postedAt: ts.nullable(),
+  status: jobStatus,
+  previousStatus: jobStatus.optional(),
+  history: z.array(z.object({ status: jobStatus, at: ts })).max(200).optional(),
+  interviewAt: ts.optional(),
+  firstSeenAt: ts,
+  lastSeenAt: ts,
+  notes: text.optional(),
+  campaignId: id.optional(),
+});
+
+const variant = z.object({
+  id,
+  name: short,
+  stage: z.enum(['connection_note', 'first_message', 'follow_up']),
+  template: text,
+});
+
+const media = z.object({
+  id,
+  kind: z.enum(['person', 'company']),
+  key: z.string().min(1).max(200),
+  file: z.string().max(500),
+  capturedAt: ts,
+  source: z.enum(['search', 'profile', 'company_page', 'backfill']),
+});
+
+const approval = z.object({
+  id,
+  kind: z.enum(['invite', 'message']),
+  payload: z.object({
+    personId: id,
+    profileSlug: z.string().max(200),
+    campaignId: id.optional(),
+    note: text.optional(),
+    text: text.optional(),
+    stage: z.literal('follow_up').optional(),
+  }),
+  preview: text,
+  createdAt: ts,
+  expiresAt: ts,
+  usedAt: ts.optional(),
+  canceledAt: ts.optional(),
+});
+
+const profile = z.object({
+  headline: text,
+  summary: text,
+  skills: z.array(short).max(500),
+  targetRoles: z.array(short).max(500),
+  proofPoints: z.array(text).max(500),
+  location: short.optional(),
+  links: z.array(url).max(100).optional(),
+  updatedAt: ts,
+});
+
+export type ImportDropped = Partial<Record<
+  'campaigns' | 'jobs' | 'people' | 'targets' | 'interactions' | 'approvals' | 'variants' | 'media', number
+>>;
+
+function keep<T>(schema: z.ZodType<T>, items: unknown, label: keyof ImportDropped, dropped: ImportDropped): T[] {
+  const out: T[] = [];
+  let bad = 0;
+  const seen = new Set<string>();
+  for (const item of Array.isArray(items) ? items : []) {
+    const parsed = schema.safeParse(item);
+    const itemId = parsed.success ? (parsed.data as { id?: string }).id : undefined;
+    if (!parsed.success || (itemId !== undefined && seen.has(itemId))) { bad += 1; continue; }
+    if (itemId !== undefined) seen.add(itemId);
+    out.push(parsed.data);
+  }
+  if (bad > 0) dropped[label] = bad;
+  return out;
+}
+
+/** Checks that must run on the raw bundle, before migrateState spreads it (a string would spread into character keys). */
+export function assertImportShape(raw: unknown): void {
+  const settings = raw !== null && typeof raw === 'object' ? (raw as { settings?: unknown }).settings : undefined;
+  if (settings !== undefined && settings !== null && (typeof settings !== 'object' || Array.isArray(settings))) {
+    throw new AppError('INVALID_INPUT', 'The imported settings are not an object.', 'Fix or remove the settings in the bundle, then retry.');
+  }
+}
+
+function importedSettings(raw: unknown): Settings {
+  if (raw === undefined || raw === null) return { ...DEFAULT_SETTINGS };
+  // Same validator as update_settings; it reads only known keys, so extras never land.
+  return applySettingsPatch({ ...DEFAULT_SETTINGS }, raw as Partial<Settings>);
+}
+
+/**
+ * Turn a migrated document into one that is safe to adopt. Throws only for what
+ * cannot be repaired (non-object settings, an out-of-range setting); everything
+ * else that is malformed is dropped and reported in `dropped`.
+ */
+export function sanitizeImport(source: StateDoc, now: Date): { state: StateDoc; dropped: ImportDropped } {
+  const dropped: ImportDropped = {};
+  const base = defaultState();
+
+  // migrateState has already turned a null or empty archivedAt into "live".
+  const campaigns = keep(campaign, source.campaigns, 'campaigns', dropped);
+  const campaignIds = new Set(campaigns.map((c) => c.id));
+
+  const people = keep(person, source.people, 'people', dropped);
+  const personIds = new Set(people.map((p) => p.id));
+
+  const targets = keep(target, source.targets, 'targets', dropped).filter((t) => {
+    const ok = campaignIds.has(t.campaignId) && personIds.has(t.personId);
+    if (!ok) dropped.targets = (dropped.targets ?? 0) + 1;
+    return ok;
+  });
+  const targetKeys = new Set<string>();
+  const uniqueTargets = targets.filter((t) => {
+    const key = `${t.campaignId}:${t.personId}`;
+    if (targetKeys.has(key)) { dropped.targets = (dropped.targets ?? 0) + 1; return false; }
+    targetKeys.add(key);
+    return true;
+  });
+
+  const interactions = keep(interaction, source.interactions, 'interactions', dropped);
+
+  const jobs = keep(job, source.jobs, 'jobs', dropped).filter((j) => {
+    const ok = j.campaignId === undefined || campaignIds.has(j.campaignId);
+    if (!ok) dropped.jobs = (dropped.jobs ?? 0) + 1;
+    return ok;
+  });
+
+  const variants = keep(variant, source.variants, 'variants', dropped);
+
+  // The file is a function of kind and key, never of the bundle: a record that
+  // points anywhere else (../../.ssh/id_rsa, an absolute path) is dropped.
+  const mediaRecords = keep(media, source.media, 'media', dropped).filter((m) => {
+    const ok = m.file === mediaFileFor(m.kind, m.key) && /^[A-Za-z0-9._-]+$/.test(m.key);
+    if (!ok) dropped.media = (dropped.media ?? 0) + 1;
+    return ok;
+  });
+
+  // An imported approval is never live: a bundle must not be able to hand the next
+  // send_* call a pre-approved payload. Unused ones are closed at import time.
+  const stamp = now.toISOString();
+  const approvals = keep(approval, source.approvals, 'approvals', dropped).map((a) => (
+    a.usedAt || a.canceledAt ? a : { ...a, canceledAt: stamp }
+  ));
+
+  const parsedProfile = source.profile === null ? null : profile.safeParse(source.profile);
+
+  return {
+    state: {
+      ...base,
+      profile: parsedProfile && parsedProfile.success ? parsedProfile.data : null,
+      campaigns,
+      jobs,
+      people,
+      targets: uniqueTargets,
+      interactions,
+      approvals,
+      variants,
+      media: mediaRecords,
+      settings: importedSettings(source.settings),
+    },
+    dropped,
+  };
+}

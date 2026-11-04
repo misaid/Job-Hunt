@@ -400,7 +400,9 @@ export async function startDashboardServer(opts: {
         const key = media[2] as string;
         const record = state.media.find((candidate) => candidate.kind === kind && candidate.key === key);
         if (!record) { json(res, 404, { error: 'no media captured for that key' }); return; }
-        sendFile(res, mediaAbsPath(opts.config.dataDir, record.file), { 'cache-control': 'private, no-cache' });
+        let abs: string;
+        try { abs = mediaAbsPath(opts.config.dataDir, record.file); } catch { json(res, 404, { error: 'no media captured for that key' }); return; }
+        sendFile(res, abs, { 'cache-control': 'private, no-cache' });
         return;
       }
 

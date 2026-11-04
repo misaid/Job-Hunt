@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { AppError } from '../errors.js';
 import type { MediaKind } from '../types.js';
 
 const MAX_KEY_LENGTH = 80;
@@ -41,6 +42,16 @@ export function mediaFileFor(kind: MediaKind, key: string): string {
   return `${mediaDirFor(kind)}/${safeMediaKey(key)}.png`;
 }
 
+/**
+ * Resolve a data-dir-relative media path. The result must stay inside the data
+ * dir's media folder: a record carrying `../../.ssh/id_rsa` or an absolute path
+ * is refused instead of being served or written.
+ */
 export function mediaAbsPath(dataDir: string, file: string): string {
-  return path.join(dataDir, file);
+  const mediaRoot = path.resolve(dataDir, 'media');
+  const abs = path.resolve(dataDir, file);
+  if (abs !== mediaRoot && !abs.startsWith(mediaRoot + path.sep)) {
+    throw new AppError('INVALID_INPUT', `Media path ${JSON.stringify(file)} is outside the media folder.`, 'Media files live under media/people and media/companies in the data dir.');
+  }
+  return abs;
 }
