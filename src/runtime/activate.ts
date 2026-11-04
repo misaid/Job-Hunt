@@ -89,6 +89,7 @@ export async function activate(deps: MutableDeps, opts: ActivateOptions = {}): P
   const setBusy = (busy: boolean): void => { sends = Math.max(0, sends + (busy ? 1 : -1)); syncBusy(); };
   const raw = new PlaywrightBrowser(session, deps.config.artifactsDir, deps.now, deps.media);
   deps.browser = withBrowserMutex(raw, mutex);
+  deps.serialize = (label, fn) => mutex.run(label, fn);
   deps.session = session;
   drainTarget = { mutex, sends: () => sends };
   runtime.setActive(lock);

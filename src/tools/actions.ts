@@ -15,6 +15,21 @@ import type { Approval, Person, TargetStatus } from '../types.js';
  * pre-check parsed) before any click. Treating those as "unconfirmed" would wedge
  * the person and hide the real remedy (`npm run login`).
  */
+function pacingOpts(campaignId: string | undefined): { campaignId?: string } {
+  return campaignId ? { campaignId } : {};
+}
+
+const sendChains = new WeakMap<object, Promise<unknown>>();
+
+/** Run `fn` as the only send in flight. Reentrant callers (a dashboard send already inside the mutex) run straight through. */
+function serialized<T>(deps: Deps, label: string, fn: () => Promise<T>): Promise<T> {
+  if (deps.serialize) return deps.serialize(label, fn);
+  const tail = sendChains.get(deps.store) ?? Promise.resolve();
+  const run = tail.then(fn, fn);
+  sendChains.set(deps.store, run.catch(() => undefined));
+  return run;
+}
+
 function isKnownNotSent(err: unknown): boolean {
   if (!(err instanceof AppError)) return false;
   if (err.code === 'SESSION_EXPIRED') return true;
@@ -23,6 +38,7 @@ function isKnownNotSent(err: unknown): boolean {
   // The adapter raised these before any click landed: nothing was sent.
   if (err.code === 'NOTE_UNAVAILABLE' || err.code === 'INVITE_UNAVAILABLE') return true;
   // The message guards fire before the composer is filled or Send is clicked.
+  if (err.code === 'FORBIDDEN_CHARACTERS') return true;
   if (err.code === 'WRONG_PROFILE' || err.code === 'WRONG_RECIPIENT' || err.code === 'STALE_THREAD') return true;
   const step = err.details.step;
   return err.code === 'SELECTOR_FAILED' && typeof step === 'string' && step.endsWith('-precheck');
@@ -123,7 +139,7 @@ export async function prepareConnectionRequest(deps: Deps, input: { personId: st
   const settings = deps.store.getSettings();
   assertNoteValid(input.note, settings);
   assertQuietHours(settings, deps.now());
-  assertPacing('invite', deps.store, settings, deps.now());
+  assertPacing('invite', deps.store, settings, deps.now(), pacingOpts(input.campaignId));
   const preview = `Connect with ${person.name}${input.note ? `\n\nNote: ${input.note}` : ''}`;
   const approval = prepareApproval(deps.store, {
     kind: 'invite',
@@ -145,6 +161,10 @@ export async function prepareConnectionRequest(deps: Deps, input: { personId: st
 }
 
 export async function sendConnectionRequest(deps: Deps, input: { approvalId: string }) {
+  return serialized(deps, 'sendConnectionRequest', () => sendConnectionRequestSerialized(deps, input));
+}
+
+async function sendConnectionRequestSerialized(deps: Deps, input: { approvalId: string }) {
   const approval = deps.store.getApproval(input.approvalId);
   if (approval.canceledAt) {
     throw new AppError('APPROVAL_CANCELED', `Approval ${approval.id} was canceled at ${approval.canceledAt}.`, 'Nothing was sent. Prepare a new approval if you change your mind.', { approvalId: approval.id });
@@ -156,9 +176,15 @@ export async function sendConnectionRequest(deps: Deps, input: { approvalId: str
   const person = deps.store.getPerson(approval.payload.personId);
   if (person.relationship === 'connected') throw new AppError('ALREADY_CONNECTED', 'this person is already connected', 'No request was sent.');
   if (person.relationship === 'pending') throw new AppError('ALREADY_PENDING', 'a request is already pending', 'No request was sent.');
+  const campaignOpts = pacingOpts(approval.payload.campaignId);
+  // The same note rules as at prepare time: an approval can be older than a settings change.
+  assertNoteValid(approval.payload.note, deps.store.getSettings());
   assertQuietHours(deps.store.getSettings(), deps.now());
-  assertPacing('invite', deps.store, deps.store.getSettings(), deps.now());
+  assertPacing('invite', deps.store, deps.store.getSettings(), deps.now(), campaignOpts);
   await awaitDelay(deps.store.getSettings(), deps.sleep, deps.random);
+  // Time passed during the delay; the caps and quiet hours are checked again right before consuming.
+  assertQuietHours(deps.store.getSettings(), deps.now());
+  assertPacing('invite', deps.store, deps.store.getSettings(), deps.now(), campaignOpts);
   consumeApproval(deps.store, input.approvalId, deps.now());
   let outcome;
   try {
@@ -215,7 +241,7 @@ export async function prepareMessage(deps: Deps, input: { personId: string; camp
     priorMessages: deps.store.messagesTo(person.id).map((interaction) => interaction.text ?? ''),
   });
   assertQuietHours(settings, deps.now());
-  assertPacing('message', deps.store, settings, deps.now());
+  assertPacing('message', deps.store, settings, deps.now(), pacingOpts(input.campaignId));
   const variant = input.variantId
     ? deps.store.listVariants().find((candidate) => candidate.id === input.variantId)
     : undefined;
@@ -250,6 +276,10 @@ export async function prepareMessage(deps: Deps, input: { personId: string; camp
  * slug are sent, before anything else happens; it throws to refuse. The AI client never passes it.
  */
 export async function sendMessage(deps: Deps, input: { approvalId: string }, guard: { verify?: (approval: Approval) => void } = {}) {
+  return serialized(deps, 'sendMessage', () => sendMessageSerialized(deps, input, guard));
+}
+
+async function sendMessageSerialized(deps: Deps, input: { approvalId: string }, guard: { verify?: (approval: Approval) => void }) {
   const approval = deps.store.getApproval(input.approvalId);
   guard.verify?.(approval);
   if (approval.canceledAt) {
@@ -271,9 +301,13 @@ export async function sendMessage(deps: Deps, input: { approvalId: string }, gua
     settings: deps.store.getSettings(),
     priorMessages: deps.store.messagesTo(person.id).map((interaction) => interaction.text ?? ''),
   });
+  const campaignOpts = pacingOpts(approval.payload.campaignId);
   assertQuietHours(deps.store.getSettings(), deps.now());
-  assertPacing('message', deps.store, deps.store.getSettings(), deps.now());
+  assertPacing('message', deps.store, deps.store.getSettings(), deps.now(), campaignOpts);
   await awaitDelay(deps.store.getSettings(), deps.sleep, deps.random);
+  // Time passed during the delay; the caps and quiet hours are checked again right before consuming.
+  assertQuietHours(deps.store.getSettings(), deps.now());
+  assertPacing('message', deps.store, deps.store.getSettings(), deps.now(), campaignOpts);
   consumeApproval(deps.store, input.approvalId, deps.now());
   // The text stays claimed until its outcome is recorded as a message_sent (or it is known not
   // sent), so a second approval with the same text cannot slip through meanwhile. If recording
