@@ -145,3 +145,25 @@ describe('already_pending', () => {
     expect(deps.store.getPerson(person.id).relationship).toBe('pending');
   });
 });
+
+describe('the action log is not part of the send', () => {
+  it('a log write that fails after a recorded send does not turn it into an error', async () => {
+    const { campaign, person } = seed();
+    // `logs` is a file, so every log append throws.
+    fs.writeFileSync(path.join(dir, 'logs'), 'blocked');
+    const prepared = await prepareConnectionRequest(deps, { personId: person.id, campaignId: campaign.id });
+    const result = await sendConnectionRequest(deps, { approvalId: prepared.approvalId });
+    expect(result.status).toBe('sent');
+    expect(deps.store.listInteractions({ personId: person.id, type: 'invite_sent' })).toHaveLength(1);
+    expect(deps.store.getApproval(prepared.approvalId).settledAs).toBe('sent');
+  });
+
+  it('an ambiguous message still reports AMBIGUOUS_WRITE (not a log error) when the log cannot be written', async () => {
+    const { campaign, person } = seed(true);
+    fs.writeFileSync(path.join(dir, 'logs'), 'blocked');
+    const prepared = await prepareMessage(deps, { personId: person.id, campaignId: campaign.id, text: 'Hello there Dana, a note.' });
+    messageStatus = 'ambiguous';
+    await expect(sendMessage(deps, { approvalId: prepared.approvalId })).rejects.toMatchObject({ code: 'AMBIGUOUS_WRITE' });
+    expect(deps.store.messagesTo(person.id)).toHaveLength(1);
+  });
+});

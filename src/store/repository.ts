@@ -111,6 +111,22 @@ export interface TargetRow {
   person: Person;
 }
 
+/** An unused approval that expired or was canceled this long ago has nothing left to say. */
+const APPROVAL_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
+
+/**
+ * Drop approvals that were never used and are long dead, so the list (and the state file) do not grow
+ * with every draft forever. Used approvals stay: they are the audit trail for what was sent.
+ */
+export function pruneApprovals(doc: StateDoc, now: Date): void {
+  const cutoff = now.getTime() - APPROVAL_RETENTION_MS;
+  doc.approvals = doc.approvals.filter((approval) => {
+    if (approval.usedAt !== undefined) return true;
+    const deadAt = Date.parse(approval.canceledAt ?? approval.expiresAt);
+    return Number.isNaN(deadAt) || deadAt > cutoff;
+  });
+}
+
 export class Store {
   private readonly stateFile: StateFile;
   private readonly clock: () => Date;
@@ -166,6 +182,7 @@ export class Store {
       expiresAt: new Date(created.getTime() + ttl).toISOString(),
     };
     return this.update((doc) => {
+      pruneApprovals(doc, created);
       doc.approvals.push(approval);
       return approval;
     });

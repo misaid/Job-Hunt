@@ -26,6 +26,8 @@ const LOCK_STALE_MS = 5_000;
 /** How long a writer waits for another process to finish its mutation. */
 const LOCK_WAIT_MS = 10_000;
 const LOCK_RETRY_MS = 10;
+/** Hourly snapshots to keep (two days). */
+const SNAPSHOTS_KEPT = 48;
 
 /** Synchronous sleep: the store API is synchronous, and mutations are short. */
 function sleepSync(ms: number): void {
@@ -97,6 +99,7 @@ export class StateFile {
         const result = fn(this.cached);
         this.write(this.cached);
         this.rotateBackups();
+        this.takeHourlySnapshot();
         this.stamp = this.stampNow();
         return result;
       } catch (err) {
@@ -122,9 +125,31 @@ export class StateFile {
   private write(doc: StateDoc): void {
     fs.mkdirSync(path.dirname(this.filePath), { recursive: true, mode: 0o700 });
     const tmp = `${this.filePath}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(doc, null, 2), { mode: 0o600 });
+    // Flush the bytes to disk before the rename makes them the state: a power cut after a rename of
+    // unflushed data can leave a zero-length or partial file where the only copy used to be.
+    const fd = fs.openSync(tmp, 'w', 0o600);
+    try {
+      fs.writeFileSync(fd, JSON.stringify(doc, null, 2));
+      fs.fsyncSync(fd);
+    } finally {
+      fs.closeSync(fd);
+    }
     fs.chmodSync(tmp, 0o600);
     fs.renameSync(tmp, this.filePath);
+    this.syncDirectory();
+  }
+
+  /** Make the rename itself durable. Best effort: not every platform can open a directory. */
+  private syncDirectory(): void {
+    let dirFd: number | undefined;
+    try {
+      dirFd = fs.openSync(path.dirname(this.filePath), 'r');
+      fs.fsyncSync(dirFd);
+    } catch {
+      // unsupported (Windows) or not permitted
+    } finally {
+      if (dirFd !== undefined) { try { fs.closeSync(dirFd); } catch { /* ignore */ } }
+    }
   }
 
   private rotateBackups(): void {
@@ -159,6 +184,31 @@ export class StateFile {
       fs.renameSync(pre, `${this.filePath}.bak-1`);
     } catch {
       // ignore
+    }
+  }
+
+  /**
+   * The numbered backups above only reach back a few writes, which can be a few seconds in a busy
+   * session. An hourly snapshot (the state as it was before the first write of that hour) gives a
+   * restore point from earlier in the day or last week. Pruned to the newest SNAPSHOTS_KEPT.
+   */
+  private takeHourlySnapshot(): void {
+    try {
+      const bucket = new Date().toISOString().slice(0, 13).replace(/[-:]/g, '');
+      const snap = `${this.filePath}.snap-${bucket}`;
+      const source = `${this.filePath}.bak-1`;
+      if (!fs.existsSync(snap) && fs.existsSync(source)) {
+        fs.copyFileSync(source, snap);
+        fs.chmodSync(snap, 0o600);
+      }
+      const dir = path.dirname(this.filePath);
+      const prefix = `${path.basename(this.filePath)}.snap-`;
+      const snaps = fs.readdirSync(dir).filter((name) => name.startsWith(prefix)).sort();
+      for (const old of snaps.slice(0, Math.max(0, snaps.length - SNAPSHOTS_KEPT))) {
+        try { fs.unlinkSync(path.join(dir, old)); } catch { /* ignore */ }
+      }
+    } catch {
+      // A snapshot is a convenience; never let it fail a write that already succeeded.
     }
   }
 
