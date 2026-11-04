@@ -1,25 +1,36 @@
-import { useEffect, useState } from 'react';
-import { withToken } from './token.js';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { authHeaders } from './token.js';
 
 export interface EndpointResult<T> {
   data: T | null;
   error: string | null;
+  /** True while a request is in flight, including a background refresh that keeps `data` on screen. */
   loading: boolean;
+  /** Fetch the same path again, keeping the current `data` until the answer arrives. */
+  reload: () => void;
 }
 
-export function useEndpoint<T>(path: string): EndpointResult<T> {
+/**
+ * Fetch one endpoint. A different `path` starts clean (the two payloads are not interchangeable, and
+ * a stale one would render the wrong view). A new `reloadKey` or `reload()` refetches the same path
+ * and keeps the old payload on screen until the new one arrives, so a refresh never blanks the view.
+ */
+export function useEndpoint<T>(path: string, reloadKey: number | string = 0): EndpointResult<T> {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
+  const [tick, setTick] = useState(0);
+  const loadedPath = useRef<string | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true);
-    // A new path must never show the old payload: the two shapes are not
-    // interchangeable, and a stale one renders the wrong view.
-    setData(null);
-    setError(null);
-    fetch(withToken(path), { signal: controller.signal, credentials: 'same-origin' })
+    if (loadedPath.current !== path) {
+      setData(null);
+      setError(null);
+    }
+    loadedPath.current = path;
+    fetch(path, { signal: controller.signal, credentials: 'same-origin', headers: authHeaders() })
       .then(async (res) => {
         if (!res.ok) {
           const text = await res.text();
@@ -38,9 +49,10 @@ export function useEndpoint<T>(path: string): EndpointResult<T> {
         setLoading(false);
       });
     return () => controller.abort();
-  }, [path]);
+  }, [path, reloadKey, tick]);
 
-  return { data, error, loading };
+  const reload = useCallback(() => setTick((value) => value + 1), []);
+  return { data, error, loading, reload };
 }
 
 /** A refused action: carries the server's code and remedy so the UI can react to them. */
@@ -57,9 +69,9 @@ export class ApiError extends Error {
  * text so a refused clear does not look like a dead button.
  */
 export async function postJson<T>(path: string, body: unknown): Promise<T> {
-  const res = await fetch(withToken(path), {
+  const res = await fetch(path, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', ...authHeaders() },
     body: JSON.stringify(body),
     credentials: 'same-origin',
   });
@@ -81,6 +93,11 @@ export async function postJson<T>(path: string, body: unknown): Promise<T> {
   return JSON.parse(text) as T;
 }
 
+/** Archive or restore a campaign. Archiving hides it from the default list; nothing is deleted. */
+export function setCampaignArchived(campaignId: string, archived: boolean): Promise<unknown> {
+  return postJson(`/api/campaign/${encodeURIComponent(campaignId)}/${archived ? 'archive' : 'unarchive'}`, {});
+}
+
 export interface TakeOverState {
   /** Null when no newer MCP is waiting. */
   request: { requestedAt: string } | null;
@@ -88,11 +105,15 @@ export interface TakeOverState {
   /** "Hand over" was accepted (202): this session is shutting down and neither answer can be given again. */
   handingOver: boolean;
   error: string | null;
+  /** The runtime endpoint has failed repeatedly: the MCP server is gone (a hand-over finished, or it stopped). */
+  disconnected: boolean;
   handOver: () => void;
   keep: () => void;
 }
 
 const TAKEOVER_POLL_MS = 5_000;
+/** Consecutive failed polls before the dashboard calls itself disconnected (one blip is not an outage). */
+export const DISCONNECT_AFTER_FAILURES = 2;
 
 export type TakeOverAnswerState = { pending: boolean; handingOver: boolean; error: string | null };
 
@@ -140,14 +161,29 @@ export function useTakeOverRequest(): TakeOverState {
   const [request, setRequest] = useState<{ requestedAt: string } | null>(null);
   const [answerState, setAnswerState] = useState<TakeOverAnswerState>({ pending: false, handingOver: false, error: null });
   const [flow] = useState(() => new TakeOverAnswer(postJson, setAnswerState, () => setRequest(null)));
+  const [disconnected, setDisconnected] = useState(false);
 
   useEffect(() => {
     let live = true;
+    let failures = 0;
+    const failed = (): void => {
+      failures += 1;
+      if (live && failures >= DISCONNECT_AFTER_FAILURES) setDisconnected(true);
+    };
     const poll = (): void => {
-      fetch(withToken('/api/runtime'), { credentials: 'same-origin' })
-        .then((res) => (res.ok ? res.json() as Promise<{ takeOverRequest: { requestedAt: string } | null }> : null))
-        .then((body) => { if (live && body) { setRequest(body.takeOverRequest); if (body.takeOverRequest === null) flow.clearError(); } })
-        .catch(() => undefined);
+      fetch('/api/runtime', { credentials: 'same-origin', headers: authHeaders() })
+        .then((res) => {
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          return res.json() as Promise<{ takeOverRequest: { requestedAt: string } | null }>;
+        })
+        .then((body) => {
+          failures = 0;
+          if (!live) return;
+          setDisconnected(false);
+          setRequest(body.takeOverRequest);
+          if (body.takeOverRequest === null) flow.clearError();
+        })
+        .catch(failed);
     };
     poll();
     const timer = setInterval(poll, TAKEOVER_POLL_MS);
@@ -159,6 +195,7 @@ export function useTakeOverRequest(): TakeOverState {
     pending: answerState.pending,
     handingOver: answerState.handingOver,
     error: answerState.error,
+    disconnected,
     handOver: () => { void flow.answer('handover'); },
     keep: () => { void flow.answer('keep'); },
   };

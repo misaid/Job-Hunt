@@ -4,6 +4,7 @@ import type { Deps } from '../deps.js';
 import { registerTool } from '../mcp/register.js';
 import { AppError } from '../errors.js';
 import { migrateState } from '../store/migrate.js';
+import { assertImportShape, sanitizeImport } from '../store/import.js';
 
 export async function exportData(deps: Deps, _input: Record<string, never>) {
   const state = deps.store.raw();
@@ -27,11 +28,13 @@ export async function importData(deps: Deps, input: { data: unknown; mode: 'repl
   const raw = bundle !== null && typeof bundle === 'object' && 'state' in bundle
     ? (bundle as { state: unknown }).state
     : bundle;
-  const next = migrateState(raw);
+  assertImportShape(raw);
+  const { state: next, dropped } = sanitizeImport(migrateState(raw), deps.now());
   deps.store.replaceAll(next);
   return {
     imported: true,
     version: next.version,
+    dropped,
     counts: {
       campaigns: next.campaigns.length,
       jobs: next.jobs.length,

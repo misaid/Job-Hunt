@@ -1,11 +1,13 @@
-import { useMemo, useState } from 'react';
-import { Briefcase, Building2, ChevronRight, ExternalLink } from 'lucide-react';
+import { useCallback, useMemo, useRef, useState } from 'react';
+import { Archive, ArchiveRestore, Briefcase, Building2, ChevronRight, ExternalLink } from 'lucide-react';
 import { Chip } from '@/components/Chip';
 import { FilterBar, type FilterGroup } from '@/components/FilterBar';
 import { Media } from '@/components/Media';
 import { MediaCell } from '@/components/MediaCell';
+import { Toast, type ToastMessage } from '@/components/Toast';
 import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { setCampaignArchived } from '@/lib/api';
 import { formatCount } from '@/lib/format';
 import type { CampaignDetailPayload } from '../../shared/api-contract';
 
@@ -17,6 +19,8 @@ export interface CampaignDetailProps {
   onOpenPerson?: (personId: string) => void;
   /** Opens the job panel for one of this campaign's jobs. */
   onOpenJob?: (jobId: string) => void;
+  /** Called after an archive or restore so the page reloads. */
+  onChanged?: () => void;
 }
 
 function useToggle(): [ReadonlySet<string>, (value: string) => void, () => void] {
@@ -34,8 +38,30 @@ function useToggle(): [ReadonlySet<string>, (value: string) => void, () => void]
 }
 
 /** One campaign and the people it targets, with their scores — targets filterable by status. */
-export default function CampaignDetail({ payload, onBack, onOpenPerson, onOpenJob }: CampaignDetailProps) {
+export default function CampaignDetail({ payload, onBack, onOpenPerson, onOpenJob, onChanged }: CampaignDetailProps) {
   const { campaign, targets, jobs } = payload;
+  const [archivedNow, setArchivedNow] = useState<boolean | null>(null);
+  const archived = archivedNow ?? campaign.archivedAt !== null;
+  const [archiveError, setArchiveError] = useState<string | null>(null);
+  const [toast, setToast] = useState<ToastMessage | null>(null);
+  const toastId = useRef(0);
+  const dismiss = useCallback(() => setToast(null), []);
+  const setArchived = async (next: boolean, undoable = true): Promise<void> => {
+    setArchiveError(null);
+    try {
+      await setCampaignArchived(campaign.id, next);
+      setArchivedNow(next);
+      onChanged?.();
+      toastId.current += 1;
+      setToast({
+        id: toastId.current,
+        text: `${campaign.company} · ${campaign.roleTitle} ${next ? 'archived' : 'restored'}`,
+        ...(undoable ? { undo: () => { void setArchived(!next, false); } } : {}),
+      });
+    } catch (err) {
+      setArchiveError(err instanceof Error ? err.message : String(err));
+    }
+  };
   const manyJobs = jobs.length >= 2;
   const [jobFilter, setJobFilter] = useState('all');
   const jobTitle = (id: string | null): string => jobs.find((job) => job.id === id)?.title ?? '—';
@@ -86,14 +112,20 @@ export default function CampaignDetail({ payload, onBack, onOpenPerson, onOpenJo
             </h2>
             <div className="chips mt-1.5 flex flex-wrap items-center gap-1">
               <Chip label={campaign.status} kind={`status-${campaign.status}`} />
+              {archived ? <Chip label="archived" kind="status-closed" /> : null}
               <Chip label={`${formatCount(campaign.targets)} targets`} />
               <Chip label={`${formatCount(campaign.contacted)} contacted`} />
               <Chip label={`${formatCount(campaign.accepted)} accepted`} />
               <Chip label={`${formatCount(campaign.replied)} replied`} />
               {campaign.topScore === null ? null : <Chip label={`top score ${formatCount(campaign.topScore)}`} />}
             </div>
+            {archiveError === null ? null : <p role="alert" className="mt-1.5 text-xs text-destructive">{archiveError}</p>}
           </div>
           <div className="flex shrink-0 flex-wrap items-center gap-3 text-xs">
+            <Button type="button" variant="outline" size="sm" data-archive-campaign={campaign.id} onClick={() => { void setArchived(!archived); }}>
+              {archived ? <ArchiveRestore className="h-3 w-3" aria-hidden="true" /> : <Archive className="h-3 w-3" aria-hidden="true" />}
+              {archived ? 'Restore' : 'Archive'}
+            </Button>
             {campaign.companyUrl === null ? null : (
               <a
                 href={campaign.companyUrl}
@@ -252,6 +284,7 @@ export default function CampaignDetail({ payload, onBack, onOpenPerson, onOpenJo
           )}
         </>
       )}
+      <Toast toast={toast} onDone={dismiss} />
     </div>
   );
 }

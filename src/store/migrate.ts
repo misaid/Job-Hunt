@@ -58,7 +58,11 @@ export function migrateState(raw: unknown): StateDoc {
     ...source,
     version: CURRENT_STATE_VERSION,
     profile: source.profile ?? null,
-    campaigns: source.campaigns ?? [],
+    // `archivedAt` is either a timestamp or absent; null or "" from an import means live.
+    campaigns: source.campaigns.map((campaign) => {
+      const { archivedAt, ...rest } = campaign as typeof campaign & { archivedAt?: unknown };
+      return typeof archivedAt === 'string' && archivedAt !== '' ? { ...rest, archivedAt } : rest;
+    }) as typeof source.campaigns,
     jobs: Array.isArray(source.jobs) ? source.jobs : [],
     people: Array.isArray(source.people) ? source.people : [],
     targets: Array.isArray(source.targets) ? source.targets : [],

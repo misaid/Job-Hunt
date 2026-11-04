@@ -23,9 +23,12 @@ const start = async (actions?: DashboardActions): Promise<DashboardServer> => {
   running.push(s);
   return s;
 };
+// Like the SPA: the token in a header, and the Origin a browser always sends with a POST.
 const post = (s: DashboardServer, p: string, body: unknown, headers: Record<string, string> = {}, token: string | null = TOKEN) =>
-  fetch(`http://127.0.0.1:${s.port}${p}${token ? `?t=${token}` : ''}`, {
-    method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body),
+  fetch(`http://127.0.0.1:${s.port}${p}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', origin: `http://127.0.0.1:${s.port}`, ...(token ? { 'x-dashboard-token': token } : {}), ...headers },
+    body: JSON.stringify(body),
   });
 
 const ROUTES: Array<[string, unknown]> = [
@@ -97,6 +100,9 @@ describe('dashboard with actions', () => {
     const s = await start(stub());
     expect((await post(s, '/api/person/p1/read-and-draft', {}, { origin: 'http://evil.example' })).status).toBe(403);
     expect((await post(s, '/api/person/p1/read-and-draft', {}, { origin: `http://127.0.0.1:${s.port}` })).status).toBe(200);
+    // A write with no Origin at all is a hand-rolled client, not the page: refused too.
+    const noOrigin = await fetch(`http://127.0.0.1:${s.port}/api/person/p1/read-and-draft`, { method: 'POST', headers: { 'x-dashboard-token': TOKEN }, body: '{}' });
+    expect(noOrigin.status).toBe(403);
     expect((await post(s, '/api/person/p1/read-and-draft', {})).status).toBe(200);
   });
 });
@@ -118,17 +124,19 @@ describe('every write route', () => {
     const a = { readAndDraft: async () => ({}) } as never;
     const t = await startDashboardServer({ config: cfg(), token: TOKEN, port: 0, actions: a });
     running.push(t);
-    const r = await fetch(`http://127.0.0.1:${t.port}/api/person/p1/review?t=${TOKEN}`, { method: 'POST', body: '{nope' });
-    expect(r.status).toBe(400);
-    expect((await r.json()).code).toBe('INVALID_INPUT');
+    const bad = await fetch(`http://127.0.0.1:${t.port}/api/person/p1/review`, {
+      method: 'POST', headers: { origin: `http://127.0.0.1:${t.port}`, 'x-dashboard-token': TOKEN }, body: '{nope',
+    });
+    expect(bad.status).toBe(400);
+    expect((await bad.json()).code).toBe('INVALID_INPUT');
     void s;
   });
 });
 
 describe('requireSameOrigin', () => {
   const req = (origin: string | undefined, host = '127.0.0.1:8787') => ({ headers: { origin, host } }) as unknown as http.IncomingMessage;
-  it('is true without Origin or when it matches the Host', () => {
-    expect(requireSameOrigin(req(undefined))).toBe(true);
+  it('needs an Origin, and it must match the Host', () => {
+    expect(requireSameOrigin(req(undefined))).toBe(false);
     expect(requireSameOrigin(req('http://127.0.0.1:8787'))).toBe(true);
     expect(requireSameOrigin(req('http://localhost:8787'))).toBe(false);
     expect(requireSameOrigin(req('null'))).toBe(false);

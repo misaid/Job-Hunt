@@ -126,6 +126,8 @@ export interface CampaignRollup {
   company: string;
   roleTitle: string;
   status: string;
+  /** ISO time the campaign was archived; null while it is live. */
+  archivedAt: string | null;
   companyMediaKey: string;
   targets: number;
   contacted: number;

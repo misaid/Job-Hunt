@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
 import { JobCard } from '@/components/JobCard';
 import { Segmented } from '@/components/Segmented';
@@ -20,6 +20,8 @@ const FIT_TEXT = { mint: 'text-mint-ink', sun: 'text-sun-ink', coral: 'text-cora
 /** Applied jobs as a kanban or a list. Moves are optimistic; a refused write puts the card back and says why. */
 export default function Board({ payload, onOpenJob }: BoardProps) {
   const [jobs, setJobs] = useState<JobPayload[]>(payload.jobs);
+  // A refresh (or a change made in the job drawer) delivers a new payload to this same, still-mounted board.
+  useEffect(() => { setJobs(payload.jobs); }, [payload]);
   const [mode, setMode] = useState<'board' | 'list'>('board');
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const toastId = useRef(0);
@@ -91,7 +93,7 @@ export default function Board({ payload, onOpenJob }: BoardProps) {
         <Segmented label="View" value={mode} onChange={setMode} options={[['board', 'Board'], ['list', 'List']]} />
         <span className="flex-1" />
         <AddApplication onAdd={add} />
-        <span className="text-xs text-ink-muted">{`${open} applications · drag a card to change its stage`}</span>
+        <span className="text-xs text-ink-muted">{`${open} applications · drag a card by its grip to change its stage`}</span>
       </div>
       {mode === 'board'
         ? <Columns jobs={jobs} onOpenJob={onOpenJob} onClear={(id) => { void setStage(id, 'skipped'); }} onAdvance={advance} onDrop={(id, stage) => { void setStage(id, stage); }} onRestore={(id) => { void restore(id); }} />

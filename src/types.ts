@@ -22,6 +22,8 @@ export interface Campaign {
   jobDescription: string;
   appliedAt?: string;
   status: CampaignStatus;
+  /** Set when the campaign is archived: hidden from default lists, history kept. Independent of `status`. */
+  archivedAt?: string;
   createdAt: string;
 }
 
@@ -119,6 +121,16 @@ export interface Approval {
   createdAt: string;
   expiresAt: string;
   usedAt?: string;
+  /**
+   * Written in the same locked update that consumes the approval, before the browser is touched: the
+   * durable record that a send began. An approval with this set and no `settledAt` is a send whose
+   * outcome was never recorded (the process ended mid-send); startup turns it into an unconfirmed write.
+   */
+  sendStartedAt?: string;
+  /** When the outcome was recorded. */
+  settledAt?: string;
+  /** `sent`: delivered; `not_sent`: refused or already done, nothing went out; `unconfirmed`: may or may not have gone out. */
+  settledAs?: 'sent' | 'not_sent' | 'unconfirmed';
   canceledAt?: string;
 }
 

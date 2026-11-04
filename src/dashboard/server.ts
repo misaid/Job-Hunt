@@ -51,12 +51,38 @@ export function resolveDashboardPort(env: NodeJS.ProcessEnv = process.env, fallb
 }
 
 
-/** True unless an `Origin` header is present and differs from this server's own origin. */
+/**
+ * A state-changing request must say where it came from, and it must be here. A browser always sends
+ * `Origin` on a cross-site POST, so a missing one means a hand-rolled client, not a page the owner
+ * has open: refuse it rather than guess. (Reads are exempt; see the caller.)
+ */
 export function requireSameOrigin(req: http.IncomingMessage): boolean {
   const origin = req.headers.origin;
-  if (origin === undefined) return true;
+  if (origin === undefined) return false;
   return origin === `http://${req.headers.host ?? ''}`;
 }
+
+/**
+ * The Host header must name this server: loopback and the port actually listening. A DNS-rebinding page
+ * reaches 127.0.0.1 under its own hostname, so the hostname is the only thing that tells it apart.
+ */
+export function hostAllowed(hostHeader: string | undefined, port: number): boolean {
+  if (hostHeader === undefined) return false;
+  const match = /^(127\.0\.0\.1|localhost):(\d{1,5})$/i.exec(hostHeader.trim());
+  return match !== null && Number(match[2]) === port;
+}
+
+/** Sent on every response, including errors and static files. Nothing here is loaded from another origin. */
+export const SECURITY_HEADERS: Record<string, string> = {
+  'content-security-policy': [
+    "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", "img-src 'self' data:", "font-src 'self' data:",
+    "connect-src 'self'", "object-src 'none'", "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'",
+  ].join('; '),
+  'x-content-type-options': 'nosniff',
+  'referrer-policy': 'no-referrer',
+  'x-frame-options': 'DENY',
+  'cross-origin-resource-policy': 'same-origin',
+};
 
 const VALIDATION_CODES = new Set<string>([
   'INVALID_INPUT', 'UNRESOLVED_PLACEHOLDER', 'FORBIDDEN_CHARACTERS', 'DUPLICATE_MESSAGE', 'QUIET_HOURS', 'RATE_LIMITED', 'WRONG_RECIPIENT',
@@ -97,6 +123,11 @@ function contentTypeFor(file: string): string {
   if (file.endsWith('.png')) return 'image/png';
   if (file.endsWith('.svg')) return 'image/svg+xml';
   return 'application/octet-stream';
+}
+
+function headerToken(value: string | string[] | undefined): string | null {
+  const first = Array.isArray(value) ? value[0] : value;
+  return first !== undefined && first !== '' ? first : null;
 }
 
 function cookieToken(header: string | undefined): string | null {
@@ -152,11 +183,17 @@ export async function startDashboardServer(opts: {
     }
     const text = Buffer.concat(chunks).toString('utf8').trim();
     if (text === '') return {};
+    let parsed: unknown;
     try {
-      return JSON.parse(text);
+      parsed = JSON.parse(text);
     } catch {
       throw new AppError('INVALID_INPUT', 'request body is not valid JSON', 'Send {"rung":"accepted_not_messaged"}, {"rung":"replied_awaiting"}, or {"rung":"drafted_unsent"}.');
     }
+    // Every route reads fields off the body: `null`, a number or an array would be a 500 downstream.
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new AppError('INVALID_INPUT', 'request body must be a JSON object', 'Send a JSON object such as {}.');
+    }
+    return parsed;
   };
 
   const sendFile = (res: http.ServerResponse, file: string, extra: http.OutgoingHttpHeaders = {}): void => {
@@ -186,8 +223,19 @@ export async function startDashboardServer(opts: {
 
   const handle = async (req: http.IncomingMessage, res: http.ServerResponse): Promise<void> => {
     try {
+      for (const [name, value] of Object.entries(SECURITY_HEADERS)) res.setHeader(name, value);
+      const listening = server.address();
+      if (!hostAllowed(req.headers.host, typeof listening === 'object' && listening !== null ? listening.port : port)) {
+        json(res, 403, { error: 'unexpected Host header' });
+        return;
+      }
       const url = new URL(req.url ?? '/', `http://${host}`);
-      const provided = url.searchParams.get('t') ?? cookieToken(req.headers.cookie);
+      const readOnly = req.method === 'GET' || req.method === 'HEAD';
+      // The URL token is how a bookmark first signs in (the page then holds a cookie). It is a secret in a
+      // URL, so it is honoured only for reads; anything that changes state needs the cookie or the header.
+      const provided = (readOnly ? url.searchParams.get('t') : null)
+        ?? headerToken(req.headers['x-dashboard-token'])
+        ?? cookieToken(req.headers.cookie);
 
       if (url.pathname === '/' || url.pathname === '/index.html') {
         const extra = sameToken(provided, opts.token)
@@ -207,7 +255,7 @@ export async function startDashboardServer(opts: {
         return;
       }
 
-      if (req.method !== 'GET' && req.method !== 'HEAD' && url.pathname.startsWith('/api/') && !requireSameOrigin(req)) {
+      if (!readOnly && url.pathname.startsWith('/api/') && !requireSameOrigin(req)) {
         json(res, 403, { error: 'cross-origin request refused' });
         return;
       }
@@ -333,6 +381,17 @@ export async function startDashboardServer(opts: {
         return;
       }
 
+      const campaignWrite = /^\/api\/campaign\/([A-Za-z0-9_-]+)\/(archive|unarchive)$/.exec(url.pathname);
+      if (campaignWrite) {
+        if (req.method !== 'POST') { json(res, 405, { error: 'use POST to archive a campaign' }); return; }
+        const campaignId = campaignWrite[1] as string;
+        if (!store.raw().campaigns.some((campaign) => campaign.id === campaignId)) { json(res, 404, { error: 'no such campaign' }); return; }
+        if (campaignWrite[2] === 'archive') store.archiveCampaign(campaignId);
+        else store.unarchiveCampaign(campaignId);
+        json(res, 200, campaignPayload(store.raw(), campaignId)?.campaign);
+        return;
+      }
+
       const jobWrite = /^\/api\/job\/([A-Za-z0-9_-]+)\/(status|restore|interview)$/.exec(url.pathname);
       if (jobWrite) {
         if (req.method !== 'POST') { json(res, 405, { error: 'use POST to change a job' }); return; }
@@ -399,7 +458,9 @@ export async function startDashboardServer(opts: {
         const key = media[2] as string;
         const record = state.media.find((candidate) => candidate.kind === kind && candidate.key === key);
         if (!record) { json(res, 404, { error: 'no media captured for that key' }); return; }
-        sendFile(res, mediaAbsPath(opts.config.dataDir, record.file), { 'cache-control': 'private, no-cache' });
+        let abs: string;
+        try { abs = mediaAbsPath(opts.config.dataDir, record.file); } catch { json(res, 404, { error: 'no media captured for that key' }); return; }
+        sendFile(res, abs, { 'cache-control': 'private, no-cache' });
         return;
       }
 

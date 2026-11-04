@@ -4,12 +4,23 @@ import Campaigns from '@/views/Campaigns';
 import type { CampaignsPayload } from '../../src/shared/api-contract';
 
 const row = (id: string, company: string, over: Partial<CampaignsPayload['campaigns'][number]> = {}) => ({
-  campaignId: id, company, roleTitle: 'Data Engineer', status: 'active', companyMediaKey: null, targets: 12, contacted: 3,
+  campaignId: id, company, roleTitle: 'Data Engineer', status: 'active', archivedAt: null as string | null, companyMediaKey: null, targets: 12, contacted: 3,
   accepted: 2, replied: 1, topScore: 61, createdAt: '2026-10-15T00:00:00.000Z', ...over,
 });
 const render = (campaigns: CampaignsPayload['campaigns']) => renderToStaticMarkup(<Campaigns payload={{ campaigns }} onOpen={() => {}} />);
 
 describe('Campaigns cards', () => {
+  it('hides archived campaigns until asked, and offers restore on them', () => {
+    const live = row('c1', 'Acme');
+    const old = row('c2', 'Globex', { archivedAt: '2026-10-20T00:00:00.000Z' });
+    const html = render([live, old]);
+    expect(html).toContain('data-campaign-card="c1"');
+    expect(html).not.toContain('data-campaign-card="c2"');
+    expect(html).toContain('Show archived (1)');
+    expect(html).toContain('data-archive-campaign="c1"');
+    expect(render([live])).not.toContain('Show archived');
+  });
+
   it('shows each campaign as a card with its four counts and a progress track', () => {
     const html = render([row('c1', 'Acme')]);
     expect(html).toContain('data-campaign-card="c1"');

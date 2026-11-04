@@ -44,6 +44,17 @@ describe('state migration', () => {
     expect(migrateState(source)).toEqual(source);
   });
 
+  it('normalises an empty archivedAt on campaigns to live and keeps a real one', () => {
+    const campaign = (id: string, archivedAt: unknown) => ({
+      id, company: 'Acme', roleTitle: 'SWE', jobDescription: '', status: 'active', createdAt: clock.toISOString(), archivedAt,
+    });
+    const source = { ...defaultState(), campaigns: [campaign('a', null), campaign('b', ''), campaign('c', clock.toISOString())] } as unknown as StateDoc;
+    const [a, b, c] = migrateState(source).campaigns;
+    expect(a).not.toHaveProperty('archivedAt');
+    expect(b).not.toHaveProperty('archivedAt');
+    expect(c?.archivedAt).toBe(clock.toISOString());
+  });
+
   it('refuses a document from a future schema', () => {
     expect(() => migrateState({ version: 99, campaigns: [] })).toThrow(AppError);
     try { migrateState({ version: 99, campaigns: [] }); } catch (err) {

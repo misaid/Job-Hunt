@@ -14,7 +14,16 @@ export function charCount(text: string): number {
  * replaced before a draft is prepared — this guard is the lock that keeps a
  * raw one from ever reaching the recipient.
  */
+const TOKEN_NAMES = 'first[\\s_-]?name|last[\\s_-]?name|full[\\s_-]?name|name|role|title|job[\\s_-]?title|company|company[\\s_-]?name|position';
+
+/**
+ * The bracket styles below also contain forbidden characters, which are reported first, so on their
+ * own they never reach UNRESOLVED_PLACEHOLDER. The `%token%` and `__token__` styles have no forbidden
+ * character, so a template left in one of those forms is what this rule actually catches.
+ */
 const PLACEHOLDER_PATTERNS: readonly RegExp[] = [
+  new RegExp(`%\\s*(?:${TOKEN_NAMES})\\s*%`, 'gi'),
+  new RegExp(`__\\s*(?:${TOKEN_NAMES})\\s*__`, 'gi'),
   /\{\{\s*[^{}\n]+\s*\}\}/g,
   /\{\s*(?:first[\s_-]?name|last[\s_-]?name|full[\s_-]?name|name|role|title|job[\s_-]?title|company|company[\s_-]?name|position)\s*\}/gi,
   /\[\s*(?:first[\s_-]?name|last[\s_-]?name|full[\s_-]?name|name|role|title|job[\s_-]?title|company|company[\s_-]?name|position)\s*\]/gi,
@@ -59,6 +68,11 @@ const LOOK_ALIKE_BRACKETS = new Set([
   '\u2039', '\u203A', // ‹ › single angle quotation marks
   '\u3010', '\u3011', // 【 】 black lenticular brackets
   '\u276C', '\u276D', '\u276E', '\u276F', // ❬ ❭ ❮ ❯ ornament brackets
+  '\u2774', '\u2775', // ❴ ❵ curly bracket ornaments
+  '\u27E6', '\u27E7', // ⟦ ⟧ mathematical white square brackets
+  '\u27EA', '\u27EB', // ⟪ ⟫ mathematical double angle brackets
+  '\u300A', '\u300B', // 《 》 CJK double angle brackets
+  '\u00AB', '\u00BB', // « » guillemets
 ]);
 
 /**

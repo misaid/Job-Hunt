@@ -7,14 +7,29 @@ import { assertPacing, assertQuietHours, awaitDelay } from '../domain/pacing.js'
 import { assertMessageValid, assertNoteValid } from '../domain/validation.js';
 import { consumeApproval, prepareApproval, releaseMessageClaim } from '../domain/approvals.js';
 import { followUpStatus } from '../domain/followup.js';
-import { actionLogPath, appendActionLog } from './log.js';
-import type { Approval, Person } from '../types.js';
+import { actionLogPath, appendActionLogSafe } from './log.js';
+import type { Approval, Person, TargetStatus } from '../types.js';
 
 /**
  * Some failures prove nothing was sent: the session is verified (and the profile
  * pre-check parsed) before any click. Treating those as "unconfirmed" would wedge
  * the person and hide the real remedy (`npm run login`).
  */
+function pacingOpts(campaignId: string | undefined): { campaignId?: string } {
+  return campaignId ? { campaignId } : {};
+}
+
+const sendChains = new WeakMap<object, Promise<unknown>>();
+
+/** Run `fn` as the only send in flight. Reentrant callers (a dashboard send already inside the mutex) run straight through. */
+function serialized<T>(deps: Deps, label: string, fn: () => Promise<T>): Promise<T> {
+  if (deps.serialize) return deps.serialize(label, fn);
+  const tail = sendChains.get(deps.store) ?? Promise.resolve();
+  const run = tail.then(fn, fn);
+  sendChains.set(deps.store, run.catch(() => undefined));
+  return run;
+}
+
 function isKnownNotSent(err: unknown): boolean {
   if (!(err instanceof AppError)) return false;
   if (err.code === 'SESSION_EXPIRED') return true;
@@ -23,9 +38,53 @@ function isKnownNotSent(err: unknown): boolean {
   // The adapter raised these before any click landed: nothing was sent.
   if (err.code === 'NOTE_UNAVAILABLE' || err.code === 'INVITE_UNAVAILABLE') return true;
   // The message guards fire before the composer is filled or Send is clicked.
+  if (err.code === 'FORBIDDEN_CHARACTERS') return true;
   if (err.code === 'WRONG_PROFILE' || err.code === 'WRONG_RECIPIENT' || err.code === 'STALE_THREAD') return true;
   const step = err.details.step;
   return err.code === 'SELECTOR_FAILED' && typeof step === 'string' && step.endsWith('-precheck');
+}
+
+/**
+ * At prepare time the person must really be a target of the campaign, so a typo
+ * or stale campaign id fails here (nothing sent, nothing consumed) rather than
+ * after the LinkedIn action has already happened.
+ */
+function assertCampaignTarget(deps: Deps, personId: string, campaignId: string | undefined): void {
+  if (campaignId === undefined) return;
+  deps.store.getCampaign(campaignId);
+  if (!deps.store.getTarget(campaignId, personId)) {
+    const person = deps.store.getPerson(personId);
+    throw new AppError(
+      'INVALID_INPUT',
+      `${person.name} is not a target of campaign ${campaignId}`,
+      'Run search_people for this campaign first, or omit campaignId. Nothing was prepared.',
+      { personId, campaignId },
+    );
+  }
+}
+
+/**
+ * Post-send bookkeeping on the campaign target. The LinkedIn action has already
+ * happened and its interaction is recorded, so a missing target (a campaign
+ * that changed since the approval was prepared) is a warning, never a failure.
+ */
+function settleTarget(
+  deps: Deps,
+  campaignId: string | undefined,
+  personId: string,
+  status: TargetStatus,
+  variant?: string,
+): string[] {
+  if (campaignId === undefined) return [];
+  try {
+    deps.store.updateTargetStatus(campaignId, personId, status, variant);
+    return [];
+  } catch (err) {
+    if (err instanceof AppError && err.code === 'NOT_FOUND') {
+      return [`The action was recorded, but the person is not a target of campaign ${campaignId}, so no target status was updated.`];
+    }
+    throw err;
+  }
 }
 
 /**
@@ -46,7 +105,6 @@ function recordUnconfirmedWrite(
   },
 ): void {
   const { person, approval, campaignId } = args;
-  if (campaignId) deps.store.updateTargetStatus(campaignId, person.id, 'unknown');
   deps.store.appendInteraction({
     type: args.interaction,
     personId: person.id,
@@ -56,7 +114,9 @@ function recordUnconfirmedWrite(
     ...(args.text ? { text: args.text } : {}),
     ...(campaignId ? { campaignId } : {}),
   });
-  appendActionLog(actionLogPath(deps.config), {
+  deps.store.settleApproval(approval.id, 'unconfirmed');
+  const warnings = settleTarget(deps, campaignId, person.id, 'unknown');
+  appendActionLogSafe(actionLogPath(deps.config), {
     at: deps.now().toISOString(),
     tool: args.tool,
     outcome: 'error',
@@ -64,12 +124,13 @@ function recordUnconfirmedWrite(
     personId: person.id,
     approvalId: approval.id,
     ...(campaignId ? { campaignId } : {}),
-    detail: 'the adapter threw after the approval was consumed',
+    detail: ['the adapter threw after the approval was consumed', ...warnings].join('; '),
   });
 }
 
 export async function prepareConnectionRequest(deps: Deps, input: { personId: string; campaignId?: string; note?: string }) {
   const person = deps.store.getPerson(input.personId);
+  assertCampaignTarget(deps, person.id, input.campaignId);
   if (person.relationship === 'connected' || deps.store.inviteStateFor(person.id) === 'accepted') {
     throw new AppError('ALREADY_CONNECTED', 'this person is already connected as a 1st-degree connection', 'Send a message instead of a connection request.');
   }
@@ -79,7 +140,7 @@ export async function prepareConnectionRequest(deps: Deps, input: { personId: st
   const settings = deps.store.getSettings();
   assertNoteValid(input.note, settings);
   assertQuietHours(settings, deps.now());
-  assertPacing('invite', deps.store, settings, deps.now());
+  assertPacing('invite', deps.store, settings, deps.now(), pacingOpts(input.campaignId));
   const preview = `Connect with ${person.name}${input.note ? `\n\nNote: ${input.note}` : ''}`;
   const approval = prepareApproval(deps.store, {
     kind: 'invite',
@@ -101,6 +162,10 @@ export async function prepareConnectionRequest(deps: Deps, input: { personId: st
 }
 
 export async function sendConnectionRequest(deps: Deps, input: { approvalId: string }) {
+  return serialized(deps, 'sendConnectionRequest', () => sendConnectionRequestSerialized(deps, input));
+}
+
+async function sendConnectionRequestSerialized(deps: Deps, input: { approvalId: string }) {
   const approval = deps.store.getApproval(input.approvalId);
   if (approval.canceledAt) {
     throw new AppError('APPROVAL_CANCELED', `Approval ${approval.id} was canceled at ${approval.canceledAt}.`, 'Nothing was sent. Prepare a new approval if you change your mind.', { approvalId: approval.id });
@@ -112,45 +177,64 @@ export async function sendConnectionRequest(deps: Deps, input: { approvalId: str
   const person = deps.store.getPerson(approval.payload.personId);
   if (person.relationship === 'connected') throw new AppError('ALREADY_CONNECTED', 'this person is already connected', 'No request was sent.');
   if (person.relationship === 'pending') throw new AppError('ALREADY_PENDING', 'a request is already pending', 'No request was sent.');
+  const campaignOpts = pacingOpts(approval.payload.campaignId);
+  // The same note rules as at prepare time: an approval can be older than a settings change.
+  assertNoteValid(approval.payload.note, deps.store.getSettings());
   assertQuietHours(deps.store.getSettings(), deps.now());
-  assertPacing('invite', deps.store, deps.store.getSettings(), deps.now());
+  assertPacing('invite', deps.store, deps.store.getSettings(), deps.now(), campaignOpts);
   await awaitDelay(deps.store.getSettings(), deps.sleep, deps.random);
+  // Time passed during the delay; the caps and quiet hours are checked again right before consuming.
+  assertQuietHours(deps.store.getSettings(), deps.now());
+  assertPacing('invite', deps.store, deps.store.getSettings(), deps.now(), campaignOpts);
   consumeApproval(deps.store, input.approvalId, deps.now());
   let outcome;
   try {
     outcome = await deps.browser.sendInvite(approval.payload.profileSlug, approval.payload.note);
   } catch (err) {
-    if (isKnownNotSent(err)) throw err;
+    if (isKnownNotSent(err)) { deps.store.settleApproval(approval.id, 'not_sent'); throw err; }
     recordUnconfirmedWrite(deps, { tool: 'send_connection_request', interaction: 'invite_sent', person, approval, err, ...(approval.payload.campaignId ? { campaignId: approval.payload.campaignId } : {}) });
     throw new AppError('AMBIGUOUS_WRITE', 'the connection request could not be confirmed', 'Check LinkedIn manually, then run check_accepted_connections. Do not retry this approval.', { personId: person.id, cause: err instanceof AppError ? err.code : 'unknown' });
   }
   if (outcome.status === 'ambiguous') {
-    if (approval.payload.campaignId) deps.store.updateTargetStatus(approval.payload.campaignId, person.id, 'unknown');
-    deps.store.appendInteraction({ type: 'invite_sent', personId: person.id, approvalId: approval.id, outcome: 'error', error: 'ambiguous' });
-    appendActionLog(actionLogPath(deps.config), {
+    deps.store.appendInteraction({
+      type: 'invite_sent', personId: person.id, approvalId: approval.id, outcome: 'error', error: 'ambiguous',
+      ...(approval.payload.campaignId ? { campaignId: approval.payload.campaignId } : {}),
+    });
+    deps.store.settleApproval(approval.id, 'unconfirmed');
+    const warnings = settleTarget(deps, approval.payload.campaignId, person.id, 'unknown');
+    appendActionLogSafe(actionLogPath(deps.config), {
       at: deps.now().toISOString(), tool: 'send_connection_request', outcome: 'error', code: 'AMBIGUOUS_WRITE',
       personId: person.id, approvalId: approval.id,
-      ...(approval.payload.campaignId ? { campaignId: approval.payload.campaignId } : {}), detail: 'ambiguous',
+      ...(approval.payload.campaignId ? { campaignId: approval.payload.campaignId } : {}), detail: ['ambiguous', ...warnings].join('; '),
     });
     throw new AppError('AMBIGUOUS_WRITE', 'the connection request may or may not have been sent', 'Check LinkedIn manually, then run check_accepted_connections. Do not retry this approval.', { personId: person.id });
   }
+  const warnings: string[] = [];
+  // Nothing new went out for these two: the request was already pending or already accepted.
+  if (outcome.status !== 'sent') deps.store.settleApproval(approval.id, 'not_sent');
   if (outcome.status === 'already_connected') deps.store.setPersonRelationship(person.id, 'connected', 1);
-  if (outcome.status === 'already_pending') deps.store.setPersonRelationship(person.id, 'pending');
-  if (outcome.status === 'sent') {
-    deps.store.appendInteraction({ type: 'invite_sent', personId: person.id, approvalId: approval.id, ...(approval.payload.note ? { text: approval.payload.note } : {}), ...(approval.payload.campaignId ? { campaignId: approval.payload.campaignId } : {}) });
+  if (outcome.status === 'already_pending') {
     deps.store.setPersonRelationship(person.id, 'pending');
-    if (approval.payload.campaignId) deps.store.updateTargetStatus(approval.payload.campaignId, person.id, 'requested');
+    warnings.push(...settleTarget(deps, approval.payload.campaignId, person.id, 'requested'));
   }
-  appendActionLog(actionLogPath(deps.config), {
+  if (outcome.status === 'sent') {
+    // The interaction first: it is the record that the invite went out.
+    deps.store.appendInteraction({ type: 'invite_sent', personId: person.id, approvalId: approval.id, ...(approval.payload.note ? { text: approval.payload.note } : {}), ...(approval.payload.campaignId ? { campaignId: approval.payload.campaignId } : {}) });
+    deps.store.settleApproval(approval.id, 'sent');
+    deps.store.setPersonRelationship(person.id, 'pending');
+    warnings.push(...settleTarget(deps, approval.payload.campaignId, person.id, 'requested'));
+  }
+  appendActionLogSafe(actionLogPath(deps.config), {
     at: deps.now().toISOString(), tool: 'send_connection_request', outcome: 'ok',
     personId: person.id, approvalId: approval.id,
-    ...(approval.payload.campaignId ? { campaignId: approval.payload.campaignId } : {}), detail: outcome.status,
+    ...(approval.payload.campaignId ? { campaignId: approval.payload.campaignId } : {}), detail: [outcome.status, ...warnings].join('; '),
   });
-  return { status: outcome.status, person: deps.store.getPerson(person.id) };
+  return { status: outcome.status, person: deps.store.getPerson(person.id), ...(warnings.length > 0 ? { warnings } : {}) };
 }
 
 export async function prepareMessage(deps: Deps, input: { personId: string; campaignId?: string; text: string; variantId?: string; stage?: 'follow_up' }) {
   const person = deps.store.getPerson(input.personId);
+  assertCampaignTarget(deps, person.id, input.campaignId);
   if (person.relationship !== 'connected' && deps.store.inviteStateFor(person.id) !== 'accepted') {
     throw new AppError('NOT_CONNECTED', 'this person is not connected as a 1st-degree connection', 'Send a connection request first, then wait for acceptance.');
   }
@@ -162,7 +246,7 @@ export async function prepareMessage(deps: Deps, input: { personId: string; camp
     priorMessages: deps.store.messagesTo(person.id).map((interaction) => interaction.text ?? ''),
   });
   assertQuietHours(settings, deps.now());
-  assertPacing('message', deps.store, settings, deps.now());
+  assertPacing('message', deps.store, settings, deps.now(), pacingOpts(input.campaignId));
   const variant = input.variantId
     ? deps.store.listVariants().find((candidate) => candidate.id === input.variantId)
     : undefined;
@@ -197,6 +281,10 @@ export async function prepareMessage(deps: Deps, input: { personId: string; camp
  * slug are sent, before anything else happens; it throws to refuse. The AI client never passes it.
  */
 export async function sendMessage(deps: Deps, input: { approvalId: string }, guard: { verify?: (approval: Approval) => void } = {}) {
+  return serialized(deps, 'sendMessage', () => sendMessageSerialized(deps, input, guard));
+}
+
+async function sendMessageSerialized(deps: Deps, input: { approvalId: string }, guard: { verify?: (approval: Approval) => void }) {
   const approval = deps.store.getApproval(input.approvalId);
   guard.verify?.(approval);
   if (approval.canceledAt) {
@@ -218,9 +306,13 @@ export async function sendMessage(deps: Deps, input: { approvalId: string }, gua
     settings: deps.store.getSettings(),
     priorMessages: deps.store.messagesTo(person.id).map((interaction) => interaction.text ?? ''),
   });
+  const campaignOpts = pacingOpts(approval.payload.campaignId);
   assertQuietHours(deps.store.getSettings(), deps.now());
-  assertPacing('message', deps.store, deps.store.getSettings(), deps.now());
+  assertPacing('message', deps.store, deps.store.getSettings(), deps.now(), campaignOpts);
   await awaitDelay(deps.store.getSettings(), deps.sleep, deps.random);
+  // Time passed during the delay; the caps and quiet hours are checked again right before consuming.
+  assertQuietHours(deps.store.getSettings(), deps.now());
+  assertPacing('message', deps.store, deps.store.getSettings(), deps.now(), campaignOpts);
   consumeApproval(deps.store, input.approvalId, deps.now());
   // The text stays claimed until its outcome is recorded as a message_sent (or it is known not
   // sent), so a second approval with the same text cannot slip through meanwhile. If recording
@@ -233,19 +325,23 @@ export async function sendMessage(deps: Deps, input: { approvalId: string }, gua
     try {
       outcome = await deps.browser.sendMessage(approval.payload.profileSlug, approval.payload.text, person.name);
     } catch (err) {
-      if (isKnownNotSent(err)) { settled = true; throw err; }
+      if (isKnownNotSent(err)) { deps.store.settleApproval(approval.id, 'not_sent'); settled = true; throw err; }
       recordUnconfirmedWrite(deps, { tool: 'send_message', interaction: 'message_sent', person, approval, err, text: approval.payload.text, ...(approval.payload.campaignId ? { campaignId: approval.payload.campaignId } : {}) });
       settled = true;
       throw new AppError('AMBIGUOUS_WRITE', 'the message could not be confirmed', 'Check the LinkedIn thread manually, then run check_accepted_connections. Do not retry this approval.', { personId: person.id, cause: err instanceof AppError ? err.code : 'unknown' });
     }
     if (outcome.status === 'ambiguous') {
-      if (approval.payload.campaignId) deps.store.updateTargetStatus(approval.payload.campaignId, person.id, 'unknown');
-      deps.store.appendInteraction({ type: 'message_sent', personId: person.id, approvalId: approval.id, text: approval.payload.text, outcome: 'error', error: 'ambiguous' });
+      deps.store.appendInteraction({
+        type: 'message_sent', personId: person.id, approvalId: approval.id, text: approval.payload.text, outcome: 'error', error: 'ambiguous',
+        ...(approval.payload.campaignId ? { campaignId: approval.payload.campaignId } : {}),
+      });
       settled = true;
-      appendActionLog(actionLogPath(deps.config), {
+      deps.store.settleApproval(approval.id, 'unconfirmed');
+      const warnings = settleTarget(deps, approval.payload.campaignId, person.id, 'unknown');
+      appendActionLogSafe(actionLogPath(deps.config), {
         at: deps.now().toISOString(), tool: 'send_message', outcome: 'error', code: 'AMBIGUOUS_WRITE',
         personId: person.id, approvalId: approval.id,
-        ...(approval.payload.campaignId ? { campaignId: approval.payload.campaignId } : {}), detail: 'ambiguous',
+        ...(approval.payload.campaignId ? { campaignId: approval.payload.campaignId } : {}), detail: ['ambiguous', ...warnings].join('; '),
       });
       throw new AppError('AMBIGUOUS_WRITE', 'the message may or may not have been sent', 'Check the LinkedIn thread manually, then run check_accepted_connections. Do not retry this approval.', { personId: person.id });
     }
@@ -256,13 +352,14 @@ export async function sendMessage(deps: Deps, input: { approvalId: string }, gua
       ...(approval.payload.stage ? { stage: approval.payload.stage } : {}),
     });
     settled = true;
-    if (approval.payload.campaignId) deps.store.updateTargetStatus(approval.payload.campaignId, person.id, 'messaged', prepared?.variant);
-    appendActionLog(actionLogPath(deps.config), {
+    deps.store.settleApproval(approval.id, 'sent');
+    const warnings = settleTarget(deps, approval.payload.campaignId, person.id, 'messaged', prepared?.variant);
+    appendActionLogSafe(actionLogPath(deps.config), {
       at: deps.now().toISOString(), tool: 'send_message', outcome: 'ok',
       personId: person.id, approvalId: approval.id,
-      ...(approval.payload.campaignId ? { campaignId: approval.payload.campaignId } : {}), detail: outcome.status,
+      ...(approval.payload.campaignId ? { campaignId: approval.payload.campaignId } : {}), detail: [outcome.status, ...warnings].join('; '),
     });
-    return { status: outcome.status, person: deps.store.getPerson(person.id) };
+    return { status: outcome.status, person: deps.store.getPerson(person.id), ...(warnings.length > 0 ? { warnings } : {}) };
   } finally {
     if (settled) releaseMessageClaim(approval.id);
   }
