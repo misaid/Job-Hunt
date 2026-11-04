@@ -67,8 +67,10 @@ export function createDashboardActions(
     }
     const check = checkDraft(personId, text);
     const cancelable = [...(owned.get(personId) ?? [])];
-    const campaignId = campaignOf.get(personId)
+    const guessed = campaignOf.get(personId)
       ?? deps.store.listInteractions({ personId }).filter((i) => i.campaignId).at(-1)?.campaignId;
+    // A remembered campaign may no longer include this person; prepareMessage refuses that, so only pass a live one.
+    const campaignId = guessed !== undefined && deps.store.getTarget(guessed, personId) ? guessed : undefined;
     const prepared = await prepareMessage(deps, { personId, ...(campaignId ? { campaignId } : {}), text });
     // A send may have started while prepareMessage ran: back off, and withdraw the approval just made.
     if ([...sending.values()].includes(personId)) {

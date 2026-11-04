@@ -8,7 +8,7 @@ import { assertMessageValid, assertNoteValid } from '../domain/validation.js';
 import { consumeApproval, prepareApproval, releaseMessageClaim } from '../domain/approvals.js';
 import { followUpStatus } from '../domain/followup.js';
 import { actionLogPath, appendActionLog } from './log.js';
-import type { Approval, Person } from '../types.js';
+import type { Approval, Person, TargetStatus } from '../types.js';
 
 /**
  * Some failures prove nothing was sent: the session is verified (and the profile
@@ -29,6 +29,49 @@ function isKnownNotSent(err: unknown): boolean {
 }
 
 /**
+ * At prepare time the person must really be a target of the campaign, so a typo
+ * or stale campaign id fails here (nothing sent, nothing consumed) rather than
+ * after the LinkedIn action has already happened.
+ */
+function assertCampaignTarget(deps: Deps, personId: string, campaignId: string | undefined): void {
+  if (campaignId === undefined) return;
+  deps.store.getCampaign(campaignId);
+  if (!deps.store.getTarget(campaignId, personId)) {
+    const person = deps.store.getPerson(personId);
+    throw new AppError(
+      'INVALID_INPUT',
+      `${person.name} is not a target of campaign ${campaignId}`,
+      'Run search_people for this campaign first, or omit campaignId. Nothing was prepared.',
+      { personId, campaignId },
+    );
+  }
+}
+
+/**
+ * Post-send bookkeeping on the campaign target. The LinkedIn action has already
+ * happened and its interaction is recorded, so a missing target (a campaign
+ * that changed since the approval was prepared) is a warning, never a failure.
+ */
+function settleTarget(
+  deps: Deps,
+  campaignId: string | undefined,
+  personId: string,
+  status: TargetStatus,
+  variant?: string,
+): string[] {
+  if (campaignId === undefined) return [];
+  try {
+    deps.store.updateTargetStatus(campaignId, personId, status, variant);
+    return [];
+  } catch (err) {
+    if (err instanceof AppError && err.code === 'NOT_FOUND') {
+      return [`The action was recorded, but the person is not a target of campaign ${campaignId}, so no target status was updated.`];
+    }
+    throw err;
+  }
+}
+
+/**
  * A browser exception raised after the approval was consumed leaves the outcome
  * genuinely unknown: the click may or may not have landed. Record it so the user
  * can see what happened, and never retry automatically.
@@ -46,7 +89,6 @@ function recordUnconfirmedWrite(
   },
 ): void {
   const { person, approval, campaignId } = args;
-  if (campaignId) deps.store.updateTargetStatus(campaignId, person.id, 'unknown');
   deps.store.appendInteraction({
     type: args.interaction,
     personId: person.id,
@@ -56,6 +98,7 @@ function recordUnconfirmedWrite(
     ...(args.text ? { text: args.text } : {}),
     ...(campaignId ? { campaignId } : {}),
   });
+  const warnings = settleTarget(deps, campaignId, person.id, 'unknown');
   appendActionLog(actionLogPath(deps.config), {
     at: deps.now().toISOString(),
     tool: args.tool,
@@ -64,12 +107,13 @@ function recordUnconfirmedWrite(
     personId: person.id,
     approvalId: approval.id,
     ...(campaignId ? { campaignId } : {}),
-    detail: 'the adapter threw after the approval was consumed',
+    detail: ['the adapter threw after the approval was consumed', ...warnings].join('; '),
   });
 }
 
 export async function prepareConnectionRequest(deps: Deps, input: { personId: string; campaignId?: string; note?: string }) {
   const person = deps.store.getPerson(input.personId);
+  assertCampaignTarget(deps, person.id, input.campaignId);
   if (person.relationship === 'connected' || deps.store.inviteStateFor(person.id) === 'accepted') {
     throw new AppError('ALREADY_CONNECTED', 'this person is already connected as a 1st-degree connection', 'Send a message instead of a connection request.');
   }
@@ -125,32 +169,41 @@ export async function sendConnectionRequest(deps: Deps, input: { approvalId: str
     throw new AppError('AMBIGUOUS_WRITE', 'the connection request could not be confirmed', 'Check LinkedIn manually, then run check_accepted_connections. Do not retry this approval.', { personId: person.id, cause: err instanceof AppError ? err.code : 'unknown' });
   }
   if (outcome.status === 'ambiguous') {
-    if (approval.payload.campaignId) deps.store.updateTargetStatus(approval.payload.campaignId, person.id, 'unknown');
-    deps.store.appendInteraction({ type: 'invite_sent', personId: person.id, approvalId: approval.id, outcome: 'error', error: 'ambiguous' });
+    deps.store.appendInteraction({
+      type: 'invite_sent', personId: person.id, approvalId: approval.id, outcome: 'error', error: 'ambiguous',
+      ...(approval.payload.campaignId ? { campaignId: approval.payload.campaignId } : {}),
+    });
+    const warnings = settleTarget(deps, approval.payload.campaignId, person.id, 'unknown');
     appendActionLog(actionLogPath(deps.config), {
       at: deps.now().toISOString(), tool: 'send_connection_request', outcome: 'error', code: 'AMBIGUOUS_WRITE',
       personId: person.id, approvalId: approval.id,
-      ...(approval.payload.campaignId ? { campaignId: approval.payload.campaignId } : {}), detail: 'ambiguous',
+      ...(approval.payload.campaignId ? { campaignId: approval.payload.campaignId } : {}), detail: ['ambiguous', ...warnings].join('; '),
     });
     throw new AppError('AMBIGUOUS_WRITE', 'the connection request may or may not have been sent', 'Check LinkedIn manually, then run check_accepted_connections. Do not retry this approval.', { personId: person.id });
   }
+  const warnings: string[] = [];
   if (outcome.status === 'already_connected') deps.store.setPersonRelationship(person.id, 'connected', 1);
-  if (outcome.status === 'already_pending') deps.store.setPersonRelationship(person.id, 'pending');
+  if (outcome.status === 'already_pending') {
+    deps.store.setPersonRelationship(person.id, 'pending');
+    warnings.push(...settleTarget(deps, approval.payload.campaignId, person.id, 'requested'));
+  }
   if (outcome.status === 'sent') {
+    // The interaction first: it is the record that the invite went out.
     deps.store.appendInteraction({ type: 'invite_sent', personId: person.id, approvalId: approval.id, ...(approval.payload.note ? { text: approval.payload.note } : {}), ...(approval.payload.campaignId ? { campaignId: approval.payload.campaignId } : {}) });
     deps.store.setPersonRelationship(person.id, 'pending');
-    if (approval.payload.campaignId) deps.store.updateTargetStatus(approval.payload.campaignId, person.id, 'requested');
+    warnings.push(...settleTarget(deps, approval.payload.campaignId, person.id, 'requested'));
   }
   appendActionLog(actionLogPath(deps.config), {
     at: deps.now().toISOString(), tool: 'send_connection_request', outcome: 'ok',
     personId: person.id, approvalId: approval.id,
-    ...(approval.payload.campaignId ? { campaignId: approval.payload.campaignId } : {}), detail: outcome.status,
+    ...(approval.payload.campaignId ? { campaignId: approval.payload.campaignId } : {}), detail: [outcome.status, ...warnings].join('; '),
   });
-  return { status: outcome.status, person: deps.store.getPerson(person.id) };
+  return { status: outcome.status, person: deps.store.getPerson(person.id), ...(warnings.length > 0 ? { warnings } : {}) };
 }
 
 export async function prepareMessage(deps: Deps, input: { personId: string; campaignId?: string; text: string; variantId?: string; stage?: 'follow_up' }) {
   const person = deps.store.getPerson(input.personId);
+  assertCampaignTarget(deps, person.id, input.campaignId);
   if (person.relationship !== 'connected' && deps.store.inviteStateFor(person.id) !== 'accepted') {
     throw new AppError('NOT_CONNECTED', 'this person is not connected as a 1st-degree connection', 'Send a connection request first, then wait for acceptance.');
   }
@@ -239,13 +292,16 @@ export async function sendMessage(deps: Deps, input: { approvalId: string }, gua
       throw new AppError('AMBIGUOUS_WRITE', 'the message could not be confirmed', 'Check the LinkedIn thread manually, then run check_accepted_connections. Do not retry this approval.', { personId: person.id, cause: err instanceof AppError ? err.code : 'unknown' });
     }
     if (outcome.status === 'ambiguous') {
-      if (approval.payload.campaignId) deps.store.updateTargetStatus(approval.payload.campaignId, person.id, 'unknown');
-      deps.store.appendInteraction({ type: 'message_sent', personId: person.id, approvalId: approval.id, text: approval.payload.text, outcome: 'error', error: 'ambiguous' });
+      deps.store.appendInteraction({
+        type: 'message_sent', personId: person.id, approvalId: approval.id, text: approval.payload.text, outcome: 'error', error: 'ambiguous',
+        ...(approval.payload.campaignId ? { campaignId: approval.payload.campaignId } : {}),
+      });
       settled = true;
+      const warnings = settleTarget(deps, approval.payload.campaignId, person.id, 'unknown');
       appendActionLog(actionLogPath(deps.config), {
         at: deps.now().toISOString(), tool: 'send_message', outcome: 'error', code: 'AMBIGUOUS_WRITE',
         personId: person.id, approvalId: approval.id,
-        ...(approval.payload.campaignId ? { campaignId: approval.payload.campaignId } : {}), detail: 'ambiguous',
+        ...(approval.payload.campaignId ? { campaignId: approval.payload.campaignId } : {}), detail: ['ambiguous', ...warnings].join('; '),
       });
       throw new AppError('AMBIGUOUS_WRITE', 'the message may or may not have been sent', 'Check the LinkedIn thread manually, then run check_accepted_connections. Do not retry this approval.', { personId: person.id });
     }
@@ -256,13 +312,13 @@ export async function sendMessage(deps: Deps, input: { approvalId: string }, gua
       ...(approval.payload.stage ? { stage: approval.payload.stage } : {}),
     });
     settled = true;
-    if (approval.payload.campaignId) deps.store.updateTargetStatus(approval.payload.campaignId, person.id, 'messaged', prepared?.variant);
+    const warnings = settleTarget(deps, approval.payload.campaignId, person.id, 'messaged', prepared?.variant);
     appendActionLog(actionLogPath(deps.config), {
       at: deps.now().toISOString(), tool: 'send_message', outcome: 'ok',
       personId: person.id, approvalId: approval.id,
-      ...(approval.payload.campaignId ? { campaignId: approval.payload.campaignId } : {}), detail: outcome.status,
+      ...(approval.payload.campaignId ? { campaignId: approval.payload.campaignId } : {}), detail: [outcome.status, ...warnings].join('; '),
     });
-    return { status: outcome.status, person: deps.store.getPerson(person.id) };
+    return { status: outcome.status, person: deps.store.getPerson(person.id), ...(warnings.length > 0 ? { warnings } : {}) };
   } finally {
     if (settled) releaseMessageClaim(approval.id);
   }
