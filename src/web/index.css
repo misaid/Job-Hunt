@@ -2,6 +2,18 @@
 @import "./tokens.css";
 
 /*
+ * The theme toggle sets data-theme on <html>, so `dark:` utilities must follow it.
+ * Tailwind's default variant tracks only the OS, which left manual Light/Dark half-applied.
+ * With "system" (no attribute) the OS preference still applies via the media query below.
+ */
+@custom-variant dark {
+  &:where([data-theme="dark"], [data-theme="dark"] *) { @slot; }
+  @media (prefers-color-scheme: dark) {
+    &:where(:root:not([data-theme="light"]), :root:not([data-theme="light"]) *) { @slot; }
+  }
+}
+
+/*
  * The palette lives in its own variables so the utilities can point at them.
  * `@theme inline` resolves a utility to the value it names, so the theme has
  * to name a variable (`var(--lmcp-card)`) rather than a colour: that way the

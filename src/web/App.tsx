@@ -53,7 +53,7 @@ export default function App() {
   }, [jobId]);
 
   const takeOver = useTakeOverRequest();
-  const summary = useEndpoint<SummaryPayload>(`/api/summary?r=${refresh}.${summaryTick}`);
+  const summary = useEndpoint<SummaryPayload>('/api/summary', `${refresh}.${summaryTick}`);
   const needCount = summary.data === null ? 0 : waitingReplyCount(summary.data.rungs);
 
   const changeTab = (next: Tab): void => {
@@ -107,8 +107,8 @@ export default function App() {
           </AsyncPanel>
         ) : null}
         {tab === 'outreach' ? (
-          <AsyncPanel<SummaryPayload> key={`outreach-${refresh}`} path="/api/summary" onLoaded={(payload) => setGenerated(payload.generatedAt)}>
-            {(payload) => <Outreach payload={payload} onOpenPerson={openPerson} />}
+          <AsyncPanel<SummaryPayload> path="/api/summary" reloadKey={`${refresh}.${summaryTick}`} onLoaded={(payload) => setGenerated(payload.generatedAt)}>
+            {(payload) => <Outreach payload={payload} onOpenPerson={openPerson} onSent={() => setSummaryTick((value) => value + 1)} />}
           </AsyncPanel>
         ) : null}
         {tab === 'campaigns' ? (
@@ -179,21 +179,24 @@ export default function App() {
 /** Fetches one endpoint and hands the payload to its view, or says why it could not. */
 export function AsyncPanel<T>({
   path,
+  reloadKey,
   children,
   onLoaded,
 }: {
   path: string;
+  /** Changing it refetches the same path and keeps the current payload on screen meanwhile. */
+  reloadKey?: number | string;
   children: (data: T) => ReactNode;
   onLoaded?: (data: T) => void;
 }) {
-  const { data, error, loading } = useEndpoint<T>(path);
+  const { data, error, loading } = useEndpoint<T>(path, reloadKey);
   useEffect(() => {
     if (data !== null && onLoaded !== undefined) onLoaded(data);
   }, [data, onLoaded]);
+  if (data !== null) return <>{children(data)}</>;
   if (loading) return <p className="empty text-sm text-muted-foreground">Loading…</p>;
   if (error !== null) return <p className="empty text-sm text-destructive">{error}</p>;
-  if (data === null) return <p className="empty text-sm text-muted-foreground">Nothing to show.</p>;
-  return <>{children(data)}</>;
+  return <p className="empty text-sm text-muted-foreground">Nothing to show.</p>;
 }
 
 interface JobPanelHostProps {
@@ -208,7 +211,7 @@ interface JobPanelHostProps {
 
 /** Loads one job's detail and shows the drawer; stays out of the way until the payload is here. */
 function JobPanelHost({ jobId, refresh, onClose, onOpenCampaign, onOpenOutreach, onChanged }: JobPanelHostProps) {
-  const { data, error } = useEndpoint<JobDetailPayload>(`/api/job/${encodeURIComponent(jobId)}?r=${refresh}`);
+  const { data, error } = useEndpoint<JobDetailPayload>(`/api/job/${encodeURIComponent(jobId)}`, refresh);
   const [writeError, setWriteError] = useState<string | null>(null);
   if (data === null) return error === null ? null : <p className="fixed bottom-4 right-4 z-50 rounded-xl bg-coral-soft px-3 py-2 text-sm text-coral-ink">{error}</p>;
   const write = async (route: string, body: unknown): Promise<void> => {
