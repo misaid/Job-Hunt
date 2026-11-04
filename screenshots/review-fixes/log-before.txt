@@ -1,0 +1,23 @@
+ok   board desktop
+ok   outreach queue desktop
+ok   settings desktop
+ok   settings errors and cleared field desktop
+ok   board mobile
+ok   outreach queue mobile
+ok   settings mobile
+ok   settings errors and cleared field mobile
+focus after opening dialog: body "J*b HuntApplied8 / 5Invites1 / 15Message" inside dialog: false
+focus after 6 Tabs: body "J*b HuntApplied8 / 5Invites1 / 15Message" inside dialog: false
+dialog open after Escape: true
+dialog open after backdrop click: true
+ok   review dialog focus, send, refetch (desktop)
+ok   mobile review + after send
+ok   skip everyone
+ok   theme toggle, both themes
+ok   insights heatmap in both themes
+ok   archive toast
+ok   loading, error, empty states
+"Loading…" visible right after archiving from the drawer: false
+ok   board job drawer archive does not blank the board
+ok   hand-over banner desktop
+ok   hand-over banner mobile
