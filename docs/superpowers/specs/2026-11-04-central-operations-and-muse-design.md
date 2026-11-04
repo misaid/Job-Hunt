@@ -34,7 +34,8 @@ local `stdio`, and the dashboard is deliberately loopback-only.
 ## Non-goals and anti-goals
 
 - No public relay, VPS browser runner, or public exposure of the MCP service.
-- No attempt to conceal traffic, defeat platform controls, or evade detection.
+- Tailscale grants private access to the workstation service; it does not proxy
+  or route the workstation's LinkedIn browser traffic.
 - No automatic sends, connection requests, applications, or changes to a
   person's LinkedIn account state.
 - No direct database-file sharing between devices.
