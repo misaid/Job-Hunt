@@ -243,7 +243,21 @@ export class Store {
     });
   }
 
+  /**
+   * `appliedAt` is shown as the date you applied, so text that is not a date must not be stored as one.
+   * Normalised to an ISO timestamp.
+   */
+  private normalizeAppliedAt(value: string | undefined): string | undefined {
+    if (value === undefined || value.trim() === '') return undefined;
+    const ms = Date.parse(value);
+    if (Number.isNaN(ms)) {
+      throw new AppError('INVALID_INPUT', `appliedAt "${value}" is not a date`, 'Pass an ISO date such as 2026-10-19 or 2026-10-19T14:00:00-06:00.');
+    }
+    return new Date(ms).toISOString();
+  }
+
   createCampaign(input: CreateCampaignInput): Campaign {
+    const appliedAt = this.normalizeAppliedAt(input.appliedAt);
     const company = input.company?.trim();
     const roleTitle = input.roleTitle?.trim();
     if (!company) throw new AppError('INVALID_INPUT', 'company is required', 'Pass the company name.');
@@ -257,11 +271,11 @@ export class Store {
       createdAt: this.clock().toISOString(),
       ...(input.companyUrl ? { companyUrl: input.companyUrl } : {}),
       ...(input.jobUrl ? { jobUrl: input.jobUrl } : {}),
-      ...(input.appliedAt ? { appliedAt: input.appliedAt } : {}),
+      ...(appliedAt ? { appliedAt } : {}),
     };
     return this.update((doc) => {
       doc.campaigns.push(campaign);
-      if (input.appliedAt) {
+      if (appliedAt) {
         const existingJob = doc.jobs.find((j) => j.campaignId === campaign.id);
         if (!existingJob) {
           const at = this.clock().toISOString();
@@ -555,7 +569,10 @@ export class Store {
     if (existingCampaign) return existingCampaign;
     const company = input?.company ?? job.company ?? 'Unknown';
     const roleTitle = input?.roleTitle ?? job.title ?? 'Unknown';
-    const appliedAt = input?.appliedAt ?? job.postedAt ?? null;
+    // When the posting went up is not when you applied: only an explicit date, or the moment the job
+    // was recorded as applied, counts. Otherwise the campaign has no applied date yet.
+    const recordedApplied = job.status === 'applied' ? (job.history ?? []).find((entry) => entry.status === 'applied')?.at : undefined;
+    const appliedAt = this.normalizeAppliedAt(input?.appliedAt) ?? recordedApplied ?? null;
     const campaign: Campaign = {
       id: `cmp_${randomUUID()}`,
       company,

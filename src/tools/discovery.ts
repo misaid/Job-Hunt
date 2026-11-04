@@ -199,6 +199,14 @@ export async function checkInbox(deps: Deps, _input: Record<string, never>) {
   return { checked: rows.length, newReplies, ambiguous };
 }
 
+function rerankTargets(deps: Deps, person: Person): void {
+  for (const row of deps.store.listTargets().filter((candidate) => candidate.person.id === person.id)) {
+    const campaign = deps.store.getCampaign(row.target.campaignId);
+    const score = rankPerson({ headline: person.headline, degree: person.degree, mutualConnections: person.mutualConnections, roleTitle: campaign.roleTitle });
+    deps.store.upsertTarget(campaign.id, person.id, score.total, score);
+  }
+}
+
 export async function refreshPeople(deps: Deps, input: { campaignId?: string; personIds?: string[]; limit?: number }) {
   const limit = Math.min(Math.max(input.limit ?? 10, 1), 50);
   const selected = input.personIds
@@ -215,6 +223,9 @@ export async function refreshPeople(deps: Deps, input: { campaignId?: string; pe
     try {
       const raw = await deps.browser.getProfile(person.profileSlug);
       const result = deps.store.applyProfileRefresh(person.id, raw, deps.now());
+      // The refresh is where mutual connections (and a changed headline or degree) first become known:
+      // score the person again so the ranking uses them, in every campaign they are a target of.
+      rerankTargets(deps, result.person);
       if (result.companyChangedFrom !== null) {
         deps.store.appendInteraction({
           type: 'note', personId: person.id,

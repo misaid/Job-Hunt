@@ -42,7 +42,12 @@ function goalsFor(state: StateDoc, now: Date): SummaryPayload['goals'] {
   const isToday = (at: string): boolean => dayIn(at, zone) === today;
   const sentToday = (type: 'invite_sent' | 'message_sent'): number =>
     state.interactions.filter((i) => i.outcome === 'ok' && i.type === type && isToday(i.at)).length;
-  const appliedToday = state.jobs.filter((job) => (job.history ?? []).some((entry) => entry.status === 'applied' && isToday(entry.at))).length;
+  // A job counts toward "applied today" once, on the day it first reached Applied. Later entries (a
+  // restore from the archive, a move back from Phone screen) are the same application, not a new one.
+  const appliedToday = state.jobs.filter((job) => {
+    const first = (job.history ?? []).find((entry) => entry.status === 'applied');
+    return first !== undefined && isToday(first.at);
+  }).length;
   return {
     applied: { value: appliedToday, goal: state.settings.dailyGoalApplied },
     invites: { value: sentToday('invite_sent'), goal: state.settings.dailyGoalInvites },
@@ -129,7 +134,8 @@ function jobRow(state: StateDoc, job: Job, byCompany: Map<string, string>): JobP
     appliedAt: campaign?.appliedAt ?? null,
     mediaKey: mediaKeyFor(state.media, 'company', companyMediaKey(job.company)),
     campaignId,
-    fit: state.profile ? scoreJobFit(state.profile, job, '').total : null,
+    // The same description the drawer scores against, so the card and its drawer never disagree.
+    fit: state.profile ? scoreJobFit(state.profile, job, campaign?.jobDescription ?? '').total : null,
     ...jobOutreach(state, job.company),
   };
 }
