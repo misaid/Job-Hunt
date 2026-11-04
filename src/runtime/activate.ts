@@ -12,7 +12,7 @@ import type { DashboardActions } from '../dashboard/actions.js';
 import { createDashboardActions } from '../dashboard/actions-impl.js';
 import { runClaudeCli } from '../agent/claude-draft.js';
 import { startDashboardServerNear, type DashboardServer } from '../dashboard/server.js';
-import { loadOrCreateDashboardToken } from '../dashboard/token.js';
+import { loadOrCreateDashboardToken, shouldRotateToken } from '../dashboard/token.js';
 
 export interface ActivateOptions {
   /** A lock the caller already acquired (startup). Otherwise activate acquires one. */
@@ -119,7 +119,7 @@ async function startEmbeddedDashboard(deps: MutableDeps, mutex: BrowserMutex, se
     await stopDashboard();
     const server = await (opts.startDashboard ?? startDashboardServerNear)({
       config: deps.config,
-      token: loadOrCreateDashboardToken(deps.config.dataDir),
+      token: loadOrCreateDashboardToken(deps.config.dataDir, shouldRotateToken()),
       now: deps.now,
       port: opts.dashboardPort,
       actions: opts.createActions?.(deps, { mutex, setBusy }),

@@ -18,6 +18,9 @@ afterEach(async () => {
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+/** What the SPA sends on a write: the token in a header (never in the URL) and the Origin a browser always adds to a POST. */
+const auth = (server: DashboardServer) => ({ 'x-dashboard-token': TOKEN, origin: `http://127.0.0.1:${server.port}` });
+
 const start = async (): Promise<DashboardServer> => {
   running = await startDashboardServer({ config: { ...loadConfig({}), dataDir: dir, statePath: path.join(dir, 'state.json') }, token: TOKEN, port: 0 });
   return running;
@@ -102,13 +105,13 @@ describe('startDashboardServer', () => {
     const wrongMethod = await fetch(new URL(`/api/today/clear?t=${TOKEN}`, server.url));
     expect(wrongMethod.status).toBe(405);
 
-    const unknownRung = await fetch(new URL(`/api/today/clear?t=${TOKEN}`, server.url), {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ rung: 'new_jobs' }),
+    const unknownRung = await fetch(new URL(`/api/today/clear`, server.url), {
+      method: 'POST', headers: { ...auth(server), 'content-type': 'application/json' }, body: JSON.stringify({ rung: 'new_jobs' }),
     });
     expect(unknownRung.status).toBe(400);
 
-    const cleared = await fetch(new URL(`/api/today/clear?t=${TOKEN}`, server.url), {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ rung: 'accepted_not_messaged' }),
+    const cleared = await fetch(new URL(`/api/today/clear`, server.url), {
+      method: 'POST', headers: { ...auth(server), 'content-type': 'application/json' }, body: JSON.stringify({ rung: 'accepted_not_messaged' }),
     });
     expect(cleared.status).toBe(200);
     expect(await cleared.json()).toEqual({ cleared: 1, skipped: 0 });
@@ -123,20 +126,20 @@ describe('startDashboardServer', () => {
     });
     expect(anonymous.status).toBe(401);
 
-    const invalid = await fetch(new URL(`/api/settings?t=${TOKEN}`, server.url), {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ minDelayMs: 20_000 }),
+    const invalid = await fetch(new URL(`/api/settings`, server.url), {
+      method: 'POST', headers: { ...auth(server), 'content-type': 'application/json' }, body: JSON.stringify({ minDelayMs: 20_000 }),
     });
     expect(invalid.status).toBe(400);
     expect(await invalid.json()).toMatchObject({ error: expect.stringMatching(/minDelayMs/) });
 
-    const unknown = await fetch(new URL(`/api/settings?t=${TOKEN}`, server.url), {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ invitePerDay: 5 }),
+    const unknown = await fetch(new URL(`/api/settings`, server.url), {
+      method: 'POST', headers: { ...auth(server), 'content-type': 'application/json' }, body: JSON.stringify({ invitePerDay: 5 }),
     });
     expect(unknown.status).toBe(400);
     expect(await unknown.json()).toMatchObject({ error: expect.stringMatching(/unknown setting/) });
 
-    const updated = await fetch(new URL(`/api/settings?t=${TOKEN}`, server.url), {
-      method: 'POST', headers: { 'content-type': 'application/json' },
+    const updated = await fetch(new URL(`/api/settings`, server.url), {
+      method: 'POST', headers: { ...auth(server), 'content-type': 'application/json' },
       body: JSON.stringify({ invitesPerDay: 5, followUpAfterDays: 4, timezone: 'America/Edmonton' }),
     });
     expect(updated.status).toBe(200);
@@ -150,16 +153,16 @@ describe('startDashboardServer', () => {
 
   it('refuses a settings write through GET', async () => {
     const server = await start();
-    const response = await fetch(new URL(`/api/settings?t=${TOKEN}`, server.url), {
-      method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ invitesPerDay: 5 }),
+    const response = await fetch(new URL('/api/settings', server.url), {
+      method: 'PUT', headers: { 'content-type': 'application/json', ...auth(server) }, body: JSON.stringify({ invitesPerDay: 5 }),
     });
     expect(response.status).toBe(405);
   });
 
   it('refuses a clear with a malformed body', async () => {
     const server = await start();
-    const response = await fetch(new URL(`/api/today/clear?t=${TOKEN}`, server.url), {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body: '{not json',
+    const response = await fetch(new URL(`/api/today/clear`, server.url), {
+      method: 'POST', headers: { ...auth(server), 'content-type': 'application/json' }, body: '{not json',
     });
     expect(response.status).toBe(400);
     expect(await response.json()).toMatchObject({ error: expect.stringMatching(/valid JSON/) });
@@ -176,8 +179,8 @@ describe('startDashboardServer', () => {
     seed.appendInteraction({ type: 'message_prepared', personId: person.id, campaignId: created.id });
 
     const server = await start();
-    const cleared = await fetch(new URL(`/api/today/clear?t=${TOKEN}`, server.url), {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ rung: 'drafted_unsent' }),
+    const cleared = await fetch(new URL(`/api/today/clear`, server.url), {
+      method: 'POST', headers: { ...auth(server), 'content-type': 'application/json' }, body: JSON.stringify({ rung: 'drafted_unsent' }),
     });
     expect(cleared.status).toBe(200);
     expect(await cleared.json()).toEqual({ cleared: 1, skipped: 0 });
@@ -193,8 +196,8 @@ describe('startDashboardServer', () => {
       const seed = new Store({ stateFile: new StateFile(path.join(dir, 'state.json')), now: () => new Date() });
       return { seed, job: seed.addAppliedJob({ company: 'Acme', title: 'Engineer' }) };
     };
-    const post = (server: DashboardServer, route: string, body: unknown) => fetch(new URL(`${route}?t=${TOKEN}`, server.url), {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+    const post = (server: DashboardServer, route: string, body: unknown) => fetch(new URL(`${route}`, server.url), {
+      method: 'POST', headers: { ...auth(server), 'content-type': 'application/json' }, body: JSON.stringify(body),
     });
 
     it('serves job detail and 404s for an unknown job', async () => {
@@ -279,5 +282,68 @@ describe('startDashboardServer', () => {
       expect((await post(server, '/api/jobs', { title: 'Data Engineer', company: '   ' })).status).toBe(400);
       expect((await post(server, '/api/jobs', { company: 'Globex' })).status).toBe(400);
     });
+  });
+});
+
+describe('dashboard hardening', () => {
+  const rawGet = (port: number, pathAndQuery: string, headers: Record<string, string>) => new Promise<{ status: number; headers: import('node:http').IncomingHttpHeaders; body: string }>((resolve, reject) => {
+    import('node:http').then(({ default: http }) => {
+      const req = http.request({ host: '127.0.0.1', port, path: pathAndQuery, method: 'GET', headers }, (res) => {
+        let body = '';
+        res.on('data', (c) => { body += c; });
+        res.on('end', () => resolve({ status: res.statusCode ?? 0, headers: res.headers, body }));
+      });
+      req.on('error', reject);
+      req.end();
+    }, reject);
+  });
+
+  it('refuses a request whose Host is not this loopback server (DNS rebinding)', async () => {
+    const server = await start();
+    const ok = await rawGet(server.port, `/api/summary?t=${TOKEN}`, { host: `127.0.0.1:${server.port}` });
+    expect(ok.status).toBe(200);
+    const localhost = await rawGet(server.port, `/api/summary?t=${TOKEN}`, { host: `localhost:${server.port}` });
+    expect(localhost.status).toBe(200);
+    for (const host of ['evil.example', `evil.example:${server.port}`, '127.0.0.1:1', '127.0.0.1']) {
+      const refused = await rawGet(server.port, `/api/summary?t=${TOKEN}`, { host });
+      expect([host, refused.status]).toEqual([host, 403]);
+    }
+  });
+
+  it('sends CSP, nosniff and no-referrer on pages, data and errors', async () => {
+    const server = await start();
+    for (const p of ['/', '/api/summary?t=' + TOKEN, '/api/summary', '/nope?t=' + TOKEN]) {
+      const res = await fetch(new URL(p, server.url));
+      expect([p, res.headers.get('x-content-type-options')]).toEqual([p, 'nosniff']);
+      expect(res.headers.get('referrer-policy')).toBe('no-referrer');
+      expect(res.headers.get('content-security-policy')).toContain("default-src 'self'");
+      expect(res.headers.get('content-security-policy')).toContain("frame-ancestors 'none'");
+    }
+  });
+
+  it('honours ?t= only on reads: a write needs the header or cookie', async () => {
+    const server = await start();
+    const viaUrl = await fetch(new URL(`/api/settings?t=${TOKEN}`, server.url), {
+      method: 'POST', headers: { 'content-type': 'application/json', origin: `http://127.0.0.1:${server.port}` }, body: JSON.stringify({ invitesPerDay: 3 }),
+    });
+    expect(viaUrl.status).toBe(401);
+    const viaHeader = await fetch(new URL('/api/settings', server.url), {
+      method: 'POST', headers: { 'content-type': 'application/json', ...auth(server) }, body: JSON.stringify({ invitesPerDay: 3 }),
+    });
+    expect(viaHeader.status).toBe(200);
+    const viaCookie = await fetch(new URL('/api/settings', server.url), {
+      method: 'POST', headers: { 'content-type': 'application/json', origin: `http://127.0.0.1:${server.port}`, cookie: `lmcp_dashboard=${TOKEN}` }, body: JSON.stringify({ invitesPerDay: 4 }),
+    });
+    expect(viaCookie.status).toBe(200);
+  });
+
+  it('answers 400, not 500, to a JSON null (or array or number) body on every write route', async () => {
+    const server = await start();
+    for (const route of ['/api/today/clear', '/api/settings', '/api/jobs', '/api/job/j1/status', '/api/job/j1/interview']) {
+      for (const body of ['null', '[]', '5']) {
+        const res = await fetch(new URL(route, server.url), { method: 'POST', headers: { 'content-type': 'application/json', ...auth(server) }, body });
+        expect([route, body, res.status]).toEqual([route, body, 400]);
+      }
+    }
   });
 });

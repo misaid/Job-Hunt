@@ -67,7 +67,7 @@ const post = (p: string, body: unknown, opts: { token?: string | null; origin?: 
     body: JSON.stringify(body),
   });
 };
-const postT = (p: string, body: unknown, opts: { origin?: string } = {}) => post(`${p}?t=${TOKEN}`, body, { token: null, ...opts });
+const postT = (p: string, body: unknown, opts: { origin?: string } = {}) => post(p, body, opts);
 
 describe('dashboard send flow end to end', () => {
   it('read-and-draft, edit, check, review, send: one send of the reviewed text', async () => {

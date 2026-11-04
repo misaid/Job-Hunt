@@ -52,3 +52,23 @@ describe('dashboard token', () => {
     expect(loadOrCreateDashboardToken(dir)).toMatch(/^[a-f0-9]{48}$/);
   });
 });
+
+describe('dashboard token rotation', () => {
+  it('issues a new token when asked to rotate, and keeps it afterwards', () => {
+    const dir = tempDir();
+    const first = loadOrCreateDashboardToken(dir);
+    const rotated = loadOrCreateDashboardToken(dir, true);
+    expect(rotated).toMatch(/^[a-f0-9]{48}$/);
+    expect(rotated).not.toBe(first);
+    expect(loadOrCreateDashboardToken(dir)).toBe(rotated);
+    expect(fs.statSync(dashboardTokenPath(dir)).mode & 0o777).toBe(0o600);
+  });
+
+  it('rotates only when the environment says so', async () => {
+    const { shouldRotateToken } = await import('../../src/dashboard/token.js');
+    expect(shouldRotateToken({})).toBe(false);
+    expect(shouldRotateToken({ LINKEDIN_MCP_ROTATE_DASHBOARD_TOKEN: '1' })).toBe(true);
+    expect(shouldRotateToken({ LINKEDIN_MCP_ROTATE_DASHBOARD_TOKEN: 'true' })).toBe(true);
+    expect(shouldRotateToken({ LINKEDIN_MCP_ROTATE_DASHBOARD_TOKEN: '0' })).toBe(false);
+  });
+});

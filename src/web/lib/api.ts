@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { withToken } from './token.js';
+import { authHeaders } from './token.js';
 
 export interface EndpointResult<T> {
   data: T | null;
@@ -30,7 +30,7 @@ export function useEndpoint<T>(path: string, reloadKey: number | string = 0): En
       setError(null);
     }
     loadedPath.current = path;
-    fetch(withToken(path), { signal: controller.signal, credentials: 'same-origin' })
+    fetch(path, { signal: controller.signal, credentials: 'same-origin', headers: authHeaders() })
       .then(async (res) => {
         if (!res.ok) {
           const text = await res.text();
@@ -69,9 +69,9 @@ export class ApiError extends Error {
  * text so a refused clear does not look like a dead button.
  */
 export async function postJson<T>(path: string, body: unknown): Promise<T> {
-  const res = await fetch(withToken(path), {
+  const res = await fetch(path, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', ...authHeaders() },
     body: JSON.stringify(body),
     credentials: 'same-origin',
   });
@@ -171,7 +171,7 @@ export function useTakeOverRequest(): TakeOverState {
       if (live && failures >= DISCONNECT_AFTER_FAILURES) setDisconnected(true);
     };
     const poll = (): void => {
-      fetch(withToken('/api/runtime'), { credentials: 'same-origin' })
+      fetch('/api/runtime', { credentials: 'same-origin', headers: authHeaders() })
         .then((res) => {
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
           return res.json() as Promise<{ takeOverRequest: { requestedAt: string } | null }>;
