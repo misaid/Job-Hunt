@@ -1,6 +1,6 @@
 import type { Deps } from '../deps.js';
 import { AppError } from '../errors.js';
-import { actionLogPath, appendActionLog } from '../tools/log.js';
+import { actionLogPath, appendActionLogSafe } from '../tools/log.js';
 
 export interface InterruptedSend {
   approvalId: string;
@@ -50,20 +50,16 @@ export function reconcileInterruptedSends(deps: Pick<Deps, 'store' | 'config' | 
         if (!(err instanceof AppError && err.code === 'NOT_FOUND')) throw err;
       }
     }
-    try {
-      appendActionLog(actionLogPath(deps.config), {
-        at: deps.now().toISOString(),
-        tool: approval.kind === 'invite' ? 'send_connection_request' : 'send_message',
-        outcome: 'error',
-        code: 'AMBIGUOUS_WRITE',
-        personId,
-        approvalId: approval.id,
-        ...(campaignId ? { campaignId } : {}),
-        detail: 'interrupted: the process ended after the approval was consumed and before the outcome was recorded',
-      });
-    } catch {
-      // The interaction above is the record; a log failure must not stop startup.
-    }
+    appendActionLogSafe(actionLogPath(deps.config), {
+      at: deps.now().toISOString(),
+      tool: approval.kind === 'invite' ? 'send_connection_request' : 'send_message',
+      outcome: 'error',
+      code: 'AMBIGUOUS_WRITE',
+      personId,
+      approvalId: approval.id,
+      ...(campaignId ? { campaignId } : {}),
+      detail: 'interrupted: the process ended after the approval was consumed and before the outcome was recorded',
+    });
     interrupted.push({ approvalId: approval.id, kind: approval.kind, personId, ...(campaignId ? { campaignId } : {}), startedAt: approval.sendStartedAt });
   }
   return interrupted;

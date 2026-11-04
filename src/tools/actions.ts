@@ -7,7 +7,7 @@ import { assertPacing, assertQuietHours, awaitDelay } from '../domain/pacing.js'
 import { assertMessageValid, assertNoteValid } from '../domain/validation.js';
 import { consumeApproval, prepareApproval, releaseMessageClaim } from '../domain/approvals.js';
 import { followUpStatus } from '../domain/followup.js';
-import { actionLogPath, appendActionLog } from './log.js';
+import { actionLogPath, appendActionLogSafe } from './log.js';
 import type { Approval, Person, TargetStatus } from '../types.js';
 
 /**
@@ -116,7 +116,7 @@ function recordUnconfirmedWrite(
   });
   deps.store.settleApproval(approval.id, 'unconfirmed');
   const warnings = settleTarget(deps, campaignId, person.id, 'unknown');
-  appendActionLog(actionLogPath(deps.config), {
+  appendActionLogSafe(actionLogPath(deps.config), {
     at: deps.now().toISOString(),
     tool: args.tool,
     outcome: 'error',
@@ -202,7 +202,7 @@ async function sendConnectionRequestSerialized(deps: Deps, input: { approvalId: 
     });
     deps.store.settleApproval(approval.id, 'unconfirmed');
     const warnings = settleTarget(deps, approval.payload.campaignId, person.id, 'unknown');
-    appendActionLog(actionLogPath(deps.config), {
+    appendActionLogSafe(actionLogPath(deps.config), {
       at: deps.now().toISOString(), tool: 'send_connection_request', outcome: 'error', code: 'AMBIGUOUS_WRITE',
       personId: person.id, approvalId: approval.id,
       ...(approval.payload.campaignId ? { campaignId: approval.payload.campaignId } : {}), detail: ['ambiguous', ...warnings].join('; '),
@@ -224,7 +224,7 @@ async function sendConnectionRequestSerialized(deps: Deps, input: { approvalId: 
     deps.store.setPersonRelationship(person.id, 'pending');
     warnings.push(...settleTarget(deps, approval.payload.campaignId, person.id, 'requested'));
   }
-  appendActionLog(actionLogPath(deps.config), {
+  appendActionLogSafe(actionLogPath(deps.config), {
     at: deps.now().toISOString(), tool: 'send_connection_request', outcome: 'ok',
     personId: person.id, approvalId: approval.id,
     ...(approval.payload.campaignId ? { campaignId: approval.payload.campaignId } : {}), detail: [outcome.status, ...warnings].join('; '),
@@ -338,7 +338,7 @@ async function sendMessageSerialized(deps: Deps, input: { approvalId: string }, 
       settled = true;
       deps.store.settleApproval(approval.id, 'unconfirmed');
       const warnings = settleTarget(deps, approval.payload.campaignId, person.id, 'unknown');
-      appendActionLog(actionLogPath(deps.config), {
+      appendActionLogSafe(actionLogPath(deps.config), {
         at: deps.now().toISOString(), tool: 'send_message', outcome: 'error', code: 'AMBIGUOUS_WRITE',
         personId: person.id, approvalId: approval.id,
         ...(approval.payload.campaignId ? { campaignId: approval.payload.campaignId } : {}), detail: ['ambiguous', ...warnings].join('; '),
@@ -354,7 +354,7 @@ async function sendMessageSerialized(deps: Deps, input: { approvalId: string }, 
     settled = true;
     deps.store.settleApproval(approval.id, 'sent');
     const warnings = settleTarget(deps, approval.payload.campaignId, person.id, 'messaged', prepared?.variant);
-    appendActionLog(actionLogPath(deps.config), {
+    appendActionLogSafe(actionLogPath(deps.config), {
       at: deps.now().toISOString(), tool: 'send_message', outcome: 'ok',
       personId: person.id, approvalId: approval.id,
       ...(approval.payload.campaignId ? { campaignId: approval.payload.campaignId } : {}), detail: [outcome.status, ...warnings].join('; '),
