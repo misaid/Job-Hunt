@@ -121,6 +121,7 @@ export interface CampaignDetailPayload {
     company: string;
     roleTitle: string;
     status: string;
+    archivedAt: string | null;
     companyMediaKey: string | null;
     targets: number;
     contacted: number;

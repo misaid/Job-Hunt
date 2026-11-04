@@ -257,6 +257,23 @@ export class Store {
     });
   }
 
+  /** Archive hides a campaign from default lists and Today without touching its status or history. Idempotent. */
+  archiveCampaign(id: string): Campaign {
+    return this.update(() => {
+      const campaign = this.getCampaign(id);
+      if (campaign.archivedAt === undefined) campaign.archivedAt = this.clock().toISOString();
+      return campaign;
+    });
+  }
+
+  unarchiveCampaign(id: string): Campaign {
+    return this.update(() => {
+      const campaign = this.getCampaign(id);
+      delete campaign.archivedAt;
+      return campaign;
+    });
+  }
+
   getCampaign(id: string): Campaign {
     const found = this.raw().campaigns.find((c) => c.id === id);
     if (!found) throw new AppError('NOT_FOUND', `No campaign with id ${id}`, 'Call list_campaigns to see valid ids.');

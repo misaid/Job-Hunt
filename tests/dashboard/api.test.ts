@@ -132,6 +132,36 @@ describe('jobsPayload', () => {
   });
 });
 
+describe('jobsPayload and archived campaigns', () => {
+  const job = {
+    id: 'job_1', postingId: '1', title: 'Data Engineer', company: 'Acme', location: 'Edmonton',
+    workplaceType: 'hybrid' as const, url: 'https://www.linkedin.com/jobs/view/1/', postedText: '1 day ago',
+    postedAt: '2026-10-19T00:00:00.000Z', status: 'new' as const,
+    firstSeenAt: '2026-10-19T00:00:00.000Z', lastSeenAt: '2026-10-19T00:00:00.000Z',
+  };
+  const campaign = (id: string, archivedAt?: string) => ({
+    id, company: 'Acme', roleTitle: 'SWE', jobDescription: 'jd', status: 'active' as const, createdAt: '2026-10-01T00:00:00.000Z',
+    ...(archivedAt === undefined ? {} : { archivedAt }),
+  });
+
+  it('does not link a job to an archived campaign by company name, matching Today', () => {
+    const live = jobsPayload(state({ jobs: [job], campaigns: [campaign('cmp_1')] }));
+    expect(live.jobs[0]?.campaignId).toBe('cmp_1');
+    const archived = jobsPayload(state({ jobs: [job], campaigns: [campaign('cmp_1', '2026-10-10T00:00:00.000Z')] }));
+    expect(archived.jobs[0]?.campaignId).toBeNull();
+  });
+
+  it('prefers the live campaign when one at the company is archived', () => {
+    const payload = jobsPayload(state({ jobs: [job], campaigns: [campaign('cmp_old', '2026-10-10T00:00:00.000Z'), campaign('cmp_new')] }));
+    expect(payload.jobs[0]?.campaignId).toBe('cmp_new');
+  });
+
+  it('still honours a job that was explicitly linked to the archived campaign', () => {
+    const payload = jobsPayload(state({ jobs: [{ ...job, campaignId: 'cmp_1' }], campaigns: [campaign('cmp_1', '2026-10-10T00:00:00.000Z')] }));
+    expect(payload.jobs[0]?.campaignId).toBe('cmp_1');
+  });
+});
+
 describe('campaignPayload', () => {
   it('returns null for a campaign that does not exist instead of throwing', () => {
     expect(campaignPayload(defaultState(), 'cmp_missing')).toBeNull();
