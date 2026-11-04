@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ChevronRight, Megaphone } from 'lucide-react';
+import { Archive, ArchiveRestore, ChevronRight, Megaphone } from 'lucide-react';
 import { Chip } from '@/components/Chip';
 import { EmptyState } from '@/components/EmptyState';
 import { ExportCsvButton } from '@/components/ExportCsvButton';
@@ -7,6 +7,7 @@ import { FilterBar, type FilterGroup } from '@/components/FilterBar';
 import { MediaCell } from '@/components/MediaCell';
 import { Segmented } from '@/components/Segmented';
 import { Button } from '@/components/ui/button';
+import { setCampaignArchived } from '@/lib/api';
 import { formatCount, formatDate } from '@/lib/format';
 import type { CampaignsPayload } from '../../shared/api-contract';
 
@@ -14,6 +15,8 @@ export interface CampaignsProps {
   payload: CampaignsPayload;
   /** Opens the drill-down for one campaign. */
   onOpen: (campaignId: string) => void;
+  /** Called after an archive or restore so the list reloads. */
+  onChanged?: () => void;
 }
 
 function useToggle(): [ReadonlySet<string>, (value: string) => void, () => void] {
@@ -40,21 +43,39 @@ function countBy<T>(items: T[], pick: (item: T) => string): Map<string, number> 
 }
 
 /** One row per campaign, with the rollup the old table carried — filterable by status. */
-export default function Campaigns({ payload, onOpen }: CampaignsProps) {
+export default function Campaigns({ payload, onOpen, onChanged }: CampaignsProps) {
   const [search, setSearch] = useState('');
   const [sortKey, setSortKey] = useState<'company' | 'created'>('created');
   const [statusActive, toggleStatus, clearStatus] = useToggle();
+  const [showArchived, setShowArchived] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  const statusCounts = useMemo(() => countBy(payload.campaigns, (campaign) => campaign.status), [payload.campaigns]);
+  const archivedCount = useMemo(() => payload.campaigns.filter((campaign) => campaign.archivedAt !== null).length, [payload.campaigns]);
+
+  const toggleArchived = async (campaignId: string, archived: boolean): Promise<void> => {
+    setError(null);
+    try {
+      await setCampaignArchived(campaignId, archived);
+      onChanged?.();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const visible = useMemo(
+    () => payload.campaigns.filter((campaign) => showArchived || campaign.archivedAt === null),
+    [payload.campaigns, showArchived],
+  );
+  const statusCounts = useMemo(() => countBy(visible, (campaign) => campaign.status), [visible]);
 
   const filtered = useMemo(() => {
     const needle = search.trim().toLowerCase();
-    return payload.campaigns.filter((campaign) => {
+    return visible.filter((campaign) => {
       if (statusActive.size > 0 && !statusActive.has(campaign.status)) return false;
       if (needle === '') return true;
       return [campaign.company, campaign.roleTitle].some((field) => field.toLowerCase().includes(needle));
     });
-  }, [payload.campaigns, search, statusActive]);
+  }, [visible, search, statusActive]);
 
   const sorted = useMemo(() => {
     const arr = [...filtered];
@@ -91,35 +112,47 @@ export default function Campaigns({ payload, onOpen }: CampaignsProps) {
         searchPlaceholder="Search company or role…"
         groups={groups}
         matched={filtered.length}
-        total={payload.campaigns.length}
+        total={visible.length}
         noun="campaigns"
         onClear={() => {
           setSearch('');
           clearStatus();
         }}
         actions={
+          <>
+            {archivedCount === 0 ? null : (
+              <Button type="button" variant="outline" size="sm" aria-pressed={showArchived} data-toggle-archived onClick={() => setShowArchived((value) => !value)}>
+                {showArchived ? 'Hide archived' : `Show archived (${archivedCount})`}
+              </Button>
+            )}
           <ExportCsvButton
             filename="campaigns.csv"
             headers={['company', 'role', 'created', 'status', 'targets', 'contacted', 'accepted', 'replied', 'topScore']}
             rows={filtered.map((campaign) => [campaign.company, campaign.roleTitle, campaign.createdAt, campaign.status, campaign.targets, campaign.contacted, campaign.accepted, campaign.replied, campaign.topScore])}
           />
+          </>
         }
       />
       <div className="flex justify-end">
         <Segmented<'created' | 'company'> label="Sort" value={sortKey} onChange={setSortKey} options={[['created', 'Newest'], ['company', 'A–Z']]} />
       </div>
+      {error === null ? null : <p role="alert" className="text-sm text-destructive">{error}</p>}
       {filtered.length === 0 ? (
-        <p className="empty text-sm text-muted-foreground">No campaigns match these filters.</p>
+        <p className="empty text-sm text-muted-foreground">
+          {visible.length === 0 ? 'Every campaign is archived. Use “Show archived” to see them.' : 'No campaigns match these filters.'}
+        </p>
       ) : (
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {sorted.map((campaign) => {
+            const archived = campaign.archivedAt !== null;
             const progress = campaign.targets === 0 ? 0 : Math.round((campaign.contacted / campaign.targets) * 100);
             return (
               <article
                 key={campaign.campaignId}
                 data-campaign={campaign.campaignId}
                 data-campaign-card={campaign.campaignId}
-                className="cursor-pointer rounded-2xl bg-surface p-4 shadow-sm hover:shadow-md"
+                data-archived={archived ? 'true' : undefined}
+                className={`cursor-pointer rounded-2xl bg-surface p-4 shadow-sm hover:shadow-md${archived ? ' opacity-60' : ''}`}
                 onClick={() => onOpen(campaign.campaignId)}
               >
                 <div className="flex items-start gap-2">
@@ -127,7 +160,7 @@ export default function Campaigns({ payload, onOpen }: CampaignsProps) {
                     <MediaCell kind="company" mediaKey={campaign.companyMediaKey} label={campaign.company} />
                     <p className="mt-1 truncate text-sm text-ink-muted">{campaign.roleTitle}</p>
                   </div>
-                  <Chip label={campaign.status} kind={`status-${campaign.status}`} />
+                  <Chip label={archived ? 'archived' : campaign.status} kind={archived ? 'status-closed' : `status-${campaign.status}`} />
                 </div>
                 <dl className="mt-3 grid grid-cols-4 gap-2 text-center">
                   {([['targets', campaign.targets], ['contacted', campaign.contacted], ['accepted', campaign.accepted], ['replied', campaign.replied]] as const).map(([label, value]) => (
@@ -142,6 +175,17 @@ export default function Campaigns({ payload, onOpen }: CampaignsProps) {
                 </div>
                 <div className="mt-2 flex items-center justify-between text-xs text-ink-muted">
                   <span>{campaign.topScore === null ? 'no score yet' : `top score ${formatCount(campaign.topScore)}`} · {formatDate(campaign.createdAt)}</span>
+                  <Button
+                    type="button"
+                    variant="link"
+                    size="sm"
+                    className="h-auto gap-1 p-0 text-xs"
+                    data-archive-campaign={campaign.campaignId}
+                    onClick={(event) => { event.stopPropagation(); void toggleArchived(campaign.campaignId, !archived); }}
+                  >
+                    {archived ? <ArchiveRestore className="h-3 w-3" aria-hidden="true" /> : <Archive className="h-3 w-3" aria-hidden="true" />}
+                    {archived ? 'restore' : 'archive'}
+                  </Button>
                   <Button
                     type="button"
                     variant="link"

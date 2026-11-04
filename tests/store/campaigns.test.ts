@@ -26,6 +26,18 @@ describe('Store campaigns', () => {
     expect(new StateFile(path.join(dir, 'state.json')).doc().campaigns).toHaveLength(1);
   });
 
+  it('archives and unarchives without touching status, idempotently', () => {
+    const c = store.createCampaign({ company: 'Acme', roleTitle: 'SWE', jobDescription: 'a' });
+    store.updateCampaign(c.id, { status: 'paused' });
+    expect(store.archiveCampaign(c.id).archivedAt).toBe(NOW.toISOString());
+    expect(store.archiveCampaign(c.id).archivedAt).toBe(NOW.toISOString());
+    expect(store.getCampaign(c.id).status).toBe('paused');
+    const restored = store.unarchiveCampaign(c.id);
+    expect(restored.archivedAt).toBeUndefined();
+    expect(restored.status).toBe('paused');
+    expect(() => store.archiveCampaign('cmp_nope')).toThrowError(/No campaign/);
+  });
+
   it('rejects an empty company or role title', () => {
     expect(() => store.createCampaign({ company: ' ', roleTitle: 'x', jobDescription: 'y' }))
       .toThrowError(/company is required/);

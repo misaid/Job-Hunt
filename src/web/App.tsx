@@ -112,11 +112,11 @@ export default function App() {
         {tab === 'campaigns' ? (
           campaignId === null ? (
             <AsyncPanel<CampaignsPayload> key={`campaign-list-${refresh}`} path="/api/campaigns">
-              {(payload) => <Campaigns payload={payload} onOpen={openCampaign} />}
+              {(payload) => <Campaigns payload={payload} onOpen={openCampaign} onChanged={() => setRefresh((value) => value + 1)} />}
             </AsyncPanel>
           ) : (
             <AsyncPanel<CampaignDetailPayload> key={`campaign-detail-${refresh}`} path={`/api/campaign/${encodeURIComponent(campaignId)}`}>
-              {(payload) => <CampaignDetail payload={payload} onBack={closeCampaign} onOpenPerson={openPerson} onOpenJob={setJobId} />}
+              {(payload) => <CampaignDetail payload={payload} onBack={closeCampaign} onChanged={() => setRefresh((value) => value + 1)} onOpenPerson={openPerson} onOpenJob={setJobId} />}
             </AsyncPanel>
           )
         ) : null}

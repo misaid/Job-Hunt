@@ -403,6 +403,7 @@ export function campaignRollup(state: AnalyticsInput): CampaignRollup[] {
       company: campaign.company,
       roleTitle: campaign.roleTitle,
       status: campaign.status,
+      archivedAt: campaign.archivedAt ?? null,
       companyMediaKey: companyMediaKey(campaign.company),
       targets: targets.length,
       contacted: targets.filter((target) => CONTACTED.includes(target.status)).length,
@@ -579,6 +580,7 @@ export function todayRungs(state: AnalyticsInput, now: Date): RungsPayload {
   // open the campaign instead of dead-ending on a static title.
   const campaignByCompany = new Map<string, string>();
   for (const campaign of state.campaigns) {
+    if (campaign.archivedAt !== undefined) continue;
     const key = companyMediaKey(campaign.company);
     if (!campaignByCompany.has(key) || campaign.status === 'active') campaignByCompany.set(key, campaign.id);
   }
@@ -605,6 +607,7 @@ export function todayRungs(state: AnalyticsInput, now: Date): RungsPayload {
 
   const highScore: RungEntry[] = [];
   for (const campaign of state.campaigns) {
+    if (campaign.archivedAt !== undefined) continue;
     const campaignTargets = state.targets.filter((target) => target.campaignId === campaign.id && target.status === 'new');
     const threshold = Math.max(HIGH_SCORE_FLOOR, highScoreThreshold(campaignTargets.map((target) => target.score)));
     for (const target of campaignTargets) {
