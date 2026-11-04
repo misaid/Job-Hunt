@@ -34,10 +34,11 @@ const INTERACTION_ICONS: Record<InteractionType, ReactNode> = {
   reply_detected: <MessageSquareReply className="h-3.5 w-3.5" />,
   reply_cleared: <Undo2 className="h-3.5 w-3.5" />,
   draft_cleared: <XCircle className="h-3.5 w-3.5" />,
+  followup_cleared: <Undo2 className="h-3.5 w-3.5" />,
   note: <StickyNote className="h-3.5 w-3.5" />,
 };
 
-type StepKind = 'invite' | 'message' | 'accept' | 'reply' | 'reply_cleared' | 'draft_cleared' | 'note';
+type StepKind = 'invite' | 'message' | 'accept' | 'reply' | 'reply_cleared' | 'draft_cleared' | 'followup_cleared' | 'note';
 
 interface ChainStep {
   key: string;
@@ -104,6 +105,8 @@ function buildChain(interactions: PersonInteractionRow[]): ChainStep[] {
       steps.push({ key: row.id, kind: 'reply_cleared', at: row.at, event: row, campaignId: row.campaignId });
     } else if (row.type === 'draft_cleared') {
       steps.push({ key: row.id, kind: 'draft_cleared', at: row.at, event: row, campaignId: row.campaignId });
+    } else if (row.type === 'followup_cleared') {
+      steps.push({ key: row.id, kind: 'followup_cleared', at: row.at, event: row, campaignId: row.campaignId });
     } else if (row.type === 'note') {
       steps.push({ key: row.id, kind: 'note', at: row.at, event: row, campaignId: row.campaignId });
     }
@@ -148,13 +151,14 @@ function stepTitle(step: ChainStep): string {
   if (step.kind === 'reply') return 'Reply received';
   if (step.kind === 'reply_cleared') return 'Reply marked handled';
   if (step.kind === 'draft_cleared') return 'Draft cleared';
+  if (step.kind === 'followup_cleared') return 'Follow-up cleared';
   return 'Note';
 }
 
 function stepTone(step: ChainStep): string {
   if (step.kind === 'reply') return 'border-emerald-200 bg-emerald-50/60 dark:border-emerald-400/25 dark:bg-emerald-400/10';
   if (step.kind === 'accept') return 'border-emerald-200/70 bg-emerald-50/40 dark:border-emerald-400/20 dark:bg-emerald-400/5';
-  if (step.kind === 'reply_cleared' || step.kind === 'draft_cleared') return 'border-dashed bg-muted/20';
+  if (step.kind === 'reply_cleared' || step.kind === 'draft_cleared' || step.kind === 'followup_cleared') return 'border-dashed bg-muted/20';
   if (step.kind === 'message' && step.sent?.outcome === 'error') return 'border-rose-200 bg-rose-50/60 dark:border-rose-400/25 dark:bg-rose-400/10';
   if (step.kind === 'message' && step.sent === undefined) return 'border-dashed bg-muted/20';
   return 'bg-card';
@@ -278,13 +282,15 @@ export default function PersonDetail({ payload, onBack, onOpenCampaign, now }: P
                                 ? INTERACTION_ICONS.reply_cleared
                                 : step.kind === 'draft_cleared'
                                   ? INTERACTION_ICONS.draft_cleared
-                                  : step.kind === 'note'
-                                    ? INTERACTION_ICONS.note
-                                    : step.prepared !== undefined
-                                      ? INTERACTION_ICONS[step.prepared.type]
-                                      : step.sent !== undefined
-                                        ? INTERACTION_ICONS[step.sent.type]
-                                        : INTERACTION_ICONS.note}
+                                  : step.kind === 'followup_cleared'
+                                    ? INTERACTION_ICONS.followup_cleared
+                                    : step.kind === 'note'
+                                      ? INTERACTION_ICONS.note
+                                      : step.prepared !== undefined
+                                        ? INTERACTION_ICONS[step.prepared.type]
+                                        : step.sent !== undefined
+                                          ? INTERACTION_ICONS[step.sent.type]
+                                          : INTERACTION_ICONS.note}
                         </span>
                         <ChainStepCard
                           step={step}

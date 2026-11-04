@@ -7,7 +7,10 @@ import { rankPerson } from '../domain/ranking.js';
 import { awaitDelay, evaluatePacing } from '../domain/pacing.js';
 import { followUpStatus } from '../domain/followup.js';
 import { matchInboxReplies } from '../domain/inbox.js';
+import { todayRungs } from '../domain/analytics.js';
 import type { Campaign, Person, RawPerson } from '../types.js';
+
+const ACCEPTED_TERMINAL_STATUSES = ['not_reached_out', 'messaged', 'replied', 'skipped'];
 
 async function resolveCompanyId(deps: Deps, campaign: Campaign | undefined, input: { company: string; companyUrl?: string }): Promise<string> {
   if (campaign?.companyId) return campaign.companyId;
@@ -334,6 +337,87 @@ export async function setPersonNote(deps: Deps, input: { personId: string; note:
   return deps.store.setPersonNote(input.personId, input.note);
 }
 
+/**
+ * Omit personId to list who is currently sitting on the "Accepted, say hi"
+ * panel. Pass personId to clear one of them off it: this moves their target
+ * to not_reached_out, the same status the dashboard's own clear action uses,
+ * so they stop being asked about in that panel without a message ever
+ * having been sent.
+ */
+export async function clearAcceptedConnection(deps: Deps, input: { personId?: string; campaignId?: string; note?: string }) {
+  if (input.personId === undefined) {
+    const entries = todayRungs(deps.store.raw(), deps.now()).groups
+      .find((group) => group.rung === 'accepted_not_messaged')?.entries ?? [];
+    return { accepted: entries };
+  }
+
+  const person = deps.store.getPerson(input.personId);
+  const target = input.campaignId
+    ? deps.store.getTarget(input.campaignId, person.id)
+    : deps.store.listTargets().find((row) => row.person.id === person.id)?.target;
+  if (!target) {
+    throw new AppError('NOT_FOUND', `no target exists for ${person.name}`, 'Add this person to a campaign first.');
+  }
+  if (ACCEPTED_TERMINAL_STATUSES.includes(target.status)) {
+    throw new AppError(
+      'INVALID_INPUT',
+      `this target is already "${target.status}", so it is not on the Accepted, say hi panel`,
+      'clear_accepted_connection is only for a target still open on the Accepted, say hi panel.',
+      { targetStatus: target.status },
+    );
+  }
+  deps.store.updateTargetStatus(target.campaignId, person.id, 'not_reached_out');
+  deps.store.appendInteraction({
+    type: 'note', personId: person.id, campaignId: target.campaignId,
+    text: `Cleared from Accepted, say hi${input.note ? `: ${input.note}` : ''}`,
+  });
+  return {
+    target: deps.store.getTarget(target.campaignId, person.id),
+    person: deps.store.getPerson(person.id),
+  };
+}
+
+/**
+ * Omit personId to list who is currently due on the "Follow-ups due" panel.
+ * Pass personId to clear one of them off it for this due cycle: this writes
+ * a followup_cleared interaction, the same marker the dashboard's own clear
+ * action uses. Nothing is sent and no status moves, since a follow-up is
+ * derived, not stored; the person reappears once another follow-up becomes due.
+ */
+export async function clearFollowUp(deps: Deps, input: { personId?: string; campaignId?: string }) {
+  if (input.personId === undefined) {
+    const entries = todayRungs(deps.store.raw(), deps.now()).groups
+      .find((group) => group.rung === 'followups_due')?.entries ?? [];
+    return { due: entries };
+  }
+
+  const person = deps.store.getPerson(input.personId);
+  const target = input.campaignId
+    ? deps.store.getTarget(input.campaignId, person.id)
+    : deps.store.listTargets().find((row) => row.person.id === person.id)?.target;
+  if (!target) {
+    throw new AppError('NOT_FOUND', `no target exists for ${person.name}`, 'Add this person to a campaign first.');
+  }
+  const status = followUpStatus({
+    person, campaignId: target.campaignId,
+    interactions: deps.store.listInteractions({ personId: person.id }),
+    settings: deps.store.getSettings(), now: deps.now(),
+  });
+  if (!status.due) {
+    throw new AppError(
+      'INVALID_INPUT',
+      `no follow-up is due for ${person.name}`,
+      'clear_follow_up is only for a target currently due on the Follow-ups due panel.',
+      { reason: status.reason },
+    );
+  }
+  deps.store.appendInteraction({ type: 'followup_cleared', personId: person.id, campaignId: target.campaignId });
+  // followUpStatus itself is unaware of the clear (the suppression lives in the rung filter),
+  // so it would still report "due" right after this call — returning it here would read as
+  // the clear having failed. The person's absence from the next list() is the real signal.
+  return { person: deps.store.getPerson(person.id), campaignId: target.campaignId };
+}
+
 export function registerDiscoveryTools(server: McpServer, deps: Deps): void {
   registerTool(server, deps, 'auth_status', 'Check whether the stored LinkedIn session is usable.', z.object({}), authStatus);
   registerTool(server, deps, 'search_people', 'Search LinkedIn for people at a company and rank them. Read-only.', z.object({
@@ -367,4 +451,10 @@ export function registerDiscoveryTools(server: McpServer, deps: Deps): void {
     outcome: z.enum(['requested', 'connected', 'not_sent', 'not_reached_out']),
     note: z.string().optional(),
   }), resolveUnknown);
+  registerTool(server, deps, 'clear_accepted_connection', 'Omit personId to list everyone on the "Accepted, say hi" dashboard panel. Pass personId to clear one of them off it (moves their target to not_reached_out), for when you have decided not to message them.', z.object({
+    personId: z.string().optional(), campaignId: z.string().optional(), note: z.string().optional(),
+  }), clearAcceptedConnection);
+  registerTool(server, deps, 'clear_follow_up', 'Omit personId to list everyone currently due on the "Follow-ups due" dashboard panel. Pass personId to clear one of them off it for this due cycle, without sending anything.', z.object({
+    personId: z.string().optional(), campaignId: z.string().optional(),
+  }), clearFollowUp);
 }

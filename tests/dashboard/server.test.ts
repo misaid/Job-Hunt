@@ -115,6 +115,42 @@ describe('startDashboardServer', () => {
     expect(seed.getTarget(created.id, person.id)?.status).toBe('not_reached_out');
   });
 
+  it('clears a due follow-up for one person, by rung and personId, over POST', async () => {
+    const statePath = path.join(dir, 'state.json');
+    const seed = new Store({ stateFile: new StateFile(statePath), now: () => new Date() });
+    const created = seed.createCampaign({ company: 'Acme', roleTitle: 'SWE', jobDescription: 'jd' });
+    const person = seed.upsertPerson({
+      profileSlug: 'dana', name: 'Dana', headline: 'Engineer', company: 'Acme',
+      profileUrl: 'https://www.linkedin.com/in/dana', degree: 1,
+    });
+    seed.upsertTarget(created.id, person.id, 60, {
+      functionRelevance: 60, persona: 0, personaKind: 'other', degreeBonus: 0, mutualBonus: 0, unknownTitlePenalty: 0, total: 60,
+    });
+    seed.setPersonRelationship(person.id, 'connected', 1);
+    seed.appendInteraction({
+      type: 'message_sent', personId: person.id, campaignId: created.id, outcome: 'ok',
+      at: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000),
+    });
+
+    const server = await start();
+    const cleared = await fetch(new URL(`/api/today/clear?t=${TOKEN}`, server.url), {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ rung: 'followups_due', personId: person.id, campaignId: created.id }),
+    });
+    expect(cleared.status).toBe(200);
+    expect(await cleared.json()).toEqual({ cleared: 1, skipped: 0 });
+    expect(seed.listInteractions({ personId: person.id, type: 'followup_cleared' })).toHaveLength(1);
+  });
+
+  it('refuses a clear with a non-string personId', async () => {
+    const server = await start();
+    const response = await fetch(new URL(`/api/today/clear?t=${TOKEN}`, server.url), {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ rung: 'accepted_not_messaged', personId: 5 }),
+    });
+    expect(response.status).toBe(400);
+  });
+
   it('updates settings over POST with the same validation as the MCP tool', async () => {
     const server = await start();
 
