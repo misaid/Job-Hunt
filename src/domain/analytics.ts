@@ -481,6 +481,29 @@ export function todayRungs(state: AnalyticsInput, now: Date): RungsPayload {
   }
   const personById = new Map(state.people.map((person) => [person.id, person]));
 
+  // Archiving a campaign takes its people off Today. Someone who is a target in
+  // several campaigns stays while at least one of them is live; someone who
+  // is a target only in archived campaigns is hidden from every rung.
+  const archivedCampaigns = new Set(state.campaigns.filter((campaign) => campaign.archivedAt !== undefined).map((campaign) => campaign.id));
+  const liveTargetsByPerson = new Map<string, Target[]>();
+  const hiddenPeople = new Set<string>();
+  if (archivedCampaigns.size > 0) {
+    const all = new Map<string, number>();
+    for (const target of state.targets) {
+      all.set(target.personId, (all.get(target.personId) ?? 0) + 1);
+      if (archivedCampaigns.has(target.campaignId)) continue;
+      const list = liveTargetsByPerson.get(target.personId) ?? [];
+      list.push(target);
+      liveTargetsByPerson.set(target.personId, list);
+    }
+    for (const personId of all.keys()) if (!liveTargetsByPerson.has(personId)) hiddenPeople.add(personId);
+  }
+  const targetsOf = (personId: string): Target[] =>
+    archivedCampaigns.size === 0 ? state.targets.filter((target) => target.personId === personId) : (liveTargetsByPerson.get(personId) ?? []);
+  /** A link to an archived campaign dead-ends, so fall back to one of the person's live campaigns. */
+  const liveCampaignId = (personId: string, campaignId: string | undefined): string | undefined =>
+    campaignId !== undefined && archivedCampaigns.has(campaignId) ? liveTargetsByPerson.get(personId)?.[0]?.campaignId : campaignId;
+
   const accepted: RungEntry[] = [];
   const replied: RungEntry[] = [];
   const drafted: RungEntry[] = [];
@@ -491,10 +514,11 @@ export function todayRungs(state: AnalyticsInput, now: Date): RungsPayload {
   // handled" (messaged, replied, skipped, cleared) still suppress the rung so
   // the dashboard's own clear action stays effective.
   for (const person of state.people) {
+    if (hiddenPeople.has(person.id)) continue;
     const history = byPerson.get(person.id) ?? [];
     const acceptedAt = latest(history, ['accept_detected']);
     if (person.relationship !== 'connected' && acceptedAt === undefined) continue;
-    const targets = state.targets.filter((target) => target.personId === person.id);
+    const targets = targetsOf(person.id);
     const open = targets.filter((target) => !['not_reached_out', 'messaged', 'replied', 'skipped', 'unknown'].includes(target.status));
     if (targets.length > 0 && open.length === 0) continue;
     const since = acceptedAt?.at ?? person.lastSeenAt;
@@ -508,6 +532,7 @@ export function todayRungs(state: AnalyticsInput, now: Date): RungsPayload {
   }
 
   for (const person of state.people) {
+    if (hiddenPeople.has(person.id)) continue;
     const history = byPerson.get(person.id) ?? [];
     const reply = latest(history, ['reply_logged', 'reply_detected']);
     if (!reply) continue;
@@ -519,7 +544,7 @@ export function todayRungs(state: AnalyticsInput, now: Date): RungsPayload {
     if (cleared && cleared.at >= reply.at) continue;
     if (history.some((interaction) =>
       interaction.type === 'message_sent' && interaction.outcome === 'ok' && interaction.at >= reply.at)) continue;
-    const campaignId = history.find((interaction) => interaction.campaignId)?.campaignId;
+    const campaignId = liveCampaignId(person.id, history.find((interaction) => interaction.campaignId)?.campaignId);
     // A reply seen only in the inbox list is "not opened" until the thread has been read after it arrived.
     const threadRead = person.thread !== undefined && person.thread.readAt >= reply.at;
     replied.push(personEntry(state, 'replied_awaiting', person, campaignId, reply.at, reply.type === 'reply_detected'
@@ -528,6 +553,7 @@ export function todayRungs(state: AnalyticsInput, now: Date): RungsPayload {
   }
 
   for (const person of state.people) {
+    if (hiddenPeople.has(person.id)) continue;
     const history = byPerson.get(person.id) ?? [];
     const prepared = latest(history, PREPARED_TYPES);
     if (!prepared) continue;
@@ -545,7 +571,7 @@ export function todayRungs(state: AnalyticsInput, now: Date): RungsPayload {
     // An expired approval is no longer a draft waiting on you: the window to
     // send it closed, so it must not sit in the cockpit as live work.
     if (approval !== undefined && approval.expiresAt <= now.toISOString()) continue;
-    drafted.push(personEntry(state, 'drafted_unsent', person, prepared.campaignId, prepared.at, {
+    drafted.push(personEntry(state, 'drafted_unsent', person, liveCampaignId(person.id, prepared.campaignId), prepared.at, {
       mediaKey: mediaPresent(state, 'person', personMediaKey(person.profileSlug)),
       detail: approval === undefined
         ? 'no approval on file — prepare it again'
@@ -560,9 +586,9 @@ export function todayRungs(state: AnalyticsInput, now: Date): RungsPayload {
   const followups: RungEntry[] = [];
   const repliedIds = new Set(replied.map((entry) => entry.personId));
   for (const person of state.people) {
-    if (person.relationship !== 'connected' || repliedIds.has(person.id)) continue;
+    if (person.relationship !== 'connected' || repliedIds.has(person.id) || hiddenPeople.has(person.id)) continue;
     const history = byPerson.get(person.id) ?? [];
-    for (const target of state.targets.filter((candidate) => candidate.personId === person.id)) {
+    for (const target of targetsOf(person.id)) {
       if (target.status === 'skipped' || target.status === 'unknown') continue;
       const status = followUpStatus({
         person, campaignId: target.campaignId, interactions: history, settings: state.settings, now,

@@ -39,12 +39,14 @@ function useToggle(): [ReadonlySet<string>, (value: string) => void, () => void]
 /** One campaign and the people it targets, with their scores — targets filterable by status. */
 export default function CampaignDetail({ payload, onBack, onOpenPerson, onOpenJob, onChanged }: CampaignDetailProps) {
   const { campaign, targets, jobs } = payload;
-  const archived = campaign.archivedAt !== null;
+  const [archivedNow, setArchivedNow] = useState<boolean | null>(null);
+  const archived = archivedNow ?? campaign.archivedAt !== null;
   const [archiveError, setArchiveError] = useState<string | null>(null);
   const toggleArchived = async (): Promise<void> => {
     setArchiveError(null);
     try {
       await setCampaignArchived(campaign.id, !archived);
+      setArchivedNow(!archived);
       onChanged?.();
     } catch (err) {
       setArchiveError(err instanceof Error ? err.message : String(err));

@@ -49,33 +49,35 @@ export default function Campaigns({ payload, onOpen, onChanged }: CampaignsProps
   const [statusActive, toggleStatus, clearStatus] = useToggle();
   const [showArchived, setShowArchived] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // What the reader has just archived or restored, applied on top of the payload so the list keeps its state.
+  const [overrides, setOverrides] = useState<ReadonlyMap<string, boolean>>(new Map());
+  const isArchived = (campaign: CampaignsPayload['campaigns'][number]): boolean => overrides.get(campaign.campaignId) ?? campaign.archivedAt !== null;
 
-  const archivedCount = useMemo(() => payload.campaigns.filter((campaign) => campaign.archivedAt !== null).length, [payload.campaigns]);
+  const archivedCount = payload.campaigns.filter(isArchived).length;
 
   const toggleArchived = async (campaignId: string, archived: boolean): Promise<void> => {
     setError(null);
     try {
       await setCampaignArchived(campaignId, archived);
+      setOverrides((prev) => new Map(prev).set(campaignId, archived));
       onChanged?.();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
   };
 
-  const visible = useMemo(
-    () => payload.campaigns.filter((campaign) => showArchived || campaign.archivedAt === null),
-    [payload.campaigns, showArchived],
-  );
-  const statusCounts = useMemo(() => countBy(visible, (campaign) => campaign.status), [visible]);
+  const visible = payload.campaigns.filter((campaign) => showArchived || !isArchived(campaign));
+  const statusCounts = countBy(visible, (campaign) => campaign.status);
+  // A chip that vanished (its campaigns were archived away) must stop filtering, or the list
+  // is empty with nothing left to untoggle.
+  const activeStatuses = new Set([...statusActive].filter((status) => statusCounts.has(status)));
 
-  const filtered = useMemo(() => {
-    const needle = search.trim().toLowerCase();
-    return visible.filter((campaign) => {
-      if (statusActive.size > 0 && !statusActive.has(campaign.status)) return false;
-      if (needle === '') return true;
-      return [campaign.company, campaign.roleTitle].some((field) => field.toLowerCase().includes(needle));
-    });
-  }, [visible, search, statusActive]);
+  const needle = search.trim().toLowerCase();
+  const filtered = visible.filter((campaign) => {
+    if (activeStatuses.size > 0 && !activeStatuses.has(campaign.status)) return false;
+    if (needle === '') return true;
+    return [campaign.company, campaign.roleTitle].some((field) => field.toLowerCase().includes(needle));
+  });
 
   const sorted = useMemo(() => {
     const arr = [...filtered];
@@ -98,7 +100,7 @@ export default function Campaigns({ payload, onOpen, onChanged }: CampaignsProps
     {
       key: 'status',
       label: 'status',
-      active: statusActive,
+      active: activeStatuses,
       onToggle: toggleStatus,
       options: [...statusCounts.entries()].map(([value, count]) => ({ value, label: value, count, tone: `status-${value}` })),
     },
@@ -144,7 +146,7 @@ export default function Campaigns({ payload, onOpen, onChanged }: CampaignsProps
       ) : (
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {sorted.map((campaign) => {
-            const archived = campaign.archivedAt !== null;
+            const archived = isArchived(campaign);
             const progress = campaign.targets === 0 ? 0 : Math.round((campaign.contacted / campaign.targets) * 100);
             return (
               <article
@@ -160,7 +162,10 @@ export default function Campaigns({ payload, onOpen, onChanged }: CampaignsProps
                     <MediaCell kind="company" mediaKey={campaign.companyMediaKey} label={campaign.company} />
                     <p className="mt-1 truncate text-sm text-ink-muted">{campaign.roleTitle}</p>
                   </div>
-                  <Chip label={archived ? 'archived' : campaign.status} kind={archived ? 'status-closed' : `status-${campaign.status}`} />
+                  <div className="flex shrink-0 items-center gap-1">
+                    {archived ? <Chip label="archived" kind="status-closed" /> : null}
+                    <Chip label={campaign.status} kind={`status-${campaign.status}`} />
+                  </div>
                 </div>
                 <dl className="mt-3 grid grid-cols-4 gap-2 text-center">
                   {([['targets', campaign.targets], ['contacted', campaign.contacted], ['accepted', campaign.accepted], ['replied', campaign.replied]] as const).map(([label, value]) => (

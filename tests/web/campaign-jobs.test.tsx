@@ -18,6 +18,18 @@ const detail = (jobs: JobPayload[], targets: CampaignTargetPayload[]): CampaignD
 });
 const render = (p: CampaignDetailPayload) => renderToStaticMarkup(<CampaignDetail payload={p} onBack={() => {}} onOpenJob={() => {}} />);
 
+describe('CampaignDetail archive control', () => {
+  it('offers Archive on a live campaign and Restore, with an archived chip, on an archived one', () => {
+    const live = render(detail([], []));
+    expect(live).toContain('Archive');
+    expect(live).not.toContain('Restore');
+    const base = detail([], []);
+    const archived = render({ ...base, campaign: { ...base.campaign, archivedAt: '2026-10-10T00:00:00.000Z' } });
+    expect(archived).toContain('Restore');
+    expect(archived).toContain('>archived<');
+  });
+});
+
 describe('CampaignDetail jobs', () => {
   it('lists the campaign jobs with an Open job button each', () => {
     const html = render(detail([job('j1', 'Data Engineer'), job('j2', 'Platform Engineer')], [target(1, 'j1')]));
