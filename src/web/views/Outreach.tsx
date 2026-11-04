@@ -14,13 +14,19 @@ const TONE_FLAG = { mint: 'bg-mint-soft text-mint-ink', violet: 'bg-violet-soft 
 export interface OutreachProps {
   payload: SummaryPayload;
   onOpenPerson?: (personId: string) => void;
+  /** A message was sent: the owner refetches the summary so the queue and the "need you" count move on. */
+  onSent?: () => void;
 }
 
 /** A focus inbox: the people who need you on the left, their conversation and draft in the middle, why them on the right. */
-export default function Outreach({ payload, onOpenPerson }: OutreachProps) {
+export default function Outreach({ payload, onOpenPerson, onSent }: OutreachProps) {
   const [skipped, setSkipped] = useState<ReadonlySet<string>>(new Set());
   const [picked, setPicked] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
+  const [toast, setToast] = useState<ToastMessage | null>(null);
+  const dismiss = useCallback(() => setToast(null), []);
+  // The toast lives here, not in the person pane: the sent person leaves the queue and the pane unmounts.
+  const sent = (name: string): void => { setToast({ id: Date.now(), text: `Sent to ${name}` }); onSent?.(); };
   const groups = queueFromRungs(payload.rungs, skipped);
   const all = groups.flatMap((group) => group.entries);
   const current = all.find((entry) => entry.personId === picked) ?? all[0] ?? null;
@@ -47,9 +53,10 @@ export default function Outreach({ payload, onOpenPerson }: OutreachProps) {
       ) : (
         <div className="grid gap-3 lg:grid-cols-[290px_minmax(0,1fr)] xl:grid-cols-[290px_minmax(0,1fr)_280px]">
           <Queue groups={groups} currentId={current.personId} onPick={setPicked} disabled={sending} />
-          <PersonPane key={current.personId} personId={current.personId} title={current.title} subtitle={current.subtitle} score={current.score} waiting={groups.find((group) => group.entries.includes(current))?.rung === 'replied_awaiting'} onSkip={skip} onOpenPerson={onOpenPerson} locked={sending} onSendingChange={setSending} />
+          <PersonPane key={current.personId} personId={current.personId} title={current.title} subtitle={current.subtitle} score={current.score} waiting={groups.find((group) => group.entries.includes(current))?.rung === 'replied_awaiting'} onSkip={skip} onOpenPerson={onOpenPerson} locked={sending} onSendingChange={setSending} onSent={sent} />
         </div>
       )}
+      <Toast toast={toast} onDone={dismiss} />
     </div>
   );
 }
@@ -88,11 +95,11 @@ function Queue({ groups, currentId, onPick, disabled }: { groups: QueueGroup[]; 
   );
 }
 
-function PersonPane({ personId, title, subtitle, score, waiting, onSkip, onOpenPerson, locked, onSendingChange }: {
-  personId: string; title: string; subtitle: string; score: number | undefined; waiting: boolean; locked: boolean; onSendingChange: (sending: boolean) => void;
+function PersonPane({ personId, title, subtitle, score, waiting, onSkip, onOpenPerson, locked, onSendingChange, onSent }: {
+  personId: string; title: string; subtitle: string; score: number | undefined; waiting: boolean; locked: boolean; onSendingChange: (sending: boolean) => void; onSent: (name: string) => void;
   onSkip: (personId: string) => void; onOpenPerson: ((personId: string) => void) | undefined;
 }) {
-  const { data, error } = useEndpoint<PersonDetailPayload>(`/api/person/${encodeURIComponent(personId)}`);
+  const { data, error, reload } = useEndpoint<PersonDetailPayload>(`/api/person/${encodeURIComponent(personId)}`);
   const base = `/api/person/${encodeURIComponent(personId)}`;
   const savedDraft = data === null ? null : currentDraft(data.interactions);
   const [text, setText] = useState<string | null>(null);
@@ -102,24 +109,32 @@ function PersonPane({ personId, title, subtitle, score, waiting, onSkip, onOpenP
   const [busy, setBusy] = useState(false);
   const [readonly, setReadonly] = useState(false);
   const [actionError, setActionError] = useState<ActionError | null>(null);
-  const [toast, setToast] = useState<ToastMessage | null>(null);
   const [, rerender] = useReducer((n: number) => n + 1, 0);
   /** Bumped on every real change to the text, so a late read-and-draft answer never overwrites the owner's typing. */
   const edits = useRef(0);
   const flowRef = useRef<ReviewFlow | null>(null);
+  const onSentRef = useRef(onSent);
+  onSentRef.current = onSent;
   if (flowRef.current === null) {
     flowRef.current = new ReviewFlow(
       postJson,
       `/api/person/${encodeURIComponent(personId)}`,
       rerender,
-      (name) => { setText(null); setCleared(true); setCheck(null); setToast({ id: Date.now(), text: `Sent to ${name}` }); },
+      (name) => {
+        setText(null); setCleared(true); setCheck(null);
+        // The thread read before sending does not include the message just sent: show the refetched one.
+        setRead(null);
+        reload();
+        onSentRef.current(name);
+      },
       () => setReadonly(true),
     );
   }
   const flow = flowRef.current;
   const { review, reviewing, sending, error: reviewError } = flow.state;
   useEffect(() => { onSendingChange(sending); }, [sending, onSendingChange]);
-  const dismiss = useCallback(() => setToast(null), []);
+  // This pane can disappear mid-send (the queue moves on); never leave the queue locked behind it.
+  useEffect(() => () => onSendingChange(false), [onSendingChange]);
 
   const draft = cleared ? null : text ?? savedDraft?.text ?? null;
   const convo = read !== null
@@ -212,7 +227,6 @@ function PersonPane({ personId, title, subtitle, score, waiting, onSkip, onOpenP
       {review === null || readonly ? null : (
         <ReviewDialog review={review} sending={sending} error={reviewError} onConfirm={() => void flow.confirm()} onCancel={() => flow.cancel()} />
       )}
-      <Toast toast={toast} onDone={dismiss} />
     </>
   );
 }

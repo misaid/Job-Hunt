@@ -1,24 +1,35 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { withToken } from './token.js';
 
 export interface EndpointResult<T> {
   data: T | null;
   error: string | null;
+  /** True while a request is in flight, including a background refresh that keeps `data` on screen. */
   loading: boolean;
+  /** Fetch the same path again, keeping the current `data` until the answer arrives. */
+  reload: () => void;
 }
 
-export function useEndpoint<T>(path: string): EndpointResult<T> {
+/**
+ * Fetch one endpoint. A different `path` starts clean (the two payloads are not interchangeable, and
+ * a stale one would render the wrong view). A new `reloadKey` or `reload()` refetches the same path
+ * and keeps the old payload on screen until the new one arrives, so a refresh never blanks the view.
+ */
+export function useEndpoint<T>(path: string, reloadKey: number | string = 0): EndpointResult<T> {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
+  const [tick, setTick] = useState(0);
+  const loadedPath = useRef<string | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true);
-    // A new path must never show the old payload: the two shapes are not
-    // interchangeable, and a stale one renders the wrong view.
-    setData(null);
-    setError(null);
+    if (loadedPath.current !== path) {
+      setData(null);
+      setError(null);
+    }
+    loadedPath.current = path;
     fetch(withToken(path), { signal: controller.signal, credentials: 'same-origin' })
       .then(async (res) => {
         if (!res.ok) {
@@ -38,9 +49,10 @@ export function useEndpoint<T>(path: string): EndpointResult<T> {
         setLoading(false);
       });
     return () => controller.abort();
-  }, [path]);
+  }, [path, reloadKey, tick]);
 
-  return { data, error, loading };
+  const reload = useCallback(() => setTick((value) => value + 1), []);
+  return { data, error, loading, reload };
 }
 
 /** A refused action: carries the server's code and remedy so the UI can react to them. */
