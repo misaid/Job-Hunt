@@ -51,6 +51,19 @@ describe('media file layout', () => {
   });
 });
 
+describe('mediaAbsPath containment', () => {
+  it('refuses traversal and absolute paths', () => {
+    expect(() => mediaAbsPath('/data', '../../../.ssh/id_rsa')).toThrow(/outside the media folder/);
+    expect(() => mediaAbsPath('/data', 'media/../state.json')).toThrow(/outside the media folder/);
+    expect(() => mediaAbsPath('/data', '/etc/passwd')).toThrow(/outside the media folder/);
+    expect(() => mediaAbsPath('/data', 'media-evil/x.png')).toThrow(/outside the media folder/);
+  });
+
+  it('allows a file under media', () => {
+    expect(mediaAbsPath('/data', 'media/people/dana.png')).toBe('/data/media/people/dana.png');
+  });
+});
+
 describe('media keys per entity', () => {
   it('keys a person by profile slug', () => {
     expect(personMediaKey('Dana-Reed')).toBe('dana-reed');

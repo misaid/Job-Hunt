@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { motion } from 'motion/react';
 import Performance, { type PerformanceProps } from '@/views/Performance';
 import { formatCount, formatPercent } from '@/lib/format';
+import { HEAT_CLASS, heatLevel } from '@/lib/heat';
 
 function Panel({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -44,6 +45,9 @@ export default function Insights(props: PerformanceProps) {
 
       <div className="grid gap-3 lg:grid-cols-2">
         <Panel title="Send-time heatmap">
+          {payload.heatmap.max === 0 ? (
+            <p className="empty text-sm text-ink-muted">No sends yet. Once you send, this shows when in the week they went out.</p>
+          ) : (
           <div className="grid grid-cols-[3rem_repeat(4,minmax(0,1fr))] gap-1 text-xs text-ink-muted">
             <span />
             {payload.heatmap.dayparts.map((part) => <span key={part} className="text-center">{part}</span>)}
@@ -55,8 +59,7 @@ export default function Insights(props: PerformanceProps) {
                     key={index}
                     role="img"
                     aria-label={`${row.day} ${payload.heatmap.dayparts[index]}: ${count} sends`}
-                    className="flex h-7 items-center justify-center rounded-md bg-surface-2 text-[11px] font-bold text-ink"
-                    style={count === 0 ? undefined : { backgroundColor: `color-mix(in srgb, var(--jh-violet) ${Math.max(18, Math.round((count / payload.heatmap.max) * 100))}%, transparent)` }}
+                    className={`flex h-7 items-center justify-center rounded-md text-[11px] font-bold ${HEAT_CLASS[heatLevel(count, payload.heatmap.max)]}`}
                   >
                     {count === 0 ? '' : count}
                   </span>
@@ -64,9 +67,11 @@ export default function Insights(props: PerformanceProps) {
               </div>
             ))}
           </div>
+          )}
         </Panel>
 
         <Panel title="Job pipeline">
+          {applied === 0 ? <p className="empty text-sm text-ink-muted">No applications yet. Add one on the Board and it shows up here.</p> : (
           <ul className="space-y-2">
             {payload.pipeline.map((row) => (
               <li key={row.stage} className="flex items-center gap-3 text-sm">
@@ -78,9 +83,11 @@ export default function Insights(props: PerformanceProps) {
               </li>
             ))}
           </ul>
+          )}
         </Panel>
 
         <Panel title="Needs attention">
+          {needYou === 0 ? <p className="empty text-sm text-ink-muted">Nothing needs you right now.</p> : (
           <ul className="space-y-1.5 text-sm">
             {payload.attention.map((row) => (
               <li key={row.rung} className="flex items-center justify-between">
@@ -89,11 +96,12 @@ export default function Insights(props: PerformanceProps) {
               </li>
             ))}
           </ul>
+          )}
         </Panel>
 
         <Panel title="Campaign leaderboard">
           {payload.leaderboard.length === 0 ? (
-            <p className="text-sm text-ink-muted">No campaign has been contacted yet.</p>
+            <p className="empty text-sm text-ink-muted">No campaign has been contacted yet.</p>
           ) : (
             <ol className="space-y-1.5 text-sm">
               {payload.leaderboard.map((row, index) => (

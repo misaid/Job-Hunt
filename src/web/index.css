@@ -2,6 +2,18 @@
 @import "./tokens.css";
 
 /*
+ * The theme toggle sets data-theme on <html>, so `dark:` utilities must follow it.
+ * Tailwind's default variant tracks only the OS, which left manual Light/Dark half-applied.
+ * With "system" (no attribute) the OS preference still applies via the media query below.
+ */
+@custom-variant dark {
+  &:where([data-theme="dark"], [data-theme="dark"] *) { @slot; }
+  @media (prefers-color-scheme: dark) {
+    &:where(:root:not([data-theme="light"]), :root:not([data-theme="light"]) *) { @slot; }
+  }
+}
+
+/*
  * The palette lives in its own variables so the utilities can point at them.
  * `@theme inline` resolves a utility to the value it names, so the theme has
  * to name a variable (`var(--lmcp-card)`) rather than a colour: that way the
@@ -118,3 +130,20 @@ body {
 ::-webkit-scrollbar-thumb { background-color: var(--lmcp-border); border-radius: 999px; border: 2px solid var(--lmcp-background); }
 ::-webkit-scrollbar-thumb:hover { background-color: var(--lmcp-muted-foreground); }
 * { scrollbar-width: thin; scrollbar-color: var(--lmcp-border) transparent; }
+
+/*
+ * Focus: a 2px violet-ink ring with a 2px offset on every focusable element (design system, "Focus").
+ * Components that draw their own ring with focus-visible:ring-* keep it; this is the floor for the rest.
+ */
+:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--jh-violet-ink);
+  outline-offset: 2px;
+}
+
+/* The "nothing here" line inside a panel: a quiet, bounded box instead of floating text. */
+.empty {
+  border: 1px dashed var(--lmcp-border);
+  border-radius: 0.75rem;
+  padding: 0.75rem 1rem;
+  text-align: center;
+}

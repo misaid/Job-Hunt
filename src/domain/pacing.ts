@@ -23,6 +23,14 @@ export interface PacingOptions {
   campaignId?: string;
 }
 
+/**
+ * An ambiguous or unconfirmed send may well have gone out, so it counts against
+ * the caps like a confirmed one: pacing is about account risk, not bookkeeping.
+ */
+export function countsTowardPacing(interaction: { outcome: 'ok' | 'error'; error?: string }): boolean {
+  return interaction.outcome === 'ok' || interaction.error === 'ambiguous' || interaction.error === 'unconfirmed';
+}
+
 const LIMITS: Record<PacingKind, { daily: keyof Settings; weekly?: keyof Settings; type: 'invite_sent' | 'message_sent'; label: string }> = {
   invite: { daily: 'invitesPerDay', weekly: 'invitesPerWeek', type: 'invite_sent', label: 'connection requests' },
   message: { daily: 'messagesPerDay', type: 'message_sent', label: 'messages' },

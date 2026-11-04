@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { AppError } from '../errors.js';
+import { processStartTime } from './process-identity.js';
 
 export interface LockHolder {
   pid: number;
@@ -9,6 +10,8 @@ export interface LockHolder {
   lastActivityAt: string;
   busy: boolean;
   dashboardUrl: string | null;
+  /** The holder's process start time (see processStartTime). Absent in locks written by older versions. */
+  procStart?: string;
 }
 
 export interface InstanceLock {
@@ -41,6 +44,21 @@ function processAlive(pid: number): boolean {
   }
 }
 
+/**
+ * The pid is alive *and* is still the process that took the lock. A pid can be reused after a crash; without
+ * this a stale lock would look live, and take_over would send SIGTERM to whatever now has that number.
+ * A lock with no recorded start time (older version) or an unreadable one is trusted as before.
+ */
+function sameProcess(holder: LockHolder): boolean {
+  if (holder.procStart === undefined) return true;
+  const current = processStartTime(holder.pid);
+  return current === null || current === holder.procStart;
+}
+
+function holderAlive(holder: LockHolder): boolean {
+  return processAlive(holder.pid) && sameProcess(holder);
+}
+
 function parseHolder(raw: string): LockHolder | null {
   try {
     const v = JSON.parse(raw) as Partial<LockHolder>;
@@ -51,6 +69,7 @@ function parseHolder(raw: string): LockHolder | null {
       lastActivityAt: typeof v.lastActivityAt === 'string' ? v.lastActivityAt : '',
       busy: v.busy === true,
       dashboardUrl: typeof v.dashboardUrl === 'string' ? v.dashboardUrl : null,
+      ...(typeof v.procStart === 'string' && v.procStart !== '' ? { procStart: v.procStart } : {}),
     };
   } catch {
     return null;
@@ -100,7 +119,7 @@ function inspect(file: string): Inspection {
     throw err;
   }
   const holder = parseHolder(raw);
-  if (holder) return processAlive(holder.pid) ? { kind: 'live', holder } : { kind: 'stale' };
+  if (holder) return holderAlive(holder) ? { kind: 'live', holder } : { kind: 'stale' };
   return Date.now() - mtimeMs < CORRUPT_GRACE_MS ? { kind: 'unknown' } : { kind: 'stale' };
 }
 
@@ -152,8 +171,10 @@ export function acquireInstanceLock(dataDir: string, now: () => Date = () => new
   fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
   const file = lockPath(dataDir);
   const stamp = now().toISOString();
+  const procStart = processStartTime(process.pid);
   const state: LockHolder = {
     pid: process.pid, startedAt: stamp, lastActivityAt: stamp, busy: false, dashboardUrl: null,
+    ...(procStart === null ? {} : { procStart }),
   };
 
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -214,7 +235,8 @@ export async function requestTakeOver(
   if (!Number.isInteger(holder.pid) || holder.pid <= 1) return 'refused_busy';
   // Trust the file, not the caller's snapshot: the holder may have started sending, or been replaced.
   const current = readRaw(file);
-  if (!current || !processAlive(current.pid)) return 'taken_over';
+  // A dead pid, or a live pid that is no longer the process that took the lock (reused), has nobody to ask.
+  if (!current || !holderAlive(current)) return 'taken_over';
   if (current.pid !== holder.pid || current.busy) return 'refused_busy';
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TAKEOVER_TIMEOUT_MS;
   const signal = opts.signal ?? ((pid: number) => { process.kill(pid, 'SIGTERM'); });

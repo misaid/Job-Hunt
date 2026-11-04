@@ -24,7 +24,11 @@ const start = async (runtime?: { shutdown(): void | Promise<void>; isShuttingDow
 const url = (s: DashboardServer, p: string, token: string | null = TOKEN) => `http://127.0.0.1:${s.port}${p}${token ? `?t=${token}` : ''}`;
 const get = (s: DashboardServer, token: string | null = TOKEN) => fetch(url(s, '/api/runtime', token));
 const post = (s: DashboardServer, p: string, headers: Record<string, string> = {}, token: string | null = TOKEN) =>
-  fetch(url(s, p, token), { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: '{}' });
+  fetch(url(s, p, null), {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', origin: `http://127.0.0.1:${s.port}`, ...(token ? { 'x-dashboard-token': token } : {}), ...headers },
+    body: '{}',
+  });
 const writeBusyLock = (busy: boolean) =>
   fs.writeFileSync(path.join(dir, 'mcp.lock'), JSON.stringify({ pid: process.pid, startedAt: 'a', lastActivityAt: 'b', busy, dashboardUrl: null }));
 
@@ -126,11 +130,14 @@ describe('draining: after an accepted hand-over or once shutdown began', () => {
     };
     return { actions, calls };
   };
-  const actionPosts = (s: DashboardServer) => [
-    fetch(url(s, '/api/person/p1/read-and-draft'), { method: 'POST', body: '{}' }),
-    fetch(url(s, '/api/person/p1/review'), { method: 'POST', body: JSON.stringify({ text: 'Hi' }) }),
-    fetch(url(s, '/api/approval/a1/send'), { method: 'POST', body: JSON.stringify({ personId: 'p1', textHash: 'h' }) }),
-  ];
+  const actionPosts = (s: DashboardServer) => {
+    const headers = { origin: `http://127.0.0.1:${s.port}`, 'x-dashboard-token': TOKEN };
+    return [
+      fetch(url(s, '/api/person/p1/read-and-draft', null), { method: 'POST', headers, body: '{}' }),
+      fetch(url(s, '/api/person/p1/review', null), { method: 'POST', headers, body: JSON.stringify({ text: 'Hi' }) }),
+      fetch(url(s, '/api/approval/a1/send', null), { method: 'POST', headers, body: JSON.stringify({ personId: 'p1', textHash: 'h' }) }),
+    ];
+  };
 
   it('keep after an accepted hand-over is refused 503 SHUTTING_DOWN and the handed-over request stays', async () => {
     let release!: () => void;
@@ -158,7 +165,7 @@ describe('draining: after an accepted hand-over or once shutdown began', () => {
       expect(r.status).toBe(503);
       expect(await r.json()).toMatchObject({ code: 'SHUTTING_DOWN' });
     }
-    const check = await fetch(url(s, '/api/person/p1/draft-check'), { method: 'POST', body: JSON.stringify({ text: 'Hi' }) });
+    const check = await fetch(url(s, '/api/person/p1/draft-check', null), { method: 'POST', headers: { origin: `http://127.0.0.1:${s.port}`, 'x-dashboard-token': TOKEN }, body: JSON.stringify({ text: 'Hi' }) });
     expect(check.status).toBe(200);
     expect(calls).toEqual(['check']);
   });

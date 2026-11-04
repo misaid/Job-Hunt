@@ -1,9 +1,11 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState } from 'react';
 import { AnimatePresence, MotionConfig } from 'motion/react';
+import { AsyncPanel } from '@/components/AsyncPanel';
 import JobPanel from '@/components/JobPanel';
 import Shell from '@/components/Shell';
 import { useEndpoint, postJson, useTakeOverRequest } from '@/lib/api';
 import { waitingReplyCount } from '@/lib/outreach';
+import { formatHash, parseHash } from '@/lib/route';
 import { applyTheme, readTheme, type Tab, type ThemePref } from '@/lib/tabs';
 import CampaignDetail from '@/views/CampaignDetail';
 import Board from '@/views/Board';
@@ -29,13 +31,15 @@ import type {
 } from '../shared/api-contract';
 
 export default function App() {
-  const [tab, setTab] = useState<Tab>('board');
+  // The URL hash carries the tab and the open campaign or person, so a reload, a bookmark and Back all work.
+  const [initial] = useState(() => parseHash(window.location.hash));
+  const [tab, setTab] = useState<Tab>(initial.tab);
   // Company grouping is the useful default: variant attribution only exists
   // for sends that recorded a variantId, which older rows never did.
   const [groupBy, setGroupBy] = useState<GroupBy>('company');
-  const [campaignId, setCampaignId] = useState<string | null>(null);
+  const [campaignId, setCampaignId] = useState<string | null>(initial.campaignId);
   const [campaignOrigin, setCampaignOrigin] = useState<'campaigns' | 'person'>('campaigns');
-  const [personId, setPersonId] = useState<string | null>(null);
+  const [personId, setPersonId] = useState<string | null>(initial.personId);
   const [peopleFocus, setPeopleFocus] = useState<readonly string[] | null>(null);
   const [generated, setGenerated] = useState<string | null>(null);
   const [refresh, setRefresh] = useState(0);
@@ -46,6 +50,25 @@ export default function App() {
 
   useEffect(() => { applyTheme(theme); }, [theme]);
   useEffect(() => {
+    const next = formatHash({ tab, campaignId, personId });
+    if (window.location.hash === next) return;
+    // The first view replaces the empty hash; every later move is a history entry Back can return to.
+    if (window.location.hash === '') window.history.replaceState(null, '', next);
+    else window.history.pushState(null, '', next);
+  }, [tab, campaignId, personId]);
+  useEffect(() => {
+    const onRoute = (): void => {
+      const route = parseHash(window.location.hash);
+      setTab(route.tab);
+      setCampaignId(route.campaignId);
+      setPersonId(route.personId);
+      setJobId(null);
+    };
+    window.addEventListener('popstate', onRoute);
+    window.addEventListener('hashchange', onRoute);
+    return () => { window.removeEventListener('popstate', onRoute); window.removeEventListener('hashchange', onRoute); };
+  }, []);
+  useEffect(() => {
     if (jobId === null) return undefined;
     const onKey = (event: KeyboardEvent): void => { if (event.key === 'Escape') setJobId(null); };
     window.addEventListener('keydown', onKey);
@@ -53,7 +76,7 @@ export default function App() {
   }, [jobId]);
 
   const takeOver = useTakeOverRequest();
-  const summary = useEndpoint<SummaryPayload>(`/api/summary?r=${refresh}.${summaryTick}`);
+  const summary = useEndpoint<SummaryPayload>('/api/summary', `${refresh}.${summaryTick}`);
   const needCount = summary.data === null ? 0 : waitingReplyCount(summary.data.rungs);
 
   const changeTab = (next: Tab): void => {
@@ -96,35 +119,36 @@ export default function App() {
         onTheme={setTheme}
         goals={summary.data?.goals ?? null}
         nextInterview={summary.data?.nextInterview ?? null}
-        takeOver={takeOver.request === null ? null : {
-          requestedAt: takeOver.request.requestedAt, pending: takeOver.pending, handingOver: takeOver.handingOver, error: takeOver.error,
+        disconnected={takeOver.disconnected}
+        takeOver={takeOver.request === null && !takeOver.handingOver ? null : {
+          requestedAt: takeOver.request?.requestedAt ?? '', pending: takeOver.pending, handingOver: takeOver.handingOver, error: takeOver.error,
           onHandOver: takeOver.handOver, onKeep: takeOver.keep,
         }}
       >
         {tab === 'board' ? (
-          <AsyncPanel<JobsPayload> key={`board-${refresh}`} path="/api/jobs">
+          <AsyncPanel<JobsPayload> path="/api/jobs" reloadKey={refresh} label="The board">
             {(payload) => <Board payload={payload} onOpenJob={setJobId} />}
           </AsyncPanel>
         ) : null}
         {tab === 'outreach' ? (
-          <AsyncPanel<SummaryPayload> key={`outreach-${refresh}`} path="/api/summary" onLoaded={(payload) => setGenerated(payload.generatedAt)}>
-            {(payload) => <Outreach payload={payload} onOpenPerson={openPerson} />}
+          <AsyncPanel<SummaryPayload> path="/api/summary" reloadKey={`${refresh}.${summaryTick}`} label="Outreach" onLoaded={(payload) => setGenerated(payload.generatedAt)}>
+            {(payload) => <Outreach payload={payload} onOpenPerson={openPerson} onSent={() => setSummaryTick((value) => value + 1)} />}
           </AsyncPanel>
         ) : null}
         {tab === 'campaigns' ? (
           campaignId === null ? (
-            <AsyncPanel<CampaignsPayload> key={`campaign-list-${refresh}`} path="/api/campaigns">
+            <AsyncPanel<CampaignsPayload> path="/api/campaigns" reloadKey={refresh} label="Campaigns">
               {(payload) => <Campaigns payload={payload} onOpen={openCampaign} onChanged={() => setSummaryTick((value) => value + 1)} />}
             </AsyncPanel>
           ) : (
-            <AsyncPanel<CampaignDetailPayload> key={`campaign-detail-${refresh}`} path={`/api/campaign/${encodeURIComponent(campaignId)}`}>
+            <AsyncPanel<CampaignDetailPayload> path={`/api/campaign/${encodeURIComponent(campaignId)}`} reloadKey={refresh} label="This campaign">
               {(payload) => <CampaignDetail payload={payload} onBack={closeCampaign} onChanged={() => setSummaryTick((value) => value + 1)} onOpenPerson={openPerson} onOpenJob={setJobId} />}
             </AsyncPanel>
           )
         ) : null}
         {tab === 'people' ? (
           personId === null ? (
-            <AsyncPanel<PeoplePayload> key={`people-list-${refresh}`} path="/api/people">
+            <AsyncPanel<PeoplePayload> path="/api/people" reloadKey={refresh} label="People">
               {(payload) => (
                 <People
                   payload={payload}
@@ -136,7 +160,7 @@ export default function App() {
               )}
             </AsyncPanel>
           ) : (
-            <AsyncPanel<PersonDetailPayload> key={`person-detail-${refresh}`} path={`/api/person/${encodeURIComponent(personId)}`}>
+            <AsyncPanel<PersonDetailPayload> path={`/api/person/${encodeURIComponent(personId)}`} reloadKey={refresh} label="This person">
               {(payload) => (
                 <PersonDetail payload={payload} onBack={() => setPersonId(null)} onOpenCampaign={(id) => openCampaign(id, 'person')} />
               )}
@@ -144,16 +168,16 @@ export default function App() {
           )
         ) : null}
         {tab === 'insights' ? (
-          <AsyncPanel<PerfPayload> key={`insights-${refresh}`} path={`/api/perf?groupBy=${groupBy}`}>
+          <AsyncPanel<PerfPayload> path={`/api/perf?groupBy=${groupBy}`} reloadKey={refresh} label="Insights">
             {(payload) => <Insights payload={payload} groupBy={groupBy} onGroupBy={setGroupBy} />}
           </AsyncPanel>
         ) : null}
         {tab === 'settings' ? (
-          <div key={`settings-${refresh}`} className="space-y-8">
-            <AsyncPanel<SettingsPayload> path="/api/settings">
+          <div className="space-y-8">
+            <AsyncPanel<SettingsPayload> path="/api/settings" reloadKey={refresh} label="Settings">
               {(payload) => <Settings payload={payload} />}
             </AsyncPanel>
-            <AsyncPanel<VariantsPayload> path="/api/variants">
+            <AsyncPanel<VariantsPayload> path="/api/variants" reloadKey={refresh} label="Variants">
               {(payload) => <Variants payload={payload} />}
             </AsyncPanel>
           </div>
@@ -176,26 +200,6 @@ export default function App() {
   );
 }
 
-/** Fetches one endpoint and hands the payload to its view, or says why it could not. */
-export function AsyncPanel<T>({
-  path,
-  children,
-  onLoaded,
-}: {
-  path: string;
-  children: (data: T) => ReactNode;
-  onLoaded?: (data: T) => void;
-}) {
-  const { data, error, loading } = useEndpoint<T>(path);
-  useEffect(() => {
-    if (data !== null && onLoaded !== undefined) onLoaded(data);
-  }, [data, onLoaded]);
-  if (loading) return <p className="empty text-sm text-muted-foreground">Loading…</p>;
-  if (error !== null) return <p className="empty text-sm text-destructive">{error}</p>;
-  if (data === null) return <p className="empty text-sm text-muted-foreground">Nothing to show.</p>;
-  return <>{children(data)}</>;
-}
-
 interface JobPanelHostProps {
   jobId: string;
   refresh: number;
@@ -208,10 +212,12 @@ interface JobPanelHostProps {
 
 /** Loads one job's detail and shows the drawer; stays out of the way until the payload is here. */
 function JobPanelHost({ jobId, refresh, onClose, onOpenCampaign, onOpenOutreach, onChanged }: JobPanelHostProps) {
-  const { data, error } = useEndpoint<JobDetailPayload>(`/api/job/${encodeURIComponent(jobId)}?r=${refresh}`);
+  const { data, error } = useEndpoint<JobDetailPayload>(`/api/job/${encodeURIComponent(jobId)}`, refresh);
   const [writeError, setWriteError] = useState<string | null>(null);
   if (data === null) return error === null ? null : <p className="fixed bottom-4 right-4 z-50 rounded-xl bg-coral-soft px-3 py-2 text-sm text-coral-ink">{error}</p>;
   const write = async (route: string, body: unknown): Promise<void> => {
+    // A new attempt starts clean: an old failure must not outlive the retry that succeeded.
+    setWriteError(null);
     try {
       await postJson(`/api/job/${encodeURIComponent(jobId)}/${route}`, body);
       onChanged(route !== 'interview');

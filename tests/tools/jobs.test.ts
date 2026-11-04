@@ -114,7 +114,9 @@ describe('add_campaign_for_job', () => {
     const result = await addCampaignForJob(deps, { jobId: job.id });
     expect(result.existing).toBe(false);
     expect(result.campaign.company).toBe('Michetti');
-    expect(result.campaign.appliedAt).toBe('2026-10-21T00:00:00.000Z');
+    // Not the posting date: the job was recorded as applied when it was added.
+    expect(result.campaign.appliedAt).not.toBe('2026-10-21T00:00:00.000Z');
+    expect(result.campaign.appliedAt).toBe(deps.store.getJob(job.id).history?.[0]?.at);
     expect(result.job.campaignId).toBe(result.campaign.id);
   });
 

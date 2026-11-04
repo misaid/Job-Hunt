@@ -94,7 +94,7 @@ export function registerRuntimeTools(server: McpServer, deps: MutableDeps, hooks
             return { status: 'refused_busy', message: `The owner (pid ${holder.pid}) is busy with a browser action. Wait for it to finish, then call take_over again.` };
           }
           if (result === 'timed_out') {
-            return { status: 'timed_out', message: `The owner (pid ${holder.pid}) did not step down in time. They may have chosen "Keep this one" on the running dashboard. This MCP stays on standby.` };
+            return { status: 'timed_out', message: `The owner (pid ${holder.pid}) was asked to shut down but was still running after the wait, so it may be finishing a browser action. It was not given a Keep/Hand over choice: take_over signals it directly, so "Keep this one" does not apply here. This MCP stays on standby; call take_over again in a moment.` };
           }
         }
         await activate(deps);

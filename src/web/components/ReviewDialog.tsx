@@ -1,4 +1,6 @@
+import { useRef } from 'react';
 import { Media } from '@/components/Media';
+import { useModalFocus } from '@/lib/modal-focus';
 import type { ActionError } from '@/lib/compose';
 import type { ReviewResult } from '../../shared/api-contract';
 
@@ -15,9 +17,14 @@ export default function ReviewDialog({ review, onConfirm, onCancel, sending, err
   const { recipient } = review;
   // An unknown outcome or a stale review can never be confirmed again; the user starts a new review.
   const locked = error !== null && (error.kind === 'ambiguous' || error.kind === 'stale');
+  const dialog = useRef<HTMLDivElement>(null);
+  // A send in flight cannot be backed out of: Escape and the backdrop do nothing until it settles.
+  const close = (): void => { if (!sending) onCancel(); };
+  // Focus starts on the safe choice (back out), never on the button that sends.
+  useModalFocus(dialog, { initialFocus: '[data-autofocus]', onEscape: close });
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-scrim-ink/50 p-4">
-      <div role="dialog" aria-modal="true" aria-label="Review before sending" className="w-full max-w-lg space-y-3 rounded-2xl bg-surface p-5 shadow-lg">
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-scrim-ink/50 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) close(); }}>
+      <div ref={dialog} role="dialog" aria-modal="true" aria-label="Review before sending" className="w-full max-w-lg space-y-3 rounded-2xl bg-surface p-5 shadow-lg">
         <div className="flex items-center gap-3">
           <Media kind="person" mediaKey={recipient.mediaKey} label={recipient.name} />
           <div className="min-w-0">
@@ -31,7 +38,7 @@ export default function ReviewDialog({ review, onConfirm, onCancel, sending, err
         </ul>
         {error === null ? null : <p role="alert" className="rounded-xl bg-coral-soft px-3 py-2 text-sm text-coral-ink">{error.text}</p>}
         <div className="flex flex-wrap justify-end gap-2">
-          <button type="button" className="rounded-xl bg-surface-2 px-3.5 py-2 text-sm font-bold text-ink" onClick={onCancel}>{locked ? 'Close' : 'Back to editing'}</button>
+          <button type="button" data-autofocus disabled={sending} className="rounded-xl bg-surface-2 px-3.5 py-2 text-sm font-bold text-ink disabled:opacity-50" onClick={onCancel}>{locked ? 'Close' : 'Back to editing'}</button>
           <button
             type="button"
             disabled={sending || locked}

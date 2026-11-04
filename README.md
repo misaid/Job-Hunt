@@ -24,7 +24,7 @@ Nothing is sent without a prepared approval id. Nothing runs in the background.
 | Stats, settings, data | Stats, pacing, quiet hours, daily goals, export and import | `get_outreach_stats`, `get_settings`, `update_settings`, `export_data`, `import_data` |
 | Session and runtime | Sign-in, readiness, closing a stuck messaging overlay, standby and take-over | `auth_status`, `is_ready`, `close_overlay`, `mcp_status`, `take_over` |
 
-**Dashboard (J\*b Hunt)**: Board (kanban and list of applied jobs, archive with undo, restore, job drawer with fit and best contacts), Outreach (who replied, accepted or is due a follow-up; read thread and draft; edit; review; "Yes, send to <name>"), Campaigns, Insights (KPIs, send-time heatmap, pipeline, leaderboard) and Settings (daily goals, variants). It runs inside the MCP; `npm run dashboard` alone is read-only.
+**Dashboard (J\*b Hunt)**: Board (kanban and list of applied jobs, archive with undo, restore, job drawer with fit and best contacts), Outreach (who replied, accepted or is due a follow-up; read thread and draft; edit; review; "Yes, send to <name>"), Campaigns, Insights (KPIs, send-time heatmap, pipeline, leaderboard) and Settings (daily goals, variants). It runs inside the MCP. `npm run dashboard` alone can edit local data (settings, campaigns, job stages, clearing Outreach rungs) but cannot read threads, draft or send.
 
 **Safety**: single-use approvals with a 15 minute life; `[ ] < > { }` and look-alikes refused on every send path; placeholder, recipient, duplicate, pacing and quiet-hours checks at send time; a canceled approval is never sent; one MCP, one Chromium and one dashboard at a time; shutdown waits for a send in progress.
 
@@ -86,11 +86,14 @@ Or build once and point at `dist/index.js` with `node`.
 5. "Draft an advice-first message for Dana." → `get_outreach_context`, then
    `prepare_message`, then `send_message` after approval
 
-Messages and connection notes are locked against unfilled template tokens:
-`prepare_message` (and the send path) refuse any text that still contains
-`{{...}}`, `[name]`, `[first_name]`, `[role]`, `[company]`, or a close variant,
-returning `UNRESOLVED_PLACEHOLDER` before an approval exists. Variants can keep
-those tokens — fill them with this person's real details when you write the draft.
+Messages and connection notes are locked in two layers. First, the characters
+`[ ] < > { }` (and look-alikes such as `〈 〉 ‹ › 【 】 ❴ ❵ ⟦ ⟧ ⟪ ⟫ 《 》 « »`) are never
+sent, so a leftover `{{name}}`, `[name]` or `[company]` is refused with
+`FORBIDDEN_CHARACTERS`. Second, a template token written without brackets, such as
+`%first_name%` or `__company__`, is refused with `UNRESOLVED_PLACEHOLDER`. Both fire in
+`prepare_message`, `prepare_connection_request` and again on the send path, before any
+approval exists. Variants can keep tokens — fill them with this person's real details
+when you write the draft.
 
 Connection requests work with or without a note: when `prepare_connection_request`
 gets no note, `send_connection_request` clicks Send directly and never opens the
@@ -146,7 +149,7 @@ copied into this repository.
 | `npm run typecheck` | strict TypeScript check |
 | `LINKEDIN_SMOKE=1 npm run smoke -- --company "Acme"` | read-only live search, never sends |
 | `npm run smoke` | refuses to run without the `LINKEDIN_SMOKE=1` env var by design |
-| `npm run dashboard` | cockpit UI over the local state file (read-only except clearing Today rungs) |
+| `npm run dashboard` | cockpit UI over the local state file (local edits only; no browser, no sending) |
 
 ## Dashboard
 
@@ -157,34 +160,39 @@ npm run dashboard      # http://127.0.0.1:8787 — prints a tokenised URL
 A cockpit over the same `state.json`. It never opens a browser, so it is safe to
 run while the MCP server is running. `LINKEDIN_MCP_DASHBOARD_PORT` moves it off 8787.
 
-Tabs: **Today** (who accepted, who replied, what was drafted and never sent, new
-jobs, high-scoring people you have not contacted), **Performance** (funnel,
-accept/reply rates over time, by variant/company, score composition, time to
-accept and time to reply, pacing against your caps), **Campaigns**, **Jobs**
-(each posting also shows how much outreach has happened at that company, joined
-by company name), **Applied** (the same job table narrowed to postings in
-process), **People**, **Settings** (also shows the quiet-hours window).
+Tabs (each has its own URL hash, so a reload or the Back button returns you to it,
+including an open campaign or person): **Board** (applied jobs as a kanban or list,
+archive with undo, job drawer with fit and best contacts), **Outreach** (who replied,
+accepted or is due a follow-up; read thread and draft; review; send), **Campaigns**
+(archive and restore with undo), **People**, **Insights** (KPIs, send-time heatmap,
+pipeline, leaderboard, funnel, rates, pacing against your caps) and **Settings**
+(caps, goals, quiet hours, variants).
 
-The three to-do Today rungs (**Accepted — message them**, **Replied — your turn**,
-**Drafted, never sent**) have a **clear** button. It is the only thing in the
-dashboard that writes: clearing an accepted person sets their target to
-`not_reached_out`, clearing a reply sets the replied target to `messaged`, and
-clearing a draft appends a `draft_cleared` marker so a prepared draft that is no
-longer worth sending stops waiting on you. None of them records a send, so the
-funnel and pacing stay accurate. Entries whose reply was logged outside a
-campaign have no target to move and are reported as skipped.
+The standalone dashboard writes local data only: settings, archiving and restoring
+campaigns, adding a job and moving it between stages, and clearing a stale Outreach rung.
+Clearing an accepted person sets their target to `not_reached_out`, clearing a reply
+sets the replied target to `messaged`, and clearing a draft appends a `draft_cleared`
+marker so a prepared draft that is no longer worth sending stops waiting on you. None
+of them records a send, so the funnel and pacing stay accurate. Entries whose reply was
+logged outside a campaign have no target to move and are reported as skipped.
 
 High-scoring people render as cards; **see all N in People** opens the People tab
 scoped to exactly those people, with a "show everyone" link to drop the scope.
 
-Jobs, People, and Campaigns each have an **export CSV** button next to their
+People and Campaigns each have an **export CSV** button next to their
 filter bar — it exports exactly the rows the current filters and search leave on
 screen, not the whole table.
 
 Everything is computed server-side from the store; the page only renders. Access
-requires the per-run token in the URL it prints, which is set as a cookie on
-first load — a convenient guard against another web page reading your outreach
-data out of your browser.
+requires the token in the URL it prints. The token is stored in `dashboard-token` in the
+data directory, so the URL is stable across restarts and can be bookmarked; set
+`LINKEDIN_MCP_ROTATE_DASHBOARD_TOKEN=1` for one start to issue a new one. The page keeps
+the token for its tab, sends it as a header (never in an API URL, and `?t=` is accepted
+only on reads) and removes it from the address bar. The server also checks the `Host`
+header (loopback and its own port only), requires a matching `Origin` on every write,
+and sends a Content-Security-Policy, `nosniff` and `no-referrer`. Together that is a guard
+against another web page reading or changing your outreach data through your browser;
+it is not a defence against another program running as you.
 
 ## Dashboard actions
 
@@ -202,8 +210,8 @@ accepted people, not just show them. Everything goes through the same checks as 
 - The characters `[ ] < > { }` are never sent. Text containing them cannot be reviewed.
 - Claude drafting runs through your local `claude` CLI with no tools, so it can only
   return text.
-- The standalone `npm run dashboard` stays read-only: the buttons answer "start the
-  MCP to use this".
+- The standalone `npm run dashboard` cannot do any of this (it has no browser): the
+  buttons answer "start the MCP to use this".
 
 ## One MCP at a time
 
@@ -213,9 +221,15 @@ a lock (`mcp.lock` in the data directory) and stays active. A second one starts 
 
 - `mcp_status` reports whether this server is active or on standby and where the
   dashboard is.
-- `take_over` asks the active server to let go. The active dashboard then shows a
-  banner with **Hand over** (release the lock; the waiting one activates) or
-  **Keep this one** (decline; the waiter stays on standby).
+- A server that starts on standby announces itself, and the active dashboard shows a
+  pinned banner with **Hand over** (confirm; the active server closes its browser and
+  dashboard, the lock is released and the waiting one activates) or **Keep this one**
+  (decline; the waiter stays on standby). After a hand-over the old dashboard says it
+  has been disconnected.
+- `take_over` is the other route, for when the owner already agreed in chat: it signals
+  the active server to shut down and waits up to ten seconds for it to exit. It does
+  not offer Keep/Hand over; a busy owner is refused, and if the owner is still running
+  after the wait the call reports that and the server stays on standby.
 - `npm run login` and `npm run smoke` refuse to run while an MCP server is running.
 
 ## Manual end-to-end check

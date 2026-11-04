@@ -1,0 +1,17 @@
+export type HeatLevel = 'none' | 'low' | 'high';
+
+/**
+ * Heatmap cells use only the design system's text/ground pairs, so every label meets 4.5:1 in both
+ * themes. (A translucent violet at a varying alpha put the same dark text on anything from pale to
+ * saturated, which failed at the dark end.) The count is written in the cell, so two steps are enough.
+ */
+export function heatLevel(count: number, max: number): HeatLevel {
+  if (count <= 0 || max <= 0) return 'none';
+  return count / max > 0.5 ? 'high' : 'low';
+}
+
+export const HEAT_CLASS: Record<HeatLevel, string> = {
+  none: 'bg-surface-2 text-ink',
+  low: 'bg-violet-soft text-violet-ink',
+  high: 'bg-violet text-on-violet',
+};
