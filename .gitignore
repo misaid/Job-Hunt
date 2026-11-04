@@ -3,4 +3,5 @@ dist/
 *.log
 .superpowers/
 tests/fixtures/raw/
-screenshots/
+screenshots/*
+!screenshots/review-fixes/
