@@ -21,6 +21,8 @@ export interface Campaign {
   jobDescription: string;
   appliedAt?: string;
   status: CampaignStatus;
+  /** Set when the campaign is archived: hidden from default lists, history kept. Independent of `status`. */
+  archivedAt?: string;
   createdAt: string;
 }
 

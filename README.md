@@ -13,7 +13,7 @@ Nothing is sent without a prepared approval id. Nothing runs in the background.
 
 | Area | What it does | Tools |
 |---|---|---|
-| Campaigns | A campaign per job you applied to; update, list, inspect | `create_campaign`, `create_campaign_from_job`, `add_campaign_for_job`, `update_campaign`, `list_campaigns`, `get_campaign`, `list_targets` |
+| Campaigns | A campaign per job you applied to; update, list, inspect | `create_campaign`, `create_campaign_from_job`, `add_campaign_for_job`, `update_campaign`, `archive_campaign`, `unarchive_campaign`, `list_campaigns`, `get_campaign`, `list_targets` |
 | People | Search a company, rank by role fit, persona, degree and mutuals; notes | `search_people`, `list_connections`, `refresh_people`, `resolve_unknown`, `set_person_note` |
 | Connection requests | With or without a note, sent only after approval | `prepare_connection_request(s)`, `send_connection_request`, `check_accepted_connections` |
 | Messages | Drafting context, messages and follow-ups, sent only after approval | `get_outreach_context`, `prepare_message`, `prepare_follow_up`, `send_message`, `list_approvals`, `cancel_approval`, `log_reply` |

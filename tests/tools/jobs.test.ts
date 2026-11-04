@@ -130,3 +130,16 @@ describe('add_campaign_for_job', () => {
     await expect(addCampaignForJob(deps, { jobId: 'job_missing' })).rejects.toThrow(/No job/);
   });
 });
+
+describe('archive_campaign', () => {
+  it('hides an archived campaign from list_campaigns unless asked, and restores it', async () => {
+    const { archiveCampaign, unarchiveCampaign, listCampaigns } = await import('../../src/tools/campaigns.js');
+    const a = deps.store.createCampaign({ company: 'Acme', roleTitle: 'SWE', jobDescription: 'a' });
+    deps.store.createCampaign({ company: 'Globex', roleTitle: 'SRE', jobDescription: 'b' });
+    await archiveCampaign(deps, { campaignId: a.id });
+    expect((await listCampaigns(deps, {})).map((c) => c.company)).toEqual(['Globex']);
+    expect(await listCampaigns(deps, { includeArchived: true })).toHaveLength(2);
+    await unarchiveCampaign(deps, { campaignId: a.id });
+    expect(await listCampaigns(deps, {})).toHaveLength(2);
+  });
+});

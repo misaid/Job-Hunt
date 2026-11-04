@@ -272,3 +272,13 @@ describe('detected replies in the replied_awaiting rung', () => {
     expect(todayRungs(stale, NOW).groups.find((g) => g.rung === 'replied_awaiting')?.entries[0]?.detail).toBe('New reply, not opened');
   });
 });
+
+describe('archived campaigns', () => {
+  it('stop surfacing high-score suggestions on Today', () => {
+    const base = state({ people: [person(1)], targets: [target('per_1', 90, 'new')] });
+    const live = todayRungs(base, NOW).groups.find((g) => g.rung === 'high_score_uncontacted');
+    expect(live?.entries).toHaveLength(1);
+    const archived = { ...base, campaigns: base.campaigns.map((c) => ({ ...c, archivedAt: '2026-10-10T00:00:00.000Z' })) };
+    expect(todayRungs(archived, NOW).groups.find((g) => g.rung === 'high_score_uncontacted')?.entries).toHaveLength(0);
+  });
+});

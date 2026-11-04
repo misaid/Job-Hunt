@@ -248,6 +248,7 @@ export function campaignPayload(state: StateDoc, campaignId: string): CampaignDe
       company: rollup.company,
       roleTitle: rollup.roleTitle,
       status: rollup.status,
+      archivedAt: rollup.archivedAt,
       companyMediaKey: mediaKeyFor(state.media, 'company', rollup.companyMediaKey),
       targets: rollup.targets,
       contacted: rollup.contacted,
