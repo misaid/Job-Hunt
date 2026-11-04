@@ -39,11 +39,32 @@ export function appendActionLog(file: string, entry: ActionLogEntry): void {
   fs.appendFileSync(file, `${JSON.stringify(entry)}\n`, { mode: 0o600 });
 }
 
+/**
+ * The log is a diary, not the record: the state file is. A write to it that fails (disk full, a permissions
+ * change) must never turn a send that already happened into an error, so callers that follow a send use this.
+ * Returns whether the entry was written.
+ */
+export function appendActionLogSafe(file: string, entry: ActionLogEntry): boolean {
+  try {
+    appendActionLog(file, entry);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Entries oldest first. A line that does not parse (a write torn by a crash) is skipped, not fatal. */
 export function readActionLog(file: string): ActionLogEntry[] {
   if (!fs.existsSync(file)) return [];
-  return fs
-    .readFileSync(file, 'utf8')
-    .split('\n')
-    .filter((line) => line.trim().length > 0)
-    .map((line) => JSON.parse(line) as ActionLogEntry);
+  const entries: ActionLogEntry[] = [];
+  for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
+    if (line.trim().length === 0) continue;
+    try {
+      const parsed: unknown = JSON.parse(line);
+      if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) entries.push(parsed as ActionLogEntry);
+    } catch {
+      // a torn or hand-edited line
+    }
+  }
+  return entries;
 }

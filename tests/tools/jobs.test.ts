@@ -114,7 +114,9 @@ describe('add_campaign_for_job', () => {
     const result = await addCampaignForJob(deps, { jobId: job.id });
     expect(result.existing).toBe(false);
     expect(result.campaign.company).toBe('Michetti');
-    expect(result.campaign.appliedAt).toBe('2026-10-21T00:00:00.000Z');
+    // Not the posting date: the job was recorded as applied when it was added.
+    expect(result.campaign.appliedAt).not.toBe('2026-10-21T00:00:00.000Z');
+    expect(result.campaign.appliedAt).toBe(deps.store.getJob(job.id).history?.[0]?.at);
     expect(result.job.campaignId).toBe(result.campaign.id);
   });
 
@@ -128,5 +130,18 @@ describe('add_campaign_for_job', () => {
 
   it('reports an unknown job id', async () => {
     await expect(addCampaignForJob(deps, { jobId: 'job_missing' })).rejects.toThrow(/No job/);
+  });
+});
+
+describe('archive_campaign', () => {
+  it('hides an archived campaign from list_campaigns unless asked, and restores it', async () => {
+    const { archiveCampaign, unarchiveCampaign, listCampaigns } = await import('../../src/tools/campaigns.js');
+    const a = deps.store.createCampaign({ company: 'Acme', roleTitle: 'SWE', jobDescription: 'a' });
+    deps.store.createCampaign({ company: 'Globex', roleTitle: 'SRE', jobDescription: 'b' });
+    await archiveCampaign(deps, { campaignId: a.id });
+    expect((await listCampaigns(deps, {})).map((c) => c.company)).toEqual(['Globex']);
+    expect(await listCampaigns(deps, { includeArchived: true })).toHaveLength(2);
+    await unarchiveCampaign(deps, { campaignId: a.id });
+    expect(await listCampaigns(deps, {})).toHaveLength(2);
   });
 });

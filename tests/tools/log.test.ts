@@ -31,3 +31,19 @@ describe('action log', () => {
     expect(readActionLog(file)).toEqual([]);
   });
 });
+
+describe('action log resilience', () => {
+  it('skips a torn or garbage line instead of failing the whole read', () => {
+    appendActionLog(file, { at: '2026-10-19T12:00:00.000Z', tool: 'send_message', outcome: 'ok' });
+    fs.appendFileSync(file, '{"at":"2026-10-19T12:01:00.000Z","tool":"send_mess\n');
+    fs.appendFileSync(file, 'null\n[]\nnot json\n');
+    appendActionLog(file, { at: '2026-10-19T12:02:00.000Z', tool: 'send_message', outcome: 'error' });
+    expect(readActionLog(file).map((entry) => entry.at)).toEqual(['2026-10-19T12:00:00.000Z', '2026-10-19T12:02:00.000Z']);
+  });
+
+  it('appendActionLogSafe reports failure instead of throwing', async () => {
+    const { appendActionLogSafe } = await import('../../src/tools/log.js');
+    fs.writeFileSync(path.join(dir, 'logs'), 'a file where the logs directory should be');
+    expect(appendActionLogSafe(file, { at: 'x', tool: 'send_message', outcome: 'ok' })).toBe(false);
+  });
+});

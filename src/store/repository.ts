@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { AppError } from '../errors.js';
 import { APPROVAL_TTL_MS } from '../config.js';
+import { countsTowardPacing } from '../domain/pacing.js';
 import { applySettingsPatch } from '../domain/settings.js';
 import type { StateFile, StateDoc } from './state.js';
 import type {
@@ -110,6 +111,22 @@ export interface TargetRow {
   person: Person;
 }
 
+/** An unused approval that expired or was canceled this long ago has nothing left to say. */
+const APPROVAL_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
+
+/**
+ * Drop approvals that were never used and are long dead, so the list (and the state file) do not grow
+ * with every draft forever. Used approvals stay: they are the audit trail for what was sent.
+ */
+export function pruneApprovals(doc: StateDoc, now: Date): void {
+  const cutoff = now.getTime() - APPROVAL_RETENTION_MS;
+  doc.approvals = doc.approvals.filter((approval) => {
+    if (approval.usedAt !== undefined) return true;
+    const deadAt = Date.parse(approval.canceledAt ?? approval.expiresAt);
+    return Number.isNaN(deadAt) || deadAt > cutoff;
+  });
+}
+
 export class Store {
   private readonly stateFile: StateFile;
   private readonly clock: () => Date;
@@ -165,6 +182,7 @@ export class Store {
       expiresAt: new Date(created.getTime() + ttl).toISOString(),
     };
     return this.update((doc) => {
+      pruneApprovals(doc, created);
       doc.approvals.push(approval);
       return approval;
     });
@@ -191,6 +209,18 @@ export class Store {
     });
   }
 
+  /** Record how a started send ended. Idempotent: the first outcome wins. */
+  settleApproval(id: string, as: NonNullable<Approval['settledAs']>): Approval {
+    return this.update(() => {
+      const approval = this.getApproval(id);
+      if (approval.settledAt === undefined) {
+        approval.settledAt = this.clock().toISOString();
+        approval.settledAs = as;
+      }
+      return approval;
+    });
+  }
+
   getProfile(): CandidateProfile | null {
     return this.raw().profile;
   }
@@ -213,7 +243,21 @@ export class Store {
     });
   }
 
+  /**
+   * `appliedAt` is shown as the date you applied, so text that is not a date must not be stored as one.
+   * Normalised to an ISO timestamp.
+   */
+  private normalizeAppliedAt(value: string | undefined): string | undefined {
+    if (value === undefined || value.trim() === '') return undefined;
+    const ms = Date.parse(value);
+    if (Number.isNaN(ms)) {
+      throw new AppError('INVALID_INPUT', `appliedAt "${value}" is not a date`, 'Pass an ISO date such as 2026-10-19 or 2026-10-19T14:00:00-06:00.');
+    }
+    return new Date(ms).toISOString();
+  }
+
   createCampaign(input: CreateCampaignInput): Campaign {
+    const appliedAt = this.normalizeAppliedAt(input.appliedAt);
     const company = input.company?.trim();
     const roleTitle = input.roleTitle?.trim();
     if (!company) throw new AppError('INVALID_INPUT', 'company is required', 'Pass the company name.');
@@ -227,11 +271,11 @@ export class Store {
       createdAt: this.clock().toISOString(),
       ...(input.companyUrl ? { companyUrl: input.companyUrl } : {}),
       ...(input.jobUrl ? { jobUrl: input.jobUrl } : {}),
-      ...(input.appliedAt ? { appliedAt: input.appliedAt } : {}),
+      ...(appliedAt ? { appliedAt } : {}),
     };
     return this.update((doc) => {
       doc.campaigns.push(campaign);
-      if (input.appliedAt) {
+      if (appliedAt) {
         const existingJob = doc.jobs.find((j) => j.campaignId === campaign.id);
         if (!existingJob) {
           const at = this.clock().toISOString();
@@ -253,6 +297,23 @@ export class Store {
           } as import('../types.js').Job);
         }
       }
+      return campaign;
+    });
+  }
+
+  /** Archive hides a campaign from default lists and Today without touching its status or history. Idempotent. */
+  archiveCampaign(id: string): Campaign {
+    return this.update(() => {
+      const campaign = this.getCampaign(id);
+      if (campaign.archivedAt === undefined) campaign.archivedAt = this.clock().toISOString();
+      return campaign;
+    });
+  }
+
+  unarchiveCampaign(id: string): Campaign {
+    return this.update(() => {
+      const campaign = this.getCampaign(id);
+      delete campaign.archivedAt;
       return campaign;
     });
   }
@@ -508,7 +569,10 @@ export class Store {
     if (existingCampaign) return existingCampaign;
     const company = input?.company ?? job.company ?? 'Unknown';
     const roleTitle = input?.roleTitle ?? job.title ?? 'Unknown';
-    const appliedAt = input?.appliedAt ?? job.postedAt ?? null;
+    // When the posting went up is not when you applied: only an explicit date, or the moment the job
+    // was recorded as applied, counts. Otherwise the campaign has no applied date yet.
+    const recordedApplied = job.status === 'applied' ? (job.history ?? []).find((entry) => entry.status === 'applied')?.at : undefined;
+    const appliedAt = this.normalizeAppliedAt(input?.appliedAt) ?? recordedApplied ?? null;
     const campaign: Campaign = {
       id: `cmp_${randomUUID()}`,
       company,
@@ -778,14 +842,14 @@ export class Store {
   countInteractions(type: InteractionType, since: Date): number {
     const sinceIso = since.toISOString();
     return this.raw().interactions.filter(
-      (i) => i.type === type && i.outcome === 'ok' && i.at >= sinceIso,
+      (i) => i.type === type && countsTowardPacing(i) && i.at >= sinceIso,
     ).length;
   }
 
   countCampaignInteractions(type: InteractionType, since: Date, campaignId: string): number {
     const sinceIso = since.toISOString();
     return this.raw().interactions.filter(
-      (i) => i.type === type && i.outcome === 'ok' && i.campaignId === campaignId && i.at >= sinceIso,
+      (i) => i.type === type && countsTowardPacing(i) && i.campaignId === campaignId && i.at >= sinceIso,
     ).length;
   }
 
@@ -793,7 +857,7 @@ export class Store {
     const sinceIso = since.toISOString();
     let oldest: Interaction | undefined;
     for (const i of this.raw().interactions) {
-      if (i.type === type && i.outcome === 'ok' && i.at >= sinceIso && (oldest === undefined || i.at < oldest.at)) {
+      if (i.type === type && countsTowardPacing(i) && i.at >= sinceIso && (oldest === undefined || i.at < oldest.at)) {
         oldest = i;
       }
     }

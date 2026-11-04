@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { todayRungs, type AnalyticsInput } from '../../src/domain/analytics.js';
+import { attentionCounts, todayRungs, type AnalyticsInput } from '../../src/domain/analytics.js';
 import { DEFAULT_SETTINGS } from '../../src/config.js';
 import type { Approval, Interaction, Job, Person, Target } from '../../src/types.js';
 
@@ -270,5 +270,76 @@ describe('detected replies in the replied_awaiting rung', () => {
       interactions: [event('message_sent', 'per_1', '2026-10-18T00:00:00.000Z'), event('reply_detected', 'per_1', '2026-10-19T06:00:00.000Z', { text: 'Another' })],
     });
     expect(todayRungs(stale, NOW).groups.find((g) => g.rung === 'replied_awaiting')?.entries[0]?.detail).toBe('New reply, not opened');
+  });
+});
+
+describe('archived campaigns', () => {
+  const ARCHIVED = '2026-10-10T00:00:00.000Z';
+  const campaign = (id: string, archivedAt?: string) => ({
+    id, company: 'Acme', roleTitle: 'SWE', jobDescription: '', status: 'active' as const, createdAt: '2026-10-01T00:00:00.000Z',
+    ...(archivedAt === undefined ? {} : { archivedAt }),
+  });
+  const entries = (input: AnalyticsInput, rung: string) => todayRungs(input, NOW).groups.find((g) => g.rung === rung)?.entries ?? [];
+  const approval: Approval = {
+    id: 'apr_1', kind: 'message', payload: { personId: 'per_1', profileSlug: 'p1', text: 'hi' },
+    preview: 'hi', createdAt: '2026-10-20T11:50:00.000Z', expiresAt: '2026-10-20T12:30:00.000Z',
+  };
+
+  // One person waiting on every rung at once.
+  const waiting = (campaigns = [campaign('cmp_1')], targets = [target('per_1', 90, 'new')]): AnalyticsInput => state({
+    campaigns,
+    people: [{ ...person(1), relationship: 'connected' }],
+    targets,
+    approvals: [approval],
+    interactions: [
+      event('accept_detected', 'per_1', '2026-10-01T09:00:00.000Z'),
+      event('reply_logged', 'per_1', '2026-10-18T09:00:00.000Z'),
+      event('message_prepared', 'per_1', '2026-10-20T11:50:00.000Z', { approvalId: 'apr_1' }),
+    ],
+  });
+
+  it('shows the person on the rungs while the campaign is live (control)', () => {
+    const input = waiting();
+    expect(entries(input, 'accepted_not_messaged')).toHaveLength(1);
+    expect(entries(input, 'replied_awaiting')).toHaveLength(1);
+    expect(entries(input, 'drafted_unsent')).toHaveLength(1);
+  });
+
+  it('takes a person off every rung when their only campaign is archived', () => {
+    const input = waiting([campaign('cmp_1', ARCHIVED)]);
+    for (const rung of ['accepted_not_messaged', 'replied_awaiting', 'drafted_unsent', 'followups_due', 'high_score_uncontacted']) {
+      expect(entries(input, rung)).toEqual([]);
+    }
+  });
+
+  it('takes a due follow-up off Today when its campaign is archived', () => {
+    const base = state({
+      campaigns: [campaign('cmp_1')],
+      people: [{ ...person(1), relationship: 'connected' }],
+      targets: [target('per_1', 50, 'messaged')],
+      interactions: [event('message_sent', 'per_1', '2026-10-01T12:00:00.000Z')],
+    });
+    expect(entries(base, 'followups_due')).toHaveLength(1);
+    expect(entries({ ...base, campaigns: [campaign('cmp_1', ARCHIVED)] }, 'followups_due')).toEqual([]);
+  });
+
+  it('keeps a person who is also a target in a live campaign, linked to the live one', () => {
+    const live = { ...target('per_1', 90, 'new'), campaignId: 'cmp_2' };
+    const input = waiting([campaign('cmp_1', ARCHIVED), campaign('cmp_2')], [target('per_1', 90, 'new'), live]);
+    expect(entries(input, 'replied_awaiting')[0]).toMatchObject({ personId: 'per_1', campaignId: 'cmp_2' });
+    expect(entries(input, 'drafted_unsent')[0]).toMatchObject({ personId: 'per_1', campaignId: 'cmp_2' });
+    expect(entries(input, 'accepted_not_messaged')[0]).toMatchObject({ personId: 'per_1', campaignId: 'cmp_2' });
+  });
+
+  it('does not hide a person who is not a target anywhere', () => {
+    const input = waiting([campaign('cmp_1', ARCHIVED)], []);
+    expect(entries(input, 'replied_awaiting')).toHaveLength(1);
+  });
+
+  it('counts archived-campaign people out of the attention badges too', () => {
+    const live = attentionCounts(waiting(), NOW).reduce((sum, row) => sum + row.count, 0);
+    const archived = attentionCounts(waiting([campaign('cmp_1', ARCHIVED)]), NOW).reduce((sum, row) => sum + row.count, 0);
+    expect(live).toBeGreaterThan(0);
+    expect(archived).toBe(0);
   });
 });

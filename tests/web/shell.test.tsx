@@ -23,10 +23,12 @@ describe('Shell', () => {
     expect(TABS.map((t) => t.label)).toEqual(labels);
   });
 
-  it('marks only the active tab selected', () => {
+  it('is a navigation landmark that marks only the current section', () => {
     const html = render(0);
-    expect(html).toContain('role="tablist"');
-    expect(html.match(/aria-selected="true"/g)).toHaveLength(1);
+    // Plain nav + aria-current: role="tab" would promise arrow-key roving and tabpanels that do not exist.
+    expect(html).toContain('<nav aria-label="Sections"');
+    expect(html).not.toContain('role="tab');
+    expect(html.match(/aria-current="page"/g)).toHaveLength(1);
   });
 
   it('badges Outreach only when something needs attention', () => {

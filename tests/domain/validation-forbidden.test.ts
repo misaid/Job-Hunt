@@ -71,3 +71,26 @@ describe('look-alike brackets NFKC does not fold', () => {
     expect(forbiddenCharactersIn('⟨x⟩ ⟨y⟩')).toEqual(['⟨', '⟩']);
   });
 });
+
+describe('placeholder styles without brackets', () => {
+  it('reaches UNRESOLVED_PLACEHOLDER for %token% and __token__', async () => {
+    const { assertNoUnresolvedPlaceholders, unresolvedPlaceholders, messageProblems } = await import('../../src/domain/validation.js');
+    expect(unresolvedPlaceholders('Hi %first_name%, is __company__ hiring? %Role%')).toEqual(['%first_name%', '%Role%', '__company__']);
+    expect(() => assertNoUnresolvedPlaceholders('Hi %first_name%', 'message')).toThrowError(expect.objectContaining({ code: 'UNRESOLVED_PLACEHOLDER' }));
+    const settings = { messageMaxChars: 1900, noteMaxChars: 300 } as never;
+    const problems = messageProblems({ text: 'Hi %first_name%, quick question', personId: 'p', settings, priorMessages: [] });
+    expect(problems.map((p) => p.code)).toEqual(['UNRESOLVED_PLACEHOLDER']);
+  });
+
+  it('leaves ordinary percentages and underscores alone', async () => {
+    const { unresolvedPlaceholders } = await import('../../src/domain/validation.js');
+    expect(unresolvedPlaceholders('We grew 50% and then 20% (the name_of_it is __init__)')).toEqual([]);
+  });
+
+  it('refuses the extra look-alike brackets', async () => {
+    const { forbiddenCharactersIn } = await import('../../src/domain/validation.js');
+    for (const ch of ['❴', '❵', '⟦', '⟧', '⟪', '⟫', '《', '》', '«', '»']) {
+      expect([ch, forbiddenCharactersIn(`Hi ${ch}Dana`)]).toEqual([ch, [ch]]);
+    }
+  });
+});

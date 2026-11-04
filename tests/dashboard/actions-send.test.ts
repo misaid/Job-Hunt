@@ -322,8 +322,10 @@ describe('POST /api/approval/:id/send', () => {
   };
   afterEach(async () => { await server?.close(); });
   const post = (p: string, body: unknown, headers: Record<string, string> = {}, token: string | null = TOKEN) =>
-    fetch(`http://127.0.0.1:${server.port}${p}${token ? `?t=${token}` : ''}`, {
-      method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body),
+    fetch(`http://127.0.0.1:${server.port}${p}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: `http://127.0.0.1:${server.port}`, ...(token ? { 'x-dashboard-token': token } : {}), ...headers },
+      body: JSON.stringify(body),
     });
 
   it('requires the token and refuses a foreign Origin, without a browser call', async () => {
