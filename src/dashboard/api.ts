@@ -109,6 +109,8 @@ export function summaryPayload(state: StateDoc, now: Date): SummaryPayload {
 function campaignIdsByCompany(state: StateDoc): Map<string, string> {
   const byCompany = new Map<string, string>();
   for (const campaign of state.campaigns) {
+    // Matches Today: an archived campaign is not offered as a company's campaign.
+    if (campaign.archivedAt !== undefined) continue;
     const key = companyMediaKey(campaign.company);
     if (!byCompany.has(key) || campaign.status === 'active') byCompany.set(key, campaign.id);
   }
