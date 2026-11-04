@@ -223,3 +223,45 @@ describe('lock file permissions', () => {
     fs.rmSync(base, { recursive: true, force: true });
   });
 });
+
+describe('pid reuse', () => {
+  it('records the holder\'s process start time in the lock', async () => {
+    const { processStartTime } = await import('../../src/runtime/process-identity.js');
+    const res = acquireInstanceLock(dir);
+    expect(res.status).toBe('acquired');
+    const written = JSON.parse(fs.readFileSync(lockFile(), 'utf8')) as LockHolder;
+    expect(processStartTime(process.pid)).not.toBeNull();
+    expect(written.procStart).toBe(processStartTime(process.pid));
+    if (res.status === 'acquired') res.lock.release();
+  });
+
+  it('reads a live pid with a different start time as a stale lock, and clears it', () => {
+    // process.pid is certainly alive; the recorded start time says it was some earlier process.
+    writeLock({ pid: process.pid, procStart: 'linux:1' });
+    expect(readLockHolder(dir)).toBeNull();
+    expect(fs.existsSync(lockFile())).toBe(false);
+  });
+
+  it('still treats a matching start time, and a lock with none recorded, as live', async () => {
+    const { processStartTime } = await import('../../src/runtime/process-identity.js');
+    writeLock({ pid: process.pid, procStart: processStartTime(process.pid) as string });
+    expect(readLockHolder(dir)?.pid).toBe(process.pid);
+    writeLock({ pid: process.pid });
+    expect(readLockHolder(dir)?.pid).toBe(process.pid);
+  });
+
+  it('take_over never signals a process that only reuses the holder\'s pid', async () => {
+    const signals: number[] = [];
+    const holder = writeLock({ pid: process.pid, procStart: 'linux:1' });
+    const r = await requestTakeOver(dir, holder, { signal: (p) => { signals.push(p); } });
+    expect(r).toBe('taken_over');
+    expect(signals).toEqual([]);
+  });
+
+  it('a new instance can acquire over a reused-pid lock', () => {
+    writeLock({ pid: process.pid, procStart: 'linux:1' });
+    const res = acquireInstanceLock(dir);
+    expect(res.status).toBe('acquired');
+    if (res.status === 'acquired') res.lock.release();
+  });
+});

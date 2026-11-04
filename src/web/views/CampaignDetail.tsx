@@ -1,9 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { Archive, ArchiveRestore, Briefcase, Building2, ChevronRight, ExternalLink } from 'lucide-react';
 import { Chip } from '@/components/Chip';
 import { FilterBar, type FilterGroup } from '@/components/FilterBar';
 import { Media } from '@/components/Media';
 import { MediaCell } from '@/components/MediaCell';
+import { Toast, type ToastMessage } from '@/components/Toast';
 import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { setCampaignArchived } from '@/lib/api';
@@ -42,12 +43,21 @@ export default function CampaignDetail({ payload, onBack, onOpenPerson, onOpenJo
   const [archivedNow, setArchivedNow] = useState<boolean | null>(null);
   const archived = archivedNow ?? campaign.archivedAt !== null;
   const [archiveError, setArchiveError] = useState<string | null>(null);
-  const toggleArchived = async (): Promise<void> => {
+  const [toast, setToast] = useState<ToastMessage | null>(null);
+  const toastId = useRef(0);
+  const dismiss = useCallback(() => setToast(null), []);
+  const setArchived = async (next: boolean, undoable = true): Promise<void> => {
     setArchiveError(null);
     try {
-      await setCampaignArchived(campaign.id, !archived);
-      setArchivedNow(!archived);
+      await setCampaignArchived(campaign.id, next);
+      setArchivedNow(next);
       onChanged?.();
+      toastId.current += 1;
+      setToast({
+        id: toastId.current,
+        text: `${campaign.company} · ${campaign.roleTitle} ${next ? 'archived' : 'restored'}`,
+        ...(undoable ? { undo: () => { void setArchived(!next, false); } } : {}),
+      });
     } catch (err) {
       setArchiveError(err instanceof Error ? err.message : String(err));
     }
@@ -112,7 +122,7 @@ export default function CampaignDetail({ payload, onBack, onOpenPerson, onOpenJo
             {archiveError === null ? null : <p role="alert" className="mt-1.5 text-xs text-destructive">{archiveError}</p>}
           </div>
           <div className="flex shrink-0 flex-wrap items-center gap-3 text-xs">
-            <Button type="button" variant="outline" size="sm" data-archive-campaign={campaign.id} onClick={() => { void toggleArchived(); }}>
+            <Button type="button" variant="outline" size="sm" data-archive-campaign={campaign.id} onClick={() => { void setArchived(!archived); }}>
               {archived ? <ArchiveRestore className="h-3 w-3" aria-hidden="true" /> : <Archive className="h-3 w-3" aria-hidden="true" />}
               {archived ? 'Restore' : 'Archive'}
             </Button>
@@ -274,6 +284,7 @@ export default function CampaignDetail({ payload, onBack, onOpenPerson, onOpenJo
           )}
         </>
       )}
+      <Toast toast={toast} onDone={dismiss} />
     </div>
   );
 }

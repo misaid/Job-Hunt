@@ -242,6 +242,11 @@ describe('batch prepare', () => {
       profileUrl: `https://www.linkedin.com/in/${slug}/`, degree: 2,
     }));
     deps.store.setPersonRelationship(people[1]!.id, 'connected', 1);
+    for (const person of people) {
+      deps.store.upsertTarget(campaign.id, person.id, 10, {
+        functionRelevance: 5, persona: 5, personaKind: 'peer', degreeBonus: 0, mutualBonus: 0, unknownTitlePenalty: 0, total: 10,
+      });
+    }
     const result = await prepareConnectionRequests(deps, {
       requests: [
         { personId: people[0]!.id, campaignId: campaign.id, note: 'Hi A' },

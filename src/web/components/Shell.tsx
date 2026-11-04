@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { LayoutGroup, motion } from 'motion/react';
 import { Monitor, Moon, RefreshCw, Sun } from 'lucide-react';
 import { TABS, type Tab, type ThemePref } from '@/lib/tabs';
@@ -19,6 +19,8 @@ interface ShellProps {
   nextInterview: SummaryPayload['nextInterview'];
   /** A newer MCP session is asking for the browser; null when nobody is. */
   takeOver?: TakeOverBannerState | null;
+  /** The dashboard can no longer reach the MCP server (it stopped, or a hand-over completed). */
+  disconnected?: boolean;
   children: ReactNode;
 }
 
@@ -33,17 +35,59 @@ export interface TakeOverBannerState {
   onKeep: () => void;
 }
 
+const bannerShell = 'sticky top-0 z-30 -mx-4 mb-4 border-b-2 border-coral-ink bg-coral-soft px-4 py-3 text-coral-ink shadow-md sm:-mx-6 sm:px-6';
+
+/**
+ * Stays pinned to the top of the page: the owner has to answer, and a banner that scrolls away is a
+ * banner nobody sees. Hand over needs a second click because it ends this session and takes this page offline.
+ */
 function TakeOverBanner({ state }: { state: TakeOverBannerState }) {
   const button = 'rounded-lg px-3 py-1 text-sm font-bold disabled:opacity-50';
+  const [confirming, setConfirming] = useState(false);
+  const locked = state.pending || state.handingOver === true;
   return (
-    <div role="alert" data-takeover className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-coral-soft px-4 py-3 text-coral-ink">
-      <div className="leading-tight">
-        <b className="text-sm">{state.handingOver ? 'Handing over…' : 'A newer MCP session wants to take over'}</b>
-        {state.error === null ? null : <small className="mt-0.5 block text-xs">{state.error}</small>}
+    <div role="alert" data-takeover className={bannerShell}>
+      <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3">
+        <div className="max-w-2xl leading-tight">
+          <b className="text-sm">{state.handingOver ? 'Handing over…' : 'A newer MCP session wants to take over'}</b>
+          <small className="mt-1 block text-xs">
+            {state.handingOver
+              ? 'This session is closing its browser. This page goes offline in a moment; open the dashboard from the new session.'
+              : confirming
+                ? 'This ends this session: its browser and this dashboard close, and the waiting session starts. Anything half-finished here is not sent.'
+                : 'Hand over closes this session\u2019s browser and this dashboard, and the waiting session takes over. Keep this one declines: the waiting session stays on standby and nothing changes here.'}
+          </small>
+          {state.error === null ? null : <small className="mt-1 block text-xs font-bold">{state.error}</small>}
+        </div>
+        <div className="flex gap-2">
+          {confirming && !state.handingOver ? (
+            <>
+              <button type="button" className={`${button} bg-violet text-on-violet`} disabled={locked} onClick={() => { setConfirming(false); state.onHandOver(); }}>Yes, hand over</button>
+              <button type="button" className={`${button} bg-surface text-ink`} disabled={locked} onClick={() => setConfirming(false)}>Cancel</button>
+            </>
+          ) : (
+            <>
+              <button type="button" className={`${button} bg-violet text-on-violet`} disabled={locked} onClick={() => setConfirming(true)}>Hand over</button>
+              <button type="button" className={`${button} bg-surface text-ink`} disabled={locked} onClick={state.onKeep}>Keep this one</button>
+            </>
+          )}
+        </div>
       </div>
-      <div className="flex gap-2">
-        <button type="button" className={`${button} bg-violet text-on-violet`} disabled={state.pending || state.handingOver === true} onClick={state.onHandOver}>Hand over</button>
-        <button type="button" className={`${button} bg-surface text-ink`} disabled={state.pending || state.handingOver === true} onClick={state.onKeep}>Keep this one</button>
+    </div>
+  );
+}
+
+/** After a hand-over (or a crash) every request fails; say so instead of leaving a dashboard that looks alive. */
+function DisconnectedBanner({ handedOver }: { handedOver: boolean }) {
+  return (
+    <div role="alert" data-disconnected className={bannerShell}>
+      <div className="mx-auto max-w-6xl leading-tight">
+        <b className="text-sm">{handedOver ? 'Handed over: this session has ended' : 'Disconnected from the MCP server'}</b>
+        <small className="mt-1 block text-xs">
+          {handedOver
+            ? 'The new session owns the browser now. Open the dashboard from that session; nothing on this page will update.'
+            : 'The server stopped answering, so what you see may be out of date. Restart the MCP or open the dashboard from a running session.'}
+        </small>
       </div>
     </div>
   );
@@ -77,10 +121,10 @@ function Ring({ id, label, value, goal }: { id: string; label: string; value: nu
 const interviewLabel = (at: string): string =>
   new Date(at).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' });
 
-export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, theme, onTheme, goals, nextInterview, takeOver, children }: ShellProps) {
+export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, theme, onTheme, goals, nextInterview, takeOver, disconnected = false, children }: ShellProps) {
   return (
     <div className="mx-auto max-w-6xl px-4 py-5 sm:px-6">
-      {takeOver ? <TakeOverBanner state={takeOver} /> : null}
+      {disconnected ? <DisconnectedBanner handedOver={takeOver?.handingOver === true} /> : takeOver ? <TakeOverBanner state={takeOver} /> : null}
       <header className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
           <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-violet text-on-violet">
@@ -117,15 +161,14 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, t
         </div>
       </header>
       <LayoutGroup id="tabs">
-        <nav role="tablist" aria-label="Sections" className="mb-5 flex max-w-full gap-1 overflow-x-auto rounded-2xl bg-surface p-1">
+        <nav aria-label="Sections" className="mb-5 flex max-w-full gap-1 overflow-x-auto rounded-2xl bg-surface p-1">
           {TABS.map(({ id, label }) => {
             const on = id === tab;
             return (
               <button
                 key={id}
                 type="button"
-                role="tab"
-                aria-selected={on}
+                aria-current={on ? 'page' : undefined}
                 onClick={() => onTab(id)}
                 className={`relative shrink-0 rounded-xl px-3.5 py-1.5 text-sm font-bold outline-none focus-visible:ring-2 focus-visible:ring-violet-ink ${on ? 'text-on-violet' : 'text-ink-muted hover:text-ink'}`}
               >

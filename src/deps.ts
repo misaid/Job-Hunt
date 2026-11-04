@@ -14,6 +14,11 @@ export interface Deps {
   now: () => Date;
   sleep: (ms: number) => Promise<void>;
   random: () => number;
+  /**
+   * Runs a send (pacing check, delay, consume, browser call) as one unit, ahead of every other browser
+   * action. Production wires this to the browser mutex; without it sends queue on a per-store chain.
+   */
+  serialize?: <T>(label: string, fn: () => Promise<T>) => Promise<T>;
 }
 
 /** The shape tools hold on to: `activate` fills `browser` and `session` in place after a take-over. */

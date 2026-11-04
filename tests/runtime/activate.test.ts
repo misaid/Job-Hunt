@@ -14,6 +14,13 @@ afterEach(async () => { await stopDashboard(); runtime.releaseLock(); resetRunti
 
 const fakeSession = () => ({ close: vi.fn(async () => undefined), page: {}, context: {} }) as never;
 
+/** A write the way the SPA makes it: the token in a header (not the URL) and the Origin a browser adds. */
+const writeUrl = (dashboardUrl: string, route: string): string => dashboardUrl.replace(/\/\?t=.*$/, route);
+const writeInit = (dashboardUrl: string): RequestInit => ({
+  method: 'POST',
+  headers: { origin: new URL(dashboardUrl).origin, 'x-dashboard-token': new URL(dashboardUrl).searchParams.get('t') ?? '' },
+});
+
 describe('activate', () => {
   it('acquires the lock, swaps the real browser into the same deps object and goes active', async () => {
     const deps = buildStandbyDeps(loadConfig({ LINKEDIN_MCP_DATA_DIR: dir }));
@@ -69,7 +76,7 @@ describe('activate', () => {
     const url = runtime.dashboardUrl();
     expect(url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/\?t=/);
     expect(JSON.parse(fs.readFileSync(path.join(dir, 'mcp.lock'), 'utf8')).dashboardUrl).toBe(url);
-    const res = await fetch(url!.replace('/?t=', '/api/person/p1/read-and-draft?t='), { method: 'POST' });
+    const res = await fetch(writeUrl(url!, '/api/person/p1/read-and-draft'), writeInit(url!));
     expect((await res.json()).draft).toBe('from-actions');
     await stopDashboard();
     await expect(fetch(url!)).rejects.toThrow();
@@ -94,7 +101,7 @@ describe('activate', () => {
     const deps = buildStandbyDeps(loadConfig({ LINKEDIN_MCP_DATA_DIR: dir }));
     await activate(deps, { launch: async () => fakeSession(), dashboardPort: 0 });
     const url = runtime.dashboardUrl()!;
-    const res = await fetch(url.replace('/?t=', '/api/person/p1/review?t='), { method: 'POST' });
+    const res = await fetch(writeUrl(url, '/api/person/p1/review'), writeInit(url));
     expect(res.status).toBe(503);
   });
 

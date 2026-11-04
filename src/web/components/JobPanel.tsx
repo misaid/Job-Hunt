@@ -1,6 +1,7 @@
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { Fragment, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { fitTone, stageLabel } from '@/lib/board';
+import { useModalFocus } from '@/lib/modal-focus';
 import type { JobDetailPayload } from '../../shared/api-contract';
 
 const FIT_TEXT = { mint: 'text-mint-ink', sun: 'text-sun-ink', coral: 'text-coral-ink', mute: 'text-ink-muted' } as const;
@@ -32,24 +33,8 @@ export default function JobPanel({ detail, onClose, onOpenCampaign, onOpenOutrea
   const [more, setMore] = useState(false);
   const [interview, setInterview] = useState(toLocalInput(detail.job.interviewAt));
   const panel = useRef<HTMLElement>(null);
-  // Modal behaviour: focus moves in, Tab stays inside, and focus returns to whatever opened the drawer.
-  useEffect(() => {
-    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const node = panel.current;
-    node?.querySelector<HTMLElement>('[aria-label="Close"]')?.focus();
-    const onKey = (event: KeyboardEvent): void => {
-      if (event.key !== 'Tab' || node === null) return;
-      const items = [...node.querySelectorAll<HTMLElement>('button, [href], input, select, [tabindex]:not([tabindex="-1"])')];
-      const first = items[0];
-      const last = items[items.length - 1];
-      if (first === undefined || last === undefined) return;
-      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
-      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
-      else if (!node.contains(document.activeElement)) { event.preventDefault(); first.focus(); }
-    };
-    document.addEventListener('keydown', onKey);
-    return () => { document.removeEventListener('keydown', onKey); opener?.focus(); };
-  }, []);
+  // Modal behaviour (focus in, Tab trapped, focus restored on close); Esc is handled by the app.
+  useModalFocus(panel, { initialFocus: '[aria-label="Close"]' });
   const cleared = job.status === 'skipped';
   const total = fit?.total ?? job.fit;
   return (

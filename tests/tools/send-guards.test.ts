@@ -92,10 +92,16 @@ describe('the same text to the same person from two clients', () => {
     // The dashboard's approval is consumed and its browser call is in flight; nothing is recorded yet.
     expect(deps.store.getApproval(r.approvalId).usedAt).toBeTruthy();
     expect(deps.store.messagesTo(person.id)).toEqual([]);
-    await expect(sendMessage(deps, { approvalId: ai.approvalId })).rejects.toMatchObject({ code: 'DUPLICATE_MESSAGE' });
+    // Sends are serialized: the second queues behind the first instead of racing it, and by the time
+    // it runs the first's message_sent is recorded, so it is refused as a duplicate and stays unused.
+    const second = sendMessage(deps, { approvalId: ai.approvalId });
+    const secondOutcome = expect(second).rejects.toMatchObject({ code: 'DUPLICATE_MESSAGE' });
+    await new Promise((res) => setTimeout(res, 10));
     expect(deps.store.getApproval(ai.approvalId).usedAt).toBeUndefined();
     release();
     await expect(first).resolves.toMatchObject({ status: 'sent' });
+    await secondOutcome;
+    expect(deps.store.getApproval(ai.approvalId).usedAt).toBeUndefined();
     expect(sent).toEqual(['message:dana:Hello Dana']);
   });
 

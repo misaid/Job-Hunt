@@ -199,6 +199,10 @@ function fakeMessagingSession(opts: {
   /** What the page URL resolves to, when it differs from the requested slug. */
   landingSlug?: string;
   confirm?: boolean;
+  /** Message bodies the thread already shows before this send. */
+  priorBodies?: string[];
+  /** Reading the delivered message bodies throws. */
+  bodiesUnreadable?: boolean;
   noComposer?: boolean;
   /** Model a first-time message: header says "New message", recipient is a pill. */
   newCompose?: boolean;
@@ -274,6 +278,8 @@ function fakeMessagingSession(opts: {
     waitFor: async (o: { timeout?: number } = {}) => {
       if (!confirm || sentText === '') throw new Error('timeout');
     },
+    // The delivered bodies the thread shows: earlier messages, plus this one once it truly landed.
+    allInnerTexts: async () => { if (opts.bodiesUnreadable) throw new Error('detached'); return [...(opts.priorBodies ?? []), ...(confirm && sentText !== '' ? [sentText] : [])]; },
   };
 
   const bubble = (pattern?: RegExp) => {
@@ -734,6 +740,35 @@ describe('PlaywrightBrowser writes', () => {
     expect(pageRoles).toContain('link');
     expect(pageRoles).not.toContain('button');
     expect(bubbleRoles).toContain('button');
+  });
+
+  it('does not confirm a send because an earlier message shares its first 40 characters', async () => {
+    const earlier = 'Hi Dana, I saw the platform team posting and wanted to ask about the Staff role (v1).';
+    const next = 'Hi Dana, I saw the platform team posting and wanted to ask about the Staff role (v2).';
+    expect(earlier.slice(0, 40)).toBe(next.slice(0, 40));
+    const unconfirmed = fakeMessagingSession({ slug: 'dana-reed', priorBodies: [earlier], confirm: false });
+    await expect(new PlaywrightBrowser(unconfirmed.handle, tempDir()).sendMessage('dana-reed', next, 'Dana Reed'))
+      .resolves.toMatchObject({ status: 'ambiguous' });
+    const confirmed = fakeMessagingSession({ slug: 'dana-reed', priorBodies: [earlier] });
+    await expect(new PlaywrightBrowser(confirmed.handle, tempDir()).sendMessage('dana-reed', next, 'Dana Reed'))
+      .resolves.toMatchObject({ status: 'sent' });
+  });
+
+  it('does not confirm a send because the same text is already in the thread', async () => {
+    const unconfirmed = fakeMessagingSession({ slug: 'dana-reed', priorBodies: ['Hello  Dana'], confirm: false });
+    await expect(new PlaywrightBrowser(unconfirmed.handle, tempDir()).sendMessage('dana-reed', 'Hello Dana', 'Dana Reed'))
+      .resolves.toMatchObject({ status: 'ambiguous' });
+    // Delivered a second time: the count goes up, so it is confirmed.
+    const confirmed = fakeMessagingSession({ slug: 'dana-reed', priorBodies: ['Hello Dana'] });
+    await expect(new PlaywrightBrowser(confirmed.handle, tempDir()).sendMessage('dana-reed', 'Hello Dana', 'Dana Reed'))
+      .resolves.toMatchObject({ status: 'sent' });
+  });
+
+  it('refuses to click when the thread cannot be read first', async () => {
+    const { handle, delivered } = fakeMessagingSession({ slug: 'dana-reed', bodiesUnreadable: true });
+    await expect(new PlaywrightBrowser(handle, tempDir()).sendMessage('dana-reed', 'Hello', 'Dana Reed'))
+      .rejects.toMatchObject({ code: 'SELECTOR_FAILED', details: { step: 'message-precheck' } });
+    expect(delivered).toEqual([]);
   });
 
   it('reports ambiguous when the message send is not confirmed', async () => {

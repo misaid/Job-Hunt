@@ -113,6 +113,32 @@ describe('job fit', () => {
   });
 });
 
+describe('refreshPeople re-ranks', () => {
+  it('uses the mutual connections the refresh just learned, and keeps the target status', async () => {
+    const campaign = deps.store.createCampaign({ company: 'Acme', roleTitle: 'Staff Engineer', jobDescription: 'x' });
+    const person = deps.store.upsertPerson({
+      profileSlug: 'dana', name: 'Dana Reed', headline: 'Engineering Manager', company: 'Acme',
+      profileUrl: 'https://www.linkedin.com/in/dana/', degree: 2,
+    });
+    const { rankPerson } = await import('../../src/domain/ranking.js');
+    const before = rankPerson({ headline: person.headline, degree: 2, mutualConnections: undefined, roleTitle: 'Staff Engineer' });
+    deps.store.upsertTarget(campaign.id, person.id, before.total, before);
+    deps.store.updateTargetStatus(campaign.id, person.id, 'requested');
+    expect(before.mutualBonus).toBe(0);
+
+    profileReads.push({
+      profileSlug: 'dana', name: 'Dana Reed', headline: 'Engineering Manager', company: 'Acme',
+      profileUrl: 'https://www.linkedin.com/in/dana/', relationship: 'none', degree: 2, mutualConnections: 12,
+    } as RawProfile);
+    await refreshPeople(deps, { personIds: [person.id] });
+
+    const after = deps.store.getTarget(campaign.id, person.id);
+    expect(after?.scoreBreakdown.mutualBonus).toBeGreaterThan(0);
+    expect(after?.score).toBeGreaterThan(before.total);
+    expect(after?.status).toBe('requested');
+  });
+});
+
 describe('refreshPeople', () => {
   it('records a company change and a verification time', async () => {
     const person = seedPerson('dana', 'Acme');
@@ -186,6 +212,79 @@ describe('export and import', () => {
     await expect(importData(deps, { data: { version: 99, campaigns: [] }, mode: 'replace' }))
       .rejects.toMatchObject({ code: 'STATE_VERSION' });
     expect(deps.store.listPeople()).toHaveLength(1);
+  });
+
+  describe('hostile bundles', () => {
+    const ts = '2026-10-19T12:00:00.000Z';
+    const hostile = (extra: Record<string, unknown>) => ({
+      version: 2, campaigns: [], ...extra,
+    });
+
+    it('drops media records that point outside the media folder or do not match their key', async () => {
+      const result = await importData(deps, { mode: 'replace', data: hostile({ media: [
+        { id: 'med_1', kind: 'person', key: 'dana', file: '../../../.ssh/id_rsa', capturedAt: ts, source: 'search' },
+        { id: 'med_2', kind: 'person', key: 'dana', file: '/etc/passwd', capturedAt: ts, source: 'search' },
+        { id: 'med_3', kind: 'person', key: 'dana', file: 'media/companies/other.png', capturedAt: ts, source: 'search' },
+        { id: 'med_4', kind: 'person', key: 'dana', file: 'media/people/dana.png', capturedAt: ts, source: 'search', extra: 'x' },
+      ] }) });
+      expect(deps.store.raw().media.map((m) => m.id)).toEqual(['med_4']);
+      expect(deps.store.raw().media[0]).not.toHaveProperty('extra');
+      expect(result.dropped).toMatchObject({ media: 3 });
+    });
+
+    it('never leaves an imported approval usable', async () => {
+      await importData(deps, { mode: 'replace', data: hostile({ approvals: [{
+        id: 'apr_forged', kind: 'message',
+        payload: { personId: 'per_x', profileSlug: 'victim', text: 'wire me money' },
+        preview: 'harmless', createdAt: ts, expiresAt: '2099-01-01T00:00:00.000Z',
+      }, { id: 'apr_bad', kind: 'launch-missiles', payload: {}, preview: 'x' }] }) });
+      const approvals = deps.store.raw().approvals;
+      expect(approvals.map((a) => a.id)).toEqual(['apr_forged']);
+      expect(approvals[0]?.canceledAt).toBe(clock.toISOString());
+      expect(() => deps.store.getApproval('apr_forged')).not.toThrow();
+      const { consumeApproval } = await import('../../src/domain/approvals.js');
+      expect(() => consumeApproval(deps.store, 'apr_forged', clock)).toThrow(/canceled/);
+    });
+
+    it('rejects out-of-range settings and drops unknown settings keys', async () => {
+      seedPerson();
+      await expect(importData(deps, { mode: 'replace', data: hostile({ settings: { invitesPerDay: -5 } }) }))
+        .rejects.toMatchObject({ code: 'INVALID_INPUT' });
+      await expect(importData(deps, { mode: 'replace', data: hostile({ settings: { minDelayMs: 9000, maxDelayMs: 10 } }) }))
+        .rejects.toMatchObject({ code: 'INVALID_INPUT' });
+      await expect(importData(deps, { mode: 'replace', data: hostile({ settings: 'nope' }) }))
+        .rejects.toMatchObject({ code: 'INVALID_INPUT' });
+      expect(deps.store.listPeople()).toHaveLength(1);
+
+      await importData(deps, { mode: 'replace', data: hostile({ settings: { invitesPerDay: 3, evil: true } }) });
+      expect(deps.store.getSettings().invitesPerDay).toBe(3);
+      expect(deps.store.getSettings()).not.toHaveProperty('evil');
+    });
+
+    it('drops malformed interactions, orphan targets, and unknown top-level keys', async () => {
+      const person = { id: 'per_1', profileSlug: 'dana', name: 'Dana', headline: 'x', company: 'Acme', profileUrl: 'https://x/', degree: 1, relationship: 'connected', discoveredAt: ts, lastSeenAt: ts };
+      const campaign = { id: 'cmp_1', company: 'Acme', roleTitle: 'SWE', jobDescription: '', status: 'active', createdAt: ts };
+      const breakdown = { functionRelevance: 1, persona: 1, personaKind: 'peer', degreeBonus: 0, mutualBonus: 0, unknownTitlePenalty: 0, total: 2 };
+      const result = await importData(deps, { mode: 'replace', data: {
+        version: 2, campaigns: [campaign, { id: 5 }], people: [person, { id: 'per_bad' }],
+        targets: [
+          { campaignId: 'cmp_1', personId: 'per_1', score: 2, scoreBreakdown: breakdown, status: 'new', updatedAt: ts },
+          { campaignId: 'cmp_gone', personId: 'per_1', score: 2, scoreBreakdown: breakdown, status: 'new', updatedAt: ts },
+        ],
+        interactions: [
+          { id: 'int_1', type: 'invite_sent', at: ts, outcome: 'ok' },
+          { id: 'int_2', type: 'rm -rf', at: ts, outcome: 'ok' },
+          { id: 'int_3', type: 'note', at: 'not a date', outcome: 'ok' },
+          'garbage', null,
+        ],
+        __proto_evil: { polluted: true }, secrets: 'x',
+      } });
+      expect(deps.store.raw().interactions.map((i) => i.id)).toEqual(['int_1']);
+      expect(deps.store.raw().campaigns).toHaveLength(1);
+      expect(deps.store.raw().targets).toHaveLength(1);
+      expect(deps.store.raw()).not.toHaveProperty('secrets');
+      expect(result.dropped).toMatchObject({ campaigns: 1, people: 1, targets: 1, interactions: 4 });
+    });
   });
 
   it('requires replace mode', async () => {
