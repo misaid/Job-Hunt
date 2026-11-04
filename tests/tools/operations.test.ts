@@ -113,6 +113,32 @@ describe('job fit', () => {
   });
 });
 
+describe('refreshPeople re-ranks', () => {
+  it('uses the mutual connections the refresh just learned, and keeps the target status', async () => {
+    const campaign = deps.store.createCampaign({ company: 'Acme', roleTitle: 'Staff Engineer', jobDescription: 'x' });
+    const person = deps.store.upsertPerson({
+      profileSlug: 'dana', name: 'Dana Reed', headline: 'Engineering Manager', company: 'Acme',
+      profileUrl: 'https://www.linkedin.com/in/dana/', degree: 2,
+    });
+    const { rankPerson } = await import('../../src/domain/ranking.js');
+    const before = rankPerson({ headline: person.headline, degree: 2, mutualConnections: undefined, roleTitle: 'Staff Engineer' });
+    deps.store.upsertTarget(campaign.id, person.id, before.total, before);
+    deps.store.updateTargetStatus(campaign.id, person.id, 'requested');
+    expect(before.mutualBonus).toBe(0);
+
+    profileReads.push({
+      profileSlug: 'dana', name: 'Dana Reed', headline: 'Engineering Manager', company: 'Acme',
+      profileUrl: 'https://www.linkedin.com/in/dana/', relationship: 'none', degree: 2, mutualConnections: 12,
+    } as RawProfile);
+    await refreshPeople(deps, { personIds: [person.id] });
+
+    const after = deps.store.getTarget(campaign.id, person.id);
+    expect(after?.scoreBreakdown.mutualBonus).toBeGreaterThan(0);
+    expect(after?.score).toBeGreaterThan(before.total);
+    expect(after?.status).toBe('requested');
+  });
+});
+
 describe('refreshPeople', () => {
   it('records a company change and a verification time', async () => {
     const person = seedPerson('dana', 'Acme');

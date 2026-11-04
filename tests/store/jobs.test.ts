@@ -175,7 +175,9 @@ describe('addCampaignForJob', () => {
     const campaign = store.addCampaignForJob(job.id);
     expect(campaign.company).toBe('Michetti');
     expect(campaign.roleTitle).toBe('Junior Developer');
-    expect(campaign.appliedAt).toBe('2026-10-21T00:00:00.000Z');
+    // Applied when the job was recorded as applied, not when the posting went up (postedAt).
+    expect(campaign.appliedAt).toBe(store.getJob(job.id).history?.[0]?.at);
+    expect(campaign.appliedAt).not.toBe('2026-10-21T00:00:00.000Z');
     expect(campaign.status).toBe('active');
     expect(store.getJob(job.id).campaignId).toBe(campaign.id);
   });
