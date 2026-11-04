@@ -15,7 +15,7 @@ import type { StateDoc } from '../store/state.js';
 import { unescapeHtml } from '../shared/html.js';
 import { companyMediaKey, personMediaKey } from '../media/paths.js';
 import { DAY_MS, WEEK_MS } from '../config.js';
-import { evaluatePacing } from './pacing.js';
+import { countsTowardPacing, evaluatePacing } from './pacing.js';
 import type { Counter, PacingDecision } from './pacing.js';
 import { followUpStatus } from './followup.js';
 import type { Approval, Campaign, CampaignStatus, Interaction, Job, Person, ScoreBreakdown, Target } from '../types.js';
@@ -235,11 +235,11 @@ export function ratesOverTime(state: AnalyticsInput, input: { bucket: 'day' | 'w
 function counterFor(state: AnalyticsInput): Counter {
   return {
     countInteractions: (type, since) =>
-      state.interactions.filter((i) => i.type === type && i.outcome === 'ok' && i.at >= since.toISOString()).length,
+      state.interactions.filter((i) => i.type === type && countsTowardPacing(i) && i.at >= since.toISOString()).length,
     oldestInteractionSince: (type, since) => {
       const sinceIso = since.toISOString();
       return state.interactions
-        .filter((i) => i.type === type && i.outcome === 'ok' && i.at >= sinceIso)
+        .filter((i) => i.type === type && countsTowardPacing(i) && i.at >= sinceIso)
         .sort((a, b) => (a.at < b.at ? -1 : 1))[0];
     },
   };

@@ -327,8 +327,8 @@ export async function getOutreachContext(deps: Deps, input: { personId: string; 
     limits: { noteMaxChars: settings.noteMaxChars, messageMaxChars: settings.messageMaxChars },
     relationship: person.relationship,
     pacing: {
-      invite: evaluatePacing('invite', deps.store, settings, now),
-      message: evaluatePacing('message', deps.store, settings, now),
+      invite: evaluatePacing('invite', deps.store, settings, now, campaign ? { campaignId: campaign.id } : {}),
+      message: evaluatePacing('message', deps.store, settings, now, campaign ? { campaignId: campaign.id } : {}),
     },
   };
 }

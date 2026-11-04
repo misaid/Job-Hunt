@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { AppError } from '../errors.js';
 import { APPROVAL_TTL_MS } from '../config.js';
+import { countsTowardPacing } from '../domain/pacing.js';
 import { applySettingsPatch } from '../domain/settings.js';
 import type { StateFile, StateDoc } from './state.js';
 import type {
@@ -795,14 +796,14 @@ export class Store {
   countInteractions(type: InteractionType, since: Date): number {
     const sinceIso = since.toISOString();
     return this.raw().interactions.filter(
-      (i) => i.type === type && i.outcome === 'ok' && i.at >= sinceIso,
+      (i) => i.type === type && countsTowardPacing(i) && i.at >= sinceIso,
     ).length;
   }
 
   countCampaignInteractions(type: InteractionType, since: Date, campaignId: string): number {
     const sinceIso = since.toISOString();
     return this.raw().interactions.filter(
-      (i) => i.type === type && i.outcome === 'ok' && i.campaignId === campaignId && i.at >= sinceIso,
+      (i) => i.type === type && countsTowardPacing(i) && i.campaignId === campaignId && i.at >= sinceIso,
     ).length;
   }
 
@@ -810,7 +811,7 @@ export class Store {
     const sinceIso = since.toISOString();
     let oldest: Interaction | undefined;
     for (const i of this.raw().interactions) {
-      if (i.type === type && i.outcome === 'ok' && i.at >= sinceIso && (oldest === undefined || i.at < oldest.at)) {
+      if (i.type === type && countsTowardPacing(i) && i.at >= sinceIso && (oldest === undefined || i.at < oldest.at)) {
         oldest = i;
       }
     }

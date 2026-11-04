@@ -31,16 +31,24 @@ export function createDashboardActions(
     owned.set(personId, set);
   };
 
+  /** The campaign this person's conversation belongs to, if they are still a target of it. */
+  function campaignFor(personId: string): string | undefined {
+    const guessed = campaignOf.get(personId)
+      ?? deps.store.listInteractions({ personId }).filter((i) => i.campaignId).at(-1)?.campaignId;
+    return guessed !== undefined && deps.store.getTarget(guessed, personId) ? guessed : undefined;
+  }
+
   function checkDraft(personId: string, text: string): DraftCheck {
     const person = deps.store.getPerson(personId);
     const settings = deps.store.getSettings();
+    const campaignId = campaignFor(personId);
     const problems: DraftCheck['problems'] = messageProblems({
       text, personId: person.id, settings,
       priorMessages: deps.store.messagesTo(person.id).map((i) => i.text ?? ''),
     }).map(({ code, message }) => ({ code, message }));
     for (const [code, run] of [
       ['QUIET_HOURS', () => assertQuietHours(settings, deps.now())],
-      ['RATE_LIMITED', () => assertPacing('message', deps.store, settings, deps.now())],
+      ['RATE_LIMITED', () => assertPacing('message', deps.store, settings, deps.now(), campaignId ? { campaignId } : {})],
     ] as const) {
       try { run(); } catch (err) {
         if (!(err instanceof AppError)) throw err;
@@ -59,18 +67,15 @@ export function createDashboardActions(
       priorMessages: deps.store.messagesTo(person.id).map((i) => i.text ?? ''),
     })[0];
     if (textProblem) throw textProblem.error;
+    const campaignId = campaignFor(personId);
     assertQuietHours(settings, deps.now());
-    assertPacing('message', deps.store, settings, deps.now());
+    assertPacing('message', deps.store, settings, deps.now(), campaignId ? { campaignId } : {});
     // Never cancel an approval whose send is running: that text is already on its way.
     if ([...sending.values()].includes(personId)) {
       throw new AppError('IN_FLIGHT', `a send to ${person.name} is running`, 'Wait for it to finish. Nothing new was prepared.');
     }
     const check = checkDraft(personId, text);
     const cancelable = [...(owned.get(personId) ?? [])];
-    const guessed = campaignOf.get(personId)
-      ?? deps.store.listInteractions({ personId }).filter((i) => i.campaignId).at(-1)?.campaignId;
-    // A remembered campaign may no longer include this person; prepareMessage refuses that, so only pass a live one.
-    const campaignId = guessed !== undefined && deps.store.getTarget(guessed, personId) ? guessed : undefined;
     const prepared = await prepareMessage(deps, { personId, ...(campaignId ? { campaignId } : {}), text });
     // A send may have started while prepareMessage ran: back off, and withdraw the approval just made.
     if ([...sending.values()].includes(personId)) {
