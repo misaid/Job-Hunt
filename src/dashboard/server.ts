@@ -323,6 +323,17 @@ export async function startDashboardServer(opts: {
         return;
       }
 
+      const campaignWrite = /^\/api\/campaign\/([A-Za-z0-9_-]+)\/(archive|unarchive)$/.exec(url.pathname);
+      if (campaignWrite) {
+        if (req.method !== 'POST') { json(res, 405, { error: 'use POST to archive a campaign' }); return; }
+        const campaignId = campaignWrite[1] as string;
+        if (!store.raw().campaigns.some((campaign) => campaign.id === campaignId)) { json(res, 404, { error: 'no such campaign' }); return; }
+        if (campaignWrite[2] === 'archive') store.archiveCampaign(campaignId);
+        else store.unarchiveCampaign(campaignId);
+        json(res, 200, campaignPayload(store.raw(), campaignId)?.campaign);
+        return;
+      }
+
       const jobWrite = /^\/api\/job\/([A-Za-z0-9_-]+)\/(status|restore|interview)$/.exec(url.pathname);
       if (jobWrite) {
         if (req.method !== 'POST') { json(res, 405, { error: 'use POST to change a job' }); return; }

@@ -255,6 +255,22 @@ describe('startDashboardServer', () => {
       expect((await post(server, '/api/job/job_missing/interview', { at: null })).status).toBe(404);
     });
 
+    it('archives and restores a campaign, 404ing for an unknown one', async () => {
+      const { seed } = seedJob();
+      const campaign = seed.createCampaign({ company: 'Acme', roleTitle: 'SWE', jobDescription: 'x' });
+      const server = await start();
+      const archived = await post(server, `/api/campaign/${campaign.id}/archive`, {});
+      expect(archived.status).toBe(200);
+      expect(await archived.json()).toMatchObject({ id: campaign.id, archivedAt: expect.any(String) });
+      expect(seed.getCampaign(campaign.id).archivedAt).toBeDefined();
+      const list = await (await fetch(new URL(`/api/campaigns?t=${TOKEN}`, server.url))).json() as { campaigns: Array<{ archivedAt: string | null }> };
+      expect(list.campaigns[0]?.archivedAt).not.toBeNull();
+      const restored = await post(server, `/api/campaign/${campaign.id}/unarchive`, {});
+      expect(await restored.json()).toMatchObject({ id: campaign.id, archivedAt: null });
+      expect((await post(server, '/api/campaign/cmp_missing/archive', {})).status).toBe(404);
+      expect((await fetch(new URL(`/api/campaign/${campaign.id}/archive?t=${TOKEN}`, server.url))).status).toBe(405);
+    });
+
     it('adds an application as an applied job', async () => {
       const server = await start();
       const res = await post(server, '/api/jobs', { title: '  Data Engineer ', company: 'Globex' });

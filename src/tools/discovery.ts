@@ -301,7 +301,10 @@ export async function getOutreachContext(deps: Deps, input: { personId: string; 
   const person = deps.store.getPerson(input.personId);
   const campaign = input.campaignId
     ? deps.store.getCampaign(input.campaignId)
-    : deps.store.listCampaigns().find((candidate) => deps.store.getTarget(candidate.id, person.id));
+    : (() => {
+      const mine = deps.store.listCampaigns().filter((candidate) => deps.store.getTarget(candidate.id, person.id));
+      return mine.find((candidate) => candidate.archivedAt === undefined) ?? mine[0];
+    })();
   const target = campaign ? deps.store.getTarget(campaign.id, person.id) : undefined;
   const settings = deps.store.getSettings();
   const now = deps.now();

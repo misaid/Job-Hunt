@@ -39,6 +39,8 @@ export default function App() {
   const [peopleFocus, setPeopleFocus] = useState<readonly string[] | null>(null);
   const [generated, setGenerated] = useState<string | null>(null);
   const [refresh, setRefresh] = useState(0);
+  // Archiving changes Today's counts but must not remount the view the reader is working in.
+  const [summaryTick, setSummaryTick] = useState(0);
   const [theme, setTheme] = useState<ThemePref>(() => readTheme());
   const [jobId, setJobId] = useState<string | null>(null);
 
@@ -51,7 +53,7 @@ export default function App() {
   }, [jobId]);
 
   const takeOver = useTakeOverRequest();
-  const summary = useEndpoint<SummaryPayload>(`/api/summary?r=${refresh}`);
+  const summary = useEndpoint<SummaryPayload>(`/api/summary?r=${refresh}.${summaryTick}`);
   const needCount = summary.data === null ? 0 : waitingReplyCount(summary.data.rungs);
 
   const changeTab = (next: Tab): void => {
@@ -112,11 +114,11 @@ export default function App() {
         {tab === 'campaigns' ? (
           campaignId === null ? (
             <AsyncPanel<CampaignsPayload> key={`campaign-list-${refresh}`} path="/api/campaigns">
-              {(payload) => <Campaigns payload={payload} onOpen={openCampaign} />}
+              {(payload) => <Campaigns payload={payload} onOpen={openCampaign} onChanged={() => setSummaryTick((value) => value + 1)} />}
             </AsyncPanel>
           ) : (
             <AsyncPanel<CampaignDetailPayload> key={`campaign-detail-${refresh}`} path={`/api/campaign/${encodeURIComponent(campaignId)}`}>
-              {(payload) => <CampaignDetail payload={payload} onBack={closeCampaign} onOpenPerson={openPerson} onOpenJob={setJobId} />}
+              {(payload) => <CampaignDetail payload={payload} onBack={closeCampaign} onChanged={() => setSummaryTick((value) => value + 1)} onOpenPerson={openPerson} onOpenJob={setJobId} />}
             </AsyncPanel>
           )
         ) : null}

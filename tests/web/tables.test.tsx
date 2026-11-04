@@ -7,7 +7,7 @@ import type { CampaignDetailPayload, CampaignsPayload, JobsPayload, PeoplePayloa
 
 const campaigns: CampaignsPayload = {
   campaigns: [{
-    campaignId: 'cmp_1', company: 'Acme, Inc.', roleTitle: 'Data Engineer', status: 'active',
+    campaignId: 'cmp_1', company: 'Acme, Inc.', roleTitle: 'Data Engineer', status: 'active', archivedAt: null,
     companyMediaKey: 'acme-inc', targets: 12, contacted: 3, accepted: 2, replied: 1, topScore: 61,
     createdAt: '2026-10-15T00:00:00.000Z',
   }],
@@ -29,7 +29,7 @@ const people: PeoplePayload = {
 
 const detail: CampaignDetailPayload = {
   campaign: {
-    id: 'cmp_1', company: 'Acme, Inc.', roleTitle: 'Data Engineer', status: 'active', companyMediaKey: 'acme-inc',
+    id: 'cmp_1', company: 'Acme, Inc.', roleTitle: 'Data Engineer', status: 'active', archivedAt: null, companyMediaKey: 'acme-inc',
     targets: 12, contacted: 3, accepted: 2, replied: 1, topScore: 61, jobDescription: 'jd', jobUrl: null,
     companyUrl: 'https://www.linkedin.com/company/acme/',
   },

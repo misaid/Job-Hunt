@@ -13,10 +13,22 @@ const target = (n: number, bestJobId: string | null): CampaignTargetPayload => (
   mediaKey: null, discoveredAt: '2026-10-01T00:00:00.000Z', targetUpdatedAt: '2026-10-02T00:00:00.000Z', bestJobId,
 });
 const detail = (jobs: JobPayload[], targets: CampaignTargetPayload[]): CampaignDetailPayload => ({
-  campaign: { id: 'cmp_1', company: 'Acme', roleTitle: 'Data Engineer', status: 'active', companyMediaKey: null, targets: targets.length, contacted: 0, accepted: 0, replied: 0, topScore: 50, jobDescription: '', jobUrl: null, companyUrl: null },
+  campaign: { id: 'cmp_1', company: 'Acme', roleTitle: 'Data Engineer', status: 'active', archivedAt: null, companyMediaKey: null, targets: targets.length, contacted: 0, accepted: 0, replied: 0, topScore: 50, jobDescription: '', jobUrl: null, companyUrl: null },
   jobs, targets,
 });
 const render = (p: CampaignDetailPayload) => renderToStaticMarkup(<CampaignDetail payload={p} onBack={() => {}} onOpenJob={() => {}} />);
+
+describe('CampaignDetail archive control', () => {
+  it('offers Archive on a live campaign and Restore, with an archived chip, on an archived one', () => {
+    const live = render(detail([], []));
+    expect(live).toContain('Archive');
+    expect(live).not.toContain('Restore');
+    const base = detail([], []);
+    const archived = render({ ...base, campaign: { ...base.campaign, archivedAt: '2026-10-10T00:00:00.000Z' } });
+    expect(archived).toContain('Restore');
+    expect(archived).toContain('>archived<');
+  });
+});
 
 describe('CampaignDetail jobs', () => {
   it('lists the campaign jobs with an Open job button each', () => {

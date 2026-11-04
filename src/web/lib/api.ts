@@ -81,6 +81,11 @@ export async function postJson<T>(path: string, body: unknown): Promise<T> {
   return JSON.parse(text) as T;
 }
 
+/** Archive or restore a campaign. Archiving hides it from the default list; nothing is deleted. */
+export function setCampaignArchived(campaignId: string, archived: boolean): Promise<unknown> {
+  return postJson(`/api/campaign/${encodeURIComponent(campaignId)}/${archived ? 'archive' : 'unarchive'}`, {});
+}
+
 export interface TakeOverState {
   /** Null when no newer MCP is waiting. */
   request: { requestedAt: string } | null;

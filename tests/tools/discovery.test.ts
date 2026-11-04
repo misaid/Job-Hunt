@@ -147,6 +147,17 @@ describe('getOutreachContext', () => {
     expect(deps.store.getPerson(person.id).notes).toBe('met at a conference');
   });
 
+  it('prefers a live campaign over an archived one when the person is a target in both', async () => {
+    const person = deps.store.upsertPerson(raw('dana', 'Staff Engineer at Acme', 2));
+    const old = deps.store.createCampaign({ company: 'Acme', roleTitle: 'Old role', jobDescription: 'old' });
+    const live = deps.store.createCampaign({ company: 'Acme', roleTitle: 'New role', jobDescription: 'new' });
+    for (const c of [old, live]) deps.store.upsertTarget(c.id, person.id, 50, { total: 50 } as never);
+    deps.store.archiveCampaign(old.id);
+    expect((await getOutreachContext(deps, { personId: person.id })).campaign?.id).toBe(live.id);
+    deps.store.archiveCampaign(live.id);
+    expect((await getOutreachContext(deps, { personId: person.id })).campaign?.id).toBe(old.id);
+  });
+
   describe('conversation', () => {
     const person = () => deps.store.upsertPerson(raw('dana', 'Staff Engineer at Acme', 1));
 
