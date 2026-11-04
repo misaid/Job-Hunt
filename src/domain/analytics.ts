@@ -567,6 +567,10 @@ export function todayRungs(state: AnalyticsInput, now: Date): RungsPayload {
         person, campaignId: target.campaignId, interactions: history, settings: state.settings, now,
       });
       if (!status.due) continue;
+      // A clear only suppresses the cycle it was clicked on: a new `dueAt` after
+      // the clear (another message, another wait) must surface again.
+      const cleared = latest(history.filter((interaction) => interaction.campaignId === target.campaignId), ['followup_cleared']);
+      if (cleared && status.dueAt !== null && cleared.at >= status.dueAt) continue;
       followups.push(personEntry(state, 'followups_due', person, target.campaignId, status.dueAt ?? person.lastSeenAt, {
         subtitle: `${status.daysSinceLastMessage ?? 0} days since your last message`,
         score: target.score,

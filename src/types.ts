@@ -7,7 +7,8 @@ export type TargetStatus =
   | 'new' | 'requested' | 'connected' | 'not_reached_out' | 'messaged' | 'replied' | 'skipped' | 'unknown';
 export type InteractionType =
   | 'search' | 'invite_prepared' | 'invite_sent' | 'accept_detected'
-  | 'message_prepared' | 'message_sent' | 'reply_logged' | 'reply_detected' | 'reply_cleared' | 'draft_cleared' | 'note';
+  | 'message_prepared' | 'message_sent' | 'reply_logged' | 'reply_detected' | 'reply_cleared' | 'draft_cleared'
+  | 'followup_cleared' | 'note';
 export type PersonaKind = 'hiring_manager' | 'recruiter' | 'peer' | 'other';
 export type VariantStage = 'connection_note' | 'first_message' | 'follow_up';
 

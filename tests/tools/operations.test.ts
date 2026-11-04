@@ -9,7 +9,7 @@ import type { RawProfile } from '../../src/types.js';
 import {
   createCampaignFromJob, listJobs, scoreJobFitTool,
 } from '../../src/tools/jobs.js';
-import { refreshPeople, resolveUnknown } from '../../src/tools/discovery.js';
+import { clearAcceptedConnection, clearFollowUp, refreshPeople, resolveUnknown } from '../../src/tools/discovery.js';
 import { exportData, importData } from '../../src/tools/data.js';
 import { saveMyProfile } from '../../src/tools/profile.js';
 import { AppError } from '../../src/errors.js';
@@ -162,6 +162,96 @@ describe('resolveUnknown', () => {
       functionRelevance: 20, persona: 10, personaKind: 'peer', degreeBonus: 8, mutualBonus: 0, unknownTitlePenalty: 0, total: 38,
     });
     await expect(resolveUnknown(deps, { personId: person.id, campaignId: campaign.id, outcome: 'requested' }))
+      .rejects.toMatchObject({ code: 'INVALID_INPUT' });
+  });
+});
+
+describe('clearAcceptedConnection', () => {
+  function acceptConnection(campaignId: string, personId: string) {
+    deps.store.setPersonRelationship(personId, 'connected', 1);
+    deps.store.updateTargetStatus(campaignId, personId, 'connected');
+    deps.store.appendInteraction({ type: 'accept_detected', campaignId, personId });
+  }
+
+  it('lists people currently on the Accepted, say hi panel', async () => {
+    const campaign = deps.store.createCampaign({ company: 'Acme', roleTitle: 'Engineer', jobDescription: 'x' });
+    const person = seedPerson();
+    deps.store.upsertTarget(campaign.id, person.id, 50, {
+      functionRelevance: 20, persona: 10, personaKind: 'peer', degreeBonus: 8, mutualBonus: 0, unknownTitlePenalty: 0, total: 38,
+    });
+    acceptConnection(campaign.id, person.id);
+    const result = await clearAcceptedConnection(deps, {});
+    expect(result.accepted).toHaveLength(1);
+    expect(result.accepted[0]).toMatchObject({ personId: person.id, campaignId: campaign.id });
+  });
+
+  it('clears one person off the panel by moving their target to not_reached_out', async () => {
+    const campaign = deps.store.createCampaign({ company: 'Acme', roleTitle: 'Engineer', jobDescription: 'x' });
+    const person = seedPerson();
+    deps.store.upsertTarget(campaign.id, person.id, 50, {
+      functionRelevance: 20, persona: 10, personaKind: 'peer', degreeBonus: 8, mutualBonus: 0, unknownTitlePenalty: 0, total: 38,
+    });
+    acceptConnection(campaign.id, person.id);
+    const result = await clearAcceptedConnection(deps, { personId: person.id, campaignId: campaign.id, note: 'Not a fit' });
+    expect(result.target.status).toBe('not_reached_out');
+    expect(deps.store.lastInteractionFor(person.id, ['note'])?.text).toBe('Cleared from Accepted, say hi: Not a fit');
+    const after = await clearAcceptedConnection(deps, {});
+    expect(after.accepted).toHaveLength(0);
+  });
+
+  it('refuses a target that is already closed out', async () => {
+    const campaign = deps.store.createCampaign({ company: 'Acme', roleTitle: 'Engineer', jobDescription: 'x' });
+    const person = seedPerson();
+    deps.store.upsertTarget(campaign.id, person.id, 50, {
+      functionRelevance: 20, persona: 10, personaKind: 'peer', degreeBonus: 8, mutualBonus: 0, unknownTitlePenalty: 0, total: 38,
+    });
+    deps.store.updateTargetStatus(campaign.id, person.id, 'messaged');
+    await expect(clearAcceptedConnection(deps, { personId: person.id, campaignId: campaign.id }))
+      .rejects.toMatchObject({ code: 'INVALID_INPUT' });
+  });
+});
+
+describe('clearFollowUp', () => {
+  function seedDueFollowUp(campaignId: string, personId: string) {
+    deps.store.setPersonRelationship(personId, 'connected', 1);
+    deps.store.updateTargetStatus(campaignId, personId, 'messaged');
+    deps.store.appendInteraction({ type: 'message_sent', personId, campaignId, outcome: 'ok', at: new Date('2026-10-05T12:00:00Z') });
+  }
+
+  it('lists people currently due on the Follow-ups due panel', async () => {
+    const campaign = deps.store.createCampaign({ company: 'Acme', roleTitle: 'Engineer', jobDescription: 'x' });
+    const person = seedPerson();
+    deps.store.upsertTarget(campaign.id, person.id, 50, {
+      functionRelevance: 20, persona: 10, personaKind: 'peer', degreeBonus: 8, mutualBonus: 0, unknownTitlePenalty: 0, total: 38,
+    });
+    seedDueFollowUp(campaign.id, person.id);
+    const result = await clearFollowUp(deps, {});
+    expect(result.due).toHaveLength(1);
+    expect(result.due[0]).toMatchObject({ personId: person.id, campaignId: campaign.id });
+  });
+
+  it('clears one person off the panel for this due cycle', async () => {
+    const campaign = deps.store.createCampaign({ company: 'Acme', roleTitle: 'Engineer', jobDescription: 'x' });
+    const person = seedPerson();
+    deps.store.upsertTarget(campaign.id, person.id, 50, {
+      functionRelevance: 20, persona: 10, personaKind: 'peer', degreeBonus: 8, mutualBonus: 0, unknownTitlePenalty: 0, total: 38,
+    });
+    seedDueFollowUp(campaign.id, person.id);
+    const result = await clearFollowUp(deps, { personId: person.id, campaignId: campaign.id });
+    expect(result.campaignId).toBe(campaign.id);
+    expect(deps.store.getTarget(campaign.id, person.id)?.status).toBe('messaged');
+    expect(deps.store.lastInteractionFor(person.id, ['followup_cleared'])).toBeDefined();
+    const after = await clearFollowUp(deps, {});
+    expect(after.due).toHaveLength(0);
+  });
+
+  it('refuses a person with no follow-up due', async () => {
+    const campaign = deps.store.createCampaign({ company: 'Acme', roleTitle: 'Engineer', jobDescription: 'x' });
+    const person = seedPerson();
+    deps.store.upsertTarget(campaign.id, person.id, 50, {
+      functionRelevance: 20, persona: 10, personaKind: 'peer', degreeBonus: 8, mutualBonus: 0, unknownTitlePenalty: 0, total: 38,
+    });
+    await expect(clearFollowUp(deps, { personId: person.id, campaignId: campaign.id }))
       .rejects.toMatchObject({ code: 'INVALID_INPUT' });
   });
 });

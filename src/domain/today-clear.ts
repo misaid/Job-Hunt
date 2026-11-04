@@ -30,17 +30,32 @@ export interface ClearResult {
  * `accepted_not_messaged` moves the target to `not_reached_out`; `replied_awaiting`
  * moves it to `messaged`. `drafted_unsent` gets a `draft_cleared` interaction
  * instead, because a draft is derived from prepared events and may have no
- * approval left to edit. No path writes a `message_sent`, so the funnel and
- * pacing stay honest about what actually went out.
+ * approval left to edit. `followups_due` gets a `followup_cleared` interaction,
+ * since a follow-up is purely derived and there is no status to move. No path
+ * writes a `message_sent`, so the funnel and pacing stay honest about what
+ * actually went out.
+ *
+ * Pass `only` to clear a single row (one person, and one campaign when the
+ * row has one) instead of every row currently on the rung.
  */
-export function clearRung(store: ClearStore, rung: ClearableRung, now: Date): ClearResult {
-  const entries = todayRungs(store.raw(), now).groups.find((group) => group.rung === rung)?.entries ?? [];
+export function clearRung(store: ClearStore, rung: ClearableRung, now: Date, only?: { personId: string; campaignId?: string }): ClearResult {
+  const all = todayRungs(store.raw(), now).groups.find((group) => group.rung === rung)?.entries ?? [];
+  const entries = only === undefined
+    ? all
+    : all.filter((entry) => entry.personId === only.personId && (only.campaignId === undefined || entry.campaignId === only.campaignId));
   let cleared = 0;
   let skipped = 0;
 
   for (const entry of entries) {
     if (entry.personId === undefined) continue;
     const personId = entry.personId;
+
+    if (rung === 'followups_due') {
+      if (entry.campaignId === undefined) { skipped += 1; continue; }
+      store.appendInteraction({ type: 'followup_cleared', personId, campaignId: entry.campaignId });
+      cleared += 1;
+      continue;
+    }
 
     if (rung === 'drafted_unsent') {
       store.appendInteraction({

@@ -47,7 +47,7 @@ export default function Outreach({ payload, onOpenPerson }: OutreachProps) {
       ) : (
         <div className="grid gap-3 lg:grid-cols-[290px_minmax(0,1fr)] xl:grid-cols-[290px_minmax(0,1fr)_280px]">
           <Queue groups={groups} currentId={current.personId} onPick={setPicked} disabled={sending} />
-          <PersonPane key={current.personId} personId={current.personId} title={current.title} subtitle={current.subtitle} score={current.score} waiting={groups.find((group) => group.entries.includes(current))?.rung === 'replied_awaiting'} onSkip={skip} onOpenPerson={onOpenPerson} locked={sending} onSendingChange={setSending} />
+          <PersonPane key={current.personId} personId={current.personId} campaignId={current.campaignId} title={current.title} subtitle={current.subtitle} score={current.score} rung={current.rung} onSkip={skip} onOpenPerson={onOpenPerson} locked={sending} onSendingChange={setSending} />
         </div>
       )}
     </div>
@@ -88,10 +88,11 @@ function Queue({ groups, currentId, onPick, disabled }: { groups: QueueGroup[]; 
   );
 }
 
-function PersonPane({ personId, title, subtitle, score, waiting, onSkip, onOpenPerson, locked, onSendingChange }: {
-  personId: string; title: string; subtitle: string; score: number | undefined; waiting: boolean; locked: boolean; onSendingChange: (sending: boolean) => void;
+function PersonPane({ personId, campaignId, title, subtitle, score, rung, onSkip, onOpenPerson, locked, onSendingChange }: {
+  personId: string; campaignId: string | undefined; title: string; subtitle: string; score: number | undefined; rung: QueueGroup['rung']; locked: boolean; onSendingChange: (sending: boolean) => void;
   onSkip: (personId: string) => void; onOpenPerson: ((personId: string) => void) | undefined;
 }) {
+  const waiting = rung === 'replied_awaiting';
   const { data, error } = useEndpoint<PersonDetailPayload>(`/api/person/${encodeURIComponent(personId)}`);
   const base = `/api/person/${encodeURIComponent(personId)}`;
   const savedDraft = data === null ? null : currentDraft(data.interactions);
@@ -100,6 +101,7 @@ function PersonPane({ personId, title, subtitle, score, waiting, onSkip, onOpenP
   const [read, setRead] = useState<ReadAndDraftResult | null>(null);
   const [check, setCheck] = useState<DraftCheck | null>(null);
   const [busy, setBusy] = useState(false);
+  const [skipping, setSkipping] = useState(false);
   const [readonly, setReadonly] = useState(false);
   const [actionError, setActionError] = useState<ActionError | null>(null);
   const [toast, setToast] = useState<ToastMessage | null>(null);
@@ -156,6 +158,20 @@ function PersonPane({ personId, title, subtitle, score, waiting, onSkip, onOpenP
     flow.edit();
   };
 
+  /** Persists the clear the same way a send persists: a real write through the dashboard's own actions, not a client-only hide. */
+  const skipAndClear = async (): Promise<void> => {
+    setSkipping(true);
+    setActionError(null);
+    try {
+      await postJson(`/api/today/clear`, { rung, personId, ...(campaignId === undefined ? {} : { campaignId }) });
+      onSkip(personId);
+    } catch (err) {
+      setActionError(fail(err));
+    } finally {
+      setSkipping(false);
+    }
+  };
+
   const readAndDraft = async (): Promise<void> => {
     setBusy(true);
     setActionError(null);
@@ -204,7 +220,7 @@ function PersonPane({ personId, title, subtitle, score, waiting, onSkip, onOpenP
           onWriteOwn={() => edit('')}
           onReview={() => { if (draft !== null) void flow.start(draft); }}
         >
-          <button type="button" className="rounded-xl bg-surface px-3.5 py-2 text-sm font-bold text-ink" disabled={locked} onClick={() => onSkip(personId)}>Skip</button>
+          <button type="button" className="rounded-xl bg-surface px-3.5 py-2 text-sm font-bold text-ink disabled:opacity-50" disabled={locked || skipping} onClick={() => void skipAndClear()}>{skipping ? 'Clearing…' : 'Skip'}</button>
           {onOpenPerson === undefined ? null : <button type="button" disabled={locked} className="text-sm font-bold text-violet-ink hover:underline disabled:opacity-50" onClick={() => onOpenPerson(personId)}>Open person →</button>}
         </ComposeView>
       </section>

@@ -29,7 +29,7 @@ function campaign(): string {
   return store.createCampaign({ company: 'Acme', roleTitle: 'SWE', jobDescription: 'jd' }).id;
 }
 
-function rungEntryIds(rung: 'accepted_not_messaged' | 'replied_awaiting'): Array<string | undefined> {
+function rungEntryIds(rung: 'accepted_not_messaged' | 'replied_awaiting' | 'followups_due'): Array<string | undefined> {
   return todayRungs(store.raw(), NOW).groups.find((group) => group.rung === rung)?.entries.map((entry) => entry.personId) ?? [];
 }
 
@@ -122,5 +122,47 @@ describe('clearRung', () => {
     store.updateTargetStatus(campaignId, personId, 'connected');
     clearRung(store, 'accepted_not_messaged', NOW);
     expect(store.listInteractions({ personId, type: 'message_sent' })).toEqual([]);
+  });
+
+  it('clears a due follow-up with a marker, without moving the target status', () => {
+    const campaignId = campaign();
+    seedPerson(1);
+    const personId = store.listPeople()[0]!.id;
+    store.upsertTarget(campaignId, personId, 60, {
+      functionRelevance: 60, persona: 0, personaKind: 'other', degreeBonus: 0, mutualBonus: 0, unknownTitlePenalty: 0, total: 60,
+    });
+    store.setPersonRelationship(personId, 'connected', 1);
+    store.updateTargetStatus(campaignId, personId, 'messaged');
+    store.appendInteraction({ type: 'message_sent', personId, campaignId, outcome: 'ok', at: new Date('2026-10-10T12:00:00.000Z') });
+    expect(rungEntryIds('followups_due')).toEqual([personId]);
+
+    const result = clearRung(store, 'followups_due', NOW);
+
+    expect(result).toEqual({ cleared: 1, skipped: 0 });
+    expect(store.getTarget(campaignId, personId)?.status).toBe('messaged');
+    expect(rungEntryIds('followups_due')).toEqual([]);
+    expect(store.listInteractions({ personId, type: 'followup_cleared' })).toHaveLength(1);
+  });
+
+  it('clears only the named person and campaign when `only` is given', () => {
+    const campaignId = campaign();
+    seedPerson(1);
+    seedPerson(2);
+    const [p1, p2] = store.listPeople();
+    for (const person of [p1!, p2!]) {
+      store.upsertTarget(campaignId, person.id, 60, {
+        functionRelevance: 60, persona: 0, personaKind: 'other', degreeBonus: 0, mutualBonus: 0, unknownTitlePenalty: 0, total: 60,
+      });
+      store.updateTargetStatus(campaignId, person.id, 'connected');
+      store.appendInteraction({ type: 'accept_detected', personId: person.id, campaignId });
+    }
+    expect(rungEntryIds('accepted_not_messaged').sort()).toEqual([p1!.id, p2!.id].sort());
+
+    const result = clearRung(store, 'accepted_not_messaged', NOW, { personId: p1!.id, campaignId });
+
+    expect(result).toEqual({ cleared: 1, skipped: 0 });
+    expect(store.getTarget(campaignId, p1!.id)?.status).toBe('not_reached_out');
+    expect(store.getTarget(campaignId, p2!.id)?.status).toBe('connected');
+    expect(rungEntryIds('accepted_not_messaged')).toEqual([p2!.id]);
   });
 });

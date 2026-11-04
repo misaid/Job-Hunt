@@ -281,12 +281,22 @@ export async function startDashboardServer(opts: {
       if (url.pathname === '/api/today/clear') {
         if (req.method !== 'POST') { json(res, 405, { error: 'use POST to clear a rung' }); return; }
         const body = await readJsonBody(req);
-        const rung = (body as { rung?: unknown }).rung;
-        if (rung !== 'accepted_not_messaged' && rung !== 'replied_awaiting' && rung !== 'drafted_unsent') {
-          json(res, 400, { error: 'rung must be accepted_not_messaged, replied_awaiting, or drafted_unsent' });
+        const { rung, personId, campaignId } = body as { rung?: unknown; personId?: unknown; campaignId?: unknown };
+        const rungs: ClearableRung[] = ['accepted_not_messaged', 'replied_awaiting', 'drafted_unsent', 'followups_due'];
+        if (typeof rung !== 'string' || !rungs.includes(rung as ClearableRung)) {
+          json(res, 400, { error: `rung must be one of ${rungs.join(', ')}` });
           return;
         }
-        const result = clearRung(store, rung as ClearableRung, now());
+        if (personId !== undefined && typeof personId !== 'string') {
+          json(res, 400, { error: 'personId must be a string' });
+          return;
+        }
+        if (campaignId !== undefined && typeof campaignId !== 'string') {
+          json(res, 400, { error: 'campaignId must be a string' });
+          return;
+        }
+        const only = personId === undefined ? undefined : { personId, ...(campaignId === undefined ? {} : { campaignId }) };
+        const result = clearRung(store, rung as ClearableRung, now(), only);
         json(res, 200, result);
         return;
       }
