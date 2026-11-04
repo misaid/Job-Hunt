@@ -213,9 +213,15 @@ a lock (`mcp.lock` in the data directory) and stays active. A second one starts 
 
 - `mcp_status` reports whether this server is active or on standby and where the
   dashboard is.
-- `take_over` asks the active server to let go. The active dashboard then shows a
-  banner with **Hand over** (release the lock; the waiting one activates) or
-  **Keep this one** (decline; the waiter stays on standby).
+- A server that starts on standby announces itself, and the active dashboard shows a
+  pinned banner with **Hand over** (confirm; the active server closes its browser and
+  dashboard, the lock is released and the waiting one activates) or **Keep this one**
+  (decline; the waiter stays on standby). After a hand-over the old dashboard says it
+  has been disconnected.
+- `take_over` is the other route, for when the owner already agreed in chat: it signals
+  the active server to shut down and waits up to ten seconds for it to exit. It does
+  not offer Keep/Hand over; a busy owner is refused, and if the owner is still running
+  after the wait the call reports that and the server stays on standby.
 - `npm run login` and `npm run smoke` refuse to run while an MCP server is running.
 
 ## Manual end-to-end check

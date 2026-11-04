@@ -30,9 +30,20 @@ export default function Outreach({ payload, onOpenPerson, onSent }: OutreachProp
   const groups = queueFromRungs(payload.rungs, skipped);
   const all = groups.flatMap((group) => group.entries);
   const current = all.find((entry) => entry.personId === picked) ?? all[0] ?? null;
+  const unskip = (personId: string | null): void => {
+    setSkipped((previous) => {
+      if (personId === null) return new Set();
+      const next = new Set(previous);
+      next.delete(personId);
+      return next;
+    });
+    if (personId !== null) setPicked(personId);
+  };
   const skip = (personId: string): void => {
     setSkipped((previous) => new Set(previous).add(personId));
     setPicked(null);
+    const name = all.find((entry) => entry.personId === personId)?.title ?? 'This person';
+    setToast({ id: Date.now(), text: `Skipped ${name} for now`, undo: () => unskip(personId) });
   };
 
   return (
@@ -44,7 +55,14 @@ export default function Outreach({ payload, onOpenPerson, onSent }: OutreachProp
         <span className="flex-1" />
         <span className="text-xs">Nothing sends automatically.</span>
       </div>
-      {current === null ? (
+      {current === null && skipped.size > 0 ? (
+        <div role="status" className="rounded-2xl bg-surface p-12 text-center">
+          <div className="text-4xl text-sun-ink">↷</div>
+          <h2 className="mt-2 text-xl font-extrabold text-ink">Skipped {skipped.size} for now</h2>
+          <p className="text-sm text-ink-muted">They still need you. Skipping only hides them until you reload; nothing was sent or dismissed.</p>
+          <button type="button" className="mt-4 rounded-xl bg-violet px-3.5 py-2 text-sm font-bold text-on-violet" onClick={() => unskip(null)}>Undo, bring them back</button>
+        </div>
+      ) : current === null ? (
         <div className="rounded-2xl bg-surface p-12 text-center">
           <div className="text-4xl text-mint-ink">✓</div>
           <h2 className="mt-2 text-xl font-extrabold text-ink">Inbox zero</h2>
