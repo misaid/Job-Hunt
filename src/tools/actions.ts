@@ -114,6 +114,7 @@ function recordUnconfirmedWrite(
     ...(args.text ? { text: args.text } : {}),
     ...(campaignId ? { campaignId } : {}),
   });
+  deps.store.settleApproval(approval.id, 'unconfirmed');
   const warnings = settleTarget(deps, campaignId, person.id, 'unknown');
   appendActionLog(actionLogPath(deps.config), {
     at: deps.now().toISOString(),
@@ -190,7 +191,7 @@ async function sendConnectionRequestSerialized(deps: Deps, input: { approvalId: 
   try {
     outcome = await deps.browser.sendInvite(approval.payload.profileSlug, approval.payload.note);
   } catch (err) {
-    if (isKnownNotSent(err)) throw err;
+    if (isKnownNotSent(err)) { deps.store.settleApproval(approval.id, 'not_sent'); throw err; }
     recordUnconfirmedWrite(deps, { tool: 'send_connection_request', interaction: 'invite_sent', person, approval, err, ...(approval.payload.campaignId ? { campaignId: approval.payload.campaignId } : {}) });
     throw new AppError('AMBIGUOUS_WRITE', 'the connection request could not be confirmed', 'Check LinkedIn manually, then run check_accepted_connections. Do not retry this approval.', { personId: person.id, cause: err instanceof AppError ? err.code : 'unknown' });
   }
@@ -199,6 +200,7 @@ async function sendConnectionRequestSerialized(deps: Deps, input: { approvalId: 
       type: 'invite_sent', personId: person.id, approvalId: approval.id, outcome: 'error', error: 'ambiguous',
       ...(approval.payload.campaignId ? { campaignId: approval.payload.campaignId } : {}),
     });
+    deps.store.settleApproval(approval.id, 'unconfirmed');
     const warnings = settleTarget(deps, approval.payload.campaignId, person.id, 'unknown');
     appendActionLog(actionLogPath(deps.config), {
       at: deps.now().toISOString(), tool: 'send_connection_request', outcome: 'error', code: 'AMBIGUOUS_WRITE',
@@ -208,6 +210,8 @@ async function sendConnectionRequestSerialized(deps: Deps, input: { approvalId: 
     throw new AppError('AMBIGUOUS_WRITE', 'the connection request may or may not have been sent', 'Check LinkedIn manually, then run check_accepted_connections. Do not retry this approval.', { personId: person.id });
   }
   const warnings: string[] = [];
+  // Nothing new went out for these two: the request was already pending or already accepted.
+  if (outcome.status !== 'sent') deps.store.settleApproval(approval.id, 'not_sent');
   if (outcome.status === 'already_connected') deps.store.setPersonRelationship(person.id, 'connected', 1);
   if (outcome.status === 'already_pending') {
     deps.store.setPersonRelationship(person.id, 'pending');
@@ -216,6 +220,7 @@ async function sendConnectionRequestSerialized(deps: Deps, input: { approvalId: 
   if (outcome.status === 'sent') {
     // The interaction first: it is the record that the invite went out.
     deps.store.appendInteraction({ type: 'invite_sent', personId: person.id, approvalId: approval.id, ...(approval.payload.note ? { text: approval.payload.note } : {}), ...(approval.payload.campaignId ? { campaignId: approval.payload.campaignId } : {}) });
+    deps.store.settleApproval(approval.id, 'sent');
     deps.store.setPersonRelationship(person.id, 'pending');
     warnings.push(...settleTarget(deps, approval.payload.campaignId, person.id, 'requested'));
   }
@@ -320,7 +325,7 @@ async function sendMessageSerialized(deps: Deps, input: { approvalId: string }, 
     try {
       outcome = await deps.browser.sendMessage(approval.payload.profileSlug, approval.payload.text, person.name);
     } catch (err) {
-      if (isKnownNotSent(err)) { settled = true; throw err; }
+      if (isKnownNotSent(err)) { deps.store.settleApproval(approval.id, 'not_sent'); settled = true; throw err; }
       recordUnconfirmedWrite(deps, { tool: 'send_message', interaction: 'message_sent', person, approval, err, text: approval.payload.text, ...(approval.payload.campaignId ? { campaignId: approval.payload.campaignId } : {}) });
       settled = true;
       throw new AppError('AMBIGUOUS_WRITE', 'the message could not be confirmed', 'Check the LinkedIn thread manually, then run check_accepted_connections. Do not retry this approval.', { personId: person.id, cause: err instanceof AppError ? err.code : 'unknown' });
@@ -331,6 +336,7 @@ async function sendMessageSerialized(deps: Deps, input: { approvalId: string }, 
         ...(approval.payload.campaignId ? { campaignId: approval.payload.campaignId } : {}),
       });
       settled = true;
+      deps.store.settleApproval(approval.id, 'unconfirmed');
       const warnings = settleTarget(deps, approval.payload.campaignId, person.id, 'unknown');
       appendActionLog(actionLogPath(deps.config), {
         at: deps.now().toISOString(), tool: 'send_message', outcome: 'error', code: 'AMBIGUOUS_WRITE',
@@ -346,6 +352,7 @@ async function sendMessageSerialized(deps: Deps, input: { approvalId: string }, 
       ...(approval.payload.stage ? { stage: approval.payload.stage } : {}),
     });
     settled = true;
+    deps.store.settleApproval(approval.id, 'sent');
     const warnings = settleTarget(deps, approval.payload.campaignId, person.id, 'messaged', prepared?.variant);
     appendActionLog(actionLogPath(deps.config), {
       at: deps.now().toISOString(), tool: 'send_message', outcome: 'ok',

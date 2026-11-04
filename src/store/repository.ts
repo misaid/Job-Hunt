@@ -192,6 +192,18 @@ export class Store {
     });
   }
 
+  /** Record how a started send ended. Idempotent: the first outcome wins. */
+  settleApproval(id: string, as: NonNullable<Approval['settledAs']>): Approval {
+    return this.update(() => {
+      const approval = this.getApproval(id);
+      if (approval.settledAt === undefined) {
+        approval.settledAt = this.clock().toISOString();
+        approval.settledAs = as;
+      }
+      return approval;
+    });
+  }
+
   getProfile(): CandidateProfile | null {
     return this.raw().profile;
   }
