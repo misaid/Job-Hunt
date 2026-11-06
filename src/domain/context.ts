@@ -36,8 +36,9 @@ export async function refreshPersonContext(deps: Deps, personId: string, opts: {
     deps.store.markContextAttempt(personId, now);
     return deps.store.setPersonContext(personId, ctx);
   } catch (err) {
-    // A standby MCP never reached LinkedIn, so there is no attempt to throttle.
-    if (!(err instanceof AppError && err.code === 'MCP_STANDBY')) deps.store.markContextAttempt(personId, now);
+    // These never reached LinkedIn (standby MCP, browser held by another job, shutting down), so there is no attempt to throttle.
+    const notReached = err instanceof AppError && (err.code === 'MCP_STANDBY' || err.code === 'BROWSER_BUSY' || err.code === 'SHUTTING_DOWN');
+    if (!notReached) deps.store.markContextAttempt(personId, now);
     return deps.store.getPerson(personId);
   }
 }

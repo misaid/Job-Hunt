@@ -7,6 +7,7 @@ import { SqliteStateStore } from '../../src/store/sqlite-state.js';
 import { Store } from '../../src/store/repository.js';
 import { DAY_MS } from '../../src/config.js';
 import { isContextStale, refreshPersonContext } from '../../src/domain/context.js';
+import { AppError } from '../../src/errors.js';
 import type { Deps } from '../../src/deps.js';
 import type { EmploymentContext, Person, RecentPostContext } from '../../src/types.js';
 
@@ -99,6 +100,15 @@ describe.each([
     expect(person).toEqual({ ...beforeRest, contextAttemptedAt: clock.toISOString() });
     expect(store.getPerson(personId)).toEqual({ ...beforeRest, contextAttemptedAt: clock.toISOString() });
     expect(store.getPerson(personId).contextRefreshedAt).toBe(before.contextRefreshedAt);
+  });
+
+  it.each(['BROWSER_BUSY', 'SHUTTING_DOWN'] as const)('a %s failure never reached LinkedIn, so it stamps no attempt', async (code) => {
+    next = async () => { throw new AppError(code, 'nope', 'later'); };
+    await refreshPersonContext(deps, personId);
+    expect(reads).toHaveLength(1);
+    expect(store.getPerson(personId).contextAttemptedAt).toBeUndefined();
+    await refreshPersonContext(deps, personId);
+    expect(reads).toHaveLength(2);
   });
 
   it('a failed read is throttled for 6 hours, unless forced', async () => {
