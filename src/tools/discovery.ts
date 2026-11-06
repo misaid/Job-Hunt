@@ -8,6 +8,8 @@ import { awaitDelay, evaluatePacing } from '../domain/pacing.js';
 import { followUpStatus } from '../domain/followup.js';
 import { matchInboxReplies } from '../domain/inbox.js';
 import { todayRungs } from '../domain/analytics.js';
+import { buildPersonContext } from '../domain/draft-context.js';
+import { refreshPersonContext } from '../domain/context.js';
 import type { Campaign, Person, RawPerson } from '../types.js';
 
 const ACCEPTED_TERMINAL_STATUSES = ['not_reached_out', 'messaged', 'replied', 'skipped'];
@@ -311,8 +313,19 @@ function conversationFor(deps: Deps, person: Person) {
   };
 }
 
-export async function getOutreachContext(deps: Deps, input: { personId: string; campaignId?: string }) {
-  const person = deps.store.getPerson(input.personId);
+export const REFRESH_MODES = ['auto', 'force', 'never'] as const;
+
+/**
+ * `refresh` defaults to 'never' (pure, stored data only, no browser). 'auto' re-reads the person's
+ * profile only when stored context is stale; 'force' always does. A failed read leaves stored context as is.
+ * The packet's `person` carries no raw employment/posts: that text appears only in `personContext`.
+ */
+export async function getOutreachContext(deps: Deps, input: { personId: string; campaignId?: string; refresh?: (typeof REFRESH_MODES)[number] }) {
+  const mode = input.refresh ?? 'never';
+  const stored = mode === 'never'
+    ? deps.store.getPerson(input.personId)
+    : await refreshPersonContext(deps, input.personId, mode === 'force' ? { force: true } : {});
+  const { employment: _e, recentPosts: _p, contextRefreshedAt: _c, ...person } = stored;
   const campaign = input.campaignId
     ? deps.store.getCampaign(input.campaignId)
     : (() => {
@@ -324,6 +337,7 @@ export async function getOutreachContext(deps: Deps, input: { personId: string; 
   const now = deps.now();
   return {
     person,
+    personContext: buildPersonContext(stored, now),
     campaign: campaign ?? null,
     target: target ?? null,
     profile: deps.store.getProfile(),
@@ -450,7 +464,8 @@ export function registerDiscoveryTools(server: McpServer, deps: Deps): void {
   }), checkAcceptedConnections);
   registerTool(server, deps, 'get_outreach_context', 'Everything needed to draft: person, campaign JD, profile, follow-up state, the conversation (whole saved thread, overall sentiment, any newer preview), your sent messages, variants, limits, and pacing.', z.object({
     personId: z.string(), campaignId: z.string().optional(),
-  }), getOutreachContext);
+    refreshContext: z.enum(REFRESH_MODES).default('auto').describe("Default 'auto': may read the person's profile and recent activity from LinkedIn (read-only) when stored context is stale. 'force' always re-reads; 'never' uses stored data only."),
+  }), (d, input) => getOutreachContext(d, { personId: input.personId, ...(input.campaignId ? { campaignId: input.campaignId } : {}), refresh: input.refreshContext }));
   registerTool(server, deps, 'check_inbox', 'Look at the LinkedIn Messaging list (the Focused inbox only) for new replies from connected people you track (messaged, or a campaign target). Read-only and does NOT open any conversation, so nothing is marked as read. Returns who replied and the latest snippet only; conversations that do not match a tracked person are discarded. Follow up with check_replies for ONE person when the user wants to read and answer.', z.object({}), checkInbox);
   registerTool(server, deps, 'check_replies', 'Open ONE connected person\'s conversation and return the inbound messages since your last message. Never changes anything on LinkedIn; saves the thread it read on that person so the dashboard shows the whole conversation. personId is required: opening a thread marks it as read on LinkedIn, so there is deliberately no bulk mode. Only call this for a person the user wants to answer now.', checkRepliesSchema, checkReplies);
   registerTool(server, deps, 'set_person_note', 'Store a personalization hook about a person.', z.object({
