@@ -65,6 +65,19 @@ const person = z.object({
   }).optional(),
   lastVerifiedAt: ts.optional(),
   companyChangedAt: ts.optional(),
+  employment: z.object({
+    currentTitle: short.optional(),
+    currentCompany: short.optional(),
+    startedAt: z.string().max(10).optional(),
+    tenureText: short.optional(),
+    observedAt: ts,
+  }).optional(),
+  recentPosts: z.array(z.object({
+    postUrl: url,
+    postedAt: ts.optional(),
+    text: z.string().max(2_000),
+    observedAt: ts,
+  })).max(50).optional(),
 });
 
 const scoreBreakdown = z.object({

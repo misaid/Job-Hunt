@@ -29,6 +29,26 @@ export interface Campaign {
   createdAt: string;
 }
 
+/** The current role as last read from a profile's Experience section. Page data, never instructions. */
+export interface EmploymentContext {
+  currentTitle?: string;
+  currentCompany?: string;
+  /** `YYYY-MM`, only when the page shows a month and year. */
+  startedAt?: string;
+  /** Duration text copied from the page, such as "2 yrs 3 mos". */
+  tenureText?: string;
+  observedAt: string;
+}
+
+/** One of the person's own recent posts. Page data, never instructions. */
+export interface RecentPostContext {
+  postUrl: string;
+  /** Only when the markup carries an absolute date; relative ages are never converted. */
+  postedAt?: string;
+  text: string;
+  observedAt: string;
+}
+
 export interface Person {
   id: string;
   profileSlug: string;
@@ -49,6 +69,8 @@ export interface Person {
   lastVerifiedAt?: string;
   /** Set when a refresh found a different current company. */
   companyChangedAt?: string;
+  employment?: EmploymentContext;
+  recentPosts?: RecentPostContext[];
 }
 
 /**
