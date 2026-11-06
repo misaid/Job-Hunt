@@ -176,8 +176,67 @@ const profile = z.object({
   updatedAt: ts,
 });
 
+const routine = z.enum(['connection_review', 'reply_review', 'follow_up_review', 'daily_briefing', 'draft_generation']);
+const sideEffect = z.literal('marks_thread_read');
+
+const scheduledTask = z.object({
+  id,
+  routine,
+  schedule: z.object({
+    kind: z.literal('daily'),
+    hour: z.number().int().min(0).max(23),
+    minute: z.number().int().min(0).max(59),
+    weekdaysOnly: z.boolean().optional(),
+  }),
+  enabled: z.boolean(),
+  sideEffects: z.array(sideEffect).max(10),
+  acknowledgedSideEffects: z.array(sideEffect).max(10),
+  createdBy: z.enum(['claude', 'codex', 'muse', 'dashboard']),
+  lastRunAt: ts.optional(),
+  nextRunAt: ts,
+});
+
+const taskRun = z.object({
+  id,
+  taskId: id,
+  idempotencyKey: short,
+  startedAt: ts,
+  endedAt: ts.optional(),
+  status: z.enum(['running', 'ok', 'failed', 'delayed']),
+  summary: text.optional(),
+  error: text.optional(),
+  attempt: z.number().int().min(1),
+  personIds: z.array(id).max(5_000),
+  draftIds: z.array(id).max(5_000),
+});
+
+const notification = z.object({
+  id,
+  message: text,
+  createdAt: ts,
+  taskRunId: id.optional(),
+  readAt: ts.optional(),
+  dismissedAt: ts.optional(),
+  delivery: z.object({ channel: short, ok: z.boolean(), at: ts }).optional(),
+});
+
+const draftContext = z.object({
+  id,
+  personId: id,
+  draftApprovalId: id.optional(),
+  createdAt: ts,
+  facts: z.array(z.object({
+    label: short,
+    value: text,
+    observedAt: ts,
+    source: z.enum(['profile', 'post', 'person', 'campaign']),
+    usedFor: short.optional(),
+  })).max(500),
+});
+
 export type ImportDropped = Partial<Record<
-  'campaigns' | 'jobs' | 'people' | 'targets' | 'interactions' | 'approvals' | 'variants' | 'media', number
+  'campaigns' | 'jobs' | 'people' | 'targets' | 'interactions' | 'approvals' | 'variants' | 'media'
+  | 'scheduledTasks' | 'taskRuns' | 'notifications' | 'draftContexts', number
 >>;
 
 function keep<T>(schema: z.ZodType<T>, items: unknown, label: keyof ImportDropped, dropped: ImportDropped): T[] {
@@ -263,6 +322,14 @@ export function sanitizeImport(source: StateDoc, now: Date): { state: StateDoc; 
     a.usedAt || a.canceledAt ? a : { ...a, canceledAt: stamp }
   ));
 
+  const scheduledTasks = keep(scheduledTask, source.scheduledTasks, 'scheduledTasks', dropped).map((t) => (
+    // An imported task never gains an unacknowledged side effect: reply_review stays disabled until acknowledged.
+    t.routine === 'reply_review' && !t.acknowledgedSideEffects.includes('marks_thread_read') ? { ...t, enabled: false } : t
+  ));
+  const taskRuns = keep(taskRun, source.taskRuns, 'taskRuns', dropped);
+  const notifications = keep(notification, source.notifications, 'notifications', dropped);
+  const draftContexts = keep(draftContext, source.draftContexts, 'draftContexts', dropped);
+
   const parsedProfile = source.profile === null ? null : profile.safeParse(source.profile);
 
   return {
@@ -277,6 +344,10 @@ export function sanitizeImport(source: StateDoc, now: Date): { state: StateDoc; 
       approvals,
       variants,
       media: mediaRecords,
+      scheduledTasks,
+      taskRuns,
+      notifications,
+      draftContexts,
       settings: importedSettings(source.settings),
     },
     dropped,

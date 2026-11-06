@@ -28,7 +28,7 @@ describe('state migration', () => {
       campaigns: [],
       settings: { invitesPerDay: 4 },
     });
-    expect(doc.version).toBe(2);
+    expect(doc.version).toBe(3);
     expect(doc.profile).toBeNull();
     expect(doc.settings.invitesPerDay).toBe(4);
     expect(doc.settings.followUpAfterDays).toBe(7);
@@ -69,7 +69,7 @@ describe('state migration', () => {
   it('writes a one-time v1 backup before reading', () => {
     fs.writeFileSync(statePath, JSON.stringify({ version: 1, campaigns: [], settings: {} }), { mode: 0o600 });
     const file = new StateFile(statePath);
-    expect(file.doc().version).toBe(2);
+    expect(file.doc().version).toBe(3);
     expect(fs.existsSync(`${statePath}.v1.bak`)).toBe(true);
     file.doc();
     expect(fs.readdirSync(dir).filter((name) => name.includes('.v1.bak'))).toHaveLength(1);

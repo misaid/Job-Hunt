@@ -1,0 +1,196 @@
+import { randomUUID } from 'node:crypto';
+import { AppError } from '../errors.js';
+import type { ClientName } from '../http/clients.js';
+import type {
+  ContextFact, DraftContextSnapshot, Notification, RoutineName, ScheduledTask, SideEffect, TaskRun,
+} from '../types.js';
+import type { StateDoc } from './state.js';
+
+export type TaskSchedule = ScheduledTask['schedule'];
+
+export interface CreateTaskInput {
+  routine: RoutineName;
+  schedule: TaskSchedule;
+  /** Defaults to true. A reply_review task must acknowledge its side effect first. */
+  enabled?: boolean;
+  acknowledgedSideEffects?: SideEffect[];
+  createdBy: ClientName | 'dashboard';
+}
+
+export interface UpdateTaskPatch {
+  schedule?: TaskSchedule;
+  enabled?: boolean;
+  acknowledgedSideEffects?: SideEffect[];
+  lastRunAt?: string;
+  nextRunAt?: string;
+}
+
+export interface StartRunInput {
+  taskId: string;
+  idempotencyKey: string;
+  attempt?: number;
+}
+
+export interface FinishRunInput {
+  status: Exclude<TaskRun['status'], 'running'>;
+  summary?: string;
+  error?: string;
+  personIds?: string[];
+  draftIds?: string[];
+}
+
+export interface AddNotificationInput {
+  message: string;
+  taskRunId?: string;
+  delivery?: Notification['delivery'];
+}
+
+export interface SaveContextSnapshotInput {
+  personId: string;
+  draftApprovalId?: string;
+  facts: ContextFact[];
+}
+
+export const sideEffectsFor = (routine: RoutineName): SideEffect[] => (routine === 'reply_review' ? ['marks_thread_read'] : []);
+
+/** The next daily occurrence strictly after `from`, in the server's local time. */
+export function nextRunAfter(schedule: TaskSchedule, from: Date): string {
+  const next = new Date(from);
+  next.setHours(schedule.hour, schedule.minute, 0, 0);
+  while (next.getTime() <= from.getTime() || (schedule.weekdaysOnly && [0, 6].includes(next.getDay()))) {
+    next.setDate(next.getDate() + 1);
+    next.setHours(schedule.hour, schedule.minute, 0, 0);
+  }
+  return next.toISOString();
+}
+
+function validateSchedule(schedule: TaskSchedule): void {
+  const ok = schedule.kind === 'daily'
+    && Number.isInteger(schedule.hour) && schedule.hour >= 0 && schedule.hour <= 23
+    && Number.isInteger(schedule.minute) && schedule.minute >= 0 && schedule.minute <= 59;
+  if (!ok) throw new AppError('INVALID_INPUT', 'Invalid task schedule.', 'Use a daily schedule with hour 0-23 and minute 0-59.');
+}
+
+function assertCanEnable(task: Pick<ScheduledTask, 'routine' | 'enabled' | 'sideEffects' | 'acknowledgedSideEffects'>): void {
+  if (!task.enabled) return;
+  const missing = task.sideEffects.filter((effect) => !task.acknowledgedSideEffects.includes(effect));
+  if (missing.length > 0) {
+    throw new AppError(
+      'INVALID_INPUT',
+      `A ${task.routine} task cannot be enabled until its side effects are acknowledged: ${missing.join(', ')}.`,
+      `Acknowledge ${missing.join(', ')} (reply_review marks threads as read on LinkedIn), then enable the task.`,
+      { missing },
+    );
+  }
+}
+
+function findTask(doc: StateDoc, id: string): ScheduledTask {
+  const found = doc.scheduledTasks.find((t) => t.id === id);
+  if (!found) throw new AppError('NOT_FOUND', `No scheduled task with id ${id}`, 'Call list_tasks to see valid ids.');
+  return found;
+}
+
+export function createTask(doc: StateDoc, input: CreateTaskInput, now: Date): ScheduledTask {
+  validateSchedule(input.schedule);
+  const task: ScheduledTask = {
+    id: `task_${randomUUID()}`,
+    routine: input.routine,
+    schedule: { ...input.schedule },
+    enabled: input.enabled ?? true,
+    sideEffects: sideEffectsFor(input.routine),
+    acknowledgedSideEffects: [...(input.acknowledgedSideEffects ?? [])],
+    createdBy: input.createdBy,
+    nextRunAt: nextRunAfter(input.schedule, now),
+  };
+  assertCanEnable(task);
+  doc.scheduledTasks.push(task);
+  return task;
+}
+
+export function updateTask(doc: StateDoc, id: string, patch: UpdateTaskPatch, now: Date): ScheduledTask {
+  const task = findTask(doc, id);
+  const next: ScheduledTask = { ...task };
+  if (patch.schedule) {
+    validateSchedule(patch.schedule);
+    next.schedule = { ...patch.schedule };
+    next.nextRunAt = nextRunAfter(next.schedule, now);
+  }
+  if (patch.enabled !== undefined) next.enabled = patch.enabled;
+  if (patch.acknowledgedSideEffects) next.acknowledgedSideEffects = [...patch.acknowledgedSideEffects];
+  if (patch.lastRunAt !== undefined) next.lastRunAt = patch.lastRunAt;
+  if (patch.nextRunAt !== undefined) next.nextRunAt = patch.nextRunAt;
+  assertCanEnable(next);
+  Object.assign(task, next);
+  return task;
+}
+
+export function startRun(doc: StateDoc, input: StartRunInput, now: Date): TaskRun {
+  findTask(doc, input.taskId);
+  if (doc.taskRuns.some((r) => r.idempotencyKey === input.idempotencyKey)) {
+    throw new AppError(
+      'IN_FLIGHT',
+      `A run with idempotency key ${input.idempotencyKey} already exists.`,
+      'This occurrence was already started; do not run it again.',
+      { idempotencyKey: input.idempotencyKey },
+    );
+  }
+  const run: TaskRun = {
+    id: `run_${randomUUID()}`,
+    taskId: input.taskId,
+    idempotencyKey: input.idempotencyKey,
+    startedAt: now.toISOString(),
+    status: 'running',
+    attempt: input.attempt ?? 1,
+    personIds: [],
+    draftIds: [],
+  };
+  doc.taskRuns.push(run);
+  return run;
+}
+
+export function finishRun(doc: StateDoc, id: string, input: FinishRunInput, now: Date): TaskRun {
+  const run = doc.taskRuns.find((r) => r.id === id);
+  if (!run) throw new AppError('NOT_FOUND', `No task run with id ${id}`, 'Start a run before finishing it.');
+  run.status = input.status;
+  run.endedAt = now.toISOString();
+  if (input.summary !== undefined) run.summary = input.summary;
+  if (input.error !== undefined) run.error = input.error;
+  if (input.personIds) run.personIds = [...input.personIds];
+  if (input.draftIds) run.draftIds = [...input.draftIds];
+  const task = doc.scheduledTasks.find((t) => t.id === run.taskId);
+  if (task) task.lastRunAt = run.endedAt;
+  return run;
+}
+
+export function addNotification(doc: StateDoc, input: AddNotificationInput, now: Date): Notification {
+  const notification: Notification = {
+    id: `ntf_${randomUUID()}`,
+    message: input.message,
+    createdAt: now.toISOString(),
+    ...(input.taskRunId !== undefined ? { taskRunId: input.taskRunId } : {}),
+    ...(input.delivery ? { delivery: input.delivery } : {}),
+  };
+  doc.notifications.push(notification);
+  return notification;
+}
+
+export function markNotification(doc: StateDoc, id: string, as: 'read' | 'dismissed', now: Date): Notification {
+  const found = doc.notifications.find((n) => n.id === id);
+  if (!found) throw new AppError('NOT_FOUND', `No notification with id ${id}`, 'Call list_notifications to see valid ids.');
+  const stamp = now.toISOString();
+  if (as === 'read') found.readAt ??= stamp;
+  else found.dismissedAt ??= stamp;
+  return found;
+}
+
+export function saveContextSnapshot(doc: StateDoc, input: SaveContextSnapshotInput, now: Date): DraftContextSnapshot {
+  const snapshot: DraftContextSnapshot = {
+    id: `ctx_${randomUUID()}`,
+    personId: input.personId,
+    ...(input.draftApprovalId !== undefined ? { draftApprovalId: input.draftApprovalId } : {}),
+    createdAt: now.toISOString(),
+    facts: input.facts.map((fact) => ({ ...fact })),
+  };
+  doc.draftContexts.push(snapshot);
+  return snapshot;
+}
