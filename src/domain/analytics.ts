@@ -426,6 +426,8 @@ const RUNG_LABELS: Array<{ rung: RungKey; label: string }> = [
 
 const SENT_TYPES: Interaction['type'][] = ['invite_sent', 'message_sent'];
 const PREPARED_TYPES: Interaction['type'][] = ['invite_prepared', 'message_prepared'];
+const MESSAGE_PREPARED_TYPES: Interaction['type'][] = ['message_prepared'];
+const MESSAGE_SENT_TYPES: Interaction['type'][] = ['message_sent'];
 const HIGH_SCORE_MIN_TARGETS = 5;
 const HIGH_SCORE_FALLBACK = 20;
 /** A percentile alone lets a weak campaign call score 8 "high"; this is the floor. */
@@ -445,12 +447,16 @@ function latest(interactions: Interaction[], types: Interaction['type'][]): Inte
  * `draft_cleared` has followed. A failed send is not a send, so the draft is still waiting. This is
  * the one rule for "an unsent, uncleared prepared draft"; it does not look at approval expiry, which
  * only decides whether the cockpit still lists it as live work. `history` is one person's interactions.
+ * `kind: 'message'` looks only at prepared messages and message sends: an unsent invite note is not a
+ * drafted first message, so it must not stop one being drafted.
  */
-export function unsentPreparedDraft(history: Interaction[]): Interaction | undefined {
-  const prepared = latest(history, PREPARED_TYPES);
+export function unsentPreparedDraft(history: Interaction[], kind: 'any' | 'message' = 'any'): Interaction | undefined {
+  const preparedTypes = kind === 'message' ? MESSAGE_PREPARED_TYPES : PREPARED_TYPES;
+  const sentTypes = kind === 'message' ? MESSAGE_SENT_TYPES : SENT_TYPES;
+  const prepared = latest(history, preparedTypes);
   if (!prepared) return undefined;
   if (history.some((interaction) =>
-    SENT_TYPES.includes(interaction.type) && interaction.outcome === 'ok' && interaction.at >= prepared.at)) return undefined;
+    sentTypes.includes(interaction.type) && interaction.outcome === 'ok' && interaction.at >= prepared.at)) return undefined;
   const cleared = latest(history, ['draft_cleared']);
   if (cleared && cleared.at >= prepared.at) return undefined;
   return prepared;
