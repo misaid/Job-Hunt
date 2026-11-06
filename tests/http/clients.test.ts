@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { AppError } from '../../src/errors.js';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   CLIENT_NAMES,
@@ -74,5 +75,46 @@ describe('client tokens', () => {
     expect(fs.statSync(clientsPath(dir)).mode & 0o777).toBe(0o600);
     rotateClientToken(dir, 'claude');
     expect(fs.statSync(clientsPath(dir)).mode & 0o777).toBe(0o600);
+  });
+});
+
+describe('corrupt clients.json', () => {
+  const cases: Array<[string, string]> = [
+    ['corrupt JSON', '{"claude": "abc'],
+    ['non-object JSON', '[1,2]'],
+    ['malformed entry', JSON.stringify({ claude: 'short', codex: null, muse: null })],
+  ];
+
+  for (const [label, content] of cases) {
+    it(`${label}: load, rotate and revoke throw and leave the file untouched`, () => {
+      const dir = tempDir();
+      fs.writeFileSync(clientsPath(dir), content);
+      expect(() => loadOrCreateClientTokens(dir)).toThrow(AppError);
+      expect(() => rotateClientToken(dir, 'claude')).toThrow(AppError);
+      expect(() => revokeClient(dir, 'claude')).toThrow(AppError);
+      expect(fs.readFileSync(clientsPath(dir), 'utf8')).toBe(content);
+      expect(identifyClient(dir, 'a'.repeat(48))).toBeNull();
+    });
+  }
+
+  it('identifyClient returns null (no throw) on a corrupt file', () => {
+    const dir = tempDir();
+    const tokens = loadOrCreateClientTokens(dir);
+    fs.writeFileSync(clientsPath(dir), 'garbage');
+    expect(identifyClient(dir, tokens.claude!)).toBeNull();
+  });
+
+  it('revoked name stays revoked across load calls', () => {
+    const dir = tempDir();
+    loadOrCreateClientTokens(dir);
+    revokeClient(dir, 'codex');
+    expect(loadOrCreateClientTokens(dir).codex).toBeNull();
+    expect(loadOrCreateClientTokens(dir).codex).toBeNull();
+  });
+
+  it('creates the data dir with mode 0700', () => {
+    const dir = path.join(tempDir(), 'nested', 'data');
+    loadOrCreateClientTokens(dir);
+    expect(fs.statSync(dir).mode & 0o777).toBe(0o700);
   });
 });
