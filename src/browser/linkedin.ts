@@ -3,6 +3,7 @@ export const LINKEDIN = {
   feed: 'https://www.linkedin.com/feed/',
   login: 'https://www.linkedin.com/login',
   profile: (slug: string) => `https://www.linkedin.com/in/${encodeURIComponent(slug)}/`,
+  profileActivity: (slug: string) => `https://www.linkedin.com/in/${encodeURIComponent(slug)}/recent-activity/all/`,
   searchPeople: (companyId: string, firstDegreeOnly: boolean, page: number) =>
     `https://www.linkedin.com/search/results/people/?currentCompany=${encodeURIComponent(`["${companyId}"]`)}` +
     `&origin=FACETED_SEARCH${firstDegreeOnly ? '&network=%5B%22F%22%5D' : ''}${page > 1 ? `&page=${page}` : ''}`,

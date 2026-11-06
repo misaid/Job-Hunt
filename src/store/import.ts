@@ -80,6 +80,7 @@ const person = z.object({
   }).optional(),
   lastVerifiedAt: ts.optional(),
   companyChangedAt: ts.optional(),
+  contextRefreshedAt: ts.optional().catch(undefined),
   // Optional context is never worth losing the person over: a bad value is stripped, the record stays.
   employment: employmentSchema.optional().catch(undefined),
   recentPosts: z.array(z.unknown()).max(500).optional().catch(undefined).transform((items) => {

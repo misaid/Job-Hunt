@@ -34,6 +34,7 @@ import type {
   VariantStage,
   RawJob,
   WorkplaceType,
+  EmploymentContext, RecentPostContext,
 } from '../types.js';
 
 export interface CreateCampaignInput {
@@ -478,6 +479,27 @@ export class Store {
     return this.update(() => {
       const person = this.getPerson(personId);
       person.notes = note;
+      return person;
+    });
+  }
+
+  /**
+   * Store collected context. An empty read (no employment, no posts) changes nothing, so a failed or
+   * unrecognised page never erases good data. Employment is replaced when present; posts only when non-empty.
+   */
+  setPersonContext(personId: string, ctx: { employment: EmploymentContext | null; posts: RecentPostContext[] }): Person {
+    return this.update(() => {
+      const person = this.getPerson(personId);
+      if (ctx.employment === null && ctx.posts.length === 0) return person;
+      if (ctx.employment !== null) person.employment = { ...ctx.employment };
+      if (ctx.posts.length > 0) {
+        const posts = ctx.posts.map((p) => ({ ...p }));
+        if (posts.every((p) => p.postedAt !== undefined && !Number.isNaN(Date.parse(p.postedAt)))) {
+          posts.sort((a, b) => Date.parse(b.postedAt as string) - Date.parse(a.postedAt as string));
+        }
+        person.recentPosts = posts.slice(0, 5);
+      }
+      person.contextRefreshedAt = this.clock().toISOString();
       return person;
     });
   }
