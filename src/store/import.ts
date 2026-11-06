@@ -44,6 +44,21 @@ const threadMessage = z.object({
 
 const sentiment = z.enum(['positive', 'neutral', 'negative']);
 
+const employmentSchema = z.object({
+  currentTitle: short.optional(),
+  currentCompany: short.optional(),
+  startedAt: z.string().max(10).optional(),
+  tenureText: short.optional(),
+  observedAt: ts,
+});
+
+const recentPostSchema = z.object({
+  postUrl: url,
+  postedAt: ts.optional(),
+  text: z.string().max(2_000),
+  observedAt: ts,
+});
+
 const person = z.object({
   id,
   profileSlug: z.string().min(1).max(200),
@@ -65,19 +80,15 @@ const person = z.object({
   }).optional(),
   lastVerifiedAt: ts.optional(),
   companyChangedAt: ts.optional(),
-  employment: z.object({
-    currentTitle: short.optional(),
-    currentCompany: short.optional(),
-    startedAt: z.string().max(10).optional(),
-    tenureText: short.optional(),
-    observedAt: ts,
-  }).optional(),
-  recentPosts: z.array(z.object({
-    postUrl: url,
-    postedAt: ts.optional(),
-    text: z.string().max(2_000),
-    observedAt: ts,
-  })).max(50).optional(),
+  // Optional context is never worth losing the person over: a bad value is stripped, the record stays.
+  employment: employmentSchema.optional().catch(undefined),
+  recentPosts: z.array(z.unknown()).max(500).optional().catch(undefined).transform((items) => {
+    const valid = (items ?? []).flatMap((item) => {
+      const parsed = recentPostSchema.safeParse(item);
+      return parsed.success ? [parsed.data] : [];
+    }).slice(0, 50);
+    return valid.length > 0 ? valid : undefined;
+  }),
 });
 
 const scoreBreakdown = z.object({

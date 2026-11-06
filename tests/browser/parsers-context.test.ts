@@ -116,11 +116,100 @@ describe('Person with employment and recentPosts', () => {
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   });
 
-  it('survives import sanitising and drops malformed context', () => {
+  it('import strips only a malformed context field and keeps the person', () => {
     const doc = defaultState();
-    doc.people = [person, { ...person, id: 'per_2', employment: { observedAt: 'nope' } as never }];
+    doc.people = [
+      { ...person, id: 'per_2', employment: { observedAt: 'nope' } as never },
+      { ...person, id: 'per_3', recentPosts: [person.recentPosts![0]!, { postUrl: 5 } as never, { ...person.recentPosts![0]!, postedAt: 'garbage' }] },
+      { ...person, id: 'per_4', recentPosts: [{ postUrl: 5 } as never] },
+    ];
     const { state, dropped } = sanitizeImport(doc, new Date(NOW));
-    expect(state.people).toEqual([person]);
-    expect(dropped.people).toBe(1);
+    expect(state.people.map((p) => p.id)).toEqual(['per_2', 'per_3', 'per_4']);
+    expect(state.people[0]!.employment).toBeUndefined();
+    expect(state.people[0]!.recentPosts).toEqual(person.recentPosts);
+    expect(state.people[1]!.recentPosts).toEqual(person.recentPosts);
+    expect(state.people[2]!.recentPosts).toBeUndefined();
+    expect(dropped.people).toBeUndefined();
+  });
+
+  it('a 600-char title from the parser round-trips through import without losing the person', () => {
+    const title = Array.from({ length: 130 }, (_, i) => `t${String(i).padStart(3, '0')}`).join(' ');
+    expect(title.length).toBeGreaterThan(600);
+    const html = `<section aria-label="Experience"><ul><li><div>${title}</div><div>Initech · Full-time</div><div>Feb 2024 - Present · 1 yr 9 mos</div></li></ul></section>`;
+    const employment = parseEmployment(html, NOW)!;
+    expect(employment.currentTitle!.length).toBeLessThanOrEqual(500);
+    expect(employment.currentTitle!.endsWith('…')).toBe(true);
+    const doc = defaultState();
+    doc.people = [{ ...person, employment }];
+    const { state, dropped } = sanitizeImport(JSON.parse(JSON.stringify(doc)), new Date(NOW));
+    expect(state.people[0]!.employment).toEqual(employment);
+    expect(dropped.people).toBeUndefined();
+  });
+});
+
+describe('context parser hardening', () => {
+  const exp = (body: string): string => `<section aria-label="Experience"><ul>${body}</ul></section>`;
+  const card = (inner: string, urn = '1'): string =>
+    `<div class="feed-shared-update-v2"><a href="/feed/update/urn:li:activity:${urn}/">p</a>${inner}</div>`;
+
+  it('single role with a bulleted description is not read as a company group', () => {
+    const html = exp('<li><div>Principal Engineer</div><div>Hooli · Full-time</div><div>Apr 2022 - Present · 3 yrs 7 mos</div><ul><li><div>Built things</div></li><li><div>Mentored people</div></li></ul></li>');
+    expect(parseEmployment(html, NOW)).toEqual({
+      currentTitle: 'Principal Engineer', currentCompany: 'Hooli', startedAt: '2022-04', tenureText: '3 yrs 7 mos', observedAt: NOW,
+    });
+  });
+
+  it('first-listed ended role followed by a current one in a group', () => {
+    const html = exp('<li><div>Acme</div><ul><li><div>Old Role</div><div>Jan 2019 - Dec 2020 · 2 yrs</div></li><li><div>New Role</div><div>Jan 2021 - Present · 4 yrs 10 mos</div></li></ul></li>');
+    expect(parseEmployment(html, NOW)).toMatchObject({ currentTitle: 'New Role', currentCompany: 'Acme', startedAt: '2021-01' });
+  });
+
+  it('year-only date leaves startedAt undefined', () => {
+    const html = exp('<li><div>Dev</div><div>Acme · Full-time</div><div>2021 - Present · 4 yrs</div></li>');
+    const result = parseEmployment(html, NOW)!;
+    expect(result.currentTitle).toBe('Dev');
+    expect('startedAt' in result).toBe(false);
+  });
+
+  it('decodes apostrophe entities', () => {
+    const html = exp('<li><div>Founder&#39;s Associate</div><div>O&#x27;Neil &amp; Co · Full-time</div><div>Jan 2024 - Present</div></li>');
+    expect(parseEmployment(html, NOW)).toMatchObject({ currentTitle: "Founder's Associate", currentCompany: "O'Neil & Co" });
+    expect(parseRecentPosts(card('<div class="update-components-text">It&apos;s live &#39;n&#x27;</div>'), NOW, 1)[0]!.text).toBe("It's live 'n'");
+  });
+
+  it('postedAt comes from own markup only; nested original dates are ignored', () => {
+    const html = card('<div class="update-components-text">my take</div><div class="update-components-mini-update-v2"><time datetime="2020-01-02T00:00:00Z">x</time><div class="update-components-text">theirs</div></div>');
+    const [post] = parseRecentPosts(html, NOW, 1);
+    expect(post!.text).toBe('my take');
+    expect('postedAt' in post!).toBe(false);
+  });
+
+  it('normalises postedAt and rejects loose values', () => {
+    const at = (value: string): string | undefined =>
+      parseRecentPosts(card(`<time datetime="${value}">x</time><div class="update-components-text">hi</div>`), NOW, 1)[0]!.postedAt;
+    expect(at('2026-09-15')).toBe('2026-09-15');
+    expect(at('2026-09-15T10:30:00+02:00')).toBe('2026-09-15T08:30:00.000Z');
+    expect(at('2026')).toBeUndefined();
+    expect(at('Sep 2026')).toBeUndefined();
+    expect(at('2026-13-45')).toBeUndefined();
+  });
+
+  it('never emits hostile hrefs', () => {
+    const hostile = ['javascript:alert(1)', '//evil.example/feed/update/urn:li:activity:1', 'https://evil.example/feed/update/urn:li:activity:1/', 'https://linkedin.com.evil.example/feed/update/urn:li:activity:1/'];
+    const html = hostile.map((h) => `<div class="feed-shared-update-v2"><a href="${h}">p</a><div class="update-components-text">hi</div></div>`).join('');
+    expect(parseRecentPosts(html, NOW, 10)).toEqual([]);
+  });
+
+  it('script content inside a post does not leak into text', () => {
+    const [post] = parseRecentPosts(card('<div class="update-components-text">visible<script>alert("x")</script> text</div>'), NOW, 1);
+    expect(post!.text).toBe('visible text');
+  });
+
+  it('truncation never splits a surrogate pair and hard-cuts text with no early space', () => {
+    const emoji = parseRecentPosts(card(`<div class="update-components-text">${'😀'.repeat(300)}</div>`), NOW, 1)[0]!.text;
+    expect(Array.from(emoji)).toHaveLength(281);
+    expect(emoji.endsWith('😀…')).toBe(true);
+    const lateSpace = parseRecentPosts(card(`<div class="update-components-text">ab ${'x'.repeat(400)}</div>`), NOW, 1)[0]!.text;
+    expect(lateSpace.length).toBe(281);
   });
 });

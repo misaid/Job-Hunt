@@ -35,7 +35,7 @@ export interface EmploymentContext {
   currentCompany?: string;
   /** `YYYY-MM`, only when the page shows a month and year. */
   startedAt?: string;
-  /** Duration text copied from the page, such as "2 yrs 3 mos". */
+  /** Duration text copied from the page, such as "2 yrs 3 mos". For a multi-role company group this is the current role's tenure, not the company total. */
   tenureText?: string;
   observedAt: string;
 }
