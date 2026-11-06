@@ -125,6 +125,35 @@ describe('reply_review', () => {
     expect(calls).toEqual([]);
   });
 
+  it('reply_review opens deferred replies on the next run, then none', async () => {
+    for (let i = 0; i < 12; i += 1) {
+      const slug = `person${String(i).padStart(2, '0')}`;
+      addConnected(slug);
+      inbox.push({ name: slug, snippet: `reply ${i}`, direction: 'in', dateLabel: 'Nov 5', group: false });
+      threads[slug] = [{ direction: 'out', text: 'hello' }, { direction: 'in', text: `reply ${i}` }];
+    }
+    const ack = { acknowledgedSideEffects: ['marks_thread_read'] as ['marks_thread_read'] };
+    const task = taskFor('reply_review', ack);
+    const routines = buildRoutines(deps, async () => GOOD_TEXT);
+    const reads = () => calls.filter((c) => c.startsWith('readThread:'));
+    set('2026-11-05T09:00:00.000Z');
+    await tickOnce(deps, routines);
+    expect(reads()).toHaveLength(10);
+    expect(deps.store.listPeople().filter((p) => p.thread !== undefined)).toHaveLength(10);
+    set('2026-11-06T09:00:00.000Z');
+    await tickOnce(deps, routines);
+    expect(reads()).toHaveLength(12);
+    expect(new Set(reads()).size).toBe(12);
+    const people = deps.store.listPeople();
+    expect(people.every((p) => p.thread?.readAt !== undefined)).toBe(true);
+    set('2026-11-07T09:00:00.000Z');
+    await tickOnce(deps, routines);
+    expect(reads()).toHaveLength(12);
+    const runs = deps.store.raw().taskRuns.filter((r) => r.taskId === task.id);
+    expect(runs.map((r) => r.personIds.length)).toEqual([10, 2, 0]);
+    expect(runs.every((r) => r.status === 'ok')).toBe(true);
+  });
+
   it('reply_review caps threads at 10', async () => {
     for (let i = 0; i < 12; i += 1) {
       const slug = `person${String(i).padStart(2, '0')}`;
@@ -186,6 +215,57 @@ describe('draft_generation', () => {
     expect(n).toBe(6);
     expect(run.summary).toMatch(/1 skipped/);
     expect(deps.store.listNotifications()[0]?.message).toBe('5 drafts are ready for your review');
+  });
+
+  it('draft_generation skips a validation failure, counts it by code, and keeps going', async () => {
+    addConnected('a1');
+    addConnected('a2');
+    const draft: DraftFn = async (personId) => (personId === deps.store.getPersonBySlug('a1')!.id ? 'Hello [name], fun chat?' : GOOD_TEXT);
+    const { run } = await runTask('draft_generation', draft);
+    expect(run.status).toBe('ok');
+    expect(run.draftIds).toHaveLength(1);
+    expect(run.summary).toMatch(/1 skipped \(\w+ x1\)/);
+    expect(run.summary).not.toMatch(/\[name\]/);
+    const markers = deps.store.raw().interactions.filter((i) => i.type === 'note' && i.text?.startsWith('scheduler: draft skipped'));
+    expect(markers).toHaveLength(1);
+    expect(markers[0]!.text).not.toMatch(/\[name\]/);
+  });
+
+  it('draft_generation rotates past failing people for 24h, then retries them', async () => {
+    for (let i = 0; i < 10; i += 1) addConnected(`bad${String(i).padStart(2, '0')}`);
+    const bad = new Set(deps.store.listPeople().map((p) => p.id));
+    const draft = vi.fn<DraftFn>(async (personId) => (bad.has(personId) ? 'Hi [name]' : GOOD_TEXT));
+    const task = taskFor('draft_generation');
+    const routines = buildRoutines(deps, draft);
+    set('2026-11-05T09:00:00.000Z');
+    await tickOnce(deps, routines);
+    expect(draft).toHaveBeenCalledTimes(10);
+    const first = deps.store.raw().taskRuns.find((r) => r.taskId === task.id)!;
+    expect(first.draftIds).toEqual([]);
+    expect(deps.store.listNotifications()).toHaveLength(0);
+
+    const good = addConnected('good');
+    // The approval window is short, so use the routine directly at +1h (inside the 24h skip window).
+    set('2026-11-05T10:00:00.000Z');
+    const second = await routines.draft_generation({ deps, task, run: first, now: clock });
+    expect(draft).toHaveBeenCalledTimes(11);
+    expect(draft).toHaveBeenLastCalledWith(good.id, 'first_message');
+    expect(second.draftIds).toHaveLength(1);
+
+    set('2026-11-06T09:30:00.000Z');
+    const third = await routines.draft_generation({ deps, task, run: first, now: clock });
+    // Markers aged out: the failed people are attempted again (10-attempt cap), good has a live-or-expired approval.
+    expect(draft.mock.calls.slice(11).some(([id]) => bad.has(id))).toBe(true);
+    expect(draft.mock.calls.length - 11).toBeLessThanOrEqual(10);
+    expect(third.draftIds.length).toBeLessThanOrEqual(5);
+  });
+
+  it('draft_generation makes at most 10 attempts per run', async () => {
+    for (let i = 0; i < 15; i += 1) addConnected(`c${String(i).padStart(2, '0')}`);
+    const draft = vi.fn<DraftFn>(async () => { throw new Error('nope'); });
+    const { run } = await runTask('draft_generation', draft);
+    expect(draft).toHaveBeenCalledTimes(10);
+    expect(run.summary).toMatch(/10 skipped \(DRAFT_FAILED x10\)/);
   });
 
   it('draft_generation drafts a due follow-up', async () => {
