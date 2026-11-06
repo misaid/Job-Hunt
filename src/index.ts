@@ -1,4 +1,3 @@
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { AppError } from './errors.js';
 import { buildStandbyDeps } from './deps.js';
@@ -8,17 +7,7 @@ import { activate, drainBrowser, productionActions, stopDashboard } from './runt
 import { announceStandby, withdrawStandby } from './runtime/standby-watch.js';
 import { createShutdown } from './runtime/shutdown.js';
 import { runtime } from './runtime/runtime.js';
-import { registerRuntimeTools } from './tools/runtime.js';
-import { registerCampaignTools } from './tools/campaigns.js';
-import { registerDiscoveryTools } from './tools/discovery.js';
-import { registerActionTools } from './tools/actions.js';
-import { registerStatsTools } from './tools/stats.js';
-import { registerJobTools } from './tools/jobs.js';
-import { registerProfileTools } from './tools/profile.js';
-import { registerDataTools } from './tools/data.js';
-import { registerExtras } from './mcp/extras.js';
-import { registerMediaTools } from './tools/media.js';
-import { registerHealthTools } from './tools/health.js';
+import { buildServer } from './mcp/build-server.js';
 
 const START_RETRIES = 5;
 const START_RETRY_MS = 500;
@@ -76,18 +65,7 @@ async function main(): Promise<void> {
     // Waiting: let the running dashboard offer its owner "Hand over" or "Keep this one".
     announceStandby(config.dataDir);
   }
-  const server = new McpServer({ name: 'linkedin-outreach', version: '0.1.0' });
-  registerCampaignTools(server, deps);
-  registerDiscoveryTools(server, deps);
-  registerActionTools(server, deps);
-  registerStatsTools(server, deps);
-  registerJobTools(server, deps);
-  registerProfileTools(server, deps);
-  registerDataTools(server, deps);
-  registerExtras(server, deps);
-  registerMediaTools(server, deps);
-  registerHealthTools(server, deps);
-  registerRuntimeTools(server, deps, { shutdown, watchStandby: true });
+  const server = buildServer(deps, { runtime: { shutdown, watchStandby: true } });
   const transport = new StdioServerTransport();
   await server.connect(transport);
   // The dashboard lives and dies with the MCP session: stop when the client closes the pipe.
