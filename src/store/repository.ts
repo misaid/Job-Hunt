@@ -495,6 +495,15 @@ export class Store {
    * Store collected context. An empty read (no employment, no posts) changes nothing, so a failed or
    * unrecognised page never erases good data. Employment is replaced when present; posts only when non-empty.
    */
+  /** Record that a context refresh tried LinkedIn for this person, whatever the outcome. */
+  markContextAttempt(personId: string, at: Date): Person {
+    return this.update(() => {
+      const person = this.getPerson(personId);
+      person.contextAttemptedAt = at.toISOString();
+      return person;
+    });
+  }
+
   setPersonContext(personId: string, ctx: { employment: EmploymentContext | null; posts: RecentPostContext[] }): Person {
     return this.update(() => {
       const person = this.getPerson(personId);

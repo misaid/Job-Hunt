@@ -352,7 +352,7 @@ export async function getOutreachContext(deps: Deps, input: { personId: string; 
   const stored = mode === 'never'
     ? deps.store.getPerson(input.personId)
     : await refreshPersonContext(deps, input.personId, mode === 'force' ? { force: true } : {});
-  const { employment: _e, recentPosts: _p, contextRefreshedAt: _c, ...person } = stored;
+  const { employment: _e, recentPosts: _p, contextRefreshedAt: _c, contextAttemptedAt: _a, ...person } = stored;
   const campaign = input.campaignId
     ? deps.store.getCampaign(input.campaignId)
     : (() => {

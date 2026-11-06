@@ -95,8 +95,49 @@ describe.each([
     clock = new Date(NOW.getTime() + 8 * DAY_MS);
     next = async () => { throw new Error('LinkedIn changed'); };
     const person = await refreshPersonContext(deps, personId);
-    expect(person).toEqual(before);
-    expect(store.getPerson(personId)).toEqual(before);
+    const { contextAttemptedAt: _a, ...beforeRest } = before;
+    expect(person).toEqual({ ...beforeRest, contextAttemptedAt: clock.toISOString() });
+    expect(store.getPerson(personId)).toEqual({ ...beforeRest, contextAttemptedAt: clock.toISOString() });
+    expect(store.getPerson(personId).contextRefreshedAt).toBe(before.contextRefreshedAt);
+  });
+
+  it('a failed read is throttled for 6 hours, unless forced', async () => {
+    next = async () => { throw new Error('LinkedIn changed'); };
+    await refreshPersonContext(deps, personId);
+    expect(reads).toHaveLength(1);
+    expect(store.getPerson(personId).contextAttemptedAt).toBe(NOW.toISOString());
+    expect(store.getPerson(personId).contextRefreshedAt).toBeUndefined();
+    // Immediate retry, and one just inside 6h: no browser call.
+    await refreshPersonContext(deps, personId);
+    clock = new Date(NOW.getTime() + 6 * 3_600_000 - 1);
+    await refreshPersonContext(deps, personId);
+    expect(reads).toHaveLength(1);
+    // force overrides the throttle.
+    await refreshPersonContext(deps, personId, { force: true });
+    expect(reads).toHaveLength(2);
+    expect(store.getPerson(personId).contextAttemptedAt).toBe(clock.toISOString());
+    // 6h after the last attempt it retries; a success stores context as before.
+    clock = new Date(clock.getTime() + 6 * 3_600_000);
+    next = async () => ({ employment: emp('Staff Engineer'), posts: [post(1)] });
+    const person = await refreshPersonContext(deps, personId);
+    expect(reads).toHaveLength(3);
+    expect(person.employment?.currentTitle).toBe('Staff Engineer');
+    expect(person.contextRefreshedAt).toBe(clock.toISOString());
+    expect(person.contextAttemptedAt).toBe(clock.toISOString());
+  });
+
+  it('an empty successful read is throttled too', async () => {
+    next = async () => ({ employment: null, posts: [] });
+    await refreshPersonContext(deps, personId);
+    await refreshPersonContext(deps, personId);
+    expect(reads).toHaveLength(1);
+    expect(store.getPerson(personId).contextAttemptedAt).toBe(NOW.toISOString());
+  });
+
+  it('markContextAttempt persists across a reopen', () => {
+    store.markContextAttempt(personId, clock);
+    const reopened = new Store({ stateFile: make(path.join(dir, file)), now: () => clock });
+    expect(reopened.getPerson(personId).contextAttemptedAt).toBe(clock.toISOString());
   });
 
   it('stores at most 5 posts', async () => {

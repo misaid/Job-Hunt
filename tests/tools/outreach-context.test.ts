@@ -130,6 +130,19 @@ describe('refresh control', () => {
     expect(calls).toBe(2);
   });
 
+  it("a failed 'auto' refresh is not retried on the next call, and the attempt marker stays out of person", async () => {
+    const p = seed();
+    browserThrows = new Error('net::ERR_FAILED');
+    await getOutreachContext(deps, { personId: p.id, refresh: 'auto' });
+    const again = await getOutreachContext(deps, { personId: p.id, refresh: 'auto' });
+    expect(calls).toBe(1);
+    expect(deps.store.getPerson(p.id).contextAttemptedAt).toBe(NOW.toISOString());
+    expect(again.person).not.toHaveProperty('contextAttemptedAt');
+    expect(JSON.stringify(again.person)).not.toContain('contextAttemptedAt');
+    await getOutreachContext(deps, { personId: p.id, refresh: 'force' });
+    expect(calls).toBe(2);
+  });
+
   it('standby or browser failure still returns a packet with labelled fallback facts', async () => {
     const p = seed();
     browserThrows = new AppError('MCP_STANDBY', 'standby', 'wait');
