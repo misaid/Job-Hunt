@@ -9,6 +9,8 @@ import { deniedTools } from '../../src/http/policy.js';
 import { buildStandbyDeps } from '../../src/deps.js';
 import { loadConfig } from '../../src/config.js';
 import type { ClientName } from '../../src/http/clients.js';
+import { loadOrCreateDashboardToken } from '../../src/dashboard/token.js';
+import { runtime, resetRuntimeForTests } from '../../src/runtime/runtime.js';
 
 const dirs: string[] = [];
 const prev = process.env.LINKEDIN_MCP_DATA_DIR;
@@ -33,6 +35,44 @@ async function listTools(client?: ClientName): Promise<string[]> {
   await server.close();
   return tools.map((t) => t.name);
 }
+
+async function statusText(client?: ClientName): Promise<{ text: string; token: string }> {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'policy-status-'));
+  dirs.push(dir);
+  process.env.LINKEDIN_MCP_DATA_DIR = dir;
+  const token = loadOrCreateDashboardToken(dir);
+  expect(fs.readFileSync(path.join(dir, 'dashboard-token'), 'utf8').trim()).toBe(token);
+  resetRuntimeForTests();
+  runtime.setActive({ touch() {}, setBusy() {}, setDashboardUrl() {}, release() {} });
+  runtime.setDashboardUrl(`http://127.0.0.1:8787/?t=${token}`);
+  try {
+    const server = buildServer(buildStandbyDeps(loadConfig()), { client });
+    const mcp = new Client({ name: 'test-client', version: '0.0.0' });
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    await Promise.all([mcp.connect(a), server.connect(b)]);
+    const r = await mcp.callTool({ name: 'mcp_status', arguments: {} });
+    await mcp.close();
+    await server.close();
+    return { text: (r.content as Array<{ text: string }>)[0]!.text, token };
+  } finally {
+    resetRuntimeForTests();
+  }
+}
+
+describe('mcp_status never hands the dashboard token to HTTP clients', () => {
+  for (const c of ['muse', 'claude', 'codex'] as const) {
+    it(`${c} sees no token`, async () => {
+      const { text, token } = await statusText(c);
+      expect(text).not.toContain('t=');
+      expect(text).not.toContain(token);
+      expect(JSON.parse(text).data.dashboardUrl).toBe('http://127.0.0.1:8787/');
+    });
+  }
+  it('stdio build keeps the token-bearing url', async () => {
+    const { text, token } = await statusText();
+    expect(JSON.parse(text).data.dashboardUrl).toBe(`http://127.0.0.1:8787/?t=${token}`);
+  });
+});
 
 describe('client tool policy', () => {
   it('muse tool list excludes denied tools', async () => {

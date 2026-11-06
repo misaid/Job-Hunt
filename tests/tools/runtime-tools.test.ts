@@ -48,6 +48,36 @@ describe('mcp_status', () => {
     expect(r.body.data.dashboardUrl).toBe('http://127.0.0.1:9000');
     await close();
   });
+
+  it('stdio (no client) keeps the token-bearing url for the local owner', async () => {
+    runtime.setStandby({ ...holder, dashboardUrl: 'http://127.0.0.1:9000/?t=secret-token#x' });
+    const { call, close } = await setup({}, dataDeps());
+    const r = await call('mcp_status');
+    expect(r.body.data.dashboardUrl).toBe('http://127.0.0.1:9000/?t=secret-token#x');
+    expect(r.body.data.holder.dashboardUrl).toBe('http://127.0.0.1:9000/?t=secret-token#x');
+    await close();
+  });
+
+  it('an HTTP client never gets the dashboard token, neither top-level nor in holder', async () => {
+    runtime.setStandby({ ...holder, dashboardUrl: 'http://127.0.0.1:9000/?t=secret-token#x' });
+    const { call, close } = await setup({ client: 'claude' }, dataDeps());
+    const r = await call('mcp_status');
+    expect(r.body.data.dashboardUrl).toBe('http://127.0.0.1:9000/');
+    expect(r.body.data.holder.dashboardUrl).toBe('http://127.0.0.1:9000/');
+    expect(JSON.stringify(r.body)).not.toContain('secret-token');
+    await close();
+  });
+
+  it('an HTTP client on the active process gets the url without its query string', async () => {
+    resetRuntimeForTests();
+    runtime.setActive(fakeLock);
+    runtime.setDashboardUrl('http://127.0.0.1:8787/?t=active-secret');
+    const { call, close } = await setup({ client: 'muse' }, dataDeps());
+    const r = await call('mcp_status');
+    expect(r.body.data.dashboardUrl).toBe('http://127.0.0.1:8787/');
+    expect(JSON.stringify(r.body)).not.toMatch(/t=|active-secret/);
+    await close();
+  });
 });
 
 describe('take_over', () => {
