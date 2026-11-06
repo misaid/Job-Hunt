@@ -29,12 +29,13 @@ export async function importData(deps: Deps, input: { data: unknown; mode: 'repl
     ? (bundle as { state: unknown }).state
     : bundle;
   assertImportShape(raw);
-  const { state: next, dropped } = sanitizeImport(migrateState(raw), deps.now());
+  const { state: next, dropped, normalized } = sanitizeImport(migrateState(raw), deps.now());
   deps.store.replaceAll(next);
   return {
     imported: true,
     version: next.version,
     dropped,
+    normalized,
     counts: {
       campaigns: next.campaigns.length,
       jobs: next.jobs.length,

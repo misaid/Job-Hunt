@@ -232,6 +232,7 @@ const taskRun = z.object({
   error: text.optional(),
   attempt: z.number().int().min(1),
   retryAt: ts.optional(),
+  resumeKeepsAttempt: z.boolean().optional(),
   personIds: z.array(id).max(5_000),
   draftIds: z.array(id).max(5_000),
 });
@@ -264,6 +265,9 @@ export type ImportDropped = Partial<Record<
   'campaigns' | 'jobs' | 'people' | 'targets' | 'interactions' | 'approvals' | 'variants' | 'media'
   | 'scheduledTasks' | 'taskRuns' | 'notifications' | 'draftContexts', number
 >>;
+
+/** Records kept but changed to be safe, by collection. */
+export type ImportNormalized = Partial<Record<'scheduledTasks', number>>;
 
 function keep<T>(schema: z.ZodType<T>, items: unknown, label: keyof ImportDropped, dropped: ImportDropped): T[] {
   const out: T[] = [];
@@ -299,8 +303,9 @@ function importedSettings(raw: unknown): Settings {
  * cannot be repaired (non-object settings, an out-of-range setting); everything
  * else that is malformed is dropped and reported in `dropped`.
  */
-export function sanitizeImport(source: StateDoc, now: Date): { state: StateDoc; dropped: ImportDropped } {
+export function sanitizeImport(source: StateDoc, now: Date): { state: StateDoc; dropped: ImportDropped; normalized: ImportNormalized } {
   const dropped: ImportDropped = {};
+  const normalized: ImportNormalized = {};
   const base = defaultState();
 
   // migrateState has already turned a null or empty archivedAt into "live".
@@ -348,10 +353,17 @@ export function sanitizeImport(source: StateDoc, now: Date): { state: StateDoc; 
     a.usedAt || a.canceledAt ? a : { ...a, canceledAt: stamp }
   ));
 
+  const enabledRoutines = new Set<string>();
   const scheduledTasks = keep(scheduledTask, source.scheduledTasks, 'scheduledTasks', dropped).map((t) => (
     // An imported task never gains an unacknowledged side effect: reply_review stays disabled until acknowledged.
     t.routine === 'reply_review' && !t.acknowledgedSideEffects.includes('marks_thread_read') ? { ...t, enabled: false } : t
-  ));
+  )).map((t) => {
+    // One enabled task per routine, as createTask enforces: the first stays enabled, later ones are disabled.
+    if (!t.enabled) return t;
+    if (!enabledRoutines.has(t.routine)) { enabledRoutines.add(t.routine); return t; }
+    normalized.scheduledTasks = (normalized.scheduledTasks ?? 0) + 1;
+    return { ...t, enabled: false };
+  });
   const taskRuns = keep(taskRun, source.taskRuns, 'taskRuns', dropped);
   const notifications = keep(notification, source.notifications, 'notifications', dropped);
   const draftContexts = keep(draftContext, source.draftContexts, 'draftContexts', dropped);
@@ -377,5 +389,6 @@ export function sanitizeImport(source: StateDoc, now: Date): { state: StateDoc; 
       settings: importedSettings(source.settings),
     },
     dropped,
+    normalized,
   };
 }

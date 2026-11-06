@@ -164,6 +164,36 @@ describe('scheduler runner', () => {
     expect(runsFor(task)).toEqual([expect.objectContaining({ status: 'ok', attempt: 2, summary: 'second time' })]);
   });
 
+  it('SHUTTING_DOWN leaves the run delayed for the next start without using a retry or advancing the slot', async () => {
+    const task = dailyAt9();
+    let calls = 0;
+    const routine: Routine = async () => {
+      calls += 1;
+      if (calls <= 2) throw new AppError('SHUTTING_DOWN', 'This MCP is shutting down', 'Wait.');
+      return { summary: 'after restart' };
+    };
+    // One retry delay only: if shutdowns consumed attempts, the second one would fail the run.
+    const opts = { retryDelaysMs: [60_000] };
+    set('2026-11-05T09:00:00.000Z');
+    await tickOnce(deps, routinesWith(routine), opts);
+    expect(runsFor(task)).toEqual([expect.objectContaining({ status: 'delayed', attempt: 1, retryAt: '2026-11-05T09:00:00.000Z' })]);
+    expect(taskById(task.id).nextRunAt).toBe('2026-11-05T09:00:00.000Z');
+
+    // Restarted process: a fresh Store over the same file retries straight away.
+    deps = { ...deps, store: new Store({ stateFile: new StateFile(path.join(dir, 'state.json')), now: () => clock }) };
+    set('2026-11-05T09:02:00.000Z');
+    await tickOnce(deps, routinesWith(routine), opts);
+    expect(calls).toBe(2);
+    expect(runsFor(task)).toEqual([expect.objectContaining({ status: 'delayed', attempt: 1, retryAt: '2026-11-05T09:02:00.000Z' })]);
+    expect(taskById(task.id).nextRunAt).toBe('2026-11-05T09:00:00.000Z');
+
+    set('2026-11-05T09:03:00.000Z');
+    await tickOnce(deps, routinesWith(routine), opts);
+    expect(calls).toBe(3);
+    expect(runsFor(task)).toEqual([expect.objectContaining({ status: 'ok', attempt: 1, summary: 'after restart' })]);
+    expect(taskById(task.id).nextRunAt).toBe('2026-11-06T09:00:00.000Z');
+  });
+
   it('a task disabled while a retry is pending does not run', async () => {
     const task = dailyAt9();
     const routine = vi.fn(async (): Promise<never> => { throw new AppError('BROWSER_BUSY', 'busy', 'Wait.'); });

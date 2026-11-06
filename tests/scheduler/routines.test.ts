@@ -14,6 +14,7 @@ let dir: string;
 let clock: Date;
 let deps: Deps;
 let calls: string[];
+let checkedBatches: string[][];
 let relationships: Record<string, 'connected' | 'none'>;
 let inbox: InboxRow[];
 let threads: Record<string, ThreadMessage[]>;
@@ -51,6 +52,7 @@ async function runTask(routine: RoutineName, draft: DraftFn = async () => GOOD_T
 beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lmcp-routines-'));
   calls = [];
+  checkedBatches = [];
   relationships = {};
   inbox = [];
   threads = {};
@@ -62,6 +64,7 @@ beforeEach(() => {
       ensure: async () => ({ valid: true }),
       checkRelationship: async (slugs: string[]) => {
         calls.push('checkRelationship');
+        checkedBatches.push([...slugs]);
         return slugs.map((slug) => ({ slug, relationship: relationships[slug] ?? 'none', degree: 1 }));
       },
       readInboxList: async () => { calls.push('readInboxList'); return inbox; },
@@ -107,6 +110,39 @@ describe('connection_review', () => {
     const { run } = await runTask('connection_review');
     expect(run.status).toBe('ok');
     expect(deps.store.listNotifications()).toHaveLength(0);
+  });
+});
+
+describe('connection_review rotation', () => {
+  it('checks at most 10 pending targets per run, least recently verified first, and rotates', async () => {
+    const slugs: string[] = [];
+    for (let i = 0; i < 25; i += 1) {
+      const slug = `pend${String(i).padStart(2, '0')}`;
+      slugs.push(slug);
+      const person = deps.store.upsertPerson(rawPerson(slug));
+      deps.store.upsertTarget(campaignId, person.id, 50, {} as never);
+      deps.store.updateTargetStatus(campaignId, person.id, 'requested');
+    }
+    const task = taskFor('connection_review');
+    const routines = buildRoutines(deps, async () => GOOD_TEXT);
+    const summaries: string[] = [];
+    for (const day of ['05', '06', '07']) {
+      set(`2026-11-${day}T09:00:00.000Z`);
+      await tickOnce(deps, routines);
+      summaries.push(deps.store.raw().taskRuns.filter((r) => r.taskId === task.id).at(-1)!.summary ?? '');
+    }
+    expect(checkedBatches.map((b) => b.length)).toEqual([10, 10, 5]);
+    const all = checkedBatches.flat();
+    expect(new Set(all).size).toBe(25);
+    expect([...all].sort()).toEqual([...slugs].sort());
+    expect(summaries[0]).toMatch(/15 not checked this run/);
+    expect(summaries[1]).toMatch(/5 not checked this run/);
+    expect(deps.store.listPeople().every((p) => p.lastVerifiedAt !== undefined)).toBe(true);
+
+    // Once everyone has been checked, the oldest-verified come round again first.
+    set('2026-11-08T09:00:00.000Z');
+    await tickOnce(deps, routines);
+    expect(checkedBatches[3]).toEqual(checkedBatches[0]);
   });
 });
 
@@ -199,6 +235,57 @@ describe('draft_generation', () => {
     expect(draft).toHaveBeenCalledTimes(1);
     expect(again.draftIds).toEqual([]);
     expect(again.notify).toBeUndefined();
+  });
+
+  it('draft_generation does not re-draft a person whose prepared draft expired unsent, until it is cleared', async () => {
+    const dana = addConnected('dana');
+    const draft = vi.fn<DraftFn>(async () => GOOD_TEXT);
+    const routines = buildRoutines(deps, draft);
+    const task = taskFor('draft_generation');
+    set('2026-11-05T09:00:00.000Z');
+    await tickOnce(deps, routines);
+    expect(draft).toHaveBeenCalledTimes(1);
+    const run = deps.store.raw().taskRuns.find((r) => r.taskId === task.id)!;
+
+    // The next day the approval has long expired (15 min TTL) but the draft was never sent or cleared.
+    set('2026-11-06T09:00:00.000Z');
+    expect(deps.store.listApprovals()[0]!.expiresAt < clock.toISOString()).toBe(true);
+    const next = await routines.draft_generation({ deps, task, run, now: clock });
+    expect(draft).toHaveBeenCalledTimes(1);
+    expect(next.draftIds).toEqual([]);
+    expect(next.notify).toBeUndefined();
+
+    // Clearing the draft makes the person eligible again.
+    set('2026-11-06T09:05:00.000Z');
+    deps.store.appendInteraction({ type: 'draft_cleared', personId: dana.id, campaignId });
+    set('2026-11-06T09:10:00.000Z');
+    const again = await routines.draft_generation({ deps, task, run, now: clock });
+    expect(draft).toHaveBeenCalledTimes(2);
+    expect(again.draftIds).toHaveLength(1);
+    expect(again.notify).toBe('1 draft is ready for your review');
+  });
+
+  it('draft_generation counts only newly created drafts in its notification', async () => {
+    const old = addConnected('old');
+    addConnected('fresh');
+    deps.store.appendInteraction({ type: 'message_prepared', personId: old.id, campaignId, text: GOOD_TEXT, at: new Date(clock.getTime() - 3 * DAY) });
+    const draft = vi.fn<DraftFn>(async () => GOOD_TEXT);
+    const { run } = await runTask('draft_generation', draft);
+    expect(draft).toHaveBeenCalledTimes(1);
+    expect(draft).not.toHaveBeenCalledWith(old.id, expect.anything());
+    expect(run.draftIds).toHaveLength(1);
+    expect(deps.store.listNotifications()[0]?.message).toBe('1 draft is ready for your review');
+  });
+
+  it('draft_generation re-drafts a follow-up once the earlier draft was sent', async () => {
+    const ann = addConnected('ann');
+    deps.store.appendInteraction({ type: 'message_prepared', personId: ann.id, campaignId, text: GOOD_TEXT, at: new Date(clock.getTime() - 11 * DAY) });
+    deps.store.updateTargetStatus(campaignId, ann.id, 'messaged');
+    deps.store.appendInteraction({ type: 'message_sent', personId: ann.id, campaignId, text: 'hi', at: new Date(clock.getTime() - 10 * DAY) });
+    const draft = vi.fn<DraftFn>(async () => GOOD_TEXT);
+    const { run } = await runTask('draft_generation', draft);
+    expect(draft).toHaveBeenCalledWith(ann.id, 'follow_up');
+    expect(run.draftIds).toHaveLength(1);
   });
 
   it('draft_generation caps at 5 and survives one failing draft', async () => {
