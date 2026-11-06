@@ -67,15 +67,43 @@ describe('AsyncPanel', () => {
 
   it('with keepPrevious, a changed path keeps the old payload on screen (busy) until the new one arrives', async () => {
     stubFetch(() => new Response(JSON.stringify({ n: 1 }), { status: 200 }));
-    const { rerender, container } = render(<AsyncPanel<{ n: number }> path="/api/x?by=a" keepPrevious>{(d) => <p>value {d.n}</p>}</AsyncPanel>);
+    const { rerender, container } = render(<AsyncPanel<{ n: number }> path="/api/x?by=a" keepPrevious="n">{(d) => <p>value {d.n}</p>}</AsyncPanel>);
     expect(await screen.findByText('value 1')).toBeTruthy();
     stubFetch(() => new Response(JSON.stringify({ n: 2 }), { status: 200 }));
-    rerender(<AsyncPanel<{ n: number }> path="/api/x?by=b" keepPrevious>{(d) => <p>value {d.n}</p>}</AsyncPanel>);
+    rerender(<AsyncPanel<{ n: number }> path="/api/x?by=b" keepPrevious="n">{(d) => <p>value {d.n}</p>}</AsyncPanel>);
     expect(screen.queryByText(/Loading/)).toBeNull();
     expect(screen.getByText('value 1')).toBeTruthy();
     expect(container.querySelector('[aria-busy="true"]')).not.toBeNull();
     expect(await screen.findByText('value 2')).toBeTruthy();
     expect(container.querySelector('[aria-busy="true"]')).toBeNull();
+  });
+
+  it('keepPrevious only carries over a payload loaded under the same key', async () => {
+    stubFetch(() => new Response(JSON.stringify({ campaigns: [] }), { status: 200 }));
+    const { rerender } = render(<AsyncPanel<{ campaigns?: unknown[]; campaign?: { id: string } }> path="/api/campaigns" keepPrevious="list">{(d) => <p>{d.campaign === undefined ? 'list' : d.campaign.id}</p>}</AsyncPanel>);
+    expect(await screen.findByText('list')).toBeTruthy();
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ campaign: { id: 'cmp_1' } }), { status: 200 })));
+    rerender(<AsyncPanel<{ campaigns?: unknown[]; campaign?: { id: string } }> path="/api/campaign/cmp_1" keepPrevious="detail">{(d) => <p>{d.campaign === undefined ? 'list' : d.campaign.id}</p>}</AsyncPanel>);
+    // A different key: the list payload is not handed to the detail view.
+    expect(screen.queryByText('list')).toBeNull();
+    expect(await screen.findByText('cmp_1')).toBeTruthy();
+  });
+
+  it('does not show an earlier path\'s old payload or error when returning to it while another path loads', async () => {
+    let release: (r: Response) => void = () => {};
+    const gate = new Promise<Response>((resolve) => { release = resolve; });
+    const fetchMock = vi.fn(async (url: string) => (url === '/api/b' ? gate : new Response(JSON.stringify({ n: 1 }), { status: 200 })));
+    vi.stubGlobal('fetch', fetchMock);
+    const view = (d: { n: number }) => <p>value {d.n}</p>;
+    const { rerender } = render(<AsyncPanel<{ n: number }> path="/api/a" label="A">{view}</AsyncPanel>);
+    expect(await screen.findByText('value 1')).toBeTruthy();
+    rerender(<AsyncPanel<{ n: number }> path="/api/b" label="B">{view}</AsyncPanel>); // B is held open
+    rerender(<AsyncPanel<{ n: number }> path="/api/a" label="A">{view}</AsyncPanel>);
+    // A's old payload from before B started is not shown as ready while A refetches.
+    expect(screen.queryByText('value 1')).toBeNull();
+    expect(screen.getByRole('status').textContent).toBe('Loading a…');
+    release(new Response('{"n":2}', { status: 200 }));
+    expect(await screen.findByText('value 1')).toBeTruthy();
   });
 
   it('says what failed, with a Try again that refetches', async () => {
