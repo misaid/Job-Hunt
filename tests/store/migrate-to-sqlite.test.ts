@@ -126,6 +126,40 @@ describe('openStateStore', () => {
     for (const name of backups) expect(fs.existsSync(path.join(dir, name)), name).toBe(true);
   });
 
+  it('fsyncs the directory after state.db lands and before state.json is renamed', () => {
+    seedJson(config.statePath);
+    const events: string[] = [];
+    const dirFds = new Set<number>();
+    const realOpen = fs.openSync;
+    const realRename = fs.renameSync;
+    const renameSpy = vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+      events.push(`rename ${path.basename(String(from))}->${path.basename(String(to))}`);
+      realRename(from, to);
+    });
+    const openSpy = vi.spyOn(fs, 'openSync').mockImplementation(((p: fs.PathLike, flags?: fs.OpenMode, mode?: fs.Mode) => {
+      const fd = realOpen(p, flags, mode);
+      if (String(p) === dir) dirFds.add(fd);
+      return fd;
+    }) as typeof fs.openSync);
+    const realFsync = fs.fsyncSync;
+    const fsyncSpy = vi.spyOn(fs, 'fsyncSync').mockImplementation((fd) => {
+      if (dirFds.has(fd as number)) events.push('fsync dir');
+      realFsync(fd);
+    });
+    try {
+      open();
+    } finally {
+      renameSpy.mockRestore();
+      openSpy.mockRestore();
+      fsyncSpy.mockRestore();
+    }
+    const dbRename = events.indexOf('rename state.db.tmp->state.db');
+    const jsonRename = events.indexOf('rename state.json->state.json.migrated');
+    expect(dbRename).toBeGreaterThan(-1);
+    expect(jsonRename).toBeGreaterThan(dbRename);
+    expect(events.slice(dbRename + 1, jsonRename)).toContain('fsync dir');
+  });
+
   it('corrupt state.json: no state.db created, original untouched', () => {
     fs.writeFileSync(config.statePath, '{"version":2,"campaigns"[', { mode: 0o600 });
     const before = fs.readdirSync(dir).sort();

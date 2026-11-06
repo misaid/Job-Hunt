@@ -76,6 +76,9 @@ function buildDatabase(dbPath: string, source: StateDoc, now: () => Date): void 
     try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
     fs.chmodSync(tmp, 0o600);
     fs.renameSync(tmp, dbPath);
+    // Make the new directory entry durable before state.json is renamed away: a power cut must never
+    // leave state.json.migrated with no state.db.
+    syncDirectory(path.dirname(dbPath));
   } catch (err) {
     removeDatabaseFiles(tmp);
     throw err;

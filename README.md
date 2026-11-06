@@ -180,7 +180,7 @@ desktop checklist), [Claude Code](docs/connect/claude.md), [Codex](docs/connect/
   `list` never prints a token.
 - The `Host` header is checked against loopback plus `LINKEDIN_MCP_ALLOWED_HOSTS`, and optionally the
   Tailscale login against `LINKEDIN_MCP_TAILSCALE_LOGINS`.
-- Every request is appended to `audit.log` with the client name, method and tool (never the token).
+- Every authenticated request is appended to `audit.log` with the client name, method and tool (never the token). Refused requests (401/403/404) are not logged.
 - Muse cannot see or call `send_message`, `send_connection_request`, `auth_status`, `close_overlay`,
   `capture_media`, `export_data`, `import_data` or `update_settings` (it can still read them with
   `get_settings`). No HTTP client gets `take_over`.
