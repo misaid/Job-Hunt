@@ -3,7 +3,7 @@ import { AppError } from '../errors.js';
 import { APPROVAL_TTL_MS } from '../config.js';
 import { countsTowardPacing } from '../domain/pacing.js';
 import { applySettingsPatch } from '../domain/settings.js';
-import type { StateFile, StateDoc } from './state.js';
+import type { StateStore, StateDoc } from './state.js';
 import type {
   ThreadMessage,
   ReplySentiment,
@@ -54,7 +54,7 @@ export interface UpdateCampaignPatch {
 }
 
 export interface StoreDeps {
-  stateFile: StateFile;
+  stateFile: StateStore;
   now: () => Date;
 }
 
@@ -128,7 +128,7 @@ export function pruneApprovals(doc: StateDoc, now: Date): void {
 }
 
 export class Store {
-  private readonly stateFile: StateFile;
+  private readonly stateFile: StateStore;
   private readonly clock: () => Date;
 
   constructor(deps: StoreDeps) {

@@ -53,7 +53,14 @@ function processAlive(pid: number): boolean {
  * acceptance on its next invite. `update` serialises read-modify-write with a
  * sibling lock file and always starts from the file on disk.
  */
-export class StateFile {
+export interface StateStore {
+  doc(): StateDoc;
+  update<T>(fn: (doc: StateDoc) => T): T;
+  persist(): void;
+  backup(label: string): string | null;
+}
+
+export class StateFile implements StateStore {
   private cached: StateDoc | null = null;
   private stamp: string | null = null;
   private loaded = false;
