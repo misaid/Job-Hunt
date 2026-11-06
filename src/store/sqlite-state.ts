@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { pathToFileURL } from 'node:url';
 import { AppError } from '../errors.js';
 import { defaultState, migrateState } from './migrate.js';
 import type { StateDoc, StateStore } from './state.js';
@@ -46,6 +47,77 @@ interface Row { key: string; json: string }
 /** What a load saw in storage, so a write can touch only what changed. */
 interface Stored { rows: Map<CollectionName, Row[]>; meta: Map<string, string> }
 
+/** Read every table into a StateDoc, plus the raw rows so a write can diff against them. */
+function loadState(db: DatabaseSync): { doc: StateDoc; stored: Stored } {
+  const meta = new Map<string, string>();
+  for (const row of db.prepare('SELECT key, value FROM meta').all()) {
+    meta.set(String(row.key), String(row.value));
+  }
+  const rows = new Map<CollectionName, Row[]>();
+  const raw: Record<string, unknown> = {};
+  for (const name of COLLECTIONS) {
+    const list = db.prepare(`SELECT id, json FROM ${name} ORDER BY pos`).all()
+      .map((row) => ({ key: String(row.id), json: String(row.json) }));
+    rows.set(name, list);
+    raw[name] = list.map((row) => JSON.parse(row.json) as unknown);
+  }
+  const stored = { rows, meta };
+  if (!meta.has('version')) return { doc: defaultState(), stored };
+  for (const key of META_KEYS) {
+    const value = meta.get(key);
+    if (value !== undefined) raw[key] = JSON.parse(value) as unknown;
+  }
+  return { doc: migrateState(raw), stored };
+}
+
+function fileStamp(file: string): string {
+  try {
+    const stat = fs.statSync(file);
+    return `${stat.ino}:${stat.mtimeMs}:${stat.size}`;
+  } catch {
+    return '-';
+  }
+}
+
+/**
+ * Load the state from `dbPath` without writing anything: no DDL, no pragmas that persist, and no
+ * new files. For the dashboard, which must never take the write lock the MCP depends on.
+ *
+ * While a writer is connected its -wal and -shm files exist and a plain read-only connection
+ * shares them. With no -wal file every commit is already in the main file, and a read-only
+ * connection would create -wal/-shm and leave them behind, so the file is opened `immutable`
+ * instead; if the main file changes during that read (a writer arrived and checkpointed) the read
+ * is retried, and a read that cannot get a stable view throws.
+ */
+export function readStateReadOnly(dbPath: string): StateDoc {
+  if (!fs.existsSync(dbPath)) throw new AppError('INVALID_INPUT', `No state database at ${dbPath}.`, 'Start the MCP once to create it.', { statePath: dbPath });
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const live = fs.existsSync(`${dbPath}-wal`);
+    const before = fileStamp(dbPath);
+    let target: string | URL = dbPath;
+    if (!live) {
+      target = pathToFileURL(path.resolve(dbPath));
+      target.searchParams.set('immutable', '1');
+    }
+    const db = new DatabaseSync(target, { readOnly: true });
+    let doc: StateDoc;
+    try {
+      db.exec('BEGIN');
+      try {
+        const hasMeta = db.prepare("SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'meta'").get();
+        doc = hasMeta ? loadState(db).doc : defaultState();
+      } finally {
+        db.exec('COMMIT');
+      }
+    } finally {
+      db.close();
+    }
+    // A writer that only appended to a new -wal left the main file as read: stale but whole.
+    if (live || fileStamp(dbPath) === before) return doc;
+  }
+  throw new AppError('STATE_BUSY', `${dbPath} kept changing while it was read.`, 'Retry in a moment.', { statePath: dbPath });
+}
+
 export interface SqliteStateStoreOptions {
   /** How long a writer waits for another connection's transaction. Tests shorten it. */
   busyTimeoutMs?: number;
@@ -82,7 +154,7 @@ export class SqliteStateStore implements StateStore {
       if (this.cached && version === this.cachedVersion) return this.cached;
       db.exec('BEGIN');
       try {
-        this.cached = this.load(db).doc;
+        this.cached = loadState(db).doc;
         this.cachedVersion = version;
       } finally {
         db.exec('COMMIT');
@@ -101,7 +173,7 @@ export class SqliteStateStore implements StateStore {
         // We hold the write lock, so no other connection can commit before we do: this version
         // is exactly the one our committed state will have from this connection's point of view.
         const version = this.dataVersion(db);
-        const { doc, stored } = this.guard(() => this.load(db));
+        const { doc, stored } = this.guard(() => loadState(db));
         this.working = doc;
         const result = fn(doc);
         this.guard(() => this.write(db, doc, stored));
@@ -134,7 +206,7 @@ export class SqliteStateStore implements StateStore {
       db.exec('BEGIN IMMEDIATE');
       try {
         const version = this.dataVersion(db);
-        this.write(db, doc, this.load(db).stored);
+        this.write(db, doc, loadState(db).stored);
         db.exec('COMMIT');
         this.cached = doc;
         this.cachedVersion = version;
@@ -203,28 +275,6 @@ export class SqliteStateStore implements StateStore {
     }
     this.db = db;
     return db;
-  }
-
-  private load(db: DatabaseSync): { doc: StateDoc; stored: Stored } {
-    const meta = new Map<string, string>();
-    for (const row of db.prepare('SELECT key, value FROM meta').all()) {
-      meta.set(String(row.key), String(row.value));
-    }
-    const rows = new Map<CollectionName, Row[]>();
-    const raw: Record<string, unknown> = {};
-    for (const name of COLLECTIONS) {
-      const list = db.prepare(`SELECT id, json FROM ${name} ORDER BY pos`).all()
-        .map((row) => ({ key: String(row.id), json: String(row.json) }));
-      rows.set(name, list);
-      raw[name] = list.map((row) => JSON.parse(row.json) as unknown);
-    }
-    const stored = { rows, meta };
-    if (!meta.has('version')) return { doc: defaultState(), stored };
-    for (const key of META_KEYS) {
-      const value = meta.get(key);
-      if (value !== undefined) raw[key] = JSON.parse(value) as unknown;
-    }
-    return { doc: migrateState(raw), stored };
   }
 
   /** Write `doc` over what `stored` says is in the database, touching only what changed. */

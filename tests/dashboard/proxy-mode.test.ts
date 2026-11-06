@@ -22,7 +22,7 @@ const reqWith = (headers: Record<string, string>): http.IncomingMessage => ({ he
 
 const start = async (extraHosts?: string[]): Promise<DashboardServer> => {
   running = await startDashboardServer({
-    config: { ...loadConfig({}), dataDir: dir, statePath: path.join(dir, 'state.json') },
+    config: { ...loadConfig({}), dataDir: dir, statePath: path.join(dir, 'state.json'), dbPath: path.join(dir, 'state.db') },
     token: TOKEN,
     port: 0,
     extraHosts,

@@ -11,7 +11,8 @@ import { mediaAbsPath } from '../media/paths.js';
 import { clearTakeOverRequest, markTakeOverHandedOver, readLockHolder, readTakeOverRequest } from '../runtime/instance-lock.js';
 import { createStateReader } from './state-reader.js';
 import { Store } from '../store/repository.js';
-import { StateFile } from '../store/state.js';
+import { StateFile, type StateStore } from '../store/state.js';
+import { SqliteStateStore } from '../store/sqlite-state.js';
 import { clearRung } from '../domain/today-clear.js';
 import type { ClearableRung } from '../shared/analytics-contract.js';
 import type { JobStatus, Settings } from '../types.js';
@@ -167,14 +168,23 @@ export async function startDashboardServer(opts: {
   runtime?: { shutdown(): void | Promise<void>; isShuttingDown?: () => boolean };
   /** Extra Host values (e.g. a Tailscale Serve name) accepted when a TLS proxy fronts the dashboard. Absent: loopback only. */
   extraHosts?: string[];
+  /**
+   * The store the write routes use. The standalone dashboard passes `openStateStore(config)`. Absent:
+   * state.db, unless only a legacy state.json exists (then that file); this default never migrates.
+   */
+  stateStore?: StateStore;
 }): Promise<DashboardServer> {
   const host = '127.0.0.1';
   const port = opts.port ?? resolveDashboardPort();
   const now = opts.now ?? ((): Date => new Date());
-  const reader = createStateReader(opts.config.statePath);
+  const reader = createStateReader(opts.config.statePath, opts.config.dbPath);
   // Writes go through the same locked store the MCP server uses; the reader
   // above stays the cheap path for the read-only routes.
-  const store = new Store({ stateFile: new StateFile(opts.config.statePath), now });
+  const legacyOnly = !fs.existsSync(opts.config.dbPath) && fs.existsSync(opts.config.statePath);
+  const stateStore = opts.stateStore ?? (legacyOnly
+    ? new StateFile(opts.config.statePath)
+    : new SqliteStateStore(opts.config.dbPath, now));
+  const store = new Store({ stateFile: stateStore, now });
 
   const json = (res: http.ServerResponse, status: number, body: unknown): void => {
     res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
@@ -506,7 +516,14 @@ export async function startDashboardServer(opts: {
     server,
     port: actualPort,
     url: `http://${host}:${actualPort}/?t=${opts.token}`,
-    close: () => new Promise<void>((resolve) => { server.close(() => resolve()); server.closeAllConnections(); }),
+    close: () => new Promise<void>((resolve) => {
+      server.close(() => {
+        // A SQLite store this server opened itself holds a connection; one passed in belongs to the caller.
+        if (!opts.stateStore && stateStore instanceof SqliteStateStore) stateStore.close();
+        resolve();
+      });
+      server.closeAllConnections();
+    }),
   };
 }
 
