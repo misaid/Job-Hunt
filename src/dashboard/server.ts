@@ -11,13 +11,14 @@ import { mediaAbsPath } from '../media/paths.js';
 import { clearTakeOverRequest, markTakeOverHandedOver, readLockHolder, readTakeOverRequest } from '../runtime/instance-lock.js';
 import { createStateReader } from './state-reader.js';
 import { Store } from '../store/repository.js';
-import { StateFile } from '../store/state.js';
+import { StateFile, type StateStore } from '../store/state.js';
+import { SqliteStateStore } from '../store/sqlite-state.js';
 import { clearRung } from '../domain/today-clear.js';
 import type { ClearableRung } from '../shared/analytics-contract.js';
 import type { JobStatus, Settings } from '../types.js';
 import {
   summaryPayload, jobsPayload, peoplePayload, campaignsPayload, campaignPayload, perfPayload,
-  variantsPayload, settingsPayload, personDetailPayload, jobDetailPayload,
+  variantsPayload, settingsPayload, personDetailPayload, jobDetailPayload, notificationsPayload,
 } from './api.js';
 
 /** The stages the board can put a job in; `skipped` is the board's "cleared". */
@@ -56,18 +57,27 @@ export function resolveDashboardPort(env: NodeJS.ProcessEnv = process.env, fallb
  * `Origin` on a cross-site POST, so a missing one means a hand-rolled client, not a page the owner
  * has open: refuse it rather than guess. (Reads are exempt; see the caller.)
  */
-export function requireSameOrigin(req: http.IncomingMessage): boolean {
+export function requireSameOrigin(req: http.IncomingMessage, extraHosts?: string[]): boolean {
   const origin = req.headers.origin;
   if (origin === undefined) return false;
-  return origin === `http://${req.headers.host ?? ''}`;
+  if (origin === `http://${req.headers.host ?? ''}`) return true;
+  // Behind a TLS-terminating proxy (Tailscale Serve) the page's origin is https://<configured host>, and the Host header must be that same host.
+  const host = (req.headers.host ?? '').toLowerCase();
+  const extras = normalizeHosts(extraHosts);
+  return host !== '' && extras.has(host) && origin.toLowerCase() === `https://${host}`;
+}
+
+function normalizeHosts(hosts: string[] | undefined): Set<string> {
+  return new Set((hosts ?? []).map((h) => h.trim().toLowerCase()).filter((h) => h.length > 0));
 }
 
 /**
  * The Host header must name this server: loopback and the port actually listening. A DNS-rebinding page
  * reaches 127.0.0.1 under its own hostname, so the hostname is the only thing that tells it apart.
  */
-export function hostAllowed(hostHeader: string | undefined, port: number): boolean {
+export function hostAllowed(hostHeader: string | undefined, port: number, extraHosts?: string[]): boolean {
   if (hostHeader === undefined) return false;
+  if (extraHosts !== undefined && normalizeHosts(extraHosts).has(hostHeader.trim().toLowerCase())) return true;
   const match = /^(127\.0\.0\.1|localhost):(\d{1,5})$/i.exec(hostHeader.trim());
   return match !== null && Number(match[2]) === port;
 }
@@ -156,14 +166,25 @@ export async function startDashboardServer(opts: {
   actions?: DashboardActions;
   /** Present only when the MCP embeds the dashboard: lets the owner hand the browser over. */
   runtime?: { shutdown(): void | Promise<void>; isShuttingDown?: () => boolean };
+  /** Extra Host values (e.g. a Tailscale Serve name) accepted when a TLS proxy fronts the dashboard. Absent: loopback only. */
+  extraHosts?: string[];
+  /**
+   * The store the write routes use. The standalone dashboard passes `openStateStore(config)`. Absent:
+   * state.db, unless only a legacy state.json exists (then that file); this default never migrates.
+   */
+  stateStore?: StateStore;
 }): Promise<DashboardServer> {
   const host = '127.0.0.1';
   const port = opts.port ?? resolveDashboardPort();
   const now = opts.now ?? ((): Date => new Date());
-  const reader = createStateReader(opts.config.statePath);
+  const reader = createStateReader(opts.config.statePath, opts.config.dbPath);
   // Writes go through the same locked store the MCP server uses; the reader
   // above stays the cheap path for the read-only routes.
-  const store = new Store({ stateFile: new StateFile(opts.config.statePath), now });
+  const legacyOnly = !fs.existsSync(opts.config.dbPath) && fs.existsSync(opts.config.statePath);
+  const stateStore = opts.stateStore ?? (legacyOnly
+    ? new StateFile(opts.config.statePath)
+    : new SqliteStateStore(opts.config.dbPath, now));
+  const store = new Store({ stateFile: stateStore, now });
 
   const json = (res: http.ServerResponse, status: number, body: unknown): void => {
     res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
@@ -225,7 +246,7 @@ export async function startDashboardServer(opts: {
     try {
       for (const [name, value] of Object.entries(SECURITY_HEADERS)) res.setHeader(name, value);
       const listening = server.address();
-      if (!hostAllowed(req.headers.host, typeof listening === 'object' && listening !== null ? listening.port : port)) {
+      if (!hostAllowed(req.headers.host, typeof listening === 'object' && listening !== null ? listening.port : port, opts.extraHosts)) {
         json(res, 403, { error: 'unexpected Host header' });
         return;
       }
@@ -255,7 +276,7 @@ export async function startDashboardServer(opts: {
         return;
       }
 
-      if (!readOnly && url.pathname.startsWith('/api/') && !requireSameOrigin(req)) {
+      if (!readOnly && url.pathname.startsWith('/api/') && !requireSameOrigin(req, opts.extraHosts)) {
         json(res, 403, { error: 'cross-origin request refused' });
         return;
       }
@@ -349,6 +370,15 @@ export async function startDashboardServer(opts: {
         return;
       }
 
+      const dismissRoute = /^\/api\/notifications\/([A-Za-z0-9_-]+)\/dismiss$/.exec(url.pathname);
+      if (dismissRoute) {
+        if (req.method !== 'POST') { json(res, 405, { error: 'use POST to dismiss a notification' }); return; }
+        const id = dismissRoute[1] as string;
+        if (!store.raw().notifications.some((n) => n.id === id)) { json(res, 404, { error: 'no such notification' }); return; }
+        json(res, 200, store.markNotification(id, 'dismissed'));
+        return;
+      }
+
       if (url.pathname === '/api/settings' && req.method !== 'GET') {
         if (req.method !== 'POST') { json(res, 405, { error: 'use POST to update settings' }); return; }
         const body = await readJsonBody(req);
@@ -427,6 +457,7 @@ export async function startDashboardServer(opts: {
       }
       if (url.pathname === '/api/variants') { json(res, 200, variantsPayload(state)); return; }
       if (url.pathname === '/api/settings') { json(res, 200, settingsPayload(state, now())); return; }
+      if (url.pathname === '/api/notifications') { json(res, 200, notificationsPayload(state)); return; }
 
       const jobDetail = /^\/api\/job\/([A-Za-z0-9_-]+)$/.exec(url.pathname);
       if (jobDetail) {
@@ -495,7 +526,14 @@ export async function startDashboardServer(opts: {
     server,
     port: actualPort,
     url: `http://${host}:${actualPort}/?t=${opts.token}`,
-    close: () => new Promise<void>((resolve) => { server.close(() => resolve()); server.closeAllConnections(); }),
+    close: () => new Promise<void>((resolve) => {
+      server.close(() => {
+        // A SQLite store this server opened itself holds a connection; one passed in belongs to the caller.
+        if (!opts.stateStore && stateStore instanceof SqliteStateStore) stateStore.close();
+        resolve();
+      });
+      server.closeAllConnections();
+    }),
   };
 }
 

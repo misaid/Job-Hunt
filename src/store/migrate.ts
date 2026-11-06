@@ -2,7 +2,7 @@ import { DEFAULT_SETTINGS } from '../config.js';
 import { AppError } from '../errors.js';
 import type { StateDoc } from './state.js';
 
-export const CURRENT_STATE_VERSION = 2;
+export const CURRENT_STATE_VERSION = 3;
 
 export function defaultState(): StateDoc {
   return {
@@ -16,6 +16,10 @@ export function defaultState(): StateDoc {
     approvals: [],
     variants: [],
     media: [],
+    scheduledTasks: [],
+    taskRuns: [],
+    notifications: [],
+    draftContexts: [],
     settings: { ...DEFAULT_SETTINGS },
   };
 }
@@ -70,6 +74,10 @@ export function migrateState(raw: unknown): StateDoc {
     approvals: Array.isArray(source.approvals) ? source.approvals : [],
     variants: Array.isArray(source.variants) ? source.variants : [],
     media: Array.isArray(source.media) ? source.media : [],
+    scheduledTasks: Array.isArray(source.scheduledTasks) ? source.scheduledTasks : [],
+    taskRuns: Array.isArray(source.taskRuns) ? source.taskRuns : [],
+    notifications: Array.isArray(source.notifications) ? source.notifications : [],
+    draftContexts: Array.isArray(source.draftContexts) ? source.draftContexts : [],
     settings: { ...base.settings, ...(source.settings ?? {}) },
   };
 }

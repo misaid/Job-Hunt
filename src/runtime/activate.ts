@@ -23,6 +23,8 @@ export interface ActivateOptions {
   createActions?: (deps: MutableDeps, ctx: { mutex: BrowserMutex; setBusy: (busy: boolean) => void }) => DashboardActions;
   /** Preferred dashboard port; defaults to LINKEDIN_MCP_DASHBOARD_PORT or 8787. */
   dashboardPort?: number;
+  /** Extra Host names the dashboard accepts behind a TLS proxy (serve mode). */
+  dashboardExtraHosts?: string[];
   /** Injectable so tests can force a dashboard failure. */
   startDashboard?: typeof startDashboardServerNear;
   /** The graceful shutdown a "Hand over" click runs. Absent means the embedded dashboard cannot hand over. */
@@ -122,6 +124,7 @@ async function startEmbeddedDashboard(deps: MutableDeps, mutex: BrowserMutex, se
       token: loadOrCreateDashboardToken(deps.config.dataDir, shouldRotateToken()),
       now: deps.now,
       port: opts.dashboardPort,
+      extraHosts: opts.dashboardExtraHosts,
       actions: opts.createActions?.(deps, { mutex, setBusy }),
       runtime: opts.shutdown ? { shutdown: opts.shutdown, isShuttingDown: () => runtime.isShuttingDown() } : undefined,
     });

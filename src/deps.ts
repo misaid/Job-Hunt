@@ -1,5 +1,5 @@
 import { loadConfig, type Config } from './config.js';
-import { StateFile } from './store/state.js';
+import { openStateStore } from './store/migrate-to-sqlite.js';
 import { Store } from './store/repository.js';
 import type { SessionHandle } from './browser/session.js';
 import type { Browser } from './browser/adapter.js';
@@ -26,7 +26,7 @@ export type MutableDeps = Deps & { session?: SessionHandle };
 
 const BROWSER_METHODS = [
   'info', 'ensure', 'searchPeople', 'resolveCompanyId', 'getProfile', 'checkRelationship',
-  'searchJobs', 'sendInvite', 'sendMessage', 'readThread', 'readInboxList', 'closeOverlay', 'getJobDescription', 'isReady',
+  'searchJobs', 'sendInvite', 'sendMessage', 'readThread', 'readInboxList', 'closeOverlay', 'getJobDescription', 'isReady', 'getProfileContext',
 ] as const satisfies readonly (keyof Browser)[];
 
 /** A browser whose every method rejects with MCP_STANDBY, so a leaked call can never reach LinkedIn. */
@@ -43,7 +43,8 @@ function standbyBrowser(): Browser {
 /** Store and config only, no browser session. `browser` is a stub until `activate` replaces it. */
 export function buildStandbyDeps(config: Config = loadConfig()): MutableDeps {
   const now = (): Date => new Date();
-  const store = new Store({ stateFile: new StateFile(config.statePath), now });
+  // SQLite state; a legacy state.json is migrated into state.db on first open.
+  const store = new Store({ stateFile: openStateStore(config, now), now });
   return {
     store,
     browser: standbyBrowser(),

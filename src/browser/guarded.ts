@@ -4,7 +4,7 @@ import type { BrowserMutex } from '../runtime/browser-mutex.js';
 /** Every Browser method; `satisfies` fails the type check if a name is not a Browser key, and the Record below fails if one is missing. */
 const BROWSER_METHODS = [
   'info', 'ensure', 'searchPeople', 'resolveCompanyId', 'getProfile', 'checkRelationship',
-  'searchJobs', 'sendInvite', 'sendMessage', 'readThread', 'readInboxList', 'closeOverlay', 'getJobDescription', 'isReady',
+  'searchJobs', 'sendInvite', 'sendMessage', 'readThread', 'readInboxList', 'closeOverlay', 'getJobDescription', 'isReady', 'getProfileContext',
 ] as const satisfies readonly (keyof Browser)[];
 
 type Covered = (typeof BROWSER_METHODS)[number];
@@ -13,6 +13,7 @@ type AssertAllCovered = Exclude<keyof Browser, Covered> extends never ? true : n
 const _allCovered: AssertAllCovered = true;
 void _allCovered;
 
+/** Routine priority is inherited from `runAsRoutine` (ambient); calls outside it are interactive. */
 export function withBrowserMutex(browser: Browser, mutex: BrowserMutex): Browser {
   const wrapped: Record<string, unknown> = {};
   for (const name of BROWSER_METHODS) {

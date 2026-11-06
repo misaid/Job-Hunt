@@ -22,7 +22,7 @@ afterEach(async () => {
 const auth = (server: DashboardServer) => ({ 'x-dashboard-token': TOKEN, origin: `http://127.0.0.1:${server.port}` });
 
 const start = async (): Promise<DashboardServer> => {
-  running = await startDashboardServer({ config: { ...loadConfig({}), dataDir: dir, statePath: path.join(dir, 'state.json') }, token: TOKEN, port: 0 });
+  running = await startDashboardServer({ config: { ...loadConfig({}), dataDir: dir, statePath: path.join(dir, 'state.json'), dbPath: path.join(dir, 'state.db') }, token: TOKEN, port: 0 });
   return running;
 };
 
@@ -75,7 +75,7 @@ describe('startDashboardServer', () => {
     expect(first.url).toContain('127.0.0.1');
     expect(first.url).toContain(`?t=${TOKEN}`);
     await expect(startDashboardServer({
-      config: { ...loadConfig({}), dataDir: dir, statePath: path.join(dir, 'state.json') },
+      config: { ...loadConfig({}), dataDir: dir, statePath: path.join(dir, 'state.json'), dbPath: path.join(dir, 'state.db') },
       token: TOKEN,
       port: first.port,
     })).rejects.toThrow(/already in use/);

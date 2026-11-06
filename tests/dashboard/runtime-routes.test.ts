@@ -17,7 +17,7 @@ afterEach(async () => {
 });
 
 const start = async (runtime?: { shutdown(): void | Promise<void>; isShuttingDown?: () => boolean }, actions?: DashboardActions) => {
-  const s = await startDashboardServer({ config: { ...loadConfig({}), dataDir: dir, statePath: path.join(dir, 'state.json') }, token: TOKEN, port: 0, runtime, actions });
+  const s = await startDashboardServer({ config: { ...loadConfig({}), dataDir: dir, statePath: path.join(dir, 'state.json'), dbPath: path.join(dir, 'state.db') }, token: TOKEN, port: 0, runtime, actions });
   running.push(s);
   return s;
 };

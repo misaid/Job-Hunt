@@ -8,6 +8,17 @@ import {
 } from '../runtime/instance-lock.js';
 import { announceStandby, startStandbyWatch } from '../runtime/standby-watch.js';
 import { activate as realActivate, productionActions } from '../runtime/activate.js';
+import type { ClientName } from '../http/clients.js';
+
+/**
+ * The dashboard URL without its query string and fragment. The `?t=` token authorises the
+ * dashboard API (including sends and hand-over), so it is only ever given to the local stdio owner.
+ */
+export function withoutDashboardToken(url: string | null): string | null {
+  if (url === null) return null;
+  const cut = url.search(/[?#]/);
+  return cut === -1 ? url : url.slice(0, cut);
+}
 
 export interface RuntimeToolHooks {
   requestTakeOver?: typeof realRequestTakeOver;
@@ -18,6 +29,8 @@ export interface RuntimeToolHooks {
   /** Poll for the owner's "Hand over" while on standby (startup only; tests opt in). */
   watchStandby?: boolean;
   watchIntervalMs?: number;
+  /** Set when the server is built for an HTTP client: such clients never see the dashboard token. */
+  client?: ClientName;
 }
 
 /** Returns stop() for the standby watch (a no-op when it was not started). */
@@ -59,12 +72,17 @@ export function registerRuntimeTools(server: McpServer, deps: MutableDeps, hooks
     startWatch();
   };
 
-  registerTool(server, deps, 'mcp_status', 'Report whether this MCP is active or on standby, and who holds the browser.', z.object({}), async () => ({
-    mode: runtime.mode(),
-    holder: runtime.holder(),
-    dashboardUrl: runtime.dashboardUrl(),
-    ...(runtime.ownerKept() ? { note: 'The owner chose to keep the other session. Call take_over if they change their mind.' } : {}),
-  }));
+  const remote = hooks.client !== undefined;
+  const shownUrl = (url: string | null): string | null => (remote ? withoutDashboardToken(url) : url);
+  registerTool(server, deps, 'mcp_status', 'Report whether this MCP is active or on standby, and who holds the browser.', z.object({}), async () => {
+    const holder = runtime.holder();
+    return {
+      mode: runtime.mode(),
+      holder: holder ? { ...holder, dashboardUrl: shownUrl(holder.dashboardUrl) } : null,
+      dashboardUrl: shownUrl(runtime.dashboardUrl()),
+      ...(runtime.ownerKept() ? { note: 'The owner chose to keep the other session. Call take_over if they change their mind.' } : {}),
+    };
+  });
 
   registerTool(
     server, deps, 'take_over',

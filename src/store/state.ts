@@ -3,12 +3,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { AppError } from '../errors.js';
 import { defaultState, migrateState } from './migrate.js';
-import type { Approval, Campaign, CandidateProfile, Interaction, Job, MediaRecord, Person, Settings, Target, Variant } from '../types.js';
+import type {
+  Approval, Campaign, CandidateProfile, DraftContextSnapshot, Interaction, Job, MediaRecord, Notification, Person,
+  ScheduledTask, Settings, Target, TaskRun, Variant,
+} from '../types.js';
 
 export { defaultState } from './migrate.js';
 
 export interface StateDoc {
-  version: 2;
+  version: 3;
   profile: CandidateProfile | null;
   campaigns: Campaign[];
   jobs: Job[];
@@ -18,6 +21,10 @@ export interface StateDoc {
   approvals: Approval[];
   variants: Variant[];
   media: MediaRecord[];
+  scheduledTasks: ScheduledTask[];
+  taskRuns: TaskRun[];
+  notifications: Notification[];
+  draftContexts: DraftContextSnapshot[];
   settings: Settings;
 }
 
@@ -53,7 +60,14 @@ function processAlive(pid: number): boolean {
  * acceptance on its next invite. `update` serialises read-modify-write with a
  * sibling lock file and always starts from the file on disk.
  */
-export class StateFile {
+export interface StateStore {
+  doc(): StateDoc;
+  update<T>(fn: (doc: StateDoc) => T): T;
+  persist(): void;
+  backup(label: string): string | null;
+}
+
+export class StateFile implements StateStore {
   private cached: StateDoc | null = null;
   private stamp: string | null = null;
   private loaded = false;
@@ -256,55 +270,60 @@ export class StateFile {
     }
   }
 
-  private get lockPath(): string {
-    return `${this.filePath}.lock`;
-  }
-
   private acquireLock(): () => void {
-    const token = randomUUID();
-    const deadline = Date.now() + LOCK_WAIT_MS;
-    for (;;) {
-      try {
-        const fd = fs.openSync(this.lockPath, 'wx', 0o600);
-        fs.writeFileSync(fd, `${process.pid} ${token}`);
-        fs.closeSync(fd);
-        return () => this.releaseLock(token);
-      } catch (err) {
-        if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
-        if (this.breakDeadLock()) continue;
-        if (Date.now() >= deadline) {
-          throw new AppError(
-            'STATE_BUSY',
-            `Another process is still writing ${this.filePath}.`,
-            'Close duplicate linkedin-mcp servers (or wait a moment) and retry. No data was changed.',
-            { statePath: this.filePath, lockPath: this.lockPath },
-          );
-        }
-        sleepSync(LOCK_RETRY_MS);
+    return acquireFileLock(`${this.filePath}.lock`, this.filePath);
+  }
+}
+
+/**
+ * Take the sibling lock file `lockPath` (exclusive create, `pid token`), waiting up to LOCK_WAIT_MS and
+ * breaking a lock whose holder died. Returns the release function. `guarded` names the file the
+ * lock protects, for the error message.
+ */
+export function acquireFileLock(lockPath: string, guarded: string): () => void {
+  const token = randomUUID();
+  const deadline = Date.now() + LOCK_WAIT_MS;
+  for (;;) {
+    try {
+      const fd = fs.openSync(lockPath, 'wx', 0o600);
+      fs.writeFileSync(fd, `${process.pid} ${token}`);
+      fs.closeSync(fd);
+      return () => releaseFileLock(lockPath, token);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
+      if (breakDeadLock(lockPath)) continue;
+      if (Date.now() >= deadline) {
+        throw new AppError(
+          'STATE_BUSY',
+          `Another process is still writing ${guarded}.`,
+          'Close duplicate linkedin-mcp servers (or wait a moment) and retry. No data was changed.',
+          { statePath: guarded, lockPath },
+        );
       }
+      sleepSync(LOCK_RETRY_MS);
     }
   }
+}
 
-  private breakDeadLock(): boolean {
-    try {
-      const stat = fs.statSync(this.lockPath);
-      if (Date.now() - stat.mtimeMs < LOCK_STALE_MS) return false;
-      const [rawPid] = fs.readFileSync(this.lockPath, 'utf8').split(' ');
-      const pid = Number(rawPid);
-      if (Number.isInteger(pid) && pid > 0 && processAlive(pid)) return false;
-      fs.unlinkSync(this.lockPath);
-      return true;
-    } catch {
-      return false;
-    }
+function breakDeadLock(lockPath: string): boolean {
+  try {
+    const stat = fs.statSync(lockPath);
+    if (Date.now() - stat.mtimeMs < LOCK_STALE_MS) return false;
+    const [rawPid] = fs.readFileSync(lockPath, 'utf8').split(' ');
+    const pid = Number(rawPid);
+    if (Number.isInteger(pid) && pid > 0 && processAlive(pid)) return false;
+    fs.unlinkSync(lockPath);
+    return true;
+  } catch {
+    return false;
   }
+}
 
-  private releaseLock(token: string): void {
-    try {
-      if (!fs.readFileSync(this.lockPath, 'utf8').endsWith(token)) return;
-      fs.unlinkSync(this.lockPath);
-    } catch {
-      // Already gone: a stale-lock sweep or a crash cleanup won the race.
-    }
+function releaseFileLock(lockPath: string, token: string): void {
+  try {
+    if (!fs.readFileSync(lockPath, 'utf8').endsWith(token)) return;
+    fs.unlinkSync(lockPath);
+  } catch {
+    // Already gone: a stale-lock sweep or a crash cleanup won the race.
   }
 }

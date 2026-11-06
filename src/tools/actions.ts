@@ -8,7 +8,8 @@ import { assertMessageValid, assertNoteValid } from '../domain/validation.js';
 import { consumeApproval, prepareApproval, releaseMessageClaim } from '../domain/approvals.js';
 import { followUpStatus } from '../domain/followup.js';
 import { actionLogPath, appendActionLogSafe } from './log.js';
-import type { Approval, Person, TargetStatus } from '../types.js';
+import { personalizationSchema, recordDraftSnapshot, type Personalization } from '../domain/draft-context.js';
+import type { Approval, ContextFact, Person, TargetStatus } from '../types.js';
 
 /**
  * Some failures prove nothing was sent: the session is verified (and the profile
@@ -128,7 +129,14 @@ function recordUnconfirmedWrite(
   });
 }
 
-export async function prepareConnectionRequest(deps: Deps, input: { personId: string; campaignId?: string; note?: string }) {
+/** Best-effort snapshot of the stored context a draft was prepared with; never throws. */
+function snapshotFor(deps: Deps, person: Person, campaignId: string | undefined, approvalId: string, personalization: Personalization | undefined): void {
+  let campaign;
+  try { campaign = campaignId ? deps.store.getCampaign(campaignId) : undefined; } catch { campaign = undefined; }
+  recordDraftSnapshot(deps, { person, ...(campaign ? { campaign } : {}), approvalId, ...(personalization ? { personalization } : {}) });
+}
+
+export async function prepareConnectionRequest(deps: Deps, input: { personId: string; campaignId?: string; note?: string; personalization?: Personalization }) {
   const person = deps.store.getPerson(input.personId);
   assertCampaignTarget(deps, person.id, input.campaignId);
   if (person.relationship === 'connected' || deps.store.inviteStateFor(person.id) === 'accepted') {
@@ -153,6 +161,7 @@ export async function prepareConnectionRequest(deps: Deps, input: { personId: st
     preview,
   }, deps.now());
   deps.store.appendInteraction({ type: 'invite_prepared', personId: person.id, approvalId: approval.id, ...(input.campaignId ? { campaignId: input.campaignId } : {}) });
+  snapshotFor(deps, person, input.campaignId, approval.id, input.personalization);
   return {
     approvalId: approval.id,
     preview,
@@ -232,7 +241,7 @@ async function sendConnectionRequestSerialized(deps: Deps, input: { approvalId: 
   return { status: outcome.status, person: deps.store.getPerson(person.id), ...(warnings.length > 0 ? { warnings } : {}) };
 }
 
-export async function prepareMessage(deps: Deps, input: { personId: string; campaignId?: string; text: string; variantId?: string; stage?: 'follow_up' }) {
+export async function prepareMessage(deps: Deps, input: { personId: string; campaignId?: string; text: string; variantId?: string; stage?: 'follow_up'; personalization?: Personalization }) {
   const person = deps.store.getPerson(input.personId);
   assertCampaignTarget(deps, person.id, input.campaignId);
   if (person.relationship !== 'connected' && deps.store.inviteStateFor(person.id) !== 'accepted') {
@@ -267,6 +276,7 @@ export async function prepareMessage(deps: Deps, input: { personId: string; camp
     ...(input.campaignId ? { campaignId: input.campaignId } : {}),
     ...(variant ? { variant: variant.id } : {}),
   });
+  snapshotFor(deps, person, input.campaignId, approval.id, input.personalization);
   return {
     approvalId: approval.id,
     preview: approval.preview,
@@ -373,10 +383,22 @@ function approvalStatus(approval: Approval, nowIso: string): ApprovalStatus {
   return approval.expiresAt <= nowIso ? 'expired' : 'pending';
 }
 
+/** The newest context snapshot recorded for each approval: what the drafter could see when it was prepared. */
+function snapshotsByApproval(deps: Deps): Map<string, { facts: ContextFact[]; createdAt: string }> {
+  const out = new Map<string, { facts: ContextFact[]; createdAt: string }>();
+  for (const snap of deps.store.raw().draftContexts) {
+    if (snap.draftApprovalId === undefined) continue;
+    const prev = out.get(snap.draftApprovalId);
+    if (prev === undefined || snap.createdAt >= prev.createdAt) out.set(snap.draftApprovalId, { facts: snap.facts, createdAt: snap.createdAt });
+  }
+  return out;
+}
+
 export async function listApprovals(deps: Deps, input: { status?: ApprovalStatus }) {
   const nowIso = deps.now().toISOString();
+  const contexts = snapshotsByApproval(deps);
   const approvals = deps.store.listApprovals()
-    .map((approval) => ({ ...approval, status: approvalStatus(approval, nowIso) }))
+    .map((approval) => ({ ...approval, status: approvalStatus(approval, nowIso), context: contexts.get(approval.id) ?? null }))
     .filter((approval) => input.status === undefined || approval.status === input.status);
   return { approvals };
 }
@@ -390,7 +412,7 @@ export async function cancelApproval(deps: Deps, input: { approvalId: string }) 
  * approval still controls the send, so a due reminder can never become an
  * automatic one.
  */
-export async function prepareFollowUp(deps: Deps, input: { personId: string; campaignId?: string; text: string; variantId?: string }) {
+export async function prepareFollowUp(deps: Deps, input: { personId: string; campaignId?: string; text: string; variantId?: string; personalization?: Personalization }) {
   const person = deps.store.getPerson(input.personId);
   const status = followUpStatus({
     person,
@@ -421,7 +443,7 @@ const MAX_BATCH = 25;
  */
 export async function prepareConnectionRequests(
   deps: Deps,
-  input: { requests: Array<{ personId: string; campaignId?: string; note?: string }> },
+  input: { requests: Array<{ personId: string; campaignId?: string; note?: string; personalization?: Personalization }> },
 ) {
   if (input.requests.length === 0) {
     throw new AppError('INVALID_INPUT', 'the batch is empty', 'Pass at least one request.');
@@ -451,26 +473,26 @@ export async function prepareConnectionRequests(
 
 export function registerActionTools(server: McpServer, deps: Deps): void {
   registerTool(server, deps, 'prepare_connection_request', 'Validate and preview a connection request. Nothing is sent.', z.object({
-    personId: z.string(), campaignId: z.string().optional(), note: z.string().optional(),
+    personId: z.string(), campaignId: z.string().optional(), note: z.string().optional(), personalization: personalizationSchema.optional(),
   }), prepareConnectionRequest);
   registerTool(server, deps, 'prepare_connection_requests', 'Prepare up to 25 connection requests, each with its own approval. Nothing is sent.', z.object({
     requests: z.array(z.object({
-      personId: z.string(), campaignId: z.string().optional(), note: z.string().optional(),
+      personId: z.string(), campaignId: z.string().optional(), note: z.string().optional(), personalization: personalizationSchema.optional(),
     })).min(1).max(25),
   }), prepareConnectionRequests);
   registerTool(server, deps, 'send_connection_request', 'Send the prepared connection request. Requires its approval id.', z.object({
     approvalId: z.string(),
   }), sendConnectionRequest);
   registerTool(server, deps, 'prepare_message', 'Validate and preview a message. Nothing is sent.', z.object({
-    personId: z.string(), campaignId: z.string().optional(), text: z.string(), variantId: z.string().optional(),
+    personId: z.string(), campaignId: z.string().optional(), text: z.string(), variantId: z.string().optional(), personalization: personalizationSchema.optional(),
   }), prepareMessage);
   registerTool(server, deps, 'prepare_follow_up', 'Prepare a follow-up for a connected person whose window is due. Nothing is sent.', z.object({
-    personId: z.string(), campaignId: z.string().optional(), text: z.string(), variantId: z.string().optional(),
+    personId: z.string(), campaignId: z.string().optional(), text: z.string(), variantId: z.string().optional(), personalization: personalizationSchema.optional(),
   }), prepareFollowUp);
   registerTool(server, deps, 'send_message', 'Send the prepared message. Requires its approval id.', z.object({
     approvalId: z.string(),
   }), sendMessage);
-  registerTool(server, deps, 'list_approvals', 'List prepared approvals by status (pending, expired, used, canceled).', z.object({
+  registerTool(server, deps, 'list_approvals', 'List prepared approvals by status (pending, expired, used, canceled). Each carries `context`: the facts the drafter could see when it was prepared (with observedAt), or null when none was recorded.', z.object({
     status: z.enum(['pending', 'expired', 'used', 'canceled']).optional(),
   }), listApprovals);
   registerTool(server, deps, 'cancel_approval', 'Cancel a pending approval. A canceled approval can never be sent.', z.object({

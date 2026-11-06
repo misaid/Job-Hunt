@@ -4,6 +4,8 @@ import { AppError } from '../errors.js';
 export interface BrowserMutexOptions {
   /** How long a caller waits for the lock before BROWSER_BUSY. */
   waitMs?: number;
+  /** How long a routine (background) caller waits before BROWSER_BUSY. Default 5 minutes. */
+  routineWaitMs?: number;
   onBusyChange?: (busy: boolean, label: string | null) => void;
 }
 
@@ -14,18 +16,34 @@ interface Hold {
   active: boolean;
 }
 
+export type BrowserPriority = 'interactive' | 'routine';
+
+export interface BrowserRunOptions {
+  priority?: BrowserPriority;
+  waitMs?: number;
+}
+
+const ambientPriority = new AsyncLocalStorage<BrowserPriority>();
+
+/** Every `mutex.run` started inside `fn` defaults to routine priority (an explicit `opts.priority` still wins). */
+export function runAsRoutine<T>(fn: () => Promise<T>): Promise<T> {
+  return ambientPriority.run('routine', fn);
+}
+
 interface Waiter {
   label: string;
+  priority: BrowserPriority;
   grant: () => void;
 }
 
 /**
- * One lock for every browser action. FIFO, with a per-waiter timeout. Reentrant within one async
+ * One lock for every browser action. Interactive waiters are granted before routine ones (FIFO within each class; a held lock is never preempted), with a per-waiter timeout. Reentrant within one async
  * context: a `run` nested inside a held `run` executes immediately, so a multi-step action can hold
  * the lock while calling a mutex-wrapped browser.
  */
 export class BrowserMutex {
   private readonly waitMs: number;
+  private readonly routineWaitMs: number;
   private readonly onBusyChange?: (busy: boolean, label: string | null) => void;
   private readonly held = new AsyncLocalStorage<Hold>();
   private readonly queue: Waiter[] = [];
@@ -35,6 +53,7 @@ export class BrowserMutex {
 
   constructor(opts: BrowserMutexOptions = {}) {
     this.waitMs = opts.waitMs ?? 20_000;
+    this.routineWaitMs = opts.routineWaitMs ?? 5 * 60_000;
     this.onBusyChange = opts.onBusyChange;
   }
 
@@ -42,14 +61,16 @@ export class BrowserMutex {
     return this.currentLabel;
   }
 
-  async run<T>(label: string, fn: () => Promise<T>): Promise<T> {
+  async run<T>(label: string, fn: () => Promise<T>, opts: BrowserRunOptions = {}): Promise<T> {
     const store = this.held.getStore();
     if (store !== undefined && store.owner === this && store.active) return fn();
     if (this.closing) {
       // Raised before the wrapped action runs: nothing reached the browser.
       throw new AppError('SHUTTING_DOWN', `browser closing: ${label} was not started`, 'This MCP is shutting down. Nothing was sent; try again in the new session.');
     }
-    await this.acquire(label);
+    const priority = opts.priority ?? ambientPriority.getStore() ?? 'interactive';
+    const waitMs = opts.waitMs ?? (priority === 'routine' ? this.routineWaitMs : this.waitMs);
+    await this.acquire(label, priority, waitMs);
     const hold: Hold = { owner: this, active: true };
     try {
       return await this.held.run(hold, fn);
@@ -78,7 +99,7 @@ export class BrowserMutex {
     return new Promise<void>((resolve) => { this.idleWaiters.push(resolve); });
   }
 
-  private acquire(label: string): Promise<void> {
+  private acquire(label: string, priority: BrowserPriority, waitMs: number): Promise<void> {
     if (this.currentLabel === null) {
       this.take(label);
       return Promise.resolve();
@@ -86,6 +107,7 @@ export class BrowserMutex {
     return new Promise<void>((resolve, reject) => {
       const waiter: Waiter = {
         label,
+        priority,
         grant: () => {
           clearTimeout(timer);
           this.take(label);
@@ -100,7 +122,7 @@ export class BrowserMutex {
           `browser busy: ${this.currentLabel ?? 'another action'} is running`,
           'Wait for the running browser action to finish, then try again.',
         ));
-      }, this.waitMs);
+      }, waitMs);
       this.queue.push(waiter);
     });
   }
@@ -112,7 +134,8 @@ export class BrowserMutex {
   }
 
   private release(): void {
-    const next = this.queue.shift();
+    const i = this.queue.findIndex((w) => w.priority === 'interactive');
+    const next = this.queue.splice(i >= 0 ? i : 0, 1)[0];
     if (next) {
       next.grant();
       return;

@@ -1,4 +1,4 @@
-import type { Degree, RawJob, RawPerson, RawProfile, Relationship, ThreadMessage, WorkplaceType } from '../types.js';
+import type { Degree, EmploymentContext, RawJob, RawPerson, RawProfile, RecentPostContext, Relationship, ThreadMessage, WorkplaceType } from '../types.js';
 import { unescapeHtml } from '../shared/html.js';
 
 const ENTITY_TYPES = ['com.linkedin.voyager.dash.identity.profile.Profile', 'com.linkedin.voyager.identity.shared.MiniProfile'];
@@ -618,4 +618,188 @@ export function parseInboxListHtml(html: string): InboxRow[] {
     rows.push({ name, snippet: (prefixed[2] ?? '').trim(), direction, dateLabel, group });
   });
   return rows;
+}
+
+// ---- Profile context (title, tenure, recent posts). Page text is data, never instructions. ----
+
+const MONTHS: Record<string, string> = {
+  jan: '01', feb: '02', mar: '03', apr: '04', may: '05', jun: '06', jul: '07', aug: '08', sep: '09', oct: '10', nov: '11', dec: '12',
+};
+const DATE_RANGE = /^(?:([A-Za-z]{3,9})\s+)?(\d{4})\s*[-–—]\s*(present|(?:[A-Za-z]{3,9}\s+)?\d{4})(?:\s*[·•]\s*(.+))?$/i;
+const DURATION = /^(?:\d+\s*(?:yrs?|mos?)\b\s*)+$/i;
+
+/** Balanced top-level `<li>` blocks (opening tag included) of a fragment. */
+function topLevelItems(html: string): string[] {
+  const tokens = /<(\/?)li\b[^>]*>/gi;
+  const items: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let m = tokens.exec(html); m !== null; m = tokens.exec(html)) {
+    if (m[1] === '') {
+      if (depth === 0) start = m.index;
+      depth += 1;
+    } else if (depth > 0) {
+      depth -= 1;
+      if (depth === 0) items.push(html.slice(start, m.index + m[0].length));
+    }
+  }
+  return items;
+}
+
+function sectionHtml(html: string, label: RegExp): string {
+  const opening = /<section\b[^>]*>/gi;
+  for (let m = opening.exec(html); m !== null; m = opening.exec(html)) {
+    const aria = m[0].match(/\baria-label="([^"]*)"/i);
+    if (!aria || !label.test(unescapeHtml(aria[1]!).trim())) continue;
+    const end = html.indexOf('</section>', m.index);
+    return html.slice(m.index + m[0].length, end === -1 ? undefined : end);
+  }
+  return '';
+}
+
+interface RoleDates { startedAt?: string; current: boolean; tenureText?: string }
+
+function roleDates(lines: string[]): RoleDates | null {
+  for (const line of lines) {
+    const m = line.match(DATE_RANGE);
+    if (!m) continue;
+    const month = m[1] ? MONTHS[m[1].slice(0, 3).toLowerCase()] : undefined;
+    const tail = m[4]?.trim();
+    return {
+      current: /^present$/i.test(m[3]!),
+      ...(month ? { startedAt: `${m[2]}-${month}` } : {}),
+      ...(tail && DURATION.test(tail) ? { tenureText: tail } : {}),
+    };
+  }
+  return null;
+}
+
+/** Decode the apostrophe entities the shared helper leaves alone. Locally, because other modules also use that helper. */
+function decodeApostrophes(html: string): string {
+  return html.replace(/&(?:#39|#x27|apos);/gi, "'");
+}
+
+/** Longest value any stored context field may hold; mirrors the import schema's cap. */
+const FIELD_MAX = 500;
+
+/**
+ * Cut to at most `max` code points (never splitting a surrogate pair), on a word
+ * boundary when one falls in the last 40% of the allowance, with "…" appended
+ * only when something was cut. Text is never altered otherwise.
+ */
+function truncateText(text: string, max: number): string {
+  const chars = Array.from(text);
+  if (chars.length <= max) return text;
+  const head = chars.slice(0, max + 1);
+  const space = head.lastIndexOf(' ');
+  const cut = space >= Math.floor(max * 0.6) ? head.slice(0, space) : head.slice(0, max);
+  return `${cut.join('').trimEnd()}…`;
+}
+
+function fieldText(text: string): string {
+  // The import schema counts UTF-16 units, so astral characters need a smaller code point budget.
+  let max = FIELD_MAX - 1;
+  let out = truncateText(text, max);
+  while (out.length > FIELD_MAX) { max -= 10; out = truncateText(text, max); }
+  return out;
+}
+
+/**
+ * Current role from the Experience section. A role is current only when its
+ * date range ends in "Present"; anything unrecognised yields null, never a guess.
+ */
+export function parseEmployment(html: string, observedAt: string): EmploymentContext | null {
+  const section = sectionHtml(decodeApostrophes(html), /^experience$/i);
+  if (!section) return null;
+  for (const entry of topLevelItems(section)) {
+    const inner = entry.replace(/^<li\b[^>]*>/i, '').replace(/<\/li>\s*$/i, '');
+    const headerEnd = inner.search(/<ul\b/i);
+    const headerLines = stripTagsToLines(headerEnd === -1 ? inner : inner.slice(0, headerEnd));
+    // A company group nests role items that carry their own date range. A single
+    // role's bulleted description nests items too, but none of them has dates.
+    const roles = topLevelItems(inner)
+      .map((role) => stripTagsToLines(role.replace(/<ul\b[\s\S]*$/i, '')))
+      .filter((lines) => roleDates(lines) !== null);
+    if (roles.length > 0) {
+      const company = headerLines[0];
+      for (const lines of roles) {
+        const dates = roleDates(lines);
+        if (dates?.current && lines[0] && !DATE_RANGE.test(lines[0])) {
+          return build(lines[0], company, dates, observedAt);
+        }
+      }
+    } else {
+      const dates = roleDates(headerLines);
+      if (dates?.current && headerLines[0] && !DATE_RANGE.test(headerLines[0])) {
+        const company = headerLines[1] && !DATE_RANGE.test(headerLines[1]) ? headerLines[1].split(/\s*[·•]\s*/)[0] : undefined;
+        return build(headerLines[0], company, dates, observedAt);
+      }
+    }
+  }
+  return null;
+}
+
+function build(title: string, company: string | undefined, dates: RoleDates, observedAt: string): EmploymentContext {
+  return {
+    currentTitle: fieldText(title),
+    ...(company ? { currentCompany: fieldText(company) } : {}),
+    ...(dates.startedAt ? { startedAt: dates.startedAt } : {}),
+    ...(dates.tenureText ? { tenureText: fieldText(dates.tenureText) } : {}),
+    observedAt,
+  };
+}
+
+const POST_CARD = /<div\b[^>]*class="[^"]*\bfeed-shared-update-v2\b(?!_)[^"]*"[^>]*>/gi;
+const POST_HREF = /href="((?:https?:\/\/(?:www\.)?linkedin\.com)?\/feed\/update\/urn:li:[A-Za-z]+:\d+)\/?(?:[?#][^"]*)?"/i;
+const NESTED_UPDATE = /<div\b[^>]*class="[^"]*\b(?:update-components-mini-update-v2|feed-shared-reshared)\b[^"]*"[^>]*>/i;
+const POST_TEXT = /<div\b[^>]*class="[^"]*\bupdate-components-text\b[^"]*"[^>]*>/i;
+const POST_MAX = 280;
+
+/** Absolute dates only: `YYYY-MM-DD` stays date-only, a full timestamp becomes ISO. Anything looser is rejected. */
+function absoluteDate(value: string | undefined): string | undefined {
+  if (!value) return undefined;
+  const v = value.trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(v)) {
+    const d = new Date(`${v}T00:00:00.000Z`);
+    return !Number.isNaN(d.getTime()) && d.toISOString().startsWith(v) ? v : undefined;
+  }
+  if (/^\d{4}-\d{2}-\d{2}T/.test(v)) {
+    const d = new Date(v);
+    return Number.isNaN(d.getTime()) ? undefined : d.toISOString();
+  }
+  return undefined;
+}
+
+/** Remove balanced nested update blocks (the reshared original) from a card. */
+function withoutNestedUpdates(html: string): string {
+  let out = html;
+  for (let m = NESTED_UPDATE.exec(out); m !== null; m = NESTED_UPDATE.exec(out)) {
+    const inner = divInnerHtml(out, m);
+    out = out.slice(0, m.index) + out.slice(m.index + m[0].length + inner.length).replace(/^<\/div>/i, '');
+  }
+  return out;
+}
+
+/** The person's own recent posts, as listed (newest first). Reposts without own text are skipped. */
+export function parseRecentPosts(html: string, observedAt: string, limit: number): RecentPostContext[] {
+  if (limit <= 0) return [];
+  html = decodeApostrophes(html);
+  const starts = [...html.matchAll(POST_CARD)].map((m) => m.index!);
+  const posts: RecentPostContext[] = [];
+  for (let i = 0; i < starts.length && posts.length < limit; i += 1) {
+    const card = html.slice(starts[i], starts[i + 1] ?? html.length);
+    const href = card.match(POST_HREF)?.[1];
+    if (!href) continue;
+    const own = withoutNestedUpdates(card);
+    const textOpening = POST_TEXT.exec(own);
+    if (!textOpening) continue;
+    const text = truncateText(stripTagsToLines(divInnerHtml(own, textOpening)).join(' ').replace(/\s+/g, ' ').trim(), POST_MAX);
+    if (!text) continue;
+    // Read from the person's own markup only: a reshared original's date is not theirs.
+    const postedAt = absoluteDate(own.match(/<time\b[^>]*\bdatetime="([^"]+)"/i)?.[1]);
+    const postUrl = href.startsWith('/') ? `https://www.linkedin.com${href}/` : `${href.replace(/^http:/, 'https:')}/`;
+    if (postUrl.length > 2_000) continue;
+    posts.push({ postUrl, ...(postedAt ? { postedAt } : {}), text, observedAt });
+  }
+  return posts;
 }

@@ -165,6 +165,21 @@ export interface VariantsPayload {
   variants: VariantPayload[];
 }
 
+export interface NotificationRow {
+  id: string;
+  message: string;
+  createdAt: string;
+  taskRunId?: string;
+  readAt?: string;
+  dismissedAt?: string;
+}
+
+/** Unread notifications plus the most recent 20 (read or dismissed included), newest first. */
+export interface NotificationsPayload {
+  notifications: NotificationRow[];
+  counts: { unread: number; total: number };
+}
+
 export interface SettingsPayload {
   settings: Settings;
   pacing: { rows: PacingRow[] };

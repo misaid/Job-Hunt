@@ -3,8 +3,10 @@ import { AppError } from '../errors.js';
 import { APPROVAL_TTL_MS } from '../config.js';
 import { countsTowardPacing } from '../domain/pacing.js';
 import { applySettingsPatch } from '../domain/settings.js';
-import type { StateFile, StateDoc } from './state.js';
+import type { StateStore, StateDoc } from './state.js';
+import * as tasks from './tasks.js';
 import type {
+  DraftContextSnapshot, Notification, ScheduledTask, TaskRun,
   ThreadMessage,
   ReplySentiment,
   Approval,
@@ -32,6 +34,7 @@ import type {
   VariantStage,
   RawJob,
   WorkplaceType,
+  EmploymentContext, RecentPostContext,
 } from '../types.js';
 
 export interface CreateCampaignInput {
@@ -54,7 +57,7 @@ export interface UpdateCampaignPatch {
 }
 
 export interface StoreDeps {
-  stateFile: StateFile;
+  stateFile: StateStore;
   now: () => Date;
 }
 
@@ -128,7 +131,7 @@ export function pruneApprovals(doc: StateDoc, now: Date): void {
 }
 
 export class Store {
-  private readonly stateFile: StateFile;
+  private readonly stateFile: StateStore;
   private readonly clock: () => Date;
 
   constructor(deps: StoreDeps) {
@@ -165,9 +168,60 @@ export class Store {
       doc.approvals = next.approvals;
       doc.variants = next.variants;
       doc.media = next.media;
+      doc.scheduledTasks = next.scheduledTasks;
+      doc.taskRuns = next.taskRuns;
+      doc.notifications = next.notifications;
+      doc.draftContexts = next.draftContexts;
       doc.settings = next.settings;
       return doc;
     });
+  }
+
+  // Scheduled tasks, runs, notifications and draft context (logic in tasks.ts).
+  createTask(input: tasks.CreateTaskInput): ScheduledTask {
+    return this.update((doc) => tasks.createTask(doc, input, this.clock()));
+  }
+
+  listTasks(): ScheduledTask[] {
+    return this.stateFile.doc().scheduledTasks;
+  }
+
+  updateTask(id: string, patch: tasks.UpdateTaskPatch): ScheduledTask {
+    return this.update((doc) => tasks.updateTask(doc, id, patch, this.clock()));
+  }
+
+  /** Disable a task. Its runs and notifications stay as history. */
+  cancelTask(id: string): ScheduledTask {
+    return this.update((doc) => tasks.updateTask(doc, id, { enabled: false }, this.clock()));
+  }
+
+  startRun(input: tasks.StartRunInput): TaskRun {
+    return this.update((doc) => tasks.startRun(doc, input, this.clock()));
+  }
+
+  finishRun(id: string, input: tasks.FinishRunInput): TaskRun {
+    return this.update((doc) => tasks.finishRun(doc, id, input, this.clock()));
+  }
+
+  resumeRun(id: string): TaskRun {
+    return this.update((doc) => tasks.resumeRun(doc, id, this.clock()));
+  }
+
+  addNotification(input: tasks.AddNotificationInput): Notification {
+    return this.update((doc) => tasks.addNotification(doc, input, this.clock()));
+  }
+
+  listNotifications(opts: { unreadOnly?: boolean } = {}): Notification[] {
+    const all = this.stateFile.doc().notifications;
+    return opts.unreadOnly ? all.filter((n) => !n.readAt && !n.dismissedAt) : all;
+  }
+
+  markNotification(id: string, as: 'read' | 'dismissed'): Notification {
+    return this.update((doc) => tasks.markNotification(doc, id, as, this.clock()));
+  }
+
+  saveContextSnapshot(input: tasks.SaveContextSnapshotInput): DraftContextSnapshot {
+    return this.update((doc) => tasks.saveContextSnapshot(doc, input, this.clock()));
   }
 
   createApproval(input: CreateApprovalInput): Approval {
@@ -400,6 +454,14 @@ export class Store {
     });
   }
 
+  /** Stamp lastVerifiedAt on people whose relationship was just checked on LinkedIn, so batched checks rotate. */
+  markPeopleVerified(personIds: string[], at: Date): void {
+    if (personIds.length === 0) return;
+    this.update(() => {
+      for (const id of personIds) this.getPerson(id).lastVerifiedAt = at.toISOString();
+    });
+  }
+
   /** Keep the conversation that was just read for this one person, replacing any earlier snapshot. Writes no interaction. */
   saveThread(personId: string, messages: ThreadMessage[]): Person {
     return this.update(() => {
@@ -425,6 +487,36 @@ export class Store {
     return this.update(() => {
       const person = this.getPerson(personId);
       person.notes = note;
+      return person;
+    });
+  }
+
+  /**
+   * Store collected context. An empty read (no employment, no posts) changes nothing, so a failed or
+   * unrecognised page never erases good data. Employment is replaced when present; posts only when non-empty.
+   */
+  /** Record that a context refresh tried LinkedIn for this person, whatever the outcome. */
+  markContextAttempt(personId: string, at: Date): Person {
+    return this.update(() => {
+      const person = this.getPerson(personId);
+      person.contextAttemptedAt = at.toISOString();
+      return person;
+    });
+  }
+
+  setPersonContext(personId: string, ctx: { employment: EmploymentContext | null; posts: RecentPostContext[] }): Person {
+    return this.update(() => {
+      const person = this.getPerson(personId);
+      if (ctx.employment === null && ctx.posts.length === 0) return person;
+      if (ctx.employment !== null) person.employment = { ...ctx.employment };
+      if (ctx.posts.length > 0) {
+        const posts = ctx.posts.map((p) => ({ ...p }));
+        if (posts.every((p) => p.postedAt !== undefined && !Number.isNaN(Date.parse(p.postedAt)))) {
+          posts.sort((a, b) => Date.parse(b.postedAt as string) - Date.parse(a.postedAt as string));
+        }
+        person.recentPosts = posts.slice(0, 5);
+      }
+      person.contextRefreshedAt = this.clock().toISOString();
       return person;
     });
   }

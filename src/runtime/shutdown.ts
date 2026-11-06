@@ -14,11 +14,13 @@ export interface ShutdownSteps {
  * Idempotent: signals, stdin end, transport close and "Hand over" can all fire; only the first one
  * acts, and every later call returns the same promise, so a second signal never skips the drain.
  * Order: refuse new work, drain, stop the dashboard, close the browser, release the lock, exit.
+ * Listeners must call it as `() => shutdown()`: an event argument would be taken as the exit code.
  */
-export function createShutdown(steps: ShutdownSteps): () => Promise<void> {
+export function createShutdown(steps: ShutdownSteps): (exitCode?: number) => Promise<void> {
   let running: Promise<void> | null = null;
   const log = steps.log ?? ((m: string) => console.error(m));
-  return () => {
+  // `exitCode` is the first caller's: a startup failure exits 1, every other shutdown 0.
+  return (exitCode = 0) => {
     running ??= (async () => {
       try {
         steps.beginDrain?.();
@@ -39,7 +41,7 @@ export function createShutdown(steps: ShutdownSteps): () => Promise<void> {
       try {
         steps.releaseLock();
       } finally {
-        steps.exit(0);
+        steps.exit(exitCode);
       }
     })();
     return running;

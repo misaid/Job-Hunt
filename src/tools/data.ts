@@ -29,12 +29,13 @@ export async function importData(deps: Deps, input: { data: unknown; mode: 'repl
     ? (bundle as { state: unknown }).state
     : bundle;
   assertImportShape(raw);
-  const { state: next, dropped } = sanitizeImport(migrateState(raw), deps.now());
+  const { state: next, dropped, normalized } = sanitizeImport(migrateState(raw), deps.now());
   deps.store.replaceAll(next);
   return {
     imported: true,
     version: next.version,
     dropped,
+    normalized,
     counts: {
       campaigns: next.campaigns.length,
       jobs: next.jobs.length,
@@ -47,7 +48,7 @@ export async function importData(deps: Deps, input: { data: unknown; mode: 'repl
 }
 
 export function registerDataTools(server: McpServer, deps: Deps): void {
-  registerTool(server, deps, 'export_data', 'Export the full local state as JSON (campaigns, jobs, people, targets, interactions, approvals).', z.object({}), exportData);
+  registerTool(server, deps, 'export_data', 'Export the full local state as JSON (campaigns, jobs, people, targets, interactions, approvals, scheduled tasks, runs, notifications).', z.object({}), exportData);
   registerTool(server, deps, 'import_data', 'Replace local state from export_data output after validating and migrating it. A backup is written first.', z.object({
     data: z.unknown(),
     mode: z.literal('replace'),

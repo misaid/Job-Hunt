@@ -6,7 +6,7 @@ import { StateFile } from '../../src/store/state.js';
 import { Store } from '../../src/store/repository.js';
 import type { Deps } from '../../src/deps.js';
 import type { RawPerson, RawProfile } from '../../src/types.js';
-import { checkAcceptedConnections, getOutreachContext, searchPeople, setPersonNote } from '../../src/tools/discovery.js';
+import { checkAcceptedConnections, getOutreachContext, listConnections, searchPeople, setPersonNote } from '../../src/tools/discovery.js';
 
 let dir: string;
 let deps: Deps;
@@ -46,6 +46,25 @@ beforeEach(() => {
   };
 });
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+describe('listConnections lastContactAt', () => {
+  it('ignores scheduler draft-skipped markers', async () => {
+    connections = [raw('dana', 'Staff Engineer at Acme', 1)];
+    const person = deps.store.upsertPerson(connections[0]!);
+    deps.store.appendInteraction({ type: 'message_sent', personId: person.id, text: 'hi', at: new Date('2026-10-01T10:00:00Z') });
+    deps.store.appendInteraction({ type: 'note', personId: person.id, text: 'scheduler: draft skipped (DRAFT_FAILED)', at: new Date('2026-10-18T10:00:00Z') });
+    const rows = await listConnections(deps, { company: 'Acme' });
+    expect(rows[0]?.lastContactAt).toBe('2026-10-01T10:00:00.000Z');
+  });
+
+  it('a person whose only interaction is a skip marker has no lastContactAt', async () => {
+    connections = [raw('sam', 'Recruiter', 1)];
+    const person = deps.store.upsertPerson(connections[0]!);
+    deps.store.appendInteraction({ type: 'note', personId: person.id, text: 'scheduler: draft skipped (INVALID_INPUT)' });
+    const rows = await listConnections(deps, { company: 'Acme' });
+    expect(rows[0]?.lastContactAt).toBeUndefined();
+  });
+});
 
 describe('searchPeople', () => {
   it('persists people, ranks them, and creates targets when a campaign is given', async () => {
