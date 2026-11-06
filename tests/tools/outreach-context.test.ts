@@ -7,7 +7,7 @@ import { Store } from '../../src/store/repository.js';
 import type { Deps } from '../../src/deps.js';
 import { AppError } from '../../src/errors.js';
 import { getOutreachContext } from '../../src/tools/discovery.js';
-import { prepareConnectionRequest, prepareConnectionRequests, prepareFollowUp, prepareMessage } from '../../src/tools/actions.js';
+import { listApprovals, prepareConnectionRequest, prepareConnectionRequests, prepareFollowUp, prepareMessage } from '../../src/tools/actions.js';
 import { draftOutreachPrompt } from '../../src/mcp/extras.js';
 import { personalizationSchema } from '../../src/domain/draft-context.js';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -183,6 +183,37 @@ describe('draft prompt', () => {
     browserThrows = new AppError('MCP_STANDBY', 'standby', 'wait');
     const text = (await draftOutreachPrompt(deps, { personId: p.id, stage: 'first_message' })).messages[0]!.content.text;
     expect(text).toContain('not_collected');
+  });
+});
+
+describe('list_approvals exposes the draft context snapshot', () => {
+  it('an approval prepared with context returns its facts with observedAt', async () => {
+    const p = seed();
+    deps.store.setPersonContext(p.id, { employment: emp(), posts: [post(1, 'Shipped the new cache layer')] });
+    const prepared = await prepareMessage(deps, { personId: p.id, text: 'Hi Dana, loved the cache layer post.' });
+    const { approvals } = await listApprovals(deps, {});
+    const row = approvals.find((a) => a.id === prepared.approvalId)!;
+    expect(row.context).not.toBeNull();
+    expect(row.context!.createdAt).toBe(NOW.toISOString());
+    expect(row.context!.facts.find((f) => f.label === 'title')).toMatchObject({ value: 'Staff Engineer', observedAt: NOW.toISOString() });
+    expect(row.context!.facts.find((f) => f.source === 'post')).toMatchObject({ value: 'Shipped the new cache layer', observedAt: NOW.toISOString() });
+  });
+
+  it('an approval prepared without context returns the unavailable fact', async () => {
+    const p = seed();
+    const prepared = await prepareMessage(deps, { personId: p.id, text: 'Hi Dana, quick hello.' });
+    const row = (await listApprovals(deps, {})).approvals.find((a) => a.id === prepared.approvalId)!;
+    expect(row.context!.facts.find((f) => f.label === 'title')?.value).toBe('unavailable: not_collected');
+  });
+
+  it('an approval with no snapshot returns context: null', async () => {
+    const p = seed();
+    const prepared = await prepareMessage(deps, { personId: p.id, text: 'Hi Dana, quick hello.' });
+    const doc = deps.store.raw();
+    doc.draftContexts = [];
+    deps.store.replaceAll(doc);
+    const row = (await listApprovals(deps, {})).approvals.find((a) => a.id === prepared.approvalId)!;
+    expect(row.context).toBeNull();
   });
 });
 

@@ -9,7 +9,7 @@ import { consumeApproval, prepareApproval, releaseMessageClaim } from '../domain
 import { followUpStatus } from '../domain/followup.js';
 import { actionLogPath, appendActionLogSafe } from './log.js';
 import { personalizationSchema, recordDraftSnapshot, type Personalization } from '../domain/draft-context.js';
-import type { Approval, Person, TargetStatus } from '../types.js';
+import type { Approval, ContextFact, Person, TargetStatus } from '../types.js';
 
 /**
  * Some failures prove nothing was sent: the session is verified (and the profile
@@ -383,10 +383,22 @@ function approvalStatus(approval: Approval, nowIso: string): ApprovalStatus {
   return approval.expiresAt <= nowIso ? 'expired' : 'pending';
 }
 
+/** The newest context snapshot recorded for each approval: what the drafter could see when it was prepared. */
+function snapshotsByApproval(deps: Deps): Map<string, { facts: ContextFact[]; createdAt: string }> {
+  const out = new Map<string, { facts: ContextFact[]; createdAt: string }>();
+  for (const snap of deps.store.raw().draftContexts) {
+    if (snap.draftApprovalId === undefined) continue;
+    const prev = out.get(snap.draftApprovalId);
+    if (prev === undefined || snap.createdAt >= prev.createdAt) out.set(snap.draftApprovalId, { facts: snap.facts, createdAt: snap.createdAt });
+  }
+  return out;
+}
+
 export async function listApprovals(deps: Deps, input: { status?: ApprovalStatus }) {
   const nowIso = deps.now().toISOString();
+  const contexts = snapshotsByApproval(deps);
   const approvals = deps.store.listApprovals()
-    .map((approval) => ({ ...approval, status: approvalStatus(approval, nowIso) }))
+    .map((approval) => ({ ...approval, status: approvalStatus(approval, nowIso), context: contexts.get(approval.id) ?? null }))
     .filter((approval) => input.status === undefined || approval.status === input.status);
   return { approvals };
 }
@@ -480,7 +492,7 @@ export function registerActionTools(server: McpServer, deps: Deps): void {
   registerTool(server, deps, 'send_message', 'Send the prepared message. Requires its approval id.', z.object({
     approvalId: z.string(),
   }), sendMessage);
-  registerTool(server, deps, 'list_approvals', 'List prepared approvals by status (pending, expired, used, canceled).', z.object({
+  registerTool(server, deps, 'list_approvals', 'List prepared approvals by status (pending, expired, used, canceled). Each carries `context`: the facts the drafter could see when it was prepared (with observedAt), or null when none was recorded.', z.object({
     status: z.enum(['pending', 'expired', 'used', 'canceled']).optional(),
   }), listApprovals);
   registerTool(server, deps, 'cancel_approval', 'Cancel a pending approval. A canceled approval can never be sent.', z.object({
