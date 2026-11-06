@@ -1,4 +1,4 @@
-import type { Degree, InviteOutcome, MessageOutcome, MediaKind, MediaSource, RawJob, RawPerson, RawProfile, Relationship, SessionInfo, ThreadMessage } from '../types.js';
+import type { Degree, EmploymentContext, RecentPostContext, InviteOutcome, MessageOutcome, MediaKind, MediaSource, RawJob, RawPerson, RawProfile, Relationship, SessionInfo, ThreadMessage } from '../types.js';
 import type { Locator } from 'playwright';
 import type { MediaSink } from '../media/sink.js';
 import { mediaImagesSelector, personCardSelector, pickMediaImageIndex } from '../media/locate.js';
@@ -7,7 +7,7 @@ import { ensureSession, type SessionHandle } from './session.js';
 import { LINKEDIN, SELECTORS } from './linkedin.js';
 import { captureArtifacts, withArtifacts } from './artifacts.js';
 import { withRetry } from './retry.js';
-import { looksLikeNoResultsPage, looksLikeSearchPage, parseJobDetailHtml, parseJobsHtml, parseProfileHtml, parseSearchHtml, parseThreadHtml, parseInboxListHtml, type InboxRow } from './parsers.js';
+import { looksLikeNoResultsPage, looksLikeSearchPage, parseJobDetailHtml, parseJobsHtml, parseEmployment, parseProfileHtml, parseRecentPosts, parseSearchHtml, parseThreadHtml, parseInboxListHtml, type InboxRow } from './parsers.js';
 import { selectRecentJobs } from '../domain/jobs.js';
 import { isCompanyPageUrl, parseCompanyIdFromHtml, parseSoleCompanySlugFromSearchHtml } from '../domain/company.js';
 import { AppError } from '../errors.js';
@@ -70,6 +70,12 @@ export interface Browser {
   /** Read a job posting's description text. */
   getJobDescription(url: string): Promise<{ description: string }>;
   isReady(): Promise<{ ready: boolean; info?: SessionInfo }>;
+  /**
+   * Read-only context for one person: the current role from the profile page, then their recent posts from
+   * the recent-activity page. Exactly two navigations. A failing activity page yields no posts; a failing
+   * profile page throws.
+   */
+  getProfileContext(slug: string, opts: { postLimit: number }): Promise<{ employment: EmploymentContext | null; posts: RecentPostContext[] }>;
 }
 
 /** Case-, accent-, and punctuation-insensitive form used to compare names. */
@@ -256,6 +262,21 @@ export class PlaywrightBrowser implements Browser {
     const html = await this.navigate(LINKEDIN.profile(slug), 'profile');
     await this.captureScopedMedia('person', personMediaKey(slug), 'profile', 'main');
     return parseProfileHtml(html, slug);
+  }
+
+  async getProfileContext(slug: string, opts: { postLimit: number }): Promise<{ employment: EmploymentContext | null; posts: RecentPostContext[] }> {
+    const limit = Math.min(5, Math.max(0, Math.floor(Number.isFinite(opts.postLimit) ? opts.postLimit : 0)));
+    const observedAt = this.now().toISOString();
+    const profileHtml = await this.navigate(LINKEDIN.profile(slug), 'profile-context');
+    const employment = parseEmployment(profileHtml, observedAt);
+    let posts: RecentPostContext[] = [];
+    try {
+      const activityHtml = await this.navigate(LINKEDIN.profileActivity(slug), 'profile-activity');
+      posts = parseRecentPosts(activityHtml, observedAt, limit).slice(0, limit);
+    } catch {
+      posts = [];
+    }
+    return { employment, posts };
   }
 
   async checkRelationship(slugs: string[]): Promise<Array<{ slug: string; relationship: Relationship; degree: Degree }>> {

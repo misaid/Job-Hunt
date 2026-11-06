@@ -69,6 +69,8 @@ export interface Person {
   lastVerifiedAt?: string;
   /** Set when a refresh found a different current company. */
   companyChangedAt?: string;
+  /** When employment and posts were last stored by a context refresh. */
+  contextRefreshedAt?: string;
   employment?: EmploymentContext;
   recentPosts?: RecentPostContext[];
 }
