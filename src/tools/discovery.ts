@@ -10,6 +10,7 @@ import { matchInboxReplies } from '../domain/inbox.js';
 import { todayRungs } from '../domain/analytics.js';
 import { buildPersonContext } from '../domain/draft-context.js';
 import { refreshPersonContext } from '../domain/context.js';
+import { isSchedulerSkipNote } from '../shared/markers.js';
 import type { Campaign, Person, RawPerson } from '../types.js';
 
 const unique = <T>(items: T[]): T[] => [...new Set(items)];
@@ -91,7 +92,11 @@ export async function listConnections(deps: Deps, input: { company: string; camp
   const people = await deps.browser.searchPeople({ companyId, firstDegreeOnly: true });
   return people.map((person) => {
     const stored = deps.store.upsertPerson(person);
-    return { person: stored, lastContactAt: deps.store.lastInteractionFor(stored.id)?.at };
+    // The scheduler's draft-skipped marker is bookkeeping, not contact.
+    const last = deps.store.listInteractions({ personId: stored.id })
+      .filter((i) => !isSchedulerSkipNote(i))
+      .reduce<string | undefined>((latest, i) => (latest === undefined || i.at >= latest ? i.at : latest), undefined);
+    return { person: stored, lastContactAt: last };
   });
 }
 

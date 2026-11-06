@@ -7,6 +7,7 @@ import { checkAcceptedConnections, checkInbox, checkReplies } from '../tools/dis
 import { prepareFollowUp, prepareMessage } from '../tools/actions.js';
 import type { Interaction, RoutineName, VariantStage } from '../types.js';
 import type { Routine } from './runner.js';
+import { isSchedulerSkipNote, SCHEDULER_SKIP_MARKER } from '../shared/markers.js';
 
 /** Produces draft text for one person at one stage. Injected so the routines never depend on a model client. */
 export type DraftFn = (personId: string, stage: VariantStage) => Promise<string>;
@@ -133,14 +134,14 @@ const dailyBriefing: Routine = async ({ deps, now }) => {
   return { summary: message, notify: message };
 };
 
-const SKIP_MARKER = 'scheduler: draft skipped';
+const SKIP_MARKER = SCHEDULER_SKIP_MARKER;
 
 /** People a scheduled draft failed for within the last 24 hours; they are not retried until the marker ages out. */
 function recentlySkipped(deps: Deps, now: Date): Set<string> {
   const since = new Date(now.getTime() - DAY_MS).toISOString();
   const ids = new Set<string>();
   for (const i of deps.store.raw().interactions) {
-    if (i.type === 'note' && i.personId !== undefined && i.at >= since && i.text?.startsWith(SKIP_MARKER)) ids.add(i.personId);
+    if (i.personId !== undefined && i.at >= since && isSchedulerSkipNote(i)) ids.add(i.personId);
   }
   return ids;
 }

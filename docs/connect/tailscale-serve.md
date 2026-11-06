@@ -57,7 +57,7 @@ npm run clients -- revoke codex    # that client is refused until you rotate it
 
 To read an existing token, open `clients.json` yourself (it is only readable by your user). Treat the
 tokens like passwords: do not paste them into chats, commit them, or put them in URLs (a `?token=`
-query is rejected). Every request is appended to `audit.log` in the data directory with the client
+query is rejected). Every authenticated request is appended to `audit.log` in the data directory with the client
 name, method and tool, never the token.
 
 ## Verify it works

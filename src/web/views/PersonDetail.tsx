@@ -11,6 +11,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { SCORE_PARTS } from '@/components/charts/chart-kit';
 import { formatAge, formatCount } from '@/lib/format';
 import { cn } from '@/lib/utils';
+import { isSchedulerSkipNote } from '../../shared/markers';
 import type { PersonDetailPayload, PersonInteractionRow } from '../../shared/api-contract';
 import type { InteractionType } from '../../types';
 
@@ -107,7 +108,8 @@ function buildChain(interactions: PersonInteractionRow[]): ChainStep[] {
       steps.push({ key: row.id, kind: 'draft_cleared', at: row.at, event: row, campaignId: row.campaignId });
     } else if (row.type === 'followup_cleared') {
       steps.push({ key: row.id, kind: 'followup_cleared', at: row.at, event: row, campaignId: row.campaignId });
-    } else if (row.type === 'note') {
+    } else if (row.type === 'note' && !isSchedulerSkipNote(row)) {
+      // The scheduler's draft-skipped marker is bookkeeping, not part of the person's story.
       steps.push({ key: row.id, kind: 'note', at: row.at, event: row, campaignId: row.campaignId });
     }
   }
