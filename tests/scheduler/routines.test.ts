@@ -265,6 +265,23 @@ describe('draft_generation', () => {
     expect(again.notify).toBe('1 draft is ready for your review');
   });
 
+  it('draft_generation drafts a first message for someone whose only unsent draft is an old invite note', async () => {
+    const dana = addConnected('dana');
+    deps.store.appendInteraction({ type: 'invite_prepared', personId: dana.id, campaignId, text: 'note', at: new Date(clock.getTime() - 5 * DAY) });
+    deps.store.appendInteraction({ type: 'accept_detected', personId: dana.id, campaignId });
+    const draft = vi.fn<DraftFn>(async () => GOOD_TEXT);
+    await runTask('draft_generation', draft);
+    expect(draft).toHaveBeenCalledTimes(1);
+  });
+
+  it('draft_generation skips someone with an unsent prepared message', async () => {
+    const dana = addConnected('dana');
+    deps.store.appendInteraction({ type: 'message_prepared', personId: dana.id, campaignId, text: GOOD_TEXT, at: new Date(clock.getTime() - 1 * DAY) });
+    const draft = vi.fn<DraftFn>(async () => GOOD_TEXT);
+    await runTask('draft_generation', draft);
+    expect(draft).not.toHaveBeenCalled();
+  });
+
   it('draft_generation counts only newly created drafts in its notification', async () => {
     const old = addConnected('old');
     addConnected('fresh');

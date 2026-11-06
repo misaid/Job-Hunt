@@ -32,7 +32,7 @@ function acceptedEntries(deps: Deps, now: Date) {
 }
 
 /**
- * Person ids that already have a current draft (prepared, never sent, never cleared), by the same rule
+ * Person ids that already have a current message draft (prepared, never sent, never cleared), by the same rule
  * the dashboard uses. Approval expiry does not count: an expired draft still waits on the owner, and
  * re-drafting it every run would pile up drafts for the same people.
  */
@@ -44,7 +44,7 @@ function peopleWithCurrentDraft(deps: Deps): Set<string> {
     if (list) list.push(i); else byPerson.set(i.personId, [i]);
   }
   const ids = new Set<string>();
-  for (const [personId, history] of byPerson) if (unsentPreparedDraft(history)) ids.add(personId);
+  for (const [personId, history] of byPerson) if (unsentPreparedDraft(history, 'message')) ids.add(personId);
   return ids;
 }
 
