@@ -29,7 +29,10 @@ export const DEFAULT_LOGIN_TIMEOUT_MS = 5 * 60 * 1000;
 
 export interface Config {
   dataDir: string;
+  /** Legacy JSON state: read once by the SQLite migration, then renamed to state.json.migrated. */
   statePath: string;
+  /** The SQLite state database. */
+  dbPath: string;
   artifactsDir: string;
   profileDir: string;
   loginTimeoutMs: number;
@@ -58,6 +61,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   return {
     dataDir,
     statePath: path.join(dataDir, 'state.json'),
+    dbPath: path.join(dataDir, 'state.db'),
     artifactsDir: path.join(dataDir, 'screenshots'),
     profileDir: path.join(dataDir, 'profile'),
     loginTimeoutMs: DEFAULT_LOGIN_TIMEOUT_MS,
