@@ -5,6 +5,7 @@ import { acquireInstanceLock, readLockHolder, type LockResult } from './runtime/
 import { activate as realActivate, drainBrowser as realDrainBrowser, productionActions, stopDashboard as realStopDashboard } from './runtime/activate.js';
 import { createShutdown } from './runtime/shutdown.js';
 import { runtime } from './runtime/runtime.js';
+import { withoutDashboardToken } from './tools/runtime.js';
 import { clientsPath, loadOrCreateClientTokens } from './http/clients.js';
 import { startMcpHttpServer } from './http/server.js';
 import { startScheduler as realStartScheduler } from './scheduler/runner.js';
@@ -138,6 +139,8 @@ export async function runServe(hooks: ServeHooks = {}): Promise<void> {
     stopScheduler = (hooks.startScheduler ?? ((d: MutableDeps) => realStartScheduler(d, buildRoutines(d, claudeDraftFn(d)))))(deps);
     log(`linkedin-mcp serve: MCP endpoint ${server.url} (loopback only)`);
     log(`Expose it on your tailnet with: tailscale serve --bg --https=443 http://127.0.0.1:${server.port}`);
+    const dashboard = withoutDashboardToken(runtime.dashboardUrl());
+    if (dashboard) log(`linkedin-mcp serve: dashboard on ${dashboard} (loopback; open it with ?t=<token> from ${config.dataDir}/dashboard-token)`);
     log(`Per-client bearer tokens are in ${clientsPath(config.dataDir)} (mode 0600). Token values are never printed; read or rotate them there.`);
     if (config.serve.allowedHosts.length === 0) log('LINKEDIN_MCP_ALLOWED_HOSTS is not set: only loopback Host headers are accepted. Set it to your tailnet name before using Tailscale Serve.');
   } catch (err) {

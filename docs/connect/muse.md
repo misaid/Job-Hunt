@@ -1,7 +1,8 @@
 # Connect Muse (personal app)
 
 Muse is a client with its own token and restricted permissions. It can plan, review and draft, but it
-cannot send anything and cannot touch the browser session.
+cannot send anything, and it cannot use session, credential, export/import or send tools (read tools
+such as `check_inbox` remain). It can read settings but not change them.
 
 Configure Muse's MCP connection with:
 
@@ -29,16 +30,31 @@ that has the send tools (Claude Code, Codex).
 
 ## Example prompts
 
-- "Check for new replies each weekday morning and draft responses." Muse creates two tasks:
-  `create_scheduled_task` with `routine: "reply_review"`, `schedule: {kind: "daily", hour: 8, minute: 30,
-  weekdaysOnly: true}` and `acknowledgeSideEffects: ["marks_thread_read"]` (opening a thread can mark it read
-  on LinkedIn, so the task must acknowledge it), and one with `routine: "draft_generation"` at a later time.
+- "Check for new replies each weekday morning." Muse creates one task: `create_scheduled_task` with
+  `routine: "reply_review"`, `schedule: {kind: "daily", hour: 8, minute: 30, weekdaysOnly: true}` and
+  `acknowledgeSideEffects: ["marks_thread_read"]` (opening a thread can mark it read on LinkedIn, so the task
+  must acknowledge it). `reply_review` only flags threads: it reads at most 10 conversations, saves them, and
+  leaves a bounded review packet plus a notification such as "2 replies need your review". It does not draft
+  answers. Replies are drafted in the dashboard (Outreach, "Read & draft"), or by asking an AI client.
+- "Draft first messages and follow-ups every morning." creates a `draft_generation` task. It drafts first
+  messages for accepted connections and follow-ups that are due (at most 5 per run), skips anyone who
+  already has an unsent draft, and saves each draft as an approval for review. It never drafts replies and
+  never sends.
 - "What needs my review?" calls `list_notifications` (for example "3 drafts are ready for your review"),
-  then `list_approvals` for the drafts. `mark_notification` marks one read or dismissed.
+  then `list_approvals` for the drafts (each with the context facts the draft was based on).
+  `mark_notification` marks one read or dismissed.
 - "Stop the morning reply check." calls `list_scheduled_tasks`, then `cancel_scheduled_task`.
 
-Routines available: connection review, reply review (needs the acknowledgement above), follow-up review,
-daily briefing and draft generation.
+Nothing is scheduled by default: a routine runs only once the owner or Muse creates a task for it, and only
+one enabled task per routine is allowed.
+
+| Routine | What a run does |
+| --- | --- |
+| `connection_review` | Checks up to 10 pending invitations (least recently checked first) and notifies about new acceptances |
+| `reply_review` | Needs `marks_thread_read`. Reads up to 10 threads with new replies; flags the ones that need an answer |
+| `follow_up_review` | Lists follow-ups that are due; no browser work |
+| `daily_briefing` | Pacing, pending approvals, active tasks, and failed or delayed runs |
+| `draft_generation` | Drafts first messages and due follow-ups (at most 5) as approvals for review; never replies |
 
 ## Verify it works
 
