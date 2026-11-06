@@ -1,4 +1,6 @@
-export type StateVersion = 2;
+import type { ClientName } from './http/clients.js';
+
+export type StateVersion = 3;
 export type ReplySentiment = 'positive' | 'neutral' | 'negative';
 export type CampaignStatus = 'active' | 'paused' | 'closed';
 export type Relationship = 'none' | 'pending' | 'connected';
@@ -252,4 +254,59 @@ export interface MediaRecord {
   file: string;
   capturedAt: string;
   source: MediaSource;
+}
+
+export type RoutineName = 'connection_review' | 'reply_review' | 'follow_up_review' | 'daily_briefing' | 'draft_generation';
+export type SideEffect = 'marks_thread_read';
+
+export interface ScheduledTask {
+  id: string;
+  routine: RoutineName;
+  schedule: { kind: 'daily'; hour: number; minute: number; weekdaysOnly?: boolean };
+  enabled: boolean;
+  sideEffects: SideEffect[];
+  acknowledgedSideEffects: SideEffect[];
+  createdBy: ClientName | 'dashboard';
+  lastRunAt?: string;
+  nextRunAt: string;
+}
+
+export interface TaskRun {
+  id: string;
+  taskId: string;
+  idempotencyKey: string;
+  startedAt: string;
+  endedAt?: string;
+  status: 'running' | 'ok' | 'failed' | 'delayed';
+  summary?: string;
+  error?: string;
+  attempt: number;
+  personIds: string[];
+  draftIds: string[];
+}
+
+export interface Notification {
+  id: string;
+  message: string;
+  createdAt: string;
+  taskRunId?: string;
+  readAt?: string;
+  dismissedAt?: string;
+  delivery?: { channel: string; ok: boolean; at: string };
+}
+
+export interface ContextFact {
+  label: string;
+  value: string;
+  observedAt: string;
+  source: 'profile' | 'post' | 'person' | 'campaign';
+  usedFor?: string;
+}
+
+export interface DraftContextSnapshot {
+  id: string;
+  personId: string;
+  draftApprovalId?: string;
+  createdAt: string;
+  facts: ContextFact[];
 }

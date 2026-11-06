@@ -3,12 +3,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { AppError } from '../errors.js';
 import { defaultState, migrateState } from './migrate.js';
-import type { Approval, Campaign, CandidateProfile, Interaction, Job, MediaRecord, Person, Settings, Target, Variant } from '../types.js';
+import type {
+  Approval, Campaign, CandidateProfile, DraftContextSnapshot, Interaction, Job, MediaRecord, Notification, Person,
+  ScheduledTask, Settings, Target, TaskRun, Variant,
+} from '../types.js';
 
 export { defaultState } from './migrate.js';
 
 export interface StateDoc {
-  version: 2;
+  version: 3;
   profile: CandidateProfile | null;
   campaigns: Campaign[];
   jobs: Job[];
@@ -18,6 +21,10 @@ export interface StateDoc {
   approvals: Approval[];
   variants: Variant[];
   media: MediaRecord[];
+  scheduledTasks: ScheduledTask[];
+  taskRuns: TaskRun[];
+  notifications: Notification[];
+  draftContexts: DraftContextSnapshot[];
   settings: Settings;
 }
 

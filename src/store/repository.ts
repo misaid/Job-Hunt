@@ -4,7 +4,9 @@ import { APPROVAL_TTL_MS } from '../config.js';
 import { countsTowardPacing } from '../domain/pacing.js';
 import { applySettingsPatch } from '../domain/settings.js';
 import type { StateStore, StateDoc } from './state.js';
+import * as tasks from './tasks.js';
 import type {
+  DraftContextSnapshot, Notification, ScheduledTask, TaskRun,
   ThreadMessage,
   ReplySentiment,
   Approval,
@@ -165,9 +167,56 @@ export class Store {
       doc.approvals = next.approvals;
       doc.variants = next.variants;
       doc.media = next.media;
+      doc.scheduledTasks = next.scheduledTasks;
+      doc.taskRuns = next.taskRuns;
+      doc.notifications = next.notifications;
+      doc.draftContexts = next.draftContexts;
       doc.settings = next.settings;
       return doc;
     });
+  }
+
+  // Scheduled tasks, runs, notifications and draft context (logic in tasks.ts).
+  createTask(input: tasks.CreateTaskInput): ScheduledTask {
+    return this.update((doc) => tasks.createTask(doc, input, this.clock()));
+  }
+
+  listTasks(): ScheduledTask[] {
+    return this.stateFile.doc().scheduledTasks;
+  }
+
+  updateTask(id: string, patch: tasks.UpdateTaskPatch): ScheduledTask {
+    return this.update((doc) => tasks.updateTask(doc, id, patch, this.clock()));
+  }
+
+  /** Disable a task. Its runs and notifications stay as history. */
+  cancelTask(id: string): ScheduledTask {
+    return this.update((doc) => tasks.updateTask(doc, id, { enabled: false }, this.clock()));
+  }
+
+  startRun(input: tasks.StartRunInput): TaskRun {
+    return this.update((doc) => tasks.startRun(doc, input, this.clock()));
+  }
+
+  finishRun(id: string, input: tasks.FinishRunInput): TaskRun {
+    return this.update((doc) => tasks.finishRun(doc, id, input, this.clock()));
+  }
+
+  addNotification(input: tasks.AddNotificationInput): Notification {
+    return this.update((doc) => tasks.addNotification(doc, input, this.clock()));
+  }
+
+  listNotifications(opts: { unreadOnly?: boolean } = {}): Notification[] {
+    const all = this.stateFile.doc().notifications;
+    return opts.unreadOnly ? all.filter((n) => !n.readAt && !n.dismissedAt) : all;
+  }
+
+  markNotification(id: string, as: 'read' | 'dismissed'): Notification {
+    return this.update((doc) => tasks.markNotification(doc, id, as, this.clock()));
+  }
+
+  saveContextSnapshot(input: tasks.SaveContextSnapshotInput): DraftContextSnapshot {
+    return this.update((doc) => tasks.saveContextSnapshot(doc, input, this.clock()));
   }
 
   createApproval(input: CreateApprovalInput): Approval {
