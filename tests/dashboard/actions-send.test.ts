@@ -316,7 +316,7 @@ describe('POST /api/approval/:id/send', () => {
   let server: DashboardServer;
   const start = async () => {
     server = await startDashboardServer({
-      config: { ...loadConfig({}), dataDir: dir, statePath: path.join(dir, 'state.json') },
+      config: { ...loadConfig({}), dataDir: dir, statePath: path.join(dir, 'state.json'), dbPath: path.join(dir, 'state.db') },
       token: TOKEN, port: 0, now: () => clock, actions: make(),
     });
   };

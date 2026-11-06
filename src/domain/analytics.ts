@@ -426,6 +426,8 @@ const RUNG_LABELS: Array<{ rung: RungKey; label: string }> = [
 
 const SENT_TYPES: Interaction['type'][] = ['invite_sent', 'message_sent'];
 const PREPARED_TYPES: Interaction['type'][] = ['invite_prepared', 'message_prepared'];
+const MESSAGE_PREPARED_TYPES: Interaction['type'][] = ['message_prepared'];
+const MESSAGE_SENT_TYPES: Interaction['type'][] = ['message_sent'];
 const HIGH_SCORE_MIN_TARGETS = 5;
 const HIGH_SCORE_FALLBACK = 20;
 /** A percentile alone lets a weak campaign call score 8 "high"; this is the floor. */
@@ -438,6 +440,26 @@ function latest(interactions: Interaction[], types: Interaction['type'][]): Inte
     if (found === undefined || interaction.at >= found.at) found = interaction;
   }
   return found;
+}
+
+/**
+ * The person's current draft: the newest prepared invite or message that no successful send and no
+ * `draft_cleared` has followed. A failed send is not a send, so the draft is still waiting. This is
+ * the one rule for "an unsent, uncleared prepared draft"; it does not look at approval expiry, which
+ * only decides whether the cockpit still lists it as live work. `history` is one person's interactions.
+ * `kind: 'message'` looks only at prepared messages and message sends: an unsent invite note is not a
+ * drafted first message, so it must not stop one being drafted.
+ */
+export function unsentPreparedDraft(history: Interaction[], kind: 'any' | 'message' = 'any'): Interaction | undefined {
+  const preparedTypes = kind === 'message' ? MESSAGE_PREPARED_TYPES : PREPARED_TYPES;
+  const sentTypes = kind === 'message' ? MESSAGE_SENT_TYPES : SENT_TYPES;
+  const prepared = latest(history, preparedTypes);
+  if (!prepared) return undefined;
+  if (history.some((interaction) =>
+    sentTypes.includes(interaction.type) && interaction.outcome === 'ok' && interaction.at >= prepared.at)) return undefined;
+  const cleared = latest(history, ['draft_cleared']);
+  if (cleared && cleared.at >= prepared.at) return undefined;
+  return prepared;
 }
 
 /**
@@ -555,16 +577,11 @@ export function todayRungs(state: AnalyticsInput, now: Date): RungsPayload {
   for (const person of state.people) {
     if (hiddenPeople.has(person.id)) continue;
     const history = byPerson.get(person.id) ?? [];
-    const prepared = latest(history, PREPARED_TYPES);
+    // A failed send is not a send, and a draft you dismissed is not still waiting on you. The clear
+    // marker is an interaction rather than an approval field, because an expired approval may not
+    // exist any more while the prepared event still does.
+    const prepared = unsentPreparedDraft(history);
     if (!prepared) continue;
-    // A failed send is not a send: the draft is still waiting.
-    if (history.some((interaction) =>
-      SENT_TYPES.includes(interaction.type) && interaction.outcome === 'ok' && interaction.at >= prepared.at)) continue;
-    // A draft you dismissed is not still waiting on you. The marker is an
-    // interaction rather than an approval field, because an expired approval
-    // may not exist any more while the prepared event still does.
-    const cleared = latest(history, ['draft_cleared']);
-    if (cleared && cleared.at >= prepared.at) continue;
     const approval = state.approvals
       .filter((candidate) => candidate.payload.personId === person.id && candidate.createdAt >= prepared.at)
       .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))[0];

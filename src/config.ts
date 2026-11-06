@@ -29,10 +29,28 @@ export const DEFAULT_LOGIN_TIMEOUT_MS = 5 * 60 * 1000;
 
 export interface Config {
   dataDir: string;
+  /** Legacy JSON state: read once by the SQLite migration, then renamed to state.json.migrated. */
   statePath: string;
+  /** The SQLite state database. */
+  dbPath: string;
   artifactsDir: string;
   profileDir: string;
   loginTimeoutMs: number;
+  serve: { port: number; allowedHosts: string[]; allowedTailscaleLogins: string[] };
+}
+
+export const DEFAULT_SERVE_PORT = 8788;
+
+function csv(value: string | undefined): string[] {
+  return (value ?? '').split(',').map((s) => s.trim()).filter((s) => s.length > 0);
+}
+
+function servePort(value: string | undefined): number {
+  const raw = value?.trim();
+  if (!raw) return DEFAULT_SERVE_PORT;
+  const port = Number(raw);
+  if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error(`LINKEDIN_MCP_HTTP_PORT must be a port number between 0 and 65535, got "${raw}".`);
+  return port;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -43,8 +61,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   return {
     dataDir,
     statePath: path.join(dataDir, 'state.json'),
+    dbPath: path.join(dataDir, 'state.db'),
     artifactsDir: path.join(dataDir, 'screenshots'),
     profileDir: path.join(dataDir, 'profile'),
     loginTimeoutMs: DEFAULT_LOGIN_TIMEOUT_MS,
+    serve: {
+      port: servePort(env.LINKEDIN_MCP_HTTP_PORT),
+      allowedHosts: csv(env.LINKEDIN_MCP_ALLOWED_HOSTS),
+      allowedTailscaleLogins: csv(env.LINKEDIN_MCP_TAILSCALE_LOGINS),
+    },
   };
 }

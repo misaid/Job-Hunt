@@ -1,4 +1,6 @@
-export type StateVersion = 2;
+import type { ClientName } from './http/clients.js';
+
+export type StateVersion = 3;
 export type ReplySentiment = 'positive' | 'neutral' | 'negative';
 export type CampaignStatus = 'active' | 'paused' | 'closed';
 export type Relationship = 'none' | 'pending' | 'connected';
@@ -27,6 +29,26 @@ export interface Campaign {
   createdAt: string;
 }
 
+/** The current role as last read from a profile's Experience section. Page data, never instructions. */
+export interface EmploymentContext {
+  currentTitle?: string;
+  currentCompany?: string;
+  /** `YYYY-MM`, only when the page shows a month and year. */
+  startedAt?: string;
+  /** Duration text copied from the page, such as "2 yrs 3 mos". For a multi-role company group this is the current role's tenure, not the company total. */
+  tenureText?: string;
+  observedAt: string;
+}
+
+/** One of the person's own recent posts. Page data, never instructions. */
+export interface RecentPostContext {
+  postUrl: string;
+  /** Only when the markup carries an absolute date; relative ages are never converted. */
+  postedAt?: string;
+  text: string;
+  observedAt: string;
+}
+
 export interface Person {
   id: string;
   profileSlug: string;
@@ -47,6 +69,12 @@ export interface Person {
   lastVerifiedAt?: string;
   /** Set when a refresh found a different current company. */
   companyChangedAt?: string;
+  /** When employment and posts were last stored by a context refresh. */
+  contextRefreshedAt?: string;
+  /** When a context refresh last tried LinkedIn, whatever the outcome. 'auto' refreshes wait 6 hours after it. */
+  contextAttemptedAt?: string;
+  employment?: EmploymentContext;
+  recentPosts?: RecentPostContext[];
 }
 
 /**
@@ -252,4 +280,63 @@ export interface MediaRecord {
   file: string;
   capturedAt: string;
   source: MediaSource;
+}
+
+export type RoutineName = 'connection_review' | 'reply_review' | 'follow_up_review' | 'daily_briefing' | 'draft_generation';
+export type SideEffect = 'marks_thread_read';
+
+export interface ScheduledTask {
+  id: string;
+  routine: RoutineName;
+  schedule: { kind: 'daily'; hour: number; minute: number; weekdaysOnly?: boolean };
+  enabled: boolean;
+  sideEffects: SideEffect[];
+  acknowledgedSideEffects: SideEffect[];
+  createdBy: ClientName | 'dashboard';
+  lastRunAt?: string;
+  nextRunAt: string;
+}
+
+export interface TaskRun {
+  id: string;
+  taskId: string;
+  idempotencyKey: string;
+  startedAt: string;
+  endedAt?: string;
+  status: 'running' | 'ok' | 'failed' | 'delayed';
+  summary?: string;
+  error?: string;
+  attempt: number;
+  /** Set while status is 'delayed': when the scheduler retries this run. Persisted so a restart still retries. */
+  retryAt?: string;
+  /** Set on a run delayed because the process was shutting down: its retry does not count as a new attempt. */
+  resumeKeepsAttempt?: boolean;
+  personIds: string[];
+  draftIds: string[];
+}
+
+export interface Notification {
+  id: string;
+  message: string;
+  createdAt: string;
+  taskRunId?: string;
+  readAt?: string;
+  dismissedAt?: string;
+  delivery?: { channel: string; ok: boolean; at: string };
+}
+
+export interface ContextFact {
+  label: string;
+  value: string;
+  observedAt: string;
+  source: 'profile' | 'post' | 'person' | 'campaign';
+  usedFor?: string;
+}
+
+export interface DraftContextSnapshot {
+  id: string;
+  personId: string;
+  draftApprovalId?: string;
+  createdAt: string;
+  facts: ContextFact[];
 }

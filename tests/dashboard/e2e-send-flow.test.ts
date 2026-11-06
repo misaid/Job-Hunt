@@ -49,7 +49,7 @@ beforeEach(async () => {
   store.appendInteraction({ type: 'message_sent', personId: person.id, campaignId: campaign.id, text: 'Hi Dana' });
   const actions = createDashboardActions(deps, { runClaude: (p, o) => runner(p, o), mutex: new BrowserMutex() });
   server = await startDashboardServer({
-    config: { ...loadConfig({}), dataDir: dir, statePath: path.join(dir, 'state.json') },
+    config: { ...loadConfig({}), dataDir: dir, statePath: path.join(dir, 'state.json'), dbPath: path.join(dir, 'state.db') },
     token: TOKEN, port: 0, now: () => clock, actions,
   });
 });

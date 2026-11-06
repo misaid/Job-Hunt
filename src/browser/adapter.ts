@@ -1,4 +1,4 @@
-import type { Degree, InviteOutcome, MessageOutcome, MediaKind, MediaSource, RawJob, RawPerson, RawProfile, Relationship, SessionInfo, ThreadMessage } from '../types.js';
+import type { Degree, EmploymentContext, RecentPostContext, InviteOutcome, MessageOutcome, MediaKind, MediaSource, RawJob, RawPerson, RawProfile, Relationship, SessionInfo, ThreadMessage } from '../types.js';
 import type { Locator } from 'playwright';
 import type { MediaSink } from '../media/sink.js';
 import { mediaImagesSelector, personCardSelector, pickMediaImageIndex } from '../media/locate.js';
@@ -7,7 +7,7 @@ import { ensureSession, type SessionHandle } from './session.js';
 import { LINKEDIN, SELECTORS } from './linkedin.js';
 import { captureArtifacts, withArtifacts } from './artifacts.js';
 import { withRetry } from './retry.js';
-import { looksLikeNoResultsPage, looksLikeSearchPage, parseJobDetailHtml, parseJobsHtml, parseProfileHtml, parseSearchHtml, parseThreadHtml, parseInboxListHtml, type InboxRow } from './parsers.js';
+import { looksLikeNoResultsPage, looksLikeSearchPage, parseJobDetailHtml, parseJobsHtml, parseEmployment, parseProfileHtml, parseRecentPosts, parseSearchHtml, parseThreadHtml, parseInboxListHtml, type InboxRow } from './parsers.js';
 import { selectRecentJobs } from '../domain/jobs.js';
 import { isCompanyPageUrl, parseCompanyIdFromHtml, parseSoleCompanySlugFromSearchHtml } from '../domain/company.js';
 import { AppError } from '../errors.js';
@@ -70,6 +70,12 @@ export interface Browser {
   /** Read a job posting's description text. */
   getJobDescription(url: string): Promise<{ description: string }>;
   isReady(): Promise<{ ready: boolean; info?: SessionInfo }>;
+  /**
+   * Read-only context for one person: the current role from the profile page, then their recent posts from
+   * the recent-activity page. Exactly two navigations. A failing activity page yields no posts; a failing
+   * profile page throws.
+   */
+  getProfileContext(slug: string, opts: { postLimit: number }): Promise<{ employment: EmploymentContext | null; posts: RecentPostContext[] }>;
 }
 
 /** Case-, accent-, and punctuation-insensitive form used to compare names. */
@@ -96,6 +102,9 @@ export function deliveredCount(bodies: readonly string[], text: string): number 
   const wanted = normalizeMessageText(text);
   return bodies.filter((body) => normalizeMessageText(body) === wanted).length;
 }
+
+/** Errors from the recent-activity read that must not be swallowed into "no posts". */
+const ACTIVITY_FATAL: ReadonlySet<string> = new Set(['SESSION_EXPIRED', 'RATE_LIMITED', 'MCP_STANDBY', 'BROWSER_BUSY', 'SHUTTING_DOWN']);
 
 const CONFIRM_POLL_MS = 500;
 /** About 15 seconds of polling for the delivered bubble. */
@@ -256,6 +265,28 @@ export class PlaywrightBrowser implements Browser {
     const html = await this.navigate(LINKEDIN.profile(slug), 'profile');
     await this.captureScopedMedia('person', personMediaKey(slug), 'profile', 'main');
     return parseProfileHtml(html, slug);
+  }
+
+  async getProfileContext(slug: string, opts: { postLimit: number }): Promise<{ employment: EmploymentContext | null; posts: RecentPostContext[] }> {
+    const limit = Math.min(5, Math.max(0, Math.floor(Number.isFinite(opts.postLimit) ? opts.postLimit : 0)));
+    const observedAt = this.now().toISOString();
+    const profileHtml = await this.navigate(LINKEDIN.profile(slug), 'profile-context');
+    const employment = parseEmployment(profileHtml, observedAt);
+    let posts: RecentPostContext[] = [];
+    try {
+      const activityHtml = await this.navigate(LINKEDIN.profileActivity(slug), 'profile-activity');
+      const landed = this.session.page.url();
+      if (landed.includes('/login') || landed.includes('/authwall')) {
+        throw new AppError('SESSION_EXPIRED', 'LinkedIn redirected to the login wall.', 'Run `npm run login` to refresh the session, then retry.');
+      }
+      posts = parseRecentPosts(activityHtml, observedAt, limit).slice(0, limit);
+    } catch (err) {
+      // Session, login-wall and rate-limit errors surface as they do for every other read; a failed
+      // navigation or an unparseable activity page (SELECTOR_FAILED and the like) degrades to no posts.
+      if (err instanceof AppError && ACTIVITY_FATAL.has(err.code)) throw err;
+      posts = [];
+    }
+    return { employment, posts };
   }
 
   async checkRelationship(slugs: string[]): Promise<Array<{ slug: string; relationship: Relationship; degree: Degree }>> {

@@ -5,7 +5,7 @@ people at a target company, ranks them, prepares connection requests, and — af
 someone accepts — hands your AI client the job context it needs to draft a specific
 first message.
 
-Nothing is sent without a prepared approval id. Nothing runs in the background.
+Nothing is sent without a prepared approval id. Over stdio nothing runs in the background; the optional [central service](#central-service-over-tailnet) runs read-only and draft-only scheduled routines.
 
 ## Features
 
@@ -23,6 +23,7 @@ Nothing is sent without a prepared approval id. Nothing runs in the background.
 | Photos and logos | On-demand capture, paced, 10 per call | `capture_media` |
 | Stats, settings, data | Stats, pacing, quiet hours, daily goals, export and import | `get_outreach_stats`, `get_settings`, `update_settings`, `export_data`, `import_data` |
 | Session and runtime | Sign-in, readiness, closing a stuck messaging overlay, standby and take-over | `auth_status`, `is_ready`, `close_overlay`, `mcp_status`, `take_over` |
+| Scheduled tasks and notifications | Daily read/draft routines in the central service, review notifications | `create_scheduled_task`, `list_scheduled_tasks`, `cancel_scheduled_task`, `list_notifications`, `mark_notification` |
 
 **Dashboard (J\*b Hunt)**: Board (kanban and list of applied jobs, archive with undo, restore, job drawer with fit and best contacts), Outreach (who replied, accepted or is due a follow-up; read thread and draft; edit; review; "Yes, send to <name>"), Campaigns, Insights (KPIs, send-time heatmap, pipeline, leaderboard) and Settings (daily goals, variants). It runs inside the MCP. `npm run dashboard` alone can edit local data (settings, campaigns, job stages, clearing Outreach rungs) but cannot read threads, draft or send.
 
@@ -32,7 +33,7 @@ Nothing is sent without a prepared approval id. Nothing runs in the background.
 
 ## Requirements
 
-- Node >= 22
+- Node >= 22.13 (SQLite state uses `node:sqlite`)
 - A LinkedIn account you are willing to use for this (automation is against
   LinkedIn's User Agreement; low volume and human approval reduce, but do not
   remove, the risk of restriction)
@@ -136,8 +137,76 @@ failed, and what is left. Call it again to continue; it never revisits something
 it already has, and it never runs on its own.
 
 Images live in `media/people/` and `media/companies/` inside the data directory
-(`~/.local/share/linkedin-mcp/`), mode `0600`, alongside `state.json`. Nothing is
+(`~/.local/share/linkedin-mcp/`), mode `0600`, alongside `state.db`. Nothing is
 copied into this repository.
+
+## Central service over Tailnet
+
+`npm run serve` turns the MCP into one always-on service on your desktop that your laptop's Claude
+Code, Codex and the Muse app all talk to. They share one database, one scheduler and one guarded
+browser profile. It binds to `127.0.0.1`; Tailscale Serve publishes it on your Tailnet over HTTPS.
+
+```text
+Claude / Codex on laptop ─┐
+Muse personal app ────────┼─ Tailnet-only HTTPS ─┐
+                           │                      v
+                           └──────── workstation MCP service
+                                                    |- shared database
+                                                    |- scheduler + notifications
+                                                    `- one guarded browser profile
+```
+
+```bash
+LINKEDIN_MCP_ALLOWED_HOSTS=<host>.<tailnet>.ts.net npm run serve
+tailscale serve --bg --https=443 http://127.0.0.1:8788
+```
+
+Guides: [Tailscale Serve and tokens](docs/connect/tailscale-serve.md) (includes a manual laptop to
+desktop checklist), [Claude Code](docs/connect/claude.md), [Codex](docs/connect/codex.md),
+[Muse](docs/connect/muse.md).
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `LINKEDIN_MCP_HTTP_PORT` | `8788` | Loopback port of the MCP endpoint |
+| `LINKEDIN_MCP_ALLOWED_HOSTS` | empty | Extra accepted `Host` names (comma-separated), e.g. `<host>.<tailnet>.ts.net` |
+| `LINKEDIN_MCP_TAILSCALE_LOGINS` | empty | When set, requests need a matching `Tailscale-User-Login` header |
+| `LINKEDIN_MCP_DATA_DIR` | `~/.local/share/linkedin-mcp` | State, `clients.json`, `audit.log`, profile |
+
+**Security model**
+
+- The server binds to loopback only; the only way in from another device is Tailscale Serve on your Tailnet.
+- Every request needs a per-client bearer token (`claude`, `codex`, `muse`) from `clients.json` (mode 0600).
+  Tokens are read on each request, so `npm run clients -- rotate|revoke <name>` applies immediately.
+  `list` never prints a token.
+- The `Host` header is checked against loopback plus `LINKEDIN_MCP_ALLOWED_HOSTS`, and optionally the
+  Tailscale login against `LINKEDIN_MCP_TAILSCALE_LOGINS`.
+- Every authenticated request is appended to `audit.log` with the client name, method and tool (never the token). Refused requests (401/403/404) are not logged.
+- Muse cannot see or call `send_message`, `send_connection_request`, `auth_status`, `close_overlay`,
+  `capture_media`, `export_data`, `import_data` or `update_settings` (it can still read them with
+  `get_settings`). No HTTP client gets `take_over`.
+- Scheduled tasks never send. Every send still needs a fresh approval and your explicit go-ahead.
+- Tailscale's own header and `Host` behaviour is covered by the manual checklist, not by automated tests.
+
+**SQLite state.** State lives in `state.db` (WAL). On first start an existing `state.json` is migrated
+and kept as `state.json.migrated`. Rotating backups (`.bak-N`) and snapshots are written beside it, and
+JSON export/import still work. This needs Node >= 22.13.
+
+**Scheduled routines** (run only inside `npm run serve`, under the browser lock; interactive work has priority).
+Nothing is scheduled by default: the owner or Muse creates a task with `create_scheduled_task`, at most one
+enabled task per routine, each on a daily schedule.
+
+| Routine | Effect of one run |
+| --- | --- |
+| connection review | checks up to 10 pending invitations, least recently checked first; summary + notification on acceptances |
+| reply review | needs `marks_thread_read`; reads up to 10 threads with new replies and flags those needing an answer (bounded packet + notification). It does not draft |
+| follow-up review | due list + notification; no browser work |
+| daily briefing | pacing, pending approvals, active tasks and failed or delayed runs |
+| draft generation | drafts first messages and due follow-ups (at most 5) as approvals for review; skips people with an unsent draft; never drafts replies |
+
+Replies are drafted in the dashboard (Outreach, "Read & draft") or by asking an AI client; no routine drafts them.
+Opening a thread can mark it read, so `reply_review` must be created with
+`acknowledgeSideEffects: ["marks_thread_read"]`. Notifications appear through `list_notifications` and the
+dashboard's notifications strip.
 
 ## Commands
 
@@ -145,6 +214,8 @@ copied into this repository.
 |---|---|
 | `npm run login` | one-time interactive sign-in; refreshes an expired session |
 | `npm run mcp` | run the server over stdio (what the client launches) |
+| `npm run serve` | run the central Streamable HTTP service with the scheduler (see below) |
+| `npm run clients -- list\|rotate <name>\|revoke <name>` | manage per-client bearer tokens |
 | `npm test` | unit and fixture tests, no network |
 | `npm run typecheck` | strict TypeScript check |
 | `LINKEDIN_SMOKE=1 npm run smoke -- --company "Acme"` | read-only live search, never sends |
