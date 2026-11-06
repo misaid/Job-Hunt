@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { authHeaders } from './token.js';
 
 export interface EndpointResult<T> {
@@ -16,20 +16,16 @@ export interface EndpointResult<T> {
  * and keeps the old payload on screen until the new one arrives, so a refresh never blanks the view.
  */
 export function useEndpoint<T>(path: string, reloadKey: number | string = 0): EndpointResult<T> {
-  const [data, setData] = useState<T | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  // Each result is stored with the path it answers. Resetting state in an effect is too late: the render
+  // where `path` changes would still see the previous path's payload and hand it to the wrong view.
+  const [loaded, setLoaded] = useState<{ path: string; data: T } | null>(null);
+  const [failed, setFailed] = useState<{ path: string; message: string } | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [tick, setTick] = useState(0);
-  const loadedPath = useRef<string | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true);
-    if (loadedPath.current !== path) {
-      setData(null);
-      setError(null);
-    }
-    loadedPath.current = path;
     fetch(path, { signal: controller.signal, credentials: 'same-origin', headers: authHeaders() })
       .then(async (res) => {
         if (!res.ok) {
@@ -39,20 +35,24 @@ export function useEndpoint<T>(path: string, reloadKey: number | string = 0): En
         return res.json() as Promise<T>;
       })
       .then((json) => {
-        setData(json);
-        setError(null);
+        setLoaded({ path, data: json });
+        setFailed(null);
         setLoading(false);
       })
       .catch((err) => {
         if (err.name === 'AbortError') return;
-        setError(err instanceof Error ? err.message : String(err));
+        setFailed({ path, message: err instanceof Error ? err.message : String(err) });
         setLoading(false);
       });
     return () => controller.abort();
   }, [path, reloadKey, tick]);
 
+  const data = loaded !== null && loaded.path === path ? loaded.data : null;
+  const error = failed !== null && failed.path === path ? failed.message : null;
+
   const reload = useCallback(() => setTick((value) => value + 1), []);
-  return { data, error, loading, reload };
+  // Nothing yet answers this path, so it is loading even on the render before the effect says so.
+  return { data, error, loading: loading || (data === null && error === null), reload };
 }
 
 /** A refused action: carries the server's code and remedy so the UI can react to them. */
