@@ -20,7 +20,7 @@ accepted, so requests that arrive through Tailscale get a 403.
 |---|---|---|
 | `LINKEDIN_MCP_HTTP_PORT` | `8788` | Loopback port of the MCP endpoint |
 | `LINKEDIN_MCP_ALLOWED_HOSTS` | empty | Comma-separated extra `Host` names to accept, e.g. `<host>.<tailnet>.ts.net` |
-| `LINKEDIN_MCP_TAILSCALE_LOGINS` | empty | Comma-separated Tailscale logins. When set, a request must carry a matching `Tailscale-User-Login` header (added by Tailscale Serve) |
+| `LINKEDIN_MCP_TAILSCALE_LOGINS` | empty | Comma-separated Tailscale logins. When set, a request must carry a matching `Tailscale-User-Login` header, which is expected to be added by Tailscale Serve (not verified here) |
 | `LINKEDIN_MCP_DATA_DIR` | `~/.local/share/linkedin-mcp` | State, tokens, audit log |
 
 `serve` must own the browser lock. If a stdio MCP or another `serve` holds it, `serve` prints
@@ -42,6 +42,28 @@ your Tailnet (Tailscale admin console, DNS page).
 
 The MCP URL is `https://<host>.<tailnet>.ts.net/mcp`.
 
+### The dashboard is not published by default
+
+The command above publishes only the MCP port. The dashboard keeps listening on loopback and is not
+reachable from other devices. Its port is the first free one starting at `LINKEDIN_MCP_DASHBOARD_PORT`
+(default 8787); `serve` prints it at startup (`linkedin-mcp serve: dashboard on http://127.0.0.1:<port>/`).
+
+To reach the dashboard from the laptop too, one layout is a path split on the same HTTPS name, with the
+MCP on `/mcp` and the dashboard on `/`. **This layout is UNVERIFIED against a real tailnet**; check it with
+`tailscale serve status` and a browser before relying on it:
+
+```bash
+tailscale serve reset
+tailscale serve --bg --https=443 --set-path /mcp http://127.0.0.1:8788/mcp
+tailscale serve --bg --https=443 http://127.0.0.1:<dashboard port>
+```
+
+The dashboard checks the `Host` header against `LINKEDIN_MCP_ALLOWED_HOSTS`, and those extra hosts must
+match `Host` exactly, with no port. So the dashboard only works through the default HTTPS port: with
+`--https=8443` the browser sends `Host: <host>.<tailnet>.ts.net:8443`, which matches no extra host, and the
+dashboard answers 403. (The MCP endpoint ignores the port in `Host`, so it is not affected.)
+Open the dashboard with `?t=<token>`, reading the token from `<dataDir>/dashboard-token` on the desktop.
+
 ## 3. Client tokens
 
 Each client (`claude`, `codex`, `muse`) has its own token in `clients.json` in the data directory
@@ -62,10 +84,10 @@ name, method and tool, never the token.
 
 ## Verify it works
 
-From any Tailnet device, with a client token:
+From any Tailnet device:
 
 ```bash
-curl -i https://<host>.<tailnet>.ts.net/mcp          # 401 without a token
+curl -i https://<host>.<tailnet>.ts.net/mcp          # 401: no token was sent
 ```
 
 Then connect a client (see its guide) and call `mcp_status` (should report the service as active)

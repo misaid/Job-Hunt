@@ -4,7 +4,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runServe, type ServeHooks } from '../../src/serve-main.js';
 import { loadConfig } from '../../src/config.js';
-import { resetRuntimeForTests } from '../../src/runtime/runtime.js';
+import { resetRuntimeForTests, runtime } from '../../src/runtime/runtime.js';
 
 let dir: string;
 beforeEach(() => {
@@ -90,10 +90,15 @@ describe('serve startup failure cleanup', () => {
     expect(calls.exit).toHaveBeenCalledWith(1);
   });
 
-  it('a clean start does not exit', async () => {
-    const { h, calls } = hooks();
+  it('a clean start does not exit, and logs the dashboard address without its token', async () => {
+    const { h, calls } = hooks({
+      activate: async () => { runtime.setDashboardUrl('http://127.0.0.1:8790/?t=never-log-this'); },
+    });
     await runServe(h);
     expect(calls.startScheduler).toHaveBeenCalledTimes(1);
     expect(calls.exit).not.toHaveBeenCalled();
+    const logged = calls.log.mock.calls.flat().join('\n');
+    expect(logged).toContain('dashboard on http://127.0.0.1:8790/');
+    expect(logged).not.toContain('never-log-this');
   });
 });

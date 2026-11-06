@@ -137,7 +137,7 @@ failed, and what is left. Call it again to continue; it never revisits something
 it already has, and it never runs on its own.
 
 Images live in `media/people/` and `media/companies/` inside the data directory
-(`~/.local/share/linkedin-mcp/`), mode `0600`, alongside `state.json`. Nothing is
+(`~/.local/share/linkedin-mcp/`), mode `0600`, alongside `state.db`. Nothing is
 copied into this repository.
 
 ## Central service over Tailnet
@@ -191,16 +191,19 @@ desktop checklist), [Claude Code](docs/connect/claude.md), [Codex](docs/connect/
 and kept as `state.json.migrated`. Rotating backups (`.bak-N`) and snapshots are written beside it, and
 JSON export/import still work. This needs Node >= 22.13.
 
-**Scheduled routines** (run only inside `npm run serve`, under the browser lock; interactive work has priority):
+**Scheduled routines** (run only inside `npm run serve`, under the browser lock; interactive work has priority).
+Nothing is scheduled by default: the owner or Muse creates a task with `create_scheduled_task`, at most one
+enabled task per routine, each on a daily schedule.
 
-| Routine | Default | Effect |
-| --- | --- | --- |
-| connection review | owner-selected, at most daily | summary + review notification |
-| reply review | explicit opt-in | bounded review packet + notification |
-| follow-up review | daily | due list and optional draft tasks |
-| daily briefing | daily | pacing, tasks, approvals, and failures |
-| draft generation | triggered by a reviewed item | saved draft + review notification |
+| Routine | Effect of one run |
+| --- | --- |
+| connection review | checks up to 10 pending invitations, least recently checked first; summary + notification on acceptances |
+| reply review | needs `marks_thread_read`; reads up to 10 threads with new replies and flags those needing an answer (bounded packet + notification). It does not draft |
+| follow-up review | due list + notification; no browser work |
+| daily briefing | pacing, pending approvals, active tasks and failed or delayed runs |
+| draft generation | drafts first messages and due follow-ups (at most 5) as approvals for review; skips people with an unsent draft; never drafts replies |
 
+Replies are drafted in the dashboard (Outreach, "Read & draft") or by asking an AI client; no routine drafts them.
 Opening a thread can mark it read, so `reply_review` must be created with
 `acknowledgeSideEffects: ["marks_thread_read"]`. Notifications appear through `list_notifications` and the
 dashboard's notifications strip.
