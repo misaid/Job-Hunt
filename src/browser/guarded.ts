@@ -13,6 +13,7 @@ type AssertAllCovered = Exclude<keyof Browser, Covered> extends never ? true : n
 const _allCovered: AssertAllCovered = true;
 void _allCovered;
 
+/** Routine priority is inherited from `runAsRoutine` (ambient); calls outside it are interactive. */
 export function withBrowserMutex(browser: Browser, mutex: BrowserMutex): Browser {
   const wrapped: Record<string, unknown> = {};
   for (const name of BROWSER_METHODS) {
