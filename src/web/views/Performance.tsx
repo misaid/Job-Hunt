@@ -27,6 +27,9 @@ export interface PerformanceProps {
  */
 export default function Performance({ payload, groupBy, onGroupBy }: PerformanceProps) {
   const { funnel, overTime, groups, scores, pacing, timeToAccept, timeToReply } = payload;
+  // The buttons show what was asked for (`groupBy`); everything drawn from the payload says what it actually holds,
+  // which differs while a newly chosen grouping is still loading.
+  const shown = groups.groupBy;
 
   return (
     <div className="space-y-3">
@@ -94,23 +97,23 @@ export default function Performance({ payload, groupBy, onGroupBy }: Performance
         <CardHeader className="p-3.5 pb-1">
           <CardTitle className="flex items-center gap-2 text-sm">
             <BarChart3 className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-            By {groupBy}
+            By {shown}
           </CardTitle>
         </CardHeader>
         <CardContent className="p-3.5 pt-1">
           {groups.groups.length === 0 ? (
             <p className="empty text-xs text-muted-foreground">
-              {groupBy === 'variant'
+              {shown === 'variant'
                 ? 'No sends tagged to a variant yet. Pass a variantId when preparing a message.'
-                : `No sends grouped by ${groupBy} yet.`}
+                : `No sends grouped by ${shown} yet.`}
             </p>
           ) : (
             <>
-              <GroupBars groupBy={groupBy} groups={groups.groups} />
+              <GroupBars groupBy={shown} groups={groups.groups} />
               <p className="note mt-2 text-xs text-muted-foreground">
                 Accept rate is accepted ÷ invited; reply rate is replied ÷ messaged, not ÷ everyone reached.
               </p>
-              {groupBy === 'variant' && groups.groups.some((group) => group.key === 'none') ? (
+              {shown === 'variant' && groups.groups.some((group) => group.key === 'none') ? (
                 <p className="note mt-2 text-xs text-muted-foreground">
                   Some sends recorded no variant, so their results are grouped as untagged.
                   Pass a variantId when preparing a message to attribute future sends.

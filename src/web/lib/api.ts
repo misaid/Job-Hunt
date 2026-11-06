@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { authHeaders } from './token.js';
 
 export interface EndpointResult<T> {
@@ -14,22 +14,23 @@ export interface EndpointResult<T> {
  * Fetch one endpoint. A different `path` starts clean (the two payloads are not interchangeable, and
  * a stale one would render the wrong view). A new `reloadKey` or `reload()` refetches the same path
  * and keeps the old payload on screen until the new one arrives, so a refresh never blanks the view.
+ * `keepPrevious` names the shape of the payload ("perf"): a changed path keeps a previous payload only if it
+ * was loaded under the same name, so a list payload can never reach a detail view.
  */
-export function useEndpoint<T>(path: string, reloadKey: number | string = 0): EndpointResult<T> {
-  const [data, setData] = useState<T | null>(null);
-  const [error, setError] = useState<string | null>(null);
+export function useEndpoint<T>(path: string, reloadKey: number | string = 0, keepPrevious?: string): EndpointResult<T> {
+  // Each result is stored with the path it answers. Resetting state in an effect is too late: the render
+  // where `path` changes would still see the previous path's payload and hand it to the wrong view.
+  const [loaded, setLoaded] = useState<{ path: string; shape: string | null; data: T } | null>(null);
+  const [failed, setFailed] = useState<{ path: string; message: string } | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [tick, setTick] = useState(0);
-  const loadedPath = useRef<string | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true);
-    if (loadedPath.current !== path) {
-      setData(null);
-      setError(null);
-    }
-    loadedPath.current = path;
+    // Whatever belonged to some other path is dropped now, so coming back to it shows loading, not its old result.
+    setLoaded((prev) => (prev !== null && (prev.path === path || (keepPrevious !== undefined && prev.shape === keepPrevious)) ? prev : null));
+    setFailed((prev) => (prev !== null && prev.path === path ? prev : null));
     fetch(path, { signal: controller.signal, credentials: 'same-origin', headers: authHeaders() })
       .then(async (res) => {
         if (!res.ok) {
@@ -39,20 +40,27 @@ export function useEndpoint<T>(path: string, reloadKey: number | string = 0): En
         return res.json() as Promise<T>;
       })
       .then((json) => {
-        setData(json);
-        setError(null);
+        // A request the effect has since replaced must not write its answer over the current path's.
+        if (controller.signal.aborted) return;
+        setLoaded({ path, shape: keepPrevious ?? null, data: json });
+        setFailed(null);
         setLoading(false);
       })
       .catch((err) => {
         if (err.name === 'AbortError') return;
-        setError(err instanceof Error ? err.message : String(err));
+        setFailed({ path, message: err instanceof Error ? err.message : String(err) });
         setLoading(false);
       });
     return () => controller.abort();
-  }, [path, reloadKey, tick]);
+  }, [path, reloadKey, tick, keepPrevious]);
+
+  // `keepPrevious` is for a path that only parameterises the same view (a grouping): the old payload stays until the new one lands.
+  const data = loaded !== null && (loaded.path === path || (keepPrevious !== undefined && loaded.shape === keepPrevious)) ? loaded.data : null;
+  const error = failed !== null && failed.path === path ? failed.message : null;
 
   const reload = useCallback(() => setTick((value) => value + 1), []);
-  return { data, error, loading, reload };
+  // Nothing yet answers this path, so it is loading even on the render before the effect says so.
+  return { data, error, loading: loading || (data === null && error === null), reload };
 }
 
 /** A refused action: carries the server's code and remedy so the UI can react to them. */

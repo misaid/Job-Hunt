@@ -40,6 +40,9 @@ const rich: PerfPayload = {
   timeToReply: { buckets: [{ min: 1, max: 2, count: 1 }], total: 1, min: 1, max: 1, unit: 'days' },
 };
 
+/** The same payload as the server would send for another grouping. */
+const withGrouping = (payload: PerfPayload, groupBy: 'variant' | 'company' | 'day'): PerfPayload => ({ ...payload, groups: { ...payload.groups, groupBy } });
+
 function render(payload: PerfPayload, groupBy: 'variant' | 'company' | 'day' = 'variant'): string {
   return renderToStaticMarkup(<Performance payload={payload} groupBy={groupBy} onGroupBy={() => {}} />);
 }
@@ -101,7 +104,7 @@ describe('Performance', () => {
   });
 
   it('keeps the group-by control', () => {
-    const html = render(rich, 'day');
+    const html = render(withGrouping(rich, 'day'), 'day');
     for (const option of ['variant', 'company', 'day']) {
       expect(html).toContain(`data-group="${option}"`);
     }
@@ -109,12 +112,19 @@ describe('Performance', () => {
   });
 
   it('names the grouping in the rollup table', () => {
-    const html = render(rich, 'company');
+    const html = render(withGrouping(rich, 'company'), 'company');
     expect(html).toContain('By company');
     expect(html).toContain('50%');
   });
 
   it('keeps the score composition note', () => {
     expect(render(rich)).toContain('colours split the score into its parts');
+  });
+
+  it('labels the grouping by the payload on screen, not the button just pressed, while the new grouping loads', () => {
+    // The reader has clicked "company" but the variant payload is still showing (dimmed) until the fetch lands.
+    const html = render(rich, 'company');
+    expect(html).toContain('By variant');
+    expect(html).not.toContain('By company');
   });
 });

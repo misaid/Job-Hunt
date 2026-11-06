@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 
 /**
  * Chart colours, as CSS custom properties defined in `index.css` for both
@@ -57,15 +57,59 @@ export interface ChartFrameProps {
 }
 
 /**
+ * Mounting a Recharts chart measures and draws it, which costs ~15 ms. Insights has nine, and mounting them in
+ * the same render held the main thread for well over 100 ms, so the tab switch could not paint. Charts instead
+ * wait in a queue and mount one per task, after the page frame has painted.
+ */
+const mountQueue: Array<() => void> = [];
+let pumping = false;
+
+function pump(): void {
+  const next = mountQueue.shift();
+  if (next === undefined) { pumping = false; return; }
+  // The next tick is scheduled even if this mount throws, so one bad chart cannot strand the rest.
+  try { next(); } finally { setTimeout(pump, 0); }
+}
+
+/**
+ * Runs `fn` after the next paint. The animation frame is the normal path. A late timer is the safety net for a
+ * tab whose frames never fire (hidden, occluded), so charts can never be stranded as empty boxes; it is late
+ * enough that it cannot beat a frame to the paint.
+ */
+function afterPaint(fn: () => void): void {
+  let done = false;
+  const go = (): void => { if (!done) { done = true; fn(); } };
+  if (typeof requestAnimationFrame === 'function' && !document.hidden) {
+    requestAnimationFrame(() => setTimeout(go, 0));
+    setTimeout(go, 250);
+  } else {
+    setTimeout(go, 0);
+  }
+}
+
+function enqueueMount(mount: () => void): () => void {
+  mountQueue.push(mount);
+  if (!pumping) { pumping = true; afterPaint(pump); }
+  return () => {
+    // A chart that unmounted before its turn must not cost a tick or be held in memory.
+    const at = mountQueue.indexOf(mount);
+    if (at !== -1) mountQueue.splice(at, 1);
+  };
+}
+
+/**
  * One chart. The frame is always in the markup, even when Recharts has not
- * drawn yet, so the shape of a view is legible without a browser.
+ * drawn yet, so the shape of a view is legible without a browser. The chart
+ * itself mounts just after the frame has painted, one chart per task.
  */
 export function ChartFrame({ id, caption, summary, height = 200, children }: ChartFrameProps) {
+  const [ready, setReady] = useState(false);
+  useEffect(() => enqueueMount(() => setReady(true)), []);
   return (
     <figure data-chart={id} className="chart my-1">
       <figcaption className="sr-only">{caption}</figcaption>
       {summary === undefined ? null : <p className="sr-only">{summary}</p>}
-      <div style={{ width: '100%', height }}>{children}</div>
+      <div style={{ width: '100%', height }}>{ready ? children : null}</div>
     </figure>
   );
 }
