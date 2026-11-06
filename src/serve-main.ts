@@ -113,7 +113,7 @@ export async function runServe(hooks: ServeHooks = {}): Promise<void> {
   if (lockResult.status !== 'acquired') {
     // The central service must be the owner: never fall into standby. Nothing was started, so nothing to shut down.
     const holder = lockResult.status === 'held' ? lockResult.holder : readLockHolder(config.dataDir);
-    const who = holder ? `pid ${holder.pid}${holder.startedAt ? ` (started ${holder.startedAt})` : ''}${holder.dashboardUrl ? `, dashboard ${holder.dashboardUrl}` : ''}` : 'another instance that is still starting';
+    const who = holder ? `pid ${holder.pid}${holder.startedAt ? ` (started ${holder.startedAt})` : ''}${holder.dashboardUrl ? `, dashboard ${withoutDashboardToken(holder.dashboardUrl)}` : ''}` : 'another instance that is still starting';
     log(`linkedin-mcp serve: the browser lock in ${config.dataDir} is held by ${who}. Stop that process (or use its dashboard's "Hand over") and start serve again.`);
     exit(1);
     return;

@@ -90,6 +90,17 @@ describe('serve startup failure cleanup', () => {
     expect(calls.exit).toHaveBeenCalledWith(1);
   });
 
+  it('a held lock message does not print the holder dashboard token', async () => {
+    const { h, calls } = hooks({
+      acquire: async () => ({ status: 'held', holder: { pid: 99, startedAt: '', lastActivityAt: '', busy: false, dashboardUrl: 'http://127.0.0.1:8790/?t=secret-token#frag' } }),
+    });
+    await runServe(h);
+    const logged = calls.log.mock.calls.map((c) => String(c[0])).join('\n');
+    expect(logged).toContain('http://127.0.0.1:8790/');
+    expect(logged).not.toContain('secret-token');
+    expect(logged).not.toContain('frag');
+  });
+
   it('a clean start does not exit, and logs the dashboard address without its token', async () => {
     const { h, calls } = hooks({
       activate: async () => { runtime.setDashboardUrl('http://127.0.0.1:8790/?t=never-log-this'); },
