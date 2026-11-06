@@ -49,7 +49,7 @@ export function ScoreHistogram({ buckets }: ScoreHistogramProps) {
           <Tooltip content={ScoreTooltip} />
           <Legend wrapperStyle={{ fontSize: 11 }} />
           {SCORE_PARTS.map((part) => (
-            <Bar
+            <Bar isAnimationActive={false}
               key={part.key}
               dataKey={part.key}
               name={part.name}

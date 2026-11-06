@@ -32,7 +32,7 @@ export function DurationHistogram({ id, caption, buckets }: DurationHistogramPro
           <XAxis dataKey="name" tick={AXIS_TICK} interval={0} />
           <YAxis allowDecimals={false} tick={AXIS_TICK} width={36} label={{ value: 'people', angle: -90, position: 'insideLeft', style: { fontSize: 11, fill: 'var(--lmcp-muted-foreground)' } }} />
           <Tooltip content={DurationTooltip} />
-          <Bar dataKey="count" fill={SERIES_COLOR} maxBarSize={48} />
+          <Bar isAnimationActive={false} dataKey="count" fill={SERIES_COLOR} maxBarSize={48} />
         </BarChart>
       </ResponsiveContainer>
     </ChartFrame>

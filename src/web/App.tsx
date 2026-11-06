@@ -168,7 +168,7 @@ export default function App() {
           )
         ) : null}
         {tab === 'insights' ? (
-          <AsyncPanel<PerfPayload> path={`/api/perf?groupBy=${groupBy}`} reloadKey={refresh} label="Insights">
+          <AsyncPanel<PerfPayload> path={`/api/perf?groupBy=${groupBy}`} reloadKey={refresh} label="Insights" keepPrevious>
             {(payload) => <Insights payload={payload} groupBy={groupBy} onGroupBy={setGroupBy} />}
           </AsyncPanel>
         ) : null}

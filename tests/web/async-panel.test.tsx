@@ -65,6 +65,19 @@ describe('AsyncPanel', () => {
     expect(await screen.findByText('cmp_1')).toBeTruthy();
   });
 
+  it('with keepPrevious, a changed path keeps the old payload on screen (busy) until the new one arrives', async () => {
+    stubFetch(() => new Response(JSON.stringify({ n: 1 }), { status: 200 }));
+    const { rerender, container } = render(<AsyncPanel<{ n: number }> path="/api/x?by=a" keepPrevious>{(d) => <p>value {d.n}</p>}</AsyncPanel>);
+    expect(await screen.findByText('value 1')).toBeTruthy();
+    stubFetch(() => new Response(JSON.stringify({ n: 2 }), { status: 200 }));
+    rerender(<AsyncPanel<{ n: number }> path="/api/x?by=b" keepPrevious>{(d) => <p>value {d.n}</p>}</AsyncPanel>);
+    expect(screen.queryByText(/Loading/)).toBeNull();
+    expect(screen.getByText('value 1')).toBeTruthy();
+    expect(container.querySelector('[aria-busy="true"]')).not.toBeNull();
+    expect(await screen.findByText('value 2')).toBeTruthy();
+    expect(container.querySelector('[aria-busy="true"]')).toBeNull();
+  });
+
   it('says what failed, with a Try again that refetches', async () => {
     const calls = stubFetch((n) => (n === 1 ? new Response('boom', { status: 500 }) : new Response(JSON.stringify({ n: 7 }), { status: 200 })));
     render(<AsyncPanel<{ n: number }> path="/api/x" label="Insights">{(d) => <p>value {d.n}</p>}</AsyncPanel>);

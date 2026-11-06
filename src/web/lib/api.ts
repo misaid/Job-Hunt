@@ -14,8 +14,9 @@ export interface EndpointResult<T> {
  * Fetch one endpoint. A different `path` starts clean (the two payloads are not interchangeable, and
  * a stale one would render the wrong view). A new `reloadKey` or `reload()` refetches the same path
  * and keeps the old payload on screen until the new one arrives, so a refresh never blanks the view.
+ * `keepPrevious` extends that to a changed path whose payload has the same shape.
  */
-export function useEndpoint<T>(path: string, reloadKey: number | string = 0): EndpointResult<T> {
+export function useEndpoint<T>(path: string, reloadKey: number | string = 0, keepPrevious = false): EndpointResult<T> {
   // Each result is stored with the path it answers. Resetting state in an effect is too late: the render
   // where `path` changes would still see the previous path's payload and hand it to the wrong view.
   const [loaded, setLoaded] = useState<{ path: string; data: T } | null>(null);
@@ -47,7 +48,8 @@ export function useEndpoint<T>(path: string, reloadKey: number | string = 0): En
     return () => controller.abort();
   }, [path, reloadKey, tick]);
 
-  const data = loaded !== null && loaded.path === path ? loaded.data : null;
+  // `keepPrevious` is for a path that only parameterises the same view (a grouping): the old payload stays until the new one lands.
+  const data = loaded !== null && (keepPrevious || loaded.path === path) ? loaded.data : null;
   const error = failed !== null && failed.path === path ? failed.message : null;
 
   const reload = useCallback(() => setTick((value) => value + 1), []);
