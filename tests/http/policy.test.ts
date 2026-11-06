@@ -40,6 +40,12 @@ describe('client tool policy', () => {
     for (const denied of deniedTools('muse')) expect(names).not.toContain(denied);
     expect(names).toContain('list_campaigns');
   });
+  it('muse sees the scheduled-task and notification tools', async () => {
+    const names = await listTools('muse');
+    for (const tool of ['create_scheduled_task', 'list_scheduled_tasks', 'cancel_scheduled_task', 'list_notifications', 'mark_notification']) {
+      expect(names).toContain(tool);
+    }
+  });
   it('claude and codex lists include send_message', async () => {
     expect(await listTools('claude')).toContain('send_message');
     expect(await listTools('codex')).toContain('send_message');

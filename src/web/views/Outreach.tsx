@@ -4,6 +4,7 @@ import { useEndpoint, postJson } from '@/lib/api';
 import { canReview, describeActionError, draftSeed, CHECK_DEBOUNCE_MS, ReviewFlow, type ActionError } from '@/lib/compose';
 import DraftEditor from '@/components/DraftEditor';
 import ReviewDialog from '@/components/ReviewDialog';
+import NotificationsStrip from '@/components/NotificationsStrip';
 import { Toast, type ToastMessage } from '@/components/Toast';
 import { conversation, currentDraft, queueFromRungs, type Conversation, type QueueGroup } from '@/lib/outreach';
 import { formatAge } from '@/lib/format';
@@ -48,6 +49,7 @@ export default function Outreach({ payload, onOpenPerson, onSent }: OutreachProp
 
   return (
     <div className="space-y-3">
+      <NotificationsStrip />
       <div className="flex flex-wrap items-center gap-x-6 gap-y-1 rounded-2xl bg-surface px-4 py-2.5 text-sm text-ink-muted">
         <span><b className="mr-1 text-lg text-ink">{payload.counts.sent}</b> sent</span>
         <span><b className="mr-1 text-lg text-ink">{payload.counts.accepted}</b> accepted</span>

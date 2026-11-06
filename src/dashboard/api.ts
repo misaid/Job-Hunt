@@ -18,12 +18,12 @@ function mediaKeyFor(media: MediaRecord[], kind: MediaRecord['kind'], key: strin
 import type {
   SummaryPayload, JobPayload, JobsPayload, PersonPayload, PeoplePayload,
   CampaignsPayload, CampaignTargetPayload, CampaignDetailPayload, PerfPayload,
-  VariantsPayload, SettingsPayload, PersonDetailPayload, JobDetailPayload,
+  VariantsPayload, SettingsPayload, PersonDetailPayload, JobDetailPayload, NotificationsPayload,
 } from '../shared/api-contract.js';
 
 export type { SummaryPayload, JobPayload, JobsPayload, PersonPayload, PeoplePayload,
   CampaignsPayload, CampaignTargetPayload, CampaignDetailPayload, PerfPayload,
-  VariantsPayload, SettingsPayload, PersonDetailPayload, JobDetailPayload,
+  VariantsPayload, SettingsPayload, PersonDetailPayload, JobDetailPayload, NotificationsPayload,
 } from '../shared/api-contract.js';
 
 /** The calendar day of an instant in a timezone, as YYYY-MM-DD. A bad zone falls back to UTC. */
@@ -364,5 +364,17 @@ export function personDetailPayload(state: StateDoc, personId: string): PersonDe
         };
       }),
     thread: original?.thread === undefined ? null : { readAt: original.thread.readAt, messages: original.thread.messages, sentiment: original.thread.sentiment ?? null },
+  };
+}
+
+const RECENT_NOTIFICATIONS = 20;
+
+export function notificationsPayload(state: StateDoc): NotificationsPayload {
+  const newestFirst = [...state.notifications].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const isUnread = (n: { readAt?: string; dismissedAt?: string }): boolean => !n.readAt && !n.dismissedAt;
+  const recent = new Set(newestFirst.slice(0, RECENT_NOTIFICATIONS).map((n) => n.id));
+  return {
+    notifications: newestFirst.filter((n) => isUnread(n) || recent.has(n.id)),
+    counts: { unread: newestFirst.filter(isUnread).length, total: newestFirst.length },
   };
 }
