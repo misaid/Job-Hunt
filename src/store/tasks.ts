@@ -124,11 +124,14 @@ export function updateTask(doc: StateDoc, id: string, patch: UpdateTaskPatch, no
     next.nextRunAt = computeNextRun(next.schedule, now, doc.settings.timezone).toISOString();
   }
   if (patch.enabled !== undefined) next.enabled = patch.enabled;
+  const enabling = patch.enabled === true && !task.enabled;
   if (patch.acknowledgedSideEffects) next.acknowledgedSideEffects = [...patch.acknowledgedSideEffects];
   if (patch.lastRunAt !== undefined) next.lastRunAt = patch.lastRunAt;
   if (patch.nextRunAt !== undefined) next.nextRunAt = patch.nextRunAt;
   assertCanEnable(next);
-  assertNoEnabledDuplicate(doc, next);
+  // Only turning a task on can create a duplicate. Bookkeeping patches (nextRunAt, lastRunAt, schedule)
+  // must never fail because of a duplicate that state already held before the rule existed.
+  if (enabling) assertNoEnabledDuplicate(doc, next);
   Object.assign(task, next);
   return task;
 }

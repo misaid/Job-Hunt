@@ -383,6 +383,26 @@ describe('follow_up_review', () => {
   });
 });
 
+describe('pre-existing duplicate enabled tasks', () => {
+  it('both run and advance through the real runner; re-enabling a disabled duplicate is still rejected', async () => {
+    const a = taskFor('daily_briefing');
+    const b = deps.store.createTask({ routine: 'daily_briefing', schedule: { kind: 'daily', hour: 9, minute: 0 }, createdBy: 'muse', enabled: false });
+    // State written before the one-enabled-per-routine rule existed.
+    deps.store.update((doc) => { doc.scheduledTasks.find((t) => t.id === b.id)!.enabled = true; });
+    const dis = deps.store.createTask({ routine: 'daily_briefing', schedule: { kind: 'daily', hour: 9, minute: 0 }, createdBy: 'muse', enabled: false });
+    set('2026-11-05T09:00:00.000Z');
+    await tickOnce(deps, buildRoutines(deps, async () => GOOD_TEXT));
+    const runs = deps.store.raw().taskRuns;
+    expect(runs.filter((r) => r.taskId === a.id && r.status === 'ok')).toHaveLength(1);
+    expect(runs.filter((r) => r.taskId === b.id && r.status === 'ok')).toHaveLength(1);
+    for (const id of [a.id, b.id]) {
+      const t = deps.store.listTasks().find((x) => x.id === id)!;
+      expect(t.nextRunAt > '2026-11-05T09:00:00.000Z').toBe(true);
+    }
+    expect(() => deps.store.updateTask(dis.id, { enabled: true })).toThrow(/enabled daily_briefing task already exists/);
+  });
+});
+
 describe('daily_briefing', () => {
   it('daily_briefing reports failed runs from the last day', async () => {
     const other = deps.store.createTask({ routine: 'connection_review', schedule: { kind: 'daily', hour: 1, minute: 0 }, createdBy: 'claude' });
