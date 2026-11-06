@@ -15,6 +15,7 @@
     "login": "tsx src/login.ts",
     "mcp": "tsx src/index.ts",
     "serve": "tsx src/serve.ts",
+    "clients": "tsx src/http/clients-cli.ts",
     "smoke": "tsx scripts/smoke.ts",
     "dashboard": "tsx src/dashboard/main.ts",
     "gen:tokens": "tsx scripts/gen-tokens.ts"
