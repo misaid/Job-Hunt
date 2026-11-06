@@ -49,6 +49,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
@@ -234,6 +235,7 @@ describe('scheduler runner', () => {
       await capture(ctx.deps.browser.sendMessage('eli', 'hi', 'Eli'));
       await capture(Promise.resolve().then(() => ctx.deps.store.appendInteraction({ type: 'message_sent', personId: friend.id, text: 'hi' })));
       await capture(Promise.resolve().then(() => ctx.deps.store.settleApproval(invite.approvalId, 'sent')));
+      await capture(Promise.resolve().then(() => ctx.deps.store.cancelApproval(message.approvalId)));
       // Draft-side work still goes through the guarded store.
       ctx.deps.store.appendInteraction({ type: 'note', personId: friend.id, text: 'reviewed' });
       ctx.deps.store.saveContextSnapshot({ personId: friend.id, facts: [] });
@@ -241,12 +243,13 @@ describe('scheduler runner', () => {
     };
     await tickOnce(deps, routinesWith(routine));
 
-    expect(codes).toEqual(Array(6).fill('SCHEDULER_CANNOT_SEND'));
+    expect(codes).toEqual(Array(7).fill('SCHEDULER_CANNOT_SEND'));
     expect(sent).toEqual([]);
     for (const id of [invite.approvalId, message.approvalId]) {
       const approval = deps.store.getApproval(id);
       expect(approval.usedAt).toBeUndefined();
       expect(approval.settledAt).toBeUndefined();
+      expect(approval.canceledAt).toBeUndefined();
     }
     expect(deps.store.listInteractions({ type: 'message_sent' })).toEqual([]);
     expect(deps.store.listInteractions({ type: 'invite_sent' })).toEqual([]);
@@ -260,6 +263,17 @@ describe('scheduler runner', () => {
     await tickOnce(deps, routinesWith(async () => ({ summary: 's', notify: '3 replies need you' })));
     const run = runsFor(task)[0]!;
     expect(deps.store.listNotifications()).toEqual([expect.objectContaining({ message: '3 replies need you', taskRunId: run.id })]);
+  });
+
+  it('a failing notification does not fail a finished run', async () => {
+    const task = dailyAt9();
+    vi.spyOn(deps.store, 'addNotification').mockImplementation(() => { throw new Error('disk full'); });
+    const err = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    set('2026-11-05T09:00:00.000Z');
+    await tickOnce(deps, routinesWith(async () => ({ summary: 's', notify: 'hello' })));
+    expect(runsFor(task)).toEqual([expect.objectContaining({ status: 'ok', summary: 's' })]);
+    expect(taskById(task.id).nextRunAt).toBe('2026-11-06T09:00:00.000Z');
+    expect(err).toHaveBeenCalledWith(expect.stringMatching(/notification failed: disk full/));
   });
 
   it('no notify, no notification', async () => {
@@ -294,5 +308,60 @@ describe('scheduler runner', () => {
     const runs = deps.store.raw().taskRuns;
     expect(runs.find((r) => r.id === stale.id)).toMatchObject({ status: 'failed', error: 'interrupted' });
     expect(runs.find((r) => r.id === fresh.id)).toMatchObject({ status: 'running' });
+  });
+
+  it('startScheduler never throws synchronously', () => {
+    vi.spyOn(deps.store, 'raw').mockImplementation(() => { throw new Error('db locked'); });
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    let stop: (() => void) | undefined;
+    expect(() => { stop = startScheduler(deps, routinesWith(okRoutine()), { tickMs: 60_000 }); }).not.toThrow();
+    stop?.();
+  });
+
+  it('a run cut off just before a quick restart is failed once 10 minutes pass, and the task advances', async () => {
+    const task = dailyAt9();
+    set('2026-11-05T09:00:00.000Z');
+    // The previous process started the current slot, then died.
+    const stuck = deps.store.startRun({ taskId: task.id, idempotencyKey: `${task.id}:2026-11-05T09:00:00.000Z` });
+    set('2026-11-05T09:02:00.000Z');
+    const stop = startScheduler(deps, routinesWith(okRoutine()), { tickMs: 60_000 });
+    stop();
+    expect(runsFor(task)[0]).toMatchObject({ id: stuck.id, status: 'running' });
+
+    const routine = okRoutine();
+    await tickOnce(deps, routinesWith(routine));
+    expect(runsFor(task)[0]).toMatchObject({ status: 'running' });
+    expect(taskById(task.id).nextRunAt).toBe('2026-11-05T09:00:00.000Z');
+
+    set('2026-11-05T09:10:01.000Z');
+    await tickOnce(deps, routinesWith(routine));
+    expect(runsFor(task)).toEqual([expect.objectContaining({ id: stuck.id, status: 'failed', error: 'interrupted' })]);
+    expect(taskById(task.id).nextRunAt).toBe('2026-11-06T09:00:00.000Z');
+    expect(routine).not.toHaveBeenCalled();
+
+    set('2026-11-06T09:00:00.000Z');
+    await tickOnce(deps, routinesWith(routine));
+    expect(routine).toHaveBeenCalledTimes(1);
+  });
+
+  it('a run this process is executing is not failed by a later tick, even after 10 minutes', async () => {
+    const task = dailyAt9();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    let started = false;
+    const slow: Routine = async () => { started = true; await gate; return { summary: 'slow but fine' }; };
+    set('2026-11-05T09:00:00.000Z');
+    const first = tickOnce(deps, routinesWith(slow));
+    await vi.waitFor(() => { expect(started).toBe(true); });
+
+    set('2026-11-05T09:25:00.000Z');
+    const other = okRoutine();
+    await tickOnce(deps, routinesWith(other));
+    expect(other).not.toHaveBeenCalled();
+    expect(runsFor(task)).toEqual([expect.objectContaining({ status: 'running' })]);
+
+    release();
+    await first;
+    expect(runsFor(task)).toEqual([expect.objectContaining({ status: 'ok', summary: 'slow but fine' })]);
   });
 });
