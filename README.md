@@ -182,7 +182,8 @@ desktop checklist), [Claude Code](docs/connect/claude.md), [Codex](docs/connect/
   Tailscale login against `LINKEDIN_MCP_TAILSCALE_LOGINS`.
 - Every request is appended to `audit.log` with the client name, method and tool (never the token).
 - Muse cannot see or call `send_message`, `send_connection_request`, `auth_status`, `close_overlay`,
-  `capture_media`, `export_data` or `import_data`. No HTTP client gets `take_over`.
+  `capture_media`, `export_data`, `import_data` or `update_settings` (it can still read them with
+  `get_settings`). No HTTP client gets `take_over`.
 - Scheduled tasks never send. Every send still needs a fresh approval and your explicit go-ahead.
 - Tailscale's own header and `Host` behaviour is covered by the manual checklist, not by automated tests.
 

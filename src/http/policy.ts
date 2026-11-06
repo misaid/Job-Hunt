@@ -14,6 +14,7 @@ const PER_CLIENT_DENIED: Record<ClientName, readonly string[]> = {
     'import_data',
     'send_message',
     'send_connection_request',
+    'update_settings',
   ],
 };
 

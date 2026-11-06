@@ -99,6 +99,22 @@ describe('client tool policy', () => {
   });
   it('denied sets match the policy', () => {
     expect([...deniedTools('claude')]).toEqual(['take_over']);
-    expect(deniedTools('muse').size).toBe(8);
+    expect(deniedTools('muse').size).toBe(9);
+  });
+  it('muse cannot change settings but can still read them', async () => {
+    const names = await listTools('muse');
+    expect(names).not.toContain('update_settings');
+    expect(names).toContain('get_settings');
+  });
+  it('every denied name exists in the unfiltered tool list, so a rename cannot open a hole', async () => {
+    const all = await listTools();
+    for (const c of ['muse', 'claude', 'codex'] as const) {
+      for (const name of deniedTools(c)) expect(all, `${c} denies unknown tool ${name}`).toContain(name);
+    }
+  });
+  it('codex and claude still see send_message; muse does not', async () => {
+    expect(await listTools('codex')).toContain('send_message');
+    expect(await listTools('claude')).toContain('send_message');
+    expect(await listTools('muse')).not.toContain('send_message');
   });
 });
