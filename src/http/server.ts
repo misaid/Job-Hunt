@@ -30,7 +30,15 @@ function bearerToken(header: string | undefined): string | null {
 function hostAllowed(header: string | undefined, allowed: ReadonlySet<string>): boolean {
   if (!header) return false;
   const host = header.toLowerCase();
-  const name = host.startsWith('[') ? host.slice(0, host.indexOf(']') + 1) : host.replace(/:\d*$/, '');
+  let name: string;
+  if (host.startsWith('[')) {
+    // Bracketed IPv6: nothing but an optional :port may follow the closing bracket.
+    const m = /^(\[[^\]]*\])(?::\d+)?$/.exec(host);
+    if (m === null) return false;
+    name = m[1] as string;
+  } else {
+    name = host.replace(/:\d*$/, '');
+  }
   return LOOPBACK_HOSTS.has(name) || allowed.has(host) || allowed.has(name);
 }
 
@@ -72,18 +80,23 @@ function reply(res: http.ServerResponse, status: number, message: string, header
   res.end(JSON.stringify({ error: message }));
 }
 
-/** True when a JSON-RPC response (single or batch) carries an error or a tool result with isError. */
-function responseIsError(body: string): boolean {
+/** Per-id error flags for a JSON-RPC response (single or batch), plus whether any message was an error or a tool result with isError. */
+function responseOutcomes(body: string): { byId: Map<string, boolean>; anyError: boolean } {
+  const byId = new Map<string, boolean>();
+  let anyError = false;
   try {
     const parsed: unknown = JSON.parse(body);
-    const items = Array.isArray(parsed) ? parsed : [parsed];
-    return items.some((m) => {
-      const msg = m as { error?: unknown; result?: { isError?: unknown } } | null;
-      return !!msg && (msg.error !== undefined || msg.result?.isError === true);
-    });
+    for (const m of Array.isArray(parsed) ? parsed : [parsed]) {
+      const msg = m as { id?: unknown; error?: unknown; result?: { isError?: unknown } } | null;
+      if (!msg) continue;
+      const failed = msg.error !== undefined || msg.result?.isError === true;
+      if (failed) anyError = true;
+      if (msg.id !== undefined) byId.set(JSON.stringify(msg.id), failed);
+    }
   } catch {
-    return false;
+    // Not JSON (empty 202, or an error page): the status code decides.
   }
+  return { byId, anyError };
 }
 
 export async function startMcpHttpServer(opts: McpHttpServerOptions): Promise<{ url: string; port: number; close(): Promise<void> }> {
@@ -110,25 +123,11 @@ export async function startMcpHttpServer(opts: McpHttpServerOptions): Promise<{ 
       return reply(res, 401, 'Unauthorized', { 'www-authenticate': 'Bearer realm="linkedin-outreach"' });
     }
 
-    let raw: string;
-    try {
-      raw = await readBody(req);
-    } catch (err) {
-      return reply(res, err instanceof BodyTooLarge ? 413 : 400, err instanceof BodyTooLarge ? 'Payload too large' : 'Bad request');
-    }
-    let parsed: unknown;
-    let method = 'invalid';
-    let tool: string | undefined;
-    try {
-      parsed = JSON.parse(raw);
-      const first = (Array.isArray(parsed) ? parsed[0] : parsed) as { method?: unknown; params?: { name?: unknown } } | undefined;
-      if (typeof first?.method === 'string') method = first.method;
-      if (method === 'tools/call' && typeof first?.params?.name === 'string') tool = first.params.name;
-    } catch {
-      parsed = undefined;
-    }
-
-    // Capture the response body so the audit outcome can reflect a JSON-RPC or tool error.
+    // From here on the client is authenticated: every exit path is audited, whatever fails below.
+    let items: { method: string; tool?: string; id?: unknown }[] = [{ method: 'invalid' }];
+    let batchSeen = false;
+    let mcp: ReturnType<typeof buildServer> | null = null;
+    let transport: StreamableHTTPServerTransport | null = null;
     const captured: Buffer[] = [];
     const origWrite = res.write.bind(res) as (...a: unknown[]) => boolean;
     const origEnd = res.end.bind(res) as (...a: unknown[]) => http.ServerResponse;
@@ -138,19 +137,48 @@ export async function startMcpHttpServer(opts: McpHttpServerOptions): Promise<{ 
     };
     res.write = ((chunk: unknown, ...rest: unknown[]) => { keep(chunk); return origWrite(chunk, ...rest); }) as typeof res.write;
     res.end = ((chunk?: unknown, ...rest: unknown[]) => { keep(chunk); return origEnd(chunk, ...rest); }) as typeof res.end;
-
-    const mcp = buildServer(deps, { client, runtime: opts.runtime });
-    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     let closed = false;
     res.on('close', () => {
       if (closed) return;
       closed = true;
-      const failed = res.statusCode >= 400 || responseIsError(Buffer.concat(captured).toString('utf8'));
-      appendAudit(dataDir, { at: new Date().toISOString(), client, method, ...(tool ? { tool } : {}), outcome: failed ? 'error' : 'ok' });
-      void transport.close().catch(() => undefined);
-      void mcp.close().catch(() => undefined);
+      const statusFailed = res.statusCode >= 400;
+      const outcomes = responseOutcomes(Buffer.concat(captured).toString('utf8'));
+      const at = new Date().toISOString();
+      for (const item of items) {
+        // A batch element is matched to its response by id; an element with no response of its own (or a single call) falls back to the whole reply.
+        const own = batchSeen && item.id !== undefined ? outcomes.byId.get(JSON.stringify(item.id)) : undefined;
+        const failed = statusFailed || (own ?? (!batchSeen && outcomes.anyError));
+        appendAudit(dataDir, { at, client, method: item.method, ...(item.tool ? { tool: item.tool } : {}), outcome: failed ? 'error' : 'ok' });
+      }
+      void transport?.close().catch(() => undefined);
+      void mcp?.close().catch(() => undefined);
     });
+
+    let raw: string;
     try {
+      raw = await readBody(req);
+    } catch (err) {
+      return reply(res, err instanceof BodyTooLarge ? 413 : 400, err instanceof BodyTooLarge ? 'Payload too large' : 'Bad request');
+    }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw);
+      const list = Array.isArray(parsed) ? parsed : [parsed];
+      batchSeen = Array.isArray(parsed);
+      const described = list.map((m) => {
+        const msg = m as { id?: unknown; method?: unknown; params?: { name?: unknown } } | null;
+        const method = typeof msg?.method === 'string' ? msg.method : 'invalid';
+        const tool = method === 'tools/call' && typeof msg?.params?.name === 'string' ? msg.params.name : undefined;
+        return { method, ...(tool ? { tool } : {}), ...(msg?.id !== undefined ? { id: msg.id } : {}) };
+      });
+      if (described.length > 0) items = described;
+    } catch {
+      parsed = undefined;
+    }
+
+    try {
+      mcp = buildServer(deps, { client, runtime: opts.runtime });
+      transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
       await mcp.connect(transport);
       await transport.handleRequest(req, res, parsed);
     } catch (err) {
@@ -167,8 +195,13 @@ export async function startMcpHttpServer(opts: McpHttpServerOptions): Promise<{ 
   });
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
-    server.listen(opts.port, '127.0.0.1', () => resolve());
+    server.listen(opts.port, '127.0.0.1', () => {
+      // Startup errors reject above; afterwards a late error must be logged, not swallowed by a stale listener.
+      server.removeListener('error', reject);
+      resolve();
+    });
   });
+  server.on('error', (err) => { console.error(`mcp http server error: ${err.message}`); });
   const port = (server.address() as AddressInfo).port;
   return {
     url: `http://127.0.0.1:${port}/mcp`,
