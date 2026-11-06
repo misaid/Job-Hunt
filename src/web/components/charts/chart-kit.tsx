@@ -67,23 +67,34 @@ let pumping = false;
 function pump(): void {
   const next = mountQueue.shift();
   if (next === undefined) { pumping = false; return; }
-  next();
-  setTimeout(pump, 0);
+  // The next tick is scheduled even if this mount throws, so one bad chart cannot strand the rest.
+  try { next(); } finally { setTimeout(pump, 0); }
 }
 
-/** Runs `fn` after the next paint (or soon after, in a tab that is not painting). */
+/**
+ * Runs `fn` after the next paint. The animation frame is the normal path. A late timer is the safety net for a
+ * tab whose frames never fire (hidden, occluded), so charts can never be stranded as empty boxes; it is late
+ * enough that it cannot beat a frame to the paint.
+ */
 function afterPaint(fn: () => void): void {
   let done = false;
   const go = (): void => { if (!done) { done = true; fn(); } };
-  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => setTimeout(go, 0));
-  setTimeout(go, 50);
+  if (typeof requestAnimationFrame === 'function' && !document.hidden) {
+    requestAnimationFrame(() => setTimeout(go, 0));
+    setTimeout(go, 250);
+  } else {
+    setTimeout(go, 0);
+  }
 }
 
 function enqueueMount(mount: () => void): () => void {
-  let cancelled = false;
-  mountQueue.push(() => { if (!cancelled) mount(); });
+  mountQueue.push(mount);
   if (!pumping) { pumping = true; afterPaint(pump); }
-  return () => { cancelled = true; };
+  return () => {
+    // A chart that unmounted before its turn must not cost a tick or be held in memory.
+    const at = mountQueue.indexOf(mount);
+    if (at !== -1) mountQueue.splice(at, 1);
+  };
 }
 
 /**
