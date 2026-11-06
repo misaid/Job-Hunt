@@ -307,6 +307,8 @@ export interface TaskRun {
   attempt: number;
   /** Set while status is 'delayed': when the scheduler retries this run. Persisted so a restart still retries. */
   retryAt?: string;
+  /** Set on a run delayed because the process was shutting down: its retry does not count as a new attempt. */
+  resumeKeepsAttempt?: boolean;
   personIds: string[];
   draftIds: string[];
 }

@@ -40,6 +40,8 @@ export interface FinishRunInput {
   draftIds?: string[];
   /** With status 'delayed': when the scheduler should try this run again. */
   retryAt?: string;
+  /** With status 'delayed': the next resume repeats this attempt instead of counting a new one. */
+  resumeKeepsAttempt?: boolean;
 }
 
 export interface AddNotificationInput {
@@ -76,6 +78,19 @@ function assertCanEnable(task: Pick<ScheduledTask, 'routine' | 'enabled' | 'side
   }
 }
 
+/** One enabled task per routine: two would run the same routine twice a day and double its browser work. */
+function assertNoEnabledDuplicate(doc: StateDoc, task: Pick<ScheduledTask, 'id' | 'routine' | 'enabled'>): void {
+  if (!task.enabled) return;
+  const existing = doc.scheduledTasks.find((t) => t.enabled && t.routine === task.routine && t.id !== task.id);
+  if (!existing) return;
+  throw new AppError(
+    'INVALID_INPUT',
+    `An enabled ${task.routine} task already exists (${existing.id}).`,
+    `Cancel or disable the existing ${task.routine} task ${existing.id} first.`,
+    { existingTaskId: existing.id },
+  );
+}
+
 function findTask(doc: StateDoc, id: string): ScheduledTask {
   const found = doc.scheduledTasks.find((t) => t.id === id);
   if (!found) throw new AppError('NOT_FOUND', `No scheduled task with id ${id}`, 'Call list_tasks to see valid ids.');
@@ -95,6 +110,7 @@ export function createTask(doc: StateDoc, input: CreateTaskInput, now: Date): Sc
     nextRunAt: computeNextRun(input.schedule, now, doc.settings.timezone).toISOString(),
   };
   assertCanEnable(task);
+  assertNoEnabledDuplicate(doc, task);
   doc.scheduledTasks.push(task);
   return task;
 }
@@ -112,6 +128,7 @@ export function updateTask(doc: StateDoc, id: string, patch: UpdateTaskPatch, no
   if (patch.lastRunAt !== undefined) next.lastRunAt = patch.lastRunAt;
   if (patch.nextRunAt !== undefined) next.nextRunAt = patch.nextRunAt;
   assertCanEnable(next);
+  assertNoEnabledDuplicate(doc, next);
   Object.assign(task, next);
   return task;
 }
@@ -147,6 +164,8 @@ export function finishRun(doc: StateDoc, id: string, input: FinishRunInput, now:
   run.endedAt = now.toISOString();
   if (input.status === 'delayed' && input.retryAt !== undefined) run.retryAt = input.retryAt;
   else delete run.retryAt;
+  if (input.status === 'delayed' && input.resumeKeepsAttempt === true) run.resumeKeepsAttempt = true;
+  else delete run.resumeKeepsAttempt;
   if (input.summary !== undefined) run.summary = input.summary;
   if (input.error !== undefined) run.error = input.error;
   if (input.personIds) run.personIds = [...input.personIds];
@@ -164,7 +183,8 @@ export function resumeRun(doc: StateDoc, id: string, now: Date): TaskRun {
     throw new AppError('IN_FLIGHT', `Task run ${id} is ${run.status}, not delayed.`, 'Only a delayed run can be retried.', { runId: id });
   }
   run.status = 'running';
-  run.attempt += 1;
+  if (run.resumeKeepsAttempt !== true) run.attempt += 1;
+  delete run.resumeKeepsAttempt;
   run.startedAt = now.toISOString();
   delete run.retryAt;
   delete run.endedAt;

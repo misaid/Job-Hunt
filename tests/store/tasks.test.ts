@@ -99,10 +99,32 @@ describe.each(backends)('tasks on $name', ({ file, make }) => {
     expect(() => store.updateTask(task.id, { enabled: true })).toThrow(AppError);
     const on = store.updateTask(task.id, { enabled: true, acknowledgedSideEffects: ['marks_thread_read'] });
     expect(on.enabled).toBe(true);
+    store.cancelTask(task.id);
     const direct = store.createTask({
       routine: 'reply_review', schedule: daily, createdBy: 'dashboard', acknowledgedSideEffects: ['marks_thread_read'],
     });
     expect(direct.enabled).toBe(true);
+  });
+
+  it('rejects a second enabled task for the same routine, naming the existing one', () => {
+    const first = store.createTask({ routine: 'daily_briefing', schedule: daily, createdBy: 'claude' });
+    let err: unknown;
+    try { store.createTask({ routine: 'daily_briefing', schedule: { kind: 'daily', hour: 7, minute: 0 }, createdBy: 'muse' }); } catch (e) { err = e; }
+    expect(err).toBeInstanceOf(AppError);
+    expect((err as AppError).code).toBe('INVALID_INPUT');
+    expect((err as AppError).remedy).toBe(`Cancel or disable the existing daily_briefing task ${first.id} first.`);
+    expect(open().listTasks()).toHaveLength(1);
+    // A disabled duplicate may be created; a different routine is unaffected.
+    const off = store.createTask({ routine: 'daily_briefing', schedule: daily, createdBy: 'muse', enabled: false });
+    store.createTask({ routine: 'follow_up_review', schedule: daily, createdBy: 'muse' });
+    // Re-enabling the disabled duplicate is rejected while the first is enabled.
+    expect(() => store.updateTask(off.id, { enabled: true })).toThrow(/enabled daily_briefing task already exists/);
+    // Editing the enabled task itself is fine.
+    expect(store.updateTask(first.id, { schedule: { kind: 'daily', hour: 6, minute: 0 } }).enabled).toBe(true);
+    store.cancelTask(first.id);
+    expect(store.updateTask(off.id, { enabled: true }).enabled).toBe(true);
+    store.cancelTask(off.id);
+    expect(store.createTask({ routine: 'daily_briefing', schedule: daily, createdBy: 'claude' }).enabled).toBe(true);
   });
 
   it('notification read/dismiss state persists', () => {
@@ -144,5 +166,23 @@ describe('import of v3 collections', () => {
     expect(state.scheduledTasks).toEqual([{ ...task, enabled: false }]);
     expect(state.notifications).toHaveLength(1);
     expect(dropped.scheduledTasks).toBe(1);
+  });
+
+  it('keeps the first enabled task per routine and disables the other duplicates, counting them', () => {
+    const doc = defaultState();
+    const base = { schedule: daily, sideEffects: [], acknowledgedSideEffects: [], createdBy: 'claude', nextRunAt: '2026-11-06T09:30:00.000Z' };
+    doc.scheduledTasks = [
+      { ...base, id: 'task_a', routine: 'daily_briefing', enabled: true },
+      { ...base, id: 'task_b', routine: 'daily_briefing', enabled: true },
+      { ...base, id: 'task_c', routine: 'daily_briefing', enabled: false },
+      { ...base, id: 'task_d', routine: 'daily_briefing', enabled: true },
+      { ...base, id: 'task_e', routine: 'follow_up_review', enabled: true },
+    ] as never;
+    const { state, dropped, normalized } = sanitizeImport(doc, new Date('2026-11-05T00:00:00Z'));
+    expect(state.scheduledTasks.map((t) => [t.id, t.enabled])).toEqual([
+      ['task_a', true], ['task_b', false], ['task_c', false], ['task_d', false], ['task_e', true],
+    ]);
+    expect(normalized.scheduledTasks).toBe(2);
+    expect(dropped.scheduledTasks).toBeUndefined();
   });
 });

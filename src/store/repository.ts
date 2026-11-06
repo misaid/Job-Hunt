@@ -454,6 +454,14 @@ export class Store {
     });
   }
 
+  /** Stamp lastVerifiedAt on people whose relationship was just checked on LinkedIn, so batched checks rotate. */
+  markPeopleVerified(personIds: string[], at: Date): void {
+    if (personIds.length === 0) return;
+    this.update(() => {
+      for (const id of personIds) this.getPerson(id).lastVerifiedAt = at.toISOString();
+    });
+  }
+
   /** Keep the conversation that was just read for this one person, replacing any earlier snapshot. Writes no interaction. */
   saveThread(personId: string, messages: ThreadMessage[]): Person {
     return this.update(() => {

@@ -131,6 +131,12 @@ async function execute(
       }
     }
   } catch (err) {
+    if (err instanceof AppError && err.code === 'SHUTTING_DOWN') {
+      // Cut off by shutdown, not by anything the routine did: retry on the next start (retryAt = now),
+      // keep the slot, and do not count it against the BROWSER_BUSY retries.
+      deps.store.finishRun(run.id, { status: 'delayed', error: errorText(err), retryAt: now.toISOString(), resumeKeepsAttempt: true });
+      return;
+    }
     if (err instanceof AppError && err.code === 'BROWSER_BUSY') {
       const delay = retryDelaysMs[run.attempt - 1];
       if (delay !== undefined) {

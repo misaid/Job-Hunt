@@ -441,6 +441,22 @@ function latest(interactions: Interaction[], types: Interaction['type'][]): Inte
 }
 
 /**
+ * The person's current draft: the newest prepared invite or message that no successful send and no
+ * `draft_cleared` has followed. A failed send is not a send, so the draft is still waiting. This is
+ * the one rule for "an unsent, uncleared prepared draft"; it does not look at approval expiry, which
+ * only decides whether the cockpit still lists it as live work. `history` is one person's interactions.
+ */
+export function unsentPreparedDraft(history: Interaction[]): Interaction | undefined {
+  const prepared = latest(history, PREPARED_TYPES);
+  if (!prepared) return undefined;
+  if (history.some((interaction) =>
+    SENT_TYPES.includes(interaction.type) && interaction.outcome === 'ok' && interaction.at >= prepared.at)) return undefined;
+  const cleared = latest(history, ['draft_cleared']);
+  if (cleared && cleared.at >= prepared.at) return undefined;
+  return prepared;
+}
+
+/**
  * A media key on an entry means "this picture exists". Emitting a derived key
  * for an uncaptured person makes the view request a file that is not there and
  * fall back to a broken image, so presence is checked against the store once.
@@ -555,16 +571,11 @@ export function todayRungs(state: AnalyticsInput, now: Date): RungsPayload {
   for (const person of state.people) {
     if (hiddenPeople.has(person.id)) continue;
     const history = byPerson.get(person.id) ?? [];
-    const prepared = latest(history, PREPARED_TYPES);
+    // A failed send is not a send, and a draft you dismissed is not still waiting on you. The clear
+    // marker is an interaction rather than an approval field, because an expired approval may not
+    // exist any more while the prepared event still does.
+    const prepared = unsentPreparedDraft(history);
     if (!prepared) continue;
-    // A failed send is not a send: the draft is still waiting.
-    if (history.some((interaction) =>
-      SENT_TYPES.includes(interaction.type) && interaction.outcome === 'ok' && interaction.at >= prepared.at)) continue;
-    // A draft you dismissed is not still waiting on you. The marker is an
-    // interaction rather than an approval field, because an expired approval
-    // may not exist any more while the prepared event still does.
-    const cleared = latest(history, ['draft_cleared']);
-    if (cleared && cleared.at >= prepared.at) continue;
     const approval = state.approvals
       .filter((candidate) => candidate.payload.personId === person.id && candidate.createdAt >= prepared.at)
       .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))[0];

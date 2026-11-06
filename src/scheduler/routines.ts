@@ -1,17 +1,19 @@
 import type { Deps } from '../deps.js';
 import { AppError } from '../errors.js';
-import { pacingStatus, todayRungs } from '../domain/analytics.js';
+import { pacingStatus, todayRungs, unsentPreparedDraft } from '../domain/analytics.js';
 import { awaitDelay } from '../domain/pacing.js';
 import { DAY_MS } from '../config.js';
 import { checkAcceptedConnections, checkInbox, checkReplies } from '../tools/discovery.js';
 import { prepareFollowUp, prepareMessage } from '../tools/actions.js';
-import type { RoutineName, VariantStage } from '../types.js';
+import type { Interaction, RoutineName, VariantStage } from '../types.js';
 import type { Routine } from './runner.js';
 
 /** Produces draft text for one person at one stage. Injected so the routines never depend on a model client. */
 export type DraftFn = (personId: string, stage: VariantStage) => Promise<string>;
 
 const MAX_THREADS_PER_RUN = 10;
+/** Each relationship check is a profile visit under one browser hold, so a run checks at most this many. */
+const MAX_CONNECTION_CHECKS_PER_RUN = 10;
 const MAX_DRAFTS_PER_RUN = 5;
 /** Drafting calls a model, so failures are bounded too: a run never makes more than this many attempts. */
 const MAX_DRAFT_ATTEMPTS = 10;
@@ -28,24 +30,30 @@ function acceptedEntries(deps: Deps, now: Date) {
   return todayRungs(deps.store.raw(), now).groups.find((group) => group.rung === 'accepted_not_messaged')?.entries ?? [];
 }
 
-/** Person ids with an approval that can still be sent (not used, canceled or expired) for the given stage. */
-function liveApprovalPeople(deps: Deps, now: Date, stage: 'first_message' | 'follow_up'): Set<string> {
-  const nowIso = now.toISOString();
-  const ids = new Set<string>();
-  for (const approval of deps.store.listApprovals()) {
-    if (approval.kind !== 'message' || approval.usedAt !== undefined || approval.canceledAt !== undefined || approval.expiresAt <= nowIso) continue;
-    if ((approval.payload.stage === 'follow_up') !== (stage === 'follow_up')) continue;
-    ids.add(approval.payload.personId);
+/**
+ * Person ids that already have a current draft (prepared, never sent, never cleared), by the same rule
+ * the dashboard uses. Approval expiry does not count: an expired draft still waits on the owner, and
+ * re-drafting it every run would pile up drafts for the same people.
+ */
+function peopleWithCurrentDraft(deps: Deps): Set<string> {
+  const byPerson = new Map<string, Interaction[]>();
+  for (const i of deps.store.raw().interactions) {
+    if (i.personId === undefined) continue;
+    const list = byPerson.get(i.personId);
+    if (list) list.push(i); else byPerson.set(i.personId, [i]);
   }
+  const ids = new Set<string>();
+  for (const [personId, history] of byPerson) if (unsentPreparedDraft(history)) ids.add(personId);
   return ids;
 }
 
 const connectionReview: Routine = async ({ deps }) => {
-  const result = await checkAcceptedConnections(deps, {});
+  const result = await checkAcceptedConnections(deps, { limit: MAX_CONNECTION_CHECKS_PER_RUN });
   const people = result.newlyConnected.map((entry) => entry.person.id);
   const n = people.length;
   return {
-    summary: `${n} new ${plural(n, 'acceptance', 'acceptances')}; ${result.stillPending.length} still pending`,
+    summary: `${n} new ${plural(n, 'acceptance', 'acceptances')}; ${result.stillPending.length} still pending`
+      + `${result.notChecked > 0 ? `; ${result.notChecked} not checked this run` : ''}`,
     personIds: people.slice(0, MAX_PERSON_IDS),
     ...(n > 0 ? { notify: `${n} new ${plural(n, 'connection', 'connections')} accepted` } : {}),
   };
@@ -139,15 +147,14 @@ function recentlySkipped(deps: Deps, now: Date): Set<string> {
 
 function makeDraftGeneration(draft: DraftFn): Routine {
   return async ({ deps, now }) => {
-    const haveFirst = liveApprovalPeople(deps, now, 'first_message');
-    const haveFollow = liveApprovalPeople(deps, now, 'follow_up');
+    const haveDraft = peopleWithCurrentDraft(deps);
     const skippedRecently = recentlySkipped(deps, now);
     const work: Array<{ personId: string; campaignId?: string; stage: 'first_message' | 'follow_up' }> = [];
     for (const entry of acceptedEntries(deps, now)) {
-      if (entry.personId && !skippedRecently.has(entry.personId) && !haveFirst.has(entry.personId)) work.push({ personId: entry.personId, ...(entry.campaignId ? { campaignId: entry.campaignId } : {}), stage: 'first_message' });
+      if (entry.personId && !skippedRecently.has(entry.personId) && !haveDraft.has(entry.personId)) work.push({ personId: entry.personId, ...(entry.campaignId ? { campaignId: entry.campaignId } : {}), stage: 'first_message' });
     }
     for (const entry of dueFollowUps(deps, now)) {
-      if (entry.personId && !skippedRecently.has(entry.personId) && !haveFollow.has(entry.personId)) work.push({ personId: entry.personId, ...(entry.campaignId ? { campaignId: entry.campaignId } : {}), stage: 'follow_up' });
+      if (entry.personId && !skippedRecently.has(entry.personId) && !haveDraft.has(entry.personId)) work.push({ personId: entry.personId, ...(entry.campaignId ? { campaignId: entry.campaignId } : {}), stage: 'follow_up' });
     }
 
     const draftIds: string[] = [];

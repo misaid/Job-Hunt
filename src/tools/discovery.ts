@@ -12,6 +12,8 @@ import { buildPersonContext } from '../domain/draft-context.js';
 import { refreshPersonContext } from '../domain/context.js';
 import type { Campaign, Person, RawPerson } from '../types.js';
 
+const unique = <T>(items: T[]): T[] => [...new Set(items)];
+
 const ACCEPTED_TERMINAL_STATUSES = ['not_reached_out', 'messaged', 'replied', 'skipped'];
 
 async function resolveCompanyId(deps: Deps, campaign: Campaign | undefined, input: { company: string; companyUrl?: string }): Promise<string> {
@@ -93,7 +95,26 @@ export async function listConnections(deps: Deps, input: { company: string; camp
   });
 }
 
-export async function checkAcceptedConnections(deps: Deps, input: { campaignId?: string; since?: string }) {
+/**
+ * Batch order for relationship checks: never-verified targets form their own round and go first; once
+ * every target has been verified, the least recently verified go first. Ties keep the store's order.
+ */
+function verificationBatch<T extends { person: Person }>(targets: T[], limit: number | undefined): T[] {
+  if (limit === undefined || targets.length <= limit) return targets;
+  const unverified = targets.filter((row) => row.person.lastVerifiedAt === undefined);
+  if (unverified.length > 0) return unverified.slice(0, limit);
+  return targets
+    .map((row, index) => ({ row, index }))
+    .sort((a, b) => {
+      const x = a.row.person.lastVerifiedAt as string;
+      const y = b.row.person.lastVerifiedAt as string;
+      return x < y ? -1 : x > y ? 1 : a.index - b.index;
+    })
+    .slice(0, limit)
+    .map(({ row }) => row);
+}
+
+export async function checkAcceptedConnections(deps: Deps, input: { campaignId?: string; since?: string; limit?: number }) {
   // `unknown` targets are exactly the ones an ambiguous send left behind: the
   // user has checked LinkedIn, so re-visiting them is how a person gets unstuck.
   const targets = deps.store.listTargets({ status: ['requested', 'unknown'], ...(input.campaignId ? { campaignId: input.campaignId } : {}) })
@@ -102,12 +123,18 @@ export async function checkAcceptedConnections(deps: Deps, input: { campaignId?:
       const invite = deps.store.lastInteractionFor(row.person.id, ['invite_sent']);
       return invite !== undefined && invite.at >= input.since;
     });
-  if (targets.length === 0) return { newlyConnected: [], stillPending: [] };
-  const states = await deps.browser.checkRelationship(targets.map((row) => row.person.profileSlug));
+  if (targets.length === 0) return { newlyConnected: [], stillPending: [], notChecked: 0 };
+  // One checkRelationship call holds the browser for every profile it visits, so a scheduled run passes a limit.
+  const batch = verificationBatch(targets, input.limit);
+  const states = await deps.browser.checkRelationship(batch.map((row) => row.person.profileSlug));
+  deps.store.markPeopleVerified(
+    unique(batch.filter((row) => states.some((state) => state.slug === row.person.profileSlug)).map((row) => row.person.id)),
+    deps.now(),
+  );
   const newlyConnected: Array<{ person: Person; campaign: Campaign; relationship: string }> = [];
   const stillPending: string[] = [];
   for (const state of states) {
-    const row = targets.find((candidate) => candidate.person.profileSlug === state.slug);
+    const row = batch.find((candidate) => candidate.person.profileSlug === state.slug);
     if (!row) continue;
     if (state.relationship === 'connected') {
       deps.store.setPersonRelationship(row.person.id, 'connected', 1);
@@ -122,7 +149,7 @@ export async function checkAcceptedConnections(deps: Deps, input: { campaignId?:
       stillPending.push(state.slug);
     }
   }
-  return { newlyConnected, stillPending };
+  return { newlyConnected, stillPending, notChecked: targets.length - batch.length };
 }
 
 export const checkRepliesSchema = z.object({
@@ -459,8 +486,8 @@ export function registerDiscoveryTools(server: McpServer, deps: Deps): void {
   registerTool(server, deps, 'list_connections', 'List your existing 1st-degree connections at a company.', z.object({
     company: z.string(), campaignId: z.string().optional(),
   }), listConnections);
-  registerTool(server, deps, 'check_accepted_connections', 'Refresh pending invitations and report who accepted.', z.object({
-    campaignId: z.string().optional(), since: z.string().optional(),
+  registerTool(server, deps, 'check_accepted_connections', 'Refresh pending invitations and report who accepted. Optional limit caps how many profiles are visited (least recently verified first); notChecked says how many were left for later. Default: check all.', z.object({
+    campaignId: z.string().optional(), since: z.string().optional(), limit: z.number().int().positive().optional(),
   }), checkAcceptedConnections);
   registerTool(server, deps, 'get_outreach_context', 'Everything needed to draft: person, campaign JD, profile, follow-up state, the conversation (whole saved thread, overall sentiment, any newer preview), your sent messages, variants, limits, and pacing.', z.object({
     personId: z.string(), campaignId: z.string().optional(),
