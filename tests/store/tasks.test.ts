@@ -72,6 +72,26 @@ describe.each(backends)('tasks on $name', ({ file, make }) => {
     expect(open().listTasks()[0]!.lastRunAt).toBe(clock.toISOString());
   });
 
+  it('nextRunAt follows the settings timezone', () => {
+    store.updateSettings({ timezone: 'Asia/Tokyo' });
+    const task = store.createTask({ routine: 'daily_briefing', schedule: daily, createdBy: 'claude' });
+    // 08:00 UTC is 17:00 in Tokyo, so 09:30 JST tomorrow.
+    expect(task.nextRunAt).toBe('2026-11-06T00:30:00.000Z');
+    store.updateSettings({ timezone: 'UTC' });
+    expect(store.updateTask(task.id, { schedule: daily }).nextRunAt).toBe('2026-11-05T09:30:00.000Z');
+  });
+
+  it('a delayed run keeps retryAt across a reopen and resumeRun starts the next attempt', () => {
+    const task = store.createTask({ routine: 'daily_briefing', schedule: daily, createdBy: 'claude' });
+    const run = store.startRun({ taskId: task.id, idempotencyKey: 'k1' });
+    store.finishRun(run.id, { status: 'delayed', error: 'busy', retryAt: '2026-11-05T08:01:00.000Z' });
+    expect(open().raw().taskRuns[0]).toMatchObject({ status: 'delayed', retryAt: '2026-11-05T08:01:00.000Z' });
+    const resumed = open().resumeRun(run.id);
+    expect(resumed).toMatchObject({ status: 'running', attempt: 2 });
+    expect(resumed.retryAt).toBeUndefined();
+    expect(() => open().resumeRun(run.id)).toThrow(AppError);
+  });
+
   it('reply_review cannot be enabled until marks_thread_read is acknowledged', () => {
     expect(() => store.createTask({ routine: 'reply_review', schedule: daily, createdBy: 'claude' })).toThrow(AppError);
     const task = store.createTask({ routine: 'reply_review', schedule: daily, createdBy: 'claude', enabled: false });

@@ -281,6 +281,8 @@ export interface TaskRun {
   summary?: string;
   error?: string;
   attempt: number;
+  /** Set while status is 'delayed': when the scheduler retries this run. Persisted so a restart still retries. */
+  retryAt?: string;
   personIds: string[];
   draftIds: string[];
 }

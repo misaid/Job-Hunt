@@ -206,6 +206,7 @@ const taskRun = z.object({
   summary: text.optional(),
   error: text.optional(),
   attempt: z.number().int().min(1),
+  retryAt: ts.optional(),
   personIds: z.array(id).max(5_000),
   draftIds: z.array(id).max(5_000),
 });
