@@ -98,6 +98,15 @@ describe('streamable HTTP MCP server', () => {
     expect(await rawPost({ ...bearer('claude'), Host: 'LOCALHOST:9999' })).toBe(200);
   });
 
+  it('bracketed IPv6 and look-alike hosts', async () => {
+    expect(await rawPost({ ...bearer('claude'), Host: `[::1]:${server.port}` })).toBe(200);
+    expect(await rawPost({ ...bearer('claude'), Host: '[::1]' })).toBe(200);
+    expect(await rawPost({ ...bearer('claude'), Host: '[::1]evil.com' })).toBe(403);
+    expect(await rawPost({ ...bearer('claude'), Host: '[::1]:80evil' })).toBe(403);
+    expect(await rawPost({ ...bearer('claude'), Host: '127.0.0.1.evil.com' })).toBe(403);
+    expect(await rawPost({ ...bearer('claude'), Host: 'localhost.evil.com' })).toBe(403);
+  });
+
   it('allowedHosts entries are accepted case-insensitively', async () => {
     await server.close();
     await start({ allowedHosts: ['Box.tail1234.ts.net'] });
@@ -120,6 +129,42 @@ describe('streamable HTTP MCP server', () => {
   it('oversized body is 413', async () => {
     const big = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'x', params: { pad: 'a'.repeat(1_100_000) } });
     expect(await post(bearer('claude'), server.url, big)).toBe(413);
+  });
+
+  it('oversized body is still audited as an error', async () => {
+    const big = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'x', params: { pad: 'a'.repeat(1_100_000) } });
+    expect(await post(bearer('codex'), server.url, big)).toBe(413);
+    await new Promise((r) => setTimeout(r, 50));
+    const lines = fs.readFileSync(path.join(dir, 'audit.log'), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as Record<string, string>);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatchObject({ client: 'codex', method: 'invalid', outcome: 'error' });
+  });
+
+  it('every element of a batch is audited', async () => {
+    const batch = JSON.stringify([
+      { jsonrpc: '2.0', id: 1, method: 'tools/list' },
+      { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'mcp_status', arguments: {} } },
+      { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'auth_status', arguments: {} } },
+    ]);
+    await post(bearer('claude'), server.url, batch);
+    await new Promise((r) => setTimeout(r, 50));
+    const lines = fs.readFileSync(path.join(dir, 'audit.log'), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as Record<string, string>);
+    expect(lines.map((l) => `${l.method}:${l.tool ?? ''}`)).toEqual(['tools/list:', 'tools/call:mcp_status', 'tools/call:auth_status']);
+  });
+
+  it('muse direct tools/call of send_message is rejected', async () => {
+    const client = await connect(bearer('muse'));
+    let rejected = false;
+    try {
+      const result = await client.callTool({ name: 'send_message', arguments: { approvalId: 'x' } });
+      rejected = result.isError === true;
+    } catch {
+      rejected = true;
+    }
+    expect(rejected).toBe(true);
+    await client.close();
+    const lines = fs.readFileSync(path.join(dir, 'audit.log'), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as Record<string, string>);
+    expect(lines.find((l) => l.tool === 'send_message')?.outcome).toBe('error');
   });
 
   it('muse cannot call send_message (tool absent)', async () => {
