@@ -7,6 +7,9 @@ import { createShutdown } from './runtime/shutdown.js';
 import { runtime } from './runtime/runtime.js';
 import { clientsPath, loadOrCreateClientTokens } from './http/clients.js';
 import { startMcpHttpServer } from './http/server.js';
+import { startScheduler } from './scheduler/runner.js';
+import { buildRoutines } from './scheduler/routines.js';
+import { claudeDraftFn } from './scheduler/production-draft.js';
 
 const START_RETRIES = 5;
 const START_RETRY_MS = 500;
@@ -26,6 +29,7 @@ async function main(): Promise<void> {
   const deps = buildStandbyDeps(config);
   let acquired: { release(): void } | null = null;
   let http: { close(): Promise<void> } | null = null;
+  let stopScheduler: (() => void) | null = null;
   const releaseAll = (): void => {
     runtime.releaseLock();
     acquired?.release();
@@ -33,7 +37,8 @@ async function main(): Promise<void> {
   const shutdown = createShutdown({
     beginDrain: () => runtime.beginShutdown(),
     drain: async () => {
-      // Stop taking MCP requests first, then let a running browser action finish.
+      // Stop taking MCP requests and starting scheduled work first, then let a running browser action finish.
+      stopScheduler?.();
       await http?.close();
       await drainBrowser({ log });
     },
@@ -78,6 +83,8 @@ async function main(): Promise<void> {
     runtime: { shutdown },
   });
   http = server;
+  // Only the central service runs scheduled routines; the stdio entrypoint never does. Routines are read/draft only.
+  stopScheduler = startScheduler(deps, buildRoutines(deps, claudeDraftFn(deps)));
   log(`linkedin-mcp serve: MCP endpoint ${server.url} (loopback only)`);
   log(`Expose it on your tailnet with: tailscale serve --bg --https=443 http://127.0.0.1:${server.port}`);
   log(`Per-client bearer tokens are in ${clientsPath(config.dataDir)} (mode 0600). Token values are never printed; read or rotate them there.`);

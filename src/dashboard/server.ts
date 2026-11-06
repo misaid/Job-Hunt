@@ -18,7 +18,7 @@ import type { ClearableRung } from '../shared/analytics-contract.js';
 import type { JobStatus, Settings } from '../types.js';
 import {
   summaryPayload, jobsPayload, peoplePayload, campaignsPayload, campaignPayload, perfPayload,
-  variantsPayload, settingsPayload, personDetailPayload, jobDetailPayload,
+  variantsPayload, settingsPayload, personDetailPayload, jobDetailPayload, notificationsPayload,
 } from './api.js';
 
 /** The stages the board can put a job in; `skipped` is the board's "cleared". */
@@ -370,6 +370,15 @@ export async function startDashboardServer(opts: {
         return;
       }
 
+      const dismissRoute = /^\/api\/notifications\/([A-Za-z0-9_-]+)\/dismiss$/.exec(url.pathname);
+      if (dismissRoute) {
+        if (req.method !== 'POST') { json(res, 405, { error: 'use POST to dismiss a notification' }); return; }
+        const id = dismissRoute[1] as string;
+        if (!store.raw().notifications.some((n) => n.id === id)) { json(res, 404, { error: 'no such notification' }); return; }
+        json(res, 200, store.markNotification(id, 'dismissed'));
+        return;
+      }
+
       if (url.pathname === '/api/settings' && req.method !== 'GET') {
         if (req.method !== 'POST') { json(res, 405, { error: 'use POST to update settings' }); return; }
         const body = await readJsonBody(req);
@@ -448,6 +457,7 @@ export async function startDashboardServer(opts: {
       }
       if (url.pathname === '/api/variants') { json(res, 200, variantsPayload(state)); return; }
       if (url.pathname === '/api/settings') { json(res, 200, settingsPayload(state, now())); return; }
+      if (url.pathname === '/api/notifications') { json(res, 200, notificationsPayload(state)); return; }
 
       const jobDetail = /^\/api\/job\/([A-Za-z0-9_-]+)$/.exec(url.pathname);
       if (jobDetail) {
