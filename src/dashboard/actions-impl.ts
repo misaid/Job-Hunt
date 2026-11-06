@@ -143,7 +143,7 @@ export function createDashboardActions(
       }
 
       const campaignId = found.campaignId ?? undefined;
-      const ctx = await getOutreachContext(deps, { personId, ...(campaignId ? { campaignId } : {}), refresh: 'auto' });
+      const ctx = await getOutreachContext(deps, { personId, ...(campaignId ? { campaignId } : {}) });
       const out = await draftReply({
         person: { name: person.name, headline: person.headline, company: person.company },
         campaign: ctx.campaign
