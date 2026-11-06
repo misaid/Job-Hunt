@@ -71,6 +71,8 @@ export interface Person {
   companyChangedAt?: string;
   /** When employment and posts were last stored by a context refresh. */
   contextRefreshedAt?: string;
+  /** When a context refresh last tried LinkedIn, whatever the outcome. 'auto' refreshes wait 6 hours after it. */
+  contextAttemptedAt?: string;
   employment?: EmploymentContext;
   recentPosts?: RecentPostContext[];
 }

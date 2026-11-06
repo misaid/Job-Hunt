@@ -103,6 +103,9 @@ export function deliveredCount(bodies: readonly string[], text: string): number 
   return bodies.filter((body) => normalizeMessageText(body) === wanted).length;
 }
 
+/** Errors from the recent-activity read that must not be swallowed into "no posts". */
+const ACTIVITY_FATAL: ReadonlySet<string> = new Set(['SESSION_EXPIRED', 'RATE_LIMITED', 'MCP_STANDBY', 'BROWSER_BUSY', 'SHUTTING_DOWN']);
+
 const CONFIRM_POLL_MS = 500;
 /** About 15 seconds of polling for the delivered bubble. */
 const CONFIRM_POLLS = 30;
@@ -272,8 +275,15 @@ export class PlaywrightBrowser implements Browser {
     let posts: RecentPostContext[] = [];
     try {
       const activityHtml = await this.navigate(LINKEDIN.profileActivity(slug), 'profile-activity');
+      const landed = this.session.page.url();
+      if (landed.includes('/login') || landed.includes('/authwall')) {
+        throw new AppError('SESSION_EXPIRED', 'LinkedIn redirected to the login wall.', 'Run `npm run login` to refresh the session, then retry.');
+      }
       posts = parseRecentPosts(activityHtml, observedAt, limit).slice(0, limit);
-    } catch {
+    } catch (err) {
+      // Session, login-wall and rate-limit errors surface as they do for every other read; a failed
+      // navigation or an unparseable activity page (SELECTOR_FAILED and the like) degrades to no posts.
+      if (err instanceof AppError && ACTIVITY_FATAL.has(err.code)) throw err;
       posts = [];
     }
     return { employment, posts };
