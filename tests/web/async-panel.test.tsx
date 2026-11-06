@@ -47,6 +47,24 @@ describe('AsyncPanel', () => {
     expect(box.value).toBe('acme');
   });
 
+  it('never hands the previous path\'s payload to the view when the path changes (list -> detail)', async () => {
+    stubFetch(() => new Response(JSON.stringify({ campaigns: [] }), { status: 200 }));
+    const seen: unknown[] = [];
+    const view = (d: { campaigns?: unknown[]; campaign?: { id: string } }) => {
+      seen.push(d);
+      // A detail view reads payload.campaign; the list payload has none and would crash it.
+      return <p>{d.campaign === undefined ? 'list' : d.campaign.id}</p>;
+    };
+    const { rerender } = render(<AsyncPanel<{ campaigns?: unknown[]; campaign?: { id: string } }> path="/api/campaigns">{view}</AsyncPanel>);
+    expect(await screen.findByText('list')).toBeTruthy();
+    seen.length = 0;
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ campaign: { id: 'cmp_1' } }), { status: 200 })));
+    rerender(<AsyncPanel<{ campaigns?: unknown[]; campaign?: { id: string } }> path="/api/campaign/cmp_1">{view}</AsyncPanel>);
+    // The detail path is loading: the list payload must not be rendered by the detail view.
+    expect(seen).toEqual([]);
+    expect(await screen.findByText('cmp_1')).toBeTruthy();
+  });
+
   it('says what failed, with a Try again that refetches', async () => {
     const calls = stubFetch((n) => (n === 1 ? new Response('boom', { status: 500 }) : new Response(JSON.stringify({ n: 7 }), { status: 200 })));
     render(<AsyncPanel<{ n: number }> path="/api/x" label="Insights">{(d) => <p>value {d.n}</p>}</AsyncPanel>);
