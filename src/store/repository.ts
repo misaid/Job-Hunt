@@ -202,6 +202,10 @@ export class Store {
     return this.update((doc) => tasks.finishRun(doc, id, input, this.clock()));
   }
 
+  resumeRun(id: string): TaskRun {
+    return this.update((doc) => tasks.resumeRun(doc, id, this.clock()));
+  }
+
   addNotification(input: tasks.AddNotificationInput): Notification {
     return this.update((doc) => tasks.addNotification(doc, input, this.clock()));
   }

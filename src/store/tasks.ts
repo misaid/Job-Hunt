@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { AppError } from '../errors.js';
 import type { ClientName } from '../http/clients.js';
+import { computeNextRun } from '../scheduler/schedule.js';
 import type {
   ContextFact, DraftContextSnapshot, Notification, RoutineName, ScheduledTask, SideEffect, TaskRun,
 } from '../types.js';
@@ -37,6 +38,8 @@ export interface FinishRunInput {
   error?: string;
   personIds?: string[];
   draftIds?: string[];
+  /** With status 'delayed': when the scheduler should try this run again. */
+  retryAt?: string;
 }
 
 export interface AddNotificationInput {
@@ -52,17 +55,6 @@ export interface SaveContextSnapshotInput {
 }
 
 export const sideEffectsFor = (routine: RoutineName): SideEffect[] => (routine === 'reply_review' ? ['marks_thread_read'] : []);
-
-/** The next daily occurrence strictly after `from`, in the server's local time. */
-export function nextRunAfter(schedule: TaskSchedule, from: Date): string {
-  const next = new Date(from);
-  next.setHours(schedule.hour, schedule.minute, 0, 0);
-  while (next.getTime() <= from.getTime() || (schedule.weekdaysOnly && [0, 6].includes(next.getDay()))) {
-    next.setDate(next.getDate() + 1);
-    next.setHours(schedule.hour, schedule.minute, 0, 0);
-  }
-  return next.toISOString();
-}
 
 function validateSchedule(schedule: TaskSchedule): void {
   const ok = schedule.kind === 'daily'
@@ -100,7 +92,7 @@ export function createTask(doc: StateDoc, input: CreateTaskInput, now: Date): Sc
     sideEffects: sideEffectsFor(input.routine),
     acknowledgedSideEffects: [...(input.acknowledgedSideEffects ?? [])],
     createdBy: input.createdBy,
-    nextRunAt: nextRunAfter(input.schedule, now),
+    nextRunAt: computeNextRun(input.schedule, now, doc.settings.timezone).toISOString(),
   };
   assertCanEnable(task);
   doc.scheduledTasks.push(task);
@@ -113,7 +105,7 @@ export function updateTask(doc: StateDoc, id: string, patch: UpdateTaskPatch, no
   if (patch.schedule) {
     validateSchedule(patch.schedule);
     next.schedule = { ...patch.schedule };
-    next.nextRunAt = nextRunAfter(next.schedule, now);
+    next.nextRunAt = computeNextRun(next.schedule, now, doc.settings.timezone).toISOString();
   }
   if (patch.enabled !== undefined) next.enabled = patch.enabled;
   if (patch.acknowledgedSideEffects) next.acknowledgedSideEffects = [...patch.acknowledgedSideEffects];
@@ -153,12 +145,30 @@ export function finishRun(doc: StateDoc, id: string, input: FinishRunInput, now:
   if (!run) throw new AppError('NOT_FOUND', `No task run with id ${id}`, 'Start a run before finishing it.');
   run.status = input.status;
   run.endedAt = now.toISOString();
+  if (input.status === 'delayed' && input.retryAt !== undefined) run.retryAt = input.retryAt;
+  else delete run.retryAt;
   if (input.summary !== undefined) run.summary = input.summary;
   if (input.error !== undefined) run.error = input.error;
   if (input.personIds) run.personIds = [...input.personIds];
   if (input.draftIds) run.draftIds = [...input.draftIds];
   const task = doc.scheduledTasks.find((t) => t.id === run.taskId);
   if (task) task.lastRunAt = run.endedAt;
+  return run;
+}
+
+/** Put a delayed run back to 'running' for its next attempt (same run, same idempotency key). */
+export function resumeRun(doc: StateDoc, id: string, now: Date): TaskRun {
+  const run = doc.taskRuns.find((r) => r.id === id);
+  if (!run) throw new AppError('NOT_FOUND', `No task run with id ${id}`, 'Start a run before resuming it.');
+  if (run.status !== 'delayed') {
+    throw new AppError('IN_FLIGHT', `Task run ${id} is ${run.status}, not delayed.`, 'Only a delayed run can be retried.', { runId: id });
+  }
+  run.status = 'running';
+  run.attempt += 1;
+  run.startedAt = now.toISOString();
+  delete run.retryAt;
+  delete run.endedAt;
+  delete run.error;
   return run;
 }
 
