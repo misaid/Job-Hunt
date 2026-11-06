@@ -31,6 +31,7 @@ export function AsyncPanel<T>({
   children,
   onLoaded,
   label = 'This view',
+  keepPrevious,
 }: {
   path: string;
   /** Changing it refetches the same path and keeps the current payload on screen meanwhile. */
@@ -39,8 +40,10 @@ export function AsyncPanel<T>({
   onLoaded?: (data: T) => void;
   /** Names the view in the loading and error messages. */
   label?: string;
+  /** Names the payload's shape. A changed `path` keeps a payload loaded under the same name on screen, dimmed and busy, until the new one arrives. */
+  keepPrevious?: string;
 }) {
-  const { data, error, loading, reload } = useEndpoint<T>(path, reloadKey);
+  const { data, error, loading, reload } = useEndpoint<T>(path, reloadKey, keepPrevious);
   useEffect(() => {
     if (data !== null && onLoaded !== undefined) onLoaded(data);
   }, [data, onLoaded]);
@@ -70,7 +73,7 @@ export function AsyncPanel<T>({
     );
   }
   return (
-    <div aria-busy={loading}>
+    <div aria-busy={loading} className={keepPrevious !== undefined && loading ? 'opacity-60 transition-opacity' : undefined}>
       {state === 'ready-with-error' ? (
         <div role="alert" className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-coral-soft px-3 py-2 text-sm text-coral-ink">
           <span>Could not refresh: {error}. Showing what was loaded earlier.</span>
