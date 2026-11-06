@@ -42,7 +42,7 @@ function liveApprovalPeople(deps: Deps, now: Date, stage: 'first_message' | 'fol
 
 const connectionReview: Routine = async ({ deps }) => {
   const result = await checkAcceptedConnections(deps, {});
-  const people = result.newlyConnected.map((entry) => (entry.person as { id: string }).id);
+  const people = result.newlyConnected.map((entry) => entry.person.id);
   const n = people.length;
   return {
     summary: `${n} new ${plural(n, 'acceptance', 'acceptances')}; ${result.stillPending.length} still pending`,
@@ -59,9 +59,23 @@ const replyReview: Routine = async ({ deps, task }) => {
       'Acknowledge the marks_thread_read side effect on the task, then run it again. Nothing was opened.',
     );
   }
-  // The inbox list is read-only. Only people it reports as having replied get their thread opened.
-  const inbox = await checkInbox(deps, {});
-  const candidates = unique(inbox.newReplies.map((reply) => reply.personId));
+  // The inbox list is read-only. checkInbox records every new reply as reply_detected, so the candidates
+  // come from persisted state: connected people whose latest detection is newer than their last thread read.
+  // Whatever is beyond this run's cap stays a candidate for the next run.
+  await checkInbox(deps, {});
+  const latestDetected = new Map<string, string>();
+  for (const i of deps.store.raw().interactions) {
+    if (i.type !== 'reply_detected' || i.outcome !== 'ok' || i.personId === undefined) continue;
+    const prev = latestDetected.get(i.personId);
+    if (prev === undefined || i.at > prev) latestDetected.set(i.personId, i.at);
+  }
+  const candidates = [...latestDetected.entries()]
+    .filter(([personId, at]) => {
+      const person = deps.store.getPerson(personId);
+      return person.relationship === 'connected' && (person.thread === undefined || person.thread.readAt < at);
+    })
+    .sort((a, b) => (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0))
+    .map(([personId]) => personId);
   const toRead = candidates.slice(0, MAX_THREADS_PER_RUN);
   const needReview: string[] = [];
   let failed = 0;
@@ -111,21 +125,34 @@ const dailyBriefing: Routine = async ({ deps, now }) => {
   return { summary: message, notify: message };
 };
 
+const SKIP_MARKER = 'scheduler: draft skipped';
+
+/** People a scheduled draft failed for within the last 24 hours; they are not retried until the marker ages out. */
+function recentlySkipped(deps: Deps, now: Date): Set<string> {
+  const since = new Date(now.getTime() - DAY_MS).toISOString();
+  const ids = new Set<string>();
+  for (const i of deps.store.raw().interactions) {
+    if (i.type === 'note' && i.personId !== undefined && i.at >= since && i.text?.startsWith(SKIP_MARKER)) ids.add(i.personId);
+  }
+  return ids;
+}
+
 function makeDraftGeneration(draft: DraftFn): Routine {
   return async ({ deps, now }) => {
     const haveFirst = liveApprovalPeople(deps, now, 'first_message');
     const haveFollow = liveApprovalPeople(deps, now, 'follow_up');
+    const skippedRecently = recentlySkipped(deps, now);
     const work: Array<{ personId: string; campaignId?: string; stage: 'first_message' | 'follow_up' }> = [];
     for (const entry of acceptedEntries(deps, now)) {
-      if (entry.personId && !haveFirst.has(entry.personId)) work.push({ personId: entry.personId, ...(entry.campaignId ? { campaignId: entry.campaignId } : {}), stage: 'first_message' });
+      if (entry.personId && !skippedRecently.has(entry.personId) && !haveFirst.has(entry.personId)) work.push({ personId: entry.personId, ...(entry.campaignId ? { campaignId: entry.campaignId } : {}), stage: 'first_message' });
     }
     for (const entry of dueFollowUps(deps, now)) {
-      if (entry.personId && !haveFollow.has(entry.personId)) work.push({ personId: entry.personId, ...(entry.campaignId ? { campaignId: entry.campaignId } : {}), stage: 'follow_up' });
+      if (entry.personId && !skippedRecently.has(entry.personId) && !haveFollow.has(entry.personId)) work.push({ personId: entry.personId, ...(entry.campaignId ? { campaignId: entry.campaignId } : {}), stage: 'follow_up' });
     }
 
     const draftIds: string[] = [];
     const personIds: string[] = [];
-    let skipped = 0;
+    const skipReasons = new Map<string, number>();
     let attempts = 0;
     for (const item of work) {
       if (draftIds.length >= MAX_DRAFTS_PER_RUN || attempts >= MAX_DRAFT_ATTEMPTS) break;
@@ -136,13 +163,21 @@ function makeDraftGeneration(draft: DraftFn): Routine {
         const saved = item.stage === 'follow_up' ? await prepareFollowUp(deps, input) : await prepareMessage(deps, input);
         draftIds.push(saved.approvalId);
         personIds.push(item.personId);
-      } catch {
-        skipped += 1;
+      } catch (err) {
+        const code = err instanceof AppError ? err.code : 'DRAFT_FAILED';
+        skipReasons.set(code, (skipReasons.get(code) ?? 0) + 1);
+        // Marker only: the code, never the draft text or the error message.
+        deps.store.appendInteraction({
+          type: 'note', personId: item.personId, ...(item.campaignId ? { campaignId: item.campaignId } : {}),
+          text: `${SKIP_MARKER} (${code})`,
+        });
       }
     }
     const n = draftIds.length;
+    const skipped = [...skipReasons.values()].reduce((a, b) => a + b, 0);
+    const reasons = [...skipReasons.entries()].map(([code, count]) => `${code} x${count}`).join(', ');
     return {
-      summary: `${n} ${plural(n, 'draft', 'drafts')} saved for review${skipped > 0 ? `, ${skipped} skipped` : ''}`,
+      summary: `${n} ${plural(n, 'draft', 'drafts')} saved for review${skipped > 0 ? `, ${skipped} skipped (${reasons})` : ''}`,
       personIds: personIds.slice(0, MAX_PERSON_IDS),
       draftIds,
       ...(n > 0 ? { notify: `${n} ${plural(n, 'draft is', 'drafts are')} ready for your review` } : {}),

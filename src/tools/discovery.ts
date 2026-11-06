@@ -102,7 +102,7 @@ export async function checkAcceptedConnections(deps: Deps, input: { campaignId?:
     });
   if (targets.length === 0) return { newlyConnected: [], stillPending: [] };
   const states = await deps.browser.checkRelationship(targets.map((row) => row.person.profileSlug));
-  const newlyConnected: Array<{ person: unknown; campaign: unknown; relationship: string }> = [];
+  const newlyConnected: Array<{ person: Person; campaign: Campaign; relationship: string }> = [];
   const stillPending: string[] = [];
   for (const state of states) {
     const row = targets.find((candidate) => candidate.person.profileSlug === state.slug);
