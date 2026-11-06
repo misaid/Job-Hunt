@@ -35,8 +35,12 @@ const DEFAULT_RETRY_DELAYS_MS = [60_000, 300_000, 900_000];
 const INTERRUPTED_AFTER_MS = 10 * 60_000;
 
 const SEND_INTERACTIONS: readonly InteractionType[] = ['invite_sent', 'message_sent'];
-/** Store methods that consume or settle a send approval (`update` is what `consumeApproval` locks through). */
-const BLOCKED_STORE_METHODS = new Set<PropertyKey>(['update', 'settleApproval', 'replaceAll']);
+/** Store methods that consume, settle or cancel an approval (`update` is what `consumeApproval` locks through).
+ * Creating an approval (a draft) stays allowed. */
+const BLOCKED_STORE_METHODS = new Set<PropertyKey>(['update', 'settleApproval', 'cancelApproval', 'replaceAll']);
+
+/** Ids of runs this process is executing right now. A stale-run sweep must never fail one of these. */
+const executing = new Set<string>();
 
 function cannotSend(what: string): AppError {
   return new AppError(
@@ -108,6 +112,7 @@ async function execute(
   retryDelaysMs: number[],
 ): Promise<void> {
   const routine = routines[task.routine];
+  executing.add(run.id);
   try {
     if (!routine) throw new Error(`no routine registered for ${task.routine}`);
     const result = await runAsRoutine(() => routine({ deps: sendGuardedDeps(deps), task: { ...task }, run: { ...run }, now }));
@@ -117,7 +122,14 @@ async function execute(
       ...(result.personIds ? { personIds: result.personIds } : {}),
       ...(result.draftIds ? { draftIds: result.draftIds } : {}),
     });
-    if (result.notify) deps.store.addNotification({ message: result.notify, taskRunId: run.id });
+    // Best effort: a failed notification must not turn a finished run into a failed one.
+    if (result.notify) {
+      try {
+        deps.store.addNotification({ message: result.notify, taskRunId: run.id });
+      } catch (err) {
+        console.error(`[scheduler] run ${run.id} finished but its notification failed: ${errorText(err)}`);
+      }
+    }
   } catch (err) {
     if (err instanceof AppError && err.code === 'BROWSER_BUSY') {
       const delay = retryDelaysMs[run.attempt - 1];
@@ -127,6 +139,8 @@ async function execute(
       }
     }
     deps.store.finishRun(run.id, { status: 'failed', error: errorText(err) });
+  } finally {
+    executing.delete(run.id);
   }
   advance(deps, task, now);
 }
@@ -187,6 +201,7 @@ async function tick(
   stopped: () => boolean,
 ): Promise<void> {
   const retryDelaysMs = opts.retryDelaysMs ?? DEFAULT_RETRY_DELAYS_MS;
+  failInterruptedRuns(deps, now);
   let ids: string[];
   try {
     ids = deps.store.listTasks().map((t) => t.id);
@@ -204,11 +219,21 @@ async function tick(
   }
 }
 
-/** Runs left 'running' by a crashed process are marked failed, and their task moves to its next slot. */
+/**
+ * Runs left 'running' by a crashed process (started over 10 minutes ago and not executing in this
+ * process) are marked failed, and their task moves past that slot. Called at start and every tick,
+ * so a crash shortly before a restart cannot leave a task stuck on its slot key. Never throws.
+ */
 function failInterruptedRuns(deps: Deps, now: Date): void {
-  const stale = deps.store.raw().taskRuns.filter(
-    (r) => r.status === 'running' && now.getTime() - Date.parse(r.startedAt) > INTERRUPTED_AFTER_MS,
-  );
+  let stale: TaskRun[];
+  try {
+    stale = deps.store.raw().taskRuns.filter(
+      (r) => r.status === 'running' && !executing.has(r.id) && now.getTime() - Date.parse(r.startedAt) > INTERRUPTED_AFTER_MS,
+    );
+  } catch (err) {
+    console.error(`[scheduler] could not check for interrupted runs: ${errorText(err)}`);
+    return;
+  }
   for (const run of stale) {
     try {
       deps.store.finishRun(run.id, { status: 'failed', error: 'interrupted' });
