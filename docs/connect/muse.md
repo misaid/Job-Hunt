@@ -13,14 +13,15 @@ exact field names are not documented here.
 
 ## What Muse can and cannot do
 
-Can: read tools (campaigns, people, jobs, stats, inbox list), briefings, `create_scheduled_task`,
+Can: read tools (campaigns, people, jobs, stats, settings, inbox list), briefings, `create_scheduled_task`,
 `list_scheduled_tasks`, `cancel_scheduled_task`, `list_notifications`, `mark_notification`, draft creation
 (`prepare_message`, `prepare_follow_up`, `prepare_connection_request(s)`) and approval status
 (`list_approvals`, `cancel_approval`).
 
 Cannot (not listed, and refused if called directly): `send_message`, `send_connection_request`,
-`auth_status`, `close_overlay`, `capture_media`, `export_data`, `import_data`, and `take_over` (which no
-HTTP client gets).
+`auth_status`, `close_overlay`, `capture_media`, `export_data`, `import_data`, `update_settings` (Muse can
+read settings with `get_settings` but cannot change pacing caps, quiet hours or goals), and `take_over`
+(which no HTTP client gets).
 
 Scheduled routines are read-only or draft-only. They never send. Every send needs a fresh approval and
 the owner's explicit go-ahead, one at a time, in the dashboard ("Yes, send to <name>") or in an AI client
@@ -42,7 +43,7 @@ daily briefing and draft generation.
 ## Verify it works
 
 Ask Muse to call `mcp_status` and `list_scheduled_tasks`. Then ask for the tool list: it must not include
-`send_message`, `send_connection_request`, `export_data` or `import_data`.
+`send_message`, `send_connection_request`, `export_data`, `import_data` or `update_settings`.
 
 ## Troubleshooting
 
