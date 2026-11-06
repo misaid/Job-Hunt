@@ -71,6 +71,10 @@ curl -i https://<host>.<tailnet>.ts.net/mcp          # 401 without a token
 Then connect a client (see its guide) and call `mcp_status` (should report the service as active)
 and `list_scheduled_tasks` (empty list on a fresh install).
 
+Over HTTP, `mcp_status` reports the dashboard URL without its `?t=` token (the token authorises the
+dashboard API, including sends and hand-over, so no HTTP client is given it). To open the dashboard
+remotely, read the token yourself from `<dataDir>/dashboard-token` on the desktop and append `?t=<token>`.
+
 ## Manual end-to-end checklist (laptop to desktop)
 
 Real Tailscale is not exercised by the automated tests. The tests run the HTTP server on loopback and

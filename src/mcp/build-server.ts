@@ -51,6 +51,6 @@ export function buildServer(deps: MutableDeps, opts: { client?: ClientName; runt
   registerMediaTools(target, deps);
   registerHealthTools(target, deps);
   registerTaskTools(target, deps, opts.client ? { client: opts.client } : {});
-  registerRuntimeTools(target, deps, opts.runtime);
+  registerRuntimeTools(target, deps, { ...opts.runtime, ...(opts.client ? { client: opts.client } : {}) });
   return server;
 }
