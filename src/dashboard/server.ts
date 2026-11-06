@@ -56,18 +56,27 @@ export function resolveDashboardPort(env: NodeJS.ProcessEnv = process.env, fallb
  * `Origin` on a cross-site POST, so a missing one means a hand-rolled client, not a page the owner
  * has open: refuse it rather than guess. (Reads are exempt; see the caller.)
  */
-export function requireSameOrigin(req: http.IncomingMessage): boolean {
+export function requireSameOrigin(req: http.IncomingMessage, extraHosts?: string[]): boolean {
   const origin = req.headers.origin;
   if (origin === undefined) return false;
-  return origin === `http://${req.headers.host ?? ''}`;
+  if (origin === `http://${req.headers.host ?? ''}`) return true;
+  // Behind a TLS-terminating proxy (Tailscale Serve) the page's origin is https://<configured host>, and the Host header must be that same host.
+  const host = (req.headers.host ?? '').toLowerCase();
+  const extras = normalizeHosts(extraHosts);
+  return host !== '' && extras.has(host) && origin.toLowerCase() === `https://${host}`;
+}
+
+function normalizeHosts(hosts: string[] | undefined): Set<string> {
+  return new Set((hosts ?? []).map((h) => h.trim().toLowerCase()).filter((h) => h.length > 0));
 }
 
 /**
  * The Host header must name this server: loopback and the port actually listening. A DNS-rebinding page
  * reaches 127.0.0.1 under its own hostname, so the hostname is the only thing that tells it apart.
  */
-export function hostAllowed(hostHeader: string | undefined, port: number): boolean {
+export function hostAllowed(hostHeader: string | undefined, port: number, extraHosts?: string[]): boolean {
   if (hostHeader === undefined) return false;
+  if (extraHosts !== undefined && normalizeHosts(extraHosts).has(hostHeader.trim().toLowerCase())) return true;
   const match = /^(127\.0\.0\.1|localhost):(\d{1,5})$/i.exec(hostHeader.trim());
   return match !== null && Number(match[2]) === port;
 }
@@ -156,6 +165,8 @@ export async function startDashboardServer(opts: {
   actions?: DashboardActions;
   /** Present only when the MCP embeds the dashboard: lets the owner hand the browser over. */
   runtime?: { shutdown(): void | Promise<void>; isShuttingDown?: () => boolean };
+  /** Extra Host values (e.g. a Tailscale Serve name) accepted when a TLS proxy fronts the dashboard. Absent: loopback only. */
+  extraHosts?: string[];
 }): Promise<DashboardServer> {
   const host = '127.0.0.1';
   const port = opts.port ?? resolveDashboardPort();
@@ -225,7 +236,7 @@ export async function startDashboardServer(opts: {
     try {
       for (const [name, value] of Object.entries(SECURITY_HEADERS)) res.setHeader(name, value);
       const listening = server.address();
-      if (!hostAllowed(req.headers.host, typeof listening === 'object' && listening !== null ? listening.port : port)) {
+      if (!hostAllowed(req.headers.host, typeof listening === 'object' && listening !== null ? listening.port : port, opts.extraHosts)) {
         json(res, 403, { error: 'unexpected Host header' });
         return;
       }
@@ -255,7 +266,7 @@ export async function startDashboardServer(opts: {
         return;
       }
 
-      if (!readOnly && url.pathname.startsWith('/api/') && !requireSameOrigin(req)) {
+      if (!readOnly && url.pathname.startsWith('/api/') && !requireSameOrigin(req, opts.extraHosts)) {
         json(res, 403, { error: 'cross-origin request refused' });
         return;
       }
