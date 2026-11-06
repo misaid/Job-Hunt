@@ -43,7 +43,7 @@ export function GroupBars({ groupBy, groups }: GroupBarsProps) {
             <XAxis dataKey="name" tick={AXIS_TICK} interval={0} />
             <YAxis domain={[0, 100]} tick={AXIS_TICK} width={36} />
             <Tooltip formatter={(value) => formatPercent(Number(value))} />
-            <Bar isAnimationActive={false} dataKey="value" fill={SERIES_COLOR} radius={[2, 2, 0, 0]} maxBarSize={40} />
+            <Bar dataKey="value" fill={SERIES_COLOR} radius={[2, 2, 0, 0]} maxBarSize={40} />
           </BarChart>
         </ResponsiveContainer>
       </ChartFrame>
