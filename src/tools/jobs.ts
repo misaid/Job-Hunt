@@ -128,10 +128,10 @@ export function registerJobTools(server: McpServer, deps: Deps): void {
     company: z.string().optional(),
     limit: z.number().int().min(1).max(100).optional(),
   }), listJobs);
-  registerTool(server, deps, 'set_job_status', "Set a stored job record's status and optional note, including an interview-pipeline stage (phone_screen, onsite, offer, rejected). jobId is the internal job_... id from search_jobs or list_jobs, not LinkedIn's posting id.", z.object({
+  registerTool(server, deps, 'set_job_status', "Set a stored job record's status and optional note, including an interview-pipeline stage (campaign_started, phone_screen, onsite, offer, rejected). jobId is the internal job_... id from search_jobs or list_jobs, not LinkedIn's posting id.", z.object({
     jobId: z.string(), status: z.enum(JOB_STATUSES), note: z.string().optional(),
   }), setJobStatus);
-  registerTool(server, deps, 'add_job_for_campaign', 'Create a job record for a campaign that has none — e.g. one applied to directly, never found through search_jobs — so set_job_status and the dashboard work the same way for it as for any discovered posting. Fields default from the campaign (title from roleTitle, status "applied" if the campaign has appliedAt, else "new"); override any of them. Calling it again for the same campaign returns the existing job unchanged.', z.object({
+  registerTool(server, deps, 'add_job_for_campaign', 'Create a job record for a campaign that has none — e.g. one applied to directly, never found through search_jobs — so set_job_status and the dashboard work the same way for it as for any discovered posting. Fields default from the campaign (title from roleTitle, status "applied" if the campaign has appliedAt, else "campaign_started"); override any of them. Calling it again for the same campaign returns the existing job unchanged.', z.object({
     campaignId: z.string(), title: z.string().optional(), location: z.string().optional(),
     workplaceType: z.enum(WORKPLACE_TYPES).optional(), url: z.string().optional(), postedAt: z.string().optional(),
   }), addJobForCampaign);
