@@ -234,6 +234,7 @@ export interface MessageOutcome {
 }
 
 export type WorkplaceType = 'on_site' | 'remote' | 'hybrid' | 'unknown';
+export type DiscoverySource = 'indeed' | 'linkedin' | 'hiringcafe' | 'other';
 export type JobStatus = 'new' | 'campaign_started' | 'applied' | 'phone_screen' | 'onsite' | 'offer' | 'rejected' | 'skipped';
 
 /** One delivered message in a LinkedIn conversation. */

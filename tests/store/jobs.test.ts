@@ -321,3 +321,57 @@ describe('job history and interviews', () => {
     expect(job.history).toEqual([{ status: 'applied', at: '2026-10-19T12:00:00.000Z' }]);
   });
 });
+
+describe('upsertDiscoveredJob', () => {
+  it('creates a new job with a discovered: posting id', () => {
+    const { job, created } = store.upsertDiscoveredJob({ source: 'indeed', title: 'IT Admin', company: 'Acme', location: 'Edmonton, AB' });
+    expect(created).toBe(true);
+    expect(job.status).toBe('new');
+    expect(job.postingId.startsWith('discovered:')).toBe(true);
+    expect(job.id.startsWith('job_')).toBe(true);
+    expect(job.workplaceType).toBe('unknown');
+  });
+
+  it('matches the same job from another source by normalized company, title, and first location token', () => {
+    const first = store.upsertDiscoveredJob({ source: 'indeed', title: 'Senior IT Admin ', company: 'Acme Corp.', location: 'Edmonton, AB' });
+    const second = store.upsertDiscoveredJob({ source: 'hiringcafe', title: 'senior it admin', company: 'acme corp', location: 'Edmonton, Alberta' });
+    expect(second.created).toBe(false);
+    expect(second.job.id).toBe(first.job.id);
+    expect(store.listJobs()).toHaveLength(1);
+  });
+
+  it('does not match the same role in a different city', () => {
+    store.upsertDiscoveredJob({ source: 'indeed', title: 'IT Admin', company: 'Acme', location: 'Edmonton, AB' });
+    const other = store.upsertDiscoveredJob({ source: 'indeed', title: 'IT Admin', company: 'Acme', location: 'Calgary, AB' });
+    expect(other.created).toBe(true);
+    expect(store.listJobs()).toHaveLength(2);
+  });
+
+  it('matches on the same url even when the title text differs', () => {
+    const first = store.upsertDiscoveredJob({ source: 'indeed', title: 'IT Admin', company: 'Acme', url: 'https://ca.indeed.com/viewjob?jk=abc123' });
+    const second = store.upsertDiscoveredJob({ source: 'other', title: 'Systems Administrator II', company: 'Acme Inc', url: 'https://ca.indeed.com/viewjob?jk=abc123' });
+    expect(second.created).toBe(false);
+    expect(second.job.id).toBe(first.job.id);
+  });
+
+  it('keeps the status and history of an applied job when it is rediscovered', () => {
+    const applied = store.addAppliedJob({ company: 'Acme', title: 'IT Admin', location: 'Edmonton, AB' });
+    const again = store.upsertDiscoveredJob({ source: 'indeed', title: 'IT Admin', company: 'Acme', location: 'Edmonton' });
+    expect(again.created).toBe(false);
+    expect(again.job.id).toBe(applied.id);
+    expect(again.job.status).toBe('applied');
+    expect(again.job.history).toEqual(applied.history);
+  });
+
+  it('matches a job already stored from a LinkedIn search', () => {
+    const found = store.upsertJob(raw('4001001', { title: 'Product Manager', company: 'Acme', location: 'Denver, CO' }));
+    const again = store.upsertDiscoveredJob({ source: 'hiringcafe', title: 'Product Manager', company: 'ACME', location: 'Denver, Colorado' });
+    expect(again.created).toBe(false);
+    expect(again.job.id).toBe(found.job.id);
+  });
+
+  it('rejects an empty company or title', () => {
+    expect(() => store.upsertDiscoveredJob({ source: 'indeed', title: 'IT Admin', company: '  ' })).toThrowError(/company is required/);
+    expect(() => store.upsertDiscoveredJob({ source: 'indeed', title: '', company: 'Acme' })).toThrowError(/title is required/);
+  });
+});

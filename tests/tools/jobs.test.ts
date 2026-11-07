@@ -6,7 +6,7 @@ import { StateFile } from '../../src/store/state.js';
 import { Store } from '../../src/store/repository.js';
 import type { Deps } from '../../src/deps.js';
 import type { RawJob } from '../../src/types.js';
-import { addAppliedJob, addCampaignForJob, createCampaignFromJob, addJobForCampaign, listJobs, searchJobs, setJobStatus } from '../../src/tools/jobs.js';
+import { saveDiscoveredJob, addAppliedJob, addCampaignForJob, createCampaignFromJob, addJobForCampaign, listJobs, searchJobs, setJobStatus } from '../../src/tools/jobs.js';
 
 let dir: string;
 let deps: Deps;
@@ -160,5 +160,21 @@ describe('createCampaignFromJob', () => {
     const job = await addAppliedJob(deps, { company: 'Michetti', title: 'Junior Developer' });
     const result = await createCampaignFromJob(deps, { jobId: job.id, jobDescription: 'Pasted JD' });
     expect(result.job.status).toBe('applied');
+  });
+});
+
+describe('save_discovered_job', () => {
+  it('stores a new job and reports created, then dedupes across sources', async () => {
+    const first = await saveDiscoveredJob(deps, { source: 'indeed', title: 'IT Admin', company: 'Acme', location: 'Edmonton, AB' });
+    expect(first.created).toBe(true);
+    expect(first.job.status).toBe('new');
+    const second = await saveDiscoveredJob(deps, { source: 'hiringcafe', title: 'it admin', company: 'Acme', location: 'Edmonton, Alberta' });
+    expect(second.created).toBe(false);
+    expect(second.job.id).toBe(first.job.id);
+    expect(deps.store.listJobs()).toHaveLength(1);
+  });
+
+  it('rejects a blank company with INVALID_INPUT', async () => {
+    await expect(saveDiscoveredJob(deps, { source: 'indeed', title: 'IT Admin', company: ' ' })).rejects.toMatchObject({ code: 'INVALID_INPUT' });
   });
 });
