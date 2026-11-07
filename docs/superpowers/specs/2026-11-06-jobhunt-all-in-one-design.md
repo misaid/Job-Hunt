@@ -176,6 +176,17 @@ The dashboard already runs inside the outreach service (`npm run serve`), next t
 
 **Setup runs it.** The last step of first-run setup installs the service, creates the MCP client token for Claude Code, registers the HTTP endpoint with Claude Code, and prints the dashboard address. A user who prefers not to run a background service can start it by hand with `npm run serve`, and setup says so.
 
+### One browser, many agents
+
+Only one headless Chromium may run at a time, but several agents (for example two Claude Code sessions, or one session and the dashboard) may use it. The design is:
+
+- **The service owns the one Chromium.** Every agent session connects to the service as a client over HTTP and never starts a browser of its own. This is the reason the plugin points at the service and not at a per-session server.
+- **Conflicts queue instead of failing.** The service already has a browser queue: one action at a time, first in first out, interactive requests ahead of background routines, and a running action is never interrupted. jobhunt keeps that.
+- **Waiting is patient.** Today an interactive request that waits more than 20 seconds fails with `BROWSER_BUSY`. With several agents working in parallel that is too short. jobhunt raises the default wait to 3 minutes (my call, adjustable in settings) and tells the waiting agent what it is waiting behind, for example "queued behind: reading a thread, position 2". If the wait still runs out, the request fails with `BROWSER_BUSY` and a retry hint, and nothing was started.
+- **The queue is visible.** `mcp_status` and the dashboard show what is running now and how many requests are waiting.
+- **Backstop:** the existing one-server lock stays, so a second service started by hand goes to standby instead of launching a second Chromium.
+- **Claude in Chrome is separate.** It is the user's own Chrome and is used for searching hiring.cafe and for filling applications. It does not go through this queue, and it does not compete with the service's headless Chromium, which only serves LinkedIn.
+
 **Not changed:** the service's scheduler stays empty by default and its routines stay read-and-draft only. jobhunt does not turn on any scheduled routine for the user in this version.
 
 ## Naming and data
@@ -243,4 +254,5 @@ Delivered as a Claude Code plugin from this repo: a plugin manifest and marketpl
 - A campaign-first job appears in its own Board stage, is not counted as applied, and moves to Applied when submitted.
 - The owner's existing `~/.proficiently` data imports intact.
 - After `jobhunt service install`, the dashboard is reachable at its address after a reboot with nothing started by hand, and comes back within seconds after the process is killed.
+- With two agent sessions asking for LinkedIn browser actions at the same moment, only one Chromium exists, the second request waits and then runs, and the status view shows the queue meanwhile.
 - "Use M2" in chat sends the right variant, and existing variants keep their stats under their new codes.
