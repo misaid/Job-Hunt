@@ -154,6 +154,7 @@ export interface PerfPayload {
 
 export interface VariantPayload {
   id: string;
+  code: string;
   name: string;
   stage: VariantStage;
   template: string;

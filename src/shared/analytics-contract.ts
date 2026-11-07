@@ -12,6 +12,8 @@ export type RateConfidence = 'low' | 'medium' | 'good';
 
 export interface RateGroup {
   key: string;
+  /** Display name when the key is not readable: a variant group reads "M1 · advice-first". */
+  label?: string;
   sent: number;
   accepted: number;
   replied: number;

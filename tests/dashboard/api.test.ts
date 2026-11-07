@@ -213,19 +213,19 @@ describe('perfPayload', () => {
 describe('variantsPayload', () => {
   it('joins each variant to its send stats by id', () => {
     const payload = variantsPayload(state({
-      variants: [{ id: 'var_1', name: 'Direct ask', stage: 'connection_note', template: 'hi' }],
+      variants: [{ id: 'var_1', code: 'N1', name: 'Direct ask', stage: 'connection_note', template: 'hi' }],
       interactions: [
         { id: 'int_1', type: 'invite_sent', personId: 'per_1', variant: 'var_1', at: '2026-10-19T00:00:00.000Z', outcome: 'ok' },
         { id: 'int_2', type: 'accept_detected', personId: 'per_1', at: '2026-10-19T01:00:00.000Z', outcome: 'ok' },
       ],
     }));
     expect(payload.variants).toHaveLength(1);
-    expect(payload.variants[0]).toMatchObject({ id: 'var_1', name: 'Direct ask', stats: { sent: 1, accepted: 1, acceptRate: 100 } });
+    expect(payload.variants[0]).toMatchObject({ id: 'var_1', code: 'N1', name: 'Direct ask', stats: { sent: 1, accepted: 1, acceptRate: 100 } });
   });
 
   it('reports stats as null for a variant that has never been sent', () => {
     const payload = variantsPayload(state({
-      variants: [{ id: 'var_1', name: 'Unused', stage: 'connection_note', template: '' }],
+      variants: [{ id: 'var_1', code: 'N1', name: 'Unused', stage: 'connection_note', template: '' }],
     }));
     expect(payload.variants[0]).toMatchObject({ id: 'var_1', stats: null });
   });

@@ -164,6 +164,9 @@ export interface Approval {
 
 export interface Variant {
   id: string;
+  /** Short handle the user and agent type instead of the id: M<n> first message, F<n> follow-up, N<n> connection note. Never changed or reused. */
+  code: string;
+  /** Optional long label shown beside the code. */
   name: string;
   stage: VariantStage;
   template: string;

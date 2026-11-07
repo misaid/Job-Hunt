@@ -24,6 +24,29 @@ describe('variants', () => {
     expect(store.listVariants()).toHaveLength(1);
   });
 
+  it('assigns M1, M2 for first messages, F1 for follow-ups and N1 for connection notes', () => {
+    expect(store.saveVariant({ name: 'a', stage: 'first_message', template: '' }).code).toBe('M1');
+    expect(store.saveVariant({ name: 'b', stage: 'first_message', template: '' }).code).toBe('M2');
+    expect(store.saveVariant({ name: 'c', stage: 'follow_up', template: '' }).code).toBe('F1');
+    expect(store.saveVariant({ name: 'd', stage: 'connection_note', template: '' }).code).toBe('N1');
+  });
+
+  it('keeps the code when a variant is updated, even if its stage changes', () => {
+    const created = store.saveVariant({ name: 'a', stage: 'first_message', template: '' });
+    const moved = store.saveVariant({ id: created.id, name: 'a', stage: 'follow_up', template: '' });
+    expect(moved.code).toBe('M1');
+    expect(store.saveVariant({ name: 'b', stage: 'follow_up', template: '' }).code).toBe('F1');
+    // M1 is still held by the moved variant, so a new first message is M2.
+    expect(store.saveVariant({ name: 'c', stage: 'first_message', template: '' }).code).toBe('M2');
+  });
+
+  it('numbers from the highest existing suffix', () => {
+    store.saveVariant({ name: 'a', stage: 'first_message', template: '' });
+    store.saveVariant({ name: 'b', stage: 'first_message', template: '' });
+    store.update((doc) => { doc.variants = doc.variants.filter((v) => v.code !== 'M1'); });
+    expect(store.saveVariant({ name: 'c', stage: 'first_message', template: '' }).code).toBe('M3');
+  });
+
   it('rejects an unknown variant id and an empty name', () => {
     expect(() => store.saveVariant({ id: 'var_missing', name: 'x', stage: 'first_message', template: 't' }))
       .toThrowError(/No variant/);

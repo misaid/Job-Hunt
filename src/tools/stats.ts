@@ -82,11 +82,11 @@ export const updateSettingsSchema = z.object({
 });
 
 export function registerStatsTools(server: McpServer, deps: Deps): void {
-  registerTool(server, deps, 'save_variant', 'Create or update a message variant for A/B testing.', z.object({
+  registerTool(server, deps, 'save_variant', 'Create or update a message variant for A/B testing. A new variant gets a short code: M<n> first message, F<n> follow-up, N<n> connection note. The code never changes; name is an optional label.', z.object({
     id: z.string().optional(), name: z.string().min(1),
     stage: z.enum(['connection_note', 'first_message', 'follow_up']), template: z.string(),
   }), saveVariant);
-  registerTool(server, deps, 'list_variants', 'List saved message variants.', z.object({}), listVariants);
+  registerTool(server, deps, 'list_variants', 'List saved message variants with their short codes (M1, F1, N1). Pass a code wherever a variantId is asked for.', z.object({}), listVariants);
   registerTool(server, deps, 'log_reply', 'Record that a person replied, with an optional sentiment. No summary is kept: the dashboard shows the real messages from the saved thread.', logReplySchema, logReply);
   registerTool(server, deps, 'rate_thread', 'Save your overall read (positive, neutral or negative) of the WHOLE conversation that check_replies last read for this person. Judge the full thread, not just the newest message. Shown at the top of the conversation in the dashboard.', rateThreadSchema, rateThread);
   registerTool(server, deps, 'get_outreach_stats', 'Accept and reply rates grouped by variant, company, or day.', z.object({

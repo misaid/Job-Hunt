@@ -1,5 +1,6 @@
 import { DEFAULT_SETTINGS } from '../config.js';
 import { AppError } from '../errors.js';
+import { withVariantCodes } from '../domain/variants.js';
 import type { StateDoc } from './state.js';
 
 export const CURRENT_STATE_VERSION = 4;
@@ -91,6 +92,10 @@ export function migrateState(raw: unknown): StateDoc {
         ? { ...job, status: 'campaign_started', history: [...(job.history ?? []), { status: 'campaign_started', at }] }
         : job);
   }
+
+  // Variant codes arrived with version 4, but a version 4 file written before they did has none. Giving
+  // codes to the variants that lack one is safe at any version: a code that exists is never touched.
+  migrated.variants = withVariantCodes(migrated.variants);
 
   return migrated;
 }

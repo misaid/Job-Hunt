@@ -6,10 +6,10 @@ import type { VariantsPayload } from '../../src/shared/api-contract';
 const payload: VariantsPayload = {
   variants: [
     {
-      id: 'var_1', name: 'Direct ask', stage: 'first_message', template: 'Hi {{name}}, I noticed...',
+      id: 'var_1', code: 'M1', name: 'Direct ask', stage: 'first_message', template: 'Hi {{name}}, I noticed...',
       stats: { key: 'var_1', sent: 4, accepted: 2, replied: 1, acceptRate: 50, replyRate: 25, confidence: 'low', positive: 1, neutral: 0, negative: 0, positiveRate: 100 },
     },
-    { id: 'var_2', name: 'Warm intro', stage: 'connection_note', template: 'Loved your work on X.', stats: null },
+    { id: 'var_2', code: 'N1', name: 'Warm intro', stage: 'connection_note', template: 'Loved your work on X.', stats: null },
   ],
 };
 
@@ -28,6 +28,13 @@ describe('Variants', () => {
     expect(html).toContain('Direct ask');
     expect(html).toContain('50%');
     expect(html).toContain('25%');
+  });
+
+  it('shows each variant code beside its name', () => {
+    const html = renderToStaticMarkup(<Variants payload={payload} />);
+    expect(html).toContain('data-variant-code="M1"');
+    expect(html).toContain('data-variant-code="N1"');
+    expect(html).toMatch(/M1<[^>]*>[^]*Direct ask/);
   });
 
   it('says no sends are tagged for a variant with no stats', () => {

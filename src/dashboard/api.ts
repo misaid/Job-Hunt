@@ -297,6 +297,7 @@ export function variantsPayload(state: StateDoc): VariantsPayload {
   return {
     variants: state.variants.map((variant) => ({
       id: variant.id,
+      code: variant.code,
       name: variant.name,
       stage: variant.stage,
       template: variant.template,

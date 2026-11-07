@@ -7,6 +7,7 @@ import { assertPacing, assertQuietHours, awaitDelay } from '../domain/pacing.js'
 import { assertMessageValid, assertNoteValid } from '../domain/validation.js';
 import { consumeApproval, prepareApproval, releaseMessageClaim } from '../domain/approvals.js';
 import { followUpStatus } from '../domain/followup.js';
+import { resolveVariantId } from '../domain/variants.js';
 import { actionLogPath, appendActionLogSafe } from './log.js';
 import { personalizationSchema, recordDraftSnapshot, type Personalization } from '../domain/draft-context.js';
 import type { Approval, ContextFact, Person, TargetStatus } from '../types.js';
@@ -256,10 +257,7 @@ export async function prepareMessage(deps: Deps, input: { personId: string; camp
   });
   assertQuietHours(settings, deps.now());
   assertPacing('message', deps.store, settings, deps.now(), pacingOpts(input.campaignId));
-  const variant = input.variantId
-    ? deps.store.listVariants().find((candidate) => candidate.id === input.variantId)
-    : undefined;
-  if (input.variantId && !variant) throw new AppError('NOT_FOUND', `No variant with id ${input.variantId}`, 'Call list_variants for valid ids.');
+  const variantId = input.variantId ? resolveVariantId(deps.store, input.variantId) : undefined;
   const approval = prepareApproval(deps.store, {
     kind: 'message',
     payload: {
@@ -274,7 +272,7 @@ export async function prepareMessage(deps: Deps, input: { personId: string; camp
   deps.store.appendInteraction({
     type: 'message_prepared', personId: person.id, approvalId: approval.id,
     ...(input.campaignId ? { campaignId: input.campaignId } : {}),
-    ...(variant ? { variant: variant.id } : {}),
+    ...(variantId ? { variant: variantId } : {}),
   });
   snapshotFor(deps, person, input.campaignId, approval.id, input.personalization);
   return {
@@ -282,7 +280,7 @@ export async function prepareMessage(deps: Deps, input: { personId: string; camp
     preview: approval.preview,
     charCount: [...input.text].length,
     expiresAt: approval.expiresAt,
-    variantId: variant?.id,
+    variantId,
   };
 }
 
@@ -484,10 +482,10 @@ export function registerActionTools(server: McpServer, deps: Deps): void {
     approvalId: z.string(),
   }), sendConnectionRequest);
   registerTool(server, deps, 'prepare_message', 'Validate and preview a message. Nothing is sent.', z.object({
-    personId: z.string(), campaignId: z.string().optional(), text: z.string(), variantId: z.string().optional(), personalization: personalizationSchema.optional(),
+    personId: z.string(), campaignId: z.string().optional(), text: z.string(), variantId: z.string().optional().describe('A variant code such as M1, F1 or N1, or its id.'), personalization: personalizationSchema.optional(),
   }), prepareMessage);
   registerTool(server, deps, 'prepare_follow_up', 'Prepare a follow-up for a connected person whose window is due. Nothing is sent.', z.object({
-    personId: z.string(), campaignId: z.string().optional(), text: z.string(), variantId: z.string().optional(), personalization: personalizationSchema.optional(),
+    personId: z.string(), campaignId: z.string().optional(), text: z.string(), variantId: z.string().optional().describe('A variant code such as M1, F1 or N1, or its id.'), personalization: personalizationSchema.optional(),
   }), prepareFollowUp);
   registerTool(server, deps, 'send_message', 'Send the prepared message. Requires its approval id.', z.object({
     approvalId: z.string(),
