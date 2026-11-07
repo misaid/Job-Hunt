@@ -464,3 +464,85 @@ describe('upsertDiscoveredJob', () => {
     expect(found.job.postingId).toBe('4001001');
   });
 });
+
+describe('recordSubmission', () => {
+  it('from new: creates a campaign with appliedAt and marks the job applied', () => {
+    const { job } = store.upsertJob(raw('5001'));
+    const result = store.recordSubmission(job.id);
+    expect(result.alreadyRecorded).toBe(false);
+    expect(result.job.status).toBe('applied');
+    expect(result.job.campaignId).toBe(result.campaign.id);
+    expect(result.campaign.appliedAt).toBe('2026-10-19T12:00:00.000Z');
+    expect(result.job.history).toEqual([{ status: 'applied', at: '2026-10-19T12:00:00.000Z' }]);
+    expect(store.listCampaigns()).toHaveLength(1);
+  });
+
+  it('from campaign_started: reuses the campaign and sets appliedAt', () => {
+    const { job } = store.upsertJob(raw('5002'));
+    const started = store.addCampaignForJob(job.id);
+    expect(started.appliedAt).toBeUndefined();
+    const result = store.recordSubmission(job.id);
+    expect(result.alreadyRecorded).toBe(false);
+    expect(result.campaign.id).toBe(started.id);
+    expect(result.campaign.appliedAt).toBe('2026-10-19T12:00:00.000Z');
+    expect(result.job.status).toBe('applied');
+    expect(result.job.history?.map((entry) => entry.status)).toEqual(['campaign_started', 'applied']);
+    expect(store.listCampaigns()).toHaveLength(1);
+  });
+
+  it('is idempotent: a second call changes nothing', () => {
+    const { job } = store.upsertJob(raw('5003'));
+    const first = store.recordSubmission(job.id);
+    const second = store.recordSubmission(job.id, { appliedAt: '2026-01-01' });
+    expect(second.alreadyRecorded).toBe(true);
+    expect(second.campaign.id).toBe(first.campaign.id);
+    expect(second.campaign.appliedAt).toBe(first.campaign.appliedAt);
+    expect(second.job.history).toHaveLength(1);
+    expect(store.listCampaigns()).toHaveLength(1);
+    expect(store.listJobs()).toHaveLength(1);
+  });
+
+  it.each(['applied', 'phone_screen', 'onsite', 'offer', 'rejected'] as const)('leaves a %s job unchanged', (status) => {
+    const { job } = store.upsertJob(raw(`5-${status}`));
+    store.setJobStatus(job.id, status);
+    const result = store.recordSubmission(job.id);
+    expect(result.alreadyRecorded).toBe(true);
+    expect(result.job.status).toBe(status);
+    expect(result.job.history).toHaveLength(1);
+    expect(store.listCampaigns()).toHaveLength(1);
+  });
+
+  it('backfills a missing campaign for an already-applied job exactly once', () => {
+    const job = store.addAppliedJob({ company: 'Acme', title: 'Dev' });
+    const first = store.recordSubmission(job.id);
+    const second = store.recordSubmission(job.id);
+    expect(first.alreadyRecorded).toBe(true);
+    expect(second.campaign.id).toBe(first.campaign.id);
+    expect(store.listCampaigns()).toHaveLength(1);
+  });
+
+  it('refuses a skipped job and changes nothing', () => {
+    const { job } = store.upsertJob(raw('5004'));
+    store.setJobStatus(job.id, 'skipped');
+    expect(() => store.recordSubmission(job.id)).toThrowError(expect.objectContaining({ code: 'INVALID_INPUT', remedy: expect.stringMatching(/restore/i) }));
+    expect(store.getJob(job.id).status).toBe('skipped');
+    expect(store.listCampaigns()).toHaveLength(0);
+  });
+
+  it('throws NOT_FOUND for an unknown job', () => {
+    expect(() => store.recordSubmission('job_missing')).toThrowError(expect.objectContaining({ code: 'NOT_FOUND' }));
+  });
+
+  it('normalizes an explicit appliedAt like other campaigns', () => {
+    const { job } = store.upsertJob(raw('5005'));
+    const result = store.recordSubmission(job.id, { appliedAt: '2026-10-01' });
+    expect(result.campaign.appliedAt).toBe('2026-10-01T00:00:00.000Z');
+  });
+
+  it('rejects a non-date appliedAt without changing the job', () => {
+    const { job } = store.upsertJob(raw('5006'));
+    expect(() => store.recordSubmission(job.id, { appliedAt: 'yesterday-ish' })).toThrowError(expect.objectContaining({ code: 'INVALID_INPUT' }));
+    expect(store.getJob(job.id).status).toBe('new');
+    expect(store.listCampaigns()).toHaveLength(0);
+  });
+});

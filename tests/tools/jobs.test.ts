@@ -6,7 +6,7 @@ import { StateFile } from '../../src/store/state.js';
 import { Store } from '../../src/store/repository.js';
 import type { Deps } from '../../src/deps.js';
 import type { RawJob } from '../../src/types.js';
-import { saveDiscoveredJob, addAppliedJob, addCampaignForJob, createCampaignFromJob, addJobForCampaign, listJobs, searchJobs, setJobStatus } from '../../src/tools/jobs.js';
+import { saveDiscoveredJob, recordSubmission, addAppliedJob, addCampaignForJob, createCampaignFromJob, addJobForCampaign, listJobs, searchJobs, setJobStatus } from '../../src/tools/jobs.js';
 
 let dir: string;
 let deps: Deps;
@@ -176,5 +176,22 @@ describe('save_discovered_job', () => {
 
   it('rejects a blank company with INVALID_INPUT', async () => {
     await expect(saveDiscoveredJob(deps, { source: 'indeed', title: 'IT Admin', company: ' ' })).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+  });
+});
+
+describe('record_submission', () => {
+  it('records once and reports alreadyRecorded on the repeat', async () => {
+    const saved = await saveDiscoveredJob(deps, { source: 'indeed', title: 'IT Admin', company: 'Acme' });
+    const first = await recordSubmission(deps, { jobId: saved.job.id });
+    expect(first.alreadyRecorded).toBe(false);
+    expect(first.job.status).toBe('applied');
+    const second = await recordSubmission(deps, { jobId: saved.job.id });
+    expect(second.alreadyRecorded).toBe(true);
+    expect(second.campaign.id).toBe(first.campaign.id);
+    expect(deps.store.listCampaigns()).toHaveLength(1);
+  });
+
+  it('rejects an unknown job with NOT_FOUND', async () => {
+    await expect(recordSubmission(deps, { jobId: 'job_missing' })).rejects.toMatchObject({ code: 'NOT_FOUND' });
   });
 });
