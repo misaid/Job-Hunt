@@ -14,11 +14,11 @@ const render = (jobs: JobPayload[]) => renderToStaticMarkup(
 );
 
 describe('Board', () => {
-  it('shows the four stage columns with counts, and no New column', () => {
+  it('shows the five stage columns with counts, and no New column', () => {
     const html = render([job('a', 'applied'), job('b', 'applied'), job('c', 'onsite')]);
-    for (const name of ['Applied', 'Phone screen', 'Onsite', 'Offer']) expect(html).toContain(`>${name}<`);
+    for (const name of ['Campaign started', 'Applied', 'Phone screen', 'Onsite', 'Offer']) expect(html).toContain(`>${name}<`);
     expect(html).not.toContain('New jobs');
-    expect(html.match(/data-stage="/g)).toHaveLength(4);
+    expect(html.match(/data-stage="/g)).toHaveLength(5);
     expect(html).toMatch(/data-stage="applied"[^>]*>.*?<h3[^>]*>Applied<span[^>]*>2</s);
   });
 

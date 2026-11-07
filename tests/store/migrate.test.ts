@@ -6,7 +6,7 @@ import { StateFile, defaultState, type StateDoc } from '../../src/store/state.js
 import { migrateState } from '../../src/store/migrate.js';
 import { Store } from '../../src/store/repository.js';
 import { AppError } from '../../src/errors.js';
-import type { RawProfile } from '../../src/types.js';
+import type { Campaign, Job, RawProfile } from '../../src/types.js';
 
 let dir: string;
 let clock: Date;
@@ -28,7 +28,7 @@ describe('state migration', () => {
       campaigns: [],
       settings: { invitesPerDay: 4 },
     });
-    expect(doc.version).toBe(3);
+    expect(doc.version).toBe(4);
     expect(doc.profile).toBeNull();
     expect(doc.settings.invitesPerDay).toBe(4);
     expect(doc.settings.followUpAfterDays).toBe(7);
@@ -69,10 +69,50 @@ describe('state migration', () => {
   it('writes a one-time v1 backup before reading', () => {
     fs.writeFileSync(statePath, JSON.stringify({ version: 1, campaigns: [], settings: {} }), { mode: 0o600 });
     const file = new StateFile(statePath);
-    expect(file.doc().version).toBe(3);
+    expect(file.doc().version).toBe(4);
     expect(fs.existsSync(`${statePath}.v1.bak`)).toBe(true);
     file.doc();
     expect(fs.readdirSync(dir).filter((name) => name.includes('.v1.bak'))).toHaveLength(1);
+  });
+});
+
+describe('v3 to v4', () => {
+  const job = (id: string, status: Job['status'], campaignId?: string): Job => ({
+    id, postingId: id, title: id, company: 'Acme', location: '', workplaceType: 'remote', url: '', postedText: '', postedAt: null,
+    status, ...(campaignId ? { campaignId } : {}),
+    firstSeenAt: '2026-10-01T00:00:00.000Z', lastSeenAt: '2026-10-01T00:00:00.000Z',
+  });
+  const campaign = (id: string, appliedAt?: string): Campaign => ({
+    id, company: 'Acme', roleTitle: 'SWE', jobDescription: '', status: 'active', createdAt: '2026-10-01T00:00:00.000Z',
+    ...(appliedAt ? { appliedAt } : {}),
+  });
+
+  it('v3 to v4 moves jobs that have a campaign without appliedAt from new to campaign_started', () => {
+    const doc = migrateState({
+      version: 3,
+      campaigns: [campaign('cmp_open'), campaign('cmp_done', '2026-10-05T00:00:00.000Z')],
+      jobs: [
+        job('with_campaign', 'new', 'cmp_open'),
+        job('lone', 'new'),
+        job('applied', 'applied', 'cmp_done'),
+        job('applied_no_date', 'applied', 'cmp_open'),
+        job('new_but_applied_campaign', 'new', 'cmp_done'),
+      ],
+    });
+    expect(doc.version).toBe(4);
+    const byId = new Map(doc.jobs.map((j) => [j.id, j]));
+    expect(byId.get('with_campaign')?.status).toBe('campaign_started');
+    expect(byId.get('with_campaign')?.history).toEqual([{ status: 'campaign_started', at: expect.any(String) }]);
+    expect(byId.get('lone')?.status).toBe('new');
+    expect(byId.get('lone')?.history).toBeUndefined();
+    expect(byId.get('applied')?.status).toBe('applied');
+    expect(byId.get('applied_no_date')?.status).toBe('applied');
+    expect(byId.get('new_but_applied_campaign')?.status).toBe('new');
+  });
+
+  it('leaves a version 4 document alone', () => {
+    const source = { ...defaultState(), campaigns: [campaign('cmp_open')], jobs: [job('j', 'new', 'cmp_open')] };
+    expect(migrateState(source).jobs[0]?.status).toBe('new');
   });
 });
 

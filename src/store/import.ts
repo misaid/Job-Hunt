@@ -132,7 +132,7 @@ const interaction = z.object({
   dateLabel: short.optional(),
 });
 
-const jobStatus = z.enum(['new', 'applied', 'phone_screen', 'onsite', 'offer', 'rejected', 'skipped']);
+const jobStatus = z.enum(['new', 'campaign_started', 'applied', 'phone_screen', 'onsite', 'offer', 'rejected', 'skipped']);
 
 const job = z.object({
   id,

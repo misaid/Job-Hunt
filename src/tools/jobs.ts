@@ -28,7 +28,7 @@ export async function searchJobs(deps: Deps, input: { keywords: string; location
   return { jobs, discovered, hiddenRemote: found.hiddenRemote };
 }
 
-const JOB_STATUSES = ['new', 'applied', 'phone_screen', 'onsite', 'offer', 'rejected', 'skipped'] as const;
+const JOB_STATUSES = ['new', 'campaign_started', 'applied', 'phone_screen', 'onsite', 'offer', 'rejected', 'skipped'] as const;
 type JobStatusInput = (typeof JOB_STATUSES)[number];
 
 export async function listJobs(deps: Deps, input: { status?: JobStatusInput; company?: string; limit?: number }) {

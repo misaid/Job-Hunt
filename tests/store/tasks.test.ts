@@ -19,7 +19,7 @@ const daily = { kind: 'daily' as const, hour: 9, minute: 30 };
 describe('v3 migration', () => {
   it('v2 doc migrates to v3 with empty collections', () => {
     const doc = migrateState({ version: 2, campaigns: [] });
-    expect(doc.version).toBe(3);
+    expect(doc.version).toBe(4);
     expect(doc.scheduledTasks).toEqual([]);
     expect(doc.taskRuns).toEqual([]);
     expect(doc.notifications).toEqual([]);
@@ -27,7 +27,7 @@ describe('v3 migration', () => {
   });
 
   it('refuses a future version', () => {
-    expect(() => migrateState({ version: 4, campaigns: [] })).toThrow(/schema version 4/);
+    expect(() => migrateState({ version: 5, campaigns: [] })).toThrow(/schema version 5/);
   });
 });
 
@@ -150,7 +150,7 @@ describe.each(backends)('tasks on $name', ({ file, make }) => {
     expect(snap.id).toMatch(/^ctx_/);
     const doc = open().raw();
     expect(doc.draftContexts).toEqual([snap]);
-    expect(doc.version).toBe(3);
+    expect(doc.version).toBe(4);
     expect(defaultState().draftContexts).toEqual([]);
   });
 });

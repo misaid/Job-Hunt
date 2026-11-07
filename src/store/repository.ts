@@ -679,7 +679,10 @@ export class Store {
     return this.update((doc) => {
       doc.campaigns.push(campaign);
       const existingJob = doc.jobs.find((j) => j.id === jobId);
-      if (existingJob) existingJob.campaignId = campaign.id;
+      if (existingJob) {
+        existingJob.campaignId = campaign.id;
+        this.startCampaignStage(existingJob, campaign);
+      }
       return campaign;
     });
   }
@@ -717,6 +720,13 @@ export class Store {
       doc.jobs.push(job);
       return job;
     });
+  }
+
+  /** A new job that gains a campaign nobody has applied through yet moves to Campaign started. */
+  private startCampaignStage(job: Job, campaign: Campaign): void {
+    if (job.status !== 'new' || campaign.appliedAt) return;
+    (job.history ??= []).push({ status: 'campaign_started', at: this.clock().toISOString() });
+    job.status = 'campaign_started';
   }
 
   setJobStatus(id: string, status: JobStatus, note?: string): Job {
@@ -764,9 +774,10 @@ export class Store {
 
   setJobCampaign(jobId: string, campaignId: string): Job {
     return this.update(() => {
-      this.getCampaign(campaignId);
+      const campaign = this.getCampaign(campaignId);
       const job = this.getJob(jobId);
       job.campaignId = campaignId;
+      this.startCampaignStage(job, campaign);
       return job;
     });
   }

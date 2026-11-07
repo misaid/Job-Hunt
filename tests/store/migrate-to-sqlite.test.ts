@@ -97,7 +97,7 @@ describe('openStateStore', () => {
     expect(doc.settings).toEqual(source.settings);
     expect(doc.settings.invitesPerDay).toBe(7);
     expect(doc.profile).toEqual(source.profile);
-    expect(doc.version).toBe(3);
+    expect(doc.version).toBe(4);
     // The finished database is one self-contained file; no build leftovers.
     expect(fs.existsSync(`${config.dbPath}.tmp`)).toBe(false);
     expect(fs.existsSync(`${config.dbPath}.tmp-wal`)).toBe(false);

@@ -6,7 +6,7 @@ import { StateFile } from '../../src/store/state.js';
 import { Store } from '../../src/store/repository.js';
 import type { Deps } from '../../src/deps.js';
 import type { RawJob } from '../../src/types.js';
-import { addAppliedJob, addCampaignForJob, addJobForCampaign, listJobs, searchJobs, setJobStatus } from '../../src/tools/jobs.js';
+import { addAppliedJob, addCampaignForJob, createCampaignFromJob, addJobForCampaign, listJobs, searchJobs, setJobStatus } from '../../src/tools/jobs.js';
 
 let dir: string;
 let deps: Deps;
@@ -143,5 +143,22 @@ describe('archive_campaign', () => {
     expect(await listCampaigns(deps, { includeArchived: true })).toHaveLength(2);
     await unarchiveCampaign(deps, { campaignId: a.id });
     expect(await listCampaigns(deps, {})).toHaveLength(2);
+  });
+});
+
+describe('createCampaignFromJob', () => {
+  it('createCampaignFromJob moves a new job to campaign_started', async () => {
+    await searchJobs(deps, { keywords: 'pm', location: 'Denver' });
+    const job = deps.store.listJobs()[0]!;
+    expect(job.status).toBe('new');
+    const result = await createCampaignFromJob(deps, { jobId: job.id, jobDescription: 'Pasted JD' });
+    expect(result.job.status).toBe('campaign_started');
+    expect(deps.store.getJob(job.id).history?.map((entry) => entry.status)).toEqual(['campaign_started']);
+  });
+
+  it('leaves an applied job applied', async () => {
+    const job = await addAppliedJob(deps, { company: 'Michetti', title: 'Junior Developer' });
+    const result = await createCampaignFromJob(deps, { jobId: job.id, jobDescription: 'Pasted JD' });
+    expect(result.job.status).toBe('applied');
   });
 });
