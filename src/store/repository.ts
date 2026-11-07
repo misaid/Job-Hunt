@@ -117,6 +117,7 @@ export interface UpdateCampaignPatch {
   companyUrl?: string;
   companyId?: string;
   status?: CampaignStatus;
+  appliedAt?: string;
 }
 
 export interface StoreDeps {
@@ -455,6 +456,8 @@ export class Store {
       if (patch.companyUrl !== undefined && patch.companyUrl.trim()) campaign.companyUrl = patch.companyUrl.trim();
       if (patch.companyId !== undefined && patch.companyId.trim()) campaign.companyId = patch.companyId.trim();
       if (patch.status !== undefined) campaign.status = patch.status;
+      const appliedAt = this.normalizeAppliedAt(patch.appliedAt);
+      if (appliedAt !== undefined) campaign.appliedAt = appliedAt;
       return campaign;
     });
   }
@@ -857,6 +860,32 @@ export class Store {
       job.status = status;
       if (note !== undefined) job.notes = note;
       return job;
+    });
+  }
+
+  /**
+   * The user says they submitted an application. Moves a new or campaign_started job to applied, makes sure it
+   * has a campaign carrying an appliedAt, and does all of it in one transaction (the calls below join it).
+   * Safe to repeat: a job already applied or further along is returned untouched with alreadyRecorded true.
+   */
+  recordSubmission(jobId: string, opts: { appliedAt?: string } = {}): { job: Job; campaign: Campaign; alreadyRecorded: boolean } {
+    const explicitAppliedAt = this.normalizeAppliedAt(opts.appliedAt);
+    return this.update(() => {
+      const job = this.getJob(jobId);
+      if (job.status === 'skipped') {
+        throw new AppError('INVALID_INPUT', `Job ${jobId} is cleared`, 'Restore the job first, then record the submission.');
+      }
+      const alreadyRecorded = job.status !== 'new' && job.status !== 'campaign_started';
+      const existing = this.raw().campaigns.find((c) => c.id === job.campaignId);
+      if (alreadyRecorded) {
+        return { job, campaign: existing ?? this.addCampaignForJob(jobId), alreadyRecorded };
+      }
+      const appliedAt = explicitAppliedAt ?? this.clock().toISOString();
+      // Giving a new campaign its appliedAt up front keeps it from moving the job to campaign_started on the way.
+      const campaign = existing
+        ? (existing.appliedAt ? existing : this.updateCampaign(existing.id, { appliedAt }))
+        : this.addCampaignForJob(jobId, { appliedAt });
+      return { job: this.setJobStatus(jobId, 'applied'), campaign, alreadyRecorded };
     });
   }
 

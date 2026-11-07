@@ -128,6 +128,10 @@ export async function addCampaignForJob(deps: Deps, input: {
   return { campaign, job: deps.store.getJob(jobId), existing };
 }
 
+export async function recordSubmission(deps: Deps, input: { jobId: string; appliedAt?: string }) {
+  return deps.store.recordSubmission(input.jobId, input.appliedAt === undefined ? {} : { appliedAt: input.appliedAt });
+}
+
 export function registerJobTools(server: McpServer, deps: Deps): void {
   registerTool(server, deps, 'search_jobs', 'Search LinkedIn job postings by role and location. Results are ordered most recent first and fully-remote postings are hidden. Read-only on LinkedIn.', z.object({
     keywords: z.string(), location: z.string(), limit: z.number().int().min(1).max(100).optional(),
@@ -153,6 +157,9 @@ export function registerJobTools(server: McpServer, deps: Deps): void {
     source: z.enum(DISCOVERY_SOURCES), title: z.string(), company: z.string(), location: z.string().optional(),
     workplaceType: z.enum(WORKPLACE_TYPES).optional(), url: z.string().optional(), postedAt: z.string().optional(),
   }), saveDiscoveredJob);
+  registerTool(server, deps, 'record_submission', 'Record that the user submitted an application for a stored job: sets the job to "applied", creates its campaign if it has none, and stamps the campaign\'s appliedAt (defaults to now; pass appliedAt for another date). Call it once the user says they submitted. Safe to call twice: a job already applied or further along is left unchanged and returned with alreadyRecorded true. A cleared (skipped) job is refused until it is restored. Returns { job, campaign, alreadyRecorded }.', z.object({
+    jobId: z.string(), appliedAt: z.string().optional(),
+  }), recordSubmission);
   registerTool(server, deps, 'add_campaign_for_job', 'Create a campaign for a stored job that has none and link the two — the lean counterpart to create_campaign_from_job for a job with no description to fetch, such as one from add_applied_job. Unlike create_campaign_from_job, it never fetches the posting; company, roleTitle, and appliedAt default from the job and can be overridden. Calling it again for the same job returns the existing campaign unchanged.', z.object({
     jobId: z.string(), company: z.string().optional(), roleTitle: z.string().optional(), appliedAt: z.string().optional(),
   }), addCampaignForJob);
