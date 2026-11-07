@@ -32,6 +32,8 @@ Target user: another job seeker who already uses Claude Code, can follow a short
 - **Humanizer is enforced.** No applicant-facing text is used before it has been through humanizer, and this is checked somewhere the agent cannot skip.
 - **A new Board stage** for "campaign started, not applied yet", which does not exist today.
 - **Own naming.** The packaged skills and data folder use the jobhunt name, not "proficiently".
+- **Short variant codes.** Message variants are used by short codes (M1, M2 for messages, F1, F2 for follow-ups) instead of long titles.
+- **A dashboard that is always there.** The dashboard and the outreach service run as a persistent background program that starts at login and restarts if it stops, set up by one command.
 
 ## Non-goals
 
@@ -145,6 +147,37 @@ The job statuses today are new, applied, phone_screen, onsite, offer, rejected, 
 
 The job drawer, the stage filter, and the analytics funnel need to treat the new stage correctly. Analytics must not count a campaign-first job as applied.
 
+## Variants: short codes
+
+Message variants (the outreach tool's A/B templates) are currently picked by a long, free-form name. They get short codes instead:
+
+- **M1, M2, ...** for first messages.
+- **F1, F2, ...** for follow-ups.
+- **N1, N2, ...** for connection notes (my call: the owner named M and F only, and connection notes are the third variant stage the tool has; they are rarely used because requests go without a note).
+
+Rules:
+
+- A code is assigned automatically when a variant is saved, in order within its stage, and never changes or gets reused after that, so old stats stay attached to the right variant.
+- The user and the agent can use a code anywhere a variant is chosen: in chat ("use M2"), in the tools that take a variant, and in the dashboard's variants list and Insights. The long name stays as an optional label next to the code.
+- Existing variants get codes in creation order when the data is upgraded, and keep their current names as labels.
+
+## Dashboard and the always-on service
+
+The dashboard already runs inside the outreach service (`npm run serve`), next to the scheduler and the guarded browser profile. So "a persistent dashboard" means running that service as a background program on the user's machine.
+
+**One command sets it up.** A short `jobhunt` command line tool provides:
+
+- `jobhunt service install`: registers the service for the user's account and starts it. It uses a systemd user service on Linux and a launchd agent on macOS. It is enabled at login and restarts on failure, so the dashboard comes back after a reboot or a crash.
+- `jobhunt service start | stop | restart | status | uninstall`.
+- `jobhunt open`: opens the dashboard in the browser at its address, with the access token already in it.
+- `jobhunt service logs`: shows recent output.
+
+**How it runs.** The service listens on this machine only, with the dashboard at `http://127.0.0.1:8787` and the MCP endpoint on the loopback port beside it. No Tailscale is needed. The dashboard address with its token stays the same across restarts, so it can be bookmarked. The existing protections stay as they are: access token, Host and Origin checks, per-client bearer tokens for the MCP, the one-Chromium-at-a-time lock, and nothing sending without an approval.
+
+**Setup runs it.** The last step of first-run setup installs the service, creates the MCP client token for Claude Code, registers the HTTP endpoint with Claude Code, and prints the dashboard address. A user who prefers not to run a background service can start it by hand with `npm run serve`, and setup says so.
+
+**Not changed:** the service's scheduler stays empty by default and its routines stay read-and-draft only. jobhunt does not turn on any scheduled routine for the user in this version.
+
 ## Naming and data
 
 - The project name is **jobhunt**.
@@ -154,7 +187,7 @@ The job drawer, the stage filter, and the analytics funnel need to treat the new
 
 ## Packaging
 
-Delivered as a Claude Code plugin from this repo: a plugin manifest and marketplace file, the skills folder, a hook configuration for the enforcement, and registration of the outreach MCP server so it starts without the user editing a config file. The upstream sources are recorded by commit, and a small sync script lets the owner pull upstream changes on purpose. The sync never overwrites jobhunt's own edits without showing a diff.
+Delivered as a Claude Code plugin from this repo: a plugin manifest and marketplace file, the skills folder, a hook configuration for the enforcement, and the `jobhunt` command line tool for the always-on service. The plugin points Claude Code at the local service's MCP endpoint, so the user does not edit a config file. The upstream sources are recorded by commit, and a small sync script lets the owner pull upstream changes on purpose. The sync never overwrites jobhunt's own edits without showing a diff.
 
 ## Decisions made by the owner
 
@@ -168,6 +201,9 @@ Delivered as a Claude Code plugin from this repo: a plugin manifest and marketpl
 - Claude in Chrome stays.
 - Humanizer must stop being something the owner calls by hand. It applies to resume tailoring edits, cover letter writing, and open-ended or behavioral application questions, and never to facts like a name or school, and not once per field.
 - Resumes are a collection of LaTeX variants for different roles, and the cover letter starts from a near-empty base letter.
+- Message variants are used by short codes: M1, M2 for messages and F1, F2 for follow-ups.
+- The dashboard runs as a persistent background program, set up by a command.
+- Approved after reading the first draft: the Board migration (including moving existing campaign jobs into the new stage), the scope, the small tool that saves Indeed and hiring.cafe jobs, and the plugin format.
 
 ## Calls made by me (check these)
 
@@ -183,7 +219,9 @@ Delivered as a Claude Code plugin from this repo: a plugin manifest and marketpl
 - **Jobs from Indeed and hiring.cafe need a way into the store.** `score_job_fit` needs a stored job, and today only LinkedIn search and `add_applied_job` create one. So this work adds a tool that saves a discovered job as `new` without marking it applied. Jobs are matched across sources on a normalized company, title and location, plus the posting URL. For a campaign-first job from a non-LinkedIn source, the description is passed in from what Chrome already read, because the existing campaign tool fetches descriptions only through the LinkedIn browser.
 - **Campaign-first sends connection requests when the campaign is created**, not after "submitted". Getting an introduction before applying is the point of that path.
 - **Humanizer check threat model:** it protects against a forgetful agent, not a hostile one. If the user explicitly tells the agent to skip humanizer for a piece of text, that is allowed and is recorded. What counts as prose that needs humanizer, and what is exempt, is set out in the Humanizer enforcement section, which follows the owner's own description of it.
-- **MCP transport:** the plugin registers the stdio server for new users. The owner's central HTTP service keeps working as it does now. On the owner's machine the stdio server would go to standby behind it, which is the existing behavior. jobhunt replaces the original Proficiently plugin, and the owner would uninstall that one. The command namespaces differ, so nothing collides in the meantime.
+- **MCP transport:** the persistent service is what new users run, so the plugin registers its local HTTP endpoint and not a per-session stdio server. This replaces my earlier call to use stdio. If an existing service is already running on the machine, as the owner's is, setup finds it and uses it instead of installing a second one, because only one browser profile can be driven at a time. The owner's Tailscale setup is not touched. jobhunt replaces the original Proficiently plugin, and the owner would uninstall that one. The command namespaces differ, so nothing collides in the meantime.
+- **Platforms:** the service installer supports Linux (systemd user service) and macOS (launchd). Windows is out of scope for this version, because the owner is on Linux and it was not asked for.
+- **Variant codes for connection notes:** N1, N2 (see Variants).
 - **The new Board status bumps the state version**, using the existing backup-on-upgrade practice. Existing jobs that have a campaign but no applied date are moved into the new stage on upgrade. That changes what the owner's Board shows, and the backup makes it reversible.
 
 ## Left to the builder
@@ -204,3 +242,5 @@ Delivered as a Claude Code plugin from this repo: a plugin manifest and marketpl
 - Saying "submitted" adds the job and starts its campaign with no other prompt, and saying it twice does not create a duplicate.
 - A campaign-first job appears in its own Board stage, is not counted as applied, and moves to Applied when submitted.
 - The owner's existing `~/.proficiently` data imports intact.
+- After `jobhunt service install`, the dashboard is reachable at its address after a reboot with nothing started by hand, and comes back within seconds after the process is killed.
+- "Use M2" in chat sends the right variant, and existing variants keep their stats under their new codes.
