@@ -94,7 +94,13 @@ describe('addJobForCampaign', () => {
     expect(job.campaignId).toBe(notApplied.id);
     expect(job.company).toBe('Globex');
     expect(job.title).toBe('SWE');
-    expect(job.status).toBe('new');
+    expect(job.status).toBe('campaign_started');
+  });
+
+  it('records a campaign_started history entry for a campaign without appliedAt', () => {
+    const campaign = store.createCampaign({ company: 'Globex', roleTitle: 'SWE', jobDescription: 'y' });
+    const { job } = store.addJobForCampaign(campaign.id);
+    expect(job.history).toEqual([{ status: 'campaign_started', at: '2026-10-19T12:00:00.000Z' }]);
   });
 
   it('is a no-op for a campaign createCampaign already backed with a job (appliedAt was set)', () => {

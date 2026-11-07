@@ -644,6 +644,7 @@ export class Store {
         firstSeenAt: at,
         lastSeenAt: at,
       };
+      this.startCampaignStage(job, campaign);
       doc.jobs.push(job);
       return { job, created: true };
     });
