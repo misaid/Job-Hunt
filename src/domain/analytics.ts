@@ -123,8 +123,13 @@ export function groupRates(state: AnalyticsInput, groupBy: GroupBy): { groupBy: 
     bucket[event.sentiment] += 1;
   }
 
+  // A variant is sent under its id; the code and name are what a reader recognises.
+  const variantLabels = new Map(state.variants.map((variant) => [variant.id, `${variant.code} · ${variant.name}`]));
   const groups = [...buckets.entries()]
-    .map(([key, bucket]) => finishRateRow(key, bucket))
+    .map(([key, bucket]) => {
+      const label = groupBy === 'variant' ? variantLabels.get(key) : undefined;
+      return { ...finishRateRow(key, bucket), ...(label ? { label } : {}) };
+    })
     // Days read as a timeline, so they sort oldest-first; categories keep the
     // volume ordering that puts the most-used variant or company on top.
     .sort((a, b) => (groupBy === 'day' ? (a.key < b.key ? -1 : a.key > b.key ? 1 : 0) : b.sent - a.sent));

@@ -3,6 +3,7 @@ import { AppError } from '../errors.js';
 import { APPROVAL_TTL_MS } from '../config.js';
 import { countsTowardPacing } from '../domain/pacing.js';
 import { applySettingsPatch } from '../domain/settings.js';
+import { nextVariantCode } from '../domain/variants.js';
 import type { StateStore, StateDoc } from './state.js';
 import * as tasks from './tasks.js';
 import type {
@@ -853,11 +854,13 @@ export class Store {
     }
     const variant: Variant = {
       id: `var_${randomUUID()}`,
+      code: '',
       name,
       stage: input.stage,
       template: input.template ?? '',
     };
     return this.update((doc) => {
+      variant.code = nextVariantCode(doc.variants, input.stage);
       doc.variants.push(variant);
       return variant;
     });

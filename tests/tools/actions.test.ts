@@ -136,6 +136,21 @@ describe('message tools', () => {
     expect(readActionLog(actionLogPath(deps.config))[0]).toMatchObject({ tool: 'send_message', outcome: 'ok', personId: person.id });
   });
 
+  it('accepts a variant code and stores the real id on the prepared interaction', async () => {
+    const { campaign, person } = seedPerson('connected');
+    deps.store.saveVariant({ name: 'one', stage: 'first_message', template: '' });
+    const second = deps.store.saveVariant({ name: 'two', stage: 'first_message', template: '' });
+    const prepared = await prepareMessage(deps, { personId: person.id, campaignId: campaign.id, text: 'Hi Dana, would you be open to a short chat?', variantId: 'M2' });
+    expect(prepared.variantId).toBe(second.id);
+    expect(deps.store.listInteractions({ personId: person.id }).find((i) => i.type === 'message_prepared')?.variant).toBe(second.id);
+  });
+
+  it('refuses an unknown variant reference with a hint to list variants', async () => {
+    const { campaign, person } = seedPerson('connected');
+    await expect(prepareMessage(deps, { personId: person.id, campaignId: campaign.id, text: 'Hello there', variantId: 'M7' }))
+      .rejects.toMatchObject({ code: 'NOT_FOUND', remedy: 'Call list_variants for valid codes.' });
+  });
+
   it('rejects an approval id that was never issued', async () => {
     await expect(sendMessage(deps, { approvalId: 'apr_nope' })).rejects.toThrow(/No approval/);
   });

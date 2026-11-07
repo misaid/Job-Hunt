@@ -110,6 +110,38 @@ describe('v3 to v4', () => {
     expect(byId.get('new_but_applied_campaign')?.status).toBe('new');
   });
 
+  it('gives variants without a code M, F and N codes in array order per stage and keeps their names', () => {
+    const variant = (id: string, name: string, stage: 'connection_note' | 'first_message' | 'follow_up') => ({ id, name, stage, template: '' });
+    const doc = migrateState({
+      version: 3,
+      campaigns: [],
+      variants: [
+        variant('v1', 'advice-first', 'first_message'),
+        variant('v2', 'warm intro', 'connection_note'),
+        variant('v3', 'direct ask', 'first_message'),
+        variant('v4', 'nudge', 'follow_up'),
+      ],
+    });
+    expect(doc.variants.map((v) => [v.id, v.code, v.name])).toEqual([
+      ['v1', 'M1', 'advice-first'],
+      ['v2', 'N1', 'warm intro'],
+      ['v3', 'M2', 'direct ask'],
+      ['v4', 'F1', 'nudge'],
+    ]);
+  });
+
+  it('does not change codes that exist and continues numbering after them', () => {
+    const doc = migrateState({
+      version: 3,
+      campaigns: [],
+      variants: [
+        { id: 'v1', name: 'a', stage: 'first_message', template: '', code: 'M5' },
+        { id: 'v2', name: 'b', stage: 'first_message', template: '' },
+      ],
+    });
+    expect(doc.variants.map((v) => v.code)).toEqual(['M5', 'M6']);
+  });
+
   it('leaves a version 4 document alone', () => {
     const source = { ...defaultState(), campaigns: [campaign('cmp_open')], jobs: [job('j', 'new', 'cmp_open')] };
     expect(migrateState(source).jobs[0]?.status).toBe('new');

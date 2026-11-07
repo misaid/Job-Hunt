@@ -91,6 +91,19 @@ describe('Performance', () => {
     expect(html).toContain('sentiment');
   });
 
+  it('labels a variant group as its code and name instead of the raw id', () => {
+    const labelled: PerfPayload = {
+      ...rich,
+      groups: {
+        ...rich.groups,
+        groups: [{ ...rich.groups.groups[0]!, key: 'var_9f3a', label: 'M1 · Direct ask' }],
+      },
+    };
+    const html = render(labelled);
+    expect(html).toContain('M1 · Direct ask');
+    expect(html).not.toContain('var_9f3a');
+  });
+
   it('says there is no accept/reply timing yet instead of drawing an empty histogram', () => {
     const html = render(base);
     expect(html).toContain('No accepted connections yet');

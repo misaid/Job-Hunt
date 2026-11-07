@@ -156,6 +156,7 @@ const job = z.object({
 
 const variant = z.object({
   id,
+  code: z.string().regex(/^[NMF]\d+$/),
   name: short,
   stage: z.enum(['connection_note', 'first_message', 'follow_up']),
   template: text,

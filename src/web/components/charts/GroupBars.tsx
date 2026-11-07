@@ -18,24 +18,25 @@ export interface GroupBarsProps {
  * there and isn't explained anywhere on the chart.
  */
 /** Data keys predate the UI copy; never show a bare, confusing "none". */
-function displayKey(key: string, groupBy: GroupBy): string {
-  return groupBy === 'variant' && key === 'none' ? 'untagged' : key;
+function displayKey(group: RateGroup, groupBy: GroupBy): string {
+  if (group.label) return group.label;
+  return groupBy === 'variant' && group.key === 'none' ? 'untagged' : group.key;
 }
 
 /** The table below the chart carries the full name; the axis only has room for a few characters. */
-function axisKey(key: string, groupBy: GroupBy): string {
-  const label = displayKey(key, groupBy);
+function axisKey(group: RateGroup, groupBy: GroupBy): string {
+  const label = displayKey(group, groupBy);
   return label.length > 14 ? `${label.slice(0, 13)}…` : label;
 }
 
 export function GroupBars({ groupBy, groups }: GroupBarsProps) {
-  const data = groups.map((group) => ({ name: axisKey(group.key, groupBy), value: group.acceptRate }));
+  const data = groups.map((group) => ({ name: axisKey(group, groupBy), value: group.acceptRate }));
   return (
     <>
       <ChartFrame
         id="groups"
         caption={`Accept rate by ${groupBy}`}
-        summary={groups.map((group) => `${displayKey(group.key, groupBy)} ${formatPercent(group.acceptRate)}`).join(' · ')}
+        summary={groups.map((group) => `${displayKey(group, groupBy)} ${formatPercent(group.acceptRate)}`).join(' · ')}
         height={190}
       >
         <ResponsiveContainer width="100%" height="100%">
@@ -63,7 +64,7 @@ export function GroupBars({ groupBy, groups }: GroupBarsProps) {
         <TableBody>
           {groups.map((group) => (
             <TableRow key={group.key}>
-              <TableCell className="px-2 py-1 font-medium">{displayKey(group.key, groupBy)}</TableCell>
+              <TableCell className="px-2 py-1 font-medium">{displayKey(group, groupBy)}</TableCell>
               <TableCell className="px-2 py-1 text-right tabular-nums">{formatCount(group.sent)}</TableCell>
               <TableCell className="px-2 py-1 text-right tabular-nums">{formatCount(group.accepted)}</TableCell>
               <TableCell className="px-2 py-1 text-right tabular-nums">{formatCount(group.replied)}</TableCell>

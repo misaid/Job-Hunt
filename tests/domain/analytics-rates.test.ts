@@ -94,6 +94,18 @@ describe('groupRates', () => {
     }]);
   });
 
+  it('labels a variant group with its code and name, and leaves untagged and unknown keys unlabeled', () => {
+    const input = state([
+      event('message_sent', 'per_1', '2026-10-01T00:00:00.000Z', { variant: 'var_a' }),
+      event('message_sent', 'per_2', '2026-10-01T00:00:00.000Z', { variant: 'var_gone' }),
+      event('message_sent', 'per_3', '2026-10-01T00:00:00.000Z'),
+    ], { variants: [{ id: 'var_a', code: 'M1', name: 'advice-first', stage: 'first_message', template: '' }] });
+    const byKey = new Map(groupRates(input, 'variant').groups.map((group) => [group.key, group.label]));
+    expect(byKey.get('var_a')).toBe('M1 · advice-first');
+    expect(byKey.get('var_gone')).toBeUndefined();
+    expect(byKey.get('none')).toBeUndefined();
+  });
+
   it('bases accept rate on people invited, not on everyone sent to', () => {
     // Two invites (one accepted) and two messages to different people, none
     // of which can themselves be "accepted". Accept rate should be 1/2

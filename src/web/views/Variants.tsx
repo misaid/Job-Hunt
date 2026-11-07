@@ -55,7 +55,7 @@ export default function Variants({ payload }: VariantsProps) {
     return payload.variants.filter((variant) => {
       if (stageActive.size > 0 && !stageActive.has(variant.stage)) return false;
       if (needle === '') return true;
-      return [variant.name, variant.template].some((field) => field.toLowerCase().includes(needle));
+      return [variant.code, variant.name, variant.template].some((field) => field.toLowerCase().includes(needle));
     });
   }, [payload.variants, search, stageActive]);
 
@@ -95,7 +95,7 @@ export default function Variants({ payload }: VariantsProps) {
       <FilterBar
         search={search}
         onSearchChange={setSearch}
-        searchPlaceholder="Search name or template text…"
+        searchPlaceholder="Search code, name or template text…"
         groups={groups}
         matched={filtered.length}
         total={payload.variants.length}
@@ -138,7 +138,10 @@ function VariantCard({ variant }: { variant: VariantPayload }) {
     <Card data-variant={variant.id} className="shadow-sm">
       <CardContent className="space-y-2 p-3.5">
         <div className="flex items-center justify-between gap-2">
-          <h3 className="truncate text-sm font-semibold">{variant.name}</h3>
+          <h3 className="truncate text-sm font-semibold">
+            <span data-variant-code={variant.code} className="mr-1.5 rounded bg-muted px-1.5 py-0.5 font-mono text-xs">{variant.code}</span>
+            {variant.name}
+          </h3>
           <FileEdit className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
         </div>
         <p className="line-clamp-3 whitespace-pre-wrap rounded-lg bg-muted/60 p-2 text-xs text-muted-foreground">
