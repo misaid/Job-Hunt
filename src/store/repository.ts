@@ -44,9 +44,60 @@ function normalizeKey(s: string): string {
   return s.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim();
 }
 
-/** Scheme, www, query, fragment, and trailing slash dropped, so one posting's link variants compare equal. */
-function normalizeUrl(url: string): string {
-  return url.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/[?#].*$/, '').replace(/\/+$/, '');
+/** Query params that identify who linked to a posting, not which posting it is. */
+const TRACKING_PARAM = /^(utm_.*|from|vjk|tk|fbclid|gclid|ref|refid|source|src|trk|trackingid|mc_.*)$/i;
+
+/**
+ * Host without www, path without trailing slash, and the query kept minus tracking params and
+ * sorted, so one posting's link variants compare equal while ?jk=a and ?jk=b stay different.
+ */
+function normalizeUrl(raw: string): string {
+  const text = raw.trim();
+  if (!text) return '';
+  let parsed: URL;
+  try {
+    parsed = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text : `https://${text}`);
+  } catch {
+    return text.toLowerCase();
+  }
+  const query = [...parsed.searchParams]
+    .filter(([key]) => !TRACKING_PARAM.test(key))
+    .map(([key, value]) => `${key}=${value}`)
+    .sort()
+    .join('&');
+  const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
+  return `${host}${parsed.pathname.replace(/\/+$/, '')}${query ? `?${query}` : ''}`;
+}
+
+function cityKey(location: string): string {
+  return normalizeKey(location.split(',')[0] ?? '');
+}
+
+/**
+ * Finds the stored job a posting already is: same normalized url, else same normalized company and
+ * title with a compatible city. A blank city on either side is compatible with anything, but a blank
+ * probe that fits jobs in several different cities matches none rather than guess.
+ */
+function findSameJob(
+  jobs: Job[],
+  probe: { company: string; title: string; location: string; url: string },
+  accept: (job: Job) => boolean = () => true,
+): Job | undefined {
+  const pool = jobs.filter(accept);
+  const urlKey = normalizeUrl(probe.url);
+  if (urlKey !== '') {
+    const byUrl = pool.find((job) => normalizeUrl(job.url) === urlKey);
+    if (byUrl) return byUrl;
+  }
+  const companyKey = normalizeKey(probe.company);
+  const titleKey = normalizeKey(probe.title);
+  const sameRole = pool.filter((job) => normalizeKey(job.company) === companyKey && normalizeKey(job.title) === titleKey);
+  const city = cityKey(probe.location);
+  if (city !== '') {
+    return sameRole.find((job) => cityKey(job.location) === city) ?? sameRole.find((job) => cityKey(job.location) === '');
+  }
+  const cities = new Set(sameRole.map((job) => cityKey(job.location)).filter((key) => key !== ''));
+  return cities.size > 1 ? undefined : sameRole[0];
 }
 
 export interface CreateCampaignInput {
@@ -562,9 +613,16 @@ export class Store {
     }
     const at = this.clock().toISOString();
     return this.update((doc) => {
-      const existing = doc.jobs.find((job) => job.postingId === postingId);
+      // A job saved earlier by save_discovered_job (or add_applied_job) becomes this LinkedIn posting.
+      const existing = doc.jobs.find((job) => job.postingId === postingId)
+        ?? findSameJob(
+          doc.jobs,
+          { company: input.company ?? '', title: input.title ?? '', location: input.location ?? '', url: input.url ?? '' },
+          (job) => job.postingId.startsWith('discovered:') || job.postingId.startsWith('applied:'),
+        );
       if (existing) {
         // Refresh the posting facts; the user's own status, note, and first sighting survive.
+        existing.postingId = postingId;
         existing.title = input.title || existing.title;
         existing.company = input.company || existing.company;
         existing.location = input.location || existing.location;
@@ -749,18 +807,14 @@ export class Store {
     if (!title) throw new AppError('INVALID_INPUT', 'title is required', 'Pass the role title.');
     const location = (input.location ?? '').trim();
     const url = (input.url ?? '').trim();
-    const companyKey = normalizeKey(company);
-    const titleKey = normalizeKey(title);
-    const cityKey = normalizeKey(location.split(',')[0] ?? '');
-    const urlKey = normalizeUrl(url);
     return this.update((doc) => {
       const at = this.clock().toISOString();
-      const existing = doc.jobs.find((job) =>
-        (urlKey !== '' && normalizeUrl(job.url) === urlKey)
-        || (normalizeKey(job.company) === companyKey
-          && normalizeKey(job.title) === titleKey
-          && normalizeKey(job.location.split(',')[0] ?? '') === cityKey));
+      const existing = findSameJob(doc.jobs, { company, title, location, url });
       if (existing) {
+        // Only gaps are filled; whatever the stored job already says, and its status, stay.
+        if (!existing.url && url) existing.url = url;
+        if (!existing.location && location) existing.location = location;
+        if (existing.workplaceType === 'unknown' && input.workplaceType) existing.workplaceType = input.workplaceType;
         existing.lastSeenAt = at;
         return { job: existing, created: false };
       }

@@ -374,4 +374,93 @@ describe('upsertDiscoveredJob', () => {
     expect(() => store.upsertDiscoveredJob({ source: 'indeed', title: 'IT Admin', company: '  ' })).toThrowError(/company is required/);
     expect(() => store.upsertDiscoveredJob({ source: 'indeed', title: '', company: 'Acme' })).toThrowError(/title is required/);
   });
+
+  it('keeps different query ids apart so distinct postings do not merge', () => {
+    const a = store.upsertDiscoveredJob({ source: 'indeed', title: 'IT Admin', company: 'Acme', location: 'Edmonton', url: 'https://ca.indeed.com/viewjob?jk=abc123' });
+    const b = store.upsertDiscoveredJob({ source: 'indeed', title: 'Help Desk', company: 'Globex', location: 'Calgary', url: 'https://ca.indeed.com/viewjob?jk=zzz999' });
+    expect(b.created).toBe(true);
+    expect(b.job.id).not.toBe(a.job.id);
+    const c = store.upsertDiscoveredJob({ source: 'other', title: 'Ops', company: 'Initech', url: 'https://boards.example.com/jobs?gh_jid=1' });
+    const d = store.upsertDiscoveredJob({ source: 'other', title: 'QA Lead', company: 'Hooli', url: 'https://boards.example.com/jobs?gh_jid=2' });
+    expect(d.created).toBe(true);
+    expect(d.job.id).not.toBe(c.job.id);
+  });
+
+  it('ignores tracking params and param order when comparing urls', () => {
+    const a = store.upsertDiscoveredJob({ source: 'indeed', title: 'IT Admin', company: 'Acme', url: 'https://ca.indeed.com/viewjob?jk=abc123&utm_source=x' });
+    const b = store.upsertDiscoveredJob({ source: 'other', title: 'Totally different', company: 'Other Co', url: 'https://www.ca.indeed.com/viewjob/?vjk=q1&jk=abc123&fbclid=z' });
+    expect(b.created).toBe(false);
+    expect(b.job.id).toBe(a.job.id);
+  });
+
+  it('matches when the location is omitted on rediscovery', () => {
+    const first = store.upsertDiscoveredJob({ source: 'indeed', title: 'IT Admin', company: 'Acme', location: 'Edmonton, AB' });
+    const again = store.upsertDiscoveredJob({ source: 'hiringcafe', title: 'IT Admin', company: 'Acme' });
+    expect(again.created).toBe(false);
+    expect(again.job.id).toBe(first.job.id);
+  });
+
+  it('matches when the location is added on a later save', () => {
+    const first = store.upsertDiscoveredJob({ source: 'hiringcafe', title: 'IT Admin', company: 'Acme' });
+    const again = store.upsertDiscoveredJob({ source: 'indeed', title: 'IT Admin', company: 'Acme', location: 'Edmonton, AB' });
+    expect(again.created).toBe(false);
+    expect(again.job.id).toBe(first.job.id);
+    expect(again.job.location).toBe('Edmonton, AB');
+  });
+
+  it('does not guess when a blank-location rediscovery fits several cities', () => {
+    store.upsertDiscoveredJob({ source: 'indeed', title: 'IT Admin', company: 'Acme', location: 'Edmonton, AB' });
+    store.upsertDiscoveredJob({ source: 'indeed', title: 'IT Admin', company: 'Acme', location: 'Calgary, AB' });
+    const blank = store.upsertDiscoveredJob({ source: 'hiringcafe', title: 'IT Admin', company: 'Acme' });
+    expect(blank.created).toBe(true);
+    expect(store.listJobs()).toHaveLength(3);
+  });
+
+  it('fills empty fields on rediscovery but never overwrites or touches status', () => {
+    const first = store.upsertDiscoveredJob({ source: 'hiringcafe', title: 'IT Admin', company: 'Acme', location: 'Edmonton' });
+    store.setJobStatus(first.job.id, 'applied', 'my note');
+    const again = store.upsertDiscoveredJob({ source: 'indeed', title: 'IT Admin', company: 'Acme', location: 'Edmonton', url: 'https://ca.indeed.com/viewjob?jk=a1', workplaceType: 'hybrid' });
+    expect(again.created).toBe(false);
+    expect(again.job.url).toBe('https://ca.indeed.com/viewjob?jk=a1');
+    expect(again.job.workplaceType).toBe('hybrid');
+    expect(again.job.status).toBe('applied');
+    expect(again.job.notes).toBe('my note');
+    const third = store.upsertDiscoveredJob({ source: 'other', title: 'IT Admin', company: 'Acme', location: 'Edmonton', url: 'https://other.example.com/x', workplaceType: 'remote' });
+    expect(third.job.url).toBe('https://ca.indeed.com/viewjob?jk=a1');
+    expect(third.job.workplaceType).toBe('hybrid');
+  });
+
+  it('adopts a discovered job when search_jobs later returns it, keeping status and notes', () => {
+    const found = store.upsertDiscoveredJob({ source: 'indeed', title: 'Product Manager', company: 'Acme Corp.', location: 'Denver, CO' });
+    store.setJobStatus(found.job.id, 'applied', 'mine');
+    const searched = store.upsertJob(raw('4001001', { title: 'Product Manager', company: 'Acme Corp', location: 'Denver, Colorado' }));
+    expect(searched.created).toBe(false);
+    expect(searched.job.id).toBe(found.job.id);
+    expect(searched.job.postingId).toBe('4001001');
+    expect(searched.job.status).toBe('applied');
+    expect(searched.job.notes).toBe('mine');
+    expect(store.listJobs()).toHaveLength(1);
+    expect(store.upsertJob(raw('4001001')).job.id).toBe(found.job.id);
+  });
+
+  it('adopts a discovered job by url when search_jobs later returns it', () => {
+    const found = store.upsertDiscoveredJob({ source: 'other', title: 'Whatever', company: 'Elsewhere', url: 'https://www.linkedin.com/jobs/view/4001002' });
+    const searched = store.upsertJob(raw('4001002'));
+    expect(searched.created).toBe(false);
+    expect(searched.job.id).toBe(found.job.id);
+  });
+
+  it('does not adopt another LinkedIn-search job with the same company and title', () => {
+    store.upsertJob(raw('4001001', { title: 'Same', company: 'Acme', location: 'Denver, CO' }));
+    const second = store.upsertJob(raw('4001002', { title: 'Same', company: 'Acme', location: 'Denver, CO' }));
+    expect(second.created).toBe(true);
+  });
+
+  it('search-then-discovery resolves to the searched job', () => {
+    const searched = store.upsertJob(raw('4001001', { title: 'Product Manager', company: 'Acme', location: 'Denver, CO' }));
+    const found = store.upsertDiscoveredJob({ source: 'hiringcafe', title: 'Product Manager', company: 'Acme', location: 'Denver' });
+    expect(found.created).toBe(false);
+    expect(found.job.id).toBe(searched.job.id);
+    expect(found.job.postingId).toBe('4001001');
+  });
 });
