@@ -109,6 +109,15 @@ export async function addAppliedJob(deps: Deps, input: {
   return deps.store.addAppliedJob(input);
 }
 
+const DISCOVERY_SOURCES = ['indeed', 'linkedin', 'hiringcafe', 'other'] as const;
+
+export async function saveDiscoveredJob(deps: Deps, input: {
+  source: (typeof DISCOVERY_SOURCES)[number]; title: string; company: string; location?: string;
+  workplaceType?: (typeof WORKPLACE_TYPES)[number]; url?: string; postedAt?: string;
+}) {
+  return deps.store.upsertDiscoveredJob(input);
+}
+
 export async function addCampaignForJob(deps: Deps, input: {
   jobId: string; company?: string; roleTitle?: string; appliedAt?: string;
 }) {
@@ -140,6 +149,10 @@ export function registerJobTools(server: McpServer, deps: Deps): void {
     workplaceType: z.enum(WORKPLACE_TYPES).optional(), url: z.string().optional(), postedAt: z.string().optional(),
     note: z.string().optional(),
   }), addAppliedJob);
+  registerTool(server, deps, 'save_discovered_job', 'Save a job found outside search_jobs (on Indeed, hiring.cafe, or anywhere else) as a stored job with status "new", so score_job_fit and the other job tools can use its jobId. Safe to call repeatedly: a job already stored (matched on company, title, and city, or on the same url, including one from search_jobs) is returned with created false and its status is never changed. Returns { job, created }.', z.object({
+    source: z.enum(DISCOVERY_SOURCES), title: z.string(), company: z.string(), location: z.string().optional(),
+    workplaceType: z.enum(WORKPLACE_TYPES).optional(), url: z.string().optional(), postedAt: z.string().optional(),
+  }), saveDiscoveredJob);
   registerTool(server, deps, 'add_campaign_for_job', 'Create a campaign for a stored job that has none and link the two — the lean counterpart to create_campaign_from_job for a job with no description to fetch, such as one from add_applied_job. Unlike create_campaign_from_job, it never fetches the posting; company, roleTitle, and appliedAt default from the job and can be overridden. Calling it again for the same job returns the existing campaign unchanged.', z.object({
     jobId: z.string(), company: z.string().optional(), roleTitle: z.string().optional(), appliedAt: z.string().optional(),
   }), addCampaignForJob);

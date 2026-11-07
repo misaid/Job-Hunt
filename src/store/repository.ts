@@ -35,8 +35,19 @@ import type {
   VariantStage,
   RawJob,
   WorkplaceType,
+  DiscoverySource,
   EmploymentContext, RecentPostContext,
 } from '../types.js';
+
+/** Lowercase, strip punctuation, collapse spaces: the shape two sources' spellings of a name agree on. */
+function normalizeKey(s: string): string {
+  return s.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim();
+}
+
+/** Scheme, www, query, fragment, and trailing slash dropped, so one posting's link variants compare equal. */
+function normalizeUrl(url: string): string {
+  return url.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/[?#].*$/, '').replace(/\/+$/, '');
+}
 
 export interface CreateCampaignInput {
   company: string;
@@ -721,6 +732,54 @@ export class Store {
       };
       doc.jobs.push(job);
       return job;
+    });
+  }
+
+  /**
+   * Saves a job found outside LinkedIn's search_jobs (Indeed, hiring.cafe, ...) as a `new` job
+   * so it can be scored and tracked. The same job seen again, from any source including a
+   * LinkedIn search, resolves to the stored one and keeps its status and history untouched.
+   */
+  upsertDiscoveredJob(input: {
+    source: DiscoverySource; title: string; company: string; location?: string; workplaceType?: WorkplaceType; url?: string; postedAt?: string;
+  }): { job: Job; created: boolean } {
+    const company = input.company.trim();
+    const title = input.title.trim();
+    if (!company) throw new AppError('INVALID_INPUT', 'company is required', 'Pass the company name.');
+    if (!title) throw new AppError('INVALID_INPUT', 'title is required', 'Pass the role title.');
+    const location = (input.location ?? '').trim();
+    const url = (input.url ?? '').trim();
+    const companyKey = normalizeKey(company);
+    const titleKey = normalizeKey(title);
+    const cityKey = normalizeKey(location.split(',')[0] ?? '');
+    const urlKey = normalizeUrl(url);
+    return this.update((doc) => {
+      const at = this.clock().toISOString();
+      const existing = doc.jobs.find((job) =>
+        (urlKey !== '' && normalizeUrl(job.url) === urlKey)
+        || (normalizeKey(job.company) === companyKey
+          && normalizeKey(job.title) === titleKey
+          && normalizeKey(job.location.split(',')[0] ?? '') === cityKey));
+      if (existing) {
+        existing.lastSeenAt = at;
+        return { job: existing, created: false };
+      }
+      const job: Job = {
+        id: `job_${randomUUID()}`,
+        postingId: `discovered:${input.source}:${randomUUID()}`,
+        title,
+        company,
+        location,
+        workplaceType: input.workplaceType ?? 'unknown',
+        url,
+        postedText: '',
+        postedAt: input.postedAt ?? at,
+        status: 'new',
+        firstSeenAt: at,
+        lastSeenAt: at,
+      };
+      doc.jobs.push(job);
+      return { job, created: true };
     });
   }
 
