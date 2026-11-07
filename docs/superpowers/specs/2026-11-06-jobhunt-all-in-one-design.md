@@ -185,7 +185,18 @@ Only one headless Chromium may run at a time, but several agents (for example tw
 - **Waiting is patient.** Today an interactive request that waits more than 20 seconds fails with `BROWSER_BUSY`. With several agents working in parallel that is too short. jobhunt raises the default wait to 3 minutes (my call, adjustable in settings) and tells the waiting agent what it is waiting behind, for example "queued behind: reading a thread, position 2". If the wait still runs out, the request fails with `BROWSER_BUSY` and a retry hint, and nothing was started.
 - **The queue is visible.** `mcp_status` and the dashboard show what is running now and how many requests are waiting.
 - **Backstop:** the existing one-server lock stays, so a second service started by hand goes to standby instead of launching a second Chromium.
-- **Claude in Chrome is separate.** It is the user's own Chrome and is used for searching hiring.cafe and for filling applications. It does not go through this queue, and it does not compete with the service's headless Chromium, which only serves LinkedIn.
+- **The job search uses both browsers, each for its own actions.** There is exactly one headless Chromium, owned by the service. Claude in Chrome is the user's own Chrome and is used for the job-search actions that are better done there. They do not compete, because they are different browsers with different jobs:
+
+  | Action | Browser |
+  |---|---|
+  | LinkedIn job search, people search, connection requests, reading inbox and threads, sending approved messages | the service's headless Chromium (through the queue) |
+  | hiring.cafe search | Claude in Chrome |
+  | Indeed "Jobs for you" feed | Claude in Chrome |
+  | Reading a job posting that is not on LinkedIn, to pass its description to the outreach tool | Claude in Chrome |
+  | Filling in applications up to the review page | Claude in Chrome |
+  | Indeed search by connector | the claude.ai Indeed connector, no browser |
+
+  Claude in Chrome calls are made by the agent session itself, not by the service, so the service's queue cannot hold them. Each agent session therefore does its Chrome work in tabs it opened itself and leaves other tabs alone, so two sessions applying in parallel do not step on each other. If Claude in Chrome is not connected, those actions are skipped and reported, as the Search section describes.
 
 **Not changed:** the service's scheduler stays empty by default and its routines stay read-and-draft only. jobhunt does not turn on any scheduled routine for the user in this version.
 
