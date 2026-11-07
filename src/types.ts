@@ -231,7 +231,7 @@ export interface MessageOutcome {
 }
 
 export type WorkplaceType = 'on_site' | 'remote' | 'hybrid' | 'unknown';
-export type JobStatus = 'new' | 'applied' | 'phone_screen' | 'onsite' | 'offer' | 'rejected' | 'skipped';
+export type JobStatus = 'new' | 'campaign_started' | 'applied' | 'phone_screen' | 'onsite' | 'offer' | 'rejected' | 'skipped';
 
 /** One delivered message in a LinkedIn conversation. */
 export interface ThreadMessage {

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { AppError } from '../errors.js';
-import { defaultState, migrateState } from './migrate.js';
+import { CURRENT_STATE_VERSION, defaultState, migrateState } from './migrate.js';
 import type {
   Approval, Campaign, CandidateProfile, DraftContextSnapshot, Interaction, Job, MediaRecord, Notification, Person,
   ScheduledTask, Settings, Target, TaskRun, Variant,
@@ -11,7 +11,7 @@ import type {
 export { defaultState } from './migrate.js';
 
 export interface StateDoc {
-  version: 3;
+  version: 4;
   profile: CandidateProfile | null;
   campaigns: Campaign[];
   jobs: Job[];
@@ -241,10 +241,10 @@ export class StateFile implements StateStore {
       );
     }
     const version = (parsed as { version?: unknown } | null)?.version ?? 1;
-    // Keep the pre-migration document once. If a later write is wrong, the
+    // Keep the pre-migration document once per version. If a later write is wrong, the
     // original is still recoverable without git or a manual copy.
-    if (version === 1) {
-      const backup = `${this.filePath}.v1.bak`;
+    if (typeof version === 'number' && Number.isInteger(version) && version >= 1 && version < CURRENT_STATE_VERSION) {
+      const backup = `${this.filePath}.v${version}.bak`;
       if (!fs.existsSync(backup)) {
         try { fs.copyFileSync(this.filePath, backup); fs.chmodSync(backup, 0o600); } catch { /* best effort */ }
       }

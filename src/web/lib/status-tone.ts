@@ -22,6 +22,7 @@ export const STATUS_TONES: Record<string, string> = {
   'status-closed': 'bg-muted text-muted-foreground',
   'status-unknown': 'bg-muted text-muted-foreground',
   'status-rejected': 'bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-400',
+  'status-campaign_started': 'bg-sky-50 text-sky-700 dark:bg-sky-500/15 dark:text-sky-400',
   'status-new': 'bg-sky-50 text-sky-700 dark:bg-sky-500/15 dark:text-sky-400',
   'status-none': 'bg-muted text-muted-foreground',
 };

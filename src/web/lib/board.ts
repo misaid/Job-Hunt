@@ -1,8 +1,9 @@
 import type { JobPayload } from '../../shared/api-contract.js';
 
-export type BoardStage = 'applied' | 'phone_screen' | 'onsite' | 'offer';
+export type BoardStage = 'campaign_started' | 'applied' | 'phone_screen' | 'onsite' | 'offer';
 
 export const STAGES: readonly { id: BoardStage; name: string }[] = [
+  { id: 'campaign_started', name: 'Campaign started' },
   { id: 'applied', name: 'Applied' },
   { id: 'phone_screen', name: 'Phone screen' },
   { id: 'onsite', name: 'Onsite' },
@@ -18,9 +19,9 @@ const stamp = (job: JobPayload): number => {
   return at === null ? 0 : Date.parse(at) || 0;
 };
 
-/** Board columns of applied jobs, newest application first. New, rejected, and cleared jobs are not on the board. */
+/** Board columns, newest application first. Campaign started holds jobs with a campaign but no application yet. New, rejected, and cleared jobs are not on the board. */
 export function groupByStage(jobs: readonly JobPayload[]): Record<BoardStage, JobPayload[]> {
-  const groups: Record<BoardStage, JobPayload[]> = { applied: [], phone_screen: [], onsite: [], offer: [] };
+  const groups: Record<BoardStage, JobPayload[]> = { campaign_started: [], applied: [], phone_screen: [], onsite: [], offer: [] };
   for (const job of jobs) {
     if (isBoardStage(job.status)) groups[job.status].push(job);
   }

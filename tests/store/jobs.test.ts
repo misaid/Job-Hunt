@@ -199,6 +199,27 @@ describe('addCampaignForJob', () => {
   it('reports an unknown job id', () => {
     expect(() => store.addCampaignForJob('job_missing')).toThrowError(/No job/);
   });
+
+  it('addCampaignForJob on a new job without appliedAt sets campaign_started', () => {
+    const { job } = store.upsertJob(raw('5001001'));
+    const campaign = store.addCampaignForJob(job.id);
+    expect(campaign.appliedAt).toBeUndefined();
+    const after = store.getJob(job.id);
+    expect(after.status).toBe('campaign_started');
+    expect(after.history).toEqual([{ status: 'campaign_started', at: '2026-10-19T12:00:00.000Z' }]);
+  });
+
+  it('addCampaignForJob on a new job with an explicit appliedAt leaves the job new', () => {
+    const { job } = store.upsertJob(raw('5001002'));
+    store.addCampaignForJob(job.id, { appliedAt: '2026-10-01T00:00:00.000Z' });
+    expect(store.getJob(job.id).status).toBe('new');
+  });
+
+  it('addCampaignForJob on an applied job leaves status applied', () => {
+    const job = store.addAppliedJob({ company: 'Michetti', title: 'Junior Developer' });
+    store.addCampaignForJob(job.id);
+    expect(store.getJob(job.id).status).toBe('applied');
+  });
 });
 
 describe('clearing and restoring jobs', () => {

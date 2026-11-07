@@ -19,7 +19,7 @@ afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 describe('createStateReader', () => {
   it('returns an empty document when no state file exists yet', () => {
     const doc = createStateReader(statePath).read();
-    expect(doc.version).toBe(3);
+    expect(doc.version).toBe(4);
     expect(doc.campaigns).toEqual([]);
     expect(doc.media).toEqual([]);
   });

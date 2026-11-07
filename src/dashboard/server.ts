@@ -22,7 +22,7 @@ import {
 } from './api.js';
 
 /** The stages the board can put a job in; `skipped` is the board's "cleared". */
-const BOARD_STATUSES = new Set(['applied', 'phone_screen', 'onsite', 'offer', 'skipped']);
+const BOARD_STATUSES = new Set(['campaign_started', 'applied', 'phone_screen', 'onsite', 'offer', 'skipped']);
 
 export const DEFAULT_DASHBOARD_PORT = 8787;
 export const DASHBOARD_TOKEN_COOKIE = 'lmcp_dashboard';
@@ -436,7 +436,7 @@ export async function startDashboardServer(opts: {
           store.setJobInterview(jobId, at);
         } else {
           if (typeof body.status !== 'string' || !BOARD_STATUSES.has(body.status)) {
-            json(res, 400, { error: 'status must be applied, phone_screen, onsite, offer, or skipped' });
+            json(res, 400, { error: 'status must be campaign_started, applied, phone_screen, onsite, offer, or skipped' });
             return;
           }
           store.setJobStatus(jobId, body.status as JobStatus);

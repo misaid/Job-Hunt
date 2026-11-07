@@ -11,8 +11,8 @@ const job = (id: string, status: string, over: Partial<JobPayload> = {}): JobPay
 });
 
 describe('groupByStage', () => {
-  it('has the four board columns in order', () => {
-    expect(STAGES.map((s) => s.name)).toEqual(['Applied', 'Phone screen', 'Onsite', 'Offer']);
+  it('has the five board columns in order', () => {
+    expect(STAGES.map((s) => s.name)).toEqual(['Campaign started', 'Applied', 'Phone screen', 'Onsite', 'Offer']);
   });
 
   it('buckets jobs by stage and leaves out new, rejected, and cleared jobs', () => {
@@ -21,6 +21,13 @@ describe('groupByStage', () => {
     expect(groups.offer.map((j) => j.id)).toEqual(['b']);
     expect(groups.phone_screen).toEqual([]);
     expect(groups.onsite).toEqual([]);
+  });
+
+  it('groupByStage puts campaign_started jobs in their own first column', () => {
+    const groups = groupByStage([job('a', 'campaign_started'), job('b', 'applied')]);
+    expect(Object.keys(groups)[0]).toBe('campaign_started');
+    expect(groups.campaign_started.map((j) => j.id)).toEqual(['a']);
+    expect(groups.applied.map((j) => j.id)).toEqual(['b']);
   });
 
   it('sorts each column newest application first, falling back to the posted date', () => {
@@ -73,6 +80,7 @@ describe('createWriteTracker', () => {
 
 describe('nextStage', () => {
   it('advances one stage and stops at offer', () => {
+    expect(nextStage('campaign_started')).toBe('applied');
     expect(nextStage('applied')).toBe('phone_screen');
     expect(nextStage('onsite')).toBe('offer');
     expect(nextStage('offer')).toBeNull();

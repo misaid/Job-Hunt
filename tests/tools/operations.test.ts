@@ -286,7 +286,7 @@ describe('export and import', () => {
   it('round-trips the full state and backs up before replacing', async () => {
     seedPerson();
     const bundle = await exportData(deps, {});
-    expect(bundle).toMatchObject({ version: 3 });
+    expect(bundle).toMatchObject({ version: 4 });
     deps.store.createCampaign({ company: 'Other', roleTitle: 'Engineer', jobDescription: 'x' });
     expect(deps.store.listCampaigns()).toHaveLength(1);
 

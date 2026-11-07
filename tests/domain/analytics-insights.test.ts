@@ -59,6 +59,16 @@ describe('jobPipeline', () => {
   });
 });
 
+describe('campaign_started jobs', () => {
+  it('a campaign_started job is not counted as applied', () => {
+    const input = base({ jobs: [job('a', 'campaign_started'), job('b', 'applied')] });
+    const rows = jobPipeline(input);
+    expect(rows.map((row) => row.stage)).toEqual(['applied', 'phone_screen', 'onsite', 'offer']);
+    expect(rows.reduce((sum, row) => sum + row.count, 0)).toBe(1);
+    expect(rows.find((row) => row.stage === 'applied')?.count).toBe(1);
+  });
+});
+
 describe('campaignLeaderboard', () => {
   const camp = (id: string) => ({ id, company: id, roleTitle: 'r', jobDescription: '', status: 'active' as const, createdAt: '2026-10-01T00:00:00.000Z' });
   const target = (campaignId: string, personId: string, status: 'messaged' | 'replied' | 'not_reached_out') => ({

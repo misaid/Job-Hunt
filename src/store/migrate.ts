@@ -2,7 +2,7 @@ import { DEFAULT_SETTINGS } from '../config.js';
 import { AppError } from '../errors.js';
 import type { StateDoc } from './state.js';
 
-export const CURRENT_STATE_VERSION = 3;
+export const CURRENT_STATE_VERSION = 4;
 
 export function defaultState(): StateDoc {
   return {
@@ -57,7 +57,7 @@ export function migrateState(raw: unknown): StateDoc {
   if (!Array.isArray(source.campaigns)) throw invalid('campaigns must be an array');
 
   const base = defaultState();
-  return {
+  const migrated: StateDoc = {
     ...base,
     ...source,
     version: CURRENT_STATE_VERSION,
@@ -80,4 +80,17 @@ export function migrateState(raw: unknown): StateDoc {
     draftContexts: Array.isArray(source.draftContexts) ? source.draftContexts : [],
     settings: { ...base.settings, ...(source.settings ?? {}) },
   };
+
+  // Each block upgrades a document that older versions wrote; add the next one beside it.
+  if (version < 4) {
+    // A job whose campaign exists but was never applied is in the new Campaign started stage.
+    const unapplied = new Set(migrated.campaigns.filter((campaign) => !campaign.appliedAt).map((campaign) => campaign.id));
+    const at = new Date().toISOString();
+    migrated.jobs = migrated.jobs.map((job) =>
+      job.status === 'new' && job.campaignId !== undefined && unapplied.has(job.campaignId)
+        ? { ...job, status: 'campaign_started', history: [...(job.history ?? []), { status: 'campaign_started', at }] }
+        : job);
+  }
+
+  return migrated;
 }

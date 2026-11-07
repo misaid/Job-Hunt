@@ -85,7 +85,7 @@ export default function Board({ payload, onOpenJob }: BoardProps) {
     if (next !== null) void setStage(id, next);
   };
 
-  const open = jobs.filter((job) => STAGES.some((stage) => stage.id === job.status)).length;
+  const open = jobs.filter((job) => STAGES.some((stage) => stage.id === job.status && stage.id !== 'campaign_started')).length;
 
   return (
     <div className="space-y-4">
@@ -118,7 +118,7 @@ function Columns({ jobs, onOpenJob, onClear, onAdvance, onDrop, onRestore }: {
   return (
     <div className="space-y-4">
       <LayoutGroup>
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-5">
           {STAGES.map((stage) => {
             const column = groups[stage.id];
             return (
@@ -198,7 +198,7 @@ export function JobsList({ jobs, onOpenJob, onStage, initialFilter = 'all' }: { 
           onChange={(event) => setQuery(event.target.value)}
           className="min-w-52 rounded-xl bg-surface px-3 py-1.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-violet-ink"
         />
-        <Segmented<ListFilter> label="Stage filter" value={filter} onChange={setFilter} options={[['all', 'Open'], ['applied', 'Applied'], ['phone_screen', 'Phone'], ['onsite', 'Onsite'], ['offer', 'Offer'], ['skipped', 'Archived'], ['rejected', 'Rejected']]} />
+        <Segmented<ListFilter> label="Stage filter" value={filter} onChange={setFilter} options={[['all', 'Open'], ['campaign_started', 'Campaign started'], ['applied', 'Applied'], ['phone_screen', 'Phone'], ['onsite', 'Onsite'], ['offer', 'Offer'], ['skipped', 'Archived'], ['rejected', 'Rejected']]} />
         <span className="flex-1" />
         <Segmented<ListSort> label="Sort" value={sort} onChange={setSort} options={[['time', 'Newest'], ['alpha', 'A–Z'], ['fit', 'Fit']]} />
       </div>
