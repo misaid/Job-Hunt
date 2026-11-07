@@ -129,6 +129,8 @@ Requirement: prose the agent writes for the applicant must have been through hum
 - Placeholders in the base cover letter being filled in (name, company, role).
 - Choosing a resume variant, or re-compiling it with no wording change.
 
+**The pass is the full humanizer, with no light mode.** For text that needs humanizing, the agent runs the whole humanizer skill: all 25 patterns across staging, rhythm, inflation, formatting and chat leftovers, rewritten to read like the applicant and to keep what the text says. A partial or "quick" pass does not count, and the enforcement check must only accept output from the full skill. The scope above decides which text gets this treatment. It never decides how much of the skill is applied.
+
 **One pass per piece, not per field.** The agent gathers everything that needs humanizing for a job and runs it once per piece: one pass over the tailored resume edits, one over the cover letter body, and one over the full set of open-ended answers together. Filling in facts never triggers a call.
 
 The requirement must be checked at a point the agent cannot skip. An instruction line in a skill is not enough, because that is the situation today. Acceptable mechanisms include a Claude Code hook, a required humanized stamp that the tools that save or send text refuse to proceed without, or both. The builder should choose the lightest one that holds up in a test where the agent is deliberately asked to skip it. Where text is produced by a tool, the humanizer pass is a named step in the skill that precedes it.
