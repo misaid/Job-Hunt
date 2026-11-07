@@ -65,7 +65,8 @@ Triggered automatically when no jobhunt data folder exists. It covers:
 
 - Installing what the MCP needs (npm install, Playwright Chromium).
 - Signing in to LinkedIn once.
-- Resume upload, work-history interview, job preferences, and the answer bank for application forms. These come from the Proficiently setup skill, adapted.
+- Resume and cover letter sources. The owner keeps a collection of LaTeX resumes, one per kind of role, plus a near-empty base cover letter in LaTeX. Setup asks for a folder of resume variants (and optionally a base cover letter) and records what each variant is for. A user without LaTeX can give a plain resume file instead, and setup tells them which of the two paths they are on, including whether a LaTeX compiler is installed.
+- Work-history interview, job preferences, and the answer bank for application forms. These come from the Proficiently setup skill, adapted.
 - Saving the candidate profile to the outreach tool (`save_my_profile`) so fit scoring and drafting work.
 - A source check: is the Indeed connector enabled, is the LinkedIn session valid, is Claude in Chrome connected. Report what is missing and how to fix it. Missing pieces do not block setup.
 
@@ -88,7 +89,11 @@ For each job the user picks:
 
 ### 4. Apply
 
-For each chosen job the agent tailors the resume, writes the cover letter, and fills the application form in Chrome from the answer bank, stopping at the review page.
+For each chosen job the agent:
+
+- Picks the closest resume variant from the user's collection and edits it to fit the role, then compiles it. The edits are the part that gets humanized.
+- Writes the cover letter from the base letter, filling in the placeholders (name, company, role and similar) and writing the body for the role. The body is humanized. The placeholder fill is not.
+- Fills the application form in Chrome from the answer bank, writes answers to the open-ended and behavioral questions, and stops at the review page.
 
 Fixed rules, written into the package as rules and not left to judgment:
 
@@ -111,7 +116,20 @@ Where the information lives: the outreach store is the source of truth for a job
 
 ## Humanizer enforcement
 
-Requirement: any text that is written for the applicant to send or submit must have been through humanizer before it reaches a form field, a document, or an approval. That covers cover letters, free-text and short-answer form fields, and outreach messages and follow-ups.
+Requirement: prose the agent writes for the applicant must have been through humanizer before it reaches a document, a form field, or an approval. Facts and template fill-ins do not.
+
+**Needs humanizer** (prose the agent composes):
+- The edits that tailor a resume to a role.
+- The body of a cover letter.
+- Answers to the open-ended and behavioral questions in applications.
+- Outreach messages and follow-ups.
+
+**Does not need humanizer** (facts and fill-ins):
+- Name, contact details, school and degree, dates, employers and titles, salary, work authorization, and other answer-bank values.
+- Placeholders in the base cover letter being filled in (name, company, role).
+- Choosing a resume variant, or re-compiling it with no wording change.
+
+**One pass per piece, not per field.** The agent gathers everything that needs humanizing for a job and runs it once per piece: one pass over the tailored resume edits, one over the cover letter body, and one over the full set of open-ended answers together. Filling in facts never triggers a call.
 
 The requirement must be checked at a point the agent cannot skip. An instruction line in a skill is not enough, because that is the situation today. Acceptable mechanisms include a Claude Code hook, a required humanized stamp that the tools that save or send text refuse to proceed without, or both. The builder should choose the lightest one that holds up in a test where the agent is deliberately asked to skip it. Where text is produced by a tool, the humanizer pass is a named step in the skill that precedes it.
 
@@ -146,7 +164,8 @@ Delivered as a Claude Code plugin from this repo: a plugin manifest and marketpl
 - Log to the outreach tool after the user says "submitted".
 - Parallel applying with parked problem jobs; never submit; never privacy acknowledgements.
 - Claude in Chrome stays.
-- Humanizer must stop being something the owner calls by hand.
+- Humanizer must stop being something the owner calls by hand. It applies to resume tailoring edits, cover letter writing, and open-ended or behavioral application questions, and never to facts like a name or school, and not once per field.
+- Resumes are a collection of LaTeX variants for different roles, and the cover letter starts from a near-empty base letter.
 
 ## Calls made by me (check these)
 
@@ -161,7 +180,7 @@ Delivered as a Claude Code plugin from this repo: a plugin manifest and marketpl
 
 - **Jobs from Indeed and hiring.cafe need a way into the store.** `score_job_fit` needs a stored job, and today only LinkedIn search and `add_applied_job` create one. So this work adds a tool that saves a discovered job as `new` without marking it applied. Jobs are matched across sources on a normalized company, title and location, plus the posting URL. For a campaign-first job from a non-LinkedIn source, the description is passed in from what Chrome already read, because the existing campaign tool fetches descriptions only through the LinkedIn browser.
 - **Campaign-first sends connection requests when the campaign is created**, not after "submitted". Getting an introduction before applying is the point of that path.
-- **Humanizer check threat model:** it protects against a forgetful agent, not a hostile one. If the user explicitly tells the agent to skip humanizer for a piece of text, that is allowed and is recorded. In Chrome forms the check covers free-text and short-answer fields. Factual answer-bank values such as name, contact details, salary and work authorization are exempt.
+- **Humanizer check threat model:** it protects against a forgetful agent, not a hostile one. If the user explicitly tells the agent to skip humanizer for a piece of text, that is allowed and is recorded. What counts as prose that needs humanizer, and what is exempt, is set out in the Humanizer enforcement section, which follows the owner's own description of it.
 - **MCP transport:** the plugin registers the stdio server for new users. The owner's central HTTP service keeps working as it does now. On the owner's machine the stdio server would go to standby behind it, which is the existing behavior. jobhunt replaces the original Proficiently plugin, and the owner would uninstall that one. The command namespaces differ, so nothing collides in the meantime.
 - **The new Board status bumps the state version**, using the existing backup-on-upgrade practice. Existing jobs that have a campaign but no applied date are moved into the new stage on upgrade. That changes what the owner's Board shows, and the backup makes it reversible.
 
@@ -176,7 +195,8 @@ Delivered as a Claude Code plugin from this repo: a plugin manifest and marketpl
 ## How we will know it works
 
 - A fresh machine with Claude Code installs jobhunt in one step and reaches a ranked job list from a single plain request, with any missing source named.
-- A deliberate attempt to skip humanizer on a cover letter, a form answer, and an outreach message is stopped each time.
+- A deliberate attempt to skip humanizer on resume tailoring edits, a cover letter body, an open-ended application answer, and an outreach message is stopped each time.
+- Filling in a name, school, contact details, and cover letter placeholders makes no humanizer call, and an application with several open-ended answers makes one pass over all of them.
 - An application run with one job that hits a sign-in screen parks that job, finishes the others to their review pages, and returns to it.
 - The agent never presses submit or a consent box in any test.
 - Saying "submitted" adds the job and starts its campaign with no other prompt, and saying it twice does not create a duplicate.
