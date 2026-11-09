@@ -1,0 +1,304 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { loadConfig } from '../config.js';
+import type { CliIo } from './io.js';
+import { renderLaunchdPlist, renderSystemdUnit, servicePaths, type ServiceSpec } from './service-units.js';
+
+type ServicePlatform = 'linux' | 'darwin';
+
+const UNSUPPORTED =
+  'the always-on service supports Linux (systemd) and macOS (launchd); on Windows use WSL.';
+const REINSTALL_HINT = 'run `jobhunt service install` again';
+const LOG_TAIL_BYTES = 1024 * 1024;
+
+export interface ServiceStatus {
+  installed: boolean;
+  running: boolean;
+  pathMatches: boolean;
+  detail: string;
+}
+
+export interface ServiceManagerOptions {
+  platform: ServicePlatform;
+  home: string;
+  io: CliIo;
+  spec: ServiceSpec;
+}
+
+type RunResult = { code: number; stdout: string; stderr: string };
+
+export class ServiceManager {
+  private readonly platform: ServicePlatform;
+  private readonly io: CliIo;
+  private readonly spec: ServiceSpec;
+  private readonly unitPath: string;
+  private readonly label: string;
+
+  constructor(opts: ServiceManagerOptions) {
+    if (opts.platform !== 'linux' && opts.platform !== 'darwin') throw new Error(UNSUPPORTED);
+    this.platform = opts.platform;
+    this.io = opts.io;
+    this.spec = opts.spec;
+    ({ unitPath: this.unitPath, label: this.label } = servicePaths(opts.platform, opts.home));
+  }
+
+  async install(): Promise<void> {
+    const previous = this.readUnit();
+    const next = this.platform === 'linux' ? renderSystemdUnit(this.spec) : renderLaunchdPlist(this.spec);
+    fs.mkdirSync(path.dirname(this.unitPath), { recursive: true });
+    fs.mkdirSync(path.dirname(this.spec.logPath), { recursive: true });
+    fs.writeFileSync(this.unitPath, next);
+
+    if (this.platform === 'linux') {
+      await this.must('systemctl', ['--user', 'daemon-reload']);
+      await this.must('systemctl', ['--user', 'enable', '--now', 'jobhunt']);
+      // `enable --now` leaves an already-running service on its old code; pick up a changed unit.
+      if (previous !== null && previous !== next) await this.must('systemctl', ['--user', 'restart', 'jobhunt']);
+      await this.noteLinger();
+    } else {
+      const uid = await this.uid();
+      await this.attempt('launchctl', ['bootout', `gui/${uid}/${this.label}`]);
+      await this.must('launchctl', ['bootstrap', `gui/${uid}`, this.unitPath]);
+    }
+    this.io.out(`Installed ${this.unitPath}`);
+  }
+
+  async start(): Promise<void> {
+    this.requireInstalled();
+    if (this.platform === 'linux') {
+      await this.must('systemctl', ['--user', 'start', 'jobhunt']);
+      return;
+    }
+    const uid = await this.uid();
+    const loaded = await this.attempt('launchctl', ['bootstrap', `gui/${uid}`, this.unitPath]);
+    // bootstrap fails when the job is already loaded; kickstart then starts it if it is not running.
+    if (!loaded) await this.must('launchctl', ['kickstart', `gui/${uid}/${this.label}`]);
+  }
+
+  async stop(): Promise<void> {
+    this.requireInstalled();
+    if (this.platform === 'linux') {
+      await this.must('systemctl', ['--user', 'stop', 'jobhunt']);
+      return;
+    }
+    // KeepAlive restarts a killed job, so unloading it is the way to stop it.
+    await this.attempt('launchctl', ['bootout', `gui/${await this.uid()}/${this.label}`]);
+  }
+
+  async restart(): Promise<void> {
+    this.requireInstalled();
+    if (this.platform === 'linux') {
+      await this.must('systemctl', ['--user', 'restart', 'jobhunt']);
+      return;
+    }
+    const uid = await this.uid();
+    await this.attempt('launchctl', ['bootout', `gui/${uid}/${this.label}`]);
+    await this.must('launchctl', ['bootstrap', `gui/${uid}`, this.unitPath]);
+  }
+
+  /** Removes the unit only. The data directory and its logs are the user's and stay. */
+  async uninstall(): Promise<void> {
+    if (!fs.existsSync(this.unitPath)) {
+      this.io.out('The jobhunt service is not installed.');
+      return;
+    }
+    if (this.platform === 'linux') {
+      await this.attempt('systemctl', ['--user', 'disable', '--now', 'jobhunt']);
+      fs.rmSync(this.unitPath, { force: true });
+      await this.attempt('systemctl', ['--user', 'daemon-reload']);
+    } else {
+      await this.attempt('launchctl', ['bootout', `gui/${await this.uid()}/${this.label}`]);
+      fs.rmSync(this.unitPath, { force: true });
+    }
+    this.io.out(`Removed ${this.unitPath}. Your data and logs were left in place.`);
+  }
+
+  async status(): Promise<ServiceStatus> {
+    const installedUnit = this.readUnit();
+    if (installedUnit === null) {
+      return { installed: false, running: false, pathMatches: false, detail: 'not installed; run `jobhunt service install`' };
+    }
+    const running = await this.isRunning();
+    const pathMatches = this.entrySection(installedUnit) === this.entrySection(this.render());
+    const parts = [running ? 'running' : 'not running'];
+    if (!pathMatches) parts.push(`the installed unit points at a different jobhunt (expected ${this.spec.entry}); ${REINSTALL_HINT}`);
+    return { installed: true, running, pathMatches, detail: parts.join('; ') };
+  }
+
+  /** The last `lines` lines of the service log, or '' when no log exists yet. */
+  async logs(lines: number): Promise<string> {
+    let text: string;
+    try {
+      text = readTail(this.spec.logPath, LOG_TAIL_BYTES);
+    } catch {
+      return '';
+    }
+    const all = text.split('\n');
+    if (all[all.length - 1] === '') all.pop();
+    return all.slice(Math.max(0, all.length - lines)).join('\n');
+  }
+
+  get unitFile(): string {
+    return this.unitPath;
+  }
+
+  private render(): string {
+    return this.platform === 'linux' ? renderSystemdUnit(this.spec) : renderLaunchdPlist(this.spec);
+  }
+
+  /** The part of a unit that names the program to run: ExecStart (systemd) or ProgramArguments (launchd). */
+  private entrySection(unit: string): string {
+    if (this.platform === 'linux') return unit.split('\n').find((l) => l.startsWith('ExecStart=')) ?? '';
+    const start = unit.indexOf('<key>ProgramArguments</key>');
+    if (start < 0) return '';
+    const end = unit.indexOf('</array>', start);
+    return end < 0 ? '' : unit.slice(start, end);
+  }
+
+  private readUnit(): string | null {
+    try {
+      return fs.readFileSync(this.unitPath, 'utf8');
+    } catch {
+      return null;
+    }
+  }
+
+  private requireInstalled(): void {
+    if (!fs.existsSync(this.unitPath)) throw new Error('the jobhunt service is not installed; run `jobhunt service install`.');
+  }
+
+  private async isRunning(): Promise<boolean> {
+    if (this.platform === 'linux') {
+      return (await this.exec('systemctl', ['--user', 'is-active', 'jobhunt']))?.code === 0;
+    }
+    const listed = await this.exec('launchctl', ['list', this.label]);
+    return listed !== null && listed.code === 0 && /"PID"\s*=\s*\d+/.test(listed.stdout);
+  }
+
+  private async noteLinger(): Promise<void> {
+    const user = this.io.env.USER?.trim() || this.io.env.LOGNAME?.trim();
+    let lingering = false;
+    if (user) {
+      const result = await this.exec('loginctl', ['show-user', user, '--property=Linger']);
+      lingering = result !== null && result.code === 0 && /^Linger=yes\s*$/m.test(result.stdout);
+    }
+    if (!lingering) {
+      this.io.out(`Note: without lingering, the service stops when you log out. Run \`loginctl enable-linger ${user ?? '$USER'}\` to keep it running.`);
+    }
+  }
+
+  private async uid(): Promise<string> {
+    const result = await this.must('id', ['-u']);
+    return result.stdout.trim();
+  }
+
+  /** Runs a command; null when it could not be started at all. */
+  private async exec(cmd: string, args: string[]): Promise<RunResult | null> {
+    try {
+      return await this.io.run(cmd, args);
+    } catch {
+      return null;
+    }
+  }
+
+  /** Runs a command and reports whether it exited 0, ignoring failure. */
+  private async attempt(cmd: string, args: string[]): Promise<boolean> {
+    return (await this.exec(cmd, args))?.code === 0;
+  }
+
+  /** Runs a command and throws a readable error when it cannot start or exits non-zero. */
+  private async must(cmd: string, args: string[]): Promise<RunResult> {
+    let result: RunResult;
+    try {
+      result = await this.io.run(cmd, args);
+    } catch (err) {
+      throw new Error(`could not run ${cmd}: ${err instanceof Error ? err.message : String(err)}. Is it installed and on PATH?`);
+    }
+    if (result.code !== 0) {
+      const why = (result.stderr || result.stdout).trim();
+      throw new Error(`\`${cmd} ${args.join(' ')}\` failed (exit ${result.code})${why ? `: ${why}` : ''}`);
+    }
+    return result;
+  }
+}
+
+function readTail(file: string, maxBytes: number): string {
+  const fd = fs.openSync(file, 'r');
+  try {
+    const { size } = fs.fstatSync(fd);
+    const length = Math.min(size, maxBytes);
+    const buf = Buffer.alloc(length);
+    fs.readSync(fd, buf, 0, length, size - length);
+    let text = buf.toString('utf8');
+    // A tail that starts mid-file begins with a partial line; drop it.
+    if (size > length) text = text.slice(text.indexOf('\n') + 1);
+    return text;
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+/**
+ * The spec for the real service. dist/cli/service.js sits one level below dist/serve.js, and the package
+ * root is one level above dist/, so both resolve from this file regardless of where the package is installed.
+ */
+export function buildServiceSpec(io: CliIo, nodePath: string = process.execPath): ServiceSpec {
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const env: Record<string, string> = {};
+  for (const key of ['LINKEDIN_MCP_DATA_DIR', 'LINKEDIN_MCP_DASHBOARD_PORT', 'PATH']) {
+    const value = io.env[key];
+    if (value !== undefined && value !== '') env[key] = value;
+  }
+  return {
+    nodePath,
+    entry: path.resolve(here, '..', 'serve.js'),
+    workingDir: path.resolve(here, '..', '..'),
+    env,
+    logPath: path.join(loadConfig(io.env).dataDir, 'logs', 'service.log'),
+  };
+}
+
+const SERVICE_USAGE = 'Usage: jobhunt service install|start|stop|restart|status|uninstall|logs [-n lines]';
+
+function parseLines(args: string[]): number {
+  const flag = args.findIndex((a) => a === '-n' || a === '--lines');
+  if (flag < 0) return 100;
+  const raw = args[flag + 1] ?? '';
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n <= 0) throw new Error(`-n needs a positive number of lines, got "${raw}".`);
+  return n;
+}
+
+export async function serviceCommand(args: string[], io: CliIo): Promise<number> {
+  const [sub, ...rest] = args;
+  const known = ['install', 'start', 'stop', 'restart', 'status', 'uninstall', 'logs'];
+  if (sub === undefined || !known.includes(sub)) {
+    io.err(SERVICE_USAGE);
+    return 2;
+  }
+  if (io.platform !== 'linux' && io.platform !== 'darwin') throw new Error(UNSUPPORTED);
+  const manager = new ServiceManager({ platform: io.platform, home: io.home, io, spec: buildServiceSpec(io) });
+  switch (sub) {
+    case 'install': await manager.install(); return 0;
+    case 'start': await manager.start(); io.out('Started.'); return 0;
+    case 'stop': await manager.stop(); io.out('Stopped.'); return 0;
+    case 'restart': await manager.restart(); io.out('Restarted.'); return 0;
+    case 'uninstall': await manager.uninstall(); return 0;
+    case 'logs': {
+      const text = await manager.logs(parseLines(rest));
+      if (text === '') io.out('No log output yet.');
+      else for (const line of text.split('\n')) io.out(line);
+      return 0;
+    }
+    default: {
+      const status = await manager.status();
+      io.out(`installed: ${status.installed ? 'yes' : 'no'}`);
+      io.out(`running: ${status.running ? 'yes' : 'no'}`);
+      io.out(`unit: ${manager.unitFile}`);
+      io.out(`path matches: ${status.pathMatches ? 'yes' : 'no'}`);
+      io.out(status.detail);
+      return status.installed && status.running ? 0 : 1;
+    }
+  }
+}

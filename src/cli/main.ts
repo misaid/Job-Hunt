@@ -1,4 +1,6 @@
+import { openCommand } from './dashboard-url.js';
 import { doctorCommand } from './doctor.js';
+import { serviceCommand } from './service.js';
 import type { CliIo } from './io.js';
 
 export type CommandHandler = (args: string[], io: CliIo) => Promise<number>;
@@ -9,6 +11,8 @@ export type CommandHandler = (args: string[], io: CliIo) => Promise<number>;
  */
 export const commands: Record<string, CommandHandler> = {
   doctor: doctorCommand,
+  service: serviceCommand,
+  open: openCommand,
 };
 
 const USAGE = [
