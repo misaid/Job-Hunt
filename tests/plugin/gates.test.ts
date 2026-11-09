@@ -1,3 +1,6 @@
+// Stale-dist caveat: the real-CLI tests below run `dist/cli-main.js`, not src/. They pass or fail against
+// whatever was last built, so rebuild (`npm run build`) after editing src/ before running the plugin tests.
+// A build in a vitest globalSetup would slow every run, so this is documented rather than automated.
 import { afterEach, describe, expect, it } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync, existsSync } from 'node:fs';

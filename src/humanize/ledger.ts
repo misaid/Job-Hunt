@@ -110,16 +110,17 @@ function validEntry(value: unknown): value is LedgerEntry {
 /**
  * Read the ledger. A missing file is an empty ledger. A file that is not valid JSON, or has the wrong
  * shape, is reported as `corrupt` and read as empty; reading never changes it on disk. Individual
- * malformed entries are ignored.
+ * malformed entries are ignored. A file that exists but cannot be read (EACCES, EIO, EISDIR...) is not
+ * corrupt: it reads as empty with `readError` set, and `update()` refuses to write over it.
  */
-export function readLedger(dir: string): { ledger: Ledger; corrupt: boolean } {
+export function readLedger(dir: string): { ledger: Ledger; corrupt: boolean; readError?: NodeJS.ErrnoException } {
   const empty: Ledger = { version: 1, entries: {} };
   let raw: string;
   try {
     raw = fs.readFileSync(ledgerPath(dir), 'utf8');
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return { ledger: empty, corrupt: false };
-    return { ledger: empty, corrupt: true };
+    return { ledger: empty, corrupt: false, readError: err as NodeJS.ErrnoException };
   }
   try {
     const parsed: unknown = JSON.parse(raw);
@@ -195,10 +196,20 @@ function writeAtomic(dir: string, ledger: Ledger): void {
   }
 }
 
-/** Read-modify-write under the lock, re-reading inside it. A corrupt file is kept as `.corrupt`, then replaced. */
+/**
+ * Read-modify-write under the lock, re-reading inside it. A corrupt file is kept as `.corrupt`, then replaced.
+ * A file that cannot be read is left untouched and the write fails: it may be perfectly good.
+ */
 function update(dir: string, change: (entries: Record<string, LedgerEntry>) => void): void {
   withLock(dir, () => {
-    const { ledger, corrupt } = readLedger(dir);
+    const { ledger, corrupt, readError } = readLedger(dir);
+    if (readError !== undefined) {
+      throw new AppError(
+        'INVALID_INPUT',
+        `could not read the humanizer ledger ${ledgerPath(dir)}: ${readError.code ?? readError.message}`,
+        `Fix the file's permissions or the disk problem, then try again. The ledger was left untouched.`,
+      );
+    }
     if (corrupt) {
       try { fs.copyFileSync(ledgerPath(dir), `${ledgerPath(dir)}.corrupt`); } catch { /* best effort */ }
     }

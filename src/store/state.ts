@@ -296,7 +296,7 @@ export function acquireFileLock(lockPath: string, guarded: string): () => void {
         throw new AppError(
           'STATE_BUSY',
           `Another process is still writing ${guarded}.`,
-          'Close duplicate linkedin-mcp servers (or wait a moment) and retry. No data was changed.',
+          'Close duplicate jobhunt servers (or wait a moment) and retry. No data was changed.',
           { statePath: guarded, lockPath },
         );
       }

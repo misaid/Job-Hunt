@@ -59,6 +59,7 @@ describe('state migration', () => {
     expect(() => migrateState({ version: 99, campaigns: [] })).toThrow(AppError);
     try { migrateState({ version: 99, campaigns: [] }); } catch (err) {
       expect((err as AppError).code).toBe('STATE_VERSION');
+      expect((err as AppError).remedy).toMatch(/^Update jobhunt,/);
     }
   });
 

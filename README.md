@@ -253,9 +253,9 @@ Start with `jobhunt doctor` (Node, `pdflatex`, whether the service is installed)
 
 ## Updating and maintainers
 
-- **Receiving updates:** users get a new plugin version only when `version` in `.claude-plugin/plugin.json` is bumped. After updating, rebuild and reinstall the service (see [The background service](#the-background-service)).
+- **Receiving updates:** users get a new plugin version only when `version` in `.claude-plugin/plugin.json` is bumped (keep `package.json` at the same version; a test checks they match). After updating, rebuild and reinstall the service (see [The background service](#the-background-service)).
 - **Upstream skills:** the skills in `skills/` are copies of the Proficiently skills and the humanizer skill, with the upstream commits recorded in `skills/UPSTREAM.json`. `npm run vendor:upstream -- --update` never overwrites; it writes an `upstream-<name>.patch` for you to apply with `git apply --3way`.
-- **Tests:** `npm test` (unit and fixture tests, no network), `npm run typecheck`, and the [manual smoke checklist](docs/jobhunt-smoke-checklist.md) for what automated tests cannot cover.
+- **Tests:** `npm test` (unit and fixture tests, no network), `npm run typecheck`, and the [manual smoke checklist](docs/jobhunt-smoke-checklist.md) for what automated tests cannot cover. The tests in `tests/plugin/gates.test.ts` run the built CLI in `dist/`, so rebuild (`npm run build`) after editing src/ before running the plugin tests; otherwise they run stale code and can fail or pass for the wrong reason.
 
 ## LinkedIn outreach (reference)
 

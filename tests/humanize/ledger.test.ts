@@ -145,6 +145,29 @@ describe('corrupt ledger', () => {
     expect(fs.readFileSync(path.join(dir, 'humanized.json.corrupt'), 'utf8')).toBe('{ not json');
   });
 
+  it('does not call a read error corrupt: record throws, leaves the ledger alone and makes no .corrupt copy', () => {
+    // A directory where the ledger should be gives EISDIR, the same shape of failure as EACCES or EIO.
+    const file = path.join(dir, 'humanized.json');
+    fs.mkdirSync(file);
+    fs.writeFileSync(path.join(file, 'marker'), 'x');
+    const read = readLedger(dir);
+    expect(read.corrupt).toBe(false);
+    expect(read.readError?.code).toBe('EISDIR');
+    expect(isHumanized(dir, 'anything at all here')).toBe(false);
+    expect(() => recordHumanized(dir, ['anything at all here'])).toThrow(AppError);
+    expect(() => registerSource(dir, 'A line long enough to be a piece of a file.')).toThrow(/humanizer ledger/);
+    expect(fs.statSync(file).isDirectory()).toBe(true);
+    expect(fs.readFileSync(path.join(file, 'marker'), 'utf8')).toBe('x');
+    expect(fs.existsSync(`${file}.corrupt`)).toBe(false);
+    expect(fs.existsSync(`${file}.lock`)).toBe(false);
+  });
+
+  it('reports no readError for a missing or readable ledger', () => {
+    expect(readLedger(dir).readError).toBeUndefined();
+    recordHumanized(dir, ['some text that is recorded']);
+    expect(readLedger(dir).readError).toBeUndefined();
+  });
+
   it('treats a valid JSON file with the wrong shape as corrupt', () => {
     fs.writeFileSync(path.join(dir, 'humanized.json'), JSON.stringify({ version: 1, entries: [1, 2] }));
     expect(readLedger(dir).corrupt).toBe(true);
