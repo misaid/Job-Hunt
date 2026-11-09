@@ -6,6 +6,7 @@ import type { CliIo } from './io.js';
 // Mirrors DEFAULT_DASHBOARD_PORT / resolveDashboardPort in src/dashboard/server.ts. That module pulls in
 // the store (and node:sqlite), which `jobhunt doctor` must be able to avoid loading on an old Node.
 const DEFAULT_PORT = 8787;
+const OPENER_WAIT_MS = 2000;
 
 export function dashboardPort(env: Record<string, string | undefined>): number {
   const raw = env.LINKEDIN_MCP_DASHBOARD_PORT?.trim();
@@ -38,11 +39,16 @@ export async function openCommand(_args: string[], io: CliIo): Promise<number> {
   io.out(url);
   const opener = io.platform === 'darwin' ? 'open' : io.platform === 'linux' ? 'xdg-open' : null;
   if (opener !== null) {
-    try {
-      await io.run(opener, [url]);
-    } catch {
-      // The URL is already printed; a missing opener (headless box, no xdg-utils) is not an error.
-    }
+    // run() resolves when the child's stdio closes, which a freshly launched browser can hold open;
+    // wait briefly for a quick failure, then move on. The URL is already printed.
+    const launched = Promise.resolve().then(() => io.run(opener, [url])).then(() => undefined, () => undefined);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, OPENER_WAIT_MS);
+      timer.unref?.();
+    });
+    await Promise.race([launched, timeout]);
+    clearTimeout(timer);
   }
   return 0;
 }
