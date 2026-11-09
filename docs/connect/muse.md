@@ -12,6 +12,8 @@ Configure Muse's MCP connection with:
 Muse's own settings screen decides where those two values go; this repository does not ship Muse, so the
 exact field names are not documented here.
 
+After an update, give Muse the [update prompt](../muse-update-prompt.md) so it knows what changed and which new tools it has.
+
 ## What Muse can and cannot do
 
 Can: read tools (campaigns, people, jobs, stats, settings, inbox list), briefings, `create_scheduled_task`,
