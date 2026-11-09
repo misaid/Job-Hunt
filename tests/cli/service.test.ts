@@ -154,6 +154,17 @@ describe('ServiceManager on linux', () => {
     }
   });
 
+  it('status ignores a PATH-only difference (a different shell must not look like drift)', async () => {
+    const io = fakeIo({ home, env: { USER: 'ada' } });
+    await linux(io, makeSpec({ env: { PATH: '/usr/bin', JOBHUNT_DIR: '/a' } })).install();
+    const status = await linux(io, makeSpec({ env: { PATH: '/opt/other/bin:/usr/bin', JOBHUNT_DIR: '/a' } })).status();
+    expect(status.pathMatches).toBe(true);
+    const noPath = await linux(io, makeSpec({ env: { JOBHUNT_DIR: '/a' } })).status();
+    expect(noPath.pathMatches).toBe(true);
+    // Any other variable still counts.
+    expect((await linux(io, makeSpec({ env: { PATH: '/usr/bin', JOBHUNT_DIR: '/b' } })).status()).pathMatches).toBe(false);
+  });
+
   it('status when not installed', async () => {
     const status = await linux(fakeIo({ home })).status();
     expect(status).toMatchObject({ installed: false, running: false, pathMatches: false });
@@ -240,6 +251,14 @@ describe('ServiceManager on macOS', () => {
 });
 
 describe('ServiceManager on macOS: environment drift', () => {
+  it('status ignores a PATH-only difference', async () => {
+    const io = fakeIo({ home, platform: 'darwin', run: (cmd) => (cmd === 'id' ? { code: 0, stdout: '501\n', stderr: '' } : ok) });
+    await mac(io, makeSpec({ env: { PATH: '/usr/bin', JOBHUNT_DIR: '/a' } })).install();
+    expect((await mac(io, makeSpec({ env: { PATH: '/opt/other/bin:/usr/bin', JOBHUNT_DIR: '/a' } })).status()).pathMatches).toBe(true);
+    expect((await mac(io, makeSpec({ env: { JOBHUNT_DIR: '/a' } })).status()).pathMatches).toBe(true);
+    expect((await mac(io, makeSpec({ env: { PATH: '/usr/bin', JOBHUNT_DIR: '/b' } })).status()).pathMatches).toBe(false);
+  });
+
   it('status reports a mismatch when only the environment changed', async () => {
     const io = fakeIo({ home, platform: 'darwin', run: (cmd) => (cmd === 'id' ? { code: 0, stdout: '501\n', stderr: '' } : ok) });
     const base = { PATH: '/usr/bin', JOBHUNT_DIR: '/a' };

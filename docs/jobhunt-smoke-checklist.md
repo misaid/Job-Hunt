@@ -65,6 +65,7 @@ Commands are written `jobhunt <command>`. If `jobhunt` is not on your `PATH`, us
 - [ ] **B7. Generated unit is valid.**
   Steps: Linux: `systemd-analyze --user verify ~/.config/systemd/user/jobhunt.service`. macOS: `plutil -lint ~/Library/LaunchAgents/com.jobhunt.service.plist`.
   Expected: no errors (`systemd-analyze` may warn that the `ExecStart` binary path is absolute; that is fine). `plutil` prints `OK`.
+  Already checked once on Linux (2026-11-09): a unit rendered with a space in a path, a quoted environment value and a log target passed `systemd-analyze --user verify` with no output. The macOS plist has not been checked with `plutil` yet.
 
 ## C. `jobhunt login`
 

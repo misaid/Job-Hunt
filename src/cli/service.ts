@@ -184,15 +184,23 @@ export class ServiceManager {
 
   /** The part of a unit that carries the environment: the Environment= lines (systemd) or the EnvironmentVariables dict (launchd). */
   private envSection(unit: string): string {
-    if (this.platform === 'linux') return unit.split('\n').filter((l) => l.startsWith('Environment=')).join('\n');
+    // PATH is left out of the comparison: it depends on the shell `status` runs from, so comparing it
+    // would report drift (and suggest a restarting reinstall) whenever the shell differs from the installing one.
+    if (this.platform === 'linux') {
+      return unit
+        .split('\n')
+        .filter((l) => l.startsWith('Environment=') && !l.startsWith('Environment="PATH='))
+        .join('\n');
+    }
     const start = unit.indexOf('<key>EnvironmentVariables</key>');
     if (start < 0) return '';
     const rest = unit.slice(start);
     // Values are XML-escaped, so the first `</dict>` closes this dict; an empty one renders as `<dict/>`.
     const end = rest.indexOf('</dict>');
     const empty = rest.indexOf('<dict/>');
-    if (empty >= 0 && (end < 0 || empty < end)) return rest.slice(0, empty + '<dict/>'.length);
-    return end < 0 ? rest : rest.slice(0, end + '</dict>'.length);
+    const section =
+      empty >= 0 && (end < 0 || empty < end) ? rest.slice(0, empty + '<dict/>'.length) : end < 0 ? rest : rest.slice(0, end + '</dict>'.length);
+    return section.replace(/\s*<key>PATH<\/key>\s*<string>[^<]*<\/string>/, '').replace(/<dict>\s*<\/dict>/, '<dict/>');
   }
 
   private readUnit(): string | null {
