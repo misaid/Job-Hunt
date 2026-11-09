@@ -56,6 +56,12 @@ describe('hooks/hooks.json', () => {
     const pre = parsed.hooks.PreToolUse as { matcher: string; hooks: { type: string; command: string }[] }[];
     expect(pre.length).toBeGreaterThan(0);
     expect(pre[0]!.matcher).toBeTruthy();
+    // Claude Code matchers are regexes tested against the tool name: this one covers form_input and computer typing.
+    expect(pre[0]!.matcher).toBe('mcp__claude-in-chrome__(form_input|computer)');
+    const re = new RegExp(`^(?:${pre[0]!.matcher})$`);
+    expect(re.test('mcp__claude-in-chrome__form_input')).toBe(true);
+    expect(re.test('mcp__claude-in-chrome__computer')).toBe(true);
+    expect(re.test('mcp__claude-in-chrome__javascript_tool')).toBe(false);
   });
 
   it('runs the built CLI through ${CLAUDE_PLUGIN_ROOT}, quoted so a path with spaces stays one argument', () => {
