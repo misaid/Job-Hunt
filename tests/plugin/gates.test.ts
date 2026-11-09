@@ -71,6 +71,36 @@ describe('skill text', () => {
     expect(text).toContain('--skipped-by-user');
   });
 
+  it('tailor-resume registers only the changed fact line, never the whole resume or reworded prose', () => {
+    const text = skillText('tailor-resume');
+    expect(text).toContain('ONLY the changed fact line');
+    expect(text).toMatch(/Never run `register-source` \(or `record`\) on the whole resume/);
+    expect(text).toMatch(/\\input.*\\include|\\include.*\\input/);
+  });
+
+  it('tailor-resume orders its steps 3a, 3c, then the save-and-present step', () => {
+    const text = skillText('tailor-resume');
+    const a = text.indexOf('### Step 3a');
+    const c = text.indexOf('### Step 3c');
+    const out = text.indexOf('### Step 3d');
+    expect(a).toBeGreaterThan(-1);
+    expect(c).toBeGreaterThan(a);
+    expect(out).toBeGreaterThan(c);
+    expect(text.indexOf('Present the resume to the user')).toBeGreaterThan(c);
+  });
+
+  it('cover-letter registers the template at setup and only a fills-only file after the body', () => {
+    const text = skillText('cover-letter');
+    expect(text).toMatch(/^## Prerequisites/m);
+    expect(text).toContain('jobhunt humanize register-source <base-letter.tex>');
+    expect(text).toContain('Write ONLY the filled-in lines');
+    expect(text).toContain('fills.tex');
+    expect(text).toContain('NO body prose');
+    expect(text).toMatch(/Never run `register-source` \(or `record`\) on a file that contains body prose to get past a failed check/);
+    expect(text).not.toMatch(/register-source DATA_DIR\/jobs\/\[folder\]\/cover-letter\.tex/);
+    expect(text).toMatch(/\\input.*\\include|\\include.*\\input/);
+  });
+
   it('cover-letter fills placeholders after the body is recorded', () => {
     const text = skillText('cover-letter');
     const record = text.indexOf('jobhunt humanize record');
@@ -201,3 +231,99 @@ describe.skipIf(process.platform === 'win32')('compile scripts: behaviour with s
     });
   }
 });
+
+const realCli = path.join(root, 'dist', 'cli-main.js');
+
+describe.skipIf(process.platform === 'win32' || !existsSync(realCli))(
+  'humanizer gate with the real built CLI (needs `npm run build`; skipped when dist/cli-main.js is missing)',
+  () => {
+    const dirs: string[] = [];
+    afterEach(() => {
+      for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+    });
+
+    const template = [
+      '\\documentclass{letter}',
+      '\\begin{document}',
+      '',
+      'Dear Hiring Team at COMPANY_PLACEHOLDER,',
+      '',
+      'BODY_PLACEHOLDER',
+      '',
+      'Regards, NAME_PLACEHOLDER',
+      '\\end{document}',
+      '',
+    ].join('\n');
+    const body = 'I cut the review time in half at my last job by building an internal tool for the team.';
+    const other = 'Something nobody has humanized, in a long enough sentence to count.';
+
+    function cli(data: string, args: string[], env: Record<string, string> = {}) {
+      return spawnSync(process.execPath, [realCli, ...args], {
+        encoding: 'utf8',
+        env: { PATH: process.env.PATH ?? '', HOME: data, JOBHUNT_DIR: path.join(data, 'jh'), ...env },
+      });
+    }
+
+    // Template registered at setup, body recorded, then ONLY the filled-in lines registered.
+    function setup() {
+      const data = mkdtempSync(path.join(os.tmpdir(), 'jobhunt-gates-real-'));
+      dirs.push(data);
+      const f = (name: string, text: string): string => {
+        const p = path.join(data, name);
+        writeFileSync(p, text);
+        return p;
+      };
+      const letter = (b: string): string =>
+        template.replace('COMPANY_PLACEHOLDER', 'Acme Robotics').replace('NAME_PLACEHOLDER', 'Sam Example').replace('BODY_PLACEHOLDER', b);
+      expect(cli(data, ['humanize', 'register-source', f('template.tex', template)]).status).toBe(0);
+      expect(cli(data, ['humanize', 'record', f('body.tex', `${body}\n`)]).status).toBe(0);
+      const fills = f('fills.tex', 'Dear Hiring Team at Acme Robotics,\n\nRegards, Sam Example\n');
+      expect(cli(data, ['humanize', 'register-source', fills]).status).toBe(0);
+      return { data, f, letter };
+    }
+
+    it('passes when the template is registered, the body recorded and the fills registered', () => {
+      const { data, f, letter } = setup();
+      const r = cli(data, ['humanize', 'check', f('letter.tex', letter(body))]);
+      expect(r.stderr).toBe('');
+      expect(r.status).toBe(0);
+      // The same letter with the body sentence reworded must fail (see the next test); here the pass is the point.
+    });
+
+    it('fails when a body sentence was reworded after recording', () => {
+      const { data, f, letter } = setup();
+      const reworded = letter(body.replace('cut the review time in half', 'slashed review time by 50%'));
+      const out = cli(data, ['humanize', 'check', f('reworded.tex', reworded)]);
+      expect(out.status).toBe(1);
+      expect(out.stderr).toContain('has not been through the humanizer');
+    });
+
+    it('passes the reworded letter with JOBHUNT_REQUIRE_HUMANIZER=0 and says enforcement is off', () => {
+      const { data, f, letter } = setup();
+      const file = f('reworded.tex', letter(other));
+      expect(cli(data, ['humanize', 'check', file]).status).toBe(1);
+      const off = cli(data, ['humanize', 'check', file], { JOBHUNT_REQUIRE_HUMANIZER: '0' });
+      expect(off.status).toBe(0);
+      expect(off.stdout).toContain('humanizer enforcement is off');
+    });
+
+    it('the compile script honors the off switch end to end (stub pdflatex)', () => {
+      const { data, f, letter } = setup();
+      const bin = path.join(data, 'bin');
+      mkdirSync(bin);
+      const marker = path.join(data, 'compiled');
+      writeFileSync(path.join(bin, 'pdflatex'), `#!/bin/sh\necho x >> "${marker}"\n`);
+      chmodSync(path.join(bin, 'pdflatex'), 0o755);
+      const file = f('unhumanized.tex', letter(other));
+      const run = (extra: Record<string, string>) =>
+        spawnSync('/bin/sh', [scripts['cover-letter'], file], {
+          encoding: 'utf8',
+          env: { PATH: `${bin}:${path.dirname(process.execPath)}:/usr/bin:/bin`, HOME: data, JOBHUNT_DIR: path.join(data, 'jh'), JOBHUNT_CLI: realCli, ...extra },
+        });
+      expect(run({}).status).toBe(1);
+      expect(existsSync(marker)).toBe(false);
+      expect(run({ JOBHUNT_REQUIRE_HUMANIZER: '0' }).status).toBe(0);
+      expect(existsSync(marker)).toBe(true);
+    });
+  },
+);
