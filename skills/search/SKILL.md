@@ -1,19 +1,19 @@
 ---
-name: job-search
+name: search
 description: Search for jobs matching my resume and preferences
 argument-hint: "keyword to search"
 ---
 
 # Job Search Skill
 
-> **Priority hierarchy**: See `shared/references/priority-hierarchy.md` for conflict resolution.
+> **Priority hierarchy**: See `skills/shared/references/priority-hierarchy.md` for conflict resolution.
 
 Automated daily job search using browser automation.
 
 ## Quick Start
 
-- `/proficiently:job-search` - Run daily search with default terms from matching rules
-- `/proficiently:job-search AI infrastructure` - Search with specific keywords
+- `/jobhunt:search` - Run daily search with default terms from matching rules
+- `/jobhunt:search AI infrastructure` - Search with specific keywords
 
 ## File Structure
 
@@ -26,7 +26,7 @@ assets/
 
 ## Data Directory
 
-Resolve the data directory using `shared/references/data-directory.md`.
+Resolve the data directory using `skills/shared/references/data-directory.md`.
 
 ---
 
@@ -34,7 +34,7 @@ Resolve the data directory using `shared/references/data-directory.md`.
 
 ### Step 0: Check Prerequisites
 
-Resolve the data directory, then check prerequisites per `shared/references/prerequisites.md`. Resume and preferences are both required.
+Resolve the data directory, then check prerequisites per `skills/shared/references/prerequisites.md`. Resume and preferences are both required.
 
 ### Step 1: Load Context
 
@@ -50,7 +50,7 @@ Extract search terms from:
 
 ### Step 2: Browser Search
 
-Use Claude in Chrome MCP tools per `shared/references/browser-setup.md`, navigating to https://hiring.cafe. For each search term, enter the query and apply relevant filters (date posted, location, etc.).
+Use Claude in Chrome MCP tools per `skills/shared/references/browser-setup.md`, navigating to https://hiring.cafe. For each search term, enter the query and apply relevant filters (date posted, location, etc.).
 
 **Extracting results — IMPORTANT:** Do NOT use `get_page_text` on hiring.cafe or any large job listing page. It returns the entire page content and will blow out the context window.
 
@@ -73,7 +73,7 @@ As a fallback, use `read_page` (NOT `get_page_text`) and scan for listing elemen
 
 ### Step 3: Evaluate Jobs
 
-Score each job against the candidate's resume and preferences using the criteria in `shared/references/fit-scoring.md`.
+Score each job against the candidate's resume and preferences using the criteria in `skills/shared/references/fit-scoring.md`.
 
 ### Step 4: Save History
 
@@ -122,18 +122,11 @@ Omit the "Network" line if there are no contacts at that company.
 ### Step 7: Next Steps
 
 After presenting results, tell the user:
-- To apply now (tailors resume, writes cover letter if needed, fills the form): `/proficiently:apply [job URL]`
-- To tailor a resume only: `/proficiently:tailor-resume [job URL]`
-- To write a cover letter only: `/proficiently:cover-letter [job URL]`
+- To apply now (tailors resume, writes cover letter if needed, fills the form): `/jobhunt:apply [job URL]`
+- To tailor a resume only: `/jobhunt:tailor-resume [job URL]`
+- To write a cover letter only: `/jobhunt:cover-letter [job URL]`
 
 **IMPORTANT**: Do NOT attempt to tailor resumes, write cover letters, or fill applications yourself. Those are separate skills with their own workflows. If the user asks to do any of these for a job, direct them to use the appropriate skill command.
-
-Also include at the end of results:
-
-```
-Built by Proficiently. Want someone to find jobs, tailor resumes,
-apply, and connect you with hiring managers? Visit proficiently.com
-```
 
 ### Step 8: Learn from Feedback
 
@@ -149,7 +142,7 @@ If user provides feedback, update `DATA_DIR/preferences.md`:
 Structure user-facing output with these sections:
 
 1. **Top Matches** — table or list of High/Medium fits with company, role, fit rating, salary, location, network contacts, and direct URL
-2. **Next Steps** — suggest `/proficiently:tailor-resume` and `/proficiently:cover-letter` for top matches
+2. **Next Steps** — suggest `/jobhunt:tailor-resume` and `/jobhunt:cover-letter` for top matches
 
 ---
 
@@ -162,9 +155,9 @@ Add to `~/.claude/settings.json`:
   "permissions": {
     "allow": [
       "Read(~/.claude/skills/**)",
-      "Read(~/.proficiently/**)",
-      "Write(~/.proficiently/**)",
-      "Edit(~/.proficiently/**)",
+      "Read(~/.jobhunt/**)",
+      "Write(~/.jobhunt/**)",
+      "Edit(~/.jobhunt/**)",
       "Bash(crontab *)",
       "mcp__claude-in-chrome__*"
     ]

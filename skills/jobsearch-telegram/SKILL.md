@@ -6,7 +6,7 @@ allowed-tools: Read, Write, Edit, Glob, Grep, Bash, WebFetch, WebSearch, mcp__cl
 
 # Job Search Telegram Polling
 
-Poll Telegram for incoming messages and route them to the appropriate Proficiently skill. Runs headlessly via `/loop 1m /proficiently:jobsearch-telegram`.
+Poll Telegram for incoming messages and route them to the appropriate jobhunt skill. Runs headlessly via `/loop 1m /jobhunt:jobsearch-telegram`.
 
 ## First-Time Setup
 
@@ -58,13 +58,13 @@ curl -s -X POST "https://api.telegram.org/bot{TOKEN}/sendMessage" \
   -d '{"chat_id": "{CHAT_ID}", "text": "👋 Job search bot connected! Send me a job URL to apply, or say \"search\" to find jobs."}'
 ```
 
-If successful, tell the user setup is complete and they can start the loop with `/loop 1m /proficiently:jobsearch-telegram`.
+If successful, tell the user setup is complete and they can start the loop with `/loop 1m /jobhunt:jobsearch-telegram`.
 
 ---
 
 ## Config & State Files
 
-Resolve the data directory using `shared/references/data-directory.md`.
+Resolve the data directory using `skills/shared/references/data-directory.md`.
 
 **Config** — `DATA_DIR/telegram-config.md` (created during setup, contains bot token + chat ID). **Never commit this file to git.** Read this first on every poll cycle to get credentials.
 
@@ -150,7 +150,7 @@ Parse each message and classify:
 
 1. Extract search keywords from the message
 2. Send acknowledgment: `🔍 Searching for: [keywords]...`
-3. Execute the job-search workflow from `skills/job-search/SKILL.md`
+3. Execute the search workflow from `skills/search/SKILL.md`
 4. Send results summary to Telegram:
    ```
    🔍 Found X matches for "[keywords]":
@@ -346,9 +346,9 @@ Add to `~/.claude/settings.json`:
     "allow": [
       "Bash(curl:*)",
       "Bash(jq:*)",
-      "Read(~/.proficiently/**)",
-      "Write(~/.proficiently/**)",
-      "Edit(~/.proficiently/**)",
+      "Read(~/.jobhunt/**)",
+      "Write(~/.jobhunt/**)",
+      "Edit(~/.jobhunt/**)",
       "Read(~/.claude/skills/**)",
       "mcp__claude-in-chrome__*"
     ]

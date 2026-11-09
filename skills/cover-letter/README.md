@@ -1,6 +1,6 @@
 # Cover Letter Skill for Claude Code
 
-Write natural, persuasive cover letters tailored to specific job postings. Works alongside the [tailor-resume](../tailor-resume/) and [job-search](../job-search/) skills.
+Write natural, persuasive cover letters tailored to specific job postings. Works alongside the [tailor-resume](../tailor-resume/) and [search](../search/) skills.
 
 ## Features
 
@@ -13,26 +13,26 @@ Write natural, persuasive cover letters tailored to specific job postings. Works
 
 1. [Claude Code CLI](https://claude.ai/code) installed
 2. [Claude in Chrome](https://chromewebstore.google.com/detail/claude-in-chrome) extension installed
-3. Resume and profile set up via `/proficiently:setup`
+3. Resume and profile set up via `/jobhunt:setup`
 
 ## Usage
 
 ### Write a cover letter for a job
 
 ```bash
-claude "/cover-letter https://example.com/jobs/vp-growth"
+claude "/jobhunt:cover-letter https://example.com/jobs/vp-growth"
 ```
 
 ### Use the most recent tailored resume
 
 ```bash
-claude "/cover-letter last"
+claude "/jobhunt:cover-letter last"
 ```
 
 ### General flow
 
 ```bash
-claude "/cover-letter"
+claude "/jobhunt:cover-letter"
 ```
 
 ## How It Works
@@ -41,7 +41,7 @@ claude "/cover-letter"
 2. Gets the job posting (from URL or most recent tailored resume)
 3. Identifies 2-3 achievements that directly address the employer's needs
 4. Writes a 250-350 word cover letter in a natural, conversational tone
-5. Saves to `~/.proficiently/jobs/[company-slug]/` for your review
+5. Saves to `~/.jobhunt/jobs/[company-slug]/` for your review
 
 ## Tips
 

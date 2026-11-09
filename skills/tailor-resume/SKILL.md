@@ -6,14 +6,14 @@ argument-hint: "job URL"
 
 # Resume Tailoring Skill
 
-> **Priority hierarchy**: See `shared/references/priority-hierarchy.md` for conflict resolution.
+> **Priority hierarchy**: See `skills/shared/references/priority-hierarchy.md` for conflict resolution.
 
 Create compelling, tailored resumes that make it obvious you're the right candidate for a specific job.
 
 ## Quick Start
 
-- `/proficiently:tailor-resume` - Start the flow (will ask for a job URL)
-- `/proficiently:tailor-resume https://...` - Tailor resume for a specific job posting
+- `/jobhunt:tailor-resume` - Start the flow (will ask for a job URL)
+- `/jobhunt:tailor-resume https://...` - Tailor resume for a specific job posting
 
 ## File Structure
 
@@ -22,11 +22,11 @@ scripts/
   tailor-resume.md        # Resume tailoring subagent prompt
 ```
 
-The profile template is at `shared/templates/profile.md`.
+The profile template is at `skills/shared/templates/profile.md`.
 
 ## Data Directory
 
-Resolve the data directory using `shared/references/data-directory.md`.
+Resolve the data directory using `skills/shared/references/data-directory.md`.
 
 ---
 
@@ -34,7 +34,7 @@ Resolve the data directory using `shared/references/data-directory.md`.
 
 ### Step 0: Check Prerequisites
 
-Resolve the data directory, then check prerequisites per `shared/references/prerequisites.md`. Resume is required; profile is strongly recommended. If the user proceeds without a profile, set a flag to present all assumptions for verification (see Step 3a below).
+Resolve the data directory, then check prerequisites per `skills/shared/references/prerequisites.md`. Resume is required; profile is strongly recommended. If the user proceeds without a profile, set a flag to present all assumptions for verification (see Step 3a below).
 
 If `$ARGUMENTS` is a URL, continue to Step 1.
 Otherwise, ask for a job URL.
@@ -43,7 +43,7 @@ Otherwise, ask for a job URL.
 
 Accept a job URL from the user (from `$ARGUMENTS` or by asking).
 
-Use Claude in Chrome MCP tools to fetch the job posting per `shared/references/browser-setup.md`.
+Use Claude in Chrome MCP tools to fetch the job posting per `skills/shared/references/browser-setup.md`.
 
 Parse and extract:
 - **Job title** and level (IC vs. manager, seniority)
@@ -194,22 +194,15 @@ Ask if the user wants to adjust anything:
 
 Apply changes and re-save.
 
-After the user is satisfied with the resume, include:
-
-```
-Built by Proficiently. Want someone to handle applications and get you
-in touch with hiring managers? Visit proficiently.com
-```
-
 ### Step 5: Update Profile (ALWAYS)
 
 **Every time the user corrects a factual detail**, update `DATA_DIR/profile.md` immediately:
-- Business model corrections (e.g., "Proficiently is B2C, not B2B")
+- Business model corrections (e.g., "Acme is B2C, not B2B")
 - Scope corrections (e.g., "I had revenue targets, not P&L ownership")
 - Responsibility corrections (e.g., "I didn't manage candidate workflows")
 - Any other clarification about roles, teams, or accomplishments
 
-This prevents the same mistakes on future resumes. If the profile is still a blank template, create a new one with whatever the user has told you so far. Use the structure from `shared/templates/profile.md` but fill in only what you know for certain.
+This prevents the same mistakes on future resumes. If the profile is still a blank template, create a new one with whatever the user has told you so far. Use the structure from `skills/shared/templates/profile.md` but fill in only what you know for certain.
 
 ---
 
@@ -219,7 +212,7 @@ Structure user-facing output with these sections:
 
 1. **Tailored Resume** — the full resume text
 2. **Tailoring Notes** — key changes made (reordered bullets, rewritten sections, added content from profile) and the narrative pitch
-3. **What's Next** — suggest iterating on tone/emphasis, or writing a cover letter with `/proficiently:cover-letter`
+3. **What's Next** — suggest iterating on tone/emphasis, or writing a cover letter with `/jobhunt:cover-letter`
 
 ---
 
@@ -232,9 +225,9 @@ Add to `~/.claude/settings.json`:
   "permissions": {
     "allow": [
       "Read(~/.claude/skills/**)",
-      "Read(~/.proficiently/**)",
-      "Write(~/.proficiently/**)",
-      "Edit(~/.proficiently/**)",
+      "Read(~/.jobhunt/**)",
+      "Write(~/.jobhunt/**)",
+      "Edit(~/.jobhunt/**)",
       "mcp__claude-in-chrome__*"
     ]
   }

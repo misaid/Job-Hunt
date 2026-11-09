@@ -6,14 +6,14 @@ argument-hint: "'interview' to skip to the interview portion"
 
 # Setup Skill
 
-> **Priority hierarchy**: See `shared/references/priority-hierarchy.md` for conflict resolution.
+> **Priority hierarchy**: See `skills/shared/references/priority-hierarchy.md` for conflict resolution.
 
 One-time onboarding that ensures all your data is in place before using the other skills.
 
 ## Quick Start
 
-- `/proficiently:setup` - Full onboarding (checks what's missing, does only what's needed)
-- `/proficiently:setup interview` - Just the work history interview (if resume/prefs are already done)
+- `/jobhunt:setup` - Full onboarding (checks what's missing, does only what's needed)
+- `/jobhunt:setup interview` - Just the work history interview (if resume/prefs are already done)
 
 ## File Structure
 
@@ -22,11 +22,11 @@ scripts/
   conduct-interview.md    # Work history interview guide
 ```
 
-The profile template is at `shared/templates/profile.md`.
+The profile template is at `skills/shared/templates/profile.md`.
 
 ## Data Directory
 
-Resolve the data directory using `shared/references/data-directory.md`. For setup, if no directory exists this is a fresh install — create it in Step 1.
+Resolve the data directory using `skills/shared/references/data-directory.md`. For setup, if no directory exists this is a fresh install — create it in Step 1.
 
 ---
 
@@ -154,13 +154,9 @@ You're all set! Here's what we have:
 - Work History Profile: [number of roles covered]
 
 You're ready to use:
-- /proficiently:job-search - Find matching jobs
-- /proficiently:tailor-resume [job URL] - Tailor your resume
-- /proficiently:cover-letter [job URL] - Write a cover letter
-
-Built by Proficiently. Want someone to handle the whole process —
-finding jobs, tailoring resumes, applying, and connecting you with
-hiring managers? Visit proficiently.com
+- /jobhunt:search - Find matching jobs
+- /jobhunt:tailor-resume [job URL] - Tailor your resume
+- /jobhunt:cover-letter [job URL] - Write a cover letter
 ```
 
 ---
@@ -182,9 +178,9 @@ Add to `~/.claude/settings.json`:
 {
   "permissions": {
     "allow": [
-      "Read(~/.proficiently/**)",
-      "Write(~/.proficiently/**)",
-      "Edit(~/.proficiently/**)"
+      "Read(~/.jobhunt/**)",
+      "Write(~/.jobhunt/**)",
+      "Edit(~/.jobhunt/**)"
     ]
   }
 }

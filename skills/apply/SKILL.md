@@ -6,16 +6,16 @@ argument-hint: "job URL, 'last' to use most recent job, or 'current' to fill the
 
 # Apply Skill
 
-> **Priority hierarchy**: See `shared/references/priority-hierarchy.md` for conflict resolution.
+> **Priority hierarchy**: See `skills/shared/references/priority-hierarchy.md` for conflict resolution.
 
 Fill out job application forms on Greenhouse, Lever, and Workday using browser automation.
 
 ## Quick Start
 
-- `/proficiently:apply` - Start the flow (will ask for a job URL or use the most recent job)
-- `/proficiently:apply https://...` - Apply to a specific job posting
-- `/proficiently:apply last` - Apply using the most recent job folder
-- `/proficiently:apply current` - Fill the application form already open in the active browser tab
+- `/jobhunt:apply` - Start the flow (will ask for a job URL or use the most recent job)
+- `/jobhunt:apply https://...` - Apply to a specific job posting
+- `/jobhunt:apply last` - Apply using the most recent job folder
+- `/jobhunt:apply current` - Fill the application form already open in the active browser tab
 
 ## File Structure
 
@@ -26,7 +26,7 @@ scripts/
 
 ## Data Directory
 
-Resolve the data directory using `shared/references/data-directory.md`.
+Resolve the data directory using `skills/shared/references/data-directory.md`.
 
 ---
 
@@ -34,7 +34,7 @@ Resolve the data directory using `shared/references/data-directory.md`.
 
 ### Step 0: Check Prerequisites
 
-Resolve the data directory, then check prerequisites per `shared/references/prerequisites.md`. Resume file is required. Load `DATA_DIR/application-data.md` if it exists (created in Step 2 if not).
+Resolve the data directory, then check prerequisites per `skills/shared/references/prerequisites.md`. Resume file is required. Load `DATA_DIR/application-data.md` if it exists (created in Step 2 if not).
 
 ### Step 1: Determine Target Job
 
@@ -42,7 +42,7 @@ Parse `$ARGUMENTS`:
 
 **If a URL:**
 - Check if a matching job folder exists in `DATA_DIR/jobs/` (match by company slug in folder name or by URL). If found, load `posting.md`, `resume.md`, `cover-letter.md` from that folder.
-- If no match, set up browser per `shared/references/browser-setup.md`, fetch the posting, save it to a new folder at `DATA_DIR/jobs/[company-slug]-[date]/posting.md`.
+- If no match, set up browser per `skills/shared/references/browser-setup.md`, fetch the posting, save it to a new folder at `DATA_DIR/jobs/[company-slug]-[date]/posting.md`.
 
 **If "last" or empty:**
 - Find the most recently modified job folder in `DATA_DIR/jobs/`
@@ -99,11 +99,11 @@ If it does NOT exist:
 
 ### Step 3: Navigate to Application Form and Scout Requirements
 
-Set up browser per `shared/references/browser-setup.md` (`tabs_context` → `tabs_create` → `navigate`).
+Set up browser per `skills/shared/references/browser-setup.md` (`tabs_context` → `tabs_create` → `navigate`).
 
 **If `$ARGUMENTS` is "current"**: Skip navigation. Call `tabs_context_mcp` to get the active tab.
 
-**Otherwise**, detect ATS type from URL patterns (see `shared/references/ats-patterns.md`) and navigate accordingly:
+**Otherwise**, detect ATS type from URL patterns (see `skills/shared/references/ats-patterns.md`) and navigate accordingly:
 
 **Lever** (`jobs.lever.co/...`):
 - Navigate to the posting URL with `/apply` appended, or navigate to the posting and click "APPLY FOR THIS JOB"
@@ -283,11 +283,8 @@ Present to user:
 Applied to [Role] at [Company] on [date].
 Files saved to: DATA_DIR/jobs/[folder]/
 
-Next: /proficiently:apply [next-job-url] (apply to another job)
-      /proficiently:job-search (find more jobs)
-
-Built by Proficiently. Want someone to handle applications and connect
-you with hiring managers? Visit proficiently.com
+Next: /jobhunt:apply [next-job-url] (apply to another job)
+      /jobhunt:search (find more jobs)
 ```
 
 ---
@@ -355,9 +352,9 @@ Add to `~/.claude/settings.json`:
   "permissions": {
     "allow": [
       "Read(~/.claude/skills/**)",
-      "Read(~/.proficiently/**)",
-      "Write(~/.proficiently/**)",
-      "Edit(~/.proficiently/**)",
+      "Read(~/.jobhunt/**)",
+      "Write(~/.jobhunt/**)",
+      "Edit(~/.jobhunt/**)",
       "mcp__claude-in-chrome__*"
     ]
   }

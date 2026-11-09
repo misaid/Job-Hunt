@@ -362,3 +362,12 @@ sanitize a copy into `tests/fixtures/`, and commit it.
 - An ambiguous send marks the target `unknown` and is never retried automatically —
   check LinkedIn manually.
 - Everything is stored locally. Nothing is sent anywhere except LinkedIn.
+
+## Credits
+
+The packaged skills in `skills/` are built on two MIT licensed open source projects:
+
+- [proficiently-claude-skills](https://github.com/proficientlyjobs/proficiently-claude-skills): the job search, tailor-resume, cover-letter, apply, network-scan, setup and Telegram skills.
+- [humanizer](https://github.com/blader/humanizer): the writing skill behind the humanizer gate.
+
+Both are MIT licensed, see `LICENSES/`. The exact upstream commits are recorded in `skills/UPSTREAM.json`.

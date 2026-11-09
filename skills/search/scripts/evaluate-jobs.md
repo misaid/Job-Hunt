@@ -13,7 +13,7 @@ You will receive:
 
 For each job listing:
 
-Follow the evaluation process and fit scoring criteria defined in `shared/references/fit-scoring.md`.
+Follow the evaluation process and fit scoring criteria defined in `skills/shared/references/fit-scoring.md`.
 
 ## Output Format
 
