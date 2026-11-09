@@ -193,6 +193,53 @@ async function collect(name: UpstreamName, dir: string, rev: string): Promise<Co
   return { files, skipped, license };
 }
 
+/** Vendored paths (relative to the repo root) that an upstream is expected to provide. Returns the missing ones. */
+export function missingLayoutPaths(name: UpstreamName, mappedPaths: Iterable<string>): string[] {
+  const have = new Set(mappedPaths);
+  const missing: string[] = [];
+  if (name === 'humanizer') {
+    if (!have.has('skills/humanizer/SKILL.md')) missing.push('skills/humanizer/SKILL.md');
+    return missing;
+  }
+  for (const target of Object.values(PROFICIENTLY_SKILLS)) {
+    if (!have.has(`skills/${target}/SKILL.md`)) missing.push(`skills/${target}/SKILL.md`);
+  }
+  if (![...have].some((p) => p.startsWith('skills/shared/'))) missing.push('skills/shared/');
+  return missing;
+}
+
+export function assertLayout(name: UpstreamName, mappedPaths: Iterable<string>): void {
+  const missing = missingLayoutPaths(name, mappedPaths);
+  if (missing.length > 0) {
+    throw new Error(`Upstream ${name} (${UPSTREAMS[name].repo}) no longer has the expected layout; missing: ${missing.join(', ')}. Nothing was written.`);
+  }
+}
+
+/** Directories under skills/ that a first-time vendoring creates. */
+export function targetDirs(): string[] {
+  return [...Object.values(PROFICIENTLY_SKILLS), 'shared', 'humanizer'].map((d) => `skills/${d}`);
+}
+
+export interface Fetched extends Collected {
+  commit: string;
+  /** Tree at the previously recorded commit; set only when `previous` was given and differs from the new commit. */
+  previousFiles?: Map<string, Buffer>;
+}
+
+export interface Deps {
+  fetchUpstream: (name: UpstreamName, previous?: string) => Promise<Fetched>;
+  log: (line: string) => void;
+}
+
+async function realFetchUpstream(name: UpstreamName, scratch: string, previous?: string): Promise<Fetched> {
+  const { dir, head } = await cloneUpstream(name, scratch);
+  const current = await collect(name, dir, head);
+  if (!previous || previous === head) return { ...current, commit: head };
+  await gitText(dir, ['fetch', '--depth', '1', '--no-recurse-submodules', 'origin', previous]);
+  const before = await collect(name, dir, previous);
+  return { ...current, commit: head, previousFiles: before.files };
+}
+
 function writeFiles(base: string, files: Map<string, Buffer>): void {
   for (const [rel, data] of files) {
     const dest = path.join(base, rel);
@@ -202,7 +249,7 @@ function writeFiles(base: string, files: Map<string, Buffer>): void {
 }
 
 /** Diff between two vendored-layout trees, with repo-root-relative paths, built in a throwaway repo. */
-async function diffTrees(oldFiles: Map<string, Buffer>, newFiles: Map<string, Buffer>, scratch: string): Promise<string> {
+export async function diffTrees(oldFiles: Map<string, Buffer>, newFiles: Map<string, Buffer>, scratch: string): Promise<string> {
   const work = fs.mkdtempSync(path.join(scratch, 'diff-'));
   const id = ['-c', 'user.name=vendor', '-c', 'user.email=vendor@localhost', '-c', 'commit.gpgsign=false', '-c', 'core.autocrlf=false'];
   await gitText(work, ['init', '-q']);
@@ -216,50 +263,68 @@ async function diffTrees(oldFiles: Map<string, Buffer>, newFiles: Map<string, Bu
   return gitText(work, ['-c', 'core.autocrlf=false', 'diff', '--cached', '--binary', '--no-color', 'HEAD']);
 }
 
-export async function run(argv: string[], repoRoot: string): Promise<void> {
+export async function run(argv: string[], repoRoot: string, depsOverride?: Partial<Deps>): Promise<void> {
   const { update } = parseArgs(argv);
+  const log = depsOverride?.log ?? ((line: string) => console.log(line));
   const upstreamFile = path.join(repoRoot, 'skills', 'UPSTREAM.json');
   const exists = fs.existsSync(upstreamFile);
   if (!update && exists) {
     throw new Error('skills/UPSTREAM.json already exists. Run with --update to produce patches; this script never overwrites vendored files.');
   }
   if (update && !exists) throw new Error('skills/UPSTREAM.json is missing; run without --update first.');
+  const names = Object.keys(UPSTREAMS) as UpstreamName[];
+  if (!update) {
+    const taken = [...targetDirs(), ...Object.values(LICENSE_FILES)].filter((rel) => fs.existsSync(path.join(repoRoot, rel)));
+    if (taken.length > 0) {
+      throw new Error(`Refusing to vendor: ${taken.join(', ')} already exist. This script never overwrites vendored files; use --update for patches.`);
+    }
+  }
 
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'jobhunt-vendor-'));
   try {
-    const names = Object.keys(UPSTREAMS) as UpstreamName[];
+    const fetchUpstream = depsOverride?.fetchUpstream ?? ((name: UpstreamName, previous?: string) => realFetchUpstream(name, scratch, previous));
+
     if (!update) {
-      const commits = {} as Record<UpstreamName, string>;
+      // Phase 1 fetches and validates every upstream; phase 2 writes. A failure in phase 1 leaves the repo untouched.
+      const fetched = {} as Record<UpstreamName, Fetched>;
       for (const name of names) {
-        const { dir, head } = await cloneUpstream(name, scratch);
-        commits[name] = head;
-        const c = await collect(name, dir, head);
-        writeFiles(repoRoot, c.files);
+        const f = await fetchUpstream(name);
+        if (!isSha(f.commit)) throw new Error(`Invalid commit for ${name}: ${JSON.stringify(f.commit)}`);
+        assertLayout(name, f.files.keys());
+        fetched[name] = f;
+      }
+      const json = buildUpstreamJson({ proficiently: fetched.proficiently.commit, humanizer: fetched.humanizer.commit });
+      for (const name of names) {
+        const f = fetched[name];
+        writeFiles(repoRoot, f.files);
         const licensePath = path.join(repoRoot, LICENSE_FILES[name]);
         fs.mkdirSync(path.dirname(licensePath), { recursive: true });
-        fs.writeFileSync(licensePath, c.license ?? fallbackMitLicense(name));
-        console.log(`${name} @ ${head}: copied ${c.files.size} files, license ${c.license ? 'copied verbatim' : 'generated (upstream has no LICENSE file)'}`);
-        for (const s of c.skipped) console.log(`  skipped ${s.path} (${s.reason})`);
+        fs.writeFileSync(licensePath, f.license ?? fallbackMitLicense(name));
+        log(`${name} @ ${f.commit}: copied ${f.files.size} files, license ${f.license ? 'copied verbatim' : 'generated (upstream has no LICENSE file)'}`);
+        for (const s of f.skipped) log(`  skipped ${s.path} (${s.reason})`);
       }
-      fs.writeFileSync(upstreamFile, `${JSON.stringify(buildUpstreamJson(commits), null, 2)}\n`);
+      fs.writeFileSync(upstreamFile, `${JSON.stringify(json, null, 2)}\n`);
       return;
     }
 
     const recorded = JSON.parse(fs.readFileSync(upstreamFile, 'utf8')) as Record<UpstreamName, UpstreamEntry>;
+    const patches: { name: UpstreamName; file: string; patch: string; head: string; old: string }[] = [];
     for (const name of names) {
       const old = recorded[name]?.commit;
       if (!old || !isSha(old)) throw new Error(`skills/UPSTREAM.json has no valid commit for ${name}`);
-      const { dir, head } = await cloneUpstream(name, scratch);
-      if (head === old) { console.log(`${name}: already at ${head}, nothing to do`); continue; }
-      await gitText(dir, ['fetch', '--depth', '1', '--no-recurse-submodules', 'origin', old]);
-      const [before, after] = [await collect(name, dir, old), await collect(name, dir, head)];
-      const patch = await diffTrees(before.files, after.files, scratch);
-      if (patch.trim() === '') { console.log(`${name}: ${old.slice(0, 7)}..${head.slice(0, 7)} changes nothing in the vendored files`); continue; }
-      const out = path.join(repoRoot, `upstream-${name}.patch`);
-      fs.writeFileSync(out, patch);
-      console.log(`${name}: ${old.slice(0, 7)}..${head.slice(0, 7)} wrote ${path.basename(out)}`);
-      console.log(`  apply with:  git apply --3way ${path.basename(out)}`);
-      console.log(`  then set "${name}".commit to ${head} in skills/UPSTREAM.json and delete the patch`);
+      const f = await fetchUpstream(name, old);
+      if (!isSha(f.commit)) throw new Error(`Invalid commit for ${name}: ${JSON.stringify(f.commit)}`);
+      if (f.commit === old) { log(`${name}: already at ${f.commit}, nothing to do`); continue; }
+      assertLayout(name, f.files.keys());
+      const patch = await diffTrees(f.previousFiles ?? new Map(), f.files, scratch);
+      if (patch.trim() === '') { log(`${name}: ${old.slice(0, 7)}..${f.commit.slice(0, 7)} changes nothing in the vendored files`); continue; }
+      patches.push({ name, file: `upstream-${name}.patch`, patch, head: f.commit, old });
+    }
+    for (const p of patches) {
+      fs.writeFileSync(path.join(repoRoot, p.file), p.patch);
+      log(`${p.name}: ${p.old.slice(0, 7)}..${p.head.slice(0, 7)} wrote ${p.file}`);
+      log(`  apply with:  git apply --3way ${p.file}`);
+      log(`  then set "${p.name}".commit to ${p.head} in skills/UPSTREAM.json and delete the patch`);
     }
   } finally {
     fs.rmSync(scratch, { recursive: true, force: true });
