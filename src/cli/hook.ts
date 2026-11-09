@@ -7,7 +7,7 @@ import type { CliIo } from './io.js';
 
 const USAGE = [
   'Usage: jobhunt hook <name>',
-  '  form-gate   PreToolUse hook: block long form answers that were not recorded with record_humanized',
+  '  form-gate   PreToolUse hook: block long answers typed into a form (form_input, computer typing) that were not recorded with record_humanized',
 ];
 
 function parseHookInput(raw: string): FormGateInput | undefined {
@@ -28,7 +28,8 @@ export async function hookCommand(args: string[], io: CliIo): Promise<number> {
   const [name, ...extra] = args;
   if (name !== 'form-gate' || extra.length > 0) {
     for (const line of USAGE) io.err(line);
-    return 2;
+    // Not 2: exit 2 from a PreToolUse hook blocks the tool call, and a usage error must never do that.
+    return 1;
   }
   try {
     const raw = await io.readStdin();

@@ -475,6 +475,11 @@ describe('own tabs only: no mode works in an existing tab', () => {
     expect(fill).toMatch(/do not create a new tab/);
   });
 
+  it('fill-page tells the agent not to retype an answer the humanizer hook refused', () => {
+    const fill = fs.readFileSync(path.join(root, 'skills', 'apply', 'scripts', 'fill-page.md'), 'utf8');
+    expect(fill).toContain('If the humanizer hook refuses an answer, do not retype it with another tool: run the full humanizer on it, call record_humanized, then fill it in.');
+  });
+
   it('fill-page keeps unrecorded long answers from being typed by any tool', () => {
     const fill = fs.readFileSync(path.join(root, 'skills', 'apply', 'scripts', 'fill-page.md'), 'utf8');
     expect(fill).toMatch(/never typed by any tool/);

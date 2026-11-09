@@ -39,7 +39,7 @@ You already have a tab ID — do not create a new tab.
 
 ### Unknown ATS
 - Try `form_input` first
-- If that fails, fall back to `computer(action="left_click")` on the field + `computer(action="type", text=...)` to type
+- If that fails, fall back to `computer(action="left_click")` on the field + `computer(action="type", text=...)` to type. If the humanizer hook refuses an answer, do not retype it with another tool: run the full humanizer on it, call record_humanized, then fill it in.
 - For dropdowns: click to open, then click the option
 
 ## File Upload Fields

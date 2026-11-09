@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { commands, runCli } from '../../src/cli/main.js';
-import { FORM_INPUT_TOOL, LONG_TEXT_WORDS, decideFormGate } from '../../src/hook/form-gate.js';
+import { COMPUTER_TOOL, FORM_GATE_MATCHER, FORM_INPUT_TOOL, LONG_TEXT_WORDS, decideFormGate } from '../../src/hook/form-gate.js';
 import { recordHumanized } from '../../src/humanize/ledger.js';
 import { fakeIo } from '../cli/helpers.js';
 
@@ -58,7 +58,7 @@ describe('decideFormGate', () => {
   });
 
   it('allows other tools, even with a long value', () => {
-    expect(decideFormGate({ tool_name: 'mcp__claude-in-chrome__computer', tool_input: { text: words(50) } }, dir)).toEqual({ allow: true });
+    expect(decideFormGate({ tool_name: 'mcp__claude-in-chrome__javascript_tool', tool_input: { text: words(50) } }, dir)).toEqual({ allow: true });
     expect(decideFormGate({ tool_name: 'mcp__claude-in-chrome__form_input_extra', tool_input: { value: words(50) } }, dir)).toEqual({ allow: true });
   });
 
@@ -74,13 +74,68 @@ describe('decideFormGate', () => {
   });
 });
 
+describe('decideFormGate on computer typing', () => {
+  const computer = (toolInput: Record<string, unknown>) => ({ tool_name: COMPUTER_TOOL, tool_input: toolInput });
+
+  it('names the computer tool and a matcher that covers exactly the two tools', () => {
+    expect(COMPUTER_TOOL).toBe('mcp__claude-in-chrome__computer');
+    const re = new RegExp(`^(?:${FORM_GATE_MATCHER})$`);
+    expect(re.test(FORM_INPUT_TOOL)).toBe(true);
+    expect(re.test(COMPUTER_TOOL)).toBe(true);
+    expect(re.test('mcp__claude-in-chrome__javascript_tool')).toBe(false);
+    expect(re.test('mcp__claude-in-chrome__computer_extra')).toBe(false);
+  });
+
+  it('blocks a 25 word type action that is not recorded, and allows it once recorded', () => {
+    const text = words(25);
+    expect(decideFormGate(computer({ action: 'type', text, tabId: 3 }), dir)).toEqual({ allow: false, message: MESSAGE });
+    recordHumanized(dir, [text]);
+    expect(decideFormGate(computer({ action: 'type', text, tabId: 3 }), dir)).toEqual({ allow: true });
+  });
+
+  it('allows a short type action', () => {
+    expect(decideFormGate(computer({ action: 'type', text: words(19) }), dir)).toEqual({ allow: true });
+  });
+
+  it('allows other computer actions even with long strings in them', () => {
+    for (const action of ['left_click', 'screenshot', 'key', 'scroll']) {
+      expect(decideFormGate(computer({ action, text: words(40), coordinate: [1, 2] }), dir)).toEqual({ allow: true });
+    }
+    expect(decideFormGate(computer({ text: words(40) }), dir)).toEqual({ allow: true });
+  });
+});
+
+describe('decideFormGate on every string value', () => {
+  it('blocks a short ref plus a long answer under a differently named field', () => {
+    const call = { tool_name: FORM_INPUT_TOOL, tool_input: { ref: 'ref_7', answer: words(30), tabId: 12 } };
+    expect(decideFormGate(call, dir)).toEqual({ allow: false, message: MESSAGE });
+  });
+
+  it('blocks when only the shorter of two strings is long and unrecorded', () => {
+    const recorded = words(60);
+    recordHumanized(dir, [recorded]);
+    const unrecorded = Array.from({ length: 22 }, (_, i) => `other${i}`).join(' ');
+    const call = { tool_name: FORM_INPUT_TOOL, tool_input: { ref: 'ref_7', value: recorded, note: unrecorded } };
+    expect(unrecorded.length).toBeLessThan(recorded.length);
+    expect(decideFormGate(call, dir)).toEqual({ allow: false, message: MESSAGE });
+  });
+
+  it('allows when every long string is recorded', () => {
+    const a = words(25);
+    const b = Array.from({ length: 22 }, (_, i) => `other${i}`).join(' ');
+    recordHumanized(dir, [a, b]);
+    expect(decideFormGate({ tool_name: FORM_INPUT_TOOL, tool_input: { value: a, note: b } }, dir)).toEqual({ allow: true });
+  });
+});
+
 describe('hooks/hooks.json', () => {
   const file = path.resolve(__dirname, '../../hooks/hooks.json');
-  it('registers a PreToolUse command hook for form_input', () => {
+  it('registers a PreToolUse command hook for form_input and computer', () => {
     const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
     const entries = parsed.hooks.PreToolUse as { matcher: string; hooks: { type: string; command: string }[] }[];
     expect(entries).toHaveLength(1);
-    expect(entries[0]!.matcher).toBe(FORM_INPUT_TOOL);
+    expect(entries[0]!.matcher).toBe('mcp__claude-in-chrome__(form_input|computer)');
+    expect(entries[0]!.matcher).toBe(FORM_GATE_MATCHER);
     expect(entries[0]!.hooks).toHaveLength(1);
     expect(entries[0]!.hooks[0]!.type).toBe('command');
     expect(entries[0]!.hooks[0]!.command).toContain('form-gate');
@@ -150,10 +205,16 @@ describe('jobhunt hook form-gate', () => {
     expect(io.errLines).toHaveLength(1);
   });
 
-  it('prints usage and returns 2 for a missing or unknown subcommand', async () => {
-    for (const args of [['hook'], ['hook', 'frob']]) {
+  it('blocks a computer type action with exit 2', async () => {
+    const { code, io } = await run(JSON.stringify({ tool_name: COMPUTER_TOOL, tool_input: { action: 'type', text: words(25) } }));
+    expect(code).toBe(2);
+    expect(io.errLines.join('\n')).toBe(MESSAGE);
+  });
+
+  it('prints usage and returns 1 (not the blocking 2) for a missing or unknown subcommand', async () => {
+    for (const args of [['hook'], ['hook', 'frob'], ['hook', 'form-gate', 'extra']]) {
       const { code, io } = await run('', {}, args);
-      expect(code).toBe(2);
+      expect(code).toBe(1);
       expect(io.errLines.join('\n')).toContain('form-gate');
     }
   });

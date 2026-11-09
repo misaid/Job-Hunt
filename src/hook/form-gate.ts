@@ -3,8 +3,14 @@ import { isHumanized } from '../humanize/ledger.js';
 // Import rule: this module is in the CLI import graph (`jobhunt hook form-gate`), so it may reach only
 // src/humanize/ledger.ts. Never node:sqlite.
 
-/** The one tool this hook gates. Also the `matcher` in hooks/hooks.json. */
+/** The form-filling tool of Claude in Chrome. */
 export const FORM_INPUT_TOOL = 'mcp__claude-in-chrome__form_input';
+
+/** The coordinate tool; only its `type` action enters text, and only that action is gated. */
+export const COMPUTER_TOOL = 'mcp__claude-in-chrome__computer';
+
+/** The `matcher` in hooks/hooks.json: Claude Code tests it as a regex against the tool name. */
+export const FORM_GATE_MATCHER = 'mcp__claude-in-chrome__(form_input|computer)';
 
 /** A form value with at least this many whitespace-separated words counts as an open-ended answer. */
 export const LONG_TEXT_WORDS = 20;
@@ -25,26 +31,31 @@ function wordCount(text: string): number {
 }
 
 /**
- * The text a form_input call will type. The tool's schema could not be read when this was written, so
- * instead of trusting one field name (the tool takes `ref`, `value` and `tabId`), this takes the longest
- * string among the input values. Refs and tab ids are short, so the answer text wins. Numbers, booleans
- * and other non-strings are not checked.
+ * Every string a call will type. The form_input schema could not be read when this was written, so instead
+ * of trusting one field name (the tool takes `ref`, `value` and `tabId`), every string value is checked: a
+ * short ref cannot hide a long answer, and a long recorded string cannot hide a second unrecorded one.
+ * Numbers, booleans and other non-strings are not checked.
  */
-function longestString(toolInput: Record<string, unknown>): string {
-  let best = '';
-  for (const value of Object.values(toolInput)) {
-    if (typeof value === 'string' && value.length > best.length) best = value;
+function stringValues(toolInput: Record<string, unknown>): string[] {
+  return Object.values(toolInput).filter((value): value is string => typeof value === 'string');
+}
+
+/** The strings to check for this call, or none when the call types nothing. */
+function typedStrings(input: FormGateInput): string[] {
+  const toolInput = input.tool_input;
+  if (typeof toolInput !== 'object' || toolInput === null) return [];
+  if (input.tool_name === FORM_INPUT_TOOL) return stringValues(toolInput);
+  if (input.tool_name === COMPUTER_TOOL && toolInput.action === 'type') {
+    return typeof toolInput.text === 'string' ? [toolInput.text] : [];
   }
-  return best;
+  return [];
 }
 
 /** Block a long free-text answer typed into a form unless it was recorded with `record_humanized`. */
 export function decideFormGate(input: FormGateInput, jobhuntDir: string): FormGateDecision {
-  if (input.tool_name !== FORM_INPUT_TOOL) return { allow: true };
-  const toolInput = input.tool_input;
-  if (typeof toolInput !== 'object' || toolInput === null) return { allow: true };
-  const text = longestString(toolInput);
-  if (wordCount(text) < LONG_TEXT_WORDS) return { allow: true };
-  if (isHumanized(jobhuntDir, text)) return { allow: true };
-  return { allow: false, message: FORM_GATE_MESSAGE };
+  for (const text of typedStrings(input)) {
+    if (wordCount(text) < LONG_TEXT_WORDS) continue;
+    if (!isHumanized(jobhuntDir, text)) return { allow: false, message: FORM_GATE_MESSAGE };
+  }
+  return { allow: true };
 }

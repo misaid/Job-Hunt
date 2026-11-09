@@ -205,16 +205,17 @@ Prose written for you must go through the full humanizer skill (all 25 patterns,
 
 - A ledger, `humanized.json` in the jobhunt data folder, records the exact texts that passed. `record_humanized` (MCP tool) or `jobhunt humanize record <file>` adds to it. `jobhunt humanize register-source <file>` marks your own files (resume variants, base cover letter) as already fine.
 - The MCP tools `prepare_message` and `prepare_follow_up` refuse text that is not in the ledger with `HUMANIZER_REQUIRED`.
-- A Claude Code `PreToolUse` hook (`hooks/hooks.json`, running `jobhunt hook form-gate`) on Claude in Chrome's `form_input` tool blocks a value of 20 or more words until it has been recorded. Short values such as names, emails and addresses pass. A broken hook never blocks the browser: unreadable input or an internal error allows the call and prints a one-line warning.
+- A Claude Code `PreToolUse` hook (`hooks/hooks.json`, running `jobhunt hook form-gate`) on Claude in Chrome's `form_input` tool and on `computer` typing (`action: type`) blocks text of 20 or more words until it has been recorded. For `form_input` every string value in the call is checked. Short values such as names, emails and addresses pass. A broken hook never blocks the browser: unreadable input or an internal error allows the call and prints a one-line warning.
 - The resume and cover letter compile scripts run `jobhunt humanize check` before `pdflatex` and refuse to compile text that has not passed.
 
 **To skip it:** only when you say so. The agent then records the text with `skippedByUser` set to what you said (`record_humanized`), or `jobhunt humanize record <file> --skipped-by-user "<reason>"`. A skip is recorded in the ledger. **To turn enforcement off entirely:** `JOBHUNT_REQUIRE_HUMANIZER=0`.
 
 **Known gaps.** The check protects against a forgetful agent, not a hostile one.
 
-- Text typed into a page through `javascript_tool` is not inspected.
+- Text typed through `javascript_tool` (and any browser route other than form_input and computer typing) is not inspected.
 - The form hook looks at values of 20 or more words; shorter free text passes.
 - Drafts made by scheduled routines bypass the gate. The scheduler is off by default and no routine is turned on for you.
+- The dashboard's "Read thread and draft" button calls prepareMessage with the humanizer gate skipped (you review the draft in the dashboard before anything is sent).
 - In the cover letter flow, the `fills.tex` file of filled-in lines is honor-system: nothing verifies that it holds only your values and no body prose.
 - `record_humanized` is open to any connected client, so a client can record text it did not humanize. Skips by the user are recorded but not surfaced anywhere.
 
