@@ -53,7 +53,7 @@ In Claude Code run `/mcp` (the server should be connected), then ask:
 ## Troubleshooting
 
 - **401**: wrong, rotated or revoked token. Remove the old entry (`claude mcp remove jobhunt`) and run `jobhunt register` again, or re-run `claude mcp add` with the new token.
-- **403**: the service does not accept this `Host`. Over Tailscale, set `LINKEDIN_MCP_ALLOWED_HOSTS=<host>.<tailnet>.ts.net` for the service and restart it (the installed unit does not copy that variable from your shell; see the README note on environment variables), or `LINKEDIN_MCP_TAILSCALE_LOGINS` is set and does not include your login.
+- **403**: the service does not accept this `Host`. Over Tailscale, export `LINKEDIN_MCP_ALLOWED_HOSTS=<host>.<tailnet>.ts.net` and run `jobhunt service install` again (the install copies that variable from your shell into the unit and restarts the service; see the README note on environment variables), or `LINKEDIN_MCP_TAILSCALE_LOGINS` is set and does not include your login.
 - **Cannot connect**: the service is not running (`jobhunt service status`, then `jobhunt service start`), the machine is asleep or offline, or over Tailscale `tailscale serve status` shows nothing on the desktop.
 - **Tools missing after registering**: restart Claude Code or reconnect with `/mcp`.
 - **Browser tools fail with standby or lock errors**: another MCP holds the browser lock, often a server started by hand with `npm run serve`. Stop it; the installed service then takes over.

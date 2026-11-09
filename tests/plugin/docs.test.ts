@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { commands } from '../../src/cli/main.js';
+import { SERVICE_ENV_ALLOWLIST } from '../../src/cli/service.js';
 
 const root = path.resolve(__dirname, '../..');
 const read = (rel: string): string => fs.readFileSync(path.join(root, rel), 'utf8');
@@ -99,6 +100,16 @@ describe('README structure', () => {
     expect(readme).toMatch(/jobhunt service install[\s\S]{0,80}jobhunt service status/);
     expect(readme).toContain('path matches: no');
     expect(readme).toMatch(/jobhunt service stop\njobhunt login\njobhunt service start/);
+  });
+
+  it('lists exactly the variables the service unit receives and drops the drop-in workaround', () => {
+    const section = readme.slice(readme.indexOf('**Which variables reach the service.**'));
+    const paragraph = section.slice(0, section.indexOf('\n'));
+    for (const key of SERVICE_ENV_ALLOWLIST) expect(paragraph).toContain(`\`${key}\``);
+    expect(paragraph).toMatch(/LINKEDIN_MCP_ROTATE_DASHBOARD_TOKEN`? never is/);
+    expect(paragraph).toContain('jobhunt service install` again');
+    expect(readme).not.toMatch(/drop-in/i);
+    expect(readme).not.toContain('systemctl --user edit');
   });
 
   it('documents the browser wait, the queue and the humanizer switches', () => {

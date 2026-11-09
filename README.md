@@ -171,7 +171,7 @@ If login fails or times out (five minutes), still run `jobhunt service start`.
 | `LINKEDIN_MCP_TAILSCALE_LOGINS` | empty | When set, requests need a matching `Tailscale-User-Login` header |
 | `LINKEDIN_MCP_ROTATE_DASHBOARD_TOKEN` | unset | `1` for one start issues a new dashboard token |
 
-**Which variables reach the service.** `jobhunt service install` copies only `LINKEDIN_MCP_DATA_DIR`, `LINKEDIN_MCP_DASHBOARD_PORT` and `PATH` from the shell you run it in into the unit. Every other variable above reaches a service you start by hand (`npm run serve`) but not the installed unit. To set one for the service, add an `Environment=` line to a systemd drop-in (`systemctl --user edit jobhunt`, then `jobhunt service restart`) or an `EnvironmentVariables` entry to the launchd plist; a later `jobhunt service install` rewrites the plist. If you move `JOBHUNT_DIR`, set it for the service and for Claude Code alike, otherwise the service and the skills read different humanizer ledgers. The CLI, the hook and `jobhunt register` read these variables from the environment they run in.
+**Which variables reach the service.** `jobhunt service install` copies these variables from the shell you run it in into the unit, when they are set and not empty: `PATH`, `LINKEDIN_MCP_DATA_DIR`, `LINKEDIN_MCP_DASHBOARD_PORT`, `LINKEDIN_MCP_HTTP_PORT`, `LINKEDIN_MCP_BROWSER_WAIT_MS`, `LINKEDIN_MCP_ALLOWED_HOSTS`, `LINKEDIN_MCP_TAILSCALE_LOGINS`, `JOBHUNT_DIR` and `JOBHUNT_REQUIRE_HUMANIZER`. Nothing else is copied, and `LINKEDIN_MCP_ROTATE_DASHBOARD_TOKEN` never is (it would issue a new dashboard token on every restart; set it for a service you start by hand). A bad value in one of them makes `install` fail before it writes anything. After you change one of these variables, export it in your shell and run `jobhunt service install` again: the unit is rewritten and a running service is restarted. `jobhunt service status` prints `path matches: no` when the installed unit's program path or environment differs from your current settings. If you move `JOBHUNT_DIR`, set it for Claude Code too, so the service and the skills read the same humanizer ledger. The CLI, the hook and `jobhunt register` read these variables from the environment they run in.
 
 ## One browser, many agents
 
@@ -242,7 +242,7 @@ Start with `jobhunt doctor` (Node, `pdflatex`, whether the service is installed)
 - **Hand-started `npm run serve` conflicts with the service:** only one server may own the browser. The second goes to standby or exits. Stop the hand-started one and use `jobhunt service`.
 - **"browser busy: queued behind ..." / `BROWSER_BUSY`:** another action held the browser for the whole wait. Ask again, or raise `LINKEDIN_MCP_BROWSER_WAIT_MS` (and see the note on which variables reach the service).
 - **`dist/serve.js not found; run npm run build first`** from `service install`: the plugin directory is not built. Run `npm ci && npm run build` there.
-- **`path matches: no`** in `service status`: the unit points at an older plugin copy. Build the new copy and run `jobhunt service install`.
+- **`path matches: no`** in `service status`: the unit points at an older plugin copy, or an allowlisted environment variable changed since the install. Build the new copy if needed and run `jobhunt service install` again.
 - **Missing `pdflatex`:** `jobhunt doctor` warns. Install TeX Live (Linux) or MacTeX (macOS). Only compiling LaTeX PDFs needs it.
 - **The form hook does nothing:** it needs `dist/cli-main.js` in the plugin directory. Build first.
 - **`HUMANIZER_REQUIRED`:** run the humanizer on that exact text, then `record_humanized` with the final text. Any later edit to the text needs a new pass.
@@ -394,11 +394,11 @@ Muse personal app ────────┼─ Tailnet-only HTTPS ─┐
                                                     `- one guarded browser profile
 ```
 
-`LINKEDIN_MCP_ALLOWED_HOSTS` does not reach the installed unit (see the note under [Environment variables](#environment-variables)), so for Tailscale either add it to the unit as described there or run the server by hand with the service stopped:
+`jobhunt service install` copies `LINKEDIN_MCP_ALLOWED_HOSTS` and `LINKEDIN_MCP_TAILSCALE_LOGINS` into the unit (see [Environment variables](#environment-variables)), so export them in your shell, run `jobhunt service install` again, then publish the port:
 
 ```bash
-jobhunt service stop
-LINKEDIN_MCP_ALLOWED_HOSTS=<host>.<tailnet>.ts.net npm run serve
+export LINKEDIN_MCP_ALLOWED_HOSTS=<host>.<tailnet>.ts.net
+jobhunt service install
 tailscale serve --bg --https=443 http://127.0.0.1:8788
 ```
 

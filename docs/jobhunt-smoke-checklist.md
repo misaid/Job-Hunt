@@ -87,7 +87,7 @@ Commands are written `jobhunt <command>`. If `jobhunt` is not on your `PATH`, us
   Expected: only one Chromium process exists (`pgrep -fa chrom` shows one browser tree for the profile). The second request waits, then runs. `mcp_status` shows `browserQueue` with the running action and one waiting, and the dashboard strip shows the same. Both finish; neither fails with `BROWSER_BUSY` inside 180 seconds.
 
 - [ ] **D2. `BROWSER_BUSY` after the wait.**
-  Steps: restart the service with `LINKEDIN_MCP_BROWSER_WAIT_MS=5000` set (add it as an `Environment=` line in a drop-in, because the installed unit only copies three variables), start a long browser action in one session, and ask for another in a second.
+  Steps: export `LINKEDIN_MCP_BROWSER_WAIT_MS=5000` and run `jobhunt service install` again (the install copies it into the unit and restarts the service), start a long browser action in one session, and ask for another in a second.
   Expected: the second fails after about 5 seconds with `BROWSER_BUSY` and a message naming what it was queued behind; nothing was started. Remove the override afterwards.
 
 ## E. Humanizer
