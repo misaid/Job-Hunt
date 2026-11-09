@@ -18,9 +18,21 @@ function walk(dir: string): string[] {
 /** Every packaged file except the upstream provenance record, which names the upstream repo by design. */
 const skillFiles = walk(skillsDir).filter((f) => path.relative(skillsDir, f) !== 'UPSTREAM.json');
 
+/**
+ * The setup skill alone must name the old folder and the import command, so the user can be offered the
+ * import. Those two exact strings are removed before the rename checks; any other mention still fails.
+ */
+const LEGACY_IMPORT_MENTIONS = /~\/\.proficiently|jobhunt import-proficiently/g;
+const SETUP_SKILL = path.join('setup', 'SKILL.md');
+
+function textForRenameChecks(f: string): string {
+  const text = readFileSync(f, 'utf8');
+  return path.relative(skillsDir, f) === SETUP_SKILL ? text.replace(LEGACY_IMPORT_MENTIONS, '') : text;
+}
+
 function offenders(pattern: RegExp): string[] {
   return skillFiles
-    .filter((f) => pattern.test(readFileSync(f, 'utf8')))
+    .filter((f) => pattern.test(textForRenameChecks(f)))
     .map((f) => path.relative(root, f));
 }
 

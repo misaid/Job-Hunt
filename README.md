@@ -51,6 +51,29 @@ node dist/cli-main.js bootstrap   # fetches the Playwright Chromium browser
 
 Until the build exists the form-answer hook does nothing: Claude Code treats a hook that cannot start as a non-blocking error and the browser keeps working. After a plugin update, `${CLAUDE_PLUGIN_ROOT}` points at a new directory, so run the build again there. To try the plugin from a checkout without installing it, run `claude --plugin-dir .` from the repository root.
 
+## The jobhunt flow
+
+Say it in plain words: "search for backend developer jobs in Edmonton and Calgary". The first time, `/jobhunt:setup` runs inline (build, LinkedIn sign-in, resume variants, preferences, interview, background service). Then:
+
+1. **Search.** One request can name several titles and locations. Available sources run (the Indeed connector, the Indeed "Jobs for you" feed and hiring.cafe through Claude in Chrome, LinkedIn through the service) and every skipped source is listed with its reason. Each job is saved, fit-scored with `score_job_fit` and ranked, with its source and score on every row.
+2. **Pick per job:** apply now, campaign first (look for a referral before applying), or skip.
+3. **Apply** (`/jobhunt:apply`): the closest resume variant is tailored, a cover letter is written if the form wants one, and the form is filled in your own Chrome up to the review page. The agent never clicks Submit and never ticks a privacy or consent box. You do both. Several jobs run in parallel; a blocked job is parked and revisited.
+4. **Campaign** (`/jobhunt:campaign`): the job moves to the Campaign started stage, connection requests go out without a note within the caps (10 a day, 40 a week), and messages are drafted but sent only when you approve them.
+5. **Say "submitted".** `/jobhunt:submitted` records the job as applied (saying it twice duplicates nothing), starts the campaign if there was none, and leaves messages as drafts.
+
+Prose written for you (resume edits, the cover letter body, open-ended answers, outreach messages) goes through the full humanizer once before use; facts and template fill-ins do not.
+
+| Skill | Use it to |
+|---|---|
+| `/jobhunt:setup` | first-run setup, checks, service install |
+| `/jobhunt:search` | find, score and rank jobs |
+| `/jobhunt:campaign` | start outreach before applying |
+| `/jobhunt:apply` | fill applications up to the review page |
+| `/jobhunt:submitted` | log a submitted application and start its outreach |
+| `/jobhunt:tailor-resume`, `/jobhunt:cover-letter` | run those steps on their own |
+| `/jobhunt:humanizer` | the humanizer pass the others call |
+| `/jobhunt:network-scan`, `/jobhunt:jobsearch-telegram` | carried over from the upstream skills, not part of the guided flow |
+
 ## Requirements
 
 - Node >= 22.13 (SQLite state uses `node:sqlite`)

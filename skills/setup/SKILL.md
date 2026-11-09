@@ -1,6 +1,6 @@
 ---
 name: setup
-description: One-time onboarding - upload resume, set preferences, and do a work history interview
+description: One-time jobhunt setup - build and install the service, sign in to LinkedIn, register resume variants and a base cover letter, set preferences, do a work history interview, and save the profile. Runs inline the first time any jobhunt skill finds no ~/.jobhunt folder.
 argument-hint: "'interview' to skip to the interview portion"
 ---
 
@@ -8,12 +8,14 @@ argument-hint: "'interview' to skip to the interview portion"
 
 > **Priority hierarchy**: See `skills/shared/references/priority-hierarchy.md` for conflict resolution.
 
-One-time onboarding that ensures all your data is in place before using the other skills.
+One-time onboarding that gets the data, the background service and the checks in place before the other skills run. It is safe to run again: it checks what exists and does only what is missing. Missing pieces (the Indeed connector, a LinkedIn session, Claude in Chrome, a LaTeX compiler) are reported and never stop setup.
 
 ## Quick Start
 
 - `/jobhunt:setup` - Full onboarding (checks what's missing, does only what's needed)
-- `/jobhunt:setup interview` - Just the work history interview (if resume/prefs are already done)
+- `/jobhunt:setup interview` - Just the work history interview (if everything else is done)
+
+Setup runs inline when `~/.jobhunt` (or `JOBHUNT_DIR`) does not exist: if the user's first request is "search for X jobs", do this first, then carry on with the request.
 
 ## File Structure
 
@@ -26,7 +28,17 @@ The profile template is at `skills/shared/templates/profile.md`.
 
 ## Data Directory
 
-Resolve the data directory using `skills/shared/references/data-directory.md`. For setup, if no directory exists this is a fresh install — create it in Step 1.
+Resolve the data directory using `skills/shared/references/data-directory.md`. For setup, if no directory exists this is a fresh install: create it in Step 1.
+
+## The jobhunt command
+
+The plugin builds on first run, and the short `jobhunt` command may not be on `PATH` (it is only there if the package was installed globally). The first-run build is:
+
+```
+cd "${CLAUDE_PLUGIN_ROOT}" && npm ci && npm run build && node dist/cli-main.js bootstrap
+```
+
+After it, run the CLI as `node "${CLAUDE_PLUGIN_ROOT}/dist/cli-main.js" <command>`. Everywhere below, `jobhunt <command>` stands for that full form. Use the full form when you run a command, and print it to the user in full the first time so they can copy it. Check `node --version` first: jobhunt needs Node 22.13 or newer.
 
 ---
 
@@ -34,25 +46,44 @@ Resolve the data directory using `skills/shared/references/data-directory.md`. F
 
 ### Step 0: Check What's Already Done
 
-Resolve the data directory, then check which of these exist and have real content (not just templates): resume, preferences, linkedin-contacts.csv, profile.md.
+Resolve the data directory, then check which of these exist and have real content (not just templates): `dist/cli-main.js` under `${CLAUDE_PLUGIN_ROOT}`, resume (with variants), preferences, `application-data.md`, `linkedin-contacts.csv`, `profile.md`. Run only the missing phases, in order.
 
-If `$ARGUMENTS` is "interview", skip to Step 3 (but check that a resume exists first).
+If `$ARGUMENTS` is "interview", skip to Step 5 (but check that a resume exists first).
 
-If everything exists, tell the user they're good to go and list the available skills. Otherwise, run only the missing phases in order.
+If everything exists, tell the user they are good to go, run the status checks in Step 8, and list the skills.
 
-### Step 1: Resume
+### Step 1: Build, Data Folder and Old Data
 
-Ask the user to provide their resume. Accept:
-- A file path (copy it into `DATA_DIR/resume/`)
-- Pasted text (save as `DATA_DIR/resume/resume.md`)
+1. If `dist/cli-main.js` is missing under `${CLAUDE_PLUGIN_ROOT}`, run the first-run build from "The jobhunt command". If a step fails, show the last lines of its output and stop; nothing else works without the build.
+2. Create the data folder (`~/.jobhunt/`, or `JOBHUNT_DIR` if set) if it does not exist.
+3. If `~/.proficiently` exists, offer to bring the old data over: `jobhunt import-proficiently`. It copies the old folder into the new one, skips files that already exist, and never deletes the old folder. Run it only if the user agrees, then redo Step 0 because resume, preferences and profile may now exist.
 
-Confirm it was saved and briefly summarize what you see (name, most recent role, number of roles).
+### Step 2: Resume Variants and Base Cover Letter
 
-### Step 2: Preferences
+The user's resumes are a collection of variants, one per kind of role, ideally LaTeX. Ask for them in one question:
+
+> "Where is your folder of resume variants (one file per kind of role, `.tex` if you use LaTeX)? Do you also have a base cover letter template? That is optional."
+
+- Copy the variants into `DATA_DIR/resume/variants/`. Write `DATA_DIR/resume/variants.md`: one line per file with what kind of role it is for. Infer it from the file and confirm with the user in one message.
+- A base cover letter (a near-empty template with placeholders) goes to `DATA_DIR/cover-letter/base-letter.tex` (`.md` for a plain-text one). It is optional; without one the cover letter skill writes a plain letter.
+- A user without LaTeX can give one plain resume file (PDF, DOCX or Markdown) instead. Save it in `DATA_DIR/resume/` and say which path they are on: LaTeX variants with compile, or a plain file where the compile step is skipped.
+- **Register the user's own files as humanizer sources**, so an unedited variant or template counts as already fine:
+
+  ```
+  jobhunt humanize register-source DATA_DIR/resume/variants/<each variant>.tex
+  jobhunt humanize register-source DATA_DIR/cover-letter/base-letter.tex
+  ```
+
+  Resume variants are registered as sources, and the base cover letter is registered as a source too. Only files the user wrote: never register text you wrote, an edited copy or a letter body. Run it again whenever a variant or the template is added or replaced.
+- If the variants are LaTeX, check for the compiler (`pdflatex` in the `jobhunt doctor` output of Step 7). Without it, tell the user how to install TeX Live (Linux) or MacTeX (macOS); it only matters when compiling PDFs.
+
+Confirm what was saved and briefly summarize (number of variants, the roles they cover).
+
+### Step 3: Preferences
 
 Ask the user in one natural question:
 
-> "What kind of jobs are you looking for? Tell me about target roles, location preferences, salary expectations, and anything you'd want to filter out."
+> "What kind of jobs are you looking for? Tell me about target roles (in order of preference, best first), locations, salary expectations, and anything you'd want to filter out."
 
 From their response, save `DATA_DIR/preferences.md`:
 
@@ -60,7 +91,7 @@ From their response, save `DATA_DIR/preferences.md`:
 # Job Preferences
 
 ## Target Roles
-- [parsed from response]
+- [parsed from response, in the user's preference order]
 
 ## Location
 [parsed from response]
@@ -78,9 +109,9 @@ From their response, save `DATA_DIR/preferences.md`:
 - [parsed from response]
 ```
 
-If they leave something out, that's fine — save what you have. They can always update later.
+The order of Target Roles is the preference order the search skill uses to rank results. If they leave something out, that's fine: save what you have.
 
-### Step 3: LinkedIn Contacts (optional)
+### Step 4: LinkedIn Contacts (optional)
 
 If `DATA_DIR/linkedin-contacts.csv` doesn't exist, ask:
 
@@ -95,13 +126,11 @@ If they want to proceed, give these instructions:
 > 4. Download the ZIP and find `Connections.csv` inside
 > 5. Upload or paste the path to that file here
 
-Save the file as `DATA_DIR/linkedin-contacts.csv`.
+Save the file as `DATA_DIR/linkedin-contacts.csv`. Confirm how many contacts were imported. If they skip, move on.
 
-Confirm it was saved and tell them how many contacts were imported. If they skip, move on — this is optional.
+### Step 5: Work History Interview and Answer Bank
 
-### Step 4: Work History Interview
-
-Have a conversational interview to build a work history profile. Go through each role on the resume, most recent first. For each role, ask:
+**Interview.** Have a conversational interview to build a work history profile, following `scripts/conduct-interview.md`. Go through each role on the resume, most recent first. For each role, ask:
 
 1. "Tell me about [Company] — what did they do, and what was your role really about?"
 2. "What were your biggest accomplishments? Let's get specific with numbers if you have them."
@@ -143,30 +172,68 @@ After the interview, save the profile to `DATA_DIR/profile.md` using this struct
 **Recurring themes**: [patterns across roles]
 ```
 
-### Step 5: Summary
+**Answer bank.** The answer bank is what the apply skill fills application forms from. Ask for the facts in one go: legal name, email, phone, city and country, LinkedIn / GitHub / portfolio links, work authorization, whether they need sponsorship, salary expectation, notice period, and the EEO preferences (default every EEO answer to "Decline to self-identify"). Save them to `DATA_DIR/application-data.md` in the format given in Step 2 of `skills/apply/SKILL.md`. Keep it to short facts. Open-ended and behavioral answers are not stored here: the apply skill writes them fresh for each job and runs them through the humanizer.
+
+### Step 6: Source Check (report gaps, never stop)
+
+Check each source and keep a list of gaps with the fix for each. Do not stop for any of them.
+
+- **Indeed connector**: check whether the Indeed tools (`mcp__claude_ai_Indeed__search_jobs`) are in this session. If not: "The Indeed connector is not enabled. Turn it on in your claude.ai connector settings; a plugin cannot do that for you."
+- **Claude in Chrome**: check whether the `mcp__claude-in-chrome__*` tools are connected. If not: "Claude in Chrome is not connected. Install the extension and open Chrome. hiring.cafe, the Indeed 'Jobs for you' feed and filling applications need it."
+- **LinkedIn session**: checked in Step 8 with `auth_status`, once the service is registered.
+- **pdflatex**: from `jobhunt doctor` in Step 7.
+
+### Step 7: Install the service
+
+The background service owns the one LinkedIn browser and serves the dashboard. Run, in this order, using the full CLI form:
+
+1. `jobhunt bootstrap` - installs dependencies, builds and fetches the Chromium browser. The first-run build already did this; running it again is safe and quick.
+2. `jobhunt doctor` - checks Node, `pdflatex` and the service. Read every line: a `FAIL` is a problem to fix first (Node too old); a `warn` is a gap to report (no `pdflatex`, service not installed).
+3. `jobhunt login` - opens a visible browser for the user to sign in to LinkedIn once. Skip it if the session is already valid (`auth_status` says so, when the tools are available).
+4. Decide about the service yourself, from `jobhunt service status` and the dashboard address, not from `reusedExisting` alone (what `jobhunt register` reports). Run `jobhunt service status`, then look at the dashboard address (`jobhunt open` prints it once the service has run):
+   - `installed: yes` and `running: yes` and `path matches: yes`: the service is fine. Do not install a second one.
+   - `installed: yes` but `path matches: no` (a path mismatch): the unit points at an older copy of the plugin. Rerun the build and `jobhunt service install`.
+   - `installed: yes` but `running: no`: `jobhunt service start`, then check the status again.
+   - `installed: no`, and nothing answers on the dashboard port 8787 or the MCP port 8788: run `jobhunt service install`. It registers a systemd user service (Linux) or a launchd agent (macOS), starts it, and may print a note about `loginctl enable-linger`; pass that note on to the user.
+   - `installed: no`, but something already answers on those ports (a service started by hand, or one the user set up earlier): do not install a second one, because only one browser profile can be driven at a time. Tell the user and carry on with that one.
+   - A user who prefers no background service can run `npm run serve` by hand in `${CLAUDE_PLUGIN_ROOT}`; say so if they ask.
+5. `jobhunt register` - adds the MCP endpoint to Claude Code with a client token. Its output may say Claude Code already has an entry or that a server already answers; that is information, and it is not the decision in point 4 (the register result's `reusedExisting` says only that something answers or an entry exists, not that the service is installed and running). If the `claude` command is not on `PATH`, `register` prints the exact command for the user to run.
+6. `jobhunt open` - prints the dashboard address (with its access token) and opens it. Show the address to the user and say it can be bookmarked.
+
+After a plugin update, `${CLAUDE_PLUGIN_ROOT}` points at a new directory and the installed service can drift. Run `jobhunt service status`; if it reports a path mismatch (`path matches: no`), rerun the build and `jobhunt service install`. Tell the user this once.
+
+### Step 8: Save the Profile and Check the Session
+
+These two steps use the jobhunt MCP tools, which appear in Claude Code once the service is registered. If they are not in this session yet, tell the user to restart Claude Code (or reconnect with `/mcp`) and run `/jobhunt:setup` again: it will skip everything done and finish here.
+
+1. Call `save_my_profile` from the resume, preferences and `profile.md`: `headline` (up to 200 characters), `summary` (up to 4000), `skills` (up to 30, each up to 60), `targetRoles` (up to 10, in the user's preference order), `proofPoints` (up to 20 achievements, each up to 300 characters, from the interview), `location` and `links`. Only facts from the user's own material; never invent. This is what `score_job_fit` and message drafting use.
+2. Call `auth_status`. If it reports the session is not valid, add "LinkedIn session is not valid: run `jobhunt login`" to the gaps and offer to run it now.
+
+### Step 9: Summary
 
 ```
-You're all set! Here's what we have:
+You're all set. Here's what we have:
 
-- Resume: [filename] in DATA_DIR/resume/
-- Preferences: [summary of target roles and key criteria]
-- LinkedIn Contacts: [number] imported (or "skipped")
-- Work History Profile: [number of roles covered]
+- Resume: [n] variants in DATA_DIR/resume/variants/ ([LaTeX / plain file])
+- Base cover letter: [path or "none"]
+- Preferences: [target roles in order, key criteria]
+- LinkedIn contacts: [number] imported (or "skipped")
+- Work history profile: [number of roles covered]
+- Service: [installed and running / reused existing]; dashboard: [address]
 
-You're ready to use:
-- /jobhunt:search - Find matching jobs
-- /jobhunt:tailor-resume [job URL] - Tailor your resume
-- /jobhunt:cover-letter [job URL] - Write a cover letter
+Gaps:
+- [Each gap with its fix, or "none"]
+
+Try: "search for [your top role] jobs in [your city]"
 ```
 
 ---
 
 ## Response Format
 
-Structure the final summary output with these sections:
-
-1. **Setup Summary** — what was configured (resume, preferences, contacts, profile) with brief details
-2. **What's Next** — list available skills the user can now run
+1. **Setup Summary** - what was configured, with brief details
+2. **Gaps** - every gap found (Indeed connector, LinkedIn session, Claude in Chrome, `pdflatex`) with how to fix it
+3. **What's Next** - the skills available: `/jobhunt:search`, `/jobhunt:campaign`, `/jobhunt:apply`, `/jobhunt:submitted`, `/jobhunt:tailor-resume`, `/jobhunt:cover-letter`
 
 ---
 

@@ -19,14 +19,14 @@ You already have a tab ID — do not create a new tab.
 ### Lever
 - Use `form_input(tabId, ref, value)` for text inputs and dropdowns
 - For comboboxes (like Location): `form_input` with the text value, then select from suggestions if they appear
-- For checkboxes: `form_input` with boolean value
+- For ordinary checkboxes (not privacy or consent): `form_input` with boolean value
 - For file uploads: flag as needing manual upload
 
 ### Greenhouse
 - Use `form_input(tabId, ref, value)` for text inputs and dropdowns
 - For country/location dropdowns: `form_input` with value
 - For file uploads: flag as needing manual upload
-- For the privacy policy checkbox: check it via `form_input`
+- Never tick the privacy policy checkbox or any consent or acknowledgement box. Leave it unticked and list it under "left for the user" in `notes`
 
 ### Workday
 - Use `form_input(tabId, ref, value)` for text inputs
@@ -76,7 +76,7 @@ Return a JSON object:
 - Fill fields in top-to-bottom order as they appear on the page
 - After filling each field, briefly verify the value was accepted (no error state)
 - If a `form_input` call fails, try clicking the field and typing instead
-- Do not click Submit, Send, Save and Continue, or Next buttons — that's the main skill's job
+- Never click Submit or Send, and never tick a privacy or consent box. Do not click Save and Continue or Next either — that is the main skill's job
 - Do not retry a failing field more than twice — add it to fields_failed
 - Do not ask the user anything — all answers are pre-approved
 - Be fast — you're executing a plan, not making decisions
