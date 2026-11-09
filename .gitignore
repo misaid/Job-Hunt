@@ -5,3 +5,4 @@ dist/
 tests/fixtures/raw/
 screenshots/*
 !screenshots/review-fixes/
+upstream-*.patch

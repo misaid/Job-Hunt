@@ -19,7 +19,8 @@
     "smoke": "tsx scripts/smoke.ts",
     "dashboard": "tsx src/dashboard/main.ts",
     "gen:tokens": "tsx scripts/gen-tokens.ts",
-    "jobhunt": "tsx src/cli-main.ts"
+    "jobhunt": "tsx src/cli-main.ts",
+    "vendor:upstream": "tsx scripts/vendor-upstream.ts"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.3",

@@ -1,0 +1,10 @@
+{
+  "proficiently": {
+    "repo": "https://github.com/proficientlyjobs/proficiently-claude-skills",
+    "commit": "9bc1f6fd7af532fe0cd4a1843e06ab2b474d0d53"
+  },
+  "humanizer": {
+    "repo": "https://github.com/blader/humanizer",
+    "commit": "0ef9fe5bc3572734fd3ae6c448fe00a30cd5dcf0"
+  }
+}
