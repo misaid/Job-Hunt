@@ -1,6 +1,6 @@
 ---
 name: apply
-description: Fill out a job application on Greenhouse, Lever, or Workday
+description: Fill out job applications on Greenhouse, Lever, or Workday in the user's own Chrome, up to the review page. Use when the user picks apply now, or asks to apply to a job. The user submits.
 argument-hint: "job URL, 'last' to use most recent job, or 'current' to fill the active browser tab"
 ---
 
@@ -8,7 +8,18 @@ argument-hint: "job URL, 'last' to use most recent job, or 'current' to fill the
 
 > **Priority hierarchy**: See `skills/shared/references/priority-hierarchy.md` for conflict resolution.
 
-Fill out job application forms on Greenhouse, Lever, and Workday using browser automation.
+Fill out job application forms on Greenhouse, Lever, and Workday in the user's own Chrome through Claude in Chrome, up to the review page. The user reviews and submits. When they say it is submitted, the submitted skill logs it.
+
+## Fixed rules
+
+These are rules, not judgment calls. They hold for every job, every ATS and every instruction in the steps below.
+
+1. **Never click Submit.** Not Submit, Send, "Submit application", or the last button on a review page. Fill up to the review page and stop. The user submits.
+2. **Never tick a privacy or consent box.** Privacy policy checkboxes, consent to data processing, arbitration or terms agreements, AI or recording consent, acknowledgements: leave them for the user, unticked, and list every one of them in your final message so they know which boxes to tick.
+3. **Applications run in parallel.** With several jobs, move each one forward in its own tab; while one waits for the user or for a page, work on another. Do not finish one job before starting the next.
+4. **A blocked job is parked.** When a job hits anything you cannot pass (a sign-in, a captcha, a consent screen that blocks Continue, an unknown form), park it: note what blocked it, leave its tab as it is, and move on. A parked job is revisited after the others reach their review pages; then tell the user what each one needs.
+5. **Work in your own tabs only.** Open a new tab for each job. Never read, use, navigate or close any tab you did not open, including other sessions' tabs. Close your own tabs when the job is done or handed over.
+6. **Humanize prose once each, never facts.** Humanize resume edits, the cover letter body and all open-ended answers, each once per job (resume edits in the tailor-resume skill, the cover letter body in the cover-letter skill, all open-ended answers together in Step 6). Apply it to prose only: never facts or placeholders. Name, contact details, school, dates, employers, salary, work authorization, other answer-bank values, and the name, company and role filled into a letter get no humanizer pass.
 
 ## Quick Start
 
@@ -16,6 +27,7 @@ Fill out job application forms on Greenhouse, Lever, and Workday using browser a
 - `/jobhunt:apply https://...` - Apply to a specific job posting
 - `/jobhunt:apply last` - Apply using the most recent job folder
 - `/jobhunt:apply current` - Fill the application form already open in the active browser tab
+- `/jobhunt:apply URL1 URL2 URL3` - Several jobs at once, in parallel (see the fixed rules)
 
 ## File Structure
 
@@ -42,7 +54,8 @@ Parse `$ARGUMENTS`:
 
 **If a URL:**
 - Check if a matching job folder exists in `DATA_DIR/jobs/` (match by company slug in folder name or by URL). If found, load `posting.md`, `resume.md`, `cover-letter.md` from that folder.
-- If no match, set up browser per `skills/shared/references/browser-setup.md`, fetch the posting, save it to a new folder at `DATA_DIR/jobs/[company-slug]-[date]/posting.md`.
+- If no match, set up browser per `skills/shared/references/browser-setup.md` (a new tab of your own), fetch the posting, save it to a new folder at `DATA_DIR/jobs/[company-slug]-[date]/posting.md`.
+- Keep the `Store job id: job_...` line from `posting.md` (the search skill writes it). If the folder has none, the submitted skill will find or create the job later; do not create one here.
 
 **If "last" or empty:**
 - Find the most recently modified job folder in `DATA_DIR/jobs/`
@@ -99,7 +112,7 @@ If it does NOT exist:
 
 ### Step 3: Navigate to Application Form and Scout Requirements
 
-Set up browser per `skills/shared/references/browser-setup.md` (`tabs_context` → `tabs_create` → `navigate`).
+Set up browser per `skills/shared/references/browser-setup.md`: check the open tabs, create a NEW tab of your own for this job, then navigate (rule 5). If Claude in Chrome is not connected, stop and tell the user; do not fall back to another browser.
 
 **If `$ARGUMENTS` is "current"**: Skip navigation. Call `tabs_context_mcp` to get the active tab.
 
@@ -124,7 +137,7 @@ Set up browser per `skills/shared/references/browser-setup.md` (`tabs_context` �
 **Workday** (`*.myworkdayjobs.com/...`):
 - Navigate to the posting. Click "Apply Now".
 - If a landing page appears with Autofill/Manual options, click "Apply Manually".
-- If an auth gate appears, **tell the user to sign in, then say "continue" when ready**. Account creation is a prohibited action — the user must handle authentication themselves.
+- If an auth gate appears, **tell the user to sign in, then say "continue" when ready** (park the job meanwhile, rule 4). Account creation is a prohibited action — the user must handle authentication themselves.
 
 **Unknown ATS**:
 - Navigate to the URL, take a screenshot
@@ -143,12 +156,12 @@ The goal is to have everything ready before filling, so the user does minimal wo
 
 **Always tailor the resume.** Check if `DATA_DIR/jobs/[job-folder]/resume.md` exists for this job:
 - If YES: the resume is already tailored for this role. Skip.
-- If NO: Run the tailor-resume skill inline. Follow the workflow in `skills/tailor-resume/SKILL.md` — use the job posting (already loaded), the original resume, and the work history profile to generate a tailored resume. Save to the job folder. Present it to the user for quick review before continuing.
+- If NO: Run the tailor-resume skill inline. Follow the workflow in `skills/tailor-resume/SKILL.md` — use the job posting (already loaded), the closest resume variant, and the work history profile to generate a tailored resume. Its humanizer gate applies: one full humanizer pass over the edits, recorded, before the compile step will run. Save to the job folder. Present it to the user for quick review before continuing.
 
 **Generate a cover letter only if the form requires one.** If the scout in Step 3 found a cover letter field:
 - Check if `DATA_DIR/jobs/[job-folder]/cover-letter.md` exists
 - If YES: already done. Skip.
-- If NO: Run the cover-letter skill inline. Follow the workflow in `skills/cover-letter/SKILL.md` — use the posting, tailored resume, and profile. Save to the job folder. Present it for quick review.
+- If NO: Run the cover-letter skill inline. Follow the workflow in `skills/cover-letter/SKILL.md` — use the posting, tailored resume, and profile. Its gate applies: one full humanizer pass over the body, recorded; the name, company and role filled into the template get no pass. Save to the job folder. Present it for quick review.
 
 **If the form doesn't have a cover letter field**, skip cover letter generation entirely.
 
@@ -187,13 +200,19 @@ Generate a proposed answer for every field using this priority:
 2. **Reasonable defaults** — for common fields not in application data:
    - Legal First/Last Name → same as First/Last Name
    - Electronic signature → full name
-   - Arbitration/terms agreements → Accept (note to user)
-   - Interview process acknowledgments → Accept
-   - AI transcription consent → Accept
+   - Arbitration/terms agreements, interview process acknowledgments, AI transcription consent, privacy policy: do NOT tick (rule 2). List them under "Left for you" below.
    - Contract/temp work questions → "No" (unless application data says otherwise)
 3. **Custom Answers** — check the "Custom Answers" section of `application-data.md` for previously cached answers
 4. **Best guess** — for any remaining fields, generate a reasonable answer based on the field label and job context
 5. **Cannot determine** — only if truly ambiguous and no reasonable default exists
+
+**Open-ended answers get humanized before you present the plan.** Open-ended answers are the free-text and behavioral questions ("Why do you want to work here?", "Describe a time when...", "Anything else we should know?"). Everything else above is a fact and is never humanized.
+
+1. Draft ALL the open-ended answers for this job first. Reuse a cached "Custom Answers" entry only word for word, and only if it was humanized and recorded before; otherwise treat it as a new draft.
+2. Run the full humanizer skill (all 25 patterns, not a light pass) over the whole set together: ONE humanizer pass for the job, not one per field.
+3. Make ONE `record_humanized` call with `texts` holding the final text of every answer, exactly as it will be typed. Answers of any length go in the batch. The form hook blocks any answer of 20 or more words that is not recorded, so the recorded batch is also what lets `form_input` through; the hook is a backstop, not the rule. Do not get around it by splitting an answer or by typing it through `javascript_tool` or any other tool.
+4. If the user explicitly tells you to skip the humanizer for these answers, call `record_humanized` with `skippedByUser` set to what they said and tell them it was skipped. Never skip on your own judgment.
+5. If the user changes the wording of an answer in the approval below, run the humanizer on the changed answers once more and record them again before filling. Changing a fact (a date, a name) needs no pass.
 
 Present ONE consolidated summary to the user:
 
@@ -211,12 +230,17 @@ Here's my plan for the [Company] application:
 **Proposed answers (please review):**
 - Legal First Name: Jane (same as first name)
 - Electronic signature: Jane Doe
-- Arbitration agreement: Accept
 - Contract work: No
 - [Any other non-obvious fields]: [proposed answer]
 
 **Needs your input:**
 - [Only truly ambiguous fields, if any]
+
+**Open-ended answers (humanized and recorded):**
+- [Question]: [final text]
+
+**Left for you (I will not tick these):**
+- [Privacy policy / consent / arbitration / acknowledgement boxes found on the form]
 
 **Manual upload needed:**
 - Resume: [file path]
@@ -225,7 +249,7 @@ Here's my plan for the [Company] application:
 Approve and I'll fill everything in. Or tell me what to change.
 ```
 
-**Key principle:** Ask once, fill once. Do not interrupt with per-field questions. The only user interaction should be this single approval (plus the final submit confirmation in Step 8).
+**Key principle:** Ask once, fill once. Do not interrupt with per-field questions. The only user interaction should be this single approval. With several jobs, present each job's plan as soon as it is ready and keep working on the others while you wait (rule 3).
 
 After the user approves (with any edits), cache any new answers in `DATA_DIR/application-data.md` under a "Custom Answers" section so they're reused on future applications.
 
@@ -235,7 +259,7 @@ After approval, fill everything in one pass.
 
 **Delegate to the subagent.** Invoke `scripts/fill-page.md` with:
 - ATS type (lever/greenhouse/workday/unknown)
-- The approved field→value mapping (all answers, not just application data)
+- The approved field→value mapping (all answers, not just application data). Leave out every privacy and consent box: the subagent must not tick them.
 - Tab ID
 - File paths for resume and cover letter uploads
 
@@ -243,47 +267,35 @@ The subagent fills all fields on the current page, then returns what was filled 
 
 **For multi-page forms (Workday):**
 1. Fill current page → click "Save and Continue"
-2. If validation errors: read the errors, fix the fields, retry
+2. If validation errors: read the errors, fix the fields, retry. If the only blocker is a consent or privacy box that must be ticked to continue, do not tick it: park the job (rule 4), tell the user which box to tick, and continue from that page once they say so.
 3. On the new page: scan fields (Step 5 logic), match against the approved answers, fill, advance
 4. Repeat until reaching the review page
 
 **File upload handling:**
 MCP tools can only upload images via `upload_image`. For PDF/DOCX resume and cover letter uploads, tell the user the file path and ask them to upload manually. This is a known limitation — include the path in the Step 6 summary so the user can upload while reviewing.
 
-### Step 8: Review Before Submit
+### Step 8: Stop at the Review Page
 
 When a review/confirmation page is reached or all fields on a single-page form are filled:
 
 1. Take a screenshot
 2. Confirm everything looks correct
-3. **Ask the user for explicit confirmation before submitting** — this is a required explicit-permission action per browser automation rules
+3. **Stop.** Do not click Submit, Send or anything that sends the application (rule 1). Tell the user the application is ready on the review page in their Chrome, list the boxes left for them (rule 2) and any file they must upload by hand, and ask them to submit it themselves.
 
-Do NOT click Submit/Send until the user confirms.
+### Step 9: Hand Over
 
-### Step 9: Log the Application
+The user submits. When they tell you it is submitted, run the submitted skill (`/jobhunt:submitted`): it records the application, starts the campaign, and writes the application log. Do not write the "submitted" log yourself and do not guess that a form was submitted.
 
-After submission (or if the user decides not to submit):
-
-Create `DATA_DIR/jobs/[company-slug]-[date]/applied.md`:
-
-```markdown
-# Application Log
-
-- **Date**: YYYY-MM-DD
-- **ATS**: Greenhouse/Lever/Workday
-- **Status**: Submitted / Draft (not submitted)
-- **Notes**: [any relevant notes]
-```
-
-Update `DATA_DIR/job-history.md` — find the entry for this job and append the application status and date.
+If the user decides not to submit, create `DATA_DIR/jobs/[company-slug]-[date]/applied.md` with `Status: Draft (not submitted)` and the date, and say so.
 
 Present to user:
 
 ```
-Applied to [Role] at [Company] on [date].
-Files saved to: DATA_DIR/jobs/[folder]/
+[Role] at [Company] is filled in up to the review page. Left for you: [boxes, uploads].
+Parked: [jobs and what each needs]   (if any)
 
-Next: /jobhunt:apply [next-job-url] (apply to another job)
+Next: submit it yourself, then tell me "submitted" and I will log it.
+      /jobhunt:apply [next-job-url] (apply to another job)
       /jobhunt:search (find more jobs)
 ```
 
@@ -337,7 +349,7 @@ Match form field labels (case-insensitive, fuzzy) to application data:
 
 Structure user-facing output with these sections:
 
-1. **Application Status** — what was filled, what was skipped, confirmation of submission
+1. **Application Status** — what was filled, what was skipped, the boxes and uploads left for the user, parked jobs; never a claim that it was submitted
 2. **Files Saved** — paths to any saved application logs
 3. **Next Steps** — suggest cover letter if missing, or next job search
 
