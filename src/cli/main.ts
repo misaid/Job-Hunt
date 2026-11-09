@@ -3,6 +3,7 @@ import { doctorCommand } from './doctor.js';
 import { bootstrapCommand, loginCommand } from './bootstrap.js';
 import { hookCommand } from './hook.js';
 import { humanizeCommand } from './humanize.js';
+import { importProficientlyCommand } from './import-proficiently.js';
 import { registerCommand } from './register.js';
 import { serviceCommand } from './service.js';
 import type { CliIo } from './io.js';
@@ -22,6 +23,7 @@ export const commands: Record<string, CommandHandler> = {
   register: registerCommand,
   humanize: humanizeCommand,
   hook: hookCommand,
+  'import-proficiently': importProficientlyCommand,
 };
 
 const USAGE = [
