@@ -20,6 +20,7 @@ Create compelling, tailored resumes that make it obvious you're the right candid
 ```
 scripts/
   tailor-resume.md        # Resume tailoring subagent prompt
+  compile-latex.sh        # Humanizer check, then pdflatex (refuses if the check fails)
 ```
 
 The profile template is at `skills/shared/templates/profile.md`.
@@ -27,6 +28,16 @@ The profile template is at `skills/shared/templates/profile.md`.
 ## Data Directory
 
 Resolve the data directory using `skills/shared/references/data-directory.md`.
+
+## Prerequisites
+
+Resumes are a collection of LaTeX variants, one per kind of role. Setup registers every variant as a source, so an unedited variant already counts as fine:
+
+```
+jobhunt humanize register-source <variant1.tex> <variant2.tex> ...
+```
+
+(`jobhunt` here means `node "${CLAUDE_PLUGIN_ROOT}/dist/cli-main.js"` when the command is not on `PATH`.) If a variant is added or replaced later, register it the same way. A user without LaTeX who gave a plain resume file follows the same flow with that file; only the compile step is skipped.
 
 ---
 
@@ -151,7 +162,7 @@ Before showing the resume to the user, review every line and fix AI-sounding wri
 
 **Output:**
 
-Save the tailored resume to `DATA_DIR/jobs/[company-slug]-[date]/resume.md`
+Save the tailored resume to `DATA_DIR/jobs/[company-slug]-[date]/resume.tex` (`resume.md` if the user has no LaTeX variants), then complete Step 3c before presenting it.
 
 Present the resume to the user with a brief explanation:
 
@@ -165,8 +176,25 @@ Here's your tailored resume for [Role] at [Company].
 
 **The narrative:** [2-3 sentence pitch for why you're the right person]
 
-The resume is saved to: DATA_DIR/jobs/[folder]/resume.md
+The resume is saved to: DATA_DIR/jobs/[folder]/resume.tex
 ```
+
+### Step 3c: Humanize, Record, Compile (MANDATORY gate)
+
+Pick the closest registered variant for the role and copy it to `DATA_DIR/jobs/[company-slug]-[date]/resume.tex`. Edit only the prose that needs tailoring: the summary, bullet wording, skill emphasis. Then:
+
+1. **Run the full humanizer skill once** over all the edited prose together (one pass for the whole resume, not one per bullet). It is the full humanizer, all 25 patterns, not a light pass and not the Step 3b self-critique alone. Step 3b is a drafting aid; it does not count.
+2. **Record it:** `jobhunt humanize record DATA_DIR/jobs/[folder]/resume.tex`, after the final wording is in the file. Any later wording change needs another pass and another record.
+3. **Compile:** `"${CLAUDE_PLUGIN_ROOT}/skills/tailor-resume/scripts/compile-latex.sh" DATA_DIR/jobs/[folder]/resume.tex`. The script runs `jobhunt humanize check` first and exits 1 without compiling if the check fails. Do not work around a failure; humanize and record the text, then compile again.
+
+Exempt from the humanizer: facts (names, dates, employers, titles, degrees, contact details), placeholders, choosing a variant, and recompiling with no wording change. If only a fact changed and no prose was touched, run `jobhunt humanize register-source <file>` instead of a humanizer pass. Never use that to cover reworded prose.
+
+**How the ledger reads LaTeX.** It works on the raw text of the file: the whole file, each blank-line paragraph, and each line with its `\item` marker stripped. Lines under 20 characters (`\begin{itemize}`, `\section{Skills}`) are ignored. Longer lines must match something recorded or registered, character for character apart from whitespace and curly quotes. So:
+- Put each `\item` on one line; do not hard-wrap bullets.
+- Humanize the words, never the markup. Keep commands, braces, `\&`, `\%` and macros as they were, and keep the file compiling.
+- Untouched lines come from the registered variant and pass. Edited lines pass because `record` stores every line of the final file.
+
+**If the user explicitly says to skip the humanizer**, record with `jobhunt humanize record <file> --skipped-by-user "<what the user said>"` and tell the user plainly that the humanizer was skipped for this resume. Never skip on your own judgment.
 
 ### Step 3a: Verify Assumptions (if no profile exists)
 
@@ -192,7 +220,7 @@ Ask if the user wants to adjust anything:
 - Length (condense to 1 page, expand detail in certain areas)
 - Specific bullet points to rephrase
 
-Apply changes and re-save.
+Apply changes and re-save. Any change to wording goes back through Step 3c (full humanizer, record, compile); a change to a fact does not need a new humanizer pass.
 
 ### Step 5: Update Profile (ALWAYS)
 

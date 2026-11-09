@@ -21,6 +21,7 @@ Write natural, persuasive cover letters that sound like a real professional wrot
 ```
 scripts/
   write-cover-letter.md       # Cover letter writing agent prompt
+  compile-latex.sh            # Humanizer check, then pdflatex (refuses if the check fails)
 ```
 
 ## Data Directory
@@ -75,9 +76,29 @@ The cover letter must:
 - Never fabricate or exaggerate any detail
 - Connect 2-3 specific, measurable achievements to the employer's needs
 
+Write the **body** (the paragraphs the letter is about) into its own file, `DATA_DIR/jobs/[company-slug]-[date]/cover-letter-body.tex`, as plain paragraphs separated by blank lines, with LaTeX specials already escaped (`\&`, `\%`) so the text can later be inserted without any change. The greeting, the closing and the name are not part of the body; with a LaTeX base letter they come from the base letter, so the start and end rules above apply to the assembled letter.
+
+### Step 3b: Humanize and Record the Body (MANDATORY gate)
+
+1. **Run the full humanizer skill once** over the body file. It is the full humanizer, all 25 patterns, not a light pass. One pass covers the whole body; do not run it again per paragraph or after later steps.
+2. **Record it:** `jobhunt humanize record DATA_DIR/jobs/[folder]/cover-letter-body.tex` (`jobhunt` means `node "${CLAUDE_PLUGIN_ROOT}/dist/cli-main.js"` when it is not on `PATH`). Record the final wording; any later wording change needs another pass.
+3. **If the user explicitly says to skip the humanizer**, record with `jobhunt humanize record <file> --skipped-by-user "<what the user said>"` and tell the user plainly that it was skipped. Never skip on your own judgment.
+
+### Step 3c: Build the Letter and Compile
+
+Placeholders are filled in only after the body is recorded. With the body recorded, work on the base letter:
+
+1. Copy the user's base letter (a near-empty LaTeX file, registered as a source during setup with `jobhunt humanize register-source`) to `DATA_DIR/jobs/[folder]/cover-letter.tex`.
+2. Insert the body exactly as recorded, with no edits.
+3. Fill in the placeholders (name, company, role and similar). These are fill-ins, not prose: they get no humanizer pass, and the letter needs no second pass.
+4. Because the filled lines (greeting, closing, subject) are new text to the ledger, mark them as fill-ins with `jobhunt humanize register-source DATA_DIR/jobs/[folder]/cover-letter.tex`. Do this only when the body paragraphs in the file are identical to the recorded body. If you touched any body wording, go back to Step 3b instead.
+5. Compile: `"${CLAUDE_PLUGIN_ROOT}/skills/cover-letter/scripts/compile-latex.sh" DATA_DIR/jobs/[folder]/cover-letter.tex`. The script runs `jobhunt humanize check` first and exits 1 without compiling if any body text was not recorded. Do not work around a failure.
+
+**How the ledger reads LaTeX.** It works on the raw text of the file: the whole file, each blank-line paragraph, and each line (an `\item` marker is stripped). Lines under 20 characters (`\begin{document}`, `\closing{Regards,}`) are ignored. Keep each body paragraph on one line or leave it exactly as recorded; any rewording after recording makes the check fail on purpose. A user without LaTeX who has a plain base letter follows the same steps with `cover-letter.md`, and the compile step is skipped.
+
 ### Step 4: Present and Save
 
-Save to `DATA_DIR/jobs/[company-slug]-[date]/cover-letter.md`
+Save to `DATA_DIR/jobs/[company-slug]-[date]/cover-letter.tex` (`cover-letter.md` if the user has no LaTeX base letter), after Steps 3b and 3c.
 
 Present the cover letter to the user with:
 - The full text
@@ -92,7 +113,7 @@ Ask if the user wants to adjust:
 - Specific phrasing
 - Length
 
-Apply changes and re-save.
+Apply changes to the body file and re-save. Changed body wording goes back through Step 3b (full humanizer, record) and then Step 3c; changing a name, company or role placeholder does not.
 
 ---
 
