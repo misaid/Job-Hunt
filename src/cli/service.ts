@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadConfig } from '../config.js';
+import { dashboardPort } from './dashboard-url.js';
 import type { CliIo } from './io.js';
 import { renderLaunchdPlist, renderSystemdUnit, servicePaths, type ServiceSpec } from './service-units.js';
 
@@ -11,6 +12,23 @@ const UNSUPPORTED =
   'the always-on service supports Linux (systemd) and macOS (launchd); on Windows use WSL.';
 const REINSTALL_HINT = 'run `jobhunt service install` again';
 const LOG_TAIL_BYTES = 1024 * 1024;
+const DRIFT_DETAIL = `the installed unit's program path or environment differs from the current settings; ${REINSTALL_HINT}`;
+
+/**
+ * The environment variables copied from the shell that runs `jobhunt service install` into the unit.
+ * LINKEDIN_MCP_ROTATE_DASHBOARD_TOKEN is deliberately absent: forwarded, it would rotate the token on every restart.
+ */
+export const SERVICE_ENV_ALLOWLIST = [
+  'PATH',
+  'LINKEDIN_MCP_DATA_DIR',
+  'LINKEDIN_MCP_DASHBOARD_PORT',
+  'LINKEDIN_MCP_HTTP_PORT',
+  'LINKEDIN_MCP_BROWSER_WAIT_MS',
+  'LINKEDIN_MCP_ALLOWED_HOSTS',
+  'LINKEDIN_MCP_TAILSCALE_LOGINS',
+  'JOBHUNT_DIR',
+  'JOBHUNT_REQUIRE_HUMANIZER',
+] as const;
 
 export interface ServiceStatus {
   installed: boolean;
@@ -126,9 +144,11 @@ export class ServiceManager {
       return { installed: false, running: false, pathMatches: false, detail: 'not installed; run `jobhunt service install`' };
     }
     const running = await this.isRunning();
-    const pathMatches = this.entrySection(installedUnit) === this.entrySection(this.render());
+    const fresh = this.render();
+    // The field keeps its name; it is false when either the program path or the environment differs.
+    const pathMatches = this.entrySection(installedUnit) === this.entrySection(fresh) && this.envSection(installedUnit) === this.envSection(fresh);
     const parts = [running ? 'running' : 'not running'];
-    if (!pathMatches) parts.push(`the installed unit points at a different jobhunt (expected ${this.spec.entry}); ${REINSTALL_HINT}`);
+    if (!pathMatches) parts.push(DRIFT_DETAIL);
     return { installed: true, running, pathMatches, detail: parts.join('; ') };
   }
 
@@ -160,6 +180,19 @@ export class ServiceManager {
     if (start < 0) return '';
     const end = unit.indexOf('</array>', start);
     return end < 0 ? '' : unit.slice(start, end);
+  }
+
+  /** The part of a unit that carries the environment: the Environment= lines (systemd) or the EnvironmentVariables dict (launchd). */
+  private envSection(unit: string): string {
+    if (this.platform === 'linux') return unit.split('\n').filter((l) => l.startsWith('Environment=')).join('\n');
+    const start = unit.indexOf('<key>EnvironmentVariables</key>');
+    if (start < 0) return '';
+    const rest = unit.slice(start);
+    // Values are XML-escaped, so the first `</dict>` closes this dict; an empty one renders as `<dict/>`.
+    const end = rest.indexOf('</dict>');
+    const empty = rest.indexOf('<dict/>');
+    if (empty >= 0 && (end < 0 || empty < end)) return rest.slice(0, empty + '<dict/>'.length);
+    return end < 0 ? rest : rest.slice(0, end + '</dict>'.length);
   }
 
   private readUnit(): string | null {
@@ -267,16 +300,19 @@ export function buildServiceSpec(
 ): ServiceSpec {
   const root = findPackageRoot(moduleFile);
   const env: Record<string, string> = {};
-  for (const key of ['LINKEDIN_MCP_DATA_DIR', 'LINKEDIN_MCP_DASHBOARD_PORT', 'PATH']) {
+  for (const key of SERVICE_ENV_ALLOWLIST) {
     const value = io.env[key];
     if (value !== undefined && value !== '') env[key] = value;
   }
+  // Validate what the service will read, so a bad value fails here and not as a crash loop after install.
+  const config = loadConfig(io.env);
+  dashboardPort(io.env);
   return {
     nodePath,
     entry: path.join(root, 'dist', 'serve.js'),
     workingDir: root,
     env,
-    logPath: path.join(loadConfig(io.env).dataDir, 'logs', 'service.log'),
+    logPath: path.join(config.dataDir, 'logs', 'service.log'),
   };
 }
 
