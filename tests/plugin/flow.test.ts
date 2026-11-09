@@ -421,3 +421,99 @@ describe('tool names cited in the flow skills exist', () => {
     expect(skill('campaign')).toContain('jobDescription');
   });
 });
+
+describe('login recovery path', () => {
+  const cli = 'node "${CLAUDE_PLUGIN_ROOT}/dist/cli-main.js"';
+
+  it.each(['setup', 'search', 'campaign', 'submitted'])('%s gives service stop -> login -> service start in the full CLI form', (name) => {
+    const text = skill(name);
+    inOrder(text, [`${cli} service stop`, `${cli} login`, `${cli} service start`]);
+  });
+
+  it('every skill that tells the user to log in mentions that the service must be stopped', () => {
+    for (const name of FLOW) {
+      const text = skill(name);
+      if (!/\blogin\b/.test(text)) continue;
+      expect(text, name).toContain('service stop');
+      expect(text, name).toContain('service start');
+    }
+  });
+
+  it('setup says service status exits 1 when not installed and that this is not a failure', () => {
+    expect(skill('setup')).toMatch(/`jobhunt service status` exits 1 when the service is not installed/);
+    expect(skill('setup')).toMatch(/not a failure/);
+  });
+
+  it('setup logs in before installing the service on a first run', () => {
+    const step = section(skill('setup'), 'Install the service');
+    expect(step).toMatch(/MCP_RUNNING/);
+    expect(step).toMatch(/That is why login comes before the service install/);
+  });
+});
+
+describe('own tabs only: no mode works in an existing tab', () => {
+  const walk = (dir: string): string[] =>
+    fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(dir, e.name)) : [path.join(dir, e.name)]));
+  const files = walk(path.join(root, 'skills')).filter((f) => f.endsWith('.md') && !f.includes('jobsearch-telegram'));
+
+  it('apply has no "current" mode and no active-tab wording anywhere under skills/', () => {
+    expect(skill('apply')).not.toMatch(/apply current|"current"|argument-hint:.*current/);
+    for (const f of files) {
+      const text = fs.readFileSync(f, 'utf8');
+      expect(text, f).not.toMatch(/active browser tab|active tab|current browser tab|already open in the active/i);
+    }
+  });
+
+  it('apply asks for a URL and always opens its own tab', () => {
+    expect(skill('apply')).toMatch(/ask the user to paste the job URL/i);
+    expect(skill('apply')).toMatch(/never work in a tab the user already has open/i);
+  });
+
+  it('fill-page works only in the tab it is given, never creating or borrowing one', () => {
+    const fill = fs.readFileSync(path.join(root, 'skills', 'apply', 'scripts', 'fill-page.md'), 'utf8');
+    expect(fill).toMatch(/You already have a tab ID/);
+    expect(fill).toMatch(/do not create a new tab/);
+  });
+
+  it('fill-page keeps unrecorded long answers from being typed by any tool', () => {
+    const fill = fs.readFileSync(path.join(root, 'skills', 'apply', 'scripts', 'fill-page.md'), 'utf8');
+    expect(fill).toMatch(/never typed by any tool/);
+  });
+});
+
+describe('locations and queued drafts', () => {
+  it('tailor-resume, cover-letter and the data directory name the variant and base letter locations', () => {
+    expect(skill('tailor-resume')).toContain('DATA_DIR/resume/variants/');
+    expect(skill('tailor-resume')).toContain('variants.md');
+    expect(skill('cover-letter')).toContain('DATA_DIR/cover-letter/base-letter.tex');
+    const dir = fs.readFileSync(path.join(root, 'skills', 'shared', 'references', 'data-directory.md'), 'utf8');
+    expect(dir).toContain('variants/');
+    expect(dir).toContain('base-letter.tex');
+    expect(dir).not.toContain('Your resume PDF/DOCX');
+    const pre = fs.readFileSync(path.join(root, 'skills', 'shared', 'references', 'prerequisites.md'), 'utf8');
+    expect(pre).toContain('DATA_DIR/resume/variants/*');
+  });
+
+  it('submitted checks list_approvals before drafting and handles a skipped job', () => {
+    const text = skill('submitted');
+    expect(text).toContain('list_approvals');
+    expect(text).toMatch(/pending/);
+    expect(text).toMatch(/`skipped`/);
+    expect(text).toMatch(/ask whether to reopen it/);
+    inOrder(text, ['list_approvals', 'prepare_message']);
+  });
+
+  it('campaign says people are held back by the default of five per job and can be sent later', () => {
+    const text = skill('campaign');
+    expect(text).toMatch(/held back by the default of five per job/);
+    expect(text).toMatch(/can ask for more/);
+    expect(text).toMatch(/later pass can send the rest/);
+  });
+
+  it('README lists Campaign before Apply', () => {
+    const readme = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
+    const flow = readme.slice(readme.indexOf('## The jobhunt flow'));
+    expect(flow.indexOf('**Campaign**')).toBeGreaterThan(-1);
+    expect(flow.indexOf('**Campaign**')).toBeLessThan(flow.indexOf('**Apply**'));
+  });
+});

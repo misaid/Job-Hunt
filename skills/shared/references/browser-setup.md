@@ -5,7 +5,7 @@ Standard sequence for skills that use Claude in Chrome MCP tools to fetch web pa
 ## Tab Setup
 
 ```
-1. tabs_context_mcp → get browser state
+1. tabs_context_mcp → get browser state (only to see what is open; never use, read or navigate a tab you did not open)
 2. tabs_create_mcp → create a new tab
 3. navigate → target URL
 4. get_page_text → extract page content

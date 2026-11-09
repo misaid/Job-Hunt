@@ -57,8 +57,8 @@ Say it in plain words: "search for backend developer jobs in Edmonton and Calgar
 
 1. **Search.** One request can name several titles and locations. Available sources run (the Indeed connector, the Indeed "Jobs for you" feed and hiring.cafe through Claude in Chrome, LinkedIn through the service) and every skipped source is listed with its reason. Each job is saved, fit-scored with `score_job_fit` and ranked, with its source and score on every row.
 2. **Pick per job:** apply now, campaign first (look for a referral before applying), or skip.
-3. **Apply** (`/jobhunt:apply`): the closest resume variant is tailored, a cover letter is written if the form wants one, and the form is filled in your own Chrome up to the review page. The agent never clicks Submit and never ticks a privacy or consent box. You do both. Several jobs run in parallel; a blocked job is parked and revisited.
-4. **Campaign** (`/jobhunt:campaign`): the job moves to the Campaign started stage, connection requests go out without a note within the caps (10 a day, 40 a week), and messages are drafted but sent only when you approve them.
+3. **Campaign** (`/jobhunt:campaign`, if you chose campaign first): the job moves to the Campaign started stage, connection requests go out without a note within the caps (10 a day, 40 a week), and messages are drafted but sent only when you approve them.
+4. **Apply** (`/jobhunt:apply`): the closest resume variant is tailored, a cover letter is written if the form wants one, and the form is filled in a tab the agent opens in your Chrome, up to the review page. The agent never clicks Submit and never ticks a privacy or consent box. You do both. Several jobs run in parallel; a blocked job is parked and revisited.
 5. **Say "submitted".** `/jobhunt:submitted` records the job as applied (saying it twice duplicates nothing), starts the campaign if there was none, and leaves messages as drafts.
 
 Prose written for you (resume edits, the cover letter body, open-ended answers, outreach messages) goes through the full humanizer once before use; facts and template fill-ins do not.

@@ -33,7 +33,7 @@ Resolve the data directory using `skills/shared/references/data-directory.md`.
 ### Step 0: Check Prerequisites
 
 1. Resolve the data directory. If it is missing, run the setup skill inline first.
-2. Call `auth_status`. If `valid` is not `true`, tell the user to run `jobhunt login` (the setup skill's login step) and stop: a campaign needs the LinkedIn session.
+2. Call `auth_status`. If `valid` is not `true`, the service holds the browser, so `login` refuses while it runs. Tell the user to sign in again with this sequence: `node "${CLAUDE_PLUGIN_ROOT}/dist/cli-main.js" service stop`, then `node "${CLAUDE_PLUGIN_ROOT}/dist/cli-main.js" login` (a visible browser window opens on the user's screen, so it needs a display; the user signs in to LinkedIn and the command exits by itself, printing "Session stored."), then `node "${CLAUDE_PLUGIN_ROOT}/dist/cli-main.js" service start`. Then stop: a campaign needs the LinkedIn session. If the login fails, still start the service again.
 3. Call `get_my_profile`. If `profile` is null, run the setup skill's profile step (`save_my_profile`) first: drafts and fit scores need it.
 
 ### Step 1: Identify the Job
@@ -62,12 +62,12 @@ Call `search_people` with `campaignId`. It returns `people`, each with a `person
 ### Step 5: Connection Requests, WITHOUT a Note
 
 1. Call `get_settings` to read the caps (`invitesPerDay` 10 and `invitesPerWeek` 40 by default). The prepare call refuses when a cap is hit, and that refusal is the real limit.
-2. Pick the best-ranked people who are not first-degree connections and have no request pending. By default take the top five for this job so one job does not use the whole day's cap; take more only if the user asks.
+2. Pick the best-ranked people who are not first-degree connections and have no request pending. By default take the top five for this job so one job does not use the whole day's cap. Tell the user the others are held back by the default of five per job and that they can ask for more; a later pass can send the rest.
 3. Call `prepare_connection_requests` with `requests` of `{ personId, campaignId }` and no `note`. It returns `prepared` (each with an `approvalId`) and `failed` (each with a `code`).
 4. For each prepared request call `send_connection_request` with its `approvalId`, one at a time.
 5. When a call fails with `RATE_LIMITED`, stop sending. Report the cap that was hit and the `nextSlotAt` the error gives. `QUIET_HOURS` is the same: stop and say when sending resumes. Do not raise a cap with `update_settings` unless the user explicitly asks.
 
-Report: how many were sent, how many were left for later because of the caps, and who was skipped and why.
+Report: how many were sent, how many were held back by the default of five per job (and how many more a cap stopped, if a `RATE_LIMITED` stop happened), and who was skipped and why. Say the user can ask for more and that a later pass can send the rest.
 
 ### Step 6: Messages (drafts only)
 
@@ -86,7 +86,7 @@ A message is only for someone already connected: a first-degree connection from 
 
 Tell the user:
 - The job is now in the Campaign started stage, not applied.
-- Connection requests sent, deferred by caps, and first-degree connections found.
+- Connection requests sent, held back by the default of five per job or by a cap, and first-degree connections found.
 - Drafts waiting for approval, with the variant code of each.
 - Next: when they are ready to apply, `/jobhunt:apply [url]`; after they submit, say "submitted" and the job moves to Applied without a second round of requests.
 
