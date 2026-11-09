@@ -146,7 +146,7 @@ describe('ServiceManager on linux', () => {
     const io = fakeIo({ home, env: { USER: 'ada' } });
     await linux(io, makeSpec({ env: { PATH: '/usr/bin', JOBHUNT_DIR: '/a' } })).install();
     expect(await linux(io, makeSpec({ env: { PATH: '/usr/bin', JOBHUNT_DIR: '/a' } })).status()).toMatchObject({ pathMatches: true });
-    for (const env of [{ PATH: '/usr/bin', JOBHUNT_DIR: '/b' }, { PATH: '/usr/bin' }, { PATH: '/usr/bin', JOBHUNT_DIR: '/a', LINKEDIN_MCP_HTTP_PORT: '1' }]) {
+    for (const env of [{ PATH: '/usr/bin', JOBHUNT_DIR: '/b' }, { PATH: '/usr/bin', JOBHUNT_DIR: '/a', LINKEDIN_MCP_HTTP_PORT: '1' }]) {
       const status = await linux(io, makeSpec({ env })).status();
       expect(status.pathMatches).toBe(false);
       expect(status.detail).toContain("the installed unit's program path or environment differs from the current settings");
@@ -264,7 +264,7 @@ describe('ServiceManager on macOS: environment drift', () => {
     const base = { PATH: '/usr/bin', JOBHUNT_DIR: '/a' };
     await mac(io, makeSpec({ env: base })).install();
     expect(await mac(io, makeSpec({ env: base })).status()).toMatchObject({ pathMatches: true });
-    for (const env of [{ PATH: '/usr/bin', JOBHUNT_DIR: '/b' }, { PATH: '/usr/bin' }, { ...base, LINKEDIN_MCP_HTTP_PORT: '1' }]) {
+    for (const env of [{ PATH: '/usr/bin', JOBHUNT_DIR: '/b' }, { ...base, LINKEDIN_MCP_HTTP_PORT: '1' }]) {
       const status = await mac(io, makeSpec({ env })).status();
       expect(status.pathMatches).toBe(false);
       expect(status.detail).toContain("the installed unit's program path or environment differs from the current settings");
@@ -415,7 +415,7 @@ describe('jobhunt service command', () => {
     const io = fakeIo({ home });
     expect(await runCli(['service'], io)).toBe(2);
     expect(await runCli(['service', 'bogus'], io)).toBe(2);
-    expect(io.errLines.join('\n')).toContain('install|start|stop|restart|status|uninstall|logs');
+    expect(io.errLines.join('\n')).toContain('install [--reset-env]|start|stop|restart|status|uninstall|logs');
   });
 
   it('install runs through the manager', async () => {
