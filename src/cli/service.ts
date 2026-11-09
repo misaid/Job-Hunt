@@ -79,9 +79,26 @@ export class ServiceManager {
     // Settings the unit already carries (for example a Tailscale host) survive a reinstall from a shell that does not
     // set them; a value set in this shell wins. `--reset-env` forgets them on purpose.
     const kept = opts.resetEnv || previous === null ? {} : this.keptEnv(previous);
-    const next = this.render({ ...this.spec, env: { ...kept, ...this.spec.env } });
+    const env = { ...kept, ...this.spec.env };
+    // The spec was validated against this shell only. Check the merged result too, so a kept value that has
+    // since become invalid fails here and not as a crash loop after install.
+    let dataDir: string;
+    try {
+      dataDir = loadConfig({ ...this.io.env, ...env }).dataDir;
+      resolveDashboardPort({ ...this.io.env, ...env });
+    } catch (err) {
+      if (Object.keys(kept).length === 0) throw err;
+      const reason = err instanceof Error ? err.message : String(err);
+      throw new Error(
+        `A setting kept from the existing unit is no longer valid (${reason}). Fix the unit, or run \`jobhunt service install --reset-env\` to forget the kept settings.`,
+      );
+    }
+    // A kept data folder moves the log with it, so the log the unit writes is the one `service logs` reads.
+    const logPath = 'LINKEDIN_MCP_DATA_DIR' in kept ? path.join(dataDir, 'logs', 'service.log') : this.spec.logPath;
+    const spec: ServiceSpec = { ...this.spec, env, logPath };
+    const next = this.render(spec);
     fs.mkdirSync(path.dirname(this.unitPath), { recursive: true });
-    fs.mkdirSync(path.dirname(this.spec.logPath), { recursive: true });
+    fs.mkdirSync(path.dirname(spec.logPath), { recursive: true });
     fs.writeFileSync(this.unitPath, next);
 
     if (this.platform === 'linux') {
@@ -174,7 +191,7 @@ export class ServiceManager {
   async logs(lines: number): Promise<string> {
     let text: string;
     try {
-      text = readTail(this.spec.logPath, LOG_TAIL_BYTES);
+      text = readTail(this.effectiveLogPath(), LOG_TAIL_BYTES);
     } catch {
       return '';
     }
@@ -185,6 +202,13 @@ export class ServiceManager {
 
   get unitFile(): string {
     return this.unitPath;
+  }
+
+  /** The log the installed service writes: it follows the unit's own data folder when this shell does not set one. */
+  private effectiveLogPath(): string {
+    const unit = this.readUnit();
+    const dataDir = unit === null || 'LINKEDIN_MCP_DATA_DIR' in this.spec.env ? undefined : this.installedEnv(unit).LINKEDIN_MCP_DATA_DIR;
+    return dataDir === undefined ? this.spec.logPath : path.join(dataDir, 'logs', 'service.log');
   }
 
   private render(spec: ServiceSpec): string {

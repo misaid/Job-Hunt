@@ -89,7 +89,7 @@ Commands are written `jobhunt <command>`. If `jobhunt` is not on your `PATH`, us
 
 - [ ] **D2. `BROWSER_BUSY` after the wait.**
   Steps: export `LINKEDIN_MCP_BROWSER_WAIT_MS=5000` and run `jobhunt service install` again (the install copies it into the unit and restarts the service), start a long browser action in one session, and ask for another in a second.
-  Expected: the second fails after about 5 seconds with `BROWSER_BUSY` and a message naming what it was queued behind; nothing was started. Remove the override afterwards.
+  Expected: the second fails after about 5 seconds with `BROWSER_BUSY` and a message naming what it was queued behind; nothing was started. Afterwards put the wait back: export the original value (`180000`) and run `jobhunt service install` again. Unsetting the variable is not enough, because a reinstall keeps the value the unit already has; `jobhunt service install --reset-env` also works but forgets every kept setting.
 
 ## E. Humanizer
 

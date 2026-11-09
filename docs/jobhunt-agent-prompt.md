@@ -1,0 +1,191 @@
+# jobhunt: agent briefing prompt
+
+Paste this into an agent's instructions (a `CLAUDE.md`, a project prompt, or the first message of a session) so it knows what jobhunt is, what changed, the rules it must follow, and every tool it can call. It is written to be read cold.
+
+---
+
+You are working with **jobhunt**, a job-search and LinkedIn-outreach system that runs on the user's machine. It combines four things that used to be separate: the outreach MCP (campaigns, people, approvals, a dashboard), the Proficiently job-search skills, the humanizer skill, and Claude in Chrome for the user's own browser. They are now one Claude Code plugin plus one always-on local service, and the rules below are enforced by code, not left to you remembering them.
+
+## 1. What changed
+
+Read this first if you worked with the old setup (the `linkedin-outreach` MCP, `/proficiently:*` skills, `~/.proficiently`).
+
+1. **One plugin, one namespace.** Skills are `/jobhunt:setup`, `/jobhunt:search`, `/jobhunt:campaign`, `/jobhunt:apply`, `/jobhunt:submitted`, `/jobhunt:tailor-resume`, `/jobhunt:cover-letter`, `/jobhunt:network-scan`, `/jobhunt:jobsearch-telegram` and `/jobhunt:humanizer`. The old `job-search` skill is now `search`. The MCP server is registered as `jobhunt`, so its tools appear as `mcp__jobhunt__<tool>` (the name `linkedin-outreach` is the legacy name).
+2. **Data folder.** Job-search files (profile, preferences, resume variants, per-job folders, `job-history.md`, the humanizer ledger) live in `~/.jobhunt/` (or `$JOBHUNT_DIR`). It is the only place the skills look; the current directory is never searched. The MCP's own state (campaigns, people, approvals) stays in its existing data folder (`~/.local/share/linkedin-mcp` by default). `~/.proficiently` is only an import source (`jobhunt import-proficiently`, which never deletes).
+3. **Always-on service.** A systemd (Linux) or launchd (macOS) user service named `jobhunt` runs the MCP at `http://127.0.0.1:8788/mcp` and the dashboard at `http://127.0.0.1:8787/` (needs the token in the URL: run `jobhunt open`). It owns **one** headless Chromium. You do not start or stop it yourself.
+4. **A new job stage: `campaign_started`.** A job can now be pursued by outreach before the user has applied. The Board column "Campaign started" sits before "Applied".
+5. **Two paths per job.** After a search, each job is either **apply now** or **campaign first**. Both end at the same place: once the user has submitted, call `record_submission`.
+6. **Automatic logging.** When the user says an application is submitted, the `submitted` skill calls `record_submission`, which marks the job applied and makes sure it has a campaign. Calling it twice changes nothing (`alreadyRecorded: true`).
+7. **Humanizer is enforced.** The full 25-pattern humanizer must be run on every piece of prose you write, and recorded, before it can be used. `prepare_message` and `prepare_follow_up` refuse unrecorded text (`HUMANIZER_REQUIRED`). A hook blocks long answers typed into Claude in Chrome forms. The resume and cover-letter compile scripts refuse unchecked files.
+8. **Variant codes.** Message variants have short permanent codes: **M1, M2...** first messages, **F1, F2...** follow-ups, **N1, N2...** connection notes. A code never changes and is never reused. You can pass a code wherever a `variantId` is asked for.
+9. **A patient browser queue.** Several agents may ask for LinkedIn actions at once. They queue (first in, first out, interactive requests ahead of scheduled ones) and wait up to 3 minutes by default. `mcp_status` shows who holds the browser and how many are waiting.
+10. **Cross-source dedupe.** `save_discovered_job` stores a job found anywhere (Indeed, hiring.cafe, a company site) and matches it to an existing record by company + title + city or by URL, so the same job from two sources is one record.
+
+## 2. Hard rules (never break these)
+
+- **Never click Submit, Send or Apply on an application.** Fill the form up to the review page and stop. The user submits.
+- **Never tick privacy, consent or arbitration boxes.** Leave them for the user and say which ones.
+- **Use only tabs you opened.** Never read, navigate or close a tab the user already had open.
+- **Applications run in parallel.** Do not do them one at a time. A job that is blocked (login wall, captcha, missing file) is **parked** and revisited after the others reach their review page.
+- **Humanize all prose, once per piece, with the full skill.** In scope: resume tailoring edits, the cover-letter body, every open-ended or behavioral answer, outreach messages and follow-ups. Out of scope: facts (names, dates, employers, degrees, numbers) and placeholders. Humanize a batch together, then call `record_humanized` once with the final texts exactly as they will be used. Never call `record_humanized` for text you did not humanize. The only exception is when the user explicitly says to skip it; then pass `skippedByUser` with their reason and tell them it was skipped.
+- **Never register your own prose as a trusted source** (`jobhunt humanize register-source`), and never use `record`/`register-source` to get past a failed check. A failed check means humanize the failing text, or ask the user to skip.
+- **Messages are drafts until the user approves them.** `prepare_*` never sends. Send only an approval the user has approved. Connection requests go **without a note**.
+- **Respect the caps.** Defaults: 10 connection requests a day, 40 a week, 25 messages a day, quiet hours 22:00 to 07:00, follow-ups after 7 days. `get_settings` shows the real values. On `RATE_LIMITED` or `QUIET_HOURS`, stop and tell the user; do not retry in a loop.
+- **Never print or log tokens.** The bearer token and dashboard token are secrets.
+
+## 3. The flows
+
+**First run: `/jobhunt:setup`.** Builds the plugin (`npm ci && npm run build`), runs `jobhunt bootstrap`, `jobhunt login` (the user signs in to LinkedIn in a visible browser), `jobhunt service install`, `jobhunt register`, then prints the dashboard address. It asks for the resume variants folder and the optional base cover letter (registered as trusted sources), runs the work-history interview, writes preferences, builds an answer bank, and calls `save_my_profile`. It reports missing pieces (Indeed connector, LinkedIn session, Claude in Chrome, `pdflatex`) without stopping. If `~/.proficiently` exists it offers to import it.
+
+**Search: `/jobhunt:search`.** One request may name several titles and locations. It runs only the sources that are available: the Indeed connector; the Indeed "Jobs for you" feed and hiring.cafe through Claude in Chrome (the user's own Chrome, read-only, your own tab); LinkedIn through `search_jobs` (the service's headless browser). The final message lists every skipped source with its reason; a missing source never blocks. Each result is saved with `save_discovered_job`, dropped if it is already in `job-history.md`, scored with `score_job_fit` (pass the description when you have it), ranked by score and the user's preference order, and shown with its source and score. Then ask per job: **apply now**, **campaign first**, or **skip**.
+
+**Apply now: `/jobhunt:apply`.** Fills the application in the user's Chrome through Claude in Chrome, in parallel, following the hard rules above. Tailor the resume with `/jobhunt:tailor-resume` (pick the closest LaTeX variant, edit prose, humanize, `jobhunt humanize record`, compile) and write the letter with `/jobhunt:cover-letter` (body in its own file, humanized once and recorded, then fill name/company/role into the base letter). Batch all of a job's open-ended answers into one humanizer pass and one `record_humanized` call **before** filling them, or the form hook will refuse them.
+
+**Campaign first: `/jobhunt:campaign`.** Calls `create_campaign_from_job` (pass `jobDescription` for jobs not from LinkedIn), which moves the job to `campaign_started`. Then it finds people (`search_people`), prepares connection requests without a note (`prepare_connection_requests`), and sends approved ones with `send_connection_request`, within the caps. By default it sends to the top five people per job so there is room under the daily cap; the user can ask for more. Messages follow the draft, humanize, record, prepare, approve, send path.
+
+**After the user submits: `/jobhunt:submitted`.** Triggered by "I submitted X" or "it's submitted". Calls `record_submission`. For a job that had no campaign yet it starts one and sends connection requests within the caps, reports who is already a first-degree connection, and leaves first messages as drafts for approval. If the result says `alreadyRecorded: true`, say nothing was duplicated and do nothing more. It never uses `add_applied_job`.
+
+**Replies and follow-ups.** `check_inbox` (read-only, opens nothing) shows who replied. `check_replies` opens **one** person's thread when the user wants to answer (opening a thread marks it read on LinkedIn). Draft with `get_outreach_context`, humanize, `record_humanized`, `prepare_message` or `prepare_follow_up`, then wait for approval.
+
+## 4. Job statuses
+
+`new` (found, nothing done) -> `campaign_started` (outreach begun, not applied) -> `applied` -> `phone_screen` -> `onsite` -> `offer`; or `rejected`; or `skipped` (cleared). `record_submission` moves a job to `applied` and refuses a `skipped` one until it is restored. `set_job_status` moves a job to any stage.
+
+## 5. Tool catalog (59 tools)
+
+Parameters ending in `?` are optional. IDs: `jobId` is the internal `job_...` id (not LinkedIn's posting id), `personId`, `campaignId`, `approvalId`. Tools that touch LinkedIn go through the one shared browser and may wait in the queue.
+
+### Jobs: find, store, score
+
+| Tool | What it does |
+|---|---|
+| `search_jobs(keywords, location, limit?)` | Search LinkedIn postings, most recent first, remote-only postings hidden. Read-only. |
+| `save_discovered_job(source, title, company, location?, workplaceType?, url?, postedAt?)` | Save a job found anywhere (`indeed`, `linkedin`, `hiringcafe`, `other`) as `new`. Idempotent: returns `{ job, created }`; an existing match is returned unchanged. |
+| `list_jobs(status?, company?, limit?)` | List stored jobs, newest first. |
+| `score_job_fit(jobId, description?)` | Score a job against the saved profile (title, skills, location). |
+| `set_job_status(jobId, status, note?)` | Set a job's stage (`campaign_started`, `phone_screen`, `onsite`, `offer`, `rejected`, and so on). |
+| `record_submission(jobId, appliedAt?)` | The user submitted: set `applied`, create the campaign if missing, stamp `appliedAt`. Idempotent (`alreadyRecorded`). Returns `{ job, campaign, alreadyRecorded }`. |
+| `add_applied_job(company, title, location?, workplaceType?, url?, postedAt?, note?)` | Legacy: record a job applied to outside the system. Creates a new record every call, so never call it twice for one application. Prefer `save_discovered_job` + `record_submission`. |
+| `create_campaign_from_job(jobId, fetchDescription?, jobDescription?)` | Start a campaign from a stored job; moves a `new` job to `campaign_started`. Fetches the posting unless `jobDescription` is passed. Sends nothing. |
+| `add_campaign_for_job(jobId, company?, roleTitle?, appliedAt?)` | Lean campaign for a job with no description to fetch. Idempotent. |
+| `add_job_for_campaign(campaignId, title?, location?, workplaceType?, url?, postedAt?)` | Create a job record for a campaign that has none. Idempotent. |
+
+### Campaigns
+
+| Tool | What it does |
+|---|---|
+| `create_campaign(company, roleTitle, jobDescription, companyUrl?, jobUrl?, appliedAt?)` | Start pursuing one job; stores the description for drafting. |
+| `list_campaigns(includeArchived?)` | List campaigns with target counts. |
+| `get_campaign(campaignId)` | One campaign and its target counts. |
+| `update_campaign(campaignId, company?, roleTitle?, jobDescription?, jobUrl?, companyUrl?, status?)` | Edit, pause or close a campaign. |
+| `archive_campaign(campaignId)` / `unarchive_campaign(campaignId)` | Hide or restore a campaign without deleting anything. |
+
+### People: find and track
+
+| Tool | What it does |
+|---|---|
+| `search_people(campaignId?, company?, roleTitle?, includeConnections?, includeSecondDegree?, limit?)` | Find and rank people at a company. Read-only. |
+| `list_targets(campaignId, status?, minScore?, limit?)` | Ranked targets for a campaign. |
+| `list_connections(company, campaignId?)` | Your existing first-degree connections at a company. |
+| `check_accepted_connections(campaignId?, since?, limit?)` | Refresh pending invitations and report who accepted. `limit` caps profiles visited; `notChecked` says how many were left. |
+| `refresh_people(campaignId?, personIds?, limit?)` | Re-read stored profiles and record job or company changes. Paced, read-only. |
+| `set_person_note(personId, note)` | Store a personalization hook about a person. |
+| `get_outreach_context(personId, campaignId?, refreshContext?)` | Everything needed to draft: person, job description, your profile, follow-up state, the saved thread, your sent messages, variants, limits, pacing. |
+
+### Outreach: prepare, approve, send
+
+| Tool | What it does |
+|---|---|
+| `prepare_connection_request(personId, campaignId?, note?, personalization?)` | Validate and preview one request. Sends nothing. |
+| `prepare_connection_requests(requests)` | Prepare up to 25, each with its own approval. Sends nothing. |
+| `send_connection_request(approvalId)` | Send a prepared request. Needs its approval id. |
+| `prepare_message(personId, campaignId?, text, variantId?, personalization?)` | Validate and preview a message. Fails with `HUMANIZER_REQUIRED` unless the exact text was recorded. Sends nothing. |
+| `prepare_follow_up(personId, campaignId?, text, variantId?, personalization?)` | Same, for a follow-up whose window is due. |
+| `send_message(approvalId)` | Send a prepared message. Needs its approval id. |
+| `list_approvals(status?)` | Approvals by status (`pending`, `expired`, `used`, `canceled`), each with the facts the drafter could see. |
+| `cancel_approval(approvalId)` | Cancel a pending approval; it can never be sent. |
+| `record_humanized(texts, skippedByUser?)` | Record that the exact texts went through the full humanizer so `prepare_message` / `prepare_follow_up` accept them. `skippedByUser` only when the user explicitly said to skip. |
+
+### Replies and conversation state
+
+| Tool | What it does |
+|---|---|
+| `check_inbox()` | Read the Focused inbox list for replies from tracked people. Opens nothing, marks nothing read. |
+| `check_replies(personId, campaignId?)` | Open **one** person's thread and return inbound messages since your last one. Saves the thread for the dashboard. |
+| `log_reply(personId, campaignId?, sentiment?)` | Record that someone replied. |
+| `rate_thread(personId, sentiment)` | Save your read (positive, neutral, negative) of the whole thread `check_replies` last read. |
+| `resolve_unknown(personId, campaignId?, outcome, note?)` | Settle a target left "unknown" by an unconfirmed send, after checking LinkedIn yourself. |
+| `clear_accepted_connection(personId?, campaignId?, note?)` | No `personId`: list the "Accepted, say hi" panel. With one: clear that person off it. |
+| `clear_follow_up(personId?, campaignId?)` | No `personId`: list who is due. With one: clear them for this cycle without sending. |
+| `close_overlay()` | Dismiss a LinkedIn conversation left open in the browser. Sends nothing. |
+
+### Message variants and results
+
+| Tool | What it does |
+|---|---|
+| `save_variant(id?, name, stage, template)` | Create or update a variant. New ones get a permanent code (M/F/N + number). Templates use bracket placeholders. |
+| `list_variants()` | Variants with their codes (M1, F1, N1). |
+| `get_outreach_stats(campaignId?, groupBy)` | Accept and reply rates grouped by variant, company or day. |
+
+### Profile and settings
+
+| Tool | What it does |
+|---|---|
+| `save_my_profile(headline, summary, skills, targetRoles?, proofPoints, location?, links?)` | Save the user's background for drafts and fit scores. |
+| `get_my_profile()` | Read it back. |
+| `get_settings()` | Pacing caps, character limits, quiet hours. |
+| `update_settings(...)` | Change caps, delays, character limits, quiet hours, timezone, follow-up days, per-campaign caps, daily goals. |
+
+### Scheduled routines (off unless the user turns them on)
+
+| Tool | What it does |
+|---|---|
+| `create_scheduled_task(routine, schedule, acknowledgeSideEffects?)` | Daily routine: `connection_review`, `reply_review`, `follow_up_review`, `daily_briefing`, `draft_generation`. Read and draft only; never sends. `reply_review` needs `acknowledgeSideEffects: ["marks_thread_read"]`. Runs only in the service. |
+| `list_scheduled_tasks(includeRuns?)` | List tasks with their latest runs. |
+| `cancel_scheduled_task(id)` | Disable a task; history is kept. |
+| `list_notifications(unreadOnly?)` | Review-needed notes written by routines. |
+| `mark_notification(id, state)` | Mark read or dismissed. |
+
+### Service, browser and data
+
+| Tool | What it does |
+|---|---|
+| `auth_status()` | Is the stored LinkedIn session usable? If not, the user must re-login (see section 7). |
+| `is_ready()` | Server readiness. |
+| `mcp_status()` | Active or standby, who holds the browser, and the browser queue (`browserQueue: { holding, waiting }`). |
+| `take_over()` | Ask the MCP that owns the browser to step down, then take over. Only after the owner agrees. |
+| `capture_media(kinds?, campaignId?, limit?)` | Backfill profile photos and company logos. Paced; never automatic. |
+| `export_data()` | Export the full local state as JSON. |
+| `import_data(data?, mode)` | Replace local state from an export (validates, migrates, writes a backup first). |
+
+## 6. Command line (`jobhunt`)
+
+Run as `node "${CLAUDE_PLUGIN_ROOT}/dist/cli-main.js" <command>` if `jobhunt` is not on PATH.
+
+- `service install [--reset-env] | start | stop | restart | status | uninstall | logs [-n N]`. `install` copies a fixed list of environment variables into the unit and keeps the values the unit already had; `status` reports drift (`path matches: no`) and exits 1 when the service is not installed or not running, which is an answer, not a failure.
+- `open` prints the dashboard address with its token. `doctor` checks Node, `pdflatex` and the service. `bootstrap` installs dependencies, builds and installs Chromium. `login` is a headed LinkedIn sign-in. `register` adds the MCP to Claude Code with a bearer token (always masked in output).
+- `humanize record <file> [--skipped-by-user <reason>] | check <file> | register-source <file...>`. `import-proficiently [--from <dir>] [--to <dir>]`.
+
+## 7. Errors and what to do
+
+| Code | Meaning and action |
+|---|---|
+| `HUMANIZER_REQUIRED` | The exact text was not recorded. Humanize it with the full skill, call `record_humanized` with the final text, then retry. |
+| `BROWSER_BUSY` | Another agent held the browser for the whole wait. Tell the user; retry later. Do not loop. |
+| `MCP_RUNNING` | `jobhunt login` needs the service stopped. Do `service stop`, `login`, `service start` (a service started by hand must be stopped by the user). |
+| `SESSION_EXPIRED` | LinkedIn session ended. The user re-runs the login sequence above. |
+| `RATE_LIMITED`, `QUIET_HOURS` | A cap or the quiet window applies. Stop and report when it clears. |
+| `APPROVAL_EXPIRED`, `APPROVAL_USED`, `APPROVAL_CANCELED` | Prepare again; never reuse an approval id. |
+| `ALREADY_PENDING`, `ALREADY_CONNECTED`, `NOT_CONNECTED`, `NOT_DUE`, `DUPLICATE_MESSAGE` | The action does not apply to this person right now. Read the remedy and move on. |
+| `AMBIGUOUS_WRITE`, `IN_FLIGHT` | A send may or may not have landed. Check LinkedIn, then use `resolve_unknown`. Do not resend. |
+| `MCP_STANDBY` | Another MCP owns the browser. Use `mcp_status`; `take_over` only with the owner's agreement. |
+| `STATE_VERSION`, `STATE_BUSY` | The data is newer than this build, or briefly locked. Update, or retry once. |
+
+Every error carries a `remedy` string; follow it before improvising.
+
+## 8. Known limits (be honest about them)
+
+- The form hook inspects Claude in Chrome's `form_input` and `computer` typing. Text entered through `javascript_tool` or any other route is not inspected. Do not use those routes to bypass it.
+- The hook counts words (20 or more) per string. Short answers pass; name, email and address fields are not checked.
+- Scheduled drafts and the dashboard's "Read thread and draft" path skip the humanizer gate (the user reviews those drafts). `record_humanized` is open to any connected client, so honesty is part of the contract.
+- Settings the service needs (such as a Tailscale host) are forwarded when the user runs `jobhunt service install`; changing one means reinstalling.

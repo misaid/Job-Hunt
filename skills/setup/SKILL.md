@@ -195,7 +195,7 @@ The background service owns the one LinkedIn browser and serves the dashboard. R
    - A server the user started by hand answers (`npm run serve`) and no unit is installed: ask the user to stop it (Ctrl-C in its terminal), run `jobhunt login`, then start it again themselves.
 4. Decide about the service yourself, from `jobhunt service status` and the dashboard address, not from `reusedExisting` alone (what `jobhunt register` reports). Run `jobhunt service status`, then look at the dashboard address (`jobhunt open` prints it once the service has run). Note that `jobhunt service status` exits 1 when the service is not installed (and when it is installed but not running); that is an answer, not a failure of the command. Read the printed lines (`installed:`, `running:`, `path matches:`), not the exit code:
    - `installed: yes` and `running: yes` and `path matches: yes`: the service is fine. Do not install a second one.
-   - `installed: yes` but `path matches: no` (a path mismatch): the unit points at an older copy of the plugin. Rerun the build and `jobhunt service install`.
+   - `installed: yes` but `path matches: no` (a path mismatch): the unit points at an older copy of the plugin, or this shell sets one of the forwarded settings to a value the unit does not have. Rerun the build and `jobhunt service install`; a reinstall keeps the settings the unit already carries, so do not add `--reset-env` unless the user asks to forget them.
    - `installed: yes` but `running: no`: `jobhunt service start`, then check the status again.
    - `installed: no`, and nothing answers on the dashboard port 8787 or the MCP port 8788: run `jobhunt service install`. It registers a systemd user service (Linux) or a launchd agent (macOS), starts it, and may print a note about `loginctl enable-linger`; pass that note on to the user.
    - `installed: no`, but something already answers on those ports (a service started by hand, or one the user set up earlier): do not install a second one, because only one browser profile can be driven at a time. Tell the user and carry on with that one.
@@ -203,7 +203,7 @@ The background service owns the one LinkedIn browser and serves the dashboard. R
 5. `jobhunt register` - adds the MCP endpoint to Claude Code with a client token. Its output may say Claude Code already has an entry or that a server already answers; that is information, and it is not the decision in point 4 (the register result's `reusedExisting` says only that something answers or an entry exists, not that the service is installed and running). If the `claude` command is not on `PATH`, `register` prints the exact command for the user to run.
 6. `jobhunt open` - prints the dashboard address (with its access token) and opens it. Show the address to the user and say it can be bookmarked.
 
-After a plugin update, `${CLAUDE_PLUGIN_ROOT}` points at a new directory and the installed service can drift. Run `jobhunt service status` (remember its exit 1 only means not installed or not running); if it reports a path mismatch (`path matches: no`), rerun the build and `jobhunt service install`. Tell the user this once.
+After a plugin update, `${CLAUDE_PLUGIN_ROOT}` points at a new directory and the installed service can drift. Run `jobhunt service status` (remember its exit 1 only means not installed or not running); if it reports a path mismatch (`path matches: no`), rerun the build and `jobhunt service install` (it keeps the settings the unit already has). Tell the user this once.
 
 ### Step 8: Save the Profile and Check the Session
 
