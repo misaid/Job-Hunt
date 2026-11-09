@@ -88,7 +88,8 @@ export async function activate(deps: MutableDeps, opts: ActivateOptions = {}): P
   let mutexBusy = false;
   let sends = 0;
   const syncBusy = (): void => runtime.setBusy(mutexBusy || sends > 0);
-  const mutex = new BrowserMutex({ onBusyChange: (busy) => { mutexBusy = busy; syncBusy(); } });
+  const mutex = new BrowserMutex({ waitMs: deps.config.browserWaitMs, onBusyChange: (busy) => { mutexBusy = busy; syncBusy(); } });
+  runtime.setBrowserQueue(() => mutex.snapshot());
   const setBusy = (busy: boolean): void => { sends = Math.max(0, sends + (busy ? 1 : -1)); syncBusy(); };
   const raw = new PlaywrightBrowser(session, deps.config.artifactsDir, deps.now, deps.media);
   deps.browser = withBrowserMutex(raw, mutex);
@@ -125,6 +126,7 @@ async function startEmbeddedDashboard(deps: MutableDeps, mutex: BrowserMutex, se
       now: deps.now,
       port: opts.dashboardPort,
       extraHosts: opts.dashboardExtraHosts,
+      browserQueue: () => mutex.snapshot(),
       actions: opts.createActions?.(deps, { mutex, setBusy }),
       runtime: opts.shutdown ? { shutdown: opts.shutdown, isShuttingDown: () => runtime.isShuttingDown() } : undefined,
     });

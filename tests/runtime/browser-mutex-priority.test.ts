@@ -37,7 +37,7 @@ describe('BrowserMutex priority', () => {
     const m = new BrowserMutex({ routineWaitMs: 30, waitMs: 1000 });
     const holder = m.run('holder', () => sleep(150));
     const routine = m.run('routine', async () => 'never', { priority: 'routine' });
-    await expect(routine).rejects.toMatchObject({ code: 'BROWSER_BUSY', message: expect.stringContaining('browser busy: holder is running') });
+    await expect(routine).rejects.toMatchObject({ code: 'BROWSER_BUSY', message: expect.stringContaining('browser busy: queued behind "holder" (position 1)') });
     await holder;
   });
 

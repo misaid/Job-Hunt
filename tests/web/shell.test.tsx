@@ -6,8 +6,8 @@ import { TABS, fromLegacyTab } from '@/lib/tabs';
 const goals = { applied: { value: 3, goal: 5 }, invites: { value: 12, goal: 15 }, messages: { value: 0, goal: 0 } };
 const interview = { jobId: 'j1', title: 'Data Engineer', company: 'Acme', at: '2026-10-29T20:00:00.000Z' };
 
-const render = (needCount: number, extra: { goals?: typeof goals; nextInterview?: typeof interview | null } = {}) => renderToStaticMarkup(
-  <Shell tab="board" onTab={() => {}} needCount={needCount} generatedAt={null} onRefresh={() => {}} theme="system" onTheme={() => {}} goals={extra.goals ?? null} nextInterview={extra.nextInterview ?? null}>
+const render = (needCount: number, extra: { goals?: typeof goals; nextInterview?: typeof interview | null; browserQueue?: { holding: string | null; waiting: number } } = {}) => renderToStaticMarkup(
+  <Shell tab="board" onTab={() => {}} needCount={needCount} generatedAt={null} onRefresh={() => {}} theme="system" onTheme={() => {}} goals={extra.goals ?? null} nextInterview={extra.nextInterview ?? null} browserQueue={extra.browserQueue}>
     <p>body</p>
   </Shell>,
 );
@@ -62,5 +62,15 @@ describe('Shell', () => {
     expect(html).toContain('Next interview');
     expect(html).toContain('Acme');
     expect(render(0)).not.toContain('Next interview');
+  });
+
+  it('shows who holds the browser and how many are waiting, and nothing when the browser is idle', () => {
+    const html = render(0, { browserQueue: { holding: 'send_message', waiting: 2 } });
+    expect(html).toContain('data-browser-queue');
+    expect(html).toContain('send_message');
+    expect(html).toContain('2 waiting');
+    expect(render(0, { browserQueue: { holding: 'send_message', waiting: 0 } })).not.toContain('waiting');
+    expect(render(0, { browserQueue: { holding: null, waiting: 0 } })).not.toContain('data-browser-queue');
+    expect(render(0)).not.toContain('data-browser-queue');
   });
 });

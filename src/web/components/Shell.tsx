@@ -17,6 +17,8 @@ interface ShellProps {
   /** Today's progress; null until the summary has loaded. */
   goals: SummaryPayload['goals'] | null;
   nextInterview: SummaryPayload['nextInterview'];
+  /** Who holds the shared browser and how many requests wait; hidden while the browser is idle. */
+  browserQueue?: SummaryPayload['browserQueue'];
   /** A newer MCP session is asking for the browser; null when nobody is. */
   takeOver?: TakeOverBannerState | null;
   /** The dashboard can no longer reach the MCP server (it stopped, or a hand-over completed). */
@@ -121,7 +123,7 @@ function Ring({ id, label, value, goal }: { id: string; label: string; value: nu
 const interviewLabel = (at: string): string =>
   new Date(at).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' });
 
-export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, theme, onTheme, goals, nextInterview, takeOver, disconnected = false, children }: ShellProps) {
+export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, theme, onTheme, goals, nextInterview, browserQueue, takeOver, disconnected = false, children }: ShellProps) {
   return (
     <div className="mx-auto max-w-6xl px-4 py-5 sm:px-6">
       {disconnected ? <DisconnectedBanner handedOver={takeOver?.handingOver === true} /> : takeOver ? <TakeOverBanner state={takeOver} /> : null}
@@ -136,6 +138,12 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, t
         </div>
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
           {goals === null ? null : RING_LABELS.map(([id, label]) => (goals[id].goal > 0 ? <Ring key={id} id={id} label={label} value={goals[id].value} goal={goals[id].goal} /> : null))}
+          {browserQueue === undefined || browserQueue.holding === null ? null : (
+            <div data-browser-queue className="rounded-xl bg-coral-soft px-3 py-1.5 leading-tight" title="The browser runs one action at a time; the rest queue">
+              <small className="block text-[11px] font-bold text-coral-ink">Browser busy</small>
+              <b className="text-sm text-ink">{browserQueue.holding}{browserQueue.waiting > 0 ? ` · ${browserQueue.waiting} waiting` : ''}</b>
+            </div>
+          )}
           {nextInterview === null ? null : (
             <div className="rounded-xl bg-violet-soft px-3 py-1.5 leading-tight" title={`${nextInterview.title} at ${nextInterview.company}`}>
               <small className="block text-[11px] font-bold text-violet-ink">Next interview</small>

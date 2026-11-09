@@ -27,6 +27,13 @@ export interface SummaryPayload {
   /** Today's progress against the daily goals in Settings (a goal of 0 means hide the ring). */
   goals: Record<'applied' | 'invites' | 'messages', { value: number; goal: number }>;
   nextInterview: { jobId: string; title: string; company: string; at: string } | null;
+  /** Who holds the shared browser and how many requests queue behind them. */
+  browserQueue: BrowserQueueStatus;
+}
+
+export interface BrowserQueueStatus {
+  holding: string | null;
+  waiting: number;
 }
 
 export interface JobPayload {

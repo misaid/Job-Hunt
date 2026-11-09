@@ -18,7 +18,7 @@ describe('BrowserMutex', () => {
     const m = new BrowserMutex({ waitMs: 50 });
     const first = m.run('sendMessage', async () => { await sleep(150); return 'done'; });
     const second = m.run('readThread', async () => 'never');
-    await expect(second).rejects.toMatchObject({ code: 'BROWSER_BUSY', message: expect.stringContaining('browser busy: sendMessage is running') });
+    await expect(second).rejects.toMatchObject({ code: 'BROWSER_BUSY', message: expect.stringContaining('browser busy: queued behind "sendMessage" (position 1) and waited') });
     await expect(second).rejects.toBeInstanceOf(AppError);
     await expect(first).resolves.toBe('done');
   });
@@ -129,5 +129,76 @@ describe('BrowserMutex', () => {
     expect(log).toEqual(['nested', 'first', 'queued']);
     expect(idle).toBe(true);
     await expect(m.whenIdle()).resolves.toBeUndefined();
+  });
+
+  it('defaults to a patient wait: a second request still waits at 25 s (the old limit was 20 s) and then runs', async () => {
+    vi.useFakeTimers();
+    try {
+      const m = new BrowserMutex();
+      const log: string[] = [];
+      const first = m.run('first', () => new Promise<void>((r) => { setTimeout(r, 25_000); }));
+      const second = m.run('second', async () => { log.push('second'); });
+      await vi.advanceTimersByTimeAsync(24_000);
+      expect(log).toEqual([]);
+      await vi.advanceTimersByTimeAsync(2_000);
+      await Promise.all([first, second]);
+      expect(log).toEqual(['second']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('gives up at the default 180 s, naming the holder, the queue position and the seconds waited', async () => {
+    vi.useFakeTimers();
+    try {
+      const m = new BrowserMutex();
+      const holder = m.run('send', () => new Promise<void>((r) => { setTimeout(r, 400_000); }));
+      const first = m.run('read-a', async () => undefined).catch((e: unknown) => e);
+      const second = m.run('read-b', async () => undefined).catch((e: unknown) => e);
+      await vi.advanceTimersByTimeAsync(180_001);
+      const [a, b] = await Promise.all([first, second]);
+      expect(a).toMatchObject({ code: 'BROWSER_BUSY', message: 'browser busy: queued behind "send" (position 1) and waited 180s', remedy: 'Wait for the running browser action to finish, then try again.' });
+      expect(b).toMatchObject({ message: expect.stringContaining('(position 1)') });
+      await vi.advanceTimersByTimeAsync(300_000);
+      await holder;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a timed-out waiter reports its place in the queue, counting the waiters ahead of it', async () => {
+    const m = new BrowserMutex({ waitMs: 1000 });
+    let open!: () => void;
+    const gate = new Promise<void>((r) => { open = r; });
+    const holder = m.run('holder', () => gate);
+    const ahead = m.run('ahead', async () => undefined, { waitMs: 5000 });
+    const late = m.run('late', async () => undefined, { waitMs: 20 });
+    await expect(late).rejects.toMatchObject({ message: expect.stringContaining('queued behind "holder" (position 2)') });
+    open();
+    await Promise.all([holder, ahead]);
+  });
+
+  it('snapshot lists the holder and the waiters in grant order, interactive before routine', async () => {
+    const m = new BrowserMutex();
+    expect(m.snapshot()).toEqual({ holding: null, waiting: [] });
+    let open!: () => void;
+    const gate = new Promise<void>((r) => { open = r; });
+    const holder = m.run('holder', () => gate);
+    const r1 = m.run('r1', async () => undefined, { priority: 'routine' });
+    const i1 = m.run('i1', async () => undefined);
+    const r2 = m.run('r2', async () => undefined, { priority: 'routine' });
+    const i2 = m.run('i2', async () => undefined);
+    expect(m.snapshot()).toEqual({
+      holding: 'holder',
+      waiting: [
+        { label: 'i1', priority: 'interactive' },
+        { label: 'i2', priority: 'interactive' },
+        { label: 'r1', priority: 'routine' },
+        { label: 'r2', priority: 'routine' },
+      ],
+    });
+    open();
+    await Promise.all([holder, r1, i1, r2, i2]);
+    expect(m.snapshot()).toEqual({ holding: null, waiting: [] });
   });
 });

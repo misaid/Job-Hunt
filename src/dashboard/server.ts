@@ -15,6 +15,7 @@ import { StateFile, type StateStore } from '../store/state.js';
 import { SqliteStateStore } from '../store/sqlite-state.js';
 import { clearRung } from '../domain/today-clear.js';
 import type { ClearableRung } from '../shared/analytics-contract.js';
+import type { BrowserQueueSnapshot } from '../runtime/browser-mutex.js';
 import type { JobStatus, Settings } from '../types.js';
 import {
   summaryPayload, jobsPayload, peoplePayload, campaignsPayload, campaignPayload, perfPayload,
@@ -166,6 +167,8 @@ export async function startDashboardServer(opts: {
   actions?: DashboardActions;
   /** Present only when the MCP embeds the dashboard: lets the owner hand the browser over. */
   runtime?: { shutdown(): void | Promise<void>; isShuttingDown?: () => boolean };
+  /** Present only when the MCP embeds the dashboard: who holds the shared browser and who waits, for the status strip. */
+  browserQueue?: () => BrowserQueueSnapshot;
   /** Extra Host values (e.g. a Tailscale Serve name) accepted when a TLS proxy fronts the dashboard. Absent: loopback only. */
   extraHosts?: string[];
   /**
@@ -446,7 +449,7 @@ export async function startDashboardServer(opts: {
       }
 
       const state = reader.read();
-      if (url.pathname === '/api/summary') { json(res, 200, summaryPayload(state, now())); return; }
+      if (url.pathname === '/api/summary') { json(res, 200, summaryPayload(state, now(), opts.browserQueue?.())); return; }
       if (url.pathname === '/api/jobs') { json(res, 200, jobsPayload(state)); return; }
       if (url.pathname === '/api/people') { json(res, 200, peoplePayload(state)); return; }
       if (url.pathname === '/api/campaigns') { json(res, 200, campaignsPayload(state)); return; }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { loadConfig } from '../src/config.js';
+import { DEFAULT_BROWSER_WAIT_MS, loadConfig } from '../src/config.js';
 
 describe('loadConfig', () => {
   it('defaults the data dir to ~/.local/share/linkedin-mcp', () => {
@@ -23,5 +23,14 @@ describe('loadConfig', () => {
     } as NodeJS.ProcessEnv);
     expect(c.serve).toEqual({ port: 9100, allowedHosts: ['box.ts.net', 'other.ts.net'], allowedTailscaleLogins: ['a@x.com', 'b@x.com'] });
     expect(() => loadConfig({ LINKEDIN_MCP_HTTP_PORT: 'x' } as NodeJS.ProcessEnv)).toThrow(/LINKEDIN_MCP_HTTP_PORT/);
+  });
+
+  it('waits 180 s for the browser by default and LINKEDIN_MCP_BROWSER_WAIT_MS overrides it', () => {
+    expect(DEFAULT_BROWSER_WAIT_MS).toBe(180_000);
+    expect(loadConfig({} as NodeJS.ProcessEnv).browserWaitMs).toBe(180_000);
+    expect(loadConfig({ LINKEDIN_MCP_BROWSER_WAIT_MS: '  ' } as NodeJS.ProcessEnv).browserWaitMs).toBe(180_000);
+    expect(loadConfig({ LINKEDIN_MCP_BROWSER_WAIT_MS: '1000' } as NodeJS.ProcessEnv).browserWaitMs).toBe(1000);
+    expect(() => loadConfig({ LINKEDIN_MCP_BROWSER_WAIT_MS: 'soon' } as NodeJS.ProcessEnv)).toThrow(/LINKEDIN_MCP_BROWSER_WAIT_MS/);
+    expect(() => loadConfig({ LINKEDIN_MCP_BROWSER_WAIT_MS: '-5' } as NodeJS.ProcessEnv)).toThrow(/LINKEDIN_MCP_BROWSER_WAIT_MS/);
   });
 });
