@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { commands, runCli } from '../../src/cli/main.js';
-import { ServiceManager, buildServiceSpec, serviceCommand } from '../../src/cli/service.js';
+import { ServiceManager, buildServiceSpec, createServiceCommand, findPackageRoot, serviceCommand } from '../../src/cli/service.js';
 import { servicePaths, type ServiceSpec } from '../../src/cli/service-units.js';
 import { fakeIo, type FakeIo } from './helpers.js';
 
@@ -26,10 +26,10 @@ const ok = { code: 0, stdout: '', stderr: '' };
 const cmdLines = (io: FakeIo) => io.calls.map((c) => `${c.cmd} ${c.args.join(' ')}`);
 
 function linux(io: FakeIo, spec = makeSpec()) {
-  return new ServiceManager({ platform: 'linux', home, io, spec });
+  return new ServiceManager({ platform: 'linux', home, io, spec, entryExists: () => true });
 }
 function mac(io: FakeIo, spec = makeSpec()) {
-  return new ServiceManager({ platform: 'darwin', home, io, spec });
+  return new ServiceManager({ platform: 'darwin', home, io, spec, entryExists: () => true });
 }
 
 describe('ServiceManager on linux', () => {
@@ -241,13 +241,64 @@ describe('unsupported platforms', () => {
   });
 });
 
+describe('install without a build', () => {
+  it.each(['linux', 'darwin'] as const)('refuses on %s before writing or running anything', async (platform) => {
+    const io = fakeIo({ home, platform, env: { USER: 'ada' } });
+    const svc = new ServiceManager({ platform, home, io, spec: makeSpec(), entryExists: () => false });
+    await expect(svc.install()).rejects.toThrow('dist/serve.js not found; run `npm run build` first');
+    expect(io.calls).toEqual([]);
+    expect(fs.existsSync(servicePaths(platform, home).unitPath)).toBe(false);
+    expect(fs.existsSync(path.join(home, 'data'))).toBe(false);
+  });
+
+  it('checks the real filesystem by default', async () => {
+    const io = fakeIo({ home });
+    const svc = new ServiceManager({ platform: 'linux', home, io, spec: makeSpec({ entry: path.join(home, 'missing', 'dist', 'serve.js') }) });
+    await expect(svc.install()).rejects.toThrow(/npm run build/);
+    expect(io.calls).toEqual([]);
+  });
+
+  it('jobhunt service install surfaces it as an error and runs nothing', async () => {
+    const io = fakeIo({ home, env: { USER: 'ada', LINKEDIN_MCP_DATA_DIR: path.join(home, 'data') } });
+    await expect(createServiceCommand({ entryExists: () => false })(['install'], io)).rejects.toThrow(/npm run build/);
+    expect(io.calls).toEqual([]);
+  });
+});
+
+describe('findPackageRoot', () => {
+  it('finds the nearest package.json from src/cli and from dist/cli layouts', () => {
+    const root = path.join(home, 'pkg');
+    fs.mkdirSync(path.join(root, 'src', 'cli'), { recursive: true });
+    fs.mkdirSync(path.join(root, 'dist', 'cli'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'package.json'), '{}');
+    expect(findPackageRoot(path.join(root, 'src', 'cli', 'service.ts'))).toBe(root);
+    expect(findPackageRoot(path.join(root, 'dist', 'cli', 'service.js'))).toBe(root);
+  });
+
+  it('picks the nearest package.json when nested', () => {
+    const inner = path.join(home, 'outer', 'inner');
+    fs.mkdirSync(path.join(inner, 'dist', 'cli'), { recursive: true });
+    fs.writeFileSync(path.join(home, 'outer', 'package.json'), '{}');
+    fs.writeFileSync(path.join(inner, 'package.json'), '{}');
+    expect(findPackageRoot(path.join(inner, 'dist', 'cli', 'service.js'))).toBe(inner);
+  });
+});
+
 describe('buildServiceSpec', () => {
+  it.each([['src', 'service.ts'], ['dist', 'service.js']])('entry is <root>/dist/serve.js when loaded from %s', (dir, file) => {
+    const root = path.join(home, 'pkg');
+    fs.mkdirSync(path.join(root, dir, 'cli'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'package.json'), '{}');
+    const spec = buildServiceSpec(fakeIo({ home, env: { LINKEDIN_MCP_DATA_DIR: '/d' } }), '/usr/bin/node', path.join(root, dir, 'cli', file));
+    expect(spec.workingDir).toBe(root);
+    expect(spec.entry).toBe(path.join(root, 'dist', 'serve.js'));
+  });
+
   it('resolves dist/serve.js beside the CLI and keeps only the env the service needs', () => {
     const io = fakeIo({ home, env: { LINKEDIN_MCP_DATA_DIR: '/data/x', PATH: '/bin', SECRET: 'no', LINKEDIN_MCP_DASHBOARD_PORT: '9000' } });
     const spec = buildServiceSpec(io);
     expect(spec.nodePath).toBe(process.execPath);
-    expect(path.basename(spec.entry)).toBe('serve.js');
-    expect(path.dirname(spec.entry).startsWith(spec.workingDir)).toBe(true);
+    expect(spec.entry).toBe(path.join(spec.workingDir, 'dist', 'serve.js'));
     expect(fs.existsSync(path.join(spec.workingDir, 'package.json'))).toBe(true);
     expect(spec.env).toEqual({ LINKEDIN_MCP_DATA_DIR: '/data/x', LINKEDIN_MCP_DASHBOARD_PORT: '9000', PATH: '/bin' });
     expect(spec.logPath).toBe(path.join('/data/x', 'logs', 'service.log'));
@@ -273,7 +324,7 @@ describe('jobhunt service command', () => {
 
   it('install runs through the manager', async () => {
     const io = fakeIo({ home, env: { USER: 'ada', LINKEDIN_MCP_DATA_DIR: path.join(home, 'data') } });
-    expect(await runCli(['service', 'install'], io)).toBe(0);
+    expect(await createServiceCommand({ entryExists: () => true })(['install'], io)).toBe(0);
     expect(fs.existsSync(servicePaths('linux', home).unitPath)).toBe(true);
     expect(cmdLines(io)[0]).toBe('systemctl --user daemon-reload');
   });
@@ -294,7 +345,7 @@ describe('jobhunt service command', () => {
 
   it('status prints installed, running and the unit path', async () => {
     const io = fakeIo({ home, env: { USER: 'ada', LINKEDIN_MCP_DATA_DIR: path.join(home, 'data') }, run: (_c, args) => (args.includes('is-active') ? { code: 0, stdout: 'active\n', stderr: '' } : ok) });
-    await runCli(['service', 'install'], io);
+    await createServiceCommand({ entryExists: () => true })(['install'], io);
     io.outLines.length = 0;
     expect(await runCli(['service', 'status'], io)).toBe(0);
     const text = io.outLines.join('\n');

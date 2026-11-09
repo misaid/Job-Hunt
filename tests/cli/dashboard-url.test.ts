@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { dashboardUrl, openCommand } from '../../src/cli/dashboard-url.js';
 import { runCli, commands } from '../../src/cli/main.js';
 import { fakeIo } from './helpers.js';
@@ -70,5 +70,29 @@ describe('jobhunt open', () => {
     const io = fakeIo({ platform: 'win32', env: { LINKEDIN_MCP_DATA_DIR: dir } });
     expect(await runCli(['open'], io)).toBe(0);
     expect(io.calls).toEqual([]);
+  });
+
+  it('returns 0 after the wait when the opener never finishes', async () => {
+    vi.useFakeTimers();
+    try {
+      fs.writeFileSync(path.join(dir, 'dashboard-token'), 'tok\n');
+      const io = fakeIo({ env: { LINKEDIN_MCP_DATA_DIR: dir }, run: () => new Promise(() => {}) });
+      let done = false;
+      const result = openCommand([], io).then((code) => { done = true; return code; });
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(done).toBe(false);
+      await vi.advanceTimersByTimeAsync(1500);
+      expect(await result).toBe(0);
+      expect(io.outLines.join('\n')).toContain('?t=tok');
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('returns 0 when the opener rejects', async () => {
+    fs.writeFileSync(path.join(dir, 'dashboard-token'), 'tok\n');
+    const io = fakeIo({ env: { LINKEDIN_MCP_DATA_DIR: dir }, run: () => Promise.reject(new Error('spawn xdg-open ENOENT')) });
+    expect(await openCommand([], io)).toBe(0);
   });
 });

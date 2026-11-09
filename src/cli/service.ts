@@ -24,6 +24,8 @@ export interface ServiceManagerOptions {
   home: string;
   io: CliIo;
   spec: ServiceSpec;
+  /** Whether the service entry file exists. Injectable so tests do not depend on the repo build state. */
+  entryExists?: (entry: string) => boolean;
 }
 
 type RunResult = { code: number; stdout: string; stderr: string };
@@ -34,18 +36,22 @@ export class ServiceManager {
   private readonly spec: ServiceSpec;
   private readonly unitPath: string;
   private readonly label: string;
+  private readonly entryExists: (entry: string) => boolean;
 
   constructor(opts: ServiceManagerOptions) {
     if (opts.platform !== 'linux' && opts.platform !== 'darwin') throw new Error(UNSUPPORTED);
     this.platform = opts.platform;
     this.io = opts.io;
     this.spec = opts.spec;
+    this.entryExists = opts.entryExists ?? ((entry) => fs.existsSync(entry));
     ({ unitPath: this.unitPath, label: this.label } = servicePaths(opts.platform, opts.home));
   }
 
   async install(): Promise<void> {
+    // Refuse before touching anything: a unit that points at a missing file crash-loops while install reports success.
+    if (!this.entryExists(this.spec.entry)) throw new Error('dist/serve.js not found; run `npm run build` first');
     const previous = this.readUnit();
-    const next = this.platform === 'linux' ? renderSystemdUnit(this.spec) : renderLaunchdPlist(this.spec);
+    const next = this.render();
     fs.mkdirSync(path.dirname(this.unitPath), { recursive: true });
     fs.mkdirSync(path.dirname(this.spec.logPath), { recursive: true });
     fs.writeFileSync(this.unitPath, next);
@@ -239,12 +245,27 @@ function readTail(file: string, maxBytes: number): string {
   }
 }
 
+/** The nearest directory at or above `fromFile` that holds a package.json. Works from both src/cli and dist/cli. */
+export function findPackageRoot(fromFile: string): string {
+  let dir = path.dirname(fromFile);
+  for (;;) {
+    if (fs.existsSync(path.join(dir, 'package.json'))) return dir;
+    const parent = path.dirname(dir);
+    if (parent === dir) throw new Error(`could not find the jobhunt package root above ${fromFile}`);
+    dir = parent;
+  }
+}
+
 /**
- * The spec for the real service. dist/cli/service.js sits one level below dist/serve.js, and the package
- * root is one level above dist/, so both resolve from this file regardless of where the package is installed.
+ * The spec for the real service. The entry is always <packageRoot>/dist/serve.js (the compiled service),
+ * even when the CLI itself runs from src/ under tsx; `install` refuses when that file has not been built.
  */
-export function buildServiceSpec(io: CliIo, nodePath: string = process.execPath): ServiceSpec {
-  const here = path.dirname(fileURLToPath(import.meta.url));
+export function buildServiceSpec(
+  io: CliIo,
+  nodePath: string = process.execPath,
+  moduleFile: string = fileURLToPath(import.meta.url),
+): ServiceSpec {
+  const root = findPackageRoot(moduleFile);
   const env: Record<string, string> = {};
   for (const key of ['LINKEDIN_MCP_DATA_DIR', 'LINKEDIN_MCP_DASHBOARD_PORT', 'PATH']) {
     const value = io.env[key];
@@ -252,8 +273,8 @@ export function buildServiceSpec(io: CliIo, nodePath: string = process.execPath)
   }
   return {
     nodePath,
-    entry: path.resolve(here, '..', 'serve.js'),
-    workingDir: path.resolve(here, '..', '..'),
+    entry: path.join(root, 'dist', 'serve.js'),
+    workingDir: root,
     env,
     logPath: path.join(loadConfig(io.env).dataDir, 'logs', 'service.log'),
   };
@@ -270,7 +291,17 @@ function parseLines(args: string[]): number {
   return n;
 }
 
-export async function serviceCommand(args: string[], io: CliIo): Promise<number> {
+export interface ServiceCommandDeps {
+  entryExists?: (entry: string) => boolean;
+}
+
+export function createServiceCommand(deps: ServiceCommandDeps = {}): (args: string[], io: CliIo) => Promise<number> {
+  return (args, io) => runServiceCommand(args, io, deps);
+}
+
+export const serviceCommand = createServiceCommand();
+
+async function runServiceCommand(args: string[], io: CliIo, deps: ServiceCommandDeps): Promise<number> {
   const [sub, ...rest] = args;
   const known = ['install', 'start', 'stop', 'restart', 'status', 'uninstall', 'logs'];
   if (sub === undefined || !known.includes(sub)) {
@@ -278,7 +309,7 @@ export async function serviceCommand(args: string[], io: CliIo): Promise<number>
     return 2;
   }
   if (io.platform !== 'linux' && io.platform !== 'darwin') throw new Error(UNSUPPORTED);
-  const manager = new ServiceManager({ platform: io.platform, home: io.home, io, spec: buildServiceSpec(io) });
+  const manager = new ServiceManager({ platform: io.platform, home: io.home, io, spec: buildServiceSpec(io), ...(deps.entryExists ? { entryExists: deps.entryExists } : {}) });
   switch (sub) {
     case 'install': await manager.install(); return 0;
     case 'start': await manager.start(); io.out('Started.'); return 0;
