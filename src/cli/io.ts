@@ -9,8 +9,17 @@ export interface CliIo {
   platform: NodeJS.Platform;
   /** Node version string (no leading "v"), injected so version checks are testable. */
   nodeVersion: string;
-  /** Runs a program without a shell. Rejects when the program cannot be started (for example, not on PATH). */
-  run(cmd: string, args: string[]): Promise<{ code: number; stdout: string; stderr: string }>;
+  /**
+   * Runs a program without a shell. Rejects when the program cannot be started (for example, not on PATH).
+   * `cwd` sets the working directory. `inherit` hands the child the user's terminal (stdout and stderr
+   * come back empty), for programs that are interactive or show a window, such as `jobhunt login`.
+   */
+  run(cmd: string, args: string[], opts?: RunOptions): Promise<{ code: number; stdout: string; stderr: string }>;
+}
+
+export interface RunOptions {
+  cwd?: string;
+  inherit?: boolean;
 }
 
 export function realIo(): CliIo {
@@ -21,13 +30,16 @@ export function realIo(): CliIo {
     home: homedir(),
     platform: process.platform,
     nodeVersion: process.versions.node,
-    run: (cmd, args) =>
+    run: (cmd, args, opts) =>
       new Promise((resolve, reject) => {
-        const child = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+        const child = spawn(cmd, args, {
+          stdio: opts?.inherit ? 'inherit' : ['ignore', 'pipe', 'pipe'],
+          ...(opts?.cwd !== undefined ? { cwd: opts.cwd } : {}),
+        });
         let stdout = '';
         let stderr = '';
-        child.stdout.setEncoding('utf8').on('data', (chunk: string) => { stdout += chunk; });
-        child.stderr.setEncoding('utf8').on('data', (chunk: string) => { stderr += chunk; });
+        child.stdout?.setEncoding('utf8').on('data', (chunk: string) => { stdout += chunk; });
+        child.stderr?.setEncoding('utf8').on('data', (chunk: string) => { stderr += chunk; });
         child.on('error', reject);
         // A signal-terminated child has no exit code; report it as a failure.
         child.on('close', (code) => { resolve({ code: code ?? 1, stdout, stderr }); });

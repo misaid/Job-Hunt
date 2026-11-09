@@ -28,9 +28,20 @@ describe('runCli', () => {
   });
 
   it('treats a listed but unimplemented subcommand as a usage error', async () => {
-    const io = fakeIo();
-    expect(await runCli(['bootstrap'], io)).toBe(2);
-    expect(io.errLines.join('\n')).toContain('Usage');
+    // Remove a name from the table for the test and restore it, so this keeps passing as handlers land.
+    const saved = commands['humanize'];
+    delete commands['humanize'];
+    try {
+      const io = fakeIo();
+      expect(await runCli(['humanize'], io)).toBe(2);
+      expect(io.errLines.join('\n')).toContain('Usage');
+    } finally {
+      if (saved) commands['humanize'] = saved;
+    }
+  });
+
+  it('registers bootstrap, login and register', () => {
+    for (const name of ['bootstrap', 'login', 'register']) expect(commands[name]).toBeTypeOf('function');
   });
 
   it('dispatches to the registered handler with the remaining args', async () => {

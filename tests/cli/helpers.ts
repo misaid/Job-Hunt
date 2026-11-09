@@ -1,18 +1,18 @@
-import type { CliIo } from '../../src/cli/io.js';
+import type { CliIo, RunOptions } from '../../src/cli/io.js';
 
 export interface FakeIo extends CliIo {
   outLines: string[];
   errLines: string[];
-  calls: { cmd: string; args: string[] }[];
+  calls: { cmd: string; args: string[]; opts?: RunOptions }[];
 }
 
 type RunResult = { code: number; stdout: string; stderr: string };
-type RunHandler = (cmd: string, args: string[]) => RunResult | Promise<RunResult>;
+type RunHandler = (cmd: string, args: string[], opts?: RunOptions) => RunResult | Promise<RunResult>;
 
 export function fakeIo(overrides: Partial<Omit<CliIo, 'run'>> & { run?: RunHandler } = {}): FakeIo {
   const outLines: string[] = [];
   const errLines: string[] = [];
-  const calls: { cmd: string; args: string[] }[] = [];
+  const calls: { cmd: string; args: string[]; opts?: RunOptions }[] = [];
   const { run: handlerOverride, ...rest } = overrides;
   const handler: RunHandler = handlerOverride ?? (() => ({ code: 0, stdout: '', stderr: '' }));
   return {
@@ -26,9 +26,9 @@ export function fakeIo(overrides: Partial<Omit<CliIo, 'run'>> & { run?: RunHandl
     platform: 'linux',
     nodeVersion: '22.14.0',
     ...rest,
-    run: async (cmd, args) => {
-      calls.push({ cmd, args });
-      return handler(cmd, args);
+    run: async (cmd, args, opts) => {
+      calls.push(opts === undefined ? { cmd, args } : { cmd, args, opts });
+      return handler(cmd, args, opts);
     },
   };
 }
