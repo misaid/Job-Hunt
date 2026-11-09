@@ -45,6 +45,25 @@ describe('jobhunt humanize', () => {
     expect(msg).toContain('humanizer');
   });
 
+  it('check passes with a note when JOBHUNT_REQUIRE_HUMANIZER=0, but still fails on an unreadable file', async () => {
+    const f = write('off.txt', 'Text that nobody has humanized, long enough to count.');
+    expect(await runCli(['humanize', 'check', f], io())).toBe(1);
+    const off = fakeIo({ env: { JOBHUNT_DIR: dir, JOBHUNT_REQUIRE_HUMANIZER: '0' } });
+    expect(await runCli(['humanize', 'check', f], off)).toBe(0);
+    expect(off.outLines.join('\n')).toContain('humanizer enforcement is off (JOBHUNT_REQUIRE_HUMANIZER=0)');
+    const missing = fakeIo({ env: { JOBHUNT_DIR: dir, JOBHUNT_REQUIRE_HUMANIZER: '0' } });
+    expect(await runCli(['humanize', 'check', path.join(work, 'nope.txt')], missing)).toBe(1);
+  });
+
+  it('check accepts a paragraph whose only long line is recorded, even with a short LaTeX line beside it', async () => {
+    const line = write('line.txt', 'Regards, Sam Example');
+    expect(await runCli(['humanize', 'register-source', line], io())).toBe(0);
+    const f = write('closing.tex', 'Regards, Sam Example\n\\end{document}\n');
+    expect(await runCli(['humanize', 'check', f], io())).toBe(0);
+    const g = write('other.tex', 'Regards, Someone Else Entirely\n\\end{document}\n');
+    expect(await runCli(['humanize', 'check', g], io())).toBe(1);
+  });
+
   it('record then check passes for the whole file, and for each paragraph separately', async () => {
     const text = 'Dear team,\n\nI built the ingestion pipeline at my last job and ran it for years.\n\nI would like to do the same for you.\n';
     const f = write('letter.txt', text);

@@ -49,8 +49,8 @@ if ! command -v pdflatex >/dev/null 2>&1; then
   exit 1
 fi
 
-DIR=$(cd "$(dirname "$FILE")" && pwd)
-BASE=$(basename "$FILE")
+DIR=$(cd "$(dirname -- "$FILE")" && pwd)
+BASE=$(basename -- "$FILE")
 cd "$DIR"
 
 # Twice, so cross-references and page numbers settle.

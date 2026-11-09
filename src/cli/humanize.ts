@@ -45,7 +45,7 @@ export function firstUnhumanized(dir: string, text: string): string | null {
   for (const paragraph of paragraphs) {
     if (isHumanized(dir, paragraph)) continue;
     const lines = linesOf(paragraph);
-    if (lines.length <= 1) return paragraph;
+    if (lines.length === 0) return paragraph;
     const bad = lines.find((line) => !isHumanized(dir, line) && !isHumanized(dir, stripBullet(line)));
     if (bad !== undefined) return bad;
   }
@@ -64,7 +64,8 @@ export async function humanizeCommand(args: string[], io: CliIo): Promise<number
   const [sub, ...rest] = args;
   const usage = (): number => { for (const line of USAGE) io.err(line); return 2; };
   if (sub !== 'record' && sub !== 'check' && sub !== 'register-source') return usage();
-  const dir = loadConfig(io.env).jobhuntDir;
+  const config = loadConfig(io.env);
+  const dir = config.jobhuntDir;
 
   if (sub === 'register-source') {
     if (rest.length === 0) return usage();
@@ -82,6 +83,10 @@ export async function humanizeCommand(args: string[], io: CliIo): Promise<number
     if (file === undefined || extra.length > 0) return usage();
     const text = readText(file, io);
     if (text === undefined) return 1;
+    if (config.requireHumanizer === false) {
+      io.out(`${file}: humanizer enforcement is off (JOBHUNT_REQUIRE_HUMANIZER=0).`);
+      return 0;
+    }
     if (normalizeText(text).length === 0) {
       io.err(`jobhunt: ${file} is empty, so there is nothing to check.`);
       return 1;

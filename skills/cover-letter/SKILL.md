@@ -28,6 +28,16 @@ scripts/
 
 Resolve the data directory using `skills/shared/references/data-directory.md`.
 
+## Prerequisites
+
+The base cover letter is a near-empty LaTeX template. At setup, register the TEMPLATE once as a source:
+
+```
+jobhunt humanize register-source <base-letter.tex>
+```
+
+(`jobhunt` means `node "${CLAUDE_PLUGIN_ROOT}/dist/cli-main.js"` when it is not on `PATH`.) If the user changes the template, register it again. Never register a file that holds a body you wrote.
+
 ---
 
 ## Workflow
@@ -88,11 +98,13 @@ Write the **body** (the paragraphs the letter is about) into its own file, `DATA
 
 Placeholders are filled in only after the body is recorded. With the body recorded, work on the base letter:
 
-1. Copy the user's base letter (a near-empty LaTeX file, registered as a source during setup with `jobhunt humanize register-source`) to `DATA_DIR/jobs/[folder]/cover-letter.tex`.
-2. Insert the body exactly as recorded, with no edits.
+1. Copy the user's base letter template (registered as a source during setup, see Prerequisites) to `DATA_DIR/jobs/[folder]/cover-letter.tex`.
+2. Insert the body exactly as recorded, with no edits. Inline it; do not use `\input` or `\include` for the body, because the check reads only the file it is given.
 3. Fill in the placeholders (name, company, role and similar). These are fill-ins, not prose: they get no humanizer pass, and the letter needs no second pass.
-4. Because the filled lines (greeting, closing, subject) are new text to the ledger, mark them as fill-ins with `jobhunt humanize register-source DATA_DIR/jobs/[folder]/cover-letter.tex`. Do this only when the body paragraphs in the file are identical to the recorded body. If you touched any body wording, go back to Step 3b instead.
-5. Compile: `"${CLAUDE_PLUGIN_ROOT}/skills/cover-letter/scripts/compile-latex.sh" DATA_DIR/jobs/[folder]/cover-letter.tex`. The script runs `jobhunt humanize check` first and exits 1 without compiling if any body text was not recorded. Do not work around a failure.
+4. Write ONLY the filled-in lines to a small file, `DATA_DIR/jobs/[folder]/fills.tex`: every whole line of the letter that holds a filled-in value or otherwise differs from the template (greeting with the company, the role line, the closing with the name), copied exactly as it appears in the letter, each as its own paragraph, with NO body prose in it. Then run `jobhunt humanize register-source DATA_DIR/jobs/[folder]/fills.tex`.
+5. Compile: `"${CLAUDE_PLUGIN_ROOT}/skills/cover-letter/scripts/compile-latex.sh" DATA_DIR/jobs/[folder]/cover-letter.tex`. The script runs `jobhunt humanize check` first and exits 1 without compiling if any text was not recorded or registered.
+
+**Never run `register-source` (or `record`) on a file that contains body prose to get past a failed check.** A failed check means go back and humanize the failing text, or ask the user whether to skip the humanizer. If you touched any body wording after recording, return to Step 3b.
 
 **How the ledger reads LaTeX.** It works on the raw text of the file: the whole file, each blank-line paragraph, and each line (an `\item` marker is stripped). Lines under 20 characters (`\begin{document}`, `\closing{Regards,}`) are ignored. Keep each body paragraph on one line or leave it exactly as recorded; any rewording after recording makes the check fail on purpose. A user without LaTeX who has a plain base letter follows the same steps with `cover-letter.md`, and the compile step is skipped.
 
