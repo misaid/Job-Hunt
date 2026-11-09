@@ -6,6 +6,7 @@ import Shell from '@/components/Shell';
 import { useEndpoint, postJson, useTakeOverRequest } from '@/lib/api';
 import { waitingReplyCount } from '@/lib/outreach';
 import { formatHash, parseHash } from '@/lib/route';
+import { useVisiblePollTick } from '@/lib/visible-poll';
 import { applyTheme, readTheme, type Tab, type ThemePref } from '@/lib/tabs';
 import CampaignDetail from '@/views/CampaignDetail';
 import Board from '@/views/Board';
@@ -29,6 +30,8 @@ import type {
   SummaryPayload,
   VariantsPayload,
 } from '../shared/api-contract';
+
+const SUMMARY_POLL_MS = 3000;
 
 export default function App() {
   // The URL hash carries the tab and the open campaign or person, so a reload, a bookmark and Back all work.
@@ -76,7 +79,9 @@ export default function App() {
   }, [jobId]);
 
   const takeOver = useTakeOverRequest();
-  const summary = useEndpoint<SummaryPayload>('/api/summary', `${refresh}.${summaryTick}`);
+  // The browser queue in the status strip lasts seconds, so the summary is re-read in the background while the tab is visible.
+  const pollTick = useVisiblePollTick(SUMMARY_POLL_MS);
+  const summary = useEndpoint<SummaryPayload>('/api/summary', `${refresh}.${summaryTick}.${pollTick}`);
   const needCount = summary.data === null ? 0 : waitingReplyCount(summary.data.rungs);
 
   const changeTab = (next: Tab): void => {

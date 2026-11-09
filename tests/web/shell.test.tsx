@@ -73,4 +73,12 @@ describe('Shell', () => {
     expect(render(0, { browserQueue: { holding: null, waiting: 0 } })).not.toContain('data-browser-queue');
     expect(render(0)).not.toContain('data-browser-queue');
   });
+
+  it('announces the browser strip politely and explains the busy state in readable text, not only a tooltip', () => {
+    const html = render(0, { browserQueue: { holding: 'send_message', waiting: 1 } });
+    const strip = html.slice(html.indexOf('data-browser-queue'));
+    expect(strip).toContain('role="status"');
+    expect(strip).toContain('aria-live="polite"');
+    expect(strip).toContain('>The browser runs one action at a time; the rest queue');
+  });
 });

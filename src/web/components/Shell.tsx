@@ -139,9 +139,16 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, t
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
           {goals === null ? null : RING_LABELS.map(([id, label]) => (goals[id].goal > 0 ? <Ring key={id} id={id} label={label} value={goals[id].value} goal={goals[id].goal} /> : null))}
           {browserQueue === undefined || browserQueue.holding === null ? null : (
-            <div data-browser-queue className="rounded-xl bg-coral-soft px-3 py-1.5 leading-tight" title="The browser runs one action at a time; the rest queue">
+            <div
+              data-browser-queue
+              role="status"
+              aria-live="polite"
+              className="rounded-xl bg-coral-soft px-3 py-1.5 leading-tight"
+              title="The browser runs one action at a time; the rest queue"
+            >
               <small className="block text-[11px] font-bold text-coral-ink">Browser busy</small>
               <b className="text-sm text-ink">{browserQueue.holding}{browserQueue.waiting > 0 ? ` · ${browserQueue.waiting} waiting` : ''}</b>
+              <span className="sr-only">The browser runs one action at a time; the rest queue</span>
             </div>
           )}
           {nextInterview === null ? null : (
