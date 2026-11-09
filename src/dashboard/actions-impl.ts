@@ -76,7 +76,7 @@ export function createDashboardActions(
     }
     const check = checkDraft(personId, text);
     const cancelable = [...(owned.get(personId) ?? [])];
-    const prepared = await prepareMessage(deps, { personId, ...(campaignId ? { campaignId } : {}), text });
+    const prepared = await prepareMessage(deps, { personId, ...(campaignId ? { campaignId } : {}), text }, { skipHumanizerGate: true });
     // A send may have started while prepareMessage ran: back off, and withdraw the approval just made.
     if ([...sending.values()].includes(personId)) {
       deps.store.cancelApproval(prepared.approvalId);

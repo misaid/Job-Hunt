@@ -27,7 +27,7 @@ beforeEach(() => {
       sendInvite: async () => { if (throwOnWrite) throw throwOnWrite; return { status: inviteStatus }; },
       sendMessage: async () => { if (throwOnWrite) throw throwOnWrite; return { status: messageStatus }; },
     } as never,
-    config: { dataDir: dir } as never,
+    config: { dataDir: dir, requireHumanizer: false } as never,
     now: () => new Date('2026-10-19T12:00:00Z'),
     sleep: async () => undefined,
     random: () => 0.5,

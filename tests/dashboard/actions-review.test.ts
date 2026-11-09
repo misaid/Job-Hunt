@@ -18,7 +18,7 @@ beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lmcp-'));
   clock = new Date('2026-10-19T12:00:00Z');
   const store = new Store({ stateFile: new StateFile(path.join(dir, 'state.json')), now: () => clock });
-  deps = { store, browser: {} as never, config: { dataDir: dir } as never, now: () => clock, sleep: async () => undefined, random: () => 0.5 };
+  deps = { store, browser: {} as never, config: { dataDir: dir, requireHumanizer: false } as never, now: () => clock, sleep: async () => undefined, random: () => 0.5 };
   const person = store.upsertPerson({
     profileSlug: 'dana', name: 'Dana Reed', headline: 'Engineer', company: 'Acme',
     profileUrl: 'https://www.linkedin.com/in/dana/', degree: 1,
@@ -66,6 +66,12 @@ describe('checkDraft', () => {
 });
 
 describe('review', () => {
+  it('does not apply the humanizer gate to text the owner typed', async () => {
+    deps.config = { dataDir: dir, jobhuntDir: path.join(dir, 'jh'), requireHumanizer: true } as never;
+    const res = await make().review(personId, 'Thanks Dana, happy to talk.');
+    expect(res.approvalId).toBeTruthy();
+  });
+
   it('stores the exact text and returns the recipient block', async () => {
     const text = '  Thanks Dana,\n happy to talk. é ';
     const res = await make().review(personId, text);

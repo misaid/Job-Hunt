@@ -168,7 +168,8 @@ function makeDraftGeneration(draft: DraftFn): Routine {
       try {
         const text = await draft(item.personId, item.stage);
         const input = { personId: item.personId, text, ...(item.campaignId ? { campaignId: item.campaignId } : {}) };
-        const saved = item.stage === 'follow_up' ? await prepareFollowUp(deps, input) : await prepareMessage(deps, input);
+        // A draft for the owner to review in the dashboard, not agent-submitted text: the humanizer gate is for the MCP tools.
+        const saved = item.stage === 'follow_up' ? await prepareFollowUp(deps, input, { skipHumanizerGate: true }) : await prepareMessage(deps, input, { skipHumanizerGate: true });
         draftIds.push(saved.approvalId);
         personIds.push(item.personId);
       } catch (err) {

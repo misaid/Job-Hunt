@@ -34,7 +34,7 @@ beforeEach(() => {
   deps = {
     store,
     browser: { getProfileContext: async () => { calls++; if (browserThrows) throw browserThrows; return browserCtx; } } as never,
-    config: { dataDir: dir } as never,
+    config: { dataDir: dir, requireHumanizer: false } as never,
     now: () => NOW,
     sleep: async () => undefined,
     random: () => 0.5,

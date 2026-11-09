@@ -40,7 +40,7 @@ beforeEach(() => {
       sendMessage: async (slug: string) => { sent.push(`message:${slug}`); return { status: 'sent' }; },
     } as never,
     media: {} as never,
-    config: { dataDir: dir } as never,
+    config: { dataDir: dir, requireHumanizer: false } as never,
     now: () => clock,
     sleep: async () => undefined,
     random: () => 0.5,

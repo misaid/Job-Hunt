@@ -16,7 +16,7 @@ Nothing is sent without a prepared approval id. Over stdio nothing runs in the b
 | Campaigns | A campaign per job you applied to; update, list, inspect | `create_campaign`, `create_campaign_from_job`, `add_campaign_for_job`, `update_campaign`, `archive_campaign`, `unarchive_campaign`, `list_campaigns`, `get_campaign`, `list_targets` |
 | People | Search a company, rank by role fit, persona, degree and mutuals; notes | `search_people`, `list_connections`, `refresh_people`, `resolve_unknown`, `set_person_note` |
 | Connection requests | With or without a note, sent only after approval | `prepare_connection_request(s)`, `send_connection_request`, `check_accepted_connections` |
-| Messages | Drafting context, messages and follow-ups, sent only after approval | `get_outreach_context`, `prepare_message`, `prepare_follow_up`, `send_message`, `list_approvals`, `cancel_approval`, `log_reply` |
+| Messages | Drafting context, messages and follow-ups, sent only after approval | `get_outreach_context`, `prepare_message`, `prepare_follow_up`, `record_humanized`, `send_message`, `list_approvals`, `cancel_approval`, `log_reply` |
 | Replies | Read the Focused inbox list without opening threads; read one chosen person's thread; rate it | `check_inbox`, `check_replies`, `rate_thread` |
 | Jobs | Search postings (newest first, fully remote hidden), track the pipeline, score fit | `search_jobs`, `list_jobs`, `set_job_status`, `add_job_for_campaign`, `add_applied_job`, `score_job_fit` |
 | Profile and variants | Candidate profile for fit and drafting; message variants | `save_my_profile`, `get_my_profile`, `save_variant`, `list_variants` |
@@ -172,6 +172,8 @@ desktop checklist), [Claude Code](docs/connect/claude.md), [Codex](docs/connect/
 | `LINKEDIN_MCP_TAILSCALE_LOGINS` | empty | When set, requests need a matching `Tailscale-User-Login` header |
 | `LINKEDIN_MCP_DATA_DIR` | `~/.local/share/linkedin-mcp` | State, `clients.json`, `audit.log`, profile |
 | `LINKEDIN_MCP_BROWSER_WAIT_MS` | `180000` | How long a browser request queues behind the running one before `BROWSER_BUSY` |
+| `JOBHUNT_DIR` | `~/.jobhunt` | Job-search data folder (resume variants, preferences, `humanized.json`), separate from `LINKEDIN_MCP_DATA_DIR` |
+| `JOBHUNT_REQUIRE_HUMANIZER` | `1` | Set `0` to let `prepare_message` and `prepare_follow_up` accept text that was not recorded with `record_humanized` |
 
 **Security model**
 
