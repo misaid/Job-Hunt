@@ -33,4 +33,22 @@ describe('loadConfig', () => {
     expect(() => loadConfig({ LINKEDIN_MCP_BROWSER_WAIT_MS: 'soon' } as NodeJS.ProcessEnv)).toThrow(/LINKEDIN_MCP_BROWSER_WAIT_MS/);
     expect(() => loadConfig({ LINKEDIN_MCP_BROWSER_WAIT_MS: '-5' } as NodeJS.ProcessEnv)).toThrow(/LINKEDIN_MCP_BROWSER_WAIT_MS/);
   });
+
+  it('puts the job-search folder at ~/.jobhunt unless JOBHUNT_DIR says otherwise', () => {
+    expect(loadConfig({} as NodeJS.ProcessEnv).jobhuntDir.endsWith('/.jobhunt')).toBe(true);
+    expect(loadConfig({ JOBHUNT_DIR: '  ' } as NodeJS.ProcessEnv).jobhuntDir.endsWith('/.jobhunt')).toBe(true);
+    expect(loadConfig({ JOBHUNT_DIR: '/tmp/jh' } as NodeJS.ProcessEnv).jobhuntDir).toBe('/tmp/jh');
+    // Distinct from the MCP data dir.
+    expect(loadConfig({ LINKEDIN_MCP_DATA_DIR: '/tmp/x' } as NodeJS.ProcessEnv).jobhuntDir).not.toBe('/tmp/x');
+  });
+
+  it('requires the humanizer unless JOBHUNT_REQUIRE_HUMANIZER=0', () => {
+    expect(loadConfig({} as NodeJS.ProcessEnv).requireHumanizer).toBe(true);
+    expect(loadConfig({ JOBHUNT_REQUIRE_HUMANIZER: '1' } as NodeJS.ProcessEnv).requireHumanizer).toBe(true);
+    expect(loadConfig({ JOBHUNT_REQUIRE_HUMANIZER: '' } as NodeJS.ProcessEnv).requireHumanizer).toBe(true);
+    expect(loadConfig({ JOBHUNT_REQUIRE_HUMANIZER: '0' } as NodeJS.ProcessEnv).requireHumanizer).toBe(false);
+    expect(loadConfig({ JOBHUNT_REQUIRE_HUMANIZER: ' 0 ' } as NodeJS.ProcessEnv).requireHumanizer).toBe(false);
+    expect(loadConfig({ JOBHUNT_REQUIRE_HUMANIZER: 'false' } as NodeJS.ProcessEnv).requireHumanizer).toBe(false);
+    expect(() => loadConfig({ JOBHUNT_REQUIRE_HUMANIZER: 'maybe' } as NodeJS.ProcessEnv)).toThrow(/JOBHUNT_REQUIRE_HUMANIZER/);
+  });
 });

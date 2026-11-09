@@ -29,7 +29,7 @@ beforeEach(() => {
       sendInvite: async (slug: string) => { sent.push(`invite:${slug}`); return { status: 'sent' }; },
       sendMessage: async (slug: string, text: string) => { if (hold) await hold; sent.push(`message:${slug}:${text}`); return { status: 'sent' }; },
     } as never,
-    config: { dataDir: dir } as never,
+    config: { dataDir: dir, requireHumanizer: false } as never,
     now,
     sleep: async () => { onSleep(); },
     random: () => 0.5,

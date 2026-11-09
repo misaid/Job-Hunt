@@ -40,7 +40,7 @@ beforeEach(() => {
       readInboxList: async () => { inboxReads += 1; return inboxRows; },
       sendMessage: async () => ({ status: 'sent' }),
     } as never,
-    config: { dataDir: dir } as never,
+    config: { dataDir: dir, requireHumanizer: false } as never,
     now: () => clock,
     sleep: async () => undefined,
     random: () => 0.5,

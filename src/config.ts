@@ -41,6 +41,13 @@ export interface Config {
   /** Env LINKEDIN_MCP_BROWSER_WAIT_MS. An env var, not a dashboard setting: the mutex is built before the store is read. */
   browserWaitMs: number;
   serve: { port: number; allowedHosts: string[]; allowedTailscaleLogins: string[] };
+  /**
+   * Env JOBHUNT_DIR, default ~/.jobhunt. The job-search data folder (resume variants, preferences,
+   * humanized.json). Distinct from `dataDir`, which holds the MCP's own state.
+   */
+  jobhuntDir: string;
+  /** Env JOBHUNT_REQUIRE_HUMANIZER; `0` (or `false`) turns the humanizer gate off. On by default. */
+  requireHumanizer: boolean;
 }
 
 export const DEFAULT_SERVE_PORT = 8788;
@@ -65,6 +72,13 @@ function browserWaitMs(value: string | undefined): number {
   return ms;
 }
 
+function requireHumanizer(value: string | undefined): boolean {
+  const raw = value?.trim().toLowerCase();
+  if (!raw || raw === '1' || raw === 'true') return true;
+  if (raw === '0' || raw === 'false') return false;
+  throw new Error(`JOBHUNT_REQUIRE_HUMANIZER must be 0 or 1, got "${value?.trim()}".`);
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const override = env.LINKEDIN_MCP_DATA_DIR?.trim();
   const dataDir = override && override.length > 0
@@ -83,5 +97,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       allowedHosts: csv(env.LINKEDIN_MCP_ALLOWED_HOSTS),
       allowedTailscaleLogins: csv(env.LINKEDIN_MCP_TAILSCALE_LOGINS),
     },
+    jobhuntDir: env.JOBHUNT_DIR?.trim() || path.join(os.homedir(), '.jobhunt'),
+    requireHumanizer: requireHumanizer(env.JOBHUNT_REQUIRE_HUMANIZER),
   };
 }

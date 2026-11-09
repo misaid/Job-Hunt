@@ -4,6 +4,7 @@ import type { Deps } from '../deps.js';
 import { registerTool } from '../mcp/register.js';
 import { AppError } from '../errors.js';
 import { groupRates } from '../domain/analytics.js';
+import { recordHumanized } from '../humanize/ledger.js';
 
 export async function saveVariant(deps: Deps, input: { id?: string; name: string; stage: 'connection_note' | 'first_message' | 'follow_up'; template: string }) {
   return deps.store.saveVariant(input);
@@ -81,6 +82,17 @@ export const updateSettingsSchema = z.object({
   dailyGoalMessages: z.number().int().min(0).optional(),
 });
 
+export const recordHumanizedSchema = z.object({
+  texts: z.array(z.string()).min(1).max(100).describe('The final text of each piece, exactly as it will be used, after the full humanizer skill has run on it.'),
+  skippedByUser: z.object({ reason: z.string().min(1) }).optional().describe('Only when the user explicitly told you to skip the humanizer for these texts; reason is what they said.'),
+});
+
+/** Records texts in the humanizer ledger so the prepare_* tools (and the form-gate hook) accept them. */
+export async function recordHumanizedTexts(deps: Deps, input: z.infer<typeof recordHumanizedSchema>) {
+  const recorded = recordHumanized(deps.config.jobhuntDir, input.texts, input.skippedByUser ? { skippedByUser: input.skippedByUser } : {});
+  return { recorded, skippedByUser: input.skippedByUser !== undefined };
+}
+
 export function registerStatsTools(server: McpServer, deps: Deps): void {
   registerTool(server, deps, 'save_variant', 'Create or update a message variant for A/B testing. A new variant gets a short code: M<n> first message, F<n> follow-up, N<n> connection note. The code never changes; name is an optional label.', z.object({
     id: z.string().optional(), name: z.string().min(1),
@@ -92,6 +104,7 @@ export function registerStatsTools(server: McpServer, deps: Deps): void {
   registerTool(server, deps, 'get_outreach_stats', 'Accept and reply rates grouped by variant, company, or day.', z.object({
     campaignId: z.string().optional(), groupBy: z.enum(['variant', 'company', 'day']),
   }), getOutreachStats);
+  registerTool(server, deps, 'record_humanized', 'Record that text has been through the FULL humanizer skill (all 25 patterns), so prepare_message and prepare_follow_up will accept it. Pass the final text exactly as it will be used. Never call this for text you have not humanized; skippedByUser is only for when the user explicitly said to skip it.', recordHumanizedSchema, recordHumanizedTexts);
   registerTool(server, deps, 'get_settings', 'Read pacing caps, character limits, and the quiet-hours window.', z.object({}), getSettings);
   registerTool(server, deps, 'update_settings', 'Update pacing caps, character limits, the quiet-hours do-not-send window, and the daily goals shown in the dashboard header.', updateSettingsSchema, updateSettings);
 }

@@ -3,6 +3,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { Deps } from '../deps.js';
 import { registerTool } from '../mcp/register.js';
 import { AppError } from '../errors.js';
+import { assertHumanized } from '../humanize/gate.js';
 import { assertPacing, assertQuietHours, awaitDelay } from '../domain/pacing.js';
 import { assertMessageValid, assertNoteValid } from '../domain/validation.js';
 import { consumeApproval, prepareApproval, releaseMessageClaim } from '../domain/approvals.js';
@@ -242,7 +243,14 @@ async function sendConnectionRequestSerialized(deps: Deps, input: { approvalId: 
   return { status: outcome.status, person: deps.store.getPerson(person.id), ...(warnings.length > 0 ? { warnings } : {}) };
 }
 
-export async function prepareMessage(deps: Deps, input: { personId: string; campaignId?: string; text: string; variantId?: string; stage?: 'follow_up'; personalization?: Personalization }) {
+/**
+ * `skipHumanizerGate` is for callers whose text is not agent-written prose: the dashboard (the owner
+ * typed or edited it) and the scheduler (a draft the owner reviews before anything is prepared for send).
+ * The MCP tools never pass it, so an AI client cannot skip the gate.
+ */
+export interface PrepareOptions { skipHumanizerGate?: boolean }
+
+export async function prepareMessage(deps: Deps, input: { personId: string; campaignId?: string; text: string; variantId?: string; stage?: 'follow_up'; personalization?: Personalization }, opts: PrepareOptions = {}) {
   const person = deps.store.getPerson(input.personId);
   assertCampaignTarget(deps, person.id, input.campaignId);
   if (person.relationship !== 'connected' && deps.store.inviteStateFor(person.id) !== 'accepted') {
@@ -255,6 +263,9 @@ export async function prepareMessage(deps: Deps, input: { personId: string; camp
     settings,
     priorMessages: deps.store.messagesTo(person.id).map((interaction) => interaction.text ?? ''),
   });
+  // The final text the agent supplied (a variant template is already filled in by now). Nothing is
+  // written before this point, so a refusal leaves no approval, interaction or snapshot.
+  if (!opts.skipHumanizerGate) assertHumanized(deps, input.text);
   assertQuietHours(settings, deps.now());
   assertPacing('message', deps.store, settings, deps.now(), pacingOpts(input.campaignId));
   const variantId = input.variantId ? resolveVariantId(deps.store, input.variantId) : undefined;
@@ -410,7 +421,7 @@ export async function cancelApproval(deps: Deps, input: { approvalId: string }) 
  * approval still controls the send, so a due reminder can never become an
  * automatic one.
  */
-export async function prepareFollowUp(deps: Deps, input: { personId: string; campaignId?: string; text: string; variantId?: string; personalization?: Personalization }) {
+export async function prepareFollowUp(deps: Deps, input: { personId: string; campaignId?: string; text: string; variantId?: string; personalization?: Personalization }, opts: PrepareOptions = {}) {
   const person = deps.store.getPerson(input.personId);
   const status = followUpStatus({
     person,
@@ -429,7 +440,7 @@ export async function prepareFollowUp(deps: Deps, input: { personId: string; cam
       { personId: person.id, reason: status.reason, dueAt: status.dueAt },
     );
   }
-  const prepared = await prepareMessage(deps, { ...input, stage: 'follow_up' });
+  const prepared = await prepareMessage(deps, { ...input, stage: 'follow_up' }, opts);
   return { ...prepared, followUp: { dueAt: status.dueAt, daysSinceLastMessage: status.daysSinceLastMessage } };
 }
 
@@ -481,10 +492,10 @@ export function registerActionTools(server: McpServer, deps: Deps): void {
   registerTool(server, deps, 'send_connection_request', 'Send the prepared connection request. Requires its approval id.', z.object({
     approvalId: z.string(),
   }), sendConnectionRequest);
-  registerTool(server, deps, 'prepare_message', 'Validate and preview a message. Nothing is sent.', z.object({
+  registerTool(server, deps, 'prepare_message', 'Validate and preview a message. Nothing is sent. The exact text must already have been through the full humanizer skill and been recorded with record_humanized, or this fails with HUMANIZER_REQUIRED.', z.object({
     personId: z.string(), campaignId: z.string().optional(), text: z.string(), variantId: z.string().optional().describe('A variant code such as M1, F1 or N1, or its id.'), personalization: personalizationSchema.optional(),
   }), prepareMessage);
-  registerTool(server, deps, 'prepare_follow_up', 'Prepare a follow-up for a connected person whose window is due. Nothing is sent.', z.object({
+  registerTool(server, deps, 'prepare_follow_up', 'Prepare a follow-up for a connected person whose window is due. Nothing is sent. The exact text must already have been through the full humanizer skill and been recorded with record_humanized, or this fails with HUMANIZER_REQUIRED.', z.object({
     personId: z.string(), campaignId: z.string().optional(), text: z.string(), variantId: z.string().optional().describe('A variant code such as M1, F1 or N1, or its id.'), personalization: personalizationSchema.optional(),
   }), prepareFollowUp);
   registerTool(server, deps, 'send_message', 'Send the prepared message. Requires its approval id.', z.object({

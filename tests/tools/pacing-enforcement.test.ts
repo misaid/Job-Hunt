@@ -27,7 +27,7 @@ beforeEach(() => {
       sendInvite: async (slug: string) => { if (inviteThrows) throw inviteThrows; invites.push(slug); return { status: inviteStatus }; },
       sendMessage: async () => ({ status: 'sent' }),
     } as never,
-    config: { dataDir: dir } as never,
+    config: { dataDir: dir, requireHumanizer: false } as never,
     now: () => new Date('2026-10-19T12:00:00Z'),
     // A real await: lets a second concurrent send run its own pre-checks during the "delay".
     sleep: () => new Promise((resolve) => setTimeout(resolve, 5)),

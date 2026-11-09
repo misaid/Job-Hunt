@@ -38,7 +38,7 @@ beforeEach(() => {
     sendMessage: async (slug: string, text: string) => { markEntered(); await gate; sent.push(`${slug}:${text}`); return { status: 'sent' }; },
   };
   deps = {
-    store, browser: withBrowserMutex(raw as never, mutex), config: { dataDir: dir } as never,
+    store, browser: withBrowserMutex(raw as never, mutex), config: { dataDir: dir, requireHumanizer: false } as never,
     now, sleep: async () => undefined, random: () => 0.5,
   };
   const person = store.upsertPerson({

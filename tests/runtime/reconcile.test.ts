@@ -24,7 +24,7 @@ function open(): Deps {
       sendInvite: async () => { if (notSent) throw notSent; return { status: 'sent' }; },
       sendMessage: async () => { if (notSent) throw notSent; return { status: 'sent' }; },
     } as never,
-    config: { dataDir: dir } as never,
+    config: { dataDir: dir, requireHumanizer: false } as never,
     now: () => clock,
     sleep: async () => undefined,
     random: () => 0.5,

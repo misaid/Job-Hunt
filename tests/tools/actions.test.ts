@@ -5,7 +5,12 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { StateFile } from '../../src/store/state.js';
 import { Store } from '../../src/store/repository.js';
 import type { Deps } from '../../src/deps.js';
-import { prepareConnectionRequest, prepareMessage, sendConnectionRequest, sendMessage } from '../../src/tools/actions.js';
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { prepareConnectionRequest, prepareFollowUp, prepareMessage, registerActionTools, sendConnectionRequest, sendMessage } from '../../src/tools/actions.js';
+import { registerStatsTools } from '../../src/tools/stats.js';
+import { recordHumanized } from '../../src/humanize/ledger.js';
 import { actionLogPath, readActionLog } from '../../src/tools/log.js';
 import { AppError } from '../../src/errors.js';
 
@@ -24,7 +29,7 @@ beforeEach(() => {
       sendInvite: async (slug: string, note?: string) => { sent.push(`invite:${slug}:${note ?? ''}`); return { status: 'sent' }; },
       sendMessage: async (slug: string, text: string, recipientName: string) => { sent.push(`message:${slug}:${recipientName}:${text}`); return { status: 'sent' }; },
     } as never,
-    config: { dataDir: dir } as never,
+    config: { dataDir: dir, requireHumanizer: false } as never,
     now: () => new Date('2026-10-19T12:00:00Z'),
     sleep: async () => undefined,
     random: () => 0.5,
@@ -178,5 +183,107 @@ describe('message tools', () => {
       expect.objectContaining({ tool: 'send_message', outcome: 'error' }),
     ]);
     await expect(sendMessage(deps, { approvalId: prepared.approvalId })).rejects.toThrow(/already used/i);
+  });
+});
+
+describe('humanizer gate on outreach messages', () => {
+  let jobhuntDir: string;
+  const TEXT = 'Hi Dana, I saw the platform talk and would love a short chat.';
+
+  beforeEach(() => {
+    jobhuntDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lmcp-jh-'));
+    deps.config = { dataDir: dir, jobhuntDir, requireHumanizer: true } as never;
+  });
+  afterEach(() => fs.rmSync(jobhuntDir, { recursive: true, force: true }));
+
+  function counts() {
+    return {
+      approvals: deps.store.listApprovals().length,
+      interactions: deps.store.listInteractions({}).length,
+      snapshots: deps.store.raw().draftContexts.length,
+    };
+  }
+
+  it('prepare_message with unrecorded text throws HUMANIZER_REQUIRED and writes nothing', async () => {
+    const { campaign, person } = seedPerson('connected');
+    const before = counts();
+    await expect(prepareMessage(deps, { personId: person.id, campaignId: campaign.id, text: TEXT }))
+      .rejects.toMatchObject({
+        code: 'HUMANIZER_REQUIRED',
+        remedy: 'Run the full humanizer skill on this text, then call record_humanized with the final text.',
+      });
+    expect(counts()).toEqual(before);
+    expect(fs.existsSync(path.join(jobhuntDir, 'humanized.json'))).toBe(false);
+  });
+
+  it('prepare_follow_up with unrecorded text throws HUMANIZER_REQUIRED and writes nothing', async () => {
+    const { campaign, person } = seedPerson('connected');
+    deps.store.appendInteraction({ type: 'message_sent', personId: person.id, campaignId: campaign.id, text: 'Earlier hello there' });
+    deps.now = () => new Date('2026-11-19T12:00:00Z');
+    const before = counts();
+    await expect(prepareFollowUp(deps, { personId: person.id, campaignId: campaign.id, text: TEXT }))
+      .rejects.toMatchObject({ code: 'HUMANIZER_REQUIRED' });
+    expect(counts()).toEqual(before);
+    recordHumanized(jobhuntDir, [TEXT]);
+    const prepared = await prepareFollowUp(deps, { personId: person.id, campaignId: campaign.id, text: TEXT });
+    expect(prepared.approvalId).toBeTruthy();
+  });
+
+  it('passes after the exact final text is recorded, ignoring whitespace and quote style', async () => {
+    const { campaign, person } = seedPerson('connected');
+    recordHumanized(jobhuntDir, [`${TEXT} It's "quick".`]);
+    const prepared = await prepareMessage(deps, { personId: person.id, campaignId: campaign.id, text: `${TEXT}  It’s “quick”.` });
+    expect(prepared.approvalId).toBeTruthy();
+  });
+
+  it('checks the final composed text, so an edited template still needs a pass', async () => {
+    const { campaign, person } = seedPerson('connected');
+    deps.store.saveVariant({ name: 'tpl', stage: 'first_message', template: 'Hi [first_name], loved [topic].' });
+    recordHumanized(jobhuntDir, ['Hi [first_name], loved [topic].']);
+    await expect(prepareMessage(deps, { personId: person.id, campaignId: campaign.id, text: 'Hi Dana, loved the platform talk.', variantId: 'M1' }))
+      .rejects.toMatchObject({ code: 'HUMANIZER_REQUIRED' });
+  });
+
+  it('accepts a user-skipped text', async () => {
+    const { campaign, person } = seedPerson('connected');
+    recordHumanized(jobhuntDir, [TEXT], { skippedByUser: { reason: 'owner wrote this one' } });
+    await expect(prepareMessage(deps, { personId: person.id, campaignId: campaign.id, text: TEXT })).resolves.toBeTruthy();
+  });
+
+  it('is bypassed when requireHumanizer is false', async () => {
+    const { campaign, person } = seedPerson('connected');
+    deps.config = { dataDir: dir, jobhuntDir, requireHumanizer: false } as never;
+    await expect(prepareMessage(deps, { personId: person.id, campaignId: campaign.id, text: TEXT })).resolves.toBeTruthy();
+  });
+
+  it('is skipped for dashboard and scheduler callers that pass skipHumanizerGate', async () => {
+    const { campaign, person } = seedPerson('connected');
+    await expect(prepareMessage(deps, { personId: person.id, campaignId: campaign.id, text: TEXT }, { skipHumanizerGate: true })).resolves.toBeTruthy();
+  });
+
+  it('does not gate connection notes', async () => {
+    const { campaign, person } = seedPerson();
+    await expect(prepareConnectionRequest(deps, { personId: person.id, campaignId: campaign.id, note: 'Hi Dana, saw the platform team.' })).resolves.toBeTruthy();
+  });
+
+  it('works end to end over MCP: blocked, record_humanized, then prepared', async () => {
+    const { campaign, person } = seedPerson('connected');
+    const server = new McpServer({ name: 't', version: '0.0.0' });
+    registerActionTools(server, deps);
+    registerStatsTools(server, deps);
+    const client = new Client({ name: 'c', version: '0.0.0' });
+    const [ct, st] = InMemoryTransport.createLinkedPair();
+    await Promise.all([client.connect(ct), server.connect(st)]);
+    const call = async (name: string, args: Record<string, unknown>) => {
+      const res = await client.callTool({ name, arguments: args });
+      return JSON.parse((res.content as Array<{ text: string }>)[0]?.text ?? '{}');
+    };
+    const prep = { personId: person.id, campaignId: campaign.id, text: TEXT };
+    expect(await call('prepare_message', prep)).toMatchObject({ ok: false, error: { code: 'HUMANIZER_REQUIRED' } });
+    expect(await call('record_humanized', { texts: [TEXT] })).toEqual({ ok: true, data: { recorded: 1, skippedByUser: false } });
+    expect((await call('prepare_message', prep)).ok).toBe(true);
+    expect(await call('record_humanized', { texts: [' '], skippedByUser: { reason: '  ' } })).toMatchObject({ ok: false, error: { code: 'INVALID_INPUT' } });
+    await client.close();
+    await server.close();
   });
 });
