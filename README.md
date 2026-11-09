@@ -221,7 +221,7 @@ Prose written for you must go through the full humanizer skill (all 25 patterns,
 
 ## Fixed apply rules
 
-These are rules in the apply skill, not judgment calls:
+These are rules in the apply skill (and in the Telegram skill, which fills to the review page and hands over), not judgment calls:
 
 - The agent never clicks Submit. You do.
 - The agent never ticks a privacy, consent, arbitration or acknowledgement box. It leaves each one unticked and lists them for you.

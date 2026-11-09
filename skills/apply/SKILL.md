@@ -275,7 +275,7 @@ When a review/confirmation page is reached or all fields on a single-page form a
 
 1. Take a screenshot
 2. Confirm everything looks correct
-3. **Stop.** Do not click Submit, Send or anything that sends the application (rule 1). Tell the user the application is ready on the review page in their Chrome, list the boxes left for them (rule 2) and any file they must upload by hand, and ask them to submit it themselves.
+3. **Stop.** Never click Submit, Send or anything that sends the application (rule 1). Tell the user the application is ready on the review page in their Chrome, list the boxes left for them (rule 2) and any file they must upload by hand, and ask them to submit it themselves.
 
 ### Step 9: Hand Over
 
