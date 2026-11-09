@@ -134,17 +134,17 @@ Parse each message and classify:
    - Store in the pending confirmation: `job_url`, `form_url` (the direct ATS form URL navigated to), and `field_mapping` (the full approved field→value JSON)
    - Wait for user confirmation via Telegram (will arrive as a reply in a future poll cycle)
 
-5. When field-approval confirmation arrives (Step 5), re-navigate to `form_url`, fill all fields, then send a **second confirmation** (submit approval) with a screenshot description and ask: `"Everything looks good — submit?"`
-   - Store this as a new pending confirmation with `stage: "submit-approval"`
+5. When field-approval confirmation arrives (Step 5), re-navigate to `form_url` and fill all fields using the apply skill's rules (`skills/apply/SKILL.md`): never tick a privacy, consent or acknowledgement box (leave each unticked and list it), flag file uploads for the user, and stop at the review page. **Stop there. Never click Submit, Send or anything that sends the application.**
 
-6. When submit-approval arrives, click Submit, then log the application (Step 9 of the apply skill).
+6. Then message the user on Telegram that the application is filled up to the review page in their Chrome: list the boxes left for them and any file they must upload by hand, and ask them to submit it themselves. Remove the pending confirmation and add the job to Recent Actions as "ready on the review page".
+
+7. When the user later says it is submitted (a Telegram reply such as `submitted` or `done`, or in Claude Code), run `/jobhunt:submitted` for that job: it logs the application and starts its outreach. Do not log it as submitted yourself and do not guess that a form was submitted.
 
 **Sending the proposal:** Use the send message helper (Step 8) with the full field summary. Keep it under 4000 chars. If longer, split into: (1) auto-fill fields, (2) proposed answers, (3) needs input.
 
-**Two-phase confirmation flow:**
-- Phase 1 (`stage: field-approval`): User approves the field→value mapping
-- Phase 2 (`stage: submit-approval`): User approves the final form before clicking Submit
-- Never skip phase 2 — submitting a job application is irreversible
+**Approval flow:**
+- `stage: field-approval`: the user approves the field→value mapping. The agent then fills the form up to the review page and stops.
+- Submitting is the user's step, never the agent's. There is no second approval stage.
 
 ### Step 4b: Handle Search Request
 
@@ -240,8 +240,7 @@ A confirmation reply is either:
    - "yes but [changes]" → approve with modifications
    - A number (e.g., "2") → select that option from a list
 3. Execute the approved action:
-   - `stage: field-approval` → re-navigate to `form_url`, fill fields using `field_mapping`, then send submit-approval prompt
-   - `stage: submit-approval` → click Submit, log application
+   - `stage: field-approval` → re-navigate to `form_url`, fill fields using `field_mapping` up to the review page, stop, and message the user to submit it themselves (Step 4a, items 5-6)
    - Search result selection → start apply workflow for selected job
 4. Send confirmation of what was done
 5. Remove from Pending Confirmations, add to Recent Actions
@@ -296,7 +295,7 @@ jq -r '.result.message_id'
 - **HEADLESS.** Never use AskUserQuestion. All interaction happens through Telegram.
 - **Acknowledge fast.** Send a quick reply before starting long operations (apply, search, tailor).
 - **Suggest before acting.** For apply: always send the proposal and wait for Telegram confirmation before filling fields.
-- **Never skip submit confirmation.** Submitting an application is irreversible — always require explicit approval.
+- **Never submit.** Submitting an application is irreversible and is the user's step: fill up to the review page, stop, and tell the user. Log it with `/jobhunt:submitted` only after they say it is submitted.
 - **Exit silently** if no new messages. Don't log empty polls.
 - **Concise messages.** Mobile-first. No walls of text.
 - **Track everything** in telegram-state.md so confirmations persist across poll cycles.

@@ -522,3 +522,45 @@ describe('locations and queued drafts', () => {
     expect(flow.indexOf('**Campaign**')).toBeLessThan(flow.indexOf('**Apply**'));
   });
 });
+
+describe('nothing under skills/ tells the agent to click Submit', () => {
+  const walk = (dir: string): string[] =>
+    fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(dir, e.name)) : [path.join(dir, e.name)]));
+  const files = walk(path.join(root, 'skills')).filter((f) => f.endsWith('.md'));
+
+  /** Each match of "click Submit" with the sentence around it, markdown emphasis and list markers removed. */
+  function clickSubmitSentences(text: string): string[] {
+    const found: string[] = [];
+    for (const line of text.split('\n')) {
+      if (!/click\s+(the\s+)?submit/i.test(line)) continue;
+      const plain = line.replace(/\*+/g, '').replace(/^\s*(?:[-*]|\d+\.)\s+/, '');
+      for (const sentence of plain.split(/(?<=[.!?:])\s+/)) {
+        if (/click\s+(the\s+)?submit/i.test(sentence)) found.push(sentence.trim());
+      }
+    }
+    return found;
+  }
+
+  it('the helper accepts only "Never ..." sentences', () => {
+    expect(clickSubmitSentences('- **Never click Submit.** Fill up to the review page.')).toEqual(['Never click Submit.']);
+    expect(clickSubmitSentences('3. **Stop.** Do not click Submit, Send.')).toEqual(['Do not click Submit, Send.']);
+    expect(clickSubmitSentences('When approval arrives, click Submit, then log it.')).toEqual(['When approval arrives, click Submit, then log it.']);
+  });
+
+  it('only a sentence that begins with Never may mention clicking Submit', () => {
+    expect(files.length).toBeGreaterThan(5);
+    for (const f of files) {
+      for (const sentence of clickSubmitSentences(fs.readFileSync(f, 'utf8'))) {
+        expect(sentence, `${path.relative(root, f)}: "${sentence}"`).toMatch(/^never\b/i);
+      }
+    }
+  });
+
+  it('the telegram skill fills to the review page, hands submission to the user and logs through /jobhunt:submitted', () => {
+    const text = skill('jobsearch-telegram');
+    expect(text).toMatch(/review page/);
+    expect(text).toContain('/jobhunt:submitted');
+    expect(text).not.toMatch(/submit-approval/);
+    expect(text).toMatch(/never tick a privacy, consent or acknowledgement box/i);
+  });
+});
