@@ -99,7 +99,7 @@ Array.from(document.querySelectorAll('[class*="job"], [class*="listing"], [class
 
 If that selector does not match, take a screenshot to understand the page, then write a targeted selector. The goal is the listing rows only (title, company, location, salary, link). Fallback: `read_page`, never `get_page_text`.
 
-**LinkedIn**: call `search_jobs` with `keywords` and `location` for each pairing. It stores what it finds and returns `jobs` with their `id` values, so these jobs need no `save_discovered_job`.
+**LinkedIn**: call `search_jobs` with `keywords` and `location` for each pairing. Write the place in full ("Edmonton, Alberta", "Calgary, Alberta"): the tool resolves it to LinkedIn's own place and returns it as `searchedLocation`. Check that `searchedLocation` is the place the user meant, and say it in the results ("LinkedIn, Edmonton, Alberta, Canada"). If it is not, search again with a fuller name; never keep results for the wrong city. If the tool errors because LinkedIn does not know the place, retry once with "City, Province, Country" and otherwise list LinkedIn as skipped with that reason. It stores what it finds and returns `jobs` with their `id` values, so these jobs need no `save_discovered_job`.
 
 Hiring.cafe is only a search tool. Never show hiring.cafe links to the user: resolve the direct employer URL for the jobs you present (Step 6).
 

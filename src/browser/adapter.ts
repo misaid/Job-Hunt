@@ -12,6 +12,7 @@ import { selectRecentJobs } from '../domain/jobs.js';
 import { isCompanyPageUrl, parseCompanyIdFromHtml, parseSoleCompanySlugFromSearchHtml } from '../domain/company.js';
 import { AppError } from '../errors.js';
 import { assertSendableText } from '../domain/validation.js';
+import { expandRegion } from './regions.js';
 
 const PAGE_SIZE = 10;
 
@@ -33,6 +34,14 @@ export interface SearchJobsInput {
 export interface JobSearchResult {
   jobs: RawJob[];
   hiddenRemote: number;
+  /** The place LinkedIn was actually asked about (its own display name), so a caller can tell if it was not the one meant. */
+  searchedLocation?: string;
+}
+
+/** One hit from LinkedIn's place lookup. */
+interface GeoHit {
+  id: string;
+  displayName: string;
 }
 
 export interface Browser {
@@ -145,7 +154,22 @@ export interface OverlayState {
   drafts: string[];
 }
 
+/** The best hit for what was typed: an exact name, then one that starts with it plus a comma, then a prefix, then LinkedIn's first. */
+function pickGeoHit(hits: GeoHit[], text: string): GeoHit | undefined {
+  const wanted = text.trim().toLowerCase();
+  const name = (hit: GeoHit): string => hit.displayName.toLowerCase();
+  return (
+    hits.find((hit) => name(hit) === wanted) ??
+    hits.find((hit) => name(hit).startsWith(`${wanted},`)) ??
+    hits.find((hit) => name(hit).startsWith(wanted)) ??
+    hits[0]
+  );
+}
+
 export class PlaywrightBrowser implements Browser {
+  /** Place text (lower-cased) to the LinkedIn place it resolved to. A place keeps its id, so each is looked up once. */
+  private readonly geoCache = new Map<string, GeoHit>();
+
   constructor(
     private readonly session: SessionHandle,
     private readonly artifactsDir: string,
@@ -298,16 +322,90 @@ export class PlaywrightBrowser implements Browser {
     return results;
   }
 
+  /**
+   * LinkedIn's job search ignores a free-text location and silently uses the account's saved city, so the place is
+   * resolved to LinkedIn's own location id first and the search is made with that id. If the page then does not
+   * carry the id, the results are for some other place and are refused instead of returned.
+   */
   async searchJobs(input: SearchJobsInput): Promise<JobSearchResult> {
     return withArtifacts(this.session.page, this.artifactsDir, 'jobs', async () => {
-      const html = await this.navigate(LINKEDIN.jobsSearch(input.keywords, input.location), 'jobs-navigate');
+      await ensureSession(this.session);
+      const place = await this.resolveLocation(input.location);
+      const html = await this.navigate(LINKEDIN.jobsSearch(input.keywords, place.id), 'jobs-navigate');
+      if (!this.session.page.url().includes(`geoId=${place.id}`)) {
+        throw new AppError(
+          'SELECTOR_FAILED',
+          `LinkedIn did not apply the location "${place.displayName}" to the job search`,
+          'LinkedIn changed its job search page, so the results would be for a different place and were not returned. Nothing was saved.',
+          { step: 'jobs-location' },
+        );
+      }
       const parsed = parseJobsHtml(html, this.now());
       // A page with no cards is either genuinely empty or no longer matches our
       // selectors. Only an explicit no-results marker may mean "no jobs".
       if (parsed.length === 0 && !looksLikeNoResultsPage(html)) {
         throw new Error('the jobs page contained no recognizable postings');
       }
-      return selectRecentJobs(parsed, input.limit === undefined ? {} : { limit: input.limit });
+      return { ...selectRecentJobs(parsed, input.limit === undefined ? {} : { limit: input.limit }), searchedLocation: place.displayName };
+    });
+  }
+
+  /** Looks a place up with LinkedIn's own location lookup. Cached per place text for the life of this browser. */
+  private async resolveLocation(location: string): Promise<GeoHit> {
+    const text = location.trim();
+    const key = text.toLowerCase();
+    const cached = this.geoCache.get(key);
+    if (cached) return cached;
+
+    // First the text as written; LinkedIn's lookup understands "Edmonton, Alberta" but not "Calgary, AB".
+    let hit = pickGeoHit(await this.geoLookup(text), text);
+    if (!hit && text.includes(',')) {
+      // Retry on the city alone, but only accept a hit that is that city AND agrees with the state or province
+      // that was written, so "Springfield, IL" can never become Springfield, Massachusetts.
+      const [city = '', region = ''] = text.split(',').map((part) => part.trim());
+      const regionName = expandRegion(region).toLowerCase();
+      hit = (await this.geoLookup(city)).find((candidate) => {
+        const name = candidate.displayName.toLowerCase();
+        return name.startsWith(`${city.toLowerCase()},`) && (regionName === '' || name.includes(regionName));
+      });
+    }
+    if (!hit) {
+      throw new AppError(
+        'INVALID_INPUT',
+        `LinkedIn did not recognise the location "${text}"`,
+        'Use a place name LinkedIn knows, written in full, for example "Edmonton, Alberta, Canada". Nothing was searched.',
+        { step: 'jobs-location' },
+      );
+    }
+    this.geoCache.set(key, hit);
+    return hit;
+  }
+
+  private async geoLookup(query: string): Promise<GeoHit[]> {
+    const unusable = (why: string): AppError =>
+      new AppError(
+        'SELECTOR_FAILED',
+        `LinkedIn's location lookup gave an unusable answer (${why})`,
+        'LinkedIn may be limiting requests or may have changed this lookup. Wait a few minutes and retry. Nothing was searched.',
+        { step: 'jobs-location' },
+      );
+    let response: { status(): number; text(): Promise<string> };
+    try {
+      response = await this.session.context.request.get(LINKEDIN.geoLookup(query), { timeout: 15_000 });
+    } catch (err) {
+      throw unusable(err instanceof Error ? err.message.split('\n')[0] ?? 'request failed' : 'request failed');
+    }
+    if (response.status() >= 400) throw unusable(`HTTP ${response.status()}`);
+    let body: unknown;
+    try {
+      body = JSON.parse(await response.text());
+    } catch {
+      throw unusable('not JSON');
+    }
+    if (!Array.isArray(body)) throw unusable('not a list');
+    return body.flatMap((item: unknown) => {
+      const { id, displayName } = (item ?? {}) as { id?: unknown; displayName?: unknown };
+      return typeof id === 'string' && /^\d+$/.test(id) && typeof displayName === 'string' ? [{ id, displayName }] : [];
     });
   }
 

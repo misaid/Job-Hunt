@@ -25,7 +25,13 @@ export async function searchJobs(deps: Deps, input: { keywords: string; location
     if (created) discovered += 1;
     return stored;
   });
-  return { jobs, discovered, hiddenRemote: found.hiddenRemote };
+  return {
+    jobs,
+    discovered,
+    hiddenRemote: found.hiddenRemote,
+    // The place LinkedIn actually searched; show it, so a place that was resolved differently than meant is noticed.
+    ...(found.searchedLocation !== undefined ? { searchedLocation: found.searchedLocation } : {}),
+  };
 }
 
 const JOB_STATUSES = ['new', 'campaign_started', 'applied', 'phone_screen', 'onsite', 'offer', 'rejected', 'skipped'] as const;
@@ -133,7 +139,7 @@ export async function recordSubmission(deps: Deps, input: { jobId: string; appli
 }
 
 export function registerJobTools(server: McpServer, deps: Deps): void {
-  registerTool(server, deps, 'search_jobs', 'Search LinkedIn job postings by role and location. Results are ordered most recent first and fully-remote postings are hidden. Read-only on LinkedIn.', z.object({
+  registerTool(server, deps, 'search_jobs', 'Search LinkedIn job postings by role and location. The location is resolved to LinkedIn\'s own place (e.g. "Edmonton, Alberta" becomes "Edmonton, Alberta, Canada") and the place actually searched is returned as searchedLocation; check it is the place meant, and retry with a fuller name if not. An unknown place is an error, never a silent fallback to another city. Results are ordered most recent first and fully-remote postings are hidden. Read-only on LinkedIn.', z.object({
     keywords: z.string(), location: z.string(), limit: z.number().int().min(1).max(100).optional(),
   }), searchJobs);
   registerTool(server, deps, 'list_jobs', 'List stored job records, newest first.', z.object({
