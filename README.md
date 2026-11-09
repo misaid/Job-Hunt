@@ -1,13 +1,268 @@
-# LinkedIn Outreach MCP
+# jobhunt
 
-A local MCP server for job-hunting outreach on your own LinkedIn account. It finds
-people at a target company, ranks them, prepares connection requests, and — after
-someone accepts — hands your AI client the job context it needs to draft a specific
-first message.
+jobhunt is a Claude Code plugin for a whole job search on your own machine. You ask for jobs in plain words ("search for backend developer jobs in Edmonton and Calgary"). It searches several sources, scores each job against your profile, tailors your resume and cover letter, fills the application up to the review page, and runs LinkedIn outreach (connection requests, messages, follow-ups) that only sends what you approve. A background service keeps a dashboard (J\*b Hunt) and the one LinkedIn browser running all the time.
 
-Nothing is sent without a prepared approval id. Over stdio nothing runs in the background; the optional [central service](#central-service-over-tailnet) runs read-only and draft-only scheduled routines.
+The flow, in six lines:
 
-## Features
+1. **Search**: one request, several titles and places; every job is saved, fit-scored and ranked.
+2. **Pick** per job: apply now, campaign first (look for a referral before applying), or skip.
+3. **Campaign first**: connection requests go out without a note within the caps; messages are drafted, never sent without your approval.
+4. **Apply**: resume tailored, cover letter written, form filled in your own Chrome up to the review page. You tick the consent boxes and press Submit.
+5. **Say "submitted"**: the job is recorded as applied (saying it twice duplicates nothing) and its campaign starts or continues.
+6. **Approve outreach**: messages and follow-ups wait as drafts until you approve each one.
+
+## Quick start
+
+1. Install the requirements below (Node, Claude Code, the Claude in Chrome extension, a LaTeX distribution).
+2. In Claude Code:
+
+   ```
+   /plugin marketplace add misaid/linkedin-mcp
+   /plugin install jobhunt@jobhunt
+   /jobhunt:setup
+   ```
+
+3. Follow setup. It builds the plugin, creates your data folder, asks for your resume variants, preferences and work history, signs you in to LinkedIn, installs the background service, connects Claude Code to it and prints the dashboard address.
+4. Say "search for IT support jobs in Calgary".
+
+Everything else in this file explains those steps in detail, or covers what to do when something goes wrong ([Troubleshooting](#troubleshooting)). To check your own install end to end, use the [smoke checklist](docs/jobhunt-smoke-checklist.md).
+
+## Requirements
+
+- **Node >= 22.13** (SQLite state uses `node:sqlite`).
+- **Claude Code**.
+- **Claude in Chrome**, the Chrome extension that lets Claude Code drive your own Chrome. jobhunt uses it for hiring.cafe, the Indeed "Jobs for you" feed, reading postings that are not on LinkedIn, and filling applications. Without it those steps are skipped and reported.
+- **The Indeed connector** (optional). A claude.ai connector you switch on yourself in your claude.ai connector settings; a plugin cannot do that for you. Without it Indeed search is skipped and reported.
+- **A LaTeX distribution with `pdflatex`** for compiling resumes and cover letters (TeX Live on Linux, MacTeX on macOS). Only needed if your resume variants are LaTeX; a plain resume file works without it.
+- **Linux (systemd user service) or macOS (launchd)** for the always-on service. Windows is not supported for the service; use WSL.
+- A LinkedIn account you are willing to use for this. Automation is against LinkedIn's User Agreement; low volume and human approval reduce, but do not remove, the risk of restriction.
+
+Missing optional pieces never stop setup. `/jobhunt:setup` reports each one with how to fix it.
+
+## Install and first run
+
+The repository is a Claude Code plugin named `jobhunt` (skills, a form-answer hook and the `jobhunt` command line tool). From inside Claude Code:
+
+```
+/plugin marketplace add misaid/linkedin-mcp
+/plugin install jobhunt@jobhunt
+```
+
+From a shell the same steps are `claude plugin marketplace add misaid/linkedin-mcp` and `claude plugin install jobhunt@jobhunt`. Skills then run as `/jobhunt:setup`, `/jobhunt:search`, `/jobhunt:apply` and so on. To try the plugin from a checkout without installing it, run `claude --plugin-dir .` from the repository root.
+
+Then run `/jobhunt:setup` (it also runs on its own, inline, the first time any jobhunt skill finds no data folder). It is safe to run again: it checks what exists and does only what is missing.
+
+| Step | What it does |
+|---|---|
+| Build | The repository does not commit `dist/` or `node_modules/`, so a fresh install is built once in the plugin directory: `npm ci && npm run build`. |
+| `jobhunt bootstrap` | Installs dependencies and builds if that has not happened, and fetches the Playwright Chromium browser (the headless browser the service uses for LinkedIn). Safe to repeat. |
+| Data folder | Creates `~/.jobhunt` (or `JOBHUNT_DIR`). Offers to import an old `~/.proficiently` folder. |
+| Interview and files | Your folder of resume variants (and an optional base cover letter), job preferences in your order of preference, optional LinkedIn contacts export, a work history interview and an answer bank for application forms. |
+| `jobhunt doctor` | Checks Node, `pdflatex` and whether the service is installed. A `FAIL` must be fixed; a `warn` is reported as a gap. |
+| `jobhunt login` | Opens a visible Chromium window for you to sign in to LinkedIn once. Needs a display, and the service must not be running (see [The background service](#the-background-service)). |
+| `jobhunt service install` | Installs and starts the always-on service. |
+| `jobhunt register` | Adds the service's MCP endpoint to Claude Code with a client token. |
+| `jobhunt open` | Prints the dashboard address with its access token and opens it. |
+| Profile | Calls `save_my_profile` so fit scoring and drafting work, and `auth_status` to confirm the LinkedIn session. If the jobhunt tools are not in the session yet, restart Claude Code (or reconnect with `/mcp`) and run `/jobhunt:setup` again. |
+
+By hand, the build is, in the plugin directory (`${CLAUDE_PLUGIN_ROOT}`, under `~/.claude/plugins/cache/jobhunt/jobhunt/<version>/`):
+
+```bash
+npm ci && npm run build
+node dist/cli-main.js bootstrap   # fetches the Playwright Chromium browser
+```
+
+Until the build exists the form-answer hook does nothing: Claude Code treats a hook that cannot start as a non-blocking error and the browser keeps working.
+
+### The jobhunt command
+
+`jobhunt` is on your `PATH` only if the package was installed globally. Otherwise run the full form, which works everywhere:
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/dist/cli-main.js" <command>
+```
+
+Everywhere this README writes `jobhunt <command>`, either form works. From a source checkout, `npm run jobhunt -- <command>` also works. Commands: `service`, `open`, `doctor`, `bootstrap`, `login`, `register`, `humanize`, `hook`, `import-proficiently`; `jobhunt help` lists them.
+
+### Where your data lives
+
+There are two folders, on purpose.
+
+| Folder | Holds | Setting |
+|---|---|---|
+| `~/.jobhunt` | Your job-search files: resume variants, base cover letter, `preferences.md`, `profile.md`, `application-data.md`, `linkedin-contacts.csv`, per-job folders under `jobs/`, `job-history.md`, and the humanizer ledger `humanized.json`. Plain files you can read and edit. | `JOBHUNT_DIR` |
+| `~/.local/share/linkedin-mcp` | The outreach server's own state: `state.db`, the LinkedIn browser profile (`profile/`), `clients.json` (client tokens), `dashboard-token`, `audit.log`, `logs/service.log`, `media/`, `screenshots/`. | `LINKEDIN_MCP_DATA_DIR` |
+
+The outreach server existed before jobhunt, and its folder was not moved so that an existing install keeps its data, its signed-in session and its tokens. Never delete the second folder by hand: it holds the pipeline, campaigns and your LinkedIn session.
+
+## The jobhunt flow
+
+Say it in plain words: "search for backend developer jobs in Edmonton and Calgary". The first time, `/jobhunt:setup` runs inline. Then:
+
+1. **Search.** One request can name several titles and locations. Available sources run (the Indeed connector, the Indeed "Jobs for you" feed and hiring.cafe through Claude in Chrome, LinkedIn through the service) and every skipped source is listed with its reason. Each job is saved, fit-scored with `score_job_fit` and ranked, with its source and score on every row.
+2. **Pick per job:** apply now, campaign first (look for a referral before applying), or skip.
+3. **Campaign** (`/jobhunt:campaign`, if you chose campaign first): the job moves to the Campaign started stage on the dashboard Board, connection requests go out without a note within the caps (10 a day, 40 a week), and messages are drafted but sent only when you approve them.
+4. **Apply** (`/jobhunt:apply`): the closest resume variant is tailored, a cover letter is written if the form wants one, and the form is filled in a tab the agent opens in your Chrome, up to the review page. You submit (see [Fixed apply rules](#fixed-apply-rules)).
+5. **Say "submitted".** `/jobhunt:submitted` records the job as applied (saying it twice duplicates nothing), starts the campaign if there was none, and leaves messages as drafts.
+
+Prose written for you (resume edits, the cover letter body, open-ended answers, outreach messages) goes through the full humanizer once before use; facts and template fill-ins do not ([Humanizer](#humanizer)).
+
+| Skill | Use it to |
+|---|---|
+| `/jobhunt:setup` | first-run setup, checks, service install |
+| `/jobhunt:search` | find, score and rank jobs |
+| `/jobhunt:campaign` | start outreach before applying |
+| `/jobhunt:apply` | fill applications up to the review page |
+| `/jobhunt:submitted` | log a submitted application and start its outreach |
+| `/jobhunt:tailor-resume`, `/jobhunt:cover-letter` | run those steps on their own |
+| `/jobhunt:humanizer` | the humanizer pass the others call |
+| `/jobhunt:network-scan`, `/jobhunt:jobsearch-telegram` | carried over from the upstream skills, not part of the guided flow |
+
+## The background service
+
+One program owns the dashboard, the outreach MCP endpoint, the scheduler (empty by default) and the single headless Chromium. `jobhunt service install` registers it as a systemd user service on Linux or a launchd agent on macOS. It starts at login and restarts if it stops (`Restart=on-failure` after 5 seconds; launchd `KeepAlive`).
+
+```bash
+jobhunt service install     # write the unit, enable and start it
+jobhunt service start
+jobhunt service stop
+jobhunt service restart
+jobhunt service status      # installed / running / whether the unit points at this copy of the plugin
+jobhunt service uninstall   # removes the unit only; your data and logs stay
+jobhunt service logs        # last 100 lines of <data dir>/logs/service.log; -n 300 for more
+jobhunt open                # print the dashboard address with its token and open it
+```
+
+`jobhunt service status` exits 1 when the service is not installed or not running. That is an answer, not a failure of the command.
+
+**Addresses.** The dashboard is `http://127.0.0.1:8787/` (move it with `LINKEDIN_MCP_DASHBOARD_PORT`). The MCP endpoint is `http://127.0.0.1:8788/mcp` (`LINKEDIN_MCP_HTTP_PORT`). Both listen on this machine only. The dashboard needs an access token, which `jobhunt open` puts in the address it prints. The token is stored in `dashboard-token` in the data directory, so the address is the same after every restart and can be bookmarked.
+
+**After a reboot.** The unit is enabled at login, so the service starts when you log in and the dashboard is there. On Linux a user service stops when your last session ends unless lingering is on. `jobhunt service install` prints a note when it is off; run this once so the service also survives logout and starts at boot:
+
+```bash
+loginctl enable-linger $USER
+```
+
+**After a plugin update.** The unit points at the versioned plugin cache folder (`.../jobhunt/jobhunt/<version>/dist/serve.js`), and an update creates a new folder. So after an update: run the build in the new plugin folder (`cd "${CLAUDE_PLUGIN_ROOT}" && npm ci && npm run build`), then `jobhunt service install`, then `jobhunt service status`. `service status` reports `path matches: no` when the unit still points at an older copy. Plugin updates only arrive when the version in `.claude-plugin/plugin.json` is bumped.
+
+**Signing in again.** `jobhunt login` opens a visible browser, so it needs a display, and it refuses with `MCP_RUNNING` while the service holds the browser profile. Stop the service first:
+
+```bash
+jobhunt service stop
+jobhunt login
+jobhunt service start
+```
+
+If login fails or times out (five minutes), still run `jobhunt service start`.
+
+**Not on Linux or macOS.** The service does not run on Windows. Use WSL, or start the server by hand with `npm run serve` in the plugin directory.
+
+### Environment variables
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `JOBHUNT_DIR` | `~/.jobhunt` | Job-search data folder (resume variants, preferences, `humanized.json`), separate from `LINKEDIN_MCP_DATA_DIR` |
+| `LINKEDIN_MCP_DATA_DIR` | `~/.local/share/linkedin-mcp` | State, `clients.json`, `audit.log`, browser profile, service log |
+| `LINKEDIN_MCP_DASHBOARD_PORT` | `8787` | Dashboard port |
+| `LINKEDIN_MCP_HTTP_PORT` | `8788` | Loopback port of the MCP endpoint |
+| `LINKEDIN_MCP_BROWSER_WAIT_MS` | `180000` | How long a browser request queues behind the running one before `BROWSER_BUSY` |
+| `JOBHUNT_REQUIRE_HUMANIZER` | `1` | Set `0` to turn the humanizer checks off |
+| `LINKEDIN_MCP_ALLOWED_HOSTS` | empty | Extra accepted `Host` names (comma-separated), e.g. `<host>.<tailnet>.ts.net` |
+| `LINKEDIN_MCP_TAILSCALE_LOGINS` | empty | When set, requests need a matching `Tailscale-User-Login` header |
+| `LINKEDIN_MCP_ROTATE_DASHBOARD_TOKEN` | unset | `1` for one start issues a new dashboard token |
+
+**Which variables reach the service.** `jobhunt service install` copies only `LINKEDIN_MCP_DATA_DIR`, `LINKEDIN_MCP_DASHBOARD_PORT` and `PATH` from the shell you run it in into the unit. Every other variable above reaches a service you start by hand (`npm run serve`) but not the installed unit. To set one for the service, add an `Environment=` line to a systemd drop-in (`systemctl --user edit jobhunt`, then `jobhunt service restart`) or an `EnvironmentVariables` entry to the launchd plist; a later `jobhunt service install` rewrites the plist. If you move `JOBHUNT_DIR`, set it for the service and for Claude Code alike, otherwise the service and the skills read different humanizer ledgers. The CLI, the hook and `jobhunt register` read these variables from the environment they run in.
+
+## One browser, many agents
+
+Only one headless Chromium may use the LinkedIn profile at a time, but several agents can ask for it: two Claude Code sessions, or a session and the dashboard.
+
+- **The service owns the one Chromium.** Every Claude Code session connects to the service over HTTP and never starts a browser of its own.
+- **Requests queue first in, first out**, with interactive requests ahead of routine (scheduled) ones. A running action is never interrupted.
+- **Waiting is patient.** The default wait is 180 seconds, adjustable with `LINKEDIN_MCP_BROWSER_WAIT_MS` (in milliseconds). A waiting request says what it is queued behind, for example `browser busy: queued behind "reading a thread" (position 2)`. If the wait runs out the request fails with `BROWSER_BUSY` and nothing was started; ask again.
+- **The queue is visible.** `mcp_status` returns a `browserQueue` with what is running and how many are waiting, and the dashboard status strip shows the same.
+- **A second server goes to standby**, so starting `npm run serve` by hand while the service runs never launches a second Chromium (see [One MCP at a time](#one-mcp-at-a-time)).
+
+Claude in Chrome is a different browser: your own Chrome, driven by the agent session itself, not by the service. It is used for hiring.cafe, the Indeed feed, postings outside LinkedIn and filling applications, each in a tab the session opened itself. The service's queue does not hold those calls.
+
+## Message variants: M, F and N codes
+
+Message templates (variants) are used by short codes, assigned automatically when a variant is saved:
+
+- **M1, M2, ...** first messages
+- **F1, F2, ...** follow-ups
+- **N1, N2, ...** connection notes
+
+A code is never changed or reused, so old stats stay attached to the right variant. The long name stays as an optional label. Say "use M2" in chat; tools that take a variant (`prepare_message`, `prepare_follow_up`) accept a code as `variantId`, and the dashboard's variants list and Insights show the codes. `save_variant` and `list_variants` show them too. Existing variants got codes in creation order when the data was upgraded.
+
+## Humanizer
+
+Prose written for you must go through the full humanizer skill (all 25 patterns, no light mode) before it is used. The rule is checked in code, so the agent cannot quietly skip it.
+
+**What is enforced:** resume tailoring edits, the cover letter body, open-ended and behavioral application answers, and outreach messages and follow-ups. **What is not:** facts (name, contact details, school, dates, employers, salary, work authorization, other answer-bank values) and the placeholders filled into a base cover letter. One pass per piece, not per field: one over the resume edits, one over the cover letter body, one over all open-ended answers together.
+
+**How it is enforced:**
+
+- A ledger, `humanized.json` in the jobhunt data folder, records the exact texts that passed. `record_humanized` (MCP tool) or `jobhunt humanize record <file>` adds to it. `jobhunt humanize register-source <file>` marks your own files (resume variants, base cover letter) as already fine.
+- The MCP tools `prepare_message` and `prepare_follow_up` refuse text that is not in the ledger with `HUMANIZER_REQUIRED`.
+- A Claude Code `PreToolUse` hook (`hooks/hooks.json`, running `jobhunt hook form-gate`) on Claude in Chrome's `form_input` tool blocks a value of 20 or more words until it has been recorded. Short values such as names, emails and addresses pass. A broken hook never blocks the browser: unreadable input or an internal error allows the call and prints a one-line warning.
+- The resume and cover letter compile scripts run `jobhunt humanize check` before `pdflatex` and refuse to compile text that has not passed.
+
+**To skip it:** only when you say so. The agent then records the text with `skippedByUser` set to what you said (`record_humanized`), or `jobhunt humanize record <file> --skipped-by-user "<reason>"`. A skip is recorded in the ledger. **To turn enforcement off entirely:** `JOBHUNT_REQUIRE_HUMANIZER=0`.
+
+**Known gaps.** The check protects against a forgetful agent, not a hostile one.
+
+- Text typed into a page through `javascript_tool` is not inspected.
+- The form hook looks at values of 20 or more words; shorter free text passes.
+- Drafts made by scheduled routines bypass the gate. The scheduler is off by default and no routine is turned on for you.
+- In the cover letter flow, the `fills.tex` file of filled-in lines is honor-system: nothing verifies that it holds only your values and no body prose.
+- `record_humanized` is open to any connected client, so a client can record text it did not humanize. Skips by the user are recorded but not surfaced anywhere.
+
+## Fixed apply rules
+
+These are rules in the apply skill, not judgment calls:
+
+- The agent never clicks Submit. You do.
+- The agent never ticks a privacy, consent, arbitration or acknowledgement box. It leaves each one unticked and lists them for you.
+- Applications run in parallel, each in its own tab.
+- A blocked job (sign-in, captcha, a consent screen that blocks Continue) is parked, and the agent moves on and returns to it after the others reach their review pages.
+- The agent works in tabs it opened itself and never reads, uses or closes any other tab, including other sessions' tabs.
+
+## Importing from the Proficiently plugin
+
+If you used the Proficiently plugin before, `jobhunt import-proficiently` copies `~/.proficiently` into the jobhunt data folder (`--from` and `--to` choose other folders). It never overwrites an existing file and never deletes the old folder. `/jobhunt:setup` offers it when it finds the old folder. jobhunt replaces the Proficiently plugin; uninstall that one when you are happy. Their command names differ (`/proficiently:...` and `/jobhunt:...`), so nothing collides in the meantime.
+
+## Troubleshooting
+
+Start with `jobhunt doctor` (Node, `pdflatex`, whether the service is installed) and `jobhunt service status`.
+
+- **See what the service is doing:** `jobhunt service logs -n 200`. The log file is `<data dir>/logs/service.log`.
+- **`MCP_RUNNING` on `jobhunt login`:** the service holds the browser profile. Stop it, log in, start it: `jobhunt service stop`, `jobhunt login`, `jobhunt service start`. If you started a server by hand with `npm run serve`, stop that one instead.
+- **Port in use** (`Dashboard port 8787 is already in use`): something else listens there, often a hand-started `npm run serve` or `npm run dashboard`, or a second copy of the service. Stop it, or move the service with `LINKEDIN_MCP_DASHBOARD_PORT` and `jobhunt service install`. The MCP port is `LINKEDIN_MCP_HTTP_PORT`.
+- **Hand-started `npm run serve` conflicts with the service:** only one server may own the browser. The second goes to standby or exits. Stop the hand-started one and use `jobhunt service`.
+- **"browser busy: queued behind ..." / `BROWSER_BUSY`:** another action held the browser for the whole wait. Ask again, or raise `LINKEDIN_MCP_BROWSER_WAIT_MS` (and see the note on which variables reach the service).
+- **`dist/serve.js not found; run npm run build first`** from `service install`: the plugin directory is not built. Run `npm ci && npm run build` there.
+- **`path matches: no`** in `service status`: the unit points at an older plugin copy. Build the new copy and run `jobhunt service install`.
+- **Missing `pdflatex`:** `jobhunt doctor` warns. Install TeX Live (Linux) or MacTeX (macOS). Only compiling LaTeX PDFs needs it.
+- **The form hook does nothing:** it needs `dist/cli-main.js` in the plugin directory. Build first.
+- **`HUMANIZER_REQUIRED`:** run the humanizer on that exact text, then `record_humanized` with the final text. Any later edit to the text needs a new pass.
+- **401 from the MCP endpoint, or the jobhunt tools missing in Claude Code:** run `jobhunt register`, then restart Claude Code or reconnect with `/mcp`. See [Connect Claude Code](docs/connect/claude.md).
+- **Linux without a display (headless, SSH):** `jobhunt login` opens a visible browser and cannot run there. Run it from a desktop session. A virtual display (for example `xvfb-run`) has not been tested; the [smoke checklist](docs/jobhunt-smoke-checklist.md) lists this as a caveat to confirm.
+- **The service stops when you log out (Linux):** run `loginctl enable-linger $USER`.
+
+## Updating and maintainers
+
+- **Receiving updates:** users get a new plugin version only when `version` in `.claude-plugin/plugin.json` is bumped. After updating, rebuild and reinstall the service (see [The background service](#the-background-service)).
+- **Upstream skills:** the skills in `skills/` are copies of the Proficiently skills and the humanizer skill, with the upstream commits recorded in `skills/UPSTREAM.json`. `npm run vendor:upstream -- --update` never overwrites; it writes an `upstream-<name>.patch` for you to apply with `git apply --3way`.
+- **Tests:** `npm test` (unit and fixture tests, no network), `npm run typecheck`, and the [manual smoke checklist](docs/jobhunt-smoke-checklist.md) for what automated tests cannot cover.
+
+## LinkedIn outreach (reference)
+
+The rest of this file documents the outreach server that jobhunt runs: its tools, dashboard, safety rules and the optional Tailscale setup.
+
+Nothing is sent without a prepared approval id. The installed service runs read-only and draft-only scheduled routines, and none is scheduled by default.
+
+### Features
 
 **Outreach from an AI client**
 
@@ -25,84 +280,22 @@ Nothing is sent without a prepared approval id. Over stdio nothing runs in the b
 | Session and runtime | Sign-in, readiness, closing a stuck messaging overlay, standby and take-over | `auth_status`, `is_ready`, `close_overlay`, `mcp_status`, `take_over` |
 | Scheduled tasks and notifications | Daily read/draft routines in the central service, review notifications | `create_scheduled_task`, `list_scheduled_tasks`, `cancel_scheduled_task`, `list_notifications`, `mark_notification` |
 
-**Dashboard (J\*b Hunt)**: Board (kanban and list of applied jobs, archive with undo, restore, job drawer with fit and best contacts), Outreach (who replied, accepted or is due a follow-up; read thread and draft; edit; review; "Yes, send to <name>"), Campaigns, Insights (KPIs, send-time heatmap, pipeline, leaderboard) and Settings (daily goals, variants). It runs inside the MCP. `npm run dashboard` alone can edit local data (settings, campaigns, job stages, clearing Outreach rungs) but cannot read threads, draft or send.
+**Dashboard (J\*b Hunt)**: Board (kanban and list of applied jobs, archive with undo, restore, job drawer with fit and best contacts), Outreach (who replied, accepted or is due a follow-up; read thread and draft; edit; review; "Yes, send to <name>"), Campaigns, Insights (KPIs, send-time heatmap, pipeline, leaderboard) and Settings (daily goals, variants). It runs inside the service.
 
 **Safety**: single-use approvals with a 15 minute life; `[ ] < > { }` and look-alikes refused on every send path; placeholder, recipient, duplicate, pacing and quiet-hours checks at send time; a canceled approval is never sent; one MCP, one Chromium and one dashboard at a time; shutdown waits for a send in progress.
 
 **Added in v2**: the J\*b Hunt dashboard redesign, inbox reading without opening threads (`check_inbox`, single-person `check_replies`, `rate_thread`), sending from the dashboard with review and confirm, the forbidden-character rule, stronger approval checks, and the one-MCP lock with standby, `mcp_status`, `take_over` and the Hand over banner.
 
-## Install
-
-The repository is also a Claude Code plugin named `jobhunt` (skills, a form-answer hook and the `jobhunt` command line tool). From inside Claude Code:
-
-```
-/plugin marketplace add misaid/linkedin-mcp
-/plugin install jobhunt@jobhunt
-```
-
-From a shell the same steps are `claude plugin marketplace add misaid/linkedin-mcp` and `claude plugin install jobhunt@jobhunt`. Skills then run as `/jobhunt:setup`, `/jobhunt:search`, `/jobhunt:apply` and so on.
-
-The repository does not commit `dist/` or `node_modules/`, so a fresh install has to be built once. `/jobhunt:setup` does this for you; by hand, in the plugin directory (`${CLAUDE_PLUGIN_ROOT}`, under `~/.claude/plugins/cache/jobhunt/jobhunt/<version>/`):
-
-```bash
-npm ci && npm run build
-node dist/cli-main.js bootstrap   # fetches the Playwright Chromium browser
-```
-
-Until the build exists the form-answer hook does nothing: Claude Code treats a hook that cannot start as a non-blocking error and the browser keeps working. After a plugin update, `${CLAUDE_PLUGIN_ROOT}` points at a new directory, so run the build again there. To try the plugin from a checkout without installing it, run `claude --plugin-dir .` from the repository root.
-
-## The jobhunt flow
-
-Say it in plain words: "search for backend developer jobs in Edmonton and Calgary". The first time, `/jobhunt:setup` runs inline (build, LinkedIn sign-in, resume variants, preferences, interview, background service). Then:
-
-1. **Search.** One request can name several titles and locations. Available sources run (the Indeed connector, the Indeed "Jobs for you" feed and hiring.cafe through Claude in Chrome, LinkedIn through the service) and every skipped source is listed with its reason. Each job is saved, fit-scored with `score_job_fit` and ranked, with its source and score on every row.
-2. **Pick per job:** apply now, campaign first (look for a referral before applying), or skip.
-3. **Campaign** (`/jobhunt:campaign`, if you chose campaign first): the job moves to the Campaign started stage, connection requests go out without a note within the caps (10 a day, 40 a week), and messages are drafted but sent only when you approve them.
-4. **Apply** (`/jobhunt:apply`): the closest resume variant is tailored, a cover letter is written if the form wants one, and the form is filled in a tab the agent opens in your Chrome, up to the review page. The agent never clicks Submit and never ticks a privacy or consent box. You do both. Several jobs run in parallel; a blocked job is parked and revisited.
-5. **Say "submitted".** `/jobhunt:submitted` records the job as applied (saying it twice duplicates nothing), starts the campaign if there was none, and leaves messages as drafts.
-
-Prose written for you (resume edits, the cover letter body, open-ended answers, outreach messages) goes through the full humanizer once before use; facts and template fill-ins do not.
-
-| Skill | Use it to |
-|---|---|
-| `/jobhunt:setup` | first-run setup, checks, service install |
-| `/jobhunt:search` | find, score and rank jobs |
-| `/jobhunt:campaign` | start outreach before applying |
-| `/jobhunt:apply` | fill applications up to the review page |
-| `/jobhunt:submitted` | log a submitted application and start its outreach |
-| `/jobhunt:tailor-resume`, `/jobhunt:cover-letter` | run those steps on their own |
-| `/jobhunt:humanizer` | the humanizer pass the others call |
-| `/jobhunt:network-scan`, `/jobhunt:jobsearch-telegram` | carried over from the upstream skills, not part of the guided flow |
-
-## Requirements
-
-- Node >= 22.13 (SQLite state uses `node:sqlite`)
-- A LinkedIn account you are willing to use for this (automation is against
-  LinkedIn's User Agreement; low volume and human approval reduce, but do not
-  remove, the risk of restriction)
-
-## Setup
-
-```bash
-npm install
-npx playwright install chromium
-npm run login        # sign in once in the window that opens
-npm test             # unit tests, no network
-```
-
-The session lives in `~/.local/share/linkedin-mcp/profile/` (override with
-`LINKEDIN_MCP_DATA_DIR`). `state.json`, screenshots, and logs live beside it.
-
-State file version is 2 (`state.json.v2`). An upgrade from v1 writes a `.v1.bak`
-once; future versions will be rejected with `STATE_VERSION`.
+State file version is 4 in the current build (an upgrade writes a `state.json.v<N>.bak` for the older version once; unsupported versions are rejected with `STATE_VERSION`).
 
 New error codes: `APPROVAL_CANCELED` (approval was canceled before send),
 `PROFILE_MISSING` (no saved profile for fit/draft), `NOT_DUE` (follow-up window
-not open), `STATE_VERSION` (unsupported state version on import).
+not open), `STATE_VERSION` (unsupported state version on import), `HUMANIZER_REQUIRED`
+(text not recorded as humanized), `BROWSER_BUSY` (waited for the browser and it stayed busy).
 
-## Connect your MCP client
+### Connect other MCP clients
 
-Claude Desktop / Claude Code style config:
+Claude Code is connected for you by `jobhunt register` ([Connect Claude Code](docs/connect/claude.md)). For another stdio client from a source checkout (`npm install`, then `npx playwright install chromium`), a config like this works, but a stdio server cannot run while the service holds the browser:
 
 ```json
 {
@@ -116,9 +309,9 @@ Claude Desktop / Claude Code style config:
 }
 ```
 
-Or build once and point at `dist/index.js` with `node`.
+Or build once and point at `dist/index.js` with `node`. Clients on other devices use the service over Tailscale (below), with guides for [Claude Code](docs/connect/claude.md), [Codex](docs/connect/codex.md) and [Muse](docs/connect/muse.md).
 
-## Typical session
+### Typical session
 
 1. "I applied to Staff Engineer at Acme. Here is the job description: ..."
    → `create_campaign`
@@ -145,13 +338,13 @@ note box. When a note is supplied but LinkedIn withholds the box (for example,
 you are out of free custom notes), it raises `NOTE_UNAVAILABLE` before sending
 anything; retry without a note if you still want to connect.
 
-### Job search
+#### Job search
 
 - `search_jobs` — search LinkedIn job postings by role and location. Sorted most recent
   first; fully-remote postings are hidden and hybrid and on-site are kept. Read-only
   on LinkedIn, and records what it finds.
 - `list_jobs` — list stored job records, newest first, optionally filtered by status or company.
-- `set_job_status` — move a stored job through `new` → `applied` → `phone_screen` →
+- `set_job_status` — move a stored job through `new` → `campaign_started` → `applied` → `phone_screen` →
   `onsite` → `offer` / `rejected`, or `skipped`, with an optional note.
 - `add_job_for_campaign` — create a job record for a campaign that has none, so a
   job you applied to directly (never found through `search_jobs`) can still be
@@ -162,19 +355,11 @@ anything; retry without a note if you still want to connect.
 postings that are fully remote — hybrid and on-site are both welcome. Results come
 back ordered by how recently they were posted, and each one is stored so you can
 track it with `set_job_status` later. Searching is read-only: it never applies to
-anything.
+anything. The `/jobhunt:search` skill adds the other sources and the fit ranking.
 
-**Form-fill hook.** The plugin registers a `PreToolUse` hook (`hooks/hooks.json`,
-running `jobhunt hook form-gate`) on Claude in Chrome's `form_input` tool. A value of
-20 or more words is blocked until it has been recorded with `record_humanized` (or
-marked skipped by the user), so open-ended application answers go through the
-humanizer first. Short values such as names, emails and addresses pass. A broken hook
-never blocks the browser: unreadable input or an internal error allows the call and
-prints a one-line warning. `JOBHUNT_REQUIRE_HUMANIZER=0` turns the hook off.
+**Form-fill hook.** See [Humanizer](#humanizer): the plugin's `PreToolUse` hook gates long values typed with Claude in Chrome's `form_input`.
 
-Known gap: text typed through `javascript_tool` is not inspected.
-
-### Profile photos and logos
+#### Profile photos and logos
 
 Picture capture is off until you ask for it. Any browser work the server already
 does — a people search, a profile read, resolving a campaign's company — also
@@ -189,15 +374,15 @@ page load the same way sends are paced, and reports what it captured, what
 failed, and what is left. Call it again to continue; it never revisits something
 it already has, and it never runs on its own.
 
-Images live in `media/people/` and `media/companies/` inside the data directory
-(`~/.local/share/linkedin-mcp/`), mode `0600`, alongside `state.db`. Nothing is
+Images live in `media/people/` and `media/companies/` inside the outreach data
+directory (`~/.local/share/linkedin-mcp/`), mode `0600`, alongside `state.db`. Nothing is
 copied into this repository.
 
-## Central service over Tailnet
+### Optional: reach the service from other devices over Tailnet
 
-`npm run serve` turns the MCP into one always-on service on your desktop that your laptop's Claude
-Code, Codex and the Muse app all talk to. They share one database, one scheduler and one guarded
-browser profile. It binds to `127.0.0.1`; Tailscale Serve publishes it on your Tailnet over HTTPS.
+The installed service already runs the MCP over Streamable HTTP on `127.0.0.1`. To let your laptop's Claude
+Code, Codex and the Muse app talk to it, Tailscale Serve publishes it on your Tailnet over HTTPS. They
+share one database, one scheduler and one guarded browser profile. You do not need this for jobhunt on one machine.
 
 ```text
 Claude / Codex on laptop ─┐
@@ -209,7 +394,10 @@ Muse personal app ────────┼─ Tailnet-only HTTPS ─┐
                                                     `- one guarded browser profile
 ```
 
+`LINKEDIN_MCP_ALLOWED_HOSTS` does not reach the installed unit (see the note under [Environment variables](#environment-variables)), so for Tailscale either add it to the unit as described there or run the server by hand with the service stopped:
+
 ```bash
+jobhunt service stop
 LINKEDIN_MCP_ALLOWED_HOSTS=<host>.<tailnet>.ts.net npm run serve
 tailscale serve --bg --https=443 http://127.0.0.1:8788
 ```
@@ -217,16 +405,6 @@ tailscale serve --bg --https=443 http://127.0.0.1:8788
 Guides: [Tailscale Serve and tokens](docs/connect/tailscale-serve.md) (includes a manual laptop to
 desktop checklist), [Claude Code](docs/connect/claude.md), [Codex](docs/connect/codex.md),
 [Muse](docs/connect/muse.md).
-
-| Variable | Default | Meaning |
-|---|---|---|
-| `LINKEDIN_MCP_HTTP_PORT` | `8788` | Loopback port of the MCP endpoint |
-| `LINKEDIN_MCP_ALLOWED_HOSTS` | empty | Extra accepted `Host` names (comma-separated), e.g. `<host>.<tailnet>.ts.net` |
-| `LINKEDIN_MCP_TAILSCALE_LOGINS` | empty | When set, requests need a matching `Tailscale-User-Login` header |
-| `LINKEDIN_MCP_DATA_DIR` | `~/.local/share/linkedin-mcp` | State, `clients.json`, `audit.log`, profile |
-| `LINKEDIN_MCP_BROWSER_WAIT_MS` | `180000` | How long a browser request queues behind the running one before `BROWSER_BUSY` |
-| `JOBHUNT_DIR` | `~/.jobhunt` | Job-search data folder (resume variants, preferences, `humanized.json`), separate from `LINKEDIN_MCP_DATA_DIR` |
-| `JOBHUNT_REQUIRE_HUMANIZER` | `1` | Set `0` to let `prepare_message` and `prepare_follow_up` accept text that was not recorded with `record_humanized` |
 
 **Security model**
 
@@ -247,7 +425,7 @@ desktop checklist), [Claude Code](docs/connect/claude.md), [Codex](docs/connect/
 and kept as `state.json.migrated`. Rotating backups (`.bak-N`) and snapshots are written beside it, and
 JSON export/import still work. This needs Node >= 22.13.
 
-**Scheduled routines** (run only inside `npm run serve`, under the browser lock; interactive work has priority).
+**Scheduled routines** (run only inside the service, under the browser lock; interactive work has priority).
 Nothing is scheduled by default: the owner or Muse creates a task with `create_scheduled_task`, at most one
 enabled task per routine, each on a daily schedule.
 
@@ -264,36 +442,38 @@ Opening a thread can mark it read, so `reply_review` must be created with
 `acknowledgeSideEffects: ["marks_thread_read"]`. Notifications appear through `list_notifications` and the
 dashboard's notifications strip.
 
-## Commands
+### Commands
 
 | command | purpose |
 |---|---|
-| `npm run login` | one-time interactive sign-in; refreshes an expired session |
-| `npm run mcp` | run the server over stdio (what the client launches) |
-| `npm run serve` | run the central Streamable HTTP service with the scheduler (see below) |
+| `jobhunt service install\|start\|stop\|restart\|status\|uninstall\|logs` | the always-on service (see above) |
+| `jobhunt open`, `jobhunt doctor`, `jobhunt bootstrap`, `jobhunt login`, `jobhunt register` | open the dashboard, check the install, build and fetch the browser, sign in to LinkedIn, connect Claude Code |
+| `jobhunt humanize`, `jobhunt hook`, `jobhunt import-proficiently` | humanizer ledger, Claude Code hook entry point, data import |
+| `npm run login` | the same sign-in from a source checkout (refreshes an expired session) |
+| `npm run mcp` | run a stdio server (what a stdio client launches) |
+| `npm run serve` | run the central Streamable HTTP service by hand, with the scheduler (the installed service does this for you) |
 | `npm run clients -- list\|rotate <name>\|revoke <name>` | manage per-client bearer tokens |
 | `npm test` | unit and fixture tests, no network |
 | `npm run typecheck` | strict TypeScript check |
 | `LINKEDIN_SMOKE=1 npm run smoke -- --company "Acme"` | read-only live search, never sends |
 | `npm run smoke` | refuses to run without the `LINKEDIN_SMOKE=1` env var by design |
-| `npm run dashboard` | cockpit UI over the local state file (local edits only; no browser, no sending) |
+| `npm run dashboard` | standalone cockpit over the local state (local edits only; no browser, no sending); not needed when the service runs |
+| `npm run vendor:upstream -- --update` | write a patch for upstream skill changes (maintainers) |
 
-## Dashboard
+### Dashboard
 
-```bash
-npm run dashboard      # http://127.0.0.1:8787 — prints a tokenised URL
-```
+The installed service serves it. Run `jobhunt open` to print the address with its token and open it; it is `http://127.0.0.1:8787/` and `LINKEDIN_MCP_DASHBOARD_PORT` moves it. You do not start it by hand.
 
-A cockpit over the same `state.json`. It never opens a browser, so it is safe to
-run while the MCP server is running. `LINKEDIN_MCP_DASHBOARD_PORT` moves it off 8787.
+`npm run dashboard` is a standalone variant over the same state file for a checkout with no service. It never opens a browser and uses the same port, so it cannot run while the service is up unless you set `LINKEDIN_MCP_DASHBOARD_PORT` to a free port.
 
 Tabs (each has its own URL hash, so a reload or the Back button returns you to it,
 including an open campaign or person): **Board** (applied jobs as a kanban or list,
+with a Campaign started column for jobs whose outreach began before applying,
 archive with undo, job drawer with fit and best contacts), **Outreach** (who replied,
 accepted or is due a follow-up; read thread and draft; review; send), **Campaigns**
 (archive and restore with undo), **People**, **Insights** (KPIs, send-time heatmap,
 pipeline, leaderboard, funnel, rates, pacing against your caps) and **Settings**
-(caps, goals, quiet hours, variants).
+(caps, goals, quiet hours, variants). A status strip shows whether the browser is running an action and how many requests are waiting.
 
 The standalone dashboard writes local data only: settings, archiving and restoring
 campaigns, adding a job and moving it between stages, and clearing a stale Outreach rung.
@@ -321,9 +501,9 @@ and sends a Content-Security-Policy, `nosniff` and `no-referrer`. Together that 
 against another web page reading or changing your outreach data through your browser;
 it is not a defence against another program running as you.
 
-## Dashboard actions
+### Dashboard actions
 
-When the MCP server is running, the dashboard on its URL can act on **Replied** and
+When the service is running, the dashboard on its URL can act on **Replied** and
 accepted people, not just show them. Everything goes through the same checks as the
 `send_message` tool.
 
@@ -340,14 +520,14 @@ accepted people, not just show them. Everything goes through the same checks as 
 - The standalone `npm run dashboard` cannot do any of this (it has no browser): the
   buttons answer "start the MCP to use this".
 
-## One MCP at a time
+### One MCP at a time
 
 Only one MCP server may drive the browser profile. The server that starts first takes
 a lock (`mcp.lock` in the data directory) and stays active. A second one starts in
 **standby**: it serves `mcp_status` but refuses browser tools until it is active.
 
-- `mcp_status` reports whether this server is active or on standby and where the
-  dashboard is.
+- `mcp_status` reports whether this server is active or on standby, where the
+  dashboard is, and the browser queue.
 - A server that starts on standby announces itself, and the active dashboard shows a
   pinned banner with **Hand over** (confirm; the active server closes its browser and
   dashboard, the lock is released and the waiting one activates) or **Keep this one**
@@ -357,13 +537,13 @@ a lock (`mcp.lock` in the data directory) and stays active. A second one starts 
   the active server to shut down and waits up to ten seconds for it to exit. It does
   not offer Keep/Hand over; a busy owner is refused, and if the owner is still running
   after the wait the call reports that and the server stays on standby.
-- `npm run login` and `npm run smoke` refuse to run while an MCP server is running.
+- `jobhunt login`, `npm run login` and `npm run smoke` refuse to run while an MCP server is running.
 
-## Manual end-to-end check
+### Manual end-to-end check
 
-Run once with a real account, in order; stop at the first failure.
+For the jobhunt install itself (marketplace, service, humanizer, queue) use the [smoke checklist](docs/jobhunt-smoke-checklist.md). This is the older outreach-only check. Run once with a real account, in order; stop at the first failure. Stop the service first (`jobhunt service stop`) because steps 1 and 2 need the browser profile.
 
-1. `npm run login` — complete sign-in; the command prints "Session stored."
+1. `jobhunt login` (or `npm run login`) — complete sign-in; the command prints "Session stored."
 2. `npm run mcp` in one terminal; it must not crash before the client connects.
 3. In the client, call `auth_status` → `{ok: true}`.
 4. Create a campaign with a real JD.
@@ -381,7 +561,7 @@ Run once with a real account, in order; stop at the first failure.
 13. `search_jobs` for a real role and city → recent postings, none of them fully
     remote. Run it again → `discovered` is 0 and no duplicates appear in `list_jobs`.
 
-## Parsing and fixtures
+### Parsing and fixtures
 
 LinkedIn serves search and profile results from a client-rendered page whose CSS
 class names are generated per build, so the parsers key on stable structure
@@ -393,7 +573,7 @@ change must never look like "no results". To refresh the fixtures after such a
 change, capture a live page with `tsx scripts/capture-fixture.ts <search|profile|jobs>`,
 sanitize a copy into `tests/fixtures/`, and commit it.
 
-## Safety model
+### Safety model
 
 - Reads are free to call. Writes require an approval id that expires in 15 minutes
   and can be used once.
@@ -413,4 +593,8 @@ The packaged skills in `skills/` are built on two MIT licensed open source proje
 - [proficiently-claude-skills](https://github.com/proficientlyjobs/proficiently-claude-skills): the job search, tailor-resume, cover-letter, apply, network-scan, setup and Telegram skills.
 - [humanizer](https://github.com/blader/humanizer): the writing skill behind the humanizer gate.
 
-Both are MIT licensed, see `LICENSES/`. The exact upstream commits are recorded in `skills/UPSTREAM.json`.
+Both are declared MIT, see `LICENSES/`. The exact upstream commits are recorded in `skills/UPSTREAM.json`.
+
+### Licenses
+
+The Proficiently repository ships without a LICENSE file or copyright line (it declares MIT in its plugin manifest and README only), so `LICENSES/proficiently-claude-skills-MIT.txt` is a standard MIT text with an explanatory note, attributed to "Proficiently"; confirm with the upstream author if you redistribute.
