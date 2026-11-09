@@ -119,6 +119,7 @@ export default function App() {
         onTheme={setTheme}
         goals={summary.data?.goals ?? null}
         nextInterview={summary.data?.nextInterview ?? null}
+        browserQueue={summary.data?.browserQueue}
         disconnected={takeOver.disconnected}
         takeOver={takeOver.request === null && !takeOver.handingOver ? null : {
           requestedAt: takeOver.request?.requestedAt ?? '', pending: takeOver.pending, handingOver: takeOver.handingOver, error: takeOver.error,

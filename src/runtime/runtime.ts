@@ -1,4 +1,5 @@
 import { AppError } from '../errors.js';
+import type { BrowserQueueSnapshot } from './browser-mutex.js';
 import type { InstanceLock, LockHolder } from './instance-lock.js';
 
 const ALWAYS_ALLOWED = new Set(['mcp_status', 'take_over']);
@@ -13,6 +14,9 @@ interface State {
   /** The owner answered "Keep this one" to this standby's request. */
   ownerKept?: boolean;
 }
+
+const IDLE_QUEUE: BrowserQueueSnapshot = { holding: null, waiting: [] };
+let browserQueue: () => BrowserQueueSnapshot = () => IDLE_QUEUE;
 
 let state: State = { mode: 'active', holder: null, lock: null, dashboardUrl: null };
 /** Set once shutdown (or a hand-over) begins; never cleared in this process. */
@@ -81,6 +85,13 @@ export const runtime = {
     state.dashboardUrl = url;
     state.lock?.setDashboardUrl(url);
   },
+  /** Who holds the browser and who waits for it; idle on a standby, which owns no browser. */
+  browserQueue(): BrowserQueueSnapshot {
+    return browserQueue();
+  },
+  setBrowserQueue(read: () => BrowserQueueSnapshot): void {
+    browserQueue = read;
+  },
   setBusy(busy: boolean): void {
     state.lock?.setBusy(busy);
   },
@@ -94,4 +105,5 @@ export const runtime = {
 export function resetRuntimeForTests(): void {
   state = { mode: 'active', holder: null, lock: null, dashboardUrl: null };
   shuttingDown = false;
+  browserQueue = () => IDLE_QUEUE;
 }

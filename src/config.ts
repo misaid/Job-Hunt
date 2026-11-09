@@ -26,6 +26,8 @@ export const APPROVAL_TTL_MS = 15 * 60 * 1000;
 export const DAY_MS = 24 * 60 * 60 * 1000;
 export const WEEK_MS = 7 * DAY_MS;
 export const DEFAULT_LOGIN_TIMEOUT_MS = 5 * 60 * 1000;
+/** How long an interactive browser request queues behind the running one before BROWSER_BUSY. */
+export const DEFAULT_BROWSER_WAIT_MS = 180_000;
 
 export interface Config {
   dataDir: string;
@@ -36,6 +38,8 @@ export interface Config {
   artifactsDir: string;
   profileDir: string;
   loginTimeoutMs: number;
+  /** Env LINKEDIN_MCP_BROWSER_WAIT_MS. An env var, not a dashboard setting: the mutex is built before the store is read. */
+  browserWaitMs: number;
   serve: { port: number; allowedHosts: string[]; allowedTailscaleLogins: string[] };
 }
 
@@ -53,6 +57,14 @@ function servePort(value: string | undefined): number {
   return port;
 }
 
+function browserWaitMs(value: string | undefined): number {
+  const raw = value?.trim();
+  if (!raw) return DEFAULT_BROWSER_WAIT_MS;
+  const ms = Number(raw);
+  if (!Number.isInteger(ms) || ms <= 0) throw new Error(`LINKEDIN_MCP_BROWSER_WAIT_MS must be a positive number of milliseconds, got "${raw}".`);
+  return ms;
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const override = env.LINKEDIN_MCP_DATA_DIR?.trim();
   const dataDir = override && override.length > 0
@@ -65,6 +77,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     artifactsDir: path.join(dataDir, 'screenshots'),
     profileDir: path.join(dataDir, 'profile'),
     loginTimeoutMs: DEFAULT_LOGIN_TIMEOUT_MS,
+    browserWaitMs: browserWaitMs(env.LINKEDIN_MCP_BROWSER_WAIT_MS),
     serve: {
       port: servePort(env.LINKEDIN_MCP_HTTP_PORT),
       allowedHosts: csv(env.LINKEDIN_MCP_ALLOWED_HOSTS),

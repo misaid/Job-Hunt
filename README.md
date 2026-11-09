@@ -171,6 +171,7 @@ desktop checklist), [Claude Code](docs/connect/claude.md), [Codex](docs/connect/
 | `LINKEDIN_MCP_ALLOWED_HOSTS` | empty | Extra accepted `Host` names (comma-separated), e.g. `<host>.<tailnet>.ts.net` |
 | `LINKEDIN_MCP_TAILSCALE_LOGINS` | empty | When set, requests need a matching `Tailscale-User-Login` header |
 | `LINKEDIN_MCP_DATA_DIR` | `~/.local/share/linkedin-mcp` | State, `clients.json`, `audit.log`, profile |
+| `LINKEDIN_MCP_BROWSER_WAIT_MS` | `180000` | How long a browser request queues behind the running one before `BROWSER_BUSY` |
 
 **Security model**
 

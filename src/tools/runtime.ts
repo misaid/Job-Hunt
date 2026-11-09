@@ -3,6 +3,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { MutableDeps } from '../deps.js';
 import { registerTool } from '../mcp/register.js';
 import { runtime } from '../runtime/runtime.js';
+import { browserQueueCounts } from '../runtime/browser-mutex.js';
 import {
   requestTakeOver as realRequestTakeOver, readLockHolder as realReadLockHolder, writeTakeOverRequest, clearTakeOverRequest, type LockHolder,
 } from '../runtime/instance-lock.js';
@@ -80,6 +81,7 @@ export function registerRuntimeTools(server: McpServer, deps: MutableDeps, hooks
       mode: runtime.mode(),
       holder: holder ? { ...holder, dashboardUrl: shownUrl(holder.dashboardUrl) } : null,
       dashboardUrl: shownUrl(runtime.dashboardUrl()),
+      browserQueue: browserQueueCounts(runtime.browserQueue()),
       ...(runtime.ownerKept() ? { note: 'The owner chose to keep the other session. Call take_over if they change their mind.' } : {}),
     };
   });

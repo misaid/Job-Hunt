@@ -49,6 +49,14 @@ describe('mcp_status', () => {
     await close();
   });
 
+  it('reports the browser queue: idle by default, then the holder and how many are waiting', async () => {
+    const { call, close } = await setup({}, dataDeps());
+    expect((await call('mcp_status')).body.data.browserQueue).toEqual({ holding: null, waiting: 0 });
+    runtime.setBrowserQueue(() => ({ holding: 'send_message', waiting: [{ label: 'a', priority: 'interactive' }, { label: 'b', priority: 'routine' }] }));
+    expect((await call('mcp_status')).body.data.browserQueue).toEqual({ holding: 'send_message', waiting: 2 });
+    await close();
+  });
+
   it('stdio (no client) keeps the token-bearing url for the local owner', async () => {
     runtime.setStandby({ ...holder, dashboardUrl: 'http://127.0.0.1:9000/?t=secret-token#x' });
     const { call, close } = await setup({}, dataDeps());

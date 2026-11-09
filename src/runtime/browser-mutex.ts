@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { DEFAULT_BROWSER_WAIT_MS } from '../config.js';
 import { AppError } from '../errors.js';
 
 export interface BrowserMutexOptions {
@@ -18,9 +19,19 @@ interface Hold {
 
 export type BrowserPriority = 'interactive' | 'routine';
 
+export interface BrowserQueueSnapshot {
+  holding: string | null;
+  waiting: { label: string; priority: BrowserPriority }[];
+}
+
 export interface BrowserRunOptions {
   priority?: BrowserPriority;
   waitMs?: number;
+}
+
+/** The counts form shown by mcp_status and the dashboard status strip. */
+export function browserQueueCounts(snapshot: BrowserQueueSnapshot): { holding: string | null; waiting: number } {
+  return { holding: snapshot.holding, waiting: snapshot.waiting.length };
 }
 
 const ambientPriority = new AsyncLocalStorage<BrowserPriority>();
@@ -52,7 +63,7 @@ export class BrowserMutex {
   private idleWaiters: (() => void)[] = [];
 
   constructor(opts: BrowserMutexOptions = {}) {
-    this.waitMs = opts.waitMs ?? 20_000;
+    this.waitMs = opts.waitMs ?? DEFAULT_BROWSER_WAIT_MS;
     this.routineWaitMs = opts.routineWaitMs ?? 5 * 60_000;
     this.onBusyChange = opts.onBusyChange;
   }
@@ -88,6 +99,16 @@ export class BrowserMutex {
     this.closing = true;
   }
 
+  /** Who holds the browser and who is waiting, in the order the lock will be granted. */
+  snapshot(): BrowserQueueSnapshot {
+    return { holding: this.currentLabel, waiting: this.grantOrder().map(({ label, priority }) => ({ label, priority })) };
+  }
+
+  /** Interactive waiters first, then routine ones; FIFO within each class (the order `release` grants in). */
+  private grantOrder(): Waiter[] {
+    return [...this.queue.filter((w) => w.priority === 'interactive'), ...this.queue.filter((w) => w.priority === 'routine')];
+  }
+
   /** Nothing holds the lock and nobody is queued for it. */
   isIdle(): boolean {
     return this.currentLabel === null && this.queue.length === 0;
@@ -114,12 +135,16 @@ export class BrowserMutex {
           resolve();
         },
       };
+      const startedAt = Date.now();
       const timer = setTimeout(() => {
+        // Position in grant order (1 = next to run), taken before this waiter leaves the queue.
+        const position = Math.max(1, this.grantOrder().indexOf(waiter) + 1);
         const i = this.queue.indexOf(waiter);
         if (i >= 0) this.queue.splice(i, 1);
+        const seconds = Math.round((Date.now() - startedAt) / 1000);
         reject(new AppError(
           'BROWSER_BUSY',
-          `browser busy: ${this.currentLabel ?? 'another action'} is running`,
+          `browser busy: queued behind "${this.currentLabel ?? 'another action'}" (position ${position}) and waited ${seconds}s`,
           'Wait for the running browser action to finish, then try again.',
         ));
       }, waitMs);

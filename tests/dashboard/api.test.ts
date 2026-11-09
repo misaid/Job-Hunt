@@ -406,6 +406,12 @@ describe('summaryPayload goals and next interview', () => {
   it('has no next interview when none is scheduled', () => {
     expect(summaryPayload(defaultState(), NOW).nextInterview).toBeNull();
   });
+
+  it('shows an idle browser queue by default and the holder with a waiter count when given one', () => {
+    expect(summaryPayload(defaultState(), NOW).browserQueue).toEqual({ holding: null, waiting: 0 });
+    const snapshot = { holding: 'send_message', waiting: [{ label: 'read_thread', priority: 'interactive' as const }, { label: 'sweep', priority: 'routine' as const }] };
+    expect(summaryPayload(defaultState(), NOW, snapshot).browserQueue).toEqual({ holding: 'send_message', waiting: 2 });
+  });
 });
 
 describe('campaignPayload jobs at the same company under separate campaigns', () => {

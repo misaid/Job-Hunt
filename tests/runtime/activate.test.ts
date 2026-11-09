@@ -97,6 +97,21 @@ describe('activate', () => {
     expect(lockBusy()).toBe(false);
   });
 
+  it('builds the browser mutex with the configured wait and exposes its queue to mcp_status', async () => {
+    const deps = buildStandbyDeps(loadConfig({ LINKEDIN_MCP_DATA_DIR: dir, LINKEDIN_MCP_BROWSER_WAIT_MS: '40' }));
+    const createActions = vi.fn(() => ({}) as never);
+    await activate(deps, { launch: async () => fakeSession(), createActions, dashboardPort: 0 });
+    const ctx = (createActions.mock.calls[0] as unknown as [unknown, { mutex: { run: (l: string, f: () => Promise<unknown>) => Promise<unknown> } }])[1];
+    expect(runtime.browserQueue()).toEqual({ holding: null, waiting: [] });
+    let open!: () => void;
+    const holder = ctx.mutex.run('send_message', () => new Promise<void>((r) => { open = r; }));
+    const waiter = ctx.mutex.run('read_thread', async () => 'never');
+    expect(runtime.browserQueue()).toEqual({ holding: 'send_message', waiting: [{ label: 'read_thread', priority: 'interactive' }] });
+    await expect(waiter).rejects.toMatchObject({ code: 'BROWSER_BUSY', message: expect.stringContaining('queued behind "send_message" (position 1)') });
+    open();
+    await holder;
+  });
+
   it('without createActions the embedded dashboard is read-only', async () => {
     const deps = buildStandbyDeps(loadConfig({ LINKEDIN_MCP_DATA_DIR: dir }));
     await activate(deps, { launch: async () => fakeSession(), dashboardPort: 0 });

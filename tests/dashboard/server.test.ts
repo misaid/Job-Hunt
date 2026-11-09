@@ -55,6 +55,23 @@ describe('startDashboardServer', () => {
     expect(body.rungs.groups).toHaveLength(6);
   });
 
+  it('puts the live browser queue in the summary when the MCP embeds the dashboard', async () => {
+    running = await startDashboardServer({
+      config: { ...loadConfig({}), dataDir: dir, statePath: path.join(dir, 'state.json'), dbPath: path.join(dir, 'state.db') },
+      token: TOKEN,
+      port: 0,
+      browserQueue: () => ({ holding: 'send_message', waiting: [{ label: 'read_thread', priority: 'interactive' }] }),
+    });
+    const response = await fetch(new URL(`/api/summary?t=${TOKEN}`, running.url).toString());
+    expect((await response.json() as { browserQueue: unknown }).browserQueue).toEqual({ holding: 'send_message', waiting: 1 });
+  });
+
+  it('reports an idle browser queue when nothing provides one', async () => {
+    const server = await start();
+    const response = await fetch(new URL(`/api/summary?t=${TOKEN}`, server.url).toString());
+    expect((await response.json() as { browserQueue: unknown }).browserQueue).toEqual({ holding: null, waiting: 0 });
+  });
+
   it('serves variants, settings, and a 404 for a person that does not exist', async () => {
     const server = await start();
     const variants = await fetch(new URL(`/api/variants?t=${TOKEN}`, server.url).toString());
