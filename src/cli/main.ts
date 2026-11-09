@@ -38,5 +38,10 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
     for (const line of USAGE) io.err(line);
     return 2;
   }
-  return handler(args, io);
+  try {
+    return await handler(args, io);
+  } catch (err) {
+    io.err(`jobhunt: ${err instanceof Error ? err.message : String(err)}`);
+    return 1;
+  }
 }

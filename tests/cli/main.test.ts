@@ -44,6 +44,17 @@ describe('runCli', () => {
     }
   });
 
+  it('reports a throwing handler on err and returns 1', async () => {
+    commands['__boom'] = async () => { throw new Error('kaboom'); };
+    try {
+      const io = fakeIo();
+      expect(await runCli(['__boom'], io)).toBe(1);
+      expect(io.errLines).toEqual(['jobhunt: kaboom']);
+    } finally {
+      delete commands['__boom'];
+    }
+  });
+
   it('does not dispatch inherited object keys', async () => {
     const io = fakeIo();
     expect(await runCli(['constructor'], io)).toBe(2);
