@@ -31,6 +31,26 @@ Nothing is sent without a prepared approval id. Over stdio nothing runs in the b
 
 **Added in v2**: the J\*b Hunt dashboard redesign, inbox reading without opening threads (`check_inbox`, single-person `check_replies`, `rate_thread`), sending from the dashboard with review and confirm, the forbidden-character rule, stronger approval checks, and the one-MCP lock with standby, `mcp_status`, `take_over` and the Hand over banner.
 
+## Install
+
+The repository is also a Claude Code plugin named `jobhunt` (skills, a form-answer hook and the `jobhunt` command line tool). From inside Claude Code:
+
+```
+/plugin marketplace add misaid/linkedin-mcp
+/plugin install jobhunt@jobhunt
+```
+
+From a shell the same steps are `claude plugin marketplace add misaid/linkedin-mcp` and `claude plugin install jobhunt@jobhunt`. Skills then run as `/jobhunt:setup`, `/jobhunt:search`, `/jobhunt:apply` and so on.
+
+The repository does not commit `dist/` or `node_modules/`, so a fresh install has to be built once. `/jobhunt:setup` does this for you; by hand, in the plugin directory (`${CLAUDE_PLUGIN_ROOT}`, under `~/.claude/plugins/cache/jobhunt/jobhunt/<version>/`):
+
+```bash
+npm ci && npm run build
+node dist/cli-main.js bootstrap   # fetches the Playwright Chromium browser
+```
+
+Until the build exists the form-answer hook does nothing: Claude Code treats a hook that cannot start as a non-blocking error and the browser keeps working. After a plugin update, `${CLAUDE_PLUGIN_ROOT}` points at a new directory, so run the build again there. To try the plugin from a checkout without installing it, run `claude --plugin-dir .` from the repository root.
+
 ## Requirements
 
 - Node >= 22.13 (SQLite state uses `node:sqlite`)

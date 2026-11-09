@@ -1,0 +1,8 @@
+{
+  "name": "jobhunt",
+  "version": "1.0.0",
+  "description": "Job search workflow for Claude Code: guided setup, job search, tailored resumes and cover letters, applications, LinkedIn outreach, and a rule that long form answers pass the humanizer first.",
+  "author": { "name": "misaid" },
+  "license": "MIT",
+  "keywords": ["job-search", "resume", "cover-letter", "linkedin", "outreach"]
+}

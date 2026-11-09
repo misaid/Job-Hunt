@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node ${CLAUDE_PLUGIN_ROOT}/dist/cli-main.js hook form-gate"
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/dist/cli-main.js\" hook form-gate"
           }
         ]
       }
