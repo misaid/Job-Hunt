@@ -1,7 +1,7 @@
 ---
 name: apply
 description: Fill out job applications on Greenhouse, Lever, or Workday in the user's own Chrome, up to the review page. Use when the user picks apply now, or asks to apply to a job. The user submits.
-argument-hint: "job URL, 'last' to use most recent job, or 'current' to fill the active browser tab"
+argument-hint: "job URL (or several), or 'last' to use the most recent job"
 ---
 
 # Apply Skill
@@ -23,10 +23,9 @@ These are rules, not judgment calls. They hold for every job, every ATS and ever
 
 ## Quick Start
 
-- `/jobhunt:apply` - Start the flow (will ask for a job URL or use the most recent job)
+- `/jobhunt:apply` - Start the flow (asks for the job URL, or uses the most recent job)
 - `/jobhunt:apply https://...` - Apply to a specific job posting
 - `/jobhunt:apply last` - Apply using the most recent job folder
-- `/jobhunt:apply current` - Fill the application form already open in the active browser tab
 - `/jobhunt:apply URL1 URL2 URL3` - Several jobs at once, in parallel (see the fixed rules)
 
 ## File Structure
@@ -62,9 +61,7 @@ Parse `$ARGUMENTS`:
 - Load its `posting.md`, `resume.md`, `cover-letter.md`
 - Confirm with the user which job this is for
 
-**If "current":**
-- Skip navigation — will use the current browser tab as-is
-- Match the tab's URL against saved job folders to load context if possible
+**If you only have a company and title:** ask the user to paste the job URL. Always open the application from a URL in a tab of your own; never work in a tab the user already has open.
 
 Report what's loaded:
 
@@ -114,9 +111,7 @@ If it does NOT exist:
 
 Set up browser per `skills/shared/references/browser-setup.md`: check the open tabs, create a NEW tab of your own for this job, then navigate (rule 5). If Claude in Chrome is not connected, stop and tell the user; do not fall back to another browser.
 
-**If `$ARGUMENTS` is "current"**: Skip navigation. Call `tabs_context_mcp` to get the active tab.
-
-**Otherwise**, detect ATS type from URL patterns (see `skills/shared/references/ats-patterns.md`) and navigate accordingly:
+Detect ATS type from URL patterns (see `skills/shared/references/ats-patterns.md`) and navigate accordingly:
 
 **Lever** (`jobs.lever.co/...`):
 - Navigate to the posting URL with `/apply` appended, or navigate to the posting and click "APPLY FOR THIS JOB"

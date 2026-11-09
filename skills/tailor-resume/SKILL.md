@@ -178,7 +178,7 @@ Wait for the user to verify or correct before finalizing. Apply all corrections 
 
 ### Step 3c: Humanize, Record, Compile (MANDATORY gate)
 
-Pick the closest registered variant for the role and copy it to `DATA_DIR/jobs/[company-slug]-[date]/resume.tex`. Edit only the prose that needs tailoring: the summary, bullet wording, skill emphasis. Then:
+Pick the closest registered variant for the role (the files are in `DATA_DIR/resume/variants/`, and `DATA_DIR/resume/variants.md` says what each is for) and copy it to `DATA_DIR/jobs/[company-slug]-[date]/resume.tex`. Edit only the prose that needs tailoring: the summary, bullet wording, skill emphasis. Then:
 
 1. **Run the full humanizer skill once** over all the edited prose together (one pass for the whole resume, not one per bullet). It is the full humanizer, all 25 patterns, not a light pass and not the Step 3b self-critique alone. Step 3b is a drafting aid; it does not count.
 2. **Record it:** `jobhunt humanize record DATA_DIR/jobs/[folder]/resume.tex`, after the final wording is in the file. Any later wording change needs another pass and another record.

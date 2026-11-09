@@ -53,7 +53,7 @@ Keep a list while you go: each skipped source with its reason. The final message
 
 > Skipped hiring.cafe: Claude in Chrome is not connected.
 > Skipped Indeed (connector): the Indeed connector is not enabled in this session. Turn it on in your claude.ai connector settings.
-> Skipped LinkedIn: the LinkedIn session is not valid. Run `jobhunt login`.
+> Skipped LinkedIn: the LinkedIn session is not valid. To sign in again run `node "${CLAUDE_PLUGIN_ROOT}/dist/cli-main.js" service stop`, then `node "${CLAUDE_PLUGIN_ROOT}/dist/cli-main.js" login` (a visible browser window opens on the user's screen, so it needs a display; the user signs in to LinkedIn and the command exits by itself, printing "Session stored."), then `node "${CLAUDE_PLUGIN_ROOT}/dist/cli-main.js" service start` (the service must be stopped while `login` runs).
 
 If every source is skipped, say so plainly with the reasons; there is nothing to rank.
 
@@ -68,7 +68,7 @@ Resolve the data directory, then check prerequisites per `skills/shared/referenc
 ### Step 1: Load Context
 
 Read these files:
-- `DATA_DIR/resume/*` (candidate profile)
+- `DATA_DIR/resume/` (`variants.md` and the variant files, or the single plain resume: the candidate profile)
 - `DATA_DIR/preferences.md` (preferences, including the order of target roles)
 - `DATA_DIR/job-history.md` (to avoid duplicates)
 - `DATA_DIR/linkedin-contacts.csv` (if it exists, for network matching)

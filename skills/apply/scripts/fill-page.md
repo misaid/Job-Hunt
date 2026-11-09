@@ -75,7 +75,7 @@ Return a JSON object:
 
 - Fill fields in top-to-bottom order as they appear on the page
 - After filling each field, briefly verify the value was accepted (no error state)
-- If a `form_input` call fails, try clicking the field and typing instead
+- If a `form_input` call fails, try clicking the field and typing instead. Typing a value from the approved mapping this way is fine, including a recorded open-ended answer. An open-ended answer of 20 or more words that is not in the approved mapping (it was not recorded in Step 6 of the main skill) is never typed by any tool: put it in `fields_failed` and stop
 - Never click Submit or Send, and never tick a privacy or consent box. Do not click Save and Continue or Next either — that is the main skill's job
 - Do not retry a failing field more than twice — add it to fields_failed
 - Do not ask the user anything — all answers are pre-approved

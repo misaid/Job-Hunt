@@ -25,6 +25,8 @@ In this order:
 2. If they said "it's submitted" with no name: the job folder you most recently applied to in this conversation, or else the most recently modified folder in `DATA_DIR/jobs/`. Confirm in one line ("Logging Acme, IT Support Analyst").
 3. No folder or no id: call `list_jobs` with `company`. If the job is still not stored (the user applied to something outside the search flow), call `save_discovered_job` with `source` `other`, `title`, `company` and `url`; it returns the existing job when there is one. Use `job.id`.
 
+If the job's `status` is `skipped` (cleared), `record_submission` refuses it. Tell the user it was cleared and ask whether to reopen it (restore it from the dashboard's Board, or `set_job_status` back to `new`); only record the submission after they say yes.
+
 Never use `add_applied_job` here: it has no de-duplication and would create the job twice.
 
 Before recording, note the job's current `status` from `list_jobs`: `new` means it never had a campaign; `campaign_started` means a campaign-first flow already sent its connection requests.
@@ -58,14 +60,14 @@ Update the job's entry in `DATA_DIR/job-history.md` with the status and date.
 
 **The job had no campaign (status was `new`):** `record_submission` just created an empty campaign. Do the campaign work now:
 
-1. Call `auth_status`. If `valid` is not `true`, tell the user to run `jobhunt login`; the job is still logged as applied, so say so, and stop here.
+1. Call `auth_status`. If `valid` is not `true`, the job is still logged as applied, so say so. The service holds the browser, so `login` refuses while it runs; tell the user to sign in again with this sequence: `node "${CLAUDE_PLUGIN_ROOT}/dist/cli-main.js" service stop`, then `node "${CLAUDE_PLUGIN_ROOT}/dist/cli-main.js" login` (a visible browser window opens on the user's screen, so it needs a display; the user signs in to LinkedIn and the command exits by itself, printing "Session stored."), then `node "${CLAUDE_PLUGIN_ROOT}/dist/cli-main.js" service start`. If the login fails, still start the service again. Then stop here.
 2. Give the campaign its description so drafts use it: call `update_campaign` with `campaignId` (from the result) and `jobDescription` (from `DATA_DIR/jobs/[folder]/posting.md`). If there is no saved posting, ask the user for the description or the URL; skip the update only if they have neither.
 3. Call `search_people` with `campaignId`. Report the first-degree connections (the people whose `degree` is 1): name and headline.
-4. Send connection requests WITHOUT a note, within the caps of 10 a day and 40 a week, exactly as the campaign skill does in its connection request step: `prepare_connection_requests` with `{ personId, campaignId }` for the best-ranked people who are not already connected (default top five), then `send_connection_request` with each `approvalId`, one at a time. Stop on `RATE_LIMITED` or `QUIET_HOURS` and report when sending resumes.
+4. Send connection requests WITHOUT a note, within the caps of 10 a day and 40 a week, exactly as the campaign skill does in its connection request step: `prepare_connection_requests` with `{ personId, campaignId }` for the best-ranked people who are not already connected (default top five per job; tell the user the rest are held back by that default and a later pass can send them), then `send_connection_request` with each `approvalId`, one at a time. Stop on `RATE_LIMITED` or `QUIET_HOURS` and report when sending resumes.
 
 ### Step 5: Leave Drafts, Send Nothing
 
-For first-degree connections and anyone who has already accepted, draft the first message the way the campaign skill's message step does: `get_outreach_context`, write the draft, run the full humanizer skill (all 25 patterns), `record_humanized`, then `prepare_message` with a variant code such as `M1`. The drafts wait in the approvals queue. They are sent only after the user approves them, one by one, with `send_message`.
+First call `list_approvals` with status `pending`. A person who already has a pending draft (the campaign skill may have queued one) gets no second draft: mention the existing one instead. For the remaining first-degree connections and anyone who has already accepted, draft the first message the way the campaign skill's message step does: `get_outreach_context`, write the draft, run the full humanizer skill (all 25 patterns), `record_humanized`, then `prepare_message` with a variant code such as `M1`. The drafts wait in the approvals queue. They are sent only after the user approves them, one by one, with `send_message`.
 
 If the user does not want drafts now, skip this step and say the campaign is ready for them.
 

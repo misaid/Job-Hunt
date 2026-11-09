@@ -26,7 +26,9 @@ All paths in skill instructions use `DATA_DIR` to mean whichever data folder was
 
 ```
 DATA_DIR/
-  resume/              # Your resume PDF/DOCX
+  resume/              # Resume: variants/ (one file per kind of role) + variants.md, or one plain resume file
+  cover-letter/        # base-letter.tex (optional base cover letter template)
+  application-data.md  # Answer bank for application forms
   preferences.md       # Job matching rules
   profile.md           # Work history from interview
   linkedin-contacts.csv # LinkedIn connections (optional)

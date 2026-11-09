@@ -98,7 +98,7 @@ Write the **body** (the paragraphs the letter is about) into its own file, `DATA
 
 Placeholders are filled in only after the body is recorded. With the body recorded, work on the base letter:
 
-1. Copy the user's base letter template (registered as a source during setup, see Prerequisites) to `DATA_DIR/jobs/[folder]/cover-letter.tex`.
+1. Copy the user's base letter template (`DATA_DIR/cover-letter/base-letter.tex`, registered as a source during setup, see Prerequisites) to `DATA_DIR/jobs/[folder]/cover-letter.tex`.
 2. Insert the body exactly as recorded, with no edits. Inline it; do not use `\input` or `\include` for the body, because the check reads only the file it is given.
 3. Fill in the placeholders (name, company, role and similar). These are fill-ins, not prose: they get no humanizer pass, and the letter needs no second pass.
 4. Write ONLY the filled-in lines to a small file, `DATA_DIR/jobs/[folder]/fills.tex`: every whole line of the letter that holds one of the values filled into the template (name, company, role, date), such as the greeting with the company, the role line and the closing with the name, copied exactly as it appears in the letter, each as its own paragraph, with NO body prose in it. Then run `jobhunt humanize register-source DATA_DIR/jobs/[folder]/fills.tex`.

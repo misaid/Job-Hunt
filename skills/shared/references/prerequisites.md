@@ -6,7 +6,7 @@ Check that required data files exist before proceeding. If any required file is 
 
 | File | setup | search | tailor-resume | cover-letter | network-scan | apply |
 |------|:-----:|:----------:|:------------:|:------------:|:------------:|:-----:|
-| `DATA_DIR/resume/*` | — | Required | Required | Required | Required | Required |
+| Resume: `DATA_DIR/resume/variants/*` (with `variants.md`), or one plain resume file in `DATA_DIR/resume/` | — | Required | Required | Required | Required | Required |
 | `DATA_DIR/preferences.md` | — | Required | — | — | Required | — |
 | `DATA_DIR/profile.md` | — | — | Recommended | Recommended | — | — |
 | `DATA_DIR/linkedin-contacts.csv` | — | — | — | — | Required | — |

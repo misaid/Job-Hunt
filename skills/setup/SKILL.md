@@ -189,8 +189,11 @@ The background service owns the one LinkedIn browser and serves the dashboard. R
 
 1. `jobhunt bootstrap` - installs dependencies, builds and fetches the Chromium browser. The first-run build already did this; running it again is safe and quick.
 2. `jobhunt doctor` - checks Node, `pdflatex` and the service. Read every line: a `FAIL` is a problem to fix first (Node too old); a `warn` is a gap to report (no `pdflatex`, service not installed).
-3. `jobhunt login` - opens a visible browser for the user to sign in to LinkedIn once. Skip it if the session is already valid (`auth_status` says so, when the tools are available).
-4. Decide about the service yourself, from `jobhunt service status` and the dashboard address, not from `reusedExisting` alone (what `jobhunt register` reports). Run `jobhunt service status`, then look at the dashboard address (`jobhunt open` prints it once the service has run):
+3. `jobhunt login` - opens a visible browser window on the user's screen (it needs a display) for them to sign in to LinkedIn once. It prints "Opening Chromium with profile ..." and waits up to five minutes; once the session is stored it prints "Session stored." and exits by itself. Skip it if the session is already valid (`auth_status` says so, when the tools are available). `login` refuses with `MCP_RUNNING` while a service holds the browser, so first run `jobhunt service status` and read what it prints:
+   - Not installed, and nothing answers on the dashboard port 8787 or the MCP port 8788 (the normal first run): run `jobhunt login` directly. That is why login comes before the service install below.
+   - Installed and running (an earlier install, or a plugin update): use the stop, login, start sequence: `node "${CLAUDE_PLUGIN_ROOT}/dist/cli-main.js" service stop`, then `node "${CLAUDE_PLUGIN_ROOT}/dist/cli-main.js" login`, then `node "${CLAUDE_PLUGIN_ROOT}/dist/cli-main.js" service start`. If the login fails or times out, still run `service start` again before doing anything else.
+   - A server the user started by hand answers (`npm run serve`) and no unit is installed: ask the user to stop it (Ctrl-C in its terminal), run `jobhunt login`, then start it again themselves.
+4. Decide about the service yourself, from `jobhunt service status` and the dashboard address, not from `reusedExisting` alone (what `jobhunt register` reports). Run `jobhunt service status`, then look at the dashboard address (`jobhunt open` prints it once the service has run). Note that `jobhunt service status` exits 1 when the service is not installed (and when it is installed but not running); that is an answer, not a failure of the command. Read the printed lines (`installed:`, `running:`, `path matches:`), not the exit code:
    - `installed: yes` and `running: yes` and `path matches: yes`: the service is fine. Do not install a second one.
    - `installed: yes` but `path matches: no` (a path mismatch): the unit points at an older copy of the plugin. Rerun the build and `jobhunt service install`.
    - `installed: yes` but `running: no`: `jobhunt service start`, then check the status again.
@@ -200,14 +203,14 @@ The background service owns the one LinkedIn browser and serves the dashboard. R
 5. `jobhunt register` - adds the MCP endpoint to Claude Code with a client token. Its output may say Claude Code already has an entry or that a server already answers; that is information, and it is not the decision in point 4 (the register result's `reusedExisting` says only that something answers or an entry exists, not that the service is installed and running). If the `claude` command is not on `PATH`, `register` prints the exact command for the user to run.
 6. `jobhunt open` - prints the dashboard address (with its access token) and opens it. Show the address to the user and say it can be bookmarked.
 
-After a plugin update, `${CLAUDE_PLUGIN_ROOT}` points at a new directory and the installed service can drift. Run `jobhunt service status`; if it reports a path mismatch (`path matches: no`), rerun the build and `jobhunt service install`. Tell the user this once.
+After a plugin update, `${CLAUDE_PLUGIN_ROOT}` points at a new directory and the installed service can drift. Run `jobhunt service status` (remember its exit 1 only means not installed or not running); if it reports a path mismatch (`path matches: no`), rerun the build and `jobhunt service install`. Tell the user this once.
 
 ### Step 8: Save the Profile and Check the Session
 
 These two steps use the jobhunt MCP tools, which appear in Claude Code once the service is registered. If they are not in this session yet, tell the user to restart Claude Code (or reconnect with `/mcp`) and run `/jobhunt:setup` again: it will skip everything done and finish here.
 
 1. Call `save_my_profile` from the resume, preferences and `profile.md`: `headline` (up to 200 characters), `summary` (up to 4000), `skills` (up to 30, each up to 60), `targetRoles` (up to 10, in the user's preference order), `proofPoints` (up to 20 achievements, each up to 300 characters, from the interview), `location` and `links`. Only facts from the user's own material; never invent. This is what `score_job_fit` and message drafting use.
-2. Call `auth_status`. If it reports the session is not valid, add "LinkedIn session is not valid: run `jobhunt login`" to the gaps and offer to run it now.
+2. Call `auth_status`. If it reports the session is not valid, add "LinkedIn session is not valid" to the gaps and offer to fix it now. The service holds the browser, so `login` would refuse with `MCP_RUNNING`; use the stop, login, start sequence: `node "${CLAUDE_PLUGIN_ROOT}/dist/cli-main.js" service stop`, then `node "${CLAUDE_PLUGIN_ROOT}/dist/cli-main.js" login` (a visible window opens; the user signs in and it prints "Session stored."), then `node "${CLAUDE_PLUGIN_ROOT}/dist/cli-main.js" service start`. If the login fails, still start the service again.
 
 ### Step 9: Summary
 
