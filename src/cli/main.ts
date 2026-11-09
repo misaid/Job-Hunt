@@ -1,5 +1,7 @@
 import { openCommand } from './dashboard-url.js';
 import { doctorCommand } from './doctor.js';
+import { bootstrapCommand, loginCommand } from './bootstrap.js';
+import { registerCommand } from './register.js';
 import { serviceCommand } from './service.js';
 import type { CliIo } from './io.js';
 
@@ -13,6 +15,9 @@ export const commands: Record<string, CommandHandler> = {
   doctor: doctorCommand,
   service: serviceCommand,
   open: openCommand,
+  bootstrap: bootstrapCommand,
+  login: loginCommand,
+  register: registerCommand,
 };
 
 const USAGE = [
