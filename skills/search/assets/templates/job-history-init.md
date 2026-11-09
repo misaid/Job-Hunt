@@ -1,6 +1,6 @@
 # Job Search History
 
-All jobs found by the `/job-search` skill are logged here.
+All jobs found by the `/jobhunt:search` skill are logged here.
 
 ---
 

@@ -12,7 +12,7 @@ Use this format when appending jobs to `job-history.md`:
 
 ## Fit Score Criteria
 
-See `shared/references/fit-scoring.md` for canonical definitions.
+See `skills/shared/references/fit-scoring.md` for canonical definitions.
 
 ## Notes Format
 

@@ -47,7 +47,7 @@ For each potentially matching role found, extract:
 
 ### 4. Score Each Listing
 
-Follow the evaluation process and fit scoring criteria defined in `shared/references/fit-scoring.md`. Check dealbreakers first, then score must-haves, then nice-to-haves.
+Follow the evaluation process and fit scoring criteria defined in `skills/shared/references/fit-scoring.md`. Check dealbreakers first, then score must-haves, then nice-to-haves.
 
 ## Output Format
 

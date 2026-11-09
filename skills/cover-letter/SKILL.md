@@ -6,15 +6,15 @@ argument-hint: "job URL, or 'last' to use the most recent job"
 
 # Cover Letter Skill
 
-> **Priority hierarchy**: See `shared/references/priority-hierarchy.md` for conflict resolution.
+> **Priority hierarchy**: See `skills/shared/references/priority-hierarchy.md` for conflict resolution.
 
 Write natural, persuasive cover letters that sound like a real professional wrote them.
 
 ## Quick Start
 
-- `/proficiently:cover-letter` - Start the flow (will ask for a job URL)
-- `/proficiently:cover-letter https://...` - Write a cover letter for a specific job posting
-- `/proficiently:cover-letter last` - Write a cover letter for the most recent job
+- `/jobhunt:cover-letter` - Start the flow (will ask for a job URL)
+- `/jobhunt:cover-letter https://...` - Write a cover letter for a specific job posting
+- `/jobhunt:cover-letter last` - Write a cover letter for the most recent job
 
 ## File Structure
 
@@ -25,7 +25,7 @@ scripts/
 
 ## Data Directory
 
-Resolve the data directory using `shared/references/data-directory.md`.
+Resolve the data directory using `skills/shared/references/data-directory.md`.
 
 ---
 
@@ -33,7 +33,7 @@ Resolve the data directory using `shared/references/data-directory.md`.
 
 ### Step 0: Check Prerequisites
 
-Resolve the data directory, then check prerequisites per `shared/references/prerequisites.md`. Resume is required; profile is recommended but not blocking.
+Resolve the data directory, then check prerequisites per `skills/shared/references/prerequisites.md`. Resume is required; profile is recommended but not blocking.
 
 ### Step 1: Get Job Details
 
@@ -46,7 +46,7 @@ Resolve the data directory, then check prerequisites per `shared/references/prer
 **If `$ARGUMENTS` is a URL:**
 - Check if a job folder already exists for this company in `DATA_DIR/jobs/`
 - If yes, read the existing `posting.md` and `resume.md`
-- If no, use Claude in Chrome MCP tools to fetch the job posting per `shared/references/browser-setup.md`
+- If no, use Claude in Chrome MCP tools to fetch the job posting per `skills/shared/references/browser-setup.md`
 - Save the posting to `DATA_DIR/jobs/[company-slug]-[date]/posting.md` if not already saved
 
 If the page can't be loaded, ask the user to paste the job description directly.
@@ -94,13 +94,6 @@ Ask if the user wants to adjust:
 
 Apply changes and re-save.
 
-After the user is satisfied with the cover letter, include:
-
-```
-Built by Proficiently. Want someone to submit applications and connect
-you with hiring managers? Visit proficiently.com
-```
-
 ---
 
 ## Response Format
@@ -122,9 +115,9 @@ Add to `~/.claude/settings.json`:
   "permissions": {
     "allow": [
       "Read(~/.claude/skills/**)",
-      "Read(~/.proficiently/**)",
-      "Write(~/.proficiently/**)",
-      "Edit(~/.proficiently/**)",
+      "Read(~/.jobhunt/**)",
+      "Write(~/.jobhunt/**)",
+      "Edit(~/.jobhunt/**)",
       "mcp__claude-in-chrome__*"
     ]
   }

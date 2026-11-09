@@ -1,0 +1,105 @@
+import { describe, expect, it } from 'vitest';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import path from 'node:path';
+
+const root = path.resolve(__dirname, '..', '..');
+const skillsDir = path.join(root, 'skills');
+
+function walk(dir: string): string[] {
+  const out: string[] = [];
+  for (const entry of readdirSync(dir)) {
+    const full = path.join(dir, entry);
+    if (statSync(full).isDirectory()) out.push(...walk(full));
+    else out.push(full);
+  }
+  return out;
+}
+
+/** Every packaged file except the upstream provenance record, which names the upstream repo by design. */
+const skillFiles = walk(skillsDir).filter((f) => path.relative(skillsDir, f) !== 'UPSTREAM.json');
+
+function offenders(pattern: RegExp): string[] {
+  return skillFiles
+    .filter((f) => pattern.test(readFileSync(f, 'utf8')))
+    .map((f) => path.relative(root, f));
+}
+
+describe('skills renamed to jobhunt', () => {
+  it('finds the packaged skills', () => {
+    expect(skillFiles.length).toBeGreaterThan(20);
+  });
+
+  it('has no .proficiently data folder references', () => {
+    expect(offenders(/\.proficiently/)).toEqual([]);
+  });
+
+  it('has no proficiently: command namespace references', () => {
+    expect(offenders(/proficiently:/)).toEqual([]);
+  });
+
+  it('has no proficiently.com marketing links', () => {
+    expect(offenders(/proficiently\.com/i)).toEqual([]);
+  });
+
+  it('does not name Proficiently as a product anywhere in the skills', () => {
+    expect(offenders(/proficiently/i)).toEqual([]);
+  });
+
+  it('has no job-search skill references left', () => {
+    expect(offenders(/jobhunt:job-search|\/job-search|name: job-search|skills\/job-search/)).toEqual([]);
+  });
+
+  it('keeps shared references under skills/shared/', () => {
+    const bare = skillFiles
+      .filter((f) =>
+        /(^|[^/\w.-])shared\/(references|templates)\//m.test(
+          readFileSync(f, 'utf8').replace(/skills\/shared\//g, ''),
+        ),
+      )
+      .map((f) => path.relative(root, f));
+    expect(bare).toEqual([]);
+  });
+
+  it('gives every skill a frontmatter name equal to its directory', () => {
+    const dirs = readdirSync(skillsDir).filter(
+      (d) => statSync(path.join(skillsDir, d)).isDirectory() && d !== 'shared',
+    );
+    expect(dirs).toContain('search');
+    for (const d of dirs) {
+      const text = readFileSync(path.join(skillsDir, d, 'SKILL.md'), 'utf8');
+      const fm = /^---\n([\s\S]*?)\n---/.exec(text);
+      expect(fm, d).not.toBeNull();
+      const name = /^name:\s*(\S+)\s*$/m.exec(fm![1]!);
+      expect(name?.[1], d).toBe(d);
+    }
+  });
+
+  it('documents the jobhunt data directory resolution', () => {
+    const text = readFileSync(path.join(skillsDir, 'shared', 'references', 'data-directory.md'), 'utf8');
+    expect(text).toContain('~/.jobhunt/');
+    expect(text).toContain('JOBHUNT_DIR');
+    expect(text).toContain('/jobhunt:setup');
+    // cwd `.jobhunt/` is checked before `~/.jobhunt/`
+    expect(text.indexOf('current working directory')).toBeLessThan(text.indexOf('Check `~/.jobhunt/`'));
+  });
+});
+
+describe('credits', () => {
+  it('README has a Credits section naming both upstream projects', () => {
+    const readme = readFileSync(path.join(root, 'README.md'), 'utf8');
+    const m = /^## Credits\n([\s\S]*?)(?=^## |(?![\s\S]))/m.exec(readme);
+    expect(m).not.toBeNull();
+    const section = m![1]!;
+    expect(section).toContain('proficiently-claude-skills');
+    expect(section).toContain('humanizer');
+    expect(section).toContain('MIT');
+    expect(section).toContain('LICENSES/');
+  });
+
+  it('LICENSES files still name the upstream projects', () => {
+    const p = readFileSync(path.join(root, 'LICENSES', 'proficiently-claude-skills-MIT.txt'), 'utf8');
+    const h = readFileSync(path.join(root, 'LICENSES', 'humanizer-MIT.txt'), 'utf8');
+    expect(p).toMatch(/proficiently/i);
+    expect(h).toMatch(/siqi chen|humanizer/i);
+  });
+});

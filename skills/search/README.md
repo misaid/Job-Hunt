@@ -18,16 +18,14 @@ An automated job search skill that uses browser automation to find and evaluate 
 
 ## Installation
 
-### 1. Clone to your skills directory
+### 1. Install the jobhunt plugin
 
-```bash
-git clone https://github.com/YOUR_USERNAME/job-search-skill.git ~/.claude/skills/job-search
-```
+The skill ships with the jobhunt plugin, so there is nothing to clone.
 
 ### 2. Run setup
 
 ```bash
-claude "/proficiently:setup"
+claude "/jobhunt:setup"
 ```
 
 This will configure your resume, preferences, and work history profile.
@@ -36,25 +34,25 @@ This will configure your resume, preferences, and work history profile.
 
 ### Daily search (manual)
 ```bash
-claude "/job-search"
+claude "/jobhunt:search"
 ```
 
 ### Search with specific keywords
 ```bash
-claude "/job-search AI infrastructure"
-claude "/job-search remote startup"
+claude "/jobhunt:search AI infrastructure"
+claude "/jobhunt:search remote startup"
 ```
 
 ### Run headless (for cron)
 ```bash
-claude -p "/job-search"
+claude -p "/jobhunt:search"
 ```
 
 ## File Structure
 
 **Plugin files:**
 ```
-job-search/
+search/
 ├── SKILL.md                      # Main skill definition
 ├── README.md                     # This file
 ├── assets/
@@ -64,9 +62,9 @@ job-search/
     └── evaluate-jobs.md          # Job evaluation subagent
 ```
 
-**User data (at `~/.proficiently/`):**
+**User data (at `~/.jobhunt/`):**
 ```
-~/.proficiently/
+~/.jobhunt/
 ├── resume/                       # Your resume PDF/DOCX
 ├── preferences.md                # Job matching rules
 ├── job-history.md                # Log of all jobs found
@@ -75,7 +73,7 @@ job-search/
 
 ## Configuration
 
-### Matching Rules (`~/.proficiently/preferences.md`)
+### Matching Rules (`~/.jobhunt/preferences.md`)
 
 Customize your job preferences:
 
@@ -107,11 +105,11 @@ Just tell Claude what you want:
 - *"I don't want any roles requiring relocation"*
 - *"Bump my minimum salary to $300k"*
 
-The skill will update `~/.proficiently/preferences.md` automatically.
+The skill will update `~/.jobhunt/preferences.md` automatically.
 
 ## Job History
 
-All jobs found are logged to `~/.proficiently/job-history.md` with:
+All jobs found are logged to `~/.jobhunt/job-history.md` with:
 - Date and search terms
 - Job details (title, company, location, salary)
 - Fit score (High/Medium/Low/Skip)
@@ -125,7 +123,7 @@ To run daily at 9am:
 
 ```bash
 # Add to crontab
-(crontab -l 2>/dev/null; echo "0 9 * * * cd ~ && claude -p '/job-search' >> ~/.claude/skills/job-search/logs/cron.log 2>&1") | crontab -
+(crontab -l 2>/dev/null; echo "0 9 * * * cd ~ && claude -p '/jobhunt:search' >> ~/.jobhunt/cron.log 2>&1") | crontab -
 ```
 
 **Note**: Requires Chrome to be running with Claude in Chrome extension active.
