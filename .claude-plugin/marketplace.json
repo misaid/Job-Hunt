@@ -1,0 +1,14 @@
+{
+  "name": "jobhunt",
+  "description": "The jobhunt plugin for Claude Code.",
+  "owner": {
+    "name": "misaid"
+  },
+  "plugins": [
+    {
+      "name": "jobhunt",
+      "source": "./",
+      "description": "Job search, tailored resumes and cover letters, applications and LinkedIn outreach, with the humanizer rule enforced on long form answers."
+    }
+  ]
+}
