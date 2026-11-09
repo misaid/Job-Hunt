@@ -45,6 +45,17 @@ describe('search_jobs', () => {
     expect(deps.store.listJobs()).toHaveLength(2);
   });
 
+  it('tells the caller which place LinkedIn actually searched, so a wrong guess is visible', async () => {
+    searchJobsStub.mockResolvedValueOnce({ jobs: [raw('1')], hiddenRemote: 0, searchedLocation: 'Edmonton, Alberta, Canada' });
+    const result = await searchJobs(deps, { keywords: 'it support', location: 'Edmonton, AB' });
+    expect(result.searchedLocation).toBe('Edmonton, Alberta, Canada');
+  });
+
+  it('omits searchedLocation when the browser did not report one', async () => {
+    const result = await searchJobs(deps, { keywords: 'pm', location: 'Denver' });
+    expect(result).not.toHaveProperty('searchedLocation');
+  });
+
   it('rejects a blank keyword or location before touching the browser', async () => {
     await expect(searchJobs(deps, { keywords: '  ', location: 'Denver' })).rejects.toThrow(/keywords/i);
     await expect(searchJobs(deps, { keywords: 'pm', location: ' ' })).rejects.toThrow(/location/i);

@@ -59,7 +59,7 @@ Parameters ending in `?` are optional. IDs: `jobId` is the internal `job_...` id
 
 | Tool | What it does |
 |---|---|
-| `search_jobs(keywords, location, limit?)` | Search LinkedIn postings, most recent first, remote-only postings hidden. Read-only. |
+| `search_jobs(keywords, location, limit?)` | Search LinkedIn postings, most recent first, remote-only postings hidden. Read-only. The location is resolved to LinkedIn's own place and returned as `searchedLocation`; check it is the place meant. An unknown place is an error, never a silent fallback to another city. |
 | `save_discovered_job(source, title, company, location?, workplaceType?, url?, postedAt?)` | Save a job found anywhere (`indeed`, `linkedin`, `hiringcafe`, `other`) as `new`. Idempotent: returns `{ job, created }`; an existing match is returned unchanged. |
 | `list_jobs(status?, company?, limit?)` | List stored jobs, newest first. |
 | `score_job_fit(jobId, description?)` | Score a job against the saved profile (title, skills, location). |

@@ -10,9 +10,17 @@ export const LINKEDIN = {
   companyLookup: (term: string) =>
     `https://www.linkedin.com/search/results/companies/?keywords=${encodeURIComponent(term)}`,
   companyPage: (slug: string) => `https://www.linkedin.com/company/${encodeURIComponent(slug)}/`,
-  jobsSearch: (keywords: string, location: string) =>
+  /**
+   * LinkedIn's job search ignores a free-text `location` (it redirects to /jobs/search-results/ and falls back
+   * to the account's saved city), so the place is passed as the `geoId` that `geoLookup` returns. `distance` is
+   * in miles. `f_WT` and `sortBy` may be dropped by the redirect; the caller filters and orders the cards itself.
+   */
+  jobsSearch: (keywords: string, geoId: string) =>
     `https://www.linkedin.com/jobs/search/?keywords=${encodeURIComponent(keywords)}` +
-    `&location=${encodeURIComponent(location)}&f_WT=1%2C3&sortBy=DD`,
+    `&geoId=${encodeURIComponent(geoId)}&distance=25&f_WT=1%2C3&sortBy=DD`,
+  /** LinkedIn's own place lookup (the one behind the location box): a JSON list of { id, displayName }. */
+  geoLookup: (query: string) =>
+    `https://www.linkedin.com/jobs-guest/api/typeaheadHits?origin=jserp&typeaheadType=GEO&query=${encodeURIComponent(query)}`,
   invitationManager: 'https://www.linkedin.com/mynetwork/invitation-manager/',
 } as const;
 
