@@ -1,13 +1,22 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
+  PROFICIENTLY_SKILLS,
   UPSTREAMS,
+  assertLayout,
   buildUpstreamJson,
+  diffTrees,
   isSha,
   mapUpstreamPath,
+  missingLayoutPaths,
   parseArgs,
+  run,
   shouldSkip,
+  targetDirs,
+  type Fetched,
+  type UpstreamName,
 } from '../../scripts/vendor-upstream.js';
 
 const root = path.resolve(__dirname, '../..');
@@ -130,5 +139,194 @@ describe('vendor-upstream helpers', () => {
     expect(parseArgs([])).toEqual({ update: false });
     expect(parseArgs(['--update'])).toEqual({ update: true });
     expect(() => parseArgs(['--bogus'])).toThrow();
+  });
+});
+
+describe('layout validation', () => {
+  const goodProficiently = [...Object.values(PROFICIENTLY_SKILLS).map((d) => `skills/${d}/SKILL.md`), 'skills/shared/references/a.md'];
+
+  it('accepts the expected layouts', () => {
+    expect(missingLayoutPaths('proficiently', goodProficiently)).toEqual([]);
+    expect(missingLayoutPaths('humanizer', ['skills/humanizer/SKILL.md'])).toEqual([]);
+  });
+
+  it('names every missing path', () => {
+    const lacking = goodProficiently.filter((p) => p !== 'skills/search/SKILL.md' && !p.startsWith('skills/shared/'));
+    expect(missingLayoutPaths('proficiently', lacking)).toEqual(['skills/search/SKILL.md', 'skills/shared/']);
+    expect(missingLayoutPaths('humanizer', ['skills/humanizer/README.md'])).toEqual(['skills/humanizer/SKILL.md']);
+    expect(() => assertLayout('proficiently', lacking)).toThrow(/skills\/search\/SKILL\.md, skills\/shared\//);
+  });
+});
+
+describe('run with fake upstreams', () => {
+  let repo: string;
+  beforeEach(() => { repo = fs.mkdtempSync(path.join(os.tmpdir(), 'jh-vendor-')); });
+  afterEach(() => fs.rmSync(repo, { recursive: true, force: true }));
+
+  const sha = (c: string) => c.repeat(40);
+  const buf = (s: string) => Buffer.from(s);
+  const goodFiles = (name: UpstreamName, body = 'v1'): Map<string, Buffer> => {
+    const m = new Map<string, Buffer>();
+    if (name === 'humanizer') m.set('skills/humanizer/SKILL.md', buf(body));
+    else {
+      for (const d of Object.values(PROFICIENTLY_SKILLS)) m.set(`skills/${d}/SKILL.md`, buf(body));
+      m.set('skills/shared/references/a.md', buf(body));
+    }
+    return m;
+  };
+  const fetched = (name: UpstreamName, commit: string, files: Map<string, Buffer>, previousFiles?: Map<string, Buffer>): Fetched => ({
+    commit, files, skipped: [], license: name === 'humanizer' ? buf('MIT License\nCopyright (c) X\n') : null, previousFiles,
+  });
+  const listAll = (dir: string): string[] => {
+    if (!fs.existsSync(dir)) return [];
+    return fs.readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => path.join(e.parentPath, e.name));
+  };
+  const quiet = { log: () => {} };
+  const noFetch = { ...quiet, fetchUpstream: async (): Promise<Fetched> => { throw new Error('should not fetch'); } };
+
+  it('writes files, licenses and UPSTREAM.json on success', async () => {
+    await run([], repo, {
+      ...quiet,
+      fetchUpstream: async (name) => fetched(name, sha(name === 'humanizer' ? 'b' : 'a'), goodFiles(name)),
+    });
+    expect(fs.existsSync(path.join(repo, 'skills/search/SKILL.md'))).toBe(true);
+    expect(fs.existsSync(path.join(repo, 'skills/humanizer/SKILL.md'))).toBe(true);
+    expect(fs.readFileSync(path.join(repo, 'LICENSES/proficiently-claude-skills-MIT.txt'), 'utf8')).toContain('MIT License');
+    expect(fs.readFileSync(path.join(repo, 'LICENSES/humanizer-MIT.txt'), 'utf8')).toContain('Copyright (c) X');
+    const json = JSON.parse(fs.readFileSync(path.join(repo, 'skills/UPSTREAM.json'), 'utf8')) as Record<string, { commit: string }>;
+    expect(json.proficiently?.commit).toBe(sha('a'));
+    expect(json.humanizer?.commit).toBe(sha('b'));
+  });
+
+  it('writes nothing for either upstream when the second fails validation', async () => {
+    await expect(run([], repo, {
+      ...quiet,
+      fetchUpstream: async (name) => (name === 'humanizer'
+        ? fetched(name, sha('b'), new Map([['skills/humanizer/README.md', buf('x')]]))
+        : fetched(name, sha('a'), goodFiles(name))),
+    })).rejects.toThrow(/humanizer.*skills\/humanizer\/SKILL\.md/);
+    expect(listAll(repo)).toEqual([]);
+  });
+
+  it('writes nothing when the first upstream fails validation', async () => {
+    await expect(run([], repo, {
+      ...quiet,
+      fetchUpstream: async (name) => fetched(name, sha('a'), name === 'humanizer' ? goodFiles(name) : new Map([['skills/shared/x.md', buf('x')]])),
+    })).rejects.toThrow(/skills\/search\/SKILL\.md/);
+    expect(listAll(repo)).toEqual([]);
+  });
+
+  it('writes nothing when a fetch fails midway', async () => {
+    await expect(run([], repo, {
+      ...quiet,
+      fetchUpstream: async (name) => {
+        if (name === 'humanizer') throw new Error('network down');
+        return fetched(name, sha('a'), goodFiles(name));
+      },
+    })).rejects.toThrow('network down');
+    expect(listAll(repo)).toEqual([]);
+  });
+
+  it('refuses when any target skill directory already exists, without fetching or writing', async () => {
+    for (const dir of targetDirs()) {
+      fs.rmSync(path.join(repo, 'skills'), { recursive: true, force: true });
+      fs.mkdirSync(path.join(repo, dir), { recursive: true });
+      fs.writeFileSync(path.join(repo, dir, 'mine.md'), 'keep');
+      const before = listAll(repo);
+      await expect(run([], repo, noFetch)).rejects.toThrow(new RegExp(`${dir}.*already exist`));
+      expect(listAll(repo)).toEqual(before);
+      expect(fs.readFileSync(path.join(repo, dir, 'mine.md'), 'utf8')).toBe('keep');
+    }
+  });
+
+  it('refuses when a license file already exists', async () => {
+    fs.mkdirSync(path.join(repo, 'LICENSES'), { recursive: true });
+    fs.writeFileSync(path.join(repo, 'LICENSES/humanizer-MIT.txt'), 'mine');
+    await expect(run([], repo, noFetch)).rejects.toThrow(/already exist/);
+    expect(fs.readFileSync(path.join(repo, 'LICENSES/humanizer-MIT.txt'), 'utf8')).toBe('mine');
+  });
+
+  it('refuses when UPSTREAM.json already exists', async () => {
+    fs.mkdirSync(path.join(repo, 'skills'), { recursive: true });
+    fs.writeFileSync(path.join(repo, 'skills/UPSTREAM.json'), '{}');
+    await expect(run([], repo, noFetch)).rejects.toThrow(/UPSTREAM\.json already exists/);
+  });
+
+  describe('--update', () => {
+    const seed = (): string[] => {
+      fs.mkdirSync(path.join(repo, 'skills'), { recursive: true });
+      fs.writeFileSync(path.join(repo, 'skills/UPSTREAM.json'), `${JSON.stringify(buildUpstreamJson({ proficiently: sha('a'), humanizer: sha('b') }), null, 2)}\n`);
+      fs.mkdirSync(path.join(repo, 'skills/search'), { recursive: true });
+      fs.writeFileSync(path.join(repo, 'skills/search/SKILL.md'), 'v1');
+      return listAll(repo);
+    };
+
+    it('writes only upstream-<name>.patch and leaves skills/ untouched', async () => {
+      const before = seed();
+      const contentsBefore = before.map((f) => fs.readFileSync(f, 'utf8'));
+      await run(['--update'], repo, {
+        ...quiet,
+        fetchUpstream: async (name, previous) => (name === 'proficiently'
+          ? fetched(name, sha('c'), goodFiles(name, 'v2'), previous === sha('a') ? goodFiles(name, 'v1') : undefined)
+          : fetched(name, sha('b'), goodFiles(name))),
+      });
+      expect(fs.readdirSync(repo).sort()).toEqual(['skills', 'upstream-proficiently.patch']);
+      expect(listAll(path.join(repo, 'skills')).sort()).toEqual(before.sort());
+      expect(before.map((f) => fs.readFileSync(f, 'utf8'))).toEqual(contentsBefore);
+      const patch = fs.readFileSync(path.join(repo, 'upstream-proficiently.patch'), 'utf8');
+      expect(patch).toContain('diff --git a/skills/search/SKILL.md b/skills/search/SKILL.md');
+      expect(patch).toContain('-v1');
+      expect(patch).toContain('+v2');
+    });
+
+    it('writes no patch when an upstream lost its layout', async () => {
+      const before = seed();
+      await expect(run(['--update'], repo, {
+        ...quiet,
+        fetchUpstream: async (name) => fetched(name, sha('c'), new Map(), new Map()),
+      })).rejects.toThrow(/expected layout/);
+      expect(listAll(repo)).toEqual(before);
+    });
+
+    it('writes nothing when already up to date', async () => {
+      const before = seed();
+      await run(['--update'], repo, {
+        ...quiet,
+        fetchUpstream: async (name) => fetched(name, sha(name === 'humanizer' ? 'b' : 'a'), goodFiles(name)),
+      });
+      expect(listAll(repo)).toEqual(before);
+    });
+  });
+});
+
+describe('diffTrees (local only)', () => {
+  const b = (s: string) => Buffer.from(s);
+
+  it('produces a root-relative patch covering modify, add and delete', async () => {
+    const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'jh-diff-'));
+    try {
+      const patch = await diffTrees(
+        new Map([['skills/a/SKILL.md', b('one\n')], ['skills/a/old.md', b('gone\n')]]),
+        new Map([['skills/a/SKILL.md', b('two\n')], ['skills/a/new.md', b('fresh\n')]]),
+        scratch,
+      );
+      expect(patch).toContain('diff --git a/skills/a/SKILL.md b/skills/a/SKILL.md');
+      expect(patch).toContain('deleted file mode');
+      expect(patch).toContain('new file mode');
+      expect(patch).toContain('-one');
+      expect(patch).toContain('+two');
+    } finally {
+      fs.rmSync(scratch, { recursive: true, force: true });
+    }
+  });
+
+  it('returns an empty patch for identical trees', async () => {
+    const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'jh-diff-'));
+    try {
+      const t = new Map([['skills/a/SKILL.md', b('same\n')]]);
+      expect((await diffTrees(t, new Map(t), scratch)).trim()).toBe('');
+    } finally {
+      fs.rmSync(scratch, { recursive: true, force: true });
+    }
   });
 });
