@@ -4,7 +4,14 @@ import { fileURLToPath } from 'node:url';
 import { loadConfig } from '../config.js';
 import { resolveDashboardPort } from '../dashboard/port.js';
 import type { CliIo } from './io.js';
-import { renderLaunchdPlist, renderSystemdUnit, servicePaths, type ServiceSpec } from './service-units.js';
+import {
+  parseLaunchdEnv,
+  parseSystemdEnv,
+  renderLaunchdPlist,
+  renderSystemdUnit,
+  servicePaths,
+  type ServiceSpec,
+} from './service-units.js';
 
 type ServicePlatform = 'linux' | 'darwin';
 
@@ -65,11 +72,14 @@ export class ServiceManager {
     ({ unitPath: this.unitPath, label: this.label } = servicePaths(opts.platform, opts.home));
   }
 
-  async install(): Promise<void> {
+  async install(opts: { resetEnv?: boolean } = {}): Promise<void> {
     // Refuse before touching anything: a unit that points at a missing file crash-loops while install reports success.
     if (!this.entryExists(this.spec.entry)) throw new Error('dist/serve.js not found; run `npm run build` first');
     const previous = this.readUnit();
-    const next = this.render();
+    // Settings the unit already carries (for example a Tailscale host) survive a reinstall from a shell that does not
+    // set them; a value set in this shell wins. `--reset-env` forgets them on purpose.
+    const kept = opts.resetEnv || previous === null ? {} : this.keptEnv(previous);
+    const next = this.render({ ...this.spec, env: { ...kept, ...this.spec.env } });
     fs.mkdirSync(path.dirname(this.unitPath), { recursive: true });
     fs.mkdirSync(path.dirname(this.spec.logPath), { recursive: true });
     fs.writeFileSync(this.unitPath, next);
@@ -86,6 +96,12 @@ export class ServiceManager {
       await this.must('launchctl', ['bootstrap', `gui/${uid}`, this.unitPath]);
     }
     this.io.out(`Installed ${this.unitPath}`);
+    const names = Object.keys(kept);
+    if (names.length > 0) {
+      this.io.out(
+        `Kept from the existing unit (not set in this shell): ${names.sort().join(', ')}. Run \`jobhunt service install --reset-env\` to forget them.`,
+      );
+    }
   }
 
   async start(): Promise<void> {
@@ -144,9 +160,11 @@ export class ServiceManager {
       return { installed: false, running: false, pathMatches: false, detail: 'not installed; run `jobhunt service install`' };
     }
     const running = await this.isRunning();
-    const fresh = this.render();
-    // The field keeps its name; it is false when either the program path or the environment differs.
-    const pathMatches = this.entrySection(installedUnit) === this.entrySection(fresh) && this.envSection(installedUnit) === this.envSection(fresh);
+    const fresh = this.render(this.spec);
+    // The field keeps its name; it is false when the program path differs, or when this shell sets one of the
+    // forwarded variables to something the unit does not have. A setting only the unit carries is not drift,
+    // and PATH is never compared: it depends on the shell `status` runs from.
+    const pathMatches = this.entrySection(installedUnit) === this.entrySection(fresh) && this.envAgrees(installedUnit);
     const parts = [running ? 'running' : 'not running'];
     if (!pathMatches) parts.push(DRIFT_DETAIL);
     return { installed: true, running, pathMatches, detail: parts.join('; ') };
@@ -169,8 +187,28 @@ export class ServiceManager {
     return this.unitPath;
   }
 
-  private render(): string {
-    return this.platform === 'linux' ? renderSystemdUnit(this.spec) : renderLaunchdPlist(this.spec);
+  private render(spec: ServiceSpec): string {
+    return this.platform === 'linux' ? renderSystemdUnit(spec) : renderLaunchdPlist(spec);
+  }
+
+  private installedEnv(unit: string): Record<string, string> {
+    return this.platform === 'linux' ? parseSystemdEnv(unit) : parseLaunchdEnv(unit);
+  }
+
+  /** Allowlisted values the installed unit has that this shell does not set. PATH is always taken from the shell. */
+  private keptEnv(unit: string): Record<string, string> {
+    const kept: Record<string, string> = {};
+    for (const [key, value] of Object.entries(this.installedEnv(unit))) {
+      if (key === 'PATH' || key in this.spec.env) continue;
+      if ((SERVICE_ENV_ALLOWLIST as readonly string[]).includes(key)) kept[key] = value;
+    }
+    return kept;
+  }
+
+  /** True when every forwarded variable this shell sets (other than PATH) has the same value in the installed unit. */
+  private envAgrees(unit: string): boolean {
+    const installed = this.installedEnv(unit);
+    return Object.entries(this.spec.env).every(([key, value]) => key === 'PATH' || installed[key] === value);
   }
 
   /** The part of a unit that names the program to run: ExecStart (systemd) or ProgramArguments (launchd). */
@@ -180,27 +218,6 @@ export class ServiceManager {
     if (start < 0) return '';
     const end = unit.indexOf('</array>', start);
     return end < 0 ? '' : unit.slice(start, end);
-  }
-
-  /** The part of a unit that carries the environment: the Environment= lines (systemd) or the EnvironmentVariables dict (launchd). */
-  private envSection(unit: string): string {
-    // PATH is left out of the comparison: it depends on the shell `status` runs from, so comparing it
-    // would report drift (and suggest a restarting reinstall) whenever the shell differs from the installing one.
-    if (this.platform === 'linux') {
-      return unit
-        .split('\n')
-        .filter((l) => l.startsWith('Environment=') && !l.startsWith('Environment="PATH='))
-        .join('\n');
-    }
-    const start = unit.indexOf('<key>EnvironmentVariables</key>');
-    if (start < 0) return '';
-    const rest = unit.slice(start);
-    // Values are XML-escaped, so the first `</dict>` closes this dict; an empty one renders as `<dict/>`.
-    const end = rest.indexOf('</dict>');
-    const empty = rest.indexOf('<dict/>');
-    const section =
-      empty >= 0 && (end < 0 || empty < end) ? rest.slice(0, empty + '<dict/>'.length) : end < 0 ? rest : rest.slice(0, end + '</dict>'.length);
-    return section.replace(/\s*<key>PATH<\/key>\s*<string>[^<]*<\/string>/, '').replace(/<dict>\s*<\/dict>/, '<dict/>');
   }
 
   private readUnit(): string | null {
@@ -324,7 +341,7 @@ export function buildServiceSpec(
   };
 }
 
-const SERVICE_USAGE = 'Usage: jobhunt service install|start|stop|restart|status|uninstall|logs [-n lines]';
+const SERVICE_USAGE = 'Usage: jobhunt service install [--reset-env]|start|stop|restart|status|uninstall|logs [-n lines]';
 
 function parseLines(args: string[]): number {
   const flag = args.findIndex((a) => a === '-n' || a === '--lines');
@@ -355,7 +372,15 @@ async function runServiceCommand(args: string[], io: CliIo, deps: ServiceCommand
   if (io.platform !== 'linux' && io.platform !== 'darwin') throw new Error(UNSUPPORTED);
   const manager = new ServiceManager({ platform: io.platform, home: io.home, io, spec: buildServiceSpec(io), ...(deps.entryExists ? { entryExists: deps.entryExists } : {}) });
   switch (sub) {
-    case 'install': await manager.install(); return 0;
+    case 'install': {
+      const unknown = rest.filter((a) => a !== '--reset-env');
+      if (unknown.length > 0) {
+        io.err(`Unknown option for install: ${unknown.join(' ')}\n${SERVICE_USAGE}`);
+        return 2;
+      }
+      await manager.install({ resetEnv: rest.includes('--reset-env') });
+      return 0;
+    }
     case 'start': await manager.start(); io.out('Started.'); return 0;
     case 'stop': await manager.stop(); io.out('Stopped.'); return 0;
     case 'restart': await manager.restart(); io.out('Restarted.'); return 0;

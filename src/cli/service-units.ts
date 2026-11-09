@@ -105,6 +105,62 @@ export function renderLaunchdPlist(spec: ServiceSpec): string {
   return `${lines.join('\n')}\n`;
 }
 
+/** Undoes `systemdEscape` for the inside of one `Environment="..."` value. */
+function systemdUnescape(value: string): string {
+  let out = '';
+  for (let i = 0; i < value.length; i++) {
+    const c = value[i]!;
+    const next = value[i + 1];
+    if (c === '\\' && next !== undefined) {
+      out += next === 'n' ? '\n' : next === 'r' ? '\r' : next;
+      i++;
+    } else if (c === '%' && next === '%') {
+      out += '%';
+      i++;
+    } else {
+      out += c;
+    }
+  }
+  return out;
+}
+
+/** The `Environment="KEY=VALUE"` lines of a unit rendered by `renderSystemdUnit`, as an object. */
+export function parseSystemdEnv(unit: string): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const line of unit.split('\n')) {
+    const m = /^Environment="(.*)"$/.exec(line);
+    if (!m) continue;
+    const pair = systemdUnescape(m[1]!);
+    const eq = pair.indexOf('=');
+    if (eq > 0) env[pair.slice(0, eq)] = pair.slice(eq + 1);
+  }
+  return env;
+}
+
+function xmlUnescape(value: string): string {
+  return value
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&amp;/g, '&');
+}
+
+/** The EnvironmentVariables dict of a plist rendered by `renderLaunchdPlist`, as an object. */
+export function parseLaunchdEnv(plist: string): Record<string, string> {
+  const start = plist.indexOf('<key>EnvironmentVariables</key>');
+  if (start < 0) return {};
+  const rest = plist.slice(start + '<key>EnvironmentVariables</key>'.length);
+  // Values are XML-escaped, so the first `</dict>` closes this dict; an empty one renders as `<dict/>`.
+  const end = rest.indexOf('</dict>');
+  const empty = rest.indexOf('<dict/>');
+  if (end < 0 || (empty >= 0 && empty < end)) return {};
+  const env: Record<string, string> = {};
+  const pair = /<key>([^<]*)<\/key>\s*<string>([^<]*)<\/string>/g;
+  for (const m of rest.slice(0, end).matchAll(pair)) env[xmlUnescape(m[1]!)] = xmlUnescape(m[2]!);
+  return env;
+}
+
 export function servicePaths(platform: 'linux' | 'darwin', home: string): { unitPath: string; label: string } {
   if (platform === 'darwin') {
     return { unitPath: path.posix.join(home, 'Library', 'LaunchAgents', `${LAUNCHD_LABEL}.plist`), label: LAUNCHD_LABEL };
