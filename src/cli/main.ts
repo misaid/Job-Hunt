@@ -1,0 +1,42 @@
+import { doctorCommand } from './doctor.js';
+import type { CliIo } from './io.js';
+
+export type CommandHandler = (args: string[], io: CliIo) => Promise<number>;
+
+/**
+ * Subcommand table. Later tasks register their handlers here (service, open, bootstrap, login,
+ * register, humanize, hook, import-proficiently). Names without a handler print usage and exit 2.
+ */
+export const commands: Record<string, CommandHandler> = {
+  doctor: doctorCommand,
+};
+
+const USAGE = [
+  'Usage: jobhunt <command> [args]',
+  '',
+  'Commands:',
+  '  service              install, start, stop, restart, uninstall, status or logs for the background service',
+  '  open                 open the dashboard in a browser',
+  '  doctor               check Node, pdflatex and the background service',
+  '  bootstrap            install dependencies, build, and fetch the browser',
+  '  login                sign in to LinkedIn in a visible browser',
+  '  register             add jobhunt to Claude Code as an MCP server',
+  '  humanize             record or check the humanizer pass on a message',
+  '  hook                 Claude Code hook entry point',
+  '  import-proficiently  import data from ~/.proficiently',
+];
+
+export async function runCli(argv: string[], io: CliIo): Promise<number> {
+  const [name, ...args] = argv;
+  if (name === '--help' || name === '-h' || name === 'help') {
+    for (const line of USAGE) io.out(line);
+    return 0;
+  }
+  const handler = name !== undefined && Object.hasOwn(commands, name) ? commands[name] : undefined;
+  if (!handler) {
+    if (name !== undefined) io.err(`Unknown or unavailable command: ${name}`);
+    for (const line of USAGE) io.err(line);
+    return 2;
+  }
+  return handler(args, io);
+}
