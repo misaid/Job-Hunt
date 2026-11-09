@@ -121,6 +121,16 @@ back ordered by how recently they were posted, and each one is stored so you can
 track it with `set_job_status` later. Searching is read-only: it never applies to
 anything.
 
+**Form-fill hook.** The plugin registers a `PreToolUse` hook (`hooks/hooks.json`,
+running `jobhunt hook form-gate`) on Claude in Chrome's `form_input` tool. A value of
+20 or more words is blocked until it has been recorded with `record_humanized` (or
+marked skipped by the user), so open-ended application answers go through the
+humanizer first. Short values such as names, emails and addresses pass. A broken hook
+never blocks the browser: unreadable input or an internal error allows the call and
+prints a one-line warning. `JOBHUNT_REQUIRE_HUMANIZER=0` turns the hook off.
+
+Known gap: text typed through `javascript_tool` is not inspected.
+
 ### Profile photos and logos
 
 Picture capture is off until you ask for it. Any browser work the server already

@@ -15,6 +15,8 @@ export interface CliIo {
    * come back empty), for programs that are interactive or show a window, such as `jobhunt login`.
    */
   run(cmd: string, args: string[], opts?: RunOptions): Promise<{ code: number; stdout: string; stderr: string }>;
+  /** Reads all of stdin as UTF-8 (the Claude Code hook JSON for `jobhunt hook`). */
+  readStdin(): Promise<string>;
 }
 
 export interface RunOptions {
@@ -30,6 +32,12 @@ export function realIo(): CliIo {
     home: homedir(),
     platform: process.platform,
     nodeVersion: process.versions.node,
+    readStdin: async () => {
+      process.stdin.setEncoding('utf8');
+      let text = '';
+      for await (const chunk of process.stdin) text += chunk as string;
+      return text;
+    },
     run: (cmd, args, opts) =>
       new Promise((resolve, reject) => {
         const child = spawn(cmd, args, {
