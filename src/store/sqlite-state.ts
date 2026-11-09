@@ -4,7 +4,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { pathToFileURL } from 'node:url';
 import { AppError } from '../errors.js';
-import { defaultState, migrateState } from './migrate.js';
+import { CURRENT_STATE_VERSION, defaultState, migrateState } from './migrate.js';
 import type { StateDoc, StateStore } from './state.js';
 
 /** The StateDoc fields that are arrays of records, each stored as its own table. */
@@ -170,6 +170,7 @@ export class SqliteStateStore implements StateStore {
   update<T>(fn: (doc: StateDoc) => T): T {
     if (this.working) return fn(this.working);
     const db = this.open();
+    this.keepPreUpgradeCopy(db);
     const pre = this.preMutationBackup(db);
     try {
       this.guard(() => db.exec('BEGIN IMMEDIATE'));
@@ -344,6 +345,31 @@ export class SqliteStateStore implements StateStore {
       return target;
     } catch {
       return null;
+    }
+  }
+
+  /**
+   * Like StateFile's `state.json.v<N>.bak`: before the first write to a database whose schema version is
+   * older than the current one, keep a copy of it as `<db>.v<N>.bak`, once. The rolling backups and hourly
+   * snapshots age out within days; this one is how a bad upgrade is undone later. Best effort: failing to
+   * write the copy never blocks the update.
+   */
+  private keepPreUpgradeCopy(db: DatabaseSync): void {
+    let tmp: string | null = null;
+    try {
+      const row = db.prepare("SELECT value FROM meta WHERE key = 'version'").get();
+      if (!row) return;
+      const version: unknown = JSON.parse(String(row.value));
+      if (typeof version !== 'number' || !Number.isInteger(version) || version < 1 || version >= CURRENT_STATE_VERSION) return;
+      const copy = `${this.dbPath}.v${version}.bak`;
+      if (fs.existsSync(copy)) return;
+      // Written under a private name and renamed, so a half-written copy never looks like the real one.
+      tmp = `${copy}.tmp-${process.pid}`;
+      this.vacuumInto(db, tmp);
+      fs.renameSync(tmp, copy);
+      tmp = null;
+    } catch {
+      if (tmp) { try { fs.rmSync(tmp, { force: true }); } catch { /* best effort */ } }
     }
   }
 

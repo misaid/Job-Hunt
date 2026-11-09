@@ -216,3 +216,72 @@ describe('SqliteStateStore', () => {
     expect(parentOrder).toEqual(Array.from({ length: 25 }, (_, i) => `parent_${i}`));
   }, 30_000);
 });
+
+describe('SqliteStateStore pre-upgrade copy', () => {
+  /** A database whose stored schema version is `version`, holding one interaction. */
+  function dbAtVersion(version: number): void {
+    const seed = new SqliteStateStore(dbPath);
+    seed.update((doc) => { doc.interactions.push(interaction('old_1')); });
+    seed.close();
+    const db = new DatabaseSync(dbPath);
+    db.prepare("UPDATE meta SET value = ? WHERE key = 'version'").run(String(version));
+    db.close();
+    for (const name of fs.readdirSync(dir)) if (name !== 'state.db') fs.rmSync(path.join(dir, name), { force: true });
+  }
+  const readBakVersion = (file: string): string => {
+    const db = new DatabaseSync(file, { readOnly: true });
+    try { return String(db.prepare("SELECT value FROM meta WHERE key = 'version'").get()?.value); } finally { db.close(); }
+  };
+
+  it('migrates a version 3 database to 4 and leaves a permanent .v3.bak holding the version 3 data', () => {
+    dbAtVersion(3);
+    const store = new SqliteStateStore(dbPath);
+    expect(store.doc().version).toBe(4);
+    store.update((doc) => { doc.interactions.push(interaction('new_1')); });
+    const bak = `${dbPath}.v3.bak`;
+    expect(fs.existsSync(bak)).toBe(true);
+    expect(fs.statSync(bak).mode & 0o777).toBe(0o600);
+    expect(readBakVersion(bak)).toBe('3');
+    expect(ids(new SqliteStateStore(bak))).toEqual(['old_1']);
+    expect(readBakVersion(dbPath)).toBe('4');
+    expect(ids(store)).toEqual(['old_1', 'new_1']);
+  });
+
+  it('still has the .v3.bak, unchanged, after ten more writes (the rolling backups have moved on)', () => {
+    dbAtVersion(3);
+    const store = new SqliteStateStore(dbPath);
+    store.update((doc) => { doc.interactions.push(interaction('first')); });
+    const bak = `${dbPath}.v3.bak`;
+    const before = fs.readFileSync(bak);
+    for (let i = 0; i < 10; i++) store.update((doc) => { doc.interactions.push(interaction(`more_${i}`)); });
+    expect(fs.readFileSync(bak).equals(before)).toBe(true);
+    expect(readBakVersion(bak)).toBe('3');
+    expect(ids(new SqliteStateStore(bak))).toEqual(['old_1']);
+    expect(fs.readdirSync(dir).filter((name) => /\.v\d+\.bak$/.test(name))).toEqual(['state.db.v3.bak']);
+  });
+
+  it('does not create a .v bak for a current-version database or a new one', () => {
+    const store = new SqliteStateStore(dbPath);
+    store.update((doc) => { doc.interactions.push(interaction('a')); });
+    store.update((doc) => { doc.interactions.push(interaction('b')); });
+    expect(fs.readdirSync(dir).filter((name) => /\.v\d+\.bak/.test(name))).toEqual([]);
+  });
+
+  it('does not overwrite an existing .v3.bak', () => {
+    dbAtVersion(3);
+    fs.writeFileSync(`${dbPath}.v3.bak`, 'earlier copy');
+    new SqliteStateStore(dbPath).update((doc) => { doc.interactions.push(interaction('x')); });
+    expect(fs.readFileSync(`${dbPath}.v3.bak`, 'utf8')).toBe('earlier copy');
+  });
+
+  it('a failure to write the copy does not block the update', () => {
+    dbAtVersion(3);
+    // A directory where the copy's temporary file would go makes writing the copy fail.
+    fs.mkdirSync(`${dbPath}.v3.bak.tmp-${process.pid}`);
+    const store = new SqliteStateStore(dbPath);
+    expect(() => store.update((doc) => { doc.interactions.push(interaction('x')); })).not.toThrow();
+    expect(ids(store)).toEqual(['old_1', 'x']);
+    expect(readBakVersion(dbPath)).toBe('4');
+    expect(fs.existsSync(`${dbPath}.v3.bak`)).toBe(false);
+  });
+});
