@@ -10,12 +10,12 @@ describe('assertSupportedNode', () => {
 
   it('rejects older versions with a clear message naming what it found', () => {
     for (const v of ['22.12.9', '22.0.0', '20.18.1', '18.20.4']) {
-      expect(() => assertSupportedNode(v)).toThrow(`linkedin-mcp needs Node >= 22.13 (found ${v})`);
+      expect(() => assertSupportedNode(v)).toThrow(`jobhunt needs Node >= 22.13 (found ${v})`);
     }
   });
 
   it('rejects an unparseable version', () => {
-    expect(() => assertSupportedNode('garbage')).toThrow('linkedin-mcp needs Node >= 22.13 (found garbage)');
+    expect(() => assertSupportedNode('garbage')).toThrow('jobhunt needs Node >= 22.13 (found garbage)');
   });
 
   it('checks the running Node by default (the suite itself runs on a supported Node)', () => {

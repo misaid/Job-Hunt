@@ -17,6 +17,13 @@ describe('.claude-plugin/plugin.json', () => {
     expect(p.description.length).toBeGreaterThan(10);
   });
 
+  it('has the same version as package.json', () => {
+    expect(plugin().version).toBe(readJson('package.json').version);
+    const lock = readJson('package-lock.json');
+    expect(lock.version).toBe(readJson('package.json').version);
+    expect(lock.packages[''].version).toBe(readJson('package.json').version);
+  });
+
   it('uses a kebab-case name that is not reserved for Anthropic', () => {
     expect(plugin().name).toMatch(/^[a-z][a-z0-9-]*$/);
   });

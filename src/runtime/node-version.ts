@@ -10,7 +10,7 @@ export function assertSupportedNode(version: string = process.versions.node): vo
   const major = match ? Number(match[1]) : NaN;
   const minor = match ? Number(match[2]) : NaN;
   const ok = major > MIN_NODE.major || (major === MIN_NODE.major && minor >= MIN_NODE.minor);
-  if (!ok) throw new Error(`linkedin-mcp needs Node >= ${MIN_NODE.major}.${MIN_NODE.minor} (found ${version})`);
+  if (!ok) throw new Error(`jobhunt needs Node >= ${MIN_NODE.major}.${MIN_NODE.minor} (found ${version})`);
 }
 
 /** For entry points: print the message and exit 1 on an unsupported Node. */

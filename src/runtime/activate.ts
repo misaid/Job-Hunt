@@ -107,13 +107,13 @@ function settleInterruptedSends(deps: MutableDeps): void {
     const interrupted = reconcileInterruptedSends(deps);
     if (interrupted.length > 0) {
       process.stderr.write(
-        `linkedin-mcp: ${interrupted.length} send(s) were interrupted before their outcome was recorded; `
+        `jobhunt: ${interrupted.length} send(s) were interrupted before their outcome was recorded; `
         + 'they are marked unconfirmed. Check LinkedIn manually for: '
         + `${interrupted.map((send) => `${send.kind} ${send.personId}`).join(', ')}\n`,
       );
     }
   } catch (err) {
-    process.stderr.write(`linkedin-mcp: could not reconcile interrupted sends: ${err instanceof Error ? err.message : String(err)}\n`);
+    process.stderr.write(`jobhunt: could not reconcile interrupted sends: ${err instanceof Error ? err.message : String(err)}\n`);
   }
 }
 

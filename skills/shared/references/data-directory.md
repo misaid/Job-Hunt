@@ -12,14 +12,6 @@ All user data lives in one jobhunt data folder. Follow these steps to find it:
 
 There is no per-project folder: the current working directory is never searched. The humanizer ledger (`humanized.json`) and the `jobhunt` CLI, MCP server and hooks use this same folder, so skills and tooling always read and write the same data. `jobhunt service install` copies `JOBHUNT_DIR` into the background service, so after you move the folder run `jobhunt service install` again.
 
-## Ephemeral Session Warning
-
-If no folder is selected (i.e. the working directory looks like an ephemeral session path such as `/sessions/...`), stop and tell the user:
-
-> "Before we start, you need to select a folder so your data persists between sessions. Click 'Work in a folder' and select your home directory, then try again."
-
-Do NOT proceed without a persistent folder.
-
 ## DATA_DIR Tree
 
 All paths in skill instructions use `DATA_DIR` to mean whichever data folder was resolved or created.

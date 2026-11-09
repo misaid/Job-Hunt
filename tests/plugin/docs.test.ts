@@ -142,6 +142,12 @@ describe('README structure', () => {
     for (const gap of gaps) expect(readme, `known gap ${gap}`).toMatch(gap);
   });
 
+  it('warns maintainers to rebuild before the plugin tests, and says so in gates.test.ts', () => {
+    const sentence = 'rebuild (`npm run build`) after editing src/ before running the plugin tests';
+    expect(readme).toContain(sentence);
+    expect(read('tests/plugin/gates.test.ts').slice(0, 1200)).toContain(sentence);
+  });
+
   it('states the fixed apply rules', () => {
     expect(readme).toMatch(/never clicks Submit/i);
     expect(readme).toMatch(/never ticks a privacy/i);

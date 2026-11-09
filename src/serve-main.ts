@@ -106,7 +106,7 @@ export async function runServe(hooks: ServeHooks = {}): Promise<void> {
   try {
     lockResult = await (hooks.acquire ?? acquireWithRetry)(config.dataDir);
   } catch (err) {
-    log(`linkedin-mcp serve: ${safeMessage(err)}`);
+    log(`jobhunt serve: ${safeMessage(err)}`);
     exit(1);
     return;
   }
@@ -114,7 +114,7 @@ export async function runServe(hooks: ServeHooks = {}): Promise<void> {
     // The central service must be the owner: never fall into standby. Nothing was started, so nothing to shut down.
     const holder = lockResult.status === 'held' ? lockResult.holder : readLockHolder(config.dataDir);
     const who = holder ? `pid ${holder.pid}${holder.startedAt ? ` (started ${holder.startedAt})` : ''}${holder.dashboardUrl ? `, dashboard ${withoutDashboardToken(holder.dashboardUrl)}` : ''}` : 'another instance that is still starting';
-    log(`linkedin-mcp serve: the browser lock in ${config.dataDir} is held by ${who}. Stop that process (or use its dashboard's "Hand over") and start serve again.`);
+    log(`jobhunt serve: the browser lock in ${config.dataDir} is held by ${who}. Stop that process (or use its dashboard's "Hand over") and start serve again.`);
     exit(1);
     return;
   }
@@ -137,14 +137,14 @@ export async function runServe(hooks: ServeHooks = {}): Promise<void> {
     http = server;
     // Only the central service runs scheduled routines; the stdio entrypoint never does. Routines are read/draft only.
     stopScheduler = (hooks.startScheduler ?? ((d: MutableDeps) => realStartScheduler(d, buildRoutines(d, claudeDraftFn(d)))))(deps);
-    log(`linkedin-mcp serve: MCP endpoint ${server.url} (loopback only)`);
+    log(`jobhunt serve: MCP endpoint ${server.url} (loopback only)`);
     log(`Expose it on your tailnet with: tailscale serve --bg --https=443 http://127.0.0.1:${server.port}`);
     const dashboard = withoutDashboardToken(runtime.dashboardUrl());
-    if (dashboard) log(`linkedin-mcp serve: dashboard on ${dashboard} (loopback; open it with ?t=<token> from ${config.dataDir}/dashboard-token)`);
+    if (dashboard) log(`jobhunt serve: dashboard on ${dashboard} (loopback; open it with ?t=<token> from ${config.dataDir}/dashboard-token)`);
     log(`Per-client bearer tokens are in ${clientsPath(config.dataDir)} (mode 0600). Token values are never printed; read or rotate them there.`);
     if (config.serve.allowedHosts.length === 0) log('LINKEDIN_MCP_ALLOWED_HOSTS is not set: only loopback Host headers are accepted. Set it to your tailnet name before using Tailscale Serve.');
   } catch (err) {
-    log(`linkedin-mcp serve: startup failed: ${safeMessage(err)}`);
+    log(`jobhunt serve: startup failed: ${safeMessage(err)}`);
     await shutdown(1);
   }
 }

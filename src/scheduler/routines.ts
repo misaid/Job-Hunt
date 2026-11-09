@@ -168,7 +168,7 @@ function makeDraftGeneration(draft: DraftFn): Routine {
       try {
         const text = await draft(item.personId, item.stage);
         const input = { personId: item.personId, text, ...(item.campaignId ? { campaignId: item.campaignId } : {}) };
-        // A draft for the owner to review in the dashboard, not agent-submitted text: the humanizer gate is for the MCP tools.
+        // Scheduled drafts skip the humanizer gate. The result is a normal pending approval, which any connected client could send, not a draft only the owner can see. The scheduler is off by default; this is a documented known gap.
         const saved = item.stage === 'follow_up' ? await prepareFollowUp(deps, input, { skipHumanizerGate: true }) : await prepareMessage(deps, input, { skipHumanizerGate: true });
         draftIds.push(saved.approvalId);
         personIds.push(item.personId);

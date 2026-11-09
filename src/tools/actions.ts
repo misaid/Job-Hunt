@@ -244,9 +244,12 @@ async function sendConnectionRequestSerialized(deps: Deps, input: { approvalId: 
 }
 
 /**
- * `skipHumanizerGate` is for callers whose text is not agent-written prose: the dashboard (the owner
- * typed or edited it) and the scheduler (a draft the owner reviews before anything is prepared for send).
- * The MCP tools never pass it, so an AI client cannot skip the gate.
+ * `skipHumanizerGate` is for callers whose text is not typed by an MCP client: the dashboard (the owner
+ * typed or edited it, or used "Read thread and draft", where the owner reviews the draft in the dashboard)
+ * and the scheduler. Scheduled drafts skip the gate, and the approval they create is a normal pending
+ * approval that any connected client could send; the scheduler is off by default and this is a documented
+ * known gap (README, "Known gaps"). The MCP tools never pass the option, so a client cannot skip the gate
+ * through them.
  */
 export interface PrepareOptions { skipHumanizerGate?: boolean }
 

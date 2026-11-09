@@ -564,3 +564,11 @@ describe('nothing under skills/ tells the agent to click Submit', () => {
     expect(text).toMatch(/never tick a privacy, consent or acknowledgement box/i);
   });
 });
+
+describe('data-directory reference', () => {
+  it('has no Cowork-style ephemeral session warning: the data folder is always JOBHUNT_DIR or ~/.jobhunt', () => {
+    const dir = fs.readFileSync(path.join(root, 'skills', 'shared', 'references', 'data-directory.md'), 'utf8');
+    expect(dir).not.toMatch(/Ephemeral Session|Work in a folder|\/sessions\//);
+    expect(dir).toContain('## DATA_DIR Tree');
+  });
+});

@@ -46,7 +46,7 @@ The MCP URL is `https://<host>.<tailnet>.ts.net/mcp`.
 
 The command above publishes only the MCP port. The dashboard keeps listening on loopback and is not
 reachable from other devices. Its port is the first free one starting at `LINKEDIN_MCP_DASHBOARD_PORT`
-(default 8787); `serve` prints it at startup (`linkedin-mcp serve: dashboard on http://127.0.0.1:<port>/`).
+(default 8787); `serve` prints it at startup (`jobhunt serve: dashboard on http://127.0.0.1:<port>/`).
 
 To reach the dashboard from the laptop too, one layout is a path split on the same HTTPS name, with the
 MCP on `/mcp` and the dashboard on `/`. **This layout is UNVERIFIED against a real tailnet**; check it with

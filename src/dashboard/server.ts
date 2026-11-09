@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import { AppError } from '../errors.js';
 import type { DashboardActions } from './actions.js';
+import { resolveDashboardPort } from './port.js';
 import type { Config } from '../config.js';
 import { mediaAbsPath } from '../media/paths.js';
 import { clearTakeOverRequest, markTakeOverHandedOver, readLockHolder, readTakeOverRequest } from '../runtime/instance-lock.js';
@@ -25,7 +26,7 @@ import {
 /** The stages the board can put a job in; `skipped` is the board's "cleared". */
 const BOARD_STATUSES = new Set(['campaign_started', 'applied', 'phone_screen', 'onsite', 'offer', 'skipped']);
 
-export const DEFAULT_DASHBOARD_PORT = 8787;
+export { DEFAULT_DASHBOARD_PORT, resolveDashboardPort } from './port.js';
 export const DASHBOARD_TOKEN_COOKIE = 'lmcp_dashboard';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -38,20 +39,6 @@ const SETTINGS_KEYS = new Set<keyof Settings>([
   'quietHoursEndHour', 'timezone', 'followUpAfterDays', 'maxInvitesPerCampaignPerDay',
   'maxMessagesPerCampaignPerDay', 'dailyGoalApplied', 'dailyGoalInvites', 'dailyGoalMessages',
 ]);
-
-export function resolveDashboardPort(env: NodeJS.ProcessEnv = process.env, fallback = DEFAULT_DASHBOARD_PORT): number {
-  const raw = env.LINKEDIN_MCP_DASHBOARD_PORT?.trim();
-  if (!raw) return fallback;
-  const port = Number(raw);
-  if (!Number.isInteger(port)) {
-    throw new AppError('INVALID_INPUT', `LINKEDIN_MCP_DASHBOARD_PORT must be a port number, got "${raw}"`, 'Use an integer between 1 and 65535, or unset it to use 8787.');
-  }
-  if (port < 1 || port > 65535) {
-    throw new AppError('INVALID_INPUT', `LINKEDIN_MCP_DASHBOARD_PORT must be between 1 and 65535, got ${port}`, 'Use an integer between 1 and 65535, or unset it to use 8787.');
-  }
-  return port;
-}
-
 
 /**
  * A state-changing request must say where it came from, and it must be here. A browser always sends

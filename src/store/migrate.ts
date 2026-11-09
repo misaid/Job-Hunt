@@ -51,7 +51,7 @@ export function migrateState(raw: unknown): StateDoc {
     throw new AppError(
       'STATE_VERSION',
       `The state file uses schema version ${version}, but this server supports ${CURRENT_STATE_VERSION}.`,
-      'Update linkedin-mcp, or restore a backup made by this version. The file has been left untouched.',
+      'Update jobhunt, or restore a backup made by this version. The file has been left untouched.',
       { version },
     );
   }

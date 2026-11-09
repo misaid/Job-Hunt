@@ -430,7 +430,7 @@ export class SqliteStateStore implements StateStore {
         throw new AppError(
           'STATE_BUSY',
           `Another process is still writing ${this.dbPath}.`,
-          'Close duplicate linkedin-mcp servers (or wait a moment) and retry. No data was changed.',
+          'Close duplicate jobhunt servers (or wait a moment) and retry. No data was changed.',
           { statePath: this.dbPath },
         );
       }

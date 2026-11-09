@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadConfig } from '../config.js';
-import { dashboardPort } from './dashboard-url.js';
+import { resolveDashboardPort } from '../dashboard/port.js';
 import type { CliIo } from './io.js';
 import { renderLaunchdPlist, renderSystemdUnit, servicePaths, type ServiceSpec } from './service-units.js';
 
@@ -306,7 +306,7 @@ export function buildServiceSpec(
   }
   // Validate what the service will read, so a bad value fails here and not as a crash loop after install.
   const config = loadConfig(io.env);
-  dashboardPort(io.env);
+  resolveDashboardPort(io.env);
   return {
     nodePath,
     entry: path.join(root, 'dist', 'serve.js'),
