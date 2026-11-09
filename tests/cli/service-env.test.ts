@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { runCli } from '../../src/cli/main.js';
 import { ServiceManager } from '../../src/cli/service.js';
 import {
   parseLaunchdEnv,
@@ -35,6 +36,10 @@ const TRICKY: Record<string, string> = {
   E_EQUALS: 'a=b=c',
   F_MARKUP: '<a href="x">&amp;</a>',
   G_EMPTYISH: ' ',
+  H_ENTITIES: '&amp;lt;&amp;gt;&amp;amp;lt;',
+  I_TRAILING_BACKSLASH: 'ends\\',
+  J_BACKSLASH_N: 'C:\\new\\\\n',
+  K_PERCENTS: '%%%',
 };
 
 describe('unit environment parsers', () => {
@@ -158,10 +163,53 @@ describe.each([
     expect(status.pathMatches).toBe(false);
   });
 
+  it('install follows a kept LINKEDIN_MCP_DATA_DIR for the log path, so logs and service agree', async () => {
+    const io = makeIo();
+    const keptDir = path.join(home, 'kept-data');
+    await make(io, { PATH: '/usr/bin', LINKEDIN_MCP_DATA_DIR: keptDir }).install();
+    // Reinstall from a plain shell whose own spec points at a different log folder.
+    await make(io, { PATH: '/usr/bin' }).install();
+    const expected = path.join(keptDir, 'logs', 'service.log');
+    expect(unitText(platform)).toContain(expected);
+    expect(fs.existsSync(path.dirname(expected))).toBe(true);
+  });
+
+  it('logs reads the log the installed service writes, even from a shell without the data folder', async () => {
+    const io = makeIo();
+    const keptDir = path.join(home, 'kept-data');
+    await make(io, { PATH: '/usr/bin', LINKEDIN_MCP_DATA_DIR: keptDir }).install();
+    fs.mkdirSync(path.join(keptDir, 'logs'), { recursive: true });
+    fs.writeFileSync(path.join(keptDir, 'logs', 'service.log'), 'one\ntwo\n');
+    expect(await make(io, { PATH: '/usr/bin' }).logs(10)).toBe('one\ntwo');
+  });
+
+  it('install refuses, before writing, when a kept value is no longer valid', async () => {
+    const io = makeIo();
+    await make(io, { PATH: '/usr/bin', LINKEDIN_MCP_HTTP_PORT: '9000' }).install();
+    const file = servicePaths(platform, home).unitPath;
+    const before = fs.readFileSync(file, 'utf8');
+    fs.writeFileSync(file, before.replace('9000', 'abc'));
+    const broken = fs.readFileSync(file, 'utf8');
+    await expect(make(makeIo(), { PATH: '/usr/bin' }).install()).rejects.toThrow(/--reset-env/);
+    expect(fs.readFileSync(file, 'utf8')).toBe(broken);
+    // The escape hatch works.
+    await make(makeIo(), { PATH: '/usr/bin' }).install({ resetEnv: true });
+    expect(unitEnv(platform)).toEqual({ PATH: '/usr/bin' });
+  });
+
   it('status: a different program path is still drift', async () => {
     const io = makeIo();
     await make(io, FIRST).install();
     const moved = new ServiceManager({ platform, home, io, spec: { ...makeSpec(FIRST), entry: '/opt/other/dist/serve.js' }, entryExists: () => true });
     expect((await moved.status()).pathMatches).toBe(false);
+  });
+});
+
+describe('jobhunt service install flags', () => {
+  it('rejects an unknown install option with usage and exit 2', async () => {
+    const io = fakeIo({ home, env: { USER: 'ada' } });
+    expect(await runCli(['service', 'install', '--bogus'], io)).toBe(2);
+    expect(io.errLines.join('\n')).toContain('Unknown option for install: --bogus');
+    expect(io.errLines.join('\n')).toContain('install [--reset-env]');
   });
 });
