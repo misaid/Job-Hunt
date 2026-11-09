@@ -1,6 +1,7 @@
 import { openCommand } from './dashboard-url.js';
 import { doctorCommand } from './doctor.js';
 import { bootstrapCommand, loginCommand } from './bootstrap.js';
+import { hookCommand } from './hook.js';
 import { humanizeCommand } from './humanize.js';
 import { registerCommand } from './register.js';
 import { serviceCommand } from './service.js';
@@ -20,6 +21,7 @@ export const commands: Record<string, CommandHandler> = {
   login: loginCommand,
   register: registerCommand,
   humanize: humanizeCommand,
+  hook: hookCommand,
 };
 
 const USAGE = [
