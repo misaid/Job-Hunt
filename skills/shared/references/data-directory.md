@@ -1,15 +1,16 @@
 # Data Directory Resolution
 
-All user data lives in a `.jobhunt/` folder. Follow these steps to find it:
+All user data lives in one jobhunt data folder. Follow these steps to find it:
 
 ## Resolution Algorithm
 
-1. If the `JOBHUNT_DIR` environment variable is set, use that folder. It overrides everything below. (The jobhunt CLI and MCP server read the same variable and default to `~/.jobhunt/`.)
-2. Check the current working directory for `.jobhunt/` — use it if found
-3. Check `~/.jobhunt/` — use it if found
-4. If none exists:
-   - **setup skill**: this is a fresh setup — create `~/.jobhunt/` in Step 1
+1. If the `JOBHUNT_DIR` environment variable is set, use that folder
+2. Otherwise use `~/.jobhunt/`
+3. If the folder does not exist:
+   - **setup skill**: this is a fresh setup — create it in Step 1 (`~/.jobhunt/`, or `JOBHUNT_DIR` if set)
    - **all other skills**: tell the user to run `/jobhunt:setup` first, then stop
+
+There is no per-project folder: the current working directory is never searched. The humanizer ledger (`humanized.json`) and the `jobhunt` CLI, MCP server and hooks use this same folder, so skills and tooling always read and write the same data.
 
 ## Ephemeral Session Warning
 
@@ -21,7 +22,7 @@ Do NOT proceed without a persistent folder.
 
 ## DATA_DIR Tree
 
-All paths in skill instructions use `DATA_DIR` to mean whichever `.jobhunt/` directory was found or created.
+All paths in skill instructions use `DATA_DIR` to mean whichever data folder was resolved or created.
 
 ```
 DATA_DIR/

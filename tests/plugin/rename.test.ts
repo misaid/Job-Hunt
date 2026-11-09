@@ -79,8 +79,40 @@ describe('skills renamed to jobhunt', () => {
     expect(text).toContain('~/.jobhunt/');
     expect(text).toContain('JOBHUNT_DIR');
     expect(text).toContain('/jobhunt:setup');
-    // cwd `.jobhunt/` is checked before `~/.jobhunt/`
-    expect(text.indexOf('current working directory')).toBeLessThan(text.indexOf('Check `~/.jobhunt/`'));
+    // Resolution order: JOBHUNT_DIR first, then ~/.jobhunt/ (the same order src/config.ts uses).
+    const steps = text.split('\n').filter((l) => /^\d+\. /.test(l));
+    const envStep = steps.findIndex((l) => l.includes('JOBHUNT_DIR'));
+    const homeStep = steps.findIndex((l) => l.includes('~/.jobhunt/'));
+    expect(envStep).toBeGreaterThanOrEqual(0);
+    expect(homeStep).toBeGreaterThan(envStep);
+    expect(text.indexOf('JOBHUNT_DIR')).toBeLessThan(text.indexOf('~/.jobhunt/'));
+    // No current-working-directory step.
+    expect(steps.filter((l) => /working directory|cwd|project/i.test(l))).toEqual([]);
+    expect(text).toContain('humanized.json');
+  });
+});
+
+describe('skills path references', () => {
+  it('has no cwd or project-directory .jobhunt lookups anywhere in the skills', () => {
+    expect(offenders(/(working|current|project) (directory|folder)[^\n]{0,40}\.jobhunt|\.jobhunt[^\n]{0,40}(working|current|project) (directory|folder)/i)).toEqual([]);
+  });
+
+  it('every skills/<path> file reference resolves to a real file', () => {
+    // No exemptions needed: every reference in the packaged markdown is a concrete path.
+    const missing: string[] = [];
+    for (const f of skillFiles.filter((x) => x.endsWith('.md'))) {
+      const text = readFileSync(f, 'utf8');
+      for (const m of text.matchAll(/skills\/[\w./-]+\.(?:md|json|sh|tex)\b/g)) {
+        const ref = m[0];
+        if (ref.includes('*')) continue;
+        try {
+          if (!statSync(path.join(root, ref)).isFile()) missing.push(`${path.relative(root, f)}: ${ref}`);
+        } catch {
+          missing.push(`${path.relative(root, f)}: ${ref}`);
+        }
+      }
+    }
+    expect(missing).toEqual([]);
   });
 });
 
