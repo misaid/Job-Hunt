@@ -1,0 +1,58 @@
+import { describe, expect, it } from 'vitest';
+import { commands, runCli } from '../../src/cli/main.js';
+import { fakeIo } from './helpers.js';
+
+const NAMES = ['service', 'open', 'doctor', 'bootstrap', 'login', 'register', 'humanize', 'hook', 'import-proficiently'];
+
+describe('runCli', () => {
+  it('prints usage to err and returns 2 for an unknown subcommand', async () => {
+    const io = fakeIo();
+    expect(await runCli(['nope'], io)).toBe(2);
+    const text = io.errLines.join('\n');
+    for (const name of NAMES) expect(text).toContain(name);
+    expect(text).toContain('nope');
+    expect(io.outLines).toEqual([]);
+  });
+
+  it('prints usage and returns 2 with no arguments', async () => {
+    const io = fakeIo();
+    expect(await runCli([], io)).toBe(2);
+    expect(io.errLines.join('\n')).toContain('Usage');
+  });
+
+  it('prints usage to out and returns 0 for --help', async () => {
+    const io = fakeIo();
+    expect(await runCli(['--help'], io)).toBe(0);
+    expect(io.outLines.join('\n')).toContain('import-proficiently');
+    expect(io.errLines).toEqual([]);
+  });
+
+  it('treats a listed but unimplemented subcommand as a usage error', async () => {
+    const io = fakeIo();
+    expect(await runCli(['bootstrap'], io)).toBe(2);
+    expect(io.errLines.join('\n')).toContain('Usage');
+  });
+
+  it('dispatches to the registered handler with the remaining args', async () => {
+    const seen: string[][] = [];
+    commands['__test'] = async (args) => { seen.push(args); return 7; };
+    try {
+      expect(await runCli(['__test', 'a', '--b'], fakeIo())).toBe(7);
+      expect(seen).toEqual([['a', '--b']]);
+    } finally {
+      delete commands['__test'];
+    }
+  });
+
+  it('does not dispatch inherited object keys', async () => {
+    const io = fakeIo();
+    expect(await runCli(['constructor'], io)).toBe(2);
+    expect(await runCli(['toString'], io)).toBe(2);
+  });
+
+  it('runs doctor and returns 0 when required checks pass', async () => {
+    const io = fakeIo();
+    expect(await runCli(['doctor'], io)).toBe(0);
+    expect(io.outLines.length).toBeGreaterThan(0);
+  });
+});
