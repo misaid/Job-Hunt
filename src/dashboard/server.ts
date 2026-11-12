@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import { AppError } from '../errors.js';
@@ -206,16 +207,37 @@ export async function startDashboardServer(opts: {
     return parsed;
   };
 
-  const sendFile = (res: http.ServerResponse, file: string, extra: http.OutgoingHttpHeaders = {}): void => {
+  const COMPRESSIBLE = /^(text\/|application\/(javascript|json)|image\/svg)/;
+  const compressed = new Map<string, { mtimeMs: number; gz: Buffer }>();
+  const sendFile = (
+    res: http.ServerResponse, file: string, extra: http.OutgoingHttpHeaders = {},
+    acceptEncoding: string | string[] | undefined = undefined, immutable = false,
+  ): void => {
     let body: Buffer;
+    let mtimeMs = 0;
     try {
       body = fs.readFileSync(file);
+      mtimeMs = fs.statSync(file).mtimeMs;
     } catch {
       res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
       res.end('not found');
       return;
     }
-    res.writeHead(200, { ...extra, 'content-type': contentTypeFor(file) });
+    const type = contentTypeFor(file);
+    const headers: http.OutgoingHttpHeaders = { ...extra, 'content-type': type, vary: 'Accept-Encoding' };
+    if (immutable) headers['cache-control'] = 'public, max-age=31536000, immutable';
+    const accepts = (Array.isArray(acceptEncoding) ? acceptEncoding.join(',') : acceptEncoding ?? '').toLowerCase();
+    if (COMPRESSIBLE.test(type) && /\bgzip\b/.test(accepts) && body.length > 1024) {
+      let entry = compressed.get(file);
+      if (!entry || entry.mtimeMs !== mtimeMs) {
+        entry = { mtimeMs, gz: zlib.gzipSync(body, { level: 9 }) };
+        compressed.set(file, entry);
+      }
+      res.writeHead(200, { ...headers, 'content-encoding': 'gzip', 'content-length': entry.gz.length });
+      res.end(entry.gz);
+      return;
+    }
+    res.writeHead(200, headers);
     res.end(body);
   };
 
@@ -250,12 +272,12 @@ export async function startDashboardServer(opts: {
         const extra = sameToken(provided, opts.token)
           ? { 'set-cookie': `${DASHBOARD_TOKEN_COOKIE}=${opts.token}; Path=/; HttpOnly; SameSite=Strict` }
           : {};
-        sendFile(res, path.join(webDir, 'index.html'), extra);
+        sendFile(res, path.join(webDir, 'index.html'), { ...extra, 'cache-control': 'no-cache' }, req.headers['accept-encoding']);
         return;
       }
       if (url.pathname.startsWith('/assets/')) {
         const name = url.pathname.slice('/assets/'.length).replace(/[^A-Za-z0-9._-]/g, '');
-        sendFile(res, path.join(webDir, 'assets', name));
+        sendFile(res, path.join(webDir, 'assets', name), {}, req.headers['accept-encoding'], true);
         return;
       }
 
