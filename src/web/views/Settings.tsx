@@ -89,11 +89,11 @@ export default function Settings({ payload }: SettingsProps) {
                 <NumField min={1} value={form.messagesPerDay} onChange={(v) => handleInput('messagesPerDay', v)} />
               </label>
               <label className="flex flex-col gap-1 text-xs">
-                <span className="text-muted-foreground">Max per-campaign per day (invites)</span>
+                <span className="text-muted-foreground">Max per-campaign per day (invites, 0 = no limit)</span>
                 <NumField min={0} value={form.maxInvitesPerCampaignPerDay} onChange={(v) => handleInput('maxInvitesPerCampaignPerDay', v)} />
               </label>
               <label className="flex flex-col gap-1 text-xs sm:col-span-2">
-                <span className="text-muted-foreground">Max per-campaign per day (messages)</span>
+                <span className="text-muted-foreground">Max per-campaign per day (messages, 0 = no limit)</span>
                 <NumField min={0} value={form.maxMessagesPerCampaignPerDay} onChange={(v) => handleInput('maxMessagesPerCampaignPerDay', v)} />
               </label>
             </div>
@@ -126,19 +126,19 @@ export default function Settings({ payload }: SettingsProps) {
             </h2>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               <label className="flex flex-col gap-1 text-xs">
-                <span className="text-muted-foreground">Shortest pause between actions (ms)</span>
+                <span className="text-muted-foreground">Shortest pause between actions (milliseconds)</span>
                 <NumField min={0} value={form.minDelayMs} onChange={(v) => handleInput('minDelayMs', v)} />
               </label>
               <label className="flex flex-col gap-1 text-xs">
-                <span className="text-muted-foreground">Longest pause between actions (ms)</span>
+                <span className="text-muted-foreground">Longest pause between actions (milliseconds)</span>
                 <NumField min={0} value={form.maxDelayMs} onChange={(v) => handleInput('maxDelayMs', v)} />
               </label>
               <label className="flex flex-col gap-1 text-xs">
-                <span className="text-muted-foreground">Note limit (chars)</span>
+                <span className="text-muted-foreground">Note limit (characters)</span>
                 <NumField min={1} value={form.noteMaxChars} onChange={(v) => handleInput('noteMaxChars', v)} />
               </label>
               <label className="flex flex-col gap-1 text-xs">
-                <span className="text-muted-foreground">Message limit (chars)</span>
+                <span className="text-muted-foreground">Message limit (characters)</span>
                 <NumField min={1} value={form.messageMaxChars} onChange={(v) => handleInput('messageMaxChars', v)} />
               </label>
             </div>
@@ -185,7 +185,7 @@ export default function Settings({ payload }: SettingsProps) {
           <button
             type="submit"
             disabled={saving}
-            className="inline-flex items-center gap-1.5 rounded-md bg-foreground px-3 py-1.5 text-xs font-medium text-background hover:opacity-90 disabled:opacity-40"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-violet px-3.5 py-2 text-sm font-bold text-on-violet hover:opacity-90 disabled:opacity-40"
           >
             {saving ? 'Saving…' : 'Save settings'}
           </button>

@@ -107,7 +107,7 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, t
           {generatedAt === null ? null : <span>as of {formatAge(generatedAt, new Date())}</span>}
           <button type="button" className="inline-flex min-h-6 items-center gap-1 px-1 font-medium text-violet-ink hover:underline" onClick={onRefresh}>
             <RefreshCw className="h-3 w-3" aria-hidden="true" />
-            refresh
+            Refresh
           </button>
           <button
             type="button"
