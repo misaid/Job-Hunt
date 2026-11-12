@@ -3,6 +3,15 @@ dist/
 *.log
 .superpowers/
 tests/fixtures/raw/
-screenshots/*
-!screenshots/review-fixes/
 upstream-*.patch
+
+# AI-assisted working files: kept local, not published
+screenshots/
+shots/
+docs/superpowers/
+docs/hill-climb/
+docs/redesign/*
+!docs/redesign/design-system/
+docs/redesign/design-system/*
+!docs/redesign/design-system/tokens.json
+regression-note.md
