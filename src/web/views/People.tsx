@@ -167,10 +167,10 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
                 label="name"
                 active={sort?.key === 'name'}
                 direction={sort?.key === 'name' ? sort.dir : 'asc'}
-                className="w-[22%]"
+                className="md:w-[22%]"
                 onClick={() => toggleSort('name')}
               />
-              <TableHead className="h-8 w-[22%] px-2 text-xs">headline</TableHead>
+              <TableHead className="hidden h-8 w-[22%] px-2 text-xs md:table-cell">headline</TableHead>
               <TableHead className="hidden h-8 w-[16%] px-2 text-xs md:table-cell">company</TableHead>
               <TableHead className="hidden h-8 w-[6%] px-2 text-xs lg:table-cell">degree</TableHead>
               <TableHead className="hidden h-8 w-[9%] px-2 text-xs lg:table-cell">relationship</TableHead>
@@ -206,10 +206,11 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
                       <MediaCell kind="person" mediaKey={person.mediaKey} label={person.name} />
                     </button>
                   )}
+                  {/* On a phone the headline column is hidden, so the company sits under the name. */}
+                  {person.company === '' ? null : <span className="block truncate pl-11 text-xs text-ink-muted md:hidden">{person.company}</span>}
                 </TableCell>
-                <TableCell className="px-2 py-1.5">
+                <TableCell className="hidden px-2 py-1.5 md:table-cell">
                   <span className="block truncate" title={person.headline}>{person.headline}</span>
-                  <span className="block truncate text-[10px] text-muted-foreground md:hidden">{person.company}</span>
                 </TableCell>
                 <TableCell className="hidden max-w-0 px-2 py-1.5 md:table-cell">
                   {person.campaignId !== null && onOpenCampaign !== undefined ? (

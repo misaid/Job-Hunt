@@ -204,7 +204,7 @@ export default function Campaigns({ payload, onOpen, onChanged }: CampaignsProps
                     onClick={(event) => { event.stopPropagation(); void toggleArchived(campaign.campaignId, !archived, `${campaign.company} · ${campaign.roleTitle}`); }}
                   >
                     {archived ? <ArchiveRestore className="h-3 w-3" aria-hidden="true" /> : <Archive className="h-3 w-3" aria-hidden="true" />}
-                    {archived ? 'restore' : 'archive'}
+                    {archived ? 'Restore' : 'Archive'}
                   </Button>
                   <Button
                     type="button"
@@ -214,7 +214,7 @@ export default function Campaigns({ payload, onOpen, onChanged }: CampaignsProps
                     data-open-campaign={campaign.campaignId}
                     onClick={(event) => { event.stopPropagation(); onOpen(campaign.campaignId); }}
                   >
-                    detail
+                    Details
                     <ChevronRight className="h-3 w-3" aria-hidden="true" />
                   </Button>
                 </div>

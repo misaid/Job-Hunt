@@ -77,7 +77,7 @@ export default function JobPanel({ detail, onClose, onOpenCampaign, onOpenOutrea
         {fit === null ? null : (
           <>
             <h4 className="mb-1.5 mt-5 text-sm font-extrabold text-ink">Skills</h4>
-            {fit.partial ? <p className="mb-1.5 text-xs text-ink-muted">Skills unknown without a description</p> : null}
+            {fit.partial && fit.matchedSkills.length + fit.missingSkills.length === 0 ? <p className="mb-1.5 text-xs text-ink-muted">Skills unknown without a description</p> : null}
             <div className="flex flex-wrap gap-1.5">
               {fit.matchedSkills.map((skill) => <span key={skill} className={`${flag} bg-mint-soft text-mint-ink`}>✓ {skill}</span>)}
               {fit.missingSkills.map((skill) => <span key={skill} className={`${flag} bg-surface-2 text-ink-muted`}>{skill}</span>)}
