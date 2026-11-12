@@ -1,7 +1,7 @@
 import { Bar, BarChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import type { PacingRow } from '../../../shared/analytics-contract';
 import { formatCount } from '@/lib/format';
-import { ChartFrame, SERIES_COLOR } from './chart-kit';
+import { ChartFrame, REF_LABEL_STYLE, SERIES_COLOR } from './chart-kit';
 
 export interface PacingChartProps {
   rows: PacingRow[];
@@ -39,7 +39,7 @@ export function PacingChart({ rows }: PacingChartProps) {
                     x={row.dailyCap}
                     stroke="currentColor"
                     strokeDasharray="4 3"
-                    label={{ value: `cap ${formatCount(row.dailyCap)}`, position: 'right', fontSize: 10 }}
+                    label={{ value: `cap ${formatCount(row.dailyCap)}`, position: 'right', ...REF_LABEL_STYLE }}
                   />
                 ) : null}
               </BarChart>
@@ -68,7 +68,7 @@ export function PacingChart({ rows }: PacingChartProps) {
                       x={row.weeklyCap}
                       stroke="currentColor"
                       strokeDasharray="4 3"
-                      label={{ value: `cap ${formatCount(row.weeklyCap)}`, position: 'right', fontSize: 10 }}
+                      label={{ value: `cap ${formatCount(row.weeklyCap)}`, position: 'right', ...REF_LABEL_STYLE }}
                     />
                   </BarChart>
                 </ResponsiveContainer>
