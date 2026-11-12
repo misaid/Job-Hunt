@@ -181,9 +181,9 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
                 className="hidden w-[9%] lg:table-cell"
                 onClick={() => toggleSort('discovered')}
               />
-              <TableHead className="h-8 w-[10%] px-2 text-xs">status</TableHead>
-              <TableHead className="h-8 w-[5%] px-2 text-right text-xs">score</TableHead>
-              <TableHead className="h-8 w-[4%] px-1 text-xs" />
+              <TableHead className="h-8 w-24 px-2 text-xs md:w-[10%]">status</TableHead>
+              <TableHead className="h-8 w-12 px-2 text-right text-xs md:w-[5%]">score</TableHead>
+              <TableHead className="h-8 w-16 px-1 text-xs md:w-[4%]" />
             </TableRow>
           </TableHeader>
           <TableBody>

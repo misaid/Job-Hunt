@@ -116,3 +116,8 @@ export function ChartFrame({ id, caption, summary, height = 200, children }: Cha
 
 /** The axis text has to stay legible in both themes. */
 export const AXIS_TICK = { fontSize: 11 } as const;
+
+/** Legend text stays in the muted ink colour (the swatch carries the series colour), so it meets contrast in both themes. */
+export function legendLabel(value: string): ReactNode {
+  return <span style={{ color: 'var(--lmcp-muted-foreground)' }}>{value}</span>;
+}

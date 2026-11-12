@@ -2,7 +2,7 @@ import type { TooltipContentProps } from 'recharts';
 import { Bar, BarChart, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import type { ScoreBucket } from '../../../shared/analytics-contract';
 import { formatCount, formatPercent } from '@/lib/format';
-import { AXIS_TICK, ChartFrame, SCORE_PARTS, SURFACE_COLOR } from './chart-kit';
+import { AXIS_TICK, ChartFrame, SCORE_PARTS, SURFACE_COLOR, legendLabel } from './chart-kit';
 
 export interface ScoreHistogramProps {
   buckets: ScoreBucket[];
@@ -47,7 +47,7 @@ export function ScoreHistogram({ buckets }: ScoreHistogramProps) {
           <XAxis dataKey="name" tick={AXIS_TICK} interval={0} />
           <YAxis allowDecimals={false} tick={AXIS_TICK} width={36} label={{ value: 'targets', angle: -90, position: 'insideLeft', style: { fontSize: 11, fill: 'var(--lmcp-muted-foreground)' } }} />
           <Tooltip content={ScoreTooltip} />
-          <Legend wrapperStyle={{ fontSize: 11 }} />
+          <Legend wrapperStyle={{ fontSize: 11 }} formatter={legendLabel} />
           {SCORE_PARTS.map((part) => (
             <Bar
               key={part.key}

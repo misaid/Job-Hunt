@@ -1,4 +1,4 @@
-import { Cell, Funnel, FunnelChart as RechartsFunnelChart, LabelList, ResponsiveContainer, Tooltip } from 'recharts';
+import { Cell, Funnel, FunnelChart as RechartsFunnelChart, ResponsiveContainer, Tooltip } from 'recharts';
 import type { FunnelStep } from '../../../shared/analytics-contract';
 import { formatCount, formatPercent } from '@/lib/format';
 import { ChartFrame, FUNNEL_COLORS, SURFACE_COLOR } from './chart-kit';
@@ -25,18 +25,14 @@ export function FunnelChart({ steps }: FunnelChartProps) {
     key: step.key,
     name: step.label,
     value: step.count,
-    labelText: [
-      step.label,
-      formatCount(step.count),
-      step.percentOfDiscovered === null ? null : `${formatPercent(step.percentOfDiscovered)} of discovered`,
-    ].filter(Boolean).join('  ·  '),
   }));
   return (
+    <div className="min-w-0">
     <ChartFrame
       id="funnel"
       caption="Funnel"
       summary={steps.map((step) => `${step.label} ${step.count}`).join(' · ')}
-      height={240}
+      height={150}
     >
       <ResponsiveContainer width="100%" height="100%">
         <RechartsFunnelChart>
@@ -45,10 +41,21 @@ export function FunnelChart({ steps }: FunnelChartProps) {
             {data.map((entry, index) => (
               <Cell key={entry.key} fill={FUNNEL_COLORS[index] ?? FUNNEL_COLORS[0]} stroke={SURFACE_COLOR} strokeWidth={2} />
             ))}
-            <LabelList dataKey="labelText" position="right" fill="var(--lmcp-foreground)" stroke="none" fontSize={11} />
           </Funnel>
         </RechartsFunnelChart>
       </ResponsiveContainer>
     </ChartFrame>
+    {/* The labels live beside the drawing, not on it, so they can never be cut off or sit over a stage. */}
+    <ul className="mt-2 space-y-1 text-xs text-ink-muted">
+      {steps.map((step, index) => (
+        <li key={step.key} className="flex items-center gap-2">
+          <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: FUNNEL_COLORS[index] ?? FUNNEL_COLORS[0] }} />
+          <span className="font-bold text-ink">{step.label}</span>
+          <span className="tabular-nums">{formatCount(step.count)}</span>
+          {step.percentOfDiscovered === null ? null : <span>{formatPercent(step.percentOfDiscovered)} of discovered</span>}
+        </li>
+      ))}
+    </ul>
+    </div>
   );
 }
