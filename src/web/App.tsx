@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { AnimatePresence, MotionConfig } from 'motion/react';
 import { AsyncPanel } from '@/components/AsyncPanel';
 import JobPanel from '@/components/JobPanel';
@@ -13,10 +13,12 @@ import Board from '@/views/Board';
 import Campaigns from '@/views/Campaigns';
 import Outreach from '@/views/Outreach';
 import People from '@/views/People';
-import PersonDetail from '@/views/PersonDetail';
-import Insights from '@/views/Insights';
 import Settings from '@/views/Settings';
 import Variants from '@/views/Variants';
+
+// Charts live only on these two views, so the charting library stays out of the first load.
+const PersonDetail = lazy(() => import('@/views/PersonDetail'));
+const Insights = lazy(() => import('@/views/Insights'));
 import type { GroupBy } from '../shared/analytics-contract';
 import type {
   CampaignDetailPayload,
@@ -164,14 +166,16 @@ export default function App() {
           ) : (
             <AsyncPanel<PersonDetailPayload> path={`/api/person/${encodeURIComponent(personId)}`} reloadKey={refresh} label="This person">
               {(payload) => (
-                <PersonDetail payload={payload} onBack={() => setPersonId(null)} onOpenCampaign={(id) => openCampaign(id, 'person')} />
+                <Suspense fallback={null}>
+                  <PersonDetail payload={payload} onBack={() => setPersonId(null)} onOpenCampaign={(id) => openCampaign(id, 'person')} />
+                </Suspense>
               )}
             </AsyncPanel>
           )
         ) : null}
         {tab === 'insights' ? (
           <AsyncPanel<PerfPayload> path={`/api/perf?groupBy=${groupBy}`} reloadKey={refresh} label="Insights" keepPrevious="perf">
-            {(payload) => <Insights payload={payload} groupBy={groupBy} onGroupBy={setGroupBy} />}
+            {(payload) => <Suspense fallback={null}><Insights payload={payload} groupBy={groupBy} onGroupBy={setGroupBy} /></Suspense>}
           </AsyncPanel>
         ) : null}
         {tab === 'settings' ? (
