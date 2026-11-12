@@ -2,6 +2,9 @@
   "name": "jobhunt",
   "version": "1.0.0",
   "private": true,
+  "license": "MIT",
+  "description": "Claude Code plugin for a local job search: LinkedIn outreach, applications and a dashboard.",
+  "repository": { "type": "git", "url": "git+https://github.com/misaid/linkedin-mcp.git" },
   "type": "module",
   "engines": {
     "node": ">=22.13"
@@ -35,7 +38,7 @@
     "@testing-library/react": "^16.3.3",
     "@testing-library/user-event": "^14.6.8",
     "@types/canvas-confetti": "^1.9.0",
-    "@types/node": "latest",
+    "@types/node": "^26.6.5",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^4.4.1",
@@ -43,10 +46,10 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "tailwindcss": "^4.3.3",
-    "tsx": "latest",
-    "typescript": "latest",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
     "vite": "^6.4.5",
-    "vitest": "latest"
+    "vitest": "^5.0.5"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.1",
