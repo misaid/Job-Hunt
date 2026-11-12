@@ -54,7 +54,7 @@ and you cannot send. This is what is new.
 ## What you still cannot do (unchanged)
 
 You cannot call: `send_message`, `send_connection_request`, `auth_status`, `close_overlay`, `capture_media`,
-`export_data`, `import_data`, `update_settings` or `take_over`. Every send needs a fresh approval and the owner's
+`export_data`, `import_data` or `update_settings`. Every send needs a fresh approval and the owner's
 explicit go-ahead in the dashboard or in Claude Code. You can read settings with `get_settings` but not change them.
 Pacing limits stay: 10 connection requests a day, 40 a week, 25 messages a day, quiet hours 22:00 to 07:00,
 follow-ups after 7 days (`get_settings` has the real values).

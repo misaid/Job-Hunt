@@ -6,7 +6,7 @@ import type { MutableDeps } from '../deps.js';
 import { acquireInstanceLock, type InstanceLock } from './instance-lock.js';
 import { BrowserMutex } from './browser-mutex.js';
 import { reconcileInterruptedSends } from './reconcile.js';
-import { runtime, shuttingDownError } from './runtime.js';
+import { runtime, shuttingDownError, STANDBY_REMEDY } from './runtime.js';
 import { drainBrowserWork, type DrainTarget } from './shutdown.js';
 import type { DashboardActions } from '../dashboard/actions.js';
 import { createDashboardActions } from '../dashboard/actions-impl.js';
@@ -27,8 +27,6 @@ export interface ActivateOptions {
   dashboardExtraHosts?: string[];
   /** Injectable so tests can force a dashboard failure. */
   startDashboard?: typeof startDashboardServerNear;
-  /** The graceful shutdown a "Hand over" click runs. Absent means the embedded dashboard cannot hand over. */
-  shutdown?: () => void | Promise<void>;
 }
 
 let dashboard: DashboardServer | null = null;
@@ -71,7 +69,7 @@ export async function activate(deps: MutableDeps, opts: ActivateOptions = {}): P
         res.status === 'held'
           ? `Another LinkedIn outreach MCP (pid ${res.holder.pid}) still holds the lock.`
           : 'Another LinkedIn outreach MCP is starting and holds the lock.',
-        'Stay in standby; ask the owner, then call take_over again.',
+        STANDBY_REMEDY,
       );
     }
     lock = res.lock;
@@ -128,7 +126,7 @@ async function startEmbeddedDashboard(deps: MutableDeps, mutex: BrowserMutex, se
       extraHosts: opts.dashboardExtraHosts,
       browserQueue: () => mutex.snapshot(),
       actions: opts.createActions?.(deps, { mutex, setBusy }),
-      runtime: opts.shutdown ? { shutdown: opts.shutdown, isShuttingDown: () => runtime.isShuttingDown() } : undefined,
+      runtime: { isShuttingDown: () => runtime.isShuttingDown() },
     });
     dashboard = server;
     runtime.setDashboardUrl(server.url);

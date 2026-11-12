@@ -9,7 +9,6 @@ import type { DashboardActions } from './actions.js';
 import { resolveDashboardPort } from './port.js';
 import type { Config } from '../config.js';
 import { mediaAbsPath } from '../media/paths.js';
-import { clearTakeOverRequest, markTakeOverHandedOver, readLockHolder, readTakeOverRequest } from '../runtime/instance-lock.js';
 import { createStateReader } from './state-reader.js';
 import { Store } from '../store/repository.js';
 import { StateFile, type StateStore } from '../store/state.js';
@@ -152,8 +151,8 @@ export async function startDashboardServer(opts: {
   webDir?: string;
   /** Present only when the MCP embeds the dashboard; absent means the action routes answer 503. */
   actions?: DashboardActions;
-  /** Present only when the MCP embeds the dashboard: lets the owner hand the browser over. */
-  runtime?: { shutdown(): void | Promise<void>; isShuttingDown?: () => boolean };
+  /** Present only when the MCP embeds the dashboard: lets the dashboard refuse new work while the MCP drains. */
+  runtime?: { isShuttingDown(): boolean };
   /** Present only when the MCP embeds the dashboard: who holds the shared browser and who waits, for the status strip. */
   browserQueue?: () => BrowserQueueSnapshot;
   /** Extra Host values (e.g. a Tailscale Serve name) accepted when a TLS proxy fronts the dashboard. Absent: loopback only. */
@@ -220,11 +219,10 @@ export async function startDashboardServer(opts: {
     res.end(body);
   };
 
-  let handingOver = false;
-  /** A hand-over was accepted, or the MCP began shutting down: no new reads, reviews, sends or answers. */
-  const draining = (): boolean => handingOver || opts.runtime?.isShuttingDown?.() === true;
+  /** The MCP began shutting down: no new reads, reviews or sends. */
+  const draining = (): boolean => opts.runtime?.isShuttingDown() === true;
   const shuttingDown = (): AppError => new AppError(
-    'SHUTTING_DOWN', 'this MCP is shutting down', 'Nothing new was started. Open the dashboard of the new session once it is running.',
+    'SHUTTING_DOWN', 'this MCP is shutting down', 'Nothing new was started. Open the dashboard of the running session.',
   );
   const refuse = (res: http.ServerResponse, err: unknown): void => {
     const { status, body } = actionErrorResponse(err);
@@ -272,36 +270,9 @@ export async function startDashboardServer(opts: {
       }
 
       if (url.pathname === '/api/runtime') {
+        // Liveness only: the dashboard polls this to notice that the MCP server stopped answering.
         if (req.method !== 'GET') { json(res, 405, { error: 'use GET' }); return; }
-        const request = opts.runtime ? readTakeOverRequest(opts.config.dataDir) : null;
-        json(res, 200, { takeOverRequest: request ? { requestedAt: request.requestedAt } : null });
-        return;
-      }
-
-      if (url.pathname === '/api/runtime/handover' || url.pathname === '/api/runtime/keep') {
-        if (req.method !== 'POST') { json(res, 405, { error: 'use POST' }); return; }
-        const rt = opts.runtime;
-        if (!rt) { json(res, 503, { error: 'start the MCP to use this', code: 'DASHBOARD_READONLY' }); return; }
-        const dataDir = opts.config.dataDir;
-        // After an accepted hand-over (or any shutdown) neither answer can change anything any more.
-        if (draining()) { refuse(res, shuttingDown()); return; }
-        if (url.pathname === '/api/runtime/keep') {
-          clearTakeOverRequest(dataDir);
-          json(res, 200, { takeOverRequest: null });
-          return;
-        }
-        if (!readTakeOverRequest(dataDir)) { json(res, 409, { error: 'no MCP session is asking to take over', code: 'NO_TAKEOVER_REQUEST' }); return; }
-        // The lock's busy flag covers a running dashboard send and a held browser mutex.
-        if (readLockHolder(dataDir)?.busy) {
-          json(res, 409, { error: 'a message is being sent; try again when it finishes', code: 'IN_FLIGHT' });
-          return;
-        }
-        handingOver = true;
-        // Leave the request in place, marked: the waiting session reads it once our lock is gone.
-        markTakeOverHandedOver(dataDir, now);
-        // Answer first so the browser gets its reply, then run the same graceful shutdown as SIGTERM.
-        res.once('finish', () => { void Promise.resolve().then(() => rt.shutdown()).catch((err) => console.error(`Handover shutdown failed: ${err instanceof Error ? err.message : 'unknown error'}`)); });
-        json(res, 202, { status: 'handing_over' });
+        json(res, 200, { ok: true });
         return;
       }
 

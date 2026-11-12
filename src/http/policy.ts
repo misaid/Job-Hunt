@@ -1,7 +1,7 @@
 import type { ClientName } from './clients.js';
 
-/** Tools never offered to any HTTP client: take_over needs the local owner's stdio session. */
-const ALL_HTTP_DENIED: readonly string[] = ['take_over'];
+/** Tools never offered to any HTTP client. */
+const ALL_HTTP_DENIED: readonly string[] = [];
 
 const PER_CLIENT_DENIED: Record<ClientName, readonly string[]> = {
   claude: [],

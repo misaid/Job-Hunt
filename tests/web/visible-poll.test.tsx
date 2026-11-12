@@ -73,7 +73,7 @@ describe('App summary polling', () => {
         summaryGets += 1;
         return failing ? new Response('boom', { status: 500 }) : ok(summary(holding));
       }
-      if (url === '/api/runtime') return ok({ takeOverRequest: null });
+      if (url === '/api/runtime') return ok({ ok: true });
       if (url === '/api/jobs') return ok({ jobs: [] });
       return ok({});
     }));

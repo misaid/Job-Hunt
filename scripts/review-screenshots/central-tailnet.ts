@@ -104,9 +104,9 @@ async function diagrams(browser: Browser): Promise<void> {
   <div class="notes"><div class="n">No public endpoint</div><div class="n w">Muse cannot send / export / use session tools</div><div class="n r">Every send needs fresh human approval</div></div></div>`;
 
   const denied = ['send_message', 'send_connection_request', 'export_data', 'import_data', 'auth_status', 'close_overlay', 'capture_media', 'update_settings'];
-  const actual = [...deniedTools('muse')].filter((t) => t !== 'take_over').sort();
+  const actual = [...deniedTools('muse')].sort();
   if (JSON.stringify(actual) !== JSON.stringify([...denied].sort())) throw new Error(`policy drifted: ${actual.join(',')}`);
-  if (deniedTools('claude').size !== 1 || deniedTools('codex').size !== 1) throw new Error('claude/codex deny list drifted');
+  if (deniedTools('claude').size !== 0 || deniedTools('codex').size !== 0) throw new Error('claude/codex deny list drifted');
   const routines: [string, string][] = [
     ['connection_review', 'Checks up to 10 pending invitations, notifies about new acceptances'],
     ['reply_review', 'Reads up to 10 threads with new replies; needs acknowledging marks_thread_read'],
@@ -121,9 +121,9 @@ async function diagrams(browser: Browser): Promise<void> {
   tr:last-child td{border-bottom:0}code{font:13px ui-monospace,monospace}.ok{color:#0f766e;font-weight:700}.no{color:#b91c1c;font-weight:700}
   .tag{display:inline-block;background:#e6f6f1;color:#0f766e;border-radius:999px;padding:2px 9px;font-size:12px;font-weight:700;white-space:nowrap}
   .foot{margin-top:18px;color:#5b6674;font-size:13px}</style>
-  <div class="wrap"><h1>Client tool policy and scheduled routines</h1><p class="sub">From src/http/policy.ts and docs/connect/muse.md. take_over is never offered to any HTTP client.</p>
+  <div class="wrap"><h1>Client tool policy and scheduled routines</h1><p class="sub">From src/http/policy.ts and docs/connect/muse.md. </p>
   <div class="two"><div><h2>Tool access per client</h2><table><tr><th>Client</th><th>Access</th></tr>
-   <tr><td><b>claude</b>, <b>codex</b></td><td><span class="ok">All tools</span> except <code>take_over</code></td></tr>
+   <tr><td><b>claude</b>, <b>codex</b></td><td><span class="ok">All tools</span></td></tr>
    <tr><td><b>muse</b></td><td><span class="ok">Read, brief, draft, schedule</span><br><span class="no">Also denied:</span><br>${denied.map((d) => `<code>${d}</code>`).join('<br>')}</td></tr></table></div>
   <div><h2>Scheduled routines</h2><table><tr><th>Routine</th><th>What a run does</th><th>Sends?</th></tr>
    ${routines.map(([n, d]) => `<tr><td><code>${n}</code></td><td>${d}</td><td><span class="tag">read/draft-only, never sends</span></td></tr>`).join('')}</table></div></div>

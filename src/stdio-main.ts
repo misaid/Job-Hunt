@@ -4,7 +4,6 @@ import { buildStandbyDeps } from './deps.js';
 import { loadConfig } from './config.js';
 import { acquireInstanceLock, readLockHolder, type LockResult } from './runtime/instance-lock.js';
 import { activate, drainBrowser, productionActions, stopDashboard } from './runtime/activate.js';
-import { announceStandby, withdrawStandby } from './runtime/standby-watch.js';
 import { createShutdown } from './runtime/shutdown.js';
 import { runtime } from './runtime/runtime.js';
 import { buildServer } from './mcp/build-server.js';
@@ -28,8 +27,6 @@ export async function main(): Promise<void> {
   let acquired: { release(): void } | null = null;
   const log = (message: string): void => { console.error(message); };
   const releaseAll = (): void => {
-    // Only our own waiting request is ours to clear. After a hand-over the owner leaves the waiting session's request intact.
-    withdrawStandby(config.dataDir);
     runtime.releaseLock();
     acquired?.release();
   };
@@ -57,15 +54,18 @@ export async function main(): Promise<void> {
   const lockResult = await acquireWithRetry(config.dataDir);
   if (lockResult.status === 'acquired') {
     acquired = lockResult.lock;
-    await activate(deps, { lock: lockResult.lock, createActions: productionActions, shutdown });
+    await activate(deps, { lock: lockResult.lock, createActions: productionActions });
   } else {
     // 'held', or still 'starting' after the retries: stay in standby with whatever holder is readable.
     const holder = lockResult.status === 'held' ? lockResult.holder : readLockHolder(config.dataDir);
     runtime.setStandby(holder ?? { pid: 0, startedAt: '', lastActivityAt: '', busy: false, dashboardUrl: null });
-    // Waiting: let the running dashboard offer its owner "Hand over" or "Keep this one".
-    announceStandby(config.dataDir);
+    // The owner is never asked to step down. If it exits (or was only starting), the next tool call takes the browser.
+    runtime.setReactivator(async () => {
+      if (readLockHolder(config.dataDir)) return;
+      await activate(deps, { createActions: productionActions });
+    });
   }
-  const server = buildServer(deps, { runtime: { shutdown, watchStandby: true } });
+  const server = buildServer(deps);
   const transport = new StdioServerTransport();
   await server.connect(transport);
   // The dashboard lives and dies with the MCP session: stop when the client closes the pipe.

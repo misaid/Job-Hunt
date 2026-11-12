@@ -278,14 +278,14 @@ Nothing is sent without a prepared approval id. The installed service runs read-
 | Profile and variants | Candidate profile for fit and drafting; message variants | `save_my_profile`, `get_my_profile`, `save_variant`, `list_variants` |
 | Photos and logos | On-demand capture, paced, 10 per call | `capture_media` |
 | Stats, settings, data | Stats, pacing, quiet hours, daily goals, export and import | `get_outreach_stats`, `get_settings`, `update_settings`, `export_data`, `import_data` |
-| Session and runtime | Sign-in, readiness, closing a stuck messaging overlay, standby and take-over | `auth_status`, `is_ready`, `close_overlay`, `mcp_status`, `take_over` |
+| Session and runtime | Sign-in, readiness, closing a stuck messaging overlay, who owns the browser | `auth_status`, `is_ready`, `close_overlay`, `mcp_status` |
 | Scheduled tasks and notifications | Daily read/draft routines in the central service, review notifications | `create_scheduled_task`, `list_scheduled_tasks`, `cancel_scheduled_task`, `list_notifications`, `mark_notification` |
 
 **Dashboard (J\*b Hunt)**: Board (kanban and list of applied jobs, archive with undo, restore, job drawer with fit and best contacts), Outreach (who replied, accepted or is due a follow-up; read thread and draft; edit; review; "Yes, send to <name>"), Campaigns, Insights (KPIs, send-time heatmap, pipeline, leaderboard) and Settings (daily goals, variants). It runs inside the service.
 
 **Safety**: single-use approvals with a 15 minute life; `[ ] < > { }` and look-alikes refused on every send path; placeholder, recipient, duplicate, pacing and quiet-hours checks at send time; a canceled approval is never sent; one MCP, one Chromium and one dashboard at a time; shutdown waits for a send in progress.
 
-**Added in v2**: the J\*b Hunt dashboard redesign, inbox reading without opening threads (`check_inbox`, single-person `check_replies`, `rate_thread`), sending from the dashboard with review and confirm, the forbidden-character rule, stronger approval checks, and the one-MCP lock with standby, `mcp_status`, `take_over` and the Hand over banner.
+**Added in v2**: the J\*b Hunt dashboard redesign, inbox reading without opening threads (`check_inbox`, single-person `check_replies`, `rate_thread`), sending from the dashboard with review and confirm, the forbidden-character rule, stronger approval checks, and the one-MCP lock with standby and `mcp_status`.
 
 State file version is 4 in the current build (an upgrade writes a `state.json.v<N>.bak` for the older version once; unsupported versions are rejected with `STATE_VERSION`).
 
@@ -422,7 +422,7 @@ desktop checklist), [Claude Code](docs/connect/claude.md), [Codex](docs/connect/
 - Every authenticated request is appended to `audit.log` with the client name, method and tool (never the token). Refused requests (401/403/404) are not logged.
 - Muse cannot see or call `send_message`, `send_connection_request`, `auth_status`, `close_overlay`,
   `capture_media`, `export_data`, `import_data` or `update_settings` (it can still read them with
-  `get_settings`). No HTTP client gets `take_over`.
+  `get_settings`).
 - Scheduled tasks never send. Every send still needs a fresh approval and your explicit go-ahead.
 - Tailscale's own header and `Host` behaviour is covered by the manual checklist, not by automated tests.
 
@@ -533,15 +533,11 @@ a lock (`mcp.lock` in the data directory) and stays active. A second one starts 
 
 - `mcp_status` reports whether this server is active or on standby, where the
   dashboard is, and the browser queue.
-- A server that starts on standby announces itself, and the active dashboard shows a
-  pinned banner with **Hand over** (confirm; the active server closes its browser and
-  dashboard, the lock is released and the waiting one activates) or **Keep this one**
-  (decline; the waiter stays on standby). After a hand-over the old dashboard says it
-  has been disconnected.
-- `take_over` is the other route, for when the owner already agreed in chat: it signals
-  the active server to shut down and waits up to ten seconds for it to exit. It does
-  not offer Keep/Hand over; a busy owner is refused, and if the owner is still running
-  after the wait the call reports that and the server stays on standby.
+- A standby never asks the active server to step down and never signals it. If the owner
+  exits (or was still starting), the standby takes the browser on its next tool call. While
+  the owner is alive, browser tools answer `MCP_STANDBY`: use the owner's session, or stop it
+  and retry.
+- If the owner's dashboard stops answering, it shows a "Disconnected" banner.
 - `jobhunt login`, `npm run login` and `npm run smoke` refuse to run while an MCP server is running.
 
 ### Manual end-to-end check
