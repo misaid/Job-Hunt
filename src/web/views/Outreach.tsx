@@ -6,11 +6,14 @@ import DraftEditor from '@/components/DraftEditor';
 import ReviewDialog from '@/components/ReviewDialog';
 import NotificationsStrip from '@/components/NotificationsStrip';
 import { Toast, type ToastMessage } from '@/components/Toast';
-import { conversation, currentDraft, queueFromRungs, type Conversation, type QueueGroup } from '@/lib/outreach';
+import { conversation, currentDraft, isTypingTarget, nextAfter, queueFromRungs, stepId, triageAction, triageProgress, type Conversation, type QueueGroup } from '@/lib/outreach';
 import { formatAge } from '@/lib/format';
 import type { DraftCheck, PersonDetailPayload, ReadAndDraftResult, SummaryPayload } from '../../shared/api-contract';
 
 const TONE_FLAG = { mint: 'bg-mint-soft text-mint-ink', violet: 'bg-violet-soft text-violet-ink', sun: 'bg-sun-soft text-sun-ink' } as const;
+
+/** What the keyboard can ask of the open person; the pane keeps this current and Outreach calls it. */
+interface PaneCommands { read: () => void; review: () => void; skip: () => void }
 
 export interface OutreachProps {
   payload: SummaryPayload;
@@ -22,15 +25,30 @@ export interface OutreachProps {
 /** A focus inbox: the people who need you on the left, their conversation and draft in the middle, why them on the right. */
 export default function Outreach({ payload, onOpenPerson, onSent }: OutreachProps) {
   const [skipped, setSkipped] = useState<ReadonlySet<string>>(new Set());
+  // People sent to this session. They leave the list at once instead of waiting for the refetch; the set resets when the fresh summary arrives.
+  const [done, setDone] = useState<ReadonlySet<string>>(new Set());
+  const [sentTotal, setSentTotal] = useState(0);
   const [picked, setPicked] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
+  const [triage, setTriage] = useState(false);
   const [toast, setToast] = useState<ToastMessage | null>(null);
+  const [lastGenerated, setLastGenerated] = useState(payload.generatedAt);
+  if (lastGenerated !== payload.generatedAt) { setLastGenerated(payload.generatedAt); setDone(new Set()); }
+  const commands = useRef<PaneCommands | null>(null);
   const dismiss = useCallback(() => setToast(null), []);
-  // The toast lives here, not in the person pane: the sent person leaves the queue and the pane unmounts.
-  const sent = (name: string): void => { setToast({ id: Date.now(), text: `Sent to ${name}` }); onSent?.(); };
-  const groups = queueFromRungs(payload.rungs, skipped);
+  const hidden = new Set([...skipped, ...done]);
+  const groups = queueFromRungs(payload.rungs, hidden);
   const all = groups.flatMap((group) => group.entries);
+  const ids = all.map((entry) => entry.personId);
   const current = all.find((entry) => entry.personId === picked) ?? all[0] ?? null;
+  // The toast lives here, not in the person pane: the sent person leaves the queue and the pane unmounts.
+  const sent = (name: string, personId: string): void => {
+    setToast({ id: Date.now(), text: `Sent to ${name}` });
+    setDone((previous) => new Set(previous).add(personId));
+    setSentTotal((count) => count + 1);
+    setPicked(nextAfter(ids, personId));
+    onSent?.();
+  };
   const unskip = (personId: string | null): void => {
     setSkipped((previous) => {
       if (personId === null) return new Set();
@@ -42,19 +60,49 @@ export default function Outreach({ payload, onOpenPerson, onSent }: OutreachProp
   };
   const skip = (personId: string): void => {
     setSkipped((previous) => new Set(previous).add(personId));
-    setPicked(null);
+    setPicked(nextAfter(ids, personId));
     const name = all.find((entry) => entry.personId === personId)?.title ?? 'This person';
     setToast({ id: Date.now(), text: `Skipped ${name} for now`, undo: () => unskip(personId) });
   };
+
+  // Triage keys act only on the open person and never send: R opens the same review dialog as the button.
+  const onKey = useRef<(event: KeyboardEvent) => void>(() => undefined);
+  onKey.current = (event) => {
+    if (event.defaultPrevented || sending || isTypingTarget(event.target) || document.querySelector('[role="dialog"]') !== null) return;
+    const action = triageAction(event.key, { ctrl: event.ctrlKey, meta: event.metaKey, alt: event.altKey });
+    if (action === null) return;
+    event.preventDefault();
+    if (action === 'next' || action === 'prev') setPicked(stepId(ids, current?.personId ?? null, action === 'next' ? 1 : -1));
+    else if (action === 'read') commands.current?.read();
+    else if (action === 'review') commands.current?.review();
+    else commands.current?.skip();
+  };
+  useEffect(() => {
+    if (!triage) return undefined;
+    const handler = (event: KeyboardEvent): void => onKey.current(event);
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, [triage]);
+
+  const progress = triageProgress(sentTotal + skipped.size, all.length);
+  const position = current === null ? 0 : ids.indexOf(current.personId) + 1;
 
   return (
     <div className="space-y-3">
       <NotificationsStrip />
       <div className="flex flex-wrap items-center gap-x-6 gap-y-1 rounded-2xl bg-surface px-4 py-2.5 text-sm text-ink-muted">
-        <span><b className="mr-1 text-lg text-ink">{payload.counts.sent}</b> sent</span>
+        <span><b className="mr-1 text-lg text-ink">{payload.counts.sent + done.size}</b> sent</span>
         <span><b className="mr-1 text-lg text-ink">{payload.counts.accepted}</b> accepted</span>
         <span><b className="mr-1 text-lg text-ink">{all.length}</b> need you</span>
         <span className="flex-1" />
+        <button
+          type="button"
+          aria-pressed={triage}
+          onClick={() => setTriage((on) => !on)}
+          className={`min-h-6 rounded-xl px-3 py-1 text-xs font-bold ${triage ? 'bg-violet text-on-violet' : 'bg-surface-2 text-ink'}`}
+        >
+          Triage mode
+        </button>
         <span className="text-xs">Nothing sends automatically.</span>
       </div>
       {current === null && skipped.size > 0 ? (
@@ -71,12 +119,36 @@ export default function Outreach({ payload, onOpenPerson, onSent }: OutreachProp
           <p className="text-sm text-ink-muted">Everything that needed you is handled.</p>
         </div>
       ) : (
-        <div className="grid gap-3 lg:grid-cols-[290px_minmax(0,1fr)] xl:grid-cols-[290px_minmax(0,1fr)_280px]">
-          <Queue groups={groups} currentId={current.personId} onPick={setPicked} disabled={sending} />
-          <PersonPane key={current.personId} personId={current.personId} campaignId={current.campaignId} title={current.title} subtitle={current.subtitle} score={current.score} rung={current.rung} onSkip={skip} onOpenPerson={onOpenPerson} locked={sending} onSendingChange={setSending} onSent={sent} />
-        </div>
+        <>
+          {triage ? (
+            <TriageBar progress={progress} position={position} count={all.length} disabled={sending} onStep={(delta) => setPicked(stepId(ids, current.personId, delta))} />
+          ) : null}
+          <div className={triage ? 'grid gap-3 xl:grid-cols-[minmax(0,1fr)_280px]' : 'grid gap-3 lg:grid-cols-[290px_minmax(0,1fr)] xl:grid-cols-[290px_minmax(0,1fr)_280px]'}>
+            {triage ? null : <Queue groups={groups} currentId={current.personId} onPick={setPicked} disabled={sending} />}
+            <PersonPane key={current.personId} personId={current.personId} campaignId={current.campaignId} title={current.title} subtitle={current.subtitle} score={current.score} rung={current.rung} onSkip={skip} onOpenPerson={onOpenPerson} locked={sending} onSendingChange={setSending} onSent={sent} commands={commands} />
+          </div>
+        </>
       )}
       <Toast toast={toast} onDone={dismiss} />
+    </div>
+  );
+}
+
+/** Triage header: where you are, how much is done, and the keys. The keys only move around, read and open the review. */
+function TriageBar({ progress, position, count, disabled, onStep }: { progress: ReturnType<typeof triageProgress>; position: number; count: number; disabled: boolean; onStep: (delta: 1 | -1) => void }) {
+  return (
+    <div className="space-y-2 rounded-2xl bg-surface px-4 py-3">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-ink">
+        <b>{count} need you, {progress.handled} done</b>
+        <span className="text-ink-muted">Person {position} of {count}</span>
+        <span className="flex-1" />
+        <button type="button" disabled={disabled || position <= 1} onClick={() => onStep(-1)} className="min-h-6 rounded-lg bg-surface-2 px-2.5 py-1 text-xs font-bold text-ink disabled:opacity-50" aria-keyshortcuts="K">Back (K)</button>
+        <button type="button" disabled={disabled || position >= count} onClick={() => onStep(1)} className="min-h-6 rounded-lg bg-surface-2 px-2.5 py-1 text-xs font-bold text-ink disabled:opacity-50" aria-keyshortcuts="J">Next (J)</button>
+      </div>
+      <div role="progressbar" aria-label="Triage progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress.percent} className="h-2 overflow-hidden rounded-full bg-surface-2">
+        <div className="h-full rounded-full bg-violet transition-[width]" style={{ width: `${progress.percent}%` }} />
+      </div>
+      <p className="text-xs text-ink-muted">Keys: J next, K back, D read and draft, R review, S skip. R only opens the review; sending still needs your click on the confirm button.</p>
     </div>
   );
 }
@@ -103,7 +175,7 @@ function Queue({ groups, currentId, onPick, disabled }: { groups: QueueGroup[]; 
                   className={`block w-full rounded-xl px-2.5 py-2 text-left ${on ? 'bg-violet-soft' : 'hover:bg-surface-2'}`}
                 >
                   <b className="block truncate text-sm text-ink">{entry.title}</b>
-                  <small className="block truncate text-xs text-ink-muted">{entry.subtitle}</small>
+                  <small className={`block truncate text-xs ${on ? 'text-ink' : 'text-ink-muted'}`}>{entry.subtitle}</small>
                   <small className={`mt-1 inline-block rounded-full px-2 text-[11px] font-bold ${TONE_FLAG[group.tone]}`}>{entry.detail ?? group.label}</small>
                 </motion.button>
               );
@@ -115,8 +187,8 @@ function Queue({ groups, currentId, onPick, disabled }: { groups: QueueGroup[]; 
   );
 }
 
-function PersonPane({ personId, campaignId, title, subtitle, score, rung, onSkip, onOpenPerson, locked, onSendingChange, onSent }: {
-  personId: string; campaignId: string | undefined; title: string; subtitle: string; score: number | undefined; rung: QueueGroup['rung']; locked: boolean; onSendingChange: (sending: boolean) => void; onSent: (name: string) => void;
+function PersonPane({ personId, campaignId, title, subtitle, score, rung, onSkip, onOpenPerson, locked, onSendingChange, onSent, commands }: {
+  personId: string; campaignId: string | undefined; title: string; subtitle: string; score: number | undefined; rung: QueueGroup['rung']; locked: boolean; onSendingChange: (sending: boolean) => void; onSent: (name: string, personId: string) => void; commands: { current: PaneCommands | null };
   onSkip: (personId: string) => void; onOpenPerson: ((personId: string) => void) | undefined;
 }) {
   const waiting = rung === 'replied_awaiting';
@@ -147,7 +219,7 @@ function PersonPane({ personId, campaignId, title, subtitle, score, rung, onSkip
         // The thread read before sending does not include the message just sent: show the refetched one.
         setRead(null);
         reload();
-        onSentRef.current(name);
+        onSentRef.current(name, personId);
       },
       () => setReadonly(true),
     );
@@ -229,6 +301,14 @@ function PersonPane({ personId, campaignId, title, subtitle, score, rung, onSkip
       setBusy(false);
     }
   };
+
+  const gate = canReview(check, busy || reviewing);
+  commands.current = {
+    read: () => { if (waiting && draft === null && !busy && !readonly && !reviewing && !sending) void readAndDraft(); },
+    review: () => { if (draft !== null && gate.enabled && !readonly && !reviewing && !sending) void flow.start(draft); },
+    skip: () => { if (!locked && !skipping && !reviewing && !sending) void skipAndClear(); },
+  };
+  useEffect(() => () => { commands.current = null; }, [commands]);
 
   return (
     <>
@@ -373,7 +453,7 @@ export function ThreadView({ name, conversation: convo }: { name: string; conver
       {convo.messages.length === 0 ? <p className="text-sm text-ink-muted">No messages yet.</p> : null}
       {preview ? (
         <p className="rounded-xl bg-sun-soft px-3 py-2 text-xs text-sun-ink">
-          This is LinkedIn's preview of their latest message; the thread hasn't been opened. When you're ready to answer, ask your assistant to check replies for {name}: that opens only their conversation and marks it seen.
+          This is LinkedIn's preview of their latest message; the thread hasn't been opened. When you're ready to answer, choose “Read thread and draft”: that opens only their conversation and marks it seen.
         </p>
       ) : null}
     </div>

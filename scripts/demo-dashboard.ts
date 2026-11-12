@@ -18,8 +18,10 @@ const store = openStore(dataDir);
 seedDemo(store);
 
 // Stand-ins for the browser-backed actions so the read, draft, review and send flow can be driven end to
-// end. Nothing here opens a browser, touches LinkedIn or writes to the store; the real approval gate lives
-// in src/dashboard/actions-impl.ts.
+// end. Nothing here opens a browser or touches LinkedIn. A send is recorded in the throwaway store so the
+// queue, the counters and the thread move on as they would for real; the real approval gate lives in
+// src/dashboard/actions-impl.ts.
+const reviewed = new Map<string, string>();
 const LIMIT = 300;
 const checkDraft = (_personId: string, text: string): ReturnType<DashboardActions['checkDraft']> => {
   const problems: ReturnType<DashboardActions['checkDraft']>['problems'] = [];
@@ -43,14 +45,22 @@ const actions: DashboardActions = {
   checkDraft,
   async review(personId, text) {
     const person = store.getPerson(personId);
+    const approvalId = `demo-${Date.now()}`;
+    reviewed.set(approvalId, text);
     return {
-      approvalId: `demo-${Date.now()}`, text, textHash: `demo-hash-${text.length}`,
+      approvalId, text, textHash: `demo-hash-${text.length}`,
       recipient: { personId, name: person.name, profileUrl: person.profileUrl, mediaKey: null },
       checks: ['Within the character limit', 'No placeholders left', 'Demo: nothing is really sent'],
       expiresAt: new Date(Date.now() + 10 * 60_000).toISOString(),
     };
   },
-  async send() { return { status: 'sent', interactionAt: new Date().toISOString() }; },
+  async send({ approvalId, personId }) {
+    const text = reviewed.get(approvalId);
+    if (text === undefined) throw new Error('Review the message before sending it.');
+    reviewed.delete(approvalId);
+    const sent = store.appendInteraction({ type: 'message_sent', personId, text, approvalId });
+    return { status: 'sent', interactionAt: sent.at };
+  },
 };
 const server = await startDashboardServer({
   config: { ...loadConfig({ LINKEDIN_MCP_DATA_DIR: dataDir }), dataDir, statePath: path.join(dataDir, 'state.json') },

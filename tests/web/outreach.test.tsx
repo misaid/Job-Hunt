@@ -58,7 +58,7 @@ describe('ThreadView', () => {
     const html = renderToStaticMarkup(<ThreadView name="Yousuf Jamal" conversation={conv({ messages: [msg({ text: 'Bing chiling', unopened: true })] })} />);
     expect(html).toContain('Bing chiling');
     expect(html).toContain('Preview only');
-    expect(html).toContain('check replies');
+    expect(html).toContain('Read thread and draft');
     expect(html).toContain('marks it seen');
   });
 
