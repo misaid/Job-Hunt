@@ -1,9 +1,10 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { Suspense, useEffect, useState, type ComponentProps } from 'react';
 import { AnimatePresence, MotionConfig } from 'motion/react';
 import { AsyncPanel } from '@/components/AsyncPanel';
 import JobPanel from '@/components/JobPanel';
 import Shell from '@/components/Shell';
 import { useEndpoint, postJson, useServerLiveness } from '@/lib/api';
+import { lazyView, whenIdle } from '@/lib/lazy-views';
 import { waitingReplyCount } from '@/lib/outreach';
 import { formatHash, parseHash } from '@/lib/route';
 import { useVisiblePollTick } from '@/lib/visible-poll';
@@ -17,8 +18,11 @@ import Settings from '@/views/Settings';
 import Variants from '@/views/Variants';
 
 // Charts live only on these two views, so the charting library stays out of the first load.
-const PersonDetail = lazy(() => import('@/views/PersonDetail'));
-const Insights = lazy(() => import('@/views/Insights'));
+// They download when the browser is idle and then render directly (see lazy-views), so the first visit has no Suspense wait.
+const personDetailView = lazyView(() => import('@/views/PersonDetail'));
+const insightsView = lazyView(() => import('@/views/Insights'));
+import type InsightsType from '@/views/Insights';
+import type PersonDetailType from '@/views/PersonDetail';
 import type { GroupBy } from '../shared/analytics-contract';
 import type {
   CampaignDetailPayload,
@@ -34,6 +38,16 @@ import type {
 } from '../shared/api-contract';
 
 const SUMMARY_POLL_MS = 3000;
+
+/** Picks the component once per mount, so a preload that lands later never swaps the type and remounts the view. */
+function InsightsHost(props: ComponentProps<typeof InsightsType>) {
+  const [View] = useState(() => insightsView.current());
+  return <Suspense fallback={null}><View {...props} /></Suspense>;
+}
+function PersonDetailHost(props: ComponentProps<typeof PersonDetailType>) {
+  const [View] = useState(() => personDetailView.current());
+  return <Suspense fallback={null}><View {...props} /></Suspense>;
+}
 
 export default function App() {
   // The URL hash carries the tab and the open campaign or person, so a reload, a bookmark and Back all work.
@@ -54,6 +68,7 @@ export default function App() {
   const [jobId, setJobId] = useState<string | null>(null);
 
   useEffect(() => { applyTheme(theme); }, [theme]);
+  useEffect(() => whenIdle(() => { void insightsView.preload(); void personDetailView.preload(); }), []);
   useEffect(() => {
     const next = formatHash({ tab, campaignId, personId });
     if (window.location.hash === next) return;
@@ -167,7 +182,7 @@ export default function App() {
             <AsyncPanel<PersonDetailPayload> path={`/api/person/${encodeURIComponent(personId)}`} reloadKey={refresh} label="This person">
               {(payload) => (
                 <Suspense fallback={null}>
-                  <PersonDetail payload={payload} onBack={() => setPersonId(null)} onOpenCampaign={(id) => openCampaign(id, 'person')} />
+                  <PersonDetailHost payload={payload} onBack={() => setPersonId(null)} onOpenCampaign={(id) => openCampaign(id, 'person')} />
                 </Suspense>
               )}
             </AsyncPanel>
@@ -175,7 +190,7 @@ export default function App() {
         ) : null}
         {tab === 'insights' ? (
           <AsyncPanel<PerfPayload> path={`/api/perf?groupBy=${groupBy}`} reloadKey={refresh} label="Insights" keepPrevious="perf">
-            {(payload) => <Suspense fallback={null}><Insights payload={payload} groupBy={groupBy} onGroupBy={setGroupBy} /></Suspense>}
+            {(payload) => <InsightsHost payload={payload} groupBy={groupBy} onGroupBy={setGroupBy} />}
           </AsyncPanel>
         ) : null}
         {tab === 'settings' ? (

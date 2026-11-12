@@ -137,8 +137,11 @@ export function useServerLiveness(): { disconnected: boolean } {
     fetch('/api/runtime', { credentials: 'same-origin', headers: authHeaders() })
       .then((res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        failures.current = 0;
-        if (live) setDisconnected(false);
+        // Read the body so the request finishes cleanly, not just its headers.
+        return res.text().then(() => {
+          failures.current = 0;
+          if (live) setDisconnected(false);
+        });
       })
       .catch(() => {
         failures.current += 1;
