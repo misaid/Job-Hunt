@@ -199,7 +199,7 @@ export default function Campaigns({ payload, onOpen, onChanged }: CampaignsProps
                     type="button"
                     variant="link"
                     size="sm"
-                    className="h-auto gap-1 p-0 text-xs"
+                    className="h-auto min-h-6 gap-1 px-1 py-1 text-xs"
                     data-archive-campaign={campaign.campaignId}
                     onClick={(event) => { event.stopPropagation(); void toggleArchived(campaign.campaignId, !archived, `${campaign.company} · ${campaign.roleTitle}`); }}
                   >
@@ -210,7 +210,7 @@ export default function Campaigns({ payload, onOpen, onChanged }: CampaignsProps
                     type="button"
                     variant="link"
                     size="sm"
-                    className="link h-auto gap-0.5 p-0 text-xs"
+                    className="link h-auto min-h-6 gap-0.5 px-1 py-1 text-xs"
                     data-open-campaign={campaign.campaignId}
                     onClick={(event) => { event.stopPropagation(); onOpen(campaign.campaignId); }}
                   >

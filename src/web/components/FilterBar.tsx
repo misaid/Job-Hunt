@@ -93,14 +93,14 @@ export function FilterBar({
                 aria-pressed={active}
                 onClick={() => group.onToggle(option.value)}
                 className={cn(
-                  'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors',
+                  'inline-flex min-h-6 items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors',
                   active
                     ? cn('border-transparent', tone ?? 'bg-primary text-primary-foreground')
                     : 'border-input bg-background text-muted-foreground hover:bg-accent hover:text-accent-foreground'
                 )}
               >
                 {option.label}
-                <span className="tabular-nums opacity-70">{formatCount(option.count)}</span>
+                <span className="tabular-nums">{formatCount(option.count)}</span>
               </button>
             );
           })}

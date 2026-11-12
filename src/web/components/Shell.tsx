@@ -105,7 +105,7 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, t
         </div>
         <div className="flex items-center gap-3 text-xs text-ink-muted">
           {generatedAt === null ? null : <span>as of {formatAge(generatedAt, new Date())}</span>}
-          <button type="button" className="inline-flex items-center gap-1 font-medium text-violet-ink hover:underline" onClick={onRefresh}>
+          <button type="button" className="inline-flex min-h-6 items-center gap-1 px-1 font-medium text-violet-ink hover:underline" onClick={onRefresh}>
             <RefreshCw className="h-3 w-3" aria-hidden="true" />
             refresh
           </button>
@@ -121,7 +121,7 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, t
         </div>
       </header>
       <LayoutGroup id="tabs">
-        <nav aria-label="Sections" className="mb-5 flex max-w-full gap-1 overflow-x-auto rounded-2xl bg-surface p-1">
+        <nav aria-label="Sections" className="mb-5 flex max-w-full gap-1 overflow-x-auto rounded-2xl bg-surface p-1 [mask-image:linear-gradient(to_right,black_85%,transparent)] sm:[mask-image:none]">
           {TABS.map(({ id, label }) => {
             const on = id === tab;
             return (

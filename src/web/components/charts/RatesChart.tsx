@@ -1,7 +1,7 @@
 import { Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import type { RatePoint } from '../../../shared/analytics-contract';
 import { formatPercent } from '@/lib/format';
-import { AXIS_TICK, ChartFrame, CHART_COLORS } from './chart-kit';
+import { AXIS_TICK, ChartFrame, CHART_COLORS, legendLabel } from './chart-kit';
 
 export interface RatesChartProps {
   points: RatePoint[];
@@ -33,7 +33,7 @@ export function RatesChart({ points }: RatesChartProps) {
           <XAxis dataKey="bucket" tick={AXIS_TICK} />
           <YAxis domain={[0, 100]} tick={AXIS_TICK} width={36} />
           <Tooltip formatter={(value) => formatPercent(Number(value))} />
-          <Legend wrapperStyle={{ fontSize: 11 }} />
+          <Legend wrapperStyle={{ fontSize: 11 }} formatter={legendLabel} />
           <Line type="monotone" dataKey="accept" name="accept rate" stroke={CHART_COLORS[0]} strokeWidth={2} dot={{ r: 4 }} connectNulls />
           <Line type="monotone" dataKey="reply" name="reply rate" stroke={CHART_COLORS[1]} strokeWidth={2} dot={{ r: 4 }} connectNulls />
         </LineChart>

@@ -6,7 +6,7 @@ import { HEAT_CLASS, heatLevel } from '@/lib/heat';
 
 function Panel({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="rounded-2xl bg-surface p-4">
+    <section className="min-w-0 rounded-2xl bg-surface p-4">
       <h3 className="mb-3 text-base font-extrabold text-ink">{title}</h3>
       {children}
     </section>
@@ -48,7 +48,7 @@ export default function Insights(props: PerformanceProps) {
           {payload.heatmap.max === 0 ? (
             <p className="empty text-sm text-ink-muted">No sends yet. Once you send, this shows when in the week they went out.</p>
           ) : (
-          <div className="grid grid-cols-[3rem_repeat(4,minmax(0,1fr))] gap-1 text-xs text-ink-muted">
+          <div className="grid grid-cols-[2.5rem_repeat(4,minmax(0,1fr))] gap-1 text-xs text-ink-muted">
             <span />
             {payload.heatmap.dayparts.map((part) => <span key={part} className="text-center">{part}</span>)}
             {payload.heatmap.rows.map((row) => (
