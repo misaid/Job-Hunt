@@ -47,10 +47,12 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 describe('Outreach after a send', () => {
-  it('refetches the person so the thread shows the sent message, tells the owner to refresh the summary, and toasts', async () => {
+  it('moves on at once: the sent person leaves the list, the next one opens, the owner refreshes, and a toast confirms', async () => {
     const onSent = vi.fn();
     const user = userEvent.setup();
-    render(<Outreach payload={payload} onSent={onSent} />);
+    const second = { ...entry, personId: 'p2', title: 'Bo Low' };
+    const two = { ...payload, rungs: { pendingApprovals: 0, groups: [{ rung: 'replied_awaiting', label: 'Replied', entries: [entry, second] }] } } as unknown as SummaryPayload;
+    render(<Outreach payload={two} onSent={onSent} />);
 
     const reviewButton = await screen.findByRole('button', { name: 'Review and send' });
     // The courtesy check runs after a debounce; the button stays off until it passes.
@@ -60,9 +62,20 @@ describe('Outreach after a send', () => {
 
     await waitFor(() => expect(onSent).toHaveBeenCalledTimes(1));
     expect(await screen.findByText('Sent to Dana Reed')).toBeTruthy();
-    // The person was fetched again after the send, and the thread now shows the delivered message.
-    await waitFor(() => expect(personGets).toBeGreaterThanOrEqual(2));
-    expect(calls.findIndex((call) => call.startsWith('POST /api/approval/apr_1/send'))).toBeLessThan(calls.lastIndexOf('GET /api/person/p1'));
-    expect(await screen.findByText(SENT_TEXT, { selector: 'div' })).toBeTruthy();
+    expect(calls.some((call) => call.startsWith('POST /api/approval/apr_1/send'))).toBe(true);
+    // Bo Low is open now; Dana Reed is gone from the list without waiting for a refetch.
+    expect((await screen.findByRole('heading', { name: 'Bo Low' })).tagName).toBe('H2');
+    expect(screen.queryByRole('heading', { name: 'Dana Reed' })).toBeNull();
+    expect(screen.getByText('2').closest('span')?.textContent).toMatch(/2\s*sent/);
+  });
+
+  it('shows the inbox-zero state when the last person was sent to', async () => {
+    const user = userEvent.setup();
+    render(<Outreach payload={payload} onSent={vi.fn()} />);
+    const reviewButton = await screen.findByRole('button', { name: 'Review and send' });
+    await waitFor(() => expect((reviewButton as HTMLButtonElement).disabled).toBe(false));
+    await user.click(reviewButton);
+    await user.click(await screen.findByRole('button', { name: 'Yes, send to Dana Reed' }));
+    expect(await screen.findByText('Inbox zero')).toBeTruthy();
   });
 });

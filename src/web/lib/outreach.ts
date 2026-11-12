@@ -107,3 +107,40 @@ export function conversation(
   const newer = others.filter((bubble) => bubble.unopened && bubble.at > thread.readAt);
   return { messages: [...saved, ...newer], full: true, readAt: thread.readAt, sentiment: thread.sentiment ?? null };
 }
+
+/** Who to open after `currentId` leaves the list (sent or skipped): the next person, else the one before, else nobody. */
+export function nextAfter(ids: readonly string[], currentId: string): string | null {
+  const index = ids.indexOf(currentId);
+  if (index === -1) return ids[0] ?? null;
+  return ids[index + 1] ?? ids[index - 1] ?? null;
+}
+
+/** One step through the list, wrapping nowhere: at either end it stays put. */
+export function stepId(ids: readonly string[], currentId: string | null, delta: 1 | -1): string | null {
+  if (ids.length === 0) return null;
+  const index = currentId === null ? -1 : ids.indexOf(currentId);
+  if (index === -1) return ids[0] ?? null;
+  return ids[Math.min(ids.length - 1, Math.max(0, index + delta))] ?? null;
+}
+
+/** The triage bar: how many are handled out of everyone who needed you this session. */
+export function triageProgress(handled: number, remaining: number): { handled: number; total: number; percent: number } {
+  const total = handled + remaining;
+  return { handled, total, percent: total === 0 ? 100 : Math.round((handled / total) * 100) };
+}
+
+/** Whether a keypress is meant for a text field, where letters must stay letters. */
+export function isTypingTarget(target: EventTarget | null): boolean {
+  const el = target as { tagName?: string; isContentEditable?: boolean } | null;
+  if (el === null || typeof el.tagName !== 'string') return false;
+  return el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable === true;
+}
+
+export type TriageKey = 'next' | 'prev' | 'read' | 'review' | 'skip';
+const TRIAGE_KEYS: Record<string, TriageKey> = { j: 'next', k: 'prev', d: 'read', r: 'review', s: 'skip' };
+
+/** The triage action for a key, or null when it is not one (or a modifier is held). */
+export function triageAction(key: string, mods: { ctrl: boolean; meta: boolean; alt: boolean }): TriageKey | null {
+  if (mods.ctrl || mods.meta || mods.alt) return null;
+  return TRIAGE_KEYS[key.toLowerCase()] ?? null;
+}
