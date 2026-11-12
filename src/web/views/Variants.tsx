@@ -64,7 +64,7 @@ export default function Variants({ payload }: VariantsProps) {
       <EmptyState
         icon={<LayoutGrid aria-hidden="true" />}
         title="No variants yet"
-        description="Save a connection note, first message, or follow-up template from your AI client with save_variant to start tracking its accept and reply rate."
+        description="Save a connection note, first message, or follow-up template through your assistant to start tracking its accept and reply rate."
       />
     );
   }
