@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useEndpoint, postJson } from '@/lib/api';
-import { canReview, describeActionError, draftSeed, CHECK_DEBOUNCE_MS, ReviewFlow, type ActionError } from '@/lib/compose';
+import { canReview, describeActionError, READONLY_TEXT, draftSeed, CHECK_DEBOUNCE_MS, ReviewFlow, type ActionError } from '@/lib/compose';
 import DraftEditor from '@/components/DraftEditor';
 import ReviewDialog from '@/components/ReviewDialog';
 import NotificationsStrip from '@/components/NotificationsStrip';
@@ -298,24 +298,24 @@ export function ComposeView({ name, waiting, draft, check, checks, busy, editLoc
         </div>
       )}
       <div className="mt-2 flex flex-wrap items-center gap-2">
-        {readonly ? null : draft === null ? (
+        {draft === null ? (
           waiting ? (
-            <button type="button" disabled={busy} onClick={onRead} className="rounded-xl bg-violet px-3.5 py-2 text-sm font-bold text-on-violet disabled:cursor-not-allowed disabled:opacity-50">
+            <button type="button" disabled={busy || readonly} onClick={onRead} className="rounded-xl bg-violet px-3.5 py-2 text-sm font-bold text-on-violet disabled:cursor-not-allowed disabled:opacity-50">
               {busy ? 'Reading…' : 'Read thread and draft'}
             </button>
           ) : null
         ) : (
-          <button type="button" disabled={!gate.enabled} title={gate.reason ?? undefined} onClick={onReview} className="rounded-xl bg-violet px-3.5 py-2 text-sm font-bold text-on-violet disabled:cursor-not-allowed disabled:opacity-50">Review and send</button>
+          <button type="button" disabled={!gate.enabled || readonly} title={gate.reason ?? undefined} onClick={onReview} className="rounded-xl bg-violet px-3.5 py-2 text-sm font-bold text-on-violet disabled:cursor-not-allowed disabled:opacity-50">Review and send</button>
         )}
         {children}
       </div>
-      {!readonly && draft === null && waiting ? (
-        <button type="button" disabled={busy} className="mt-2 text-sm font-bold text-violet-ink hover:underline disabled:cursor-not-allowed disabled:opacity-50" onClick={onWriteOwn}>Write my own</button>
+      {draft === null && waiting ? (
+        <button type="button" disabled={busy || readonly} className="mt-2 text-sm font-bold text-violet-ink hover:underline disabled:cursor-not-allowed disabled:opacity-50" onClick={onWriteOwn}>Write my own</button>
       ) : null}
-      {readonly ? <p className="mt-2 text-sm text-coral-ink">Start the MCP to use this</p> : null}
-      {readonly || draft === null || gate.reason === null || check === null ? null : <p className="mt-2 text-xs text-ink-muted">{gate.reason}</p>}
+      {readonly ? <p role="status" className="mt-2 text-sm text-coral-ink">{READONLY_TEXT}</p> : null}
+      {readonly || draft === null || gate.reason === null || check === null ? null : <p className="mt-2 text-xs text-ink">{gate.reason}</p>}
       {error === null || readonly ? null : <p role="alert" className="mt-2 text-sm text-coral-ink">{error.text}</p>}
-      <p className="mt-2 text-xs text-ink-muted">Nothing sends until you confirm {name} in the review.</p>
+      <p className="mt-2 text-xs text-ink">Nothing sends until you confirm {name} in the review.</p>
     </div>
   );
 }
@@ -364,7 +364,7 @@ export function ThreadView({ name, conversation: convo }: { name: string; conver
       ) : null}
       {convo.messages.map((bubble) => (
         <div key={bubble.id} className={`max-w-[85%] rounded-2xl px-3 py-2 text-sm ${bubble.direction === 'out' ? 'ml-auto bg-violet text-on-violet' : 'bg-surface-2 text-ink'}`}>
-          <small className="block text-[11px] opacity-70">
+          <small className="block text-[11px]">
             {bubble.direction === 'out' ? 'You' : name} · {bubble.label ?? formatAge(bubble.at, new Date())}{bubble.unopened ? ' · Preview only' : ''}
           </small>
           {bubble.text}
@@ -373,7 +373,7 @@ export function ThreadView({ name, conversation: convo }: { name: string; conver
       {convo.messages.length === 0 ? <p className="text-sm text-ink-muted">No messages yet.</p> : null}
       {preview ? (
         <p className="rounded-xl bg-sun-soft px-3 py-2 text-xs text-sun-ink">
-          This is LinkedIn's preview of their latest message; the thread hasn't been opened. When you're ready to answer, ask Claude to run check_replies for {name}: that opens only their conversation and marks it seen.
+          This is LinkedIn's preview of their latest message; the thread hasn't been opened. When you're ready to answer, ask your assistant to check replies for {name}: that opens only their conversation and marks it seen.
         </p>
       ) : null}
     </div>

@@ -29,7 +29,7 @@ export default function DraftEditor({ draft, onChange, check, checks = [], onWri
       />
       <div className="flex items-center justify-between text-xs">
         <span className={over ? 'font-bold text-coral-ink' : 'text-ink-muted'}>{check === null ? '' : `${check.charCount} / ${check.limit} characters`}</span>
-        <button type="button" className="font-bold text-violet-ink hover:underline" onClick={() => { onWriteOwn(); ref.current?.focus(); }}>Write my own</button>
+        <button type="button" className="font-bold text-violet-ink hover:underline" onClick={() => { onWriteOwn(); ref.current?.focus(); }}>Clear and start over</button>
       </div>
       <ul className="space-y-0.5 text-xs">
         {check === null ? null : check.problems.map((problem) => <li key={`${problem.code}-${problem.message}`} className="text-coral-ink">✕ {problem.message}</li>)}
