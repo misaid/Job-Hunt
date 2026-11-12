@@ -45,8 +45,8 @@ describe('Settings', () => {
     expect(html).toContain('Invites per day');
     expect(html).toContain('Invites per week');
     expect(html).toContain('Messages per day');
-    expect(html).toContain('Min delay');
-    expect(html).toContain('Max delay');
+    expect(html).toContain('Shortest pause');
+    expect(html).toContain('Longest pause');
     expect(html).toContain('Note limit');
     expect(html).toContain('Message limit');
     expect(html).toMatch(/value="10"/);

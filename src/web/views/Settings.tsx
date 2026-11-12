@@ -33,6 +33,7 @@ export default function Settings({ payload }: SettingsProps) {
   const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
 
   const handleInput = (key: string, value: string | number | boolean) => {
+    setMessage(null);
     setForm((prev) => ({ ...prev, [key]: value }));
   };
 
@@ -62,7 +63,7 @@ export default function Settings({ payload }: SettingsProps) {
       <div className="flex items-start gap-2 rounded-xl border border-sky-200 bg-sky-50 p-3 text-xs text-sky-900 dark:border-sky-400/20 dark:bg-sky-400/10 dark:text-sky-200">
         <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
         <p>
-          Change any cap or limit, then click Save. Writes go through the dashboard server and are validated the same way as the <code className="rounded bg-sky-100 px-1 py-0.5 font-mono dark:bg-sky-400/20">update_settings</code> tool.
+          Change any cap or limit, then click Save. Values are checked before they are stored, the same way as when your assistant changes them.
         </p>
       </div>
 
@@ -125,11 +126,11 @@ export default function Settings({ payload }: SettingsProps) {
             </h2>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               <label className="flex flex-col gap-1 text-xs">
-                <span className="text-muted-foreground">Min delay (ms)</span>
+                <span className="text-muted-foreground">Shortest pause between actions (ms)</span>
                 <NumField min={0} value={form.minDelayMs} onChange={(v) => handleInput('minDelayMs', v)} />
               </label>
               <label className="flex flex-col gap-1 text-xs">
-                <span className="text-muted-foreground">Max delay (ms)</span>
+                <span className="text-muted-foreground">Longest pause between actions (ms)</span>
                 <NumField min={0} value={form.maxDelayMs} onChange={(v) => handleInput('maxDelayMs', v)} />
               </label>
               <label className="flex flex-col gap-1 text-xs">

@@ -367,7 +367,7 @@ export default function PersonDetail({ payload, onBack, onOpenCampaign, now }: P
             Notes
           </h3>
           {notes === null || notes.trim() === '' ? (
-            <p className="empty text-xs text-muted-foreground">No notes yet. Add one with set_person_note.</p>
+            <p className="empty text-xs text-muted-foreground">No notes yet. Ask your assistant to add one.</p>
           ) : (
             <p className="whitespace-pre-wrap text-xs">{notes}</p>
           )}

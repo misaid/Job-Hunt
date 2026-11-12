@@ -93,7 +93,7 @@ export default function Board({ payload, onOpenJob }: BoardProps) {
         <Segmented label="View" value={mode} onChange={setMode} options={[['board', 'Board'], ['list', 'List']]} />
         <span className="flex-1" />
         <AddApplication onAdd={add} />
-        <span className="text-xs text-ink-muted">{`${open} applications · drag a card by its grip to change its stage`}</span>
+        <span className="text-xs text-ink-muted">{mode === 'list' ? `${open} applications` : `${open} applications · drag a card by its grip to change its stage`}</span>
       </div>
       {mode === 'board'
         ? <Columns jobs={jobs} onOpenJob={onOpenJob} onClear={(id) => { void setStage(id, 'skipped'); }} onAdvance={advance} onDrop={(id, stage) => { void setStage(id, stage); }} onRestore={(id) => { void restore(id); }} />
