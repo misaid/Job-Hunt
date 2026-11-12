@@ -1,5 +1,20 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { authHeaders } from './token.js';
+import { useVisiblePollTick } from './visible-poll.js';
+
+/** The readable part of a failed response: the JSON `error` field when there is one, never the raw payload. */
+export function errorMessageFrom(text: string, status: number): string {
+  try {
+    const parsed = JSON.parse(text) as { error?: unknown; remedy?: unknown };
+    if (typeof parsed.error === 'string' && parsed.error !== '') {
+      const message = parsed.error.charAt(0).toUpperCase() + parsed.error.slice(1);
+      return typeof parsed.remedy === 'string' && parsed.remedy !== '' ? `${message}. ${parsed.remedy}` : message;
+    }
+  } catch {
+    // Not JSON; fall through.
+  }
+  return text.trim() !== '' && text.length < 200 && !text.trimStart().startsWith('<') ? text : `The dashboard answered with an error (HTTP ${status}).`;
+}
 
 export interface EndpointResult<T> {
   data: T | null;
@@ -34,8 +49,7 @@ export function useEndpoint<T>(path: string, reloadKey: number | string = 0, kee
     fetch(path, { signal: controller.signal, credentials: 'same-origin', headers: authHeaders() })
       .then(async (res) => {
         if (!res.ok) {
-          const text = await res.text();
-          throw new Error(text || `HTTP ${res.status}`);
+          throw new Error(errorMessageFrom(await res.text(), res.status));
         }
         return res.json() as Promise<T>;
       })
@@ -114,26 +128,24 @@ export const DISCONNECT_AFTER_FAILURES = 2;
 export function useServerLiveness(): { disconnected: boolean } {
   const [disconnected, setDisconnected] = useState(false);
 
+  // Paused while the tab is hidden; one check runs the moment it is visible again.
+  const tick = useVisiblePollTick(LIVENESS_POLL_MS);
+  const failures = useRef(0);
+
   useEffect(() => {
     let live = true;
-    let failures = 0;
-    const failed = (): void => {
-      failures += 1;
-      if (live && failures >= DISCONNECT_AFTER_FAILURES) setDisconnected(true);
-    };
-    const poll = (): void => {
-      fetch('/api/runtime', { credentials: 'same-origin', headers: authHeaders() })
-        .then((res) => {
-          if (!res.ok) throw new Error(`HTTP ${res.status}`);
-          failures = 0;
-          if (live) setDisconnected(false);
-        })
-        .catch(failed);
-    };
-    poll();
-    const timer = setInterval(poll, LIVENESS_POLL_MS);
-    return () => { live = false; clearInterval(timer); };
-  }, []);
+    fetch('/api/runtime', { credentials: 'same-origin', headers: authHeaders() })
+      .then((res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        failures.current = 0;
+        if (live) setDisconnected(false);
+      })
+      .catch(() => {
+        failures.current += 1;
+        if (live && failures.current >= DISCONNECT_AFTER_FAILURES) setDisconnected(true);
+      });
+    return () => { live = false; };
+  }, [tick]);
 
   return { disconnected };
 }
