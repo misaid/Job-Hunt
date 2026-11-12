@@ -117,20 +117,20 @@ describe('parseProfileHtml', () => {
   });
 
   it('reads a connected profile from the live hero card without a verified label', () => {
-    // Captured from Reem Rashid's profile: the visible badge is a plain `· 1st`
+    // Captured from Sam Rivera's profile: the visible badge is a plain `· 1st`
     // and the hidden `· 2nd` alternative sits in a data-display-contents
     // wrapper. There is no "Verified Profile" aria-label on the hero.
-    const profile = parseProfileHtml(fixture('profile-reem.html'), 'reemsrashid');
+    const profile = parseProfileHtml(fixture('profile-sam.html'), 'reemsrashid');
     expect(profile).toMatchObject({
-      profileSlug: 'reemsrashid', name: 'Reem Rashid', degree: 1, relationship: 'connected',
+      profileSlug: 'reemsrashid', name: 'Sam Rivera', degree: 1, relationship: 'connected',
     });
   });
 
   it('reads a 2nd-degree profile when the placeholder comes first', () => {
-    // Captured from Himanshi T.'s profile: the hidden `· 1st` alternative comes
+    // Captured from Priya N.'s profile: the hidden `· 1st` alternative comes
     // first and the visible `· 2nd` badge follows it.
-    const profile = parseProfileHtml(fixture('profile-himanshi.html'), 'himanshi-topiwala');
-    expect(profile).toMatchObject({ profileSlug: 'himanshi-topiwala', degree: 2, relationship: 'none' });
+    const profile = parseProfileHtml(fixture('profile-priya.html'), 'priya-example');
+    expect(profile).toMatchObject({ profileSlug: 'priya-example', degree: 2, relationship: 'none' });
   });
 
   it('reads the real badge even when it is the one inside a display-contents wrapper', () => {
