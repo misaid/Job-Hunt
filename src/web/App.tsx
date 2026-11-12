@@ -3,7 +3,7 @@ import { AnimatePresence, MotionConfig } from 'motion/react';
 import { AsyncPanel } from '@/components/AsyncPanel';
 import JobPanel from '@/components/JobPanel';
 import Shell from '@/components/Shell';
-import { useEndpoint, postJson, useTakeOverRequest } from '@/lib/api';
+import { useEndpoint, postJson, useServerLiveness } from '@/lib/api';
 import { waitingReplyCount } from '@/lib/outreach';
 import { formatHash, parseHash } from '@/lib/route';
 import { useVisiblePollTick } from '@/lib/visible-poll';
@@ -78,7 +78,7 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, [jobId]);
 
-  const takeOver = useTakeOverRequest();
+  const { disconnected } = useServerLiveness();
   // The browser queue in the status strip lasts seconds, so the summary is re-read in the background while the tab is visible.
   const pollTick = useVisiblePollTick(SUMMARY_POLL_MS);
   const summary = useEndpoint<SummaryPayload>('/api/summary', `${refresh}.${summaryTick}.${pollTick}`);
@@ -125,11 +125,7 @@ export default function App() {
         goals={summary.data?.goals ?? null}
         nextInterview={summary.data?.nextInterview ?? null}
         browserQueue={summary.data?.browserQueue}
-        disconnected={takeOver.disconnected}
-        takeOver={takeOver.request === null && !takeOver.handingOver ? null : {
-          requestedAt: takeOver.request?.requestedAt ?? '', pending: takeOver.pending, handingOver: takeOver.handingOver, error: takeOver.error,
-          onHandOver: takeOver.handOver, onKeep: takeOver.keep,
-        }}
+        disconnected={disconnected}
       >
         {tab === 'board' ? (
           <AsyncPanel<JobsPayload> path="/api/jobs" reloadKey={refresh} label="The board">

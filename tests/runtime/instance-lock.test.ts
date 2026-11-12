@@ -8,7 +8,6 @@ import {
   acquireInstanceLock,
   assertNoRunningMcp,
   readLockHolder,
-  requestTakeOver,
   type LockHolder,
 } from '../../src/runtime/instance-lock.js';
 
@@ -141,69 +140,15 @@ describe('lock races', () => {
 
 describe('invalid pids', () => {
   for (const pid of [0, -1, 1]) {
-    it(`treats a lock naming pid ${pid} as corrupt and never signals it`, async () => {
-      const signals: number[] = [];
+    it(`treats a lock naming pid ${pid} as corrupt`, () => {
       writeLock({ pid });
       expect(acquireInstanceLock(dir).status).toBe('starting');
       expect(readLockHolder(dir)).toBeNull();
-      const holder = { pid, startedAt: '', lastActivityAt: '', busy: false, dashboardUrl: null };
-      expect(await requestTakeOver(dir, holder, { signal: (p) => { signals.push(p); } })).toBe('refused_busy');
-      expect(signals).toEqual([]);
       const old = new Date(Date.now() - 60_000);
       fs.utimesSync(lockFile(), old, old);
       expect(acquireInstanceLock(dir).status).toBe('acquired');
     });
   }
-});
-
-describe('requestTakeOver', () => {
-  it('does not signal when the file names a different pid than the holder', async () => {
-    const signals: number[] = [];
-    writeLock({ pid: process.pid });
-    const holder = { pid: process.ppid, startedAt: '', lastActivityAt: '', busy: false, dashboardUrl: null };
-    const r = await requestTakeOver(dir, holder, { signal: (p) => { signals.push(p); } });
-    expect(r).toBe('refused_busy');
-    expect(signals).toEqual([]);
-  });
-
-  it('refuses when the lock file says busy even though the snapshot says idle', async () => {
-    let signaled = false;
-    const snapshot = writeLock({ busy: false });
-    writeLock({ busy: true });
-    const r = await requestTakeOver(dir, snapshot, { signal: () => { signaled = true; } });
-    expect(r).toBe('refused_busy');
-    expect(signaled).toBe(false);
-  });
-
-  it('refuses when busy without signaling', async () => {
-    let signaled = false;
-    const holder = writeLock({ busy: true });
-    const r = await requestTakeOver(dir, holder, { signal: () => { signaled = true; } });
-    expect(r).toBe('refused_busy');
-    expect(signaled).toBe(false);
-  });
-
-  it('takes over a real child that exits on SIGTERM', async () => {
-    child = spawn(process.execPath, [path.resolve('tests/fixtures/lock-holder.mjs'), dir], { stdio: 'ignore' });
-    const deadline = Date.now() + 5000;
-    const childWroteLock = () => {
-      try { return JSON.parse(fs.readFileSync(lockFile(), 'utf8')).pid === child?.pid; } catch { return false; }
-    };
-    while (!childWroteLock()) {
-      if (Date.now() > deadline) throw new Error('child never wrote lock');
-      await new Promise((r) => setTimeout(r, 25));
-    }
-    const holder = readLockHolder(dir)!;
-    expect(holder.pid).toBe(child.pid);
-    expect(await requestTakeOver(dir, holder, { timeoutMs: 5000 })).toBe('taken_over');
-    expect(fs.existsSync(lockFile())).toBe(false);
-  });
-
-  it('times out when the holder ignores the signal', async () => {
-    const holder = writeLock({});
-    const r = await requestTakeOver(dir, holder, { timeoutMs: 300, signal: () => {} });
-    expect(r).toBe('timed_out');
-  });
 });
 
 describe('lock file permissions', () => {
@@ -248,14 +193,6 @@ describe('pid reuse', () => {
     expect(readLockHolder(dir)?.pid).toBe(process.pid);
     writeLock({ pid: process.pid });
     expect(readLockHolder(dir)?.pid).toBe(process.pid);
-  });
-
-  it('take_over never signals a process that only reuses the holder\'s pid', async () => {
-    const signals: number[] = [];
-    const holder = writeLock({ pid: process.pid, procStart: 'linux:1' });
-    const r = await requestTakeOver(dir, holder, { signal: (p) => { signals.push(p); } });
-    expect(r).toBe('taken_over');
-    expect(signals).toEqual([]);
   });
 
   it('a new instance can acquire over a reused-pid lock', () => {

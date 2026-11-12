@@ -114,7 +114,7 @@ export async function runServe(hooks: ServeHooks = {}): Promise<void> {
     // The central service must be the owner: never fall into standby. Nothing was started, so nothing to shut down.
     const holder = lockResult.status === 'held' ? lockResult.holder : readLockHolder(config.dataDir);
     const who = holder ? `pid ${holder.pid}${holder.startedAt ? ` (started ${holder.startedAt})` : ''}${holder.dashboardUrl ? `, dashboard ${withoutDashboardToken(holder.dashboardUrl)}` : ''}` : 'another instance that is still starting';
-    log(`jobhunt serve: the browser lock in ${config.dataDir} is held by ${who}. Stop that process (or use its dashboard's "Hand over") and start serve again.`);
+    log(`jobhunt serve: the browser lock in ${config.dataDir} is held by ${who}. Stop that process and start serve again.`);
     exit(1);
     return;
   }
@@ -124,7 +124,6 @@ export async function runServe(hooks: ServeHooks = {}): Promise<void> {
     await (hooks.activate ?? realActivate)(deps, {
       lock: lockResult.lock,
       createActions: productionActions,
-      shutdown,
       dashboardExtraHosts: config.serve.allowedHosts,
     });
     const server = await (hooks.startHttp ?? startMcpHttpServer)({
@@ -132,7 +131,6 @@ export async function runServe(hooks: ServeHooks = {}): Promise<void> {
       port: config.serve.port,
       allowedHosts: config.serve.allowedHosts,
       allowedTailscaleLogins: config.serve.allowedTailscaleLogins,
-      runtime: { shutdown },
     });
     http = server;
     // Only the central service runs scheduled routines; the stdio entrypoint never does. Routines are read/draft only.

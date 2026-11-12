@@ -157,7 +157,7 @@ describe('README structure', () => {
   });
 
   it('keeps the existing tool reference, dashboard docs and credits', () => {
-    for (const needle of ['search_people', 'prepare_message', 'mcp_status', 'take_over', 'LINKEDIN_MCP_DASHBOARD_PORT', 'dashboard-token', 'proficiently-claude-skills', 'blader/humanizer', 'UPSTREAM.json', 'proficiently-claude-skills-MIT.txt', 'import-proficiently']) {
+    for (const needle of ['search_people', 'prepare_message', 'mcp_status', 'LINKEDIN_MCP_DASHBOARD_PORT', 'dashboard-token', 'proficiently-claude-skills', 'blader/humanizer', 'UPSTREAM.json', 'proficiently-claude-skills-MIT.txt', 'import-proficiently']) {
       expect(readme, needle).toContain(needle);
     }
   });

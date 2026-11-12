@@ -11,7 +11,6 @@ import { chromium, type Browser, type BrowserContext, type Page } from 'playwrig
 import { loadConfig } from '../../src/config.js';
 import { startDashboardServer, type DashboardServer } from '../../src/dashboard/server.js';
 import type { DashboardActions } from '../../src/dashboard/actions.js';
-import { writeTakeOverRequest } from '../../src/runtime/instance-lock.js';
 import { openStore, seedDemo } from './seed.js';
 
 const [outDir = 'screenshots/review-fixes', label = 'after'] = process.argv.slice(2);
@@ -21,7 +20,7 @@ fs.mkdirSync(outDir, { recursive: true });
 const VIEWPORTS = { desktop: { width: 1280, height: 860 }, mobile: { width: 390, height: 844 } } as const;
 type ViewportName = keyof typeof VIEWPORTS;
 
-async function startServer(opts: { seed: boolean; takeOver?: boolean }) {
+async function startServer(opts: { seed: boolean }) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), `lmcp-shots-${label}-`));
   const store = openStore(dataDir);
   if (opts.seed) seedDemo(store);
@@ -59,11 +58,9 @@ async function startServer(opts: { seed: boolean; takeOver?: boolean }) {
     },
   };
   let server!: DashboardServer;
-  if (opts.takeOver) writeTakeOverRequest(dataDir, { requesterPid: process.pid });
   server = await startDashboardServer({
     config: { ...loadConfig({ LINKEDIN_MCP_DATA_DIR: dataDir }), dataDir, statePath: path.join(dataDir, 'state.json') },
     token: TOKEN, port: 0, actions,
-    ...(opts.takeOver ? { runtime: { shutdown: async () => { await server.close(); } } } : {}),
   });
   return { server, dataDir, base: `http://127.0.0.1:${server.port}/?t=${TOKEN}`, close: async () => { await server.close().catch(() => undefined); fs.rmSync(dataDir, { recursive: true, force: true }); } };
 }
@@ -276,30 +273,6 @@ async function main(): Promise<void> {
   });
 
   await app.close(); await empty.close();
-
-  // Last: it ends the dashboard's own server.
-  for (const vp of ['desktop', 'mobile'] as const) {
-    await scenario(`hand-over banner ${vp}`, async () => {
-      const s = await startServer({ seed: true, takeOver: true });
-      const { ctx, page } = await newPage(browser, vp);
-      await page.goto(s.base); await tab(page, 'Settings');
-      await page.waitForSelector('text=Pacing caps');
-      await page.waitForSelector('[data-takeover]', { timeout: 12000 });
-      await page.mouse.wheel(0, 900);
-      await page.waitForTimeout(400);
-      await shot(page, 'handover-banner-scrolled', vp);
-      if (vp === 'desktop') {
-        await page.getByRole('button', { name: 'Hand over', exact: true }).click();
-        await page.waitForTimeout(500);
-        await shot(page, 'handover-after-click', vp);
-        const confirm = page.getByRole('button', { name: 'Yes, hand over' });
-        if ((await confirm.count()) > 0) await confirm.click();
-        await page.waitForTimeout(13000);
-        await shot(page, 'handover-ended', vp);
-      }
-      await ctx.close(); await s.close();
-    });
-  }
 
   await browser.close();
   fs.writeFileSync(path.join(outDir, `log-${label}.txt`), `${log.join('\n')}\n`);

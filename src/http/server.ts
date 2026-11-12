@@ -4,7 +4,6 @@ import type { AddressInfo } from 'node:net';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import type { MutableDeps } from '../deps.js';
 import { buildServer } from '../mcp/build-server.js';
-import type { RuntimeToolHooks } from '../tools/runtime.js';
 import { appendAudit } from './audit.js';
 import { clientsPath, identifyClient } from './clients.js';
 
@@ -17,7 +16,6 @@ export interface McpHttpServerOptions {
   port: number;
   allowedHosts: string[];
   allowedTailscaleLogins?: string[];
-  runtime?: RuntimeToolHooks;
 }
 
 /** Strict `Bearer <token>`: exact scheme case, exactly one space, non-empty token without whitespace. */
@@ -177,7 +175,7 @@ export async function startMcpHttpServer(opts: McpHttpServerOptions): Promise<{ 
     }
 
     try {
-      mcp = buildServer(deps, { client, runtime: opts.runtime });
+      mcp = buildServer(deps, { client });
       transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
       await mcp.connect(transport);
       await transport.handleRequest(req, res, parsed);

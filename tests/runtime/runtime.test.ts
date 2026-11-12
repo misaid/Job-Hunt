@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { runtime, resetRuntimeForTests } from '../../src/runtime/runtime.js';
+import { runtime, resetRuntimeForTests, STANDBY_REMEDY } from '../../src/runtime/runtime.js';
 import { acquireInstanceLock, type LockHolder } from '../../src/runtime/instance-lock.js';
 import { AppError } from '../../src/errors.js';
 import { registerTool } from '../../src/mcp/register.js';
@@ -41,12 +41,12 @@ describe('runtime guard', () => {
     expect(() => runtime.guard('anything')).not.toThrow();
   });
 
-  it('blocks every tool but mcp_status and take_over in standby, naming pid and times', () => {
+  it('blocks every tool but mcp_status in standby, naming pid and times', () => {
     runtime.setStandby(holder);
     expect(runtime.mode()).toBe('standby');
     expect(runtime.holder()).toEqual(holder);
     expect(() => runtime.guard('mcp_status')).not.toThrow();
-    expect(() => runtime.guard('take_over')).not.toThrow();
+    expect(() => runtime.guard('take_over')).toThrow(expect.objectContaining({ code: 'MCP_STANDBY' }));
     let err: unknown;
     try { runtime.guard('search_people'); } catch (e) { err = e; }
     expect(err).toBeInstanceOf(AppError);
@@ -55,7 +55,8 @@ describe('runtime guard', () => {
     expect(e.message).toContain('4242');
     expect(e.message).toContain('2026-10-27T08:00:00.000Z');
     expect(e.message).toContain('2026-10-27T09:30:00.000Z');
-    expect(e.remedy).toBe('Ask the owner, then call take_over.');
+    expect(e.remedy).toBe(STANDBY_REMEDY);
+    expect(e.remedy).not.toContain('take_over');
   });
 
   it('does not call the handler in standby and reports MCP_STANDBY over the wire', async () => {
@@ -103,11 +104,11 @@ describe('runtime guard while shutting down', () => {
     runtime.beginShutdown();
     expect(runtime.isShuttingDown()).toBe(true);
     expect(() => runtime.guard('mcp_status')).not.toThrow();
-    for (const tool of ['send_message', 'prepare_message', 'take_over', 'check_replies']) {
+    for (const tool of ['send_message', 'prepare_message', 'check_replies']) {
       expect(() => runtime.guard(tool)).toThrow(expect.objectContaining({ code: 'SHUTTING_DOWN' }));
     }
     runtime.setStandby(holder);
-    expect(() => runtime.guard('take_over')).toThrow(expect.objectContaining({ code: 'SHUTTING_DOWN' }));
+    expect(() => runtime.guard('send_message')).toThrow(expect.objectContaining({ code: 'SHUTTING_DOWN' }));
     const handler = vi.fn(async () => ({ x: 1 }));
     const { call, close } = await connect((s) => registerTool(s, deps, 'send_message', 'd', z.object({}), handler));
     const r = await call('send_message');

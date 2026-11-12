@@ -2,7 +2,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { MutableDeps } from '../deps.js';
 import type { ClientName } from '../http/clients.js';
 import { deniedTools } from '../http/policy.js';
-import { registerRuntimeTools, type RuntimeToolHooks } from '../tools/runtime.js';
+import { registerRuntimeTools } from '../tools/runtime.js';
 import { registerCampaignTools } from '../tools/campaigns.js';
 import { registerDiscoveryTools } from '../tools/discovery.js';
 import { registerActionTools } from '../tools/actions.js';
@@ -37,7 +37,7 @@ function withDenied(server: McpServer, denied: ReadonlySet<string>): McpServer {
 }
 
 /** Builds the MCP server. With `client` set, tools denied to that client are not registered at all. */
-export function buildServer(deps: MutableDeps, opts: { client?: ClientName; runtime?: RuntimeToolHooks } = {}): McpServer {
+export function buildServer(deps: MutableDeps, opts: { client?: ClientName } = {}): McpServer {
   const server = new McpServer({ name: 'linkedin-outreach', version: '0.1.0' });
   const target = opts.client ? withDenied(server, deniedTools(opts.client)) : server;
   registerCampaignTools(target, deps);
@@ -51,6 +51,6 @@ export function buildServer(deps: MutableDeps, opts: { client?: ClientName; runt
   registerMediaTools(target, deps);
   registerHealthTools(target, deps);
   registerTaskTools(target, deps, opts.client ? { client: opts.client } : {});
-  registerRuntimeTools(target, deps, { ...opts.runtime, ...(opts.client ? { client: opts.client } : {}) });
+  registerRuntimeTools(target, deps, opts.client ? { client: opts.client } : {});
   return server;
 }

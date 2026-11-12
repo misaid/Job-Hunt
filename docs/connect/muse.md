@@ -23,8 +23,7 @@ Can: read tools (campaigns, people, jobs, stats, settings, inbox list), briefing
 
 Cannot (not listed, and refused if called directly): `send_message`, `send_connection_request`,
 `auth_status`, `close_overlay`, `capture_media`, `export_data`, `import_data`, `update_settings` (Muse can
-read settings with `get_settings` but cannot change pacing caps, quiet hours or goals), and `take_over`
-(which no HTTP client gets).
+read settings with `get_settings` but cannot change pacing caps, quiet hours or goals).
 
 Scheduled routines are read-only or draft-only. They never send. Every send needs a fresh approval and
 the owner's explicit go-ahead, one at a time, in the dashboard ("Yes, send to <name>") or in an AI client

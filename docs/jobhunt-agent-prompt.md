@@ -51,7 +51,7 @@ Read this first if you worked with the old setup (the `linkedin-outreach` MCP, `
 
 `new` (found, nothing done) -> `campaign_started` (outreach begun, not applied) -> `applied` -> `phone_screen` -> `onsite` -> `offer`; or `rejected`; or `skipped` (cleared). `record_submission` moves a job to `applied` and refuses a `skipped` one until it is restored. `set_job_status` moves a job to any stage.
 
-## 5. Tool catalog (59 tools)
+## 5. Tool catalog (58 tools)
 
 Parameters ending in `?` are optional. IDs: `jobId` is the internal `job_...` id (not LinkedIn's posting id), `personId`, `campaignId`, `approvalId`. Tools that touch LinkedIn go through the one shared browser and may wait in the queue.
 
@@ -153,7 +153,6 @@ Parameters ending in `?` are optional. IDs: `jobId` is the internal `job_...` id
 | `auth_status()` | Is the stored LinkedIn session usable? If not, the user must re-login (see section 7). |
 | `is_ready()` | Server readiness. |
 | `mcp_status()` | Active or standby, who holds the browser, and the browser queue (`browserQueue: { holding, waiting }`). |
-| `take_over()` | Ask the MCP that owns the browser to step down, then take over. Only after the owner agrees. |
 | `capture_media(kinds?, campaignId?, limit?)` | Backfill profile photos and company logos. Paced; never automatic. |
 | `export_data()` | Export the full local state as JSON. |
 | `import_data(data?, mode)` | Replace local state from an export (validates, migrates, writes a backup first). |
@@ -178,7 +177,7 @@ Run as `node "${CLAUDE_PLUGIN_ROOT}/dist/cli-main.js" <command>` if `jobhunt` is
 | `APPROVAL_EXPIRED`, `APPROVAL_USED`, `APPROVAL_CANCELED` | Prepare again; never reuse an approval id. |
 | `ALREADY_PENDING`, `ALREADY_CONNECTED`, `NOT_CONNECTED`, `NOT_DUE`, `DUPLICATE_MESSAGE` | The action does not apply to this person right now. Read the remedy and move on. |
 | `AMBIGUOUS_WRITE`, `IN_FLIGHT` | A send may or may not have landed. Check LinkedIn, then use `resolve_unknown`. Do not resend. |
-| `MCP_STANDBY` | Another MCP owns the browser. Use `mcp_status`; `take_over` only with the owner's agreement. |
+| `MCP_STANDBY` | Another MCP owns the browser. Use `mcp_status`. Do not try to take it: use the owner's session, or ask the user to stop it. |
 | `STATE_VERSION`, `STATE_BUSY` | The data is newer than this build, or briefly locked. Update, or retry once. |
 
 Every error carries a `remedy` string; follow it before improvising.

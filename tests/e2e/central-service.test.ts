@@ -121,7 +121,7 @@ describe('central service end to end', () => {
   it('muse tool list excludes send/export/browser-session tools', async () => {
     const muse = await connect(tokens.muse);
     const names = (await muse.listTools()).tools.map((t) => t.name);
-    for (const denied of ['send_message', 'send_connection_request', 'export_data', 'import_data', 'auth_status', 'close_overlay', 'capture_media', 'take_over']) {
+    for (const denied of ['send_message', 'send_connection_request', 'export_data', 'import_data', 'auth_status', 'close_overlay', 'capture_media']) {
       expect(names).not.toContain(denied);
     }
     for (const task of ['create_scheduled_task', 'list_scheduled_tasks', 'cancel_scheduled_task', 'list_notifications', 'mark_notification']) {
