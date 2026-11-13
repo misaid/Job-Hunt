@@ -181,7 +181,7 @@ export default function Settings({ payload }: SettingsProps) {
         <div className="flex items-center justify-between gap-3">
           <div>
             {message === null ? null : message.kind === 'ok'
-              ? <p role="status" className="text-xs text-emerald-600 dark:text-emerald-400">{message.text}</p>
+              ? <p role="status" className="text-xs text-mint-ink">{message.text}</p>
               : <p role="alert" className="rounded-lg bg-coral-soft px-3 py-2 text-xs font-semibold text-coral-ink">{message.text}</p>}
           </div>
           <button

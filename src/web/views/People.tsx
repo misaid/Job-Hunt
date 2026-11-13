@@ -106,14 +106,14 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
   const groups: FilterGroup[] = [
     {
       key: 'status',
-      label: 'status',
+      label: 'Status',
       active: statusActive,
       onToggle: toggleStatus,
       options: [...statusCounts.entries()].map(([value, count]) => ({ value, label: value, count, tone: `status-${value}` })),
     },
     {
       key: 'relationship',
-      label: 'relationship',
+      label: 'Relationship',
       active: relationshipActive,
       onToggle: toggleRelationship,
       options: [...relationshipCounts.entries()].map(([value, count]) => ({ value, label: value, count })),
@@ -226,7 +226,7 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
                     <span className="block truncate">{person.company === '' ? '—' : person.company}</span>
                   )}
                   {person.campaignRole === null ? null : (
-                    <span className="block truncate text-[10px] text-muted-foreground">{person.campaignRole}</span>
+                    <span className="block truncate text-[11px] text-muted-foreground">{person.campaignRole}</span>
                   )}
                 </TableCell>
                 <TableCell className="hidden px-2 py-1.5 lg:table-cell">{person.degree === null ? '—' : String(person.degree)}</TableCell>
