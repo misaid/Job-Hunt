@@ -272,6 +272,8 @@ export interface Job extends RawJob {
   firstSeenAt: string;
   lastSeenAt: string;
   notes?: string;
+  /** The posting text, when one was saved with the job (or fetched/pasted later). A linked campaign's own description wins. */
+  description?: string;
   /** Set when this job was created for a campaign (add_job_for_campaign) rather than found by search_jobs. */
   campaignId?: string;
 }

@@ -201,6 +201,12 @@ export function pruneApprovals(doc: StateDoc, now: Date): void {
 /** Cap on a job's stage history (see setJobStatus). */
 const MAX_JOB_HISTORY = 200;
 
+/** Posting text is stored as given, trimmed, and bounded to what an import accepts. */
+const MAX_JOB_DESCRIPTION = 50_000;
+function clampDescription(value: string | undefined): string {
+  return (value ?? '').trim().slice(0, MAX_JOB_DESCRIPTION);
+}
+
 export class Store {
   private readonly stateFile: StateStore;
   private readonly clock: () => Date;
@@ -836,7 +842,7 @@ export class Store {
    * LinkedIn search, resolves to the stored one and keeps its status and history untouched.
    */
   upsertDiscoveredJob(input: {
-    source: DiscoverySource; title: string; company: string; location?: string; workplaceType?: WorkplaceType; url?: string; postedAt?: string;
+    source: DiscoverySource; title: string; company: string; location?: string; workplaceType?: WorkplaceType; url?: string; postedAt?: string; description?: string;
   }): { job: Job; created: boolean } {
     const company = input.company.trim();
     const title = input.title.trim();
@@ -844,6 +850,7 @@ export class Store {
     if (!title) throw new AppError('INVALID_INPUT', 'title is required', 'Pass the role title.');
     const location = (input.location ?? '').trim();
     const url = (input.url ?? '').trim();
+    const description = clampDescription(input.description);
     return this.update((doc) => {
       const at = this.clock().toISOString();
       const existing = findSameJob(doc.jobs, { company, title, location, url });
@@ -852,6 +859,7 @@ export class Store {
         if (!existing.url && url) existing.url = url;
         if (!existing.location && location) existing.location = location;
         if (existing.workplaceType === 'unknown' && input.workplaceType) existing.workplaceType = input.workplaceType;
+        if (!existing.description && description) existing.description = description;
         existing.lastSeenAt = at;
         return { job: existing, created: false };
       }
@@ -868,6 +876,7 @@ export class Store {
         status: 'new',
         firstSeenAt: at,
         lastSeenAt: at,
+        ...(description ? { description } : {}),
       };
       doc.jobs.push(job);
       return { job, created: true };
@@ -957,6 +966,17 @@ export class Store {
       const job = this.getJob(id);
       if (at === null) delete job.interviewAt;
       else job.interviewAt = new Date(at).toISOString();
+      return job;
+    });
+  }
+
+  /** Saves or replaces a job's posting text; an empty string removes it. */
+  setJobDescription(id: string, description: string): Job {
+    const value = clampDescription(description);
+    return this.update(() => {
+      const job = this.getJob(id);
+      if (value) job.description = value;
+      else delete job.description;
       return job;
     });
   }

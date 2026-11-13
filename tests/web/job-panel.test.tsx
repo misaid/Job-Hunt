@@ -24,7 +24,7 @@ const base: JobDetailPayload = {
 
 const noop = () => {};
 const render = (detail: JobDetailPayload) => renderToStaticMarkup(
-  <JobPanel detail={detail} onClose={noop} onOpenCampaign={noop} onOpenOutreach={noop} onClear={noop} onRestore={noop} onSetInterview={noop} />,
+  <JobPanel detail={detail} onClose={noop} onOpenCampaign={noop} onOpenOutreach={noop} onClear={noop} onRestore={noop} onSetInterview={noop} onSaveDescription={async () => {}} />,
 );
 
 describe('JobPanel', () => {
@@ -84,5 +84,12 @@ describe('JobPanel', () => {
 
   it('has no interview field for an archived job', () => {
     expect(render({ ...base, job: { ...base.job, status: 'skipped', previousStatus: 'onsite' } })).not.toContain('Interview time');
+  });
+
+  it('offers to paste a description when none is saved, and an edit when one is', () => {
+    expect(render({ ...base, description: '' })).toContain('Paste the description');
+    const html = render(base);
+    expect(html).toContain('Edit');
+    expect(html).not.toContain('Paste the description');
   });
 });

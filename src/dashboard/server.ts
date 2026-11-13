@@ -460,7 +460,7 @@ export async function startDashboardServer(opts: {
         return;
       }
 
-      const jobWrite = /^\/api\/job\/([A-Za-z0-9_-]+)\/(status|restore|interview)$/.exec(url.pathname);
+      const jobWrite = /^\/api\/job\/([A-Za-z0-9_-]+)\/(status|restore|interview|description)$/.exec(url.pathname);
       if (jobWrite) {
         if (req.method !== 'POST') { json(res, 405, { error: 'use POST to change a job' }); return; }
         const jobId = jobWrite[1] as string;
@@ -468,6 +468,10 @@ export async function startDashboardServer(opts: {
         if (!store.raw().jobs.some((job) => job.id === jobId)) { json(res, 404, { error: 'no such job' }); return; }
         if (jobWrite[2] === 'restore') {
           store.restoreJob(jobId);
+        } else if (jobWrite[2] === 'description') {
+          const description = (body as { description?: unknown }).description;
+          if (typeof description !== 'string') { json(res, 400, { error: 'description must be a string (empty to remove it)' }); return; }
+          store.setJobDescription(jobId, description);
         } else if (jobWrite[2] === 'interview') {
           const at = (body as { at?: unknown }).at;
           if (at !== null && typeof at !== 'string') { json(res, 400, { error: 'at must be an ISO date-time string, or null to clear' }); return; }
