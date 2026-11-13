@@ -42,6 +42,15 @@ describe('snooze', () => {
     expect(back[0]?.snoozedAt).toBe(NOW.toISOString());
   });
 
+  it('lists who is snoozed right now, soonest return first, and drops them when the snooze ends or is undone', () => {
+    const { until } = snoozePerson(store, personId, 3, NOW);
+    const list = (at: Date) => todayRungs(store.raw(), at).snoozed ?? [];
+    expect(list(NOW)).toEqual([expect.objectContaining({ personId, title: 'Dana', until, at: NOW.toISOString() })]);
+    expect(list(later(3.1))).toEqual([]);
+    unsnoozePerson(store, personId, new Date(NOW.getTime() + 1000));
+    expect(list(NOW)).toEqual([]);
+  });
+
   it('changes no target status and sends nothing', () => {
     snoozePerson(store, personId, 1, NOW);
     expect(store.raw().interactions.filter((i) => i.type === 'message_sent')).toEqual([]);

@@ -92,11 +92,11 @@ describe('Outreach snooze', () => {
     const onRefresh = vi.fn();
     render(<Outreach payload={payload([entry('p1', 'Dana Reed')])} onRefresh={onRefresh} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Tomorrow' }));
-    expect(await screen.findByRole('heading', { name: 'Snoozed 1' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Nothing due right now' })).toBeTruthy();
     expect(screen.queryByText('Inbox zero')).toBeNull();
     expect(screen.queryByText(/until you reload/)).toBeNull();
     expect(calls).toContain('POST /api/today/snooze');
-    fireEvent.click(screen.getByRole('button', { name: 'Undo, bring them back' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Wake all, bring them back' }));
     expect(await screen.findByRole('button', { name: 'Tomorrow' })).toBeTruthy();
     expect(calls).toContain('POST /api/today/unsnooze');
     expect(onRefresh).toHaveBeenCalledTimes(2);
@@ -105,7 +105,7 @@ describe('Outreach snooze', () => {
   it('the toast Undo puts back just that person', async () => {
     render(<Outreach payload={payload([entry('p1', 'Dana Reed'), entry('p2', 'Bo Low')])} />);
     fireEvent.click(await screen.findByRole('button', { name: 'In 3 days' }));
-    expect(await screen.findByText('Snoozed Dana Reed until 3 days')).toBeTruthy();
+    expect(await screen.findByText(/^Snoozed Dana Reed, back /)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
     expect((await screen.findAllByText('Dana Reed')).length).toBeGreaterThan(0);
     expect(calls).toContain('POST /api/today/unsnooze');
@@ -122,6 +122,103 @@ describe('Outreach snooze', () => {
     const back = { ...entry('p1', 'Dana Reed'), snoozedAt: '2026-10-14T12:00:00.000Z' };
     render(<Outreach payload={payload([back])} />);
     expect((await screen.findAllByText(/^Snoozed from /)).length).toBeGreaterThan(0);
+  });
+});
+
+describe('Outreach after a reload, drafts and first messages', () => {
+  const entry = (id: string, title: string, rung = 'replied_awaiting') => ({ rung, personId: id, title, subtitle: 'Acme', at: '2026-10-20T00:00:00.000Z', mediaKey: null, score: 61 });
+  const snoozedRow = (id: string, title: string) => ({ personId: id, title, subtitle: 'Acme', rung: 'replied_awaiting', until: '2099-01-01T00:00:00.000Z', at: '2026-10-20T00:00:00.000Z' });
+  const payload = (groups: { rung: string; entries: ReturnType<typeof entry>[] }[], snoozed: ReturnType<typeof snoozedRow>[] = []) => ({
+    generatedAt: '2026-10-20T12:00:00.000Z', counts: { sent: 1, accepted: 1, pendingApprovals: 0 },
+    rungs: { pendingApprovals: 0, snoozed, groups: groups.map((group) => ({ label: group.rung, ...group })) },
+  }) as unknown as SummaryPayload;
+  let calls: string[];
+  beforeEach(() => {
+    calls = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
+      calls.push(`${init?.method ?? 'GET'} ${String(input)}`);
+      return new Response(JSON.stringify({ person: {}, scoreBreakdown: null, notes: null, campaigns: [], interactions: [], thread: null }), { status: 200 });
+    }));
+  });
+
+  it('lists people snoozed on the server when nothing is due, and Wake now un-snoozes one', async () => {
+    const onRefresh = vi.fn();
+    render(<Outreach payload={payload([], [snoozedRow('p1', 'Dana Reed'), snoozedRow('p2', 'Bo Low')])} onRefresh={onRefresh} />);
+    expect(screen.getByRole('heading', { name: 'Nothing due right now' })).toBeTruthy();
+    expect(screen.queryByText('Inbox zero')).toBeNull();
+    expect(screen.getByText(/2 snoozed/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Wake Dana Reed now' }));
+    await waitFor(() => expect(calls).toContain('POST /api/today/unsnooze'));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Wake Dana Reed now' })).toBeNull());
+    expect(screen.getByRole('button', { name: 'Wake Bo Low now' })).toBeTruthy();
+    expect(onRefresh).toHaveBeenCalled();
+  });
+
+  it('shows a Snoozed group at the foot of the queue while others are still due', () => {
+    render(<Outreach payload={payload([{ rung: 'replied_awaiting', entries: [entry('p3', 'Sam Ortiz')] }], [snoozedRow('p1', 'Dana Reed')])} />);
+    expect(screen.getByText('Snoozed (1)')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Wake Dana Reed now' })).toBeTruthy();
+  });
+
+  it('offers Write my own, with a hint, to an accepted person who has no draft', async () => {
+    render(<Outreach payload={payload([{ rung: 'accepted_not_messaged', entries: [entry('p4', 'Priya Nair', 'accepted_not_messaged')] }])} />);
+    const write = await screen.findByRole('button', { name: 'Write my own' });
+    expect(screen.getByText('Ask your assistant to prepare a first message, or write one here.')).toBeTruthy();
+    fireEvent.click(write);
+    // Still nothing to read: there is no reply to answer yet.
+    expect(screen.queryByRole('button', { name: 'Read thread and draft' })).toBeNull();
+    expect(await screen.findByRole('textbox')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Review and send' })).toBeTruthy();
+  });
+
+  it('keeps a typed draft in the memory the app owns when the view is left and opened again', async () => {
+    const memory = new Map();
+    const view = <Outreach payload={payload([{ rung: 'accepted_not_messaged', entries: [entry('p4', 'Priya Nair', 'accepted_not_messaged')] }])} memory={memory} />;
+    const first = render(view);
+    fireEvent.click(await screen.findByRole('button', { name: 'Write my own' }));
+    fireEvent.change(await screen.findByRole('textbox'), { target: { value: 'Typed by hand, keep me please' } });
+    await waitFor(() => expect(memory.get('p4')?.text).toBe('Typed by hand, keep me please'));
+    first.unmount();
+    render(view);
+    expect(((await screen.findByRole('textbox')) as HTMLTextAreaElement).value).toBe('Typed by hand, keep me please');
+  });
+});
+
+describe('Board stage ageing', () => {
+  const NOW = new Date('2026-11-12T12:00:00.000Z');
+  const aged = (id: string, days: number, over: Partial<JobPayload> = {}): JobPayload => ({
+    id, title: `Role ${id}`, company: 'Acme', location: '', workplaceType: 'remote', url: '', postedText: '', postedAt: null,
+    status: 'applied', previousStatus: null, interviewAt: null, appliedAt: null, mediaKey: null, campaignId: null, fit: 50,
+    contacted: 0, accepted: 0, replied: 0, stageAt: new Date(NOW.getTime() - days * 86_400_000).toISOString(), ...over,
+  });
+
+  it('shows the age on every card but offers Nudge and Mark rejected only once it has gone quiet', () => {
+    render(<Board payload={{ jobs: [aged('a', 12), aged('b', 2)] } as JobsPayload} onOpenJob={() => {}} onOpenOutreach={() => {}} now={NOW} />);
+    expect(screen.getByText('Applied · 12 days, no reply').className).toContain('text-sun-ink');
+    expect(screen.getByText('Applied · 2 days, no reply').className).not.toContain('text-sun-ink');
+    expect(screen.getAllByRole('button', { name: 'Nudge a contact' })).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: /^Mark .* rejected$/ })).toHaveLength(1);
+  });
+
+  it('Nudge only opens Outreach: no request is made', () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const open = vi.fn();
+    render(<Board payload={{ jobs: [aged('a', 12)] } as JobsPayload} onOpenJob={() => {}} onOpenOutreach={open} now={NOW} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Nudge a contact' }));
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('Mark rejected moves the card off the board and offers Undo back to Applied', async () => {
+    const posts: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => { posts.push(`${init?.method} ${url} ${String(init?.body)}`); return new Response('{}', { status: 200 }); }));
+    render(<Board payload={{ jobs: [aged('a', 12)] } as JobsPayload} onOpenJob={() => {}} onOpenOutreach={() => {}} now={NOW} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Mark Role a rejected' }));
+    expect(await screen.findByText('Role a marked rejected')).toBeTruthy();
+    expect(posts[0]).toBe('POST /api/job/a/status {"status":"rejected"}');
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(posts[1]).toBe('POST /api/job/a/status {"status":"applied"}'));
   });
 });
 

@@ -138,7 +138,7 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, t
                 ) : null}
                 <span className="relative">{label}</span>
                 {id === 'outreach' && needCount > 0 ? (
-                  <span data-badge={needCount} className="relative ml-1.5 rounded-full bg-coral-soft px-1.5 text-xs font-bold text-coral-ink">{needCount}</span>
+                  <span data-badge={needCount} title={`${needCount} ${needCount === 1 ? 'reply is' : 'replies are'} waiting for you`} className="relative ml-1.5 rounded-full bg-coral-soft px-1.5 text-xs font-bold text-coral-ink">{needCount}</span>
                 ) : null}
               </button>
             );

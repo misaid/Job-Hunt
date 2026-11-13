@@ -144,3 +144,12 @@ export function triageAction(key: string, mods: { ctrl: boolean; meta: boolean; 
   if (mods.ctrl || mods.meta || mods.alt) return null;
   return TRIAGE_KEYS[key.toLowerCase()] ?? null;
 }
+
+/** "back tomorrow", "back Fri" or "back Nov 19": when a snoozed person returns, in words. */
+export function backLabel(until: string, now: Date): string {
+  const at = new Date(until);
+  const days = (at.getTime() - now.getTime()) / 86_400_000;
+  if (days <= 1.5) return 'back tomorrow';
+  if (days < 5) return `back ${at.toLocaleDateString('en-US', { weekday: 'short' })}`;
+  return `back ${at.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`;
+}

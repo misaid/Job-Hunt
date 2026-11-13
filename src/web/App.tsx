@@ -1,10 +1,10 @@
-import { Suspense, useEffect, useState, type ComponentProps } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState, type ComponentProps } from 'react';
 import { AnimatePresence, MotionConfig } from 'motion/react';
-import { AsyncPanel } from '@/components/AsyncPanel';
+import { AsyncPanel, ResolvedPanel } from '@/components/AsyncPanel';
 import JobPanel from '@/components/JobPanel';
 import Shell from '@/components/Shell';
 import { useEndpoint, postJson, useServerLiveness } from '@/lib/api';
-import { lazyView, whenIdle } from '@/lib/lazy-views';
+import { afterLoad, lazyView } from '@/lib/lazy-views';
 import { queueFromRungs, waitingReplyCount } from '@/lib/outreach';
 import { formatHash, parseHash } from '@/lib/route';
 import { useVisiblePollTick } from '@/lib/visible-poll';
@@ -12,7 +12,7 @@ import { applyTheme, readTheme, type Tab, type ThemePref } from '@/lib/tabs';
 import CampaignDetail from '@/views/CampaignDetail';
 import Board from '@/views/Board';
 import Campaigns from '@/views/Campaigns';
-import Outreach from '@/views/Outreach';
+import Outreach, { type DraftMemory } from '@/views/Outreach';
 import People from '@/views/People';
 import Settings from '@/views/Settings';
 import Variants from '@/views/Variants';
@@ -68,9 +68,21 @@ export default function App() {
   const [jobId, setJobId] = useState<string | null>(null);
   // A person's page can hand them to Outreach, which then opens on that person.
   const [outreachPerson, setOutreachPerson] = useState<string | null>(null);
+  // Drafts and triage live here, above the views, so leaving Outreach (Open person, another tab) loses neither.
+  const draftMemory = useRef<DraftMemory>(new Map());
+  const [triage, setTriage] = useState(false);
 
   useEffect(() => { applyTheme(theme); }, [theme]);
-  useEffect(() => whenIdle(() => { void insightsView.preload(); void personDetailView.preload(); }), []);
+  useEffect(() => {
+    // Not in the first moments of the load: a short wait after it, or at once on the first sign of the reader reaching for a tab.
+    let started = false;
+    const go = (): void => { if (started) return; started = true; void insightsView.preload(); void personDetailView.preload(); };
+    const cancel = afterLoad(go, 400);
+    const events = ['pointerover', 'focusin', 'touchstart'] as const;
+    const intent = (): void => go();
+    for (const name of events) window.addEventListener(name, intent, { once: true, passive: true });
+    return () => { cancel(); for (const name of events) window.removeEventListener(name, intent); };
+  }, []);
   useEffect(() => {
     const next = formatHash({ tab, campaignId, personId });
     if (window.location.hash === next) return;
@@ -103,6 +115,12 @@ export default function App() {
   const summary = useEndpoint<SummaryPayload>('/api/summary', `${refresh}.${summaryTick}.${pollTick}`);
   const needCount = summary.data === null ? 0 : waitingReplyCount(summary.data.rungs);
 
+  const onSummaryLoaded = useCallback((payload: SummaryPayload): void => setGenerated(payload.generatedAt), []);
+  const wake = async (id: string): Promise<void> => {
+    try { await postJson('/api/today/unsnooze', { personId: id }); } catch { return; }
+    setSummaryTick((value) => value + 1);
+  };
+  const snoozedPerson = personId === null ? undefined : summary.data?.rungs.snoozed?.find((entry) => entry.personId === personId);
   const queuedIds = new Set(summary.data === null ? [] : queueFromRungs(summary.data.rungs, new Set()).flatMap((group) => group.entries.map((entry) => entry.personId)));
   const changeTab = (next: Tab): void => {
     setOutreachPerson(null);
@@ -150,13 +168,14 @@ export default function App() {
       >
         {tab === 'board' ? (
           <AsyncPanel<JobsPayload> path="/api/jobs" reloadKey={refresh} label="The board">
-            {(payload) => <Board payload={payload} onOpenJob={setJobId} />}
+            {(payload) => <Board payload={payload} onOpenJob={setJobId} onOpenOutreach={() => changeTab('outreach')} />}
           </AsyncPanel>
         ) : null}
         {tab === 'outreach' ? (
-          <AsyncPanel<SummaryPayload> path="/api/summary" reloadKey={`${refresh}.${summaryTick}`} label="Outreach" onLoaded={(payload) => setGenerated(payload.generatedAt)}>
-            {(payload) => <Outreach payload={payload} initialPersonId={outreachPerson} onOpenPerson={openPerson} onSent={() => setSummaryTick((value) => value + 1)} />}
-          </AsyncPanel>
+          // The summary App already polls: one request, not a second one for this view.
+          <ResolvedPanel<SummaryPayload> result={summary} label="Outreach" onLoaded={onSummaryLoaded}>
+            {(payload) => <Outreach payload={payload} initialPersonId={outreachPerson} onOpenPerson={openPerson} onSent={() => setSummaryTick((value) => value + 1)} memory={draftMemory.current} triage={triage} onTriageChange={setTriage} />}
+          </ResolvedPanel>
         ) : null}
         {tab === 'campaigns' ? (
           campaignId === null ? (
@@ -186,7 +205,7 @@ export default function App() {
             <AsyncPanel<PersonDetailPayload> path={`/api/person/${encodeURIComponent(personId)}`} reloadKey={refresh} label="This person">
               {(payload) => (
                 <Suspense fallback={null}>
-                  <PersonDetailHost payload={payload} onBack={() => setPersonId(null)} {...(queuedIds.has(personId) ? { onReply: () => { changeTab('outreach'); setOutreachPerson(personId); } } : {})} onOpenCampaign={(id) => openCampaign(id, 'person')} />
+                  <PersonDetailHost payload={payload} onBack={() => setPersonId(null)} {...(snoozedPerson === undefined ? {} : { snoozedUntil: snoozedPerson.until, onWake: () => { void wake(personId); } })} {...(queuedIds.has(personId) ? { onReply: () => { changeTab('outreach'); setOutreachPerson(personId); } } : {})} onOpenCampaign={(id) => openCampaign(id, 'person')} />
                 </Suspense>
               )}
             </AsyncPanel>
