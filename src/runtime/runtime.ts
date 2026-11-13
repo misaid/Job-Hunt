@@ -19,6 +19,8 @@ let browserQueue: () => BrowserQueueSnapshot = () => IDLE_QUEUE;
 /** Tries to become the owner when a standby gets a call. Never signals the holder: it only succeeds if the lock is free. */
 let reactivator: (() => Promise<void>) | null = null;
 let reactivating: Promise<void> | null = null;
+/** Why the last attempt to take the browser failed, so a standby can say more than "owned elsewhere". */
+let lastReactivationError: string | null = null;
 
 let state: State = { mode: 'active', holder: null, lock: null, dashboardUrl: null };
 /** Set once shutdown begins; never cleared in this process. */
@@ -48,7 +50,8 @@ export const runtime = {
     const who = h && h.pid <= 1
       ? 'another LinkedIn outreach MCP is starting; try again in a moment'
       : h ? `another LinkedIn outreach MCP owns the browser (${describe(h)})` : 'another LinkedIn outreach MCP owns the browser';
-    return new AppError('MCP_STANDBY', `This MCP is on standby: ${who}.`, STANDBY_REMEDY, h && h.pid > 1 ? { pid: h.pid } : {});
+    const why = lastReactivationError ? ` The last attempt to take over failed: ${lastReactivationError}` : '';
+    return new AppError('MCP_STANDBY', `This MCP is on standby: ${who}.${why}`, STANDBY_REMEDY, h && h.pid > 1 ? { pid: h.pid } : {});
   },
   /** Registered by the entry point that can build a browser; absent in tests and the central service. */
   setReactivator(fn: (() => Promise<void>) | null): void {
@@ -61,7 +64,7 @@ export const runtime = {
   async ensureActive(): Promise<void> {
     if (state.mode !== 'standby' || shuttingDown || !reactivator) return;
     if (!reactivating) {
-      reactivating = reactivator().catch(() => undefined).finally(() => { reactivating = null; });
+      reactivating = reactivator().then(() => { lastReactivationError = null; }, (err: unknown) => { lastReactivationError = err instanceof Error ? err.message : String(err); }).finally(() => { reactivating = null; });
     }
     await reactivating;
   },
@@ -117,5 +120,6 @@ export function resetRuntimeForTests(): void {
   shuttingDown = false;
   reactivator = null;
   reactivating = null;
+  lastReactivationError = null;
   browserQueue = () => IDLE_QUEUE;
 }
