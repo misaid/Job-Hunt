@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  STAGES, STALE_APPLIED_DAYS, applyStageChange, stageAge, clearedJobs, createWriteTracker, dropTarget, fitTone, groupByStage, nextStage,
+  STAGES, STALE_APPLIED_DAYS, applyStageChange, stageAge, clearedJobs, createWriteTracker, dropTarget, fitTone, groupByStage, nextStage, stageTimeline,
 } from '@/lib/board';
 import type { JobPayload } from '../../src/shared/api-contract';
 
@@ -152,5 +152,30 @@ describe('stageAge', () => {
     expect(stageAge(job('a', 'applied'), NOW)).toBeNull();
     expect(stageAge(job('a', 'offer', { stageAt: daysAgo(30) }), NOW)).toBeNull();
     expect(stageAge(job('a', 'phone_screen', { stageAt: daysAgo(30) }), NOW)).toEqual({ days: 30, text: 'Phone screen · 30 days', stale: false });
+  });
+});
+
+describe('stageTimeline', () => {
+  const NOW = new Date('2026-11-12T12:00:00.000Z');
+  it('lasts each stage until the next entry and the last until now', () => {
+    const segments = stageTimeline([
+      { status: 'phone_screen', at: '2026-11-01T12:00:00.000Z' },
+      { status: 'applied', at: '2026-10-22T12:00:00.000Z' },
+    ], NOW);
+    expect(segments.map((s) => [s.label, s.days])).toEqual([['Applied', 10], ['Phone screen', 11]]);
+    expect(segments.reduce((sum, s) => sum + s.share, 0)).toBeCloseTo(1);
+  });
+  it('hides a reject and Undo, so the stage reads as unbroken', () => {
+    const segments = stageTimeline([
+      { status: 'applied', at: '2026-10-22T12:00:00.000Z' },
+      { status: 'rejected', at: '2026-11-10T12:00:00.000Z' },
+      { status: 'applied', at: '2026-11-10T12:01:00.000Z' },
+    ], NOW);
+    expect(segments.map((s) => [s.label, s.at])).toEqual([['Applied', '2026-10-22T12:00:00.000Z']]);
+    expect(segments[0]?.days).toBe(21);
+  });
+  it('is empty without history and ignores unreadable dates', () => {
+    expect(stageTimeline([], NOW)).toEqual([]);
+    expect(stageTimeline([{ status: 'applied', at: 'soon' }], NOW)).toEqual([]);
   });
 });

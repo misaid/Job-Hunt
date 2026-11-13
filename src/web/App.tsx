@@ -28,6 +28,7 @@ import type {
   CampaignDetailPayload,
   CampaignsPayload,
   JobDetailPayload,
+  JobPayload,
   JobsPayload,
   PeoplePayload,
   PerfPayload,
@@ -122,7 +123,23 @@ export default function App() {
   };
   const snoozedPerson = personId === null ? undefined : summary.data?.rungs.snoozed?.find((entry) => entry.personId === personId);
   const queuedIds = new Set(summary.data === null ? [] : queueFromRungs(summary.data.rungs, new Set()).flatMap((group) => group.entries.map((entry) => entry.personId)));
+  /** Opens Outreach on the first queued person at the job's company. False, with nothing changed, when no one there is waiting. */
+  const nudgeCompany = (job: JobPayload): boolean => {
+    const wanted = job.company.trim().toLowerCase();
+    const entries = summary.data === null ? [] : queueFromRungs(summary.data.rungs, new Set()).flatMap((group) => group.entries);
+    const match = entries.find((entry) => (job.campaignId !== null && entry.campaignId === job.campaignId) || (wanted !== '' && entry.subtitle.toLowerCase().includes(wanted)));
+    if (match === undefined) return false;
+    changeTab('outreach');
+    setOutreachPerson(match.personId);
+    return true;
+  };
   const changeTab = (next: Tab): void => {
+    // The lazy views are fetched before the switch, so a first click inside the preload window renders the real view, not the Suspense stand-in.
+    const pending = next === 'insights' && !insightsView.ready() ? insightsView.preload() : null;
+    if (pending === null) commitTab(next);
+    else void pending.then(() => commitTab(next));
+  };
+  const commitTab = (next: Tab): void => {
     setOutreachPerson(null);
     setTab(next);
     setJobId(null);
@@ -168,7 +185,7 @@ export default function App() {
       >
         {tab === 'board' ? (
           <AsyncPanel<JobsPayload> path="/api/jobs" reloadKey={refresh} label="The board">
-            {(payload) => <Board payload={payload} onOpenJob={setJobId} onOpenOutreach={() => changeTab('outreach')} />}
+            {(payload) => <Board payload={payload} onOpenJob={setJobId} onNudge={nudgeCompany} />}
           </AsyncPanel>
         ) : null}
         {tab === 'outreach' ? (

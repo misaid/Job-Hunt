@@ -19,8 +19,8 @@ export interface JobCardProps {
   onAdvance: (id: string) => void;
   onDrop: (id: string, stage: BoardStage) => void;
   onHover: (stage: BoardStage | null) => void;
-  /** Opens the Outreach tab. Nothing is drafted or sent. Without it the nudge button is not shown. */
-  onNudge?: () => void;
+  /** Opens Outreach on someone at this job's company, or says there is nobody. Nothing is drafted or sent. Without it the nudge button is not shown. */
+  onNudge?: (job: JobPayload) => void;
   onReject?: (id: string) => void;
   now?: Date;
 }
@@ -78,6 +78,7 @@ export function JobCard({ job, onOpenJob, onClear, onAdvance, onDrop, onHover, o
           <button
             type="button"
             aria-label={`Details for ${job.title}`}
+            data-job-details={job.id}
             title="Job details"
             className="h-6 w-6 rounded-full bg-violet-soft text-xs font-bold italic text-violet-ink"
             onClick={(event) => { event.stopPropagation(); onOpenJob(job.id); }}
@@ -113,7 +114,7 @@ export function JobCard({ job, onOpenJob, onClear, onAdvance, onDrop, onHover, o
       )}
       {age?.stale !== true ? null : (
         <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1">
-          {onNudge === undefined ? null : <button type="button" className="inline-flex min-h-6 items-center px-1 text-xs font-bold text-violet-ink hover:underline" onClick={onNudge} {...stop}>Nudge a contact</button>}
+          {onNudge === undefined ? null : <button type="button" className="inline-flex min-h-6 items-center px-1 text-xs font-bold text-violet-ink hover:underline" onClick={() => onNudge(job)} {...stop}>Nudge a contact</button>}
           {onReject === undefined ? null : <button type="button" className="inline-flex min-h-6 items-center px-1 text-xs font-bold text-ink-muted hover:underline" aria-label={`Mark ${job.title} rejected`} onClick={() => onReject(job.id)} {...stop}>Mark rejected</button>}
         </div>
       )}
