@@ -1,5 +1,5 @@
 import { chromium, type BrowserContext, type Page } from 'playwright';
-import { AppError } from '../errors.js';
+import { AppError, LOGIN_STEPS } from '../errors.js';
 import type { SessionInfo } from '../types.js';
 import { LINKEDIN } from './linkedin.js';
 
@@ -29,7 +29,7 @@ export async function launchSession(profileDir: string, headless: boolean): Prom
     throw new AppError(
       'SESSION_EXPIRED',
       `Could not open the browser profile: ${message}`,
-      'Close any other running LinkedIn MCP server or browser using this profile, then retry. If the profile is corrupt, move it aside and run `npm run login`.',
+      `Close any other running LinkedIn MCP server or browser using this profile, then retry. If the profile is corrupt, move it aside and sign in again: ${LOGIN_STEPS}.`,
     );
   }
 }
@@ -45,7 +45,7 @@ export async function readSessionInfo(handle: SessionHandle): Promise<SessionInf
     throw new AppError(
       'SESSION_EXPIRED',
       'LinkedIn session cookie is missing; no session cookie was found in the browser profile.',
-      'Run `npm run login`, sign in in the window that opens, then retry.',
+      `To sign in again, ${LOGIN_STEPS}. Then retry.`,
     );
   }
   await handle.page.goto(LINKEDIN.feed, { waitUntil: 'domcontentloaded', timeout: 30_000 });
@@ -53,7 +53,7 @@ export async function readSessionInfo(handle: SessionHandle): Promise<SessionInf
     throw new AppError(
       'SESSION_EXPIRED',
       'LinkedIn redirected to the login wall.',
-      'Run `npm run login` to refresh the session, then retry.',
+      `To refresh the session, ${LOGIN_STEPS}. Then retry.`,
     );
   }
   return { valid: true, capturedAt: new Date().toISOString() };

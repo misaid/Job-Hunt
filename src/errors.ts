@@ -1,3 +1,9 @@
+/**
+ * How to sign in to LinkedIn again. `jobhunt login` refuses (MCP_RUNNING) while the service holds the browser,
+ * so a running service must be stopped first. Every SESSION_EXPIRED remedy uses this one wording.
+ */
+export const LOGIN_STEPS = 'run `jobhunt service stop`, then `jobhunt login` and sign in in the window that opens (it prints "Session stored."), then `jobhunt service start`. If no service is installed, just run `jobhunt login`';
+
 export type ErrorCode =
   | 'SESSION_EXPIRED' | 'RATE_LIMITED' | 'QUIET_HOURS' | 'APPROVAL_EXPIRED' | 'APPROVAL_USED'
   | 'ALREADY_PENDING' | 'ALREADY_CONNECTED' | 'NOT_CONNECTED' | 'DUPLICATE_MESSAGE'

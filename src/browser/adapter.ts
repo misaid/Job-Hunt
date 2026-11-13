@@ -10,7 +10,7 @@ import { withRetry } from './retry.js';
 import { looksLikeNoResultsPage, looksLikeSearchPage, parseJobDetailHtml, parseJobsHtml, parseEmployment, parseProfileHtml, parseRecentPosts, parseSearchHtml, parseThreadHtml, parseInboxListHtml, type InboxRow } from './parsers.js';
 import { selectRecentJobs } from '../domain/jobs.js';
 import { companyIdFromUrl, companySlugFromUrl, isCompanyPageUrl, parseCompanyIdFromHtml, parseSoleCompanySlugFromSearchHtml } from '../domain/company.js';
-import { AppError } from '../errors.js';
+import { AppError, LOGIN_STEPS } from '../errors.js';
 import { assertSendableText } from '../domain/validation.js';
 import { expandRegion } from './regions.js';
 
@@ -311,7 +311,7 @@ export class PlaywrightBrowser implements Browser {
       const activityHtml = await this.navigate(LINKEDIN.profileActivity(slug), 'profile-activity');
       const landed = this.session.page.url();
       if (landed.includes('/login') || landed.includes('/authwall')) {
-        throw new AppError('SESSION_EXPIRED', 'LinkedIn redirected to the login wall.', 'Run `npm run login` to refresh the session, then retry.');
+        throw new AppError('SESSION_EXPIRED', 'LinkedIn redirected to the login wall.', `To refresh the session, ${LOGIN_STEPS}. Then retry.`);
       }
       posts = parseRecentPosts(activityHtml, observedAt, limit).slice(0, limit);
     } catch (err) {
