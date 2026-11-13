@@ -84,7 +84,8 @@ Then run `/jobhunt:setup` (it also runs on its own, inline, the first time any j
 | `jobhunt bootstrap` | Installs dependencies and builds if that has not happened, and fetches the Playwright Chromium browser (the headless browser the service uses for LinkedIn). Safe to repeat. |
 | Data folder | Creates `~/.jobhunt` (or `JOBHUNT_DIR`). Offers to import an old `~/.proficiently` folder. |
 | Interview and files | Your folder of resume variants (and an optional base cover letter), job preferences in your order of preference, optional LinkedIn contacts export, a work history interview and an answer bank for application forms. |
-| `jobhunt doctor` | Checks Node, `pdflatex` and whether the service is installed. A `FAIL` must be fixed; a `warn` is reported as a gap. |
+| `jobhunt doctor` | Checks Node, `pdflatex`, whether the service is installed and running, whether the MCP endpoint answers, the saved browser profile, Chromium and the Claude Code registration. It never launches a browser. A `FAIL` must be fixed; a `warn` is reported as a gap. |
+| `jobhunt clients` | `list`, `rotate <claude\|codex\|muse>` or `revoke <name>` the per-client MCP tokens (the same as `npm run clients --`). |
 | `jobhunt login` | Opens a visible Chromium window for you to sign in to LinkedIn once. Needs a display, and the service must not be running (see [The background service](#the-background-service)). |
 | `jobhunt service install` | Installs and starts the always-on service. |
 | `jobhunt register` | Adds the service's MCP endpoint to Claude Code with a client token. |
@@ -261,7 +262,7 @@ If you used the Proficiently plugin before, `jobhunt import-proficiently` copies
 
 ## Troubleshooting
 
-Start with `jobhunt doctor` (Node, `pdflatex`, whether the service is installed) and `jobhunt service status`.
+Start with `jobhunt doctor` (Node, `pdflatex`, the service, the endpoint, the session, Chromium and the registration) and `jobhunt service status`.
 
 - **See what the service is doing:** `jobhunt service logs -n 200`. The log file is `<data dir>/logs/service.log`.
 - **`MCP_RUNNING` on `jobhunt login`:** the service holds the browser profile. Stop it, log in, start it: `jobhunt service stop`, `jobhunt login`, `jobhunt service start`. If you started a server by hand with `npm run serve`, stop that one instead.
@@ -484,7 +485,7 @@ dashboard's notifications strip.
 | `npm run login` | the same sign-in from a source checkout (refreshes an expired session) |
 | `npm run mcp` | run a stdio server (what a stdio client launches) |
 | `npm run serve` | run the central Streamable HTTP service by hand, with the scheduler (the installed service does this for you) |
-| `npm run clients -- list\|rotate <name>\|revoke <name>` | manage per-client bearer tokens |
+| `npm run clients -- list\|rotate <name>\|revoke <name>` | manage per-client bearer tokens (also `jobhunt clients ...`) |
 | `npm test` | unit and fixture tests, no network |
 | `npm run typecheck` | strict TypeScript check |
 | `LINKEDIN_SMOKE=1 npm run smoke -- --company "Acme"` | read-only live search, never sends |
