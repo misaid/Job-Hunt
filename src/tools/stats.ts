@@ -125,7 +125,7 @@ export function registerStatsTools(server: McpServer, deps: Deps): void {
     stage: z.enum(['connection_note', 'first_message', 'follow_up']), template: z.string(),
   }), saveVariant);
   registerTool(server, deps, 'list_variants', 'List saved message variants with their short codes (M1, F1, N1). Pass a code wherever a variantId is asked for.', z.object({}), listVariants);
-  registerTool(server, deps, 'log_reply', 'Record that a person replied, with an optional sentiment. No summary is kept: the dashboard shows the real messages from the saved thread.', logReplySchema, logReply);
+  registerTool(server, deps, 'log_reply', 'Manually record that a person replied, with an optional sentiment, for a reply you learned about outside check_replies. check_replies already records the reply it reads, so do not call this for the same message. No summary is kept: the dashboard shows the real messages from the saved thread.', logReplySchema, logReply);
   registerTool(server, deps, 'rate_thread', 'Save your overall read (positive, neutral or negative) of the WHOLE conversation that check_replies last read for this person. Judge the full thread, not just the newest message. Shown at the top of the conversation in the dashboard.', rateThreadSchema, rateThread);
   registerTool(server, deps, 'get_outreach_stats', 'Accept and reply rates grouped by variant, company, or day.', z.object({
     campaignId: z.string().optional(), groupBy: z.enum(['variant', 'company', 'day']),

@@ -129,6 +129,8 @@ export interface Interaction {
   stage?: 'follow_up';
   /** For `reply_detected`: the date or time label LinkedIn showed beside the snippet, used to tell one reply from the next. */
   dateLabel?: string;
+  /** For `reply_logged` written by check_replies: identifies the inbound message it was logged for, so a re-read does not log it twice. */
+  threadKey?: string;
   /** For `snoozed`: when the person comes back to the queue (ISO). */
   until?: string;
 }

@@ -130,6 +130,7 @@ const interaction = z.object({
   sentiment: sentiment.optional(),
   stage: z.literal('follow_up').optional(),
   dateLabel: short.optional(),
+  threadKey: short.optional(),
   until: ts.optional(),
 });
 
