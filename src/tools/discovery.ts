@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { Deps } from '../deps.js';
@@ -11,7 +12,7 @@ import { todayRungs } from '../domain/analytics.js';
 import { buildPersonContext } from '../domain/draft-context.js';
 import { refreshPersonContext } from '../domain/context.js';
 import { isSchedulerSkipNote } from '../shared/markers.js';
-import type { Campaign, Person, RawPerson } from '../types.js';
+import type { Campaign, Person, RawPerson, ThreadMessage } from '../types.js';
 
 const unique = <T>(items: T[]): T[] => [...new Set(items)];
 
@@ -170,6 +171,13 @@ export async function checkAcceptedConnections(deps: Deps, input: { campaignId?:
   return { newlyConnected, stillPending, notChecked: targets.length - batch.length };
 }
 
+/** Identifies one inbound message in a thread: its place among the inbound messages plus a hash of its label and text. */
+export function inboundMessageKey(messages: ThreadMessage[], index: number): string {
+  const message = messages[index] as ThreadMessage;
+  const ordinal = messages.slice(0, index).filter((m) => m.direction === 'in').length;
+  return `${ordinal}:${createHash('sha256').update(`${message.atText ?? ''}\u0000${message.text}`.normalize('NFC'), 'utf8').digest('hex').slice(0, 24)}`;
+}
+
 export const checkRepliesSchema = z.object({
   personId: z.string().min(1),
   campaignId: z.string().optional(),
@@ -177,8 +185,9 @@ export const checkRepliesSchema = z.object({
 
 /**
  * Reads exactly one conversation. Opening a thread marks it read on LinkedIn, so this is never a scan:
- * the person is required, and nothing else's thread is touched. It never changes anything on LinkedIn and never
- * records a reply; it saves the conversation it read onto that person so the dashboard can show it.
+ * the person is required, and nothing else's thread is touched. It never changes anything on LinkedIn; it saves
+ * the conversation it read onto that person so the dashboard can show it, and records a `reply_logged` for a new
+ * inbound message (once per message), which is what the reply stats count.
  */
 export async function checkReplies(deps: Deps, input: { personId: string; campaignId?: string }) {
   if (typeof input.personId !== 'string' || input.personId.trim() === '') {
@@ -205,9 +214,24 @@ export async function checkReplies(deps: Deps, input: { personId: string; campai
     const lastOut = messages.map((message) => message.direction).lastIndexOf('out');
     const newReplies = (lastOut === -1 ? messages : messages.slice(lastOut + 1))
       .filter((message) => message.direction === 'in');
+    // A reply the user can see is a reply for the stats. Logged once per inbound message: reading the same
+    // thread again finds the same latest message and its key, and logs nothing.
+    let replyLogged = false;
+    if (newReplies.length > 0) {
+      const latestIn = messages.map((message) => message.direction).lastIndexOf('in');
+      const threadKey = inboundMessageKey(messages, latestIn);
+      const already = deps.store.listInteractions({ personId: person.id, type: 'reply_logged' }).some((i) => i.threadKey === threadKey);
+      if (!already) {
+        const logCampaignId = input.campaignId ?? last?.campaignId;
+        deps.store.appendInteraction({ type: 'reply_logged', personId: person.id, threadKey, ...(logCampaignId ? { campaignId: logCampaignId } : {}) });
+        if (logCampaignId && deps.store.getTarget(logCampaignId, person.id)) deps.store.updateTargetStatus(logCampaignId, person.id, 'replied');
+        replyLogged = true;
+      }
+    }
     threads.push({
       personId: person.id,
-      person,
+      person: deps.store.getPerson(person.id),
+      replyLogged,
       campaignId: input.campaignId ?? last?.campaignId ?? null,
       lastOutboundAt: last?.at ?? null,
       messages,
@@ -512,7 +536,7 @@ export function registerDiscoveryTools(server: McpServer, deps: Deps): void {
     refreshContext: z.enum(REFRESH_MODES).default('auto').describe("Default 'auto': may read the person's profile and recent activity from LinkedIn (read-only) when stored context is stale. 'force' always re-reads; 'never' uses stored data only."),
   }), (d, input) => getOutreachContext(d, { personId: input.personId, ...(input.campaignId ? { campaignId: input.campaignId } : {}), refresh: input.refreshContext }));
   registerTool(server, deps, 'check_inbox', 'Look at the LinkedIn Messaging list (the Focused inbox only) for new replies from connected people you track (messaged, or a campaign target). Read-only and does NOT open any conversation, so nothing is marked as read. Returns who replied and the latest snippet only; conversations that do not match a tracked person are discarded. Follow up with check_replies for ONE person when the user wants to read and answer.', z.object({}), checkInbox);
-  registerTool(server, deps, 'check_replies', 'Open ONE connected person\'s conversation and return the inbound messages since your last message. Never changes anything on LinkedIn; saves the thread it read on that person so the dashboard shows the whole conversation. personId is required: opening a thread marks it as read on LinkedIn, so there is deliberately no bulk mode. Only call this for a person the user wants to answer now.', checkRepliesSchema, checkReplies);
+  registerTool(server, deps, 'check_replies', 'Open ONE connected person\'s conversation and return the inbound messages since your last message. Opening the thread marks it as read on LinkedIn, so personId is required and there is no bulk mode: only call this for a person the user wants to answer now. It sends nothing. It saves the thread it read on that person so the dashboard shows the whole conversation, and it records the reply (reply_logged, once per inbound message, so re-reading does not double count; replyLogged says whether it just did), so you do not need log_reply for the same message. Rate the whole thread with rate_thread.', checkRepliesSchema, checkReplies);
   registerTool(server, deps, 'set_person_note', 'Store a personalization hook about a person.', z.object({
     personId: z.string(), note: z.string(),
   }), setPersonNote);
