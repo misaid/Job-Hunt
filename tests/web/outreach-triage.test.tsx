@@ -13,8 +13,10 @@ const payload = {
 } as unknown as SummaryPayload;
 
 let calls: string[];
+let snoozeBodies: unknown[];
 beforeEach(() => {
   calls = [];
+  snoozeBodies = [];
   vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
     const url = String(input);
     const method = init?.method ?? 'GET';
@@ -26,6 +28,8 @@ beforeEach(() => {
     if (url.endsWith('/draft-check')) return ok({ ok: true, problems: [], charCount: 23, limit: 300 });
     if (url.endsWith('/review')) return ok({ approvalId: 'apr', text: 'Thanks, Thursday works.', textHash: 'h', recipient: { personId: id, name: id, profileUrl: 'https://www.linkedin.com/in/x', mediaKey: null }, checks: [], expiresAt: '2026-10-20T13:00:00.000Z' });
     if (url.endsWith('/today/clear')) return ok({ ok: true });
+    if (url.endsWith('/today/snooze')) { snoozeBodies.push(JSON.parse(String(init?.body))); return ok({ personId: 'p1', until: '2026-10-21T12:00:00.000Z' }); }
+    if (url.endsWith('/today/unsnooze')) return ok({ personId: 'p1' });
     return new Response('{}', { status: 404 });
   }));
 });
@@ -46,7 +50,7 @@ describe('Outreach triage mode', () => {
     const user = userEvent.setup();
     render(<Outreach payload={payload} />);
     await user.click(await screen.findByRole('button', { name: 'Triage mode' }));
-    expect(screen.getByText('3 need you, 0 done')).toBeTruthy();
+    expect(screen.getByText('3 to go')).toBeTruthy();
     expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('0');
     expect(screen.queryByRole('complementary', { name: /./ })).toBeNull();
     fireEvent.keyDown(window, { key: 'j' });
@@ -71,15 +75,18 @@ describe('Outreach triage mode', () => {
     expect(screen.getByRole('dialog')).toBeTruthy();
   });
 
-  it('S skips and opens the next person, and the progress counts it as done', async () => {
+  it('S snoozes until tomorrow and opens the next person, counted apart from sends', async () => {
     const user = userEvent.setup();
     render(<Outreach payload={payload} />);
     await user.click(await screen.findByRole('button', { name: 'Triage mode' }));
     await heading();
     fireEvent.keyDown(window, { key: 's' });
     await waitFor(() => expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('Bo Low'));
-    expect(screen.getByText('2 need you, 1 done')).toBeTruthy();
-    expect(calls).toContain('POST /api/today/clear');
+    expect(screen.getByText('2 to go')).toBeTruthy();
+    expect(screen.getByText('0 sent, 1 snoozed')).toBeTruthy();
+    expect(calls).toContain('POST /api/today/snooze');
+    expect(snoozeBodies).toEqual([{ personId: 'p1', days: 1 }]);
+    expect(calls).not.toContain('POST /api/today/clear');
   });
 
   it('does not take letters typed into the draft', async () => {
@@ -92,6 +99,22 @@ describe('Outreach triage mode', () => {
     fireEvent.keyDown(box, { key: 's' });
     fireEvent.keyDown(box, { key: 'j' });
     expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('Dana Reed');
-    expect(calls).not.toContain('POST /api/today/clear');
+    expect(calls).not.toContain('POST /api/today/snooze');
+  });
+
+  it('keeps a typed draft when you step away and back', async () => {
+    const user = userEvent.setup();
+    render(<Outreach payload={payload} />);
+    await user.click(await screen.findByRole('button', { name: 'Triage mode' }));
+    await screen.findByRole('button', { name: 'Read thread and draft' });
+    fireEvent.keyDown(window, { key: 'd' });
+    const box = await screen.findByRole('textbox');
+    await user.clear(box);
+    await user.type(box, 'Hi Dana, typed by hand');
+    fireEvent.keyDown(window, { key: 'j' });
+    await waitFor(() => expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('Bo Low'));
+    fireEvent.keyDown(window, { key: 'k' });
+    await waitFor(() => expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('Dana Reed'));
+    expect((await screen.findByRole('textbox') as HTMLTextAreaElement).value).toBe('Hi Dana, typed by hand');
   });
 });

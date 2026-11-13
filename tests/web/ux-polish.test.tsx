@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import fs from 'node:fs';
 import path from 'node:path';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import Board from '@/views/Board';
 import Campaigns from '@/views/Campaigns';
@@ -73,35 +73,55 @@ describe('board cards on touch', () => {
   });
 });
 
-describe('Outreach skip', () => {
+describe('Outreach snooze', () => {
   const entry = (id: string, title: string) => ({ rung: 'replied_awaiting', personId: id, title, subtitle: 'Acme', at: '2026-10-20T00:00:00.000Z', mediaKey: null, score: 61 });
   const payload = (people: ReturnType<typeof entry>[]) => ({
     generatedAt: '2026-10-20T12:00:00.000Z', counts: { sent: 1, accepted: 1, pendingApprovals: 0 },
     rungs: { pendingApprovals: 0, groups: [{ rung: 'replied_awaiting', label: 'Replied', entries: people }] },
   }) as unknown as SummaryPayload;
+  let calls: string[];
+  beforeEach(() => {
+    calls = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
+      calls.push(`${init?.method ?? 'GET'} ${String(input)}`);
+      return new Response(JSON.stringify({ person: {}, scoreBreakdown: null, notes: null, campaigns: [], interactions: [], thread: null }), { status: 200 });
+    }));
+  });
 
-  it('says "Skipped N for now" with an undo instead of "Inbox zero" after skipping everyone', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
-      person: {}, scoreBreakdown: null, notes: null, campaigns: [], interactions: [], thread: null,
-    }), { status: 200 })));
-    render(<Outreach payload={payload([entry('p1', 'Dana Reed')])} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Skip' }));
-    expect(await screen.findByRole('heading', { name: 'Skipped 1 for now' })).toBeTruthy();
+  it('says "Snoozed N" with an honest undo that reverses it on the server', async () => {
+    const onRefresh = vi.fn();
+    render(<Outreach payload={payload([entry('p1', 'Dana Reed')])} onRefresh={onRefresh} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Tomorrow' }));
+    expect(await screen.findByRole('heading', { name: 'Snoozed 1' })).toBeTruthy();
     expect(screen.queryByText('Inbox zero')).toBeNull();
+    expect(screen.queryByText(/until you reload/)).toBeNull();
+    expect(calls).toContain('POST /api/today/snooze');
     fireEvent.click(screen.getByRole('button', { name: 'Undo, bring them back' }));
-    expect(await screen.findByRole('button', { name: 'Skip' })).toBeTruthy();
-    expect(screen.queryByRole('heading', { name: /Skipped/ })).toBeNull();
+    expect(await screen.findByRole('button', { name: 'Tomorrow' })).toBeTruthy();
+    expect(calls).toContain('POST /api/today/unsnooze');
+    expect(onRefresh).toHaveBeenCalledTimes(2);
   });
 
   it('the toast Undo puts back just that person', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
-      person: {}, scoreBreakdown: null, notes: null, campaigns: [], interactions: [], thread: null,
-    }), { status: 200 })));
     render(<Outreach payload={payload([entry('p1', 'Dana Reed'), entry('p2', 'Bo Low')])} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Skip' }));
-    expect(await screen.findByText('Skipped Dana Reed for now')).toBeTruthy();
+    fireEvent.click(await screen.findByRole('button', { name: 'In 3 days' }));
+    expect(await screen.findByText('Snoozed Dana Reed until 3 days')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
     expect((await screen.findAllByText('Dana Reed')).length).toBeGreaterThan(0);
+    expect(calls).toContain('POST /api/today/unsnooze');
+  });
+
+  it('moves focus to the next person after a snooze', async () => {
+    render(<Outreach payload={payload([entry('p1', 'Dana Reed'), entry('p2', 'Bo Low')])} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Tomorrow' }));
+    await waitFor(() => expect(document.activeElement?.tagName).toBe('H2'));
+    expect(document.activeElement?.textContent).toBe('Bo Low');
+  });
+
+  it('tags a person who is back from a snooze', async () => {
+    const back = { ...entry('p1', 'Dana Reed'), snoozedAt: '2026-10-14T12:00:00.000Z' };
+    render(<Outreach payload={payload([back])} />);
+    expect((await screen.findAllByText(/^Snoozed from /)).length).toBeGreaterThan(0);
   });
 });
 

@@ -598,7 +598,7 @@ export function todayRungs(state: AnalyticsInput, now: Date): RungsPayload {
     drafted.push(personEntry(state, 'drafted_unsent', person, liveCampaignId(person.id, prepared.campaignId), prepared.at, {
       mediaKey: mediaPresent(state, 'person', personMediaKey(person.profileSlug)),
       detail: approval === undefined
-        ? 'no approval on file — prepare it again'
+        ? 'Draft saved, review it again before sending'
         : `approval expires ${approval.expiresAt}`,
       ...(prepared.text ? { subtitle: prepared.text.slice(0, 120) } : {}),
     }));
