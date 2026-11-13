@@ -1,10 +1,13 @@
 import { Fragment, useRef, useState } from 'react';
 import { motion } from 'motion/react';
-import { fitTone, stageLabel } from '@/lib/board';
+import { fitTone, stageLabel, stageTimeline } from '@/lib/board';
 import { useModalFocus } from '@/lib/modal-focus';
 import type { JobDetailPayload } from '../../shared/api-contract';
 
 const FIT_TEXT = { mint: 'text-mint-ink', sun: 'text-sun-ink', coral: 'text-coral-ink', mute: 'text-ink-muted' } as const;
+const SEGMENT_TONE: Record<string, string> = {
+  campaign_started: 'bg-violet-soft', applied: 'bg-violet', phone_screen: 'bg-sun', onsite: 'bg-mint', offer: 'bg-mint', rejected: 'bg-coral', skipped: 'bg-line',
+};
 const flag = 'rounded-full px-2.5 py-0.5 text-xs font-bold';
 
 export interface JobPanelProps {
@@ -61,12 +64,14 @@ export default function JobPanel({ detail, onClose, onOpenCampaign, onOpenOutrea
           {job.postedText === '' ? null : <span className={`${flag} bg-surface-2 text-ink-muted`}>{job.postedText}</span>}
         </div>
 
+        <StageTimeline history={detail.history ?? []} />
+
         {total === null ? null : (
           <div className="mt-4 flex items-center gap-4">
             <div className={`text-5xl font-extrabold tabular-nums ${FIT_TEXT[fitTone(total)]}`}>{total}</div>
             {fit === null ? null : (
               <ul className="text-sm text-ink-muted">
-                <li>Skills match · {fit.breakdown.skills}/50</li>
+                {fit.partial ? null : <li>Skills match · {fit.breakdown.skills}/50</li>}
                 <li>Title match · {fit.breakdown.title}/40</li>
                 <li>Location · {fit.breakdown.location}/10</li>
               </ul>
@@ -77,7 +82,7 @@ export default function JobPanel({ detail, onClose, onOpenCampaign, onOpenOutrea
         {fit === null ? null : (
           <>
             <h4 className="mb-1.5 mt-5 text-sm font-extrabold text-ink">Skills</h4>
-            {fit.partial ? <p className="mb-1.5 text-xs text-ink-muted">Skills unknown without a description</p> : null}
+            {fit.partial && fit.matchedSkills.length + fit.missingSkills.length === 0 ? <p className="mb-1.5 text-xs text-ink-muted">Skills unknown without a description</p> : null}
             <div className="flex flex-wrap gap-1.5">
               {fit.matchedSkills.map((skill) => <span key={skill} className={`${flag} bg-mint-soft text-mint-ink`}>✓ {skill}</span>)}
               {fit.missingSkills.map((skill) => <span key={skill} className={`${flag} bg-surface-2 text-ink-muted`}>{skill}</span>)}
@@ -149,5 +154,25 @@ export default function JobPanel({ detail, onClose, onOpenCampaign, onOpenOutrea
         </div>
       </motion.aside>
     </Fragment>
+  );
+}
+
+/** Read-only: one segment per stage the job has been in, from the stored history. */
+function StageTimeline({ history }: { history: { status: string; at: string }[] }) {
+  const segments = stageTimeline(history, new Date());
+  if (segments.length === 0) return null;
+  const date = (iso: string): string => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  return (
+    <section aria-label="Stage timeline" className="mt-4">
+      <h4 className="mb-1.5 text-sm font-extrabold text-ink">Timeline</h4>
+      <div className="flex h-2 gap-0.5 overflow-hidden rounded-full" aria-hidden="true">
+        {segments.map((segment, i) => <span key={`${segment.at}-${i}`} className={`block h-full ${SEGMENT_TONE[segment.status] ?? 'bg-line'}`} style={{ width: `${segment.share * 100}%` }} />)}
+      </div>
+      <ol className="mt-2 space-y-0.5 text-xs text-ink-muted">
+        {segments.map((segment, i) => (
+          <li key={`${segment.at}-${i}`}><b className="text-ink">{segment.label}</b> · {date(segment.at)}{i === segments.length - 1 ? (segment.days === 0 ? ' · today' : ` · ${segment.days} ${segment.days === 1 ? 'day' : 'days'} so far`) : ` · ${segment.days} ${segment.days === 1 ? 'day' : 'days'}`}</li>
+        ))}
+      </ol>
+    </section>
   );
 }

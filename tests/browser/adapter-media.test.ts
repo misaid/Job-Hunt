@@ -134,4 +134,16 @@ describe('PlaywrightBrowser media capture', () => {
 
     expect(calls.map((call) => call.input)).toContainEqual({ kind: 'company', key: 'acme-inc', source: 'company_page' });
   });
+
+  it('captures the logo for a company page URL that already carries the numeric id', async () => {
+    const image: FakeImage = { src: CDN, screenshotCalls: 0 };
+    const { handle } = fakeSession({ 'main img': [image] }, '<html><body><main>Acme</main></body></html>');
+    const { sink, calls } = recordingSink();
+    const browser = new PlaywrightBrowser(handle, 'screenshots', undefined, sink);
+
+    await browser.captureCompanyMedia({ company: 'Acme, Inc.', pageUrl: 'https://www.linkedin.com/company/2711891/' });
+
+    expect(calls.map((call) => call.input)).toContainEqual({ kind: 'company', key: 'acme-inc', source: 'company_page' });
+    expect(image.screenshotCalls).toBe(1);
+  });
 });

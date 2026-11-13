@@ -24,7 +24,7 @@ export function Toast({ toast, onDone }: { toast: ToastMessage | null; onDone: (
           initial={{ opacity: 0, y: 30 }}
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: 20 }}
-          className="fixed bottom-6 left-1/2 z-50 flex -translate-x-1/2 items-center gap-3 rounded-xl bg-scrim-ink px-4 py-2.5 text-sm font-semibold text-canvas shadow-lg"
+          className="fixed left-1/2 top-3 z-50 max-w-[calc(100vw-2rem)] sm:bottom-6 sm:top-auto flex -translate-x-1/2 items-center gap-3 rounded-xl bg-scrim-ink px-4 py-2.5 text-sm font-semibold text-canvas shadow-lg"
         >
           {toast.text}
           {toast.undo === undefined ? null : (

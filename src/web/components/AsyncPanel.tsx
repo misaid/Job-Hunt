@@ -1,5 +1,5 @@
 import { useEffect, type ReactNode } from 'react';
-import { useEndpoint } from '@/lib/api';
+import { useEndpoint, type EndpointResult } from '@/lib/api';
 
 export type PanelState = 'loading' | 'error' | 'empty' | 'ready' | 'ready-with-error';
 
@@ -43,7 +43,27 @@ export function AsyncPanel<T>({
   /** Names the payload's shape. A changed `path` keeps a payload loaded under the same name on screen, dimmed and busy, until the new one arrives. */
   keepPrevious?: string;
 }) {
-  const { data, error, loading, reload } = useEndpoint<T>(path, reloadKey, keepPrevious);
+  const result = useEndpoint<T>(path, reloadKey, keepPrevious);
+  return <ResolvedPanel<T> result={result} {...(onLoaded === undefined ? {} : { onLoaded })} label={label} {...(keepPrevious === undefined ? {} : { keepPrevious })}>{children}</ResolvedPanel>;
+}
+
+/**
+ * The same states for a result the owner already fetches (one request for the summary, not two).
+ * `keepPrevious` here only dims the view while it refreshes.
+ */
+export function ResolvedPanel<T>({
+  result: { data, error, loading, reload },
+  children,
+  onLoaded,
+  label = 'This view',
+  keepPrevious,
+}: {
+  result: EndpointResult<T>;
+  children: (data: T) => ReactNode;
+  onLoaded?: (data: T) => void;
+  label?: string;
+  keepPrevious?: string;
+}) {
   useEffect(() => {
     if (data !== null && onLoaded !== undefined) onLoaded(data);
   }, [data, onLoaded]);

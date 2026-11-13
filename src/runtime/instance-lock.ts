@@ -28,8 +28,6 @@ export type LockResult =
   | { status: 'starting' };
 
 const LOCK_FILE = 'mcp.lock';
-const POLL_MS = 100;
-const DEFAULT_TAKEOVER_TIMEOUT_MS = 10_000;
 
 function lockPath(dataDir: string): string {
   return path.join(dataDir, LOCK_FILE);
@@ -46,7 +44,7 @@ function processAlive(pid: number): boolean {
 
 /**
  * The pid is alive *and* is still the process that took the lock. A pid can be reused after a crash; without
- * this a stale lock would look live, and take_over would send SIGTERM to whatever now has that number.
+ * this a stale lock would look live and keep a standby waiting on a process that is gone.
  * A lock with no recorded start time (older version) or an unreadable one is trusted as before.
  */
 function sameProcess(holder: LockHolder): boolean {
@@ -196,7 +194,7 @@ export function acquireInstanceLock(dataDir: string, now: () => Date = () => new
 
 function makeLock(file: string, state: LockHolder, now: () => Date): InstanceLock {
   const save = () => {
-    // Never resurrect a lock another process has taken over.
+    // Never resurrect a lock another process has since acquired.
     const current = readRaw(file);
     if (current && current.pid !== process.pid) return;
     writeAtomic(file, state);
@@ -221,114 +219,4 @@ export function assertNoRunningMcp(dataDir: string): void {
     'Stop that process (or close the Claude session using it) and try again.',
     { pid: holder.pid, dashboardUrl: holder.dashboardUrl },
   );
-}
-
-export async function requestTakeOver(
-  dataDir: string,
-  holder: LockHolder,
-  opts: { timeoutMs?: number; signal?: (pid: number) => void } = {},
-): Promise<'taken_over' | 'refused_busy' | 'timed_out'> {
-  const file = lockPath(dataDir);
-  // Trust the file, not the caller's snapshot: the holder may have started sending since.
-  if (holder.busy) return 'refused_busy';
-  // Never signal pid 0/1/negative: kill(0) targets the whole process group.
-  if (!Number.isInteger(holder.pid) || holder.pid <= 1) return 'refused_busy';
-  // Trust the file, not the caller's snapshot: the holder may have started sending, or been replaced.
-  const current = readRaw(file);
-  // A dead pid, or a live pid that is no longer the process that took the lock (reused), has nobody to ask.
-  if (!current || !holderAlive(current)) return 'taken_over';
-  if (current.pid !== holder.pid || current.busy) return 'refused_busy';
-  const timeoutMs = opts.timeoutMs ?? DEFAULT_TAKEOVER_TIMEOUT_MS;
-  const signal = opts.signal ?? ((pid: number) => { process.kill(pid, 'SIGTERM'); });
-  try {
-    signal(holder.pid);
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== 'ESRCH') throw err;
-  }
-  const deadline = Date.now() + timeoutMs;
-  for (;;) {
-    if (!fs.existsSync(file)) return 'taken_over';
-    if (Date.now() >= deadline) return 'timed_out';
-    await new Promise((r) => setTimeout(r, Math.min(POLL_MS, Math.max(1, deadline - Date.now()))));
-  }
-}
-
-const REQUEST_FILE = 'takeover-request.json';
-
-export interface TakeOverRequest {
-  requestedAt: string;
-  requesterPid: number;
-  /** Set by the running owner's "Hand over" click: the waiting session may activate once the lock is free. */
-  handedOver?: boolean;
-  handedOverAt?: string;
-}
-
-function requestPath(dataDir: string): string {
-  return path.join(dataDir, REQUEST_FILE);
-}
-
-/** Record that a newer MCP wants the browser. Private (0o600) and atomic, like the lock. */
-export function writeTakeOverRequest(dataDir: string, req: { requesterPid: number }, now: () => Date = () => new Date()): void {
-  fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
-  writeRequestFile(dataDir, { requestedAt: now().toISOString(), requesterPid: req.requesterPid });
-}
-
-function writeRequestFile(dataDir: string, body: TakeOverRequest): void {
-  const file = requestPath(dataDir);
-  const tmp = `${file}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`;
-  try {
-    fs.writeFileSync(tmp, JSON.stringify(body), { mode: 0o600 });
-    fs.renameSync(tmp, file);
-  } finally {
-    removeIfExists(tmp);
-  }
-}
-
-/** The owner answered "Hand over": record it in the request (kept, not cleared) for the waiting session. False if no live request. */
-export function markTakeOverHandedOver(dataDir: string, now: () => Date = () => new Date()): boolean {
-  const req = readTakeOverRequest(dataDir);
-  if (!req) return false;
-  writeRequestFile(dataDir, { ...req, handedOver: true, handedOverAt: now().toISOString() });
-  return true;
-}
-
-/** Clear the request only if it belongs to `pid` (a session cleaning up its own waiting request). */
-export function clearOwnTakeOverRequest(dataDir: string, pid: number): void {
-  try {
-    const v = JSON.parse(fs.readFileSync(requestPath(dataDir), 'utf8')) as Partial<TakeOverRequest>;
-    if (v.requesterPid === pid) clearTakeOverRequest(dataDir);
-  } catch {
-    // missing or unreadable: nothing of ours to clear
-  }
-}
-
-export function clearTakeOverRequest(dataDir: string): void {
-  removeIfExists(requestPath(dataDir));
-}
-
-/** The pending request, or null. A corrupt request, or one from a dead requester, is deleted and ignored. */
-export function readTakeOverRequest(dataDir: string): TakeOverRequest | null {
-  const file = requestPath(dataDir);
-  let raw: string;
-  try {
-    raw = fs.readFileSync(file, 'utf8');
-  } catch {
-    return null;
-  }
-  let req: TakeOverRequest | null = null;
-  try {
-    const v = JSON.parse(raw) as Partial<TakeOverRequest>;
-    if (typeof v.requesterPid === 'number' && Number.isInteger(v.requesterPid) && v.requesterPid > 1
-      && typeof v.requestedAt === 'string' && processAlive(v.requesterPid)) {
-      req = { requestedAt: v.requestedAt, requesterPid: v.requesterPid };
-      if (v.handedOver === true) {
-        req.handedOver = true;
-        if (typeof v.handedOverAt === 'string') req.handedOverAt = v.handedOverAt;
-      }
-    }
-  } catch {
-    // fall through: treated as corrupt
-  }
-  if (!req) clearTakeOverRequest(dataDir);
-  return req;
 }

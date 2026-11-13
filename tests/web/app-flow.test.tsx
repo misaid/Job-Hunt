@@ -27,7 +27,7 @@ beforeEach(() => {
     const url = String(input).split('?')[0] as string;
     fetches.push(`${init?.method ?? 'GET'} ${url}`);
     const ok = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
-    if (url === '/api/runtime') return ok({ takeOverRequest: null });
+    if (url === '/api/runtime') return ok({ ok: true });
     if (url === '/api/summary') return ok(summary);
     if (url === '/api/jobs') return ok({ jobs });
     if (url.startsWith('/api/job/') && init?.method === 'POST') {

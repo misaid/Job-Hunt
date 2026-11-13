@@ -61,7 +61,7 @@ Call `search_people` with `campaignId`. It returns `people`, each with a `person
 
 ### Step 5: Connection Requests, WITHOUT a Note
 
-1. Call `get_settings` to read the caps (`invitesPerDay` 10 and `invitesPerWeek` 40 by default). The prepare call refuses when a cap is hit, and that refusal is the real limit.
+1. Call `get_settings` to read the caps (`invitesPerDay` 10 and `invitesPerWeek` 40 by default) and what is left of them: `pacing.invites.remainingToday` and `remainingWeek`. Plan the batch to fit what is left. The prepare call refuses when a cap is hit, and that refusal is the real limit.
 2. Pick the best-ranked people who are not first-degree connections and have no request pending. By default take the top five for this job so one job does not use the whole day's cap. Tell the user the others are held back by the default of five per job and that they can ask for more; a later pass can send the rest.
 3. Call `prepare_connection_requests` with `requests` of `{ personId, campaignId }` and no `note`. It returns `prepared` (each with an `approvalId`) and `failed` (each with a `code`).
 4. For each prepared request call `send_connection_request` with its `approvalId`, one at a time.
@@ -78,9 +78,10 @@ A message is only for someone already connected: a first-degree connection from 
 3. Write the draft with the person's real details filled in (no brackets, braces or leftover tokens, which are refused).
 4. Run the full humanizer skill over the draft: all 25 patterns, not a light pass. One pass covers all the drafts you wrote in this batch together. Facts such as names and company are not rewritten.
 5. Call `record_humanized` with `texts` set to the final text of each draft, exactly as it will be sent. If the user explicitly told you to skip the humanizer, pass `skippedByUser` with what they said and tell them it was skipped; never skip on your own.
-6. Call `prepare_message` with `personId`, `campaignId`, `text` and `variantId` (for example `"M1"`). For a follow-up whose window is due, call `prepare_follow_up` with an `F` code instead. Without step 5 these fail with `HUMANIZER_REQUIRED`: go back and humanize, do not work around it. Any change to the wording after recording needs another pass and another record.
+6. Call `prepare_message` with `personId`, `campaignId`, `text` and `variantId` (for example `"M1"`). For a follow-up whose window is due, call `prepare_follow_up` with an `F` code instead. Without step 5 these fail with `HUMANIZER_REQUIRED`: go back and humanize, do not work around it. Any change to the wording after recording needs another pass and another record. If the person already has a pending draft, the call returns it with `existing: true` and prepares nothing: show that draft instead, and pass `replaceExisting: true` only when the user wants the new wording to replace it.
 7. Stop. The message now waits in the approvals queue (`list_approvals` with status `pending`, or the Outreach view in the dashboard). Show the user the exact text and the person.
 8. Call `send_message` with the `approvalId` only after the user approves that message. "Looks good, send it" about a specific draft counts; silence does not.
+9. Replies: when the user wants to answer someone who replied, call `check_replies` for that one person (`check_inbox` shows who replied without opening threads). `check_replies` records the reply for the stats itself, once per message, so do not call `log_reply` for the same message; use `log_reply` only for a reply you learned about elsewhere. Then rate the whole thread with `rate_thread` and draft the answer with steps 1 to 8.
 
 ### Step 7: Report
 

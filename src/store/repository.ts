@@ -107,6 +107,7 @@ export interface CreateCampaignInput {
   companyUrl?: string;
   jobUrl?: string;
   appliedAt?: string;
+  companyId?: string;
 }
 
 export interface UpdateCampaignPatch {
@@ -114,8 +115,9 @@ export interface UpdateCampaignPatch {
   roleTitle?: string;
   jobDescription?: string;
   jobUrl?: string;
-  companyUrl?: string;
-  companyId?: string;
+  /** `null` or a blank string clears the saved value so the next search resolves it again. */
+  companyUrl?: string | null;
+  companyId?: string | null;
   status?: CampaignStatus;
   appliedAt?: string;
 }
@@ -137,6 +139,8 @@ export interface AppendInteractionInput {
   sentiment?: 'positive' | 'neutral' | 'negative';
   stage?: 'follow_up';
   dateLabel?: string;
+  threadKey?: string;
+  until?: string;
   at?: Date;
 }
 
@@ -193,6 +197,9 @@ export function pruneApprovals(doc: StateDoc, now: Date): void {
     return Number.isNaN(deadAt) || deadAt > cutoff;
   });
 }
+
+/** Cap on a job's stage history (see setJobStatus). */
+const MAX_JOB_HISTORY = 200;
 
 export class Store {
   private readonly stateFile: StateStore;
@@ -388,6 +395,7 @@ export class Store {
       status: 'active',
       createdAt: this.clock().toISOString(),
       ...(input.companyUrl ? { companyUrl: input.companyUrl } : {}),
+      ...(input.companyId?.trim() ? { companyId: input.companyId.trim() } : {}),
       ...(input.jobUrl ? { jobUrl: input.jobUrl } : {}),
       ...(appliedAt ? { appliedAt } : {}),
     };
@@ -416,6 +424,24 @@ export class Store {
         }
       }
       return campaign;
+    });
+  }
+
+  /**
+   * The campaign for a company and role, whichever way it was asked for. An unarchived campaign with the same
+   * company and role title (case, spacing and punctuation ignored) is returned as it is, with existing true;
+   * otherwise one is created. Either way the campaign ends up with a job record (the Board's row for it).
+   */
+  createOrFindCampaign(input: CreateCampaignInput): { campaign: Campaign; job: Job; existing: boolean } {
+    return this.update(() => {
+      const companyKey = normalizeKey(input.company ?? '');
+      const roleKey = normalizeKey(input.roleTitle ?? '');
+      const found = companyKey !== '' && roleKey !== ''
+        ? this.raw().campaigns.find((c) => c.archivedAt === undefined && normalizeKey(c.company) === companyKey && normalizeKey(c.roleTitle) === roleKey)
+        : undefined;
+      const campaign = found ?? this.createCampaign(input);
+      const { job } = this.addJobForCampaign(campaign.id);
+      return { campaign: this.getCampaign(campaign.id), job: this.getJob(job.id), existing: found !== undefined };
     });
   }
 
@@ -453,8 +479,16 @@ export class Store {
       if (patch.roleTitle !== undefined) campaign.roleTitle = patch.roleTitle;
       if (patch.jobDescription !== undefined) campaign.jobDescription = patch.jobDescription;
       if (patch.jobUrl !== undefined) campaign.jobUrl = patch.jobUrl;
-      if (patch.companyUrl !== undefined && patch.companyUrl.trim()) campaign.companyUrl = patch.companyUrl.trim();
-      if (patch.companyId !== undefined && patch.companyId.trim()) campaign.companyId = patch.companyId.trim();
+      if (patch.companyUrl !== undefined) {
+        const url = patch.companyUrl?.trim() ?? '';
+        if (url === '') delete campaign.companyUrl;
+        else campaign.companyUrl = url;
+      }
+      if (patch.companyId !== undefined) {
+        const id = patch.companyId?.trim() ?? '';
+        if (id === '') delete campaign.companyId;
+        else campaign.companyId = id;
+      }
       if (patch.status !== undefined) campaign.status = patch.status;
       const appliedAt = this.normalizeAppliedAt(patch.appliedAt);
       if (appliedAt !== undefined) campaign.appliedAt = appliedAt;
@@ -847,13 +881,22 @@ export class Store {
     job.status = 'campaign_started';
   }
 
+  /** Append a stage; bounded so an export/import round-trip stays valid (keeps the first entry and the newest). */
+  private pushJobHistory(job: Job, status: JobStatus): void {
+    const history = (job.history ??= []);
+    history.push({ status, at: this.clock().toISOString() });
+    if (history.length > MAX_JOB_HISTORY) history.splice(1, history.length - MAX_JOB_HISTORY);
+  }
+
   setJobStatus(id: string, status: JobStatus, note?: string): Job {
     return this.update(() => {
       const job = this.getJob(id);
-      if (job.status !== status) (job.history ??= []).push({ status, at: this.clock().toISOString() });
-      if (status === 'skipped') {
-        // Clearing remembers where the job was so Restore can put it back; clearing twice keeps the first stage.
-        if (job.status !== 'skipped') job.previousStatus = job.status;
+      if (job.status !== status) {
+        this.pushJobHistory(job, status);
+      }
+      if (status === 'skipped' || status === 'rejected') {
+        // Clearing or rejecting remembers where the job was so Restore can put it back; doing either twice keeps the first stage.
+        if (job.status !== 'skipped' && job.status !== 'rejected') job.previousStatus = job.status;
       } else {
         delete job.previousStatus;
       }
@@ -873,7 +916,7 @@ export class Store {
     return this.update(() => {
       const job = this.getJob(jobId);
       if (job.status === 'skipped') {
-        throw new AppError('INVALID_INPUT', `Job ${jobId} is cleared`, 'Restore the job first, then record the submission.');
+        throw new AppError('INVALID_INPUT', `Job ${jobId} is cleared`, 'Restore the job first (restore_job), then record the submission.');
       }
       const alreadyRecorded = job.status !== 'new' && job.status !== 'campaign_started';
       const existing = this.raw().campaigns.find((c) => c.id === job.campaignId);
@@ -889,14 +932,16 @@ export class Store {
     });
   }
 
-  /** Undo a clear: back to the stage the job was cleared from, or applied when none was recorded. */
+  /** Undo a clear or a rejection: back to the stage the job was in, or applied when none was recorded. */
   restoreJob(id: string): Job {
     return this.update(() => {
       const job = this.getJob(id);
       // A stale Undo or a double click must not demote a job that has since moved on.
-      if (job.status !== 'skipped') throw new AppError('INVALID_INPUT', `Job ${id} is not cleared`, 'Only a cleared job can be restored.');
-      const restored = job.previousStatus ?? 'applied';
-      (job.history ??= []).push({ status: restored, at: this.clock().toISOString() });
+      if (job.status !== 'skipped' && job.status !== 'rejected') throw new AppError('INVALID_INPUT', `Job ${id} is not cleared`, 'Only a cleared or rejected job can be restored.');
+      // Jobs rejected before previousStatus existed: fall back to the last stage before the clear or rejection.
+      const lastLive = [...(job.history ?? [])].reverse().find((h) => h.status !== 'skipped' && h.status !== 'rejected')?.status;
+      const restored = job.previousStatus ?? lastLive ?? 'applied';
+      this.pushJobHistory(job, restored);
       job.status = restored;
       delete job.previousStatus;
       return job;
@@ -1034,6 +1079,8 @@ export class Store {
       ...(input.sentiment !== undefined ? { sentiment: input.sentiment } : {}),
       ...(input.stage !== undefined ? { stage: input.stage } : {}),
       ...(input.dateLabel !== undefined ? { dateLabel: input.dateLabel } : {}),
+      ...(input.threadKey !== undefined ? { threadKey: input.threadKey } : {}),
+      ...(input.until !== undefined ? { until: input.until } : {}),
     };
     return this.update((doc) => {
       doc.interactions.push(interaction);

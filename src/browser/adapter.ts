@@ -9,8 +9,8 @@ import { captureArtifacts, withArtifacts } from './artifacts.js';
 import { withRetry } from './retry.js';
 import { looksLikeNoResultsPage, looksLikeSearchPage, parseJobDetailHtml, parseJobsHtml, parseEmployment, parseProfileHtml, parseRecentPosts, parseSearchHtml, parseThreadHtml, parseInboxListHtml, type InboxRow } from './parsers.js';
 import { selectRecentJobs } from '../domain/jobs.js';
-import { isCompanyPageUrl, parseCompanyIdFromHtml, parseSoleCompanySlugFromSearchHtml } from '../domain/company.js';
-import { AppError } from '../errors.js';
+import { companyIdFromUrl, companySlugFromUrl, isCompanyPageUrl, parseCompanyIdFromHtml, parseSoleCompanySlugFromSearchHtml } from '../domain/company.js';
+import { AppError, LOGIN_STEPS } from '../errors.js';
 import { assertSendableText } from '../domain/validation.js';
 import { expandRegion } from './regions.js';
 
@@ -49,6 +49,8 @@ export interface Browser {
   ensure(): Promise<SessionInfo>;
   searchPeople(input: SearchInput): Promise<RawPerson[]>;
   resolveCompanyId(input: { company: string; companyUrl?: string }): Promise<string>;
+  /** Open a company page and capture its logo. Always navigates, even when the URL already carries the id. */
+  captureCompanyMedia(input: { company: string; pageUrl: string }): Promise<void>;
   getProfile(slug: string): Promise<RawProfile>;
   checkRelationship(slugs: string[]): Promise<Array<{ slug: string; relationship: Relationship; degree: Degree }>>;
   searchJobs(input: SearchJobsInput): Promise<JobSearchResult>;
@@ -229,12 +231,20 @@ export class PlaywrightBrowser implements Browser {
     }
   }
 
+  async captureCompanyMedia(input: { company: string; pageUrl: string }): Promise<void> {
+    await this.navigate(input.pageUrl.split('?')[0] as string, 'company');
+    await this.captureScopedMedia('company', companyMediaKey(input.company), 'company_page', 'main');
+  }
+
   async resolveCompanyId(input: { company: string; companyUrl?: string }): Promise<string> {
+    // An id written into the URL itself needs no page load.
+    const fromUrl = input.companyUrl ? companyIdFromUrl(input.companyUrl) : null;
+    if (fromUrl) return fromUrl;
     const asPage = input.companyUrl && isCompanyPageUrl(input.companyUrl) ? input.companyUrl.split('?')[0] as string : undefined;
     if (asPage) {
       const companyHtml = await this.navigate(asPage, 'company');
       await this.captureScopedMedia('company', companyMediaKey(input.company), 'company_page', 'main');
-      const id = parseCompanyIdFromHtml(companyHtml);
+      const id = parseCompanyIdFromHtml(companyHtml, companySlugFromUrl(asPage));
       if (id) return id;
     } else {
       // A companies search yields slugs, not ids, and only when it is unambiguous.
@@ -242,14 +252,14 @@ export class PlaywrightBrowser implements Browser {
       if (slug) {
         const companyPageHtml = await this.navigate(LINKEDIN.companyPage(slug), 'company');
         await this.captureScopedMedia('company', companyMediaKey(input.company), 'company_page', 'main');
-        const id = parseCompanyIdFromHtml(companyPageHtml);
+        const id = parseCompanyIdFromHtml(companyPageHtml, slug);
         if (id) return id;
       }
     }
     throw new AppError(
       'COMPANY_NOT_FOUND',
       `Could not resolve a LinkedIn company id for "${input.company}"`,
-      'Open the company\'s LinkedIn page in a browser and pass its URL as companyUrl, for example https://www.linkedin.com/company/acme/.',
+      'Pass the company page URL as companyUrl (https://www.linkedin.com/company/acme/), or set the numeric id directly with companyId on create_campaign or update_campaign (it is the number in the People page address after currentCompany=). In the dashboard, open the campaign and use "LinkedIn company" to set, change or clear them.',
     );
   }
 
@@ -301,7 +311,7 @@ export class PlaywrightBrowser implements Browser {
       const activityHtml = await this.navigate(LINKEDIN.profileActivity(slug), 'profile-activity');
       const landed = this.session.page.url();
       if (landed.includes('/login') || landed.includes('/authwall')) {
-        throw new AppError('SESSION_EXPIRED', 'LinkedIn redirected to the login wall.', 'Run `npm run login` to refresh the session, then retry.');
+        throw new AppError('SESSION_EXPIRED', 'LinkedIn redirected to the login wall.', `To refresh the session, ${LOGIN_STEPS}. Then retry.`);
       }
       posts = parseRecentPosts(activityHtml, observedAt, limit).slice(0, limit);
     } catch (err) {

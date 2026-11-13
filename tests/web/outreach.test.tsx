@@ -31,8 +31,8 @@ describe('Outreach', () => {
 
   it('shows the stat strip', () => {
     const html = render(payload);
-    expect(html).toMatch(/<b[^>]*>16<\/b>\s*sent/);
-    expect(html).toMatch(/<b[^>]*>2<\/b>\s*need you/);
+    expect(html).toMatch(/<b[^>]*>16<\/b>\s*messages sent/);
+    expect(html).toMatch(/<b[^>]*>2<\/b>\s*to do/);
   });
 
   it('opens the first person by default and offers to read the waiting reply, with no send button', () => {
@@ -58,7 +58,7 @@ describe('ThreadView', () => {
     const html = renderToStaticMarkup(<ThreadView name="Yousuf Jamal" conversation={conv({ messages: [msg({ text: 'Bing chiling', unopened: true })] })} />);
     expect(html).toContain('Bing chiling');
     expect(html).toContain('Preview only');
-    expect(html).toContain('check_replies');
+    expect(html).toContain('Read thread and draft');
     expect(html).toContain('marks it seen');
   });
 
@@ -108,11 +108,13 @@ describe('ComposeView', () => {
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Review and send/);
     expect(html).toContain('Remove [ ] from the message');
   });
-  it('shows the start-the-MCP message and no action buttons when read-only', () => {
+  it('explains the view-only dashboard and keeps the action buttons, disabled', () => {
     const html = renderToStaticMarkup(<ComposeView {...base} waiting draft="Hi" check={clean} readonly />);
-    expect(html).toContain('Start the MCP to use this');
-    expect(html).not.toContain('Review and send');
-    expect(html).not.toContain('Read thread and draft');
+    expect(html).toContain('view-only');
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Review and send/);
+    const waiting = renderToStaticMarkup(<ComposeView {...base} waiting readonly />);
+    expect(waiting).toMatch(/<button[^>]*disabled=""[^>]*>Read thread and draft/);
+    expect(waiting).toMatch(/<button[^>]*disabled=""[^>]*>Write my own/);
   });
   it('always offers Write my own when a reply is waiting and drafting failed', () => {
     const html = renderToStaticMarkup(<ComposeView {...base} waiting error={{ kind: 'other', text: 'Claude is unavailable' }} />);

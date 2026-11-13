@@ -48,15 +48,15 @@ export function GroupBars({ groupBy, groups }: GroupBarsProps) {
           </BarChart>
         </ResponsiveContainer>
       </ChartFrame>
-      <Table className="mini mt-2 text-xs">
+      <Table className="mini mt-2 text-xs" scrollLabel={`Results by ${groupBy}`}>
         <TableHeader>
           <TableRow>
-            <TableHead className="h-7 px-2 text-xs">{groupBy}</TableHead>
-            <TableHead className="h-7 px-2 text-right text-xs">reached</TableHead>
-            <TableHead className="h-7 px-2 text-right text-xs">accepted</TableHead>
-            <TableHead className="h-7 px-2 text-right text-xs">replied</TableHead>
-            <TableHead className="h-7 px-2 text-right text-xs">accept</TableHead>
-            <TableHead className="h-7 px-2 text-right text-xs">reply</TableHead>
+            <TableHead className="h-7 px-2 text-xs capitalize">{groupBy}</TableHead>
+            <TableHead className="h-7 px-2 text-right text-xs">Reached</TableHead>
+            <TableHead className="h-7 px-2 text-right text-xs">Accepted</TableHead>
+            <TableHead className="h-7 px-2 text-right text-xs">Replied</TableHead>
+            <TableHead className="h-7 px-2 text-right text-xs">Accept rate</TableHead>
+            <TableHead className="h-7 px-2 text-right text-xs">Reply rate</TableHead>
             <TableHead className="h-7 px-2 text-right text-xs">confidence</TableHead>
             <TableHead className="h-7 px-2 text-right text-xs">sentiment</TableHead>
           </TableRow>
@@ -72,8 +72,8 @@ export function GroupBars({ groupBy, groups }: GroupBarsProps) {
               <TableCell className="px-2 py-1 text-right tabular-nums">{formatPercent(group.replyRate)}</TableCell>
               <TableCell className="px-2 py-1 text-right tabular-nums">{group.confidence}</TableCell>
               <TableCell className="px-2 py-1 text-right tabular-nums">
-                <span title={`${group.positive} + / ${group.neutral} / ${group.negative} -`}>
-                  +{group.positive} / {group.neutral} / −{group.negative}
+                <span title={`${group.positive} positive, ${group.neutral} neutral, ${group.negative} negative`}>
+                  {[[group.positive, 'positive'], [group.neutral, 'neutral'], [group.negative, 'negative']].filter(([count]) => count !== 0).map(([count, word]) => `${count} ${word}`).join(', ') || '—'}
                 </span>
               </TableCell>
             </TableRow>

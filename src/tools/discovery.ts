@@ -1,3 +1,5 @@
+import { personDetailPayload } from '../dashboard/api.js';
+import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { Deps } from '../deps.js';
@@ -11,7 +13,7 @@ import { todayRungs } from '../domain/analytics.js';
 import { buildPersonContext } from '../domain/draft-context.js';
 import { refreshPersonContext } from '../domain/context.js';
 import { isSchedulerSkipNote } from '../shared/markers.js';
-import type { Campaign, Person, RawPerson } from '../types.js';
+import type { Campaign, Person, RawPerson, ThreadMessage } from '../types.js';
 
 const unique = <T>(items: T[]): T[] => [...new Set(items)];
 
@@ -119,18 +121,31 @@ function verificationBatch<T extends { person: Person }>(targets: T[], limit: nu
     .map(({ row }) => row);
 }
 
+/** One check visits each profile in a single browser hold, so an unspecified limit must not mean "every pending profile". */
+export const DEFAULT_ACCEPTED_CHECK_LIMIT = 20;
+
 export async function checkAcceptedConnections(deps: Deps, input: { campaignId?: string; since?: string; limit?: number }) {
+  // `since` is compared with ISO timestamps, so anything that is not a real date would silently filter wrong.
+  let since: string | undefined;
+  if (input.since !== undefined && input.since !== '') {
+    const ms = Date.parse(input.since);
+    if (Number.isNaN(ms)) {
+      throw new AppError('INVALID_INPUT', `since "${input.since}" is not a date`, 'Pass an ISO date such as 2026-10-19 or 2026-10-19T14:00:00-06:00.');
+    }
+    since = new Date(ms).toISOString();
+  }
+  const limit = input.limit ?? DEFAULT_ACCEPTED_CHECK_LIMIT;
   // `unknown` targets are exactly the ones an ambiguous send left behind: the
   // user has checked LinkedIn, so re-visiting them is how a person gets unstuck.
   const targets = deps.store.listTargets({ status: ['requested', 'unknown'], ...(input.campaignId ? { campaignId: input.campaignId } : {}) })
     .filter((row) => {
-      if (!input.since) return true;
+      if (since === undefined) return true;
       const invite = deps.store.lastInteractionFor(row.person.id, ['invite_sent']);
-      return invite !== undefined && invite.at >= input.since;
+      return invite !== undefined && invite.at >= since;
     });
   if (targets.length === 0) return { newlyConnected: [], stillPending: [], notChecked: 0 };
   // One checkRelationship call holds the browser for every profile it visits, so a scheduled run passes a limit.
-  const batch = verificationBatch(targets, input.limit);
+  const batch = verificationBatch(targets, limit);
   const states = await deps.browser.checkRelationship(batch.map((row) => row.person.profileSlug));
   deps.store.markPeopleVerified(
     unique(batch.filter((row) => states.some((state) => state.slug === row.person.profileSlug)).map((row) => row.person.id)),
@@ -157,6 +172,13 @@ export async function checkAcceptedConnections(deps: Deps, input: { campaignId?:
   return { newlyConnected, stillPending, notChecked: targets.length - batch.length };
 }
 
+/** Identifies one inbound message in a thread: its place among the inbound messages plus a hash of its label and text. */
+export function inboundMessageKey(messages: ThreadMessage[], index: number): string {
+  const message = messages[index] as ThreadMessage;
+  const ordinal = messages.slice(0, index).filter((m) => m.direction === 'in').length;
+  return `${ordinal}:${createHash('sha256').update(`${message.atText ?? ''}\u0000${message.text}`.normalize('NFC'), 'utf8').digest('hex').slice(0, 24)}`;
+}
+
 export const checkRepliesSchema = z.object({
   personId: z.string().min(1),
   campaignId: z.string().optional(),
@@ -164,8 +186,9 @@ export const checkRepliesSchema = z.object({
 
 /**
  * Reads exactly one conversation. Opening a thread marks it read on LinkedIn, so this is never a scan:
- * the person is required, and nothing else's thread is touched. It never changes anything on LinkedIn and never
- * records a reply; it saves the conversation it read onto that person so the dashboard can show it.
+ * the person is required, and nothing else's thread is touched. It never changes anything on LinkedIn; it saves
+ * the conversation it read onto that person so the dashboard can show it, and records a `reply_logged` for a new
+ * inbound message (once per message), which is what the reply stats count.
  */
 export async function checkReplies(deps: Deps, input: { personId: string; campaignId?: string }) {
   if (typeof input.personId !== 'string' || input.personId.trim() === '') {
@@ -192,9 +215,24 @@ export async function checkReplies(deps: Deps, input: { personId: string; campai
     const lastOut = messages.map((message) => message.direction).lastIndexOf('out');
     const newReplies = (lastOut === -1 ? messages : messages.slice(lastOut + 1))
       .filter((message) => message.direction === 'in');
+    // A reply the user can see is a reply for the stats. Logged once per inbound message: reading the same
+    // thread again finds the same latest message and its key, and logs nothing.
+    let replyLogged = false;
+    if (newReplies.length > 0) {
+      const latestIn = messages.map((message) => message.direction).lastIndexOf('in');
+      const threadKey = inboundMessageKey(messages, latestIn);
+      const already = deps.store.listInteractions({ personId: person.id, type: 'reply_logged' }).some((i) => i.threadKey === threadKey);
+      if (!already) {
+        const logCampaignId = input.campaignId ?? last?.campaignId;
+        deps.store.appendInteraction({ type: 'reply_logged', personId: person.id, threadKey, ...(logCampaignId ? { campaignId: logCampaignId } : {}) });
+        if (logCampaignId && deps.store.getTarget(logCampaignId, person.id)) deps.store.updateTargetStatus(logCampaignId, person.id, 'replied');
+        replyLogged = true;
+      }
+    }
     threads.push({
       personId: person.id,
-      person,
+      person: deps.store.getPerson(person.id),
+      replyLogged,
       campaignId: input.campaignId ?? last?.campaignId ?? null,
       lastOutboundAt: last?.at ?? null,
       messages,
@@ -393,6 +431,12 @@ export async function getOutreachContext(deps: Deps, input: { personId: string; 
   };
 }
 
+/** One stored person with their campaigns, notes, interaction timeline and saved thread. Stored data only: no browser. */
+export async function getPerson(deps: Deps, input: { personId: string }) {
+  deps.store.getPerson(input.personId);
+  return personDetailPayload(deps.store.raw(), input.personId);
+}
+
 export async function setPersonNote(deps: Deps, input: { personId: string; note: string }) {
   return deps.store.setPersonNote(input.personId, input.note);
 }
@@ -488,18 +532,19 @@ export function registerDiscoveryTools(server: McpServer, deps: Deps): void {
     campaignId: z.string(), status: z.enum(['new', 'requested', 'connected', 'not_reached_out', 'messaged', 'replied', 'skipped', 'unknown']).optional(),
     minScore: z.number().optional(), limit: z.number().int().min(1).optional(),
   }), listTargets);
-  registerTool(server, deps, 'list_connections', 'List your existing 1st-degree connections at a company.', z.object({
+  registerTool(server, deps, 'list_connections', 'Run a live LinkedIn people search through the shared browser for your 1st-degree connections at a company, save the people it finds, and return them with when you last had contact. This is not a read of stored data (use list_targets or get_person for that); it takes a turn in the browser queue. Read-only on LinkedIn.', z.object({
     company: z.string(), campaignId: z.string().optional(),
   }), listConnections);
-  registerTool(server, deps, 'check_accepted_connections', 'Refresh pending invitations and report who accepted. Optional limit caps how many profiles are visited (least recently verified first); notChecked says how many were left for later. Default: check all.', z.object({
-    campaignId: z.string().optional(), since: z.string().optional(), limit: z.number().int().positive().optional(),
+  registerTool(server, deps, 'check_accepted_connections', 'Refresh pending invitations and report who accepted. limit caps how many profiles are visited in one call (default 20; least recently verified first) and notChecked says how many were left for later: call again for the rest. since is an ISO date that keeps only invitations sent on or after it.', z.object({
+    campaignId: z.string().optional(), since: z.string().optional(), limit: z.number().int().min(1).max(100).optional(),
   }), checkAcceptedConnections);
   registerTool(server, deps, 'get_outreach_context', 'Everything needed to draft: person, campaign JD, profile, follow-up state, the conversation (whole saved thread, overall sentiment, any newer preview), your sent messages, variants, limits, and pacing.', z.object({
     personId: z.string(), campaignId: z.string().optional(),
     refreshContext: z.enum(REFRESH_MODES).default('auto').describe("Default 'auto': may read the person's profile and recent activity from LinkedIn (read-only) when stored context is stale. 'force' always re-reads; 'never' uses stored data only."),
   }), (d, input) => getOutreachContext(d, { personId: input.personId, ...(input.campaignId ? { campaignId: input.campaignId } : {}), refresh: input.refreshContext }));
   registerTool(server, deps, 'check_inbox', 'Look at the LinkedIn Messaging list (the Focused inbox only) for new replies from connected people you track (messaged, or a campaign target). Read-only and does NOT open any conversation, so nothing is marked as read. Returns who replied and the latest snippet only; conversations that do not match a tracked person are discarded. Follow up with check_replies for ONE person when the user wants to read and answer.', z.object({}), checkInbox);
-  registerTool(server, deps, 'check_replies', 'Open ONE connected person\'s conversation and return the inbound messages since your last message. Never changes anything on LinkedIn; saves the thread it read on that person so the dashboard shows the whole conversation. personId is required: opening a thread marks it as read on LinkedIn, so there is deliberately no bulk mode. Only call this for a person the user wants to answer now.', checkRepliesSchema, checkReplies);
+  registerTool(server, deps, 'check_replies', 'Open ONE connected person\'s conversation and return the inbound messages since your last message. Opening the thread marks it as read on LinkedIn, so personId is required and there is no bulk mode: only call this for a person the user wants to answer now. It sends nothing. It saves the thread it read on that person so the dashboard shows the whole conversation, and it records the reply (reply_logged, once per inbound message, so re-reading does not double count; replyLogged says whether it just did), so you do not need log_reply for the same message. Rate the whole thread with rate_thread.', checkRepliesSchema, checkReplies);
+  registerTool(server, deps, 'get_person', 'Read one stored person by their internal id: profile, notes, the campaigns they are a target in, the interaction timeline and the saved conversation from the last check_replies. Reads stored data only and never opens LinkedIn (get_outreach_context is the drafting view and may browse).', z.object({ personId: z.string() }), getPerson);
   registerTool(server, deps, 'set_person_note', 'Store a personalization hook about a person.', z.object({
     personId: z.string(), note: z.string(),
   }), setPersonNote);

@@ -21,7 +21,7 @@ export function ExportCsvButton({ filename, headers, rows }: ExportCsvButtonProp
       onClick={() => downloadCsv(filename, toCsv(headers, rows))}
     >
       <Download className="h-3.5 w-3.5" aria-hidden="true" />
-      export CSV
+      Export CSV
     </Button>
   );
 }

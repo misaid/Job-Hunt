@@ -11,7 +11,7 @@ export interface ShutdownSteps {
 }
 
 /**
- * Idempotent: signals, stdin end, transport close and "Hand over" can all fire; only the first one
+ * Idempotent: signals, stdin end, and transport close can all fire; only the first one
  * acts, and every later call returns the same promise, so a second signal never skips the drain.
  * Order: refuse new work, drain, stop the dashboard, close the browser, release the lock, exit.
  * Listeners must call it as `() => shutdown()`: an event argument would be taken as the exit code.

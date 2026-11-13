@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import { AppError } from '../errors.js';
@@ -9,12 +10,12 @@ import type { DashboardActions } from './actions.js';
 import { resolveDashboardPort } from './port.js';
 import type { Config } from '../config.js';
 import { mediaAbsPath } from '../media/paths.js';
-import { clearTakeOverRequest, markTakeOverHandedOver, readLockHolder, readTakeOverRequest } from '../runtime/instance-lock.js';
 import { createStateReader } from './state-reader.js';
 import { Store } from '../store/repository.js';
 import { StateFile, type StateStore } from '../store/state.js';
 import { SqliteStateStore } from '../store/sqlite-state.js';
 import { clearRung } from '../domain/today-clear.js';
+import { snoozePerson, unsnoozePerson } from '../domain/snooze.js';
 import type { ClearableRung } from '../shared/analytics-contract.js';
 import type { BrowserQueueSnapshot } from '../runtime/browser-mutex.js';
 import type { JobStatus, Settings } from '../types.js';
@@ -24,7 +25,7 @@ import {
 } from './api.js';
 
 /** The stages the board can put a job in; `skipped` is the board's "cleared". */
-const BOARD_STATUSES = new Set(['campaign_started', 'applied', 'phone_screen', 'onsite', 'offer', 'skipped']);
+const BOARD_STATUSES = new Set(['campaign_started', 'applied', 'phone_screen', 'onsite', 'offer', 'rejected', 'skipped']);
 
 export { DEFAULT_DASHBOARD_PORT, resolveDashboardPort } from './port.js';
 export const DASHBOARD_TOKEN_COOKIE = 'lmcp_dashboard';
@@ -103,6 +104,19 @@ export function actionErrorResponse(err: unknown): { status: number; body: { err
 }
 
 const TextBody = z.object({ text: z.string() });
+/** A LinkedIn company page address, https only, on linkedin.com or www.linkedin.com. */
+function isLinkedInCompanyUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && (url.hostname === 'www.linkedin.com' || url.hostname === 'linkedin.com') && /^\/company\/[^/]+/.test(url.pathname);
+  } catch {
+    return false;
+  }
+}
+const CompanyBody = z.object({
+  companyId: z.union([z.string().regex(/^\d+$/), z.literal(''), z.null()]).optional(),
+  companyUrl: z.union([z.string().max(300).refine(isLinkedInCompanyUrl), z.literal(''), z.null()]).optional(),
+}).strict();
 const SendBody = z.object({ personId: z.string().min(1), textHash: z.string().min(1) });
 const ID = '([A-Za-z0-9_-]+)';
 const ACTION_ROUTE = new RegExp(`^/api/(?:person/${ID}/(read-and-draft|draft-check|review)|approval/${ID}/(send))$`);
@@ -120,6 +134,7 @@ function contentTypeFor(file: string): string {
   if (file.endsWith('.js')) return 'text/javascript; charset=utf-8';
   if (file.endsWith('.png')) return 'image/png';
   if (file.endsWith('.svg')) return 'image/svg+xml';
+  if (file.endsWith('.woff2')) return 'font/woff2';
   return 'application/octet-stream';
 }
 
@@ -152,8 +167,8 @@ export async function startDashboardServer(opts: {
   webDir?: string;
   /** Present only when the MCP embeds the dashboard; absent means the action routes answer 503. */
   actions?: DashboardActions;
-  /** Present only when the MCP embeds the dashboard: lets the owner hand the browser over. */
-  runtime?: { shutdown(): void | Promise<void>; isShuttingDown?: () => boolean };
+  /** Present only when the MCP embeds the dashboard: lets the dashboard refuse new work while the MCP drains. */
+  runtime?: { isShuttingDown(): boolean };
   /** Present only when the MCP embeds the dashboard: who holds the shared browser and who waits, for the status strip. */
   browserQueue?: () => BrowserQueueSnapshot;
   /** Extra Host values (e.g. a Tailscale Serve name) accepted when a TLS proxy fronts the dashboard. Absent: loopback only. */
@@ -207,24 +222,44 @@ export async function startDashboardServer(opts: {
     return parsed;
   };
 
-  const sendFile = (res: http.ServerResponse, file: string, extra: http.OutgoingHttpHeaders = {}): void => {
+  const COMPRESSIBLE = /^(text\/|application\/(javascript|json)|image\/svg)/;
+  const compressed = new Map<string, { mtimeMs: number; gz: Buffer }>();
+  const sendFile = (
+    res: http.ServerResponse, file: string, extra: http.OutgoingHttpHeaders = {},
+    acceptEncoding: string | string[] | undefined = undefined, immutable = false,
+  ): void => {
     let body: Buffer;
+    let mtimeMs = 0;
     try {
       body = fs.readFileSync(file);
+      mtimeMs = fs.statSync(file).mtimeMs;
     } catch {
       res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
       res.end('not found');
       return;
     }
-    res.writeHead(200, { ...extra, 'content-type': contentTypeFor(file) });
+    const type = contentTypeFor(file);
+    const headers: http.OutgoingHttpHeaders = { ...extra, 'content-type': type, vary: 'Accept-Encoding' };
+    if (immutable) headers['cache-control'] = 'public, max-age=31536000, immutable';
+    const accepts = (Array.isArray(acceptEncoding) ? acceptEncoding.join(',') : acceptEncoding ?? '').toLowerCase();
+    if (COMPRESSIBLE.test(type) && /\bgzip\b/.test(accepts) && body.length > 1024) {
+      let entry = compressed.get(file);
+      if (!entry || entry.mtimeMs !== mtimeMs) {
+        entry = { mtimeMs, gz: zlib.gzipSync(body, { level: 9 }) };
+        compressed.set(file, entry);
+      }
+      res.writeHead(200, { ...headers, 'content-encoding': 'gzip', 'content-length': entry.gz.length });
+      res.end(entry.gz);
+      return;
+    }
+    res.writeHead(200, headers);
     res.end(body);
   };
 
-  let handingOver = false;
-  /** A hand-over was accepted, or the MCP began shutting down: no new reads, reviews, sends or answers. */
-  const draining = (): boolean => handingOver || opts.runtime?.isShuttingDown?.() === true;
+  /** The MCP began shutting down: no new reads, reviews or sends. */
+  const draining = (): boolean => opts.runtime?.isShuttingDown() === true;
   const shuttingDown = (): AppError => new AppError(
-    'SHUTTING_DOWN', 'this MCP is shutting down', 'Nothing new was started. Open the dashboard of the new session once it is running.',
+    'SHUTTING_DOWN', 'this MCP is shutting down', 'Nothing new was started. Open the dashboard of the running session.',
   );
   const refuse = (res: http.ServerResponse, err: unknown): void => {
     const { status, body } = actionErrorResponse(err);
@@ -252,12 +287,12 @@ export async function startDashboardServer(opts: {
         const extra = sameToken(provided, opts.token)
           ? { 'set-cookie': `${DASHBOARD_TOKEN_COOKIE}=${opts.token}; Path=/; HttpOnly; SameSite=Strict` }
           : {};
-        sendFile(res, path.join(webDir, 'index.html'), extra);
+        sendFile(res, path.join(webDir, 'index.html'), { ...extra, 'cache-control': 'no-cache' }, req.headers['accept-encoding']);
         return;
       }
       if (url.pathname.startsWith('/assets/')) {
         const name = url.pathname.slice('/assets/'.length).replace(/[^A-Za-z0-9._-]/g, '');
-        sendFile(res, path.join(webDir, 'assets', name));
+        sendFile(res, path.join(webDir, 'assets', name), {}, req.headers['accept-encoding'], true);
         return;
       }
 
@@ -272,36 +307,9 @@ export async function startDashboardServer(opts: {
       }
 
       if (url.pathname === '/api/runtime') {
+        // Liveness only: the dashboard polls this to notice that the MCP server stopped answering.
         if (req.method !== 'GET') { json(res, 405, { error: 'use GET' }); return; }
-        const request = opts.runtime ? readTakeOverRequest(opts.config.dataDir) : null;
-        json(res, 200, { takeOverRequest: request ? { requestedAt: request.requestedAt } : null });
-        return;
-      }
-
-      if (url.pathname === '/api/runtime/handover' || url.pathname === '/api/runtime/keep') {
-        if (req.method !== 'POST') { json(res, 405, { error: 'use POST' }); return; }
-        const rt = opts.runtime;
-        if (!rt) { json(res, 503, { error: 'start the MCP to use this', code: 'DASHBOARD_READONLY' }); return; }
-        const dataDir = opts.config.dataDir;
-        // After an accepted hand-over (or any shutdown) neither answer can change anything any more.
-        if (draining()) { refuse(res, shuttingDown()); return; }
-        if (url.pathname === '/api/runtime/keep') {
-          clearTakeOverRequest(dataDir);
-          json(res, 200, { takeOverRequest: null });
-          return;
-        }
-        if (!readTakeOverRequest(dataDir)) { json(res, 409, { error: 'no MCP session is asking to take over', code: 'NO_TAKEOVER_REQUEST' }); return; }
-        // The lock's busy flag covers a running dashboard send and a held browser mutex.
-        if (readLockHolder(dataDir)?.busy) {
-          json(res, 409, { error: 'a message is being sent; try again when it finishes', code: 'IN_FLIGHT' });
-          return;
-        }
-        handingOver = true;
-        // Leave the request in place, marked: the waiting session reads it once our lock is gone.
-        markTakeOverHandedOver(dataDir, now);
-        // Answer first so the browser gets its reply, then run the same graceful shutdown as SIGTERM.
-        res.once('finish', () => { void Promise.resolve().then(() => rt.shutdown()).catch((err) => console.error(`Handover shutdown failed: ${err instanceof Error ? err.message : 'unknown error'}`)); });
-        json(res, 202, { status: 'handing_over' });
+        json(res, 200, { ok: true });
         return;
       }
 
@@ -346,17 +354,38 @@ export async function startDashboardServer(opts: {
           json(res, 400, { error: `rung must be one of ${rungs.join(', ')}` });
           return;
         }
-        if (personId !== undefined && typeof personId !== 'string') {
-          json(res, 400, { error: 'personId must be a string' });
+        if (typeof personId !== 'string' || personId === '') {
+          json(res, 400, { error: 'personId is required: a rung is cleared one person at a time' });
           return;
         }
         if (campaignId !== undefined && typeof campaignId !== 'string') {
           json(res, 400, { error: 'campaignId must be a string' });
           return;
         }
-        const only = personId === undefined ? undefined : { personId, ...(campaignId === undefined ? {} : { campaignId }) };
+        const only = { personId, ...(campaignId === undefined ? {} : { campaignId }) };
         const result = clearRung(store, rung as ClearableRung, now(), only);
         json(res, 200, result);
+        return;
+      }
+
+      if (url.pathname === '/api/today/snooze' || url.pathname === '/api/today/unsnooze') {
+        if (req.method !== 'POST') { json(res, 405, { error: 'use POST to snooze someone' }); return; }
+        const body = await readJsonBody(req);
+        const { personId, days } = (body ?? {}) as { personId?: unknown; days?: unknown };
+        if (typeof personId !== 'string' || !store.raw().people.some((person) => person.id === personId)) {
+          json(res, 404, { error: 'no such person' });
+          return;
+        }
+        if (url.pathname === '/api/today/unsnooze') {
+          unsnoozePerson(store, personId, now());
+          json(res, 200, { personId });
+          return;
+        }
+        if (typeof days !== 'number' || !Number.isInteger(days) || days < 1 || days > 30) {
+          json(res, 400, { error: 'days must be a whole number from 1 to 30' });
+          return;
+        }
+        json(res, 200, snoozePerson(store, personId, days, now()));
         return;
       }
 
@@ -396,8 +425,11 @@ export async function startDashboardServer(opts: {
         const title = typeof body.title === 'string' ? body.title.trim() : '';
         const company = typeof body.company === 'string' ? body.company.trim() : '';
         if (title === '' || company === '') { json(res, 400, { error: 'title and company are required' }); return; }
-        const job = store.addAppliedJob({ title, company });
-        json(res, 201, jobDetailPayload(store.raw(), job.id)?.job);
+        // The same job added twice (a double submit, or one already found by a search) is one record: an
+        // existing match is reused, and only a job nobody has applied to yet is moved to applied.
+        const { job: found, created } = store.upsertDiscoveredJob({ source: 'other', title, company });
+        const job = found.status === 'new' || found.status === 'campaign_started' ? store.setJobStatus(found.id, 'applied') : found;
+        json(res, created ? 201 : 200, jobDetailPayload(store.raw(), job.id)?.job);
         return;
       }
 
@@ -408,6 +440,22 @@ export async function startDashboardServer(opts: {
         if (!store.raw().campaigns.some((campaign) => campaign.id === campaignId)) { json(res, 404, { error: 'no such campaign' }); return; }
         if (campaignWrite[2] === 'archive') store.archiveCampaign(campaignId);
         else store.unarchiveCampaign(campaignId);
+        json(res, 200, campaignPayload(store.raw(), campaignId)?.campaign);
+        return;
+      }
+
+      const companyWrite = /^\/api\/campaign\/([A-Za-z0-9_-]+)\/company$/.exec(url.pathname);
+      if (companyWrite) {
+        if (req.method !== 'POST') { json(res, 405, { error: 'use POST to set the company id or URL' }); return; }
+        const campaignId = companyWrite[1] as string;
+        if (!store.raw().campaigns.some((campaign) => campaign.id === campaignId)) { json(res, 404, { error: 'no such campaign' }); return; }
+        const body = await readJsonBody(req);
+        const parsed = CompanyBody.safeParse(body);
+        if (!parsed.success || (parsed.data.companyId === undefined && parsed.data.companyUrl === undefined)) {
+          json(res, 400, { error: 'send companyId (digits) and/or companyUrl (a https://www.linkedin.com/company/... address); null or an empty string clears one' });
+          return;
+        }
+        store.updateCampaign(campaignId, parsed.data);
         json(res, 200, campaignPayload(store.raw(), campaignId)?.campaign);
         return;
       }
@@ -426,7 +474,7 @@ export async function startDashboardServer(opts: {
           store.setJobInterview(jobId, at);
         } else {
           if (typeof body.status !== 'string' || !BOARD_STATUSES.has(body.status)) {
-            json(res, 400, { error: 'status must be campaign_started, applied, phone_screen, onsite, offer, or skipped' });
+            json(res, 400, { error: 'status must be campaign_started, applied, phone_screen, onsite, offer, rejected, or skipped' });
             return;
           }
           store.setJobStatus(jobId, body.status as JobStatus);

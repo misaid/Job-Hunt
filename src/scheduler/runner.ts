@@ -83,7 +83,7 @@ function guardStore(store: Store): Store {
 }
 
 /** A shallow copy of `deps` whose browser and store refuse every send path. `browser` is read live,
- * since a take-over replaces it in place on the original deps. */
+ * since activation replaces it in place on the original deps. */
 export function sendGuardedDeps(deps: Deps): Deps {
   const store = guardStore(deps.store);
   const guarded = { ...deps, store };

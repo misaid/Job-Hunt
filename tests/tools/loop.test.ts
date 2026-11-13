@@ -76,7 +76,7 @@ describe('candidate profile tools', () => {
 });
 
 describe('checkReplies', () => {
-  it('reads one person, returns inbound messages after the last outbound one, and writes nothing', async () => {
+  it('reads one person and returns inbound messages after the last outbound one', async () => {
     const { campaign, person } = seed({ connected: true });
     deps.store.appendInteraction({ type: 'message_sent', personId: person.id, campaignId: campaign.id, text: 'Hi Dana' });
     const before = deps.store.raw().interactions.length;
@@ -90,7 +90,38 @@ describe('checkReplies', () => {
       newReplies: [{ direction: 'in', text: 'Interested — tell me more' }],
     });
     expect(reads).toEqual(['dana']);
-    expect(deps.store.raw().interactions).toHaveLength(before);
+    // The only new interaction is the reply it logged.
+    expect(deps.store.raw().interactions.slice(before).map((i) => i.type)).toEqual(['reply_logged']);
+  });
+
+  it('logs the reply once, however often the same thread is read, and logs a newer message again', async () => {
+    const { campaign, person } = seed({ connected: true });
+    deps.store.appendInteraction({ type: 'message_sent', personId: person.id, campaignId: campaign.id, text: 'Hi Dana' });
+    const first = await checkReplies(deps, { personId: person.id });
+    const again = await checkReplies(deps, { personId: person.id });
+    expect((first.threads[0] as { replyLogged: boolean }).replyLogged).toBe(true);
+    expect((again.threads[0] as { replyLogged: boolean }).replyLogged).toBe(false);
+    const logged = () => deps.store.listInteractions({ personId: person.id, type: 'reply_logged' });
+    expect(logged()).toHaveLength(1);
+    expect(logged()[0]).toMatchObject({ campaignId: campaign.id, outcome: 'ok' });
+    expect(deps.store.getTarget(campaign.id, person.id)?.status).toBe('replied');
+
+    (deps.browser as unknown as { readThread: () => Promise<unknown> }).readThread = async () => [
+      { direction: 'out', text: 'Hi Dana' }, { direction: 'in', text: 'Interested — tell me more' },
+      { direction: 'out', text: 'Sure' }, { direction: 'in', text: 'Thanks, Friday works' },
+    ];
+    await checkReplies(deps, { personId: person.id });
+    await checkReplies(deps, { personId: person.id });
+    expect(logged()).toHaveLength(2);
+  });
+
+  it('logs nothing when there is no inbound message after the last outbound one', async () => {
+    const { campaign, person } = seed({ connected: true });
+    deps.store.appendInteraction({ type: 'message_sent', personId: person.id, campaignId: campaign.id });
+    (deps.browser as unknown as { readThread: () => Promise<unknown> }).readThread = async () => [{ direction: 'out', text: 'Hi Dana' }];
+    const result = await checkReplies(deps, { personId: person.id });
+    expect((result.threads[0] as { replyLogged: boolean }).replyLogged).toBe(false);
+    expect(deps.store.listInteractions({ type: 'reply_logged' })).toHaveLength(0);
   });
 
   it('saves the whole thread for that one person so the dashboard can show it', async () => {

@@ -8,12 +8,16 @@ export type { ClearableRung } from '../shared/analytics-contract.js';
 export interface ClearStore {
   raw(): StateDoc;
   getTarget(campaignId: string, personId: string): { status: TargetStatus } | undefined;
+  /** Cancels a pending approval so it can no longer be sent. */
+  cancelApproval(id: string): unknown;
   updateTargetStatus(campaignId: string, personId: string, status: TargetStatus): unknown;
   appendInteraction(input: {
     type: Interaction['type'];
     personId?: string;
     campaignId?: string;
     text?: string;
+    until?: string;
+    at?: Date;
   }): unknown;
 }
 
@@ -22,6 +26,8 @@ export interface ClearResult {
   cleared: number;
   /** Rows that had no target to change (a reply logged outside a campaign). */
   skipped: number;
+  /** Approval ids canceled because their unsent draft was cleared. Absent when none were. */
+  canceledApprovals?: string[];
 }
 
 /**
@@ -30,7 +36,8 @@ export interface ClearResult {
  * `accepted_not_messaged` moves the target to `not_reached_out`; `replied_awaiting`
  * moves it to `messaged`. `drafted_unsent` gets a `draft_cleared` interaction
  * instead, because a draft is derived from prepared events and may have no
- * approval left to edit. `followups_due` gets a `followup_cleared` interaction,
+ * approval left to edit, and any still-pending approval for that person is canceled so the
+ * dismissed draft can never be sent. `followups_due` gets a `followup_cleared` interaction,
  * since a follow-up is purely derived and there is no status to move. No path
  * writes a `message_sent`, so the funnel and pacing stay honest about what
  * actually went out.
@@ -45,6 +52,7 @@ export function clearRung(store: ClearStore, rung: ClearableRung, now: Date, onl
     : all.filter((entry) => entry.personId === only.personId && (only.campaignId === undefined || entry.campaignId === only.campaignId));
   let cleared = 0;
   let skipped = 0;
+  const canceledApprovals: string[] = [];
 
   for (const entry of entries) {
     if (entry.personId === undefined) continue;
@@ -58,6 +66,14 @@ export function clearRung(store: ClearStore, rung: ClearableRung, now: Date, onl
     }
 
     if (rung === 'drafted_unsent') {
+      // Dismissing a draft must also kill its approval: the marker alone would leave a pending,
+      // still-sendable approval behind. Used (sent or in flight) and already-canceled ones are left alone.
+      for (const approval of store.raw().approvals) {
+        if (approval.payload.personId !== personId || approval.usedAt !== undefined || approval.canceledAt !== undefined) continue;
+        if (approval.settledAt !== undefined) continue;
+        store.cancelApproval(approval.id);
+        canceledApprovals.push(approval.id);
+      }
       store.appendInteraction({
         type: 'draft_cleared',
         personId,
@@ -90,5 +106,5 @@ export function clearRung(store: ClearStore, rung: ClearableRung, now: Date, onl
     cleared += 1;
   }
 
-  return { cleared, skipped };
+  return canceledApprovals.length > 0 ? { cleared, skipped, canceledApprovals } : { cleared, skipped };
 }

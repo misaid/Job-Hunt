@@ -1,3 +1,4 @@
+import { clientsCommand } from './clients.js';
 import { openCommand } from './dashboard-url.js';
 import { doctorCommand } from './doctor.js';
 import { bootstrapCommand, loginCommand } from './bootstrap.js';
@@ -16,6 +17,7 @@ export type CommandHandler = (args: string[], io: CliIo) => Promise<number>;
  */
 export const commands: Record<string, CommandHandler> = {
   doctor: doctorCommand,
+  clients: clientsCommand,
   service: serviceCommand,
   open: openCommand,
   bootstrap: bootstrapCommand,
@@ -32,7 +34,8 @@ const USAGE = [
   'Commands:',
   '  service              install, start, stop, restart, uninstall, status or logs for the background service',
   '  open                 open the dashboard in a browser',
-  '  doctor               check Node, pdflatex and the background service',
+  '  doctor               check Node, pdflatex, the background service, the MCP endpoint, session, Chromium and registration',
+  '  clients              list, rotate or revoke the per-client MCP tokens (claude, codex, muse)',
   '  bootstrap            install dependencies, build, and fetch the browser',
   '  login                sign in to LinkedIn in a visible browser',
   '  register             add jobhunt to Claude Code as an MCP server',

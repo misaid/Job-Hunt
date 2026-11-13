@@ -6,8 +6,9 @@ import { Media } from '@/components/Media';
 import { MediaCell } from '@/components/MediaCell';
 import { Toast, type ToastMessage } from '@/components/Toast';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { setCampaignArchived } from '@/lib/api';
+import { setCampaignArchived, setCampaignCompany } from '@/lib/api';
 import { formatCount } from '@/lib/format';
 import type { CampaignDetailPayload } from '../../shared/api-contract';
 
@@ -35,6 +36,61 @@ function useToggle(): [ReadonlySet<string>, (value: string) => void, () => void]
   };
   const clear = (): void => setActive(new Set());
   return [active, toggle, clear];
+}
+
+const sentence = (text: string): string => `${text.charAt(0).toUpperCase()}${text.slice(1).replace(/_/g, ' ')}`;
+
+/** View, set or clear the saved LinkedIn company id and page address. Saving writes only those two fields. */
+function CompanyIds({ campaignId, companyId, companyUrl, onChanged }: { campaignId: string; companyId: string | null; companyUrl: string | null; onChanged?: () => void }) {
+  const [id, setId] = useState(companyId ?? '');
+  const [url, setUrl] = useState(companyUrl ?? '');
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const save = async (next: { companyId: string | null; companyUrl: string | null }): Promise<void> => {
+    setError(null);
+    setSaved(false);
+    setBusy(true);
+    try {
+      await setCampaignCompany(campaignId, next);
+      setId(next.companyId ?? '');
+      setUrl(next.companyUrl ?? '');
+      setSaved(true);
+      onChanged?.();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const missing = companyId === null && companyUrl === null;
+  return (
+    <section id="company-ids" className="mt-2.5 rounded-lg border bg-muted/30 px-2.5 py-2 text-xs" aria-label="LinkedIn company">
+      <h3 className="font-medium text-muted-foreground">LinkedIn company</h3>
+      <p className="mt-0.5 text-muted-foreground">
+        {missing
+          ? 'Nothing saved yet. If a search says the company was not found, paste the company page address or the numeric id here.'
+          : 'Used when searching for people at this company. Clear both to let the next search look the company up again.'}
+      </p>
+      <form
+        className="mt-1.5 flex flex-wrap items-end gap-2"
+        onSubmit={(event) => { event.preventDefault(); void save({ companyId: id.trim() === '' ? null : id.trim(), companyUrl: url.trim() === '' ? null : url.trim() }); }}
+      >
+        <label className="flex flex-col gap-0.5">
+          Company id (digits)
+          <Input value={id} onChange={(event) => setId(event.target.value)} inputMode="numeric" className="h-7 w-36 text-xs" />
+        </label>
+        <label className="flex min-w-[14rem] flex-1 flex-col gap-0.5">
+          Company page address
+          <Input value={url} onChange={(event) => setUrl(event.target.value)} placeholder="https://www.linkedin.com/company/acme/" className="h-7 text-xs" />
+        </label>
+        <Button type="submit" size="sm" disabled={busy}>Save</Button>
+        <Button type="button" size="sm" variant="ghost" disabled={busy || (companyId === null && companyUrl === null)} onClick={() => { void save({ companyId: null, companyUrl: null }); }}>Clear both</Button>
+      </form>
+      {error === null ? null : <p role="alert" className="mt-1 text-destructive">{error}</p>}
+      {saved ? <p role="status" className="mt-1 text-muted-foreground">Saved.</p> : null}
+    </section>
+  );
 }
 
 /** One campaign and the people it targets, with their scores — targets filterable by status. */
@@ -90,7 +146,7 @@ export default function CampaignDetail({ payload, onBack, onOpenPerson, onOpenJo
   const groups: FilterGroup[] = [
     {
       key: 'status',
-      label: 'status',
+      label: 'Status',
       active: statusActive,
       onToggle: toggleStatus,
       options: [...statusCounts.entries()].map(([value, count]) => ({ value, label: value, count, tone: `status-${value}` })),
@@ -100,29 +156,29 @@ export default function CampaignDetail({ payload, onBack, onOpenPerson, onOpenJo
   return (
     <div className="detail-head space-y-3">
       <Button type="button" variant="link" size="sm" className="link h-auto p-0 text-xs" data-back onClick={onBack}>
-        ← all campaigns
+        ← All campaigns
       </Button>
 
-      <div className="rounded-xl border bg-card p-3.5 shadow-sm">
+      <div className="rounded-2xl bg-surface p-4">
         <div className="flex flex-wrap items-start gap-3">
           <Media kind="company" mediaKey={campaign.companyMediaKey} label={campaign.company} className="h-10 w-10 rounded-lg text-xs ring-1 ring-border" />
           <div className="min-w-0 flex-1">
             <h2 className="text-sm font-semibold">
-              {campaign.company} — {campaign.roleTitle}
+              {campaign.company} · {campaign.roleTitle}
             </h2>
             <div className="chips mt-1.5 flex flex-wrap items-center gap-1">
-              <Chip label={campaign.status} kind={`status-${campaign.status}`} />
-              {archived ? <Chip label="archived" kind="status-closed" /> : null}
+              <Chip label={sentence(campaign.status)} kind={`status-${campaign.status}`} />
+              {archived ? <Chip label="Archived" kind="status-closed" /> : null}
               <Chip label={`${formatCount(campaign.targets)} targets`} />
               <Chip label={`${formatCount(campaign.contacted)} contacted`} />
               <Chip label={`${formatCount(campaign.accepted)} accepted`} />
               <Chip label={`${formatCount(campaign.replied)} replied`} />
-              {campaign.topScore === null ? null : <Chip label={`top score ${formatCount(campaign.topScore)}`} />}
+              {campaign.topScore === null ? null : <Chip label={`Top score ${formatCount(campaign.topScore)}`} />}
             </div>
             {archiveError === null ? null : <p role="alert" className="mt-1.5 text-xs text-destructive">{archiveError}</p>}
           </div>
           <div className="flex shrink-0 flex-wrap items-center gap-3 text-xs">
-            <Button type="button" variant="outline" size="sm" data-archive-campaign={campaign.id} onClick={() => { void setArchived(!archived); }}>
+            <Button type="button" variant="ghost" size="sm" data-archive-campaign={campaign.id} onClick={() => { void setArchived(!archived); }}>
               {archived ? <ArchiveRestore className="h-3 w-3" aria-hidden="true" /> : <Archive className="h-3 w-3" aria-hidden="true" />}
               {archived ? 'Restore' : 'Archive'}
             </Button>
@@ -151,6 +207,7 @@ export default function CampaignDetail({ payload, onBack, onOpenPerson, onOpenJo
             )}
           </div>
         </div>
+        <CompanyIds campaignId={campaign.id} companyId={campaign.companyId} companyUrl={campaign.companyUrl} {...(onChanged === undefined ? {} : { onChanged })} />
         {campaign.jobDescription.trim() === '' ? null : (
           <details className="mt-2.5 rounded-lg border bg-muted/30 px-2.5 py-1.5 text-xs">
             <summary className="cursor-pointer select-none font-medium text-muted-foreground">Job description</summary>
@@ -159,7 +216,7 @@ export default function CampaignDetail({ payload, onBack, onOpenPerson, onOpenJo
         )}
       </div>
 
-      <section className="rounded-xl border bg-card p-3.5 shadow-sm">
+      <section className="rounded-2xl bg-surface p-4">
         <h3 className="mb-2 text-sm font-semibold">Jobs in this campaign</h3>
         {jobs.length === 0 ? (
           <p className="text-xs text-muted-foreground">No jobs recorded for this campaign yet.</p>
@@ -168,7 +225,7 @@ export default function CampaignDetail({ payload, onBack, onOpenPerson, onOpenJo
             {jobs.map((job) => (
               <li key={job.id} className="flex items-center gap-3 py-1.5 text-xs">
                 <span className="min-w-0 flex-1"><b>{job.title}</b> <span className="text-muted-foreground">{job.location}</span></span>
-                <Chip label={job.status} kind={`status-${job.status}`} />
+                <Chip label={sentence(job.status)} kind={`status-${job.status}`} />
                 {onOpenJob === undefined ? null : (
                   <Button type="button" variant="link" size="sm" className="h-auto p-0 text-xs" onClick={() => onOpenJob(job.id)}>Open job</Button>
                 )}
@@ -216,9 +273,9 @@ export default function CampaignDetail({ payload, onBack, onOpenPerson, onOpenJo
                   <TableHead className="hidden h-8 w-[6%] px-2 text-xs lg:table-cell">degree</TableHead>
                   <TableHead className="hidden h-8 w-[9%] px-2 text-xs lg:table-cell">relationship</TableHead>
                   {manyJobs ? <TableHead className="hidden h-8 w-[12%] px-2 text-xs md:table-cell">best for</TableHead> : null}
-                  <TableHead className="h-8 w-[10%] px-2 text-xs">status</TableHead>
-                  <TableHead className="h-8 w-[5%] px-2 text-right text-xs">score</TableHead>
-                  <TableHead className="h-8 w-[4%] px-1 text-xs" />
+                  <TableHead className="h-8 w-24 px-2 text-xs md:w-[10%]">status</TableHead>
+                  <TableHead className="h-8 w-12 px-2 text-right text-xs md:w-[5%]">score</TableHead>
+                  <TableHead className="h-8 w-16 px-1 text-xs md:w-[4%]" />
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -244,7 +301,7 @@ export default function CampaignDetail({ payload, onBack, onOpenPerson, onOpenJo
                     </TableCell>
                     <TableCell className="max-w-0 px-2 py-1.5">
                       <span className="block truncate" title={target.headline}>{target.headline}</span>
-                      <span className="block truncate text-[10px] text-muted-foreground md:hidden">
+                      <span className="block truncate text-[11px] text-muted-foreground md:hidden">
                         {[target.company, target.degree === null ? null : `${target.degree}${target.degree === 1 ? 'st' : target.degree === 2 ? 'nd' : 'rd'} degree`, target.relationship].filter(Boolean).join(' · ')}
                       </span>
                     </TableCell>
@@ -259,7 +316,7 @@ export default function CampaignDetail({ payload, onBack, onOpenPerson, onOpenJo
                       </TableCell>
                     ) : null}
                     <TableCell className="px-2 py-1.5">
-                      {target.status === null ? '—' : <Chip label={target.status} kind={`status-${target.status}`} />}
+                      {target.status === null ? '—' : <Chip label={sentence(target.status)} kind={`status-${target.status}`} />}
                     </TableCell>
                     <TableCell className="px-2 py-1.5 text-right font-medium tabular-nums">{formatCount(target.score ?? 0)}</TableCell>
                     <TableCell className="px-1 py-1.5">

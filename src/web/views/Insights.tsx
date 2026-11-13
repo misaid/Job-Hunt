@@ -6,7 +6,7 @@ import { HEAT_CLASS, heatLevel } from '@/lib/heat';
 
 function Panel({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="rounded-2xl bg-surface p-4">
+    <section className="min-w-0 rounded-2xl bg-surface p-4">
       <h3 className="mb-3 text-base font-extrabold text-ink">{title}</h3>
       {children}
     </section>
@@ -35,12 +35,12 @@ export default function Insights(props: PerformanceProps) {
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-        <Kpi id="sent" label="Sent" value={formatCount(totals.sent)} />
+        <Kpi id="sent" label="People contacted" value={formatCount(totals.sent)} sub="first invite or message" />
         <Kpi id="accepted" label="Accept rate" value={formatPercent(totals.acceptRate)} sub={`${formatCount(totals.accepted)} accepted`} />
         <Kpi id="replied" label="Reply rate" value={formatPercent(totals.replyRate)} sub={`${formatCount(totals.replied)} replied`} />
         <Kpi id="discovered" label="People found" value={formatCount(discovered)} />
         <Kpi id="applied" label="Applications" value={formatCount(applied)} />
-        <Kpi id="need-you" label="Need you" value={formatCount(needYou)} />
+        <Kpi id="need-you" label="Need you" value={formatCount(needYou)} sub="replies, drafts, follow-ups" />
       </div>
 
       <div className="grid gap-3 lg:grid-cols-2">
@@ -48,7 +48,7 @@ export default function Insights(props: PerformanceProps) {
           {payload.heatmap.max === 0 ? (
             <p className="empty text-sm text-ink-muted">No sends yet. Once you send, this shows when in the week they went out.</p>
           ) : (
-          <div className="grid grid-cols-[3rem_repeat(4,minmax(0,1fr))] gap-1 text-xs text-ink-muted">
+          <div className="grid grid-cols-[2.5rem_repeat(4,minmax(0,1fr))] gap-1 text-xs text-ink-muted">
             <span />
             {payload.heatmap.dayparts.map((part) => <span key={part} className="text-center">{part}</span>)}
             {payload.heatmap.rows.map((row) => (

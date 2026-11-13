@@ -5,7 +5,7 @@ import { Segmented } from '@/components/Segmented';
 import { Toast, type ToastMessage } from '@/components/Toast';
 import { postJson } from '@/lib/api';
 import {
-  applyStageChange, clearedJobs, createWriteTracker, fitTone, groupByStage, isCleared, nextStage, STAGES, stageLabel, type BoardStage,
+  applyStageChange, clearedJobs, createWriteTracker, fitTone, groupByStage, isCleared, nextStage, rejectedJobs, STAGES, stageLabel, type BoardStage,
 } from '@/lib/board';
 import { celebrate } from '@/lib/confetti';
 import type { JobPayload, JobsPayload } from '../../shared/api-contract';
@@ -13,16 +13,20 @@ import type { JobPayload, JobsPayload } from '../../shared/api-contract';
 export interface BoardProps {
   payload: JobsPayload;
   onOpenJob: (id: string) => void;
+  /** Opens Outreach on someone at the job's company and returns true, or returns false when there is nobody to open. Nothing is drafted or sent. */
+  onNudge?: (job: JobPayload) => boolean;
+  now?: Date;
 }
 
 const FIT_TEXT = { mint: 'text-mint-ink', sun: 'text-sun-ink', coral: 'text-coral-ink', mute: 'text-ink-muted' } as const;
 
 /** Applied jobs as a kanban or a list. Moves are optimistic; a refused write puts the card back and says why. */
-export default function Board({ payload, onOpenJob }: BoardProps) {
+export default function Board({ payload, onOpenJob, onNudge, now }: BoardProps) {
   const [jobs, setJobs] = useState<JobPayload[]>(payload.jobs);
   // A refresh (or a change made in the job drawer) delivers a new payload to this same, still-mounted board.
   useEffect(() => { setJobs(payload.jobs); }, [payload]);
   const [mode, setMode] = useState<'board' | 'list'>('board');
+  const [boardQuery, setBoardQuery] = useState('');
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const toastId = useRef(0);
   const say = useCallback((text: string, undo?: () => void): void => {
@@ -34,6 +38,28 @@ export default function Board({ payload, onOpenJob }: BoardProps) {
   jobsRef.current = jobs;
 
   const tracker = useRef(createWriteTracker()).current;
+
+  // Where focus goes once the write has re-rendered the board: the first selector that exists, else the next.
+  const pendingFocus = useRef<string[] | null>(null);
+  useEffect(() => {
+    const selectors = pendingFocus.current;
+    if (selectors === null) return;
+    pendingFocus.current = null;
+    for (const selector of selectors) {
+      const target = document.querySelector<HTMLElement>(selector);
+      if (target !== null) { target.focus(); return; }
+    }
+  }, [jobs]);
+  const focusCard = (id: string): string => `[data-job-details="${CSS.escape(id)}"]`;
+  /** The card that takes a leaving card's place: the next one in its column, else the one above, else the column heading. */
+  const focusAround = (id: string): void => {
+    const leaving = jobsRef.current.find((job) => job.id === id);
+    if (leaving === undefined) return;
+    const column = groupByStage(jobsRef.current)[leaving.status as BoardStage] ?? [];
+    const at = column.findIndex((job) => job.id === id);
+    const neighbour = column[at + 1] ?? column[at - 1];
+    pendingFocus.current = [...(neighbour === undefined ? [] : [focusCard(neighbour.id)]), `[data-stage-heading="${leaving.status}"]`, 'main'];
+  };
 
   /** Optimistic move with rollback. Writes for one card are sent in click order, and only the newest one may roll the card back. */
   const write = useCallback(async (id: string, status: string, route: 'status' | 'restore', onDone: (title: string) => void): Promise<void> => {
@@ -53,19 +79,29 @@ export default function Board({ payload, onOpenJob }: BoardProps) {
   const restore = useCallback(async (id: string): Promise<void> => {
     const before = jobsRef.current.find((job) => job.id === id);
     // An Undo that arrives after the job has moved on must not drag it back.
-    if (before === undefined || before.status !== 'skipped') return;
+    if (before === undefined || (before.status !== 'skipped' && before.status !== 'rejected')) return;
+    pendingFocus.current = [focusCard(id), 'main'];
     await write(id, before.previousStatus ?? 'applied', 'restore', (title) => say(`${title} restored`));
   }, [say, write]);
 
   const setStage = useCallback(async (id: string, status: string): Promise<void> => {
     const before = jobsRef.current.find((job) => job.id === id);
     if (before === undefined || before.status === status) return;
+    if (status === 'skipped') focusAround(id); else pendingFocus.current = [focusCard(id), 'main'];
     await write(id, status, 'status', (title) => {
       if (status === 'offer') celebrate();
       if (status === 'skipped') say(`${title} archived`, () => { void restore(id); });
       else say(`${title} moved to ${stageLabel(status)}`);
     });
   }, [say, restore, write]);
+
+  const reject = useCallback(async (id: string): Promise<void> => {
+    const before = jobsRef.current.find((job) => job.id === id);
+    if (before === undefined) return;
+    const from = before.status;
+    focusAround(id);
+    await write(id, 'rejected', 'status', (title) => say(`${title} marked rejected`, () => { void setStage(id, from); }));
+  }, [say, setStage, write]);
 
   const add = useCallback(async (title: string, company: string): Promise<boolean> => {
     try {
@@ -79,12 +115,22 @@ export default function Board({ payload, onOpenJob }: BoardProps) {
     }
   }, [say]);
 
+  const nudge = (job: JobPayload): void => {
+    if (onNudge === undefined || onNudge(job)) return;
+    say(job.contacted > 0
+      ? `Nobody at ${job.company} is waiting on you in Outreach right now.`
+      : `No contacts at ${job.company} yet. Ask your assistant to find people there.`);
+  };
+
   const advance = (id: string): void => {
     const job = jobs.find((candidate) => candidate.id === id);
     const next = job === undefined ? null : nextStage(job.status);
     if (next !== null) void setStage(id, next);
   };
 
+  const needle = boardQuery.trim().toLowerCase();
+  const visible = needle === '' ? jobs : jobs.filter((job) => `${job.title} ${job.company}`.toLowerCase().includes(needle));
+  const shown = visible.filter((job) => STAGES.some((stage) => stage.id === job.status && stage.id !== 'campaign_started')).length;
   const open = jobs.filter((job) => STAGES.some((stage) => stage.id === job.status && stage.id !== 'campaign_started')).length;
 
   return (
@@ -92,29 +138,43 @@ export default function Board({ payload, onOpenJob }: BoardProps) {
       <div className="flex flex-wrap items-center gap-3">
         <Segmented label="View" value={mode} onChange={setMode} options={[['board', 'Board'], ['list', 'List']]} />
         <span className="flex-1" />
+        {mode === 'board' ? (
+          <input
+            aria-label="Search jobs"
+            placeholder="Search title or company"
+            value={boardQuery}
+            onChange={(event) => setBoardQuery(event.target.value)}
+            className="order-last min-h-11 w-full rounded-xl bg-surface px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-violet-ink sm:order-none sm:min-h-0 sm:w-auto sm:max-w-64 sm:py-1.5"
+          />
+        ) : null}
         <AddApplication onAdd={add} />
-        <span className="text-xs text-ink-muted">{`${open} applications · drag a card by its grip to change its stage`}</span>
+        <span className="text-xs text-ink-muted">{mode === 'list' ? null : boardQuery.trim() === '' ? `${open} applications · drag a card by its grip to change its stage` : `${shown} of ${open} applications`}</span>
       </div>
       {mode === 'board'
-        ? <Columns jobs={jobs} onOpenJob={onOpenJob} onClear={(id) => { void setStage(id, 'skipped'); }} onAdvance={advance} onDrop={(id, stage) => { void setStage(id, stage); }} onRestore={(id) => { void restore(id); }} />
+        ? <Columns jobs={visible} onOpenJob={onOpenJob} onClear={(id) => { void setStage(id, 'skipped'); }} onAdvance={advance} onDrop={(id, stage) => { void setStage(id, stage); }} onRestore={(id) => { void restore(id); }} onReject={(id) => { void reject(id); }} {...(onNudge === undefined ? {} : { onNudge: nudge })} {...(now === undefined ? {} : { now })} />
         : <JobsList jobs={jobs} onOpenJob={onOpenJob} onStage={(id, status) => { void setStage(id, status); }} />}
       <Toast toast={toast} onDone={dismiss} />
     </div>
   );
 }
 
-function Columns({ jobs, onOpenJob, onClear, onAdvance, onDrop, onRestore }: {
+function Columns({ jobs, onOpenJob, onClear, onAdvance, onDrop, onRestore, onReject, onNudge, now }: {
   jobs: JobPayload[];
   onOpenJob: (id: string) => void;
   onClear: (id: string) => void;
   onAdvance: (id: string) => void;
   onDrop: (id: string, stage: BoardStage) => void;
   onRestore: (id: string) => void;
+  onReject: (id: string) => void;
+  onNudge?: (job: JobPayload) => void;
+  now?: Date;
 }) {
   const [over, setOver] = useState<BoardStage | null>(null);
   const [showCleared, setShowCleared] = useState(false);
   const groups = groupByStage(jobs);
   const cleared = clearedJobs(jobs);
+  const rejected = rejectedJobs(jobs);
+  const [showRejected, setShowRejected] = useState(false);
   return (
     <div className="space-y-4">
       <LayoutGroup>
@@ -127,10 +187,10 @@ function Columns({ jobs, onOpenJob, onClear, onAdvance, onDrop, onRestore }: {
                 data-stage={stage.id}
                 className={`min-h-40 rounded-2xl p-2.5 ${over === stage.id ? 'bg-violet-soft' : 'bg-surface-2'}`}
               >
-                <h3 className="mb-2 flex items-center gap-2 px-1 text-base font-extrabold text-ink">{stage.name}<span className="rounded-full bg-surface px-2 text-xs font-bold text-ink-muted">{column.length}</span></h3>
+                <h3 tabIndex={-1} data-stage-heading={stage.id} className="mb-2 flex items-center gap-2 px-1 text-base font-extrabold text-ink outline-none focus-visible:ring-2 focus-visible:ring-violet-ink">{stage.name}<span className="rounded-full bg-surface px-2 text-xs font-bold text-ink-muted">{column.length}</span></h3>
                 <AnimatePresence mode="popLayout">
                   {column.map((job) => (
-                    <JobCard key={job.id} job={job} onOpenJob={onOpenJob} onClear={onClear} onAdvance={onAdvance} onDrop={onDrop} onHover={setOver} />
+                    <JobCard key={job.id} job={job} onOpenJob={onOpenJob} onClear={onClear} onAdvance={onAdvance} onDrop={onDrop} onHover={setOver} onReject={onReject} {...(onNudge === undefined ? {} : { onNudge })} {...(now === undefined ? {} : { now })} />
                   ))}
                 </AnimatePresence>
                 {column.length === 0 ? (
@@ -143,6 +203,31 @@ function Columns({ jobs, onOpenJob, onClear, onAdvance, onDrop, onRestore }: {
           })}
         </div>
       </LayoutGroup>
+      <section aria-label="Rejected" className="rounded-2xl bg-surface p-3">
+        <button type="button" aria-expanded={showRejected} className="flex w-full items-center gap-2 text-left" onClick={() => setShowRejected(!showRejected)}>
+          <b className="text-sm text-ink">Rejected</b><span className="rounded-full bg-surface-2 px-2 text-xs font-bold text-ink-muted">{rejected.length}</span>
+          <span className="flex-1" />
+          <span className="text-xs text-ink-muted">{showRejected ? 'Hide' : 'Show'}</span>
+        </button>
+        <AnimatePresence>
+          {showRejected ? (
+            <motion.div key="rejected" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="overflow-hidden">
+              {rejected.length === 0 ? (
+                <p className="py-3 text-sm text-ink-muted">Nothing rejected. Jobs you mark rejected wait here until you restore them.</p>
+              ) : (
+                <ul className="divide-y divide-line">
+                  {rejected.map((job) => (
+                    <li key={job.id} className="flex items-center gap-3 py-2">
+                      <span className="min-w-0 flex-1 text-sm"><b>{job.title}</b> <small className="text-ink-muted">{job.company} · rejected {rejectionDate(job.stageAt)} · was {stageLabel(job.previousStatus ?? 'applied')}</small></span>
+                      <button type="button" aria-label={`Restore ${job.title} to ${stageLabel(job.previousStatus ?? 'applied')}`} className="inline-flex min-h-6 items-center rounded-lg bg-surface-2 px-2.5 py-1 text-xs font-bold" onClick={() => onRestore(job.id)}>Restore</button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </motion.div>
+          ) : null}
+        </AnimatePresence>
+      </section>
       <section className="rounded-2xl bg-surface p-3">
         <button type="button" aria-expanded={showCleared} className="flex w-full items-center gap-2 text-left" onClick={() => setShowCleared(!showCleared)}>
           <b className="text-sm text-ink">Archive</b><span className="rounded-full bg-surface-2 px-2 text-xs font-bold text-ink-muted">{cleared.length}</span>
@@ -172,6 +257,11 @@ function Columns({ jobs, onOpenJob, onClear, onAdvance, onDrop, onRestore }: {
   );
 }
 
+const rejectionDate = (at: string | null | undefined): string => {
+  const date = at === null || at === undefined ? null : new Date(at);
+  return date === null || Number.isNaN(date.getTime()) ? 'earlier' : date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+};
+
 type ListFilter = 'all' | BoardStage | 'skipped' | 'rejected';
 type ListSort = 'time' | 'alpha' | 'fit';
 
@@ -188,6 +278,7 @@ export function JobsList({ jobs, onOpenJob, onStage, initialFilter = 'all' }: { 
       if (sort === 'alpha') return a.title.localeCompare(b.title);
       return (Date.parse(b.appliedAt ?? b.postedAt ?? '') || 0) - (Date.parse(a.appliedAt ?? a.postedAt ?? '') || 0);
     });
+  const total = Math.max(rows.length, jobs.filter(inBoard).length);
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-3">
@@ -202,19 +293,20 @@ export function JobsList({ jobs, onOpenJob, onStage, initialFilter = 'all' }: { 
         <span className="flex-1" />
         <Segmented<ListSort> label="Sort" value={sort} onChange={setSort} options={[['time', 'Newest'], ['alpha', 'A–Z'], ['fit', 'Fit']]} />
       </div>
-      <div className="overflow-x-auto rounded-2xl bg-surface p-2">
-        <table className="w-full text-sm">
-          <thead>
+      <p className="text-xs text-ink-muted" aria-live="polite">{rows.length === total ? `${total} ${total === 1 ? 'application' : 'applications'}` : `${rows.length} of ${total} applications`}</p>
+      <div className="rounded-2xl bg-surface p-2 sm:overflow-x-auto">
+        <table className="block w-full text-sm sm:table">
+          <thead className="hidden sm:table-header-group">
             <tr className="text-left text-xs text-ink-muted"><th className="p-2">Job</th><th className="p-2">Where</th><th className="p-2">Fit</th><th className="p-2">Outreach</th><th className="p-2">Stage</th></tr>
           </thead>
-          <tbody className="divide-y divide-line">
+          <tbody className="block divide-y divide-line sm:table-row-group">
             {rows.map((job) => (
-              <tr key={job.id}>
-                <td className="p-2"><button type="button" className="font-bold text-ink hover:underline" onClick={() => onOpenJob(job.id)}>{job.title}</button> <small className="text-ink-muted">{job.company}</small></td>
-                <td className="p-2"><small>{job.location}</small></td>
-                <td className="p-2">{job.fit === null ? '—' : <span className={`font-bold ${FIT_TEXT[fitTone(job.fit)]}`}>{job.fit}</span>}</td>
-                <td className="p-2"><small>{job.contacted} contacted · {job.accepted} accepted · {job.replied} replied</small></td>
-                <td className="p-2">
+              <tr key={job.id} className="block py-2 sm:table-row sm:py-0">
+                <td className="block p-1 sm:table-cell sm:p-2"><button type="button" className="font-bold text-ink hover:underline" onClick={() => onOpenJob(job.id)}>{job.title}</button> <small className="text-ink-muted">{job.company}</small></td>
+                <td className="block p-1 sm:table-cell sm:p-2"><small>{job.location}</small></td>
+                <td className="block p-1 sm:table-cell sm:p-2">{job.fit === null ? "—" : <span className={`font-bold ${FIT_TEXT[fitTone(job.fit)]}`}>Fit {job.fit}%</span>}</td>
+                <td className="block p-1 sm:table-cell sm:p-2"><small>{job.contacted} contacted · {job.accepted} accepted · {job.replied} replied</small></td>
+                <td className="block p-1 sm:table-cell sm:p-2">
                   <select aria-label={`Stage for ${job.title}`} value={job.status} onChange={(event) => onStage(job.id, event.target.value)} className="rounded-lg bg-surface-2 px-2 py-1">
                     {STAGES.map((stage) => <option key={stage.id} value={stage.id}>{stage.name}</option>)}
                     <option value="skipped">Archived</option>
