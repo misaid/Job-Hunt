@@ -16,7 +16,7 @@ import type { Approval, ContextFact, Person, TargetStatus } from '../types.js';
 /**
  * Some failures prove nothing was sent: the session is verified (and the profile
  * pre-check parsed) before any click. Treating those as "unconfirmed" would wedge
- * the person and hide the real remedy (`npm run login`).
+ * the person and hide the real remedy (the login sequence).
  */
 function pacingOpts(campaignId: string | undefined): { campaignId?: string } {
   return campaignId ? { campaignId } : {};

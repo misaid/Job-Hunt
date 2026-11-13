@@ -70,7 +70,7 @@ export const bootstrapCommand = createBootstrapCommand();
 
 /**
  * `jobhunt login`: the headed LinkedIn sign-in. From a source checkout (src/login.ts present, no build) it
- * runs `tsx` like `npm run login`; otherwise the compiled dist/login.js. The terminal is inherited so the
+ * runs `tsx` (what `npm run login` does); otherwise the compiled dist/login.js. The terminal is inherited so the
  * script's prompts and the browser it opens behave as they do under `npm run login`.
  */
 export function createLoginCommand(deps: BootstrapCommandDeps = {}): (args: string[], io: CliIo) => Promise<number> {
