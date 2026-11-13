@@ -80,7 +80,7 @@ describe('People', () => {
 
   it('keeps every column the old table had', () => {
     const html = renderToStaticMarkup(<People payload={people} />);
-    for (const header of ['name', 'headline', 'company', 'degree', 'relationship', 'status', 'score']) {
+    for (const header of ['Name', 'headline', 'company', 'degree', 'relationship', 'status', 'score']) {
       expect(html).toContain(`>${header}<`);
     }
     expect(html).toContain('https://www.linkedin.com/in/dana-reed');
@@ -119,7 +119,7 @@ describe('CampaignDetail', () => {
     expect(html).toContain('Dana Reed');
     expect(html).toContain('data-media-key="dana-reed"');
     expect(html).toContain('requested');
-    expect(html).toContain('Acme, Inc. — Data Engineer');
+    expect(html).toContain('Acme, Inc. · Data Engineer');
   });
 
   it('offers a way back to the campaign list', () => {

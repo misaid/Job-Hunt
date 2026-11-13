@@ -37,6 +37,8 @@ function useToggle(): [ReadonlySet<string>, (value: string) => void, () => void]
   return [active, toggle, clear];
 }
 
+const sentence = (text: string): string => `${text.charAt(0).toUpperCase()}${text.slice(1).replace(/_/g, ' ')}`;
+
 /** One campaign and the people it targets, with their scores — targets filterable by status. */
 export default function CampaignDetail({ payload, onBack, onOpenPerson, onOpenJob, onChanged }: CampaignDetailProps) {
   const { campaign, targets, jobs } = payload;
@@ -108,11 +110,11 @@ export default function CampaignDetail({ payload, onBack, onOpenPerson, onOpenJo
           <Media kind="company" mediaKey={campaign.companyMediaKey} label={campaign.company} className="h-10 w-10 rounded-lg text-xs ring-1 ring-border" />
           <div className="min-w-0 flex-1">
             <h2 className="text-sm font-semibold">
-              {campaign.company} — {campaign.roleTitle}
+              {campaign.company} · {campaign.roleTitle}
             </h2>
             <div className="chips mt-1.5 flex flex-wrap items-center gap-1">
-              <Chip label={campaign.status} kind={`status-${campaign.status}`} />
-              {archived ? <Chip label="archived" kind="status-closed" /> : null}
+              <Chip label={sentence(campaign.status)} kind={`status-${campaign.status}`} />
+              {archived ? <Chip label="Archived" kind="status-closed" /> : null}
               <Chip label={`${formatCount(campaign.targets)} targets`} />
               <Chip label={`${formatCount(campaign.contacted)} contacted`} />
               <Chip label={`${formatCount(campaign.accepted)} accepted`} />
@@ -122,7 +124,7 @@ export default function CampaignDetail({ payload, onBack, onOpenPerson, onOpenJo
             {archiveError === null ? null : <p role="alert" className="mt-1.5 text-xs text-destructive">{archiveError}</p>}
           </div>
           <div className="flex shrink-0 flex-wrap items-center gap-3 text-xs">
-            <Button type="button" variant="outline" size="sm" data-archive-campaign={campaign.id} onClick={() => { void setArchived(!archived); }}>
+            <Button type="button" variant="ghost" size="sm" data-archive-campaign={campaign.id} onClick={() => { void setArchived(!archived); }}>
               {archived ? <ArchiveRestore className="h-3 w-3" aria-hidden="true" /> : <Archive className="h-3 w-3" aria-hidden="true" />}
               {archived ? 'Restore' : 'Archive'}
             </Button>
@@ -168,7 +170,7 @@ export default function CampaignDetail({ payload, onBack, onOpenPerson, onOpenJo
             {jobs.map((job) => (
               <li key={job.id} className="flex items-center gap-3 py-1.5 text-xs">
                 <span className="min-w-0 flex-1"><b>{job.title}</b> <span className="text-muted-foreground">{job.location}</span></span>
-                <Chip label={job.status} kind={`status-${job.status}`} />
+                <Chip label={sentence(job.status)} kind={`status-${job.status}`} />
                 {onOpenJob === undefined ? null : (
                   <Button type="button" variant="link" size="sm" className="h-auto p-0 text-xs" onClick={() => onOpenJob(job.id)}>Open job</Button>
                 )}
@@ -259,7 +261,7 @@ export default function CampaignDetail({ payload, onBack, onOpenPerson, onOpenJo
                       </TableCell>
                     ) : null}
                     <TableCell className="px-2 py-1.5">
-                      {target.status === null ? '—' : <Chip label={target.status} kind={`status-${target.status}`} />}
+                      {target.status === null ? '—' : <Chip label={sentence(target.status)} kind={`status-${target.status}`} />}
                     </TableCell>
                     <TableCell className="px-2 py-1.5 text-right font-medium tabular-nums">{formatCount(target.score ?? 0)}</TableCell>
                     <TableCell className="px-1 py-1.5">
