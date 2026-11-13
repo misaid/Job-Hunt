@@ -1,4 +1,4 @@
-import { todayRungs } from './analytics.js';
+import { todayRungs, unsentPreparedDraft } from './analytics.js';
 import type { StateDoc } from '../store/state.js';
 import type { Interaction, TargetStatus } from '../types.js';
 import type { ClearableRung } from '../shared/analytics-contract.js';
@@ -45,6 +45,24 @@ export interface ClearResult {
  * Pass `only` to clear a single row (one person, and one campaign when the
  * row has one) instead of every row currently on the rung.
  */
+/**
+ * Dismissing a draft must also kill its approval: the marker alone would leave a pending,
+ * still-sendable approval behind. Used (sent or in flight) and already-canceled ones are left alone.
+ */
+function dismissDraft(store: ClearStore, personId: string, campaignId: string | undefined, canceledApprovals: string[]): void {
+  for (const approval of store.raw().approvals) {
+    if (approval.payload.personId !== personId || approval.usedAt !== undefined || approval.canceledAt !== undefined) continue;
+    if (approval.settledAt !== undefined) continue;
+    store.cancelApproval(approval.id);
+    canceledApprovals.push(approval.id);
+  }
+  store.appendInteraction({
+    type: 'draft_cleared',
+    personId,
+    ...(campaignId === undefined ? {} : { campaignId }),
+  });
+}
+
 export function clearRung(store: ClearStore, rung: ClearableRung, now: Date, only?: { personId: string; campaignId?: string }): ClearResult {
   const all = todayRungs(store.raw(), now).groups.find((group) => group.rung === rung)?.entries ?? [];
   const entries = only === undefined
@@ -66,24 +84,17 @@ export function clearRung(store: ClearStore, rung: ClearableRung, now: Date, onl
     }
 
     if (rung === 'drafted_unsent') {
-      // Dismissing a draft must also kill its approval: the marker alone would leave a pending,
-      // still-sendable approval behind. Used (sent or in flight) and already-canceled ones are left alone.
-      for (const approval of store.raw().approvals) {
-        if (approval.payload.personId !== personId || approval.usedAt !== undefined || approval.canceledAt !== undefined) continue;
-        if (approval.settledAt !== undefined) continue;
-        store.cancelApproval(approval.id);
-        canceledApprovals.push(approval.id);
-      }
-      store.appendInteraction({
-        type: 'draft_cleared',
-        personId,
-        ...(entry.campaignId === undefined ? {} : { campaignId: entry.campaignId }),
-      });
+      dismissDraft(store, personId, entry.campaignId, canceledApprovals);
       cleared += 1;
       continue;
     }
 
     if (rung === 'accepted_not_messaged') {
+      // Deciding not to message them also retires any draft already saved for them; otherwise they
+      // come straight back on the "Drafts ready" rung.
+      if (unsentPreparedDraft(store.raw().interactions.filter((interaction) => interaction.personId === personId)) !== undefined) {
+        dismissDraft(store, personId, entry.campaignId, canceledApprovals);
+      }
       if (entry.campaignId === undefined) { skipped += 1; continue; }
       if (store.getTarget(entry.campaignId, personId) === undefined) { skipped += 1; continue; }
       store.updateTargetStatus(entry.campaignId, personId, 'not_reached_out');
