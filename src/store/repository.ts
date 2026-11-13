@@ -115,8 +115,9 @@ export interface UpdateCampaignPatch {
   roleTitle?: string;
   jobDescription?: string;
   jobUrl?: string;
-  companyUrl?: string;
-  companyId?: string;
+  /** `null` or a blank string clears the saved value so the next search resolves it again. */
+  companyUrl?: string | null;
+  companyId?: string | null;
   status?: CampaignStatus;
   appliedAt?: string;
 }
@@ -478,8 +479,16 @@ export class Store {
       if (patch.roleTitle !== undefined) campaign.roleTitle = patch.roleTitle;
       if (patch.jobDescription !== undefined) campaign.jobDescription = patch.jobDescription;
       if (patch.jobUrl !== undefined) campaign.jobUrl = patch.jobUrl;
-      if (patch.companyUrl !== undefined && patch.companyUrl.trim()) campaign.companyUrl = patch.companyUrl.trim();
-      if (patch.companyId !== undefined && patch.companyId.trim()) campaign.companyId = patch.companyId.trim();
+      if (patch.companyUrl !== undefined) {
+        const url = patch.companyUrl?.trim() ?? '';
+        if (url === '') delete campaign.companyUrl;
+        else campaign.companyUrl = url;
+      }
+      if (patch.companyId !== undefined) {
+        const id = patch.companyId?.trim() ?? '';
+        if (id === '') delete campaign.companyId;
+        else campaign.companyId = id;
+      }
       if (patch.status !== undefined) campaign.status = patch.status;
       const appliedAt = this.normalizeAppliedAt(patch.appliedAt);
       if (appliedAt !== undefined) campaign.appliedAt = appliedAt;

@@ -104,6 +104,19 @@ export function actionErrorResponse(err: unknown): { status: number; body: { err
 }
 
 const TextBody = z.object({ text: z.string() });
+/** A LinkedIn company page address, https only, on linkedin.com or www.linkedin.com. */
+function isLinkedInCompanyUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && (url.hostname === 'www.linkedin.com' || url.hostname === 'linkedin.com') && /^\/company\/[^/]+/.test(url.pathname);
+  } catch {
+    return false;
+  }
+}
+const CompanyBody = z.object({
+  companyId: z.union([z.string().regex(/^\d+$/), z.literal(''), z.null()]).optional(),
+  companyUrl: z.union([z.string().max(300).refine(isLinkedInCompanyUrl), z.literal(''), z.null()]).optional(),
+}).strict();
 const SendBody = z.object({ personId: z.string().min(1), textHash: z.string().min(1) });
 const ID = '([A-Za-z0-9_-]+)';
 const ACTION_ROUTE = new RegExp(`^/api/(?:person/${ID}/(read-and-draft|draft-check|review)|approval/${ID}/(send))$`);
@@ -427,6 +440,22 @@ export async function startDashboardServer(opts: {
         if (!store.raw().campaigns.some((campaign) => campaign.id === campaignId)) { json(res, 404, { error: 'no such campaign' }); return; }
         if (campaignWrite[2] === 'archive') store.archiveCampaign(campaignId);
         else store.unarchiveCampaign(campaignId);
+        json(res, 200, campaignPayload(store.raw(), campaignId)?.campaign);
+        return;
+      }
+
+      const companyWrite = /^\/api\/campaign\/([A-Za-z0-9_-]+)\/company$/.exec(url.pathname);
+      if (companyWrite) {
+        if (req.method !== 'POST') { json(res, 405, { error: 'use POST to set the company id or URL' }); return; }
+        const campaignId = companyWrite[1] as string;
+        if (!store.raw().campaigns.some((campaign) => campaign.id === campaignId)) { json(res, 404, { error: 'no such campaign' }); return; }
+        const body = await readJsonBody(req);
+        const parsed = CompanyBody.safeParse(body);
+        if (!parsed.success || (parsed.data.companyId === undefined && parsed.data.companyUrl === undefined)) {
+          json(res, 400, { error: 'send companyId (digits) and/or companyUrl (a https://www.linkedin.com/company/... address); null or an empty string clears one' });
+          return;
+        }
+        store.updateCampaign(campaignId, parsed.data);
         json(res, 200, campaignPayload(store.raw(), campaignId)?.campaign);
         return;
       }

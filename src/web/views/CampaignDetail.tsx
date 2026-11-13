@@ -6,8 +6,9 @@ import { Media } from '@/components/Media';
 import { MediaCell } from '@/components/MediaCell';
 import { Toast, type ToastMessage } from '@/components/Toast';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { setCampaignArchived } from '@/lib/api';
+import { setCampaignArchived, setCampaignCompany } from '@/lib/api';
 import { formatCount } from '@/lib/format';
 import type { CampaignDetailPayload } from '../../shared/api-contract';
 
@@ -38,6 +39,59 @@ function useToggle(): [ReadonlySet<string>, (value: string) => void, () => void]
 }
 
 const sentence = (text: string): string => `${text.charAt(0).toUpperCase()}${text.slice(1).replace(/_/g, ' ')}`;
+
+/** View, set or clear the saved LinkedIn company id and page address. Saving writes only those two fields. */
+function CompanyIds({ campaignId, companyId, companyUrl, onChanged }: { campaignId: string; companyId: string | null; companyUrl: string | null; onChanged?: () => void }) {
+  const [id, setId] = useState(companyId ?? '');
+  const [url, setUrl] = useState(companyUrl ?? '');
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const save = async (next: { companyId: string | null; companyUrl: string | null }): Promise<void> => {
+    setError(null);
+    setSaved(false);
+    setBusy(true);
+    try {
+      await setCampaignCompany(campaignId, next);
+      setId(next.companyId ?? '');
+      setUrl(next.companyUrl ?? '');
+      setSaved(true);
+      onChanged?.();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const missing = companyId === null && companyUrl === null;
+  return (
+    <section id="company-ids" className="mt-2.5 rounded-lg border bg-muted/30 px-2.5 py-2 text-xs" aria-label="LinkedIn company">
+      <h3 className="font-medium text-muted-foreground">LinkedIn company</h3>
+      <p className="mt-0.5 text-muted-foreground">
+        {missing
+          ? 'Nothing saved yet. If a search says the company was not found, paste the company page address or the numeric id here.'
+          : 'Used when searching for people at this company. Clear both to let the next search look the company up again.'}
+      </p>
+      <form
+        className="mt-1.5 flex flex-wrap items-end gap-2"
+        onSubmit={(event) => { event.preventDefault(); void save({ companyId: id.trim() === '' ? null : id.trim(), companyUrl: url.trim() === '' ? null : url.trim() }); }}
+      >
+        <label className="flex flex-col gap-0.5">
+          Company id (digits)
+          <Input value={id} onChange={(event) => setId(event.target.value)} inputMode="numeric" className="h-7 w-36 text-xs" />
+        </label>
+        <label className="flex min-w-[14rem] flex-1 flex-col gap-0.5">
+          Company page address
+          <Input value={url} onChange={(event) => setUrl(event.target.value)} placeholder="https://www.linkedin.com/company/acme/" className="h-7 text-xs" />
+        </label>
+        <Button type="submit" size="sm" disabled={busy}>Save</Button>
+        <Button type="button" size="sm" variant="ghost" disabled={busy || (companyId === null && companyUrl === null)} onClick={() => { void save({ companyId: null, companyUrl: null }); }}>Clear both</Button>
+      </form>
+      {error === null ? null : <p role="alert" className="mt-1 text-destructive">{error}</p>}
+      {saved ? <p role="status" className="mt-1 text-muted-foreground">Saved.</p> : null}
+    </section>
+  );
+}
 
 /** One campaign and the people it targets, with their scores — targets filterable by status. */
 export default function CampaignDetail({ payload, onBack, onOpenPerson, onOpenJob, onChanged }: CampaignDetailProps) {
@@ -153,6 +207,7 @@ export default function CampaignDetail({ payload, onBack, onOpenPerson, onOpenJo
             )}
           </div>
         </div>
+        <CompanyIds campaignId={campaign.id} companyId={campaign.companyId} companyUrl={campaign.companyUrl} {...(onChanged === undefined ? {} : { onChanged })} />
         {campaign.jobDescription.trim() === '' ? null : (
           <details className="mt-2.5 rounded-lg border bg-muted/30 px-2.5 py-1.5 text-xs">
             <summary className="cursor-pointer select-none font-medium text-muted-foreground">Job description</summary>

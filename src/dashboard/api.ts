@@ -289,6 +289,7 @@ export function campaignPayload(state: StateDoc, campaignId: string): CampaignDe
       jobDescription: campaign.jobDescription,
       jobUrl: campaign.jobUrl ?? null,
       companyUrl: campaign.companyUrl ?? null,
+      companyId: campaign.companyId ?? null,
     },
     jobs,
     targets,

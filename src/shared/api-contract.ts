@@ -142,6 +142,8 @@ export interface CampaignDetailPayload {
     jobDescription: string;
     jobUrl: string | null;
     companyUrl: string | null;
+    /** The saved LinkedIn company id, or null when the next search should resolve it. */
+    companyId: string | null;
   };
   /** Jobs at this campaign's company, linked by campaign id or by company name. */
   jobs: JobPayload[];

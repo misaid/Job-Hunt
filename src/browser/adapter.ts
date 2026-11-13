@@ -259,7 +259,7 @@ export class PlaywrightBrowser implements Browser {
     throw new AppError(
       'COMPANY_NOT_FOUND',
       `Could not resolve a LinkedIn company id for "${input.company}"`,
-      'Pass the company page URL as companyUrl (https://www.linkedin.com/company/acme/), or set the numeric id directly with companyId on create_campaign or update_campaign (it is the number in the People page address after currentCompany=).',
+      'Pass the company page URL as companyUrl (https://www.linkedin.com/company/acme/), or set the numeric id directly with companyId on create_campaign or update_campaign (it is the number in the People page address after currentCompany=). In the dashboard, open the campaign and use "LinkedIn company" to set, change or clear them.',
     );
   }
 

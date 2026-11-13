@@ -334,6 +334,31 @@ describe('startDashboardServer', () => {
       expect((await post(server, '/api/job/job_missing/interview', { at: null })).status).toBe(404);
     });
 
+    it('sets and clears the company id and URL with validation, token and same-origin', async () => {
+      const { seed } = seedJob();
+      const campaign = seed.createCampaign({ company: 'Acme', roleTitle: 'SWE', jobDescription: 'x' });
+      const server = await start();
+      const path = `/api/campaign/${campaign.id}/company`;
+      const set = await post(server, path, { companyId: '12345', companyUrl: 'https://www.linkedin.com/company/acme/' });
+      expect(await set.json()).toMatchObject({ id: campaign.id, companyId: '12345', companyUrl: 'https://www.linkedin.com/company/acme/' });
+      expect(seed.getCampaign(campaign.id).companyId).toBe('12345');
+      expect((await post(server, path, { companyId: 'abc' })).status).toBe(400);
+      expect((await post(server, path, { companyUrl: 'https://evil.example/company/acme' })).status).toBe(400);
+      expect((await post(server, path, { companyUrl: 'http://www.linkedin.com/company/acme' })).status).toBe(400);
+      expect((await post(server, path, {})).status).toBe(400);
+      expect((await post(server, path, { other: 1 })).status).toBe(400);
+      expect(seed.getCampaign(campaign.id).companyId).toBe('12345');
+      const cleared = await post(server, path, { companyId: null, companyUrl: '' });
+      expect(await cleared.json()).toMatchObject({ companyId: null, companyUrl: null });
+      expect(seed.getCampaign(campaign.id).companyId).toBeUndefined();
+      expect((await post(server, '/api/campaign/cmp_missing/company', { companyId: null })).status).toBe(404);
+      const anonymous = await fetch(new URL(path, server.url), { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"companyId":"1"}' });
+      expect(anonymous.status).toBe(401);
+      const crossOrigin = await fetch(new URL(path, server.url), { method: 'POST', headers: { 'content-type': 'application/json', 'x-dashboard-token': TOKEN, origin: 'http://evil.example' }, body: '{"companyId":"1"}' });
+      expect(crossOrigin.status).toBe(403);
+      expect((await fetch(new URL(`${path}?t=${TOKEN}`, server.url))).status).toBe(405);
+    });
+
     it('archives and restores a campaign, 404ing for an unknown one', async () => {
       const { seed } = seedJob();
       const campaign = seed.createCampaign({ company: 'Acme', roleTitle: 'SWE', jobDescription: 'x' });

@@ -120,6 +120,11 @@ export function setCampaignArchived(campaignId: string, archived: boolean): Prom
   return postJson(`/api/campaign/${encodeURIComponent(campaignId)}/${archived ? 'archive' : 'unarchive'}`, {});
 }
 
+/** Set, change or clear (null) the saved LinkedIn company id and/or company URL for a campaign. */
+export function setCampaignCompany(campaignId: string, patch: { companyId?: string | null; companyUrl?: string | null }): Promise<unknown> {
+  return postJson(`/api/campaign/${encodeURIComponent(campaignId)}/company`, patch);
+}
+
 const LIVENESS_POLL_MS = 5_000;
 /** Consecutive failed polls before the dashboard calls itself disconnected (one blip is not an outage). */
 export const DISCONNECT_AFTER_FAILURES = 2;
