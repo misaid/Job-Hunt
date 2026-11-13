@@ -122,13 +122,19 @@ describe('startDashboardServer', () => {
     const wrongMethod = await fetch(new URL(`/api/today/clear?t=${TOKEN}`, server.url));
     expect(wrongMethod.status).toBe(405);
 
+    const bulk = await fetch(new URL(`/api/today/clear`, server.url), {
+      method: 'POST', headers: { ...auth(server), 'content-type': 'application/json' }, body: JSON.stringify({ rung: 'accepted_not_messaged' }),
+    });
+    expect(bulk.status).toBe(400);
+    expect(seed.getTarget(created.id, person.id)?.status).toBe('connected');
+
     const unknownRung = await fetch(new URL(`/api/today/clear`, server.url), {
       method: 'POST', headers: { ...auth(server), 'content-type': 'application/json' }, body: JSON.stringify({ rung: 'new_jobs' }),
     });
     expect(unknownRung.status).toBe(400);
 
     const cleared = await fetch(new URL(`/api/today/clear`, server.url), {
-      method: 'POST', headers: { ...auth(server), 'content-type': 'application/json' }, body: JSON.stringify({ rung: 'accepted_not_messaged' }),
+      method: 'POST', headers: { ...auth(server), 'content-type': 'application/json' }, body: JSON.stringify({ rung: 'accepted_not_messaged', personId: person.id }),
     });
     expect(cleared.status).toBe(200);
     expect(await cleared.json()).toEqual({ cleared: 1, skipped: 0 });
@@ -253,13 +259,15 @@ describe('startDashboardServer', () => {
       profileUrl: 'https://www.linkedin.com/in/dana', degree: 2,
     });
     seed.appendInteraction({ type: 'message_prepared', personId: person.id, campaignId: created.id });
+    const approval = seed.createApproval({ kind: 'message', payload: { personId: person.id, profileSlug: 'dana', campaignId: created.id, text: 'Hi Dana' }, preview: 'Hi Dana' });
 
     const server = await start();
     const cleared = await fetch(new URL(`/api/today/clear`, server.url), {
-      method: 'POST', headers: { ...auth(server), 'content-type': 'application/json' }, body: JSON.stringify({ rung: 'drafted_unsent' }),
+      method: 'POST', headers: { ...auth(server), 'content-type': 'application/json' }, body: JSON.stringify({ rung: 'drafted_unsent', personId: person.id }),
     });
     expect(cleared.status).toBe(200);
-    expect(await cleared.json()).toEqual({ cleared: 1, skipped: 0 });
+    expect(await cleared.json()).toEqual({ cleared: 1, skipped: 0, canceledApprovals: [approval.id] });
+    expect(seed.getApproval(approval.id).canceledAt).toBeDefined();
 
     const summary = await fetch(new URL(`/api/summary?t=${TOKEN}`, server.url).toString());
     const body = await summary.json() as { rungs: { groups: Array<{ rung: string; entries: unknown[] }> } };
