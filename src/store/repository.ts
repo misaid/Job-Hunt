@@ -196,6 +196,9 @@ export function pruneApprovals(doc: StateDoc, now: Date): void {
   });
 }
 
+/** Cap on a job's stage history (see setJobStatus). */
+const MAX_JOB_HISTORY = 200;
+
 export class Store {
   private readonly stateFile: StateStore;
   private readonly clock: () => Date;
@@ -850,10 +853,19 @@ export class Store {
     job.status = 'campaign_started';
   }
 
+  /** Append a stage; bounded so an export/import round-trip stays valid (keeps the first entry and the newest). */
+  private pushJobHistory(job: Job, status: JobStatus): void {
+    const history = (job.history ??= []);
+    history.push({ status, at: this.clock().toISOString() });
+    if (history.length > MAX_JOB_HISTORY) history.splice(1, history.length - MAX_JOB_HISTORY);
+  }
+
   setJobStatus(id: string, status: JobStatus, note?: string): Job {
     return this.update(() => {
       const job = this.getJob(id);
-      if (job.status !== status) (job.history ??= []).push({ status, at: this.clock().toISOString() });
+      if (job.status !== status) {
+        this.pushJobHistory(job, status);
+      }
       if (status === 'skipped' || status === 'rejected') {
         // Clearing or rejecting remembers where the job was so Restore can put it back; doing either twice keeps the first stage.
         if (job.status !== 'skipped' && job.status !== 'rejected') job.previousStatus = job.status;
@@ -898,8 +910,10 @@ export class Store {
       const job = this.getJob(id);
       // A stale Undo or a double click must not demote a job that has since moved on.
       if (job.status !== 'skipped' && job.status !== 'rejected') throw new AppError('INVALID_INPUT', `Job ${id} is not cleared`, 'Only a cleared or rejected job can be restored.');
-      const restored = job.previousStatus ?? 'applied';
-      (job.history ??= []).push({ status: restored, at: this.clock().toISOString() });
+      // Jobs rejected before previousStatus existed: fall back to the last stage before the clear or rejection.
+      const lastLive = [...(job.history ?? [])].reverse().find((h) => h.status !== 'skipped' && h.status !== 'rejected')?.status;
+      const restored = job.previousStatus ?? lastLive ?? 'applied';
+      this.pushJobHistory(job, restored);
       job.status = restored;
       delete job.previousStatus;
       return job;

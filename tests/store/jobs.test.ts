@@ -255,6 +255,27 @@ describe('clearing and restoring jobs', () => {
     expect(store.restoreJob(job.id).status).toBe('applied');
   });
 
+  it('restores a job rejected before previousStatus existed to its last live stage from history', () => {
+    const id = appliedAt('onsite');
+    store.setJobStatus(id, 'rejected');
+    store.update((doc) => { delete doc.jobs.find((j) => j.id === id)!.previousStatus; });
+    expect(store.restoreJob(id).status).toBe('onsite');
+  });
+
+  it('caps a job history at 200 entries and keeps the first', () => {
+    const { job } = store.upsertJob(raw('5002'));
+    const first = store.getJob(job.id).history?.[0];
+    for (let i = 0; i < 150; i += 1) {
+      store.setJobStatus(job.id, 'skipped');
+      store.restoreJob(job.id);
+      store.setJobStatus(job.id, 'rejected');
+      store.restoreJob(job.id);
+    }
+    const h = store.getJob(job.id).history ?? [];
+    expect(h.length).toBeLessThanOrEqual(200);
+    if (first) expect(h[0]).toEqual(first);
+  });
+
   it('keeps the original previous stage when an already cleared job is cleared again', () => {
     const id = appliedAt('onsite');
     store.setJobStatus(id, 'skipped');
