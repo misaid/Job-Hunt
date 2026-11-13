@@ -297,8 +297,9 @@ export function assertImportShape(raw: unknown): void {
 
 function importedSettings(raw: unknown): Settings {
   if (raw === undefined || raw === null) return { ...DEFAULT_SETTINGS };
-  // Same validator as update_settings; it reads only known keys, so extras never land.
-  return applySettingsPatch({ ...DEFAULT_SETTINGS }, raw as Partial<Settings>);
+  // Same validator as update_settings; it reads only known keys, so extras never land. The write-time ceilings
+  // are skipped: a backup made before they existed must still restore.
+  return applySettingsPatch({ ...DEFAULT_SETTINGS }, raw as Partial<Settings>, { enforceCeilings: false });
 }
 
 /**

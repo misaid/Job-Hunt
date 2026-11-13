@@ -3,7 +3,9 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { Deps } from '../deps.js';
 import { registerTool } from '../mcp/register.js';
 import { AppError } from '../errors.js';
-import { groupRates } from '../domain/analytics.js';
+import { SETTING_CEILINGS } from '../domain/settings.js';
+import { groupRates, pacingStatus } from '../domain/analytics.js';
+import { isQuietHours } from '../domain/pacing.js';
 import { recordHumanized } from '../humanize/ledger.js';
 
 export async function saveVariant(deps: Deps, input: { id?: string; name: string; stage: 'connection_note' | 'first_message' | 'follow_up'; template: string }) {
@@ -49,8 +51,31 @@ export async function getOutreachStats(deps: Deps, input: { campaignId?: string;
   return groupRates(filtered, input.groupBy);
 }
 
+/**
+ * The saved settings plus what is left under each send cap right now (the same figures the dashboard
+ * shows), so an agent can plan a batch without hitting RATE_LIMITED. Spread flat for compatibility.
+ */
 export async function getSettings(deps: Deps, _input: Record<string, never>) {
-  return deps.store.getSettings();
+  const now = deps.now();
+  const { rows, decisions } = pacingStatus(deps.store.raw(), now);
+  const remaining = (cap: number, used: number): number => Math.max(0, cap - used);
+  const [invites, messages] = [rows.find((r) => r.kind === 'invite'), rows.find((r) => r.kind === 'message')];
+  const quiet = isQuietHours(deps.store.getSettings(), now);
+  return {
+    ...deps.store.getSettings(),
+    pacing: {
+      invites: invites ? {
+        usedToday: invites.today, capToday: invites.dailyCap, remainingToday: remaining(invites.dailyCap, invites.today),
+        usedWeek: invites.week, capWeek: invites.weeklyCap, remainingWeek: invites.weeklyCap === null ? null : remaining(invites.weeklyCap, invites.week),
+        canSendNow: decisions.invite.allowed, ...(decisions.invite.nextSlotAt ? { nextSlotAt: decisions.invite.nextSlotAt } : {}),
+      } : null,
+      messages: messages ? {
+        usedToday: messages.today, capToday: messages.dailyCap, remainingToday: remaining(messages.dailyCap, messages.today),
+        canSendNow: decisions.message.allowed, ...(decisions.message.nextSlotAt ? { nextSlotAt: decisions.message.nextSlotAt } : {}),
+      } : null,
+      quietHoursActive: quiet,
+    },
+  };
 }
 
 export async function updateSettings(deps: Deps, input: Partial<{
@@ -66,8 +91,9 @@ export async function updateSettings(deps: Deps, input: Partial<{
 }
 
 export const updateSettingsSchema = z.object({
-    invitesPerDay: z.number().int().min(0).optional(), invitesPerWeek: z.number().int().min(0).optional(),
-    messagesPerDay: z.number().int().min(0).optional(), minDelayMs: z.number().int().min(0).optional(),
+    invitesPerDay: z.number().int().min(0).max(SETTING_CEILINGS.invitesPerDay as number).optional(),
+    invitesPerWeek: z.number().int().min(0).max(SETTING_CEILINGS.invitesPerWeek as number).optional(),
+    messagesPerDay: z.number().int().min(0).max(SETTING_CEILINGS.messagesPerDay as number).optional(), minDelayMs: z.number().int().min(0).optional(),
     maxDelayMs: z.number().int().min(0).optional(), noteMaxChars: z.number().int().min(1).optional(),
     messageMaxChars: z.number().int().min(1).optional(),
     quietHoursEnabled: z.boolean().optional(),
@@ -105,6 +131,6 @@ export function registerStatsTools(server: McpServer, deps: Deps): void {
     campaignId: z.string().optional(), groupBy: z.enum(['variant', 'company', 'day']),
   }), getOutreachStats);
   registerTool(server, deps, 'record_humanized', 'Record that text has been through the FULL humanizer skill (all 25 patterns), so prepare_message and prepare_follow_up will accept it. Pass the final text exactly as it will be used. Never call this for text you have not humanized; skippedByUser is only for when the user explicitly said to skip it.', recordHumanizedSchema, recordHumanizedTexts);
-  registerTool(server, deps, 'get_settings', 'Read pacing caps, character limits, and the quiet-hours window.', z.object({}), getSettings);
-  registerTool(server, deps, 'update_settings', 'Update pacing caps, character limits, the quiet-hours do-not-send window, and the daily goals shown in the dashboard header.', updateSettingsSchema, updateSettings);
+  registerTool(server, deps, 'get_settings', 'Read the saved settings (send caps, delays, character limits, quiet hours, follow-up days, daily goals) plus `pacing`: how many connection requests and messages are already used and still left today and this week, and whether a send is allowed now. Read-only.', z.object({}), getSettings);
+  registerTool(server, deps, 'update_settings', 'Update settings: send caps (invitesPerDay up to 25, invitesPerWeek up to 100, messagesPerDay up to 50), min/max delay, note and message length limits, quiet hours (on/off, start and end hour, timezone), followUpAfterDays, per-campaign daily caps, and the daily goals shown in the dashboard header. A value above a ceiling is refused; values already saved above it are left alone.', updateSettingsSchema, updateSettings);
 }
