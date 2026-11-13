@@ -119,18 +119,31 @@ function verificationBatch<T extends { person: Person }>(targets: T[], limit: nu
     .map(({ row }) => row);
 }
 
+/** One check visits each profile in a single browser hold, so an unspecified limit must not mean "every pending profile". */
+export const DEFAULT_ACCEPTED_CHECK_LIMIT = 20;
+
 export async function checkAcceptedConnections(deps: Deps, input: { campaignId?: string; since?: string; limit?: number }) {
+  // `since` is compared with ISO timestamps, so anything that is not a real date would silently filter wrong.
+  let since: string | undefined;
+  if (input.since !== undefined && input.since !== '') {
+    const ms = Date.parse(input.since);
+    if (Number.isNaN(ms)) {
+      throw new AppError('INVALID_INPUT', `since "${input.since}" is not a date`, 'Pass an ISO date such as 2026-10-19 or 2026-10-19T14:00:00-06:00.');
+    }
+    since = new Date(ms).toISOString();
+  }
+  const limit = input.limit ?? DEFAULT_ACCEPTED_CHECK_LIMIT;
   // `unknown` targets are exactly the ones an ambiguous send left behind: the
   // user has checked LinkedIn, so re-visiting them is how a person gets unstuck.
   const targets = deps.store.listTargets({ status: ['requested', 'unknown'], ...(input.campaignId ? { campaignId: input.campaignId } : {}) })
     .filter((row) => {
-      if (!input.since) return true;
+      if (since === undefined) return true;
       const invite = deps.store.lastInteractionFor(row.person.id, ['invite_sent']);
-      return invite !== undefined && invite.at >= input.since;
+      return invite !== undefined && invite.at >= since;
     });
   if (targets.length === 0) return { newlyConnected: [], stillPending: [], notChecked: 0 };
   // One checkRelationship call holds the browser for every profile it visits, so a scheduled run passes a limit.
-  const batch = verificationBatch(targets, input.limit);
+  const batch = verificationBatch(targets, limit);
   const states = await deps.browser.checkRelationship(batch.map((row) => row.person.profileSlug));
   deps.store.markPeopleVerified(
     unique(batch.filter((row) => states.some((state) => state.slug === row.person.profileSlug)).map((row) => row.person.id)),
@@ -491,8 +504,8 @@ export function registerDiscoveryTools(server: McpServer, deps: Deps): void {
   registerTool(server, deps, 'list_connections', 'List your existing 1st-degree connections at a company.', z.object({
     company: z.string(), campaignId: z.string().optional(),
   }), listConnections);
-  registerTool(server, deps, 'check_accepted_connections', 'Refresh pending invitations and report who accepted. Optional limit caps how many profiles are visited (least recently verified first); notChecked says how many were left for later. Default: check all.', z.object({
-    campaignId: z.string().optional(), since: z.string().optional(), limit: z.number().int().positive().optional(),
+  registerTool(server, deps, 'check_accepted_connections', 'Refresh pending invitations and report who accepted. limit caps how many profiles are visited in one call (default 20; least recently verified first) and notChecked says how many were left for later: call again for the rest. since is an ISO date that keeps only invitations sent on or after it.', z.object({
+    campaignId: z.string().optional(), since: z.string().optional(), limit: z.number().int().min(1).max(100).optional(),
   }), checkAcceptedConnections);
   registerTool(server, deps, 'get_outreach_context', 'Everything needed to draft: person, campaign JD, profile, follow-up state, the conversation (whole saved thread, overall sentiment, any newer preview), your sent messages, variants, limits, and pacing.', z.object({
     personId: z.string(), campaignId: z.string().optional(),
