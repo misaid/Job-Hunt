@@ -17,9 +17,9 @@ export interface PacingBarProps {
 
 /** Green with room to spare, amber approaching the cap, red at or past it. */
 function trackColor(pct: number): string {
-  if (pct >= 100) return 'bg-rose-500';
-  if (pct >= 75) return 'bg-amber-500';
-  return 'bg-emerald-500';
+  if (pct >= 100) return 'bg-coral';
+  if (pct >= 75) return 'bg-sun';
+  return 'bg-mint';
 }
 
 /** How close today is to the daily cap, with the week beside it. */

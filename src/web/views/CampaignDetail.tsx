@@ -90,7 +90,7 @@ export default function CampaignDetail({ payload, onBack, onOpenPerson, onOpenJo
   const groups: FilterGroup[] = [
     {
       key: 'status',
-      label: 'status',
+      label: 'Status',
       active: statusActive,
       onToggle: toggleStatus,
       options: [...statusCounts.entries()].map(([value, count]) => ({ value, label: value, count, tone: `status-${value}` })),
@@ -100,10 +100,10 @@ export default function CampaignDetail({ payload, onBack, onOpenPerson, onOpenJo
   return (
     <div className="detail-head space-y-3">
       <Button type="button" variant="link" size="sm" className="link h-auto p-0 text-xs" data-back onClick={onBack}>
-        ← all campaigns
+        ← All campaigns
       </Button>
 
-      <div className="rounded-xl border bg-card p-3.5 shadow-sm">
+      <div className="rounded-2xl bg-surface p-4">
         <div className="flex flex-wrap items-start gap-3">
           <Media kind="company" mediaKey={campaign.companyMediaKey} label={campaign.company} className="h-10 w-10 rounded-lg text-xs ring-1 ring-border" />
           <div className="min-w-0 flex-1">
@@ -117,7 +117,7 @@ export default function CampaignDetail({ payload, onBack, onOpenPerson, onOpenJo
               <Chip label={`${formatCount(campaign.contacted)} contacted`} />
               <Chip label={`${formatCount(campaign.accepted)} accepted`} />
               <Chip label={`${formatCount(campaign.replied)} replied`} />
-              {campaign.topScore === null ? null : <Chip label={`top score ${formatCount(campaign.topScore)}`} />}
+              {campaign.topScore === null ? null : <Chip label={`Top score ${formatCount(campaign.topScore)}`} />}
             </div>
             {archiveError === null ? null : <p role="alert" className="mt-1.5 text-xs text-destructive">{archiveError}</p>}
           </div>
@@ -159,7 +159,7 @@ export default function CampaignDetail({ payload, onBack, onOpenPerson, onOpenJo
         )}
       </div>
 
-      <section className="rounded-xl border bg-card p-3.5 shadow-sm">
+      <section className="rounded-2xl bg-surface p-4">
         <h3 className="mb-2 text-sm font-semibold">Jobs in this campaign</h3>
         {jobs.length === 0 ? (
           <p className="text-xs text-muted-foreground">No jobs recorded for this campaign yet.</p>
@@ -244,7 +244,7 @@ export default function CampaignDetail({ payload, onBack, onOpenPerson, onOpenJo
                     </TableCell>
                     <TableCell className="max-w-0 px-2 py-1.5">
                       <span className="block truncate" title={target.headline}>{target.headline}</span>
-                      <span className="block truncate text-[10px] text-muted-foreground md:hidden">
+                      <span className="block truncate text-[11px] text-muted-foreground md:hidden">
                         {[target.company, target.degree === null ? null : `${target.degree}${target.degree === 1 ? 'st' : target.degree === 2 ? 'nd' : 'rd'} degree`, target.relationship].filter(Boolean).join(' · ')}
                       </span>
                     </TableCell>

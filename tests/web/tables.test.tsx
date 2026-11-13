@@ -125,7 +125,7 @@ describe('CampaignDetail', () => {
   it('offers a way back to the campaign list', () => {
     const html = renderToStaticMarkup(<CampaignDetail payload={detail} onBack={() => {}} />);
     expect(html).toContain('data-back');
-    expect(html).toContain('all campaigns');
+    expect(html).toContain('All campaigns');
   });
 
   it('renders an empty state for a campaign without targets', () => {

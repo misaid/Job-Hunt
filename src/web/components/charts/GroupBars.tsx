@@ -72,8 +72,8 @@ export function GroupBars({ groupBy, groups }: GroupBarsProps) {
               <TableCell className="px-2 py-1 text-right tabular-nums">{formatPercent(group.replyRate)}</TableCell>
               <TableCell className="px-2 py-1 text-right tabular-nums">{group.confidence}</TableCell>
               <TableCell className="px-2 py-1 text-right tabular-nums">
-                <span title={`${group.positive} + / ${group.neutral} / ${group.negative} -`}>
-                  +{group.positive} / {group.neutral} / −{group.negative}
+                <span title={`${group.positive} positive, ${group.neutral} neutral, ${group.negative} negative`}>
+                  {[[group.positive, 'positive'], [group.neutral, 'neutral'], [group.negative, 'negative']].filter(([count]) => count !== 0).map(([count, word]) => `${count} ${word}`).join(', ') || '—'}
                 </span>
               </TableCell>
             </TableRow>
