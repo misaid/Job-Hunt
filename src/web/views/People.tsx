@@ -106,14 +106,14 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
   const groups: FilterGroup[] = [
     {
       key: 'status',
-      label: 'status',
+      label: 'Status',
       active: statusActive,
       onToggle: toggleStatus,
       options: [...statusCounts.entries()].map(([value, count]) => ({ value, label: value, count, tone: `status-${value}` })),
     },
     {
       key: 'relationship',
-      label: 'relationship',
+      label: 'Relationship',
       active: relationshipActive,
       onToggle: toggleRelationship,
       options: [...relationshipCounts.entries()].map(([value, count]) => ({ value, label: value, count })),
@@ -164,13 +164,13 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
           <TableHeader>
             <TableRow>
               <SortHeader
-                label="name"
+                label="Name"
                 active={sort?.key === 'name'}
                 direction={sort?.key === 'name' ? sort.dir : 'asc'}
-                className="w-[22%]"
+                className="md:w-[22%]"
                 onClick={() => toggleSort('name')}
               />
-              <TableHead className="h-8 w-[22%] px-2 text-xs">headline</TableHead>
+              <TableHead className="hidden h-8 w-[22%] px-2 text-xs md:table-cell">headline</TableHead>
               <TableHead className="hidden h-8 w-[16%] px-2 text-xs md:table-cell">company</TableHead>
               <TableHead className="hidden h-8 w-[6%] px-2 text-xs lg:table-cell">degree</TableHead>
               <TableHead className="hidden h-8 w-[9%] px-2 text-xs lg:table-cell">relationship</TableHead>
@@ -181,9 +181,9 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
                 className="hidden w-[9%] lg:table-cell"
                 onClick={() => toggleSort('discovered')}
               />
-              <TableHead className="h-8 w-[10%] px-2 text-xs">status</TableHead>
-              <TableHead className="h-8 w-[5%] px-2 text-right text-xs">score</TableHead>
-              <TableHead className="h-8 w-[4%] px-1 text-xs" />
+              <TableHead className="h-8 w-24 px-2 text-xs md:w-[10%]">status</TableHead>
+              <TableHead className="h-8 w-12 px-2 text-right text-xs md:w-[5%]">score</TableHead>
+              <TableHead className="h-8 w-16 px-1 text-xs md:w-[4%]" />
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -206,10 +206,11 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
                       <MediaCell kind="person" mediaKey={person.mediaKey} label={person.name} />
                     </button>
                   )}
+                  {/* On a phone the headline column is hidden, so the company sits under the name. */}
+                  {person.company === '' ? null : <span className="block truncate pl-11 text-xs text-ink-muted md:hidden">{person.company}</span>}
                 </TableCell>
-                <TableCell className="px-2 py-1.5">
+                <TableCell className="hidden px-2 py-1.5 md:table-cell">
                   <span className="block truncate" title={person.headline}>{person.headline}</span>
-                  <span className="block truncate text-[10px] text-muted-foreground md:hidden">{person.company}</span>
                 </TableCell>
                 <TableCell className="hidden max-w-0 px-2 py-1.5 md:table-cell">
                   {person.campaignId !== null && onOpenCampaign !== undefined ? (
@@ -225,7 +226,7 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
                     <span className="block truncate">{person.company === '' ? '—' : person.company}</span>
                   )}
                   {person.campaignRole === null ? null : (
-                    <span className="block truncate text-[10px] text-muted-foreground">{person.campaignRole}</span>
+                    <span className="block truncate text-[11px] text-muted-foreground">{person.campaignRole}</span>
                   )}
                 </TableCell>
                 <TableCell className="hidden px-2 py-1.5 lg:table-cell">{person.degree === null ? '—' : String(person.degree)}</TableCell>

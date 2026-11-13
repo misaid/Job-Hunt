@@ -6,7 +6,7 @@ import type { MutableDeps } from '../deps.js';
 import { acquireInstanceLock, type InstanceLock } from './instance-lock.js';
 import { BrowserMutex } from './browser-mutex.js';
 import { reconcileInterruptedSends } from './reconcile.js';
-import { runtime, shuttingDownError } from './runtime.js';
+import { runtime, shuttingDownError, STANDBY_REMEDY } from './runtime.js';
 import { drainBrowserWork, type DrainTarget } from './shutdown.js';
 import type { DashboardActions } from '../dashboard/actions.js';
 import { createDashboardActions } from '../dashboard/actions-impl.js';
@@ -27,11 +27,17 @@ export interface ActivateOptions {
   dashboardExtraHosts?: string[];
   /** Injectable so tests can force a dashboard failure. */
   startDashboard?: typeof startDashboardServerNear;
-  /** The graceful shutdown a "Hand over" click runs. Absent means the embedded dashboard cannot hand over. */
-  shutdown?: () => void | Promise<void>;
 }
 
 let dashboard: DashboardServer | null = null;
+/** A lock acquired inside activate() that the runtime does not hold yet (launch in progress); shutdown releases it. */
+let pendingLock: InstanceLock | null = null;
+
+/** Release a lock activate() acquired but has not handed to the runtime. Safe to call any time. */
+export function releasePendingLock(): void {
+  pendingLock?.release();
+  pendingLock = null;
+}
 /** The active browser's mutex and dashboard-send count, for the shutdown drain. */
 let drainTarget: DrainTarget | null = null;
 
@@ -71,17 +77,26 @@ export async function activate(deps: MutableDeps, opts: ActivateOptions = {}): P
         res.status === 'held'
           ? `Another LinkedIn outreach MCP (pid ${res.holder.pid}) still holds the lock.`
           : 'Another LinkedIn outreach MCP is starting and holds the lock.',
-        'Stay in standby; ask the owner, then call take_over again.',
+        STANDBY_REMEDY,
       );
     }
     lock = res.lock;
+    pendingLock = lock;
   }
   let session: SessionHandle;
   try {
     session = await (opts.launch ?? launchSession)(deps.config.profileDir, true);
   } catch (err) {
     lock.release();
+    pendingLock = null;
     throw err;
+  }
+  // Shutdown began while the browser was launching: shutdown already released the lock; do not go active.
+  if (runtime.isShuttingDown()) {
+    await session.close().catch(() => undefined);
+    lock.release();
+    pendingLock = null;
+    throw shuttingDownError();
   }
   // The lock is busy while the browser mutex is held or a dashboard send is running (which also
   // covers its wait for the mutex). Neither source may clear the other's busy.
@@ -98,6 +113,7 @@ export async function activate(deps: MutableDeps, opts: ActivateOptions = {}): P
   drainTarget = { mutex, sends: () => sends };
   settleInterruptedSends(deps);
   runtime.setActive(lock);
+  pendingLock = null;
   await startEmbeddedDashboard(deps, mutex, setBusy, opts);
 }
 
@@ -128,7 +144,7 @@ async function startEmbeddedDashboard(deps: MutableDeps, mutex: BrowserMutex, se
       extraHosts: opts.dashboardExtraHosts,
       browserQueue: () => mutex.snapshot(),
       actions: opts.createActions?.(deps, { mutex, setBusy }),
-      runtime: opts.shutdown ? { shutdown: opts.shutdown, isShuttingDown: () => runtime.isShuttingDown() } : undefined,
+      runtime: { isShuttingDown: () => runtime.isShuttingDown() },
     });
     dashboard = server;
     runtime.setDashboardUrl(server.url);

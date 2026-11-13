@@ -50,7 +50,7 @@ export function FilterBar({
 }: FilterBarProps) {
   const anyActive = search.trim() !== '' || groups.some((group) => group.active.size > 0);
   return (
-    <div className={cn('filter-bar space-y-2 rounded-xl border bg-card p-2.5 shadow-sm', className)}>
+    <div className={cn('filter-bar space-y-2 rounded-2xl bg-surface p-3', className)}>
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative min-w-48 flex-1">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
@@ -81,7 +81,7 @@ export function FilterBar({
       </div>
       {groups.map((group) => (
         <div key={group.key} data-filter-group={group.key} className="flex flex-wrap items-center gap-1.5">
-          <span className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{group.label}</span>
+          <span className="text-[11px] font-bold text-muted-foreground first-letter:uppercase">{group.label}</span>
           {group.options.map((option) => {
             const active = group.active.has(option.value);
             const tone = option.tone ? toneFor(option.tone) : undefined;
@@ -93,14 +93,14 @@ export function FilterBar({
                 aria-pressed={active}
                 onClick={() => group.onToggle(option.value)}
                 className={cn(
-                  'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors',
+                  'inline-flex min-h-6 items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors',
                   active
                     ? cn('border-transparent', tone ?? 'bg-primary text-primary-foreground')
                     : 'border-input bg-background text-muted-foreground hover:bg-accent hover:text-accent-foreground'
                 )}
               >
                 {option.label}
-                <span className="tabular-nums opacity-70">{formatCount(option.count)}</span>
+                <span className="tabular-nums">{formatCount(option.count)}</span>
               </button>
             );
           })}

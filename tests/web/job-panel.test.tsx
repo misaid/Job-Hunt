@@ -56,8 +56,10 @@ describe('JobPanel', () => {
   });
 
   it('says when fit is partial because there is no description', () => {
-    const html = render({ ...base, description: '', fit: { ...base.fit!, partial: true, matchedSkills: [] } });
+    const html = render({ ...base, description: '', fit: { ...base.fit!, partial: true, matchedSkills: [], missingSkills: [] } });
     expect(html).toContain('Skills unknown without a description');
+    // With skill chips on show, the line would contradict them.
+    expect(render({ ...base, description: '', fit: { ...base.fit!, partial: true } })).not.toContain('Skills unknown');
   });
 
   it('offers Restore, not Outreach, for an archived job', () => {

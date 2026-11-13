@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bubbles, conversation, currentDraft, queueFromRungs, waitingReplyCount } from '@/lib/outreach';
+import { backLabel, bubbles, conversation, currentDraft, queueFromRungs, waitingReplyCount } from '@/lib/outreach';
 import type { RungsPayload } from '../../src/shared/analytics-contract';
 import type { PersonInteractionRow } from '../../src/shared/api-contract';
 
@@ -151,3 +151,47 @@ describe('conversation', () => {
   });
 });
 
+
+import { isTypingTarget, nextAfter, stepId, triageAction, triageProgress } from '@/lib/outreach';
+
+describe('triage helpers', () => {
+  it('nextAfter opens the next person, else the previous one, else nobody', () => {
+    expect(nextAfter(['a', 'b', 'c'], 'a')).toBe('b');
+    expect(nextAfter(['a', 'b', 'c'], 'c')).toBe('b');
+    expect(nextAfter(['a'], 'a')).toBeNull();
+    expect(nextAfter(['a', 'b'], 'zzz')).toBe('a');
+  });
+  it('stepId stays at the ends', () => {
+    expect(stepId(['a', 'b'], 'a', -1)).toBe('a');
+    expect(stepId(['a', 'b'], 'b', 1)).toBe('b');
+    expect(stepId(['a', 'b'], 'a', 1)).toBe('b');
+    expect(stepId([], null, 1)).toBeNull();
+  });
+  it('triageProgress counts handled out of everyone', () => {
+    expect(triageProgress(1, 4)).toEqual({ handled: 1, total: 5, percent: 20 });
+    expect(triageProgress(0, 0).percent).toBe(100);
+  });
+  it('triageAction maps only J K D R S, with no modifier', () => {
+    const none = { ctrl: false, meta: false, alt: false };
+    expect(['j', 'K', 'd', 'R', 's'].map((k) => triageAction(k, none))).toEqual(['next', 'prev', 'read', 'review', 'skip']);
+    expect(triageAction('a', none)).toBeNull();
+    expect(triageAction('r', { ...none, ctrl: true })).toBeNull();
+  });
+  it('isTypingTarget is true for form fields only', () => {
+    const el = (tagName: string, isContentEditable = false) => ({ tagName, isContentEditable }) as unknown as EventTarget;
+    expect(isTypingTarget(null)).toBe(false);
+    expect(isTypingTarget(el('BUTTON'))).toBe(false);
+    expect(isTypingTarget(el('TEXTAREA'))).toBe(true);
+    expect(isTypingTarget(el('DIV', true))).toBe(true);
+  });
+});
+
+describe('backLabel', () => {
+  const NOW = new Date('2026-11-12T12:00:00.000Z');
+  const inDays = (n: number): string => new Date(NOW.getTime() + n * 86_400_000).toISOString();
+  it('says tomorrow, a weekday, or a date, never a bare weekday a week out', () => {
+    expect(backLabel(inDays(1), NOW)).toBe('back tomorrow');
+    expect(backLabel(inDays(3), NOW)).toBe('back Sun');
+    expect(backLabel(inDays(7), NOW)).toBe('back Nov 19');
+  });
+});

@@ -50,6 +50,8 @@ export interface JobPayload {
   previousStatus: string | null;
   /** ISO time of the next interview for this job, when one is set. */
   interviewAt: string | null;
+  /** When the job entered its current stage (ISO), when that is known. */
+  stageAt?: string | null;
   /** When the linked campaign says the application went in. */
   appliedAt: string | null;
   mediaKey: string | null;
@@ -77,6 +79,8 @@ export interface JobDetailPayload {
   campaign: { id: string; company: string; targets: number } | null;
   /** The three highest-scoring contacts in the job's campaign. */
   topContacts: CampaignTargetPayload[];
+  /** Every stage the job entered, oldest first, as stored. Read-only. */
+  history?: { status: string; at: string }[];
 }
 
 export interface JobsPayload {
@@ -138,6 +142,8 @@ export interface CampaignDetailPayload {
     jobDescription: string;
     jobUrl: string | null;
     companyUrl: string | null;
+    /** The saved LinkedIn company id, or null when the next search should resolve it. */
+    companyId: string | null;
   };
   /** Jobs at this campaign's company, linked by campaign id or by company name. */
   jobs: JobPayload[];

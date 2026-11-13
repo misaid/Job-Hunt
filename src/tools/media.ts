@@ -5,6 +5,7 @@ import { registerTool } from '../mcp/register.js';
 import { companyMediaKey, personMediaKey } from '../media/paths.js';
 import { loadMediaAttempts, saveMediaAttempts } from '../media/attempts.js';
 import { awaitDelay } from '../domain/pacing.js';
+import { isCompanyPageUrl } from '../domain/company.js';
 import type { MediaRecord, MediaKind } from '../types.js';
 
 export interface CaptureMediaResult {
@@ -70,14 +71,12 @@ export async function captureMedia(
       kind: 'company' as MediaKind,
       key: entry.key,
       visit: async () => {
-        const urlOpts: { company: string; companyUrl?: string } = { company: entry.name };
-        if (entry.companyUrl !== undefined && entry.companyUrl.trim() !== '') {
-          urlOpts.companyUrl = entry.companyUrl.trim();
-        } else if (entry.companyId !== undefined && entry.companyId.trim() !== '') {
-          // Synthesized company-page URL: satisfies isCompanyPageUrl
-          urlOpts.companyUrl = `https://www.linkedin.com/company/${entry.companyId.trim()}/`;
-        }
-        await deps.browser.resolveCompanyId(urlOpts);
+        const url = entry.companyUrl?.trim();
+        const id = entry.companyId?.trim();
+        const pageUrl = url ? url : id ? `https://www.linkedin.com/company/${id}/` : undefined;
+        // A page URL (even one that already carries the id) must be opened to capture the logo.
+        if (pageUrl && isCompanyPageUrl(pageUrl)) await deps.browser.captureCompanyMedia({ company: entry.name, pageUrl });
+        else await deps.browser.resolveCompanyId(pageUrl ? { company: entry.name, companyUrl: pageUrl } : { company: entry.name });
       },
     })),
   ];

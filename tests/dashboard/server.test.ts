@@ -122,17 +122,46 @@ describe('startDashboardServer', () => {
     const wrongMethod = await fetch(new URL(`/api/today/clear?t=${TOKEN}`, server.url));
     expect(wrongMethod.status).toBe(405);
 
+    const bulk = await fetch(new URL(`/api/today/clear`, server.url), {
+      method: 'POST', headers: { ...auth(server), 'content-type': 'application/json' }, body: JSON.stringify({ rung: 'accepted_not_messaged' }),
+    });
+    expect(bulk.status).toBe(400);
+    expect(seed.getTarget(created.id, person.id)?.status).toBe('connected');
+
     const unknownRung = await fetch(new URL(`/api/today/clear`, server.url), {
       method: 'POST', headers: { ...auth(server), 'content-type': 'application/json' }, body: JSON.stringify({ rung: 'new_jobs' }),
     });
     expect(unknownRung.status).toBe(400);
 
     const cleared = await fetch(new URL(`/api/today/clear`, server.url), {
-      method: 'POST', headers: { ...auth(server), 'content-type': 'application/json' }, body: JSON.stringify({ rung: 'accepted_not_messaged' }),
+      method: 'POST', headers: { ...auth(server), 'content-type': 'application/json' }, body: JSON.stringify({ rung: 'accepted_not_messaged', personId: person.id }),
     });
     expect(cleared.status).toBe(200);
     expect(await cleared.json()).toEqual({ cleared: 1, skipped: 0 });
     expect(seed.getTarget(created.id, person.id)?.status).toBe('not_reached_out');
+  });
+
+  it('snoozes and un-snoozes a person over POST, validating the input', async () => {
+    const seed = new Store({ stateFile: new StateFile(path.join(dir, 'state.json')), now: () => new Date() });
+    const person = seed.upsertPerson({
+      profileSlug: 'dana', name: 'Dana', headline: 'Engineer', company: 'Acme',
+      profileUrl: 'https://www.linkedin.com/in/dana', degree: 1,
+    });
+    const server = await start();
+    const post = (route: string, body: unknown): Promise<Response> => fetch(new URL(route, server.url), {
+      method: 'POST', headers: { ...auth(server), 'content-type': 'application/json' }, body: JSON.stringify(body),
+    });
+    expect((await fetch(new URL('/api/today/snooze', server.url), { method: 'POST', body: '{}' })).status).toBe(401);
+    expect((await fetch(new URL(`/api/today/snooze?t=${TOKEN}`, server.url))).status).toBe(405);
+    expect((await post('/api/today/snooze', { personId: 'nobody', days: 1 })).status).toBe(404);
+    expect((await post('/api/today/snooze', { personId: person.id, days: 0 })).status).toBe(400);
+    expect((await post('/api/today/snooze', { personId: person.id, days: 'soon' })).status).toBe(400);
+    const ok = await post('/api/today/snooze', { personId: person.id, days: 3 });
+    expect(ok.status).toBe(200);
+    expect(await ok.json()).toMatchObject({ personId: person.id });
+    expect(seed.raw().interactions.some((i) => i.type === 'snoozed' && i.personId === person.id && i.until !== undefined)).toBe(true);
+    expect((await post('/api/today/unsnooze', { personId: person.id })).status).toBe(200);
+    expect(seed.raw().interactions.at(-1)?.type).toBe('snooze_cleared');
   });
 
   it('clears a due follow-up for one person, by rung and personId, over POST', async () => {
@@ -230,13 +259,15 @@ describe('startDashboardServer', () => {
       profileUrl: 'https://www.linkedin.com/in/dana', degree: 2,
     });
     seed.appendInteraction({ type: 'message_prepared', personId: person.id, campaignId: created.id });
+    const approval = seed.createApproval({ kind: 'message', payload: { personId: person.id, profileSlug: 'dana', campaignId: created.id, text: 'Hi Dana' }, preview: 'Hi Dana' });
 
     const server = await start();
     const cleared = await fetch(new URL(`/api/today/clear`, server.url), {
-      method: 'POST', headers: { ...auth(server), 'content-type': 'application/json' }, body: JSON.stringify({ rung: 'drafted_unsent' }),
+      method: 'POST', headers: { ...auth(server), 'content-type': 'application/json' }, body: JSON.stringify({ rung: 'drafted_unsent', personId: person.id }),
     });
     expect(cleared.status).toBe(200);
-    expect(await cleared.json()).toEqual({ cleared: 1, skipped: 0 });
+    expect(await cleared.json()).toEqual({ cleared: 1, skipped: 0, canceledApprovals: [approval.id] });
+    expect(seed.getApproval(approval.id).canceledAt).toBeDefined();
 
     const summary = await fetch(new URL(`/api/summary?t=${TOKEN}`, server.url).toString());
     const body = await summary.json() as { rungs: { groups: Array<{ rung: string; entries: unknown[] }> } };
@@ -274,7 +305,7 @@ describe('startDashboardServer', () => {
     it('refuses statuses the board does not set, and unknown jobs', async () => {
       const { job } = seedJob();
       const server = await start();
-      expect((await post(server, `/api/job/${job.id}/status`, { status: 'rejected' })).status).toBe(400);
+      expect((await post(server, `/api/job/${job.id}/status`, { status: 'new' })).status).toBe(400);
       expect((await post(server, `/api/job/${job.id}/status`, {})).status).toBe(400);
       expect((await post(server, '/api/job/job_missing/status', { status: 'offer' })).status).toBe(404);
       expect((await post(server, '/api/job/job_missing/restore', {})).status).toBe(404);
@@ -311,6 +342,31 @@ describe('startDashboardServer', () => {
       expect((await post(server, '/api/job/job_missing/interview', { at: null })).status).toBe(404);
     });
 
+    it('sets and clears the company id and URL with validation, token and same-origin', async () => {
+      const { seed } = seedJob();
+      const campaign = seed.createCampaign({ company: 'Acme', roleTitle: 'SWE', jobDescription: 'x' });
+      const server = await start();
+      const path = `/api/campaign/${campaign.id}/company`;
+      const set = await post(server, path, { companyId: '12345', companyUrl: 'https://www.linkedin.com/company/acme/' });
+      expect(await set.json()).toMatchObject({ id: campaign.id, companyId: '12345', companyUrl: 'https://www.linkedin.com/company/acme/' });
+      expect(seed.getCampaign(campaign.id).companyId).toBe('12345');
+      expect((await post(server, path, { companyId: 'abc' })).status).toBe(400);
+      expect((await post(server, path, { companyUrl: 'https://evil.example/company/acme' })).status).toBe(400);
+      expect((await post(server, path, { companyUrl: 'http://www.linkedin.com/company/acme' })).status).toBe(400);
+      expect((await post(server, path, {})).status).toBe(400);
+      expect((await post(server, path, { other: 1 })).status).toBe(400);
+      expect(seed.getCampaign(campaign.id).companyId).toBe('12345');
+      const cleared = await post(server, path, { companyId: null, companyUrl: '' });
+      expect(await cleared.json()).toMatchObject({ companyId: null, companyUrl: null });
+      expect(seed.getCampaign(campaign.id).companyId).toBeUndefined();
+      expect((await post(server, '/api/campaign/cmp_missing/company', { companyId: null })).status).toBe(404);
+      const anonymous = await fetch(new URL(path, server.url), { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"companyId":"1"}' });
+      expect(anonymous.status).toBe(401);
+      const crossOrigin = await fetch(new URL(path, server.url), { method: 'POST', headers: { 'content-type': 'application/json', 'x-dashboard-token': TOKEN, origin: 'http://evil.example' }, body: '{"companyId":"1"}' });
+      expect(crossOrigin.status).toBe(403);
+      expect((await fetch(new URL(`${path}?t=${TOKEN}`, server.url))).status).toBe(405);
+    });
+
     it('archives and restores a campaign, 404ing for an unknown one', async () => {
       const { seed } = seedJob();
       const campaign = seed.createCampaign({ company: 'Acme', roleTitle: 'SWE', jobDescription: 'x' });
@@ -334,6 +390,22 @@ describe('startDashboardServer', () => {
       expect(await res.json()).toMatchObject({ title: 'Data Engineer', company: 'Globex', status: 'applied' });
       expect((await post(server, '/api/jobs', { title: 'Data Engineer', company: '   ' })).status).toBe(400);
       expect((await post(server, '/api/jobs', { company: 'Globex' })).status).toBe(400);
+    });
+
+    it('adding the same application twice reuses one job, and moves an existing new job to applied', async () => {
+      const { seed } = seedJob();
+      const server = await start();
+      const first = await post(server, '/api/jobs', { title: 'Data Engineer', company: 'Globex' });
+      const second = await post(server, '/api/jobs', { title: ' data engineer ', company: 'GLOBEX' });
+      expect(first.status).toBe(201);
+      expect(second.status).toBe(200);
+      expect((await second.json() as { id: string }).id).toBe((await first.json() as { id: string }).id);
+      expect(seed.listJobs().filter((job) => job.company.toLowerCase() === 'globex')).toHaveLength(1);
+
+      const { job: found } = seed.upsertDiscoveredJob({ source: 'other', title: 'Site Reliability Engineer', company: 'Initech' });
+      expect(found.status).toBe('new');
+      const added = await (await post(server, '/api/jobs', { title: 'Site Reliability Engineer', company: 'Initech' })).json() as { id: string; status: string };
+      expect(added).toMatchObject({ id: found.id, status: 'applied' });
     });
   });
 });

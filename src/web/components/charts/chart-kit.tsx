@@ -39,11 +39,11 @@ export const SURFACE_COLOR = 'var(--lmcp-card)';
 
 /** The parts a target score is made of, in the order the old histogram stacked them. */
 export const SCORE_PARTS = [
-  { key: 'functionRelevance', name: 'function relevance', color: CHART_COLORS[0] },
-  { key: 'persona', name: 'persona', color: CHART_COLORS[1] },
-  { key: 'degreeBonus', name: 'degree bonus', color: CHART_COLORS[2] },
-  { key: 'mutualBonus', name: 'mutual connections', color: CHART_COLORS[3] },
-  { key: 'unknownTitlePenalty', name: 'unknown title penalty', color: CHART_COLORS[4] },
+  { key: 'functionRelevance', name: 'Role fit', color: CHART_COLORS[0] },
+  { key: 'persona', name: 'Persona', color: CHART_COLORS[1] },
+  { key: 'degreeBonus', name: 'Degree bonus', color: CHART_COLORS[2] },
+  { key: 'mutualBonus', name: 'Mutual connections', color: CHART_COLORS[3] },
+  { key: 'unknownTitlePenalty', name: 'Unknown title penalty', color: CHART_COLORS[4] },
 ] as const;
 
 export interface ChartFrameProps {
@@ -115,4 +115,12 @@ export function ChartFrame({ id, caption, summary, height = 200, children }: Cha
 }
 
 /** The axis text has to stay legible in both themes. */
-export const AXIS_TICK = { fontSize: 11 } as const;
+export const AXIS_TICK = { fontSize: 11, fill: 'var(--lmcp-muted-foreground)' } as const;
+
+/** Reference-line labels (such as the daily cap): same muted ink as the axes, at a size that stays readable. */
+export const REF_LABEL_STYLE = { fontSize: 11, fill: 'var(--lmcp-muted-foreground)' } as const;
+
+/** Legend text stays in the muted ink colour (the swatch carries the series colour), so it meets contrast in both themes. */
+export function legendLabel(value: string): ReactNode {
+  return <span style={{ color: 'var(--lmcp-muted-foreground)' }}>{value}</span>;
+}

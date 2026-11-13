@@ -1,27 +1,38 @@
-import { useEffect, useState } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState, type ComponentProps } from 'react';
 import { AnimatePresence, MotionConfig } from 'motion/react';
-import { AsyncPanel } from '@/components/AsyncPanel';
+import { AsyncPanel, ResolvedPanel } from '@/components/AsyncPanel';
 import JobPanel from '@/components/JobPanel';
 import Shell from '@/components/Shell';
-import { useEndpoint, postJson, useTakeOverRequest } from '@/lib/api';
-import { waitingReplyCount } from '@/lib/outreach';
+import { useEndpoint, postJson, useServerLiveness } from '@/lib/api';
+import { afterLoad, lazyView } from '@/lib/lazy-views';
+import { isTypingTarget, queueFromRungs, waitingReplyCount } from '@/lib/outreach';
+import { globalShortcut, type PaletteTarget } from '@/lib/palette';
 import { formatHash, parseHash } from '@/lib/route';
 import { useVisiblePollTick } from '@/lib/visible-poll';
 import { applyTheme, readTheme, type Tab, type ThemePref } from '@/lib/tabs';
 import CampaignDetail from '@/views/CampaignDetail';
 import Board from '@/views/Board';
 import Campaigns from '@/views/Campaigns';
-import Outreach from '@/views/Outreach';
+import Outreach, { type DraftMemory } from '@/views/Outreach';
 import People from '@/views/People';
-import PersonDetail from '@/views/PersonDetail';
-import Insights from '@/views/Insights';
 import Settings from '@/views/Settings';
 import Variants from '@/views/Variants';
+
+// Charts live only on these two views, so the charting library stays out of the first load.
+// They download when the browser is idle and then render directly (see lazy-views), so the first visit has no Suspense wait.
+const personDetailView = lazyView(() => import('@/views/PersonDetail'));
+const insightsView = lazyView(() => import('@/views/Insights'));
+// The palette is only needed once opened; it too loads when idle so Ctrl/Cmd-K opens it with no wait.
+const paletteView = lazyView(() => import('@/components/CommandPalette'));
+import type PaletteType from '@/components/CommandPalette';
+import type InsightsType from '@/views/Insights';
+import type PersonDetailType from '@/views/PersonDetail';
 import type { GroupBy } from '../shared/analytics-contract';
 import type {
   CampaignDetailPayload,
   CampaignsPayload,
   JobDetailPayload,
+  JobPayload,
   JobsPayload,
   PeoplePayload,
   PerfPayload,
@@ -32,6 +43,20 @@ import type {
 } from '../shared/api-contract';
 
 const SUMMARY_POLL_MS = 3000;
+
+/** Picks the component once per mount, so a preload that lands later never swaps the type and remounts the view. */
+function InsightsHost(props: ComponentProps<typeof InsightsType>) {
+  const [View] = useState(() => insightsView.current());
+  return <Suspense fallback={null}><View {...props} /></Suspense>;
+}
+function PaletteHost(props: ComponentProps<typeof PaletteType>) {
+  const [View] = useState(() => paletteView.current());
+  return <Suspense fallback={null}><View {...props} /></Suspense>;
+}
+function PersonDetailHost(props: ComponentProps<typeof PersonDetailType>) {
+  const [View] = useState(() => personDetailView.current());
+  return <Suspense fallback={null}><View {...props} /></Suspense>;
+}
 
 export default function App() {
   // The URL hash carries the tab and the open campaign or person, so a reload, a bookmark and Back all work.
@@ -50,8 +75,24 @@ export default function App() {
   const [summaryTick, setSummaryTick] = useState(0);
   const [theme, setTheme] = useState<ThemePref>(() => readTheme());
   const [jobId, setJobId] = useState<string | null>(null);
+  // A person's page can hand them to Outreach, which then opens on that person.
+  const [outreachPerson, setOutreachPerson] = useState<string | null>(null);
+  // Drafts and triage live here, above the views, so leaving Outreach (Open person, another tab) loses neither.
+  const draftMemory = useRef<DraftMemory>(new Map());
+  const [triage, setTriage] = useState(false);
+  const [palette, setPalette] = useState<'search' | 'help' | null>(null);
 
   useEffect(() => { applyTheme(theme); }, [theme]);
+  useEffect(() => {
+    // Not in the first moments of the load: a short wait after it, or at once on the first sign of the reader reaching for a tab.
+    let started = false;
+    const go = (): void => { if (started) return; started = true; void insightsView.preload(); void personDetailView.preload(); void paletteView.preload(); };
+    const cancel = afterLoad(go, 400);
+    const events = ['pointerover', 'focusin', 'touchstart'] as const;
+    const intent = (): void => go();
+    for (const name of events) window.addEventListener(name, intent, { once: true, passive: true });
+    return () => { cancel(); for (const name of events) window.removeEventListener(name, intent); };
+  }, []);
   useEffect(() => {
     const next = formatHash({ tab, campaignId, personId });
     if (window.location.hash === next) return;
@@ -73,24 +114,71 @@ export default function App() {
   }, []);
   useEffect(() => {
     if (jobId === null) return undefined;
-    const onKey = (event: KeyboardEvent): void => { if (event.key === 'Escape') setJobId(null); };
+    // The palette handles its own Escape; one press closes one layer.
+    const onKey = (event: KeyboardEvent): void => { if (event.key === 'Escape' && !event.defaultPrevented) setJobId(null); };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [jobId]);
 
-  const takeOver = useTakeOverRequest();
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent): void => {
+      const shortcut = globalShortcut(event, isTypingTarget(event.target));
+      if (shortcut === null) return;
+      // Over another dialog (the send check, a drawer) the keys do nothing: stacked modals would fight over focus.
+      if (document.querySelector('[role="dialog"]') !== null) return;
+      event.preventDefault();
+      setPalette(shortcut === 'help' ? 'help' : 'search');
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  const { disconnected } = useServerLiveness();
   // The browser queue in the status strip lasts seconds, so the summary is re-read in the background while the tab is visible.
   const pollTick = useVisiblePollTick(SUMMARY_POLL_MS);
   const summary = useEndpoint<SummaryPayload>('/api/summary', `${refresh}.${summaryTick}.${pollTick}`);
   const needCount = summary.data === null ? 0 : waitingReplyCount(summary.data.rungs);
 
+  const onSummaryLoaded = useCallback((payload: SummaryPayload): void => setGenerated(payload.generatedAt), []);
+  const wake = async (id: string): Promise<void> => {
+    try { await postJson('/api/today/unsnooze', { personId: id }); } catch { return; }
+    setSummaryTick((value) => value + 1);
+  };
+  const snoozedPerson = personId === null ? undefined : summary.data?.rungs.snoozed?.find((entry) => entry.personId === personId);
+  const queuedIds = new Set(summary.data === null ? [] : queueFromRungs(summary.data.rungs, new Set()).flatMap((group) => group.entries.map((entry) => entry.personId)));
+  /** Opens Outreach on the first queued person at the job's company. False, with nothing changed, when no one there is waiting. */
+  const nudgeCompany = (job: JobPayload): boolean => {
+    const wanted = job.company.trim().toLowerCase();
+    const entries = summary.data === null ? [] : queueFromRungs(summary.data.rungs, new Set()).flatMap((group) => group.entries);
+    const match = entries.find((entry) => (job.campaignId !== null && entry.campaignId === job.campaignId) || (wanted !== '' && entry.subtitle.toLowerCase().includes(wanted)));
+    if (match === undefined) return false;
+    changeTab('outreach');
+    setOutreachPerson(match.personId);
+    return true;
+  };
   const changeTab = (next: Tab): void => {
+    // The lazy views are fetched before the switch, so a first click inside the preload window renders the real view, not the Suspense stand-in.
+    const pending = next === 'insights' && !insightsView.ready() ? insightsView.preload() : null;
+    if (pending === null) commitTab(next);
+    else void pending.then(() => commitTab(next));
+  };
+  const commitTab = (next: Tab): void => {
+    setOutreachPerson(null);
     setTab(next);
     setJobId(null);
     setCampaignId(null);
     setPersonId(null);
     // The scope belongs to the high-score link that opened it, not to the tab.
     setPeopleFocus(null);
+  };
+
+  /** Palette choices only navigate. */
+  const goTo = (target: PaletteTarget): void => {
+    setPalette(null);
+    if (target.kind === 'tab') changeTab(target.tab);
+    else if (target.kind === 'person') openPerson(target.id);
+    else if (target.kind === 'campaign') openCampaign(target.id);
+    else if (target.kind === 'job') { setCampaignId(null); setPersonId(null); setPeopleFocus(null); setTab('board'); setJobId(target.id); }
   };
 
   const openCampaign = (id: string, origin: 'campaigns' | 'person' = 'campaigns'): void => {
@@ -125,21 +213,19 @@ export default function App() {
         goals={summary.data?.goals ?? null}
         nextInterview={summary.data?.nextInterview ?? null}
         browserQueue={summary.data?.browserQueue}
-        disconnected={takeOver.disconnected}
-        takeOver={takeOver.request === null && !takeOver.handingOver ? null : {
-          requestedAt: takeOver.request?.requestedAt ?? '', pending: takeOver.pending, handingOver: takeOver.handingOver, error: takeOver.error,
-          onHandOver: takeOver.handOver, onKeep: takeOver.keep,
-        }}
+        disconnected={disconnected}
+        onPalette={() => setPalette('search')}
       >
         {tab === 'board' ? (
           <AsyncPanel<JobsPayload> path="/api/jobs" reloadKey={refresh} label="The board">
-            {(payload) => <Board payload={payload} onOpenJob={setJobId} />}
+            {(payload) => <Board payload={payload} onOpenJob={setJobId} onNudge={nudgeCompany} />}
           </AsyncPanel>
         ) : null}
         {tab === 'outreach' ? (
-          <AsyncPanel<SummaryPayload> path="/api/summary" reloadKey={`${refresh}.${summaryTick}`} label="Outreach" onLoaded={(payload) => setGenerated(payload.generatedAt)}>
-            {(payload) => <Outreach payload={payload} onOpenPerson={openPerson} onSent={() => setSummaryTick((value) => value + 1)} />}
-          </AsyncPanel>
+          // The summary App already polls: one request, not a second one for this view.
+          <ResolvedPanel<SummaryPayload> result={summary} label="Outreach" onLoaded={onSummaryLoaded}>
+            {(payload) => <Outreach payload={payload} initialPersonId={outreachPerson} onOpenPerson={openPerson} onSent={() => setSummaryTick((value) => value + 1)} memory={draftMemory.current} triage={triage} onTriageChange={setTriage} />}
+          </ResolvedPanel>
         ) : null}
         {tab === 'campaigns' ? (
           campaignId === null ? (
@@ -168,14 +254,16 @@ export default function App() {
           ) : (
             <AsyncPanel<PersonDetailPayload> path={`/api/person/${encodeURIComponent(personId)}`} reloadKey={refresh} label="This person">
               {(payload) => (
-                <PersonDetail payload={payload} onBack={() => setPersonId(null)} onOpenCampaign={(id) => openCampaign(id, 'person')} />
+                <Suspense fallback={null}>
+                  <PersonDetailHost payload={payload} onBack={() => setPersonId(null)} {...(snoozedPerson === undefined ? {} : { snoozedUntil: snoozedPerson.until, onWake: () => { void wake(personId); } })} {...(queuedIds.has(personId) ? { onReply: () => { changeTab('outreach'); setOutreachPerson(personId); } } : {})} onOpenCampaign={(id) => openCampaign(id, 'person')} />
+                </Suspense>
               )}
             </AsyncPanel>
           )
         ) : null}
         {tab === 'insights' ? (
           <AsyncPanel<PerfPayload> path={`/api/perf?groupBy=${groupBy}`} reloadKey={refresh} label="Insights" keepPrevious="perf">
-            {(payload) => <Insights payload={payload} groupBy={groupBy} onGroupBy={setGroupBy} />}
+            {(payload) => <InsightsHost payload={payload} groupBy={groupBy} onGroupBy={setGroupBy} />}
           </AsyncPanel>
         ) : null}
         {tab === 'settings' ? (
@@ -188,6 +276,7 @@ export default function App() {
             </AsyncPanel>
           </div>
         ) : null}
+        {palette === null ? null : <PaletteHost initial={palette} onClose={() => setPalette(null)} onPick={goTo} />}
         <AnimatePresence>
           {jobId === null ? null : (
             <JobPanelHost

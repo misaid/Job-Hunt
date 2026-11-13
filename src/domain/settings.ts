@@ -16,19 +16,34 @@ const INTEGER_KEYS: ReadonlySet<keyof Settings> = new Set([
   'dailyGoalApplied', 'dailyGoalInvites', 'dailyGoalMessages',
 ]);
 
+/**
+ * Account-safety ceilings, checked on write only. A value already saved above one is never rejected or
+ * rewritten on read; it keeps working until someone changes that same setting.
+ */
+export const SETTING_CEILINGS: Partial<Record<keyof Settings, number>> = {
+  invitesPerDay: 25,
+  invitesPerWeek: 100,
+  messagesPerDay: 50,
+};
+
 const HOUR_KEYS = ['quietHoursStartHour', 'quietHoursEndHour'] as const satisfies readonly (keyof Settings)[];
 
 /**
  * One validator for the MCP tool and the dashboard. A settings write from the
  * cockpit must be exactly as safe as one from the AI client.
  */
-export function applySettingsPatch(current: Settings, patch: Partial<Settings>): Settings {
+export function applySettingsPatch(current: Settings, patch: Partial<Settings>, opts: { enforceCeilings?: boolean } = {}): Settings {
+  const enforceCeilings = opts.enforceCeilings ?? true;
   const next: Settings = { ...current };
   for (const key of NUMERIC_KEYS) {
     const value = patch[key];
     if (value === undefined) continue;
     if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
       throw new AppError('INVALID_INPUT', `${key} must be a non-negative number`, 'Pass a number of 0 or greater.');
+    }
+    const ceiling = SETTING_CEILINGS[key];
+    if (enforceCeilings && ceiling !== undefined && value > ceiling) {
+      throw new AppError('INVALID_INPUT', `${key} must be at most ${ceiling}`, `Pass ${ceiling} or less: higher volumes risk the LinkedIn account.`, { max: ceiling });
     }
     if (MIN_ONE_KEYS.has(key) && value < 1) {
       throw new AppError('INVALID_INPUT', `${key} must be at least 1`, 'Pass a number of 1 or greater.');

@@ -21,11 +21,11 @@ export interface Deps {
   serialize?: <T>(label: string, fn: () => Promise<T>) => Promise<T>;
 }
 
-/** The shape tools hold on to: `activate` fills `browser` and `session` in place after a take-over. */
+/** The shape tools hold on to: `activate` fills `browser` and `session` in place when it becomes active. */
 export type MutableDeps = Deps & { session?: SessionHandle };
 
 const BROWSER_METHODS = [
-  'info', 'ensure', 'searchPeople', 'resolveCompanyId', 'getProfile', 'checkRelationship',
+  'info', 'ensure', 'searchPeople', 'resolveCompanyId', 'captureCompanyMedia', 'getProfile', 'checkRelationship',
   'searchJobs', 'sendInvite', 'sendMessage', 'readThread', 'readInboxList', 'closeOverlay', 'getJobDescription', 'isReady', 'getProfileContext',
 ] as const satisfies readonly (keyof Browser)[];
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { canReview, describeActionError, draftSeed } from '@/lib/compose';
-import { ApiError } from '@/lib/api';
+import { canReview, describeActionError, draftSeed, READONLY_TEXT } from '@/lib/compose';
+import { ApiError, errorMessageFrom } from '@/lib/api';
 import type { DraftCheck, ReadAndDraftResult } from '../../src/shared/api-contract';
 
 const clean: DraftCheck = { ok: true, problems: [], charCount: 146, limit: 1900 };
@@ -27,7 +27,7 @@ describe('canReview', () => {
 
 describe('describeActionError', () => {
   it('maps a read-only answer', () => {
-    expect(describeActionError(new ApiError('start the MCP to use this', 'DASHBOARD_READONLY', undefined))).toMatchObject({ kind: 'readonly', text: 'Start the MCP to use this' });
+    expect(describeActionError(new ApiError('start the MCP to use this', 'DASHBOARD_READONLY', undefined))).toMatchObject({ kind: 'readonly', text: READONLY_TEXT });
   });
   it('maps an ambiguous send to a no-retry message', () => {
     const e = describeActionError(new ApiError('Send outcome unknown', 'AMBIGUOUS_WRITE', 'Do not retry this approval. Check LinkedIn manually.'));
@@ -55,5 +55,17 @@ describe('draftSeed', () => {
   });
   it('never seeds while a review or send has the text locked', () => {
     expect(draftSeed(result, 3, 3, true)).toBeNull();
+  });
+});
+
+describe('errorMessageFrom', () => {
+  it('shows the JSON error field, not the payload', () => {
+    expect(errorMessageFrom('{"error":"dashboard error"}', 500)).toBe('Dashboard error');
+    expect(errorMessageFrom('{"error":"x broke","remedy":"Try later."}', 500)).toBe('X broke. Try later.');
+  });
+  it('falls back to short plain text, then to a generic line', () => {
+    expect(errorMessageFrom('not found', 404)).toBe('not found');
+    expect(errorMessageFrom('<html>boom</html>', 502)).toContain('HTTP 502');
+    expect(errorMessageFrom('', 500)).toContain('HTTP 500');
   });
 });

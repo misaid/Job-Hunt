@@ -42,47 +42,47 @@
   --lmcp-input: var(--jh-line);
   --lmcp-ring: var(--jh-violet-ink);
 
-  /* Chart palette — validated with the dataviz skill's contrast/CVD checker
-     against this surface. Categorical: fixed hue order, never cycled past
-     what a chart actually uses. Funnel: one hue (blue), light→dark. */
-  --lmcp-chart-blue: #2a78d6;
-  --lmcp-chart-orange: #eb6834;
-  --lmcp-chart-aqua: #1baf7a;
-  --lmcp-chart-yellow: #eda100;
-  --lmcp-chart-magenta: #e87ba4;
-  --lmcp-chart-funnel-1: #104281;
-  --lmcp-chart-funnel-2: #1c5cab;
-  --lmcp-chart-funnel-3: #2a78d6;
-  --lmcp-chart-funnel-4: #5598e7;
-  --lmcp-chart-funnel-5: #86b6ef;
+  /* Chart palette: the app's own accent tokens (violet, coral, mint, sun, sky), so charts
+     follow both themes. Categorical: fixed hue order, never cycled past what a chart
+     actually uses. Funnel: one hue (violet), strong to faint. */
+  --lmcp-chart-blue: var(--jh-violet);
+  --lmcp-chart-orange: var(--jh-coral);
+  --lmcp-chart-aqua: var(--jh-mint);
+  --lmcp-chart-yellow: var(--jh-sun);
+  --lmcp-chart-magenta: var(--jh-sky);
+  --lmcp-chart-funnel-1: color-mix(in srgb, var(--jh-violet) 100%, var(--jh-surface));
+  --lmcp-chart-funnel-2: color-mix(in srgb, var(--jh-violet) 82%, var(--jh-surface));
+  --lmcp-chart-funnel-3: color-mix(in srgb, var(--jh-violet) 66%, var(--jh-surface));
+  --lmcp-chart-funnel-4: color-mix(in srgb, var(--jh-violet) 52%, var(--jh-surface));
+  --lmcp-chart-funnel-5: color-mix(in srgb, var(--jh-violet) 40%, var(--jh-surface));
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --lmcp-chart-blue: #3987e5;
-    --lmcp-chart-orange: #d95926;
-    --lmcp-chart-aqua: #199e70;
-    --lmcp-chart-yellow: #c98500;
-    --lmcp-chart-magenta: #d55181;
-    --lmcp-chart-funnel-1: #9ec5f4;
-    --lmcp-chart-funnel-2: #6da7ec;
-    --lmcp-chart-funnel-3: #3987e5;
-    --lmcp-chart-funnel-4: #256abf;
-    --lmcp-chart-funnel-5: #184f95;
+    --lmcp-chart-blue: var(--jh-violet);
+    --lmcp-chart-orange: var(--jh-coral);
+    --lmcp-chart-aqua: var(--jh-mint);
+    --lmcp-chart-yellow: var(--jh-sun);
+    --lmcp-chart-magenta: var(--jh-sky);
+    --lmcp-chart-funnel-1: color-mix(in srgb, var(--jh-violet) 100%, var(--jh-surface));
+    --lmcp-chart-funnel-2: color-mix(in srgb, var(--jh-violet) 82%, var(--jh-surface));
+    --lmcp-chart-funnel-3: color-mix(in srgb, var(--jh-violet) 66%, var(--jh-surface));
+    --lmcp-chart-funnel-4: color-mix(in srgb, var(--jh-violet) 52%, var(--jh-surface));
+    --lmcp-chart-funnel-5: color-mix(in srgb, var(--jh-violet) 40%, var(--jh-surface));
   }
 }
 
 :root[data-theme="dark"] {
-  --lmcp-chart-blue: #3987e5;
-  --lmcp-chart-orange: #d95926;
-  --lmcp-chart-aqua: #199e70;
-  --lmcp-chart-yellow: #c98500;
-  --lmcp-chart-magenta: #d55181;
-  --lmcp-chart-funnel-1: #9ec5f4;
-  --lmcp-chart-funnel-2: #6da7ec;
-  --lmcp-chart-funnel-3: #3987e5;
-  --lmcp-chart-funnel-4: #256abf;
-  --lmcp-chart-funnel-5: #184f95;
+  --lmcp-chart-blue: var(--jh-violet);
+  --lmcp-chart-orange: var(--jh-coral);
+  --lmcp-chart-aqua: var(--jh-mint);
+  --lmcp-chart-yellow: var(--jh-sun);
+  --lmcp-chart-magenta: var(--jh-sky);
+  --lmcp-chart-funnel-1: color-mix(in srgb, var(--jh-violet) 100%, var(--jh-surface));
+  --lmcp-chart-funnel-2: color-mix(in srgb, var(--jh-violet) 82%, var(--jh-surface));
+  --lmcp-chart-funnel-3: color-mix(in srgb, var(--jh-violet) 66%, var(--jh-surface));
+  --lmcp-chart-funnel-4: color-mix(in srgb, var(--jh-violet) 52%, var(--jh-surface));
+  --lmcp-chart-funnel-5: color-mix(in srgb, var(--jh-violet) 40%, var(--jh-surface));
 }
 
 @theme inline {
@@ -111,15 +111,33 @@
   --radius-xl: 1rem;
 }
 
+/* Self-hosted variable fonts (SIL OFL, see LICENSES/), Latin subset only. A system font shows until they arrive. */
+@font-face {
+  font-family: "DM Sans Variable";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 1000;
+  src: url("./fonts/dm-sans-latin-wght-normal.woff2") format("woff2-variations");
+}
+@font-face {
+  font-family: "Bricolage Grotesque Variable";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 200 800;
+  src: url("./fonts/bricolage-grotesque-latin-wght-normal.woff2") format("woff2-variations");
+}
+
 * { border-color: var(--lmcp-border); }
 html { color-scheme: light dark; }
 body {
   background-color: var(--lmcp-background);
   color: var(--lmcp-foreground);
-  font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-family: "DM Sans Variable", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
+
+h1, h2, h3 { font-family: "Bricolage Grotesque Variable", "DM Sans Variable", ui-sans-serif, system-ui, sans-serif; }
 
 /* Browser surfaces nobody draws, themed from the same palette instead of
    left at the user-agent default. */

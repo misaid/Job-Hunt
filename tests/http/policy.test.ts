@@ -90,16 +90,16 @@ describe('client tool policy', () => {
     expect(await listTools('claude')).toContain('send_message');
     expect(await listTools('codex')).toContain('send_message');
   });
-  it('no HTTP client sees take_over', async () => {
-    for (const c of ['claude', 'codex', 'muse'] as const) expect(await listTools(c)).not.toContain('take_over');
+  it('no client sees take_over: the tool is gone', async () => {
+    for (const c of ['claude', 'codex', 'muse', undefined] as const) expect(await listTools(c)).not.toContain('take_over');
   });
   it('stdio build (no client) lists all tools', async () => {
     const names = await listTools();
-    for (const n of ['take_over', 'send_message', 'auth_status', 'export_data']) expect(names).toContain(n);
+    for (const n of ['send_message', 'auth_status', 'export_data']) expect(names).toContain(n);
   });
   it('denied sets match the policy', () => {
-    expect([...deniedTools('claude')]).toEqual(['take_over']);
-    expect(deniedTools('muse').size).toBe(9);
+    expect([...deniedTools('claude')]).toEqual([]);
+    expect(deniedTools('muse').size).toBe(8);
   });
   it('muse cannot change settings but can still read them', async () => {
     const names = await listTools('muse');

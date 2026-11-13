@@ -11,7 +11,8 @@ export interface SettingsProps {
 }
 
 /** A number box that can be empty while typing: clearing it must not snap to 0 under the cursor. */
-function NumField({ value, onChange, min, max }: { value: number | ''; onChange: (value: number | '') => void; min: number; max?: number }) {
+/** `scale` shows a stored value in a bigger unit (1000 turns milliseconds into seconds). */
+function NumField({ value, onChange, min, max, scale = 1 }: { value: number | ''; onChange: (value: number | '') => void; min: number; max?: number; scale?: number }) {
   return (
     <input
       type="number"
@@ -19,8 +20,9 @@ function NumField({ value, onChange, min, max }: { value: number | ''; onChange:
       {...(max === undefined ? {} : { max })}
       aria-invalid={value === '' ? true : undefined}
       className="rounded border px-2 py-1 text-sm tabular-nums aria-[invalid=true]:border-coral-ink"
-      value={value}
-      onChange={(e) => onChange(e.target.value === '' ? '' : Number(e.target.value))}
+      {...(scale === 1 ? {} : { step: 0.5 })}
+      value={value === '' ? '' : value / scale}
+      onChange={(e) => onChange(e.target.value === '' ? '' : Math.round(Number(e.target.value) * scale))}
     />
   );
 }
@@ -33,6 +35,7 @@ export default function Settings({ payload }: SettingsProps) {
   const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
 
   const handleInput = (key: string, value: string | number | boolean) => {
+    setMessage(null);
     setForm((prev) => ({ ...prev, [key]: value }));
   };
 
@@ -62,7 +65,7 @@ export default function Settings({ payload }: SettingsProps) {
       <div className="flex items-start gap-2 rounded-xl border border-sky-200 bg-sky-50 p-3 text-xs text-sky-900 dark:border-sky-400/20 dark:bg-sky-400/10 dark:text-sky-200">
         <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
         <p>
-          Change any cap or limit, then click Save. Writes go through the dashboard server and are validated the same way as the <code className="rounded bg-sky-100 px-1 py-0.5 font-mono dark:bg-sky-400/20">update_settings</code> tool.
+          Change any cap or limit, then click Save. Values are checked before they are stored, the same way as when your assistant changes them.
         </p>
       </div>
 
@@ -88,11 +91,11 @@ export default function Settings({ payload }: SettingsProps) {
                 <NumField min={1} value={form.messagesPerDay} onChange={(v) => handleInput('messagesPerDay', v)} />
               </label>
               <label className="flex flex-col gap-1 text-xs">
-                <span className="text-muted-foreground">Max per-campaign per day (invites)</span>
+                <span className="text-muted-foreground">Max per-campaign per day (invites, 0 = no limit)</span>
                 <NumField min={0} value={form.maxInvitesPerCampaignPerDay} onChange={(v) => handleInput('maxInvitesPerCampaignPerDay', v)} />
               </label>
               <label className="flex flex-col gap-1 text-xs sm:col-span-2">
-                <span className="text-muted-foreground">Max per-campaign per day (messages)</span>
+                <span className="text-muted-foreground">Max per-campaign per day (messages, 0 = no limit)</span>
                 <NumField min={0} value={form.maxMessagesPerCampaignPerDay} onChange={(v) => handleInput('maxMessagesPerCampaignPerDay', v)} />
               </label>
             </div>
@@ -125,19 +128,19 @@ export default function Settings({ payload }: SettingsProps) {
             </h2>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               <label className="flex flex-col gap-1 text-xs">
-                <span className="text-muted-foreground">Min delay (ms)</span>
-                <NumField min={0} value={form.minDelayMs} onChange={(v) => handleInput('minDelayMs', v)} />
+                <span className="text-muted-foreground">Shortest pause between actions (seconds)</span>
+                <NumField min={0} scale={1000} value={form.minDelayMs} onChange={(v) => handleInput('minDelayMs', v)} />
               </label>
               <label className="flex flex-col gap-1 text-xs">
-                <span className="text-muted-foreground">Max delay (ms)</span>
-                <NumField min={0} value={form.maxDelayMs} onChange={(v) => handleInput('maxDelayMs', v)} />
+                <span className="text-muted-foreground">Longest pause between actions (seconds)</span>
+                <NumField min={0} scale={1000} value={form.maxDelayMs} onChange={(v) => handleInput('maxDelayMs', v)} />
               </label>
               <label className="flex flex-col gap-1 text-xs">
-                <span className="text-muted-foreground">Note limit (chars)</span>
+                <span className="text-muted-foreground">Note limit (characters)</span>
                 <NumField min={1} value={form.noteMaxChars} onChange={(v) => handleInput('noteMaxChars', v)} />
               </label>
               <label className="flex flex-col gap-1 text-xs">
-                <span className="text-muted-foreground">Message limit (chars)</span>
+                <span className="text-muted-foreground">Message limit (characters)</span>
                 <NumField min={1} value={form.messageMaxChars} onChange={(v) => handleInput('messageMaxChars', v)} />
               </label>
             </div>
@@ -178,13 +181,13 @@ export default function Settings({ payload }: SettingsProps) {
         <div className="flex items-center justify-between gap-3">
           <div>
             {message === null ? null : message.kind === 'ok'
-              ? <p role="status" className="text-xs text-emerald-600 dark:text-emerald-400">{message.text}</p>
+              ? <p role="status" className="text-xs text-mint-ink">{message.text}</p>
               : <p role="alert" className="rounded-lg bg-coral-soft px-3 py-2 text-xs font-semibold text-coral-ink">{message.text}</p>}
           </div>
           <button
             type="submit"
             disabled={saving}
-            className="inline-flex items-center gap-1.5 rounded-md bg-foreground px-3 py-1.5 text-xs font-medium text-background hover:opacity-90 disabled:opacity-40"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-violet px-3.5 py-2 text-sm font-bold text-on-violet hover:opacity-90 disabled:opacity-40"
           >
             {saving ? 'Saving…' : 'Save settings'}
           </button>

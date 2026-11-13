@@ -94,7 +94,7 @@ Then connect a client (see its guide) and call `mcp_status` (should report the s
 and `list_scheduled_tasks` (empty list on a fresh install).
 
 Over HTTP, `mcp_status` reports the dashboard URL without its `?t=` token (the token authorises the
-dashboard API, including sends and hand-over, so no HTTP client is given it). To open the dashboard
+dashboard API, including sends, so no HTTP client is given it). To open the dashboard
 remotely, read the token yourself from `<dataDir>/dashboard-token` on the desktop and append `?t=<token>`.
 
 ## Manual end-to-end checklist (laptop to desktop)
@@ -130,6 +130,6 @@ on real devices:
   restart), or `LINKEDIN_MCP_TAILSCALE_LOGINS` is set and the `Tailscale-User-Login` header is missing or not listed.
 - **Connection refused or timeout**: the desktop is asleep or offline, `serve` is not running, or
   `tailscale serve status` shows nothing. Re-run the `tailscale serve` command.
-- **`serve` exits with "lock is held"**: a stdio MCP or another service owns the browser. Stop it (or use
-  its dashboard's Hand over) and start `serve` again. A server in standby refuses browser tools.
+- **`serve` exits with "lock is held"**: a stdio MCP or another service owns the browser. Stop it and start
+  `serve` again. A server in standby refuses browser tools.
 - **Tools missing for Muse**: by design, see [muse.md](muse.md).

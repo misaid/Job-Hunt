@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { runtime, resetRuntimeForTests } from '../../src/runtime/runtime.js';
-import { activate, drainBrowser, stopDashboard } from '../../src/runtime/activate.js';
+import { activate, drainBrowser, releasePendingLock, stopDashboard } from '../../src/runtime/activate.js';
 import { buildStandbyDeps } from '../../src/deps.js';
 import { loadConfig } from '../../src/config.js';
 import { acquireInstanceLock } from '../../src/runtime/instance-lock.js';
@@ -34,6 +34,20 @@ describe('activate', () => {
     expect((deps as { session?: unknown }).session).toBe(session);
     expect(runtime.mode()).toBe('active');
     expect(fs.existsSync(path.join(dir, 'mcp.lock'))).toBe(true);
+  });
+
+  it('releases a lock it acquired itself when shutdown arrives during launch', async () => {
+    const deps = buildStandbyDeps(loadConfig({ LINKEDIN_MCP_DATA_DIR: dir }));
+    let finish!: () => void;
+    const launch = () => new Promise<never>((resolve) => { finish = () => resolve(fakeSession()); });
+    const pending = activate(deps, { launch });
+    await vi.waitFor(() => expect(fs.existsSync(path.join(dir, 'mcp.lock'))).toBe(true));
+    runtime.beginShutdown();
+    releasePendingLock();
+    expect(fs.existsSync(path.join(dir, 'mcp.lock'))).toBe(false);
+    finish();
+    await expect(pending).rejects.toMatchObject({ code: 'SHUTTING_DOWN' });
+    expect(fs.existsSync(path.join(dir, 'mcp.lock'))).toBe(false);
   });
 
   it('accepts an already-acquired lock instead of acquiring again', async () => {

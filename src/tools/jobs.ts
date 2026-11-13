@@ -4,6 +4,7 @@ import type { Deps } from '../deps.js';
 import { registerTool } from '../mcp/register.js';
 import { AppError } from '../errors.js';
 import { scoreJobFit } from '../domain/fit.js';
+import { jobDetailPayload } from '../dashboard/api.js';
 
 export async function searchJobs(deps: Deps, input: { keywords: string; location: string; limit?: number }) {
   const keywords = input.keywords.trim();
@@ -100,6 +101,22 @@ export async function setJobStatus(deps: Deps, input: { jobId: string; status: J
   return deps.store.setJobStatus(input.jobId, input.status, input.note);
 }
 
+/**
+ * Same as the dashboard's Restore: a cleared or rejected job goes back to the stage it was in. A job that is
+ * already live is returned unchanged with restored false, so a repeated call or a stale Undo is harmless.
+ */
+export async function restoreJob(deps: Deps, input: { jobId: string }) {
+  const job = deps.store.getJob(input.jobId);
+  if (job.status !== 'skipped' && job.status !== 'rejected') return { job, restored: false };
+  return { job: deps.store.restoreJob(job.id), restored: true };
+}
+
+/** One stored job with its fit, description, campaign link, top contacts and stage history. Stored data only: no browser. */
+export async function getJob(deps: Deps, input: { jobId: string }) {
+  deps.store.getJob(input.jobId);
+  return jobDetailPayload(deps.store.raw(), input.jobId);
+}
+
 const WORKPLACE_TYPES = ['on_site', 'remote', 'hybrid', 'unknown'] as const;
 
 export async function addJobForCampaign(deps: Deps, input: {
@@ -150,11 +167,13 @@ export function registerJobTools(server: McpServer, deps: Deps): void {
   registerTool(server, deps, 'set_job_status', "Set a stored job record's status and optional note, including an interview-pipeline stage (campaign_started, phone_screen, onsite, offer, rejected). jobId is the internal job_... id from search_jobs or list_jobs, not LinkedIn's posting id.", z.object({
     jobId: z.string(), status: z.enum(JOB_STATUSES), note: z.string().optional(),
   }), setJobStatus);
+  registerTool(server, deps, 'restore_job', 'Undo a clear or a rejection: put a skipped or rejected job back in the stage it was in (the dashboard\'s Restore). A job that is not cleared is returned unchanged with restored false. Prefer this to set_job_status back to new, which forgets the earlier stage. Returns { job, restored }.', z.object({ jobId: z.string() }), restoreJob);
+  registerTool(server, deps, 'get_job', 'Read one stored job by its internal job_... id: status, stage history, fit against your profile, the campaign description, linked campaign, and its top contacts. Reads stored data only and never opens LinkedIn.', z.object({ jobId: z.string() }), getJob);
   registerTool(server, deps, 'add_job_for_campaign', 'Create a job record for a campaign that has none — e.g. one applied to directly, never found through search_jobs — so set_job_status and the dashboard work the same way for it as for any discovered posting. Fields default from the campaign (title from roleTitle, status "applied" if the campaign has appliedAt, else "campaign_started"); override any of them. Calling it again for the same campaign returns the existing job unchanged.', z.object({
     campaignId: z.string(), title: z.string().optional(), location: z.string().optional(),
     workplaceType: z.enum(WORKPLACE_TYPES).optional(), url: z.string().optional(), postedAt: z.string().optional(),
   }), addJobForCampaign);
-  registerTool(server, deps, 'add_applied_job', 'Record a job you already applied to outside search_jobs — e.g. applied directly on a company\'s own site — as a stored job with status "applied", so it shows up in list_jobs, the Applied tab, and set_job_status like any discovered posting. It has no campaign yet; follow up with add_campaign_for_job or create_campaign_from_job to track outreach against it. Each call creates a new job record — there\'s no posting id to dedupe on, so don\'t call it twice for the same application.', z.object({
+  registerTool(server, deps, 'add_applied_job', 'DEPRECATED: use save_discovered_job followed by record_submission, which are idempotent. Record a job you already applied to outside search_jobs — e.g. applied directly on a company\'s own site — as a stored job with status "applied", so it shows up in list_jobs, the Applied tab, and set_job_status like any discovered posting. It has no campaign yet; follow up with add_campaign_for_job or create_campaign_from_job to track outreach against it. Each call creates a new job record — there\'s no posting id to dedupe on, so don\'t call it twice for the same application.', z.object({
     company: z.string(), title: z.string(), location: z.string().optional(),
     workplaceType: z.enum(WORKPLACE_TYPES).optional(), url: z.string().optional(), postedAt: z.string().optional(),
     note: z.string().optional(),

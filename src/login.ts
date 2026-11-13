@@ -22,7 +22,7 @@ async function main(): Promise<void> {
       }
       await new Promise((resolve) => setTimeout(resolve, POLL_MS));
     }
-    throw new Error('Timed out waiting for a LinkedIn login. Run `npm run login` again and complete the sign-in.');
+    throw new Error('Timed out waiting for a LinkedIn login. Run `jobhunt login` again and complete the sign-in (the service must be stopped first).');
   } finally {
     await handle.close();
   }

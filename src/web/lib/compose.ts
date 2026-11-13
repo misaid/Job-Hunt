@@ -12,6 +12,9 @@ export function canReview(check: DraftCheck | null, busy: boolean): { enabled: b
   return { enabled: false, reason: first.message };
 }
 
+/** Shown when the dashboard was opened without the running assistant session behind it. */
+export const READONLY_TEXT = 'This dashboard is view-only. Open it from the link your assistant session gives you to read, draft and send.';
+
 export type ActionErrorKind = 'readonly' | 'ambiguous' | 'stale' | 'busy' | 'other';
 export interface ActionError { kind: ActionErrorKind; text: string }
 
@@ -21,7 +24,7 @@ const STALE_CODES = new Set(['REVIEW_STALE', 'RECIPIENT_MISMATCH']);
 export function describeActionError(err: unknown): ActionError {
   if (!(err instanceof ApiError)) return { kind: 'other', text: err instanceof Error ? err.message : String(err) };
   const withRemedy = err.remedy === undefined ? err.message : `${err.message}. ${err.remedy}`.replace(/\.\.\s/g, '. ');
-  if (err.code === 'DASHBOARD_READONLY') return { kind: 'readonly', text: 'Start the MCP to use this' };
+  if (err.code === 'DASHBOARD_READONLY') return { kind: 'readonly', text: READONLY_TEXT };
   if (err.code === 'AMBIGUOUS_WRITE') {
     const text = withRemedy.includes('Do not retry') ? withRemedy : `${withRemedy} Do not retry this approval; check LinkedIn manually.`;
     return { kind: 'ambiguous', text };

@@ -1,8 +1,26 @@
 # jobhunt
 
-jobhunt is a Claude Code plugin for a whole job search on your own machine. You ask for jobs in plain words ("search for backend developer jobs in Edmonton and Calgary"). It searches several sources, scores each job against your profile, tailors your resume and cover letter, fills the application up to the review page, and runs LinkedIn outreach (connection requests, messages, follow-ups) that only sends what you approve. A background service keeps a dashboard (J\*b Hunt) and the one LinkedIn browser running all the time.
+**Run your whole job search from Claude Code, on your own machine.** Ask for jobs in plain words ("search for backend developer jobs in Edmonton and Calgary"). jobhunt searches several sources, scores each job against your profile, tailors your resume and cover letter, fills the application up to the review page, and runs LinkedIn outreach (connection requests, messages, follow-ups). **Nothing is submitted or sent without your approval.** A dashboard (J\*b Hunt) shows your board, outreach queue and stats.
 
-The flow, in six lines:
+> **Heads up:** automating LinkedIn is against LinkedIn's User Agreement. jobhunt keeps volume low (10 connection requests a day, 40 a week) and a human approves every message, which reduces but does not remove the risk of account restriction. Use an account you are willing to risk. It is not affiliated with LinkedIn, Indeed or any job board.
+
+## Contents
+
+[Try it without LinkedIn](#try-the-dashboard-in-two-minutes-no-linkedin-needed) · [Quick start](#quick-start) · [Requirements](#requirements) · [Install and first run](#install-and-first-run) · [The flow](#the-jobhunt-flow) · [Background service](#the-background-service) · [One browser, many agents](#one-browser-many-agents) · [Troubleshooting](#troubleshooting) · [Reference](#linkedin-outreach-reference)
+
+## Try the dashboard in two minutes (no LinkedIn needed)
+
+Want to see it first? This runs the dashboard on fake data. It never touches LinkedIn or your files.
+
+```bash
+git clone https://github.com/misaid/linkedin-mcp && cd linkedin-mcp
+npm ci && npx vite build
+npx tsx scripts/demo-dashboard.ts 8899
+```
+
+Open the address it prints (it ends in `?t=demo-token`) and try the tabs: Board, Outreach (turn on Triage mode), Campaigns, People, Insights, Settings. Press Ctrl/Cmd-K to search and jump to any tab, job, person or campaign (`?` lists the keyboard shortcuts). Press Ctrl+C to stop and delete the fake data.
+
+## The flow in six lines
 
 1. **Search**: one request, several titles and places; every job is saved, fit-scored and ranked.
 2. **Pick** per job: apply now, campaign first (look for a referral before applying), or skip.
@@ -13,23 +31,31 @@ The flow, in six lines:
 
 ## Quick start
 
-1. Install the requirements below (Node, Claude Code, the Claude in Chrome extension, a LaTeX distribution).
-2. In Claude Code:
+You need Node 22.13 or newer (22.22.2 or newer to run the tests) and [Claude Code](https://claude.com/claude-code). The full list is under [Requirements](#requirements).
+
+1. In Claude Code, add the plugin:
 
    ```
    /plugin marketplace add misaid/linkedin-mcp
    /plugin install jobhunt@jobhunt
+   ```
+
+2. Run setup and answer its questions:
+
+   ```
    /jobhunt:setup
    ```
 
-3. Follow setup. It builds the plugin, creates your data folder, asks for your resume variants, preferences and work history, signs you in to LinkedIn, installs the background service, connects Claude Code to it and prints the dashboard address.
-4. Say "search for IT support jobs in Calgary".
+   It builds the plugin, creates your jobhunt data folder (`~/.jobhunt`), asks for your resume variants, preferences and work history, signs you in to LinkedIn (a browser window opens once), installs the background service, connects Claude Code to it and prints your dashboard address.
 
-Everything else in this file explains those steps in detail, or covers what to do when something goes wrong ([Troubleshooting](#troubleshooting)). To check your own install end to end, use the [smoke checklist](docs/jobhunt-smoke-checklist.md). To brief an agent on what jobhunt is, what changed and every tool, give it the [agent briefing prompt](docs/jobhunt-agent-prompt.md).
+3. Check it worked: `node "${CLAUDE_PLUGIN_ROOT}/dist/cli-main.js" doctor` (or `jobhunt doctor` if the command is on your PATH) should report no errors, and the dashboard address from setup should open. If not, see [Troubleshooting](#troubleshooting).
+4. Say **"search for IT support jobs in Calgary"**.
+
+Setup is safe to run again: it checks what exists and does only what is missing. To verify an install end to end use the [smoke checklist](docs/jobhunt-smoke-checklist.md). To brief another agent on jobhunt and its tools, give it the [agent briefing prompt](docs/jobhunt-agent-prompt.md).
 
 ## Requirements
 
-- **Node >= 22.13** (SQLite state uses `node:sqlite`).
+- **Node >= 22.13** (SQLite state uses `node:sqlite`). Running the test suite (dev dependencies such as jsdom) needs Node >= 22.22.2.
 - **Claude Code**.
 - **Claude in Chrome**, the Chrome extension that lets Claude Code drive your own Chrome. jobhunt uses it for hiring.cafe, the Indeed "Jobs for you" feed, reading postings that are not on LinkedIn, and filling applications. Without it those steps are skipped and reported.
 - **The Indeed connector** (optional). A claude.ai connector you switch on yourself in your claude.ai connector settings; a plugin cannot do that for you. Without it Indeed search is skipped and reported.
@@ -58,7 +84,8 @@ Then run `/jobhunt:setup` (it also runs on its own, inline, the first time any j
 | `jobhunt bootstrap` | Installs dependencies and builds if that has not happened, and fetches the Playwright Chromium browser (the headless browser the service uses for LinkedIn). Safe to repeat. |
 | Data folder | Creates `~/.jobhunt` (or `JOBHUNT_DIR`). Offers to import an old `~/.proficiently` folder. |
 | Interview and files | Your folder of resume variants (and an optional base cover letter), job preferences in your order of preference, optional LinkedIn contacts export, a work history interview and an answer bank for application forms. |
-| `jobhunt doctor` | Checks Node, `pdflatex` and whether the service is installed. A `FAIL` must be fixed; a `warn` is reported as a gap. |
+| `jobhunt doctor` | Checks Node, `pdflatex`, whether the service is installed and running, whether the MCP endpoint answers, the saved browser profile, Chromium and the Claude Code registration. It never launches a browser. A `FAIL` must be fixed; a `warn` is reported as a gap. |
+| `jobhunt clients` | `list`, `rotate <claude\|codex\|muse>` or `revoke <name>` the per-client MCP tokens (the same as `npm run clients --`). |
 | `jobhunt login` | Opens a visible Chromium window for you to sign in to LinkedIn once. Needs a display, and the service must not be running (see [The background service](#the-background-service)). |
 | `jobhunt service install` | Installs and starts the always-on service. |
 | `jobhunt register` | Adds the service's MCP endpoint to Claude Code with a client token. |
@@ -181,7 +208,7 @@ Only one headless Chromium may use the LinkedIn profile at a time, but several a
 - **Requests queue first in, first out**, with interactive requests ahead of routine (scheduled) ones. A running action is never interrupted.
 - **Waiting is patient.** The default wait is 180 seconds, adjustable with `LINKEDIN_MCP_BROWSER_WAIT_MS` (in milliseconds). A waiting request says what it is queued behind, for example `browser busy: queued behind "reading a thread" (position 2)`. If the wait runs out the request fails with `BROWSER_BUSY` and nothing was started; ask again.
 - **The queue is visible.** `mcp_status` returns a `browserQueue` with what is running and how many are waiting, and the dashboard status strip shows the same.
-- **A second server goes to standby**, so starting `npm run serve` by hand while the service runs never launches a second Chromium (see [One MCP at a time](#one-mcp-at-a-time)).
+- **A second server never launches a second Chromium.** A stdio MCP goes to standby; `npm run serve` started by hand while the service runs exits with an error (see [One MCP at a time](#one-mcp-at-a-time)).
 
 Claude in Chrome is a different browser: your own Chrome, driven by the agent session itself, not by the service. It is used for hiring.cafe, the Indeed feed, postings outside LinkedIn and filling applications, each in a tab the session opened itself. The service's queue does not hold those calls.
 
@@ -235,12 +262,12 @@ If you used the Proficiently plugin before, `jobhunt import-proficiently` copies
 
 ## Troubleshooting
 
-Start with `jobhunt doctor` (Node, `pdflatex`, whether the service is installed) and `jobhunt service status`.
+Start with `jobhunt doctor` (Node, `pdflatex`, the service, the endpoint, the session, Chromium and the registration) and `jobhunt service status`.
 
 - **See what the service is doing:** `jobhunt service logs -n 200`. The log file is `<data dir>/logs/service.log`.
 - **`MCP_RUNNING` on `jobhunt login`:** the service holds the browser profile. Stop it, log in, start it: `jobhunt service stop`, `jobhunt login`, `jobhunt service start`. If you started a server by hand with `npm run serve`, stop that one instead.
 - **Port in use** (`Dashboard port 8787 is already in use`): something else listens there, often a hand-started `npm run serve` or `npm run dashboard`, or a second copy of the service. Stop it, or move the service with `LINKEDIN_MCP_DASHBOARD_PORT` and `jobhunt service install`. The MCP port is `LINKEDIN_MCP_HTTP_PORT`.
-- **Hand-started `npm run serve` conflicts with the service:** only one server may own the browser. The second goes to standby or exits. Stop the hand-started one and use `jobhunt service`.
+- **Hand-started `npm run serve` conflicts with the service:** only one server may own the browser, and it is never taken over. A second server stays on standby (it answers `mcp_status` but refuses browser tools) or exits. Stop the hand-started one and use `jobhunt service`.
 - **"browser busy: queued behind ..." / `BROWSER_BUSY`:** another action held the browser for the whole wait. Ask again, or raise `LINKEDIN_MCP_BROWSER_WAIT_MS` (and see the note on which variables reach the service).
 - **`dist/serve.js not found; run npm run build first`** from `service install`: the plugin directory is not built. Run `npm ci && npm run build` there.
 - **`path matches: no`** in `service status`: the unit points at an older plugin copy, or you set an allowlisted environment variable in your shell that the unit does not have. Build the new copy if needed and run `jobhunt service install` again.
@@ -269,23 +296,24 @@ Nothing is sent without a prepared approval id. The installed service runs read-
 
 | Area | What it does | Tools |
 |---|---|---|
-| Campaigns | A campaign per job you applied to; update, list, inspect | `create_campaign`, `create_campaign_from_job`, `add_campaign_for_job`, `update_campaign`, `archive_campaign`, `unarchive_campaign`, `list_campaigns`, `get_campaign`, `list_targets` |
-| People | Search a company, rank by role fit, persona, degree and mutuals; notes | `search_people`, `list_connections`, `refresh_people`, `resolve_unknown`, `set_person_note` |
-| Connection requests | With or without a note, sent only after approval | `prepare_connection_request(s)`, `send_connection_request`, `check_accepted_connections` |
-| Messages | Drafting context, messages and follow-ups, sent only after approval | `get_outreach_context`, `prepare_message`, `prepare_follow_up`, `record_humanized`, `send_message`, `list_approvals`, `cancel_approval`, `log_reply` |
-| Replies | Read the Focused inbox list without opening threads; read one chosen person's thread; rate it | `check_inbox`, `check_replies`, `rate_thread` |
-| Jobs | Search postings (newest first, fully remote hidden), track the pipeline, score fit | `search_jobs`, `list_jobs`, `set_job_status`, `add_job_for_campaign`, `add_applied_job`, `score_job_fit` |
+| Campaigns | A campaign per job you applied to; update, list, inspect | `create_campaign` (returns the existing campaign for the same company and role), `create_campaign_from_job`, `add_campaign_for_job`, `update_campaign`, `archive_campaign`, `unarchive_campaign`, `list_campaigns`, `get_campaign`, `list_targets` |
+| People | Search a company, rank by role fit, persona, degree and mutuals; notes | `search_people`, `list_connections` (a live LinkedIn search, not a stored read), `get_person` (stored data only), `refresh_people`, `resolve_unknown`, `set_person_note` |
+| Connection requests | With or without a note, sent only after approval | `prepare_connection_request`, `prepare_connection_requests`, `send_connection_request`, `check_accepted_connections` (20 profiles per call by default), `clear_accepted_connection` |
+| Messages | Drafting context, messages and follow-ups, sent only after approval | `get_outreach_context`, `prepare_message`, `prepare_follow_up`, `record_humanized`, `send_message`, `list_approvals`, `cancel_approval`, `clear_follow_up`, `log_reply` |
+| Today | Read the Today list from stored data, clear one person off a rung (a cleared draft also loses its approval), snooze or unsnooze someone | `get_today`, `clear_today_item`, `snooze_person`, `unsnooze_person` |
+| Replies | Read the Focused inbox list without opening threads; read one chosen person's thread (it logs the reply for the stats, once per message); rate it | `check_inbox`, `check_replies`, `rate_thread` |
+| Jobs | Search postings (newest first, fully remote hidden), track the pipeline, score fit | `search_jobs`, `save_discovered_job`, `list_jobs`, `get_job` (stored data only), `score_job_fit`, `set_job_status`, `restore_job`, `record_submission`, `add_job_for_campaign`, `add_applied_job` (deprecated: use `save_discovered_job` and `record_submission`) |
 | Profile and variants | Candidate profile for fit and drafting; message variants | `save_my_profile`, `get_my_profile`, `save_variant`, `list_variants` |
 | Photos and logos | On-demand capture, paced, 10 per call | `capture_media` |
-| Stats, settings, data | Stats, pacing, quiet hours, daily goals, export and import | `get_outreach_stats`, `get_settings`, `update_settings`, `export_data`, `import_data` |
-| Session and runtime | Sign-in, readiness, closing a stuck messaging overlay, standby and take-over | `auth_status`, `is_ready`, `close_overlay`, `mcp_status`, `take_over` |
+| Stats, settings, data | Stats, pacing (`get_settings` also shows the sends left today and this week), quiet hours, daily goals, export and import. Caps have ceilings on write: 25 connection requests a day, 100 a week, 50 messages a day | `get_outreach_stats`, `get_settings`, `update_settings`, `export_data`, `import_data` |
+| Session and runtime | Sign-in, readiness, closing a stuck messaging overlay, who owns the browser, and a no-browser health view in `mcp_status` (data version, pending drafts, caps left, scheduler and action errors) | `auth_status`, `is_ready` (deprecated: use `auth_status`), `close_overlay`, `mcp_status` |
 | Scheduled tasks and notifications | Daily read/draft routines in the central service, review notifications | `create_scheduled_task`, `list_scheduled_tasks`, `cancel_scheduled_task`, `list_notifications`, `mark_notification` |
 
 **Dashboard (J\*b Hunt)**: Board (kanban and list of applied jobs, archive with undo, restore, job drawer with fit and best contacts), Outreach (who replied, accepted or is due a follow-up; read thread and draft; edit; review; "Yes, send to <name>"), Campaigns, Insights (KPIs, send-time heatmap, pipeline, leaderboard) and Settings (daily goals, variants). It runs inside the service.
 
 **Safety**: single-use approvals with a 15 minute life; `[ ] < > { }` and look-alikes refused on every send path; placeholder, recipient, duplicate, pacing and quiet-hours checks at send time; a canceled approval is never sent; one MCP, one Chromium and one dashboard at a time; shutdown waits for a send in progress.
 
-**Added in v2**: the J\*b Hunt dashboard redesign, inbox reading without opening threads (`check_inbox`, single-person `check_replies`, `rate_thread`), sending from the dashboard with review and confirm, the forbidden-character rule, stronger approval checks, and the one-MCP lock with standby, `mcp_status`, `take_over` and the Hand over banner.
+**Added in v2**: the J\*b Hunt dashboard redesign, inbox reading without opening threads (`check_inbox`, single-person `check_replies`, `rate_thread`), sending from the dashboard with review and confirm, the forbidden-character rule, stronger approval checks, and the one-MCP lock with standby and `mcp_status`.
 
 State file version is 4 in the current build (an upgrade writes a `state.json.v<N>.bak` for the older version once; unsupported versions are rejected with `STATE_VERSION`).
 
@@ -422,7 +450,7 @@ desktop checklist), [Claude Code](docs/connect/claude.md), [Codex](docs/connect/
 - Every authenticated request is appended to `audit.log` with the client name, method and tool (never the token). Refused requests (401/403/404) are not logged.
 - Muse cannot see or call `send_message`, `send_connection_request`, `auth_status`, `close_overlay`,
   `capture_media`, `export_data`, `import_data` or `update_settings` (it can still read them with
-  `get_settings`). No HTTP client gets `take_over`.
+  `get_settings`).
 - Scheduled tasks never send. Every send still needs a fresh approval and your explicit go-ahead.
 - Tailscale's own header and `Host` behaviour is covered by the manual checklist, not by automated tests.
 
@@ -457,7 +485,7 @@ dashboard's notifications strip.
 | `npm run login` | the same sign-in from a source checkout (refreshes an expired session) |
 | `npm run mcp` | run a stdio server (what a stdio client launches) |
 | `npm run serve` | run the central Streamable HTTP service by hand, with the scheduler (the installed service does this for you) |
-| `npm run clients -- list\|rotate <name>\|revoke <name>` | manage per-client bearer tokens |
+| `npm run clients -- list\|rotate <name>\|revoke <name>` | manage per-client bearer tokens (also `jobhunt clients ...`) |
 | `npm test` | unit and fixture tests, no network |
 | `npm run typecheck` | strict TypeScript check |
 | `LINKEDIN_SMOKE=1 npm run smoke -- --company "Acme"` | read-only live search, never sends |
@@ -533,15 +561,11 @@ a lock (`mcp.lock` in the data directory) and stays active. A second one starts 
 
 - `mcp_status` reports whether this server is active or on standby, where the
   dashboard is, and the browser queue.
-- A server that starts on standby announces itself, and the active dashboard shows a
-  pinned banner with **Hand over** (confirm; the active server closes its browser and
-  dashboard, the lock is released and the waiting one activates) or **Keep this one**
-  (decline; the waiter stays on standby). After a hand-over the old dashboard says it
-  has been disconnected.
-- `take_over` is the other route, for when the owner already agreed in chat: it signals
-  the active server to shut down and waits up to ten seconds for it to exit. It does
-  not offer Keep/Hand over; a busy owner is refused, and if the owner is still running
-  after the wait the call reports that and the server stays on standby.
+- A standby never asks the active server to step down and never signals it. If the owner
+  exits (or was still starting), the standby takes the browser on its next tool call. While
+  the owner is alive, browser tools answer `MCP_STANDBY`: use the owner's session, or stop it
+  and retry.
+- If the owner's dashboard stops answering, it shows a "Disconnected" banner.
 - `jobhunt login`, `npm run login` and `npm run smoke` refuse to run while an MCP server is running.
 
 ### Manual end-to-end check
@@ -601,5 +625,7 @@ The packaged skills in `skills/` are built on two MIT licensed open source proje
 Both are declared MIT, see `LICENSES/`. The exact upstream commits are recorded in `skills/UPSTREAM.json`.
 
 ### Licenses
+
+jobhunt itself is MIT licensed (see `LICENSE`). Security notes are in `SECURITY.md`; contributor setup is in `CONTRIBUTING.md`.
 
 The Proficiently repository ships without a LICENSE file or copyright line (it declares MIT in its plugin manifest and README only), so `LICENSES/proficiently-claude-skills-MIT.txt` is a standard MIT text with an explanatory note, attributed to "Proficiently"; confirm with the upstream author if you redistribute.

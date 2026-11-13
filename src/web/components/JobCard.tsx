@@ -1,6 +1,6 @@
 import { motion, useDragControls } from 'motion/react';
 import { GripVertical } from 'lucide-react';
-import { dropTarget, fitTone, nextStage, STAGES, type BoardStage } from '@/lib/board';
+import { dropTarget, fitTone, nextStage, stageAge, STAGES, type BoardStage } from '@/lib/board';
 import type { JobPayload } from '../../shared/api-contract';
 
 const TONE_BAR: Record<ReturnType<typeof fitTone>, string> = {
@@ -19,10 +19,15 @@ export interface JobCardProps {
   onAdvance: (id: string) => void;
   onDrop: (id: string, stage: BoardStage) => void;
   onHover: (stage: BoardStage | null) => void;
+  /** Opens Outreach on someone at this job's company, or says there is nobody. Nothing is drafted or sent. Without it the nudge button is not shown. */
+  onNudge?: (job: JobPayload) => void;
+  onReject?: (id: string) => void;
+  now?: Date;
 }
 
 /** One application. Dragging moves it between columns; only the (i) button opens the job panel. */
-export function JobCard({ job, onOpenJob, onClear, onAdvance, onDrop, onHover }: JobCardProps) {
+export function JobCard({ job, onOpenJob, onClear, onAdvance, onDrop, onHover, onNudge, onReject, now }: JobCardProps) {
+  const age = stageAge(job, now ?? new Date());
   const next = nextStage(job.status);
   const nextName = STAGES.find((stage) => stage.id === next)?.name;
   const tone = fitTone(job.fit);
@@ -73,6 +78,7 @@ export function JobCard({ job, onOpenJob, onClear, onAdvance, onDrop, onHover }:
           <button
             type="button"
             aria-label={`Details for ${job.title}`}
+            data-job-details={job.id}
             title="Job details"
             className="h-6 w-6 rounded-full bg-violet-soft text-xs font-bold italic text-violet-ink"
             onClick={(event) => { event.stopPropagation(); onOpenJob(job.id); }}
@@ -93,7 +99,7 @@ export function JobCard({ job, onOpenJob, onClear, onAdvance, onDrop, onHover }:
         </div>
       </div>
       <div className="mt-2 flex items-center gap-2 text-xs font-bold text-ink-muted">
-        fit {job.fit ?? '—'}
+        Fit {job.fit === null ? '—' : `${job.fit}%`}
         <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-2">
           <motion.span
             className={`block h-full rounded-full ${TONE_BAR[tone]}`}
@@ -103,6 +109,15 @@ export function JobCard({ job, onOpenJob, onClear, onAdvance, onDrop, onHover }:
           />
         </span>
       </div>
+      {age === null ? null : (
+        <p className={age.stale ? 'mt-2 rounded-lg bg-sun-soft px-2 py-1 text-xs font-bold text-sun-ink' : 'mt-2 text-xs text-ink-muted'}>{age.text}</p>
+      )}
+      {age?.stale !== true ? null : (
+        <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1">
+          {onNudge === undefined ? null : <button type="button" className="inline-flex min-h-6 items-center px-1 text-xs font-bold text-violet-ink hover:underline" onClick={() => onNudge(job)} {...stop}>Nudge a contact</button>}
+          {onReject === undefined ? null : <button type="button" className="inline-flex min-h-6 items-center px-1 text-xs font-bold text-ink-muted hover:underline" aria-label={`Mark ${job.title} rejected`} onClick={() => onReject(job.id)} {...stop}>Mark rejected</button>}
+        </div>
+      )}
       {next === null ? null : (
         <button
           type="button"

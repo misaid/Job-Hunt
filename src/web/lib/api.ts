@@ -1,5 +1,20 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { authHeaders } from './token.js';
+import { useVisiblePollTick } from './visible-poll.js';
+
+/** The readable part of a failed response: the JSON `error` field when there is one, never the raw payload. */
+export function errorMessageFrom(text: string, status: number): string {
+  try {
+    const parsed = JSON.parse(text) as { error?: unknown; remedy?: unknown };
+    if (typeof parsed.error === 'string' && parsed.error !== '') {
+      const message = parsed.error.charAt(0).toUpperCase() + parsed.error.slice(1);
+      return typeof parsed.remedy === 'string' && parsed.remedy !== '' ? `${message}. ${parsed.remedy}` : message;
+    }
+  } catch {
+    // Not JSON; fall through.
+  }
+  return text.trim() !== '' && text.length < 200 && !text.trimStart().startsWith('<') ? text : `The dashboard answered with an error (HTTP ${status}).`;
+}
 
 export interface EndpointResult<T> {
   data: T | null;
@@ -34,8 +49,7 @@ export function useEndpoint<T>(path: string, reloadKey: number | string = 0, kee
     fetch(path, { signal: controller.signal, credentials: 'same-origin', headers: authHeaders() })
       .then(async (res) => {
         if (!res.ok) {
-          const text = await res.text();
-          throw new Error(text || `HTTP ${res.status}`);
+          throw new Error(errorMessageFrom(await res.text(), res.status));
         }
         return res.json() as Promise<T>;
       })
@@ -106,105 +120,40 @@ export function setCampaignArchived(campaignId: string, archived: boolean): Prom
   return postJson(`/api/campaign/${encodeURIComponent(campaignId)}/${archived ? 'archive' : 'unarchive'}`, {});
 }
 
-export interface TakeOverState {
-  /** Null when no newer MCP is waiting. */
-  request: { requestedAt: string } | null;
-  pending: boolean;
-  /** "Hand over" was accepted (202): this session is shutting down and neither answer can be given again. */
-  handingOver: boolean;
-  error: string | null;
-  /** The runtime endpoint has failed repeatedly: the MCP server is gone (a hand-over finished, or it stopped). */
-  disconnected: boolean;
-  handOver: () => void;
-  keep: () => void;
+/** Set, change or clear (null) the saved LinkedIn company id and/or company URL for a campaign. */
+export function setCampaignCompany(campaignId: string, patch: { companyId?: string | null; companyUrl?: string | null }): Promise<unknown> {
+  return postJson(`/api/campaign/${encodeURIComponent(campaignId)}/company`, patch);
 }
 
-const TAKEOVER_POLL_MS = 5_000;
+const LIVENESS_POLL_MS = 5_000;
 /** Consecutive failed polls before the dashboard calls itself disconnected (one blip is not an outage). */
 export const DISCONNECT_AFTER_FAILURES = 2;
 
-export type TakeOverAnswerState = { pending: boolean; handingOver: boolean; error: string | null };
-
-/**
- * The banner's answer logic, free of React so it can be tested without a DOM. One answer at a
- * time; once a hand-over is accepted both answers stay off for good (the server refuses them too).
- */
-export class TakeOverAnswer {
-  state: TakeOverAnswerState = { pending: false, handingOver: false, error: null };
-
-  constructor(
-    private readonly post: <T>(path: string, body: unknown) => Promise<T>,
-    private readonly onChange: (state: TakeOverAnswerState) => void,
-    private readonly onKept: () => void,
-  ) {}
-
-  private set(patch: Partial<TakeOverAnswerState>): void {
-    this.state = { ...this.state, ...patch };
-    this.onChange(this.state);
-  }
-
-  clearError(): void {
-    if (this.state.error !== null) this.set({ error: null });
-  }
-
-  async answer(route: 'handover' | 'keep'): Promise<void> {
-    if (this.state.pending || this.state.handingOver) return;
-    this.set({ pending: true, error: null });
-    try {
-      await this.post<unknown>(`/api/runtime/${route}`, {});
-      if (route === 'handover') this.set({ handingOver: true });
-      else this.onKept();
-    } catch (err) {
-      // SHUTTING_DOWN: this session is already going away; keep the buttons off.
-      if (err instanceof ApiError && err.code === 'SHUTTING_DOWN') this.set({ handingOver: true });
-      this.set({ error: err instanceof Error ? err.message : String(err) });
-    } finally {
-      this.set({ pending: false });
-    }
-  }
-}
-
-/** Polls /api/runtime so the owner sees a newer MCP's request, and posts the owner's answer. */
-export function useTakeOverRequest(): TakeOverState {
-  const [request, setRequest] = useState<{ requestedAt: string } | null>(null);
-  const [answerState, setAnswerState] = useState<TakeOverAnswerState>({ pending: false, handingOver: false, error: null });
-  const [flow] = useState(() => new TakeOverAnswer(postJson, setAnswerState, () => setRequest(null)));
+/** Polls /api/runtime so the dashboard can say so when the MCP server has stopped answering. */
+export function useServerLiveness(): { disconnected: boolean } {
   const [disconnected, setDisconnected] = useState(false);
+
+  // Paused while the tab is hidden; one check runs the moment it is visible again.
+  const tick = useVisiblePollTick(LIVENESS_POLL_MS);
+  const failures = useRef(0);
 
   useEffect(() => {
     let live = true;
-    let failures = 0;
-    const failed = (): void => {
-      failures += 1;
-      if (live && failures >= DISCONNECT_AFTER_FAILURES) setDisconnected(true);
-    };
-    const poll = (): void => {
-      fetch('/api/runtime', { credentials: 'same-origin', headers: authHeaders() })
-        .then((res) => {
-          if (!res.ok) throw new Error(`HTTP ${res.status}`);
-          return res.json() as Promise<{ takeOverRequest: { requestedAt: string } | null }>;
-        })
-        .then((body) => {
-          failures = 0;
-          if (!live) return;
-          setDisconnected(false);
-          setRequest(body.takeOverRequest);
-          if (body.takeOverRequest === null) flow.clearError();
-        })
-        .catch(failed);
-    };
-    poll();
-    const timer = setInterval(poll, TAKEOVER_POLL_MS);
-    return () => { live = false; clearInterval(timer); };
-  }, [flow]);
+    fetch('/api/runtime', { credentials: 'same-origin', headers: authHeaders() })
+      .then((res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        // Read the body so the request finishes cleanly, not just its headers.
+        return res.text().then(() => {
+          failures.current = 0;
+          if (live) setDisconnected(false);
+        });
+      })
+      .catch(() => {
+        failures.current += 1;
+        if (live && failures.current >= DISCONNECT_AFTER_FAILURES) setDisconnected(true);
+      });
+    return () => { live = false; };
+  }, [tick]);
 
-  return {
-    request,
-    pending: answerState.pending,
-    handingOver: answerState.handingOver,
-    error: answerState.error,
-    disconnected,
-    handOver: () => { void flow.answer('handover'); },
-    keep: () => { void flow.answer('keep'); },
-  };
+  return { disconnected };
 }

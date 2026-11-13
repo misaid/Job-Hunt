@@ -64,7 +64,7 @@ export default function Variants({ payload }: VariantsProps) {
       <EmptyState
         icon={<LayoutGrid aria-hidden="true" />}
         title="No variants yet"
-        description="Save a connection note, first message, or follow-up template from your AI client with save_variant to start tracking its accept and reply rate."
+        description="Save a connection note, first message, or follow-up template through your assistant to start tracking its accept and reply rate."
       />
     );
   }
@@ -153,7 +153,7 @@ function VariantCard({ variant }: { variant: VariantPayload }) {
           <dl className="grid grid-cols-4 gap-2 border-t pt-2 text-center text-xs">
             <Stat label="sent" value={formatCount(variant.stats.sent)} />
             <Stat label="accepted" value={formatCount(variant.stats.accepted)} />
-            <Stat label="accept" value={formatPercent(variant.stats.acceptRate)} tone="text-emerald-600 dark:text-emerald-400" />
+            <Stat label="accept" value={formatPercent(variant.stats.acceptRate)} tone="text-mint-ink" />
             <Stat label="reply" value={formatPercent(variant.stats.replyRate)} tone="text-sky-600 dark:text-sky-400" />
           </dl>
         )}

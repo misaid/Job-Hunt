@@ -29,8 +29,8 @@ Read this first if you worked with the old setup (the `linkedin-outreach` MCP, `
 - **Applications run in parallel.** Do not do them one at a time. A job that is blocked (login wall, captcha, missing file) is **parked** and revisited after the others reach their review page.
 - **Humanize all prose, once per piece, with the full skill.** In scope: resume tailoring edits, the cover-letter body, every open-ended or behavioral answer, outreach messages and follow-ups. Out of scope: facts (names, dates, employers, degrees, numbers) and placeholders. Humanize a batch together, then call `record_humanized` once with the final texts exactly as they will be used. Never call `record_humanized` for text you did not humanize. The only exception is when the user explicitly says to skip it; then pass `skippedByUser` with their reason and tell them it was skipped.
 - **Never register your own prose as a trusted source** (`jobhunt humanize register-source`), and never use `record`/`register-source` to get past a failed check. A failed check means humanize the failing text, or ask the user to skip.
-- **Messages are drafts until the user approves them.** `prepare_*` never sends. Send only an approval the user has approved. Connection requests go **without a note**.
-- **Respect the caps.** Defaults: 10 connection requests a day, 40 a week, 25 messages a day, quiet hours 22:00 to 07:00, follow-ups after 7 days. `get_settings` shows the real values. On `RATE_LIMITED` or `QUIET_HOURS`, stop and tell the user; do not retry in a loop.
+- **Messages are drafts until the user approves them.** `prepare_*` never sends, and every send needs a prepared approval id. Messages (`send_message`) are sent only after the user has approved that specific draft. Connection requests go **without a note**; when the user starts `/jobhunt:campaign` or `/jobhunt:submitted` they have asked for those no-note requests to be sent within the caps, so those skills send them without a further per-request yes. Outside those skills, ask before sending a connection request.
+- **Respect the caps.** Defaults: 10 connection requests a day, 40 a week, 25 messages a day, quiet hours 22:00 to 07:00, follow-ups after 7 days. `get_settings` shows the real values and, under `pacing`, how many sends are left today and this week; plan a batch from that. The caps cannot be set above 25 connection requests a day, 100 a week and 50 messages a day. On `RATE_LIMITED` or `QUIET_HOURS`, stop and tell the user; do not retry in a loop.
 - **Never print or log tokens.** The bearer token and dashboard token are secrets.
 
 ## 3. The flows
@@ -45,13 +45,13 @@ Read this first if you worked with the old setup (the `linkedin-outreach` MCP, `
 
 **After the user submits: `/jobhunt:submitted`.** Triggered by "I submitted X" or "it's submitted". Calls `record_submission`. For a job that had no campaign yet it starts one and sends connection requests within the caps, reports who is already a first-degree connection, and leaves first messages as drafts for approval. If the result says `alreadyRecorded: true`, say nothing was duplicated and do nothing more. It never uses `add_applied_job`.
 
-**Replies and follow-ups.** `check_inbox` (read-only, opens nothing) shows who replied. `check_replies` opens **one** person's thread when the user wants to answer (opening a thread marks it read on LinkedIn). Draft with `get_outreach_context`, humanize, `record_humanized`, `prepare_message` or `prepare_follow_up`, then wait for approval.
+**Replies and follow-ups.** `check_inbox` (read-only, opens nothing) shows who replied. `check_replies` opens **one** person's thread when the user wants to answer (opening a thread marks it read on LinkedIn). It also records the reply for the stats (`reply_logged`, once per inbound message, so reading a thread again does not double count). Call `log_reply` only for a reply you learned about outside `check_replies`, and `rate_thread` for your read of the whole conversation. Draft with `get_outreach_context`, humanize, `record_humanized`, `prepare_message` or `prepare_follow_up`, then wait for approval. If the person already has a pending draft, `prepare_message` and `prepare_follow_up` return it with `existing: true` and prepare nothing; pass `replaceExisting: true` only when the user wants the new text to replace the old draft.
 
 ## 4. Job statuses
 
-`new` (found, nothing done) -> `campaign_started` (outreach begun, not applied) -> `applied` -> `phone_screen` -> `onsite` -> `offer`; or `rejected`; or `skipped` (cleared). `record_submission` moves a job to `applied` and refuses a `skipped` one until it is restored. `set_job_status` moves a job to any stage.
+`new` (found, nothing done) -> `campaign_started` (outreach begun, not applied) -> `applied` -> `phone_screen` -> `onsite` -> `offer`; or `rejected`; or `skipped` (cleared). `record_submission` moves a job to `applied` and refuses a `skipped` one until it is restored. `set_job_status` moves a job to any stage. A cleared or rejected job comes back to the stage it was in with `restore_job` (not by setting `new`, which forgets that stage).
 
-## 5. Tool catalog (59 tools)
+## 5. Tool catalog (65 tools)
 
 Parameters ending in `?` are optional. IDs: `jobId` is the internal `job_...` id (not LinkedIn's posting id), `personId`, `campaignId`, `approvalId`. Tools that touch LinkedIn go through the one shared browser and may wait in the queue.
 
@@ -62,10 +62,12 @@ Parameters ending in `?` are optional. IDs: `jobId` is the internal `job_...` id
 | `search_jobs(keywords, location, limit?)` | Search LinkedIn postings, most recent first, remote-only postings hidden. Read-only. The location is resolved to LinkedIn's own place and returned as `searchedLocation`; check it is the place meant. An unknown place is an error, never a silent fallback to another city. |
 | `save_discovered_job(source, title, company, location?, workplaceType?, url?, postedAt?)` | Save a job found anywhere (`indeed`, `linkedin`, `hiringcafe`, `other`) as `new`. Idempotent: returns `{ job, created }`; an existing match is returned unchanged. |
 | `list_jobs(status?, company?, limit?)` | List stored jobs, newest first. |
+| `get_job(jobId)` | One stored job: status and stage history, fit, campaign description, linked campaign and top contacts. Stored data only; never opens LinkedIn. |
 | `score_job_fit(jobId, description?)` | Score a job against the saved profile (title, skills, location). |
 | `set_job_status(jobId, status, note?)` | Set a job's stage (`campaign_started`, `phone_screen`, `onsite`, `offer`, `rejected`, and so on). |
+| `restore_job(jobId)` | Undo a clear or rejection: back to the stage the job was in (same as the dashboard's Restore). A job that is not cleared returns unchanged with `restored: false`. Returns `{ job, restored }`. |
 | `record_submission(jobId, appliedAt?)` | The user submitted: set `applied`, create the campaign if missing, stamp `appliedAt`. Idempotent (`alreadyRecorded`). Returns `{ job, campaign, alreadyRecorded }`. |
-| `add_applied_job(company, title, location?, workplaceType?, url?, postedAt?, note?)` | Legacy: record a job applied to outside the system. Creates a new record every call, so never call it twice for one application. Prefer `save_discovered_job` + `record_submission`. |
+| `add_applied_job(company, title, location?, workplaceType?, url?, postedAt?, note?)` | Deprecated: record a job applied to outside the system. Creates a new record every call, so never call it twice for one application. Prefer `save_discovered_job` + `record_submission`. |
 | `create_campaign_from_job(jobId, fetchDescription?, jobDescription?)` | Start a campaign from a stored job; moves a `new` job to `campaign_started`. Fetches the posting unless `jobDescription` is passed. Sends nothing. |
 | `add_campaign_for_job(jobId, company?, roleTitle?, appliedAt?)` | Lean campaign for a job with no description to fetch. Idempotent. |
 | `add_job_for_campaign(campaignId, title?, location?, workplaceType?, url?, postedAt?)` | Create a job record for a campaign that has none. Idempotent. |
@@ -74,10 +76,10 @@ Parameters ending in `?` are optional. IDs: `jobId` is the internal `job_...` id
 
 | Tool | What it does |
 |---|---|
-| `create_campaign(company, roleTitle, jobDescription, companyUrl?, jobUrl?, appliedAt?)` | Start pursuing one job; stores the description for drafting. |
+| `create_campaign(company, roleTitle, jobDescription, companyUrl?, companyId?, jobUrl?, appliedAt?)` | Start pursuing one job; stores the description for drafting and gives the campaign a job record. Idempotent: an unarchived campaign for the same company and role (case ignored) is returned with `existing: true`. `companyId` is the numeric LinkedIn company id. |
 | `list_campaigns(includeArchived?)` | List campaigns with target counts. |
 | `get_campaign(campaignId)` | One campaign and its target counts. |
-| `update_campaign(campaignId, company?, roleTitle?, jobDescription?, jobUrl?, companyUrl?, status?)` | Edit, pause or close a campaign. |
+| `update_campaign(campaignId, company?, roleTitle?, jobDescription?, jobUrl?, companyUrl?, companyId?, status?)` | Edit, pause or close a campaign. |
 | `archive_campaign(campaignId)` / `unarchive_campaign(campaignId)` | Hide or restore a campaign without deleting anything. |
 
 ### People: find and track
@@ -86,8 +88,9 @@ Parameters ending in `?` are optional. IDs: `jobId` is the internal `job_...` id
 |---|---|
 | `search_people(campaignId?, company?, roleTitle?, includeConnections?, includeSecondDegree?, limit?)` | Find and rank people at a company. Read-only. |
 | `list_targets(campaignId, status?, minScore?, limit?)` | Ranked targets for a campaign. |
-| `list_connections(company, campaignId?)` | Your existing first-degree connections at a company. |
-| `check_accepted_connections(campaignId?, since?, limit?)` | Refresh pending invitations and report who accepted. `limit` caps profiles visited; `notChecked` says how many were left. |
+| `list_connections(company, campaignId?)` | A live LinkedIn search (through the shared browser) for your first-degree connections at a company; saves the people it finds. Not a stored read: use `list_targets` or `get_person` for that. |
+| `get_person(personId)` | One stored person: profile, notes, campaigns, interaction timeline and the saved thread. Stored data only; never opens LinkedIn. |
+| `check_accepted_connections(campaignId?, since?, limit?)` | Refresh pending invitations and report who accepted. `limit` caps profiles visited (default 20, max 100); `notChecked` says how many were left, so call again for the rest. `since` must be a valid date. |
 | `refresh_people(campaignId?, personIds?, limit?)` | Re-read stored profiles and record job or company changes. Paced, read-only. |
 | `set_person_note(personId, note)` | Store a personalization hook about a person. |
 | `get_outreach_context(personId, campaignId?, refreshContext?)` | Everything needed to draft: person, job description, your profile, follow-up state, the saved thread, your sent messages, variants, limits, pacing. |
@@ -99,8 +102,8 @@ Parameters ending in `?` are optional. IDs: `jobId` is the internal `job_...` id
 | `prepare_connection_request(personId, campaignId?, note?, personalization?)` | Validate and preview one request. Sends nothing. |
 | `prepare_connection_requests(requests)` | Prepare up to 25, each with its own approval. Sends nothing. |
 | `send_connection_request(approvalId)` | Send a prepared request. Needs its approval id. |
-| `prepare_message(personId, campaignId?, text, variantId?, personalization?)` | Validate and preview a message. Fails with `HUMANIZER_REQUIRED` unless the exact text was recorded. Sends nothing. |
-| `prepare_follow_up(personId, campaignId?, text, variantId?, personalization?)` | Same, for a follow-up whose window is due. |
+| `prepare_message(personId, campaignId?, text, variantId?, personalization?, replaceExisting?)` | Validate and preview a message. Fails with `HUMANIZER_REQUIRED` unless the exact text was recorded. Sends nothing. A pending draft for the person is returned with `existing: true` and nothing new is prepared, unless `replaceExisting: true` (cancels the old draft once the new one is prepared). |
+| `prepare_follow_up(personId, campaignId?, text, variantId?, personalization?, replaceExisting?)` | Same, for a follow-up whose window is due. |
 | `send_message(approvalId)` | Send a prepared message. Needs its approval id. |
 | `list_approvals(status?)` | Approvals by status (`pending`, `expired`, `used`, `canceled`), each with the facts the drafter could see. |
 | `cancel_approval(approvalId)` | Cancel a pending approval; it can never be sent. |
@@ -111,12 +114,16 @@ Parameters ending in `?` are optional. IDs: `jobId` is the internal `job_...` id
 | Tool | What it does |
 |---|---|
 | `check_inbox()` | Read the Focused inbox list for replies from tracked people. Opens nothing, marks nothing read. |
-| `check_replies(personId, campaignId?)` | Open **one** person's thread and return inbound messages since your last one. Saves the thread for the dashboard. |
-| `log_reply(personId, campaignId?, sentiment?)` | Record that someone replied. |
+| `check_replies(personId, campaignId?)` | Open **one** person's thread (marks it read on LinkedIn) and return inbound messages since your last one. Saves the thread for the dashboard and records the reply (`reply_logged`, once per inbound message; `replyLogged` says whether it just did). |
+| `log_reply(personId, campaignId?, sentiment?)` | Manually record a reply you learned about outside `check_replies`, with an optional sentiment. Not needed after `check_replies` for the same message. |
 | `rate_thread(personId, sentiment)` | Save your read (positive, neutral, negative) of the whole thread `check_replies` last read. |
 | `resolve_unknown(personId, campaignId?, outcome, note?)` | Settle a target left "unknown" by an unconfirmed send, after checking LinkedIn yourself. |
 | `clear_accepted_connection(personId?, campaignId?, note?)` | No `personId`: list the "Accepted, say hi" panel. With one: clear that person off it. |
 | `clear_follow_up(personId?, campaignId?)` | No `personId`: list who is due. With one: clear them for this cycle without sending. |
+| `get_today()` | The dashboard Today list from stored data (accepted, replied, unsent drafts, follow-ups due, snoozed, pending approval count). No browser. |
+| `clear_today_item(rung, personId, campaignId?)` | Clear one person off one Today rung (`accepted_not_messaged`, `replied_awaiting`, `drafted_unsent`, `followups_due`). `personId` is required. Clearing an unsent draft also cancels its pending approval. Sends nothing. |
+| `snooze_person(personId, days)` | Hide a person from Today for 1 to 30 days. Re-snoozing replaces the date. |
+| `unsnooze_person(personId)` | End a snooze early. |
 | `close_overlay()` | Dismiss a LinkedIn conversation left open in the browser. Sends nothing. |
 
 ### Message variants and results
@@ -133,8 +140,8 @@ Parameters ending in `?` are optional. IDs: `jobId` is the internal `job_...` id
 |---|---|
 | `save_my_profile(headline, summary, skills, targetRoles?, proofPoints, location?, links?)` | Save the user's background for drafts and fit scores. |
 | `get_my_profile()` | Read it back. |
-| `get_settings()` | Pacing caps, character limits, quiet hours. |
-| `update_settings(...)` | Change caps, delays, character limits, quiet hours, timezone, follow-up days, per-campaign caps, daily goals. |
+| `get_settings()` | The saved settings plus `pacing`: sends used and left today and this week for connection requests and messages, whether a send is allowed now, and whether quiet hours are active. |
+| `update_settings(...)` | Change caps (at most 25 connection requests a day, 100 a week, 50 messages a day; higher values are refused), delays, character limits, quiet hours, timezone, follow-up days, per-campaign caps, daily goals. |
 
 ### Scheduled routines (off unless the user turns them on)
 
@@ -151,9 +158,8 @@ Parameters ending in `?` are optional. IDs: `jobId` is the internal `job_...` id
 | Tool | What it does |
 |---|---|
 | `auth_status()` | Is the stored LinkedIn session usable? If not, the user must re-login (see section 7). |
-| `is_ready()` | Server readiness. |
-| `mcp_status()` | Active or standby, who holds the browser, and the browser queue (`browserQueue: { holding, waiting }`). |
-| `take_over()` | Ask the MCP that owns the browser to step down, then take over. Only after the owner agrees. |
+| `is_ready()` | Deprecated: use `auth_status`, or `mcp_status` for a check that never opens the browser. Same session answer as `auth_status`. |
+| `mcp_status()` | Active or standby, who holds the browser, the browser queue (`browserQueue: { holding, waiting }`) and a `health` view from stored data (null on standby): data version, pending drafts and approvals, caps left, scheduler errors, recent action errors, last cached session check. Never opens the browser. |
 | `capture_media(kinds?, campaignId?, limit?)` | Backfill profile photos and company logos. Paced; never automatic. |
 | `export_data()` | Export the full local state as JSON. |
 | `import_data(data?, mode)` | Replace local state from an export (validates, migrates, writes a backup first). |
@@ -172,13 +178,13 @@ Run as `node "${CLAUDE_PLUGIN_ROOT}/dist/cli-main.js" <command>` if `jobhunt` is
 |---|---|
 | `HUMANIZER_REQUIRED` | The exact text was not recorded. Humanize it with the full skill, call `record_humanized` with the final text, then retry. |
 | `BROWSER_BUSY` | Another agent held the browser for the whole wait. Tell the user; retry later. Do not loop. |
-| `MCP_RUNNING` | `jobhunt login` needs the service stopped. Do `service stop`, `login`, `service start` (a service started by hand must be stopped by the user). |
+| `MCP_RUNNING` | `jobhunt login` needs the service stopped. Do `service stop`, `login`, `service start` (a service started by hand must be stopped by the user). The `SESSION_EXPIRED` remedies give this same sequence. |
 | `SESSION_EXPIRED` | LinkedIn session ended. The user re-runs the login sequence above. |
 | `RATE_LIMITED`, `QUIET_HOURS` | A cap or the quiet window applies. Stop and report when it clears. |
 | `APPROVAL_EXPIRED`, `APPROVAL_USED`, `APPROVAL_CANCELED` | Prepare again; never reuse an approval id. |
 | `ALREADY_PENDING`, `ALREADY_CONNECTED`, `NOT_CONNECTED`, `NOT_DUE`, `DUPLICATE_MESSAGE` | The action does not apply to this person right now. Read the remedy and move on. |
 | `AMBIGUOUS_WRITE`, `IN_FLIGHT` | A send may or may not have landed. Check LinkedIn, then use `resolve_unknown`. Do not resend. |
-| `MCP_STANDBY` | Another MCP owns the browser. Use `mcp_status`; `take_over` only with the owner's agreement. |
+| `MCP_STANDBY` | Another MCP owns the browser. Use `mcp_status`. Do not try to take it: use the owner's session, or ask the user to stop it. |
 | `STATE_VERSION`, `STATE_BUSY` | The data is newer than this build, or briefly locked. Update, or retry once. |
 
 Every error carries a `remedy` string; follow it before improvising.

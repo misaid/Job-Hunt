@@ -50,6 +50,8 @@ export function registerTool<Shape extends z.ZodRawShape, Out>(
   // parameter instead of the schema, so the schema type is stated explicitly.
   server.registerTool<never, z.ZodObject<Shape>>(name, { description, inputSchema: schema }, async (input) =>
     runTool(async () => {
+      // A status check reports; it must never launch Chromium.
+      if (name !== 'mcp_status') await runtime.ensureActive();
       runtime.guard(name);
       return handler(deps, input as z.infer<z.ZodObject<Shape>>);
     }),
