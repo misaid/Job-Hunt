@@ -5,7 +5,8 @@ import JobPanel from '@/components/JobPanel';
 import Shell from '@/components/Shell';
 import { useEndpoint, postJson, useServerLiveness } from '@/lib/api';
 import { afterLoad, lazyView } from '@/lib/lazy-views';
-import { queueFromRungs, waitingReplyCount } from '@/lib/outreach';
+import { isTypingTarget, queueFromRungs, waitingReplyCount } from '@/lib/outreach';
+import { globalShortcut, type PaletteTarget } from '@/lib/palette';
 import { formatHash, parseHash } from '@/lib/route';
 import { useVisiblePollTick } from '@/lib/visible-poll';
 import { applyTheme, readTheme, type Tab, type ThemePref } from '@/lib/tabs';
@@ -21,6 +22,9 @@ import Variants from '@/views/Variants';
 // They download when the browser is idle and then render directly (see lazy-views), so the first visit has no Suspense wait.
 const personDetailView = lazyView(() => import('@/views/PersonDetail'));
 const insightsView = lazyView(() => import('@/views/Insights'));
+// The palette is only needed once opened; it too loads when idle so Ctrl/Cmd-K opens it with no wait.
+const paletteView = lazyView(() => import('@/components/CommandPalette'));
+import type PaletteType from '@/components/CommandPalette';
 import type InsightsType from '@/views/Insights';
 import type PersonDetailType from '@/views/PersonDetail';
 import type { GroupBy } from '../shared/analytics-contract';
@@ -43,6 +47,10 @@ const SUMMARY_POLL_MS = 3000;
 /** Picks the component once per mount, so a preload that lands later never swaps the type and remounts the view. */
 function InsightsHost(props: ComponentProps<typeof InsightsType>) {
   const [View] = useState(() => insightsView.current());
+  return <Suspense fallback={null}><View {...props} /></Suspense>;
+}
+function PaletteHost(props: ComponentProps<typeof PaletteType>) {
+  const [View] = useState(() => paletteView.current());
   return <Suspense fallback={null}><View {...props} /></Suspense>;
 }
 function PersonDetailHost(props: ComponentProps<typeof PersonDetailType>) {
@@ -72,12 +80,13 @@ export default function App() {
   // Drafts and triage live here, above the views, so leaving Outreach (Open person, another tab) loses neither.
   const draftMemory = useRef<DraftMemory>(new Map());
   const [triage, setTriage] = useState(false);
+  const [palette, setPalette] = useState<'search' | 'help' | null>(null);
 
   useEffect(() => { applyTheme(theme); }, [theme]);
   useEffect(() => {
     // Not in the first moments of the load: a short wait after it, or at once on the first sign of the reader reaching for a tab.
     let started = false;
-    const go = (): void => { if (started) return; started = true; void insightsView.preload(); void personDetailView.preload(); };
+    const go = (): void => { if (started) return; started = true; void insightsView.preload(); void personDetailView.preload(); void paletteView.preload(); };
     const cancel = afterLoad(go, 400);
     const events = ['pointerover', 'focusin', 'touchstart'] as const;
     const intent = (): void => go();
@@ -105,10 +114,24 @@ export default function App() {
   }, []);
   useEffect(() => {
     if (jobId === null) return undefined;
-    const onKey = (event: KeyboardEvent): void => { if (event.key === 'Escape') setJobId(null); };
+    // The palette handles its own Escape; one press closes one layer.
+    const onKey = (event: KeyboardEvent): void => { if (event.key === 'Escape' && !event.defaultPrevented) setJobId(null); };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [jobId]);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent): void => {
+      const shortcut = globalShortcut(event, isTypingTarget(event.target));
+      if (shortcut === null) return;
+      // Over another dialog (the send check, a drawer) the keys do nothing: stacked modals would fight over focus.
+      if (document.querySelector('[role="dialog"]') !== null) return;
+      event.preventDefault();
+      setPalette(shortcut === 'help' ? 'help' : 'search');
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   const { disconnected } = useServerLiveness();
   // The browser queue in the status strip lasts seconds, so the summary is re-read in the background while the tab is visible.
@@ -149,6 +172,15 @@ export default function App() {
     setPeopleFocus(null);
   };
 
+  /** Palette choices only navigate. */
+  const goTo = (target: PaletteTarget): void => {
+    setPalette(null);
+    if (target.kind === 'tab') changeTab(target.tab);
+    else if (target.kind === 'person') openPerson(target.id);
+    else if (target.kind === 'campaign') openCampaign(target.id);
+    else if (target.kind === 'job') { setCampaignId(null); setPersonId(null); setPeopleFocus(null); setTab('board'); setJobId(target.id); }
+  };
+
   const openCampaign = (id: string, origin: 'campaigns' | 'person' = 'campaigns'): void => {
     setCampaignOrigin(origin);
     setJobId(null);
@@ -182,6 +214,7 @@ export default function App() {
         nextInterview={summary.data?.nextInterview ?? null}
         browserQueue={summary.data?.browserQueue}
         disconnected={disconnected}
+        onPalette={() => setPalette('search')}
       >
         {tab === 'board' ? (
           <AsyncPanel<JobsPayload> path="/api/jobs" reloadKey={refresh} label="The board">
@@ -243,6 +276,7 @@ export default function App() {
             </AsyncPanel>
           </div>
         ) : null}
+        {palette === null ? null : <PaletteHost initial={palette} onClose={() => setPalette(null)} onPick={goTo} />}
         <AnimatePresence>
           {jobId === null ? null : (
             <JobPanelHost
