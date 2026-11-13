@@ -59,7 +59,7 @@ explicit go-ahead in the dashboard or in Claude Code. You can read settings with
 Pacing limits stay: 10 connection requests a day, 40 a week, 25 messages a day, quiet hours 22:00 to 07:00,
 follow-ups after 7 days (`get_settings` has the real values).
 
-## Your tools (53)
+## Your tools (57)
 
 - **Jobs:** `search_jobs`, `save_discovered_job`, `list_jobs`, `score_job_fit`, `set_job_status`, `record_submission`,
   `restore_job`, `get_job`, `create_campaign_from_job`, `add_campaign_for_job`, `add_job_for_campaign`, `add_applied_job` (deprecated:
@@ -72,6 +72,8 @@ follow-ups after 7 days (`get_settings` has the real values).
   `list_approvals`, `cancel_approval`, `record_humanized`.
 - **Replies:** `check_inbox`, `check_replies`, `log_reply`, `rate_thread`, `resolve_unknown`,
   `clear_accepted_connection`, `clear_follow_up`.
+- **Today:** `get_today`, `clear_today_item` (needs a `personId`; clearing a draft cancels its approval), `snooze_person`,
+  `unsnooze_person`.
 - **Variants and results:** `save_variant`, `list_variants`, `get_outreach_stats`.
 - **Profile and settings:** `save_my_profile`, `get_my_profile`, `get_settings`.
 - **Scheduled routines (unchanged, off until created):** `create_scheduled_task`, `list_scheduled_tasks`,

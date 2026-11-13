@@ -14,6 +14,7 @@ import { registerExtras } from './extras.js';
 import { registerMediaTools } from '../tools/media.js';
 import { registerHealthTools } from '../tools/health.js';
 import { registerTaskTools } from '../tools/tasks.js';
+import { registerTodayTools } from '../tools/today.js';
 
 type RegisteredTool = ReturnType<McpServer['registerTool']>;
 
@@ -50,6 +51,7 @@ export function buildServer(deps: MutableDeps, opts: { client?: ClientName } = {
   registerExtras(target, deps);
   registerMediaTools(target, deps);
   registerHealthTools(target, deps);
+  registerTodayTools(target, deps);
   registerTaskTools(target, deps, opts.client ? { client: opts.client } : {});
   registerRuntimeTools(target, deps, opts.client ? { client: opts.client } : {});
   return server;

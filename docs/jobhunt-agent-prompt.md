@@ -51,7 +51,7 @@ Read this first if you worked with the old setup (the `linkedin-outreach` MCP, `
 
 `new` (found, nothing done) -> `campaign_started` (outreach begun, not applied) -> `applied` -> `phone_screen` -> `onsite` -> `offer`; or `rejected`; or `skipped` (cleared). `record_submission` moves a job to `applied` and refuses a `skipped` one until it is restored. `set_job_status` moves a job to any stage. A cleared or rejected job comes back to the stage it was in with `restore_job` (not by setting `new`, which forgets that stage).
 
-## 5. Tool catalog (61 tools)
+## 5. Tool catalog (65 tools)
 
 Parameters ending in `?` are optional. IDs: `jobId` is the internal `job_...` id (not LinkedIn's posting id), `personId`, `campaignId`, `approvalId`. Tools that touch LinkedIn go through the one shared browser and may wait in the queue.
 
@@ -120,6 +120,10 @@ Parameters ending in `?` are optional. IDs: `jobId` is the internal `job_...` id
 | `resolve_unknown(personId, campaignId?, outcome, note?)` | Settle a target left "unknown" by an unconfirmed send, after checking LinkedIn yourself. |
 | `clear_accepted_connection(personId?, campaignId?, note?)` | No `personId`: list the "Accepted, say hi" panel. With one: clear that person off it. |
 | `clear_follow_up(personId?, campaignId?)` | No `personId`: list who is due. With one: clear them for this cycle without sending. |
+| `get_today()` | The dashboard Today list from stored data (accepted, replied, unsent drafts, follow-ups due, snoozed, pending approval count). No browser. |
+| `clear_today_item(rung, personId, campaignId?)` | Clear one person off one Today rung (`accepted_not_messaged`, `replied_awaiting`, `drafted_unsent`, `followups_due`). `personId` is required. Clearing an unsent draft also cancels its pending approval. Sends nothing. |
+| `snooze_person(personId, days)` | Hide a person from Today for 1 to 30 days. Re-snoozing replaces the date. |
+| `unsnooze_person(personId)` | End a snooze early. |
 | `close_overlay()` | Dismiss a LinkedIn conversation left open in the browser. Sends nothing. |
 
 ### Message variants and results

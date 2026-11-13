@@ -354,15 +354,15 @@ export async function startDashboardServer(opts: {
           json(res, 400, { error: `rung must be one of ${rungs.join(', ')}` });
           return;
         }
-        if (personId !== undefined && typeof personId !== 'string') {
-          json(res, 400, { error: 'personId must be a string' });
+        if (typeof personId !== 'string' || personId === '') {
+          json(res, 400, { error: 'personId is required: a rung is cleared one person at a time' });
           return;
         }
         if (campaignId !== undefined && typeof campaignId !== 'string') {
           json(res, 400, { error: 'campaignId must be a string' });
           return;
         }
-        const only = personId === undefined ? undefined : { personId, ...(campaignId === undefined ? {} : { campaignId }) };
+        const only = { personId, ...(campaignId === undefined ? {} : { campaignId }) };
         const result = clearRung(store, rung as ClearableRung, now(), only);
         json(res, 200, result);
         return;
