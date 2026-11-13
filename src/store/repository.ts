@@ -854,9 +854,9 @@ export class Store {
     return this.update(() => {
       const job = this.getJob(id);
       if (job.status !== status) (job.history ??= []).push({ status, at: this.clock().toISOString() });
-      if (status === 'skipped') {
-        // Clearing remembers where the job was so Restore can put it back; clearing twice keeps the first stage.
-        if (job.status !== 'skipped') job.previousStatus = job.status;
+      if (status === 'skipped' || status === 'rejected') {
+        // Clearing or rejecting remembers where the job was so Restore can put it back; doing either twice keeps the first stage.
+        if (job.status !== 'skipped' && job.status !== 'rejected') job.previousStatus = job.status;
       } else {
         delete job.previousStatus;
       }
@@ -892,12 +892,12 @@ export class Store {
     });
   }
 
-  /** Undo a clear: back to the stage the job was cleared from, or applied when none was recorded. */
+  /** Undo a clear or a rejection: back to the stage the job was in, or applied when none was recorded. */
   restoreJob(id: string): Job {
     return this.update(() => {
       const job = this.getJob(id);
       // A stale Undo or a double click must not demote a job that has since moved on.
-      if (job.status !== 'skipped') throw new AppError('INVALID_INPUT', `Job ${id} is not cleared`, 'Only a cleared job can be restored.');
+      if (job.status !== 'skipped' && job.status !== 'rejected') throw new AppError('INVALID_INPUT', `Job ${id} is not cleared`, 'Only a cleared or rejected job can be restored.');
       const restored = job.previousStatus ?? 'applied';
       (job.history ??= []).push({ status: restored, at: this.clock().toISOString() });
       job.status = restored;

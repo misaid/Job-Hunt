@@ -79,6 +79,8 @@ export interface JobDetailPayload {
   campaign: { id: string; company: string; targets: number } | null;
   /** The three highest-scoring contacts in the job's campaign. */
   topContacts: CampaignTargetPayload[];
+  /** Every stage the job entered, oldest first, as stored. Read-only. */
+  history?: { status: string; at: string }[];
 }
 
 export interface JobsPayload {
