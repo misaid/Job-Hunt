@@ -34,6 +34,10 @@ function stubBrowser(sink: MediaSink, broken: string[] = []): Browser {
       await sink.capture({ kind: 'company', key: companyMediaKey(company), source: 'company_page' }, async () => undefined);
       return '2711891';
     },
+    captureCompanyMedia: async ({ company, pageUrl }) => {
+      NAVIGATED.push(`company:${pageUrl}`);
+      await sink.capture({ kind: 'company', key: companyMediaKey(company), source: 'company_page' }, async () => undefined);
+    },
     getProfile: async (slug) => {
       NAVIGATED.push(`profile:${slug}`);
       if (broken.includes(slug)) throw new Error('the profile page did not load');
