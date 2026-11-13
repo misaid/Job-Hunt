@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
+import { useCallback, useEffect, useReducer, useRef, useState, type Ref } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useEndpoint, postJson } from '@/lib/api';
 import { canReview, describeActionError, READONLY_TEXT, draftSeed, CHECK_DEBOUNCE_MS, ReviewFlow, type ActionError } from '@/lib/compose';
@@ -13,18 +13,31 @@ import type { DraftCheck, PersonDetailPayload, ReadAndDraftResult, SummaryPayloa
 const TONE_FLAG = { mint: 'bg-mint-soft text-mint-ink', violet: 'bg-violet-soft text-violet-ink', sun: 'bg-sun-soft text-sun-ink' } as const;
 
 /** What the keyboard can ask of the open person; the pane keeps this current and Outreach calls it. */
-interface PaneCommands { read: () => void; review: () => void; skip: () => void }
+interface PaneCommands { read: () => void; review: () => void; snooze: () => void }
+
+/** Snooze lengths offered on the pane. The S key uses the first one. */
+const SNOOZE_CHOICES = [{ days: 1, label: 'Tomorrow' }, { days: 3, label: 'In 3 days' }, { days: 7, label: 'Next week' }] as const;
+
+/** What a person's pane keeps while you look at someone else, so typing and a generated draft are not lost. */
+interface PaneMemory { text: string | null; read: ReadAndDraftResult | null }
 
 export interface OutreachProps {
   payload: SummaryPayload;
   onOpenPerson?: (personId: string) => void;
   /** A message was sent: the owner refetches the summary so the queue and the "need you" count move on. */
   onSent?: () => void;
+  /** The queue changed without a send (a snooze or its undo): refetch. Falls back to `onSent`. */
+  onRefresh?: () => void;
 }
 
 /** A focus inbox: the people who need you on the left, their conversation and draft in the middle, why them on the right. */
-export default function Outreach({ payload, onOpenPerson, onSent }: OutreachProps) {
-  const [skipped, setSkipped] = useState<ReadonlySet<string>>(new Set());
+export default function Outreach({ payload, onOpenPerson, onSent, onRefresh }: OutreachProps) {
+  // People snoozed from this screen, kept for the empty state and its Undo. The server hides them too; this hides them at once.
+  const [snoozed, setSnoozed] = useState<ReadonlyMap<string, string>>(new Map());
+  // Drafts and thread reads per person, so J then K does not throw away what you typed.
+  const memory = useRef(new Map<string, PaneMemory>());
+  // After a send or a snooze the next person's heading takes focus, so a keyboard user does not start over from the header.
+  const focusNext = useRef(false);
   // People sent to this session. They leave the list at once instead of waiting for the refetch; the set resets when the fresh summary arrives.
   const [done, setDone] = useState<ReadonlySet<string>>(new Set());
   const [sentTotal, setSentTotal] = useState(0);
@@ -36,7 +49,7 @@ export default function Outreach({ payload, onOpenPerson, onSent }: OutreachProp
   if (lastGenerated !== payload.generatedAt) { setLastGenerated(payload.generatedAt); setDone(new Set()); }
   const commands = useRef<PaneCommands | null>(null);
   const dismiss = useCallback(() => setToast(null), []);
-  const hidden = new Set([...skipped, ...done]);
+  const hidden = new Set([...snoozed.keys(), ...done]);
   const groups = queueFromRungs(payload.rungs, hidden);
   const all = groups.flatMap((group) => group.entries);
   const ids = all.map((entry) => entry.personId);
@@ -44,25 +57,39 @@ export default function Outreach({ payload, onOpenPerson, onSent }: OutreachProp
   // The toast lives here, not in the person pane: the sent person leaves the queue and the pane unmounts.
   const sent = (name: string, personId: string): void => {
     setToast({ id: Date.now(), text: `Sent to ${name}` });
+    memory.current.delete(personId);
+    focusNext.current = true;
     setDone((previous) => new Set(previous).add(personId));
     setSentTotal((count) => count + 1);
     setPicked(nextAfter(ids, personId));
     onSent?.();
   };
-  const unskip = (personId: string | null): void => {
-    setSkipped((previous) => {
-      if (personId === null) return new Set();
-      const next = new Set(previous);
-      next.delete(personId);
+  const refresh = (): void => { (onRefresh ?? onSent)?.(); };
+  const unsnooze = async (personId: string | null): Promise<void> => {
+    const targets = personId === null ? [...snoozed.keys()] : [personId];
+    try {
+      await Promise.all(targets.map((id) => postJson('/api/today/unsnooze', { personId: id })));
+    } catch {
+      setToast({ id: Date.now(), text: 'Could not undo the snooze. Try again.' });
+      return;
+    }
+    setSnoozed((previous) => {
+      const next = new Map(previous);
+      for (const id of targets) next.delete(id);
       return next;
     });
     if (personId !== null) setPicked(personId);
+    refresh();
   };
-  const skip = (personId: string): void => {
-    setSkipped((previous) => new Set(previous).add(personId));
-    setPicked(nextAfter(ids, personId));
+  const snooze = async (personId: string, days: number): Promise<void> => {
+    await postJson('/api/today/snooze', { personId, days });
     const name = all.find((entry) => entry.personId === personId)?.title ?? 'This person';
-    setToast({ id: Date.now(), text: `Skipped ${name} for now`, undo: () => unskip(personId) });
+    const label = SNOOZE_CHOICES.find((choice) => choice.days === days)?.label.toLowerCase() ?? `in ${days} days`;
+    focusNext.current = true;
+    setSnoozed((previous) => new Map(previous).set(personId, name));
+    setPicked(nextAfter(ids, personId));
+    setToast({ id: Date.now(), text: `Snoozed ${name} until ${label === 'tomorrow' ? 'tomorrow' : label.replace('in ', '')}`, undo: () => void unsnooze(personId) });
+    refresh();
   };
 
   // Triage keys act only on the open person and never send: R opens the same review dialog as the button.
@@ -75,7 +102,7 @@ export default function Outreach({ payload, onOpenPerson, onSent }: OutreachProp
     if (action === 'next' || action === 'prev') setPicked(stepId(ids, current?.personId ?? null, action === 'next' ? 1 : -1));
     else if (action === 'read') commands.current?.read();
     else if (action === 'review') commands.current?.review();
-    else commands.current?.skip();
+    else commands.current?.snooze();
   };
   useEffect(() => {
     if (!triage) return undefined;
@@ -84,7 +111,7 @@ export default function Outreach({ payload, onOpenPerson, onSent }: OutreachProp
     return () => window.removeEventListener('keydown', handler);
   }, [triage]);
 
-  const progress = triageProgress(sentTotal + skipped.size, all.length);
+  const progress = triageProgress(sentTotal + snoozed.size, all.length);
   const position = current === null ? 0 : ids.indexOf(current.personId) + 1;
 
   return (
@@ -93,7 +120,7 @@ export default function Outreach({ payload, onOpenPerson, onSent }: OutreachProp
       <div className="flex flex-wrap items-center gap-x-6 gap-y-1 rounded-2xl bg-surface px-4 py-2.5 text-sm text-ink-muted">
         <span><b className="mr-1 text-lg text-ink">{payload.counts.sent + done.size}</b> sent</span>
         <span><b className="mr-1 text-lg text-ink">{payload.counts.accepted}</b> accepted</span>
-        <span><b className="mr-1 text-lg text-ink">{all.length}</b> need you</span>
+        {triage ? null : <span><b className="mr-1 text-lg text-ink">{all.length}</b> need you</span>}
         <span className="flex-1" />
         <button
           type="button"
@@ -105,12 +132,12 @@ export default function Outreach({ payload, onOpenPerson, onSent }: OutreachProp
         </button>
         <span className="text-xs">Nothing sends automatically.</span>
       </div>
-      {current === null && skipped.size > 0 ? (
+      {current === null && snoozed.size > 0 ? (
         <div role="status" className="rounded-2xl bg-surface p-12 text-center">
-          <div className="text-4xl text-sun-ink">↷</div>
-          <h2 className="mt-2 text-xl font-extrabold text-ink">Skipped {skipped.size} for now</h2>
-          <p className="text-sm text-ink-muted">They still need you. Skipping only hides them until you reload; nothing was sent or dismissed.</p>
-          <button type="button" className="mt-4 rounded-xl bg-violet px-3.5 py-2 text-sm font-bold text-on-violet" onClick={() => unskip(null)}>Undo, bring them back</button>
+          <div className="text-4xl text-sun-ink">⏰</div>
+          <h2 className="mt-2 text-xl font-extrabold text-ink">Snoozed {snoozed.size}</h2>
+          <p className="text-sm text-ink-muted">They come back to this list when the snooze ends, or sooner if they write again. Nothing was sent or dismissed.</p>
+          <button type="button" className="mt-4 rounded-xl bg-violet px-3.5 py-2 text-sm font-bold text-on-violet" onClick={() => void unsnooze(null)}>Undo, bring them back</button>
         </div>
       ) : current === null ? (
         <div className="rounded-2xl bg-surface p-12 text-center">
@@ -121,11 +148,11 @@ export default function Outreach({ payload, onOpenPerson, onSent }: OutreachProp
       ) : (
         <>
           {triage ? (
-            <TriageBar progress={progress} position={position} count={all.length} disabled={sending} onStep={(delta) => setPicked(stepId(ids, current.personId, delta))} />
+            <TriageBar progress={progress} sent={sentTotal} snoozedCount={snoozed.size} position={position} count={all.length} disabled={sending} onStep={(delta) => setPicked(stepId(ids, current.personId, delta))} />
           ) : null}
           <div className={triage ? 'grid gap-3 xl:grid-cols-[minmax(0,1fr)_280px]' : 'grid gap-3 lg:grid-cols-[290px_minmax(0,1fr)] xl:grid-cols-[290px_minmax(0,1fr)_280px]'}>
             {triage ? null : <Queue groups={groups} currentId={current.personId} onPick={setPicked} disabled={sending} />}
-            <PersonPane key={current.personId} personId={current.personId} campaignId={current.campaignId} title={current.title} subtitle={current.subtitle} score={current.score} rung={current.rung} onSkip={skip} onOpenPerson={onOpenPerson} locked={sending} onSendingChange={setSending} onSent={sent} commands={commands} />
+            <PersonPane key={current.personId} personId={current.personId} snoozedAt={current.snoozedAt} title={current.title} subtitle={current.subtitle} score={current.score} rung={current.rung} onSnooze={snooze} memory={memory} focusNext={focusNext} onOpenPerson={onOpenPerson} locked={sending} onSendingChange={setSending} onSent={sent} commands={commands} />
           </div>
         </>
       )}
@@ -135,11 +162,12 @@ export default function Outreach({ payload, onOpenPerson, onSent }: OutreachProp
 }
 
 /** Triage header: where you are, how much is done, and the keys. The keys only move around, read and open the review. */
-function TriageBar({ progress, position, count, disabled, onStep }: { progress: ReturnType<typeof triageProgress>; position: number; count: number; disabled: boolean; onStep: (delta: 1 | -1) => void }) {
+function TriageBar({ progress, sent, snoozedCount, position, count, disabled, onStep }: { progress: ReturnType<typeof triageProgress>; sent: number; snoozedCount: number; position: number; count: number; disabled: boolean; onStep: (delta: 1 | -1) => void }) {
   return (
     <div className="space-y-2 rounded-2xl bg-surface px-4 py-3">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-ink">
-        <b>{count} need you, {progress.handled} done</b>
+        <b>{count} to go</b>
+        <span className="text-ink-muted">{sent} sent, {snoozedCount} snoozed</span>
         <span className="text-ink-muted">Person {position} of {count}</span>
         <span className="flex-1" />
         <button type="button" disabled={disabled || position <= 1} onClick={() => onStep(-1)} className="min-h-6 rounded-lg bg-surface-2 px-2.5 py-1 text-xs font-bold text-ink disabled:opacity-50" aria-keyshortcuts="K">Back (K)</button>
@@ -148,7 +176,7 @@ function TriageBar({ progress, position, count, disabled, onStep }: { progress: 
       <div role="progressbar" aria-label="Triage progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress.percent} className="h-2 overflow-hidden rounded-full bg-surface-2">
         <div className="h-full rounded-full bg-violet transition-[width]" style={{ width: `${progress.percent}%` }} />
       </div>
-      <p className="text-xs text-ink-muted">Keys: J next, K back, D read and draft, R review, S skip. R only opens the review; sending still needs your click on the confirm button.</p>
+      <p className="hidden text-xs text-ink-muted sm:block">Keys: J next, K back, D read and draft, R review, S snooze until tomorrow. R only opens the review; sending still needs your click on the confirm button.</p>
     </div>
   );
 }
@@ -177,6 +205,7 @@ function Queue({ groups, currentId, onPick, disabled }: { groups: QueueGroup[]; 
                   <b className="block truncate text-sm text-ink">{entry.title}</b>
                   <small className={`block truncate text-xs ${on ? 'text-ink' : 'text-ink-muted'}`}>{entry.subtitle}</small>
                   <small className={`mt-1 inline-block rounded-full px-2 text-[11px] font-bold ${TONE_FLAG[group.tone]}`}>{entry.detail ?? group.label}</small>
+                  {entry.snoozedAt === undefined ? null : <small className="ml-1 mt-1 inline-block rounded-full bg-sun-soft px-2 text-[11px] font-bold text-sun-ink">{snoozedLabel(entry.snoozedAt)}</small>}
                 </motion.button>
               );
             })}
@@ -187,20 +216,29 @@ function Queue({ groups, currentId, onPick, disabled }: { groups: QueueGroup[]; 
   );
 }
 
-function PersonPane({ personId, campaignId, title, subtitle, score, rung, onSkip, onOpenPerson, locked, onSendingChange, onSent, commands }: {
-  personId: string; campaignId: string | undefined; title: string; subtitle: string; score: number | undefined; rung: QueueGroup['rung']; locked: boolean; onSendingChange: (sending: boolean) => void; onSent: (name: string, personId: string) => void; commands: { current: PaneCommands | null };
-  onSkip: (personId: string) => void; onOpenPerson: ((personId: string) => void) | undefined;
+function PersonPane({ personId, title, subtitle, score, rung, snoozedAt, onSnooze, memory, focusNext, onOpenPerson, locked, onSendingChange, onSent, commands }: {
+  personId: string; snoozedAt: string | undefined; memory: { current: Map<string, PaneMemory> }; focusNext: { current: boolean }; title: string; subtitle: string; score: number | undefined; rung: QueueGroup['rung']; locked: boolean; onSendingChange: (sending: boolean) => void; onSent: (name: string, personId: string) => void; commands: { current: PaneCommands | null };
+  onSnooze: (personId: string, days: number) => Promise<void>; onOpenPerson: ((personId: string) => void) | undefined;
 }) {
   const waiting = rung === 'replied_awaiting';
   const { data, error, reload } = useEndpoint<PersonDetailPayload>(`/api/person/${encodeURIComponent(personId)}`);
   const base = `/api/person/${encodeURIComponent(personId)}`;
   const savedDraft = data === null ? null : currentDraft(data.interactions);
-  const [text, setText] = useState<string | null>(null);
+  const kept = memory.current.get(personId);
+  const [text, setText] = useState<string | null>(kept?.text ?? null);
   const [cleared, setCleared] = useState(false);
-  const [read, setRead] = useState<ReadAndDraftResult | null>(null);
+  const [read, setRead] = useState<ReadAndDraftResult | null>(kept?.read ?? null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const reviewButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => { if (!cleared) memory.current.set(personId, { text, read }); }, [memory, personId, text, cleared, read]);
+  useEffect(() => {
+    if (!focusNext.current) return;
+    focusNext.current = false;
+    headingRef.current?.focus();
+  }, [focusNext]);
   const [check, setCheck] = useState<DraftCheck | null>(null);
   const [busy, setBusy] = useState(false);
-  const [skipping, setSkipping] = useState(false);
+  const [snoozing, setSnoozing] = useState(false);
   const [readonly, setReadonly] = useState(false);
   const [actionError, setActionError] = useState<ActionError | null>(null);
   const [, rerender] = useReducer((n: number) => n + 1, 0);
@@ -265,17 +303,15 @@ function PersonPane({ personId, campaignId, title, subtitle, score, rung, onSkip
     flow.edit();
   };
 
-  /** Persists the clear the same way a send persists: a real write through the dashboard's own actions, not a client-only hide. */
-  const skipAndClear = async (): Promise<void> => {
-    setSkipping(true);
+  const snoozeFor = async (days: number): Promise<void> => {
+    setSnoozing(true);
     setActionError(null);
     try {
-      await postJson(`/api/today/clear`, { rung, personId, ...(campaignId === undefined ? {} : { campaignId }) });
-      onSkip(personId);
+      await onSnooze(personId, days);
     } catch (err) {
       setActionError(fail(err));
     } finally {
-      setSkipping(false);
+      setSnoozing(false);
     }
   };
 
@@ -306,7 +342,7 @@ function PersonPane({ personId, campaignId, title, subtitle, score, rung, onSkip
   commands.current = {
     read: () => { if (waiting && draft === null && !busy && !readonly && !reviewing && !sending) void readAndDraft(); },
     review: () => { if (draft !== null && gate.enabled && !readonly && !reviewing && !sending) void flow.start(draft); },
-    skip: () => { if (!locked && !skipping && !reviewing && !sending) void skipAndClear(); },
+    snooze: () => { if (!locked && !snoozing && !reviewing && !sending) void snoozeFor(SNOOZE_CHOICES[0].days); },
   };
   useEffect(() => () => { commands.current = null; }, [commands]);
 
@@ -314,8 +350,9 @@ function PersonPane({ personId, campaignId, title, subtitle, score, rung, onSkip
     <>
       <section className="space-y-3 rounded-2xl bg-surface p-4">
         <div>
-          <h2 className="text-xl font-extrabold text-ink">{title}</h2>
+          <h2 ref={headingRef} tabIndex={-1} className="text-xl font-extrabold text-ink outline-none">{title}</h2>
           <small className="text-ink-muted">{subtitle}</small>
+          {snoozedAt === undefined ? null : <span className="ml-2 rounded-full bg-sun-soft px-2 py-0.5 text-xs font-bold text-sun-ink">{snoozedLabel(snoozedAt)}</span>}
           {score === undefined ? null : <span className="ml-2 rounded-full bg-surface-2 px-2 py-0.5 text-xs font-bold text-ink-muted">score {score}</span>}
         </div>
         {error === null ? null : <p className="text-sm text-coral-ink">{error}</p>}
@@ -334,14 +371,20 @@ function PersonPane({ personId, campaignId, title, subtitle, score, rung, onSkip
           onChange={edit}
           onWriteOwn={() => edit('')}
           onReview={() => { if (draft !== null) void flow.start(draft); }}
+          reviewRef={reviewButton}
         >
-          <button type="button" className="rounded-xl bg-surface px-3.5 py-2 text-sm font-bold text-ink disabled:opacity-50" disabled={locked || skipping} onClick={() => void skipAndClear()}>{skipping ? 'Clearing…' : 'Skip'}</button>
+          <span role="group" aria-label="Snooze" className="flex items-center gap-1 rounded-xl bg-surface p-1">
+            <span className="px-2 text-xs font-bold text-ink-muted">Snooze</span>
+            {SNOOZE_CHOICES.map((choice) => (
+              <button key={choice.days} type="button" className="min-h-6 rounded-lg bg-surface-2 px-2.5 py-1 text-xs font-bold text-ink disabled:opacity-50" disabled={locked || snoozing || reviewing || sending} onClick={() => void snoozeFor(choice.days)}>{choice.label}</button>
+            ))}
+          </span>
           {onOpenPerson === undefined ? null : <button type="button" disabled={locked} className="text-sm font-bold text-violet-ink hover:underline disabled:opacity-50" onClick={() => onOpenPerson(personId)}>Open person →</button>}
         </ComposeView>
       </section>
       <SidePane detail={data} />
       {review === null || readonly ? null : (
-        <ReviewDialog review={review} sending={sending} error={reviewError} onConfirm={() => void flow.confirm()} onCancel={() => flow.cancel()} />
+        <ReviewDialog review={review} sending={sending} error={reviewError} onConfirm={() => void flow.confirm()} onCancel={() => { flow.cancel(); setTimeout(() => reviewButton.current?.focus(), 0); }} />
       )}
     </>
   );
@@ -363,11 +406,13 @@ export interface ComposeViewProps {
   onChange: (text: string) => void;
   onWriteOwn: () => void;
   onReview: () => void;
+  /** Lets the owner put focus back on "Review and send" when the review closes. */
+  reviewRef?: Ref<HTMLButtonElement>;
   children?: React.ReactNode;
 }
 
 /** The draft area: read the thread, edit, and start the review. Pure, so it renders from props. */
-export function ComposeView({ name, waiting, draft, check, checks, busy, editLocked = false, readonly, error, onRead, onChange, onWriteOwn, onReview, children }: ComposeViewProps) {
+export function ComposeView({ name, waiting, draft, check, checks, busy, editLocked = false, readonly, error, onRead, onChange, onWriteOwn, onReview, reviewRef, children }: ComposeViewProps) {
   const gate = canReview(check, busy);
   return (
     <div className="rounded-xl bg-violet-soft p-3">
@@ -385,7 +430,7 @@ export function ComposeView({ name, waiting, draft, check, checks, busy, editLoc
             </button>
           ) : null
         ) : (
-          <button type="button" disabled={!gate.enabled || readonly} title={gate.reason ?? undefined} onClick={onReview} className="rounded-xl bg-violet px-3.5 py-2 text-sm font-bold text-on-violet disabled:cursor-not-allowed disabled:opacity-50">Review and send</button>
+          <button ref={reviewRef} type="button" disabled={!gate.enabled || readonly} title={gate.reason ?? undefined} onClick={onReview} className="rounded-xl bg-violet px-3.5 py-2 text-sm font-bold text-on-violet disabled:cursor-not-allowed disabled:opacity-50">Review and send</button>
         )}
         {children}
       </div>
@@ -458,4 +503,9 @@ export function ThreadView({ name, conversation: convo }: { name: string; conver
       ) : null}
     </div>
   );
+}
+
+/** "Snoozed from Tue": the weekday keeps it short, and the tag stays for two weeks after the snooze ends. */
+function snoozedLabel(at: string): string {
+  return `Snoozed from ${new Date(at).toLocaleDateString('en-US', { weekday: 'short' })}`;
 }

@@ -36,6 +36,8 @@ const INTERACTION_ICONS: Record<InteractionType, ReactNode> = {
   reply_cleared: <Undo2 className="h-3.5 w-3.5" />,
   draft_cleared: <XCircle className="h-3.5 w-3.5" />,
   followup_cleared: <Undo2 className="h-3.5 w-3.5" />,
+  snoozed: <Undo2 className="h-3.5 w-3.5" />,
+  snooze_cleared: <Undo2 className="h-3.5 w-3.5" />,
   note: <StickyNote className="h-3.5 w-3.5" />,
 };
 

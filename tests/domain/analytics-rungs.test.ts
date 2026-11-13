@@ -138,7 +138,7 @@ describe('todayRungs', () => {
       interactions: [event('message_prepared', 'per_1', '2026-10-20T11:00:00.000Z')],
     });
     const [group] = todayRungs(input, NOW).groups.slice(2, 3);
-    expect(group?.entries[0]).toMatchObject({ personId: 'per_1', detail: 'no approval on file — prepare it again' });
+    expect(group?.entries[0]).toMatchObject({ personId: 'per_1', detail: 'Draft saved, review it again before sending' });
   });
 
   it('does not list a draft whose send succeeded later', () => {
