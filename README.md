@@ -1,8 +1,26 @@
 # jobhunt
 
-jobhunt is a Claude Code plugin for a whole job search on your own machine. You ask for jobs in plain words ("search for backend developer jobs in Edmonton and Calgary"). It searches several sources, scores each job against your profile, tailors your resume and cover letter, fills the application up to the review page, and runs LinkedIn outreach (connection requests, messages, follow-ups) that only sends what you approve. A background service keeps a dashboard (J\*b Hunt) and the one LinkedIn browser running all the time.
+**Run your whole job search from Claude Code, on your own machine.** Ask for jobs in plain words ("search for backend developer jobs in Edmonton and Calgary"). jobhunt searches several sources, scores each job against your profile, tailors your resume and cover letter, fills the application up to the review page, and runs LinkedIn outreach (connection requests, messages, follow-ups). **Nothing is submitted or sent without your approval.** A dashboard (J\*b Hunt) shows your board, outreach queue and stats.
 
-The flow, in six lines:
+> **Heads up:** automating LinkedIn is against LinkedIn's User Agreement. jobhunt keeps volume low (10 connection requests a day, 40 a week) and a human approves every message, which reduces but does not remove the risk of account restriction. Use an account you are willing to risk. It is not affiliated with LinkedIn, Indeed or any job board.
+
+## Contents
+
+[Try it without LinkedIn](#try-the-dashboard-in-two-minutes-no-linkedin-needed) · [Quick start](#quick-start) · [Requirements](#requirements) · [Install and first run](#install-and-first-run) · [The flow](#the-jobhunt-flow) · [Background service](#the-background-service) · [One browser, many agents](#one-browser-many-agents) · [Troubleshooting](#troubleshooting) · [Reference](#linkedin-outreach-reference)
+
+## Try the dashboard in two minutes (no LinkedIn needed)
+
+Want to see it first? This runs the dashboard on fake data. It never touches LinkedIn or your files.
+
+```bash
+git clone https://github.com/misaid/linkedin-mcp && cd linkedin-mcp
+npm ci && npx vite build
+npx tsx scripts/demo-dashboard.ts 8899
+```
+
+Open the address it prints (it ends in `?t=demo-token`) and try the tabs: Board, Outreach (turn on Triage mode), Campaigns, People, Insights, Settings. Press Ctrl+C to stop and delete the fake data.
+
+## The flow in six lines
 
 1. **Search**: one request, several titles and places; every job is saved, fit-scored and ranked.
 2. **Pick** per job: apply now, campaign first (look for a referral before applying), or skip.
@@ -13,19 +31,27 @@ The flow, in six lines:
 
 ## Quick start
 
-1. Install the requirements below (Node, Claude Code, the Claude in Chrome extension, a LaTeX distribution).
-2. In Claude Code:
+You need Node 22.13 or newer and [Claude Code](https://claude.com/claude-code). The full list is under [Requirements](#requirements).
+
+1. In Claude Code, add the plugin:
 
    ```
    /plugin marketplace add misaid/linkedin-mcp
    /plugin install jobhunt@jobhunt
+   ```
+
+2. Run setup and answer its questions:
+
+   ```
    /jobhunt:setup
    ```
 
-3. Follow setup. It builds the plugin, creates your data folder, asks for your resume variants, preferences and work history, signs you in to LinkedIn, installs the background service, connects Claude Code to it and prints the dashboard address.
-4. Say "search for IT support jobs in Calgary".
+   It builds the plugin, creates your data folder (`~/.jobhunt`), asks for your resume variants, preferences and work history, signs you in to LinkedIn (a browser window opens once), installs the background service, connects Claude Code to it and prints your dashboard address.
 
-Everything else in this file explains those steps in detail, or covers what to do when something goes wrong ([Troubleshooting](#troubleshooting)). To check your own install end to end, use the [smoke checklist](docs/jobhunt-smoke-checklist.md). To brief an agent on what jobhunt is, what changed and every tool, give it the [agent briefing prompt](docs/jobhunt-agent-prompt.md).
+3. Check it worked: `jobhunt doctor` should report no errors, and the dashboard address from setup should open. If not, see [Troubleshooting](#troubleshooting).
+4. Say **"search for IT support jobs in Calgary"**.
+
+Setup is safe to run again: it checks what exists and does only what is missing. To verify an install end to end use the [smoke checklist](docs/jobhunt-smoke-checklist.md). To brief another agent on jobhunt and its tools, give it the [agent briefing prompt](docs/jobhunt-agent-prompt.md).
 
 ## Requirements
 
@@ -240,7 +266,7 @@ Start with `jobhunt doctor` (Node, `pdflatex`, whether the service is installed)
 - **See what the service is doing:** `jobhunt service logs -n 200`. The log file is `<data dir>/logs/service.log`.
 - **`MCP_RUNNING` on `jobhunt login`:** the service holds the browser profile. Stop it, log in, start it: `jobhunt service stop`, `jobhunt login`, `jobhunt service start`. If you started a server by hand with `npm run serve`, stop that one instead.
 - **Port in use** (`Dashboard port 8787 is already in use`): something else listens there, often a hand-started `npm run serve` or `npm run dashboard`, or a second copy of the service. Stop it, or move the service with `LINKEDIN_MCP_DASHBOARD_PORT` and `jobhunt service install`. The MCP port is `LINKEDIN_MCP_HTTP_PORT`.
-- **Hand-started `npm run serve` conflicts with the service:** only one server may own the browser. The second goes to standby or exits. Stop the hand-started one and use `jobhunt service`.
+- **Hand-started `npm run serve` conflicts with the service:** only one server may own the browser, and it is never taken over. A second server stays on standby (it answers `mcp_status` but refuses browser tools) or exits. Stop the hand-started one and use `jobhunt service`.
 - **"browser busy: queued behind ..." / `BROWSER_BUSY`:** another action held the browser for the whole wait. Ask again, or raise `LINKEDIN_MCP_BROWSER_WAIT_MS` (and see the note on which variables reach the service).
 - **`dist/serve.js not found; run npm run build first`** from `service install`: the plugin directory is not built. Run `npm ci && npm run build` there.
 - **`path matches: no`** in `service status`: the unit points at an older plugin copy, or you set an allowlisted environment variable in your shell that the unit does not have. Build the new copy if needed and run `jobhunt service install` again.
