@@ -5,7 +5,7 @@ import JobPanel from '@/components/JobPanel';
 import Shell from '@/components/Shell';
 import { useEndpoint, postJson, useServerLiveness } from '@/lib/api';
 import { lazyView, whenIdle } from '@/lib/lazy-views';
-import { waitingReplyCount } from '@/lib/outreach';
+import { queueFromRungs, waitingReplyCount } from '@/lib/outreach';
 import { formatHash, parseHash } from '@/lib/route';
 import { useVisiblePollTick } from '@/lib/visible-poll';
 import { applyTheme, readTheme, type Tab, type ThemePref } from '@/lib/tabs';
@@ -66,6 +66,8 @@ export default function App() {
   const [summaryTick, setSummaryTick] = useState(0);
   const [theme, setTheme] = useState<ThemePref>(() => readTheme());
   const [jobId, setJobId] = useState<string | null>(null);
+  // A person's page can hand them to Outreach, which then opens on that person.
+  const [outreachPerson, setOutreachPerson] = useState<string | null>(null);
 
   useEffect(() => { applyTheme(theme); }, [theme]);
   useEffect(() => whenIdle(() => { void insightsView.preload(); void personDetailView.preload(); }), []);
@@ -101,7 +103,9 @@ export default function App() {
   const summary = useEndpoint<SummaryPayload>('/api/summary', `${refresh}.${summaryTick}.${pollTick}`);
   const needCount = summary.data === null ? 0 : waitingReplyCount(summary.data.rungs);
 
+  const queuedIds = new Set(summary.data === null ? [] : queueFromRungs(summary.data.rungs, new Set()).flatMap((group) => group.entries.map((entry) => entry.personId)));
   const changeTab = (next: Tab): void => {
+    setOutreachPerson(null);
     setTab(next);
     setJobId(null);
     setCampaignId(null);
@@ -151,7 +155,7 @@ export default function App() {
         ) : null}
         {tab === 'outreach' ? (
           <AsyncPanel<SummaryPayload> path="/api/summary" reloadKey={`${refresh}.${summaryTick}`} label="Outreach" onLoaded={(payload) => setGenerated(payload.generatedAt)}>
-            {(payload) => <Outreach payload={payload} onOpenPerson={openPerson} onSent={() => setSummaryTick((value) => value + 1)} />}
+            {(payload) => <Outreach payload={payload} initialPersonId={outreachPerson} onOpenPerson={openPerson} onSent={() => setSummaryTick((value) => value + 1)} />}
           </AsyncPanel>
         ) : null}
         {tab === 'campaigns' ? (
@@ -182,7 +186,7 @@ export default function App() {
             <AsyncPanel<PersonDetailPayload> path={`/api/person/${encodeURIComponent(personId)}`} reloadKey={refresh} label="This person">
               {(payload) => (
                 <Suspense fallback={null}>
-                  <PersonDetailHost payload={payload} onBack={() => setPersonId(null)} onOpenCampaign={(id) => openCampaign(id, 'person')} />
+                  <PersonDetailHost payload={payload} onBack={() => setPersonId(null)} {...(queuedIds.has(personId) ? { onReply: () => { changeTab('outreach'); setOutreachPerson(personId); } } : {})} onOpenCampaign={(id) => openCampaign(id, 'person')} />
                 </Suspense>
               )}
             </AsyncPanel>

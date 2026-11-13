@@ -23,6 +23,7 @@ export default function Board({ payload, onOpenJob }: BoardProps) {
   // A refresh (or a change made in the job drawer) delivers a new payload to this same, still-mounted board.
   useEffect(() => { setJobs(payload.jobs); }, [payload]);
   const [mode, setMode] = useState<'board' | 'list'>('board');
+  const [boardQuery, setBoardQuery] = useState('');
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const toastId = useRef(0);
   const say = useCallback((text: string, undo?: () => void): void => {
@@ -85,6 +86,9 @@ export default function Board({ payload, onOpenJob }: BoardProps) {
     if (next !== null) void setStage(id, next);
   };
 
+  const needle = boardQuery.trim().toLowerCase();
+  const visible = needle === '' ? jobs : jobs.filter((job) => `${job.title} ${job.company}`.toLowerCase().includes(needle));
+  const shown = visible.filter((job) => STAGES.some((stage) => stage.id === job.status && stage.id !== 'campaign_started')).length;
   const open = jobs.filter((job) => STAGES.some((stage) => stage.id === job.status && stage.id !== 'campaign_started')).length;
 
   return (
@@ -92,11 +96,20 @@ export default function Board({ payload, onOpenJob }: BoardProps) {
       <div className="flex flex-wrap items-center gap-3">
         <Segmented label="View" value={mode} onChange={setMode} options={[['board', 'Board'], ['list', 'List']]} />
         <span className="flex-1" />
+        {mode === 'board' ? (
+          <input
+            aria-label="Search jobs"
+            placeholder="Search title or company"
+            value={boardQuery}
+            onChange={(event) => setBoardQuery(event.target.value)}
+            className="min-w-0 flex-1 rounded-xl bg-surface px-3 py-1.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-violet-ink sm:max-w-64 sm:flex-none"
+          />
+        ) : null}
         <AddApplication onAdd={add} />
-        <span className="text-xs text-ink-muted">{mode === 'list' ? `${open} applications` : `${open} applications · drag a card by its grip to change its stage`}</span>
+        <span className="text-xs text-ink-muted">{mode === 'list' ? null : boardQuery.trim() === '' ? `${open} applications · drag a card by its grip to change its stage` : `${shown} of ${open} applications`}</span>
       </div>
       {mode === 'board'
-        ? <Columns jobs={jobs} onOpenJob={onOpenJob} onClear={(id) => { void setStage(id, 'skipped'); }} onAdvance={advance} onDrop={(id, stage) => { void setStage(id, stage); }} onRestore={(id) => { void restore(id); }} />
+        ? <Columns jobs={visible} onOpenJob={onOpenJob} onClear={(id) => { void setStage(id, 'skipped'); }} onAdvance={advance} onDrop={(id, stage) => { void setStage(id, stage); }} onRestore={(id) => { void restore(id); }} />
         : <JobsList jobs={jobs} onOpenJob={onOpenJob} onStage={(id, status) => { void setStage(id, status); }} />}
       <Toast toast={toast} onDone={dismiss} />
     </div>
@@ -188,6 +201,7 @@ export function JobsList({ jobs, onOpenJob, onStage, initialFilter = 'all' }: { 
       if (sort === 'alpha') return a.title.localeCompare(b.title);
       return (Date.parse(b.appliedAt ?? b.postedAt ?? '') || 0) - (Date.parse(a.appliedAt ?? a.postedAt ?? '') || 0);
     });
+  const total = Math.max(rows.length, jobs.filter(inBoard).length);
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-3">
@@ -202,19 +216,20 @@ export function JobsList({ jobs, onOpenJob, onStage, initialFilter = 'all' }: { 
         <span className="flex-1" />
         <Segmented<ListSort> label="Sort" value={sort} onChange={setSort} options={[['time', 'Newest'], ['alpha', 'A–Z'], ['fit', 'Fit']]} />
       </div>
-      <div className="overflow-x-auto rounded-2xl bg-surface p-2">
-        <table className="w-full text-sm">
-          <thead>
+      <p className="text-xs text-ink-muted" aria-live="polite">{rows.length === total ? `${total} ${total === 1 ? 'application' : 'applications'}` : `${rows.length} of ${total} applications`}</p>
+      <div className="rounded-2xl bg-surface p-2 sm:overflow-x-auto">
+        <table className="block w-full text-sm sm:table">
+          <thead className="hidden sm:table-header-group">
             <tr className="text-left text-xs text-ink-muted"><th className="p-2">Job</th><th className="p-2">Where</th><th className="p-2">Fit</th><th className="p-2">Outreach</th><th className="p-2">Stage</th></tr>
           </thead>
-          <tbody className="divide-y divide-line">
+          <tbody className="block divide-y divide-line sm:table-row-group">
             {rows.map((job) => (
-              <tr key={job.id}>
-                <td className="p-2"><button type="button" className="font-bold text-ink hover:underline" onClick={() => onOpenJob(job.id)}>{job.title}</button> <small className="text-ink-muted">{job.company}</small></td>
-                <td className="p-2"><small>{job.location}</small></td>
-                <td className="p-2">{job.fit === null ? '—' : <span className={`font-bold ${FIT_TEXT[fitTone(job.fit)]}`}>{job.fit}</span>}</td>
-                <td className="p-2"><small>{job.contacted} contacted · {job.accepted} accepted · {job.replied} replied</small></td>
-                <td className="p-2">
+              <tr key={job.id} className="block py-2 sm:table-row sm:py-0">
+                <td className="block p-1 sm:table-cell sm:p-2"><button type="button" className="font-bold text-ink hover:underline" onClick={() => onOpenJob(job.id)}>{job.title}</button> <small className="text-ink-muted">{job.company}</small></td>
+                <td className="block p-1 sm:table-cell sm:p-2"><small>{job.location}</small></td>
+                <td className="block p-1 sm:table-cell sm:p-2">{job.fit === null ? '—' : <span className={`font-bold ${FIT_TEXT[fitTone(job.fit)]}`}>{job.fit}</span>}</td>
+                <td className="block p-1 sm:table-cell sm:p-2"><small>{job.contacted} contacted · {job.accepted} accepted · {job.replied} replied</small></td>
+                <td className="block p-1 sm:table-cell sm:p-2">
                   <select aria-label={`Stage for ${job.title}`} value={job.status} onChange={(event) => onStage(job.id, event.target.value)} className="rounded-lg bg-surface-2 px-2 py-1">
                     {STAGES.map((stage) => <option key={stage.id} value={stage.id}>{stage.name}</option>)}
                     <option value="skipped">Archived</option>

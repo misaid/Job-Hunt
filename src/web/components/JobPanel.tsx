@@ -66,7 +66,7 @@ export default function JobPanel({ detail, onClose, onOpenCampaign, onOpenOutrea
             <div className={`text-5xl font-extrabold tabular-nums ${FIT_TEXT[fitTone(total)]}`}>{total}</div>
             {fit === null ? null : (
               <ul className="text-sm text-ink-muted">
-                <li>Skills match · {fit.breakdown.skills}/50</li>
+                {fit.partial && fit.matchedSkills.length + fit.missingSkills.length === 0 ? null : <li>Skills match · {fit.breakdown.skills}/50</li>}
                 <li>Title match · {fit.breakdown.title}/40</li>
                 <li>Location · {fit.breakdown.location}/10</li>
               </ul>

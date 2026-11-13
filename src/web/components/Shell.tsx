@@ -71,6 +71,7 @@ const interviewLabel = (at: string): string =>
 export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, theme, onTheme, goals, nextInterview, browserQueue, disconnected = false, children }: ShellProps) {
   return (
     <div className="mx-auto max-w-6xl px-4 py-5 sm:px-6">
+      <a href="#main" onClick={(event) => { event.preventDefault(); document.getElementById('main')?.focus(); }} className="sr-only rounded-xl bg-violet px-3 py-2 text-sm font-bold text-on-violet focus:not-sr-only focus:absolute focus:left-4 focus:top-2 focus:z-50">Skip to content</a>
       {disconnected ? <DisconnectedBanner /> : null}
       <header className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
@@ -144,7 +145,7 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, t
           })}
         </nav>
       </LayoutGroup>
-      <main>{children}</main>
+      <main id="main" tabIndex={-1} className="outline-none">{children}</main>
     </div>
   );
 }
