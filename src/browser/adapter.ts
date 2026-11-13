@@ -49,6 +49,8 @@ export interface Browser {
   ensure(): Promise<SessionInfo>;
   searchPeople(input: SearchInput): Promise<RawPerson[]>;
   resolveCompanyId(input: { company: string; companyUrl?: string }): Promise<string>;
+  /** Open a company page and capture its logo. Always navigates, even when the URL already carries the id. */
+  captureCompanyMedia(input: { company: string; pageUrl: string }): Promise<void>;
   getProfile(slug: string): Promise<RawProfile>;
   checkRelationship(slugs: string[]): Promise<Array<{ slug: string; relationship: Relationship; degree: Degree }>>;
   searchJobs(input: SearchJobsInput): Promise<JobSearchResult>;
@@ -229,6 +231,11 @@ export class PlaywrightBrowser implements Browser {
     }
   }
 
+  async captureCompanyMedia(input: { company: string; pageUrl: string }): Promise<void> {
+    await this.navigate(input.pageUrl.split('?')[0] as string, 'company');
+    await this.captureScopedMedia('company', companyMediaKey(input.company), 'company_page', 'main');
+  }
+
   async resolveCompanyId(input: { company: string; companyUrl?: string }): Promise<string> {
     // An id written into the URL itself needs no page load.
     const fromUrl = input.companyUrl ? companyIdFromUrl(input.companyUrl) : null;
@@ -245,7 +252,7 @@ export class PlaywrightBrowser implements Browser {
       if (slug) {
         const companyPageHtml = await this.navigate(LINKEDIN.companyPage(slug), 'company');
         await this.captureScopedMedia('company', companyMediaKey(input.company), 'company_page', 'main');
-        const id = parseCompanyIdFromHtml(companyPageHtml);
+        const id = parseCompanyIdFromHtml(companyPageHtml, slug);
         if (id) return id;
       }
     }
