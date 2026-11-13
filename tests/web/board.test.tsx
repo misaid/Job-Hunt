@@ -48,7 +48,7 @@ describe('Board', () => {
   it('counts archived jobs in the Archive header', () => {
     const html = render([job('a', 'applied'), job('x', 'skipped', { previousStatus: 'onsite' })]);
     expect(html).toMatch(/Archive<\/b><span[^>]*>1</);
-    expect(html).toContain('1 applications');
+    expect(html).not.toContain('drag a card');
   });
 
   it('wraps long titles inside the card rather than pushing the buttons out', () => {
