@@ -31,7 +31,7 @@ describe('PersonDetail', () => {
     const html = render(payload);
     expect(html).toContain('Dana Reed');
     expect(html).toContain('data-back');
-    expect(html).toContain('all people');
+    expect(html).toContain('All people');
     expect(html).toContain('61');
   });
 

@@ -8,6 +8,14 @@ export function formatDate(at: string | null): string {
   return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 }
 
+/** A day bucket such as "2026-11-07" as "Nov 7". Anything else (a company, a variant) is returned as it is. */
+export function formatBucket(bucket: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(bucket)) return bucket;
+  const date = new Date(`${bucket}T00:00:00Z`);
+  if (Number.isNaN(date.getTime())) return bucket;
+  return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+}
+
 /** Never renders NaN or Infinity: a chart label is not worth a broken number. */
 export function formatCount(value: number): string {
   if (!Number.isFinite(value)) return '0';

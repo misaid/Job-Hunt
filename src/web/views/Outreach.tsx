@@ -28,10 +28,12 @@ export interface OutreachProps {
   onSent?: () => void;
   /** The queue changed without a send (a snooze or its undo): refetch. Falls back to `onSent`. */
   onRefresh?: () => void;
+  /** Open with this person selected (from a person's page), when they are in the queue. */
+  initialPersonId?: string | null;
 }
 
 /** A focus inbox: the people who need you on the left, their conversation and draft in the middle, why them on the right. */
-export default function Outreach({ payload, onOpenPerson, onSent, onRefresh }: OutreachProps) {
+export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, initialPersonId = null }: OutreachProps) {
   // People snoozed from this screen, kept for the empty state and its Undo. The server hides them too; this hides them at once.
   const [snoozed, setSnoozed] = useState<ReadonlyMap<string, string>>(new Map());
   // Drafts and thread reads per person, so J then K does not throw away what you typed.
@@ -41,7 +43,7 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh }: O
   // People sent to this session. They leave the list at once instead of waiting for the refetch; the set resets when the fresh summary arrives.
   const [done, setDone] = useState<ReadonlySet<string>>(new Set());
   const [sentTotal, setSentTotal] = useState(0);
-  const [picked, setPicked] = useState<string | null>(null);
+  const [picked, setPicked] = useState<string | null>(initialPersonId);
   const [sending, setSending] = useState(false);
   const [triage, setTriage] = useState(false);
   const [toast, setToast] = useState<ToastMessage | null>(null);

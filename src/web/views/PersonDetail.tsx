@@ -6,8 +6,6 @@ import {
 import { Chip } from '@/components/Chip';
 import { Media } from '@/components/Media';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { SCORE_PARTS } from '@/components/charts/chart-kit';
 import { formatAge, formatCount } from '@/lib/format';
 import { cn } from '@/lib/utils';
@@ -21,6 +19,8 @@ export interface PersonDetailProps {
   onBack: () => void;
   /** Opens a campaign this person belongs to, in the Campaigns tab. */
   onOpenCampaign: (campaignId: string) => void;
+  /** Opens this person in Outreach. Given only when they are in the queue. */
+  onReply?: () => void;
   now?: Date;
 }
 
@@ -160,7 +160,7 @@ function stepTitle(step: ChainStep): string {
 }
 
 function stepTone(step: ChainStep): string {
-  if (step.kind === 'reply') return 'border-emerald-200 bg-emerald-50/60 dark:border-emerald-400/25 dark:bg-emerald-400/10';
+  if (step.kind === 'reply') return 'border-transparent bg-mint-soft';
   if (step.kind === 'accept') return 'border-emerald-200/70 bg-emerald-50/40 dark:border-emerald-400/20 dark:bg-emerald-400/5';
   if (step.kind === 'reply_cleared' || step.kind === 'draft_cleared' || step.kind === 'followup_cleared') return 'border-dashed bg-muted/20';
   if (step.kind === 'message' && step.sent?.outcome === 'error') return 'border-rose-200 bg-rose-50/60 dark:border-rose-400/25 dark:bg-rose-400/10';
@@ -178,7 +178,7 @@ function stepText(step: ChainStep): string | null {
 }
 
 /** One person: the conversation chain, campaigns, notes, and the score behind the status. */
-export default function PersonDetail({ payload, onBack, onOpenCampaign, now }: PersonDetailProps) {
+export default function PersonDetail({ payload, onBack, onOpenCampaign, onReply, now }: PersonDetailProps) {
   const { person, scoreBreakdown, notes, campaigns, interactions } = payload;
   const at = now ?? new Date();
   const chain = buildChain(interactions);
@@ -200,10 +200,10 @@ export default function PersonDetail({ payload, onBack, onOpenCampaign, now }: P
   return (
     <div className="detail-head space-y-3">
       <Button type="button" variant="link" size="sm" className="link h-auto p-0 text-xs" data-back onClick={onBack}>
-        ← all people
+        ← All people
       </Button>
 
-      <div className="flex flex-wrap items-start gap-3 rounded-xl border bg-card p-3.5 shadow-sm">
+      <div className="flex flex-wrap items-start gap-3 rounded-2xl bg-surface p-4">
         <Media kind="person" mediaKey={person.mediaKey} label={person.name} className="h-12 w-12 text-sm ring-1 ring-border" />
         <div className="min-w-0 flex-1">
           <h2 className="text-sm font-semibold">{person.name}</h2>
@@ -223,7 +223,7 @@ export default function PersonDetail({ payload, onBack, onOpenCampaign, now }: P
             </button>
           )}
           <div className="mt-2 flex flex-wrap items-center gap-1">
-            {person.score === null ? null : <Chip label={`score ${formatCount(person.score)}`} />}
+            {person.score === null ? null : <Chip label={`Score ${formatCount(person.score)}`} />}
             {person.status === null ? null : <Chip label={person.status} kind={`status-${person.status}`} />}
             <Chip label={person.relationship} />
             {person.degree === null ? null : <Chip label={`${person.degree}${person.degree === 1 ? 'st' : person.degree === 2 ? 'nd' : 'rd'} degree`} />}
@@ -235,13 +235,16 @@ export default function PersonDetail({ payload, onBack, onOpenCampaign, now }: P
           target="_blank"
           className="inline-flex shrink-0 items-center gap-1 rounded text-xs text-primary underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
         >
-          profile
+          Profile
           <ExternalLink className="h-3 w-3" aria-hidden="true" />
         </a>
+        {onReply === undefined ? null : (
+          <Button type="button" size="sm" className="shrink-0" onClick={onReply}>Reply in Outreach</Button>
+        )}
       </div>
 
-      <Card className="shadow-sm">
-        <CardContent className="p-3.5">
+      <section className="rounded-2xl bg-surface p-4">
+        <div>
           <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
             <h3 className="flex items-center gap-2 text-sm font-semibold">
               <MessageCircle className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
@@ -310,75 +313,55 @@ export default function PersonDetail({ payload, onBack, onOpenCampaign, now }: P
               ))}
             </div>
           )}
-        </CardContent>
-      </Card>
+        </div>
+      </section>
 
-      <Card className="shadow-sm">
-        <CardContent className="p-3.5">
+      <section className="rounded-2xl bg-surface p-4">
+        <div>
           <h3 className="mb-2 text-sm font-semibold">Campaigns</h3>
           {campaigns.length === 0 ? (
             <p className="empty text-xs text-muted-foreground">Not a target in any campaign yet.</p>
           ) : (
-            <Table className="table-fixed text-xs">
-              <TableHeader>
-                <TableRow>
-                  <TableHead className="h-7 w-[38%] px-2 text-xs">company</TableHead>
-                  <TableHead className="h-7 w-[38%] px-2 text-xs">role</TableHead>
-                  <TableHead className="h-7 w-[12%] px-2 text-xs">status</TableHead>
-                  <TableHead className="h-7 w-[8%] px-2 text-right text-xs">score</TableHead>
-                  <TableHead className="h-7 w-[4%] px-1 text-xs" />
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {campaigns.map((row) => (
-                  <TableRow
-                    key={row.campaignId}
-                    data-campaign={row.campaignId}
-                    className="cursor-pointer"
+            <ul className="divide-y divide-line text-sm">
+              {campaigns.map((row) => (
+                <li key={row.campaignId} data-campaign={row.campaignId}>
+                  <button
+                    type="button"
                     onClick={() => onOpenCampaign(row.campaignId)}
+                    className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 rounded-lg px-1 py-2 text-left hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
                   >
-                    <TableCell className="max-w-0 px-2 py-1">
-                      <button
-                        type="button"
-                        onClick={(event) => { event.stopPropagation(); onOpenCampaign(row.campaignId); }}
-                        className="block max-w-full truncate rounded text-left font-medium hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-                      >
-                        {row.company}
-                      </button>
-                    </TableCell>
-                    <TableCell className="max-w-0 truncate px-2 py-1" title={row.roleTitle}>{row.roleTitle}</TableCell>
-                    <TableCell className="px-2 py-1">
-                      <Chip label={row.status} kind={`status-${row.status}`} />
-                    </TableCell>
-                    <TableCell className="px-2 py-1 text-right tabular-nums">{formatCount(row.score)}</TableCell>
-                    <TableCell className="px-1 py-1">
-                      <ChevronRight className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+                    <span className="min-w-0 flex-1 basis-40">
+                      <b className="block truncate text-ink">{row.company}</b>
+                      <span className="block truncate text-xs text-ink-muted" title={row.roleTitle}>{row.roleTitle}</span>
+                    </span>
+                    <Chip label={row.status} kind={`status-${row.status}`} />
+                    <span className="w-16 text-right text-xs tabular-nums text-ink-muted">Score {formatCount(row.score)}</span>
+                    <ChevronRight className="h-3.5 w-3.5 text-ink-muted" aria-hidden="true" />
+                  </button>
+                </li>
+              ))}
+            </ul>
           )}
-        </CardContent>
-      </Card>
+        </div>
+      </section>
 
-      <Card className="shadow-sm">
-        <CardContent className="p-3.5">
+      <section className="rounded-2xl bg-surface p-4">
+        <div>
           <h3 className="mb-2 flex items-center gap-2 text-sm font-semibold">
             <StickyNote className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
             Notes
           </h3>
           {notes === null || notes.trim() === '' ? (
-            <p className="empty text-xs text-muted-foreground">No notes yet. Ask your assistant to add one.</p>
+            <p className="empty text-xs text-muted-foreground">No notes yet.</p>
           ) : (
             <p className="whitespace-pre-wrap text-xs">{notes}</p>
           )}
-        </CardContent>
-      </Card>
+        </div>
+      </section>
 
       {scoreBreakdown === null ? null : (
-        <Card className="shadow-sm">
-          <CardContent className="p-3.5">
+        <section className="rounded-2xl bg-surface p-4">
+          <div>
             <h3 className="mb-2 text-sm font-semibold">Score breakdown</h3>
             <ul className="space-y-1.5">
               {SCORE_PARTS.map((part) => {
@@ -395,12 +378,12 @@ export default function PersonDetail({ payload, onBack, onOpenCampaign, now }: P
                 );
               })}
               <li className="flex items-center gap-2 border-t pt-1.5 text-xs font-semibold">
-                <span className="min-w-36">total</span>
+                <span className="min-w-36">Total</span>
                 <span className="tabular-nums">{scoreBreakdown.total}</span>
               </li>
             </ul>
-          </CardContent>
-        </Card>
+          </div>
+        </section>
       )}
     </div>
   );

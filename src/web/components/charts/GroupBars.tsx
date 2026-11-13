@@ -48,15 +48,15 @@ export function GroupBars({ groupBy, groups }: GroupBarsProps) {
           </BarChart>
         </ResponsiveContainer>
       </ChartFrame>
-      <Table className="mini mt-2 text-xs">
+      <Table className="mini mt-2 text-xs" scrollLabel={`Results by ${groupBy}`}>
         <TableHeader>
           <TableRow>
-            <TableHead className="h-7 px-2 text-xs">{groupBy}</TableHead>
-            <TableHead className="h-7 px-2 text-right text-xs">reached</TableHead>
-            <TableHead className="h-7 px-2 text-right text-xs">accepted</TableHead>
-            <TableHead className="h-7 px-2 text-right text-xs">replied</TableHead>
-            <TableHead className="h-7 px-2 text-right text-xs">accept</TableHead>
-            <TableHead className="h-7 px-2 text-right text-xs">reply</TableHead>
+            <TableHead className="h-7 px-2 text-xs capitalize">{groupBy}</TableHead>
+            <TableHead className="h-7 px-2 text-right text-xs">Reached</TableHead>
+            <TableHead className="h-7 px-2 text-right text-xs">Accepted</TableHead>
+            <TableHead className="h-7 px-2 text-right text-xs">Replied</TableHead>
+            <TableHead className="h-7 px-2 text-right text-xs">Accept rate</TableHead>
+            <TableHead className="h-7 px-2 text-right text-xs">Reply rate</TableHead>
             <TableHead className="h-7 px-2 text-right text-xs">confidence</TableHead>
             <TableHead className="h-7 px-2 text-right text-xs">sentiment</TableHead>
           </TableRow>

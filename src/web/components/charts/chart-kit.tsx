@@ -39,11 +39,11 @@ export const SURFACE_COLOR = 'var(--lmcp-card)';
 
 /** The parts a target score is made of, in the order the old histogram stacked them. */
 export const SCORE_PARTS = [
-  { key: 'functionRelevance', name: 'function relevance', color: CHART_COLORS[0] },
-  { key: 'persona', name: 'persona', color: CHART_COLORS[1] },
-  { key: 'degreeBonus', name: 'degree bonus', color: CHART_COLORS[2] },
-  { key: 'mutualBonus', name: 'mutual connections', color: CHART_COLORS[3] },
-  { key: 'unknownTitlePenalty', name: 'unknown title penalty', color: CHART_COLORS[4] },
+  { key: 'functionRelevance', name: 'Role fit', color: CHART_COLORS[0] },
+  { key: 'persona', name: 'Persona', color: CHART_COLORS[1] },
+  { key: 'degreeBonus', name: 'Degree bonus', color: CHART_COLORS[2] },
+  { key: 'mutualBonus', name: 'Mutual connections', color: CHART_COLORS[3] },
+  { key: 'unknownTitlePenalty', name: 'Unknown title penalty', color: CHART_COLORS[4] },
 ] as const;
 
 export interface ChartFrameProps {

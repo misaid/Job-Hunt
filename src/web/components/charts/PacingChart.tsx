@@ -12,18 +12,23 @@ export interface PacingChartProps {
  * The cap is a line across the bar, the way the old chart drew it, and it is
  * written out beside the bar so the number is readable without the drawing.
  */
+/** The empty lane behind a bar, so zero reads as "nothing yet" and not as a missing chart. */
+const TRACK = { fill: 'var(--jh-surface-2)', radius: 4 } as const;
+
+const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
+
 export function PacingChart({ rows }: PacingChartProps) {
   return (
     <>
       {rows.map((row) => (
         <div key={row.kind} className="pacing-chart">
           <div className="flex items-baseline justify-between gap-2">
-            <h3 className="text-xs font-medium">{row.label} — today</h3>
+            <h3 className="text-xs font-bold text-ink">{capital(row.label)} today</h3>
             <span className="text-xs tabular-nums text-muted-foreground">
-              {formatCount(row.today)}/{formatCount(row.dailyCap)} today · cap {formatCount(row.dailyCap)}
+              {formatCount(row.today)} used · cap {formatCount(row.dailyCap)}
             </span>
           </div>
-          <ChartFrame id="pacing-today" caption={`${row.label} — today`} height={70}>
+          <ChartFrame id="pacing-today" caption={`${capital(row.label)} today`} height={70}>
             <ResponsiveContainer width="100%" height="100%">
               <BarChart
                 data={[{ label: 'today', value: row.today }]}
@@ -33,7 +38,7 @@ export function PacingChart({ rows }: PacingChartProps) {
                 <XAxis type="number" domain={[0, Math.max(row.dailyCap, row.today, 1)]} hide />
                 <YAxis type="category" dataKey="label" hide />
                 <Tooltip />
-                <Bar dataKey="value" fill={SERIES_COLOR} radius={[0, 2, 2, 0]} maxBarSize={18} />
+                <Bar dataKey="value" fill={SERIES_COLOR} radius={[0, 2, 2, 0]} maxBarSize={18} background={TRACK} />
                 {row.dailyCap > 0 ? (
                   <ReferenceLine
                     x={row.dailyCap}
@@ -48,12 +53,12 @@ export function PacingChart({ rows }: PacingChartProps) {
           {row.weeklyCap === null ? null : (
             <>
               <div className="mt-3 flex items-baseline justify-between gap-2">
-                <h3 className="text-xs font-medium">{row.label} — week</h3>
+                <h3 className="text-xs font-bold text-ink">{capital(row.label)} this week</h3>
                 <span className="text-xs tabular-nums text-muted-foreground">
-                  {formatCount(row.week)}/{formatCount(row.weeklyCap)} this week · cap {formatCount(row.weeklyCap)}
+                  {formatCount(row.week)} used · cap {formatCount(row.weeklyCap)}
                 </span>
               </div>
-              <ChartFrame id="pacing-week" caption={`${row.label} — week`} height={70}>
+              <ChartFrame id="pacing-week" caption={`${capital(row.label)} this week`} height={70}>
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart
                     data={[{ label: 'week', value: row.week }]}
@@ -63,7 +68,7 @@ export function PacingChart({ rows }: PacingChartProps) {
                     <XAxis type="number" domain={[0, Math.max(row.weeklyCap, row.week, 1)]} hide />
                     <YAxis type="category" dataKey="label" hide />
                     <Tooltip />
-                    <Bar dataKey="value" fill={SERIES_COLOR} radius={[0, 2, 2, 0]} maxBarSize={18} />
+                    <Bar dataKey="value" fill={SERIES_COLOR} radius={[0, 2, 2, 0]} maxBarSize={18} background={TRACK} />
                     <ReferenceLine
                       x={row.weeklyCap}
                       stroke="currentColor"
