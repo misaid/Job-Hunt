@@ -447,6 +447,63 @@ export async function prepareFollowUp(deps: Deps, input: { personId: string; cam
   return { ...prepared, followUp: { dueAt: status.dueAt, daysSinceLastMessage: status.daysSinceLastMessage } };
 }
 
+/** Pending (unused, uncanceled, unexpired) message approvals for one person at one stage, newest last. */
+function pendingMessageDrafts(deps: Deps, personId: string, stage: 'follow_up' | undefined): Approval[] {
+  const nowIso = deps.now().toISOString();
+  return deps.store.listApprovals().filter((approval) =>
+    approval.kind === 'message'
+    && approval.payload.personId === personId
+    && approval.payload.stage === stage
+    && approval.usedAt === undefined
+    && approval.canceledAt === undefined
+    && approval.expiresAt > nowIso);
+}
+
+type PrepareMessageInput = Parameters<typeof prepareMessage>[1] & { replaceExisting?: boolean };
+
+/**
+ * The MCP entry for a draft. A person with a pending draft at this stage gets that draft back (existing: true)
+ * and nothing new is prepared, so two different drafts can never both be approved for one person. With
+ * replaceExisting the new draft is prepared first and the old one canceled only once that worked. The pending
+ * draft may have been made by the dashboard or a scheduled routine; it still needs the user's yes to send.
+ */
+async function withPendingGuard<R extends { approvalId: string }>(
+  deps: Deps,
+  input: { personId: string; text: string; replaceExisting?: boolean },
+  stage: 'follow_up' | undefined,
+  prepare: () => Promise<R>,
+) {
+  const existing = pendingMessageDrafts(deps, input.personId, stage);
+  const latest = existing.at(-1);
+  if (latest !== undefined && input.replaceExisting !== true) {
+    return {
+      existing: true as const,
+      approvalId: latest.id,
+      preview: latest.preview,
+      charCount: [...(latest.payload.text ?? '')].length,
+      expiresAt: latest.expiresAt,
+      submittedTextUsed: false,
+      remedy: 'This person already has a pending draft. The text you passed was NOT prepared. Show this draft to the user, or pass replaceExisting: true to cancel it and prepare the new text instead.',
+    };
+  }
+  const prepared = await prepare();
+  const canceled: string[] = [];
+  for (const approval of existing) {
+    canceled.push(deps.store.cancelApproval(approval.id).id);
+  }
+  return { existing: false as const, ...prepared, ...(canceled.length > 0 ? { replacedApprovalIds: canceled } : {}) };
+}
+
+export async function prepareMessageTool(deps: Deps, input: PrepareMessageInput) {
+  const { replaceExisting, ...rest } = input;
+  return withPendingGuard(deps, input, undefined, () => prepareMessage(deps, rest));
+}
+
+export async function prepareFollowUpTool(deps: Deps, input: PrepareMessageInput) {
+  const { replaceExisting, ...rest } = input;
+  return withPendingGuard(deps, input, 'follow_up', () => prepareFollowUp(deps, rest));
+}
+
 const MAX_BATCH = 25;
 
 /**
@@ -495,12 +552,14 @@ export function registerActionTools(server: McpServer, deps: Deps): void {
   registerTool(server, deps, 'send_connection_request', 'Send the prepared connection request. Requires its approval id.', z.object({
     approvalId: z.string(),
   }), sendConnectionRequest);
-  registerTool(server, deps, 'prepare_message', 'Validate and preview a message. Nothing is sent. The exact text must already have been through the full humanizer skill and been recorded with record_humanized, or this fails with HUMANIZER_REQUIRED.', z.object({
+  registerTool(server, deps, 'prepare_message', 'Validate and preview a message. Nothing is sent. If the person already has a pending message draft, that draft is returned with existing: true and nothing new is prepared (pass replaceExisting: true to cancel it and prepare this text). The exact text must already have been through the full humanizer skill and been recorded with record_humanized, or this fails with HUMANIZER_REQUIRED.', z.object({
     personId: z.string(), campaignId: z.string().optional(), text: z.string(), variantId: z.string().optional().describe('A variant code such as M1, F1 or N1, or its id.'), personalization: personalizationSchema.optional(),
-  }), prepareMessage);
-  registerTool(server, deps, 'prepare_follow_up', 'Prepare a follow-up for a connected person whose window is due. Nothing is sent. The exact text must already have been through the full humanizer skill and been recorded with record_humanized, or this fails with HUMANIZER_REQUIRED.', z.object({
+    replaceExisting: z.boolean().optional().describe('Cancel this person\'s pending draft and prepare this text instead. Without it, an existing pending draft is returned and nothing new is prepared.'),
+  }), prepareMessageTool);
+  registerTool(server, deps, 'prepare_follow_up', 'Prepare a follow-up for a connected person whose window is due. Nothing is sent. If the person already has a pending follow-up draft, that draft is returned with existing: true and nothing new is prepared (pass replaceExisting: true to cancel it and prepare this text). The exact text must already have been through the full humanizer skill and been recorded with record_humanized, or this fails with HUMANIZER_REQUIRED.', z.object({
     personId: z.string(), campaignId: z.string().optional(), text: z.string(), variantId: z.string().optional().describe('A variant code such as M1, F1 or N1, or its id.'), personalization: personalizationSchema.optional(),
-  }), prepareFollowUp);
+    replaceExisting: z.boolean().optional().describe('Cancel this person\'s pending follow-up draft and prepare this text instead. Without it, an existing pending draft is returned and nothing new is prepared.'),
+  }), prepareFollowUpTool);
   registerTool(server, deps, 'send_message', 'Send the prepared message. Requires its approval id.', z.object({
     approvalId: z.string(),
   }), sendMessage);
