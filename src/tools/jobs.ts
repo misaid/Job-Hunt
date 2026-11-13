@@ -48,7 +48,7 @@ export async function listJobs(deps: Deps, input: { status?: JobStatusInput; com
   if (!profile) return jobs;
   return jobs.map((job) => {
     const campaign = job.campaignId ? deps.store.listCampaigns().find((candidate) => candidate.id === job.campaignId) : undefined;
-    return { ...job, fit: scoreJobFit(profile, job, campaign?.jobDescription) };
+    return { ...job, fit: scoreJobFit(profile, job, campaign?.jobDescription?.trim() ? campaign.jobDescription : job.description) };
   });
 }
 
@@ -64,7 +64,7 @@ export async function createCampaignFromJob(deps: Deps, input: {
       existing: true,
     };
   }
-  let description = (input.jobDescription ?? '').trim();
+  let description = (input.jobDescription ?? '').trim() || (job.description ?? '').trim();
   let descriptionFetched = false;
   if (description === '' && input.fetchDescription !== false) {
     if (job.url.trim() === '') {
@@ -75,6 +75,7 @@ export async function createCampaignFromJob(deps: Deps, input: {
     const fetched = await deps.browser.getJobDescription(job.url);
     description = fetched.description;
     descriptionFetched = true;
+    deps.store.setJobDescription(job.id, description);
   }
   const campaign = deps.store.createCampaign({
     company: job.company,
@@ -93,7 +94,7 @@ export async function scoreJobFitTool(deps: Deps, input: { jobId: string; descri
   }
   const job = deps.store.getJob(input.jobId);
   const campaign = job.campaignId ? deps.store.listCampaigns().find((candidate) => candidate.id === job.campaignId) : undefined;
-  const description = input.description ?? campaign?.jobDescription;
+  const description = input.description ?? (campaign?.jobDescription?.trim() ? campaign.jobDescription : job.description);
   return { job, fit: scoreJobFit(profile, job, description) };
 }
 
@@ -136,9 +137,24 @@ const DISCOVERY_SOURCES = ['indeed', 'linkedin', 'hiringcafe', 'other'] as const
 
 export async function saveDiscoveredJob(deps: Deps, input: {
   source: (typeof DISCOVERY_SOURCES)[number]; title: string; company: string; location?: string;
-  workplaceType?: (typeof WORKPLACE_TYPES)[number]; url?: string; postedAt?: string;
+  workplaceType?: (typeof WORKPLACE_TYPES)[number]; url?: string; postedAt?: string; description?: string;
 }) {
   return deps.store.upsertDiscoveredJob(input);
+}
+
+/** Saves a job's posting text: the text passed, or the posting fetched from the job's URL when none is passed. */
+export async function saveJobDescription(deps: Deps, input: { jobId: string; description?: string }) {
+  const job = deps.store.getJob(input.jobId);
+  let description = (input.description ?? '').trim();
+  let fetched = false;
+  if (description === '') {
+    if (job.url.trim() === '') {
+      throw new AppError('INVALID_INPUT', 'this job has no URL to fetch a description from', 'Pass description with the posting text.');
+    }
+    description = (await deps.browser.getJobDescription(job.url)).description;
+    fetched = true;
+  }
+  return { job: deps.store.setJobDescription(job.id, description), fetched };
 }
 
 export async function addCampaignForJob(deps: Deps, input: {
@@ -178,10 +194,14 @@ export function registerJobTools(server: McpServer, deps: Deps): void {
     workplaceType: z.enum(WORKPLACE_TYPES).optional(), url: z.string().optional(), postedAt: z.string().optional(),
     note: z.string().optional(),
   }), addAppliedJob);
-  registerTool(server, deps, 'save_discovered_job', 'Save a job found outside search_jobs (on Indeed, hiring.cafe, or anywhere else) as a stored job with status "new", so score_job_fit and the other job tools can use its jobId. Safe to call repeatedly: a job already stored (matched on company, title, and city, or on the same url, including one from search_jobs) is returned with created false and its status is never changed. Returns { job, created }.', z.object({
+  registerTool(server, deps, 'save_discovered_job', 'Save a job found outside search_jobs (on Indeed, hiring.cafe, or anywhere else) as a stored job with status "new", so score_job_fit and the other job tools can use its jobId. Safe to call repeatedly: a job already stored (matched on company, title, and city, or on the same url, including one from search_jobs) is returned with created false and its status is never changed. Pass description when you have read the posting, so it is saved with the job (it fills a job that has none, and never overwrites one). Returns { job, created }.', z.object({
     source: z.enum(DISCOVERY_SOURCES), title: z.string(), company: z.string(), location: z.string().optional(),
     workplaceType: z.enum(WORKPLACE_TYPES).optional(), url: z.string().optional(), postedAt: z.string().optional(),
+    description: z.string().optional(),
   }), saveDiscoveredJob);
+  registerTool(server, deps, 'save_job_description', 'Save the posting text on a stored job so the dashboard shows it and score_job_fit can read skills from it. Pass description with the text you read; omit it to fetch the posting from the job\'s LinkedIn URL (opens the page in the browser). Replaces any description already saved on the job. Returns { job, fetched }.', z.object({
+    jobId: z.string(), description: z.string().optional(),
+  }), saveJobDescription);
   registerTool(server, deps, 'record_submission', 'Record that the user submitted an application for a stored job: sets the job to "applied", creates its campaign if it has none, and stamps the campaign\'s appliedAt (defaults to now; pass appliedAt for another date). Call it once the user says they submitted. Safe to call twice: a job already applied or further along is left unchanged and returned with alreadyRecorded true. A cleared (skipped) job is refused until it is restored. Returns { job, campaign, alreadyRecorded }.', z.object({
     jobId: z.string(), appliedAt: z.string().optional(),
   }), recordSubmission);

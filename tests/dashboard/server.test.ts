@@ -342,6 +342,17 @@ describe('startDashboardServer', () => {
       expect((await post(server, '/api/job/job_missing/interview', { at: null })).status).toBe(404);
     });
 
+    it('saves a pasted job description and shows it in the job detail', async () => {
+      const { seed, job } = seedJob();
+      const server = await start();
+      expect((await post(server, `/api/job/${job.id}/description`, { description: 'Reset passwords and image laptops.' })).status).toBe(200);
+      expect(seed.getJob(job.id).description).toBe('Reset passwords and image laptops.');
+      const detail = await (await fetch(`${server.url}`.replace(/\/\?t=.*/, '') + `/api/job/${job.id}?t=${new URL(server.url).searchParams.get('t')}`)).json();
+      expect(detail).toMatchObject({ description: 'Reset passwords and image laptops.' });
+      expect((await post(server, `/api/job/${job.id}/description`, {})).status).toBe(400);
+      expect((await post(server, '/api/job/job_missing/description', { description: 'x' })).status).toBe(404);
+    });
+
     it('sets and clears the company id and URL with validation, token and same-origin', async () => {
       const { seed } = seedJob();
       const campaign = seed.createCampaign({ company: 'Acme', roleTitle: 'SWE', jobDescription: 'x' });

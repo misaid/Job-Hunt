@@ -37,7 +37,7 @@ Read this first if you worked with the old setup (the `linkedin-outreach` MCP, `
 
 **First run: `/jobhunt:setup`.** Builds the plugin (`npm ci && npm run build`), runs `jobhunt bootstrap`, `jobhunt login` (the user signs in to LinkedIn in a visible browser), `jobhunt service install`, `jobhunt register`, then prints the dashboard address. It asks for the resume variants folder and the optional base cover letter (registered as trusted sources), runs the work-history interview, writes preferences, builds an answer bank, and calls `save_my_profile`. It reports missing pieces (Indeed connector, LinkedIn session, Claude in Chrome, `pdflatex`) without stopping. If `~/.proficiently` exists it offers to import it.
 
-**Search: `/jobhunt:search`.** One request may name several titles and locations. It runs only the sources that are available: the Indeed connector; the Indeed "Jobs for you" feed and hiring.cafe through Claude in Chrome (the user's own Chrome, read-only, your own tab); LinkedIn through `search_jobs` (the service's headless browser). The final message lists every skipped source with its reason; a missing source never blocks. Each result is saved with `save_discovered_job`, dropped if it is already in `job-history.md`, scored with `score_job_fit` (pass the description when you have it), ranked by score and the user's preference order, and shown with its source and score. Then ask per job: **apply now**, **campaign first**, or **skip**.
+**Search: `/jobhunt:search`.** One request may name several titles and locations. It runs only the sources that are available: the Indeed connector; the Indeed "Jobs for you" feed and hiring.cafe through Claude in Chrome (the user's own Chrome, read-only, your own tab); LinkedIn through `search_jobs` (the service's headless browser). The final message lists every skipped source with its reason; a missing source never blocks. Each result is saved with `save_discovered_job`, dropped if it is already in `job-history.md`, scored with `score_job_fit` (pass the description when you have it, and pass it to `save_discovered_job` too so the dashboard shows it), ranked by score and the user's preference order, and shown with its source and score. Then ask per job: **apply now**, **campaign first**, or **skip**.
 
 **Apply now: `/jobhunt:apply`.** Fills the application in the user's Chrome through Claude in Chrome, in parallel, following the hard rules above. Tailor the resume with `/jobhunt:tailor-resume` (pick the closest LaTeX variant, edit prose, humanize, `jobhunt humanize record`, compile) and write the letter with `/jobhunt:cover-letter` (body in its own file, humanized once and recorded, then fill name/company/role into the base letter). Batch all of a job's open-ended answers into one humanizer pass and one `record_humanized` call **before** filling them, or the form hook will refuse them.
 
@@ -51,7 +51,7 @@ Read this first if you worked with the old setup (the `linkedin-outreach` MCP, `
 
 `new` (found, nothing done) -> `campaign_started` (outreach begun, not applied) -> `applied` -> `phone_screen` -> `onsite` -> `offer`; or `rejected`; or `skipped` (cleared). `record_submission` moves a job to `applied` and refuses a `skipped` one until it is restored. `set_job_status` moves a job to any stage. A cleared or rejected job comes back to the stage it was in with `restore_job` (not by setting `new`, which forgets that stage).
 
-## 5. Tool catalog (65 tools)
+## 5. Tool catalog (66 tools)
 
 Parameters ending in `?` are optional. IDs: `jobId` is the internal `job_...` id (not LinkedIn's posting id), `personId`, `campaignId`, `approvalId`. Tools that touch LinkedIn go through the one shared browser and may wait in the queue.
 
@@ -60,7 +60,8 @@ Parameters ending in `?` are optional. IDs: `jobId` is the internal `job_...` id
 | Tool | What it does |
 |---|---|
 | `search_jobs(keywords, location, limit?)` | Search LinkedIn postings, most recent first, remote-only postings hidden. Read-only. The location is resolved to LinkedIn's own place and returned as `searchedLocation`; check it is the place meant. An unknown place is an error, never a silent fallback to another city. |
-| `save_discovered_job(source, title, company, location?, workplaceType?, url?, postedAt?)` | Save a job found anywhere (`indeed`, `linkedin`, `hiringcafe`, `other`) as `new`. Idempotent: returns `{ job, created }`; an existing match is returned unchanged. |
+| `save_discovered_job(source, title, company, location?, workplaceType?, url?, postedAt?, description?)` | Save a job found anywhere (`indeed`, `linkedin`, `hiringcafe`, `other`) as `new`. Pass `description` when you have read the posting. Idempotent: returns `{ job, created }`; an existing match keeps its status and only gains a description it lacked. |
+| `save_job_description(jobId, description?)` | Save posting text on a stored job (shown in the dashboard, used by `score_job_fit`). Omit `description` to fetch it from the job's LinkedIn URL. Replaces any saved text. |
 | `list_jobs(status?, company?, limit?)` | List stored jobs, newest first. |
 | `get_job(jobId)` | One stored job: status and stage history, fit, campaign description, linked campaign and top contacts. Stored data only; never opens LinkedIn. |
 | `score_job_fit(jobId, description?)` | Score a job against the saved profile (title, skills, location). |

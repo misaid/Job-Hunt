@@ -315,7 +315,7 @@ function JobPanelHost({ jobId, refresh, onClose, onOpenCampaign, onOpenOutreach,
     setWriteError(null);
     try {
       await postJson(`/api/job/${encodeURIComponent(jobId)}/${route}`, body);
-      onChanged(route !== 'interview');
+      onChanged(route !== 'interview' && route !== 'description');
     } catch (err) {
       setWriteError(err instanceof Error ? err.message : String(err));
     }
@@ -330,6 +330,7 @@ function JobPanelHost({ jobId, refresh, onClose, onOpenCampaign, onOpenOutreach,
         onClear={() => { void write('status', { status: 'skipped' }); }}
         onRestore={() => { void write('restore', {}); }}
         onSetInterview={(_, at) => { void write('interview', { at }); }}
+        onSaveDescription={(_, description) => write('description', { description })}
       />
       {writeError === null ? null : <p role="alert" className="fixed bottom-4 right-4 z-[60] rounded-xl bg-coral-soft px-3 py-2 text-sm text-coral-ink">{writeError}</p>}
     </>

@@ -303,6 +303,15 @@ describe('jobDetailPayload', () => {
     expect(payload?.fit?.partial).toBe(true);
   });
 
+  it('scores fit from the job\'s own description when it has no campaign, on the card and in the drawer', () => {
+    const own = { ...job, campaignId: undefined, description: 'We use Python and SQL daily.' };
+    const input = state({ jobs: [own], profile });
+    const detail = jobDetailPayload(input, 'job_1');
+    expect(detail?.description).toBe('We use Python and SQL daily.');
+    expect(detail?.fit).toMatchObject({ partial: false, matchedSkills: ['Python', 'SQL'] });
+    expect(jobsPayload(input).jobs[0]?.fit).toBe(detail?.fit?.total);
+  });
+
   it('reports the stage a cleared job came from', () => {
     const payload = jobDetailPayload(state({ jobs: [{ ...job, status: 'skipped' as const, previousStatus: 'onsite' as const, campaignId: undefined }] }), 'job_1');
     expect(payload?.job).toMatchObject({ status: 'skipped', previousStatus: 'onsite' });

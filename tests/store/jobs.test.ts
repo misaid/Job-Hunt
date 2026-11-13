@@ -567,3 +567,22 @@ describe('recordSubmission', () => {
     expect(store.listCampaigns()).toHaveLength(0);
   });
 });
+
+describe('job description', () => {
+  it('is saved with a discovered job and fills a gap on a repeat, never overwriting', () => {
+    const first = store.upsertDiscoveredJob({ source: 'indeed', title: 'IT Support', company: 'Acme', location: 'Edmonton', description: '  Reset passwords.  ' });
+    expect(first.job.description).toBe('Reset passwords.');
+    const again = store.upsertDiscoveredJob({ source: 'indeed', title: 'IT Support', company: 'Acme', location: 'Edmonton', description: 'Something else' });
+    expect(again.created).toBe(false);
+    expect(again.job.description).toBe('Reset passwords.');
+  });
+
+  it('fills a stored job that had none, and can be replaced or removed', () => {
+    const { job } = store.upsertDiscoveredJob({ source: 'other', title: 'Dev', company: 'Acme' });
+    expect(job.description).toBeUndefined();
+    expect(store.upsertDiscoveredJob({ source: 'other', title: 'Dev', company: 'Acme', description: 'Build things.' }).job.description).toBe('Build things.');
+    expect(store.setJobDescription(job.id, 'New text').description).toBe('New text');
+    expect(store.setJobDescription(job.id, '  ').description).toBeUndefined();
+  });
+});
+

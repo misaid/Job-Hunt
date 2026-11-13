@@ -153,6 +153,7 @@ const job = z.object({
   firstSeenAt: ts,
   lastSeenAt: ts,
   notes: text.optional(),
+  description: text.optional(),
   campaignId: id.optional(),
 });
 

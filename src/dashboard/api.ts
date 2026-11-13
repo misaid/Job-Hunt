@@ -8,7 +8,7 @@ import { browserQueueCounts, type BrowserQueueSnapshot } from '../runtime/browse
 import { unescapeHtml } from '../shared/html.js';
 import { companyMediaKey, personMediaKey } from '../media/paths.js';
 import type { StateDoc } from '../store/state.js';
-import type { Job, MediaRecord } from '../types.js';
+import type { Campaign, Job, MediaRecord } from '../types.js';
 
 type Input = AnalyticsInput;
 
@@ -157,9 +157,14 @@ function jobRow(state: StateDoc, job: Job, byCompany: Map<string, string>): JobP
     mediaKey: mediaKeyFor(state.media, 'company', companyMediaKey(job.company)),
     campaignId,
     // The same description the drawer scores against, so the card and its drawer never disagree.
-    fit: state.profile ? scoreJobFit(state.profile, job, campaign?.jobDescription ?? '').total : null,
+    fit: state.profile ? scoreJobFit(state.profile, job, jobDescriptionOf(job, campaign)).total : null,
     ...jobOutreach(state, job.company),
   };
+}
+
+/** The text fit is scored against: the linked campaign's description when it has one, else the job's own. */
+function jobDescriptionOf(job: Job, campaign: Campaign | undefined): string {
+  return campaign?.jobDescription?.trim() ? campaign.jobDescription : (job.description ?? '');
 }
 
 export function jobsPayload(state: StateDoc): JobsPayload {
@@ -175,7 +180,7 @@ export function jobDetailPayload(state: StateDoc, jobId: string): JobDetailPaylo
   if (!job) return null;
   const row = jobRow(state, job, campaignIdsByCompany(state));
   const campaign = row.campaignId === null ? undefined : state.campaigns.find((candidate) => candidate.id === row.campaignId);
-  const description = campaign?.jobDescription ?? '';
+  const description = jobDescriptionOf(job, campaign);
   const fit = state.profile ? scoreJobFit(state.profile, job, description) : null;
   const detail = campaign === undefined ? null : campaignPayload(state, campaign.id);
   return {

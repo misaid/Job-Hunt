@@ -19,6 +19,8 @@ export interface JobPanelProps {
   onRestore: (jobId: string) => void;
   /** `at` is an ISO time, or null to clear. */
   onSetInterview: (jobId: string, at: string | null) => void;
+  /** Saves pasted posting text; an empty string removes it. */
+  onSaveDescription: (jobId: string, description: string) => Promise<void>;
 }
 
 /** An ISO time as the `YYYY-MM-DDTHH:mm` a datetime-local input wants, in the browser's zone. */
@@ -31,9 +33,21 @@ function toLocalInput(iso: string | null): string {
 }
 
 /** Right-hand drawer with everything known about one job. Esc and the scrim close it (Esc is handled by the app). */
-export default function JobPanel({ detail, onClose, onOpenCampaign, onOpenOutreach, onClear, onRestore, onSetInterview }: JobPanelProps) {
+export default function JobPanel({ detail, onClose, onOpenCampaign, onOpenOutreach, onClear, onRestore, onSetInterview, onSaveDescription }: JobPanelProps) {
   const { job, fit, description, campaign, topContacts } = detail;
   const [more, setMore] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(detail.description);
+  const [saving, setSaving] = useState(false);
+  const saveDescription = async (): Promise<void> => {
+    setSaving(true);
+    try {
+      await onSaveDescription(job.id, draft);
+      setEditing(false);
+    } finally {
+      setSaving(false);
+    }
+  };
   const [interview, setInterview] = useState(toLocalInput(detail.job.interviewAt));
   const panel = useRef<HTMLElement>(null);
   // Modal behaviour (focus in, Tab trapped, focus restored on close); Esc is handled by the app.
@@ -91,12 +105,24 @@ export default function JobPanel({ detail, onClose, onOpenCampaign, onOpenOutrea
         )}
 
         <h4 className="mb-1.5 mt-5 text-sm font-extrabold text-ink">Description</h4>
-        {description === '' ? (
-          <p className="text-sm text-ink-muted">No description saved for this job.</p>
+        {editing ? (
+          <div className="space-y-2">
+            <textarea aria-label="Job description" className="h-48 w-full rounded-xl bg-surface-2 p-2.5 text-sm text-ink" value={draft} onChange={(event) => setDraft(event.target.value)} />
+            <div className="flex gap-2">
+              <button type="button" disabled={saving} className="rounded-xl bg-violet px-3 py-1.5 text-xs font-bold text-on-violet disabled:opacity-50" onClick={() => void saveDescription()}>Save description</button>
+              <button type="button" disabled={saving} className="rounded-xl bg-surface-2 px-3 py-1.5 text-xs font-bold text-ink" onClick={() => { setDraft(description); setEditing(false); }}>Cancel</button>
+            </div>
+          </div>
+        ) : description === '' ? (
+          <>
+            <p className="text-sm text-ink-muted">No description saved for this job.</p>
+            <button type="button" className="mt-1 text-xs font-bold text-violet-ink hover:underline" onClick={() => { setDraft(''); setEditing(true); }}>Paste the description</button>
+          </>
         ) : (
           <>
             <p className={`whitespace-pre-line text-sm text-ink ${more ? '' : 'line-clamp-4'}`}>{description}</p>
             <button type="button" className="mt-1 text-xs font-bold text-violet-ink hover:underline" onClick={() => setMore(!more)}>{more ? 'Show less' : 'Show more'}</button>
+            <button type="button" className="ml-3 mt-1 text-xs font-bold text-violet-ink hover:underline" onClick={() => { setDraft(description); setEditing(true); }}>Edit</button>
           </>
         )}
 
