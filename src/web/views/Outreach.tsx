@@ -56,6 +56,8 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
   const focusNext = useRef(false);
   // People sent to this session. They leave the list at once instead of waiting for the refetch; the set resets when the fresh summary arrives.
   const [done, setDone] = useState<ReadonlySet<string>>(new Set());
+  // People marked not reached out from this screen: they leave the list at once, before the refetch.
+  const [passed, setPassed] = useState<ReadonlySet<string>>(new Set());
   const [sentTotal, setSentTotal] = useState(0);
   const [picked, setPicked] = useState<string | null>(initialPersonId);
   const [sending, setSending] = useState(false);
@@ -64,10 +66,10 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
   const setTriage = (next: (on: boolean) => boolean): void => { const value = next(triage); setOwnTriage(value); onTriageChange?.(value); };
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const [lastGenerated, setLastGenerated] = useState(payload.generatedAt);
-  if (lastGenerated !== payload.generatedAt) { setLastGenerated(payload.generatedAt); setDone(new Set()); setWoken(new Set()); }
+  if (lastGenerated !== payload.generatedAt) { setLastGenerated(payload.generatedAt); setDone(new Set()); setPassed(new Set()); setWoken(new Set()); }
   const commands = useRef<PaneCommands | null>(null);
   const dismiss = useCallback(() => setToast(null), []);
-  const hidden = new Set([...snoozed.keys(), ...done]);
+  const hidden = new Set([...snoozed.keys(), ...done, ...passed]);
   // The server list is the truth after a reload; what was just snoozed here shows at once, before the refetch.
   const snoozedRows: SnoozedRow[] = [
     ...(payload.rungs.snoozed ?? []).filter((entry: SnoozedEntry) => !woken.has(entry.personId)).map((entry): SnoozedRow => ({ personId: entry.personId, title: entry.title, subtitle: entry.subtitle, until: entry.until })),
@@ -91,6 +93,16 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
     onSent?.();
   };
   const refresh = (): void => { (onRefresh ?? onSent)?.(); };
+  // Skip: the person is accepted but you decided not to message them, so they become not_reached_out and leave the queue.
+  const skip = async (personId: string, campaignId: string | undefined): Promise<void> => {
+    const name = all.find((entry) => entry.personId === personId)?.title ?? 'This person';
+    await postJson('/api/today/clear', { rung: 'accepted_not_messaged', personId, ...(campaignId === undefined ? {} : { campaignId }) });
+    focusNext.current = true;
+    setPassed((previous) => new Set(previous).add(personId));
+    setPicked(nextAfter(ids, personId));
+    setToast({ id: Date.now(), text: `Skipped ${name}. Marked not reached out.` });
+    refresh();
+  };
   const unsnooze = async (personId: string | null): Promise<void> => {
     const targets = personId === null ? snoozedRows.map((row) => row.personId) : [personId];
     try {
@@ -158,7 +170,6 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
         >
           Triage mode
         </button>
-        <span className="text-xs">Nothing sends automatically.</span>
       </div>
       {current === null ? (
         <div role="status" className="rounded-2xl bg-surface p-8 text-center sm:p-12">
@@ -183,7 +194,7 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
           ) : null}
           <div className={triage ? 'grid gap-3 xl:grid-cols-[minmax(0,1fr)_280px]' : 'grid gap-3 lg:grid-cols-[290px_minmax(0,1fr)] xl:grid-cols-[290px_minmax(0,1fr)_280px]'}>
             {triage ? null : <Queue groups={groups} currentId={current.personId} onPick={setPicked} disabled={sending} snoozed={snoozedRows} onWake={(personId) => void unsnooze(personId)} />}
-            <PersonPane key={current.personId} personId={current.personId} snoozedAt={current.snoozedAt} title={current.title} subtitle={current.subtitle} score={current.score} rung={current.rung} onSnooze={snooze} memory={memory} focusNext={focusNext} onOpenPerson={onOpenPerson} locked={sending} onSendingChange={setSending} onSent={sent} commands={commands} />
+            <PersonPane key={current.personId} personId={current.personId} snoozedAt={current.snoozedAt} title={current.title} subtitle={current.subtitle} score={current.score} rung={current.rung} onSnooze={snooze} onSkip={current.rung === 'accepted_not_messaged' ? skip : undefined} campaignId={current.campaignId} memory={memory} focusNext={focusNext} onOpenPerson={onOpenPerson} locked={sending} onSendingChange={setSending} onSent={sent} commands={commands} />
           </div>
         </>
       )}
@@ -269,9 +280,9 @@ function Queue({ groups, currentId, onPick, disabled, snoozed, onWake }: { group
   );
 }
 
-function PersonPane({ personId, title, subtitle, score, rung, snoozedAt, onSnooze, memory, focusNext, onOpenPerson, locked, onSendingChange, onSent, commands }: {
+function PersonPane({ personId, title, subtitle, score, rung, snoozedAt, onSnooze, onSkip, campaignId, memory, focusNext, onOpenPerson, locked, onSendingChange, onSent, commands }: {
   personId: string; snoozedAt: string | undefined; memory: { current: Map<string, PaneMemory> }; focusNext: { current: boolean }; title: string; subtitle: string; score: number | undefined; rung: QueueGroup['rung']; locked: boolean; onSendingChange: (sending: boolean) => void; onSent: (name: string, personId: string) => void; commands: { current: PaneCommands | null };
-  onSnooze: (personId: string, days: number) => Promise<void>; onOpenPerson: ((personId: string) => void) | undefined;
+  onSnooze: (personId: string, days: number) => Promise<void>; onSkip: ((personId: string, campaignId: string | undefined) => Promise<void>) | undefined; campaignId: string | undefined; onOpenPerson: ((personId: string) => void) | undefined;
 }) {
   const waiting = rung === 'replied_awaiting';
   const { data, error, reload } = useEndpoint<PersonDetailPayload>(`/api/person/${encodeURIComponent(personId)}`);
@@ -368,6 +379,19 @@ function PersonPane({ personId, title, subtitle, score, rung, snoozedAt, onSnooz
     }
   };
 
+  const skipPerson = async (): Promise<void> => {
+    if (onSkip === undefined) return;
+    setSnoozing(true);
+    setActionError(null);
+    try {
+      await onSkip(personId, campaignId);
+    } catch (err) {
+      setActionError(fail(err));
+    } finally {
+      setSnoozing(false);
+    }
+  };
+
   const readAndDraft = async (): Promise<void> => {
     setBusy(true);
     setActionError(null);
@@ -432,6 +456,7 @@ function PersonPane({ personId, title, subtitle, score, rung, snoozedAt, onSnooz
               <button key={choice.days} type="button" className="min-h-6 rounded-lg bg-surface-2 px-2.5 py-1 text-xs font-bold text-ink disabled:opacity-50" disabled={locked || snoozing || reviewing || sending} onClick={() => void snoozeFor(choice.days)}>{choice.label}</button>
             ))}
           </span>
+          {onSkip === undefined ? null : <button type="button" className="min-h-6 rounded-xl bg-surface-2 px-3 py-1.5 text-xs font-bold text-ink disabled:opacity-50" disabled={locked || snoozing || reviewing || sending} onClick={() => void skipPerson()}>Skip</button>}
           {onOpenPerson === undefined ? null : <button type="button" disabled={locked} className="text-sm font-bold text-violet-ink hover:underline disabled:opacity-50" onClick={() => onOpenPerson(personId)}>Open person →</button>}
         </ComposeView>
       </section>
