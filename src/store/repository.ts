@@ -137,6 +137,7 @@ export interface AppendInteractionInput {
   sentiment?: 'positive' | 'neutral' | 'negative';
   stage?: 'follow_up';
   dateLabel?: string;
+  until?: string;
   at?: Date;
 }
 
@@ -1034,6 +1035,7 @@ export class Store {
       ...(input.sentiment !== undefined ? { sentiment: input.sentiment } : {}),
       ...(input.stage !== undefined ? { stage: input.stage } : {}),
       ...(input.dateLabel !== undefined ? { dateLabel: input.dateLabel } : {}),
+      ...(input.until !== undefined ? { until: input.until } : {}),
     };
     return this.update((doc) => {
       doc.interactions.push(interaction);

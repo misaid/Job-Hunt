@@ -15,6 +15,7 @@ import { Store } from '../store/repository.js';
 import { StateFile, type StateStore } from '../store/state.js';
 import { SqliteStateStore } from '../store/sqlite-state.js';
 import { clearRung } from '../domain/today-clear.js';
+import { snoozePerson, unsnoozePerson } from '../domain/snooze.js';
 import type { ClearableRung } from '../shared/analytics-contract.js';
 import type { BrowserQueueSnapshot } from '../runtime/browser-mutex.js';
 import type { JobStatus, Settings } from '../types.js';
@@ -350,6 +351,27 @@ export async function startDashboardServer(opts: {
         const only = personId === undefined ? undefined : { personId, ...(campaignId === undefined ? {} : { campaignId }) };
         const result = clearRung(store, rung as ClearableRung, now(), only);
         json(res, 200, result);
+        return;
+      }
+
+      if (url.pathname === '/api/today/snooze' || url.pathname === '/api/today/unsnooze') {
+        if (req.method !== 'POST') { json(res, 405, { error: 'use POST to snooze someone' }); return; }
+        const body = await readJsonBody(req);
+        const { personId, days } = (body ?? {}) as { personId?: unknown; days?: unknown };
+        if (typeof personId !== 'string' || !store.raw().people.some((person) => person.id === personId)) {
+          json(res, 404, { error: 'no such person' });
+          return;
+        }
+        if (url.pathname === '/api/today/unsnooze') {
+          unsnoozePerson(store, personId, now());
+          json(res, 200, { personId });
+          return;
+        }
+        if (typeof days !== 'number' || !Number.isInteger(days) || days < 1 || days > 30) {
+          json(res, 400, { error: 'days must be a whole number from 1 to 30' });
+          return;
+        }
+        json(res, 200, snoozePerson(store, personId, days, now()));
         return;
       }
 

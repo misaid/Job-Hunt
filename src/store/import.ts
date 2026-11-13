@@ -117,7 +117,7 @@ const interaction = z.object({
   id,
   type: z.enum([
     'search', 'invite_prepared', 'invite_sent', 'accept_detected', 'message_prepared', 'message_sent',
-    'reply_logged', 'reply_detected', 'reply_cleared', 'draft_cleared', 'note',
+    'reply_logged', 'reply_detected', 'reply_cleared', 'draft_cleared', 'followup_cleared', 'snoozed', 'snooze_cleared', 'note',
   ]),
   campaignId: id.optional(),
   personId: id.optional(),
@@ -130,6 +130,7 @@ const interaction = z.object({
   sentiment: sentiment.optional(),
   stage: z.literal('follow_up').optional(),
   dateLabel: short.optional(),
+  until: ts.optional(),
 });
 
 const jobStatus = z.enum(['new', 'campaign_started', 'applied', 'phone_screen', 'onsite', 'offer', 'rejected', 'skipped']);
