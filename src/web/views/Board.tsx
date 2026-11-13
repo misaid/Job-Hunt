@@ -259,7 +259,7 @@ function Columns({ jobs, onOpenJob, onClear, onAdvance, onDrop, onRestore, onRej
 
 const rejectionDate = (at: string | null | undefined): string => {
   const date = at === null || at === undefined ? null : new Date(at);
-  return date === null || Number.isNaN(date.getTime()) ? 'earlier' : date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  return date === null || Number.isNaN(date.getTime()) ? 'earlier' : date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 };
 
 type ListFilter = 'all' | BoardStage | 'skipped' | 'rejected';

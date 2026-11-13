@@ -120,9 +120,9 @@ describe('parseProfileHtml', () => {
     // Captured from Sam Rivera's profile: the visible badge is a plain `· 1st`
     // and the hidden `· 2nd` alternative sits in a data-display-contents
     // wrapper. There is no "Verified Profile" aria-label on the hero.
-    const profile = parseProfileHtml(fixture('profile-sam.html'), 'reemsrashid');
+    const profile = parseProfileHtml(fixture('profile-sam.html'), 'sam-rivera-example');
     expect(profile).toMatchObject({
-      profileSlug: 'reemsrashid', name: 'Sam Rivera', degree: 1, relationship: 'connected',
+      profileSlug: 'sam-rivera-example', name: 'Sam Rivera', degree: 1, relationship: 'connected',
     });
   });
 

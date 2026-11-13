@@ -161,7 +161,7 @@ export default function JobPanel({ detail, onClose, onOpenCampaign, onOpenOutrea
 function StageTimeline({ history }: { history: { status: string; at: string }[] }) {
   const segments = stageTimeline(history, new Date());
   if (segments.length === 0) return null;
-  const date = (iso: string): string => new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  const date = (iso: string): string => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
   return (
     <section aria-label="Stage timeline" className="mt-4">
       <h4 className="mb-1.5 text-sm font-extrabold text-ink">Timeline</h4>
