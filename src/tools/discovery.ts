@@ -1,3 +1,4 @@
+import { personDetailPayload } from '../dashboard/api.js';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -430,6 +431,12 @@ export async function getOutreachContext(deps: Deps, input: { personId: string; 
   };
 }
 
+/** One stored person with their campaigns, notes, interaction timeline and saved thread. Stored data only: no browser. */
+export async function getPerson(deps: Deps, input: { personId: string }) {
+  deps.store.getPerson(input.personId);
+  return personDetailPayload(deps.store.raw(), input.personId);
+}
+
 export async function setPersonNote(deps: Deps, input: { personId: string; note: string }) {
   return deps.store.setPersonNote(input.personId, input.note);
 }
@@ -537,6 +544,7 @@ export function registerDiscoveryTools(server: McpServer, deps: Deps): void {
   }), (d, input) => getOutreachContext(d, { personId: input.personId, ...(input.campaignId ? { campaignId: input.campaignId } : {}), refresh: input.refreshContext }));
   registerTool(server, deps, 'check_inbox', 'Look at the LinkedIn Messaging list (the Focused inbox only) for new replies from connected people you track (messaged, or a campaign target). Read-only and does NOT open any conversation, so nothing is marked as read. Returns who replied and the latest snippet only; conversations that do not match a tracked person are discarded. Follow up with check_replies for ONE person when the user wants to read and answer.', z.object({}), checkInbox);
   registerTool(server, deps, 'check_replies', 'Open ONE connected person\'s conversation and return the inbound messages since your last message. Opening the thread marks it as read on LinkedIn, so personId is required and there is no bulk mode: only call this for a person the user wants to answer now. It sends nothing. It saves the thread it read on that person so the dashboard shows the whole conversation, and it records the reply (reply_logged, once per inbound message, so re-reading does not double count; replyLogged says whether it just did), so you do not need log_reply for the same message. Rate the whole thread with rate_thread.', checkRepliesSchema, checkReplies);
+  registerTool(server, deps, 'get_person', 'Read one stored person by their internal id: profile, notes, the campaigns they are a target in, the interaction timeline and the saved conversation from the last check_replies. Reads stored data only and never opens LinkedIn (get_outreach_context is the drafting view and may browse).', z.object({ personId: z.string() }), getPerson);
   registerTool(server, deps, 'set_person_note', 'Store a personalization hook about a person.', z.object({
     personId: z.string(), note: z.string(),
   }), setPersonNote);
