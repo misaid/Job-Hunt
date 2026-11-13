@@ -3,7 +3,7 @@ import { AppError } from './errors.js';
 import { buildStandbyDeps } from './deps.js';
 import { loadConfig } from './config.js';
 import { acquireInstanceLock, readLockHolder, type LockResult } from './runtime/instance-lock.js';
-import { activate, drainBrowser, productionActions, stopDashboard } from './runtime/activate.js';
+import { activate, drainBrowser, productionActions, releasePendingLock, stopDashboard } from './runtime/activate.js';
 import { createShutdown } from './runtime/shutdown.js';
 import { runtime } from './runtime/runtime.js';
 import { buildServer } from './mcp/build-server.js';
@@ -28,6 +28,7 @@ export async function main(): Promise<void> {
   const log = (message: string): void => { console.error(message); };
   const releaseAll = (): void => {
     runtime.releaseLock();
+    releasePendingLock();
     acquired?.release();
   };
   const shutdown = createShutdown({
@@ -61,7 +62,12 @@ export async function main(): Promise<void> {
     runtime.setStandby(holder ?? { pid: 0, startedAt: '', lastActivityAt: '', busy: false, dashboardUrl: null });
     // The owner is never asked to step down. If it exits (or was only starting), the next tool call takes the browser.
     runtime.setReactivator(async () => {
-      if (readLockHolder(config.dataDir)) return;
+      const live = readLockHolder(config.dataDir);
+      if (live) {
+        // Keep MCP_STANDBY and mcp_status naming the real owner (not the starting placeholder).
+        runtime.setStandby(live);
+        return;
+      }
       await activate(deps, { createActions: productionActions });
     });
   }

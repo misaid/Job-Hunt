@@ -118,6 +118,28 @@ describe('runtime guard while shutting down', () => {
   });
 });
 
+describe('mcp_status on standby', () => {
+  it('never triggers reactivation', async () => {
+    runtime.setStandby(holder);
+    const reactivator = vi.fn(async () => undefined);
+    runtime.setReactivator(reactivator);
+    const deps = {} as Deps;
+    const { call, close } = await connect((s) => registerTool(s, deps, 'mcp_status', 'd', z.object({}), async () => ({ ok: 1 })));
+    await call('mcp_status');
+    expect(reactivator).not.toHaveBeenCalled();
+    await close();
+  });
+});
+
+describe('standby error after a failed reactivation', () => {
+  it('includes the last reactivation error', async () => {
+    runtime.setStandby(holder);
+    runtime.setReactivator(async () => { throw new Error('browser profile is locked'); });
+    await runtime.ensureActive();
+    expect(runtime.standbyError().message).toContain('browser profile is locked');
+  });
+});
+
 describe('standby error for a lock whose owner is still starting', () => {
   it('says another MCP is starting instead of naming pid 0', () => {
     runtime.setStandby({ pid: 0, startedAt: '', lastActivityAt: '', busy: false, dashboardUrl: null });
