@@ -40,3 +40,43 @@ describe('campaign tools', () => {
     expect(updated.status).toBe('paused');
   });
 });
+
+describe('create_campaign', () => {
+  it('returns the existing campaign for the same company and role, ignoring case', async () => {
+    const first = await createCampaign(deps, { company: 'Acme', roleTitle: 'Staff Engineer', jobDescription: 'Build.' });
+    const again = await createCampaign(deps, { company: ' ACME ', roleTitle: 'staff engineer', jobDescription: 'Other text.' });
+    expect(first.existing).toBe(false);
+    expect(again.existing).toBe(true);
+    expect(again.id).toBe(first.id);
+    expect(again.jobDescription).toBe('Build.');
+    expect(deps.store.listCampaigns()).toHaveLength(1);
+    expect(deps.store.raw().jobs).toHaveLength(1);
+  });
+
+  it('creates a different campaign for a different role, or when the earlier one is archived', async () => {
+    const first = await createCampaign(deps, { company: 'Acme', roleTitle: 'Staff Engineer', jobDescription: 'x' });
+    const other = await createCampaign(deps, { company: 'Acme', roleTitle: 'Data Engineer', jobDescription: 'x' });
+    expect(other.id).not.toBe(first.id);
+    deps.store.archiveCampaign(first.id);
+    const fresh = await createCampaign(deps, { company: 'Acme', roleTitle: 'Staff Engineer', jobDescription: 'x' });
+    expect(fresh.existing).toBe(false);
+    expect(fresh.id).not.toBe(first.id);
+  });
+
+  it('always gives the campaign a job record: campaign_started, or applied with appliedAt', async () => {
+    const started = await createCampaign(deps, { company: 'Acme', roleTitle: 'Staff Engineer', jobDescription: 'x' });
+    expect(started.job).toMatchObject({ campaignId: started.id, status: 'campaign_started' });
+    const applied = await createCampaign(deps, { company: 'Globex', roleTitle: 'SRE', jobDescription: 'x', appliedAt: '2026-10-15' });
+    expect(applied.job).toMatchObject({ campaignId: applied.id, status: 'applied' });
+    expect(deps.store.raw().jobs).toHaveLength(2);
+  });
+
+  it('adds the missing job to an older campaign that has none, once', async () => {
+    const legacy = deps.store.createCampaign({ company: 'Initech', roleTitle: 'Analyst', jobDescription: 'x' });
+    expect(deps.store.raw().jobs).toHaveLength(0);
+    const again = await createCampaign(deps, { company: 'Initech', roleTitle: 'Analyst', jobDescription: 'x' });
+    expect(again).toMatchObject({ id: legacy.id, existing: true });
+    await createCampaign(deps, { company: 'Initech', roleTitle: 'Analyst', jobDescription: 'x' });
+    expect(deps.store.raw().jobs).toHaveLength(1);
+  });
+});
