@@ -96,6 +96,25 @@ describe('clearRung', () => {
     expect(store.raw().interactions.some((interaction) => interaction.type === 'reply_cleared' && interaction.personId === personId)).toBe(true);
   });
 
+  it('also retires a saved draft when an accepted person is cleared, so they do not reappear as drafts', () => {
+    const campaignId = campaign();
+    seedPerson(1);
+    const personId = store.listPeople()[0]!.id;
+    store.upsertTarget(campaignId, personId, 60, {
+      functionRelevance: 60, persona: 0, personaKind: 'other', degreeBonus: 0, mutualBonus: 0, unknownTitlePenalty: 0, total: 60,
+    });
+    store.updateTargetStatus(campaignId, personId, 'connected');
+    store.appendInteraction({ type: 'accept_detected', personId, campaignId });
+    store.appendInteraction({ type: 'message_prepared', personId, campaignId, text: 'hi' });
+    expect(todayRungs(store.raw(), NOW).groups[2]?.entries.map((entry) => entry.personId)).toEqual([personId]);
+
+    clearRung(store, 'accepted_not_messaged', NOW, { personId, campaignId });
+
+    expect(store.getTarget(campaignId, personId)?.status).toBe('not_reached_out');
+    expect(todayRungs(store.raw(), NOW).groups[2]?.entries).toEqual([]);
+    expect(store.listInteractions({ personId, type: 'message_sent' })).toEqual([]);
+  });
+
   it('clears a stale draft with a marker and takes it off the rung', () => {
     const campaignId = campaign();
     seedPerson(1);

@@ -12,6 +12,7 @@ const payload = {
   rungs: { pendingApprovals: 0, groups: [
     { rung: 'replied_awaiting', label: 'Replied', entries: [entry('replied_awaiting', 'r1', 'Rae Fox')] },
     { rung: 'accepted_not_messaged', label: 'Accepted', entries: [entry('accepted_not_messaged', 'a1', 'Dana Reed'), entry('accepted_not_messaged', 'a2', 'Bo Low')] },
+    { rung: 'drafted_unsent', label: 'Drafts', entries: [entry('drafted_unsent', 'd1', 'Eli Park')] },
   ] },
 } as unknown as SummaryPayload;
 
@@ -41,5 +42,12 @@ describe('Outreach Skip', () => {
     render(<Outreach payload={payload} initialPersonId="r1" />);
     await screen.findByRole('heading', { level: 2, name: 'Rae Fox' });
     expect(screen.queryByRole('button', { name: 'Skip' })).toBeNull();
+  });
+
+  it('is offered on a draft row and dismisses just the draft for someone not accepted', async () => {
+    const user = userEvent.setup();
+    render(<Outreach payload={payload} initialPersonId="d1" />);
+    await user.click(await screen.findByRole('button', { name: 'Skip' }));
+    await waitFor(() => expect(clearBodies).toEqual([{ rung: 'drafted_unsent', personId: 'd1', campaignId: 'c1' }]));
   });
 });
