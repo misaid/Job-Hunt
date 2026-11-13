@@ -532,7 +532,7 @@ export function registerDiscoveryTools(server: McpServer, deps: Deps): void {
     campaignId: z.string(), status: z.enum(['new', 'requested', 'connected', 'not_reached_out', 'messaged', 'replied', 'skipped', 'unknown']).optional(),
     minScore: z.number().optional(), limit: z.number().int().min(1).optional(),
   }), listTargets);
-  registerTool(server, deps, 'list_connections', 'List your existing 1st-degree connections at a company.', z.object({
+  registerTool(server, deps, 'list_connections', 'Run a live LinkedIn people search through the shared browser for your 1st-degree connections at a company, save the people it finds, and return them with when you last had contact. This is not a read of stored data (use list_targets or get_person for that); it takes a turn in the browser queue. Read-only on LinkedIn.', z.object({
     company: z.string(), campaignId: z.string().optional(),
   }), listConnections);
   registerTool(server, deps, 'check_accepted_connections', 'Refresh pending invitations and report who accepted. limit caps how many profiles are visited in one call (default 20; least recently verified first) and notChecked says how many were left for later: call again for the rest. since is an ISO date that keeps only invitations sent on or after it.', z.object({

@@ -295,16 +295,16 @@ Nothing is sent without a prepared approval id. The installed service runs read-
 
 | Area | What it does | Tools |
 |---|---|---|
-| Campaigns | A campaign per job you applied to; update, list, inspect | `create_campaign`, `create_campaign_from_job`, `add_campaign_for_job`, `update_campaign`, `archive_campaign`, `unarchive_campaign`, `list_campaigns`, `get_campaign`, `list_targets` |
-| People | Search a company, rank by role fit, persona, degree and mutuals; notes | `search_people`, `list_connections`, `refresh_people`, `resolve_unknown`, `set_person_note` |
-| Connection requests | With or without a note, sent only after approval | `prepare_connection_request(s)`, `send_connection_request`, `check_accepted_connections` |
-| Messages | Drafting context, messages and follow-ups, sent only after approval | `get_outreach_context`, `prepare_message`, `prepare_follow_up`, `record_humanized`, `send_message`, `list_approvals`, `cancel_approval`, `log_reply` |
-| Replies | Read the Focused inbox list without opening threads; read one chosen person's thread; rate it | `check_inbox`, `check_replies`, `rate_thread` |
-| Jobs | Search postings (newest first, fully remote hidden), track the pipeline, score fit | `search_jobs`, `list_jobs`, `set_job_status`, `add_job_for_campaign`, `add_applied_job`, `score_job_fit` |
+| Campaigns | A campaign per job you applied to; update, list, inspect | `create_campaign` (returns the existing campaign for the same company and role), `create_campaign_from_job`, `add_campaign_for_job`, `update_campaign`, `archive_campaign`, `unarchive_campaign`, `list_campaigns`, `get_campaign`, `list_targets` |
+| People | Search a company, rank by role fit, persona, degree and mutuals; notes | `search_people`, `list_connections` (a live LinkedIn search, not a stored read), `get_person` (stored data only), `refresh_people`, `resolve_unknown`, `set_person_note` |
+| Connection requests | With or without a note, sent only after approval | `prepare_connection_request`, `prepare_connection_requests`, `send_connection_request`, `check_accepted_connections` (20 profiles per call by default), `clear_accepted_connection` |
+| Messages | Drafting context, messages and follow-ups, sent only after approval | `get_outreach_context`, `prepare_message`, `prepare_follow_up`, `record_humanized`, `send_message`, `list_approvals`, `cancel_approval`, `clear_follow_up`, `log_reply` |
+| Replies | Read the Focused inbox list without opening threads; read one chosen person's thread (it logs the reply for the stats, once per message); rate it | `check_inbox`, `check_replies`, `rate_thread` |
+| Jobs | Search postings (newest first, fully remote hidden), track the pipeline, score fit | `search_jobs`, `save_discovered_job`, `list_jobs`, `get_job` (stored data only), `score_job_fit`, `set_job_status`, `restore_job`, `record_submission`, `add_job_for_campaign`, `add_applied_job` (deprecated: use `save_discovered_job` and `record_submission`) |
 | Profile and variants | Candidate profile for fit and drafting; message variants | `save_my_profile`, `get_my_profile`, `save_variant`, `list_variants` |
 | Photos and logos | On-demand capture, paced, 10 per call | `capture_media` |
-| Stats, settings, data | Stats, pacing, quiet hours, daily goals, export and import | `get_outreach_stats`, `get_settings`, `update_settings`, `export_data`, `import_data` |
-| Session and runtime | Sign-in, readiness, closing a stuck messaging overlay, who owns the browser | `auth_status`, `is_ready`, `close_overlay`, `mcp_status` |
+| Stats, settings, data | Stats, pacing (`get_settings` also shows the sends left today and this week), quiet hours, daily goals, export and import. Caps have ceilings on write: 25 connection requests a day, 100 a week, 50 messages a day | `get_outreach_stats`, `get_settings`, `update_settings`, `export_data`, `import_data` |
+| Session and runtime | Sign-in, readiness, closing a stuck messaging overlay, who owns the browser | `auth_status`, `is_ready` (deprecated: use `auth_status`), `close_overlay`, `mcp_status` |
 | Scheduled tasks and notifications | Daily read/draft routines in the central service, review notifications | `create_scheduled_task`, `list_scheduled_tasks`, `cancel_scheduled_task`, `list_notifications`, `mark_notification` |
 
 **Dashboard (J\*b Hunt)**: Board (kanban and list of applied jobs, archive with undo, restore, job drawer with fit and best contacts), Outreach (who replied, accepted or is due a follow-up; read thread and draft; edit; review; "Yes, send to <name>"), Campaigns, Insights (KPIs, send-time heatmap, pipeline, leaderboard) and Settings (daily goals, variants). It runs inside the service.
