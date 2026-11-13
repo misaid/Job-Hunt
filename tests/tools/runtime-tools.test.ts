@@ -1,3 +1,6 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -9,6 +12,7 @@ import { registerRuntimeTools } from '../../src/tools/runtime.js';
 import { registerTool } from '../../src/mcp/register.js';
 import { buildStandbyDeps, type Deps } from '../../src/deps.js';
 import { loadConfig } from '../../src/config.js';
+import { actionLogPath, appendActionLog } from '../../src/tools/log.js';
 
 const holder: LockHolder = {
   pid: 4242, startedAt: '2026-10-27T08:00:00.000Z', lastActivityAt: '2026-10-27T09:30:00.000Z',
@@ -82,6 +86,43 @@ describe('mcp_status', () => {
     expect(r.body.data.dashboardUrl).toBe('http://127.0.0.1:8787/');
     expect(JSON.stringify(r.body)).not.toMatch(/t=|active-secret/);
     await close();
+  });
+});
+
+describe('mcp_status health', () => {
+  it('is null on standby (the owner reports its own data)', async () => {
+    const { call, close } = await setup({}, dataDeps());
+    expect((await call('mcp_status')).body.data.health).toBeNull();
+    await close();
+  });
+
+  it('reports data version, drafts, caps, scheduler and action errors from stored data on an active process', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lmcp-health-'));
+    try {
+      const deps = buildStandbyDeps(loadConfig({ LINKEDIN_MCP_DATA_DIR: dir }));
+      const campaign = deps.store.createCampaign({ company: 'Acme', roleTitle: 'SWE', jobDescription: 'jd' });
+      const person = deps.store.upsertPerson({ profileSlug: 'dana', name: 'Dana Reed', headline: 'Engineer', company: 'Acme', profileUrl: 'https://www.linkedin.com/in/dana', degree: 2 });
+      deps.store.appendInteraction({ type: 'message_prepared', personId: person.id, campaignId: campaign.id });
+      deps.store.createApproval({ kind: 'message', payload: { personId: person.id, profileSlug: 'dana', text: 'Hi' }, preview: 'Hi' });
+      appendActionLog(actionLogPath(deps.config), { at: '2026-10-27T09:00:00.000Z', tool: 'send_message', outcome: 'error', code: 'RATE_LIMITED', detail: 'secret text' });
+      appendActionLog(actionLogPath(deps.config), { at: '2026-10-27T09:01:00.000Z', tool: 'list_jobs', outcome: 'ok' });
+      resetRuntimeForTests();
+      runtime.setActive(fakeLock);
+      const { call, close } = await setup({ client: 'muse' }, deps);
+      const { health } = (await call('mcp_status')).body.data;
+      expect(health).toMatchObject({
+        stateVersion: 4, dataDirWritable: true, pendingApprovals: 1, pendingDrafts: 1,
+        session: { lastCheckedAt: null, lastValid: null },
+        scheduler: { enabledTasks: 0, lastRunErrors: [] },
+        recentActionErrors: [{ at: '2026-10-27T09:00:00.000Z', tool: 'send_message', code: 'RATE_LIMITED' }],
+      });
+      expect(health.capsLeft.invitesToday).toBeGreaterThan(0);
+      expect(JSON.stringify(health)).not.toContain(dir);
+      expect(JSON.stringify(health)).not.toContain('secret text');
+      await close();
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 
