@@ -426,6 +426,24 @@ export class Store {
     });
   }
 
+  /**
+   * The campaign for a company and role, whichever way it was asked for. An unarchived campaign with the same
+   * company and role title (case, spacing and punctuation ignored) is returned as it is, with existing true;
+   * otherwise one is created. Either way the campaign ends up with a job record (the Board's row for it).
+   */
+  createOrFindCampaign(input: CreateCampaignInput): { campaign: Campaign; job: Job; existing: boolean } {
+    return this.update(() => {
+      const companyKey = normalizeKey(input.company ?? '');
+      const roleKey = normalizeKey(input.roleTitle ?? '');
+      const found = companyKey !== '' && roleKey !== ''
+        ? this.raw().campaigns.find((c) => c.archivedAt === undefined && normalizeKey(c.company) === companyKey && normalizeKey(c.roleTitle) === roleKey)
+        : undefined;
+      const campaign = found ?? this.createCampaign(input);
+      const { job } = this.addJobForCampaign(campaign.id);
+      return { campaign: this.getCampaign(campaign.id), job: this.getJob(job.id), existing: found !== undefined };
+    });
+  }
+
   /** Archive hides a campaign from default lists and Today without touching its status or history. Idempotent. */
   archiveCampaign(id: string): Campaign {
     return this.update(() => {
@@ -889,7 +907,7 @@ export class Store {
     return this.update(() => {
       const job = this.getJob(jobId);
       if (job.status === 'skipped') {
-        throw new AppError('INVALID_INPUT', `Job ${jobId} is cleared`, 'Restore the job first, then record the submission.');
+        throw new AppError('INVALID_INPUT', `Job ${jobId} is cleared`, 'Restore the job first (restore_job), then record the submission.');
       }
       const alreadyRecorded = job.status !== 'new' && job.status !== 'campaign_started';
       const existing = this.raw().campaigns.find((c) => c.id === job.campaignId);

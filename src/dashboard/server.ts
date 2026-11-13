@@ -412,8 +412,11 @@ export async function startDashboardServer(opts: {
         const title = typeof body.title === 'string' ? body.title.trim() : '';
         const company = typeof body.company === 'string' ? body.company.trim() : '';
         if (title === '' || company === '') { json(res, 400, { error: 'title and company are required' }); return; }
-        const job = store.addAppliedJob({ title, company });
-        json(res, 201, jobDetailPayload(store.raw(), job.id)?.job);
+        // The same job added twice (a double submit, or one already found by a search) is one record: an
+        // existing match is reused, and only a job nobody has applied to yet is moved to applied.
+        const { job: found, created } = store.upsertDiscoveredJob({ source: 'other', title, company });
+        const job = found.status === 'new' || found.status === 'campaign_started' ? store.setJobStatus(found.id, 'applied') : found;
+        json(res, created ? 201 : 200, jobDetailPayload(store.raw(), job.id)?.job);
         return;
       }
 

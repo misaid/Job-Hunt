@@ -358,6 +358,22 @@ describe('startDashboardServer', () => {
       expect((await post(server, '/api/jobs', { title: 'Data Engineer', company: '   ' })).status).toBe(400);
       expect((await post(server, '/api/jobs', { company: 'Globex' })).status).toBe(400);
     });
+
+    it('adding the same application twice reuses one job, and moves an existing new job to applied', async () => {
+      const { seed } = seedJob();
+      const server = await start();
+      const first = await post(server, '/api/jobs', { title: 'Data Engineer', company: 'Globex' });
+      const second = await post(server, '/api/jobs', { title: ' data engineer ', company: 'GLOBEX' });
+      expect(first.status).toBe(201);
+      expect(second.status).toBe(200);
+      expect((await second.json() as { id: string }).id).toBe((await first.json() as { id: string }).id);
+      expect(seed.listJobs().filter((job) => job.company.toLowerCase() === 'globex')).toHaveLength(1);
+
+      const { job: found } = seed.upsertDiscoveredJob({ source: 'other', title: 'Site Reliability Engineer', company: 'Initech' });
+      expect(found.status).toBe('new');
+      const added = await (await post(server, '/api/jobs', { title: 'Site Reliability Engineer', company: 'Initech' })).json() as { id: string; status: string };
+      expect(added).toMatchObject({ id: found.id, status: 'applied' });
+    });
   });
 });
 

@@ -5,7 +5,9 @@ import { registerTool } from '../mcp/register.js';
 import { countTargets } from './shared.js';
 
 export async function createCampaign(deps: Deps, input: { company: string; roleTitle: string; jobDescription: string; companyUrl?: string; jobUrl?: string; appliedAt?: string; companyId?: string }) {
-  return deps.store.createCampaign(input);
+  const { campaign, job, existing } = deps.store.createOrFindCampaign(input);
+  // The campaign's own fields stay at the top level, as before; `existing` and `job` are added.
+  return { ...campaign, existing, job };
 }
 
 export async function listCampaigns(deps: Deps, input: { includeArchived?: boolean }) {
@@ -33,7 +35,7 @@ export async function unarchiveCampaign(deps: Deps, input: { campaignId: string 
 }
 
 export function registerCampaignTools(server: McpServer, deps: Deps): void {
-  registerTool(server, deps, 'create_campaign', 'Start pursuing one job. Stores the full description for later message drafting.', z.object({
+  registerTool(server, deps, 'create_campaign', 'Start pursuing one job. Stores the full description for later message drafting and gives the campaign a job record on the Board (stage campaign_started, or applied when appliedAt is given). Idempotent: if an unarchived campaign for the same company and role title exists (case ignored) it is returned unchanged with existing: true and nothing new is created. Returns the campaign fields plus existing and job.', z.object({
     company: z.string().min(1), roleTitle: z.string().min(1), jobDescription: z.string(),
     companyUrl: z.string().url().optional(), jobUrl: z.string().url().optional(), appliedAt: z.string().optional(),
     companyId: z.string().regex(/^\d+$/, 'digits only').optional(),
