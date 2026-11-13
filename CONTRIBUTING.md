@@ -1,6 +1,6 @@
 # Contributing
 
-Requirements: Node >= 22.13.
+Requirements: Node >= 22.13 to run, Node >= 22.22.2 for the dev dependencies (jsdom) and tests.
 
 ```
 npm ci

@@ -31,7 +31,7 @@ Open the address it prints (it ends in `?t=demo-token`) and try the tabs: Board,
 
 ## Quick start
 
-You need Node 22.13 or newer and [Claude Code](https://claude.com/claude-code). The full list is under [Requirements](#requirements).
+You need Node 22.13 or newer (22.22.2 or newer to run the tests) and [Claude Code](https://claude.com/claude-code). The full list is under [Requirements](#requirements).
 
 1. In Claude Code, add the plugin:
 
@@ -46,16 +46,16 @@ You need Node 22.13 or newer and [Claude Code](https://claude.com/claude-code). 
    /jobhunt:setup
    ```
 
-   It builds the plugin, creates your data folder (`~/.jobhunt`), asks for your resume variants, preferences and work history, signs you in to LinkedIn (a browser window opens once), installs the background service, connects Claude Code to it and prints your dashboard address.
+   It builds the plugin, creates your jobhunt data folder (`~/.jobhunt`), asks for your resume variants, preferences and work history, signs you in to LinkedIn (a browser window opens once), installs the background service, connects Claude Code to it and prints your dashboard address.
 
-3. Check it worked: `jobhunt doctor` should report no errors, and the dashboard address from setup should open. If not, see [Troubleshooting](#troubleshooting).
+3. Check it worked: `node "${CLAUDE_PLUGIN_ROOT}/dist/cli-main.js" doctor` (or `jobhunt doctor` if the command is on your PATH) should report no errors, and the dashboard address from setup should open. If not, see [Troubleshooting](#troubleshooting).
 4. Say **"search for IT support jobs in Calgary"**.
 
 Setup is safe to run again: it checks what exists and does only what is missing. To verify an install end to end use the [smoke checklist](docs/jobhunt-smoke-checklist.md). To brief another agent on jobhunt and its tools, give it the [agent briefing prompt](docs/jobhunt-agent-prompt.md).
 
 ## Requirements
 
-- **Node >= 22.13** (SQLite state uses `node:sqlite`).
+- **Node >= 22.13** (SQLite state uses `node:sqlite`). Running the test suite (dev dependencies such as jsdom) needs Node >= 22.22.2.
 - **Claude Code**.
 - **Claude in Chrome**, the Chrome extension that lets Claude Code drive your own Chrome. jobhunt uses it for hiring.cafe, the Indeed "Jobs for you" feed, reading postings that are not on LinkedIn, and filling applications. Without it those steps are skipped and reported.
 - **The Indeed connector** (optional). A claude.ai connector you switch on yourself in your claude.ai connector settings; a plugin cannot do that for you. Without it Indeed search is skipped and reported.
@@ -207,7 +207,7 @@ Only one headless Chromium may use the LinkedIn profile at a time, but several a
 - **Requests queue first in, first out**, with interactive requests ahead of routine (scheduled) ones. A running action is never interrupted.
 - **Waiting is patient.** The default wait is 180 seconds, adjustable with `LINKEDIN_MCP_BROWSER_WAIT_MS` (in milliseconds). A waiting request says what it is queued behind, for example `browser busy: queued behind "reading a thread" (position 2)`. If the wait runs out the request fails with `BROWSER_BUSY` and nothing was started; ask again.
 - **The queue is visible.** `mcp_status` returns a `browserQueue` with what is running and how many are waiting, and the dashboard status strip shows the same.
-- **A second server goes to standby**, so starting `npm run serve` by hand while the service runs never launches a second Chromium (see [One MCP at a time](#one-mcp-at-a-time)).
+- **A second server never launches a second Chromium.** A stdio MCP goes to standby; `npm run serve` started by hand while the service runs exits with an error (see [One MCP at a time](#one-mcp-at-a-time)).
 
 Claude in Chrome is a different browser: your own Chrome, driven by the agent session itself, not by the service. It is used for hiring.cafe, the Indeed feed, postings outside LinkedIn and filling applications, each in a tab the session opened itself. The service's queue does not hold those calls.
 
