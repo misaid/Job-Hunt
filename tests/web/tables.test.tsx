@@ -32,6 +32,7 @@ const detail: CampaignDetailPayload = {
     id: 'cmp_1', company: 'Acme, Inc.', roleTitle: 'Data Engineer', status: 'active', archivedAt: null, companyMediaKey: 'acme-inc',
     targets: 12, contacted: 3, accepted: 2, replied: 1, topScore: 61, jobDescription: 'jd', jobUrl: null,
     companyUrl: 'https://www.linkedin.com/company/acme/',
+    companyId: null,
   },
   jobs: [],
   targets: [{

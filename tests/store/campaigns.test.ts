@@ -58,15 +58,19 @@ describe('Store campaigns', () => {
   it('stores a company id only when it is a non-empty string', () => {
     const campaign = store.createCampaign({ company: 'Acme', roleTitle: 'Staff Engineer', jobDescription: 'Build.' });
     expect(store.updateCampaign(campaign.id, { companyId: ' 6035587 ' }).companyId).toBe('6035587');
-    expect(store.updateCampaign(campaign.id, { companyId: '   ' }).companyId).toBe('6035587');
+    // Blank or null clears so the next search resolves the company again.
+    expect(store.updateCampaign(campaign.id, { companyId: '   ' }).companyId).toBeUndefined();
+    store.updateCampaign(campaign.id, { companyId: '6035587' });
+    expect(store.updateCampaign(campaign.id, { companyId: null }).companyId).toBeUndefined();
   });
 
-  it('adds a company URL through the update patch, trimmed and only when non-empty', () => {
+  it('adds a company URL through the update patch, trimmed and cleared by null or blank', () => {
     const campaign = store.createCampaign({ company: 'Acme', roleTitle: 'Staff Engineer', jobDescription: 'Build.' });
     expect(store.updateCampaign(campaign.id, { companyUrl: ' https://www.linkedin.com/company/acme/ ' }).companyUrl)
       .toBe('https://www.linkedin.com/company/acme/');
-    expect(store.updateCampaign(campaign.id, { companyUrl: '   ' }).companyUrl)
-      .toBe('https://www.linkedin.com/company/acme/');
+    expect(store.updateCampaign(campaign.id, { companyUrl: '   ' }).companyUrl).toBeUndefined();
+    store.updateCampaign(campaign.id, { companyUrl: 'https://www.linkedin.com/company/acme/' });
+    expect(store.updateCampaign(campaign.id, { companyUrl: null }).companyUrl).toBeUndefined();
   });
 
   it('creates backing job with applied status when appliedAt is set', () => {

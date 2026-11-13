@@ -39,6 +39,12 @@ describe('campaign tools', () => {
     const updated = await updateCampaign(deps, { campaignId: created.id, status: 'paused' });
     expect(updated.status).toBe('paused');
   });
+
+  it('clears companyId and companyUrl with null or an empty string', async () => {
+    const created = await createCampaign(deps, { company: 'Acme', roleTitle: 'SWE', jobDescription: 'x', companyId: '123', companyUrl: 'https://www.linkedin.com/company/acme/' });
+    expect((await updateCampaign(deps, { campaignId: created.id, companyId: null })).companyId).toBeUndefined();
+    expect((await updateCampaign(deps, { campaignId: created.id, companyUrl: '' })).companyUrl).toBeUndefined();
+  });
 });
 
 describe('create_campaign', () => {
