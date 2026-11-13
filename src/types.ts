@@ -10,7 +10,7 @@ export type TargetStatus =
 export type InteractionType =
   | 'search' | 'invite_prepared' | 'invite_sent' | 'accept_detected'
   | 'message_prepared' | 'message_sent' | 'reply_logged' | 'reply_detected' | 'reply_cleared' | 'draft_cleared'
-  | 'followup_cleared' | 'note';
+  | 'followup_cleared' | 'snoozed' | 'snooze_cleared' | 'note';
 export type PersonaKind = 'hiring_manager' | 'recruiter' | 'peer' | 'other';
 export type VariantStage = 'connection_note' | 'first_message' | 'follow_up';
 
@@ -129,6 +129,8 @@ export interface Interaction {
   stage?: 'follow_up';
   /** For `reply_detected`: the date or time label LinkedIn showed beside the snippet, used to tell one reply from the next. */
   dateLabel?: string;
+  /** For `snoozed`: when the person comes back to the queue (ISO). */
+  until?: string;
 }
 
 export interface ApprovalPayload {

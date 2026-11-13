@@ -498,6 +498,8 @@ function highScoreThreshold(scores: number[]): number {
   return sorted[index] ?? HIGH_SCORE_FALLBACK;
 }
 
+const SNOOZE_TAG_DAYS = 14;
+
 export function todayRungs(state: AnalyticsInput, now: Date): RungsPayload {
   const byPerson = new Map<string, Interaction[]>();
   for (const interaction of state.interactions) {
@@ -676,14 +678,31 @@ export function todayRungs(state: AnalyticsInput, now: Date): RungsPayload {
   }
   highScore.sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
 
+  // A snooze keeps someone out of the queue until it runs out. New activity wakes it early: a reply, a
+  // fresh draft or a new follow-up cycle that arrived after the snooze is something you have not seen.
+  // Accepted people have no such event (their timestamp can move on a re-search), so only the clock counts.
+  const applySnooze = (entries: RungEntry[], wakeOnNew: boolean): RungEntry[] => {
+    const nowIso = now.toISOString();
+    const kept: RungEntry[] = [];
+    for (const entry of entries) {
+      const mark = entry.personId === undefined ? undefined : latest(byPerson.get(entry.personId) ?? [], ['snoozed', 'snooze_cleared']);
+      if (mark?.type !== 'snoozed' || mark.until === undefined) { kept.push(entry); continue; }
+      if (mark.until > nowIso && !(wakeOnNew && entry.at > mark.at)) continue;
+      // Back from a snooze: say so, for two weeks after it ended.
+      const recent = now.getTime() - Date.parse(mark.until) < SNOOZE_TAG_DAYS * 86_400_000;
+      kept.push(mark.until <= nowIso && recent ? { ...entry, snoozedAt: mark.at } : entry);
+    }
+    return kept;
+  };
+
   const groups: RungGroup[] = RUNG_LABELS.map(({ rung, label }) => ({
     rung,
     label,
-    entries: rung === 'accepted_not_messaged' ? accepted
-      : rung === 'replied_awaiting' ? replied
-      : rung === 'drafted_unsent' ? drafted
+    entries: rung === 'accepted_not_messaged' ? applySnooze(accepted, false)
+      : rung === 'replied_awaiting' ? applySnooze(replied, true)
+      : rung === 'drafted_unsent' ? applySnooze(drafted, true)
       : rung === 'new_jobs' ? newJobs
-      : rung === 'followups_due' ? followups
+      : rung === 'followups_due' ? applySnooze(followups, true)
       : highScore,
   }));
 

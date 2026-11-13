@@ -135,6 +135,29 @@ describe('startDashboardServer', () => {
     expect(seed.getTarget(created.id, person.id)?.status).toBe('not_reached_out');
   });
 
+  it('snoozes and un-snoozes a person over POST, validating the input', async () => {
+    const seed = new Store({ stateFile: new StateFile(path.join(dir, 'state.json')), now: () => new Date() });
+    const person = seed.upsertPerson({
+      profileSlug: 'dana', name: 'Dana', headline: 'Engineer', company: 'Acme',
+      profileUrl: 'https://www.linkedin.com/in/dana', degree: 1,
+    });
+    const server = await start();
+    const post = (route: string, body: unknown): Promise<Response> => fetch(new URL(route, server.url), {
+      method: 'POST', headers: { ...auth(server), 'content-type': 'application/json' }, body: JSON.stringify(body),
+    });
+    expect((await fetch(new URL('/api/today/snooze', server.url), { method: 'POST', body: '{}' })).status).toBe(401);
+    expect((await fetch(new URL(`/api/today/snooze?t=${TOKEN}`, server.url))).status).toBe(405);
+    expect((await post('/api/today/snooze', { personId: 'nobody', days: 1 })).status).toBe(404);
+    expect((await post('/api/today/snooze', { personId: person.id, days: 0 })).status).toBe(400);
+    expect((await post('/api/today/snooze', { personId: person.id, days: 'soon' })).status).toBe(400);
+    const ok = await post('/api/today/snooze', { personId: person.id, days: 3 });
+    expect(ok.status).toBe(200);
+    expect(await ok.json()).toMatchObject({ personId: person.id });
+    expect(seed.raw().interactions.some((i) => i.type === 'snoozed' && i.personId === person.id && i.until !== undefined)).toBe(true);
+    expect((await post('/api/today/unsnooze', { personId: person.id })).status).toBe(200);
+    expect(seed.raw().interactions.at(-1)?.type).toBe('snooze_cleared');
+  });
+
   it('clears a due follow-up for one person, by rung and personId, over POST', async () => {
     const statePath = path.join(dir, 'state.json');
     const seed = new Store({ stateFile: new StateFile(statePath), now: () => new Date() });

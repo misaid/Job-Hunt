@@ -113,6 +113,8 @@ describe('every write route', () => {
     const evil = { origin: 'http://127.0.0.1:1' };
     const routes: Array<[string, unknown]> = [
       ['/api/today/clear', { rung: 'drafted_unsent' }],
+      ['/api/today/snooze', { personId: 'p1', days: 1 }],
+      ['/api/today/unsnooze', { personId: 'p1' }],
       ['/api/settings', { invitesPerDay: 5 }],
       ['/api/jobs', { title: 'a', company: 'b' }],
       ...ROUTES,

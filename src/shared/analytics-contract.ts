@@ -96,6 +96,8 @@ export interface RungEntry {
   at: string;
   mediaKey: string | null;
   detail?: string;
+  /** Set when a snooze on this person has run out: when they were snoozed (ISO). */
+  snoozedAt?: string;
 }
 
 export interface RungGroup {

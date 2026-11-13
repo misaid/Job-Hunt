@@ -14,6 +14,8 @@ export interface ClearStore {
     personId?: string;
     campaignId?: string;
     text?: string;
+    until?: string;
+    at?: Date;
   }): unknown;
 }
 
