@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  STAGES, applyStageChange, clearedJobs, createWriteTracker, dropTarget, fitTone, groupByStage, nextStage,
+  STAGES, STALE_APPLIED_DAYS, applyStageChange, stageAge, clearedJobs, createWriteTracker, dropTarget, fitTone, groupByStage, nextStage,
 } from '@/lib/board';
 import type { JobPayload } from '../../src/shared/api-contract';
 
@@ -130,5 +130,27 @@ describe('fitTone', () => {
     expect(fitTone(50)).toBe('sun');
     expect(fitTone(49)).toBe('coral');
     expect(fitTone(null)).toBe('mute');
+  });
+});
+
+describe('stageAge', () => {
+  const NOW = new Date('2026-11-12T12:00:00.000Z');
+  const daysAgo = (n: number): string => new Date(NOW.getTime() - n * 86_400_000).toISOString();
+
+  it('says how long an application has had no reply, and turns stale at the threshold', () => {
+    expect(stageAge(job('a', 'applied', { stageAt: daysAgo(12) }), NOW)).toEqual({ days: 12, text: 'Applied · 12 days, no reply', stale: true });
+    expect(stageAge(job('a', 'applied', { stageAt: daysAgo(STALE_APPLIED_DAYS - 1) }), NOW)?.stale).toBe(false);
+    expect(stageAge(job('a', 'applied', { stageAt: daysAgo(1) }), NOW)?.text).toBe('Applied · 1 day, no reply');
+  });
+
+  it('is not stale once someone at the company has replied', () => {
+    expect(stageAge(job('a', 'applied', { stageAt: daysAgo(20), replied: 1 }), NOW)).toEqual({ days: 20, text: 'Applied · 20 days', stale: false });
+  });
+
+  it('falls back to the application date, and says nothing when no date is known or the stage is not aged', () => {
+    expect(stageAge(job('a', 'applied', { appliedAt: daysAgo(4) }), NOW)?.days).toBe(4);
+    expect(stageAge(job('a', 'applied'), NOW)).toBeNull();
+    expect(stageAge(job('a', 'offer', { stageAt: daysAgo(30) }), NOW)).toBeNull();
+    expect(stageAge(job('a', 'phone_screen', { stageAt: daysAgo(30) }), NOW)).toEqual({ days: 30, text: 'Phone screen · 30 days', stale: false });
   });
 });

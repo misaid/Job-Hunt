@@ -297,7 +297,7 @@ describe('startDashboardServer', () => {
     it('refuses statuses the board does not set, and unknown jobs', async () => {
       const { job } = seedJob();
       const server = await start();
-      expect((await post(server, `/api/job/${job.id}/status`, { status: 'rejected' })).status).toBe(400);
+      expect((await post(server, `/api/job/${job.id}/status`, { status: 'new' })).status).toBe(400);
       expect((await post(server, `/api/job/${job.id}/status`, {})).status).toBe(400);
       expect((await post(server, '/api/job/job_missing/status', { status: 'offer' })).status).toBe(404);
       expect((await post(server, '/api/job/job_missing/restore', {})).status).toBe(404);

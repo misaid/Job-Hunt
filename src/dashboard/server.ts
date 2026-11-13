@@ -25,7 +25,7 @@ import {
 } from './api.js';
 
 /** The stages the board can put a job in; `skipped` is the board's "cleared". */
-const BOARD_STATUSES = new Set(['campaign_started', 'applied', 'phone_screen', 'onsite', 'offer', 'skipped']);
+const BOARD_STATUSES = new Set(['campaign_started', 'applied', 'phone_screen', 'onsite', 'offer', 'rejected', 'skipped']);
 
 export { DEFAULT_DASHBOARD_PORT, resolveDashboardPort } from './port.js';
 export const DASHBOARD_TOKEN_COOKIE = 'lmcp_dashboard';
@@ -121,6 +121,7 @@ function contentTypeFor(file: string): string {
   if (file.endsWith('.js')) return 'text/javascript; charset=utf-8';
   if (file.endsWith('.png')) return 'image/png';
   if (file.endsWith('.svg')) return 'image/svg+xml';
+  if (file.endsWith('.woff2')) return 'font/woff2';
   return 'application/octet-stream';
 }
 
@@ -441,7 +442,7 @@ export async function startDashboardServer(opts: {
           store.setJobInterview(jobId, at);
         } else {
           if (typeof body.status !== 'string' || !BOARD_STATUSES.has(body.status)) {
-            json(res, 400, { error: 'status must be campaign_started, applied, phone_screen, onsite, offer, or skipped' });
+            json(res, 400, { error: 'status must be campaign_started, applied, phone_screen, onsite, offer, rejected, or skipped' });
             return;
           }
           store.setJobStatus(jobId, body.status as JobStatus);
