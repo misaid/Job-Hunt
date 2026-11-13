@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { LayoutGroup, motion } from 'motion/react';
 import { Monitor, Moon, RefreshCw, Sun } from 'lucide-react';
 import { TABS, type Tab, type ThemePref } from '@/lib/tabs';
@@ -69,6 +69,11 @@ const interviewLabel = (at: string): string =>
   new Date(at).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' });
 
 export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, theme, onTheme, goals, nextInterview, browserQueue, disconnected = false, children }: ShellProps) {
+  const nav = useRef<HTMLElement>(null);
+  // On a phone the tab row scrolls: keep the open tab in view after a link, a reload or a route change.
+  useEffect(() => {
+    nav.current?.querySelector<HTMLElement>('[aria-current="page"]')?.scrollIntoView?.({ inline: 'nearest', block: 'nearest' });
+  }, [tab]);
   return (
     <div className="mx-auto max-w-6xl px-4 py-5 sm:px-6">
       <a href="#main" onClick={(event) => { event.preventDefault(); document.getElementById('main')?.focus(); }} className="sr-only rounded-xl bg-violet px-3 py-2 text-sm font-bold text-on-violet focus:not-sr-only focus:absolute focus:left-4 focus:top-2 focus:z-50">Skip to content</a>
@@ -122,7 +127,7 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, t
         </div>
       </header>
       <LayoutGroup id="tabs">
-        <nav aria-label="Sections" className="mb-5 flex max-w-full gap-1 overflow-x-auto rounded-2xl bg-surface p-1 [mask-image:linear-gradient(to_right,black_85%,transparent)] sm:[mask-image:none]">
+        <nav ref={nav} aria-label="Sections" className="mb-5 flex max-w-full gap-1 overflow-x-auto rounded-2xl bg-surface p-1 [mask-image:linear-gradient(to_right,black_85%,transparent)] sm:[mask-image:none]">
           {TABS.map(({ id, label }) => {
             const on = id === tab;
             return (

@@ -32,6 +32,11 @@ export function groupByStage(jobs: readonly JobPayload[]): Record<BoardStage, Jo
 /** Applications the person cleared. Postings skipped during search (never applied to) are not part of the board. */
 export const isCleared = (job: JobPayload): boolean => job.status === 'skipped' && isBoardStage(job.previousStatus ?? undefined);
 
+/** Applications marked rejected. They have their own pool on the Board, apart from Archive. */
+export const isRejected = (job: JobPayload): boolean => job.status === 'rejected';
+
+export const rejectedJobs = (jobs: readonly JobPayload[]): JobPayload[] => jobs.filter(isRejected);
+
 export const clearedJobs = (jobs: readonly JobPayload[]): JobPayload[] => jobs.filter(isCleared);
 
 export function nextStage(status: string): BoardStage | null {
@@ -52,7 +57,7 @@ export function dropTarget(
 export function applyStageChange(jobs: readonly JobPayload[], id: string, status: string): JobPayload[] {
   return jobs.map((job) => {
     if (job.id !== id) return job;
-    if (status === 'skipped') return { ...job, status, previousStatus: job.status === 'skipped' ? job.previousStatus : job.status };
+    if (status === 'skipped' || status === 'rejected') return { ...job, status, previousStatus: job.status === 'skipped' || job.status === 'rejected' ? job.previousStatus : job.status };
     return { ...job, status, previousStatus: null };
   });
 }
@@ -65,7 +70,7 @@ export function fitTone(fit: number | null): 'mint' | 'sun' | 'coral' | 'mute' {
 }
 
 export const stageLabel = (status: string): string =>
-  status === 'skipped' ? 'Archived' : STAGES.find((stage) => stage.id === status)?.name ?? status;
+  status === 'skipped' ? 'Archived' : status === 'rejected' ? 'Rejected' : STAGES.find((stage) => stage.id === status)?.name ?? status;
 
 export interface TrackedWrite {
   /** False once a newer write for the same job has started, so a stale failure must not roll the card back. */
@@ -116,4 +121,37 @@ export function stageAge(job: JobPayload, now: Date): StageAge | null {
   const span = days === 0 ? 'today' : days === 1 ? '1 day' : `${days} days`;
   const noReply = job.status === 'applied' && job.replied === 0;
   return { days, text: `${name} · ${span}${noReply && days > 0 ? ', no reply' : ''}`, stale: noReply && days >= STALE_APPLIED_DAYS };
+}
+
+export interface TimelineSegment {
+  status: string;
+  label: string;
+  at: string;
+  /** Whole days spent in the stage; the last stage runs to `now`. */
+  days: number;
+  /** Share of the bar, 0 to 1, with a floor so a same-day stage stays visible. */
+  share: number;
+}
+
+/** The stored stage history as segments, oldest first, each lasting until the next entry (the last until now). */
+export function stageTimeline(history: readonly { status: string; at: string }[], now: Date): TimelineSegment[] {
+  const entries = history
+    .map((entry) => ({ ...entry, time: Date.parse(entry.at) }))
+    .filter((entry) => !Number.isNaN(entry.time))
+    .sort((a, b) => a.time - b.time)
+    // Rejected or archived and straight back is an Undo: it reads as never having left the stage.
+    .reduce<{ status: string; at: string; time: number }[]>((kept, entry) => {
+      const bounce = kept[kept.length - 1];
+      const before = kept[kept.length - 2];
+      if (bounce !== undefined && before !== undefined && before.status === entry.status && (bounce.status === 'rejected' || bounce.status === 'skipped')) kept.pop();
+      else kept.push(entry);
+      return kept;
+    }, []);
+  const spans = entries.map((entry, i) => Math.max(0, (entries[i + 1]?.time ?? Math.max(now.getTime(), entry.time)) - entry.time));
+  const weights = spans.map((span) => Math.max(span, 86_400_000));
+  const total = weights.reduce((sum, w) => sum + w, 0);
+  return entries.map((entry, i) => ({
+    status: entry.status, label: stageLabel(entry.status), at: entry.at,
+    days: Math.floor((spans[i] ?? 0) / 86_400_000), share: total === 0 ? 0 : (weights[i] ?? 0) / total,
+  }));
 }
