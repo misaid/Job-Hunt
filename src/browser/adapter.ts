@@ -9,7 +9,7 @@ import { captureArtifacts, withArtifacts } from './artifacts.js';
 import { withRetry } from './retry.js';
 import { looksLikeNoResultsPage, looksLikeSearchPage, parseJobDetailHtml, parseJobsHtml, parseEmployment, parseProfileHtml, parseRecentPosts, parseSearchHtml, parseThreadHtml, parseInboxListHtml, type InboxRow } from './parsers.js';
 import { selectRecentJobs } from '../domain/jobs.js';
-import { isCompanyPageUrl, parseCompanyIdFromHtml, parseSoleCompanySlugFromSearchHtml } from '../domain/company.js';
+import { companyIdFromUrl, companySlugFromUrl, isCompanyPageUrl, parseCompanyIdFromHtml, parseSoleCompanySlugFromSearchHtml } from '../domain/company.js';
 import { AppError } from '../errors.js';
 import { assertSendableText } from '../domain/validation.js';
 import { expandRegion } from './regions.js';
@@ -230,11 +230,14 @@ export class PlaywrightBrowser implements Browser {
   }
 
   async resolveCompanyId(input: { company: string; companyUrl?: string }): Promise<string> {
+    // An id written into the URL itself needs no page load.
+    const fromUrl = input.companyUrl ? companyIdFromUrl(input.companyUrl) : null;
+    if (fromUrl) return fromUrl;
     const asPage = input.companyUrl && isCompanyPageUrl(input.companyUrl) ? input.companyUrl.split('?')[0] as string : undefined;
     if (asPage) {
       const companyHtml = await this.navigate(asPage, 'company');
       await this.captureScopedMedia('company', companyMediaKey(input.company), 'company_page', 'main');
-      const id = parseCompanyIdFromHtml(companyHtml);
+      const id = parseCompanyIdFromHtml(companyHtml, companySlugFromUrl(asPage));
       if (id) return id;
     } else {
       // A companies search yields slugs, not ids, and only when it is unambiguous.
@@ -249,7 +252,7 @@ export class PlaywrightBrowser implements Browser {
     throw new AppError(
       'COMPANY_NOT_FOUND',
       `Could not resolve a LinkedIn company id for "${input.company}"`,
-      'Open the company\'s LinkedIn page in a browser and pass its URL as companyUrl, for example https://www.linkedin.com/company/acme/.',
+      'Pass the company page URL as companyUrl (https://www.linkedin.com/company/acme/), or set the numeric id directly with companyId on create_campaign or update_campaign (it is the number in the People page address after currentCompany=).',
     );
   }
 

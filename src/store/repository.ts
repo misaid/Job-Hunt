@@ -107,6 +107,7 @@ export interface CreateCampaignInput {
   companyUrl?: string;
   jobUrl?: string;
   appliedAt?: string;
+  companyId?: string;
 }
 
 export interface UpdateCampaignPatch {
@@ -389,6 +390,7 @@ export class Store {
       status: 'active',
       createdAt: this.clock().toISOString(),
       ...(input.companyUrl ? { companyUrl: input.companyUrl } : {}),
+      ...(input.companyId?.trim() ? { companyId: input.companyId.trim() } : {}),
       ...(input.jobUrl ? { jobUrl: input.jobUrl } : {}),
       ...(appliedAt ? { appliedAt } : {}),
     };
