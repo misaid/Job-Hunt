@@ -13,12 +13,15 @@ import type { JobPayload, JobsPayload } from '../../shared/api-contract';
 export interface BoardProps {
   payload: JobsPayload;
   onOpenJob: (id: string) => void;
+  /** Switches to Outreach. The card's nudge only does this; nothing is drafted or sent. */
+  onOpenOutreach?: () => void;
+  now?: Date;
 }
 
 const FIT_TEXT = { mint: 'text-mint-ink', sun: 'text-sun-ink', coral: 'text-coral-ink', mute: 'text-ink-muted' } as const;
 
 /** Applied jobs as a kanban or a list. Moves are optimistic; a refused write puts the card back and says why. */
-export default function Board({ payload, onOpenJob }: BoardProps) {
+export default function Board({ payload, onOpenJob, onOpenOutreach, now }: BoardProps) {
   const [jobs, setJobs] = useState<JobPayload[]>(payload.jobs);
   // A refresh (or a change made in the job drawer) delivers a new payload to this same, still-mounted board.
   useEffect(() => { setJobs(payload.jobs); }, [payload]);
@@ -68,6 +71,13 @@ export default function Board({ payload, onOpenJob }: BoardProps) {
     });
   }, [say, restore, write]);
 
+  const reject = useCallback(async (id: string): Promise<void> => {
+    const before = jobsRef.current.find((job) => job.id === id);
+    if (before === undefined) return;
+    const from = before.status;
+    await write(id, 'rejected', 'status', (title) => say(`${title} marked rejected`, () => { void setStage(id, from); }));
+  }, [say, setStage, write]);
+
   const add = useCallback(async (title: string, company: string): Promise<boolean> => {
     try {
       const created = await postJson<JobPayload>('/api/jobs', { title, company });
@@ -109,20 +119,23 @@ export default function Board({ payload, onOpenJob }: BoardProps) {
         <span className="text-xs text-ink-muted">{mode === 'list' ? null : boardQuery.trim() === '' ? `${open} applications · drag a card by its grip to change its stage` : `${shown} of ${open} applications`}</span>
       </div>
       {mode === 'board'
-        ? <Columns jobs={visible} onOpenJob={onOpenJob} onClear={(id) => { void setStage(id, 'skipped'); }} onAdvance={advance} onDrop={(id, stage) => { void setStage(id, stage); }} onRestore={(id) => { void restore(id); }} />
+        ? <Columns jobs={visible} onOpenJob={onOpenJob} onClear={(id) => { void setStage(id, 'skipped'); }} onAdvance={advance} onDrop={(id, stage) => { void setStage(id, stage); }} onRestore={(id) => { void restore(id); }} onReject={(id) => { void reject(id); }} {...(onOpenOutreach === undefined ? {} : { onNudge: onOpenOutreach })} {...(now === undefined ? {} : { now })} />
         : <JobsList jobs={jobs} onOpenJob={onOpenJob} onStage={(id, status) => { void setStage(id, status); }} />}
       <Toast toast={toast} onDone={dismiss} />
     </div>
   );
 }
 
-function Columns({ jobs, onOpenJob, onClear, onAdvance, onDrop, onRestore }: {
+function Columns({ jobs, onOpenJob, onClear, onAdvance, onDrop, onRestore, onReject, onNudge, now }: {
   jobs: JobPayload[];
   onOpenJob: (id: string) => void;
   onClear: (id: string) => void;
   onAdvance: (id: string) => void;
   onDrop: (id: string, stage: BoardStage) => void;
   onRestore: (id: string) => void;
+  onReject: (id: string) => void;
+  onNudge?: () => void;
+  now?: Date;
 }) {
   const [over, setOver] = useState<BoardStage | null>(null);
   const [showCleared, setShowCleared] = useState(false);
@@ -143,7 +156,7 @@ function Columns({ jobs, onOpenJob, onClear, onAdvance, onDrop, onRestore }: {
                 <h3 className="mb-2 flex items-center gap-2 px-1 text-base font-extrabold text-ink">{stage.name}<span className="rounded-full bg-surface px-2 text-xs font-bold text-ink-muted">{column.length}</span></h3>
                 <AnimatePresence mode="popLayout">
                   {column.map((job) => (
-                    <JobCard key={job.id} job={job} onOpenJob={onOpenJob} onClear={onClear} onAdvance={onAdvance} onDrop={onDrop} onHover={setOver} />
+                    <JobCard key={job.id} job={job} onOpenJob={onOpenJob} onClear={onClear} onAdvance={onAdvance} onDrop={onDrop} onHover={setOver} onReject={onReject} {...(onNudge === undefined ? {} : { onNudge })} {...(now === undefined ? {} : { now })} />
                   ))}
                 </AnimatePresence>
                 {column.length === 0 ? (
@@ -227,7 +240,7 @@ export function JobsList({ jobs, onOpenJob, onStage, initialFilter = 'all' }: { 
               <tr key={job.id} className="block py-2 sm:table-row sm:py-0">
                 <td className="block p-1 sm:table-cell sm:p-2"><button type="button" className="font-bold text-ink hover:underline" onClick={() => onOpenJob(job.id)}>{job.title}</button> <small className="text-ink-muted">{job.company}</small></td>
                 <td className="block p-1 sm:table-cell sm:p-2"><small>{job.location}</small></td>
-                <td className="block p-1 sm:table-cell sm:p-2">{job.fit === null ? '—' : <span className={`font-bold ${FIT_TEXT[fitTone(job.fit)]}`}>{job.fit}</span>}</td>
+                <td className="block p-1 sm:table-cell sm:p-2">{job.fit === null ? "—" : <span className={`font-bold ${FIT_TEXT[fitTone(job.fit)]}`}>Fit {job.fit}%</span>}</td>
                 <td className="block p-1 sm:table-cell sm:p-2"><small>{job.contacted} contacted · {job.accepted} accepted · {job.replied} replied</small></td>
                 <td className="block p-1 sm:table-cell sm:p-2">
                   <select aria-label={`Stage for ${job.title}`} value={job.status} onChange={(event) => onStage(job.id, event.target.value)} className="rounded-lg bg-surface-2 px-2 py-1">

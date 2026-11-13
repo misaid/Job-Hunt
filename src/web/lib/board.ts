@@ -92,3 +92,28 @@ export function createWriteTracker(): { begin: (jobId: string) => TrackedWrite }
     },
   };
 }
+
+/** Days an application can sit in Applied with no reply before the card turns sun-coloured. */
+export const STALE_APPLIED_DAYS = 10;
+
+export interface StageAge {
+  days: number;
+  /** "Applied · 12 days, no reply" */
+  text: string;
+  /** Applied for a while with nobody at the company answering. */
+  stale: boolean;
+}
+
+/** How long a card has been in its stage. Null when the date is unknown or the stage is not worth ageing. */
+export function stageAge(job: JobPayload, now: Date): StageAge | null {
+  if (job.status !== 'applied' && job.status !== 'phone_screen' && job.status !== 'onsite') return null;
+  const at = job.stageAt ?? (job.status === 'applied' ? job.appliedAt : null);
+  if (at === null || at === undefined) return null;
+  const started = Date.parse(at);
+  if (Number.isNaN(started)) return null;
+  const days = Math.max(0, Math.floor((now.getTime() - started) / 86_400_000));
+  const name = stageLabel(job.status);
+  const span = days === 0 ? 'today' : days === 1 ? '1 day' : `${days} days`;
+  const noReply = job.status === 'applied' && job.replied === 0;
+  return { days, text: `${name} · ${span}${noReply && days > 0 ? ', no reply' : ''}`, stale: noReply && days >= STALE_APPLIED_DAYS };
+}

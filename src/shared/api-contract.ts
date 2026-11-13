@@ -50,6 +50,8 @@ export interface JobPayload {
   previousStatus: string | null;
   /** ISO time of the next interview for this job, when one is set. */
   interviewAt: string | null;
+  /** When the job entered its current stage (ISO), when that is known. */
+  stageAt?: string | null;
   /** When the linked campaign says the application went in. */
   appliedAt: string | null;
   mediaKey: string | null;

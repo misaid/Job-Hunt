@@ -76,8 +76,16 @@ export function seedDemo(store: Store): void {
     if (status !== 'applied') store.setJobStatus(j.id, status);
     return j;
   };
-  job('Data Engineer', 'Hooli', 'applied');
-  job('Analytics Engineer', 'Pied Piper', 'applied');
+  const hooli = job('Data Engineer', 'Hooli', 'applied');
+  const piper = job('Analytics Engineer', 'Pied Piper', 'applied');
+  // Two applications of different ages, so the board shows both a fresh card and one that has gone quiet.
+  store.update((doc) => {
+    for (const [id, daysAgo] of [[hooli.id, 14], [piper.id, 3]] as const) {
+      const found = doc.jobs.find((candidate) => candidate.id === id);
+      const at = new Date(Date.now() - daysAgo * 86_400_000).toISOString();
+      if (found !== undefined) found.history = [{ status: 'applied', at }];
+    }
+  });
   job('Platform Engineer', 'Stark Industries', 'phone_screen');
   job('Senior Data Engineer', 'Wayne Enterprises', 'onsite');
   job('ML Platform Engineer', 'Cyberdyne', 'offer');

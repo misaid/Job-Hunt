@@ -124,6 +124,13 @@ function campaignIdsByCompany(state: StateDoc): Map<string, string> {
   return byCompany;
 }
 
+/** When a job entered the stage it is in: the last history entry for that stage, else the application date for Applied. */
+function stageEnteredAt(job: Job, appliedAt: string | undefined): string | null {
+  const entry = [...(job.history ?? [])].reverse().find((candidate) => candidate.status === job.status);
+  if (entry !== undefined) return entry.at;
+  return job.status === 'applied' ? appliedAt ?? null : null;
+}
+
 function jobRow(state: StateDoc, job: Job, byCompany: Map<string, string>): JobPayload {
   const campaignId = job.campaignId ?? byCompany.get(companyMediaKey(job.company)) ?? null;
   const campaign = campaignId === null ? undefined : state.campaigns.find((candidate) => candidate.id === campaignId);
@@ -134,6 +141,7 @@ function jobRow(state: StateDoc, job: Job, byCompany: Map<string, string>): JobP
     previousStatus: job.previousStatus ?? null,
     interviewAt: job.interviewAt ?? null,
     appliedAt: campaign?.appliedAt ?? null,
+    stageAt: stageEnteredAt(job, campaign?.appliedAt),
     mediaKey: mediaKeyFor(state.media, 'company', companyMediaKey(job.company)),
     campaignId,
     // The same description the drawer scores against, so the card and its drawer never disagree.
