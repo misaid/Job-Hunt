@@ -130,8 +130,6 @@ export default function Board({ payload, onOpenJob, onNudge, now }: BoardProps) 
 
   const needle = boardQuery.trim().toLowerCase();
   const visible = needle === '' ? jobs : jobs.filter((job) => `${job.title} ${job.company}`.toLowerCase().includes(needle));
-  const shown = visible.filter((job) => STAGES.some((stage) => stage.id === job.status && stage.id !== 'campaign_started')).length;
-  const open = jobs.filter((job) => STAGES.some((stage) => stage.id === job.status && stage.id !== 'campaign_started')).length;
 
   return (
     <div className="space-y-4">
@@ -148,7 +146,6 @@ export default function Board({ payload, onOpenJob, onNudge, now }: BoardProps) 
           />
         ) : null}
         <AddApplication onAdd={add} />
-        <span className="text-xs text-ink-muted">{mode === 'list' ? null : boardQuery.trim() === '' ? `${open} applications · drag a card by its grip to change its stage` : `${shown} of ${open} applications`}</span>
       </div>
       {mode === 'board'
         ? <Columns jobs={visible} onOpenJob={onOpenJob} onClear={(id) => { void setStage(id, 'skipped'); }} onAdvance={advance} onDrop={(id, stage) => { void setStage(id, stage); }} onRestore={(id) => { void restore(id); }} onReject={(id) => { void reject(id); }} {...(onNudge === undefined ? {} : { onNudge: nudge })} {...(now === undefined ? {} : { now })} />
