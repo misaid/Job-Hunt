@@ -26,7 +26,7 @@ describe('CampaignDetail archive control', () => {
     const base = detail([], []);
     const archived = render({ ...base, campaign: { ...base.campaign, archivedAt: '2026-10-10T00:00:00.000Z' } });
     expect(archived).toContain('Restore');
-    expect(archived).toContain('>archived<');
+    expect(archived).toContain('>Archived<');
   });
 });
 

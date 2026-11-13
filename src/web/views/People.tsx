@@ -164,7 +164,7 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
           <TableHeader>
             <TableRow>
               <SortHeader
-                label="name"
+                label="Name"
                 active={sort?.key === 'name'}
                 direction={sort?.key === 'name' ? sort.dir : 'asc'}
                 className="md:w-[22%]"
