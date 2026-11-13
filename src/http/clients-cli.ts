@@ -4,7 +4,7 @@ import { CLIENT_NAMES, clientsPath, loadOrCreateClientTokens, revokeClient, rota
 
 export interface CliResult { code: number; lines: string[] }
 
-const USAGE = 'Usage: npm run clients -- list | rotate <claude|codex|muse> | revoke <claude|codex|muse>';
+const USAGE = 'Usage: jobhunt clients list | rotate <claude|codex|muse> | revoke <claude|codex|muse>  (or: npm run clients -- ...)';
 
 /**
  * Manage per-client bearer tokens. `list` never prints a token value. `rotate` prints
@@ -30,7 +30,7 @@ export function runClientsCli(dataDir: string, args: string[]): CliResult {
       };
     }
     revokeClient(dataDir, client);
-    return { code: 0, lines: [`Client tokens file: ${file}`, `${client} is revoked. Run "npm run clients -- rotate ${client}" to issue a new token.`] };
+    return { code: 0, lines: [`Client tokens file: ${file}`, `${client} is revoked. Run "jobhunt clients rotate ${client}" to issue a new token.`] };
   }
   return { code: 2, lines: [USAGE] };
 }
