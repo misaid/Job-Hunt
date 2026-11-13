@@ -1,13 +1,13 @@
 export type {
   FunnelKey, FunnelStep, ScoreParts, ScoreBucket, ScoreHistogram,
   RateGroup, RateTotals, RatePoint, PacingRow, GroupBy,
-  RungKey, RungEntry, RungGroup, RungsPayload, CampaignRollup,
+  RungKey, RungEntry, RungGroup, RungsPayload, SnoozedEntry, CampaignRollup,
   DurationBucket, DurationHistogram, SendHeatmap, PipelineRow, AttentionRow,
 } from '../shared/analytics-contract.js';
 import type {
   FunnelKey, FunnelStep, ScoreParts, ScoreBucket, ScoreHistogram,
   RateGroup, RateTotals, RatePoint, PacingRow, GroupBy,
-  RungKey, RungEntry, RungGroup, RungsPayload, CampaignRollup,
+  RungKey, RungEntry, RungGroup, RungsPayload, SnoozedEntry, CampaignRollup,
   DurationHistogram, SendHeatmap, PipelineRow, AttentionRow,
 } from '../shared/analytics-contract.js';
 
@@ -681,13 +681,19 @@ export function todayRungs(state: AnalyticsInput, now: Date): RungsPayload {
   // A snooze keeps someone out of the queue until it runs out. New activity wakes it early: a reply, a
   // fresh draft or a new follow-up cycle that arrived after the snooze is something you have not seen.
   // Accepted people have no such event (their timestamp can move on a re-search), so only the clock counts.
+  const snoozedNow = new Map<string, SnoozedEntry>();
   const applySnooze = (entries: RungEntry[], wakeOnNew: boolean): RungEntry[] => {
     const nowIso = now.toISOString();
     const kept: RungEntry[] = [];
     for (const entry of entries) {
       const mark = entry.personId === undefined ? undefined : latest(byPerson.get(entry.personId) ?? [], ['snoozed', 'snooze_cleared']);
       if (mark?.type !== 'snoozed' || mark.until === undefined) { kept.push(entry); continue; }
-      if (mark.until > nowIso && !(wakeOnNew && entry.at > mark.at)) continue;
+      if (mark.until > nowIso && !(wakeOnNew && entry.at > mark.at)) {
+        if (entry.personId !== undefined && !snoozedNow.has(entry.personId)) {
+          snoozedNow.set(entry.personId, { personId: entry.personId, title: entry.title, subtitle: entry.subtitle, rung: entry.rung, until: mark.until, at: mark.at });
+        }
+        continue;
+      }
       // Back from a snooze: say so, for two weeks after it ended.
       const recent = now.getTime() - Date.parse(mark.until) < SNOOZE_TAG_DAYS * 86_400_000;
       kept.push(mark.until <= nowIso && recent ? { ...entry, snoozedAt: mark.at } : entry);
@@ -709,6 +715,7 @@ export function todayRungs(state: AnalyticsInput, now: Date): RungsPayload {
   const nowIso = now.toISOString();
   return {
     groups,
+    snoozed: [...snoozedNow.values()].sort((a, b) => (a.until < b.until ? -1 : a.until > b.until ? 1 : 0)),
     pendingApprovals: state.approvals.filter((approval) =>
       approval.usedAt === undefined && approval.canceledAt === undefined && approval.expiresAt > nowIso).length,
   };

@@ -8,6 +8,7 @@ import { Media } from '@/components/Media';
 import { Button } from '@/components/ui/button';
 import { SCORE_PARTS } from '@/components/charts/chart-kit';
 import { formatAge, formatCount } from '@/lib/format';
+import { backLabel } from '@/lib/outreach';
 import { cn } from '@/lib/utils';
 import { isSchedulerSkipNote } from '../../shared/markers';
 import type { PersonDetailPayload, PersonInteractionRow } from '../../shared/api-contract';
@@ -21,6 +22,9 @@ export interface PersonDetailProps {
   onOpenCampaign: (campaignId: string) => void;
   /** Opens this person in Outreach. Given only when they are in the queue. */
   onReply?: () => void;
+  /** Set while a snooze hides this person from Outreach: when they come back (ISO), and a way to end it now. */
+  snoozedUntil?: string;
+  onWake?: () => void;
   now?: Date;
 }
 
@@ -161,9 +165,9 @@ function stepTitle(step: ChainStep): string {
 
 function stepTone(step: ChainStep): string {
   if (step.kind === 'reply') return 'border-transparent bg-mint-soft';
-  if (step.kind === 'accept') return 'border-emerald-200/70 bg-emerald-50/40 dark:border-emerald-400/20 dark:bg-emerald-400/5';
+  if (step.kind === 'accept') return 'border-transparent bg-mint-soft/50';
   if (step.kind === 'reply_cleared' || step.kind === 'draft_cleared' || step.kind === 'followup_cleared') return 'border-dashed bg-muted/20';
-  if (step.kind === 'message' && step.sent?.outcome === 'error') return 'border-rose-200 bg-rose-50/60 dark:border-rose-400/25 dark:bg-rose-400/10';
+  if (step.kind === 'message' && step.sent?.outcome === 'error') return 'border-transparent bg-coral-soft';
   if (step.kind === 'message' && step.sent === undefined) return 'border-dashed bg-muted/20';
   return 'bg-card';
 }
@@ -178,7 +182,7 @@ function stepText(step: ChainStep): string | null {
 }
 
 /** One person: the conversation chain, campaigns, notes, and the score behind the status. */
-export default function PersonDetail({ payload, onBack, onOpenCampaign, onReply, now }: PersonDetailProps) {
+export default function PersonDetail({ payload, onBack, onOpenCampaign, onReply, snoozedUntil, onWake, now }: PersonDetailProps) {
   const { person, scoreBreakdown, notes, campaigns, interactions } = payload;
   const at = now ?? new Date();
   const chain = buildChain(interactions);
@@ -238,6 +242,12 @@ export default function PersonDetail({ payload, onBack, onOpenCampaign, onReply,
           Profile
           <ExternalLink className="h-3 w-3" aria-hidden="true" />
         </a>
+        {snoozedUntil === undefined ? null : (
+          <p className="flex shrink-0 items-center gap-2 rounded-xl bg-sun-soft px-3 py-1.5 text-xs font-bold text-sun-ink">
+            Snoozed, {backLabel(snoozedUntil, at)}
+            {onWake === undefined ? null : <button type="button" className="underline underline-offset-2" onClick={onWake}>Wake now</button>}
+          </p>
+        )}
         {onReply === undefined ? null : (
           <Button type="button" size="sm" className="shrink-0" onClick={onReply}>Reply in Outreach</Button>
         )}
@@ -262,7 +272,7 @@ export default function PersonDetail({ payload, onBack, onOpenCampaign, onReply,
             <div className="space-y-3">
               {days.map((day) => (
                 <section key={day.day}>
-                  <h4 className="mb-1.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                  <h4 className="mb-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
                     {formatDay(day.day)}
                   </h4>
                   <ol className="space-y-2 border-l border-border pl-5">
@@ -272,11 +282,11 @@ export default function PersonDetail({ payload, onBack, onOpenCampaign, onReply,
                           className={cn(
                             'absolute -left-[31px] top-1 flex h-5 w-5 items-center justify-center rounded-full ring-4 ring-card',
                             step.kind === 'reply'
-                              ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-400/20 dark:text-emerald-300'
+                              ? 'bg-mint-soft text-mint-ink'
                               : step.kind === 'message' && step.sent?.outcome === 'error'
-                                ? 'bg-rose-100 text-rose-700 dark:bg-rose-400/20 dark:text-rose-300'
+                                ? 'bg-coral-soft text-coral-ink'
                                 : step.kind === 'accept'
-                                  ? 'bg-emerald-50 text-emerald-600 dark:bg-emerald-400/15 dark:text-emerald-300'
+                                  ? 'bg-mint-soft text-mint-ink'
                                   : 'bg-muted text-muted-foreground',
                           )}
                           aria-hidden="true"
@@ -371,7 +381,7 @@ export default function PersonDetail({ payload, onBack, onOpenCampaign, onReply,
                   <li key={part.key} className="flex items-center gap-2 text-xs">
                     <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: part.color }} aria-hidden="true" />
                     <span className="min-w-36 text-muted-foreground">{part.name}</span>
-                    <span className={cn('font-medium tabular-nums', deduction ? 'text-rose-600 dark:text-rose-400' : undefined)}>
+                    <span className={cn('font-medium tabular-nums', deduction ? 'text-coral-ink' : undefined)}>
                       {deduction ? `−${value}` : value > 0 ? `+${value}` : value}
                     </span>
                   </li>
@@ -423,13 +433,13 @@ function ChainStepCard({ step, at, campaign, showCampaign, onOpenCampaign }: Cha
           <button
             type="button"
             onClick={() => onOpenCampaign(campaign.campaignId)}
-            className="inline-flex max-w-full items-center gap-0.5 truncate rounded text-[10px] text-muted-foreground hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+            className="inline-flex max-w-full items-center gap-0.5 truncate rounded text-[11px] text-muted-foreground hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
             title={`Open ${campaign.company} campaign`}
           >
             {campaign.company}
           </button>
         ) : null}
-        <span className="ml-auto shrink-0 text-[10px] text-muted-foreground">{formatAge(step.at, at)}</span>
+        <span className="ml-auto shrink-0 text-[11px] text-muted-foreground">{formatAge(step.at, at)}</span>
       </div>
       {text === null || text.trim() === '' ? (
         step.kind === 'invite' && step.sent !== undefined ? (
@@ -449,10 +459,10 @@ function ChainStepCard({ step, at, campaign, showCampaign, onOpenCampaign }: Cha
         />
       )}
       {failed && step.sent?.error !== null && step.sent?.error !== undefined ? (
-        <p className="mt-1 text-[11px] text-rose-600 dark:text-rose-400">{step.sent.error}</p>
+        <p className="mt-1 text-[11px] text-coral-ink">{step.sent.error}</p>
       ) : null}
       {step.unsentCount !== undefined && step.unsentCount > 1 ? (
-        <p className="mt-1 text-[10px] text-muted-foreground">
+        <p className="mt-1 text-[11px] text-muted-foreground">
           Showing the latest of {step.unsentCount} drafts prepared and not sent.
         </p>
       ) : null}
@@ -468,15 +478,15 @@ function Bubble({ text, tone, label }: { text: string; tone: 'sent' | 'reply' | 
       className={cn(
         'mt-1.5 rounded-lg border px-2.5 py-2',
         tone === 'reply'
-          ? 'border-emerald-200 bg-emerald-100/50 dark:border-emerald-400/20 dark:bg-emerald-400/10'
+          ? 'border-transparent bg-mint-soft'
           : tone === 'failed'
-            ? 'border-rose-200 bg-rose-100/50 dark:border-rose-400/20 dark:bg-rose-400/10'
+            ? 'border-transparent bg-coral-soft'
             : tone === 'draft'
               ? 'border-dashed bg-background/60'
               : 'border-primary/15 bg-primary/[0.04]',
       )}
     >
-      <p className="mb-0.5 text-[9px] font-medium uppercase tracking-wide text-muted-foreground">{label}</p>
+      <p className={cn('mb-0.5 text-[11px] font-bold uppercase tracking-wide', tone === 'reply' ? 'text-mint-ink' : tone === 'failed' ? 'text-coral-ink' : 'text-muted-foreground')}>{label}</p>
       <p
         className={cn(
           'whitespace-pre-wrap text-[11px] leading-relaxed',
@@ -491,7 +501,7 @@ function Bubble({ text, tone, label }: { text: string; tone: 'sent' | 'reply' | 
           type="button"
           onClick={() => setExpanded((value) => !value)}
           aria-expanded={expanded}
-          className="mt-1 rounded text-[10px] font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+          className="mt-1 rounded text-[11px] font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
         >
           {expanded ? 'Show less' : 'Show full text'}
         </button>

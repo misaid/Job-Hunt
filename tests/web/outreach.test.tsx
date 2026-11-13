@@ -31,8 +31,8 @@ describe('Outreach', () => {
 
   it('shows the stat strip', () => {
     const html = render(payload);
-    expect(html).toMatch(/<b[^>]*>16<\/b>\s*sent/);
-    expect(html).toMatch(/<b[^>]*>2<\/b>\s*need you/);
+    expect(html).toMatch(/<b[^>]*>16<\/b>\s*messages sent/);
+    expect(html).toMatch(/<b[^>]*>2<\/b>\s*to do/);
   });
 
   it('opens the first person by default and offers to read the waiting reply, with no send button', () => {

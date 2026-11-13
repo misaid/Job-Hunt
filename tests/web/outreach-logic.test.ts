@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bubbles, conversation, currentDraft, queueFromRungs, waitingReplyCount } from '@/lib/outreach';
+import { backLabel, bubbles, conversation, currentDraft, queueFromRungs, waitingReplyCount } from '@/lib/outreach';
 import type { RungsPayload } from '../../src/shared/analytics-contract';
 import type { PersonInteractionRow } from '../../src/shared/api-contract';
 
@@ -183,5 +183,15 @@ describe('triage helpers', () => {
     expect(isTypingTarget(el('BUTTON'))).toBe(false);
     expect(isTypingTarget(el('TEXTAREA'))).toBe(true);
     expect(isTypingTarget(el('DIV', true))).toBe(true);
+  });
+});
+
+describe('backLabel', () => {
+  const NOW = new Date('2026-11-12T12:00:00.000Z');
+  const inDays = (n: number): string => new Date(NOW.getTime() + n * 86_400_000).toISOString();
+  it('says tomorrow, a weekday, or a date, never a bare weekday a week out', () => {
+    expect(backLabel(inDays(1), NOW)).toBe('back tomorrow');
+    expect(backLabel(inDays(3), NOW)).toBe('back Sun');
+    expect(backLabel(inDays(7), NOW)).toBe('back Nov 19');
   });
 });

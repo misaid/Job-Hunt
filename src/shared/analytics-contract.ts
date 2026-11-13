@@ -106,8 +106,22 @@ export interface RungGroup {
   entries: RungEntry[];
 }
 
+/** Someone hidden from the queue by a snooze that has not run out, and who can be woken now. */
+export interface SnoozedEntry {
+  personId: string;
+  title: string;
+  subtitle: string;
+  rung: RungKey;
+  /** When they come back (ISO). */
+  until: string;
+  /** When they were snoozed (ISO). */
+  at: string;
+}
+
 export interface RungsPayload {
   groups: RungGroup[];
+  /** People hidden by a snooze right now, soonest to return first. Absent from older payloads. */
+  snoozed?: SnoozedEntry[];
   pendingApprovals: number;
 }
 

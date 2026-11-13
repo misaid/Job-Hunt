@@ -40,3 +40,12 @@ export function whenIdle(fn: () => void): () => void {
   const id = window.setTimeout(fn, 300);
   return () => window.clearTimeout(id);
 }
+
+/** Runs `fn` a short while after the page's load event, so the preload never competes with the first paint. */
+export function afterLoad(fn: () => void, delayMs: number): () => void {
+  let timer: number | undefined;
+  const start = (): void => { timer = window.setTimeout(fn, delayMs); };
+  if (document.readyState === 'complete') start();
+  else window.addEventListener('load', start, { once: true });
+  return () => { window.removeEventListener('load', start); if (timer !== undefined) window.clearTimeout(timer); };
+}
