@@ -1,0 +1,86 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import App from '@/App';
+
+const summary = { generatedAt: '2026-10-20T12:00:00.000Z', counts: { sent: 0, accepted: 0, pendingApprovals: 0 }, rungs: { pendingApprovals: 0, groups: [] }, goals: { applied: { value: 0, goal: 0 }, invites: { value: 0, goal: 0 }, messages: { value: 0, goal: 0 } }, nextInterview: null };
+const jobs = [{ id: 'j1', title: 'Backend Developer', company: 'Acme', location: 'Edmonton', workplaceType: 'hybrid', url: '', postedText: '', postedAt: null, status: 'applied', previousStatus: null, interviewAt: null, appliedAt: null, mediaKey: null, campaignId: null, fit: 70, contacted: 0, accepted: 0, replied: 0 }];
+const people = [{ id: 'p1', name: 'Priya Raman', headline: 'Engineering Manager', company: 'Acme', campaignCompany: null }];
+
+beforeEach(() => {
+  window.location.hash = '';
+  vi.stubGlobal('fetch', vi.fn(async (input: string) => {
+    const url = String(input).split('?')[0] as string;
+    const ok = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
+    if (url === '/api/runtime') return ok({ ok: true });
+    if (url === '/api/summary') return ok(summary);
+    if (url === '/api/jobs') return ok({ jobs });
+    if (url === '/api/people') return ok({ people });
+    if (url === '/api/campaigns') return ok({ campaigns: [] });
+    return new Response('{}', { status: 404 });
+  }));
+});
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); window.location.hash = ''; });
+
+describe('command palette', () => {
+  it('opens from the header button, is a combobox over a listbox, and puts focus back on Esc', async () => {
+    render(<App />);
+    const trigger = await screen.findByRole('button', { name: 'Search and jump' });
+    trigger.focus();
+    fireEvent.click(trigger);
+    const box = await screen.findByRole('combobox');
+    expect(document.activeElement).toBe(box);
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    expect(screen.getByRole('listbox')).toBeTruthy();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it('Ctrl+K opens it, arrows and Enter jump to a tab, and the chosen tab opens', async () => {
+    render(<App />);
+    await screen.findByRole('button', { name: 'Search and jump' });
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    const box = await screen.findByRole('combobox');
+    fireEvent.change(box, { target: { value: 'sett' } });
+    expect(box.getAttribute('aria-activedescendant')).toMatch(/tab-settings$/);
+    fireEvent.keyDown(box, { key: 'Enter' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Settings' }).getAttribute('aria-current')).toBe('page'));
+  });
+
+  it('finds a person from the loaded data and opens them', async () => {
+    render(<App />);
+    await screen.findByRole('button', { name: 'Search and jump' });
+    fireEvent.keyDown(window, { key: 'k', metaKey: true });
+    const box = await screen.findByRole('combobox');
+    fireEvent.change(box, { target: { value: 'priya' } });
+    const option = await screen.findByRole('option', { name: /Priya Raman/ });
+    fireEvent.click(option);
+    await waitFor(() => expect(window.location.hash).toContain('people'));
+  });
+
+  it('? opens the shortcut sheet outside fields and is ignored inside one', async () => {
+    render(<App />);
+    await screen.findByRole('button', { name: 'Search and jump' });
+    const field = document.createElement('input');
+    document.body.appendChild(field);
+    fireEvent.keyDown(field, { key: '?' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    field.remove();
+    fireEvent.keyDown(window, { key: '?' });
+    expect(await screen.findByRole('heading', { name: 'Keyboard shortcuts' })).toBeTruthy();
+    expect(screen.getByText('Snooze this person')).toBeTruthy();
+  });
+
+  it('keeps Tab inside the dialog', async () => {
+    render(<App />);
+    await screen.findByRole('button', { name: 'Search and jump' });
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    const box = await screen.findByRole('combobox');
+    const close = screen.getByRole('button', { name: 'Close' });
+    close.focus();
+    fireEvent.keyDown(close, { key: 'Tab' });
+    expect(document.activeElement).toBe(box);
+  });
+});

@@ -18,7 +18,7 @@ npm ci && npx vite build
 npx tsx scripts/demo-dashboard.ts 8899
 ```
 
-Open the address it prints (it ends in `?t=demo-token`) and try the tabs: Board, Outreach (turn on Triage mode), Campaigns, People, Insights, Settings. Press Ctrl+C to stop and delete the fake data.
+Open the address it prints (it ends in `?t=demo-token`) and try the tabs: Board, Outreach (turn on Triage mode), Campaigns, People, Insights, Settings. Press Ctrl/Cmd-K to search and jump to any tab, job, person or campaign (`?` lists the keyboard shortcuts). Press Ctrl+C to stop and delete the fake data.
 
 ## The flow in six lines
 

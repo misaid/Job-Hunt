@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { LayoutGroup, motion } from 'motion/react';
-import { Monitor, Moon, RefreshCw, Sun } from 'lucide-react';
+import { Monitor, Moon, RefreshCw, Search, Sun } from 'lucide-react';
 import { TABS, type Tab, type ThemePref } from '@/lib/tabs';
 import { formatAge } from '@/lib/format';
 import type { SummaryPayload } from '../../shared/api-contract';
@@ -21,6 +21,8 @@ interface ShellProps {
   browserQueue?: SummaryPayload['browserQueue'];
   /** The dashboard can no longer reach the MCP server (it stopped or crashed). */
   disconnected?: boolean;
+  /** Opens the search-and-jump palette; the button is the touch route to Ctrl/Cmd-K. */
+  onPalette?: () => void;
   children: ReactNode;
 }
 
@@ -68,7 +70,7 @@ function Ring({ id, label, value, goal }: { id: string; label: string; value: nu
 const interviewLabel = (at: string): string =>
   new Date(at).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' });
 
-export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, theme, onTheme, goals, nextInterview, browserQueue, disconnected = false, children }: ShellProps) {
+export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, theme, onTheme, goals, nextInterview, browserQueue, disconnected = false, onPalette, children }: ShellProps) {
   const nav = useRef<HTMLElement>(null);
   // On a phone the tab row scrolls: keep the open tab in view after a link, a reload or a route change.
   useEffect(() => {
@@ -115,6 +117,20 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, t
             <RefreshCw className="h-3 w-3" aria-hidden="true" />
             Refresh
           </button>
+          {onPalette === undefined ? null : (
+            <button
+              type="button"
+              aria-label="Search and jump"
+              aria-haspopup="dialog"
+              aria-keyshortcuts="Control+K Meta+K"
+              title="Search and jump (Ctrl/Cmd+K)"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-surface px-2 text-ink-muted outline-none hover:text-ink focus-visible:ring-2 focus-visible:ring-violet-ink sm:h-7"
+              onClick={onPalette}
+            >
+              <Search className="h-3.5 w-3.5" aria-hidden="true" />
+              <span className="hidden text-xs font-medium sm:inline">Search</span>
+            </button>
+          )}
           <button
             type="button"
             aria-label={`Theme: ${theme}. Switch to ${NEXT_THEME[theme]}`}
