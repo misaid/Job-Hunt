@@ -159,7 +159,7 @@ Parameters ending in `?` are optional. IDs: `jobId` is the internal `job_...` id
 |---|---|
 | `auth_status()` | Is the stored LinkedIn session usable? If not, the user must re-login (see section 7). |
 | `is_ready()` | Deprecated: use `auth_status`, or `mcp_status` for a check that never opens the browser. Same session answer as `auth_status`. |
-| `mcp_status()` | Active or standby, who holds the browser, and the browser queue (`browserQueue: { holding, waiting }`). |
+| `mcp_status()` | Active or standby, who holds the browser, the browser queue (`browserQueue: { holding, waiting }`) and a `health` view from stored data (null on standby): data version, pending drafts and approvals, caps left, scheduler errors, recent action errors, last cached session check. Never opens the browser. |
 | `capture_media(kinds?, campaignId?, limit?)` | Backfill profile photos and company logos. Paced; never automatic. |
 | `export_data()` | Export the full local state as JSON. |
 | `import_data(data?, mode)` | Replace local state from an export (validates, migrates, writes a backup first). |
