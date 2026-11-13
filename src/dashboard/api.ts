@@ -124,11 +124,23 @@ function campaignIdsByCompany(state: StateDoc): Map<string, string> {
   return byCompany;
 }
 
-/** When a job entered the stage it is in: the last history entry for that stage, else the application date for Applied. */
-function stageEnteredAt(job: Job, appliedAt: string | undefined): string | null {
-  const entry = [...(job.history ?? [])].reverse().find((candidate) => candidate.status === job.status);
-  if (entry !== undefined) return entry.at;
-  return job.status === 'applied' ? appliedAt ?? null : null;
+/** Stages a job can bounce through and come back from (Mark rejected, Archive, each with an Undo). */
+const BOUNCE_STAGES: readonly string[] = ['rejected', 'skipped'];
+
+/**
+ * When a job entered the stage it is in. A trip out through rejected or archived and straight back (A, B, A)
+ * is an Undo, so it counts as never having left A. For Applied the application date wins when it is earlier.
+ */
+export function stageEnteredAt(job: Job, appliedAt: string | undefined): string | null {
+  const history = job.history ?? [];
+  let index = -1;
+  for (let i = history.length - 1; i >= 0; i -= 1) if (history[i]?.status === job.status) { index = i; break; }
+  while (index >= 2 && history[index - 2]?.status === job.status && BOUNCE_STAGES.includes(history[index - 1]?.status ?? '')) index -= 2;
+  const entered = index >= 0 ? history[index]?.at ?? null : null;
+  if (job.status !== 'applied') return entered;
+  if (entered === null) return appliedAt ?? null;
+  if (appliedAt !== undefined && Date.parse(appliedAt) < Date.parse(entered)) return appliedAt;
+  return entered;
 }
 
 function jobRow(state: StateDoc, job: Job, byCompany: Map<string, string>): JobPayload {
@@ -175,6 +187,7 @@ export function jobDetailPayload(state: StateDoc, jobId: string): JobDetailPaylo
     description,
     campaign: campaign === undefined ? null : { id: campaign.id, company: campaign.company, targets: detail?.targets.length ?? 0 },
     topContacts: detail?.targets.slice(0, 3) ?? [],
+    history: (job.history ?? []).map((entry) => ({ status: entry.status, at: entry.at })),
   };
 }
 

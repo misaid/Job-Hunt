@@ -71,3 +71,43 @@ describe('appliedAt', () => {
     expect(() => store.addCampaignForJob(job.id, { appliedAt: 'soon' })).not.toThrow(); // already linked: returns the existing one
   });
 });
+
+describe('stage age across Mark rejected and Undo', () => {
+  it('keeps the original age after reject, undo and a reload from disk', () => {
+    const job = store.addAppliedJob({ company: 'Hooli', title: 'Data Engineer' });
+    store.update((doc) => { doc.jobs.find((j) => j.id === job.id)!.history = [{ status: 'applied', at: '2026-10-12T12:00:00.000Z' }]; });
+    const ageOf = (state = store.raw()): string | null => jobsPayload(state).jobs.find((j) => j.id === job.id)!.stageAt ?? null;
+    expect(ageOf()).toBe('2026-10-12T12:00:00.000Z');
+    clock = new Date('2026-10-26T13:00:00Z');
+    store.setJobStatus(job.id, 'rejected');
+    store.setJobStatus(job.id, 'applied');
+    expect(ageOf()).toBe('2026-10-12T12:00:00.000Z');
+    const reloaded = new Store({ stateFile: new StateFile(path.join(dir, 'state.json')), now: () => clock });
+    expect(ageOf(reloaded.raw())).toBe('2026-10-12T12:00:00.000Z');
+  });
+
+  it('keeps the age through archive and restore, and prefers an earlier application date', () => {
+    const job = store.addAppliedJob({ company: 'Pied Piper', title: 'Dev' });
+    store.update((doc) => { doc.jobs.find((j) => j.id === job.id)!.history = [{ status: 'applied', at: '2026-10-20T12:00:00.000Z' }]; });
+    store.setJobStatus(job.id, 'skipped');
+    store.restoreJob(job.id);
+    expect(jobsPayload(store.raw()).jobs.find((j) => j.id === job.id)!.stageAt).toBe('2026-10-20T12:00:00.000Z');
+    // A genuine move on and back is a new stay.
+    store.setJobStatus(job.id, 'phone_screen');
+    store.setJobStatus(job.id, 'applied');
+    expect(jobsPayload(store.raw()).jobs.find((j) => j.id === job.id)!.stageAt).not.toBe('2026-10-20T12:00:00.000Z');
+  });
+});
+
+describe('restoring a rejected job', () => {
+  it('remembers the stage it was rejected from and puts it back there', () => {
+    const job = store.addAppliedJob({ company: 'Hooli', title: 'Dev' });
+    store.setJobStatus(job.id, 'phone_screen');
+    store.setJobStatus(job.id, 'rejected');
+    expect(store.getJob(job.id).previousStatus).toBe('phone_screen');
+    const restored = store.restoreJob(job.id);
+    expect(restored.status).toBe('phone_screen');
+    expect(restored.previousStatus).toBeUndefined();
+    expect(() => store.restoreJob(job.id)).toThrow();
+  });
+});
