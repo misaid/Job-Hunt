@@ -59,14 +59,14 @@ explicit go-ahead in the dashboard or in Claude Code. You can read settings with
 Pacing limits stay: 10 connection requests a day, 40 a week, 25 messages a day, quiet hours 22:00 to 07:00,
 follow-ups after 7 days (`get_settings` has the real values).
 
-## Your tools (50)
+## Your tools (53)
 
 - **Jobs:** `search_jobs`, `save_discovered_job`, `list_jobs`, `score_job_fit`, `set_job_status`, `record_submission`,
-  `create_campaign_from_job`, `add_campaign_for_job`, `add_job_for_campaign`, `add_applied_job` (older route that
+  `restore_job`, `get_job`, `create_campaign_from_job`, `add_campaign_for_job`, `add_job_for_campaign`, `add_applied_job` (deprecated:
   creates a new record each call; avoid it).
 - **Campaigns:** `create_campaign`, `list_campaigns`, `get_campaign`, `update_campaign`, `archive_campaign`,
   `unarchive_campaign`.
-- **People:** `search_people`, `list_targets`, `list_connections`, `check_accepted_connections`, `refresh_people`,
+- **People:** `search_people`, `list_targets`, `list_connections`, `get_person`, `check_accepted_connections`, `refresh_people`,
   `set_person_note`, `get_outreach_context`.
 - **Drafting:** `prepare_message`, `prepare_follow_up`, `prepare_connection_request`, `prepare_connection_requests`,
   `list_approvals`, `cancel_approval`, `record_humanized`.
@@ -76,7 +76,7 @@ follow-ups after 7 days (`get_settings` has the real values).
 - **Profile and settings:** `save_my_profile`, `get_my_profile`, `get_settings`.
 - **Scheduled routines (unchanged, off until created):** `create_scheduled_task`, `list_scheduled_tasks`,
   `cancel_scheduled_task`, `list_notifications`, `mark_notification`.
-- **Status:** `mcp_status`, `is_ready`.
+- **Status:** `mcp_status`, `is_ready` (deprecated).
 
 ## Check it worked
 
