@@ -4,6 +4,7 @@ import { Monitor, Moon, RefreshCw, Search, Sun } from 'lucide-react';
 import { TABS, type Tab, type ThemePref } from '@/lib/tabs';
 import { formatAge } from '@/lib/format';
 import type { SummaryPayload } from '../../shared/api-contract';
+import brandMark from '../brand/favicon.svg';
 
 interface ShellProps {
   tab: Tab;
@@ -82,11 +83,7 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, t
       {disconnected ? <DisconnectedBanner /> : null}
       <header className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
-          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-violet text-on-violet">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M8 7l-5 5 5 5" /><path d="M16 7l5 5-5 5" /><path d="M13.5 5l-3 14" />
-            </svg>
-          </span>
+          <img src={brandMark} alt="" width={36} height={36} className="h-9 w-9 shrink-0" />
           <h1 className="text-[28px] font-extrabold leading-8 tracking-tight text-ink">J*b Hunt</h1>
         </div>
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
