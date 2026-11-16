@@ -39,7 +39,7 @@ describe('vendored skills', () => {
   const skillDirs = entries.filter((e) => e.isDirectory() && e.name !== 'shared').map((e) => e.name);
 
   it('has the expected skill directories', () => {
-    for (const name of ['search', 'setup', 'tailor-resume', 'cover-letter', 'apply', 'network-scan', 'jobsearch-telegram', 'humanizer']) {
+    for (const name of ['search', 'setup', 'tailor-resume', 'cover-letter', 'apply', 'network-scan', 'humanizer']) {
       expect(skillDirs, name).toContain(name);
     }
     expect(skillDirs).not.toContain('job-search');
@@ -88,7 +88,6 @@ describe('vendor-upstream helpers', () => {
     expect(mapUpstreamPath('proficiently', 'skills/job-search/SKILL.md')).toBe('skills/search/SKILL.md');
     expect(mapUpstreamPath('proficiently', 'skills/job-search/assets/templates/job-entry.md')).toBe('skills/search/assets/templates/job-entry.md');
     expect(mapUpstreamPath('proficiently', 'skills/apply/scripts/fill-page.md')).toBe('skills/apply/scripts/fill-page.md');
-    expect(mapUpstreamPath('proficiently', 'skills/jobsearch-telegram/SKILL.md')).toBe('skills/jobsearch-telegram/SKILL.md');
     expect(mapUpstreamPath('proficiently', 'shared/references/fit-scoring.md')).toBe('skills/shared/references/fit-scoring.md');
   });
 

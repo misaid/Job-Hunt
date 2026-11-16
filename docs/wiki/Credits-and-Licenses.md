@@ -2,7 +2,7 @@
 
 The packaged skills in `skills/` are built on two MIT licensed open source projects:
 
-- [proficiently-claude-skills](https://github.com/proficientlyjobs/proficiently-claude-skills): the job search, tailor-resume, cover-letter, apply, network-scan, setup and Telegram skills.
+- [proficiently-claude-skills](https://github.com/proficientlyjobs/proficiently-claude-skills): the job search, tailor-resume, cover-letter, apply, network-scan and setup skills.
 - [humanizer](https://github.com/blader/humanizer): the writing skill behind the humanizer gate.
 
 Both are declared MIT, see `LICENSES/`. The exact upstream commits are recorded in `skills/UPSTREAM.json`.

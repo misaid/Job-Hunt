@@ -19,11 +19,11 @@ Prose written for you (resume edits, the cover letter body, open-ended answers, 
 | `/jobhunt:submitted` | log a submitted application and start its outreach |
 | `/jobhunt:tailor-resume`, `/jobhunt:cover-letter` | run those steps on their own |
 | `/jobhunt:humanizer` | the humanizer pass the others call |
-| `/jobhunt:network-scan`, `/jobhunt:jobsearch-telegram` | carried over from the upstream skills, not part of the guided flow |
+| `/jobhunt:network-scan` | carried over from the upstream skills, not part of the guided flow |
 
 ## Fixed apply rules
 
-These are rules in the apply skill (and in the Telegram skill, which fills to the review page and hands over), not judgment calls:
+These are rules in the apply skill, not judgment calls:
 
 - The agent never clicks Submit. You do.
 - The agent never ticks a privacy, consent, arbitration or acknowledgement box. It leaves each one unticked and lists them for you.

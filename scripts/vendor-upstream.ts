@@ -32,7 +32,6 @@ export const PROFICIENTLY_SKILLS: Record<string, string> = {
   'cover-letter': 'cover-letter',
   apply: 'apply',
   'network-scan': 'network-scan',
-  'jobsearch-telegram': 'jobsearch-telegram',
 };
 
 export const MAX_FILE_BYTES = 300 * 1024;
