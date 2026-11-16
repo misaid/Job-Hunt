@@ -109,13 +109,17 @@ const STRANGER_CONNECT = 'Invite Leslie Morra, CRSP to connect';
  *    name, rendered twice: a sticky-header copy under the global nav that never
  *    becomes clickable, and the card copy that actually opens the dialog;
  *  - the only role=button + /connect/i matches are strangers in the rail;
+ *  - a profile that leads with Follow has no Connect anchor at all: Connect is
+ *    an item in the top card's More menu;
  *  - when the account is out of free custom notes, the note box never appears.
  */
-function fakeInviteSession(slug: string, opts: { noteAvailable?: boolean; confirmed?: boolean } = {}) {
+function fakeInviteSession(slug: string, opts: { noteAvailable?: boolean; confirmed?: boolean; connectUnderMore?: boolean } = {}) {
   const noteAvailable = opts.noteAvailable ?? true;
   const confirmed = opts.confirmed ?? true;
+  const connectUnderMore = opts.connectUnderMore ?? false;
   const clicks: string[] = [];
   let dialogOpen = false;
+  let menuOpen = false;
 
   const locator = (id: string) => {
     const self = {
@@ -127,7 +131,8 @@ function fakeInviteSession(slug: string, opts: { noteAvailable?: boolean; confir
       click: async () => {
         clicks.push(id);
         if (id === 'sticky-connect') throw new Error('locator.click: Timeout 5000ms exceeded');
-        if (id === 'card-connect') dialogOpen = true;
+        if (id === 'card-connect' || id === 'menu-connect') dialogOpen = true;
+        if (id === 'more-button') menuOpen = true;
       },
       fill: async () => undefined,
       isVisible: async () => {
@@ -143,8 +148,33 @@ function fakeInviteSession(slug: string, opts: { noteAvailable?: boolean; confir
 
   const connectCandidates = {
     filter: () => connectCandidates,
-    count: async () => 2,
+    count: async () => (connectUnderMore ? 0 : 2),
     nth: (i: number) => locator(i === 0 ? 'sticky-connect' : 'card-connect'),
+  };
+
+  // The top card's More menu: the trigger opens it, the menu holds the Connect
+  // item, and only a visible (open) menu is clickable.
+  const menuItem = locator('menu-connect');
+  const menu = {
+    filter: () => menu,
+    count: async () => (menuOpen ? 1 : 0),
+    nth: () => menu,
+    first: () => menu,
+    locator: () => menuItem,
+  };
+  const moreButton = locator('more-button');
+  const moreButtons = {
+    filter: () => moreButtons,
+    count: async () => 1,
+    nth: () => moreButton,
+  };
+  const topCard = {
+    count: async () => (connectUnderMore ? 1 : 0),
+    getByRole: (role: string, o: { name?: RegExp } = {}) => {
+      if (role === 'button' && o.name) return moreButtons;
+      return locator('top-card-control');
+    },
+    locator: () => menu,
   };
 
   const page = {
@@ -161,6 +191,7 @@ function fakeInviteSession(slug: string, opts: { noteAvailable?: boolean; confir
     },
     getByText: () => locator('pending'),
     locator: (selector: string) => {
+      if (selector === '.pvs-profile-actions') return topCard;
       if (selector.includes(slug)) return connectCandidates;
       if (selector.includes('send-invite')) return locator('invite-dialog');
       if (selector.includes('textarea')) return locator('note-textarea');
@@ -717,6 +748,15 @@ describe('PlaywrightBrowser writes', () => {
     await browser.sendInvite('dana-reed');
     expect(clicks).toContain('card-connect');
     expect(clicks).not.toContain('sticky-connect');
+    expect(clicks).not.toContain('stranger-connect-button');
+  });
+
+  it('falls back to the top card More menu when the profile leads with Follow', async () => {
+    const { handle, clicks } = fakeInviteSession('dana-reed', { connectUnderMore: true });
+    const browser = new PlaywrightBrowser(handle, tempDir());
+    await expect(browser.sendInvite('dana-reed', 'Hi Dana')).resolves.toEqual({ status: 'sent' });
+    expect(clicks).toContain('more-button');
+    expect(clicks).toContain('menu-connect');
     expect(clicks).not.toContain('stranger-connect-button');
   });
 
