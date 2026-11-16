@@ -2,7 +2,7 @@
 
 ## On this machine (the jobhunt service)
 
-The jobhunt service is always on once installed (`jobhunt service install`; see the [README](../../README.md#the-background-service)). It serves the MCP endpoint at `http://127.0.0.1:8788/mcp` (`LINKEDIN_MCP_HTTP_PORT` changes the port). `/jobhunt:setup` connects Claude Code to it for you. By hand:
+The jobhunt service is always on once installed (`jobhunt service install`; see the [wiki](https://github.com/misaid/linkedin-mcp/wiki/Background-Service)). It serves the MCP endpoint at `http://127.0.0.1:8788/mcp` (`LINKEDIN_MCP_HTTP_PORT` changes the port). `/jobhunt:setup` connects Claude Code to it for you. By hand:
 
 ```bash
 jobhunt register

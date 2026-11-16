@@ -4,7 +4,7 @@ Manual checks for what automated tests cannot cover: a real marketplace install,
 
 Use a throwaway or low-stakes LinkedIn account if you can. Nothing here submits an application or sends a message without your say-so.
 
-Commands are written `jobhunt <command>`. If `jobhunt` is not on your `PATH`, use `node "${CLAUDE_PLUGIN_ROOT}/dist/cli-main.js" <command>` (the plugin folder is under `~/.claude/plugins/cache/jobhunt/jobhunt/<version>/`). The README explains the form: [README](../README.md#the-jobhunt-command).
+Commands are written `jobhunt <command>`. If `jobhunt` is not on your `PATH`, use `node "${CLAUDE_PLUGIN_ROOT}/dist/cli-main.js" <command>` (the plugin folder is under `~/.claude/plugins/cache/jobhunt/jobhunt/<version>/`). The wiki explains the form: [Getting started](https://github.com/misaid/linkedin-mcp/wiki/Getting-Started#the-jobhunt-command).
 
 ## A. Install and flow
 

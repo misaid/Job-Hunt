@@ -1,0 +1,86 @@
+# Dashboard
+
+The installed service serves it. Run `jobhunt open` to print the address with its token and open it; it is `http://127.0.0.1:8787/` and `LINKEDIN_MCP_DASHBOARD_PORT` moves it. You do not start it by hand.
+
+`npm run dashboard` is a standalone variant over the same state file for a checkout with no service. It never opens a browser and uses the same port, so it cannot run while the service is up unless you set `LINKEDIN_MCP_DASHBOARD_PORT` to a free port.
+
+![Board tab: applied jobs as a kanban](images/dashboard-board.png)
+
+Tabs (each has its own URL hash, so a reload or the Back button returns you to it,
+including an open campaign or person): **Board** (applied jobs as a kanban or list,
+with a Campaign started column for jobs whose outreach began before applying,
+archive with undo, job drawer with fit and best contacts), **Outreach** (who replied,
+accepted or is due a follow-up; read thread and draft; review; send), **Campaigns**
+(archive and restore with undo), **People**, **Insights** (KPIs, send-time heatmap,
+pipeline, leaderboard, funnel, rates, pacing against your caps) and **Settings**
+(caps, goals, quiet hours, variants). A status strip shows whether the browser is running an action and how many requests are waiting.
+
+The standalone dashboard writes local data only: settings, archiving and restoring
+campaigns, adding a job and moving it between stages, and clearing a stale Outreach rung.
+Clearing an accepted person sets their target to `not_reached_out`, clearing a reply
+sets the replied target to `messaged`, and clearing a draft appends a `draft_cleared`
+marker so a prepared draft that is no longer worth sending stops waiting on you. None
+of them records a send, so the funnel and pacing stay accurate. Entries whose reply was
+logged outside a campaign have no target to move and are reported as skipped.
+
+High-scoring people render as cards; **see all N in People** opens the People tab
+scoped to exactly those people, with a "show everyone" link to drop the scope.
+
+People and Campaigns each have an **export CSV** button next to their
+filter bar — it exports exactly the rows the current filters and search leave on
+screen, not the whole table.
+
+Everything is computed server-side from the store; the page only renders. Access
+requires the token in the URL it prints. The token is stored in `dashboard-token` in the
+data directory, so the URL is stable across restarts and can be bookmarked; set
+`LINKEDIN_MCP_ROTATE_DASHBOARD_TOKEN=1` for one start to issue a new one. The page keeps
+the token for its tab, sends it as a header (never in an API URL, and `?t=` is accepted
+only on reads) and removes it from the address bar. The server also checks the `Host`
+header (loopback and its own port only), requires a matching `Origin` on every write,
+and sends a Content-Security-Policy, `nosniff` and `no-referrer`. Together that is a guard
+against another web page reading or changing your outreach data through your browser;
+it is not a defence against another program running as you.
+
+## Tabs at a glance
+
+### Outreach
+![Outreach tab](images/dashboard-outreach.png)
+
+### Campaigns
+![Campaigns tab](images/dashboard-campaigns.png)
+
+### People
+![People tab](images/dashboard-people.png)
+
+### Insights
+![Insights tab](images/dashboard-insights.png)
+
+### Settings
+![Settings tab](images/dashboard-settings.png)
+
+### Dark mode and phones
+
+The theme follows your system and can be switched from the header. The layout adapts to a phone.
+
+![Board tab in dark mode](images/dashboard-board-dark.png)
+
+![Outreach tab at phone width](images/dashboard-outreach-phone.png)
+
+## Dashboard actions
+
+When the service is running, the dashboard on its URL can act on **Replied** and
+accepted people, not just show them. Everything goes through the same checks as the
+`send_message` tool.
+
+- **Read thread and draft** opens that one person's LinkedIn thread, saves it, and has
+  Claude draft a reply. The draft is a suggestion only; nothing is sent.
+- **Edit or write your own** in the box. Live checks show problems as you type
+  (forbidden characters, repeated text, quiet hours, pacing).
+- **Review** prepares an approval for exactly that text. The button then reads
+  "Yes, send to <name>", and the send is refused if the text, person, or approval no
+  longer match what you reviewed.
+- The characters `[ ] < > { }` are never sent. Text containing them cannot be reviewed.
+- Claude drafting runs through your local `claude` CLI with no tools, so it can only
+  return text.
+- The standalone `npm run dashboard` cannot do any of this (it has no browser): the
+  buttons answer "start the MCP to use this".

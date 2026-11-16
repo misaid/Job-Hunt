@@ -1,0 +1,35 @@
+# Humanizer and message variants
+
+## Message variants: M, F and N codes
+
+Message templates (variants) are used by short codes, assigned automatically when a variant is saved:
+
+- **M1, M2, ...** first messages
+- **F1, F2, ...** follow-ups
+- **N1, N2, ...** connection notes
+
+A code is never changed or reused, so old stats stay attached to the right variant. The long name stays as an optional label. Say "use M2" in chat; tools that take a variant (`prepare_message`, `prepare_follow_up`) accept a code as `variantId`, and the dashboard's variants list and Insights show the codes. `save_variant` and `list_variants` show them too. Existing variants got codes in creation order when the data was upgraded.
+
+## Humanizer
+
+Prose written for you must go through the full humanizer skill (all 25 patterns, no light mode) before it is used. The rule is checked in code, so the agent cannot quietly skip it.
+
+**What is enforced:** resume tailoring edits, the cover letter body, open-ended and behavioral application answers, and outreach messages and follow-ups. **What is not:** facts (name, contact details, school, dates, employers, salary, work authorization, other answer-bank values) and the placeholders filled into a base cover letter. One pass per piece, not per field: one over the resume edits, one over the cover letter body, one over all open-ended answers together.
+
+**How it is enforced:**
+
+- A ledger, `humanized.json` in the jobhunt data folder, records the exact texts that passed. `record_humanized` (MCP tool) or `jobhunt humanize record <file>` adds to it. `jobhunt humanize register-source <file>` marks your own files (resume variants, base cover letter) as already fine.
+- The MCP tools `prepare_message` and `prepare_follow_up` refuse text that is not in the ledger with `HUMANIZER_REQUIRED`.
+- A Claude Code `PreToolUse` hook (`hooks/hooks.json`, running `jobhunt hook form-gate`) on Claude in Chrome's `form_input` tool and on `computer` typing (`action: type`) blocks text of 20 or more words until it has been recorded. For `form_input` every string value in the call is checked. Short values such as names, emails and addresses pass. A broken hook never blocks the browser: unreadable input or an internal error allows the call and prints a one-line warning.
+- The resume and cover letter compile scripts run `jobhunt humanize check` before `pdflatex` and refuse to compile text that has not passed.
+
+**To skip it:** only when you say so. The agent then records the text with `skippedByUser` set to what you said (`record_humanized`), or `jobhunt humanize record <file> --skipped-by-user "<reason>"`. A skip is recorded in the ledger. **To turn enforcement off entirely:** `JOBHUNT_REQUIRE_HUMANIZER=0`.
+
+**Known gaps.** The check protects against a forgetful agent, not a hostile one.
+
+- Text typed through `javascript_tool` (and any browser route other than form_input and computer typing) is not inspected.
+- The form hook looks at values of 20 or more words; shorter free text passes.
+- Drafts made by scheduled routines bypass the gate. The scheduler is off by default and no routine is turned on for you.
+- The dashboard's "Read thread and draft" button calls prepareMessage with the humanizer gate skipped (you review the draft in the dashboard before anything is sent).
+- In the cover letter flow, the `fills.tex` file of filled-in lines is honor-system: nothing verifies that it holds only your values and no body prose.
+- `record_humanized` is open to any connected client, so a client can record text it did not humanize. Skips by the user are recorded but not surfaced anywhere.
