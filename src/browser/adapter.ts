@@ -429,14 +429,54 @@ export class PlaywrightBrowser implements Browser {
     const count = await candidates.count();
     for (let i = count - 1; i >= 0; i -= 1) {
       await candidates.nth(i).click({ timeout: 5_000 }).catch(() => undefined);
-      if (await this.session.page.locator(SELECTORS.inviteDialog).first().isVisible().catch(() => false)) return;
+      if (await this.invitationDialogIsOpen()) return;
     }
+    if (await this.openInviteFromMoreMenu()) return;
     throw new AppError(
       'INVITE_UNAVAILABLE',
       'could not open the invitation dialog',
-      'The profile offered no usable Connect control. Nothing was sent.',
+      'The profile has no Connect action on its card or under More (it may lead with Follow). Nothing was sent.',
       { step: 'invite-open' },
     );
+  }
+
+  private async invitationDialogIsOpen(): Promise<boolean> {
+    return this.session.page.locator(SELECTORS.inviteDialog).first().isVisible().catch(() => false);
+  }
+
+  /**
+   * Profiles that lead with Follow have no direct Connect control: Connect is an
+   * item in the top card's More menu. Only that card's menu is used, so a
+   * Connect button on a stranger in the "People also viewed" rail can never be
+   * mistaken for this person's.
+   */
+  private async openInviteFromMoreMenu(): Promise<boolean> {
+    const page = this.session.page;
+    const topCard = page.locator(SELECTORS.profileActions);
+    const scoped = (await topCard.count().catch(() => 0)) > 0;
+    const moreButtons = scoped
+      ? topCard.getByRole('button', { name: SELECTORS.moreButton })
+      : page.getByRole('button', { name: SELECTORS.moreActionsButton });
+    const visible = moreButtons.filter({ visible: true });
+    const count = await visible.count().catch(() => 0);
+    for (let i = 0; i < count; i += 1) {
+      await visible.nth(i).click({ timeout: 5_000 }).catch(() => undefined);
+      const menus = (scoped ? topCard : page).locator(SELECTORS.dropdownMenu).filter({ visible: true });
+      const menuCount = await menus.count().catch(() => 0);
+      for (let m = menuCount - 1; m >= 0; m -= 1) {
+        const item = menus.nth(m)
+          .locator(SELECTORS.dropdownItem)
+          .filter({ hasText: SELECTORS.connectMenuItem })
+          .filter({ visible: true })
+          .first();
+        if ((await item.count().catch(() => 0)) === 0) continue;
+        await item.click({ timeout: 5_000 }).catch(() => undefined);
+        if (await this.invitationDialogIsOpen()) return true;
+      }
+      // A menu that held no Connect item must not block the next More trigger.
+      await page.keyboard.press('Escape').catch(() => undefined);
+    }
+    return false;
   }
 
   async sendInvite(slug: string, note?: string): Promise<InviteOutcome> {
