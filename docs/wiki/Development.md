@@ -22,11 +22,11 @@
 
 - **Receiving updates:** users get a new plugin version only when `version` in `.claude-plugin/plugin.json` is bumped (keep `package.json` at the same version; a test checks they match). After updating, rebuild and reinstall the service (see [The background service](Background-Service#the-background-service)).
 - **Upstream skills:** the skills in `skills/` are copies of the Proficiently skills and the humanizer skill, with the upstream commits recorded in `skills/UPSTREAM.json`. `npm run vendor:upstream -- --update` never overwrites; it writes an `upstream-<name>.patch` for you to apply with `git apply --3way`. The vendored files carry local edits (listed in [docs/vendored-skills-local-edits.md](https://github.com/misaid/linkedin-mcp/blob/main/docs/vendored-skills-local-edits.md)); an upstream patch will conflict with those, so resolve it by hand and keep the local behavior.
-- **Tests:** `npm test` (unit and fixture tests, no network), `npm run typecheck`, and the [manual smoke checklist](https://github.com/misaid/linkedin-mcp/blob/main/docs/jobhunt-smoke-checklist.md) for what automated tests cannot cover. The tests in `tests/plugin/gates.test.ts` run the built CLI in `dist/`, so rebuild (`npm run build`) after editing src/ before running the plugin tests; otherwise they run stale code and can fail or pass for the wrong reason.
+- **Tests:** `npm test` (unit and fixture tests, no network), `npm run typecheck`. The tests in `tests/plugin/gates.test.ts` run the built CLI in `dist/`, so rebuild (`npm run build`) after editing src/ before running the plugin tests; otherwise they run stale code and can fail or pass for the wrong reason.
 
 ## Manual end-to-end check
 
-For the jobhunt install itself (marketplace, service, humanizer, queue) use the [smoke checklist](https://github.com/misaid/linkedin-mcp/blob/main/docs/jobhunt-smoke-checklist.md). This is the older outreach-only check. Run once with a real account, in order; stop at the first failure. Stop the service first (`jobhunt service stop`) because steps 1 and 2 need the browser profile.
+This is an outreach-only check. Run it once with a real account, in order; stop at the first failure. Stop the service first (`jobhunt service stop`) because steps 1 and 2 need the browser profile.
 
 1. `jobhunt login` (or `npm run login`) — complete sign-in; the command prints "Session stored."
 2. `npm run mcp` in one terminal; it must not crash before the client connects.
