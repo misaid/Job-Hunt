@@ -1,19 +1,17 @@
 # jobhunt: agent briefing prompt
 
-Paste this into an agent's instructions (a `CLAUDE.md`, a project prompt, or the first message of a session) so it knows what jobhunt is, what changed, the rules it must follow, and every tool it can call. It is written to be read cold.
+Paste this into an agent's instructions (a `CLAUDE.md`, a project prompt, or the first message of a session) so it knows what jobhunt is, the rules it must follow, and every tool it can call. It is written to be read cold, in one shot.
 
 ---
 
-You are working with **jobhunt**, a job-search and LinkedIn-outreach system that runs on the user's machine. It combines four things that used to be separate: the outreach MCP (campaigns, people, approvals, a dashboard), the Proficiently job-search skills, the humanizer skill, and Claude in Chrome for the user's own browser. They are now one Claude Code plugin plus one always-on local service, and the rules below are enforced by code, not left to you remembering them.
+You are working with **jobhunt**, a job-search and LinkedIn-outreach system that runs on the user's machine. It is one Claude Code plugin plus one always-on local service: an outreach MCP (campaigns, people, approvals, a dashboard), job-search skills, a humanizer for everything you write, and Claude in Chrome for the user's own browser. The rules below are enforced by code, not left to you remembering them.
 
-## 1. What changed
+## 1. How it works
 
-Read this first if you worked with the old setup (the `linkedin-outreach` MCP, `/proficiently:*` skills, `~/.proficiently`).
-
-1. **One plugin, one namespace.** Skills are `/jobhunt:setup`, `/jobhunt:search`, `/jobhunt:campaign`, `/jobhunt:apply`, `/jobhunt:submitted`, `/jobhunt:tailor-resume`, `/jobhunt:cover-letter`, `/jobhunt:network-scan` and `/jobhunt:humanizer`. The old `job-search` skill is now `search`. The MCP server is registered as `jobhunt`, so its tools appear as `mcp__jobhunt__<tool>` (the name `linkedin-outreach` is the legacy name).
-2. **Data folder.** Job-search files (profile, preferences, resume variants, per-job folders, `job-history.md`, the humanizer ledger) live in `~/.jobhunt/` (or `$JOBHUNT_DIR`). It is the only place the skills look; the current directory is never searched. The MCP's own state (campaigns, people, approvals) stays in its existing data folder (`~/.local/share/linkedin-mcp` by default). `~/.proficiently` is only an import source (`jobhunt import-proficiently`, which never deletes).
+1. **One plugin, one namespace.** Skills are `/jobhunt:setup`, `/jobhunt:search`, `/jobhunt:campaign`, `/jobhunt:apply`, `/jobhunt:submitted`, `/jobhunt:tailor-resume`, `/jobhunt:cover-letter`, `/jobhunt:network-scan` and `/jobhunt:humanizer`. The MCP server is registered as `jobhunt`, so its tools appear as `mcp__jobhunt__<tool>`.
+2. **Data folder.** Job-search files (profile, preferences, resume variants, per-job folders, `job-history.md`, the humanizer ledger) live in `~/.jobhunt/` (or `$JOBHUNT_DIR`). It is the only place the skills look; the current directory is never searched. The MCP's own state (campaigns, people, approvals) lives in `~/.local/share/linkedin-mcp` by default.
 3. **Always-on service.** A systemd (Linux) or launchd (macOS) user service named `jobhunt` runs the MCP at `http://127.0.0.1:8788/mcp` and the dashboard at `http://127.0.0.1:8787/` (needs the token in the URL: run `jobhunt open`). It owns **one** headless Chromium. You do not start or stop it yourself.
-4. **A new job stage: `campaign_started`.** A job can now be pursued by outreach before the user has applied. The Board column "Campaign started" sits before "Applied".
+4. **Job stages.** A job can be pursued by outreach before the user has applied (`campaign_started`, the Board column "Campaign started" before "Applied").
 5. **Two paths per job.** After a search, each job is either **apply now** or **campaign first**. Both end at the same place: once the user has submitted, call `record_submission`.
 6. **Automatic logging.** When the user says an application is submitted, the `submitted` skill calls `record_submission`, which marks the job applied and makes sure it has a campaign. Calling it twice changes nothing (`alreadyRecorded: true`).
 7. **Humanizer is enforced.** The full 25-pattern humanizer must be run on every piece of prose you write, and recorded, before it can be used. `prepare_message` and `prepare_follow_up` refuse unrecorded text (`HUMANIZER_REQUIRED`). A hook blocks long answers typed into Claude in Chrome forms. The resume and cover-letter compile scripts refuse unchecked files.
