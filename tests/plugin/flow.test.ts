@@ -1,3 +1,4 @@
+import { readAllDocs } from './doc-text.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -454,7 +455,7 @@ describe('login recovery path', () => {
 describe('own tabs only: no mode works in an existing tab', () => {
   const walk = (dir: string): string[] =>
     fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(dir, e.name)) : [path.join(dir, e.name)]));
-  const files = walk(path.join(root, 'skills')).filter((f) => f.endsWith('.md') && !f.includes('jobsearch-telegram'));
+  const files = walk(path.join(root, 'skills')).filter((f) => f.endsWith('.md'));
 
   it('apply has no "current" mode and no active-tab wording anywhere under skills/', () => {
     expect(skill('apply')).not.toMatch(/apply current|"current"|argument-hint:.*current/);
@@ -515,9 +516,9 @@ describe('locations and queued drafts', () => {
     expect(text).toMatch(/later pass can send the rest/);
   });
 
-  it('README lists Campaign before Apply', () => {
-    const readme = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
-    const flow = readme.slice(readme.indexOf('## The jobhunt flow'));
+  it('the flow docs list Campaign before Apply', () => {
+    const readme = readAllDocs();
+    const flow = readme.slice(readme.indexOf('# The jobhunt flow'));
     expect(flow.indexOf('**Campaign**')).toBeGreaterThan(-1);
     expect(flow.indexOf('**Campaign**')).toBeLessThan(flow.indexOf('**Apply**'));
   });
@@ -554,14 +555,6 @@ describe('nothing under skills/ tells the agent to click Submit', () => {
         expect(sentence, `${path.relative(root, f)}: "${sentence}"`).toMatch(/^never\b/i);
       }
     }
-  });
-
-  it('the telegram skill fills to the review page, hands submission to the user and logs through /jobhunt:submitted', () => {
-    const text = skill('jobsearch-telegram');
-    expect(text).toMatch(/review page/);
-    expect(text).toContain('/jobhunt:submitted');
-    expect(text).not.toMatch(/submit-approval/);
-    expect(text).toMatch(/never tick a privacy, consent or acknowledgement box/i);
   });
 });
 

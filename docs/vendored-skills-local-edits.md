@@ -23,7 +23,6 @@ below and resolve them by hand, keeping the local behavior.
 | `apply/SKILL.md`, `apply/scripts/fill-page.md` | Fixed rules block (never click Submit, never tick privacy or consent boxes, parallel applications, blocked jobs parked, own tabs only, humanize once). Removed the `current` mode (the user's open tab) and the post-submit logging steps. | The owner's rules; logging moved to the `submitted` skill. |
 | `tailor-resume/SKILL.md`, `cover-letter/SKILL.md` | LaTeX variants and base letter, humanizer gate before compile, `compile-latex.sh` scripts (new files), fills-only registration. | Resumes and letters are LaTeX; enforcement of the humanizer step. |
 | `setup/SKILL.md` | First-run build, bootstrap, login, service install, register, import offer, humanizer sources. | One-command setup. |
-| `jobsearch-telegram/SKILL.md` | After approval the agent fills to the review page and stops; the user submits. | Never click Submit. |
 
 ## Added (not from upstream)
 
