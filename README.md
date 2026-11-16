@@ -1,27 +1,30 @@
 # jobhunt
 
-**Run your whole job search from Claude Code, on your own machine.** Ask for jobs in plain words ("search for backend developer jobs in Edmonton and Calgary"). jobhunt searches several sources, scores each job against your profile, tailors your resume and cover letter, fills the application up to the review page, and runs LinkedIn outreach (connection requests, messages, follow-ups). **Nothing is submitted or sent without your approval.** A dashboard (J\*b Hunt) shows your board, outreach queue and stats.
+**An AI job-search assistant for Claude Code that runs on your own machine.**
+
+Describe the roles you want in plain language. jobhunt searches several job sources, scores each posting against your profile, tailors your resume and cover letter, fills in the application up to the review page, and handles LinkedIn outreach. You approve every message and press Submit yourself.
+
+## What it does
+
+- **Finds jobs** across LinkedIn, Indeed and hiring.cafe, then ranks them by how well they fit you.
+- **Tailors your documents**: a resume and cover letter written for each posting, checked by a humanizer pass so they read like you.
+- **Fills applications** (Greenhouse, Lever, Workday) in your own Chrome, stopping at the review page.
+- **Runs outreach**: finds people at the company, sends connection requests, drafts messages and follow-ups.
+- **Tracks everything** on a local dashboard: your board, replies waiting for you, campaigns and stats.
+- **Stays local**: your data lives on your machine, and nothing is sent without your approval.
+
+## Example prompts
+
+| You say | What happens |
+|---|---|
+| "Find backend engineer jobs in Berlin and remote" | Searches every source, scores and ranks the results |
+| "Start a campaign for the data analyst role at Acme" | Finds people at Acme and sends connection requests with no note |
+| "Tailor my resume for this posting: <link>" | Edits the closest resume variant for that job |
+| "Apply to the top three" | Fills each form up to the review page and hands it back to you |
+| "I submitted the Acme application" | Records it as applied and continues outreach |
+| "Draft a follow-up for Sam" | Writes a draft and waits for your approval before anything is sent |
 
 > **Heads up:** automating LinkedIn is against LinkedIn's User Agreement. jobhunt keeps volume low (10 connection requests a day, 40 a week) and a human approves every message, which reduces but does not remove the risk of account restriction. Use an account you are willing to risk. It is not affiliated with LinkedIn, Indeed or any job board.
-
-## Documentation
-
-The full documentation is in the [wiki](https://github.com/misaid/linkedin-mcp/wiki).
-
-| Topic | Page |
-|---|---|
-| Install, requirements, where your data lives | [Getting started](https://github.com/misaid/linkedin-mcp/wiki/Getting-Started) |
-| Search, campaign, apply, submitted | [The jobhunt flow](https://github.com/misaid/linkedin-mcp/wiki/The-Jobhunt-Flow) |
-| Using the dashboard | [Dashboard](https://github.com/misaid/linkedin-mcp/wiki/Dashboard) |
-| The always-on service, environment variables, the one browser | [Background service](https://github.com/misaid/linkedin-mcp/wiki/Background-Service) |
-| MCP tools, session examples, error codes | [Outreach tools](https://github.com/misaid/linkedin-mcp/wiki/Outreach-Tools) |
-| Message variants and the humanizer | [Humanizer and variants](https://github.com/misaid/linkedin-mcp/wiki/Humanizer-and-Variants) |
-| Other devices and other AI clients (Tailscale) | [Remote access](https://github.com/misaid/linkedin-mcp/wiki/Remote-Access) |
-| Safety rules and caps | [Safety model](https://github.com/misaid/linkedin-mcp/wiki/Safety-Model) |
-| Something is wrong | [Troubleshooting](https://github.com/misaid/linkedin-mcp/wiki/Troubleshooting) |
-| Tests, maintainers, upstream skills | [Development](https://github.com/misaid/linkedin-mcp/wiki/Development) |
-
-In the repository: [smoke checklist](docs/jobhunt-smoke-checklist.md), [agent briefing prompt](docs/jobhunt-agent-prompt.md), [connect guides](docs/connect), [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md) and the [brand kit](https://github.com/misaid/linkedin-mcp/wiki/Brand).
 
 ## Try the dashboard in two minutes (no LinkedIn needed)
 
@@ -64,7 +67,7 @@ You need Node 22.13 or newer (22.22.2 or newer to run the tests) and [Claude Cod
    It builds the plugin, creates your jobhunt data folder (`~/.jobhunt`), asks for your resume variants, preferences and work history, signs you in to LinkedIn (a browser window opens once), installs the background service, connects Claude Code to it and prints your dashboard address.
 
 3. Check it worked: `node "${CLAUDE_PLUGIN_ROOT}/dist/cli-main.js" doctor` (or `jobhunt doctor` if the command is on your PATH) should report no errors, and the dashboard address from setup should open. If not, see [Troubleshooting](https://github.com/misaid/linkedin-mcp/wiki/Troubleshooting).
-4. Say **"search for IT support jobs in Calgary"**.
+4. Ask for something: **"find product manager jobs in Austin and remote"**.
 
 Setup is safe to run again: it checks what exists and does only what is missing. To verify an install end to end use the [smoke checklist](docs/jobhunt-smoke-checklist.md). To brief another agent on jobhunt and its tools, give it the [agent briefing prompt](docs/jobhunt-agent-prompt.md).
 
@@ -79,6 +82,25 @@ Setup is safe to run again: it checks what exists and does only what is missing.
 - A LinkedIn account you are willing to use for this. Automation is against LinkedIn's User Agreement; low volume and human approval reduce, but do not remove, the risk of restriction.
 
 Missing optional pieces never stop setup. `/jobhunt:setup` reports each one with how to fix it.
+
+## Documentation
+
+The full documentation is in the [wiki](https://github.com/misaid/linkedin-mcp/wiki).
+
+| Topic | Page |
+|---|---|
+| Install, requirements, where your data lives | [Getting started](https://github.com/misaid/linkedin-mcp/wiki/Getting-Started) |
+| Search, campaign, apply, submitted | [The jobhunt flow](https://github.com/misaid/linkedin-mcp/wiki/The-Jobhunt-Flow) |
+| Using the dashboard | [Dashboard](https://github.com/misaid/linkedin-mcp/wiki/Dashboard) |
+| The always-on service, environment variables, the one browser | [Background service](https://github.com/misaid/linkedin-mcp/wiki/Background-Service) |
+| MCP tools, session examples, error codes | [Outreach tools](https://github.com/misaid/linkedin-mcp/wiki/Outreach-Tools) |
+| Message variants and the humanizer | [Humanizer and variants](https://github.com/misaid/linkedin-mcp/wiki/Humanizer-and-Variants) |
+| Other devices and other AI clients (Tailscale) | [Remote access](https://github.com/misaid/linkedin-mcp/wiki/Remote-Access) |
+| Safety rules and caps | [Safety model](https://github.com/misaid/linkedin-mcp/wiki/Safety-Model) |
+| Something is wrong | [Troubleshooting](https://github.com/misaid/linkedin-mcp/wiki/Troubleshooting) |
+| Tests, maintainers, upstream skills | [Development](https://github.com/misaid/linkedin-mcp/wiki/Development) |
+
+In the repository: [smoke checklist](docs/jobhunt-smoke-checklist.md), [agent briefing prompt](docs/jobhunt-agent-prompt.md), [connect guides](docs/connect), [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md) and the [brand kit](https://github.com/misaid/linkedin-mcp/wiki/Brand).
 
 ## Credits
 

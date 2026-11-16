@@ -1,6 +1,8 @@
 # jobhunt
 
-**Run your whole job search from Claude Code, on your own machine.** Ask for jobs in plain words ("search for backend developer jobs in Edmonton and Calgary"). jobhunt searches several sources, scores each job against your profile, tailors your resume and cover letter, fills the application up to the review page, and runs LinkedIn outreach (connection requests, messages, follow-ups). **Nothing is submitted or sent without your approval.** A dashboard (J\*b Hunt) shows your board, outreach queue and stats.
+**An AI job-search assistant for Claude Code that runs on your own machine.**
+
+Describe the roles you want in plain language. jobhunt searches several job sources, scores each posting against your profile, tailors your resume and cover letter, fills in the application up to the review page, and handles LinkedIn outreach. You approve every message and press Submit yourself. A dashboard (J\*b Hunt) shows your board, outreach queue and stats.
 
 > **Heads up:** automating LinkedIn is against LinkedIn's User Agreement. jobhunt keeps volume low (10 connection requests a day, 40 a week) and a human approves every message, which reduces but does not remove the risk of account restriction. Use an account you are willing to risk. It is not affiliated with LinkedIn, Indeed or any job board.
 

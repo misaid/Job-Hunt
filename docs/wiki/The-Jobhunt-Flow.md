@@ -1,6 +1,6 @@
 # The jobhunt flow
 
-Say it in plain words: "search for backend developer jobs in Edmonton and Calgary". The first time, `/jobhunt:setup` runs inline. Then:
+Say it in plain words: "find backend engineer jobs in Berlin and remote". The first time, `/jobhunt:setup` runs inline. Then:
 
 1. **Search.** One request can name several titles and locations. Available sources run (the Indeed connector, the Indeed "Jobs for you" feed and hiring.cafe through Claude in Chrome, LinkedIn through the service) and every skipped source is listed with its reason. Each job is saved, fit-scored with `score_job_fit` and ranked, with its source and score on every row.
 2. **Pick per job:** apply now, campaign first (look for a referral before applying), or skip.

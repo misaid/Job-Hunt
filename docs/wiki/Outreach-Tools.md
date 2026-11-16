@@ -80,7 +80,7 @@ anything; retry without a note if you still want to connect.
 postings that are fully remote — hybrid and on-site are both welcome. The place
 is looked up with LinkedIn's own location lookup and the one actually searched is
 returned as `searchedLocation` (an unknown place is an error, not a silent search
-of some other city; "Calgary, AB" works, "Springfield, IL" is never matched to a
+of some other city; "Austin, TX" works, "Springfield, IL" is never matched to a
 different state). Results come
 back ordered by how recently they were posted, and each one is stored so you can
 track it with `set_job_status` later. Searching is read-only: it never applies to
