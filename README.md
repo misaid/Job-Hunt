@@ -69,7 +69,7 @@ You need Node 22.13 or newer (22.22.2 or newer to run the tests) and [Claude Cod
 3. Check it worked: `node "${CLAUDE_PLUGIN_ROOT}/dist/cli-main.js" doctor` (or `jobhunt doctor` if the command is on your PATH) should report no errors, and the dashboard address from setup should open. If not, see [Troubleshooting](https://github.com/misaid/linkedin-mcp/wiki/Troubleshooting).
 4. Ask for something: **"find product manager jobs in Austin and remote"**.
 
-Setup is safe to run again: it checks what exists and does only what is missing. To verify an install end to end use the [smoke checklist](docs/jobhunt-smoke-checklist.md). To brief another agent on jobhunt and its tools, give it the [agent briefing prompt](docs/jobhunt-agent-prompt.md).
+Setup is safe to run again: it checks what exists and does only what is missing. To brief another agent on jobhunt and its tools, give it the [agent briefing prompt](docs/jobhunt-agent-prompt.md).
 
 ## Requirements
 
@@ -100,7 +100,7 @@ The full documentation is in the [wiki](https://github.com/misaid/linkedin-mcp/w
 | Something is wrong | [Troubleshooting](https://github.com/misaid/linkedin-mcp/wiki/Troubleshooting) |
 | Tests, maintainers, upstream skills | [Development](https://github.com/misaid/linkedin-mcp/wiki/Development) |
 
-In the repository: [smoke checklist](docs/jobhunt-smoke-checklist.md), [agent briefing prompt](docs/jobhunt-agent-prompt.md), [connect guides](docs/connect), [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md) and the [brand kit](https://github.com/misaid/linkedin-mcp/wiki/Brand).
+In the repository: [agent briefing prompt](docs/jobhunt-agent-prompt.md), [connect guides](docs/connect), [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md) and the [brand kit](https://github.com/misaid/linkedin-mcp/wiki/Brand).
 
 ## Credits
 

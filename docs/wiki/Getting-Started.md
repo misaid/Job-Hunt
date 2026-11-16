@@ -36,7 +36,7 @@ You need Node 22.13 or newer (22.22.2 or newer to run the tests) and [Claude Cod
 3. Check it worked: `node "${CLAUDE_PLUGIN_ROOT}/dist/cli-main.js" doctor` (or `jobhunt doctor` if the command is on your PATH) should report no errors, and the dashboard address from setup should open. If not, see [Troubleshooting](Troubleshooting#troubleshooting).
 4. Say **"find product manager jobs in Austin and remote"**.
 
-Setup is safe to run again: it checks what exists and does only what is missing. To verify an install end to end use the [smoke checklist](https://github.com/misaid/linkedin-mcp/blob/main/docs/jobhunt-smoke-checklist.md). To brief another agent on jobhunt and its tools, give it the [agent briefing prompt](https://github.com/misaid/linkedin-mcp/blob/main/docs/jobhunt-agent-prompt.md).
+Setup is safe to run again: it checks what exists and does only what is missing. To brief another agent on jobhunt and its tools, give it the [agent briefing prompt](https://github.com/misaid/linkedin-mcp/blob/main/docs/jobhunt-agent-prompt.md).
 
 ## Requirements
 

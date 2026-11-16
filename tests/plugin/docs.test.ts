@@ -10,8 +10,7 @@ const read = (rel: string): string => fs.readFileSync(path.join(root, rel), 'utf
 
 const README = 'README.md';
 const CLAUDE_DOC = 'docs/connect/claude.md';
-const CHECKLIST = 'docs/jobhunt-smoke-checklist.md';
-const DOCS = [README, CLAUDE_DOC, CHECKLIST];
+const DOCS = [README, CLAUDE_DOC];
 
 function headings(text: string): string[] {
   const out: string[] = [];
@@ -191,43 +190,6 @@ describe('connect docs', () => {
     expect(doc).toContain('****');
     expect(doc).toContain('clients.json');
     expect(doc).toContain('tailscale');
-  });
-});
-
-describe('smoke checklist', () => {
-  const file = path.join(root, CHECKLIST);
-
-  it('exists with checkbox items that each have steps and an expected result', () => {
-    expect(fs.existsSync(file)).toBe(true);
-    const text = read(CHECKLIST);
-    const items = text.match(/^- \[ \] \*\*/gm) ?? [];
-    expect(items.length).toBeGreaterThanOrEqual(18);
-    expect(text.match(/^\s+Steps:/gm)?.length).toBe(items.length);
-    expect(text.match(/^\s+Expected:/gm)?.length).toBe(items.length);
-  });
-
-  it.each([
-    ['marketplace install', /marketplace add misaid\/linkedin-mcp/],
-    ['search for jobs', /search for IT support jobs/],
-    ['apply-now and campaign-first', /apply now[\s\S]*campaign first/i],
-    ['Board column', /\*\*Campaign started\*\*/],
-    ['submitted twice', /submitted" twice/i],
-    ['reboot', /reboot the machine/],
-    ['kill the service', /kill -9/],
-    ['two sessions at once', /Two sessions ask for LinkedIn at once/],
-    ['queue visible', /browserQueue/],
-    ['prepare_message refused', /HUMANIZER_REQUIRED/],
-    ['form hook 25 words', /25-word/],
-    ['compile refused', /refusing to compile/],
-    ['jobhunt open exits promptly', /`jobhunt open` exits promptly/],
-    ['status after simulated update', /path matches: no/],
-    ['login stop/start', /jobhunt service stop[\s\S]*jobhunt login[\s\S]*jobhunt service start/],
-    ['systemd-analyze', /systemd-analyze --user verify/],
-    ['plutil', /plutil -lint/],
-    ['form_input argument names', /mcp__claude-in-chrome__form_input/],
-    ['headless Linux', /Headless Linux/],
-  ])('covers %s', (_name, pattern) => {
-    expect(read(CHECKLIST)).toMatch(pattern);
   });
 });
 
