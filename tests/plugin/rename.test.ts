@@ -1,3 +1,4 @@
+import { readAllDocs } from './doc-text.js';
 import { describe, expect, it } from 'vitest';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
@@ -130,7 +131,7 @@ describe('skills path references', () => {
 
 describe('credits', () => {
   it('README has a Credits section naming both upstream projects', () => {
-    const readme = readFileSync(path.join(root, 'README.md'), 'utf8');
+    const readme = readAllDocs();
     const m = /^## Credits\n([\s\S]*?)(?=^## |(?![\s\S]))/m.exec(readme);
     expect(m).not.toBeNull();
     const section = m![1]!;

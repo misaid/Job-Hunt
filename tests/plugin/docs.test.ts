@@ -3,6 +3,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { commands } from '../../src/cli/main.js';
 import { SERVICE_ENV_ALLOWLIST } from '../../src/cli/service.js';
+import { readAllDocs } from './doc-text.js';
 
 const root = path.resolve(__dirname, '../..');
 const read = (rel: string): string => fs.readFileSync(path.join(root, rel), 'utf8');
@@ -37,8 +38,9 @@ function codeText(text: string): string[] {
   return out;
 }
 
-describe('README structure', () => {
-  const readme = read(README);
+describe('README and wiki structure', () => {
+  // The README is a short overview; the detail lives in docs/wiki, so these checks read both.
+  const readme = readAllDocs();
   const titles = headings(readme);
   const has = (title: string): boolean => titles.some((t) => t.toLowerCase() === title.toLowerCase());
 
@@ -69,7 +71,7 @@ describe('README structure', () => {
   });
 
   it('is named jobhunt, not linkedin-mcp', () => {
-    expect(readme.split('\n')[0]).toBe('# jobhunt');
+    expect(read(README).split('\n')[0]).toBe('# jobhunt');
     expect(readme).not.toMatch(/^# LinkedIn Outreach MCP/m);
   });
 
@@ -243,14 +245,14 @@ describe('commands named in the docs', () => {
 
   it('actually finds subcommands (guards the extraction)', () => {
     const found = new Set<string>();
-    for (const chunk of codeText(read(README))) {
+    for (const chunk of codeText(readAllDocs())) {
       for (const m of chunk.matchAll(/(?:^|[\s$(])jobhunt\s+([a-z][a-z-]*)(?![\w:/.@-])/g)) found.add(m[1]!);
     }
     for (const c of ['service', 'open', 'doctor', 'login', 'register', 'bootstrap', 'humanize', 'import-proficiently']) expect(found.has(c), c).toBe(true);
   });
 
-  it('every registered command is documented in the README', () => {
-    const readme = read(README);
+  it('every registered command is documented in the README or wiki', () => {
+    const readme = readAllDocs();
     for (const name of Object.keys(commands)) expect(readme, `jobhunt ${name}`).toContain(`jobhunt ${name}`);
   });
 

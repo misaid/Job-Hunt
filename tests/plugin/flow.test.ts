@@ -1,3 +1,4 @@
+import { readAllDocs } from './doc-text.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -515,9 +516,9 @@ describe('locations and queued drafts', () => {
     expect(text).toMatch(/later pass can send the rest/);
   });
 
-  it('README lists Campaign before Apply', () => {
-    const readme = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
-    const flow = readme.slice(readme.indexOf('## The jobhunt flow'));
+  it('the flow docs list Campaign before Apply', () => {
+    const readme = readAllDocs();
+    const flow = readme.slice(readme.indexOf('# The jobhunt flow'));
     expect(flow.indexOf('**Campaign**')).toBeGreaterThan(-1);
     expect(flow.indexOf('**Campaign**')).toBeLessThan(flow.indexOf('**Apply**'));
   });
