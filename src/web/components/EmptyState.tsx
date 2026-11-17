@@ -19,7 +19,7 @@ export function EmptyState({ icon, title, description, className }: EmptyStatePr
   return (
     <div
       className={cn(
-        'empty-state flex flex-col items-center gap-2.5 rounded-2xl bg-surface px-6 py-16 text-center',
+        'empty-state enter-settle flex flex-col items-center gap-2.5 rounded-2xl bg-surface px-6 py-16 text-center',
         className
       )}
     >

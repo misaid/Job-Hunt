@@ -1,6 +1,8 @@
 import { Fragment, useRef, useState } from 'react';
 import { motion } from 'motion/react';
+import { X } from 'lucide-react';
 import { fitTone, stageLabel, stageTimeline } from '@/lib/board';
+import { Button } from '@/components/ui/button';
 import { useModalFocus } from '@/lib/modal-focus';
 import type { JobDetailPayload } from '../../shared/api-contract';
 
@@ -62,13 +64,13 @@ export default function JobPanel({ detail, onClose, onOpenCampaign, onOpenOutrea
         role="dialog"
         aria-modal="true"
         aria-label={job.title}
-        className="fixed inset-y-0 right-0 z-50 w-full max-w-md overflow-y-auto bg-surface p-5 shadow-2xl"
+        className="fixed inset-y-0 right-0 z-50 w-full max-w-md overflow-y-auto overscroll-contain bg-surface p-5 shadow-2xl"
         initial={{ x: 60, opacity: 0 }}
         animate={{ x: 0, opacity: 1 }}
         exit={{ x: 60, opacity: 0 }}
         transition={{ type: 'spring', stiffness: 380, damping: 36 }}
       >
-        <button type="button" aria-label="Close" className="absolute right-4 top-4 h-8 w-8 rounded-full text-xl text-ink-muted hover:bg-surface-2" onClick={onClose}>×</button>
+        <button type="button" aria-label="Close" className="absolute right-4 top-4 inline-flex h-8 w-8 items-center justify-center rounded-full text-ink-muted hover:bg-surface-2" onClick={onClose}><X className="h-4 w-4" aria-hidden="true" /></button>
         <h2 className="pr-10 text-xl font-extrabold text-ink">{job.title}</h2>
         <small className="text-ink-muted">{job.company}</small>
         <div className="mt-2.5 flex flex-wrap gap-1.5">
@@ -173,10 +175,10 @@ export default function JobPanel({ detail, onClose, onOpenCampaign, onOpenOutrea
         )}
 
         <div className="mt-6 flex gap-2">
-          {cleared ? null : <button type="button" className="rounded-xl bg-violet px-3.5 py-2 text-sm font-bold text-on-violet" onClick={() => onOpenOutreach(job.id)}>Open in Outreach</button>}
+          {cleared ? null : <Button type="button" variant="cta" className="px-3.5" onClick={() => onOpenOutreach(job.id)}>Open in Outreach</Button>}
           {cleared
-            ? <button type="button" className="rounded-xl bg-surface-2 px-3.5 py-2 text-sm font-bold text-ink" onClick={() => onRestore(job.id)}>Restore</button>
-            : <button type="button" className="rounded-xl bg-surface-2 px-3.5 py-2 text-sm font-bold text-ink" onClick={() => onClear(job.id)}>Archive job</button>}
+            ? <Button type="button" variant="soft" className="px-3.5" onClick={() => onRestore(job.id)}>Restore</Button>
+            : <Button type="button" variant="soft" className="px-3.5" onClick={() => onClear(job.id)}>Archive job</Button>}
         </div>
       </motion.aside>
     </Fragment>

@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import ReviewDialog from '@/components/ReviewDialog';
-import { FOCUSABLE_SELECTOR, tabTarget } from '@/lib/modal-focus';
+import { FOCUSABLE_SELECTOR, lockBodyScroll, tabTarget } from '@/lib/modal-focus';
 import type { ReviewResult } from '../../src/shared/api-contract';
 
 const review: ReviewResult = {
@@ -77,6 +77,42 @@ describe('ReviewDialog as a modal', () => {
     view.unmount();
     expect(document.activeElement).toBe(opener);
     opener.remove();
+  });
+});
+
+describe('modal scroll lock', () => {
+  it('holds the page still while the dialog is open and hands back what it found', () => {
+    document.body.style.overflow = 'clip';
+    const { view } = setup();
+    expect(document.body.style.overflow).toBe('hidden');
+    view.unmount();
+    expect(document.body.style.overflow).toBe('clip');
+    document.body.style.overflow = '';
+  });
+
+  it('stays locked until the last of several stacked modals closes, in any order', () => {
+    const first = lockBodyScroll();
+    const second = lockBodyScroll();
+    expect(document.body.style.overflow).toBe('hidden');
+    first();
+    expect(document.body.style.overflow).toBe('hidden');
+    first(); // releasing twice counts once
+    expect(document.body.style.overflow).toBe('hidden');
+    second();
+    expect(document.body.style.overflow).toBe('');
+  });
+
+  it('leaves focus alone on close when the owner has already moved it somewhere on purpose', () => {
+    const opener = document.createElement('button');
+    const elsewhere = document.createElement('button');
+    document.body.append(opener, elsewhere);
+    opener.focus();
+    const { view } = setup();
+    elsewhere.focus();
+    view.unmount();
+    expect(document.activeElement).toBe(elsewhere);
+    opener.remove();
+    elsewhere.remove();
   });
 });
 

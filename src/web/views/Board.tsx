@@ -33,6 +33,10 @@ export default function Board({ payload, onOpenJob, onNudge, now }: BoardProps) 
     toastId.current += 1;
     setToast({ id: toastId.current, text, ...(undo === undefined ? {} : { undo }) });
   }, []);
+  const sayError = useCallback((err: unknown): void => {
+    toastId.current += 1;
+    setToast({ id: toastId.current, text: err instanceof Error ? err.message : String(err), kind: 'error' });
+  }, []);
   const dismiss = useCallback(() => setToast(null), []);
   const jobsRef = useRef(jobs);
   jobsRef.current = jobs;
@@ -72,9 +76,9 @@ export default function Board({ payload, onOpenJob, onNudge, now }: BoardProps) 
       onDone(before.title);
     } catch (err) {
       if (call.isLatest()) setJobs((current) => current.map((job) => (job.id === id ? before : job)));
-      say(err instanceof Error ? err.message : String(err));
+      sayError(err);
     }
-  }, [say, tracker]);
+  }, [say, sayError, tracker]);
 
   const restore = useCallback(async (id: string): Promise<void> => {
     const before = jobsRef.current.find((job) => job.id === id);
@@ -110,10 +114,10 @@ export default function Board({ payload, onOpenJob, onNudge, now }: BoardProps) 
       say(`${created.title} added to Applied`);
       return true;
     } catch (err) {
-      say(err instanceof Error ? err.message : String(err));
+      sayError(err);
       return false;
     }
-  }, [say]);
+  }, [say, sayError]);
 
   const nudge = (job: JobPayload): void => {
     if (onNudge === undefined || onNudge(job)) return;
@@ -185,7 +189,7 @@ function Columns({ jobs, onOpenJob, onClear, onAdvance, onDrop, onRestore, onRej
                 className={`min-h-40 rounded-2xl p-2.5 ${over === stage.id ? 'bg-violet-soft' : 'bg-surface-2'}`}
               >
                 <h3 tabIndex={-1} data-stage-heading={stage.id} className="mb-2 flex items-center gap-2 px-1 text-base font-extrabold text-ink outline-none focus-visible:ring-2 focus-visible:ring-violet-ink">{stage.name}<span className="rounded-full bg-surface px-2 text-xs font-bold text-ink-muted">{column.length}</span></h3>
-                <AnimatePresence mode="popLayout">
+                <AnimatePresence mode="popLayout" initial={false}>
                   {column.map((job) => (
                     <JobCard key={job.id} job={job} onOpenJob={onOpenJob} onClear={onClear} onAdvance={onAdvance} onDrop={onDrop} onHover={setOver} onReject={onReject} {...(onNudge === undefined ? {} : { onNudge })} {...(now === undefined ? {} : { now })} />
                   ))}
@@ -286,7 +290,7 @@ export function JobsList({ jobs, onOpenJob, onStage, initialFilter = 'all' }: { 
           onChange={(event) => setQuery(event.target.value)}
           className="min-w-52 rounded-xl bg-surface px-3 py-1.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-violet-ink"
         />
-        <Segmented<ListFilter> label="Stage filter" value={filter} onChange={setFilter} options={[['all', 'Open'], ['campaign_started', 'Campaign started'], ['applied', 'Applied'], ['phone_screen', 'Phone'], ['onsite', 'Onsite'], ['offer', 'Offer'], ['skipped', 'Archived'], ['rejected', 'Rejected']]} />
+        <Segmented<ListFilter> label="Stage filter" scroll value={filter} onChange={setFilter} options={[['all', 'Open'], ['campaign_started', 'Campaign started'], ['applied', 'Applied'], ['phone_screen', 'Phone'], ['onsite', 'Onsite'], ['offer', 'Offer'], ['skipped', 'Archived'], ['rejected', 'Rejected']]} />
         <span className="flex-1" />
         <Segmented<ListSort> label="Sort" value={sort} onChange={setSort} options={[['time', 'Newest'], ['alpha', 'A–Z'], ['fit', 'Fit']]} />
       </div>

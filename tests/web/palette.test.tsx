@@ -8,6 +8,9 @@ const jobs = [{ id: 'j1', title: 'Backend Developer', company: 'Acme', location:
 const people = [{ id: 'p1', name: 'Priya Raman', headline: 'Engineering Manager', company: 'Acme', campaignCompany: null }];
 
 beforeEach(() => {
+  // cmdk measures its list; jsdom has neither of these.
+  vi.stubGlobal('ResizeObserver', class { observe(): void {} unobserve(): void {} disconnect(): void {} });
+  Element.prototype.scrollIntoView = () => {};
   window.location.hash = '';
   vi.stubGlobal('fetch', vi.fn(async (input: string) => {
     const url = String(input).split('?')[0] as string;
@@ -43,7 +46,7 @@ describe('command palette', () => {
     fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
     const box = await screen.findByRole('combobox');
     fireEvent.change(box, { target: { value: 'sett' } });
-    expect(box.getAttribute('aria-activedescendant')).toMatch(/tab-settings$/);
+    await waitFor(() => expect(screen.getByRole('option', { selected: true }).textContent).toMatch(/Settings/));
     fireEvent.keyDown(box, { key: 'Enter' });
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await waitFor(() => expect(screen.getByRole('button', { name: 'Settings' }).getAttribute('aria-current')).toBe('page'));

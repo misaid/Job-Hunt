@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useReducer, useRef, useState, type Ref } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
+import { AlarmClock, Check } from 'lucide-react';
 import { useEndpoint, postJson } from '@/lib/api';
 import { canReview, describeActionError, READONLY_TEXT, draftSeed, CHECK_DEBOUNCE_MS, ReviewFlow, type ActionError } from '@/lib/compose';
 import DraftEditor from '@/components/DraftEditor';
 import ReviewDialog from '@/components/ReviewDialog';
+import { Button } from '@/components/ui/button';
 import NotificationsStrip from '@/components/NotificationsStrip';
 import { Toast, type ToastMessage } from '@/components/Toast';
 import { backLabel, conversation, currentDraft, isTypingTarget, nextAfter, queueFromRungs, stepId, triageAction, triageProgress, type Conversation, type QueueGroup } from '@/lib/outreach';
@@ -115,7 +117,7 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
     try {
       await Promise.all(targets.map((id) => postJson('/api/today/unsnooze', { personId: id })));
     } catch {
-      setToast({ id: Date.now(), text: 'Could not undo the snooze. Try again.' });
+      setToast({ id: Date.now(), text: 'Could not undo the snooze. Try again.', kind: 'error' });
       return;
     }
     setSnoozed((previous) => {
@@ -165,9 +167,9 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
     <div className="space-y-3">
       <NotificationsStrip />
       <div className="flex flex-wrap items-center gap-x-6 gap-y-1 rounded-2xl bg-surface px-4 py-2.5 text-sm text-ink-muted">
-        <span><b className="mr-1 text-lg text-ink">{payload.counts.sent + done.size}</b> {payload.counts.sent + done.size === 1 ? 'message' : 'messages'} sent</span>
-        <span><b className="mr-1 text-lg text-ink">{payload.counts.accepted}</b> accepted</span>
-        {triage ? null : <span><b className="mr-1 text-lg text-ink">{all.length}</b> to do</span>}
+        <span><b className="mr-1 text-lg tabular-nums text-ink">{payload.counts.sent + done.size}</b> {payload.counts.sent + done.size === 1 ? 'message' : 'messages'} sent</span>
+        <span><b className="mr-1 text-lg tabular-nums text-ink">{payload.counts.accepted}</b> accepted</span>
+        {triage ? null : <span><b className="mr-1 text-lg tabular-nums text-ink">{all.length}</b> to do</span>}
         <span className="flex-1" />
         <button
           type="button"
@@ -180,7 +182,7 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
       </div>
       {current === null ? (
         <div role="status" className="rounded-2xl bg-surface p-8 text-center sm:p-12">
-          {snoozedRows.length > 0 ? <div className="text-4xl text-sun-ink">⏰</div> : <div className="text-4xl text-mint-ink">✓</div>}
+          {snoozedRows.length > 0 ? <AlarmClock className="mx-auto h-9 w-9 text-sun-ink" aria-hidden="true" /> : <Check className="mx-auto h-9 w-9 text-mint-ink" aria-hidden="true" />}
           <h2 className="mt-2 text-xl font-extrabold text-ink">{snoozedRows.length > 0 ? 'Nothing due right now' : 'Inbox zero'}</h2>
           <p className="text-sm text-ink-muted">
             {snoozedRows.length > 0
@@ -190,7 +192,7 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
           {snoozedRows.length > 0 ? (
             <>
               <SnoozedList rows={snoozedRows} onWake={(personId) => void unsnooze(personId)} className="mx-auto mt-4 max-w-md text-left" />
-              <button type="button" className="mt-4 rounded-xl bg-violet px-3.5 py-2 text-sm font-bold text-on-violet" onClick={() => void unsnooze(null)}>Wake all, bring them back</button>
+              <Button type="button" variant="cta" className="mt-4 px-3.5" onClick={() => void unsnooze(null)}>Wake all, bring them back</Button>
             </>
           ) : null}
         </div>
@@ -215,15 +217,15 @@ function TriageBar({ progress, sent, snoozedCount, position, count, disabled, on
   return (
     <div className="space-y-2 rounded-2xl bg-surface px-4 py-3">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-ink">
-        <b>{count} to go</b>
-        <span className="text-ink-muted">{sent} sent, {snoozedCount} snoozed</span>
-        <span className="text-ink-muted">Person {position} of {count}</span>
+        <b className="tabular-nums">{count} to go</b>
+        <span className="tabular-nums text-ink-muted">{sent} sent, {snoozedCount} snoozed</span>
+        <span className="tabular-nums text-ink-muted">Person {position} of {count}</span>
         <span className="flex-1" />
         <button type="button" disabled={disabled || position <= 1} onClick={() => onStep(-1)} className="min-h-6 rounded-lg bg-surface-2 px-2.5 py-1 text-xs font-bold text-ink disabled:opacity-50" aria-keyshortcuts="K">Back (K)</button>
         <button type="button" disabled={disabled || position >= count} onClick={() => onStep(1)} className="min-h-6 rounded-lg bg-surface-2 px-2.5 py-1 text-xs font-bold text-ink disabled:opacity-50" aria-keyshortcuts="J">Next (J)</button>
       </div>
       <div role="progressbar" aria-label="Triage progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress.percent} className="h-2 overflow-hidden rounded-full bg-surface-2">
-        <div className="h-full rounded-full bg-violet transition-[width]" style={{ width: `${progress.percent}%` }} />
+        <div className="h-full rounded-full bg-violet transition-[width] duration-300 ease-[var(--ease-out)]" style={{ width: `${progress.percent}%` }} />
       </div>
       <p className="hidden text-xs text-ink-muted sm:block">Keys: J next, K back, D read and draft, R review, S snooze until tomorrow. R only opens the review; sending still needs your click on the confirm button.</p>
     </div>
@@ -248,30 +250,31 @@ function SnoozedList({ rows, onWake, className = '' }: { rows: readonly SnoozedR
 
 function Queue({ groups, currentId, onPick, disabled, snoozed, onWake }: { groups: QueueGroup[]; currentId: string; onPick: (personId: string) => void; disabled: boolean; snoozed: readonly SnoozedRow[]; onWake: (personId: string) => void }) {
   return (
-    <aside className="max-h-[70vh] space-y-3 overflow-y-auto rounded-2xl bg-surface p-2">
+    <aside className="max-h-56 space-y-3 overflow-y-auto rounded-2xl bg-surface p-2 lg:max-h-[70vh]">
       {groups.map((group) => (
         <div key={group.rung}>
-          <div className="mb-1 flex items-center justify-between px-2 text-xs font-extrabold uppercase tracking-wide text-ink-muted"><span>{group.label}</span><span>{group.entries.length}</span></div>
+          <div className="mb-1 flex items-center justify-between px-2 text-xs font-extrabold uppercase tracking-wide text-ink-muted"><span>{group.label}</span><span className="tabular-nums">{group.entries.length}</span></div>
           <AnimatePresence initial={false}>
             {group.entries.map((entry) => {
               const on = entry.personId === currentId;
               return (
-                <motion.button
-                  key={entry.personId}
-                  layout
-                  exit={{ opacity: 0, x: 60 }}
-                  type="button"
-                  aria-current={on ? 'true' : undefined}
-                  disabled={disabled}
-                  title={disabled ? 'Wait for the send to finish' : undefined}
-                  onClick={() => onPick(entry.personId)}
-                  className={`block w-full rounded-xl px-2.5 py-2 text-left ${on ? 'bg-violet-soft' : 'hover:bg-surface-2'}`}
-                >
-                  <b className="block truncate text-sm text-ink">{entry.title}</b>
-                  <small className={`block truncate text-xs ${on ? 'text-ink' : 'text-ink-muted'}`}>{entry.subtitle}</small>
-                  <small className={`mt-1 inline-block rounded-full px-2 text-[11px] font-bold ${TONE_FLAG[group.tone]}`}>{entry.detail ?? group.label}</small>
-                  {entry.snoozedAt === undefined ? null : <small className="ml-1 mt-1 inline-block rounded-full bg-sun-soft px-2 text-[11px] font-bold text-sun-ink">{snoozedLabel(entry.snoozedAt)}</small>}
-                </motion.button>
+                // The row animates on the wrapper; the button inside stays a plain element, so its
+                // CSS press transition never fights motion's inline transform.
+                <motion.div key={entry.personId} layout exit={{ opacity: 0, x: 60 }}>
+                  <button
+                    type="button"
+                    aria-current={on ? 'true' : undefined}
+                    disabled={disabled}
+                    title={disabled ? 'Wait for the send to finish' : undefined}
+                    onClick={() => onPick(entry.personId)}
+                    className={`block w-full rounded-xl px-2.5 py-2 text-left ${on ? 'bg-violet-soft' : 'hover:bg-surface-2'}`}
+                  >
+                    <b className="block truncate text-sm text-ink">{entry.title}</b>
+                    <small className={`block truncate text-xs ${on ? 'text-ink' : 'text-ink-muted'}`}>{entry.subtitle}</small>
+                    <small className={`mt-1 inline-block rounded-full px-2 text-[11px] font-bold ${TONE_FLAG[group.tone]}`}>{entry.detail ?? group.label}</small>
+                    {entry.snoozedAt === undefined ? null : <small className="ml-1 mt-1 inline-block rounded-full bg-sun-soft px-2 text-[11px] font-bold text-sun-ink">{snoozedLabel(entry.snoozedAt)}</small>}
+                  </button>
+                </motion.div>
               );
             })}
           </AnimatePresence>
@@ -468,9 +471,11 @@ function PersonPane({ personId, title, subtitle, score, rung, snoozedAt, onSnooz
         </ComposeView>
       </section>
       <SidePane detail={data} />
-      {review === null || readonly ? null : (
-        <ReviewDialog review={review} sending={sending} error={reviewError} onConfirm={() => void flow.confirm()} onCancel={() => { flow.cancel(); setTimeout(() => reviewButton.current?.focus(), 0); }} />
-      )}
+      <AnimatePresence>
+        {review === null || readonly ? null : (
+          <ReviewDialog key="review" review={review} sending={sending} error={reviewError} onConfirm={() => void flow.confirm()} onCancel={() => { flow.cancel(); setTimeout(() => reviewButton.current?.focus(), 0); }} />
+        )}
+      </AnimatePresence>
     </>
   );
 }
@@ -510,12 +515,12 @@ export function ComposeView({ name, waiting, draft, check, checks, busy, editLoc
       <div className="mt-2 flex flex-wrap items-center gap-2">
         {draft === null ? (
           waiting ? (
-            <button type="button" disabled={busy || readonly} onClick={onRead} className="rounded-xl bg-violet px-3.5 py-2 text-sm font-bold text-on-violet disabled:cursor-not-allowed disabled:opacity-50">
+            <Button type="button" variant="cta" disabled={busy || readonly} onClick={onRead} className="px-3.5 disabled:pointer-events-auto disabled:cursor-not-allowed disabled:hover:bg-violet">
               {busy ? 'Reading…' : 'Read thread and draft'}
-            </button>
+            </Button>
           ) : null
         ) : (
-          <button ref={reviewRef} type="button" disabled={!gate.enabled || readonly} title={gate.reason ?? undefined} onClick={onReview} className="rounded-xl bg-violet px-3.5 py-2 text-sm font-bold text-on-violet disabled:cursor-not-allowed disabled:opacity-50">Review and send</button>
+          <Button ref={reviewRef} type="button" variant="cta" disabled={!gate.enabled || readonly} title={gate.reason ?? undefined} onClick={onReview} className="px-3.5 disabled:pointer-events-auto disabled:cursor-not-allowed disabled:hover:bg-violet">Review and send</Button>
         )}
         {children}
       </div>

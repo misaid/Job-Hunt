@@ -1,5 +1,4 @@
 import type { ReactNode } from 'react';
-import { motion } from 'motion/react';
 import Performance, { type PerformanceProps } from '@/views/Performance';
 import { formatCount, formatPercent } from '@/lib/format';
 import { HEAT_CLASS, heatLevel } from '@/lib/heat';
@@ -15,11 +14,11 @@ function Panel({ title, children }: { title: string; children: ReactNode }) {
 
 function Kpi({ id, label, value, sub }: { id: string; label: string; value: string; sub?: string }) {
   return (
-    <motion.div data-kpi={id} className="rounded-2xl bg-surface p-3.5" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}>
+    <div data-kpi={id} className="rounded-2xl bg-surface p-3.5">
       <small className="text-xs font-bold text-ink-muted">{label}</small>
       <b className="block text-2xl font-extrabold tabular-nums text-ink">{value}</b>
       {sub === undefined ? null : <span className="text-xs text-ink-muted">{sub}</span>}
-    </motion.div>
+    </div>
   );
 }
 

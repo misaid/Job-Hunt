@@ -166,7 +166,7 @@ export default function Campaigns({ payload, onOpen, onChanged }: CampaignsProps
                 data-campaign={campaign.campaignId}
                 data-campaign-card={campaign.campaignId}
                 data-archived={archived ? 'true' : undefined}
-                className="cursor-pointer rounded-2xl bg-surface p-4 shadow-sm hover:shadow-md"
+                className="cursor-pointer rounded-2xl bg-surface p-4 shadow-sm transition-shadow duration-200 ease-[var(--ease-out)] hover:shadow-md"
                 onClick={() => onOpen(campaign.campaignId)}
               >
                 {/* Only the summary dims for an archived campaign; the action links below stay at full contrast. */}

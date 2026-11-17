@@ -71,7 +71,9 @@ export function ResolvedPanel<T>({
 
   if (state === 'loading') {
     return (
-      <div role="status" aria-live="polite" aria-busy="true" className={`${box} bg-surface text-ink-muted`}>
+      // Held back 250ms and faded in (enter-late), so a fast answer never flashes "Loading…"; the
+      // box keeps its height meanwhile, so the page does not jump when it appears.
+      <div role="status" aria-live="polite" aria-busy="true" className={`${box} enter-late flex min-h-40 items-center justify-center bg-surface text-ink-muted`}>
         Loading {label.toLowerCase()}…
       </div>
     );
@@ -93,7 +95,7 @@ export function ResolvedPanel<T>({
     );
   }
   return (
-    <div aria-busy={loading} className={keepPrevious !== undefined && loading ? 'opacity-60 transition-opacity' : undefined}>
+    <div aria-busy={loading} className={`transition-opacity duration-200 ${keepPrevious !== undefined && loading ? 'opacity-60' : ''}`}>
       {state === 'ready-with-error' ? (
         <div role="alert" className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-coral-soft px-3 py-2 text-sm text-coral-ink">
           <span>Could not refresh: {error}. Showing what was loaded earlier.</span>

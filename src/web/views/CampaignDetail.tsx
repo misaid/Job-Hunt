@@ -326,10 +326,11 @@ export default function CampaignDetail({ payload, onBack, onOpenPerson, onOpenJo
                           rel="noreferrer noopener"
                           target="_blank"
                           title="Open LinkedIn profile"
+                          aria-label="Open LinkedIn profile"
                           onClick={(event) => event.stopPropagation()}
-                          className="rounded text-primary underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                          className="inline-flex rounded text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
                         >
-                          ↗
+                          <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
                         </a>
                         {onOpenPerson === undefined ? null : <ChevronRight className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />}
                       </div>

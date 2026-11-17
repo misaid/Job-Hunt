@@ -1,5 +1,7 @@
+import { useRef, useState } from 'react';
 import { motion, useDragControls } from 'motion/react';
-import { GripVertical } from 'lucide-react';
+import { GripVertical, Info, X } from 'lucide-react';
+import { Tip } from '@/components/ui/tooltip';
 import { dropTarget, fitTone, nextStage, stageAge, STAGES, type BoardStage } from '@/lib/board';
 import type { JobPayload } from '../../shared/api-contract';
 
@@ -35,6 +37,9 @@ export function JobCard({ job, onOpenJob, onClear, onAdvance, onDrop, onHover, o
   // Only the grip starts a drag. The rest of the card is plain content, so a finger that lands on it
   // scrolls the page instead of being captured (the whole card used to be touch-action: none).
   const controls = useDragControls();
+  // The grip's tooltip is held shut from the press until the drag ends, so it never rides along with the card.
+  const [gripTip, setGripTip] = useState(false);
+  const dragging = useRef(false);
   return (
     <motion.div
       layout
@@ -49,6 +54,7 @@ export function JobCard({ job, onOpenJob, onClear, onAdvance, onDrop, onHover, o
       onDrag={(_, info) => onHover(stageAt(info.point, job.status))}
       onDragEnd={(_, info) => {
         const stage = stageAt(info.point, job.status);
+        dragging.current = false;
         onHover(null);
         if (stage !== null) onDrop(job.id, stage);
       }}
@@ -60,42 +66,47 @@ export function JobCard({ job, onOpenJob, onClear, onAdvance, onDrop, onHover, o
       className="mb-2.5 rounded-2xl bg-surface p-3 shadow-sm"
     >
       <div className="flex items-start gap-2">
-        <button
-          type="button"
-          aria-label={`Drag ${job.title} to another stage`}
-          title="Drag to another stage"
-          data-drag-handle
-          className="-ml-1 mt-0.5 h-6 w-5 shrink-0 cursor-grab touch-none rounded text-ink-muted hover:bg-surface-2 hover:text-ink active:cursor-grabbing"
-          onPointerDown={(event) => { event.preventDefault(); controls.start(event); }}
-        >
-          <GripVertical className="mx-auto h-4 w-4" aria-hidden="true" />
-        </button>
+        <Tip label="Drag to another stage" open={gripTip} onOpenChange={(open) => setGripTip(open && !dragging.current)}>
+          <button
+            type="button"
+            aria-label={`Drag ${job.title} to another stage`}
+            data-drag-handle
+            className="-ml-1 mt-0.5 h-6 w-5 shrink-0 cursor-grab touch-none rounded pointer-coarse:h-11 pointer-coarse:w-9 text-ink-muted hover:bg-surface-2 hover:text-ink active:cursor-grabbing"
+            onPointerDown={(event) => { event.preventDefault(); dragging.current = true; setGripTip(false); controls.start(event); }}
+            onPointerUp={() => { dragging.current = false; }}
+            onPointerCancel={() => { dragging.current = false; }}
+          >
+            <GripVertical className="mx-auto h-4 w-4" aria-hidden="true" />
+          </button>
+        </Tip>
         <div className="min-w-0 flex-1">
           <b className="block break-words text-sm font-extrabold leading-5 text-ink">{job.title}</b>
           <small className="block break-words text-xs text-ink-muted">{job.company}{job.location === '' ? '' : ` · ${job.location}`}</small>
         </div>
-        <div className="flex shrink-0 items-center gap-1">
-          <button
-            type="button"
-            aria-label={`Details for ${job.title}`}
-            data-job-details={job.id}
-            title="Job details"
-            className="h-6 w-6 rounded-full bg-violet-soft text-xs font-bold italic text-violet-ink"
-            onClick={(event) => { event.stopPropagation(); onOpenJob(job.id); }}
-            {...stop}
-          >
-            i
-          </button>
-          <button
-            type="button"
-            aria-label={`Archive ${job.title}`}
-            title="Archive this job"
-            className="h-6 w-6 rounded-full text-base leading-none text-ink-muted hover:bg-surface-2 hover:text-ink"
-            onClick={(event) => { event.stopPropagation(); onClear(job.id); }}
-            {...stop}
-          >
-            ×
-          </button>
+        <div className="flex shrink-0 items-center gap-1 pointer-coarse:gap-2">
+          <Tip label="Job details">
+            <button
+              type="button"
+              aria-label={`Details for ${job.title}`}
+              data-job-details={job.id}
+              className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-violet-soft text-violet-ink pointer-coarse:h-10 pointer-coarse:w-10"
+              onClick={(event) => { event.stopPropagation(); onOpenJob(job.id); }}
+              {...stop}
+            >
+              <Info className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          </Tip>
+          <Tip label="Archive this job">
+            <button
+              type="button"
+              aria-label={`Archive ${job.title}`}
+              className="inline-flex h-6 w-6 items-center justify-center rounded-full text-ink-muted hover:bg-surface-2 hover:text-ink pointer-coarse:h-10 pointer-coarse:w-10"
+              onClick={(event) => { event.stopPropagation(); onClear(job.id); }}
+              {...stop}
+            >
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          </Tip>
         </div>
       </div>
       <div className="mt-2 flex items-center gap-2 text-xs font-bold text-ink-muted">
@@ -103,9 +114,9 @@ export function JobCard({ job, onOpenJob, onClear, onAdvance, onDrop, onHover, o
         <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-2">
           <motion.span
             className={`block h-full rounded-full ${TONE_BAR[tone]}`}
-            initial={{ width: 0 }}
+            initial={false}
             animate={{ width: `${job.fit ?? 0}%` }}
-            transition={{ duration: 0.8 }}
+            transition={{ duration: 0.3, ease: [0.23, 1, 0.32, 1] }}
           />
         </span>
       </div>
