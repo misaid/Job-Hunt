@@ -200,8 +200,6 @@ The full documentation is in the [wiki](https://github.com/misaid/linkedin-mcp/w
 | Something is wrong | [Troubleshooting](https://github.com/misaid/linkedin-mcp/wiki/Troubleshooting) |
 | Tests, maintainers, upstream skills | [Development](https://github.com/misaid/linkedin-mcp/wiki/Development) |
 
-In the repository: [agent briefing prompt](docs/jobhunt-agent-prompt.md), [connect guides](docs/connect), [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md) and the [brand kit](https://github.com/misaid/linkedin-mcp/wiki/Brand).
-
 ## Credits
 
 The packaged skills in `skills/` are built on two MIT licensed open source projects:
