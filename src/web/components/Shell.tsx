@@ -145,7 +145,7 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, t
         </div>
       </header>
       <LayoutGroup id="tabs">
-        <nav ref={nav} aria-label="Sections" className="mb-5 flex max-w-full gap-1 overflow-x-auto rounded-2xl bg-surface p-1 [mask-image:linear-gradient(to_right,black_85%,transparent)] sm:[mask-image:none]">
+        <nav ref={nav} aria-label="Sections" className="mb-5 flex max-w-full gap-1 overflow-x-auto rounded-2xl bg-surface p-1 pr-8 sm:pr-1 [mask-image:linear-gradient(to_right,black_85%,transparent)] sm:[mask-image:none]">
           {TABS.map(({ id, label }) => {
             const on = id === tab;
             return (

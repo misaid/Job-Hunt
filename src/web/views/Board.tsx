@@ -290,7 +290,7 @@ export function JobsList({ jobs, onOpenJob, onStage, initialFilter = 'all' }: { 
           onChange={(event) => setQuery(event.target.value)}
           className="min-w-52 rounded-xl bg-surface px-3 py-1.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-violet-ink"
         />
-        <Segmented<ListFilter> label="Stage filter" value={filter} onChange={setFilter} options={[['all', 'Open'], ['campaign_started', 'Campaign started'], ['applied', 'Applied'], ['phone_screen', 'Phone'], ['onsite', 'Onsite'], ['offer', 'Offer'], ['skipped', 'Archived'], ['rejected', 'Rejected']]} />
+        <Segmented<ListFilter> label="Stage filter" scroll value={filter} onChange={setFilter} options={[['all', 'Open'], ['campaign_started', 'Campaign started'], ['applied', 'Applied'], ['phone_screen', 'Phone'], ['onsite', 'Onsite'], ['offer', 'Offer'], ['skipped', 'Archived'], ['rejected', 'Rejected']]} />
         <span className="flex-1" />
         <Segmented<ListSort> label="Sort" value={sort} onChange={setSort} options={[['time', 'Newest'], ['alpha', 'A–Z'], ['fit', 'Fit']]} />
       </div>

@@ -250,7 +250,7 @@ function SnoozedList({ rows, onWake, className = '' }: { rows: readonly SnoozedR
 
 function Queue({ groups, currentId, onPick, disabled, snoozed, onWake }: { groups: QueueGroup[]; currentId: string; onPick: (personId: string) => void; disabled: boolean; snoozed: readonly SnoozedRow[]; onWake: (personId: string) => void }) {
   return (
-    <aside className="max-h-[70vh] space-y-3 overflow-y-auto rounded-2xl bg-surface p-2">
+    <aside className="max-h-56 space-y-3 overflow-y-auto rounded-2xl bg-surface p-2 lg:max-h-[70vh]">
       {groups.map((group) => (
         <div key={group.rung}>
           <div className="mb-1 flex items-center justify-between px-2 text-xs font-extrabold uppercase tracking-wide text-ink-muted"><span>{group.label}</span><span className="tabular-nums">{group.entries.length}</span></div>
