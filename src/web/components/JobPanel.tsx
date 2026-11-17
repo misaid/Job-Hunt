@@ -1,6 +1,7 @@
 import { Fragment, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { fitTone, stageLabel, stageTimeline } from '@/lib/board';
+import { Button } from '@/components/ui/button';
 import { useModalFocus } from '@/lib/modal-focus';
 import type { JobDetailPayload } from '../../shared/api-contract';
 
@@ -173,10 +174,10 @@ export default function JobPanel({ detail, onClose, onOpenCampaign, onOpenOutrea
         )}
 
         <div className="mt-6 flex gap-2">
-          {cleared ? null : <button type="button" className="rounded-xl bg-violet px-3.5 py-2 text-sm font-bold text-on-violet" onClick={() => onOpenOutreach(job.id)}>Open in Outreach</button>}
+          {cleared ? null : <Button type="button" variant="cta" className="px-3.5" onClick={() => onOpenOutreach(job.id)}>Open in Outreach</Button>}
           {cleared
-            ? <button type="button" className="rounded-xl bg-surface-2 px-3.5 py-2 text-sm font-bold text-ink" onClick={() => onRestore(job.id)}>Restore</button>
-            : <button type="button" className="rounded-xl bg-surface-2 px-3.5 py-2 text-sm font-bold text-ink" onClick={() => onClear(job.id)}>Archive job</button>}
+            ? <Button type="button" variant="soft" className="px-3.5" onClick={() => onRestore(job.id)}>Restore</Button>
+            : <Button type="button" variant="soft" className="px-3.5" onClick={() => onClear(job.id)}>Archive job</Button>}
         </div>
       </motion.aside>
     </Fragment>

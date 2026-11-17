@@ -19,6 +19,9 @@ const buttonVariants = cva(
           "bg-secondary text-secondary-foreground shadow-sm hover:bg-secondary/80",
         ghost: "hover:bg-accent hover:text-accent-foreground",
         link: "text-primary underline-offset-4 hover:underline",
+        // The app's own pair: the violet call to action and the quiet button beside it.
+        cta: "rounded-xl bg-violet font-bold text-on-violet hover:bg-violet-ink",
+        soft: "rounded-xl bg-surface-2 font-bold text-ink hover:bg-line",
       },
       size: {
         default: "h-9 px-4 py-2",

@@ -4,6 +4,7 @@ import { useEndpoint, postJson } from '@/lib/api';
 import { canReview, describeActionError, READONLY_TEXT, draftSeed, CHECK_DEBOUNCE_MS, ReviewFlow, type ActionError } from '@/lib/compose';
 import DraftEditor from '@/components/DraftEditor';
 import ReviewDialog from '@/components/ReviewDialog';
+import { Button } from '@/components/ui/button';
 import NotificationsStrip from '@/components/NotificationsStrip';
 import { Toast, type ToastMessage } from '@/components/Toast';
 import { backLabel, conversation, currentDraft, isTypingTarget, nextAfter, queueFromRungs, stepId, triageAction, triageProgress, type Conversation, type QueueGroup } from '@/lib/outreach';
@@ -190,7 +191,7 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
           {snoozedRows.length > 0 ? (
             <>
               <SnoozedList rows={snoozedRows} onWake={(personId) => void unsnooze(personId)} className="mx-auto mt-4 max-w-md text-left" />
-              <button type="button" className="mt-4 rounded-xl bg-violet px-3.5 py-2 text-sm font-bold text-on-violet" onClick={() => void unsnooze(null)}>Wake all, bring them back</button>
+              <Button type="button" variant="cta" className="mt-4 px-3.5" onClick={() => void unsnooze(null)}>Wake all, bring them back</Button>
             </>
           ) : null}
         </div>
@@ -513,12 +514,12 @@ export function ComposeView({ name, waiting, draft, check, checks, busy, editLoc
       <div className="mt-2 flex flex-wrap items-center gap-2">
         {draft === null ? (
           waiting ? (
-            <button type="button" disabled={busy || readonly} onClick={onRead} className="rounded-xl bg-violet px-3.5 py-2 text-sm font-bold text-on-violet disabled:cursor-not-allowed disabled:opacity-50">
+            <Button type="button" variant="cta" disabled={busy || readonly} onClick={onRead} className="px-3.5 disabled:pointer-events-auto disabled:cursor-not-allowed disabled:hover:bg-violet">
               {busy ? 'Reading…' : 'Read thread and draft'}
-            </button>
+            </Button>
           ) : null
         ) : (
-          <button ref={reviewRef} type="button" disabled={!gate.enabled || readonly} title={gate.reason ?? undefined} onClick={onReview} className="rounded-xl bg-violet px-3.5 py-2 text-sm font-bold text-on-violet disabled:cursor-not-allowed disabled:opacity-50">Review and send</button>
+          <Button ref={reviewRef} type="button" variant="cta" disabled={!gate.enabled || readonly} title={gate.reason ?? undefined} onClick={onReview} className="px-3.5 disabled:pointer-events-auto disabled:cursor-not-allowed disabled:hover:bg-violet">Review and send</Button>
         )}
         {children}
       </div>
