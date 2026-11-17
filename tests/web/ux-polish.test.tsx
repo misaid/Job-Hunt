@@ -210,10 +210,10 @@ describe('Board stage ageing', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('Nudge with nobody at the company stays on the card and says so', () => {
+  it('Nudge with nobody at the company stays on the card and says so', async () => {
     render(<Board payload={{ jobs: [aged('a', 12, { company: 'Hooli' })] } as JobsPayload} onOpenJob={() => {}} onNudge={() => false} now={NOW} />);
     fireEvent.click(screen.getByRole('button', { name: 'Nudge a contact' }));
-    expect(screen.getByText('No contacts at Hooli yet. Ask your assistant to find people there.')).toBeTruthy();
+    expect(await screen.findByText('No contacts at Hooli yet. Ask your assistant to find people there.')).toBeTruthy();
     expect(screen.getByText('Role a')).toBeTruthy();
   });
 

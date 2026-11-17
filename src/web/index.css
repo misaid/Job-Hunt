@@ -203,3 +203,14 @@ h1, h2, h3 { font-family: "Bricolage Grotesque Variable", "DM Sans Variable", ui
   button:not(:disabled):active { transform: none; }
 }
 @keyframes jh-fade { from { opacity: 0; } to { opacity: 1; } }
+
+/*
+ * Tooltips: a quick fade and a small scale from the trigger. The old classes came from a plugin that
+ * was never installed, so they did nothing. A tooltip that opens while another is showing
+ * (data-state="instant-open") skips the motion, so sweeping across a toolbar stays calm.
+ */
+@keyframes jh-tooltip-in { from { opacity: 0; transform: scale(0.97); } to { opacity: 1; transform: scale(1); } }
+.jh-tooltip[data-state="delayed-open"] { animation: jh-tooltip-in 125ms var(--ease-out); }
+@media (prefers-reduced-motion: reduce) {
+  .jh-tooltip[data-state="delayed-open"] { animation-name: jh-fade; }
+}
