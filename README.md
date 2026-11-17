@@ -24,7 +24,6 @@ handles LinkedIn outreach. You approve every message and press Submit yourself.
 ### At a glance
 
 | | |
-|---|---|
 | **What it is** | A Claude Code plugin: skills for the workflow, an MCP server for the tools, and a local dashboard for the overview. |
 | **Stack** | TypeScript on Node 22 · MCP SDK · SQLite (`node:sqlite`) · Playwright · React 19 + Tailwind 4 · motion, cmdk, Sonner, Recharts. |
 | **Quality** | 2,080 tests across 191 files (vitest), type-checked server and web builds, CI on every pull request. |
