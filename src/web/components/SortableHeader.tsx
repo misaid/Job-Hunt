@@ -14,22 +14,28 @@ export interface SortHeaderProps {
   align?: 'left' | 'right';
 }
 
-/** A column header that sorts its own table on click — ascending first, then
- * descending on a second click on the same column. Always shows an icon (a
- * neutral ⇅ before it's the active column, then ↑/↓) so it reads as
- * clickable without having to click it first to find out. */
+/** A column header that sorts its own table — ascending first, then
+ * descending on a second press on the same column. The label is a real button,
+ * so the keyboard reaches it, and the header cell carries aria-sort. Always
+ * shows an icon (a neutral ⇅ before it's the active column, then ↑/↓) so it
+ * reads as sortable without having to press it first to find out. */
 export function SortHeader({ label, active, direction, onClick, className, align = 'left' }: SortHeaderProps) {
   const Icon = active ? (direction === 'asc' ? ArrowUp : ArrowDown) : ArrowUpDown;
   return (
     <TableHead
-      className={`h-8 cursor-pointer px-2 text-xs select-none ${align === 'right' ? 'text-right' : ''} ${className ?? ''}`}
-      title={`Sort by ${label}${active ? ` (${direction === 'asc' ? 'ascending' : 'descending'}, click to reverse)` : ''}`}
-      onClick={onClick}
+      aria-sort={active ? (direction === 'asc' ? 'ascending' : 'descending') : 'none'}
+      className={`h-8 px-2 text-xs select-none ${align === 'right' ? 'text-right' : ''} ${className ?? ''}`}
     >
-      <span className={`inline-flex items-center gap-1 ${align === 'right' ? 'flex-row-reverse' : ''}`}>
-        {label}
+      <button
+        type="button"
+        title={`Sort by ${label}${active ? ` (${direction === 'asc' ? 'ascending' : 'descending'}, click to reverse)` : ''}`}
+        onClick={onClick}
+        className={`inline-flex cursor-pointer items-center gap-1 rounded font-bold ${align === 'right' ? 'flex-row-reverse' : ''}`}
+      >
+        {/* The cell's first-letter rule does not reach into a button, so the label carries its own. */}
+        <span className="inline-block first-letter:uppercase">{label}</span>
         <Icon className={`h-3 w-3 ${active ? '' : 'opacity-40'}`} aria-hidden="true" />
-      </span>
+      </button>
     </TableHead>
   );
 }
