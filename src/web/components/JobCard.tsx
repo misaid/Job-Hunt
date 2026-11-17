@@ -71,7 +71,7 @@ export function JobCard({ job, onOpenJob, onClear, onAdvance, onDrop, onHover, o
             type="button"
             aria-label={`Drag ${job.title} to another stage`}
             data-drag-handle
-            className="-ml-1 mt-0.5 h-6 w-5 shrink-0 cursor-grab touch-none rounded text-ink-muted hover:bg-surface-2 hover:text-ink active:cursor-grabbing"
+            className="-ml-1 mt-0.5 h-6 w-5 shrink-0 cursor-grab touch-none rounded pointer-coarse:h-11 pointer-coarse:w-9 text-ink-muted hover:bg-surface-2 hover:text-ink active:cursor-grabbing"
             onPointerDown={(event) => { event.preventDefault(); dragging.current = true; setGripTip(false); controls.start(event); }}
             onPointerUp={() => { dragging.current = false; }}
             onPointerCancel={() => { dragging.current = false; }}
@@ -83,13 +83,13 @@ export function JobCard({ job, onOpenJob, onClear, onAdvance, onDrop, onHover, o
           <b className="block break-words text-sm font-extrabold leading-5 text-ink">{job.title}</b>
           <small className="block break-words text-xs text-ink-muted">{job.company}{job.location === '' ? '' : ` · ${job.location}`}</small>
         </div>
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="flex shrink-0 items-center gap-1 pointer-coarse:gap-2">
           <Tip label="Job details">
             <button
               type="button"
               aria-label={`Details for ${job.title}`}
               data-job-details={job.id}
-              className="h-6 w-6 rounded-full bg-violet-soft text-xs font-bold italic text-violet-ink"
+              className="h-6 w-6 rounded-full bg-violet-soft text-xs font-bold italic text-violet-ink pointer-coarse:h-10 pointer-coarse:w-10"
               onClick={(event) => { event.stopPropagation(); onOpenJob(job.id); }}
               {...stop}
             >
@@ -100,7 +100,7 @@ export function JobCard({ job, onOpenJob, onClear, onAdvance, onDrop, onHover, o
             <button
               type="button"
               aria-label={`Archive ${job.title}`}
-              className="h-6 w-6 rounded-full text-base leading-none text-ink-muted hover:bg-surface-2 hover:text-ink"
+              className="h-6 w-6 rounded-full text-base leading-none text-ink-muted hover:bg-surface-2 hover:text-ink pointer-coarse:h-10 pointer-coarse:w-10"
               onClick={(event) => { event.stopPropagation(); onClear(job.id); }}
               {...stop}
             >

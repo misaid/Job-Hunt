@@ -136,7 +136,7 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, t
             <button
               type="button"
               aria-label={`Theme: ${theme}. Switch to ${NEXT_THEME[theme]}`}
-              className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-surface text-ink-muted hover:text-ink"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-surface text-ink-muted hover:text-ink pointer-coarse:h-10 pointer-coarse:w-10"
               onClick={() => onTheme(NEXT_THEME[theme])}
             >
               {THEME_ICON[theme]}
