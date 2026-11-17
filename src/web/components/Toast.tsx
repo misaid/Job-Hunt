@@ -23,7 +23,8 @@ export function Toast({ toast, onDone }: { toast: ToastMessage | null; onDone: (
           role="status"
           initial={{ opacity: 0, y: 30 }}
           animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: 20 }}
+          exit={{ opacity: 0, y: 30 }}
+          transition={{ duration: 0.25, ease: [0.23, 1, 0.32, 1] }}
           className="fixed left-1/2 top-3 z-50 max-w-[calc(100vw-2rem)] sm:bottom-6 sm:top-auto flex -translate-x-1/2 items-center gap-3 rounded-xl bg-scrim-ink px-4 py-2.5 text-sm font-semibold text-canvas shadow-lg"
         >
           {toast.text}

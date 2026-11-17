@@ -1,4 +1,5 @@
 import { useRef } from 'react';
+import { motion } from 'motion/react';
 import { Media } from '@/components/Media';
 import { useModalFocus } from '@/lib/modal-focus';
 import type { ActionError } from '@/lib/compose';
@@ -23,8 +24,8 @@ export default function ReviewDialog({ review, onConfirm, onCancel, sending, err
   // Focus starts on the safe choice (back out), never on the button that sends.
   useModalFocus(dialog, { initialFocus: '[data-autofocus]', onEscape: close });
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-scrim-ink/50 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) close(); }}>
-      <div ref={dialog} role="dialog" aria-modal="true" aria-label="Review before sending" className="w-full max-w-lg space-y-3 rounded-2xl bg-surface p-5 shadow-lg">
+    <motion.div className="fixed inset-0 z-40 flex items-center justify-center bg-scrim-ink/50 p-4" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.2 }} onMouseDown={(event) => { if (event.target === event.currentTarget) close(); }}>
+      <motion.div ref={dialog} role="dialog" aria-modal="true" aria-label="Review before sending" className="w-full max-w-lg space-y-3 rounded-2xl bg-surface p-5 shadow-lg" initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.2, ease: [0.23, 1, 0.32, 1] }}>
         <div className="flex items-center gap-3">
           <Media kind="person" mediaKey={recipient.mediaKey} label={recipient.name} />
           <div className="min-w-0">
@@ -48,7 +49,7 @@ export default function ReviewDialog({ review, onConfirm, onCancel, sending, err
             {sending ? 'Sending…' : `Yes, send to ${recipient.name}`}
           </button>
         </div>
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
   );
 }

@@ -223,7 +223,7 @@ function TriageBar({ progress, sent, snoozedCount, position, count, disabled, on
         <button type="button" disabled={disabled || position >= count} onClick={() => onStep(1)} className="min-h-6 rounded-lg bg-surface-2 px-2.5 py-1 text-xs font-bold text-ink disabled:opacity-50" aria-keyshortcuts="J">Next (J)</button>
       </div>
       <div role="progressbar" aria-label="Triage progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress.percent} className="h-2 overflow-hidden rounded-full bg-surface-2">
-        <div className="h-full rounded-full bg-violet transition-[width]" style={{ width: `${progress.percent}%` }} />
+        <div className="h-full rounded-full bg-violet transition-[width] duration-300 ease-[var(--ease-out)]" style={{ width: `${progress.percent}%` }} />
       </div>
       <p className="hidden text-xs text-ink-muted sm:block">Keys: J next, K back, D read and draft, R review, S snooze until tomorrow. R only opens the review; sending still needs your click on the confirm button.</p>
     </div>

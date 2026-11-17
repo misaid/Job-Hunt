@@ -165,3 +165,41 @@ h1, h2, h3 { font-family: "Bricolage Grotesque Variable", "DM Sans Variable", ui
   padding: 0.75rem 1rem;
   text-align: center;
 }
+
+/*
+ * Motion tokens. One set of curves for every CSS transition in the app; the
+ * motion/react springs elsewhere stay as they are.
+ */
+:root {
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+}
+
+/*
+ * Press feedback: a button answers the click with a small, quick squeeze.
+ * Subtle on purpose (0.97) because these are pressed many times a day. Drag
+ * handles (touch-none) and disabled buttons are left alone.
+ */
+@media (hover: hover) and (pointer: fine) {
+  button:not(:disabled, .touch-none) {
+    transition-property: transform, color, background-color, border-color, opacity;
+    transition-duration: 160ms;
+    transition-timing-function: var(--ease-out);
+  }
+  button:not(:disabled, .touch-none):active { transform: scale(0.97); }
+}
+@media (hover: none), (pointer: coarse) {
+  button:not(:disabled, .touch-none):active { transform: scale(0.97); transition: transform 160ms var(--ease-out); }
+}
+
+/* First-time and empty screens get a short settle instead of appearing flat. */
+@keyframes jh-settle {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.enter-settle { animation: jh-settle 280ms var(--ease-out) both; }
+@media (prefers-reduced-motion: reduce) {
+  .enter-settle { animation-name: jh-fade; }
+  button:not(:disabled):active { transform: none; }
+}
+@keyframes jh-fade { from { opacity: 0; } to { opacity: 1; } }
