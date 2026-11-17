@@ -90,7 +90,8 @@ describe('Outreach triage mode', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Back to editing' }));
     // The exit animation keeps the node for a moment; once it is gone the page scrolls again.
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(document.body.style.overflow).toBe('');
+    // The unlock and the focus restore run in the dialog's effect cleanup, just after the node goes.
+    await waitFor(() => expect(document.body.style.overflow).toBe(''));
     // The late focus restore must not pull focus back to the triage toggle.
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Review and send' }));
     expect(calls.some((call) => call.includes('/send'))).toBe(false);
