@@ -127,8 +127,14 @@
   src: url("./fonts/bricolage-grotesque-latin-wght-normal.woff2") format("woff2-variations");
 }
 
-* { border-color: var(--lmcp-border); }
+/* In the base layer so a border-<color> utility (border-coral-ink, border-transparent) wins over the default. */
+@layer base {
+  * { border-color: var(--lmcp-border); }
+}
 html { color-scheme: light dark; }
+/* The theme toggle pins the scheme, so native controls and scrollbars follow it, not the OS. */
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
 body {
   background-color: var(--lmcp-background);
   color: var(--lmcp-foreground);
@@ -151,11 +157,14 @@ h1, h2, h3 { font-family: "Bricolage Grotesque Variable", "DM Sans Variable", ui
 
 /*
  * Focus: a 2px violet-ink ring with a 2px offset on every focusable element (design system, "Focus").
- * Components that draw their own ring with focus-visible:ring-* keep it; this is the floor for the rest.
+ * It sits in the base layer, so a component that draws its own ring (outline-none plus
+ * focus-visible:ring-*) replaces it; this is the floor for the rest.
  */
-:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
-  outline: 2px solid var(--jh-violet-ink);
-  outline-offset: 2px;
+@layer base {
+  :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 2px solid var(--jh-violet-ink);
+    outline-offset: 2px;
+  }
 }
 
 /* The "nothing here" line inside a panel: a quiet, bounded box instead of floating text. */
