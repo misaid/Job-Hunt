@@ -256,22 +256,23 @@ function Queue({ groups, currentId, onPick, disabled, snoozed, onWake }: { group
             {group.entries.map((entry) => {
               const on = entry.personId === currentId;
               return (
-                <motion.button
-                  key={entry.personId}
-                  layout
-                  exit={{ opacity: 0, x: 60 }}
-                  type="button"
-                  aria-current={on ? 'true' : undefined}
-                  disabled={disabled}
-                  title={disabled ? 'Wait for the send to finish' : undefined}
-                  onClick={() => onPick(entry.personId)}
-                  className={`block w-full rounded-xl px-2.5 py-2 text-left ${on ? 'bg-violet-soft' : 'hover:bg-surface-2'}`}
-                >
-                  <b className="block truncate text-sm text-ink">{entry.title}</b>
-                  <small className={`block truncate text-xs ${on ? 'text-ink' : 'text-ink-muted'}`}>{entry.subtitle}</small>
-                  <small className={`mt-1 inline-block rounded-full px-2 text-[11px] font-bold ${TONE_FLAG[group.tone]}`}>{entry.detail ?? group.label}</small>
-                  {entry.snoozedAt === undefined ? null : <small className="ml-1 mt-1 inline-block rounded-full bg-sun-soft px-2 text-[11px] font-bold text-sun-ink">{snoozedLabel(entry.snoozedAt)}</small>}
-                </motion.button>
+                // The row animates on the wrapper; the button inside stays a plain element, so its
+                // CSS press transition never fights motion's inline transform.
+                <motion.div key={entry.personId} layout exit={{ opacity: 0, x: 60 }}>
+                  <button
+                    type="button"
+                    aria-current={on ? 'true' : undefined}
+                    disabled={disabled}
+                    title={disabled ? 'Wait for the send to finish' : undefined}
+                    onClick={() => onPick(entry.personId)}
+                    className={`block w-full rounded-xl px-2.5 py-2 text-left ${on ? 'bg-violet-soft' : 'hover:bg-surface-2'}`}
+                  >
+                    <b className="block truncate text-sm text-ink">{entry.title}</b>
+                    <small className={`block truncate text-xs ${on ? 'text-ink' : 'text-ink-muted'}`}>{entry.subtitle}</small>
+                    <small className={`mt-1 inline-block rounded-full px-2 text-[11px] font-bold ${TONE_FLAG[group.tone]}`}>{entry.detail ?? group.label}</small>
+                    {entry.snoozedAt === undefined ? null : <small className="ml-1 mt-1 inline-block rounded-full bg-sun-soft px-2 text-[11px] font-bold text-sun-ink">{snoozedLabel(entry.snoozedAt)}</small>}
+                  </button>
+                </motion.div>
               );
             })}
           </AnimatePresence>
