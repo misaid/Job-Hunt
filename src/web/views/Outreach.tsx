@@ -469,9 +469,11 @@ function PersonPane({ personId, title, subtitle, score, rung, snoozedAt, onSnooz
         </ComposeView>
       </section>
       <SidePane detail={data} />
-      {review === null || readonly ? null : (
-        <ReviewDialog review={review} sending={sending} error={reviewError} onConfirm={() => void flow.confirm()} onCancel={() => { flow.cancel(); setTimeout(() => reviewButton.current?.focus(), 0); }} />
-      )}
+      <AnimatePresence>
+        {review === null || readonly ? null : (
+          <ReviewDialog key="review" review={review} sending={sending} error={reviewError} onConfirm={() => void flow.confirm()} onCancel={() => { flow.cancel(); setTimeout(() => reviewButton.current?.focus(), 0); }} />
+        )}
+      </AnimatePresence>
     </>
   );
 }

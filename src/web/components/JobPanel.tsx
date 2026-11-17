@@ -62,7 +62,7 @@ export default function JobPanel({ detail, onClose, onOpenCampaign, onOpenOutrea
         role="dialog"
         aria-modal="true"
         aria-label={job.title}
-        className="fixed inset-y-0 right-0 z-50 w-full max-w-md overflow-y-auto bg-surface p-5 shadow-2xl"
+        className="fixed inset-y-0 right-0 z-50 w-full max-w-md overflow-y-auto overscroll-contain bg-surface p-5 shadow-2xl"
         initial={{ x: 60, opacity: 0 }}
         animate={{ x: 0, opacity: 1 }}
         exit={{ x: 60, opacity: 0 }}
