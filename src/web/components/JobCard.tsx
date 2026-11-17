@@ -114,9 +114,9 @@ export function JobCard({ job, onOpenJob, onClear, onAdvance, onDrop, onHover, o
         <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-2">
           <motion.span
             className={`block h-full rounded-full ${TONE_BAR[tone]}`}
-            initial={{ width: 0 }}
+            initial={false}
             animate={{ width: `${job.fit ?? 0}%` }}
-            transition={{ duration: 0.8 }}
+            transition={{ duration: 0.3, ease: [0.23, 1, 0.32, 1] }}
           />
         </span>
       </div>

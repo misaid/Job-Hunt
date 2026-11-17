@@ -189,7 +189,7 @@ function Columns({ jobs, onOpenJob, onClear, onAdvance, onDrop, onRestore, onRej
                 className={`min-h-40 rounded-2xl p-2.5 ${over === stage.id ? 'bg-violet-soft' : 'bg-surface-2'}`}
               >
                 <h3 tabIndex={-1} data-stage-heading={stage.id} className="mb-2 flex items-center gap-2 px-1 text-base font-extrabold text-ink outline-none focus-visible:ring-2 focus-visible:ring-violet-ink">{stage.name}<span className="rounded-full bg-surface px-2 text-xs font-bold text-ink-muted">{column.length}</span></h3>
-                <AnimatePresence mode="popLayout">
+                <AnimatePresence mode="popLayout" initial={false}>
                   {column.map((job) => (
                     <JobCard key={job.id} job={job} onOpenJob={onOpenJob} onClear={onClear} onAdvance={onAdvance} onDrop={onDrop} onHover={setOver} onReject={onReject} {...(onNudge === undefined ? {} : { onNudge })} {...(now === undefined ? {} : { now })} />
                   ))}
