@@ -1,3 +1,5 @@
+# jobhunt
+
 <p align="center">
   <img src="docs/images/banner.svg" alt="J*b Hunt" width="100%">
 </p>
@@ -64,7 +66,7 @@ handles LinkedIn outreach. You approve every message and press Submit yourself.
 - [Try the dashboard without LinkedIn](#try-the-dashboard-without-linkedin)
 - [Requirements](#requirements)
 - [Documentation](#documentation)
-- [Credits and licenses](#credits-and-licenses)
+- [Credits](#credits)
 
 ## Features
 
@@ -200,7 +202,7 @@ The full documentation is in the [wiki](https://github.com/misaid/linkedin-mcp/w
 
 In the repository: [agent briefing prompt](docs/jobhunt-agent-prompt.md), [connect guides](docs/connect), [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md) and the [brand kit](https://github.com/misaid/linkedin-mcp/wiki/Brand).
 
-## Credits and licenses
+## Credits
 
 The packaged skills in `skills/` are built on two MIT licensed open source projects:
 
@@ -208,6 +210,8 @@ The packaged skills in `skills/` are built on two MIT licensed open source proje
 - [humanizer](https://github.com/blader/humanizer): the writing skill behind the humanizer gate.
 
 Both are declared MIT, see `LICENSES/`. The exact upstream commits are recorded in `skills/UPSTREAM.json`.
+
+### Licenses
 
 jobhunt itself is MIT licensed (see `LICENSE`). Security notes are in `SECURITY.md`; contributor setup is in `CONTRIBUTING.md`.
 
