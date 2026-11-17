@@ -212,6 +212,8 @@ h1, h2, h3 { font-family: "Bricolage Grotesque Variable", "DM Sans Variable", ui
   button:not(:disabled):active { transform: none; }
 }
 @keyframes jh-fade { from { opacity: 0; } to { opacity: 1; } }
+/* A loading notice waits 250ms before it fades in, so a fast answer never flashes it. */
+.enter-late { animation: jh-fade 200ms var(--ease-out) 250ms both; }
 
 /*
  * Tooltips: a quick fade and a small scale from the trigger. The old classes came from a plugin that
