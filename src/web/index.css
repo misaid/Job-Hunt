@@ -143,7 +143,7 @@ body {
   text-rendering: optimizeLegibility;
 }
 
-h1, h2, h3 { font-family: "Bricolage Grotesque Variable", "DM Sans Variable", ui-sans-serif, system-ui, sans-serif; }
+h1, h2, h3, h4 { font-family: "Bricolage Grotesque Variable", "DM Sans Variable", ui-sans-serif, system-ui, sans-serif; }
 
 /* Browser surfaces nobody draws, themed from the same palette instead of
    left at the user-agent default. */

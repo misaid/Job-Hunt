@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ChevronRight, Users2 } from 'lucide-react';
+import { ChevronRight, ExternalLink, Users2 } from 'lucide-react';
 import { Chip } from '@/components/Chip';
 import { EmptyState } from '@/components/EmptyState';
 import { ExportCsvButton } from '@/components/ExportCsvButton';
@@ -245,10 +245,11 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
                       rel="noreferrer noopener"
                       target="_blank"
                       title="Open LinkedIn profile"
+                      aria-label="Open LinkedIn profile"
                       onClick={(event) => event.stopPropagation()}
-                      className="rounded text-primary underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                      className="inline-flex rounded text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
                     >
-                      ↗
+                      <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
                     </a>
                     {onOpen ? <ChevronRight className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" /> : null}
                   </div>

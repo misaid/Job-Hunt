@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { motion, useDragControls } from 'motion/react';
-import { GripVertical } from 'lucide-react';
+import { GripVertical, Info, X } from 'lucide-react';
 import { Tip } from '@/components/ui/tooltip';
 import { dropTarget, fitTone, nextStage, stageAge, STAGES, type BoardStage } from '@/lib/board';
 import type { JobPayload } from '../../shared/api-contract';
@@ -89,22 +89,22 @@ export function JobCard({ job, onOpenJob, onClear, onAdvance, onDrop, onHover, o
               type="button"
               aria-label={`Details for ${job.title}`}
               data-job-details={job.id}
-              className="h-6 w-6 rounded-full bg-violet-soft text-xs font-bold italic text-violet-ink pointer-coarse:h-10 pointer-coarse:w-10"
+              className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-violet-soft text-violet-ink pointer-coarse:h-10 pointer-coarse:w-10"
               onClick={(event) => { event.stopPropagation(); onOpenJob(job.id); }}
               {...stop}
             >
-              i
+              <Info className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
           </Tip>
           <Tip label="Archive this job">
             <button
               type="button"
               aria-label={`Archive ${job.title}`}
-              className="h-6 w-6 rounded-full text-base leading-none text-ink-muted hover:bg-surface-2 hover:text-ink pointer-coarse:h-10 pointer-coarse:w-10"
+              className="inline-flex h-6 w-6 items-center justify-center rounded-full text-ink-muted hover:bg-surface-2 hover:text-ink pointer-coarse:h-10 pointer-coarse:w-10"
               onClick={(event) => { event.stopPropagation(); onClear(job.id); }}
               {...stop}
             >
-              ×
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
           </Tip>
         </div>

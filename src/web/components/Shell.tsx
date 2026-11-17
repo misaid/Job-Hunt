@@ -64,7 +64,7 @@ function Ring({ id, label, value, goal }: { id: string; label: string; value: nu
           initial={{ pathLength: 0 }} animate={{ pathLength: fraction }} transition={{ duration: 1, ease: 'easeOut' }}
         />
       </svg>
-      <div className="leading-tight"><small className="block text-[11px] font-bold text-ink-muted">{label}</small><b className="text-sm text-ink">{value} / {goal}</b></div>
+      <div className="leading-tight"><small className="block text-[11px] font-bold text-ink-muted">{label}</small><b className="text-sm tabular-nums text-ink">{value} / {goal}</b></div>
     </div>
   );
 }

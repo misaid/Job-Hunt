@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useReducer, useRef, useState, type Ref } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
+import { AlarmClock, Check } from 'lucide-react';
 import { useEndpoint, postJson } from '@/lib/api';
 import { canReview, describeActionError, READONLY_TEXT, draftSeed, CHECK_DEBOUNCE_MS, ReviewFlow, type ActionError } from '@/lib/compose';
 import DraftEditor from '@/components/DraftEditor';
@@ -166,9 +167,9 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
     <div className="space-y-3">
       <NotificationsStrip />
       <div className="flex flex-wrap items-center gap-x-6 gap-y-1 rounded-2xl bg-surface px-4 py-2.5 text-sm text-ink-muted">
-        <span><b className="mr-1 text-lg text-ink">{payload.counts.sent + done.size}</b> {payload.counts.sent + done.size === 1 ? 'message' : 'messages'} sent</span>
-        <span><b className="mr-1 text-lg text-ink">{payload.counts.accepted}</b> accepted</span>
-        {triage ? null : <span><b className="mr-1 text-lg text-ink">{all.length}</b> to do</span>}
+        <span><b className="mr-1 text-lg tabular-nums text-ink">{payload.counts.sent + done.size}</b> {payload.counts.sent + done.size === 1 ? 'message' : 'messages'} sent</span>
+        <span><b className="mr-1 text-lg tabular-nums text-ink">{payload.counts.accepted}</b> accepted</span>
+        {triage ? null : <span><b className="mr-1 text-lg tabular-nums text-ink">{all.length}</b> to do</span>}
         <span className="flex-1" />
         <button
           type="button"
@@ -181,7 +182,7 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
       </div>
       {current === null ? (
         <div role="status" className="rounded-2xl bg-surface p-8 text-center sm:p-12">
-          {snoozedRows.length > 0 ? <div className="text-4xl text-sun-ink">⏰</div> : <div className="text-4xl text-mint-ink">✓</div>}
+          {snoozedRows.length > 0 ? <AlarmClock className="mx-auto h-9 w-9 text-sun-ink" aria-hidden="true" /> : <Check className="mx-auto h-9 w-9 text-mint-ink" aria-hidden="true" />}
           <h2 className="mt-2 text-xl font-extrabold text-ink">{snoozedRows.length > 0 ? 'Nothing due right now' : 'Inbox zero'}</h2>
           <p className="text-sm text-ink-muted">
             {snoozedRows.length > 0
@@ -216,9 +217,9 @@ function TriageBar({ progress, sent, snoozedCount, position, count, disabled, on
   return (
     <div className="space-y-2 rounded-2xl bg-surface px-4 py-3">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-ink">
-        <b>{count} to go</b>
-        <span className="text-ink-muted">{sent} sent, {snoozedCount} snoozed</span>
-        <span className="text-ink-muted">Person {position} of {count}</span>
+        <b className="tabular-nums">{count} to go</b>
+        <span className="tabular-nums text-ink-muted">{sent} sent, {snoozedCount} snoozed</span>
+        <span className="tabular-nums text-ink-muted">Person {position} of {count}</span>
         <span className="flex-1" />
         <button type="button" disabled={disabled || position <= 1} onClick={() => onStep(-1)} className="min-h-6 rounded-lg bg-surface-2 px-2.5 py-1 text-xs font-bold text-ink disabled:opacity-50" aria-keyshortcuts="K">Back (K)</button>
         <button type="button" disabled={disabled || position >= count} onClick={() => onStep(1)} className="min-h-6 rounded-lg bg-surface-2 px-2.5 py-1 text-xs font-bold text-ink disabled:opacity-50" aria-keyshortcuts="J">Next (J)</button>
@@ -252,7 +253,7 @@ function Queue({ groups, currentId, onPick, disabled, snoozed, onWake }: { group
     <aside className="max-h-[70vh] space-y-3 overflow-y-auto rounded-2xl bg-surface p-2">
       {groups.map((group) => (
         <div key={group.rung}>
-          <div className="mb-1 flex items-center justify-between px-2 text-xs font-extrabold uppercase tracking-wide text-ink-muted"><span>{group.label}</span><span>{group.entries.length}</span></div>
+          <div className="mb-1 flex items-center justify-between px-2 text-xs font-extrabold uppercase tracking-wide text-ink-muted"><span>{group.label}</span><span className="tabular-nums">{group.entries.length}</span></div>
           <AnimatePresence initial={false}>
             {group.entries.map((entry) => {
               const on = entry.personId === currentId;

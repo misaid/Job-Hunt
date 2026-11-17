@@ -1,5 +1,6 @@
 import { Fragment, useRef, useState } from 'react';
 import { motion } from 'motion/react';
+import { X } from 'lucide-react';
 import { fitTone, stageLabel, stageTimeline } from '@/lib/board';
 import { Button } from '@/components/ui/button';
 import { useModalFocus } from '@/lib/modal-focus';
@@ -69,7 +70,7 @@ export default function JobPanel({ detail, onClose, onOpenCampaign, onOpenOutrea
         exit={{ x: 60, opacity: 0 }}
         transition={{ type: 'spring', stiffness: 380, damping: 36 }}
       >
-        <button type="button" aria-label="Close" className="absolute right-4 top-4 h-8 w-8 rounded-full text-xl text-ink-muted hover:bg-surface-2" onClick={onClose}>×</button>
+        <button type="button" aria-label="Close" className="absolute right-4 top-4 inline-flex h-8 w-8 items-center justify-center rounded-full text-ink-muted hover:bg-surface-2" onClick={onClose}><X className="h-4 w-4" aria-hidden="true" /></button>
         <h2 className="pr-10 text-xl font-extrabold text-ink">{job.title}</h2>
         <small className="text-ink-muted">{job.company}</small>
         <div className="mt-2.5 flex flex-wrap gap-1.5">
