@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { LayoutGroup, motion } from 'motion/react';
 import { Monitor, Moon, RefreshCw, Search, Sun } from 'lucide-react';
+import { Tip, TooltipProvider } from '@/components/ui/tooltip';
 import { TABS, type Tab, type ThemePref } from '@/lib/tabs';
 import { formatAge } from '@/lib/format';
 import type { SummaryPayload } from '../../shared/api-contract';
@@ -78,6 +79,8 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, t
     nav.current?.querySelector<HTMLElement>('[aria-current="page"]')?.scrollIntoView?.({ inline: 'nearest', block: 'nearest' });
   }, [tab]);
   return (
+    // The app's one tooltip provider: every Tip below shares its delays.
+    <TooltipProvider>
     <div className="mx-auto max-w-6xl px-4 py-5 sm:px-6">
       <a href="#main" onClick={(event) => { event.preventDefault(); document.getElementById('main')?.focus(); }} className="sr-only rounded-xl bg-violet px-3 py-2 text-sm font-bold text-on-violet focus:not-sr-only focus:absolute focus:left-4 focus:top-2 focus:z-50">Skip to content</a>
       {disconnected ? <DisconnectedBanner /> : null}
@@ -115,28 +118,30 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, t
             Refresh
           </button>
           {onPalette === undefined ? null : (
+            <Tip label="Search and jump (Ctrl/Cmd+K)">
+              <button
+                type="button"
+                aria-label="Search and jump"
+                aria-haspopup="dialog"
+                aria-keyshortcuts="Control+K Meta+K"
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-surface px-2 text-ink-muted outline-none hover:text-ink focus-visible:ring-2 focus-visible:ring-violet-ink sm:h-7"
+                onClick={onPalette}
+              >
+                <Search className="h-3.5 w-3.5" aria-hidden="true" />
+                <span className="hidden text-xs font-medium sm:inline">Search</span>
+              </button>
+            </Tip>
+          )}
+          <Tip label={`Theme: ${theme}`}>
             <button
               type="button"
-              aria-label="Search and jump"
-              aria-haspopup="dialog"
-              aria-keyshortcuts="Control+K Meta+K"
-              title="Search and jump (Ctrl/Cmd+K)"
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-surface px-2 text-ink-muted outline-none hover:text-ink focus-visible:ring-2 focus-visible:ring-violet-ink sm:h-7"
-              onClick={onPalette}
+              aria-label={`Theme: ${theme}. Switch to ${NEXT_THEME[theme]}`}
+              className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-surface text-ink-muted hover:text-ink"
+              onClick={() => onTheme(NEXT_THEME[theme])}
             >
-              <Search className="h-3.5 w-3.5" aria-hidden="true" />
-              <span className="hidden text-xs font-medium sm:inline">Search</span>
+              {THEME_ICON[theme]}
             </button>
-          )}
-          <button
-            type="button"
-            aria-label={`Theme: ${theme}. Switch to ${NEXT_THEME[theme]}`}
-            title={`Theme: ${theme}`}
-            className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-surface text-ink-muted hover:text-ink"
-            onClick={() => onTheme(NEXT_THEME[theme])}
-          >
-            {THEME_ICON[theme]}
-          </button>
+          </Tip>
         </div>
       </header>
       <LayoutGroup id="tabs">
@@ -165,5 +170,6 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, t
       </LayoutGroup>
       <main id="main" tabIndex={-1} className="outline-none">{children}</main>
     </div>
+    </TooltipProvider>
   );
 }
