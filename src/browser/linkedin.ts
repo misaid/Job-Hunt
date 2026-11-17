@@ -31,6 +31,24 @@ export const SELECTORS = {
    * "People also viewed" rail, i.e. a stranger's button.
    */
   connectControl: (slug: string) => `a[href*="custom-invite"][href*="vanityName=${slug}"]`,
+  /**
+   * The profile top card's action row. A profile that leads with Follow has no
+   * Connect anchor at all: Connect is an item in this row's More menu.
+   */
+  profileActions: '.pvs-profile-actions',
+  /** The More trigger inside the top card actions. */
+  moreButton: /^more(\s+actions)?$/i,
+  /**
+   * The same trigger when the action row cannot be found, by its exact label.
+   * "More options" buttons on other people's cards must never match.
+   */
+  moreActionsButton: /^more actions$/i,
+  /** The dropdown a More trigger opens. */
+  dropdownMenu: '.artdeco-dropdown__content, [role="menu"]',
+  /** A clickable entry inside that dropdown. */
+  dropdownItem: '[role="menuitem"], [role="button"], a, .artdeco-dropdown__item',
+  /** The Connect entry inside the More dropdown. */
+  connectMenuItem: /^\s*(?:connect|invite\b.*\bto connect)\s*$/i,
   /** The invitation dialog the Connect control opens. */
   inviteDialog: 'div.send-invite, div[aria-labelledby="send-invite-modal"]',
   pendingBadge: /pending/i,

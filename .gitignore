@@ -5,7 +5,6 @@ dist/
 tests/fixtures/raw/
 upstream-*.patch
 
-# AI-assisted working files: kept local, not published
 screenshots/
 shots/
 docs/superpowers/
