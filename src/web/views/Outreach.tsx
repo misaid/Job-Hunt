@@ -115,7 +115,7 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
     try {
       await Promise.all(targets.map((id) => postJson('/api/today/unsnooze', { personId: id })));
     } catch {
-      setToast({ id: Date.now(), text: 'Could not undo the snooze. Try again.' });
+      setToast({ id: Date.now(), text: 'Could not undo the snooze. Try again.', kind: 'error' });
       return;
     }
     setSnoozed((previous) => {

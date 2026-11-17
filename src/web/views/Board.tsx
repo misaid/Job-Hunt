@@ -33,6 +33,10 @@ export default function Board({ payload, onOpenJob, onNudge, now }: BoardProps) 
     toastId.current += 1;
     setToast({ id: toastId.current, text, ...(undo === undefined ? {} : { undo }) });
   }, []);
+  const sayError = useCallback((err: unknown): void => {
+    toastId.current += 1;
+    setToast({ id: toastId.current, text: err instanceof Error ? err.message : String(err), kind: 'error' });
+  }, []);
   const dismiss = useCallback(() => setToast(null), []);
   const jobsRef = useRef(jobs);
   jobsRef.current = jobs;
@@ -72,9 +76,9 @@ export default function Board({ payload, onOpenJob, onNudge, now }: BoardProps) 
       onDone(before.title);
     } catch (err) {
       if (call.isLatest()) setJobs((current) => current.map((job) => (job.id === id ? before : job)));
-      say(err instanceof Error ? err.message : String(err));
+      sayError(err);
     }
-  }, [say, tracker]);
+  }, [say, sayError, tracker]);
 
   const restore = useCallback(async (id: string): Promise<void> => {
     const before = jobsRef.current.find((job) => job.id === id);
@@ -110,10 +114,10 @@ export default function Board({ payload, onOpenJob, onNudge, now }: BoardProps) 
       say(`${created.title} added to Applied`);
       return true;
     } catch (err) {
-      say(err instanceof Error ? err.message : String(err));
+      sayError(err);
       return false;
     }
-  }, [say]);
+  }, [say, sayError]);
 
   const nudge = (job: JobPayload): void => {
     if (onNudge === undefined || onNudge(job)) return;
