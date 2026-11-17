@@ -75,6 +75,28 @@ describe('Outreach triage mode', () => {
     expect(screen.getByRole('dialog')).toBeTruthy();
   });
 
+  it('backing out of a review opened with R fades the dialog out and leaves focus on "Review and send"', async () => {
+    const user = userEvent.setup();
+    render(<Outreach payload={payload} />);
+    // Focus sits on the triage toggle when R is pressed, so that is what "opened" the dialog.
+    await user.click(await screen.findByRole('button', { name: 'Triage mode' }));
+    await screen.findByRole('button', { name: 'Read thread and draft' });
+    fireEvent.keyDown(window, { key: 'd' });
+    const reviewButton = await screen.findByRole('button', { name: 'Review and send' });
+    await waitFor(() => expect((reviewButton as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.keyDown(window, { key: 'r' });
+    await screen.findByRole('dialog', { name: 'Review before sending' });
+    expect(document.body.style.overflow).toBe('hidden');
+    fireEvent.click(screen.getByRole('button', { name: 'Back to editing' }));
+    // The exit animation keeps the node for a moment; once it is gone the page scrolls again.
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    // The unlock and the focus restore run in the dialog's effect cleanup, just after the node goes.
+    await waitFor(() => expect(document.body.style.overflow).toBe(''));
+    // The late focus restore must not pull focus back to the triage toggle.
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Review and send' }));
+    expect(calls.some((call) => call.includes('/send'))).toBe(false);
+  });
+
   it('S snoozes until tomorrow and opens the next person, counted apart from sends', async () => {
     const user = userEvent.setup();
     render(<Outreach payload={payload} />);

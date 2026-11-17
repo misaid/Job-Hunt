@@ -41,7 +41,7 @@ export function PacingBar({ rows, className }: PacingBarProps) {
               </span>
             </div>
             <span className="pacing-track mt-1.5 block h-1.5 w-full overflow-hidden rounded-full bg-muted" aria-hidden="true">
-              <i className={cn('block h-full rounded-full transition-all', trackColor(daily))} style={{ width: `${daily}%` }} />
+              <i className={cn('block h-full rounded-full transition-[width] duration-300 ease-[var(--ease-out)]', trackColor(daily))} style={{ width: `${daily}%` }} />
             </span>
           </div>
         );
