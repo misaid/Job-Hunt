@@ -113,10 +113,12 @@ const STRANGER_CONNECT = 'Invite Leslie Morra, CRSP to connect';
  *    an item in the top card's More menu;
  *  - when the account is out of free custom notes, the note box never appears.
  */
-function fakeInviteSession(slug: string, opts: { noteAvailable?: boolean; confirmed?: boolean; connectUnderMore?: boolean } = {}) {
+function fakeInviteSession(slug: string, opts: { noteAvailable?: boolean; confirmed?: boolean; connectUnderMore?: boolean; noTopCard?: boolean; menuHref?: string } = {}) {
   const noteAvailable = opts.noteAvailable ?? true;
   const confirmed = opts.confirmed ?? true;
   const connectUnderMore = opts.connectUnderMore ?? false;
+  // Newer markup has no .pvs-profile-actions row; the More button is found by name on the page.
+  const noTopCard = opts.noTopCard ?? false;
   const clicks: string[] = [];
   let dialogOpen = false;
   let menuOpen = false;
@@ -135,6 +137,7 @@ function fakeInviteSession(slug: string, opts: { noteAvailable?: boolean; confir
         if (id === 'more-button') menuOpen = true;
       },
       fill: async () => undefined,
+      getAttribute: async () => (id === 'menu-connect' ? opts.menuHref ?? null : null),
       isVisible: async () => {
         if (id === 'invite-dialog') return dialogOpen;
         if (id === 'note-textarea') return noteAvailable;
@@ -165,11 +168,12 @@ function fakeInviteSession(slug: string, opts: { noteAvailable?: boolean; confir
   const moreButton = locator('more-button');
   const moreButtons = {
     filter: () => moreButtons,
+    first: () => moreButton,
     count: async () => 1,
     nth: () => moreButton,
   };
   const topCard = {
-    count: async () => (connectUnderMore ? 1 : 0),
+    count: async () => (connectUnderMore && !noTopCard ? 1 : 0),
     getByRole: (role: string, o: { name?: RegExp } = {}) => {
       if (role === 'button' && o.name) return moreButtons;
       return locator('top-card-control');
@@ -184,6 +188,7 @@ function fakeInviteSession(slug: string, opts: { noteAvailable?: boolean; confir
       + `<div aria-label="Dana Reed Verified Profile 2nd"><h1>Dana Reed</h1><p>· 2nd</p></div></a>`,
     waitForTimeout: async () => undefined,
     getByRole: (role: string, o: { name?: RegExp } = {}) => {
+      if (role === 'button' && o.name && o.name.test('More') && !o.name.test(STRANGER_CONNECT)) return moreButtons;
       if (role === 'button' && o.name && o.name.test(STRANGER_CONNECT)) return locator('stranger-connect-button');
       if (role === 'button' && o.name && o.name.test('Add a note')) return locator('add-note');
       if (role === 'button' && o.name && o.name.test('Send without a note')) return locator('send');
@@ -193,6 +198,7 @@ function fakeInviteSession(slug: string, opts: { noteAvailable?: boolean; confir
     locator: (selector: string) => {
       if (selector === '.pvs-profile-actions') return topCard;
       if (selector.includes(slug)) return connectCandidates;
+      if (selector.includes('artdeco-dropdown__content')) return menu;
       if (selector.includes('send-invite')) return locator('invite-dialog');
       if (selector.includes('textarea')) return locator('note-textarea');
       return locator('other');
@@ -758,6 +764,24 @@ describe('PlaywrightBrowser writes', () => {
     expect(clicks).toContain('more-button');
     expect(clicks).toContain('menu-connect');
     expect(clicks).not.toContain('stranger-connect-button');
+  });
+
+  it('finds the More button by name when the top card has no actions row (newer markup)', async () => {
+    const { handle, clicks } = fakeInviteSession('dana-reed', { connectUnderMore: true, noTopCard: true });
+    const browser = new PlaywrightBrowser(handle, tempDir());
+    await expect(browser.sendInvite('dana-reed')).resolves.toEqual({ status: 'sent' });
+    expect(clicks).toContain('more-button');
+    expect(clicks).toContain('menu-connect');
+    expect(clicks).not.toContain('stranger-connect-button');
+  });
+
+  it("never clicks a Connect item in the More menu that invites a different person", async () => {
+    const { handle, clicks } = fakeInviteSession('dana-reed', {
+      connectUnderMore: true, noTopCard: true, menuHref: '/preload/custom-invite/?vanityName=someone-else',
+    });
+    const browser = new PlaywrightBrowser(handle, tempDir());
+    await expect(browser.sendInvite('dana-reed')).rejects.toMatchObject({ code: 'INVITE_UNAVAILABLE' });
+    expect(clicks).not.toContain('menu-connect');
   });
 
   it('reports NOTE_UNAVAILABLE and sends nothing when the note box never appears', async () => {
