@@ -431,7 +431,7 @@ export class PlaywrightBrowser implements Browser {
       await candidates.nth(i).click({ timeout: 5_000 }).catch(() => undefined);
       if (await this.invitationDialogIsOpen()) return;
     }
-    if (await this.openInviteFromMoreMenu()) return;
+    if (await this.openInviteFromMoreMenu(slug)) return;
     throw new AppError(
       'INVITE_UNAVAILABLE',
       'could not open the invitation dialog',
@@ -444,20 +444,28 @@ export class PlaywrightBrowser implements Browser {
     return this.session.page.locator(SELECTORS.inviteDialog).first().isVisible().catch(() => false);
   }
 
+  /** Waits for the dialog to render: a menu item opens it a moment after the click, unlike the card's own anchor. */
+  private async invitationDialogOpens(timeoutMs = 5_000): Promise<boolean> {
+    return this.session.page.locator(SELECTORS.inviteDialog).first()
+      .waitFor({ state: 'visible', timeout: timeoutMs }).then(() => true, () => false);
+  }
+
   /**
    * Profiles that lead with Follow have no direct Connect control: Connect is an
    * item in the top card's More menu. Only that card's menu is used, so a
    * Connect button on a stranger in the "People also viewed" rail can never be
    * mistaken for this person's.
    */
-  private async openInviteFromMoreMenu(): Promise<boolean> {
+  private async openInviteFromMoreMenu(slug: string): Promise<boolean> {
     const page = this.session.page;
     const topCard = page.locator(SELECTORS.profileActions);
     const scoped = (await topCard.count().catch(() => 0)) > 0;
     const moreButtons = scoped
       ? topCard.getByRole('button', { name: SELECTORS.moreButton })
-      : page.getByRole('button', { name: SELECTORS.moreActionsButton });
+      : page.getByRole('button', { name: SELECTORS.moreButton });
     const visible = moreButtons.filter({ visible: true });
+    // The card renders after the page's own load events; give the trigger time to appear.
+    await visible.first().waitFor({ state: 'visible', timeout: 8_000 }).catch(() => undefined);
     const count = await visible.count().catch(() => 0);
     for (let i = 0; i < count; i += 1) {
       await visible.nth(i).click({ timeout: 5_000 }).catch(() => undefined);
@@ -470,8 +478,11 @@ export class PlaywrightBrowser implements Browser {
           .filter({ visible: true })
           .first();
         if ((await item.count().catch(() => 0)) === 0) continue;
+        // A Connect item that names a different person's invite is a stranger's.
+        const href = await item.getAttribute('href').catch(() => null);
+        if (href !== null && href.includes('vanityName=') && !href.includes(`vanityName=${slug}`)) continue;
         await item.click({ timeout: 5_000 }).catch(() => undefined);
-        if (await this.invitationDialogIsOpen()) return true;
+        if (await this.invitationDialogOpens()) return true;
       }
       // A menu that held no Connect item must not block the next More trigger.
       await page.keyboard.press('Escape').catch(() => undefined);
