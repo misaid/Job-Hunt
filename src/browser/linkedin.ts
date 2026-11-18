@@ -32,17 +32,18 @@ export const SELECTORS = {
    */
   connectControl: (slug: string) => `a[href*="custom-invite"][href*="vanityName=${slug}"]`,
   /**
-   * The profile top card's action row. A profile that leads with Follow has no
-   * Connect anchor at all: Connect is an item in this row's More menu.
+   * The profile top card's action row, when LinkedIn still renders it with this
+   * class. A profile that leads with Follow has no Connect anchor at all:
+   * Connect is an item in the More menu. Newer markup has obfuscated class
+   * names and no such row, so the More trigger is then found by its exact name.
    */
   profileActions: '.pvs-profile-actions',
-  /** The More trigger inside the top card actions. */
-  moreButton: /^more(\s+actions)?$/i,
   /**
-   * The same trigger when the action row cannot be found, by its exact label.
-   * "More options" buttons on other people's cards must never match.
+   * The More trigger, by its exact accessible name ("More" or "More actions").
+   * "More options" and "… more" buttons on posts and other people's cards never
+   * match.
    */
-  moreActionsButton: /^more actions$/i,
+  moreButton: /^more(\s+actions)?$/i,
   /** The dropdown a More trigger opens. */
   dropdownMenu: '.artdeco-dropdown__content, [role="menu"]',
   /** A clickable entry inside that dropdown. */
