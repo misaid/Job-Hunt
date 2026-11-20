@@ -8,6 +8,7 @@ import type { Deps } from '../../src/deps.js';
 import { BrowserMutex } from '../../src/runtime/browser-mutex.js';
 import { createDashboardActions } from '../../src/dashboard/actions-impl.js';
 import type { ClaudeRunner } from '../../src/agent/claude-draft.js';
+import { savePrompt } from '../../src/prompts/store.js';
 
 let dir: string;
 let deps: Deps;
@@ -156,5 +157,20 @@ describe('personalize from the owner\'s text', () => {
     const res = await make().personalize(personId, v.id, '   ');
     expect(prompts[0]).toContain('Filled-in message:\nHi Dana, [Mutual Friend] suggested I write about the Staff Engineer opening.');
     expect(res.unfilled).toEqual(['[Mutual Friend]']);
+  });
+});
+
+describe("personalize uses the owner's edited wording", () => {
+  it('a prompt saved after the server started is in the very next personalize call', async () => {
+    const v = save(TEMPLATE);
+    const actions = make();
+    await actions.personalize(personId, v.id);
+    expect(prompts[0]).not.toContain('Make it sound like a text to a friend.');
+    savePrompt(dir, 'personalize', 'Make it sound like a text to a friend.');
+    savePrompt(dir, 'style', 'Never more than two sentences.');
+    await actions.personalize(personId, v.id);
+    expect(prompts[1]).toContain('Make it sound like a text to a friend.');
+    expect(prompts[1]).toContain('Never more than two sentences.');
+    expect(prompts[1]).toContain('<data>');
   });
 });

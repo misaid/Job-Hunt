@@ -5,15 +5,11 @@ import { todayRungs } from '../domain/analytics.js';
 import { getOutreachContext } from '../tools/discovery.js';
 import { renderUntrustedPosts, renderUntrustedProfile, UNTRUSTED_INSTRUCTION } from '../domain/draft-context.js';
 import { AppError } from '../errors.js';
+import { styleSection } from '../prompts/compose.js';
+import { loadPrompts } from '../prompts/store.js';
 
 const STAGES = ['connection_note', 'first_message', 'follow_up'] as const;
 type Stage = (typeof STAGES)[number];
-
-const STAGE_GUIDANCE: Record<Stage, string> = {
-  connection_note: 'Write a connection note using the campaign, the person, and the profile. Respect noteMaxChars. No links, no resume talk, no flattery about "synergy".',
-  first_message: 'Write the first message after acceptance. Reference the actual role and one concrete proof point from the profile. Respect messageMaxChars.',
-  follow_up: 'Write a short follow-up that adds one new piece of value. Do not guilt them, do not ask "just checking in". Respect messageMaxChars.',
-};
 
 const PREPARE_TOOL: Record<Stage, string> = {
   connection_note: 'prepare_connection_request',
@@ -51,13 +47,16 @@ export async function draftOutreachPrompt(deps: Deps, args: { personId: string; 
   });
   const stage = args.stage ?? (context.relationship === 'connected' ? 'first_message' : 'connection_note');
   const profile = context.profile;
+  // Read per call, so an edit saved in Settings is used by the next draft with no restart.
+  const prompts = loadPrompts(deps.config.dataDir);
   if (profile === null) {
     throw new AppError('PROFILE_MISSING', 'no candidate profile is saved', 'Run save_my_profile before asking for a draft, or the draft will invent your background.');
   }
   const text = [
     `Draft a LinkedIn ${stage.replace('_', ' ')} for ${context.person.name}.`,
     '',
-    STAGE_GUIDANCE[stage],
+    prompts[stage],
+    ...styleSection(prompts.style),
     '',
     'Rules:',
     '- Nothing is sent from this prompt. Return the draft only.',

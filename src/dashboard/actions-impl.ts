@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type { Deps } from '../deps.js';
 import { AppError, type ErrorCode } from '../errors.js';
 import type { BrowserMutex } from '../runtime/browser-mutex.js';
+import { loadPrompts } from '../prompts/store.js';
 import { draftReply, personalizeVariant, runClaudeCli, type ClaudeRunner } from '../agent/claude-draft.js';
 import { checkAcceptedConnections, checkInbox, checkReplies, getOutreachContext } from '../tools/discovery.js';
 import { prepareMessage, sendMessage } from '../tools/actions.js';
@@ -161,6 +162,7 @@ export function createDashboardActions(
         profile: ctx.profile,
         conversation: { messages, sentiment: ctx.conversation?.sentiment ?? null },
         limits: { messageMaxChars: ctx.limits.messageMaxChars },
+        prompts: loadPrompts(deps.config.dataDir),
       }, opts.runClaude ?? runClaudeCli, {
         usage: { dataDir: deps.config.dataDir, purpose: 'reply_draft', personId, ...(campaignId ? { campaignId } : {}) },
       });
@@ -323,6 +325,7 @@ export function createDashboardActions(
         template: variant.template,
         filled,
         limits: { messageMaxChars: ctx.limits.messageMaxChars },
+        prompts: loadPrompts(deps.config.dataDir),
       }, opts.runClaude ?? runClaudeCli, {
         usage: { dataDir: deps.config.dataDir, purpose: 'personalize', personId, ...(campaignId ? { campaignId } : {}) },
       });

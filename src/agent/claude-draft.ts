@@ -1,5 +1,7 @@
 import { spawn } from 'node:child_process';
 import { tmpdir } from 'node:os';
+import { wordingSections } from '../prompts/compose.js';
+import { defaultPromptTexts, type PromptTexts } from '../prompts/store.js';
 import { AppError } from '../errors.js';
 import { forbiddenCharactersIn, unresolvedPlaceholders } from '../domain/validation.js';
 import { recordUsage } from '../usage/log.js';
@@ -60,6 +62,8 @@ export interface DraftInput {
   profile: CandidateProfile | null;
   conversation: { messages: ThreadMessage[]; sentiment: ReplySentiment | null };
   limits: { messageMaxChars: number };
+  /** The owner's editable wording; absent means the defaults. */
+  prompts?: PromptTexts;
 }
 
 export interface DraftOutput { draft: string; sentiment: ReplySentiment }
@@ -74,6 +78,7 @@ function unavailable(message: string): AppError {
 
 export function buildDraftPrompt(input: DraftInput): string {
   const { person, campaign, profile, conversation, limits } = input;
+  const texts = input.prompts ?? defaultPromptTexts();
   const thread = conversation.messages
     .map((m) => `${m.direction === 'out' ? 'owner' : person.name}: ${m.text}`)
     .join('\n');
@@ -98,9 +103,9 @@ export function buildDraftPrompt(input: DraftInput): string {
     '',
     'Rules:',
     `- The draft must be at most ${limits.messageMaxChars} characters.`,
-    '- Write plainly, in the owner\'s voice, and answer what the person last said.',
     '- Do not leave placeholders; use real names only.',
     '- never use [ ] < > { } characters',
+    ...wordingSections(texts.reply, texts.style),
     '',
     'Reply with only a JSON object, no other text:',
     '{"draft": string, "sentiment": "positive"|"neutral"|"negative"}',
@@ -243,10 +248,13 @@ export interface PersonalizeInput {
   /** The template with the person and campaign filled in: the starting point. */
   filled: string;
   limits: DraftInput['limits'];
+  /** The owner's editable wording; absent means the defaults. */
+  prompts?: PromptTexts;
 }
 
 export function buildPersonalizePrompt(input: PersonalizeInput): string {
   const { person, campaign, profile, template, filled, limits } = input;
+  const texts = input.prompts ?? defaultPromptTexts();
   const lines = [
     'You are personalizing the first LinkedIn message from the account owner ("owner") to the person below. Start from the filled-in message and make it read as if the owner wrote it for this person.',
     '',
@@ -265,12 +273,10 @@ export function buildPersonalizePrompt(input: PersonalizeInput): string {
   lines.push(
     '',
     'Rules:',
-    '- Keep the template\'s structure and meaning; change the wording only where it makes the message fit this person.',
     `- The draft must be at most ${limits.messageMaxChars} characters.`,
-    '- Write plainly, in the first person, in the owner\'s voice.',
-    '- Do not use em dashes.',
     '- Do not leave placeholders; use real names only.',
     '- never use [ ] < > { } characters',
+    ...wordingSections(texts.personalize, texts.style),
     '',
     'Reply with only a JSON object, no other text:',
     '{"draft": string}',

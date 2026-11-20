@@ -82,3 +82,8 @@ export function resetPrompt(dataDir: string, id: PromptId): void {
   const { [id]: _removed, ...rest } = overrides;
   writeOverrides(dataDir, rest);
 }
+
+/** Every prompt at its default. For callers that were given no texts. */
+export function defaultPromptTexts(): PromptTexts {
+  return Object.fromEntries(PROMPT_IDS.map((id) => [id, PROMPTS[id].defaultText])) as PromptTexts;
+}
