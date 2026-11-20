@@ -1,5 +1,4 @@
 import { BarChart3, Building2, Calendar, Filter, Gauge, Hourglass, LineChart, Target, TrendingUp } from 'lucide-react';
-import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { DurationHistogram } from '@/components/charts/DurationHistogram';
 import { FunnelChart } from '@/components/charts/FunnelChart';
@@ -33,26 +32,6 @@ export default function Performance({ payload, groupBy, onGroupBy }: Performance
 
   return (
     <div className="space-y-3">
-      <div className="inline-flex flex-wrap items-center gap-0.5 rounded-lg border bg-muted/50 p-1">
-        {GROUP_BY_OPTIONS.map((option) => {
-          const Icon = GROUP_BY_ICONS[option];
-          return (
-            <Button
-              key={option}
-              type="button"
-              variant={option === groupBy ? 'default' : 'ghost'}
-              size="sm"
-              className={cn('link h-7 gap-1.5 px-2.5 text-xs', option === groupBy ? '' : 'hover:bg-background')}
-              data-group={option}
-              onClick={() => onGroupBy(option)}
-            >
-              <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-              by {option}
-            </Button>
-          );
-        })}
-      </div>
-
       <Card className="shadow-sm">
         <CardHeader className="p-3.5 pb-1">
           <CardTitle className="flex items-center gap-2 text-sm">
@@ -101,6 +80,27 @@ export default function Performance({ payload, groupBy, onGroupBy }: Performance
           </CardTitle>
         </CardHeader>
         <CardContent className="p-3.5 pt-1">
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            <span className="text-xs font-bold text-ink-muted">Group by</span>
+            <div role="group" aria-label="Group the results by" className="inline-flex flex-wrap rounded-xl bg-surface-2 p-0.5">
+              {GROUP_BY_OPTIONS.map((option) => {
+                const Icon = GROUP_BY_ICONS[option];
+                return (
+                  <button
+                    key={option}
+                    type="button"
+                    aria-pressed={option === groupBy}
+                    data-group={option}
+                    className={cn('link inline-flex h-7 items-center gap-1.5 rounded-[10px] px-2.5 text-xs font-bold', option === groupBy ? 'bg-surface text-ink shadow-sm' : 'text-ink-muted hover:text-ink')}
+                    onClick={() => onGroupBy(option)}
+                  >
+                    <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                    by {option}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
           {groups.groups.length === 0 ? (
             <p className="empty text-xs text-muted-foreground">
               {shown === 'variant'

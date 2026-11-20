@@ -8,6 +8,21 @@ export interface BrowserMutexOptions {
   /** How long a routine (background) caller waits before BROWSER_BUSY. Default 5 minutes. */
   routineWaitMs?: number;
   onBusyChange?: (busy: boolean, label: string | null) => void;
+  /**
+   * Called once per run that held the lock (not for a reentrant run, and not for one that never
+   * acquired it), after the lock is released. A throwing observer never changes the run.
+   */
+  onRun?: (e: BrowserRunEvent) => void;
+}
+
+export interface BrowserRunEvent {
+  label: string;
+  priority: BrowserPriority;
+  /** From the call until the lock was granted. */
+  waitedMs: number;
+  /** From the grant until the lock was released. */
+  heldMs: number;
+  outcome: 'ok' | 'error';
 }
 
 /** One per held run. Cleared on release, so a continuation that outlives the run (a stray timer, a
@@ -56,6 +71,7 @@ export class BrowserMutex {
   private readonly waitMs: number;
   private readonly routineWaitMs: number;
   private readonly onBusyChange?: (busy: boolean, label: string | null) => void;
+  private readonly onRun?: (e: BrowserRunEvent) => void;
   private readonly held = new AsyncLocalStorage<Hold>();
   private readonly queue: Waiter[] = [];
   private currentLabel: string | null = null;
@@ -66,6 +82,7 @@ export class BrowserMutex {
     this.waitMs = opts.waitMs ?? DEFAULT_BROWSER_WAIT_MS;
     this.routineWaitMs = opts.routineWaitMs ?? 5 * 60_000;
     this.onBusyChange = opts.onBusyChange;
+    this.onRun = opts.onRun;
   }
 
   current(): string | null {
@@ -81,13 +98,29 @@ export class BrowserMutex {
     }
     const priority = opts.priority ?? ambientPriority.getStore() ?? 'interactive';
     const waitMs = opts.waitMs ?? (priority === 'routine' ? this.routineWaitMs : this.waitMs);
+    const requestedAt = Date.now();
     await this.acquire(label, priority, waitMs);
+    const grantedAt = Date.now();
     const hold: Hold = { owner: this, active: true };
+    let outcome: BrowserRunEvent['outcome'] = 'ok';
     try {
       return await this.held.run(hold, fn);
+    } catch (err) {
+      outcome = 'error';
+      throw err;
     } finally {
       hold.active = false;
+      const releasedAt = Date.now();
       this.release();
+      this.report({ label, priority, waitedMs: grantedAt - requestedAt, heldMs: releasedAt - grantedAt, outcome });
+    }
+  }
+
+  private report(event: BrowserRunEvent): void {
+    try {
+      this.onRun?.(event);
+    } catch {
+      // An observer must never change the outcome of a browser action.
     }
   }
 

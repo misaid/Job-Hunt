@@ -2,18 +2,26 @@ import { createHash } from 'node:crypto';
 import type { Deps } from '../deps.js';
 import { AppError, type ErrorCode } from '../errors.js';
 import type { BrowserMutex } from '../runtime/browser-mutex.js';
-import { draftReply, runClaudeCli, type ClaudeRunner } from '../agent/claude-draft.js';
-import { checkReplies, getOutreachContext } from '../tools/discovery.js';
+import { loadPrompts } from '../prompts/store.js';
+import { draftReply, personalizeVariant, runClaudeCli, type ClaudeRunner } from '../agent/claude-draft.js';
+import { checkAcceptedConnections, checkInbox, checkReplies, getOutreachContext } from '../tools/discovery.js';
 import { prepareMessage, sendMessage } from '../tools/actions.js';
 import { personMediaKey } from '../media/paths.js';
 import type { Approval, ThreadMessage } from '../types.js';
 import { charCount, messageProblems } from '../domain/validation.js';
+import { fillVariantTemplate, leftoverTokens } from '../domain/variant-fill.js';
+import { resolveVariantId } from '../domain/variants.js';
 import { assertPacing, assertQuietHours } from '../domain/pacing.js';
-import type { DashboardActions, DraftCheck, ReadAndDraftResult, ReviewResult, SendResult } from './actions.js';
+import type {
+  CheckAcceptedResult, CheckInboxResult, CheckRepliesResult, DashboardActions, DraftCheck, ReadAndDraftResult, ReviewResult, SendResult, VariantDraftResult,
+} from './actions.js';
 
 /** sha256 hex of the NFC-normalized text. */
 export const textHash = (text: string): string =>
   createHash('sha256').update(text.normalize('NFC'), 'utf8').digest('hex');
+
+/** The most profiles one dashboard-started accepted check visits in a single browser hold. */
+export const DASHBOARD_ACCEPTED_CHECK_LIMIT = 10;
 
 export function createDashboardActions(
   deps: Deps,
@@ -58,7 +66,7 @@ export function createDashboardActions(
     return { ok: problems.length === 0, problems, charCount: charCount(text), limit: settings.messageMaxChars };
   }
 
-  async function review(personId: string, text: string): Promise<ReviewResult> {
+  async function review(personId: string, text: string, variantRef?: string): Promise<ReviewResult> {
     const person = deps.store.getPerson(personId);
     // Validate before touching any earlier approval, so a bad text never cancels a good one.
     const settings = deps.store.getSettings();
@@ -67,6 +75,8 @@ export function createDashboardActions(
       priorMessages: deps.store.messagesTo(person.id).map((i) => i.text ?? ''),
     })[0];
     if (textProblem) throw textProblem.error;
+    // An unknown variant is refused here too, before any approval is made or canceled.
+    const variantId = variantRef !== undefined ? resolveVariantId(deps.store, variantRef) : undefined;
     const campaignId = campaignFor(personId);
     assertQuietHours(settings, deps.now());
     assertPacing('message', deps.store, settings, deps.now(), campaignId ? { campaignId } : {});
@@ -76,7 +86,7 @@ export function createDashboardActions(
     }
     const check = checkDraft(personId, text);
     const cancelable = [...(owned.get(personId) ?? [])];
-    const prepared = await prepareMessage(deps, { personId, ...(campaignId ? { campaignId } : {}), text }, { skipHumanizerGate: true });
+    const prepared = await prepareMessage(deps, { personId, ...(campaignId ? { campaignId } : {}), ...(variantId ? { variantId } : {}), text }, { skipHumanizerGate: true });
     // A send may have started while prepareMessage ran: back off, and withdraw the approval just made.
     if ([...sending.values()].includes(personId)) {
       deps.store.cancelApproval(prepared.approvalId);
@@ -152,7 +162,10 @@ export function createDashboardActions(
         profile: ctx.profile,
         conversation: { messages, sentiment: ctx.conversation?.sentiment ?? null },
         limits: { messageMaxChars: ctx.limits.messageMaxChars },
-      }, opts.runClaude ?? runClaudeCli);
+        prompts: loadPrompts(deps.config.dataDir),
+      }, opts.runClaude ?? runClaudeCli, {
+        usage: { dataDir: deps.config.dataDir, purpose: 'reply_draft', personId, ...(campaignId ? { campaignId } : {}) },
+      });
 
       deps.store.setThreadSentiment(personId, out.sentiment);
       if (campaignId) campaignOf.set(personId, campaignId);
@@ -215,11 +228,121 @@ export function createDashboardActions(
     }
   }
 
+  /** Runs `run` under an in-flight key, so a second identical request fails instead of queueing a duplicate. */
+  async function guarded<T>(key: string, what: string, run: () => Promise<T>): Promise<T> {
+    if (inFlight.has(key)) {
+      throw new AppError('IN_FLIGHT', `${what} is already running`, 'Wait for it to finish. Nothing new was started.');
+    }
+    inFlight.add(key);
+    try {
+      return await run();
+    } finally {
+      inFlight.delete(key);
+    }
+  }
+
+  function checkRepliesFor(personId: string): Promise<CheckRepliesResult> {
+    return guarded(`replies:${personId}`, 'a reply check for this person', async () => {
+      // Rejects a non-connected person before the browser opens; saves the thread and logs a new reply.
+      const read = await opts.mutex.run('checkReplies', () => checkReplies(deps, { personId }));
+      const failure = read.failed[0];
+      if (failure) {
+        throw new AppError(failure.code as ErrorCode, failure.message, 'Open the conversation on LinkedIn yourself, or try again. Nothing was sent.');
+      }
+      const found = read.threads[0] as { messages: ThreadMessage[]; replyLogged: boolean } | undefined;
+      if (!found) {
+        throw new AppError('SELECTOR_FAILED', 'the thread could not be read', 'Try again. Nothing was sent.');
+      }
+      return { newReply: found.replyLogged, messageCount: found.messages.length };
+    });
+  }
+
+  function checkAcceptedFor(input: { personId?: string }): Promise<CheckAcceptedResult> {
+    return guarded(`accepted:${input.personId ?? 'all'}`, 'an accepted-connections check', async () => {
+      const out = await opts.mutex.run('checkAccepted', () => checkAcceptedConnections(deps, {
+        limit: DASHBOARD_ACCEPTED_CHECK_LIMIT,
+        ...(input.personId !== undefined ? { personId: input.personId } : {}),
+      }));
+      return { newlyConnected: out.newlyConnected.length, stillPending: out.stillPending.length, notChecked: out.notChecked };
+    });
+  }
+
+  function checkInboxNow(): Promise<CheckInboxResult> {
+    return guarded('inbox', 'an inbox check', async () => {
+      const out = await opts.mutex.run('checkInbox', () => checkInbox(deps, {}));
+      return {
+        checked: out.checked,
+        newReplies: out.newReplies.map((r) => ({ personId: r.personId, name: r.name })),
+        ambiguous: out.ambiguous,
+      };
+    });
+  }
+
+  /** Resolves a first-message variant and fills it for this person. Reads the store only. */
+  function fillFor(personId: string, variantRef: string) {
+    const person = deps.store.getPerson(personId);
+    const variantId = resolveVariantId(deps.store, variantRef);
+    const variant = deps.store.listVariants().find((v) => v.id === variantId);
+    if (!variant) throw new AppError('NOT_FOUND', `No variant with id or code ${variantRef}`, 'Call list_variants for valid codes.');
+    if (variant.stage !== 'first_message') {
+      throw new AppError(
+        'INVALID_INPUT',
+        `${variant.code} is a ${variant.stage.replace('_', ' ')} variant, not a first message`,
+        'Pick a first-message variant, whose code starts with M.',
+      );
+    }
+    const campaignId = campaignFor(personId);
+    const campaign = campaignId ? deps.store.getCampaign(campaignId) : undefined;
+    const { text, unfilled } = fillVariantTemplate(variant.template, {
+      personName: person.name,
+      company: campaign ? campaign.company : person.company,
+      roleTitle: campaign ? campaign.roleTitle : null,
+    });
+    return { person, campaign, campaignId, variant, text, unfilled };
+  }
+
+  async function variantDraft(personId: string, variantRef: string): Promise<VariantDraftResult> {
+    const { variant, text, unfilled } = fillFor(personId, variantRef);
+    return { text, check: checkDraft(personId, text), variantId: variant.id, code: variant.code, unfilled };
+  }
+
+  /** The filled variant, reworked by Claude. Uses no browser and writes nothing: the owner reviews the text like any draft. */
+  function personalize(personId: string, variantRef: string, ownerText?: string): Promise<VariantDraftResult> {
+    return guarded(`personalize:${personId}`, 'a personalize for this person', async () => {
+      const fill = fillFor(personId, variantRef);
+      const { person, campaign, campaignId, variant } = fill;
+      // The owner's own text (hand-filled tokens, edits) is what gets personalized; the template stays as context.
+      const own = ownerText !== undefined && ownerText.trim() !== '';
+      const filled = own ? ownerText : fill.text;
+      const unfilled = own ? leftoverTokens(ownerText) : fill.unfilled;
+      const ctx = await getOutreachContext(deps, { personId, ...(campaignId ? { campaignId } : {}) });
+      const text = await personalizeVariant({
+        person: { name: person.name, headline: person.headline, company: person.company },
+        campaign: campaign
+          ? { company: campaign.company, roleTitle: campaign.roleTitle, jobDescription: campaign.jobDescription }
+          : null,
+        profile: ctx.profile,
+        template: variant.template,
+        filled,
+        limits: { messageMaxChars: ctx.limits.messageMaxChars },
+        prompts: loadPrompts(deps.config.dataDir),
+      }, opts.runClaude ?? runClaudeCli, {
+        usage: { dataDir: deps.config.dataDir, purpose: 'personalize', personId, ...(campaignId ? { campaignId } : {}) },
+      });
+      return { text, check: checkDraft(personId, text), variantId: variant.id, code: variant.code, unfilled };
+    });
+  }
+
   return {
     readAndDraft,
     checkDraft,
     review,
     send,
+    checkReplies: checkRepliesFor,
+    checkAccepted: checkAcceptedFor,
+    checkInbox: checkInboxNow,
+    variantDraft,
+    personalize,
   };
 }
 

@@ -1,5 +1,5 @@
 import { ApiError } from './api.js';
-import type { DraftCheck, ReadAndDraftResult, ReviewResult, SendResult } from '../../shared/api-contract.js';
+import type { DraftCheck, ReadAndDraftResult, ReviewResult, SendResult, VariantDraftResult } from '../../shared/api-contract.js';
 
 /** The gate for "Review and send". The server stays the authority; this is a courtesy so the button says why it is off. */
 export function canReview(check: DraftCheck | null, busy: boolean): { enabled: boolean; reason: string | null } {
@@ -10,6 +10,11 @@ export function canReview(check: DraftCheck | null, busy: boolean): { enabled: b
   if (first === undefined) return { enabled: false, reason: 'Message did not pass the checks' };
   if (first.code === 'EMPTY') return { enabled: false, reason: 'Message is empty' };
   return { enabled: false, reason: first.message };
+}
+
+/** Why a check is off while something else holds the browser. `label` is the holder from the polled browser queue. */
+export function browserBusyText(label: string): string {
+  return `The browser is busy (${label}). Try again in a moment.`;
 }
 
 /** Shown when the dashboard was opened without the running assistant session behind it. */
@@ -44,6 +49,15 @@ export function describeActionError(err: unknown): ActionError {
 export function draftSeed(result: ReadAndDraftResult, editsAtStart: number, editsNow: number, locked: boolean): { text: string; check: DraftCheck } | null {
   if (locked || editsAtStart !== editsNow) return null;
   return { text: result.draft, check: result.check };
+}
+
+/**
+ * What a variant fill or a Personalize answer may do to the editor. Same rule as `draftSeed`: it seeds the text and its
+ * check only when the owner has not edited since the request started and the text is not locked by a review in flight.
+ */
+export function variantSeed(result: VariantDraftResult, editsAtStart: number, editsNow: number, locked: boolean): { text: string; check: DraftCheck } | null {
+  if (locked || editsAtStart !== editsNow) return null;
+  return { text: result.text, check: result.check };
 }
 
 /** Wait this long after the last keystroke before asking the server to check the draft. */
@@ -93,11 +107,11 @@ export class ReviewFlow {
     this.set({ review: null, error: null, locked: false });
   }
 
-  async start(text: string): Promise<void> {
+  async start(text: string, variantId?: string): Promise<void> {
     const version = this.version;
     this.set({ reviewing: true, error: null });
     try {
-      const review = await this.post<ReviewResult>(`${this.base}/review`, { text });
+      const review = await this.post<ReviewResult>(`${this.base}/review`, variantId === undefined ? { text } : { text, variantId });
       if (version !== this.version) { this.set({ reviewing: false }); return; }
       this.set({ review, reviewing: false, error: null, locked: false });
     } catch (err) {

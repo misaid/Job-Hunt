@@ -27,6 +27,8 @@ export interface SummaryPayload {
   /** Today's progress against the daily goals in Settings (a goal of 0 means hide the ring). */
   goals: Record<'applied' | 'invites' | 'messages', { value: number; goal: number }>;
   nextInterview: { jobId: string; title: string; company: string; at: string } | null;
+  /** Today's estimated tokens (MCP tool traffic plus claude CLI runs) and claude cost; null when nothing was recorded today. */
+  usageToday: { tokensEst: number; costUsd: number } | null;
   /** Who holds the shared browser and how many requests queue behind them. */
   browserQueue: BrowserQueueStatus;
 }
@@ -238,5 +240,51 @@ export interface PersonDetailPayload {
 /** No approval: the owner reviews (which creates one) before anything can be sent. */
 export interface ReadAndDraftResult { messages: ThreadMessage[]; sentiment: ReplySentiment; draft: string; check: DraftCheck }
 export interface DraftCheck { ok: boolean; problems: { code: 'EMPTY' | 'FORBIDDEN_CHARACTERS' | 'UNRESOLVED_PLACEHOLDER' | 'TOO_LONG' | 'DUPLICATE' | 'QUIET_HOURS' | 'RATE_LIMITED'; message: string }[]; charCount: number; limit: number }
+/** A first-message variant filled for one person: the text, its draft check, and the tokens left for the owner to write. */
+export interface VariantDraftResult { text: string; check: DraftCheck; variantId: string; code: string; unfilled: string[] }
 export interface ReviewResult { approvalId: string; text: string; textHash: string; recipient: { personId: string; name: string; profileUrl: string; mediaKey: string | null }; checks: string[]; expiresAt: string }
 export type SendResult = { status: 'sent' | 'ambiguous'; interactionAt: string }
+export interface CheckRepliesResult { newReply: boolean; messageCount: number }
+export interface CheckAcceptedResult { newlyConnected: number; stillPending: number; notChecked: number }
+export interface CheckInboxResult { checked: number; newReplies: { personId: string; name: string }[]; ambiguous: number }
+
+/** One editable prompt: the text in force, its default, and what the code adds around it (read-only). */
+export interface PromptInfo {
+  id: string;
+  title: string;
+  usedFor: string;
+  defaultText: string;
+  text: string;
+  customized: boolean;
+  locked: string;
+}
+export interface PromptsPayload { prompts: PromptInfo[]; maxChars: number }
+
+export type UsageRange = 'today' | '7d' | '30d';
+export interface UsagePayload {
+  range: UsageRange;
+  claude: {
+    calls: number;
+    /** Claude runs whose four token fields are all zero: an error, a timeout, or an envelope with no usage. */
+    noUsage: number;
+    inputTokens: number;
+    outputTokens: number;
+    /** Cache creation plus cache read tokens. */
+    cacheTokens: number;
+    costUsd: number;
+    byPurpose: { purpose: string; calls: number; tokens: number; costUsd: number }[];
+  };
+  mcp: {
+    calls: number;
+    sentTokensEst: number;
+    returnedTokensEst: number;
+    topTools: { tool: string; calls: number; returnedTokensEst: number }[];
+    definitionsTokensEst: number | null;
+  };
+  browser: {
+    heldMs: number;
+    waitedMs: number;
+    slowest: { label: string; count: number; heldMs: number; maxHeldMs: number }[];
+  };
+  dashboard: { action: string; count: number; errors: number }[];
+}

@@ -108,3 +108,60 @@ describe('review', () => {
     expect(deps.store.getApproval(good.approvalId).canceledAt).toBeUndefined();
   });
 });
+
+describe('review with a variant', () => {
+  const campaignTarget = (): string => {
+    const campaign = deps.store.createCampaign({ company: 'Acme', roleTitle: 'Staff Engineer', jobDescription: 'Build.' });
+    deps.store.upsertTarget(campaign.id, personId, 70, {
+      functionRelevance: 40, persona: 18, personaKind: 'peer', degreeBonus: 8, mutualBonus: 4, unknownTitlePenalty: 0, total: 70,
+    });
+    deps.store.appendInteraction({ type: 'invite_sent', personId, campaignId: campaign.id });
+    return campaign.id;
+  };
+
+  it('review with a variantId stores it on the message_prepared interaction', async () => {
+    const v = deps.store.saveVariant({ name: 'v', stage: 'first_message', template: 'Hi [first name]' });
+    const res = await make().review(personId, 'Thanks Dana, happy to talk.', v.id);
+    const prepared = deps.store.listInteractions({ personId, type: 'message_prepared' }).find((i) => i.approvalId === res.approvalId);
+    expect(prepared?.variant).toBe(v.id);
+  });
+
+  it('accepts a variant code as well as an id', async () => {
+    const v = deps.store.saveVariant({ name: 'v', stage: 'first_message', template: 'Hi [first name]' });
+    const res = await make().review(personId, 'Thanks Dana, happy to talk.', v.code);
+    const prepared = deps.store.listInteractions({ personId, type: 'message_prepared' }).find((i) => i.approvalId === res.approvalId);
+    expect(prepared?.variant).toBe(v.id);
+  });
+
+  it('without a variantId no variant is recorded', async () => {
+    const res = await make().review(personId, 'Thanks Dana, happy to talk.');
+    const prepared = deps.store.listInteractions({ personId, type: 'message_prepared' }).find((i) => i.approvalId === res.approvalId);
+    expect(prepared?.variant).toBeUndefined();
+  });
+
+  it('after the send the target\'s variant is that id', async () => {
+    const campaignId = campaignTarget();
+    const v = deps.store.saveVariant({ name: 'v', stage: 'first_message', template: 'Hi [first name]' });
+    deps.browser = { sendMessage: async () => ({ status: 'sent' }) } as never;
+    const a = make();
+    const res = await a.review(personId, 'Thanks Dana, happy to talk.', v.id);
+    await a.send({ approvalId: res.approvalId, personId, textHash: res.textHash });
+    expect(deps.store.getTarget(campaignId, personId)?.variant).toBe(v.id);
+    expect(deps.store.listInteractions({ personId, type: 'message_sent' }).find((i) => i.approvalId === res.approvalId)?.variant).toBe(v.id);
+  });
+
+  it('review with an unknown variantId is NOT_FOUND and creates no approval', async () => {
+    const before = JSON.stringify(deps.store.raw());
+    await expect(make().review(personId, 'Thanks Dana, happy to talk.', 'nope')).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    expect(JSON.stringify(deps.store.raw())).toBe(before);
+  });
+
+  it('an unknown variantId cancels no earlier approval', async () => {
+    const a = make();
+    const good = await a.review(personId, 'Good text');
+    const before = JSON.stringify(deps.store.raw());
+    await expect(a.review(personId, 'Better text', 'nope')).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    expect(JSON.stringify(deps.store.raw())).toBe(before);
+    expect(deps.store.getApproval(good.approvalId).canceledAt).toBeUndefined();
+  });
+});

@@ -5,6 +5,8 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
+import { isPromptId, resetPrompt, savePrompt } from '../prompts/store.js';
+import { promptInfo, promptsPayload } from './prompts-api.js';
 import { AppError } from '../errors.js';
 import type { DashboardActions } from './actions.js';
 import { resolveDashboardPort } from './port.js';
@@ -18,6 +20,9 @@ import { clearRung } from '../domain/today-clear.js';
 import { snoozePerson, unsnoozePerson } from '../domain/snooze.js';
 import type { ClearableRung } from '../shared/analytics-contract.js';
 import type { BrowserQueueSnapshot } from '../runtime/browser-mutex.js';
+import { readUsage, recordUsage } from '../usage/log.js';
+import { usageSummary, usageToday } from '../usage/summary.js';
+import type { UsageRange } from '../shared/api-contract.js';
 import type { JobStatus, Settings } from '../types.js';
 import {
   summaryPayload, jobsPayload, peoplePayload, campaignsPayload, campaignPayload, perfPayload,
@@ -104,6 +109,7 @@ export function actionErrorResponse(err: unknown): { status: number; body: { err
 }
 
 const TextBody = z.object({ text: z.string() });
+const ReviewBody = z.object({ text: z.string(), variantId: z.string().min(1).optional() });
 /** A LinkedIn company page address, https only, on linkedin.com or www.linkedin.com. */
 function isLinkedInCompanyUrl(value: string): boolean {
   try {
@@ -117,9 +123,20 @@ const CompanyBody = z.object({
   companyId: z.union([z.string().regex(/^\d+$/), z.literal(''), z.null()]).optional(),
   companyUrl: z.union([z.string().max(300).refine(isLinkedInCompanyUrl), z.literal(''), z.null()]).optional(),
 }).strict();
+const VariantBody = z.object({ variantId: z.string().min(1) });
+const PersonalizeBody = z.object({ variantId: z.string().min(1), text: z.string().max(4000).optional() });
 const SendBody = z.object({ personId: z.string().min(1), textHash: z.string().min(1) });
 const ID = '([A-Za-z0-9_-]+)';
-const ACTION_ROUTE = new RegExp(`^/api/(?:person/${ID}/(read-and-draft|draft-check|review)|approval/${ID}/(send))$`);
+const ACTION_ROUTE = new RegExp(`^/api/(?:person/${ID}/(read-and-draft|draft-check|review|check-replies|check-accepted|variant-draft|personalize)|approval/${ID}/(send))$`);
+const MAX_NOTE_LENGTH = 2000;
+const NoteBody = z.object({ note: z.string().max(MAX_NOTE_LENGTH) });
+/** A person's note: a local write, deliberately separate from ACTION_ROUTE (which needs the live MCP). */
+/** The editable prompts: local writes to prompts.json, so they work with or without `opts.actions`. */
+const PROMPTS_ROUTE = /^\/api\/prompts(?:\/([^/]+))?$/;
+const PromptBody = z.object({ text: z.string() });
+const NOTE_ROUTE = new RegExp(`^/api/person/${ID}/note$`);
+/** The checks that are not about one person: every pending invite, or the whole inbox. */
+const CHECK_ROUTE = /^\/api\/(check-accepted|check-inbox)$/;
 
 export interface DashboardServer {
   server: http.Server;
@@ -191,9 +208,37 @@ export async function startDashboardServer(opts: {
     : new SqliteStateStore(opts.config.dbPath, now));
   const store = new Store({ stateFile: stateStore, now });
 
+  // A write route marks its response here; `json` records the usage event once the answer is built.
+  // Only the action name, status, duration, outcome and an optional variant id leave this function.
+  const tracked = new WeakMap<http.ServerResponse, { action: string; startedAt: number; variantId?: string }>();
+  const track = (res: http.ServerResponse, action: string): void => { tracked.set(res, { action, startedAt: Date.now() }); };
+  const trackVariant = (res: http.ServerResponse, body: unknown): void => {
+    const entry = tracked.get(res);
+    const variantId = (body as { variantId?: unknown } | null)?.variantId;
+    if (entry && typeof variantId === 'string' && variantId !== '') entry.variantId = variantId;
+  };
+  const recordAction = (res: http.ServerResponse, status: number): void => {
+    const entry = tracked.get(res);
+    if (!entry) return;
+    tracked.delete(res);
+    try {
+      recordUsage(opts.config.dataDir, {
+        kind: 'dashboard_action',
+        action: entry.action,
+        status,
+        durationMs: Date.now() - entry.startedAt,
+        outcome: status >= 200 && status < 300 ? 'ok' : 'error',
+        ...(entry.variantId === undefined ? {} : { variantId: entry.variantId }),
+      });
+    } catch {
+      // Usage tracking must never change a response.
+    }
+  };
+
   const json = (res: http.ServerResponse, status: number, body: unknown): void => {
     res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
     res.end(JSON.stringify(body));
+    recordAction(res, status);
   };
 
   const readJsonBody = async (req: http.IncomingMessage): Promise<unknown> => {
@@ -307,37 +352,76 @@ export async function startDashboardServer(opts: {
       }
 
       if (url.pathname === '/api/runtime') {
-        // Liveness only: the dashboard polls this to notice that the MCP server stopped answering.
+        // Liveness, polled by the dashboard to notice that the MCP server stopped answering. `actions` says whether
+        // the action routes can answer, so a view-only dashboard shows those buttons off before anyone clicks.
         if (req.method !== 'GET') { json(res, 405, { error: 'use GET' }); return; }
-        json(res, 200, { ok: true });
+        json(res, 200, { ok: true, actions: opts.actions !== undefined });
         return;
       }
 
       const actionRoute = ACTION_ROUTE.exec(url.pathname);
-      if (actionRoute) {
+      const checkRoute = CHECK_ROUTE.exec(url.pathname);
+      if (actionRoute || checkRoute) {
         if (req.method !== 'POST') { json(res, 405, { error: 'use POST' }); return; }
+        // draft-check fires while the owner types: it is not an action worth a log line.
+        const routeKind = checkRoute ? checkRoute[1] : (actionRoute?.[2] ?? actionRoute?.[4]);
+        if (routeKind !== undefined && routeKind !== 'draft-check') track(res, routeKind);
         const actions = opts.actions;
         if (!actions) { json(res, 503, { error: 'start the MCP to use this', code: 'DASHBOARD_READONLY' }); return; }
         try {
           const body = await readJsonBody(req);
-          const kind = actionRoute[2] ?? actionRoute[4];
+          if (routeKind === 'variant-draft' || routeKind === 'personalize' || routeKind === 'review') trackVariant(res, body);
+          const kind = checkRoute ? checkRoute[1] : (actionRoute?.[2] ?? actionRoute?.[4]);
           // Checked after the body is read, right before the action: nothing new starts while draining.
           // A courtesy draft-check touches no browser and no approval, so it still answers.
           if (kind !== 'draft-check' && draining()) throw shuttingDown();
+          if (checkRoute) {
+            json(res, 200, kind === 'check-inbox' ? await actions.checkInbox() : await actions.checkAccepted({}));
+            return;
+          }
+          // Past this point the person/approval route matched: the sibling check route returned above.
+          const route = actionRoute as RegExpExecArray;
           if (kind === 'read-and-draft') {
-            json(res, 200, await actions.readAndDraft(actionRoute[1] as string));
+            json(res, 200, await actions.readAndDraft(route[1] as string));
+            return;
+          }
+          if (kind === 'check-replies') {
+            json(res, 200, await actions.checkReplies(route[1] as string));
+            return;
+          }
+          if (kind === 'check-accepted') {
+            json(res, 200, await actions.checkAccepted({ personId: route[1] as string }));
+            return;
+          }
+          if (kind === 'variant-draft') {
+            const parsed = VariantBody.safeParse(body);
+            if (!parsed.success) { json(res, 400, { error: 'variantId must be a non-empty string', code: 'INVALID_INPUT' }); return; }
+            json(res, 200, await actions.variantDraft(route[1] as string, parsed.data.variantId));
+            return;
+          }
+          if (kind === 'personalize') {
+            const parsed = PersonalizeBody.safeParse(body);
+            if (!parsed.success) { json(res, 400, { error: 'variantId must be a non-empty string and text, when given, a string of at most 4000 characters', code: 'INVALID_INPUT' }); return; }
+            const { variantId, text } = parsed.data;
+            json(res, 200, await (text === undefined ? actions.personalize(route[1] as string, variantId) : actions.personalize(route[1] as string, variantId, text)));
             return;
           }
           if (kind === 'send') {
             const parsed = SendBody.safeParse(body);
             if (!parsed.success) { json(res, 400, { error: 'personId and textHash are required', code: 'INVALID_INPUT' }); return; }
-            json(res, 200, await actions.send({ approvalId: actionRoute[3] as string, ...parsed.data }));
+            json(res, 200, await actions.send({ approvalId: route[3] as string, ...parsed.data }));
             return;
           }
-          const parsed = TextBody.safeParse(body);
-          if (!parsed.success) { json(res, 400, { error: 'text must be a string', code: 'INVALID_INPUT' }); return; }
-          const personId = actionRoute[1] as string;
-          json(res, 200, kind === 'draft-check' ? actions.checkDraft(personId, parsed.data.text) : await actions.review(personId, parsed.data.text));
+          const personId = route[1] as string;
+          if (kind === 'draft-check') {
+            const parsed = TextBody.safeParse(body);
+            if (!parsed.success) { json(res, 400, { error: 'text must be a string', code: 'INVALID_INPUT' }); return; }
+            json(res, 200, actions.checkDraft(personId, parsed.data.text));
+            return;
+          }
+          const parsed = ReviewBody.safeParse(body);
+          if (!parsed.success) { json(res, 400, { error: 'text must be a string and variantId, when given, a non-empty string', code: 'INVALID_INPUT' }); return; }
+          json(res, 200, await actions.review(personId, parsed.data.text, parsed.data.variantId));
         } catch (err) {
           const { status, body: errBody } = actionErrorResponse(err);
           json(res, status, errBody);
@@ -368,8 +452,51 @@ export async function startDashboardServer(opts: {
         return;
       }
 
+      // A local write like snooze: it needs no browser, so it works with or without `opts.actions`.
+      // It never matches ACTION_ROUTE (whose person verbs do not include `note`), so the two cannot shadow each other.
+      const noteRoute = NOTE_ROUTE.exec(url.pathname);
+      if (noteRoute) {
+        if (req.method !== 'POST') { json(res, 405, { error: 'use POST to save a note' }); return; }
+        track(res, 'note');
+        const personId = noteRoute[1] as string;
+        const parsed = NoteBody.safeParse(await readJsonBody(req));
+        if (!parsed.success) { json(res, 400, { error: `note must be a string of at most ${MAX_NOTE_LENGTH} characters`, code: 'INVALID_INPUT' }); return; }
+        if (!store.raw().people.some((person) => person.id === personId)) { json(res, 404, { error: 'no such person' }); return; }
+        json(res, 200, { personId, notes: store.setPersonNote(personId, parsed.data.note).notes });
+        return;
+      }
+
+      const promptsRoute = PROMPTS_ROUTE.exec(url.pathname);
+      if (promptsRoute) {
+        const id = promptsRoute[1];
+        if (id === undefined) {
+          if (req.method !== 'GET') { json(res, 405, { error: 'use GET to list the prompts' }); return; }
+          json(res, 200, promptsPayload(opts.config.dataDir));
+          return;
+        }
+        if (req.method !== 'PUT' && req.method !== 'DELETE') { json(res, 405, { error: 'use PUT to save a prompt or DELETE to reset it' }); return; }
+        track(res, 'prompts');
+        if (!isPromptId(id)) { json(res, 404, { error: 'no such prompt', code: 'NOT_FOUND' }); return; }
+        if (req.method === 'DELETE') {
+          resetPrompt(opts.config.dataDir, id);
+          json(res, 200, { prompt: promptInfo(opts.config.dataDir, id) });
+          return;
+        }
+        const parsed = PromptBody.safeParse(await readJsonBody(req));
+        if (!parsed.success) { json(res, 400, { error: 'text must be a string', code: 'INVALID_INPUT' }); return; }
+        try {
+          savePrompt(opts.config.dataDir, id, parsed.data.text);
+        } catch (err) {
+          if (err instanceof AppError && err.code === 'INVALID_INPUT') { json(res, 400, { error: err.message, code: 'INVALID_INPUT' }); return; }
+          throw err;
+        }
+        json(res, 200, { prompt: promptInfo(opts.config.dataDir, id) });
+        return;
+      }
+
       if (url.pathname === '/api/today/snooze' || url.pathname === '/api/today/unsnooze') {
         if (req.method !== 'POST') { json(res, 405, { error: 'use POST to snooze someone' }); return; }
+        track(res, 'snooze');
         const body = await readJsonBody(req);
         const { personId, days } = (body ?? {}) as { personId?: unknown; days?: unknown };
         if (typeof personId !== 'string' || !store.raw().people.some((person) => person.id === personId)) {
@@ -488,7 +615,27 @@ export async function startDashboardServer(opts: {
       }
 
       const state = reader.read();
-      if (url.pathname === '/api/summary') { json(res, 200, summaryPayload(state, now(), opts.browserQueue?.())); return; }
+      if (url.pathname === '/api/summary') {
+        const at = now();
+        // A calendar day starts at most 25 hours before now in any zone, so the summary keeps the last 36 hours of events. readUsage
+        // parses the file only when it changed since the last poll; otherwise this is one stat and a filter.
+        let today: ReturnType<typeof usageToday> = null;
+        try { today = usageToday(readUsage(opts.config.dataDir, new Date(at.getTime() - 36 * 3_600_000).toISOString()), at, state.settings.timezone); } catch { /* the strip must load without the usage log */ }
+        json(res, 200, summaryPayload(state, at, opts.browserQueue?.(), today));
+        return;
+      }
+      if (url.pathname === '/api/usage') {
+        const range = url.searchParams.get('range') ?? 'today';
+        if (range !== 'today' && range !== '7d' && range !== '30d') {
+          json(res, 400, { error: 'range must be today, 7d, or 30d', code: 'INVALID_INPUT' });
+          return;
+        }
+        const at = now();
+        // Always the last 30 days, so the tool-definitions line is there whatever the range.
+        const events = readUsage(opts.config.dataDir, new Date(at.getTime() - 30 * 86_400_000).toISOString());
+        json(res, 200, usageSummary(events, at, range as UsageRange, state.settings.timezone));
+        return;
+      }
       if (url.pathname === '/api/jobs') { json(res, 200, jobsPayload(state)); return; }
       if (url.pathname === '/api/people') { json(res, 200, peoplePayload(state)); return; }
       if (url.pathname === '/api/campaigns') { json(res, 200, campaignsPayload(state)); return; }

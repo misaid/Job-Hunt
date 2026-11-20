@@ -23,6 +23,18 @@ beforeEach(() => {
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 describe('claudeDraftFn', () => {
+  it('records a scheduled_draft usage event when the runner reports usage', async () => {
+    const runner = async (_p: string, o: { onUsage?: (u: unknown) => void }) => {
+      o.onUsage?.({ inputTokens: 5, outputTokens: 6, cacheCreationTokens: 7, cacheReadTokens: 8, costUsd: 0.1, model: 'claude-sonnet-5-5', durationMs: 9, apiDurationMs: 4 });
+      return 'Hi Dana.';
+    };
+    await claudeDraftFn(deps, runner as never)(personId, 'first_message');
+    const lines = fs.readFileSync(path.join(dir, 'usage.log'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatchObject({ kind: 'claude_cli', purpose: 'scheduled_draft', outcome: 'ok', attempt: 1, personId, inputTokens: 5, outputTokens: 6 });
+    expect(JSON.stringify(lines[0])).not.toContain('Hi Dana');
+  });
+
   it('prompts with the outreach context and returns the trimmed draft', async () => {
     const runner = vi.fn(async () => '  Hi Dana, great work at Acme.\n');
     const draft = await claudeDraftFn(deps, runner)(personId, 'first_message');
