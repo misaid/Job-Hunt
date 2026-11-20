@@ -117,9 +117,10 @@ const CompanyBody = z.object({
   companyId: z.union([z.string().regex(/^\d+$/), z.literal(''), z.null()]).optional(),
   companyUrl: z.union([z.string().max(300).refine(isLinkedInCompanyUrl), z.literal(''), z.null()]).optional(),
 }).strict();
+const VariantBody = z.object({ variantId: z.string().min(1) });
 const SendBody = z.object({ personId: z.string().min(1), textHash: z.string().min(1) });
 const ID = '([A-Za-z0-9_-]+)';
-const ACTION_ROUTE = new RegExp(`^/api/(?:person/${ID}/(read-and-draft|draft-check|review|check-replies|check-accepted)|approval/${ID}/(send))$`);
+const ACTION_ROUTE = new RegExp(`^/api/(?:person/${ID}/(read-and-draft|draft-check|review|check-replies|check-accepted|variant-draft)|approval/${ID}/(send))$`);
 const MAX_NOTE_LENGTH = 2000;
 const NoteBody = z.object({ note: z.string().max(MAX_NOTE_LENGTH) });
 /** A person's note: a local write, deliberately separate from ACTION_ROUTE (which needs the live MCP). */
@@ -347,6 +348,12 @@ export async function startDashboardServer(opts: {
           }
           if (kind === 'check-accepted') {
             json(res, 200, await actions.checkAccepted({ personId: route[1] as string }));
+            return;
+          }
+          if (kind === 'variant-draft') {
+            const parsed = VariantBody.safeParse(body);
+            if (!parsed.success) { json(res, 400, { error: 'variantId must be a non-empty string', code: 'INVALID_INPUT' }); return; }
+            json(res, 200, await actions.variantDraft(route[1] as string, parsed.data.variantId));
             return;
           }
           if (kind === 'send') {

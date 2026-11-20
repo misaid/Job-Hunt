@@ -41,6 +41,7 @@ const stub = (): DashboardActions => ({
   checkReplies: vi.fn(async () => ({ newReply: true, messageCount: 3 })),
   checkAccepted: vi.fn(async () => ({ newlyConnected: 1, stillPending: 2, notChecked: 0 })),
   checkInbox: vi.fn(async () => ({ checked: 4, newReplies: [{ personId: 'p9', name: 'Ada' }], ambiguous: 1 })),
+  variantDraft: vi.fn(),
 });
 
 describe('check routes', () => {

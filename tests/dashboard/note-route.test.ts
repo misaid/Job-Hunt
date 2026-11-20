@@ -101,7 +101,7 @@ describe('POST /api/person/:id/note', () => {
   it('does not touch the action routes when actions are present', async () => {
     const id = seedPerson();
     const checkReplies = vi.fn(async () => ({ newReply: false, messageCount: 0 }));
-    const actions = { readAndDraft: vi.fn(), checkDraft: vi.fn(), review: vi.fn(), send: vi.fn(), checkReplies, checkAccepted: vi.fn(), checkInbox: vi.fn() } as unknown as DashboardActions;
+    const actions = { readAndDraft: vi.fn(), checkDraft: vi.fn(), review: vi.fn(), send: vi.fn(), checkReplies, checkAccepted: vi.fn(), checkInbox: vi.fn(), variantDraft: vi.fn() } as unknown as DashboardActions;
     const s = await start(actions);
     expect((await post(s, `/api/person/${id}/note`, { note: 'ok' })).status).toBe(200);
     expect(checkReplies).not.toHaveBeenCalled();

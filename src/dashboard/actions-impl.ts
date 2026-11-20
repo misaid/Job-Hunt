@@ -8,9 +8,11 @@ import { prepareMessage, sendMessage } from '../tools/actions.js';
 import { personMediaKey } from '../media/paths.js';
 import type { Approval, ThreadMessage } from '../types.js';
 import { charCount, messageProblems } from '../domain/validation.js';
+import { fillVariantTemplate } from '../domain/variant-fill.js';
+import { resolveVariantId } from '../domain/variants.js';
 import { assertPacing, assertQuietHours } from '../domain/pacing.js';
 import type {
-  CheckAcceptedResult, CheckInboxResult, CheckRepliesResult, DashboardActions, DraftCheck, ReadAndDraftResult, ReviewResult, SendResult,
+  CheckAcceptedResult, CheckInboxResult, CheckRepliesResult, DashboardActions, DraftCheck, ReadAndDraftResult, ReviewResult, SendResult, VariantDraftResult,
 } from './actions.js';
 
 /** sha256 hex of the NFC-normalized text. */
@@ -270,6 +272,28 @@ export function createDashboardActions(
     });
   }
 
+  async function variantDraft(personId: string, variantRef: string): Promise<VariantDraftResult> {
+    const person = deps.store.getPerson(personId);
+    const variantId = resolveVariantId(deps.store, variantRef);
+    const variant = deps.store.listVariants().find((v) => v.id === variantId);
+    if (!variant) throw new AppError('NOT_FOUND', `No variant with id or code ${variantRef}`, 'Call list_variants for valid codes.');
+    if (variant.stage !== 'first_message') {
+      throw new AppError(
+        'INVALID_INPUT',
+        `${variant.code} is a ${variant.stage.replace('_', ' ')} variant, not a first message`,
+        'Pick a first-message variant, whose code starts with M.',
+      );
+    }
+    const campaignId = campaignFor(personId);
+    const campaign = campaignId ? deps.store.getCampaign(campaignId) : undefined;
+    const { text, unfilled } = fillVariantTemplate(variant.template, {
+      personName: person.name,
+      company: campaign ? campaign.company : person.company,
+      roleTitle: campaign ? campaign.roleTitle : null,
+    });
+    return { text, check: checkDraft(personId, text), variantId: variant.id, code: variant.code, unfilled };
+  }
+
   return {
     readAndDraft,
     checkDraft,
@@ -278,6 +302,7 @@ export function createDashboardActions(
     checkReplies: checkRepliesFor,
     checkAccepted: checkAcceptedFor,
     checkInbox: checkInboxNow,
+    variantDraft,
   };
 }
 
