@@ -35,7 +35,7 @@ beforeEach(async () => {
     readThread: async (slug: string) => { reads.push(slug); return thread; },
     sendMessage: async (slug: string, text: string, name: string) => { sends.push({ slug, text, name }); return { status: 'sent' as const }; },
   };
-  deps = { store, browser: browser as never, config: { dataDir: dir } as never, now: () => clock, sleep: async () => undefined, random: () => 0.5 };
+  deps = { store, browser: browser as never, config: { dataDir: dir, jobhuntDir: dir, requireHumanizer: false } as never, now: () => clock, sleep: async () => undefined, random: () => 0.5 };
   const campaign = store.createCampaign({ company: 'Acme', roleTitle: 'Staff Engineer', jobDescription: 'Build.' });
   const person = store.upsertPerson({
     profileSlug: 'dana', name: 'Dana Reed', headline: 'Engineer', company: 'Acme',
@@ -49,7 +49,7 @@ beforeEach(async () => {
   store.appendInteraction({ type: 'message_sent', personId: person.id, campaignId: campaign.id, text: 'Hi Dana' });
   const actions = createDashboardActions(deps, { runClaude: (p, o) => runner(p, o), mutex: new BrowserMutex() });
   server = await startDashboardServer({
-    config: { ...loadConfig({}), dataDir: dir, statePath: path.join(dir, 'state.json'), dbPath: path.join(dir, 'state.db') },
+    config: { ...loadConfig({}), dataDir: dir, jobhuntDir: dir, requireHumanizer: false, statePath: path.join(dir, 'state.json'), dbPath: path.join(dir, 'state.db') },
     token: TOKEN, port: 0, now: () => clock, actions,
   });
 });

@@ -102,6 +102,13 @@ describe('ComposeView', () => {
     expect(html).toContain('Review and send');
     expect(html).not.toMatch(/<button[^>]*disabled=""[^>]*>Review and send/);
   });
+  it('says the draft was not humanized when the pass failed, and nothing otherwise', () => {
+    const flagged = renderToStaticMarkup(<ComposeView {...base} draft="Hello Dana" check={clean} notHumanized />);
+    expect(flagged).toContain('Not humanized');
+    expect(flagged).toMatch(/role="status"[^>]*>Not humanized/);
+    const normal = renderToStaticMarkup(<ComposeView {...base} draft="Hello Dana" check={clean} />);
+    expect(normal).not.toContain('Not humanized');
+  });
   it('disables Review and send and says why', () => {
     const bad: DraftCheck = { ok: false, charCount: 3, limit: 1900, problems: [{ code: 'FORBIDDEN_CHARACTERS', message: 'Remove [ ] from the message' }] };
     const html = renderToStaticMarkup(<ComposeView {...base} draft="a[b]" check={bad} />);

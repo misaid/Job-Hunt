@@ -365,6 +365,8 @@ function PersonPane({ personId, title, subtitle, score, rung, snoozedAt, onSnooz
   const [filling, setFilling] = useState(false);
   const [personalizing, setPersonalizing] = useState(false);
   const [fillNote, setFillNote] = useState<string | null>(null);
+  /** The text of a Claude draft that failed the humanizer pass; the note shows only while the editor still holds exactly this. */
+  const [unhumanizedText, setUnhumanizedText] = useState<string | null>(null);
   const [unfilled, setUnfilled] = useState<readonly string[]>([]);
   const [pickerReady, setPickerReady] = useState(false);
   /** Only the newest pick or Personalize may land; an older answer is dropped. */
@@ -487,6 +489,7 @@ function PersonPane({ personId, title, subtitle, score, rung, snoozedAt, onSnooz
         setText(seed.text);
         setCleared(false);
         setCheck(seed.check);
+        setUnhumanizedText(result.humanized ? null : seed.text);
         flow.edit();
       }
     } catch (err) {
@@ -529,6 +532,7 @@ function PersonPane({ personId, title, subtitle, score, rung, snoozedAt, onSnooz
         setCheck(seed.check);
         setUnfilled(result.unfilled);
         setFillNote(path === 'personalize' ? `Personalized from ${result.code}.` : `Filled from ${result.code}.`);
+        setUnhumanizedText(result.humanized === false ? seed.text : null);
         flow.edit();
       }
     } catch (err) {
@@ -619,6 +623,7 @@ function PersonPane({ personId, title, subtitle, score, rung, snoozedAt, onSnooz
           onReview={startReview}
           reviewRef={reviewButton}
           pickerReady={pickerReady}
+          notHumanized={draft !== null && draft === unhumanizedText}
           picker={pickerEligible ? (
             <SayHiSlot
               selected={variantId}
@@ -677,11 +682,13 @@ export interface ComposeViewProps {
   picker?: React.ReactNode;
   /** The picker has variants to show, so the empty-state hint points at them. */
   pickerReady?: boolean;
+  /** Claude's draft failed the humanizer pass: it is shown as it came, and sending it unchanged is refused. */
+  notHumanized?: boolean;
   children?: React.ReactNode;
 }
 
 /** The draft area: read the thread, edit, and start the review. Pure, so it renders from props. */
-export function ComposeView({ name, waiting, draft, check, checks, busy, editLocked = false, filling = false, readonly, browserBusy = null, error, onRead, onChange, onWriteOwn, onReview, reviewRef, picker, pickerReady = false, children }: ComposeViewProps) {
+export function ComposeView({ name, waiting, draft, check, checks, busy, editLocked = false, filling = false, readonly, browserBusy = null, error, onRead, onChange, onWriteOwn, onReview, reviewRef, picker, pickerReady = false, notHumanized = false, children }: ComposeViewProps) {
   const gate = canReview(check, busy || filling);
   return (
     <div className="rounded-xl bg-violet-soft p-3.5">
@@ -690,6 +697,7 @@ export function ComposeView({ name, waiting, draft, check, checks, busy, editLoc
       {draft === null ? null : (
         <div className="mt-2">
           <DraftEditor draft={draft} onChange={onChange} check={check} readOnly={editLocked} {...(checks === undefined ? {} : { checks })} onWriteOwn={onWriteOwn} />
+          {notHumanized ? <p role="status" className="mt-2 text-xs text-coral-ink">Not humanized: the humanizer pass failed, so read this closely. Edit it before you send; sent as it is, it is refused.</p> : null}
         </div>
       )}
       <div className="mt-3 flex flex-wrap items-center gap-2">

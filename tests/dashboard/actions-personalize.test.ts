@@ -25,7 +25,7 @@ beforeEach(() => {
   prompts = [];
   runner = async (prompt) => { prompts.push(prompt); return answer; };
   const store = new Store({ stateFile: new StateFile(path.join(dir, 'state.json')), now: () => clock });
-  deps = { store, browser: {} as never, config: { dataDir: dir } as never, now: () => clock, sleep: async () => undefined, random: () => 0.5 };
+  deps = { store, browser: {} as never, config: { dataDir: dir, jobhuntDir: dir, requireHumanizer: false } as never, now: () => clock, sleep: async () => undefined, random: () => 0.5 };
   const campaign = store.createCampaign({ company: 'Acme', roleTitle: 'Staff Engineer', jobDescription: 'Build.' });
   const person = store.upsertPerson({
     profileSlug: 'dana', name: 'Dana Reed', headline: 'Engineer', company: 'Old Co',
@@ -172,5 +172,43 @@ describe("personalize uses the owner's edited wording", () => {
     expect(prompts[1]).toContain('Make it sound like a text to a friend.');
     expect(prompts[1]).toContain('Never more than two sentences.');
     expect(prompts[1]).toContain('<data>');
+  });
+});
+
+describe('personalize humanizer pass', () => {
+  const PERSONALIZED = 'Hi Dana, the Staff Engineer role at Acme looks like a fit. Could we talk?';
+  const REWRITE = 'Hi Dana, the Staff Engineer role at Acme looks like a good fit. Could we talk?';
+  const strict = () => { deps.config = { dataDir: dir, jobhuntDir: dir, requireHumanizer: true } as never; };
+
+  it('returns the humanized rewrite with humanized true', async () => {
+    strict();
+    runner = async (prompt) => (prompt.includes('Humanizer rules:') ? REWRITE : answer);
+    const v = save(TEMPLATE);
+    const res = await make().personalize(personId, v.id);
+    expect(res.text).toBe(REWRITE);
+    expect(res.humanized).toBe(true);
+    expect(res.check).toEqual(make().checkDraft(personId, REWRITE));
+  });
+
+  it('returns the original with humanized false when the pass fails, and review refuses it unchanged', async () => {
+    strict();
+    runner = async (prompt) => {
+      if (prompt.includes('Humanizer rules:')) throw new Error('claude exited');
+      return answer;
+    };
+    const v = save(TEMPLATE);
+    const actions = make();
+    const res = await actions.personalize(personId, v.id);
+    expect(res.text).toBe(PERSONALIZED);
+    expect(res.humanized).toBe(false);
+    await expect(actions.review(personId, res.text, v.id)).rejects.toMatchObject({ code: 'HUMANIZER_REQUIRED' });
+  });
+
+  it('does not run the pass on a plain template fill, which is the owner\'s own text', async () => {
+    strict();
+    const v = save(TEMPLATE);
+    const res = await make().variantDraft(personId, v.id);
+    expect(res.humanized).toBeUndefined();
+    expect(prompts).toHaveLength(0);
   });
 });

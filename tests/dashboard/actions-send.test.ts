@@ -36,7 +36,7 @@ beforeEach(() => {
       return next;
     },
   };
-  deps = { store, browser: browser as never, config: { dataDir: dir } as never, now: () => clock, sleep: async () => undefined, random: () => 0.5 };
+  deps = { store, browser: browser as never, config: { dataDir: dir, jobhuntDir: dir, requireHumanizer: false } as never, now: () => clock, sleep: async () => undefined, random: () => 0.5 };
   const person = store.upsertPerson({
     profileSlug: 'dana', name: 'Dana Reed', headline: 'Engineer', company: 'Acme',
     profileUrl: 'https://www.linkedin.com/in/dana/', degree: 1,
@@ -316,7 +316,7 @@ describe('POST /api/approval/:id/send', () => {
   let server: DashboardServer;
   const start = async () => {
     server = await startDashboardServer({
-      config: { ...loadConfig({}), dataDir: dir, statePath: path.join(dir, 'state.json'), dbPath: path.join(dir, 'state.db') },
+      config: { ...loadConfig({}), dataDir: dir, jobhuntDir: dir, requireHumanizer: false, statePath: path.join(dir, 'state.json'), dbPath: path.join(dir, 'state.db') },
       token: TOKEN, port: 0, now: () => clock, actions: make(),
     });
   };
