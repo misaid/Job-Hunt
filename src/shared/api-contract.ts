@@ -248,6 +248,18 @@ export interface CheckRepliesResult { newReply: boolean; messageCount: number }
 export interface CheckAcceptedResult { newlyConnected: number; stillPending: number; notChecked: number }
 export interface CheckInboxResult { checked: number; newReplies: { personId: string; name: string }[]; ambiguous: number }
 
+/** One editable prompt: the text in force, its default, and what the code adds around it (read-only). */
+export interface PromptInfo {
+  id: string;
+  title: string;
+  usedFor: string;
+  defaultText: string;
+  text: string;
+  customized: boolean;
+  locked: string;
+}
+export interface PromptsPayload { prompts: PromptInfo[]; maxChars: number }
+
 export type UsageRange = 'today' | '7d' | '30d';
 export interface UsagePayload {
   range: UsageRange;

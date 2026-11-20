@@ -5,6 +5,8 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
+import { isPromptId, resetPrompt, savePrompt } from '../prompts/store.js';
+import { promptInfo, promptsPayload } from './prompts-api.js';
 import { AppError } from '../errors.js';
 import type { DashboardActions } from './actions.js';
 import { resolveDashboardPort } from './port.js';
@@ -129,6 +131,9 @@ const ACTION_ROUTE = new RegExp(`^/api/(?:person/${ID}/(read-and-draft|draft-che
 const MAX_NOTE_LENGTH = 2000;
 const NoteBody = z.object({ note: z.string().max(MAX_NOTE_LENGTH) });
 /** A person's note: a local write, deliberately separate from ACTION_ROUTE (which needs the live MCP). */
+/** The editable prompts: local writes to prompts.json, so they work with or without `opts.actions`. */
+const PROMPTS_ROUTE = /^\/api\/prompts(?:\/([^/]+))?$/;
+const PromptBody = z.object({ text: z.string() });
 const NOTE_ROUTE = new RegExp(`^/api/person/${ID}/note$`);
 /** The checks that are not about one person: every pending invite, or the whole inbox. */
 const CHECK_ROUTE = /^\/api\/(check-accepted|check-inbox)$/;
@@ -458,6 +463,34 @@ export async function startDashboardServer(opts: {
         if (!parsed.success) { json(res, 400, { error: `note must be a string of at most ${MAX_NOTE_LENGTH} characters`, code: 'INVALID_INPUT' }); return; }
         if (!store.raw().people.some((person) => person.id === personId)) { json(res, 404, { error: 'no such person' }); return; }
         json(res, 200, { personId, notes: store.setPersonNote(personId, parsed.data.note).notes });
+        return;
+      }
+
+      const promptsRoute = PROMPTS_ROUTE.exec(url.pathname);
+      if (promptsRoute) {
+        const id = promptsRoute[1];
+        if (id === undefined) {
+          if (req.method !== 'GET') { json(res, 405, { error: 'use GET to list the prompts' }); return; }
+          json(res, 200, promptsPayload(opts.config.dataDir));
+          return;
+        }
+        if (req.method !== 'PUT' && req.method !== 'DELETE') { json(res, 405, { error: 'use PUT to save a prompt or DELETE to reset it' }); return; }
+        track(res, 'prompts');
+        if (!isPromptId(id)) { json(res, 404, { error: 'no such prompt', code: 'NOT_FOUND' }); return; }
+        if (req.method === 'DELETE') {
+          resetPrompt(opts.config.dataDir, id);
+          json(res, 200, { prompt: promptInfo(opts.config.dataDir, id) });
+          return;
+        }
+        const parsed = PromptBody.safeParse(await readJsonBody(req));
+        if (!parsed.success) { json(res, 400, { error: 'text must be a string', code: 'INVALID_INPUT' }); return; }
+        try {
+          savePrompt(opts.config.dataDir, id, parsed.data.text);
+        } catch (err) {
+          if (err instanceof AppError && err.code === 'INVALID_INPUT') { json(res, 400, { error: err.message, code: 'INVALID_INPUT' }); return; }
+          throw err;
+        }
+        json(res, 200, { prompt: promptInfo(opts.config.dataDir, id) });
         return;
       }
 
