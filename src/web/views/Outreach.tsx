@@ -10,7 +10,8 @@ import NotificationsStrip from '@/components/NotificationsStrip';
 import { Toast, type ToastMessage } from '@/components/Toast';
 import { backLabel, conversation, currentDraft, isTypingTarget, nextAfter, queueFromRungs, SNOOZE_CHOICES, stepId, triageAction, triageProgress, type Conversation, type QueueGroup } from '@/lib/outreach';
 import { formatAge } from '@/lib/format';
-import type { DraftCheck, PersonDetailPayload, ReadAndDraftResult, SummaryPayload } from '../../shared/api-contract';
+import { summarizeAccepted, summarizeInbox } from '@/lib/checks';
+import type { CheckAcceptedResult, CheckInboxResult, DraftCheck, PersonDetailPayload, ReadAndDraftResult, SummaryPayload } from '../../shared/api-contract';
 import type { SnoozedEntry } from '../../shared/analytics-contract';
 
 const TONE_FLAG = { mint: 'bg-mint-soft text-mint-ink', violet: 'bg-violet-soft text-violet-ink', sun: 'bg-sun-soft text-sun-ink' } as const;
@@ -92,6 +93,30 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
     onSent?.();
   };
   const refresh = (): void => { (onRefresh ?? onSent)?.(); };
+  // The two header checks. One runs at a time; the ref stops a second click in the same tick before the buttons are disabled.
+  const [checking, setChecking] = useState<'inbox' | 'accepted' | null>(null);
+  const [checksReadonly, setChecksReadonly] = useState(false);
+  const checkRunning = useRef(false);
+  const runCheck = async (kind: 'inbox' | 'accepted'): Promise<void> => {
+    if (checkRunning.current || checksReadonly) return;
+    checkRunning.current = true;
+    setChecking(kind);
+    try {
+      const text = kind === 'inbox'
+        ? summarizeInbox(await postJson<CheckInboxResult>('/api/check-inbox', {}))
+        : summarizeAccepted(await postJson<CheckAcceptedResult>('/api/check-accepted', {}));
+      setToast({ id: Date.now(), text });
+      refresh();
+    } catch (err) {
+      const described = describeActionError(err);
+      // No browser behind this dashboard: say so on the page and stop offering the checks. Anything else is a toast.
+      if (described.kind === 'readonly') setChecksReadonly(true);
+      else setToast({ id: Date.now(), text: described.text, kind: 'error' });
+    } finally {
+      checkRunning.current = false;
+      setChecking(null);
+    }
+  };
   // Skip: the person is accepted but you decided not to message them, so they become not_reached_out and leave the queue.
   // From a draft row, an accepted person is cleared as accepted (which also retires the draft); anyone else just loses the draft.
   const skip = async (personId: string, campaignId: string | undefined, rung: string): Promise<void> => {
@@ -168,6 +193,21 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
         <span><b className="mr-1 text-lg tabular-nums text-ink">{payload.counts.accepted}</b> accepted</span>
         {triage ? null : <span><b className="mr-1 text-lg tabular-nums text-ink">{all.length}</b> to do</span>}
         <span className="flex-1" />
+        {(['inbox', 'accepted'] as const).map((kind) => (
+          <Button
+            key={kind}
+            type="button"
+            variant="soft"
+            size="sm"
+            disabled={checking !== null || checksReadonly}
+            aria-busy={checking === kind ? true : undefined}
+            title={checksReadonly ? READONLY_TEXT : undefined}
+            className="disabled:pointer-events-auto disabled:cursor-not-allowed"
+            onClick={() => { void runCheck(kind); }}
+          >
+            {checking === kind ? 'Checking…' : kind === 'inbox' ? 'Check inbox' : 'Check accepted'}
+          </Button>
+        ))}
         <button
           type="button"
           aria-pressed={triage}
@@ -177,6 +217,7 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
           Triage mode
         </button>
       </div>
+      {checksReadonly ? <p role="status" className="text-sm text-coral-ink">{READONLY_TEXT}</p> : null}
       {current === null ? (
         <div role="status" className="rounded-2xl bg-surface p-8 text-center sm:p-12">
           {snoozedRows.length > 0 ? <AlarmClock className="mx-auto h-9 w-9 text-sun-ink" aria-hidden="true" /> : <Check className="mx-auto h-9 w-9 text-mint-ink" aria-hidden="true" />}

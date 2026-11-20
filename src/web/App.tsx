@@ -3,7 +3,9 @@ import { AnimatePresence, MotionConfig } from 'motion/react';
 import { AsyncPanel, ResolvedPanel } from '@/components/AsyncPanel';
 import JobPanel from '@/components/JobPanel';
 import Shell from '@/components/Shell';
+import { Toast, type ToastMessage } from '@/components/Toast';
 import { useEndpoint, postJson, useServerLiveness } from '@/lib/api';
+import { usePersonActions } from '@/lib/person-actions';
 import { afterLoad, lazyView } from '@/lib/lazy-views';
 import { isTypingTarget, queueFromRungs, waitingReplyCount } from '@/lib/outreach';
 import { globalShortcut, type PaletteTarget } from '@/lib/palette';
@@ -58,6 +60,23 @@ function PersonDetailHost(props: ComponentProps<typeof PersonDetailType>) {
   return <Suspense fallback={null}><View {...props} /></Suspense>;
 }
 
+/** The person page with its check, snooze and note actions, and the toast they speak through. */
+function PersonPageHost({ personId, onReload, onChanged, ...detail }: Omit<ComponentProps<typeof PersonDetailType>, 'actions'> & { personId: string; onReload: () => void; onChanged: () => void }) {
+  const [toast, setToast] = useState<ToastMessage | null>(null);
+  const dismiss = useCallback(() => setToast(null), []);
+  const actions = usePersonActions(personId, {
+    reload: onReload,
+    changed: onChanged,
+    toast: (text, kind) => setToast({ id: Date.now(), text, ...(kind === undefined ? {} : { kind }) }),
+  });
+  return (
+    <>
+      <PersonDetailHost {...detail} actions={actions} />
+      <Toast toast={toast} onDone={dismiss} />
+    </>
+  );
+}
+
 export default function App() {
   // The URL hash carries the tab and the open campaign or person, so a reload, a bookmark and Back all work.
   const [initial] = useState(() => parseHash(window.location.hash));
@@ -71,6 +90,8 @@ export default function App() {
   const [peopleFocus, setPeopleFocus] = useState<readonly string[] | null>(null);
   const [generated, setGenerated] = useState<string | null>(null);
   const [refresh, setRefresh] = useState(0);
+  // A check or a note changed the open person: refetch just that page, not every view.
+  const [personTick, setPersonTick] = useState(0);
   // Archiving changes Today's counts but must not remount the view the reader is working in.
   const [summaryTick, setSummaryTick] = useState(0);
   const [theme, setTheme] = useState<ThemePref>(() => readTheme());
@@ -252,10 +273,10 @@ export default function App() {
               )}
             </AsyncPanel>
           ) : (
-            <AsyncPanel<PersonDetailPayload> path={`/api/person/${encodeURIComponent(personId)}`} reloadKey={refresh} label="This person">
+            <AsyncPanel<PersonDetailPayload> path={`/api/person/${encodeURIComponent(personId)}`} reloadKey={`${refresh}.${personTick}`} label="This person">
               {(payload) => (
                 <Suspense fallback={null}>
-                  <PersonDetailHost payload={payload} onBack={() => setPersonId(null)} {...(snoozedPerson === undefined ? {} : { snoozedUntil: snoozedPerson.until, onWake: () => { void wake(personId); } })} {...(queuedIds.has(personId) ? { onReply: () => { changeTab('outreach'); setOutreachPerson(personId); } } : {})} onOpenCampaign={(id) => openCampaign(id, 'person')} />
+                  <PersonPageHost key={personId} personId={personId} onReload={() => setPersonTick((value) => value + 1)} onChanged={() => setSummaryTick((value) => value + 1)} payload={payload} onBack={() => setPersonId(null)} {...(snoozedPerson === undefined ? {} : { snoozedUntil: snoozedPerson.until, onWake: () => { void wake(personId); } })} {...(queuedIds.has(personId) ? { onReply: () => { changeTab('outreach'); setOutreachPerson(personId); } } : {})} onOpenCampaign={(id) => openCampaign(id, 'person')} />
                 </Suspense>
               )}
             </AsyncPanel>

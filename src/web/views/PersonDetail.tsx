@@ -9,23 +9,14 @@ import { Button } from '@/components/ui/button';
 import { SCORE_PARTS } from '@/components/charts/chart-kit';
 import { formatAge, formatCount } from '@/lib/format';
 import { READONLY_TEXT } from '@/lib/compose';
+import type { PersonActions } from '@/lib/person-actions';
 import { backLabel, SNOOZE_CHOICES } from '@/lib/outreach';
 import { cn } from '@/lib/utils';
 import { isSchedulerSkipNote } from '../../shared/markers';
 import type { PersonDetailPayload, PersonInteractionRow } from '../../shared/api-contract';
 import type { InteractionType } from '../../types';
 
-/** What the person page can do. Given only by a host that wires the callbacks; without it the page is read-only display. */
-export interface PersonActions {
-  readonly: boolean;
-  /** The action in flight, if any. Every action button is disabled while one runs. */
-  busy: 'replies' | 'accepted' | 'note' | null;
-  onCheckReplies: () => void;
-  onCheckAccepted: () => void;
-  onSnooze: (days: number) => void;
-  /** Rejects when the save fails, which keeps the editor open. */
-  onSaveNote: (note: string) => Promise<void>;
-}
+export type { PersonActions };
 
 export interface PersonDetailProps {
   payload: PersonDetailPayload;

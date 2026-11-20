@@ -84,3 +84,23 @@ accepted people, not just show them. Everything goes through the same checks as 
   return text.
 - The standalone `npm run dashboard` cannot do any of this (it has no browser): the
   buttons answer "start the MCP to use this".
+
+### Checks, snooze and notes
+
+- **Check inbox** and **Check accepted** sit in the Outreach header. Check inbox reads
+  your LinkedIn inbox for new replies; Check accepted looks at every pending connection
+  request. Each shows a one-line result ("2 new replies", "2 accepted, 5 still
+  pending") and refreshes the queue. While one runs, both buttons are disabled and the
+  running one reads "Checking…". They have no keyboard shortcut.
+- A person's page has the same checks for that one person: **Check replies** once they
+  are connected, **Check if accepted** while a request is out or its state is unknown.
+  The page reloads when a check finishes, so a new reply shows in the history.
+- The person page also has **Snooze** (tomorrow, in 3 days, next week) and an editable
+  **Note**. A note is saved locally and works in the standalone dashboard too; if the
+  save fails, the editor stays open with your text and a message explains why.
+- Only one of these actions runs at a time on a person's page.
+- **Read-only:** the checks drive the browser, so they need the running service. A
+  dashboard opened without it (`npm run dashboard`, or a link that is no longer valid)
+  answers "view-only" the first time you use one; the check buttons then turn off and
+  the page says so. On a person's page the snooze and note buttons turn off at the same
+  time, until you reload the page.
