@@ -136,3 +136,29 @@ the picker.
   both go through the running service, so a view-only dashboard answers "view-only" the
   first time you use either. The cards and Personalize then turn off, with a message
   saying why, until you reload.
+
+## Usage
+
+The dashboard keeps a small log of what the tools cost, so you can see where tokens, money and browser time go.
+
+**What is recorded.** Four kinds of event, each with sizes, counts, durations and outcomes only:
+
+- **Claude drafting.** Each run of the `claude` CLI (reply drafts, Personalize, scheduled drafts): the model, input, output and cache tokens, and the cost the CLI reported. These numbers are exact.
+- **MCP tool traffic.** Each tool call: the tool name, how long the request and the result were, and an estimated token count for each. These numbers are estimates. The size of the tool list a client loads at the start of a session is recorded the same way.
+- **Browser time.** For each browser action: its label, how long it waited for the browser and how long it held it.
+- **Dashboard actions.** The action name, how long it took and whether it failed.
+
+**What is never recorded.** Tool arguments and results, message or draft text, people's names, profile data, and the dashboard token. An event says that `search_people` returned about 3,000 tokens, never what it returned.
+
+**Where it lives.** `usage.log` in the data folder (`~/.local/share/linkedin-mcp` unless you set `LINKEDIN_MCP_DATA_DIR`): one JSON line per event, readable only by you. It is trimmed when the server starts. Entries older than 90 days are dropped, and if the file is still over 5 MB only the newest lines are kept. Deleting the file resets the numbers. `mcp_status` reports today's totals too.
+
+**The header chip.** Once anything has been recorded today, the header shows a chip such as `~12k tokens · $0.31 today`: estimated tokens (MCP traffic plus the `claude` CLI) and the cost the CLI reported. Hover or focus it for a reminder that the figure is an estimate; click it to open the breakdown. It is hidden until the first event of the day.
+
+**The Insights card.** The Usage card at the bottom of the Insights tab has a Today, 7 days and 30 days switch (the old numbers stay on screen while the new range loads) and four blocks: Claude drafting (calls, input, output and cache tokens, cost, split by purpose, and how many calls reported no usage), MCP tool traffic (tokens sent and returned, the top tools by returned tokens, the tool-definitions size), Browser time (held, waited, slowest actions) and Dashboard actions (count and errors per action). **Export CSV** saves the aggregate rows on screen, not the raw events; those stay in `usage.log`.
+
+**Limits.**
+
+- MCP numbers are estimates: characters divided by 4. Each result is counted once, when it is returned. Re-reads on later turns, the client's own prompts, other MCP servers and prompt caching are not counted, so the real figure in your Claude bill differs.
+- Claude CLI numbers are exact, but a run that failed, timed out or sent no usage block shows as "calls with no usage reported" and adds nothing.
+- Only the `claude` runs this server starts are counted, not your own Claude Code sessions.
+- Today is your calendar day in the timezone set in Settings.

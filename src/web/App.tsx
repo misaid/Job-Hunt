@@ -102,6 +102,9 @@ export default function App() {
   const draftMemory = useRef<DraftMemory>(new Map());
   const [triage, setTriage] = useState(false);
   const [palette, setPalette] = useState<'search' | 'help' | null>(null);
+  // The header chip opens Insights and asks the Usage card to scroll into view once it has mounted.
+  const [revealUsage, setRevealUsage] = useState(false);
+  const usageRevealed = useCallback(() => setRevealUsage(false), []);
 
   useEffect(() => { applyTheme(theme); }, [theme]);
   useEffect(() => {
@@ -236,6 +239,8 @@ export default function App() {
         browserQueue={summary.data?.browserQueue}
         disconnected={disconnected}
         onPalette={() => setPalette('search')}
+        usageToday={summary.data?.usageToday ?? null}
+        onUsage={() => { setRevealUsage(true); changeTab('insights'); }}
       >
         {tab === 'board' ? (
           <AsyncPanel<JobsPayload> path="/api/jobs" reloadKey={refresh} label="The board">
@@ -284,7 +289,7 @@ export default function App() {
         ) : null}
         {tab === 'insights' ? (
           <AsyncPanel<PerfPayload> path={`/api/perf?groupBy=${groupBy}`} reloadKey={refresh} label="Insights" keepPrevious="perf">
-            {(payload) => <InsightsHost payload={payload} groupBy={groupBy} onGroupBy={setGroupBy} />}
+            {(payload) => <InsightsHost payload={payload} groupBy={groupBy} onGroupBy={setGroupBy} revealUsage={revealUsage} onUsageRevealed={usageRevealed} />}
           </AsyncPanel>
         ) : null}
         {tab === 'settings' ? (

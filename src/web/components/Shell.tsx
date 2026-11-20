@@ -3,7 +3,7 @@ import { LayoutGroup, motion } from 'motion/react';
 import { Monitor, Moon, RefreshCw, Search, Sun } from 'lucide-react';
 import { Tip, TooltipProvider } from '@/components/ui/tooltip';
 import { TABS, type Tab, type ThemePref } from '@/lib/tabs';
-import { formatAge } from '@/lib/format';
+import { formatAge, usageChipText } from '@/lib/format';
 import type { SummaryPayload } from '../../shared/api-contract';
 import brandMark from '../brand/favicon.svg';
 
@@ -21,6 +21,10 @@ interface ShellProps {
   nextInterview: SummaryPayload['nextInterview'];
   /** Who holds the shared browser and how many requests wait; hidden while the browser is idle. */
   browserQueue?: SummaryPayload['browserQueue'];
+  /** Today's estimated tokens and claude cost; the chip is hidden while this is null or absent. */
+  usageToday?: SummaryPayload['usageToday'];
+  /** Opens the Usage card in Insights. */
+  onUsage?: () => void;
   /** The dashboard can no longer reach the MCP server (it stopped or crashed). */
   disconnected?: boolean;
   /** Opens the search-and-jump palette; the button is the touch route to Ctrl/Cmd-K. */
@@ -72,7 +76,7 @@ function Ring({ id, label, value, goal }: { id: string; label: string; value: nu
 const interviewLabel = (at: string): string =>
   new Date(at).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' });
 
-export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, theme, onTheme, goals, nextInterview, browserQueue, disconnected = false, onPalette, children }: ShellProps) {
+export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, theme, onTheme, goals, nextInterview, browserQueue, usageToday, onUsage, disconnected = false, onPalette, children }: ShellProps) {
   const nav = useRef<HTMLElement>(null);
   // On a phone the tab row scrolls: keep the open tab in view after a link, a reload or a route change.
   useEffect(() => {
@@ -103,6 +107,19 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, t
               <b className="text-sm text-ink">{browserQueue.holding}{browserQueue.waiting > 0 ? ` · ${browserQueue.waiting} waiting` : ''}</b>
               <span className="sr-only">The browser runs one action at a time; the rest queue</span>
             </div>
+          )}
+          {usageToday == null ? null : (
+            <Tip label="An estimate: MCP traffic is estimated, claude CLI numbers are exact. Click to open the breakdown.">
+              <button
+                type="button"
+                data-usage-chip
+                // The one fade (200ms, fade only) when the first usage of the day appears; later polls keep the chip mounted.
+                className="enter-late rounded-xl bg-surface px-3 py-1.5 text-sm font-bold tabular-nums text-ink outline-none focus-visible:ring-2 focus-visible:ring-violet-ink"
+                onClick={onUsage}
+              >
+                {usageChipText(usageToday)}
+              </button>
+            </Tip>
           )}
           {nextInterview === null ? null : (
             <div className="rounded-xl bg-violet-soft px-3 py-1.5 leading-tight" title={`${nextInterview.title} at ${nextInterview.company}`}>

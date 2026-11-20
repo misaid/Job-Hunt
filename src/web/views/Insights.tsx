@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import Performance, { type PerformanceProps } from '@/views/Performance';
 import { formatCount, formatPercent } from '@/lib/format';
 import { HEAT_CLASS, heatLevel } from '@/lib/heat';
+import UsageCard from '@/views/UsageCard';
 
 function Panel({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -22,8 +23,14 @@ function Kpi({ id, label, value, sub }: { id: string; label: string; value: stri
   );
 }
 
+export interface InsightsProps extends PerformanceProps {
+  /** The header chip asked to see the Usage card: scroll it into view, then call `onUsageRevealed`. */
+  revealUsage?: boolean;
+  onUsageRevealed?: () => void;
+}
+
 /** The headline numbers and the new panels, with the detailed charts underneath. */
-export default function Insights(props: PerformanceProps) {
+export default function Insights({ revealUsage, onUsageRevealed, ...props }: InsightsProps) {
   const { payload } = props;
   const { totals } = payload.groups;
   const applied = payload.pipeline.reduce((sum, row) => sum + row.count, 0);
@@ -117,6 +124,8 @@ export default function Insights(props: PerformanceProps) {
       </div>
 
       <Performance {...props} />
+
+      <UsageCard reveal={revealUsage === true} {...(onUsageRevealed === undefined ? {} : { onRevealed: onUsageRevealed })} />
     </div>
   );
 }
