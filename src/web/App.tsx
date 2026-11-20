@@ -163,6 +163,8 @@ export default function App() {
   const pollTick = useVisiblePollTick(SUMMARY_POLL_MS);
   const summary = useEndpoint<SummaryPayload>('/api/summary', `${refresh}.${summaryTick}.${pollTick}`);
   const needCount = summary.data === null ? 0 : waitingReplyCount(summary.data.rungs);
+  // What holds the browser now, from the summary already polled: the checks wait for it, sends do not.
+  const browserBusy = summary.data?.browserQueue?.holding ?? null;
 
   const onSummaryLoaded = useCallback((payload: SummaryPayload): void => setGenerated(payload.generatedAt), []);
   const wake = async (id: string): Promise<void> => {
@@ -252,7 +254,7 @@ export default function App() {
         {tab === 'outreach' ? (
           // The summary App already polls: one request, not a second one for this view.
           <ResolvedPanel<SummaryPayload> result={summary} label="Outreach" onLoaded={onSummaryLoaded}>
-            {(payload) => <Outreach payload={payload} initialPersonId={outreachPerson} onOpenPerson={openPerson} onSent={() => setSummaryTick((value) => value + 1)} memory={draftMemory.current} triage={triage} onTriageChange={setTriage} />}
+            {(payload) => <Outreach payload={payload} initialPersonId={outreachPerson} onOpenPerson={openPerson} onSent={() => setSummaryTick((value) => value + 1)} memory={draftMemory.current} triage={triage} onTriageChange={setTriage} browserBusy={browserBusy} />}
           </ResolvedPanel>
         ) : null}
         {tab === 'campaigns' ? (
@@ -283,7 +285,7 @@ export default function App() {
             <AsyncPanel<PersonDetailPayload> path={`/api/person/${encodeURIComponent(personId)}`} reloadKey={`${refresh}.${personTick}`} label="This person">
               {(payload) => (
                 <Suspense fallback={null}>
-                  <PersonPageHost key={personId} personId={personId} onReload={() => setPersonTick((value) => value + 1)} onChanged={() => setSummaryTick((value) => value + 1)} payload={payload} onBack={() => setPersonId(null)} {...(snoozedPerson === undefined ? {} : { snoozedUntil: snoozedPerson.until, onWake: () => { void wake(personId); } })} {...(queuedIds.has(personId) ? { onReply: () => { changeTab('outreach'); setOutreachPerson(personId); } } : {})} onOpenCampaign={(id) => openCampaign(id, 'person')} />
+                  <PersonPageHost key={personId} personId={personId} browserBusy={browserBusy} onReload={() => setPersonTick((value) => value + 1)} onChanged={() => setSummaryTick((value) => value + 1)} payload={payload} onBack={() => setPersonId(null)} {...(snoozedPerson === undefined ? {} : { snoozedUntil: snoozedPerson.until, onWake: () => { void wake(personId); } })} {...(queuedIds.has(personId) ? { onReply: () => { changeTab('outreach'); setOutreachPerson(personId); } } : {})} onOpenCampaign={(id) => openCampaign(id, 'person')} />
                 </Suspense>
               )}
             </AsyncPanel>

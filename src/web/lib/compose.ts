@@ -12,6 +12,11 @@ export function canReview(check: DraftCheck | null, busy: boolean): { enabled: b
   return { enabled: false, reason: first.message };
 }
 
+/** Why a check is off while something else holds the browser. `label` is the holder from the polled browser queue. */
+export function browserBusyText(label: string): string {
+  return `The browser is busy (${label}). Try again in a moment.`;
+}
+
 /** Shown when the dashboard was opened without the running assistant session behind it. */
 export const READONLY_TEXT = 'This dashboard is view-only. Open it from the link your assistant session gives you to read, draft and send.';
 

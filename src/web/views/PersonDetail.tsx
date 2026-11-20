@@ -8,7 +8,7 @@ import { Media } from '@/components/Media';
 import { Button } from '@/components/ui/button';
 import { SCORE_PARTS } from '@/components/charts/chart-kit';
 import { formatAge, formatCount } from '@/lib/format';
-import { READONLY_TEXT } from '@/lib/compose';
+import { browserBusyText, READONLY_TEXT } from '@/lib/compose';
 import type { PersonActions } from '@/lib/person-actions';
 import { backLabel, SNOOZE_CHOICES } from '@/lib/outreach';
 import { cn } from '@/lib/utils';
@@ -31,6 +31,8 @@ export interface PersonDetailProps {
   onWake?: () => void;
   /** The check, snooze and note actions. Omitted, the page shows none of them. */
   actions?: PersonActions;
+  /** What holds the browser right now (the polled browser queue), or null. The check waits while it is set. */
+  browserBusy?: string | null;
   now?: Date;
 }
 
@@ -188,7 +190,7 @@ function stepText(step: ChainStep): string | null {
 }
 
 /** One person: the conversation chain, campaigns, notes, and the score behind the status. */
-export default function PersonDetail({ payload, onBack, onOpenCampaign, onReply, snoozedUntil, onWake, actions, now }: PersonDetailProps) {
+export default function PersonDetail({ payload, onBack, onOpenCampaign, onReply, snoozedUntil, onWake, actions, browserBusy = null, now }: PersonDetailProps) {
   const { person, scoreBreakdown, notes, campaigns, interactions } = payload;
   const [editingNote, setEditingNote] = useState(false);
   const [noteDraft, setNoteDraft] = useState('');
@@ -261,7 +263,7 @@ export default function PersonDetail({ payload, onBack, onOpenCampaign, onReply,
         )}
       </div>
 
-      {actions === undefined ? null : <ActionBar actions={actions} relationship={person.relationship} status={person.status} />}
+      {actions === undefined ? null : <ActionBar actions={actions} relationship={person.relationship} status={person.status} browserBusy={browserBusy} />}
 
       <section className="rounded-2xl bg-surface p-4">
         <div>
@@ -454,17 +456,19 @@ export default function PersonDetail({ payload, onBack, onOpenCampaign, onReply,
 
 const DISABLED_WITH_REASON = 'disabled:pointer-events-auto disabled:cursor-not-allowed';
 
-/** The check for this person's stage (replies once connected, acceptance while a request is out or unknown), and the snooze choices. The check is also disabled while read-only; every button is disabled while any action runs. */
-function ActionBar({ actions, relationship, status }: { actions: PersonActions; relationship: string; status: string | null }) {
-  // Read-only turns off only the check, which needs the browser. Snooze is a local write and stays usable.
+/** The check for this person's stage (replies once connected, acceptance while a request is out or unknown), and the snooze choices. The check is also disabled while read-only or while something else holds the browser; every button is disabled while any action runs. */
+function ActionBar({ actions, relationship, status, browserBusy }: { actions: PersonActions; relationship: string; status: string | null; browserBusy: string | null }) {
+  // Read-only and a busy browser turn off only the check, which needs the browser. Snooze is a local write and stays usable.
   const busy = actions.busy !== null;
-  const reason = actions.readonly ? READONLY_TEXT : undefined;
   const check = relationship === 'connected'
     ? { busy: 'replies', label: 'Check replies', run: actions.onCheckReplies }
     : status === 'requested' || status === 'unknown'
       ? { busy: 'accepted', label: 'Check if accepted', run: actions.onCheckAccepted }
       : null;
   const running = check !== null && actions.busy === check.busy;
+  // A running check is what holds the browser: it reads "Checking…", not "busy".
+  const waitsForBrowser = browserBusy !== null && !running;
+  const reason = actions.readonly ? READONLY_TEXT : waitsForBrowser ? browserBusyText(browserBusy) : undefined;
   return (
     <div className="flex flex-wrap items-center gap-2">
       {check === null ? null : (
@@ -472,7 +476,7 @@ function ActionBar({ actions, relationship, status }: { actions: PersonActions; 
           type="button"
           variant="soft"
           size="sm"
-          disabled={busy || actions.readonly}
+          disabled={busy || actions.readonly || waitsForBrowser}
           aria-busy={running ? true : undefined}
           title={reason}
           className={DISABLED_WITH_REASON}

@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { AlarmClock, Check } from 'lucide-react';
 import { useEndpoint, postJson } from '@/lib/api';
 import { useActionsAvailable } from '@/lib/actions-available';
-import { canReview, describeActionError, READONLY_TEXT, draftSeed, variantSeed, CHECK_DEBOUNCE_MS, ReviewFlow, type ActionError } from '@/lib/compose';
+import { browserBusyText, canReview, describeActionError, READONLY_TEXT, draftSeed, variantSeed, CHECK_DEBOUNCE_MS, ReviewFlow, type ActionError } from '@/lib/compose';
 import DraftEditor from '@/components/DraftEditor';
 import SayHiPicker from '@/components/SayHiPicker';
 import ReviewDialog from '@/components/ReviewDialog';
@@ -43,10 +43,12 @@ export interface OutreachProps {
   /** Triage on or off, kept above this view for the same reason. Without it the view keeps its own. */
   triage?: boolean;
   onTriageChange?: (on: boolean) => void;
+  /** What holds the browser right now (the polled browser queue), or null. The checks wait while it is set; a send does not. */
+  browserBusy?: string | null;
 }
 
 /** A focus inbox: the people who need you on the left, their conversation and draft in the middle, why them on the right. */
-export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, initialPersonId = null, memory: sharedMemory, triage: sharedTriage, onTriageChange }: OutreachProps) {
+export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, initialPersonId = null, memory: sharedMemory, triage: sharedTriage, onTriageChange, browserBusy = null }: OutreachProps) {
   // People snoozed from this screen, kept for the empty state and its Undo. The server hides them too; this hides them at once.
   const [snoozed, setSnoozed] = useState<ReadonlyMap<string, { name: string; until: string }>>(new Map());
   // People woken from the snoozed list. The server list still has them until the refetch lands.
@@ -102,7 +104,7 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
   const checksReadonly = checksRefused || !useActionsAvailable();
   const checkRunning = useRef(false);
   const runCheck = async (kind: 'inbox' | 'accepted'): Promise<void> => {
-    if (checkRunning.current || checksReadonly) return;
+    if (checkRunning.current || checksReadonly || browserBusy !== null) return;
     checkRunning.current = true;
     setChecking(kind);
     try {
@@ -203,9 +205,10 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
             type="button"
             variant="soft"
             size="sm"
-            disabled={checking !== null || checksReadonly}
+            disabled={checking !== null || checksReadonly || browserBusy !== null}
             aria-busy={checking === kind ? true : undefined}
-            title={checksReadonly ? READONLY_TEXT : undefined}
+            // The running check is the one holding the browser: it reads "Checking…", not "busy".
+            title={checksReadonly ? READONLY_TEXT : browserBusy !== null && checking !== kind ? browserBusyText(browserBusy) : undefined}
             className="disabled:pointer-events-auto disabled:cursor-not-allowed"
             onClick={() => { void runCheck(kind); }}
           >
@@ -245,7 +248,7 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
           ) : null}
           <div className={triage ? 'grid gap-3 xl:grid-cols-[minmax(0,1fr)_280px]' : 'grid gap-3 lg:grid-cols-[290px_minmax(0,1fr)] xl:grid-cols-[290px_minmax(0,1fr)_280px]'}>
             {triage ? null : <Queue groups={groups} currentId={current.personId} onPick={setPicked} disabled={sending} snoozed={snoozedRows} onWake={(personId) => void unsnooze(personId)} />}
-            <PersonPane key={current.personId} personId={current.personId} snoozedAt={current.snoozedAt} title={current.title} subtitle={current.subtitle} score={current.score} rung={current.rung} onSnooze={snooze} onSkip={current.rung === 'accepted_not_messaged' || current.rung === 'drafted_unsent' ? skip : undefined} campaignId={current.campaignId} memory={memory} focusNext={focusNext} onOpenPerson={onOpenPerson} locked={sending} onSendingChange={setSending} onSent={sent} commands={commands} onToast={setToast} />
+            <PersonPane key={current.personId} personId={current.personId} snoozedAt={current.snoozedAt} title={current.title} subtitle={current.subtitle} score={current.score} rung={current.rung} onSnooze={snooze} onSkip={current.rung === 'accepted_not_messaged' || current.rung === 'drafted_unsent' ? skip : undefined} campaignId={current.campaignId} memory={memory} focusNext={focusNext} onOpenPerson={onOpenPerson} locked={sending} onSendingChange={setSending} onSent={sent} commands={commands} onToast={setToast} browserBusy={browserBusy} />
           </div>
         </>
       )}
@@ -332,7 +335,9 @@ function Queue({ groups, currentId, onPick, disabled, snoozed, onWake }: { group
   );
 }
 
-function PersonPane({ personId, title, subtitle, score, rung, snoozedAt, onSnooze, onSkip, campaignId, memory, focusNext, onOpenPerson, locked, onSendingChange, onSent, commands, onToast }: {
+function PersonPane({ personId, title, subtitle, score, rung, snoozedAt, onSnooze, onSkip, campaignId, memory, focusNext, onOpenPerson, locked, onSendingChange, onSent, commands, onToast, browserBusy }: {
+  /** What holds the browser, or null: Read thread and draft waits for it. */
+  browserBusy: string | null;
   /** Speaks through Outreach's toast, which carries the Undo when a pick replaces the owner's text. */
   onToast: (toast: ToastMessage) => void;
   personId: string; snoozedAt: string | undefined; memory: { current: Map<string, PaneMemory> }; focusNext: { current: boolean }; title: string; subtitle: string; score: number | undefined; rung: QueueGroup['rung']; locked: boolean; onSendingChange: (sending: boolean) => void; onSent: (name: string, personId: string) => void; commands: { current: PaneCommands | null };
@@ -576,7 +581,7 @@ function PersonPane({ personId, title, subtitle, score, rung, snoozedAt, onSnooz
   // A pick or a Personalize on its way is about to change the text: no review until it lands.
   const gate = canReview(check, busy || reviewing || filling || personalizing);
   commands.current = {
-    read: () => { if (waiting && draft === null && !busy && !readonly && !reviewing && !sending) void readAndDraft(); },
+    read: () => { if (waiting && draft === null && !busy && !readonly && browserBusy === null && !reviewing && !sending) void readAndDraft(); },
     review: () => { if (draft !== null && gate.enabled && !readonly && !reviewing && !sending) startReview(); },
     snooze: () => { if (!locked && !snoozing && !reviewing && !sending) void snoozeFor(SNOOZE_CHOICES[0].days); },
   };
@@ -603,6 +608,7 @@ function PersonPane({ personId, title, subtitle, score, rung, snoozedAt, onSnooz
           filling={filling || personalizing}
           editLocked={reviewing || sending}
           readonly={readonly}
+          browserBusy={browserBusy}
           error={actionError}
           onRead={() => void readAndDraft()}
           onChange={edit}
@@ -660,6 +666,8 @@ export interface ComposeViewProps {
   /** A pick or a Personalize is about to replace the text: Review waits for it. */
   filling?: boolean;
   readonly: boolean;
+  /** What holds the browser, or null. Read thread and draft needs the browser and waits; Review and send does not. */
+  browserBusy?: string | null;
   error: ActionError | null;
   onRead: () => void;
   onChange: (text: string) => void;
@@ -675,7 +683,7 @@ export interface ComposeViewProps {
 }
 
 /** The draft area: read the thread, edit, and start the review. Pure, so it renders from props. */
-export function ComposeView({ name, waiting, draft, check, checks, busy, editLocked = false, filling = false, readonly, error, onRead, onChange, onWriteOwn, onReview, reviewRef, picker, pickerReady = false, children }: ComposeViewProps) {
+export function ComposeView({ name, waiting, draft, check, checks, busy, editLocked = false, filling = false, readonly, browserBusy = null, error, onRead, onChange, onWriteOwn, onReview, reviewRef, picker, pickerReady = false, children }: ComposeViewProps) {
   const gate = canReview(check, busy || filling);
   return (
     <div className="rounded-xl bg-violet-soft p-3">
@@ -689,7 +697,7 @@ export function ComposeView({ name, waiting, draft, check, checks, busy, editLoc
       <div className="mt-2 flex flex-wrap items-center gap-2">
         {draft === null ? (
           waiting ? (
-            <Button type="button" variant="cta" disabled={busy || readonly} title={readonly ? READONLY_TEXT : undefined} onClick={onRead} className="px-3.5 disabled:pointer-events-auto disabled:cursor-not-allowed disabled:hover:bg-violet">
+            <Button type="button" variant="cta" disabled={busy || readonly || (browserBusy !== null && !busy)} title={readonly ? READONLY_TEXT : browserBusy !== null && !busy ? browserBusyText(browserBusy) : undefined} onClick={onRead} className="px-3.5 disabled:pointer-events-auto disabled:cursor-not-allowed disabled:hover:bg-violet">
               {busy ? 'Reading…' : 'Read thread and draft'}
             </Button>
           ) : null
