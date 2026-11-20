@@ -18,6 +18,7 @@ import { clearRung } from '../domain/today-clear.js';
 import { snoozePerson, unsnoozePerson } from '../domain/snooze.js';
 import type { ClearableRung } from '../shared/analytics-contract.js';
 import type { BrowserQueueSnapshot } from '../runtime/browser-mutex.js';
+import { recordUsage } from '../usage/log.js';
 import type { JobStatus, Settings } from '../types.js';
 import {
   summaryPayload, jobsPayload, peoplePayload, campaignsPayload, campaignPayload, perfPayload,
@@ -199,9 +200,37 @@ export async function startDashboardServer(opts: {
     : new SqliteStateStore(opts.config.dbPath, now));
   const store = new Store({ stateFile: stateStore, now });
 
+  // A write route marks its response here; `json` records the usage event once the answer is built.
+  // Only the action name, status, duration, outcome and an optional variant id leave this function.
+  const tracked = new WeakMap<http.ServerResponse, { action: string; startedAt: number; variantId?: string }>();
+  const track = (res: http.ServerResponse, action: string): void => { tracked.set(res, { action, startedAt: Date.now() }); };
+  const trackVariant = (res: http.ServerResponse, body: unknown): void => {
+    const entry = tracked.get(res);
+    const variantId = (body as { variantId?: unknown } | null)?.variantId;
+    if (entry && typeof variantId === 'string' && variantId !== '') entry.variantId = variantId;
+  };
+  const recordAction = (res: http.ServerResponse, status: number): void => {
+    const entry = tracked.get(res);
+    if (!entry) return;
+    tracked.delete(res);
+    try {
+      recordUsage(opts.config.dataDir, {
+        kind: 'dashboard_action',
+        action: entry.action,
+        status,
+        durationMs: Date.now() - entry.startedAt,
+        outcome: status >= 200 && status < 300 ? 'ok' : 'error',
+        ...(entry.variantId === undefined ? {} : { variantId: entry.variantId }),
+      });
+    } catch {
+      // Usage tracking must never change a response.
+    }
+  };
+
   const json = (res: http.ServerResponse, status: number, body: unknown): void => {
     res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
     res.end(JSON.stringify(body));
+    recordAction(res, status);
   };
 
   const readJsonBody = async (req: http.IncomingMessage): Promise<unknown> => {
@@ -325,10 +354,14 @@ export async function startDashboardServer(opts: {
       const checkRoute = CHECK_ROUTE.exec(url.pathname);
       if (actionRoute || checkRoute) {
         if (req.method !== 'POST') { json(res, 405, { error: 'use POST' }); return; }
+        // draft-check fires while the owner types: it is not an action worth a log line.
+        const routeKind = checkRoute ? checkRoute[1] : (actionRoute?.[2] ?? actionRoute?.[4]);
+        if (routeKind !== undefined && routeKind !== 'draft-check') track(res, routeKind);
         const actions = opts.actions;
         if (!actions) { json(res, 503, { error: 'start the MCP to use this', code: 'DASHBOARD_READONLY' }); return; }
         try {
           const body = await readJsonBody(req);
+          if (routeKind === 'variant-draft' || routeKind === 'personalize' || routeKind === 'review') trackVariant(res, body);
           const kind = checkRoute ? checkRoute[1] : (actionRoute?.[2] ?? actionRoute?.[4]);
           // Checked after the body is read, right before the action: nothing new starts while draining.
           // A courtesy draft-check touches no browser and no approval, so it still answers.
@@ -414,6 +447,7 @@ export async function startDashboardServer(opts: {
       const noteRoute = NOTE_ROUTE.exec(url.pathname);
       if (noteRoute) {
         if (req.method !== 'POST') { json(res, 405, { error: 'use POST to save a note' }); return; }
+        track(res, 'note');
         const personId = noteRoute[1] as string;
         const parsed = NoteBody.safeParse(await readJsonBody(req));
         if (!parsed.success) { json(res, 400, { error: `note must be a string of at most ${MAX_NOTE_LENGTH} characters`, code: 'INVALID_INPUT' }); return; }
@@ -424,6 +458,7 @@ export async function startDashboardServer(opts: {
 
       if (url.pathname === '/api/today/snooze' || url.pathname === '/api/today/unsnooze') {
         if (req.method !== 'POST') { json(res, 405, { error: 'use POST to snooze someone' }); return; }
+        track(res, 'snooze');
         const body = await readJsonBody(req);
         const { personId, days } = (body ?? {}) as { personId?: unknown; days?: unknown };
         if (typeof personId !== 'string' || !store.raw().people.some((person) => person.id === personId)) {
