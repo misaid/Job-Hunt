@@ -93,11 +93,11 @@ export class ReviewFlow {
     this.set({ review: null, error: null, locked: false });
   }
 
-  async start(text: string): Promise<void> {
+  async start(text: string, variantId?: string): Promise<void> {
     const version = this.version;
     this.set({ reviewing: true, error: null });
     try {
-      const review = await this.post<ReviewResult>(`${this.base}/review`, { text });
+      const review = await this.post<ReviewResult>(`${this.base}/review`, variantId === undefined ? { text } : { text, variantId });
       if (version !== this.version) { this.set({ reviewing: false }); return; }
       this.set({ review, reviewing: false, error: null, locked: false });
     } catch (err) {

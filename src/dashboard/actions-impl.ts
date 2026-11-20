@@ -65,7 +65,7 @@ export function createDashboardActions(
     return { ok: problems.length === 0, problems, charCount: charCount(text), limit: settings.messageMaxChars };
   }
 
-  async function review(personId: string, text: string): Promise<ReviewResult> {
+  async function review(personId: string, text: string, variantRef?: string): Promise<ReviewResult> {
     const person = deps.store.getPerson(personId);
     // Validate before touching any earlier approval, so a bad text never cancels a good one.
     const settings = deps.store.getSettings();
@@ -74,6 +74,8 @@ export function createDashboardActions(
       priorMessages: deps.store.messagesTo(person.id).map((i) => i.text ?? ''),
     })[0];
     if (textProblem) throw textProblem.error;
+    // An unknown variant is refused here too, before any approval is made or canceled.
+    const variantId = variantRef !== undefined ? resolveVariantId(deps.store, variantRef) : undefined;
     const campaignId = campaignFor(personId);
     assertQuietHours(settings, deps.now());
     assertPacing('message', deps.store, settings, deps.now(), campaignId ? { campaignId } : {});
@@ -83,7 +85,7 @@ export function createDashboardActions(
     }
     const check = checkDraft(personId, text);
     const cancelable = [...(owned.get(personId) ?? [])];
-    const prepared = await prepareMessage(deps, { personId, ...(campaignId ? { campaignId } : {}), text }, { skipHumanizerGate: true });
+    const prepared = await prepareMessage(deps, { personId, ...(campaignId ? { campaignId } : {}), ...(variantId ? { variantId } : {}), text }, { skipHumanizerGate: true });
     // A send may have started while prepareMessage ran: back off, and withdraw the approval just made.
     if ([...sending.values()].includes(personId)) {
       deps.store.cancelApproval(prepared.approvalId);

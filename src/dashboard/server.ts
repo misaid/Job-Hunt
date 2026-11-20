@@ -104,6 +104,7 @@ export function actionErrorResponse(err: unknown): { status: number; body: { err
 }
 
 const TextBody = z.object({ text: z.string() });
+const ReviewBody = z.object({ text: z.string(), variantId: z.string().min(1).optional() });
 /** A LinkedIn company page address, https only, on linkedin.com or www.linkedin.com. */
 function isLinkedInCompanyUrl(value: string): boolean {
   try {
@@ -362,10 +363,16 @@ export async function startDashboardServer(opts: {
             json(res, 200, await actions.send({ approvalId: route[3] as string, ...parsed.data }));
             return;
           }
-          const parsed = TextBody.safeParse(body);
-          if (!parsed.success) { json(res, 400, { error: 'text must be a string', code: 'INVALID_INPUT' }); return; }
           const personId = route[1] as string;
-          json(res, 200, kind === 'draft-check' ? actions.checkDraft(personId, parsed.data.text) : await actions.review(personId, parsed.data.text));
+          if (kind === 'draft-check') {
+            const parsed = TextBody.safeParse(body);
+            if (!parsed.success) { json(res, 400, { error: 'text must be a string', code: 'INVALID_INPUT' }); return; }
+            json(res, 200, actions.checkDraft(personId, parsed.data.text));
+            return;
+          }
+          const parsed = ReviewBody.safeParse(body);
+          if (!parsed.success) { json(res, 400, { error: 'text must be a string and variantId, when given, a non-empty string', code: 'INVALID_INPUT' }); return; }
+          json(res, 200, await actions.review(personId, parsed.data.text, parsed.data.variantId));
         } catch (err) {
           const { status, body: errBody } = actionErrorResponse(err);
           json(res, status, errBody);

@@ -7,7 +7,8 @@ export type { CheckAcceptedResult, CheckInboxResult, CheckRepliesResult, ReadAnd
 export interface DashboardActions {
   readAndDraft(personId: string): Promise<ReadAndDraftResult>;
   checkDraft(personId: string, text: string): DraftCheck;
-  review(personId: string, text: string): Promise<ReviewResult>;
+  /** `variantId` (id or code) attributes the message to a variant, so its send counts toward that variant's stats. */
+  review(personId: string, text: string, variantId?: string): Promise<ReviewResult>;
   send(input: { approvalId: string; personId: string; textHash: string }): Promise<SendResult>;
   checkReplies(personId: string): Promise<CheckRepliesResult>;
   checkAccepted(input: { personId?: string }): Promise<CheckAcceptedResult>;

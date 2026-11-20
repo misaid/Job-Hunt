@@ -51,4 +51,20 @@ describe('ReviewFlow', () => {
     expect((post as unknown as ReturnType<typeof vi.fn>).mock.calls.filter((c) => String(c[0]).includes('/send'))).toHaveLength(1);
     expect(sent).not.toHaveBeenCalled();
   });
+
+  it('ReviewFlow.start posts { text, variantId }', async () => {
+    const post = vi.fn(() => Promise.resolve(rev('hi'))) as unknown as Post;
+    const { flow } = make(post);
+    await flow.start('hi', 'var_1');
+    expect(post).toHaveBeenCalledWith('/api/person/p1/review', { text: 'hi', variantId: 'var_1' });
+  });
+
+  it('without a variantId the body is { text }', async () => {
+    const post = vi.fn(() => Promise.resolve(rev('hi'))) as unknown as Post;
+    const { flow } = make(post);
+    await flow.start('hi');
+    expect(post).toHaveBeenCalledWith('/api/person/p1/review', { text: 'hi' });
+    const body = (post as unknown as ReturnType<typeof vi.fn>).mock.calls[0]?.[1] as Record<string, unknown>;
+    expect('variantId' in body).toBe(false);
+  });
 });
