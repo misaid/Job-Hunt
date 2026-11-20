@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 const FORBIDDEN = /transition-all|\bease-in\b(?!-)|\bscale-0\b|duration-\[?[4-9]\d\d/;
 const FILES = [
   'src/web/components/SayHiPicker.tsx', 'src/web/views/UsageCard.tsx', 'src/web/lib/person-actions.ts',
-  'src/web/views/Settings.tsx', 'src/web/views/SettingsHub.tsx', 'src/web/components/Field.tsx', 'src/web/components/SnoozeGroup.tsx', 'src/web/components/Spinner.tsx',
+  'src/web/views/Settings.tsx', 'src/web/views/SettingsHub.tsx', 'src/web/components/Field.tsx', 'src/web/components/SnoozeGroup.tsx', 'src/web/components/Spinner.tsx', 'src/web/views/PromptsPanel.tsx',
 ];
 
 describe('motion rules for the new files', () => {

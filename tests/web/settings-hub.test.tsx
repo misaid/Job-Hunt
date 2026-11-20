@@ -65,3 +65,20 @@ describe('SettingsHub', () => {
     expect(screen.getByRole('button', { name: 'Limits' }).getAttribute('aria-pressed')).toBe('false');
   });
 });
+
+describe('SettingsHub prompts section', () => {
+  it('has a Prompts section that loads only when opened', async () => {
+    const original = globalThis.fetch;
+    const seen: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
+      seen.push(String(input));
+      if (String(input).startsWith('/api/prompts')) return new Response(JSON.stringify({ maxChars: 4000, prompts: [{ id: 'style', title: 'Writing style', usedFor: 'Everything.', defaultText: 'Short.', text: 'Short.', customized: false, locked: 'Locked.' }] }), { status: 200 });
+      return original(input, init);
+    }));
+    render(<SettingsHub reloadKey={0} />);
+    await screen.findByLabelText('Invites per day');
+    expect(seen.some((url) => url.startsWith('/api/prompts'))).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Prompts' }));
+    expect(await screen.findByRole('textbox', { name: 'Writing style' })).toBeTruthy();
+  });
+});

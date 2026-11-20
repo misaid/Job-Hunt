@@ -90,11 +90,11 @@ export class ApiError extends Error {
  * dashboard token the same way reads do, and surfaces the server's own error
  * text so a refused clear does not look like a dead button.
  */
-export async function postJson<T>(path: string, body: unknown): Promise<T> {
+export async function sendJson<T>(method: 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown): Promise<T> {
   const res = await fetch(path, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', ...authHeaders() },
-    body: JSON.stringify(body),
+    method,
+    headers: { ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...authHeaders() },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     credentials: 'same-origin',
   });
   const text = await res.text();
@@ -113,6 +113,10 @@ export async function postJson<T>(path: string, body: unknown): Promise<T> {
     throw new ApiError(message, code, remedy);
   }
   return JSON.parse(text) as T;
+}
+
+export function postJson<T>(path: string, body: unknown): Promise<T> {
+  return sendJson<T>('POST', path, body);
 }
 
 /** Archive or restore a campaign. Archiving hides it from the default list; nothing is deleted. */
