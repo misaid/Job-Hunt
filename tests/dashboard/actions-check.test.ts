@@ -103,6 +103,13 @@ describe('checkReplies', () => {
     expect(deps.store.listInteractions({ personId, type: 'reply_logged' })).toHaveLength(1);
   });
 
+  it('a second read of the same thread reports newReply false', async () => {
+    const actions = make();
+    expect(await actions.checkReplies(personId)).toEqual({ newReply: true, messageCount: 2 });
+    expect(await actions.checkReplies(personId)).toEqual({ newReply: false, messageCount: 2 });
+    expect(deps.store.listInteractions({ personId, type: 'reply_logged' })).toHaveLength(1);
+  });
+
   it('refuses a person who is not connected before opening the browser', async () => {
     const p = deps.store.upsertPerson({ profileSlug: 'cy', name: 'Cy', headline: '', company: 'Acme', profileUrl: 'https://www.linkedin.com/in/cy/', degree: 2 });
     await expect(make().checkReplies(p.id)).rejects.toMatchObject({ code: 'NOT_CONNECTED' });

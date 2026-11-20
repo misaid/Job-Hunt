@@ -241,11 +241,11 @@ export function createDashboardActions(
       if (failure) {
         throw new AppError(failure.code as ErrorCode, failure.message, 'Open the conversation on LinkedIn yourself, or try again. Nothing was sent.');
       }
-      const found = read.threads[0] as { messages: ThreadMessage[]; needsReply: boolean } | undefined;
+      const found = read.threads[0] as { messages: ThreadMessage[]; replyLogged: boolean } | undefined;
       if (!found) {
         throw new AppError('SELECTOR_FAILED', 'the thread could not be read', 'Try again. Nothing was sent.');
       }
-      return { newReply: found.needsReply, messageCount: found.messages.length };
+      return { newReply: found.replyLogged, messageCount: found.messages.length };
     });
   }
 
