@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatDuration, formatTokens, formatUsd, usageChipText } from '@/lib/format';
+import { formatDuration, formatTokens, formatUsd } from '@/lib/format';
 
 describe('formatTokens', () => {
   it('shows the plain integer below 1000', () => {
@@ -48,13 +48,5 @@ describe('formatDuration', () => {
     expect(formatDuration(75_000)).toBe('1 min 15 s');
     expect(formatDuration(3_600_000)).toBe('1 h 0 min');
     expect(formatDuration(5_460_000)).toBe('1 h 31 min');
-  });
-});
-
-describe('usageChipText', () => {
-  it('renders the header chip text', () => {
-    expect(usageChipText({ tokensEst: 12000, costUsd: 0.31 })).toBe('~12k tokens · $0.31 today');
-    expect(usageChipText({ tokensEst: 850, costUsd: 0 })).toBe('~850 tokens · $0.00 today');
-    expect(usageChipText({ tokensEst: 1234, costUsd: 1.5 })).toBe('~1.2k tokens · $1.50 today');
   });
 });

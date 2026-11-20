@@ -77,11 +77,12 @@ describe('SayHiPicker', () => {
     expect(orderFirstMessageVariants(VARIANTS).map((v) => v.code)).toEqual(['M3', 'M2', 'M1']);
   });
 
-  it('shows "not enough sends yet" below that', () => {
+  it('shows no rate below that, and never repeats "not enough sends" on every card', () => {
     render(<Harness />);
     const radios = screen.getAllByRole('radio');
-    expect(radios[2]!.textContent).toContain('not enough sends yet');
-    expect(radios[0]!.textContent).not.toContain('not enough sends yet');
+    expect(radios[2]!.textContent).not.toMatch(/reply|sent/);
+    expect(radios[2]!.textContent).not.toContain('not enough sends');
+    expect(radios[0]!.textContent).toContain('reply');
     // An 100% rate on two sends is never shown.
     expect(radios[2]!.textContent).not.toContain('100%');
   });

@@ -90,11 +90,12 @@ describe('UsageCard', () => {
     expect(bars[0]?.style.width).toBe('');
   });
 
-  it('numbers use tabular-nums and the card has no entrance animation', async () => {
+  it('numbers use tabular-nums and only the blocks (never the card) enter', async () => {
     render(<UsageCard />);
     await screen.findByText('Claude drafting');
     expect(block('claude').querySelector('.tabular-nums')).not.toBeNull();
     expect(document.getElementById('usage-card')?.className).not.toMatch(/enter-|animate-/);
+    expect(block('claude').parentElement?.className).toContain('enter-stagger');
   });
 
   it('switching the range refetches with range=7d', async () => {
@@ -142,19 +143,5 @@ describe('UsageCard', () => {
     expect(lines).toContain('mcp,search_people (est. returned),10,9000,,,');
     expect(lines).toContain('browser,held,,,,75000,');
     expect(lines).toContain('dashboard,say_hi,4,,,,1');
-  });
-
-  it('scrolls itself into view when asked, once, and says so', async () => {
-    const scrollIntoView = vi.fn();
-    Element.prototype.scrollIntoView = scrollIntoView;
-    const onRevealed = vi.fn();
-    try {
-      render(<UsageCard reveal onRevealed={onRevealed} />);
-      await waitFor(() => expect(onRevealed).toHaveBeenCalledTimes(1));
-      expect(scrollIntoView).toHaveBeenCalledTimes(1);
-      expect(scrollIntoView.mock.contexts[0]).toBe(document.getElementById('usage-card'));
-    } finally {
-      delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
-    }
   });
 });

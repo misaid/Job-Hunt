@@ -1,7 +1,7 @@
 import { useRef, type KeyboardEvent } from 'react';
 import { Button } from '@/components/ui/button';
 import { READONLY_TEXT } from '@/lib/compose';
-import { hasReplyRate, orderFirstMessageVariants } from '@/lib/outreach';
+import { hasReplyRate, MIN_SENDS_FOR_RATE, orderFirstMessageVariants } from '@/lib/outreach';
 import type { VariantPayload } from '../../shared/api-contract';
 
 /** More than this many variants and the list scrolls inside a fixed height instead of pushing the page down. */
@@ -59,18 +59,22 @@ export default function SayHiPicker({ variants, selected, busy, readonly, person
             tabIndex={index === tabStop ? 0 : -1}
             title={readonly ? READONLY_TEXT : undefined}
             onClick={() => { if (!off) onPick(variant.id); }}
-            className="say-hi-card block w-full rounded-xl px-3 py-2 text-left"
+            className="say-hi-card flex w-full items-start gap-3 rounded-xl px-3 py-2.5 text-left"
           >
-            <span className="flex items-baseline justify-between gap-3">
-              <b className="min-w-0 truncate text-sm text-ink"><span className="mr-1.5 text-violet-ink">{variant.code}</span>{variant.name}</b>
-              <span className="shrink-0 text-xs tabular-nums text-ink-muted">
-                {hasReplyRate(variant) && variant.stats !== null ? `${Math.round(variant.stats.replyRate)}% reply · ${variant.stats.sent} sent` : 'not enough sends yet'}
+            <span className="say-hi-dot mt-0.5" aria-hidden="true" />
+            <span className="min-w-0 flex-1">
+              <span className="flex items-baseline justify-between gap-3">
+                <b className="min-w-0 truncate text-sm text-ink"><span className="mr-1.5 text-violet-ink">{variant.code}</span>{variant.name}</b>
+                {hasReplyRate(variant) && variant.stats !== null ? (
+                  <span className="shrink-0 text-xs tabular-nums text-ink-muted">{Math.round(variant.stats.replyRate)}% reply · {variant.stats.sent} sent</span>
+                ) : null}
               </span>
+              <span className="mt-0.5 line-clamp-2 block text-xs leading-snug text-ink-muted">{variant.template}</span>
             </span>
-            <span className="mt-0.5 line-clamp-2 block text-xs text-ink-muted">{variant.template}</span>
           </button>
         ))}
       </div>
+      {ordered.some(hasReplyRate) ? null : <p className="text-xs text-ink-muted">Reply rates show up once a variant has {MIN_SENDS_FOR_RATE} sends.</p>}
       {selected === null ? null : (
         <Button
           type="button"

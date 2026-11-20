@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useEffect, useRef, useState, type ComponentProps } from 'react';
+import { Suspense, useCallback, useDeferredValue, useEffect, useRef, useState, type ComponentProps } from 'react';
 import { AnimatePresence, MotionConfig } from 'motion/react';
 import { AsyncPanel, ResolvedPanel } from '@/components/AsyncPanel';
 import JobPanel from '@/components/JobPanel';
@@ -18,8 +18,7 @@ import Board from '@/views/Board';
 import Campaigns from '@/views/Campaigns';
 import Outreach, { type DraftMemory } from '@/views/Outreach';
 import People from '@/views/People';
-import Settings from '@/views/Settings';
-import Variants from '@/views/Variants';
+import SettingsHub from '@/views/SettingsHub';
 
 // Charts live only on these two views, so the charting library stays out of the first load.
 // They download when the browser is idle and then render directly (see lazy-views), so the first visit has no Suspense wait.
@@ -82,6 +81,9 @@ export default function App() {
   // The URL hash carries the tab and the open campaign or person, so a reload, a bookmark and Back all work.
   const [initial] = useState(() => parseHash(window.location.hash));
   const [tab, setTab] = useState<Tab>(initial.tab);
+  // The tab pill moves on `tab` at once; the view under it follows on `shownTab`, rendered in the background. A heavy view
+  // (Insights draws about eight charts) then cannot stall the pill's animation or the click that started it.
+  const shownTab = useDeferredValue(tab);
   // Company grouping is the useful default: variant attribution only exists
   // for sends that recorded a variantId, which older rows never did.
   const [groupBy, setGroupBy] = useState<GroupBy>('company');
@@ -103,9 +105,6 @@ export default function App() {
   const draftMemory = useRef<DraftMemory>(new Map());
   const [triage, setTriage] = useState(false);
   const [palette, setPalette] = useState<'search' | 'help' | null>(null);
-  // The header chip opens Insights and asks the Usage card to scroll into view once it has mounted.
-  const [revealUsage, setRevealUsage] = useState(false);
-  const usageRevealed = useCallback(() => setRevealUsage(false), []);
 
   useEffect(() => { applyTheme(theme); }, [theme]);
   useEffect(() => {
@@ -243,21 +242,19 @@ export default function App() {
         browserQueue={summary.data?.browserQueue}
         disconnected={disconnected}
         onPalette={() => setPalette('search')}
-        usageToday={summary.data?.usageToday ?? null}
-        onUsage={() => { setRevealUsage(true); changeTab('insights'); }}
       >
-        {tab === 'board' ? (
+        {shownTab === 'board' ? (
           <AsyncPanel<JobsPayload> path="/api/jobs" reloadKey={refresh} label="The board">
             {(payload) => <Board payload={payload} onOpenJob={setJobId} onNudge={nudgeCompany} />}
           </AsyncPanel>
         ) : null}
-        {tab === 'outreach' ? (
+        {shownTab === 'outreach' ? (
           // The summary App already polls: one request, not a second one for this view.
           <ResolvedPanel<SummaryPayload> result={summary} label="Outreach" onLoaded={onSummaryLoaded}>
             {(payload) => <Outreach payload={payload} initialPersonId={outreachPerson} onOpenPerson={openPerson} onSent={() => setSummaryTick((value) => value + 1)} memory={draftMemory.current} triage={triage} onTriageChange={setTriage} browserBusy={browserBusy} />}
           </ResolvedPanel>
         ) : null}
-        {tab === 'campaigns' ? (
+        {shownTab === 'campaigns' ? (
           campaignId === null ? (
             <AsyncPanel<CampaignsPayload> path="/api/campaigns" reloadKey={refresh} label="Campaigns">
               {(payload) => <Campaigns payload={payload} onOpen={openCampaign} onChanged={() => setSummaryTick((value) => value + 1)} />}
@@ -268,7 +265,7 @@ export default function App() {
             </AsyncPanel>
           )
         ) : null}
-        {tab === 'people' ? (
+        {shownTab === 'people' ? (
           personId === null ? (
             <AsyncPanel<PeoplePayload> path="/api/people" reloadKey={refresh} label="People">
               {(payload) => (
@@ -291,21 +288,12 @@ export default function App() {
             </AsyncPanel>
           )
         ) : null}
-        {tab === 'insights' ? (
+        {shownTab === 'insights' ? (
           <AsyncPanel<PerfPayload> path={`/api/perf?groupBy=${groupBy}`} reloadKey={refresh} label="Insights" keepPrevious="perf">
-            {(payload) => <InsightsHost payload={payload} groupBy={groupBy} onGroupBy={setGroupBy} revealUsage={revealUsage} onUsageRevealed={usageRevealed} />}
+            {(payload) => <InsightsHost payload={payload} groupBy={groupBy} onGroupBy={setGroupBy} />}
           </AsyncPanel>
         ) : null}
-        {tab === 'settings' ? (
-          <div className="space-y-8">
-            <AsyncPanel<SettingsPayload> path="/api/settings" reloadKey={refresh} label="Settings">
-              {(payload) => <Settings payload={payload} />}
-            </AsyncPanel>
-            <AsyncPanel<VariantsPayload> path="/api/variants" reloadKey={refresh} label="Variants">
-              {(payload) => <Variants payload={payload} />}
-            </AsyncPanel>
-          </div>
-        ) : null}
+        {shownTab === 'settings' ? <SettingsHub reloadKey={refresh} /> : null}
         {palette === null ? null : <PaletteHost initial={palette} onClose={() => setPalette(null)} onPick={goTo} />}
         <AnimatePresence>
           {jobId === null ? null : (

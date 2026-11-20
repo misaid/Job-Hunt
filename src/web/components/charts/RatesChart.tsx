@@ -34,8 +34,8 @@ export function RatesChart({ points }: RatesChartProps) {
           <YAxis domain={[0, 100]} tick={AXIS_TICK} width={36} />
           <Tooltip labelFormatter={(label) => formatBucket(String(label))} formatter={(value) => formatPercent(Number(value))} />
           <Legend wrapperStyle={{ fontSize: 11 }} formatter={legendLabel} />
-          <Line type="monotone" dataKey="accept" name="Accept rate" stroke={CHART_COLORS[0]} strokeWidth={2} dot={{ r: 4 }} connectNulls />
-          <Line type="monotone" dataKey="reply" name="Reply rate" stroke={CHART_COLORS[1]} strokeWidth={2} dot={{ r: 4 }} connectNulls />
+          <Line type="monotone" dataKey="accept" name="Accept rate" stroke={CHART_COLORS[0]} strokeWidth={2} dot={{ r: 4 }} connectNulls isAnimationActive={false} />
+          <Line type="monotone" dataKey="reply" name="Reply rate" stroke={CHART_COLORS[1]} strokeWidth={2} dot={{ r: 4 }} connectNulls isAnimationActive={false} />
         </LineChart>
       </ResponsiveContainer>
     </ChartFrame>

@@ -3,7 +3,7 @@ import { LayoutGroup, motion } from 'motion/react';
 import { Monitor, Moon, RefreshCw, Search, Sun } from 'lucide-react';
 import { Tip, TooltipProvider } from '@/components/ui/tooltip';
 import { TABS, type Tab, type ThemePref } from '@/lib/tabs';
-import { formatAge, usageChipText } from '@/lib/format';
+import { formatAge } from '@/lib/format';
 import type { SummaryPayload } from '../../shared/api-contract';
 import brandMark from '../brand/favicon.svg';
 
@@ -21,10 +21,6 @@ interface ShellProps {
   nextInterview: SummaryPayload['nextInterview'];
   /** Who holds the shared browser and how many requests wait; hidden while the browser is idle. */
   browserQueue?: SummaryPayload['browserQueue'];
-  /** Today's estimated tokens and claude cost; the chip is hidden while this is null or absent. */
-  usageToday?: SummaryPayload['usageToday'];
-  /** Opens the Usage card in Insights. */
-  onUsage?: () => void;
   /** The dashboard can no longer reach the MCP server (it stopped or crashed). */
   disconnected?: boolean;
   /** Opens the search-and-jump palette; the button is the touch route to Ctrl/Cmd-K. */
@@ -65,7 +61,7 @@ function Ring({ id, label, value, goal }: { id: string; label: string; value: nu
         <circle cx="22" cy="22" r="17" fill="none" stroke="var(--jh-line)" strokeWidth="6" />
         <motion.circle
           cx="22" cy="22" r="17" fill="none" stroke="var(--jh-violet)" strokeWidth="6" strokeLinecap="round" transform="rotate(-90 22 22)"
-          initial={{ pathLength: 0 }} animate={{ pathLength: fraction }} transition={{ duration: 1, ease: 'easeOut' }}
+          initial={{ pathLength: 0 }} animate={{ pathLength: fraction }} transition={{ duration: 0.7, ease: [0.23, 1, 0.32, 1] }}
         />
       </svg>
       <div className="leading-tight"><small className="block text-[11px] font-bold text-ink-muted">{label}</small><b className="text-sm tabular-nums text-ink">{value} / {goal}</b></div>
@@ -76,7 +72,7 @@ function Ring({ id, label, value, goal }: { id: string; label: string; value: nu
 const interviewLabel = (at: string): string =>
   new Date(at).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' });
 
-export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, theme, onTheme, goals, nextInterview, browserQueue, usageToday, onUsage, disconnected = false, onPalette, children }: ShellProps) {
+export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, theme, onTheme, goals, nextInterview, browserQueue, disconnected = false, onPalette, children }: ShellProps) {
   const nav = useRef<HTMLElement>(null);
   // On a phone the tab row scrolls: keep the open tab in view after a link, a reload or a route change.
   useEffect(() => {
@@ -88,12 +84,12 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, t
     <div className="mx-auto max-w-6xl px-4 py-5 sm:px-6">
       <a href="#main" onClick={(event) => { event.preventDefault(); document.getElementById('main')?.focus(); }} className="sr-only rounded-xl bg-violet px-3 py-2 text-sm font-bold text-on-violet focus:not-sr-only focus:absolute focus:left-4 focus:top-2 focus:z-50">Skip to content</a>
       {disconnected ? <DisconnectedBanner /> : null}
-      <header className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5">
+      <header className="mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+        <div className="order-1 flex items-center gap-2.5">
           <img src={brandMark} alt="" width={36} height={36} className="h-9 w-9 shrink-0" />
           <h1 className="text-[28px] font-extrabold leading-8 tracking-tight text-ink">J*b Hunt</h1>
         </div>
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+        <div className="order-3 flex w-full flex-wrap items-center gap-x-5 gap-y-2 md:order-2 md:w-auto">
           {goals === null ? null : RING_LABELS.map(([id, label]) => (goals[id].goal > 0 ? <Ring key={id} id={id} label={label} value={goals[id].value} goal={goals[id].goal} /> : null))}
           {browserQueue === undefined || browserQueue.holding === null ? null : (
             <div
@@ -108,19 +104,6 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, t
               <span className="sr-only">The browser runs one action at a time; the rest queue</span>
             </div>
           )}
-          {usageToday == null ? null : (
-            <Tip label="An estimate: MCP traffic is estimated, claude CLI numbers are exact. Click to open the breakdown.">
-              <button
-                type="button"
-                data-usage-chip
-                // The one fade (200ms, fade only) when the first usage of the day appears; later polls keep the chip mounted.
-                className="enter-late rounded-xl bg-surface px-3 py-1.5 text-sm font-bold tabular-nums text-ink outline-none focus-visible:ring-2 focus-visible:ring-violet-ink"
-                onClick={onUsage}
-              >
-                {usageChipText(usageToday)}
-              </button>
-            </Tip>
-          )}
           {nextInterview === null ? null : (
             <div className="rounded-xl bg-violet-soft px-3 py-1.5 leading-tight" title={`${nextInterview.title} at ${nextInterview.company}`}>
               <small className="block text-[11px] font-bold text-violet-ink">Next interview</small>
@@ -128,11 +111,11 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, t
             </div>
           )}
         </div>
-        <div className="flex items-center gap-3 text-xs text-ink-muted">
-          {generatedAt === null ? null : <span>as of {formatAge(generatedAt, new Date())}</span>}
+        <div className="order-2 flex items-center gap-2 text-xs text-ink-muted sm:gap-3 md:order-3">
+          {generatedAt === null ? null : <span className="hidden sm:inline">as of {formatAge(generatedAt, new Date())}</span>}
           <button type="button" className="inline-flex min-h-6 items-center gap-1 px-1 font-medium text-violet-ink hover:underline" onClick={onRefresh}>
-            <RefreshCw className="h-3 w-3" aria-hidden="true" />
-            Refresh
+            <RefreshCw className="h-3.5 w-3.5 sm:h-3 sm:w-3" aria-hidden="true" />
+            <span className="sr-only sm:not-sr-only">Refresh</span>
           </button>
           {onPalette === undefined ? null : (
             <Tip label="Search and jump (Ctrl/Cmd+K)">

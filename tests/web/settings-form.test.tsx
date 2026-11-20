@@ -75,3 +75,32 @@ describe('Settings form', () => {
     void container;
   });
 });
+
+describe('Settings save bar', () => {
+  const bar = () => document.querySelector('.settings-bar') as HTMLElement;
+
+  it('is quiet until something changes, then says so', () => {
+    render(<Settings payload={payload} />);
+    expect(bar().dataset.dirty).toBe('false');
+    fireEvent.change(screen.getByLabelText('Invites per day'), { target: { value: '12' } });
+    expect(bar().dataset.dirty).toBe('true');
+    expect(bar().textContent).toContain('unsaved changes');
+  });
+
+  it('is quiet again once the server has stored the change', async () => {
+    const saved = { ...SETTINGS, invitesPerDay: 12 };
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ settings: saved, pacing: { rows: rows(3, 12) } }), { status: 200 })));
+    render(<Settings payload={payload} />);
+    fireEvent.change(screen.getByLabelText('Invites per day'), { target: { value: '12' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+    await waitFor(() => expect(bar().dataset.dirty).toBe('false'));
+    expect(screen.getByRole('status').textContent).toContain('Saved.');
+  });
+
+  it('shows the unit inside the box and keeps the label exactly the field name', () => {
+    render(<Settings payload={payload} />);
+    const pause = screen.getByLabelText('Shortest pause between actions') as HTMLInputElement;
+    expect(pause.value).toBe('3');
+    expect(pause.parentElement?.textContent).toContain('seconds');
+  });
+});

@@ -6,6 +6,8 @@ import { useActionsAvailable } from '@/lib/actions-available';
 import { browserBusyText, canReview, describeActionError, READONLY_TEXT, draftSeed, variantSeed, CHECK_DEBOUNCE_MS, ReviewFlow, type ActionError } from '@/lib/compose';
 import DraftEditor from '@/components/DraftEditor';
 import SayHiPicker from '@/components/SayHiPicker';
+import { SECONDARY_BUTTON, SnoozeGroup } from '@/components/SnoozeGroup';
+import { Spinner } from '@/components/Spinner';
 import ReviewDialog from '@/components/ReviewDialog';
 import { Button } from '@/components/ui/button';
 import NotificationsStrip from '@/components/NotificationsStrip';
@@ -194,11 +196,11 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
   return (
     <div className="space-y-3">
       <NotificationsStrip />
-      <div className="flex flex-wrap items-center gap-x-6 gap-y-1 rounded-2xl bg-surface px-4 py-2.5 text-sm text-ink-muted">
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-2 rounded-2xl bg-surface px-4 py-2.5 text-sm text-ink-muted">
         <span><b className="mr-1 text-lg tabular-nums text-ink">{payload.counts.sent + done.size}</b> {payload.counts.sent + done.size === 1 ? 'message' : 'messages'} sent</span>
         <span><b className="mr-1 text-lg tabular-nums text-ink">{payload.counts.accepted}</b> accepted</span>
         {triage ? null : <span><b className="mr-1 text-lg tabular-nums text-ink">{all.length}</b> to do</span>}
-        <span className="flex-1" />
+        <div className="flex w-full flex-wrap items-center gap-2 sm:ml-auto sm:w-auto">
         {(['inbox', 'accepted'] as const).map((kind) => (
           <Button
             key={kind}
@@ -212,17 +214,18 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
             className="disabled:pointer-events-auto disabled:cursor-not-allowed"
             onClick={() => { void runCheck(kind); }}
           >
-            {checking === kind ? 'Checking…' : kind === 'inbox' ? 'Check inbox' : 'Check accepted'}
+            {checking === kind ? <><Spinner />Checking…</> : kind === 'inbox' ? 'Check inbox' : 'Check accepted'}
           </Button>
         ))}
         <button
           type="button"
           aria-pressed={triage}
           onClick={() => setTriage((on) => !on)}
-          className={`min-h-6 rounded-xl px-3 py-1 text-xs font-bold ${triage ? 'bg-violet text-on-violet' : 'bg-surface-2 text-ink'}`}
+          className={`inline-flex h-8 items-center rounded-xl px-3 text-xs font-bold ${triage ? 'bg-violet text-on-violet' : 'bg-surface-2 text-ink hover:bg-line'}`}
         >
           Triage mode
         </button>
+        </div>
       </div>
       {checksReadonly ? <p role="status" className="text-sm text-coral-ink">{READONLY_TEXT}</p> : null}
       {current === null ? (
@@ -633,14 +636,9 @@ function PersonPane({ personId, title, subtitle, score, rung, snoozedAt, onSnooz
             </SayHiSlot>
           ) : undefined}
         >
-          <span role="group" aria-label="Snooze" className="flex items-center gap-1 rounded-xl bg-surface p-1">
-            <span className="px-2 text-xs font-bold text-ink-muted">Snooze</span>
-            {SNOOZE_CHOICES.map((choice) => (
-              <button key={choice.days} type="button" className="min-h-6 rounded-lg bg-surface-2 px-2.5 py-1 text-xs font-bold text-ink disabled:opacity-50" disabled={locked || snoozing || reviewing || sending} onClick={() => void snoozeFor(choice.days)}>{choice.label}</button>
-            ))}
-          </span>
-          {onSkip === undefined ? null : <button type="button" className="min-h-6 rounded-xl bg-surface-2 px-3 py-1.5 text-xs font-bold text-ink disabled:opacity-50" disabled={locked || snoozing || reviewing || sending} onClick={() => void skipPerson()}>Skip</button>}
-          {onOpenPerson === undefined ? null : <button type="button" disabled={locked} className="text-sm font-bold text-violet-ink hover:underline disabled:opacity-50" onClick={() => onOpenPerson(personId)}>Open person →</button>}
+          <SnoozeGroup disabled={locked || snoozing || reviewing || sending} onSnooze={(days) => void snoozeFor(days)} />
+          {onSkip === undefined ? null : <button type="button" className={SECONDARY_BUTTON} disabled={locked || snoozing || reviewing || sending} onClick={() => void skipPerson()}>Skip</button>}
+          {onOpenPerson === undefined ? null : <button type="button" disabled={locked} className="ml-auto inline-flex h-8 items-center text-sm font-bold text-violet-ink hover:underline disabled:opacity-50" onClick={() => onOpenPerson(personId)}>Open person →</button>}
         </ComposeView>
       </section>
       <SidePane detail={data} />
@@ -686,7 +684,7 @@ export interface ComposeViewProps {
 export function ComposeView({ name, waiting, draft, check, checks, busy, editLocked = false, filling = false, readonly, browserBusy = null, error, onRead, onChange, onWriteOwn, onReview, reviewRef, picker, pickerReady = false, children }: ComposeViewProps) {
   const gate = canReview(check, busy || filling);
   return (
-    <div className="rounded-xl bg-violet-soft p-3">
+    <div className="rounded-xl bg-violet-soft p-3.5">
       <small className="text-xs font-bold text-violet-ink">{draft === null ? 'No draft yet' : 'Draft · not sent'}</small>
       {picker === undefined ? null : <div className="mt-2">{picker}</div>}
       {draft === null ? null : (
@@ -694,7 +692,7 @@ export function ComposeView({ name, waiting, draft, check, checks, busy, editLoc
           <DraftEditor draft={draft} onChange={onChange} check={check} readOnly={editLocked} {...(checks === undefined ? {} : { checks })} onWriteOwn={onWriteOwn} />
         </div>
       )}
-      <div className="mt-2 flex flex-wrap items-center gap-2">
+      <div className="mt-3 flex flex-wrap items-center gap-2">
         {draft === null ? (
           waiting ? (
             <Button type="button" variant="cta" disabled={busy || readonly || (browserBusy !== null && !busy)} title={readonly ? READONLY_TEXT : browserBusy !== null && !busy ? browserBusyText(browserBusy) : undefined} onClick={onRead} className="px-3.5 disabled:pointer-events-auto disabled:cursor-not-allowed disabled:hover:bg-violet">
@@ -704,11 +702,11 @@ export function ComposeView({ name, waiting, draft, check, checks, busy, editLoc
         ) : (
           <Button ref={reviewRef} type="button" variant="cta" disabled={!gate.enabled || readonly} title={readonly ? READONLY_TEXT : gate.reason ?? undefined} onClick={onReview} className="px-3.5 disabled:pointer-events-auto disabled:cursor-not-allowed disabled:hover:bg-violet">Review and send</Button>
         )}
-        {children}
+        {draft === null ? (
+          <button type="button" disabled={busy || readonly} className="inline-flex h-9 items-center rounded-xl px-3 text-sm font-bold text-violet-ink hover:bg-surface/70 disabled:cursor-not-allowed disabled:opacity-50" onClick={onWriteOwn}>Write my own</button>
+        ) : null}
       </div>
-      {draft === null ? (
-        <button type="button" disabled={busy || readonly} className="mt-2 text-sm font-bold text-violet-ink hover:underline disabled:cursor-not-allowed disabled:opacity-50" onClick={onWriteOwn}>Write my own</button>
-      ) : null}
+      {children === undefined || children === null ? null : <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-2 border-t border-violet-ink/15 pt-3">{children}</div>}
       {draft === null && !waiting ? <p className="mt-1 text-xs text-ink">{pickerReady ? 'Pick a variant above, or write one here.' : 'Ask your assistant to prepare a first message, or write one here.'}</p> : null}
       {readonly ? <p role="status" className="mt-2 text-sm text-coral-ink">{READONLY_TEXT}</p> : null}
       {readonly || draft === null || gate.reason === null || check === null ? null : <p className="mt-2 text-xs text-ink">{gate.reason}</p>}

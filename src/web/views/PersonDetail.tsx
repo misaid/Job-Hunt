@@ -6,11 +6,13 @@ import {
 import { Chip } from '@/components/Chip';
 import { Media } from '@/components/Media';
 import { Button } from '@/components/ui/button';
+import { SnoozeGroup } from '@/components/SnoozeGroup';
+import { Spinner } from '@/components/Spinner';
 import { SCORE_PARTS } from '@/components/charts/chart-kit';
 import { formatAge, formatCount } from '@/lib/format';
 import { browserBusyText, READONLY_TEXT } from '@/lib/compose';
 import type { PersonActions } from '@/lib/person-actions';
-import { backLabel, SNOOZE_CHOICES } from '@/lib/outreach';
+import { backLabel } from '@/lib/outreach';
 import { cn } from '@/lib/utils';
 import { isSchedulerSkipNote } from '../../shared/markers';
 import type { PersonDetailPayload, PersonInteractionRow } from '../../shared/api-contract';
@@ -482,24 +484,10 @@ function ActionBar({ actions, relationship, status, browserBusy }: { actions: Pe
           className={DISABLED_WITH_REASON}
           onClick={check.run}
         >
-          {running ? 'Checking…' : check.label}
+          {running ? <><Spinner />Checking…</> : check.label}
         </Button>
       )}
-      <span role="group" aria-label="Snooze" className="flex items-center gap-1 rounded-xl bg-surface p-1">
-        <span className="px-2 text-xs font-bold text-ink-muted">Snooze</span>
-        {SNOOZE_CHOICES.map((choice) => (
-          <Button
-            key={choice.days}
-            type="button"
-            variant="soft"
-            size="sm"
-            disabled={busy}
-            onClick={() => actions.onSnooze(choice.days)}
-          >
-            {choice.label}
-          </Button>
-        ))}
-      </span>
+      <SnoozeGroup disabled={busy} onSnooze={actions.onSnooze} />
     </div>
   );
 }

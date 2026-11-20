@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronRight, ExternalLink, Users2 } from 'lucide-react';
 import { Chip } from '@/components/Chip';
 import { EmptyState } from '@/components/EmptyState';
@@ -20,6 +20,22 @@ export interface PeopleProps {
   focusIds?: readonly string[] | null;
   /** Drops the focus scope and shows everyone again. */
   onClearFocus?: () => void;
+}
+
+/** Rows per page. A roster of hundreds as one table is thousands of nodes: switching to this tab froze the page. */
+const PAGE_SIZE = 60;
+
+/** The page buttons to show: first, last, and the pages around the current one, with a gap marker between runs. */
+export function pageItems(current: number, count: number): (number | 'gap')[] {
+  const wanted = new Set([0, count - 1, current - 1, current, current + 1]);
+  const pages = [...wanted].filter((n) => n >= 0 && n < count).sort((a, b) => a - b);
+  const items: (number | 'gap')[] = [];
+  pages.forEach((n, i) => {
+    const before = pages[i - 1];
+    if (before !== undefined && n - before > 1) items.push(n - before === 2 ? n - 1 : 'gap');
+    items.push(n);
+  });
+  return items;
 }
 
 function useToggle(): [ReadonlySet<string>, (value: string) => void, () => void] {
@@ -84,6 +100,16 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
     });
   }, [scoped, search, statusActive, relationshipActive]);
 
+  const [page, setPage] = useState(0);
+  const tableTop = useRef<HTMLDivElement>(null);
+  const goToPage = (next: number): void => {
+    setPage(next);
+    // A new page starts at its first row, not wherever the last one was scrolled to.
+    tableTop.current?.scrollIntoView?.({ block: 'start' });
+  };
+  // A new search, filter, sort or scope starts again from the first page.
+  useEffect(() => { setPage(0); }, [search, statusActive, relationshipActive, sort, focus]);
+
   const sorted = useMemo(() => {
     if (sort === null) return filtered;
     const mul = sort.dir === 'asc' ? 1 : -1;
@@ -92,6 +118,12 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
     if (sort.key === 'discovered') arr.sort((a, b) => mul * a.discoveredAt.localeCompare(b.discoveredAt));
     return arr;
   }, [filtered, sort]);
+
+  // Sorting, searching and filtering run over everyone first; only then is a page cut from the result.
+  const paged = sorted.length > PAGE_SIZE;
+  const pageCount = Math.max(1, Math.ceil(sorted.length / PAGE_SIZE));
+  const current = Math.min(page, pageCount - 1);
+  const visible = paged ? sorted.slice(current * PAGE_SIZE, (current + 1) * PAGE_SIZE) : sorted;
 
   if (payload.people.length === 0) {
     return (
@@ -157,6 +189,7 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
           </button>
         </p>
       )}
+      <div ref={tableTop} className="scroll-mt-4" />
       {filtered.length === 0 ? (
         <p className="empty text-sm text-muted-foreground">No one matches these filters.</p>
       ) : (
@@ -187,7 +220,7 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
             </TableRow>
           </TableHeader>
           <TableBody>
-            {sorted.map((person) => (
+            {visible.map((person) => (
               <TableRow
                 key={person.id}
                 data-person={person.id}
@@ -258,6 +291,29 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
             ))}
           </TableBody>
         </Table>
+      )}
+      {!paged ? null : (
+        <nav aria-label="People pages" className="flex flex-wrap items-center justify-between gap-3 pt-1 text-xs text-ink-muted">
+          <span role="status" className="tabular-nums">{formatCount(current * PAGE_SIZE + 1)}–{formatCount(Math.min(sorted.length, (current + 1) * PAGE_SIZE))} of {formatCount(sorted.length)}</span>
+          <div className="flex items-center gap-1">
+            <button type="button" data-prev-page disabled={current === 0} className="h-8 rounded-lg px-2.5 font-bold text-ink hover:bg-surface disabled:opacity-40" onClick={() => goToPage(current - 1)}>Previous</button>
+            {pageItems(current, pageCount).map((item, i) => item === 'gap'
+              ? <span key={`gap-${i}`} aria-hidden="true" className="px-1">…</span>
+              : (
+                <button
+                  key={item}
+                  type="button"
+                  aria-label={`Page ${item + 1}`}
+                  aria-current={item === current ? 'page' : undefined}
+                  className={`h-8 min-w-8 rounded-lg px-2 font-bold tabular-nums ${item === current ? 'bg-violet text-on-violet' : 'text-ink hover:bg-surface'}`}
+                  onClick={() => goToPage(item)}
+                >
+                  {item + 1}
+                </button>
+              ))}
+            <button type="button" data-next-page disabled={current >= pageCount - 1} className="h-8 rounded-lg px-2.5 font-bold text-ink hover:bg-surface disabled:opacity-40" onClick={() => goToPage(current + 1)}>Next</button>
+          </div>
+        </nav>
       )}
     </div>
   );

@@ -85,8 +85,3 @@ export function formatDuration(ms: number): string {
   if (seconds < 3600) return `${Math.floor(seconds / 60)} min ${seconds % 60} s`;
   return `${Math.floor(seconds / 3600)} h ${Math.floor((seconds % 3600) / 60)} min`;
 }
-
-/** The header chip's text: the estimated tokens (MCP traffic plus claude) and the claude cost so far today. */
-export function usageChipText(today: { tokensEst: number; costUsd: number }): string {
-  return `~${formatTokens(today.tokensEst)} tokens · ${formatUsd(today.costUsd)} today`;
-}
