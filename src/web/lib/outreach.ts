@@ -153,3 +153,6 @@ export function backLabel(until: string, now: Date): string {
   if (days < 5) return `back ${at.toLocaleDateString('en-US', { weekday: 'short' })}`;
   return `back ${at.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`;
 }
+
+/** Snooze lengths offered on the Outreach pane and the person page. The S key uses the first one. */
+export const SNOOZE_CHOICES = [{ days: 1, label: 'Tomorrow' }, { days: 3, label: 'In 3 days' }, { days: 7, label: 'Next week' }] as const;

@@ -8,11 +8,24 @@ import { Media } from '@/components/Media';
 import { Button } from '@/components/ui/button';
 import { SCORE_PARTS } from '@/components/charts/chart-kit';
 import { formatAge, formatCount } from '@/lib/format';
-import { backLabel } from '@/lib/outreach';
+import { READONLY_TEXT } from '@/lib/compose';
+import { backLabel, SNOOZE_CHOICES } from '@/lib/outreach';
 import { cn } from '@/lib/utils';
 import { isSchedulerSkipNote } from '../../shared/markers';
 import type { PersonDetailPayload, PersonInteractionRow } from '../../shared/api-contract';
 import type { InteractionType } from '../../types';
+
+/** What the person page can do. Given only by a host that wires the callbacks; without it the page is read-only display. */
+export interface PersonActions {
+  readonly: boolean;
+  /** The action in flight, if any. Every action button is disabled while one runs. */
+  busy: 'replies' | 'accepted' | 'note' | null;
+  onCheckReplies: () => void;
+  onCheckAccepted: () => void;
+  onSnooze: (days: number) => void;
+  /** Rejects when the save fails, which keeps the editor open. */
+  onSaveNote: (note: string) => Promise<void>;
+}
 
 export interface PersonDetailProps {
   payload: PersonDetailPayload;
@@ -25,6 +38,8 @@ export interface PersonDetailProps {
   /** Set while a snooze hides this person from Outreach: when they come back (ISO), and a way to end it now. */
   snoozedUntil?: string;
   onWake?: () => void;
+  /** The check, snooze and note actions. Omitted, the page shows none of them. */
+  actions?: PersonActions;
   now?: Date;
 }
 
@@ -182,8 +197,10 @@ function stepText(step: ChainStep): string | null {
 }
 
 /** One person: the conversation chain, campaigns, notes, and the score behind the status. */
-export default function PersonDetail({ payload, onBack, onOpenCampaign, onReply, snoozedUntil, onWake, now }: PersonDetailProps) {
+export default function PersonDetail({ payload, onBack, onOpenCampaign, onReply, snoozedUntil, onWake, actions, now }: PersonDetailProps) {
   const { person, scoreBreakdown, notes, campaigns, interactions } = payload;
+  const [editingNote, setEditingNote] = useState(false);
+  const [noteDraft, setNoteDraft] = useState('');
   const at = now ?? new Date();
   const chain = buildChain(interactions);
   const campaignById = new Map(campaigns.map((campaign) => [campaign.campaignId, campaign]));
@@ -252,6 +269,8 @@ export default function PersonDetail({ payload, onBack, onOpenCampaign, onReply,
           <Button type="button" size="sm" className="shrink-0" onClick={onReply}>Reply in Outreach</Button>
         )}
       </div>
+
+      {actions === undefined ? null : <ActionBar actions={actions} relationship={person.relationship} />}
 
       <section className="rounded-2xl bg-surface p-4">
         <div>
@@ -357,11 +376,58 @@ export default function PersonDetail({ payload, onBack, onOpenCampaign, onReply,
 
       <section className="rounded-2xl bg-surface p-4">
         <div>
-          <h3 className="mb-2 flex items-center gap-2 text-sm font-semibold">
-            <StickyNote className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-            Notes
-          </h3>
-          {notes === null || notes.trim() === '' ? (
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <h3 className="flex items-center gap-2 text-sm font-semibold">
+              <StickyNote className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+              Notes
+            </h3>
+            {actions === undefined || editingNote ? null : (
+              <Button
+                type="button"
+                variant="soft"
+                size="sm"
+                disabled={actions.readonly || actions.busy !== null}
+                title={actions.readonly ? READONLY_TEXT : undefined}
+                className={DISABLED_WITH_REASON}
+                onClick={() => { setNoteDraft(notes ?? ''); setEditingNote(true); }}
+              >
+                Edit note
+              </Button>
+            )}
+          </div>
+          {actions !== undefined && editingNote ? (
+            <div className="space-y-2">
+              <textarea
+                aria-label="Note"
+                className="min-h-24 w-full rounded-xl bg-surface-2 p-2.5 text-xs text-ink"
+                value={noteDraft}
+                onChange={(event) => setNoteDraft(event.target.value)}
+              />
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant="soft"
+                  size="sm"
+                  disabled={actions.readonly || actions.busy !== null}
+                  aria-busy={actions.busy === 'note' ? true : undefined}
+                  title={actions.readonly ? READONLY_TEXT : undefined}
+                  className={DISABLED_WITH_REASON}
+                  onClick={() => { void actions.onSaveNote(noteDraft).then(() => setEditingNote(false), () => {}); }}
+                >
+                  {actions.busy === 'note' ? 'Saving…' : 'Save'}
+                </Button>
+                <Button
+                  type="button"
+                  variant="soft"
+                  size="sm"
+                  disabled={actions.busy === 'note'}
+                  onClick={() => { setEditingNote(false); setNoteDraft(notes ?? ''); }}
+                >
+                  Cancel
+                </Button>
+              </div>
+            </div>
+          ) : notes === null || notes.trim() === '' ? (
             <p className="empty text-xs text-muted-foreground">No notes yet.</p>
           ) : (
             <p className="whitespace-pre-wrap text-xs">{notes}</p>
@@ -395,6 +461,55 @@ export default function PersonDetail({ payload, onBack, onOpenCampaign, onReply,
           </div>
         </section>
       )}
+    </div>
+  );
+}
+
+const DISABLED_WITH_REASON = 'disabled:pointer-events-auto disabled:cursor-not-allowed';
+
+/** The check for this person's stage, and the snooze choices. Disabled while read-only or while any action runs. */
+function ActionBar({ actions, relationship }: { actions: PersonActions; relationship: string }) {
+  const locked = actions.readonly || actions.busy !== null;
+  const reason = actions.readonly ? READONLY_TEXT : undefined;
+  const check = relationship === 'connected'
+    ? { busy: 'replies', label: 'Check replies', run: actions.onCheckReplies }
+    : relationship === 'pending'
+      ? { busy: 'accepted', label: 'Check if accepted', run: actions.onCheckAccepted }
+      : null;
+  const running = check !== null && actions.busy === check.busy;
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      {check === null ? null : (
+        <Button
+          type="button"
+          variant="soft"
+          size="sm"
+          disabled={locked}
+          aria-busy={running ? true : undefined}
+          title={reason}
+          className={DISABLED_WITH_REASON}
+          onClick={check.run}
+        >
+          {running ? 'Checking…' : check.label}
+        </Button>
+      )}
+      <span role="group" aria-label="Snooze" className="flex items-center gap-1 rounded-xl bg-surface p-1">
+        <span className="px-2 text-xs font-bold text-ink-muted">Snooze</span>
+        {SNOOZE_CHOICES.map((choice) => (
+          <Button
+            key={choice.days}
+            type="button"
+            variant="soft"
+            size="sm"
+            disabled={locked}
+            title={reason}
+            className={DISABLED_WITH_REASON}
+            onClick={() => actions.onSnooze(choice.days)}
+          >
+            {choice.label}
+          </Button>
+        ))}
+      </span>
     </div>
   );
 }

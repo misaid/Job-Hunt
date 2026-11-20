@@ -8,7 +8,7 @@ import ReviewDialog from '@/components/ReviewDialog';
 import { Button } from '@/components/ui/button';
 import NotificationsStrip from '@/components/NotificationsStrip';
 import { Toast, type ToastMessage } from '@/components/Toast';
-import { backLabel, conversation, currentDraft, isTypingTarget, nextAfter, queueFromRungs, stepId, triageAction, triageProgress, type Conversation, type QueueGroup } from '@/lib/outreach';
+import { backLabel, conversation, currentDraft, isTypingTarget, nextAfter, queueFromRungs, SNOOZE_CHOICES, stepId, triageAction, triageProgress, type Conversation, type QueueGroup } from '@/lib/outreach';
 import { formatAge } from '@/lib/format';
 import type { DraftCheck, PersonDetailPayload, ReadAndDraftResult, SummaryPayload } from '../../shared/api-contract';
 import type { SnoozedEntry } from '../../shared/analytics-contract';
@@ -17,9 +17,6 @@ const TONE_FLAG = { mint: 'bg-mint-soft text-mint-ink', violet: 'bg-violet-soft 
 
 /** What the keyboard can ask of the open person; the pane keeps this current and Outreach calls it. */
 interface PaneCommands { read: () => void; review: () => void; snooze: () => void }
-
-/** Snooze lengths offered on the pane. The S key uses the first one. */
-const SNOOZE_CHOICES = [{ days: 1, label: 'Tomorrow' }, { days: 3, label: 'In 3 days' }, { days: 7, label: 'Next week' }] as const;
 
 /** What a person's pane keeps while you look at someone else, so typing and a generated draft are not lost. */
 export interface PaneMemory { text: string | null; read: ReadAndDraftResult | null }
