@@ -15,11 +15,11 @@ export interface PacingBarProps {
   className?: string;
 }
 
-/** Green with room to spare, amber approaching the cap, red at or past it. */
+/** Violet with room to spare, amber approaching the cap, red at or past it. */
 function trackColor(pct: number): string {
   if (pct >= 100) return 'bg-coral';
   if (pct >= 75) return 'bg-sun';
-  return 'bg-mint';
+  return 'bg-violet';
 }
 
 /** How close today is to the daily cap, with the week beside it. */
@@ -35,12 +35,12 @@ export function PacingBar({ rows, className }: PacingBarProps) {
         return (
           <div key={row.kind} className="pacing">
             <div className="flex items-baseline justify-between gap-2 text-xs">
-              <span className="pacing-label font-medium">{row.label}</span>
+              <span className="pacing-label text-[13px] font-semibold text-ink first-letter:uppercase">{row.label}</span>
               <span className="pacing-count tabular-nums text-muted-foreground">
                 {formatCount(row.today)}/{formatCount(row.dailyCap)} today{weekly}
               </span>
             </div>
-            <span className="pacing-track mt-1.5 block h-1.5 w-full overflow-hidden rounded-full bg-muted" aria-hidden="true">
+            <span className="pacing-track mt-2 block h-2 w-full overflow-hidden rounded-full bg-surface-2" aria-hidden="true">
               <i className={cn('block h-full rounded-full transition-[width] duration-300 ease-[var(--ease-out)]', trackColor(daily))} style={{ width: `${daily}%` }} />
             </span>
           </div>

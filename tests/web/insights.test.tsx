@@ -48,7 +48,10 @@ describe('Insights', () => {
     expect(render({ ...base, leaderboard: [] })).toContain('No campaign has been contacted yet.');
   });
 
-  it('keeps the existing charts below the new panels', () => {
-    expect(render(base)).toContain('by company');
+  it('draws the numbers on the first pass and leaves the charts for a later one', () => {
+    // A static render is only the first pass: the charts arrive in the deferred one (see insights-deferred.test.tsx).
+    const html = render(base);
+    expect(html).toContain('People contacted');
+    expect(html).not.toContain('by company');
   });
 });

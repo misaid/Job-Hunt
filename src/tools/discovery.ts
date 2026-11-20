@@ -124,7 +124,7 @@ function verificationBatch<T extends { person: Person }>(targets: T[], limit: nu
 /** One check visits each profile in a single browser hold, so an unspecified limit must not mean "every pending profile". */
 export const DEFAULT_ACCEPTED_CHECK_LIMIT = 20;
 
-export async function checkAcceptedConnections(deps: Deps, input: { campaignId?: string; since?: string; limit?: number }) {
+export async function checkAcceptedConnections(deps: Deps, input: { campaignId?: string; since?: string; limit?: number; personId?: string }) {
   // `since` is compared with ISO timestamps, so anything that is not a real date would silently filter wrong.
   let since: string | undefined;
   if (input.since !== undefined && input.since !== '') {
@@ -138,6 +138,7 @@ export async function checkAcceptedConnections(deps: Deps, input: { campaignId?:
   // `unknown` targets are exactly the ones an ambiguous send left behind: the
   // user has checked LinkedIn, so re-visiting them is how a person gets unstuck.
   const targets = deps.store.listTargets({ status: ['requested', 'unknown'], ...(input.campaignId ? { campaignId: input.campaignId } : {}) })
+    .filter((row) => input.personId === undefined || row.person.id === input.personId)
     .filter((row) => {
       if (since === undefined) return true;
       const invite = deps.store.lastInteractionFor(row.person.id, ['invite_sent']);

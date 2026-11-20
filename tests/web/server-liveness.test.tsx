@@ -28,4 +28,23 @@ describe('useServerLiveness', () => {
     await flush();
     expect(result.current.disconnected).toBe(false);
   });
+
+  it('actionsAvailable is true until the first answer, and when the answer has no actions field', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{"ok":true}', { status: 200 })));
+    const { result } = renderHook(() => useServerLiveness());
+    expect(result.current.actionsAvailable).toBe(true);
+    await flush();
+    expect(result.current.actionsAvailable).toBe(true);
+  });
+
+  it('actionsAvailable follows the actions field of /api/runtime', async () => {
+    let actions = false;
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ ok: true, actions }), { status: 200 })));
+    const { result } = renderHook(() => useServerLiveness());
+    await flush();
+    expect(result.current.actionsAvailable).toBe(false);
+    actions = true;
+    await flush();
+    expect(result.current.actionsAvailable).toBe(true);
+  });
 });
