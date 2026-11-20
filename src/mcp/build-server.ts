@@ -15,6 +15,8 @@ import { registerMediaTools } from '../tools/media.js';
 import { registerHealthTools } from '../tools/health.js';
 import { registerTaskTools } from '../tools/tasks.js';
 import { registerTodayTools } from '../tools/today.js';
+import { definitionsTokensEst, noteUsageClient, registeredToolCount } from './register.js';
+import { pruneUsage, recordUsage } from '../usage/log.js';
 
 type RegisteredTool = ReturnType<McpServer['registerTool']>;
 
@@ -41,6 +43,7 @@ function withDenied(server: McpServer, denied: ReadonlySet<string>): McpServer {
 export function buildServer(deps: MutableDeps, opts: { client?: ClientName } = {}): McpServer {
   const server = new McpServer({ name: 'linkedin-outreach', version: '0.1.0' });
   const target = opts.client ? withDenied(server, deniedTools(opts.client)) : server;
+  if (opts.client) noteUsageClient(server, opts.client);
   registerCampaignTools(target, deps);
   registerDiscoveryTools(target, deps);
   registerActionTools(target, deps);
@@ -54,5 +57,25 @@ export function buildServer(deps: MutableDeps, opts: { client?: ClientName } = {
   registerTodayTools(target, deps);
   registerTaskTools(target, deps, opts.client ? { client: opts.client } : {});
   registerRuntimeTools(target, deps, opts.client ? { client: opts.client } : {});
+  recordSession(server, deps, opts.client);
   return server;
+}
+
+/** Prunes the usage log, then records one session event: how many tools this client is offered and what their definitions cost. */
+function recordSession(server: McpServer, deps: MutableDeps, client: ClientName | undefined): void {
+  try {
+    const dataDir = (deps.config as { dataDir?: unknown } | undefined)?.dataDir;
+    if (typeof dataDir !== 'string') return;
+    pruneUsage(dataDir, deps.now());
+    recordUsage(dataDir, {
+      at: deps.now().toISOString(),
+      kind: 'session',
+      outcome: 'ok',
+      toolCount: registeredToolCount(server),
+      definitionsTokensEst: definitionsTokensEst(server),
+      ...(client ? { client } : {}),
+    });
+  } catch {
+    // Usage tracking never stops a server from starting.
+  }
 }
