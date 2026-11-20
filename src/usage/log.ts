@@ -51,8 +51,16 @@ export function estimateTokens(chars: number): number {
   return chars > 0 ? Math.ceil(chars / 4) : 0;
 }
 
-/** Appends one JSON line to <dataDir>/usage.log (0600, dir 0700). Never throws: usage tracking must not break a call. */
-export function recordUsage(dataDir: string, event: UsageEventInput): void {
+/** How many writes go by between size checks. Prune at start-up alone lets a long-running service grow the log without bound. */
+const PRUNE_CHECK_EVERY = 100;
+/** Writes this process made per data dir since its last size check. */
+const writesSinceCheck = new Map<string, number>();
+
+/**
+ * Appends one JSON line to <dataDir>/usage.log (0600, dir 0700). Every 100th write in this process checks the file's
+ * size and prunes it once it passes `maxBytes` (default 5,000,000). Never throws: usage tracking must not break a call.
+ */
+export function recordUsage(dataDir: string, event: UsageEventInput, opts: { maxBytes?: number } = {}): void {
   try {
     if (typeof dataDir !== 'string' || dataDir.length === 0) return;
     fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
@@ -60,6 +68,14 @@ export function recordUsage(dataDir: string, event: UsageEventInput): void {
     const line = JSON.stringify({ ...event, at: event.at ?? new Date().toISOString() });
     fs.appendFileSync(file, `${line}\n`, { mode: 0o600 });
     fs.chmodSync(file, 0o600);
+    const writes = (writesSinceCheck.get(dataDir) ?? 0) + 1;
+    if (writes < PRUNE_CHECK_EVERY) {
+      writesSinceCheck.set(dataDir, writes);
+    } else {
+      writesSinceCheck.set(dataDir, 0);
+      const maxBytes = opts.maxBytes ?? DEFAULT_MAX_BYTES;
+      if (fs.statSync(file).size > maxBytes) pruneUsage(dataDir, new Date(), { maxBytes });
+    }
   } catch (err) {
     console.error(`usage log write failed: ${err instanceof Error ? err.message : String(err)}`);
   }
@@ -75,22 +91,38 @@ function parseLine(line: string): UsageEvent | null {
   }
 }
 
-/** Events at or after `sinceIso`, oldest first. A missing file, or a line that is not an event, is skipped. */
+/** The parsed log per data dir, with the size and mtime it was read at. A change to either (an append here or from another process, a prune) means a re-read. */
+const parsedCache = new Map<string, { size: number; mtimeMs: number; events: { event: UsageEvent; at: number }[] }>();
+
+/** Every event in the file, parsed once per change of the file. Throws when the file is missing or unreadable. */
+function parsedEvents(dataDir: string): { event: UsageEvent; at: number }[] {
+  const file = path.join(dataDir, FILE);
+  const stat = fs.statSync(file);
+  const cached = parsedCache.get(dataDir);
+  if (cached && cached.size === stat.size && cached.mtimeMs === stat.mtimeMs) return cached.events;
+  const events: { event: UsageEvent; at: number }[] = [];
+  for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
+    if (line.length === 0) continue;
+    const event = parseLine(line);
+    if (!event) continue;
+    const at = Date.parse(event.at);
+    if (Number.isNaN(at)) continue;
+    events.push({ event, at });
+  }
+  parsedCache.set(dataDir, { size: stat.size, mtimeMs: stat.mtimeMs, events });
+  return events;
+}
+
+/**
+ * Events at or after `sinceIso`, oldest first. A missing file, or a line that is not an event, is skipped.
+ * The parsed file is cached until its size or mtime changes, so a polled caller pays one stat and a filter.
+ */
 export function readUsage(dataDir: string, sinceIso: string): UsageEvent[] {
   try {
-    const text = fs.readFileSync(path.join(dataDir, FILE), 'utf8');
     const since = Date.parse(sinceIso);
-    const events: UsageEvent[] = [];
-    for (const line of text.split('\n')) {
-      if (line.length === 0) continue;
-      const event = parseLine(line);
-      if (!event) continue;
-      const at = Date.parse(event.at);
-      if (Number.isNaN(at) || (!Number.isNaN(since) && at < since)) continue;
-      events.push(event);
-    }
-    return events;
+    return parsedEvents(dataDir).filter(({ at }) => Number.isNaN(since) || at >= since).map(({ event }) => event);
   } catch {
+    parsedCache.delete(dataDir);
     return [];
   }
 }

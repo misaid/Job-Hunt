@@ -584,7 +584,8 @@ export async function startDashboardServer(opts: {
       const state = reader.read();
       if (url.pathname === '/api/summary') {
         const at = now();
-        // A calendar day starts at most 25 hours before now in any zone, so the summary reads the last 36 hours of the log, not all of it.
+        // A calendar day starts at most 25 hours before now in any zone, so the summary keeps the last 36 hours of events. readUsage
+        // parses the file only when it changed since the last poll; otherwise this is one stat and a filter.
         let today: ReturnType<typeof usageToday> = null;
         try { today = usageToday(readUsage(opts.config.dataDir, new Date(at.getTime() - 36 * 3_600_000).toISOString()), at, state.settings.timezone); } catch { /* the strip must load without the usage log */ }
         json(res, 200, summaryPayload(state, at, opts.browserQueue?.(), today));

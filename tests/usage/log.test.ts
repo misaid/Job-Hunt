@@ -119,3 +119,59 @@ describe('pruneUsage', () => {
     expect(() => pruneUsage(undefined as never, now)).not.toThrow();
   });
 });
+
+describe('readUsage cache', () => {
+  const file = () => path.join(dir, 'usage.log');
+  const reads = (spy: { mock: { calls: unknown[][] } }) => spy.mock.calls.filter(([p]) => String(p) === file()).length;
+
+  it('an unchanged file is parsed once, and each read still filters by its own since', () => {
+    writeLines(dir, [tool('2026-01-01T00:00:00.000Z'), tool('2026-02-01T00:00:00.000Z')]);
+    const spy = vi.spyOn(fs, 'readFileSync');
+    expect(readUsage(dir, '2000-01-01T00:00:00.000Z')).toHaveLength(2);
+    expect(readUsage(dir, '2026-01-15T00:00:00.000Z').map((e) => e.at)).toEqual(['2026-02-01T00:00:00.000Z']);
+    expect(readUsage(dir, '2000-01-01T00:00:00.000Z')).toHaveLength(2);
+    expect(reads(spy)).toBe(1);
+  });
+
+  it('an append invalidates the cache', () => {
+    writeLines(dir, [tool('2026-01-01T00:00:00.000Z')]);
+    expect(readUsage(dir, '2000-01-01T00:00:00.000Z')).toHaveLength(1);
+    recordUsage(dir, { at: '2026-03-01T00:00:00.000Z', kind: 'dashboard_action', outcome: 'ok', action: 'x', status: 200, durationMs: 1 });
+    expect(readUsage(dir, '2000-01-01T00:00:00.000Z').map((e) => e.at)).toEqual(['2026-01-01T00:00:00.000Z', '2026-03-01T00:00:00.000Z']);
+  });
+
+  it('a rewrite by prune invalidates the cache', () => {
+    writeLines(dir, [tool('2026-01-01T00:00:00.000Z'), tool('2026-06-01T00:00:00.000Z')]);
+    expect(readUsage(dir, '2000-01-01T00:00:00.000Z')).toHaveLength(2);
+    pruneUsage(dir, new Date('2026-06-02T00:00:00.000Z'), { maxAgeDays: 30 });
+    expect(readUsage(dir, '2000-01-01T00:00:00.000Z').map((e) => e.at)).toEqual(['2026-06-01T00:00:00.000Z']);
+  });
+
+  it('a missing file gives [], also after a cached read', () => {
+    expect(readUsage(dir, '2000-01-01T00:00:00.000Z')).toEqual([]);
+    writeLines(dir, [tool('2026-01-01T00:00:00.000Z')]);
+    expect(readUsage(dir, '2000-01-01T00:00:00.000Z')).toHaveLength(1);
+    fs.rmSync(file());
+    expect(readUsage(dir, '2000-01-01T00:00:00.000Z')).toEqual([]);
+  });
+});
+
+describe('recordUsage prunes a log past its size cap', () => {
+  const event = { kind: 'dashboard_action', outcome: 'ok', action: 'review', status: 200, durationMs: 12 } as const;
+
+  it('every 100th write checks the size and prunes the file back under maxBytes', () => {
+    const file = path.join(dir, 'usage.log');
+    for (let i = 0; i < 99; i += 1) recordUsage(dir, event, { maxBytes: 1000 });
+    expect(fs.statSync(file).size).toBeGreaterThan(1000);
+    recordUsage(dir, event, { maxBytes: 1000 });
+    const size = fs.statSync(file).size;
+    expect(size).toBeLessThanOrEqual(1000);
+    expect(size).toBeGreaterThan(0);
+    expect(readUsage(dir, '2000-01-01T00:00:00.000Z').length).toBeGreaterThan(0);
+  });
+
+  it('a file under the cap is left alone', () => {
+    for (let i = 0; i < 100; i += 1) recordUsage(dir, event);
+    expect(readUsage(dir, '2000-01-01T00:00:00.000Z')).toHaveLength(100);
+  });
+});
