@@ -22,7 +22,8 @@ const base: PersonDetailPayload = {
   thread: null,
   interactions: [],
 };
-const requested: PersonDetailPayload = { ...base, person: { ...base.person, relationship: 'pending' } };
+const withPerson = (relationship: string, status: string | null): PersonDetailPayload => ({ ...base, person: { ...base.person, relationship, status } });
+const requested: PersonDetailPayload = withPerson('pending', 'requested');
 
 function makeActions(over: Partial<PersonActions> = {}): PersonActions {
   return {
@@ -53,6 +54,30 @@ describe('PersonDetail actions', () => {
     view(requested, makeActions());
     expect(screen.getByRole('button', { name: 'Check if accepted' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Check replies' })).toBeNull();
+  });
+
+  it('shows Check if accepted for status unknown and not connected', () => {
+    view(withPerson('pending', 'unknown'), makeActions());
+    expect(screen.getByRole('button', { name: 'Check if accepted' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Check replies' })).toBeNull();
+  });
+
+  it('shows Check if accepted for relationship none with status requested', () => {
+    view(withPerson('none', 'requested'), makeActions());
+    expect(screen.getByRole('button', { name: 'Check if accepted' })).toBeTruthy();
+  });
+
+  it.each(['new', 'skipped', null])('shows no check for a not-connected person with status %s', (status) => {
+    view(withPerson('pending', status), makeActions());
+    expect(screen.queryByRole('button', { name: 'Check if accepted' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Check replies' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Tomorrow' })).toBeTruthy();
+  });
+
+  it('shows only Check replies for a connected person whose status is still requested', () => {
+    view(withPerson('connected', 'requested'), makeActions());
+    expect(screen.getByRole('button', { name: 'Check replies' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Check if accepted' })).toBeNull();
   });
 
   it('both are disabled with the READONLY_TEXT title when readonly', () => {

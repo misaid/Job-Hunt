@@ -270,7 +270,7 @@ export default function PersonDetail({ payload, onBack, onOpenCampaign, onReply,
         )}
       </div>
 
-      {actions === undefined ? null : <ActionBar actions={actions} relationship={person.relationship} />}
+      {actions === undefined ? null : <ActionBar actions={actions} relationship={person.relationship} status={person.status} />}
 
       <section className="rounded-2xl bg-surface p-4">
         <div>
@@ -467,13 +467,13 @@ export default function PersonDetail({ payload, onBack, onOpenCampaign, onReply,
 
 const DISABLED_WITH_REASON = 'disabled:pointer-events-auto disabled:cursor-not-allowed';
 
-/** The check for this person's stage, and the snooze choices. Disabled while read-only or while any action runs. */
-function ActionBar({ actions, relationship }: { actions: PersonActions; relationship: string }) {
+/** The check for this person's stage (replies once connected, acceptance while a request is out or unknown), and the snooze choices. Disabled while read-only or while any action runs. */
+function ActionBar({ actions, relationship, status }: { actions: PersonActions; relationship: string; status: string | null }) {
   const locked = actions.readonly || actions.busy !== null;
   const reason = actions.readonly ? READONLY_TEXT : undefined;
   const check = relationship === 'connected'
     ? { busy: 'replies', label: 'Check replies', run: actions.onCheckReplies }
-    : relationship === 'pending'
+    : status === 'requested' || status === 'unknown'
       ? { busy: 'accepted', label: 'Check if accepted', run: actions.onCheckAccepted }
       : null;
   const running = check !== null && actions.busy === check.busy;
