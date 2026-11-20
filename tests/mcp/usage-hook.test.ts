@@ -1,15 +1,24 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { AppError } from '../../src/errors.js';
-import { definitionsTokensEst, registerTool, type ToolContent } from '../../src/mcp/register.js';
+import { definitionsTokensEst, noteUsageClient, registeredToolCount, registerTool, type ToolContent } from '../../src/mcp/register.js';
 import { buildServer } from '../../src/mcp/build-server.js';
 import { buildStandbyDeps, type Deps } from '../../src/deps.js';
 import { loadConfig } from '../../src/config.js';
+import * as usageLog from '../../src/usage/log.js';
 import { estimateTokens, readUsage, type UsageEvent } from '../../src/usage/log.js';
+import { resetUsageSessionsForTests } from '../../src/usage/session.js';
+
+vi.mock('../../src/usage/log.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/usage/log.js')>();
+  return { ...actual, pruneUsage: vi.fn(actual.pruneUsage) };
+});
 
 type Handler = (input: unknown) => Promise<ToolContent>;
 const SINCE = '2000-01-01T00:00:00.000Z';
@@ -17,6 +26,8 @@ const SINCE = '2000-01-01T00:00:00.000Z';
 let dir: string;
 beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'usage-hook-'));
+  resetUsageSessionsForTests();
+  vi.mocked(usageLog.pruneUsage).mockClear();
 });
 afterEach(() => {
   fs.rmSync(dir, { recursive: true, force: true });
@@ -106,6 +117,31 @@ describe('registerTool usage hook', () => {
     expect(JSON.parse(result.content[0]!.text)).toEqual({ ok: true, data: { echoed: 'hi' } });
   });
 
+  it('a test double without .server still records mcp_tool events', async () => {
+    const { server, handlers } = fakeServer();
+    expect((server as { server?: unknown }).server).toBeUndefined();
+    registerTool(server, depsFor(dir), 'echo', 'Echo.', z.object({}), async () => ({}));
+    await handlers.get('echo')!({});
+    expect(readUsage(dir, SINCE)).toHaveLength(1);
+  });
+
+  it('links a Proxy view and the real server through the public .server, without any private table', async () => {
+    const real = { server: {}, registerTool: () => ({ enabled: true }) } as unknown as McpServer;
+    const view = new Proxy(real, {}) as McpServer;
+    noteUsageClient(real, 'muse', new Set(['hidden']));
+    const deps = depsFor(dir);
+    registerTool(view, deps, 'shown', 'Shown.', z.object({}), async () => ({}));
+    registerTool(view, deps, 'hidden', 'Hidden.', z.object({}), async () => ({}));
+    expect(registeredToolCount(real)).toBe(1);
+    expect(definitionsTokensEst(real)).toBeGreaterThan(0);
+    const handlers = new Map<string, Handler>();
+    const capture = { server: real.server, registerTool: (n: string, _c: unknown, h: Handler) => { handlers.set(n, h); return {}; } } as unknown as McpServer;
+    noteUsageClient(capture, 'muse');
+    registerTool(capture, deps, 'shown', 'Shown.', z.object({}), async () => ({}));
+    await handlers.get('shown')!({});
+    expect(readUsage(dir, SINCE)[0]).toMatchObject({ kind: 'mcp_tool', client: 'muse' });
+  });
+
   it('works when deps carry no config at all', async () => {
     const { server, handlers } = fakeServer();
     const deps = { ...depsFor(dir), config: undefined } as unknown as Deps;
@@ -155,6 +191,49 @@ describe('buildServer usage recording', () => {
     expect(limited!.definitionsTokensEst).toBeGreaterThan(0);
     expect(limited!.definitionsTokensEst).toBeLessThan(full!.definitionsTokensEst);
     expect(definitionsTokensEst(muse)).toBe(limited!.definitionsTokensEst);
+    deps.store.close?.();
+  });
+
+  it('building the server 3 times with the same dataDir records one session event and prunes once', () => {
+    const deps = realDeps();
+    buildServer(deps);
+    buildServer(deps);
+    buildServer(deps);
+    expect(sessions()).toHaveLength(1);
+    expect(usageLog.pruneUsage).toHaveBeenCalledTimes(1);
+    deps.store.close?.();
+  });
+
+  it('a second client records a second session event, still without pruning again', () => {
+    const deps = realDeps();
+    buildServer(deps);
+    buildServer(deps, { client: 'claude' });
+    buildServer(deps, { client: 'claude' });
+    expect(sessions().map((e) => e.client)).toEqual([undefined, 'claude']);
+    expect(usageLog.pruneUsage).toHaveBeenCalledTimes(1);
+    deps.store.close?.();
+  });
+
+  it('with a denied-tools client the session event is smaller and mcp_tool events carry the client', async () => {
+    const deps = realDeps();
+    buildServer(deps);
+    const server = buildServer(deps, { client: 'muse' });
+    const [full, limited] = sessions();
+    expect(limited!.client).toBe('muse');
+    expect(limited!.toolCount).toBeGreaterThan(0);
+    expect(limited!.toolCount).toBeLessThan(full!.toolCount);
+    expect(limited!.definitionsTokensEst).toBeGreaterThan(0);
+    expect(limited!.definitionsTokensEst).toBeLessThan(full!.definitionsTokensEst);
+
+    const mcp = new Client({ name: 't', version: '0' });
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    await Promise.all([mcp.connect(a), server.connect(b)]);
+    await mcp.callTool({ name: 'mcp_status', arguments: {} });
+    await mcp.close();
+    await server.close();
+    const calls = readUsage(dir, SINCE).filter((e) => e.kind === 'mcp_tool');
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({ tool: 'mcp_status', client: 'muse' });
     deps.store.close?.();
   });
 

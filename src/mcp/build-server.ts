@@ -17,6 +17,7 @@ import { registerTaskTools } from '../tools/tasks.js';
 import { registerTodayTools } from '../tools/today.js';
 import { definitionsTokensEst, noteUsageClient, registeredToolCount } from './register.js';
 import { pruneUsage, recordUsage } from '../usage/log.js';
+import { claimUsagePrune, claimUsageSession } from '../usage/session.js';
 
 type RegisteredTool = ReturnType<McpServer['registerTool']>;
 
@@ -42,8 +43,9 @@ function withDenied(server: McpServer, denied: ReadonlySet<string>): McpServer {
 /** Builds the MCP server. With `client` set, tools denied to that client are not registered at all. */
 export function buildServer(deps: MutableDeps, opts: { client?: ClientName } = {}): McpServer {
   const server = new McpServer({ name: 'linkedin-outreach', version: '0.1.0' });
-  const target = opts.client ? withDenied(server, deniedTools(opts.client)) : server;
-  if (opts.client) noteUsageClient(server, opts.client);
+  const denied = opts.client ? deniedTools(opts.client) : undefined;
+  const target = opts.client && denied ? withDenied(server, denied) : server;
+  if (opts.client && denied) noteUsageClient(server, opts.client, denied);
   registerCampaignTools(target, deps);
   registerDiscoveryTools(target, deps);
   registerActionTools(target, deps);
@@ -61,12 +63,14 @@ export function buildServer(deps: MutableDeps, opts: { client?: ClientName } = {
   return server;
 }
 
-/** Prunes the usage log, then records one session event: how many tools this client is offered and what their definitions cost. */
+/** Prunes the usage log (once per process), then records one session event (once per client per process): how many tools this client is offered and what their definitions cost. */
 function recordSession(server: McpServer, deps: MutableDeps, client: ClientName | undefined): void {
   try {
     const dataDir = (deps.config as { dataDir?: unknown } | undefined)?.dataDir;
     if (typeof dataDir !== 'string') return;
-    pruneUsage(dataDir, deps.now());
+    // HTTP builds a server per request: prune once per process and record one session per client, not per build.
+    if (claimUsagePrune(dataDir)) pruneUsage(dataDir, deps.now());
+    if (!claimUsageSession(dataDir, client)) return;
     recordUsage(dataDir, {
       at: deps.now().toISOString(),
       kind: 'session',

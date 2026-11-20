@@ -39,64 +39,63 @@ function stringifyToolResult(err: unknown): string {
 }
 
 /**
- * What each server has registered, for the usage log. Keyed by the server's own tool table rather than by the
- * object `registerTool` was handed: `buildServer` may pass a Proxy over the real server, and the Proxy forwards
- * that table unchanged, so both views resolve to the same key. A server without one (a test double) is keyed by
- * itself.
+ * What each server has registered, for the usage log. Keyed by the public `McpServer.server` (the underlying
+ * protocol server) rather than by the object `registerTool` was handed: `buildServer` may pass a Proxy over the
+ * real server, and the Proxy forwards non-function members unchanged, so both views resolve to the same key.
+ * A test double without `.server` is keyed by itself.
  */
 interface ServerUsage {
-  /** Characters in each tool's definition (name, description, input schema), as a client would be sent them. */
-  definitions: Map<string, number>;
+  /** Each tool's definition inputs; the size is computed on demand and then cached in `chars`. */
+  definitions: Map<string, { description: string; schema: z.ZodType; chars?: number }>;
+  /** Tools skipped for this server's client: registered by callers but never offered, so never counted. */
+  denied: ReadonlySet<string>;
   client?: string;
 }
 const serverUsage = new WeakMap<object, ServerUsage>();
-
-function toolTable(server: McpServer): Record<string, unknown> | null {
-  const table = (server as unknown as { _registeredTools?: unknown })._registeredTools;
-  return table && typeof table === 'object' ? (table as Record<string, unknown>) : null;
-}
+const NO_DENIED: ReadonlySet<string> = new Set();
 
 function usageFor(server: McpServer): ServerUsage {
-  const key = toolTable(server) ?? server;
+  const key = (server as { server?: object }).server ?? server;
   let entry = serverUsage.get(key);
   if (!entry) {
-    entry = { definitions: new Map() };
+    entry = { definitions: new Map(), denied: NO_DENIED };
     serverUsage.set(key, entry);
   }
   return entry;
 }
 
-/** Tells the usage log which client this server was built for. */
-export function noteUsageClient(server: McpServer, client: string): void {
-  usageFor(server).client = client;
+/** Tells the usage log which client this server was built for, and which tool names it is never offered. */
+export function noteUsageClient(server: McpServer, client: string, denied: ReadonlySet<string> = NO_DENIED): void {
+  const entry = usageFor(server);
+  entry.client = client;
+  entry.denied = denied;
 }
 
-/** Names of the tools this server actually offers: skipped (denied) tools are not in the real table. */
-function offeredNames(server: McpServer): string[] {
-  const table = toolTable(server);
-  const known = [...usageFor(server).definitions.keys()];
-  return table ? known.filter((name) => name in table) : known;
+function offered(server: McpServer): Array<[string, { description: string; schema: z.ZodType; chars?: number }]> {
+  const { definitions, denied } = usageFor(server);
+  return [...definitions].filter(([name]) => !denied.has(name));
 }
 
 export function registeredToolCount(server: McpServer): number {
-  return offeredNames(server).length;
+  return offered(server).length;
 }
 
-/** Estimated tokens a client spends on this server's tool definitions every session. */
-export function definitionsTokensEst(server: McpServer): number {
-  const { definitions } = usageFor(server);
-  let chars = 0;
-  for (const name of offeredNames(server)) chars += definitions.get(name) ?? 0;
-  return estimateTokens(chars);
-}
-
-function noteDefinition(server: McpServer, name: string, description: string, schema: z.ZodType): void {
+function definitionChars(name: string, def: { description: string; schema: z.ZodType; chars?: number }): number {
+  if (def.chars !== undefined) return def.chars;
   try {
-    const inputSchema = z.toJSONSchema(schema, { io: 'input', unrepresentable: 'any' });
-    usageFor(server).definitions.set(name, JSON.stringify({ name, description, inputSchema }).length);
+    const inputSchema = z.toJSONSchema(def.schema, { io: 'input', unrepresentable: 'any' });
+    def.chars = JSON.stringify({ name, description: def.description, inputSchema }).length;
   } catch {
-    usageFor(server).definitions.set(name, name.length + description.length);
+    def.chars = name.length + def.description.length;
   }
+  return def.chars;
+}
+
+/** Estimated tokens a client spends on this server's tool definitions every session. Computed on demand. */
+export function definitionsTokensEst(server: McpServer): number {
+  let chars = 0;
+  for (const [name, def] of offered(server)) chars += definitionChars(name, def);
+  return estimateTokens(chars);
 }
 
 function errorCodeOf(text: string): string | undefined {
@@ -144,7 +143,7 @@ export function registerTool<Shape extends z.ZodRawShape, Out>(
   schema: z.ZodObject<Shape>,
   handler: (deps: Deps, input: z.infer<z.ZodObject<Shape>>) => Promise<Out>,
 ): void {
-  noteDefinition(server, name, description, schema);
+  usageFor(server).definitions.set(name, { description, schema });
   // The SDK's `registerTool` is generic over its input schema type and infers it
   // from the argument. Left to inference it picks this function's `Shape` type
   // parameter instead of the schema, so the schema type is stated explicitly.
