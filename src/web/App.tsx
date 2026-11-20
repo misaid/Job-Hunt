@@ -6,6 +6,7 @@ import Shell from '@/components/Shell';
 import { Toast, type ToastMessage } from '@/components/Toast';
 import { useEndpoint, postJson, useServerLiveness } from '@/lib/api';
 import { usePersonActions } from '@/lib/person-actions';
+import { ActionsAvailableContext } from '@/lib/actions-available';
 import { afterLoad, lazyView } from '@/lib/lazy-views';
 import { isTypingTarget, queueFromRungs, waitingReplyCount } from '@/lib/outreach';
 import { globalShortcut, type PaletteTarget } from '@/lib/palette';
@@ -157,7 +158,7 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  const { disconnected } = useServerLiveness();
+  const { disconnected, actionsAvailable } = useServerLiveness();
   // The browser queue in the status strip lasts seconds, so the summary is re-read in the background while the tab is visible.
   const pollTick = useVisiblePollTick(SUMMARY_POLL_MS);
   const summary = useEndpoint<SummaryPayload>('/api/summary', `${refresh}.${summaryTick}.${pollTick}`);
@@ -226,6 +227,7 @@ export default function App() {
 
   return (
     <MotionConfig reducedMotion="user">
+      <ActionsAvailableContext.Provider value={actionsAvailable}>
       <Shell
         tab={tab}
         onTab={changeTab}
@@ -317,6 +319,7 @@ export default function App() {
           )}
         </AnimatePresence>
       </Shell>
+      </ActionsAvailableContext.Provider>
     </MotionConfig>
   );
 }

@@ -127,15 +127,15 @@ the picker.
   **Note**. A note is saved locally and works in the standalone dashboard too; if the
   save fails, the editor stays open with your text and a message explains why.
 - Only one of these actions runs at a time on a person's page.
-- **Read-only:** the checks drive the browser, so they need the running service. A
+- **Read-only:** the checks drive the browser, so they need the running service. On a
   dashboard opened without it (`npm run dashboard`, or a link that is no longer valid)
-  answers "view-only" the first time you use a check. The check buttons then turn off,
-  with a message saying why, until you reload. Snooze and notes only write local data, so
-  they keep working.
-- The say-hi picker follows the same rule. Picking a card and **Personalize with Claude**
-  both go through the running service, so a view-only dashboard answers "view-only" the
-  first time you use either. The cards and Personalize then turn off, with a message
-  saying why, until you reload.
+  the check buttons are off from the start, and hovering one says why. They come back on
+  their own once the dashboard is served by the running service again. Snooze and notes
+  only write local data, so they keep working.
+- The say-hi picker, Read thread and draft, and Review and send follow the same rule.
+  They all go through the running service, so on a view-only dashboard the cards,
+  **Personalize with Claude** and those buttons are off from the start, with the same
+  reason, and come back when the service is running.
 
 ## Usage
 

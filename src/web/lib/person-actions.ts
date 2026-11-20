@@ -3,6 +3,7 @@ import { postJson } from './api.js';
 import { summarizeAccepted, summarizeReplies } from './checks.js';
 import { describeActionError } from './compose.js';
 import { backLabel } from './outreach.js';
+import { useActionsAvailable } from './actions-available.js';
 import type { CheckAcceptedResult, CheckRepliesResult } from '../../shared/api-contract.js';
 
 /** What the person page can do. Given only by a host that wires the callbacks; without it the page is read-only display. */
@@ -35,7 +36,9 @@ type Busy = NonNullable<PersonActions['busy']>;
  * has no browser behind it flips the page to read-only; any other failure is toasted.
  */
 export function usePersonActions(personId: string, host: PersonActionsHost): PersonActions {
-  const [readonly, setReadonly] = useState(false);
+  const [refusedReadonly, setReadonly] = useState(false);
+  // View-only up front when the server says it has no actions; a 503 answer still flips it as a fallback.
+  const readonly = refusedReadonly || !useActionsAvailable();
   const [busy, setBusy] = useState<Busy | null>(null);
   const running = useRef(false);
   const hostRef = useRef(host);

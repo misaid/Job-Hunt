@@ -2,6 +2,7 @@ import { useCallback, useEffect, useReducer, useRef, useState, type Ref } from '
 import { AnimatePresence, motion } from 'motion/react';
 import { AlarmClock, Check } from 'lucide-react';
 import { useEndpoint, postJson } from '@/lib/api';
+import { useActionsAvailable } from '@/lib/actions-available';
 import { canReview, describeActionError, READONLY_TEXT, draftSeed, variantSeed, CHECK_DEBOUNCE_MS, ReviewFlow, type ActionError } from '@/lib/compose';
 import DraftEditor from '@/components/DraftEditor';
 import SayHiPicker from '@/components/SayHiPicker';
@@ -96,7 +97,9 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
   const refresh = (): void => { (onRefresh ?? onSent)?.(); };
   // The two header checks. One runs at a time; the ref stops a second click in the same tick before the buttons are disabled.
   const [checking, setChecking] = useState<'inbox' | 'accepted' | null>(null);
-  const [checksReadonly, setChecksReadonly] = useState(false);
+  const [checksRefused, setChecksReadonly] = useState(false);
+  // Off up front on a view-only dashboard; a read-only answer to a click still turns them off as a fallback.
+  const checksReadonly = checksRefused || !useActionsAvailable();
   const checkRunning = useRef(false);
   const runCheck = async (kind: 'inbox' | 'accepted'): Promise<void> => {
     if (checkRunning.current || checksReadonly) return;
@@ -366,7 +369,10 @@ function PersonPane({ personId, title, subtitle, score, rung, snoozedAt, onSnooz
   const [check, setCheck] = useState<DraftCheck | null>(null);
   const [busy, setBusy] = useState(false);
   const [snoozing, setSnoozing] = useState(false);
-  const [readonly, setReadonly] = useState(false);
+  const [refusedReadonly, setReadonly] = useState(false);
+  // View-only up front when the server has no actions; a read-only answer still flips it as a fallback.
+  const actionsAvailable = useActionsAvailable();
+  const readonly = refusedReadonly || !actionsAvailable;
   const [actionError, setActionError] = useState<ActionError | null>(null);
   const [, rerender] = useReducer((n: number) => n + 1, 0);
   /** Bumped on every real change to the text, so a late read-and-draft answer never overwrites the owner's typing. */
@@ -408,7 +414,7 @@ function PersonPane({ personId, title, subtitle, score, rung, snoozedAt, onSnooz
 
   // Courtesy checks while typing; the server decides again at review and at send.
   useEffect(() => {
-    if (draft === null) { setCheck(null); return undefined; }
+    if (draft === null || !actionsAvailable) { setCheck(null); return undefined; }
     let live = true;
     const timer = setTimeout(() => {
       postJson<DraftCheck>(`${base}/draft-check`, { text: draft })
@@ -417,7 +423,7 @@ function PersonPane({ personId, title, subtitle, score, rung, snoozedAt, onSnooz
     }, CHECK_DEBOUNCE_MS);
     return () => { live = false; clearTimeout(timer); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [draft, base]);
+  }, [draft, base, actionsAvailable]);
 
   const edit = (next: string): void => {
     if (reviewing || sending) return;
@@ -652,12 +658,12 @@ export function ComposeView({ name, waiting, draft, check, checks, busy, editLoc
       <div className="mt-2 flex flex-wrap items-center gap-2">
         {draft === null ? (
           waiting ? (
-            <Button type="button" variant="cta" disabled={busy || readonly} onClick={onRead} className="px-3.5 disabled:pointer-events-auto disabled:cursor-not-allowed disabled:hover:bg-violet">
+            <Button type="button" variant="cta" disabled={busy || readonly} title={readonly ? READONLY_TEXT : undefined} onClick={onRead} className="px-3.5 disabled:pointer-events-auto disabled:cursor-not-allowed disabled:hover:bg-violet">
               {busy ? 'Reading…' : 'Read thread and draft'}
             </Button>
           ) : null
         ) : (
-          <Button ref={reviewRef} type="button" variant="cta" disabled={!gate.enabled || readonly} title={gate.reason ?? undefined} onClick={onReview} className="px-3.5 disabled:pointer-events-auto disabled:cursor-not-allowed disabled:hover:bg-violet">Review and send</Button>
+          <Button ref={reviewRef} type="button" variant="cta" disabled={!gate.enabled || readonly} title={readonly ? READONLY_TEXT : gate.reason ?? undefined} onClick={onReview} className="px-3.5 disabled:pointer-events-auto disabled:cursor-not-allowed disabled:hover:bg-violet">Review and send</Button>
         )}
         {children}
       </div>

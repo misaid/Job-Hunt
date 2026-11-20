@@ -346,9 +346,10 @@ export async function startDashboardServer(opts: {
       }
 
       if (url.pathname === '/api/runtime') {
-        // Liveness only: the dashboard polls this to notice that the MCP server stopped answering.
+        // Liveness, polled by the dashboard to notice that the MCP server stopped answering. `actions` says whether
+        // the action routes can answer, so a view-only dashboard shows those buttons off before anyone clicks.
         if (req.method !== 'GET') { json(res, 405, { error: 'use GET' }); return; }
-        json(res, 200, { ok: true });
+        json(res, 200, { ok: true, actions: opts.actions !== undefined });
         return;
       }
 
