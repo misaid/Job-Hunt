@@ -29,11 +29,13 @@ let calls: string[];
 let posts: { url: string; body: unknown }[];
 let variantAnswers: Record<string, () => Promise<VariantDraftResult>>;
 let readOnly: boolean;
+let savedInteractions: unknown[];
 
 beforeEach(() => {
   calls = [];
   posts = [];
   readOnly = false;
+  savedInteractions = [];
   variantAnswers = {
     var_m1: async () => result('var_m1', 'Hi Dana, I saw the role at Acme.'),
     var_m2: async () => result('var_m2', 'Hi Dana, [Mutual Friend] suggested I write.', ['[Mutual Friend]']),
@@ -45,7 +47,7 @@ beforeEach(() => {
     const ok = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
     if (method === 'POST') posts.push({ url, body: JSON.parse(String(init?.body)) });
     if (method === 'GET' && url === '/api/variants') return ok({ variants });
-    if (method === 'GET' && url.startsWith('/api/person/')) return ok({ person: { id: 'x', name: 'x' }, scoreBreakdown: null, notes: null, campaigns: [], thread: null, interactions: [] });
+    if (method === 'GET' && url.startsWith('/api/person/')) return ok({ person: { id: 'x', name: 'x' }, scoreBreakdown: null, notes: null, campaigns: [], thread: null, interactions: savedInteractions });
     if (url.endsWith('/personalize')) return ok(result('var_m1', 'Hi Dana, Claude wrote this for you.'));
     if (url.endsWith('/variant-draft') && readOnly) return new Response(JSON.stringify({ error: 'start the MCP to use this', code: 'DASHBOARD_READONLY' }), { status: 503 });
     if (url.endsWith('/variant-draft')) return ok(await variantAnswers[(JSON.parse(String(init?.body)) as { variantId: string }).variantId]!());
@@ -249,6 +251,18 @@ describe('Outreach say-hi picker', () => {
     await waitFor(() => expect(button.disabled).toBe(false));
     await user.click(button);
     await waitFor(() => expect(reviewBody()).toEqual({ text: 'Mine.' }));
+  });
+
+  it('brings the picker back after Clear and start over on a person who already had a saved draft', async () => {
+    savedInteractions = [{ type: 'message_prepared', at: '2026-10-20T10:00:00.000Z', draftText: 'Old saved draft.', text: 'Old saved draft.' }];
+    const user = userEvent.setup();
+    render(<Outreach payload={payload} initialPersonId="a1" />);
+    await waitFor(() => expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('Old saved draft.'));
+    expect(screen.queryByRole('radiogroup')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Clear and start over' }));
+    expect(screen.getByRole('radiogroup')).toBeTruthy();
+    await user.click(screen.getByRole('radio', { name: /M1/ }));
+    await waitFor(() => expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('Hi Dana, I saw the role at Acme.'));
   });
 
   it('shows the picker again when you move away and back with an empty editor', async () => {
