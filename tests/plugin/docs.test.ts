@@ -133,10 +133,8 @@ describe('README and wiki structure', () => {
   it('lists every known humanizer gap', () => {
     const gaps = [
       /text typed through `javascript_tool` \(and any browser route other than form_input and computer typing\) is not inspected/i,
-      /Read thread and draft/,
-      /prepareMessage with the humanizer gate skipped/,
+      /dashboard remembers which generated drafts failed the humanizer pass in memory only/i,
       /20 or more words/,
-      /scheduled routines bypass the gate/i,
       /fills\.tex/,
       /`record_humanized` is open to any connected client/,
     ];

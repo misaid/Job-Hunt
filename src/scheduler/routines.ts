@@ -168,8 +168,8 @@ function makeDraftGeneration(draft: DraftFn): Routine {
       try {
         const text = await draft(item.personId, item.stage);
         const input = { personId: item.personId, text, ...(item.campaignId ? { campaignId: item.campaignId } : {}) };
-        // Scheduled drafts skip the humanizer gate. The result is a normal pending approval, which any connected client could send, not a draft only the owner can see. The scheduler is off by default; this is a documented known gap.
-        const saved = item.stage === 'follow_up' ? await prepareFollowUp(deps, input, { skipHumanizerGate: true }) : await prepareMessage(deps, input, { skipHumanizerGate: true });
+        // The humanizer gate applies: the draft function runs the humanizer pass, and text that did not pass is refused here (HUMANIZER_REQUIRED), so no sendable approval exists for it.
+        const saved = item.stage === 'follow_up' ? await prepareFollowUp(deps, input) : await prepareMessage(deps, input);
         draftIds.push(saved.approvalId);
         personIds.push(item.personId);
       } catch (err) {

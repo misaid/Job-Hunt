@@ -81,3 +81,18 @@ describe('draft_outreach prompt uses the editable wording', () => {
     expect(text).toContain('Dana Reed');
   });
 });
+
+describe('draft_outreach asks the agent to humanize before preparing', () => {
+  it('every stage says to run the humanizer and call record_humanized before prepare, also with edited prompts', async () => {
+    savePrompt(dir, 'first_message', 'Two sentences, then one question.');
+    for (const stage of ['connection_note', 'first_message', 'follow_up'] as const) {
+      const text = await textOf(stage);
+      expect(text).toMatch(/Run the humanizer skill on the draft, then call record_humanized with the final text, before calling prepare_/);
+    }
+  });
+
+  it('the scheduler variant of the prompt leaves the line out, since that call has no tools', async () => {
+    const text = (await draftOutreachPrompt(deps, { personId, stage: 'first_message' }, { forAgent: false })).messages[0]!.content.text;
+    expect(text).not.toContain('record_humanized');
+  });
+});

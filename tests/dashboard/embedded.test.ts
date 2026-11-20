@@ -17,7 +17,7 @@ afterEach(async () => {
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-const cfg = () => ({ ...loadConfig({}), dataDir: dir, statePath: path.join(dir, 'state.json'), dbPath: path.join(dir, 'state.db') });
+const cfg = () => ({ ...loadConfig({}), dataDir: dir, jobhuntDir: dir, requireHumanizer: false, statePath: path.join(dir, 'state.json'), dbPath: path.join(dir, 'state.db') });
 const start = async (actions?: DashboardActions): Promise<DashboardServer> => {
   const s = await startDashboardServer({ config: cfg(), token: TOKEN, port: 0, actions });
   running.push(s);

@@ -19,7 +19,7 @@ afterEach(async () => {
 
 const start = async (): Promise<DashboardServer> => {
   const s = await startDashboardServer({
-    config: { ...loadConfig({}), dataDir: dir, statePath: path.join(dir, 'state.json'), dbPath: path.join(dir, 'state.db') },
+    config: { ...loadConfig({}), dataDir: dir, jobhuntDir: dir, requireHumanizer: false, statePath: path.join(dir, 'state.json'), dbPath: path.join(dir, 'state.db') },
     token: TOKEN, port: 0, actions: undefined,
   });
   running.push(s);

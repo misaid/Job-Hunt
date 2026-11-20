@@ -18,7 +18,7 @@ beforeEach(async () => {
   fs.writeFileSync(path.join(webDir, 'index.html'), '<!doctype html><title>x</title>');
   fs.writeFileSync(path.join(webDir, 'assets', 'app-abc123.js'), BIG);
   running = await startDashboardServer({
-    config: { ...loadConfig({}), dataDir: dir, statePath: path.join(dir, 'state.json'), dbPath: path.join(dir, 'state.db') },
+    config: { ...loadConfig({}), dataDir: dir, jobhuntDir: dir, requireHumanizer: false, statePath: path.join(dir, 'state.json'), dbPath: path.join(dir, 'state.db') },
     token: 't', port: 0, webDir,
   });
 });

@@ -3,6 +3,9 @@ import type { Deps } from '../deps.js';
 import { AppError, type ErrorCode } from '../errors.js';
 import type { BrowserMutex } from '../runtime/browser-mutex.js';
 import { loadPrompts } from '../prompts/store.js';
+import { assertHumanized } from '../humanize/gate.js';
+import { hashText } from '../humanize/ledger.js';
+import { humanizeDraft } from '../humanize/pass.js';
 import { draftReply, personalizeVariant, runClaudeCli, type ClaudeRunner } from '../agent/claude-draft.js';
 import { checkAcceptedConnections, checkInbox, checkReplies, getOutreachContext } from '../tools/discovery.js';
 import { prepareMessage, sendMessage } from '../tools/actions.js';
@@ -33,6 +36,11 @@ export function createDashboardActions(
   /** Approvals this dashboard's review() created, per person. Never includes an AI client's. */
   const owned = new Map<string, Set<string>>();
   const campaignOf = new Map<string, string>();
+  /**
+   * Per person: the hash of the last Claude draft that failed the humanizer pass. review() refuses
+   * that text unchanged; once the owner edits it, it is their own text. In memory only: a restart forgets it.
+   */
+  const unhumanized = new Map<string, string>();
   const own = (personId: string, approvalId: string): void => {
     const set = owned.get(personId) ?? new Set<string>();
     set.add(approvalId);
@@ -44,6 +52,15 @@ export function createDashboardActions(
     const guessed = campaignOf.get(personId)
       ?? deps.store.listInteractions({ personId }).filter((i) => i.campaignId).at(-1)?.campaignId;
     return guessed !== undefined && deps.store.getTarget(guessed, personId) ? guessed : undefined;
+  }
+
+  /** Runs the humanizer pass over Claude's draft and remembers whether it passed. */
+  async function humanizeGenerated(personId: string, campaignId: string | undefined, draft: string): Promise<{ text: string; humanized: boolean }> {
+    const max = deps.store.getSettings().messageMaxChars;
+    const out = await humanizeDraft(deps, draft, { personId, ...(campaignId ? { campaignId } : {}), max }, opts.runClaude ?? runClaudeCli);
+    if (out.humanized) unhumanized.delete(personId);
+    else unhumanized.set(personId, hashText(out.text));
+    return out;
   }
 
   function checkDraft(personId: string, text: string): DraftCheck {
@@ -75,6 +92,8 @@ export function createDashboardActions(
       priorMessages: deps.store.messagesTo(person.id).map((i) => i.text ?? ''),
     })[0];
     if (textProblem) throw textProblem.error;
+    // Claude's own draft that failed the humanizer pass is not sendable as it is; the owner's edits are.
+    if (unhumanized.get(personId) === hashText(text)) assertHumanized(deps, text);
     // An unknown variant is refused here too, before any approval is made or canceled.
     const variantId = variantRef !== undefined ? resolveVariantId(deps.store, variantRef) : undefined;
     const campaignId = campaignFor(personId);
@@ -167,11 +186,12 @@ export function createDashboardActions(
         usage: { dataDir: deps.config.dataDir, purpose: 'reply_draft', personId, ...(campaignId ? { campaignId } : {}) },
       });
 
+      const final = await humanizeGenerated(personId, campaignId, out.draft);
       deps.store.setThreadSentiment(personId, out.sentiment);
       if (campaignId) campaignOf.set(personId, campaignId);
       // No approval here: review() is the dashboard's only approval creator. Quiet hours, pacing or a
       // duplicate show up as problems in `check` instead of throwing away the draft just made.
-      return { messages, sentiment: out.sentiment, draft: out.draft, check: checkDraft(personId, out.draft) };
+      return { messages, sentiment: out.sentiment, draft: final.text, check: checkDraft(personId, final.text), humanized: final.humanized };
     } finally {
       inFlight.delete(personId);
     }
@@ -329,7 +349,8 @@ export function createDashboardActions(
       }, opts.runClaude ?? runClaudeCli, {
         usage: { dataDir: deps.config.dataDir, purpose: 'personalize', personId, ...(campaignId ? { campaignId } : {}) },
       });
-      return { text, check: checkDraft(personId, text), variantId: variant.id, code: variant.code, unfilled };
+      const final = await humanizeGenerated(personId, campaignId, text);
+      return { text: final.text, check: checkDraft(personId, final.text), variantId: variant.id, code: variant.code, unfilled, humanized: final.humanized };
     });
   }
 

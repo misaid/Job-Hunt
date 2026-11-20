@@ -10,6 +10,7 @@ import { createDashboardActions, textHash } from '../../src/dashboard/actions-im
 import { AppError } from '../../src/errors.js';
 import type { ThreadMessage } from '../../src/types.js';
 import type { ClaudeRunner } from '../../src/agent/claude-draft.js';
+import { isHumanized } from '../../src/humanize/ledger.js';
 
 let dir: string;
 let deps: Deps;
@@ -46,7 +47,7 @@ beforeEach(() => {
         return thread;
       },
     } as never,
-    config: { dataDir: dir } as never,
+    config: { dataDir: dir, jobhuntDir: dir, requireHumanizer: false } as never,
     now: () => clock,
     sleep: async () => undefined,
     random: () => 0.5,
@@ -81,7 +82,7 @@ describe('readAndDraft', () => {
     expect(res.sentiment).toBe('neutral');
     expect(res.draft).toBe('Thanks Dana, happy to share more.');
     expect(res.check).toMatchObject({ ok: true, problems: [], charCount: res.draft.length });
-    expect(Object.keys(res).sort()).toEqual(['check', 'draft', 'messages', 'sentiment']);
+    expect(Object.keys(res).sort()).toEqual(['check', 'draft', 'humanized', 'messages', 'sentiment']);
     expect(deps.store.getPerson(personId).thread?.sentiment).toBe('neutral');
     expect(approvals()).toBe(0);
     expect(deps.store.listInteractions({ personId, type: 'message_prepared' })).toEqual([]);
@@ -186,5 +187,63 @@ describe('readAndDraft', () => {
     await expect(actions.readAndDraft(personId)).rejects.toMatchObject({ code: 'SELECTOR_FAILED' });
     readError = null;
     await expect(actions.readAndDraft(personId)).resolves.toMatchObject({ draft: 'Thanks Dana, happy to share more.' });
+  });
+});
+
+describe('readAndDraft humanizer pass', () => {
+  const DRAFT = 'Thanks Dana, happy to share more.';
+  const REWRITE = 'Thanks Dana, glad to share more.';
+  const humanizing = (pass: 'ok' | 'fail'): ClaudeRunner => async (prompt) => {
+    if (!prompt.includes('Humanizer rules:')) return goodAnswer;
+    if (pass === 'fail') throw new Error('claude exited');
+    return REWRITE;
+  };
+  const strict = () => { deps.config = { dataDir: dir, jobhuntDir: dir, requireHumanizer: true } as never; };
+
+  it('returns the humanized rewrite, checked and recorded in the ledger', async () => {
+    strict();
+    runner = humanizing('ok');
+    const res = await make().readAndDraft(personId);
+    expect(res.draft).toBe(REWRITE);
+    expect(res.humanized).toBe(true);
+    expect(res.check).toMatchObject({ ok: true, charCount: REWRITE.length });
+    expect(isHumanized(dir, REWRITE)).toBe(true);
+  });
+
+  it('returns the original with humanized false when the pass fails, and review refuses it unchanged', async () => {
+    strict();
+    runner = humanizing('fail');
+    const actions = make();
+    const res = await actions.readAndDraft(personId);
+    expect(res.draft).toBe(DRAFT);
+    expect(res.humanized).toBe(false);
+    await expect(actions.review(personId, res.draft)).rejects.toMatchObject({ code: 'HUMANIZER_REQUIRED' });
+    expect(approvals()).toBe(0);
+  });
+
+  it('lets review through once the owner has edited the unhumanized draft', async () => {
+    strict();
+    runner = humanizing('fail');
+    const actions = make();
+    await actions.readAndDraft(personId);
+    await expect(actions.review(personId, 'Thanks Dana, I would be glad to share more.')).resolves.toMatchObject({ approvalId: expect.any(String) });
+  });
+
+  it('lets review through for a draft that passed', async () => {
+    strict();
+    runner = humanizing('ok');
+    const actions = make();
+    const res = await actions.readAndDraft(personId);
+    await expect(actions.review(personId, res.draft)).resolves.toMatchObject({ approvalId: expect.any(String) });
+  });
+
+  it('a later draft that passes clears the block for the earlier one', async () => {
+    strict();
+    const actions = make();
+    runner = humanizing('fail');
+    await actions.readAndDraft(personId);
+    runner = humanizing('ok');
+    await actions.readAndDraft(personId);
+    await expect(actions.review(personId, DRAFT)).resolves.toMatchObject({ approvalId: expect.any(String) });
   });
 });

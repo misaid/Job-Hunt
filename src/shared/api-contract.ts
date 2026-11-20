@@ -238,10 +238,12 @@ export interface PersonDetailPayload {
 }
 
 /** No approval: the owner reviews (which creates one) before anything can be sent. */
-export interface ReadAndDraftResult { messages: ThreadMessage[]; sentiment: ReplySentiment; draft: string; check: DraftCheck }
+/** `humanized` is false when the humanizer pass failed: the draft is Claude's raw text and cannot be sent until the owner edits it. */
+export interface ReadAndDraftResult { messages: ThreadMessage[]; sentiment: ReplySentiment; draft: string; check: DraftCheck; humanized: boolean }
 export interface DraftCheck { ok: boolean; problems: { code: 'EMPTY' | 'FORBIDDEN_CHARACTERS' | 'UNRESOLVED_PLACEHOLDER' | 'TOO_LONG' | 'DUPLICATE' | 'QUIET_HOURS' | 'RATE_LIMITED'; message: string }[]; charCount: number; limit: number }
 /** A first-message variant filled for one person: the text, its draft check, and the tokens left for the owner to write. */
-export interface VariantDraftResult { text: string; check: DraftCheck; variantId: string; code: string; unfilled: string[] }
+/** `humanized` is set only for Claude's personalized text (false: the humanizer pass failed); a plain template fill is the owner's own wording and leaves it out. */
+export interface VariantDraftResult { text: string; check: DraftCheck; variantId: string; code: string; unfilled: string[]; humanized?: boolean }
 export interface ReviewResult { approvalId: string; text: string; textHash: string; recipient: { personId: string; name: string; profileUrl: string; mediaKey: string | null }; checks: string[]; expiresAt: string }
 export type SendResult = { status: 'sent' | 'ambiguous'; interactionAt: string }
 export interface CheckRepliesResult { newReply: boolean; messageCount: number }
