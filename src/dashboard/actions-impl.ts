@@ -3,17 +3,22 @@ import type { Deps } from '../deps.js';
 import { AppError, type ErrorCode } from '../errors.js';
 import type { BrowserMutex } from '../runtime/browser-mutex.js';
 import { draftReply, runClaudeCli, type ClaudeRunner } from '../agent/claude-draft.js';
-import { checkReplies, getOutreachContext } from '../tools/discovery.js';
+import { checkAcceptedConnections, checkInbox, checkReplies, getOutreachContext } from '../tools/discovery.js';
 import { prepareMessage, sendMessage } from '../tools/actions.js';
 import { personMediaKey } from '../media/paths.js';
 import type { Approval, ThreadMessage } from '../types.js';
 import { charCount, messageProblems } from '../domain/validation.js';
 import { assertPacing, assertQuietHours } from '../domain/pacing.js';
-import type { DashboardActions, DraftCheck, ReadAndDraftResult, ReviewResult, SendResult } from './actions.js';
+import type {
+  CheckAcceptedResult, CheckInboxResult, CheckRepliesResult, DashboardActions, DraftCheck, ReadAndDraftResult, ReviewResult, SendResult,
+} from './actions.js';
 
 /** sha256 hex of the NFC-normalized text. */
 export const textHash = (text: string): string =>
   createHash('sha256').update(text.normalize('NFC'), 'utf8').digest('hex');
+
+/** The most profiles one dashboard-started accepted check visits in a single browser hold. */
+export const DASHBOARD_ACCEPTED_CHECK_LIMIT = 10;
 
 export function createDashboardActions(
   deps: Deps,
@@ -215,11 +220,64 @@ export function createDashboardActions(
     }
   }
 
+  /** Runs `run` under an in-flight key, so a second identical request fails instead of queueing a duplicate. */
+  async function guarded<T>(key: string, what: string, run: () => Promise<T>): Promise<T> {
+    if (inFlight.has(key)) {
+      throw new AppError('IN_FLIGHT', `${what} is already running`, 'Wait for it to finish. Nothing new was started.');
+    }
+    inFlight.add(key);
+    try {
+      return await run();
+    } finally {
+      inFlight.delete(key);
+    }
+  }
+
+  function checkRepliesFor(personId: string): Promise<CheckRepliesResult> {
+    return guarded(`replies:${personId}`, 'a reply check for this person', async () => {
+      // Rejects a non-connected person before the browser opens; saves the thread and logs a new reply.
+      const read = await opts.mutex.run('checkReplies', () => checkReplies(deps, { personId }));
+      const failure = read.failed[0];
+      if (failure) {
+        throw new AppError(failure.code as ErrorCode, failure.message, 'Open the conversation on LinkedIn yourself, or try again. Nothing was sent.');
+      }
+      const found = read.threads[0] as { messages: ThreadMessage[]; needsReply: boolean } | undefined;
+      if (!found) {
+        throw new AppError('SELECTOR_FAILED', 'the thread could not be read', 'Try again. Nothing was sent.');
+      }
+      return { newReply: found.needsReply, messageCount: found.messages.length };
+    });
+  }
+
+  function checkAcceptedFor(input: { personId?: string }): Promise<CheckAcceptedResult> {
+    return guarded(`accepted:${input.personId ?? 'all'}`, 'an accepted-connections check', async () => {
+      const out = await opts.mutex.run('checkAccepted', () => checkAcceptedConnections(deps, {
+        limit: DASHBOARD_ACCEPTED_CHECK_LIMIT,
+        ...(input.personId !== undefined ? { personId: input.personId } : {}),
+      }));
+      return { newlyConnected: out.newlyConnected.length, stillPending: out.stillPending.length, notChecked: out.notChecked };
+    });
+  }
+
+  function checkInboxNow(): Promise<CheckInboxResult> {
+    return guarded('inbox', 'an inbox check', async () => {
+      const out = await opts.mutex.run('checkInbox', () => checkInbox(deps, {}));
+      return {
+        checked: out.checked,
+        newReplies: out.newReplies.map((r) => ({ personId: r.personId, name: r.name })),
+        ambiguous: out.ambiguous,
+      };
+    });
+  }
+
   return {
     readAndDraft,
     checkDraft,
     review,
     send,
+    checkReplies: checkRepliesFor,
+    checkAccepted: checkAcceptedFor,
+    checkInbox: checkInboxNow,
   };
 }
 

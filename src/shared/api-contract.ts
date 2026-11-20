@@ -240,3 +240,6 @@ export interface ReadAndDraftResult { messages: ThreadMessage[]; sentiment: Repl
 export interface DraftCheck { ok: boolean; problems: { code: 'EMPTY' | 'FORBIDDEN_CHARACTERS' | 'UNRESOLVED_PLACEHOLDER' | 'TOO_LONG' | 'DUPLICATE' | 'QUIET_HOURS' | 'RATE_LIMITED'; message: string }[]; charCount: number; limit: number }
 export interface ReviewResult { approvalId: string; text: string; textHash: string; recipient: { personId: string; name: string; profileUrl: string; mediaKey: string | null }; checks: string[]; expiresAt: string }
 export type SendResult = { status: 'sent' | 'ambiguous'; interactionAt: string }
+export interface CheckRepliesResult { newReply: boolean; messageCount: number }
+export interface CheckAcceptedResult { newlyConnected: number; stillPending: number; notChecked: number }
+export interface CheckInboxResult { checked: number; newReplies: { personId: string; name: string }[]; ambiguous: number }
