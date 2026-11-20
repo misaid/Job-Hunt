@@ -343,6 +343,8 @@ function PersonPane({ personId, title, subtitle, score, rung, snoozedAt, onSnooz
   const [read, setRead] = useState<ReadAndDraftResult | null>(kept?.read ?? null);
   /** The say-hi variant the draft came from. Kept while the text is edited, dropped by "Write my own", sent with the review. */
   const [variantId, setVariantId] = useState<string | null>(kept?.variantId ?? null);
+  /** The variant whose answer last landed in the editor. The radio and the review always fall back to it, never to a pick that did not land. */
+  const seededId = useRef<string | null>(kept?.variantId ?? null);
   const [filling, setFilling] = useState(false);
   const [personalizing, setPersonalizing] = useState(false);
   const [fillNote, setFillNote] = useState<string | null>(null);
@@ -375,7 +377,7 @@ function PersonPane({ personId, title, subtitle, score, rung, snoozedAt, onSnooz
       `/api/person/${encodeURIComponent(personId)}`,
       rerender,
       (name) => {
-        setText(null); setCleared(true); setCheck(null); setVariantId(null);
+        setText(null); setCleared(true); setCheck(null); setVariantId(null); seededId.current = null;
         // The thread read before sending does not include the message just sent: show the refetched one.
         setRead(null);
         reload();
@@ -474,7 +476,7 @@ function PersonPane({ personId, title, subtitle, score, rung, snoozedAt, onSnooz
   };
 
   /** Fill the picked variant (or have Claude personalize it) into the editor. Typing since the request started wins over the answer. */
-  const fillFrom = async (path: 'variant-draft' | 'personalize', id: string, before: string | null = variantId): Promise<void> => {
+  const fillFrom = async (path: 'variant-draft' | 'personalize', id: string): Promise<void> => {
     const seq = ++fillSeq.current;
     const editsAtStart = edits.current;
     setActionError(null);
@@ -486,8 +488,12 @@ function PersonPane({ personId, title, subtitle, score, rung, snoozedAt, onSnooz
       if (seq !== fillSeq.current) return;
       const seed = variantSeed(result, editsAtStart, edits.current, flow.state.reviewing || flow.sending);
       if (seed === null) {
+        // The answer was dropped: the text is still whatever last landed (plus the owner's edits), so the radio goes back to that.
+        setVariantId(seededId.current);
         setFillNote('Your edits were kept.');
       } else {
+        seededId.current = id;
+        setVariantId(id);
         edits.current += 1;
         setText(seed.text);
         setCleared(false);
@@ -500,7 +506,7 @@ function PersonPane({ personId, title, subtitle, score, rung, snoozedAt, onSnooz
       if (seq === fillSeq.current) {
         setActionError(fail(err));
         // A pick that did not fill anything is not a pick.
-        if (path === 'variant-draft') setVariantId(before);
+        setVariantId(seededId.current);
       }
     } finally {
       if (seq === fillSeq.current) { setFilling(false); setPersonalizing(false); }
@@ -508,9 +514,8 @@ function PersonPane({ personId, title, subtitle, score, rung, snoozedAt, onSnooz
   };
   const pickVariant = (id: string): void => {
     if (reviewing || sending || readonly) return;
-    const before = variantId;
     setVariantId(id);
-    void fillFrom('variant-draft', id, before);
+    void fillFrom('variant-draft', id);
   };
   const personalize = (): void => {
     if (variantId === null || reviewing || sending || readonly) return;
@@ -520,13 +525,14 @@ function PersonPane({ personId, title, subtitle, score, rung, snoozedAt, onSnooz
   const writeOwn = (): void => {
     if (reviewing || sending) return;
     fillSeq.current += 1;
+    seededId.current = null;
     setVariantId(null); setFilling(false); setPersonalizing(false); setFillNote(null); setUnfilled([]);
     edit('');
   };
   const startReview = (): void => { if (draft !== null) void flow.start(draft, variantId ?? undefined); };
 
   // Eligible only for someone accepted who has nothing prepared. Once the owner starts their own text the picker goes.
-  const pickerEligible = rung === 'accepted_not_messaged' && data !== null && savedDraft === null && !cleared && (draft === null || variantId !== null);
+  const pickerEligible = rung === 'accepted_not_messaged' && data !== null && savedDraft === null && !cleared && (draft === null || draft.trim() === '' || variantId !== null);
   const stillOpen = unfilled.filter((token) => draft !== null && draft.includes(token));
 
   const gate = canReview(check, busy || reviewing);
@@ -669,7 +675,7 @@ export function ComposeView({ name, waiting, draft, check, checks, busy, editLoc
  */
 function SayHiSlot({ children, onReady, ...picker }: Omit<React.ComponentProps<typeof SayHiPicker>, 'variants'> & { children: React.ReactNode; onReady: (ready: boolean) => void }) {
   const { data } = useEndpoint<VariantsPayload>('/api/variants');
-  const variants = data === null ? [] : orderFirstMessageVariants(data.variants);
+  const variants = orderFirstMessageVariants(data?.variants ?? []);
   const ready = variants.length > 0;
   useEffect(() => {
     onReady(ready);

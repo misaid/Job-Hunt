@@ -18,9 +18,10 @@ const payload = {
 const variants: VariantPayload[] = [
   { id: 'var_m1', code: 'M1', name: 'Direct ask', stage: 'first_message', template: 'Hi [Name], I saw the role at [Company].', stats: null },
   { id: 'var_m2', code: 'M2', name: 'Mutual friend', stage: 'first_message', template: 'Hi [Name], [Mutual Friend] suggested I write.', stats: null },
+  { id: 'var_m3', code: 'M3', name: 'Advice first', stage: 'first_message', template: 'Hi [Name], could I ask your advice?', stats: null },
 ];
 const result = (variantId: string, text: string, unfilled: string[] = []): VariantDraftResult => ({
-  text, variantId, code: variantId === 'var_m1' ? 'M1' : 'M2', unfilled,
+  text, variantId, code: variantId.replace('var_', '').toUpperCase(), unfilled,
   check: { ok: unfilled.length === 0, problems: unfilled.length === 0 ? [] : [{ code: 'FORBIDDEN_CHARACTERS', message: 'The message contains [ or ]' }], charCount: text.length, limit: 1900 },
 });
 
@@ -69,7 +70,7 @@ describe('Outreach say-hi picker', () => {
   it('shows the picker for an accepted_not_messaged person with no draft', async () => {
     render(<Outreach payload={payload} initialPersonId="a1" />);
     expect(await screen.findByRole('radiogroup')).toBeTruthy();
-    expect(screen.getAllByRole('radio').length).toBe(2);
+    expect(screen.getAllByRole('radio').length).toBe(3);
   });
 
   it('does not show it for a replied person', async () => {
@@ -182,5 +183,84 @@ describe('Outreach say-hi picker', () => {
     expect(screen.getByRole('radio', { name: /M1/ }).getAttribute('aria-disabled')).toBe('true');
     expect(screen.getByRole('radio', { name: /M1/ }).getAttribute('aria-checked')).toBe('false');
     expect(screen.queryByRole('button', { name: /Personalize/ })).toBeNull();
+  });
+
+  it('keeps the radio on the variant whose text is in the editor when a later pick is dropped for typing', async () => {
+    const user = userEvent.setup();
+    let release: (value: VariantDraftResult) => void = () => undefined;
+    render(<Outreach payload={payload} initialPersonId="a1" />);
+    await user.click(await screen.findByRole('radio', { name: /M1/ }));
+    const box = (await screen.findByRole('textbox')) as HTMLTextAreaElement;
+    variantAnswers.var_m2 = () => new Promise<VariantDraftResult>((resolve) => { release = resolve; });
+    await user.click(screen.getByRole('radio', { name: /M2/ }));
+    await waitFor(() => expect(posts.filter((post) => post.url.endsWith('/variant-draft')).length).toBe(2));
+    await user.type(box, ' Typed by me.');
+    release(result('var_m2', 'Hi Dana, [Mutual Friend] suggested I write.', ['[Mutual Friend]']));
+    expect(await screen.findByText('Your edits were kept.')).toBeTruthy();
+    expect(screen.getByRole('radio', { name: /M1/ }).getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByRole('radio', { name: /M2/ }).getAttribute('aria-checked')).toBe('false');
+    const button = await reviewButton();
+    await waitFor(() => expect(button.disabled).toBe(false));
+    await user.click(button);
+    await waitFor(() => expect(reviewBody()).toEqual({ text: 'Hi Dana, I saw the role at Acme. Typed by me.', variantId: 'var_m1' }));
+  });
+
+  it('returns the radio to the variant that filled the text when the newest pick fails', async () => {
+    const user = userEvent.setup();
+    render(<Outreach payload={payload} initialPersonId="a1" />);
+    await user.click(await screen.findByRole('radio', { name: /M1/ }));
+    await screen.findByRole('textbox');
+    variantAnswers.var_m2 = () => new Promise<VariantDraftResult>(() => undefined);
+    variantAnswers.var_m3 = async () => { throw new Error('Claude is unavailable'); };
+    await user.click(screen.getByRole('radio', { name: /M2/ }));
+    await user.click(screen.getByRole('radio', { name: /M3/ }));
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    expect(screen.getByRole('radio', { name: /M1/ }).getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByRole('radio', { name: /M3/ }).getAttribute('aria-checked')).toBe('false');
+    const button = await reviewButton();
+    await waitFor(() => expect(button.disabled).toBe(false));
+    await user.click(button);
+    await waitFor(() => expect(reviewBody()).toEqual({ text: 'Hi Dana, I saw the role at Acme.', variantId: 'var_m1' }));
+  });
+
+  it('keeps the picker after Write my own, and picking works again', async () => {
+    const user = userEvent.setup();
+    render(<Outreach payload={payload} initialPersonId="a1" />);
+    await screen.findByRole('radiogroup');
+    await user.click(screen.getByRole('button', { name: 'Write my own' }));
+    expect((await screen.findByRole('textbox') as HTMLTextAreaElement).value).toBe('');
+    expect(screen.getByRole('radiogroup')).toBeTruthy();
+    await user.click(screen.getByRole('radio', { name: /M1/ }));
+    await waitFor(() => expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('Hi Dana, I saw the role at Acme.'));
+    expect(screen.getByRole('radio', { name: /M1/ }).getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('brings the picker back after Clear and start over, with no variant on what you type next', async () => {
+    const user = userEvent.setup();
+    render(<Outreach payload={payload} initialPersonId="a1" />);
+    await user.click(await screen.findByRole('radio', { name: /M1/ }));
+    await screen.findByRole('textbox');
+    await user.click(screen.getByRole('button', { name: 'Clear and start over' }));
+    expect(screen.getByRole('radiogroup')).toBeTruthy();
+    expect(screen.getAllByRole('radio').every((radio) => radio.getAttribute('aria-checked') === 'false')).toBe(true);
+    expect(screen.queryByRole('button', { name: /Personalize/ })).toBeNull();
+    await user.type(screen.getByRole('textbox'), 'Mine.');
+    const button = await reviewButton();
+    await waitFor(() => expect(button.disabled).toBe(false));
+    await user.click(button);
+    await waitFor(() => expect(reviewBody()).toEqual({ text: 'Mine.' }));
+  });
+
+  it('shows the picker again when you move away and back with an empty editor', async () => {
+    const user = userEvent.setup();
+    render(<Outreach payload={payload} initialPersonId="a1" />);
+    await screen.findByRole('radiogroup');
+    await user.click(screen.getByRole('button', { name: 'Write my own' }));
+    await screen.findByRole('textbox');
+    await user.click(screen.getByRole('button', { name: /Bo Low/ }));
+    await screen.findByRole('heading', { level: 2, name: 'Bo Low' });
+    await user.click(screen.getByRole('button', { name: /Dana Reed/ }));
+    await screen.findByRole('heading', { level: 2, name: 'Dana Reed' });
+    expect(await screen.findByRole('radiogroup')).toBeTruthy();
   });
 });
