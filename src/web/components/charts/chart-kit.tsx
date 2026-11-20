@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 /**
  * Chart colours, as CSS custom properties defined in `index.css` for both
@@ -53,6 +53,10 @@ export interface ChartFrameProps {
   /** The numbers behind the chart, for anyone who cannot read the drawing. */
   summary?: string;
   height?: number;
+  /** How the chart wipes in when it is first drawn: `up` for bars on a baseline, `down` for the funnel, `left` for a line or gauge. */
+  reveal?: 'left' | 'up' | 'down';
+  /** Changes when the chart shows something new (a different metric): the wipe plays again. */
+  revealKey?: string;
   children: ReactNode;
 }
 
@@ -102,14 +106,24 @@ function enqueueMount(mount: () => void): () => void {
  * drawn yet, so the shape of a view is legible without a browser. The chart
  * itself mounts just after the frame has painted, one chart per task.
  */
-export function ChartFrame({ id, caption, summary, height = 200, children }: ChartFrameProps) {
+export function ChartFrame({ id, caption, summary, height = 200, reveal = 'left', revealKey, children }: ChartFrameProps) {
   const [ready, setReady] = useState(false);
-  useEffect(() => enqueueMount(() => setReady(true)), []);
+  const [near, setNear] = useState(() => typeof IntersectionObserver === 'undefined');
+  const frame = useRef<HTMLElement>(null);
+  // A chart far below the fold is not drawn on arrival: nine charts at once is what made the tab switch stall. It waits until
+  // it is within a short scroll of the viewport (its frame already holds the height, so nothing jumps when it fills in).
+  useEffect(() => {
+    if (near || frame.current === null) return undefined;
+    const watch = new IntersectionObserver((entries) => { if (entries.some((entry) => entry.isIntersecting)) setNear(true); }, { rootMargin: '200px 0px' });
+    watch.observe(frame.current);
+    return () => watch.disconnect();
+  }, [near]);
+  useEffect(() => (near ? enqueueMount(() => setReady(true)) : undefined), [near]);
   return (
-    <figure data-chart={id} className="chart my-1">
+    <figure ref={frame} data-chart={id} className="chart my-1">
       <figcaption className="sr-only">{caption}</figcaption>
       {summary === undefined ? null : <p className="sr-only">{summary}</p>}
-      <div style={{ width: '100%', height }}>{ready ? children : null}</div>
+      <div style={{ width: '100%', height }}>{ready ? <div key={revealKey} data-reveal={reveal} className="chart-reveal h-full w-full">{children}</div> : null}</div>
     </figure>
   );
 }

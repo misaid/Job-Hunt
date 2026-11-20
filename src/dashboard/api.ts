@@ -64,7 +64,12 @@ function nextInterviewFor(state: StateDoc, now: Date): SummaryPayload['nextInter
   return { jobId: upcoming.id, title: unescapeHtml(upcoming.title), company: unescapeHtml(upcoming.company), at: upcoming.interviewAt as string };
 }
 
-export function summaryPayload(state: StateDoc, now: Date, browserQueue: BrowserQueueSnapshot = { holding: null, waiting: [] }): SummaryPayload {
+export function summaryPayload(
+  state: StateDoc,
+  now: Date,
+  browserQueue: BrowserQueueSnapshot = { holding: null, waiting: [] },
+  usageToday: SummaryPayload['usageToday'] = null,
+): SummaryPayload {
   const input: Input = state;
   const { steps } = funnel(input);
   const byKey = new Map(steps.map((step) => [step.key, step.count]));
@@ -110,6 +115,7 @@ export function summaryPayload(state: StateDoc, now: Date, browserQueue: Browser
     goals: goalsFor(state, now),
     nextInterview: nextInterviewFor(state, now),
     browserQueue: browserQueueCounts(browserQueue),
+    usageToday,
   };
 }
 

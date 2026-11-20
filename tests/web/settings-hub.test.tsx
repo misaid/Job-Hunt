@@ -1,0 +1,84 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import SettingsHub from '@/views/SettingsHub';
+
+const SETTINGS = {
+  invitesPerDay: 10, invitesPerWeek: 40, messagesPerDay: 25, minDelayMs: 3000, maxDelayMs: 9000, noteMaxChars: 300, messageMaxChars: 1900,
+  quietHoursEnabled: false, quietHoursStartHour: 22, quietHoursEndHour: 7, timezone: 'UTC', followUpAfterDays: 7,
+  maxInvitesPerCampaignPerDay: 0, maxMessagesPerCampaignPerDay: 0, dailyGoalApplied: 5, dailyGoalInvites: 15, dailyGoalMessages: 5,
+};
+const USAGE = {
+  range: 'today',
+  claude: { calls: 2, noUsage: 0, inputTokens: 1000, outputTokens: 200, cacheTokens: 5000, costUsd: 0.08, byPurpose: [] },
+  mcp: { calls: 10, sentTokensEst: 400, returnedTokensEst: 9000, topTools: [], definitionsTokensEst: null },
+  browser: { heldMs: 5000, waitedMs: 0, slowest: [] },
+  dashboard: [],
+};
+
+let fetched: string[];
+beforeEach(() => {
+  fetched = [];
+  vi.stubGlobal('fetch', vi.fn(async (input: string) => {
+    const url = String(input);
+    fetched.push(url);
+    if (url.startsWith('/api/settings')) return new Response(JSON.stringify({ settings: SETTINGS, pacing: { rows: [] } }), { status: 200 });
+    if (url.startsWith('/api/usage')) return new Response(JSON.stringify(USAGE), { status: 200 });
+    if (url.startsWith('/api/variants')) return new Response(JSON.stringify({ variants: [] }), { status: 200 });
+    return new Response('{}', { status: 404 });
+  }));
+});
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+describe('SettingsHub', () => {
+  it('opens on Limits and does not load usage or variants until they are opened', async () => {
+    render(<SettingsHub reloadKey={0} />);
+    await screen.findByLabelText('Invites per day');
+    expect(fetched.some((url) => url.startsWith('/api/usage') || url.startsWith('/api/variants'))).toBe(false);
+  });
+
+  it('shows the tokens under Usage & tokens, in a sentence and in blocks', async () => {
+    render(<SettingsHub reloadKey={0} />);
+    await screen.findByLabelText('Invites per day');
+    fireEvent.click(screen.getByRole('button', { name: 'Usage & tokens' }));
+    await screen.findByText('Claude drafting');
+    expect(fetched).toContain('/api/usage?range=today');
+    expect(document.getElementById('usage-card')?.textContent).toContain('~9.4k tokens');
+  });
+
+  it('keeps a half-edited form when you look at Usage and come back', async () => {
+    render(<SettingsHub reloadKey={0} />);
+    const invites = (await screen.findByLabelText('Invites per day')) as HTMLInputElement;
+    fireEvent.change(invites, { target: { value: '7' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Usage & tokens' }));
+    await screen.findByText('Claude drafting');
+    fireEvent.click(screen.getByRole('button', { name: 'Limits' }));
+    await waitFor(() => expect((screen.getByLabelText('Invites per day') as HTMLInputElement).value).toBe('7'));
+  });
+
+  it('marks the pressed section', async () => {
+    render(<SettingsHub reloadKey={0} />);
+    await screen.findByLabelText('Invites per day');
+    expect(screen.getByRole('button', { name: 'Limits' }).getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(screen.getByRole('button', { name: 'Variants' }));
+    expect(screen.getByRole('button', { name: 'Variants' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Limits' }).getAttribute('aria-pressed')).toBe('false');
+  });
+});
+
+describe('SettingsHub prompts section', () => {
+  it('has a Prompts section that loads only when opened', async () => {
+    const original = globalThis.fetch;
+    const seen: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
+      seen.push(String(input));
+      if (String(input).startsWith('/api/prompts')) return new Response(JSON.stringify({ maxChars: 4000, prompts: [{ id: 'style', title: 'Writing style', usedFor: 'Everything.', defaultText: 'Short.', text: 'Short.', customized: false, locked: 'Locked.' }] }), { status: 200 });
+      return original(input, init);
+    }));
+    render(<SettingsHub reloadKey={0} />);
+    await screen.findByLabelText('Invites per day');
+    expect(seen.some((url) => url.startsWith('/api/prompts'))).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Prompts' }));
+    expect(await screen.findByRole('textbox', { name: 'Writing style' })).toBeTruthy();
+  });
+});

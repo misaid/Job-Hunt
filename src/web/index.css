@@ -225,3 +225,109 @@ h1, h2, h3, h4 { font-family: "Bricolage Grotesque Variable", "DM Sans Variable"
 @media (prefers-reduced-motion: reduce) {
   .jh-tooltip[data-state="delayed-open"] { animation-name: jh-fade; }
 }
+
+/*
+ * Say-hi picker cards. Selecting one changes colour, border and shadow over 150ms, nothing else:
+ * no `all`, so the global press squeeze on buttons keeps its own 160ms transform. Hover only where
+ * there is a real pointer. The selector is as specific as the global button transition so it wins.
+ */
+.say-hi-card {
+  background-color: var(--jh-surface);
+  border: 1px solid var(--jh-line);
+  box-shadow: 0 0 0 0 var(--jh-violet-ink);
+}
+.say-hi-card[aria-checked="true"] {
+  background-color: var(--jh-violet-soft);
+  border-color: var(--jh-violet-ink);
+  box-shadow: 0 0 0 1px var(--jh-violet-ink);
+}
+.say-hi-card[aria-disabled="true"] { opacity: 0.6; cursor: not-allowed; }
+button.say-hi-card:not(:disabled, .touch-none) {
+  transition-property: transform, background-color, border-color, box-shadow;
+  transition-duration: 160ms, 150ms, 150ms, 150ms;
+  transition-timing-function: var(--ease-out), ease, ease, ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  .say-hi-card[aria-checked="false"]:not([aria-disabled="true"]):hover { background-color: var(--jh-surface-2); }
+}
+@media (prefers-reduced-motion: reduce) {
+  button.say-hi-card:not(:disabled, .touch-none) { transition-property: background-color, border-color, box-shadow; }
+}
+
+/*
+ * Chart reveal. A chart is drawn only when it is near the screen (see ChartFrame), so this plays as you scroll to it, once.
+ * It is a clip-path wipe, not Recharts' own animation: that one ran in JavaScript on the main thread and stalled the tab
+ * switch. The wipe follows how each chart reads: bars rise from the baseline, a line and a gauge sweep left to right, the
+ * funnel opens from the top. `backwards` fill, so the clip is gone once it finishes and tooltips can leave the box.
+ * Longer than a UI transition on purpose (it is data arriving, seen once per visit), still ease-out.
+ */
+@keyframes jh-reveal-left { from { clip-path: inset(0 100% 0 0); opacity: 0.4; } to { clip-path: inset(0 0 0 0); opacity: 1; } }
+@keyframes jh-reveal-up { from { clip-path: inset(100% 0 0 0); opacity: 0.4; } to { clip-path: inset(0 0 0 0); opacity: 1; } }
+@keyframes jh-reveal-down { from { clip-path: inset(0 0 100% 0); opacity: 0.4; } to { clip-path: inset(0 0 0 0); opacity: 1; } }
+.chart-reveal { animation: 480ms var(--ease-out) backwards; }
+.chart-reveal[data-reveal="left"] { animation-name: jh-reveal-left; }
+.chart-reveal[data-reveal="up"] { animation-name: jh-reveal-up; }
+.chart-reveal[data-reveal="down"] { animation-name: jh-reveal-down; }
+@media (prefers-reduced-motion: reduce) {
+  .chart-reveal { animation: jh-fade 200ms var(--ease-out) backwards; }
+}
+
+/*
+ * UI pass motion. Everything here answers how often it is seen:
+ *  - a pane or a group of tiles appearing: a short rise, once per visit (occasional);
+ *  - a bar that holds a number grows from its left edge once (the number is the content, the bar only arrives);
+ *  - a status line that changes text swaps with a touch of blur so the two strings never read as two objects.
+ * Nothing here runs on a keyboard action or a poll; reduced motion keeps the fade and drops the movement.
+ */
+@keyframes jh-rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes jh-grow { from { transform: scaleX(0); } }
+@keyframes jh-swap { from { opacity: 0; filter: blur(2px); } to { opacity: 1; filter: blur(0); } }
+
+/* A pane shown again after being hidden replays this (display none to block restarts the animation). */
+.pane-swap { animation: jh-rise 200ms var(--ease-out) both; }
+
+/* Children arrive one after another, 30 to 40ms apart; only the first six are delayed so a long list never crawls. */
+.enter-stagger > * { animation: jh-rise 260ms var(--ease-out) both; }
+.enter-stagger > :nth-child(2) { animation-delay: 40ms; }
+.enter-stagger > :nth-child(3) { animation-delay: 80ms; }
+.enter-stagger > :nth-child(4) { animation-delay: 110ms; }
+.enter-stagger > :nth-child(5) { animation-delay: 140ms; }
+.enter-stagger > :nth-child(n+6) { animation-delay: 165ms; }
+
+.grow-x { transform-origin: left center; animation: jh-grow 300ms var(--ease-out) 120ms both; }
+.swap-in { animation: jh-swap 180ms var(--ease-out) both; }
+
+@media (prefers-reduced-motion: reduce) {
+  .pane-swap, .enter-stagger > *, .swap-in { animation-name: jh-fade; }
+  .grow-x { animation: none; }
+}
+
+/* The settings save bar: always in place; unsaved edits lift it and tint its edge. Colour and shadow only. */
+.settings-bar {
+  box-shadow: 0 0 0 0 transparent;
+  transition-property: border-color, background-color, box-shadow;
+  transition-duration: 200ms;
+  transition-timing-function: var(--ease-out);
+}
+.settings-bar[data-dirty="true"] {
+  border-color: color-mix(in srgb, var(--jh-violet-ink) 55%, var(--jh-line));
+  background-color: var(--jh-surface);
+  box-shadow: 0 8px 24px -8px color-mix(in srgb, var(--jh-scrim-ink) 28%, transparent);
+}
+
+/* Say-hi card radio mark: a ring that fills with a dot. Scale starts at 0.6, never 0. */
+.say-hi-dot {
+  position: relative; flex: none; width: 16px; height: 16px; border-radius: 999px;
+  border: 1.5px solid var(--jh-ink-muted);
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+.say-hi-dot::after {
+  content: ""; position: absolute; inset: 3px; border-radius: 999px; background: var(--jh-violet-ink);
+  opacity: 0; transform: scale(0.6);
+  transition: opacity 150ms var(--ease-out), transform 150ms var(--ease-out);
+}
+.say-hi-card[aria-checked="true"] .say-hi-dot { border-color: var(--jh-violet-ink); }
+.say-hi-card[aria-checked="true"] .say-hi-dot::after { opacity: 1; transform: scale(1); }
+@media (prefers-reduced-motion: reduce) {
+  .say-hi-dot::after { transform: none; }
+}

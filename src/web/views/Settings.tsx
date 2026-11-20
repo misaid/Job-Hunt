@@ -1,7 +1,7 @@
-import { useState } from 'react';
-import { Clock3, Info, Moon, MessageSquareText, ShieldCheck, Target, Timer } from 'lucide-react';
+import { useState, type ReactNode } from 'react';
+import { Check } from 'lucide-react';
+import { Field } from '@/components/Field';
 import { PacingBar } from '@/components/PacingBar';
-import { Card, CardContent } from '@/components/ui/card';
 import { postJson } from '../lib/api';
 import type { SettingsPayload } from '../../shared/api-contract';
 import { settingsRequest, type SettingsForm } from '@/lib/settings-form';
@@ -12,14 +12,14 @@ export interface SettingsProps {
 
 /** A number box that can be empty while typing: clearing it must not snap to 0 under the cursor. */
 /** `scale` shows a stored value in a bigger unit (1000 turns milliseconds into seconds). */
-function NumField({ value, onChange, min, max, scale = 1 }: { value: number | ''; onChange: (value: number | '') => void; min: number; max?: number; scale?: number }) {
+function NumField({ value, onChange, min, max, scale = 1, ...rest }: { value: number | ''; onChange: (value: number | '') => void; min: number; max?: number; scale?: number; id?: string; className?: string; 'aria-describedby'?: string }) {
   return (
     <input
+      {...rest}
       type="number"
       min={min}
       {...(max === undefined ? {} : { max })}
       aria-invalid={value === '' ? true : undefined}
-      className="rounded border px-2 py-1 text-sm tabular-nums aria-[invalid=true]:border-coral-ink"
       {...(scale === 1 ? {} : { step: 0.5 })}
       value={value === '' ? '' : value / scale}
       onChange={(e) => onChange(e.target.value === '' ? '' : Math.round(Number(e.target.value) * scale))}
@@ -27,9 +27,25 @@ function NumField({ value, onChange, min, max, scale = 1 }: { value: number | ''
   );
 }
 
+/** One group of settings: what it is on the left, its fields on the right. Groups are divided by a rule, not boxed. */
+function Section({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
+  return (
+    <section className="grid gap-4 py-6 first:pt-0 md:grid-cols-[13rem_minmax(0,1fr)] md:gap-8">
+      <div>
+        <h2 className="text-base font-extrabold text-ink">{title}</h2>
+        {note === undefined ? null : <p className="mt-1 text-[13px] leading-snug text-ink-muted">{note}</p>}
+      </div>
+      <div className="min-w-0">{children}</div>
+    </section>
+  );
+}
+
 export default function Settings({ payload }: SettingsProps) {
   const { settings, pacing } = payload;
   const [form, setForm] = useState<SettingsForm>({ ...settings });
+  // What is stored on the server, so "unsaved" means the form differs from it.
+  const [stored, setStored] = useState<SettingsForm>({ ...settings });
+  const dirty = JSON.stringify(form) !== JSON.stringify(stored);
   const [pacingNow, setPacingNow] = useState(pacing);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
@@ -50,6 +66,7 @@ export default function Settings({ payload }: SettingsProps) {
     try {
       const result = await postJson<{ settings: typeof settings; pacing: typeof pacing }>('/api/settings', body.settings);
       setForm({ ...result.settings });
+      setStored({ ...result.settings });
       // The caps just changed: the bars above must show them, not the values from page load.
       setPacingNow(result.pacing);
       setMessage({ kind: 'ok', text: 'Saved.' });
@@ -61,138 +78,72 @@ export default function Settings({ payload }: SettingsProps) {
   };
 
   return (
-    <div className="space-y-3">
-      <div className="flex items-start gap-2 rounded-xl border border-sky-200 bg-sky-50 p-3 text-xs text-sky-900 dark:border-sky-400/20 dark:bg-sky-400/10 dark:text-sky-200">
-        <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-        <p>
-          Change any cap or limit, then click Save. Values are checked before they are stored, the same way as when your assistant changes them.
-        </p>
+    <form onSubmit={(e) => { e.preventDefault(); save(); }} className="rounded-2xl bg-surface p-5 sm:p-6">
+      <div className="divide-y divide-line">
+        <Section title="Pacing caps" note="How many invites and messages can go out in a day and in a week.">
+          <PacingBar rows={pacingNow.rows} className="mb-5" />
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <Field label="Invites per day"><NumField min={1} value={form.invitesPerDay} onChange={(v) => handleInput('invitesPerDay', v)} /></Field>
+            <Field label="Invites per week"><NumField min={1} value={form.invitesPerWeek} onChange={(v) => handleInput('invitesPerWeek', v)} /></Field>
+            <Field label="Messages per day"><NumField min={1} value={form.messagesPerDay} onChange={(v) => handleInput('messagesPerDay', v)} /></Field>
+          </div>
+          <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <Field label="Max per-campaign per day (invites)" hint="0 means no limit."><NumField min={0} value={form.maxInvitesPerCampaignPerDay} onChange={(v) => handleInput('maxInvitesPerCampaignPerDay', v)} /></Field>
+            <Field label="Max per-campaign per day (messages)" hint="0 means no limit."><NumField min={0} value={form.maxMessagesPerCampaignPerDay} onChange={(v) => handleInput('maxMessagesPerCampaignPerDay', v)} /></Field>
+          </div>
+        </Section>
+
+        <Section title="Daily goals" note="Targets for the rings in the header. A goal of 0 hides the ring.">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            {([['dailyGoalApplied', 'Applications per day'], ['dailyGoalInvites', 'Invites per day goal'], ['dailyGoalMessages', 'Messages per day goal']] as const).map(([key, label]) => (
+              <Field key={key} label={label}><NumField min={0} value={form[key]} onChange={(v) => handleInput(key, v)} /></Field>
+            ))}
+          </div>
+        </Section>
+
+        <Section title="Send delay & limits" note="A random pause between browser actions, and the longest note or message allowed.">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <Field label="Shortest pause between actions" unit="seconds"><NumField min={0} scale={1000} value={form.minDelayMs} onChange={(v) => handleInput('minDelayMs', v)} /></Field>
+            <Field label="Longest pause between actions" unit="seconds"><NumField min={0} scale={1000} value={form.maxDelayMs} onChange={(v) => handleInput('maxDelayMs', v)} /></Field>
+            <Field label="Note limit" unit="characters"><NumField min={1} value={form.noteMaxChars} onChange={(v) => handleInput('noteMaxChars', v)} /></Field>
+            <Field label="Message limit" unit="characters"><NumField min={1} value={form.messageMaxChars} onChange={(v) => handleInput('messageMaxChars', v)} /></Field>
+          </div>
+        </Section>
+
+        <Section title="Quiet hours & follow-up" note="No sends during quiet hours. The timezone also decides where a day starts for the goals and usage.">
+          <label className="mb-4 flex w-fit cursor-pointer items-center gap-2.5 text-sm font-semibold text-ink">
+            <input type="checkbox" className="h-4 w-4 cursor-pointer accent-[var(--jh-violet)]" checked={form.quietHoursEnabled} onChange={(e) => handleInput('quietHoursEnabled', e.target.checked)} />
+            <span>Enable quiet hours</span>
+          </label>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <Field label="Start hour" unit="0-23"><NumField min={0} max={23} value={form.quietHoursStartHour} onChange={(v) => handleInput('quietHoursStartHour', v)} /></Field>
+            <Field label="End hour" unit="0-23"><NumField min={0} max={23} value={form.quietHoursEndHour} onChange={(v) => handleInput('quietHoursEndHour', v)} /></Field>
+            <Field label="Timezone" hint="Leave empty to use this computer's zone."><input type="text" value={form.timezone || ''} onChange={(e) => handleInput('timezone', e.target.value)} placeholder="host zone" /></Field>
+            <Field label="Follow-up after" unit="days"><NumField min={0} value={form.followUpAfterDays} onChange={(v) => handleInput('followUpAfterDays', v)} /></Field>
+          </div>
+        </Section>
       </div>
 
-      <form onSubmit={(e) => { e.preventDefault(); save(); }} className="space-y-3">
-        <Card className="shadow-sm">
-          <CardContent className="p-3.5">
-            <h2 className="mb-2.5 flex items-center gap-2 text-sm font-semibold">
-              <ShieldCheck className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-              Pacing caps
-            </h2>
-            <PacingBar rows={pacingNow.rows} />
-            <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-2">
-              <label className="flex flex-col gap-1 text-xs">
-                <span className="text-muted-foreground">Invites per day</span>
-                <NumField min={1} value={form.invitesPerDay} onChange={(v) => handleInput('invitesPerDay', v)} />
-              </label>
-              <label className="flex flex-col gap-1 text-xs">
-                <span className="text-muted-foreground">Invites per week</span>
-                <NumField min={1} value={form.invitesPerWeek} onChange={(v) => handleInput('invitesPerWeek', v)} />
-              </label>
-              <label className="flex flex-col gap-1 text-xs">
-                <span className="text-muted-foreground">Messages per day</span>
-                <NumField min={1} value={form.messagesPerDay} onChange={(v) => handleInput('messagesPerDay', v)} />
-              </label>
-              <label className="flex flex-col gap-1 text-xs">
-                <span className="text-muted-foreground">Max per-campaign per day (invites, 0 = no limit)</span>
-                <NumField min={0} value={form.maxInvitesPerCampaignPerDay} onChange={(v) => handleInput('maxInvitesPerCampaignPerDay', v)} />
-              </label>
-              <label className="flex flex-col gap-1 text-xs sm:col-span-2">
-                <span className="text-muted-foreground">Max per-campaign per day (messages, 0 = no limit)</span>
-                <NumField min={0} value={form.maxMessagesPerCampaignPerDay} onChange={(v) => handleInput('maxMessagesPerCampaignPerDay', v)} />
-              </label>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="shadow-sm">
-          <CardContent className="p-3.5">
-            <h2 className="mb-2.5 flex items-center gap-2 text-sm font-semibold">
-              <Target className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-              Daily goals
-            </h2>
-            <p className="mb-2 text-xs text-muted-foreground">Targets for the rings in the header. A goal of 0 hides the ring.</p>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-              {([['dailyGoalApplied', 'Applications per day'], ['dailyGoalInvites', 'Invites per day goal'], ['dailyGoalMessages', 'Messages per day goal']] as const).map(([key, label]) => (
-                <label key={key} className="flex flex-col gap-1 text-xs">
-                  <span className="text-muted-foreground">{label}</span>
-                  <NumField min={0} value={form[key]} onChange={(v) => handleInput(key, v)} />
-                </label>
-              ))}
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="shadow-sm">
-          <CardContent className="p-3.5">
-            <h2 className="mb-2.5 flex items-center gap-2 text-sm font-semibold">
-              <Timer className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-              Send delay & limits
-            </h2>
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-              <label className="flex flex-col gap-1 text-xs">
-                <span className="text-muted-foreground">Shortest pause between actions (seconds)</span>
-                <NumField min={0} scale={1000} value={form.minDelayMs} onChange={(v) => handleInput('minDelayMs', v)} />
-              </label>
-              <label className="flex flex-col gap-1 text-xs">
-                <span className="text-muted-foreground">Longest pause between actions (seconds)</span>
-                <NumField min={0} scale={1000} value={form.maxDelayMs} onChange={(v) => handleInput('maxDelayMs', v)} />
-              </label>
-              <label className="flex flex-col gap-1 text-xs">
-                <span className="text-muted-foreground">Note limit (characters)</span>
-                <NumField min={1} value={form.noteMaxChars} onChange={(v) => handleInput('noteMaxChars', v)} />
-              </label>
-              <label className="flex flex-col gap-1 text-xs">
-                <span className="text-muted-foreground">Message limit (characters)</span>
-                <NumField min={1} value={form.messageMaxChars} onChange={(v) => handleInput('messageMaxChars', v)} />
-              </label>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="shadow-sm">
-          <CardContent className="p-3.5">
-            <h2 className="mb-2.5 flex items-center gap-2 text-sm font-semibold">
-              <Moon className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-              Quiet hours & follow-up
-            </h2>
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-              <label className="flex items-center gap-2 text-xs">
-                <input type="checkbox" className="h-4 w-4" checked={form.quietHoursEnabled} onChange={(e) => handleInput('quietHoursEnabled', e.target.checked)} />
-                <span>Enable quiet hours</span>
-              </label>
-              <label className="flex flex-col gap-1 text-xs">
-                <span className="text-muted-foreground">Start hour</span>
-                <NumField min={0} max={23} value={form.quietHoursStartHour} onChange={(v) => handleInput('quietHoursStartHour', v)} />
-              </label>
-              <label className="flex flex-col gap-1 text-xs">
-                <span className="text-muted-foreground">End hour</span>
-                <NumField min={0} max={23} value={form.quietHoursEndHour} onChange={(v) => handleInput('quietHoursEndHour', v)} />
-              </label>
-              <label className="flex flex-col gap-1 text-xs">
-                <span className="text-muted-foreground">Timezone</span>
-                <input type="text" className="rounded border px-2 py-1 text-sm" value={form.timezone || ''} onChange={(e) => handleInput('timezone', e.target.value)} placeholder="host zone" />
-              </label>
-              <label className="flex flex-col gap-1 text-xs sm:col-span-4">
-                <span className="text-muted-foreground">Follow-up after (days)</span>
-                <NumField min={0} value={form.followUpAfterDays} onChange={(v) => handleInput('followUpAfterDays', v)} />
-              </label>
-            </div>
-          </CardContent>
-        </Card>
-
-        <div className="flex items-center justify-between gap-3">
-          <div>
-            {message === null ? null : message.kind === 'ok'
-              ? <p role="status" className="text-xs text-mint-ink">{message.text}</p>
-              : <p role="alert" className="rounded-lg bg-coral-soft px-3 py-2 text-xs font-semibold text-coral-ink">{message.text}</p>}
-          </div>
-          <button
-            type="submit"
-            disabled={saving}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-violet px-3.5 py-2 text-sm font-bold text-on-violet hover:opacity-90 disabled:opacity-40"
-          >
-            {saving ? 'Saving…' : 'Save settings'}
-          </button>
+      {/* Stays at the bottom of the viewport while you scroll the form. It is always there; what changes is how loud it is. */}
+      <div
+        data-dirty={dirty ? 'true' : 'false'}
+        className="settings-bar sticky bottom-3 z-10 mt-6 flex items-center justify-between gap-3 rounded-xl border border-line bg-surface-2 px-4 py-2.5"
+      >
+        <div className="min-w-0 text-[13px]">
+          {message === null
+            ? <p key={dirty ? 'dirty' : 'clean'} className="swap-in text-ink-muted">{dirty ? 'You have unsaved changes.' : 'No unsaved changes.'}</p>
+            : message.kind === 'ok'
+              ? <p key="ok" role="status" className="swap-in inline-flex items-center gap-1.5 font-semibold text-mint-ink"><Check className="h-3.5 w-3.5" aria-hidden="true" />{message.text}</p>
+              : <p key="err" role="alert" className="swap-in rounded-lg bg-coral-soft px-3 py-1.5 font-semibold text-coral-ink">{message.text}</p>}
         </div>
-      </form>
-    </div>
+        <button
+          type="submit"
+          disabled={saving}
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-violet px-4 py-2 text-sm font-bold text-on-violet hover:bg-violet-ink disabled:opacity-40"
+        >
+          {saving ? 'Saving…' : 'Save settings'}
+        </button>
+      </div>
+    </form>
   );
 }

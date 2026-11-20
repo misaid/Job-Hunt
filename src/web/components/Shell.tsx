@@ -61,7 +61,7 @@ function Ring({ id, label, value, goal }: { id: string; label: string; value: nu
         <circle cx="22" cy="22" r="17" fill="none" stroke="var(--jh-line)" strokeWidth="6" />
         <motion.circle
           cx="22" cy="22" r="17" fill="none" stroke="var(--jh-violet)" strokeWidth="6" strokeLinecap="round" transform="rotate(-90 22 22)"
-          initial={{ pathLength: 0 }} animate={{ pathLength: fraction }} transition={{ duration: 1, ease: 'easeOut' }}
+          initial={{ pathLength: 0 }} animate={{ pathLength: fraction }} transition={{ duration: 0.7, ease: [0.23, 1, 0.32, 1] }}
         />
       </svg>
       <div className="leading-tight"><small className="block text-[11px] font-bold text-ink-muted">{label}</small><b className="text-sm tabular-nums text-ink">{value} / {goal}</b></div>
@@ -84,12 +84,12 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, t
     <div className="mx-auto max-w-6xl px-4 py-5 sm:px-6">
       <a href="#main" onClick={(event) => { event.preventDefault(); document.getElementById('main')?.focus(); }} className="sr-only rounded-xl bg-violet px-3 py-2 text-sm font-bold text-on-violet focus:not-sr-only focus:absolute focus:left-4 focus:top-2 focus:z-50">Skip to content</a>
       {disconnected ? <DisconnectedBanner /> : null}
-      <header className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5">
+      <header className="mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+        <div className="order-1 flex items-center gap-2.5">
           <img src={brandMark} alt="" width={36} height={36} className="h-9 w-9 shrink-0" />
           <h1 className="text-[28px] font-extrabold leading-8 tracking-tight text-ink">J*b Hunt</h1>
         </div>
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+        <div className="order-3 flex w-full flex-wrap items-center gap-x-5 gap-y-2 md:order-2 md:w-auto">
           {goals === null ? null : RING_LABELS.map(([id, label]) => (goals[id].goal > 0 ? <Ring key={id} id={id} label={label} value={goals[id].value} goal={goals[id].goal} /> : null))}
           {browserQueue === undefined || browserQueue.holding === null ? null : (
             <div
@@ -111,11 +111,11 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, t
             </div>
           )}
         </div>
-        <div className="flex items-center gap-3 text-xs text-ink-muted">
-          {generatedAt === null ? null : <span>as of {formatAge(generatedAt, new Date())}</span>}
+        <div className="order-2 flex items-center gap-2 text-xs text-ink-muted sm:gap-3 md:order-3">
+          {generatedAt === null ? null : <span className="hidden sm:inline">as of {formatAge(generatedAt, new Date())}</span>}
           <button type="button" className="inline-flex min-h-6 items-center gap-1 px-1 font-medium text-violet-ink hover:underline" onClick={onRefresh}>
-            <RefreshCw className="h-3 w-3" aria-hidden="true" />
-            Refresh
+            <RefreshCw className="h-3.5 w-3.5 sm:h-3 sm:w-3" aria-hidden="true" />
+            <span className="sr-only sm:not-sr-only">Refresh</span>
           </button>
           {onPalette === undefined ? null : (
             <Tip label="Search and jump (Ctrl/Cmd+K)">

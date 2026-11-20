@@ -38,7 +38,7 @@ export function PacingChart({ rows }: PacingChartProps) {
                 <XAxis type="number" domain={[0, Math.max(row.dailyCap, row.today, 1)]} hide />
                 <YAxis type="category" dataKey="label" hide />
                 <Tooltip />
-                <Bar dataKey="value" stackId="p" fill={SERIES_COLOR} radius={[4, 0, 0, 4]} maxBarSize={18} />
+                <Bar dataKey="value" stackId="p" fill={SERIES_COLOR} radius={[4, 0, 0, 4]} maxBarSize={18} isAnimationActive={false} />
                 <Bar dataKey="rest" stackId="p" fill={TRACK_FILL} radius={[0, 4, 4, 0]} maxBarSize={18} tooltipType="none" isAnimationActive={false} />
                 {row.dailyCap > 0 ? (
                   <ReferenceLine
@@ -69,7 +69,7 @@ export function PacingChart({ rows }: PacingChartProps) {
                     <XAxis type="number" domain={[0, Math.max(row.weeklyCap, row.week, 1)]} hide />
                     <YAxis type="category" dataKey="label" hide />
                     <Tooltip />
-                    <Bar dataKey="value" stackId="p" fill={SERIES_COLOR} radius={[4, 0, 0, 4]} maxBarSize={18} />
+                    <Bar dataKey="value" stackId="p" fill={SERIES_COLOR} radius={[4, 0, 0, 4]} maxBarSize={18} isAnimationActive={false} />
                 <Bar dataKey="rest" stackId="p" fill={TRACK_FILL} radius={[0, 4, 4, 0]} maxBarSize={18} tooltipType="none" isAnimationActive={false} />
                     <ReferenceLine
                       x={row.weeklyCap}

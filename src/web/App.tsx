@@ -1,9 +1,12 @@
-import { Suspense, useCallback, useEffect, useRef, useState, type ComponentProps } from 'react';
+import { Suspense, useCallback, useDeferredValue, useEffect, useRef, useState, type ComponentProps } from 'react';
 import { AnimatePresence, MotionConfig } from 'motion/react';
 import { AsyncPanel, ResolvedPanel } from '@/components/AsyncPanel';
 import JobPanel from '@/components/JobPanel';
 import Shell from '@/components/Shell';
+import { Toast, type ToastMessage } from '@/components/Toast';
 import { useEndpoint, postJson, useServerLiveness } from '@/lib/api';
+import { usePersonActions } from '@/lib/person-actions';
+import { ActionsAvailableContext } from '@/lib/actions-available';
 import { afterLoad, lazyView } from '@/lib/lazy-views';
 import { isTypingTarget, queueFromRungs, waitingReplyCount } from '@/lib/outreach';
 import { globalShortcut, type PaletteTarget } from '@/lib/palette';
@@ -15,8 +18,7 @@ import Board from '@/views/Board';
 import Campaigns from '@/views/Campaigns';
 import Outreach, { type DraftMemory } from '@/views/Outreach';
 import People from '@/views/People';
-import Settings from '@/views/Settings';
-import Variants from '@/views/Variants';
+import SettingsHub from '@/views/SettingsHub';
 
 // Charts live only on these two views, so the charting library stays out of the first load.
 // They download when the browser is idle and then render directly (see lazy-views), so the first visit has no Suspense wait.
@@ -58,10 +60,30 @@ function PersonDetailHost(props: ComponentProps<typeof PersonDetailType>) {
   return <Suspense fallback={null}><View {...props} /></Suspense>;
 }
 
+/** The person page with its check, snooze and note actions, and the toast they speak through. */
+function PersonPageHost({ personId, onReload, onChanged, ...detail }: Omit<ComponentProps<typeof PersonDetailType>, 'actions'> & { personId: string; onReload: () => void; onChanged: () => void }) {
+  const [toast, setToast] = useState<ToastMessage | null>(null);
+  const dismiss = useCallback(() => setToast(null), []);
+  const actions = usePersonActions(personId, {
+    reload: onReload,
+    changed: onChanged,
+    toast: (text, kind) => setToast({ id: Date.now(), text, ...(kind === undefined ? {} : { kind }) }),
+  });
+  return (
+    <>
+      <PersonDetailHost {...detail} actions={actions} />
+      <Toast toast={toast} onDone={dismiss} />
+    </>
+  );
+}
+
 export default function App() {
   // The URL hash carries the tab and the open campaign or person, so a reload, a bookmark and Back all work.
   const [initial] = useState(() => parseHash(window.location.hash));
   const [tab, setTab] = useState<Tab>(initial.tab);
+  // The tab pill moves on `tab` at once; the view under it follows on `shownTab`, rendered in the background. A heavy view
+  // (Insights draws about eight charts) then cannot stall the pill's animation or the click that started it.
+  const shownTab = useDeferredValue(tab);
   // Company grouping is the useful default: variant attribution only exists
   // for sends that recorded a variantId, which older rows never did.
   const [groupBy, setGroupBy] = useState<GroupBy>('company');
@@ -71,6 +93,8 @@ export default function App() {
   const [peopleFocus, setPeopleFocus] = useState<readonly string[] | null>(null);
   const [generated, setGenerated] = useState<string | null>(null);
   const [refresh, setRefresh] = useState(0);
+  // A check or a note changed the open person: refetch just that page, not every view.
+  const [personTick, setPersonTick] = useState(0);
   // Archiving changes Today's counts but must not remount the view the reader is working in.
   const [summaryTick, setSummaryTick] = useState(0);
   const [theme, setTheme] = useState<ThemePref>(() => readTheme());
@@ -133,11 +157,13 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  const { disconnected } = useServerLiveness();
+  const { disconnected, actionsAvailable } = useServerLiveness();
   // The browser queue in the status strip lasts seconds, so the summary is re-read in the background while the tab is visible.
   const pollTick = useVisiblePollTick(SUMMARY_POLL_MS);
   const summary = useEndpoint<SummaryPayload>('/api/summary', `${refresh}.${summaryTick}.${pollTick}`);
   const needCount = summary.data === null ? 0 : waitingReplyCount(summary.data.rungs);
+  // What holds the browser now, from the summary already polled: the checks wait for it, sends do not.
+  const browserBusy = summary.data?.browserQueue?.holding ?? null;
 
   const onSummaryLoaded = useCallback((payload: SummaryPayload): void => setGenerated(payload.generatedAt), []);
   const wake = async (id: string): Promise<void> => {
@@ -202,6 +228,7 @@ export default function App() {
 
   return (
     <MotionConfig reducedMotion="user">
+      <ActionsAvailableContext.Provider value={actionsAvailable}>
       <Shell
         tab={tab}
         onTab={changeTab}
@@ -216,18 +243,18 @@ export default function App() {
         disconnected={disconnected}
         onPalette={() => setPalette('search')}
       >
-        {tab === 'board' ? (
+        {shownTab === 'board' ? (
           <AsyncPanel<JobsPayload> path="/api/jobs" reloadKey={refresh} label="The board">
             {(payload) => <Board payload={payload} onOpenJob={setJobId} onNudge={nudgeCompany} />}
           </AsyncPanel>
         ) : null}
-        {tab === 'outreach' ? (
+        {shownTab === 'outreach' ? (
           // The summary App already polls: one request, not a second one for this view.
           <ResolvedPanel<SummaryPayload> result={summary} label="Outreach" onLoaded={onSummaryLoaded}>
-            {(payload) => <Outreach payload={payload} initialPersonId={outreachPerson} onOpenPerson={openPerson} onSent={() => setSummaryTick((value) => value + 1)} memory={draftMemory.current} triage={triage} onTriageChange={setTriage} />}
+            {(payload) => <Outreach payload={payload} initialPersonId={outreachPerson} onOpenPerson={openPerson} onSent={() => setSummaryTick((value) => value + 1)} memory={draftMemory.current} triage={triage} onTriageChange={setTriage} browserBusy={browserBusy} />}
           </ResolvedPanel>
         ) : null}
-        {tab === 'campaigns' ? (
+        {shownTab === 'campaigns' ? (
           campaignId === null ? (
             <AsyncPanel<CampaignsPayload> path="/api/campaigns" reloadKey={refresh} label="Campaigns">
               {(payload) => <Campaigns payload={payload} onOpen={openCampaign} onChanged={() => setSummaryTick((value) => value + 1)} />}
@@ -238,7 +265,7 @@ export default function App() {
             </AsyncPanel>
           )
         ) : null}
-        {tab === 'people' ? (
+        {shownTab === 'people' ? (
           personId === null ? (
             <AsyncPanel<PeoplePayload> path="/api/people" reloadKey={refresh} label="People">
               {(payload) => (
@@ -252,30 +279,21 @@ export default function App() {
               )}
             </AsyncPanel>
           ) : (
-            <AsyncPanel<PersonDetailPayload> path={`/api/person/${encodeURIComponent(personId)}`} reloadKey={refresh} label="This person">
+            <AsyncPanel<PersonDetailPayload> path={`/api/person/${encodeURIComponent(personId)}`} reloadKey={`${refresh}.${personTick}`} label="This person">
               {(payload) => (
                 <Suspense fallback={null}>
-                  <PersonDetailHost payload={payload} onBack={() => setPersonId(null)} {...(snoozedPerson === undefined ? {} : { snoozedUntil: snoozedPerson.until, onWake: () => { void wake(personId); } })} {...(queuedIds.has(personId) ? { onReply: () => { changeTab('outreach'); setOutreachPerson(personId); } } : {})} onOpenCampaign={(id) => openCampaign(id, 'person')} />
+                  <PersonPageHost key={personId} personId={personId} browserBusy={browserBusy} onReload={() => setPersonTick((value) => value + 1)} onChanged={() => setSummaryTick((value) => value + 1)} payload={payload} onBack={() => setPersonId(null)} {...(snoozedPerson === undefined ? {} : { snoozedUntil: snoozedPerson.until, onWake: () => { void wake(personId); } })} {...(queuedIds.has(personId) ? { onReply: () => { changeTab('outreach'); setOutreachPerson(personId); } } : {})} onOpenCampaign={(id) => openCampaign(id, 'person')} />
                 </Suspense>
               )}
             </AsyncPanel>
           )
         ) : null}
-        {tab === 'insights' ? (
+        {shownTab === 'insights' ? (
           <AsyncPanel<PerfPayload> path={`/api/perf?groupBy=${groupBy}`} reloadKey={refresh} label="Insights" keepPrevious="perf">
             {(payload) => <InsightsHost payload={payload} groupBy={groupBy} onGroupBy={setGroupBy} />}
           </AsyncPanel>
         ) : null}
-        {tab === 'settings' ? (
-          <div className="space-y-8">
-            <AsyncPanel<SettingsPayload> path="/api/settings" reloadKey={refresh} label="Settings">
-              {(payload) => <Settings payload={payload} />}
-            </AsyncPanel>
-            <AsyncPanel<VariantsPayload> path="/api/variants" reloadKey={refresh} label="Variants">
-              {(payload) => <Variants payload={payload} />}
-            </AsyncPanel>
-          </div>
-        ) : null}
+        {shownTab === 'settings' ? <SettingsHub reloadKey={refresh} /> : null}
         {palette === null ? null : <PaletteHost initial={palette} onClose={() => setPalette(null)} onPick={goTo} />}
         <AnimatePresence>
           {jobId === null ? null : (
@@ -291,6 +309,7 @@ export default function App() {
           )}
         </AnimatePresence>
       </Shell>
+      </ActionsAvailableContext.Provider>
     </MotionConfig>
   );
 }

@@ -5,6 +5,7 @@ import { launchSession, type SessionHandle } from '../browser/session.js';
 import type { MutableDeps } from '../deps.js';
 import { acquireInstanceLock, type InstanceLock } from './instance-lock.js';
 import { BrowserMutex } from './browser-mutex.js';
+import { recordUsage } from '../usage/log.js';
 import { reconcileInterruptedSends } from './reconcile.js';
 import { runtime, shuttingDownError, STANDBY_REMEDY } from './runtime.js';
 import { drainBrowserWork, type DrainTarget } from './shutdown.js';
@@ -103,7 +104,11 @@ export async function activate(deps: MutableDeps, opts: ActivateOptions = {}): P
   let mutexBusy = false;
   let sends = 0;
   const syncBusy = (): void => runtime.setBusy(mutexBusy || sends > 0);
-  const mutex = new BrowserMutex({ waitMs: deps.config.browserWaitMs, onBusyChange: (busy) => { mutexBusy = busy; syncBusy(); } });
+  const mutex = new BrowserMutex({
+    waitMs: deps.config.browserWaitMs,
+    onBusyChange: (busy) => { mutexBusy = busy; syncBusy(); },
+    onRun: (e) => recordUsage(deps.config.dataDir, { kind: 'browser_action', ...e }),
+  });
   runtime.setBrowserQueue(() => mutex.snapshot());
   const setBusy = (busy: boolean): void => { sends = Math.max(0, sends + (busy ? 1 : -1)); syncBusy(); };
   const raw = new PlaywrightBrowser(session, deps.config.artifactsDir, deps.now, deps.media);

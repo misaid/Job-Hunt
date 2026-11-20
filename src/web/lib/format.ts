@@ -56,3 +56,32 @@ export function formatAge(at: string, now: Date): string {
   if (phrase === 'just now') return phrase;
   return future ? `in ${phrase}` : `${phrase} ago`;
 }
+
+/** A token count in short form: 850, 1.2k, 12k. Below 1000 the plain integer; 1000 to 9999 one decimal; from 10000 whole k. */
+export function formatTokens(value: number): string {
+  if (!Number.isFinite(value) || value <= 0) return '0';
+  const n = Math.round(value);
+  if (n < 1000) return String(n);
+  if (n < 10_000) {
+    const tenths = Math.round(n / 100) / 10;
+    return tenths >= 10 ? '10k' : `${tenths.toFixed(1)}k`;
+  }
+  if (n < 1_000_000) return `${Math.round(n / 1000)}k`;
+  return `${(Math.round(n / 100_000) / 10).toFixed(1)}M`;
+}
+
+/** Money with two decimals, always: "$0.31". */
+export function formatUsd(value: number): string {
+  const safe = Number.isFinite(value) ? value : 0;
+  return `$${safe.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+/** A span of time held or waited: "420 ms", "4.2 s", "1 min 15 s", "1 h 31 min". */
+export function formatDuration(ms: number): string {
+  const safe = Number.isFinite(ms) && ms > 0 ? ms : 0;
+  if (safe < 1000) return `${Math.round(safe)} ms`;
+  if (safe < 60_000) return `${(safe / 1000).toFixed(1)} s`;
+  const seconds = Math.round(safe / 1000);
+  if (seconds < 3600) return `${Math.floor(seconds / 60)} min ${seconds % 60} s`;
+  return `${Math.floor(seconds / 3600)} h ${Math.floor((seconds % 3600) / 60)} min`;
+}

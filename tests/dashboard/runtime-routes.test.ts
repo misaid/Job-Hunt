@@ -29,11 +29,16 @@ describe('GET /api/runtime', () => {
     expect((await get(s, null)).status).toBe(401);
   });
 
-  it('answers a bare liveness body, also on a standalone dashboard', async () => {
+  it('answers liveness and says the actions are off on a standalone dashboard', async () => {
     const s = await start({ isShuttingDown: () => false });
-    expect(await (await get(s)).json()).toEqual({ ok: true });
+    expect(await (await get(s)).json()).toEqual({ ok: true, actions: false });
     const bare = await start();
-    expect(await (await get(bare)).json()).toEqual({ ok: true });
+    expect(await (await get(bare)).json()).toEqual({ ok: true, actions: false });
+  });
+
+  it('says the actions are on when the server was started with them', async () => {
+    const s = await start({ isShuttingDown: () => false }, {} as DashboardActions);
+    expect(await (await get(s)).json()).toEqual({ ok: true, actions: true });
   });
 
   it('only answers GET, and the old hand-over routes are gone', async () => {

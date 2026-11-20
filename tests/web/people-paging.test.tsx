@@ -1,0 +1,94 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it } from 'vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import People, { pageItems } from '@/views/People';
+import type { PeoplePayload, PersonPayload } from '../../src/shared/api-contract';
+
+afterEach(cleanup);
+
+/** 130 people: names Person 000 to Person 129, scores falling as the number rises, so the default order is by number. */
+const person = (i: number): PersonPayload => ({
+  id: `p${i}`, name: `Person ${String(i).padStart(3, '0')}`, headline: i === 100 ? 'Rare Wizard' : 'Engineer', company: `Co ${i % 7}`,
+  profileUrl: `https://example.test/${i}`, degree: 2, relationship: 'none', discoveredAt: `2026-01-${String(1 + (i % 28)).padStart(2, '0')}T00:00:00.000Z`,
+  status: i % 2 ? 'new' : 'messaged', score: 200 - i, mediaKey: null, campaignId: null, campaignCompany: null, campaignRole: null,
+} as unknown as PersonPayload);
+const payload: PeoplePayload = { people: Array.from({ length: 130 }, (_, i) => person(i)) };
+
+const names = (): string[] => [...document.querySelectorAll('tr[data-person]')].map((row) => `Person ${(row.getAttribute('data-person') ?? '').slice(1).padStart(3, '0')}`);
+const status = (): string => screen.getByRole('status').textContent ?? '';
+
+describe('People paging', () => {
+  it('shows one page of 60 with a range, and Next and Previous move through it', () => {
+    render(<People payload={payload} onOpen={() => {}} />);
+    expect(document.querySelectorAll('tr[data-person]')).toHaveLength(60);
+    expect(status()).toBe('1–60 of 130');
+    expect((document.querySelector('[data-prev-page]') as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(document.querySelector('[data-next-page]') as HTMLElement);
+    expect(status()).toBe('61–120 of 130');
+    expect(names()[0]).toBe('Person 060');
+    fireEvent.click(document.querySelector('[data-next-page]') as HTMLElement);
+    expect(status()).toBe('121–130 of 130');
+    expect(document.querySelectorAll('tr[data-person]')).toHaveLength(10);
+    expect((document.querySelector('[data-next-page]') as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(document.querySelector('[data-prev-page]') as HTMLElement);
+    expect(names()[0]).toBe('Person 060');
+  });
+
+  it('numbered pages jump straight to a page and mark the current one', () => {
+    render(<People payload={payload} onOpen={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Page 3' }));
+    expect(status()).toBe('121–130 of 130');
+    expect(screen.getByRole('button', { name: 'Page 3' }).getAttribute('aria-current')).toBe('page');
+    expect(screen.getByRole('button', { name: 'Page 1' }).getAttribute('aria-current')).toBeNull();
+  });
+
+  it('a search is paged like everything else, and starts again at page 1', () => {
+    render(<People payload={payload} onOpen={() => {}} />);
+    fireEvent.click(document.querySelector('[data-next-page]') as HTMLElement);
+    fireEvent.change(screen.getByPlaceholderText(/Search name/), { target: { value: 'person' } });
+    expect(status()).toBe('1–60 of 130');
+    fireEvent.change(screen.getByPlaceholderText(/Search name/), { target: { value: 'wizard' } });
+    expect(names()).toEqual(['Person 100']);
+    expect(screen.queryByRole('navigation', { name: 'People pages' })).toBeNull();
+  });
+
+  it('sorts everyone, not just the page on screen, and goes back to page 1', () => {
+    render(<People payload={payload} onOpen={() => {}} />);
+    fireEvent.click(document.querySelector('[data-next-page]') as HTMLElement);
+    // Name, ascending then descending: the last name overall leads the first page.
+    fireEvent.click(screen.getByRole('button', { name: 'Name' }));
+    expect(status()).toBe('1–60 of 130');
+    expect(names()[0]).toBe('Person 000');
+    fireEvent.click(screen.getByRole('button', { name: 'Name' }));
+    expect(names()[0]).toBe('Person 129');
+    expect(names()[59]).toBe('Person 070');
+    fireEvent.click(document.querySelector('[data-next-page]') as HTMLElement);
+    expect(names()[0]).toBe('Person 069');
+  });
+
+  it('a filter chip narrows the whole roster first, then pages the result', () => {
+    render(<People payload={payload} onOpen={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: /^new/ }));
+    // 65 people are "new": one full page and a second page of 5.
+    expect(status()).toBe('1–60 of 65');
+    fireEvent.click(document.querySelector('[data-next-page]') as HTMLElement);
+    expect(status()).toBe('61–65 of 65');
+  });
+
+  it('does not page a roster that fits on one page', () => {
+    render(<People payload={{ people: payload.people.slice(0, 20) }} onOpen={() => {}} />);
+    expect(screen.queryByRole('navigation', { name: 'People pages' })).toBeNull();
+    expect(document.querySelectorAll('tr[data-person]')).toHaveLength(20);
+  });
+});
+
+describe('pageItems', () => {
+  it('keeps the ends and the neighbours, with a gap marker only where pages are skipped', () => {
+    expect(pageItems(0, 3)).toEqual([0, 1, 2]);
+    expect(pageItems(0, 20)).toEqual([0, 1, 'gap', 19]);
+    expect(pageItems(10, 20)).toEqual([0, 'gap', 9, 10, 11, 'gap', 19]);
+    expect(pageItems(19, 20)).toEqual([0, 'gap', 18, 19]);
+    // A single skipped page is shown, not hidden behind a marker.
+    expect(pageItems(3, 7)).toEqual([0, 1, 2, 3, 4, 5, 6]);
+  });
+});

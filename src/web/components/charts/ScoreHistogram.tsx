@@ -37,6 +37,7 @@ export function ScoreHistogram({ buckets }: ScoreHistogramProps) {
   });
   return (
     <ChartFrame
+      reveal="up"
       id="scores"
       caption="Target score composition"
       summary={buckets.map((bucket) => `${bucket.min}-${bucket.max} (${bucket.count})`).join(' · ')}
@@ -54,6 +55,7 @@ export function ScoreHistogram({ buckets }: ScoreHistogramProps) {
               dataKey={part.key}
               name={part.name}
               stackId="score"
+              isAnimationActive={false}
               fill={part.color}
               stroke={SURFACE_COLOR}
               strokeWidth={2}
