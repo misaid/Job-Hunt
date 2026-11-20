@@ -149,6 +149,7 @@ export async function prepareConnectionRequest(deps: Deps, input: { personId: st
   }
   const settings = deps.store.getSettings();
   assertNoteValid(input.note, settings);
+  if (input.note) assertHumanized(deps, input.note);
   assertQuietHours(settings, deps.now());
   assertPacing('invite', deps.store, settings, deps.now(), pacingOpts(input.campaignId));
   const preview = `Connect with ${person.name}${input.note ? `\n\nNote: ${input.note}` : ''}`;
