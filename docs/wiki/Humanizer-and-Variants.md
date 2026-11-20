@@ -10,6 +10,8 @@ Message templates (variants) are used by short codes, assigned automatically whe
 
 A code is never changed or reused, so old stats stay attached to the right variant. The long name stays as an optional label. Say "use M2" in chat; tools that take a variant (`prepare_message`, `prepare_follow_up`) accept a code as `variantId`, and the dashboard's variants list and Insights show the codes. `save_variant` and `list_variants` show them too. Existing variants got codes in creation order when the data was upgraded.
 
+**From the dashboard.** An accepted person with no draft gets a picker of first-message variants in Outreach. Picking one fills its template from the person and campaign, and the review and send that follow carry that variant, so a dashboard send counts toward the variant's stats just like a send from `prepare_message`. A message you write yourself carries none. **Personalize with Claude** rewrites the filled template for the person.
+
 ## Humanizer
 
 Prose written for you must go through the full humanizer skill (all 25 patterns, no light mode) before it is used. The rule is checked in code, so the agent cannot quietly skip it.
@@ -30,6 +32,6 @@ Prose written for you must go through the full humanizer skill (all 25 patterns,
 - Text typed through `javascript_tool` (and any browser route other than form_input and computer typing) is not inspected.
 - The form hook looks at values of 20 or more words; shorter free text passes.
 - Drafts made by scheduled routines bypass the gate. The scheduler is off by default and no routine is turned on for you.
-- The dashboard's "Read thread and draft" button calls prepareMessage with the humanizer gate skipped (you review the draft in the dashboard before anything is sent).
+- The dashboard's "Read thread and draft" button calls prepareMessage with the humanizer gate skipped (you review the draft in the dashboard before anything is sent). The say-hi picker's **Personalize with Claude** does the same: its text never passes the humanizer gate, and you review it before anything is sent.
 - In the cover letter flow, the `fills.tex` file of filled-in lines is honor-system: nothing verifies that it holds only your values and no body prose.
 - `record_humanized` is open to any connected client, so a client can record text it did not humanize. Skips by the user are recorded but not surfaced anywhere.

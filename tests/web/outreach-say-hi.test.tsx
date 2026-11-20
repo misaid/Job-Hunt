@@ -1,0 +1,186 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import Outreach from '@/views/Outreach';
+import type { SummaryPayload, VariantDraftResult, VariantPayload } from '../../src/shared/api-contract';
+
+const entry = (rung: string, personId: string, title: string) => ({ rung, personId, campaignId: 'c1', title, subtitle: 'Acme · Engineer', at: '2026-10-20T00:00:00.000Z', mediaKey: null, score: 61 });
+const payload = {
+  generatedAt: '2026-10-20T12:00:00.000Z',
+  counts: { sent: 3, accepted: 2, pendingApprovals: 0 },
+  rungs: { pendingApprovals: 0, groups: [
+    { rung: 'replied_awaiting', label: 'Replied', entries: [entry('replied_awaiting', 'r1', 'Rae Fox')] },
+    { rung: 'accepted_not_messaged', label: 'Accepted', entries: [entry('accepted_not_messaged', 'a1', 'Dana Reed'), entry('accepted_not_messaged', 'a2', 'Bo Low')] },
+  ] },
+} as unknown as SummaryPayload;
+
+const variants: VariantPayload[] = [
+  { id: 'var_m1', code: 'M1', name: 'Direct ask', stage: 'first_message', template: 'Hi [Name], I saw the role at [Company].', stats: null },
+  { id: 'var_m2', code: 'M2', name: 'Mutual friend', stage: 'first_message', template: 'Hi [Name], [Mutual Friend] suggested I write.', stats: null },
+];
+const result = (variantId: string, text: string, unfilled: string[] = []): VariantDraftResult => ({
+  text, variantId, code: variantId === 'var_m1' ? 'M1' : 'M2', unfilled,
+  check: { ok: unfilled.length === 0, problems: unfilled.length === 0 ? [] : [{ code: 'FORBIDDEN_CHARACTERS', message: 'The message contains [ or ]' }], charCount: text.length, limit: 1900 },
+});
+
+let calls: string[];
+let posts: { url: string; body: unknown }[];
+let variantAnswers: Record<string, () => Promise<VariantDraftResult>>;
+let readOnly: boolean;
+
+beforeEach(() => {
+  calls = [];
+  posts = [];
+  readOnly = false;
+  variantAnswers = {
+    var_m1: async () => result('var_m1', 'Hi Dana, I saw the role at Acme.'),
+    var_m2: async () => result('var_m2', 'Hi Dana, [Mutual Friend] suggested I write.', ['[Mutual Friend]']),
+  };
+  vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
+    const url = String(input);
+    const method = init?.method ?? 'GET';
+    calls.push(`${method} ${url}`);
+    const ok = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
+    if (method === 'POST') posts.push({ url, body: JSON.parse(String(init?.body)) });
+    if (method === 'GET' && url === '/api/variants') return ok({ variants });
+    if (method === 'GET' && url.startsWith('/api/person/')) return ok({ person: { id: 'x', name: 'x' }, scoreBreakdown: null, notes: null, campaigns: [], thread: null, interactions: [] });
+    if (url.endsWith('/personalize')) return ok(result('var_m1', 'Hi Dana, Claude wrote this for you.'));
+    if (url.endsWith('/variant-draft') && readOnly) return new Response(JSON.stringify({ error: 'start the MCP to use this', code: 'DASHBOARD_READONLY' }), { status: 503 });
+    if (url.endsWith('/variant-draft')) return ok(await variantAnswers[(JSON.parse(String(init?.body)) as { variantId: string }).variantId]!());
+    if (url.endsWith('/draft-check')) {
+      const text = (JSON.parse(String(init?.body)) as { text: string }).text;
+      const bad = /[[\]]/.test(text);
+      return ok({ ok: !bad && text !== '', problems: bad ? [{ code: 'FORBIDDEN_CHARACTERS', message: 'The message contains [ or ]' }] : [], charCount: text.length, limit: 1900 });
+    }
+    if (url.endsWith('/review')) {
+      const body = JSON.parse(String(init?.body)) as { text: string };
+      return ok({ approvalId: 'apr_1', text: body.text, textHash: 'h', recipient: { personId: 'a1', name: 'Dana Reed', profileUrl: 'https://www.linkedin.com/in/dana', mediaKey: null }, checks: [], expiresAt: '2026-10-20T13:00:00.000Z' });
+    }
+    return new Response('{}', { status: 404 });
+  }));
+});
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+const reviewBody = () => posts.find((post) => post.url.endsWith('/review'))?.body;
+const reviewButton = () => screen.findByRole('button', { name: 'Review and send' }) as Promise<HTMLButtonElement>;
+
+describe('Outreach say-hi picker', () => {
+  it('shows the picker for an accepted_not_messaged person with no draft', async () => {
+    render(<Outreach payload={payload} initialPersonId="a1" />);
+    expect(await screen.findByRole('radiogroup')).toBeTruthy();
+    expect(screen.getAllByRole('radio').length).toBe(2);
+  });
+
+  it('does not show it for a replied person', async () => {
+    render(<Outreach payload={payload} initialPersonId="r1" />);
+    await screen.findByRole('heading', { level: 2, name: 'Rae Fox' });
+    await screen.findByRole('button', { name: 'Read thread and draft' });
+    expect(screen.queryByRole('radiogroup')).toBeNull();
+    expect(calls).not.toContain('GET /api/variants');
+  });
+
+  it('picking M1 posts /variant-draft and fills the editor with the returned text', async () => {
+    const user = userEvent.setup();
+    render(<Outreach payload={payload} initialPersonId="a1" />);
+    await user.click(await screen.findByRole('radio', { name: /M1/ }));
+    const box = (await screen.findByRole('textbox')) as HTMLTextAreaElement;
+    expect(box.value).toBe('Hi Dana, I saw the role at Acme.');
+    expect(posts.find((post) => post.url.endsWith('/variant-draft'))).toEqual({ url: '/api/person/a1/variant-draft', body: { variantId: 'var_m1' } });
+    expect(screen.getByRole('radio', { name: /M1/ }).getAttribute('aria-checked')).toBe('true');
+    expect(await screen.findByRole('button', { name: /Personalize/ })).toBeTruthy();
+    await waitFor(() => expect(screen.getByText('Filled from M1.')).toBeTruthy());
+  });
+
+  it('a late answer does not overwrite text the owner typed meanwhile', async () => {
+    const user = userEvent.setup();
+    let release: (value: VariantDraftResult) => void = () => undefined;
+    render(<Outreach payload={payload} initialPersonId="a1" />);
+    await user.click(await screen.findByRole('radio', { name: /M1/ }));
+    const box = (await screen.findByRole('textbox')) as HTMLTextAreaElement;
+    variantAnswers.var_m2 = () => new Promise<VariantDraftResult>((resolve) => { release = resolve; });
+    await user.click(screen.getByRole('radio', { name: /M2/ }));
+    await waitFor(() => expect(posts.filter((post) => post.url.endsWith('/variant-draft')).length).toBe(2));
+    await user.type(box, ' Typed by me.');
+    release(result('var_m2', 'Hi Dana, [Mutual Friend] suggested I write.', ['[Mutual Friend]']));
+    expect(await screen.findByText('Your edits were kept.')).toBeTruthy();
+    expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('Hi Dana, I saw the role at Acme. Typed by me.');
+  });
+
+  it('an unfilled token keeps Review and send disabled and says which token', async () => {
+    const user = userEvent.setup();
+    render(<Outreach payload={payload} initialPersonId="a1" />);
+    await user.click(await screen.findByRole('radio', { name: /M2/ }));
+    expect(await screen.findByText('Fill in [Mutual Friend] before sending')).toBeTruthy();
+    expect((await reviewButton()).disabled).toBe(true);
+  });
+
+  it('Review posts { text, variantId }', async () => {
+    const user = userEvent.setup();
+    render(<Outreach payload={payload} initialPersonId="a1" />);
+    await user.click(await screen.findByRole('radio', { name: /M1/ }));
+    const button = await reviewButton();
+    await waitFor(() => expect(button.disabled).toBe(false));
+    await user.click(button);
+    await waitFor(() => expect(reviewBody()).toEqual({ text: 'Hi Dana, I saw the role at Acme.', variantId: 'var_m1' }));
+  });
+
+  it('Write my own clears the variant so Review posts only { text }', async () => {
+    const user = userEvent.setup();
+    render(<Outreach payload={payload} initialPersonId="a1" />);
+    await user.click(await screen.findByRole('radio', { name: /M1/ }));
+    await screen.findByRole('textbox');
+    await user.click(screen.getByRole('button', { name: 'Clear and start over' }));
+    await user.type(screen.getByRole('textbox'), 'Hello Dana, my own words.');
+    const button = await reviewButton();
+    await waitFor(() => expect(button.disabled).toBe(false));
+    await user.click(button);
+    await waitFor(() => expect(reviewBody()).toEqual({ text: 'Hello Dana, my own words.' }));
+  });
+
+  it('editing the text keeps the variantId', async () => {
+    const user = userEvent.setup();
+    render(<Outreach payload={payload} initialPersonId="a1" />);
+    await user.click(await screen.findByRole('radio', { name: /M1/ }));
+    const box = await screen.findByRole('textbox');
+    await user.type(box, ' Thanks!');
+    const button = await reviewButton();
+    await waitFor(() => expect(button.disabled).toBe(false));
+    await user.click(button);
+    await waitFor(() => expect(reviewBody()).toEqual({ text: 'Hi Dana, I saw the role at Acme. Thanks!', variantId: 'var_m1' }));
+  });
+
+  it('keeps the pick when you move to someone else and back', async () => {
+    const user = userEvent.setup();
+    render(<Outreach payload={payload} initialPersonId="a1" />);
+    await user.click(await screen.findByRole('radio', { name: /M1/ }));
+    await screen.findByRole('textbox');
+    await user.click(screen.getByRole('button', { name: /Bo Low/ }));
+    await screen.findByRole('heading', { level: 2, name: 'Bo Low' });
+    await user.click(screen.getByRole('button', { name: /Dana Reed/ }));
+    await screen.findByRole('heading', { level: 2, name: 'Dana Reed' });
+    expect((await screen.findByRole('radio', { name: /M1/ })).getAttribute('aria-checked')).toBe('true');
+    expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('Hi Dana, I saw the role at Acme.');
+  });
+
+  it('Personalize posts the picked variant and puts Claude\'s text in the editor', async () => {
+    const user = userEvent.setup();
+    render(<Outreach payload={payload} initialPersonId="a1" />);
+    await user.click(await screen.findByRole('radio', { name: /M1/ }));
+    await screen.findByRole('textbox');
+    await user.click(await screen.findByRole('button', { name: /Personalize/ }));
+    await waitFor(() => expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('Hi Dana, Claude wrote this for you.'));
+    expect(posts.find((post) => post.url.endsWith('/personalize'))?.body).toEqual({ variantId: 'var_m1' });
+  });
+
+  it('a view-only dashboard says so, turns the cards off and keeps no pick', async () => {
+    const user = userEvent.setup();
+    readOnly = true;
+    render(<Outreach payload={payload} initialPersonId="a1" />);
+    await user.click(await screen.findByRole('radio', { name: /M1/ }));
+    expect(await screen.findByText(/view-only/)).toBeTruthy();
+    expect(screen.getByRole('radio', { name: /M1/ }).getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByRole('radio', { name: /M1/ }).getAttribute('aria-checked')).toBe('false');
+    expect(screen.queryByRole('button', { name: /Personalize/ })).toBeNull();
+  });
+});

@@ -85,6 +85,34 @@ accepted people, not just show them. Everything goes through the same checks as 
 - The standalone `npm run dashboard` cannot do any of this (it has no browser): the
   buttons answer "start the MCP to use this".
 
+### Say hi to an accepted person
+
+An accepted person with no draft shows the first-message variants as a row of cards in
+the Outreach pane, above **Write my own**. Each card shows the variant's code, name, a
+preview of the template and its reply rate. A reply rate appears once the variant has
+5 sends; until then the card says "not enough sends yet". Variants with a rate are
+listed first, best reply rate on top, then the rest by code. More than six scroll
+inside the list. Only first messages are offered, and someone who has replied never sees
+the picker.
+
+- **Picking a card** fills the template from the person and their campaign and puts it
+  in the editor. The arrow keys move the choice, and a status line says what was filled.
+  Picking a card sends nothing and has no keyboard shortcut.
+- A token the data cannot fill (a `[Mutual Friend]` in the template, or a missing
+  company) stays in the text. The pane says which ("Fill in [Mutual Friend] before
+  sending"), and **Review and send** stays off until you have replaced it.
+- **Personalize with Claude** appears after a pick. It has Claude rewrite the filled
+  text for this person, using your profile and the campaign. It returns text only and
+  needs the running service. If Claude is unavailable, the pane says so and keeps what
+  was in the editor.
+- Your own edits win. An answer that arrives after you started typing does not replace
+  your text, and editing keeps the picked variant.
+- **Write my own** (or "Clear and start over") drops the variant. The pick is kept while
+  you move to other people and back.
+- The review and the send then carry the variant, so the send counts toward that
+  variant's stats in Insights. A message with no pick has no
+  variant, as before.
+
 ### Checks, snooze and notes
 
 - **Check inbox** and **Check accepted** sit in the Outreach header. Check inbox reads
@@ -104,3 +132,7 @@ accepted people, not just show them. Everything goes through the same checks as 
   answers "view-only" the first time you use a check. The check buttons then turn off,
   with a message saying why, until you reload. Snooze and notes only write local data, so
   they keep working.
+- The say-hi picker follows the same rule. Picking a card and **Personalize with Claude**
+  both go through the running service, so a view-only dashboard answers "view-only" the
+  first time you use either. The cards and Personalize then turn off, with a message
+  saying why, until you reload.

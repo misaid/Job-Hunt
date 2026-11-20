@@ -1,5 +1,5 @@
 import { ApiError } from './api.js';
-import type { DraftCheck, ReadAndDraftResult, ReviewResult, SendResult } from '../../shared/api-contract.js';
+import type { DraftCheck, ReadAndDraftResult, ReviewResult, SendResult, VariantDraftResult } from '../../shared/api-contract.js';
 
 /** The gate for "Review and send". The server stays the authority; this is a courtesy so the button says why it is off. */
 export function canReview(check: DraftCheck | null, busy: boolean): { enabled: boolean; reason: string | null } {
@@ -44,6 +44,15 @@ export function describeActionError(err: unknown): ActionError {
 export function draftSeed(result: ReadAndDraftResult, editsAtStart: number, editsNow: number, locked: boolean): { text: string; check: DraftCheck } | null {
   if (locked || editsAtStart !== editsNow) return null;
   return { text: result.draft, check: result.check };
+}
+
+/**
+ * What a variant fill or a Personalize answer may do to the editor. Same rule as `draftSeed`: it seeds the text and its
+ * check only when the owner has not edited since the request started and the text is not locked by a review in flight.
+ */
+export function variantSeed(result: VariantDraftResult, editsAtStart: number, editsNow: number, locked: boolean): { text: string; check: DraftCheck } | null {
+  if (locked || editsAtStart !== editsNow) return null;
+  return { text: result.text, check: result.check };
 }
 
 /** Wait this long after the last keystroke before asking the server to check the draft. */

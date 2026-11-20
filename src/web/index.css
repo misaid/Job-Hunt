@@ -225,3 +225,31 @@ h1, h2, h3, h4 { font-family: "Bricolage Grotesque Variable", "DM Sans Variable"
 @media (prefers-reduced-motion: reduce) {
   .jh-tooltip[data-state="delayed-open"] { animation-name: jh-fade; }
 }
+
+/*
+ * Say-hi picker cards. Selecting one changes colour, border and shadow over 150ms, nothing else:
+ * no `all`, so the global press squeeze on buttons keeps its own 160ms transform. Hover only where
+ * there is a real pointer. The selector is as specific as the global button transition so it wins.
+ */
+.say-hi-card {
+  background-color: var(--jh-surface);
+  border: 1px solid var(--jh-line);
+  box-shadow: 0 0 0 0 var(--jh-violet-ink);
+}
+.say-hi-card[aria-checked="true"] {
+  background-color: var(--jh-violet-soft);
+  border-color: var(--jh-violet-ink);
+  box-shadow: 0 0 0 1px var(--jh-violet-ink);
+}
+.say-hi-card[aria-disabled="true"] { opacity: 0.6; cursor: not-allowed; }
+button.say-hi-card:not(:disabled, .touch-none) {
+  transition-property: transform, background-color, border-color, box-shadow;
+  transition-duration: 160ms, 150ms, 150ms, 150ms;
+  transition-timing-function: var(--ease-out), ease, ease, ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  .say-hi-card[aria-checked="false"]:not([aria-disabled="true"]):hover { background-color: var(--jh-surface-2); }
+}
+@media (prefers-reduced-motion: reduce) {
+  button.say-hi-card:not(:disabled, .touch-none) { transition-property: background-color, border-color, box-shadow; }
+}

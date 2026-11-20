@@ -2,16 +2,17 @@ import { useCallback, useEffect, useReducer, useRef, useState, type Ref } from '
 import { AnimatePresence, motion } from 'motion/react';
 import { AlarmClock, Check } from 'lucide-react';
 import { useEndpoint, postJson } from '@/lib/api';
-import { canReview, describeActionError, READONLY_TEXT, draftSeed, CHECK_DEBOUNCE_MS, ReviewFlow, type ActionError } from '@/lib/compose';
+import { canReview, describeActionError, READONLY_TEXT, draftSeed, variantSeed, CHECK_DEBOUNCE_MS, ReviewFlow, type ActionError } from '@/lib/compose';
 import DraftEditor from '@/components/DraftEditor';
+import SayHiPicker from '@/components/SayHiPicker';
 import ReviewDialog from '@/components/ReviewDialog';
 import { Button } from '@/components/ui/button';
 import NotificationsStrip from '@/components/NotificationsStrip';
 import { Toast, type ToastMessage } from '@/components/Toast';
-import { backLabel, conversation, currentDraft, isTypingTarget, nextAfter, queueFromRungs, SNOOZE_CHOICES, stepId, triageAction, triageProgress, type Conversation, type QueueGroup } from '@/lib/outreach';
+import { backLabel, conversation, currentDraft, isTypingTarget, nextAfter, orderFirstMessageVariants, queueFromRungs, SNOOZE_CHOICES, stepId, triageAction, triageProgress, type Conversation, type QueueGroup } from '@/lib/outreach';
 import { formatAge } from '@/lib/format';
 import { summarizeAccepted, summarizeInbox } from '@/lib/checks';
-import type { CheckAcceptedResult, CheckInboxResult, DraftCheck, PersonDetailPayload, ReadAndDraftResult, SummaryPayload } from '../../shared/api-contract';
+import type { CheckAcceptedResult, CheckInboxResult, DraftCheck, PersonDetailPayload, ReadAndDraftResult, SummaryPayload, VariantDraftResult, VariantsPayload } from '../../shared/api-contract';
 import type { SnoozedEntry } from '../../shared/analytics-contract';
 
 const TONE_FLAG = { mint: 'bg-mint-soft text-mint-ink', violet: 'bg-violet-soft text-violet-ink', sun: 'bg-sun-soft text-sun-ink' } as const;
@@ -20,7 +21,7 @@ const TONE_FLAG = { mint: 'bg-mint-soft text-mint-ink', violet: 'bg-violet-soft 
 interface PaneCommands { read: () => void; review: () => void; snooze: () => void }
 
 /** What a person's pane keeps while you look at someone else, so typing and a generated draft are not lost. */
-export interface PaneMemory { text: string | null; read: ReadAndDraftResult | null }
+export interface PaneMemory { text: string | null; read: ReadAndDraftResult | null; /** The say-hi variant picked for this person, so the send still counts toward it. */ variantId?: string | null }
 /** Drafts and thread reads per person. The app owns one so they outlive this view (Open person, other tabs). */
 export type DraftMemory = Map<string, PaneMemory>;
 
@@ -340,9 +341,18 @@ function PersonPane({ personId, title, subtitle, score, rung, snoozedAt, onSnooz
   const [text, setText] = useState<string | null>(kept?.text ?? null);
   const [cleared, setCleared] = useState(false);
   const [read, setRead] = useState<ReadAndDraftResult | null>(kept?.read ?? null);
+  /** The say-hi variant the draft came from. Kept while the text is edited, dropped by "Write my own", sent with the review. */
+  const [variantId, setVariantId] = useState<string | null>(kept?.variantId ?? null);
+  const [filling, setFilling] = useState(false);
+  const [personalizing, setPersonalizing] = useState(false);
+  const [fillNote, setFillNote] = useState<string | null>(null);
+  const [unfilled, setUnfilled] = useState<readonly string[]>([]);
+  const [pickerReady, setPickerReady] = useState(false);
+  /** Only the newest pick or Personalize may land; an older answer is dropped. */
+  const fillSeq = useRef(0);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const reviewButton = useRef<HTMLButtonElement>(null);
-  useEffect(() => { if (!cleared) memory.current.set(personId, { text, read }); }, [memory, personId, text, cleared, read]);
+  useEffect(() => { if (!cleared) memory.current.set(personId, { text, read, variantId }); }, [memory, personId, text, cleared, read, variantId]);
   useEffect(() => {
     if (!focusNext.current) return;
     focusNext.current = false;
@@ -365,7 +375,7 @@ function PersonPane({ personId, title, subtitle, score, rung, snoozedAt, onSnooz
       `/api/person/${encodeURIComponent(personId)}`,
       rerender,
       (name) => {
-        setText(null); setCleared(true); setCheck(null);
+        setText(null); setCleared(true); setCheck(null); setVariantId(null);
         // The thread read before sending does not include the message just sent: show the refetched one.
         setRead(null);
         reload();
@@ -463,10 +473,66 @@ function PersonPane({ personId, title, subtitle, score, rung, snoozedAt, onSnooz
     }
   };
 
+  /** Fill the picked variant (or have Claude personalize it) into the editor. Typing since the request started wins over the answer. */
+  const fillFrom = async (path: 'variant-draft' | 'personalize', id: string, before: string | null = variantId): Promise<void> => {
+    const seq = ++fillSeq.current;
+    const editsAtStart = edits.current;
+    setActionError(null);
+    setFillNote(null);
+    setFilling(path === 'variant-draft');
+    setPersonalizing(path === 'personalize');
+    try {
+      const result = await postJson<VariantDraftResult>(`${base}/${path}`, { variantId: id });
+      if (seq !== fillSeq.current) return;
+      const seed = variantSeed(result, editsAtStart, edits.current, flow.state.reviewing || flow.sending);
+      if (seed === null) {
+        setFillNote('Your edits were kept.');
+      } else {
+        edits.current += 1;
+        setText(seed.text);
+        setCleared(false);
+        setCheck(seed.check);
+        setUnfilled(result.unfilled);
+        setFillNote(path === 'personalize' ? `Personalized from ${result.code}.` : `Filled from ${result.code}.`);
+        flow.edit();
+      }
+    } catch (err) {
+      if (seq === fillSeq.current) {
+        setActionError(fail(err));
+        // A pick that did not fill anything is not a pick.
+        if (path === 'variant-draft') setVariantId(before);
+      }
+    } finally {
+      if (seq === fillSeq.current) { setFilling(false); setPersonalizing(false); }
+    }
+  };
+  const pickVariant = (id: string): void => {
+    if (reviewing || sending || readonly) return;
+    const before = variantId;
+    setVariantId(id);
+    void fillFrom('variant-draft', id, before);
+  };
+  const personalize = (): void => {
+    if (variantId === null || reviewing || sending || readonly) return;
+    void fillFrom('personalize', variantId);
+  };
+  /** "Write my own": the text becomes the owner's, so the variant, any answer still on its way and the fill notes go too. */
+  const writeOwn = (): void => {
+    if (reviewing || sending) return;
+    fillSeq.current += 1;
+    setVariantId(null); setFilling(false); setPersonalizing(false); setFillNote(null); setUnfilled([]);
+    edit('');
+  };
+  const startReview = (): void => { if (draft !== null) void flow.start(draft, variantId ?? undefined); };
+
+  // Eligible only for someone accepted who has nothing prepared. Once the owner starts their own text the picker goes.
+  const pickerEligible = rung === 'accepted_not_messaged' && data !== null && savedDraft === null && !cleared && (draft === null || variantId !== null);
+  const stillOpen = unfilled.filter((token) => draft !== null && draft.includes(token));
+
   const gate = canReview(check, busy || reviewing);
   commands.current = {
     read: () => { if (waiting && draft === null && !busy && !readonly && !reviewing && !sending) void readAndDraft(); },
-    review: () => { if (draft !== null && gate.enabled && !readonly && !reviewing && !sending) void flow.start(draft); },
+    review: () => { if (draft !== null && gate.enabled && !readonly && !reviewing && !sending) startReview(); },
     snooze: () => { if (!locked && !snoozing && !reviewing && !sending) void snoozeFor(SNOOZE_CHOICES[0].days); },
   };
   useEffect(() => () => { commands.current = null; }, [commands]);
@@ -494,9 +560,26 @@ function PersonPane({ personId, title, subtitle, score, rung, snoozedAt, onSnooz
           error={actionError}
           onRead={() => void readAndDraft()}
           onChange={edit}
-          onWriteOwn={() => edit('')}
-          onReview={() => { if (draft !== null) void flow.start(draft); }}
+          onWriteOwn={writeOwn}
+          onReview={startReview}
           reviewRef={reviewButton}
+          pickerReady={pickerReady}
+          picker={pickerEligible ? (
+            <SayHiSlot
+              selected={variantId}
+              busy={reviewing || sending || personalizing}
+              readonly={readonly}
+              personalizing={personalizing}
+              onPick={pickVariant}
+              onPersonalize={personalize}
+              onReady={setPickerReady}
+            >
+              {filling ? <p>Filling the template…</p> : null}
+              {personalizing ? <p>Asking Claude to personalize it…</p> : null}
+              {!filling && !personalizing && fillNote !== null ? <p>{fillNote}</p> : null}
+              {stillOpen.length === 0 ? null : <p className="font-bold text-coral-ink">Fill in {stillOpen.join(' and ')} before sending</p>}
+            </SayHiSlot>
+          ) : undefined}
         >
           <span role="group" aria-label="Snooze" className="flex items-center gap-1 rounded-xl bg-surface p-1">
             <span className="px-2 text-xs font-bold text-ink-muted">Snooze</span>
@@ -536,15 +619,20 @@ export interface ComposeViewProps {
   onReview: () => void;
   /** Lets the owner put focus back on "Review and send" when the review closes. */
   reviewRef?: Ref<HTMLButtonElement>;
+  /** The say-hi variant picker, for an accepted person with nothing prepared. */
+  picker?: React.ReactNode;
+  /** The picker has variants to show, so the empty-state hint points at them. */
+  pickerReady?: boolean;
   children?: React.ReactNode;
 }
 
 /** The draft area: read the thread, edit, and start the review. Pure, so it renders from props. */
-export function ComposeView({ name, waiting, draft, check, checks, busy, editLocked = false, readonly, error, onRead, onChange, onWriteOwn, onReview, reviewRef, children }: ComposeViewProps) {
+export function ComposeView({ name, waiting, draft, check, checks, busy, editLocked = false, readonly, error, onRead, onChange, onWriteOwn, onReview, reviewRef, picker, pickerReady = false, children }: ComposeViewProps) {
   const gate = canReview(check, busy);
   return (
     <div className="rounded-xl bg-violet-soft p-3">
       <small className="text-xs font-bold text-violet-ink">{draft === null ? 'No draft yet' : 'Draft · not sent'}</small>
+      {picker === undefined ? null : <div className="mt-2">{picker}</div>}
       {draft === null ? null : (
         <div className="mt-2">
           <DraftEditor draft={draft} onChange={onChange} check={check} readOnly={editLocked} {...(checks === undefined ? {} : { checks })} onWriteOwn={onWriteOwn} />
@@ -565,11 +653,33 @@ export function ComposeView({ name, waiting, draft, check, checks, busy, editLoc
       {draft === null ? (
         <button type="button" disabled={busy || readonly} className="mt-2 text-sm font-bold text-violet-ink hover:underline disabled:cursor-not-allowed disabled:opacity-50" onClick={onWriteOwn}>Write my own</button>
       ) : null}
-      {draft === null && !waiting ? <p className="mt-1 text-xs text-ink">Ask your assistant to prepare a first message, or write one here.</p> : null}
+      {draft === null && !waiting ? <p className="mt-1 text-xs text-ink">{pickerReady ? 'Pick a variant above, or write one here.' : 'Ask your assistant to prepare a first message, or write one here.'}</p> : null}
       {readonly ? <p role="status" className="mt-2 text-sm text-coral-ink">{READONLY_TEXT}</p> : null}
       {readonly || draft === null || gate.reason === null || check === null ? null : <p className="mt-2 text-xs text-ink">{gate.reason}</p>}
       {error === null || readonly ? null : <p role="alert" className="mt-2 text-sm text-coral-ink">{error.text}</p>}
       <p className="mt-2 text-xs text-ink">Nothing sends until you confirm {name} in the review.</p>
+    </div>
+  );
+}
+
+/**
+ * The picker and its status line. It lives in its own component so the variants are fetched only while the picker
+ * can be shown: the hook cannot be called conditionally in the pane. The status region is always in the page, so a
+ * screen reader hears what is added to it.
+ */
+function SayHiSlot({ children, onReady, ...picker }: Omit<React.ComponentProps<typeof SayHiPicker>, 'variants'> & { children: React.ReactNode; onReady: (ready: boolean) => void }) {
+  const { data } = useEndpoint<VariantsPayload>('/api/variants');
+  const variants = data === null ? [] : orderFirstMessageVariants(data.variants);
+  const ready = variants.length > 0;
+  useEffect(() => {
+    onReady(ready);
+    return () => onReady(false);
+  }, [ready, onReady]);
+  if (!ready) return null;
+  return (
+    <div className="space-y-2">
+      <SayHiPicker variants={variants} {...picker} />
+      <div aria-live="polite" className="min-h-4 space-y-0.5 text-xs text-ink">{children}</div>
     </div>
   );
 }
