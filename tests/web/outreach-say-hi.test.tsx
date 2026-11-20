@@ -263,4 +263,46 @@ describe('Outreach say-hi picker', () => {
     await screen.findByRole('heading', { level: 2, name: 'Dana Reed' });
     expect(await screen.findByRole('radiogroup')).toBeTruthy();
   });
+
+  it('forgets a pick whose answer never landed when you switch person and come back', async () => {
+    const user = userEvent.setup();
+    variantAnswers.var_m1 = () => new Promise<VariantDraftResult>(() => undefined);
+    render(<Outreach payload={payload} initialPersonId="a1" />);
+    await user.click(await screen.findByRole('radio', { name: /M1/ }));
+    await waitFor(() => expect(posts.some((post) => post.url.endsWith('/variant-draft'))).toBe(true));
+    await user.click(screen.getByRole('button', { name: /Bo Low/ }));
+    await screen.findByRole('heading', { level: 2, name: 'Bo Low' });
+    await user.click(screen.getByRole('button', { name: /Dana Reed/ }));
+    await screen.findByRole('heading', { level: 2, name: 'Dana Reed' });
+    await screen.findByRole('radiogroup');
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.getAllByRole('radio').every((radio) => radio.getAttribute('aria-checked') === 'false')).toBe(true);
+    await user.click(screen.getByRole('button', { name: 'Write my own' }));
+    await user.type(await screen.findByRole('textbox'), 'My own words.');
+    const button = await reviewButton();
+    await waitFor(() => expect(button.disabled).toBe(false));
+    await user.click(button);
+    await waitFor(() => expect(reviewBody()).toEqual({ text: 'My own words.' }));
+  });
+
+  it('keeps the variant that filled the text when you switch person during a later pick', async () => {
+    const user = userEvent.setup();
+    render(<Outreach payload={payload} initialPersonId="a1" />);
+    await user.click(await screen.findByRole('radio', { name: /M1/ }));
+    await screen.findByRole('textbox');
+    variantAnswers.var_m2 = () => new Promise<VariantDraftResult>(() => undefined);
+    await user.click(screen.getByRole('radio', { name: /M2/ }));
+    await waitFor(() => expect(posts.filter((post) => post.url.endsWith('/variant-draft')).length).toBe(2));
+    await user.click(screen.getByRole('button', { name: /Bo Low/ }));
+    await screen.findByRole('heading', { level: 2, name: 'Bo Low' });
+    await user.click(screen.getByRole('button', { name: /Dana Reed/ }));
+    await screen.findByRole('heading', { level: 2, name: 'Dana Reed' });
+    expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('Hi Dana, I saw the role at Acme.');
+    expect((await screen.findByRole('radio', { name: /M1/ })).getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByRole('radio', { name: /M2/ }).getAttribute('aria-checked')).toBe('false');
+    const button = await reviewButton();
+    await waitFor(() => expect(button.disabled).toBe(false));
+    await user.click(button);
+    await waitFor(() => expect(reviewBody()).toEqual({ text: 'Hi Dana, I saw the role at Acme.', variantId: 'var_m1' }));
+  });
 });

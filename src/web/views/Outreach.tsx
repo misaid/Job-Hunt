@@ -345,6 +345,8 @@ function PersonPane({ personId, title, subtitle, score, rung, snoozedAt, onSnooz
   const [variantId, setVariantId] = useState<string | null>(kept?.variantId ?? null);
   /** The variant whose answer last landed in the editor. The radio and the review always fall back to it, never to a pick that did not land. */
   const seededId = useRef<string | null>(kept?.variantId ?? null);
+  /** Bumped when `seededId` changes, so the memory effect re-runs even when nothing else did. */
+  const [seededTick, bumpSeeded] = useReducer((n: number) => n + 1, 0);
   const [filling, setFilling] = useState(false);
   const [personalizing, setPersonalizing] = useState(false);
   const [fillNote, setFillNote] = useState<string | null>(null);
@@ -354,7 +356,8 @@ function PersonPane({ personId, title, subtitle, score, rung, snoozedAt, onSnooz
   const fillSeq = useRef(0);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const reviewButton = useRef<HTMLButtonElement>(null);
-  useEffect(() => { if (!cleared) memory.current.set(personId, { text, read, variantId }); }, [memory, personId, text, cleared, read, variantId]);
+  // Remember the variant that filled the text, not a pick still waiting for its answer: leaving the person drops that answer.
+  useEffect(() => { if (!cleared) memory.current.set(personId, { text, read, variantId: seededId.current }); }, [memory, personId, text, cleared, read, variantId, seededTick]);
   useEffect(() => {
     if (!focusNext.current) return;
     focusNext.current = false;
@@ -493,6 +496,7 @@ function PersonPane({ personId, title, subtitle, score, rung, snoozedAt, onSnooz
         setFillNote('Your edits were kept.');
       } else {
         seededId.current = id;
+        bumpSeeded();
         setVariantId(id);
         edits.current += 1;
         setText(seed.text);
@@ -526,6 +530,7 @@ function PersonPane({ personId, title, subtitle, score, rung, snoozedAt, onSnooz
     if (reviewing || sending) return;
     fillSeq.current += 1;
     seededId.current = null;
+    bumpSeeded();
     setVariantId(null); setFilling(false); setPersonalizing(false); setFillNote(null); setUnfilled([]);
     edit('');
   };
