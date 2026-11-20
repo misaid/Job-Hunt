@@ -196,11 +196,11 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
   return (
     <div className="space-y-3">
       <NotificationsStrip />
-      <div className="flex flex-wrap items-center gap-x-6 gap-y-2 rounded-2xl bg-surface px-4 py-2.5 text-sm text-ink-muted">
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-3 rounded-2xl bg-surface px-4 py-3 text-sm text-ink-muted sm:gap-x-6 sm:py-2.5">
         <span><b className="mr-1 text-lg tabular-nums text-ink">{payload.counts.sent + done.size}</b> {payload.counts.sent + done.size === 1 ? 'message' : 'messages'} sent</span>
         <span><b className="mr-1 text-lg tabular-nums text-ink">{payload.counts.accepted}</b> accepted</span>
         {triage ? null : <span><b className="mr-1 text-lg tabular-nums text-ink">{all.length}</b> to do</span>}
-        <div className="flex w-full flex-wrap items-center gap-2 sm:ml-auto sm:w-auto">
+        <div className="grid w-full grid-cols-2 gap-2 sm:ml-auto sm:flex sm:w-auto sm:flex-wrap sm:items-center">
         {(['inbox', 'accepted'] as const).map((kind) => (
           <Button
             key={kind}
@@ -211,7 +211,7 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
             aria-busy={checking === kind ? true : undefined}
             // The running check is the one holding the browser: it reads "Checking…", not "busy".
             title={checksReadonly ? READONLY_TEXT : browserBusy !== null && checking !== kind ? browserBusyText(browserBusy) : undefined}
-            className="disabled:pointer-events-auto disabled:cursor-not-allowed"
+            className="disabled:pointer-events-auto disabled:cursor-not-allowed pointer-coarse:h-11"
             onClick={() => { void runCheck(kind); }}
           >
             {checking === kind ? <><Spinner />Checking…</> : kind === 'inbox' ? 'Check inbox' : 'Check accepted'}
@@ -221,7 +221,7 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
           type="button"
           aria-pressed={triage}
           onClick={() => setTriage((on) => !on)}
-          className={`inline-flex h-8 items-center rounded-xl px-3 text-xs font-bold ${triage ? 'bg-violet text-on-violet' : 'bg-surface-2 text-ink hover:bg-line'}`}
+          className={`col-span-2 inline-flex h-9 items-center justify-center rounded-xl px-3 text-xs font-bold pointer-coarse:h-11 sm:col-auto sm:h-8 sm:justify-start sm:pointer-coarse:h-11 ${triage ? 'bg-violet text-on-violet' : 'bg-surface-2 text-ink hover:bg-line'}`}
         >
           Triage mode
         </button>
@@ -249,7 +249,7 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
           {triage ? (
             <TriageBar progress={progress} sent={sentTotal} snoozedCount={snoozed.size} position={position} count={all.length} disabled={sending} onStep={(delta) => setPicked(stepId(ids, current.personId, delta))} />
           ) : null}
-          <div className={triage ? 'grid gap-3 xl:grid-cols-[minmax(0,1fr)_280px]' : 'grid gap-3 lg:grid-cols-[290px_minmax(0,1fr)] xl:grid-cols-[290px_minmax(0,1fr)_280px]'}>
+          <div className={triage ? 'grid grid-cols-1 gap-3 xl:grid-cols-[minmax(0,1fr)_280px]' : 'grid grid-cols-1 gap-3 lg:grid-cols-[290px_minmax(0,1fr)] xl:grid-cols-[290px_minmax(0,1fr)_280px]'}>
             {triage ? null : <Queue groups={groups} currentId={current.personId} onPick={setPicked} disabled={sending} snoozed={snoozedRows} onWake={(personId) => void unsnooze(personId)} />}
             <PersonPane key={current.personId} personId={current.personId} snoozedAt={current.snoozedAt} title={current.title} subtitle={current.subtitle} score={current.score} rung={current.rung} onSnooze={snooze} onSkip={current.rung === 'accepted_not_messaged' || current.rung === 'drafted_unsent' ? skip : undefined} campaignId={current.campaignId} memory={memory} focusNext={focusNext} onOpenPerson={onOpenPerson} locked={sending} onSendingChange={setSending} onSent={sent} commands={commands} onToast={setToast} browserBusy={browserBusy} />
           </div>
@@ -264,13 +264,15 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
 function TriageBar({ progress, sent, snoozedCount, position, count, disabled, onStep }: { progress: ReturnType<typeof triageProgress>; sent: number; snoozedCount: number; position: number; count: number; disabled: boolean; onStep: (delta: 1 | -1) => void }) {
   return (
     <div className="space-y-2 rounded-2xl bg-surface px-4 py-3">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-ink">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-ink">
         <b className="tabular-nums">{count} to go</b>
         <span className="tabular-nums text-ink-muted">{sent} sent, {snoozedCount} snoozed</span>
         <span className="tabular-nums text-ink-muted">Person {position} of {count}</span>
-        <span className="flex-1" />
-        <button type="button" disabled={disabled || position <= 1} onClick={() => onStep(-1)} className="min-h-6 rounded-lg bg-surface-2 px-2.5 py-1 text-xs font-bold text-ink disabled:opacity-50" aria-keyshortcuts="K">Back (K)</button>
-        <button type="button" disabled={disabled || position >= count} onClick={() => onStep(1)} className="min-h-6 rounded-lg bg-surface-2 px-2.5 py-1 text-xs font-bold text-ink disabled:opacity-50" aria-keyshortcuts="J">Next (J)</button>
+        <span className="hidden flex-1 sm:block" />
+        <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto">
+          <button type="button" disabled={disabled || position <= 1} onClick={() => onStep(-1)} className="min-h-6 rounded-lg bg-surface-2 px-2.5 py-1 text-xs font-bold text-ink disabled:opacity-50 pointer-coarse:min-h-11" aria-keyshortcuts="K">Back<span className="hidden sm:inline"> (K)</span></button>
+          <button type="button" disabled={disabled || position >= count} onClick={() => onStep(1)} className="min-h-6 rounded-lg bg-surface-2 px-2.5 py-1 text-xs font-bold text-ink disabled:opacity-50 pointer-coarse:min-h-11" aria-keyshortcuts="J">Next<span className="hidden sm:inline"> (J)</span></button>
+        </div>
       </div>
       <div role="progressbar" aria-label="Triage progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress.percent} className="h-2 overflow-hidden rounded-full bg-surface-2">
         <div className="h-full rounded-full bg-violet transition-[width] duration-300 ease-[var(--ease-out)]" style={{ width: `${progress.percent}%` }} />
@@ -289,48 +291,64 @@ function SnoozedList({ rows, onWake, className = '' }: { rows: readonly SnoozedR
             <b className="block truncate text-sm text-ink">{row.title}</b>
             <small className="block truncate text-xs text-ink-muted">{backLabel(row.until, new Date())}</small>
           </span>
-          <button type="button" aria-label={`Wake ${row.title} now`} className="min-h-6 shrink-0 rounded-lg bg-violet-soft px-2.5 py-1 text-xs font-bold text-violet-ink" onClick={() => onWake(row.personId)}>Wake now</button>
+          <button type="button" aria-label={`Wake ${row.title} now`} className="min-h-6 shrink-0 rounded-lg bg-violet-soft px-2.5 py-1 text-xs font-bold text-violet-ink pointer-coarse:min-h-11 pointer-coarse:px-3.5" onClick={() => onWake(row.personId)}>Wake now</button>
         </li>
       ))}
     </ul>
   );
 }
 
+/**
+ * The people who need you. From `lg` up it is the left column; below that it is one swipeable row, so the person you are
+ * working on stays on the first screen instead of sitting under a list that scrolls inside the page.
+ */
 function Queue({ groups, currentId, onPick, disabled, snoozed, onWake }: { groups: QueueGroup[]; currentId: string; onPick: (personId: string) => void; disabled: boolean; snoozed: readonly SnoozedRow[]; onWake: (personId: string) => void }) {
+  const strip = useRef<HTMLDivElement>(null);
+  // The open person scrolls into view in the row; a no-op wherever the list is vertical.
+  useEffect(() => {
+    const node = strip.current;
+    const open = node?.querySelector<HTMLElement>('[aria-current="true"]');
+    if (node === null || node === undefined || open === null || open === undefined || node.scrollWidth <= node.clientWidth || typeof node.scrollTo !== 'function') return;
+    node.scrollTo({ left: Math.max(0, open.offsetLeft - node.offsetLeft - 8), behavior: 'smooth' });
+  }, [currentId]);
   return (
-    <aside className="max-h-56 space-y-3 overflow-y-auto rounded-2xl bg-surface p-2 lg:max-h-[70vh]">
-      {groups.map((group) => (
-        <div key={group.rung}>
-          <div className="mb-1 flex items-center justify-between px-2 text-xs font-extrabold uppercase tracking-wide text-ink-muted"><span>{group.label}</span><span className="tabular-nums">{group.entries.length}</span></div>
-          <AnimatePresence initial={false}>
-            {group.entries.map((entry) => {
-              const on = entry.personId === currentId;
-              return (
-                // The row animates on the wrapper; the button inside stays a plain element, so its
-                // CSS press transition never fights motion's inline transform.
-                <motion.div key={entry.personId} layout exit={{ opacity: 0, x: 60 }}>
-                  <button
-                    type="button"
-                    aria-current={on ? 'true' : undefined}
-                    disabled={disabled}
-                    title={disabled ? 'Wait for the send to finish' : undefined}
-                    onClick={() => onPick(entry.personId)}
-                    className={`block w-full rounded-xl px-2.5 py-2 text-left ${on ? 'bg-violet-soft' : 'hover:bg-surface-2'}`}
-                  >
-                    <b className="block truncate text-sm text-ink">{entry.title}</b>
-                    <small className={`block truncate text-xs ${on ? 'text-ink' : 'text-ink-muted'}`}>{entry.subtitle}</small>
-                    <small className={`mt-1 inline-block rounded-full px-2 text-[11px] font-bold ${TONE_FLAG[group.tone]}`}>{entry.detail ?? group.label}</small>
-                    {entry.snoozedAt === undefined ? null : <small className="ml-1 mt-1 inline-block rounded-full bg-sun-soft px-2 text-[11px] font-bold text-sun-ink">{snoozedLabel(entry.snoozedAt)}</small>}
-                  </button>
-                </motion.div>
-              );
-            })}
-          </AnimatePresence>
-        </div>
-      ))}
+    <aside aria-label="People who need you" className="min-w-0 rounded-2xl bg-surface p-2 lg:max-h-[70vh] lg:overflow-y-auto">
+      <div ref={strip} className="flex snap-x snap-mandatory gap-4 overflow-x-auto overscroll-x-contain pb-1 [scrollbar-width:none] lg:block lg:space-y-3 lg:overflow-visible lg:pb-0 [&::-webkit-scrollbar]:hidden">
+        {groups.map((group) => (
+          <div key={group.rung} className="flex shrink-0 flex-col lg:block">
+            <div className="mb-1 flex items-center justify-between gap-2 px-2 text-xs font-extrabold uppercase tracking-wide text-ink-muted"><span>{group.label}</span><span className="tabular-nums">{group.entries.length}</span></div>
+            <div className="flex gap-1.5 lg:block">
+              <AnimatePresence initial={false}>
+                {group.entries.map((entry) => {
+                  const on = entry.personId === currentId;
+                  return (
+                    // The row animates on the wrapper; the button inside stays a plain element, so its
+                    // CSS press transition never fights motion's inline transform.
+                    <motion.div key={entry.personId} layout exit={{ opacity: 0, x: 60 }} className="w-[13.5rem] shrink-0 snap-start scroll-ml-2 lg:w-auto">
+                      <button
+                        type="button"
+                        aria-current={on ? 'true' : undefined}
+                        disabled={disabled}
+                        title={disabled ? 'Wait for the send to finish' : undefined}
+                        onClick={() => onPick(entry.personId)}
+                        className={`block h-full w-full rounded-xl px-2.5 py-2 text-left ${on ? 'bg-violet-soft' : 'bg-surface-2/60 hover:bg-surface-2 lg:bg-transparent'}`}
+                      >
+                        <b className="block truncate text-sm text-ink">{entry.title}</b>
+                        <small className={`block truncate text-xs ${on ? 'text-ink' : 'text-ink-muted'}`}>{entry.subtitle}</small>
+                        <small className={`mt-1 inline-block rounded-full px-2 text-[11px] font-bold ${TONE_FLAG[group.tone]}`}>{entry.detail ?? group.label}</small>
+                        {entry.snoozedAt === undefined ? null : <small className="ml-1 mt-1 inline-block rounded-full bg-sun-soft px-2 text-[11px] font-bold text-sun-ink">{snoozedLabel(entry.snoozedAt)}</small>}
+                      </button>
+                    </motion.div>
+                  );
+                })}
+              </AnimatePresence>
+            </div>
+          </div>
+        ))}
+      </div>
       {snoozed.length === 0 ? null : (
-        <details className="px-1">
-          <summary className="cursor-pointer px-1 py-1 text-xs font-extrabold uppercase tracking-wide text-ink-muted">Snoozed ({snoozed.length})</summary>
+        <details className="mt-2 px-1 lg:mt-3">
+          <summary className="cursor-pointer px-1 py-2 text-xs font-extrabold uppercase tracking-wide text-ink-muted pointer-coarse:py-3 lg:py-1 lg:pointer-coarse:py-3">Snoozed ({snoozed.length})</summary>
           <SnoozedList rows={snoozed} onWake={onWake} className="mt-1" />
         </details>
       )}
@@ -606,12 +624,14 @@ function PersonPane({ personId, title, subtitle, score, rung, snoozedAt, onSnooz
 
   return (
     <>
-      <section className="space-y-3 rounded-2xl bg-surface p-4">
-        <div>
-          <h2 ref={headingRef} tabIndex={-1} className="text-xl font-extrabold text-ink outline-none">{title}</h2>
-          <small className="text-ink-muted">{subtitle}</small>
-          {snoozedAt === undefined ? null : <span className="ml-2 rounded-full bg-sun-soft px-2 py-0.5 text-xs font-bold text-sun-ink">{snoozedLabel(snoozedAt)}</span>}
-          {score === undefined ? null : <span className="ml-2 rounded-full bg-surface-2 px-2 py-0.5 text-xs font-bold text-ink-muted">score {score}</span>}
+      <section className="min-w-0 space-y-3 rounded-2xl bg-surface p-3 sm:p-4">
+        <div className="min-w-0">
+          <h2 ref={headingRef} tabIndex={-1} className="break-words text-xl font-extrabold text-ink outline-none">{title}</h2>
+          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1">
+            <small className="min-w-0 break-words text-ink-muted">{subtitle}</small>
+            {snoozedAt === undefined ? null : <span className="rounded-full bg-sun-soft px-2 py-0.5 text-xs font-bold text-sun-ink">{snoozedLabel(snoozedAt)}</span>}
+            {score === undefined ? null : <span className="rounded-full bg-surface-2 px-2 py-0.5 text-xs font-bold text-ink-muted">score {score}</span>}
+          </div>
         </div>
         {error === null ? null : <p className="text-sm text-coral-ink">{error}</p>}
         {data === null && error === null ? <p className="text-sm text-ink-muted">Loading…</p> : null}
@@ -653,7 +673,7 @@ function PersonPane({ personId, title, subtitle, score, rung, snoozedAt, onSnooz
         >
           <SnoozeGroup disabled={locked || snoozing || reviewing || sending} onSnooze={(days) => void snoozeFor(days)} />
           {onSkip === undefined ? null : <button type="button" className={SECONDARY_BUTTON} disabled={locked || snoozing || reviewing || sending} onClick={() => void skipPerson()}>Skip</button>}
-          {onOpenPerson === undefined ? null : <button type="button" disabled={locked} className="ml-auto inline-flex h-8 items-center text-sm font-bold text-violet-ink hover:underline disabled:opacity-50" onClick={() => onOpenPerson(personId)}>Open person →</button>}
+          {onOpenPerson === undefined ? null : <button type="button" disabled={locked} className="ml-auto inline-flex h-8 items-center px-1 text-sm font-bold text-violet-ink hover:underline disabled:opacity-50 pointer-coarse:h-11" onClick={() => onOpenPerson(personId)}>Open person →</button>}
         </ComposeView>
       </section>
       <SidePane detail={data} />
@@ -701,7 +721,7 @@ export interface ComposeViewProps {
 export function ComposeView({ name, waiting, draft, check, checks, busy, editLocked = false, filling = false, readonly, browserBusy = null, error, onRead, onChange, onWriteOwn, onReview, reviewRef, picker, pickerReady = false, notHumanized = false, children }: ComposeViewProps) {
   const gate = canReview(check, busy || filling);
   return (
-    <div className="rounded-xl bg-violet-soft p-3.5">
+    <div className="rounded-xl bg-violet-soft p-3 sm:p-3.5">
       <small className="text-xs font-bold text-violet-ink">{draft === null ? 'No draft yet' : 'Draft · not sent'}</small>
       {picker === undefined ? null : <div className="mt-2">{picker}</div>}
       {draft === null ? null : (
@@ -710,18 +730,18 @@ export function ComposeView({ name, waiting, draft, check, checks, busy, editLoc
           {notHumanized ? <p role="status" className="mt-2 text-xs text-coral-ink">Not humanized: the humanizer pass failed, so read this closely. Edit it before you send; sent as it is, it is refused.</p> : null}
         </div>
       )}
-      <div className="mt-3 flex flex-wrap items-center gap-2">
+      <div className="mt-3 flex flex-wrap items-center gap-2 [&>button:first-child]:max-sm:flex-1">
         {draft === null ? (
           waiting ? (
-            <Button type="button" variant="cta" disabled={busy || readonly || (browserBusy !== null && !busy)} title={readonly ? READONLY_TEXT : browserBusy !== null && !busy ? browserBusyText(browserBusy) : undefined} onClick={onRead} className="px-3.5 disabled:pointer-events-auto disabled:cursor-not-allowed disabled:hover:bg-violet">
+            <Button type="button" variant="cta" disabled={busy || readonly || (browserBusy !== null && !busy)} title={readonly ? READONLY_TEXT : browserBusy !== null && !busy ? browserBusyText(browserBusy) : undefined} onClick={onRead} className="px-3.5 disabled:pointer-events-auto disabled:cursor-not-allowed disabled:hover:bg-violet pointer-coarse:h-11">
               {busy ? 'Reading…' : 'Read thread and draft'}
             </Button>
           ) : null
         ) : (
-          <Button ref={reviewRef} type="button" variant="cta" disabled={!gate.enabled || readonly} title={readonly ? READONLY_TEXT : gate.reason ?? undefined} onClick={onReview} className="px-3.5 disabled:pointer-events-auto disabled:cursor-not-allowed disabled:hover:bg-violet">Review and send</Button>
+          <Button ref={reviewRef} type="button" variant="cta" disabled={!gate.enabled || readonly} title={readonly ? READONLY_TEXT : gate.reason ?? undefined} onClick={onReview} className="px-3.5 disabled:pointer-events-auto disabled:cursor-not-allowed disabled:hover:bg-violet pointer-coarse:h-11">Review and send</Button>
         )}
         {draft === null ? (
-          <button type="button" disabled={busy || readonly} className="inline-flex h-9 items-center rounded-xl px-3 text-sm font-bold text-violet-ink hover:bg-surface/70 disabled:cursor-not-allowed disabled:opacity-50" onClick={onWriteOwn}>Write my own</button>
+          <button type="button" disabled={busy || readonly} className="inline-flex h-9 items-center rounded-xl px-3 text-sm font-bold text-violet-ink hover:bg-surface/70 disabled:cursor-not-allowed disabled:opacity-50 pointer-coarse:h-11" onClick={onWriteOwn}>Write my own</button>
         ) : null}
       </div>
       {children === undefined || children === null ? null : <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-2 border-t border-violet-ink/15 pt-3">{children}</div>}
@@ -761,7 +781,7 @@ function SidePane({ detail }: { detail: PersonDetailPayload | null }) {
   const b = detail.scoreBreakdown;
   const parts: [string, number][] = b === null ? [] : [['Role fit', b.functionRelevance], ['Persona', b.persona], ['Degree', b.degreeBonus], ['Mutual', b.mutualBonus]];
   return (
-    <aside className="space-y-4 rounded-2xl bg-surface p-4 lg:col-span-2 xl:col-span-1">
+    <aside className="min-w-0 space-y-4 rounded-2xl bg-surface p-3 sm:p-4 lg:col-span-2 xl:col-span-1">
       <div>
         <h4 className="mb-1.5 text-sm font-extrabold text-ink">Why this person{b === null ? '' : ` · ${b.total}`}</h4>
         {b === null ? <p className="text-sm text-ink-muted">No score recorded.</p> : (
