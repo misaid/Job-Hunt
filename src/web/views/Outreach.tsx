@@ -245,7 +245,7 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
           ) : null}
           <div className={triage ? 'grid gap-3 xl:grid-cols-[minmax(0,1fr)_280px]' : 'grid gap-3 lg:grid-cols-[290px_minmax(0,1fr)] xl:grid-cols-[290px_minmax(0,1fr)_280px]'}>
             {triage ? null : <Queue groups={groups} currentId={current.personId} onPick={setPicked} disabled={sending} snoozed={snoozedRows} onWake={(personId) => void unsnooze(personId)} />}
-            <PersonPane key={current.personId} personId={current.personId} snoozedAt={current.snoozedAt} title={current.title} subtitle={current.subtitle} score={current.score} rung={current.rung} onSnooze={snooze} onSkip={current.rung === 'accepted_not_messaged' || current.rung === 'drafted_unsent' ? skip : undefined} campaignId={current.campaignId} memory={memory} focusNext={focusNext} onOpenPerson={onOpenPerson} locked={sending} onSendingChange={setSending} onSent={sent} commands={commands} />
+            <PersonPane key={current.personId} personId={current.personId} snoozedAt={current.snoozedAt} title={current.title} subtitle={current.subtitle} score={current.score} rung={current.rung} onSnooze={snooze} onSkip={current.rung === 'accepted_not_messaged' || current.rung === 'drafted_unsent' ? skip : undefined} campaignId={current.campaignId} memory={memory} focusNext={focusNext} onOpenPerson={onOpenPerson} locked={sending} onSendingChange={setSending} onSent={sent} commands={commands} onToast={setToast} />
           </div>
         </>
       )}
@@ -332,7 +332,9 @@ function Queue({ groups, currentId, onPick, disabled, snoozed, onWake }: { group
   );
 }
 
-function PersonPane({ personId, title, subtitle, score, rung, snoozedAt, onSnooze, onSkip, campaignId, memory, focusNext, onOpenPerson, locked, onSendingChange, onSent, commands }: {
+function PersonPane({ personId, title, subtitle, score, rung, snoozedAt, onSnooze, onSkip, campaignId, memory, focusNext, onOpenPerson, locked, onSendingChange, onSent, commands, onToast }: {
+  /** Speaks through Outreach's toast, which carries the Undo when a pick replaces the owner's text. */
+  onToast: (toast: ToastMessage) => void;
   personId: string; snoozedAt: string | undefined; memory: { current: Map<string, PaneMemory> }; focusNext: { current: boolean }; title: string; subtitle: string; score: number | undefined; rung: QueueGroup['rung']; locked: boolean; onSendingChange: (sending: boolean) => void; onSent: (name: string, personId: string) => void; commands: { current: PaneCommands | null };
   onSnooze: (personId: string, days: number) => Promise<void>; onSkip: ((personId: string, campaignId: string | undefined, rung: string) => Promise<void>) | undefined; campaignId: string | undefined; onOpenPerson: ((personId: string) => void) | undefined;
 }) {
@@ -348,6 +350,8 @@ function PersonPane({ personId, title, subtitle, score, rung, snoozedAt, onSnooz
   const [variantId, setVariantId] = useState<string | null>(kept?.variantId ?? null);
   /** The variant whose answer last landed in the editor. The radio and the review always fall back to it, never to a pick that did not land. */
   const seededId = useRef<string | null>(kept?.variantId ?? null);
+  /** The text that answer put in the editor. Editor text that differs from it is the owner's, and replacing it offers an Undo. */
+  const seededText = useRef<string | null>(null);
   /** Bumped when `seededId` changes, so the memory effect re-runs even when nothing else did. */
   const [seededTick, bumpSeeded] = useReducer((n: number) => n + 1, 0);
   const [filling, setFilling] = useState(false);
@@ -492,8 +496,12 @@ function PersonPane({ personId, title, subtitle, score, rung, snoozedAt, onSnooz
     setFillNote(null);
     setFilling(path === 'variant-draft');
     setPersonalizing(path === 'personalize');
+    // What is on screen now, so an answer that replaces the owner's own text can be undone.
+    const before = { text: draft, variantId: seededId.current, seededText: seededText.current, unfilled };
+    // Personalize reworks what the owner has in the editor (hand-filled tokens included), not the bare template.
+    const ownText = path === 'personalize' && draft !== null && draft.trim() !== '' ? { text: draft } : {};
     try {
-      const result = await postJson<VariantDraftResult>(`${base}/${path}`, { variantId: id });
+      const result = await postJson<VariantDraftResult>(`${base}/${path}`, { variantId: id, ...ownText });
       if (seq !== fillSeq.current) return;
       const seed = variantSeed(result, editsAtStart, edits.current, flow.state.reviewing || flow.sending);
       if (seed === null) {
@@ -501,6 +509,9 @@ function PersonPane({ personId, title, subtitle, score, rung, snoozedAt, onSnooz
         setVariantId(seededId.current);
         setFillNote('Your edits were kept.');
       } else {
+        const ownersText = before.text !== null && before.text.trim() !== '' && before.text !== before.seededText;
+        if (ownersText) onToast({ id: Date.now(), text: `Replaced your text with ${result.code}.`, undo: () => restore(before) });
+        seededText.current = seed.text;
         seededId.current = id;
         bumpSeeded();
         setVariantId(id);
@@ -522,6 +533,20 @@ function PersonPane({ personId, title, subtitle, score, rung, snoozedAt, onSnooz
       if (seq === fillSeq.current) { setFilling(false); setPersonalizing(false); }
     }
   };
+  /** Undo of a replacement: the owner's text, and the variant it came from, come back. Anything still on its way is dropped. */
+  const restore = (previous: { text: string | null; variantId: string | null; seededText: string | null; unfilled: readonly string[] }): void => {
+    if (flow.state.reviewing || flow.sending) return;
+    fillSeq.current += 1;
+    seededId.current = previous.variantId;
+    seededText.current = previous.seededText;
+    bumpSeeded();
+    setVariantId(previous.variantId); setFilling(false); setPersonalizing(false); setFillNote(null); setUnfilled(previous.unfilled);
+    edits.current += 1;
+    setText(previous.text);
+    setCleared(false);
+    setCheck(null);
+    flow.edit();
+  };
   const pickVariant = (id: string): void => {
     if (reviewing || sending || readonly) return;
     setVariantId(id);
@@ -536,6 +561,7 @@ function PersonPane({ personId, title, subtitle, score, rung, snoozedAt, onSnooz
     if (reviewing || sending) return;
     fillSeq.current += 1;
     seededId.current = null;
+    seededText.current = null;
     bumpSeeded();
     setVariantId(null); setFilling(false); setPersonalizing(false); setFillNote(null); setUnfilled([]);
     edit('');

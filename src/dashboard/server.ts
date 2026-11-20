@@ -122,6 +122,7 @@ const CompanyBody = z.object({
   companyUrl: z.union([z.string().max(300).refine(isLinkedInCompanyUrl), z.literal(''), z.null()]).optional(),
 }).strict();
 const VariantBody = z.object({ variantId: z.string().min(1) });
+const PersonalizeBody = z.object({ variantId: z.string().min(1), text: z.string().max(4000).optional() });
 const SendBody = z.object({ personId: z.string().min(1), textHash: z.string().min(1) });
 const ID = '([A-Za-z0-9_-]+)';
 const ACTION_ROUTE = new RegExp(`^/api/(?:person/${ID}/(read-and-draft|draft-check|review|check-replies|check-accepted|variant-draft|personalize)|approval/${ID}/(send))$`);
@@ -394,9 +395,10 @@ export async function startDashboardServer(opts: {
             return;
           }
           if (kind === 'personalize') {
-            const parsed = VariantBody.safeParse(body);
-            if (!parsed.success) { json(res, 400, { error: 'variantId must be a non-empty string', code: 'INVALID_INPUT' }); return; }
-            json(res, 200, await actions.personalize(route[1] as string, parsed.data.variantId));
+            const parsed = PersonalizeBody.safeParse(body);
+            if (!parsed.success) { json(res, 400, { error: 'variantId must be a non-empty string and text, when given, a string of at most 4000 characters', code: 'INVALID_INPUT' }); return; }
+            const { variantId, text } = parsed.data;
+            json(res, 200, await (text === undefined ? actions.personalize(route[1] as string, variantId) : actions.personalize(route[1] as string, variantId, text)));
             return;
           }
           if (kind === 'send') {

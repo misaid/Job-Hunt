@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import Outreach from '@/views/Outreach';
 import type { SummaryPayload, VariantDraftResult, VariantPayload } from '../../src/shared/api-contract';
@@ -171,7 +171,7 @@ describe('Outreach say-hi picker', () => {
     await screen.findByRole('textbox');
     await user.click(await screen.findByRole('button', { name: /Personalize/ }));
     await waitFor(() => expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('Hi Dana, Claude wrote this for you.'));
-    expect(posts.find((post) => post.url.endsWith('/personalize'))?.body).toEqual({ variantId: 'var_m1' });
+    expect(posts.find((post) => post.url.endsWith('/personalize'))?.body).toEqual({ variantId: 'var_m1', text: 'Hi Dana, I saw the role at Acme.' });
   });
 
   it('a view-only dashboard says so, turns the cards off and keeps no pick', async () => {
@@ -344,5 +344,61 @@ describe('Outreach say-hi picker', () => {
     expect(button.disabled).toBe(true);
     release();
     await waitFor(() => expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('Hi Dana, Claude wrote this for you.'));
+  });
+
+  it('Personalize sends the text in the editor, including what the owner typed', async () => {
+    const user = userEvent.setup();
+    render(<Outreach payload={payload} initialPersonId="a1" />);
+    await user.click(await screen.findByRole('radio', { name: /M1/ }));
+    await user.type(await screen.findByRole('textbox'), ' Sam says hi.');
+    await user.click(screen.getByRole('button', { name: /Personalize/ }));
+    await waitFor(() => expect(posts.find((post) => post.url.endsWith('/personalize'))?.body).toEqual({ variantId: 'var_m1', text: 'Hi Dana, I saw the role at Acme. Sam says hi.' }));
+  });
+
+  it('a pick that replaces edited text offers Undo, which brings back the text, the variant and the radio', async () => {
+    const user = userEvent.setup();
+    render(<Outreach payload={payload} initialPersonId="a1" />);
+    await user.click(await screen.findByRole('radio', { name: /M1/ }));
+    const box = (await screen.findByRole('textbox')) as HTMLTextAreaElement;
+    await user.type(box, ' Thanks!');
+    await user.click(screen.getByRole('radio', { name: /M2/ }));
+    await waitFor(() => expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('Hi Dana, [Mutual Friend] suggested I write.'));
+    expect(await screen.findByText('Replaced your text with M2.')).toBeTruthy();
+    // A plain click: Sonner's swipe handler calls setPointerCapture, which jsdom lacks.
+    act(() => { screen.getByRole('button', { name: 'Undo' }).click(); });
+    await waitFor(() => expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('Hi Dana, I saw the role at Acme. Thanks!'));
+    expect(screen.getByRole('radio', { name: /M1/ }).getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByRole('radio', { name: /M2/ }).getAttribute('aria-checked')).toBe('false');
+    expect(screen.queryByText('Fill in [Mutual Friend] before sending')).toBeNull();
+    const button = await reviewButton();
+    await waitFor(() => expect(button.disabled).toBe(false));
+    await user.click(button);
+    await waitFor(() => expect(reviewBody()).toEqual({ text: 'Hi Dana, I saw the role at Acme. Thanks!', variantId: 'var_m1' }));
+  });
+
+  it('a Personalize that replaces edited text offers Undo too', async () => {
+    const user = userEvent.setup();
+    render(<Outreach payload={payload} initialPersonId="a1" />);
+    await user.click(await screen.findByRole('radio', { name: /M1/ }));
+    await user.type(await screen.findByRole('textbox'), ' Thanks!');
+    await user.click(screen.getByRole('button', { name: /Personalize/ }));
+    await waitFor(() => expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('Hi Dana, Claude wrote this for you.'));
+    expect(await screen.findByText('Replaced your text with M1.')).toBeTruthy();
+    // A plain click: Sonner's swipe handler calls setPointerCapture, which jsdom lacks.
+    act(() => { screen.getByRole('button', { name: 'Undo' }).click(); });
+    await waitFor(() => expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('Hi Dana, I saw the role at Acme. Thanks!'));
+  });
+
+  it('replacing text nobody touched shows no toast', async () => {
+    const user = userEvent.setup();
+    render(<Outreach payload={payload} initialPersonId="a1" />);
+    await user.click(await screen.findByRole('radio', { name: /M1/ }));
+    await screen.findByRole('textbox');
+    await user.click(screen.getByRole('radio', { name: /M2/ }));
+    await waitFor(() => expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('Hi Dana, [Mutual Friend] suggested I write.'));
+    await user.click(screen.getByRole('button', { name: /Personalize/ }));
+    await waitFor(() => expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('Hi Dana, Claude wrote this for you.'));
+    expect(screen.queryByText(/Replaced your text/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
   });
 });

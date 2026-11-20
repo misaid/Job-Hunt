@@ -56,7 +56,11 @@ function valueFor(key: string, ctx: VariantFillContext): string | null {
  */
 export function fillVariantTemplate(template: string, ctx: VariantFillContext): VariantFillResult {
   const text = template.replace(BRACKET_TOKEN, (token, key: string) => valueFor(key, ctx) ?? token);
+  return { text, unfilled: leftoverTokens(text) };
+}
 
+/** The placeholder tokens still in `text`, de-duplicated, in order of appearance (what `fillVariantTemplate` reports as unfilled). */
+export function leftoverTokens(text: string): string[] {
   const tokens = [...new Set([...unresolvedPlaceholders(text), ...(text.match(ANY_BRACKET_TOKEN) ?? [])])];
   const occurrences = tokens.flatMap((token) =>
     [...text.matchAll(new RegExp(escapeRegExp(token), 'g'))].map((m) => ({ token, start: m.index, end: m.index + token.length })),
@@ -65,7 +69,5 @@ export function fillVariantTemplate(template: string, ctx: VariantFillContext): 
   const standalone = occurrences
     .filter((o) => !occurrences.some((p) => p !== o && p.start <= o.start && o.end <= p.end && p.end - p.start > o.end - o.start))
     .sort((a, b) => a.start - b.start);
-  const ordered = [...new Set(standalone.map((o) => o.token))];
-
-  return { text, unfilled: ordered };
+  return [...new Set(standalone.map((o) => o.token))];
 }

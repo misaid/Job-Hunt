@@ -102,4 +102,23 @@ describe('personalize route', () => {
     const r = await post(s, ROUTE, { variantId: 'M1' });
     expect((await r.json()).code).toBe('DRAFT_UNAVAILABLE');
   });
+
+  it('passes the owner\'s text to the action when given', async () => {
+    const a = stub();
+    const s = await start(a);
+    const r = await post(s, ROUTE, { variantId: 'M1', text: 'Hi Dana, Sam suggested I write.' });
+    expect(r.status).toBe(200);
+    expect(a.personalize).toHaveBeenCalledWith('p1', 'M1', 'Hi Dana, Sam suggested I write.');
+  });
+
+  it('answers 400 INVALID_INPUT when text is not a string or is too long', async () => {
+    const a = stub();
+    const s = await start(a);
+    for (const text of [5, null, 'x'.repeat(4001)]) {
+      const r = await post(s, ROUTE, { variantId: 'M1', text });
+      expect(r.status).toBe(400);
+      expect((await r.json()).code).toBe('INVALID_INPUT');
+    }
+    expect(a.personalize).not.toHaveBeenCalled();
+  });
 });

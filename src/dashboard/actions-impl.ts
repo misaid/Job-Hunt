@@ -8,7 +8,7 @@ import { prepareMessage, sendMessage } from '../tools/actions.js';
 import { personMediaKey } from '../media/paths.js';
 import type { Approval, ThreadMessage } from '../types.js';
 import { charCount, messageProblems } from '../domain/validation.js';
-import { fillVariantTemplate } from '../domain/variant-fill.js';
+import { fillVariantTemplate, leftoverTokens } from '../domain/variant-fill.js';
 import { resolveVariantId } from '../domain/variants.js';
 import { assertPacing, assertQuietHours } from '../domain/pacing.js';
 import type {
@@ -305,9 +305,14 @@ export function createDashboardActions(
   }
 
   /** The filled variant, reworked by Claude. Uses no browser and writes nothing: the owner reviews the text like any draft. */
-  function personalize(personId: string, variantRef: string): Promise<VariantDraftResult> {
+  function personalize(personId: string, variantRef: string, ownerText?: string): Promise<VariantDraftResult> {
     return guarded(`personalize:${personId}`, 'a personalize for this person', async () => {
-      const { person, campaign, campaignId, variant, text: filled, unfilled } = fillFor(personId, variantRef);
+      const fill = fillFor(personId, variantRef);
+      const { person, campaign, campaignId, variant } = fill;
+      // The owner's own text (hand-filled tokens, edits) is what gets personalized; the template stays as context.
+      const own = ownerText !== undefined && ownerText.trim() !== '';
+      const filled = own ? ownerText : fill.text;
+      const unfilled = own ? leftoverTokens(ownerText) : fill.unfilled;
       const ctx = await getOutreachContext(deps, { personId, ...(campaignId ? { campaignId } : {}) });
       const text = await personalizeVariant({
         person: { name: person.name, headline: person.headline, company: person.company },

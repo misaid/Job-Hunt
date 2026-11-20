@@ -129,3 +129,32 @@ describe('personalize', () => {
     await expect(actions.personalize(personId, v.id)).resolves.toBeDefined();
   });
 });
+
+describe('personalize from the owner\'s text', () => {
+  const MUTUAL = 'Hi [first name], [Mutual Friend] suggested I write about the [role] opening.';
+
+  it('asks Claude to personalize the text the owner filled in, with the template as context', async () => {
+    const v = save(MUTUAL);
+    const typed = 'Hi Dana, Sam Park suggested I write about the Staff Engineer opening.';
+    const res = await make().personalize(personId, v.id, typed);
+    expect(prompts).toHaveLength(1);
+    expect(prompts[0]).toContain(`Filled-in message:\n${typed}`);
+    expect(prompts[0]).toContain(MUTUAL);
+    // The owner filled every token, so nothing is reported unfilled.
+    expect(res.unfilled).toEqual([]);
+    expect(res.variantId).toBe(v.id);
+  });
+
+  it('reports the tokens still left in the owner\'s text', async () => {
+    const v = save(MUTUAL);
+    const res = await make().personalize(personId, v.id, 'Hi Dana, [Mutual Friend] suggested I write. Ask [Their Boss] too.');
+    expect(res.unfilled).toEqual(['[Mutual Friend]', '[Their Boss]']);
+  });
+
+  it('a blank text falls back to the filled template', async () => {
+    const v = save(MUTUAL);
+    const res = await make().personalize(personId, v.id, '   ');
+    expect(prompts[0]).toContain('Filled-in message:\nHi Dana, [Mutual Friend] suggested I write about the Staff Engineer opening.');
+    expect(res.unfilled).toEqual(['[Mutual Friend]']);
+  });
+});
