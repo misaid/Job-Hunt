@@ -30,12 +30,14 @@ let posts: { url: string; body: unknown }[];
 let variantAnswers: Record<string, () => Promise<VariantDraftResult>>;
 let readOnly: boolean;
 let savedInteractions: unknown[];
+let clearFails: boolean;
 
 beforeEach(() => {
   calls = [];
   posts = [];
   readOnly = false;
   savedInteractions = [];
+  clearFails = false;
   variantAnswers = {
     var_m1: async () => result('var_m1', 'Hi Dana, I saw the role at Acme.'),
     var_m2: async () => result('var_m2', 'Hi Dana, [Mutual Friend] suggested I write.', ['[Mutual Friend]']),
@@ -48,13 +50,19 @@ beforeEach(() => {
     if (method === 'POST') posts.push({ url, body: JSON.parse(String(init?.body)) });
     if (method === 'GET' && url === '/api/variants') return ok({ variants });
     if (method === 'GET' && url.startsWith('/api/person/')) return ok({ person: { id: 'x', name: 'x' }, scoreBreakdown: null, notes: null, campaigns: [], thread: null, interactions: savedInteractions });
+    if (url === '/api/today/clear') {
+      if (clearFails) return new Response(JSON.stringify({ error: 'could not clear' }), { status: 500 });
+      savedInteractions.push({ type: 'draft_cleared', at: '2026-10-20T11:00:00.000Z' });
+      return ok({ cleared: 1 });
+    }
     if (url.endsWith('/personalize')) return ok(result('var_m1', 'Hi Dana, Claude wrote this for you.'));
     if (url.endsWith('/variant-draft') && readOnly) return new Response(JSON.stringify({ error: 'start the MCP to use this', code: 'DASHBOARD_READONLY' }), { status: 503 });
     if (url.endsWith('/variant-draft')) return ok(await variantAnswers[(JSON.parse(String(init?.body)) as { variantId: string }).variantId]!());
     if (url.endsWith('/draft-check')) {
       const text = (JSON.parse(String(init?.body)) as { text: string }).text;
       const bad = /[[\]]/.test(text);
-      return ok({ ok: !bad && text !== '', problems: bad ? [{ code: 'FORBIDDEN_CHARACTERS', message: 'The message contains [ or ]' }] : [], charCount: text.length, limit: 1900 });
+      const problems = bad ? [{ code: 'FORBIDDEN_CHARACTERS', message: 'The message contains [ or ]' }] : text === '' ? [{ code: 'EMPTY', message: 'The message is empty' }] : [];
+      return ok({ ok: problems.length === 0, problems, charCount: text.length, limit: 1900 });
     }
     if (url.endsWith('/review')) {
       const body = JSON.parse(String(init?.body)) as { text: string };
@@ -260,9 +268,41 @@ describe('Outreach say-hi picker', () => {
     await waitFor(() => expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('Old saved draft.'));
     expect(screen.queryByRole('radiogroup')).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Clear and start over' }));
-    expect(screen.getByRole('radiogroup')).toBeTruthy();
+    await screen.findByRole('radiogroup');
     await user.click(screen.getByRole('radio', { name: /M1/ }));
     await waitFor(() => expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('Hi Dana, I saw the role at Acme.'));
+  });
+
+  it('Clear and start over retires the saved draft on the server', async () => {
+    savedInteractions = [{ type: 'message_prepared', at: '2026-10-20T10:00:00.000Z', draftText: 'Old saved draft.', text: 'Old saved draft.' }];
+    const user = userEvent.setup();
+    render(<Outreach payload={payload} initialPersonId="a1" />);
+    await waitFor(() => expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('Old saved draft.'));
+    await user.click(screen.getByRole('button', { name: 'Clear and start over' }));
+    await waitFor(() => expect(posts.find((post) => post.url === '/api/today/clear')).toEqual({ url: '/api/today/clear', body: { rung: 'drafted_unsent', personId: 'a1', campaignId: 'c1' } }));
+    await screen.findByRole('radiogroup');
+    expect(screen.queryByText('Old saved draft.')).toBeNull();
+  });
+
+  it('keeps the text and says so when the saved draft could not be retired', async () => {
+    savedInteractions = [{ type: 'message_prepared', at: '2026-10-20T10:00:00.000Z', draftText: 'Old saved draft.', text: 'Old saved draft.' }];
+    clearFails = true;
+    const user = userEvent.setup();
+    render(<Outreach payload={payload} initialPersonId="a1" />);
+    await waitFor(() => expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('Old saved draft.'));
+    await user.click(screen.getByRole('button', { name: 'Clear and start over' }));
+    await screen.findByRole('alert');
+    expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('Old saved draft.');
+  });
+
+  it('Clear and start over on text that was never saved posts no clear', async () => {
+    const user = userEvent.setup();
+    render(<Outreach payload={payload} initialPersonId="a1" />);
+    await user.click(await screen.findByRole('radio', { name: /M1/ }));
+    await screen.findByRole('textbox');
+    await user.click(screen.getByRole('button', { name: 'Clear and start over' }));
+    await screen.findByRole('radiogroup');
+    expect(posts.some((post) => post.url === '/api/today/clear')).toBe(false);
   });
 
   it('shows the picker again when you move away and back with an empty editor', async () => {
@@ -414,5 +454,25 @@ describe('Outreach say-hi picker', () => {
     await waitFor(() => expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('Hi Dana, Claude wrote this for you.'));
     expect(screen.queryByText(/Replaced your text/)).toBeNull();
     expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+  });
+});
+
+describe('Outreach say-hi picker size', () => {
+  it('clamps each variant preview to two lines (no block class overriding the clamp)', async () => {
+    render(<Outreach payload={payload} initialPersonId="a1" />);
+    const card = await screen.findByRole('radio', { name: /M1/ });
+    const preview = card.querySelector('.line-clamp-2');
+    expect(preview).not.toBeNull();
+    expect(preview!.className).not.toMatch(/\bblock\b/);
+  });
+
+  it('does not show the empty-message line under an empty editor', async () => {
+    const user = userEvent.setup();
+    render(<Outreach payload={payload} initialPersonId="a1" />);
+    await screen.findByRole('radiogroup');
+    await user.click(screen.getByRole('button', { name: 'Write my own' }));
+    await screen.findByRole('textbox');
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    expect(screen.queryByText(/message is empty/i)).toBeNull();
   });
 });

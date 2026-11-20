@@ -59,7 +59,7 @@ export default function SayHiPicker({ variants, selected, busy, readonly, person
             tabIndex={index === tabStop ? 0 : -1}
             title={readonly ? READONLY_TEXT : undefined}
             onClick={() => { if (!off) onPick(variant.id); }}
-            className="say-hi-card flex w-full items-start gap-3 rounded-xl px-3 py-2.5 text-left"
+            className="say-hi-card flex w-full items-start gap-3 rounded-xl px-3 py-2 text-left"
           >
             <span className="say-hi-dot mt-0.5" aria-hidden="true" />
             <span className="min-w-0 flex-1">
@@ -69,7 +69,7 @@ export default function SayHiPicker({ variants, selected, busy, readonly, person
                   <span className="shrink-0 text-xs tabular-nums text-ink-muted">{Math.round(variant.stats.replyRate)}% reply · {variant.stats.sent} sent</span>
                 ) : null}
               </span>
-              <span className="mt-0.5 line-clamp-2 block text-xs leading-snug text-ink-muted">{variant.template}</span>
+              <span className="mt-0.5 line-clamp-2 text-xs leading-snug text-ink-muted">{variant.template}</span>
             </span>
           </button>
         ))}

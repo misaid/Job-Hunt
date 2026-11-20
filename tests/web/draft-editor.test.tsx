@@ -21,4 +21,15 @@ describe('DraftEditor', () => {
     expect(html).toContain('Remove { from the message');
     expect(html).toContain('text-coral-ink');
   });
+  it('says nothing about an empty message before you type, and takes less room', () => {
+    const check: DraftCheck = { ok: false, charCount: 0, limit: 1900, problems: [{ code: 'EMPTY', message: 'The message is empty' }] };
+    const html = renderToStaticMarkup(<DraftEditor draft="" onChange={noop} check={check} onWriteOwn={noop} />);
+    expect(html).not.toContain('The message is empty');
+    expect(html).toContain('rows="3"');
+  });
+  it('keeps other problems visible on an empty draft', () => {
+    const check: DraftCheck = { ok: false, charCount: 0, limit: 1900, problems: [{ code: 'EMPTY', message: 'The message is empty' }, { code: 'QUIET_HOURS', message: 'sending is paused during quiet hours' }] };
+    const html = renderToStaticMarkup(<DraftEditor draft="" onChange={noop} check={check} onWriteOwn={noop} />);
+    expect(html).toContain('sending is paused during quiet hours');
+  });
 });

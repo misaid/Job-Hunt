@@ -568,9 +568,19 @@ function PersonPane({ personId, title, subtitle, score, rung, snoozedAt, onSnooz
     if (variantId === null || reviewing || sending || readonly) return;
     void fillFrom('personalize', variantId);
   };
-  /** "Write my own": the text becomes the owner's, so the variant, any answer still on its way and the fill notes go too. */
-  const writeOwn = (): void => {
+  /** "Write my own" / "Clear and start over": the text becomes the owner's, so the variant, any answer still on its way and the fill notes go too, and a saved draft is deleted. */
+  const writeOwn = async (): Promise<void> => {
     if (reviewing || sending) return;
+    // A saved draft is deleted, not just hidden: the server drops it and cancels any approval still waiting on it.
+    if (savedDraft !== null) {
+      try {
+        await postJson('/api/today/clear', { rung: 'drafted_unsent', personId, ...(campaignId === undefined ? {} : { campaignId }) });
+      } catch (err) {
+        setActionError(fail(err));
+        return;
+      }
+      reload();
+    }
     fillSeq.current += 1;
     seededId.current = null;
     seededText.current = null;
@@ -717,7 +727,7 @@ export function ComposeView({ name, waiting, draft, check, checks, busy, editLoc
       {children === undefined || children === null ? null : <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-2 border-t border-violet-ink/15 pt-3">{children}</div>}
       {draft === null && !waiting ? <p className="mt-1 text-xs text-ink">{pickerReady ? 'Pick a variant above, or write one here.' : 'Ask your assistant to prepare a first message, or write one here.'}</p> : null}
       {readonly ? <p role="status" className="mt-2 text-sm text-coral-ink">{READONLY_TEXT}</p> : null}
-      {readonly || draft === null || gate.reason === null || check === null ? null : <p className="mt-2 text-xs text-ink">{gate.reason}</p>}
+      {readonly || draft === null || draft.trim() === '' || gate.reason === null || check === null ? null : <p className="mt-2 text-xs text-ink">{gate.reason}</p>}
       {error === null || readonly ? null : <p role="alert" className="mt-2 text-sm text-coral-ink">{error.text}</p>}
       <p className="mt-2 text-xs text-ink">Nothing sends until you confirm {name} in the review.</p>
     </div>
