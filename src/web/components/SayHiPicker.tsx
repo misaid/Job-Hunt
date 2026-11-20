@@ -46,7 +46,7 @@ export default function SayHiPicker({ variants, selected, busy, readonly, person
         role="radiogroup"
         aria-label="First message variant"
         onKeyDown={move}
-        className={`grid gap-2 ${ordered.length > MAX_UNSCROLLED ? 'max-h-72 overflow-y-auto p-0.5' : ''}`}
+        className={`grid grid-cols-1 gap-2 ${ordered.length > MAX_UNSCROLLED ? 'max-h-72 overflow-y-auto p-0.5' : ''}`}
       >
         {ordered.map((variant, index) => (
           <button
@@ -83,7 +83,7 @@ export default function SayHiPicker({ variants, selected, busy, readonly, person
           disabled={off || personalizing}
           aria-busy={personalizing ? true : undefined}
           title={readonly ? READONLY_TEXT : undefined}
-          className="disabled:pointer-events-auto disabled:cursor-not-allowed"
+          className="disabled:pointer-events-auto disabled:cursor-not-allowed pointer-coarse:h-11"
           onClick={onPersonalize}
         >
           {personalizing ? 'Personalizing…' : 'Personalize with Claude'}

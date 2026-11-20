@@ -28,8 +28,8 @@ export default function ReviewDialog({ review, onConfirm, onCancel, sending, err
   // Focus starts on the safe choice (back out), never on the button that sends.
   useModalFocus(dialog, { initialFocus: '[data-autofocus]', onEscape: close, paused: !present });
   return (
-    <motion.div className={`fixed inset-0 z-40 flex items-center justify-center bg-scrim-ink/50 p-4 ${present ? '' : 'pointer-events-none'}`} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: { duration: 0.15 } }} transition={{ duration: 0.2 }} onMouseDown={(event) => { if (event.target === event.currentTarget) close(); }}>
-      <motion.div ref={dialog} role="dialog" aria-modal="true" aria-label="Review before sending" className="w-full max-w-lg space-y-3 rounded-2xl bg-surface p-5 shadow-lg" initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.97, transition: { duration: 0.15, ease: [0.23, 1, 0.32, 1] } }} transition={{ duration: 0.2, ease: [0.23, 1, 0.32, 1] }}>
+    <motion.div className={`fixed inset-0 z-40 flex items-end justify-center bg-scrim-ink/50 p-3 sm:items-center sm:p-4 ${present ? '' : 'pointer-events-none'}`} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: { duration: 0.15 } }} transition={{ duration: 0.2 }} onMouseDown={(event) => { if (event.target === event.currentTarget) close(); }}>
+      <motion.div ref={dialog} role="dialog" aria-modal="true" aria-label="Review before sending" className="max-h-[calc(100dvh-1.5rem)] w-full max-w-lg space-y-3 overflow-y-auto overscroll-contain rounded-2xl bg-surface p-4 shadow-lg sm:p-5" initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.97, transition: { duration: 0.15, ease: [0.23, 1, 0.32, 1] } }} transition={{ duration: 0.2, ease: [0.23, 1, 0.32, 1] }}>
         <div className="flex items-center gap-3">
           <Media kind="person" mediaKey={recipient.mediaKey} label={recipient.name} />
           <div className="min-w-0">
@@ -42,15 +42,15 @@ export default function ReviewDialog({ review, onConfirm, onCancel, sending, err
           {review.checks.map((line) => <li key={line} className="flex items-start gap-1 text-mint-ink"><Check className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />{line}</li>)}
         </ul>
         {error === null ? null : <p role="alert" className="rounded-xl bg-coral-soft px-3 py-2 text-sm text-coral-ink">{error.text}</p>}
-        <div className="flex flex-wrap justify-end gap-2">
-          <Button type="button" variant="soft" data-autofocus disabled={sending} className="px-3.5" onClick={onCancel}>{locked ? 'Close' : 'Back to editing'}</Button>
+        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:justify-end">
+          <Button type="button" variant="soft" data-autofocus disabled={sending} className="px-3.5 pointer-coarse:h-11" onClick={onCancel}>{locked ? 'Close' : 'Back to editing'}</Button>
           {/* The label carries a name of any length, so it may wrap instead of pushing out of the dialog. */}
           <Button
             type="button"
             variant="cta"
             disabled={sending || locked}
             onClick={onConfirm}
-            className="h-auto min-h-9 whitespace-normal px-3.5 disabled:pointer-events-auto disabled:cursor-not-allowed disabled:hover:bg-violet"
+            className="h-auto min-h-9 whitespace-normal px-3.5 pointer-coarse:min-h-11 disabled:pointer-events-auto disabled:cursor-not-allowed disabled:hover:bg-violet"
           >
             {sending ? 'Sending…' : `Yes, send to ${recipient.name}`}
           </Button>
