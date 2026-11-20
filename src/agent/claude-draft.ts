@@ -2,9 +2,57 @@ import { spawn } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { AppError } from '../errors.js';
 import { forbiddenCharactersIn, unresolvedPlaceholders } from '../domain/validation.js';
+import { recordUsage } from '../usage/log.js';
 import type { CandidateProfile, ReplySentiment, ThreadMessage } from '../types.js';
 
-export type ClaudeRunner = (prompt: string, opts: { timeoutMs: number }) => Promise<string>;
+/** What the claude CLI's JSON envelope reports about one call. No text, only counts, cost, model and timings. */
+export interface ClaudeUsage {
+  inputTokens: number;
+  outputTokens: number;
+  cacheCreationTokens: number;
+  cacheReadTokens: number;
+  costUsd: number | null;
+  model: string | null;
+  durationMs: number | null;
+  apiDurationMs: number | null;
+}
+
+/** `onUsage` is optional: a runner that returns a string and never calls it records no usage. */
+export type ClaudeRunner = (
+  prompt: string,
+  opts: { timeoutMs: number; onUsage?: (usage: ClaudeUsage | null) => void },
+) => Promise<string>;
+
+export type ClaudePurpose = 'reply_draft' | 'personalize' | 'scheduled_draft';
+
+export interface UsageTarget { dataDir: string; purpose: ClaudePurpose; personId?: string; campaignId?: string }
+
+export interface DraftOptions { timeoutMs?: number; usage?: UsageTarget }
+
+/** Appends one claude_cli event. `usage` null means the call produced none (failed or timed out): zero tokens. */
+export function recordClaudeCall(
+  target: UsageTarget,
+  attempt: number,
+  outcome: 'ok' | 'error' | 'timeout',
+  usage: ClaudeUsage | null,
+): void {
+  recordUsage(target.dataDir, {
+    kind: 'claude_cli',
+    outcome,
+    purpose: target.purpose,
+    model: usage?.model ?? 'unknown',
+    inputTokens: usage?.inputTokens ?? 0,
+    outputTokens: usage?.outputTokens ?? 0,
+    cacheCreationTokens: usage?.cacheCreationTokens ?? 0,
+    cacheReadTokens: usage?.cacheReadTokens ?? 0,
+    costUsd: usage?.costUsd ?? null,
+    durationMs: usage?.durationMs ?? 0,
+    apiDurationMs: usage?.apiDurationMs ?? 0,
+    attempt,
+    ...(target.personId ? { personId: target.personId } : {}),
+    ...(target.campaignId ? { campaignId: target.campaignId } : {}),
+  });
+}
 
 export interface DraftInput {
   person: { name: string; headline: string; company: string };
@@ -110,18 +158,35 @@ function draftProblems(draft: string, max: number): string[] {
   return problems;
 }
 
+class TimedOut extends AppError {}
+
 function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
   let timer: NodeJS.Timeout;
   const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(unavailable('Claude did not answer in time')), ms);
+    timer = setTimeout(() => reject(new TimedOut('DRAFT_UNAVAILABLE', 'Claude did not answer in time', REMEDY)), ms);
   });
   return Promise.race([p, timeout]).finally(() => clearTimeout(timer));
 }
 
-async function ask(run: ClaudeRunner, prompt: string, timeoutMs: number): Promise<string> {
+/** Runs Claude once. With `usageTarget`, records one event for this attempt when the runner reported usage or failed. */
+async function ask(
+  run: ClaudeRunner,
+  prompt: string,
+  timeoutMs: number,
+  usageTarget: UsageTarget | undefined,
+  attempt: number,
+): Promise<string> {
+  let reported: ClaudeUsage | null | undefined;
+  let closed = false;
+  const onUsage = (u: ClaudeUsage | null): void => { if (!closed && reported === undefined) reported = u; };
   try {
-    return await withTimeout(Promise.resolve().then(() => run(prompt, { timeoutMs })), timeoutMs);
+    const raw = await withTimeout(Promise.resolve().then(() => run(prompt, { timeoutMs, onUsage })), timeoutMs);
+    closed = true;
+    if (usageTarget && reported !== undefined) recordClaudeCall(usageTarget, attempt, 'ok', reported);
+    return raw;
   } catch (err) {
+    closed = true;
+    if (usageTarget) recordClaudeCall(usageTarget, attempt, err instanceof TimedOut ? 'timeout' : 'error', null);
     if (err instanceof AppError) throw err;
     throw unavailable(`Claude could not draft a reply: ${err instanceof Error ? err.message : String(err)}`);
   }
@@ -134,7 +199,7 @@ async function ask(run: ClaudeRunner, prompt: string, timeoutMs: number): Promis
 async function askForDraft<T>(
   run: ClaudeRunner,
   prompt: string,
-  opts: { timeoutMs: number; max: number; shape: string; parse: (raw: string) => T; draftOf: (out: T) => string },
+  opts: { timeoutMs: number; usage?: UsageTarget; max: number; shape: string; parse: (raw: string) => T; draftOf: (out: T) => string },
 ): Promise<T> {
   const check = (raw: string): { out?: T; problem?: string } => {
     let out: T;
@@ -145,11 +210,11 @@ async function askForDraft<T>(
     return problems.length ? { problem: problems.join('; and ') } : { out };
   };
 
-  const first = check(await ask(run, prompt, opts.timeoutMs));
+  const first = check(await ask(run, prompt, opts.timeoutMs, opts.usage, 1));
   if (first.out !== undefined) return first.out;
 
   const corrective = `${prompt}\n\nYour previous answer was rejected because ${first.problem}. Try again and fix that. The draft must be at most ${opts.max} characters, never use [ ] < > { } characters, and your whole reply must be only the JSON object.`;
-  const second = check(await ask(run, corrective, opts.timeoutMs));
+  const second = check(await ask(run, corrective, opts.timeoutMs, opts.usage, 2));
   if (second.out !== undefined) return second.out;
   throw unavailable(`Claude's draft was not usable: ${second.problem}`);
 }
@@ -157,10 +222,11 @@ async function askForDraft<T>(
 export async function draftReply(
   input: DraftInput,
   run: ClaudeRunner = runClaudeCli,
-  opts: { timeoutMs?: number } = {},
+  opts: DraftOptions = {},
 ): Promise<DraftOutput> {
   return askForDraft(run, buildDraftPrompt(input), {
     timeoutMs: opts.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+    ...(opts.usage ? { usage: opts.usage } : {}),
     max: input.limits.messageMaxChars,
     shape: '{"draft": string, "sentiment": "positive"|"neutral"|"negative"}',
     parse: parseDraftOutput,
@@ -216,10 +282,11 @@ export function buildPersonalizePrompt(input: PersonalizeInput): string {
 export async function personalizeVariant(
   input: PersonalizeInput,
   run: ClaudeRunner = runClaudeCli,
-  opts: { timeoutMs?: number } = {},
+  opts: DraftOptions = {},
 ): Promise<string> {
   return askForDraft(run, buildPersonalizePrompt(input), {
     timeoutMs: opts.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+    ...(opts.usage ? { usage: opts.usage } : {}),
     max: input.limits.messageMaxChars,
     shape: '{"draft": string}',
     parse: parseVariantDraftOutput,
@@ -252,7 +319,33 @@ export function parseCliEnvelope(stdout: string): string {
   return env.result;
 }
 
-export const runClaudeCli: ClaudeRunner = (prompt, { timeoutMs }) =>
+/** Tokens, cost, model and timings from the CLI envelope; null when it has no usable `usage`. */
+export function parseCliUsage(stdout: string): ClaudeUsage | null {
+  try {
+    const env = JSON.parse(stdout) as {
+      usage?: Record<string, unknown>; total_cost_usd?: unknown; duration_ms?: unknown; duration_api_ms?: unknown; modelUsage?: unknown;
+    } | null;
+    const u = env?.usage;
+    if (!env || !u || typeof u !== 'object') return null;
+    const count = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : 0);
+    const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+    const models = env.modelUsage && typeof env.modelUsage === 'object' ? Object.keys(env.modelUsage) : [];
+    return {
+      inputTokens: count(u.input_tokens),
+      outputTokens: count(u.output_tokens),
+      cacheCreationTokens: count(u.cache_creation_input_tokens),
+      cacheReadTokens: count(u.cache_read_input_tokens),
+      costUsd: num(env.total_cost_usd),
+      model: models[0] ?? null,
+      durationMs: num(env.duration_ms),
+      apiDurationMs: num(env.duration_api_ms),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export const runClaudeCli: ClaudeRunner = (prompt, { timeoutMs, onUsage }) =>
   new Promise<string>((resolve, reject) => {
     const child = spawn('claude', claudeCliArgs(), { cwd: tmpdir(), stdio: ['pipe', 'pipe', 'pipe'] });
     let stdout = '';
@@ -261,14 +354,21 @@ export const runClaudeCli: ClaudeRunner = (prompt, { timeoutMs }) =>
     const done = (fn: () => void): void => { if (!settled) { settled = true; clearTimeout(timer); fn(); } };
     const timer = setTimeout(() => {
       child.kill('SIGKILL');
-      done(() => reject(new Error('claude timed out')));
+      done(() => { onUsage?.(null); reject(new Error('claude timed out')); });
     }, timeoutMs);
     child.stdout.on('data', (d: Buffer) => { stdout += d.toString(); });
     child.stderr.on('data', (d: Buffer) => { stderr += d.toString().slice(0, 2000); });
-    child.on('error', (e) => done(() => reject(e)));
+    child.on('error', (e) => done(() => { onUsage?.(null); reject(e); }));
     child.on('close', (code) => done(() => {
-      if (code !== 0) return reject(new Error(`claude exited with code ${code}: ${stderr.trim().slice(0, 300)}`));
-      try { resolve(parseCliEnvelope(stdout)); } catch (e) { reject(e); }
+      if (code !== 0) {
+        onUsage?.(null);
+        return reject(new Error(`claude exited with code ${code}: ${stderr.trim().slice(0, 300)}`));
+      }
+      try {
+        const text = parseCliEnvelope(stdout);
+        onUsage?.(parseCliUsage(stdout));
+        resolve(text);
+      } catch (e) { reject(e); }
     }));
     child.stdin.on('error', () => { /* child exited early; close handler reports */ });
     child.stdin.end(prompt);

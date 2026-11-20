@@ -1,6 +1,6 @@
 import { AppError } from '../errors.js';
 import type { Deps } from '../deps.js';
-import { runClaudeCli, type ClaudeRunner } from '../agent/claude-draft.js';
+import { recordClaudeCall, runClaudeCli, type ClaudeRunner, type ClaudeUsage } from '../agent/claude-draft.js';
 import { draftOutreachPrompt } from '../mcp/extras.js';
 import type { DraftFn } from './routines.js';
 
@@ -19,10 +19,14 @@ export function claudeDraftFn(deps: Deps, runClaude: ClaudeRunner = runClaudeCli
     const base = prompt.messages[0]?.content.text ?? '';
     if (base === '') throw unavailable('No draft prompt could be built for this person');
     const text = `${base}\n\nReply with the draft message text only: no preamble, no quotes, no markdown.`;
+    const target = { dataDir: deps.config.dataDir, purpose: 'scheduled_draft' as const, personId };
+    let reported: ClaudeUsage | null | undefined;
     let raw: string;
     try {
-      raw = await runClaude(text, { timeoutMs: DRAFT_TIMEOUT_MS });
+      raw = await runClaude(text, { timeoutMs: DRAFT_TIMEOUT_MS, onUsage: (u) => { reported ??= u; } });
+      if (reported !== undefined) recordClaudeCall(target, 1, 'ok', reported);
     } catch (err) {
+      recordClaudeCall(target, 1, 'error', null);
       if (err instanceof AppError) throw err;
       throw unavailable(`Claude could not draft: ${err instanceof Error ? err.message : String(err)}`);
     }

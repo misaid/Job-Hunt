@@ -161,7 +161,9 @@ export function createDashboardActions(
         profile: ctx.profile,
         conversation: { messages, sentiment: ctx.conversation?.sentiment ?? null },
         limits: { messageMaxChars: ctx.limits.messageMaxChars },
-      }, opts.runClaude ?? runClaudeCli);
+      }, opts.runClaude ?? runClaudeCli, {
+        usage: { dataDir: deps.config.dataDir, purpose: 'reply_draft', personId, ...(campaignId ? { campaignId } : {}) },
+      });
 
       deps.store.setThreadSentiment(personId, out.sentiment);
       if (campaignId) campaignOf.set(personId, campaignId);
@@ -316,7 +318,9 @@ export function createDashboardActions(
         template: variant.template,
         filled,
         limits: { messageMaxChars: ctx.limits.messageMaxChars },
-      }, opts.runClaude ?? runClaudeCli);
+      }, opts.runClaude ?? runClaudeCli, {
+        usage: { dataDir: deps.config.dataDir, purpose: 'personalize', personId, ...(campaignId ? { campaignId } : {}) },
+      });
       return { text, check: checkDraft(personId, text), variantId: variant.id, code: variant.code, unfilled };
     });
   }
