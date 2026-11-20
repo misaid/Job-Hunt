@@ -39,7 +39,13 @@ function packetJson(context: Awaited<ReturnType<typeof getOutreachContext>>): st
  * safety rules. A client that uses it cannot forget the approval boundary
  * between drafting and sending.
  */
-export async function draftOutreachPrompt(deps: Deps, args: { personId: string; campaignId?: string; stage?: Stage }) {
+export async function draftOutreachPrompt(
+  deps: Deps,
+  args: { personId: string; campaignId?: string; stage?: Stage },
+  opts: { forAgent?: boolean } = {},
+) {
+  // forAgent (default): the reader can call tools. The scheduler's headless call has none and humanizes in a separate pass.
+  const forAgent = opts.forAgent ?? true;
   const context = await getOutreachContext(deps, {
     personId: args.personId,
     ...(args.campaignId ? { campaignId: args.campaignId } : {}),
@@ -60,6 +66,7 @@ export async function draftOutreachPrompt(deps: Deps, args: { personId: string; 
     '',
     'Rules:',
     '- Nothing is sent from this prompt. Return the draft only.',
+    ...(forAgent ? [`- Run the humanizer skill on the draft, then call record_humanized with the final text, before calling ${PREPARE_TOOL[stage]}.`] : []),
     `- After the human approves the wording, call ${PREPARE_TOOL[stage]}, show the preview and approvalId, and wait.`,
     '- Never invent an employer, a metric, or a shared connection.',
     `- The draft must be at most ${stage === 'connection_note' ? context.limits.noteMaxChars : context.limits.messageMaxChars} characters.`,

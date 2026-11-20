@@ -278,3 +278,10 @@ describe('malformed events', () => {
     expect(usageToday(bad, NOW, 'UTC')).toEqual({ tokensEst: 9, costUsd: 0 });
   });
 });
+
+describe('usageSummary humanize purpose', () => {
+  it('counts humanize calls as their own purpose', () => {
+    const p = usageSummary([claude(TODAY, { purpose: 'humanize', inputTokens: 8, outputTokens: 2, cacheCreationTokens: 0, cacheReadTokens: 0, costUsd: 0.1 })], NOW, 'today', 'UTC');
+    expect(p.claude.byPurpose).toEqual([{ purpose: 'humanize', calls: 1, tokens: 10, costUsd: 0.1 }]);
+  });
+});

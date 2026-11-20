@@ -6,6 +6,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { buildStandbyDeps, type MutableDeps } from '../../src/deps.js';
 import { loadConfig } from '../../src/config.js';
+import { recordHumanized } from '../../src/humanize/ledger.js';
 import { startMcpHttpServer } from '../../src/http/server.js';
 import { loadOrCreateClientTokens, rotateClientToken, CLIENT_NAMES, type ClientName } from '../../src/http/clients.js';
 import { resetRuntimeForTests } from '../../src/runtime/runtime.js';
@@ -22,7 +23,7 @@ let tokens: Record<ClientName, string | null>;
 let open: Client[];
 
 async function boot(): Promise<void> {
-  deps = buildStandbyDeps(loadConfig({ LINKEDIN_MCP_DATA_DIR: dir }));
+  deps = buildStandbyDeps(loadConfig({ LINKEDIN_MCP_DATA_DIR: dir, JOBHUNT_DIR: dir }));
   server = await startMcpHttpServer({ deps, port: 0, allowedHosts: [] });
 }
 
@@ -94,6 +95,8 @@ describe('central service end to end', () => {
     expect(created.task.createdBy).toBe('muse');
 
     // The scheduler shares the server's deps and store; only the clock and the model are fake.
+    // The real draft function records its humanized rewrite; this fake stands in for a draft that passed.
+    recordHumanized(dir, [GOOD_TEXT]);
     const draft: DraftFn = async () => GOOD_TEXT;
     await tickOnce(deps, buildRoutines(deps, draft), {}, new Date(Date.now() + 2 * DAY));
 
@@ -133,6 +136,7 @@ describe('central service end to end', () => {
     addConnectedPerson('dana');
     const muse = await connect(tokens.muse);
     await json(muse, 'create_scheduled_task', { routine: 'draft_generation', schedule: { kind: 'daily', hour: 9, minute: 0 } });
+    recordHumanized(dir, [GOOD_TEXT]);
     await tickOnce(deps, buildRoutines(deps, async () => GOOD_TEXT), {}, new Date(Date.now() + 2 * DAY));
 
     await Promise.allSettled(open.map((c) => c.close()));

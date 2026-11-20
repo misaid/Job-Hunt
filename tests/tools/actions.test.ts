@@ -8,7 +8,7 @@ import type { Deps } from '../../src/deps.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import { prepareConnectionRequest, prepareFollowUp, prepareMessage, registerActionTools, sendConnectionRequest, sendMessage } from '../../src/tools/actions.js';
+import { prepareConnectionRequest, prepareConnectionRequests, prepareFollowUp, prepareMessage, registerActionTools, sendConnectionRequest, sendMessage } from '../../src/tools/actions.js';
 import { registerStatsTools } from '../../src/tools/stats.js';
 import { recordHumanized } from '../../src/humanize/ledger.js';
 import { actionLogPath, readActionLog } from '../../src/tools/log.js';
@@ -48,6 +48,17 @@ function seedPerson(relationship: 'none' | 'connected' = 'none') {
     functionRelevance: 40, persona: 18, personaKind: 'peer', degreeBonus: 8, mutualBonus: 4, unknownTitlePenalty: 0, total: 70,
   });
   return { campaign, person };
+}
+
+function seedSecondPerson(campaignId: string) {
+  const person = deps.store.upsertPerson({
+    profileSlug: 'sam', name: 'Sam', headline: 'Engineer at Acme', company: 'Acme',
+    profileUrl: 'https://www.linkedin.com/in/sam/', degree: 2,
+  });
+  deps.store.upsertTarget(campaignId, person.id, 60, {
+    functionRelevance: 40, persona: 10, personaKind: 'peer', degreeBonus: 6, mutualBonus: 4, unknownTitlePenalty: 0, total: 60,
+  });
+  return person;
 }
 
 describe('connection request tools', () => {
@@ -261,9 +272,32 @@ describe('humanizer gate on outreach messages', () => {
     await expect(prepareMessage(deps, { personId: person.id, campaignId: campaign.id, text: TEXT }, { skipHumanizerGate: true })).resolves.toBeTruthy();
   });
 
-  it('does not gate connection notes', async () => {
+  it('prepare_connection_request with an unrecorded note throws HUMANIZER_REQUIRED and writes nothing', async () => {
     const { campaign, person } = seedPerson();
+    const before = counts();
+    await expect(prepareConnectionRequest(deps, { personId: person.id, campaignId: campaign.id, note: 'Hi Dana, saw the platform team.' }))
+      .rejects.toMatchObject({ code: 'HUMANIZER_REQUIRED' });
+    expect(counts()).toEqual(before);
+  });
+
+  it('prepares a connection note once it is recorded, and needs no check without a note', async () => {
+    const { campaign, person } = seedPerson();
+    recordHumanized(jobhuntDir, ['Hi Dana, saw the platform team.']);
     await expect(prepareConnectionRequest(deps, { personId: person.id, campaignId: campaign.id, note: 'Hi Dana, saw the platform team.' })).resolves.toBeTruthy();
+    const other = seedSecondPerson(campaign.id);
+    await expect(prepareConnectionRequest(deps, { personId: other.id, campaignId: campaign.id })).resolves.toBeTruthy();
+  });
+
+  it('a batch fails only the request whose note is unrecorded', async () => {
+    const { campaign, person } = seedPerson();
+    const other = seedSecondPerson(campaign.id);
+    recordHumanized(jobhuntDir, ['Hi Dana, saw the platform team.']);
+    const out = await prepareConnectionRequests(deps, { requests: [
+      { personId: person.id, campaignId: campaign.id, note: 'Hi Dana, saw the platform team.' },
+      { personId: other.id, campaignId: campaign.id, note: 'Hi Sam, an unchecked note.' },
+    ] });
+    expect(out.prepared.map((p) => p.personId)).toEqual([person.id]);
+    expect(out.failed).toEqual([expect.objectContaining({ personId: other.id, code: 'HUMANIZER_REQUIRED' })]);
   });
 
   it('works end to end over MCP: blocked, record_humanized, then prepared', async () => {

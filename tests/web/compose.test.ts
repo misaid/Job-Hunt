@@ -45,7 +45,7 @@ describe('describeActionError', () => {
 
 describe('draftSeed', () => {
   const result: ReadAndDraftResult = {
-    messages: [{ direction: 'in', text: 'Tell me more' }], sentiment: 'positive', draft: 'Thanks Dana', check: clean,
+    messages: [{ direction: 'in', text: 'Tell me more' }], sentiment: 'positive', draft: 'Thanks Dana', check: clean, humanized: true,
   };
   it('seeds the editor with the draft and the returned check when nothing changed meanwhile', () => {
     expect(draftSeed(result, 3, 3, false)).toEqual({ text: 'Thanks Dana', check: clean });

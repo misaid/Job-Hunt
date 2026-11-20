@@ -27,12 +27,23 @@ Prose written for you must go through the full humanizer skill (all 25 patterns,
 
 **To skip it:** only when you say so. The agent then records the text with `skippedByUser` set to what you said (`record_humanized`), or `jobhunt humanize record <file> --skipped-by-user "<reason>"`. A skip is recorded in the ledger. **To turn enforcement off entirely:** `JOBHUNT_REQUIRE_HUMANIZER=0`.
 
+**Coverage.** All text the app or an AI generates for outreach must pass the humanizer before it can be prepared or sent. A second Claude pass applies the full skill, and any failure leaves the draft marked as not humanized.
+
+| Outreach text | How it is humanized | Enforced |
+|---|---|---|
+| First message, follow-up from chat | the agent runs the skill and calls `record_humanized` (the `draft_outreach` prompt says so) | `prepare_message`, `prepare_follow_up` |
+| Connection note from chat, single or batch | same | `prepare_connection_request` (a bad note in a batch fails only its own request) |
+| Scheduled routine draft | automatic second Claude pass | `prepare_*` (a failed pass skips the draft and retries next run) |
+| Dashboard Read thread and draft, Personalize | automatic second Claude pass; the editor shows a "Not humanized" note when it fails | sending an unchanged failed draft is refused; editing it makes it yours |
+| Say-hi template fill, text you type or edit | not applied: your own words | exempt |
+
+The pass uses one extra headless Claude call per draft (usage purpose `humanize`, visible in Usage). A test fails if a new `skipHumanizerGate: true` appears anywhere except the dashboard's owner-text path.
+
 **Known gaps.** The check protects against a forgetful agent, not a hostile one.
 
 - Text typed through `javascript_tool` (and any browser route other than form_input and computer typing) is not inspected.
 - The form hook looks at values of 20 or more words; shorter free text passes.
-- Drafts made by scheduled routines bypass the gate. The scheduler is off by default and no routine is turned on for you.
-- The wording of the dashboard and scheduler draft prompts is editable in Settings > Prompts (see Dashboard). Editing it does not add the humanizer gate: the gap below is unchanged.
-- The dashboard's "Read thread and draft" button calls prepareMessage with the humanizer gate skipped (you review the draft in the dashboard before anything is sent). The say-hi picker's **Personalize with Claude** does the same: its text never passes the humanizer gate, and you review it before anything is sent.
+- The dashboard remembers which generated drafts failed the humanizer pass in memory only. After a server restart, a draft shown before the restart can be sent unchanged.
+- The wording of the dashboard and scheduler draft prompts is editable in Settings > Prompts (see Dashboard). The humanizer pass and gate run after the draft, so editing the prompt does not turn them off.
 - In the cover letter flow, the `fills.tex` file of filled-in lines is honor-system: nothing verifies that it holds only your values and no body prose.
 - `record_humanized` is open to any connected client, so a client can record text it did not humanize. Skips by the user are recorded but not surfaced anywhere.

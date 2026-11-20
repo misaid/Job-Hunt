@@ -9,6 +9,7 @@ import { Store } from '../../src/store/repository.js';
 import { StateFile } from '../../src/store/state.js';
 import type { InboxRow } from '../../src/browser/parsers.js';
 import type { RoutineName, ScheduledTask, ThreadMessage } from '../../src/types.js';
+import { recordHumanized } from '../../src/humanize/ledger.js';
 
 let dir: string;
 let clock: Date;
@@ -73,7 +74,7 @@ beforeEach(() => {
       sendMessage: async () => { calls.push('sendMessage'); return { status: 'sent' }; },
     } as never,
     media: {} as never,
-    config: { dataDir: dir } as never,
+    config: { dataDir: dir, jobhuntDir: dir, requireHumanizer: false } as never,
     now: () => clock,
     sleep: async () => undefined,
     random: () => 0.5,
@@ -319,6 +320,24 @@ describe('draft_generation', () => {
     expect(n).toBe(6);
     expect(run.summary).toMatch(/1 skipped/);
     expect(deps.store.listNotifications()[0]?.message).toBe('5 drafts are ready for your review');
+  });
+
+  it('draft_generation skips a draft that is not in the humanizer ledger and creates no approval', async () => {
+    deps.config = { dataDir: dir, jobhuntDir: dir, requireHumanizer: true } as never;
+    addConnected('a1');
+    const { run } = await runTask('draft_generation', async () => GOOD_TEXT);
+    expect(run.draftIds ?? []).toHaveLength(0);
+    expect(run.summary).toMatch(/1 skipped \(HUMANIZER_REQUIRED x1\)/);
+    expect(deps.store.listApprovals()).toHaveLength(0);
+  });
+
+  it('draft_generation saves a draft that is in the humanizer ledger', async () => {
+    deps.config = { dataDir: dir, jobhuntDir: dir, requireHumanizer: true } as never;
+    addConnected('a1');
+    recordHumanized(dir, [GOOD_TEXT]);
+    const { run } = await runTask('draft_generation', async () => GOOD_TEXT);
+    expect(run.draftIds).toHaveLength(1);
+    expect(deps.store.listApprovals()).toHaveLength(1);
   });
 
   it('draft_generation skips a validation failure, counts it by code, and keeps going', async () => {

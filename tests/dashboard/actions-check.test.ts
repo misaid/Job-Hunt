@@ -56,7 +56,7 @@ beforeEach(() => {
         return inboxRows;
       },
     } as never,
-    config: { dataDir: dir } as never,
+    config: { dataDir: dir, jobhuntDir: dir, requireHumanizer: false } as never,
     now: () => clock,
     sleep: async () => undefined,
     random: () => 0.5,

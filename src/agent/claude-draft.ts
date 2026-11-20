@@ -25,7 +25,7 @@ export type ClaudeRunner = (
   opts: { timeoutMs: number; onUsage?: (usage: ClaudeUsage | null) => void },
 ) => Promise<string>;
 
-export type ClaudePurpose = 'reply_draft' | 'personalize' | 'scheduled_draft';
+export type ClaudePurpose = 'reply_draft' | 'personalize' | 'scheduled_draft' | 'humanize';
 
 export interface UsageTarget { dataDir: string; purpose: ClaudePurpose; personId?: string; campaignId?: string }
 
@@ -153,7 +153,7 @@ export function parseVariantDraftOutput(raw: string): string {
 }
 
 /** Problems with a parsed draft, worded for a corrective prompt. Empty when fine. */
-function draftProblems(draft: string, max: number): string[] {
+export function draftProblems(draft: string, max: number): string[] {
   const problems: string[] = [];
   const chars = forbiddenCharactersIn(draft);
   if (chars.length) problems.push(`it contained forbidden characters: ${chars.join(' ')}`);
