@@ -7,6 +7,7 @@ import type { CheckAcceptedResult, CheckRepliesResult } from '../../shared/api-c
 
 /** What the person page can do. Given only by a host that wires the callbacks; without it the page is read-only display. */
 export interface PersonActions {
+  /** The checks are unavailable: the dashboard has no browser behind it. Snooze and notes are local writes and stay usable. */
   readonly: boolean;
   /** The action in flight, if any. Every action button is disabled while one runs. */
   busy: 'replies' | 'accepted' | 'note' | null;
@@ -41,16 +42,17 @@ export function usePersonActions(personId: string, host: PersonActionsHost): Per
   hostRef.current = host;
   const path = (suffix: string): string => `/api/person/${encodeURIComponent(personId)}/${suffix}`;
 
-  /** Runs `work` as the one action in flight. Rejects with whatever failed, after saying so, so a caller can react. */
-  const run = async (kind: Busy | null, work: () => Promise<void>): Promise<void> => {
-    if (running.current || readonly) throw new Error('Another action is running');
+  /** Runs `work` as the one action in flight. Rejects with whatever failed, after saying so, so a caller can react. `needsBrowser` marks the checks, the only actions a read-only answer turns off. */
+  const run = async (kind: Busy | null, work: () => Promise<void>, needsBrowser = false): Promise<void> => {
+    if (running.current) throw new Error('Another action is running');
+    if (needsBrowser && readonly) throw new Error('This dashboard is view-only');
     running.current = true;
     setBusy(kind);
     try {
       await work();
     } catch (err) {
       const described = describeActionError(err);
-      if (described.kind === 'readonly') setReadonly(true);
+      if (described.kind === 'readonly' && needsBrowser) setReadonly(true);
       hostRef.current.toast(described.text, 'error');
       throw err;
     } finally {
@@ -59,7 +61,7 @@ export function usePersonActions(personId: string, host: PersonActionsHost): Per
     }
   };
   /** The check and snooze buttons have nothing to keep open on failure: the toast is the whole answer. */
-  const fire = (kind: Busy | null, work: () => Promise<void>): void => { run(kind, work).catch(() => {}); };
+  const fire = (kind: Busy | null, work: () => Promise<void>, needsBrowser = false): void => { run(kind, work, needsBrowser).catch(() => {}); };
 
   return {
     readonly,
@@ -69,13 +71,13 @@ export function usePersonActions(personId: string, host: PersonActionsHost): Per
       hostRef.current.toast(summarizeReplies(result));
       hostRef.current.reload();
       hostRef.current.changed?.();
-    }),
+    }, true),
     onCheckAccepted: () => fire('accepted', async () => {
       const result = await postJson<CheckAcceptedResult>(path('check-accepted'), {});
       hostRef.current.toast(summarizeAccepted(result));
       hostRef.current.reload();
       hostRef.current.changed?.();
-    }),
+    }, true),
     // Snooze has no busy label of its own: the guard alone stops a double click.
     onSnooze: (days) => fire(null, async () => {
       const result = await postJson<{ until?: string }>('/api/today/snooze', { personId, days });

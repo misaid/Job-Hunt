@@ -18,6 +18,7 @@ let failFirstWrite: boolean;
 let fetches: string[];
 let personNote: string;
 let failNoteSave: boolean;
+let readonlyChecks: boolean;
 let noteResolvers: Array<() => void>;
 
 const person = (): PersonDetailPayload => ({
@@ -38,6 +39,7 @@ beforeEach(() => {
   fetches = [];
   personNote = 'Met at a conference.';
   failNoteSave = false;
+  readonlyChecks = false;
   noteResolvers = [];
   vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
     const url = String(input).split('?')[0] as string;
@@ -46,7 +48,10 @@ beforeEach(() => {
     if (url === '/api/runtime') return ok({ ok: true });
     if (url === '/api/summary') return ok(summary);
     if (url === '/api/jobs') return ok({ jobs });
-    if (url === '/api/person/per_1/check-replies') return ok({ newReply: true, messageCount: 3 });
+    if (url === '/api/person/per_1/check-replies') {
+      if (readonlyChecks) return new Response(JSON.stringify({ error: 'start the MCP to use this', code: 'DASHBOARD_READONLY' }), { status: 503 });
+      return ok({ newReply: true, messageCount: 3 });
+    }
     if (url === '/api/person/per_1/note') {
       if (failNoteSave) return new Response(JSON.stringify({ error: 'disk is full' }), { status: 500 });
       personNote = (JSON.parse(String(init?.body)) as { note: string }).note;
@@ -130,5 +135,18 @@ describe('App', () => {
     expect((text.closest('[data-sonner-toast]') as HTMLElement).dataset.type).toBe('error');
     expect((screen.getByRole('textbox', { name: 'Note' }) as HTMLTextAreaElement).value).toBe('Call on Friday');
     await waitFor(() => expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(false));
+  });
+
+  it('after a check answers read-only, the check is disabled and the note can still be saved', async () => {
+    window.location.hash = '#/people/per_1';
+    readonlyChecks = true;
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Check replies' }));
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Check replies' }) as HTMLButtonElement).disabled).toBe(true));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit note' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Note' }), { target: { value: 'Still works' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(noteResolvers.length).toBe(1));
+    expect(fetches).toContain('POST /api/person/per_1/note');
   });
 });

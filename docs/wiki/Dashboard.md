@@ -101,6 +101,6 @@ accepted people, not just show them. Everything goes through the same checks as 
 - Only one of these actions runs at a time on a person's page.
 - **Read-only:** the checks drive the browser, so they need the running service. A
   dashboard opened without it (`npm run dashboard`, or a link that is no longer valid)
-  answers "view-only" the first time you use one; the check buttons then turn off and
-  the page says so. On a person's page the snooze and note buttons turn off at the same
-  time, until you reload the page.
+  answers "view-only" the first time you use a check. The check buttons then turn off,
+  with a message saying why, until you reload. Snooze and notes only write local data, so
+  they keep working.

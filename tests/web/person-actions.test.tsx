@@ -91,9 +91,23 @@ describe('PersonDetail actions', () => {
     const accepted = screen.getByRole('button', { name: 'Check if accepted' }) as HTMLButtonElement;
     expect(accepted.disabled).toBe(true);
     expect(accepted.title).toBe(READONLY_TEXT);
+  });
+
+  it('PersonDetail with readonly true disables the check buttons but not Snooze or Edit note', () => {
+    view(base, makeActions({ readonly: true }));
+    expect((screen.getByRole('button', { name: 'Check replies' }) as HTMLButtonElement).disabled).toBe(true);
     for (const name of ['Tomorrow', 'In 3 days', 'Next week', 'Edit note']) {
-      expect((screen.getByRole('button', { name }) as HTMLButtonElement).disabled).toBe(true);
+      const button = screen.getByRole('button', { name }) as HTMLButtonElement;
+      expect(button.disabled).toBe(false);
+      expect(button.title).toBe('');
     }
+  });
+
+  it('with readonly true the note Save stays enabled', async () => {
+    const user = userEvent.setup();
+    view(base, makeActions({ readonly: true }));
+    await user.click(screen.getByRole('button', { name: 'Edit note' }));
+    expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it('shows Checking… and disables the buttons while busy', () => {

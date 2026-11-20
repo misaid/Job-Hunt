@@ -377,9 +377,7 @@ export default function PersonDetail({ payload, onBack, onOpenCampaign, onReply,
                 type="button"
                 variant="soft"
                 size="sm"
-                disabled={actions.readonly || actions.busy !== null}
-                title={actions.readonly ? READONLY_TEXT : undefined}
-                className={DISABLED_WITH_REASON}
+                disabled={actions.busy !== null}
                 onClick={() => { setNoteDraft(notes ?? ''); setEditingNote(true); }}
               >
                 Edit note
@@ -399,10 +397,8 @@ export default function PersonDetail({ payload, onBack, onOpenCampaign, onReply,
                   type="button"
                   variant="soft"
                   size="sm"
-                  disabled={actions.readonly || actions.busy !== null}
+                  disabled={actions.busy !== null}
                   aria-busy={actions.busy === 'note' ? true : undefined}
-                  title={actions.readonly ? READONLY_TEXT : undefined}
-                  className={DISABLED_WITH_REASON}
                   onClick={() => { void actions.onSaveNote(noteDraft).then(() => setEditingNote(false), () => {}); }}
                 >
                   {actions.busy === 'note' ? 'Saving…' : 'Save'}
@@ -458,9 +454,10 @@ export default function PersonDetail({ payload, onBack, onOpenCampaign, onReply,
 
 const DISABLED_WITH_REASON = 'disabled:pointer-events-auto disabled:cursor-not-allowed';
 
-/** The check for this person's stage (replies once connected, acceptance while a request is out or unknown), and the snooze choices. Disabled while read-only or while any action runs. */
+/** The check for this person's stage (replies once connected, acceptance while a request is out or unknown), and the snooze choices. The check is also disabled while read-only; every button is disabled while any action runs. */
 function ActionBar({ actions, relationship, status }: { actions: PersonActions; relationship: string; status: string | null }) {
-  const locked = actions.readonly || actions.busy !== null;
+  // Read-only turns off only the check, which needs the browser. Snooze is a local write and stays usable.
+  const busy = actions.busy !== null;
   const reason = actions.readonly ? READONLY_TEXT : undefined;
   const check = relationship === 'connected'
     ? { busy: 'replies', label: 'Check replies', run: actions.onCheckReplies }
@@ -475,7 +472,7 @@ function ActionBar({ actions, relationship, status }: { actions: PersonActions; 
           type="button"
           variant="soft"
           size="sm"
-          disabled={locked}
+          disabled={busy || actions.readonly}
           aria-busy={running ? true : undefined}
           title={reason}
           className={DISABLED_WITH_REASON}
@@ -492,9 +489,7 @@ function ActionBar({ actions, relationship, status }: { actions: PersonActions; 
             type="button"
             variant="soft"
             size="sm"
-            disabled={locked}
-            title={reason}
-            className={DISABLED_WITH_REASON}
+            disabled={busy}
             onClick={() => actions.onSnooze(choice.days)}
           >
             {choice.label}

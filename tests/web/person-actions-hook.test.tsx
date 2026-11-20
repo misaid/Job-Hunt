@@ -61,4 +61,35 @@ describe('usePersonActions', () => {
     expect(calls).toEqual(['/api/today/snooze']);
     expect(host.changed).toHaveBeenCalledTimes(1);
   });
+
+  it('after a check answers read-only, snooze still posts', async () => {
+    reply = (url) => url === '/api/today/snooze'
+      ? json(200, { until: new Date(Date.now() + 86_400_000).toISOString() })
+      : json(503, { error: 'start the MCP to use this', code: 'DASHBOARD_READONLY' });
+    const { host, hook } = setup();
+    act(() => hook.result.current.onCheckReplies());
+    await waitFor(() => expect(hook.result.current.readonly).toBe(true));
+    act(() => hook.result.current.onSnooze(1));
+    await waitFor(() => expect(host.toast).toHaveBeenCalledWith('Snoozed, back tomorrow'));
+    expect(calls).toEqual(['/api/person/per_1/check-replies', '/api/today/snooze']);
+  });
+
+  it('after a check answers read-only, the note can still be saved and the POST is sent', async () => {
+    reply = (url) => url.endsWith('/note') ? json(200, { personId: 'per_1', notes: 'x' }) : json(503, { error: 'start the MCP to use this', code: 'DASHBOARD_READONLY' });
+    const { host, hook } = setup();
+    act(() => hook.result.current.onCheckReplies());
+    await waitFor(() => expect(hook.result.current.readonly).toBe(true));
+    await act(async () => { await hook.result.current.onSaveNote('x'); });
+    expect(calls).toEqual(['/api/person/per_1/check-replies', '/api/person/per_1/note']);
+    expect(host.reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('after a check answers read-only, the checks do nothing more', async () => {
+    reply = () => json(503, { error: 'start the MCP to use this', code: 'DASHBOARD_READONLY' });
+    const { hook } = setup();
+    act(() => hook.result.current.onCheckReplies());
+    await waitFor(() => expect(hook.result.current.readonly).toBe(true));
+    act(() => { hook.result.current.onCheckReplies(); hook.result.current.onCheckAccepted(); });
+    expect(calls).toEqual(['/api/person/per_1/check-replies']);
+  });
 });
