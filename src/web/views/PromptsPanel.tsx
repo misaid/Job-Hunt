@@ -33,11 +33,14 @@ function PromptsEditor({ initial }: { initial: PromptsPayload }) {
     setPrompts((all) => all.map((item) => (item.id === prompt.id ? prompt : item)));
     setDrafts((all) => { const { [prompt.id]: _gone, ...rest } = all; return rest; });
   };
+  const setDraft = (id: string, value: string): void => setDrafts((all) => ({ ...all, [id]: value }));
   const put = async (id: string, value: string): Promise<PromptInfo> => (await sendJson<{ prompt: PromptInfo }>('PUT', `/api/prompts/${id}`, { text: value })).prompt;
 
   const save = async (): Promise<void> => {
     setBusy(true);
     setStatus(null);
+    // A reset's Undo would now overwrite this save with older text.
+    setToast(null);
     try {
       settle(await put(current.id, trimmed));
       setStatus({ id: current.id, kind: 'ok', text: 'Saved. The next draft uses it.' });
@@ -50,20 +53,27 @@ function PromptsEditor({ initial }: { initial: PromptsPayload }) {
 
   const reset = async (): Promise<void> => {
     setStatus(null);
+    const { id, title } = current;
+    // What is in the box and not saved: Undo gives it back too, so a reset never costs typing.
+    const typed = drafts[id];
     if (!current.customized) {
       // Only typed, never saved: nothing on the server to undo.
-      setDrafts((all) => { const { [current.id]: _gone, ...rest } = all; return rest; });
+      setDrafts((all) => { const { [id]: _gone, ...rest } = all; return rest; });
+      if (typed !== undefined) setToast({ id: Date.now(), text: `Reset ${title} to default`, undo: () => setDraft(id, typed) });
       return;
     }
     const previous = current.text;
-    const { id, title } = current;
     setBusy(true);
     try {
       const prompt = (await sendJson<{ prompt: PromptInfo }>('DELETE', `/api/prompts/${id}`)).prompt;
       settle(prompt);
       setToast({
         id: Date.now(), text: `Reset ${title} to default`,
-        undo: () => { void put(id, previous).then(settle).catch(() => setToast({ id: Date.now(), text: 'Could not restore your edit.', kind: 'error' })); },
+        undo: () => {
+          void put(id, previous)
+            .then((restored) => { settle(restored); if (typed !== undefined) setDraft(id, typed); })
+            .catch(() => setToast({ id: Date.now(), text: 'Could not restore your edit.', kind: 'error' }));
+        },
       });
     } catch (err) {
       setStatus({ id, kind: 'error', text: err instanceof Error ? err.message : 'Could not reset.' });
@@ -75,7 +85,7 @@ function PromptsEditor({ initial }: { initial: PromptsPayload }) {
   return (
     <div className="rounded-2xl bg-surface p-5 sm:p-6">
       <p className="mb-5 max-w-prose text-sm leading-relaxed text-ink-muted">
-        This is the wording Claude is given when it drafts. A saved edit is used by the next draft, with no restart. The safety rules, character limits and reply format are added by the app after your text and cannot be changed here.
+        This is the wording Claude is given when it drafts. A saved edit is used by the next draft, with no restart. The app keeps its own safety rules, the character limits and the reply format around your text, and they cannot be changed here.
       </p>
       <div className="grid gap-6 md:grid-cols-[17rem_minmax(0,1fr)]">
         <nav aria-label="Prompts" className="flex flex-col gap-1.5">
@@ -107,7 +117,7 @@ function PromptsEditor({ initial }: { initial: PromptsPayload }) {
           <textarea
             aria-label={current.title}
             value={text}
-            onChange={(event) => { setStatus(null); setDrafts((all) => ({ ...all, [current.id]: event.target.value })); }}
+            onChange={(event) => { setStatus(null); setToast(null); setDraft(current.id, event.target.value); }}
             spellCheck
             className={cn(FIELD_INPUT, 'h-56 resize-y py-2.5 text-[13px] leading-relaxed')}
           />

@@ -137,3 +137,52 @@ describe('PromptsPanel', () => {
     expect(within(details).queryByRole('textbox')).toBeNull();
   });
 });
+
+describe('PromptsPanel reset and undo never lose typing', () => {
+  it('Undo goes away once that prompt is edited, so it cannot wipe new typing', async () => {
+    server[0]!.text = 'No lists.'; server[0]!.customized = true;
+    render(<PromptsPanel />);
+    await loaded();
+    fireEvent.click(screen.getByRole('button', { name: 'Reset to default' }));
+    await screen.findByRole('button', { name: 'Undo' });
+    fireEvent.change(box('Writing style'), { target: { value: 'A brand new version' } });
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull());
+    expect(box('Writing style').value).toBe('A brand new version');
+  });
+
+  it('Undo goes away once the prompt is saved again, so it cannot overwrite the newer save', async () => {
+    server[0]!.text = 'No lists.'; server[0]!.customized = true;
+    render(<PromptsPanel />);
+    await loaded();
+    fireEvent.click(screen.getByRole('button', { name: 'Reset to default' }));
+    await screen.findByRole('button', { name: 'Undo' });
+    fireEvent.change(box('Writing style'), { target: { value: 'Newer text' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByRole('status');
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull());
+    expect(server[0]!.text).toBe('Newer text');
+  });
+
+  it('resetting a customized prompt that also has unsaved typing: Undo brings back both the saved edit and the typing', async () => {
+    server[0]!.text = 'Saved edit.'; server[0]!.customized = true;
+    render(<PromptsPanel />);
+    await loaded();
+    fireEvent.change(box('Writing style'), { target: { value: 'Typed on top, not saved' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Reset to default' }));
+    await waitFor(() => expect(box('Writing style').value).toBe('Keep it short.'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(server[0]!.text).toBe('Saved edit.'));
+    await waitFor(() => expect(box('Writing style').value).toBe('Typed on top, not saved'));
+  });
+
+  it('resetting typed text that was never saved offers Undo too, with no request either way', async () => {
+    render(<PromptsPanel />);
+    await loaded();
+    fireEvent.change(box('Writing style'), { target: { value: 'half typed' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Reset to default' }));
+    expect(box('Writing style').value).toBe('Keep it short.');
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(box('Writing style').value).toBe('half typed'));
+    expect(calls.some((c) => c.method === 'DELETE' || c.method === 'PUT')).toBe(false);
+  });
+});

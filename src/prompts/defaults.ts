@@ -46,20 +46,20 @@ export const PROMPTS: Record<PromptId, PromptMeta> = {
     title: 'First message',
     usedFor: 'Scheduled routines and your assistant\'s draft_outreach, for the first message after someone accepts.',
     defaultText: 'Write the first message after acceptance. Reference the actual role and one concrete proof point from the profile. Respect messageMaxChars.',
-    locked: 'The approval rules (nothing is sent from a draft), never inventing an employer, a metric or a shared connection, the untrusted-data instruction, and the full person, campaign and profile packet with their profile text and recent posts.',
+    locked: 'The approval rules (nothing is sent from a draft), never inventing an employer, a metric or a shared connection, the character limit from your Limits settings, the rules against placeholders and the characters [ ] < > { }, the untrusted-data instruction, and the full person, campaign and profile packet with their profile text and recent posts.',
   },
   connection_note: {
     id: 'connection_note',
     title: 'Connection note',
     usedFor: 'Scheduled routines and your assistant\'s draft_outreach, for the note on a connection request.',
     defaultText: 'Write a connection note using the campaign, the person, and the profile. Respect noteMaxChars. No links, no resume talk, no flattery about "synergy".',
-    locked: 'The approval rules (nothing is sent from a draft), never inventing an employer, a metric or a shared connection, the untrusted-data instruction, and the full person, campaign and profile packet with their profile text and recent posts.',
+    locked: 'The approval rules (nothing is sent from a draft), never inventing an employer, a metric or a shared connection, the character limit from your Limits settings, the rules against placeholders and the characters [ ] < > { }, the untrusted-data instruction, and the full person, campaign and profile packet with their profile text and recent posts.',
   },
   follow_up: {
     id: 'follow_up',
     title: 'Follow-up',
     usedFor: 'Scheduled routines and your assistant\'s draft_outreach, for a follow-up when there was no reply.',
     defaultText: 'Write a short follow-up that adds one new piece of value. Do not guilt them, do not ask "just checking in". Respect messageMaxChars.',
-    locked: 'The approval rules (nothing is sent from a draft), never inventing an employer, a metric or a shared connection, the untrusted-data instruction, and the full person, campaign and profile packet with their profile text and recent posts.',
+    locked: 'The approval rules (nothing is sent from a draft), never inventing an employer, a metric or a shared connection, the character limit from your Limits settings, the rules against placeholders and the characters [ ] < > { }, the untrusted-data instruction, and the full person, campaign and profile packet with their profile text and recent posts.',
   },
 };
