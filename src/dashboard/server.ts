@@ -120,6 +120,10 @@ const CompanyBody = z.object({
 const SendBody = z.object({ personId: z.string().min(1), textHash: z.string().min(1) });
 const ID = '([A-Za-z0-9_-]+)';
 const ACTION_ROUTE = new RegExp(`^/api/(?:person/${ID}/(read-and-draft|draft-check|review|check-replies|check-accepted)|approval/${ID}/(send))$`);
+const MAX_NOTE_LENGTH = 2000;
+const NoteBody = z.object({ note: z.string().max(MAX_NOTE_LENGTH) });
+/** A person's note: a local write, deliberately separate from ACTION_ROUTE (which needs the live MCP). */
+const NOTE_ROUTE = new RegExp(`^/api/person/${ID}/note$`);
 /** The checks that are not about one person: every pending invite, or the whole inbox. */
 const CHECK_ROUTE = /^\/api\/(check-accepted|check-inbox)$/;
 
@@ -382,6 +386,19 @@ export async function startDashboardServer(opts: {
         const only = { personId, ...(campaignId === undefined ? {} : { campaignId }) };
         const result = clearRung(store, rung as ClearableRung, now(), only);
         json(res, 200, result);
+        return;
+      }
+
+      // A local write like snooze: it needs no browser, so it works with or without `opts.actions`.
+      // It never matches ACTION_ROUTE (whose person verbs do not include `note`), so the two cannot shadow each other.
+      const noteRoute = NOTE_ROUTE.exec(url.pathname);
+      if (noteRoute) {
+        if (req.method !== 'POST') { json(res, 405, { error: 'use POST to save a note' }); return; }
+        const personId = noteRoute[1] as string;
+        const parsed = NoteBody.safeParse(await readJsonBody(req));
+        if (!parsed.success) { json(res, 400, { error: `note must be a string of at most ${MAX_NOTE_LENGTH} characters`, code: 'INVALID_INPUT' }); return; }
+        if (!store.raw().people.some((person) => person.id === personId)) { json(res, 404, { error: 'no such person' }); return; }
+        json(res, 200, { personId, notes: store.setPersonNote(personId, parsed.data.note).notes });
         return;
       }
 
