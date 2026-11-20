@@ -119,7 +119,9 @@ const CompanyBody = z.object({
 }).strict();
 const SendBody = z.object({ personId: z.string().min(1), textHash: z.string().min(1) });
 const ID = '([A-Za-z0-9_-]+)';
-const ACTION_ROUTE = new RegExp(`^/api/(?:person/${ID}/(read-and-draft|draft-check|review)|approval/${ID}/(send))$`);
+const ACTION_ROUTE = new RegExp(`^/api/(?:person/${ID}/(read-and-draft|draft-check|review|check-replies|check-accepted)|approval/${ID}/(send))$`);
+/** The checks that are not about one person: every pending invite, or the whole inbox. */
+const CHECK_ROUTE = /^\/api\/(check-accepted|check-inbox)$/;
 
 export interface DashboardServer {
   server: http.Server;
@@ -314,29 +316,44 @@ export async function startDashboardServer(opts: {
       }
 
       const actionRoute = ACTION_ROUTE.exec(url.pathname);
-      if (actionRoute) {
+      const checkRoute = CHECK_ROUTE.exec(url.pathname);
+      if (actionRoute || checkRoute) {
         if (req.method !== 'POST') { json(res, 405, { error: 'use POST' }); return; }
         const actions = opts.actions;
         if (!actions) { json(res, 503, { error: 'start the MCP to use this', code: 'DASHBOARD_READONLY' }); return; }
         try {
           const body = await readJsonBody(req);
-          const kind = actionRoute[2] ?? actionRoute[4];
+          const kind = checkRoute ? checkRoute[1] : (actionRoute?.[2] ?? actionRoute?.[4]);
           // Checked after the body is read, right before the action: nothing new starts while draining.
           // A courtesy draft-check touches no browser and no approval, so it still answers.
           if (kind !== 'draft-check' && draining()) throw shuttingDown();
+          if (checkRoute) {
+            json(res, 200, kind === 'check-inbox' ? await actions.checkInbox() : await actions.checkAccepted({}));
+            return;
+          }
+          // Past this point the person/approval route matched: the sibling check route returned above.
+          const route = actionRoute as RegExpExecArray;
           if (kind === 'read-and-draft') {
-            json(res, 200, await actions.readAndDraft(actionRoute[1] as string));
+            json(res, 200, await actions.readAndDraft(route[1] as string));
+            return;
+          }
+          if (kind === 'check-replies') {
+            json(res, 200, await actions.checkReplies(route[1] as string));
+            return;
+          }
+          if (kind === 'check-accepted') {
+            json(res, 200, await actions.checkAccepted({ personId: route[1] as string }));
             return;
           }
           if (kind === 'send') {
             const parsed = SendBody.safeParse(body);
             if (!parsed.success) { json(res, 400, { error: 'personId and textHash are required', code: 'INVALID_INPUT' }); return; }
-            json(res, 200, await actions.send({ approvalId: actionRoute[3] as string, ...parsed.data }));
+            json(res, 200, await actions.send({ approvalId: route[3] as string, ...parsed.data }));
             return;
           }
           const parsed = TextBody.safeParse(body);
           if (!parsed.success) { json(res, 400, { error: 'text must be a string', code: 'INVALID_INPUT' }); return; }
-          const personId = actionRoute[1] as string;
+          const personId = route[1] as string;
           json(res, 200, kind === 'draft-check' ? actions.checkDraft(personId, parsed.data.text) : await actions.review(personId, parsed.data.text));
         } catch (err) {
           const { status, body: errBody } = actionErrorResponse(err);
