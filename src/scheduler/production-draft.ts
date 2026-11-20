@@ -16,7 +16,7 @@ const unavailable = (message: string): AppError => new AppError('DRAFT_UNAVAILAB
  */
 export function claudeDraftFn(deps: Deps, runClaude: ClaudeRunner = runClaudeCli): DraftFn {
   return async (personId, stage) => {
-    const prompt = await draftOutreachPrompt(deps, { personId, stage });
+    const prompt = await draftOutreachPrompt(deps, { personId, stage }, { forAgent: false });
     const base = prompt.messages[0]?.content.text ?? '';
     if (base === '') throw unavailable('No draft prompt could be built for this person');
     const text = `${base}\n\nReply with the draft message text only: no preamble, no quotes, no markdown.`;

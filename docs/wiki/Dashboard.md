@@ -156,13 +156,15 @@ Settings > Prompts lets you edit the wording Claude is given when it drafts, wit
 
 **Where it is stored.** Only your edits are saved, in `prompts.json` in the data folder (mode 0600). Delete the file to reset everything. A malformed file is ignored and the defaults apply. Saving a prompt is a local write, so it works on a view-only dashboard.
 
+**Humanizer.** Every draft Claude writes from these prompts then goes through a second Claude pass that applies the humanizer skill (see Humanizer and Variants). That pass is not part of the editable wording. If it fails, the editor shows "Not humanized" and sending that draft unchanged is refused; edit it and it is yours to send.
+
 ## Usage
 
 The dashboard keeps a small log of what the tools cost, so you can see where tokens, money and browser time go.
 
 **What is recorded.** Four kinds of event, each with sizes, counts, durations and outcomes only:
 
-- **Claude drafting.** Each run of the `claude` CLI (reply drafts, Personalize, scheduled drafts): the model, input, output and cache tokens, and the cost the CLI reported. These numbers are exact.
+- **Claude drafting.** Each run of the `claude` CLI (reply drafts, Personalize, scheduled drafts, and the humanizer pass that follows each): the model, input, output and cache tokens, and the cost the CLI reported. These numbers are exact.
 - **MCP tool traffic.** Each tool call: the tool name, how long the request and the result were, and an estimated token count for each. These numbers are estimates. The size of the tool list a client loads at the start of a session is recorded the same way.
 - **Browser time.** For each browser action: its label, how long it waited for the browser and how long it held it.
 - **Dashboard actions.** The action name, how long it took and whether it failed.
