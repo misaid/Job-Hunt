@@ -207,3 +207,74 @@ describe('usageToday', () => {
     expect(usageToday([browser(TODAY)], NOW, 'UTC')).toEqual({ tokensEst: 0, costUsd: 0 });
   });
 });
+
+describe('today window boundaries', () => {
+  const calls = (events: UsageEvent[], now: string, zone: string): number => usageSummary(events, new Date(now), 'today', zone).mcp.calls;
+
+  it('an event exactly at local midnight is today and one millisecond before is not (UTC)', () => {
+    const now = '2026-11-19T15:00:00.000Z';
+    expect(calls([tool('2026-11-19T00:00:00.000Z')], now, 'UTC')).toBe(1);
+    expect(calls([tool('2026-11-18T23:59:59.999Z')], now, 'UTC')).toBe(0);
+    expect(calls([tool('2026-11-20T00:00:00.000Z')], now, 'UTC')).toBe(0);
+  });
+
+  it('the same holds at Vancouver midnight (08:00Z in November)', () => {
+    const now = '2026-11-19T20:00:00.000Z';
+    expect(calls([tool('2026-11-19T08:00:00.000Z')], now, 'America/Vancouver')).toBe(1);
+    expect(calls([tool('2026-11-19T07:59:59.999Z')], now, 'America/Vancouver')).toBe(0);
+  });
+
+  it('a Vancouver fall-back day lasts 25 hours', () => {
+    const now = '2026-11-01T20:00:00.000Z';
+    expect(calls([tool('2026-11-01T07:00:00.000Z')], now, 'America/Vancouver')).toBe(1);
+    expect(calls([tool('2026-11-01T06:59:59.999Z')], now, 'America/Vancouver')).toBe(0);
+    expect(calls([tool('2026-11-02T07:59:59.999Z')], now, 'America/Vancouver')).toBe(1);
+    expect(calls([tool('2026-11-02T08:00:00.000Z')], now, 'America/Vancouver')).toBe(0);
+  });
+
+  it('a Vancouver spring-forward day lasts 23 hours', () => {
+    const now = '2026-03-08T20:00:00.000Z';
+    expect(calls([tool('2026-03-08T08:00:00.000Z')], now, 'America/Vancouver')).toBe(1);
+    expect(calls([tool('2026-03-08T07:59:59.999Z')], now, 'America/Vancouver')).toBe(0);
+    expect(calls([tool('2026-03-09T06:59:59.999Z')], now, 'America/Vancouver')).toBe(1);
+    expect(calls([tool('2026-03-09T07:00:00.000Z')], now, 'America/Vancouver')).toBe(0);
+  });
+
+  it('a Berlin fall-back day lasts 25 hours', () => {
+    const now = '2026-10-25T12:00:00.000Z';
+    expect(calls([tool('2026-10-24T22:00:00.000Z')], now, 'Europe/Berlin')).toBe(1);
+    expect(calls([tool('2026-10-24T21:59:59.999Z')], now, 'Europe/Berlin')).toBe(0);
+    expect(calls([tool('2026-10-25T22:59:59.999Z')], now, 'Europe/Berlin')).toBe(1);
+    expect(calls([tool('2026-10-25T23:00:00.000Z')], now, 'Europe/Berlin')).toBe(0);
+  });
+
+  it('usageToday uses the same window', () => {
+    const now = new Date('2026-11-01T20:00:00.000Z');
+    expect(usageToday([tool('2026-11-02T07:59:59.999Z')], now, 'America/Vancouver')).not.toBeNull();
+    expect(usageToday([tool('2026-11-02T08:00:00.000Z')], now, 'America/Vancouver')).toBeNull();
+  });
+
+  it('an unknown zone falls back to UTC rather than throwing', () => {
+    expect(calls([tool('2026-11-19T00:00:00.000Z')], '2026-11-19T15:00:00.000Z', 'Not/AZone')).toBe(1);
+  });
+});
+
+describe('malformed events', () => {
+  it('a missing numeric field contributes 0 and never NaN or null', () => {
+    const bad = [
+      { at: TODAY, kind: 'claude_cli', outcome: 'ok', purpose: 'reply_draft', model: 'm', durationMs: 1, apiDurationMs: 1, attempt: 1 },
+      { at: TODAY, kind: 'claude_cli', outcome: 'ok', purpose: 'reply_draft', model: 'm', inputTokens: 'x', outputTokens: 5, cacheCreationTokens: null, cacheReadTokens: 1, costUsd: Number.NaN, durationMs: 1, apiDurationMs: 1, attempt: 1 },
+      { at: TODAY, kind: 'mcp_tool', outcome: 'ok', tool: 't', sentTokensEst: 3 },
+      { at: TODAY, kind: 'browser_action', outcome: 'ok', label: 'x', priority: 'p' },
+      { at: TODAY, kind: 'session', outcome: 'ok', toolCount: 1 },
+    ] as unknown as UsageEvent[];
+    const p = usageSummary(bad, NOW, 'today', 'UTC');
+    expect(p.claude).toEqual({
+      calls: 2, noUsage: 1, inputTokens: 0, outputTokens: 5, cacheTokens: 1, costUsd: 0,
+      byPurpose: [{ purpose: 'reply_draft', calls: 2, tokens: 6, costUsd: 0 }],
+    });
+    expect(p.mcp).toEqual({ calls: 1, sentTokensEst: 3, returnedTokensEst: 0, topTools: [{ tool: 't', calls: 1, returnedTokensEst: 0 }], definitionsTokensEst: null });
+    expect(p.browser).toEqual({ heldMs: 0, waitedMs: 0, slowest: [{ label: 'x', count: 1, heldMs: 0, maxHeldMs: 0 }] });
+    expect(usageToday(bad, NOW, 'UTC')).toEqual({ tokensEst: 9, costUsd: 0 });
+  });
+});

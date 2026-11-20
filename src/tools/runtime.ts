@@ -37,7 +37,10 @@ function safeUsage(deps: MutableDeps): { todayTokensEst: number; definitionsToke
   try {
     const now = deps.now();
     let timeZone = '';
-    try { timeZone = deps.store.raw().settings.timezone; } catch { /* the host zone is a fine fallback */ }
+    // A standby must not open the owner's database (opening takes its write lock), so it uses the host zone.
+    if (runtime.mode() === 'active') {
+      try { timeZone = deps.store.raw().settings.timezone; } catch { /* the host zone is a fine fallback */ }
+    }
     const events = readUsage(deps.config.dataDir, new Date(now.getTime() - 30 * 86_400_000).toISOString());
     const today = usageSummary(events, now, 'today', timeZone);
     return {

@@ -581,7 +581,7 @@ export async function startDashboardServer(opts: {
       const state = reader.read();
       if (url.pathname === '/api/summary') {
         const at = now();
-        // A calendar day is at most 26 hours back from now in any zone, so the summary reads only that much of the log.
+        // A calendar day starts at most 25 hours before now in any zone, so the summary reads the last 36 hours of the log, not all of it.
         let today: ReturnType<typeof usageToday> = null;
         try { today = usageToday(readUsage(opts.config.dataDir, new Date(at.getTime() - 36 * 3_600_000).toISOString()), at, state.settings.timezone); } catch { /* the strip must load without the usage log */ }
         json(res, 200, summaryPayload(state, at, opts.browserQueue?.(), today));

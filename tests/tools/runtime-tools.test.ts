@@ -159,6 +159,26 @@ describe('mcp_status usage', () => {
     }
   });
 
+  it('on standby never touches the store: no state.db is created and store.raw is not called', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lmcp-usage-standby-'));
+    try {
+      const deps = buildStandbyDeps(loadConfig({ LINKEDIN_MCP_DATA_DIR: dir }));
+      const raw = vi.spyOn(deps.store, 'raw');
+      const before = fs.readdirSync(dir).sort();
+      const { call, close } = await setup({}, deps);
+      const r = await call('mcp_status');
+      expect(r.body.data.mode).toBe('standby');
+      expect(r.body.data.usage).toEqual({ todayTokensEst: 0, definitionsTokensEst: null });
+      expect(raw).not.toHaveBeenCalled();
+      expect(fs.existsSync(path.join(dir, 'state.db'))).toBe(false);
+      expect(fs.existsSync(path.join(dir, 'state.db-wal'))).toBe(false);
+      expect(fs.readdirSync(dir).filter((f) => f.startsWith('state')).sort()).toEqual(before.filter((f) => f.startsWith('state')));
+      await close();
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('never throws when the log cannot be read', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lmcp-usage-bad-'));
     try {
