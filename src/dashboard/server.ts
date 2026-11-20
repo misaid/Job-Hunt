@@ -121,7 +121,7 @@ const CompanyBody = z.object({
 const VariantBody = z.object({ variantId: z.string().min(1) });
 const SendBody = z.object({ personId: z.string().min(1), textHash: z.string().min(1) });
 const ID = '([A-Za-z0-9_-]+)';
-const ACTION_ROUTE = new RegExp(`^/api/(?:person/${ID}/(read-and-draft|draft-check|review|check-replies|check-accepted|variant-draft)|approval/${ID}/(send))$`);
+const ACTION_ROUTE = new RegExp(`^/api/(?:person/${ID}/(read-and-draft|draft-check|review|check-replies|check-accepted|variant-draft|personalize)|approval/${ID}/(send))$`);
 const MAX_NOTE_LENGTH = 2000;
 const NoteBody = z.object({ note: z.string().max(MAX_NOTE_LENGTH) });
 /** A person's note: a local write, deliberately separate from ACTION_ROUTE (which needs the live MCP). */
@@ -355,6 +355,12 @@ export async function startDashboardServer(opts: {
             const parsed = VariantBody.safeParse(body);
             if (!parsed.success) { json(res, 400, { error: 'variantId must be a non-empty string', code: 'INVALID_INPUT' }); return; }
             json(res, 200, await actions.variantDraft(route[1] as string, parsed.data.variantId));
+            return;
+          }
+          if (kind === 'personalize') {
+            const parsed = VariantBody.safeParse(body);
+            if (!parsed.success) { json(res, 400, { error: 'variantId must be a non-empty string', code: 'INVALID_INPUT' }); return; }
+            json(res, 200, await actions.personalize(route[1] as string, parsed.data.variantId));
             return;
           }
           if (kind === 'send') {

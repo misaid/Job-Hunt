@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import type { Deps } from '../deps.js';
 import { AppError, type ErrorCode } from '../errors.js';
 import type { BrowserMutex } from '../runtime/browser-mutex.js';
-import { draftReply, runClaudeCli, type ClaudeRunner } from '../agent/claude-draft.js';
+import { draftReply, personalizeVariant, runClaudeCli, type ClaudeRunner } from '../agent/claude-draft.js';
 import { checkAcceptedConnections, checkInbox, checkReplies, getOutreachContext } from '../tools/discovery.js';
 import { prepareMessage, sendMessage } from '../tools/actions.js';
 import { personMediaKey } from '../media/paths.js';
@@ -274,7 +274,8 @@ export function createDashboardActions(
     });
   }
 
-  async function variantDraft(personId: string, variantRef: string): Promise<VariantDraftResult> {
+  /** Resolves a first-message variant and fills it for this person. Reads the store only. */
+  function fillFor(personId: string, variantRef: string) {
     const person = deps.store.getPerson(personId);
     const variantId = resolveVariantId(deps.store, variantRef);
     const variant = deps.store.listVariants().find((v) => v.id === variantId);
@@ -293,7 +294,31 @@ export function createDashboardActions(
       company: campaign ? campaign.company : person.company,
       roleTitle: campaign ? campaign.roleTitle : null,
     });
+    return { person, campaign, campaignId, variant, text, unfilled };
+  }
+
+  async function variantDraft(personId: string, variantRef: string): Promise<VariantDraftResult> {
+    const { variant, text, unfilled } = fillFor(personId, variantRef);
     return { text, check: checkDraft(personId, text), variantId: variant.id, code: variant.code, unfilled };
+  }
+
+  /** The filled variant, reworked by Claude. Uses no browser and writes nothing: the owner reviews the text like any draft. */
+  function personalize(personId: string, variantRef: string): Promise<VariantDraftResult> {
+    return guarded(`personalize:${personId}`, 'a personalize for this person', async () => {
+      const { person, campaign, campaignId, variant, text: filled, unfilled } = fillFor(personId, variantRef);
+      const ctx = await getOutreachContext(deps, { personId, ...(campaignId ? { campaignId } : {}) });
+      const text = await personalizeVariant({
+        person: { name: person.name, headline: person.headline, company: person.company },
+        campaign: campaign
+          ? { company: campaign.company, roleTitle: campaign.roleTitle, jobDescription: campaign.jobDescription }
+          : null,
+        profile: ctx.profile,
+        template: variant.template,
+        filled,
+        limits: { messageMaxChars: ctx.limits.messageMaxChars },
+      }, opts.runClaude ?? runClaudeCli);
+      return { text, check: checkDraft(personId, text), variantId: variant.id, code: variant.code, unfilled };
+    });
   }
 
   return {
@@ -305,6 +330,7 @@ export function createDashboardActions(
     checkAccepted: checkAcceptedFor,
     checkInbox: checkInboxNow,
     variantDraft,
+    personalize,
   };
 }
 

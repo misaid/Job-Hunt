@@ -15,4 +15,6 @@ export interface DashboardActions {
   checkInbox(): Promise<CheckInboxResult>;
   /** Fill a first_message variant (id or code) for this person. No browser, no approval: the owner reviews it like any draft. */
   variantDraft(personId: string, variantRef: string): Promise<VariantDraftResult>;
+  /** variantDraft, then Claude reworks the filled text for this person. No browser, no approval, nothing stored. `unfilled` is the template's. */
+  personalize(personId: string, variantRef: string): Promise<VariantDraftResult>;
 }

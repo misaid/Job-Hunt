@@ -44,6 +44,7 @@ const stub = (): DashboardActions => ({
   checkAccepted: vi.fn(),
   checkInbox: vi.fn(),
   variantDraft: vi.fn(async () => RESULT),
+  personalize: vi.fn(),
 });
 const ROUTE = '/api/person/p1/variant-draft';
 
