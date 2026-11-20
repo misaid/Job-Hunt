@@ -30,3 +30,14 @@ export function hourInZone(now: Date, timeZone: string): number {
   const hour = Number(parts.find((part) => part.type === 'hour')?.value);
   return Number.isInteger(hour) ? hour % 24 : now.getHours();
 }
+
+/** The calendar day (YYYY-MM-DD) of an instant in a zone; an empty zone follows the host zone. */
+export function dayInZone(at: Date, timeZone: string): string {
+  const zone = timeZone.trim();
+  const format = (tz: string | undefined): string => new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(at);
+  try {
+    return format(zone === '' ? undefined : zone);
+  } catch {
+    return format('UTC');
+  }
+}

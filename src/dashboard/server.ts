@@ -18,7 +18,9 @@ import { clearRung } from '../domain/today-clear.js';
 import { snoozePerson, unsnoozePerson } from '../domain/snooze.js';
 import type { ClearableRung } from '../shared/analytics-contract.js';
 import type { BrowserQueueSnapshot } from '../runtime/browser-mutex.js';
-import { recordUsage } from '../usage/log.js';
+import { readUsage, recordUsage } from '../usage/log.js';
+import { usageSummary, usageToday } from '../usage/summary.js';
+import type { UsageRange } from '../shared/api-contract.js';
 import type { JobStatus, Settings } from '../types.js';
 import {
   summaryPayload, jobsPayload, peoplePayload, campaignsPayload, campaignPayload, perfPayload,
@@ -577,7 +579,26 @@ export async function startDashboardServer(opts: {
       }
 
       const state = reader.read();
-      if (url.pathname === '/api/summary') { json(res, 200, summaryPayload(state, now(), opts.browserQueue?.())); return; }
+      if (url.pathname === '/api/summary') {
+        const at = now();
+        // A calendar day is at most 26 hours back from now in any zone, so the summary reads only that much of the log.
+        let today: ReturnType<typeof usageToday> = null;
+        try { today = usageToday(readUsage(opts.config.dataDir, new Date(at.getTime() - 36 * 3_600_000).toISOString()), at, state.settings.timezone); } catch { /* the strip must load without the usage log */ }
+        json(res, 200, summaryPayload(state, at, opts.browserQueue?.(), today));
+        return;
+      }
+      if (url.pathname === '/api/usage') {
+        const range = url.searchParams.get('range') ?? 'today';
+        if (range !== 'today' && range !== '7d' && range !== '30d') {
+          json(res, 400, { error: 'range must be today, 7d, or 30d', code: 'INVALID_INPUT' });
+          return;
+        }
+        const at = now();
+        // Always the last 30 days, so the tool-definitions line is there whatever the range.
+        const events = readUsage(opts.config.dataDir, new Date(at.getTime() - 30 * 86_400_000).toISOString());
+        json(res, 200, usageSummary(events, at, range as UsageRange, state.settings.timezone));
+        return;
+      }
       if (url.pathname === '/api/jobs') { json(res, 200, jobsPayload(state)); return; }
       if (url.pathname === '/api/people') { json(res, 200, peoplePayload(state)); return; }
       if (url.pathname === '/api/campaigns') { json(res, 200, campaignsPayload(state)); return; }

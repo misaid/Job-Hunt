@@ -13,6 +13,7 @@ import { registerTool } from '../../src/mcp/register.js';
 import { buildStandbyDeps, type Deps } from '../../src/deps.js';
 import { loadConfig } from '../../src/config.js';
 import { actionLogPath, appendActionLog } from '../../src/tools/log.js';
+import { recordUsage } from '../../src/usage/log.js';
 
 const holder: LockHolder = {
   pid: 4242, startedAt: '2026-10-27T08:00:00.000Z', lastActivityAt: '2026-10-27T09:30:00.000Z',
@@ -119,6 +120,54 @@ describe('mcp_status health', () => {
       expect(health.capsLeft.invitesToday).toBeGreaterThan(0);
       expect(JSON.stringify(health)).not.toContain(dir);
       expect(JSON.stringify(health)).not.toContain('secret text');
+      await close();
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('mcp_status usage', () => {
+  it('gives zero and null when there is no usage log, on standby', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lmcp-usage-empty-'));
+    try {
+      const { call, close } = await setup({}, buildStandbyDeps(loadConfig({ LINKEDIN_MCP_DATA_DIR: dir })));
+      expect((await call('mcp_status')).body.data.usage).toEqual({ todayTokensEst: 0, definitionsTokensEst: null });
+      await close();
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("reports today's token estimate and the latest definitions size, without opening the browser", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lmcp-usage-'));
+    try {
+      const deps = buildStandbyDeps(loadConfig({ LINKEDIN_MCP_DATA_DIR: dir }));
+      const now = deps.now().toISOString();
+      recordUsage(dir, { at: now, kind: 'session', outcome: 'ok', toolCount: 30, definitionsTokensEst: 7000 });
+      recordUsage(dir, { at: now, kind: 'mcp_tool', outcome: 'ok', tool: 'list_jobs', argBytes: 1, resultBytes: 1, sentTokensEst: 5, returnedTokensEst: 95, durationMs: 1 });
+      recordUsage(dir, { at: now, kind: 'claude_cli', outcome: 'ok', purpose: 'personalize', model: 'm', inputTokens: 10, outputTokens: 20, cacheCreationTokens: 3, cacheReadTokens: 2, costUsd: 0.01, durationMs: 1, apiDurationMs: 1, attempt: 1 });
+      runtime.setActive(fakeLock);
+      const isReady = vi.fn();
+      deps.browser = { isReady } as never;
+      const { call, close } = await setup({}, deps);
+      expect((await call('mcp_status')).body.data.usage).toEqual({ todayTokensEst: 135, definitionsTokensEst: 7000 });
+      expect(isReady).not.toHaveBeenCalled();
+      await close();
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('never throws when the log cannot be read', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lmcp-usage-bad-'));
+    try {
+      fs.mkdirSync(path.join(dir, 'usage.log'));
+      const deps = buildStandbyDeps(loadConfig({ LINKEDIN_MCP_DATA_DIR: dir }));
+      const { call, close } = await setup({}, deps);
+      const r = await call('mcp_status');
+      expect(r.isError).not.toBe(true);
+      expect(r.body.data.usage).toEqual({ todayTokensEst: 0, definitionsTokensEst: null });
       await close();
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });

@@ -27,6 +27,8 @@ export interface SummaryPayload {
   /** Today's progress against the daily goals in Settings (a goal of 0 means hide the ring). */
   goals: Record<'applied' | 'invites' | 'messages', { value: number; goal: number }>;
   nextInterview: { jobId: string; title: string; company: string; at: string } | null;
+  /** Today's estimated tokens (MCP tool traffic plus claude CLI runs) and claude cost; null when nothing was recorded today. */
+  usageToday: { tokensEst: number; costUsd: number } | null;
   /** Who holds the shared browser and how many requests queue behind them. */
   browserQueue: BrowserQueueStatus;
 }
@@ -245,3 +247,32 @@ export type SendResult = { status: 'sent' | 'ambiguous'; interactionAt: string }
 export interface CheckRepliesResult { newReply: boolean; messageCount: number }
 export interface CheckAcceptedResult { newlyConnected: number; stillPending: number; notChecked: number }
 export interface CheckInboxResult { checked: number; newReplies: { personId: string; name: string }[]; ambiguous: number }
+
+export type UsageRange = 'today' | '7d' | '30d';
+export interface UsagePayload {
+  range: UsageRange;
+  claude: {
+    calls: number;
+    /** Claude runs whose four token fields are all zero: an error, a timeout, or an envelope with no usage. */
+    noUsage: number;
+    inputTokens: number;
+    outputTokens: number;
+    /** Cache creation plus cache read tokens. */
+    cacheTokens: number;
+    costUsd: number;
+    byPurpose: { purpose: string; calls: number; tokens: number; costUsd: number }[];
+  };
+  mcp: {
+    calls: number;
+    sentTokensEst: number;
+    returnedTokensEst: number;
+    topTools: { tool: string; calls: number; returnedTokensEst: number }[];
+    definitionsTokensEst: number | null;
+  };
+  browser: {
+    heldMs: number;
+    waitedMs: number;
+    slowest: { label: string; count: number; heldMs: number; maxHeldMs: number }[];
+  };
+  dashboard: { action: string; count: number; errors: number }[];
+}
