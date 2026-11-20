@@ -540,13 +540,15 @@ function PersonPane({ personId, title, subtitle, score, rung, snoozedAt, onSnooz
     setVariantId(null); setFilling(false); setPersonalizing(false); setFillNote(null); setUnfilled([]);
     edit('');
   };
-  const startReview = (): void => { if (draft !== null) void flow.start(draft, variantId ?? undefined); };
+  // The variant whose answer is in the editor, never a pick still on its way: the send must count toward the text it carries.
+  const startReview = (): void => { if (draft !== null) void flow.start(draft, seededId.current ?? undefined); };
 
   // Eligible only for someone accepted who has nothing prepared. Once the owner starts their own text the picker goes.
   const pickerEligible = rung === 'accepted_not_messaged' && data !== null && savedDraft === null && !cleared && (draft === null || draft.trim() === '' || variantId !== null);
   const stillOpen = unfilled.filter((token) => draft !== null && draft.includes(token));
 
-  const gate = canReview(check, busy || reviewing);
+  // A pick or a Personalize on its way is about to change the text: no review until it lands.
+  const gate = canReview(check, busy || reviewing || filling || personalizing);
   commands.current = {
     read: () => { if (waiting && draft === null && !busy && !readonly && !reviewing && !sending) void readAndDraft(); },
     review: () => { if (draft !== null && gate.enabled && !readonly && !reviewing && !sending) startReview(); },
@@ -572,6 +574,7 @@ function PersonPane({ personId, title, subtitle, score, rung, snoozedAt, onSnooz
           draft={draft}
           check={check}
           busy={busy || reviewing}
+          filling={filling || personalizing}
           editLocked={reviewing || sending}
           readonly={readonly}
           error={actionError}
@@ -628,6 +631,8 @@ export interface ComposeViewProps {
   busy: boolean;
   /** The message must not change right now (review requested or send in flight). */
   editLocked?: boolean;
+  /** A pick or a Personalize is about to replace the text: Review waits for it. */
+  filling?: boolean;
   readonly: boolean;
   error: ActionError | null;
   onRead: () => void;
@@ -644,8 +649,8 @@ export interface ComposeViewProps {
 }
 
 /** The draft area: read the thread, edit, and start the review. Pure, so it renders from props. */
-export function ComposeView({ name, waiting, draft, check, checks, busy, editLocked = false, readonly, error, onRead, onChange, onWriteOwn, onReview, reviewRef, picker, pickerReady = false, children }: ComposeViewProps) {
-  const gate = canReview(check, busy);
+export function ComposeView({ name, waiting, draft, check, checks, busy, editLocked = false, filling = false, readonly, error, onRead, onChange, onWriteOwn, onReview, reviewRef, picker, pickerReady = false, children }: ComposeViewProps) {
+  const gate = canReview(check, busy || filling);
   return (
     <div className="rounded-xl bg-violet-soft p-3">
       <small className="text-xs font-bold text-violet-ink">{draft === null ? 'No draft yet' : 'Draft · not sent'}</small>

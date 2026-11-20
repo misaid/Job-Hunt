@@ -305,4 +305,44 @@ describe('Outreach say-hi picker', () => {
     await user.click(button);
     await waitFor(() => expect(reviewBody()).toEqual({ text: 'Hi Dana, I saw the role at Acme.', variantId: 'var_m1' }));
   });
+
+  it('Review is off while a later pick is on its way, so a review never carries the pick that has not landed', async () => {
+    const user = userEvent.setup();
+    let release: (value: VariantDraftResult) => void = () => undefined;
+    render(<Outreach payload={payload} initialPersonId="a1" triage />);
+    await user.click(await screen.findByRole('radio', { name: /M1/ }));
+    const button = await reviewButton();
+    await waitFor(() => expect(button.disabled).toBe(false));
+    variantAnswers.var_m3 = () => new Promise<VariantDraftResult>((resolve) => { release = resolve; });
+    await user.click(screen.getByRole('radio', { name: /M3/ }));
+    await waitFor(() => expect(posts.filter((post) => post.url.endsWith('/variant-draft')).length).toBe(2));
+    expect(button.disabled).toBe(true);
+    expect(button.title).toBe('Browser is busy');
+    await user.click(button);
+    // The triage R key asks the same thing of the pane.
+    (document.activeElement as HTMLElement | null)?.blur();
+    await user.keyboard('r');
+    expect(reviewBody()).toBeUndefined();
+    release(result('var_m3', 'Hi Dana, could I ask your advice?'));
+    await waitFor(() => expect(button.disabled).toBe(false));
+    await user.click(button);
+    await waitFor(() => expect(reviewBody()).toEqual({ text: 'Hi Dana, could I ask your advice?', variantId: 'var_m3' }));
+  });
+
+  it('Review is off while Personalize is on its way', async () => {
+    const user = userEvent.setup();
+    render(<Outreach payload={payload} initialPersonId="a1" />);
+    await user.click(await screen.findByRole('radio', { name: /M1/ }));
+    const button = await reviewButton();
+    await waitFor(() => expect(button.disabled).toBe(false));
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const original = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (input, init) => { if (String(input).endsWith('/personalize')) await gate; return original(input as string, init); });
+    await user.click(screen.getByRole('button', { name: /Personalize/ }));
+    expect(await screen.findByText('Asking Claude to personalize it…')).toBeTruthy();
+    expect(button.disabled).toBe(true);
+    release();
+    await waitFor(() => expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('Hi Dana, Claude wrote this for you.'));
+  });
 });
