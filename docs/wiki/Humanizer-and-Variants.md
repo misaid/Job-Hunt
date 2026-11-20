@@ -32,6 +32,7 @@ Prose written for you must go through the full humanizer skill (all 25 patterns,
 - Text typed through `javascript_tool` (and any browser route other than form_input and computer typing) is not inspected.
 - The form hook looks at values of 20 or more words; shorter free text passes.
 - Drafts made by scheduled routines bypass the gate. The scheduler is off by default and no routine is turned on for you.
+- The wording of the dashboard and scheduler draft prompts is editable in Settings > Prompts (see Dashboard). Editing it does not add the humanizer gate: the gap below is unchanged.
 - The dashboard's "Read thread and draft" button calls prepareMessage with the humanizer gate skipped (you review the draft in the dashboard before anything is sent). The say-hi picker's **Personalize with Claude** does the same: its text never passes the humanizer gate, and you review it before anything is sent.
 - In the cover letter flow, the `fills.tex` file of filled-in lines is honor-system: nothing verifies that it holds only your values and no body prose.
 - `record_humanized` is open to any connected client, so a client can record text it did not humanize. Skips by the user are recorded but not surfaced anywhere.

@@ -58,6 +58,8 @@ it is not a defence against another program running as you.
 ### Settings
 ![Settings tab](images/dashboard-settings.png)
 
+Settings has four sections: **Limits** (caps, goals, delays, quiet hours), **Prompts** (below), **Usage & tokens** and **Variants**.
+
 ### Dark mode and phones
 
 The theme follows your system and can be switched from the header. The layout adapts to a phone.
@@ -136,6 +138,23 @@ the picker.
   They all go through the running service, so on a view-only dashboard the cards,
   **Personalize with Claude** and those buttons are off from the start, with the same
   reason, and come back when the service is running.
+
+## Prompts
+
+Settings > Prompts lets you edit the wording Claude is given when it drafts, without a code change. A saved edit is used by the next draft in every process (the dashboard, the MCP server and the scheduler), with no restart.
+
+| Prompt | Used for |
+| --- | --- |
+| Writing style | Added to every draft below: length, tone, what to avoid |
+| Reply draft | The dashboard's **Read thread and draft** |
+| Personalize | The say-hi **Personalize with Claude** |
+| First message, Connection note, Follow-up | Scheduled routines and your assistant's `draft_outreach` |
+
+**What stays locked.** Only the wording is editable. The app always adds, after your text: the marking of LinkedIn text as untrusted, the JSON reply format, the character limits from your Limits settings, the rules against placeholders and the characters `[ ] < > { }`, and the person, campaign and profile context. Open **What the code adds** under a prompt to read what it adds. The Claude Code skills in `skills/` and the MCP server instructions are not editable here.
+
+**Reset.** **Reset to default** appears as soon as a prompt is customized, or as soon as you have changed its text. It is one click with no confirmation, and the toast it shows has **Undo**. Saving text that is exactly the default also counts as a reset. A prompt cannot be empty and is limited to 4000 characters.
+
+**Where it is stored.** Only your edits are saved, in `prompts.json` in the data folder (mode 0600). Delete the file to reset everything. A malformed file is ignored and the defaults apply. Saving a prompt is a local write, so it works on a view-only dashboard.
 
 ## Usage
 
