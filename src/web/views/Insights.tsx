@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useDeferredValue, type ReactNode } from 'react';
 import Performance, { type PerformanceProps } from '@/views/Performance';
 import { formatCount, formatPercent } from '@/lib/format';
 import { HEAT_CLASS, heatLevel } from '@/lib/heat';
@@ -22,18 +22,23 @@ function Kpi({ id, label, value, sub }: { id: string; label: string; value: stri
   );
 }
 
+export type InsightsProps = PerformanceProps;
+
 /** The headline numbers and the new panels, with the detailed charts underneath. */
-export default function Insights(props: PerformanceProps) {
+export default function Insights(props: InsightsProps) {
   const { payload } = props;
   const { totals } = payload.groups;
   const applied = payload.pipeline.reduce((sum, row) => sum + row.count, 0);
   const needYou = payload.attention.reduce((sum, row) => sum + row.count, 0);
   const discovered = payload.funnel.find((step) => step.key === 'discovered')?.count ?? 0;
   const maxPipeline = Math.max(1, ...payload.pipeline.map((row) => row.count));
+  // The charts are below the numbers and cost the most to draw. False on the first pass, true in a later low-priority one,
+  // so the tab switch paints the numbers first and the pill's animation is not held up by the charts.
+  const showCharts = useDeferredValue(true, false);
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+      <div className="enter-stagger grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
         <Kpi id="sent" label="People contacted" value={formatCount(totals.sent)} sub="first invite or message" />
         <Kpi id="accepted" label="Accept rate" value={formatPercent(totals.acceptRate)} sub={`${formatCount(totals.accepted)} accepted`} />
         <Kpi id="replied" label="Reply rate" value={formatPercent(totals.replyRate)} sub={`${formatCount(totals.replied)} replied`} />
@@ -76,7 +81,7 @@ export default function Insights(props: PerformanceProps) {
               <li key={row.stage} className="flex items-center gap-3 text-sm">
                 <span className="w-28 text-ink-muted">{row.label}</span>
                 <span className="h-2.5 flex-1 overflow-hidden rounded-full bg-surface-2">
-                  <span className="block h-full rounded-full bg-violet" style={{ width: `${(row.count / maxPipeline) * 100}%` }} />
+                  <span className="grow-x block h-full w-full rounded-full bg-violet" style={{ transform: `scaleX(${row.count / maxPipeline})` }} />
                 </span>
                 <b className="w-6 text-right tabular-nums text-ink">{row.count}</b>
               </li>
@@ -116,7 +121,7 @@ export default function Insights(props: PerformanceProps) {
         </Panel>
       </div>
 
-      <Performance {...props} />
+      {showCharts ? <Performance {...props} /> : <div className="min-h-96" aria-hidden="true" />}
     </div>
   );
 }

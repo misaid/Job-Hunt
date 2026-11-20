@@ -90,11 +90,11 @@ export class ApiError extends Error {
  * dashboard token the same way reads do, and surfaces the server's own error
  * text so a refused clear does not look like a dead button.
  */
-export async function postJson<T>(path: string, body: unknown): Promise<T> {
+export async function sendJson<T>(method: 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown): Promise<T> {
   const res = await fetch(path, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', ...authHeaders() },
-    body: JSON.stringify(body),
+    method,
+    headers: { ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...authHeaders() },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     credentials: 'same-origin',
   });
   const text = await res.text();
@@ -115,6 +115,10 @@ export async function postJson<T>(path: string, body: unknown): Promise<T> {
   return JSON.parse(text) as T;
 }
 
+export function postJson<T>(path: string, body: unknown): Promise<T> {
+  return sendJson<T>('POST', path, body);
+}
+
 /** Archive or restore a campaign. Archiving hides it from the default list; nothing is deleted. */
 export function setCampaignArchived(campaignId: string, archived: boolean): Promise<unknown> {
   return postJson(`/api/campaign/${encodeURIComponent(campaignId)}/${archived ? 'archive' : 'unarchive'}`, {});
@@ -129,9 +133,14 @@ const LIVENESS_POLL_MS = 5_000;
 /** Consecutive failed polls before the dashboard calls itself disconnected (one blip is not an outage). */
 export const DISCONNECT_AFTER_FAILURES = 2;
 
-/** Polls /api/runtime so the dashboard can say so when the MCP server has stopped answering. */
-export function useServerLiveness(): { disconnected: boolean } {
+/**
+ * Polls /api/runtime so the dashboard can say so when the MCP server has stopped answering, and whether the action
+ * routes are there at all. `actionsAvailable` is true until the first answer (no flash of disabled buttons) and when
+ * the answer has no `actions` field.
+ */
+export function useServerLiveness(): { disconnected: boolean; actionsAvailable: boolean } {
   const [disconnected, setDisconnected] = useState(false);
+  const [actionsAvailable, setActionsAvailable] = useState(true);
 
   // Paused while the tab is hidden; one check runs the moment it is visible again.
   const tick = useVisiblePollTick(LIVENESS_POLL_MS);
@@ -143,9 +152,13 @@ export function useServerLiveness(): { disconnected: boolean } {
       .then((res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         // Read the body so the request finishes cleanly, not just its headers.
-        return res.text().then(() => {
+        return res.text().then((text) => {
           failures.current = 0;
-          if (live) setDisconnected(false);
+          if (!live) return;
+          setDisconnected(false);
+          let actions: unknown;
+          try { actions = (JSON.parse(text) as { actions?: unknown } | null)?.actions; } catch { actions = undefined; }
+          setActionsAvailable(actions !== false);
         });
       })
       .catch(() => {
@@ -155,5 +168,5 @@ export function useServerLiveness(): { disconnected: boolean } {
     return () => { live = false; };
   }, [tick]);
 
-  return { disconnected };
+  return { disconnected, actionsAvailable };
 }

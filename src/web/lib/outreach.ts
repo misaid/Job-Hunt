@@ -1,5 +1,5 @@
 import type { RungEntry, RungKey, RungsPayload } from '../../shared/analytics-contract.js';
-import type { PersonInteractionRow } from '../../shared/api-contract.js';
+import type { PersonInteractionRow, VariantPayload } from '../../shared/api-contract.js';
 
 /** The queue groups, most urgent first: a waiting reply outranks everything. */
 export const QUEUE_GROUPS: readonly { rung: RungKey; label: string; tone: 'mint' | 'violet' | 'sun' }[] = [
@@ -152,4 +152,28 @@ export function backLabel(until: string, now: Date): string {
   if (days <= 1.5) return 'back tomorrow';
   if (days < 5) return `back ${at.toLocaleDateString('en-US', { weekday: 'short' })}`;
   return `back ${at.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`;
+}
+
+/** Snooze lengths offered on the Outreach pane and the person page. The S key uses the first one. */
+export const SNOOZE_CHOICES = [{ days: 1, label: 'Tomorrow' }, { days: 3, label: 'In 3 days' }, { days: 7, label: 'Next week' }] as const;
+
+/** A variant's reply rate is only worth showing, and ranking by, once it has at least this many sends. */
+export const MIN_SENDS_FOR_RATE = 5;
+
+/** Whether a variant has enough sends for its reply rate to mean something. */
+export function hasReplyRate(variant: VariantPayload): boolean {
+  return variant.stats !== null && variant.stats.sent >= MIN_SENDS_FOR_RATE;
+}
+
+const byCode = (a: VariantPayload, b: VariantPayload): number => a.code.localeCompare(b.code, 'en', { numeric: true });
+
+/**
+ * The first-message variants in the order the say-hi picker lists them: the ones with enough sends first,
+ * best reply rate on top (ties by code), then the rest by code. Other stages are left out.
+ */
+export function orderFirstMessageVariants(variants: VariantPayload[]): VariantPayload[] {
+  const firstMessages = variants.filter((variant) => variant.stage === 'first_message');
+  const rated = firstMessages.filter(hasReplyRate).sort((a, b) => (b.stats?.replyRate ?? 0) - (a.stats?.replyRate ?? 0) || byCode(a, b));
+  const rest = firstMessages.filter((variant) => !hasReplyRate(variant)).sort(byCode);
+  return [...rated, ...rest];
 }

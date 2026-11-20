@@ -29,6 +29,7 @@ export function FunnelChart({ steps }: FunnelChartProps) {
   return (
     <div className="min-w-0">
     <ChartFrame
+      reveal="down"
       id="funnel"
       caption="Funnel"
       summary={steps.map((step) => `${step.label} ${step.count}`).join(' · ')}
