@@ -50,7 +50,7 @@ export function FilterBar({
 }: FilterBarProps) {
   const anyActive = search.trim() !== '' || groups.some((group) => group.active.size > 0);
   return (
-    <div className={cn('filter-bar space-y-2 rounded-2xl bg-surface p-3', className)}>
+    <div className={cn('filter-bar surface-card space-y-2 rounded-2xl bg-surface p-3', className)}>
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative min-w-48 flex-1 max-sm:basis-full">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 pointer-coarse:h-4 pointer-coarse:w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />

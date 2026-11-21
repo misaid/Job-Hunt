@@ -83,7 +83,7 @@ function PromptsEditor({ initial }: { initial: PromptsPayload }) {
   };
 
   return (
-    <div className="rounded-2xl bg-surface p-5 sm:p-6">
+    <div className="surface-card rounded-2xl bg-surface p-5 sm:p-6">
       <p className="mb-5 max-w-prose text-sm leading-relaxed text-ink-muted">
         The wording Claude is given when it drafts. A saved edit applies to the next draft. Safety rules, character limits and the reply format stay in the app.
       </p>

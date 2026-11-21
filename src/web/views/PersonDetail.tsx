@@ -219,10 +219,10 @@ export default function PersonDetail({ payload, onBack, onOpenCampaign, onReply,
         ← All people
       </Button>
 
-      <div className="flex flex-wrap items-start gap-3 rounded-2xl bg-surface p-4">
+      <div className="surface-card flex flex-wrap items-start gap-3 rounded-2xl bg-surface p-4">
         <Media kind="person" mediaKey={person.mediaKey} label={person.name} className="h-12 w-12 text-sm ring-1 ring-border" />
         <div className="min-w-0 flex-1">
-          <h2 className="text-sm font-semibold">{person.name}</h2>
+          <h2 className="text-sm font-extrabold">{person.name}</h2>
           <p className="truncate text-xs text-muted-foreground">
             {[person.headline, person.company].filter(Boolean).join(' · ')}
           </p>
@@ -267,10 +267,10 @@ export default function PersonDetail({ payload, onBack, onOpenCampaign, onReply,
 
       {actions === undefined ? null : <ActionBar actions={actions} relationship={person.relationship} status={person.status} browserBusy={browserBusy} />}
 
-      <section className="rounded-2xl bg-surface p-4">
+      <section className="surface-card rounded-2xl bg-surface p-4">
         <div>
           <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
-            <h3 className="flex items-center gap-2 text-sm font-semibold">
+            <h3 className="flex items-center gap-2 text-sm font-extrabold">
               <MessageCircle className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
               Conversation
             </h3>
@@ -340,9 +340,9 @@ export default function PersonDetail({ payload, onBack, onOpenCampaign, onReply,
         </div>
       </section>
 
-      <section className="rounded-2xl bg-surface p-4">
+      <section className="surface-card rounded-2xl bg-surface p-4">
         <div>
-          <h3 className="mb-2 text-sm font-semibold">Campaigns</h3>
+          <h3 className="mb-2 text-sm font-extrabold">Campaigns</h3>
           {campaigns.length === 0 ? (
             <p className="empty text-xs text-muted-foreground">Not a target in any campaign yet.</p>
           ) : (
@@ -369,10 +369,10 @@ export default function PersonDetail({ payload, onBack, onOpenCampaign, onReply,
         </div>
       </section>
 
-      <section className="rounded-2xl bg-surface p-4">
+      <section className="surface-card rounded-2xl bg-surface p-4">
         <div>
           <div className="mb-2 flex items-center justify-between gap-2">
-            <h3 className="flex items-center gap-2 text-sm font-semibold">
+            <h3 className="flex items-center gap-2 text-sm font-extrabold">
               <StickyNote className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
               Notes
             </h3>
@@ -427,9 +427,9 @@ export default function PersonDetail({ payload, onBack, onOpenCampaign, onReply,
       </section>
 
       {scoreBreakdown === null ? null : (
-        <section className="rounded-2xl bg-surface p-4">
+        <section className="surface-card rounded-2xl bg-surface p-4">
           <div>
-            <h3 className="mb-2 text-sm font-semibold">Score breakdown</h3>
+            <h3 className="mb-2 text-sm font-extrabold">Score breakdown</h3>
             <ul className="space-y-1.5">
               {SCORE_PARTS.map((part) => {
                 const value = scoreBreakdown[part.key];

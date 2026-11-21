@@ -78,7 +78,7 @@ export default function Settings({ payload }: SettingsProps) {
   };
 
   return (
-    <form onSubmit={(e) => { e.preventDefault(); save(); }} className="rounded-2xl bg-surface p-5 sm:p-6">
+    <form onSubmit={(e) => { e.preventDefault(); save(); }} className="surface-card rounded-2xl bg-surface p-5 sm:p-6">
       <div className="divide-y divide-line">
         <Section title="Pacing caps" note="How many invites and messages can go out in a day and in a week.">
           <PacingBar rows={pacingNow.rows} className="mb-5" />
@@ -111,8 +111,8 @@ export default function Settings({ payload }: SettingsProps) {
         </Section>
 
         <Section title="Quiet hours & follow-up" note="No sends during quiet hours. The timezone also decides where a day starts for the goals and usage.">
-          <label className="mb-4 flex w-fit cursor-pointer items-center gap-2.5 text-sm font-semibold text-ink">
-            <input type="checkbox" className="h-4 w-4 cursor-pointer accent-[var(--jh-violet)]" checked={form.quietHoursEnabled} onChange={(e) => handleInput('quietHoursEnabled', e.target.checked)} />
+          <label className="mb-4 flex w-fit cursor-pointer select-none items-center gap-2.5 rounded-lg text-sm font-semibold text-ink pointer-coarse:min-h-11">
+            <input type="checkbox" className="h-4 w-4 cursor-pointer accent-[var(--jh-violet)] pointer-coarse:h-5 pointer-coarse:w-5" checked={form.quietHoursEnabled} onChange={(e) => handleInput('quietHoursEnabled', e.target.checked)} />
             <span>Enable quiet hours</span>
           </label>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -131,7 +131,12 @@ export default function Settings({ payload }: SettingsProps) {
       >
         <div className="min-w-0 text-[13px]">
           {message === null
-            ? <p key={dirty ? 'dirty' : 'clean'} className="swap-in text-ink-muted">{dirty ? 'You have unsaved changes.' : 'No unsaved changes.'}</p>
+            ? (
+              <p key={dirty ? 'dirty' : 'clean'} className={`swap-in inline-flex items-center gap-2 ${dirty ? 'font-semibold text-sun-ink' : 'text-ink-muted'}`}>
+                {dirty ? <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-current" /> : null}
+                {dirty ? 'You have unsaved changes.' : 'No unsaved changes.'}
+              </p>
+            )
             : message.kind === 'ok'
               ? <p key="ok" role="status" className="swap-in inline-flex items-center gap-1.5 font-semibold text-mint-ink"><Check className="h-3.5 w-3.5" aria-hidden="true" />{message.text}</p>
               : <p key="err" role="alert" className="swap-in rounded-lg bg-coral-soft px-3 py-1.5 font-semibold text-coral-ink">{message.text}</p>}

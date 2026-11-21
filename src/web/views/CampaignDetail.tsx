@@ -159,11 +159,11 @@ export default function CampaignDetail({ payload, onBack, onOpenPerson, onOpenJo
         ← All campaigns
       </Button>
 
-      <div className="rounded-2xl bg-surface p-4">
+      <div className="surface-card rounded-2xl bg-surface p-4">
         <div className="flex flex-wrap items-start gap-3">
           <Media kind="company" mediaKey={campaign.companyMediaKey} label={campaign.company} className="h-10 w-10 rounded-lg text-xs ring-1 ring-border" />
           <div className="min-w-0 flex-1 max-sm:basis-[calc(100%-3.25rem)]">
-            <h2 className="text-sm font-semibold">
+            <h2 className="text-sm font-extrabold">
               {campaign.company} · {campaign.roleTitle}
             </h2>
             <div className="chips mt-1.5 flex flex-wrap items-center gap-1">
@@ -216,8 +216,8 @@ export default function CampaignDetail({ payload, onBack, onOpenPerson, onOpenJo
         )}
       </div>
 
-      <section className="rounded-2xl bg-surface p-4">
-        <h3 className="mb-2 text-sm font-semibold">Jobs in this campaign</h3>
+      <section className="surface-card rounded-2xl bg-surface p-4">
+        <h3 className="mb-2 text-sm font-extrabold">Jobs in this campaign</h3>
         {jobs.length === 0 ? (
           <p className="text-xs text-muted-foreground">No jobs recorded for this campaign yet.</p>
         ) : (

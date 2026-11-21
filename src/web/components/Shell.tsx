@@ -160,7 +160,7 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, t
             </div>
           )}
         </div>
-        <div className="order-2 flex items-center gap-2 text-xs text-ink-muted sm:gap-3 md:order-3">
+        <div className="order-2 flex items-center gap-2 text-xs text-ink-muted sm:gap-3 md:order-3 md:ml-auto">
           {generatedAt === null ? null : <span className="hidden sm:inline">as of {formatAge(generatedAt, new Date())}</span>}
           <button type="button" className="inline-flex min-h-6 items-center justify-center gap-1 px-1 font-medium text-violet-ink hover:underline pointer-coarse:min-h-10 pointer-coarse:min-w-10" onClick={onRefresh}>
             <RefreshCw className="h-3.5 w-3.5 sm:h-3 sm:w-3" aria-hidden="true" />
@@ -195,15 +195,15 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, t
       </header>
       <LayoutGroup id="tabs">
         <div ref={sentinel} aria-hidden="true" className="-mb-px h-px" />
-        {/* From md up the bar is sticky and a frosted layer fades in behind it once the page scrolls. It has no size of its own on a phone. */}
-        <div className="md:sticky md:top-2 md:z-20 md:mb-5">
-          <span aria-hidden="true" data-stuck={stuck} className="nav-glass absolute -inset-x-1.5 inset-y-0 rounded-2xl max-md:hidden" />
+        {/* From md up the bar is sticky, always the full column width, and a solid canvas strip fades in behind it once the page scrolls so nothing shows through or around it. It has no size of its own on a phone. */}
+        <div className="md:sticky md:top-0 md:z-20 md:-mt-2 md:mb-3 md:py-2">
+          <span aria-hidden="true" data-stuck={stuck} className="nav-glass absolute -inset-x-3 inset-y-0 max-md:hidden" />
           {/* Phone: a floating bar at the bottom, where the thumb is, with an icon over each label. From md up it is the text row under the header. */}
           <nav
             ref={nav}
             aria-label="Sections"
             onPointerLeave={() => setHover((current) => (current === null ? null : { ...current, on: false, fresh: false }))}
-            className="fixed inset-x-3 bottom-[max(0.5rem,env(safe-area-inset-bottom))] z-30 flex gap-0.5 rounded-2xl border border-line bg-surface/85 p-1 shadow-lg backdrop-blur-xl md:relative md:inset-auto md:bottom-auto md:z-auto md:w-fit md:max-w-full md:overflow-x-auto md:bg-surface md:shadow-[0_1px_2px_color-mix(in_srgb,var(--jh-scrim-ink)_10%,transparent),0_6px_16px_-10px_color-mix(in_srgb,var(--jh-scrim-ink)_28%,transparent)] md:backdrop-blur-none"
+            className="fixed inset-x-3 bottom-[max(0.5rem,env(safe-area-inset-bottom))] z-30 flex gap-0.5 rounded-2xl border border-line bg-surface/85 p-1 shadow-lg backdrop-blur-xl md:relative md:inset-auto md:bottom-auto md:z-auto md:w-full md:max-w-full md:overflow-x-auto md:bg-surface md:shadow-[0_1px_2px_color-mix(in_srgb,var(--jh-scrim-ink)_10%,transparent),0_6px_16px_-10px_color-mix(in_srgb,var(--jh-scrim-ink)_28%,transparent)] md:backdrop-blur-none"
           >
             {TABS.map(({ id, label }) => {
               const on = id === tab;
@@ -215,7 +215,7 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, t
                   aria-current={on ? 'page' : undefined}
                   onClick={() => onTab(id)}
                   onPointerEnter={(event) => { if (event.pointerType === 'mouse') setHover((current) => ({ id, on: true, fresh: current === null || !current.on })); }}
-                  className={`relative flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-0 py-1.5 text-[10px] font-bold tracking-tight outline-none focus-visible:ring-2 focus-visible:ring-violet-ink min-[400px]:text-[11px] md:flex-none md:shrink-0 md:flex-row md:px-3.5 md:text-sm ${on ? 'text-on-violet' : 'text-ink-muted hover:text-ink'}`}
+                  className={`relative flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-0 py-1.5 text-[10px] font-bold tracking-tight outline-none focus-visible:ring-2 focus-visible:ring-violet-ink min-[400px]:text-[11px] md:flex-1 md:shrink-0 md:flex-row md:px-3.5 md:text-sm ${on ? 'text-on-violet' : 'text-ink-muted hover:text-ink'}`}
                 >
                   {!on && hover?.id === id ? (
                     <motion.span

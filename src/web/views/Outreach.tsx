@@ -196,7 +196,7 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
   return (
     <div className="space-y-3">
       <NotificationsStrip />
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-3 rounded-2xl bg-surface px-4 py-3 text-sm text-ink-muted shadow-[0_1px_2px_color-mix(in_srgb,var(--jh-scrim-ink)_8%,transparent)] ring-1 ring-line sm:gap-x-6 sm:py-2.5">
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-3 surface-card rounded-2xl bg-surface px-4 py-3 text-sm text-ink-muted sm:gap-x-6 sm:py-2.5">
         <span><b className="mr-1 text-lg tabular-nums text-ink">{payload.counts.sent + done.size}</b> {payload.counts.sent + done.size === 1 ? 'message' : 'messages'} sent</span>
         <span><b className="mr-1 text-lg tabular-nums text-ink">{payload.counts.accepted}</b> accepted</span>
         {triage ? null : <span><b className="mr-1 text-lg tabular-nums text-ink">{all.length}</b> to do</span>}
@@ -265,7 +265,7 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
 /** Triage header: where you are, how much is done, and the keys. The keys only move around, read and open the review. */
 function TriageBar({ progress, sent, snoozedCount, position, count, disabled, onStep }: { progress: ReturnType<typeof triageProgress>; sent: number; snoozedCount: number; position: number; count: number; disabled: boolean; onStep: (delta: 1 | -1) => void }) {
   return (
-    <div className="space-y-2 rounded-2xl bg-surface px-4 py-3">
+    <div className="surface-card space-y-2 rounded-2xl bg-surface px-4 py-3">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-ink">
         <b className="tabular-nums">{count} to go</b>
         <span className="tabular-nums text-ink-muted">{sent} sent, {snoozedCount} snoozed</span>
@@ -314,7 +314,7 @@ function Queue({ groups, currentId, onPick, disabled, snoozed, onWake }: { group
     node.scrollTo({ left: Math.max(0, open.offsetLeft - node.offsetLeft - 8), behavior: 'smooth' });
   }, [currentId]);
   return (
-    <aside aria-label="People who need you" className="min-w-0 rounded-2xl bg-surface p-2 lg:max-h-[70vh] lg:overflow-y-auto">
+    <aside aria-label="People who need you" className="surface-card min-w-0 rounded-2xl bg-surface p-2 lg:max-h-[70vh] lg:overflow-y-auto">
       <div ref={strip} className="flex snap-x snap-mandatory gap-4 overflow-x-auto overscroll-x-contain pb-1 [scrollbar-width:none] lg:block lg:space-y-3 lg:overflow-visible lg:pb-0 [&::-webkit-scrollbar]:hidden">
         {groups.map((group) => (
           <div key={group.rung} className="flex shrink-0 flex-col lg:block">
@@ -626,7 +626,7 @@ function PersonPane({ personId, title, subtitle, score, rung, snoozedAt, onSnooz
 
   return (
     <>
-      <section className="min-w-0 space-y-3 rounded-2xl bg-surface p-3 sm:p-4">
+      <section className="surface-card min-w-0 space-y-3 rounded-2xl bg-surface p-3 sm:p-4">
         <div className="min-w-0">
           <h2 ref={headingRef} tabIndex={-1} className="break-words text-xl font-extrabold text-ink outline-none">{title}</h2>
           <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -783,7 +783,7 @@ function SidePane({ detail }: { detail: PersonDetailPayload | null }) {
   const b = detail.scoreBreakdown;
   const parts: [string, number][] = b === null ? [] : [['Role fit', b.functionRelevance], ['Persona', b.persona], ['Degree', b.degreeBonus], ['Mutual', b.mutualBonus]];
   return (
-    <aside className="min-w-0 space-y-4 rounded-2xl bg-surface p-3 sm:p-4 lg:col-span-2 xl:col-span-1">
+    <aside className="surface-card min-w-0 space-y-4 rounded-2xl bg-surface p-3 sm:p-4 lg:col-span-2 xl:col-span-1">
       <div>
         <h4 className="mb-1.5 text-sm font-extrabold text-ink">Why this person{b === null ? '' : ` · ${b.total}`}</h4>
         {b === null ? <p className="text-sm text-ink-muted">No score recorded.</p> : (

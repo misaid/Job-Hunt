@@ -113,7 +113,7 @@ export default function Variants({ payload }: VariantsProps) {
           const variants = byStage.get(stage) ?? [];
           return (
             <section key={stage} data-stage={stage}>
-              <h2 className="mb-1.5 flex items-center gap-2 text-sm font-semibold">
+              <h2 className="mb-1.5 flex items-center gap-2 text-sm font-extrabold">
                 <Icon className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
                 {STAGE_LABELS[stage]}
                 <span className="rounded-full bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">
@@ -135,10 +135,10 @@ export default function Variants({ payload }: VariantsProps) {
 
 function VariantCard({ variant }: { variant: VariantPayload }) {
   return (
-    <Card data-variant={variant.id} className="shadow-sm">
+    <Card data-variant={variant.id}>
       <CardContent className="space-y-2 p-3.5">
         <div className="flex items-center justify-between gap-2">
-          <h3 className="truncate text-sm font-semibold">
+          <h3 className="truncate text-sm font-extrabold">
             <span data-variant-code={variant.code} className="mr-1.5 rounded bg-muted px-1.5 py-0.5 font-mono text-xs">{variant.code}</span>
             {variant.name}
           </h3>

@@ -32,7 +32,7 @@ export default function Performance({ payload, groupBy, onGroupBy }: Performance
 
   return (
     <div className="space-y-3">
-      <Card className="shadow-sm">
+      <Card>
         <CardHeader className="p-3.5 pb-1">
           <CardTitle className="flex items-center gap-2 text-sm">
             <Target className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
@@ -48,7 +48,7 @@ export default function Performance({ payload, groupBy, onGroupBy }: Performance
         </CardContent>
       </Card>
 
-      <Card className="shadow-sm">
+      <Card>
         <CardHeader className="p-3.5 pb-1">
           <CardTitle className="flex items-center gap-2 text-sm">
             <LineChart className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
@@ -72,7 +72,7 @@ export default function Performance({ payload, groupBy, onGroupBy }: Performance
         </CardContent>
       </Card>
 
-      <Card className="shadow-sm">
+      <Card>
         <CardHeader className="p-3.5 pb-1">
           <CardTitle className="flex items-center gap-2 text-sm">
             <BarChart3 className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
@@ -124,7 +124,7 @@ export default function Performance({ payload, groupBy, onGroupBy }: Performance
         </CardContent>
       </Card>
 
-      <Card className="shadow-sm">
+      <Card>
         <CardHeader className="p-3.5 pb-1">
           <CardTitle className="flex items-center gap-2 text-sm">
             <TrendingUp className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
@@ -147,7 +147,7 @@ export default function Performance({ payload, groupBy, onGroupBy }: Performance
         </CardContent>
       </Card>
 
-      <Card className="shadow-sm">
+      <Card>
         <CardHeader className="p-3.5 pb-1">
           <CardTitle className="flex items-center gap-2 text-sm">
             <Gauge className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
@@ -163,7 +163,7 @@ export default function Performance({ payload, groupBy, onGroupBy }: Performance
         </CardContent>
       </Card>
 
-      <Card className="shadow-sm">
+      <Card>
         <CardHeader className="p-3.5 pb-1">
           <CardTitle className="flex items-center gap-2 text-sm">
             <Hourglass className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
@@ -179,7 +179,7 @@ export default function Performance({ payload, groupBy, onGroupBy }: Performance
         </CardContent>
       </Card>
 
-      <Card className="shadow-sm">
+      <Card>
         <CardHeader className="p-3.5 pb-1">
           <CardTitle className="flex items-center gap-2 text-sm">
             <Hourglass className="h-4 w-4 text-muted-foreground" aria-hidden="true" />

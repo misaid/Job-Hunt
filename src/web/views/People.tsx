@@ -29,7 +29,7 @@ const PAGE_SIZE = 60;
 
 /** The page controls read as one segmented tray: a hairline-edged well with the buttons inside it. */
 const PAGE_GROUP = 'inline-flex items-center gap-0.5 rounded-xl bg-surface-2 p-0.5 shadow-[inset_0_0_0_1px_var(--jh-line)]';
-const PAGE_BTN = 'h-7 rounded-lg px-2.5 font-bold text-ink hover:bg-surface disabled:opacity-40 disabled:hover:bg-transparent pointer-coarse:h-10 pointer-coarse:px-4';
+const PAGE_BTN = 'h-7 rounded-lg px-2.5 font-bold text-ink hover:bg-surface disabled:opacity-40 disabled:hover:bg-transparent pointer-coarse:h-11 pointer-coarse:px-4';
 
 const SCORE_BAR = { mint: 'bg-mint', sun: 'bg-sun', coral: 'bg-coral', mute: 'bg-line' } as const;
 
@@ -239,7 +239,7 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
                 className="hidden w-[9%] lg:table-cell"
                 onClick={() => toggleSort('discovered')}
               />
-              <TableHead className="h-8 w-28 px-2 text-xs md:w-[12%]">status</TableHead>
+              <TableHead className="h-8 w-28 px-2 text-xs max-md:hidden md:w-[12%]">status</TableHead>
               <SortHeader
                 label="score"
                 align="right"
@@ -271,8 +271,13 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
                       <MediaCell kind="person" mediaKey={person.mediaKey} label={person.name} ring={ringColorFor(person.status)} />
                     </button>
                   )}
-                  {/* On a phone the headline column is hidden, so the company sits under the name. */}
-                  {person.company === '' ? null : <span className="block truncate pl-11 text-xs text-ink-muted md:hidden">{person.company}</span>}
+                  {/* On a phone the headline, company and status columns are hidden, so the status pill and the company sit under the name (the name gets the width the status column used). */}
+                  {person.status === null && person.company === '' ? null : (
+                    <span className="mt-0.5 flex min-w-0 items-center gap-2 pl-11 text-xs text-ink-muted md:hidden">
+                      {person.status === null ? null : <StatusPill status={person.status} className="shrink-0" />}
+                      {person.company === '' ? null : <span className="truncate min-w-0">{person.company}</span>}
+                    </span>
+                  )}
                 </TableCell>
                 <TableCell className="hidden px-2 py-1.5 md:table-cell">
                   <span className="block truncate text-ink-muted" title={person.headline}>{person.headline}</span>
@@ -297,7 +302,7 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
                 <TableCell className="hidden px-2 py-1.5 lg:table-cell">{person.degree === null ? 'n/a' : String(person.degree)}</TableCell>
                 <TableCell className="hidden px-2 py-1.5 lg:table-cell">{person.relationship}</TableCell>
                 <TableCell className="hidden whitespace-nowrap px-2 py-1.5 text-muted-foreground lg:table-cell">{formatDate(person.discoveredAt)}</TableCell>
-                <TableCell className="px-2 py-1.5">
+                <TableCell className="px-2 py-1.5 max-md:hidden">
                   {person.status === null ? 'n/a' : <StatusPill status={person.status} />}
                 </TableCell>
                 <TableCell className="px-2 py-1.5 font-medium tabular-nums">
@@ -320,9 +325,9 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
                       title="Open LinkedIn profile"
                       aria-label="Open LinkedIn profile"
                       onClick={(event) => event.stopPropagation()}
-                      className="inline-flex rounded text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:-m-2.5 pointer-coarse:p-2.5"
+                      className="inline-flex rounded text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:-m-3 pointer-coarse:p-3"
                     >
-                      <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                      <ExternalLink className="h-3.5 w-3.5 pointer-coarse:h-5 pointer-coarse:w-5" aria-hidden="true" />
                     </a>
                     {onOpen ? <ChevronRight className="h-3.5 w-3.5 text-muted-foreground transition-transform duration-150 ease-out group-hover/row:translate-x-0.5 group-hover/row:text-violet-ink motion-reduce:transition-none motion-reduce:group-hover/row:translate-x-0" aria-hidden="true" /> : null}
                   </div>
@@ -345,7 +350,7 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
                   type="button"
                   aria-label={`Page ${item + 1}`}
                   aria-current={item === current ? 'page' : undefined}
-                  className={`h-7 min-w-7 rounded-lg px-2 font-bold tabular-nums max-sm:hidden pointer-coarse:h-10 pointer-coarse:min-w-10 ${item === current ? 'bg-violet text-on-violet shadow-sm' : 'text-ink hover:bg-surface'}`}
+                  className={`h-7 min-w-7 rounded-lg px-2 font-bold tabular-nums max-sm:hidden pointer-coarse:h-11 pointer-coarse:min-w-11 ${item === current ? 'bg-violet text-on-violet shadow-sm' : 'text-ink hover:bg-surface'}`}
                   onClick={() => goToPage(item)}
                 >
                   {item + 1}

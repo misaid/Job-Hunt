@@ -15,3 +15,11 @@ export const HEAT_CLASS: Record<HeatLevel, string> = {
   low: 'bg-violet-soft text-violet-ink',
   high: 'bg-violet text-on-violet',
 };
+
+/** A reply count as a tone: any reply reads mint, none stays quiet so the eye goes to the campaigns that are working. */
+export type RateTone = 'good' | 'quiet';
+export const rateTone = (replied: number): RateTone => (replied > 0 ? 'good' : 'quiet');
+export const RATE_TONE_CLASS: Record<RateTone, string> = {
+  good: 'bg-mint-soft text-mint-ink',
+  quiet: 'bg-surface-2 text-ink-muted',
+};
