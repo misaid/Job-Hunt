@@ -284,4 +284,48 @@ describe('captureMedia', () => {
     expect(attempts[companyMediaKey('BrokenCo')]).toBeDefined();
     expect(new Date(attempts[companyMediaKey('BrokenCo')]).toString()).not.toBe('Invalid Date');
   });
+
+  it('reports why a company visit failed', async () => {
+    store.createCampaign({ company: 'NoLogoCo', roleTitle: 'SWE', jobDescription: 'x' });
+    const sink = fakeCapture(store);
+    const browser = { ...stubBrowser(sink), resolveCompanyId: async () => { throw Object.assign(new Error('No usable logo image on the company page.'), { code: 'SELECTOR_FAILED' }); } } as Browser;
+
+    const result = await captureMedia(depsWith(browser, sink), { kinds: ['company'] });
+
+    expect(result.failed).toBe(1);
+    expect(result.failures).toEqual([{ key: companyMediaKey('NoLogoCo'), reason: 'SELECTOR_FAILED: No usable logo image on the company page.' }]);
+    expect(result.stoppedEarly).toBeUndefined();
+  });
+
+  it('stops the batch on a login wall and leaves the company unmarked', async () => {
+    store.createCampaign({ company: 'AlphaCo', roleTitle: 'SWE', jobDescription: 'x' });
+    store.createCampaign({ company: 'BetaCo', roleTitle: 'SWE', jobDescription: 'x' });
+    const sink = fakeCapture(store);
+    let visits = 0;
+    const browser = { ...stubBrowser(sink), resolveCompanyId: async () => { visits += 1; throw Object.assign(new Error('login wall'), { code: 'SESSION_EXPIRED' }); } } as Browser;
+
+    const result = await captureMedia(depsWith(browser, sink), { kinds: ['company'] });
+
+    expect(visits).toBe(1);
+    expect(result.stoppedEarly).toContain('SESSION_EXPIRED');
+    expect(result.failed).toBe(0);
+    expect(loadMediaAttempts(dir)).toEqual({});
+  });
+
+  it('liveOnly skips archived campaigns and rejected or skipped jobs', async () => {
+    const live = store.createCampaign({ company: 'LiveCo', roleTitle: 'SWE', jobDescription: 'x' });
+    const gone = store.createCampaign({ company: 'ArchivedCo', roleTitle: 'SWE', jobDescription: 'x' });
+    store.archiveCampaign(gone.id);
+    const job = (postingId: string, company: string) => store.upsertJob({ postingId, title: 'SWE', company, location: 'NY', workplaceType: 'remote', url: `https://example.com/${postingId}`, postedText: 'now', postedAt: null });
+    job('1', 'BoardCo');
+    const rejected = job('2', 'RejectedCo');
+    store.setJobStatus(rejected.job.id, 'rejected');
+    void live;
+    const sink = fakeCapture(store);
+
+    const result = await captureMedia(depsWith(stubBrowser(sink), sink), { kinds: ['company'], liveOnly: true });
+
+    expect(NAVIGATED.sort()).toEqual(['company:BoardCo', 'company:LiveCo']);
+    expect(result.captured).toBe(2);
+  });
 });
