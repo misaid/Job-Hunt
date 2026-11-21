@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { LayoutGroup, motion, useReducedMotion } from 'motion/react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { motion, useReducedMotion } from 'motion/react';
 import { BarChart3, Check, Columns3, Megaphone, Monitor, Moon, RefreshCw, Search, Send, Settings, Sun, Users, type LucideIcon } from 'lucide-react';
 import { NumberTicker } from '@/components/NumberTicker';
 import { PixelLoader } from '@/components/PixelLoader';
@@ -99,15 +99,40 @@ function Ring({ id, label, value, goal }: { id: string; label: string; value: nu
 const interviewLabel = (at: string): string =>
   new Date(at).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' });
 
+interface Box { x: number; y: number; width: number; height: number }
+const sameBoxes = (a: Partial<Record<Tab, Box>>, b: Partial<Record<Tab, Box>>): boolean =>
+  TABS.every(({ id }) => a[id]?.x === b[id]?.x && a[id]?.y === b[id]?.y && a[id]?.width === b[id]?.width && a[id]?.height === b[id]?.height);
+
 export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, refreshing = false, theme, onTheme, goals, nextInterview, browserQueue, disconnected = false, onPalette, children }: ShellProps) {
   const nav = useRef<HTMLElement>(null);
   // The solid strip behind the section bar appears once the page has scrolled past where the bar sits.
   const sentinel = useRef<HTMLDivElement>(null);
   const [stuck, setStuck] = useState(false);
   const refreshElapsed = useSlowLoad(refreshing);
+  const buttons = useRef<Partial<Record<Tab, HTMLButtonElement | null>>>({});
+  const [boxes, setBoxes] = useState<Partial<Record<Tab, Box>>>({});
+  // Each tab's box inside the bar, re-read when the open tab changes and whenever the bar resizes (rotation, font load, a badge appearing).
+  useLayoutEffect(() => {
+    const measure = () => {
+      const next: Partial<Record<Tab, Box>> = {};
+      for (const { id } of TABS) {
+        const el = buttons.current[id];
+        if (el) next[id] = { x: el.offsetLeft, y: el.offsetTop, width: el.offsetWidth, height: el.offsetHeight };
+      }
+      setBoxes((prev) => (sameBoxes(prev, next) ? prev : next));
+    };
+    measure();
+    const bar = nav.current;
+    if (bar === null || typeof ResizeObserver === 'undefined') return undefined;
+    const watch = new ResizeObserver(measure);
+    watch.observe(bar);
+    return () => watch.disconnect();
+  }, [tab, needCount]);
   // The tab under the mouse, for the hover wash that slides between tabs. Mouse only: touch and pen never set it.
   // On leaving the bar the wash stays on its last tab and fades out there; `fresh` is true when it starts from nothing (it fades in instead of sliding).
   const [hover, setHover] = useState<{ id: Tab; on: boolean; fresh: boolean } | null>(null);
+  const pillBox = boxes[tab];
+  const hoverBox = hover === null ? undefined : boxes[hover.id];
   useEffect(() => {
     const el = sentinel.current;
     if (el === null || typeof IntersectionObserver === 'undefined') return undefined;
@@ -191,7 +216,6 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, r
           </Tip>
         </div>
       </header>
-      <LayoutGroup id="tabs">
         <div ref={sentinel} aria-hidden="true" className="-mb-px h-px" />
         {/* From md up the bar is sticky, always the full column width, and a solid canvas strip fades in behind it once the page scrolls so nothing shows through or around it. It has no size of its own on a phone. */}
         <div className="md:sticky md:top-0 md:z-20 md:-mt-2 md:mb-3 md:py-2">
@@ -203,31 +227,38 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, r
             onPointerLeave={() => setHover((current) => (current === null ? null : { ...current, on: false, fresh: false }))}
             className="fixed inset-x-3 bottom-[max(0.5rem,env(safe-area-inset-bottom))] z-30 flex gap-0.5 rounded-2xl border border-line bg-surface p-1 shadow-[0_4px_16px_-8px_color-mix(in_srgb,var(--jh-scrim-ink)_30%,transparent)] md:relative md:inset-auto md:bottom-auto md:z-auto md:w-full md:max-w-full md:overflow-x-auto md:bg-surface md:shadow-none"
           >
+            {/* The resting pill and the hover wash are positioned from each tab's measured box (not shared layout), so a scrolled page never adds a vertical jump to their slide. */}
+            {hoverBox !== undefined ? (
+              <motion.span
+                aria-hidden="true"
+                className="tab-hover pointer-events-none absolute left-0 top-0 rounded-xl max-md:hidden"
+                initial={false}
+                animate={{ ...hoverBox, opacity: hover?.on && hover.id !== tab ? 1 : 0 }}
+                transition={hover?.fresh ? { x: { duration: 0 }, y: { duration: 0 }, width: { duration: 0 }, height: { duration: 0 }, opacity: { duration: 0.2 } } : { type: 'spring', duration: 0.2, bounce: 0 }}
+              />
+            ) : null}
+            {pillBox !== undefined ? (
+              <motion.span
+                aria-hidden="true"
+                className="pointer-events-none absolute left-0 top-0 rounded-xl bg-violet"
+                initial={false}
+                animate={pillBox}
+                transition={{ type: 'spring', stiffness: 500, damping: 36 }}
+              />
+            ) : null}
             {TABS.map(({ id, label }) => {
               const on = id === tab;
               const Icon = TAB_ICON[id];
               return (
                 <button
                   key={id}
+                  ref={(el) => { buttons.current[id] = el; }}
                   type="button"
                   aria-current={on ? 'page' : undefined}
                   onClick={() => onTab(id)}
                   onPointerEnter={(event) => { if (event.pointerType === 'mouse') setHover((current) => ({ id, on: true, fresh: current === null || !current.on })); }}
                   className={`relative flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-0 py-1.5 text-[10px] font-bold tracking-tight outline-none focus-visible:ring-2 focus-visible:ring-violet-ink min-[400px]:text-[11px] md:flex-1 md:shrink-0 md:flex-row md:px-3.5 md:text-sm ${on ? 'text-on-violet' : 'text-ink-muted hover:text-ink'}`}
                 >
-                  {!on && hover?.id === id ? (
-                    <motion.span
-                      layoutId="tabhover"
-                      aria-hidden="true"
-                      className="tab-hover absolute inset-0 rounded-xl max-md:hidden"
-                      initial={hover.fresh ? { opacity: 0 } : false}
-                      animate={{ opacity: hover.on ? 1 : 0 }}
-                      transition={{ type: 'spring', duration: 0.2, bounce: 0 }}
-                    />
-                  ) : null}
-                  {on ? (
-                    <motion.span layoutId="tabpill" className="absolute inset-0 rounded-xl bg-violet" transition={{ type: 'spring', stiffness: 500, damping: 36 }} />
-                  ) : null}
                   <Icon className="relative h-5 w-5 md:hidden" aria-hidden="true" />
                   <span className="relative max-w-full truncate">{label}</span>
                   {id === 'outreach' && needCount > 0 ? (
@@ -238,7 +269,6 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, r
             })}
           </nav>
         </div>
-      </LayoutGroup>
       <main id="main" tabIndex={-1} className="outline-none">{children}</main>
     </div>
     </TooltipProvider>
