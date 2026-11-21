@@ -1,23 +1,57 @@
 import { useDeferredValue, type ReactNode } from 'react';
 import Performance, { type PerformanceProps } from '@/views/Performance';
+import { NumberTicker } from '@/components/NumberTicker';
 import { formatCount, formatPercent } from '@/lib/format';
 import { HEAT_CLASS, heatLevel } from '@/lib/heat';
 
-function Panel({ title, children }: { title: string; children: ReactNode }) {
+function Panel({ title, children, className = '' }: { title: string; children: ReactNode; className?: string }) {
   return (
-    <section className="min-w-0 rounded-2xl bg-surface p-4">
+    <section className={`min-w-0 rounded-2xl bg-surface p-4 ${className}`}>
       <h3 className="mb-3 text-base font-extrabold text-ink">{title}</h3>
       {children}
     </section>
   );
 }
 
-function Kpi({ id, label, value, sub }: { id: string; label: string; value: string; sub?: string }) {
+function Kpi({ id, label, value, format, sub, className = '' }: { id: string; label: string; value: number; format: (n: number) => string; sub?: string; className?: string }) {
   return (
-    <div data-kpi={id} className="rounded-2xl bg-surface p-3.5">
+    <div data-kpi={id} className={`rounded-2xl bg-surface p-3.5 ${className}`}>
       <small className="text-xs font-bold text-ink-muted">{label}</small>
-      <b className="block text-2xl font-extrabold tabular-nums text-ink">{value}</b>
+      <b className="block text-2xl font-extrabold tabular-nums text-ink md:text-3xl"><NumberTicker value={value} format={format} /></b>
       {sub === undefined ? null : <span className="text-xs text-ink-muted">{sub}</span>}
+    </div>
+  );
+}
+
+/** The one number that asks something of you: large, with a light around its edge while anything is waiting. It carries the breakdown, so there is one place to look. */
+function NeedYouKpi({ count, rows }: { count: number; rows: InsightsProps['payload']['attention'] }) {
+  return (
+    <div data-kpi="need-you" className={`hero-glow flex flex-col gap-5 rounded-2xl bg-surface p-4 max-md:col-span-2 md:col-span-2 md:row-span-2 md:flex-row md:justify-between md:gap-8 md:p-6 ${count > 0 ? 'beam' : ''}`}>
+      <div className="flex flex-col justify-between">
+        <div>
+          <small className="text-xs font-bold text-ink-muted">Need you</small>
+          <b className="mt-1 block text-5xl font-extrabold tabular-nums text-ink md:text-7xl"><NumberTicker value={count} format={formatCount} /></b>
+          <span className="mt-1 block text-sm text-ink-muted">replies, drafts, follow-ups</span>
+        </div>
+        {count === 0 ? null : (
+          <a href="#/outreach" className="link mt-4 inline-flex min-h-10 items-center self-start rounded-xl bg-violet px-4 text-sm font-bold text-on-violet">
+            Open Outreach
+          </a>
+        )}
+      </div>
+      <section className="min-w-0 md:w-[55%] md:max-w-sm md:self-center">
+        <h3 className="mb-2 text-base font-extrabold text-ink">Needs attention</h3>
+        {count === 0 ? <p className="empty text-sm text-ink-muted">Nothing needs you right now.</p> : (
+          <ul className="space-y-1.5 text-sm">
+            {rows.map((row) => (
+              <li key={row.rung} className="flex items-center justify-between">
+                <span className="text-ink-muted">{row.label}</span>
+                <span className={`rounded-full px-2 text-xs font-bold ${row.count > 0 ? 'bg-coral-soft text-coral-ink' : 'bg-surface-2 text-ink-muted'}`}>{row.count}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
     </div>
   );
 }
@@ -38,13 +72,13 @@ export default function Insights(props: InsightsProps) {
 
   return (
     <div className="space-y-4">
-      <div className="enter-stagger grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-        <Kpi id="sent" label="People contacted" value={formatCount(totals.sent)} sub="first invite or message" />
-        <Kpi id="accepted" label="Accept rate" value={formatPercent(totals.acceptRate)} sub={`${formatCount(totals.accepted)} accepted`} />
-        <Kpi id="replied" label="Reply rate" value={formatPercent(totals.replyRate)} sub={`${formatCount(totals.replied)} replied`} />
-        <Kpi id="discovered" label="People found" value={formatCount(discovered)} />
-        <Kpi id="applied" label="Applications" value={formatCount(applied)} />
-        <Kpi id="need-you" label="Need you" value={formatCount(needYou)} sub="replies, drafts, follow-ups" />
+      <div className="enter-stagger grid grid-cols-2 gap-3 md:grid-cols-3">
+        <NeedYouKpi count={needYou} rows={payload.attention} />
+        <Kpi id="sent" label="People contacted" value={totals.sent} format={formatCount} sub="first invite or message" />
+        <Kpi id="accepted" label="Accept rate" value={totals.acceptRate} format={formatPercent} sub={`${formatCount(totals.accepted)} accepted`} />
+        <Kpi id="replied" label="Reply rate" value={totals.replyRate} format={formatPercent} sub={`${formatCount(totals.replied)} replied`} />
+        <Kpi id="discovered" label="People found" value={discovered} format={formatCount} />
+        <Kpi id="applied" label="Applications" value={applied} format={formatCount} className="max-md:col-span-2" />
       </div>
 
       <div className="grid gap-3 lg:grid-cols-2">
@@ -90,20 +124,7 @@ export default function Insights(props: InsightsProps) {
           )}
         </Panel>
 
-        <Panel title="Needs attention">
-          {needYou === 0 ? <p className="empty text-sm text-ink-muted">Nothing needs you right now.</p> : (
-          <ul className="space-y-1.5 text-sm">
-            {payload.attention.map((row) => (
-              <li key={row.rung} className="flex items-center justify-between">
-                <span className="text-ink-muted">{row.label}</span>
-                <span className={`rounded-full px-2 text-xs font-bold ${row.count > 0 ? 'bg-coral-soft text-coral-ink' : 'bg-surface-2 text-ink-muted'}`}>{row.count}</span>
-              </li>
-            ))}
-          </ul>
-          )}
-        </Panel>
-
-        <Panel title="Campaign leaderboard">
+        <Panel title="Campaign leaderboard" className="lg:col-span-2">
           {payload.leaderboard.length === 0 ? (
             <p className="empty text-sm text-ink-muted">No campaign has been contacted yet.</p>
           ) : (
