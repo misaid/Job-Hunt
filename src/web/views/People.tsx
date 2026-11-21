@@ -68,9 +68,11 @@ function countBy<T>(items: T[], pick: (item: T) => string | null): Map<string, n
 /** Everyone the searches found, best score first — filterable by status and relationship. */
 export default function People({ payload, onOpen, onOpenCampaign, focusIds, onClearFocus }: PeopleProps) {
   const [search, setSearch] = useState('');
-  const [sort, setSort] = useState<{ key: 'name' | 'discovered'; dir: SortDirection } | null>(null);
-  const toggleSort = (key: 'name' | 'discovered'): void =>
-    setSort((prev) => (prev?.key === key ? { key, dir: prev.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: 'asc' }));
+  type SortKey = 'name' | 'discovered' | 'score';
+  const [sort, setSort] = useState<{ key: SortKey; dir: SortDirection } | null>(null);
+  // Score opens high to low, since the best people are what you came for; the rest open A to Z or oldest first.
+  const toggleSort = (key: SortKey): void =>
+    setSort((prev) => (prev?.key === key ? { key, dir: prev.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: key === 'score' ? 'desc' : 'asc' }));
   const [statusActive, toggleStatus, clearStatus] = useToggle();
   const [relationshipActive, toggleRelationship, clearRelationship] = useToggle();
 
@@ -119,6 +121,8 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
     const arr = [...filtered];
     if (sort.key === 'name') arr.sort((a, b) => mul * a.name.localeCompare(b.name));
     if (sort.key === 'discovered') arr.sort((a, b) => mul * a.discoveredAt.localeCompare(b.discoveredAt));
+    // People with no score stay at the bottom in either direction.
+    if (sort.key === 'score') arr.sort((a, b) => (a.score === null ? 1 : 0) - (b.score === null ? 1 : 0) || (a.score === null || b.score === null ? 0 : mul * (a.score - b.score)));
     return arr;
   }, [filtered, sort]);
 
@@ -226,7 +230,14 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
                 onClick={() => toggleSort('discovered')}
               />
               <TableHead className="h-8 w-28 px-2 text-xs md:w-[12%]">status</TableHead>
-              <TableHead className="h-8 w-12 px-2 text-right text-xs md:w-[5%]">score</TableHead>
+              <SortHeader
+                label="score"
+                align="right"
+                active={sort?.key === 'score'}
+                direction={sort?.key === 'score' ? sort.dir : 'desc'}
+                className="w-14 md:w-[6%]"
+                onClick={() => toggleSort('score')}
+              />
               <TableHead className="h-8 w-16 px-1 text-xs md:w-[4%]" />
             </TableRow>
           </TableHeader>

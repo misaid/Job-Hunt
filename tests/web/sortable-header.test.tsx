@@ -58,4 +58,17 @@ describe('People sorting', () => {
     expect(names()).toEqual(['Dana Reed', 'Bo Low']);
     expect(cell.getAttribute('aria-sort')).toBe('descending');
   });
+  it('sorts by score high to low first, then low to high, with unscored people last either way', () => {
+    const none = { ...person('per_3', 'Cy None', 0), score: null };
+    render(<People payload={{ people: [none, person('per_1', 'Dana Reed', 61), person('per_2', 'Bo Low', 12)] }} />);
+    const button = screen.getByRole('button', { name: /^score/i });
+    const cell = button.closest('th') as HTMLElement;
+    expect(cell.getAttribute('aria-sort')).toBe('none');
+    fireEvent.click(button);
+    expect(names()).toEqual(['Dana Reed', 'Bo Low', 'Cy None']);
+    expect(cell.getAttribute('aria-sort')).toBe('descending');
+    fireEvent.click(button);
+    expect(names()).toEqual(['Bo Low', 'Dana Reed', 'Cy None']);
+    expect(cell.getAttribute('aria-sort')).toBe('ascending');
+  });
 });
