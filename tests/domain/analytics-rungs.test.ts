@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { attentionCounts, todayRungs, type AnalyticsInput } from '../../src/domain/analytics.js';
+import { attentionCounts, peopleNeedingAttention, todayRungs, type AnalyticsInput } from '../../src/domain/analytics.js';
 import { DEFAULT_SETTINGS } from '../../src/config.js';
 import type { Approval, Interaction, Job, Person, Target } from '../../src/types.js';
 
@@ -334,6 +334,13 @@ describe('archived campaigns', () => {
   it('does not hide a person who is not a target anywhere', () => {
     const input = waiting([campaign('cmp_1', ARCHIVED)], []);
     expect(entries(input, 'replied_awaiting')).toHaveLength(1);
+  });
+
+  it('counts a person once even when they wait in several queues', () => {
+    const input = waiting();
+    const rows = attentionCounts(input, NOW).reduce((sum, row) => sum + row.count, 0);
+    expect(rows).toBeGreaterThan(1);
+    expect(peopleNeedingAttention(input, NOW)).toBe(1);
   });
 
   it('counts archived-campaign people out of the attention badges too', () => {

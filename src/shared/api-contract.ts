@@ -165,6 +165,8 @@ export interface PerfPayload {
   /** Best-replying campaigns, at most five. */
   leaderboard: CampaignRow[];
   attention: AttentionRow[];
+  /** Different people across the attention rows. Smaller than their sum, because one person can be in several. */
+  attentionPeople: number;
 }
 
 export interface VariantPayload {

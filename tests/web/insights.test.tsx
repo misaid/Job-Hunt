@@ -14,7 +14,7 @@ const base: PerfPayload = {
   heatmap: { dayparts: ['Morning', 'Midday', 'Afternoon', 'Evening'], rows: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((day, i) => ({ day, counts: [i === 0 ? 4 : 0, 0, 0, 0] })), max: 4 },
   pipeline: [{ stage: 'applied', label: 'Applied', count: 5 }, { stage: 'phone_screen', label: 'Phone screen', count: 2 }, { stage: 'onsite', label: 'Onsite', count: 0 }, { stage: 'offer', label: 'Offer', count: 1 }],
   leaderboard: [{ campaignId: 'c1', company: 'Acme', roleTitle: 'Data Engineer', status: 'active', archivedAt: null, companyMediaKey: null, targets: 10, contacted: 6, accepted: 4, replied: 3, topScore: 70, createdAt: '2026-10-01T00:00:00.000Z' }],
-  attention: [{ rung: 'replied_awaiting', label: 'Replied, your turn', count: 2 }, { rung: 'drafted_unsent', label: 'Drafts', count: 0 }],
+  attention: [{ rung: 'replied_awaiting', label: 'Replied, your turn', count: 2 }, { rung: 'drafted_unsent', label: 'Drafts', count: 0 }], attentionPeople: 2,
 };
 
 const render = (p: PerfPayload) => renderToStaticMarkup(<Insights payload={p} groupBy="company" onGroupBy={() => {}} />);

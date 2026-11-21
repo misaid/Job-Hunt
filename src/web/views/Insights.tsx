@@ -24,14 +24,14 @@ function Kpi({ id, label, value, format, sub, className = '' }: { id: string; la
 }
 
 /** The one number that asks something of you: large, with a light around its edge while anything is waiting. It carries the breakdown, so there is one place to look. */
-function NeedYouKpi({ count, rows }: { count: number; rows: InsightsProps['payload']['attention'] }) {
+function NeedYouKpi({ count, queued, rows }: { count: number; queued: number; rows: InsightsProps['payload']['attention'] }) {
   return (
     <div data-kpi="need-you" className={`hero-glow flex flex-col gap-5 rounded-2xl bg-surface p-4 max-md:col-span-2 md:col-span-2 md:row-span-2 md:flex-row md:justify-between md:gap-8 md:p-6 ${count > 0 ? 'beam' : ''}`}>
       <div className="flex flex-col justify-between">
         <div>
           <small className="text-xs font-bold text-ink-muted">Need you</small>
           <b className="mt-1 block text-5xl font-extrabold tabular-nums text-ink md:text-7xl"><NumberTicker value={count} format={formatCount} /></b>
-          <span className="mt-1 block text-sm text-ink-muted">replies, drafts, follow-ups</span>
+          <span className="mt-1 block text-sm text-ink-muted">{count === 1 ? "person is" : "people are"} waiting on you</span>
         </div>
         {count === 0 ? null : (
           <a href="#/outreach" className="link mt-4 inline-flex min-h-10 items-center self-start rounded-xl bg-violet px-4 text-sm font-bold text-on-violet">
@@ -51,6 +51,7 @@ function NeedYouKpi({ count, rows }: { count: number; rows: InsightsProps['paylo
             ))}
           </ul>
         )}
+        {queued > count ? <p className="mt-2 text-xs text-ink-muted">One person can be in more than one list, so these add up to {formatCount(queued)}.</p> : null}
       </section>
     </div>
   );
@@ -63,7 +64,8 @@ export default function Insights(props: InsightsProps) {
   const { payload } = props;
   const { totals } = payload.groups;
   const applied = payload.pipeline.reduce((sum, row) => sum + row.count, 0);
-  const needYou = payload.attention.reduce((sum, row) => sum + row.count, 0);
+  const needYou = payload.attentionPeople;
+  const queued = payload.attention.reduce((sum, row) => sum + row.count, 0);
   const discovered = payload.funnel.find((step) => step.key === 'discovered')?.count ?? 0;
   const maxPipeline = Math.max(1, ...payload.pipeline.map((row) => row.count));
   // The charts are below the numbers and cost the most to draw. False on the first pass, true in a later low-priority one,
@@ -73,7 +75,7 @@ export default function Insights(props: InsightsProps) {
   return (
     <div className="space-y-4">
       <div className="enter-stagger grid grid-cols-2 gap-3 md:grid-cols-3">
-        <NeedYouKpi count={needYou} rows={payload.attention} />
+        <NeedYouKpi count={needYou} queued={queued} rows={payload.attention} />
         <Kpi id="sent" label="People contacted" value={totals.sent} format={formatCount} sub="first invite or message" />
         <Kpi id="accepted" label="Accept rate" value={totals.acceptRate} format={formatPercent} sub={`${formatCount(totals.accepted)} accepted`} />
         <Kpi id="replied" label="Reply rate" value={totals.replyRate} format={formatPercent} sub={`${formatCount(totals.replied)} replied`} />
