@@ -424,12 +424,13 @@ button.say-hi-card:not(:disabled, .touch-none) {
  * behind it (opacity only). --jh-sticky-top is how far down that bar reaches, so a sticky table header can park under it.
  */
 :root { --jh-sticky-top: 0px; }
-@media (min-width: 768px) { :root { --jh-sticky-top: 3.25rem; } }
+/* The wrapper is 58px: the 42px bar plus 8px of canvas above and below it: headings park flush under the strip. */
+@media (min-width: 768px) { :root { --jh-sticky-top: 3.625rem; } }
 .nav-glass {
   opacity: 0; pointer-events: none;
-  background-color: color-mix(in srgb, var(--jh-surface) 78%, transparent);
-  -webkit-backdrop-filter: blur(14px) saturate(1.4); backdrop-filter: blur(14px) saturate(1.4);
-  box-shadow: 0 0 0 1px var(--jh-line), 0 10px 24px -12px color-mix(in srgb, var(--jh-scrim-ink) 35%, transparent);
+  /* Solid, not frosted: scrolling content never shows through or around the bar. The bar's own shadow does the lifting. */
+  /* Painted with the same wash, fixed to the viewport, so the strip and the page behind it are one colour. */
+  background-color: var(--jh-canvas); background-image: var(--jh-wash); background-attachment: fixed;
   transition: opacity 180ms var(--ease-out);
 }
 .nav-glass[data-stuck="true"] { opacity: 1; }
@@ -503,11 +504,14 @@ button.filter-chip:not(:disabled, .touch-none) {
  * everything, so the canvas is not a flat sheet. No animation, no pointer events, and tinted so lightly (a few percent)
  * that it never moves text contrast; the dark theme takes a little more because the canvas is darker. Surfaces sit on top.
  */
-body::before {
-  content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
-  background-image:
+:root {
+  --jh-wash:
     radial-gradient(70rem 26rem at 50% -9rem, light-dark(color-mix(in srgb, var(--jh-violet) 9%, transparent), color-mix(in srgb, var(--jh-violet) 16%, transparent)), transparent 72%),
     radial-gradient(34rem 20rem at 100% 0%, light-dark(color-mix(in srgb, var(--jh-sky) 6%, transparent), color-mix(in srgb, var(--jh-sky) 9%, transparent)), transparent 70%);
+}
+body::before {
+  content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background-image: var(--jh-wash);
 }
 
 /* The logo tile leans in a touch under a mouse (transform and shadow only, 200ms). Touch and reduced motion get nothing. */
@@ -583,3 +587,27 @@ body::before {
 [data-sonner-toast].jh-toast [data-close-button] {
   background-color: var(--jh-surface); color: var(--jh-ink-muted); border: 1px solid var(--jh-line);
 }
+
+/*
+ * Round 4: one card surface.
+ * Every card-sized panel wears the same edge: a 1px hairline from the line token plus a short, soft drop (offset and blur, no
+ * halo). Before this each view had its own recipe (none, shadow-sm only, a ring at 60%), so a card on Insights read flatter than
+ * the same card on Campaigns. The hairline is what holds a surface on the canvas in the dark theme, where the fill alone is close
+ * to the page. A class that sets its own box-shadow on hover (.lift-card) is more specific and still wins.
+ */
+.surface-card {
+  box-shadow:
+    0 0 0 1px var(--jh-line),
+    0 1px 2px color-mix(in srgb, var(--jh-scrim-ink) 8%, transparent),
+    0 8px 18px -12px color-mix(in srgb, var(--jh-scrim-ink) 14%, transparent);
+}
+
+/* The card headline face: panels that are not heading elements (the shadcn CardTitle) still use the display font. */
+.card-title { font-family: "Bricolage Grotesque Variable", "DM Sans Variable", ui-sans-serif, system-ui, sans-serif; }
+
+/*
+ * A small tinted tile that carries one icon (Insights tiles). The tint pair comes from a tone's soft and ink tokens, so the icon
+ * is always the same hue as its tile's fill and never a stray grey. Static: nothing here moves.
+ */
+.tone-tile { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 1.75rem; height: 1.75rem; border-radius: 0.625rem; box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 14%, transparent); }
+.tone-tile > svg { width: 1rem; height: 1rem; }
