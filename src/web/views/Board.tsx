@@ -202,14 +202,14 @@ function Columns({ jobs, onOpenJob, onClear, onAdvance, onDrop, onRestore, onRej
                 data-stage={stage.id}
                 className={`stage-pane min-h-40 rounded-2xl p-2.5 transition-colors duration-200 max-md:min-h-0 ${mobileStage === stage.id ? '' : 'max-md:hidden'} ${over === stage.id ? 'bg-violet-soft ring-2 ring-violet/40' : 'bg-surface-2'}`}
               >
-                <h3 tabIndex={-1} data-stage-heading={stage.id} className={`mb-2 flex items-center gap-2 whitespace-nowrap px-1 text-[15px] font-extrabold text-ink outline-none focus-visible:ring-2 focus-visible:ring-violet-ink max-md:sr-only before:h-2.5 before:w-2.5 before:shrink-0 before:rounded-full before:content-[''] ${STAGE_DOT[stage.id]}`}>{stage.name}<span className="rounded-full bg-surface px-2 text-xs font-bold tabular-nums text-ink-muted">{column.length}</span></h3>
+                <h3 tabIndex={-1} data-stage-heading={stage.id} className={`mb-2 flex items-center gap-2 whitespace-nowrap px-1 text-[15px] font-extrabold text-ink outline-none md:sticky md:top-[var(--jh-sticky-top)] md:z-10 md:-mx-2.5 md:-mt-2.5 md:mb-0.5 md:rounded-t-2xl md:bg-inherit md:px-3.5 md:pb-2 md:pt-3 focus-visible:ring-2 focus-visible:ring-violet-ink max-md:sr-only before:h-2.5 before:w-2.5 before:shrink-0 before:rounded-full before:content-[''] ${STAGE_DOT[stage.id]}`}>{stage.name}<span className="rounded-full bg-surface px-2 text-xs font-bold tabular-nums text-ink-muted">{column.length}</span></h3>
                 <AnimatePresence mode="popLayout" initial={false}>
                   {column.map((job) => (
                     <JobCard key={job.id} job={job} onOpenJob={onOpenJob} onClear={onClear} onAdvance={onAdvance} onDrop={onDrop} onHover={setOver} onReject={onReject} {...(onNudge === undefined ? {} : { onNudge })} {...(now === undefined ? {} : { now })} />
                   ))}
                 </AnimatePresence>
                 {column.length === 0 ? (
-                  <p className={`rounded-xl border-2 border-dashed px-3 py-6 text-center text-sm transition-colors duration-200 ${over === stage.id ? 'border-violet/60 text-violet-ink' : 'border-line text-ink-muted'}`}>
+                  <p className={`rounded-xl border-2 border-dashed px-3 py-6 text-center text-sm transition-colors duration-200 ${over === stage.id ? 'border-violet/60 text-violet-ink' : 'border-ink-muted/30 text-ink-muted'}`}>
                     {over === stage.id ? 'Drop here' : stage.id === 'offer' ? 'Drag a job here when an offer lands.' : 'Nothing here yet.'}
                   </p>
                 ) : null}
@@ -220,7 +220,7 @@ function Columns({ jobs, onOpenJob, onClear, onAdvance, onDrop, onRestore, onRej
       </LayoutGroup>
       <section aria-label="Rejected" className="rounded-2xl bg-surface p-3">
         <button type="button" aria-expanded={showRejected} className="flex min-h-10 w-full items-center gap-2 text-left" onClick={() => setShowRejected(!showRejected)}>
-          <b className="text-sm text-ink">Rejected</b><span className="rounded-full bg-surface-2 px-2 text-xs font-bold text-ink-muted">{rejected.length}</span>
+          <b className="text-sm text-ink">Rejected</b><span className="rounded-full bg-surface-2 px-2 text-xs font-bold tabular-nums text-ink-muted">{rejected.length}</span>
           <span className="flex-1" />
           <span className="text-xs text-ink-muted">{showRejected ? 'Hide' : 'Show'}</span>
         </button>
@@ -245,7 +245,7 @@ function Columns({ jobs, onOpenJob, onClear, onAdvance, onDrop, onRestore, onRej
       </section>
       <section className="rounded-2xl bg-surface p-3">
         <button type="button" aria-expanded={showCleared} className="flex min-h-10 w-full items-center gap-2 text-left" onClick={() => setShowCleared(!showCleared)}>
-          <b className="text-sm text-ink">Archive</b><span className="rounded-full bg-surface-2 px-2 text-xs font-bold text-ink-muted">{cleared.length}</span>
+          <b className="text-sm text-ink">Archive</b><span className="rounded-full bg-surface-2 px-2 text-xs font-bold tabular-nums text-ink-muted">{cleared.length}</span>
           <span className="flex-1" />
           <span className="text-xs text-ink-muted">{showCleared ? 'Hide' : 'Show'}</span>
         </button>

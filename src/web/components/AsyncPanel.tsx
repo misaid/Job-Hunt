@@ -1,4 +1,5 @@
 import { useEffect, type ReactNode } from 'react';
+import { PanelSkeleton, type SkeletonVariant } from '@/components/PanelSkeleton';
 import { useEndpoint, type EndpointResult } from '@/lib/api';
 
 export type PanelState = 'loading' | 'error' | 'empty' | 'ready' | 'ready-with-error';
@@ -32,6 +33,7 @@ export function AsyncPanel<T>({
   onLoaded,
   label = 'This view',
   keepPrevious,
+  variant,
 }: {
   path: string;
   /** Changing it refetches the same path and keeps the current payload on screen meanwhile. */
@@ -42,9 +44,11 @@ export function AsyncPanel<T>({
   label?: string;
   /** Names the payload's shape. A changed `path` keeps a payload loaded under the same name on screen, dimmed and busy, until the new one arrives. */
   keepPrevious?: string;
+  /** The ghost layout shown while loading. Defaults to plain cards. */
+  variant?: SkeletonVariant;
 }) {
   const result = useEndpoint<T>(path, reloadKey, keepPrevious);
-  return <ResolvedPanel<T> result={result} {...(onLoaded === undefined ? {} : { onLoaded })} label={label} {...(keepPrevious === undefined ? {} : { keepPrevious })}>{children}</ResolvedPanel>;
+  return <ResolvedPanel<T> result={result} {...(onLoaded === undefined ? {} : { onLoaded })} label={label} {...(keepPrevious === undefined ? {} : { keepPrevious })} {...(variant === undefined ? {} : { variant })}>{children}</ResolvedPanel>;
 }
 
 /**
@@ -57,12 +61,14 @@ export function ResolvedPanel<T>({
   onLoaded,
   label = 'This view',
   keepPrevious,
+  variant,
 }: {
   result: EndpointResult<T>;
   children: (data: T) => ReactNode;
   onLoaded?: (data: T) => void;
   label?: string;
   keepPrevious?: string;
+  variant?: SkeletonVariant;
 }) {
   useEffect(() => {
     if (data !== null && onLoaded !== undefined) onLoaded(data);
@@ -71,10 +77,11 @@ export function ResolvedPanel<T>({
 
   if (state === 'loading') {
     return (
-      // Held back 250ms and faded in (enter-late), so a fast answer never flashes "Loading…"; the
-      // box keeps its height meanwhile, so the page does not jump when it appears.
-      <div role="status" aria-live="polite" aria-busy="true" className={`${box} enter-late flex min-h-40 items-center justify-center bg-surface text-ink-muted`}>
-        Loading {label.toLowerCase()}…
+      // Held back 250ms and faded in (enter-late), so a fast answer never flashes a skeleton. The ghost layout is
+      // hidden from assistive tech; the sr-only line is what a screen reader hears.
+      <div role="status" aria-live="polite" aria-busy="true" className="enter-late">
+        <span className="sr-only">Loading {label.toLowerCase()}…</span>
+        <PanelSkeleton {...(variant === undefined ? {} : { variant })} />
       </div>
     );
   }

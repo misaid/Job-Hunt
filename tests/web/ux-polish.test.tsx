@@ -197,7 +197,18 @@ describe('Board stage ageing', () => {
     expect(screen.getByText('Applied · 12 days, no reply').className).toContain('text-sun-ink');
     expect(screen.getByText('Applied · 2 days, no reply').className).not.toContain('text-sun-ink');
     expect(screen.getAllByRole('button', { name: 'Nudge a contact' })).toHaveLength(1);
-    expect(screen.getAllByRole('button', { name: /^Mark .* rejected$/ })).toHaveLength(1);
+    // Every card has the icon button; only the stale one also has the text link (named differently so the two never share a name).
+    expect(screen.getAllByRole('button', { name: /^Mark .* rejected$/ })).toHaveLength(2);
+    expect(screen.getAllByRole('button', { name: /^Mark rejected, / })).toHaveLength(1);
+  });
+
+  it('every card carries a Mark rejected icon button in its action cluster, stale or not', () => {
+    render(<Board payload={{ jobs: [aged('a', 1), aged('b', 30), aged('c', 3, { status: 'phone_screen' })] } as JobsPayload} onOpenJob={() => {}} now={NOW} />);
+    for (const id of ['a', 'b', 'c']) {
+      const button = screen.getByRole('button', { name: `Mark Role ${id} rejected` });
+      expect(button.closest('.card-actions')).not.toBeNull();
+      expect(button.getAttribute('data-job-reject')).toBe(id);
+    }
   });
 
   it('Nudge hands the job to the app and makes no request', () => {

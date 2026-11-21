@@ -93,14 +93,18 @@ export function FilterBar({
                 aria-pressed={active}
                 onClick={() => group.onToggle(option.value)}
                 className={cn(
-                  'inline-flex min-h-6 items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors pointer-coarse:min-h-9 pointer-coarse:px-3 pointer-coarse:text-xs',
+                  'filter-chip inline-flex min-h-7 items-center gap-1.5 rounded-full py-0.5 pl-2.5 pr-1 text-[11px] font-semibold pointer-coarse:min-h-10 pointer-coarse:pl-3.5 pointer-coarse:pr-1.5 pointer-coarse:text-xs',
                   active
-                    ? cn('border-transparent', tone ?? 'bg-primary text-primary-foreground')
-                    : 'border-input bg-background text-muted-foreground hover:bg-accent hover:text-accent-foreground'
+                    // Selected: the fill carries the tone (violet by default) and a small lift, with a hairline of the same hue.
+                    ? cn(
+                        'shadow-[inset_0_0_0_1px_color-mix(in_srgb,currentColor_30%,transparent),0_1px_2px_color-mix(in_srgb,var(--jh-scrim-ink)_18%,transparent),0_4px_10px_-4px_color-mix(in_srgb,var(--jh-violet)_55%,transparent)]',
+                        tone ?? 'bg-violet text-on-violet'
+                      )
+                    : 'bg-surface-2 text-ink-muted shadow-[inset_0_0_0_1px_var(--jh-line)] hover:bg-violet-soft hover:text-violet-ink'
                 )}
               >
                 {option.label}
-                <span className="tabular-nums">{formatCount(option.count)}</span>
+                <span className={cn('inline-flex min-w-5 items-center justify-center rounded-full px-1.5 text-[10px] font-bold leading-4 tabular-nums pointer-coarse:min-w-6 pointer-coarse:text-[11px] pointer-coarse:leading-5', active ? 'bg-current/15' : 'bg-surface text-ink-muted')}>{formatCount(option.count)}</span>
               </button>
             );
           })}
