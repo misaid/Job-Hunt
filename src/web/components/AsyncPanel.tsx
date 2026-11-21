@@ -1,5 +1,6 @@
 import { useEffect, type ReactNode } from 'react';
 import { PanelSkeleton, type SkeletonVariant } from '@/components/PanelSkeleton';
+import { SlowLoadNotice } from '@/components/PixelLoader';
 import { useEndpoint, type EndpointResult } from '@/lib/api';
 
 export type PanelState = 'loading' | 'error' | 'empty' | 'ready' | 'ready-with-error';
@@ -78,10 +79,12 @@ export function ResolvedPanel<T>({
   if (state === 'loading') {
     return (
       // Held back 250ms and faded in (enter-late), so a fast answer never flashes a skeleton. The ghost layout is
-      // hidden from assistive tech; the sr-only line is what a screen reader hears.
-      <div role="status" aria-live="polite" aria-busy="true" className="enter-late">
+      // hidden from assistive tech; the sr-only line is what a screen reader hears. A load that runs past 1.2s adds the pixel
+      // loader and a running clock over the top of the skeleton (SlowLoadNotice renders nothing before then).
+      <div role="status" aria-live="polite" aria-busy="true" className="enter-late relative">
         <span className="sr-only">Loading {label.toLowerCase()}…</span>
         <PanelSkeleton {...(variant === undefined ? {} : { variant })} />
+        <SlowLoadNotice label={label} />
       </div>
     );
   }

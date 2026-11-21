@@ -4,6 +4,8 @@ import {
   MessageSquareReply, Search, Send, StickyNote, Undo2, UserPlus, XCircle,
 } from 'lucide-react';
 import { Chip } from '@/components/Chip';
+import { ToolChipRow } from '@/components/ToolChip';
+import { interactionChips } from '@/lib/activity';
 import { Media } from '@/components/Media';
 import { Button } from '@/components/ui/button';
 import { SnoozeGroup } from '@/components/SnoozeGroup';
@@ -198,6 +200,7 @@ export default function PersonDetail({ payload, onBack, onOpenCampaign, onReply,
   const [noteDraft, setNoteDraft] = useState('');
   const at = now ?? new Date();
   const chain = buildChain(interactions);
+  const recap = interactionChips(interactions);
   const campaignById = new Map(campaigns.map((campaign) => [campaign.campaignId, campaign]));
   const linkedCampaign = person.campaignId === null ? undefined : campaignById.get(person.campaignId);
   const distinctCampaigns = new Set(chain.flatMap((step) => (step.campaignId === null ? [] : [step.campaignId])));
@@ -280,6 +283,7 @@ export default function PersonDetail({ payload, onBack, onOpenCampaign, onReply,
               </p>
             )}
           </div>
+          {chain.length === 0 ? null : <ToolChipRow label="Interaction summary" summary={recap.summary} chips={recap.chips} earlier={recap.earlier} className="mb-3" />}
           {chain.length === 0 ? (
             <p className="empty text-xs text-muted-foreground">No activity recorded for this person yet.</p>
           ) : (

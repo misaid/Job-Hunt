@@ -20,11 +20,13 @@ import type {
   SummaryPayload, JobPayload, JobsPayload, PersonPayload, PeoplePayload,
   CampaignsPayload, CampaignTargetPayload, CampaignDetailPayload, PerfPayload,
   VariantsPayload, SettingsPayload, PersonDetailPayload, JobDetailPayload, NotificationsPayload,
+  ScheduledPayload,
 } from '../shared/api-contract.js';
 
 export type { SummaryPayload, JobPayload, JobsPayload, PersonPayload, PeoplePayload,
   CampaignsPayload, CampaignTargetPayload, CampaignDetailPayload, PerfPayload,
   VariantsPayload, SettingsPayload, PersonDetailPayload, JobDetailPayload, NotificationsPayload,
+  ScheduledPayload,
 } from '../shared/api-contract.js';
 
 /** The calendar day of an instant in a timezone, as YYYY-MM-DD. A bad zone falls back to UTC. */
@@ -416,4 +418,60 @@ export function notificationsPayload(state: StateDoc): NotificationsPayload {
     notifications: newestFirst.filter((n) => isUnread(n) || recent.has(n.id)),
     counts: { unread: newestFirst.filter(isUnread).length, total: newestFirst.length },
   };
+}
+
+/** How many of a task's newest runs the "ok of total" counter looks at. */
+export const SCHEDULED_RECENT_RUNS = 15;
+const RUN_TEXT_LIMIT = 160;
+
+const oneLine = (text: string | undefined): string | null => {
+  const flat = (text ?? '').replace(/\s+/g, ' ').trim();
+  if (flat === '') return null;
+  return flat.length > RUN_TEXT_LIMIT ? `${flat.slice(0, RUN_TEXT_LIMIT - 1)}…` : flat;
+};
+
+/**
+ * The scheduled tasks and how their latest runs went, for the read-only task rows. A task is `running` while its newest run
+ * is, `failed` or `done` by how that run ended, and `waiting` when it is disabled, has not run yet, or its run is delayed for a retry.
+ */
+export function scheduledPayload(state: StateDoc, now: Date): ScheduledPayload {
+  const runsByTask = new Map<string, StateDoc['taskRuns']>();
+  for (const run of state.taskRuns) {
+    const list = runsByTask.get(run.taskId);
+    if (list === undefined) runsByTask.set(run.taskId, [run]);
+    else list.push(run);
+  }
+  const tasks = state.scheduledTasks.map((task): ScheduledPayload['tasks'][number] => {
+    const runs = [...(runsByTask.get(task.id) ?? [])].sort((a, b) => (a.startedAt < b.startedAt ? 1 : a.startedAt > b.startedAt ? -1 : 0));
+    const newest = runs[0];
+    const window = runs.slice(0, SCHEDULED_RECENT_RUNS);
+    const finished = window.filter((run) => run.status === 'ok' || run.status === 'failed');
+    const taskState: ScheduledPayload['tasks'][number]['state'] = newest?.status === 'running' ? 'running'
+      : !task.enabled || newest === undefined ? 'waiting'
+      : newest.status === 'failed' ? 'failed'
+      : newest.status === 'ok' ? 'done'
+      : 'waiting';
+    return {
+      id: task.id,
+      routine: task.routine,
+      schedule: { ...task.schedule },
+      enabled: task.enabled,
+      createdBy: task.createdBy,
+      lastRunAt: task.lastRunAt ?? null,
+      nextRunAt: task.nextRunAt,
+      state: taskState,
+      latest: newest === undefined ? null : {
+        status: newest.status,
+        startedAt: newest.startedAt,
+        endedAt: newest.endedAt ?? null,
+        summary: oneLine(newest.summary),
+        error: oneLine(newest.error),
+        attempt: newest.attempt,
+        retryAt: newest.retryAt ?? null,
+      },
+      recent: { ok: finished.filter((run) => run.status === 'ok').length, total: finished.length, window: SCHEDULED_RECENT_RUNS },
+    };
+  });
+  tasks.sort((a, b) => Number(b.enabled) - Number(a.enabled) || (a.nextRunAt < b.nextRunAt ? -1 : a.nextRunAt > b.nextRunAt ? 1 : 0));
+  return { generatedAt: now.toISOString(), tasks };
 }

@@ -33,6 +33,11 @@ export const STATUS_TONES: Record<string, string> = {
   'status-campaign_started': SKY,
   'status-new': SKY,
   'status-none': MUTED,
+  // The four task-row states (scheduled routines).
+  'status-running': VIOLET,
+  'status-done': MINT,
+  'status-failed': CORAL,
+  'status-waiting': SUN,
 };
 
 export function toneFor(kind: string): string | undefined {

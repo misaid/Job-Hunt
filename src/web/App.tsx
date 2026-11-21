@@ -161,6 +161,13 @@ export default function App() {
   // The browser queue in the status strip lasts seconds, so the summary is re-read in the background while the tab is visible.
   const pollTick = useVisiblePollTick(SUMMARY_POLL_MS);
   const summary = useEndpoint<SummaryPayload>('/api/summary', `${refresh}.${summaryTick}.${pollTick}`);
+  // A Refresh press is "running" from the click until the summary it asked for has landed. The background poll shares that fetch, so
+  // it must not count: only a press moves this from idle to waiting, and the waiting state ends after one load has been seen to finish.
+  const [refreshPhase, setRefreshPhase] = useState<'idle' | 'waiting' | 'running'>('idle');
+  useEffect(() => {
+    if (refreshPhase === 'waiting' && summary.loading) setRefreshPhase('running');
+    else if (refreshPhase === 'running' && !summary.loading) setRefreshPhase('idle');
+  }, [refreshPhase, summary.loading]);
   const needCount = summary.data === null ? 0 : waitingReplyCount(summary.data.rungs);
   // What holds the browser now, from the summary already polled: the checks wait for it, sends do not.
   const browserBusy = summary.data?.browserQueue?.holding ?? null;
@@ -234,7 +241,8 @@ export default function App() {
         onTab={changeTab}
         needCount={needCount}
         generatedAt={generated}
-        onRefresh={() => setRefresh((value) => value + 1)}
+        onRefresh={() => { setRefresh((value) => value + 1); setRefreshPhase('waiting'); }}
+        refreshing={refreshPhase !== 'idle'}
         theme={theme}
         onTheme={setTheme}
         goals={summary.data?.goals ?? null}

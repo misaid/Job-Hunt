@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react';
 import { Card, CardContent } from '@/components/ui/card';
 import { formatCount, formatDate } from '@/lib/format';
-import type { MePayload } from '../../shared/api-contract';
+import { ScheduledTaskList } from '@/views/ScheduledTasks';
+import type { MePayload, ScheduledPayload } from '../../shared/api-contract';
 
 function bytes(n: number): string {
   if (n < 1024) return `${n} B`;
@@ -32,7 +33,7 @@ const Chip = ({ children }: { children: ReactNode }) => (
 );
 
 /** Read-only: everything the app holds about its owner. Secrets are named, never shown. */
-export default function YourData({ payload }: { payload: MePayload }) {
+export default function YourData({ payload, scheduled = null, now }: { payload: MePayload; /** The scheduled tasks, when the owner has them; the section shows them as compact rows under the count. */ scheduled?: ScheduledPayload | null; now?: Date }) {
   const { profile, stored, connections } = payload;
   return (
     <Card><CardContent className="pt-5">
@@ -96,6 +97,9 @@ export default function YourData({ payload }: { payload: MePayload }) {
           <Row label="Approvals" value={formatCount(stored.approvals)} />
           <Row label="Message variants" value={formatCount(stored.variants)} />
           <Row label="Scheduled tasks" value={formatCount(stored.scheduledTasks)} />
+          {scheduled === null || scheduled.tasks.length === 0 ? null : (
+            <div className="mb-1 mt-1 rounded-2xl bg-surface-2 px-3 py-1"><ScheduledTaskList tasks={scheduled.tasks} now={now ?? new Date()} compact /></div>
+          )}
           {stored.firstActivityAt !== null ? (
             <p className="mt-1 text-xs text-ink-muted">Activity from {formatDate(stored.firstActivityAt)} to {formatDate(stored.lastActivityAt)}</p>
           ) : null}

@@ -611,3 +611,28 @@ body::before {
  */
 .tone-tile { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 1.75rem; height: 1.75rem; border-radius: 0.625rem; box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 14%, transparent); }
 .tone-tile > svg { width: 1rem; height: 1rem; }
+
+/*
+ * Round 5: agentic patterns.
+ * Pixel loader: a 4x4 grid of square cells. A ripple leaves the centre and moves out to the corners (each cell is delayed by its
+ * distance from the centre, --d), opacity and a small scale only, on a calm 1.6s loop. The cells are currentColor, so the loader
+ * takes the ink of whatever holds it. Under reduced motion it holds one still frame: bright in the middle, dimmer toward the
+ * corners (--o), so it still reads as a loader. --px-cell, --px-gap and --px-r set its size.
+ */
+.px-grid { display: inline-grid; grid-template-columns: repeat(4, var(--px-cell, 6px)); gap: var(--px-gap, 2px); flex: none; }
+.px-cell { width: var(--px-cell, 6px); height: var(--px-cell, 6px); border-radius: var(--px-r, 2px); background-color: currentColor; opacity: var(--o, 1); }
+@keyframes jh-px { 0%, 100% { opacity: 0.18; transform: scale(0.7); } 38% { opacity: 1; transform: scale(1); } }
+@media (prefers-reduced-motion: no-preference) {
+  .px-cell { animation: jh-px 1.6s var(--ease-in-out) infinite backwards; animation-delay: calc(var(--d, 0) * 0.15s); }
+}
+
+/*
+ * A disclosure that opens by growing a grid row from 0fr to 1fr (no height measuring) while it fades in. 200ms ease-out;
+ * reduced motion opens it at once. The bars inside grow with .grow-x once the content is mounted.
+ */
+.disclose { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows 200ms var(--ease-out), opacity 150ms var(--ease-out); }
+.disclose[data-open="true"] { grid-template-rows: 1fr; opacity: 1; }
+.disclose > * { min-height: 0; overflow: hidden; }
+@media (prefers-reduced-motion: reduce) {
+  .disclose { transition: none; }
+}
