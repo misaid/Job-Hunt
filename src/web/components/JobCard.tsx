@@ -1,13 +1,55 @@
 import { useRef, useState } from 'react';
 import { motion, useDragControls } from 'motion/react';
 import { GripVertical, Info, X } from 'lucide-react';
+import { Media } from '@/components/Media';
 import { Tip } from '@/components/ui/tooltip';
 import { dropTarget, fitTone, nextStage, stageAge, STAGES, type BoardStage } from '@/lib/board';
 import type { JobPayload } from '../../shared/api-contract';
 
-const TONE_BAR: Record<ReturnType<typeof fitTone>, string> = {
-  mint: 'bg-mint', sun: 'bg-sun', coral: 'bg-coral', mute: 'bg-line',
+type Tone = ReturnType<typeof fitTone>;
+
+/** The Fit pill: a soft tinted capsule with the ring stroked in the same hue. */
+const FIT_PILL: Record<Tone, string> = {
+  mint: 'bg-mint-soft text-mint-ink', sun: 'bg-sun-soft text-sun-ink', coral: 'bg-coral-soft text-coral-ink', mute: 'bg-surface-2 text-ink-muted',
 };
+const FIT_STROKE: Record<Tone, string> = {
+  mint: 'stroke-mint', sun: 'stroke-sun', coral: 'stroke-coral', mute: 'stroke-line',
+};
+
+/** A company with no logo gets a monogram tile; the tint follows the name so a company keeps its colour. */
+const TILES = [
+  '[&_.monogram]:bg-violet-soft [&_.monogram]:text-violet-ink',
+  '[&_.monogram]:bg-sky-soft [&_.monogram]:text-sky-ink',
+  '[&_.monogram]:bg-mint-soft [&_.monogram]:text-mint-ink',
+  '[&_.monogram]:bg-sun-soft [&_.monogram]:text-sun-ink',
+  '[&_.monogram]:bg-coral-soft [&_.monogram]:text-coral-ink',
+];
+function tileFor(name: string): string {
+  let sum = 0;
+  for (const ch of name) sum += ch.charCodeAt(0);
+  return TILES[sum % TILES.length] as string;
+}
+
+/** A small ring that fills to the score, then the words. The text stays "Fit 40%" or "Fit n/a". */
+function FitPill({ fit, tone }: { fit: number | null; tone: Tone }) {
+  const fraction = Math.min(1, Math.max(0, (fit ?? 0) / 100));
+  return (
+    <span data-fit className={`inline-flex items-center gap-1.5 rounded-full py-0.5 pl-1 pr-2.5 text-xs font-bold tabular-nums ${FIT_PILL[tone]}`}>
+      <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0" aria-hidden="true">
+        <circle cx="12" cy="12" r="9" fill="none" strokeWidth="3.5" className="stroke-current opacity-20" />
+        {fraction === 0 ? null : (
+          <motion.circle
+            cx="12" cy="12" r="9" fill="none" strokeWidth="3.5" strokeLinecap="round" transform="rotate(-90 12 12)" className={FIT_STROKE[tone]}
+            initial={false}
+            animate={{ pathLength: fraction }}
+            transition={{ duration: 0.3, ease: [0.23, 1, 0.32, 1] }}
+          />
+        )}
+      </svg>
+      {`Fit ${fit === null ? 'n/a' : `${fit}%`}`}
+    </span>
+  );
+}
 
 function stageAt(point: { x: number; y: number }, current: string): BoardStage | null {
   const under = document.elementsFromPoint(point.x - window.scrollX, point.y - window.scrollY) as HTMLElement[];
@@ -63,62 +105,59 @@ export function JobCard({ job, onOpenJob, onClear, onAdvance, onDrop, onHover, o
       exit={{ opacity: 0, scale: 0.9 }}
       whileHover={{ y: -2 }}
       transition={{ type: 'spring', stiffness: 420, damping: 34 }}
-      className="mb-2.5 rounded-2xl bg-surface p-3 shadow-sm transition-shadow duration-200 hover:shadow-lg"
+      className="job-card group relative mb-2.5 rounded-2xl bg-surface p-3 shadow-sm transition-shadow duration-200 hover:shadow-lg"
     >
       <div className="flex items-start gap-2">
-        <Tip label="Drag to another stage" open={gripTip} onOpenChange={(open) => setGripTip(open && !dragging.current)}>
-          <button
-            type="button"
-            aria-label={`Drag ${job.title} to another stage`}
-            data-drag-handle
-            className="-ml-1 mt-0.5 h-6 w-5 shrink-0 cursor-grab touch-none rounded max-md:hidden pointer-coarse:h-11 pointer-coarse:w-9 text-ink-muted hover:bg-surface-2 hover:text-ink active:cursor-grabbing"
-            onPointerDown={(event) => { event.preventDefault(); dragging.current = true; setGripTip(false); controls.start(event); }}
-            onPointerUp={() => { dragging.current = false; }}
-            onPointerCancel={() => { dragging.current = false; }}
-          >
-            <GripVertical className="mx-auto h-4 w-4" aria-hidden="true" />
-          </button>
-        </Tip>
-        <div className="min-w-0 flex-1">
-          <b className="block break-words text-sm font-extrabold leading-5 text-ink">{job.title}</b>
-          <small className="block break-words text-xs text-ink-muted">{job.company}{job.location === '' ? '' : ` · ${job.location}`}</small>
+        <div className="card-actions">
+          <Tip label="Drag to another stage" open={gripTip} onOpenChange={(open) => setGripTip(open && !dragging.current)}>
+            <button
+              type="button"
+              aria-label={`Drag ${job.title} to another stage`}
+              data-drag-handle
+              className="order-first -ml-1 mt-0.5 h-6 w-5 shrink-0 cursor-grab touch-none rounded max-md:hidden pointer-coarse:h-11 pointer-coarse:w-9 pointer-fine:ml-0 pointer-fine:mt-0 pointer-fine:rounded-full pointer-fine:h-6 pointer-fine:w-6 text-ink-muted hover:bg-surface-2 hover:text-ink active:cursor-grabbing"
+              onPointerDown={(event) => { event.preventDefault(); dragging.current = true; setGripTip(false); controls.start(event); }}
+              onPointerUp={() => { dragging.current = false; }}
+              onPointerCancel={() => { dragging.current = false; }}
+            >
+              <GripVertical className="mx-auto h-4 w-4" aria-hidden="true" />
+            </button>
+          </Tip>
+          <div className="order-last flex shrink-0 items-center gap-1 pointer-coarse:gap-2 pointer-fine:gap-0.5">
+            <Tip label="Job details">
+              <button
+                type="button"
+                aria-label={`Details for ${job.title}`}
+                data-job-details={job.id}
+                className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-violet-soft text-violet-ink pointer-coarse:h-10 pointer-coarse:w-10"
+                onClick={(event) => { event.stopPropagation(); onOpenJob(job.id); }}
+                {...stop}
+              >
+                <Info className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </Tip>
+            <Tip label="Archive this job">
+              <button
+                type="button"
+                aria-label={`Archive ${job.title}`}
+                className="inline-flex h-6 w-6 items-center justify-center rounded-full text-ink-muted hover:bg-surface-2 hover:text-ink pointer-coarse:h-10 pointer-coarse:w-10"
+                onClick={(event) => { event.stopPropagation(); onClear(job.id); }}
+                {...stop}
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </Tip>
+          </div>
         </div>
-        <div className="flex shrink-0 items-center gap-1 pointer-coarse:gap-2">
-          <Tip label="Job details">
-            <button
-              type="button"
-              aria-label={`Details for ${job.title}`}
-              data-job-details={job.id}
-              className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-violet-soft text-violet-ink pointer-coarse:h-10 pointer-coarse:w-10"
-              onClick={(event) => { event.stopPropagation(); onOpenJob(job.id); }}
-              {...stop}
-            >
-              <Info className="h-3.5 w-3.5" aria-hidden="true" />
-            </button>
-          </Tip>
-          <Tip label="Archive this job">
-            <button
-              type="button"
-              aria-label={`Archive ${job.title}`}
-              className="inline-flex h-6 w-6 items-center justify-center rounded-full text-ink-muted hover:bg-surface-2 hover:text-ink pointer-coarse:h-10 pointer-coarse:w-10"
-              onClick={(event) => { event.stopPropagation(); onClear(job.id); }}
-              {...stop}
-            >
-              <X className="h-3.5 w-3.5" aria-hidden="true" />
-            </button>
-          </Tip>
+        <div className="min-w-0 flex-1">
+          <div className="mb-1.5 flex items-center gap-2">
+            <Media kind="company" mediaKey={job.mediaKey} label={job.company} className={`h-7 w-7 rounded-lg ring-1 ring-line ${tileFor(job.company)}`} />
+            <small className="line-clamp-2 min-w-0 flex-1 break-words text-xs leading-4 text-ink-muted">{job.company}{job.location === '' ? '' : ` · ${job.location}`}</small>
+          </div>
+          <b className="block break-words text-sm font-extrabold leading-5 text-ink">{job.title}</b>
         </div>
       </div>
-      <div className="mt-2 flex items-center gap-2 text-xs font-bold text-ink-muted">
-        Fit {job.fit === null ? 'n/a' : `${job.fit}%`}
-        <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-2">
-          <motion.span
-            className={`block h-full rounded-full ${TONE_BAR[tone]}`}
-            initial={false}
-            animate={{ width: `${job.fit ?? 0}%` }}
-            transition={{ duration: 0.3, ease: [0.23, 1, 0.32, 1] }}
-          />
-        </span>
+      <div className="mt-2.5">
+        <FitPill fit={job.fit} tone={tone} />
       </div>
       {age === null ? null : (
         <p className={age.stale ? 'mt-2 rounded-lg bg-sun-soft px-2 py-1 text-xs font-bold text-sun-ink' : 'mt-2 text-xs text-ink-muted'}>{age.text}</p>

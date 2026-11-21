@@ -393,3 +393,50 @@ button.say-hi-card:not(:disabled, .touch-none) {
   .scroll-row::-webkit-scrollbar { display: none; }
   .scroll-row > * { flex-shrink: 0; white-space: nowrap; }
 }
+
+/*
+ * Board card actions. With a mouse (md and up, fine pointer) the grip, details and archive buttons leave the title row
+ * and wait in the card's top-right corner until the card is hovered or holds focus, so the title gets the full card width.
+ * Everywhere else (phones, touch tablets) the cluster is `display: contents` and the buttons sit in the row exactly as before,
+ * because touch cannot hover. Opacity and transform only, 150ms ease-out; reduced motion keeps the fade and drops the movement.
+ */
+.card-actions { display: contents; }
+@media (min-width: 768px) and (pointer: fine) {
+  .card-actions {
+    position: absolute; top: 0.5rem; right: 0.5rem; z-index: 10;
+    display: flex; align-items: center; gap: 0.125rem; padding: 0.125rem;
+    border-radius: 999px;
+    background-color: color-mix(in srgb, var(--jh-surface) 92%, transparent);
+    box-shadow: 0 0 0 1px var(--jh-line), 0 6px 14px -6px color-mix(in srgb, var(--jh-scrim-ink) 30%, transparent);
+    opacity: 0; transform: translateY(-3px);
+    transition: opacity 150ms var(--ease-out), transform 150ms var(--ease-out);
+    pointer-events: none;
+  }
+  .job-card:hover .card-actions,
+  .job-card:focus-within .card-actions { opacity: 1; transform: translateY(0); pointer-events: auto; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .card-actions { transition-property: opacity; transform: none !important; }
+}
+
+/*
+ * Sticky chrome. From md up the section bar sticks to the top once the page scrolls under it and a frosted layer fades in
+ * behind it (opacity only). --jh-sticky-top is how far down that bar reaches, so a sticky table header can park under it.
+ */
+:root { --jh-sticky-top: 0px; }
+@media (min-width: 768px) { :root { --jh-sticky-top: 3.25rem; } }
+.nav-glass {
+  opacity: 0; pointer-events: none;
+  background-color: color-mix(in srgb, var(--jh-surface) 78%, transparent);
+  -webkit-backdrop-filter: blur(14px) saturate(1.4); backdrop-filter: blur(14px) saturate(1.4);
+  box-shadow: 0 0 0 1px var(--jh-line), 0 10px 24px -12px color-mix(in srgb, var(--jh-scrim-ink) 35%, transparent);
+  transition: opacity 180ms var(--ease-out);
+}
+.nav-glass[data-stuck="true"] { opacity: 1; }
+
+/* A sticky table header sits on an opaque canvas strip with a hairline under it. */
+.sticky-head th {
+  position: sticky; top: var(--jh-sticky-top); z-index: 10;
+  background-color: var(--jh-canvas);
+  box-shadow: inset 0 -1px 0 var(--jh-line);
+}
