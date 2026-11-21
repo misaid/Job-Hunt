@@ -6,7 +6,7 @@ import { Segmented } from '@/components/Segmented';
 import { Toast, type ToastMessage } from '@/components/Toast';
 import { postJson } from '@/lib/api';
 import {
-  applyStageChange, boardSummary, clearedJobs, createWriteTracker, fitTone, groupByStage, isCleared, nextStage, rejectedJobs, STAGE_COLOR, STAGES, stageLabel, type BoardStage,
+  applyStageChange, boardSummary, clearedJobs, createWriteTracker, fitTone, groupByStage, isCleared, nextStage, rejectedJobs, STAGES, stageLabel, type BoardStage,
 } from '@/lib/board';
 import { celebrate } from '@/lib/confetti';
 import type { JobPayload, JobsPayload } from '../../shared/api-contract';
@@ -160,20 +160,11 @@ export default function Board({ payload, onOpenJob, onNudge, now }: BoardProps) 
   );
 }
 
-/** Each stage gets one accent so the lanes read as a path from first contact to offer. */
-const STAGE_DOT: Record<BoardStage, string> = {
-  campaign_started: 'before:bg-(--stage)',
-  applied: 'before:bg-(--stage)',
-  phone_screen: 'before:bg-(--stage)',
-  onsite: 'before:bg-(--stage)',
-  offer: 'before:bg-(--stage)',
-};
-
 /** One number and its label. Zero stays quiet so the eye goes to what is not zero. */
 function Stat({ value, label, tone = 'ink' }: { value: number; label: string; tone?: 'ink' | 'sun' }) {
   return (
     <div data-board-stat={label} className="flex items-baseline gap-1.5 whitespace-nowrap">
-      <b className={`text-lg font-extrabold tabular-nums leading-none ${value === 0 ? 'text-ink-muted' : tone === 'sun' ? 'text-sun-ink' : 'text-ink'}`}>{value}</b>
+      <b className={`text-lg font-bold tabular-nums leading-none ${value === 0 ? 'text-ink-muted' : tone === 'sun' ? 'text-sun-ink' : 'text-ink'}`}>{value}</b>
       <span className="text-xs font-medium text-ink-muted">{label}</span>
     </div>
   );
@@ -185,7 +176,6 @@ function Stat({ value, label, tone = 'ink' }: { value: number; label: string; to
  */
 export function BoardSummary({ jobs, now }: { jobs: readonly JobPayload[]; now: Date }) {
   const summary = boardSummary(jobs, now);
-  const groups = groupByStage(jobs);
   return (
     <div data-board-summary role="group" aria-label="Board summary" className="surface-card hidden flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl bg-surface px-4 py-3 md:flex lg:gap-x-6">
       <Stat value={summary.open} label={summary.open === 1 ? 'open application' : 'open applications'} />
@@ -198,14 +188,6 @@ export function BoardSummary({ jobs, now }: { jobs: readonly JobPayload[]; now: 
         <b className="text-sm font-extrabold tabular-nums leading-none">{summary.stale}</b>
         <span className="whitespace-nowrap text-xs font-medium">stale, no reply</span>
       </div>
-      {summary.open === 0 ? null : (
-        // The share of each lane, as one bar: the same five colours as the lanes below. Decorative; the numbers are the content.
-        <div aria-hidden="true" className="ml-auto flex h-2 w-24 gap-0.5 overflow-hidden rounded-full lg:w-40 xl:w-56">
-          {STAGES.map((stage) => (groups[stage.id].length === 0 ? null : (
-            <span key={stage.id} className="h-full rounded-full" style={{ flexGrow: groups[stage.id].length, backgroundColor: STAGE_COLOR[stage.id] }} />
-          )))}
-        </div>
-      )}
     </div>
   );
 }
@@ -245,10 +227,9 @@ function Columns({ jobs, onOpenJob, onClear, onAdvance, onDrop, onRestore, onRej
               <section
                 key={stage.id}
                 data-stage={stage.id}
-                style={{ '--stage': STAGE_COLOR[stage.id] } as React.CSSProperties}
-                className={`stage-pane min-h-40 rounded-2xl p-2.5 transition-colors duration-200 max-md:min-h-0 ${mobileStage === stage.id ? '' : 'max-md:hidden'} ${over === stage.id ? 'bg-violet-soft ring-2 ring-violet/40' : 'bg-surface-2'}`}
+                className={`stage-pane min-h-40 rounded-2xl p-2.5 transition-colors duration-200 max-md:min-h-0 ${mobileStage === stage.id ? '' : 'max-md:hidden'} ${over === stage.id ? 'bg-violet-soft ring-1 ring-inset ring-violet-ink/40' : 'bg-surface-2'}`}
               >
-                <h3 tabIndex={-1} data-stage-heading={stage.id} className={`mb-2 flex items-center gap-2 whitespace-nowrap px-1 text-[15px] font-extrabold text-ink outline-none md:sticky md:top-[var(--jh-sticky-top)] md:z-10 md:-mx-2.5 md:-mt-2.5 md:mb-0.5 stage-head md:rounded-t-2xl md:bg-inherit md:px-3.5 md:pb-2 md:pt-3 focus-visible:ring-2 focus-visible:ring-violet-ink max-md:sr-only before:h-2.5 before:w-2.5 before:shrink-0 before:rounded-full before:content-[''] ${STAGE_DOT[stage.id]}`}>{stage.name}<span className="rounded-full bg-surface px-2 text-xs font-bold tabular-nums text-ink-muted">{column.length}</span></h3>
+                <h3 tabIndex={-1} data-stage-heading={stage.id} className="mb-2 flex items-center gap-2 whitespace-nowrap px-1 text-sm font-bold text-ink outline-none focus-visible:ring-2 focus-visible:ring-violet-ink max-md:sr-only md:sticky md:top-[var(--jh-sticky-top)] md:z-10 md:-mx-2.5 md:-mt-2.5 md:mb-0.5 md:rounded-t-2xl md:border-b md:border-line md:bg-inherit md:px-3.5 md:pb-2 md:pt-3">{stage.name}<span className="text-xs font-semibold tabular-nums text-ink-muted">{column.length}</span></h3>
                 <AnimatePresence mode="popLayout" initial={false}>
                   {column.map((job) => (
                     <JobCard key={job.id} job={job} onOpenJob={onOpenJob} onClear={onClear} onAdvance={onAdvance} onDrop={onDrop} onHover={setOver} onReject={onReject} {...(onNudge === undefined ? {} : { onNudge })} now={clock} />

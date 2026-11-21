@@ -30,12 +30,11 @@ function BoardSkeleton() {
         {LANES.map((cards, lane) => (
           <div key={lane} className={`min-h-40 rounded-2xl bg-surface-2 p-2.5 ${lane === 0 ? '' : 'max-md:hidden'}`}>
             <div className="mb-2 flex items-center gap-2 px-1 max-md:hidden">
-              <Bar className="h-2.5 w-2.5 rounded-full" />
               <Bar className="h-4 w-20 rounded-full" />
               <Bar className="h-4 w-6 rounded-full" />
             </div>
             {Array.from({ length: cards }, (_, k) => (
-              <div key={k} style={lag(lane + k)} className="sk-sweep mb-2.5 rounded-2xl bg-surface p-3 shadow-sm">
+              <div key={k} style={lag(lane + k)} className="sk-sweep mb-2.5 rounded-2xl bg-surface p-3 shadow-[0_0_0_1px_var(--jh-line)]">
                 <div className="mb-2.5 flex items-center gap-2">
                   <Bar className="h-7 w-7 shrink-0 rounded-lg" />
                   <Bar className="h-3 w-2/3 rounded-full" />
@@ -93,7 +92,7 @@ function GenericSkeleton() {
       <Bar className="h-7 w-48 rounded-lg" />
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {[0, 1, 2].map((n) => (
-          <div key={n} style={lag(n)} className="sk-sweep space-y-3 rounded-2xl bg-surface p-4 shadow-sm">
+          <div key={n} style={lag(n)} className="sk-sweep space-y-3 rounded-2xl bg-surface p-4 shadow-[0_0_0_1px_var(--jh-line)]">
             <div className="flex items-center gap-2.5">
               <Bar className="h-8 w-8 shrink-0 rounded-lg" />
               <Bar className="h-3.5 w-2/3 rounded-full" />

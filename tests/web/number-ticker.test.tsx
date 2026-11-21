@@ -33,16 +33,13 @@ describe('NumberTicker', () => {
   });
 });
 
-describe('border beam styles', () => {
+describe('restraint: no travelling light or ambient wash', () => {
   const css = readFileSync('src/web/index.css', 'utf8');
-  const beam = css.slice(css.indexOf('Ambient accent.'), css.indexOf('Chart reveal.'));
-  it('is a single slow loop with a still ring for reduced motion, and never scales from zero or eases in', () => {
-    expect(beam).toMatch(/\.beam::before\s*\{[^}]*animation:\s*jh-beam\s+5s\s+linear\s+infinite/s);
-    expect(beam).toMatch(/prefers-reduced-motion[^}]*\{\s*\.beam::before\s*\{[^}]*animation:\s*none/s);
-    expect(beam).not.toMatch(/scale\(0\)|ease-in\b(?!-)|transition:\s*all/);
+  it('the stylesheet has no beam, hero glow or page wash', () => {
+    expect(css).not.toMatch(/\.beam|jh-beam|hero-glow|--jh-wash|body::before/);
   });
-  it('is applied only while something needs you', () => {
+  it('the Insights hero carries no beam or glow class', () => {
     const source = readFileSync('src/web/views/Insights.tsx', 'utf8');
-    expect(source).toContain("count > 0 ? 'beam' : ''");
+    expect(source).not.toMatch(/beam|hero-glow/);
   });
 });

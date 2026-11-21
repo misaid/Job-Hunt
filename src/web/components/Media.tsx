@@ -42,7 +42,7 @@ export function Media({ kind, mediaKey, label, className, ring }: MediaProps) {
       data-media={kind}
       data-media-key={mediaKey ?? undefined}
       data-status-ring={ring === null || ring === undefined ? undefined : ''}
-      style={ring === null || ring === undefined ? undefined : { boxShadow: `0 0 0 1px var(--jh-canvas), 0 0 0 3px ${ring}` }}
+      style={ring === null || ring === undefined ? undefined : { boxShadow: `0 0 0 1px var(--jh-canvas), 0 0 0 2.5px ${ring}` }}
       className={cn('media h-9 w-9 shrink-0 overflow-hidden rounded-full bg-muted', className)}
     >
       {mediaKey !== null && failedKey !== mediaKey ? (

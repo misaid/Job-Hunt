@@ -6,7 +6,6 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import Insights from '@/views/Insights';
 import Settings from '@/views/Settings';
 import { RATE_TONE_CLASS, rateTone } from '@/lib/heat';
-import { STAGE_COLOR } from '@/lib/board';
 import type { PerfPayload, SettingsPayload } from '../../src/shared/api-contract';
 
 afterEach(cleanup);
@@ -33,21 +32,25 @@ describe('Round 4 Insights', () => {
     expect(rateTone(0)).toBe('quiet');
     expect(rateTone(1)).toBe('good');
     expect(RATE_TONE_CLASS.good).toContain('mint');
-    expect(RATE_TONE_CLASS.quiet).toContain('surface-2');
+    expect(RATE_TONE_CLASS.quiet).toContain('ink-muted');
   });
 
-  it('the pipeline dot and bar use the stage colour the Board uses', () => {
+  it('the pipeline draws one accent bar per stage, scaled to the largest count, with no per-stage colour', () => {
     const html = renderToStaticMarkup(<Insights payload={perf} groupBy="company" onGroupBy={() => {}} />);
-    expect(html.split(`background-color:${STAGE_COLOR.applied}`).length - 1).toBe(2);
-    expect(html.split(`background-color:${STAGE_COLOR.offer}`).length - 1).toBe(2);
+    expect(html.match(/class="grow-x block h-full w-full rounded-full bg-violet"/g)).toHaveLength(2);
+    expect(html).toContain('transform:scaleX(1)');
+    expect(html).toContain('transform:scaleX(0.2)');
+    expect(html).not.toContain('background-color:');
     expect(html).toContain(RATE_TONE_CLASS.good);
     expect(html).toContain(RATE_TONE_CLASS.quiet);
     expect(html).not.toMatch(/#[0-9a-fA-F]{6}/);
   });
 
-  it('every KPI tile has a tone tile icon and the shared card surface', () => {
+  it('every KPI tile has a plain icon (no tinted tile, no glow) and the shared card surface', () => {
     const html = renderToStaticMarkup(<Insights payload={perf} groupBy="company" onGroupBy={() => {}} />);
-    expect(html.match(/class="tone-tile /g)?.length).toBe(5);
+    expect(html).not.toContain('tone-tile');
+    expect(html).not.toContain('hero-glow');
+    expect(html.match(/class="lucide[^"]*text-ink-muted"/g)?.length).toBeGreaterThanOrEqual(5);
     expect(html.match(/data-kpi="[a-z-]+" class="[^"]*surface-card/g)?.length).toBe(6);
   });
 });

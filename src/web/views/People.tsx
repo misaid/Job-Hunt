@@ -350,7 +350,7 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
                   type="button"
                   aria-label={`Page ${item + 1}`}
                   aria-current={item === current ? 'page' : undefined}
-                  className={`h-7 min-w-7 rounded-lg px-2 font-bold tabular-nums max-sm:hidden pointer-coarse:h-11 pointer-coarse:min-w-11 ${item === current ? 'bg-violet text-on-violet shadow-sm' : 'text-ink hover:bg-surface'}`}
+                  className={`h-7 min-w-7 rounded-lg px-2 font-bold tabular-nums max-sm:hidden pointer-coarse:h-11 pointer-coarse:min-w-11 ${item === current ? 'bg-violet text-on-violet' : 'text-ink hover:bg-surface'}`}
                   onClick={() => goToPage(item)}
                 >
                   {item + 1}
