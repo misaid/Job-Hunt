@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Command } from 'cmdk';
-import { Search, X } from 'lucide-react';
+import { BarChart3, Briefcase, Columns3, CornerDownLeft, HelpCircle, Megaphone, Search, Send, Settings, User, Users, X, type LucideIcon } from 'lucide-react';
 import { useEndpoint } from '@/lib/api';
 import { useModalFocus } from '@/lib/modal-focus';
 import { GROUP_ORDER, SHORTCUTS, searchEntries, type PaletteData, type PaletteEntry, type PaletteTarget } from '@/lib/palette';
@@ -13,6 +13,10 @@ interface Props {
   /** Called after the sheet closes, with where to go. Navigation only. */
   onPick: (target: PaletteTarget) => void;
 }
+
+const GROUP_ICON: Record<(typeof GROUP_ORDER)[number], LucideIcon> = { 'Go to': Columns3, Jobs: Briefcase, People: User, Campaigns: Megaphone, Help: HelpCircle };
+const TAB_ICON: Record<string, LucideIcon> = { board: Columns3, outreach: Send, campaigns: Megaphone, people: Users, insights: BarChart3, settings: Settings };
+const kbdClass = 'rounded-md border border-line bg-surface-2 px-1.5 py-0.5 text-[11px] font-bold leading-none text-ink-muted';
 
 /** Search-and-jump palette plus the shortcut sheet. Lazy-loaded: it stays out of the first load. */
 export default function CommandPalette({ initial, onClose, onPick }: Props) {
@@ -47,8 +51,8 @@ export default function CommandPalette({ initial, onClose, onPick }: Props) {
   const status = mode === 'help' ? '' : searching ? (entries.length === 0 ? (loading ? 'Searching…' : 'No matches') : `${entries.length} ${entries.length === 1 ? 'result' : 'results'}`) : '';
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center bg-scrim-ink/50 p-3 pt-[10vh] sm:p-4 sm:pt-[12vh]" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-      <div ref={dialog} role="dialog" aria-modal="true" aria-label={mode === 'help' ? 'Keyboard shortcuts' : 'Search and jump'} className="flex max-h-[76vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl bg-surface text-ink shadow-lg">
+    <div className="palette-scrim fixed inset-0 z-50 flex items-start justify-center bg-scrim-ink/40 p-3 pt-[10vh] sm:p-4 sm:pt-[14vh]" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+      <div ref={dialog} role="dialog" aria-modal="true" aria-label={mode === 'help' ? 'Keyboard shortcuts' : 'Search and jump'} className="palette-panel flex max-h-[72vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-line bg-surface text-ink shadow-lg">
         {mode === 'help' ? (
           <>
             <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
@@ -68,49 +72,55 @@ export default function CommandPalette({ initial, onClose, onPick }: Props) {
         ) : (
           <>
             <Command shouldFilter={false} loop value={entries[active]?.key ?? ''} onValueChange={(key) => { const next = entries.findIndex((entry) => entry.key === key); if (next >= 0) setActive(next); }} label="Search tabs, jobs, people and campaigns" className="flex min-h-0 flex-1 flex-col">
-              <div className="flex items-center gap-2 border-b border-line px-3 py-2.5">
-                <Search className="h-4 w-4 shrink-0 text-ink-muted" aria-hidden="true" />
+              <div className="flex items-center gap-3 border-b border-line px-4 py-3">
+                <Search className="h-[18px] w-[18px] shrink-0 text-ink-muted" aria-hidden="true" />
                 <Command.Input
                   data-autofocus
                   aria-label="Search tabs, jobs, people and campaigns"
-                  placeholder="Jump to a tab, job, person or campaign"
+                  placeholder="Search or jump to…"
                   autoComplete="off"
                   spellCheck={false}
                   value={query}
                   onValueChange={setQuery}
-                  className="min-w-0 flex-1 bg-transparent py-1 text-sm text-ink outline-none placeholder:text-ink-muted"
+                  className="min-w-0 flex-1 bg-transparent py-1 text-base text-ink outline-none placeholder:text-ink-muted"
                 />
-                <button type="button" aria-label="Close" onClick={onClose} className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-ink-muted outline-none hover:text-ink focus-visible:ring-2 focus-visible:ring-violet-ink"><X className="h-4 w-4" aria-hidden="true" /></button>
+                <button type="button" aria-label="Close" onClick={onClose} className="shrink-0 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-violet-ink"><kbd className={kbdClass}>Esc</kbd></button>
               </div>
-              <Command.List aria-label="Results" className="min-h-0 flex-1 overflow-y-auto p-1.5">
+              <Command.List aria-label="Results" className="min-h-0 flex-1 overflow-y-auto p-2">
                 {GROUP_ORDER.map((group) => {
                   const rows = entries.filter((entry) => entry.group === group);
                   if (rows.length === 0) return null;
                   return (
-                    <Command.Group key={group} heading={group} className="[&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:pt-2 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-bold [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-wide [&_[cmdk-group-heading]]:text-ink-muted">
+                    <Command.Group key={group} heading={group} className="[&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:pt-2.5 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:text-ink-muted">
                       {rows.map((entry) => {
                         const on = entries.indexOf(entry) === active;
+                        const Icon = entry.target.kind === 'tab' ? (TAB_ICON[entry.target.tab] ?? GROUP_ICON[group]) : GROUP_ICON[group];
                         return (
                           <Command.Item
                             key={entry.key}
                             value={entry.key}
                             onSelect={() => choose(entry)}
-                            className={`flex cursor-pointer items-baseline justify-between gap-3 rounded-xl px-2.5 py-2 text-sm text-ink ${on ? 'bg-violet-soft' : ''}`}
+                            className={`flex cursor-pointer items-center gap-3 rounded-xl px-3 py-2 text-sm text-ink ${on ? 'bg-surface-2' : ''}`}
                           >
-                            <span className="min-w-0 truncate font-bold">{entry.label}</span>
-                            <span className={`min-w-0 shrink truncate text-xs ${on ? 'text-ink' : 'text-ink-muted'}`}>{entry.hint}</span>
+                            <Icon className={`h-4 w-4 shrink-0 ${on ? 'text-violet-ink' : 'text-ink-muted'}`} aria-hidden="true" />
+                            <span className="flex min-w-0 flex-1 flex-col sm:flex-row sm:items-center sm:gap-3">
+                              <span className="min-w-0 truncate font-semibold">{entry.label}</span>
+                              <span className="min-w-0 truncate text-xs text-ink-muted sm:ml-auto sm:shrink-0 sm:max-w-[45%]">{entry.hint}</span>
+                            </span>
+                            <CornerDownLeft className={`h-3.5 w-3.5 shrink-0 text-ink-muted ${on ? '' : 'invisible'}`} aria-hidden="true" />
                           </Command.Item>
                         );
                       })}
                     </Command.Group>
                   );
                 })}
-                {entries.length === 0 ? <p className="px-3 py-6 text-center text-sm text-ink-muted">{loading ? 'Searching…' : 'Nothing matches that.'}</p> : null}
+                {entries.length === 0 ? <p className="px-3 py-8 text-center text-sm text-ink-muted">{loading ? 'Searching…' : `Nothing matches “${query.trim()}”.`}</p> : null}
               </Command.List>
             </Command>
-            <div className="flex items-center justify-between gap-3 border-t border-line px-4 py-2 text-[11px] text-ink-muted">
-              <span>↑↓ to move · Enter to open · Esc to close</span>
-              <span>{searching && loading ? 'Loading records…' : 'Search starts at one letter'}</span>
+            <div className="flex items-center gap-4 border-t border-line px-4 py-2.5 text-xs text-ink-muted max-sm:hidden">
+              <span className="inline-flex items-center gap-1.5"><kbd className={kbdClass}>↑</kbd><kbd className={kbdClass}>↓</kbd>Move</span>
+              <span className="inline-flex items-center gap-1.5"><kbd className={kbdClass}>↵</kbd>Open</span>
+              {searching && loading ? <span className="ml-auto">Loading records…</span> : null}
             </div>
             <div role="status" aria-live="polite" className="sr-only">{status}</div>
           </>

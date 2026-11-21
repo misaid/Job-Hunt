@@ -231,6 +231,17 @@ html { -webkit-tap-highlight-color: transparent; }
 .enter-late { animation: jh-fade 200ms var(--ease-out) 250ms both; }
 
 /*
+ * Command palette: the scrim fades and the panel eases in from just under its final size, 140ms. Short on purpose,
+ * it opens from a key press all day. Reduced motion keeps the fade only.
+ */
+@keyframes jh-palette-in { from { opacity: 0; transform: scale(0.985) translateY(-4px); } to { opacity: 1; transform: none; } }
+.palette-scrim { animation: jh-fade 120ms var(--ease-out) both; }
+.palette-panel { animation: jh-palette-in 140ms var(--ease-out) both; }
+@media (prefers-reduced-motion: reduce) {
+  .palette-panel { animation-name: jh-fade; }
+}
+
+/*
  * Tooltips: a quick fade and a small scale from the trigger. The old classes came from a plugin that
  * was never installed, so they did nothing. A tooltip that opens while another is showing
  * (data-state="instant-open") skips the motion, so sweeping across a toolbar stays calm.
