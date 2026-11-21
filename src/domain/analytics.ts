@@ -421,8 +421,8 @@ export function campaignRollup(state: AnalyticsInput): CampaignRollup[] {
 }
 
 const RUNG_LABELS: Array<{ rung: RungKey; label: string }> = [
-  { rung: 'accepted_not_messaged', label: 'Accepted — message them' },
-  { rung: 'replied_awaiting', label: 'Replied — your turn' },
+  { rung: 'accepted_not_messaged', label: 'Accepted, message them' },
+  { rung: 'replied_awaiting', label: 'Replied, your turn' },
   { rung: 'drafted_unsent', label: 'Drafted, never sent' },
   { rung: 'new_jobs', label: 'New jobs, not applied' },
   { rung: 'high_score_uncontacted', label: 'High score, never contacted' },

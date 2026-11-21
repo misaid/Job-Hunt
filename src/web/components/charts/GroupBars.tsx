@@ -140,7 +140,7 @@ export function GroupBars({ groupBy, groups }: GroupBarsProps) {
               <TableCell className="px-2 py-1 text-right tabular-nums">{group.confidence}</TableCell>
               <TableCell className="px-2 py-1 text-right tabular-nums">
                 <span title={`${group.positive} positive, ${group.neutral} neutral, ${group.negative} negative`}>
-                  {[[group.positive, 'positive'], [group.neutral, 'neutral'], [group.negative, 'negative']].filter(([count]) => count !== 0).map(([count, word]) => `${count} ${word}`).join(', ') || '—'}
+                  {[[group.positive, 'positive'], [group.neutral, 'neutral'], [group.negative, 'negative']].filter(([count]) => count !== 0).map(([count, word]) => `${count} ${word}`).join(', ') || 'none'}
                 </span>
               </TableCell>
             </TableRow>

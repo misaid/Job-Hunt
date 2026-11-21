@@ -110,7 +110,7 @@ export function JobCard({ job, onOpenJob, onClear, onAdvance, onDrop, onHover, o
         </div>
       </div>
       <div className="mt-2 flex items-center gap-2 text-xs font-bold text-ink-muted">
-        Fit {job.fit === null ? '—' : `${job.fit}%`}
+        Fit {job.fit === null ? 'n/a' : `${job.fit}%`}
         <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-2">
           <motion.span
             className={`block h-full rounded-full ${TONE_BAR[tone]}`}

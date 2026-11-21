@@ -120,7 +120,7 @@ export default function CampaignDetail({ payload, onBack, onOpenPerson, onOpenJo
   };
   const manyJobs = jobs.length >= 2;
   const [jobFilter, setJobFilter] = useState('all');
-  const jobTitle = (id: string | null): string => jobs.find((job) => job.id === id)?.title ?? '—';
+  const jobTitle = (id: string | null): string => jobs.find((job) => job.id === id)?.title ?? 'n/a';
   const [search, setSearch] = useState('');
   const [statusActive, toggleStatus, clearStatus] = useToggle();
 
@@ -308,9 +308,9 @@ export default function CampaignDetail({ payload, onBack, onOpenPerson, onOpenJo
                       <span className="block truncate" title={target.headline}>{target.headline}</span>
                     </TableCell>
                     <TableCell className="hidden max-w-0 px-2 py-1.5 md:table-cell">
-                      <span className="block truncate" title={target.company}>{target.company === '' ? '—' : target.company}</span>
+                      <span className="block truncate" title={target.company}>{target.company === '' ? 'n/a' : target.company}</span>
                     </TableCell>
-                    <TableCell className="hidden px-2 py-1.5 lg:table-cell">{target.degree === null ? '—' : String(target.degree)}</TableCell>
+                    <TableCell className="hidden px-2 py-1.5 lg:table-cell">{target.degree === null ? 'n/a' : String(target.degree)}</TableCell>
                     <TableCell className="hidden px-2 py-1.5 lg:table-cell">{target.relationship}</TableCell>
                     {manyJobs ? (
                       <TableCell className="hidden max-w-0 px-2 py-1.5 md:table-cell">
@@ -318,7 +318,7 @@ export default function CampaignDetail({ payload, onBack, onOpenPerson, onOpenJo
                       </TableCell>
                     ) : null}
                     <TableCell className="px-2 py-1.5">
-                      {target.status === null ? '—' : <Chip label={sentence(target.status)} kind={`status-${target.status}`} />}
+                      {target.status === null ? 'n/a' : <Chip label={sentence(target.status)} kind={`status-${target.status}`} />}
                     </TableCell>
                     <TableCell className="px-2 py-1.5 text-right font-medium tabular-nums">{formatCount(target.score ?? 0)}</TableCell>
                     <TableCell className="px-1 py-1.5">
