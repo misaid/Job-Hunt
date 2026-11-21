@@ -5,6 +5,7 @@ const FORBIDDEN = /transition-all|\bease-in\b(?!-)|\bscale-0\b|duration-\[?[4-9]
 const FILES = [
   'src/web/components/SayHiPicker.tsx', 'src/web/views/UsageCard.tsx', 'src/web/lib/person-actions.ts',
   'src/web/views/Settings.tsx', 'src/web/views/SettingsHub.tsx', 'src/web/components/Field.tsx', 'src/web/components/SnoozeGroup.tsx', 'src/web/components/Spinner.tsx', 'src/web/views/PromptsPanel.tsx',
+  'src/web/components/PixelLoader.tsx', 'src/web/components/TaskRow.tsx', 'src/web/components/ToolChip.tsx', 'src/web/components/FitTrace.tsx', 'src/web/views/ScheduledTasks.tsx',
 ];
 
 describe('motion rules for the new files', () => {

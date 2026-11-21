@@ -2,10 +2,12 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { LayoutGroup, motion, useReducedMotion } from 'motion/react';
 import { BarChart3, Check, Columns3, Megaphone, Monitor, Moon, RefreshCw, Search, Send, Settings, Sun, Users, type LucideIcon } from 'lucide-react';
 import { NumberTicker } from '@/components/NumberTicker';
+import { PixelLoader } from '@/components/PixelLoader';
 import { Tip, TooltipProvider } from '@/components/ui/tooltip';
 import { goalFraction, goalState, type GoalState } from '@/lib/goals';
 import { TABS, type Tab, type ThemePref } from '@/lib/tabs';
 import { formatAge } from '@/lib/format';
+import { formatElapsed, useSlowLoad } from '@/lib/elapsed';
 import type { SummaryPayload } from '../../shared/api-contract';
 import brandMark from '../brand/favicon.svg';
 
@@ -16,6 +18,8 @@ interface ShellProps {
   needCount: number;
   generatedAt: string | null;
   onRefresh: () => void;
+  /** True from a Refresh press until the data has reloaded. The button then shows the pixel loader and, after 1.2s, how long it has run. */
+  refreshing?: boolean;
   theme: ThemePref;
   onTheme: (next: ThemePref) => void;
   /** Today's progress; null until the summary has loaded. */
@@ -105,11 +109,12 @@ function Ring({ id, label, value, goal }: { id: string; label: string; value: nu
 const interviewLabel = (at: string): string =>
   new Date(at).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' });
 
-export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, theme, onTheme, goals, nextInterview, browserQueue, disconnected = false, onPalette, children }: ShellProps) {
+export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, refreshing = false, theme, onTheme, goals, nextInterview, browserQueue, disconnected = false, onPalette, children }: ShellProps) {
   const nav = useRef<HTMLElement>(null);
   // The frosted layer behind the section bar appears once the page has scrolled past where the bar sits.
   const sentinel = useRef<HTMLDivElement>(null);
   const [stuck, setStuck] = useState(false);
+  const refreshElapsed = useSlowLoad(refreshing);
   // The tab under the mouse, for the hover wash that slides between tabs. Mouse only: touch and pen never set it.
   // On leaving the bar the wash stays on its last tab and fades out there; `fresh` is true when it starts from nothing (it fades in instead of sliding).
   const [hover, setHover] = useState<{ id: Tab; on: boolean; fresh: boolean } | null>(null);
@@ -162,9 +167,12 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, t
         </div>
         <div className="order-2 flex items-center gap-2 text-xs text-ink-muted sm:gap-3 md:order-3 md:ml-auto">
           {generatedAt === null ? null : <span className="hidden sm:inline">as of {formatAge(generatedAt, new Date())}</span>}
-          <button type="button" className="inline-flex min-h-6 items-center justify-center gap-1 px-1 font-medium text-violet-ink hover:underline pointer-coarse:min-h-10 pointer-coarse:min-w-10" onClick={onRefresh}>
-            <RefreshCw className="h-3.5 w-3.5 sm:h-3 sm:w-3" aria-hidden="true" />
+          <button type="button" aria-busy={refreshing ? true : undefined} data-refreshing={refreshing ? 'true' : undefined} className="inline-flex min-h-6 items-center justify-center gap-1 px-1 font-medium text-violet-ink hover:underline pointer-coarse:min-h-10 pointer-coarse:min-w-10" onClick={onRefresh}>
+            {refreshing
+              ? <span className="flex h-3.5 w-3.5 items-center justify-center sm:h-3 sm:w-3"><PixelLoader size="xs" /></span>
+              : <RefreshCw className="h-3.5 w-3.5 sm:h-3 sm:w-3" aria-hidden="true" />}
             <span className="sr-only sm:not-sr-only">Refresh</span>
+            {refreshElapsed === null ? null : <span aria-hidden="true" data-elapsed className="tabular-nums text-ink-muted">{formatElapsed(refreshElapsed)}</span>}
           </button>
           {onPalette === undefined ? null : (
             <Tip label="Search and jump (Ctrl/Cmd+K)">

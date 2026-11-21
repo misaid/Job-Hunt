@@ -1,5 +1,5 @@
 import type { SendHeatmap, PipelineRow, AttentionRow, FunnelStep, RatePoint, PacingRow, ScoreHistogram, RungsPayload, CampaignRollup, RateGroup, RateTotals, GroupBy, DurationHistogram } from './analytics-contract.js';
-import type { CandidateProfile, InteractionType, ReplySentiment, ScoreBreakdown, Settings, TargetStatus, ThreadMessage, VariantStage } from '../types.js';
+import type { CandidateProfile, InteractionType, ReplySentiment, RoutineName, ScheduledTask, ScoreBreakdown, Settings, TargetStatus, ThreadMessage, VariantStage } from '../types.js';
 
 export interface SummaryPayload {
   generatedAt: string;
@@ -331,4 +331,42 @@ export interface MePayload {
   logs: { name: string; bytes: number }[];
   backups: { count: number; bytes: number };
   locations: { data: string; jobhunt: string };
+}
+
+/** What a scheduled routine is doing right now, as one word for the task rows. A disabled task, or one with no run yet, is waiting. */
+export type ScheduledTaskState = 'running' | 'done' | 'failed' | 'waiting';
+
+/** The newest run of a task, trimmed to what a row says about it. */
+export interface ScheduledTaskRun {
+  status: 'running' | 'ok' | 'failed' | 'delayed';
+  startedAt: string;
+  endedAt: string | null;
+  /** What the routine reported when it finished, cut to one short line. */
+  summary: string | null;
+  error: string | null;
+  attempt: number;
+  /** Set while the run is delayed: when the scheduler tries again. */
+  retryAt: string | null;
+}
+
+/** One scheduled routine. Read-only: nothing in the dashboard creates, edits or cancels it. */
+export interface ScheduledTaskRow {
+  id: string;
+  routine: RoutineName;
+  schedule: ScheduledTask['schedule'];
+  enabled: boolean;
+  createdBy: string;
+  lastRunAt: string | null;
+  nextRunAt: string;
+  state: ScheduledTaskState;
+  /** The newest run, or null when the task has never run. */
+  latest: ScheduledTaskRun | null;
+  /** Finished runs among the newest `window` runs: `ok` of `total` succeeded (the "12/15" counter). Running and delayed runs are not counted. */
+  recent: { ok: number; total: number; window: number };
+}
+
+/** `GET /api/scheduled`: every scheduled task from stored state, enabled ones first, soonest next run first. */
+export interface ScheduledPayload {
+  generatedAt: string;
+  tasks: ScheduledTaskRow[];
 }

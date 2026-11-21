@@ -3,6 +3,9 @@ import { motion } from 'motion/react';
 import { X } from 'lucide-react';
 import { fitTone, stageLabel, stageTimeline } from '@/lib/board';
 import { Button } from '@/components/ui/button';
+import { FitTrace } from '@/components/FitTrace';
+import { ToolChipRow } from '@/components/ToolChip';
+import { stageChips, stageSummary } from '@/lib/activity';
 import { useModalFocus } from '@/lib/modal-focus';
 import type { JobDetailPayload } from '../../shared/api-contract';
 
@@ -80,6 +83,7 @@ export default function JobPanel({ detail, onClose, onOpenCampaign, onOpenOutrea
           {job.postedText === '' ? null : <span className={`${flag} bg-surface-2 text-ink-muted`}>{job.postedText}</span>}
         </div>
 
+        <StageHistoryChips history={detail.history ?? []} />
         <StageTimeline history={detail.history ?? []} />
 
         {total === null ? null : (
@@ -103,6 +107,7 @@ export default function JobPanel({ detail, onClose, onOpenCampaign, onOpenOutrea
               {fit.matchedSkills.map((skill) => <span key={skill} className={`${flag} bg-mint-soft text-mint-ink`}>✓ {skill}</span>)}
               {fit.missingSkills.map((skill) => <span key={skill} className={`${flag} bg-surface-2 text-ink-muted`}>{skill}</span>)}
             </div>
+            <FitTrace fit={fit} />
           </>
         )}
 
@@ -186,6 +191,13 @@ export default function JobPanel({ detail, onClose, onOpenCampaign, onOpenOutrea
 }
 
 /** Read-only: one segment per stage the job has been in, from the stored history. */
+/** The stage history as a row of chips with a count line. The timeline below keeps the day counts. */
+function StageHistoryChips({ history }: { history: { status: string; at: string }[] }) {
+  const chips = stageChips(history, new Date());
+  if (chips.length === 0) return null;
+  return <ToolChipRow label="Stage history" summary={stageSummary(chips)} chips={chips} className="mt-4" />;
+}
+
 function StageTimeline({ history }: { history: { status: string; at: string }[] }) {
   const segments = stageTimeline(history, new Date());
   if (segments.length === 0) return null;

@@ -27,7 +27,7 @@ import type { UsageRange } from '../shared/api-contract.js';
 import type { JobStatus, Settings } from '../types.js';
 import {
   summaryPayload, jobsPayload, peoplePayload, campaignsPayload, campaignPayload, perfPayload,
-  variantsPayload, settingsPayload, personDetailPayload, jobDetailPayload, notificationsPayload,
+  variantsPayload, settingsPayload, personDetailPayload, jobDetailPayload, notificationsPayload, scheduledPayload,
 } from './api.js';
 
 /** The stages the board can put a job in; `skipped` is the board's "cleared". */
@@ -648,6 +648,12 @@ export async function startDashboardServer(opts: {
       if (url.pathname === '/api/variants') { json(res, 200, variantsPayload(state)); return; }
       if (url.pathname === '/api/settings') { json(res, 200, settingsPayload(state, now())); return; }
       if (url.pathname === '/api/me') { json(res, 200, mePayload(state, opts.config)); return; }
+      if (url.pathname === '/api/scheduled') {
+        // Read-only on purpose: tasks are created and cancelled through the MCP tools, never from the dashboard.
+        if (req.method !== 'GET') { json(res, 405, { error: 'use GET; scheduled tasks are managed through the MCP tools' }); return; }
+        json(res, 200, scheduledPayload(state, now()));
+        return;
+      }
       if (url.pathname === '/api/notifications') { json(res, 200, notificationsPayload(state)); return; }
 
       const jobDetail = /^\/api\/job\/([A-Za-z0-9_-]+)$/.exec(url.pathname);
