@@ -82,6 +82,22 @@ describe('People paging', () => {
   });
 });
 
+describe('People top pager', () => {
+  it('has Previous, Next and a page count above the table, moving the same pages as the bottom bar', () => {
+    render(<People payload={payload} onOpen={() => {}} />);
+    const top = screen.getByRole('group', { name: 'People pages, top' });
+    expect(top.textContent).toContain('1 / 3');
+    expect((top.querySelector('[data-top-prev]') as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(top.querySelector('[data-top-next]') as HTMLElement);
+    expect(status()).toBe('61–120 of 130');
+    expect(top.textContent).toContain('2 / 3');
+  });
+  it('is absent when everything fits on one page', () => {
+    render(<People payload={{ people: payload.people.slice(0, 10) }} onOpen={() => {}} />);
+    expect(screen.queryByRole('group', { name: 'People pages, top' })).toBeNull();
+  });
+});
+
 describe('pageItems', () => {
   it('keeps the ends and the neighbours, with a gap marker only where pages are skipped', () => {
     expect(pageItems(0, 3)).toEqual([0, 1, 2]);

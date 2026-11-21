@@ -91,7 +91,7 @@ export default function Performance({ payload, groupBy, onGroupBy }: Performance
                     type="button"
                     aria-pressed={option === groupBy}
                     data-group={option}
-                    className={cn('link inline-flex h-7 items-center gap-1.5 rounded-[10px] px-2.5 text-xs font-bold', option === groupBy ? 'bg-surface text-ink shadow-sm' : 'text-ink-muted hover:text-ink')}
+                    className={cn('link inline-flex h-7 items-center gap-1.5 rounded-[10px] px-2.5 text-xs font-bold pointer-coarse:h-10 pointer-coarse:px-3', option === groupBy ? 'bg-violet-soft text-violet-ink shadow-sm' : 'text-ink-muted hover:text-ink')}
                     onClick={() => onGroupBy(option)}
                   >
                     <Icon className="h-3.5 w-3.5" aria-hidden="true" />

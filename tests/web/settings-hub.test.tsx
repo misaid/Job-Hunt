@@ -82,3 +82,12 @@ describe('SettingsHub prompts section', () => {
     expect(await screen.findByRole('textbox', { name: 'Writing style' })).toBeTruthy();
   });
 });
+
+describe('SettingsHub section order', () => {
+  it('puts the things you tune before the read-only numbers: Limits, Prompts, Variants, Usage & tokens, then Your data', async () => {
+    render(<SettingsHub reloadKey={0} />);
+    await screen.findByLabelText('Invites per day');
+    const names = [...screen.getByRole('group', { name: 'Settings section' }).querySelectorAll('button')].map((b) => b.textContent);
+    expect(names).toEqual(['Limits', 'Prompts', 'Variants', 'Usage & tokens', 'Your data']);
+  });
+});

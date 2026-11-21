@@ -58,3 +58,14 @@ describe('GroupBars with nothing to plot', () => {
     expect(document.body.textContent).toContain('No replies are logged yet');
   });
 });
+
+describe('GroupBars chart frame replay', () => {
+  it('marks a redraw after a metric change as a replay, and the first draw as the arrival', () => {
+    render(<GroupBars groupBy="company" groups={groups} />);
+    act(() => { vi.runAllTimers(); });
+    const wipe = () => document.querySelector('figure[data-chart="groups"] .chart-reveal') as HTMLElement | null;
+    expect(wipe()?.getAttribute('data-replay')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Reply rate' }));
+    expect(wipe()?.getAttribute('data-replay')).toBe('true');
+  });
+});

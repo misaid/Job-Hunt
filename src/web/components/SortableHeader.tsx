@@ -30,7 +30,7 @@ export function SortHeader({ label, active, direction, onClick, className, align
         type="button"
         title={`Sort by ${label}${active ? ` (${direction === 'asc' ? 'ascending' : 'descending'}, click to reverse)` : ''}`}
         onClick={onClick}
-        className={`inline-flex cursor-pointer items-center gap-1 rounded font-bold ${align === 'right' ? 'flex-row-reverse' : ''}`}
+        className={`inline-flex cursor-pointer items-center gap-1 rounded font-bold pointer-coarse:min-h-9 ${align === 'right' ? 'flex-row-reverse' : ''}`}
       >
         {/* The cell's first-letter rule does not reach into a button, so the label carries its own. */}
         <span className="inline-block first-letter:uppercase">{label}</span>

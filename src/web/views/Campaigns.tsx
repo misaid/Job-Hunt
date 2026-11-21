@@ -135,7 +135,7 @@ export default function Campaigns({ payload, onOpen, onChanged }: CampaignsProps
         actions={
           <>
             {archivedCount === 0 ? null : (
-              <Button type="button" variant="outline" size="sm" aria-pressed={showArchived} data-toggle-archived onClick={() => setShowArchived((value) => !value)}>
+              <Button type="button" variant="outline" size="sm" aria-pressed={showArchived} data-toggle-archived className="pointer-coarse:h-10" onClick={() => setShowArchived((value) => !value)}>
                 {showArchived ? 'Hide archived' : `Show archived (${archivedCount})`}
               </Button>
             )}
@@ -156,7 +156,7 @@ export default function Campaigns({ payload, onOpen, onChanged }: CampaignsProps
           {visible.length === 0 ? 'Every campaign is archived. Use “Show archived” to see them.' : 'No campaigns match these filters.'}
         </p>
       ) : (
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {sorted.map((campaign) => {
             const archived = isArchived(campaign);
             const progress = campaign.targets === 0 ? 0 : Math.round((campaign.contacted / campaign.targets) * 100);
@@ -199,7 +199,7 @@ export default function Campaigns({ payload, onOpen, onChanged }: CampaignsProps
                     type="button"
                     variant="link"
                     size="sm"
-                    className="h-auto min-h-6 gap-1 px-1 py-1 text-xs"
+                    className="h-auto min-h-6 gap-1 px-1 py-1 text-xs pointer-coarse:min-h-11 pointer-coarse:px-2"
                     data-archive-campaign={campaign.campaignId}
                     onClick={(event) => { event.stopPropagation(); void toggleArchived(campaign.campaignId, !archived, `${campaign.company} · ${campaign.roleTitle}`); }}
                   >
@@ -210,7 +210,7 @@ export default function Campaigns({ payload, onOpen, onChanged }: CampaignsProps
                     type="button"
                     variant="link"
                     size="sm"
-                    className="link h-auto min-h-6 gap-0.5 px-1 py-1 text-xs"
+                    className="link h-auto min-h-6 gap-0.5 px-1 py-1 text-xs pointer-coarse:min-h-11 pointer-coarse:px-2"
                     data-open-campaign={campaign.campaignId}
                     onClick={(event) => { event.stopPropagation(); onOpen(campaign.campaignId); }}
                   >

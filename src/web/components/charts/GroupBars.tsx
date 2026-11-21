@@ -104,7 +104,7 @@ export function GroupBars({ groupBy, groups }: GroupBarsProps) {
             </BarChart>
           ) : (
             <BarChart data={data} layout="vertical" margin={{ top: 4, right: 64, bottom: 4, left: 0 }} barCategoryGap={6}>
-              <XAxis type="number" domain={domain} tick={AXIS_TICK} tickFormatter={tick} allowDecimals={false} />
+              <XAxis type="number" domain={domain} tick={AXIS_TICK} tickFormatter={tick} allowDecimals={false} {...(m.isRate ? { ticks: [0, 50, 100] } : {})} />
               <YAxis type="category" dataKey="name" tick={AXIS_TICK} width={150} interval={0} />
               <Tooltip {...tooltip} />
               <Bar dataKey="value" fill={SERIES_COLOR} radius={[0, 3, 3, 0]} maxBarSize={18} isAnimationActive={false}>

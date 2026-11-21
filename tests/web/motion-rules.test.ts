@@ -28,6 +28,14 @@ describe('motion rules for the UI pass stylesheet', () => {
 });
 
 describe('chart reveal', () => {
+  it('a replay (another metric) is shorter than the first arrival', () => {
+    const css = readFileSync('src/web/index.css', 'utf8');
+    const base = Number(/\.chart-reveal \{ animation: (\d+)ms/.exec(css)?.[1]);
+    const replay = Number(/\.chart-reveal\[data-replay="true"\] \{ animation-duration: (\d+)ms/.exec(css)?.[1]);
+    expect(replay).toBeGreaterThan(0);
+    expect(replay).toBeLessThan(base);
+  });
+
   const css = readFileSync('src/web/index.css', 'utf8');
   const block = css.slice(css.indexOf('Chart reveal.'), css.indexOf('UI pass motion.'));
   it('is a clip-path wipe, at most half a second, eased out, with a reduced-motion path', () => {
@@ -38,6 +46,6 @@ describe('chart reveal', () => {
   });
   it('the chart frame wraps a drawn chart in the reveal and never animates before it is drawn', () => {
     const kit = readFileSync('src/web/components/charts/chart-kit.tsx', 'utf8');
-    expect(kit).toContain('ready ? <div key={revealKey} data-reveal={reveal} className="chart-reveal');
+    expect(kit).toContain('ready ? <div key={revealKey} data-reveal={reveal}');
   });
 });
