@@ -7,6 +7,7 @@ import { FilterBar, type FilterGroup } from '@/components/FilterBar';
 import { MediaCell } from '@/components/MediaCell';
 import { SortHeader, type SortDirection } from '@/components/SortableHeader';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { fitTone } from '@/lib/board';
 import { formatCount, formatDate } from '@/lib/format';
 import type { PeoplePayload } from '../../shared/api-contract';
 
@@ -24,6 +25,8 @@ export interface PeopleProps {
 
 /** Rows per page. A roster of hundreds as one table is thousands of nodes: switching to this tab froze the page. */
 const PAGE_SIZE = 60;
+
+const SCORE_BAR = { mint: 'bg-mint', sun: 'bg-sun', coral: 'bg-coral', mute: 'bg-line' } as const;
 
 /** The page buttons to show: first, last, and the pages around the current one, with a gap marker between runs. */
 export function pageItems(current: number, count: number): (number | 'gap')[] {
@@ -211,7 +214,7 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
                 className="md:w-[22%]"
                 onClick={() => toggleSort('name')}
               />
-              <TableHead className="hidden h-8 w-[22%] px-2 text-xs md:table-cell">headline</TableHead>
+              <TableHead className="hidden h-8 w-[20%] px-2 text-xs md:table-cell">headline</TableHead>
               <TableHead className="hidden h-8 w-[16%] px-2 text-xs md:table-cell">company</TableHead>
               <TableHead className="hidden h-8 w-[6%] px-2 text-xs lg:table-cell">degree</TableHead>
               <TableHead className="hidden h-8 w-[9%] px-2 text-xs lg:table-cell">relationship</TableHead>
@@ -222,7 +225,7 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
                 className="hidden w-[9%] lg:table-cell"
                 onClick={() => toggleSort('discovered')}
               />
-              <TableHead className="h-8 w-24 px-2 text-xs md:w-[10%]">status</TableHead>
+              <TableHead className="h-8 w-28 px-2 text-xs md:w-[12%]">status</TableHead>
               <TableHead className="h-8 w-12 px-2 text-right text-xs md:w-[5%]">score</TableHead>
               <TableHead className="h-8 w-16 px-1 text-xs md:w-[4%]" />
             </TableRow>
@@ -274,10 +277,17 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
                 <TableCell className="hidden px-2 py-1.5 lg:table-cell">{person.relationship}</TableCell>
                 <TableCell className="hidden whitespace-nowrap px-2 py-1.5 text-muted-foreground lg:table-cell">{formatDate(person.discoveredAt)}</TableCell>
                 <TableCell className="px-2 py-1.5">
-                  {person.status === null ? 'n/a' : <Chip label={person.status.replace(/_/g, ' ')} kind={`status-${person.status}`} />}
+                  {person.status === null ? 'n/a' : <Chip label={person.status.replace(/_/g, ' ')} kind={`status-${person.status}`} className="whitespace-nowrap" />}
                 </TableCell>
                 <TableCell className="px-2 py-1.5 text-right font-medium tabular-nums">
-                  {person.score === null ? 'n/a' : formatCount(person.score)}
+                  {person.score === null ? 'n/a' : (
+                    <span className="inline-flex min-w-9 flex-col items-end gap-0.5">
+                      {formatCount(person.score)}
+                      <span aria-hidden="true" className="block h-1 w-9 overflow-hidden rounded-full bg-line">
+                        <span className={`block h-full rounded-full ${SCORE_BAR[fitTone(person.score)]}`} style={{ width: `${Math.min(100, Math.max(0, person.score))}%` }} />
+                      </span>
+                    </span>
+                  )}
                 </TableCell>
                 <TableCell className="px-1 py-1.5">
                   <div className="flex items-center gap-1">
