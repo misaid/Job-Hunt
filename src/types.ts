@@ -26,6 +26,8 @@ export interface Campaign {
   status: CampaignStatus;
   /** Set when the campaign is archived: hidden from default lists, history kept. Independent of `status`. */
   archivedAt?: string;
+  /** Set only when a job rejection archived the campaign, so Restore can undo exactly that and never an archive the owner chose. */
+  archivedByRejection?: true;
   createdAt: string;
 }
 

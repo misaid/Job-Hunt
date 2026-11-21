@@ -456,6 +456,8 @@ export class Store {
     return this.update(() => {
       const campaign = this.getCampaign(id);
       if (campaign.archivedAt === undefined) campaign.archivedAt = this.clock().toISOString();
+      // An archive the owner asks for is theirs: a later Restore of the job must not undo it.
+      delete campaign.archivedByRejection;
       return campaign;
     });
   }
@@ -464,6 +466,7 @@ export class Store {
     return this.update(() => {
       const campaign = this.getCampaign(id);
       delete campaign.archivedAt;
+      delete campaign.archivedByRejection;
       return campaign;
     });
   }
@@ -911,8 +914,23 @@ export class Store {
       }
       job.status = status;
       if (note !== undefined) job.notes = note;
+      if (status === 'rejected') this.archiveCampaignForRejection(job);
       return job;
     });
+  }
+
+  /**
+   * A rejected job ends its campaign's outreach, so the campaign is archived with it (hidden, nothing deleted).
+   * A campaign that still has another live job, or that was already archived, is left alone.
+   */
+  private archiveCampaignForRejection(job: Job): void {
+    if (job.campaignId === undefined) return;
+    const campaign = this.raw().campaigns.find((c) => c.id === job.campaignId);
+    if (campaign === undefined || campaign.archivedAt !== undefined) return;
+    const stillLive = this.raw().jobs.some((other) => other.id !== job.id && other.campaignId === campaign.id && other.status !== 'rejected' && other.status !== 'skipped');
+    if (stillLive) return;
+    campaign.archivedAt = this.clock().toISOString();
+    campaign.archivedByRejection = true;
   }
 
   /**
@@ -953,6 +971,9 @@ export class Store {
       this.pushJobHistory(job, restored);
       job.status = restored;
       delete job.previousStatus;
+      // Undo only an archive the rejection made; one the owner chose by hand stays.
+      const campaign = job.campaignId === undefined ? undefined : this.raw().campaigns.find((c) => c.id === job.campaignId);
+      if (campaign?.archivedByRejection === true) { delete campaign.archivedAt; delete campaign.archivedByRejection; }
       return job;
     });
   }
