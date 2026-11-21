@@ -196,7 +196,7 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
   return (
     <div className="space-y-3">
       <NotificationsStrip />
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-3 rounded-2xl bg-surface px-4 py-3 text-sm text-ink-muted sm:gap-x-6 sm:py-2.5">
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-3 rounded-2xl bg-surface px-4 py-3 text-sm text-ink-muted shadow-[0_1px_2px_color-mix(in_srgb,var(--jh-scrim-ink)_8%,transparent)] ring-1 ring-line sm:gap-x-6 sm:py-2.5">
         <span><b className="mr-1 text-lg tabular-nums text-ink">{payload.counts.sent + done.size}</b> {payload.counts.sent + done.size === 1 ? 'message' : 'messages'} sent</span>
         <span><b className="mr-1 text-lg tabular-nums text-ink">{payload.counts.accepted}</b> accepted</span>
         {triage ? null : <span><b className="mr-1 text-lg tabular-nums text-ink">{all.length}</b> to do</span>}
@@ -229,8 +229,10 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
       </div>
       {checksReadonly ? <p role="status" className="text-sm text-coral-ink">{READONLY_TEXT}</p> : null}
       {current === null ? (
-        <div role="status" className="rounded-2xl bg-surface p-8 text-center sm:p-12">
-          {snoozedRows.length > 0 ? <AlarmClock className="mx-auto h-9 w-9 text-sun-ink" aria-hidden="true" /> : <Check className="mx-auto h-9 w-9 text-mint-ink" aria-hidden="true" />}
+        <div role="status" className="enter-settle rounded-2xl bg-surface p-8 text-center ring-1 ring-line sm:p-12">
+          <span className={`mx-auto flex h-14 w-14 items-center justify-center rounded-full ${snoozedRows.length > 0 ? 'bg-sun-soft text-sun-ink' : 'bg-mint-soft text-mint-ink'}`}>
+            {snoozedRows.length > 0 ? <AlarmClock className="h-7 w-7" aria-hidden="true" /> : <Check className="h-7 w-7" aria-hidden="true" />}
+          </span>
           <h2 className="mt-2 text-xl font-extrabold text-ink">{snoozedRows.length > 0 ? 'Nothing due right now' : 'Inbox zero'}</h2>
           <p className="text-sm text-ink-muted">
             {snoozedRows.length > 0
@@ -331,12 +333,12 @@ function Queue({ groups, currentId, onPick, disabled, snoozed, onWake }: { group
                         disabled={disabled}
                         title={disabled ? 'Wait for the send to finish' : undefined}
                         onClick={() => onPick(entry.personId)}
-                        className={`block h-full w-full rounded-xl px-2.5 py-2 text-left ${on ? 'bg-violet-soft' : 'bg-surface-2/60 hover:bg-surface-2 lg:bg-transparent'}`}
+                        className={`pick-row block h-full w-full rounded-xl px-2.5 py-2 text-left ${on ? 'bg-violet-soft' : 'bg-surface-2/60 hover:bg-surface-2 lg:bg-transparent lg:hover:bg-surface-2'}`}
                       >
                         <b className="block truncate text-sm text-ink">{entry.title}</b>
                         <small className={`block truncate text-xs ${on ? 'text-ink' : 'text-ink-muted'}`}>{entry.subtitle}</small>
-                        <small className={`mt-1 inline-block rounded-full px-2 text-[11px] font-bold ${TONE_FLAG[group.tone]}`}>{entry.detail ?? group.label}</small>
-                        {entry.snoozedAt === undefined ? null : <small className="ml-1 mt-1 inline-block rounded-full bg-sun-soft px-2 text-[11px] font-bold text-sun-ink">{snoozedLabel(entry.snoozedAt)}</small>}
+                        <small className={`mt-1 inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-bold leading-4 ring-1 ring-inset ring-current/15 ${TONE_FLAG[group.tone]}`}><span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-current" />{entry.detail ?? group.label}</small>
+                        {entry.snoozedAt === undefined ? null : <small className="ml-1 mt-1 inline-block rounded-full bg-sun-soft px-2 py-0.5 text-[11px] font-bold leading-4 text-sun-ink ring-1 ring-inset ring-current/15">{snoozedLabel(entry.snoozedAt)}</small>}
                       </button>
                     </motion.div>
                   );

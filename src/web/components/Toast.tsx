@@ -14,11 +14,12 @@ const SHORT_MS = 2200;
 const UNDO_MS = 6000;
 const ERROR_MS = 8000;
 
-/** Sonner reads these to paint the toast in the app's own ink-on-scrim look. */
+/** Sonner reads these to paint the toast in the app's own surface and ink, in both themes (the shape and shadow are in index.css, `.jh-toast`). */
 const TOAST_VARS = {
-  '--normal-bg': 'var(--jh-scrim-ink)',
-  '--normal-text': 'var(--jh-canvas)',
-  '--normal-border': 'transparent',
+  '--normal-bg': 'var(--jh-surface)',
+  '--normal-text': 'var(--jh-ink)',
+  '--normal-border': 'var(--jh-line)',
+  '--border-radius': '14px',
   '--error-bg': 'var(--jh-coral-soft)',
   '--error-text': 'var(--jh-coral-ink)',
   '--error-border': 'var(--jh-coral-ink)',
@@ -58,5 +59,5 @@ export function Toast({ toast, onDone }: { toast: ToastMessage | null; onDone: (
   // Leaving the view takes its toast with it.
   useEffect(() => () => { sonner.dismiss(); shown.current = null; }, []);
 
-  return <Toaster position="bottom-center" offset={24} mobileOffset={{ bottom: 'calc(var(--jh-nav-clear) + 0.5rem)', left: 16, right: 16 }} visibleToasts={1} style={TOAST_VARS} />;
+  return <Toaster position="bottom-center" offset={24} mobileOffset={{ bottom: 'calc(var(--jh-nav-clear) + 0.5rem)', left: 16, right: 16 }} visibleToasts={1} style={TOAST_VARS} toastOptions={{ className: 'jh-toast' }} />;
 }

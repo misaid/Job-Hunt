@@ -13,6 +13,8 @@ export interface MediaProps {
   mediaKey: string | null;
   label: string;
   className?: string;
+  /** A CSS colour for a 2px ring around the avatar (a 1px gap, then the ring). Omit for none. */
+  ring?: string | null;
 }
 
 /** Two letters at most, like the old monogram: a name is not an identity. */
@@ -32,13 +34,15 @@ export function initialsOf(label: string): string {
  * load, so a captured file that is missing becomes a monogram rather than a
  * broken image.
  */
-export function Media({ kind, mediaKey, label, className }: MediaProps) {
+export function Media({ kind, mediaKey, label, className, ring }: MediaProps) {
   const [failedKey, setFailedKey] = useState<string | null>(null);
 
   return (
     <Avatar
       data-media={kind}
       data-media-key={mediaKey ?? undefined}
+      data-status-ring={ring === null || ring === undefined ? undefined : ''}
+      style={ring === null || ring === undefined ? undefined : { boxShadow: `0 0 0 1px var(--jh-canvas), 0 0 0 3px ${ring}` }}
       className={cn('media h-9 w-9 shrink-0 overflow-hidden rounded-full bg-muted', className)}
     >
       {mediaKey !== null && failedKey !== mediaKey ? (

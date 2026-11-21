@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronRight, ExternalLink, Users2 } from 'lucide-react';
-import { Chip } from '@/components/Chip';
-import { EmptyState } from '@/components/EmptyState';
+import { StatusPill } from '@/components/Chip';
+import { EmptyState, FilterEmptyState } from '@/components/EmptyState';
 import { ExportCsvButton } from '@/components/ExportCsvButton';
 import { FilterBar, type FilterGroup } from '@/components/FilterBar';
 import { MediaCell } from '@/components/MediaCell';
 import { SortHeader, type SortDirection } from '@/components/SortableHeader';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { fitTone } from '@/lib/board';
+import { ringColorFor } from '@/lib/status-tone';
 import { formatCount, formatDate } from '@/lib/format';
 import type { PeoplePayload } from '../../shared/api-contract';
 
@@ -163,6 +164,13 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
     },
   ];
 
+  const clearAll = (): void => {
+    setSearch('');
+    clearStatus();
+    clearRelationship();
+    onClearFocus?.();
+  };
+
   return (
     <div className="space-y-2.5">
       <FilterBar
@@ -173,12 +181,7 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
         matched={filtered.length}
         total={scoped.length}
         noun="people"
-        onClear={() => {
-          setSearch('');
-          clearStatus();
-          clearRelationship();
-          onClearFocus?.();
-        }}
+        onClear={clearAll}
         actions={
           <ExportCsvButton
             filename="people.csv"
@@ -212,7 +215,7 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
         </div>
       )}
       {filtered.length === 0 ? (
-        <p className="empty text-sm text-muted-foreground">No one matches these filters.</p>
+        <FilterEmptyState message="No one matches these filters." onClear={clearAll} />
       ) : (
         // The wrapper does not scroll: a scroll container would pin the sticky header to the table instead of the page.
         <Table className="sticky-head table-fixed text-xs" wrapperClassName="overflow-visible">
@@ -258,14 +261,14 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
               >
                 <TableCell className="max-w-0 px-2 py-1.5">
                   {onOpen === undefined ? (
-                    <MediaCell kind="person" mediaKey={person.mediaKey} label={person.name} />
+                    <MediaCell kind="person" mediaKey={person.mediaKey} label={person.name} ring={ringColorFor(person.status)} />
                   ) : (
                     <button
                       type="button"
                       onClick={(event) => { event.stopPropagation(); onOpen(person.id); }}
                       className="flex w-full min-w-0 max-w-full items-center gap-2 rounded-lg text-left font-medium hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-ink focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
                     >
-                      <MediaCell kind="person" mediaKey={person.mediaKey} label={person.name} />
+                      <MediaCell kind="person" mediaKey={person.mediaKey} label={person.name} ring={ringColorFor(person.status)} />
                     </button>
                   )}
                   {/* On a phone the headline column is hidden, so the company sits under the name. */}
@@ -295,19 +298,14 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
                 <TableCell className="hidden px-2 py-1.5 lg:table-cell">{person.relationship}</TableCell>
                 <TableCell className="hidden whitespace-nowrap px-2 py-1.5 text-muted-foreground lg:table-cell">{formatDate(person.discoveredAt)}</TableCell>
                 <TableCell className="px-2 py-1.5">
-                  {person.status === null ? 'n/a' : <Chip
-                      label={person.status.replace(/_/g, ' ')}
-                      kind={`status-${person.status}`}
-                      icon={<span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current" />}
-                      className="gap-1.5 whitespace-nowrap ring-1 ring-inset ring-current/15"
-                    />}
+                  {person.status === null ? 'n/a' : <StatusPill status={person.status} />}
                 </TableCell>
                 <TableCell className="px-2 py-1.5 font-medium tabular-nums">
                   {person.score === null ? <span className="block text-right">n/a</span> : (
-                    // The number and its bar share one 36px column, so the digits end where the bar ends.
-                    <span className="ml-auto flex w-9 flex-col gap-0.5">
-                      <span className="block text-right leading-4">{formatCount(person.score)}</span>
-                      <span aria-hidden="true" className="block h-1 w-full overflow-hidden rounded-full bg-line">
+                    // The number and its bar share one 40px column, so the digits end where the bar ends.
+                    <span className="ml-auto flex w-10 flex-col gap-1">
+                      <span className="block text-right text-[13px] font-semibold leading-4 text-ink">{formatCount(person.score)}</span>
+                      <span aria-hidden="true" className="block h-1.5 w-full overflow-hidden rounded-full bg-line">
                         <span className={`block h-full rounded-full ${SCORE_BAR[fitTone(person.score)]}`} style={{ width: `${Math.min(100, Math.max(0, person.score))}%` }} />
                       </span>
                     </span>
