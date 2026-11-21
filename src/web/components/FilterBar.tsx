@@ -95,11 +95,8 @@ export function FilterBar({
                 className={cn(
                   'filter-chip inline-flex min-h-7 items-center gap-1.5 rounded-full py-0.5 pl-2.5 pr-1 text-[11px] font-semibold pointer-coarse:min-h-10 pointer-coarse:pl-3.5 pointer-coarse:pr-1.5 pointer-coarse:text-xs',
                   active
-                    // Selected: the fill carries the tone (violet by default) and a small lift, with a hairline of the same hue.
-                    ? cn(
-                        'shadow-[inset_0_0_0_1px_color-mix(in_srgb,currentColor_30%,transparent),0_1px_2px_color-mix(in_srgb,var(--jh-scrim-ink)_18%,transparent),0_4px_10px_-4px_color-mix(in_srgb,var(--jh-violet)_55%,transparent)]',
-                        tone ?? 'bg-violet text-on-violet'
-                      )
+                    // Selected: the fill carries the tone (violet by default). No halo or lift.
+                    ? (tone ?? 'bg-violet text-on-violet')
                     : 'bg-surface-2 text-ink-muted shadow-[inset_0_0_0_1px_var(--jh-line)] hover:bg-violet-soft hover:text-violet-ink'
                 )}
               >

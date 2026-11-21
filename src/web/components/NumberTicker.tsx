@@ -22,7 +22,7 @@ export function NumberTicker({ value, format }: { value: number; format: (n: num
       return undefined;
     }
     const controls = animate(from.current, value, {
-      duration: 0.7,
+      duration: 0.3,
       ease: [0.23, 1, 0.32, 1],
       onUpdate: (latest) => { from.current = latest; setShown(latest); },
     });

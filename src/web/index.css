@@ -270,32 +270,6 @@ button.say-hi-card:not(:disabled, .touch-none) {
 }
 
 /*
- * Ambient accent. A light travels once around the border of the one tile that wants you (Insights, "Need you", only while
- * something is waiting). It is a slow loop, not an entrance, so it is kept out of the UI-pass rules below and used on one
- * element at a time. Reduced motion gets a still ring in the same colour.
- */
-@property --beam-angle { syntax: "<angle>"; initial-value: 0deg; inherits: false; }
-.beam { position: relative; }
-.beam::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  padding: 1.5px;
-  border-radius: inherit;
-  pointer-events: none;
-  background: conic-gradient(from var(--beam-angle), transparent 0 60%, color-mix(in srgb, var(--jh-coral) 85%, transparent) 88%, transparent 100%);
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
-  animation: jh-beam 5s linear infinite;
-}
-@keyframes jh-beam { to { --beam-angle: 360deg; } }
-@media (prefers-reduced-motion: reduce) {
-  .beam::before { animation: none; background: color-mix(in srgb, var(--jh-coral) 45%, transparent); }
-}
-.hero-glow { background-image: radial-gradient(120% 90% at 0% 0%, color-mix(in srgb, var(--jh-coral) 14%, transparent), transparent 60%); }
-
-/*
  * Chart reveal. A chart is drawn only when it is near the screen (see ChartFrame), so this plays as you scroll to it, once.
  * It is a clip-path wipe, not Recharts' own animation: that one ran in JavaScript on the main thread and stalled the tab
  * switch. The wipe follows how each chart reads: bars rise from the baseline, a line and a gauge sweep left to right, the
@@ -407,7 +381,7 @@ button.say-hi-card:not(:disabled, .touch-none) {
     display: flex; align-items: center; gap: 0.125rem; padding: 0.125rem;
     border-radius: 999px;
     background-color: color-mix(in srgb, var(--jh-surface) 92%, transparent);
-    box-shadow: 0 0 0 1px var(--jh-line), 0 6px 14px -6px color-mix(in srgb, var(--jh-scrim-ink) 30%, transparent);
+    box-shadow: 0 0 0 1px var(--jh-line), 0 1px 2px color-mix(in srgb, var(--jh-scrim-ink) 10%, transparent);
     opacity: 0; transform: translateY(-3px);
     transition: opacity 150ms var(--ease-out), transform 150ms var(--ease-out);
     pointer-events: none;
@@ -428,9 +402,8 @@ button.say-hi-card:not(:disabled, .touch-none) {
 @media (min-width: 768px) { :root { --jh-sticky-top: 3.625rem; } }
 .nav-glass {
   opacity: 0; pointer-events: none;
-  /* Solid, not frosted: scrolling content never shows through or around the bar. The bar's own shadow does the lifting. */
-  /* Painted with the same wash, fixed to the viewport, so the strip and the page behind it are one colour. */
-  background-color: var(--jh-canvas); background-image: var(--jh-wash); background-attachment: fixed;
+  /* Solid, not frosted: scrolling content never shows through or around the bar. The canvas is flat, so the strip is the canvas. */
+  background-color: var(--jh-canvas);
   transition: opacity 180ms var(--ease-out);
 }
 .nav-glass[data-stuck="true"] { opacity: 1; }
@@ -498,85 +471,40 @@ button.filter-chip:not(:disabled, .touch-none) {
 }
 
 /*
- * Round 3 polish.
- *
- * Ambient canvas: a faint violet wash pooled at the top of the page and a thinner sky one at the corner, fixed behind
- * everything, so the canvas is not a flat sheet. No animation, no pointer events, and tinted so lightly (a few percent)
- * that it never moves text contrast; the dark theme takes a little more because the canvas is darker. Surfaces sit on top.
+ * Restraint pass. The canvas is a flat sheet (no ambient wash behind the page), the logo tile and the goal check do not animate,
+ * and a board lane heading is plain text on the column with a hairline under it. Colour on the board only ever means something:
+ * a fit tone, a stale card, the lane a card is about to drop into.
  */
-:root {
-  --jh-wash:
-    radial-gradient(70rem 26rem at 50% -9rem, light-dark(color-mix(in srgb, var(--jh-violet) 9%, transparent), color-mix(in srgb, var(--jh-violet) 16%, transparent)), transparent 72%),
-    radial-gradient(34rem 20rem at 100% 0%, light-dark(color-mix(in srgb, var(--jh-sky) 6%, transparent), color-mix(in srgb, var(--jh-sky) 9%, transparent)), transparent 70%);
-}
-body::before {
-  content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
-  background-image: var(--jh-wash);
-}
-
-/* The logo tile leans in a touch under a mouse (transform and shadow only, 200ms). Touch and reduced motion get nothing. */
-@media (hover: hover) and (pointer: fine) {
-  .logo-tile { transition: transform 200ms var(--ease-out), box-shadow 200ms var(--ease-out); }
-  .logo-tile:hover {
-    transform: translateY(-1px) rotate(-4deg) scale(1.05);
-    box-shadow: 0 0 0 1px color-mix(in srgb, var(--jh-violet) 25%, transparent), 0 12px 20px -8px color-mix(in srgb, var(--jh-violet) 80%, transparent);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .logo-tile:hover { transform: none; }
-}
-
-/* A met goal's check lands as the arc is nearly drawn (once per visit). Scale starts at 0.6, never 0. */
-@keyframes jh-pop { from { opacity: 0; transform: scale(0.6); } to { opacity: 1; transform: scale(1); } }
-.goal-check { animation: jh-pop 280ms var(--ease-out) 300ms both; }
-@media (prefers-reduced-motion: reduce) {
-  .goal-check { animation: none; }
-}
 
 /*
- * Board lanes. Each stage heading carries a 3px cap in the stage's colour (an inset shadow, so it follows the rounded top)
- * and a faint wash fading down from it, so the five lanes read as a path. --stage is set per column. md and up only: below
- * that the heading is hidden and one stage shows at a time.
- */
-@media (min-width: 768px) {
-  .stage-head {
-    box-shadow: inset 0 3px 0 0 var(--stage);
-    background-image: linear-gradient(to bottom, color-mix(in srgb, var(--stage) 9%, transparent), transparent);
-  }
-  /* The cap would replace the heading's focus ring (both are box-shadows), so the ring is restated beside it. */
-  .stage-head:focus-visible { box-shadow: inset 0 3px 0 0 var(--stage), 0 0 0 2px var(--jh-violet-ink); }
-}
-
-/*
- * Cards that open something (campaigns): a 2px lift with a deeper shadow under a mouse, a 0.98 press anywhere.
+ * Cards that open something (campaigns): a 1px lift with the hairline darkened under a mouse, a 0.98 press anywhere.
  * The press ignores a press that lands on a button or link inside the card, so Archive does not squeeze the whole card.
  * 200ms ease-out, transform and shadow only; reduced motion keeps the shadow and drops the movement.
  */
-.lift-card { transition: transform 200ms var(--ease-out), box-shadow 200ms var(--ease-out); }
+.lift-card { transition: transform 200ms var(--ease-out), box-shadow 150ms var(--ease-out); }
 @media (hover: hover) and (pointer: fine) {
   .lift-card:hover {
-    transform: translateY(-2px);
-    box-shadow: 0 0 0 1px color-mix(in srgb, var(--jh-line) 60%, transparent), 0 14px 28px -12px color-mix(in srgb, var(--jh-scrim-ink) 32%, transparent), 0 3px 8px -4px color-mix(in srgb, var(--jh-scrim-ink) 16%, transparent);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--jh-ink-muted) 45%, var(--jh-line)), 0 1px 2px color-mix(in srgb, var(--jh-scrim-ink) 8%, transparent);
   }
 }
 .lift-card:active:not(:has(button:active, a:active)) { transform: scale(0.98); transition-duration: 120ms; }
 @media (prefers-reduced-motion: reduce) {
   .lift-card { transition-property: box-shadow; }
-  .lift-card:hover, .lift-card:active:not(:has(button:active, a:active)) { transform: none; }
+  .lift-card:active:not(:has(button:active, a:active)) { transform: none; }
 }
 
-/* A list row you pick (Outreach queue): colour on hover, a hairline and a soft lift on the open one. Colour and shadow only. */
+/* A list row you pick (Outreach queue): colour on hover, a hairline on the open one. Colour and shadow only. */
 .pick-row { transition: background-color 150ms ease, box-shadow 150ms var(--ease-out); }
-.pick-row[aria-current="true"] { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--jh-violet-ink) 35%, transparent), 0 4px 12px -6px color-mix(in srgb, var(--jh-violet) 45%, transparent); }
+.pick-row[aria-current="true"] { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--jh-violet-ink) 35%, transparent); }
 
 /*
  * Toasts (Sonner). The colours come from the variables set on the Toaster; the shape lives here: the card radius, the hairline
- * and the same two-layer shadow the sticky chrome uses, so a toast looks like part of the page in both themes. The Undo button
+ * and one soft shadow, so a toast looks like part of the page in both themes. The Undo button
  * is the app's violet button. Specificity is one class above Sonner's own attribute selector, so no !important.
  */
 [data-sonner-toast].jh-toast {
   border: 1px solid var(--jh-line);
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--jh-scrim-ink) 10%, transparent), 0 12px 28px -10px color-mix(in srgb, var(--jh-scrim-ink) 38%, transparent);
+  box-shadow: 0 8px 24px -10px color-mix(in srgb, var(--jh-scrim-ink) 30%, transparent);
   font-weight: 600;
 }
 [data-sonner-toast].jh-toast[data-type="error"] { border-color: var(--jh-coral-ink); }
@@ -590,26 +518,25 @@ body::before {
 
 /*
  * Round 4: one card surface.
- * Every card-sized panel wears the same edge: a 1px hairline from the line token plus a short, soft drop (offset and blur, no
- * halo). Before this each view had its own recipe (none, shadow-sm only, a ring at 60%), so a card on Insights read flatter than
+ * Every card-sized panel wears the same edge: a 1px hairline from the line token plus one short, soft drop (offset and blur, no
+ * halo, nothing stacked). Before this each view had its own recipe (none, shadow-sm only, a ring at 60%), so a card on Insights read flatter than
  * the same card on Campaigns. The hairline is what holds a surface on the canvas in the dark theme, where the fill alone is close
  * to the page. A class that sets its own box-shadow on hover (.lift-card) is more specific and still wins.
  */
 .surface-card {
   box-shadow:
     0 0 0 1px var(--jh-line),
-    0 1px 2px color-mix(in srgb, var(--jh-scrim-ink) 8%, transparent),
-    0 8px 18px -12px color-mix(in srgb, var(--jh-scrim-ink) 14%, transparent);
+    0 1px 2px color-mix(in srgb, var(--jh-scrim-ink) 8%, transparent);
 }
 
 /* The card headline face: panels that are not heading elements (the shadcn CardTitle) still use the display font. */
 .card-title { font-family: "Bricolage Grotesque Variable", "DM Sans Variable", ui-sans-serif, system-ui, sans-serif; }
 
 /*
- * A small tinted tile that carries one icon (Insights tiles). The tint pair comes from a tone's soft and ink tokens, so the icon
- * is always the same hue as its tile's fill and never a stray grey. Static: nothing here moves.
+ * A small square that carries one icon (task row state, scheduled tasks heading). The icon colour does the work; the square is the
+ * same surface as the row, with no inner hairline.
  */
-.tone-tile { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 1.75rem; height: 1.75rem; border-radius: 0.625rem; box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 14%, transparent); }
+.tone-tile { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 1.75rem; height: 1.75rem; border-radius: 0.625rem; }
 .tone-tile > svg { width: 1rem; height: 1rem; }
 
 /*

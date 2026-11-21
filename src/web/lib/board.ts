@@ -12,15 +12,6 @@ export const STAGES: readonly { id: BoardStage; name: string }[] = [
 
 const stageIds = new Set<string>(STAGES.map((stage) => stage.id));
 
-/** The colour each lane carries on its top edge (see .stage-head). The dot beside the name uses this same variable, so dot and edge are one colour. */
-export const STAGE_COLOR: Record<BoardStage, string> = {
-  campaign_started: 'var(--jh-violet-ink)',
-  applied: 'var(--jh-violet)',
-  phone_screen: 'var(--jh-sun)',
-  onsite: 'var(--jh-coral)',
-  offer: 'var(--jh-mint)',
-};
-
 export const isBoardStage = (value: string | undefined): value is BoardStage => value !== undefined && stageIds.has(value);
 
 const stamp = (job: JobPayload): number => {

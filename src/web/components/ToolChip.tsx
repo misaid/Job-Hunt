@@ -24,7 +24,7 @@ export function ToolChip({ chip }: { chip: ActivityChip }) {
     <li
       title={chip.title}
       data-chip-tone={chip.tone}
-      className={cn('inline-flex max-w-full items-center gap-1.5 whitespace-nowrap rounded-full py-1 pl-2 pr-2.5 text-xs font-bold ring-1 ring-inset ring-current/15', TONE[chip.tone])}
+      className={cn('inline-flex max-w-full items-center gap-1.5 whitespace-nowrap rounded-full py-1 pl-2 pr-2.5 text-xs font-semibold', TONE[chip.tone])}
     >
       <span aria-hidden="true" className="flex h-3 w-3 shrink-0 items-center justify-center [&>svg]:h-3 [&>svg]:w-3">{GLYPH[chip.glyph]}</span>
       <span className="truncate">{chip.label}</span>

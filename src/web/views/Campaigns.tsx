@@ -197,7 +197,7 @@ export default function Campaigns({ payload, onOpen, onChanged }: CampaignsProps
                   <span className="tabular-nums">{progress}%</span>
                 </div>
                 <div role="progressbar" aria-label="Contacted share of targets" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress} className="mt-1 h-2 overflow-hidden rounded-full bg-surface-2 shadow-[inset_0_0_0_1px_var(--jh-line)]">
-                  <div className={`grow-x h-full rounded-full ${progress >= 100 ? 'bg-mint' : 'bg-gradient-to-r from-violet to-sky'}`} style={{ width: `${progress}%` }} />
+                  <div className={`grow-x h-full rounded-full ${progress >= 100 ? 'bg-mint' : 'bg-violet'}`} style={{ width: `${progress}%` }} />
                 </div>
                 </div>
                 <div className="mt-3 flex items-center justify-between border-t border-line pt-2 text-xs text-ink-muted">
