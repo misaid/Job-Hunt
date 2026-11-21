@@ -270,6 +270,32 @@ button.say-hi-card:not(:disabled, .touch-none) {
 }
 
 /*
+ * Ambient accent. A light travels once around the border of the one tile that wants you (Insights, "Need you", only while
+ * something is waiting). It is a slow loop, not an entrance, so it is kept out of the UI-pass rules below and used on one
+ * element at a time. Reduced motion gets a still ring in the same colour.
+ */
+@property --beam-angle { syntax: "<angle>"; initial-value: 0deg; inherits: false; }
+.beam { position: relative; }
+.beam::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  padding: 1.5px;
+  border-radius: inherit;
+  pointer-events: none;
+  background: conic-gradient(from var(--beam-angle), transparent 0 60%, color-mix(in srgb, var(--jh-coral) 85%, transparent) 88%, transparent 100%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  animation: jh-beam 5s linear infinite;
+}
+@keyframes jh-beam { to { --beam-angle: 360deg; } }
+@media (prefers-reduced-motion: reduce) {
+  .beam::before { animation: none; background: color-mix(in srgb, var(--jh-coral) 45%, transparent); }
+}
+.hero-glow { background-image: radial-gradient(120% 90% at 0% 0%, color-mix(in srgb, var(--jh-coral) 14%, transparent), transparent 60%); }
+
+/*
  * Chart reveal. A chart is drawn only when it is near the screen (see ChartFrame), so this plays as you scroll to it, once.
  * It is a clip-path wipe, not Recharts' own animation: that one ran in JavaScript on the main thread and stalled the tab
  * switch. The wipe follows how each chart reads: bars rise from the baseline, a line and a gauge sweep left to right, the
