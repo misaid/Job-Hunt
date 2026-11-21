@@ -45,7 +45,7 @@ export async function captureMedia(
   const companyEntries: Array<{ key: string; name: string; companyUrl?: string; companyId?: string }> = [];
   const campaignCompanies = wantedCompanies
     ? deps.store.listCampaigns()
-      .filter((campaign) => !input.liveOnly || campaign.archivedAt === undefined)
+      .filter((campaign) => input.liveOnly === false || campaign.archivedAt === undefined)
       .filter((campaign) => input.campaignId === undefined || campaign.id === input.campaignId)
       .map((campaign) => ({
         key: companyMediaKey(campaign.company),
@@ -55,7 +55,7 @@ export async function captureMedia(
       }))
     : [];
   const jobCompanies = (wantedCompanies && input.campaignId === undefined)
-    ? deps.store.listJobs().filter((job) => !input.liveOnly || LIVE_JOB_STATUSES.has(job.status) || job.status === 'new').map((job) => ({
+    ? deps.store.listJobs().filter((job) => input.liveOnly === false || LIVE_JOB_STATUSES.has(job.status) || job.status === 'new').map((job) => ({
         key: companyMediaKey(job.company),
         name: job.company,
       }))

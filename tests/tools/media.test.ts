@@ -323,7 +323,7 @@ describe('captureMedia', () => {
     void live;
     const sink = fakeCapture(store);
 
-    const result = await captureMedia(depsWith(stubBrowser(sink), sink), { kinds: ['company'], liveOnly: true });
+    const result = await captureMedia(depsWith(stubBrowser(sink), sink), { kinds: ['company'] });
 
     expect(NAVIGATED.sort()).toEqual(['company:BoardCo', 'company:LiveCo']);
     expect(result.captured).toBe(2);

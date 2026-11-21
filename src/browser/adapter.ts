@@ -240,7 +240,17 @@ export class PlaywrightBrowser implements Browser {
     }
     const record = await this.captureScopedMedia('company', companyMediaKey(input.company), 'company_page', 'main');
     // Reported to the caller (a backfill) so a miss is explained instead of silent.
-    if (record === undefined) throw new AppError('SELECTOR_FAILED', 'No usable logo image on the company page.', 'Skip this company; its page has no logo to capture.');
+    if (record === undefined) {
+      const page = this.session.page;
+      const inMain = await page.locator(mediaImagesSelector('main')).count().catch(() => -1);
+      const anywhere = await page.locator('img').count().catch(() => -1);
+      const title = (await page.title().catch(() => '')).slice(0, 60);
+      // A bot-check interstitial is a wall, not a missing logo: stop the run instead of poking it again.
+      if (/just a moment|security (check|verification)|verify you are|captcha/i.test(title)) {
+        throw new AppError('RATE_LIMITED', `LinkedIn served a bot check ("${title}") at ${new URL(landed).pathname}.`, 'Wait a few hours before capturing more media; do not retry now.');
+      }
+      throw new AppError('SELECTOR_FAILED', `No usable logo image on the company page (main img ${inMain}, page img ${anywhere}, title "${title}", at ${new URL(landed).pathname}).`, 'Skip this company; its page has no logo to capture.');
+    }
   }
 
   async resolveCompanyId(input: { company: string; companyUrl?: string }): Promise<string> {
