@@ -1,5 +1,5 @@
 import {
-  attentionCounts, peopleNeedingAttention, campaignLeaderboard, campaignRollup, distinctPeopleWith, funnel, groupRates, jobOutreach, jobPipeline, pacingStatus, ratesOverTime, scoreDistribution, sendHeatmap, timeToAccept, timeToReply, todayRungs,
+  attentionCounts, peopleNeedingAttention, campaignLeaderboard, campaignRollup, distinctPeopleWith, funnel, groupRates, jobOutreach, jobOutreachLookup, jobPipeline, pacingStatus, ratesOverTime, scoreDistribution, sendHeatmap, timeToAccept, timeToReply, todayRungs,
   type AnalyticsInput, type CampaignRollup, type FunnelStep, type GroupBy, type PacingRow,
   type RatePoint, type RungsPayload, type ScoreHistogram,
 } from '../domain/analytics.js';
@@ -149,7 +149,7 @@ export function stageEnteredAt(job: Job, appliedAt: string | undefined): string 
   return entered;
 }
 
-function jobRow(state: StateDoc, job: Job, byCompany: Map<string, string>): JobPayload {
+function jobRow(state: StateDoc, job: Job, byCompany: Map<string, string>, outreachFor: (company: string) => ReturnType<typeof jobOutreach>): JobPayload {
   const campaignId = job.campaignId ?? byCompany.get(companyMediaKey(job.company)) ?? null;
   const campaign = campaignId === null ? undefined : state.campaigns.find((candidate) => candidate.id === campaignId);
   return {
@@ -164,7 +164,7 @@ function jobRow(state: StateDoc, job: Job, byCompany: Map<string, string>): JobP
     campaignId,
     // The same description the drawer scores against, so the card and its drawer never disagree.
     fit: state.profile ? scoreJobFit(state.profile, job, jobDescriptionOf(job, campaign)).total : null,
-    ...jobOutreach(state, job.company),
+    ...outreachFor(job.company),
   };
 }
 
@@ -177,14 +177,15 @@ export function jobsPayload(state: StateDoc): JobsPayload {
   // Prefer the link stored on the job. Older rows have none, so fall back to
   // the campaign at the same normalized company.
   const byCompany = campaignIdsByCompany(state);
-  return { jobs: state.jobs.map((job) => jobRow(state, job, byCompany)) };
+  const outreachFor = jobOutreachLookup(state);
+  return { jobs: state.jobs.map((job) => jobRow(state, job, byCompany, outreachFor)) };
 }
 
 /** One job with its fit breakdown, description, and best-matching contacts, or null when the id is unknown. */
 export function jobDetailPayload(state: StateDoc, jobId: string): JobDetailPayload | null {
   const job = state.jobs.find((candidate) => candidate.id === jobId);
   if (!job) return null;
-  const row = jobRow(state, job, campaignIdsByCompany(state));
+  const row = jobRow(state, job, campaignIdsByCompany(state), jobOutreachLookup(state));
   const campaign = row.campaignId === null ? undefined : state.campaigns.find((candidate) => candidate.id === row.campaignId);
   const description = jobDescriptionOf(job, campaign);
   const fit = state.profile ? scoreJobFit(state.profile, job, description) : null;
@@ -280,9 +281,10 @@ export function campaignPayload(state: StateDoc, campaignId: string): CampaignDe
   // A campaign is one role at a company, so a second role there lives under its own campaign. The jobs at the
   // company are listed on each, which is what lets a person be matched to the role they fit best.
   const key = companyMediaKey(campaign.company);
+  const outreachFor = jobOutreachLookup(state);
   const jobs = state.jobs
     .filter((job) => job.campaignId === campaignId || companyMediaKey(job.company) === key)
-    .map((job) => jobRow(state, job, byCompany));
+    .map((job) => jobRow(state, job, byCompany, outreachFor));
   for (const target of targets) target.bestJobId = bestJobId(target.headline, jobs);
   return {
     campaign: {

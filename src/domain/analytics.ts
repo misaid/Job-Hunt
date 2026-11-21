@@ -377,16 +377,27 @@ export interface JobOutreach {
  * logo already does: by the normalized company key, not by id.
  */
 export function jobOutreach(state: AnalyticsInput, company: string): JobOutreach {
-  const key = companyMediaKey(company);
-  const rollups = campaignRollup(state).filter((rollup) => rollup.companyMediaKey === key);
-  return rollups.reduce<JobOutreach>(
-    (acc, rollup) => ({
-      contacted: acc.contacted + rollup.contacted,
-      accepted: acc.accepted + rollup.accepted,
-      replied: acc.replied + rollup.replied,
-    }),
-    { contacted: 0, accepted: 0, replied: 0 },
-  );
+  return jobOutreachLookup(state)(company);
+}
+
+/**
+ * The same join as jobOutreach, with the campaign rollup built once. A page that shows every job (the Board)
+ * asks for each company in turn, and rebuilding the rollup per job made that request scale with jobs x campaigns.
+ */
+export function jobOutreachLookup(state: AnalyticsInput): (company: string) => JobOutreach {
+  const byKey = new Map<string, JobOutreach>();
+  for (const rollup of campaignRollup(state)) {
+    const prev = byKey.get(rollup.companyMediaKey) ?? { contacted: 0, accepted: 0, replied: 0 };
+    byKey.set(rollup.companyMediaKey, {
+      contacted: prev.contacted + rollup.contacted,
+      accepted: prev.accepted + rollup.accepted,
+      replied: prev.replied + rollup.replied,
+    });
+  }
+  return (company) => {
+    const found = byKey.get(companyMediaKey(company));
+    return found === undefined ? { contacted: 0, accepted: 0, replied: 0 } : { ...found };
+  };
 }
 
 export function campaignRollup(state: AnalyticsInput): CampaignRollup[] {
