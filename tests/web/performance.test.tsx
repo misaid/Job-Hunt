@@ -17,7 +17,7 @@ const base: PerfPayload = {
   heatmap: { dayparts: ['Morning', 'Midday', 'Afternoon', 'Evening'], rows: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((day) => ({ day, counts: [0, 0, 0, 0] })), max: 0 },
   pipeline: [{ stage: 'applied', label: 'Applied', count: 0 }, { stage: 'phone_screen', label: 'Phone screen', count: 0 }, { stage: 'onsite', label: 'Onsite', count: 0 }, { stage: 'offer', label: 'Offer', count: 0 }],
   leaderboard: [],
-  attention: [{ rung: 'replied_awaiting', label: 'Replied', count: 0 }],
+  attention: [{ rung: 'replied_awaiting', label: 'Replied', count: 0 }], attentionPeople: 0,
 };
 
 const rich: PerfPayload = {

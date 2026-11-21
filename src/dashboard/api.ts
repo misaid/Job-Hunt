@@ -1,5 +1,5 @@
 import {
-  attentionCounts, campaignLeaderboard, campaignRollup, distinctPeopleWith, funnel, groupRates, jobOutreach, jobPipeline, pacingStatus, ratesOverTime, scoreDistribution, sendHeatmap, timeToAccept, timeToReply, todayRungs,
+  attentionCounts, peopleNeedingAttention, campaignLeaderboard, campaignRollup, distinctPeopleWith, funnel, groupRates, jobOutreach, jobPipeline, pacingStatus, ratesOverTime, scoreDistribution, sendHeatmap, timeToAccept, timeToReply, todayRungs,
   type AnalyticsInput, type CampaignRollup, type FunnelStep, type GroupBy, type PacingRow,
   type RatePoint, type RungsPayload, type ScoreHistogram,
 } from '../domain/analytics.js';
@@ -321,6 +321,7 @@ export function perfPayload(state: StateDoc, groupBy: GroupBy, now: Date): PerfP
     pipeline: jobPipeline(input),
     leaderboard: campaignLeaderboard(input, 5).map((row) => ({ ...row, companyMediaKey: mediaKeyFor(state.media, 'company', row.companyMediaKey) })),
     attention: attentionCounts(input, now),
+    attentionPeople: peopleNeedingAttention(input, now),
   };
 }
 

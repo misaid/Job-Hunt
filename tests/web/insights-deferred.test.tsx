@@ -8,7 +8,7 @@ afterEach(cleanup);
 
 const payload = {
   groups: { groupBy: 'company', groups: [], totals: { sent: 0, accepted: 0, replied: 0, acceptRate: 0, replyRate: 0 } },
-  pipeline: [], attention: [], funnel: [], leaderboard: [],
+  pipeline: [], attention: [], attentionPeople: 0, funnel: [], leaderboard: [],
   heatmap: { dayparts: [], rows: [], max: 0 },
   overTime: [], scores: { buckets: [] }, pacing: { rows: [] }, timeToAccept: { buckets: [] }, timeToReply: { buckets: [] },
 } as unknown as PerfPayload;

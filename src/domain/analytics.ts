@@ -781,3 +781,16 @@ export function attentionCounts(state: AnalyticsInput, now: Date): AttentionRow[
     return { rung, label: group?.label ?? rung, count: group?.entries.length ?? 0 };
   });
 }
+
+/**
+ * How many different people are waiting on you across the same queues. A person can be in more than one (accepted and
+ * also holding a draft), so this is smaller than the sum of the rows, and it is the number to show as "people".
+ */
+export function peopleNeedingAttention(state: AnalyticsInput, now: Date): number {
+  const people = new Set<string>();
+  for (const group of todayRungs(state, now).groups) {
+    if (!ATTENTION_RUNGS.includes(group.rung)) continue;
+    for (const entry of group.entries) if (entry.personId !== undefined) people.add(entry.personId);
+  }
+  return people.size;
+}
