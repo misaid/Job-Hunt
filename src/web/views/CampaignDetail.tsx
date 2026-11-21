@@ -162,7 +162,7 @@ export default function CampaignDetail({ payload, onBack, onOpenPerson, onOpenJo
       <div className="rounded-2xl bg-surface p-4">
         <div className="flex flex-wrap items-start gap-3">
           <Media kind="company" mediaKey={campaign.companyMediaKey} label={campaign.company} className="h-10 w-10 rounded-lg text-xs ring-1 ring-border" />
-          <div className="min-w-0 flex-1">
+          <div className="min-w-0 flex-1 max-sm:basis-[calc(100%-3.25rem)]">
             <h2 className="text-sm font-semibold">
               {campaign.company} · {campaign.roleTitle}
             </h2>
@@ -253,9 +253,9 @@ export default function CampaignDetail({ payload, onBack, onOpenPerson, onOpenJo
             }}
           />
           {manyJobs ? (
-            <label className="flex items-center gap-2 text-xs text-muted-foreground">
+            <label className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
               Best for
-              <select aria-label="Filter by job" value={jobFilter} onChange={(event) => setJobFilter(event.target.value)} className="rounded-md border bg-background px-2 py-1 text-xs">
+              <select aria-label="Filter by job" value={jobFilter} onChange={(event) => setJobFilter(event.target.value)} className="rounded-md border bg-background px-2 py-1 text-xs pointer-coarse:min-h-10">
                 <option value="all">All jobs</option>
                 {jobs.map((job) => <option key={job.id} value={job.id}>{job.title}</option>)}
               </select>
@@ -267,8 +267,8 @@ export default function CampaignDetail({ payload, onBack, onOpenPerson, onOpenJo
             <Table className="table-fixed text-xs">
               <TableHeader>
                 <TableRow>
-                  <TableHead className="h-8 w-[25%] px-2 text-xs">name</TableHead>
-                  <TableHead className="h-8 w-[27%] px-2 text-xs">headline</TableHead>
+                  <TableHead className="h-8 px-2 text-xs md:w-[25%]">name</TableHead>
+                  <TableHead className="hidden h-8 w-[27%] px-2 text-xs md:table-cell">headline</TableHead>
                   <TableHead className="hidden h-8 w-[14%] px-2 text-xs md:table-cell">company</TableHead>
                   <TableHead className="hidden h-8 w-[6%] px-2 text-xs lg:table-cell">degree</TableHead>
                   <TableHead className="hidden h-8 w-[9%] px-2 text-xs lg:table-cell">relationship</TableHead>
@@ -298,12 +298,14 @@ export default function CampaignDetail({ payload, onBack, onOpenPerson, onOpenJo
                           <MediaCell kind="person" mediaKey={target.mediaKey} label={target.name} />
                         </button>
                       )}
-                    </TableCell>
-                    <TableCell className="max-w-0 px-2 py-1.5">
-                      <span className="block truncate" title={target.headline}>{target.headline}</span>
-                      <span className="block truncate text-[11px] text-muted-foreground md:hidden">
+                      {/* On a phone the headline and company columns are hidden, so what they said sits under the name. */}
+                      <span className="block truncate pl-11 text-xs text-ink-muted md:hidden">{target.headline}</span>
+                      <span className="block truncate pl-11 text-[11px] text-muted-foreground md:hidden">
                         {[target.company, target.degree === null ? null : `${target.degree}${target.degree === 1 ? 'st' : target.degree === 2 ? 'nd' : 'rd'} degree`, target.relationship].filter(Boolean).join(' · ')}
                       </span>
+                    </TableCell>
+                    <TableCell className="hidden max-w-0 px-2 py-1.5 md:table-cell">
+                      <span className="block truncate" title={target.headline}>{target.headline}</span>
                     </TableCell>
                     <TableCell className="hidden max-w-0 px-2 py-1.5 md:table-cell">
                       <span className="block truncate" title={target.company}>{target.company === '' ? '—' : target.company}</span>

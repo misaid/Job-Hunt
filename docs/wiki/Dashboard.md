@@ -58,11 +58,16 @@ it is not a defence against another program running as you.
 ### Settings
 ![Settings tab](images/dashboard-settings.png)
 
-Settings has four sections: **Limits** (caps, goals, delays, quiet hours), **Prompts** (below), **Usage & tokens** and **Variants**.
+Settings has four sections: **Limits** (caps, goals, delays, quiet hours), **Prompts** (below), **Variants**, and **Usage & tokens**. What you tune comes first and the read-only numbers last.
 
 ### Dark mode and phones
 
-The theme follows your system and can be switched from the header. The layout adapts to a phone.
+The theme follows your system and can be switched from the header. The layout adapts to a phone:
+
+- The tabs move to a bar at the bottom of the screen, within thumb reach.
+- The Board shows one stage at a time. Pick the stage from the switcher at the top, and tap **Move to …** on a card to advance it (dragging is for larger screens).
+- Campaign cards stack in one column, and People and the campaign target list show the company under each name.
+- Buttons and filters are at least 40px tall, and form fields are 16px so the phone does not zoom in when you tap one.
 
 ![Board tab in dark mode](images/dashboard-board-dark.png)
 

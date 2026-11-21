@@ -328,7 +328,7 @@ interface JobPanelHostProps {
 function JobPanelHost({ jobId, refresh, onClose, onOpenCampaign, onOpenOutreach, onChanged }: JobPanelHostProps) {
   const { data, error } = useEndpoint<JobDetailPayload>(`/api/job/${encodeURIComponent(jobId)}`, refresh);
   const [writeError, setWriteError] = useState<string | null>(null);
-  if (data === null) return error === null ? null : <p className="fixed bottom-4 right-4 z-50 rounded-xl bg-coral-soft px-3 py-2 text-sm text-coral-ink">{error}</p>;
+  if (data === null) return error === null ? null : <p className="fixed bottom-[calc(var(--jh-nav-clear)+1rem)] right-4 z-50 rounded-xl bg-coral-soft px-3 py-2 text-sm text-coral-ink">{error}</p>;
   const write = async (route: string, body: unknown): Promise<void> => {
     // A new attempt starts clean: an old failure must not outlive the retry that succeeded.
     setWriteError(null);
@@ -351,7 +351,7 @@ function JobPanelHost({ jobId, refresh, onClose, onOpenCampaign, onOpenOutreach,
         onSetInterview={(_, at) => { void write('interview', { at }); }}
         onSaveDescription={(_, description) => write('description', { description })}
       />
-      {writeError === null ? null : <p role="alert" className="fixed bottom-4 right-4 z-[60] rounded-xl bg-coral-soft px-3 py-2 text-sm text-coral-ink">{writeError}</p>}
+      {writeError === null ? null : <p role="alert" className="fixed bottom-[calc(var(--jh-nav-clear)+1rem)] right-4 z-[60] rounded-xl bg-coral-soft px-3 py-2 text-sm text-coral-ink">{writeError}</p>}
     </>
   );
 }

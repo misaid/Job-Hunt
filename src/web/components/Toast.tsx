@@ -58,5 +58,5 @@ export function Toast({ toast, onDone }: { toast: ToastMessage | null; onDone: (
   // Leaving the view takes its toast with it.
   useEffect(() => () => { sonner.dismiss(); shown.current = null; }, []);
 
-  return <Toaster position="bottom-center" offset={24} mobileOffset={16} visibleToasts={1} style={TOAST_VARS} />;
+  return <Toaster position="bottom-center" offset={24} mobileOffset={{ bottom: 'calc(var(--jh-nav-clear) + 0.5rem)', left: 16, right: 16 }} visibleToasts={1} style={TOAST_VARS} />;
 }
