@@ -155,3 +155,27 @@ export function stageTimeline(history: readonly { status: string; at: string }[]
     days: Math.floor((spans[i] ?? 0) / 86_400_000), share: total === 0 ? 0 : (weights[i] ?? 0) / total,
   }));
 }
+
+export interface BoardSummary {
+  /** Applications on the board: the sum of the five columns. */
+  open: number;
+  /** In the first stage, Campaign started: a campaign exists, no application yet. */
+  first: number;
+  /** Applied, Phone screen, Onsite or Offer. */
+  later: number;
+  /** Cards that carry the "no reply" sun chip (see stageAge). */
+  stale: number;
+}
+
+/** What the strip above the columns says. It counts exactly the jobs the columns show, with the same staleness rule the cards use. */
+export function boardSummary(jobs: readonly JobPayload[], now: Date): BoardSummary {
+  const groups = groupByStage(jobs);
+  const first = groups.campaign_started.length;
+  let open = 0;
+  let stale = 0;
+  for (const stage of STAGES) {
+    open += groups[stage.id].length;
+    for (const job of groups[stage.id]) if (stageAge(job, now)?.stale === true) stale += 1;
+  }
+  return { open, first, later: open - first, stale };
+}

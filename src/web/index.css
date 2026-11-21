@@ -495,3 +495,91 @@ button.filter-chip:not(:disabled, .touch-none) {
 @media (max-width: 639px) {
   .scroll-row { padding-block: 0.5rem; margin-block: -0.5rem; }
 }
+
+/*
+ * Round 3 polish.
+ *
+ * Ambient canvas: a faint violet wash pooled at the top of the page and a thinner sky one at the corner, fixed behind
+ * everything, so the canvas is not a flat sheet. No animation, no pointer events, and tinted so lightly (a few percent)
+ * that it never moves text contrast; the dark theme takes a little more because the canvas is darker. Surfaces sit on top.
+ */
+body::before {
+  content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background-image:
+    radial-gradient(70rem 26rem at 50% -9rem, light-dark(color-mix(in srgb, var(--jh-violet) 9%, transparent), color-mix(in srgb, var(--jh-violet) 16%, transparent)), transparent 72%),
+    radial-gradient(34rem 20rem at 100% 0%, light-dark(color-mix(in srgb, var(--jh-sky) 6%, transparent), color-mix(in srgb, var(--jh-sky) 9%, transparent)), transparent 70%);
+}
+
+/* The logo tile leans in a touch under a mouse (transform and shadow only, 200ms). Touch and reduced motion get nothing. */
+@media (hover: hover) and (pointer: fine) {
+  .logo-tile { transition: transform 200ms var(--ease-out), box-shadow 200ms var(--ease-out); }
+  .logo-tile:hover {
+    transform: translateY(-1px) rotate(-4deg) scale(1.05);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--jh-violet) 25%, transparent), 0 12px 20px -8px color-mix(in srgb, var(--jh-violet) 80%, transparent);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .logo-tile:hover { transform: none; }
+}
+
+/* A met goal's check lands as the arc is nearly drawn (once per visit). Scale starts at 0.6, never 0. */
+@keyframes jh-pop { from { opacity: 0; transform: scale(0.6); } to { opacity: 1; transform: scale(1); } }
+.goal-check { animation: jh-pop 280ms var(--ease-out) 300ms both; }
+@media (prefers-reduced-motion: reduce) {
+  .goal-check { animation: none; }
+}
+
+/*
+ * Board lanes. Each stage heading carries a 3px cap in the stage's colour (an inset shadow, so it follows the rounded top)
+ * and a faint wash fading down from it, so the five lanes read as a path. --stage is set per column. md and up only: below
+ * that the heading is hidden and one stage shows at a time.
+ */
+@media (min-width: 768px) {
+  .stage-head {
+    box-shadow: inset 0 3px 0 0 var(--stage);
+    background-image: linear-gradient(to bottom, color-mix(in srgb, var(--stage) 9%, transparent), transparent);
+  }
+  /* The cap would replace the heading's focus ring (both are box-shadows), so the ring is restated beside it. */
+  .stage-head:focus-visible { box-shadow: inset 0 3px 0 0 var(--stage), 0 0 0 2px var(--jh-violet-ink); }
+}
+
+/*
+ * Cards that open something (campaigns): a 2px lift with a deeper shadow under a mouse, a 0.98 press anywhere.
+ * The press ignores a press that lands on a button or link inside the card, so Archive does not squeeze the whole card.
+ * 200ms ease-out, transform and shadow only; reduced motion keeps the shadow and drops the movement.
+ */
+.lift-card { transition: transform 200ms var(--ease-out), box-shadow 200ms var(--ease-out); }
+@media (hover: hover) and (pointer: fine) {
+  .lift-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--jh-line) 60%, transparent), 0 14px 28px -12px color-mix(in srgb, var(--jh-scrim-ink) 32%, transparent), 0 3px 8px -4px color-mix(in srgb, var(--jh-scrim-ink) 16%, transparent);
+  }
+}
+.lift-card:active:not(:has(button:active, a:active)) { transform: scale(0.98); transition-duration: 120ms; }
+@media (prefers-reduced-motion: reduce) {
+  .lift-card { transition-property: box-shadow; }
+  .lift-card:hover, .lift-card:active:not(:has(button:active, a:active)) { transform: none; }
+}
+
+/* A list row you pick (Outreach queue): colour on hover, a hairline and a soft lift on the open one. Colour and shadow only. */
+.pick-row { transition: background-color 150ms ease, box-shadow 150ms var(--ease-out); }
+.pick-row[aria-current="true"] { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--jh-violet-ink) 35%, transparent), 0 4px 12px -6px color-mix(in srgb, var(--jh-violet) 45%, transparent); }
+
+/*
+ * Toasts (Sonner). The colours come from the variables set on the Toaster; the shape lives here: the card radius, the hairline
+ * and the same two-layer shadow the sticky chrome uses, so a toast looks like part of the page in both themes. The Undo button
+ * is the app's violet button. Specificity is one class above Sonner's own attribute selector, so no !important.
+ */
+[data-sonner-toast].jh-toast {
+  border: 1px solid var(--jh-line);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--jh-scrim-ink) 10%, transparent), 0 12px 28px -10px color-mix(in srgb, var(--jh-scrim-ink) 38%, transparent);
+  font-weight: 600;
+}
+[data-sonner-toast].jh-toast[data-type="error"] { border-color: var(--jh-coral-ink); }
+[data-sonner-toast].jh-toast [data-button] {
+  height: 1.75rem; padding-inline: 0.75rem; border-radius: 0.625rem;
+  background-color: var(--jh-violet); color: var(--jh-on-violet); font-weight: 700;
+}
+[data-sonner-toast].jh-toast [data-close-button] {
+  background-color: var(--jh-surface); color: var(--jh-ink-muted); border: 1px solid var(--jh-line);
+}

@@ -33,3 +33,18 @@ export function Chip({ label, kind = '', icon, className, title }: ChipProps) {
     </Badge>
   );
 }
+
+/**
+ * A status as a pill with a leading dot and a hairline of its own hue: the one shape every status wears
+ * (People rows, Campaign cards), so "connected" or "active" reads the same wherever it shows up.
+ */
+export function StatusPill({ status, label, className }: { status: string; label?: string; className?: string }) {
+  return (
+    <Chip
+      label={label ?? status.replace(/_/g, ' ')}
+      kind={`status-${status}`}
+      icon={<span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current" />}
+      className={cn('gap-1.5 whitespace-nowrap ring-1 ring-inset ring-current/15', className)}
+    />
+  );
+}

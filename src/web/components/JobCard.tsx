@@ -15,8 +15,9 @@ const PILL = 'inline-flex min-h-6 items-center gap-1.5 rounded-full py-0.5 pr-2.
 const FIT_PILL: Record<Tone, string> = {
   mint: 'bg-mint-soft text-mint-ink', sun: 'bg-sun-soft text-sun-ink', coral: 'bg-coral-soft text-coral-ink', mute: 'bg-surface-2 text-ink-muted',
 };
+// The arc takes the pill's text colour so the icon and the words read as one thing.
 const FIT_STROKE: Record<Tone, string> = {
-  mint: 'stroke-mint', sun: 'stroke-sun', coral: 'stroke-coral', mute: 'stroke-line',
+  mint: 'stroke-current', sun: 'stroke-current', coral: 'stroke-current', mute: 'stroke-current',
 };
 
 /** A company with no logo gets a monogram tile; the tint follows the name so a company keeps its colour. */

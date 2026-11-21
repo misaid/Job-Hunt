@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { LayoutGroup, motion, useReducedMotion } from 'motion/react';
-import { BarChart3, Columns3, Megaphone, Monitor, Moon, RefreshCw, Search, Send, Settings, Sun, Users, type LucideIcon } from 'lucide-react';
+import { BarChart3, Check, Columns3, Megaphone, Monitor, Moon, RefreshCw, Search, Send, Settings, Sun, Users, type LucideIcon } from 'lucide-react';
+import { NumberTicker } from '@/components/NumberTicker';
 import { Tip, TooltipProvider } from '@/components/ui/tooltip';
+import { goalFraction, goalState, type GoalState } from '@/lib/goals';
 import { TABS, type Tab, type ThemePref } from '@/lib/tabs';
 import { formatAge } from '@/lib/format';
 import type { SummaryPayload } from '../../shared/api-contract';
@@ -51,33 +53,51 @@ const THEME_ICON: Record<ThemePref, ReactNode> = {
   dark: <Moon className="h-3.5 w-3.5" aria-hidden="true" />,
 };
 
+const asCount = (n: number): string => String(Math.round(n));
+
 const RING_LABELS = [['applied', 'Applied'], ['invites', 'Invites'], ['messages', 'Messages today']] as const;
 
 /** The icon over each label in the phone's bottom bar. From md up the bar is the text row and the icons are hidden. */
 const TAB_ICON: Record<Tab, LucideIcon> = { board: Columns3, outreach: Send, campaigns: Megaphone, people: Users, insights: BarChart3, settings: Settings };
 
+/** The soft light under a ring follows its state: violet while under way, mint once the goal is met, none at zero. */
+const GLOW: Record<GoalState, string | null> = { idle: null, progress: 'var(--jh-violet)', done: 'var(--jh-mint)' };
+
 function Ring({ id, label, value, goal }: { id: string; label: string; value: number; goal: number }) {
-  const fraction = Math.min(1, value / goal);
-  const done = value >= goal;
+  const state = goalState(value, goal);
+  const done = state === 'done';
+  const glow = GLOW[state];
   // The arc grows from empty once, when the numbers first arrive. With reduced motion it is simply drawn.
   const calm = useReducedMotion();
   const gradient = `jh-ring-${id}`;
   return (
-    <div data-ring={id} className="flex min-w-0 items-center gap-1.5 sm:gap-2">
-      <svg viewBox="0 0 44 44" className="h-8 w-8 shrink-0 sm:h-10 sm:w-10" aria-hidden="true">
-        <defs>
-          <linearGradient id={gradient} x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0" stopColor="var(--jh-violet)" />
-            <stop offset="1" stopColor="var(--jh-sky)" />
-          </linearGradient>
-        </defs>
-        <circle cx="22" cy="22" r="17" fill="none" stroke="var(--jh-line)" strokeWidth="6" />
-        <motion.circle
-          cx="22" cy="22" r="17" fill="none" stroke={done ? 'var(--jh-mint)' : `url(#${gradient})`} strokeWidth="6" strokeLinecap="round" transform="rotate(-90 22 22)"
-          initial={calm === true ? false : { pathLength: 0 }} animate={{ pathLength: fraction }} transition={{ duration: calm === true ? 0 : 0.7, ease: [0.23, 1, 0.32, 1] }}
-        />
-      </svg>
-      <div className="min-w-0 leading-tight"><small className="block truncate text-[11px] font-bold text-ink-muted">{label.split(' ')[0]}{label.includes(' ') ? <span className="hidden sm:inline"> {label.slice(label.indexOf(' ') + 1)}</span> : null}</small><b className="text-sm tabular-nums text-ink">{value} / {goal}</b></div>
+    <div
+      data-ring={id}
+      data-goal={state}
+      className={`flex min-w-0 items-center gap-1.5 rounded-2xl bg-surface px-2 py-1.5 shadow-[0_1px_2px_color-mix(in_srgb,var(--jh-scrim-ink)_8%,transparent)] ring-1 sm:gap-2.5 sm:px-3 ${done ? 'ring-mint/40' : 'ring-line'}`}
+    >
+      <span className="relative h-8 w-8 shrink-0 sm:h-10 sm:w-10">
+        {glow === null ? null : <span aria-hidden="true" className="absolute inset-0 rounded-full" style={{ boxShadow: `0 4px 10px -2px color-mix(in srgb, ${glow} 55%, transparent)` }} />}
+        <svg viewBox="0 0 44 44" className="relative h-full w-full" aria-hidden="true">
+          <defs>
+            <linearGradient id={gradient} x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stopColor="var(--jh-violet)" />
+              <stop offset="1" stopColor="var(--jh-sky)" />
+            </linearGradient>
+          </defs>
+          <circle cx="22" cy="22" r="17" fill="none" stroke="var(--jh-line)" strokeWidth="6" />
+          <motion.circle
+            cx="22" cy="22" r="17" fill="none" stroke={done ? 'var(--jh-mint)' : `url(#${gradient})`} strokeWidth="6" strokeLinecap="round" transform="rotate(-90 22 22)"
+            initial={calm === true ? false : { pathLength: 0 }} animate={{ pathLength: goalFraction(value, goal) }} transition={{ duration: calm === true ? 0 : 0.7, ease: [0.23, 1, 0.32, 1] }}
+          />
+        </svg>
+        {done ? <span aria-hidden="true" className="goal-check absolute inset-0 flex items-center justify-center text-mint-ink"><Check className="h-3.5 w-3.5 sm:h-4 sm:w-4" strokeWidth={3.25} /></span> : null}
+      </span>
+      <div className="min-w-0 leading-tight">
+        <small className="block truncate text-[11px] font-bold text-ink-muted">{label.split(' ')[0]}{label.includes(' ') ? <span className="hidden sm:inline"> {label.slice(label.indexOf(' ') + 1)}</span> : null}</small>
+        <b className="text-sm tabular-nums text-ink"><NumberTicker value={value} format={asCount} /> / {goal}</b>
+        {done ? <span className="sr-only"> goal met</span> : null}
+      </div>
     </div>
   );
 }
@@ -112,13 +132,13 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, t
       {disconnected ? <DisconnectedBanner /> : null}
       <header className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5 md:mb-4 md:gap-y-3">
         <div className="order-1 flex items-center gap-2.5">
-          <span className="relative shrink-0 rounded-[11px] shadow-[0_8px_16px_-8px_color-mix(in_srgb,var(--jh-violet)_75%,transparent)] ring-1 ring-violet/25 after:pointer-events-none after:absolute after:inset-0 after:rounded-[11px] after:shadow-[inset_0_1px_0_rgb(255_255_255/0.35)]">
+          <span className="logo-tile relative shrink-0 rounded-[11px] shadow-[0_8px_16px_-8px_color-mix(in_srgb,var(--jh-violet)_75%,transparent)] ring-1 ring-violet/25 after:pointer-events-none after:absolute after:inset-0 after:rounded-[11px] after:shadow-[inset_0_1px_0_rgb(255_255_255/0.35)]">
             <img src={brandMark} alt="" width={36} height={36} className="block h-8 w-8 rounded-[10px] md:h-9 md:w-9" />
           </span>
           <h1 className="text-2xl font-extrabold leading-8 tracking-tight text-ink md:text-[28px]">J*b Hunt</h1>
         </div>
         {/* Phone: the goals are three equal columns under the brand. From sm up they sit in a row. */}
-        <div className="order-3 grid w-full grid-cols-3 items-center gap-x-2 gap-y-2 sm:flex sm:flex-wrap sm:gap-x-5 md:order-2 md:w-auto">
+        <div className="order-3 grid w-full grid-cols-3 items-center gap-x-2 gap-y-2 sm:flex sm:flex-wrap sm:gap-x-3 md:order-2 md:w-auto">
           {goals === null ? null : RING_LABELS.map(([id, label]) => (goals[id].goal > 0 ? <Ring key={id} id={id} label={label} value={goals[id].value} goal={goals[id].goal} /> : null))}
           {browserQueue === undefined || browserQueue.holding === null ? null : (
             <div

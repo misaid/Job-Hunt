@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { Archive, ArchiveRestore, ChevronRight, Megaphone } from 'lucide-react';
-import { Chip } from '@/components/Chip';
-import { EmptyState } from '@/components/EmptyState';
+import { Chip, StatusPill } from '@/components/Chip';
+import { EmptyState, FilterEmptyState } from '@/components/EmptyState';
 import { ExportCsvButton } from '@/components/ExportCsvButton';
 import { FilterBar, type FilterGroup } from '@/components/FilterBar';
 import { MediaCell } from '@/components/MediaCell';
@@ -108,6 +108,11 @@ export default function Campaigns({ payload, onOpen, onChanged }: CampaignsProps
     );
   }
 
+  const clearAll = (): void => {
+    setSearch('');
+    clearStatus();
+  };
+
   const groups: FilterGroup[] = [
     {
       key: 'status',
@@ -128,10 +133,7 @@ export default function Campaigns({ payload, onOpen, onChanged }: CampaignsProps
         matched={filtered.length}
         total={visible.length}
         noun="campaigns"
-        onClear={() => {
-          setSearch('');
-          clearStatus();
-        }}
+        onClear={clearAll}
         actions={
           <>
             {archivedCount === 0 ? null : (
@@ -152,9 +154,9 @@ export default function Campaigns({ payload, onOpen, onChanged }: CampaignsProps
       </div>
       {error === null ? null : <p role="alert" className="text-sm text-destructive">{error}</p>}
       {filtered.length === 0 ? (
-        <p className="empty text-sm text-muted-foreground">
-          {visible.length === 0 ? 'Every campaign is archived. Use “Show archived” to see them.' : 'No campaigns match these filters.'}
-        </p>
+        visible.length === 0
+          ? <p className="empty text-sm text-muted-foreground">Every campaign is archived. Use “Show archived” to see them.</p>
+          : <FilterEmptyState message="No campaigns match these filters." onClear={clearAll} />
       ) : (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {sorted.map((campaign) => {
@@ -166,35 +168,40 @@ export default function Campaigns({ payload, onOpen, onChanged }: CampaignsProps
                 data-campaign={campaign.campaignId}
                 data-campaign-card={campaign.campaignId}
                 data-archived={archived ? 'true' : undefined}
-                className="cursor-pointer rounded-2xl bg-surface p-4 shadow-sm transition-shadow duration-200 ease-[var(--ease-out)] hover:shadow-md"
+                className="lift-card cursor-pointer rounded-2xl bg-surface p-4 shadow-sm ring-1 ring-line/60"
                 onClick={() => onOpen(campaign.campaignId)}
               >
                 {/* Only the summary dims for an archived campaign; the action links below stay at full contrast. */}
                 <div className={archived ? 'opacity-60' : undefined}>
                 <div className="flex items-start gap-2">
                   <div className="min-w-0 flex-1">
-                    <MediaCell kind="company" mediaKey={campaign.companyMediaKey} label={campaign.company} />
+                    <MediaCell kind="company" mediaKey={campaign.companyMediaKey} label={campaign.company} className="font-bold" />
                     <p className="mt-1 truncate text-sm text-ink-muted">{campaign.roleTitle}</p>
                   </div>
                   <div className="flex shrink-0 items-center gap-1">
                     {archived ? <Chip label="archived" kind="status-closed" /> : null}
-                    <Chip label={campaign.status} kind={`status-${campaign.status}`} />
+                    <StatusPill status={campaign.status} />
                   </div>
                 </div>
-                <dl className="mt-3 grid grid-cols-4 gap-2 text-center">
+                {/* Four counts in one tray, hairlines between them; a zero is quiet so the live numbers stand out. */}
+                <dl className="mt-3 grid grid-cols-4 divide-x divide-line rounded-xl bg-surface-2 py-2.5 text-center">
                   {([['targets', campaign.targets], ['contacted', campaign.contacted], ['accepted', campaign.accepted], ['replied', campaign.replied]] as const).map(([label, value]) => (
-                    <div key={label}>
-                      <dd className="text-lg font-extrabold tabular-nums text-ink">{formatCount(value)}</dd>
-                      <dt className="text-[11px] text-ink-muted">{label}</dt>
+                    <div key={label} className="min-w-0 px-1">
+                      <dd className={`text-lg font-extrabold leading-6 tabular-nums ${value === 0 ? 'text-ink-muted' : 'text-ink'}`}>{formatCount(value)}</dd>
+                      <dt className="text-[11px] font-medium text-ink-muted">{label}</dt>
                     </div>
                   ))}
                 </dl>
-                <div role="progressbar" aria-label="Contacted share of targets" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress} className="mt-3 h-1.5 overflow-hidden rounded-full bg-surface-2">
-                  <div className="h-full rounded-full bg-violet" style={{ width: `${progress}%` }} />
+                <div className="mt-3 flex items-baseline justify-between text-[11px] font-medium text-ink-muted">
+                  <span>Contacted</span>
+                  <span className="tabular-nums">{progress}%</span>
+                </div>
+                <div role="progressbar" aria-label="Contacted share of targets" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress} className="mt-1 h-2 overflow-hidden rounded-full bg-surface-2 shadow-[inset_0_0_0_1px_var(--jh-line)]">
+                  <div className={`grow-x h-full rounded-full ${progress >= 100 ? 'bg-mint' : 'bg-gradient-to-r from-violet to-sky'}`} style={{ width: `${progress}%` }} />
                 </div>
                 </div>
-                <div className="mt-2 flex items-center justify-between text-xs text-ink-muted">
-                  <span className={archived ? 'opacity-60' : undefined}>{campaign.topScore === null ? 'no score yet' : `top score ${formatCount(campaign.topScore)}`} · {formatDate(campaign.createdAt)}</span>
+                <div className="mt-3 flex items-center justify-between border-t border-line pt-2 text-xs text-ink-muted">
+                  <span className={`min-w-0 flex-1 truncate ${archived ? 'opacity-60' : ''}`}>{campaign.topScore === null ? 'no score yet' : `top score ${formatCount(campaign.topScore)}`} · {formatDate(campaign.createdAt)}</span>
                   <Button
                     type="button"
                     variant="link"
