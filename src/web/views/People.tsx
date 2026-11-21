@@ -141,7 +141,7 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
       label: 'Status',
       active: statusActive,
       onToggle: toggleStatus,
-      options: [...statusCounts.entries()].map(([value, count]) => ({ value, label: value, count, tone: `status-${value}` })),
+      options: [...statusCounts.entries()].map(([value, count]) => ({ value, label: value.replace(/_/g, ' '), count, tone: `status-${value}` })),
     },
     {
       key: 'relationship',
@@ -190,6 +190,14 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
         </p>
       )}
       <div ref={tableTop} className="scroll-mt-4" />
+      {!paged ? null : (
+        // A page is long: the same controls up here save the scroll back to the top. Numbers and the live range stay in the bottom bar.
+        <div aria-label="People pages, top" role="group" className="flex items-center justify-end gap-1 text-xs">
+          <button type="button" data-top-prev disabled={current === 0} className="h-8 rounded-lg px-2.5 font-bold text-ink hover:bg-surface disabled:opacity-40 pointer-coarse:h-11 pointer-coarse:px-4" onClick={() => goToPage(current - 1)}>Previous</button>
+          <span className="px-1 tabular-nums text-ink-muted">{current + 1} / {pageCount}</span>
+          <button type="button" data-top-next disabled={current >= pageCount - 1} className="h-8 rounded-lg px-2.5 font-bold text-ink hover:bg-surface disabled:opacity-40 pointer-coarse:h-11 pointer-coarse:px-4" onClick={() => goToPage(current + 1)}>Next</button>
+        </div>
+      )}
       {filtered.length === 0 ? (
         <p className="empty text-sm text-muted-foreground">No one matches these filters.</p>
       ) : (
@@ -266,7 +274,7 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
                 <TableCell className="hidden px-2 py-1.5 lg:table-cell">{person.relationship}</TableCell>
                 <TableCell className="hidden whitespace-nowrap px-2 py-1.5 text-muted-foreground lg:table-cell">{formatDate(person.discoveredAt)}</TableCell>
                 <TableCell className="px-2 py-1.5">
-                  {person.status === null ? '—' : <Chip label={person.status} kind={`status-${person.status}`} />}
+                  {person.status === null ? '—' : <Chip label={person.status.replace(/_/g, ' ')} kind={`status-${person.status}`} />}
                 </TableCell>
                 <TableCell className="px-2 py-1.5 text-right font-medium tabular-nums">
                   {person.score === null ? '—' : formatCount(person.score)}
@@ -280,7 +288,7 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
                       title="Open LinkedIn profile"
                       aria-label="Open LinkedIn profile"
                       onClick={(event) => event.stopPropagation()}
-                      className="inline-flex rounded text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                      className="inline-flex rounded text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:-m-2.5 pointer-coarse:p-2.5"
                     >
                       <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
                     </a>
@@ -293,25 +301,25 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
         </Table>
       )}
       {!paged ? null : (
-        <nav aria-label="People pages" className="flex flex-wrap items-center justify-between gap-3 pt-1 text-xs text-ink-muted">
+        <nav aria-label="People pages" className="flex flex-wrap items-center justify-between gap-3 pt-3 text-xs text-ink-muted">
           <span role="status" className="tabular-nums">{formatCount(current * PAGE_SIZE + 1)}–{formatCount(Math.min(sorted.length, (current + 1) * PAGE_SIZE))} of {formatCount(sorted.length)}</span>
           <div className="flex items-center gap-1">
-            <button type="button" data-prev-page disabled={current === 0} className="h-8 rounded-lg px-2.5 font-bold text-ink hover:bg-surface disabled:opacity-40" onClick={() => goToPage(current - 1)}>Previous</button>
+            <button type="button" data-prev-page disabled={current === 0} className="h-8 rounded-lg px-2.5 font-bold text-ink hover:bg-surface disabled:opacity-40 pointer-coarse:h-11 pointer-coarse:px-4" onClick={() => goToPage(current - 1)}>Previous</button>
             {pageItems(current, pageCount).map((item, i) => item === 'gap'
-              ? <span key={`gap-${i}`} aria-hidden="true" className="px-1">…</span>
+              ? <span key={`gap-${i}`} aria-hidden="true" className="px-1 max-sm:hidden">…</span>
               : (
                 <button
                   key={item}
                   type="button"
                   aria-label={`Page ${item + 1}`}
                   aria-current={item === current ? 'page' : undefined}
-                  className={`h-8 min-w-8 rounded-lg px-2 font-bold tabular-nums ${item === current ? 'bg-violet text-on-violet' : 'text-ink hover:bg-surface'}`}
+                  className={`h-8 min-w-8 rounded-lg px-2 font-bold tabular-nums max-sm:hidden pointer-coarse:h-11 pointer-coarse:min-w-11 ${item === current ? 'bg-violet text-on-violet' : 'text-ink hover:bg-surface'}`}
                   onClick={() => goToPage(item)}
                 >
                   {item + 1}
                 </button>
               ))}
-            <button type="button" data-next-page disabled={current >= pageCount - 1} className="h-8 rounded-lg px-2.5 font-bold text-ink hover:bg-surface disabled:opacity-40" onClick={() => goToPage(current + 1)}>Next</button>
+            <button type="button" data-next-page disabled={current >= pageCount - 1} className="h-8 rounded-lg px-2.5 font-bold text-ink hover:bg-surface disabled:opacity-40 pointer-coarse:h-11 pointer-coarse:px-4" onClick={() => goToPage(current + 1)}>Next</button>
           </div>
         </nav>
       )}

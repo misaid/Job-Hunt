@@ -127,7 +127,7 @@ export default function Settings({ payload }: SettingsProps) {
       {/* Stays at the bottom of the viewport while you scroll the form. It is always there; what changes is how loud it is. */}
       <div
         data-dirty={dirty ? 'true' : 'false'}
-        className="settings-bar sticky bottom-3 z-10 mt-6 flex items-center justify-between gap-3 rounded-xl border border-line bg-surface-2 px-4 py-2.5"
+        className="settings-bar sticky bottom-[calc(var(--jh-nav-clear)+0.75rem)] z-10 mt-6 flex items-center justify-between gap-3 rounded-xl border border-line bg-surface-2 px-4 py-2.5"
       >
         <div className="min-w-0 text-[13px]">
           {message === null

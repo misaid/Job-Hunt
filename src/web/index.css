@@ -167,6 +167,21 @@ h1, h2, h3, h4 { font-family: "Bricolage Grotesque Variable", "DM Sans Variable"
   }
 }
 
+/*
+ * Phone chrome. Under md the section bar is a floating bar at the bottom of the screen, so everything that
+ * would sit on the bottom edge (the settings save bar, a toast, an error note) clears it by this much.
+ * Zero from md up, where there is no bar.
+ */
+:root { --jh-nav-clear: 0px; }
+@media (max-width: 767px) {
+  :root { --jh-nav-clear: calc(4.25rem + max(0.5rem, env(safe-area-inset-bottom))); }
+}
+html { -webkit-tap-highlight-color: transparent; }
+/* iOS zooms the page when a field under 16px gets focus. On touch the fields are 16px, whatever the component asked for. */
+@media (pointer: coarse) {
+  input:not([type="checkbox"], [type="radio"], [type="range"]), select, textarea { font-size: 16px; }
+}
+
 /* The "nothing here" line inside a panel: a quiet, bounded box instead of floating text. */
 .empty {
   border: 1px dashed var(--lmcp-border);
@@ -268,6 +283,8 @@ button.say-hi-card:not(:disabled, .touch-none) {
 .chart-reveal[data-reveal="left"] { animation-name: jh-reveal-left; }
 .chart-reveal[data-reveal="up"] { animation-name: jh-reveal-up; }
 .chart-reveal[data-reveal="down"] { animation-name: jh-reveal-down; }
+/* Switching metric or order replays the wipe; that is a repeated action, so it is quicker. */
+.chart-reveal[data-replay="true"] { animation-duration: 260ms; }
 @media (prefers-reduced-motion: reduce) {
   .chart-reveal { animation: jh-fade 200ms var(--ease-out) backwards; }
 }
@@ -330,4 +347,23 @@ button.say-hi-card:not(:disabled, .touch-none) {
 .say-hi-card[aria-checked="true"] .say-hi-dot::after { opacity: 1; transform: scale(1); }
 @media (prefers-reduced-motion: reduce) {
   .say-hi-dot::after { transform: none; }
+}
+
+/* A board stage on a phone: one stage is shown at a time and a new one rises in. Display none to block restarts it. */
+@media (max-width: 767px) {
+  .stage-pane { animation: jh-rise 200ms var(--ease-out) both; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .stage-pane { animation-name: jh-fade; }
+}
+
+/* A row of chips or buttons that scrolls sideways on a phone: no scrollbar, edges fade out where more waits. */
+@media (max-width: 639px) {
+  .scroll-row {
+    flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain;
+    margin-inline: -0.75rem; padding-inline: 0.75rem;
+    mask-image: linear-gradient(to right, transparent, black 0.75rem, black calc(100% - 1.25rem), transparent);
+  }
+  .scroll-row::-webkit-scrollbar { display: none; }
+  .scroll-row > * { flex-shrink: 0; white-space: nowrap; }
 }

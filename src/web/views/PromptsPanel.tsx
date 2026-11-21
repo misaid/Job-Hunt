@@ -85,7 +85,7 @@ function PromptsEditor({ initial }: { initial: PromptsPayload }) {
   return (
     <div className="rounded-2xl bg-surface p-5 sm:p-6">
       <p className="mb-5 max-w-prose text-sm leading-relaxed text-ink-muted">
-        This is the wording Claude is given when it drafts. A saved edit is used by the next draft, with no restart. The app keeps its own safety rules, the character limits and the reply format around your text, and they cannot be changed here.
+        The wording Claude is given when it drafts. A saved edit applies to the next draft. Safety rules, character limits and the reply format stay in the app.
       </p>
       <div className="grid gap-6 md:grid-cols-[17rem_minmax(0,1fr)]">
         <nav aria-label="Prompts" className="flex flex-col gap-1.5">
@@ -104,7 +104,7 @@ function PromptsEditor({ initial }: { initial: PromptsPayload }) {
                 <b className="text-sm text-ink">{prompt.title}</b>
                 {prompt.customized ? <span className="rounded-full bg-sun-soft px-2 py-0.5 text-[11px] font-bold text-sun-ink">Customized</span> : null}
               </span>
-              <span className="mt-0.5 line-clamp-2 block text-xs leading-snug text-ink-muted">{prompt.usedFor}</span>
+              <span className="mt-0.5 line-clamp-2 hidden text-xs leading-snug text-ink-muted md:block">{prompt.usedFor}</span>
             </button>
           ))}
         </nav>

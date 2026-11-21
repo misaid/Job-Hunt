@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import { isPromptId, resetPrompt, savePrompt } from '../prompts/store.js';
 import { promptInfo, promptsPayload } from './prompts-api.js';
+import { mePayload } from './me.js';
 import { AppError } from '../errors.js';
 import type { DashboardActions } from './actions.js';
 import { resolveDashboardPort } from './port.js';
@@ -646,6 +647,7 @@ export async function startDashboardServer(opts: {
       }
       if (url.pathname === '/api/variants') { json(res, 200, variantsPayload(state)); return; }
       if (url.pathname === '/api/settings') { json(res, 200, settingsPayload(state, now())); return; }
+      if (url.pathname === '/api/me') { json(res, 200, mePayload(state, opts.config)); return; }
       if (url.pathname === '/api/notifications') { json(res, 200, notificationsPayload(state)); return; }
 
       const jobDetail = /^\/api\/job\/([A-Za-z0-9_-]+)$/.exec(url.pathname);
