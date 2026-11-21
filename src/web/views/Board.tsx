@@ -310,7 +310,7 @@ export function JobsList({ jobs, onOpenJob, onStage, initialFilter = 'all' }: { 
               <tr key={job.id} className="block py-2 sm:table-row sm:py-0">
                 <td className="block p-1 sm:table-cell sm:p-2"><button type="button" className="py-1 text-left font-bold text-ink hover:underline" onClick={() => onOpenJob(job.id)}>{job.title}</button> <small className="text-ink-muted">{job.company}</small></td>
                 <td className="block p-1 sm:table-cell sm:p-2"><small>{job.location}</small></td>
-                <td className="block p-1 sm:table-cell sm:p-2">{job.fit === null ? "—" : <span className={`font-bold ${FIT_TEXT[fitTone(job.fit)]}`}>Fit {job.fit}%</span>}</td>
+                <td className="block p-1 sm:table-cell sm:p-2">{job.fit === null ? "n/a" : <span className={`font-bold ${FIT_TEXT[fitTone(job.fit)]}`}>Fit {job.fit}%</span>}</td>
                 <td className="block p-1 sm:table-cell sm:p-2"><small>{job.contacted} contacted · {job.accepted} accepted · {job.replied} replied</small></td>
                 <td className="block p-1 sm:table-cell sm:p-2">
                   <select aria-label={`Stage for ${job.title}`} value={job.status} onChange={(event) => onStage(job.id, event.target.value)} className="rounded-lg bg-surface-2 px-2 py-1 pointer-coarse:min-h-10">

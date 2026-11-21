@@ -264,20 +264,20 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
                       {person.company || person.campaignCompany || 'Campaign'}
                     </button>
                   ) : (
-                    <span className="block truncate">{person.company === '' ? '—' : person.company}</span>
+                    <span className="block truncate">{person.company === '' ? 'n/a' : person.company}</span>
                   )}
                   {person.campaignRole === null ? null : (
                     <span className="block truncate text-[11px] text-muted-foreground">{person.campaignRole}</span>
                   )}
                 </TableCell>
-                <TableCell className="hidden px-2 py-1.5 lg:table-cell">{person.degree === null ? '—' : String(person.degree)}</TableCell>
+                <TableCell className="hidden px-2 py-1.5 lg:table-cell">{person.degree === null ? 'n/a' : String(person.degree)}</TableCell>
                 <TableCell className="hidden px-2 py-1.5 lg:table-cell">{person.relationship}</TableCell>
                 <TableCell className="hidden whitespace-nowrap px-2 py-1.5 text-muted-foreground lg:table-cell">{formatDate(person.discoveredAt)}</TableCell>
                 <TableCell className="px-2 py-1.5">
-                  {person.status === null ? '—' : <Chip label={person.status.replace(/_/g, ' ')} kind={`status-${person.status}`} />}
+                  {person.status === null ? 'n/a' : <Chip label={person.status.replace(/_/g, ' ')} kind={`status-${person.status}`} />}
                 </TableCell>
                 <TableCell className="px-2 py-1.5 text-right font-medium tabular-nums">
-                  {person.score === null ? '—' : formatCount(person.score)}
+                  {person.score === null ? 'n/a' : formatCount(person.score)}
                 </TableCell>
                 <TableCell className="px-1 py-1.5">
                   <div className="flex items-center gap-1">
