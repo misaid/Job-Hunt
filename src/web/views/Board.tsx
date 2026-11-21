@@ -159,6 +159,15 @@ export default function Board({ payload, onOpenJob, onNudge, now }: BoardProps) 
   );
 }
 
+/** Each stage gets one accent so the lanes read as a path from first contact to offer. */
+const STAGE_DOT: Record<BoardStage, string> = {
+  campaign_started: 'before:bg-violet-ink/60',
+  applied: 'before:bg-violet',
+  phone_screen: 'before:bg-sun',
+  onsite: 'before:bg-coral',
+  offer: 'before:bg-mint',
+};
+
 function Columns({ jobs, onOpenJob, onClear, onAdvance, onDrop, onRestore, onReject, onNudge, now }: {
   jobs: JobPayload[];
   onOpenJob: (id: string) => void;
@@ -191,16 +200,16 @@ function Columns({ jobs, onOpenJob, onClear, onAdvance, onDrop, onRestore, onRej
               <section
                 key={stage.id}
                 data-stage={stage.id}
-                className={`stage-pane min-h-40 rounded-2xl p-2.5 max-md:min-h-0 ${mobileStage === stage.id ? '' : 'max-md:hidden'} ${over === stage.id ? 'bg-violet-soft' : 'bg-surface-2'}`}
+                className={`stage-pane min-h-40 rounded-2xl p-2.5 transition-colors duration-200 max-md:min-h-0 ${mobileStage === stage.id ? '' : 'max-md:hidden'} ${over === stage.id ? 'bg-violet-soft ring-2 ring-violet/40' : 'bg-surface-2'}`}
               >
-                <h3 tabIndex={-1} data-stage-heading={stage.id} className="mb-2 flex items-center gap-2 px-1 text-base font-extrabold text-ink outline-none focus-visible:ring-2 focus-visible:ring-violet-ink max-md:sr-only">{stage.name}<span className="rounded-full bg-surface px-2 text-xs font-bold text-ink-muted">{column.length}</span></h3>
+                <h3 tabIndex={-1} data-stage-heading={stage.id} className={`mb-2 flex items-center gap-2 whitespace-nowrap px-1 text-[15px] font-extrabold text-ink outline-none focus-visible:ring-2 focus-visible:ring-violet-ink max-md:sr-only before:h-2.5 before:w-2.5 before:shrink-0 before:rounded-full before:content-[''] ${STAGE_DOT[stage.id]}`}>{stage.name}<span className="rounded-full bg-surface px-2 text-xs font-bold tabular-nums text-ink-muted">{column.length}</span></h3>
                 <AnimatePresence mode="popLayout" initial={false}>
                   {column.map((job) => (
                     <JobCard key={job.id} job={job} onOpenJob={onOpenJob} onClear={onClear} onAdvance={onAdvance} onDrop={onDrop} onHover={setOver} onReject={onReject} {...(onNudge === undefined ? {} : { onNudge })} {...(now === undefined ? {} : { now })} />
                   ))}
                 </AnimatePresence>
                 {column.length === 0 ? (
-                  <p className="px-1 py-6 text-center text-sm text-ink-muted">
+                  <p className={`rounded-xl border-2 border-dashed px-3 py-6 text-center text-sm transition-colors duration-200 ${over === stage.id ? 'border-violet/60 text-violet-ink' : 'border-line text-ink-muted'}`}>
                     {over === stage.id ? 'Drop here' : stage.id === 'offer' ? 'Drag a job here when an offer lands.' : 'Nothing here yet.'}
                   </p>
                 ) : null}

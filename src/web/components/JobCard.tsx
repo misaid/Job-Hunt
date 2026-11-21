@@ -63,7 +63,7 @@ export function JobCard({ job, onOpenJob, onClear, onAdvance, onDrop, onHover, o
       exit={{ opacity: 0, scale: 0.9 }}
       whileHover={{ y: -2 }}
       transition={{ type: 'spring', stiffness: 420, damping: 34 }}
-      className="mb-2.5 rounded-2xl bg-surface p-3 shadow-sm"
+      className="mb-2.5 rounded-2xl bg-surface p-3 shadow-sm transition-shadow duration-200 hover:shadow-lg"
     >
       <div className="flex items-start gap-2">
         <Tip label="Drag to another stage" open={gripTip} onOpenChange={(open) => setGripTip(open && !dragging.current)}>
