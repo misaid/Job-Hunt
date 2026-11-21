@@ -5,9 +5,11 @@ import PromptsPanel from '@/views/PromptsPanel';
 import Settings from '@/views/Settings';
 import UsageCard from '@/views/UsageCard';
 import Variants from '@/views/Variants';
-import type { SettingsPayload, VariantsPayload } from '../../shared/api-contract';
+import YourData from '@/views/YourData';
+import type { MePayload, SettingsPayload, VariantsPayload } from '../../shared/api-contract';
 
-const PANES = [['limits', 'Limits'], ['prompts', 'Prompts'], ['usage', 'Usage & tokens'], ['variants', 'Variants']] as const;
+/** What you tune comes first (caps, then how drafts sound, then the message templates); the read-only numbers come last. */
+const PANES = [['limits', 'Limits'], ['prompts', 'Prompts'], ['variants', 'Variants'], ['usage', 'Usage & tokens'], ['you', 'Your data']] as const;
 type Pane = (typeof PANES)[number][0];
 
 /**
@@ -24,7 +26,7 @@ export default function SettingsHub({ reloadKey }: { reloadKey: number }) {
   };
   return (
     <div className="space-y-4">
-      <Segmented<Pane> label="Settings section" value={pane} onChange={show} options={PANES} />
+      <Segmented<Pane> label="Settings section" scroll value={pane} onChange={show} options={PANES} />
       <div hidden={pane !== 'limits'} className="pane-swap">
         <AsyncPanel<SettingsPayload> path="/api/settings" reloadKey={reloadKey} label="Settings">
           {(payload) => <Settings payload={payload} />}
@@ -32,6 +34,13 @@ export default function SettingsHub({ reloadKey }: { reloadKey: number }) {
       </div>
       {opened.has('prompts') ? <div hidden={pane !== 'prompts'} className="pane-swap"><PromptsPanel /></div> : null}
       {opened.has('usage') ? <div hidden={pane !== 'usage'} className="pane-swap"><UsageCard /></div> : null}
+      {opened.has('you') ? (
+        <div hidden={pane !== 'you'} className="pane-swap">
+          <AsyncPanel<MePayload> path="/api/me" reloadKey={reloadKey} label="Your data">
+            {(payload) => <YourData payload={payload} />}
+          </AsyncPanel>
+        </div>
+      ) : null}
       {opened.has('variants') ? (
         <div hidden={pane !== 'variants'} className="pane-swap">
           <AsyncPanel<VariantsPayload> path="/api/variants" reloadKey={reloadKey} label="Variants">

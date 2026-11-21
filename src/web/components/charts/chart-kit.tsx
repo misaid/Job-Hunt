@@ -110,6 +110,9 @@ export function ChartFrame({ id, caption, summary, height = 200, reveal = 'left'
   const [ready, setReady] = useState(false);
   const [near, setNear] = useState(() => typeof IntersectionObserver === 'undefined');
   const frame = useRef<HTMLElement>(null);
+  // The first wipe is the arrival; a change after it (another metric) is a repeated action and plays shorter.
+  const revealed = useRef(false);
+  useEffect(() => { if (ready) revealed.current = true; }, [ready, revealKey]);
   // A chart far below the fold is not drawn on arrival: nine charts at once is what made the tab switch stall. It waits until
   // it is within a short scroll of the viewport (its frame already holds the height, so nothing jumps when it fills in).
   useEffect(() => {
@@ -123,7 +126,7 @@ export function ChartFrame({ id, caption, summary, height = 200, reveal = 'left'
     <figure ref={frame} data-chart={id} className="chart my-1">
       <figcaption className="sr-only">{caption}</figcaption>
       {summary === undefined ? null : <p className="sr-only">{summary}</p>}
-      <div style={{ width: '100%', height }}>{ready ? <div key={revealKey} data-reveal={reveal} className="chart-reveal h-full w-full">{children}</div> : null}</div>
+      <div style={{ width: '100%', height }}>{ready ? <div key={revealKey} data-reveal={reveal} data-replay={revealed.current ? 'true' : undefined} className="chart-reveal h-full w-full">{children}</div> : null}</div>
     </figure>
   );
 }

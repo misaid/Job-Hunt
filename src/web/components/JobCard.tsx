@@ -71,7 +71,7 @@ export function JobCard({ job, onOpenJob, onClear, onAdvance, onDrop, onHover, o
             type="button"
             aria-label={`Drag ${job.title} to another stage`}
             data-drag-handle
-            className="-ml-1 mt-0.5 h-6 w-5 shrink-0 cursor-grab touch-none rounded pointer-coarse:h-11 pointer-coarse:w-9 text-ink-muted hover:bg-surface-2 hover:text-ink active:cursor-grabbing"
+            className="-ml-1 mt-0.5 h-6 w-5 shrink-0 cursor-grab touch-none rounded max-md:hidden pointer-coarse:h-11 pointer-coarse:w-9 text-ink-muted hover:bg-surface-2 hover:text-ink active:cursor-grabbing"
             onPointerDown={(event) => { event.preventDefault(); dragging.current = true; setGripTip(false); controls.start(event); }}
             onPointerUp={() => { dragging.current = false; }}
             onPointerCancel={() => { dragging.current = false; }}
@@ -125,14 +125,14 @@ export function JobCard({ job, onOpenJob, onClear, onAdvance, onDrop, onHover, o
       )}
       {age?.stale !== true ? null : (
         <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1">
-          {onNudge === undefined ? null : <button type="button" className="inline-flex min-h-6 items-center px-1 text-xs font-bold text-violet-ink hover:underline" onClick={() => onNudge(job)} {...stop}>Nudge a contact</button>}
-          {onReject === undefined ? null : <button type="button" className="inline-flex min-h-6 items-center px-1 text-xs font-bold text-ink-muted hover:underline" aria-label={`Mark ${job.title} rejected`} onClick={() => onReject(job.id)} {...stop}>Mark rejected</button>}
+          {onNudge === undefined ? null : <button type="button" className="inline-flex min-h-6 items-center px-1 text-xs font-bold text-violet-ink hover:underline pointer-coarse:min-h-10" onClick={() => onNudge(job)} {...stop}>Nudge a contact</button>}
+          {onReject === undefined ? null : <button type="button" className="inline-flex min-h-6 items-center px-1 text-xs font-bold text-ink-muted hover:underline pointer-coarse:min-h-10" aria-label={`Mark ${job.title} rejected`} onClick={() => onReject(job.id)} {...stop}>Mark rejected</button>}
         </div>
       )}
       {next === null ? null : (
         <button
           type="button"
-          className="mt-2 text-xs font-bold text-violet-ink hover:underline"
+          className="mt-2 text-xs font-bold text-violet-ink hover:underline pointer-coarse:flex pointer-coarse:min-h-11 pointer-coarse:w-full pointer-coarse:items-center pointer-coarse:justify-center pointer-coarse:rounded-xl pointer-coarse:bg-violet-soft pointer-coarse:text-[13px] pointer-coarse:no-underline"
           onClick={() => onAdvance(job.id)}
           {...stop}
         >

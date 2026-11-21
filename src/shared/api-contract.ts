@@ -1,5 +1,5 @@
 import type { SendHeatmap, PipelineRow, AttentionRow, FunnelStep, RatePoint, PacingRow, ScoreHistogram, RungsPayload, CampaignRollup, RateGroup, RateTotals, GroupBy, DurationHistogram } from './analytics-contract.js';
-import type { InteractionType, ReplySentiment, ScoreBreakdown, Settings, TargetStatus, ThreadMessage, VariantStage } from '../types.js';
+import type { CandidateProfile, InteractionType, ReplySentiment, ScoreBreakdown, Settings, TargetStatus, ThreadMessage, VariantStage } from '../types.js';
 
 export interface SummaryPayload {
   generatedAt: string;
@@ -289,4 +289,44 @@ export interface UsagePayload {
     slowest: { label: string; count: number; heldMs: number; maxHeldMs: number }[];
   };
   dashboard: { action: string; count: number; errors: number }[];
+}
+
+/** One file in the jobhunt folder. `text` is the contents for the short personal files, null for the long ones. */
+export interface MeFile {
+  name: string;
+  /** What the app uses the file for, in a few words. */
+  purpose: string;
+  bytes: number;
+  modifiedAt: string;
+  text: string | null;
+}
+
+/** Everything the app holds about the owner, read-only. Never carries a key, a token or a cookie. */
+export interface MePayload {
+  profile: CandidateProfile | null;
+  files: MeFile[];
+  resumeFiles: string[];
+  stored: {
+    people: number;
+    campaigns: number;
+    jobs: number;
+    messagesSent: number;
+    interactions: number;
+    approvals: number;
+    variants: number;
+    scheduledTasks: number;
+    firstActivityAt: string | null;
+    lastActivityAt: string | null;
+  };
+  customPrompts: string[];
+  connections: {
+    /** Names of the MCP clients with a key. The keys are never returned. */
+    mcpClients: string[];
+    dashboardToken: boolean;
+    /** The saved LinkedIn browser profile (cookies and login) exists on disk. */
+    linkedinBrowserProfile: boolean;
+  };
+  logs: { name: string; bytes: number }[];
+  backups: { count: number; bytes: number };
+  locations: { data: string; jobhunt: string };
 }
