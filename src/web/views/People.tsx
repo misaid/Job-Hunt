@@ -208,7 +208,8 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
       {filtered.length === 0 ? (
         <p className="empty text-sm text-muted-foreground">No one matches these filters.</p>
       ) : (
-        <Table className="table-fixed text-xs">
+        // The wrapper does not scroll: a scroll container would pin the sticky header to the table instead of the page.
+        <Table className="sticky-head table-fixed text-xs" wrapperClassName="overflow-visible">
           <TableHeader>
             <TableRow>
               <SortHeader
@@ -246,7 +247,7 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
               <TableRow
                 key={person.id}
                 data-person={person.id}
-                className={onOpen ? 'cursor-pointer' : undefined}
+                className={`group/row hover:bg-violet-soft/50 focus-within:bg-violet-soft/50 ${onOpen ? 'cursor-pointer' : ''}`}
                 onClick={onOpen ? () => onOpen(person.id) : undefined}
               >
                 <TableCell className="max-w-0 px-2 py-1.5">
@@ -256,7 +257,7 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
                     <button
                       type="button"
                       onClick={(event) => { event.stopPropagation(); onOpen(person.id); }}
-                      className="flex w-full min-w-0 max-w-full items-center gap-2 rounded text-left font-medium hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                      className="flex w-full min-w-0 max-w-full items-center gap-2 rounded-lg text-left font-medium hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-ink focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
                     >
                       <MediaCell kind="person" mediaKey={person.mediaKey} label={person.name} />
                     </button>
@@ -288,13 +289,19 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
                 <TableCell className="hidden px-2 py-1.5 lg:table-cell">{person.relationship}</TableCell>
                 <TableCell className="hidden whitespace-nowrap px-2 py-1.5 text-muted-foreground lg:table-cell">{formatDate(person.discoveredAt)}</TableCell>
                 <TableCell className="px-2 py-1.5">
-                  {person.status === null ? 'n/a' : <Chip label={person.status.replace(/_/g, ' ')} kind={`status-${person.status}`} className="whitespace-nowrap" />}
+                  {person.status === null ? 'n/a' : <Chip
+                      label={person.status.replace(/_/g, ' ')}
+                      kind={`status-${person.status}`}
+                      icon={<span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current" />}
+                      className="gap-1.5 whitespace-nowrap ring-1 ring-inset ring-current/15"
+                    />}
                 </TableCell>
-                <TableCell className="px-2 py-1.5 text-right font-medium tabular-nums">
-                  {person.score === null ? 'n/a' : (
-                    <span className="inline-flex min-w-9 flex-col items-end gap-0.5">
-                      {formatCount(person.score)}
-                      <span aria-hidden="true" className="block h-1 w-9 overflow-hidden rounded-full bg-line">
+                <TableCell className="px-2 py-1.5 font-medium tabular-nums">
+                  {person.score === null ? <span className="block text-right">n/a</span> : (
+                    // The number and its bar share one 36px column, so the digits end where the bar ends.
+                    <span className="ml-auto flex w-9 flex-col gap-0.5">
+                      <span className="block text-right leading-4">{formatCount(person.score)}</span>
+                      <span aria-hidden="true" className="block h-1 w-full overflow-hidden rounded-full bg-line">
                         <span className={`block h-full rounded-full ${SCORE_BAR[fitTone(person.score)]}`} style={{ width: `${Math.min(100, Math.max(0, person.score))}%` }} />
                       </span>
                     </span>
@@ -313,7 +320,7 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
                     >
                       <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
                     </a>
-                    {onOpen ? <ChevronRight className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" /> : null}
+                    {onOpen ? <ChevronRight className="h-3.5 w-3.5 text-muted-foreground transition-transform duration-150 ease-out group-hover/row:translate-x-0.5 group-hover/row:text-violet-ink motion-reduce:transition-none motion-reduce:group-hover/row:translate-x-0" aria-hidden="true" /> : null}
                   </div>
                 </TableCell>
               </TableRow>
