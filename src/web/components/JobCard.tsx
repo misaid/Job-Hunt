@@ -1,12 +1,15 @@
 import { useRef, useState } from 'react';
 import { motion, useDragControls } from 'motion/react';
-import { GripVertical, Info, X } from 'lucide-react';
+import { ArrowRight, Clock, GripVertical, Info, ThumbsDown, X } from 'lucide-react';
 import { Media } from '@/components/Media';
 import { Tip } from '@/components/ui/tooltip';
 import { dropTarget, fitTone, nextStage, stageAge, STAGES, type BoardStage } from '@/lib/board';
 import type { JobPayload } from '../../shared/api-contract';
 
 type Tone = ReturnType<typeof fitTone>;
+
+/** One capsule shape for every tag on a card (the Fit pill and the stale-age chip): same height, type and radius. */
+const PILL = 'inline-flex min-h-6 items-center gap-1.5 rounded-full py-0.5 pr-2.5 text-xs font-bold leading-4 tabular-nums';
 
 /** The Fit pill: a soft tinted capsule with the ring stroked in the same hue. */
 const FIT_PILL: Record<Tone, string> = {
@@ -34,7 +37,7 @@ function tileFor(name: string): string {
 function FitPill({ fit, tone }: { fit: number | null; tone: Tone }) {
   const fraction = Math.min(1, Math.max(0, (fit ?? 0) / 100));
   return (
-    <span data-fit className={`inline-flex items-center gap-1.5 rounded-full py-0.5 pl-1 pr-2.5 text-xs font-bold tabular-nums ${FIT_PILL[tone]}`}>
+    <span data-fit className={`${PILL} pl-1 ${FIT_PILL[tone]}`}>
       <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0" aria-hidden="true">
         <circle cx="12" cy="12" r="9" fill="none" strokeWidth="3.5" className="stroke-current opacity-20" />
         {fraction === 0 ? null : (
@@ -82,6 +85,8 @@ export function JobCard({ job, onOpenJob, onClear, onAdvance, onDrop, onHover, o
   // The grip's tooltip is held shut from the press until the drag ends, so it never rides along with the card.
   const [gripTip, setGripTip] = useState(false);
   const dragging = useRef(false);
+  // While the grip holds the card it lifts: a deeper, longer shadow (see data-lifting below).
+  const [lifted, setLifted] = useState(false);
   return (
     <motion.div
       layout
@@ -97,6 +102,7 @@ export function JobCard({ job, onOpenJob, onClear, onAdvance, onDrop, onHover, o
       onDragEnd={(_, info) => {
         const stage = stageAt(info.point, job.status);
         dragging.current = false;
+        setLifted(false);
         onHover(null);
         if (stage !== null) onDrop(job.id, stage);
       }}
@@ -105,7 +111,8 @@ export function JobCard({ job, onOpenJob, onClear, onAdvance, onDrop, onHover, o
       exit={{ opacity: 0, scale: 0.9 }}
       whileHover={{ y: -2 }}
       transition={{ type: 'spring', stiffness: 420, damping: 34 }}
-      className="job-card group relative mb-2.5 rounded-2xl bg-surface p-3 shadow-sm transition-shadow duration-200 hover:shadow-lg"
+      data-lifting={lifted}
+      className="job-card group relative mb-2.5 rounded-2xl bg-surface p-3 shadow-sm transition-shadow duration-200 hover:shadow-lg data-[lifting=true]:shadow-[0_22px_36px_-12px_color-mix(in_srgb,var(--jh-scrim-ink)_45%,transparent),0_6px_12px_-6px_color-mix(in_srgb,var(--jh-scrim-ink)_30%,transparent),0_0_0_1px_color-mix(in_srgb,var(--jh-violet)_35%,transparent)]!"
     >
       <div className="flex items-start gap-2">
         <div className="card-actions">
@@ -115,9 +122,9 @@ export function JobCard({ job, onOpenJob, onClear, onAdvance, onDrop, onHover, o
               aria-label={`Drag ${job.title} to another stage`}
               data-drag-handle
               className="order-first -ml-1 mt-0.5 h-6 w-5 shrink-0 cursor-grab touch-none rounded max-md:hidden pointer-coarse:h-11 pointer-coarse:w-9 pointer-fine:ml-0 pointer-fine:mt-0 pointer-fine:rounded-full pointer-fine:h-6 pointer-fine:w-6 text-ink-muted hover:bg-surface-2 hover:text-ink active:cursor-grabbing"
-              onPointerDown={(event) => { event.preventDefault(); dragging.current = true; setGripTip(false); controls.start(event); }}
-              onPointerUp={() => { dragging.current = false; }}
-              onPointerCancel={() => { dragging.current = false; }}
+              onPointerDown={(event) => { event.preventDefault(); dragging.current = true; setLifted(true); setGripTip(false); controls.start(event); }}
+              onPointerUp={() => { dragging.current = false; setLifted(false); }}
+              onPointerCancel={() => { dragging.current = false; setLifted(false); }}
             >
               <GripVertical className="mx-auto h-4 w-4" aria-hidden="true" />
             </button>
@@ -135,6 +142,20 @@ export function JobCard({ job, onOpenJob, onClear, onAdvance, onDrop, onHover, o
                 <Info className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
             </Tip>
+            {onReject === undefined ? null : (
+              <Tip label="Mark as rejected">
+                <button
+                  type="button"
+                  aria-label={`Mark ${job.title} rejected`}
+                  data-job-reject={job.id}
+                  className="inline-flex h-6 w-6 items-center justify-center rounded-full text-ink-muted hover:bg-coral-soft hover:text-coral-ink pointer-coarse:h-10 pointer-coarse:w-10"
+                  onClick={(event) => { event.stopPropagation(); onReject(job.id); }}
+                  {...stop}
+                >
+                  <ThumbsDown className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              </Tip>
+            )}
             <Tip label="Archive this job">
               <button
                 type="button"
@@ -156,26 +177,32 @@ export function JobCard({ job, onOpenJob, onClear, onAdvance, onDrop, onHover, o
           <b className="block break-words text-sm font-extrabold leading-5 text-ink">{job.title}</b>
         </div>
       </div>
-      <div className="mt-2.5">
+      <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
         <FitPill fit={job.fit} tone={tone} />
+        {age?.stale === true ? (
+          <p className={`${PILL} pl-2 ${FIT_PILL.sun}`}>
+            <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            {age.text}
+          </p>
+        ) : null}
       </div>
-      {age === null ? null : (
-        <p className={age.stale ? 'mt-2 rounded-lg bg-sun-soft px-2 py-1 text-xs font-bold text-sun-ink' : 'mt-2 text-xs text-ink-muted'}>{age.text}</p>
-      )}
+      {age === null || age.stale ? null : <p className="mt-2 text-xs text-ink-muted">{age.text}</p>}
       {age?.stale !== true ? null : (
         <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1">
           {onNudge === undefined ? null : <button type="button" className="inline-flex min-h-6 items-center px-1 text-xs font-bold text-violet-ink hover:underline pointer-coarse:min-h-10" onClick={() => onNudge(job)} {...stop}>Nudge a contact</button>}
-          {onReject === undefined ? null : <button type="button" className="inline-flex min-h-6 items-center px-1 text-xs font-bold text-ink-muted hover:underline pointer-coarse:min-h-10" aria-label={`Mark ${job.title} rejected`} onClick={() => onReject(job.id)} {...stop}>Mark rejected</button>}
+          {onReject === undefined ? null : <button type="button" className="inline-flex min-h-6 items-center px-1 text-xs font-bold text-ink-muted hover:underline pointer-coarse:min-h-10" aria-label={`Mark rejected, ${job.title}`} onClick={() => onReject(job.id)} {...stop}>Mark rejected</button>}
         </div>
       )}
       {next === null ? null : (
+        // A quiet ghost button with a mouse (the arrow leans 2px toward the next lane on hover); on touch it becomes the full-width tinted button.
         <button
           type="button"
-          className="mt-2 text-xs font-bold text-violet-ink hover:underline pointer-coarse:flex pointer-coarse:min-h-11 pointer-coarse:w-full pointer-coarse:items-center pointer-coarse:justify-center pointer-coarse:rounded-xl pointer-coarse:bg-violet-soft pointer-coarse:text-[13px] pointer-coarse:no-underline"
+          className="group/move -ml-2 mt-1.5 inline-flex min-h-7 items-center gap-1 rounded-lg px-2 text-xs font-bold text-violet-ink hover:bg-violet-soft pointer-coarse:ml-0 pointer-coarse:mt-2 pointer-coarse:flex pointer-coarse:min-h-11 pointer-coarse:w-full pointer-coarse:items-center pointer-coarse:justify-center pointer-coarse:rounded-xl pointer-coarse:bg-violet-soft pointer-coarse:text-[13px]"
           onClick={() => onAdvance(job.id)}
           {...stop}
         >
-          Move to {nextName} →
+          Move to {nextName}
+          <ArrowRight className="h-3.5 w-3.5 transition-transform duration-150 ease-out group-hover/move:translate-x-0.5 motion-reduce:transition-none motion-reduce:group-hover/move:translate-x-0" aria-hidden="true" />
         </button>
       )}
     </motion.div>

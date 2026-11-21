@@ -37,7 +37,8 @@ describe('Board', () => {
 
   it('offers to move a card on, except from Offer', () => {
     const html = render([job('a', 'applied'), job('o', 'offer')]);
-    expect(html).toContain('Move to Phone screen →');
+    // The arrow is its own aria-hidden icon (it nudges on hover), so the label reads "Move to Phone screen".
+    expect(html).toMatch(/Move to Phone screen<svg[^>]*aria-hidden="true"/);
     expect(html.match(/Move to /g)).toHaveLength(1);
   });
 

@@ -26,6 +26,10 @@ export interface PeopleProps {
 /** Rows per page. A roster of hundreds as one table is thousands of nodes: switching to this tab froze the page. */
 const PAGE_SIZE = 60;
 
+/** The page controls read as one segmented tray: a hairline-edged well with the buttons inside it. */
+const PAGE_GROUP = 'inline-flex items-center gap-0.5 rounded-xl bg-surface-2 p-0.5 shadow-[inset_0_0_0_1px_var(--jh-line)]';
+const PAGE_BTN = 'h-7 rounded-lg px-2.5 font-bold text-ink hover:bg-surface disabled:opacity-40 disabled:hover:bg-transparent pointer-coarse:h-10 pointer-coarse:px-4';
+
 const SCORE_BAR = { mint: 'bg-mint', sun: 'bg-sun', coral: 'bg-coral', mute: 'bg-line' } as const;
 
 /** The page buttons to show: first, last, and the pages around the current one, with a gap marker between runs. */
@@ -199,10 +203,12 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
       <div ref={tableTop} className="scroll-mt-4" />
       {!paged ? null : (
         // A page is long: the same controls up here save the scroll back to the top. Numbers and the live range stay in the bottom bar.
-        <div aria-label="People pages, top" role="group" className="flex items-center justify-end gap-1 text-xs">
-          <button type="button" data-top-prev disabled={current === 0} className="h-8 rounded-lg px-2.5 font-bold text-ink hover:bg-surface disabled:opacity-40 pointer-coarse:h-11 pointer-coarse:px-4" onClick={() => goToPage(current - 1)}>Previous</button>
-          <span className="px-1 tabular-nums text-ink-muted">{current + 1} / {pageCount}</span>
-          <button type="button" data-top-next disabled={current >= pageCount - 1} className="h-8 rounded-lg px-2.5 font-bold text-ink hover:bg-surface disabled:opacity-40 pointer-coarse:h-11 pointer-coarse:px-4" onClick={() => goToPage(current + 1)}>Next</button>
+        <div aria-label="People pages, top" role="group" className="flex items-center justify-end text-xs">
+          <div className={PAGE_GROUP}>
+            <button type="button" data-top-prev disabled={current === 0} className={PAGE_BTN} onClick={() => goToPage(current - 1)}>Previous</button>
+            <span className="min-w-12 px-1 text-center tabular-nums text-ink-muted">{current + 1} / {pageCount}</span>
+            <button type="button" data-top-next disabled={current >= pageCount - 1} className={PAGE_BTN} onClick={() => goToPage(current + 1)}>Next</button>
+          </div>
         </div>
       )}
       {filtered.length === 0 ? (
@@ -266,7 +272,7 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
                   {person.company === '' ? null : <span className="block truncate pl-11 text-xs text-ink-muted md:hidden">{person.company}</span>}
                 </TableCell>
                 <TableCell className="hidden px-2 py-1.5 md:table-cell">
-                  <span className="block truncate" title={person.headline}>{person.headline}</span>
+                  <span className="block truncate text-ink-muted" title={person.headline}>{person.headline}</span>
                 </TableCell>
                 <TableCell className="hidden max-w-0 px-2 py-1.5 md:table-cell">
                   {person.campaignId !== null && onOpenCampaign !== undefined ? (
@@ -308,7 +314,7 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
                   )}
                 </TableCell>
                 <TableCell className="px-1 py-1.5">
-                  <div className="flex items-center gap-1">
+                  <div className="row-quick flex items-center gap-1">
                     <a
                       href={person.profileUrl}
                       rel="noreferrer noopener"
@@ -331,8 +337,8 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
       {!paged ? null : (
         <nav aria-label="People pages" className="flex flex-wrap items-center justify-between gap-3 pt-3 text-xs text-ink-muted">
           <span role="status" className="tabular-nums">{formatCount(current * PAGE_SIZE + 1)}–{formatCount(Math.min(sorted.length, (current + 1) * PAGE_SIZE))} of {formatCount(sorted.length)}</span>
-          <div className="flex items-center gap-1">
-            <button type="button" data-prev-page disabled={current === 0} className="h-8 rounded-lg px-2.5 font-bold text-ink hover:bg-surface disabled:opacity-40 pointer-coarse:h-11 pointer-coarse:px-4" onClick={() => goToPage(current - 1)}>Previous</button>
+          <div className={PAGE_GROUP}>
+            <button type="button" data-prev-page disabled={current === 0} className={PAGE_BTN} onClick={() => goToPage(current - 1)}>Previous</button>
             {pageItems(current, pageCount).map((item, i) => item === 'gap'
               ? <span key={`gap-${i}`} aria-hidden="true" className="px-1 max-sm:hidden">…</span>
               : (
@@ -341,13 +347,13 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
                   type="button"
                   aria-label={`Page ${item + 1}`}
                   aria-current={item === current ? 'page' : undefined}
-                  className={`h-8 min-w-8 rounded-lg px-2 font-bold tabular-nums max-sm:hidden pointer-coarse:h-11 pointer-coarse:min-w-11 ${item === current ? 'bg-violet text-on-violet' : 'text-ink hover:bg-surface'}`}
+                  className={`h-7 min-w-7 rounded-lg px-2 font-bold tabular-nums max-sm:hidden pointer-coarse:h-10 pointer-coarse:min-w-10 ${item === current ? 'bg-violet text-on-violet shadow-sm' : 'text-ink hover:bg-surface'}`}
                   onClick={() => goToPage(item)}
                 >
                   {item + 1}
                 </button>
               ))}
-            <button type="button" data-next-page disabled={current >= pageCount - 1} className="h-8 rounded-lg px-2.5 font-bold text-ink hover:bg-surface disabled:opacity-40 pointer-coarse:h-11 pointer-coarse:px-4" onClick={() => goToPage(current + 1)}>Next</button>
+            <button type="button" data-next-page disabled={current >= pageCount - 1} className={PAGE_BTN} onClick={() => goToPage(current + 1)}>Next</button>
           </div>
         </nav>
       )}

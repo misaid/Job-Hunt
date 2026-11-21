@@ -90,6 +90,9 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, t
   // The frosted layer behind the section bar appears once the page has scrolled past where the bar sits.
   const sentinel = useRef<HTMLDivElement>(null);
   const [stuck, setStuck] = useState(false);
+  // The tab under the mouse, for the hover wash that slides between tabs. Mouse only: touch and pen never set it.
+  // On leaving the bar the wash stays on its last tab and fades out there; `fresh` is true when it starts from nothing (it fades in instead of sliding).
+  const [hover, setHover] = useState<{ id: Tab; on: boolean; fresh: boolean } | null>(null);
   useEffect(() => {
     const el = sentinel.current;
     if (el === null || typeof IntersectionObserver === 'undefined') return undefined;
@@ -179,7 +182,8 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, t
           <nav
             ref={nav}
             aria-label="Sections"
-            className="fixed inset-x-3 bottom-[max(0.5rem,env(safe-area-inset-bottom))] z-30 flex gap-0.5 rounded-2xl border border-line bg-surface/85 p-1 shadow-lg backdrop-blur-xl md:relative md:inset-auto md:bottom-auto md:z-auto md:max-w-full md:overflow-x-auto md:border-0 md:bg-transparent md:shadow-none md:backdrop-blur-none"
+            onPointerLeave={() => setHover((current) => (current === null ? null : { ...current, on: false, fresh: false }))}
+            className="fixed inset-x-3 bottom-[max(0.5rem,env(safe-area-inset-bottom))] z-30 flex gap-0.5 rounded-2xl border border-line bg-surface/85 p-1 shadow-lg backdrop-blur-xl md:relative md:inset-auto md:bottom-auto md:z-auto md:w-fit md:max-w-full md:overflow-x-auto md:bg-surface md:shadow-[0_1px_2px_color-mix(in_srgb,var(--jh-scrim-ink)_10%,transparent),0_6px_16px_-10px_color-mix(in_srgb,var(--jh-scrim-ink)_28%,transparent)] md:backdrop-blur-none"
           >
             {TABS.map(({ id, label }) => {
               const on = id === tab;
@@ -190,8 +194,19 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, t
                   type="button"
                   aria-current={on ? 'page' : undefined}
                   onClick={() => onTab(id)}
+                  onPointerEnter={(event) => { if (event.pointerType === 'mouse') setHover((current) => ({ id, on: true, fresh: current === null || !current.on })); }}
                   className={`relative flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-0 py-1.5 text-[10px] font-bold tracking-tight outline-none focus-visible:ring-2 focus-visible:ring-violet-ink min-[400px]:text-[11px] md:flex-none md:shrink-0 md:flex-row md:px-3.5 md:text-sm ${on ? 'text-on-violet' : 'text-ink-muted hover:text-ink'}`}
                 >
+                  {!on && hover?.id === id ? (
+                    <motion.span
+                      layoutId="tabhover"
+                      aria-hidden="true"
+                      className="tab-hover absolute inset-0 rounded-xl max-md:hidden"
+                      initial={hover.fresh ? { opacity: 0 } : false}
+                      animate={{ opacity: hover.on ? 1 : 0 }}
+                      transition={{ type: 'spring', duration: 0.2, bounce: 0 }}
+                    />
+                  ) : null}
                   {on ? (
                     <motion.span layoutId="tabpill" className="absolute inset-0 rounded-xl bg-violet shadow-[0_6px_14px_-6px_color-mix(in_srgb,var(--jh-violet)_80%,transparent),inset_0_1px_0_rgb(255_255_255/0.22)]" transition={{ type: 'spring', stiffness: 500, damping: 36 }} />
                   ) : null}

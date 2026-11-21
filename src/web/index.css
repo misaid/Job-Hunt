@@ -440,3 +440,58 @@ button.say-hi-card:not(:disabled, .touch-none) {
   background-color: var(--jh-canvas);
   box-shadow: inset 0 -1px 0 var(--jh-line);
 }
+
+/*
+ * Tab switch. The incoming view rises and fades once (opacity and a 6px translate, 200ms ease-out); nothing animates out.
+ * `backwards` fill, so no transform is left on the wrapper afterwards (a resting transform would trap fixed children).
+ * Reduced motion skips it. The wrapper is keyed by the tab, so a refetch or a list-to-detail move never replays it.
+ */
+.tab-rise { animation: jh-rise 200ms var(--ease-out) backwards; }
+@media (prefers-reduced-motion: reduce) {
+  .tab-rise { animation: none; }
+}
+
+/*
+ * Loading skeletons. Bars sit still in a tint of the muted ink; one soft light sweeps across each card or row (a
+ * translateX of a gradient layer, nothing else moves), each a beat after the last so it travels down the page.
+ * Constant motion, so linear-ish easing and a slow 1.5s loop. Reduced motion keeps the still bars and hides the sweep.
+ * The glint is a white wash in light and an ink wash in dark; both come from tokens.
+ */
+.skeleton {
+  --sk-base: color-mix(in srgb, var(--jh-ink-muted) 20%, transparent);
+  --sk-glint: light-dark(color-mix(in srgb, var(--jh-surface) 80%, transparent), color-mix(in srgb, var(--jh-ink) 9%, transparent));
+}
+.sk { background-color: var(--sk-base); }
+.sk-sweep { position: relative; overflow: hidden; }
+.sk-sweep::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background-image: linear-gradient(100deg, transparent 25%, var(--sk-glint) 50%, transparent 75%);
+  transform: translateX(-100%);
+  animation: jh-sweep 1.5s var(--ease-in-out) infinite;
+  animation-delay: calc(var(--i, 0) * 90ms);
+}
+@keyframes jh-sweep { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+@media (prefers-reduced-motion: reduce) {
+  .sk-sweep::after { animation: none; display: none; }
+}
+
+/* A chip that filters: the shadow and fill ease over 160ms next to the global press squeeze (same specificity trick as the say-hi cards). */
+button.filter-chip:not(:disabled, .touch-none) {
+  transition-property: transform, color, background-color, box-shadow;
+  transition-duration: 160ms;
+  transition-timing-function: var(--ease-out);
+}
+
+/* Row quick actions: the profile link and the chevron wait until the row is hovered or holds focus (mouse, md and up). Touch always sees them. */
+@media (min-width: 768px) and (hover: hover) and (pointer: fine) {
+  .row-quick { opacity: 0; transition: opacity 150ms var(--ease-out); }
+  [data-person]:hover .row-quick, [data-person]:focus-within .row-quick { opacity: 1; }
+}
+
+/* The tab bar's resting pill and its sliding hover wash sit above md only; below it the floating bottom bar is untouched. */
+.tab-hover { background-color: color-mix(in srgb, var(--jh-violet) 9%, transparent); }
+
+/* A scrolling chip row keeps 8px of air above and below, so a chip's shadow is not cut by the scroll box. */
+@media (max-width: 639px) {
+  .scroll-row { padding-block: 0.5rem; margin-block: -0.5rem; }
+}
