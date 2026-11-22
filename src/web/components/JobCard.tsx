@@ -77,9 +77,13 @@ export function JobCard({ job, onOpenJob, onClear, onAdvance, onDrop, onHover, o
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, scale: 0.9 }}
       transition={{ type: 'spring', stiffness: 420, damping: 34 }}
-      data-lifting={lifted}
-      className="job-card group relative mb-2.5 rounded-2xl bg-surface p-3 shadow-[0_0_0_1px_var(--jh-line)] data-[lifting=true]:shadow-[0_0_0_1px_var(--jh-line),0_14px_24px_-12px_var(--jh-scrim)]!"
+      className="group relative mb-2.5"
     >
+      {/* Motion owns this element's transform while it drags, so the hover rise lives on the face inside it. */}
+      <div
+        data-lifting={lifted}
+        className="job-card rounded-2xl bg-surface p-3 shadow-[0_0_0_1px_var(--jh-line)] data-[lifting=true]:shadow-[0_0_0_1px_var(--jh-line),0_14px_24px_-12px_var(--jh-scrim)]!"
+      >
       <div className="flex items-start gap-2">
         <div className="card-actions">
           <Tip label="Drag to move" open={gripTip} onOpenChange={(open) => setGripTip(open && !dragging.current)}>
@@ -171,6 +175,7 @@ export function JobCard({ job, onOpenJob, onClear, onAdvance, onDrop, onHover, o
           <ArrowRight className="h-3.5 w-3.5 transition-transform duration-150 ease-out group-hover/move:translate-x-0.5 motion-reduce:transition-none motion-reduce:group-hover/move:translate-x-0" aria-hidden="true" />
         </button>
       )}
+      </div>
     </motion.div>
   );
 }
