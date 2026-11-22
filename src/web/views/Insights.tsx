@@ -100,12 +100,12 @@ export default function Insights(props: InsightsProps) {
         <Kpi id="applied" label="Applications" icon={Briefcase} value={applied} format={formatCount} sub={`${formatCount(pastApplied)} past applied`} className="max-md:col-span-2" />
       </div>
 
-      <div className="grid items-start gap-3 lg:grid-cols-2">
-        <Panel title="Send-time heatmap" icon={CalendarClock}>
+      <div className="grid gap-3 lg:grid-cols-2">
+        <Panel title="Send-time heatmap" icon={CalendarClock} className="flex flex-col">
           {payload.heatmap.max === 0 ? (
             <p className="empty text-sm text-ink-muted">No sends yet.</p>
           ) : (
-          <div className="grid grid-cols-[2.5rem_repeat(4,minmax(0,1fr))] gap-1 text-xs text-ink-muted">
+          <div className="grid flex-1 grid-cols-[2.5rem_repeat(4,minmax(0,1fr))] grid-rows-[auto_repeat(7,minmax(1.75rem,1fr))] gap-1 text-xs text-ink-muted">
             <span />
             {payload.heatmap.dayparts.map((part) => <span key={part} className="text-center">{part}</span>)}
             {payload.heatmap.rows.map((row) => (
@@ -116,7 +116,7 @@ export default function Insights(props: InsightsProps) {
                     key={index}
                     role="img"
                     aria-label={`${row.day} ${payload.heatmap.dayparts[index]}: ${count} sends`}
-                    className={`flex h-7 items-center justify-center rounded-md text-[11px] font-bold ${HEAT_CLASS[heatLevel(count, payload.heatmap.max)]}`}
+                    className={`flex min-h-7 items-center justify-center rounded-md text-[11px] font-bold ${HEAT_CLASS[heatLevel(count, payload.heatmap.max)]}`}
                   >
                     {count === 0 ? '' : count}
                   </span>
