@@ -29,11 +29,12 @@ describe('Campaigns cards', () => {
     expect(html).toContain('aria-valuenow="25"');
   });
 
-  it('drops the count strip and progress row for a campaign where everything is zero', () => {
+  it('shows the count strip and progress row as zeros for a campaign with no data', () => {
     const html = render([row('c1', 'Acme', { targets: 0, contacted: 0, accepted: 0, replied: 0 })]);
     expect(html).toContain('data-campaign-card="c1"');
-    expect(html).not.toContain('role="progressbar"');
-    expect(html).not.toContain('>contacted<');
+    expect(html).toContain('role="progressbar"');
+    expect(html).toContain('aria-valuenow="0"');
+    expect(html).toContain('>contacted<');
   });
 
   it('drops the status pill when every card is active, and shows it once statuses differ', () => {
