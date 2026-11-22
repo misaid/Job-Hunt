@@ -220,14 +220,16 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
             {checking === kind ? <><Spinner />Checking…</> : kind === 'inbox' ? 'Check inbox' : 'Check accepted'}
           </Button>
         ))}
-        <button
+        <Button
           type="button"
+          variant={triage ? 'cta' : 'soft'}
+          size="sm"
           aria-pressed={triage}
           onClick={() => setTriage((on) => !on)}
-          className={`col-span-2 inline-flex h-9 items-center justify-center rounded-xl px-3 text-xs font-bold pointer-coarse:h-11 sm:col-auto sm:h-8 sm:justify-start sm:pointer-coarse:h-11 ${triage ? 'bg-violet text-on-violet' : 'bg-surface-2 text-ink hover:bg-line'}`}
+          className="col-span-2 pointer-coarse:h-11 sm:col-auto"
         >
           Triage mode
-        </button>
+        </Button>
         </div>
       </div>
       {checksReadonly ? <p role="status" className="text-sm text-coral-ink">{READONLY_TEXT}</p> : null}
