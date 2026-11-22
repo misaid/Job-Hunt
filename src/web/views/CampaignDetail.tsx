@@ -169,7 +169,7 @@ export default function CampaignDetail({ payload, onBack, onOpenPerson, onOpenJo
             <div className="chips mt-1.5 flex flex-wrap items-center gap-1">
               <Chip label={statusLabel(campaign.status)} kind={`status-${campaign.status}`} />
               {archived ? <Chip label="Archived" kind="status-closed" /> : null}
-              <Chip label={`${formatCount(campaign.targets)} {campaign.targets === 1 ? 'target' : 'targets'}`} />
+              <Chip label={`${formatCount(campaign.targets)} ${campaign.targets === 1 ? 'target' : 'targets'}`} />
               <Chip label={`${formatCount(campaign.contacted)} contacted`} />
               <Chip label={`${formatCount(campaign.accepted)} accepted`} />
               <Chip label={`${formatCount(campaign.replied)} replied`} />

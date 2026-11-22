@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
-import { BarChart3, Check, Columns3, Megaphone, Monitor, Moon, RefreshCw, Search, Send, Settings, Sun, Users, type LucideIcon } from 'lucide-react';
+import { BarChart3, Check, Columns3, Megaphone, Moon, RefreshCw, Search, Send, Settings, Sun, Users, type LucideIcon } from 'lucide-react';
 import { NumberTicker } from '@/components/NumberTicker';
 import { PixelLoader } from '@/components/PixelLoader';
 import { Tip, TooltipProvider } from '@/components/ui/tooltip';
@@ -50,9 +50,8 @@ function DisconnectedBanner() {
   );
 }
 
-const NEXT_THEME: Record<ThemePref, ThemePref> = { system: 'light', light: 'dark', dark: 'system' };
+const NEXT_THEME: Record<ThemePref, ThemePref> = { light: 'dark', dark: 'light' };
 const THEME_ICON: Record<ThemePref, ReactNode> = {
-  system: <Monitor className="h-3.5 w-3.5" aria-hidden="true" />,
   light: <Sun className="h-3.5 w-3.5" aria-hidden="true" />,
   dark: <Moon className="h-3.5 w-3.5" aria-hidden="true" />,
 };

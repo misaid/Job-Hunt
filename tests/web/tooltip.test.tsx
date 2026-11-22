@@ -25,16 +25,16 @@ describe('tooltips on icon-only buttons', () => {
 
   it('the shell buttons keep their names and drop the native title', async () => {
     render(
-      <Shell tab="board" onTab={() => {}} needCount={0} generatedAt={null} onRefresh={() => {}} theme="system" onTheme={() => {}} goals={null} nextInterview={null} onPalette={() => {}}>
+      <Shell tab="board" onTab={() => {}} needCount={0} generatedAt={null} onRefresh={() => {}} theme="light" onTheme={() => {}} goals={null} nextInterview={null} onPalette={() => {}}>
         <p>body</p>
       </Shell>,
     );
     const search = screen.getByRole('button', { name: 'Search and jump' });
-    const theme = screen.getByRole('button', { name: 'Theme: system. Switch to light' });
+    const theme = screen.getByRole('button', { name: 'Theme: light. Switch to dark' });
     expect(search.getAttribute('title')).toBeNull();
     expect(theme.getAttribute('title')).toBeNull();
     fireEvent.focus(theme);
-    expect((await screen.findByRole('tooltip')).textContent).toBe('Theme: system');
+    expect((await screen.findByRole('tooltip')).textContent).toBe('Theme: light');
   });
 
   it('the job card buttons keep their names, and the grip keeps its drag handle marks', () => {
