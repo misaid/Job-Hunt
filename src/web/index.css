@@ -414,15 +414,19 @@ button.say-hi-card:not(:disabled, .touch-none) {
   .job-card:hover .card-actions,
   .job-card:focus-within .card-actions { opacity: 1; transform: translateY(0); pointer-events: auto; }
 }
-/* Board cards are scanned dozens of times a day, so hover is colour and shadow only: no movement under the cursor. */
-.job-card { transition: box-shadow 150ms var(--ease-out); }
+/* The face of a Board card. Hover is a 1px rise plus a deeper hairline and shadow. The rise uses the `translate` property on the
+   face, never `transform` on the draggable wrapper, which Motion rewrites every frame during a drag. */
+.job-card { transition: box-shadow 150ms var(--ease-out), translate 150ms var(--ease-out); }
 @media (hover: hover) and (pointer: fine) {
-  .job-card:hover {
+  .job-card:hover:not([data-lifting='true']) {
+    translate: 0 -1px;
     box-shadow: 0 0 0 1px color-mix(in srgb, var(--jh-ink-muted) 45%, var(--jh-line)), 0 8px 18px -12px var(--jh-scrim);
   }
 }
 @media (prefers-reduced-motion: reduce) {
   .card-actions { transition-property: opacity; transform: none !important; }
+  .job-card { transition-property: box-shadow; }
+  .job-card:hover { translate: none !important; }
 }
 
 /*
