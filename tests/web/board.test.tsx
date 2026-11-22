@@ -43,7 +43,7 @@ describe('Board', () => {
   });
 
   it('says what an empty Offer column is for', () => {
-    expect(render([job('a', 'applied')])).toContain('Drag a job here when an offer lands.');
+    expect(render([job('a', 'applied')])).toContain('Drag a job here.');
   });
 
   it('counts archived jobs in the Archive header', () => {

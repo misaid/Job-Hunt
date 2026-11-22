@@ -49,8 +49,8 @@ describe('JobPanel', () => {
 
   it('copes with a job that has no campaign, description, or profile', () => {
     const html = render({ ...base, fit: null, description: '', campaign: null, topContacts: [], job: { ...base.job, campaignId: null, fit: null } });
-    expect(html).toContain('No description saved for this job.');
-    expect(html).toContain('No contacts found yet.');
+    expect(html).toContain('No description saved.');
+    expect(html).toContain('No contacts found.');
     expect(html).not.toContain('campaign →');
     expect(html).not.toContain('Skills match');
   });

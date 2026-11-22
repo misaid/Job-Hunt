@@ -142,7 +142,7 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
       <EmptyState
         icon={<Users2 aria-hidden="true" />}
         title="No people yet"
-        description="Search for people in a campaign from your AI client to start building a roster."
+        description="Search for people in a campaign from your AI client."
       />
     );
   }

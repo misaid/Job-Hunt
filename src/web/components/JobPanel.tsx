@@ -122,7 +122,7 @@ export default function JobPanel({ detail, onClose, onOpenCampaign, onOpenOutrea
           </div>
         ) : description === '' ? (
           <>
-            <p className="text-sm text-ink-muted">No description saved for this job.</p>
+            <p className="text-sm text-ink-muted">No description saved.</p>
             <button type="button" className="mt-1 text-xs font-bold text-violet-ink hover:underline" onClick={() => { setDraft(''); setEditing(true); }}>Paste the description</button>
           </>
         ) : (
@@ -133,9 +133,9 @@ export default function JobPanel({ detail, onClose, onOpenCampaign, onOpenOutrea
           </>
         )}
 
-        <h4 className="mb-1.5 mt-5 text-sm font-extrabold text-ink">Best contacts for this job</h4>
+        <h4 className="mb-1.5 mt-5 text-sm font-extrabold text-ink">Best contacts</h4>
         {topContacts.length === 0 ? (
-          <p className="text-sm text-ink-muted">No contacts found yet.</p>
+          <p className="text-sm text-ink-muted">No contacts found.</p>
         ) : (
           <ul className="space-y-1.5">
             {topContacts.map((contact) => (

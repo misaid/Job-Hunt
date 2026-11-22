@@ -100,7 +100,7 @@ describe('Outreach say-hi picker', () => {
     expect(posts.find((post) => post.url.endsWith('/variant-draft'))).toEqual({ url: '/api/person/a1/variant-draft', body: { variantId: 'var_m1' } });
     expect(screen.getByRole('radio', { name: /M1/ }).getAttribute('aria-checked')).toBe('true');
     expect(await screen.findByRole('button', { name: /Personalize/ })).toBeTruthy();
-    await waitFor(() => expect(screen.getByText('Filled from M1.')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('Filled from M1')).toBeTruthy());
   });
 
   it('a late answer does not overwrite text the owner typed meanwhile', async () => {
@@ -114,7 +114,7 @@ describe('Outreach say-hi picker', () => {
     await waitFor(() => expect(posts.filter((post) => post.url.endsWith('/variant-draft')).length).toBe(2));
     await user.type(box, ' Typed by me.');
     release(result('var_m2', 'Hi Dana, [Mutual Friend] suggested I write.', ['[Mutual Friend]']));
-    expect(await screen.findByText('Your edits were kept.')).toBeTruthy();
+    expect(await screen.findByText('Your edits were kept')).toBeTruthy();
     expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('Hi Dana, I saw the role at Acme. Typed by me.');
   });
 
@@ -141,7 +141,7 @@ describe('Outreach say-hi picker', () => {
     render(<Outreach payload={payload} initialPersonId="a1" />);
     await user.click(await screen.findByRole('radio', { name: /M1/ }));
     await screen.findByRole('textbox');
-    await user.click(screen.getByRole('button', { name: 'Clear and start over' }));
+    await user.click(screen.getByRole('button', { name: 'Start over' }));
     await user.type(screen.getByRole('textbox'), 'Hello Dana, my own words.');
     const button = await reviewButton();
     await waitFor(() => expect(button.disabled).toBe(false));
@@ -206,7 +206,7 @@ describe('Outreach say-hi picker', () => {
     await waitFor(() => expect(posts.filter((post) => post.url.endsWith('/variant-draft')).length).toBe(2));
     await user.type(box, ' Typed by me.');
     release(result('var_m2', 'Hi Dana, [Mutual Friend] suggested I write.', ['[Mutual Friend]']));
-    expect(await screen.findByText('Your edits were kept.')).toBeTruthy();
+    expect(await screen.findByText('Your edits were kept')).toBeTruthy();
     expect(screen.getByRole('radio', { name: /M1/ }).getAttribute('aria-checked')).toBe('true');
     expect(screen.getByRole('radio', { name: /M2/ }).getAttribute('aria-checked')).toBe('false');
     const button = await reviewButton();
@@ -245,12 +245,12 @@ describe('Outreach say-hi picker', () => {
     expect(screen.getByRole('radio', { name: /M1/ }).getAttribute('aria-checked')).toBe('true');
   });
 
-  it('brings the picker back after Clear and start over, with no variant on what you type next', async () => {
+  it('brings the picker back after Start over, with no variant on what you type next', async () => {
     const user = userEvent.setup();
     render(<Outreach payload={payload} initialPersonId="a1" />);
     await user.click(await screen.findByRole('radio', { name: /M1/ }));
     await screen.findByRole('textbox');
-    await user.click(screen.getByRole('button', { name: 'Clear and start over' }));
+    await user.click(screen.getByRole('button', { name: 'Start over' }));
     expect(screen.getByRole('radiogroup')).toBeTruthy();
     expect(screen.getAllByRole('radio').every((radio) => radio.getAttribute('aria-checked') === 'false')).toBe(true);
     expect(screen.queryByRole('button', { name: /Personalize/ })).toBeNull();
@@ -261,24 +261,24 @@ describe('Outreach say-hi picker', () => {
     await waitFor(() => expect(reviewBody()).toEqual({ text: 'Mine.' }));
   });
 
-  it('brings the picker back after Clear and start over on a person who already had a saved draft', async () => {
+  it('brings the picker back after Start over on a person who already had a saved draft', async () => {
     savedInteractions = [{ type: 'message_prepared', at: '2026-10-20T10:00:00.000Z', draftText: 'Old saved draft.', text: 'Old saved draft.' }];
     const user = userEvent.setup();
     render(<Outreach payload={payload} initialPersonId="a1" />);
     await waitFor(() => expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('Old saved draft.'));
     expect(screen.queryByRole('radiogroup')).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Clear and start over' }));
+    await user.click(screen.getByRole('button', { name: 'Start over' }));
     await screen.findByRole('radiogroup');
     await user.click(screen.getByRole('radio', { name: /M1/ }));
     await waitFor(() => expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('Hi Dana, I saw the role at Acme.'));
   });
 
-  it('Clear and start over retires the saved draft on the server', async () => {
+  it('Start over retires the saved draft on the server', async () => {
     savedInteractions = [{ type: 'message_prepared', at: '2026-10-20T10:00:00.000Z', draftText: 'Old saved draft.', text: 'Old saved draft.' }];
     const user = userEvent.setup();
     render(<Outreach payload={payload} initialPersonId="a1" />);
     await waitFor(() => expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('Old saved draft.'));
-    await user.click(screen.getByRole('button', { name: 'Clear and start over' }));
+    await user.click(screen.getByRole('button', { name: 'Start over' }));
     await waitFor(() => expect(posts.find((post) => post.url === '/api/today/clear')).toEqual({ url: '/api/today/clear', body: { rung: 'drafted_unsent', personId: 'a1', campaignId: 'c1' } }));
     await screen.findByRole('radiogroup');
     expect(screen.queryByText('Old saved draft.')).toBeNull();
@@ -290,17 +290,17 @@ describe('Outreach say-hi picker', () => {
     const user = userEvent.setup();
     render(<Outreach payload={payload} initialPersonId="a1" />);
     await waitFor(() => expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('Old saved draft.'));
-    await user.click(screen.getByRole('button', { name: 'Clear and start over' }));
+    await user.click(screen.getByRole('button', { name: 'Start over' }));
     await screen.findByRole('alert');
     expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('Old saved draft.');
   });
 
-  it('Clear and start over on text that was never saved posts no clear', async () => {
+  it('Start over on text that was never saved posts no clear', async () => {
     const user = userEvent.setup();
     render(<Outreach payload={payload} initialPersonId="a1" />);
     await user.click(await screen.findByRole('radio', { name: /M1/ }));
     await screen.findByRole('textbox');
-    await user.click(screen.getByRole('button', { name: 'Clear and start over' }));
+    await user.click(screen.getByRole('button', { name: 'Start over' }));
     await screen.findByRole('radiogroup');
     expect(posts.some((post) => post.url === '/api/today/clear')).toBe(false);
   });
@@ -394,7 +394,7 @@ describe('Outreach say-hi picker', () => {
     const original = vi.mocked(fetch).getMockImplementation()!;
     vi.mocked(fetch).mockImplementation(async (input, init) => { if (String(input).endsWith('/personalize')) await gate; return original(input as string, init); });
     await user.click(screen.getByRole('button', { name: /Personalize/ }));
-    expect(await screen.findByText('Asking Claude to personalize it…')).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Personalizing…' })).toBeTruthy();
     expect(button.disabled).toBe(true);
     release();
     await waitFor(() => expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('Hi Dana, Claude wrote this for you.'));
@@ -417,7 +417,7 @@ describe('Outreach say-hi picker', () => {
     await user.type(box, ' Thanks!');
     await user.click(screen.getByRole('radio', { name: /M2/ }));
     await waitFor(() => expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('Hi Dana, [Mutual Friend] suggested I write.'));
-    expect(await screen.findByText('Replaced your text with M2.')).toBeTruthy();
+    expect(await screen.findByText('Replaced your text with M2')).toBeTruthy();
     // A plain click: Sonner's swipe handler calls setPointerCapture, which jsdom lacks.
     act(() => { screen.getByRole('button', { name: 'Undo' }).click(); });
     await waitFor(() => expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('Hi Dana, I saw the role at Acme. Thanks!'));
@@ -437,7 +437,7 @@ describe('Outreach say-hi picker', () => {
     await user.type(await screen.findByRole('textbox'), ' Thanks!');
     await user.click(screen.getByRole('button', { name: /Personalize/ }));
     await waitFor(() => expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('Hi Dana, Claude wrote this for you.'));
-    expect(await screen.findByText('Replaced your text with M1.')).toBeTruthy();
+    expect(await screen.findByText('Replaced your text with M1')).toBeTruthy();
     // A plain click: Sonner's swipe handler calls setPointerCapture, which jsdom lacks.
     act(() => { screen.getByRole('button', { name: 'Undo' }).click(); });
     await waitFor(() => expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('Hi Dana, I saw the role at Acme. Thanks!'));

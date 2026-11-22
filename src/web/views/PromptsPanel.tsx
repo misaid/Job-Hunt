@@ -43,7 +43,7 @@ function PromptsEditor({ initial }: { initial: PromptsPayload }) {
     setToast(null);
     try {
       settle(await put(current.id, trimmed));
-      setStatus({ id: current.id, kind: 'ok', text: 'Saved. The next draft uses it.' });
+      setStatus({ id: current.id, kind: 'ok', text: 'Saved' });
     } catch (err) {
       setStatus({ id: current.id, kind: 'error', text: err instanceof Error ? err.message : 'Could not save.' });
     } finally {
@@ -84,9 +84,6 @@ function PromptsEditor({ initial }: { initial: PromptsPayload }) {
 
   return (
     <div className="surface-card rounded-2xl bg-surface p-5 sm:p-6">
-      <p className="mb-5 max-w-prose text-sm leading-relaxed text-ink-muted">
-        The wording Claude is given when it drafts. A saved edit applies to the next draft. Safety rules, character limits and the reply format stay in the app.
-      </p>
       <div className="grid gap-6 md:grid-cols-[17rem_minmax(0,1fr)]">
         <nav aria-label="Prompts" className="flex flex-col gap-1.5">
           {prompts.map((prompt) => (
@@ -110,10 +107,7 @@ function PromptsEditor({ initial }: { initial: PromptsPayload }) {
         </nav>
 
         <div key={current.id} className="swap-in min-w-0 space-y-3">
-          <div>
-            <h3 className="text-base font-extrabold text-ink">{current.title}</h3>
-            <p className="text-[13px] text-ink-muted">{current.usedFor}</p>
-          </div>
+          <h3 className="text-base font-extrabold text-ink">{current.title}</h3>
           <textarea
             aria-label={current.title}
             value={text}

@@ -234,7 +234,7 @@ export default function PersonDetail({ payload, onBack, onOpenCampaign, onReply,
               type="button"
               onClick={() => onOpenCampaign(linkedCampaign.campaignId)}
               className="mt-0.5 inline-flex max-w-full items-center gap-1 rounded text-left text-[11px] text-muted-foreground hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-              title="Open the campaign for this person"
+              title="Open campaign"
             >
               <Building2 className="h-3 w-3 shrink-0" aria-hidden="true" />
               <span className="truncate">{linkedCampaign.company} · {linkedCampaign.roleTitle}</span>
@@ -285,7 +285,7 @@ export default function PersonDetail({ payload, onBack, onOpenCampaign, onReply,
           </div>
           {chain.length === 0 ? null : <ToolChipRow label="Interaction summary" summary={recap.summary} chips={recap.chips} earlier={recap.earlier} className="mb-3" />}
           {chain.length === 0 ? (
-            <p className="empty text-xs text-muted-foreground">No activity recorded for this person yet.</p>
+            <p className="empty text-xs text-muted-foreground">No activity yet.</p>
           ) : (
             <div className="space-y-3">
               {days.map((day) => (
@@ -348,7 +348,7 @@ export default function PersonDetail({ payload, onBack, onOpenCampaign, onReply,
         <div>
           <h3 className="mb-2 text-sm font-extrabold">Campaigns</h3>
           {campaigns.length === 0 ? (
-            <p className="empty text-xs text-muted-foreground">Not a target in any campaign yet.</p>
+            <p className="empty text-xs text-muted-foreground">Not in any campaign yet.</p>
           ) : (
             <ul className="divide-y divide-line text-sm">
               {campaigns.map((row) => (
@@ -508,7 +508,7 @@ function ChainStepCard({ step, at, campaign, showCampaign, onOpenCampaign }: Cha
   const text = stepText(step);
   const failed = step.sent?.outcome === 'error';
   const status = step.kind === 'message' && step.sent === undefined
-    ? (step.unsentCount ?? 1) > 1 ? `${step.unsentCount} drafts · never sent` : 'draft · never sent'
+    ? (step.unsentCount ?? 1) > 1 ? `${step.unsentCount} drafts · never sent` : 'never sent'
     : failed
       ? 'failed'
       : step.sent !== undefined
@@ -560,7 +560,7 @@ function ChainStepCard({ step, at, campaign, showCampaign, onOpenCampaign }: Cha
       ) : null}
       {step.unsentCount !== undefined && step.unsentCount > 1 ? (
         <p className="mt-1 text-[11px] text-muted-foreground">
-          Showing the latest of {step.unsentCount} drafts prepared and not sent.
+          Showing the latest of {step.unsentCount} drafts.
         </p>
       ) : null}
     </div>

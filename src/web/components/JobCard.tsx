@@ -82,7 +82,7 @@ export function JobCard({ job, onOpenJob, onClear, onAdvance, onDrop, onHover, o
     >
       <div className="flex items-start gap-2">
         <div className="card-actions">
-          <Tip label="Drag to another stage" open={gripTip} onOpenChange={(open) => setGripTip(open && !dragging.current)}>
+          <Tip label="Drag to move" open={gripTip} onOpenChange={(open) => setGripTip(open && !dragging.current)}>
             <button
               type="button"
               aria-label={`Drag ${job.title} to another stage`}
@@ -109,7 +109,7 @@ export function JobCard({ job, onOpenJob, onClear, onAdvance, onDrop, onHover, o
               </button>
             </Tip>
             {onReject === undefined ? null : (
-              <Tip label="Mark as rejected">
+              <Tip label="Mark rejected">
                 <button
                   type="button"
                   aria-label={`Mark ${job.title} rejected`}
@@ -122,7 +122,7 @@ export function JobCard({ job, onOpenJob, onClear, onAdvance, onDrop, onHover, o
                 </button>
               </Tip>
             )}
-            <Tip label="Archive this job">
+            <Tip label="Archive">
               <button
                 type="button"
                 aria-label={`Archive ${job.title}`}

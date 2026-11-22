@@ -96,8 +96,8 @@ describe('PersonDetail', () => {
 
   it('renders an empty state when there is no score breakdown or history', () => {
     const html = render({ ...payload, scoreBreakdown: null, campaigns: [], interactions: [] });
-    expect(html).toContain('Not a target in any campaign yet');
-    expect(html).toContain('No activity recorded');
+    expect(html).toContain('Not in any campaign yet');
+    expect(html).toContain('No activity yet');
     expect(html).not.toContain('Score breakdown');
   });
 

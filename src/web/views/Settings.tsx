@@ -80,7 +80,7 @@ export default function Settings({ payload }: SettingsProps) {
   return (
     <form onSubmit={(e) => { e.preventDefault(); save(); }} className="surface-card rounded-2xl bg-surface p-5 sm:p-6">
       <div className="divide-y divide-line">
-        <Section title="Pacing caps" note="How many invites and messages can go out in a day and in a week.">
+        <Section title="Pacing caps">
           <PacingBar rows={pacingNow.rows} className="mb-5" />
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <Field label="Invites per day"><NumField min={1} value={form.invitesPerDay} onChange={(v) => handleInput('invitesPerDay', v)} /></Field>
@@ -93,7 +93,7 @@ export default function Settings({ payload }: SettingsProps) {
           </div>
         </Section>
 
-        <Section title="Daily goals" note="Targets for the rings in the header. A goal of 0 hides the ring.">
+        <Section title="Daily goals" note="A goal of 0 hides the ring.">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             {([['dailyGoalApplied', 'Applications per day'], ['dailyGoalInvites', 'Invites per day goal'], ['dailyGoalMessages', 'Messages per day goal']] as const).map(([key, label]) => (
               <Field key={key} label={label}><NumField min={0} value={form[key]} onChange={(v) => handleInput(key, v)} /></Field>
@@ -101,7 +101,7 @@ export default function Settings({ payload }: SettingsProps) {
           </div>
         </Section>
 
-        <Section title="Send delay & limits" note="A random pause between browser actions, and the longest note or message allowed.">
+        <Section title="Send delay & limits">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Field label="Shortest pause between actions" unit="seconds"><NumField min={0} scale={1000} value={form.minDelayMs} onChange={(v) => handleInput('minDelayMs', v)} /></Field>
             <Field label="Longest pause between actions" unit="seconds"><NumField min={0} scale={1000} value={form.maxDelayMs} onChange={(v) => handleInput('maxDelayMs', v)} /></Field>
@@ -110,7 +110,7 @@ export default function Settings({ payload }: SettingsProps) {
           </div>
         </Section>
 
-        <Section title="Quiet hours & follow-up" note="No sends during quiet hours. The timezone also decides where a day starts for the goals and usage.">
+        <Section title="Quiet hours & follow-up" note="The timezone sets when a day starts for goals and usage.">
           <label className="mb-4 flex w-fit cursor-pointer select-none items-center gap-2.5 rounded-lg text-sm font-semibold text-ink pointer-coarse:min-h-11">
             <input type="checkbox" className="h-4 w-4 cursor-pointer accent-[var(--jh-violet)] pointer-coarse:h-5 pointer-coarse:w-5" checked={form.quietHoursEnabled} onChange={(e) => handleInput('quietHoursEnabled', e.target.checked)} />
             <span>Enable quiet hours</span>
@@ -118,7 +118,7 @@ export default function Settings({ payload }: SettingsProps) {
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Field label="Start hour" unit="0-23"><NumField min={0} max={23} value={form.quietHoursStartHour} onChange={(v) => handleInput('quietHoursStartHour', v)} /></Field>
             <Field label="End hour" unit="0-23"><NumField min={0} max={23} value={form.quietHoursEndHour} onChange={(v) => handleInput('quietHoursEndHour', v)} /></Field>
-            <Field label="Timezone" hint="Leave empty to use this computer's zone."><input type="text" value={form.timezone || ''} onChange={(e) => handleInput('timezone', e.target.value)} placeholder="host zone" /></Field>
+            <Field label="Timezone" hint="Empty uses this computer's zone."><input type="text" value={form.timezone || ''} onChange={(e) => handleInput('timezone', e.target.value)} placeholder="host zone" /></Field>
             <Field label="Follow-up after" unit="days"><NumField min={0} value={form.followUpAfterDays} onChange={(v) => handleInput('followUpAfterDays', v)} /></Field>
           </div>
         </Section>
@@ -131,12 +131,12 @@ export default function Settings({ payload }: SettingsProps) {
       >
         <div className="min-w-0 text-[13px]">
           {message === null
-            ? (
-              <p key={dirty ? 'dirty' : 'clean'} className={`swap-in inline-flex items-center gap-2 ${dirty ? 'font-semibold text-sun-ink' : 'text-ink-muted'}`}>
-                {dirty ? <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-current" /> : null}
-                {dirty ? 'You have unsaved changes.' : 'No unsaved changes.'}
+            ? (dirty ? (
+              <p key="dirty" className="swap-in inline-flex items-center gap-2 font-semibold text-sun-ink">
+                <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-current" />
+                Unsaved changes
               </p>
-            )
+            ) : null)
             : message.kind === 'ok'
               ? <p key="ok" role="status" className="swap-in inline-flex items-center gap-1.5 font-semibold text-mint-ink"><Check className="h-3.5 w-3.5" aria-hidden="true" />{message.text}</p>
               : <p key="err" role="alert" className="swap-in rounded-lg bg-coral-soft px-3 py-1.5 font-semibold text-coral-ink">{message.text}</p>}

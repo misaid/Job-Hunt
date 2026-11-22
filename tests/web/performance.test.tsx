@@ -55,7 +55,7 @@ function chartNames(html: string): string[] {
 describe('Performance', () => {
   it('shows an explicit empty state for a variant grouping with no tagged sends', () => {
     const html = render(base);
-    expect(html).toContain('No sends tagged to a variant yet');
+    expect(html).toContain('No sends tagged to a variant');
     expect(html).toContain('Discovered');
   });
 
@@ -130,8 +130,8 @@ describe('Performance', () => {
     expect(html).toContain('50%');
   });
 
-  it('keeps the score composition note', () => {
-    expect(render(rich)).toContain('colours split the score into its parts');
+  it('draws the score composition chart', () => {
+    expect(chartNames(render(rich))).toContain('scores');
   });
 
   it('labels the grouping by the payload on screen, not the button just pressed, while the new grouping loads', () => {

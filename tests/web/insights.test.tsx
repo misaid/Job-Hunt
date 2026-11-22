@@ -44,8 +44,8 @@ describe('Insights', () => {
     expect(html).toContain('50%');
   });
 
-  it('says so when no campaign has been contacted yet', () => {
-    expect(render({ ...base, leaderboard: [] })).toContain('No campaign has been contacted yet.');
+  it('says so when no campaign has been contacted', () => {
+    expect(render({ ...base, leaderboard: [] })).toContain('No campaigns contacted.');
   });
 
   it('draws the numbers on the first pass and leaves the charts for a later one', () => {

@@ -140,7 +140,7 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
     focusNext.current = true;
     setPassed((previous) => new Set(previous).add(personId));
     setPicked(nextAfter(ids, personId));
-    setToast({ id: Date.now(), text: `Skipped ${name}.` });
+    setToast({ id: Date.now(), text: `Skipped ${name}` });
     refresh();
   };
   const unsnooze = async (personId: string | null): Promise<void> => {
@@ -234,16 +234,12 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
           <span className={`mx-auto flex h-14 w-14 items-center justify-center rounded-full ${snoozedRows.length > 0 ? 'bg-sun-soft text-sun-ink' : 'bg-mint-soft text-mint-ink'}`}>
             {snoozedRows.length > 0 ? <AlarmClock className="h-7 w-7" aria-hidden="true" /> : <Check className="h-7 w-7" aria-hidden="true" />}
           </span>
-          <h2 className="mt-2 text-xl font-extrabold text-ink">{snoozedRows.length > 0 ? 'Nothing due right now' : 'Inbox zero'}</h2>
-          <p className="text-sm text-ink-muted">
-            {snoozedRows.length > 0
-              ? `${snoozedRows.length} snoozed. They come back when the snooze ends, or sooner if they write again. Nothing was sent or dismissed.`
-              : 'Everything that needed you is handled.'}
-          </p>
+          <h2 className="mt-2 text-xl font-extrabold text-ink">{snoozedRows.length > 0 ? 'Nothing due' : 'Inbox zero'}</h2>
           {snoozedRows.length > 0 ? (
             <>
+              <p className="text-sm text-ink-muted">{snoozedRows.length} snoozed</p>
               <SnoozedList rows={snoozedRows} onWake={(personId) => void unsnooze(personId)} className="mx-auto mt-4 max-w-md text-left" />
-              <Button type="button" variant="cta" className="mt-4 px-3.5" onClick={() => void unsnooze(null)}>Wake all, bring them back</Button>
+              <Button type="button" variant="cta" className="mt-4 px-3.5" onClick={() => void unsnooze(null)}>Wake all</Button>
             </>
           ) : null}
         </div>
@@ -280,7 +276,6 @@ function TriageBar({ progress, sent, snoozedCount, position, count, disabled, on
       <div role="progressbar" aria-label="Triage progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress.percent} className="h-2 overflow-hidden rounded-full bg-surface-2">
         <div className="h-full rounded-full bg-violet transition-[width] duration-300 ease-[var(--ease-out)]" style={{ width: `${progress.percent}%` }} />
       </div>
-      <p className="hidden text-xs text-ink-muted sm:block">Keys: J next, K back, D read and draft, R review, S snooze until tomorrow. R only opens the review; sending still needs your click on the confirm button.</p>
     </div>
   );
 }
@@ -548,10 +543,10 @@ function PersonPane({ personId, mediaKey, title, subtitle, score, rung, snoozedA
       if (seed === null) {
         // The answer was dropped: the text is still whatever last landed (plus the owner's edits), so the radio goes back to that.
         setVariantId(seededId.current);
-        setFillNote('Your edits were kept.');
+        setFillNote('Your edits were kept');
       } else {
         const ownersText = before.text !== null && before.text.trim() !== '' && before.text !== before.seededText;
-        if (ownersText) onToast({ id: Date.now(), text: `Replaced your text with ${result.code}.`, undo: () => restore(before) });
+        if (ownersText) onToast({ id: Date.now(), text: `Replaced your text with ${result.code}`, undo: () => restore(before) });
         seededText.current = seed.text;
         seededId.current = id;
         bumpSeeded();
@@ -561,7 +556,7 @@ function PersonPane({ personId, mediaKey, title, subtitle, score, rung, snoozedA
         setCleared(false);
         setCheck(seed.check);
         setUnfilled(result.unfilled);
-        setFillNote(path === 'personalize' ? `Personalized from ${result.code}.` : `Filled from ${result.code}.`);
+        setFillNote(path === 'personalize' ? `Personalized from ${result.code}` : `Filled from ${result.code}`);
         setUnhumanizedText(result.humanized === false ? seed.text : null);
         flow.edit();
       }
@@ -679,8 +674,7 @@ function PersonPane({ personId, mediaKey, title, subtitle, score, rung, snoozedA
               onPersonalize={personalize}
               onReady={setPickerReady}
             >
-              {filling ? <p>Filling the template…</p> : null}
-              {personalizing ? <p>Asking Claude to personalize it…</p> : null}
+              {filling ? <p>Filling…</p> : null}
               {!filling && !personalizing && fillNote !== null ? <p>{fillNote}</p> : null}
               {stillOpen.length === 0 ? null : <p className="font-bold text-coral-ink">Fill in {stillOpen.join(' and ')} before sending</p>}
             </SayHiSlot>
@@ -737,12 +731,12 @@ export function ComposeView({ name, waiting, draft, check, checks, busy, editLoc
   const gate = canReview(check, busy || filling);
   return (
     <div className="rounded-xl border border-line bg-surface-2/60 p-3 sm:p-3.5">
-      <small className="inline-flex items-center gap-1.5 text-xs font-bold text-ink"><span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${draft === null ? 'bg-ink-muted' : 'bg-sun-ink'}`} />{draft === null ? 'No draft yet' : 'Draft · not sent'}</small>
+      <small className="inline-flex items-center gap-1.5 text-xs font-bold text-ink"><span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${draft === null ? 'bg-ink-muted' : 'bg-sun-ink'}`} />{draft === null ? 'No draft' : 'Draft · not sent'}</small>
       {picker === undefined ? null : <div className="mt-2">{picker}</div>}
       {draft === null ? null : (
         <div className="mt-2">
           <DraftEditor draft={draft} onChange={onChange} check={check} readOnly={editLocked} {...(checks === undefined ? {} : { checks })} onWriteOwn={onWriteOwn} />
-          {notHumanized ? <p role="status" className="mt-2 text-xs text-coral-ink">Not humanized: the humanizer pass failed, so read this closely. Edit it before you send; sent as it is, it is refused.</p> : null}
+          {notHumanized ? <p role="status" className="mt-2 text-xs text-coral-ink">Not humanized: the humanizer pass failed. Edit it before sending; unchanged, it is refused.</p> : null}
         </div>
       )}
       <div className="mt-3 flex flex-wrap items-center gap-2 [&>button:first-child]:max-sm:flex-1">
@@ -760,7 +754,7 @@ export function ComposeView({ name, waiting, draft, check, checks, busy, editLoc
         ) : null}
       </div>
       {children === undefined || children === null ? null : <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-2 border-t border-line pt-3">{children}</div>}
-      {draft === null && !waiting ? <p className="mt-1 text-xs text-ink">{pickerReady ? 'Pick a variant above, or write one here.' : 'Ask your assistant to prepare a first message, or write one here.'}</p> : null}
+      {draft === null && !waiting && !pickerReady ? <p className="mt-1 text-xs text-ink">Ask your assistant to prepare a first message.</p> : null}
       {readonly ? <p role="status" className="mt-2 text-sm text-coral-ink">{READONLY_TEXT}</p> : null}
       {readonly || draft === null || draft.trim() === '' || gate.reason === null || check === null ? null : <p className="mt-2 text-xs text-ink">{gate.reason}</p>}
       {error === null || readonly ? null : <p role="alert" className="mt-2 text-sm text-coral-ink">{error.text}</p>}
@@ -800,7 +794,7 @@ function SidePane({ detail }: { detail: PersonDetailPayload | null }) {
     <aside className="surface-card min-w-0 space-y-4 rounded-2xl bg-surface p-3 sm:p-4 lg:col-span-2 xl:col-span-1">
       <div>
         <h4 className="mb-2 text-sm font-extrabold text-ink">Why this person{b === null ? '' : ` · ${b.total}`}</h4>
-        {b === null ? <p className="text-sm text-ink-muted">No score recorded.</p> : (
+        {b === null ? <p className="text-sm text-ink-muted">No score.</p> : (
           <ul className="space-y-2.5 text-sm text-ink-muted">
             {parts.map(([label, value, max]) => (
               <li key={label}>
@@ -849,10 +843,10 @@ export function ThreadView({ name, conversation: convo }: { name: string; conver
           {bubble.text}
         </div>
       ))}
-      {convo.messages.length === 0 ? <p className="text-sm text-ink-muted">No messages yet.</p> : null}
+      {convo.messages.length === 0 ? <p className="text-sm text-ink-muted">No messages.</p> : null}
       {preview ? (
         <p className="rounded-xl bg-sun-soft px-3 py-2 text-xs text-sun-ink">
-          This is LinkedIn's preview of their latest message; the thread hasn't been opened. When you're ready to answer, choose “Read thread and draft”: that opens only their conversation and marks it seen.
+          Read thread and draft opens the conversation and marks it seen.
         </p>
       ) : null}
     </div>

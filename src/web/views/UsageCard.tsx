@@ -51,16 +51,13 @@ function Row({ label, value }: { label: string; value: ReactNode }) {
   );
 }
 
-const RANGE_WORDS: Record<UsageRange, string> = { today: 'Today', '7d': 'In the last 7 days', '30d': 'In the last 30 days' };
-
-/** One plain sentence: the answer to "what has this cost me", before the detail. */
+/** The two totals the blocks below do not add up for you. The range is already in the control above. */
 function Summary({ usage }: { usage: UsagePayload }) {
   const claudeTokens = usage.claude.inputTokens + usage.claude.outputTokens + usage.claude.cacheTokens;
   const toolTokens = usage.mcp.sentTokensEst + usage.mcp.returnedTokensEst;
   return (
     <p className="max-w-prose text-sm leading-relaxed text-ink-muted">
-      {RANGE_WORDS[usage.range]}, tool traffic came to about <b className="tabular-nums text-ink">~{formatTokens(toolTokens)} tokens</b>, and
-      Claude drafting used <b className="tabular-nums text-ink">{formatTokens(claudeTokens)} tokens</b> over {formatCount(usage.claude.calls)} {usage.claude.calls === 1 ? 'call' : 'calls'}, costing <b className="tabular-nums text-ink">{formatUsd(usage.claude.costUsd)}</b>.
+      Tools <b className="tabular-nums text-ink">~{formatTokens(toolTokens)} tokens</b>. Claude <b className="tabular-nums text-ink">{formatTokens(claudeTokens)} tokens</b>, {formatCount(usage.claude.calls)} {usage.claude.calls === 1 ? 'call' : 'calls'}, <b className="tabular-nums text-ink">{formatUsd(usage.claude.costUsd)}</b>.
     </p>
   );
 }
@@ -75,7 +72,7 @@ function UsageBlocks({ usage }: { usage: UsagePayload }) {
         <Row label="Input tokens" value={formatCount(claude.inputTokens)} />
         <Row label="Output tokens" value={formatCount(claude.outputTokens)} />
         <Row label="Cache tokens" value={formatCount(claude.cacheTokens)} />
-        <Row label="Cost, as reported by the CLI" value={formatUsd(claude.costUsd)} />
+        <Row label="Cost" value={formatUsd(claude.costUsd)} />
         <Row label="Calls with no usage reported" value={formatCount(claude.noUsage)} />
         {claude.byPurpose.length === 0 ? null : (
           <ul className="mt-2 space-y-1 border-t border-dashed border-line pt-2 text-xs text-ink-muted">
@@ -92,8 +89,8 @@ function UsageBlocks({ usage }: { usage: UsagePayload }) {
       <Block name="mcp" title="MCP tool traffic" badge="Estimate">
         <Row label="Tool calls" value={formatCount(mcp.calls)} />
         <Row label="Sent to tools" value={`~${formatTokens(mcp.sentTokensEst)} tokens`} />
-        <Row label="Returned to the client" value={`~${formatTokens(mcp.returnedTokensEst)} tokens`} />
-        {mcp.definitionsTokensEst === null ? null : <Row label="Tool definitions, loaded once per session" value={`about ~${formatTokens(mcp.definitionsTokensEst)} tokens`} />}
+        <Row label="Returned" value={`~${formatTokens(mcp.returnedTokensEst)} tokens`} />
+        {mcp.definitionsTokensEst === null ? null : <Row label="Tool definitions" value={`~${formatTokens(mcp.definitionsTokensEst)} tokens`} />}
         {mcp.topTools.length === 0 ? null : (
           <ul className="mt-2 space-y-2 border-t border-dashed border-line pt-3" aria-label="Top tools by returned tokens">
             {mcp.topTools.map((tool) => (
@@ -109,7 +106,7 @@ function UsageBlocks({ usage }: { usage: UsagePayload }) {
           </ul>
         )}
         <p className="mt-3 text-xs leading-snug text-ink-muted">
-          Estimated as characters divided by 4. Each result is counted once, not again when a later turn re-reads it. Client prompts, other MCP servers and caching are not included.
+          Characters ÷ 4. Excludes client prompts, other MCP servers and caching.
         </p>
       </Block>
 
@@ -129,7 +126,7 @@ function UsageBlocks({ usage }: { usage: UsagePayload }) {
       </Block>
 
       <Block name="dashboard" title="Dashboard actions" badge="Exact">
-        {dashboard.length === 0 ? <p className="text-sm text-ink-muted">No dashboard actions in this range.</p> : (
+        {dashboard.length === 0 ? <p className="text-sm text-ink-muted">No dashboard actions.</p> : (
           <ul className="text-sm">
             {dashboard.map((row) => (
               <li key={row.action} className="flex items-baseline justify-between gap-3 py-1">
@@ -155,7 +152,7 @@ export default function UsageCard() {
       </div>
       <AsyncPanel<UsagePayload> path={`/api/usage?range=${range}`} label="Usage" keepPrevious="usage">
         {(usage) => isEmpty(usage) ? (
-          <p className="empty text-sm text-ink-muted">Nothing recorded for this range yet. Claude drafting, tool calls, browser time and dashboard actions show up here once they happen.</p>
+          <p className="empty text-sm text-ink-muted">Nothing recorded for this range.</p>
         ) : (
           <div className="space-y-6">
             <div className="flex flex-wrap items-start justify-between gap-3">
