@@ -773,6 +773,9 @@ export function ComposeView({ name, waiting, draft, check, checks, busy, editLoc
   );
 }
 
+/** The variants as last fetched, so a person's pane can draw the picker on its first render. */
+let lastVariants: VariantsPayload | null = null;
+
 /**
  * The picker and its status line. It lives in its own component so the variants are fetched only while the picker
  * can be shown: the hook cannot be called conditionally in the pane. The status region is always in the page, so a
@@ -780,7 +783,10 @@ export function ComposeView({ name, waiting, draft, check, checks, busy, editLoc
  */
 function SayHiSlot({ children, onReady, ...picker }: Omit<React.ComponentProps<typeof SayHiPicker>, 'variants'> & { children: React.ReactNode; onReady: (ready: boolean) => void }) {
   const { data } = useEndpoint<VariantsPayload>('/api/variants');
-  const variants = orderFirstMessageVariants(data?.variants ?? []);
+  // The pane remounts for every person, and each mount used to wait for its own fetch before the picker could draw.
+  // The last answer is shown at once and the fetch only refreshes it.
+  if (data !== null) lastVariants = data;
+  const variants = orderFirstMessageVariants((data ?? lastVariants)?.variants ?? []);
   const ready = variants.length > 0;
   useEffect(() => {
     onReady(ready);
