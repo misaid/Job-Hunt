@@ -233,7 +233,7 @@ export function ratesOverTime(state: AnalyticsInput, input: { bucket: 'day' | 'w
     .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
     .map(([bucket, acc]) => {
       const row = finishRateRow(bucket, acc);
-      return { bucket, sent: row.sent, accepted: row.accepted, replied: row.replied, acceptRate: row.acceptRate, replyRate: row.replyRate };
+      return { bucket, sent: row.sent, invited: acc.invited.size, messaged: acc.messaged.size, accepted: row.accepted, replied: row.replied, acceptRate: row.acceptRate, replyRate: row.replyRate };
     });
 }
 

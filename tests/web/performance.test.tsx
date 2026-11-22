@@ -23,8 +23,8 @@ const base: PerfPayload = {
 const rich: PerfPayload = {
   ...base,
   overTime: [
-    { bucket: '2026-10-19', sent: 1, accepted: 1, replied: 0, acceptRate: 100, replyRate: 0 },
-    { bucket: '2026-10-20', sent: 2, accepted: 0, replied: 1, acceptRate: 0, replyRate: 50 },
+    { bucket: '2026-10-19', sent: 1, invited: 1, messaged: 0, accepted: 1, replied: 0, acceptRate: 100, replyRate: 0 },
+    { bucket: '2026-10-20', sent: 2, invited: 1, messaged: 1, accepted: 0, replied: 1, acceptRate: 0, replyRate: 50 },
   ],
   groups: {
     groupBy: 'variant',
@@ -114,11 +114,12 @@ describe('Performance', () => {
     expect(html).toContain('Accepted 10, 20% of invited');
   });
 
-  it('lists each send day with its send count for screen readers, so a one-send day is not read as a trend', () => {
+  it('lists each send day with the people behind each rate for screen readers, and nothing for a rate with no people', () => {
     const html = render(rich);
-    expect(html).toContain('2026-10-19: 1 send, accept 100%');
-    expect(html).toContain('2026-10-20: 2 sends');
-    expect(html).toContain('fewer than 5 sends');
+    expect(html).toContain('2026-10-19: 1 invited, accept 100%');
+    expect(html).not.toContain('2026-10-19: 1 invited, accept 100%, ');
+    expect(html).toContain('2026-10-20: 1 invited, accept 0%, 1 messaged, reply 50%');
+    expect(html).toContain('fewer than 5 people');
   });
 
   it('labels a variant group as its code and name instead of the raw id', () => {
