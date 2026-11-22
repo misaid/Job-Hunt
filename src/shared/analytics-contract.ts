@@ -49,6 +49,10 @@ export interface FunnelStep {
 
 export interface RatePoint extends RateTotals {
   bucket: string;
+  /** People invited that day. The accept rate's denominator: 0 means the day has no accept rate, not a 0% one. */
+  invited: number;
+  /** People messaged that day. The reply rate's denominator: 0 means the day has no reply rate, not a 0% one. */
+  messaged: number;
 }
 
 export interface PacingRow {

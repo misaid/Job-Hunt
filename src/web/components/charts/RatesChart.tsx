@@ -7,7 +7,7 @@ export interface RatesChartProps {
   points: RatePoint[];
 }
 
-/** Fewer sends than this in a day and a rate is a hint, not a result: 1 accept from 1 send reads as 100%. */
+/** Fewer people than this in a day and a rate is a hint, not a result: 1 accept from 1 invite reads as 100%. */
 const MIN_SENDS = 5;
 const DAY = 86_400_000;
 const AXIS_LABEL = { fontSize: 11, fill: 'var(--lmcp-muted-foreground)' } as const;
@@ -32,31 +32,39 @@ export function RatesChart({ points }: RatesChartProps) {
   const dated = points
     .map((point) => ({ point, time: Date.parse(`${point.bucket}T00:00:00Z`) }))
     .filter((entry) => Number.isFinite(entry.time));
+  // Each rate has its own denominator: accept is over people invited, reply over people messaged. A day with none of
+  // that kind has no rate at all (not 0%), and a rate over fewer than 5 people is a hint, so it is drawn hollow.
   const data = dated.map(({ point, time }) => {
-    const solid = point.sent >= MIN_SENDS;
+    const acceptSolid = point.invited >= MIN_SENDS;
+    const replySolid = point.messaged >= MIN_SENDS;
     return {
       time,
-      sent: point.sent,
-      accept: solid ? point.acceptRate : null,
-      acceptFew: solid ? null : point.acceptRate,
-      reply: solid ? point.replyRate : null,
-      replyFew: solid ? null : point.replyRate,
+      invited: point.invited,
+      messaged: point.messaged,
+      accept: point.invited > 0 && acceptSolid ? point.acceptRate : null,
+      acceptFew: point.invited > 0 && !acceptSolid ? point.acceptRate : null,
+      reply: point.messaged > 0 && replySolid ? point.replyRate : null,
+      replyFew: point.messaged > 0 && !replySolid ? point.replyRate : null,
     };
   });
   const first = data[0]?.time ?? 0;
   const last = data[data.length - 1]?.time ?? 0;
-  const anyFew = data.some((row) => row.sent < MIN_SENDS);
-  const tooltipFormat = (value: unknown, name: unknown, item: { payload?: { sent: number } }): [string, string] =>
-    [`${formatPercent(Number(value))}${item.payload === undefined ? '' : ` (${item.payload.sent} ${item.payload.sent === 1 ? 'send' : 'sends'})`}`, String(name)];
+  const anyFew = data.some((row) => row.acceptFew !== null || row.replyFew !== null);
+  const tooltipFormat = (value: unknown, name: unknown, item: { payload?: { invited: number; messaged: number } }): [string, string] => {
+    const isReply = String(name) === 'Reply rate';
+    const count = item.payload === undefined ? undefined : isReply ? item.payload.messaged : item.payload.invited;
+    const noun = isReply ? 'messaged' : 'invited';
+    return [`${formatPercent(Number(value))}${count === undefined ? '' : ` (${count} ${noun})`}`, String(name)];
+  };
   const hollow = (color: string) => ({ r: 4, fill: 'var(--lmcp-card)', stroke: color, strokeWidth: 2, strokeOpacity: 0.55 });
   return (
     <>
-      {anyFew ? <p className="mb-1 text-xs text-muted-foreground">Hollow points: fewer than {MIN_SENDS} sends that day, left out of the line.</p> : null}
+      {anyFew ? <p className="mb-1 text-xs text-muted-foreground">Hollow points: fewer than {MIN_SENDS} people that day, left out of the line. Days with no invites or no messages have no point.</p> : null}
       <ChartFrame
         id="rates"
         caption="Rates over time"
         summary={dated
-          .map(({ point }) => `${point.bucket}: ${point.sent} ${point.sent === 1 ? 'send' : 'sends'}, accept ${Math.round(point.acceptRate)}%, reply ${Math.round(point.replyRate)}%`)
+          .map(({ point }) => `${point.bucket}: ${[point.invited > 0 ? `${point.invited} invited, accept ${Math.round(point.acceptRate)}%` : '', point.messaged > 0 ? `${point.messaged} messaged, reply ${Math.round(point.replyRate)}%` : ''].filter(Boolean).join(', ')}`)
           .join(' · ')}
         height={250}
       >
