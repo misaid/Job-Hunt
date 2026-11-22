@@ -22,16 +22,16 @@ describe('ReviewDialog', () => {
   it('disables confirm and says Sending while sending', () => {
     const html = renderToStaticMarkup(<ReviewDialog review={review} onConfirm={noop} onCancel={noop} sending error={null} />);
     expect(html).toContain('Sending…');
-    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Sending…/);
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*><span[^>]*>Sending…/);
   });
   it('shows the ambiguous message and keeps confirm disabled', () => {
     const html = renderToStaticMarkup(<ReviewDialog review={review} onConfirm={noop} onCancel={noop} sending={false} error={{ kind: 'ambiguous', text: 'Not confirmed. Do not retry this approval. Check LinkedIn manually.' }} />);
     expect(html).toContain('Do not retry this approval.');
-    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Yes, send to Mohamed Said/);
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*><span[^>]*>Yes, send to Mohamed Said/);
   });
   it('shows a stale message and disables confirm', () => {
     const html = renderToStaticMarkup(<ReviewDialog review={review} onConfirm={noop} onCancel={noop} sending={false} error={{ kind: 'stale', text: 'The message changed. Review it again.' }} />);
     expect(html).toContain('Review it again.');
-    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Yes, send to/);
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*><span[^>]*>Yes, send to/);
   });
 });

@@ -217,7 +217,7 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
             className="disabled:pointer-events-auto disabled:cursor-not-allowed pointer-coarse:h-11"
             onClick={() => { void runCheck(kind); }}
           >
-            {checking === kind ? <><Spinner />Checking…</> : kind === 'inbox' ? 'Check inbox' : 'Check accepted'}
+            <span key={checking === kind ? 'busy' : 'idle'} className="swap-in inline-flex items-center gap-2">{checking === kind ? <><Spinner />Checking…</> : kind === 'inbox' ? 'Check inbox' : 'Check accepted'}</span>
           </Button>
         ))}
         <Button
@@ -266,7 +266,7 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
 /** Triage header: where you are, how much is done, and the keys. The keys only move around, read and open the review. */
 function TriageBar({ progress, sent, snoozedCount, position, count, disabled, onStep }: { progress: ReturnType<typeof triageProgress>; sent: number; snoozedCount: number; position: number; count: number; disabled: boolean; onStep: (delta: 1 | -1) => void }) {
   return (
-    <div className="surface-card space-y-2 rounded-2xl bg-surface px-4 py-3">
+    <div className="pane-swap surface-card space-y-2 rounded-2xl bg-surface px-4 py-3">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-ink">
         <b className="tabular-nums">{count} to go</b>
         <span className="tabular-nums text-ink-muted">{sent} sent, {snoozedCount} snoozed</span>
@@ -326,7 +326,7 @@ function Queue({ groups, currentId, onPick, disabled, snoozed, onWake }: { group
                   return (
                     // The row animates on the wrapper; the button inside stays a plain element, so its
                     // CSS press transition never fights motion's inline transform.
-                    <motion.div key={entry.personId} layout exit={{ opacity: 0, x: 60 }} className="w-[13.5rem] shrink-0 snap-start scroll-ml-2 lg:w-auto">
+                    <motion.div key={entry.personId} layout initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, x: 60 }} className="w-[13.5rem] shrink-0 snap-start scroll-ml-2 lg:w-auto">
                       <button
                         type="button"
                         aria-current={on ? 'true' : undefined}
@@ -744,16 +744,16 @@ export function ComposeView({ name, waiting, draft, check, checks, busy, editLoc
       <small className="inline-flex items-center gap-1.5 text-xs font-bold text-ink"><span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${draft === null ? 'bg-ink-muted' : 'bg-sun-ink'}`} />{draft === null ? 'No draft' : 'Draft · not sent'}</small>
       {picker === undefined ? null : <div className="mt-2">{picker}</div>}
       {draft === null ? null : (
-        <div className="mt-2">
+        <div className="pane-swap mt-2">
           <DraftEditor draft={draft} onChange={onChange} check={check} readOnly={editLocked} {...(checks === undefined ? {} : { checks })} onWriteOwn={onWriteOwn} />
-          {notHumanized ? <p role="status" className="mt-2 text-xs text-coral-ink">Not humanized: the humanizer pass failed. Edit it before sending; unchanged, it is refused.</p> : null}
+          {notHumanized ? <p role="status" className="pane-swap mt-2 text-xs text-coral-ink">Not humanized: the humanizer pass failed. Edit it before sending; unchanged, it is refused.</p> : null}
         </div>
       )}
       <div className={`${picker !== undefined && draft === null ? 'mt-1' : 'mt-3'} flex flex-wrap items-center gap-2 [&>button:first-child]:max-sm:flex-1`}>
         {draft === null ? (
           waiting ? (
             <Button type="button" variant="cta" disabled={busy || readonly || (browserBusy !== null && !busy)} title={readonly ? READONLY_TEXT : browserBusy !== null && !busy ? browserBusyText(browserBusy) : undefined} onClick={onRead} className="px-3.5 disabled:pointer-events-auto disabled:cursor-not-allowed disabled:hover:bg-violet pointer-coarse:h-11">
-              {busy ? 'Reading…' : 'Read thread and draft'}
+              <span key={busy ? 'busy' : 'idle'} className="swap-in">{busy ? 'Reading…' : 'Read thread and draft'}</span>
             </Button>
           ) : null
         ) : (
@@ -766,8 +766,8 @@ export function ComposeView({ name, waiting, draft, check, checks, busy, editLoc
       {children === undefined || children === null ? null : <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-2 border-t border-line pt-3">{children}</div>}
       {draft === null && !waiting && !pickerReady ? <p className="mt-1 text-xs text-ink">Ask your assistant to prepare a first message.</p> : null}
       {readonly ? <p role="status" className="mt-2 text-sm text-coral-ink">{READONLY_TEXT}</p> : null}
-      {readonly || draft === null || draft.trim() === '' || gate.reason === null || check === null ? null : <p className="mt-2 text-xs text-ink">{gate.reason}</p>}
-      {error === null || readonly ? null : <p role="alert" className="mt-2 text-sm text-coral-ink">{error.text}</p>}
+      {readonly || draft === null || draft.trim() === '' || gate.reason === null || check === null ? null : <p className="pane-swap mt-2 text-xs text-ink">{gate.reason}</p>}
+      {error === null || readonly ? null : <p role="alert" className="pane-swap mt-2 text-sm text-coral-ink">{error.text}</p>}
       <p className="mt-2 text-xs text-ink">Nothing sends until you confirm {name} in the review.</p>
     </div>
   );
