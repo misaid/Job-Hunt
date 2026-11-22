@@ -26,6 +26,16 @@ describe('SortHeader', () => {
     expect(onClick).toHaveBeenCalledTimes(1);
   });
 
+  it('puts the icon after the label, left or right aligned', () => {
+    for (const align of ['left', 'right'] as const) {
+      const { container, unmount } = render(<table><thead><tr><SortHeader label="Name" active={false} direction="asc" align={align} onClick={() => undefined} /></tr></thead></table>);
+      const button = container.querySelector('button') as HTMLElement;
+      expect(button.className).not.toContain('flex-row-reverse');
+      expect(button.lastElementChild?.tagName.toLowerCase()).toBe('svg');
+      unmount();
+    }
+  });
+
   it('reports the sort state on the header cell', () => {
     const { rerender } = header({ active: false, direction: 'asc' });
     const cell = (): HTMLElement => screen.getByRole('columnheader');

@@ -36,7 +36,8 @@ describe('Settings', () => {
   it('is an editable form, not a read-only panel', () => {
     const html = renderToStaticMarkup(<Settings payload={payload} />);
     expect(html).toContain('<form');
-    expect(html).toContain('Save settings');
+    // Nothing is edited yet, so there is no save bar to take up room.
+    expect(html).not.toContain('settings-bar');
     expect(html).not.toContain('This view is read-only');
   });
 

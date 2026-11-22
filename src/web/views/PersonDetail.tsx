@@ -4,14 +4,13 @@ import {
   MessageSquareReply, Search, Send, StickyNote, Undo2, UserPlus, XCircle,
 } from 'lucide-react';
 import { Chip } from '@/components/Chip';
-import { ToolChipRow } from '@/components/ToolChip';
-import { interactionChips } from '@/lib/activity';
 import { Media } from '@/components/Media';
 import { Button } from '@/components/ui/button';
 import { SnoozeGroup } from '@/components/SnoozeGroup';
 import { Spinner } from '@/components/Spinner';
 import { SCORE_PARTS } from '@/components/charts/chart-kit';
 import { formatAge, formatCount } from '@/lib/format';
+import { statusLabel } from '@/lib/labels';
 import { browserBusyText, READONLY_TEXT } from '@/lib/compose';
 import type { PersonActions } from '@/lib/person-actions';
 import { backLabel } from '@/lib/outreach';
@@ -152,6 +151,14 @@ function buildChain(interactions: PersonInteractionRow[]): ChainStep[] {
   return merged;
 }
 
+/** The calendar day an event falls on in the reader's zone, so the heading and the age agree with every other date on the page. */
+function dayKey(at: string): string {
+  const date = new Date(at);
+  if (Number.isNaN(date.getTime())) return at.slice(0, 10);
+  const pad = (n: number): string => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
 function formatDay(day: string): string {
   const [year, month, date] = day.split('-').map(Number);
   if (year === undefined || month === undefined || date === undefined) return day;
@@ -159,6 +166,9 @@ function formatDay(day: string): string {
     weekday: 'short', month: 'short', day: 'numeric',
   });
 }
+
+/** A history this long gets a one-line tally; a short one is already readable at a glance. */
+const TALLY_FROM = 6;
 
 function stepTitle(step: ChainStep): string {
   if (step.kind === 'invite') return step.sent === undefined ? 'Connection request prepared' : 'Connection request';
@@ -198,19 +208,25 @@ export default function PersonDetail({ payload, onBack, onOpenCampaign, onReply,
   const { person, scoreBreakdown, notes, campaigns, interactions } = payload;
   const [editingNote, setEditingNote] = useState(false);
   const [noteDraft, setNoteDraft] = useState('');
+  const hasNotes = notes !== null && notes.trim() !== '';
   const at = now ?? new Date();
   const chain = buildChain(interactions);
-  const recap = interactionChips(interactions);
   const campaignById = new Map(campaigns.map((campaign) => [campaign.campaignId, campaign]));
   const linkedCampaign = person.campaignId === null ? undefined : campaignById.get(person.campaignId);
   const distinctCampaigns = new Set(chain.flatMap((step) => (step.campaignId === null ? [] : [step.campaignId])));
-  const invites = chain.filter((step) => step.kind === 'invite').length;
-  const messages = chain.filter((step) => step.kind === 'message' && step.sent?.outcome !== 'error').length;
+  // Sent only: a prepared draft is not a message. The tally is worth a line only once the timeline is long.
+  const invites = chain.filter((step) => step.kind === 'invite' && step.sent !== undefined && step.sent.outcome !== 'error').length;
+  const messages = chain.filter((step) => step.kind === 'message' && step.sent !== undefined && step.sent.outcome !== 'error').length;
   const replies = chain.filter((step) => step.kind === 'reply').length;
+  const tally = [
+    invites === 0 ? null : `${invites} invite${invites === 1 ? '' : 's'}`,
+    messages === 0 ? null : `${messages} message${messages === 1 ? '' : 's'}`,
+    replies === 0 ? null : `${replies} repl${replies === 1 ? 'y' : 'ies'}`,
+  ].filter((part): part is string => part !== null).join(' · ');
 
   const days: { day: string; steps: ChainStep[] }[] = [];
   for (const step of chain) {
-    const day = step.at.slice(0, 10);
+    const day = dayKey(step.at);
     const bucket = days[days.length - 1];
     if (bucket !== undefined && bucket.day === day) bucket.steps.push(step);
     else days.push({ day, steps: [step] });
@@ -225,7 +241,7 @@ export default function PersonDetail({ payload, onBack, onOpenCampaign, onReply,
       <div className="surface-card flex flex-wrap items-start gap-3 rounded-2xl bg-surface p-4">
         <Media kind="person" mediaKey={person.mediaKey} label={person.name} className="h-12 w-12 text-sm ring-1 ring-border" />
         <div className="min-w-0 flex-1">
-          <h2 className="text-sm font-extrabold">{person.name}</h2>
+          <h2 className="text-xl font-extrabold leading-tight text-ink">{person.name}</h2>
           <p className="truncate text-xs text-muted-foreground">
             {[person.headline, person.company].filter(Boolean).join(' · ')}
           </p>
@@ -243,8 +259,8 @@ export default function PersonDetail({ payload, onBack, onOpenCampaign, onReply,
           )}
           <div className="mt-2 flex flex-wrap items-center gap-1">
             {person.score === null ? null : <Chip label={`Score ${formatCount(person.score)}`} />}
-            {person.status === null ? null : <Chip label={person.status} kind={`status-${person.status}`} />}
-            <Chip label={person.relationship} />
+            {person.status === null ? null : <Chip label={statusLabel(person.status)} kind={`status-${person.status}`} />}
+            {person.relationship === 'none' || statusLabel(person.relationship) === (person.status === null ? '' : statusLabel(person.status)) ? null : <Chip label={statusLabel(person.relationship)} />}
             {person.degree === null ? null : <Chip label={`${person.degree}${person.degree === 1 ? 'st' : person.degree === 2 ? 'nd' : 'rd'} degree`} />}
           </div>
         </div>
@@ -252,7 +268,7 @@ export default function PersonDetail({ payload, onBack, onOpenCampaign, onReply,
           href={person.profileUrl}
           rel="noreferrer noopener"
           target="_blank"
-          className="inline-flex shrink-0 items-center gap-1 rounded text-xs text-primary underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+          className="inline-flex shrink-0 items-center gap-1 rounded text-xs font-bold text-violet-ink hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
         >
           Profile
           <ExternalLink className="h-3 w-3" aria-hidden="true" />
@@ -277,13 +293,8 @@ export default function PersonDetail({ payload, onBack, onOpenCampaign, onReply,
               <MessageCircle className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
               Conversation
             </h3>
-            {chain.length === 0 ? null : (
-              <p className="text-[11px] text-muted-foreground">
-                {invites} invite{invites === 1 ? '' : 's'} · {messages} message{messages === 1 ? '' : 's'} · {replies} repl{replies === 1 ? 'y' : 'ies'}
-              </p>
-            )}
+            {chain.length < TALLY_FROM || tally === '' ? null : <p className="text-[11px] text-muted-foreground">{tally}</p>}
           </div>
-          {chain.length === 0 ? null : <ToolChipRow label="Interaction summary" summary={recap.summary} chips={recap.chips} earlier={recap.earlier} className="mb-3" />}
           {chain.length === 0 ? (
             <p className="empty text-xs text-muted-foreground">No activity yet.</p>
           ) : (
@@ -362,7 +373,7 @@ export default function PersonDetail({ payload, onBack, onOpenCampaign, onReply,
                       <b className="block truncate text-ink">{row.company}</b>
                       <span className="block truncate text-xs text-ink-muted" title={row.roleTitle}>{row.roleTitle}</span>
                     </span>
-                    <Chip label={row.status} kind={`status-${row.status}`} />
+                    <Chip label={statusLabel(row.status)} kind={`status-${row.status}`} />
                     <span className="w-16 text-right text-xs tabular-nums text-ink-muted">Score {formatCount(row.score)}</span>
                     <ChevronRight className="h-3.5 w-3.5 text-ink-muted" aria-hidden="true" />
                   </button>
@@ -373,8 +384,24 @@ export default function PersonDetail({ payload, onBack, onOpenCampaign, onReply,
         </div>
       </section>
 
-      <section className="surface-card rounded-2xl bg-surface p-4">
-        <div>
+      {!editingNote && !hasNotes ? (
+        // Nothing to show: one quiet line, not a card.
+        <p className="empty flex items-center gap-2 px-1 text-xs text-muted-foreground">
+          <StickyNote className="h-3.5 w-3.5" aria-hidden="true" />
+          No notes yet.
+          {actions === undefined ? null : (
+            <button
+              type="button"
+              disabled={actions.busy !== null}
+              className="rounded font-bold text-violet-ink hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-50"
+              onClick={() => { setNoteDraft(''); setEditingNote(true); }}
+            >
+              Add note
+            </button>
+          )}
+        </p>
+      ) : (
+        <section className="surface-card rounded-2xl bg-surface p-4">
           <div className="mb-2 flex items-center justify-between gap-2">
             <h3 className="flex items-center gap-2 text-sm font-extrabold">
               <StickyNote className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
@@ -422,34 +449,31 @@ export default function PersonDetail({ payload, onBack, onOpenCampaign, onReply,
                 </Button>
               </div>
             </div>
-          ) : notes === null || notes.trim() === '' ? (
-            <p className="empty text-xs text-muted-foreground">No notes yet.</p>
           ) : (
             <p className="whitespace-pre-wrap text-xs">{notes}</p>
           )}
-        </div>
-      </section>
+        </section>
+      )}
 
       {scoreBreakdown === null ? null : (
         <section className="surface-card rounded-2xl bg-surface p-4">
           <div>
             <h3 className="mb-2 text-sm font-extrabold">Score breakdown</h3>
-            <ul className="space-y-1.5">
+            <ul className="max-w-xs space-y-1.5">
               {SCORE_PARTS.map((part) => {
                 const value = scoreBreakdown[part.key];
                 const deduction = part.key === 'unknownTitlePenalty' && value > 0;
                 return (
-                  <li key={part.key} className="flex items-center gap-2 text-xs">
-                    <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: part.color }} aria-hidden="true" />
-                    <span className="min-w-36 text-muted-foreground">{part.name}</span>
+                  <li key={part.key} className="flex items-baseline justify-between gap-4 text-xs">
+                    <span className="text-muted-foreground">{part.name}</span>
                     <span className={cn('font-medium tabular-nums', deduction ? 'text-coral-ink' : undefined)}>
                       {deduction ? `−${value}` : value > 0 ? `+${value}` : value}
                     </span>
                   </li>
                 );
               })}
-              <li className="flex items-center gap-2 border-t pt-1.5 text-xs font-semibold">
-                <span className="min-w-36">Total</span>
+              <li className="flex items-baseline justify-between gap-4 border-t pt-1.5 text-xs font-semibold">
+                <span>Total</span>
                 <span className="tabular-nums">{scoreBreakdown.total}</span>
               </li>
             </ul>
@@ -508,11 +532,11 @@ function ChainStepCard({ step, at, campaign, showCampaign, onOpenCampaign }: Cha
   const text = stepText(step);
   const failed = step.sent?.outcome === 'error';
   const status = step.kind === 'message' && step.sent === undefined
-    ? (step.unsentCount ?? 1) > 1 ? `${step.unsentCount} drafts · never sent` : 'never sent'
+    ? (step.unsentCount ?? 1) > 1 ? `${step.unsentCount} drafts · never sent` : 'Never sent'
     : failed
-      ? 'failed'
+      ? 'Failed'
       : step.sent !== undefined
-        ? 'sent'
+        ? 'Sent'
         : null;
   const draftOnly = step.kind === 'message' && step.sent === undefined;
 

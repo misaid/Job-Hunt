@@ -51,3 +51,30 @@ describe('CampaignDetail jobs', () => {
     expect(html).toContain('No jobs yet.');
   });
 });
+
+describe('CampaignDetail company link and labels', () => {
+  it('keeps the company link editor in a collapsed disclosure, not an always-open form', () => {
+    const html = render(detail([], [target(1, null)]));
+    expect(html).toMatch(/<details[^>]*id="company-ids"(?![^>]*\sopen)[^>]*>/);
+    expect(html).toContain('Company link');
+    expect(html).toContain('Clear both');
+  });
+
+  it('writes target statuses and relationships as words and leaves an unset relationship empty', () => {
+    const base = detail([], [{ ...target(1, null), status: 'not_reached_out' }]);
+    const html = render(base);
+    expect(html).toContain('>Not reached out<');
+    expect(html).not.toContain('not_reached_out<');
+    expect(html).not.toContain('n/a');
+    expect(html).not.toContain('>none<');
+  });
+
+  it('gives the company, job posting and Open job links one style', () => {
+    const base = detail([job('j1', 'Data Engineer')], [target(1, null)]);
+    const html = render({ ...base, campaign: { ...base.campaign, companyUrl: 'https://www.linkedin.com/company/acme/', jobUrl: 'https://example.test/job' } });
+    expect(html).toContain('>Company<');
+    expect(html).toContain('Job posting');
+    const styled = html.match(/font-bold text-violet-ink hover:underline/g) ?? [];
+    expect(styled.length).toBeGreaterThanOrEqual(3);
+  });
+});

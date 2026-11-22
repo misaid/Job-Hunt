@@ -64,7 +64,7 @@ export function TaskRow({ state, title, meta, step, done, total, counterLabel, c
         </p>
         <p className="mt-0.5 text-xs leading-snug text-ink-muted [overflow-wrap:anywhere]">{step}</p>
       </div>
-      <span data-task-count title={counterLabel} className="shrink-0 text-sm font-bold tabular-nums text-ink">
+      <span data-task-count title={counterLabel} className={cn('shrink-0 text-sm font-bold tabular-nums', counted !== null && counted.done === 0 ? 'text-ink-muted' : 'text-ink')}>
         {counted === null ? <span className="font-medium text-ink-muted">n/a</span> : <><NumberTicker value={counted.done} format={count} />/{counted.total}</>}
         {counterLabel === undefined || counted === null ? null : <span className="sr-only">, {counterLabel}</span>}
       </span>

@@ -17,6 +17,6 @@ describe('Insights deferred charts', () => {
   it('shows the numbers at once and the chart section once the background pass has run', async () => {
     render(<Insights payload={payload} groupBy="company" onGroupBy={() => {}} />);
     expect(screen.getByText('People contacted')).toBeTruthy();
-    expect(await screen.findByText('by company')).toBeTruthy();
+    expect(await screen.findByText('By company')).toBeTruthy();
   });
 });

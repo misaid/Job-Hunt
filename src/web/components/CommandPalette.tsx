@@ -51,7 +51,7 @@ export default function CommandPalette({ initial, onClose, onPick }: Props) {
   const status = mode === 'help' ? '' : searching ? (entries.length === 0 ? (loading ? 'Searching…' : 'No matches') : `${entries.length} ${entries.length === 1 ? 'result' : 'results'}`) : '';
 
   return (
-    <div className="palette-scrim fixed inset-0 z-50 flex items-start justify-center bg-scrim-ink/40 p-3 pt-[10vh] sm:p-4 sm:pt-[14vh]" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+    <div className="palette-scrim fixed inset-0 z-50 flex items-start justify-center bg-scrim p-3 pt-[10vh] sm:p-4 sm:pt-[14vh]" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
       <div ref={dialog} role="dialog" aria-modal="true" aria-label={mode === 'help' ? 'Keyboard shortcuts' : 'Search and jump'} className="palette-panel flex max-h-[72vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-line bg-surface text-ink shadow-lg">
         {mode === 'help' ? (
           <>
@@ -105,7 +105,7 @@ export default function CommandPalette({ initial, onClose, onPick }: Props) {
                             <Icon className={`h-4 w-4 shrink-0 ${on ? 'text-violet-ink' : 'text-ink-muted'}`} aria-hidden="true" />
                             <span className="flex min-w-0 flex-1 flex-col sm:flex-row sm:items-center sm:gap-3">
                               <span className="min-w-0 truncate font-semibold">{entry.label}</span>
-                              <span className="min-w-0 truncate text-xs text-ink-muted sm:ml-auto sm:shrink-0 sm:max-w-[45%]">{entry.hint}</span>
+                              {entry.hint === '' ? null : <span className="min-w-0 truncate text-xs text-ink-muted sm:ml-auto sm:shrink-0 sm:max-w-[45%]">{entry.hint}</span>}
                             </span>
                             <CornerDownLeft className={`h-3.5 w-3.5 shrink-0 text-ink-muted ${on ? '' : 'invisible'}`} aria-hidden="true" />
                           </Command.Item>

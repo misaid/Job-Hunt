@@ -1,8 +1,7 @@
 import type { ReactNode } from 'react';
 import { Card, CardContent } from '@/components/ui/card';
 import { formatCount, formatDate } from '@/lib/format';
-import { ScheduledTaskList } from '@/views/ScheduledTasks';
-import type { MePayload, ScheduledPayload } from '../../shared/api-contract';
+import type { MePayload } from '../../shared/api-contract';
 
 function bytes(n: number): string {
   if (n < 1024) return `${n} B`;
@@ -19,21 +18,23 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-function Row({ label, value }: { label: string; value: ReactNode }) {
+/** `n` is the number behind `value` when there is one; a zero is muted. */
+function Row({ label, value, n }: { label: string; value: ReactNode; n?: number }) {
   return (
     <div className="flex items-baseline justify-between gap-3 py-1 text-sm">
       <span className="text-ink-muted">{label}</span>
-      <b className="tabular-nums text-ink">{value}</b>
+      <b className={`tabular-nums ${n === 0 ? 'text-ink-muted' : 'text-ink'}`}>{value}</b>
     </div>
   );
 }
 
+/** A neutral chip: amber means a warning elsewhere in the app, and a skill or a connected tool is not one. */
 const Chip = ({ children }: { children: ReactNode }) => (
-  <span className="rounded-full bg-sun-soft px-2 py-0.5 text-xs font-bold text-sun-ink">{children}</span>
+  <span className="rounded-full bg-surface-2 px-2 py-0.5 text-xs font-bold text-ink">{children}</span>
 );
 
 /** Read-only: everything the app holds about its owner. Secrets are named, never shown. */
-export default function YourData({ payload, scheduled = null, now }: { payload: MePayload; /** The scheduled tasks, when the owner has them; the section shows them as compact rows under the count. */ scheduled?: ScheduledPayload | null; now?: Date }) {
+export default function YourData({ payload }: { payload: MePayload }) {
   const { profile, stored, connections } = payload;
   return (
     <Card><CardContent className="pt-5">
@@ -89,17 +90,14 @@ export default function YourData({ payload, scheduled = null, now }: { payload: 
         </Section>
 
         <Section title="What is stored">
-          <Row label="People" value={formatCount(stored.people)} />
-          <Row label="Campaigns" value={formatCount(stored.campaigns)} />
-          <Row label="Jobs" value={formatCount(stored.jobs)} />
-          <Row label="Messages sent" value={formatCount(stored.messagesSent)} />
-          <Row label="Logged interactions" value={formatCount(stored.interactions)} />
-          <Row label="Approvals" value={formatCount(stored.approvals)} />
-          <Row label="Message variants" value={formatCount(stored.variants)} />
-          <Row label="Scheduled tasks" value={formatCount(stored.scheduledTasks)} />
-          {scheduled === null || scheduled.tasks.length === 0 ? null : (
-            <div className="mb-1 mt-1 rounded-2xl bg-surface-2 px-3 py-1"><ScheduledTaskList tasks={scheduled.tasks} now={now ?? new Date()} compact /></div>
-          )}
+          <Row label="People" value={formatCount(stored.people)} n={stored.people} />
+          <Row label="Campaigns" value={formatCount(stored.campaigns)} n={stored.campaigns} />
+          <Row label="Jobs" value={formatCount(stored.jobs)} n={stored.jobs} />
+          <Row label="Messages sent" value={formatCount(stored.messagesSent)} n={stored.messagesSent} />
+          <Row label="Logged interactions" value={formatCount(stored.interactions)} n={stored.interactions} />
+          <Row label="Approvals" value={formatCount(stored.approvals)} n={stored.approvals} />
+          <Row label="Message variants" value={formatCount(stored.variants)} n={stored.variants} />
+          <Row label="Scheduled tasks" value={formatCount(stored.scheduledTasks)} n={stored.scheduledTasks} />
           {stored.firstActivityAt !== null ? (
             <p className="mt-1 text-xs text-ink-muted">Activity from {formatDate(stored.firstActivityAt)} to {formatDate(stored.lastActivityAt)}</p>
           ) : null}

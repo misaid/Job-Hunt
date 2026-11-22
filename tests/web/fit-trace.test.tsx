@@ -62,7 +62,7 @@ describe('FitTrace', () => {
     expect(region.textContent).toContain('40/40');
     expect(region.textContent).toContain('33/50');
     expect(region.querySelector('[data-fit-step="title"] [data-fit-bar]')!.getAttribute('data-fit-bar')).toBe('mint');
-    expect(region.querySelector('[data-fit-step="skills"] [data-fit-bar]')!.getAttribute('data-fit-bar')).toBe('sun');
+    expect(region.querySelector('[data-fit-step="skills"] [data-fit-bar]')!.getAttribute('data-fit-bar')).toBe('mint');
     const matched = [...region.querySelectorAll('[data-skill="matched"]')].map((n) => n.textContent);
     const missing = [...region.querySelectorAll('[data-skill="missing"]')].map((n) => n.textContent);
     expect(matched).toEqual(['Python', 'SQL']);

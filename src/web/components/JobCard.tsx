@@ -9,9 +9,9 @@ import type { JobPayload } from '../../shared/api-contract';
 type Tone = ReturnType<typeof fitTone>;
 
 /** One capsule shape for every tag on a card (the Fit pill and the stale-age chip): same height, type and radius. */
-const PILL = 'inline-flex min-h-6 items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold leading-4 tabular-nums';
+const PILL = 'inline-flex min-h-6 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold leading-4 tabular-nums';
 
-/** The Fit pill: a soft tinted capsule. The tone is the one colour a card carries (mint, sun, coral by score; quiet when there is none). */
+/** The Fit pill: a soft tinted capsule. The tone is the one colour a card carries (mint from 60, sun from 30, quiet below that or when there is none). */
 const FIT_PILL: Record<Tone, string> = {
   mint: 'bg-mint-soft text-mint-ink', sun: 'bg-sun-soft text-sun-ink', coral: 'bg-coral-soft text-coral-ink', mute: 'bg-surface-2 text-ink-muted',
 };

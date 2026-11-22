@@ -2,6 +2,19 @@
 @import "./tokens.css";
 
 /*
+ * Overrides on top of the generated tokens (tokens.css is built from docs/redesign/design-system/tokens.json and must stay
+ * as generated; fold these into tokens.json to retire this block). The dark blocks in tokens.css are more specific than a
+ * plain :root, so these two only change light mode and the scrim.
+ * surface-2: the generated #f6f5fb was 1.01:1 against the canvas, so tracks, columns and chips built on it vanished.
+ * scrim: a dark translucent wash in both themes. scrim-ink flips to near-white in dark mode, which lightened the page
+ * behind a drawer instead of dimming it; scrim-ink stays for shadows.
+ */
+:root {
+  --jh-surface-2: #eeedf6;
+  --jh-scrim: rgb(8 6 22 / 0.55);
+}
+
+/*
  * The theme toggle sets data-theme on <html>, so `dark:` utilities must follow it.
  * Tailwind's default variant tracks only the OS, which left manual Light/Dark half-applied.
  * With "system" (no attribute) the OS preference still applies via the media query below.
@@ -86,6 +99,7 @@
 }
 
 @theme inline {
+  --color-scrim: var(--jh-scrim);
   --color-background: var(--lmcp-background);
   --color-foreground: var(--lmcp-foreground);
   --color-card: var(--lmcp-card);

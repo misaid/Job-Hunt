@@ -30,7 +30,7 @@ function NumField({ value, onChange, min, max, scale = 1, ...rest }: { value: nu
 /** One group of settings: what it is on the left, its fields on the right. Groups are divided by a rule, not boxed. */
 function Section({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
   return (
-    <section className="grid gap-4 py-6 first:pt-0 md:grid-cols-[13rem_minmax(0,1fr)] md:gap-8">
+    <section className="grid gap-4 py-6 first:pt-0 last:pb-0 md:grid-cols-[13rem_minmax(0,1fr)] md:gap-8">
       <div>
         <h2 className="text-base font-extrabold text-ink">{title}</h2>
         {note === undefined ? null : <p className="mt-1 text-[13px] leading-snug text-ink-muted">{note}</p>}
@@ -124,7 +124,8 @@ export default function Settings({ payload }: SettingsProps) {
         </Section>
       </div>
 
-      {/* Stays at the bottom of the viewport while you scroll the form. It is always there; what changes is how loud it is. */}
+      {/* Only there while there is something to say or do (unsaved edits, a save in flight, its result), so a clean form reserves no space for it. It stays at the bottom of the viewport while you scroll. */}
+      {dirty || saving || message !== null ? (
       <div
         data-dirty={dirty ? 'true' : 'false'}
         className="settings-bar sticky bottom-[calc(var(--jh-nav-clear)+0.75rem)] z-10 mt-6 flex items-center justify-between gap-3 rounded-xl border border-line bg-surface-2 px-4 py-2.5"
@@ -144,11 +145,12 @@ export default function Settings({ payload }: SettingsProps) {
         <button
           type="submit"
           disabled={saving}
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-violet px-4 py-2 text-sm font-bold text-on-violet hover:bg-violet-ink disabled:opacity-40"
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-transparent bg-violet px-4 py-2 text-sm font-bold text-on-violet hover:bg-violet-ink disabled:cursor-not-allowed disabled:border-line disabled:bg-surface-2 disabled:text-ink-muted disabled:hover:bg-surface-2"
         >
           {saving ? 'Saving…' : 'Save settings'}
         </button>
       </div>
+      ) : null}
     </form>
   );
 }

@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { Archive, ArchiveRestore, ChevronRight, Megaphone } from 'lucide-react';
+import { ChevronRight, Megaphone } from 'lucide-react';
 import { Chip, StatusPill } from '@/components/Chip';
 import { EmptyState, FilterEmptyState } from '@/components/EmptyState';
 import { ExportCsvButton } from '@/components/ExportCsvButton';
@@ -10,6 +10,7 @@ import { Toast, type ToastMessage } from '@/components/Toast';
 import { Button } from '@/components/ui/button';
 import { setCampaignArchived } from '@/lib/api';
 import { formatCount, formatDate } from '@/lib/format';
+import { statusLabel } from '@/lib/labels';
 import type { CampaignsPayload } from '../../shared/api-contract';
 
 export interface CampaignsProps {
@@ -113,15 +114,18 @@ export default function Campaigns({ payload, onOpen, onChanged }: CampaignsProps
     clearStatus();
   };
 
-  const groups: FilterGroup[] = [
+  // One status value filters nothing, so the chips only show once there are two to choose between.
+  const groups: FilterGroup[] = statusCounts.size < 2 ? [] : [
     {
       key: 'status',
-      label: 'status',
+      label: 'Status',
       active: activeStatuses,
       onToggle: toggleStatus,
-      options: [...statusCounts.entries()].map(([value, count]) => ({ value, label: value, count, tone: `status-${value}` })),
+      options: [...statusCounts.entries()].map(([value, count]) => ({ value, label: statusLabel(value), count, tone: `status-${value}` })),
     },
   ];
+  // When every card is active the pill says nothing.
+  const showStatusPill = statusCounts.size > 1 || (statusCounts.size === 1 && !statusCounts.has('active'));
 
   return (
     <div className="space-y-2.5">
@@ -141,7 +145,8 @@ export default function Campaigns({ payload, onOpen, onChanged }: CampaignsProps
                 {showArchived ? 'Hide archived' : `Show archived (${archivedCount})`}
               </Button>
             )}
-          <ExportCsvButton
+            <Segmented<'created' | 'company'> label="Sort" value={sortKey} onChange={setSortKey} options={[['created', 'Newest'], ['company', 'Name']]} />
+            <ExportCsvButton
             filename="campaigns.csv"
             headers={['company', 'role', 'created', 'status', 'targets', 'contacted', 'accepted', 'replied', 'topScore']}
             rows={filtered.map((campaign) => [campaign.company, campaign.roleTitle, campaign.createdAt, campaign.status, campaign.targets, campaign.contacted, campaign.accepted, campaign.replied, campaign.topScore])}
@@ -149,9 +154,6 @@ export default function Campaigns({ payload, onOpen, onChanged }: CampaignsProps
           </>
         }
       />
-      <div className="flex justify-end">
-        <Segmented<'created' | 'company'> label="Sort" value={sortKey} onChange={setSortKey} options={[['created', 'Newest'], ['company', 'A–Z']]} />
-      </div>
       {error === null ? null : <p role="alert" className="text-sm text-destructive">{error}</p>}
       {filtered.length === 0 ? (
         visible.length === 0
@@ -161,6 +163,7 @@ export default function Campaigns({ payload, onOpen, onChanged }: CampaignsProps
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {sorted.map((campaign) => {
             const archived = isArchived(campaign);
+            const hasCounts = campaign.targets + campaign.contacted + campaign.accepted + campaign.replied > 0;
             const progress = campaign.targets === 0 ? 0 : Math.round((campaign.contacted / campaign.targets) * 100);
             return (
               <article
@@ -179,45 +182,46 @@ export default function Campaigns({ payload, onOpen, onChanged }: CampaignsProps
                     <p className="mt-1 truncate text-sm text-ink-muted">{campaign.roleTitle}</p>
                   </div>
                   <div className="flex shrink-0 items-center gap-1">
-                    {archived ? <Chip label="archived" kind="status-closed" /> : null}
-                    <StatusPill status={campaign.status} />
+                    {archived ? <Chip label="Archived" kind="status-closed" /> : null}
+                    {showStatusPill ? <StatusPill status={campaign.status} label={statusLabel(campaign.status)} /> : null}
                   </div>
                 </div>
+                {hasCounts ? (
+                  <>
                 {/* Four counts in one tray, hairlines between them; a zero is quiet so the live numbers stand out. */}
-                <dl className="mt-3 grid grid-cols-4 divide-x divide-line rounded-xl bg-surface-2 py-2.5 text-center">
-                  {([['targets', campaign.targets], ['contacted', campaign.contacted], ['accepted', campaign.accepted], ['replied', campaign.replied]] as const).map(([label, value]) => (
-                    <div key={label} className="min-w-0 px-1">
-                      <dd className={`text-lg font-extrabold leading-6 tabular-nums ${value === 0 ? 'text-ink-muted' : 'text-ink'}`}>{formatCount(value)}</dd>
-                      <dt className="text-[11px] font-medium text-ink-muted">{label}</dt>
-                    </div>
-                  ))}
-                </dl>
-                <div className="mt-3 flex items-baseline justify-between text-[11px] font-medium text-ink-muted">
-                  <span>Contacted</span>
-                  <span className="tabular-nums">{progress}%</span>
+                  <dl className="mt-3 grid grid-cols-4 divide-x divide-line rounded-xl bg-surface-2 py-2.5 text-center">
+                    {([['targets', campaign.targets], ['contacted', campaign.contacted], ['accepted', campaign.accepted], ['replied', campaign.replied]] as const).map(([label, value]) => (
+                      <div key={label} className="min-w-0 px-1">
+                        <dd className={`text-lg font-extrabold leading-6 tabular-nums ${value === 0 ? 'text-ink-muted' : 'text-ink'}`}>{formatCount(value)}</dd>
+                        <dt className="text-[11px] font-medium text-ink-muted">{label}</dt>
+                      </div>
+                    ))}
+                  </dl>
+                  <div className="mt-3 flex items-baseline justify-between text-[11px] font-medium text-ink-muted">
+                    <span>Contacted</span>
+                    <span className="tabular-nums">{progress}%</span>
+                  </div>
+                  <div role="progressbar" aria-label="Contacted share of targets" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress} className="mt-1 h-2 overflow-hidden rounded-full bg-surface-2 shadow-[inset_0_0_0_1px_var(--jh-line)]">
+                    <div className={`grow-x h-full rounded-full ${progress >= 100 ? 'bg-mint' : 'bg-violet'}`} style={{ width: `${progress}%` }} />
+                  </div>
+                  </>
+                ) : null}
                 </div>
-                <div role="progressbar" aria-label="Contacted share of targets" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress} className="mt-1 h-2 overflow-hidden rounded-full bg-surface-2 shadow-[inset_0_0_0_1px_var(--jh-line)]">
-                  <div className={`grow-x h-full rounded-full ${progress >= 100 ? 'bg-mint' : 'bg-violet'}`} style={{ width: `${progress}%` }} />
-                </div>
-                </div>
-                <div className="mt-3 flex items-center justify-between border-t border-line pt-2 text-xs text-ink-muted">
-                  <span className={`min-w-0 flex-1 truncate ${archived ? 'opacity-60' : ''}`}>{campaign.topScore === null ? 'no score' : `top score ${formatCount(campaign.topScore)}`} · {formatDate(campaign.createdAt)}</span>
-                  <Button
+                <div className="mt-3 flex items-center gap-3 border-t border-line pt-2 text-xs text-ink-muted">
+                  <span className={`min-w-0 flex-1 truncate ${archived ? 'opacity-60' : ''}`}>{campaign.topScore === null ? 'No score' : `Top score ${formatCount(campaign.topScore)}`} · {formatDate(campaign.createdAt)}</span>
+                  <button
                     type="button"
-                    variant="link"
-                    size="sm"
-                    className="h-auto min-h-6 gap-1 px-1 py-1 text-xs pointer-coarse:min-h-11 pointer-coarse:px-2"
+                    className="shrink-0 rounded px-1 py-1 text-ink-muted hover:text-ink hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:min-h-11 pointer-coarse:px-2"
                     data-archive-campaign={campaign.campaignId}
                     onClick={(event) => { event.stopPropagation(); void toggleArchived(campaign.campaignId, !archived, `${campaign.company} · ${campaign.roleTitle}`); }}
                   >
-                    {archived ? <ArchiveRestore className="h-3 w-3" aria-hidden="true" /> : <Archive className="h-3 w-3" aria-hidden="true" />}
                     {archived ? 'Restore' : 'Archive'}
-                  </Button>
+                  </button>
                   <Button
                     type="button"
                     variant="link"
                     size="sm"
-                    className="link h-auto min-h-6 gap-0.5 px-1 py-1 text-xs pointer-coarse:min-h-11 pointer-coarse:px-2"
+                    className="link h-auto min-h-6 shrink-0 gap-0.5 px-1 py-1 text-xs font-bold text-violet-ink no-underline hover:underline pointer-coarse:min-h-11 pointer-coarse:px-2"
                     data-open-campaign={campaign.campaignId}
                     onClick={(event) => { event.stopPropagation(); onOpen(campaign.campaignId); }}
                   >

@@ -6,6 +6,24 @@ import { sendJson } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import type { PromptInfo, PromptsPayload } from '../../shared/api-contract';
 
+/**
+ * The stored purpose lines for the three draft prompts all open with "Scheduled routines and your assistant's draft_outreach,
+ * for", which names tools and repeats three times. The list shows what each one is for in plain words, and nothing when
+ * that is just the title again.
+ */
+const PURPOSE: Readonly<Record<string, string>> = {
+  first_message: 'First message after someone accepts',
+  connection_note: 'Connection note',
+  follow_up: 'Follow-up',
+};
+const purposeOf = (prompt: PromptInfo): string => {
+  const line = PURPOSE[prompt.id] ?? prompt.usedFor;
+  return line.trim().toLowerCase() === prompt.title.trim().toLowerCase() ? '' : line;
+};
+
+/** Disabled reads as a flat, outlined button with muted text, not as a faded one: a faded violet is about 2:1 in dark and looks missing. */
+const SAVE_BUTTON = 'inline-flex h-9 items-center rounded-xl border border-transparent bg-violet px-4 text-sm font-bold text-on-violet hover:bg-violet-ink disabled:cursor-not-allowed disabled:border-line disabled:bg-surface-2 disabled:text-ink-muted disabled:hover:bg-surface-2';
+
 type Status = { id: string; kind: 'ok' | 'error'; text: string } | null;
 
 function PromptsEditor({ initial }: { initial: PromptsPayload }) {
@@ -101,7 +119,7 @@ function PromptsEditor({ initial }: { initial: PromptsPayload }) {
                 <b className="text-sm text-ink">{prompt.title}</b>
                 {prompt.customized ? <span className="rounded-full bg-sun-soft px-2 py-0.5 text-[11px] font-bold text-sun-ink">Customized</span> : null}
               </span>
-              <span className="mt-0.5 line-clamp-2 hidden text-xs leading-snug text-ink-muted md:block">{prompt.usedFor}</span>
+              {purposeOf(prompt) === '' ? null : <span className="mt-0.5 line-clamp-2 hidden text-xs leading-snug text-ink-muted md:block">{purposeOf(prompt)}</span>}
             </button>
           ))}
         </nav>
@@ -127,7 +145,7 @@ function PromptsEditor({ initial }: { initial: PromptsPayload }) {
                 type="button"
                 disabled={!canSave}
                 onClick={() => void save()}
-                className="inline-flex h-9 items-center rounded-xl bg-violet px-4 text-sm font-bold text-on-violet hover:bg-violet-ink disabled:opacity-40"
+                className={SAVE_BUTTON}
               >
                 Save
               </button>

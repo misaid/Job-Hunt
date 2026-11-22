@@ -33,6 +33,12 @@ describe('palette entries', () => {
     expect(scoreEntry(board, 'bo')).toBeGreaterThan(scoreEntry(people, 'go'));
   });
 
+  it('does not repeat the group on a Go to row', () => {
+    const goTo = staticEntries().filter((e) => e.group === 'Go to');
+    expect(goTo).toHaveLength(6);
+    expect(goTo.every((e) => e.hint === '')).toBe(true);
+  });
+
   it('only ever navigates: no entry carries a send, approve, archive or delete action', () => {
     const kinds = new Set([...staticEntries(), ...dataEntries(data)].map((e) => e.target.kind));
     expect([...kinds].sort()).toEqual(['campaign', 'help', 'job', 'person', 'tab']);

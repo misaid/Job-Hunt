@@ -126,9 +126,11 @@ describe('applyStageChange', () => {
 describe('fitTone', () => {
   it('maps fit to a tone', () => {
     expect(fitTone(80)).toBe('mint');
-    expect(fitTone(75)).toBe('mint');
-    expect(fitTone(50)).toBe('sun');
-    expect(fitTone(49)).toBe('coral');
+    expect(fitTone(60)).toBe('mint');
+    expect(fitTone(59)).toBe('sun');
+    expect(fitTone(30)).toBe('sun');
+    expect(fitTone(29)).toBe('mute');
+    expect(fitTone(0)).toBe('mute');
     expect(fitTone(null)).toBe('mute');
   });
 });

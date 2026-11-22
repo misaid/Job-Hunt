@@ -4,6 +4,7 @@ import { EmptyState } from '@/components/EmptyState';
 import { FilterBar, type FilterGroup } from '@/components/FilterBar';
 import { Card, CardContent } from '@/components/ui/card';
 import { formatCount, formatPercent } from '@/lib/format';
+import { variantLabel } from '@/lib/labels';
 import type { VariantPayload, VariantsPayload } from '../../shared/api-contract';
 import type { VariantStage } from '../../types';
 
@@ -140,21 +141,19 @@ function VariantCard({ variant }: { variant: VariantPayload }) {
         <div className="flex items-center justify-between gap-2">
           <h3 className="truncate text-sm font-extrabold">
             <span data-variant-code={variant.code} className="mr-1.5 rounded bg-muted px-1.5 py-0.5 font-mono text-xs">{variant.code}</span>
-            {variant.name}
+            {variantLabel(variant.name)}
           </h3>
           <FileEdit className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
         </div>
         <p className="line-clamp-3 whitespace-pre-wrap rounded-lg bg-muted/60 p-2 text-xs text-muted-foreground">
           {variant.template.trim() === '' ? 'No text.' : variant.template}
         </p>
-        {variant.stats === null ? (
-          <p className="empty text-xs text-muted-foreground">No sends yet.</p>
-        ) : (
+        {variant.stats === null || variant.stats.sent === 0 ? null : (
           <dl className="grid grid-cols-4 gap-2 border-t pt-2 text-center text-xs">
-            <Stat label="sent" value={formatCount(variant.stats.sent)} />
-            <Stat label="accepted" value={formatCount(variant.stats.accepted)} />
-            <Stat label="accept" value={formatPercent(variant.stats.acceptRate)} tone="text-mint-ink" />
-            <Stat label="reply" value={formatPercent(variant.stats.replyRate)} tone="text-sky-600 dark:text-sky-400" />
+            <Stat label="Sent" value={variant.stats.sent} format={formatCount} />
+            <Stat label="Accepted" value={variant.stats.accepted} format={formatCount} />
+            <Stat label="Accept rate" value={variant.stats.acceptRate} format={formatPercent} tone="text-mint-ink" />
+            <Stat label="Reply rate" value={variant.stats.replyRate} format={formatPercent} tone="text-sky-ink" />
           </dl>
         )}
       </CardContent>
@@ -162,11 +161,12 @@ function VariantCard({ variant }: { variant: VariantPayload }) {
   );
 }
 
-function Stat({ label, value, tone }: { label: string; value: string; tone?: string }) {
+/** A zero is neutral: a 0% accept rate is not good news, so it never takes the positive colour. */
+function Stat({ label, value, format, tone }: { label: string; value: number; format: (value: number) => string; tone?: string }) {
   return (
     <div>
-      <dt className="text-[10px] uppercase tracking-wide text-muted-foreground">{label}</dt>
-      <dd className={`font-semibold tabular-nums ${tone ?? ''}`}>{value}</dd>
+      <dt className="text-[11px] text-muted-foreground">{label}</dt>
+      <dd className={`font-semibold tabular-nums ${value === 0 ? 'text-ink-muted' : tone ?? ''}`}>{format(value)}</dd>
     </div>
   );
 }

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useReducer, useRef, useState, type Ref } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { AlarmClock, Check } from 'lucide-react';
-import { useEndpoint, postJson } from '@/lib/api';
+import { ApiError, useEndpoint, postJson } from '@/lib/api';
 import { useActionsAvailable } from '@/lib/actions-available';
 import { browserBusyText, canReview, describeActionError, READONLY_TEXT, draftSeed, variantSeed, CHECK_DEBOUNCE_MS, ReviewFlow, type ActionError } from '@/lib/compose';
 import DraftEditor from '@/components/DraftEditor';
@@ -18,6 +18,8 @@ import { formatAge } from '@/lib/format';
 import { summarizeAccepted, summarizeInbox } from '@/lib/checks';
 import type { CheckAcceptedResult, CheckInboxResult, DraftCheck, PersonDetailPayload, ReadAndDraftResult, SummaryPayload, VariantDraftResult, VariantsPayload } from '../../shared/api-contract';
 import type { SnoozedEntry } from '../../shared/analytics-contract';
+
+const CHECK_FAILED_TEXT = 'Could not check the draft. Try again.';
 
 const TONE_FLAG = { mint: 'bg-mint-soft text-mint-ink', violet: 'bg-violet-soft text-violet-ink', sun: 'bg-sun-soft text-sun-ink' } as const;
 
@@ -198,7 +200,7 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
     <div className="space-y-3">
       <NotificationsStrip />
       <div className="flex flex-wrap items-center gap-x-5 gap-y-3 surface-card rounded-2xl bg-surface px-4 py-3 text-sm text-ink-muted sm:gap-x-6 sm:py-2.5">
-        <span><b className="mr-1 text-lg tabular-nums text-ink">{payload.counts.sent + done.size}</b> {payload.counts.sent + done.size === 1 ? 'message' : 'messages'} sent</span>
+        <span title="Invites and messages"><b className="mr-1 text-lg tabular-nums text-ink">{payload.counts.sent + done.size}</b> sent<span className="sr-only"> (invites and messages)</span></span>
         <span><b className="mr-1 text-lg tabular-nums text-ink">{payload.counts.accepted}</b> accepted</span>
         {triage ? null : <span><b className="mr-1 text-lg tabular-nums text-ink">{all.length}</b> to do</span>}
         <div className="grid w-full grid-cols-2 gap-2 sm:ml-auto sm:flex sm:w-auto sm:flex-wrap sm:items-center">
@@ -457,8 +459,14 @@ function PersonPane({ personId, mediaKey, title, subtitle, score, rung, snoozedA
     let live = true;
     const timer = setTimeout(() => {
       postJson<DraftCheck>(`${base}/draft-check`, { text: draft })
-        .then((result) => { if (live) setCheck(result); })
-        .catch((err: unknown) => { if (live) { const described = fail(err); if (described.kind !== 'readonly') setActionError(described); } });
+        .then((result) => { if (live) { setCheck(result); setActionError((previous) => (previous?.text === CHECK_FAILED_TEXT ? null : previous)); } })
+        .catch((err: unknown) => {
+          if (!live) return;
+          const described = fail(err);
+          if (described.kind === 'readonly') return;
+          // A dropped connection reads "Failed to fetch" in the browser; the owner needs the fix, not the raw string.
+          setActionError(err instanceof ApiError ? described : { kind: 'other', text: CHECK_FAILED_TEXT });
+        });
     }, CHECK_DEBOUNCE_MS);
     return () => { live = false; clearTimeout(timer); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -739,7 +747,7 @@ export function ComposeView({ name, waiting, draft, check, checks, busy, editLoc
           {notHumanized ? <p role="status" className="mt-2 text-xs text-coral-ink">Not humanized: the humanizer pass failed. Edit it before sending; unchanged, it is refused.</p> : null}
         </div>
       )}
-      <div className="mt-3 flex flex-wrap items-center gap-2 [&>button:first-child]:max-sm:flex-1">
+      <div className={`${picker !== undefined && draft === null ? 'mt-1' : 'mt-3'} flex flex-wrap items-center gap-2 [&>button:first-child]:max-sm:flex-1`}>
         {draft === null ? (
           waiting ? (
             <Button type="button" variant="cta" disabled={busy || readonly || (browserBusy !== null && !busy)} title={readonly ? READONLY_TEXT : browserBusy !== null && !busy ? browserBusyText(browserBusy) : undefined} onClick={onRead} className="px-3.5 disabled:pointer-events-auto disabled:cursor-not-allowed disabled:hover:bg-violet pointer-coarse:h-11">
@@ -750,7 +758,7 @@ export function ComposeView({ name, waiting, draft, check, checks, busy, editLoc
           <Button ref={reviewRef} type="button" variant="cta" disabled={!gate.enabled || readonly} title={readonly ? READONLY_TEXT : gate.reason ?? undefined} onClick={onReview} className="px-3.5 disabled:pointer-events-auto disabled:cursor-not-allowed disabled:hover:bg-violet pointer-coarse:h-11">Review and send</Button>
         )}
         {draft === null ? (
-          <button type="button" disabled={busy || readonly} className="inline-flex h-9 items-center rounded-xl px-3 text-sm font-bold text-violet-ink hover:bg-surface disabled:cursor-not-allowed disabled:opacity-50 pointer-coarse:h-11" onClick={onWriteOwn}>Write my own</button>
+          <button type="button" disabled={busy || readonly} className="inline-flex h-8 items-center rounded-lg text-sm font-bold text-violet-ink hover:underline disabled:cursor-not-allowed disabled:opacity-50 pointer-coarse:h-11" onClick={onWriteOwn}>Write my own</button>
         ) : null}
       </div>
       {children === undefined || children === null ? null : <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-2 border-t border-line pt-3">{children}</div>}
@@ -778,9 +786,10 @@ function SayHiSlot({ children, onReady, ...picker }: Omit<React.ComponentProps<t
   }, [ready, onReady]);
   if (!ready) return null;
   return (
-    <div className="space-y-2">
+    <div>
       <SayHiPicker variants={variants} {...picker} />
-      <div aria-live="polite" className="min-h-4 space-y-0.5 text-xs text-ink">{children}</div>
+      {/* Always in the page so a screen reader hears what is added; it takes no room while empty. */}
+      <div aria-live="polite" className="mt-2 space-y-0.5 text-xs text-ink empty:mt-0">{children}</div>
     </div>
   );
 }

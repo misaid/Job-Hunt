@@ -28,7 +28,7 @@ export default function ReviewDialog({ review, onConfirm, onCancel, sending, err
   // Focus starts on the safe choice (back out), never on the button that sends.
   useModalFocus(dialog, { initialFocus: '[data-autofocus]', onEscape: close, paused: !present });
   return (
-    <motion.div className={`fixed inset-0 z-40 flex items-end justify-center bg-scrim-ink/50 p-3 sm:items-center sm:p-4 ${present ? '' : 'pointer-events-none'}`} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: { duration: 0.15 } }} transition={{ duration: 0.2 }} onMouseDown={(event) => { if (event.target === event.currentTarget) close(); }}>
+    <motion.div className={`fixed inset-0 z-40 flex items-end justify-center bg-scrim p-3 sm:items-center sm:p-4 ${present ? '' : 'pointer-events-none'}`} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: { duration: 0.15 } }} transition={{ duration: 0.2 }} onMouseDown={(event) => { if (event.target === event.currentTarget) close(); }}>
       <motion.div ref={dialog} role="dialog" aria-modal="true" aria-label="Review before sending" className="max-h-[calc(100dvh-1.5rem)] w-full max-w-lg space-y-3 overflow-y-auto overscroll-contain rounded-2xl bg-surface p-4 shadow-lg sm:p-5" initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.97, transition: { duration: 0.15, ease: [0.23, 1, 0.32, 1] } }} transition={{ duration: 0.2, ease: [0.23, 1, 0.32, 1] }}>
         <div className="flex items-center gap-3">
           <Media kind="person" mediaKey={recipient.mediaKey} label={recipient.name} />

@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { Badge } from '@/components/ui/badge';
+import { statusLabel } from '@/lib/labels';
 import { toneFor } from '@/lib/status-tone';
 import { cn } from '@/lib/utils';
 
@@ -41,7 +42,7 @@ export function Chip({ label, kind = '', icon, className, title }: ChipProps) {
 export function StatusPill({ status, label, className }: { status: string; label?: string; className?: string }) {
   return (
     <Chip
-      label={label ?? status.replace(/_/g, ' ')}
+      label={label ?? statusLabel(status)}
       kind={`status-${status}`}
       icon={<span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current" />}
       className={cn('gap-1.5 whitespace-nowrap', className)}

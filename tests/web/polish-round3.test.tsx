@@ -48,10 +48,11 @@ describe('boardSummary', () => {
     const stat = (label: string): string => new RegExp(`data-board-stat="${label}"[^>]*>(?:<[^>]+>)*?<b[^>]*>(\\d+)</b>`).exec(html)?.[1] ?? 'missing';
     expect(stat('open application' + 's')).toBe('7');
     expect(stat('campaign started')).toBe('2');
-    expect(stat('applied or later')).toBe('5');
+    // The strip does not repeat what the first two numbers already say.
+    expect(html).not.toContain('applied or later');
     expect(stat('stale')).toBe('1');
     // The column headings agree with the strip.
-    const columns = [...html.matchAll(/<h3[^>]*data-stage-heading="[a-z_]+"[^>]*>[^<]*<span[^>]*>(\d+)<\/span>/g)].map((m) => Number(m[1]));
+    const columns = [...html.matchAll(/<h2[^>]*data-stage-heading="[a-z_]+"[^>]*>[^<]*<span[^>]*>(\d+)<\/span>/g)].map((m) => Number(m[1]));
     expect(columns).toEqual([2, 3, 1, 0, 1]);
     expect(columns.reduce((a, b) => a + b, 0)).toBe(7);
   });

@@ -4,8 +4,7 @@ import { X } from 'lucide-react';
 import { fitTone, stageLabel, stageTimeline } from '@/lib/board';
 import { Button } from '@/components/ui/button';
 import { FitTrace } from '@/components/FitTrace';
-import { ToolChipRow } from '@/components/ToolChip';
-import { stageChips, stageSummary } from '@/lib/activity';
+import { statusLabel } from '@/lib/labels';
 import { useModalFocus } from '@/lib/modal-focus';
 import type { JobDetailPayload } from '../../shared/api-contract';
 
@@ -61,7 +60,7 @@ export default function JobPanel({ detail, onClose, onOpenCampaign, onOpenOutrea
   const total = fit?.total ?? job.fit;
   return (
     <Fragment>
-      <motion.div className="fixed inset-0 z-40 bg-scrim-ink/40" onClick={onClose} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} />
+      <motion.div className="fixed inset-0 z-40 bg-scrim" onClick={onClose} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} />
       <motion.aside
         ref={panel}
         role="dialog"
@@ -83,12 +82,14 @@ export default function JobPanel({ detail, onClose, onOpenCampaign, onOpenOutrea
           {job.postedText === '' ? null : <span className={`${flag} bg-surface-2 text-ink-muted`}>{job.postedText}</span>}
         </div>
 
-        <StageHistoryChips history={detail.history ?? []} />
         <StageTimeline history={detail.history ?? []} />
 
         {total === null ? null : (
           <div className="mt-4 flex items-center gap-4">
-            <div className={`text-5xl font-extrabold tabular-nums ${FIT_TEXT[fitTone(total)]}`}>{total}</div>
+            <div>
+              <div className="text-xs font-bold text-ink-muted">Fit</div>
+              <div className={`text-5xl font-extrabold leading-none tabular-nums ${FIT_TEXT[fitTone(total)]}`}>{total}</div>
+            </div>
             {fit === null ? null : (
               <ul className="text-sm text-ink-muted">
                 {fit.partial ? null : <li>Skills match · {fit.breakdown.skills}/50</li>}
@@ -101,7 +102,7 @@ export default function JobPanel({ detail, onClose, onOpenCampaign, onOpenOutrea
 
         {fit === null ? null : (
           <>
-            <h4 className="mb-1.5 mt-5 text-sm font-extrabold text-ink">Skills</h4>
+            <h3 className="mb-1.5 mt-5 text-sm font-extrabold text-ink">Skills</h3>
             {fit.partial && fit.matchedSkills.length + fit.missingSkills.length === 0 ? <p className="mb-1.5 text-xs text-ink-muted">Skills unknown without a description</p> : null}
             <div className="flex flex-wrap gap-1.5">
               {fit.matchedSkills.map((skill) => <span key={skill} className={`${flag} bg-mint-soft text-mint-ink`}>✓ {skill}</span>)}
@@ -111,7 +112,7 @@ export default function JobPanel({ detail, onClose, onOpenCampaign, onOpenOutrea
           </>
         )}
 
-        <h4 className="mb-1.5 mt-5 text-sm font-extrabold text-ink">Description</h4>
+        <h3 className="mb-1.5 mt-5 text-sm font-extrabold text-ink">Description</h3>
         {editing ? (
           <div className="space-y-2">
             <textarea aria-label="Job description" className="h-48 w-full rounded-xl bg-surface-2 p-2.5 text-sm text-ink" value={draft} onChange={(event) => setDraft(event.target.value)} />
@@ -133,7 +134,7 @@ export default function JobPanel({ detail, onClose, onOpenCampaign, onOpenOutrea
           </>
         )}
 
-        <h4 className="mb-1.5 mt-5 text-sm font-extrabold text-ink">Best contacts</h4>
+        <h3 className="mb-1.5 mt-5 text-sm font-extrabold text-ink">Best contacts</h3>
         {topContacts.length === 0 ? (
           <p className="text-sm text-ink-muted">No contacts found.</p>
         ) : (
@@ -141,7 +142,7 @@ export default function JobPanel({ detail, onClose, onOpenCampaign, onOpenOutrea
             {topContacts.map((contact) => (
               <li key={contact.id} className="flex flex-wrap items-center gap-2 text-sm">
                 <b className="text-ink">{contact.name}</b>
-                <span className={`${flag} bg-surface-2 text-ink-muted`}>{contact.status}</span>
+                {contact.status === null ? null : <span className={`${flag} bg-surface-2 text-ink-muted`}>{statusLabel(contact.status)}</span>}
                 <small className="text-ink-muted">{contact.headline} · score {contact.score}</small>
               </li>
             ))}
@@ -155,7 +156,7 @@ export default function JobPanel({ detail, onClose, onOpenCampaign, onOpenOutrea
 
         {cleared ? null : (
           <>
-            <h4 className="mb-1.5 mt-5 text-sm font-extrabold text-ink">Interview</h4>
+            <h3 className="mb-1.5 mt-5 text-sm font-extrabold text-ink">Interview</h3>
             <div className="flex flex-wrap items-center gap-2">
               <input
                 type="datetime-local"
@@ -191,20 +192,13 @@ export default function JobPanel({ detail, onClose, onOpenCampaign, onOpenOutrea
 }
 
 /** Read-only: one segment per stage the job has been in, from the stored history. */
-/** The stage history as a row of chips with a count line. The timeline below keeps the day counts. */
-function StageHistoryChips({ history }: { history: { status: string; at: string }[] }) {
-  const chips = stageChips(history, new Date());
-  if (chips.length === 0) return null;
-  return <ToolChipRow label="Stage history" summary={stageSummary(chips)} chips={chips} className="mt-4" />;
-}
-
 function StageTimeline({ history }: { history: { status: string; at: string }[] }) {
   const segments = stageTimeline(history, new Date());
   if (segments.length === 0) return null;
   const date = (iso: string): string => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
   return (
     <section aria-label="Stage timeline" className="mt-4">
-      <h4 className="mb-1.5 text-sm font-extrabold text-ink">Timeline</h4>
+      <h3 className="mb-1.5 text-sm font-extrabold text-ink">Timeline</h3>
       <div className="flex h-2 gap-0.5 overflow-hidden rounded-full" aria-hidden="true">
         {segments.map((segment, i) => <span key={`${segment.at}-${i}`} className={`block h-full ${SEGMENT_TONE[segment.status] ?? 'bg-line'}`} style={{ width: `${segment.share * 100}%` }} />)}
       </div>
