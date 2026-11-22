@@ -6,7 +6,9 @@ import type { EndpointResult } from '@/lib/api';
 import type { ScheduledPayload, ScheduledTaskRow } from '../../shared/api-contract';
 
 /** The rows for a list of scheduled tasks, or the empty state. Read-only: no row has a button. `compact` is the tight version inside another card. */
-export function ScheduledTaskList({ tasks, now, compact = false }: { tasks: readonly ScheduledTaskRow[]; now: Date; compact?: boolean }) {
+export function ScheduledTaskList({ tasks: all, now, compact = false }: { tasks: readonly ScheduledTaskRow[]; now: Date; compact?: boolean }) {
+  // Paused tasks are leftovers: they never run, so the list only shows the ones that do.
+  const tasks = all.filter((task) => task.enabled);
   if (tasks.length === 0) {
     return compact
       ? <p data-scheduled-empty className="text-sm text-ink-muted">Nothing is scheduled.</p>
