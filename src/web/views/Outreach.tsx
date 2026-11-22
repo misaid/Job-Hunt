@@ -9,6 +9,7 @@ import SayHiPicker from '@/components/SayHiPicker';
 import { SECONDARY_BUTTON, SnoozeGroup } from '@/components/SnoozeGroup';
 import { Spinner } from '@/components/Spinner';
 import ReviewDialog from '@/components/ReviewDialog';
+import { Media } from '@/components/Media';
 import { Button } from '@/components/ui/button';
 import NotificationsStrip from '@/components/NotificationsStrip';
 import { Toast, type ToastMessage } from '@/components/Toast';
@@ -253,7 +254,7 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
           ) : null}
           <div className={triage ? 'grid grid-cols-1 gap-3 xl:grid-cols-[minmax(0,1fr)_280px]' : 'grid grid-cols-1 gap-3 lg:grid-cols-[290px_minmax(0,1fr)] xl:grid-cols-[290px_minmax(0,1fr)_280px]'}>
             {triage ? null : <Queue groups={groups} currentId={current.personId} onPick={setPicked} disabled={sending} snoozed={snoozedRows} onWake={(personId) => void unsnooze(personId)} />}
-            <PersonPane key={current.personId} personId={current.personId} snoozedAt={current.snoozedAt} title={current.title} subtitle={current.subtitle} score={current.score} rung={current.rung} onSnooze={snooze} onSkip={current.rung === 'accepted_not_messaged' || current.rung === 'drafted_unsent' ? skip : undefined} campaignId={current.campaignId} memory={memory} focusNext={focusNext} onOpenPerson={onOpenPerson} locked={sending} onSendingChange={setSending} onSent={sent} commands={commands} onToast={setToast} browserBusy={browserBusy} />
+            <PersonPane key={current.personId} personId={current.personId} mediaKey={current.mediaKey} snoozedAt={current.snoozedAt} title={current.title} subtitle={current.subtitle} score={current.score} rung={current.rung} onSnooze={snooze} onSkip={current.rung === 'accepted_not_messaged' || current.rung === 'drafted_unsent' ? skip : undefined} campaignId={current.campaignId} memory={memory} focusNext={focusNext} onOpenPerson={onOpenPerson} locked={sending} onSendingChange={setSending} onSent={sent} commands={commands} onToast={setToast} browserBusy={browserBusy} />
           </div>
         </>
       )}
@@ -318,7 +319,7 @@ function Queue({ groups, currentId, onPick, disabled, snoozed, onWake }: { group
       <div ref={strip} className="flex snap-x snap-mandatory gap-4 overflow-x-auto overscroll-x-contain pb-1 [scrollbar-width:none] lg:block lg:space-y-3 lg:overflow-visible lg:pb-0 [&::-webkit-scrollbar]:hidden">
         {groups.map((group) => (
           <div key={group.rung} className="flex shrink-0 flex-col lg:block">
-            <div className="mb-1 flex items-center justify-between gap-2 px-2 text-xs font-extrabold uppercase tracking-wide text-ink-muted"><span>{group.label}</span><span className="tabular-nums">{group.entries.length}</span></div>
+            <div className="mb-1.5 flex items-center justify-between gap-2 px-2 pt-1 text-sm font-bold text-ink"><span>{group.label}</span><span className="rounded-full bg-surface-2 px-2 text-xs font-semibold leading-5 tabular-nums text-ink-muted">{group.entries.length}</span></div>
             <div className="flex gap-1.5 lg:block">
               <AnimatePresence initial={false}>
                 {group.entries.map((entry) => {
@@ -333,12 +334,21 @@ function Queue({ groups, currentId, onPick, disabled, snoozed, onWake }: { group
                         disabled={disabled}
                         title={disabled ? 'Wait for the send to finish' : undefined}
                         onClick={() => onPick(entry.personId)}
-                        className={`pick-row block h-full w-full rounded-xl px-2.5 py-2 text-left ${on ? 'bg-violet-soft' : 'bg-surface-2/60 hover:bg-surface-2 lg:bg-transparent lg:hover:bg-surface-2'}`}
+                        className={`pick-row block h-full w-full rounded-xl px-2.5 py-2.5 text-left ${on ? 'bg-violet-soft' : 'bg-surface-2/60 hover:bg-surface-2 lg:bg-transparent lg:hover:bg-surface-2'}`}
                       >
-                        <b className="block truncate text-sm text-ink">{entry.title}</b>
-                        <small className={`block truncate text-xs ${on ? 'text-ink' : 'text-ink-muted'}`}>{entry.subtitle}</small>
-                        <small className={`mt-1 inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-bold leading-4 ring-1 ring-inset ring-current/15 ${TONE_FLAG[group.tone]}`}><span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-current" />{entry.detail ?? group.label}</small>
-                        {entry.snoozedAt === undefined ? null : <small className="ml-1 mt-1 inline-block rounded-full bg-sun-soft px-2 py-0.5 text-[11px] font-bold leading-4 text-sun-ink ring-1 ring-inset ring-current/15">{snoozedLabel(entry.snoozedAt)}</small>}
+                        <span className="flex items-center gap-2.5">
+                          <Media kind="person" mediaKey={entry.mediaKey} label={entry.title} className="h-9 w-9" />
+                          <span className="min-w-0 flex-1">
+                            <b className="block truncate text-sm text-ink">{entry.title}</b>
+                            <small className={`block truncate text-xs ${on ? 'text-ink' : 'text-ink-muted'}`}>{entry.subtitle}</small>
+                          </span>
+                        </span>
+                        {entry.detail === undefined && entry.snoozedAt === undefined ? null : (
+                          <span className="mt-1.5 flex flex-wrap gap-1 pl-[2.875rem]">
+                            {entry.detail === undefined ? null : <small className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-bold leading-4 ${TONE_FLAG[group.tone]}`}>{entry.detail}</small>}
+                            {entry.snoozedAt === undefined ? null : <small className="inline-block rounded-full bg-sun-soft px-2 py-0.5 text-[11px] font-bold leading-4 text-sun-ink">{snoozedLabel(entry.snoozedAt)}</small>}
+                          </span>
+                        )}
                       </button>
                     </motion.div>
                   );
@@ -350,7 +360,7 @@ function Queue({ groups, currentId, onPick, disabled, snoozed, onWake }: { group
       </div>
       {snoozed.length === 0 ? null : (
         <details className="mt-2 px-1 lg:mt-3">
-          <summary className="cursor-pointer px-1 py-2 text-xs font-extrabold uppercase tracking-wide text-ink-muted pointer-coarse:py-3 lg:py-1 lg:pointer-coarse:py-3">Snoozed ({snoozed.length})</summary>
+          <summary className="cursor-pointer px-1 py-2 text-sm font-bold text-ink-muted pointer-coarse:py-3 lg:py-1 lg:pointer-coarse:py-3">Snoozed ({snoozed.length})</summary>
           <SnoozedList rows={snoozed} onWake={onWake} className="mt-1" />
         </details>
       )}
@@ -358,12 +368,12 @@ function Queue({ groups, currentId, onPick, disabled, snoozed, onWake }: { group
   );
 }
 
-function PersonPane({ personId, title, subtitle, score, rung, snoozedAt, onSnooze, onSkip, campaignId, memory, focusNext, onOpenPerson, locked, onSendingChange, onSent, commands, onToast, browserBusy }: {
+function PersonPane({ personId, mediaKey, title, subtitle, score, rung, snoozedAt, onSnooze, onSkip, campaignId, memory, focusNext, onOpenPerson, locked, onSendingChange, onSent, commands, onToast, browserBusy }: {
   /** What holds the browser, or null: Read thread and draft waits for it. */
   browserBusy: string | null;
   /** Speaks through Outreach's toast, which carries the Undo when a pick replaces the owner's text. */
   onToast: (toast: ToastMessage) => void;
-  personId: string; snoozedAt: string | undefined; memory: { current: Map<string, PaneMemory> }; focusNext: { current: boolean }; title: string; subtitle: string; score: number | undefined; rung: QueueGroup['rung']; locked: boolean; onSendingChange: (sending: boolean) => void; onSent: (name: string, personId: string) => void; commands: { current: PaneCommands | null };
+  personId: string; mediaKey: string | null; snoozedAt: string | undefined; memory: { current: Map<string, PaneMemory> }; focusNext: { current: boolean }; title: string; subtitle: string; score: number | undefined; rung: QueueGroup['rung']; locked: boolean; onSendingChange: (sending: boolean) => void; onSent: (name: string, personId: string) => void; commands: { current: PaneCommands | null };
   onSnooze: (personId: string, days: number) => Promise<void>; onSkip: ((personId: string, campaignId: string | undefined, rung: string) => Promise<void>) | undefined; campaignId: string | undefined; onOpenPerson: ((personId: string) => void) | undefined;
 }) {
   const waiting = rung === 'replied_awaiting';
@@ -627,12 +637,15 @@ function PersonPane({ personId, title, subtitle, score, rung, snoozedAt, onSnooz
   return (
     <>
       <section className="surface-card min-w-0 space-y-3 rounded-2xl bg-surface p-3 sm:p-4">
-        <div className="min-w-0">
-          <h2 ref={headingRef} tabIndex={-1} className="break-words text-xl font-extrabold text-ink outline-none">{title}</h2>
-          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1">
-            <small className="min-w-0 break-words text-ink-muted">{subtitle}</small>
-            {snoozedAt === undefined ? null : <span className="rounded-full bg-sun-soft px-2 py-0.5 text-xs font-bold text-sun-ink">{snoozedLabel(snoozedAt)}</span>}
-            {score === undefined ? null : <span className="rounded-full bg-surface-2 px-2 py-0.5 text-xs font-bold text-ink-muted">score {score}</span>}
+        <div className="flex min-w-0 items-start gap-3 border-b border-line pb-3">
+          <Media kind="person" mediaKey={mediaKey} label={title} className="h-12 w-12 text-base" />
+          <div className="min-w-0 flex-1">
+            <h2 ref={headingRef} tabIndex={-1} className="break-words text-xl font-extrabold leading-tight text-ink outline-none">{title}</h2>
+            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+              <small className="min-w-0 break-words text-ink-muted">{subtitle}</small>
+              {snoozedAt === undefined ? null : <span className="rounded-full bg-sun-soft px-2 py-0.5 text-xs font-bold text-sun-ink">{snoozedLabel(snoozedAt)}</span>}
+              {score === undefined ? null : <span className="rounded-full bg-surface-2 px-2 py-0.5 text-xs font-bold text-ink-muted">score {score}</span>}
+            </div>
           </div>
         </div>
         {error === null ? null : <p className="text-sm text-coral-ink">{error}</p>}
@@ -723,8 +736,8 @@ export interface ComposeViewProps {
 export function ComposeView({ name, waiting, draft, check, checks, busy, editLocked = false, filling = false, readonly, browserBusy = null, error, onRead, onChange, onWriteOwn, onReview, reviewRef, picker, pickerReady = false, notHumanized = false, children }: ComposeViewProps) {
   const gate = canReview(check, busy || filling);
   return (
-    <div className="rounded-xl bg-violet-soft p-3 sm:p-3.5">
-      <small className="text-xs font-bold text-violet-ink">{draft === null ? 'No draft yet' : 'Draft · not sent'}</small>
+    <div className="rounded-xl border border-line bg-surface-2/60 p-3 sm:p-3.5">
+      <small className="inline-flex items-center gap-1.5 text-xs font-bold text-ink"><span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${draft === null ? 'bg-ink-muted' : 'bg-sun-ink'}`} />{draft === null ? 'No draft yet' : 'Draft · not sent'}</small>
       {picker === undefined ? null : <div className="mt-2">{picker}</div>}
       {draft === null ? null : (
         <div className="mt-2">
@@ -743,10 +756,10 @@ export function ComposeView({ name, waiting, draft, check, checks, busy, editLoc
           <Button ref={reviewRef} type="button" variant="cta" disabled={!gate.enabled || readonly} title={readonly ? READONLY_TEXT : gate.reason ?? undefined} onClick={onReview} className="px-3.5 disabled:pointer-events-auto disabled:cursor-not-allowed disabled:hover:bg-violet pointer-coarse:h-11">Review and send</Button>
         )}
         {draft === null ? (
-          <button type="button" disabled={busy || readonly} className="inline-flex h-9 items-center rounded-xl px-3 text-sm font-bold text-violet-ink hover:bg-surface/70 disabled:cursor-not-allowed disabled:opacity-50 pointer-coarse:h-11" onClick={onWriteOwn}>Write my own</button>
+          <button type="button" disabled={busy || readonly} className="inline-flex h-9 items-center rounded-xl px-3 text-sm font-bold text-violet-ink hover:bg-surface disabled:cursor-not-allowed disabled:opacity-50 pointer-coarse:h-11" onClick={onWriteOwn}>Write my own</button>
         ) : null}
       </div>
-      {children === undefined || children === null ? null : <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-2 border-t border-violet-ink/15 pt-3">{children}</div>}
+      {children === undefined || children === null ? null : <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-2 border-t border-line pt-3">{children}</div>}
       {draft === null && !waiting ? <p className="mt-1 text-xs text-ink">{pickerReady ? 'Pick a variant above, or write one here.' : 'Ask your assistant to prepare a first message, or write one here.'}</p> : null}
       {readonly ? <p role="status" className="mt-2 text-sm text-coral-ink">{READONLY_TEXT}</p> : null}
       {readonly || draft === null || draft.trim() === '' || gate.reason === null || check === null ? null : <p className="mt-2 text-xs text-ink">{gate.reason}</p>}
@@ -781,13 +794,21 @@ function SayHiSlot({ children, onReady, ...picker }: Omit<React.ComponentProps<t
 function SidePane({ detail }: { detail: PersonDetailPayload | null }) {
   if (detail === null) return <aside className="hidden xl:block" />;
   const b = detail.scoreBreakdown;
-  const parts: [string, number][] = b === null ? [] : [['Role fit', b.functionRelevance], ['Persona', b.persona], ['Degree', b.degreeBonus], ['Mutual', b.mutualBonus]];
+  // What each part can add at most, from the scoring rules, so the bar shows how much of it this person earned.
+  const parts: [string, number, number][] = b === null ? [] : [['Role fit', b.functionRelevance, 40], ['Persona', b.persona, 25], ['Degree', b.degreeBonus, 15], ['Mutual', b.mutualBonus, 10]];
   return (
     <aside className="surface-card min-w-0 space-y-4 rounded-2xl bg-surface p-3 sm:p-4 lg:col-span-2 xl:col-span-1">
       <div>
-        <h4 className="mb-1.5 text-sm font-extrabold text-ink">Why this person{b === null ? '' : ` · ${b.total}`}</h4>
+        <h4 className="mb-2 text-sm font-extrabold text-ink">Why this person{b === null ? '' : ` · ${b.total}`}</h4>
         {b === null ? <p className="text-sm text-ink-muted">No score recorded.</p> : (
-          <ul className="space-y-1 text-sm text-ink-muted">{parts.map(([label, value]) => <li key={label} className="flex justify-between"><span>{label}</span><b className="text-ink">{value}</b></li>)}</ul>
+          <ul className="space-y-2.5 text-sm text-ink-muted">
+            {parts.map(([label, value, max]) => (
+              <li key={label}>
+                <div className="flex justify-between"><span>{label}</span><b className="tabular-nums text-ink">{value}</b></div>
+                <div aria-hidden="true" className="mt-1 h-1 overflow-hidden rounded-full bg-surface-2"><div className="h-full rounded-full bg-violet" style={{ width: `${Math.min(100, Math.round((value / max) * 100))}%` }} /></div>
+              </li>
+            ))}
+          </ul>
         )}
       </div>
       <div>
