@@ -77,6 +77,13 @@ export function registerTaskTools(server: McpServer, deps: Deps, opts: { client?
   );
 
   registerTool(
+    server, deps, 'delete_scheduled_task',
+    `Delete a scheduled task and its run history for good. Use cancel_scheduled_task to keep the history. Refused while the task is running. ${SCOPE}`,
+    z.object({ id: z.string().min(1) }),
+    async (d, input) => ({ deleted: taskView(d.store.deleteTask(input.id)) }),
+  );
+
+  registerTool(
     server, deps, 'list_notifications',
     'List review-needed notifications written by scheduled routines, newest first.',
     z.object({ unreadOnly: z.boolean().optional() }),

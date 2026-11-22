@@ -272,6 +272,11 @@ export class Store {
     return this.update((doc) => tasks.updateTask(doc, id, { enabled: false }, this.clock()));
   }
 
+  /** Remove a task and its runs for good. Use cancelTask to keep the history. */
+  deleteTask(id: string): ScheduledTask {
+    return this.update((doc) => tasks.deleteTask(doc, id));
+  }
+
   startRun(input: tasks.StartRunInput): TaskRun {
     return this.update((doc) => tasks.startRun(doc, input, this.clock()));
   }
