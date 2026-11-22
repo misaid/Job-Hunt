@@ -37,9 +37,25 @@ describe('Variants', () => {
     expect(html).toMatch(/M1<[^>]*>[^]*Direct ask/);
   });
 
-  it('says no sends are tagged for a variant with no stats', () => {
+  it('shows no stats strip and no placeholder for a variant with no sends', () => {
     const html = renderToStaticMarkup(<Variants payload={payload} />);
-    expect(html).toContain('No sends tagged to this template yet');
+    expect(html).not.toContain('No sends yet');
+    // Only the variant that has been used has the strip, with sentence-case labels.
+    expect(html.match(/Accept rate/g)).toHaveLength(1);
+    expect(html).toContain('>Accepted<');
+    expect(html).not.toContain('tracking-wide');
+  });
+
+  it('keeps a zero rate neutral instead of colouring it as good news', () => {
+    const zero: VariantsPayload = { variants: [{ ...payload.variants[0]!, stats: { ...payload.variants[0]!.stats!, accepted: 0, replied: 0, acceptRate: 0, replyRate: 0 } }] };
+    const html = renderToStaticMarkup(<Variants payload={zero} />);
+    expect(html).not.toContain('text-mint-ink');
+    expect(html).not.toContain('text-sky-ink');
+  });
+
+  it('shows a stored variant name without dashes as punctuation', () => {
+    const dashed: VariantsPayload = { variants: [{ ...payload.variants[1]!, name: 'warm intro - short' }] };
+    expect(renderToStaticMarkup(<Variants payload={dashed} />)).toContain('Warm intro, short');
   });
 
   it('renders an empty state with no variants', () => {

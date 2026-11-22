@@ -28,6 +28,12 @@ function Harness({ variants = VARIANTS, onPick = () => undefined, onPersonalize 
 const options = () => screen.getAllByRole('radio').map((radio) => radio.textContent ?? '');
 
 describe('SayHiPicker', () => {
+  it('shows a stored variant name without dashes as punctuation, sentence-cased', () => {
+    render(<Harness variants={[variant('M1', 'direct ask - short', { stats: null })]} />);
+    expect(options()[0]).toContain('Direct ask, short');
+    expect(screen.getByRole('radio').querySelector('b')?.textContent).toBe('M1Direct ask, short');
+  });
+
   it('is a radiogroup whose options have role radio and aria-checked', async () => {
     const user = userEvent.setup();
     render(<Harness />);

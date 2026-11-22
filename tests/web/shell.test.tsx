@@ -7,7 +7,7 @@ const goals = { applied: { value: 3, goal: 5 }, invites: { value: 12, goal: 15 }
 const interview = { jobId: 'j1', title: 'Data Engineer', company: 'Acme', at: '2026-10-29T20:00:00.000Z' };
 
 const render = (needCount: number, extra: { goals?: typeof goals; nextInterview?: typeof interview | null; browserQueue?: { holding: string | null; waiting: number } } = {}) => renderToStaticMarkup(
-  <Shell tab="board" onTab={() => {}} needCount={needCount} generatedAt={null} onRefresh={() => {}} theme="system" onTheme={() => {}} goals={extra.goals ?? null} nextInterview={extra.nextInterview ?? null} browserQueue={extra.browserQueue}>
+  <Shell tab="board" onTab={() => {}} needCount={needCount} generatedAt={null} onRefresh={() => {}} theme="light" onTheme={() => {}} goals={extra.goals ?? null} nextInterview={extra.nextInterview ?? null} browserQueue={extra.browserQueue}>
     <p>body</p>
   </Shell>,
 );
@@ -21,6 +21,19 @@ describe('Shell', () => {
     expect(at.every((i) => i >= 0)).toBe(true);
     expect([...at].sort((a, b) => a - b)).toEqual(at);
     expect(TABS.map((t) => t.label)).toEqual(labels);
+  });
+
+  it('keeps the wordmark out of the heading outline and names the page with one hidden h1', () => {
+    const html = render(0);
+    expect(html.match(/<h1[ >]/g)).toHaveLength(1);
+    expect(html).toContain('<h1 class="sr-only">Board</h1>');
+    expect(html).not.toMatch(/<h1[^>]*>J\*b Hunt/);
+  });
+
+  it('names the goal rings the same on every screen size', () => {
+    const html = render(0, { goals: { applied: { value: 1, goal: 5 }, invites: { value: 1, goal: 5 }, messages: { value: 0, goal: 5 } } });
+    expect(html).toContain('>Messages<');
+    expect(html).not.toContain('Messages today');
   });
 
   it('is a navigation landmark that marks only the current section', () => {

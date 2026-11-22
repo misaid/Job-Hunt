@@ -82,7 +82,7 @@ describe('client tool policy', () => {
   });
   it('muse sees the scheduled-task and notification tools', async () => {
     const names = await listTools('muse');
-    for (const tool of ['create_scheduled_task', 'list_scheduled_tasks', 'cancel_scheduled_task', 'list_notifications', 'mark_notification']) {
+    for (const tool of ['create_scheduled_task', 'list_scheduled_tasks', 'cancel_scheduled_task', 'delete_scheduled_task', 'list_notifications', 'mark_notification']) {
       expect(names).toContain(tool);
     }
   });

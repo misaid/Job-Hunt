@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import { AppError } from '../errors.js';
-import { APPROVAL_TTL_MS } from '../config.js';
 import { countsTowardPacing } from '../domain/pacing.js';
 import { applySettingsPatch } from '../domain/settings.js';
 import { nextVariantCode } from '../domain/variants.js';
@@ -174,7 +173,6 @@ export interface CreateApprovalInput {
   kind: 'invite' | 'message';
   payload: ApprovalPayload;
   preview: string;
-  ttlMs?: number;
 }
 
 export interface TargetRow {
@@ -182,7 +180,7 @@ export interface TargetRow {
   person: Person;
 }
 
-/** An unused approval that expired or was canceled this long ago has nothing left to say. */
+/** A canceled approval this old has nothing left to say. Drafts never expire, so only canceled ones are dropped. */
 const APPROVAL_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 
 /**
@@ -192,8 +190,8 @@ const APPROVAL_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 export function pruneApprovals(doc: StateDoc, now: Date): void {
   const cutoff = now.getTime() - APPROVAL_RETENTION_MS;
   doc.approvals = doc.approvals.filter((approval) => {
-    if (approval.usedAt !== undefined) return true;
-    const deadAt = Date.parse(approval.canceledAt ?? approval.expiresAt);
+    if (approval.canceledAt === undefined) return true;
+    const deadAt = Date.parse(approval.canceledAt);
     return Number.isNaN(deadAt) || deadAt > cutoff;
   });
 }
@@ -272,6 +270,11 @@ export class Store {
     return this.update((doc) => tasks.updateTask(doc, id, { enabled: false }, this.clock()));
   }
 
+  /** Remove a task and its runs for good. Use cancelTask to keep the history. */
+  deleteTask(id: string): ScheduledTask {
+    return this.update((doc) => tasks.deleteTask(doc, id));
+  }
+
   startRun(input: tasks.StartRunInput): TaskRun {
     return this.update((doc) => tasks.startRun(doc, input, this.clock()));
   }
@@ -303,14 +306,12 @@ export class Store {
 
   createApproval(input: CreateApprovalInput): Approval {
     const created = this.clock();
-    const ttl = input.ttlMs ?? APPROVAL_TTL_MS;
     const approval: Approval = {
       id: `apr_${randomUUID()}`,
       kind: input.kind,
       payload: input.payload,
       preview: input.preview,
       createdAt: created.toISOString(),
-      expiresAt: new Date(created.getTime() + ttl).toISOString(),
     };
     return this.update((doc) => {
       pruneApprovals(doc, created);
@@ -456,6 +457,8 @@ export class Store {
     return this.update(() => {
       const campaign = this.getCampaign(id);
       if (campaign.archivedAt === undefined) campaign.archivedAt = this.clock().toISOString();
+      // An archive the owner asks for is theirs: a later Restore of the job must not undo it.
+      delete campaign.archivedByRejection;
       return campaign;
     });
   }
@@ -464,6 +467,7 @@ export class Store {
     return this.update(() => {
       const campaign = this.getCampaign(id);
       delete campaign.archivedAt;
+      delete campaign.archivedByRejection;
       return campaign;
     });
   }
@@ -911,8 +915,23 @@ export class Store {
       }
       job.status = status;
       if (note !== undefined) job.notes = note;
+      if (status === 'rejected') this.archiveCampaignForRejection(job);
       return job;
     });
+  }
+
+  /**
+   * A rejected job ends its campaign's outreach, so the campaign is archived with it (hidden, nothing deleted).
+   * A campaign that still has another live job, or that was already archived, is left alone.
+   */
+  private archiveCampaignForRejection(job: Job): void {
+    if (job.campaignId === undefined) return;
+    const campaign = this.raw().campaigns.find((c) => c.id === job.campaignId);
+    if (campaign === undefined || campaign.archivedAt !== undefined) return;
+    const stillLive = this.raw().jobs.some((other) => other.id !== job.id && other.campaignId === campaign.id && other.status !== 'rejected' && other.status !== 'skipped');
+    if (stillLive) return;
+    campaign.archivedAt = this.clock().toISOString();
+    campaign.archivedByRejection = true;
   }
 
   /**
@@ -953,6 +972,9 @@ export class Store {
       this.pushJobHistory(job, restored);
       job.status = restored;
       delete job.previousStatus;
+      // Undo only an archive the rejection made; one the owner chose by hand stays.
+      const campaign = job.campaignId === undefined ? undefined : this.raw().campaigns.find((c) => c.id === job.campaignId);
+      if (campaign?.archivedByRejection === true) { delete campaign.archivedAt; delete campaign.archivedByRejection; }
       return job;
     });
   }

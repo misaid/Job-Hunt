@@ -136,6 +136,17 @@ export function updateTask(doc: StateDoc, id: string, patch: UpdateTaskPatch, no
   return task;
 }
 
+/** Remove a task and its run history. Refused while a run is in flight; notifications it wrote are kept. */
+export function deleteTask(doc: StateDoc, id: string): ScheduledTask {
+  const task = findTask(doc, id);
+  if (doc.taskRuns.some((run) => run.taskId === id && run.status === 'running')) {
+    throw new AppError('IN_FLIGHT', 'That task is running right now.', 'Wait for the run to finish, then delete it.');
+  }
+  doc.scheduledTasks = doc.scheduledTasks.filter((t) => t.id !== id);
+  doc.taskRuns = doc.taskRuns.filter((run) => run.taskId !== id);
+  return task;
+}
+
 export function startRun(doc: StateDoc, input: StartRunInput, now: Date): TaskRun {
   findTask(doc, input.taskId);
   if (doc.taskRuns.some((r) => r.idempotencyKey === input.idempotencyKey)) {

@@ -2,6 +2,19 @@
 @import "./tokens.css";
 
 /*
+ * Overrides on top of the generated tokens (tokens.css is built from docs/redesign/design-system/tokens.json and must stay
+ * as generated; fold these into tokens.json to retire this block). The dark blocks in tokens.css are more specific than a
+ * plain :root, so these two only change light mode and the scrim.
+ * surface-2: the generated #f6f5fb was 1.01:1 against the canvas, so tracks, columns and chips built on it vanished.
+ * scrim: a dark translucent wash in both themes. scrim-ink flips to near-white in dark mode, which lightened the page
+ * behind a drawer instead of dimming it; scrim-ink stays for shadows.
+ */
+:root {
+  --jh-surface-2: #eeedf6;
+  --jh-scrim: rgb(8 6 22 / 0.55);
+}
+
+/*
  * The theme toggle sets data-theme on <html>, so `dark:` utilities must follow it.
  * Tailwind's default variant tracks only the OS, which left manual Light/Dark half-applied.
  * With "system" (no attribute) the OS preference still applies via the media query below.
@@ -86,6 +99,7 @@
 }
 
 @theme inline {
+  --color-scrim: var(--jh-scrim);
   --color-background: var(--lmcp-background);
   --color-foreground: var(--lmcp-foreground);
   --color-card: var(--lmcp-card);
@@ -231,6 +245,17 @@ html { -webkit-tap-highlight-color: transparent; }
 .enter-late { animation: jh-fade 200ms var(--ease-out) 250ms both; }
 
 /*
+ * Command palette: the scrim fades and the panel eases in from just under its final size, 140ms. Short on purpose,
+ * it opens from a key press all day. Reduced motion keeps the fade only.
+ */
+@keyframes jh-palette-in { from { opacity: 0; transform: scale(0.985) translateY(-4px); } to { opacity: 1; transform: none; } }
+.palette-scrim { animation: jh-fade 120ms var(--ease-out) both; }
+.palette-panel { animation: jh-palette-in 140ms var(--ease-out) both; }
+@media (prefers-reduced-motion: reduce) {
+  .palette-panel { animation-name: jh-fade; }
+}
+
+/*
  * Tooltips: a quick fade and a small scale from the trigger. The old classes came from a plugin that
  * was never installed, so they did nothing. A tooltip that opens while another is showing
  * (data-state="instant-open") skips the motion, so sweeping across a toolbar stays calm.
@@ -366,4 +391,211 @@ button.say-hi-card:not(:disabled, .touch-none) {
   }
   .scroll-row::-webkit-scrollbar { display: none; }
   .scroll-row > * { flex-shrink: 0; white-space: nowrap; }
+}
+
+/*
+ * Board card actions. With a mouse (md and up, fine pointer) the grip, details and archive buttons leave the title row
+ * and wait in the card's top-right corner until the card is hovered or holds focus, so the title gets the full card width.
+ * Everywhere else (phones, touch tablets) the cluster is `display: contents` and the buttons sit in the row exactly as before,
+ * because touch cannot hover. Opacity and transform only, 150ms ease-out; reduced motion keeps the fade and drops the movement.
+ */
+.card-actions { display: contents; }
+@media (min-width: 768px) and (pointer: fine) {
+  .card-actions {
+    position: absolute; top: 0.5rem; right: 0.5rem; z-index: 10;
+    display: flex; align-items: center; gap: 0.125rem; padding: 0.125rem;
+    border-radius: 999px;
+    background-color: color-mix(in srgb, var(--jh-surface) 92%, transparent);
+    box-shadow: 0 0 0 1px var(--jh-line), 0 1px 2px color-mix(in srgb, var(--jh-scrim-ink) 10%, transparent);
+    opacity: 0; transform: translateY(-3px);
+    transition: opacity 150ms var(--ease-out), transform 150ms var(--ease-out);
+    pointer-events: none;
+  }
+  .job-card:hover .card-actions,
+  .job-card:focus-within .card-actions { opacity: 1; transform: translateY(0); pointer-events: auto; }
+}
+/* The face of a Board card. Hover is a 1px rise plus a deeper hairline and shadow. The rise uses the `translate` property on the
+   face, never `transform` on the draggable wrapper, which Motion rewrites every frame during a drag. */
+.job-card { transition: box-shadow 150ms var(--ease-out), translate 150ms var(--ease-out); }
+@media (hover: hover) and (pointer: fine) {
+  .job-card:hover:not([data-lifting='true']) {
+    translate: 0 -1px;
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--jh-ink-muted) 45%, var(--jh-line)), 0 8px 18px -12px var(--jh-scrim);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .card-actions { transition-property: opacity; transform: none !important; }
+  .job-card { transition-property: box-shadow; }
+  .job-card:hover { translate: none !important; }
+}
+
+/*
+ * Sticky chrome. From md up the section bar sticks to the top once the page scrolls under it and a frosted layer fades in
+ * behind it (opacity only). --jh-sticky-top is how far down that bar reaches, so a sticky table header can park under it.
+ */
+:root { --jh-sticky-top: 0px; }
+/* The wrapper is 58px: the 42px bar plus 8px of canvas above and below it: headings park flush under the strip. */
+@media (min-width: 768px) { :root { --jh-sticky-top: 3.625rem; } }
+.nav-glass {
+  opacity: 0; pointer-events: none;
+  /* Solid, not frosted: scrolling content never shows through or around the bar. The canvas is flat, so the strip is the canvas. */
+  background-color: var(--jh-canvas);
+  transition: opacity 180ms var(--ease-out);
+}
+.nav-glass[data-stuck="true"] { opacity: 1; }
+
+/* A sticky table header sits on an opaque canvas strip with a hairline under it. */
+.sticky-head th {
+  position: sticky; top: var(--jh-sticky-top); z-index: 10;
+  background-color: var(--jh-canvas);
+  box-shadow: inset 0 -1px 0 var(--jh-line);
+}
+
+/*
+ * Tab switch. The incoming view rises and fades once (opacity and a 6px translate, 200ms ease-out); nothing animates out.
+ * `backwards` fill, so no transform is left on the wrapper afterwards (a resting transform would trap fixed children).
+ * Reduced motion skips it. The wrapper is keyed by the tab, so a refetch or a list-to-detail move never replays it.
+ */
+.tab-rise { animation: jh-rise 200ms var(--ease-out) backwards; }
+@media (prefers-reduced-motion: reduce) {
+  .tab-rise { animation: none; }
+}
+
+/*
+ * Loading skeletons. Bars sit still in a tint of the muted ink; one soft light sweeps across each card or row (a
+ * translateX of a gradient layer, nothing else moves), each a beat after the last so it travels down the page.
+ * Constant motion, so linear-ish easing and a slow 1.5s loop. Reduced motion keeps the still bars and hides the sweep.
+ * The glint is a white wash in light and an ink wash in dark; both come from tokens.
+ */
+.skeleton {
+  --sk-base: color-mix(in srgb, var(--jh-ink-muted) 20%, transparent);
+  --sk-glint: light-dark(color-mix(in srgb, var(--jh-surface) 80%, transparent), color-mix(in srgb, var(--jh-ink) 9%, transparent));
+}
+.sk { background-color: var(--sk-base); }
+.sk-sweep { position: relative; overflow: hidden; }
+.sk-sweep::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background-image: linear-gradient(100deg, transparent 25%, var(--sk-glint) 50%, transparent 75%);
+  transform: translateX(-100%);
+  animation: jh-sweep 1.5s var(--ease-in-out) infinite;
+  animation-delay: calc(var(--i, 0) * 90ms);
+}
+@keyframes jh-sweep { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+@media (prefers-reduced-motion: reduce) {
+  .sk-sweep::after { animation: none; display: none; }
+}
+
+/* A chip that filters: the shadow and fill ease over 160ms next to the global press squeeze (same specificity trick as the say-hi cards). */
+button.filter-chip:not(:disabled, .touch-none) {
+  transition-property: transform, color, background-color, box-shadow;
+  transition-duration: 160ms;
+  transition-timing-function: var(--ease-out);
+}
+
+/* Row quick actions: the profile link and the chevron wait until the row is hovered or holds focus (mouse, md and up). Touch always sees them. */
+@media (min-width: 768px) and (hover: hover) and (pointer: fine) {
+  .row-quick { opacity: 0; transition: opacity 150ms var(--ease-out); }
+  [data-person]:hover .row-quick, [data-person]:focus-within .row-quick { opacity: 1; }
+}
+
+/* The tab bar's resting pill and its sliding hover wash sit above md only; below it the floating bottom bar is untouched. */
+.tab-hover { background-color: color-mix(in srgb, var(--jh-violet) 9%, transparent); }
+
+/* A scrolling chip row keeps 8px of air above and below, so a chip's shadow is not cut by the scroll box. */
+@media (max-width: 639px) {
+  .scroll-row { padding-block: 0.5rem; margin-block: -0.5rem; }
+}
+
+/*
+ * Restraint pass. The canvas is a flat sheet (no ambient wash behind the page), the logo tile and the goal check do not animate,
+ * and a board lane heading is plain text on the column with a hairline under it. Colour on the board only ever means something:
+ * a fit tone, a stale card, the lane a card is about to drop into.
+ */
+
+/*
+ * Cards that open something (campaigns): a 1px lift with the hairline darkened under a mouse, a 0.98 press anywhere.
+ * The press ignores a press that lands on a button or link inside the card, so Archive does not squeeze the whole card.
+ * 200ms ease-out, transform and shadow only; reduced motion keeps the shadow and drops the movement.
+ */
+.lift-card { transition: transform 200ms var(--ease-out), box-shadow 150ms var(--ease-out); }
+@media (hover: hover) and (pointer: fine) {
+  .lift-card:hover {
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--jh-ink-muted) 45%, var(--jh-line)), 0 1px 2px color-mix(in srgb, var(--jh-scrim-ink) 8%, transparent);
+  }
+}
+.lift-card:active:not(:has(button:active, a:active)) { transform: scale(0.98); transition-duration: 120ms; }
+@media (prefers-reduced-motion: reduce) {
+  .lift-card { transition-property: box-shadow; }
+  .lift-card:active:not(:has(button:active, a:active)) { transform: none; }
+}
+
+/* A list row you pick (Outreach queue): colour on hover, a hairline on the open one. Colour and shadow only. */
+.pick-row { transition: background-color 150ms ease, box-shadow 150ms var(--ease-out); }
+.pick-row[aria-current="true"] { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--jh-violet-ink) 35%, transparent); }
+
+/*
+ * Toasts (Sonner). The colours come from the variables set on the Toaster; the shape lives here: the card radius, the hairline
+ * and one soft shadow, so a toast looks like part of the page in both themes. The Undo button
+ * is the app's violet button. Specificity is one class above Sonner's own attribute selector, so no !important.
+ */
+[data-sonner-toast].jh-toast {
+  border: 1px solid var(--jh-line);
+  box-shadow: 0 8px 24px -10px color-mix(in srgb, var(--jh-scrim-ink) 30%, transparent);
+  font-weight: 600;
+}
+[data-sonner-toast].jh-toast[data-type="error"] { border-color: var(--jh-coral-ink); }
+[data-sonner-toast].jh-toast [data-button] {
+  height: 1.75rem; padding-inline: 0.75rem; border-radius: 0.625rem;
+  background-color: var(--jh-violet); color: var(--jh-on-violet); font-weight: 700;
+}
+[data-sonner-toast].jh-toast [data-close-button] {
+  background-color: var(--jh-surface); color: var(--jh-ink-muted); border: 1px solid var(--jh-line);
+}
+
+/*
+ * Round 4: one card surface.
+ * Every card-sized panel wears the same edge: a 1px hairline from the line token plus one short, soft drop (offset and blur, no
+ * halo, nothing stacked). Before this each view had its own recipe (none, shadow-sm only, a ring at 60%), so a card on Insights read flatter than
+ * the same card on Campaigns. The hairline is what holds a surface on the canvas in the dark theme, where the fill alone is close
+ * to the page. A class that sets its own box-shadow on hover (.lift-card) is more specific and still wins.
+ */
+.surface-card {
+  box-shadow:
+    0 0 0 1px var(--jh-line),
+    0 1px 2px color-mix(in srgb, var(--jh-scrim-ink) 8%, transparent);
+}
+
+/* The card headline face: panels that are not heading elements (the shadcn CardTitle) still use the display font. */
+.card-title { font-family: "Bricolage Grotesque Variable", "DM Sans Variable", ui-sans-serif, system-ui, sans-serif; }
+
+/*
+ * A small square that carries one icon (task row state, scheduled tasks heading). The icon colour does the work; the square is the
+ * same surface as the row, with no inner hairline.
+ */
+.tone-tile { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 1.75rem; height: 1.75rem; border-radius: 0.625rem; }
+.tone-tile > svg { width: 1rem; height: 1rem; }
+
+/*
+ * Round 5: agentic patterns.
+ * Pixel loader: a 4x4 grid of square cells. A ripple leaves the centre and moves out to the corners (each cell is delayed by its
+ * distance from the centre, --d), opacity and a small scale only, on a calm 1.6s loop. The cells are currentColor, so the loader
+ * takes the ink of whatever holds it. Under reduced motion it holds one still frame: bright in the middle, dimmer toward the
+ * corners (--o), so it still reads as a loader. --px-cell, --px-gap and --px-r set its size.
+ */
+.px-grid { display: inline-grid; grid-template-columns: repeat(4, var(--px-cell, 6px)); gap: var(--px-gap, 2px); flex: none; }
+.px-cell { width: var(--px-cell, 6px); height: var(--px-cell, 6px); border-radius: var(--px-r, 2px); background-color: currentColor; opacity: var(--o, 1); }
+@keyframes jh-px { 0%, 100% { opacity: 0.18; transform: scale(0.7); } 38% { opacity: 1; transform: scale(1); } }
+@media (prefers-reduced-motion: no-preference) {
+  .px-cell { animation: jh-px 1.6s var(--ease-in-out) infinite backwards; animation-delay: calc(var(--d, 0) * 0.15s); }
+}
+
+/*
+ * A disclosure that opens by growing a grid row from 0fr to 1fr (no height measuring) while it fades in. 200ms ease-out;
+ * reduced motion opens it at once. The bars inside grow with .grow-x once the content is mounted.
+ */
+.disclose { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows 200ms var(--ease-out), opacity 150ms var(--ease-out); }
+.disclose[data-open="true"] { grid-template-rows: 1fr; opacity: 1; }
+.disclose > * { min-height: 0; overflow: hidden; }
+@media (prefers-reduced-motion: reduce) {
+  .disclose { transition: none; }
 }

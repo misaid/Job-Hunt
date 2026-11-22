@@ -1,36 +1,81 @@
-import { useDeferredValue, type ReactNode } from 'react';
+import { useDeferredValue } from 'react';
+import { Briefcase, CalendarClock, Columns3, MessageCircle, Send, Trophy, UserCheck, Users, type LucideIcon } from 'lucide-react';
 import Performance, { type PerformanceProps } from '@/views/Performance';
+import { Panel } from '@/components/charts/chart-kit';
+import { NumberTicker } from '@/components/NumberTicker';
 import { formatCount, formatPercent } from '@/lib/format';
-import { HEAT_CLASS, heatLevel } from '@/lib/heat';
+import { HEAT_CLASS, heatLevel, rateTone, RATE_TONE_CLASS } from '@/lib/heat';
 
-function Panel({ title, children }: { title: string; children: ReactNode }) {
+function Kpi({ id, label, icon: Icon, value, format, sub, hint, className = '' }: { id: string; label: string; icon: LucideIcon; value: number; format: (n: number) => string; sub?: string | undefined; hint?: string; className?: string }) {
   return (
-    <section className="min-w-0 rounded-2xl bg-surface p-4">
-      <h3 className="mb-3 text-base font-extrabold text-ink">{title}</h3>
-      {children}
-    </section>
+    <div data-kpi={id} className={`surface-card flex flex-col rounded-2xl bg-surface p-4 ${className}`} {...(hint === undefined ? {} : { title: hint })}>
+      <div className="flex items-center gap-2">
+        <Icon className="h-4 w-4 shrink-0 text-ink-muted" aria-hidden="true" />
+        <small className="text-xs font-bold text-ink-muted">{label}</small>
+      </div>
+      <b className={`mt-2 block text-2xl font-extrabold leading-tight tabular-nums ${value === 0 ? 'text-ink-muted' : 'text-ink'}`}><NumberTicker value={value} format={format} /></b>
+      {/* Always one line tall, so every tile in the row has the same height whether or not it has something to add. */}
+      <span className="mt-0.5 block min-h-4 text-xs tabular-nums text-ink-muted">{sub ?? '\u00a0'}</span>
+    </div>
   );
 }
 
-function Kpi({ id, label, value, sub }: { id: string; label: string; value: string; sub?: string }) {
+/** "2 of 13 invited" when the funnel's count reproduces the rate, so the basis is exact; otherwise only what the rate counted. */
+function rateBasis(count: number, rate: number, denominator: number | undefined, word: string, fallback: string): string {
+  if (denominator !== undefined && denominator > 0 && Math.round((count / denominator) * 100) === Math.round(rate)) return `${formatCount(count)} of ${formatCount(denominator)} ${word}`;
+  return `${formatCount(count)} ${fallback}`;
+}
+
+/** The one number that asks something of you. The sentence beside it says what it counts, and the card carries the breakdown, so there is one place to look. */
+function NeedYouKpi({ count, queued, rows }: { count: number; queued: number; rows: InsightsProps['payload']['attention'] }) {
   return (
-    <div data-kpi={id} className="rounded-2xl bg-surface p-3.5">
-      <small className="text-xs font-bold text-ink-muted">{label}</small>
-      <b className="block text-2xl font-extrabold tabular-nums text-ink">{value}</b>
-      {sub === undefined ? null : <span className="text-xs text-ink-muted">{sub}</span>}
+    <div data-kpi="need-you" className="surface-card flex flex-col gap-4 rounded-2xl bg-surface p-4 max-md:col-span-2 md:col-span-5 md:flex-row md:items-center md:justify-between md:gap-8">
+      <div className="flex flex-col items-start gap-3">
+        <p className="flex items-baseline gap-2.5">
+          <b className={`text-4xl font-extrabold tabular-nums ${count === 0 ? 'text-ink-muted' : 'text-ink'}`}><NumberTicker value={count} format={formatCount} /></b>
+          <span className="text-base font-bold text-ink">{count === 1 ? "person is" : "people are"} waiting on you</span>
+        </p>
+        {count === 0 ? null : (
+          <a href="#/outreach" className="link inline-flex min-h-10 items-center rounded-xl bg-violet px-4 text-sm font-bold text-on-violet">
+            Open Outreach
+          </a>
+        )}
+      </div>
+      <section className="min-w-0 md:w-1/2 md:max-w-xl">
+        <h3 className="mb-2 text-sm font-extrabold text-ink">Needs attention</h3>
+        {count === 0 ? <p className="empty text-sm text-ink-muted">Nothing needs you.</p> : (
+          <ul className="grid gap-x-8 gap-y-1.5 text-sm md:grid-cols-2">
+            {rows.map((row) => (
+              <li key={row.rung} className="flex items-center justify-between gap-3">
+                <span className="text-ink-muted">{row.label}</span>
+                <span className={`min-w-6 rounded-full px-2 text-center text-xs font-bold tabular-nums ${row.count > 0 ? 'bg-surface-2 text-ink' : 'text-ink-muted'}`}>{row.count}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+        {queued > count ? <p className="mt-2 text-xs text-ink-muted">Lists overlap, so they add up to {formatCount(queued)}.</p> : null}
+      </section>
     </div>
   );
 }
 
 export type InsightsProps = PerformanceProps;
 
+/** Pipeline stages that are not applications yet; the Applications tile counts the rest. */
+const NOT_APPLICATIONS: ReadonlySet<string> = new Set(['campaign_started']);
+
 /** The headline numbers and the new panels, with the detailed charts underneath. */
 export default function Insights(props: InsightsProps) {
   const { payload } = props;
   const { totals } = payload.groups;
-  const applied = payload.pipeline.reduce((sum, row) => sum + row.count, 0);
-  const needYou = payload.attention.reduce((sum, row) => sum + row.count, 0);
-  const discovered = payload.funnel.find((step) => step.key === 'discovered')?.count ?? 0;
+  const inPipeline = payload.pipeline.reduce((sum, row) => sum + row.count, 0);
+  const applications = payload.pipeline.filter((row) => !NOT_APPLICATIONS.has(row.stage));
+  const applied = applications.reduce((sum, row) => sum + row.count, 0);
+  const pastApplied = applications.filter((row) => row.stage !== 'applied').reduce((sum, row) => sum + row.count, 0);
+  const needYou = payload.attentionPeople;
+  const queued = payload.attention.reduce((sum, row) => sum + row.count, 0);
+  const funnelCount = (key: string): number | undefined => payload.funnel.find((step) => step.key === key)?.count;
+  const discovered = funnelCount('discovered') ?? 0;
   const maxPipeline = Math.max(1, ...payload.pipeline.map((row) => row.count));
   // The charts are below the numbers and cost the most to draw. False on the first pass, true in a later low-priority one,
   // so the tab switch paints the numbers first and the pill's animation is not held up by the charts.
@@ -38,21 +83,29 @@ export default function Insights(props: InsightsProps) {
 
   return (
     <div className="space-y-4">
-      <div className="enter-stagger grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-        <Kpi id="sent" label="People contacted" value={formatCount(totals.sent)} sub="first invite or message" />
-        <Kpi id="accepted" label="Accept rate" value={formatPercent(totals.acceptRate)} sub={`${formatCount(totals.accepted)} accepted`} />
-        <Kpi id="replied" label="Reply rate" value={formatPercent(totals.replyRate)} sub={`${formatCount(totals.replied)} replied`} />
-        <Kpi id="discovered" label="People found" value={formatCount(discovered)} />
-        <Kpi id="applied" label="Applications" value={formatCount(applied)} />
-        <Kpi id="need-you" label="Need you" value={formatCount(needYou)} sub="replies, drafts, follow-ups" />
+      <div className="enter-stagger grid grid-cols-2 gap-3 md:grid-cols-5">
+        <NeedYouKpi count={needYou} queued={queued} rows={payload.attention} />
+        <Kpi id="sent" label="People contacted" icon={Send} value={totals.sent} format={formatCount} sub={discovered > 0 ? `of ${formatCount(discovered)} found` : undefined} />
+        <Kpi
+          id="accepted" label="Accept rate" icon={UserCheck} value={totals.acceptRate} format={formatPercent}
+          sub={rateBasis(totals.accepted, totals.acceptRate, funnelCount('invited'), 'invited', 'accepted')}
+          hint="Accepted invites out of the people invited. The funnel counts everyone who ever accepted."
+        />
+        <Kpi
+          id="replied" label="Reply rate" icon={MessageCircle} value={totals.replyRate} format={formatPercent}
+          sub={rateBasis(totals.replied, totals.replyRate, funnelCount('messaged'), 'messaged', 'replied')}
+          hint="Replies that came after a message was sent, out of the people messaged. The funnel counts everyone who ever replied."
+        />
+        <Kpi id="discovered" label="People found" icon={Users} value={discovered} format={formatCount} sub={discovered > 0 ? `${formatCount(Math.max(0, discovered - totals.sent))} not contacted` : undefined} />
+        <Kpi id="applied" label="Applications" icon={Briefcase} value={applied} format={formatCount} sub={`${formatCount(pastApplied)} past applied`} className="max-md:col-span-2" />
       </div>
 
       <div className="grid gap-3 lg:grid-cols-2">
-        <Panel title="Send-time heatmap">
+        <Panel title="Send-time heatmap" icon={CalendarClock} className="flex flex-col">
           {payload.heatmap.max === 0 ? (
-            <p className="empty text-sm text-ink-muted">No sends yet. Once you send, this shows when in the week they went out.</p>
+            <p className="empty text-sm text-ink-muted">No sends yet.</p>
           ) : (
-          <div className="grid grid-cols-[2.5rem_repeat(4,minmax(0,1fr))] gap-1 text-xs text-ink-muted">
+          <div className="grid flex-1 grid-cols-[2.5rem_repeat(4,minmax(0,1fr))] grid-rows-[auto_repeat(7,minmax(1.75rem,1fr))] gap-1 text-xs text-ink-muted">
             <span />
             {payload.heatmap.dayparts.map((part) => <span key={part} className="text-center">{part}</span>)}
             {payload.heatmap.rows.map((row) => (
@@ -63,7 +116,7 @@ export default function Insights(props: InsightsProps) {
                     key={index}
                     role="img"
                     aria-label={`${row.day} ${payload.heatmap.dayparts[index]}: ${count} sends`}
-                    className={`flex h-7 items-center justify-center rounded-md text-[11px] font-bold ${HEAT_CLASS[heatLevel(count, payload.heatmap.max)]}`}
+                    className={`flex min-h-7 items-center justify-center rounded-md text-[11px] font-bold ${HEAT_CLASS[heatLevel(count, payload.heatmap.max)]}`}
                   >
                     {count === 0 ? '' : count}
                   </span>
@@ -74,51 +127,42 @@ export default function Insights(props: InsightsProps) {
           )}
         </Panel>
 
-        <Panel title="Job pipeline">
-          {applied === 0 ? <p className="empty text-sm text-ink-muted">No applications yet. Add one on the Board and it shows up here.</p> : (
-          <ul className="space-y-2">
-            {payload.pipeline.map((row) => (
-              <li key={row.stage} className="flex items-center gap-3 text-sm">
-                <span className="w-28 text-ink-muted">{row.label}</span>
-                <span className="h-2.5 flex-1 overflow-hidden rounded-full bg-surface-2">
-                  <span className="grow-x block h-full w-full rounded-full bg-violet" style={{ transform: `scaleX(${row.count / maxPipeline})` }} />
-                </span>
-                <b className="w-6 text-right tabular-nums text-ink">{row.count}</b>
-              </li>
-            ))}
-          </ul>
-          )}
-        </Panel>
-
-        <Panel title="Needs attention">
-          {needYou === 0 ? <p className="empty text-sm text-ink-muted">Nothing needs you right now.</p> : (
-          <ul className="space-y-1.5 text-sm">
-            {payload.attention.map((row) => (
-              <li key={row.rung} className="flex items-center justify-between">
-                <span className="text-ink-muted">{row.label}</span>
-                <span className={`rounded-full px-2 text-xs font-bold ${row.count > 0 ? 'bg-coral-soft text-coral-ink' : 'bg-surface-2 text-ink-muted'}`}>{row.count}</span>
-              </li>
-            ))}
-          </ul>
-          )}
-        </Panel>
-
-        <Panel title="Campaign leaderboard">
-          {payload.leaderboard.length === 0 ? (
-            <p className="empty text-sm text-ink-muted">No campaign has been contacted yet.</p>
-          ) : (
-            <ol className="space-y-1.5 text-sm">
-              {payload.leaderboard.map((row, index) => (
-                <li key={row.campaignId} className="flex items-center gap-3">
-                  <span className="w-5 text-ink-muted">{index + 1}</span>
-                  <span className="min-w-0 flex-1 truncate"><b className="text-ink">{row.company}</b> <span className="text-ink-muted">{row.roleTitle}</span></span>
-                  <span className="text-xs text-ink-muted">{row.replied}/{row.contacted} replied</span>
-                  <b className="w-10 text-right tabular-nums text-ink">{formatPercent((row.replied / row.contacted) * 100)}</b>
+        {/* Pipeline and leaderboard share the column beside the heatmap, so it is as tall as the heatmap and no card has an empty block. */}
+        <div className="flex min-w-0 flex-col gap-3">
+          <Panel title="Job pipeline" icon={Columns3}>
+            {inPipeline === 0 ? <p className="empty text-sm text-ink-muted">No applications yet. Add one on the Board.</p> : (
+            <ul className="space-y-2">
+              {payload.pipeline.map((row) => (
+                <li key={row.stage} className="flex items-center gap-3 text-sm">
+                  {/* One accent for every bar: the label names the stage and the number is the content, so colour has nothing to add. */}
+                  <span className="w-28 text-ink-muted">{row.label}</span>
+                  <span className="h-2 flex-1 overflow-hidden rounded-full bg-surface-2">
+                    <span className="grow-x block h-full w-full rounded-full bg-violet" style={{ transform: `scaleX(${row.count / maxPipeline})` }} />
+                  </span>
+                  <b className={`w-6 text-right tabular-nums ${row.count === 0 ? 'text-ink-muted' : 'text-ink'}`}>{row.count}</b>
                 </li>
               ))}
-            </ol>
-          )}
-        </Panel>
+            </ul>
+            )}
+          </Panel>
+
+          <Panel title="Campaign leaderboard" icon={Trophy}>
+            {payload.leaderboard.length === 0 ? (
+              <p className="empty text-sm text-ink-muted">No campaigns contacted.</p>
+            ) : (
+              <ol className="space-y-1.5 text-sm">
+                {payload.leaderboard.map((row, index) => (
+                  <li key={row.campaignId} className="flex items-center gap-3">
+                    <span className="w-5 text-ink-muted tabular-nums">{index + 1}</span>
+                    <span className="min-w-0 flex-1 truncate"><b className="text-ink">{row.company}</b> <span className="text-ink-muted">{row.roleTitle}</span></span>
+                    <span className="text-xs tabular-nums text-ink-muted">{row.replied}/{row.contacted} replied</span>
+                    <b className={`w-12 text-right text-xs tabular-nums ${RATE_TONE_CLASS[rateTone(row.replied)]}`}>{formatPercent((row.replied / row.contacted) * 100)}</b>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </Panel>
+        </div>
       </div>
 
       {showCharts ? <Performance {...props} /> : <div className="min-h-96" aria-hidden="true" />}

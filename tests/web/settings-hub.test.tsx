@@ -37,13 +37,13 @@ describe('SettingsHub', () => {
     expect(fetched.some((url) => url.startsWith('/api/usage') || url.startsWith('/api/variants'))).toBe(false);
   });
 
-  it('shows the tokens under Usage & tokens, in a sentence and in blocks', async () => {
+  it('shows the tokens under Usage & tokens, in blocks', async () => {
     render(<SettingsHub reloadKey={0} />);
     await screen.findByLabelText('Invites per day');
     fireEvent.click(screen.getByRole('button', { name: 'Usage & tokens' }));
     await screen.findByText('Claude drafting');
     expect(fetched).toContain('/api/usage?range=today');
-    expect(document.getElementById('usage-card')?.textContent).toContain('~9.4k tokens');
+    expect(document.querySelector('[data-block="mcp"]')?.textContent).toContain('~9.0k tokens');
   });
 
   it('keeps a half-edited form when you look at Usage and come back', async () => {

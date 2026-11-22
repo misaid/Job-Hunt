@@ -238,7 +238,7 @@ describe('draft_generation', () => {
     expect(again.notify).toBeUndefined();
   });
 
-  it('draft_generation does not re-draft a person whose prepared draft expired unsent, until it is cleared', async () => {
+  it('draft_generation does not re-draft a person whose prepared draft is still unsent, until it is cleared', async () => {
     const dana = addConnected('dana');
     const draft = vi.fn<DraftFn>(async () => GOOD_TEXT);
     const routines = buildRoutines(deps, draft);
@@ -248,9 +248,8 @@ describe('draft_generation', () => {
     expect(draft).toHaveBeenCalledTimes(1);
     const run = deps.store.raw().taskRuns.find((r) => r.taskId === task.id)!;
 
-    // The next day the approval has long expired (15 min TTL) but the draft was never sent or cleared.
+    // The next day the draft was still never sent or cleared.
     set('2026-11-06T09:00:00.000Z');
-    expect(deps.store.listApprovals()[0]!.expiresAt < clock.toISOString()).toBe(true);
     const next = await routines.draft_generation({ deps, task, run, now: clock });
     expect(draft).toHaveBeenCalledTimes(1);
     expect(next.draftIds).toEqual([]);

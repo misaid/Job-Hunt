@@ -1,13 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronRight, ExternalLink, Users2 } from 'lucide-react';
-import { Chip } from '@/components/Chip';
-import { EmptyState } from '@/components/EmptyState';
+import { StatusPill } from '@/components/Chip';
+import { EmptyState, FilterEmptyState } from '@/components/EmptyState';
 import { ExportCsvButton } from '@/components/ExportCsvButton';
 import { FilterBar, type FilterGroup } from '@/components/FilterBar';
 import { MediaCell } from '@/components/MediaCell';
 import { SortHeader, type SortDirection } from '@/components/SortableHeader';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { fitTone } from '@/lib/board';
+import { ringColorFor } from '@/lib/status-tone';
 import { formatCount, formatDate } from '@/lib/format';
+import { statusLabel } from '@/lib/labels';
 import type { PeoplePayload } from '../../shared/api-contract';
 
 export interface PeopleProps {
@@ -24,6 +27,12 @@ export interface PeopleProps {
 
 /** Rows per page. A roster of hundreds as one table is thousands of nodes: switching to this tab froze the page. */
 const PAGE_SIZE = 60;
+
+/** The page controls read as one segmented tray: a hairline-edged well with the buttons inside it. */
+const PAGE_GROUP = 'inline-flex items-center gap-0.5 rounded-xl bg-surface-2 p-0.5 shadow-[inset_0_0_0_1px_var(--jh-line)]';
+const PAGE_BTN = 'h-7 rounded-lg px-2.5 font-bold text-ink hover:bg-surface disabled:opacity-40 disabled:hover:bg-transparent pointer-coarse:h-11 pointer-coarse:px-4';
+
+const SCORE_BAR = { mint: 'bg-mint', sun: 'bg-sun', coral: 'bg-coral', mute: 'bg-line' } as const;
 
 /** The page buttons to show: first, last, and the pages around the current one, with a gap marker between runs. */
 export function pageItems(current: number, count: number): (number | 'gap')[] {
@@ -65,9 +74,11 @@ function countBy<T>(items: T[], pick: (item: T) => string | null): Map<string, n
 /** Everyone the searches found, best score first — filterable by status and relationship. */
 export default function People({ payload, onOpen, onOpenCampaign, focusIds, onClearFocus }: PeopleProps) {
   const [search, setSearch] = useState('');
-  const [sort, setSort] = useState<{ key: 'name' | 'discovered'; dir: SortDirection } | null>(null);
-  const toggleSort = (key: 'name' | 'discovered'): void =>
-    setSort((prev) => (prev?.key === key ? { key, dir: prev.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: 'asc' }));
+  type SortKey = 'name' | 'discovered' | 'score';
+  const [sort, setSort] = useState<{ key: SortKey; dir: SortDirection } | null>(null);
+  // Score opens high to low, since the best people are what you came for; the rest open A to Z or oldest first.
+  const toggleSort = (key: SortKey): void =>
+    setSort((prev) => (prev?.key === key ? { key, dir: prev.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: key === 'score' ? 'desc' : 'asc' }));
   const [statusActive, toggleStatus, clearStatus] = useToggle();
   const [relationshipActive, toggleRelationship, clearRelationship] = useToggle();
 
@@ -116,6 +127,8 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
     const arr = [...filtered];
     if (sort.key === 'name') arr.sort((a, b) => mul * a.name.localeCompare(b.name));
     if (sort.key === 'discovered') arr.sort((a, b) => mul * a.discoveredAt.localeCompare(b.discoveredAt));
+    // People with no score stay at the bottom in either direction.
+    if (sort.key === 'score') arr.sort((a, b) => (a.score === null ? 1 : 0) - (b.score === null ? 1 : 0) || (a.score === null || b.score === null ? 0 : mul * (a.score - b.score)));
     return arr;
   }, [filtered, sort]);
 
@@ -130,7 +143,7 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
       <EmptyState
         icon={<Users2 aria-hidden="true" />}
         title="No people yet"
-        description="Search for people in a campaign from your AI client to start building a roster."
+        description="Search for people in a campaign from your AI client."
       />
     );
   }
@@ -141,16 +154,23 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
       label: 'Status',
       active: statusActive,
       onToggle: toggleStatus,
-      options: [...statusCounts.entries()].map(([value, count]) => ({ value, label: value.replace(/_/g, ' '), count, tone: `status-${value}` })),
+      options: [...statusCounts.entries()].map(([value, count]) => ({ value, label: statusLabel(value), count, tone: `status-${value}` })),
     },
     {
       key: 'relationship',
       label: 'Relationship',
       active: relationshipActive,
       onToggle: toggleRelationship,
-      options: [...relationshipCounts.entries()].map(([value, count]) => ({ value, label: value, count })),
+      options: [...relationshipCounts.entries()].map(([value, count]) => ({ value, label: statusLabel(value), count })),
     },
   ];
+
+  const clearAll = (): void => {
+    setSearch('');
+    clearStatus();
+    clearRelationship();
+    onClearFocus?.();
+  };
 
   return (
     <div className="space-y-2.5">
@@ -162,12 +182,7 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
         matched={filtered.length}
         total={scoped.length}
         noun="people"
-        onClear={() => {
-          setSearch('');
-          clearStatus();
-          clearRelationship();
-          onClearFocus?.();
-        }}
+        onClear={clearAll}
         actions={
           <ExportCsvButton
             filename="people.csv"
@@ -192,16 +207,19 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
       <div ref={tableTop} className="scroll-mt-4" />
       {!paged ? null : (
         // A page is long: the same controls up here save the scroll back to the top. Numbers and the live range stay in the bottom bar.
-        <div aria-label="People pages, top" role="group" className="flex items-center justify-end gap-1 text-xs">
-          <button type="button" data-top-prev disabled={current === 0} className="h-8 rounded-lg px-2.5 font-bold text-ink hover:bg-surface disabled:opacity-40 pointer-coarse:h-11 pointer-coarse:px-4" onClick={() => goToPage(current - 1)}>Previous</button>
-          <span className="px-1 tabular-nums text-ink-muted">{current + 1} / {pageCount}</span>
-          <button type="button" data-top-next disabled={current >= pageCount - 1} className="h-8 rounded-lg px-2.5 font-bold text-ink hover:bg-surface disabled:opacity-40 pointer-coarse:h-11 pointer-coarse:px-4" onClick={() => goToPage(current + 1)}>Next</button>
+        <div aria-label="People pages, top" role="group" className="flex items-center justify-end text-xs">
+          <div className={PAGE_GROUP}>
+            <button type="button" data-top-prev disabled={current === 0} className={PAGE_BTN} onClick={() => goToPage(current - 1)}>Previous</button>
+            <span className="min-w-12 px-1 text-center tabular-nums text-ink-muted">{current + 1} / {pageCount}</span>
+            <button type="button" data-top-next disabled={current >= pageCount - 1} className={PAGE_BTN} onClick={() => goToPage(current + 1)}>Next</button>
+          </div>
         </div>
       )}
       {filtered.length === 0 ? (
-        <p className="empty text-sm text-muted-foreground">No one matches these filters.</p>
+        <FilterEmptyState message="No one matches these filters." onClear={clearAll} />
       ) : (
-        <Table className="table-fixed text-xs">
+        // The wrapper does not scroll: a scroll container would pin the sticky header to the table instead of the page.
+        <Table className="sticky-head table-fixed text-xs" wrapperClassName="overflow-visible">
           <TableHeader>
             <TableRow>
               <SortHeader
@@ -211,7 +229,7 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
                 className="md:w-[22%]"
                 onClick={() => toggleSort('name')}
               />
-              <TableHead className="hidden h-8 w-[22%] px-2 text-xs md:table-cell">headline</TableHead>
+              <TableHead className="hidden h-8 w-[20%] px-2 text-xs md:table-cell">headline</TableHead>
               <TableHead className="hidden h-8 w-[16%] px-2 text-xs md:table-cell">company</TableHead>
               <TableHead className="hidden h-8 w-[6%] px-2 text-xs lg:table-cell">degree</TableHead>
               <TableHead className="hidden h-8 w-[9%] px-2 text-xs lg:table-cell">relationship</TableHead>
@@ -222,36 +240,51 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
                 className="hidden w-[9%] lg:table-cell"
                 onClick={() => toggleSort('discovered')}
               />
-              <TableHead className="h-8 w-24 px-2 text-xs md:w-[10%]">status</TableHead>
-              <TableHead className="h-8 w-12 px-2 text-right text-xs md:w-[5%]">score</TableHead>
+              <TableHead className="h-8 w-28 px-2 text-xs max-md:hidden md:w-[12%]">status</TableHead>
+              <SortHeader
+                label="score"
+                align="right"
+                active={sort?.key === 'score'}
+                direction={sort?.key === 'score' ? sort.dir : 'desc'}
+                className="w-14 md:w-[6%]"
+                onClick={() => toggleSort('score')}
+              />
               <TableHead className="h-8 w-16 px-1 text-xs md:w-[4%]" />
             </TableRow>
           </TableHeader>
           <TableBody>
-            {visible.map((person) => (
+            {visible.map((person) => {
+              // The company under the name on a phone: the person's own, else the campaign's they were found for.
+              const phoneCompany = person.company !== '' ? person.company : person.campaignCompany ?? '';
+              return (
               <TableRow
                 key={person.id}
                 data-person={person.id}
-                className={onOpen ? 'cursor-pointer' : undefined}
+                className={`group/row hover:bg-violet-soft/50 focus-within:bg-violet-soft/50 ${onOpen ? 'cursor-pointer' : ''}`}
                 onClick={onOpen ? () => onOpen(person.id) : undefined}
               >
                 <TableCell className="max-w-0 px-2 py-1.5">
                   {onOpen === undefined ? (
-                    <MediaCell kind="person" mediaKey={person.mediaKey} label={person.name} />
+                    <MediaCell kind="person" mediaKey={person.mediaKey} label={person.name} ring={ringColorFor(person.status)} />
                   ) : (
                     <button
                       type="button"
                       onClick={(event) => { event.stopPropagation(); onOpen(person.id); }}
-                      className="flex w-full min-w-0 max-w-full items-center gap-2 rounded text-left font-medium hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                      className="flex w-full min-w-0 max-w-full items-center gap-2 rounded-lg text-left font-medium hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-ink focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
                     >
-                      <MediaCell kind="person" mediaKey={person.mediaKey} label={person.name} />
+                      <MediaCell kind="person" mediaKey={person.mediaKey} label={person.name} ring={ringColorFor(person.status)} />
                     </button>
                   )}
-                  {/* On a phone the headline column is hidden, so the company sits under the name. */}
-                  {person.company === '' ? null : <span className="block truncate pl-11 text-xs text-ink-muted md:hidden">{person.company}</span>}
+                  {/* On a phone the headline, company and status columns are hidden, so the status pill and the company sit under the name (the name gets the width the status column used). */}
+                  {person.status === null && phoneCompany === '' ? null : (
+                    <span className="mt-0.5 flex min-w-0 items-center gap-2 pl-11 text-xs text-ink-muted md:hidden">
+                      {person.status === null ? null : <StatusPill status={person.status} className="shrink-0" />}
+                      {phoneCompany === '' ? null : <span className="truncate min-w-0">{phoneCompany}</span>}
+                    </span>
+                  )}
                 </TableCell>
                 <TableCell className="hidden px-2 py-1.5 md:table-cell">
-                  <span className="block truncate" title={person.headline}>{person.headline}</span>
+                  <span className="block truncate text-ink-muted" title={person.headline}>{person.headline}</span>
                 </TableCell>
                 <TableCell className="hidden max-w-0 px-2 py-1.5 md:table-cell">
                   {person.campaignId !== null && onOpenCampaign !== undefined ? (
@@ -264,23 +297,31 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
                       {person.company || person.campaignCompany || 'Campaign'}
                     </button>
                   ) : (
-                    <span className="block truncate">{person.company === '' ? '—' : person.company}</span>
+                    <span className="block truncate">{person.company}</span>
                   )}
                   {person.campaignRole === null ? null : (
                     <span className="block truncate text-[11px] text-muted-foreground">{person.campaignRole}</span>
                   )}
                 </TableCell>
-                <TableCell className="hidden px-2 py-1.5 lg:table-cell">{person.degree === null ? '—' : String(person.degree)}</TableCell>
-                <TableCell className="hidden px-2 py-1.5 lg:table-cell">{person.relationship}</TableCell>
+                <TableCell className="hidden px-2 py-1.5 lg:table-cell">{person.degree === null ? null : String(person.degree)}</TableCell>
+                <TableCell className="hidden px-2 py-1.5 lg:table-cell">{person.relationship === 'none' ? null : statusLabel(person.relationship)}</TableCell>
                 <TableCell className="hidden whitespace-nowrap px-2 py-1.5 text-muted-foreground lg:table-cell">{formatDate(person.discoveredAt)}</TableCell>
-                <TableCell className="px-2 py-1.5">
-                  {person.status === null ? '—' : <Chip label={person.status.replace(/_/g, ' ')} kind={`status-${person.status}`} />}
+                <TableCell className="px-2 py-1.5 max-md:hidden">
+                  {person.status === null ? null : <StatusPill status={person.status} />}
                 </TableCell>
-                <TableCell className="px-2 py-1.5 text-right font-medium tabular-nums">
-                  {person.score === null ? '—' : formatCount(person.score)}
+                <TableCell className="px-2 py-1.5 font-medium tabular-nums">
+                  {person.score === null ? null : (
+                    // The number and its bar share one 40px column, so the digits end where the bar ends.
+                    <span className="ml-auto flex w-10 flex-col gap-1">
+                      <span className="block text-right text-[13px] font-semibold leading-4 text-ink">{formatCount(person.score)}</span>
+                      <span aria-hidden="true" className="block h-1.5 w-full overflow-hidden rounded-full bg-line">
+                        <span className={`block h-full rounded-full ${SCORE_BAR[fitTone(person.score)]}`} style={{ width: `${Math.min(100, Math.max(0, person.score))}%` }} />
+                      </span>
+                    </span>
+                  )}
                 </TableCell>
                 <TableCell className="px-1 py-1.5">
-                  <div className="flex items-center gap-1">
+                  <div className="row-quick flex items-center gap-1">
                     <a
                       href={person.profileUrl}
                       rel="noreferrer noopener"
@@ -288,23 +329,24 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
                       title="Open LinkedIn profile"
                       aria-label="Open LinkedIn profile"
                       onClick={(event) => event.stopPropagation()}
-                      className="inline-flex rounded text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:-m-2.5 pointer-coarse:p-2.5"
+                      className="inline-flex rounded text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:-m-3 pointer-coarse:p-3"
                     >
-                      <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                      <ExternalLink className="h-3.5 w-3.5 pointer-coarse:h-5 pointer-coarse:w-5" aria-hidden="true" />
                     </a>
-                    {onOpen ? <ChevronRight className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" /> : null}
+                    {onOpen ? <ChevronRight className="h-3.5 w-3.5 text-violet-ink transition-transform duration-150 ease-out group-hover/row:translate-x-0.5 motion-reduce:transition-none motion-reduce:group-hover/row:translate-x-0" aria-hidden="true" /> : null}
                   </div>
                 </TableCell>
               </TableRow>
-            ))}
+              );
+            })}
           </TableBody>
         </Table>
       )}
       {!paged ? null : (
         <nav aria-label="People pages" className="flex flex-wrap items-center justify-between gap-3 pt-3 text-xs text-ink-muted">
           <span role="status" className="tabular-nums">{formatCount(current * PAGE_SIZE + 1)}–{formatCount(Math.min(sorted.length, (current + 1) * PAGE_SIZE))} of {formatCount(sorted.length)}</span>
-          <div className="flex items-center gap-1">
-            <button type="button" data-prev-page disabled={current === 0} className="h-8 rounded-lg px-2.5 font-bold text-ink hover:bg-surface disabled:opacity-40 pointer-coarse:h-11 pointer-coarse:px-4" onClick={() => goToPage(current - 1)}>Previous</button>
+          <div className={PAGE_GROUP}>
+            <button type="button" data-prev-page disabled={current === 0} className={PAGE_BTN} onClick={() => goToPage(current - 1)}>Previous</button>
             {pageItems(current, pageCount).map((item, i) => item === 'gap'
               ? <span key={`gap-${i}`} aria-hidden="true" className="px-1 max-sm:hidden">…</span>
               : (
@@ -313,13 +355,13 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
                   type="button"
                   aria-label={`Page ${item + 1}`}
                   aria-current={item === current ? 'page' : undefined}
-                  className={`h-8 min-w-8 rounded-lg px-2 font-bold tabular-nums max-sm:hidden pointer-coarse:h-11 pointer-coarse:min-w-11 ${item === current ? 'bg-violet text-on-violet' : 'text-ink hover:bg-surface'}`}
+                  className={`h-7 min-w-7 rounded-lg px-2 font-bold tabular-nums max-sm:hidden pointer-coarse:h-11 pointer-coarse:min-w-11 ${item === current ? 'bg-violet text-on-violet' : 'text-ink hover:bg-surface'}`}
                   onClick={() => goToPage(item)}
                 >
                   {item + 1}
                 </button>
               ))}
-            <button type="button" data-next-page disabled={current >= pageCount - 1} className="h-8 rounded-lg px-2.5 font-bold text-ink hover:bg-surface disabled:opacity-40 pointer-coarse:h-11 pointer-coarse:px-4" onClick={() => goToPage(current + 1)}>Next</button>
+            <button type="button" data-next-page disabled={current >= pageCount - 1} className={PAGE_BTN} onClick={() => goToPage(current + 1)}>Next</button>
           </div>
         </nav>
       )}

@@ -18,17 +18,19 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-function Row({ label, value }: { label: string; value: ReactNode }) {
+/** `n` is the number behind `value` when there is one; a zero is muted. */
+function Row({ label, value, n }: { label: string; value: ReactNode; n?: number }) {
   return (
     <div className="flex items-baseline justify-between gap-3 py-1 text-sm">
       <span className="text-ink-muted">{label}</span>
-      <b className="tabular-nums text-ink">{value}</b>
+      <b className={`tabular-nums ${n === 0 ? 'text-ink-muted' : 'text-ink'}`}>{value}</b>
     </div>
   );
 }
 
+/** A neutral chip: amber means a warning elsewhere in the app, and a skill or a connected tool is not one. */
 const Chip = ({ children }: { children: ReactNode }) => (
-  <span className="rounded-full bg-sun-soft px-2 py-0.5 text-xs font-bold text-sun-ink">{children}</span>
+  <span className="rounded-full bg-surface-2 px-2 py-0.5 text-xs font-bold text-ink">{children}</span>
 );
 
 /** Read-only: everything the app holds about its owner. Secrets are named, never shown. */
@@ -38,7 +40,7 @@ export default function YourData({ payload }: { payload: MePayload }) {
     <Card><CardContent className="pt-5">
       <div className="space-y-5">
         <p className="text-sm text-ink-muted">
-          Everything the app keeps about you, on this machine. Nothing here leaves it. Keys and cookies are never shown, only that they exist.
+          Kept on this machine. Keys and cookies are never shown.
         </p>
 
         <Section title="Your profile">
@@ -74,7 +76,7 @@ export default function YourData({ payload }: { payload: MePayload }) {
                 )}
                 <span className="block text-xs text-ink-muted">
                   {f.purpose} · {bytes(f.bytes)} · changed {formatDate(f.modifiedAt)}
-                  {f.text === null ? ' · too long to show here' : ''}
+                  {f.text === null ? ' · too long to show' : ''}
                 </span>
               </li>
             ))}
@@ -88,19 +90,19 @@ export default function YourData({ payload }: { payload: MePayload }) {
         </Section>
 
         <Section title="What is stored">
-          <Row label="People" value={formatCount(stored.people)} />
-          <Row label="Campaigns" value={formatCount(stored.campaigns)} />
-          <Row label="Jobs" value={formatCount(stored.jobs)} />
-          <Row label="Messages sent" value={formatCount(stored.messagesSent)} />
-          <Row label="Logged interactions" value={formatCount(stored.interactions)} />
-          <Row label="Approvals" value={formatCount(stored.approvals)} />
-          <Row label="Message variants" value={formatCount(stored.variants)} />
-          <Row label="Scheduled tasks" value={formatCount(stored.scheduledTasks)} />
+          <Row label="People" value={formatCount(stored.people)} n={stored.people} />
+          <Row label="Campaigns" value={formatCount(stored.campaigns)} n={stored.campaigns} />
+          <Row label="Jobs" value={formatCount(stored.jobs)} n={stored.jobs} />
+          <Row label="Messages sent" value={formatCount(stored.messagesSent)} n={stored.messagesSent} />
+          <Row label="Logged interactions" value={formatCount(stored.interactions)} n={stored.interactions} />
+          <Row label="Approvals" value={formatCount(stored.approvals)} n={stored.approvals} />
+          <Row label="Message variants" value={formatCount(stored.variants)} n={stored.variants} />
+          <Row label="Scheduled tasks" value={formatCount(stored.scheduledTasks)} n={stored.scheduledTasks} />
           {stored.firstActivityAt !== null ? (
             <p className="mt-1 text-xs text-ink-muted">Activity from {formatDate(stored.firstActivityAt)} to {formatDate(stored.lastActivityAt)}</p>
           ) : null}
           <p className="mt-2 text-sm text-ink-muted">
-            Custom prompts: {payload.customPrompts.length === 0 ? 'none, the defaults are in use' : payload.customPrompts.join(', ')}
+            Custom prompts: {payload.customPrompts.length === 0 ? 'none' : payload.customPrompts.join(', ')}
           </p>
         </Section>
 

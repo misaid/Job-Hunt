@@ -26,6 +26,16 @@ describe('SortHeader', () => {
     expect(onClick).toHaveBeenCalledTimes(1);
   });
 
+  it('puts the icon after the label, left or right aligned', () => {
+    for (const align of ['left', 'right'] as const) {
+      const { container, unmount } = render(<table><thead><tr><SortHeader label="Name" active={false} direction="asc" align={align} onClick={() => undefined} /></tr></thead></table>);
+      const button = container.querySelector('button') as HTMLElement;
+      expect(button.className).not.toContain('flex-row-reverse');
+      expect(button.lastElementChild?.tagName.toLowerCase()).toBe('svg');
+      unmount();
+    }
+  });
+
   it('reports the sort state on the header cell', () => {
     const { rerender } = header({ active: false, direction: 'asc' });
     const cell = (): HTMLElement => screen.getByRole('columnheader');
@@ -57,5 +67,18 @@ describe('People sorting', () => {
     fireEvent.click(button);
     expect(names()).toEqual(['Dana Reed', 'Bo Low']);
     expect(cell.getAttribute('aria-sort')).toBe('descending');
+  });
+  it('sorts by score high to low first, then low to high, with unscored people last either way', () => {
+    const none = { ...person('per_3', 'Cy None', 0), score: null };
+    render(<People payload={{ people: [none, person('per_1', 'Dana Reed', 61), person('per_2', 'Bo Low', 12)] }} />);
+    const button = screen.getByRole('button', { name: /^score/i });
+    const cell = button.closest('th') as HTMLElement;
+    expect(cell.getAttribute('aria-sort')).toBe('none');
+    fireEvent.click(button);
+    expect(names()).toEqual(['Dana Reed', 'Bo Low', 'Cy None']);
+    expect(cell.getAttribute('aria-sort')).toBe('descending');
+    fireEvent.click(button);
+    expect(names()).toEqual(['Bo Low', 'Dana Reed', 'Cy None']);
+    expect(cell.getAttribute('aria-sort')).toBe('ascending');
   });
 });

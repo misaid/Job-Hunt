@@ -92,11 +92,11 @@ describe('Outreach snooze', () => {
     const onRefresh = vi.fn();
     render(<Outreach payload={payload([entry('p1', 'Dana Reed')])} onRefresh={onRefresh} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Tomorrow' }));
-    expect(await screen.findByRole('heading', { name: 'Nothing due right now' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Nothing due' })).toBeTruthy();
     expect(screen.queryByText('Inbox zero')).toBeNull();
     expect(screen.queryByText(/until you reload/)).toBeNull();
     expect(calls).toContain('POST /api/today/snooze');
-    fireEvent.click(screen.getByRole('button', { name: 'Wake all, bring them back' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Wake all' }));
     expect(await screen.findByRole('button', { name: 'Tomorrow' })).toBeTruthy();
     expect(calls).toContain('POST /api/today/unsnooze');
     expect(onRefresh).toHaveBeenCalledTimes(2);
@@ -144,7 +144,7 @@ describe('Outreach after a reload, drafts and first messages', () => {
   it('lists people snoozed on the server when nothing is due, and Wake now un-snoozes one', async () => {
     const onRefresh = vi.fn();
     render(<Outreach payload={payload([], [snoozedRow('p1', 'Dana Reed'), snoozedRow('p2', 'Bo Low')])} onRefresh={onRefresh} />);
-    expect(screen.getByRole('heading', { name: 'Nothing due right now' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Nothing due' })).toBeTruthy();
     expect(screen.queryByText('Inbox zero')).toBeNull();
     expect(screen.getByText(/2 snoozed/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Wake Dana Reed now' }));
@@ -163,7 +163,7 @@ describe('Outreach after a reload, drafts and first messages', () => {
   it('offers Write my own, with a hint, to an accepted person who has no draft', async () => {
     render(<Outreach payload={payload([{ rung: 'accepted_not_messaged', entries: [entry('p4', 'Priya Nair', 'accepted_not_messaged')] }])} />);
     const write = await screen.findByRole('button', { name: 'Write my own' });
-    expect(screen.getByText('Ask your assistant to prepare a first message, or write one here.')).toBeTruthy();
+    expect(screen.getByText('Ask your assistant to prepare a first message.')).toBeTruthy();
     fireEvent.click(write);
     // Still nothing to read: there is no reply to answer yet.
     expect(screen.queryByRole('button', { name: 'Read thread and draft' })).toBeNull();
@@ -197,7 +197,18 @@ describe('Board stage ageing', () => {
     expect(screen.getByText('Applied · 12 days, no reply').className).toContain('text-sun-ink');
     expect(screen.getByText('Applied · 2 days, no reply').className).not.toContain('text-sun-ink');
     expect(screen.getAllByRole('button', { name: 'Nudge a contact' })).toHaveLength(1);
-    expect(screen.getAllByRole('button', { name: /^Mark .* rejected$/ })).toHaveLength(1);
+    // Every card has the icon button; only the stale one also has the text link (named differently so the two never share a name).
+    expect(screen.getAllByRole('button', { name: /^Mark .* rejected$/ })).toHaveLength(2);
+    expect(screen.getAllByRole('button', { name: /^Mark rejected, / })).toHaveLength(1);
+  });
+
+  it('every card carries a Mark rejected icon button in its action cluster, stale or not', () => {
+    render(<Board payload={{ jobs: [aged('a', 1), aged('b', 30), aged('c', 3, { status: 'phone_screen' })] } as JobsPayload} onOpenJob={() => {}} now={NOW} />);
+    for (const id of ['a', 'b', 'c']) {
+      const button = screen.getByRole('button', { name: `Mark Role ${id} rejected` });
+      expect(button.closest('.card-actions')).not.toBeNull();
+      expect(button.getAttribute('data-job-reject')).toBe(id);
+    }
   });
 
   it('Nudge hands the job to the app and makes no request', () => {
@@ -213,7 +224,7 @@ describe('Board stage ageing', () => {
   it('Nudge with nobody at the company stays on the card and says so', async () => {
     render(<Board payload={{ jobs: [aged('a', 12, { company: 'Hooli' })] } as JobsPayload} onOpenJob={() => {}} onNudge={() => false} now={NOW} />);
     fireEvent.click(screen.getByRole('button', { name: 'Nudge a contact' }));
-    expect(await screen.findByText('No contacts at Hooli yet. Ask your assistant to find people there.')).toBeTruthy();
+    expect(await screen.findByText('No contacts at Hooli. Ask your assistant to find people.')).toBeTruthy();
     expect(screen.getByText('Role a')).toBeTruthy();
   });
 
@@ -276,14 +287,14 @@ describe('Insights', () => {
     scores: { buckets: [], total: 0, min: 0, max: 0 }, pacing: { rows: [] },
     timeToAccept: { buckets: [], total: 0, min: 0, max: 0, unit: 'days' }, timeToReply: { buckets: [], total: 0, min: 0, max: 0, unit: 'days' },
     heatmap: { dayparts: ['Morning', 'Midday', 'Afternoon', 'Evening'], rows: ['Mon'].map((day) => ({ day, counts: [0, 0, 0, 0] })), max: 0 },
-    pipeline: [{ stage: 'applied', label: 'Applied', count: 0 }], leaderboard: [], attention: [{ rung: 'replied_awaiting', label: 'Replied', count: 0 }],
+    pipeline: [{ stage: 'applied', label: 'Applied', count: 0 }], leaderboard: [], attention: [{ rung: 'replied_awaiting', label: 'Replied', count: 0 }], attentionPeople: 0,
   };
 
   it('explains an empty heatmap, pipeline and attention list instead of drawing blank grids and bars', () => {
     render(<Insights payload={empty} groupBy="company" onGroupBy={() => {}} />);
-    expect(screen.getByText(/Once you send, this shows when/)).toBeTruthy();
+    expect(screen.getAllByText('No sends yet.').length).toBeGreaterThan(0);
     expect(screen.getByText(/No applications yet\./)).toBeTruthy();
-    expect(screen.getByText('Nothing needs you right now.')).toBeTruthy();
+    expect(screen.getByText('Nothing needs you.')).toBeTruthy();
     expect(screen.queryByRole('img', { name: /sends$/ })).toBeNull();
   });
 });

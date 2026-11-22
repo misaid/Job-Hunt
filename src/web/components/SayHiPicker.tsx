@@ -1,7 +1,8 @@
 import { useRef, type KeyboardEvent } from 'react';
 import { Button } from '@/components/ui/button';
 import { READONLY_TEXT } from '@/lib/compose';
-import { hasReplyRate, MIN_SENDS_FOR_RATE, orderFirstMessageVariants } from '@/lib/outreach';
+import { variantLabel } from '@/lib/labels';
+import { hasReplyRate, orderFirstMessageVariants } from '@/lib/outreach';
 import type { VariantPayload } from '../../shared/api-contract';
 
 /** More than this many variants and the list scrolls inside a fixed height instead of pushing the page down. */
@@ -64,7 +65,7 @@ export default function SayHiPicker({ variants, selected, busy, readonly, person
             <span className="say-hi-dot mt-0.5" aria-hidden="true" />
             <span className="min-w-0 flex-1">
               <span className="flex items-baseline justify-between gap-3">
-                <b className="min-w-0 truncate text-sm text-ink"><span className="mr-1.5 text-violet-ink">{variant.code}</span>{variant.name}</b>
+                <b className="min-w-0 truncate text-sm text-ink"><span className="mr-1.5 text-violet-ink">{variant.code}</span>{variantLabel(variant.name)}</b>
                 {hasReplyRate(variant) && variant.stats !== null ? (
                   <span className="shrink-0 text-xs tabular-nums text-ink-muted">{Math.round(variant.stats.replyRate)}% reply · {variant.stats.sent} sent</span>
                 ) : null}
@@ -74,7 +75,6 @@ export default function SayHiPicker({ variants, selected, busy, readonly, person
           </button>
         ))}
       </div>
-      {ordered.some(hasReplyRate) ? null : <p className="text-xs text-ink-muted">Reply rates show up once a variant has {MIN_SENDS_FOR_RATE} sends.</p>}
       {selected === null ? null : (
         <Button
           type="button"
@@ -86,7 +86,7 @@ export default function SayHiPicker({ variants, selected, busy, readonly, person
           className="disabled:pointer-events-auto disabled:cursor-not-allowed pointer-coarse:h-11"
           onClick={onPersonalize}
         >
-          {personalizing ? 'Personalizing…' : 'Personalize with Claude'}
+          <span key={personalizing ? 'busy' : 'idle'} className="swap-in">{personalizing ? 'Personalizing…' : 'Personalize with Claude'}</span>
         </Button>
       )}
     </div>

@@ -42,26 +42,13 @@ function Block({ name, title, badge, children }: { name: string; title: string; 
   );
 }
 
-function Row({ label, value }: { label: string; value: ReactNode }) {
+/** `n` is the number behind `value`; a zero is muted so a quiet block does not look like a loud one. */
+function Row({ label, value, n }: { label: string; value: ReactNode; n: number }) {
   return (
     <div className="flex items-baseline justify-between gap-3 py-1 text-sm">
       <span className="text-ink-muted">{label}</span>
-      <b className="tabular-nums text-ink">{value}</b>
+      <b className={`tabular-nums ${n === 0 ? 'text-ink-muted' : 'text-ink'}`}>{value}</b>
     </div>
-  );
-}
-
-const RANGE_WORDS: Record<UsageRange, string> = { today: 'Today', '7d': 'In the last 7 days', '30d': 'In the last 30 days' };
-
-/** One plain sentence: the answer to "what has this cost me", before the detail. */
-function Summary({ usage }: { usage: UsagePayload }) {
-  const claudeTokens = usage.claude.inputTokens + usage.claude.outputTokens + usage.claude.cacheTokens;
-  const toolTokens = usage.mcp.sentTokensEst + usage.mcp.returnedTokensEst;
-  return (
-    <p className="max-w-prose text-sm leading-relaxed text-ink-muted">
-      {RANGE_WORDS[usage.range]}, tool traffic came to about <b className="tabular-nums text-ink">~{formatTokens(toolTokens)} tokens</b>, and
-      Claude drafting used <b className="tabular-nums text-ink">{formatTokens(claudeTokens)} tokens</b> over {formatCount(usage.claude.calls)} {usage.claude.calls === 1 ? 'call' : 'calls'}, costing <b className="tabular-nums text-ink">{formatUsd(usage.claude.costUsd)}</b>.
-    </p>
   );
 }
 
@@ -71,17 +58,17 @@ function UsageBlocks({ usage }: { usage: UsagePayload }) {
   return (
     <div className="enter-stagger grid gap-x-10 gap-y-6 md:grid-cols-2">
       <Block name="claude" title="Claude drafting" badge="Exact">
-        <Row label="Calls" value={formatCount(claude.calls)} />
-        <Row label="Input tokens" value={formatCount(claude.inputTokens)} />
-        <Row label="Output tokens" value={formatCount(claude.outputTokens)} />
-        <Row label="Cache tokens" value={formatCount(claude.cacheTokens)} />
-        <Row label="Cost, as reported by the CLI" value={formatUsd(claude.costUsd)} />
-        <Row label="Calls with no usage reported" value={formatCount(claude.noUsage)} />
+        <Row label="Calls" value={formatCount(claude.calls)} n={claude.calls} />
+        <Row label="Input tokens" value={formatCount(claude.inputTokens)} n={claude.inputTokens} />
+        <Row label="Output tokens" value={formatCount(claude.outputTokens)} n={claude.outputTokens} />
+        <Row label="Cache tokens" value={formatCount(claude.cacheTokens)} n={claude.cacheTokens} />
+        <Row label="Cost" value={formatUsd(claude.costUsd)} n={claude.costUsd} />
+        <Row label="Calls with no usage reported" value={formatCount(claude.noUsage)} n={claude.noUsage} />
         {claude.byPurpose.length === 0 ? null : (
           <ul className="mt-2 space-y-1 border-t border-dashed border-line pt-2 text-xs text-ink-muted">
             {claude.byPurpose.map((row) => (
               <li key={row.purpose} className="flex items-baseline justify-between gap-3">
-                <span className="min-w-0 truncate">{row.purpose}</span>
+                <span className="min-w-0 truncate" title={row.purpose}>{row.purpose}</span>
                 <span className="tabular-nums">{formatCount(row.calls)} calls · {formatCount(row.tokens)} tokens · {formatUsd(row.costUsd)}</span>
               </li>
             ))}
@@ -90,14 +77,14 @@ function UsageBlocks({ usage }: { usage: UsagePayload }) {
       </Block>
 
       <Block name="mcp" title="MCP tool traffic" badge="Estimate">
-        <Row label="Tool calls" value={formatCount(mcp.calls)} />
-        <Row label="Sent to tools" value={`~${formatTokens(mcp.sentTokensEst)} tokens`} />
-        <Row label="Returned to the client" value={`~${formatTokens(mcp.returnedTokensEst)} tokens`} />
-        {mcp.definitionsTokensEst === null ? null : <Row label="Tool definitions, loaded once per session" value={`about ~${formatTokens(mcp.definitionsTokensEst)} tokens`} />}
+        <Row label="Tool calls" value={formatCount(mcp.calls)} n={mcp.calls} />
+        <Row label="Sent to tools" value={`~${formatTokens(mcp.sentTokensEst)} tokens`} n={mcp.sentTokensEst} />
+        <Row label="Returned" value={`~${formatTokens(mcp.returnedTokensEst)} tokens`} n={mcp.returnedTokensEst} />
+        {mcp.definitionsTokensEst === null ? null : <Row label="Tool definitions" value={`~${formatTokens(mcp.definitionsTokensEst)} tokens`} n={mcp.definitionsTokensEst} />}
         {mcp.topTools.length === 0 ? null : (
           <ul className="mt-2 space-y-2 border-t border-dashed border-line pt-3" aria-label="Top tools by returned tokens">
             {mcp.topTools.map((tool) => (
-              <li key={tool.tool} className="grid grid-cols-[minmax(0,8rem)_minmax(0,1fr)_4rem] items-center gap-3 text-xs">
+              <li key={tool.tool} className="grid grid-cols-[minmax(0,10rem)_minmax(0,1fr)_4rem] items-center gap-3 text-xs">
                 <span className="truncate text-ink-muted" title={tool.tool}>{tool.tool}</span>
                 <span className="h-1.5 overflow-hidden rounded-full bg-surface-2" aria-hidden="true">
                   {/* Scaled, never resized: it grows from the left with no layout work. */}
@@ -109,18 +96,18 @@ function UsageBlocks({ usage }: { usage: UsagePayload }) {
           </ul>
         )}
         <p className="mt-3 text-xs leading-snug text-ink-muted">
-          Estimated as characters divided by 4. Each result is counted once, not again when a later turn re-reads it. Client prompts, other MCP servers and caching are not included.
+          Characters ÷ 4. Excludes client prompts, other MCP servers and caching.
         </p>
       </Block>
 
       <Block name="browser" title="Browser time" badge="Exact">
-        <Row label="Time held" value={formatDuration(browser.heldMs)} />
-        <Row label="Time waited" value={formatDuration(browser.waitedMs)} />
+        <Row label="Time held" value={formatDuration(browser.heldMs)} n={browser.heldMs} />
+        <Row label="Time waited" value={formatDuration(browser.waitedMs)} n={browser.waitedMs} />
         {browser.slowest.length === 0 ? null : (
           <ul className="mt-2 space-y-1 border-t border-dashed border-line pt-2 text-xs text-ink-muted" aria-label="Slowest actions">
             {browser.slowest.map((row) => (
               <li key={row.label} className="flex items-baseline justify-between gap-3">
-                <span className="min-w-0 truncate">{row.label}</span>
+                <span className="min-w-0 truncate" title={row.label}>{row.label}</span>
                 <span className="tabular-nums">{formatCount(row.count)}x · {formatDuration(row.heldMs)} · longest {formatDuration(row.maxHeldMs)}</span>
               </li>
             ))}
@@ -129,11 +116,11 @@ function UsageBlocks({ usage }: { usage: UsagePayload }) {
       </Block>
 
       <Block name="dashboard" title="Dashboard actions" badge="Exact">
-        {dashboard.length === 0 ? <p className="text-sm text-ink-muted">No dashboard actions in this range.</p> : (
+        {dashboard.length === 0 ? <p className="text-sm text-ink-muted">No dashboard actions.</p> : (
           <ul className="text-sm">
             {dashboard.map((row) => (
               <li key={row.action} className="flex items-baseline justify-between gap-3 py-1">
-                <span className="min-w-0 truncate text-ink-muted">{row.action}</span>
+                <span className="min-w-0 truncate text-ink-muted" title={row.action}>{row.action}</span>
                 <span className="tabular-nums text-ink"><b>{formatCount(row.count)}</b>{row.errors > 0 ? <span className="ml-2 rounded-full bg-coral-soft px-2 py-0.5 text-[11px] font-bold text-coral-ink">{formatCount(row.errors)} {row.errors === 1 ? 'error' : 'errors'}</span> : null}</span>
               </li>
             ))}
@@ -148,18 +135,17 @@ function UsageBlocks({ usage }: { usage: UsagePayload }) {
 export default function UsageCard() {
   const [range, setRange] = useState<UsageRange>('today');
   return (
-    <section id="usage-card" className="min-w-0 rounded-2xl bg-surface p-5 sm:p-6" aria-label="Usage">
+    <section id="usage-card" className="surface-card min-w-0 rounded-2xl bg-surface p-5 sm:p-6" aria-label="Usage">
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <h3 className="text-base font-extrabold text-ink">Usage &amp; tokens</h3>
         <Segmented<UsageRange> label="Usage range" value={range} onChange={setRange} options={RANGES} />
       </div>
       <AsyncPanel<UsagePayload> path={`/api/usage?range=${range}`} label="Usage" keepPrevious="usage">
         {(usage) => isEmpty(usage) ? (
-          <p className="empty text-sm text-ink-muted">Nothing recorded for this range yet. Claude drafting, tool calls, browser time and dashboard actions show up here once they happen.</p>
+          <p className="empty text-sm text-ink-muted">Nothing recorded for this range.</p>
         ) : (
           <div className="space-y-6">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <Summary usage={usage} />
+            <div className="flex justify-end">
               <ExportCsvButton filename={`usage-${usage.range}.csv`} headers={CSV_HEADERS} rows={csvRows(usage)} />
             </div>
             <UsageBlocks usage={usage} />

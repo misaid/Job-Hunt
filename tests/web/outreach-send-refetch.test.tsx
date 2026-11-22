@@ -38,7 +38,7 @@ beforeEach(() => {
     if (method === 'GET' && url.startsWith('/api/person/p1')) { personGets += 1; return ok(detail(sentYet)); }
     if (url.startsWith('/api/person/p1/draft-check')) return ok({ ok: true, problems: [], charCount: SENT_TEXT.length, limit: 1900 });
     if (url.startsWith('/api/person/p1/review')) {
-      return ok({ approvalId: 'apr_1', text: SENT_TEXT, textHash: 'h', recipient: { personId: 'p1', name: 'Dana Reed', profileUrl: 'https://www.linkedin.com/in/dana', mediaKey: null }, checks: [], expiresAt: '2026-10-20T11:00:00.000Z' });
+      return ok({ approvalId: 'apr_1', text: SENT_TEXT, textHash: 'h', recipient: { personId: 'p1', name: 'Dana Reed', profileUrl: 'https://www.linkedin.com/in/dana', mediaKey: null }, checks: [] });
     }
     if (url.startsWith('/api/approval/apr_1/send')) { sentYet = true; return ok({ status: 'sent', interactionAt: '2026-10-20T10:05:00.000Z' }); }
     return new Response('{}', { status: 404 });
@@ -66,7 +66,7 @@ describe('Outreach after a send', () => {
     // Bo Low is open now; Dana Reed is gone from the list without waiting for a refetch.
     expect((await screen.findByRole('heading', { name: 'Bo Low' })).tagName).toBe('H2');
     expect(screen.queryByRole('heading', { name: 'Dana Reed' })).toBeNull();
-    expect(screen.getByText('2').closest('span')?.textContent).toMatch(/2\s*messages sent/);
+    expect(screen.getByText('2').closest('span')?.textContent).toMatch(/^2\s*sent/);
   });
 
   it('shows the inbox-zero state when the last person was sent to', async () => {

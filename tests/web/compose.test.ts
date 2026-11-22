@@ -36,7 +36,7 @@ describe('describeActionError', () => {
   });
   it('requires a new review for stale or approval errors', () => {
     expect(describeActionError(new ApiError('changed', 'REVIEW_STALE', undefined)).kind).toBe('stale');
-    expect(describeActionError(new ApiError('expired', 'APPROVAL_EXPIRED', undefined)).kind).toBe('stale');
+    expect(describeActionError(new ApiError('expired', 'APPROVAL_USED', undefined)).kind).toBe('stale');
   });
   it('falls back to the message', () => {
     expect(describeActionError(new Error('boom'))).toMatchObject({ kind: 'other', text: 'boom' });

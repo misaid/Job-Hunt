@@ -142,6 +142,18 @@ describe('ratesOverTime', () => {
     expect(points[1]).toMatchObject({ sent: 1, accepted: 0, acceptRate: 0 });
   });
 
+  it('reports invited and messaged per day so a day with no messages has no reply rate to plot', () => {
+    const input = state([
+      event('invite_sent', 'per_1', '2026-10-01T10:00:00.000Z'),
+      event('message_sent', 'per_2', '2026-10-02T10:00:00.000Z'),
+      event('message_sent', 'per_3', '2026-10-02T11:00:00.000Z'),
+      event('invite_sent', 'per_3', '2026-10-02T12:00:00.000Z'),
+    ]);
+    const points = ratesOverTime(input, { bucket: 'day' });
+    expect(points[0]).toMatchObject({ invited: 1, messaged: 0 });
+    expect(points[1]).toMatchObject({ invited: 1, messaged: 2 });
+  });
+
   it('returns an empty series for a store with no sends', () => {
     expect(ratesOverTime(state([]), { bucket: 'day' })).toEqual([]);
   });

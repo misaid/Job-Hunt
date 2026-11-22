@@ -31,6 +31,27 @@ describe('AsyncPanel', () => {
     expect(await screen.findByText('value 1')).toBeTruthy();
   });
 
+  it('shows a ghost layout while loading: a status for screen readers, a hold-back class, and the skeleton hidden from them', () => {
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => {})));
+    const { container } = render(<AsyncPanel<{ n: number }> path="/api/x" label="The board" variant="board">{() => <p>never</p>}</AsyncPanel>);
+    const status = screen.getByRole('status');
+    expect(status.getAttribute('aria-busy')).toBe('true');
+    // Held back so a fast load never flashes it.
+    expect(status.className).toContain('enter-late');
+    expect(status.textContent).toBe('Loading the board…');
+    const skeleton = container.querySelector('[data-skeleton="board"]');
+    expect(skeleton).not.toBeNull();
+    expect(skeleton?.closest('[aria-hidden="true"]')).not.toBeNull();
+    // Five lanes, each with ghost cards.
+    expect(container.querySelectorAll('[data-skeleton="board"] .sk-sweep').length).toBeGreaterThanOrEqual(5);
+  });
+
+  it.each([['people', 'people'], ['generic', 'generic'], [undefined, 'generic']] as const)('loading variant %s renders the %s skeleton', (variant, expected) => {
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => {})));
+    const { container } = render(<AsyncPanel<{ n: number }> path="/api/x" label="People" {...(variant === undefined ? {} : { variant })}>{() => <p>never</p>}</AsyncPanel>);
+    expect(container.querySelector(`[data-skeleton="${expected}"]`)).not.toBeNull();
+  });
+
   it('keeps the view mounted (and its local state) when the reload key changes, then swaps in the new data', async () => {
     const calls = stubFetch((n) => new Response(JSON.stringify({ n }), { status: 200 }));
     const View = ({ n }: { n: number }) => <input aria-label="filter" defaultValue="" data-n={n} />;

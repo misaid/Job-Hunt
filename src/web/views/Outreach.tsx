@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useReducer, useRef, useState, type Ref } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { AlarmClock, Check } from 'lucide-react';
-import { useEndpoint, postJson } from '@/lib/api';
+import { ApiError, useEndpoint, postJson } from '@/lib/api';
 import { useActionsAvailable } from '@/lib/actions-available';
 import { browserBusyText, canReview, describeActionError, READONLY_TEXT, draftSeed, variantSeed, CHECK_DEBOUNCE_MS, ReviewFlow, type ActionError } from '@/lib/compose';
 import DraftEditor from '@/components/DraftEditor';
@@ -9,6 +9,7 @@ import SayHiPicker from '@/components/SayHiPicker';
 import { SECONDARY_BUTTON, SnoozeGroup } from '@/components/SnoozeGroup';
 import { Spinner } from '@/components/Spinner';
 import ReviewDialog from '@/components/ReviewDialog';
+import { Media } from '@/components/Media';
 import { Button } from '@/components/ui/button';
 import NotificationsStrip from '@/components/NotificationsStrip';
 import { Toast, type ToastMessage } from '@/components/Toast';
@@ -17,6 +18,8 @@ import { formatAge } from '@/lib/format';
 import { summarizeAccepted, summarizeInbox } from '@/lib/checks';
 import type { CheckAcceptedResult, CheckInboxResult, DraftCheck, PersonDetailPayload, ReadAndDraftResult, SummaryPayload, VariantDraftResult, VariantsPayload } from '../../shared/api-contract';
 import type { SnoozedEntry } from '../../shared/analytics-contract';
+
+const CHECK_FAILED_TEXT = 'Could not check the draft. Try again.';
 
 const TONE_FLAG = { mint: 'bg-mint-soft text-mint-ink', violet: 'bg-violet-soft text-violet-ink', sun: 'bg-sun-soft text-sun-ink' } as const;
 
@@ -139,7 +142,7 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
     focusNext.current = true;
     setPassed((previous) => new Set(previous).add(personId));
     setPicked(nextAfter(ids, personId));
-    setToast({ id: Date.now(), text: `Skipped ${name}.` });
+    setToast({ id: Date.now(), text: `Skipped ${name}` });
     refresh();
   };
   const unsnooze = async (personId: string | null): Promise<void> => {
@@ -196,8 +199,8 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
   return (
     <div className="space-y-3">
       <NotificationsStrip />
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-3 rounded-2xl bg-surface px-4 py-3 text-sm text-ink-muted sm:gap-x-6 sm:py-2.5">
-        <span><b className="mr-1 text-lg tabular-nums text-ink">{payload.counts.sent + done.size}</b> {payload.counts.sent + done.size === 1 ? 'message' : 'messages'} sent</span>
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-3 surface-card rounded-2xl bg-surface px-4 py-3 text-sm text-ink-muted sm:gap-x-6 sm:py-2.5">
+        <span title="Invites and messages"><b className="mr-1 text-lg tabular-nums text-ink">{payload.counts.sent + done.size}</b> sent<span className="sr-only"> (invites and messages)</span></span>
         <span><b className="mr-1 text-lg tabular-nums text-ink">{payload.counts.accepted}</b> accepted</span>
         {triage ? null : <span><b className="mr-1 text-lg tabular-nums text-ink">{all.length}</b> to do</span>}
         <div className="grid w-full grid-cols-2 gap-2 sm:ml-auto sm:flex sm:w-auto sm:flex-wrap sm:items-center">
@@ -214,33 +217,33 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
             className="disabled:pointer-events-auto disabled:cursor-not-allowed pointer-coarse:h-11"
             onClick={() => { void runCheck(kind); }}
           >
-            {checking === kind ? <><Spinner />Checking…</> : kind === 'inbox' ? 'Check inbox' : 'Check accepted'}
+            <span key={checking === kind ? 'busy' : 'idle'} className="swap-in inline-flex items-center gap-2">{checking === kind ? <><Spinner />Checking…</> : kind === 'inbox' ? 'Check inbox' : 'Check accepted'}</span>
           </Button>
         ))}
-        <button
+        <Button
           type="button"
+          variant={triage ? 'cta' : 'soft'}
+          size="sm"
           aria-pressed={triage}
           onClick={() => setTriage((on) => !on)}
-          className={`col-span-2 inline-flex h-9 items-center justify-center rounded-xl px-3 text-xs font-bold pointer-coarse:h-11 sm:col-auto sm:h-8 sm:justify-start sm:pointer-coarse:h-11 ${triage ? 'bg-violet text-on-violet' : 'bg-surface-2 text-ink hover:bg-line'}`}
+          className="col-span-2 pointer-coarse:h-11 sm:col-auto"
         >
           Triage mode
-        </button>
+        </Button>
         </div>
       </div>
       {checksReadonly ? <p role="status" className="text-sm text-coral-ink">{READONLY_TEXT}</p> : null}
       {current === null ? (
-        <div role="status" className="rounded-2xl bg-surface p-8 text-center sm:p-12">
-          {snoozedRows.length > 0 ? <AlarmClock className="mx-auto h-9 w-9 text-sun-ink" aria-hidden="true" /> : <Check className="mx-auto h-9 w-9 text-mint-ink" aria-hidden="true" />}
-          <h2 className="mt-2 text-xl font-extrabold text-ink">{snoozedRows.length > 0 ? 'Nothing due right now' : 'Inbox zero'}</h2>
-          <p className="text-sm text-ink-muted">
-            {snoozedRows.length > 0
-              ? `${snoozedRows.length} snoozed. They come back when the snooze ends, or sooner if they write again. Nothing was sent or dismissed.`
-              : 'Everything that needed you is handled.'}
-          </p>
+        <div role="status" className="enter-settle rounded-2xl bg-surface p-8 text-center ring-1 ring-line sm:p-12">
+          <span className={`mx-auto flex h-14 w-14 items-center justify-center rounded-full ${snoozedRows.length > 0 ? 'bg-sun-soft text-sun-ink' : 'bg-mint-soft text-mint-ink'}`}>
+            {snoozedRows.length > 0 ? <AlarmClock className="h-7 w-7" aria-hidden="true" /> : <Check className="h-7 w-7" aria-hidden="true" />}
+          </span>
+          <h2 className="mt-2 text-xl font-extrabold text-ink">{snoozedRows.length > 0 ? 'Nothing due' : 'Inbox zero'}</h2>
           {snoozedRows.length > 0 ? (
             <>
+              <p className="text-sm text-ink-muted">{snoozedRows.length} snoozed</p>
               <SnoozedList rows={snoozedRows} onWake={(personId) => void unsnooze(personId)} className="mx-auto mt-4 max-w-md text-left" />
-              <Button type="button" variant="cta" className="mt-4 px-3.5" onClick={() => void unsnooze(null)}>Wake all, bring them back</Button>
+              <Button type="button" variant="cta" className="mt-4 px-3.5" onClick={() => void unsnooze(null)}>Wake all</Button>
             </>
           ) : null}
         </div>
@@ -251,7 +254,7 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
           ) : null}
           <div className={triage ? 'grid grid-cols-1 gap-3 xl:grid-cols-[minmax(0,1fr)_280px]' : 'grid grid-cols-1 gap-3 lg:grid-cols-[290px_minmax(0,1fr)] xl:grid-cols-[290px_minmax(0,1fr)_280px]'}>
             {triage ? null : <Queue groups={groups} currentId={current.personId} onPick={setPicked} disabled={sending} snoozed={snoozedRows} onWake={(personId) => void unsnooze(personId)} />}
-            <PersonPane key={current.personId} personId={current.personId} snoozedAt={current.snoozedAt} title={current.title} subtitle={current.subtitle} score={current.score} rung={current.rung} onSnooze={snooze} onSkip={current.rung === 'accepted_not_messaged' || current.rung === 'drafted_unsent' ? skip : undefined} campaignId={current.campaignId} memory={memory} focusNext={focusNext} onOpenPerson={onOpenPerson} locked={sending} onSendingChange={setSending} onSent={sent} commands={commands} onToast={setToast} browserBusy={browserBusy} />
+            <PersonPane key={current.personId} personId={current.personId} mediaKey={current.mediaKey} snoozedAt={current.snoozedAt} title={current.title} subtitle={current.subtitle} score={current.score} rung={current.rung} onSnooze={snooze} onSkip={current.rung === 'accepted_not_messaged' || current.rung === 'drafted_unsent' ? skip : undefined} campaignId={current.campaignId} memory={memory} focusNext={focusNext} onOpenPerson={onOpenPerson} locked={sending} onSendingChange={setSending} onSent={sent} commands={commands} onToast={setToast} browserBusy={browserBusy} />
           </div>
         </>
       )}
@@ -263,7 +266,7 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
 /** Triage header: where you are, how much is done, and the keys. The keys only move around, read and open the review. */
 function TriageBar({ progress, sent, snoozedCount, position, count, disabled, onStep }: { progress: ReturnType<typeof triageProgress>; sent: number; snoozedCount: number; position: number; count: number; disabled: boolean; onStep: (delta: 1 | -1) => void }) {
   return (
-    <div className="space-y-2 rounded-2xl bg-surface px-4 py-3">
+    <div className="pane-swap surface-card space-y-2 rounded-2xl bg-surface px-4 py-3">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-ink">
         <b className="tabular-nums">{count} to go</b>
         <span className="tabular-nums text-ink-muted">{sent} sent, {snoozedCount} snoozed</span>
@@ -277,7 +280,6 @@ function TriageBar({ progress, sent, snoozedCount, position, count, disabled, on
       <div role="progressbar" aria-label="Triage progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress.percent} className="h-2 overflow-hidden rounded-full bg-surface-2">
         <div className="h-full rounded-full bg-violet transition-[width] duration-300 ease-[var(--ease-out)]" style={{ width: `${progress.percent}%` }} />
       </div>
-      <p className="hidden text-xs text-ink-muted sm:block">Keys: J next, K back, D read and draft, R review, S snooze until tomorrow. R only opens the review; sending still needs your click on the confirm button.</p>
     </div>
   );
 }
@@ -312,11 +314,11 @@ function Queue({ groups, currentId, onPick, disabled, snoozed, onWake }: { group
     node.scrollTo({ left: Math.max(0, open.offsetLeft - node.offsetLeft - 8), behavior: 'smooth' });
   }, [currentId]);
   return (
-    <aside aria-label="People who need you" className="min-w-0 rounded-2xl bg-surface p-2 lg:max-h-[70vh] lg:overflow-y-auto">
+    <aside aria-label="People who need you" className="surface-card min-w-0 rounded-2xl bg-surface p-2 lg:max-h-[70vh] lg:overflow-y-auto">
       <div ref={strip} className="flex snap-x snap-mandatory gap-4 overflow-x-auto overscroll-x-contain pb-1 [scrollbar-width:none] lg:block lg:space-y-3 lg:overflow-visible lg:pb-0 [&::-webkit-scrollbar]:hidden">
         {groups.map((group) => (
           <div key={group.rung} className="flex shrink-0 flex-col lg:block">
-            <div className="mb-1 flex items-center justify-between gap-2 px-2 text-xs font-extrabold uppercase tracking-wide text-ink-muted"><span>{group.label}</span><span className="tabular-nums">{group.entries.length}</span></div>
+            <div className="mb-1.5 flex items-center justify-between gap-2 px-2 pt-1 text-sm font-bold text-ink"><span>{group.label}</span><span className="rounded-full bg-surface-2 px-2 text-xs font-semibold leading-5 tabular-nums text-ink-muted">{group.entries.length}</span></div>
             <div className="flex gap-1.5 lg:block">
               <AnimatePresence initial={false}>
                 {group.entries.map((entry) => {
@@ -324,19 +326,28 @@ function Queue({ groups, currentId, onPick, disabled, snoozed, onWake }: { group
                   return (
                     // The row animates on the wrapper; the button inside stays a plain element, so its
                     // CSS press transition never fights motion's inline transform.
-                    <motion.div key={entry.personId} layout exit={{ opacity: 0, x: 60 }} className="w-[13.5rem] shrink-0 snap-start scroll-ml-2 lg:w-auto">
+                    <motion.div key={entry.personId} layout initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, x: 60 }} className="w-[13.5rem] shrink-0 snap-start scroll-ml-2 lg:w-auto">
                       <button
                         type="button"
                         aria-current={on ? 'true' : undefined}
                         disabled={disabled}
                         title={disabled ? 'Wait for the send to finish' : undefined}
                         onClick={() => onPick(entry.personId)}
-                        className={`block h-full w-full rounded-xl px-2.5 py-2 text-left ${on ? 'bg-violet-soft' : 'bg-surface-2/60 hover:bg-surface-2 lg:bg-transparent'}`}
+                        className={`pick-row block h-full w-full rounded-xl px-2.5 py-2.5 text-left ${on ? 'bg-violet-soft' : 'bg-surface-2/60 hover:bg-surface-2 lg:bg-transparent lg:hover:bg-surface-2'}`}
                       >
-                        <b className="block truncate text-sm text-ink">{entry.title}</b>
-                        <small className={`block truncate text-xs ${on ? 'text-ink' : 'text-ink-muted'}`}>{entry.subtitle}</small>
-                        <small className={`mt-1 inline-block rounded-full px-2 text-[11px] font-bold ${TONE_FLAG[group.tone]}`}>{entry.detail ?? group.label}</small>
-                        {entry.snoozedAt === undefined ? null : <small className="ml-1 mt-1 inline-block rounded-full bg-sun-soft px-2 text-[11px] font-bold text-sun-ink">{snoozedLabel(entry.snoozedAt)}</small>}
+                        <span className="flex items-center gap-2.5">
+                          <Media kind="person" mediaKey={entry.mediaKey} label={entry.title} className="h-9 w-9" />
+                          <span className="min-w-0 flex-1">
+                            <b className="block truncate text-sm text-ink">{entry.title}</b>
+                            <small className={`block truncate text-xs ${on ? 'text-ink' : 'text-ink-muted'}`}>{entry.subtitle}</small>
+                          </span>
+                        </span>
+                        {entry.detail === undefined && entry.snoozedAt === undefined ? null : (
+                          <span className="mt-1.5 flex flex-wrap gap-1 pl-[2.875rem]">
+                            {entry.detail === undefined ? null : <small className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-bold leading-4 ${TONE_FLAG[group.tone]}`}>{entry.detail}</small>}
+                            {entry.snoozedAt === undefined ? null : <small className="inline-block rounded-full bg-sun-soft px-2 py-0.5 text-[11px] font-bold leading-4 text-sun-ink">{snoozedLabel(entry.snoozedAt)}</small>}
+                          </span>
+                        )}
                       </button>
                     </motion.div>
                   );
@@ -348,7 +359,7 @@ function Queue({ groups, currentId, onPick, disabled, snoozed, onWake }: { group
       </div>
       {snoozed.length === 0 ? null : (
         <details className="mt-2 px-1 lg:mt-3">
-          <summary className="cursor-pointer px-1 py-2 text-xs font-extrabold uppercase tracking-wide text-ink-muted pointer-coarse:py-3 lg:py-1 lg:pointer-coarse:py-3">Snoozed ({snoozed.length})</summary>
+          <summary className="cursor-pointer px-1 py-2 text-sm font-bold text-ink-muted pointer-coarse:py-3 lg:py-1 lg:pointer-coarse:py-3">Snoozed ({snoozed.length})</summary>
           <SnoozedList rows={snoozed} onWake={onWake} className="mt-1" />
         </details>
       )}
@@ -356,12 +367,12 @@ function Queue({ groups, currentId, onPick, disabled, snoozed, onWake }: { group
   );
 }
 
-function PersonPane({ personId, title, subtitle, score, rung, snoozedAt, onSnooze, onSkip, campaignId, memory, focusNext, onOpenPerson, locked, onSendingChange, onSent, commands, onToast, browserBusy }: {
+function PersonPane({ personId, mediaKey, title, subtitle, score, rung, snoozedAt, onSnooze, onSkip, campaignId, memory, focusNext, onOpenPerson, locked, onSendingChange, onSent, commands, onToast, browserBusy }: {
   /** What holds the browser, or null: Read thread and draft waits for it. */
   browserBusy: string | null;
   /** Speaks through Outreach's toast, which carries the Undo when a pick replaces the owner's text. */
   onToast: (toast: ToastMessage) => void;
-  personId: string; snoozedAt: string | undefined; memory: { current: Map<string, PaneMemory> }; focusNext: { current: boolean }; title: string; subtitle: string; score: number | undefined; rung: QueueGroup['rung']; locked: boolean; onSendingChange: (sending: boolean) => void; onSent: (name: string, personId: string) => void; commands: { current: PaneCommands | null };
+  personId: string; mediaKey: string | null; snoozedAt: string | undefined; memory: { current: Map<string, PaneMemory> }; focusNext: { current: boolean }; title: string; subtitle: string; score: number | undefined; rung: QueueGroup['rung']; locked: boolean; onSendingChange: (sending: boolean) => void; onSent: (name: string, personId: string) => void; commands: { current: PaneCommands | null };
   onSnooze: (personId: string, days: number) => Promise<void>; onSkip: ((personId: string, campaignId: string | undefined, rung: string) => Promise<void>) | undefined; campaignId: string | undefined; onOpenPerson: ((personId: string) => void) | undefined;
 }) {
   const waiting = rung === 'replied_awaiting';
@@ -450,8 +461,14 @@ function PersonPane({ personId, title, subtitle, score, rung, snoozedAt, onSnooz
     let live = true;
     const timer = setTimeout(() => {
       postJson<DraftCheck>(`${base}/draft-check`, { text: draft })
-        .then((result) => { if (live) setCheck(result); })
-        .catch((err: unknown) => { if (live) { const described = fail(err); if (described.kind !== 'readonly') setActionError(described); } });
+        .then((result) => { if (live) { setCheck(result); setActionError((previous) => (previous?.text === CHECK_FAILED_TEXT ? null : previous)); } })
+        .catch((err: unknown) => {
+          if (!live) return;
+          const described = fail(err);
+          if (described.kind === 'readonly') return;
+          // A dropped connection reads "Failed to fetch" in the browser; the owner needs the fix, not the raw string.
+          setActionError(err instanceof ApiError ? described : { kind: 'other', text: CHECK_FAILED_TEXT });
+        });
     }, CHECK_DEBOUNCE_MS);
     return () => { live = false; clearTimeout(timer); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -536,10 +553,10 @@ function PersonPane({ personId, title, subtitle, score, rung, snoozedAt, onSnooz
       if (seed === null) {
         // The answer was dropped: the text is still whatever last landed (plus the owner's edits), so the radio goes back to that.
         setVariantId(seededId.current);
-        setFillNote('Your edits were kept.');
+        setFillNote('Your edits were kept');
       } else {
         const ownersText = before.text !== null && before.text.trim() !== '' && before.text !== before.seededText;
-        if (ownersText) onToast({ id: Date.now(), text: `Replaced your text with ${result.code}.`, undo: () => restore(before) });
+        if (ownersText) onToast({ id: Date.now(), text: `Replaced your text with ${result.code}`, undo: () => restore(before) });
         seededText.current = seed.text;
         seededId.current = id;
         bumpSeeded();
@@ -549,7 +566,7 @@ function PersonPane({ personId, title, subtitle, score, rung, snoozedAt, onSnooz
         setCleared(false);
         setCheck(seed.check);
         setUnfilled(result.unfilled);
-        setFillNote(path === 'personalize' ? `Personalized from ${result.code}.` : `Filled from ${result.code}.`);
+        setFillNote(path === 'personalize' ? `Personalized from ${result.code}` : `Filled from ${result.code}`);
         setUnhumanizedText(result.humanized === false ? seed.text : null);
         flow.edit();
       }
@@ -624,13 +641,16 @@ function PersonPane({ personId, title, subtitle, score, rung, snoozedAt, onSnooz
 
   return (
     <>
-      <section className="min-w-0 space-y-3 rounded-2xl bg-surface p-3 sm:p-4">
-        <div className="min-w-0">
-          <h2 ref={headingRef} tabIndex={-1} className="break-words text-xl font-extrabold text-ink outline-none">{title}</h2>
-          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1">
-            <small className="min-w-0 break-words text-ink-muted">{subtitle}</small>
-            {snoozedAt === undefined ? null : <span className="rounded-full bg-sun-soft px-2 py-0.5 text-xs font-bold text-sun-ink">{snoozedLabel(snoozedAt)}</span>}
-            {score === undefined ? null : <span className="rounded-full bg-surface-2 px-2 py-0.5 text-xs font-bold text-ink-muted">score {score}</span>}
+      <section className="surface-card min-w-0 space-y-3 rounded-2xl bg-surface p-3 sm:p-4">
+        <div className="flex min-w-0 items-start gap-3 border-b border-line pb-3">
+          <Media kind="person" mediaKey={mediaKey} label={title} className="h-12 w-12 text-base" />
+          <div className="min-w-0 flex-1">
+            <h2 ref={headingRef} tabIndex={-1} className="break-words text-xl font-extrabold leading-tight text-ink outline-none">{title}</h2>
+            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+              <small className="min-w-0 break-words text-ink-muted">{subtitle}</small>
+              {snoozedAt === undefined ? null : <span className="rounded-full bg-sun-soft px-2 py-0.5 text-xs font-bold text-sun-ink">{snoozedLabel(snoozedAt)}</span>}
+              {score === undefined ? null : <span className="rounded-full bg-surface-2 px-2 py-0.5 text-xs font-bold text-ink-muted">score {score}</span>}
+            </div>
           </div>
         </div>
         {error === null ? null : <p className="text-sm text-coral-ink">{error}</p>}
@@ -664,8 +684,7 @@ function PersonPane({ personId, title, subtitle, score, rung, snoozedAt, onSnooz
               onPersonalize={personalize}
               onReady={setPickerReady}
             >
-              {filling ? <p>Filling the template…</p> : null}
-              {personalizing ? <p>Asking Claude to personalize it…</p> : null}
+              {filling ? <p>Filling…</p> : null}
               {!filling && !personalizing && fillNote !== null ? <p>{fillNote}</p> : null}
               {stillOpen.length === 0 ? null : <p className="font-bold text-coral-ink">Fill in {stillOpen.join(' and ')} before sending</p>}
             </SayHiSlot>
@@ -721,38 +740,41 @@ export interface ComposeViewProps {
 export function ComposeView({ name, waiting, draft, check, checks, busy, editLocked = false, filling = false, readonly, browserBusy = null, error, onRead, onChange, onWriteOwn, onReview, reviewRef, picker, pickerReady = false, notHumanized = false, children }: ComposeViewProps) {
   const gate = canReview(check, busy || filling);
   return (
-    <div className="rounded-xl bg-violet-soft p-3 sm:p-3.5">
-      <small className="text-xs font-bold text-violet-ink">{draft === null ? 'No draft yet' : 'Draft · not sent'}</small>
+    <div className="rounded-xl border border-line bg-surface-2/60 p-3 sm:p-3.5">
+      <small className="inline-flex items-center gap-1.5 text-xs font-bold text-ink"><span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${draft === null ? 'bg-ink-muted' : 'bg-sun-ink'}`} />{draft === null ? 'No draft' : 'Draft · not sent'}</small>
       {picker === undefined ? null : <div className="mt-2">{picker}</div>}
       {draft === null ? null : (
-        <div className="mt-2">
+        <div className="pane-swap mt-2">
           <DraftEditor draft={draft} onChange={onChange} check={check} readOnly={editLocked} {...(checks === undefined ? {} : { checks })} onWriteOwn={onWriteOwn} />
-          {notHumanized ? <p role="status" className="mt-2 text-xs text-coral-ink">Not humanized: the humanizer pass failed, so read this closely. Edit it before you send; sent as it is, it is refused.</p> : null}
+          {notHumanized ? <p role="status" className="pane-swap mt-2 text-xs text-coral-ink">Not humanized: the humanizer pass failed. Edit it before sending; unchanged, it is refused.</p> : null}
         </div>
       )}
-      <div className="mt-3 flex flex-wrap items-center gap-2 [&>button:first-child]:max-sm:flex-1">
+      <div className={`${picker !== undefined && draft === null ? 'mt-1' : 'mt-3'} flex flex-wrap items-center gap-2 [&>button:first-child]:max-sm:flex-1`}>
         {draft === null ? (
           waiting ? (
             <Button type="button" variant="cta" disabled={busy || readonly || (browserBusy !== null && !busy)} title={readonly ? READONLY_TEXT : browserBusy !== null && !busy ? browserBusyText(browserBusy) : undefined} onClick={onRead} className="px-3.5 disabled:pointer-events-auto disabled:cursor-not-allowed disabled:hover:bg-violet pointer-coarse:h-11">
-              {busy ? 'Reading…' : 'Read thread and draft'}
+              <span key={busy ? 'busy' : 'idle'} className="swap-in">{busy ? 'Reading…' : 'Read thread and draft'}</span>
             </Button>
           ) : null
         ) : (
           <Button ref={reviewRef} type="button" variant="cta" disabled={!gate.enabled || readonly} title={readonly ? READONLY_TEXT : gate.reason ?? undefined} onClick={onReview} className="px-3.5 disabled:pointer-events-auto disabled:cursor-not-allowed disabled:hover:bg-violet pointer-coarse:h-11">Review and send</Button>
         )}
         {draft === null ? (
-          <button type="button" disabled={busy || readonly} className="inline-flex h-9 items-center rounded-xl px-3 text-sm font-bold text-violet-ink hover:bg-surface/70 disabled:cursor-not-allowed disabled:opacity-50 pointer-coarse:h-11" onClick={onWriteOwn}>Write my own</button>
+          <button type="button" disabled={busy || readonly} className="inline-flex h-8 items-center rounded-lg text-sm font-bold text-violet-ink hover:underline disabled:cursor-not-allowed disabled:opacity-50 pointer-coarse:h-11" onClick={onWriteOwn}>Write my own</button>
         ) : null}
       </div>
-      {children === undefined || children === null ? null : <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-2 border-t border-violet-ink/15 pt-3">{children}</div>}
-      {draft === null && !waiting ? <p className="mt-1 text-xs text-ink">{pickerReady ? 'Pick a variant above, or write one here.' : 'Ask your assistant to prepare a first message, or write one here.'}</p> : null}
+      {children === undefined || children === null ? null : <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-2 border-t border-line pt-3">{children}</div>}
+      {draft === null && !waiting && !pickerReady ? <p className="mt-1 text-xs text-ink">Ask your assistant to prepare a first message.</p> : null}
       {readonly ? <p role="status" className="mt-2 text-sm text-coral-ink">{READONLY_TEXT}</p> : null}
-      {readonly || draft === null || draft.trim() === '' || gate.reason === null || check === null ? null : <p className="mt-2 text-xs text-ink">{gate.reason}</p>}
-      {error === null || readonly ? null : <p role="alert" className="mt-2 text-sm text-coral-ink">{error.text}</p>}
+      {readonly || draft === null || draft.trim() === '' || gate.reason === null || check === null ? null : <p className="pane-swap mt-2 text-xs text-ink">{gate.reason}</p>}
+      {error === null || readonly ? null : <p role="alert" className="pane-swap mt-2 text-sm text-coral-ink">{error.text}</p>}
       <p className="mt-2 text-xs text-ink">Nothing sends until you confirm {name} in the review.</p>
     </div>
   );
 }
+
+/** The variants as last fetched, so a person's pane can draw the picker on its first render. */
+let lastVariants: VariantsPayload | null = null;
 
 /**
  * The picker and its status line. It lives in its own component so the variants are fetched only while the picker
@@ -761,7 +783,10 @@ export function ComposeView({ name, waiting, draft, check, checks, busy, editLoc
  */
 function SayHiSlot({ children, onReady, ...picker }: Omit<React.ComponentProps<typeof SayHiPicker>, 'variants'> & { children: React.ReactNode; onReady: (ready: boolean) => void }) {
   const { data } = useEndpoint<VariantsPayload>('/api/variants');
-  const variants = orderFirstMessageVariants(data?.variants ?? []);
+  // The pane remounts for every person, and each mount used to wait for its own fetch before the picker could draw.
+  // The last answer is shown at once and the fetch only refreshes it.
+  if (data !== null) lastVariants = data;
+  const variants = orderFirstMessageVariants((data ?? lastVariants)?.variants ?? []);
   const ready = variants.length > 0;
   useEffect(() => {
     onReady(ready);
@@ -769,9 +794,10 @@ function SayHiSlot({ children, onReady, ...picker }: Omit<React.ComponentProps<t
   }, [ready, onReady]);
   if (!ready) return null;
   return (
-    <div className="space-y-2">
+    <div>
       <SayHiPicker variants={variants} {...picker} />
-      <div aria-live="polite" className="min-h-4 space-y-0.5 text-xs text-ink">{children}</div>
+      {/* Always in the page so a screen reader hears what is added; it takes no room while empty. */}
+      <div aria-live="polite" className="mt-2 space-y-0.5 text-xs text-ink empty:mt-0">{children}</div>
     </div>
   );
 }
@@ -779,13 +805,21 @@ function SayHiSlot({ children, onReady, ...picker }: Omit<React.ComponentProps<t
 function SidePane({ detail }: { detail: PersonDetailPayload | null }) {
   if (detail === null) return <aside className="hidden xl:block" />;
   const b = detail.scoreBreakdown;
-  const parts: [string, number][] = b === null ? [] : [['Role fit', b.functionRelevance], ['Persona', b.persona], ['Degree', b.degreeBonus], ['Mutual', b.mutualBonus]];
+  // What each part can add at most, from the scoring rules, so the bar shows how much of it this person earned.
+  const parts: [string, number, number][] = b === null ? [] : [['Role fit', b.functionRelevance, 40], ['Persona', b.persona, 25], ['Degree', b.degreeBonus, 15], ['Mutual', b.mutualBonus, 10]];
   return (
-    <aside className="min-w-0 space-y-4 rounded-2xl bg-surface p-3 sm:p-4 lg:col-span-2 xl:col-span-1">
+    <aside className="surface-card min-w-0 space-y-4 rounded-2xl bg-surface p-3 sm:p-4 lg:col-span-2 xl:col-span-1">
       <div>
-        <h4 className="mb-1.5 text-sm font-extrabold text-ink">Why this person{b === null ? '' : ` · ${b.total}`}</h4>
-        {b === null ? <p className="text-sm text-ink-muted">No score recorded.</p> : (
-          <ul className="space-y-1 text-sm text-ink-muted">{parts.map(([label, value]) => <li key={label} className="flex justify-between"><span>{label}</span><b className="text-ink">{value}</b></li>)}</ul>
+        <h4 className="mb-2 text-sm font-extrabold text-ink">Why this person{b === null ? '' : ` · ${b.total}`}</h4>
+        {b === null ? <p className="text-sm text-ink-muted">No score.</p> : (
+          <ul className="space-y-2.5 text-sm text-ink-muted">
+            {parts.map(([label, value, max]) => (
+              <li key={label}>
+                <div className="flex justify-between"><span>{label}</span><b className="tabular-nums text-ink">{value}</b></div>
+                <div aria-hidden="true" className="mt-1 h-1 overflow-hidden rounded-full bg-surface-2"><div className="h-full rounded-full bg-violet" style={{ width: `${Math.min(100, Math.round((value / max) * 100))}%` }} /></div>
+              </li>
+            ))}
+          </ul>
         )}
       </div>
       <div>
@@ -826,10 +860,10 @@ export function ThreadView({ name, conversation: convo }: { name: string; conver
           {bubble.text}
         </div>
       ))}
-      {convo.messages.length === 0 ? <p className="text-sm text-ink-muted">No messages yet.</p> : null}
+      {convo.messages.length === 0 ? <p className="text-sm text-ink-muted">No messages.</p> : null}
       {preview ? (
         <p className="rounded-xl bg-sun-soft px-3 py-2 text-xs text-sun-ink">
-          This is LinkedIn's preview of their latest message; the thread hasn't been opened. When you're ready to answer, choose “Read thread and draft”: that opens only their conversation and marks it seen.
+          Read thread and draft opens the conversation and marks it seen.
         </p>
       ) : null}
     </div>

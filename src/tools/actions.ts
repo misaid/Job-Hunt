@@ -169,7 +169,6 @@ export async function prepareConnectionRequest(deps: Deps, input: { personId: st
     approvalId: approval.id,
     preview,
     charCount: [...(input.note ?? '')].length,
-    expiresAt: approval.expiresAt,
   };
 }
 
@@ -294,7 +293,6 @@ export async function prepareMessage(deps: Deps, input: { personId: string; camp
     approvalId: approval.id,
     preview: approval.preview,
     charCount: [...input.text].length,
-    expiresAt: approval.expiresAt,
     variantId,
   };
 }
@@ -388,12 +386,12 @@ async function sendMessageSerialized(deps: Deps, input: { approvalId: string }, 
   }
 }
 
-export type ApprovalStatus = 'pending' | 'expired' | 'used' | 'canceled';
+export type ApprovalStatus = 'pending' | 'used' | 'canceled';
 
-function approvalStatus(approval: Approval, nowIso: string): ApprovalStatus {
+function approvalStatus(approval: Approval): ApprovalStatus {
   if (approval.usedAt !== undefined) return 'used';
   if (approval.canceledAt !== undefined) return 'canceled';
-  return approval.expiresAt <= nowIso ? 'expired' : 'pending';
+  return 'pending';
 }
 
 /** The newest context snapshot recorded for each approval: what the drafter could see when it was prepared. */
@@ -408,10 +406,9 @@ function snapshotsByApproval(deps: Deps): Map<string, { facts: ContextFact[]; cr
 }
 
 export async function listApprovals(deps: Deps, input: { status?: ApprovalStatus }) {
-  const nowIso = deps.now().toISOString();
   const contexts = snapshotsByApproval(deps);
   const approvals = deps.store.listApprovals()
-    .map((approval) => ({ ...approval, status: approvalStatus(approval, nowIso), context: contexts.get(approval.id) ?? null }))
+    .map((approval) => ({ ...approval, status: approvalStatus(approval), context: contexts.get(approval.id) ?? null }))
     .filter((approval) => input.status === undefined || approval.status === input.status);
   return { approvals };
 }
@@ -448,16 +445,14 @@ export async function prepareFollowUp(deps: Deps, input: { personId: string; cam
   return { ...prepared, followUp: { dueAt: status.dueAt, daysSinceLastMessage: status.daysSinceLastMessage } };
 }
 
-/** Pending (unused, uncanceled, unexpired) message approvals for one person at one stage, newest last. */
+/** Pending (unused, uncanceled) message approvals for one person at one stage, newest last. */
 function pendingMessageDrafts(deps: Deps, personId: string, stage: 'follow_up' | undefined): Approval[] {
-  const nowIso = deps.now().toISOString();
   return deps.store.listApprovals().filter((approval) =>
     approval.kind === 'message'
     && approval.payload.personId === personId
     && approval.payload.stage === stage
     && approval.usedAt === undefined
-    && approval.canceledAt === undefined
-    && approval.expiresAt > nowIso);
+    && approval.canceledAt === undefined);
 }
 
 type PrepareMessageInput = Parameters<typeof prepareMessage>[1] & { replaceExisting?: boolean };
@@ -482,7 +477,6 @@ async function withPendingGuard<R extends { approvalId: string }>(
       approvalId: latest.id,
       preview: latest.preview,
       charCount: [...(latest.payload.text ?? '')].length,
-      expiresAt: latest.expiresAt,
       submittedTextUsed: false,
       remedy: 'This person already has a pending draft. The text you passed was NOT prepared. Show this draft to the user, or pass replaceExisting: true to cancel it and prepare the new text instead.',
     };
@@ -522,7 +516,7 @@ export async function prepareConnectionRequests(
     throw new AppError('INVALID_INPUT', `a batch is limited to ${MAX_BATCH} requests`, `Split the batch into groups of ${MAX_BATCH} or fewer.`);
   }
   const seen = new Set<string>();
-  const prepared: Array<{ personId: string; approvalId: string; preview: string; expiresAt: string }> = [];
+  const prepared: Array<{ personId: string; approvalId: string; preview: string }> = [];
   const failed: Array<{ personId: string; code: string; message: string }> = [];
   for (const request of input.requests) {
     if (seen.has(request.personId)) {
@@ -532,7 +526,7 @@ export async function prepareConnectionRequests(
     seen.add(request.personId);
     try {
       const result = await prepareConnectionRequest(deps, request);
-      prepared.push({ personId: request.personId, approvalId: result.approvalId, preview: result.preview, expiresAt: result.expiresAt });
+      prepared.push({ personId: request.personId, approvalId: result.approvalId, preview: result.preview });
     } catch (err) {
       if (!(err instanceof AppError)) throw err;
       failed.push({ personId: request.personId, code: err.code, message: err.message });
@@ -564,8 +558,8 @@ export function registerActionTools(server: McpServer, deps: Deps): void {
   registerTool(server, deps, 'send_message', 'Send the prepared message. Requires its approval id.', z.object({
     approvalId: z.string(),
   }), sendMessage);
-  registerTool(server, deps, 'list_approvals', 'List prepared approvals by status (pending, expired, used, canceled). Each carries `context`: the facts the drafter could see when it was prepared (with observedAt), or null when none was recorded.', z.object({
-    status: z.enum(['pending', 'expired', 'used', 'canceled']).optional(),
+  registerTool(server, deps, 'list_approvals', 'List prepared approvals by status (pending, used, canceled). Each carries `context`: the facts the drafter could see when it was prepared (with observedAt), or null when none was recorded.', z.object({
+    status: z.enum(['pending', 'used', 'canceled']).optional(),
   }), listApprovals);
   registerTool(server, deps, 'cancel_approval', 'Cancel a pending approval. A canceled approval can never be sent.', z.object({
     approvalId: z.string(),

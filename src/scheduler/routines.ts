@@ -33,7 +33,7 @@ function acceptedEntries(deps: Deps, now: Date) {
 
 /**
  * Person ids that already have a current message draft (prepared, never sent, never cleared), by the same rule
- * the dashboard uses. Approval expiry does not count: an expired draft still waits on the owner, and
+ * the dashboard uses. A draft waits on the owner until it is sent or cleared, and
  * re-drafting it every run would pile up drafts for the same people.
  */
 function peopleWithCurrentDraft(deps: Deps): Set<string> {
@@ -118,9 +118,8 @@ const dailyBriefing: Routine = async ({ deps, now }) => {
   const { rows } = pacingStatus(deps.store.raw(), now);
   const invites = rows.find((row) => row.kind === 'invite');
   const messages = rows.find((row) => row.kind === 'message');
-  const nowIso = now.toISOString();
   const pending = deps.store.listApprovals()
-    .filter((a) => a.usedAt === undefined && a.canceledAt === undefined && a.expiresAt > nowIso).length;
+    .filter((a) => a.usedAt === undefined && a.canceledAt === undefined).length;
   const active = deps.store.listTasks().filter((t) => t.enabled).length;
   const since = now.getTime() - DAY_MS;
   const problems = deps.store.raw().taskRuns

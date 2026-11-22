@@ -16,7 +16,7 @@ export interface PaletteEntry {
   key: string;
   group: PaletteGroup;
   label: string;
-  /** A second line: company, headline, status. */
+  /** A second line: company, headline, status. Empty when the group heading already says it. */
   hint: string;
   /** Lower-cased text the query is matched against. */
   haystack: string;
@@ -37,7 +37,7 @@ const join = (...parts: (string | null | undefined)[]): string => parts.filter((
 /** The fixed entries: one per tab, plus the shortcut sheet. */
 export function staticEntries(): PaletteEntry[] {
   return [
-    ...TABS.map(({ id, label }): PaletteEntry => ({ key: `tab-${id}`, group: 'Go to', label, hint: 'Tab', haystack: `${label} go to tab`.toLowerCase(), target: { kind: 'tab', tab: id } })),
+    ...TABS.map(({ id, label }): PaletteEntry => ({ key: `tab-${id}`, group: 'Go to', label, hint: '', haystack: `${label} go to tab`.toLowerCase(), target: { kind: 'tab', tab: id } })),
     { key: 'help', group: 'Help', label: 'Keyboard shortcuts', hint: 'Press ? anywhere', haystack: 'keyboard shortcuts help keys', target: { kind: 'help' } },
   ];
 }

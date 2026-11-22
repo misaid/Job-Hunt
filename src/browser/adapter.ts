@@ -1,4 +1,4 @@
-import type { Degree, EmploymentContext, RecentPostContext, InviteOutcome, MessageOutcome, MediaKind, MediaSource, RawJob, RawPerson, RawProfile, Relationship, SessionInfo, ThreadMessage } from '../types.js';
+import type { Degree, EmploymentContext, RecentPostContext, InviteOutcome, MessageOutcome, MediaKind, MediaRecord, MediaSource, RawJob, RawPerson, RawProfile, Relationship, SessionInfo, ThreadMessage } from '../types.js';
 import type { Locator } from 'playwright';
 import type { MediaSink } from '../media/sink.js';
 import { mediaImagesSelector, personCardSelector, pickMediaImageIndex } from '../media/locate.js';
@@ -213,9 +213,9 @@ export class PlaywrightBrowser implements Browser {
    * a scope with no usable image, a failed screenshot, or an unwritable directory
    * leaves the parent operation unaffected.
    */
-  private async captureScopedMedia(kind: MediaKind, key: string, source: MediaSource, scope: string): Promise<void> {
+  private async captureScopedMedia(kind: MediaKind, key: string, source: MediaSource, scope: string): Promise<MediaRecord | undefined> {
     try {
-      await this.media.capture({ kind, key, source }, async (absPath) => {
+      return await this.media.capture({ kind, key, source }, async (absPath) => {
         const images = this.session.page.locator(mediaImagesSelector(scope));
         const count = await images.count();
         const srcs: Array<string | undefined> = [];
@@ -228,12 +228,29 @@ export class PlaywrightBrowser implements Browser {
       });
     } catch {
       // Best-effort: never break the parent operation.
+      return undefined;
     }
   }
 
   async captureCompanyMedia(input: { company: string; pageUrl: string }): Promise<void> {
     await this.navigate(input.pageUrl.split('?')[0] as string, 'company');
-    await this.captureScopedMedia('company', companyMediaKey(input.company), 'company_page', 'main');
+    const landed = this.session.page.url();
+    if (/\/(login|authwall|checkpoint|uas\/)/.test(landed)) {
+      throw new AppError('SESSION_EXPIRED', 'LinkedIn redirected to a login or verification page.', `To refresh the session, ${LOGIN_STEPS}. Then retry.`);
+    }
+    const record = await this.captureScopedMedia('company', companyMediaKey(input.company), 'company_page', 'main');
+    // Reported to the caller (a backfill) so a miss is explained instead of silent.
+    if (record === undefined) {
+      const page = this.session.page;
+      const inMain = await page.locator(mediaImagesSelector('main')).count().catch(() => -1);
+      const anywhere = await page.locator('img').count().catch(() => -1);
+      const title = (await page.title().catch(() => '')).slice(0, 60);
+      // A bot-check interstitial is a wall, not a missing logo: stop the run instead of poking it again.
+      if (/just a moment|security (check|verification)|verify you are|captcha/i.test(title)) {
+        throw new AppError('RATE_LIMITED', `LinkedIn served a bot check ("${title}") at ${new URL(landed).pathname}.`, 'Wait a few hours before capturing more media; do not retry now.');
+      }
+      throw new AppError('SELECTOR_FAILED', `No usable logo image on the company page (main img ${inMain}, page img ${anywhere}, title "${title}", at ${new URL(landed).pathname}).`, 'Skip this company; its page has no logo to capture.');
+    }
   }
 
   async resolveCompanyId(input: { company: string; companyUrl?: string }): Promise<string> {

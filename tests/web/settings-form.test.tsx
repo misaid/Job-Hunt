@@ -47,6 +47,7 @@ describe('Settings form', () => {
   it('shows a server error as an alert, not as the green success text', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ error: 'invitesPerDay must be a non-negative number' }), { status: 400 })));
     render(<Settings payload={payload} />);
+    fireEvent.change(invites(), { target: { value: '12' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save settings' }));
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toContain('non-negative');
@@ -79,12 +80,13 @@ describe('Settings form', () => {
 describe('Settings save bar', () => {
   const bar = () => document.querySelector('.settings-bar') as HTMLElement;
 
-  it('is quiet until something changes, then says so', () => {
+  it('is not there until something changes, then says so', () => {
     render(<Settings payload={payload} />);
-    expect(bar().dataset.dirty).toBe('false');
+    expect(bar()).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Save settings' })).toBeNull();
     fireEvent.change(screen.getByLabelText('Invites per day'), { target: { value: '12' } });
     expect(bar().dataset.dirty).toBe('true');
-    expect(bar().textContent).toContain('unsaved changes');
+    expect(bar().textContent).toContain('Unsaved changes');
   });
 
   it('is quiet again once the server has stored the change', async () => {

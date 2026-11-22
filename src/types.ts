@@ -26,6 +26,8 @@ export interface Campaign {
   status: CampaignStatus;
   /** Set when the campaign is archived: hidden from default lists, history kept. Independent of `status`. */
   archivedAt?: string;
+  /** Set only when a job rejection archived the campaign, so Restore can undo exactly that and never an archive the owner chose. */
+  archivedByRejection?: true;
   createdAt: string;
 }
 
@@ -151,7 +153,8 @@ export interface Approval {
   payload: ApprovalPayload;
   preview: string;
   createdAt: string;
-  expiresAt: string;
+  /** Legacy: approvals no longer expire. Old records may still carry it; nothing reads it. */
+  expiresAt?: string;
   usedAt?: string;
   /**
    * Written in the same locked update that consumes the approval, before the browser is touched: the
