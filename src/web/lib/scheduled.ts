@@ -37,7 +37,6 @@ export function taskStep(task: ScheduledTaskRow, now: Date): string {
     const age = formatAge(latest.endedAt ?? latest.startedAt, now);
     return `${latest.error ?? 'The last run failed'}${age === '' ? '' : ` · ${age}`}`;
   }
-  if (!task.enabled) return 'Paused, it will not run until it is turned back on';
   if (latest !== null && latest.status === 'delayed' && latest.retryAt !== null) {
     const when = formatAge(latest.retryAt, now);
     return when === '' ? 'Waiting to retry' : `Waiting to retry ${when}`;

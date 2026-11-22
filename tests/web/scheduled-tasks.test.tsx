@@ -35,7 +35,6 @@ describe('scheduled helpers', () => {
     expect(taskStep(task({ state: 'running', latest: run({ status: 'running', endedAt: null, attempt: 2 }) }), NOW)).toBe('Started 3 hours ago, attempt 2');
     expect(taskStep(task({ state: 'done', latest: run({ summary: 'Drafted 3 messages' }) }), NOW)).toBe('Drafted 3 messages · 3 hours ago');
     expect(taskStep(task({ state: 'failed', latest: run({ status: 'failed', error: 'Browser was busy' }) }), NOW)).toBe('Browser was busy · 3 hours ago');
-    expect(taskStep(task({ enabled: false }), NOW)).toContain('Paused');
     expect(taskStep(task(), NOW)).toBe('Has not run yet, first run in 21 hours');
     expect(taskStep(task({ latest: run({ status: 'delayed', retryAt: '2026-11-21T12:30:00.000Z' }) }), NOW)).toBe('Waiting to retry in 30 minutes');
     expect(taskStep(task({ latest: run() }), NOW)).toBe('Next run in 21 hours');
@@ -107,6 +106,11 @@ describe('ScheduledTaskList', () => {
     expect(rows[0]!.querySelector('[data-task-count]')!.textContent).toContain('/15');
     expect(rows[1]!.getAttribute('data-task-state')).toBe('failed');
     expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('hides paused tasks', () => {
+    render(<ScheduledTaskList tasks={[task({ id: 'tsk_paused', enabled: false }), task({ id: 'tsk_live' })]} now={NOW} />);
+    expect(screen.getByRole('list', { name: 'Scheduled tasks' }).querySelectorAll('li')).toHaveLength(1);
   });
 });
 
