@@ -414,6 +414,13 @@ button.say-hi-card:not(:disabled, .touch-none) {
   .job-card:hover .card-actions,
   .job-card:focus-within .card-actions { opacity: 1; transform: translateY(0); pointer-events: auto; }
 }
+/* Board cards are scanned dozens of times a day, so hover is colour and shadow only: no movement under the cursor. */
+.job-card { transition: box-shadow 150ms var(--ease-out); }
+@media (hover: hover) and (pointer: fine) {
+  .job-card:hover {
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--jh-ink-muted) 45%, var(--jh-line)), 0 8px 18px -12px var(--jh-scrim);
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .card-actions { transition-property: opacity; transform: none !important; }
 }
