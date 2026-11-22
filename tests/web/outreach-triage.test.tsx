@@ -26,7 +26,7 @@ beforeEach(() => {
     if (method === 'GET' && url.startsWith('/api/person/')) return ok({ person: { id, name: id }, scoreBreakdown: null, notes: null, campaigns: [], thread: null, interactions: [] });
     if (url.endsWith('/read-and-draft')) return ok({ messages: [], sentiment: 'positive', draft: 'Thanks, Thursday works.', check: { ok: true, problems: [], charCount: 23, limit: 300 } });
     if (url.endsWith('/draft-check')) return ok({ ok: true, problems: [], charCount: 23, limit: 300 });
-    if (url.endsWith('/review')) return ok({ approvalId: 'apr', text: 'Thanks, Thursday works.', textHash: 'h', recipient: { personId: id, name: id, profileUrl: 'https://www.linkedin.com/in/x', mediaKey: null }, checks: [], expiresAt: '2026-10-20T13:00:00.000Z' });
+    if (url.endsWith('/review')) return ok({ approvalId: 'apr', text: 'Thanks, Thursday works.', textHash: 'h', recipient: { personId: id, name: id, profileUrl: 'https://www.linkedin.com/in/x', mediaKey: null }, checks: [] });
     if (url.endsWith('/today/clear')) return ok({ ok: true });
     if (url.endsWith('/today/snooze')) { snoozeBodies.push(JSON.parse(String(init?.body))); return ok({ personId: 'p1', until: '2026-10-21T12:00:00.000Z' }); }
     if (url.endsWith('/today/unsnooze')) return ok({ personId: 'p1' });

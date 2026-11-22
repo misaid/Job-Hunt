@@ -3,7 +3,7 @@ import { ReviewFlow, type Post } from '@/lib/compose';
 import { ApiError } from '@/lib/api';
 import type { ReviewResult } from '../../src/shared/api-contract';
 
-const rev = (text: string): ReviewResult => ({ approvalId: 'apr_1', text, textHash: 'h', recipient: { personId: 'p1', name: 'Dana', profileUrl: 'u', mediaKey: null }, checks: [], expiresAt: 'x' });
+const rev = (text: string): ReviewResult => ({ approvalId: 'apr_1', text, textHash: 'h', recipient: { personId: 'p1', name: 'Dana', profileUrl: 'u', mediaKey: null }, checks: [] });
 const make = (post: Post) => {
   const sent = vi.fn();
   const flow = new ReviewFlow(post, '/api/person/p1', () => {}, sent, () => {});

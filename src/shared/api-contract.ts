@@ -246,7 +246,7 @@ export interface DraftCheck { ok: boolean; problems: { code: 'EMPTY' | 'FORBIDDE
 /** A first-message variant filled for one person: the text, its draft check, and the tokens left for the owner to write. */
 /** `humanized` is set only for Claude's personalized text (false: the humanizer pass failed); a plain template fill is the owner's own wording and leaves it out. */
 export interface VariantDraftResult { text: string; check: DraftCheck; variantId: string; code: string; unfilled: string[]; humanized?: boolean }
-export interface ReviewResult { approvalId: string; text: string; textHash: string; recipient: { personId: string; name: string; profileUrl: string; mediaKey: string | null }; checks: string[]; expiresAt: string }
+export interface ReviewResult { approvalId: string; text: string; textHash: string; recipient: { personId: string; name: string; profileUrl: string; mediaKey: string | null }; checks: string[] }
 export type SendResult = { status: 'sent' | 'ambiguous'; interactionAt: string }
 export interface CheckRepliesResult { newReply: boolean; messageCount: number }
 export interface CheckAcceptedResult { newlyConnected: number; stillPending: number; notChecked: number }

@@ -7,7 +7,7 @@ const noop = () => {};
 const review: ReviewResult = {
   approvalId: 'apr_1', text: 'Hi Mohamed, quick question about your team.', textHash: 'abc',
   recipient: { personId: 'per_1', name: 'Mohamed Said', profileUrl: 'https://www.linkedin.com/in/mohamed-said', mediaKey: null },
-  checks: ['No forbidden characters', 'Not sent before'], expiresAt: '2026-10-27T12:00:00.000Z',
+  checks: ['No forbidden characters', 'Not sent before'],
 };
 
 describe('ReviewDialog', () => {

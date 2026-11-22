@@ -117,7 +117,7 @@ export function createDashboardActions(
     const now = deps.now().getTime();
     for (const id of cancelable) {
       const a = deps.store.getApproval(id);
-      if (!a.usedAt && !a.canceledAt && new Date(a.expiresAt).getTime() > now) {
+      if (!a.usedAt && !a.canceledAt) {
         try {
           deps.store.cancelApproval(id);
         } catch (err) {
@@ -143,7 +143,6 @@ export function createDashboardActions(
         'Outside quiet hours and within sending limits',
         `Recipient: ${person.name}`,
       ],
-      expiresAt: stored.expiresAt,
     };
   }
 

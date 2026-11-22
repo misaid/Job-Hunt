@@ -4,7 +4,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { StateFile } from '../../src/store/state.js';
 import { Store } from '../../src/store/repository.js';
-import { APPROVAL_TTL_MS, consumeApproval, prepareApproval, releaseMessageClaim } from '../../src/domain/approvals.js';
+import { consumeApproval, prepareApproval, releaseMessageClaim } from '../../src/domain/approvals.js';
 
 let dir: string;
 let store: Store;
@@ -21,10 +21,10 @@ beforeEach(() => {
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 describe('approvals', () => {
-  it('creates a single-use approval expiring 15 minutes after creation', () => {
+  it('creates a single-use approval with no expiry', () => {
     const approval = prepareApproval(store, { kind: 'invite', payload, preview: 'Connect with Dana: "Hi Dana"' }, clock);
     expect(approval.id.startsWith('apr_')).toBe(true);
-    expect(new Date(approval.expiresAt).getTime() - new Date(approval.createdAt).getTime()).toBe(APPROVAL_TTL_MS);
+    expect('expiresAt' in approval).toBe(false);
     expect(store.listApprovals()).toHaveLength(1);
   });
 
@@ -39,15 +39,10 @@ describe('approvals', () => {
     }
   });
 
-  it('refuses an expired approval with APPROVAL_EXPIRED', () => {
+  it('still consumes an approval a week after it was prepared', () => {
     const approval = prepareApproval(store, { kind: 'message', payload, preview: 'p' }, clock);
-    clock = new Date(T0.getTime() + APPROVAL_TTL_MS + 1);
-    try {
-      consumeApproval(store, approval.id, clock);
-      throw new Error('expected a throw');
-    } catch (err) {
-      expect((err as { code?: string }).code).toBe('APPROVAL_EXPIRED');
-    }
+    clock = new Date(T0.getTime() + 7 * 24 * 60 * 60 * 1000);
+    expect(consumeApproval(store, approval.id, clock).usedAt).toBe(clock.toISOString());
   });
 
   it('refuses a canceled approval with APPROVAL_CANCELED and leaves it unused', () => {

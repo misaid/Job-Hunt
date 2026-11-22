@@ -5,7 +5,7 @@
 export const LOGIN_STEPS = 'run `jobhunt service stop`, then `jobhunt login` and sign in in the window that opens (it prints "Session stored."), then `jobhunt service start`. If no service is installed, just run `jobhunt login`';
 
 export type ErrorCode =
-  | 'SESSION_EXPIRED' | 'RATE_LIMITED' | 'QUIET_HOURS' | 'APPROVAL_EXPIRED' | 'APPROVAL_USED'
+  | 'SESSION_EXPIRED' | 'RATE_LIMITED' | 'QUIET_HOURS' | 'APPROVAL_USED'
   | 'ALREADY_PENDING' | 'ALREADY_CONNECTED' | 'NOT_CONNECTED' | 'DUPLICATE_MESSAGE'
   | 'UNRESOLVED_PLACEHOLDER' | 'FORBIDDEN_CHARACTERS'
   | 'SELECTOR_FAILED' | 'AMBIGUOUS_WRITE' | 'NOT_FOUND' | 'INVALID_INPUT'
