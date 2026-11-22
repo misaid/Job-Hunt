@@ -12,7 +12,7 @@ import { isTypingTarget, queueFromRungs, waitingReplyCount } from '@/lib/outreac
 import { globalShortcut, type PaletteTarget } from '@/lib/palette';
 import { formatHash, parseHash } from '@/lib/route';
 import { useVisiblePollTick } from '@/lib/visible-poll';
-import { applyTheme, readTheme, TABS, type Tab, type ThemePref } from '@/lib/tabs';
+import { applyTheme, readTheme, storedTheme, TABS, watchSystemTheme, type Tab, type ThemePref } from '@/lib/tabs';
 import CampaignDetail from '@/views/CampaignDetail';
 import Board from '@/views/Board';
 import Campaigns from '@/views/Campaigns';
@@ -106,7 +106,11 @@ export default function App() {
   const [triage, setTriage] = useState(false);
   const [palette, setPalette] = useState<'search' | 'help' | null>(null);
 
-  useEffect(() => { applyTheme(theme); }, [theme]);
+  // Until the reader uses the toggle the system decides, and it keeps deciding if the system setting changes.
+  // The toggle is the only thing that stores a theme.
+  useEffect(() => { applyTheme(theme, false); }, [theme]);
+  useEffect(() => watchSystemTheme((pref) => { if (storedTheme() === null) setTheme(pref); }), []);
+  const chooseTheme = (next: ThemePref) => { applyTheme(next); setTheme(next); };
   // The browser tab names the section ("Board · J*b Hunt"); a campaign or person page keeps its section's name. Leaving restores what was there.
   useEffect(() => {
     const before = document.title;
@@ -251,7 +255,7 @@ export default function App() {
         onRefresh={() => { setRefresh((value) => value + 1); setRefreshPhase('waiting'); }}
         refreshing={refreshPhase !== 'idle'}
         theme={theme}
-        onTheme={setTheme}
+        onTheme={chooseTheme}
         goals={summary.data?.goals ?? null}
         nextInterview={summary.data?.nextInterview ?? null}
         browserQueue={summary.data?.browserQueue}

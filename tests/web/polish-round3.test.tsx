@@ -76,7 +76,7 @@ describe('goal state', () => {
 
   it('the header marks a met goal with a check and a spoken note, and the others without', () => {
     const html = renderToStaticMarkup(
-      <Shell tab="board" onTab={() => {}} needCount={0} generatedAt={null} onRefresh={() => {}} theme="system" onTheme={() => {}}
+      <Shell tab="board" onTab={() => {}} needCount={0} generatedAt={null} onRefresh={() => {}} theme="light" onTheme={() => {}}
         goals={{ applied: { value: 5, goal: 5 }, invites: { value: 3, goal: 15 }, messages: { value: 0, goal: 5 } }} nextInterview={null}>
         <p>body</p>
       </Shell>,

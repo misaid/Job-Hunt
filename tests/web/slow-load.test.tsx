@@ -107,7 +107,7 @@ describe('SlowLoadNotice and the delayed loader', () => {
 
 describe('Shell refresh button', () => {
   const shell = (refreshing?: boolean) => renderToStaticMarkup(
-    <Shell tab="board" onTab={() => {}} needCount={0} generatedAt={null} onRefresh={() => {}} theme="system" onTheme={() => {}} goals={null} nextInterview={null} {...(refreshing === undefined ? {} : { refreshing })}>
+    <Shell tab="board" onTab={() => {}} needCount={0} generatedAt={null} onRefresh={() => {}} theme="light" onTheme={() => {}} goals={null} nextInterview={null} {...(refreshing === undefined ? {} : { refreshing })}>
       <p>body</p>
     </Shell>,
   );
@@ -133,7 +133,7 @@ describe('Shell refresh button', () => {
     vi.useFakeTimers();
     try {
       const { container } = render(
-        <Shell tab="board" onTab={() => {}} needCount={0} generatedAt={null} onRefresh={() => {}} theme="system" onTheme={() => {}} goals={null} nextInterview={null} refreshing>
+        <Shell tab="board" onTab={() => {}} needCount={0} generatedAt={null} onRefresh={() => {}} theme="light" onTheme={() => {}} goals={null} nextInterview={null} refreshing>
           <p>body</p>
         </Shell>,
       );

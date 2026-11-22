@@ -30,6 +30,16 @@ describe('CampaignDetail archive control', () => {
   });
 });
 
+describe('CampaignDetail header', () => {
+  it('writes the target count as text, singular for one', () => {
+    const base = detail([], []);
+    const many = render({ ...base, campaign: { ...base.campaign, targets: 9 } });
+    expect(many).toContain('9 targets');
+    expect(many).not.toContain('campaign.targets');
+    expect(render({ ...base, campaign: { ...base.campaign, targets: 1 } })).toContain('1 target<');
+  });
+});
+
 describe('CampaignDetail jobs', () => {
   it('lists the campaign jobs with an Open job button each', () => {
     const html = render(detail([job('j1', 'Data Engineer'), job('j2', 'Platform Engineer')], [target(1, 'j1')]));

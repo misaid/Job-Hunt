@@ -7,7 +7,7 @@ const goals = { applied: { value: 3, goal: 5 }, invites: { value: 12, goal: 15 }
 const interview = { jobId: 'j1', title: 'Data Engineer', company: 'Acme', at: '2026-10-29T20:00:00.000Z' };
 
 const render = (needCount: number, extra: { goals?: typeof goals; nextInterview?: typeof interview | null; browserQueue?: { holding: string | null; waiting: number } } = {}) => renderToStaticMarkup(
-  <Shell tab="board" onTab={() => {}} needCount={needCount} generatedAt={null} onRefresh={() => {}} theme="system" onTheme={() => {}} goals={extra.goals ?? null} nextInterview={extra.nextInterview ?? null} browserQueue={extra.browserQueue}>
+  <Shell tab="board" onTab={() => {}} needCount={needCount} generatedAt={null} onRefresh={() => {}} theme="light" onTheme={() => {}} goals={extra.goals ?? null} nextInterview={extra.nextInterview ?? null} browserQueue={extra.browserQueue}>
     <p>body</p>
   </Shell>,
 );
