@@ -21,7 +21,7 @@ type Pane = (typeof PANES)[number][0];
  */
 export default function SettingsHub({ reloadKey }: { reloadKey: number }) {
   const [pane, setPane] = useState<Pane>('limits');
-  // One read of the scheduled tasks serves both the Limits pane (the full rows) and Your data (the compact ones).
+  // The scheduled tasks live in the Limits pane only; Your data keeps just their count.
   const scheduled = useEndpoint<ScheduledPayload>('/api/scheduled', reloadKey);
   const [opened, setOpened] = useState<ReadonlySet<Pane>>(new Set(['limits']));
   const show = (next: Pane): void => {
@@ -42,7 +42,7 @@ export default function SettingsHub({ reloadKey }: { reloadKey: number }) {
       {opened.has('you') ? (
         <div hidden={pane !== 'you'} className="pane-swap">
           <AsyncPanel<MePayload> path="/api/me" reloadKey={reloadKey} label="Your data">
-            {(payload) => <YourData payload={payload} scheduled={scheduled.data} />}
+            {(payload) => <YourData payload={payload} />}
           </AsyncPanel>
         </div>
       ) : null}

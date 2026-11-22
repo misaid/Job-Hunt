@@ -96,7 +96,7 @@ describe('ToolChipRow', () => {
   });
 });
 
-describe('JobPanel stage history chips', () => {
+describe('JobPanel stage history', () => {
   const base: JobDetailPayload = {
     job: { id: 'job_1', title: 'Data Engineer', company: 'Acme', location: 'Edmonton', workplaceType: 'hybrid', url: '', postedText: '', postedAt: null, status: 'applied', previousStatus: null, interviewAt: null, appliedAt: null, mediaKey: null, campaignId: null, fit: null, contacted: 0, accepted: 0, replied: 0 },
     fit: null, description: '', campaign: null, topContacts: [],
@@ -105,20 +105,16 @@ describe('JobPanel stage history chips', () => {
   const render = (detail: JobDetailPayload) => renderToStaticMarkup(
     <JobPanel detail={detail} onClose={() => {}} onOpenCampaign={() => {}} onOpenOutreach={() => {}} onClear={() => {}} onRestore={() => {}} onSetInterview={() => {}} onSaveDescription={async () => {}} />,
   );
-  it('shows chips above the timeline and keeps the timeline', () => {
+  it('shows the timeline only, with no chips or count line restating it', () => {
     const html = render(base);
-    expect(html).toContain('aria-label="Stage history"');
-    expect(html).toContain('Applied, Oct 21');
-    expect(html).toContain('Phone screen, Nov 2');
-    expect(html).toContain('2 stages, latest Phone screen');
-    expect(html.indexOf('aria-label="Stage history"')).toBeLessThan(html.indexOf('aria-label="Stage timeline"'));
+    expect(html).not.toContain('aria-label="Stage history"');
+    expect(html).not.toContain('2 stages, latest Phone screen');
     expect(html).toContain('aria-label="Stage timeline"');
     expect(html).toContain('>Timeline<');
   });
   it('adds nothing without a history', () => {
-    const html = render({ ...base, history: [] });
-    expect(html).not.toContain('aria-label="Stage history"');
-    expect(render({ ...base, history: undefined })).not.toContain('aria-label="Stage history"');
+    expect(render({ ...base, history: [] })).not.toContain('aria-label="Stage timeline"');
+    expect(render({ ...base, history: undefined })).not.toContain('aria-label="Stage timeline"');
   });
 });
 
@@ -132,17 +128,17 @@ describe('PersonDetail interaction chips', () => {
     ],
   };
   const render = (data: PersonDetailPayload) => renderToStaticMarkup(<PersonDetail payload={data} onBack={() => {}} onOpenCampaign={() => {}} now={new Date('2026-11-05T12:00:00.000Z')} />);
-  it('shows chips and the summary above the existing conversation, which stays', () => {
+  it('shows the timeline only: no chip row or event count repeating it', () => {
     const html = render(payload);
-    expect(html).toContain('aria-label="Interaction summary"');
-    expect(html).toContain('Message sent, Nov 2');
-    expect(html).toContain('Reply received, Nov 3');
-    expect(html).toContain('2 events, 1 message sent, 1 reply');
+    expect(html).not.toContain('aria-label="Interaction summary"');
+    expect(html).not.toContain('Message sent, Nov 2');
+    expect(html).not.toContain('2 events');
     expect(html).toContain('Conversation');
-    expect(html).toContain('1 message');
-    expect(html.indexOf('aria-label="Interaction summary"')).toBeLessThan(html.indexOf('<ol'));
+    expect(html).toContain('Message sent');
+    expect(html).toContain('Reply received');
+    expect(html).toContain('<ol');
   });
-  it('adds nothing when there is no activity and keeps the empty line', () => {
+  it('keeps the empty line when there is no activity', () => {
     const html = render({ ...payload, interactions: [] });
     expect(html).not.toContain('aria-label="Interaction summary"');
     expect(html).toContain('No activity yet.');

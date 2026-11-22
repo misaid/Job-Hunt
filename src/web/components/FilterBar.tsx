@@ -74,7 +74,7 @@ export function FilterBar({
             className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground pointer-coarse:min-h-10 pointer-coarse:px-1"
           >
             <X className="h-3 w-3" aria-hidden="true" />
-            clear
+            Clear
           </button>
         ) : null}
         {actions ? <div className="flex shrink-0 items-center gap-1.5">{actions}</div> : null}

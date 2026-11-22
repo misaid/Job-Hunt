@@ -31,7 +31,8 @@ describe('Outreach', () => {
 
   it('shows the stat strip', () => {
     const html = render(payload);
-    expect(html).toMatch(/<b[^>]*>16<\/b>\s*messages sent/);
+    expect(html).toMatch(/<b[^>]*>16<\/b>\s*sent/);
+    expect(html).toContain('title="Invites and messages"');
     expect(html).toMatch(/<b[^>]*>2<\/b>\s*to do/);
   });
 

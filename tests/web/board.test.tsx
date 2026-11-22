@@ -19,7 +19,7 @@ describe('Board', () => {
     for (const name of ['Campaign started', 'Applied', 'Phone screen', 'Onsite', 'Offer']) expect(html).toContain(`>${name}<`);
     expect(html).not.toContain('New jobs');
     expect(html.match(/data-stage="/g)).toHaveLength(5);
-    expect(html).toMatch(/data-stage="applied"[^>]*>.*?<h3[^>]*>Applied<span[^>]*>2</s);
+    expect(html).toMatch(/data-stage="applied"[^>]*>.*?<h2[^>]*>Applied<span[^>]*>2</s);
   });
 
   it('leaves new and rejected jobs off the board', () => {
@@ -42,8 +42,10 @@ describe('Board', () => {
     expect(html.match(/Move to /g)).toHaveLength(1);
   });
 
-  it('says what an empty Offer column is for', () => {
-    expect(render([job('a', 'applied')])).toContain('Drag a job here.');
+  it('words every empty column the same way', () => {
+    const html = render([job('a', 'applied')]);
+    expect(html).not.toContain('Drag a job here.');
+    expect(html.match(/Nothing here/g)).toHaveLength(4);
   });
 
   it('counts archived jobs in the Archive header', () => {

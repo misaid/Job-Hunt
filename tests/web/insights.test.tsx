@@ -27,6 +27,32 @@ describe('Insights', () => {
     expect(html).toMatch(/data-kpi="replied"[^>]*>.*?15%/s);
   });
 
+  it('says what the accept and reply rates are out of, so they cannot be read as the funnel counts', () => {
+    const funnel = [
+      { key: 'discovered' as const, label: 'Discovered', count: 48, percentOfDiscovered: null },
+      { key: 'invited' as const, label: 'Invited', count: 20, percentOfDiscovered: 42 },
+      { key: 'accepted' as const, label: 'Accepted', count: 9, percentOfDiscovered: 19 },
+      { key: 'messaged' as const, label: 'Messaged', count: 20, percentOfDiscovered: 42 },
+      { key: 'replied' as const, label: 'Replied', count: 4, percentOfDiscovered: 8 },
+    ];
+    const html = render({ ...base, funnel });
+    expect(html).toMatch(/data-kpi="accepted"[^]*?8 of 20 invited/);
+    expect(html).toMatch(/data-kpi="replied"[^]*?3 of 20 messaged/);
+  });
+
+  it('does not invent a basis when the funnel count does not reproduce the rate', () => {
+    const funnel = [{ key: 'messaged' as const, label: 'Messaged', count: 17, percentOfDiscovered: 35 }];
+    const html = render({ ...base, funnel });
+    expect(html).not.toContain('of 17 messaged');
+    expect(html).toContain('3 replied');
+  });
+
+  it('gives every KPI tile a sub-line, so the tiles are the same height', () => {
+    const html = render(base);
+    expect(html.match(/data-kpi="(sent|accepted|replied|discovered|applied)"/g)).toHaveLength(5);
+    expect(html.match(/min-h-4/g)).toHaveLength(5);
+  });
+
   it('shows the send-time heatmap with its busiest cell', () => {
     const html = render(base);
     expect(html).toContain('Send-time heatmap');

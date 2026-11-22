@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup, render } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import Insights from '@/views/Insights';
 import Settings from '@/views/Settings';
@@ -65,7 +65,12 @@ describe('Round 4 Settings', () => {
     const payload: SettingsPayload = { settings: SETTINGS, pacing: { rows: [] } };
     const { container } = render(<Settings payload={payload} />);
     expect(container.querySelector('form')?.className).toContain('surface-card');
-    expect(container.querySelector('[data-dirty]')?.getAttribute('data-dirty')).toBe('false');
+    // A clean form has no save bar, so it reserves no room for one; the first edit brings it in with the dot and the text.
+    expect(container.querySelector('[data-dirty]')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Invites per day'), { target: { value: '12' } });
+    const bar = container.querySelector('[data-dirty]');
+    expect(bar?.getAttribute('data-dirty')).toBe('true');
+    expect(bar?.textContent).toContain('Unsaved changes');
   });
 });
 

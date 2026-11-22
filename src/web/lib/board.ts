@@ -62,11 +62,12 @@ export function applyStageChange(jobs: readonly JobPayload[], id: string, status
   });
 }
 
+/** Mint at 60 or more, sun from 30 to 59, quiet below 30. 'coral' stays in the type for callers that index a record by tone; a score is never coral. */
 export function fitTone(fit: number | null): 'mint' | 'sun' | 'coral' | 'mute' {
   if (fit === null) return 'mute';
-  if (fit >= 75) return 'mint';
-  if (fit >= 50) return 'sun';
-  return 'coral';
+  if (fit >= 60) return 'mint';
+  if (fit >= 30) return 'sun';
+  return 'mute';
 }
 
 export const stageLabel = (status: string): string =>

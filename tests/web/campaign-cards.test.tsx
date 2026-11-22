@@ -29,8 +29,22 @@ describe('Campaigns cards', () => {
     expect(html).toContain('aria-valuenow="25"');
   });
 
-  it('keeps progress at zero for a campaign with no targets', () => {
-    expect(render([row('c1', 'Acme', { targets: 0, contacted: 0 })])).toContain('aria-valuenow="0"');
+  it('drops the count strip and progress row for a campaign where everything is zero', () => {
+    const html = render([row('c1', 'Acme', { targets: 0, contacted: 0, accepted: 0, replied: 0 })]);
+    expect(html).toContain('data-campaign-card="c1"');
+    expect(html).not.toContain('role="progressbar"');
+    expect(html).not.toContain('>contacted<');
+  });
+
+  it('drops the status pill when every card is active, and shows it once statuses differ', () => {
+    expect(render([row('c1', 'Acme'), row('c2', 'Globex')])).not.toContain('Active</div>');
+    expect(render([row('c1', 'Acme'), row('c2', 'Globex', { status: 'closed' })])).toContain('Active');
+  });
+
+  it('keeps Archive a quiet text button apart from the Details link', () => {
+    const html = render([row('c1', 'Acme')]);
+    expect(html).toMatch(/<button[^>]*data-archive-campaign="c1"[^>]*>Archive<\/button>/);
+    expect(html).toContain('data-open-campaign="c1"');
   });
 
   it('can order the cards newest first or A to Z', () => {

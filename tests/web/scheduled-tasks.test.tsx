@@ -170,18 +170,18 @@ describe('Settings and Your data show the tasks', () => {
     expect(methods.filter((m) => m.includes('/api/scheduled'))).toEqual(['GET /api/scheduled']);
     expect(within(section).queryByRole('button')).toBeNull();
     // The form is still all there.
-    expect(screen.getByRole('button', { name: 'Save settings' })).toBeTruthy();
+    expect(screen.getByLabelText('Invites per day')).toBeTruthy();
   });
 
-  it('Your data shows compact rows under the stored count and keeps the existing row', async () => {
+  it('Your data keeps the stored count and does not list the tasks a second time', async () => {
     render(<SettingsHub reloadKey={0} />);
     await screen.findByLabelText('Invites per day');
     await screen.findByText('Daily briefing');
     fireEvent.click(screen.getByRole('button', { name: 'Your data' }));
-    // The Limits pane is hidden now, so only the Your data list is in the accessible tree.
-    const compact = await screen.findByRole('list', { name: 'Scheduled tasks' });
-    expect(within(compact).getByText('Daily briefing')).toBeTruthy();
-    expect(screen.getAllByRole('list', { name: 'Scheduled tasks', hidden: true })).toHaveLength(2);
+    await screen.findByText('Message variants');
+    // The list lives in Limits only: one list in the whole page, and it is the hidden one.
+    expect(screen.queryByRole('list', { name: 'Scheduled tasks' })).toBeNull();
+    expect(screen.getAllByRole('list', { name: 'Scheduled tasks', hidden: true })).toHaveLength(1);
     expect(methods.filter((m) => m.includes('/api/scheduled'))).toHaveLength(1);
   });
 

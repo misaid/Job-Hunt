@@ -10,6 +10,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { fitTone } from '@/lib/board';
 import { ringColorFor } from '@/lib/status-tone';
 import { formatCount, formatDate } from '@/lib/format';
+import { statusLabel } from '@/lib/labels';
 import type { PeoplePayload } from '../../shared/api-contract';
 
 export interface PeopleProps {
@@ -153,14 +154,14 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
       label: 'Status',
       active: statusActive,
       onToggle: toggleStatus,
-      options: [...statusCounts.entries()].map(([value, count]) => ({ value, label: value.replace(/_/g, ' '), count, tone: `status-${value}` })),
+      options: [...statusCounts.entries()].map(([value, count]) => ({ value, label: statusLabel(value), count, tone: `status-${value}` })),
     },
     {
       key: 'relationship',
       label: 'Relationship',
       active: relationshipActive,
       onToggle: toggleRelationship,
-      options: [...relationshipCounts.entries()].map(([value, count]) => ({ value, label: value, count })),
+      options: [...relationshipCounts.entries()].map(([value, count]) => ({ value, label: statusLabel(value), count })),
     },
   ];
 
@@ -252,7 +253,10 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
             </TableRow>
           </TableHeader>
           <TableBody>
-            {visible.map((person) => (
+            {visible.map((person) => {
+              // The company under the name on a phone: the person's own, else the campaign's they were found for.
+              const phoneCompany = person.company !== '' ? person.company : person.campaignCompany ?? '';
+              return (
               <TableRow
                 key={person.id}
                 data-person={person.id}
@@ -272,10 +276,10 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
                     </button>
                   )}
                   {/* On a phone the headline, company and status columns are hidden, so the status pill and the company sit under the name (the name gets the width the status column used). */}
-                  {person.status === null && person.company === '' ? null : (
+                  {person.status === null && phoneCompany === '' ? null : (
                     <span className="mt-0.5 flex min-w-0 items-center gap-2 pl-11 text-xs text-ink-muted md:hidden">
                       {person.status === null ? null : <StatusPill status={person.status} className="shrink-0" />}
-                      {person.company === '' ? null : <span className="truncate min-w-0">{person.company}</span>}
+                      {phoneCompany === '' ? null : <span className="truncate min-w-0">{phoneCompany}</span>}
                     </span>
                   )}
                 </TableCell>
@@ -293,20 +297,20 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
                       {person.company || person.campaignCompany || 'Campaign'}
                     </button>
                   ) : (
-                    <span className="block truncate">{person.company === '' ? 'n/a' : person.company}</span>
+                    <span className="block truncate">{person.company}</span>
                   )}
                   {person.campaignRole === null ? null : (
                     <span className="block truncate text-[11px] text-muted-foreground">{person.campaignRole}</span>
                   )}
                 </TableCell>
-                <TableCell className="hidden px-2 py-1.5 lg:table-cell">{person.degree === null ? 'n/a' : String(person.degree)}</TableCell>
-                <TableCell className="hidden px-2 py-1.5 lg:table-cell">{person.relationship}</TableCell>
+                <TableCell className="hidden px-2 py-1.5 lg:table-cell">{person.degree === null ? null : String(person.degree)}</TableCell>
+                <TableCell className="hidden px-2 py-1.5 lg:table-cell">{person.relationship === 'none' ? null : statusLabel(person.relationship)}</TableCell>
                 <TableCell className="hidden whitespace-nowrap px-2 py-1.5 text-muted-foreground lg:table-cell">{formatDate(person.discoveredAt)}</TableCell>
                 <TableCell className="px-2 py-1.5 max-md:hidden">
-                  {person.status === null ? 'n/a' : <StatusPill status={person.status} />}
+                  {person.status === null ? null : <StatusPill status={person.status} />}
                 </TableCell>
                 <TableCell className="px-2 py-1.5 font-medium tabular-nums">
-                  {person.score === null ? <span className="block text-right">n/a</span> : (
+                  {person.score === null ? null : (
                     // The number and its bar share one 40px column, so the digits end where the bar ends.
                     <span className="ml-auto flex w-10 flex-col gap-1">
                       <span className="block text-right text-[13px] font-semibold leading-4 text-ink">{formatCount(person.score)}</span>
@@ -329,11 +333,12 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
                     >
                       <ExternalLink className="h-3.5 w-3.5 pointer-coarse:h-5 pointer-coarse:w-5" aria-hidden="true" />
                     </a>
-                    {onOpen ? <ChevronRight className="h-3.5 w-3.5 text-muted-foreground transition-transform duration-150 ease-out group-hover/row:translate-x-0.5 group-hover/row:text-violet-ink motion-reduce:transition-none motion-reduce:group-hover/row:translate-x-0" aria-hidden="true" /> : null}
+                    {onOpen ? <ChevronRight className="h-3.5 w-3.5 text-violet-ink transition-transform duration-150 ease-out group-hover/row:translate-x-0.5 motion-reduce:transition-none motion-reduce:group-hover/row:translate-x-0" aria-hidden="true" /> : null}
                   </div>
                 </TableCell>
               </TableRow>
-            ))}
+              );
+            })}
           </TableBody>
         </Table>
       )}

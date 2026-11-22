@@ -12,7 +12,7 @@ import { isTypingTarget, queueFromRungs, waitingReplyCount } from '@/lib/outreac
 import { globalShortcut, type PaletteTarget } from '@/lib/palette';
 import { formatHash, parseHash } from '@/lib/route';
 import { useVisiblePollTick } from '@/lib/visible-poll';
-import { applyTheme, readTheme, type Tab, type ThemePref } from '@/lib/tabs';
+import { applyTheme, readTheme, TABS, type Tab, type ThemePref } from '@/lib/tabs';
 import CampaignDetail from '@/views/CampaignDetail';
 import Board from '@/views/Board';
 import Campaigns from '@/views/Campaigns';
@@ -107,6 +107,13 @@ export default function App() {
   const [palette, setPalette] = useState<'search' | 'help' | null>(null);
 
   useEffect(() => { applyTheme(theme); }, [theme]);
+  // The browser tab names the section ("Board · J*b Hunt"); a campaign or person page keeps its section's name. Leaving restores what was there.
+  useEffect(() => {
+    const before = document.title;
+    const label = TABS.find((entry) => entry.id === tab)?.label;
+    if (label !== undefined) document.title = `${label} · J*b Hunt`;
+    return () => { document.title = before; };
+  }, [tab]);
   useEffect(() => {
     // Not in the first moments of the load: a short wait after it, or at once on the first sign of the reader reaching for a tab.
     let started = false;

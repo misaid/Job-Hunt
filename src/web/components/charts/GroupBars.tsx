@@ -5,6 +5,7 @@ import type { RateGroup } from '../../../shared/analytics-contract';
 import type { GroupBy } from '../../../shared/analytics-contract';
 import { formatCount, formatPercent } from '@/lib/format';
 import { Segmented } from '@/components/Segmented';
+import { variantLabel } from '@/lib/labels';
 import { AXIS_TICK, ChartFrame, SERIES_COLOR } from './chart-kit';
 
 export interface GroupBarsProps {
@@ -21,8 +22,8 @@ export interface GroupBarsProps {
  */
 /** Data keys predate the UI copy; never show a bare, confusing "none". */
 function displayKey(group: RateGroup, groupBy: GroupBy): string {
-  if (group.label) return group.label;
-  return groupBy === 'variant' && group.key === 'none' ? 'untagged' : group.key;
+  if (groupBy !== 'variant') return group.label ?? group.key;
+  return variantLabel(group.label || (group.key === 'none' ? 'untagged' : group.key));
 }
 
 /** Names get room on the axis; the tooltip and the table below carry the full name. */
@@ -36,6 +37,12 @@ const LOW_SAMPLE = 5;
 /** A variant or company chart lists this many; the table below has everyone. */
 const MAX_BARS = 12;
 const ROW_HEIGHT = 30;
+
+/** A shadow on whichever edge has more to scroll to (the classic local/scroll background trick), so a table wider than a phone shows that it moves. */
+const SCROLL_EDGES = '[background:linear-gradient(to_right,var(--jh-surface)_30%,transparent)_left_center/2rem_100%_no-repeat_local,linear-gradient(to_left,var(--jh-surface)_30%,transparent)_right_center/2rem_100%_no-repeat_local,linear-gradient(to_right,var(--jh-line),transparent)_left_center/0.75rem_100%_no-repeat_scroll,linear-gradient(to_left,var(--jh-line),transparent)_right_center/0.75rem_100%_no-repeat_scroll]';
+
+/** A number cell; a zero is muted so the eye lands on the rows that have something. */
+const cellClass = (value: number): string => `px-2 py-1 text-right tabular-nums ${value === 0 ? 'text-ink-muted' : ''}`;
 
 type Metric = 'accept' | 'reply' | 'sent';
 type Order = 'volume' | 'value';
@@ -115,7 +122,7 @@ export function GroupBars({ groupBy, groups }: GroupBarsProps) {
           )}
         </ResponsiveContainer>
       </ChartFrame>
-      <Table className="mini mt-2 text-xs" scrollLabel={`Results by ${groupBy}`}>
+      <Table className="mini mt-2 min-w-[32rem] whitespace-nowrap text-xs" wrapperClassName={SCROLL_EDGES} scrollLabel={`Results by ${groupBy}`}>
         <TableHeader>
           <TableRow>
             <TableHead className="h-7 px-2 text-xs capitalize">{groupBy}</TableHead>
@@ -124,23 +131,17 @@ export function GroupBars({ groupBy, groups }: GroupBarsProps) {
             <TableHead className="h-7 px-2 text-right text-xs">Replied</TableHead>
             <TableHead className="h-7 px-2 text-right text-xs">Accept rate</TableHead>
             <TableHead className="h-7 px-2 text-right text-xs">Reply rate</TableHead>
-            <TableHead className="h-7 px-2 text-right text-xs">confidence</TableHead>
-            <TableHead className="h-7 px-2 text-right text-xs">sentiment</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
           {groups.map((group) => (
             <TableRow key={group.key}>
               <TableCell className="px-2 py-1 font-medium">{displayKey(group, groupBy)}</TableCell>
-              <TableCell className="px-2 py-1 text-right tabular-nums">{formatCount(group.sent)}</TableCell>
-              <TableCell className="px-2 py-1 text-right tabular-nums">{formatCount(group.accepted)}</TableCell>
-              <TableCell className="px-2 py-1 text-right tabular-nums">{formatCount(group.replied)}</TableCell>
-              <TableCell className="px-2 py-1 text-right tabular-nums">{formatPercent(group.acceptRate)}</TableCell>
-              <TableCell className="px-2 py-1 text-right tabular-nums">{formatPercent(group.replyRate)}</TableCell>
-              <TableCell className="px-2 py-1 text-right tabular-nums">{group.confidence}</TableCell>
-              <TableCell className="px-2 py-1 text-right tabular-nums">
-                {[[group.positive, 'positive'], [group.neutral, 'neutral'], [group.negative, 'negative']].filter(([count]) => count !== 0).map(([count, word]) => `${count} ${word}`).join(', ') || 'none'}
-              </TableCell>
+              <TableCell className={cellClass(group.sent)}>{formatCount(group.sent)}</TableCell>
+              <TableCell className={cellClass(group.accepted)}>{formatCount(group.accepted)}</TableCell>
+              <TableCell className={cellClass(group.replied)}>{formatCount(group.replied)}</TableCell>
+              <TableCell className={cellClass(group.acceptRate)}>{formatPercent(group.acceptRate)}</TableCell>
+              <TableCell className={cellClass(group.replyRate)}>{formatPercent(group.replyRate)}</TableCell>
             </TableRow>
           ))}
         </TableBody>

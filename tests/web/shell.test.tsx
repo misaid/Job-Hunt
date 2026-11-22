@@ -23,6 +23,19 @@ describe('Shell', () => {
     expect(TABS.map((t) => t.label)).toEqual(labels);
   });
 
+  it('keeps the wordmark out of the heading outline and names the page with one hidden h1', () => {
+    const html = render(0);
+    expect(html.match(/<h1[ >]/g)).toHaveLength(1);
+    expect(html).toContain('<h1 class="sr-only">Board</h1>');
+    expect(html).not.toMatch(/<h1[^>]*>J\*b Hunt/);
+  });
+
+  it('names the goal rings the same on every screen size', () => {
+    const html = render(0, { goals: { applied: { value: 1, goal: 5 }, invites: { value: 1, goal: 5 }, messages: { value: 0, goal: 5 } } });
+    expect(html).toContain('>Messages<');
+    expect(html).not.toContain('Messages today');
+  });
+
   it('is a navigation landmark that marks only the current section', () => {
     const html = render(0);
     // Plain nav + aria-current: role="tab" would promise arrow-key roving and tabpanels that do not exist.

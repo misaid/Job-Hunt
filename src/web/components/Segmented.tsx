@@ -7,7 +7,7 @@ export function Segmented<T extends string>({ value, options, onChange, label, s
   scroll?: boolean;
 }) {
   return (
-    <div role="group" aria-label={label} className={`inline-flex max-w-full rounded-xl bg-surface-2 p-0.5 ${scroll ? 'flex-nowrap overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden' : 'flex-wrap'}`}>
+    <div role="group" aria-label={label} className={`inline-flex max-w-full rounded-xl bg-surface-2 p-0.5 shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--jh-ink-muted)_22%,var(--jh-line))] dark:shadow-none ${scroll ? 'flex-nowrap overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden' : 'flex-wrap'}`}>
       {options.map(([id, text]) => (
         <button
           key={id}

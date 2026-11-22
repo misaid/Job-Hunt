@@ -1,62 +1,47 @@
-import { Cell, Funnel, FunnelChart as RechartsFunnelChart, ResponsiveContainer, Tooltip } from 'recharts';
 import type { FunnelStep } from '../../../shared/analytics-contract';
 import { formatCount, formatPercent } from '@/lib/format';
-import { ChartFrame, FUNNEL_COLORS, SURFACE_COLOR } from './chart-kit';
+import { FUNNEL_COLORS } from './chart-kit';
 
 export interface FunnelChartProps {
   steps: FunnelStep[];
 }
 
+/** A step's share of the step before it. Null on the first step and when the step before is empty (nothing to divide by). */
+function ofPrevious(steps: FunnelStep[], index: number): number | null {
+  const previous = steps[index - 1];
+  if (previous === undefined || previous.count === 0) return null;
+  return ((steps[index]?.count ?? 0) / previous.count) * 100;
+}
+
 /**
- * A true proportional funnel (recharts' native Funnel), not a bar chart on a
- * shared y-axis. The first stage (everyone discovered) routinely dwarfs the
- * rest — 155 discovered against single-digit replies — and a linear y-axis
- * bar chart renders every later stage as a sliver too short to read. A
- * funnel's trapezoid width is scaled stage-to-stage instead, and every stage
- * carries its own count and share directly as a label, so a small-but-nonzero
- * stage stays legible without squinting at axis gridlines.
- *
- * Colour is the ordinal ramp (one hue, light→dark): these are stages in a
- * sequence, not unrelated categories, so a rainbow would imply an identity
- * distinction that isn't there.
+ * One horizontal bar per stage, on one scale: the label, the exact count and the share of the stage before it sit on
+ * the row, so nothing is read off an axis. Colour is the ordinal ramp (one hue, light to dark): these are stages in a
+ * sequence, not unrelated categories.
  */
 export function FunnelChart({ steps }: FunnelChartProps) {
-  const data = steps.map((step) => ({
-    key: step.key,
-    name: step.label,
-    value: step.count,
-  }));
+  const max = Math.max(1, ...steps.map((step) => step.count));
+  const rows = steps.map((step, index) => ({ step, index, share: ofPrevious(steps, index) }));
+  const summary = rows
+    .map(({ step, index, share }) => `${step.label} ${step.count}${share === null ? '' : `, ${formatPercent(share)} of ${(steps[index - 1]?.label ?? '').toLowerCase()}`}`)
+    .join('. ');
   return (
-    <div className="min-w-0">
-    <ChartFrame
-      reveal="down"
-      id="funnel"
-      caption="Funnel"
-      summary={steps.map((step) => `${step.label} ${step.count}`).join(' · ')}
-      height={150}
-    >
-      <ResponsiveContainer width="100%" height="100%">
-        <RechartsFunnelChart>
-          <Tooltip formatter={(value) => formatCount(Number(value))} />
-          <Funnel dataKey="value" data={data} nameKey="name" isAnimationActive={false}>
-            {data.map((entry, index) => (
-              <Cell key={entry.key} fill={FUNNEL_COLORS[index] ?? FUNNEL_COLORS[0]} stroke={SURFACE_COLOR} strokeWidth={2} />
-            ))}
-          </Funnel>
-        </RechartsFunnelChart>
-      </ResponsiveContainer>
-    </ChartFrame>
-    {/* The labels live beside the drawing, not on it, so they can never be cut off or sit over a stage. */}
-    <ul className="mt-2 space-y-1 text-xs text-ink-muted">
-      {steps.map((step, index) => (
-        <li key={step.key} className="flex items-center gap-2">
-          <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: FUNNEL_COLORS[index] ?? FUNNEL_COLORS[0] }} />
-          <span className="font-bold text-ink">{step.label}</span>
-          <span className="tabular-nums">{formatCount(step.count)}</span>
-          {step.percentOfDiscovered === null ? null : <span>{formatPercent(step.percentOfDiscovered)} of discovered</span>}
-        </li>
-      ))}
-    </ul>
-    </div>
+    <figure data-chart="funnel" className="chart my-1 min-w-0">
+      <figcaption className="sr-only">Funnel</figcaption>
+      <p className="sr-only">{summary}</p>
+      <ol className="space-y-2" aria-hidden="true">
+        {rows.map(({ step, index, share }) => (
+          <li key={step.key} className="grid grid-cols-[5.5rem_minmax(0,1fr)_auto] items-center gap-x-3 text-xs sm:grid-cols-[6.5rem_minmax(0,1fr)_10.5rem]">
+            <span className="font-bold text-ink">{step.label}</span>
+            <span className="h-5 overflow-hidden rounded bg-surface-2">
+              <span data-bar className="block h-full rounded" style={{ background: FUNNEL_COLORS[index] ?? FUNNEL_COLORS[0], width: `${(step.count / max) * 100}%`, minWidth: step.count > 0 ? 3 : 0 }} />
+            </span>
+            <span className="flex flex-col items-end whitespace-nowrap tabular-nums sm:flex-row sm:items-baseline sm:justify-end sm:gap-2">
+              <b className={step.count === 0 ? 'text-ink-muted' : 'text-ink'}>{formatCount(step.count)}</b>
+              <span className="text-ink-muted sm:w-28 sm:text-right">{share === null ? '' : `${formatPercent(share)} of previous`}</span>
+            </span>
+          </li>
+        ))}
+      </ol>
+    </figure>
   );
 }

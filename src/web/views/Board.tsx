@@ -181,13 +181,16 @@ export function BoardSummary({ jobs, now }: { jobs: readonly JobPayload[]; now: 
       <Stat value={summary.open} label={summary.open === 1 ? 'open application' : 'open applications'} />
       <span aria-hidden="true" className="h-5 w-px bg-line" />
       <Stat value={summary.first} label="campaign started" />
-      <Stat value={summary.later} label="applied or later" />
-      <span aria-hidden="true" className="h-5 w-px bg-line" />
-      <div data-board-stat="stale" className={`inline-flex items-center gap-1.5 rounded-full py-1 pr-3 pl-2.5 ${summary.stale > 0 ? 'bg-sun-soft text-sun-ink' : 'text-ink-muted'}`}>
-        <Clock className="h-3.5 w-3.5" aria-hidden="true" />
-        <b className="text-sm font-extrabold tabular-nums leading-none">{summary.stale}</b>
-        <span className="whitespace-nowrap text-xs font-medium">stale, no reply</span>
-      </div>
+      {summary.stale > 0 ? (
+        <>
+          <span aria-hidden="true" className="h-5 w-px bg-line" />
+          <div data-board-stat="stale" className="inline-flex items-center gap-1.5 rounded-full bg-sun-soft py-1 pr-3 pl-2.5 text-sun-ink">
+            <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+            <b className="text-sm font-extrabold tabular-nums leading-none">{summary.stale}</b>
+            <span className="whitespace-nowrap text-xs font-medium">stale, no reply</span>
+          </div>
+        </>
+      ) : null}
     </div>
   );
 }
@@ -229,7 +232,7 @@ function Columns({ jobs, onOpenJob, onClear, onAdvance, onDrop, onRestore, onRej
                 data-stage={stage.id}
                 className={`stage-pane min-h-40 rounded-2xl p-2.5 transition-colors duration-200 max-md:min-h-0 ${mobileStage === stage.id ? '' : 'max-md:hidden'} ${over === stage.id ? 'bg-violet-soft ring-1 ring-inset ring-violet-ink/40' : 'bg-surface-2'}`}
               >
-                <h3 tabIndex={-1} data-stage-heading={stage.id} className="mb-2 flex items-center gap-2 whitespace-nowrap px-1 text-sm font-bold text-ink outline-none focus-visible:ring-2 focus-visible:ring-violet-ink max-md:sr-only md:sticky md:top-[var(--jh-sticky-top)] md:z-10 md:-mx-2.5 md:-mt-2.5 md:mb-2.5 md:rounded-t-2xl md:bg-inherit md:px-[22px] md:pb-2.5 md:pt-3 md:after:absolute md:after:inset-x-2.5 md:after:bottom-0 md:after:h-px md:after:bg-line">{stage.name}<span className="text-xs font-semibold tabular-nums text-ink-muted">{column.length}</span></h3>
+                <h2 tabIndex={-1} data-stage-heading={stage.id} className="mb-2 flex items-center gap-2 whitespace-nowrap px-1 text-sm font-bold text-ink outline-none focus-visible:ring-2 focus-visible:ring-violet-ink max-md:sr-only md:sticky md:top-[var(--jh-sticky-top)] md:z-10 md:-mx-2.5 md:-mt-2.5 md:mb-2.5 md:rounded-t-2xl md:bg-inherit md:px-[22px] md:pb-2.5 md:pt-3 md:after:absolute md:after:inset-x-2.5 md:after:bottom-0 md:after:h-px md:after:bg-line">{stage.name}<span className="text-xs font-semibold tabular-nums text-ink-muted">{column.length}</span></h2>
                 <AnimatePresence mode="popLayout" initial={false}>
                   {column.map((job) => (
                     <JobCard key={job.id} job={job} onOpenJob={onOpenJob} onClear={onClear} onAdvance={onAdvance} onDrop={onDrop} onHover={setOver} onReject={onReject} {...(onNudge === undefined ? {} : { onNudge })} now={clock} />
@@ -237,7 +240,7 @@ function Columns({ jobs, onOpenJob, onClear, onAdvance, onDrop, onRestore, onRej
                 </AnimatePresence>
                 {column.length === 0 ? (
                   <p className={`rounded-xl border-2 border-dashed px-3 py-6 text-center text-sm transition-colors duration-200 ${over === stage.id ? 'border-violet/60 text-violet-ink' : 'border-ink-muted/30 text-ink-muted'}`}>
-                    {over === stage.id ? 'Drop here' : stage.id === 'offer' ? 'Drag a job here.' : 'Nothing here'}
+                    {over === stage.id ? 'Drop here' : 'Nothing here'}
                   </p>
                 ) : null}
               </section>
@@ -346,8 +349,8 @@ export function JobsList({ jobs, onOpenJob, onStage, initialFilter = 'all' }: { 
               <tr key={job.id} className="block py-2 sm:table-row sm:py-0">
                 <td className="block p-1 sm:table-cell sm:p-2"><button type="button" className="py-1 text-left font-bold text-ink hover:underline" onClick={() => onOpenJob(job.id)}>{job.title}</button> <small className="text-ink-muted">{job.company}</small></td>
                 <td className="block p-1 sm:table-cell sm:p-2"><small>{job.location}</small></td>
-                <td className="block p-1 sm:table-cell sm:p-2">{job.fit === null ? "n/a" : <span className={`font-bold ${FIT_TEXT[fitTone(job.fit)]}`}>Fit {job.fit}%</span>}</td>
-                <td className="block p-1 sm:table-cell sm:p-2"><small>{job.contacted} contacted · {job.accepted} accepted · {job.replied} replied</small></td>
+                <td className="block p-1 sm:table-cell sm:p-2">{job.fit === null ? <span className="text-ink-muted">n/a</span> : <span className={`whitespace-nowrap font-bold ${FIT_TEXT[fitTone(job.fit)]}`}>Fit {job.fit}%</span>}</td>
+                <td className="block p-1 sm:table-cell sm:p-2"><OutreachCounts job={job} /></td>
                 <td className="block p-1 sm:table-cell sm:p-2">
                   <select aria-label={`Stage for ${job.title}`} value={job.status} onChange={(event) => onStage(job.id, event.target.value)} className="rounded-lg bg-surface-2 px-2 py-1 pointer-coarse:min-h-10">
                     {STAGES.map((stage) => <option key={stage.id} value={stage.id}>{stage.name}</option>)}
@@ -362,6 +365,19 @@ export function JobsList({ jobs, onOpenJob, onStage, initialFilter = 'all' }: { 
         {rows.length === 0 ? <p className="p-4 text-center text-sm text-ink-muted">No jobs match.</p> : null}
       </div>
     </div>
+  );
+}
+
+/** One line of outreach counts for a job row, or nothing when no one has been contacted. Zeros stay quiet. */
+function OutreachCounts({ job }: { job: JobPayload }) {
+  if (job.contacted === 0 && job.accepted === 0 && job.replied === 0) return null;
+  const parts: [number, string][] = [[job.contacted, 'contacted'], [job.accepted, 'accepted'], [job.replied, 'replied']];
+  return (
+    <small className="whitespace-nowrap">
+      {parts.map(([count, label], i) => (
+        <span key={label} className={count === 0 ? 'text-ink-muted' : undefined}>{i === 0 ? '' : ' · '}{count} {label}</span>
+      ))}
+    </small>
   );
 }
 

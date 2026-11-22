@@ -59,7 +59,7 @@ const THEME_ICON: Record<ThemePref, ReactNode> = {
 
 const asCount = (n: number): string => String(Math.round(n));
 
-const RING_LABELS = [['applied', 'Applied'], ['invites', 'Invites'], ['messages', 'Messages today']] as const;
+const RING_LABELS = [['applied', 'Applied'], ['invites', 'Invites'], ['messages', 'Messages']] as const;
 
 /** The icon over each label in the phone's bottom bar. From md up the bar is the text row and the icons are hidden. */
 const TAB_ICON: Record<Tab, LucideIcon> = { board: Columns3, outreach: Send, campaigns: Megaphone, people: Users, insights: BarChart3, settings: Settings };
@@ -77,7 +77,10 @@ function Ring({ id, label, value, goal }: { id: string; label: string; value: nu
     >
       <span className="relative h-8 w-8 shrink-0 sm:h-10 sm:w-10">
         <svg viewBox="0 0 44 44" className="h-full w-full" aria-hidden="true">
-          <circle cx="22" cy="22" r="17" fill="none" stroke="var(--jh-line)" strokeWidth="5" />
+          {goalFraction(value, goal) === 0
+            // Nothing done yet: a thin dashed outline, not a full empty track, so it reads as a goal waiting and never as a stalled loader.
+            ? <circle cx="22" cy="22" r="17" fill="none" stroke="var(--jh-ink-muted)" strokeOpacity="0.35" strokeWidth="2" strokeDasharray="1.5 5.2" strokeLinecap="round" />
+            : <circle cx="22" cy="22" r="17" fill="none" stroke="var(--jh-line)" strokeWidth="5" />}
           {goalFraction(value, goal) === 0 ? null : (
             <motion.circle
               cx="22" cy="22" r="17" fill="none" stroke={done ? 'var(--jh-mint)' : 'var(--jh-violet)'} strokeWidth="5" strokeLinecap="round" transform="rotate(-90 22 22)"
@@ -88,7 +91,7 @@ function Ring({ id, label, value, goal }: { id: string; label: string; value: nu
         {done ? <span aria-hidden="true" className="goal-check absolute inset-0 flex items-center justify-center text-mint-ink"><Check className="h-3.5 w-3.5 sm:h-4 sm:w-4" strokeWidth={3.25} /></span> : null}
       </span>
       <div className="min-w-0 leading-tight">
-        <small className="block truncate text-[11px] font-bold text-ink-muted">{label.split(' ')[0]}{label.includes(' ') ? <span className="hidden sm:inline"> {label.slice(label.indexOf(' ') + 1)}</span> : null}</small>
+        <small className="block truncate text-[11px] font-bold text-ink-muted">{label}</small>
         <b className="text-sm tabular-nums text-ink"><NumberTicker value={value} format={asCount} /> / {goal}</b>
         {done ? <span className="sr-only"> goal met</span> : null}
       </div>
@@ -155,7 +158,7 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, r
           <span className="shrink-0 rounded-[11px] ring-1 ring-line">
             <img src={brandMark} alt="" width={36} height={36} className="block h-8 w-8 rounded-[10px] md:h-9 md:w-9" />
           </span>
-          <h1 className="text-2xl font-extrabold leading-8 tracking-tight text-ink md:text-[28px]">J*b Hunt</h1>
+          <span className="text-2xl font-extrabold leading-8 tracking-tight text-ink md:text-[28px]">J*b Hunt</span>
         </div>
         {/* Phone: the goals are three equal columns under the brand. From sm up they sit in a row. */}
         <div className="order-3 grid w-full grid-cols-3 items-center gap-x-2 gap-y-2 sm:flex sm:flex-wrap sm:gap-x-3 md:order-2 md:w-auto">
@@ -180,7 +183,8 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, r
           )}
         </div>
         <div className="order-2 flex items-center gap-2 text-xs text-ink-muted sm:gap-3 md:order-3 md:ml-auto">
-          {generatedAt === null ? null : <span className="hidden sm:inline">as of {formatAge(generatedAt, new Date())}</span>}
+          {/* The slot is always there from sm up, at a fixed width, so Refresh and Search stay put when the text appears, changes or goes. */}
+          <span className="hidden whitespace-nowrap text-right sm:inline-block sm:w-32" aria-hidden={generatedAt === null ? true : undefined}>{generatedAt === null ? null : `as of ${formatAge(generatedAt, new Date())}`}</span>
           <button type="button" aria-busy={refreshing ? true : undefined} data-refreshing={refreshing ? 'true' : undefined} className="inline-flex min-h-6 items-center justify-center gap-1 px-1 font-medium text-violet-ink hover:underline pointer-coarse:min-h-10 pointer-coarse:min-w-10" onClick={onRefresh}>
             {refreshing
               ? <span className="flex h-3.5 w-3.5 items-center justify-center sm:h-3 sm:w-3"><PixelLoader size="xs" /></span>
@@ -268,7 +272,10 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, r
             })}
           </nav>
         </div>
-      <main id="main" tabIndex={-1} className="outline-none">{children}</main>
+      <main id="main" tabIndex={-1} className="outline-none">
+        <h1 className="sr-only">{TABS.find((entry) => entry.id === tab)?.label}</h1>
+        {children}
+      </main>
     </div>
     </TooltipProvider>
   );
