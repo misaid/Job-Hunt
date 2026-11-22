@@ -78,7 +78,7 @@ export function JobCard({ job, onOpenJob, onClear, onAdvance, onDrop, onHover, o
       exit={{ opacity: 0, scale: 0.9 }}
       transition={{ type: 'spring', stiffness: 420, damping: 34 }}
       data-lifting={lifted}
-      className="job-card group relative mb-2.5 rounded-2xl bg-surface p-3 shadow-[0_0_0_1px_var(--jh-line)] transition-shadow duration-200 data-[lifting=true]:shadow-[0_0_0_1px_var(--jh-line),0_14px_24px_-12px_color-mix(in_srgb,var(--jh-scrim-ink)_38%,transparent)]!"
+      className="job-card group relative mb-2.5 rounded-2xl bg-surface p-3 shadow-[0_0_0_1px_var(--jh-line)] transition-[box-shadow,transform,translate] duration-200 hover:-translate-y-px hover:shadow-[0_0_0_1px_color-mix(in_srgb,var(--jh-ink-muted)_45%,var(--jh-line)),0_10px_22px_-12px_var(--jh-scrim)] motion-reduce:hover:translate-y-0 data-[lifting=true]:shadow-[0_0_0_1px_var(--jh-line),0_14px_24px_-12px_color-mix(in_srgb,var(--jh-scrim-ink)_38%,transparent)]!"
     >
       <div className="flex items-start gap-2">
         <div className="card-actions">
