@@ -52,7 +52,7 @@ export default function ReviewDialog({ review, onConfirm, onCancel, sending, err
             onClick={onConfirm}
             className="h-auto min-h-9 whitespace-normal px-3.5 pointer-coarse:min-h-11 disabled:pointer-events-auto disabled:cursor-not-allowed disabled:hover:bg-violet"
           >
-            {sending ? 'Sending…' : `Yes, send to ${recipient.name}`}
+            <span key={sending ? 'busy' : 'idle'} className="swap-in">{sending ? 'Sending…' : `Yes, send to ${recipient.name}`}</span>
           </Button>
         </div>
       </motion.div>

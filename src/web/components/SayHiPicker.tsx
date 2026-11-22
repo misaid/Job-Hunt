@@ -86,7 +86,7 @@ export default function SayHiPicker({ variants, selected, busy, readonly, person
           className="disabled:pointer-events-auto disabled:cursor-not-allowed pointer-coarse:h-11"
           onClick={onPersonalize}
         >
-          {personalizing ? 'Personalizing…' : 'Personalize with Claude'}
+          <span key={personalizing ? 'busy' : 'idle'} className="swap-in">{personalizing ? 'Personalizing…' : 'Personalize with Claude'}</span>
         </Button>
       )}
     </div>

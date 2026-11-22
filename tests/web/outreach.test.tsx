@@ -121,7 +121,7 @@ describe('ComposeView', () => {
     expect(html).toContain('view-only');
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Review and send/);
     const waiting = renderToStaticMarkup(<ComposeView {...base} waiting readonly />);
-    expect(waiting).toMatch(/<button[^>]*disabled=""[^>]*>Read thread and draft/);
+    expect(waiting).toMatch(/<button[^>]*disabled=""[^>]*><span[^>]*>Read thread and draft/);
     expect(waiting).toMatch(/<button[^>]*disabled=""[^>]*>Write my own/);
   });
   it('always offers Write my own when a reply is waiting and drafting failed', () => {
