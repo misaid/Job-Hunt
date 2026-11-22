@@ -16,6 +16,9 @@ export function errorMessageFrom(text: string, status: number): string {
   return text.trim() !== '' && text.length < 200 && !text.trimStart().startsWith('<') ? text : `The dashboard answered with an error (HTTP ${status}).`;
 }
 
+/** The last payload each remembered path returned, so a tab you come back to draws at once and only refreshes behind it. */
+const remembered = new Map<string, unknown>();
+
 export interface EndpointResult<T> {
   data: T | null;
   error: string | null;
@@ -31,8 +34,10 @@ export interface EndpointResult<T> {
  * and keeps the old payload on screen until the new one arrives, so a refresh never blanks the view.
  * `keepPrevious` names the shape of the payload ("perf"): a changed path keeps a previous payload only if it
  * was loaded under the same name, so a list payload can never reach a detail view.
+ * `remember` keeps each path's last payload for the life of the page, so returning to a tab shows it straight away
+ * (the fetch still runs and replaces it). Used by the tabs, not by detail views.
  */
-export function useEndpoint<T>(path: string, reloadKey: number | string = 0, keepPrevious?: string): EndpointResult<T> {
+export function useEndpoint<T>(path: string, reloadKey: number | string = 0, keepPrevious?: string, remember = false): EndpointResult<T> {
   // Each result is stored with the path it answers. Resetting state in an effect is too late: the render
   // where `path` changes would still see the previous path's payload and hand it to the wrong view.
   const [loaded, setLoaded] = useState<{ path: string; shape: string | null; data: T } | null>(null);
@@ -57,6 +62,7 @@ export function useEndpoint<T>(path: string, reloadKey: number | string = 0, kee
         // A request the effect has since replaced must not write its answer over the current path's.
         if (controller.signal.aborted) return;
         setLoaded({ path, shape: keepPrevious ?? null, data: json });
+        if (remember) remembered.set(path, json);
         setFailed(null);
         setLoading(false);
       })
@@ -69,7 +75,9 @@ export function useEndpoint<T>(path: string, reloadKey: number | string = 0, kee
   }, [path, reloadKey, tick, keepPrevious]);
 
   // `keepPrevious` is for a path that only parameterises the same view (a grouping): the old payload stays until the new one lands.
-  const data = loaded !== null && (loaded.path === path || (keepPrevious !== undefined && loaded.shape === keepPrevious)) ? loaded.data : null;
+  // With `remember`, a path answered before in this page's life shows its last payload at once while the fetch refreshes it.
+  const fresh = loaded !== null && (loaded.path === path || (keepPrevious !== undefined && loaded.shape === keepPrevious)) ? loaded.data : null;
+  const data = fresh ?? (remember ? ((remembered.get(path) as T | undefined) ?? null) : null);
   const error = failed !== null && failed.path === path ? failed.message : null;
 
   const reload = useCallback(() => setTick((value) => value + 1), []);
