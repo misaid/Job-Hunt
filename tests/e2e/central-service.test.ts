@@ -127,7 +127,7 @@ describe('central service end to end', () => {
     for (const denied of ['send_message', 'send_connection_request', 'export_data', 'import_data', 'auth_status', 'close_overlay', 'capture_media']) {
       expect(names).not.toContain(denied);
     }
-    for (const task of ['create_scheduled_task', 'list_scheduled_tasks', 'cancel_scheduled_task', 'list_notifications', 'mark_notification']) {
+    for (const task of ['create_scheduled_task', 'list_scheduled_tasks', 'cancel_scheduled_task', 'delete_scheduled_task', 'list_notifications', 'mark_notification']) {
       expect(names).toContain(task);
     }
   });

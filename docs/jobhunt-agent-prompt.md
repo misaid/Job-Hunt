@@ -49,7 +49,7 @@ You are working with **jobhunt**, a job-search and LinkedIn-outreach system that
 
 `new` (found, nothing done) -> `campaign_started` (outreach begun, not applied) -> `applied` -> `phone_screen` -> `onsite` -> `offer`; or `rejected`; or `skipped` (cleared). `record_submission` moves a job to `applied` and refuses a `skipped` one until it is restored. `set_job_status` moves a job to any stage. A cleared or rejected job comes back to the stage it was in with `restore_job` (not by setting `new`, which forgets that stage).
 
-## 5. Tool catalog (66 tools)
+## 5. Tool catalog (67 tools)
 
 Parameters ending in `?` are optional. IDs: `jobId` is the internal `job_...` id (not LinkedIn's posting id), `personId`, `campaignId`, `approvalId`. Tools that touch LinkedIn go through the one shared browser and may wait in the queue.
 
@@ -149,6 +149,7 @@ Parameters ending in `?` are optional. IDs: `jobId` is the internal `job_...` id
 | `create_scheduled_task(routine, schedule, acknowledgeSideEffects?)` | Daily routine: `connection_review`, `reply_review`, `follow_up_review`, `daily_briefing`, `draft_generation`. Read and draft only; never sends. `reply_review` needs `acknowledgeSideEffects: ["marks_thread_read"]`. Runs only in the service. |
 | `list_scheduled_tasks(includeRuns?)` | List tasks with their latest runs. |
 | `cancel_scheduled_task(id)` | Disable a task; history is kept. |
+| `delete_scheduled_task(id)` | Delete a task and its run history for good. Refused while it is running. |
 | `list_notifications(unreadOnly?)` | Review-needed notes written by routines. |
 | `mark_notification(id, state)` | Mark read or dismissed. |
 
