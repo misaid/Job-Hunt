@@ -77,7 +77,7 @@ export default function CommandPalette({ initial, onClose, onPick }: Props) {
                 <Command.Input
                   data-autofocus
                   aria-label="Search tabs, jobs, people and campaigns"
-                  placeholder="Search or jump to…"
+                  placeholder="Search…"
                   autoComplete="off"
                   spellCheck={false}
                   value={query}
@@ -114,14 +114,10 @@ export default function CommandPalette({ initial, onClose, onPick }: Props) {
                     </Command.Group>
                   );
                 })}
-                {entries.length === 0 ? <p className="px-3 py-8 text-center text-sm text-ink-muted">{loading ? 'Searching…' : `Nothing matches “${query.trim()}”.`}</p> : null}
+                {entries.length === 0 ? <p className="px-3 py-8 text-center text-sm text-ink-muted">{loading ? 'Searching…' : `No matches for “${query.trim()}”`}</p> : null}
               </Command.List>
             </Command>
-            <div className="flex items-center gap-4 border-t border-line px-4 py-2.5 text-xs text-ink-muted max-sm:hidden">
-              <span className="inline-flex items-center gap-1.5"><kbd className={kbdClass}>↑</kbd><kbd className={kbdClass}>↓</kbd>Move</span>
-              <span className="inline-flex items-center gap-1.5"><kbd className={kbdClass}>↵</kbd>Open</span>
-              {searching && loading ? <span className="ml-auto">Loading records…</span> : null}
-            </div>
+            {searching && loading && entries.length > 0 ? <div className="border-t border-line px-4 py-2.5 text-xs text-ink-muted">Loading…</div> : null}
             <div role="status" aria-live="polite" className="sr-only">{status}</div>
           </>
         )}

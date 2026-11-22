@@ -1,7 +1,7 @@
 import { useRef, type KeyboardEvent } from 'react';
 import { Button } from '@/components/ui/button';
 import { READONLY_TEXT } from '@/lib/compose';
-import { hasReplyRate, MIN_SENDS_FOR_RATE, orderFirstMessageVariants } from '@/lib/outreach';
+import { hasReplyRate, orderFirstMessageVariants } from '@/lib/outreach';
 import type { VariantPayload } from '../../shared/api-contract';
 
 /** More than this many variants and the list scrolls inside a fixed height instead of pushing the page down. */
@@ -74,7 +74,6 @@ export default function SayHiPicker({ variants, selected, busy, readonly, person
           </button>
         ))}
       </div>
-      {ordered.some(hasReplyRate) ? null : <p className="text-xs text-ink-muted">Reply rates show up once a variant has {MIN_SENDS_FOR_RATE} sends.</p>}
       {selected === null ? null : (
         <Button
           type="button"

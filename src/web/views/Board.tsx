@@ -123,8 +123,8 @@ export default function Board({ payload, onOpenJob, onNudge, now }: BoardProps) 
   const nudge = (job: JobPayload): void => {
     if (onNudge === undefined || onNudge(job)) return;
     say(job.contacted > 0
-      ? `Nobody at ${job.company} is waiting on you in Outreach right now.`
-      : `No contacts at ${job.company} yet. Ask your assistant to find people there.`);
+      ? `Nobody at ${job.company} is waiting on you.`
+      : `No contacts at ${job.company}. Ask your assistant to find people.`);
   };
 
   const advance = (id: string): void => {
@@ -237,7 +237,7 @@ function Columns({ jobs, onOpenJob, onClear, onAdvance, onDrop, onRestore, onRej
                 </AnimatePresence>
                 {column.length === 0 ? (
                   <p className={`rounded-xl border-2 border-dashed px-3 py-6 text-center text-sm transition-colors duration-200 ${over === stage.id ? 'border-violet/60 text-violet-ink' : 'border-ink-muted/30 text-ink-muted'}`}>
-                    {over === stage.id ? 'Drop here' : stage.id === 'offer' ? 'Drag a job here when an offer lands.' : 'Nothing here yet.'}
+                    {over === stage.id ? 'Drop here' : stage.id === 'offer' ? 'Drag a job here.' : 'Nothing here'}
                   </p>
                 ) : null}
               </section>
@@ -255,7 +255,7 @@ function Columns({ jobs, onOpenJob, onClear, onAdvance, onDrop, onRestore, onRej
           {showRejected ? (
             <motion.div key="rejected" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="overflow-hidden">
               {rejected.length === 0 ? (
-                <p className="py-3 text-sm text-ink-muted">Nothing rejected. Jobs you mark rejected wait here until you restore them.</p>
+                <p className="py-3 text-sm text-ink-muted">Nothing rejected.</p>
               ) : (
                 <ul className="divide-y divide-line">
                   {rejected.map((job) => (
@@ -280,7 +280,7 @@ function Columns({ jobs, onOpenJob, onClear, onAdvance, onDrop, onRestore, onRej
           {showCleared ? (
             <motion.div key="cleared" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="overflow-hidden">
               {cleared.length === 0 ? (
-                <p className="py-3 text-sm text-ink-muted">Nothing archived. Archived jobs stay here until you restore them.</p>
+                <p className="py-3 text-sm text-ink-muted">Nothing archived.</p>
               ) : (
                 <ul className="divide-y divide-line">
                   {cleared.map((job) => (

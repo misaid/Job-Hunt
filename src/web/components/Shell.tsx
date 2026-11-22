@@ -43,7 +43,7 @@ function DisconnectedBanner() {
       <div className="mx-auto max-w-6xl leading-tight">
         <b className="text-sm">Disconnected from the MCP server</b>
         <small className="mt-1 block text-xs">
-          The server stopped answering, so what you see may be out of date. Restart the MCP or open the dashboard from a running session.
+          Data may be out of date. Restart the MCP or reopen the dashboard.
         </small>
       </div>
     </div>
@@ -166,7 +166,6 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, r
               role="status"
               aria-live="polite"
               className="col-span-3 rounded-xl bg-coral-soft px-3 py-1.5 leading-tight sm:col-span-1"
-              title="The browser runs one action at a time; the rest queue"
             >
               <small className="block text-[11px] font-bold text-coral-ink">Browser busy</small>
               <b className="text-sm text-ink">{browserQueue.holding}{browserQueue.waiting > 0 ? ` · ${browserQueue.waiting} waiting` : ''}</b>
@@ -262,7 +261,7 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, r
                   <Icon className="relative h-5 w-5 md:hidden" aria-hidden="true" />
                   <span className="relative max-w-full truncate">{label}</span>
                   {id === 'outreach' && needCount > 0 ? (
-                    <span data-badge={needCount} title={`${needCount} ${needCount === 1 ? 'reply is' : 'replies are'} waiting for you`} className="absolute right-1.5 top-0.5 min-w-4 rounded-full bg-coral-soft px-1 text-center text-[10px] font-bold leading-4 text-coral-ink md:relative md:right-auto md:top-auto md:ml-1.5 md:min-w-0 md:px-1.5 md:text-xs md:leading-normal">{needCount}</span>
+                    <span data-badge={needCount} title={`${needCount} ${needCount === 1 ? 'reply' : 'replies'} waiting`} className="absolute right-1.5 top-0.5 min-w-4 rounded-full bg-coral-soft px-1 text-center text-[10px] font-bold leading-4 text-coral-ink md:relative md:right-auto md:top-auto md:ml-1.5 md:min-w-0 md:px-1.5 md:text-xs md:leading-normal">{needCount}</span>
                   ) : null}
                 </button>
               );

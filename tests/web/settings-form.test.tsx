@@ -84,7 +84,7 @@ describe('Settings save bar', () => {
     expect(bar().dataset.dirty).toBe('false');
     fireEvent.change(screen.getByLabelText('Invites per day'), { target: { value: '12' } });
     expect(bar().dataset.dirty).toBe('true');
-    expect(bar().textContent).toContain('unsaved changes');
+    expect(bar().textContent).toContain('Unsaved changes');
   });
 
   it('is quiet again once the server has stored the change', async () => {

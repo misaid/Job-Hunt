@@ -33,7 +33,7 @@ describe('CampaignDetail archive control', () => {
 describe('CampaignDetail jobs', () => {
   it('lists the campaign jobs with an Open job button each', () => {
     const html = render(detail([job('j1', 'Data Engineer'), job('j2', 'Platform Engineer')], [target(1, 'j1')]));
-    expect(html).toContain('Jobs in this campaign');
+    expect(html).toContain('Jobs');
     expect(html.match(/Open job/g)).toHaveLength(2);
   });
 
@@ -48,6 +48,6 @@ describe('CampaignDetail jobs', () => {
 
   it('copes with a campaign that has no jobs', () => {
     const html = render(detail([], [target(1, null)]));
-    expect(html).toContain('No jobs recorded for this campaign yet.');
+    expect(html).toContain('No jobs yet.');
   });
 });

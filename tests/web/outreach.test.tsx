@@ -82,7 +82,7 @@ describe('ThreadView', () => {
   });
 
   it('says there are no messages for an empty thread', () => {
-    expect(renderToStaticMarkup(<ThreadView name="Dana" conversation={conv({})} />)).toContain('No messages yet.');
+    expect(renderToStaticMarkup(<ThreadView name="Dana" conversation={conv({})} />)).toContain('No messages.');
   });
 });
 

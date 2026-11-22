@@ -103,7 +103,7 @@ export default function Campaigns({ payload, onOpen, onChanged }: CampaignsProps
       <EmptyState
         icon={<Megaphone aria-hidden="true" />}
         title="No campaigns yet"
-        description="Create one from your AI client to start tracking targets against a role."
+        description="Create one from your AI client."
       />
     );
   }
@@ -155,7 +155,7 @@ export default function Campaigns({ payload, onOpen, onChanged }: CampaignsProps
       {error === null ? null : <p role="alert" className="text-sm text-destructive">{error}</p>}
       {filtered.length === 0 ? (
         visible.length === 0
-          ? <p className="empty text-sm text-muted-foreground">Every campaign is archived. Use “Show archived” to see them.</p>
+          ? <p className="empty text-sm text-muted-foreground">Every campaign is archived.</p>
           : <FilterEmptyState message="No campaigns match these filters." onClear={clearAll} />
       ) : (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
@@ -201,7 +201,7 @@ export default function Campaigns({ payload, onOpen, onChanged }: CampaignsProps
                 </div>
                 </div>
                 <div className="mt-3 flex items-center justify-between border-t border-line pt-2 text-xs text-ink-muted">
-                  <span className={`min-w-0 flex-1 truncate ${archived ? 'opacity-60' : ''}`}>{campaign.topScore === null ? 'no score yet' : `top score ${formatCount(campaign.topScore)}`} · {formatDate(campaign.createdAt)}</span>
+                  <span className={`min-w-0 flex-1 truncate ${archived ? 'opacity-60' : ''}`}>{campaign.topScore === null ? 'no score' : `top score ${formatCount(campaign.topScore)}`} · {formatDate(campaign.createdAt)}</span>
                   <Button
                     type="button"
                     variant="link"

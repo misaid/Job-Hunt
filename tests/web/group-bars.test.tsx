@@ -20,7 +20,7 @@ describe('GroupBars selector', () => {
     render(<GroupBars groupBy="company" groups={groups} />);
     expect(caption()).toBe('Accept rate by company');
     expect(screen.getByRole('button', { name: 'Accept rate' }).getAttribute('aria-pressed')).toBe('true');
-    expect(document.body.textContent).toContain('Share of invites that were accepted, per company.');
+    expect(document.body.textContent).toContain('Share of invites accepted, per company.');
   });
 
   it('switches the chart to reply rate and to reached without refetching anything', () => {
@@ -55,7 +55,7 @@ describe('GroupBars with nothing to plot', () => {
   it('says so instead of showing an unexplained empty chart', () => {
     render(<GroupBars groupBy="company" groups={[group('Acme', 10, 5, 0)]} />);
     fireEvent.click(screen.getByRole('button', { name: 'Reply rate' }));
-    expect(document.body.textContent).toContain('No replies are logged yet');
+    expect(document.body.textContent).toContain('No replies yet');
   });
 });
 

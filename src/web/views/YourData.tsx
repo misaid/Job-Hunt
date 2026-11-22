@@ -39,7 +39,7 @@ export default function YourData({ payload, scheduled = null, now }: { payload: 
     <Card><CardContent className="pt-5">
       <div className="space-y-5">
         <p className="text-sm text-ink-muted">
-          Everything the app keeps about you, on this machine. Nothing here leaves it. Keys and cookies are never shown, only that they exist.
+          Kept on this machine. Keys and cookies are never shown.
         </p>
 
         <Section title="Your profile">
@@ -75,7 +75,7 @@ export default function YourData({ payload, scheduled = null, now }: { payload: 
                 )}
                 <span className="block text-xs text-ink-muted">
                   {f.purpose} · {bytes(f.bytes)} · changed {formatDate(f.modifiedAt)}
-                  {f.text === null ? ' · too long to show here' : ''}
+                  {f.text === null ? ' · too long to show' : ''}
                 </span>
               </li>
             ))}
@@ -104,7 +104,7 @@ export default function YourData({ payload, scheduled = null, now }: { payload: 
             <p className="mt-1 text-xs text-ink-muted">Activity from {formatDate(stored.firstActivityAt)} to {formatDate(stored.lastActivityAt)}</p>
           ) : null}
           <p className="mt-2 text-sm text-ink-muted">
-            Custom prompts: {payload.customPrompts.length === 0 ? 'none, the defaults are in use' : payload.customPrompts.join(', ')}
+            Custom prompts: {payload.customPrompts.length === 0 ? 'none' : payload.customPrompts.join(', ')}
           </p>
         </Section>
 

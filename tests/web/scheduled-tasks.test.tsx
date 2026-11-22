@@ -117,7 +117,7 @@ describe('ScheduledTasksSection', () => {
     render(<ScheduledTasksSection now={NOW} result={result({ data: { generatedAt: NOW.toISOString(), tasks: [] } })} />);
     const section = screen.getByRole('region', { name: 'Scheduled tasks' });
     expect(within(section).getByRole('heading', { name: 'Scheduled tasks' })).toBeTruthy();
-    expect(section.textContent).toContain('read-only');
+    expect(section.textContent).toContain('Read-only');
     expect(within(section).getByText('Nothing is scheduled')).toBeTruthy();
   });
 

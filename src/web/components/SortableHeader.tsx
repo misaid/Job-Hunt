@@ -28,7 +28,6 @@ export function SortHeader({ label, active, direction, onClick, className, align
     >
       <button
         type="button"
-        title={`Sort by ${label}${active ? ` (${direction === 'asc' ? 'ascending' : 'descending'}, click to reverse)` : ''}`}
         onClick={onClick}
         className={`inline-flex cursor-pointer items-center gap-1 rounded font-bold pointer-coarse:min-h-11 ${align === 'right' ? 'flex-row-reverse' : ''}`}
       >

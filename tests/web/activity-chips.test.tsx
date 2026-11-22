@@ -145,6 +145,6 @@ describe('PersonDetail interaction chips', () => {
   it('adds nothing when there is no activity and keeps the empty line', () => {
     const html = render({ ...payload, interactions: [] });
     expect(html).not.toContain('aria-label="Interaction summary"');
-    expect(html).toContain('No activity recorded for this person yet.');
+    expect(html).toContain('No activity yet.');
   });
 });

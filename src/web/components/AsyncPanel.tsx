@@ -100,7 +100,7 @@ export function ResolvedPanel<T>({
   if (state === 'empty' || data === null) {
     return (
       <div role="status" aria-live="polite" className={`${box} bg-surface text-ink-muted`}>
-        Nothing to show yet.
+        Nothing to show.
       </div>
     );
   }
@@ -108,7 +108,7 @@ export function ResolvedPanel<T>({
     <div aria-busy={loading} className={`transition-opacity duration-200 ${keepPrevious !== undefined && loading ? 'opacity-60' : ''}`}>
       {state === 'ready-with-error' ? (
         <div role="alert" className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-coral-soft px-3 py-2 text-sm text-coral-ink">
-          <span>Could not refresh: {error}. Showing what was loaded earlier.</span>
+          <span>Could not refresh: {error}. Showing older data.</span>
           <RetryButton onRetry={reload} />
         </div>
       ) : null}

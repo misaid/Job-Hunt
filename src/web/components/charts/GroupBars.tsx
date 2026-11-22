@@ -50,9 +50,9 @@ const METRIC: Record<Metric, {
   explain: (groupBy: string) => string;
   detail: (group: RateGroup) => string;
 }> = {
-  accept: { title: 'Accept rate', pick: (g) => g.acceptRate, isRate: true, explain: (by) => `Share of invites that were accepted, per ${by}.`, detail: (g) => `${g.accepted} of ${g.sent} accepted` },
-  reply: { title: 'Reply rate', pick: (g) => g.replyRate, isRate: true, explain: (by) => `Share of messages that got a reply, per ${by}.`, detail: (g) => `${g.replied} replied` },
-  sent: { title: 'Reached', pick: (g) => g.sent, isRate: false, explain: (by) => `How many people were reached (a first invite or message), per ${by}.`, detail: (g) => `${g.sent} reached` },
+  accept: { title: 'Accept rate', pick: (g) => g.acceptRate, isRate: true, explain: (by) => `Share of invites accepted, per ${by}.`, detail: (g) => `${g.accepted} of ${g.sent} accepted` },
+  reply: { title: 'Reply rate', pick: (g) => g.replyRate, isRate: true, explain: (by) => `Share of messages replied to, per ${by}.`, detail: (g) => `${g.replied} replied` },
+  sent: { title: 'Reached', pick: (g) => g.sent, isRate: false, explain: (by) => `People reached, per ${by}.`, detail: (g) => `${g.sent} reached` },
 };
 
 export function GroupBars({ groupBy, groups }: GroupBarsProps) {
@@ -81,9 +81,9 @@ export function GroupBars({ groupBy, groups }: GroupBarsProps) {
         {byDay || !m.isRate ? null : <Segmented<Order> label="Chart order" value={order} onChange={setOrder} options={ORDERS} />}
       </div>
       <p className="mb-1 text-xs text-muted-foreground">
-        {m.explain(groupBy)}{byDay ? '' : ` ${hidden > 0 ? `Top ${shown.length} of ${groups.length}.` : ''}`}{m.isRate ? ` Faded bars rest on fewer than ${LOW_SAMPLE} sends, so read them as a hint.` : ''}
+        {m.explain(groupBy)}{byDay ? '' : ` ${hidden > 0 ? `Top ${shown.length} of ${groups.length}.` : ''}`}{m.isRate ? ` Faded bars: fewer than ${LOW_SAMPLE} sends.` : ''}
       </p>
-      {nothingYet ? <p className="mb-1 text-xs font-bold text-ink">{metric === 'reply' ? 'No replies are logged yet, so every bar is empty.' : 'Nothing has been accepted yet, so every bar is empty.'}</p> : null}
+      {nothingYet ? <p className="mb-1 text-xs font-bold text-ink">{metric === 'reply' ? 'No replies yet.' : 'Nothing accepted yet.'}</p> : null}
       <ChartFrame
         reveal={byDay ? 'up' : 'left'}
         revealKey={`${metric}-${order}`}
@@ -139,9 +139,7 @@ export function GroupBars({ groupBy, groups }: GroupBarsProps) {
               <TableCell className="px-2 py-1 text-right tabular-nums">{formatPercent(group.replyRate)}</TableCell>
               <TableCell className="px-2 py-1 text-right tabular-nums">{group.confidence}</TableCell>
               <TableCell className="px-2 py-1 text-right tabular-nums">
-                <span title={`${group.positive} positive, ${group.neutral} neutral, ${group.negative} negative`}>
-                  {[[group.positive, 'positive'], [group.neutral, 'neutral'], [group.negative, 'negative']].filter(([count]) => count !== 0).map(([count, word]) => `${count} ${word}`).join(', ') || 'none'}
-                </span>
+                {[[group.positive, 'positive'], [group.neutral, 'neutral'], [group.negative, 'negative']].filter(([count]) => count !== 0).map(([count, word]) => `${count} ${word}`).join(', ') || 'none'}
               </TableCell>
             </TableRow>
           ))}

@@ -50,7 +50,7 @@ function NeedYouKpi({ count, queued, rows }: { count: number; queued: number; ro
       </div>
       <section className="min-w-0 md:w-[55%] md:max-w-sm md:self-center">
         <h3 className="mb-2 text-base font-extrabold text-ink">Needs attention</h3>
-        {count === 0 ? <p className="empty text-sm text-ink-muted">Nothing needs you right now.</p> : (
+        {count === 0 ? <p className="empty text-sm text-ink-muted">Nothing needs you.</p> : (
           <ul className="space-y-1.5 text-sm">
             {rows.map((row) => (
               <li key={row.rung} className="flex items-center justify-between">
@@ -60,7 +60,7 @@ function NeedYouKpi({ count, queued, rows }: { count: number; queued: number; ro
             ))}
           </ul>
         )}
-        {queued > count ? <p className="mt-2 text-xs text-ink-muted">One person can be in more than one list, so these add up to {formatCount(queued)}.</p> : null}
+        {queued > count ? <p className="mt-2 text-xs text-ink-muted">Lists overlap, so they add up to {formatCount(queued)}.</p> : null}
       </section>
     </div>
   );
@@ -85,7 +85,7 @@ export default function Insights(props: InsightsProps) {
     <div className="space-y-4">
       <div className="enter-stagger grid grid-cols-2 gap-3 md:grid-cols-3">
         <NeedYouKpi count={needYou} queued={queued} rows={payload.attention} />
-        <Kpi id="sent" label="People contacted" icon={Send} value={totals.sent} format={formatCount} sub="first invite or message" />
+        <Kpi id="sent" label="People contacted" icon={Send} value={totals.sent} format={formatCount} />
         <Kpi id="accepted" label="Accept rate" icon={UserCheck} value={totals.acceptRate} format={formatPercent} sub={`${formatCount(totals.accepted)} accepted`} />
         <Kpi id="replied" label="Reply rate" icon={MessageCircle} value={totals.replyRate} format={formatPercent} sub={`${formatCount(totals.replied)} replied`} />
         <Kpi id="discovered" label="People found" icon={Users} value={discovered} format={formatCount} />
@@ -95,7 +95,7 @@ export default function Insights(props: InsightsProps) {
       <div className="grid gap-3 lg:grid-cols-2">
         <Panel title="Send-time heatmap" icon={CalendarClock}>
           {payload.heatmap.max === 0 ? (
-            <p className="empty text-sm text-ink-muted">No sends yet. Once you send, this shows when in the week they went out.</p>
+            <p className="empty text-sm text-ink-muted">No sends yet.</p>
           ) : (
           <div className="grid grid-cols-[2.5rem_repeat(4,minmax(0,1fr))] gap-1 text-xs text-ink-muted">
             <span />
@@ -120,7 +120,7 @@ export default function Insights(props: InsightsProps) {
         </Panel>
 
         <Panel title="Job pipeline" icon={Columns3}>
-          {applied === 0 ? <p className="empty text-sm text-ink-muted">No applications yet. Add one on the Board and it shows up here.</p> : (
+          {applied === 0 ? <p className="empty text-sm text-ink-muted">No applications yet. Add one on the Board.</p> : (
           <ul className="space-y-2">
             {payload.pipeline.map((row) => (
               <li key={row.stage} className="flex items-center gap-3 text-sm">
@@ -138,7 +138,7 @@ export default function Insights(props: InsightsProps) {
 
         <Panel title="Campaign leaderboard" icon={Trophy} className="lg:col-span-2">
           {payload.leaderboard.length === 0 ? (
-            <p className="empty text-sm text-ink-muted">No campaign has been contacted yet.</p>
+            <p className="empty text-sm text-ink-muted">No campaigns contacted.</p>
           ) : (
             <ol className="space-y-1.5 text-sm">
               {payload.leaderboard.map((row, index) => (

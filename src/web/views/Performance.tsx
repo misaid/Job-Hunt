@@ -57,17 +57,9 @@ export default function Performance({ payload, groupBy, onGroupBy }: Performance
         </CardHeader>
         <CardContent className="p-3.5 pt-1">
           {overTime.length === 0 ? (
-            <p className="empty text-xs text-muted-foreground">
-              No sends yet. Rates appear after the first connection request or message.
-            </p>
+            <p className="empty text-xs text-muted-foreground">No sends yet.</p>
           ) : (
-            <>
-              <RatesChart points={overTime} />
-              <p className="note text-xs text-muted-foreground">
-                Each point is the rate for sends made in that bucket, not a running total;
-                the most recent bucket may still be incomplete.
-              </p>
-            </>
+            <RatesChart points={overTime} />
           )}
         </CardContent>
       </Card>
@@ -81,7 +73,6 @@ export default function Performance({ payload, groupBy, onGroupBy }: Performance
         </CardHeader>
         <CardContent className="p-3.5 pt-1">
           <div className="mb-3 flex flex-wrap items-center gap-2">
-            <span className="text-xs font-bold text-ink-muted">Group by</span>
             <div role="group" aria-label="Group the results by" className="inline-flex flex-wrap rounded-xl bg-surface-2 p-0.5">
               {GROUP_BY_OPTIONS.map((option) => {
                 const Icon = GROUP_BY_ICONS[option];
@@ -104,22 +95,11 @@ export default function Performance({ payload, groupBy, onGroupBy }: Performance
           {groups.groups.length === 0 ? (
             <p className="empty text-xs text-muted-foreground">
               {shown === 'variant'
-                ? 'No sends tagged to a variant yet. Pass a variantId when preparing a message.'
-                : `No sends grouped by ${shown} yet.`}
+                ? 'No sends tagged to a variant. Pass a variantId when preparing.'
+                : `No sends by ${shown}.`}
             </p>
           ) : (
-            <>
-              <GroupBars groupBy={shown} groups={groups.groups} />
-              <p className="note mt-2 text-xs text-muted-foreground">
-                Accept rate is accepted ÷ invited; reply rate is replied ÷ messaged, not ÷ everyone reached.
-              </p>
-              {shown === 'variant' && groups.groups.some((group) => group.key === 'none') ? (
-                <p className="note mt-2 text-xs text-muted-foreground">
-                  Some sends recorded no variant, so their results are grouped as untagged.
-                  Pass a variantId when preparing a message to attribute future sends.
-                </p>
-              ) : null}
-            </>
+            <GroupBars groupBy={shown} groups={groups.groups} />
           )}
         </CardContent>
       </Card>
@@ -134,15 +114,10 @@ export default function Performance({ payload, groupBy, onGroupBy }: Performance
         <CardContent className="p-3.5 pt-1">
           {scores.buckets.length === 0 ? (
             <p className="empty text-xs text-muted-foreground">
-              No scored targets yet. Search for people in a campaign first.
+              No scored targets yet. Search for people in a campaign.
             </p>
           ) : (
-            <>
-              <ScoreHistogram buckets={scores.buckets} />
-              <p className="note text-xs text-muted-foreground">
-                Each bar is a score bucket; colours split the score into its parts.
-              </p>
-            </>
+            <ScoreHistogram buckets={scores.buckets} />
           )}
         </CardContent>
       </Card>

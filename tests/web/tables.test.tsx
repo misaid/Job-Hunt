@@ -131,7 +131,7 @@ describe('CampaignDetail', () => {
 
   it('renders an empty state for a campaign without targets', () => {
     const empty: CampaignDetailPayload = { ...detail, targets: [] };
-    expect(renderToStaticMarkup(<CampaignDetail payload={empty} onBack={() => {}} />)).toContain('No targets in this campaign yet');
+    expect(renderToStaticMarkup(<CampaignDetail payload={empty} onBack={() => {}} />)).toContain('No targets yet');
   });
 
   it('offers a status filter over the target list', () => {

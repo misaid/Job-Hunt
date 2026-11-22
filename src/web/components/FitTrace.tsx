@@ -14,10 +14,10 @@ export interface FitStep { key: 'title' | 'skills' | 'location'; name: string; s
 /** What each part of the score means, in the words of the rules in domain/fit.ts. Nothing here is guessed: it is read off the stored breakdown. */
 export function fitSteps(fit: Fit): FitStep[] {
   const { title, skills, location } = fit.breakdown;
-  const titleText = title >= 40 ? 'A role you are targeting is in the title.' : title >= 20 ? 'No target role in the title, but one of your skills is.' : title === 0 ? 'Neither a target role nor one of your skills is in the title.' : `${title} of 40 points for the title.`;
+  const titleText = title >= 40 ? 'A role you are targeting is in the title.' : title >= 20 ? 'No target role in the title, but one of your skills is.' : title === 0 ? 'Neither a target role nor one of your skills is in the title.' : '';
   const known = fit.matchedSkills.length + fit.missingSkills.length;
-  const skillsText = known === 0 ? `${skills} of 50 points for skills.` : `${fit.matchedSkills.length} of ${known} skills from your profile appear in the description.`;
-  const locationText = location >= 10 ? 'The location matches what you are looking for.' : location === 0 ? 'The location does not match what you are looking for.' : `${location} of 10 points for the location.`;
+  const skillsText = known === 0 ? '' : `${fit.matchedSkills.length} of ${known} skills from your profile appear in the description.`;
+  const locationText = location >= 10 ? 'The location matches what you are looking for.' : location === 0 ? 'The location does not match what you are looking for.' : '';
   const steps: FitStep[] = [{ key: 'title', name: 'Title', score: title, max: 40, text: titleText }];
   if (!fit.partial) steps.push({ key: 'skills', name: 'Skills', score: skills, max: 50, text: skillsText });
   steps.push({ key: 'location', name: 'Location', score: location, max: 10, text: locationText });
@@ -85,7 +85,7 @@ function TraceBody({ fit }: { fit: Fit }) {
               <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-surface-2" aria-hidden="true">
                 <div data-fit-bar={tone} className={`grow-x h-full w-full rounded-full ${BAR[tone]}`} style={{ transform: `scaleX(${ratio})` }} />
               </div>
-              <p className="mt-1 text-xs text-ink-muted">{step.text}</p>
+              {step.text === '' ? null : <p className="mt-1 text-xs text-ink-muted">{step.text}</p>}
               {step.key === 'skills' && fit.matchedSkills.length + fit.missingSkills.length > 0 ? (
                 <div className="mt-1.5 flex flex-wrap gap-1.5" data-fit-skills>
                   {fit.matchedSkills.map((skill) => <span key={`m-${skill}`} data-skill="matched" className={`${chip} bg-mint-soft text-mint-ink`}><Check aria-hidden="true" className="h-3 w-3" strokeWidth={3} />{skill}</span>)}
@@ -97,7 +97,6 @@ function TraceBody({ fit }: { fit: Fit }) {
         })}
       </ol>
       {fit.partial ? <p data-fit-partial className="mt-3 text-xs text-ink-muted">No description was available, so skills were not scored.</p> : null}
-      <p className="mt-3 text-xs font-bold text-ink">Total <span className="tabular-nums">{fit.total}</span>/100</p>
     </div>
   );
 }

@@ -39,7 +39,7 @@ describe('Variants', () => {
 
   it('says no sends are tagged for a variant with no stats', () => {
     const html = renderToStaticMarkup(<Variants payload={payload} />);
-    expect(html).toContain('No sends tagged to this template yet');
+    expect(html).toContain('No sends yet');
   });
 
   it('renders an empty state with no variants', () => {

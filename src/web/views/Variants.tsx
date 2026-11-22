@@ -64,7 +64,7 @@ export default function Variants({ payload }: VariantsProps) {
       <EmptyState
         icon={<LayoutGrid aria-hidden="true" />}
         title="No variants yet"
-        description="Save a connection note, first message, or follow-up template through your assistant to start tracking its accept and reply rate."
+        description="Ask your assistant to save a template."
       />
     );
   }
@@ -95,7 +95,7 @@ export default function Variants({ payload }: VariantsProps) {
       <FilterBar
         search={search}
         onSearchChange={setSearch}
-        searchPlaceholder="Search code, name or template text…"
+        searchPlaceholder="Search variants…"
         groups={groups}
         matched={filtered.length}
         total={payload.variants.length}
@@ -106,7 +106,7 @@ export default function Variants({ payload }: VariantsProps) {
         }}
       />
       {filtered.length === 0 ? (
-        <p className="empty text-sm text-muted-foreground">No variants match these filters.</p>
+        <p className="empty text-sm text-muted-foreground">No variants match.</p>
       ) : (
         STAGE_ORDER.filter((stage) => byStage.has(stage)).map((stage) => {
           const Icon = STAGE_ICONS[stage];
@@ -145,10 +145,10 @@ function VariantCard({ variant }: { variant: VariantPayload }) {
           <FileEdit className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
         </div>
         <p className="line-clamp-3 whitespace-pre-wrap rounded-lg bg-muted/60 p-2 text-xs text-muted-foreground">
-          {variant.template.trim() === '' ? 'No template text.' : variant.template}
+          {variant.template.trim() === '' ? 'No text.' : variant.template}
         </p>
         {variant.stats === null ? (
-          <p className="empty text-xs text-muted-foreground">No sends tagged to this template yet.</p>
+          <p className="empty text-xs text-muted-foreground">No sends yet.</p>
         ) : (
           <dl className="grid grid-cols-4 gap-2 border-t pt-2 text-center text-xs">
             <Stat label="sent" value={formatCount(variant.stats.sent)} />

@@ -69,8 +69,8 @@ function CompanyIds({ campaignId, companyId, companyUrl, onChanged }: { campaign
       <h3 className="font-medium text-muted-foreground">LinkedIn company</h3>
       <p className="mt-0.5 text-muted-foreground">
         {missing
-          ? 'Nothing saved yet. If a search says the company was not found, paste the company page address or the numeric id here.'
-          : 'Used when searching for people at this company. Clear both to let the next search look the company up again.'}
+          ? 'Paste the page address or id if a search cannot find the company.'
+          : 'Clear both to look the company up again.'}
       </p>
       <form
         className="mt-1.5 flex flex-wrap items-end gap-2"
@@ -217,9 +217,9 @@ export default function CampaignDetail({ payload, onBack, onOpenPerson, onOpenJo
       </div>
 
       <section className="surface-card rounded-2xl bg-surface p-4">
-        <h3 className="mb-2 text-sm font-extrabold">Jobs in this campaign</h3>
+        <h3 className="mb-2 text-sm font-extrabold">Jobs</h3>
         {jobs.length === 0 ? (
-          <p className="text-xs text-muted-foreground">No jobs recorded for this campaign yet.</p>
+          <p className="text-xs text-muted-foreground">No jobs yet.</p>
         ) : (
           <ul className="divide-y">
             {jobs.map((job) => (
@@ -236,7 +236,7 @@ export default function CampaignDetail({ payload, onBack, onOpenPerson, onOpenJo
       </section>
 
       {targets.length === 0 ? (
-        <p className="empty text-sm text-muted-foreground">No targets in this campaign yet.</p>
+        <p className="empty text-sm text-muted-foreground">No targets yet.</p>
       ) : (
         <>
           <FilterBar
