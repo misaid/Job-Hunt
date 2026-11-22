@@ -99,7 +99,7 @@ function Ring({ id, label, value, goal }: { id: string; label: string; value: nu
 const interviewLabel = (at: string): string =>
   new Date(at).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' });
 
-interface Box { x: number; y: number; width: number; height: number }
+type Box = { x: number; y: number; width: number; height: number };
 const sameBoxes = (a: Partial<Record<Tab, Box>>, b: Partial<Record<Tab, Box>>): boolean =>
   TABS.every(({ id }) => a[id]?.x === b[id]?.x && a[id]?.y === b[id]?.y && a[id]?.width === b[id]?.width && a[id]?.height === b[id]?.height);
 
