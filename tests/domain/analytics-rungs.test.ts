@@ -116,20 +116,20 @@ describe('todayRungs', () => {
     expect(todayRungs(stillWaiting, NOW).groups[1]?.entries).toHaveLength(1);
   });
 
-  it('hides a prepared draft whose approval has expired', () => {
+  it('keeps a prepared draft however old its approval is', () => {
     const approval: Approval = {
       id: 'apr_1', kind: 'message',
       payload: { personId: 'per_1', profileSlug: 'p1', text: 'hi' },
-      preview: 'hi', createdAt: '2026-10-20T11:00:00.000Z', expiresAt: '2026-10-20T11:15:00.000Z',
+      preview: 'hi', createdAt: '2026-10-19T11:00:00.000Z',
     };
     const input = state({
       people: [person(1)],
       approvals: [approval],
-      interactions: [event('message_prepared', 'per_1', '2026-10-20T11:00:00.000Z', { approvalId: 'apr_1' })],
+      interactions: [event('message_prepared', 'per_1', '2026-10-19T11:00:00.000Z', { approvalId: 'apr_1' })],
     });
     const [group] = todayRungs(input, NOW).groups.slice(2, 3);
     expect(group?.rung).toBe('drafted_unsent');
-    expect(group?.entries).toEqual([]);
+    expect(group?.entries).toHaveLength(1);
   });
 
   it('keeps a draft that predates any approval record', () => {
@@ -195,14 +195,14 @@ describe('todayRungs', () => {
     expect(todayRungs(large, NOW).groups[4]?.entries.map((entry) => entry.score)).toEqual([50, 40]);
   });
 
-  it('counts unexpired unused approvals and ignores expired and canceled ones', () => {
+  it('counts unused approvals of any age and ignores used and canceled ones', () => {
     const approvals: Approval[] = [
       { id: 'apr_live', kind: 'invite', payload: { personId: 'per_1', profileSlug: 'p1' }, preview: '', createdAt: '2026-10-20T11:55:00.000Z', expiresAt: '2026-10-20T12:10:00.000Z' },
       { id: 'apr_dead', kind: 'invite', payload: { personId: 'per_2', profileSlug: 'p2' }, preview: '', createdAt: '2026-10-20T10:00:00.000Z', expiresAt: '2026-10-20T10:15:00.000Z' },
       { id: 'apr_used', kind: 'invite', payload: { personId: 'per_3', profileSlug: 'p3' }, preview: '', createdAt: '2026-10-20T11:55:00.000Z', expiresAt: '2026-10-20T12:10:00.000Z', usedAt: '2026-10-20T11:56:00.000Z' },
       { id: 'apr_canceled', kind: 'invite', payload: { personId: 'per_4', profileSlug: 'p4' }, preview: '', createdAt: '2026-10-20T11:55:00.000Z', expiresAt: '2026-10-20T12:10:00.000Z', canceledAt: '2026-10-20T11:56:00.000Z' },
     ];
-    expect(todayRungs(state({ approvals }), NOW).pendingApprovals).toBe(1);
+    expect(todayRungs(state({ approvals }), NOW).pendingApprovals).toBe(2);
   });
 
   it('surfaces a connected person whose last message is older than the follow-up window', () => {

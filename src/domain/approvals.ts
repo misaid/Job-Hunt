@@ -1,23 +1,19 @@
 import { AppError } from '../errors.js';
-import { APPROVAL_TTL_MS } from '../config.js';
 import type { Store } from '../store/repository.js';
 import type { Approval, ApprovalPayload } from '../types.js';
 import { messageProblems } from './validation.js';
-
-export { APPROVAL_TTL_MS };
 
 export interface PrepareApprovalInput {
   kind: 'invite' | 'message';
   payload: ApprovalPayload;
   preview: string;
-  ttlMs?: number;
 }
 
 export function prepareApproval(store: Store, input: PrepareApprovalInput, now: Date): Approval {
   if (!input.preview.trim()) {
     throw new AppError('INVALID_INPUT', 'approval preview is required', 'Provide the text the user must see before sending.');
   }
-  return store.createApproval({ ...input, ttlMs: input.ttlMs ?? APPROVAL_TTL_MS });
+  return store.createApproval(input);
 }
 
 /**
@@ -44,9 +40,6 @@ export function consumeApproval(store: Store, id: string, now: Date): Approval {
     // A cancel can land during the pacing delay, after the caller's own canceled check.
     if (approval.canceledAt) {
       throw new AppError('APPROVAL_CANCELED', `Approval ${id} was canceled at ${approval.canceledAt}.`, 'Nothing was sent. Prepare a new approval if you change your mind.', { approvalId: id });
-    }
-    if (now.getTime() >= new Date(approval.expiresAt).getTime()) {
-      throw new AppError('APPROVAL_EXPIRED', `Approval ${id} expired at ${approval.expiresAt}.`, 'Prepare the action again so the user can approve the current wording.', { approvalId: id });
     }
     const text = approval.kind === 'message' ? approval.payload.text : undefined;
     if (text !== undefined) {

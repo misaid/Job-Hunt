@@ -1,10 +1,10 @@
 # Safety model
 
-**Safety, in one line:** single-use approvals with a 15 minute life; `[ ] < > { }` and look-alikes refused on every send path; placeholder, recipient, duplicate, pacing and quiet-hours checks at send time; a canceled approval is never sent; one MCP, one Chromium and one dashboard at a time; shutdown waits for a send in progress.
+**Safety, in one line:** single-use approvals that stay valid until sent or canceled; `[ ] < > { }` and look-alikes refused on every send path; placeholder, recipient, duplicate, pacing and quiet-hours checks at send time; a canceled approval is never sent; one MCP, one Chromium and one dashboard at a time; shutdown waits for a send in progress.
 
 ## Rules
 
-- Reads are free to call. Writes require an approval id that expires in 15 minutes
+- Reads are free to call. Writes require an approval id that stays valid until it is sent or canceled
   and can be used once.
 - Pacing caps default to 10 invites/day, 40/week, 25 messages/day with 3–9s jitter.
 - Quiet hours are off by default; once enabled via `update_settings`

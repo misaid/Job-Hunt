@@ -187,7 +187,7 @@ const approval = z.object({
   }),
   preview: text,
   createdAt: ts,
-  expiresAt: ts,
+  expiresAt: ts.optional(),
   usedAt: ts.optional(),
   sendStartedAt: ts.optional(),
   settledAt: ts.optional(),

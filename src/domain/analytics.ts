@@ -596,21 +596,16 @@ export function todayRungs(state: AnalyticsInput, now: Date): RungsPayload {
     if (hiddenPeople.has(person.id)) continue;
     const history = byPerson.get(person.id) ?? [];
     // A failed send is not a send, and a draft you dismissed is not still waiting on you. The clear
-    // marker is an interaction rather than an approval field, because an expired approval may not
+    // marker is an interaction rather than an approval field, because a pruned approval may not
     // exist any more while the prepared event still does.
     const prepared = unsentPreparedDraft(history);
     if (!prepared) continue;
     const approval = state.approvals
       .filter((candidate) => candidate.payload.personId === person.id && candidate.createdAt >= prepared.at)
       .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))[0];
-    // An expired approval is no longer a draft waiting on you: the window to
-    // send it closed, so it must not sit in the cockpit as live work.
-    if (approval !== undefined && approval.expiresAt <= now.toISOString()) continue;
     drafted.push(personEntry(state, 'drafted_unsent', person, liveCampaignId(person.id, prepared.campaignId), prepared.at, {
       mediaKey: mediaPresent(state, 'person', personMediaKey(person.profileSlug)),
-      detail: approval === undefined
-        ? 'Draft saved, review it again before sending'
-        : `approval expires ${approval.expiresAt}`,
+      ...(approval === undefined ? { detail: 'Draft saved, review it again before sending' } : {}),
       ...(prepared.text ? { subtitle: prepared.text.slice(0, 120) } : {}),
     }));
   }
@@ -723,12 +718,11 @@ export function todayRungs(state: AnalyticsInput, now: Date): RungsPayload {
       : highScore,
   }));
 
-  const nowIso = now.toISOString();
   return {
     groups,
     snoozed: [...snoozedNow.values()].sort((a, b) => (a.until < b.until ? -1 : a.until > b.until ? 1 : 0)),
     pendingApprovals: state.approvals.filter((approval) =>
-      approval.usedAt === undefined && approval.canceledAt === undefined && approval.expiresAt > nowIso).length,
+      approval.usedAt === undefined && approval.canceledAt === undefined).length,
   };
 }
 

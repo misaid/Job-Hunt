@@ -153,7 +153,8 @@ export interface Approval {
   payload: ApprovalPayload;
   preview: string;
   createdAt: string;
-  expiresAt: string;
+  /** Legacy: approvals no longer expire. Old records may still carry it; nothing reads it. */
+  expiresAt?: string;
   usedAt?: string;
   /**
    * Written in the same locked update that consumes the approval, before the browser is touched: the

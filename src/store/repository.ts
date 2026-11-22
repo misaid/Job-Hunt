@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import { AppError } from '../errors.js';
-import { APPROVAL_TTL_MS } from '../config.js';
 import { countsTowardPacing } from '../domain/pacing.js';
 import { applySettingsPatch } from '../domain/settings.js';
 import { nextVariantCode } from '../domain/variants.js';
@@ -174,7 +173,6 @@ export interface CreateApprovalInput {
   kind: 'invite' | 'message';
   payload: ApprovalPayload;
   preview: string;
-  ttlMs?: number;
 }
 
 export interface TargetRow {
@@ -182,7 +180,7 @@ export interface TargetRow {
   person: Person;
 }
 
-/** An unused approval that expired or was canceled this long ago has nothing left to say. */
+/** A canceled approval this old has nothing left to say. Drafts never expire, so only canceled ones are dropped. */
 const APPROVAL_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 
 /**
@@ -192,8 +190,8 @@ const APPROVAL_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 export function pruneApprovals(doc: StateDoc, now: Date): void {
   const cutoff = now.getTime() - APPROVAL_RETENTION_MS;
   doc.approvals = doc.approvals.filter((approval) => {
-    if (approval.usedAt !== undefined) return true;
-    const deadAt = Date.parse(approval.canceledAt ?? approval.expiresAt);
+    if (approval.canceledAt === undefined) return true;
+    const deadAt = Date.parse(approval.canceledAt);
     return Number.isNaN(deadAt) || deadAt > cutoff;
   });
 }
@@ -308,14 +306,12 @@ export class Store {
 
   createApproval(input: CreateApprovalInput): Approval {
     const created = this.clock();
-    const ttl = input.ttlMs ?? APPROVAL_TTL_MS;
     const approval: Approval = {
       id: `apr_${randomUUID()}`,
       kind: input.kind,
       payload: input.payload,
       preview: input.preview,
       createdAt: created.toISOString(),
-      expiresAt: new Date(created.getTime() + ttl).toISOString(),
     };
     return this.update((doc) => {
       pruneApprovals(doc, created);

@@ -22,7 +22,6 @@ export const DEFAULT_SETTINGS: Settings = {
   dailyGoalMessages: 5,
 };
 
-export const APPROVAL_TTL_MS = 15 * 60 * 1000;
 export const DAY_MS = 24 * 60 * 60 * 1000;
 export const WEEK_MS = 7 * DAY_MS;
 export const DEFAULT_LOGIN_TIMEOUT_MS = 5 * 60 * 1000;

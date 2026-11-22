@@ -83,7 +83,7 @@ describe('dashboard with actions', () => {
   it('maps AppError codes to statuses with error, code and remedy', async () => {
     const cases: Array<[string, number]> = [
       ['INVALID_INPUT', 400], ['FORBIDDEN_CHARACTERS', 400], ['UNRESOLVED_PLACEHOLDER', 400],
-      ['IN_FLIGHT', 409], ['APPROVAL_USED', 409], ['APPROVAL_CANCELED', 409], ['APPROVAL_EXPIRED', 409], ['REVIEW_STALE', 409], ['BROWSER_BUSY', 409],
+      ['IN_FLIGHT', 409], ['APPROVAL_USED', 409], ['APPROVAL_CANCELED', 409], ['REVIEW_STALE', 409], ['BROWSER_BUSY', 409],
       ['DRAFT_UNAVAILABLE', 503], ['MCP_STANDBY', 503],
     ];
     for (const [code, status] of cases) {

@@ -66,7 +66,7 @@ beforeEach(() => {
     }
     if (url.endsWith('/review')) {
       const body = JSON.parse(String(init?.body)) as { text: string };
-      return ok({ approvalId: 'apr_1', text: body.text, textHash: 'h', recipient: { personId: 'a1', name: 'Dana Reed', profileUrl: 'https://www.linkedin.com/in/dana', mediaKey: null }, checks: [], expiresAt: '2026-10-20T13:00:00.000Z' });
+      return ok({ approvalId: 'apr_1', text: body.text, textHash: 'h', recipient: { personId: 'a1', name: 'Dana Reed', profileUrl: 'https://www.linkedin.com/in/dana', mediaKey: null }, checks: [] });
     }
     return new Response('{}', { status: 404 });
   }));

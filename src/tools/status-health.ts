@@ -4,16 +4,13 @@ import { isQuietHours } from '../domain/pacing.js';
 import { pacingStatus, todayRungs } from '../domain/analytics.js';
 import { actionLogPath, readActionLog } from './log.js';
 
-const EXPIRING_SOON_MS = 5 * 60_000;
 const RECENT = 5;
 
 /** What an agent needs to decide "can I work, and what is broken", read from stored data only. Opens no browser and takes no queue slot. Carries no paths or message text. */
 export function healthView(deps: Deps & { session?: { lastCheck?: number; cachedInfo?: { valid?: boolean } } }) {
   const now = deps.now();
   const state = deps.store.raw();
-  const nowIso = now.toISOString();
-  const soon = new Date(now.getTime() + EXPIRING_SOON_MS).toISOString();
-  const live = state.approvals.filter((a) => a.usedAt === undefined && a.canceledAt === undefined && a.expiresAt > nowIso);
+  const live = state.approvals.filter((a) => a.usedAt === undefined && a.canceledAt === undefined);
   const { rows } = pacingStatus(state, now);
   const left = (cap: number | null, used: number): number | null => (cap === null ? null : Math.max(0, cap - used));
   const invites = rows.find((r) => r.kind === 'invite');
@@ -47,7 +44,6 @@ export function healthView(deps: Deps & { session?: { lastCheck?: number; cached
       lastValid: deps.session?.cachedInfo?.valid ?? null,
     },
     pendingApprovals: live.length,
-    approvalsExpiringSoon: live.filter((a) => a.expiresAt <= soon).length,
     pendingDrafts: todayRungs(state, now).groups.find((g) => g.rung === 'drafted_unsent')?.entries.length ?? 0,
     capsLeft: {
       invitesToday: invites ? left(invites.dailyCap, invites.today) : null,
