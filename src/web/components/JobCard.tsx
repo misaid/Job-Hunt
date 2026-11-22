@@ -9,7 +9,7 @@ import type { JobPayload } from '../../shared/api-contract';
 type Tone = ReturnType<typeof fitTone>;
 
 /** One capsule shape for every tag on a card (the Fit pill and the stale-age chip): same height, type and radius. */
-const PILL = 'inline-flex min-h-6 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold leading-4 tabular-nums';
+const PILL = 'inline-flex min-h-6 max-w-full items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold leading-4 tabular-nums';
 
 /** The Fit pill: a soft tinted capsule. The tone is the one colour a card carries (mint from 60, sun from 30, quiet below that or when there is none). */
 const FIT_PILL: Record<Tone, string> = {
@@ -150,7 +150,7 @@ export function JobCard({ job, onOpenJob, onClear, onAdvance, onDrop, onHover, o
       <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
         <FitPill fit={job.fit} tone={tone} />
         {age?.stale === true ? (
-          <p className={`${PILL} ${FIT_PILL.sun}`}>
+          <p className={`${PILL} ${FIT_PILL.sun} !whitespace-normal`}>
             <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             {age.text}
           </p>
