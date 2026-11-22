@@ -8,7 +8,7 @@ export interface RatesChartProps {
 }
 
 /** Fewer people than this in a day and a rate is a hint, not a result: 1 accept from 1 invite reads as 100%. */
-const MIN_SENDS = 5;
+const MIN_INVITED = 5;
 const DAY = 86_400_000;
 const AXIS_LABEL = { fontSize: 11, fill: 'var(--lmcp-muted-foreground)' } as const;
 
@@ -33,23 +33,21 @@ export function RatesChart({ points }: RatesChartProps) {
     .map((point) => ({ point, time: Date.parse(`${point.bucket}T00:00:00Z`) }))
     .filter((entry) => Number.isFinite(entry.time));
   // Each rate has its own denominator: accept is over people invited, reply over people messaged. A day with none of
-  // that kind has no rate at all (not 0%), and a rate over fewer than 5 people is a hint, so it is drawn hollow.
+  // that kind has no rate at all (not 0%), and an accept rate over fewer than 5 invited is a hint, so it is drawn hollow. Reply rate is never hollow: messages are sent in much smaller numbers than invites, so every message day is a point and the tooltip says how many.
   const data = dated.map(({ point, time }) => {
-    const acceptSolid = point.invited >= MIN_SENDS;
-    const replySolid = point.messaged >= MIN_SENDS;
+    const acceptSolid = point.invited >= MIN_INVITED;
     return {
       time,
       invited: point.invited,
       messaged: point.messaged,
       accept: point.invited > 0 && acceptSolid ? point.acceptRate : null,
       acceptFew: point.invited > 0 && !acceptSolid ? point.acceptRate : null,
-      reply: point.messaged > 0 && replySolid ? point.replyRate : null,
-      replyFew: point.messaged > 0 && !replySolid ? point.replyRate : null,
+      reply: point.messaged > 0 ? point.replyRate : null,
     };
   });
   const first = data[0]?.time ?? 0;
   const last = data[data.length - 1]?.time ?? 0;
-  const anyFew = data.some((row) => row.acceptFew !== null || row.replyFew !== null);
+  const anyFew = data.some((row) => row.acceptFew !== null);
   const tooltipFormat = (value: unknown, name: unknown, item: { payload?: { invited: number; messaged: number } }): [string, string] => {
     const isReply = String(name) === 'Reply rate';
     const count = item.payload === undefined ? undefined : isReply ? item.payload.messaged : item.payload.invited;
@@ -59,7 +57,7 @@ export function RatesChart({ points }: RatesChartProps) {
   const hollow = (color: string) => ({ r: 4, fill: 'var(--lmcp-card)', stroke: color, strokeWidth: 2, strokeOpacity: 0.55 });
   return (
     <>
-      {anyFew ? <p className="mb-1 text-xs text-muted-foreground">Hollow points: fewer than {MIN_SENDS} people that day, left out of the line. Days with no invites or no messages have no point.</p> : null}
+      {anyFew ? <p className="mb-1 text-xs text-muted-foreground">Hollow accept points: fewer than {MIN_INVITED} invited that day, left out of the line. Days with no invites or no messages have no point.</p> : null}
       <ChartFrame
         id="rates"
         caption="Rates over time"
@@ -94,7 +92,6 @@ export function RatesChart({ points }: RatesChartProps) {
             <Line type="linear" dataKey="accept" name="Accept rate" stroke={CHART_COLORS[0]} strokeWidth={2} dot={{ r: 4 }} connectNulls isAnimationActive={false} />
             <Line type="linear" dataKey="reply" name="Reply rate" stroke={CHART_COLORS[1]} strokeWidth={2} dot={{ r: 4 }} connectNulls isAnimationActive={false} />
             <Line type="linear" dataKey="acceptFew" name="Accept rate" legendType="none" stroke={CHART_COLORS[0]} strokeWidth={0} dot={hollow(CHART_COLORS[0])} activeDot={false} isAnimationActive={false} />
-            <Line type="linear" dataKey="replyFew" name="Reply rate" legendType="none" stroke={CHART_COLORS[1]} strokeWidth={0} dot={hollow(CHART_COLORS[1])} activeDot={false} isAnimationActive={false} />
           </LineChart>
         </ResponsiveContainer>
       </ChartFrame>
