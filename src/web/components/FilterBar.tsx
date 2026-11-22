@@ -50,7 +50,7 @@ export function FilterBar({
 }: FilterBarProps) {
   const anyActive = search.trim() !== '' || groups.some((group) => group.active.size > 0);
   return (
-    <div className={cn('filter-bar space-y-2 rounded-2xl bg-surface p-3', className)}>
+    <div className={cn('filter-bar surface-card space-y-2 rounded-2xl bg-surface p-3', className)}>
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative min-w-48 flex-1 max-sm:basis-full">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 pointer-coarse:h-4 pointer-coarse:w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
@@ -74,7 +74,7 @@ export function FilterBar({
             className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground pointer-coarse:min-h-10 pointer-coarse:px-1"
           >
             <X className="h-3 w-3" aria-hidden="true" />
-            clear
+            Clear
           </button>
         ) : null}
         {actions ? <div className="flex shrink-0 items-center gap-1.5">{actions}</div> : null}
@@ -93,14 +93,15 @@ export function FilterBar({
                 aria-pressed={active}
                 onClick={() => group.onToggle(option.value)}
                 className={cn(
-                  'inline-flex min-h-6 items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors pointer-coarse:min-h-9 pointer-coarse:px-3 pointer-coarse:text-xs',
+                  'filter-chip inline-flex min-h-7 items-center gap-1.5 rounded-full py-0.5 pl-2.5 pr-1 text-[11px] font-semibold pointer-coarse:min-h-10 pointer-coarse:pl-3.5 pointer-coarse:pr-1.5 pointer-coarse:text-xs',
                   active
-                    ? cn('border-transparent', tone ?? 'bg-primary text-primary-foreground')
-                    : 'border-input bg-background text-muted-foreground hover:bg-accent hover:text-accent-foreground'
+                    // Selected: the fill carries the tone (violet by default). No halo or lift.
+                    ? (tone ?? 'bg-violet text-on-violet')
+                    : 'bg-surface-2 text-ink-muted shadow-[inset_0_0_0_1px_var(--jh-line)] hover:bg-violet-soft hover:text-violet-ink'
                 )}
               >
                 {option.label}
-                <span className="tabular-nums">{formatCount(option.count)}</span>
+                <span className={cn('inline-flex min-w-5 items-center justify-center rounded-full px-1.5 text-[10px] font-bold leading-4 tabular-nums pointer-coarse:min-w-6 pointer-coarse:text-[11px] pointer-coarse:leading-5', active ? 'bg-current/15' : 'bg-surface text-ink-muted')}>{formatCount(option.count)}</span>
               </button>
             );
           })}

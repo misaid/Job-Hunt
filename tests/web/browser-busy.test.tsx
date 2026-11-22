@@ -29,7 +29,7 @@ beforeEach(() => {
       posts.push(url);
       if (url === '/api/check-inbox') return checkInbox();
       if (url.endsWith('/draft-check')) return ok({ ok: true, problems: [], charCount: 5, limit: 1900 });
-      if (url.endsWith('/review')) return ok({ approvalId: 'apr_1', text: 'Hello', textHash: 'h', recipient: { personId: 'r2', name: 'Lee Chen', profileUrl: 'https://www.linkedin.com/in/lee', mediaKey: null }, checks: [], expiresAt: '2026-10-20T13:00:00.000Z' });
+      if (url.endsWith('/review')) return ok({ approvalId: 'apr_1', text: 'Hello', textHash: 'h', recipient: { personId: 'r2', name: 'Lee Chen', profileUrl: 'https://www.linkedin.com/in/lee', mediaKey: null }, checks: [] });
       return ok({});
     }
     if (url.startsWith('/api/person/')) return ok({ person: { id: 'x', name: 'x' }, scoreBreakdown: null, notes: null, campaigns: [], thread: null, interactions: [] });

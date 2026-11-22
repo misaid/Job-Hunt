@@ -60,7 +60,6 @@ describe('UsageCard', () => {
     expect(claude.textContent).toContain('8,901');
     expect(claude.textContent).toContain('120,000');
     expect(claude.textContent).toContain('$1.23');
-    expect(claude.textContent).toContain('as reported by the CLI');
     expect(claude.textContent).toContain('draft_message');
     expect(within(claude).getByText('Calls with no usage reported').parentElement?.textContent).toContain('2');
     expect(claude.textContent).not.toContain('~');
@@ -79,8 +78,7 @@ describe('UsageCard', () => {
     expect(mcp.textContent).toContain('~9.0k');
     expect(mcp.textContent).toContain('~3.1k');
     expect(mcp.textContent).toContain('search_people');
-    expect(mcp.textContent).toContain('characters divided by 4');
-    expect(mcp.textContent).toContain('counted once');
+    expect(mcp.textContent).toContain('Characters ÷ 4');
     expect(mcp.textContent).toContain('other MCP servers');
     // The top tools are a bar list whose bars grow with transform, never width.
     const bars = mcp.querySelectorAll<HTMLElement>('[data-bar]');

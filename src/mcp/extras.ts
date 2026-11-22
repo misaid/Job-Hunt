@@ -115,9 +115,8 @@ export function registerExtras(server: McpServer, deps: Deps): void {
     description: 'Prepared actions waiting for a single-use approval id.',
     mimeType: 'application/json',
   }, async (uri) => {
-    const nowIso = deps.now().toISOString();
     const approvals = deps.store.listApprovals().filter((approval) =>
-      approval.usedAt === undefined && approval.canceledAt === undefined && approval.expiresAt > nowIso);
+      approval.usedAt === undefined && approval.canceledAt === undefined);
     return {
       contents: [{ uri: uri.href, mimeType: 'application/json', text: JSON.stringify({ approvals }) }],
     };

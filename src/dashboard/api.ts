@@ -1,5 +1,5 @@
 import {
-  attentionCounts, campaignLeaderboard, campaignRollup, distinctPeopleWith, funnel, groupRates, jobOutreach, jobPipeline, pacingStatus, ratesOverTime, scoreDistribution, sendHeatmap, timeToAccept, timeToReply, todayRungs,
+  attentionCounts, peopleNeedingAttention, campaignLeaderboard, campaignRollup, distinctPeopleWith, funnel, groupRates, jobOutreach, jobOutreachLookup, jobPipeline, pacingStatus, ratesOverTime, scoreDistribution, sendHeatmap, timeToAccept, timeToReply, todayRungs,
   type AnalyticsInput, type CampaignRollup, type FunnelStep, type GroupBy, type PacingRow,
   type RatePoint, type RungsPayload, type ScoreHistogram,
 } from '../domain/analytics.js';
@@ -20,11 +20,13 @@ import type {
   SummaryPayload, JobPayload, JobsPayload, PersonPayload, PeoplePayload,
   CampaignsPayload, CampaignTargetPayload, CampaignDetailPayload, PerfPayload,
   VariantsPayload, SettingsPayload, PersonDetailPayload, JobDetailPayload, NotificationsPayload,
+  ScheduledPayload,
 } from '../shared/api-contract.js';
 
 export type { SummaryPayload, JobPayload, JobsPayload, PersonPayload, PeoplePayload,
   CampaignsPayload, CampaignTargetPayload, CampaignDetailPayload, PerfPayload,
   VariantsPayload, SettingsPayload, PersonDetailPayload, JobDetailPayload, NotificationsPayload,
+  ScheduledPayload,
 } from '../shared/api-contract.js';
 
 /** The calendar day of an instant in a timezone, as YYYY-MM-DD. A bad zone falls back to UTC. */
@@ -149,7 +151,7 @@ export function stageEnteredAt(job: Job, appliedAt: string | undefined): string 
   return entered;
 }
 
-function jobRow(state: StateDoc, job: Job, byCompany: Map<string, string>): JobPayload {
+function jobRow(state: StateDoc, job: Job, byCompany: Map<string, string>, outreachFor: (company: string) => ReturnType<typeof jobOutreach>): JobPayload {
   const campaignId = job.campaignId ?? byCompany.get(companyMediaKey(job.company)) ?? null;
   const campaign = campaignId === null ? undefined : state.campaigns.find((candidate) => candidate.id === campaignId);
   return {
@@ -164,7 +166,7 @@ function jobRow(state: StateDoc, job: Job, byCompany: Map<string, string>): JobP
     campaignId,
     // The same description the drawer scores against, so the card and its drawer never disagree.
     fit: state.profile ? scoreJobFit(state.profile, job, jobDescriptionOf(job, campaign)).total : null,
-    ...jobOutreach(state, job.company),
+    ...outreachFor(job.company),
   };
 }
 
@@ -177,14 +179,15 @@ export function jobsPayload(state: StateDoc): JobsPayload {
   // Prefer the link stored on the job. Older rows have none, so fall back to
   // the campaign at the same normalized company.
   const byCompany = campaignIdsByCompany(state);
-  return { jobs: state.jobs.map((job) => jobRow(state, job, byCompany)) };
+  const outreachFor = jobOutreachLookup(state);
+  return { jobs: state.jobs.map((job) => jobRow(state, job, byCompany, outreachFor)) };
 }
 
 /** One job with its fit breakdown, description, and best-matching contacts, or null when the id is unknown. */
 export function jobDetailPayload(state: StateDoc, jobId: string): JobDetailPayload | null {
   const job = state.jobs.find((candidate) => candidate.id === jobId);
   if (!job) return null;
-  const row = jobRow(state, job, campaignIdsByCompany(state));
+  const row = jobRow(state, job, campaignIdsByCompany(state), jobOutreachLookup(state));
   const campaign = row.campaignId === null ? undefined : state.campaigns.find((candidate) => candidate.id === row.campaignId);
   const description = jobDescriptionOf(job, campaign);
   const fit = state.profile ? scoreJobFit(state.profile, job, description) : null;
@@ -280,9 +283,10 @@ export function campaignPayload(state: StateDoc, campaignId: string): CampaignDe
   // A campaign is one role at a company, so a second role there lives under its own campaign. The jobs at the
   // company are listed on each, which is what lets a person be matched to the role they fit best.
   const key = companyMediaKey(campaign.company);
+  const outreachFor = jobOutreachLookup(state);
   const jobs = state.jobs
     .filter((job) => job.campaignId === campaignId || companyMediaKey(job.company) === key)
-    .map((job) => jobRow(state, job, byCompany));
+    .map((job) => jobRow(state, job, byCompany, outreachFor));
   for (const target of targets) target.bestJobId = bestJobId(target.headline, jobs);
   return {
     campaign: {
@@ -321,6 +325,7 @@ export function perfPayload(state: StateDoc, groupBy: GroupBy, now: Date): PerfP
     pipeline: jobPipeline(input),
     leaderboard: campaignLeaderboard(input, 5).map((row) => ({ ...row, companyMediaKey: mediaKeyFor(state.media, 'company', row.companyMediaKey) })),
     attention: attentionCounts(input, now),
+    attentionPeople: peopleNeedingAttention(input, now),
   };
 }
 
@@ -413,4 +418,60 @@ export function notificationsPayload(state: StateDoc): NotificationsPayload {
     notifications: newestFirst.filter((n) => isUnread(n) || recent.has(n.id)),
     counts: { unread: newestFirst.filter(isUnread).length, total: newestFirst.length },
   };
+}
+
+/** How many of a task's newest runs the "ok of total" counter looks at. */
+export const SCHEDULED_RECENT_RUNS = 15;
+const RUN_TEXT_LIMIT = 160;
+
+const oneLine = (text: string | undefined): string | null => {
+  const flat = (text ?? '').replace(/\s+/g, ' ').trim();
+  if (flat === '') return null;
+  return flat.length > RUN_TEXT_LIMIT ? `${flat.slice(0, RUN_TEXT_LIMIT - 1)}…` : flat;
+};
+
+/**
+ * The scheduled tasks and how their latest runs went, for the read-only task rows. A task is `running` while its newest run
+ * is, `failed` or `done` by how that run ended, and `waiting` when it is disabled, has not run yet, or its run is delayed for a retry.
+ */
+export function scheduledPayload(state: StateDoc, now: Date): ScheduledPayload {
+  const runsByTask = new Map<string, StateDoc['taskRuns']>();
+  for (const run of state.taskRuns) {
+    const list = runsByTask.get(run.taskId);
+    if (list === undefined) runsByTask.set(run.taskId, [run]);
+    else list.push(run);
+  }
+  const tasks = state.scheduledTasks.map((task): ScheduledPayload['tasks'][number] => {
+    const runs = [...(runsByTask.get(task.id) ?? [])].sort((a, b) => (a.startedAt < b.startedAt ? 1 : a.startedAt > b.startedAt ? -1 : 0));
+    const newest = runs[0];
+    const window = runs.slice(0, SCHEDULED_RECENT_RUNS);
+    const finished = window.filter((run) => run.status === 'ok' || run.status === 'failed');
+    const taskState: ScheduledPayload['tasks'][number]['state'] = newest?.status === 'running' ? 'running'
+      : !task.enabled || newest === undefined ? 'waiting'
+      : newest.status === 'failed' ? 'failed'
+      : newest.status === 'ok' ? 'done'
+      : 'waiting';
+    return {
+      id: task.id,
+      routine: task.routine,
+      schedule: { ...task.schedule },
+      enabled: task.enabled,
+      createdBy: task.createdBy,
+      lastRunAt: task.lastRunAt ?? null,
+      nextRunAt: task.nextRunAt,
+      state: taskState,
+      latest: newest === undefined ? null : {
+        status: newest.status,
+        startedAt: newest.startedAt,
+        endedAt: newest.endedAt ?? null,
+        summary: oneLine(newest.summary),
+        error: oneLine(newest.error),
+        attempt: newest.attempt,
+        retryAt: newest.retryAt ?? null,
+      },
+      recent: { ok: finished.filter((run) => run.status === 'ok').length, total: finished.length, window: SCHEDULED_RECENT_RUNS },
+    };
+  });
+  tasks.sort((a, b) => Number(b.enabled) - Number(a.enabled) || (a.nextRunAt < b.nextRunAt ? -1 : a.nextRunAt > b.nextRunAt ? 1 : 0));
+  return { generatedAt: now.toISOString(), tasks };
 }

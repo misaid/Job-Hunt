@@ -30,10 +30,20 @@ describe('CampaignDetail archive control', () => {
   });
 });
 
+describe('CampaignDetail header', () => {
+  it('writes the target count as text, singular for one', () => {
+    const base = detail([], []);
+    const many = render({ ...base, campaign: { ...base.campaign, targets: 9 } });
+    expect(many).toContain('9 targets');
+    expect(many).not.toContain('campaign.targets');
+    expect(render({ ...base, campaign: { ...base.campaign, targets: 1 } })).toContain('1 target<');
+  });
+});
+
 describe('CampaignDetail jobs', () => {
   it('lists the campaign jobs with an Open job button each', () => {
     const html = render(detail([job('j1', 'Data Engineer'), job('j2', 'Platform Engineer')], [target(1, 'j1')]));
-    expect(html).toContain('Jobs in this campaign');
+    expect(html).toContain('Jobs');
     expect(html.match(/Open job/g)).toHaveLength(2);
   });
 
@@ -48,6 +58,33 @@ describe('CampaignDetail jobs', () => {
 
   it('copes with a campaign that has no jobs', () => {
     const html = render(detail([], [target(1, null)]));
-    expect(html).toContain('No jobs recorded for this campaign yet.');
+    expect(html).toContain('No jobs yet.');
+  });
+});
+
+describe('CampaignDetail company link and labels', () => {
+  it('keeps the company link editor in a collapsed disclosure, not an always-open form', () => {
+    const html = render(detail([], [target(1, null)]));
+    expect(html).toMatch(/<details[^>]*id="company-ids"(?![^>]*\sopen)[^>]*>/);
+    expect(html).toContain('Company link');
+    expect(html).toContain('Clear both');
+  });
+
+  it('writes target statuses and relationships as words and leaves an unset relationship empty', () => {
+    const base = detail([], [{ ...target(1, null), status: 'not_reached_out' }]);
+    const html = render(base);
+    expect(html).toContain('>Not reached out<');
+    expect(html).not.toContain('not_reached_out<');
+    expect(html).not.toContain('n/a');
+    expect(html).not.toContain('>none<');
+  });
+
+  it('gives the company, job posting and Open job links one style', () => {
+    const base = detail([job('j1', 'Data Engineer')], [target(1, null)]);
+    const html = render({ ...base, campaign: { ...base.campaign, companyUrl: 'https://www.linkedin.com/company/acme/', jobUrl: 'https://example.test/job' } });
+    expect(html).toContain('>Company<');
+    expect(html).toContain('Job posting');
+    const styled = html.match(/font-bold text-violet-ink hover:underline/g) ?? [];
+    expect(styled.length).toBeGreaterThanOrEqual(3);
   });
 });

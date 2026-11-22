@@ -65,10 +65,18 @@ describe('Campaigns', () => {
     expect(renderToStaticMarkup(<Campaigns payload={{ campaigns: [] }} onOpen={() => {}} />)).toContain('No campaigns yet');
   });
 
-  it('offers a status filter chip with the right count and shows everything unfiltered', () => {
+  it('shows everything unfiltered, with no status chips while every campaign shares one status', () => {
     const html = renderToStaticMarkup(<Campaigns payload={campaigns} onOpen={() => {}} />);
-    expect(html).toContain('data-filter-chip="status:active"');
+    expect(html).not.toContain('data-filter-chip="status:active"');
     expect(html).toContain('1 of 1 campaigns');
+  });
+
+  it('offers a status filter chip with the right count once statuses differ', () => {
+    const base = campaigns.campaigns[0]!;
+    const html = renderToStaticMarkup(<Campaigns payload={{ campaigns: [base, { ...base, campaignId: 'cmp_2', status: 'closed' }] }} onOpen={() => {}} />);
+    expect(html).toContain('data-filter-chip="status:active"');
+    expect(html).toContain('data-filter-chip="status:closed"');
+    expect(html).toContain('2 of 2 campaigns');
   });
 });
 
@@ -131,7 +139,7 @@ describe('CampaignDetail', () => {
 
   it('renders an empty state for a campaign without targets', () => {
     const empty: CampaignDetailPayload = { ...detail, targets: [] };
-    expect(renderToStaticMarkup(<CampaignDetail payload={empty} onBack={() => {}} />)).toContain('No targets in this campaign yet');
+    expect(renderToStaticMarkup(<CampaignDetail payload={empty} onBack={() => {}} />)).toContain('No targets yet');
   });
 
   it('offers a status filter over the target list', () => {

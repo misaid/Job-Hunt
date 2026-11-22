@@ -17,14 +17,14 @@ const base: PerfPayload = {
   heatmap: { dayparts: ['Morning', 'Midday', 'Afternoon', 'Evening'], rows: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((day) => ({ day, counts: [0, 0, 0, 0] })), max: 0 },
   pipeline: [{ stage: 'applied', label: 'Applied', count: 0 }, { stage: 'phone_screen', label: 'Phone screen', count: 0 }, { stage: 'onsite', label: 'Onsite', count: 0 }, { stage: 'offer', label: 'Offer', count: 0 }],
   leaderboard: [],
-  attention: [{ rung: 'replied_awaiting', label: 'Replied', count: 0 }],
+  attention: [{ rung: 'replied_awaiting', label: 'Replied', count: 0 }], attentionPeople: 0,
 };
 
 const rich: PerfPayload = {
   ...base,
   overTime: [
-    { bucket: '2026-10-19', sent: 1, accepted: 1, replied: 0, acceptRate: 100, replyRate: 0 },
-    { bucket: '2026-10-20', sent: 2, accepted: 0, replied: 1, acceptRate: 0, replyRate: 50 },
+    { bucket: '2026-10-19', sent: 1, invited: 1, messaged: 0, accepted: 1, replied: 0, acceptRate: 100, replyRate: 0 },
+    { bucket: '2026-10-20', sent: 2, invited: 1, messaged: 1, accepted: 0, replied: 1, acceptRate: 0, replyRate: 50 },
   ],
   groups: {
     groupBy: 'variant',
@@ -55,15 +55,15 @@ function chartNames(html: string): string[] {
 describe('Performance', () => {
   it('shows an explicit empty state for a variant grouping with no tagged sends', () => {
     const html = render(base);
-    expect(html).toContain('No sends tagged to a variant yet');
+    expect(html).toContain('No sends tagged to a variant');
     expect(html).toContain('Discovered');
   });
 
   it('says there is no activity yet instead of drawing an empty line chart', () => {
     const html = render(base, 'company');
     expect(html).toContain('No sends yet');
-    // The funnel and the two pacing charts are still there.
-    expect(chartNames(html)).toEqual(['funnel', 'pacing-today', 'pacing-week']);
+    // The funnel and the pacing rows are still there.
+    expect(chartNames(html)).toEqual(['funnel', 'pacing']);
     expect(chartNames(html)).not.toContain('rates');
     expect(chartNames(html)).not.toContain('groups');
     expect(chartNames(html)).not.toContain('scores');
@@ -76,19 +76,50 @@ describe('Performance', () => {
       'rates',
       'groups',
       'scores',
-      'pacing-today',
-      'pacing-week',
+      'pacing',
       'time-to-accept',
       'time-to-reply',
     ]);
-    expect(html).toContain('direct');
-    expect(html).toContain('cap 10');
-    expect(html).toContain('cap 40');
+    expect(html).toContain('Direct');
   });
 
-  it('shows sample confidence and reply sentiment beside the grouped rates', () => {
+  it('shows pacing as one line per kind with used over the limit and no repeated cap labels', () => {
     const html = render(rich);
-    expect(html).toContain('sentiment');
+    expect(html).toContain('3</b> / 10 today');
+    expect(html).toContain('3</b> / 40 this week');
+    expect(html).not.toMatch(/\bcap \d/);
+    expect(html).toContain('Pacing against caps');
+    expect(html).not.toContain('data-chart="pacing-today"');
+  });
+
+  it('keeps counts and rates in the rollup table but drops the confidence and sentiment columns', () => {
+    const html = render(rich);
+    expect(html).toContain('Accept rate');
+    expect(html).toContain('Reply rate');
+    expect(html).not.toContain('confidence');
+    expect(html).not.toContain('sentiment');
+  });
+
+  it('draws the funnel as one bar per step with the share of the previous step', () => {
+    const funnelPayload: PerfPayload = { ...rich, funnel: [
+      { key: 'discovered', label: 'Discovered', count: 200, percentOfDiscovered: null },
+      { key: 'invited', label: 'Invited', count: 50, percentOfDiscovered: 25 },
+      { key: 'accepted', label: 'Accepted', count: 10, percentOfDiscovered: 5 },
+    ] };
+    const html = render(funnelPayload);
+    expect(html.match(/data-bar=/g)).toHaveLength(3);
+    expect(html).toContain('25% of previous');
+    expect(html).toContain('20% of previous');
+    // Said once for screen readers too, against the step it is measured from.
+    expect(html).toContain('Accepted 10, 20% of invited');
+  });
+
+  it('lists each send day with the people behind each rate for screen readers, and nothing for a rate with no people', () => {
+    const html = render(rich);
+    expect(html).toContain('2026-10-19: 1 invited, accept 100%');
+    expect(html).not.toContain('2026-10-19: 1 invited, accept 100%, ');
+    expect(html).toContain('2026-10-20: 1 invited, accept 0%, 1 messaged, reply 50%');
+    expect(html).toContain('fewer than 5 invited');
   });
 
   it('labels a variant group as its code and name instead of the raw id', () => {
@@ -118,9 +149,10 @@ describe('Performance', () => {
 
   it('keeps the group-by control', () => {
     const html = render(withGrouping(rich, 'day'), 'day');
-    for (const option of ['variant', 'company', 'day']) {
-      expect(html).toContain(`data-group="${option}"`);
+    for (const option of ['Variant', 'Company', 'Day']) {
+      expect(html).toMatch(new RegExp(`<button[^>]*aria-pressed="(true|false)"[^>]*>${option}</button>`));
     }
+    expect(html).toMatch(/aria-pressed="true"[^>]*>Day</);
     expect(html).toContain('By day');
   });
 
@@ -130,8 +162,8 @@ describe('Performance', () => {
     expect(html).toContain('50%');
   });
 
-  it('keeps the score composition note', () => {
-    expect(render(rich)).toContain('colours split the score into its parts');
+  it('draws the score composition chart', () => {
+    expect(chartNames(render(rich))).toContain('scores');
   });
 
   it('labels the grouping by the payload on screen, not the button just pressed, while the new grouping loads', () => {

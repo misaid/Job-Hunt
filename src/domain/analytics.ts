@@ -233,7 +233,7 @@ export function ratesOverTime(state: AnalyticsInput, input: { bucket: 'day' | 'w
     .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
     .map(([bucket, acc]) => {
       const row = finishRateRow(bucket, acc);
-      return { bucket, sent: row.sent, accepted: row.accepted, replied: row.replied, acceptRate: row.acceptRate, replyRate: row.replyRate };
+      return { bucket, sent: row.sent, invited: acc.invited.size, messaged: acc.messaged.size, accepted: row.accepted, replied: row.replied, acceptRate: row.acceptRate, replyRate: row.replyRate };
     });
 }
 
@@ -377,16 +377,27 @@ export interface JobOutreach {
  * logo already does: by the normalized company key, not by id.
  */
 export function jobOutreach(state: AnalyticsInput, company: string): JobOutreach {
-  const key = companyMediaKey(company);
-  const rollups = campaignRollup(state).filter((rollup) => rollup.companyMediaKey === key);
-  return rollups.reduce<JobOutreach>(
-    (acc, rollup) => ({
-      contacted: acc.contacted + rollup.contacted,
-      accepted: acc.accepted + rollup.accepted,
-      replied: acc.replied + rollup.replied,
-    }),
-    { contacted: 0, accepted: 0, replied: 0 },
-  );
+  return jobOutreachLookup(state)(company);
+}
+
+/**
+ * The same join as jobOutreach, with the campaign rollup built once. A page that shows every job (the Board)
+ * asks for each company in turn, and rebuilding the rollup per job made that request scale with jobs x campaigns.
+ */
+export function jobOutreachLookup(state: AnalyticsInput): (company: string) => JobOutreach {
+  const byKey = new Map<string, JobOutreach>();
+  for (const rollup of campaignRollup(state)) {
+    const prev = byKey.get(rollup.companyMediaKey) ?? { contacted: 0, accepted: 0, replied: 0 };
+    byKey.set(rollup.companyMediaKey, {
+      contacted: prev.contacted + rollup.contacted,
+      accepted: prev.accepted + rollup.accepted,
+      replied: prev.replied + rollup.replied,
+    });
+  }
+  return (company) => {
+    const found = byKey.get(companyMediaKey(company));
+    return found === undefined ? { contacted: 0, accepted: 0, replied: 0 } : { ...found };
+  };
 }
 
 export function campaignRollup(state: AnalyticsInput): CampaignRollup[] {
@@ -421,8 +432,8 @@ export function campaignRollup(state: AnalyticsInput): CampaignRollup[] {
 }
 
 const RUNG_LABELS: Array<{ rung: RungKey; label: string }> = [
-  { rung: 'accepted_not_messaged', label: 'Accepted — message them' },
-  { rung: 'replied_awaiting', label: 'Replied — your turn' },
+  { rung: 'accepted_not_messaged', label: 'Accepted, message them' },
+  { rung: 'replied_awaiting', label: 'Replied, your turn' },
   { rung: 'drafted_unsent', label: 'Drafted, never sent' },
   { rung: 'new_jobs', label: 'New jobs, not applied' },
   { rung: 'high_score_uncontacted', label: 'High score, never contacted' },
@@ -585,21 +596,16 @@ export function todayRungs(state: AnalyticsInput, now: Date): RungsPayload {
     if (hiddenPeople.has(person.id)) continue;
     const history = byPerson.get(person.id) ?? [];
     // A failed send is not a send, and a draft you dismissed is not still waiting on you. The clear
-    // marker is an interaction rather than an approval field, because an expired approval may not
+    // marker is an interaction rather than an approval field, because a pruned approval may not
     // exist any more while the prepared event still does.
     const prepared = unsentPreparedDraft(history);
     if (!prepared) continue;
     const approval = state.approvals
       .filter((candidate) => candidate.payload.personId === person.id && candidate.createdAt >= prepared.at)
       .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))[0];
-    // An expired approval is no longer a draft waiting on you: the window to
-    // send it closed, so it must not sit in the cockpit as live work.
-    if (approval !== undefined && approval.expiresAt <= now.toISOString()) continue;
     drafted.push(personEntry(state, 'drafted_unsent', person, liveCampaignId(person.id, prepared.campaignId), prepared.at, {
       mediaKey: mediaPresent(state, 'person', personMediaKey(person.profileSlug)),
-      detail: approval === undefined
-        ? 'Draft saved, review it again before sending'
-        : `approval expires ${approval.expiresAt}`,
+      ...(approval === undefined ? { detail: 'Draft saved, review it again before sending' } : {}),
       ...(prepared.text ? { subtitle: prepared.text.slice(0, 120) } : {}),
     }));
   }
@@ -712,12 +718,11 @@ export function todayRungs(state: AnalyticsInput, now: Date): RungsPayload {
       : highScore,
   }));
 
-  const nowIso = now.toISOString();
   return {
     groups,
     snoozed: [...snoozedNow.values()].sort((a, b) => (a.until < b.until ? -1 : a.until > b.until ? 1 : 0)),
     pendingApprovals: state.approvals.filter((approval) =>
-      approval.usedAt === undefined && approval.canceledAt === undefined && approval.expiresAt > nowIso).length,
+      approval.usedAt === undefined && approval.canceledAt === undefined).length,
   };
 }
 
@@ -780,4 +785,17 @@ export function attentionCounts(state: AnalyticsInput, now: Date): AttentionRow[
     const group = groups.find((candidate) => candidate.rung === rung);
     return { rung, label: group?.label ?? rung, count: group?.entries.length ?? 0 };
   });
+}
+
+/**
+ * How many different people are waiting on you across the same queues. A person can be in more than one (accepted and
+ * also holding a draft), so this is smaller than the sum of the rows, and it is the number to show as "people".
+ */
+export function peopleNeedingAttention(state: AnalyticsInput, now: Date): number {
+  const people = new Set<string>();
+  for (const group of todayRungs(state, now).groups) {
+    if (!ATTENTION_RUNGS.includes(group.rung)) continue;
+    for (const entry of group.entries) if (entry.personId !== undefined) people.add(entry.personId);
+  }
+  return people.size;
 }

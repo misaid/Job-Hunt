@@ -13,7 +13,7 @@ describe('DraftEditor', () => {
     expect(html).toContain('Hello Dana');
     expect(html).toContain('Not a duplicate');
     expect(html).not.toContain('text-coral-ink');
-    expect(html).toContain('Clear and start over');
+    expect(html).toContain('Start over');
   });
   it('shows a red line naming the character', () => {
     const check: DraftCheck = { ok: false, charCount: 5, limit: 1900, problems: [{ code: 'FORBIDDEN_CHARACTERS', message: 'Remove { from the message' }] };

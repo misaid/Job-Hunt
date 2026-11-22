@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { Badge } from '@/components/ui/badge';
+import { statusLabel } from '@/lib/labels';
 import { toneFor } from '@/lib/status-tone';
 import { cn } from '@/lib/utils';
 
@@ -31,5 +32,20 @@ export function Chip({ label, kind = '', icon, className, title }: ChipProps) {
       {icon === undefined ? null : <span className="-ml-0.5 flex h-3 w-3 items-center justify-center [&>svg]:h-3 [&>svg]:w-3">{icon}</span>}
       {label}
     </Badge>
+  );
+}
+
+/**
+ * A status as a pill with a leading dot, in the soft fill and ink of its tone: the one shape every status wears
+ * (People rows, Campaign cards), so "connected" or "active" reads the same wherever it shows up.
+ */
+export function StatusPill({ status, label, className }: { status: string; label?: string; className?: string }) {
+  return (
+    <Chip
+      label={label ?? statusLabel(status)}
+      kind={`status-${status}`}
+      icon={<span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current" />}
+      className={cn('gap-1.5 whitespace-nowrap', className)}
+    />
   );
 }

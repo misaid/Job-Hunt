@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import type { LucideIcon } from 'lucide-react';
 
 /**
  * Chart colours, as CSS custom properties defined in `index.css` for both
@@ -140,4 +141,17 @@ export const REF_LABEL_STYLE = { fontSize: 11, fill: 'var(--lmcp-muted-foregroun
 /** Legend text stays in the muted ink colour (the swatch carries the series colour), so it meets contrast in both themes. */
 export function legendLabel(value: string): ReactNode {
   return <span style={{ color: 'var(--lmcp-muted-foreground)' }}>{value}</span>;
+}
+
+/** The one card the Insights page uses, for the numbers and the charts alike: one surface, one padding, one heading style (icon, then title). */
+export function Panel({ title, icon: Icon, children, className = '' }: { title: string; icon: LucideIcon; children: ReactNode; className?: string }) {
+  return (
+    <section className={`surface-card min-w-0 rounded-2xl bg-surface p-4 ${className}`}>
+      <h3 className="mb-3 flex items-center gap-2 text-sm font-extrabold leading-none tracking-tight text-ink">
+        <Icon className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+        {title}
+      </h3>
+      {children}
+    </section>
+  );
 }

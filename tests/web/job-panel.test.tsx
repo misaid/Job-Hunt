@@ -42,6 +42,14 @@ describe('JobPanel', () => {
     expect(html).toContain('Archive job');
   });
 
+  it('labels the big score and writes contact status as words', () => {
+    const html = render(base);
+    expect(html).toMatch(/>Fit<\/div><div[^>]*>83</);
+    expect(html).toContain('>Requested<');
+    expect(html).not.toContain('>requested<');
+    expect(render({ ...base, topContacts: [{ ...contact(1, 90), status: 'not_reached_out' }] })).toContain('>Not reached out<');
+  });
+
   it('links to the whole campaign when there are more contacts than shown', () => {
     expect(render(base)).toContain('See all 4 in Acme campaign →');
     expect(render({ ...base, campaign: { id: 'cmp_1', company: 'Acme', targets: 3 } })).toContain('Open Acme campaign →');
@@ -49,8 +57,8 @@ describe('JobPanel', () => {
 
   it('copes with a job that has no campaign, description, or profile', () => {
     const html = render({ ...base, fit: null, description: '', campaign: null, topContacts: [], job: { ...base.job, campaignId: null, fit: null } });
-    expect(html).toContain('No description saved for this job.');
-    expect(html).toContain('No contacts found yet.');
+    expect(html).toContain('No description saved.');
+    expect(html).toContain('No contacts found.');
     expect(html).not.toContain('campaign →');
     expect(html).not.toContain('Skills match');
   });

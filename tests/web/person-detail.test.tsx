@@ -78,8 +78,40 @@ describe('PersonDetail', () => {
     expect(html).toContain('Message sent');
     expect(html).toContain('Hi Dana, thanks for connecting.');
     expect(html).not.toContain('Happy to chat next week.');
-    expect(html).toContain('1 message');
-    expect(html).toContain('1 reply');
+    // A short history is already readable: no tally line repeating it.
+    expect(html).not.toContain('1 message');
+    expect(html).not.toContain('1 reply');
+  });
+
+  it('tallies sent invites, messages and replies once the history is long, and never counts a draft as a message', () => {
+    const sent = (id: string, at: string, approvalId: string) => ({ id, type: 'message_sent' as const, at, text: `Hi ${id}`, outcome: 'ok' as const, error: null, campaignId: 'cmp_1', approvalId, draftText: null, variant: null, sentiment: null });
+    const html = render({
+      ...payload,
+      interactions: [
+        ...payload.interactions,
+        sent('int_a', '2026-10-19T09:00:00.000Z', 'apr_a'),
+        sent('int_b', '2026-10-19T10:00:00.000Z', 'apr_b'),
+        { id: 'int_d', type: 'message_prepared', at: '2026-10-19T11:00:00.000Z', text: null, outcome: 'ok', error: null, campaignId: 'cmp_1', approvalId: 'apr_d', draftText: 'Unsent', variant: null, sentiment: null },
+        { id: 'int_r', type: 'reply_logged', at: '2026-10-20T09:00:00.000Z', text: null, outcome: 'ok', error: null, campaignId: 'cmp_1', approvalId: null, draftText: null, variant: null, sentiment: null },
+      ],
+    });
+    expect(html).toContain('1 invite · 2 messages · 1 reply');
+  });
+
+  it('writes every date of the card in the reader\'s zone, so a heading and an age agree', () => {
+    const html = render({
+      ...payload,
+      interactions: [{ id: 'int_z', type: 'invite_sent', at: '2026-10-24T23:30:00.000Z', text: null, outcome: 'ok', error: null, campaignId: 'cmp_1', approvalId: 'apr_z', draftText: null, variant: null, sentiment: null }],
+    });
+    // The suite runs in UTC: the day heading is the UTC day of the event, the same day any other date on the page shows.
+    expect(html).toContain('Sat, Oct 24');
+  });
+
+  it('writes statuses as words, not stored values, and shows nothing for no relationship', () => {
+    const html = render({ ...payload, person: { ...payload.person, status: 'not_reached_out', relationship: 'none' } });
+    expect(html).toContain('>Not reached out<');
+    expect(html).not.toContain('not_reached_out</');
+    expect(html).not.toContain('>None<');
   });
 
   it('collapses repeated unsent drafts into one step', () => {
@@ -96,8 +128,8 @@ describe('PersonDetail', () => {
 
   it('renders an empty state when there is no score breakdown or history', () => {
     const html = render({ ...payload, scoreBreakdown: null, campaigns: [], interactions: [] });
-    expect(html).toContain('Not a target in any campaign yet');
-    expect(html).toContain('No activity recorded');
+    expect(html).toContain('Not in any campaign yet');
+    expect(html).toContain('No activity yet');
     expect(html).not.toContain('Score breakdown');
   });
 

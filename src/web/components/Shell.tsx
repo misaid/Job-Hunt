@@ -1,9 +1,13 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { LayoutGroup, motion } from 'motion/react';
-import { BarChart3, Columns3, Megaphone, Monitor, Moon, RefreshCw, Search, Send, Settings, Sun, Users, type LucideIcon } from 'lucide-react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { motion, useReducedMotion } from 'motion/react';
+import { BarChart3, Check, Columns3, Megaphone, Moon, RefreshCw, Search, Send, Settings, Sun, Users, type LucideIcon } from 'lucide-react';
+import { NumberTicker } from '@/components/NumberTicker';
+import { PixelLoader } from '@/components/PixelLoader';
 import { Tip, TooltipProvider } from '@/components/ui/tooltip';
+import { goalFraction, goalState } from '@/lib/goals';
 import { TABS, type Tab, type ThemePref } from '@/lib/tabs';
 import { formatAge } from '@/lib/format';
+import { formatElapsed, useSlowLoad } from '@/lib/elapsed';
 import type { SummaryPayload } from '../../shared/api-contract';
 import brandMark from '../brand/favicon.svg';
 
@@ -14,6 +18,8 @@ interface ShellProps {
   needCount: number;
   generatedAt: string | null;
   onRefresh: () => void;
+  /** True from a Refresh press until the data has reloaded. The button then shows the pixel loader and, after 1.2s, how long it has run. */
+  refreshing?: boolean;
   theme: ThemePref;
   onTheme: (next: ThemePref) => void;
   /** Today's progress; null until the summary has loaded. */
@@ -37,37 +43,57 @@ function DisconnectedBanner() {
       <div className="mx-auto max-w-6xl leading-tight">
         <b className="text-sm">Disconnected from the MCP server</b>
         <small className="mt-1 block text-xs">
-          The server stopped answering, so what you see may be out of date. Restart the MCP or open the dashboard from a running session.
+          Data may be out of date. Restart the MCP or reopen the dashboard.
         </small>
       </div>
     </div>
   );
 }
 
-const NEXT_THEME: Record<ThemePref, ThemePref> = { system: 'light', light: 'dark', dark: 'system' };
+const NEXT_THEME: Record<ThemePref, ThemePref> = { light: 'dark', dark: 'light' };
 const THEME_ICON: Record<ThemePref, ReactNode> = {
-  system: <Monitor className="h-3.5 w-3.5" aria-hidden="true" />,
   light: <Sun className="h-3.5 w-3.5" aria-hidden="true" />,
   dark: <Moon className="h-3.5 w-3.5" aria-hidden="true" />,
 };
 
-const RING_LABELS = [['applied', 'Applied'], ['invites', 'Invites'], ['messages', 'Messages today']] as const;
+const asCount = (n: number): string => String(Math.round(n));
+
+const RING_LABELS = [['applied', 'Applied'], ['invites', 'Invites'], ['messages', 'Messages']] as const;
 
 /** The icon over each label in the phone's bottom bar. From md up the bar is the text row and the icons are hidden. */
 const TAB_ICON: Record<Tab, LucideIcon> = { board: Columns3, outreach: Send, campaigns: Megaphone, people: Users, insights: BarChart3, settings: Settings };
 
 function Ring({ id, label, value, goal }: { id: string; label: string; value: number; goal: number }) {
-  const fraction = Math.min(1, value / goal);
+  const state = goalState(value, goal);
+  const done = state === 'done';
+  // The arc is one accent, and mint once the goal is met. It is drawn at its value on first paint and eases only when the value changes.
+  const calm = useReducedMotion();
   return (
-    <div data-ring={id} className="flex min-w-0 items-center gap-1.5 sm:gap-2">
-      <svg viewBox="0 0 44 44" className="h-8 w-8 shrink-0 sm:h-10 sm:w-10" aria-hidden="true">
-        <circle cx="22" cy="22" r="17" fill="none" stroke="var(--jh-line)" strokeWidth="6" />
-        <motion.circle
-          cx="22" cy="22" r="17" fill="none" stroke="var(--jh-violet)" strokeWidth="6" strokeLinecap="round" transform="rotate(-90 22 22)"
-          initial={{ pathLength: 0 }} animate={{ pathLength: fraction }} transition={{ duration: 0.7, ease: [0.23, 1, 0.32, 1] }}
-        />
-      </svg>
-      <div className="min-w-0 leading-tight"><small className="block truncate text-[11px] font-bold text-ink-muted">{label.split(' ')[0]}{label.includes(' ') ? <span className="hidden sm:inline"> {label.slice(label.indexOf(' ') + 1)}</span> : null}</small><b className="text-sm tabular-nums text-ink">{value} / {goal}</b></div>
+    <div
+      data-ring={id}
+      data-goal={state}
+      className="flex min-w-0 items-center gap-1.5 rounded-2xl bg-surface px-2 py-1.5 ring-1 ring-line sm:gap-2.5 sm:px-3"
+    >
+      <span className="relative h-8 w-8 shrink-0 sm:h-10 sm:w-10">
+        <svg viewBox="0 0 44 44" className="h-full w-full" aria-hidden="true">
+          {goalFraction(value, goal) === 0
+            // Nothing done yet: a thin dashed outline, not a full empty track, so it reads as a goal waiting and never as a stalled loader.
+            ? <circle cx="22" cy="22" r="17" fill="none" stroke="var(--jh-ink-muted)" strokeOpacity="0.35" strokeWidth="2" strokeDasharray="1.5 5.2" strokeLinecap="round" />
+            : <circle cx="22" cy="22" r="17" fill="none" stroke="var(--jh-line)" strokeWidth="5" />}
+          {goalFraction(value, goal) === 0 ? null : (
+            <motion.circle
+              cx="22" cy="22" r="17" fill="none" stroke={done ? 'var(--jh-mint)' : 'var(--jh-violet)'} strokeWidth="5" strokeLinecap="round" transform="rotate(-90 22 22)"
+              initial={false} animate={{ pathLength: goalFraction(value, goal) }} transition={{ duration: calm === true ? 0 : 0.3, ease: [0.23, 1, 0.32, 1] }}
+            />
+          )}
+        </svg>
+        {done ? <span aria-hidden="true" className="goal-check absolute inset-0 flex items-center justify-center text-mint-ink"><Check className="h-3.5 w-3.5 sm:h-4 sm:w-4" strokeWidth={3.25} /></span> : null}
+      </span>
+      <div className="min-w-0 leading-tight">
+        <small className="block truncate text-[11px] font-bold text-ink-muted">{label}</small>
+        <b className="text-sm tabular-nums text-ink"><NumberTicker value={value} format={asCount} /> / {goal}</b>
+        {done ? <span className="sr-only"> goal met</span> : null}
+      </div>
     </div>
   );
 }
@@ -75,8 +101,47 @@ function Ring({ id, label, value, goal }: { id: string; label: string; value: nu
 const interviewLabel = (at: string): string =>
   new Date(at).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' });
 
-export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, theme, onTheme, goals, nextInterview, browserQueue, disconnected = false, onPalette, children }: ShellProps) {
+type Box = { x: number; y: number; width: number; height: number };
+const sameBoxes = (a: Partial<Record<Tab, Box>>, b: Partial<Record<Tab, Box>>): boolean =>
+  TABS.every(({ id }) => a[id]?.x === b[id]?.x && a[id]?.y === b[id]?.y && a[id]?.width === b[id]?.width && a[id]?.height === b[id]?.height);
+
+export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, refreshing = false, theme, onTheme, goals, nextInterview, browserQueue, disconnected = false, onPalette, children }: ShellProps) {
   const nav = useRef<HTMLElement>(null);
+  // The solid strip behind the section bar appears once the page has scrolled past where the bar sits.
+  const sentinel = useRef<HTMLDivElement>(null);
+  const [stuck, setStuck] = useState(false);
+  const refreshElapsed = useSlowLoad(refreshing);
+  const buttons = useRef<Partial<Record<Tab, HTMLButtonElement | null>>>({});
+  const [boxes, setBoxes] = useState<Partial<Record<Tab, Box>>>({});
+  // Each tab's box inside the bar, re-read when the open tab changes and whenever the bar resizes (rotation, font load, a badge appearing).
+  useLayoutEffect(() => {
+    const measure = () => {
+      const next: Partial<Record<Tab, Box>> = {};
+      for (const { id } of TABS) {
+        const el = buttons.current[id];
+        if (el) next[id] = { x: el.offsetLeft, y: el.offsetTop, width: el.offsetWidth, height: el.offsetHeight };
+      }
+      setBoxes((prev) => (sameBoxes(prev, next) ? prev : next));
+    };
+    measure();
+    const bar = nav.current;
+    if (bar === null || typeof ResizeObserver === 'undefined') return undefined;
+    const watch = new ResizeObserver(measure);
+    watch.observe(bar);
+    return () => watch.disconnect();
+  }, [tab, needCount]);
+  // The tab under the mouse, for the hover wash that slides between tabs. Mouse only: touch and pen never set it.
+  // On leaving the bar the wash stays on its last tab and fades out there; `fresh` is true when it starts from nothing (it fades in instead of sliding).
+  const [hover, setHover] = useState<{ id: Tab; on: boolean; fresh: boolean } | null>(null);
+  const pillBox = boxes[tab];
+  const hoverBox = hover === null ? undefined : boxes[hover.id];
+  useEffect(() => {
+    const el = sentinel.current;
+    if (el === null || typeof IntersectionObserver === 'undefined') return undefined;
+    const watch = new IntersectionObserver(([entry]) => setStuck(entry !== undefined && !entry.isIntersecting && entry.boundingClientRect.top < 0));
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, []);
   // On a phone the tab row scrolls: keep the open tab in view after a link, a reload or a route change.
   useEffect(() => {
     nav.current?.querySelector<HTMLElement>('[aria-current="page"]')?.scrollIntoView?.({ inline: 'nearest', block: 'nearest' });
@@ -89,11 +154,13 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, t
       {disconnected ? <DisconnectedBanner /> : null}
       <header className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5 md:mb-4 md:gap-y-3">
         <div className="order-1 flex items-center gap-2.5">
-          <img src={brandMark} alt="" width={36} height={36} className="h-8 w-8 shrink-0 md:h-9 md:w-9" />
-          <h1 className="text-2xl font-extrabold leading-8 tracking-tight text-ink md:text-[28px]">J*b Hunt</h1>
+          <span className="shrink-0 rounded-[11px] ring-1 ring-line">
+            <img src={brandMark} alt="" width={36} height={36} className="block h-8 w-8 rounded-[10px] md:h-9 md:w-9" />
+          </span>
+          <span className="text-2xl font-extrabold leading-8 tracking-tight text-ink md:text-[28px]">J*b Hunt</span>
         </div>
         {/* Phone: the goals are three equal columns under the brand. From sm up they sit in a row. */}
-        <div className="order-3 grid w-full grid-cols-3 items-center gap-x-2 gap-y-2 sm:flex sm:flex-wrap sm:gap-x-5 md:order-2 md:w-auto">
+        <div className="order-3 grid w-full grid-cols-3 items-center gap-x-2 gap-y-2 sm:flex sm:flex-wrap sm:gap-x-3 md:order-2 md:w-auto">
           {goals === null ? null : RING_LABELS.map(([id, label]) => (goals[id].goal > 0 ? <Ring key={id} id={id} label={label} value={goals[id].value} goal={goals[id].goal} /> : null))}
           {browserQueue === undefined || browserQueue.holding === null ? null : (
             <div
@@ -101,7 +168,6 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, t
               role="status"
               aria-live="polite"
               className="col-span-3 rounded-xl bg-coral-soft px-3 py-1.5 leading-tight sm:col-span-1"
-              title="The browser runs one action at a time; the rest queue"
             >
               <small className="block text-[11px] font-bold text-coral-ink">Browser busy</small>
               <b className="text-sm text-ink">{browserQueue.holding}{browserQueue.waiting > 0 ? ` · ${browserQueue.waiting} waiting` : ''}</b>
@@ -115,11 +181,15 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, t
             </div>
           )}
         </div>
-        <div className="order-2 flex items-center gap-2 text-xs text-ink-muted sm:gap-3 md:order-3">
-          {generatedAt === null ? null : <span className="hidden sm:inline">as of {formatAge(generatedAt, new Date())}</span>}
-          <button type="button" className="inline-flex min-h-6 items-center justify-center gap-1 px-1 font-medium text-violet-ink hover:underline pointer-coarse:min-h-10 pointer-coarse:min-w-10" onClick={onRefresh}>
-            <RefreshCw className="h-3.5 w-3.5 sm:h-3 sm:w-3" aria-hidden="true" />
+        <div className="order-2 flex items-center gap-2 text-xs text-ink-muted sm:gap-3 md:order-3 md:ml-auto">
+          {/* The slot is always there from sm up, at a fixed width, so Refresh and Search stay put when the text appears, changes or goes. */}
+          <span className="hidden whitespace-nowrap text-right sm:inline-block sm:w-32" aria-hidden={generatedAt === null ? true : undefined}>{generatedAt === null ? null : `as of ${formatAge(generatedAt, new Date())}`}</span>
+          <button type="button" aria-busy={refreshing ? true : undefined} data-refreshing={refreshing ? 'true' : undefined} className="inline-flex min-h-6 items-center justify-center gap-1 px-1 font-medium text-violet-ink hover:underline pointer-coarse:min-h-10 pointer-coarse:min-w-10" onClick={onRefresh}>
+            {refreshing
+              ? <span className="flex h-3.5 w-3.5 items-center justify-center sm:h-3 sm:w-3"><PixelLoader size="xs" /></span>
+              : <RefreshCw className="h-3.5 w-3.5 sm:h-3 sm:w-3" aria-hidden="true" />}
             <span className="sr-only sm:not-sr-only">Refresh</span>
+            {refreshElapsed === null ? null : <span aria-hidden="true" data-elapsed className="tabular-nums text-ink-muted">{formatElapsed(refreshElapsed)}</span>}
           </button>
           {onPalette === undefined ? null : (
             <Tip label="Search and jump (Ctrl/Cmd+K)">
@@ -148,38 +218,63 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, t
           </Tip>
         </div>
       </header>
-      <LayoutGroup id="tabs">
-        {/* Phone: a floating bar at the bottom, where the thumb is, with an icon over each label. From md up it is the text row under the header. */}
-        <nav
-          ref={nav}
-          aria-label="Sections"
-          className="fixed inset-x-3 bottom-[max(0.5rem,env(safe-area-inset-bottom))] z-30 flex gap-0.5 rounded-2xl border border-line bg-surface p-1 shadow-lg md:static md:z-auto md:mb-5 md:max-w-full md:overflow-x-auto md:border-0 md:shadow-none"
-        >
-          {TABS.map(({ id, label }) => {
-            const on = id === tab;
-            const Icon = TAB_ICON[id];
-            return (
-              <button
-                key={id}
-                type="button"
-                aria-current={on ? 'page' : undefined}
-                onClick={() => onTab(id)}
-                className={`relative flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-0 py-1.5 text-[10px] font-bold tracking-tight outline-none focus-visible:ring-2 focus-visible:ring-violet-ink min-[400px]:text-[11px] md:flex-none md:shrink-0 md:flex-row md:px-3.5 md:text-sm ${on ? 'text-on-violet' : 'text-ink-muted hover:text-ink'}`}
-              >
-                {on ? (
-                  <motion.span layoutId="tabpill" className="absolute inset-0 rounded-xl bg-violet" transition={{ type: 'spring', stiffness: 500, damping: 36 }} />
-                ) : null}
-                <Icon className="relative h-5 w-5 md:hidden" aria-hidden="true" />
-                <span className="relative max-w-full truncate">{label}</span>
-                {id === 'outreach' && needCount > 0 ? (
-                  <span data-badge={needCount} title={`${needCount} ${needCount === 1 ? 'reply is' : 'replies are'} waiting for you`} className="absolute right-1.5 top-0.5 min-w-4 rounded-full bg-coral-soft px-1 text-center text-[10px] font-bold leading-4 text-coral-ink md:relative md:right-auto md:top-auto md:ml-1.5 md:min-w-0 md:px-1.5 md:text-xs md:leading-normal">{needCount}</span>
-                ) : null}
-              </button>
-            );
-          })}
-        </nav>
-      </LayoutGroup>
-      <main id="main" tabIndex={-1} className="outline-none">{children}</main>
+        <div ref={sentinel} aria-hidden="true" className="-mb-px h-px" />
+        {/* From md up the bar is sticky, always the full column width, and a solid canvas strip fades in behind it once the page scrolls so nothing shows through or around it. It has no size of its own on a phone. */}
+        <div className="md:sticky md:top-0 md:z-20 md:-mt-2 md:mb-3 md:py-2">
+          <span aria-hidden="true" data-stuck={stuck} className="nav-glass absolute -inset-x-3 inset-y-0 max-md:hidden" />
+          {/* Phone: a floating bar at the bottom, where the thumb is, with an icon over each label. From md up it is the text row under the header. */}
+          <nav
+            ref={nav}
+            aria-label="Sections"
+            onPointerLeave={() => setHover((current) => (current === null ? null : { ...current, on: false, fresh: false }))}
+            className="fixed inset-x-3 bottom-[max(0.5rem,env(safe-area-inset-bottom))] z-30 flex gap-0.5 rounded-2xl border border-line bg-surface p-1 shadow-[0_4px_16px_-8px_color-mix(in_srgb,var(--jh-scrim-ink)_30%,transparent)] md:relative md:inset-auto md:bottom-auto md:z-auto md:w-full md:max-w-full md:overflow-x-auto md:bg-surface md:shadow-none"
+          >
+            {/* The resting pill and the hover wash are positioned from each tab's measured box (not shared layout), so a scrolled page never adds a vertical jump to their slide. */}
+            {hoverBox !== undefined ? (
+              <motion.span
+                aria-hidden="true"
+                className="tab-hover pointer-events-none absolute left-0 top-0 rounded-xl max-md:hidden"
+                initial={false}
+                animate={{ ...hoverBox, opacity: hover?.on && hover.id !== tab ? 1 : 0 }}
+                transition={hover?.fresh ? { x: { duration: 0 }, y: { duration: 0 }, width: { duration: 0 }, height: { duration: 0 }, opacity: { duration: 0.2 } } : { type: 'spring', duration: 0.2, bounce: 0 }}
+              />
+            ) : null}
+            {pillBox !== undefined ? (
+              <motion.span
+                aria-hidden="true"
+                className="pointer-events-none absolute left-0 top-0 rounded-xl bg-violet"
+                initial={false}
+                animate={pillBox}
+                transition={{ type: 'spring', stiffness: 500, damping: 36 }}
+              />
+            ) : null}
+            {TABS.map(({ id, label }) => {
+              const on = id === tab;
+              const Icon = TAB_ICON[id];
+              return (
+                <button
+                  key={id}
+                  ref={(el) => { buttons.current[id] = el; }}
+                  type="button"
+                  aria-current={on ? 'page' : undefined}
+                  onClick={() => onTab(id)}
+                  onPointerEnter={(event) => { if (event.pointerType === 'mouse') setHover((current) => ({ id, on: true, fresh: current === null || !current.on })); }}
+                  className={`relative flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-0 py-1.5 text-[10px] font-bold tracking-tight outline-none focus-visible:ring-2 focus-visible:ring-violet-ink min-[400px]:text-[11px] md:flex-1 md:shrink-0 md:flex-row md:px-3.5 md:text-sm ${on ? 'text-on-violet' : 'text-ink-muted hover:text-ink'}`}
+                >
+                  <Icon className="relative h-5 w-5 md:hidden" aria-hidden="true" />
+                  <span className="relative max-w-full truncate">{label}</span>
+                  {id === 'outreach' && needCount > 0 ? (
+                    <span data-badge={needCount} title={`${needCount} ${needCount === 1 ? 'reply' : 'replies'} waiting`} className="absolute right-1.5 top-0.5 min-w-4 rounded-full bg-coral-soft px-1 text-center text-[10px] font-bold leading-4 text-coral-ink md:relative md:right-auto md:top-auto md:ml-1.5 md:min-w-0 md:px-1.5 md:text-xs md:leading-normal">{needCount}</span>
+                  ) : null}
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+      <main id="main" tabIndex={-1} className="outline-none">
+        <h1 className="sr-only">{TABS.find((entry) => entry.id === tab)?.label}</h1>
+        {children}
+      </main>
     </div>
     </TooltipProvider>
   );

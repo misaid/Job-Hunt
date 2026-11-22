@@ -49,7 +49,7 @@ You are working with **jobhunt**, a job-search and LinkedIn-outreach system that
 
 `new` (found, nothing done) -> `campaign_started` (outreach begun, not applied) -> `applied` -> `phone_screen` -> `onsite` -> `offer`; or `rejected`; or `skipped` (cleared). `record_submission` moves a job to `applied` and refuses a `skipped` one until it is restored. `set_job_status` moves a job to any stage. A cleared or rejected job comes back to the stage it was in with `restore_job` (not by setting `new`, which forgets that stage).
 
-## 5. Tool catalog (66 tools)
+## 5. Tool catalog (67 tools)
 
 Parameters ending in `?` are optional. IDs: `jobId` is the internal `job_...` id (not LinkedIn's posting id), `personId`, `campaignId`, `approvalId`. Tools that touch LinkedIn go through the one shared browser and may wait in the queue.
 
@@ -104,7 +104,7 @@ Parameters ending in `?` are optional. IDs: `jobId` is the internal `job_...` id
 | `prepare_message(personId, campaignId?, text, variantId?, personalization?, replaceExisting?)` | Validate and preview a message. Fails with `HUMANIZER_REQUIRED` unless the exact text was recorded. Sends nothing. A pending draft for the person is returned with `existing: true` and nothing new is prepared, unless `replaceExisting: true` (cancels the old draft once the new one is prepared). |
 | `prepare_follow_up(personId, campaignId?, text, variantId?, personalization?, replaceExisting?)` | Same, for a follow-up whose window is due. |
 | `send_message(approvalId)` | Send a prepared message. Needs its approval id. |
-| `list_approvals(status?)` | Approvals by status (`pending`, `expired`, `used`, `canceled`), each with the facts the drafter could see. |
+| `list_approvals(status?)` | Approvals by status (`pending`, `used`, `canceled`), each with the facts the drafter could see. |
 | `cancel_approval(approvalId)` | Cancel a pending approval; it can never be sent. |
 | `record_humanized(texts, skippedByUser?)` | Record that the exact texts went through the full humanizer so `prepare_message` / `prepare_follow_up` accept them. `skippedByUser` only when the user explicitly said to skip. |
 
@@ -149,6 +149,7 @@ Parameters ending in `?` are optional. IDs: `jobId` is the internal `job_...` id
 | `create_scheduled_task(routine, schedule, acknowledgeSideEffects?)` | Daily routine: `connection_review`, `reply_review`, `follow_up_review`, `daily_briefing`, `draft_generation`. Read and draft only; never sends. `reply_review` needs `acknowledgeSideEffects: ["marks_thread_read"]`. Runs only in the service. |
 | `list_scheduled_tasks(includeRuns?)` | List tasks with their latest runs. |
 | `cancel_scheduled_task(id)` | Disable a task; history is kept. |
+| `delete_scheduled_task(id)` | Delete a task and its run history for good. Refused while it is running. |
 | `list_notifications(unreadOnly?)` | Review-needed notes written by routines. |
 | `mark_notification(id, state)` | Mark read or dismissed. |
 
@@ -180,7 +181,7 @@ Run as `node "${CLAUDE_PLUGIN_ROOT}/dist/cli-main.js" <command>` if `jobhunt` is
 | `MCP_RUNNING` | `jobhunt login` needs the service stopped. Do `service stop`, `login`, `service start` (a service started by hand must be stopped by the user). The `SESSION_EXPIRED` remedies give this same sequence. |
 | `SESSION_EXPIRED` | LinkedIn session ended. The user re-runs the login sequence above. |
 | `RATE_LIMITED`, `QUIET_HOURS` | A cap or the quiet window applies. Stop and report when it clears. |
-| `APPROVAL_EXPIRED`, `APPROVAL_USED`, `APPROVAL_CANCELED` | Prepare again; never reuse an approval id. |
+| `APPROVAL_USED`, `APPROVAL_CANCELED` | Prepare again; never reuse an approval id. |
 | `ALREADY_PENDING`, `ALREADY_CONNECTED`, `NOT_CONNECTED`, `NOT_DUE`, `DUPLICATE_MESSAGE` | The action does not apply to this person right now. Read the remedy and move on. |
 | `AMBIGUOUS_WRITE`, `IN_FLIGHT` | A send may or may not have landed. Check LinkedIn, then use `resolve_unknown`. Do not resend. |
 | `MCP_STANDBY` | Another MCP owns the browser. Use `mcp_status`. Do not try to take it: use the owner's session, or ask the user to stop it. |

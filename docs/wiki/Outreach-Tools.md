@@ -21,11 +21,11 @@ Nothing is sent without a prepared approval id. The installed service runs read-
 | Photos and logos | On-demand capture, paced, 10 per call | `capture_media` |
 | Stats, settings, data | Stats, pacing (`get_settings` also shows the sends left today and this week), quiet hours, daily goals, export and import. Caps have ceilings on write: 25 connection requests a day, 100 a week, 50 messages a day | `get_outreach_stats`, `get_settings`, `update_settings`, `export_data`, `import_data` |
 | Session and runtime | Sign-in, readiness, closing a stuck messaging overlay, who owns the browser, and a no-browser health view in `mcp_status` (data version, pending drafts, caps left, scheduler and action errors) | `auth_status`, `is_ready` (deprecated: use `auth_status`), `close_overlay`, `mcp_status` |
-| Scheduled tasks and notifications | Daily read/draft routines in the central service, review notifications | `create_scheduled_task`, `list_scheduled_tasks`, `cancel_scheduled_task`, `list_notifications`, `mark_notification` |
+| Scheduled tasks and notifications | Daily read/draft routines in the central service, review notifications | `create_scheduled_task`, `list_scheduled_tasks`, `cancel_scheduled_task`, `delete_scheduled_task`, `list_notifications`, `mark_notification` |
 
 **Dashboard (J\*b Hunt)**: Board (kanban and list of applied jobs, archive with undo, restore, job drawer with fit and best contacts), Outreach (who replied, accepted or is due a follow-up; read thread and draft; edit; review; "Yes, send to <name>"), Campaigns, Insights (KPIs, send-time heatmap, pipeline, leaderboard) and Settings (daily goals, variants). It runs inside the service.
 
-**Safety**: single-use approvals with a 15 minute life; `[ ] < > { }` and look-alikes refused on every send path; placeholder, recipient, duplicate, pacing and quiet-hours checks at send time; a canceled approval is never sent; one MCP, one Chromium and one dashboard at a time; shutdown waits for a send in progress.
+**Safety**: single-use approvals that stay valid until sent or canceled; `[ ] < > { }` and look-alikes refused on every send path; placeholder, recipient, duplicate, pacing and quiet-hours checks at send time; a canceled approval is never sent; one MCP, one Chromium and one dashboard at a time; shutdown waits for a send in progress.
 
 **Added in v2**: the J\*b Hunt dashboard redesign, inbox reading without opening threads (`check_inbox`, single-person `check_replies`, `rate_thread`), sending from the dashboard with review and confirm, the forbidden-character rule, stronger approval checks, and the one-MCP lock with standby and `mcp_status`.
 

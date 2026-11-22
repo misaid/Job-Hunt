@@ -14,7 +14,7 @@ const base: PerfPayload = {
   heatmap: { dayparts: ['Morning', 'Midday', 'Afternoon', 'Evening'], rows: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((day, i) => ({ day, counts: [i === 0 ? 4 : 0, 0, 0, 0] })), max: 4 },
   pipeline: [{ stage: 'applied', label: 'Applied', count: 5 }, { stage: 'phone_screen', label: 'Phone screen', count: 2 }, { stage: 'onsite', label: 'Onsite', count: 0 }, { stage: 'offer', label: 'Offer', count: 1 }],
   leaderboard: [{ campaignId: 'c1', company: 'Acme', roleTitle: 'Data Engineer', status: 'active', archivedAt: null, companyMediaKey: null, targets: 10, contacted: 6, accepted: 4, replied: 3, topScore: 70, createdAt: '2026-10-01T00:00:00.000Z' }],
-  attention: [{ rung: 'replied_awaiting', label: 'Replied, your turn', count: 2 }, { rung: 'drafted_unsent', label: 'Drafts', count: 0 }],
+  attention: [{ rung: 'replied_awaiting', label: 'Replied, your turn', count: 2 }, { rung: 'drafted_unsent', label: 'Drafts', count: 0 }], attentionPeople: 2,
 };
 
 const render = (p: PerfPayload) => renderToStaticMarkup(<Insights payload={p} groupBy="company" onGroupBy={() => {}} />);
@@ -25,6 +25,32 @@ describe('Insights', () => {
     expect(html.match(/data-kpi="/g)).toHaveLength(6);
     expect(html).toContain('data-kpi="sent"');
     expect(html).toMatch(/data-kpi="replied"[^>]*>.*?15%/s);
+  });
+
+  it('says what the accept and reply rates are out of, so they cannot be read as the funnel counts', () => {
+    const funnel = [
+      { key: 'discovered' as const, label: 'Discovered', count: 48, percentOfDiscovered: null },
+      { key: 'invited' as const, label: 'Invited', count: 20, percentOfDiscovered: 42 },
+      { key: 'accepted' as const, label: 'Accepted', count: 9, percentOfDiscovered: 19 },
+      { key: 'messaged' as const, label: 'Messaged', count: 20, percentOfDiscovered: 42 },
+      { key: 'replied' as const, label: 'Replied', count: 4, percentOfDiscovered: 8 },
+    ];
+    const html = render({ ...base, funnel });
+    expect(html).toMatch(/data-kpi="accepted"[^]*?8 of 20 invited/);
+    expect(html).toMatch(/data-kpi="replied"[^]*?3 of 20 messaged/);
+  });
+
+  it('does not invent a basis when the funnel count does not reproduce the rate', () => {
+    const funnel = [{ key: 'messaged' as const, label: 'Messaged', count: 17, percentOfDiscovered: 35 }];
+    const html = render({ ...base, funnel });
+    expect(html).not.toContain('of 17 messaged');
+    expect(html).toContain('3 replied');
+  });
+
+  it('gives every KPI tile a sub-line, so the tiles are the same height', () => {
+    const html = render(base);
+    expect(html.match(/data-kpi="(sent|accepted|replied|discovered|applied)"/g)).toHaveLength(5);
+    expect(html.match(/min-h-4/g)).toHaveLength(5);
   });
 
   it('shows the send-time heatmap with its busiest cell', () => {
@@ -44,8 +70,8 @@ describe('Insights', () => {
     expect(html).toContain('50%');
   });
 
-  it('says so when no campaign has been contacted yet', () => {
-    expect(render({ ...base, leaderboard: [] })).toContain('No campaign has been contacted yet.');
+  it('says so when no campaign has been contacted', () => {
+    expect(render({ ...base, leaderboard: [] })).toContain('No campaigns contacted.');
   });
 
   it('draws the numbers on the first pass and leaves the charts for a later one', () => {

@@ -80,7 +80,7 @@ describe('review', () => {
     expect(res.textHash).toBe(textHash(text));
     expect(res.recipient).toEqual({ personId, name: 'Dana Reed', profileUrl: 'https://www.linkedin.com/in/dana/', mediaKey: null });
     expect(res.checks.length).toBeGreaterThan(2);
-    expect(res.expiresAt).toBe(deps.store.getApproval(res.approvalId).expiresAt);
+    expect('expiresAt' in res).toBe(false);
   });
   it('carries the media key when a photo exists', async () => {
     deps.store.upsertMedia({ kind: 'person', key: 'dana', file: 'people/dana.jpg', source: 'search' });

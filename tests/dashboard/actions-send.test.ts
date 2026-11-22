@@ -108,7 +108,7 @@ describe('send', () => {
 
   it('rejects an invitation approval without a browser call', async () => {
     const a = make();
-    const inv = deps.store.createApproval({ kind: 'invite', payload: { personId, profileSlug: 'dana', note: 'hi' }, preview: 'Invite', ttlMs: 60_000 });
+    const inv = deps.store.createApproval({ kind: 'invite', payload: { personId, profileSlug: 'dana', note: 'hi' }, preview: 'Invite' });
     await expect(a.send({ approvalId: inv.id, personId, textHash: textHash('hi') })).rejects.toMatchObject({ code: 'INVALID_INPUT' });
     expect(calls).toEqual([]);
   });
@@ -171,13 +171,12 @@ describe('send', () => {
     expect(busy).toEqual([true, false]);
   });
 
-  it('an expired approval is refused without a browser call', async () => {
+  it('an approval a day old is still sent', async () => {
     const a = make();
     const r = await a.review(personId, 'Hello Dana');
-    clock = new Date(new Date(r.expiresAt).getTime() + 1000);
-    await expect(a.send({ approvalId: r.approvalId, personId, textHash: r.textHash })).rejects.toMatchObject({ code: 'APPROVAL_EXPIRED' });
-    expect(calls).toEqual([]);
-    expect(busy).toEqual([true, false]);
+    clock = new Date(clock.getTime() + 24 * 60 * 60 * 1000);
+    await expect(a.send({ approvalId: r.approvalId, personId, textHash: r.textHash })).resolves.toMatchObject({ status: 'sent' });
+    expect(calls).toHaveLength(1);
   });
 
   it('an unknown approval is NOT_FOUND without a browser call', async () => {

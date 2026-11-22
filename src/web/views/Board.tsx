@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
+import { Clock } from 'lucide-react';
 import { JobCard } from '@/components/JobCard';
 import { Segmented } from '@/components/Segmented';
 import { Toast, type ToastMessage } from '@/components/Toast';
 import { postJson } from '@/lib/api';
 import {
-  applyStageChange, clearedJobs, createWriteTracker, fitTone, groupByStage, isCleared, nextStage, rejectedJobs, STAGES, stageLabel, type BoardStage,
+  applyStageChange, boardSummary, clearedJobs, createWriteTracker, fitTone, groupByStage, isCleared, nextStage, rejectedJobs, STAGES, stageLabel, type BoardStage,
 } from '@/lib/board';
 import { celebrate } from '@/lib/confetti';
 import type { JobPayload, JobsPayload } from '../../shared/api-contract';
@@ -122,8 +123,8 @@ export default function Board({ payload, onOpenJob, onNudge, now }: BoardProps) 
   const nudge = (job: JobPayload): void => {
     if (onNudge === undefined || onNudge(job)) return;
     say(job.contacted > 0
-      ? `Nobody at ${job.company} is waiting on you in Outreach right now.`
-      : `No contacts at ${job.company} yet. Ask your assistant to find people there.`);
+      ? `Nobody at ${job.company} is waiting on you.`
+      : `No contacts at ${job.company}. Ask your assistant to find people.`);
   };
 
   const advance = (id: string): void => {
@@ -159,6 +160,41 @@ export default function Board({ payload, onOpenJob, onNudge, now }: BoardProps) 
   );
 }
 
+/** One number and its label. Zero stays quiet so the eye goes to what is not zero. */
+function Stat({ value, label, tone = 'ink' }: { value: number; label: string; tone?: 'ink' | 'sun' }) {
+  return (
+    <div data-board-stat={label} className="flex items-baseline gap-1.5 whitespace-nowrap">
+      <b className={`text-lg font-bold tabular-nums leading-none ${value === 0 ? 'text-ink-muted' : tone === 'sun' ? 'text-sun-ink' : 'text-ink'}`}>{value}</b>
+      <span className="text-xs font-medium text-ink-muted">{label}</span>
+    </div>
+  );
+}
+
+/**
+ * What is on the board, in one line, above the columns (md and up; a phone already has the stage bar). The counts are taken
+ * from the same jobs the columns show, and "stale" is the card's own rule (Applied, no reply, 10 days or more).
+ */
+export function BoardSummary({ jobs, now }: { jobs: readonly JobPayload[]; now: Date }) {
+  const summary = boardSummary(jobs, now);
+  return (
+    <div data-board-summary role="group" aria-label="Board summary" className="surface-card hidden flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl bg-surface px-4 py-3 md:flex lg:gap-x-6">
+      <Stat value={summary.open} label={summary.open === 1 ? 'open application' : 'open applications'} />
+      <span aria-hidden="true" className="h-5 w-px bg-line" />
+      <Stat value={summary.first} label="campaign started" />
+      {summary.stale > 0 ? (
+        <>
+          <span aria-hidden="true" className="h-5 w-px bg-line" />
+          <div data-board-stat="stale" className="inline-flex items-center gap-1.5 rounded-full bg-sun-soft py-1 pr-3 pl-2.5 text-sun-ink">
+            <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+            <b className="text-sm font-extrabold tabular-nums leading-none">{summary.stale}</b>
+            <span className="whitespace-nowrap text-xs font-medium">stale, no reply</span>
+          </div>
+        </>
+      ) : null}
+    </div>
+  );
+}
+
 function Columns({ jobs, onOpenJob, onClear, onAdvance, onDrop, onRestore, onReject, onNudge, now }: {
   jobs: JobPayload[];
   onOpenJob: (id: string) => void;
@@ -178,8 +214,11 @@ function Columns({ jobs, onOpenJob, onClear, onAdvance, onDrop, onRestore, onRej
   const [showRejected, setShowRejected] = useState(false);
   // Phone: five columns would be a 6000px scroll, so one stage shows at a time and a bar of counts switches between them.
   const [mobileStage, setMobileStage] = useState<BoardStage>(() => STAGES.find((stage) => groups[stage.id].length > 0)?.id ?? 'applied');
+  // One clock for the strip and the cards' own "no reply" chip, so the two never disagree.
+  const clock = now ?? new Date();
   return (
     <div className="space-y-4">
+      <BoardSummary jobs={jobs} now={clock} />
       <div className="md:hidden">
         <Segmented<BoardStage> label="Stage" scroll value={mobileStage} onChange={setMobileStage} options={STAGES.map((stage) => [stage.id, `${stage.name} ${groups[stage.id].length}`] as const)} />
       </div>
@@ -191,17 +230,17 @@ function Columns({ jobs, onOpenJob, onClear, onAdvance, onDrop, onRestore, onRej
               <section
                 key={stage.id}
                 data-stage={stage.id}
-                className={`stage-pane min-h-40 rounded-2xl p-2.5 max-md:min-h-0 ${mobileStage === stage.id ? '' : 'max-md:hidden'} ${over === stage.id ? 'bg-violet-soft' : 'bg-surface-2'}`}
+                className={`stage-pane min-h-40 rounded-2xl p-2.5 transition-colors duration-200 max-md:min-h-0 ${mobileStage === stage.id ? '' : 'max-md:hidden'} ${over === stage.id ? 'bg-violet-soft ring-1 ring-inset ring-violet-ink/40' : 'bg-surface-2'}`}
               >
-                <h3 tabIndex={-1} data-stage-heading={stage.id} className="mb-2 flex items-center gap-2 px-1 text-base font-extrabold text-ink outline-none focus-visible:ring-2 focus-visible:ring-violet-ink max-md:sr-only">{stage.name}<span className="rounded-full bg-surface px-2 text-xs font-bold text-ink-muted">{column.length}</span></h3>
+                <h2 tabIndex={-1} data-stage-heading={stage.id} className="mb-2 flex items-center gap-2 whitespace-nowrap px-1 text-sm font-bold text-ink outline-none focus-visible:ring-2 focus-visible:ring-violet-ink max-md:sr-only md:sticky md:top-[var(--jh-sticky-top)] md:z-10 md:-mx-2.5 md:-mt-2.5 md:mb-2.5 md:rounded-t-2xl md:bg-inherit md:px-[22px] md:pb-2.5 md:pt-3 md:after:absolute md:after:inset-x-2.5 md:after:bottom-0 md:after:h-px md:after:bg-line">{stage.name}<span className="text-xs font-semibold tabular-nums text-ink-muted">{column.length}</span></h2>
                 <AnimatePresence mode="popLayout" initial={false}>
                   {column.map((job) => (
-                    <JobCard key={job.id} job={job} onOpenJob={onOpenJob} onClear={onClear} onAdvance={onAdvance} onDrop={onDrop} onHover={setOver} onReject={onReject} {...(onNudge === undefined ? {} : { onNudge })} {...(now === undefined ? {} : { now })} />
+                    <JobCard key={job.id} job={job} onOpenJob={onOpenJob} onClear={onClear} onAdvance={onAdvance} onDrop={onDrop} onHover={setOver} onReject={onReject} {...(onNudge === undefined ? {} : { onNudge })} now={clock} />
                   ))}
                 </AnimatePresence>
                 {column.length === 0 ? (
-                  <p className="px-1 py-6 text-center text-sm text-ink-muted">
-                    {over === stage.id ? 'Drop here' : stage.id === 'offer' ? 'Drag a job here when an offer lands.' : 'Nothing here yet.'}
+                  <p className={`rounded-xl border-2 border-dashed px-3 py-6 text-center text-sm transition-colors duration-200 ${over === stage.id ? 'border-violet/60 text-violet-ink' : 'border-ink-muted/30 text-ink-muted'}`}>
+                    {over === stage.id ? 'Drop here' : 'Nothing here'}
                   </p>
                 ) : null}
               </section>
@@ -209,9 +248,9 @@ function Columns({ jobs, onOpenJob, onClear, onAdvance, onDrop, onRestore, onRej
           })}
         </div>
       </LayoutGroup>
-      <section aria-label="Rejected" className="rounded-2xl bg-surface p-3">
+      <section aria-label="Rejected" className="surface-card rounded-2xl bg-surface p-3">
         <button type="button" aria-expanded={showRejected} className="flex min-h-10 w-full items-center gap-2 text-left" onClick={() => setShowRejected(!showRejected)}>
-          <b className="text-sm text-ink">Rejected</b><span className="rounded-full bg-surface-2 px-2 text-xs font-bold text-ink-muted">{rejected.length}</span>
+          <b className="text-sm text-ink">Rejected</b><span className="rounded-full bg-surface-2 px-2 text-xs font-bold tabular-nums text-ink-muted">{rejected.length}</span>
           <span className="flex-1" />
           <span className="text-xs text-ink-muted">{showRejected ? 'Hide' : 'Show'}</span>
         </button>
@@ -219,7 +258,7 @@ function Columns({ jobs, onOpenJob, onClear, onAdvance, onDrop, onRestore, onRej
           {showRejected ? (
             <motion.div key="rejected" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="overflow-hidden">
               {rejected.length === 0 ? (
-                <p className="py-3 text-sm text-ink-muted">Nothing rejected. Jobs you mark rejected wait here until you restore them.</p>
+                <p className="py-3 text-sm text-ink-muted">Nothing rejected.</p>
               ) : (
                 <ul className="divide-y divide-line">
                   {rejected.map((job) => (
@@ -234,9 +273,9 @@ function Columns({ jobs, onOpenJob, onClear, onAdvance, onDrop, onRestore, onRej
           ) : null}
         </AnimatePresence>
       </section>
-      <section className="rounded-2xl bg-surface p-3">
+      <section className="surface-card rounded-2xl bg-surface p-3">
         <button type="button" aria-expanded={showCleared} className="flex min-h-10 w-full items-center gap-2 text-left" onClick={() => setShowCleared(!showCleared)}>
-          <b className="text-sm text-ink">Archive</b><span className="rounded-full bg-surface-2 px-2 text-xs font-bold text-ink-muted">{cleared.length}</span>
+          <b className="text-sm text-ink">Archive</b><span className="rounded-full bg-surface-2 px-2 text-xs font-bold tabular-nums text-ink-muted">{cleared.length}</span>
           <span className="flex-1" />
           <span className="text-xs text-ink-muted">{showCleared ? 'Hide' : 'Show'}</span>
         </button>
@@ -244,7 +283,7 @@ function Columns({ jobs, onOpenJob, onClear, onAdvance, onDrop, onRestore, onRej
           {showCleared ? (
             <motion.div key="cleared" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="overflow-hidden">
               {cleared.length === 0 ? (
-                <p className="py-3 text-sm text-ink-muted">Nothing archived. Archived jobs stay here until you restore them.</p>
+                <p className="py-3 text-sm text-ink-muted">Nothing archived.</p>
               ) : (
                 <ul className="divide-y divide-line">
                   {cleared.map((job) => (
@@ -300,7 +339,7 @@ export function JobsList({ jobs, onOpenJob, onStage, initialFilter = 'all' }: { 
         <Segmented<ListSort> label="Sort" value={sort} onChange={setSort} options={[['time', 'Newest'], ['alpha', 'A–Z'], ['fit', 'Fit']]} />
       </div>
       <p className="text-xs text-ink-muted" aria-live="polite">{rows.length === total ? `${total} ${total === 1 ? 'application' : 'applications'}` : `${rows.length} of ${total} applications`}</p>
-      <div className="rounded-2xl bg-surface p-2 sm:overflow-x-auto">
+      <div className="surface-card rounded-2xl bg-surface p-2 sm:overflow-x-auto">
         <table className="block w-full text-sm sm:table">
           <thead className="hidden sm:table-header-group">
             <tr className="text-left text-xs text-ink-muted"><th className="p-2">Job</th><th className="p-2">Where</th><th className="p-2">Fit</th><th className="p-2">Outreach</th><th className="p-2">Stage</th></tr>
@@ -310,8 +349,8 @@ export function JobsList({ jobs, onOpenJob, onStage, initialFilter = 'all' }: { 
               <tr key={job.id} className="block py-2 sm:table-row sm:py-0">
                 <td className="block p-1 sm:table-cell sm:p-2"><button type="button" className="py-1 text-left font-bold text-ink hover:underline" onClick={() => onOpenJob(job.id)}>{job.title}</button> <small className="text-ink-muted">{job.company}</small></td>
                 <td className="block p-1 sm:table-cell sm:p-2"><small>{job.location}</small></td>
-                <td className="block p-1 sm:table-cell sm:p-2">{job.fit === null ? "—" : <span className={`font-bold ${FIT_TEXT[fitTone(job.fit)]}`}>Fit {job.fit}%</span>}</td>
-                <td className="block p-1 sm:table-cell sm:p-2"><small>{job.contacted} contacted · {job.accepted} accepted · {job.replied} replied</small></td>
+                <td className="block p-1 sm:table-cell sm:p-2">{job.fit === null ? <span className="text-ink-muted">n/a</span> : <span className={`whitespace-nowrap font-bold ${FIT_TEXT[fitTone(job.fit)]}`}>Fit {job.fit}%</span>}</td>
+                <td className="block p-1 sm:table-cell sm:p-2"><OutreachCounts job={job} /></td>
                 <td className="block p-1 sm:table-cell sm:p-2">
                   <select aria-label={`Stage for ${job.title}`} value={job.status} onChange={(event) => onStage(job.id, event.target.value)} className="rounded-lg bg-surface-2 px-2 py-1 pointer-coarse:min-h-10">
                     {STAGES.map((stage) => <option key={stage.id} value={stage.id}>{stage.name}</option>)}
@@ -326,6 +365,19 @@ export function JobsList({ jobs, onOpenJob, onStage, initialFilter = 'all' }: { 
         {rows.length === 0 ? <p className="p-4 text-center text-sm text-ink-muted">No jobs match.</p> : null}
       </div>
     </div>
+  );
+}
+
+/** One line of outreach counts for a job row, or nothing when no one has been contacted. Zeros stay quiet. */
+function OutreachCounts({ job }: { job: JobPayload }) {
+  if (job.contacted === 0 && job.accepted === 0 && job.replied === 0) return null;
+  const parts: [number, string][] = [[job.contacted, 'contacted'], [job.accepted, 'accepted'], [job.replied, 'replied']];
+  return (
+    <small className="whitespace-nowrap">
+      {parts.map(([count, label], i) => (
+        <span key={label} className={count === 0 ? 'text-ink-muted' : undefined}>{i === 0 ? '' : ' · '}{count} {label}</span>
+      ))}
+    </small>
   );
 }
 

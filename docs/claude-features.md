@@ -23,7 +23,7 @@ Stages: `new` -> `campaign_started` -> `applied` -> `phone_screen` -> `onsite` -
 - **Replies and state:** `check_inbox`, `check_replies`, `log_reply`, `rate_thread`, `resolve_unknown`, `clear_accepted_connection`, `clear_follow_up`, `get_today`, `clear_today_item`, `snooze_person`, `unsnooze_person`, `close_overlay`.
 - **Variants and results:** `save_variant`, `list_variants` (codes M#, F#, N#, permanent), `get_outreach_stats`.
 - **Profile and settings:** `save_my_profile`, `get_my_profile`, `get_settings`, `update_settings`.
-- **Scheduled routines (off by default; read and draft only):** `create_scheduled_task`, `list_scheduled_tasks`, `cancel_scheduled_task`, `list_notifications`, `mark_notification`.
+- **Scheduled routines (off by default; read and draft only):** `create_scheduled_task`, `list_scheduled_tasks`, `cancel_scheduled_task`, `delete_scheduled_task`, `list_notifications`, `mark_notification`.
 - **Service, browser, data:** `auth_status`, `is_ready` (deprecated), `mcp_status` (with `health`), `capture_media`, `export_data`, `import_data`.
 - Remote clients: Claude and Codex see all tools; Muse is denied 8 (policy in `src/http/policy.ts`).
 

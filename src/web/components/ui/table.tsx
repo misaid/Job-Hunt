@@ -4,11 +4,11 @@ import { cn } from "@/lib/utils"
 
 const Table = React.forwardRef<
   HTMLTableElement,
-  React.HTMLAttributes<HTMLTableElement> & { scrollLabel?: string }
->(({ className, scrollLabel, ...props }, ref) => (
+  React.HTMLAttributes<HTMLTableElement> & { scrollLabel?: string; wrapperClassName?: string }
+>(({ className, scrollLabel, wrapperClassName, ...props }, ref) => (
   // A table that can scroll sideways has to be reachable by keyboard, and says what it is.
   <div
-    className="relative w-full overflow-auto"
+    className={cn("relative w-full overflow-auto", wrapperClassName)}
     {...(scrollLabel === undefined ? {} : { tabIndex: 0, role: 'region', 'aria-label': scrollLabel })}
   >
     <table

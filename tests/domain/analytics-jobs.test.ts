@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { jobOutreach, type AnalyticsInput } from '../../src/domain/analytics.js';
+import { jobOutreach, jobOutreachLookup, type AnalyticsInput } from '../../src/domain/analytics.js';
 import { DEFAULT_SETTINGS } from '../../src/config.js';
 import type { Campaign, Person, ScoreBreakdown, Target } from '../../src/types.js';
 
@@ -46,5 +46,18 @@ describe('jobOutreach', () => {
   it('reports zeros for a company with no matching campaign', () => {
     const input = state({ campaigns: [campaign('cmp_1', 'Globex')] });
     expect(jobOutreach(input, 'Acme')).toEqual({ contacted: 0, accepted: 0, replied: 0 });
+  });
+
+  it('answers the same as jobOutreach for every company, from one rollup', () => {
+    const input = state({
+      campaigns: [campaign('cmp_1', 'Acme, Inc.'), campaign('cmp_2', 'Acme, Inc.'), campaign('cmp_3', 'Globex')],
+      people: [person(1), person(2), person(3)],
+      targets: [target('cmp_1', 'per_1', 'requested'), target('cmp_2', 'per_2', 'replied'), target('cmp_3', 'per_3', 'connected')],
+    });
+    const lookup = jobOutreachLookup(input);
+    for (const company of ['acme inc', 'Globex', 'Nowhere']) expect(lookup(company)).toEqual(jobOutreach(input, company));
+    // A caller may change what it gets back without touching the shared totals.
+    Object.assign(lookup('Globex'), { contacted: 99 });
+    expect(lookup('Globex').contacted).toBe(1);
   });
 });

@@ -68,7 +68,7 @@ describe('People paging', () => {
 
   it('a filter chip narrows the whole roster first, then pages the result', () => {
     render(<People payload={payload} onOpen={() => {}} />);
-    fireEvent.click(screen.getByRole('button', { name: /^new/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^New/ }));
     // 65 people are "new": one full page and a second page of 5.
     expect(status()).toBe('1–60 of 65');
     fireEvent.click(document.querySelector('[data-next-page]') as HTMLElement);

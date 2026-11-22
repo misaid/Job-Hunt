@@ -12,7 +12,7 @@ import { isTypingTarget, queueFromRungs, waitingReplyCount } from '@/lib/outreac
 import { globalShortcut, type PaletteTarget } from '@/lib/palette';
 import { formatHash, parseHash } from '@/lib/route';
 import { useVisiblePollTick } from '@/lib/visible-poll';
-import { applyTheme, readTheme, type Tab, type ThemePref } from '@/lib/tabs';
+import { applyTheme, readTheme, storedTheme, TABS, watchSystemTheme, type Tab, type ThemePref } from '@/lib/tabs';
 import CampaignDetail from '@/views/CampaignDetail';
 import Board from '@/views/Board';
 import Campaigns from '@/views/Campaigns';
@@ -106,7 +106,18 @@ export default function App() {
   const [triage, setTriage] = useState(false);
   const [palette, setPalette] = useState<'search' | 'help' | null>(null);
 
-  useEffect(() => { applyTheme(theme); }, [theme]);
+  // Until the reader uses the toggle the system decides, and it keeps deciding if the system setting changes.
+  // The toggle is the only thing that stores a theme.
+  useEffect(() => { applyTheme(theme, false); }, [theme]);
+  useEffect(() => watchSystemTheme((pref) => { if (storedTheme() === null) setTheme(pref); }), []);
+  const chooseTheme = (next: ThemePref) => { applyTheme(next); setTheme(next); };
+  // The browser tab names the section ("Board · J*b Hunt"); a campaign or person page keeps its section's name. Leaving restores what was there.
+  useEffect(() => {
+    const before = document.title;
+    const label = TABS.find((entry) => entry.id === tab)?.label;
+    if (label !== undefined) document.title = `${label} · J*b Hunt`;
+    return () => { document.title = before; };
+  }, [tab]);
   useEffect(() => {
     // Not in the first moments of the load: a short wait after it, or at once on the first sign of the reader reaching for a tab.
     let started = false;
@@ -161,6 +172,13 @@ export default function App() {
   // The browser queue in the status strip lasts seconds, so the summary is re-read in the background while the tab is visible.
   const pollTick = useVisiblePollTick(SUMMARY_POLL_MS);
   const summary = useEndpoint<SummaryPayload>('/api/summary', `${refresh}.${summaryTick}.${pollTick}`);
+  // A Refresh press is "running" from the click until the summary it asked for has landed. The background poll shares that fetch, so
+  // it must not count: only a press moves this from idle to waiting, and the waiting state ends after one load has been seen to finish.
+  const [refreshPhase, setRefreshPhase] = useState<'idle' | 'waiting' | 'running'>('idle');
+  useEffect(() => {
+    if (refreshPhase === 'waiting' && summary.loading) setRefreshPhase('running');
+    else if (refreshPhase === 'running' && !summary.loading) setRefreshPhase('idle');
+  }, [refreshPhase, summary.loading]);
   const needCount = summary.data === null ? 0 : waitingReplyCount(summary.data.rungs);
   // What holds the browser now, from the summary already polled: the checks wait for it, sends do not.
   const browserBusy = summary.data?.browserQueue?.holding ?? null;
@@ -234,66 +252,70 @@ export default function App() {
         onTab={changeTab}
         needCount={needCount}
         generatedAt={generated}
-        onRefresh={() => setRefresh((value) => value + 1)}
+        onRefresh={() => { setRefresh((value) => value + 1); setRefreshPhase('waiting'); }}
+        refreshing={refreshPhase !== 'idle'}
         theme={theme}
-        onTheme={setTheme}
+        onTheme={chooseTheme}
         goals={summary.data?.goals ?? null}
         nextInterview={summary.data?.nextInterview ?? null}
         browserQueue={summary.data?.browserQueue}
         disconnected={disconnected}
         onPalette={() => setPalette('search')}
       >
-        {shownTab === 'board' ? (
-          <AsyncPanel<JobsPayload> path="/api/jobs" reloadKey={refresh} label="The board">
-            {(payload) => <Board payload={payload} onOpenJob={setJobId} onNudge={nudgeCompany} />}
-          </AsyncPanel>
-        ) : null}
-        {shownTab === 'outreach' ? (
-          // The summary App already polls: one request, not a second one for this view.
-          <ResolvedPanel<SummaryPayload> result={summary} label="Outreach" onLoaded={onSummaryLoaded}>
-            {(payload) => <Outreach payload={payload} initialPersonId={outreachPerson} onOpenPerson={openPerson} onSent={() => setSummaryTick((value) => value + 1)} memory={draftMemory.current} triage={triage} onTriageChange={setTriage} browserBusy={browserBusy} />}
-          </ResolvedPanel>
-        ) : null}
-        {shownTab === 'campaigns' ? (
-          campaignId === null ? (
-            <AsyncPanel<CampaignsPayload> path="/api/campaigns" reloadKey={refresh} label="Campaigns">
-              {(payload) => <Campaigns payload={payload} onOpen={openCampaign} onChanged={() => setSummaryTick((value) => value + 1)} />}
+        {/* One wrapper per tab, keyed by the tab alone: switching tabs plays the rise once; a refetch or a move inside a tab (list to detail) keeps the same node and stays still. */}
+        <div key={shownTab} className="tab-rise">
+          {shownTab === 'board' ? (
+            <AsyncPanel<JobsPayload> path="/api/jobs" reloadKey={refresh} label="The board" variant="board">
+              {(payload) => <Board payload={payload} onOpenJob={setJobId} onNudge={nudgeCompany} />}
             </AsyncPanel>
-          ) : (
-            <AsyncPanel<CampaignDetailPayload> path={`/api/campaign/${encodeURIComponent(campaignId)}`} reloadKey={refresh} label="This campaign">
-              {(payload) => <CampaignDetail payload={payload} onBack={closeCampaign} onChanged={() => setSummaryTick((value) => value + 1)} onOpenPerson={openPerson} onOpenJob={setJobId} />}
+          ) : null}
+          {shownTab === 'outreach' ? (
+            // The summary App already polls: one request, not a second one for this view.
+            <ResolvedPanel<SummaryPayload> result={summary} label="Outreach" onLoaded={onSummaryLoaded}>
+              {(payload) => <Outreach payload={payload} initialPersonId={outreachPerson} onOpenPerson={openPerson} onSent={() => setSummaryTick((value) => value + 1)} memory={draftMemory.current} triage={triage} onTriageChange={setTriage} browserBusy={browserBusy} />}
+            </ResolvedPanel>
+          ) : null}
+          {shownTab === 'campaigns' ? (
+            campaignId === null ? (
+              <AsyncPanel<CampaignsPayload> path="/api/campaigns" reloadKey={refresh} label="Campaigns">
+                {(payload) => <Campaigns payload={payload} onOpen={openCampaign} onChanged={() => setSummaryTick((value) => value + 1)} />}
+              </AsyncPanel>
+            ) : (
+              <AsyncPanel<CampaignDetailPayload> path={`/api/campaign/${encodeURIComponent(campaignId)}`} reloadKey={refresh} label="This campaign">
+                {(payload) => <CampaignDetail payload={payload} onBack={closeCampaign} onChanged={() => setSummaryTick((value) => value + 1)} onOpenPerson={openPerson} onOpenJob={setJobId} />}
+              </AsyncPanel>
+            )
+          ) : null}
+          {shownTab === 'people' ? (
+            personId === null ? (
+              <AsyncPanel<PeoplePayload> path="/api/people" reloadKey={refresh} label="People" variant="people">
+                {(payload) => (
+                  <People
+                    payload={payload}
+                    onOpen={openPerson}
+                    onOpenCampaign={openCampaign}
+                    focusIds={peopleFocus}
+                    onClearFocus={() => setPeopleFocus(null)}
+                  />
+                )}
+              </AsyncPanel>
+            ) : (
+              <AsyncPanel<PersonDetailPayload> path={`/api/person/${encodeURIComponent(personId)}`} reloadKey={`${refresh}.${personTick}`} label="This person">
+                {(payload) => (
+                  <Suspense fallback={null}>
+                    <PersonPageHost key={personId} personId={personId} browserBusy={browserBusy} onReload={() => setPersonTick((value) => value + 1)} onChanged={() => setSummaryTick((value) => value + 1)} payload={payload} onBack={() => setPersonId(null)} {...(snoozedPerson === undefined ? {} : { snoozedUntil: snoozedPerson.until, onWake: () => { void wake(personId); } })} {...(queuedIds.has(personId) ? { onReply: () => { changeTab('outreach'); setOutreachPerson(personId); } } : {})} onOpenCampaign={(id) => openCampaign(id, 'person')} />
+                  </Suspense>
+                )}
+              </AsyncPanel>
+            )
+          ) : null}
+          {shownTab === 'insights' ? (
+            <AsyncPanel<PerfPayload> path={`/api/perf?groupBy=${groupBy}`} reloadKey={refresh} label="Insights" keepPrevious="perf">
+              {(payload) => <InsightsHost payload={payload} groupBy={groupBy} onGroupBy={setGroupBy} />}
             </AsyncPanel>
-          )
-        ) : null}
-        {shownTab === 'people' ? (
-          personId === null ? (
-            <AsyncPanel<PeoplePayload> path="/api/people" reloadKey={refresh} label="People">
-              {(payload) => (
-                <People
-                  payload={payload}
-                  onOpen={openPerson}
-                  onOpenCampaign={openCampaign}
-                  focusIds={peopleFocus}
-                  onClearFocus={() => setPeopleFocus(null)}
-                />
-              )}
-            </AsyncPanel>
-          ) : (
-            <AsyncPanel<PersonDetailPayload> path={`/api/person/${encodeURIComponent(personId)}`} reloadKey={`${refresh}.${personTick}`} label="This person">
-              {(payload) => (
-                <Suspense fallback={null}>
-                  <PersonPageHost key={personId} personId={personId} browserBusy={browserBusy} onReload={() => setPersonTick((value) => value + 1)} onChanged={() => setSummaryTick((value) => value + 1)} payload={payload} onBack={() => setPersonId(null)} {...(snoozedPerson === undefined ? {} : { snoozedUntil: snoozedPerson.until, onWake: () => { void wake(personId); } })} {...(queuedIds.has(personId) ? { onReply: () => { changeTab('outreach'); setOutreachPerson(personId); } } : {})} onOpenCampaign={(id) => openCampaign(id, 'person')} />
-                </Suspense>
-              )}
-            </AsyncPanel>
-          )
-        ) : null}
-        {shownTab === 'insights' ? (
-          <AsyncPanel<PerfPayload> path={`/api/perf?groupBy=${groupBy}`} reloadKey={refresh} label="Insights" keepPrevious="perf">
-            {(payload) => <InsightsHost payload={payload} groupBy={groupBy} onGroupBy={setGroupBy} />}
-          </AsyncPanel>
-        ) : null}
-        {shownTab === 'settings' ? <SettingsHub reloadKey={refresh} /> : null}
+          ) : null}
+          {shownTab === 'settings' ? <SettingsHub reloadKey={refresh} /> : null}
+        </div>
         {palette === null ? null : <PaletteHost initial={palette} onClose={() => setPalette(null)} onPick={goTo} />}
         <AnimatePresence>
           {jobId === null ? null : (

@@ -33,6 +33,11 @@ export const STATUS_TONES: Record<string, string> = {
   'status-campaign_started': SKY,
   'status-new': SKY,
   'status-none': MUTED,
+  // The four task-row states (scheduled routines).
+  'status-running': VIOLET,
+  'status-done': MINT,
+  'status-failed': CORAL,
+  'status-waiting': SUN,
 };
 
 export function toneFor(kind: string): string | undefined {
@@ -41,4 +46,25 @@ export function toneFor(kind: string): string | undefined {
     if (tone) return tone;
   }
   return undefined;
+}
+
+/**
+ * The colour of the ring around a person's avatar: the same hue as their status pill, so a row
+ * reads as one thing. Brand new people (and statuses we do not know) get no ring at all, so the
+ * ring itself says "something has happened here". "Not reached out" gets a quiet neutral one.
+ */
+const RING_BY_TONE = new Map<string, string>([
+  [MINT, 'var(--jh-mint)'],
+  [SKY, 'var(--jh-sky)'],
+  [VIOLET, 'var(--jh-violet)'],
+  [SUN, 'var(--jh-sun)'],
+  [CORAL, 'var(--jh-coral)'],
+  [MUTED, 'color-mix(in srgb, var(--jh-ink-muted) 45%, transparent)'],
+]);
+const NO_RING = new Set(['new', 'none', 'unknown']);
+
+export function ringColorFor(status: string | null): string | null {
+  if (status === null || NO_RING.has(status)) return null;
+  const tone = toneFor(`status-${status}`);
+  return tone === undefined ? null : RING_BY_TONE.get(tone) ?? null;
 }

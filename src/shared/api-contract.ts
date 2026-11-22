@@ -1,5 +1,5 @@
 import type { SendHeatmap, PipelineRow, AttentionRow, FunnelStep, RatePoint, PacingRow, ScoreHistogram, RungsPayload, CampaignRollup, RateGroup, RateTotals, GroupBy, DurationHistogram } from './analytics-contract.js';
-import type { CandidateProfile, InteractionType, ReplySentiment, ScoreBreakdown, Settings, TargetStatus, ThreadMessage, VariantStage } from '../types.js';
+import type { CandidateProfile, InteractionType, ReplySentiment, RoutineName, ScheduledTask, ScoreBreakdown, Settings, TargetStatus, ThreadMessage, VariantStage } from '../types.js';
 
 export interface SummaryPayload {
   generatedAt: string;
@@ -165,6 +165,8 @@ export interface PerfPayload {
   /** Best-replying campaigns, at most five. */
   leaderboard: CampaignRow[];
   attention: AttentionRow[];
+  /** Different people across the attention rows. Smaller than their sum, because one person can be in several. */
+  attentionPeople: number;
 }
 
 export interface VariantPayload {
@@ -244,7 +246,7 @@ export interface DraftCheck { ok: boolean; problems: { code: 'EMPTY' | 'FORBIDDE
 /** A first-message variant filled for one person: the text, its draft check, and the tokens left for the owner to write. */
 /** `humanized` is set only for Claude's personalized text (false: the humanizer pass failed); a plain template fill is the owner's own wording and leaves it out. */
 export interface VariantDraftResult { text: string; check: DraftCheck; variantId: string; code: string; unfilled: string[]; humanized?: boolean }
-export interface ReviewResult { approvalId: string; text: string; textHash: string; recipient: { personId: string; name: string; profileUrl: string; mediaKey: string | null }; checks: string[]; expiresAt: string }
+export interface ReviewResult { approvalId: string; text: string; textHash: string; recipient: { personId: string; name: string; profileUrl: string; mediaKey: string | null }; checks: string[] }
 export type SendResult = { status: 'sent' | 'ambiguous'; interactionAt: string }
 export interface CheckRepliesResult { newReply: boolean; messageCount: number }
 export interface CheckAcceptedResult { newlyConnected: number; stillPending: number; notChecked: number }
@@ -329,4 +331,42 @@ export interface MePayload {
   logs: { name: string; bytes: number }[];
   backups: { count: number; bytes: number };
   locations: { data: string; jobhunt: string };
+}
+
+/** What a scheduled routine is doing right now, as one word for the task rows. A disabled task, or one with no run yet, is waiting. */
+export type ScheduledTaskState = 'running' | 'done' | 'failed' | 'waiting';
+
+/** The newest run of a task, trimmed to what a row says about it. */
+export interface ScheduledTaskRun {
+  status: 'running' | 'ok' | 'failed' | 'delayed';
+  startedAt: string;
+  endedAt: string | null;
+  /** What the routine reported when it finished, cut to one short line. */
+  summary: string | null;
+  error: string | null;
+  attempt: number;
+  /** Set while the run is delayed: when the scheduler tries again. */
+  retryAt: string | null;
+}
+
+/** One scheduled routine. Read-only: nothing in the dashboard creates, edits or cancels it. */
+export interface ScheduledTaskRow {
+  id: string;
+  routine: RoutineName;
+  schedule: ScheduledTask['schedule'];
+  enabled: boolean;
+  createdBy: string;
+  lastRunAt: string | null;
+  nextRunAt: string;
+  state: ScheduledTaskState;
+  /** The newest run, or null when the task has never run. */
+  latest: ScheduledTaskRun | null;
+  /** Finished runs among the newest `window` runs: `ok` of `total` succeeded (the "12/15" counter). Running and delayed runs are not counted. */
+  recent: { ok: number; total: number; window: number };
+}
+
+/** `GET /api/scheduled`: every scheduled task from stored state, enabled ones first, soonest next run first. */
+export interface ScheduledPayload {
+  generatedAt: string;
+  tasks: ScheduledTaskRow[];
 }

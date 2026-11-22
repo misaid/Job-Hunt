@@ -31,7 +31,8 @@ describe('Outreach', () => {
 
   it('shows the stat strip', () => {
     const html = render(payload);
-    expect(html).toMatch(/<b[^>]*>16<\/b>\s*messages sent/);
+    expect(html).toMatch(/<b[^>]*>16<\/b>\s*sent/);
+    expect(html).toContain('title="Invites and messages"');
     expect(html).toMatch(/<b[^>]*>2<\/b>\s*to do/);
   });
 
@@ -82,7 +83,7 @@ describe('ThreadView', () => {
   });
 
   it('says there are no messages for an empty thread', () => {
-    expect(renderToStaticMarkup(<ThreadView name="Dana" conversation={conv({})} />)).toContain('No messages yet.');
+    expect(renderToStaticMarkup(<ThreadView name="Dana" conversation={conv({})} />)).toContain('No messages.');
   });
 });
 
@@ -120,7 +121,7 @@ describe('ComposeView', () => {
     expect(html).toContain('view-only');
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Review and send/);
     const waiting = renderToStaticMarkup(<ComposeView {...base} waiting readonly />);
-    expect(waiting).toMatch(/<button[^>]*disabled=""[^>]*>Read thread and draft/);
+    expect(waiting).toMatch(/<button[^>]*disabled=""[^>]*><span[^>]*>Read thread and draft/);
     expect(waiting).toMatch(/<button[^>]*disabled=""[^>]*>Write my own/);
   });
   it('always offers Write my own when a reply is waiting and drafting failed', () => {

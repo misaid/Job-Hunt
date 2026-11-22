@@ -98,6 +98,22 @@ describe('scheduled task tools', () => {
     expect((await call(mcp, 'cancel_scheduled_task', { id: 'nope' })).error?.code).toBe('NOT_FOUND');
   });
 
+  it('delete removes the task and its runs, and refuses while one is running', async () => {
+    const mcp = await connect('claude');
+    const { data } = await call(mcp, 'create_scheduled_task', { routine: 'daily_briefing', schedule: daily });
+    const id = data.task.id as string;
+    const done = deps.store.startRun({ taskId: id, idempotencyKey: 'done' });
+    deps.store.finishRun(done.id, { status: 'ok' });
+    deps.store.startRun({ taskId: id, idempotencyKey: 'live' });
+    expect((await call(mcp, 'delete_scheduled_task', { id })).error?.code).toBe('IN_FLIGHT');
+    expect((await call(mcp, 'list_scheduled_tasks')).data.tasks).toHaveLength(1);
+    deps.store.finishRun(deps.store.raw().taskRuns.find((r) => r.status === 'running')!.id, { status: 'ok' });
+    expect((await call(mcp, 'delete_scheduled_task', { id })).data.deleted.id).toBe(id);
+    expect((await call(mcp, 'list_scheduled_tasks')).data.tasks).toHaveLength(0);
+    expect(deps.store.raw().taskRuns.filter((r) => r.taskId === id)).toHaveLength(0);
+    expect((await call(mcp, 'delete_scheduled_task', { id })).error?.code).toBe('NOT_FOUND');
+  });
+
   it('lists notifications newest first and marks them', async () => {
     const mcp = await connect('muse');
     const first = deps.store.addNotification({ message: 'one' });
