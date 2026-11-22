@@ -119,7 +119,7 @@ describe('Performance', () => {
     expect(html).toContain('2026-10-19: 1 invited, accept 100%');
     expect(html).not.toContain('2026-10-19: 1 invited, accept 100%, ');
     expect(html).toContain('2026-10-20: 1 invited, accept 0%, 1 messaged, reply 50%');
-    expect(html).toContain('fewer than 5 people');
+    expect(html).toContain('fewer than 5 invited');
   });
 
   it('labels a variant group as its code and name instead of the raw id', () => {
