@@ -265,7 +265,7 @@ export default function App() {
         {/* One wrapper per tab, keyed by the tab alone: switching tabs plays the rise once; a refetch or a move inside a tab (list to detail) keeps the same node and stays still. */}
         <div key={shownTab} className="tab-rise">
           {shownTab === 'board' ? (
-            <AsyncPanel<JobsPayload> path="/api/jobs" reloadKey={refresh} label="The board" variant="board">
+            <AsyncPanel<JobsPayload> path="/api/jobs" reloadKey={refresh} remember label="The board" variant="board">
               {(payload) => <Board payload={payload} onOpenJob={setJobId} onNudge={nudgeCompany} />}
             </AsyncPanel>
           ) : null}
@@ -277,7 +277,7 @@ export default function App() {
           ) : null}
           {shownTab === 'campaigns' ? (
             campaignId === null ? (
-              <AsyncPanel<CampaignsPayload> path="/api/campaigns" reloadKey={refresh} label="Campaigns">
+              <AsyncPanel<CampaignsPayload> path="/api/campaigns" reloadKey={refresh} remember label="Campaigns">
                 {(payload) => <Campaigns payload={payload} onOpen={openCampaign} onChanged={() => setSummaryTick((value) => value + 1)} />}
               </AsyncPanel>
             ) : (
@@ -288,7 +288,7 @@ export default function App() {
           ) : null}
           {shownTab === 'people' ? (
             personId === null ? (
-              <AsyncPanel<PeoplePayload> path="/api/people" reloadKey={refresh} label="People" variant="people">
+              <AsyncPanel<PeoplePayload> path="/api/people" reloadKey={refresh} remember label="People" variant="people">
                 {(payload) => (
                   <People
                     payload={payload}
@@ -310,7 +310,7 @@ export default function App() {
             )
           ) : null}
           {shownTab === 'insights' ? (
-            <AsyncPanel<PerfPayload> path={`/api/perf?groupBy=${groupBy}`} reloadKey={refresh} label="Insights" keepPrevious="perf">
+            <AsyncPanel<PerfPayload> path={`/api/perf?groupBy=${groupBy}`} reloadKey={refresh} remember label="Insights" keepPrevious="perf">
               {(payload) => <InsightsHost payload={payload} groupBy={groupBy} onGroupBy={setGroupBy} />}
             </AsyncPanel>
           ) : null}

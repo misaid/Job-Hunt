@@ -32,7 +32,7 @@ export default function SettingsHub({ reloadKey }: { reloadKey: number }) {
     <div className="space-y-4">
       <Segmented<Pane> label="Settings section" scroll value={pane} onChange={show} options={PANES} />
       <div hidden={pane !== 'limits'} className="pane-swap">
-        <AsyncPanel<SettingsPayload> path="/api/settings" reloadKey={reloadKey} label="Settings">
+        <AsyncPanel<SettingsPayload> path="/api/settings" reloadKey={reloadKey} remember label="Settings">
           {(payload) => <Settings payload={payload} />}
         </AsyncPanel>
         <div className="mt-4"><ScheduledTasksSection result={scheduled} /></div>

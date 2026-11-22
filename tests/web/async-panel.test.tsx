@@ -127,6 +127,23 @@ describe('AsyncPanel', () => {
     expect(await screen.findByText('value 1')).toBeTruthy();
   });
 
+  it('with remember, coming back to a path draws its last payload at once, with no loading state, and refreshes it', async () => {
+    let release: (r: Response) => void = () => {};
+    const gate = new Promise<Response>((resolve) => { release = resolve; });
+    let second = false;
+    vi.stubGlobal('fetch', vi.fn(async () => { if (second) return gate; return new Response('{"n":1}', { status: 200 }); }));
+    const view = (d: { n: number }) => <p>value {d.n}</p>;
+    const first = render(<AsyncPanel<{ n: number }> path="/api/remembered" label="R" remember>{view}</AsyncPanel>);
+    expect(await screen.findByText('value 1')).toBeTruthy();
+    first.unmount();
+    second = true;
+    render(<AsyncPanel<{ n: number }> path="/api/remembered" label="R" remember>{view}</AsyncPanel>);
+    expect(screen.getByText('value 1')).toBeTruthy();
+    expect(screen.queryByText('Loading r…')).toBeNull();
+    release(new Response('{"n":2}', { status: 200 }));
+    expect(await screen.findByText('value 2')).toBeTruthy();
+  });
+
   it('says what failed, with a Try again that refetches', async () => {
     const calls = stubFetch((n) => (n === 1 ? new Response('boom', { status: 500 }) : new Response(JSON.stringify({ n: 7 }), { status: 200 })));
     render(<AsyncPanel<{ n: number }> path="/api/x" label="Insights">{(d) => <p>value {d.n}</p>}</AsyncPanel>);

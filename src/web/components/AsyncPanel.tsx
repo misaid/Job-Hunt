@@ -35,6 +35,7 @@ export function AsyncPanel<T>({
   label = 'This view',
   keepPrevious,
   variant,
+  remember,
 }: {
   path: string;
   /** Changing it refetches the same path and keeps the current payload on screen meanwhile. */
@@ -47,8 +48,10 @@ export function AsyncPanel<T>({
   keepPrevious?: string;
   /** The ghost layout shown while loading. Defaults to plain cards. */
   variant?: SkeletonVariant;
+  /** Show the last payload this path returned straight away on a return visit, and refresh it behind. For tabs. */
+  remember?: boolean;
 }) {
-  const result = useEndpoint<T>(path, reloadKey, keepPrevious);
+  const result = useEndpoint<T>(path, reloadKey, keepPrevious, remember === true);
   return <ResolvedPanel<T> result={result} {...(onLoaded === undefined ? {} : { onLoaded })} label={label} {...(keepPrevious === undefined ? {} : { keepPrevious })} {...(variant === undefined ? {} : { variant })}>{children}</ResolvedPanel>;
 }
 
