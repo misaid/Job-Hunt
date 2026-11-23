@@ -317,7 +317,7 @@ function Queue({ groups, currentId, onPick, disabled, snoozed, onWake }: { group
     <aside aria-label="People who need you" className="surface-card min-w-0 rounded-2xl bg-surface p-2 lg:max-h-[70vh] lg:overflow-y-auto">
       <div ref={strip} className="flex snap-x snap-mandatory gap-4 overflow-x-auto overscroll-x-contain pb-1 [scrollbar-width:none] lg:block lg:space-y-3 lg:overflow-visible lg:pb-0 [&::-webkit-scrollbar]:hidden">
         {groups.map((group) => (
-          <div key={group.rung} className="flex shrink-0 flex-col lg:block">
+          <div key={group.id} className="flex shrink-0 flex-col lg:block">
             <div className="mb-1.5 flex items-center justify-between gap-2 px-2 pt-1 text-sm font-bold text-ink"><span>{group.label}</span><span className="rounded-full bg-surface-2 px-2 text-xs font-semibold leading-5 tabular-nums text-ink-muted">{group.entries.length}</span></div>
             <div className="flex gap-1.5 lg:block">
               <AnimatePresence initial={false}>

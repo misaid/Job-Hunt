@@ -83,6 +83,13 @@ describe('Outreach say-hi picker', () => {
     expect(screen.getAllByRole('radio').length).toBe(3);
   });
 
+  it('shows the picker for a person under Already connected', async () => {
+    // The fixture accepts carry no acceptedAt, so they sit under Already connected.
+    render(<Outreach payload={payload} initialPersonId="a1" />);
+    expect(screen.getByText('Already connected')).toBeTruthy();
+    expect(await screen.findByRole('radiogroup')).toBeTruthy();
+  });
+
   it('does not show it for a replied person', async () => {
     render(<Outreach payload={payload} initialPersonId="r1" />);
     await screen.findByRole('heading', { level: 2, name: 'Rae Fox' });
