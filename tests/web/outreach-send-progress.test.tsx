@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import Outreach from '@/views/Outreach';
 import type { PersonDetailPayload, SummaryPayload } from '../../src/shared/api-contract';
@@ -27,6 +27,7 @@ beforeEach(() => {
     const method = init?.method ?? 'GET';
     const ok = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
     if (method === 'GET' && url.startsWith('/api/person/p1')) return ok(detail);
+    if (method === 'GET' && url.startsWith('/api/person/p2')) return ok({ ...detail, person: { id: 'p2', name: 'Bo Low' }, interactions: [] });
     if (url.startsWith('/api/person/p1/draft-check')) return ok({ ok: true, problems: [], charCount: TEXT.length, limit: 1900 });
     if (url.startsWith('/api/person/p1/review')) {
       return ok({ approvalId: 'apr_1', text: TEXT, textHash: 'h', recipient: { personId: 'p1', name: 'Dana Reed', profileUrl: 'https://www.linkedin.com/in/dana', mediaKey: null }, checks: [] });
@@ -70,5 +71,59 @@ describe('Outreach while a send is in flight', () => {
     expect(screen.getByRole('dialog')).toBeTruthy();
     await waitFor(() => expect(screen.queryByText('Sending to Dana Reed…')).toBeNull());
     expect(screen.queryByText('Sent to Dana Reed')).toBeNull();
+  });
+
+  it('keeps Review and send off while the send is in flight', async () => {
+    const user = userEvent.setup();
+    render(<Outreach payload={payload} onSent={vi.fn()} />);
+    await confirmSend(user);
+    await screen.findByText('Sending to Dana Reed…');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect((screen.getByRole('button', { name: 'Review and send' }) as HTMLButtonElement).disabled).toBe(true);
+    finishSend(new Response(JSON.stringify({ status: 'sent', interactionAt: '2026-10-20T10:05:00.000Z' }), { status: 200 }));
+    await screen.findByText('Sent to Dana Reed');
+  });
+
+  it('reopens the review locked when LinkedIn does not confirm the send', async () => {
+    const user = userEvent.setup();
+    render(<Outreach payload={payload} onSent={vi.fn()} />);
+    await confirmSend(user);
+    await screen.findByText('Sending to Dana Reed…');
+
+    finishSend(new Response(JSON.stringify({ error: 'LinkedIn did not confirm the send', code: 'AMBIGUOUS_WRITE' }), { status: 409 }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(/Do not retry/)).toBeTruthy();
+    expect((within(dialog).getByRole('button', { name: 'Yes, send to Dana Reed' }) as HTMLButtonElement).disabled).toBe(true);
+    await waitFor(() => expect(screen.queryByText('Sending to Dana Reed…')).toBeNull());
+  });
+
+  it('keeps the locked review and its person when a poll reshuffles the queue', async () => {
+    const two = {
+      ...payload,
+      rungs: { pendingApprovals: 0, groups: [{ rung: 'replied_awaiting', label: 'Replied', entries: [entry, { ...entry, personId: 'p2', title: 'Bo Low' }] }] },
+    } as unknown as SummaryPayload;
+    // The poll after an unconfirmed send: Dana has left the list, Bo is first.
+    const polled = {
+      ...two,
+      generatedAt: '2026-10-20T12:00:03.000Z',
+      rungs: { pendingApprovals: 0, groups: [{ rung: 'replied_awaiting', label: 'Replied', entries: [{ ...entry, personId: 'p2', title: 'Bo Low' }] }] },
+    } as unknown as SummaryPayload;
+    const user = userEvent.setup();
+    const { rerender } = render(<Outreach payload={two} onSent={vi.fn()} />);
+    await confirmSend(user);
+    await screen.findByText('Sending to Dana Reed…');
+    finishSend(new Response(JSON.stringify({ error: 'LinkedIn did not confirm the send', code: 'AMBIGUOUS_WRITE' }), { status: 409 }));
+    await screen.findByRole('dialog');
+
+    rerender(<Outreach payload={polled} onSent={vi.fn()} />);
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByText(/Do not retry/)).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 2, name: 'Dana Reed' })).toBeTruthy();
+
+    // Closing the locked review lets the pane move on to whoever is first now.
+    await user.click(within(dialog).getByRole('button', { name: 'Close' }));
+    expect(await screen.findByRole('heading', { level: 2, name: 'Bo Low' })).toBeTruthy();
   });
 });

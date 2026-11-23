@@ -117,6 +117,20 @@ describe('Outreach say-hi picker', () => {
       await waitFor(() => expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('Hi Dana, I saw the role at Acme.'));
     });
 
+    it('Undo after picking over a saved draft keeps the picker and restores the saved text', async () => {
+      const user = userEvent.setup();
+      render(<Outreach payload={payload} initialPersonId="a1" />);
+      await waitFor(() => expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('Old saved draft.'));
+      await user.click(await screen.findByRole('radio', { name: /M1/ }));
+      await waitFor(() => expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('Hi Dana, I saw the role at Acme.'));
+      expect(await screen.findByText('Replaced your text with M1')).toBeTruthy();
+      // A plain click: Sonner's swipe handler calls setPointerCapture, which jsdom lacks.
+      act(() => { screen.getByRole('button', { name: 'Undo' }).click(); });
+      await waitFor(() => expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('Old saved draft.'));
+      expect(screen.getByRole('radiogroup')).toBeTruthy();
+      expect(screen.getByRole('radio', { name: /M1/ }).getAttribute('aria-checked')).toBe('false');
+    });
+
     it('hides the picker once the owner types over a saved draft', async () => {
       const user = userEvent.setup();
       render(<Outreach payload={payload} initialPersonId="a1" />);
@@ -299,7 +313,7 @@ describe('Outreach say-hi picker', () => {
     await waitFor(() => expect(reviewBody()).toEqual({ text: 'Mine.' }));
   });
 
-  it('brings the picker back after Start over on a person who already had a saved draft', async () => {
+  it('still offers the picker after Start over on a person who had a saved draft', async () => {
     savedInteractions = [{ type: 'message_prepared', at: '2026-10-20T10:00:00.000Z', draftText: 'Old saved draft.', text: 'Old saved draft.' }];
     const user = userEvent.setup();
     render(<Outreach payload={payload} initialPersonId="a1" />);

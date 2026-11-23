@@ -105,6 +105,8 @@ export default function App() {
   const draftMemory = useRef<DraftMemory>(new Map());
   const [triage, setTriage] = useState(false);
   const [palette, setPalette] = useState<'search' | 'help' | null>(null);
+  // Outreach reports a send in flight. Leaving the view mid-send would hide its outcome, so navigation waits for it.
+  const [sending, setSending] = useState(false);
 
   // Until the reader uses the toggle the system decides, and it keeps deciding if the system setting changes.
   // The toggle is the only thing that stores a theme.
@@ -201,6 +203,7 @@ export default function App() {
     return true;
   };
   const changeTab = (next: Tab): void => {
+    if (sending) return;
     // The lazy views are fetched before the switch, so a first click inside the preload window renders the real view, not the Suspense stand-in.
     const pending = next === 'insights' && !insightsView.ready() ? insightsView.preload() : null;
     if (pending === null) commitTab(next);
@@ -219,6 +222,7 @@ export default function App() {
   /** Palette choices only navigate. */
   const goTo = (target: PaletteTarget): void => {
     setPalette(null);
+    if (sending) return;
     if (target.kind === 'tab') changeTab(target.tab);
     else if (target.kind === 'person') openPerson(target.id);
     else if (target.kind === 'campaign') openCampaign(target.id);
@@ -261,6 +265,7 @@ export default function App() {
         browserQueue={summary.data?.browserQueue}
         disconnected={disconnected}
         onPalette={() => setPalette('search')}
+        navLocked={sending}
       >
         {/* One wrapper per tab, keyed by the tab alone: switching tabs plays the rise once; a refetch or a move inside a tab (list to detail) keeps the same node and stays still. */}
         <div key={shownTab} className="tab-rise">
@@ -272,7 +277,7 @@ export default function App() {
           {shownTab === 'outreach' ? (
             // The summary App already polls: one request, not a second one for this view.
             <ResolvedPanel<SummaryPayload> result={summary} label="Outreach" onLoaded={onSummaryLoaded}>
-              {(payload) => <Outreach payload={payload} initialPersonId={outreachPerson} onOpenPerson={openPerson} onSent={() => setSummaryTick((value) => value + 1)} memory={draftMemory.current} triage={triage} onTriageChange={setTriage} browserBusy={browserBusy} />}
+              {(payload) => <Outreach payload={payload} initialPersonId={outreachPerson} onOpenPerson={openPerson} onSent={() => setSummaryTick((value) => value + 1)} memory={draftMemory.current} triage={triage} onTriageChange={setTriage} browserBusy={browserBusy} onSendingChange={setSending} />}
             </ResolvedPanel>
           ) : null}
           {shownTab === 'campaigns' ? (
