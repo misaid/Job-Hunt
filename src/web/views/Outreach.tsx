@@ -626,8 +626,9 @@ function PersonPane({ personId, mediaKey, title, subtitle, score, rung, snoozedA
   // The variant whose answer is in the editor, never a pick still on its way: the send must count toward the text it carries.
   const startReview = (): void => { if (draft !== null) void flow.start(draft, seededId.current ?? undefined); };
 
-  // Eligible only for someone accepted who has nothing prepared, or whose saved draft the owner cleared. Once the owner starts their own text the picker goes.
-  const pickerEligible = rung === 'accepted_not_messaged' && data !== null && (savedDraft === null || text !== null) && !cleared && (draft === null || draft.trim() === '' || variantId !== null);
+  // Eligible for someone accepted who has nothing to say yet, or whose saved draft the owner has not touched (picking a variant then replaces it). Typing over a saved draft, or starting their own text, takes the picker away.
+  const untouchedSaved = savedDraft !== null && variantId === null && (text === null || text === savedDraft.text);
+  const pickerEligible = rung === 'accepted_not_messaged' && data !== null && !cleared && (untouchedSaved || draft === null || draft.trim() === '' || variantId !== null);
   const stillOpen = unfilled.filter((token) => draft !== null && draft.includes(token));
 
   // A pick or a Personalize on its way is about to change the text: no review until it lands.
