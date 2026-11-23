@@ -102,6 +102,8 @@ export interface RungEntry {
   detail?: string;
   /** Set when a snooze on this person has run out: when they were snoozed (ISO). */
   snoozedAt?: string;
+  /** Set only when an `accept_detected` interaction exists for the person: when the accept was seen (ISO). */
+  acceptedAt?: string;
 }
 
 export interface RungGroup {

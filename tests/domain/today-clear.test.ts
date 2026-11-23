@@ -119,7 +119,7 @@ describe('clearRung', () => {
     const campaignId = campaign();
     seedPerson(1);
     const personId = store.listPeople()[0]!.id;
-    store.appendInteraction({ type: 'invite_prepared', personId, campaignId });
+    store.appendInteraction({ type: 'message_prepared', personId, campaignId });
     expect(todayRungs(store.raw(), NOW).groups[2]?.entries.map((entry) => entry.personId)).toEqual([personId]);
 
     const result = clearRung(store, 'drafted_unsent', NOW);
