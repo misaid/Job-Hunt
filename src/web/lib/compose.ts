@@ -124,6 +124,8 @@ export class ReviewFlow {
   }
 
   async start(text: string, variantId?: string): Promise<void> {
+    // A send is running, or its outcome is unknown or stale: a new review would replace that outcome. An edit (or closing the dialog) clears the lock first.
+    if (this.inFlight || this.state.locked) return;
     const version = this.version;
     this.set({ reviewing: true, error: null });
     try {

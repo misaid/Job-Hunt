@@ -50,10 +50,12 @@ export interface OutreachProps {
   onTriageChange?: (on: boolean) => void;
   /** What holds the browser right now (the polled browser queue), or null. The checks wait while it is set; a send does not. */
   browserBusy?: string | null;
+  /** A send is in flight (true) or over (false). The app locks tab navigation while it runs, so the outcome is never lost to another view. */
+  onSendingChange?: (sending: boolean) => void;
 }
 
 /** A focus inbox: the people who need you on the left, their conversation and draft in the middle, why them on the right. */
-export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, initialPersonId = null, memory: sharedMemory, triage: sharedTriage, onTriageChange, browserBusy = null }: OutreachProps) {
+export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, initialPersonId = null, memory: sharedMemory, triage: sharedTriage, onTriageChange, browserBusy = null, onSendingChange: reportSending }: OutreachProps) {
   // People snoozed from this screen, kept for the empty state and its Undo. The server hides them too; this hides them at once.
   const [snoozed, setSnoozed] = useState<ReadonlyMap<string, { name: string; until: string }>>(new Map());
   // People woken from the snoozed list. The server list still has them until the refetch lands.
@@ -70,6 +72,8 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
   const [sentTotal, setSentTotal] = useState(0);
   const [picked, setPicked] = useState<string | null>(initialPersonId);
   const [sending, setSending] = useState(false);
+  // A send is running, or its outcome is unknown or stale and the dialog is up: the open person must stay put.
+  const [holding, setHolding] = useState(false);
   const [ownTriage, setOwnTriage] = useState(false);
   const triage = sharedTriage ?? ownTriage;
   const setTriage = (next: (on: boolean) => boolean): void => { const value = next(triage); setOwnTriage(value); onTriageChange?.(value); };
@@ -79,7 +83,14 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
   const commands = useRef<PaneCommands | null>(null);
   const dismiss = useCallback(() => setToast(null), []);
   // The send takes as long as LinkedIn does. The review dialog closes at once; this toast is the progress, and the "Sent to" toast (or the reopened dialog's error) replaces it.
-  const sendingName = useRef('');
+  const sendingName = useRef('them');
+  // The pane tells who is being sent to when the send starts, so this toast and "Sent to" use the same name.
+  const onPaneSending = useCallback((next: boolean, name?: string): void => {
+    if (name !== undefined) sendingName.current = name;
+    setSending(next);
+  }, []);
+  useEffect(() => { reportSending?.(sending); }, [sending, reportSending]);
+  useEffect(() => () => reportSending?.(false), [reportSending]);
   useEffect(() => {
     if (sending) setToast({ id: Date.now(), text: `Sending to ${sendingName.current}…`, kind: 'loading' });
     else setToast((shown) => (shown?.kind === 'loading' ? null : shown));
@@ -96,8 +107,16 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
   const groups = queueFromRungs(payload.rungs, hidden);
   const all = groups.flatMap((group) => group.entries);
   const ids = all.map((entry) => entry.personId);
-  const current = all.find((entry) => entry.personId === picked) ?? all[0] ?? null;
-  if (!sending) sendingName.current = current?.title ?? 'them';
+  const listed = all.find((entry) => entry.personId === picked) ?? all[0] ?? null;
+  // While a send runs or its outcome is unknown, the poll may move that person out of the queue. Keep showing them, so the pane
+  // (and the locked dialog in it) is not remounted under a different person.
+  const lastOpen = useRef<typeof listed>(null);
+  if (!holding) lastOpen.current = listed;
+  const keptId = lastOpen.current?.personId;
+  const kept = holding && keptId !== undefined && !hidden.has(keptId) ? (all.find((entry) => entry.personId === keptId) ?? lastOpen.current) : null;
+  const current = kept ?? listed;
+  // Pin the open person when a hold starts, so who is open no longer depends on being first in a list that keeps changing.
+  useEffect(() => { if (holding && current !== null) setPicked(current.personId); }, [holding]); // eslint-disable-line react-hooks/exhaustive-deps
   // The toast lives here, not in the person pane: the sent person leaves the queue and the pane unmounts.
   const sent = (name: string, personId: string): void => {
     setToast({ id: Date.now(), text: `Sent to ${name}` });
@@ -116,7 +135,7 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
   const checksReadonly = checksRefused || !useActionsAvailable();
   const checkRunning = useRef(false);
   const runCheck = async (kind: 'inbox' | 'accepted'): Promise<void> => {
-    if (checkRunning.current || checksReadonly || browserBusy !== null) return;
+    if (checkRunning.current || checksReadonly || browserBusy !== null || sending) return;
     checkRunning.current = true;
     setChecking(kind);
     try {
@@ -217,7 +236,7 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
             type="button"
             variant="soft"
             size="sm"
-            disabled={checking !== null || checksReadonly || browserBusy !== null}
+            disabled={checking !== null || checksReadonly || browserBusy !== null || sending}
             aria-busy={checking === kind ? true : undefined}
             // The running check is the one holding the browser: it reads "Checking…", not "busy".
             title={checksReadonly ? READONLY_TEXT : browserBusy !== null && checking !== kind ? browserBusyText(browserBusy) : undefined}
@@ -261,7 +280,7 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
           ) : null}
           <div className={triage ? 'grid grid-cols-1 gap-3 xl:grid-cols-[minmax(0,1fr)_280px]' : 'grid grid-cols-1 gap-3 lg:grid-cols-[290px_minmax(0,1fr)] xl:grid-cols-[290px_minmax(0,1fr)_280px]'}>
             {triage ? null : <Queue groups={groups} currentId={current.personId} onPick={setPicked} disabled={sending} snoozed={snoozedRows} onWake={(personId) => void unsnooze(personId)} />}
-            <PersonPane key={current.personId} personId={current.personId} mediaKey={current.mediaKey} snoozedAt={current.snoozedAt} title={current.title} subtitle={current.subtitle} score={current.score} rung={current.rung} onSnooze={snooze} onSkip={current.rung === 'accepted_not_messaged' || current.rung === 'drafted_unsent' ? skip : undefined} campaignId={current.campaignId} memory={memory} focusNext={focusNext} onOpenPerson={onOpenPerson} locked={sending} onSendingChange={setSending} onSent={sent} commands={commands} onToast={setToast} browserBusy={browserBusy} />
+            <PersonPane key={current.personId} personId={current.personId} mediaKey={current.mediaKey} snoozedAt={current.snoozedAt} title={current.title} subtitle={current.subtitle} score={current.score} rung={current.rung} onSnooze={snooze} onSkip={current.rung === 'accepted_not_messaged' || current.rung === 'drafted_unsent' ? skip : undefined} campaignId={current.campaignId} memory={memory} focusNext={focusNext} onOpenPerson={onOpenPerson} locked={sending} onSendingChange={onPaneSending} onHoldChange={setHolding} onSent={sent} commands={commands} onToast={setToast} browserBusy={browserBusy} />
           </div>
         </>
       )}
@@ -374,12 +393,12 @@ function Queue({ groups, currentId, onPick, disabled, snoozed, onWake }: { group
   );
 }
 
-function PersonPane({ personId, mediaKey, title, subtitle, score, rung, snoozedAt, onSnooze, onSkip, campaignId, memory, focusNext, onOpenPerson, locked, onSendingChange, onSent, commands, onToast, browserBusy }: {
+function PersonPane({ personId, mediaKey, title, subtitle, score, rung, snoozedAt, onSnooze, onSkip, campaignId, memory, focusNext, onOpenPerson, locked, onSendingChange, onHoldChange, onSent, commands, onToast, browserBusy }: {
   /** What holds the browser, or null: Read thread and draft waits for it. */
   browserBusy: string | null;
   /** Speaks through Outreach's toast, which carries the Undo when a pick replaces the owner's text. */
   onToast: (toast: ToastMessage) => void;
-  personId: string; mediaKey: string | null; snoozedAt: string | undefined; memory: { current: Map<string, PaneMemory> }; focusNext: { current: boolean }; title: string; subtitle: string; score: number | undefined; rung: QueueGroup['rung']; locked: boolean; onSendingChange: (sending: boolean) => void; onSent: (name: string, personId: string) => void; commands: { current: PaneCommands | null };
+  personId: string; mediaKey: string | null; snoozedAt: string | undefined; memory: { current: Map<string, PaneMemory> }; focusNext: { current: boolean }; title: string; subtitle: string; score: number | undefined; rung: QueueGroup['rung']; locked: boolean; onSendingChange: (sending: boolean, name?: string) => void; onHoldChange: (holding: boolean) => void; onSent: (name: string, personId: string) => void; commands: { current: PaneCommands | null };
   onSnooze: (personId: string, days: number) => Promise<void>; onSkip: ((personId: string, campaignId: string | undefined, rung: string) => Promise<void>) | undefined; campaignId: string | undefined; onOpenPerson: ((personId: string) => void) | undefined;
 }) {
   const waiting = rung === 'replied_awaiting';
@@ -447,9 +466,14 @@ function PersonPane({ personId, mediaKey, title, subtitle, score, rung, snoozedA
   }
   const flow = flowRef.current;
   const { review, reviewing, sending, error: reviewError } = flow.state;
-  useEffect(() => { onSendingChange(sending); }, [sending, onSendingChange]);
+  // The name is the review's recipient, the same one "Sent to" will use.
+  useEffect(() => { onSendingChange(sending, flow.state.review?.recipient.name); }, [sending, onSendingChange]); // eslint-disable-line react-hooks/exhaustive-deps
   // This pane can disappear mid-send (the queue moves on); never leave the queue locked behind it.
   useEffect(() => () => onSendingChange(false), [onSendingChange]);
+  // An unconfirmed or stale outcome keeps this person open (its dialog is up) until the owner closes it.
+  const holding = sending || flow.state.locked;
+  useEffect(() => { onHoldChange(holding); }, [holding, onHoldChange]);
+  useEffect(() => () => onHoldChange(false), [onHoldChange]);
 
   const draft = cleared ? null : text ?? savedDraft?.text ?? null;
   const convo = read !== null
@@ -639,7 +663,7 @@ function PersonPane({ personId, mediaKey, title, subtitle, score, rung, snoozedA
   const stillOpen = unfilled.filter((token) => draft !== null && draft.includes(token));
 
   // A pick or a Personalize on its way is about to change the text: no review until it lands.
-  const gate = canReview(check, busy || reviewing || filling || personalizing);
+  const gate = canReview(check, busy || reviewing || sending || filling || personalizing);
   commands.current = {
     read: () => { if (waiting && draft === null && !busy && !readonly && browserBusy === null && !reviewing && !sending) void readAndDraft(); },
     review: () => { if (draft !== null && gate.enabled && !readonly && !reviewing && !sending) startReview(); },
@@ -747,7 +771,7 @@ export interface ComposeViewProps {
 
 /** The draft area: read the thread, edit, and start the review. Pure, so it renders from props. */
 export function ComposeView({ name, waiting, draft, check, checks, busy, editLocked = false, filling = false, readonly, browserBusy = null, error, onRead, onChange, onWriteOwn, onReview, reviewRef, picker, pickerReady = false, notHumanized = false, children }: ComposeViewProps) {
-  const gate = canReview(check, busy || filling);
+  const gate = canReview(check, busy || filling || editLocked);
   return (
     <div className="rounded-xl border border-line bg-surface-2/60 p-3 sm:p-3.5">
       <small className="inline-flex items-center gap-1.5 text-xs font-bold text-ink"><span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${draft === null ? 'bg-ink-muted' : 'bg-sun-ink'}`} />{draft === null ? 'No draft' : 'Draft · not sent'}</small>
