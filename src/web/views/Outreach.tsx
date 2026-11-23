@@ -78,6 +78,12 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
   if (lastGenerated !== payload.generatedAt) { setLastGenerated(payload.generatedAt); setDone(new Set()); setPassed(new Set()); setWoken(new Set()); }
   const commands = useRef<PaneCommands | null>(null);
   const dismiss = useCallback(() => setToast(null), []);
+  // The send takes as long as LinkedIn does. The review dialog closes at once; this toast is the progress, and the "Sent to" toast (or the reopened dialog's error) replaces it.
+  const sendingName = useRef('');
+  useEffect(() => {
+    if (sending) setToast({ id: Date.now(), text: `Sending to ${sendingName.current}…`, kind: 'loading' });
+    else setToast((shown) => (shown?.kind === 'loading' ? null : shown));
+  }, [sending]);
   const hidden = new Set([...snoozed.keys(), ...done, ...passed]);
   // The server list is the truth after a reload; what was just snoozed here shows at once, before the refetch.
   const snoozedRows: SnoozedRow[] = [
@@ -91,6 +97,7 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
   const all = groups.flatMap((group) => group.entries);
   const ids = all.map((entry) => entry.personId);
   const current = all.find((entry) => entry.personId === picked) ?? all[0] ?? null;
+  if (!sending) sendingName.current = current?.title ?? 'them';
   // The toast lives here, not in the person pane: the sent person leaves the queue and the pane unmounts.
   const sent = (name: string, personId: string): void => {
     setToast({ id: Date.now(), text: `Sent to ${name}` });
@@ -698,7 +705,8 @@ function PersonPane({ personId, mediaKey, title, subtitle, score, rung, snoozedA
       </section>
       <SidePane detail={data} />
       <AnimatePresence>
-        {review === null || readonly ? null : (
+        {/* A send in flight closes the dialog: the toast shows the progress, and a failure brings the dialog back with its error. */}
+        {review === null || readonly || sending ? null : (
           <ReviewDialog key="review" review={review} sending={sending} error={reviewError} onConfirm={() => void flow.confirm()} onCancel={() => { flow.cancel(); setTimeout(() => reviewButton.current?.focus(), 0); }} />
         )}
       </AnimatePresence>
