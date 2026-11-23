@@ -41,6 +41,25 @@ describe('describeActionError', () => {
   it('falls back to the message', () => {
     expect(describeActionError(new Error('boom'))).toMatchObject({ kind: 'other', text: 'boom' });
   });
+  const CLOSE = 'Nothing was sent. Call close_overlay, then retry. If it keeps opening a different thread, message this person manually.';
+  it('explains a message window that never opened, in words the dashboard can act on', () => {
+    const e = describeActionError(new ApiError('could not confirm a conversation with Kalyana Gurunathan', 'WRONG_RECIPIENT', CLOSE));
+    expect(e.kind).toBe('other');
+    expect(e.text).toBe('The message window for Kalyana Gurunathan never opened in the LinkedIn browser. Nothing was sent. Close any open message windows in the LinkedIn browser, then try again. If it keeps opening a different thread, message this person manually.');
+  });
+  it('says whose thread LinkedIn opened instead, and never points at an AI-only tool', () => {
+    const e = describeActionError(new ApiError('LinkedIn opened the conversation with Dana Reed instead of Kalyana Gurunathan', 'WRONG_RECIPIENT', CLOSE));
+    expect(e.text.startsWith('LinkedIn opened the conversation with Dana Reed instead of Kalyana Gurunathan. Nothing was sent.')).toBe(true);
+    expect(e.text).not.toContain('close_overlay');
+  });
+  it('rewrites the close_overlay advice on a stuck open thread and a failed pre-send read', () => {
+    const stuck = describeActionError(new ApiError('a LinkedIn conversation was already open and could not be closed', 'STALE_THREAD', 'Nothing was sent: that thread may belong to someone else. Call close_overlay, then retry. If it reports a kept draft or a conversation still open, finish or discard that thread manually in LinkedIn.'));
+    expect(stuck.text).toContain('A LinkedIn conversation was already open and could not be closed.');
+    expect(stuck.text).toContain('Close any open message windows in the LinkedIn browser, then try again.');
+    expect(stuck.text).not.toContain('close_overlay');
+    const read = describeActionError(new ApiError('could not read the conversation before sending', 'SELECTOR_FAILED', 'Nothing was sent. Call close_overlay and retry.'));
+    expect(read.text).toBe('Could not read the conversation before sending. Nothing was sent. Close any open message windows in the LinkedIn browser, then try again.');
+  });
 });
 
 describe('draftSeed', () => {
