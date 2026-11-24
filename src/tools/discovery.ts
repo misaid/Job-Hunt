@@ -7,6 +7,7 @@ import { registerTool } from '../mcp/register.js';
 import { AppError } from '../errors.js';
 import { rankPerson } from '../domain/ranking.js';
 import { awaitDelay, evaluatePacing } from '../domain/pacing.js';
+import { isDatedContact } from '../domain/contact.js';
 import { followUpStatus } from '../domain/followup.js';
 import { matchConfirmedSends, matchInboxReplies } from '../domain/inbox.js';
 import { confirmableSend, hasAnchor, mergeConversation } from '../domain/conversation.js';
@@ -101,6 +102,8 @@ export async function listConnections(deps: Deps, input: { company: string; camp
     // The scheduler's draft-skipped marker is bookkeeping, not contact.
     const last = deps.store.listInteractions({ personId: stored.id })
       .filter((i) => !isSchedulerSkipNote(i))
+      // A message sent outside the app whose time is unknown carries only the sync time, which is not contact.
+      .filter((i) => i.type !== 'message_external' || isDatedContact(i))
       .reduce<string | undefined>((latest, i) => (latest === undefined || i.at >= latest ? i.at : latest), undefined);
     return { person: stored, lastContactAt: last };
   });

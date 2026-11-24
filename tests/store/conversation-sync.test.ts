@@ -311,6 +311,52 @@ describe('when an outside message counts as contact', () => {
     expect(rung('accepted_not_messaged')).toEqual([]);
   });
 
+  describe('the time given to a message that is new since the last read', () => {
+    const at = (iso: string) => new Store({ stateFile: new StateFile(statePath), now: () => new Date(iso) });
+    const syncAt = (s: Store, personId: string, scraped: ThreadMessage[]) => {
+      const mirror = s.getPerson(personId).thread?.messages ?? [];
+      const sends = s.raw().interactions.filter((i) => i.personId === personId && i.type === 'message_sent');
+      return s.applyConversationSync(personId, mergeConversation(mirror, scraped, sends, { reachedTop: true }));
+    };
+    const first: ThreadMessage[] = [{ direction: 'in', text: 'Hello' }, { direction: 'out', text: 'Old one' }];
+    const start = (acceptedAt = '2026-11-18T09:00:00.000Z') => {
+      const s1 = at('2026-11-20T10:00:00.000Z');
+      const p = s1.upsertPerson({ profileSlug: 'dana', name: 'Dana Reed', headline: '', company: 'Acme', profileUrl: 'https://www.linkedin.com/in/dana/', degree: 1 });
+      s1.setPersonRelationship(p.id, 'connected', 1);
+      s1.appendInteraction({ type: 'accept_detected', personId: p.id, at: new Date(acceptedAt) });
+      syncAt(s1, p.id, first);
+      return p;
+    };
+    const waiting = (s: Store, key: string) => todayRungs({ ...s.raw(), media: [] } as never, new Date('2026-11-26T00:00:00Z')).groups.find((g) => g.rung === key)?.entries ?? [];
+
+    it('does not let a message that a later reply followed answer that reply, even when a routine logged the reply first', () => {
+      const p = start();
+      const routine = at('2026-11-23T10:00:00.000Z');
+      routine.appendInteraction({ type: 'reply_logged', personId: p.id, text: 'Sure' });
+      const owner = at('2026-11-25T10:00:00.000Z');
+      syncAt(owner, p.id, [...first, { direction: 'out', text: 'Following up' }, { direction: 'in', text: 'Sure' }]);
+      const fresh = owner.raw().interactions.find((i) => i.type === 'message_external' && i.text === 'Following up')!;
+      expect(fresh).toMatchObject({ dateKnown: true, at: '2026-11-20T10:00:00.000Z' });
+      expect(waiting(owner, 'replied_awaiting').map((e) => e.personId)).toEqual([p.id]);
+    });
+
+    it('stamps the sync time when nothing from them follows the message, so it counts as contact', () => {
+      const p = start();
+      const owner = at('2026-11-25T10:00:00.000Z');
+      syncAt(owner, p.id, [...first, { direction: 'out', text: 'Latest word' }]);
+      const fresh = owner.raw().interactions.find((i) => i.type === 'message_external' && i.text === 'Latest word')!;
+      expect(fresh).toMatchObject({ dateKnown: true, at: '2026-11-25T10:00:00.000Z' });
+    });
+
+    it('leaves the message undated when the earlier read is older than the accept, since it might predate it', () => {
+      const p = start('2026-11-22T09:00:00.000Z');
+      const owner = at('2026-11-25T10:00:00.000Z');
+      syncAt(owner, p.id, [...first, { direction: 'out', text: 'Maybe old' }, { direction: 'in', text: 'Yes' }]);
+      const fresh = owner.raw().interactions.find((i) => i.type === 'message_external' && i.text === 'Maybe old')!;
+      expect(fresh).toMatchObject({ dateKnown: false, at: '2026-11-25T10:00:00.000Z' });
+    });
+  });
+
   it('is idempotent: running the same sync again records nothing and keeps each flag', () => {
     const { p } = setup();
     const scraped: ThreadMessage[] = [{ direction: 'in', text: 'Hello' }, { direction: 'out', text: 'Old one' }];

@@ -647,14 +647,29 @@ export class Store {
       const now = this.clock().toISOString();
       // A message can be called recent only on evidence. A real date on the message is one. The other is that it is new relative to a
       // mirror read before this sync: the stored mirror was non-empty with a `readAt`, and the merge anchored to it (so not a first sync,
-      // a gap or a whole replacement). Such a message was necessarily sent after that earlier read, so it was sent between that read and now,
-      // and we stamp `now` (the later bound). Anything else may be years old and is recorded undated.
+      // a gap or a whole replacement). Such a message was sent between that read and now. Which end to stamp matters: `now` is the latest
+      // it can be, and would wrongly "answer" a reply that came after it and was logged meanwhile (a routine can log a reply without
+      // updating the mirror). So when any incoming message follows it in the thread, it is stamped with the earlier read's time (the true
+      // lower bound); only when nothing from them follows it, so that any logged reply is older, is it stamped `now`. If the lower bound is
+      // earlier than the person's latest accept, the message might predate the accept and is left undated (the fail-safe choice).
+      // Anything not on this evidence may be years old and is recorded undated.
       const stored = person.thread?.messages ?? [];
-      const anchoredToEarlierRead = merge.anchor.found && stored.length > 0 && person.thread?.readAt !== undefined;
+      const priorReadAt = person.thread?.readAt;
+      const anchoredToEarlierRead = merge.anchor.found && stored.length > 0 && priorReadAt !== undefined;
       const newCount = Math.max(0, merge.messages.length - (stored.length - merge.removed.length));
-      const newIds = new Set(anchoredToEarlierRead && newCount > 0
-        ? merge.messages.slice(-newCount).flatMap((m) => (m.id !== undefined ? [m.id] : []))
-        : []);
+      const firstNew = merge.messages.length - newCount;
+      const latestAccept = doc.interactions
+        .filter((i) => i.type === 'accept_detected' && i.personId === personId)
+        .reduce<string | undefined>((latest, i) => (latest === undefined || i.at > latest ? i.at : latest), undefined);
+      const windowStamp = new Map<string, string | undefined>();
+      if (anchoredToEarlierRead && newCount > 0) {
+        merge.messages.forEach((m, index) => {
+          if (index < firstNew || m.id === undefined) return;
+          if (!merge.messages.slice(index + 1).some((later) => later.direction === 'in')) { windowStamp.set(m.id, now); return; }
+          const lowerBound = new Date(priorReadAt as string).toISOString();
+          windowStamp.set(m.id, latestAccept !== undefined && lowerBound < latestAccept ? undefined : lowerBound);
+        });
+      }
       const fresh: Interaction[] = [];
       for (const message of merge.external) {
         const id = message.id;
@@ -666,8 +681,9 @@ export class Store {
         if (recordedTexts.has(text) && mirrorIds.has(id)) continue;
         recordedKeys.add(id);
         const dated = message.at !== undefined && !Number.isNaN(Date.parse(message.at));
-        const at = dated ? new Date(message.at as string).toISOString() : now;
-        const dateKnown = dated || newIds.has(id);
+        const stamp = windowStamp.get(id);
+        const at = dated ? new Date(message.at as string).toISOString() : stamp ?? now;
+        const dateKnown = dated || stamp !== undefined;
         fresh.push({ id: `int_${randomUUID()}`, type: 'message_external', personId, at, outcome: 'ok', text, threadKey: id, dateKnown });
       }
 
