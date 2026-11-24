@@ -283,7 +283,7 @@ describe('resolveDayLabel', () => {
 
   it('resolves month-day forms, taking the most recent past date when there is no year', () => {
     expect(resolveDayLabel('Nov 21', now)).toEqual(day(2026, 11, 21));
-    expect(resolveDayLabel('Fri, Nov 21', now)).toEqual(day(2026, 11, 21));
+    expect(resolveDayLabel('Sat, Nov 21', now)).toEqual(day(2026, 11, 21));
     expect(resolveDayLabel('November 21', now)).toEqual(day(2026, 11, 21));
     expect(resolveDayLabel('Dec 3', now)).toEqual(day(2025, 12, 3));
     expect(resolveDayLabel('Nov 21, 2025', now)).toEqual(day(2025, 11, 21));
@@ -291,6 +291,33 @@ describe('resolveDayLabel', () => {
   });
 
   it('returns undefined for anything it cannot parse', () => {
-    for (const label of ['', 'Someday', 'Nov 40', 'Foo 12', '1:47 PM', 'Nov 21 2025 extra']) expect(resolveDayLabel(label, now)).toBeUndefined();
+    for (const label of ['Mon, Nov 21', 'Dec 25, 2026', 'Nov 25, 2026', '', 'Someday', 'Nov 40', 'Foo 12', '1:47 PM', 'Nov 21 2025 extra']) expect(resolveDayLabel(label, now)).toBeUndefined();
+  });
+});
+
+describe('mergeConversation keeps what the stored mirror already says about a message', () => {
+  it('does not turn a stored outside message into an app send because an unconfirmed send has the same text', () => {
+    const unconfirmed = send('s1', 'Hi Sam', '2026-11-24T12:00:00.000Z', { outcome: 'error', error: 'unconfirmed' });
+    const first = mergeConversation([], [i('Hey'), o('Hi Sam')], [], { reachedTop: true });
+    expect(first.messages[1]).toMatchObject({ source: 'linkedin' });
+    // Anchored re-read: the outside message is inside the anchor run and is scraped again.
+    const again = mergeConversation(first.messages, [i('Hey'), o('Hi Sam')], [unconfirmed], { reachedTop: true });
+    expect(again.messages[1]).toMatchObject({ source: 'linkedin' });
+    expect(again.messages[1]!.interactionId).toBeUndefined();
+    expect(again.linked).toEqual([]);
+    // A whole replacement behaves the same.
+    const replaced = mergeConversation(first.messages, [i('Hey'), i('New'), o('Hi Sam')], [unconfirmed], { reachedTop: true });
+    expect(replaced.messages[2]).toMatchObject({ source: 'linkedin' });
+    expect(replaced.linked).toEqual([]);
+  });
+
+  it('keeps a stored app link, and does not hand its send to another identical message', () => {
+    const sent = send('s1', 'Thanks!', '2026-11-24T12:00:00.000Z');
+    const first = mergeConversation([], [i('Hey'), o('Thanks!')], [sent], { reachedTop: true });
+    expect(first.messages[1]).toMatchObject({ source: 'app', interactionId: 's1' });
+    const again = mergeConversation(first.messages, [i('Hey'), o('Thanks!'), o('Thanks!')], [sent], { reachedTop: true });
+    expect(again.messages.map((x) => x.source)).toEqual([undefined, 'app', 'linkedin']);
+    expect(again.messages[1]!.interactionId).toBe('s1');
+    expect(again.external.map((x) => x.id)).toEqual([again.messages[2]!.id]);
   });
 });
