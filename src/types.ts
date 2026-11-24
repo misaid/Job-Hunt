@@ -10,7 +10,7 @@ export type TargetStatus =
 export type InteractionType =
   | 'search' | 'invite_prepared' | 'invite_sent' | 'accept_detected'
   | 'message_prepared' | 'message_sent' | 'reply_logged' | 'reply_detected' | 'reply_cleared' | 'draft_cleared'
-  | 'followup_cleared' | 'snoozed' | 'snooze_cleared' | 'note';
+  | 'followup_cleared' | 'snoozed' | 'snooze_cleared' | 'note' | 'message_external';
 export type PersonaKind = 'hiring_manager' | 'recruiter' | 'peer' | 'other';
 export type VariantStage = 'connection_note' | 'first_message' | 'follow_up';
 
