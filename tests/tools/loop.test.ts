@@ -13,7 +13,8 @@ import type { InboxRow } from '../../src/browser/parsers.js';
 import { getMyProfile, saveMyProfile } from '../../src/tools/profile.js';
 import { AppError } from '../../src/errors.js';
 import { sendGuardedDeps } from '../../src/scheduler/runner.js';
-import type { Campaign, Person } from '../../src/types.js';
+import type { Campaign, Person, ThreadMessage } from '../../src/types.js';
+import { withFullThreadRead } from '../helpers/thread-fakes.js';
 
 let dir: string;
 let deps: Deps;
@@ -31,17 +32,17 @@ beforeEach(() => {
   const store = new Store({ stateFile: new StateFile(path.join(dir, 'state.json')), now: () => clock });
   deps = {
     store,
-    browser: {
+    browser: withFullThreadRead({
       readThread: async (slug: string) => {
         reads.push(slug);
         return [
           { direction: 'out', text: 'Hi Dana' },
           { direction: 'in', text: 'Interested — tell me more' },
-        ];
+        ] as ThreadMessage[];
       },
       readInboxList: async () => { inboxReads += 1; return inboxRows; },
       sendMessage: async () => ({ status: 'sent' }),
-    } as never,
+    }) as never,
     config: { dataDir: dir, requireHumanizer: false } as never,
     now: () => clock,
     sleep: async () => undefined,
@@ -131,10 +132,12 @@ describe('checkReplies', () => {
     const other = seed({ connected: true, slug: 'bo' });
     deps.store.appendInteraction({ type: 'message_sent', personId: person.id, campaignId: campaign.id });
     await checkReplies(deps, { personId: person.id });
-    expect(deps.store.getPerson(person.id).thread).toEqual({
+    // The saved thread is the merged conversation mirror: the same messages, now with ids and the link to the app's send.
+    expect(deps.store.getPerson(person.id).thread).toMatchObject({
       readAt: '2026-10-19T12:00:00.000Z',
       messages: [{ direction: 'out', text: 'Hi Dana' }, { direction: 'in', text: 'Interested — tell me more' }],
     });
+    expect(deps.store.getPerson(person.id).thread?.messages.every((m) => m.id !== undefined)).toBe(true);
     expect(deps.store.getPerson(other.person.id).thread).toBeUndefined();
   });
 

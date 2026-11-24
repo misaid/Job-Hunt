@@ -11,6 +11,7 @@ import { AppError } from '../../src/errors.js';
 import type { ThreadMessage } from '../../src/types.js';
 import type { InboxRow } from '../../src/browser/parsers.js';
 import { prepareMessage, sendMessage } from '../../src/tools/actions.js';
+import { withFullThreadRead } from '../helpers/thread-fakes.js';
 
 let dir: string;
 let deps: Deps;
@@ -39,7 +40,7 @@ beforeEach(() => {
   const store = new Store({ stateFile: new StateFile(path.join(dir, 'state.json')), now: () => clock });
   deps = {
     store,
-    browser: {
+    browser: withFullThreadRead({
       readThread: async (slug: string) => {
         labelsSeen.push(mutex.current());
         reads.push(slug);
@@ -56,7 +57,7 @@ beforeEach(() => {
         labelsSeen.push(mutex.current());
         return inboxRows;
       },
-    } as never,
+    }) as never,
     config: { dataDir: dir, jobhuntDir: dir, requireHumanizer: false } as never,
     now: () => clock,
     sleep: async () => undefined,

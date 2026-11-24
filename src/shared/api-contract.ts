@@ -248,7 +248,9 @@ export interface DraftCheck { ok: boolean; problems: { code: 'EMPTY' | 'FORBIDDE
 export interface VariantDraftResult { text: string; check: DraftCheck; variantId: string; code: string; unfilled: string[]; humanized?: boolean }
 export interface ReviewResult { approvalId: string; text: string; textHash: string; recipient: { personId: string; name: string; profileUrl: string; mediaKey: string | null }; checks: string[] }
 export type SendResult = { status: 'sent' | 'ambiguous'; interactionAt: string }
-export interface CheckRepliesResult { newReply: boolean; messageCount: number }
+/** What a conversation sync did: how the read matched the stored history, and what it recorded. Present only when the sync was kept. */
+export interface ConversationSyncSummary { anchored: boolean; gap: boolean; newMessages: number; externalSends: number; confirmedSends: number; removed: number }
+export interface CheckRepliesResult { newReply: boolean; messageCount: number; sync?: ConversationSyncSummary }
 export interface CheckAcceptedResult { newlyConnected: number; stillPending: number; notChecked: number }
 export interface CheckInboxResult {
   checked: number; newReplies: { personId: string; name: string }[]; ambiguous: number;

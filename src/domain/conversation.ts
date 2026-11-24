@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { normaliseText } from './inbox.js';
-import type { Interaction, ThreadMessage } from '../types.js';
+import type { Approval, Interaction, ThreadMessage } from '../types.js';
 
 /** How many of the newest stored messages must be found, in order, in the scraped list to count as the shared history. */
 const ANCHOR_SIZE = 3;
@@ -182,4 +182,33 @@ export function mergeConversation(
   });
 
   return { messages, anchor, gap, linked, external, removed };
+}
+
+/**
+ * The one unconfirmed send that a sync may confirm, or undefined. Strict, and the same guards the inbox uses: the send is the person's
+ * most recent `message_sent`, it ended unconfirmed with its approval settled `unconfirmed`, the person has no earlier OK send of that text,
+ * exactly one scraped outgoing message and exactly one outgoing message in the merged mirror carry that text, and that mirror message is the one
+ * the merge linked to this send. Anything else leaves the send unconfirmed: absence from a sync never concludes "not sent".
+ * `interactions` and `approvals` are the store's, from before the merge is applied.
+ */
+export function confirmableSend(
+  personId: string,
+  merged: readonly ThreadMessage[],
+  scraped: readonly ThreadMessage[],
+  interactions: readonly Interaction[],
+  approvals: readonly Approval[],
+): Interaction | undefined {
+  const mine = interactions.filter((i) => i.type === 'message_sent' && i.personId === personId);
+  let latest: Interaction | undefined;
+  for (const send of mine) if (latest === undefined || send.at >= latest.at) latest = send;
+  if (latest === undefined || latest.outcome !== 'error' || (latest.error !== 'ambiguous' && latest.error !== 'unconfirmed')) return undefined;
+  const text = normaliseText(latest.text ?? '');
+  if (text === '' || latest.approvalId === undefined) return undefined;
+  if (approvals.find((approval) => approval.id === latest!.approvalId)?.settledAs !== 'unconfirmed') return undefined;
+  if (mine.some((send) => send.outcome === 'ok' && send.text !== undefined && normaliseText(send.text) === text)) return undefined;
+  const outgoing = (list: readonly ThreadMessage[]): ThreadMessage[] => list.filter((message) => message.direction === 'out' && normaliseText(message.text) === text);
+  const inScrape = outgoing(scraped);
+  const inMirror = outgoing(merged);
+  if (inScrape.length !== 1 || inMirror.length !== 1 || inMirror[0]!.interactionId !== latest.id) return undefined;
+  return latest;
 }

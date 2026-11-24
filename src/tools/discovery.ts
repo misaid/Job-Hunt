@@ -9,6 +9,7 @@ import { rankPerson } from '../domain/ranking.js';
 import { awaitDelay, evaluatePacing } from '../domain/pacing.js';
 import { followUpStatus } from '../domain/followup.js';
 import { matchConfirmedSends, matchInboxReplies } from '../domain/inbox.js';
+import { confirmableSend, hasAnchor, mergeConversation } from '../domain/conversation.js';
 import { settleTarget } from './actions.js';
 import { actionLogPath, appendActionLogSafe } from './log.js';
 import { todayRungs } from '../domain/analytics.js';
@@ -176,11 +177,38 @@ export async function checkAcceptedConnections(deps: Deps, input: { campaignId?:
   return { newlyConnected, stillPending, notChecked: targets.length - batch.length };
 }
 
+/** A hash of a message's label and text. It does not depend on where the message sits in a list. */
+function inboundTextHash(message: ThreadMessage): string {
+  return createHash('sha256').update(`${message.atText ?? ''}\u0000${message.text}`.normalize('NFC'), 'utf8').digest('hex').slice(0, 24);
+}
+
 /** Identifies one inbound message in a thread: its place among the inbound messages plus a hash of its label and text. */
 export function inboundMessageKey(messages: ThreadMessage[], index: number): string {
   const message = messages[index] as ThreadMessage;
   const ordinal = messages.slice(0, index).filter((m) => m.direction === 'in').length;
-  return `${ordinal}:${createHash('sha256').update(`${message.atText ?? ''}\u0000${message.text}`.normalize('NFC'), 'utf8').digest('hex').slice(0, 24)}`;
+  return `${ordinal}:${inboundTextHash(message)}`;
+}
+
+/**
+ * The key a synced read logs a reply under: the message id from the conversation mirror plus the text hash. Unlike `inboundMessageKey`
+ * it does not change when a later read scrolls further back, because the ordinal is not part of it.
+ */
+function syncedReplyKey(message: ThreadMessage): string {
+  return `m:${message.id}:${inboundTextHash(message)}`;
+}
+
+/**
+ * True when a reply logged earlier already accounts for this inbound message. Both key formats are understood: `m:<id>:<hash>` (this read's own
+ * format, matched on the id or on the hash) and the older `<ordinal>:<hash>`, matched on the hash alone because the ordinal shifts with how far back a read
+ * went. A second, identical reply with the same time label can therefore be suppressed; counting one reply twice is the worse mistake.
+ */
+function replyAlreadyLogged(logged: readonly Interaction[], message: ThreadMessage): boolean {
+  const hash = inboundTextHash(message);
+  return logged.some((entry) => {
+    const parts = (entry.threadKey ?? '').split(':');
+    if (parts.length === 3 && parts[0] === 'm') return parts[1] === message.id || parts[2] === hash;
+    return parts.length === 2 && /^\d+$/.test(parts[0] as string) && parts[1] === hash;
+  });
 }
 
 export const checkRepliesSchema = z.object({
@@ -189,10 +217,35 @@ export const checkRepliesSchema = z.object({
 });
 
 /**
+ * The history is repaired already, so a failure past this point must not turn it back into "unconfirmed": the target moves from `unknown`
+ * to `messaged` (only from `unknown`; a missing target is not an error) and the repair is written to the action log.
+ */
+function settleConfirmedSend(deps: Deps, interaction: Interaction, tool: string, source: string): void {
+  const warnings: string[] = [];
+  try {
+    const target = interaction.campaignId === undefined || interaction.personId === undefined ? undefined : deps.store.getTarget(interaction.campaignId, interaction.personId);
+    if (target?.status === 'unknown' && interaction.campaignId !== undefined && interaction.personId !== undefined) {
+      warnings.push(...settleTarget(deps, interaction.campaignId, interaction.personId, 'messaged', interaction.variant));
+    }
+  } catch (err) {
+    warnings.push(`the target was not updated: ${err instanceof Error ? err.message : 'unknown error'}`);
+  }
+  appendActionLogSafe(actionLogPath(deps.config), {
+    at: deps.now().toISOString(), tool, outcome: 'ok',
+    ...(interaction.personId !== undefined ? { personId: interaction.personId } : {}),
+    ...(interaction.approvalId !== undefined ? { approvalId: interaction.approvalId } : {}),
+    ...(interaction.campaignId !== undefined ? { campaignId: interaction.campaignId } : {}),
+    detail: [`confirmed unconfirmed send from the ${source}`, ...warnings].join('; '),
+  });
+}
+
+/**
  * Reads exactly one conversation. Opening a thread marks it read on LinkedIn, so this is never a scan:
- * the person is required, and nothing else's thread is touched. It never changes anything on LinkedIn; it saves
- * the conversation it read onto that person so the dashboard can show it, and records a `reply_logged` for a new
- * inbound message (once per message), which is what the reply stats count.
+ * the person is required, and nothing else's thread is touched. It scrolls back only as far as the app's stored copy of the
+ * conversation, then makes that copy match LinkedIn: messages sent outside the app are recorded as `message_external`, an unconfirmed
+ * send that the conversation proves is confirmed, and the merged conversation is saved on that person so the dashboard can show it.
+ * It never changes anything on LinkedIn, and never edits or deletes an app send. A scheduled routine's guarded store refuses the sync, so a
+ * routine records and confirms nothing. It records a `reply_logged` for a new inbound message (once per message), which is what the reply stats count.
  */
 export async function checkReplies(deps: Deps, input: { personId: string; campaignId?: string }) {
   if (typeof input.personId !== 'string' || input.personId.trim() === '') {
@@ -202,7 +255,7 @@ export async function checkReplies(deps: Deps, input: { personId: string; campai
   if (person.relationship !== 'connected') {
     throw new AppError('NOT_CONNECTED', 'this person is not a confirmed connection, so there is no conversation to read', 'Run check_accepted_connections to confirm the connection first. Nothing was opened.');
   }
-  const last = deps.store.listInteractions({
+  const lastOkSend = () => deps.store.listInteractions({
     personId: person.id,
     type: 'message_sent',
     ...(input.campaignId ? { campaignId: input.campaignId } : {}),
@@ -213,19 +266,68 @@ export async function checkReplies(deps: Deps, input: { personId: string; campai
   const threads: Array<Record<string, unknown>> = [];
   const failed: Array<{ personId: string; code: string; message: string }> = [];
   try {
-    const messages = await deps.browser.readThread(person.profileSlug, person.name);
-    // Keep what was read, for this person only, so the dashboard can show the whole conversation.
-    deps.store.saveThread(person.id, messages);
+    const stored = person.thread?.messages ?? [];
+    const read = await deps.browser.readThreadFull(person.profileSlug, person.name, { stopWhen: (loaded) => hasAnchor(stored, loaded) });
+    const merge = mergeConversation(
+      stored,
+      read.messages,
+      deps.store.listInteractions({ personId: person.id, type: 'message_sent' }),
+      { reachedTop: read.reachedTop },
+    );
+    const before = deps.store.raw();
+    const confirmable = confirmableSend(person.id, merge.messages, read.messages, before.interactions, before.approvals);
+
+    // LinkedIn is the source for the mirror. A scheduled routine's guarded store refuses this write: the read still returns its
+    // messages and logs the reply, but nothing is recorded or confirmed. So that the routine does not reopen the same thread on every run,
+    // it still notes that the thread was read: with the merged messages when nothing is waiting to be recorded or confirmed, and otherwise
+    // with the messages the mirror already held, so a later sync still finds every outside message and send it has to record.
+    let recorded: number | undefined;
+    let sync: Record<string, unknown> | undefined;
+    const counts = {
+      anchored: merge.anchor.found,
+      gap: merge.gap,
+      newMessages: Math.max(0, merge.messages.length - (stored.length - merge.removed.length)),
+      removed: merge.removed.length,
+    };
+    try {
+      recorded = deps.store.applyConversationSync(person.id, merge).recorded;
+    } catch (err) {
+      if (!(err instanceof AppError) || err.code !== 'SCHEDULER_CANNOT_SEND') throw err;
+      if (merge.external.length === 0 && confirmable === undefined) {
+        deps.store.saveThread(person.id, merge.messages);
+        sync = { ...counts, externalSends: 0, confirmedSends: 0 };
+      } else {
+        deps.store.saveThread(person.id, stored.map((message) => ({ ...message })));
+      }
+    }
+
+    let confirmedSends = 0;
+    if (recorded !== undefined && confirmable !== undefined) {
+      try {
+        const interaction = deps.store.confirmUnconfirmedMessage(confirmable.id);
+        confirmedSends = 1;
+        settleConfirmedSend(deps, interaction, 'check_replies', 'conversation');
+      } catch {
+        // Left unconfirmed: the sync still stands and the read does not fail.
+      }
+    }
+    if (recorded !== undefined) sync = { ...counts, externalSends: recorded, confirmedSends };
+
+    // The merged mirror: what the person's thread now holds, or would hold when a guarded store refused to save it.
+    const messages = merge.messages;
+    const last = lastOkSend();
     const lastOut = messages.map((message) => message.direction).lastIndexOf('out');
     const newReplies = (lastOut === -1 ? messages : messages.slice(lastOut + 1))
       .filter((message) => message.direction === 'in');
     // A reply the user can see is a reply for the stats. Logged once per inbound message: reading the same
-    // thread again finds the same latest message and its key, and logs nothing.
+    // thread again finds the same latest message and its key, and logs nothing. The key does not depend on how far
+    // back the read went, and a reply logged under the older ordinal key still counts as logged.
     let replyLogged = false;
     if (newReplies.length > 0) {
       const latestIn = messages.map((message) => message.direction).lastIndexOf('in');
-      const threadKey = inboundMessageKey(messages, latestIn);
-      const already = deps.store.listInteractions({ personId: person.id, type: 'reply_logged' }).some((i) => i.threadKey === threadKey);
+      const latest = messages[latestIn] as ThreadMessage;
+      const threadKey = latest.id !== undefined ? syncedReplyKey(latest) : inboundMessageKey(messages, latestIn);
+      const already = replyAlreadyLogged(deps.store.listInteractions({ personId: person.id, type: 'reply_logged' }), latest);
       if (!already) {
         const logCampaignId = input.campaignId ?? last?.campaignId;
         deps.store.appendInteraction({ type: 'reply_logged', personId: person.id, threadKey, ...(logCampaignId ? { campaignId: logCampaignId } : {}) });
@@ -242,6 +344,7 @@ export async function checkReplies(deps: Deps, input: { personId: string; campai
       messages,
       newReplies,
       needsReply: newReplies.length > 0,
+      ...(sync !== undefined ? { sync } : {}),
     });
   } catch (err) {
     failed.push({
@@ -272,20 +375,7 @@ function confirmUnconfirmedSends(deps: Deps, rows: InboxRow[]) {
       continue;
     }
     confirmedSends.push({ personId: send.personId, name: send.name });
-    // The history is repaired already, so a failure past this point must not turn it back into "unconfirmed".
-    const warnings: string[] = [];
-    try {
-      const target = send.campaignId === undefined ? undefined : deps.store.getTarget(send.campaignId, send.personId);
-      if (target?.status === 'unknown') warnings.push(...settleTarget(deps, send.campaignId, send.personId, 'messaged', interaction.variant));
-    } catch (err) {
-      warnings.push(`the target was not updated: ${err instanceof Error ? err.message : 'unknown error'}`);
-    }
-    appendActionLogSafe(actionLogPath(deps.config), {
-      at: deps.now().toISOString(), tool: 'check_inbox', outcome: 'ok',
-      personId: send.personId, approvalId: send.approvalId,
-      ...(send.campaignId !== undefined ? { campaignId: send.campaignId } : {}),
-      detail: ['confirmed unconfirmed send from the inbox', ...warnings].join('; '),
-    });
+    settleConfirmedSend(deps, interaction, 'check_inbox', 'inbox');
   }
   return { confirmedSends, stillUnconfirmed };
 }
@@ -586,7 +676,7 @@ export function registerDiscoveryTools(server: McpServer, deps: Deps): void {
     refreshContext: z.enum(REFRESH_MODES).default('auto').describe("Default 'auto': may read the person's profile and recent activity from LinkedIn (read-only) when stored context is stale. 'force' always re-reads; 'never' uses stored data only."),
   }), (d, input) => getOutreachContext(d, { personId: input.personId, ...(input.campaignId ? { campaignId: input.campaignId } : {}), refresh: input.refreshContext }));
   registerTool(server, deps, 'check_inbox', 'Look at the LinkedIn Messaging list (the Focused inbox only) for new replies from connected people you track (messaged, or a campaign target). Read-only and does NOT open any conversation, so nothing is marked as read. Returns who replied and the latest snippet only; it also repairs an earlier message send left unconfirmed when the list proves the message is there (the latest message in that one-to-one conversation is yours and matches the text), and reports it in confirmedSends, with stillUnconfirmed listing sends it could not prove, which it never marks as not sent; conversations that do not match a tracked person are discarded. Follow up with check_replies for ONE person when the user wants to read and answer.', z.object({}), checkInbox);
-  registerTool(server, deps, 'check_replies', 'Open ONE connected person\'s conversation and return the inbound messages since your last message. Opening the thread marks it as read on LinkedIn, so personId is required and there is no bulk mode: only call this for a person the user wants to answer now. It sends nothing. It saves the thread it read on that person so the dashboard shows the whole conversation, and it records the reply (reply_logged, once per inbound message, so re-reading does not double count; replyLogged says whether it just did), so you do not need log_reply for the same message. Rate the whole thread with rate_thread.', checkRepliesSchema, checkReplies);
+  registerTool(server, deps, 'check_replies', 'Open ONE connected person\'s conversation, sync it back to the shared history (messages sent outside the app are recorded as sent from outside), and return the inbound messages since your last message. Opening the thread marks it as read on LinkedIn, so personId is required and there is no bulk mode: only call this for a person the user wants to answer now. It sends nothing. It saves the merged conversation on that person so the dashboard shows the whole conversation, and it records the reply (reply_logged, once per inbound message, so re-reading does not double count; replyLogged says whether it just did), so you do not need log_reply for the same message. Rate the whole thread with rate_thread.', checkRepliesSchema, checkReplies);
   registerTool(server, deps, 'get_person', 'Read one stored person by their internal id: profile, notes, the campaigns they are a target in, the interaction timeline and the saved conversation from the last check_replies. Reads stored data only and never opens LinkedIn (get_outreach_context is the drafting view and may browse).', z.object({ personId: z.string() }), getPerson);
   registerTool(server, deps, 'set_person_note', 'Store a personalization hook about a person.', z.object({
     personId: z.string(), note: z.string(),
