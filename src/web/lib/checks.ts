@@ -13,6 +13,8 @@ export function summarizeReplies(r: CheckRepliesResult): string {
 
 export function summarizeInbox(r: CheckInboxResult): string {
   const n = r.newReplies.length;
-  if (n === 0) return 'No new replies';
-  return n === 1 ? '1 new reply' : `${n} new replies`;
+  const replies = n === 0 ? 'No new replies' : n === 1 ? '1 new reply' : `${n} new replies`;
+  const c = r.confirmedSends?.length ?? 0;
+  if (c === 0) return replies;
+  return `${replies}, confirmed ${c} earlier ${c === 1 ? 'send' : 'sends'}`;
 }

@@ -35,9 +35,9 @@ const DEFAULT_RETRY_DELAYS_MS = [60_000, 300_000, 900_000];
 const INTERRUPTED_AFTER_MS = 10 * 60_000;
 
 const SEND_INTERACTIONS: readonly InteractionType[] = ['invite_sent', 'message_sent'];
-/** Store methods that consume, settle or cancel an approval (`update` is what `consumeApproval` locks through).
+/** Store methods that consume, settle, confirm or cancel an approval (`update` is what `consumeApproval` locks through).
  * Creating an approval (a draft) stays allowed. */
-const BLOCKED_STORE_METHODS = new Set<PropertyKey>(['update', 'settleApproval', 'cancelApproval', 'replaceAll']);
+const BLOCKED_STORE_METHODS = new Set<PropertyKey>(['update', 'settleApproval', 'cancelApproval', 'confirmUnconfirmedMessage', 'replaceAll']);
 
 /** Ids of runs this process is executing right now. A stale-run sweep must never fail one of these. */
 const executing = new Set<string>();

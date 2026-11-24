@@ -8,12 +8,15 @@ import { AppError } from '../errors.js';
 import { rankPerson } from '../domain/ranking.js';
 import { awaitDelay, evaluatePacing } from '../domain/pacing.js';
 import { followUpStatus } from '../domain/followup.js';
-import { matchInboxReplies } from '../domain/inbox.js';
+import { matchConfirmedSends, matchInboxReplies } from '../domain/inbox.js';
+import { settleTarget } from './actions.js';
+import { actionLogPath, appendActionLogSafe } from './log.js';
 import { todayRungs } from '../domain/analytics.js';
 import { buildPersonContext } from '../domain/draft-context.js';
 import { refreshPersonContext } from '../domain/context.js';
 import { isSchedulerSkipNote } from '../shared/markers.js';
-import type { Campaign, Person, RawPerson, ThreadMessage } from '../types.js';
+import type { InboxRow } from '../browser/parsers.js';
+import type { Campaign, Interaction, Person, RawPerson, ThreadMessage } from '../types.js';
 
 const unique = <T>(items: T[]): T[] => [...new Set(items)];
 
@@ -251,8 +254,45 @@ export async function checkReplies(deps: Deps, input: { personId: string; campai
 }
 
 /**
+ * Repair earlier message sends that ended unconfirmed, for the ones the Messaging list proves (see
+ * `matchConfirmedSends`). A person whose repair fails stays unconfirmed (a scheduled routine's guarded store
+ * refuses it, for one), and the rest carry on: nothing here may stop reply detection.
+ */
+function confirmUnconfirmedSends(deps: Deps, rows: InboxRow[]) {
+  const state = deps.store.raw();
+  const matched = matchConfirmedSends(rows, state.people, state.interactions, state.approvals);
+  const confirmedSends: { personId: string; name: string }[] = [];
+  const stillUnconfirmed = [...matched.stillUnconfirmed];
+  for (const send of matched.confirmed) {
+    let interaction: Interaction;
+    try {
+      interaction = deps.store.confirmUnconfirmedMessage(send.interactionId);
+    } catch {
+      stillUnconfirmed.push({ personId: send.personId, name: send.name });
+      continue;
+    }
+    confirmedSends.push({ personId: send.personId, name: send.name });
+    // The history is repaired already, so a failure past this point must not turn it back into "unconfirmed".
+    const warnings: string[] = [];
+    try {
+      const target = send.campaignId === undefined ? undefined : deps.store.getTarget(send.campaignId, send.personId);
+      if (target?.status === 'unknown') warnings.push(...settleTarget(deps, send.campaignId, send.personId, 'messaged', interaction.variant));
+    } catch (err) {
+      warnings.push(`the target was not updated: ${err instanceof Error ? err.message : 'unknown error'}`);
+    }
+    appendActionLogSafe(actionLogPath(deps.config), {
+      at: deps.now().toISOString(), tool: 'check_inbox', outcome: 'ok',
+      personId: send.personId, approvalId: send.approvalId,
+      ...(send.campaignId !== undefined ? { campaignId: send.campaignId } : {}),
+      detail: ['confirmed unconfirmed send from the inbox', ...warnings].join('; '),
+    });
+  }
+  return { confirmedSends, stillUnconfirmed };
+}
+
+/**
  * Look at the Messaging list for new replies from people you track, without opening any conversation, so
- * nothing is marked as read. Each new reply is saved as `reply_detected` with the snippet LinkedIn shows.
+ * nothing is marked as read. It also confirms unconfirmed message sends the list proves. Each new reply is saved as `reply_detected` with the snippet LinkedIn shows.
  * Conversations that do not match a connected person you have messaged are dropped, never stored or returned.
  */
 export async function checkInbox(deps: Deps, _input: Record<string, never>) {
@@ -263,6 +303,7 @@ export async function checkInbox(deps: Deps, _input: Record<string, never>) {
     throw new AppError('SELECTOR_FAILED', 'no conversations were read from the Messaging list', 'Run check_inbox again. If it keeps coming back empty, open LinkedIn and check that the Messaging list under Focused shows conversations.');
   }
   const state = deps.store.raw();
+  const { confirmedSends, stillUnconfirmed } = confirmUnconfirmedSends(deps, rows);
   const { detections, ambiguous } = matchInboxReplies(rows, state.people, state.interactions, state.targets);
   const newReplies = detections.map((detection) => {
     deps.store.appendInteraction({
@@ -272,7 +313,7 @@ export async function checkInbox(deps: Deps, _input: Record<string, never>) {
     });
     return { personId: detection.personId, name: deps.store.getPerson(detection.personId).name, snippet: detection.snippet, dateLabel: detection.dateLabel };
   });
-  return { checked: rows.length, newReplies, ambiguous };
+  return { checked: rows.length, newReplies, ambiguous, confirmedSends, stillUnconfirmed };
 }
 
 function rerankTargets(deps: Deps, person: Person): void {
@@ -543,7 +584,7 @@ export function registerDiscoveryTools(server: McpServer, deps: Deps): void {
     personId: z.string(), campaignId: z.string().optional(),
     refreshContext: z.enum(REFRESH_MODES).default('auto').describe("Default 'auto': may read the person's profile and recent activity from LinkedIn (read-only) when stored context is stale. 'force' always re-reads; 'never' uses stored data only."),
   }), (d, input) => getOutreachContext(d, { personId: input.personId, ...(input.campaignId ? { campaignId: input.campaignId } : {}), refresh: input.refreshContext }));
-  registerTool(server, deps, 'check_inbox', 'Look at the LinkedIn Messaging list (the Focused inbox only) for new replies from connected people you track (messaged, or a campaign target). Read-only and does NOT open any conversation, so nothing is marked as read. Returns who replied and the latest snippet only; conversations that do not match a tracked person are discarded. Follow up with check_replies for ONE person when the user wants to read and answer.', z.object({}), checkInbox);
+  registerTool(server, deps, 'check_inbox', 'Look at the LinkedIn Messaging list (the Focused inbox only) for new replies from connected people you track (messaged, or a campaign target). Read-only and does NOT open any conversation, so nothing is marked as read. Returns who replied and the latest snippet only; it also repairs an earlier message send left unconfirmed when the list proves the message is there (the latest message in that one-to-one conversation is yours and matches the text), and reports it in confirmedSends, with stillUnconfirmed listing sends it could not prove, which it never marks as not sent; conversations that do not match a tracked person are discarded. Follow up with check_replies for ONE person when the user wants to read and answer.', z.object({}), checkInbox);
   registerTool(server, deps, 'check_replies', 'Open ONE connected person\'s conversation and return the inbound messages since your last message. Opening the thread marks it as read on LinkedIn, so personId is required and there is no bulk mode: only call this for a person the user wants to answer now. It sends nothing. It saves the thread it read on that person so the dashboard shows the whole conversation, and it records the reply (reply_logged, once per inbound message, so re-reading does not double count; replyLogged says whether it just did), so you do not need log_reply for the same message. Rate the whole thread with rate_thread.', checkRepliesSchema, checkReplies);
   registerTool(server, deps, 'get_person', 'Read one stored person by their internal id: profile, notes, the campaigns they are a target in, the interaction timeline and the saved conversation from the last check_replies. Reads stored data only and never opens LinkedIn (get_outreach_context is the drafting view and may browse).', z.object({ personId: z.string() }), getPerson);
   registerTool(server, deps, 'set_person_note', 'Store a personalization hook about a person.', z.object({
