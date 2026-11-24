@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useReducer, useRef, useState, type Ref } from 'react';
+import { Fragment, useCallback, useEffect, useReducer, useRef, useState, type Ref } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { AlarmClock, Check } from 'lucide-react';
+import { AlarmClock, Check, Paperclip } from 'lucide-react';
 import { ApiError, useEndpoint, postJson } from '@/lib/api';
 import { useActionsAvailable } from '@/lib/actions-available';
 import { browserBusyText, canReview, describeActionError, READONLY_TEXT, draftSeed, variantSeed, CHECK_DEBOUNCE_MS, ReviewFlow, type ActionError } from '@/lib/compose';
@@ -877,23 +877,46 @@ const SENTIMENT_CHIP = { positive: 'bg-mint-soft text-mint-ink', neutral: 'bg-su
  */
 export function ThreadView({ name, conversation: convo }: { name: string; conversation: Conversation }) {
   const preview = convo.messages.some((bubble) => bubble.unopened);
+  // A saved thread with no messages is a read that never synced, not a conversation that was read in full.
+  const notSynced = convo.full && convo.messages.length === 0;
+  let day: string | undefined;
   return (
     <div className="space-y-2">
-      {convo.full && convo.readAt !== null ? (
+      {convo.full && convo.readAt !== null && !notSynced ? (
         <p className="flex items-center gap-2 text-xs text-ink-muted">
           Full conversation · read {formatAge(convo.readAt, new Date())}
           {convo.sentiment === null ? null : <span className={`rounded-full px-2 py-0.5 font-bold ${SENTIMENT_CHIP[convo.sentiment]}`}>Overall: {convo.sentiment}</span>}
         </p>
       ) : null}
-      {convo.messages.map((bubble) => (
-        <div key={bubble.id} className={`max-w-[85%] rounded-2xl px-3 py-2 text-sm ${bubble.direction === 'out' ? 'ml-auto bg-violet text-on-violet' : 'bg-surface-2 text-ink'}`}>
-          <small className="block text-[11px]">
-            {bubble.direction === 'out' ? 'You' : name} · {bubble.label ?? formatAge(bubble.at, new Date())}{bubble.unopened ? ' · Preview only' : ''}
-          </small>
-          {bubble.text}
-        </div>
-      ))}
-      {convo.messages.length === 0 ? <p className="text-sm text-ink-muted">No messages.</p> : null}
+      {convo.messages.map((bubble) => {
+        // One heading per run of the same LinkedIn day. A message without a day label (a legacy one) starts no heading and does not end a run.
+        const heading = bubble.dayLabel !== undefined && bubble.dayLabel !== day ? bubble.dayLabel : null;
+        if (bubble.dayLabel !== undefined) day = bubble.dayLabel;
+        const sentFrom = bubble.direction !== 'out' ? null : bubble.source === 'app' ? 'Sent from the app' : bubble.source === 'linkedin' ? 'Sent on LinkedIn' : null;
+        return (
+          <Fragment key={bubble.id}>
+            {heading === null ? null : <h4 className="pt-1 text-center text-[11px] font-bold uppercase tracking-wide text-ink-muted">{heading}</h4>}
+            {bubble.gapBefore === true ? <p className="text-center text-xs text-ink-muted">Earlier history not loaded</p> : null}
+            <div className={`max-w-[85%] rounded-2xl px-3 py-2 text-sm ${bubble.direction === 'out' ? 'ml-auto bg-violet text-on-violet' : 'bg-surface-2 text-ink'}`}>
+              <small className="block text-[11px]">
+                {bubble.direction === 'out' ? 'You' : name} · {bubble.label ?? formatAge(bubble.at, new Date())}{sentFrom === null ? '' : ` · ${sentFrom}`}{bubble.unopened ? ' · Preview only' : ''}
+              </small>
+              {bubble.text}
+              {bubble.attachments === undefined ? null : (
+                <span className="mt-1 flex flex-wrap gap-1">
+                  {bubble.attachments.map((file, index) => (
+                    <span key={`${file.name}-${index}`} className="inline-flex max-w-full items-center gap-1 rounded-full bg-black/10 px-2 py-0.5 text-[11px] font-bold">
+                      <Paperclip className="h-3 w-3 shrink-0" aria-hidden="true" />
+                      <span className="truncate">{file.name}</span>
+                    </span>
+                  ))}
+                </span>
+              )}
+            </div>
+          </Fragment>
+        );
+      })}
+      {convo.messages.length === 0 ? <p className="text-sm text-ink-muted">{notSynced ? 'Not synced from LinkedIn yet.' : 'No messages.'}</p> : null}
       {preview ? (
         <p className="rounded-xl bg-sun-soft px-3 py-2 text-xs text-sun-ink">
           Read thread and draft opens the conversation and marks it seen.

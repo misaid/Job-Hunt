@@ -94,6 +94,66 @@ describe('ThreadView', () => {
     expect(html).not.toContain('Overall:');
   });
 
+  it('labels an outgoing message by where it was sent from, and leaves legacy and incoming ones unlabelled', () => {
+    const html = renderToStaticMarkup(<ThreadView name="Dana" conversation={conv({ full: true, readAt: at, messages: [
+      msg({ id: '1', direction: 'out', text: 'From the app', source: 'app' }),
+      msg({ id: '2', direction: 'out', text: 'From my phone', source: 'linkedin' }),
+      msg({ id: '3', direction: 'out', text: 'Legacy send' }),
+      msg({ id: '4', direction: 'in', text: 'A reply' }),
+    ] })} />);
+    expect(html.match(/Sent from the app/g)).toHaveLength(1);
+    expect(html.match(/Sent on LinkedIn/g)).toHaveLength(1);
+    expect(html).toContain('Legacy send');
+  });
+
+  it('shows an attachment as a file chip with its name, with or without text', () => {
+    const html = renderToStaticMarkup(<ThreadView name="Dana" conversation={conv({ full: true, readAt: at, messages: [
+      msg({ id: '1', direction: 'out', text: 'See attached', attachments: [{ name: 'Resume.pdf' }, { name: 'Cover letter.docx' }] }),
+      msg({ id: '2', direction: 'in', text: '', attachments: [{ name: 'Portfolio.zip' }] }),
+    ] })} />);
+    expect(html).toContain('Resume.pdf');
+    expect(html).toContain('Cover letter.docx');
+    expect(html).toContain('Portfolio.zip');
+    expect(html).toContain('See attached');
+    expect(html).not.toContain('<a ');
+  });
+
+  it('shows an earlier-history note above a gap marker and nowhere else', () => {
+    const html = renderToStaticMarkup(<ThreadView name="Dana" conversation={conv({ full: true, readAt: at, messages: [
+      msg({ id: '1', text: 'before the gap' }),
+      msg({ id: '2', text: 'after the gap', gapBefore: true }),
+    ] })} />);
+    expect(html.match(/Earlier history not loaded/g)).toHaveLength(1);
+    expect(html.indexOf('Earlier history not loaded')).toBeGreaterThan(html.indexOf('before the gap'));
+    expect(html.indexOf('Earlier history not loaded')).toBeLessThan(html.indexOf('after the gap'));
+  });
+
+  it('groups by LinkedIn day heading when messages carry one, one heading per run', () => {
+    const html = renderToStaticMarkup(<ThreadView name="Dana" conversation={conv({ full: true, readAt: at, messages: [
+      msg({ id: '1', text: 'a', dayLabel: 'Mon' }),
+      msg({ id: '2', text: 'b', dayLabel: 'Mon' }),
+      msg({ id: '3', text: 'c', dayLabel: 'Today' }),
+    ] })} />);
+    expect(html.match(/>Mon</g)).toHaveLength(1);
+    expect(html.match(/>Today</g)).toHaveLength(1);
+  });
+
+  it('renders an old payload without the new fields exactly as before: no headings, labels, chips or notes', () => {
+    const html = renderToStaticMarkup(<ThreadView name="Dana" conversation={conv({ full: true, readAt: at, messages: [msg({ text: 'Hello', label: '1:47 PM' }), msg({ id: '2', direction: 'out', text: 'Hi Dana', label: 'Oct 18' })] })} />);
+    expect(html).not.toContain('Sent from the app');
+    expect(html).not.toContain('Sent on LinkedIn');
+    expect(html).not.toContain('Earlier history');
+    expect(html).not.toContain('<h4');
+    expect(html).toContain('Dana · 1:47 PM');
+    expect(html).toContain('You · Oct 18');
+  });
+
+  it('does not call an empty mirror a full conversation: it is not synced yet', () => {
+    const html = renderToStaticMarkup(<ThreadView name="Dana" conversation={conv({ full: true, readAt: at, messages: [] })} />);
+    expect(html).not.toContain('Full conversation');
+    expect(html).toContain('Not synced');
+  });
+
   it('says there are no messages for an empty thread', () => {
     expect(renderToStaticMarkup(<ThreadView name="Dana" conversation={conv({})} />)).toContain('No messages.');
   });

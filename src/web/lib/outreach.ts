@@ -1,5 +1,6 @@
 import type { RungEntry, RungKey, RungsPayload } from '../../shared/analytics-contract.js';
 import type { PersonInteractionRow, VariantPayload } from '../../shared/api-contract.js';
+import type { ThreadMessage } from '../../types.js';
 
 /** An accept from the last this-many days is a fresh one to say hi to; an older one is just a connection you can message. */
 export const FRESH_ACCEPT_DAYS = 7;
@@ -60,9 +61,19 @@ export interface Bubble {
   at: string;
   /** True for a reply known only from the inbox list preview: the full thread has not been read. */
   unopened: boolean;
-  /** LinkedIn's own time label for a message read from the thread, such as "1:47 PM". */
+  /** LinkedIn's own time label for a message read from the thread, such as "1:47 PM". Also "date unknown" for an outside message nothing could date. */
   label?: string;
+  /** Where an outgoing message was sent from. Absent on a legacy message and on an incoming one. */
+  source?: 'app' | 'linkedin';
+  /** The day heading LinkedIn showed above the message. Messages without one are not grouped. */
+  dayLabel?: string;
+  attachments?: { name: string }[];
+  /** Older history than this message was not loaded. */
+  gapBefore?: true;
 }
+
+/** What a bubble says in place of a time when an outside message cannot be dated: never the time of the sync. */
+export const DATE_UNKNOWN = 'date unknown';
 
 /** People whose reply is waiting, which is what the Outreach tab badge counts. */
 export function waitingReplyCount(rungs: RungsPayload): number {
@@ -80,6 +91,7 @@ export function bubbles(interactions: readonly PersonInteractionRow[]): Bubble[]
       text: row.text ?? '',
       at: row.at,
       unopened: row.type === 'reply_detected',
+      ...(row.type === 'message_external' ? { source: 'linkedin' as const, ...(row.dateKnown === true ? {} : { label: DATE_UNKNOWN }) } : {}),
     }))
     .sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
 }
@@ -114,18 +126,29 @@ export interface Conversation {
  */
 export function conversation(
   interactions: readonly PersonInteractionRow[],
-  thread: { readAt: string; sentiment?: 'positive' | 'neutral' | 'negative' | null; messages: readonly { direction: 'in' | 'out'; text: string; atText?: string }[] } | null,
+  thread: { readAt: string; sentiment?: 'positive' | 'neutral' | 'negative' | null; messages: readonly ThreadMessage[] } | null,
 ): Conversation {
   const others = bubbles(interactions);
   if (thread === null) return { messages: others, full: false, readAt: null, sentiment: null };
-  const saved: Bubble[] = thread.messages.map((message, index) => ({
-    id: `thread-${index}`,
-    direction: message.direction,
-    text: message.text,
-    at: thread.readAt,
-    unopened: false,
-    ...(message.atText === undefined ? {} : { label: message.atText }),
-  }));
+  // An outside message is dated by the record the sync made for it, which says whether its time is real or only the sync time.
+  const outside = new Map(interactions.flatMap((row) => (row.type === 'message_external' && row.threadKey !== undefined ? [[row.threadKey, row] as const] : [])));
+  const saved: Bubble[] = thread.messages.map((message, index) => {
+    const record = message.id === undefined ? undefined : outside.get(message.id);
+    const undated = message.source === 'linkedin' && message.at === undefined && (record === undefined || record.dateKnown !== true);
+    const label = message.atText ?? (undated ? DATE_UNKNOWN : undefined);
+    return {
+      id: `thread-${index}`,
+      direction: message.direction,
+      text: message.text,
+      at: message.at ?? (message.source === 'linkedin' && record?.dateKnown === true ? record.at : thread.readAt),
+      unopened: false,
+      ...(label === undefined ? {} : { label }),
+      ...(message.source === undefined ? {} : { source: message.source }),
+      ...(message.dayLabel === undefined ? {} : { dayLabel: message.dayLabel }),
+      ...(message.attachments === undefined || message.attachments.length === 0 ? {} : { attachments: message.attachments }),
+      ...(message.gapBefore === true ? { gapBefore: true as const } : {}),
+    };
+  });
   const newer = others.filter((bubble) => bubble.unopened && bubble.at > thread.readAt);
   return { messages: [...saved, ...newer], full: true, readAt: thread.readAt, sentiment: thread.sentiment ?? null };
 }

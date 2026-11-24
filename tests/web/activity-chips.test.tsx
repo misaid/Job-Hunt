@@ -51,10 +51,18 @@ describe('interactionChips', () => {
     expect(summary).toBe('4 events, 1 message sent, 1 reply');
     expect(earlier).toBe(0);
   });
+  it('says date unknown on the chip of an outside message the sync could not date', () => {
+    const { chips } = interactionChips([
+      row({ id: 'b', type: 'message_external', at: '2026-11-03T12:00:00.000Z', text: 'x', campaignId: null, dateKnown: false }),
+      row({ id: 'c', type: 'message_external', at: '2026-11-04T12:00:00.000Z', text: 'y', campaignId: null }),
+    ]);
+    expect(chips.map((c) => c.label)).toEqual(['Sent on LinkedIn, date unknown', 'Sent on LinkedIn, date unknown']);
+    expect(chips[0]?.title).toBe('Date unknown');
+  });
   it('words a message sent outside the app as sent on LinkedIn, and does not count it as an app send', () => {
     const { chips, summary } = interactionChips([
       row({ id: 'a', type: 'message_sent', at: '2026-11-02T12:00:00.000Z' }),
-      row({ id: 'b', type: 'message_external', at: '2026-11-03T12:00:00.000Z', text: 'Sent from my phone', campaignId: null }),
+      row({ id: 'b', type: 'message_external', at: '2026-11-03T12:00:00.000Z', text: 'Sent from my phone', campaignId: null, dateKnown: true }),
     ]);
     expect(chips.map((c) => c.label)).toEqual(['Message sent, Nov 2', 'Sent on LinkedIn, Nov 3']);
     expect(chips[1]).toMatchObject({ glyph: 'send', tone: 'violet' });
@@ -148,9 +156,24 @@ describe('PersonDetail interaction chips', () => {
     expect(html).toContain('<ol');
   });
   it('shows a message sent outside the app on the timeline as sent on LinkedIn, with its text', () => {
-    const html = render({ ...payload, interactions: [row({ id: 'int_x', type: 'message_external', at: '2026-11-02T12:00:00.000Z', text: 'Sent from my phone', campaignId: null })] });
+    const html = render({ ...payload, interactions: [row({ id: 'int_x', type: 'message_external', at: '2026-11-02T12:00:00.000Z', text: 'Sent from my phone', campaignId: null, dateKnown: true })] });
     expect(html).toContain('Sent on LinkedIn');
     expect(html).toContain('Sent from my phone');
+  });
+  it('shows an undated outside message as date unknown on the timeline, in its own group, never as the sync day', () => {
+    const html = render({ ...payload, interactions: [
+      row({ id: 'int_a', type: 'message_sent', at: '2026-11-01T12:00:00.000Z', text: 'App one' }),
+      row({ id: 'int_x', type: 'message_external', at: '2026-11-02T12:00:00.000Z', text: 'Sent from my phone', campaignId: null, dateKnown: false }),
+    ] });
+    expect(html).toContain('Date unknown');
+    expect(html).toContain('date unknown');
+    expect(html).not.toContain('Nov 2');
+    expect(html).toContain('Nov 1');
+  });
+  it('treats a missing dateKnown on an outside message as undated, like an older export', () => {
+    const html = render({ ...payload, interactions: [row({ id: 'int_x', type: 'message_external', at: '2026-11-02T12:00:00.000Z', text: 'Sent from my phone', campaignId: null })] });
+    expect(html).toContain('Date unknown');
+    expect(html).not.toContain('Nov 2');
   });
   it('keeps the empty line when there is no activity', () => {
     const html = render({ ...payload, interactions: [] });

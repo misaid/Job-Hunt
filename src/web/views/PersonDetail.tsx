@@ -14,6 +14,7 @@ import { statusLabel } from '@/lib/labels';
 import { browserBusyText, READONLY_TEXT } from '@/lib/compose';
 import type { PersonActions } from '@/lib/person-actions';
 import { backLabel } from '@/lib/outreach';
+import { isUndatedOutside } from '@/lib/activity';
 import { cn } from '@/lib/utils';
 import { isSchedulerSkipNote } from '../../shared/markers';
 import type { PersonDetailPayload, PersonInteractionRow } from '../../shared/api-contract';
@@ -163,7 +164,12 @@ function dayKey(at: string): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
+/** The bucket for an outside message the sync could not date: its stored time is the sync time, so it never joins a real day. */
+const UNDATED_DAY = 'unknown';
+const isUndated = (step: ChainStep): boolean => step.kind === 'external' && step.event !== undefined && isUndatedOutside(step.event);
+
 function formatDay(day: string): string {
+  if (day === UNDATED_DAY) return 'Date unknown';
   const [year, month, date] = day.split('-').map(Number);
   if (year === undefined || month === undefined || date === undefined) return day;
   return new Date(year, month - 1, date).toLocaleDateString('en-US', {
@@ -231,7 +237,7 @@ export default function PersonDetail({ payload, onBack, onOpenCampaign, onReply,
 
   const days: { day: string; steps: ChainStep[] }[] = [];
   for (const step of chain) {
-    const day = dayKey(step.at);
+    const day = isUndated(step) ? UNDATED_DAY : dayKey(step.at);
     const bucket = days[days.length - 1];
     if (bucket !== undefined && bucket.day === day) bucket.steps.push(step);
     else days.push({ day, steps: [step] });
@@ -495,33 +501,39 @@ const DISABLED_WITH_REASON = 'disabled:pointer-events-auto disabled:cursor-not-a
 
 /** The check for this person's stage (replies once connected, acceptance while a request is out or unknown), and the snooze choices. The check is also disabled while read-only or while something else holds the browser; every button is disabled while any action runs. */
 function ActionBar({ actions, relationship, status, browserBusy }: { actions: PersonActions; relationship: string; status: string | null; browserBusy: string | null }) {
-  // Read-only and a busy browser turn off only the check, which needs the browser. Snooze is a local write and stays usable.
+  // Read-only and a busy browser turn off only the checks, which need the browser. Snooze is a local write and stays usable.
   const busy = actions.busy !== null;
-  const check = relationship === 'connected'
-    ? { busy: 'replies', label: 'Check replies', run: actions.onCheckReplies }
+  const checks = relationship === 'connected'
+    ? [
+        { busy: 'replies', label: 'Check replies', running: 'Checking…', run: actions.onCheckReplies },
+        { busy: 'sync', label: 'Sync with LinkedIn', running: 'Syncing…', run: actions.onSyncConversation },
+      ]
     : status === 'requested' || status === 'unknown'
-      ? { busy: 'accepted', label: 'Check if accepted', run: actions.onCheckAccepted }
-      : null;
-  const running = check !== null && actions.busy === check.busy;
-  // A running check is what holds the browser: it reads "Checking…", not "busy".
-  const waitsForBrowser = browserBusy !== null && !running;
-  const reason = actions.readonly ? READONLY_TEXT : waitsForBrowser ? browserBusyText(browserBusy) : undefined;
+      ? [{ busy: 'accepted', label: 'Check if accepted', running: 'Checking…', run: actions.onCheckAccepted }]
+      : [];
   return (
     <div className="flex flex-wrap items-center gap-2">
-      {check === null ? null : (
-        <Button
-          type="button"
-          variant="soft"
-          size="sm"
-          disabled={busy || actions.readonly || waitsForBrowser}
-          aria-busy={running ? true : undefined}
-          title={reason}
-          className={DISABLED_WITH_REASON}
-          onClick={check.run}
-        >
-          {running ? <><Spinner />Checking…</> : check.label}
-        </Button>
-      )}
+      {checks.map((check) => {
+        const running = actions.busy === check.busy;
+        // A running check is what holds the browser: it reads "Checking…", not "busy".
+        const waitsForBrowser = browserBusy !== null && !running;
+        const reason = actions.readonly ? READONLY_TEXT : waitsForBrowser ? browserBusyText(browserBusy) : undefined;
+        return (
+          <Button
+            key={check.busy}
+            type="button"
+            variant="soft"
+            size="sm"
+            disabled={busy || actions.readonly || waitsForBrowser}
+            aria-busy={running ? true : undefined}
+            title={reason}
+            className={DISABLED_WITH_REASON}
+            onClick={check.run}
+          >
+            {running ? <><Spinner />{check.running}</> : check.label}
+          </Button>
+        );
+      })}
       <SnoozeGroup disabled={busy} onSnooze={actions.onSnooze} />
     </div>
   );
@@ -567,7 +579,7 @@ function ChainStepCard({ step, at, campaign, showCampaign, onOpenCampaign }: Cha
             {campaign.company}
           </button>
         ) : null}
-        <span className="ml-auto shrink-0 text-[11px] text-muted-foreground">{formatAge(step.at, at)}</span>
+        <span className="ml-auto shrink-0 text-[11px] text-muted-foreground">{isUndated(step) ? 'date unknown' : formatAge(step.at, at)}</span>
       </div>
       {text === null || text.trim() === '' ? (
         step.kind === 'invite' && step.sent !== undefined ? (
