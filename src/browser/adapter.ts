@@ -734,18 +734,29 @@ export class PlaywrightBrowser implements Browser {
     if (profileUrlFromThread && !profileUrlFromThread.includes(slug)) {
       throw new AppError('STALE_THREAD', `the open conversation links to a different profile (${profileUrlFromThread})`, 'Call close_overlay, then retry.');
     }
-    const html = await withArtifacts(this.session.page, this.artifactsDir, 'thread-read', async () => {
-      const page = this.session.page;
-      await page.getByRole('link', { name: SELECTORS.messageButton }).first().click({ timeout: 10_000 });
-      const conversation = await this.findConversation(recipientName);
-      if (!conversation) throw this.wrongRecipient(recipientName, await this.openConversationRecipients());
-      // A brand-new thread has no delivered body; waiting briefly lets an
-      // existing thread render its history without failing the read.
-      await conversation.bubble.locator(SELECTORS.sentMessageBody).first().waitFor({ timeout: 5_000 }).catch(() => undefined);
-      // The conversation overlay now lives in the #interop-outlet shadow root, which page.content() leaves out.
-      const overlay = await page.evaluate(() => document.querySelector('#interop-outlet')?.shadowRoot?.innerHTML ?? '').catch(() => '');
-      return `${await page.content()}\n${overlay}`;
-    });
+    // Whatever an earlier send or read left open would otherwise win the search below: LinkedIn reuses the open
+    // bubble instead of opening this person's, and the read fails naming the previous person. A bubble holding
+    // unsent text is kept (drafts are never discarded), and the recipient check still guards the read.
+    await this.closeOpenConversations();
+    let html: string;
+    try {
+      html = await withArtifacts(this.session.page, this.artifactsDir, 'thread-read', async () => {
+        const page = this.session.page;
+        await page.getByRole('link', { name: SELECTORS.messageButton }).first().click({ timeout: 10_000 });
+        const conversation = await this.findConversation(recipientName);
+        if (!conversation) throw this.wrongRecipient(recipientName, await this.openConversationRecipients());
+        // A brand-new thread has no delivered body; waiting briefly lets an
+        // existing thread render its history without failing the read.
+        await conversation.bubble.locator(SELECTORS.sentMessageBody).first().waitFor({ timeout: 5_000 }).catch(() => undefined);
+        // The conversation overlay now lives in the #interop-outlet shadow root, which page.content() leaves out.
+        const overlay = await page.evaluate(() => document.querySelector('#interop-outlet')?.shadowRoot?.innerHTML ?? '').catch(() => '');
+        return `${await page.content()}\n${overlay}`;
+      });
+    } catch (err) {
+      // A failed read must not leave the thread it ran into open for the next person's read or send.
+      await this.closeOpenConversations().catch(() => undefined);
+      throw err;
+    }
     await this.closeOpenConversations();
     return parseThreadHtml(html);
   }
