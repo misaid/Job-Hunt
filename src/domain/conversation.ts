@@ -283,7 +283,8 @@ export function confirmableSend(
   // that was read no later than the send and does not already hold this message; without one (including a first-ever sync) nothing proves the
   // message arrived after the send, and the send stays unconfirmed (check_inbox or a manual resolve can still settle it).
   if (before.messages.length === 0 || before.readAt === undefined || before.readAt > latest.at) return undefined;
-  if (before.messages.some((message) => keyOf(message) === keyOf(inMirror[0]!))) return undefined;
+  // Compared by direction and text alone: an attachment the scrape missed must not hide an old copy.
+  if (outgoing(before.messages).length > 0) return undefined;
   // An outside message with this text was already recorded: this may be it.
   if (interactions.some((i) => i.type === 'message_external' && i.personId === personId && i.text !== undefined && normaliseText(i.text) === text)) return undefined;
 
