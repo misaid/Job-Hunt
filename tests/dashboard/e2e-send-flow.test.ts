@@ -10,6 +10,7 @@ import { createDashboardActions, textHash } from '../../src/dashboard/actions-im
 import { startDashboardServer, type DashboardServer } from '../../src/dashboard/server.js';
 import { loadConfig } from '../../src/config.js';
 import type { ClaudeRunner } from '../../src/agent/claude-draft.js';
+import { withFullThreadRead } from '../helpers/thread-fakes.js';
 import type { ThreadMessage } from '../../src/types.js';
 
 // No live LinkedIn, no real Claude: a recording browser and a canned runner behind the real HTTP server.
@@ -31,10 +32,10 @@ beforeEach(async () => {
   sends = [];
   reads = [];
   const store = new Store({ stateFile: new StateFile(path.join(dir, 'state.json')), now: () => clock });
-  const browser = {
+  const browser = withFullThreadRead({
     readThread: async (slug: string) => { reads.push(slug); return thread; },
     sendMessage: async (slug: string, text: string, name: string) => { sends.push({ slug, text, name }); return { status: 'sent' as const }; },
-  };
+  });
   deps = { store, browser: browser as never, config: { dataDir: dir, jobhuntDir: dir, requireHumanizer: false } as never, now: () => clock, sleep: async () => undefined, random: () => 0.5 };
   const campaign = store.createCampaign({ company: 'Acme', roleTitle: 'Staff Engineer', jobDescription: 'Build.' });
   const person = store.upsertPerson({

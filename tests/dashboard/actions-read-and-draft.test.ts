@@ -8,6 +8,7 @@ import type { Deps } from '../../src/deps.js';
 import { BrowserMutex } from '../../src/runtime/browser-mutex.js';
 import { createDashboardActions, textHash } from '../../src/dashboard/actions-impl.js';
 import { AppError } from '../../src/errors.js';
+import { withFullThreadRead } from '../helpers/thread-fakes.js';
 import type { ThreadMessage } from '../../src/types.js';
 import type { ClaudeRunner } from '../../src/agent/claude-draft.js';
 import { isHumanized } from '../../src/humanize/ledger.js';
@@ -39,14 +40,14 @@ beforeEach(() => {
   const store = new Store({ stateFile: new StateFile(path.join(dir, 'state.json')), now: () => clock });
   deps = {
     store,
-    browser: {
+    browser: withFullThreadRead({
       readThread: async (slug: string) => {
         reads.push(slug);
         if (hold) await hold;
         if (readError) throw readError;
         return thread;
       },
-    } as never,
+    }) as never,
     config: { dataDir: dir, jobhuntDir: dir, requireHumanizer: false } as never,
     now: () => clock,
     sleep: async () => undefined,
@@ -78,7 +79,7 @@ const approvals = () => deps.store.raw().approvals.length;
 describe('readAndDraft', () => {
   it('reads the thread, rates it, drafts, checks the draft, and creates no approval', async () => {
     const res = await make().readAndDraft(personId);
-    expect(res.messages).toEqual(thread);
+    expect(res.messages).toMatchObject(thread);
     expect(res.sentiment).toBe('neutral');
     expect(res.draft).toBe('Thanks Dana, happy to share more.');
     expect(res.check).toMatchObject({ ok: true, problems: [], charCount: res.draft.length });
@@ -143,7 +144,7 @@ describe('readAndDraft', () => {
     await expect(make().readAndDraft(personId)).rejects.toMatchObject({ code: 'DRAFT_UNAVAILABLE', message: 'there is no reply from Dana Reed to answer yet' });
     expect(prompts).toEqual([]);
     expect(approvals()).toBe(0);
-    expect(deps.store.getPerson(personId).thread?.messages).toEqual(thread);
+    expect(deps.store.getPerson(personId).thread?.messages).toMatchObject(thread);
   });
 
   it('surfaces a read failure with its original code and no approval', async () => {
@@ -156,7 +157,7 @@ describe('readAndDraft', () => {
   it('keeps the saved thread and creates no approval when Claude fails', async () => {
     runner = async () => { throw new Error('boom'); };
     await expect(make().readAndDraft(personId)).rejects.toMatchObject({ code: 'DRAFT_UNAVAILABLE' });
-    expect(deps.store.getPerson(personId).thread?.messages).toEqual(thread);
+    expect(deps.store.getPerson(personId).thread?.messages).toMatchObject(thread);
     expect(approvals()).toBe(0);
   });
 

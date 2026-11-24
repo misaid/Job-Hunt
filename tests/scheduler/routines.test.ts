@@ -10,6 +10,7 @@ import { StateFile } from '../../src/store/state.js';
 import type { InboxRow } from '../../src/browser/parsers.js';
 import type { RoutineName, ScheduledTask, ThreadMessage } from '../../src/types.js';
 import { recordHumanized } from '../../src/humanize/ledger.js';
+import { withFullThreadRead } from '../helpers/thread-fakes.js';
 
 let dir: string;
 let clock: Date;
@@ -61,7 +62,7 @@ beforeEach(() => {
   const store = new Store({ stateFile: new StateFile(path.join(dir, 'state.json')), now: () => clock });
   deps = {
     store,
-    browser: {
+    browser: withFullThreadRead({
       ensure: async () => ({ valid: true }),
       checkRelationship: async (slugs: string[]) => {
         calls.push('checkRelationship');
@@ -72,7 +73,7 @@ beforeEach(() => {
       readThread: async (slug: string) => { calls.push(`readThread:${slug}`); return threads[slug] ?? []; },
       sendInvite: async () => { calls.push('sendInvite'); return { status: 'sent' }; },
       sendMessage: async () => { calls.push('sendMessage'); return { status: 'sent' }; },
-    } as never,
+    }) as never,
     media: {} as never,
     config: { dataDir: dir, jobhuntDir: dir, requireHumanizer: false } as never,
     now: () => clock,
