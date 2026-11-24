@@ -87,6 +87,8 @@ function linkableSends(sends: readonly Interaction[]): Interaction[] {
  * - Anchor found: stored messages before the anchor stay, everything from the anchor on is the scraped version.
  * - No anchor, conversation top reached: the mirror is replaced whole.
  * - No anchor, cap hit: the scraped window follows the old mirror with `gapBefore` on its first message, and `gap` is set.
+ * `removed` can only be non-empty when there is no anchor and `reachedTop` is true: the anchor is the newest stored messages, so none can lie after it.
+ * An empty mirror with the cap hit also reports `gap`, so the UI can say earlier history is not loaded.
  * Outgoing scraped messages are linked one-to-one, oldest first, to the person's sends with equal normalised text (`sends` are that
  * one person's `message_sent` interactions). Pure: nothing is read from or written to anywhere.
  */
@@ -112,11 +114,18 @@ export function mergeConversation(
     tail = scraped.slice(found.scrapedFrom);
     anchor = { found: true, ...found };
     removed = missingFrom(stored.slice(found.storedFrom), tail);
-  } else if (stored.length === 0 || opts.reachedTop) {
+  } else if (opts.reachedTop || scraped.length === 0) {
     prefix = [];
     tail = scraped;
     anchor = { found: false, storedFrom: 0, scrapedFrom: 0 };
     removed = missingFrom(stored, scraped);
+  } else if (stored.length === 0) {
+    // Nothing stored and the top was not reached: take the window, and flag that earlier history is not loaded.
+    prefix = [];
+    tail = scraped;
+    anchor = { found: false, storedFrom: 0, scrapedFrom: 0 };
+    gap = true;
+    removed = [];
   } else {
     prefix = stored;
     tail = scraped;
@@ -128,6 +137,12 @@ export function mergeConversation(
   const taken = new Set<string>();
   for (const message of prefix) if (message.interactionId !== undefined) taken.add(message.interactionId);
   const available = linkableSends(sends).filter((send) => !taken.has(send.id));
+
+  // In gap mode the scraped window may overlap the kept prefix (for example the newest stored message was deleted or edited on LinkedIn,
+  // so the anchor never matched). An outgoing message whose direction and text already occur in the prefix is then not reported as sent
+  // outside the app and gets no link claim: it stays in the window as it was scraped. This can under-report an outside message that
+  // repeats earlier text, accepted because a false "sent outside the app" record is worse than a missed one.
+  const prefixKeys = gap ? new Set(prefix.map(keyOf)) : new Set<string>();
 
   const seen = new Map<string, number>();
   const occurrenceOf = (message: ThreadMessage): number => {
@@ -149,7 +164,9 @@ export function mergeConversation(
     const text = identityText(scrapedMessage);
     const next: ThreadMessage = { ...rest, id: messageId(scrapedMessage.direction, text, occurrenceOf(scrapedMessage)) };
     if (gap && index === 0) next.gapBefore = true;
-    if (scrapedMessage.direction === 'out') {
+    if (scrapedMessage.direction === 'out' && prefixKeys.has(keyOf(scrapedMessage))) {
+      // Possible overlap with the kept history: make no claim either way.
+    } else if (scrapedMessage.direction === 'out') {
       const at = text === '' ? -1 : available.findIndex((send) => normaliseText(send.text ?? '') === text);
       if (at >= 0) {
         const [send] = available.splice(at, 1);
