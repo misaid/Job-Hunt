@@ -1,5 +1,6 @@
 import { DAY_MS } from '../config.js';
 import type { Interaction, Person, Settings } from '../types.js';
+import { isDatedContact } from './contact.js';
 
 export type FollowUpReason = 'not_connected' | 'disabled' | 'no_message' | 'replied' | 'recent' | 'due';
 
@@ -33,7 +34,7 @@ export function followUpStatus(input: FollowUpInput): FollowUpStatus {
   if (!Number.isFinite(settings.followUpAfterDays) || settings.followUpAfterDays <= 0) return none('disabled');
 
   const sent = input.interactions
-    .filter((item) => item.personId === person.id && (item.type === 'message_sent' || item.type === 'message_external') && item.outcome === 'ok')
+    .filter((item) => item.personId === person.id && isDatedContact(item))
     // A message sent outside the app carries no campaign, so it is contact in every campaign the person is in.
     .filter((item) => campaignId === undefined || item.type === 'message_external' || item.campaignId === campaignId)
     .filter((item) => !item.stage || item.stage === 'follow_up')

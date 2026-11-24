@@ -80,7 +80,7 @@ describe('followUpStatus', () => {
   describe('a message sent outside the app', () => {
     const outside = (at: string, extra: Partial<Interaction> = {}): Interaction => {
       const { campaignId: _campaign, ...rest } = sent(at);
-      return { ...rest, id: `ext_${at}`, type: 'message_external', ...extra };
+      return { ...rest, id: `ext_${at}`, type: 'message_external', dateKnown: true, ...extra };
     };
 
     it('restarts the clock, so a recent outside message holds off a follow-up the app sends alone would make due', () => {
@@ -135,6 +135,17 @@ describe('followUpStatus', () => {
         settings, now: NOW,
       });
       expect(result.reason).toBe('due');
+    });
+
+    it('is ignored when its date is not known, however it is marked or not marked', () => {
+      for (const extra of [{ dateKnown: false }, { dateKnown: undefined }] as Partial<Interaction>[]) {
+        const result = followUpStatus({ person: person(), interactions: [outside('2026-10-19T12:00:00.000Z', extra)], settings, now: NOW });
+        expect(result.reason).toBe('no_message');
+      }
+      const old = followUpStatus({
+        person: person(), interactions: [sent('2026-10-01T12:00:00.000Z'), outside('2026-10-25T12:00:00.000Z', { dateKnown: false })], settings, now: NOW,
+      });
+      expect(old).toMatchObject({ due: true, daysSinceLastMessage: 25 });
     });
 
     it('is ignored when it is not an ok record', () => {

@@ -135,6 +135,11 @@ export interface Interaction {
   dateLabel?: string;
   /** For `reply_logged` written by check_replies: identifies the inbound message it was logged for, so a re-read does not log it twice. */
   threadKey?: string;
+  /**
+   * For `message_external`: whether `at` can be trusted as the time of contact. False, or missing in an older export, means the message was only
+   * seen at a sync that could not date it, so `at` is the sync time and the message may be much older: it is shown but never counted as contact.
+   */
+  dateKnown?: boolean;
   /** For `snoozed`: when the person comes back to the queue (ISO). */
   until?: string;
 }

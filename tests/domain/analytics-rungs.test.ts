@@ -217,8 +217,8 @@ describe('todayRungs', () => {
 
   describe('a message sent outside the app counts as contact', () => {
     const rung = (input: AnalyticsInput, key: string) => todayRungs(input, NOW).groups.find((group) => group.rung === key)?.entries ?? [];
-    const outside = (personId: string, at: string) => {
-      const { campaignId: _campaign, ...rest } = event('message_external', personId, at);
+    const outside = (personId: string, at: string, dateKnown: boolean | 'missing' = true) => {
+      const { campaignId: _campaign, ...rest } = event('message_external', personId, at, dateKnown === 'missing' ? {} : { dateKnown });
       return rest as Interaction;
     };
 
@@ -245,6 +245,28 @@ describe('todayRungs', () => {
         interactions: [outside('per_1', '2026-10-19T08:00:00.000Z'), event('reply_logged', 'per_1', '2026-10-19T09:00:00.000Z')],
       });
       expect(rung(input, 'replied_awaiting')).toHaveLength(1);
+    });
+
+    it('is not contact at all when its date is unknown: the person stays queued and no follow-up clock starts', () => {
+      for (const known of [false, 'missing'] as const) {
+        const accepted = state({
+          people: [{ ...person(1), relationship: 'connected' }],
+          targets: [target('per_1', 60, 'connected')],
+          interactions: [event('accept_detected', 'per_1', '2026-10-18T09:00:00.000Z'), outside('per_1', '2026-10-19T10:00:00.000Z', known)],
+        });
+        expect(rung(accepted, 'accepted_not_messaged')).toHaveLength(1);
+        const replied = state({
+          people: [person(1)],
+          interactions: [event('reply_logged', 'per_1', '2026-10-19T09:00:00.000Z'), outside('per_1', '2026-10-19T10:00:00.000Z', known)],
+        });
+        expect(rung(replied, 'replied_awaiting')).toHaveLength(1);
+        const followUp = state({
+          people: [{ ...person(1), relationship: 'connected' }],
+          targets: [target('per_1', 50, 'messaged')],
+          interactions: [event('message_sent', 'per_1', '2026-10-01T12:00:00.000Z'), outside('per_1', '2026-10-19T12:00:00.000Z', known)],
+        });
+        expect(rung(followUp, 'followups_due')).toHaveLength(1);
+      }
     });
 
     it('holds off a follow-up while the outside message is recent, and makes one due once it is old enough', () => {

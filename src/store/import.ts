@@ -140,6 +140,7 @@ const interaction = z.object({
   stage: z.literal('follow_up').optional(),
   dateLabel: short.optional(),
   threadKey: short.optional(),
+  dateKnown: z.boolean().optional(),
   until: ts.optional(),
 });
 
