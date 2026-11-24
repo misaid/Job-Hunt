@@ -74,6 +74,8 @@ export interface Bubble {
 
 /** What a bubble says in place of a time when an outside message cannot be dated: never the time of the sync. */
 export const DATE_UNKNOWN = 'date unknown';
+/** The same for an app message whose send record cannot be found: the thread read time is not when it was sent. */
+export const TIME_UNKNOWN = 'time unknown';
 
 /** People whose reply is waiting, which is what the Outreach tab badge counts. */
 export function waitingReplyCount(rungs: RungsPayload): number {
@@ -132,15 +134,19 @@ export function conversation(
   if (thread === null) return { messages: others, full: false, readAt: null, sentiment: null };
   // An outside message is dated by the record the sync made for it, which says whether its time is real or only the sync time.
   const outside = new Map(interactions.flatMap((row) => (row.type === 'message_external' && row.threadKey !== undefined ? [[row.threadKey, row] as const] : [])));
+  const sends = new Map(interactions.map((row) => [row.id, row] as const));
   const saved: Bubble[] = thread.messages.map((message, index) => {
     const record = message.id === undefined ? undefined : outside.get(message.id);
     const undated = message.source === 'linkedin' && message.at === undefined && (record === undefined || record.dateKnown !== true);
-    const label = message.atText ?? (undated ? DATE_UNKNOWN : undefined);
+    // An app message is dated by the send it is linked to; without that or a time of its own, the read time must not stand in for it.
+    const send = message.source === 'app' && message.interactionId !== undefined ? sends.get(message.interactionId) : undefined;
+    const appUnknown = message.source === 'app' && message.at === undefined && message.atText === undefined && send === undefined;
+    const label = message.atText ?? (undated ? DATE_UNKNOWN : appUnknown ? TIME_UNKNOWN : undefined);
     return {
       id: `thread-${index}`,
       direction: message.direction,
       text: message.text,
-      at: message.at ?? (message.source === 'linkedin' && record?.dateKnown === true ? record.at : thread.readAt),
+      at: message.at ?? (message.source === 'linkedin' && record?.dateKnown === true ? record.at : send?.at ?? thread.readAt),
       unopened: false,
       ...(label === undefined ? {} : { label }),
       ...(message.source === undefined ? {} : { source: message.source }),

@@ -60,8 +60,15 @@ describe('summarizeSync', () => {
     expect(summarizeSync(result({ newMessages: 1, confirmedSends: 1 }))).toBe('Synced: 1 new message, 1 send confirmed');
     expect(summarizeSync(result({ newMessages: 5, gap: true }))).toBe('Synced: 5 new messages, earlier history not loaded');
   });
-  it('says Already up to date when nothing changed', () => {
+  it('says Already up to date when nothing changed in a thread that has messages', () => {
     expect(summarizeSync(result())).toBe('Already up to date');
+  });
+  it('does not claim a sync when the mirror is empty: no messages were found', () => {
+    expect(summarizeSync({ newReply: false, messageCount: 0, sync: sync() })).toBe('No messages found on LinkedIn');
+    expect(summarizeSync({ newReply: false, messageCount: 0, sync: sync({ gap: true }) })).toBe('No messages found on LinkedIn');
+  });
+  it('reports real changes even when the mirror ends up empty (messages removed)', () => {
+    expect(summarizeSync({ newReply: false, messageCount: 0, sync: sync({ removed: 2 }) })).toBe('Synced: 2 removed');
   });
   it('never claims success when the sync is absent, refused or the thread was not read', () => {
     expect(summarizeSync({ newReply: false, messageCount: 0 })).toBe('Could not sync with LinkedIn');

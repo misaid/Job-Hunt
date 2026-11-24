@@ -114,6 +114,7 @@ describe('ThreadView', () => {
     expect(html).toContain('Resume.pdf');
     expect(html).toContain('Cover letter.docx');
     expect(html).toContain('Portfolio.zip');
+    expect(html).toContain('title="Cover letter.docx"');
     expect(html).toContain('See attached');
     expect(html).not.toContain('<a ');
   });

@@ -33,7 +33,8 @@ export function summarizeSync(r: CheckRepliesResult): string {
   if (sync.externalSends > 0) parts.push(`${sync.externalSends} sent outside the app`);
   if (sync.confirmedSends > 0) parts.push(`${count(sync.confirmedSends, 'send', 'sends')} confirmed`);
   if (sync.removed > 0) parts.push(`${sync.removed} removed`);
-  if (parts.length === 0) return 'Already up to date';
+  // An empty mirror with nothing to report mirrored nothing: that is not an up-to-date sync.
+  if (parts.length === 0) return r.messageCount === 0 ? 'No messages found on LinkedIn' : 'Already up to date';
   if (sync.gap) parts.push('earlier history not loaded');
   return `Synced: ${parts.join(', ')}`;
 }
