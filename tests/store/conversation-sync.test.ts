@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { mergeConversation } from '../../src/domain/conversation.js';
 import { StateFile } from '../../src/store/state.js';
 import { Store } from '../../src/store/repository.js';
+import { sanitizeImport } from '../../src/store/import.js';
 import type { Interaction, ThreadMessage } from '../../src/types.js';
 
 let dir: string;
@@ -136,6 +137,12 @@ describe('applyConversationSync', () => {
     expect(store.getPerson(p.id).thread!.sentiment).toBeUndefined();
   });
 
+  it('records nothing for a message with no text and no attachments', () => {
+    const p = person();
+    expect(sync(p.id, [{ direction: 'out', text: '' }, { direction: 'out', text: '   ' }])).toEqual({ recorded: 0 });
+    expect(externalsOf(p.id)).toHaveLength(0);
+  });
+
   it('refuses an unknown person without changing anything', () => {
     const p = person();
     const merge = mergeConversation([], [{ direction: 'out', text: 'x' }], [], { reachedTop: true });
@@ -154,5 +161,44 @@ describe('applyConversationSync', () => {
     const merge = mergeConversation(old, [{ direction: 'in', text: 'Hello' }, { direction: 'out', text: 'Hi Dana' }, { direction: 'in', text: 'Thanks' }], [sent], { reachedTop: false });
     expect(reopened.applyConversationSync(p.id, merge)).toEqual({ recorded: 0 });
     expect(reopened.getPerson(p.id).thread!.messages.map((m) => m.text)).toEqual(['Hello', 'Hi Dana', 'Thanks']);
+  });
+});
+
+describe('export and import round trip', () => {
+  const NOW = new Date('2026-11-24T15:00:00Z');
+
+  it('keeps a message_external and the mirror fields', () => {
+    const p = person();
+    sync(p.id, [
+      { direction: 'in', text: 'Please send your resume', dayLabel: 'Mon', at: '2026-11-23T10:00:00.000Z' },
+      { direction: 'out', text: '', attachments: [{ name: 'resume.pdf' }], dayLabel: 'Mon', at: '2026-11-23T10:05:00.000Z' },
+    ]);
+    const exported = JSON.parse(JSON.stringify(store.raw()));
+    const { state, dropped } = sanitizeImport(exported, NOW);
+    expect(dropped.interactions ?? 0).toBe(0);
+    expect(state.interactions.filter((i) => i.type === 'message_external')).toEqual(externalsOf(p.id));
+    expect(state.people.find((x) => x.id === p.id)?.thread?.messages).toEqual(store.getPerson(p.id).thread!.messages);
+  });
+
+  it('keeps source, interactionId and gapBefore on an imported thread', () => {
+    const p = person();
+    const sent = store.appendInteraction({ type: 'message_sent', personId: p.id, text: 'Hi', outcome: 'ok' });
+    store.saveThread(p.id, [
+      { direction: 'in', text: 'older', id: 'msg_a' },
+      { direction: 'out', text: 'Hi', id: 'msg_b', source: 'app', interactionId: sent.id, gapBefore: true },
+      { direction: 'out', text: 'phone', id: 'msg_c', source: 'linkedin' },
+    ]);
+    const { state } = sanitizeImport(JSON.parse(JSON.stringify(store.raw())), NOW);
+    expect(state.people.find((x) => x.id === p.id)?.thread?.messages).toEqual(store.getPerson(p.id).thread!.messages);
+  });
+
+  it('still imports an old export that has none of the new values', () => {
+    const p = person();
+    store.saveThread(p.id, [{ direction: 'in', text: 'Hello', atText: '1:47 PM' }]);
+    store.appendInteraction({ type: 'message_sent', personId: p.id, text: 'Hi', outcome: 'ok' });
+    const { state, dropped } = sanitizeImport(JSON.parse(JSON.stringify(store.raw())), NOW);
+    expect(dropped.interactions ?? 0).toBe(0);
+    expect(state.interactions).toHaveLength(1);
+    expect(state.people.find((x) => x.id === p.id)?.thread?.messages).toEqual([{ direction: 'in', text: 'Hello', atText: '1:47 PM' }]);
   });
 });

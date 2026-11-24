@@ -647,7 +647,10 @@ export class Store {
       for (const message of merge.external) {
         const id = message.id;
         if (id === undefined || recordedKeys.has(id)) continue;
-        const text = message.text.trim() !== '' ? message.text : `[Attachment: ${(message.attachments ?? []).map((a) => a.name).join(', ')}]`;
+        const names = (message.attachments ?? []).map((a) => a.name);
+        // Nothing to say (no text, no file): an empty record would be a false claim, so record nothing.
+        if (message.text.trim() === '' && names.length === 0) continue;
+        const text = message.text.trim() !== '' ? message.text : `[Attachment: ${names.join(', ')}]`;
         if (recordedTexts.has(text) && mirrorIds.has(id)) continue;
         recordedKeys.add(id);
         const at = message.at !== undefined && !Number.isNaN(Date.parse(message.at)) ? new Date(message.at).toISOString() : now;

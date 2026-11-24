@@ -40,6 +40,13 @@ const threadMessage = z.object({
   direction: z.enum(['in', 'out']),
   text,
   atText: short.optional(),
+  id: short.optional(),
+  source: z.enum(['app', 'linkedin']).optional(),
+  interactionId: id.optional(),
+  dayLabel: short.optional(),
+  at: ts.optional(),
+  attachments: z.array(z.object({ name: short })).max(100).optional(),
+  gapBefore: z.literal(true).optional(),
 });
 
 const sentiment = z.enum(['positive', 'neutral', 'negative']);
@@ -118,6 +125,7 @@ const interaction = z.object({
   type: z.enum([
     'search', 'invite_prepared', 'invite_sent', 'accept_detected', 'message_prepared', 'message_sent',
     'reply_logged', 'reply_detected', 'reply_cleared', 'draft_cleared', 'followup_cleared', 'snoozed', 'snooze_cleared', 'note',
+    'message_external',
   ]),
   campaignId: id.optional(),
   personId: id.optional(),
