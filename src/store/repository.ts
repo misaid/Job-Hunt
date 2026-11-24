@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { AppError } from '../errors.js';
+import { isDatedContact } from '../domain/contact.js';
 import { countsTowardPacing } from '../domain/pacing.js';
 import type { SyncMerge } from '../domain/conversation.js';
 import { applySettingsPatch } from '../domain/settings.js';
@@ -644,9 +645,17 @@ export class Store {
       const priorSentiment = person.thread?.sentiment;
 
       const now = this.clock().toISOString();
+      // A message can be called recent only on evidence. A real date on the message is one. The other is that it is new relative to a
+      // mirror read before this sync: the stored mirror was non-empty with a `readAt`, and the merge anchored to it (so not a first sync,
+      // a gap or a whole replacement). Such a message was necessarily sent after that earlier read, so it was sent between that read and now,
+      // and we stamp `now` (the later bound). Anything else may be years old and is recorded undated.
+      const stored = person.thread?.messages ?? [];
+      const anchoredToEarlierRead = merge.anchor.found && stored.length > 0 && person.thread?.readAt !== undefined;
+      const newCount = Math.max(0, merge.messages.length - (stored.length - merge.removed.length));
+      const newIds = new Set(anchoredToEarlierRead && newCount > 0
+        ? merge.messages.slice(-newCount).flatMap((m) => (m.id !== undefined ? [m.id] : []))
+        : []);
       const fresh: Interaction[] = [];
-      /** Times of the new messages that carried a real date; one that fell back to the sync time is not in here. */
-      const datedAts: string[] = [];
       for (const message of merge.external) {
         const id = message.id;
         if (id === undefined || recordedKeys.has(id)) continue;
@@ -658,8 +667,8 @@ export class Store {
         recordedKeys.add(id);
         const dated = message.at !== undefined && !Number.isNaN(Date.parse(message.at));
         const at = dated ? new Date(message.at as string).toISOString() : now;
-        if (dated) datedAts.push(at);
-        fresh.push({ id: `int_${randomUUID()}`, type: 'message_external', personId, at, outcome: 'ok', text, threadKey: id });
+        const dateKnown = dated || newIds.has(id);
+        fresh.push({ id: `int_${randomUUID()}`, type: 'message_external', personId, at, outcome: 'ok', text, threadKey: id, dateKnown });
       }
 
       const messages = merge.messages.map((message) => ({ ...message }));
@@ -671,10 +680,11 @@ export class Store {
       // overrides a decision. Done here so the status and the record that explains it are saved in one write.
       // The first sync records the whole visible history, so an old chat must not count: like the "accepted, not messaged" rung, only a message
       // dated at or after the person's latest `accept_detected` counts (falling back to the target's own `updatedAt`, when it reached its
-      // current status, rather than the rung's `lastSeenAt`, which every search bumps). A message with no date is never used: it may be old,
-      // and leaving the person in the first-message queue is the benign direction.
-      if (datedAts.length > 0) {
-        const latestOutside = datedAts.reduce((a, b) => (a > b ? a : b));
+      // current status, rather than the rung's `lastSeenAt`, which every search bumps). A message whose date is not known (see `isDatedContact`) is never
+      // used: it may be old, and leaving the person in the first-message queue is the benign direction.
+      const contactAts = fresh.filter(isDatedContact).map((i) => i.at);
+      if (contactAts.length > 0) {
+        const latestOutside = contactAts.reduce((a, b) => (a > b ? a : b));
         const acceptedAt = doc.interactions
           .filter((i) => i.type === 'accept_detected' && i.personId === personId)
           .reduce<string | undefined>((latest, i) => (latest === undefined || i.at > latest ? i.at : latest), undefined);

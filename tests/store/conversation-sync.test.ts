@@ -7,6 +7,8 @@ import { StateFile } from '../../src/store/state.js';
 import { Store } from '../../src/store/repository.js';
 import { sanitizeImport } from '../../src/store/import.js';
 import { todayRungs } from '../../src/domain/analytics.js';
+import { isDatedContact } from '../../src/domain/contact.js';
+import { followUpStatus } from '../../src/domain/followup.js';
 import type { Interaction, ThreadMessage } from '../../src/types.js';
 
 let dir: string;
@@ -267,6 +269,97 @@ describe('target status after an outside message', () => {
     store.updateTargetStatus(a, p.id, 'not_reached_out');
     expect(sync(p.id, outsideMessage)).toEqual({ recorded: 0 });
     expect(statusIn(a, p.id)).toBe('not_reached_out');
+  });
+});
+
+describe('when an outside message counts as contact', () => {
+  const NOW = '2026-11-24T15:00:00.000Z';
+  const breakdown = { functionRelevance: 50, persona: 0, personaKind: 'other' as const, degreeBonus: 0, mutualBonus: 0, unknownTitlePenalty: 0, total: 50 };
+  const setup = () => {
+    const p = person();
+    store.setPersonRelationship(p.id, 'connected', 1);
+    store.appendInteraction({ type: 'accept_detected', personId: p.id, at: new Date('2026-11-20T09:00:00.000Z') });
+    store.appendInteraction({ type: 'reply_logged', personId: p.id, at: new Date('2026-11-21T09:00:00.000Z'), text: 'Hi' });
+    const campaign = store.createCampaign({ company: 'Acme', roleTitle: 'SWE', jobDescription: 'a' });
+    store.upsertTarget(campaign.id, p.id, 50, breakdown);
+    store.updateTargetStatus(campaign.id, p.id, 'connected');
+    return { p, campaign };
+  };
+  const rung = (key: string) => todayRungs({ ...store.raw(), media: [] } as never, new Date('2026-11-24T16:00:00Z')).groups.find((g) => g.rung === key)?.entries ?? [];
+
+  it('treats a first sync of old history as recorded but undated: no contact, no follow-up clock, no target move, no cleared reply', () => {
+    const { p, campaign } = setup();
+    sync(p.id, [{ direction: 'out', text: 'Hello from 2024' }, { direction: 'in', text: 'Hi back' }, { direction: 'out', text: 'See you' }]);
+    const recorded = externalsOf(p.id);
+    expect(recorded).toHaveLength(2);
+    expect(recorded.every((i) => i.dateKnown === false && i.at === NOW)).toBe(true);
+    expect(store.getTarget(campaign.id, p.id)!.status).toBe('connected');
+    expect(rung('accepted_not_messaged').map((e) => e.personId)).toEqual([p.id]);
+    expect(rung('replied_awaiting').map((e) => e.personId)).toEqual([p.id]);
+    expect(followUpStatus({ person: store.getPerson(p.id), interactions: store.raw().interactions, settings: store.getSettings(), now: new Date('2026-12-30T00:00:00Z') }).reason).toBe('no_message');
+  });
+
+  it('dates a message that is new relative to a mirror read before, so it is contact and moves the target', () => {
+    const { p, campaign } = setup();
+    sync(p.id, [{ direction: 'in', text: 'Hello' }, { direction: 'out', text: 'Hello from 2024' }]);
+    expect(store.getTarget(campaign.id, p.id)!.status).toBe('connected');
+    sync(p.id, [{ direction: 'in', text: 'Hello' }, { direction: 'out', text: 'Hello from 2024' }, { direction: 'out', text: 'Just now, from my phone' }]);
+    const fresh = externalsOf(p.id).find((i) => i.text === 'Just now, from my phone')!;
+    expect(fresh).toMatchObject({ dateKnown: true, at: NOW });
+    expect(externalsOf(p.id).find((i) => i.text === 'Hello from 2024')!.dateKnown).toBe(false);
+    expect(store.getTarget(campaign.id, p.id)!.status).toBe('messaged');
+    expect(rung('accepted_not_messaged')).toEqual([]);
+  });
+
+  it('is idempotent: running the same sync again records nothing and keeps each flag', () => {
+    const { p } = setup();
+    const scraped: ThreadMessage[] = [{ direction: 'in', text: 'Hello' }, { direction: 'out', text: 'Old one' }];
+    sync(p.id, scraped);
+    const more = [...scraped, { direction: 'out' as const, text: 'New one' }];
+    sync(p.id, more);
+    const before = JSON.stringify(externalsOf(p.id));
+    expect(sync(p.id, more)).toEqual({ recorded: 0 });
+    expect(JSON.stringify(externalsOf(p.id))).toBe(before);
+  });
+
+  it('marks a message with a real date as known whatever the mirror was', () => {
+    const { p } = setup();
+    sync(p.id, [{ direction: 'out', text: 'Dated', at: '2026-11-23T10:00:00.000Z' }]);
+    expect(externalsOf(p.id)[0]).toMatchObject({ dateKnown: true, at: '2026-11-23T10:00:00.000Z' });
+  });
+
+  it('leaves a message undated when there was no anchor to the stored mirror: a gap, or a whole replacement', () => {
+    const { p } = setup();
+    store.saveThread(p.id, [{ direction: 'in', text: 'Stored A' }, { direction: 'out', text: 'Stored B' }]);
+    sync(p.id, [{ direction: 'out', text: 'Window only' }], false);
+    expect(externalsOf(p.id).map((i) => [i.text, i.dateKnown])).toEqual([['Window only', false]]);
+
+    const other = store.upsertPerson({ profileSlug: 'sam', name: 'Sam Lee', headline: '', company: 'Acme', profileUrl: 'https://www.linkedin.com/in/sam/', degree: 1 });
+    store.saveThread(other.id, [{ direction: 'in', text: 'Stored X' }]);
+    sync(other.id, [{ direction: 'in', text: 'Different' }, { direction: 'out', text: 'Replacement' }], true);
+    expect(externalsOf(other.id).map((i) => [i.text, i.dateKnown])).toEqual([['Replacement', false]]);
+  });
+
+  it('dates a new message against an older mirror saved before messages had ids', () => {
+    const { p } = setup();
+    store.saveThread(p.id, [{ direction: 'in', text: 'Hello' }, { direction: 'out', text: 'Old outside one' }]);
+    sync(p.id, [{ direction: 'in', text: 'Hello' }, { direction: 'out', text: 'Old outside one' }, { direction: 'out', text: 'Brand new' }], false);
+    const byText = Object.fromEntries(externalsOf(p.id).map((i) => [i.text, i.dateKnown]));
+    expect(byText['Brand new']).toBe(true);
+    expect(byText['Old outside one']).toBeFalsy();
+  });
+
+  it('round-trips dateKnown through export and import, and an old export without it stays undated', () => {
+    const { p } = setup();
+    sync(p.id, [{ direction: 'out', text: 'Old' }]);
+    sync(p.id, [{ direction: 'out', text: 'Old' }, { direction: 'out', text: 'New' }]);
+    const exported = JSON.parse(JSON.stringify(store.raw()));
+    const imported = sanitizeImport(exported, new Date(NOW)).state.interactions.filter((i) => i.type === 'message_external');
+    expect(imported.map((i) => [i.text, i.dateKnown])).toEqual([['Old', false], ['New', true]]);
+    for (const i of exported.interactions) delete i.dateKnown;
+    const old = sanitizeImport(exported, new Date(NOW)).state.interactions.filter((i) => i.type === 'message_external');
+    expect(old.every((i) => i.dateKnown === undefined)).toBe(true);
+    expect(old.some((i) => isDatedContact(i))).toBe(false);
   });
 });
 

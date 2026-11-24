@@ -17,6 +17,7 @@ import { companyMediaKey, personMediaKey } from '../media/paths.js';
 import { DAY_MS, WEEK_MS } from '../config.js';
 import { countsTowardPacing, evaluatePacing } from './pacing.js';
 import type { Counter, PacingDecision } from './pacing.js';
+import { isDatedContact } from './contact.js';
 import { followUpStatus } from './followup.js';
 import type { Approval, Campaign, CampaignStatus, Interaction, Job, Person, ScoreBreakdown, Target } from '../types.js';
 
@@ -444,11 +445,6 @@ const SENT_TYPES: Interaction['type'][] = ['invite_sent', 'message_sent'];
 const PREPARED_TYPES: Interaction['type'][] = ['invite_prepared', 'message_prepared'];
 const MESSAGE_PREPARED_TYPES: Interaction['type'][] = ['message_prepared'];
 const MESSAGE_SENT_TYPES: Interaction['type'][] = ['message_sent'];
-/**
- * Contact the owner made: an app send, or a message sent on LinkedIn outside the app. It settles "message them" and "your turn"
- * on the Today queue. Statistics and pacing deliberately use `message_sent` alone, because an outside message is not an app send.
- */
-const CONTACT_TYPES: Interaction['type'][] = ['message_sent', 'message_external'];
 const HIGH_SCORE_MIN_TARGETS = 5;
 const HIGH_SCORE_FALLBACK = 20;
 /** A percentile alone lets a weak campaign call score 8 "high"; this is the floor. */
@@ -568,7 +564,7 @@ export function todayRungs(state: AnalyticsInput, now: Date): RungsPayload {
     if (targets.length > 0 && open.length === 0) continue;
     const since = acceptedAt?.at ?? person.lastSeenAt;
     const messagedAfter = history.some((interaction) =>
-      CONTACT_TYPES.includes(interaction.type) && interaction.outcome === 'ok' && interaction.at >= since);
+      isDatedContact(interaction) && interaction.at >= since);
     if (messagedAfter) continue;
     const target = open[0];
     accepted.push(personEntry(state, 'accepted_not_messaged', person, target?.campaignId, since, {
@@ -589,7 +585,7 @@ export function todayRungs(state: AnalyticsInput, now: Date): RungsPayload {
     const cleared = latest(history, ['reply_cleared']);
     if (cleared && cleared.at >= reply.at) continue;
     if (history.some((interaction) =>
-      CONTACT_TYPES.includes(interaction.type) && interaction.outcome === 'ok' && interaction.at >= reply.at)) continue;
+      isDatedContact(interaction) && interaction.at >= reply.at)) continue;
     const campaignId = liveCampaignId(person.id, history.find((interaction) => interaction.campaignId)?.campaignId);
     // A reply seen only in the inbox list is "not opened" until the thread has been read after it arrived.
     const threadRead = person.thread !== undefined && person.thread.readAt >= reply.at;
