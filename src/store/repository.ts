@@ -665,6 +665,18 @@ export class Store {
     });
   }
 
+  /**
+   * Note that a scheduled routine read this person's conversation but was not allowed to keep it. It writes neither `thread` nor an interaction,
+   * so it is not a send path and stays available to a guarded store; its only reader is the routine's own candidate filter.
+   */
+  markThreadChecked(personId: string): Person {
+    return this.update(() => {
+      const person = this.getPerson(personId);
+      person.threadCheckedAt = this.clock().toISOString();
+      return person;
+    });
+  }
+
   /** Record the overall sentiment of the conversation that was last read. A new read clears it. */
   setThreadSentiment(personId: string, sentiment: ReplySentiment): Person {
     return this.update(() => {

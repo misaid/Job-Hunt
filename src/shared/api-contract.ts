@@ -249,7 +249,8 @@ export interface VariantDraftResult { text: string; check: DraftCheck; variantId
 export interface ReviewResult { approvalId: string; text: string; textHash: string; recipient: { personId: string; name: string; profileUrl: string; mediaKey: string | null }; checks: string[] }
 export type SendResult = { status: 'sent' | 'ambiguous'; interactionAt: string }
 /** What a conversation sync did: how the read matched the stored history, and what it recorded. Present only when the sync was kept. */
-export interface ConversationSyncSummary { anchored: boolean; gap: boolean; newMessages: number; externalSends: number; confirmedSends: number; removed: number }
+/** `refused` is set when a scheduled routine's guarded store refused the sync: nothing was recorded, confirmed or kept. */
+export interface ConversationSyncSummary { refused?: true; anchored: boolean; gap: boolean; newMessages: number; externalSends: number; confirmedSends: number; removed: number }
 export interface CheckRepliesResult { newReply: boolean; messageCount: number; sync?: ConversationSyncSummary }
 export interface CheckAcceptedResult { newlyConnected: number; stillPending: number; notChecked: number }
 export interface CheckInboxResult {

@@ -184,11 +184,56 @@ export function mergeConversation(
   return { messages, anchor, gap, linked, external, removed };
 }
 
+const MONTHS: Record<string, number> = {
+  jan: 0, january: 0, feb: 1, february: 1, mar: 2, march: 2, apr: 3, april: 3, may: 4, jun: 5, june: 5, jul: 6, july: 6,
+  aug: 7, august: 7, sep: 8, sept: 8, september: 8, oct: 9, october: 9, nov: 10, november: 10, dec: 11, december: 11,
+};
+const WEEKDAYS: Record<string, number> = {
+  sun: 0, sunday: 0, mon: 1, monday: 1, tue: 2, tues: 2, tuesday: 2, wed: 3, wednesday: 3,
+  thu: 4, thur: 4, thurs: 4, thursday: 4, fri: 5, friday: 5, sat: 6, saturday: 6,
+};
+const startOfDay = (date: Date): Date => new Date(date.getFullYear(), date.getMonth(), date.getDate());
+
+/**
+ * The calendar day (local time, midnight) a LinkedIn day heading refers to, read relative to `now`, or undefined when it cannot be read.
+ * Understands "Today", "Yesterday", a weekday name (the most recent such day within the past 7 days; today's own weekday means a week ago, because
+ * LinkedIn would say "Today"), and month-day forms such as "Nov 21", "Fri, Nov 21" and "Nov 21, 2025". Without a year, the most recent past date.
+ */
+export function resolveDayLabel(label: string, now: Date): Date | undefined {
+  const text = label.trim().replace(/\s+/g, ' ').toLowerCase();
+  const today = startOfDay(now);
+  if (Number.isNaN(today.getTime())) return undefined;
+  if (text === 'today') return today;
+  if (text === 'yesterday') return new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
+  const weekday = WEEKDAYS[text.replace(/\.$/, '')];
+  if (weekday !== undefined) {
+    const back = (today.getDay() - weekday + 7) % 7 || 7;
+    return new Date(today.getFullYear(), today.getMonth(), today.getDate() - back);
+  }
+  const parts = /^(?:([a-z]+)\.?,? )?([a-z]+)\.? (\d{1,2})(?:,? (\d{4}))?$/.exec(text);
+  if (parts === null) return undefined;
+  const [, lead, monthWord, dayWord, yearWord] = parts;
+  if (lead !== undefined && WEEKDAYS[lead] === undefined) return undefined;
+  const month = MONTHS[monthWord as string];
+  const day = Number(dayWord);
+  if (month === undefined || day < 1 || day > 31) return undefined;
+  const build = (year: number): Date | undefined => {
+    const date = new Date(year, month, day);
+    return date.getMonth() === month && date.getDate() === day ? date : undefined;
+  };
+  if (yearWord !== undefined) return build(Number(yearWord));
+  const thisYear = build(today.getFullYear());
+  return thisYear !== undefined && thisYear <= today ? thisYear : build(today.getFullYear() - 1);
+}
+
 /**
  * The one unconfirmed send that a sync may confirm, or undefined. Strict, and the same guards the inbox uses: the send is the person's
  * most recent `message_sent`, it ended unconfirmed with its approval settled `unconfirmed`, the person has no earlier OK send of that text,
  * exactly one scraped outgoing message and exactly one outgoing message in the merged mirror carry that text, and that mirror message is the one
- * the merge linked to this send. Anything else leaves the send unconfirmed: absence from a sync never concludes "not sent".
+ * the merge linked to this send. Equal text alone is not proof that the message is the send (an old message sent outside the app can say the same
+ * thing), so it must also be new relative to the send: it is the newest outgoing message of the conversation, and either its day heading
+ * resolves to the send's day or later, or, without a readable heading, it is the last message of the whole conversation (the inbox rule).
+ * Anything else leaves the send unconfirmed: absence from a sync never concludes "not sent", and a message is never recorded as sent when it was not.
  * `interactions` and `approvals` are the store's, from before the merge is applied.
  */
 export function confirmableSend(
@@ -197,6 +242,7 @@ export function confirmableSend(
   scraped: readonly ThreadMessage[],
   interactions: readonly Interaction[],
   approvals: readonly Approval[],
+  now: Date,
 ): Interaction | undefined {
   const mine = interactions.filter((i) => i.type === 'message_sent' && i.personId === personId);
   let latest: Interaction | undefined;
@@ -210,5 +256,18 @@ export function confirmableSend(
   const inScrape = outgoing(scraped);
   const inMirror = outgoing(merged);
   if (inScrape.length !== 1 || inMirror.length !== 1 || inMirror[0]!.interactionId !== latest.id) return undefined;
+
+  // The matched message must be new relative to the send.
+  const position = merged.indexOf(inMirror[0]!);
+  if (merged.slice(position + 1).some((message) => message.direction === 'out')) return undefined;
+  const sentOn = startOfDay(new Date(latest.at));
+  if (Number.isNaN(sentOn.getTime())) return undefined;
+  const label = inMirror[0]!.dayLabel;
+  const resolved = label === undefined ? undefined : resolveDayLabel(label, now);
+  if (resolved !== undefined) {
+    if (resolved < sentOn) return undefined;
+  } else if (position !== merged.length - 1) {
+    return undefined;
+  }
   return latest;
 }

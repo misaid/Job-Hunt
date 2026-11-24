@@ -14,6 +14,7 @@ import { getMyProfile, saveMyProfile } from '../../src/tools/profile.js';
 import { AppError } from '../../src/errors.js';
 import { sendGuardedDeps } from '../../src/scheduler/runner.js';
 import type { Campaign, Person, ThreadMessage } from '../../src/types.js';
+import { messageId } from '../../src/domain/conversation.js';
 import { withFullThreadRead } from '../helpers/thread-fakes.js';
 
 let dir: string;
@@ -130,14 +131,16 @@ describe('checkReplies', () => {
   it('saves the whole thread for that one person so the dashboard can show it', async () => {
     const { campaign, person } = seed({ connected: true });
     const other = seed({ connected: true, slug: 'bo' });
-    deps.store.appendInteraction({ type: 'message_sent', personId: person.id, campaignId: campaign.id });
+    const sent = deps.store.appendInteraction({ type: 'message_sent', personId: person.id, campaignId: campaign.id, text: 'Hi Dana' });
     await checkReplies(deps, { personId: person.id });
-    // The saved thread is the merged conversation mirror: the same messages, now with ids and the link to the app's send.
-    expect(deps.store.getPerson(person.id).thread).toMatchObject({
+    // The saved thread is the merged conversation mirror: the same messages, now with ids, and the app's send linked to its message.
+    expect(deps.store.getPerson(person.id).thread).toEqual({
       readAt: '2026-10-19T12:00:00.000Z',
-      messages: [{ direction: 'out', text: 'Hi Dana' }, { direction: 'in', text: 'Interested — tell me more' }],
+      messages: [
+        { direction: 'out', text: 'Hi Dana', id: messageId('out', 'Hi Dana', 0), source: 'app', interactionId: sent.id },
+        { direction: 'in', text: 'Interested — tell me more', id: messageId('in', 'Interested — tell me more', 0) },
+      ],
     });
-    expect(deps.store.getPerson(person.id).thread?.messages.every((m) => m.id !== undefined)).toBe(true);
     expect(deps.store.getPerson(other.person.id).thread).toBeUndefined();
   });
 

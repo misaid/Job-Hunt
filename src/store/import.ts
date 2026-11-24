@@ -85,6 +85,7 @@ const person = z.object({
     messages: z.array(threadMessage).max(5_000),
     sentiment: sentiment.optional(),
   }).optional(),
+  threadCheckedAt: ts.optional(),
   lastVerifiedAt: ts.optional(),
   companyChangedAt: ts.optional(),
   contextRefreshedAt: ts.optional().catch(undefined),

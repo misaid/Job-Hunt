@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hasAnchor, mergeConversation, messageId } from '../../src/domain/conversation.js';
+import { hasAnchor, mergeConversation, messageId, resolveDayLabel } from '../../src/domain/conversation.js';
 import type { Interaction, ThreadMessage } from '../../src/types.js';
 
 const m = (direction: 'in' | 'out', text: string, over: Partial<ThreadMessage> = {}): ThreadMessage => ({ direction, text, ...over });
@@ -261,5 +261,36 @@ describe('mergeConversation', () => {
     const before = JSON.stringify([stored, scraped]);
     mergeConversation(stored, scraped, [send('s1', 'd', '2026-10-01T00:00:00.000Z')], open);
     expect(JSON.stringify([stored, scraped])).toBe(before);
+  });
+});
+
+describe('resolveDayLabel', () => {
+  // Tuesday 24 November 2026, local time.
+  const now = new Date(2026, 10, 24, 15, 30);
+  const day = (y: number, mo: number, d: number): Date => new Date(y, mo - 1, d);
+
+  it('resolves Today and Yesterday to the start of that calendar day', () => {
+    expect(resolveDayLabel('Today', now)).toEqual(day(2026, 11, 24));
+    expect(resolveDayLabel('Yesterday', now)).toEqual(day(2026, 11, 23));
+  });
+
+  it('resolves a weekday name to the most recent such day within the past 7 days', () => {
+    expect(resolveDayLabel('Monday', now)).toEqual(day(2026, 11, 23));
+    expect(resolveDayLabel('Fri', now)).toEqual(day(2026, 11, 20));
+    expect(resolveDayLabel('Tuesday', now)).toEqual(day(2026, 11, 17));
+    expect(resolveDayLabel('Wed', now)).toEqual(day(2026, 11, 18));
+  });
+
+  it('resolves month-day forms, taking the most recent past date when there is no year', () => {
+    expect(resolveDayLabel('Nov 21', now)).toEqual(day(2026, 11, 21));
+    expect(resolveDayLabel('Fri, Nov 21', now)).toEqual(day(2026, 11, 21));
+    expect(resolveDayLabel('November 21', now)).toEqual(day(2026, 11, 21));
+    expect(resolveDayLabel('Dec 3', now)).toEqual(day(2025, 12, 3));
+    expect(resolveDayLabel('Nov 21, 2025', now)).toEqual(day(2025, 11, 21));
+    expect(resolveDayLabel('Nov 24', now)).toEqual(day(2026, 11, 24));
+  });
+
+  it('returns undefined for anything it cannot parse', () => {
+    for (const label of ['', 'Someday', 'Nov 40', 'Foo 12', '1:47 PM', 'Nov 21 2025 extra']) expect(resolveDayLabel(label, now)).toBeUndefined();
   });
 });

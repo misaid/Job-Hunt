@@ -237,6 +237,57 @@ describe('check_replies syncs the conversation', () => {
       expect(syncOf(result)).toMatchObject({ confirmedSends: 0 });
     });
 
+    it('never confirms from an old identical message sent outside the app, with replies after it (the send was never delivered)', async () => {
+      const { campaign, person } = seed();
+      const approvalId = await unconfirmedSend(campaign, person, TEXT);
+      scrape = { reachedTop: true, messages: [{ direction: 'out', text: TEXT }, { direction: 'in', text: 'Who is this?' }, { direction: 'in', text: 'Hello?' }] };
+
+      const result = await checkReplies(deps, { personId: person.id });
+
+      expect(sends(person)[0]).toMatchObject({ outcome: 'error' });
+      expect(deps.store.getApproval(approvalId).settledAs).toBe('unconfirmed');
+      expect(deps.store.getTarget(campaign.id, person.id)?.status).toBe('unknown');
+      expect(syncOf(result)).toMatchObject({ confirmedSends: 0 });
+    });
+
+    it('without a day label, confirms only when the matching message is the last of the whole conversation', async () => {
+      const { campaign, person } = seed();
+      await unconfirmedSend(campaign, person, TEXT);
+      scrape = { reachedTop: true, messages: [{ direction: 'in', text: 'Earlier hello' }, { direction: 'out', text: TEXT }] };
+      const result = await checkReplies(deps, { personId: person.id });
+      expect(syncOf(result)).toMatchObject({ confirmedSends: 1 });
+      expect(sends(person)[0]).toMatchObject({ outcome: 'ok' });
+    });
+
+    it('with a day label of today and a send today, confirms even though a reply follows', async () => {
+      const { campaign, person } = seed();
+      await unconfirmedSend(campaign, person, TEXT);
+      scrape = { reachedTop: true, messages: [{ direction: 'out', text: TEXT, dayLabel: 'Today' }, { direction: 'in', text: 'Got it, thanks' }] };
+      const result = await checkReplies(deps, { personId: person.id });
+      expect(syncOf(result)).toMatchObject({ confirmedSends: 1 });
+      expect(sends(person)[0]).toMatchObject({ outcome: 'ok' });
+      expect(deps.store.getTarget(campaign.id, person.id)?.status).toBe('replied');
+    });
+
+    it('with a day label older than the send, does not confirm even when it is the last message', async () => {
+      const { campaign, person } = seed();
+      const approvalId = await unconfirmedSend(campaign, person, TEXT);
+      scrape = { reachedTop: true, messages: [{ direction: 'out', text: TEXT, dayLabel: 'Nov 1' }] };
+      const result = await checkReplies(deps, { personId: person.id });
+      expect(syncOf(result)).toMatchObject({ confirmedSends: 0 });
+      expect(sends(person)[0]).toMatchObject({ outcome: 'error' });
+      expect(deps.store.getApproval(approvalId).settledAs).toBe('unconfirmed');
+    });
+
+    it('does not confirm when a later outgoing message exists, whatever the labels say', async () => {
+      const { campaign, person } = seed();
+      await unconfirmedSend(campaign, person, TEXT);
+      scrape = { reachedTop: true, messages: [{ direction: 'out', text: TEXT, dayLabel: 'Today' }, { direction: 'out', text: 'And my resume', dayLabel: 'Today' }] };
+      const result = await checkReplies(deps, { personId: person.id });
+      expect(syncOf(result)).toMatchObject({ confirmedSends: 0 });
+      expect(sends(person)[0]).toMatchObject({ outcome: 'error' });
+    });
+
     it('stays unconfirmed when LinkedIn does not show the message, and says nothing about it being unsent', async () => {
       const { campaign, person } = seed();
       const approvalId = await unconfirmedSend(campaign, person, TEXT);
@@ -281,20 +332,41 @@ describe('check_replies syncs the conversation', () => {
       expect(found.needsReply).toBe(true);
       expect(found.replyLogged).toBe(true);
       expect(replies(person)).toHaveLength(1);
-      // No mirror content, no outside record, no confirmation. The thread is only marked as read, with the messages it already held.
-      expect(deps.store.getPerson(person.id).thread).toEqual({ readAt: clock.toISOString(), messages: [] });
+      // No mirror, no outside record, no confirmation, and the caller can tell the sync was refused.
+      expect(deps.store.getPerson(person.id).thread).toBeUndefined();
       expect(externals(person)).toHaveLength(0);
       expect(sends(person)[0]).toMatchObject({ outcome: 'error' });
       expect(deps.store.getApproval(approvalId).settledAs).toBe('unconfirmed');
       expect(deps.store.getTarget(campaign.id, person.id)?.status).toBe('unknown');
+      expect(syncOf(result)).toMatchObject({ refused: true, externalSends: 0, confirmedSends: 0 });
     });
 
-    it('still keeps the mirror of a conversation that has nothing to record or confirm', async () => {
+    it('leaves the stored thread untouched, so the reply the routine flagged stays visible, and notes that it checked', async () => {
+      const { campaign, person } = seed();
+      deps.store.appendInteraction({ type: 'message_sent', personId: person.id, campaignId: campaign.id, text: 'Hi Dana' });
+      deps.store.saveThread(person.id, [{ direction: 'out', text: 'Hi Dana' }]);
+      deps.store.setThreadSentiment(person.id, 'positive');
+      clock = new Date(clock.getTime() + 60 * 60_000);
+      deps.store.appendInteraction({ type: 'reply_detected', personId: person.id, campaignId: campaign.id, text: 'Happy to chat', dateLabel: 'Nov 24' });
+      const threadBefore = JSON.stringify(deps.store.getPerson(person.id).thread);
+      clock = new Date(clock.getTime() + 60 * 60_000);
+      scrape = { reachedTop: true, messages: [{ direction: 'out', text: 'Hi Dana' }, { direction: 'in', text: 'Happy to chat' }] };
+
+      await checkReplies(sendGuardedDeps(deps), { personId: person.id });
+
+      const after = deps.store.getPerson(person.id);
+      expect(JSON.stringify(after.thread)).toBe(threadBefore);
+      expect(after.thread?.sentiment).toBe('positive');
+      expect(after.threadCheckedAt).toBe(clock.toISOString());
+    });
+
+    it('keeps nothing when the guarded read finds a plain conversation either: only the check is noted', async () => {
       const { campaign, person } = seed();
       deps.store.appendInteraction({ type: 'message_sent', personId: person.id, campaignId: campaign.id, text: 'Hi Dana' });
       scrape = { reachedTop: true, messages: [{ direction: 'out', text: 'Hi Dana' }, { direction: 'in', text: 'Hello' }] };
       await checkReplies(sendGuardedDeps(deps), { personId: person.id });
-      expect(deps.store.getPerson(person.id).thread?.messages.map((m) => m.text)).toEqual(['Hi Dana', 'Hello']);
+      expect(deps.store.getPerson(person.id).thread).toBeUndefined();
+      expect(deps.store.getPerson(person.id).threadCheckedAt).toBe(clock.toISOString());
     });
   });
 });
@@ -341,15 +413,19 @@ describe('check_replies reply logging on a synced read', () => {
     expect(replies(person)).toHaveLength(1);
   });
 
-  it('does not log an already logged reply again when older identical text shifts its place in a longer read', async () => {
+  it('does not log an already logged reply again when a whole replacement shifts its id, because the text hash still matches', async () => {
     const { campaign, person } = seed();
     deps.store.appendInteraction({ type: 'message_sent', personId: person.id, campaignId: campaign.id, text: 'Hi Dana' });
     scrape = { reachedTop: false, messages: [{ direction: 'out', text: 'Hi Dana' }, { direction: 'in', text: 'Thanks!' }] };
     await checkReplies(deps, { personId: person.id });
     expect(replies(person)).toHaveLength(1);
-    // A deeper read finds an older identical "Thanks!", so the latest one is now the second occurrence.
-    scrape = { reachedTop: true, messages: [{ direction: 'in', text: 'Thanks!' }, { direction: 'out', text: 'Intro' }, { direction: 'out', text: 'Hi Dana' }, { direction: 'in', text: 'Thanks!' }] };
-    await checkReplies(deps, { personId: person.id });
+    const firstId = deps.store.getPerson(person.id).thread!.messages.at(-1)!.id;
+    // No stored anchor survives (the first message is gone), the top is reached, so the mirror is replaced whole. An older identical
+    // "Thanks!" now sits before the latest one, which therefore becomes the second occurrence and gets a different id.
+    scrape = { reachedTop: true, messages: [{ direction: 'in', text: 'Thanks!' }, { direction: 'out', text: 'Intro' }, { direction: 'in', text: 'Thanks!' }] };
+    const result = await checkReplies(deps, { personId: person.id });
+    expect(deps.store.getPerson(person.id).thread!.messages.at(-1)!.id).not.toBe(firstId);
+    expect((result.threads[0] as { replyLogged: boolean }).replyLogged).toBe(false);
     expect(replies(person)).toHaveLength(1);
   });
 });

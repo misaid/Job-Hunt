@@ -43,3 +43,24 @@ describe('saveThread', () => {
     expect(() => store.saveThread('per_missing', [])).toThrowError(/No person/);
   });
 });
+
+describe('markThreadChecked', () => {
+  it('notes the check on the person without touching the thread or writing an interaction', () => {
+    const p = person();
+    store.saveThread(p.id, [{ direction: 'in', text: 'Hello' }]);
+    store.setThreadSentiment(p.id, 'positive');
+    const before = JSON.stringify(store.getPerson(p.id).thread);
+    const marked = store.markThreadChecked(p.id);
+    expect(marked.threadCheckedAt).toBe('2026-10-27T20:00:00.000Z');
+    expect(JSON.stringify(store.getPerson(p.id).thread)).toBe(before);
+    expect(store.raw().interactions).toHaveLength(0);
+  });
+
+  it('survives an import round trip', async () => {
+    const { sanitizeImport } = await import('../../src/store/import.js');
+    const p = person();
+    store.markThreadChecked(p.id);
+    const { state } = sanitizeImport(JSON.parse(JSON.stringify(store.raw())), new Date('2026-10-28T00:00:00Z'));
+    expect(state.people.find((x) => x.id === p.id)?.threadCheckedAt).toBe('2026-10-27T20:00:00.000Z');
+  });
+});

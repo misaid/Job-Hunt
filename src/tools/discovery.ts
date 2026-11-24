@@ -275,12 +275,11 @@ export async function checkReplies(deps: Deps, input: { personId: string; campai
       { reachedTop: read.reachedTop },
     );
     const before = deps.store.raw();
-    const confirmable = confirmableSend(person.id, merge.messages, read.messages, before.interactions, before.approvals);
+    const confirmable = confirmableSend(person.id, merge.messages, read.messages, before.interactions, before.approvals, deps.now());
 
     // LinkedIn is the source for the mirror. A scheduled routine's guarded store refuses this write: the read still returns its
-    // messages and logs the reply, but nothing is recorded or confirmed. So that the routine does not reopen the same thread on every run,
-    // it still notes that the thread was read: with the merged messages when nothing is waiting to be recorded or confirmed, and otherwise
-    // with the messages the mirror already held, so a later sync still finds every outside message and send it has to record.
+    // messages and logs the reply, but nothing is recorded, confirmed or kept, and the stored thread is left exactly as it was (a new
+    // `readAt` would hide the reply the routine flagged). The routine only notes that it checked, so it does not reopen the thread every run.
     let recorded: number | undefined;
     let sync: Record<string, unknown> | undefined;
     const counts = {
@@ -293,12 +292,12 @@ export async function checkReplies(deps: Deps, input: { personId: string; campai
       recorded = deps.store.applyConversationSync(person.id, merge).recorded;
     } catch (err) {
       if (!(err instanceof AppError) || err.code !== 'SCHEDULER_CANNOT_SEND') throw err;
-      if (merge.external.length === 0 && confirmable === undefined) {
-        deps.store.saveThread(person.id, merge.messages);
-        sync = { ...counts, externalSends: 0, confirmedSends: 0 };
-      } else {
-        deps.store.saveThread(person.id, stored.map((message) => ({ ...message })));
+      try {
+        deps.store.markThreadChecked(person.id);
+      } catch {
+        // Only a convenience for the routine's candidate list: the read does not fail over it.
       }
+      sync = { refused: true, ...counts, externalSends: 0, confirmedSends: 0 };
     }
 
     let confirmedSends = 0;
