@@ -250,6 +250,20 @@ export interface ThreadMessage {
   text: string;
   /** The rendered timestamp label (not parsed into a date; LinkedIn localises it). */
   atText?: string;
+  /** Stable identity within the conversation mirror: a hash of direction, normalised text and occurrence index. */
+  id?: string;
+  /** `app` when linked to one of the app's own message sends, `linkedin` when sent outside the app. Absent on incoming messages. */
+  source?: 'app' | 'linkedin';
+  /** The `message_sent` interaction this outgoing message is linked to. */
+  interactionId?: string;
+  /** The day heading LinkedIn showed above the message ("Today", "Mon", "Nov 20"). Display only, never used for matching. */
+  dayLabel?: string;
+  /** Best-effort ISO date resolved from the day and time labels at read time. Display and ordering only. */
+  at?: string;
+  /** Files attached to the message. An attachment-only message has empty text. */
+  attachments?: { name: string }[];
+  /** Set on the first message of a window stored after older history when a sync hit its cap without reaching the stored history. */
+  gapBefore?: true;
 }
 
 export interface RawJob {

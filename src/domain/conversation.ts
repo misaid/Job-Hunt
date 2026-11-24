@@ -1,0 +1,168 @@
+import { createHash } from 'node:crypto';
+import { normaliseText } from './inbox.js';
+import type { Interaction, ThreadMessage } from '../types.js';
+
+/** How many of the newest stored messages must be found, in order, in the scraped list to count as the shared history. */
+const ANCHOR_SIZE = 3;
+
+export interface SyncMerge {
+  /** The new mirror, ids and links filled in. */
+  messages: ThreadMessage[];
+  /**
+   * Where the shared history was found. `storedFrom` is the first stored index that was replaced, `scrapedFrom` the first scraped
+   * index that was used. Without an anchor: a whole replacement is 0/0, a gap keeps every stored message (`storedFrom` is the stored length).
+   */
+  anchor: { found: boolean; storedFrom: number; scrapedFrom: number };
+  /** The scrape did not reach the stored history and did not reach the conversation top: older stored messages were kept. */
+  gap: boolean;
+  /** App sends linked to a scraped outgoing message in this merge. */
+  linked: { messageId: string; interactionId: string }[];
+  /** Scraped outgoing messages used by this merge that no app send accounts for. */
+  external: ThreadMessage[];
+  /** Stored messages that LinkedIn no longer has. They leave the mirror; app send records are never touched. */
+  removed: ThreadMessage[];
+}
+
+/** What a message is, for matching and for its id: its text, or its file names when it carries attachments. */
+const identityText = (message: ThreadMessage): string => {
+  const parts: string[] = [];
+  const text = normaliseText(message.text);
+  if (text !== '') parts.push(text);
+  for (const attachment of message.attachments ?? []) parts.push(`[Attachment: ${attachment.name}]`);
+  return parts.join(' ');
+};
+
+/** Direction plus normalised text, never a date label: "Today" and "1:47 PM" change meaning overnight. */
+const keyOf = (message: ThreadMessage): string => `${message.direction}\u0000${identityText(message)}`;
+
+/** A stable id for the nth message with this direction and text in a conversation. */
+export function messageId(direction: 'in' | 'out', text: string, occurrence: number): string {
+  const digest = createHash('sha256').update(`${direction}\u0000${normaliseText(text)}\u0000${occurrence}`).digest('hex');
+  return `msg_${digest.slice(0, 16)}`;
+}
+
+/** The latest place where the newest stored messages sit as a contiguous, ordered run inside the scraped list. */
+function findAnchor(stored: readonly ThreadMessage[], scraped: readonly ThreadMessage[]): { storedFrom: number; scrapedFrom: number } | undefined {
+  const size = Math.min(ANCHOR_SIZE, stored.length);
+  if (size === 0 || scraped.length < size) return undefined;
+  const storedFrom = stored.length - size;
+  const wanted = stored.slice(storedFrom).map(keyOf);
+  const scrapedKeys = scraped.map(keyOf);
+  for (let start = scraped.length - size; start >= 0; start -= 1) {
+    if (wanted.every((key, offset) => scrapedKeys[start + offset] === key)) return { storedFrom, scrapedFrom: start };
+  }
+  return undefined;
+}
+
+/** True when the loaded messages already contain the stored history's anchor. This is the scroll stop test. */
+export function hasAnchor(stored: readonly ThreadMessage[], scraped: readonly ThreadMessage[]): boolean {
+  return findAnchor(stored, scraped) !== undefined;
+}
+
+/** The messages in `from` that have no counterpart in `to`, matching one-to-one by key. */
+function missingFrom(from: readonly ThreadMessage[], to: readonly ThreadMessage[]): ThreadMessage[] {
+  const available = new Map<string, number>();
+  for (const message of to) available.set(keyOf(message), (available.get(keyOf(message)) ?? 0) + 1);
+  const missing: ThreadMessage[] = [];
+  for (const message of from) {
+    const left = available.get(keyOf(message)) ?? 0;
+    if (left > 0) available.set(keyOf(message), left - 1);
+    else missing.push(message);
+  }
+  return missing;
+}
+
+/** Sends that a scraped outgoing message may link to: delivered ones, and the ones that ended unconfirmed. Oldest first. */
+function linkableSends(sends: readonly Interaction[]): Interaction[] {
+  return sends
+    .filter((send) => send.type === 'message_sent' && send.text !== undefined
+      && (send.outcome === 'ok' || (send.outcome === 'error' && (send.error === 'ambiguous' || send.error === 'unconfirmed'))))
+    .map((send, index) => ({ send, index }))
+    .sort((a, b) => (a.send.at < b.send.at ? -1 : a.send.at > b.send.at ? 1 : a.index - b.index))
+    .map((entry) => entry.send);
+}
+
+/**
+ * Merge a scraped conversation into the stored mirror. LinkedIn wins.
+ * - Anchor found: stored messages before the anchor stay, everything from the anchor on is the scraped version.
+ * - No anchor, conversation top reached: the mirror is replaced whole.
+ * - No anchor, cap hit: the scraped window follows the old mirror with `gapBefore` on its first message, and `gap` is set.
+ * Outgoing scraped messages are linked one-to-one, oldest first, to the person's sends with equal normalised text (`sends` are that
+ * one person's `message_sent` interactions). Pure: nothing is read from or written to anywhere.
+ */
+export function mergeConversation(
+  stored: readonly ThreadMessage[],
+  scraped: readonly ThreadMessage[],
+  sends: readonly Interaction[],
+  opts: { reachedTop: boolean },
+): SyncMerge {
+  // An empty read is a failed read, not an emptied conversation: keep what we have.
+  if (scraped.length === 0 && stored.length > 0) {
+    return { messages: stored.map((message) => ({ ...message })), anchor: { found: false, storedFrom: stored.length, scrapedFrom: 0 }, gap: false, linked: [], external: [], removed: [] };
+  }
+
+  const found = findAnchor(stored, scraped);
+  let prefix: readonly ThreadMessage[];
+  let tail: readonly ThreadMessage[];
+  let anchor: SyncMerge['anchor'];
+  let gap = false;
+  let removed: ThreadMessage[];
+  if (found !== undefined) {
+    prefix = stored.slice(0, found.storedFrom);
+    tail = scraped.slice(found.scrapedFrom);
+    anchor = { found: true, ...found };
+    removed = missingFrom(stored.slice(found.storedFrom), tail);
+  } else if (stored.length === 0 || opts.reachedTop) {
+    prefix = [];
+    tail = scraped;
+    anchor = { found: false, storedFrom: 0, scrapedFrom: 0 };
+    removed = missingFrom(stored, scraped);
+  } else {
+    prefix = stored;
+    tail = scraped;
+    anchor = { found: false, storedFrom: stored.length, scrapedFrom: 0 };
+    gap = true;
+    removed = [];
+  }
+
+  const taken = new Set<string>();
+  for (const message of prefix) if (message.interactionId !== undefined) taken.add(message.interactionId);
+  const available = linkableSends(sends).filter((send) => !taken.has(send.id));
+
+  const seen = new Map<string, number>();
+  const occurrenceOf = (message: ThreadMessage): number => {
+    const key = keyOf(message);
+    const count = seen.get(key) ?? 0;
+    seen.set(key, count + 1);
+    return count;
+  };
+
+  const messages: ThreadMessage[] = prefix.map((message) => {
+    const occurrence = occurrenceOf(message);
+    return message.id === undefined ? { ...message, id: messageId(message.direction, identityText(message), occurrence) } : { ...message };
+  });
+
+  const linked: SyncMerge['linked'] = [];
+  const external: ThreadMessage[] = [];
+  tail.forEach((scrapedMessage, index) => {
+    const { source: _source, interactionId: _interactionId, gapBefore: _gapBefore, ...rest } = scrapedMessage;
+    const text = identityText(scrapedMessage);
+    const next: ThreadMessage = { ...rest, id: messageId(scrapedMessage.direction, text, occurrenceOf(scrapedMessage)) };
+    if (gap && index === 0) next.gapBefore = true;
+    if (scrapedMessage.direction === 'out') {
+      const at = text === '' ? -1 : available.findIndex((send) => normaliseText(send.text ?? '') === text);
+      if (at >= 0) {
+        const [send] = available.splice(at, 1);
+        next.source = 'app';
+        next.interactionId = send!.id;
+        linked.push({ messageId: next.id!, interactionId: send!.id });
+      } else {
+        next.source = 'linkedin';
+        external.push(next);
+      }
+    }
+    messages.push(next);
+  });
+
+  return { messages, anchor, gap, linked, external, removed };
+}
