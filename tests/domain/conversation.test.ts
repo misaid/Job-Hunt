@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hasAnchor, mergeConversation, messageId, resolveDayLabel } from '../../src/domain/conversation.js';
+import { countNewMessages, hasAnchor, mergeConversation, messageId, resolveDayLabel } from '../../src/domain/conversation.js';
 import type { Interaction, ThreadMessage } from '../../src/types.js';
 
 const m = (direction: 'in' | 'out', text: string, over: Partial<ThreadMessage> = {}): ThreadMessage => ({ direction, text, ...over });
@@ -131,11 +131,52 @@ describe('mergeConversation', () => {
     expect(texts(result.messages)).toEqual(['in:a', 'out:b', 'in:c', 'out:end']);
   });
 
-  it('no anchor and reachedTop true replaces the whole mirror', () => {
-    const result = mergeConversation([i('gone1'), o('gone2'), i('gone3')], [i('x'), o('y')], [], { reachedTop: true });
-    expect(texts(result.messages)).toEqual(['in:x', 'out:y']);
+  it('no anchor, reachedTop true and a read at least as long as the mirror replaces the whole mirror', () => {
+    const result = mergeConversation([i('gone1'), o('gone2'), i('gone3')], [i('x'), o('y'), i('z')], [], { reachedTop: true });
+    expect(texts(result.messages)).toEqual(['in:x', 'out:y', 'in:z']);
     expect(result.gap).toBe(false);
     expect(result.anchor.found).toBe(false);
+  });
+
+  it('no anchor and reachedTop true but a read shorter than the mirror takes the gap path: the top is not proven, nothing is removed', () => {
+    const stored = [i('gone1'), o('gone2'), i('gone3')];
+    const result = mergeConversation(stored, [i('x'), o('y')], [], { reachedTop: true });
+    expect(texts(result.messages)).toEqual(['in:gone1', 'out:gone2', 'in:gone3', 'in:x', 'out:y']);
+    expect(result.gap).toBe(true);
+    expect(result.removed).toEqual([]);
+    expect(result.messages[3]?.gapBefore).toBe(true);
+  });
+
+  it('an edited newest message with a short read keeps every saved message (gap path), even when the read claims the top', () => {
+    const stored = [i('m1'), o('m2'), i('m3'), o('m4'), i('m5'), o('m6 original')];
+    // The owner edited m6 on LinkedIn, so the anchor fails, and the scroll loaded only the visible window.
+    const scraped = [i('m5'), o('m6 edited')];
+    const result = mergeConversation(stored, scraped, [], { reachedTop: true });
+    expect(result.anchor.found).toBe(false);
+    expect(result.gap).toBe(true);
+    expect(result.removed).toEqual([]);
+    expect(texts(result.messages).slice(0, 6)).toEqual(texts(stored));
+  });
+
+  it('a genuinely complete read that is longer than the mirror replaces it', () => {
+    const stored = [i('m3'), o('m4'), o('m6 original')];
+    const scraped = [i('m1'), o('m2'), i('m3'), o('m4'), o('m6 edited')];
+    const result = mergeConversation(stored, scraped, [], { reachedTop: true });
+    expect(result.gap).toBe(false);
+    expect(texts(result.messages)).toEqual(texts(scraped));
+    expect(texts(result.removed)).toEqual(['out:m6 original']);
+  });
+
+  it('a whole replacement hands a saved label to the newest scraped copy of a repeated text, not the earliest', () => {
+    const sent = send('s1', 'Thanks!', '2026-11-24T12:00:00.000Z');
+    const first = mergeConversation([], [i('Great'), o('Thanks!'), i('Bye')], [sent], { reachedTop: false });
+    expect(first.messages[1]).toMatchObject({ source: 'app', interactionId: 's1' });
+    // 'Bye' was edited, so no anchor; the full read has an older 'Thanks!' too.
+    const full = mergeConversation(first.messages, [o('Thanks!'), i('Hi'), i('Great'), o('Thanks!'), i('Bye!')], [sent], { reachedTop: true });
+    expect(full.gap).toBe(false);
+    expect(full.messages[3]).toMatchObject({ source: 'app', interactionId: 's1' });
+    expect(full.messages[0]!.interactionId).toBeUndefined();
+    expect(full.messages[0]).toMatchObject({ source: 'linkedin' });
   });
 
   it('no anchor and reachedTop false keeps the old mirror and sets gap (Review Focus 3: cap hit)', () => {
@@ -151,16 +192,16 @@ describe('mergeConversation', () => {
 
   it('a stored message that LinkedIn no longer has lands in removed and drops from the mirror (Review Focus 4, the no-anchor reached-top path: removed is only non-empty there)', () => {
     const stored = [i('a'), o('b'), i('c'), o('deleted'), i('d')];
-    const scraped = [i('a'), o('b'), i('c'), i('d')];
+    const scraped = [i('first'), i('a'), o('b'), i('c'), i('d')];
     const result = mergeConversation(stored, scraped, [], { reachedTop: true });
-    expect(texts(result.messages)).toEqual(['in:a', 'out:b', 'in:c', 'in:d']);
+    expect(texts(result.messages)).toEqual(['in:first', 'in:a', 'out:b', 'in:c', 'in:d']);
     expect(texts(result.removed)).toEqual(['out:deleted']);
   });
 
   it('removal never touches the app send records: sends are read only and the same list comes back out untouched', () => {
     const sends = [send('s1', 'deleted', '2026-10-01T00:00:00.000Z')];
     const frozen = JSON.stringify(sends);
-    const result = mergeConversation([o('deleted'), i('x')], [i('x')], sends, { reachedTop: true });
+    const result = mergeConversation([o('deleted'), i('x')], [i('x'), i('y')], sends, { reachedTop: true });
     expect(texts(result.removed)).toEqual(['out:deleted']);
     expect(JSON.stringify(sends)).toBe(frozen);
     expect(result.linked).toEqual([]);
@@ -319,5 +360,25 @@ describe('mergeConversation keeps what the stored mirror already says about a me
     expect(again.messages.map((x) => x.source)).toEqual([undefined, 'app', 'linkedin']);
     expect(again.messages[1]!.interactionId).toBe('s1');
     expect(again.external.map((x) => x.id)).toEqual([again.messages[2]!.id]);
+  });
+});
+
+describe('countNewMessages', () => {
+  it('counts the tail past the stored history on an anchored merge', () => {
+    const stored = [i('a'), o('b'), i('c')];
+    const merge = mergeConversation(stored, [i('a'), o('b'), i('c'), o('d'), i('e')], [], { reachedTop: false });
+    expect(countNewMessages(stored.length, merge)).toBe(2);
+  });
+
+  it('in gap mode leaves out window messages already present in the kept history', () => {
+    const stored = [i('a'), o('b'), i('c'), o('d original')];
+    const merge = mergeConversation(stored, [i('c'), o('d edited'), i('e')], [], { reachedTop: false });
+    expect(merge.gap).toBe(true);
+    expect(countNewMessages(stored.length, merge)).toBe(2);
+  });
+
+  it('counts the whole window of an empty mirror, and nothing for an empty read', () => {
+    expect(countNewMessages(0, mergeConversation([], [i('a'), o('b')], [], { reachedTop: false }))).toBe(2);
+    expect(countNewMessages(2, mergeConversation([i('a'), o('b')], [], [], { reachedTop: true }))).toBe(0);
   });
 });

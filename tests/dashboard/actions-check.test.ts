@@ -12,6 +12,8 @@ import type { ThreadMessage } from '../../src/types.js';
 import type { InboxRow } from '../../src/browser/parsers.js';
 import { prepareMessage, sendMessage } from '../../src/tools/actions.js';
 import { withFullThreadRead } from '../helpers/thread-fakes.js';
+import { summarizeSync } from '../../src/web/lib/checks.js';
+import { sendGuardedDeps } from '../../src/scheduler/runner.js';
 
 let dir: string;
 let deps: Deps;
@@ -100,16 +102,32 @@ function addPending(n: number): string[] {
 describe('checkReplies', () => {
   it('saves the thread and reports a new reply', async () => {
     const result = await make().checkReplies(personId);
-    expect(result).toEqual({ newReply: true, messageCount: 2 });
+    expect(result).toEqual({
+      newReply: true, messageCount: 2,
+      sync: { anchored: false, gap: false, newMessages: 2, externalSends: 0, confirmedSends: 0, removed: 0 },
+    });
     expect(deps.store.getPerson(personId).thread).toMatchObject({ messages: thread });
     expect(deps.store.listInteractions({ personId, type: 'reply_logged' })).toHaveLength(1);
   });
 
   it('a second read of the same thread reports newReply false', async () => {
     const actions = make();
-    expect(await actions.checkReplies(personId)).toEqual({ newReply: true, messageCount: 2 });
-    expect(await actions.checkReplies(personId)).toEqual({ newReply: false, messageCount: 2 });
+    expect(await actions.checkReplies(personId)).toMatchObject({ newReply: true, messageCount: 2 });
+    expect(await actions.checkReplies(personId)).toMatchObject({ newReply: false, messageCount: 2, sync: { anchored: true, newMessages: 0 } });
     expect(deps.store.listInteractions({ personId, type: 'reply_logged' })).toHaveLength(1);
+  });
+
+  it('the real action result reads as a sync, not a failure, in the Sync with LinkedIn toast', async () => {
+    const actions = make();
+    expect(summarizeSync(await actions.checkReplies(personId))).toBe('Synced: 2 new messages');
+    expect(summarizeSync(await actions.checkReplies(personId))).toBe('Already up to date');
+  });
+
+  it('passes a refused sync through, so the toast says it could not sync', async () => {
+    deps = { ...deps, store: sendGuardedDeps(deps).store };
+    const result = await make().checkReplies(personId);
+    expect(result.sync).toMatchObject({ refused: true, externalSends: 0, confirmedSends: 0 });
+    expect(summarizeSync(result)).toBe('Could not sync with LinkedIn');
   });
 
   it('refuses a person who is not connected before opening the browser', async () => {

@@ -106,6 +106,14 @@ describe('ThreadView', () => {
     expect(html).toContain('Legacy send');
   });
 
+  it('labels an app message whose send is not confirmed as not confirmed, never as sent from the app', () => {
+    const html = renderToStaticMarkup(<ThreadView name="Dana" conversation={conv({ full: true, readAt: at, messages: [
+      msg({ id: '1', direction: 'out', text: 'Pending', source: 'app', unconfirmed: true, label: 'time unknown' }),
+    ] })} />);
+    expect(html).toContain('Sent, not confirmed');
+    expect(html).not.toContain('Sent from the app');
+  });
+
   it('shows an attachment as a file chip with its name, with or without text', () => {
     const html = renderToStaticMarkup(<ThreadView name="Dana" conversation={conv({ full: true, readAt: at, messages: [
       msg({ id: '1', direction: 'out', text: 'See attached', attachments: [{ name: 'Resume.pdf' }, { name: 'Cover letter.docx' }] }),

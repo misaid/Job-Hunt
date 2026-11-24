@@ -892,7 +892,7 @@ export function ThreadView({ name, conversation: convo }: { name: string; conver
         // One heading per run of the same LinkedIn day. A message without a day label (a legacy one) starts no heading and does not end a run.
         const heading = bubble.dayLabel !== undefined && bubble.dayLabel !== day ? bubble.dayLabel : null;
         if (bubble.dayLabel !== undefined) day = bubble.dayLabel;
-        const sentFrom = bubble.direction !== 'out' ? null : bubble.source === 'app' ? 'Sent from the app' : bubble.source === 'linkedin' ? 'Sent on LinkedIn' : null;
+        const sentFrom = bubble.direction !== 'out' ? null : bubble.source === 'app' ? (bubble.unconfirmed === true ? 'Sent, not confirmed' : 'Sent from the app') : bubble.source === 'linkedin' ? 'Sent on LinkedIn' : null;
         return (
           <Fragment key={bubble.id}>
             {heading === null ? null : <h4 className="pt-1 text-center text-[11px] font-bold uppercase tracking-wide text-ink-muted">{heading}</h4>}

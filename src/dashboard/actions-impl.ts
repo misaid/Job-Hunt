@@ -268,11 +268,12 @@ export function createDashboardActions(
       if (failure) {
         throw new AppError(failure.code as ErrorCode, failure.message, 'Open the conversation on LinkedIn yourself, or try again. Nothing was sent.');
       }
-      const found = read.threads[0] as { messages: ThreadMessage[]; replyLogged: boolean } | undefined;
+      const found = read.threads[0] as { messages: ThreadMessage[]; replyLogged: boolean; sync?: CheckRepliesResult['sync'] } | undefined;
       if (!found) {
         throw new AppError('SELECTOR_FAILED', 'the thread could not be read', 'Try again. Nothing was sent.');
       }
-      return { newReply: found.replyLogged, messageCount: found.messages.length };
+      // The sync summary (kept, or `refused` by a guarded store) goes through as it is: without it the dashboard can only say it could not sync.
+      return { newReply: found.replyLogged, messageCount: found.messages.length, ...(found.sync !== undefined ? { sync: found.sync } : {}) };
     });
   }
 

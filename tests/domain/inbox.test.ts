@@ -189,6 +189,21 @@ describe('matchConfirmedSends', () => {
     expect(result.stillUnconfirmed).toEqual(stillP1);
   });
 
+  it('does not confirm when the person has a message sent outside the app with the same text, dated or not', () => {
+    for (const dateKnown of [true, false]) {
+      const outside: Interaction = { id: 'ext1', type: 'message_external', personId: 'p1', text: `${TEXT} `, at: '2026-10-11T00:00:00.000Z', outcome: 'ok', threadKey: 'msg_x', dateKnown };
+      const result = matchConfirmedSends([out('Dana R.', TEXT)], [dana], [unconfirmed('p1', TEXT), outside], [approval('p1')]);
+      expect(result.confirmed).toEqual([]);
+      expect(result.stillUnconfirmed).toEqual(stillP1);
+    }
+  });
+
+  it('still confirms when the outside message says something else', () => {
+    const outside: Interaction = { id: 'ext1', type: 'message_external', personId: 'p1', text: 'Something else', at: '2026-10-11T00:00:00.000Z', outcome: 'ok' };
+    const result = matchConfirmedSends([out('Dana R.', TEXT)], [dana], [unconfirmed('p1', TEXT), outside], [approval('p1')]);
+    expect(result.confirmed).toHaveLength(1);
+  });
+
   it('does not confirm when a later message_sent exists', () => {
     const later: Interaction = { id: 'ok2', type: 'message_sent', personId: 'p1', campaignId: 'cmp_1', text: 'Another message entirely.', at: '2026-10-11T00:00:00.000Z', outcome: 'ok' };
     const result = matchConfirmedSends([out('Dana R.', TEXT)], [dana], [unconfirmed('p1', TEXT), later], [approval('p1')]);

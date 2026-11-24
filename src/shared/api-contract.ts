@@ -252,8 +252,11 @@ export interface DraftCheck { ok: boolean; problems: { code: 'EMPTY' | 'FORBIDDE
 export interface VariantDraftResult { text: string; check: DraftCheck; variantId: string; code: string; unfilled: string[]; humanized?: boolean }
 export interface ReviewResult { approvalId: string; text: string; textHash: string; recipient: { personId: string; name: string; profileUrl: string; mediaKey: string | null }; checks: string[] }
 export type SendResult = { status: 'sent' | 'ambiguous'; interactionAt: string }
-/** What a conversation sync did: how the read matched the stored history, and what it recorded. Present only when the sync was kept. */
-/** `refused` is set when a scheduled routine's guarded store refused the sync: nothing was recorded, confirmed or kept. */
+/**
+ * What a conversation sync did: how the read matched the stored history, and what it recorded. `refused` is set when a scheduled routine's
+ * guarded store refused the sync: nothing was recorded, confirmed or kept, and the counts only describe the read. `newMessages` counts what the
+ * read added; in gap mode a window message already present in the kept history (same direction and text) is not counted.
+ */
 export interface ConversationSyncSummary { refused?: true; anchored: boolean; gap: boolean; newMessages: number; externalSends: number; confirmedSends: number; removed: number }
 export interface CheckRepliesResult { newReply: boolean; messageCount: number; sync?: ConversationSyncSummary }
 export interface CheckAcceptedResult { newlyConnected: number; stillPending: number; notChecked: number }

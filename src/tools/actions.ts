@@ -9,6 +9,7 @@ import { assertMessageValid, assertNoteValid } from '../domain/validation.js';
 import { consumeApproval, prepareApproval, releaseMessageClaim } from '../domain/approvals.js';
 import { followUpStatus } from '../domain/followup.js';
 import { resolveVariantId } from '../domain/variants.js';
+import { normaliseText } from '../domain/inbox.js';
 import { actionLogPath, appendActionLogSafe } from './log.js';
 import { personalizationSchema, recordDraftSnapshot, type Personalization } from '../domain/draft-context.js';
 import type { Approval, ContextFact, Person, TargetStatus } from '../types.js';
@@ -289,11 +290,17 @@ export async function prepareMessage(deps: Deps, input: { personId: string; camp
     ...(variantId ? { variant: variantId } : {}),
   });
   snapshotFor(deps, person, input.campaignId, approval.id, input.personalization);
+  // Not a block: the duplicate check covers app sends only, and an outside message never stops an app send. But the owner may have
+  // sent this very text on LinkedIn by hand, so the caller is told before anyone sends it a second time.
+  const wanted = normaliseText(input.text);
+  const sentOutside = wanted !== '' && deps.store.listInteractions({ personId: person.id, type: 'message_external' })
+    .some((interaction) => interaction.text !== undefined && normaliseText(interaction.text) === wanted);
   return {
     approvalId: approval.id,
     preview: approval.preview,
     charCount: [...input.text].length,
     variantId,
+    ...(sentOutside ? { warnings: [`You already sent this text on LinkedIn yourself (recorded as sent outside the app). Check the conversation before sending it to ${person.name} again.`] } : {}),
   };
 }
 
@@ -547,7 +554,7 @@ export function registerActionTools(server: McpServer, deps: Deps): void {
   registerTool(server, deps, 'send_connection_request', 'Send the prepared connection request. Requires its approval id.', z.object({
     approvalId: z.string(),
   }), sendConnectionRequest);
-  registerTool(server, deps, 'prepare_message', 'Validate and preview a message. Nothing is sent. If the person already has a pending message draft, that draft is returned with existing: true and nothing new is prepared (pass replaceExisting: true to cancel it and prepare this text). The exact text must already have been through the full humanizer skill and been recorded with record_humanized, or this fails with HUMANIZER_REQUIRED.', z.object({
+  registerTool(server, deps, 'prepare_message', 'Validate and preview a message. Nothing is sent. If the person already has a pending message draft, that draft is returned with existing: true and nothing new is prepared (pass replaceExisting: true to cancel it and prepare this text). The exact text must already have been through the full humanizer skill and been recorded with record_humanized, or this fails with HUMANIZER_REQUIRED. When the same text was already sent to this person on LinkedIn outside the app, the result carries `warnings` (tell the user); it is still prepared.', z.object({
     personId: z.string(), campaignId: z.string().optional(), text: z.string(), variantId: z.string().optional().describe('A variant code such as M1, F1 or N1, or its id.'), personalization: personalizationSchema.optional(),
     replaceExisting: z.boolean().optional().describe('Cancel this person\'s pending draft and prepare this text instead. Without it, an existing pending draft is returned and nothing new is prepared.'),
   }), prepareMessageTool);

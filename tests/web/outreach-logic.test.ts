@@ -254,6 +254,17 @@ describe('conversation', () => {
     expect(c.messages[4]?.label).toBeUndefined();
   });
 
+  it('marks an app message linked to a send that is not confirmed, and takes no date from that send', () => {
+    const pending = row('int_7', 'message_sent', '2026-10-18T09:00:00.000Z', { text: 'Hi', outcome: 'error' });
+    const c = conversation([pending], { readAt: '2026-10-20T10:00:00.000Z', messages: [
+      { direction: 'out' as const, text: 'Hi', id: 'a', source: 'app' as const, interactionId: 'int_7' },
+      { direction: 'out' as const, text: 'Hi', id: 'b', source: 'app' as const, interactionId: 'int_7', atText: '9:00 AM' },
+    ] });
+    expect(c.messages[0]).toMatchObject({ unconfirmed: true, label: 'time unknown' });
+    expect(c.messages[0]?.at).not.toBe('2026-10-18T09:00:00.000Z');
+    expect(c.messages[1]).toMatchObject({ unconfirmed: true, label: '9:00 AM' });
+  });
+
   it('without a saved thread, shows sends and previews only', () => {
     const c = conversation([
       row('1', 'message_sent', '2026-10-18T00:00:00.000Z', { text: 'Hi Dana' }),

@@ -13,7 +13,10 @@ export interface SyncMerge {
    * index that was used. Without an anchor: a whole replacement is 0/0, a gap keeps every stored message (`storedFrom` is the stored length).
    */
   anchor: { found: boolean; storedFrom: number; scrapedFrom: number };
-  /** The scrape did not reach the stored history and did not reach the conversation top: older stored messages were kept. */
+  /**
+   * The scrape did not reach the stored history and did not prove it covers the whole conversation (see `mergeConversation`): older stored
+   * messages were kept.
+   */
   gap: boolean;
   /** App sends linked to a scraped outgoing message in this merge. */
   linked: { messageId: string; interactionId: string }[];
@@ -21,6 +24,8 @@ export interface SyncMerge {
   external: ThreadMessage[];
   /** Stored messages that LinkedIn no longer has. They leave the mirror; app send records are never touched. */
   removed: ThreadMessage[];
+  /** The read found no messages while a mirror was stored: a failed read, so the mirror is kept and so is the time it was last read. */
+  emptyRead?: true;
 }
 
 /** What a message is, for matching and for its id: its text, or its file names when it carries attachments. */
@@ -85,9 +90,14 @@ function linkableSends(sends: readonly Interaction[]): Interaction[] {
 /**
  * Merge a scraped conversation into the stored mirror. LinkedIn wins.
  * - Anchor found: stored messages before the anchor stay, everything from the anchor on is the scraped version.
- * - No anchor, conversation top reached: the mirror is replaced whole.
- * - No anchor, cap hit: the scraped window follows the old mirror with `gapBefore` on its first message, and `gap` is set.
- * `removed` can only be non-empty when there is no anchor and `reachedTop` is true: the anchor is the newest stored messages, so none can lie after it.
+ * - No anchor, conversation top reached, and the scrape at least as long as the mirror: the mirror is replaced whole.
+ * - No anchor otherwise (cap hit, or a "top" read shorter than the mirror): the scraped window follows the old mirror with `gapBefore` on its
+ *   first message, and `gap` is set. Nothing stored is removed.
+ * `reachedTop` only means scrolling up loaded nothing new twice in a row, which a slow page or a selector that parses nothing new also produces.
+ * A whole replacement drops every stored message the scrape lacks, so it needs more proof than that: a scrape shorter than the mirror cannot be
+ * the whole conversation the mirror was built from (for example the owner edited one of the newest messages, so the anchor failed, and only the
+ * visible window was read). Keeping old history next to a window is recoverable; deleting saved history is not.
+ * `removed` can only be non-empty on a whole replacement: the anchor is the newest stored messages, so none can lie after it.
  * An empty mirror with the cap hit also reports `gap`, so the UI can say earlier history is not loaded.
  * Outgoing scraped messages are linked one-to-one, oldest first, to the person's sends with equal normalised text (`sends` are that
  * one person's `message_sent` interactions). Pure: nothing is read from or written to anywhere.
@@ -100,7 +110,7 @@ export function mergeConversation(
 ): SyncMerge {
   // An empty read is a failed read, not an emptied conversation: keep what we have.
   if (scraped.length === 0 && stored.length > 0) {
-    return { messages: stored.map((message) => ({ ...message })), anchor: { found: false, storedFrom: stored.length, scrapedFrom: 0 }, gap: false, linked: [], external: [], removed: [] };
+    return { messages: stored.map((message) => ({ ...message })), anchor: { found: false, storedFrom: stored.length, scrapedFrom: 0 }, gap: false, linked: [], external: [], removed: [], emptyRead: true };
   }
 
   const found = findAnchor(stored, scraped);
@@ -118,7 +128,7 @@ export function mergeConversation(
     tail = scraped.slice(found.scrapedFrom);
     anchor = { found: true, ...found };
     removed = missingFrom(stored.slice(found.storedFrom), tail);
-  } else if (opts.reachedTop || scraped.length === 0) {
+  } else if ((opts.reachedTop && scraped.length >= stored.length) || scraped.length === 0) {
     replaced = stored;
     prefix = [];
     tail = scraped;
@@ -142,10 +152,23 @@ export function mergeConversation(
   // A send already claimed anywhere in the stored mirror is never claimed again.
   const taken = new Set<string>();
   for (const message of stored) if (message.interactionId !== undefined) taken.add(message.interactionId);
-  const carryable = new Map<string, ThreadMessage[]>();
+  const carryable = new Map<string, (ThreadMessage | undefined)[]>();
   for (const message of replaced) {
     if (message.direction !== 'out' || message.source === undefined) continue;
     carryable.set(keyOf(message), [...(carryable.get(keyOf(message)) ?? []), message]);
+  }
+  // On a whole replacement the stored mirror may have been only the newest window, and the full read adds older copies of a repeated text
+  // ("Thanks!"). The saved labels belong to the newest copies, so they are handed out aligned at the newest end: the first copies of a text
+  // in the tail get nothing until only as many remain as there are saved labels. With an anchor the replaced run comes first in the tail and
+  // new messages follow it, so oldest-first is right there.
+  if (found === undefined) {
+    const copies = new Map<string, number>();
+    for (const message of tail) if (message.direction === 'out') copies.set(keyOf(message), (copies.get(keyOf(message)) ?? 0) + 1);
+    for (const [key, saved] of carryable) {
+      const extra = (copies.get(key) ?? 0) - saved.length;
+      if (extra > 0) carryable.set(key, [...Array.from({ length: extra }, () => undefined), ...saved]);
+      else if (extra < 0) carryable.set(key, saved.slice(-extra));
+    }
   }
   const available = linkableSends(sends).filter((send) => !taken.has(send.id));
 
@@ -175,10 +198,11 @@ export function mergeConversation(
     const text = identityText(scrapedMessage);
     const next: ThreadMessage = { ...rest, id: messageId(scrapedMessage.direction, text, occurrenceOf(scrapedMessage)) };
     if (gap && index === 0) next.gapBefore = true;
+    // The saved label this copy takes, if any (a hole means an older copy that takes none and is matched as a new message).
+    const was = scrapedMessage.direction === 'out' && !prefixKeys.has(keyOf(scrapedMessage)) ? carryable.get(keyOf(scrapedMessage))?.shift() : undefined;
     if (scrapedMessage.direction === 'out' && prefixKeys.has(keyOf(scrapedMessage))) {
       // Possible overlap with the kept history: make no claim either way.
-    } else if (scrapedMessage.direction === 'out' && carryable.get(keyOf(scrapedMessage))?.length) {
-      const was = carryable.get(keyOf(scrapedMessage))!.shift()!;
+    } else if (was !== undefined) {
       next.source = was.source!;
       if (was.interactionId !== undefined) next.interactionId = was.interactionId;
       if (was.source === 'app' && was.interactionId !== undefined) linked.push({ messageId: next.id!, interactionId: was.interactionId });
@@ -199,6 +223,19 @@ export function mergeConversation(
   });
 
   return { messages, anchor, gap, linked, external, removed };
+}
+
+/**
+ * How many messages a merge added to a mirror of `storedLength` messages. In gap mode the scraped window may overlap the kept history (that is
+ * why the anchor failed), so a window message that already has a counterpart in the kept prefix (same direction and text, one to one) is not
+ * counted as new. A count for the owner to read: nothing is recorded from it.
+ */
+export function countNewMessages(storedLength: number, merge: SyncMerge): number {
+  if (merge.gap) {
+    const prefix = merge.messages.slice(0, merge.anchor.storedFrom);
+    return missingFrom(merge.messages.slice(merge.anchor.storedFrom), prefix).length;
+  }
+  return Math.max(0, merge.messages.length - (storedLength - merge.removed.length));
 }
 
 const MONTHS: Record<string, number> = {
