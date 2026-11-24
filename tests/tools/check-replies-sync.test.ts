@@ -62,7 +62,9 @@ const replies = (person: Person): Interaction[] => deps.store.listInteractions({
 const syncOf = (result: Awaited<ReturnType<typeof checkReplies>>) => (result.threads[0] as { sync?: Record<string, unknown> }).sync;
 
 /** Runs the real send path with a browser that cannot confirm the message landed, so the send ends unconfirmed. */
-async function unconfirmedSend(campaign: Campaign, person: Person, text: string): Promise<string> {
+async function unconfirmedSend(campaign: Campaign, person: Person, text: string, opts: { priorMirror?: boolean } = {}): Promise<string> {
+  // A send can only be confirmed against a mirror that was read before it, so by default the conversation was synced just before sending.
+  if (opts.priorMirror !== false && deps.store.getPerson(person.id).thread === undefined) deps.store.saveThread(person.id, [{ direction: 'in', text: 'Earlier hello' }]);
   const prepared = await prepareMessage(deps, { personId: person.id, campaignId: campaign.id, text });
   const browser = deps.browser as unknown as { sendMessage: () => Promise<{ status: string }> };
   const original = browser.sendMessage;
@@ -237,6 +239,70 @@ describe('check_replies syncs the conversation', () => {
       expect(syncOf(result)).toMatchObject({ confirmedSends: 0 });
     });
 
+    it('does not confirm on a first-ever sync: with no earlier mirror nothing proves the message is newer than the send', async () => {
+      const { campaign, person } = seed();
+      const approvalId = await unconfirmedSend(campaign, person, TEXT, { priorMirror: false });
+      scrape = { reachedTop: true, messages: [{ direction: 'in', text: 'Hey' }, { direction: 'out', text: TEXT }] };
+
+      const result = await checkReplies(deps, { personId: person.id });
+
+      expect(syncOf(result)).toMatchObject({ confirmedSends: 0 });
+      expect(sends(person)[0]).toMatchObject({ outcome: 'error' });
+      expect(deps.store.getApproval(approvalId).settledAs).toBe('unconfirmed');
+      expect(deps.store.getTarget(campaign.id, person.id)?.status).toBe('unknown');
+    });
+
+    it('does not confirm, and keeps the outside message as an outside message, when the stored mirror already held it', async () => {
+      const { campaign, person } = seed();
+      // The old message, sent outside the app, was synced before the app send was prepared.
+      scrape = { reachedTop: true, messages: [{ direction: 'in', text: 'Hey' }, { direction: 'out', text: TEXT }] };
+      await checkReplies(deps, { personId: person.id });
+      expect(deps.store.getPerson(person.id).thread!.messages[1]).toMatchObject({ source: 'linkedin' });
+      expect(externals(person)).toHaveLength(1);
+      const approvalId = await unconfirmedSend(campaign, person, TEXT);
+
+      const result = await checkReplies(deps, { personId: person.id });
+
+      const mirror = deps.store.getPerson(person.id).thread!.messages;
+      expect(mirror[1]!.source).toBe('linkedin');
+      expect(mirror[1]!.interactionId).toBeUndefined();
+      expect(syncOf(result)).toMatchObject({ confirmedSends: 0 });
+      expect(sends(person)[0]).toMatchObject({ outcome: 'error' });
+      expect(deps.store.getApproval(approvalId).settledAs).toBe('unconfirmed');
+      expect(deps.store.getTarget(campaign.id, person.id)?.status).toBe('unknown');
+      expect(externals(person)).toHaveLength(1);
+    });
+
+    it('does not confirm when the stored mirror was read after the send', async () => {
+      const { campaign, person } = seed();
+      const approvalId = await unconfirmedSend(campaign, person, TEXT, { priorMirror: false });
+      deps.store.saveThread(person.id, [{ direction: 'in', text: 'Earlier hello' }]);
+      scrape = { reachedTop: true, messages: [{ direction: 'in', text: 'Earlier hello' }, { direction: 'out', text: TEXT }] };
+      const result = await checkReplies(deps, { personId: person.id });
+      expect(syncOf(result)).toMatchObject({ confirmedSends: 0 });
+      expect(deps.store.getApproval(approvalId).settledAs).toBe('unconfirmed');
+    });
+
+    it('does not confirm when an outside message with the same text was already recorded', async () => {
+      const { campaign, person } = seed();
+      const approvalId = await unconfirmedSend(campaign, person, TEXT);
+      deps.store.appendInteraction({ type: 'message_external', personId: person.id, text: TEXT, outcome: 'ok' });
+      scrape = { reachedTop: true, messages: [{ direction: 'in', text: 'Earlier hello' }, { direction: 'out', text: TEXT }] };
+      const result = await checkReplies(deps, { personId: person.id });
+      expect(syncOf(result)).toMatchObject({ confirmedSends: 0 });
+      expect(deps.store.getApproval(approvalId).settledAs).toBe('unconfirmed');
+    });
+
+    it('does not confirm when an identical message is already in the stored mirror', async () => {
+      const { campaign, person } = seed();
+      deps.store.saveThread(person.id, [{ direction: 'in', text: 'Earlier hello' }, { direction: 'out', text: TEXT }]);
+      const approvalId = await unconfirmedSend(campaign, person, TEXT);
+      scrape = { reachedTop: true, messages: [{ direction: 'in', text: 'Earlier hello' }, { direction: 'out', text: TEXT }] };
+      const result = await checkReplies(deps, { personId: person.id });
+      expect(syncOf(result)).toMatchObject({ confirmedSends: 0 });
+      expect(deps.store.getApproval(approvalId).settledAs).toBe('unconfirmed');
+    });
+
     it('never confirms from an old identical message sent outside the app, with replies after it (the send was never delivered)', async () => {
       const { campaign, person } = seed();
       const approvalId = await unconfirmedSend(campaign, person, TEXT);
@@ -302,7 +368,7 @@ describe('check_replies syncs the conversation', () => {
     it('does not fail the read when the confirmation itself fails', async () => {
       const { campaign, person } = seed();
       const approvalId = await unconfirmedSend(campaign, person, TEXT);
-      scrape = { reachedTop: true, messages: [{ direction: 'out', text: TEXT }, { direction: 'in', text: 'Thanks!' }] };
+      scrape = { reachedTop: true, messages: [{ direction: 'out', text: TEXT, dayLabel: 'Today' }, { direction: 'in', text: 'Thanks!' }] };
       (deps.store as unknown as { confirmUnconfirmedMessage: () => never }).confirmUnconfirmedMessage = () => { throw new Error('disk full'); };
 
       const result = await checkReplies(deps, { personId: person.id });
@@ -318,7 +384,7 @@ describe('check_replies syncs the conversation', () => {
   describe('a scheduled routine (guarded store)', () => {
     it('refuses to record or confirm anything, and still returns the messages and logs the reply', async () => {
       const { campaign, person } = seed();
-      const approvalId = await unconfirmedSend(campaign, person, TEXT);
+      const approvalId = await unconfirmedSend(campaign, person, TEXT, { priorMirror: false });
       scrape = {
         reachedTop: true,
         messages: [{ direction: 'out', text: TEXT }, { direction: 'out', text: 'Sent outside' }, { direction: 'in', text: 'Got both, thanks' }],

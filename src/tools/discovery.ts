@@ -267,6 +267,8 @@ export async function checkReplies(deps: Deps, input: { personId: string; campai
   const failed: Array<{ personId: string; code: string; message: string }> = [];
   try {
     const stored = person.thread?.messages ?? [];
+    // Taken before the read: a day heading read just before midnight must not be resolved after it.
+    const now = deps.now();
     const read = await deps.browser.readThreadFull(person.profileSlug, person.name, { stopWhen: (loaded) => hasAnchor(stored, loaded) });
     const merge = mergeConversation(
       stored,
@@ -275,7 +277,7 @@ export async function checkReplies(deps: Deps, input: { personId: string; campai
       { reachedTop: read.reachedTop },
     );
     const before = deps.store.raw();
-    const confirmable = confirmableSend(person.id, merge.messages, read.messages, before.interactions, before.approvals, deps.now());
+    const confirmable = confirmableSend(person.id, merge.messages, read.messages, before.interactions, before.approvals, now, { messages: stored, readAt: person.thread?.readAt });
 
     // LinkedIn is the source for the mirror. A scheduled routine's guarded store refuses this write: the read still returns its
     // messages and logs the reply, but nothing is recorded, confirmed or kept, and the stored thread is left exactly as it was (a new

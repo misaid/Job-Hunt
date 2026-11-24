@@ -109,12 +109,17 @@ export function mergeConversation(
   let anchor: SyncMerge['anchor'];
   let gap = false;
   let removed: ThreadMessage[];
+  // The stored messages that this merge replaces by their scraped version. A re-scraped message that is one of them keeps the source and link it
+  // already had, so a message recorded as sent outside the app can never turn into a send of the app just because the texts are equal.
+  let replaced: readonly ThreadMessage[] = [];
   if (found !== undefined) {
+    replaced = stored.slice(found.storedFrom);
     prefix = stored.slice(0, found.storedFrom);
     tail = scraped.slice(found.scrapedFrom);
     anchor = { found: true, ...found };
     removed = missingFrom(stored.slice(found.storedFrom), tail);
   } else if (opts.reachedTop || scraped.length === 0) {
+    replaced = stored;
     prefix = [];
     tail = scraped;
     anchor = { found: false, storedFrom: 0, scrapedFrom: 0 };
@@ -134,8 +139,14 @@ export function mergeConversation(
     removed = [];
   }
 
+  // A send already claimed anywhere in the stored mirror is never claimed again.
   const taken = new Set<string>();
-  for (const message of prefix) if (message.interactionId !== undefined) taken.add(message.interactionId);
+  for (const message of stored) if (message.interactionId !== undefined) taken.add(message.interactionId);
+  const carryable = new Map<string, ThreadMessage[]>();
+  for (const message of replaced) {
+    if (message.direction !== 'out' || message.source === undefined) continue;
+    carryable.set(keyOf(message), [...(carryable.get(keyOf(message)) ?? []), message]);
+  }
   const available = linkableSends(sends).filter((send) => !taken.has(send.id));
 
   // In gap mode the scraped window may overlap the kept prefix (for example the newest stored message was deleted or edited on LinkedIn,
@@ -166,6 +177,12 @@ export function mergeConversation(
     if (gap && index === 0) next.gapBefore = true;
     if (scrapedMessage.direction === 'out' && prefixKeys.has(keyOf(scrapedMessage))) {
       // Possible overlap with the kept history: make no claim either way.
+    } else if (scrapedMessage.direction === 'out' && carryable.get(keyOf(scrapedMessage))?.length) {
+      const was = carryable.get(keyOf(scrapedMessage))!.shift()!;
+      next.source = was.source!;
+      if (was.interactionId !== undefined) next.interactionId = was.interactionId;
+      if (was.source === 'app' && was.interactionId !== undefined) linked.push({ messageId: next.id!, interactionId: was.interactionId });
+      else if (was.source === 'linkedin') external.push(next);
     } else if (scrapedMessage.direction === 'out') {
       const at = text === '' ? -1 : available.findIndex((send) => normaliseText(send.text ?? '') === text);
       if (at >= 0) {
@@ -197,7 +214,8 @@ const startOfDay = (date: Date): Date => new Date(date.getFullYear(), date.getMo
 /**
  * The calendar day (local time, midnight) a LinkedIn day heading refers to, read relative to `now`, or undefined when it cannot be read.
  * Understands "Today", "Yesterday", a weekday name (the most recent such day within the past 7 days; today's own weekday means a week ago, because
- * LinkedIn would say "Today"), and month-day forms such as "Nov 21", "Fri, Nov 21" and "Nov 21, 2025". Without a year, the most recent past date.
+ * LinkedIn would say "Today"), and month-day forms such as "Nov 21", "Sat, Nov 21" and "Nov 21, 2025". Without a year, the most recent past date.
+ * A future date, or a weekday that does not belong to the date, is unreadable.
  */
 export function resolveDayLabel(label: string, now: Date): Date | undefined {
   const text = label.trim().replace(/\s+/g, ' ').toLowerCase();
@@ -217,13 +235,15 @@ export function resolveDayLabel(label: string, now: Date): Date | undefined {
   const month = MONTHS[monthWord as string];
   const day = Number(dayWord);
   if (month === undefined || day < 1 || day > 31) return undefined;
+  // A date in the future cannot be a message's day, and a weekday that does not belong to the date means the label was misread.
   const build = (year: number): Date | undefined => {
     const date = new Date(year, month, day);
-    return date.getMonth() === month && date.getDate() === day ? date : undefined;
+    if (date.getMonth() !== month || date.getDate() !== day || date > today) return undefined;
+    return lead === undefined || date.getDay() === WEEKDAYS[lead] ? date : undefined;
   };
   if (yearWord !== undefined) return build(Number(yearWord));
-  const thisYear = build(today.getFullYear());
-  return thisYear !== undefined && thisYear <= today ? thisYear : build(today.getFullYear() - 1);
+  const thisYear = new Date(today.getFullYear(), month, day);
+  return build(thisYear <= today ? today.getFullYear() : today.getFullYear() - 1);
 }
 
 /**
@@ -232,7 +252,8 @@ export function resolveDayLabel(label: string, now: Date): Date | undefined {
  * exactly one scraped outgoing message and exactly one outgoing message in the merged mirror carry that text, and that mirror message is the one
  * the merge linked to this send. Equal text alone is not proof that the message is the send (an old message sent outside the app can say the same
  * thing), so it must also be new relative to the send: it is the newest outgoing message of the conversation, and either its day heading
- * resolves to the send's day or later, or, without a readable heading, it is the last message of the whole conversation (the inbox rule).
+ * resolves to the send's day or later, or, without a readable heading, it is the last message of the whole conversation (the inbox rule). The mirror stored
+ * before this sync (`before`) must have been read no later than the send and not hold the message, and no outside message with the text was recorded.
  * Anything else leaves the send unconfirmed: absence from a sync never concludes "not sent", and a message is never recorded as sent when it was not.
  * `interactions` and `approvals` are the store's, from before the merge is applied.
  */
@@ -243,6 +264,7 @@ export function confirmableSend(
   interactions: readonly Interaction[],
   approvals: readonly Approval[],
   now: Date,
+  before: { messages: readonly ThreadMessage[]; readAt: string | undefined },
 ): Interaction | undefined {
   const mine = interactions.filter((i) => i.type === 'message_sent' && i.personId === personId);
   let latest: Interaction | undefined;
@@ -256,6 +278,14 @@ export function confirmableSend(
   const inScrape = outgoing(scraped);
   const inMirror = outgoing(merged);
   if (inScrape.length !== 1 || inMirror.length !== 1 || inMirror[0]!.interactionId !== latest.id) return undefined;
+
+  // Newness proof. Equal text does not prove delivery: an older message sent outside the app can say the same thing. So there must be a mirror
+  // that was read no later than the send and does not already hold this message; without one (including a first-ever sync) nothing proves the
+  // message arrived after the send, and the send stays unconfirmed (check_inbox or a manual resolve can still settle it).
+  if (before.messages.length === 0 || before.readAt === undefined || before.readAt > latest.at) return undefined;
+  if (before.messages.some((message) => keyOf(message) === keyOf(inMirror[0]!))) return undefined;
+  // An outside message with this text was already recorded: this may be it.
+  if (interactions.some((i) => i.type === 'message_external' && i.personId === personId && i.text !== undefined && normaliseText(i.text) === text)) return undefined;
 
   // The matched message must be new relative to the send.
   const position = merged.indexOf(inMirror[0]!);
