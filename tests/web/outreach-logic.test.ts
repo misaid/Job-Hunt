@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { backLabel, bubbles, conversation, currentDraft, queueFromRungs, waitingReplyCount } from '@/lib/outreach';
+import { backLabel, bubbles, conversation, currentDraft, FRESH_ACCEPT_DAYS, queueFromRungs, waitingReplyCount } from '@/lib/outreach';
 import type { RungsPayload } from '../../src/shared/analytics-contract';
 import type { PersonInteractionRow } from '../../src/shared/api-contract';
 
@@ -25,18 +25,67 @@ describe('queueFromRungs', () => {
       ],
     } as unknown as RungsPayload;
     const groups = queueFromRungs(both, new Set());
-    expect(groups.map((g) => [g.rung, g.entries.map((e) => e.personId)])).toEqual([['accepted_not_messaged', ['p2']], ['drafted_unsent', ['p9']]]);
+    expect(groups.map((g) => [g.id, g.entries.map((e) => e.personId)])).toEqual([['connected_stale', ['p2']], ['drafted_unsent', ['p9']]]);
   });
 
   it('keeps only the four to-do groups that have people, in reply-first order', () => {
     const groups = queueFromRungs(rungs, new Set());
-    expect(groups.map((g) => g.rung)).toEqual(['replied_awaiting', 'accepted_not_messaged', 'followups_due']);
+    expect(groups.map((g) => g.id)).toEqual(['replied_awaiting', 'connected_stale', 'followups_due']);
     expect(groups[0]?.entries.map((e) => e.personId)).toEqual(['p1']);
   });
 
   it('drops people the person skipped this session, and empties vanish', () => {
     const groups = queueFromRungs(rungs, new Set(['p1', 'p2']));
-    expect(groups.map((g) => g.rung)).toEqual(['followups_due']);
+    expect(groups.map((g) => g.id)).toEqual(['followups_due']);
+  });
+
+  describe('splitting the accepted rung by age', () => {
+    const now = Date.parse('2026-10-20T12:00:00.000Z');
+    const accepted = (personId: string, acceptedAt?: string) => ({ ...entry('accepted_not_messaged', personId, personId), ...(acceptedAt === undefined ? {} : { acceptedAt }) });
+    const payload = (entries: unknown[], extra: unknown[] = []) => ({
+      pendingApprovals: 0,
+      groups: [{ rung: 'accepted_not_messaged', label: 'Accepted', entries }, ...extra],
+    }) as unknown as RungsPayload;
+
+    it('puts an accept from the last 7 days under Accepted, say hi', () => {
+      const groups = queueFromRungs(payload([accepted('p1', '2026-10-15T12:00:00.000Z')]), new Set(), now);
+      expect(groups).toHaveLength(1);
+      expect(groups[0]?.id).toBe('accepted_fresh');
+      expect(groups[0]?.label).toBe('Accepted, say hi');
+    });
+
+    it('treats exactly 7 days as fresh and 7 days plus 1 ms as not', () => {
+      expect(FRESH_ACCEPT_DAYS).toBe(7);
+      const edge = now - FRESH_ACCEPT_DAYS * 86_400_000;
+      const groups = queueFromRungs(payload([accepted('exact', new Date(edge).toISOString()), accepted('over', new Date(edge - 1).toISOString())]), new Set(), now);
+      expect(groups.map((g) => [g.id, g.entries.map((e) => e.personId)])).toEqual([['accepted_fresh', ['exact']], ['connected_stale', ['over']]]);
+    });
+
+    it('puts a connection with no acceptedAt under Already connected, with the can message now chip', () => {
+      const groups = queueFromRungs(payload([accepted('p1')]), new Set(), now);
+      expect(groups[0]?.id).toBe('connected_stale');
+      expect(groups[0]?.label).toBe('Already connected');
+      expect(groups[0]?.entries[0]?.detail).toBe('can message now');
+    });
+
+    it('does not mutate the payload when it adds the chip', () => {
+      const source = accepted('p1');
+      queueFromRungs(payload([source]), new Set(), now);
+      expect(source).not.toHaveProperty('detail');
+    });
+
+    it('splits one rung into two groups in order, fresh first', () => {
+      const groups = queueFromRungs(payload([accepted('old', '2026-09-01T00:00:00.000Z'), accepted('new', '2026-10-19T00:00:00.000Z')]), new Set(), now);
+      expect(groups.map((g) => g.id)).toEqual(['accepted_fresh', 'connected_stale']);
+      expect(groups.map((g) => g.rung)).toEqual(['accepted_not_messaged', 'accepted_not_messaged']);
+    });
+
+    it('lists an accepted person with a saved draft once, under the accepted group', () => {
+      const groups = queueFromRungs(payload([accepted('p1', '2026-10-19T00:00:00.000Z')], [
+        { rung: 'drafted_unsent', label: 'Drafts', entries: [entry('drafted_unsent', 'p1', 'p1')] },
+      ]), new Set(), now);
+      expect(groups.map((g) => g.id)).toEqual(['accepted_fresh']);
+    });
   });
 });
 

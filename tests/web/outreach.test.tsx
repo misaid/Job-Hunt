@@ -1,11 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import Outreach, { ThreadView, ComposeView } from '@/views/Outreach';
 import type { DraftCheck } from '../../src/shared/api-contract';
 import type { Conversation } from '@/lib/outreach';
 import type { SummaryPayload } from '../../src/shared/api-contract';
 
-const entry = (rung: string, personId: string, title: string) => ({ rung, personId, title, subtitle: 'Acme · Staff Engineer', at: '2026-10-20T00:00:00.000Z', mediaKey: null, score: 61 });
+const entry = (rung: string, personId: string, title: string, acceptedAt?: string) => ({ rung, personId, title, subtitle: 'Acme · Staff Engineer', at: '2026-10-20T00:00:00.000Z', mediaKey: null, score: 61, ...(acceptedAt === undefined ? {} : { acceptedAt }) });
 const payload = {
   generatedAt: '2026-10-20T12:00:00.000Z',
   counts: { sent: 16, accepted: 5, pendingApprovals: 2 },
@@ -13,12 +13,16 @@ const payload = {
     pendingApprovals: 2,
     groups: [
       { rung: 'replied_awaiting', label: 'Replied', entries: [entry('replied_awaiting', 'p1', 'Dana Reed')] },
-      { rung: 'accepted_not_messaged', label: 'Accepted', entries: [entry('accepted_not_messaged', 'p2', 'Bo Low')] },
+      { rung: 'accepted_not_messaged', label: 'Accepted', entries: [entry('accepted_not_messaged', 'p2', 'Bo Low', '2026-10-18T12:00:00.000Z')] },
     ],
   },
 } as unknown as SummaryPayload;
 
 const render = (p: SummaryPayload) => renderToStaticMarkup(<Outreach payload={p} />);
+
+// The sidebar ages accepts against the clock, so pin it to the payload's moment.
+beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(Date.parse(payload.generatedAt)); });
+afterEach(() => { vi.useRealTimers(); });
 
 describe('Outreach', () => {
   it('lists the people who need you under their group headings', () => {
@@ -27,6 +31,14 @@ describe('Outreach', () => {
     expect(html).toContain('Accepted, say hi');
     expect(html).toContain('Dana Reed');
     expect(html).toContain('Bo Low');
+  });
+
+  it('lists a connection with no accept time under Already connected, with the can message now chip', () => {
+    const html = render({ ...payload, rungs: { pendingApprovals: 0, groups: [{ rung: 'accepted_not_messaged', label: 'Accepted', entries: [entry('accepted_not_messaged', 'p3', 'Cy Wu')] }] } } as unknown as SummaryPayload);
+    expect(html).toContain('Already connected');
+    expect(html).toContain('can message now');
+    expect(html).not.toContain('Accepted, say hi');
+    expect(html).toContain('Cy Wu');
   });
 
   it('shows the stat strip', () => {

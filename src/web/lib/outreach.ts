@@ -1,30 +1,52 @@
 import type { RungEntry, RungKey, RungsPayload } from '../../shared/analytics-contract.js';
 import type { PersonInteractionRow, VariantPayload } from '../../shared/api-contract.js';
 
-/** The queue groups, most urgent first: a waiting reply outranks everything. */
-export const QUEUE_GROUPS: readonly { rung: RungKey; label: string; tone: 'mint' | 'violet' | 'sun' }[] = [
-  { rung: 'replied_awaiting', label: 'Replied, your turn', tone: 'mint' },
-  { rung: 'accepted_not_messaged', label: 'Accepted, say hi', tone: 'violet' },
-  { rung: 'drafted_unsent', label: 'Drafts ready', tone: 'violet' },
-  { rung: 'followups_due', label: 'Follow-ups due', tone: 'sun' },
+/** An accept from the last this-many days is a fresh one to say hi to; an older one is just a connection you can message. */
+export const FRESH_ACCEPT_DAYS = 7;
+
+type QueueTone = 'mint' | 'violet' | 'sun';
+type QueueGroupId = 'replied_awaiting' | 'accepted_fresh' | 'connected_stale' | 'drafted_unsent' | 'followups_due';
+
+/**
+ * The queue groups, most urgent first: a waiting reply outranks everything. The server's one accepted rung shows as
+ * two groups, split by how long ago the accept was seen (`fresh`).
+ */
+export const QUEUE_GROUPS: readonly { id: QueueGroupId; rung: RungKey; label: string; tone: QueueTone; fresh?: boolean }[] = [
+  { id: 'replied_awaiting', rung: 'replied_awaiting', label: 'Replied, your turn', tone: 'mint' },
+  { id: 'accepted_fresh', rung: 'accepted_not_messaged', label: 'Accepted, say hi', tone: 'violet', fresh: true },
+  { id: 'connected_stale', rung: 'accepted_not_messaged', label: 'Already connected', tone: 'violet', fresh: false },
+  { id: 'drafted_unsent', rung: 'drafted_unsent', label: 'Drafts ready', tone: 'violet' },
+  { id: 'followups_due', rung: 'followups_due', label: 'Follow-ups due', tone: 'sun' },
 ];
 
 export interface QueueGroup {
+  /** Tells the two accepted groups apart (they share a rung); also the React key. */
+  id: QueueGroupId;
   rung: RungKey;
   label: string;
-  tone: 'mint' | 'violet' | 'sun';
+  tone: QueueTone;
   entries: (RungEntry & { personId: string })[];
 }
 
+const DAY_MS = 86_400_000;
+
+/** Whether the accept was seen within the last FRESH_ACCEPT_DAYS. No (or an unreadable) acceptedAt is not fresh. */
+function isFreshAccept(entry: RungEntry, now: number): boolean {
+  if (entry.acceptedAt === undefined) return false;
+  const at = Date.parse(entry.acceptedAt);
+  return !Number.isNaN(at) && now - at <= FRESH_ACCEPT_DAYS * DAY_MS;
+}
+
 /** The people who need you, grouped. Entries without a person and people skipped this session are left out. */
-export function queueFromRungs(rungs: RungsPayload, skipped: ReadonlySet<string>): QueueGroup[] {
+export function queueFromRungs(rungs: RungsPayload, skipped: ReadonlySet<string>, now: number = Date.now()): QueueGroup[] {
   const groups: QueueGroup[] = [];
   const listed = new Set<string>();
-  for (const spec of QUEUE_GROUPS) {
+  for (const { fresh, ...spec } of QUEUE_GROUPS) {
     const source = rungs.groups.find((group) => group.rung === spec.rung);
-    const entries = (source?.entries ?? []).filter(
-      (entry): entry is RungEntry & { personId: string } => entry.personId !== undefined && !skipped.has(entry.personId) && !listed.has(entry.personId),
-    );
+    const entries = (source?.entries ?? [])
+      .filter((entry) => fresh === undefined || isFreshAccept(entry, now) === fresh)
+      .filter((entry): entry is RungEntry & { personId: string } => entry.personId !== undefined && !skipped.has(entry.personId) && !listed.has(entry.personId))
+      .map((entry) => (spec.id === 'connected_stale' ? { ...entry, detail: 'can message now' } : entry));
     for (const entry of entries) listed.add(entry.personId);
     if (entries.length > 0) groups.push({ ...spec, entries });
   }

@@ -388,8 +388,11 @@ function fakeMessagingSession(opts: {
     locator: (selector: string, o: { hasText?: RegExp } = {}) => {
       if (selector.includes('msg-overlay')) return bubbles();
       if (selector === 'header') return headerLocator(o.hasText);
+      // readThread probes the first profile link on the page; a bare profile page has none worth reading.
+      if (selector.startsWith('a[href')) return { first: () => ({ getAttribute: async () => null }) };
       return bubbles();
     },
+    evaluate: async () => '',
     getByRole: (role: string, o: { name?: RegExp } = {}) => {
       pageRoles.push(role);
       if (role === 'link' && o.name && o.name.test('Message')) {
@@ -424,6 +427,23 @@ function fakeMessagingSession(opts: {
   } as unknown as SessionHandle;
   return { handle, delivered, events, bubbleRoles, pageRoles };
 }
+
+describe('PlaywrightBrowser readThread leaves no conversation in the way', () => {
+  it('closes a conversation an earlier action left open before it clicks Message', async () => {
+    const { handle, events } = fakeMessagingSession({ slug: 'dana-reed', leftover: 'abdxl' });
+    const browser = new PlaywrightBrowser(handle, tempDir());
+    await browser.readThread('dana-reed', 'Dana Reed');
+    expect(events.indexOf('close-click')).toBeGreaterThan(-1);
+    expect(events.indexOf('close-click')).toBeLessThan(events.indexOf('message-click'));
+  });
+
+  it('closes the wrong conversation it ran into, so the next read does not meet it again', async () => {
+    const { handle, events } = fakeMessagingSession({ slug: 'dana-reed', leftover: 'abdxl', staleOnMessageClick: true });
+    const browser = new PlaywrightBrowser(handle, tempDir());
+    await expect(browser.readThread('dana-reed', 'Dana Reed')).rejects.toMatchObject({ code: 'WRONG_RECIPIENT' });
+    expect(events.lastIndexOf('close-click')).toBeGreaterThan(events.indexOf('message-click'));
+  });
+});
 
 describe('PlaywrightBrowser message targeting', () => {
   it('sends to the profile it opened, not a conversation left open by the previous send', async () => {

@@ -350,3 +350,41 @@ describe('archived campaigns', () => {
     expect(archived).toBe(0);
   });
 });
+
+describe('drafted and accepted rung entries', () => {
+  const entries = (input: AnalyticsInput, rung: string) => todayRungs(input, NOW).groups.find((g) => g.rung === rung)?.entries ?? [];
+
+  it('does not list a person whose only prepared item is a connection invite', () => {
+    const input = state({
+      people: [person(1)],
+      interactions: [event('invite_prepared', 'per_1', '2026-10-20T11:00:00.000Z')],
+    });
+    expect(entries(input, 'drafted_unsent')).toHaveLength(0);
+  });
+
+  it('still lists a person with a prepared invite and a prepared message', () => {
+    const input = state({
+      people: [person(1)],
+      interactions: [
+        event('invite_prepared', 'per_1', '2026-10-20T10:00:00.000Z'),
+        event('message_prepared', 'per_1', '2026-10-20T11:00:00.000Z'),
+      ],
+    });
+    expect(entries(input, 'drafted_unsent')).toHaveLength(1);
+  });
+
+  it('stamps acceptedAt when the accept was detected', () => {
+    const input = state({
+      people: [{ ...person(1), relationship: 'connected' }],
+      interactions: [event('accept_detected', 'per_1', '2026-10-18T09:00:00.000Z')],
+    });
+    expect(entries(input, 'accepted_not_messaged')[0]).toMatchObject({ acceptedAt: '2026-10-18T09:00:00.000Z' });
+  });
+
+  it('leaves acceptedAt off a connection nobody saw accept', () => {
+    const input = state({ people: [{ ...person(1), relationship: 'connected' }] });
+    const [entry] = entries(input, 'accepted_not_messaged');
+    expect(entry).toBeDefined();
+    expect(entry).not.toHaveProperty('acceptedAt');
+  });
+});
