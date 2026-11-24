@@ -353,6 +353,48 @@ export class Store {
     });
   }
 
+  /**
+   * Repair an unconfirmed message send in place once the inbox proves the message is there. Strict:
+   * everything is checked before anything changes, and it refuses unless the row is still an
+   * unconfirmed message send whose approval was settled `unconfirmed`. One record per send: the
+   * error row becomes the normal ok row (pacing already counted it), the approval is settled
+   * `sent`, and a note records why.
+   */
+  confirmUnconfirmedMessage(interactionId: string): Interaction {
+    return this.update((doc) => {
+      const refuse = (why: string): never => {
+        throw new AppError('INVALID_INPUT', `Cannot confirm ${interactionId}: ${why}`, 'Only an unconfirmed message send can be confirmed from the inbox.');
+      };
+      const interaction = doc.interactions.find((i) => i.id === interactionId);
+      if (!interaction) return refuse('no such interaction');
+      if (interaction.type !== 'message_sent') return refuse('it is not a message send');
+      if (interaction.outcome !== 'error' || (interaction.error !== 'ambiguous' && interaction.error !== 'unconfirmed')) {
+        return refuse('it is not an unconfirmed send');
+      }
+      const approval = interaction.approvalId ? doc.approvals.find((a) => a.id === interaction.approvalId) : undefined;
+      if (!approval) return refuse('its approval is missing');
+      if (approval.settledAs !== 'unconfirmed') return refuse('its approval was not settled as unconfirmed');
+      const prepared = doc.interactions.find((i) => i.type === 'message_prepared' && i.approvalId === approval.id);
+      const stage = approval.payload.stage;
+
+      interaction.outcome = 'ok';
+      delete interaction.error;
+      if (prepared?.variant) interaction.variant = prepared.variant;
+      if (stage) interaction.stage = stage;
+      approval.settledAs = 'sent';
+      doc.interactions.push({
+        id: `int_${randomUUID()}`,
+        type: 'note',
+        at: this.clock().toISOString(),
+        outcome: 'ok',
+        text: 'Confirmed from the inbox: the message is in the conversation.',
+        ...(interaction.personId !== undefined ? { personId: interaction.personId } : {}),
+        ...(interaction.campaignId !== undefined ? { campaignId: interaction.campaignId } : {}),
+      });
+      return interaction;
+    });
+  }
+
   getProfile(): CandidateProfile | null {
     return this.raw().profile;
   }
