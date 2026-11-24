@@ -20,7 +20,8 @@ export interface FollowUpInput {
 
 /**
  * Follow-ups are derived, never scheduled. The clock starts at the last
- * outbound message and resets when a reply arrives or another message is sent.
+ * outbound message (one sent from the app or one the owner sent on LinkedIn) and resets when a reply
+ * arrives or another message is sent.
  * A reply is a hard stop: following up on someone who answered is the wrong
  * action, not a late one.
  */
@@ -32,8 +33,9 @@ export function followUpStatus(input: FollowUpInput): FollowUpStatus {
   if (!Number.isFinite(settings.followUpAfterDays) || settings.followUpAfterDays <= 0) return none('disabled');
 
   const sent = input.interactions
-    .filter((item) => item.personId === person.id && item.type === 'message_sent' && item.outcome === 'ok')
-    .filter((item) => campaignId === undefined || item.campaignId === campaignId)
+    .filter((item) => item.personId === person.id && (item.type === 'message_sent' || item.type === 'message_external') && item.outcome === 'ok')
+    // A message sent outside the app carries no campaign, so it is contact in every campaign the person is in.
+    .filter((item) => campaignId === undefined || item.type === 'message_external' || item.campaignId === campaignId)
     .filter((item) => !item.stage || item.stage === 'follow_up')
     .sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
   const last = sent[0];

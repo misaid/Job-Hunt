@@ -215,6 +215,50 @@ describe('todayRungs', () => {
     expect(group?.entries[0]).toMatchObject({ personId: 'per_1', campaignId: 'cmp_1' });
   });
 
+  describe('a message sent outside the app counts as contact', () => {
+    const rung = (input: AnalyticsInput, key: string) => todayRungs(input, NOW).groups.find((group) => group.rung === key)?.entries ?? [];
+    const outside = (personId: string, at: string) => {
+      const { campaignId: _campaign, ...rest } = event('message_external', personId, at);
+      return rest as Interaction;
+    };
+
+    it('takes an accepted connection off "accepted, message them"', () => {
+      const input = state({
+        people: [{ ...person(1), relationship: 'connected' }],
+        targets: [target('per_1', 60, 'connected')],
+        interactions: [event('accept_detected', 'per_1', '2026-10-18T09:00:00.000Z'), outside('per_1', '2026-10-18T10:00:00.000Z')],
+      });
+      expect(rung(input, 'accepted_not_messaged')).toEqual([]);
+    });
+
+    it('stops a reply waiting once you answered it on LinkedIn', () => {
+      const input = state({
+        people: [person(1)],
+        interactions: [event('reply_logged', 'per_1', '2026-10-19T09:00:00.000Z'), outside('per_1', '2026-10-19T10:00:00.000Z')],
+      });
+      expect(rung(input, 'replied_awaiting')).toEqual([]);
+    });
+
+    it('keeps a reply waiting when the outside message is older than the reply', () => {
+      const input = state({
+        people: [person(1)],
+        interactions: [outside('per_1', '2026-10-19T08:00:00.000Z'), event('reply_logged', 'per_1', '2026-10-19T09:00:00.000Z')],
+      });
+      expect(rung(input, 'replied_awaiting')).toHaveLength(1);
+    });
+
+    it('holds off a follow-up while the outside message is recent, and makes one due once it is old enough', () => {
+      const base = {
+        people: [{ ...person(1), relationship: 'connected' as const }],
+        targets: [target('per_1', 50, 'messaged')],
+      };
+      const old = event('message_sent', 'per_1', '2026-10-01T12:00:00.000Z');
+      expect(rung(state({ ...base, interactions: [old] }), 'followups_due')).toHaveLength(1);
+      expect(rung(state({ ...base, interactions: [old, outside('per_1', '2026-10-18T12:00:00.000Z')] }), 'followups_due')).toEqual([]);
+      expect(rung(state({ ...base, interactions: [outside('per_1', '2026-10-05T12:00:00.000Z')] }), 'followups_due')).toHaveLength(1);
+    });
+  });
+
   it('exposes the rungs in order even when they are empty', () => {
     const payload = todayRungs(state({}), NOW);
     expect(payload.groups.map((group) => group.rung)).toEqual([

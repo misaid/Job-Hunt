@@ -76,4 +76,48 @@ describe('followUpStatus', () => {
     const result = followUpStatus({ person: person(), campaignId: 'cmp_1', interactions: [other], settings, now: NOW });
     expect(result.reason).toBe('no_message');
   });
+
+  describe('a message sent outside the app', () => {
+    const outside = (at: string, extra: Partial<Interaction> = {}): Interaction => {
+      const { campaignId: _campaign, ...rest } = sent(at);
+      return { ...rest, id: `ext_${at}`, type: 'message_external', ...extra };
+    };
+
+    it('restarts the clock, so a recent outside message holds off a follow-up the app sends alone would make due', () => {
+      const result = followUpStatus({
+        person: person(),
+        interactions: [sent('2026-10-01T12:00:00.000Z'), outside('2026-10-24T12:00:00.000Z')],
+        settings, now: NOW,
+      });
+      expect(result).toMatchObject({ due: false, reason: 'recent', daysSinceLastMessage: 2 });
+    });
+
+    it('counts for a campaign even though it carries no campaign id', () => {
+      const result = followUpStatus({ person: person(), campaignId: 'cmp_1', interactions: [outside('2026-10-19T12:00:00.000Z')], settings, now: NOW });
+      expect(result).toMatchObject({ due: true, reason: 'due', daysSinceLastMessage: 7 });
+    });
+
+    it('does not count an older outside message over a newer app send', () => {
+      const result = followUpStatus({
+        person: person(),
+        interactions: [outside('2026-10-01T12:00:00.000Z'), sent('2026-10-24T12:00:00.000Z')],
+        settings, now: NOW,
+      });
+      expect(result).toMatchObject({ due: false, reason: 'recent', daysSinceLastMessage: 2 });
+    });
+
+    it('is not due when a reply arrived after it, like any other message', () => {
+      const result = followUpStatus({
+        person: person(),
+        interactions: [outside('2026-10-01T12:00:00.000Z'), reply('2026-10-02T12:00:00.000Z')],
+        settings, now: NOW,
+      });
+      expect(result.reason).toBe('replied');
+    });
+
+    it('is ignored when it is not an ok record', () => {
+      const result = followUpStatus({ person: person(), interactions: [outside('2026-10-19T12:00:00.000Z', { outcome: 'error' })], settings, now: NOW });
+      expect(result.reason).toBe('no_message');
+    });
+  });
 });

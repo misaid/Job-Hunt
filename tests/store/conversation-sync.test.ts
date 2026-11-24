@@ -164,6 +164,73 @@ describe('applyConversationSync', () => {
   });
 });
 
+describe('target status after an outside message', () => {
+  const breakdown = { functionRelevance: 50, persona: 0, personaKind: 'other' as const, degreeBonus: 0, mutualBonus: 0, unknownTitlePenalty: 0, total: 50 };
+  const outsideMessage: ThreadMessage[] = [{ direction: 'in', text: 'Hello' }, { direction: 'out', text: 'Sent from my phone' }];
+  const statusIn = (campaignId: string, personId: string) => store.getTarget(campaignId, personId)!.status;
+  const targetFor = (personId: string, company: string, status: Parameters<Store['updateTargetStatus']>[2]) => {
+    const campaign = store.createCampaign({ company, roleTitle: 'SWE', jobDescription: 'a' });
+    store.upsertTarget(campaign.id, personId, 50, breakdown);
+    if (status !== 'new') store.updateTargetStatus(campaign.id, personId, status);
+    return campaign.id;
+  };
+
+  it('moves a connected or unknown target on to messaged, in every campaign the person is in', () => {
+    const p = person();
+    const a = targetFor(p.id, 'Acme', 'connected');
+    const b = targetFor(p.id, 'Globex', 'unknown');
+    sync(p.id, outsideMessage);
+    expect(statusIn(a, p.id)).toBe('messaged');
+    expect(statusIn(b, p.id)).toBe('messaged');
+    expect(store.getTarget(a, p.id)!.updatedAt).toBe('2026-11-24T15:00:00.000Z');
+  });
+
+  it('leaves an unknown target alone while its own message send is still unconfirmed', () => {
+    const p = person();
+    const pending = targetFor(p.id, 'Acme', 'unknown');
+    const other = targetFor(p.id, 'Globex', 'unknown');
+    store.appendInteraction({ type: 'message_sent', personId: p.id, campaignId: pending, text: 'A different note', outcome: 'error', error: 'ambiguous' });
+    sync(p.id, outsideMessage);
+    expect(statusIn(pending, p.id)).toBe('unknown');
+    expect(statusIn(other, p.id)).toBe('messaged');
+  });
+
+  it('never moves a target backwards or sideways', () => {
+    const p = person();
+    const kept = (['new', 'requested', 'not_reached_out', 'messaged', 'replied', 'skipped'] as const)
+      .map((status, i) => ({ status, campaignId: targetFor(p.id, `Co${i}`, status) }));
+    sync(p.id, outsideMessage);
+    for (const { status, campaignId } of kept) expect(statusIn(campaignId, p.id)).toBe(status);
+  });
+
+  it('leaves targets alone when the sync recorded no outside message', () => {
+    const p = person();
+    const a = targetFor(p.id, 'Acme', 'connected');
+    sync(p.id, [{ direction: 'in', text: 'Hello' }]);
+    expect(statusIn(a, p.id)).toBe('connected');
+  });
+
+  it('does not touch another person\'s targets, and writes no app send', () => {
+    const p = person();
+    const other = store.upsertPerson({ profileSlug: 'sam', name: 'Sam Lee', headline: '', company: 'Acme', profileUrl: 'https://www.linkedin.com/in/sam/', degree: 1 });
+    const a = targetFor(p.id, 'Acme', 'connected');
+    store.upsertTarget(a, other.id, 40, breakdown);
+    store.updateTargetStatus(a, other.id, 'connected');
+    sync(p.id, outsideMessage);
+    expect(statusIn(a, other.id)).toBe('connected');
+    expect(sendsOf(p.id)).toEqual([]);
+  });
+
+  it('keeps a recorded outside message from moving the target twice, so a later manual status sticks', () => {
+    const p = person();
+    const a = targetFor(p.id, 'Acme', 'connected');
+    sync(p.id, outsideMessage);
+    store.updateTargetStatus(a, p.id, 'not_reached_out');
+    expect(sync(p.id, outsideMessage)).toEqual({ recorded: 0 });
+    expect(statusIn(a, p.id)).toBe('not_reached_out');
+  });
+});
+
 describe('export and import round trip', () => {
   const NOW = new Date('2026-11-24T15:00:00Z');
 

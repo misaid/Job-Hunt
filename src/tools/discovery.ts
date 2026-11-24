@@ -553,7 +553,7 @@ export async function getOutreachContext(deps: Deps, input: { personId: string; 
       now,
     }),
     conversation: conversationFor(deps, person),
-    priorMessages: deps.store.listInteractions({ personId: person.id, type: ['invite_sent', 'message_sent'] })
+    priorMessages: deps.store.listInteractions({ personId: person.id, type: ['invite_sent', 'message_sent', 'message_external'] })
       .map((interaction) => ({ type: interaction.type, text: interaction.text, at: interaction.at, variant: interaction.variant })),
     variants: deps.store.listVariants(),
     limits: { noteMaxChars: settings.noteMaxChars, messageMaxChars: settings.messageMaxChars },

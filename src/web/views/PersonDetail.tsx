@@ -57,7 +57,7 @@ const INTERACTION_ICONS: Record<InteractionType, ReactNode> = {
   message_external: <Send className="h-3.5 w-3.5" />,
 };
 
-type StepKind = 'invite' | 'message' | 'accept' | 'reply' | 'reply_cleared' | 'draft_cleared' | 'followup_cleared' | 'note';
+type StepKind = 'invite' | 'message' | 'external' | 'accept' | 'reply' | 'reply_cleared' | 'draft_cleared' | 'followup_cleared' | 'note';
 
 interface ChainStep {
   key: string;
@@ -118,6 +118,9 @@ function buildChain(interactions: PersonInteractionRow[]): ChainStep[] {
   for (const row of rows) {
     if (row.type === 'accept_detected') {
       steps.push({ key: row.id, kind: 'accept', at: row.at, event: row, campaignId: row.campaignId });
+    } else if (row.type === 'message_external') {
+      // Sent on LinkedIn outside the app: part of the story, but never paired with a draft or counted as an app send.
+      steps.push({ key: row.id, kind: 'external', at: row.at, event: row, campaignId: row.campaignId });
     } else if (row.type === 'reply_logged' || row.type === 'reply_detected') {
       steps.push({ key: row.id, kind: 'reply', at: row.at, event: row, campaignId: row.campaignId });
     } else if (row.type === 'reply_cleared') {
@@ -178,6 +181,7 @@ function stepTitle(step: ChainStep): string {
     if (step.sent !== undefined) return 'Message sent';
     return (step.unsentCount ?? 1) > 1 ? `Message drafts (${step.unsentCount})` : 'Message draft';
   }
+  if (step.kind === 'external') return 'Sent on LinkedIn';
   if (step.kind === 'accept') return 'Accepted the connection';
   if (step.kind === 'reply') return 'Reply received';
   if (step.kind === 'reply_cleared') return 'Reply marked handled';
@@ -323,7 +327,9 @@ export default function PersonDetail({ payload, onBack, onOpenCampaign, onReply,
                         >
                           {step.kind === 'reply'
                             ? INTERACTION_ICONS.reply_logged
-                            : step.kind === 'accept'
+                            : step.kind === 'external'
+                              ? INTERACTION_ICONS.message_external
+                              : step.kind === 'accept'
                               ? INTERACTION_ICONS.accept_detected
                               : step.kind === 'reply_cleared'
                                 ? INTERACTION_ICONS.reply_cleared
