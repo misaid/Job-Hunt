@@ -771,6 +771,12 @@ export class PlaywrightBrowser implements Browser {
     // unsent text is kept (drafts are never discarded), and the recipient check still guards the read.
     await this.closeOpenConversations();
     let read: ThreadRead;
+    // An error thrown by the caller's own `stopWhen` is not a LinkedIn page failure; it is rethrown as it was.
+    let stopError: { error: unknown } | undefined;
+    const stopWhen = opts?.stopWhen;
+    const guardedOpts: ReadThreadOptions | undefined = opts && stopWhen
+      ? { ...opts, stopWhen: (messages) => { try { return stopWhen(messages); } catch (error) { stopError = { error }; throw error; } } }
+      : opts;
     try {
       read = await withArtifacts(this.session.page, this.artifactsDir, 'thread-read', async () => {
         const page = this.session.page;
@@ -785,15 +791,14 @@ export class PlaywrightBrowser implements Browser {
           const overlay = await page.evaluate(() => document.querySelector('#interop-outlet')?.shadowRoot?.innerHTML ?? '').catch(() => '');
           return parseThreadHtml(`${await page.content()}\n${overlay}`);
         };
-        let messages = await snapshot();
         // Without options only the rendered window is read, exactly as before.
-        if (!opts) return { messages, reachedTop: false };
-        return this.loadOlderMessages(messages, snapshot, opts);
+        if (!opts) return { messages: await snapshot(), reachedTop: false };
+        return this.loadOlderMessages(snapshot, guardedOpts ?? opts);
       });
     } catch (err) {
       // A failed read must not leave the thread it ran into open for the next person's read or send.
       await this.closeOpenConversations().catch(() => undefined);
-      throw err;
+      throw stopError ? stopError.error : err;
     }
     await this.closeOpenConversations();
     return read;
@@ -803,7 +808,7 @@ export class PlaywrightBrowser implements Browser {
    * Scroll the open conversation's message list to the top, one batch at a time, until `stopWhen` holds, a cap is
    * hit, or two scrolls in a row add nothing (the top). Read-only: it only changes the list's scroll position.
    */
-  private async loadOlderMessages(first: ThreadMessage[], snapshot: () => Promise<ThreadMessage[]>, opts: ReadThreadOptions): Promise<ThreadRead> {
+  private async loadOlderMessages(snapshot: () => Promise<ThreadMessage[]>, opts: ReadThreadOptions): Promise<ThreadRead> {
     const page = this.session.page;
     const maxMessages = opts.maxMessages ?? DEFAULT_MAX_MESSAGES;
     const maxSteps = opts.maxSteps ?? DEFAULT_MAX_STEPS;
@@ -812,30 +817,40 @@ export class PlaywrightBrowser implements Browser {
       (sel) => document.querySelector('#interop-outlet')?.shadowRoot?.querySelector(sel.list)?.querySelectorAll(sel.item).length ?? -1,
       selectors,
     );
-    let messages = first;
+    // The message count behind `messages`: measured just before each parse, so a batch that renders after a wait
+    // times out is still seen as growth on a later step instead of being mistaken for "nothing new".
+    let parsedCount = await count();
+    let messages = await snapshot();
+    // -1: the list is not on the page, so nothing is known about the top.
+    if (parsedCount < 0) return { messages, reachedTop: false };
     let idle = 0;
     for (let step = 0; ; step += 1) {
       if (opts.stopWhen?.(messages)) return { messages, reachedTop: false };
+      // The cap is checked between steps, so `messages` can exceed `maxMessages` by up to one batch.
       if (messages.length >= maxMessages || step >= maxSteps) return { messages, reachedTop: false };
-      const before = await count();
-      // -1: the list is not on the page, so nothing is known about the top.
-      if (before < 0) return { messages, reachedTop: false };
+      // Nudge off the top first, so a list already at 0 still fires a real scroll event on every step.
       await page.evaluate((sel) => {
         const list = document.querySelector('#interop-outlet')?.shadowRoot?.querySelector(sel.list);
         const scroller = list?.closest(sel.scroller) ?? list?.parentElement ?? list;
-        if (scroller) scroller.scrollTop = 0;
+        if (scroller) {
+          scroller.scrollTop = 1;
+          scroller.scrollTop = 0;
+        }
       }, selectors);
-      let grew = false;
-      for (let waited = 0; waited < OLDER_BATCH_WAIT_MS && !grew; waited += OLDER_BATCH_POLL_MS) {
+      let now = await count();
+      for (let waited = 0; waited < OLDER_BATCH_WAIT_MS && now === parsedCount; waited += OLDER_BATCH_POLL_MS) {
         await page.waitForTimeout(OLDER_BATCH_POLL_MS);
-        grew = (await count()) > before;
+        now = await count();
       }
-      if (!grew) {
+      if (now < 0) return { messages, reachedTop: false };
+      if (now === parsedCount) {
+        // Nothing changed since the last parse. Two such steps in a row are the top.
         idle += 1;
         if (idle >= 2) return { messages, reachedTop: true };
         continue;
       }
       idle = 0;
+      parsedCount = now;
       messages = await snapshot();
     }
   }

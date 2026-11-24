@@ -223,20 +223,25 @@ type FakeHistory = {
   older: Array<Array<[direction: 'in' | 'out', text: string]>>;
   /** The scroll loads nothing even though older batches remain. */
   stuck?: boolean;
+  /** Polls between a scroll to the top and its batch rendering (default 1). More than 8 outlasts one step's 2 s wait. */
+  delayTicks?: number;
+  /** Per scroll to the top, in order: whether it loads the next older batch. Scrolls past the end load nothing. */
+  loads?: boolean[];
 };
 
 /** A message list as LinkedIn renders it in the overlay, with scrollTop = 0 loading the next older batch one tick later. */
 class FakeHistoryList {
   private shown: Array<[string, string]>;
   private nextOlder = 0;
-  private pending = false;
+  private ticksLeft = 0;
   scrolls = 0;
   constructor(private readonly h: FakeHistory, private readonly events: string[]) {
     this.shown = [...h.initial];
   }
   tick(): void {
-    if (!this.pending) return;
-    this.pending = false;
+    if (this.ticksLeft === 0) return;
+    this.ticksLeft -= 1;
+    if (this.ticksLeft > 0) return;
     const batch = this.h.older[this.nextOlder];
     if (this.h.stuck || !batch) return;
     this.nextOlder += 1;
@@ -257,10 +262,11 @@ class FakeHistoryList {
     };
     const scroller = {
       set scrollTop(value: number) {
-        if (value !== 0) return;
+        if (value !== 0) { self.events.push('scroll-nudge'); return; }
         self.scrolls += 1;
         self.events.push('scroll-top');
-        self.pending = true;
+        // A load already under way keeps its own timing; a later scroll does not restart it.
+        if (self.ticksLeft === 0 && (self.h.loads ? self.h.loads[self.scrolls - 1] === true : true)) self.ticksLeft = self.h.delayTicks ?? 1;
       },
     };
     const root = {
@@ -564,6 +570,53 @@ describe('PlaywrightBrowser readThreadFull scrolls up until the stop condition h
     expect(read.messages).toHaveLength(20);
     expect(read.reachedTop).toBe(false);
     expect(events.filter((e) => e === 'scroll-top')).toHaveLength(1);
+  });
+
+  it('stops at the default 200 message cap after the batch that crosses it', async () => {
+    const { handle, events } = fakeMessagingSession({ slug: 'dana-reed', history: { initial: [msg(1)], older: [batch(1000, 1204), batch(2000, 2009)] } });
+    const read = await new PlaywrightBrowser(handle, tempDir()).readThreadFull('dana-reed', 'Dana Reed', { stopWhen: () => false });
+    expect(read.messages).toHaveLength(206);
+    expect(read.reachedTop).toBe(false);
+    expect(events.filter((e) => e === 'scroll-top')).toHaveLength(1);
+  });
+
+  it('parses and evaluates a batch that renders after more than one wait, and does not call it the top', async () => {
+    const seen: number[] = [];
+    const { handle, events } = fakeMessagingSession({ slug: 'dana-reed', history: { ...history(), delayTicks: 9 } });
+    const read = await new PlaywrightBrowser(handle, tempDir()).readThreadFull('dana-reed', 'Dana Reed', {
+      stopWhen: (m) => { seen.push(m.length); return m.length >= 20; },
+    });
+    expect(read.messages).toHaveLength(20);
+    expect(read.reachedTop).toBe(false);
+    expect(seen).toEqual([10, 10, 20]);
+    expect(events.filter((e) => e === 'scroll-top')).toHaveLength(2);
+  });
+
+  it('does not reach the top on idle, growth, idle: growth resets the idle count', async () => {
+    const { handle } = fakeMessagingSession({ slug: 'dana-reed', history: { ...history(), loads: [false, true, false] } });
+    const read = await new PlaywrightBrowser(handle, tempDir()).readThreadFull('dana-reed', 'Dana Reed', { stopWhen: () => false, maxSteps: 3 });
+    expect(read.messages).toHaveLength(20);
+    expect(read.reachedTop).toBe(false);
+  });
+
+  it('reaches the top after idle, growth, idle, idle', async () => {
+    const { handle } = fakeMessagingSession({ slug: 'dana-reed', history: { ...history(), loads: [false, true, false, false] } });
+    const read = await new PlaywrightBrowser(handle, tempDir()).readThreadFull('dana-reed', 'Dana Reed', { stopWhen: () => false });
+    expect(read.messages).toHaveLength(20);
+    expect(read.reachedTop).toBe(true);
+  });
+
+  it('nudges the list off the top before each scroll, so a list already at 0 still fires a scroll event', async () => {
+    const { handle, events } = fakeMessagingSession({ slug: 'dana-reed', history: history() });
+    await new PlaywrightBrowser(handle, tempDir()).readThreadFull('dana-reed', 'Dana Reed', { stopWhen: () => false, maxSteps: 2 });
+    expect(events.filter((e) => e === 'scroll-nudge')).toHaveLength(2);
+    expect(events.indexOf('scroll-nudge')).toBeLessThan(events.indexOf('scroll-top'));
+  });
+
+  it('rethrows an error from stopWhen as it was, not as a LinkedIn page failure', async () => {
+    const { handle } = fakeMessagingSession({ slug: 'dana-reed', history: history() });
+    const boom = new Error('boom');
+    await expect(new PlaywrightBrowser(handle, tempDir()).readThreadFull('dana-reed', 'Dana Reed', { stopWhen: () => { throw boom; } })).rejects.toBe(boom);
   });
 
   it('defaults to a 200 message and 25 step cap', async () => {
