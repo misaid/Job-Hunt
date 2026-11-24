@@ -293,6 +293,8 @@ export function createDashboardActions(
         checked: out.checked,
         newReplies: out.newReplies.map((r) => ({ personId: r.personId, name: r.name })),
         ambiguous: out.ambiguous,
+        confirmedSends: out.confirmedSends,
+        stillUnconfirmed: out.stillUnconfirmed,
       };
     });
   }

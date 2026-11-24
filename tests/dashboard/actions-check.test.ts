@@ -158,7 +158,7 @@ describe('checkInbox', () => {
       { name: 'Stranger S.', snippet: 'private words', direction: 'in', dateLabel: 'Oct 19', group: false },
     ];
     const result = await make().checkInbox();
-    expect(result).toEqual({ checked: 2, newReplies: [{ personId, name: 'Dana Reed' }], ambiguous: 0 });
+    expect(result).toEqual({ checked: 2, newReplies: [{ personId, name: 'Dana Reed' }], ambiguous: 0, confirmedSends: [], stillUnconfirmed: [] });
   });
 });
 

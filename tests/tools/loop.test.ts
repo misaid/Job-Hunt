@@ -1,17 +1,19 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { StateFile } from '../../src/store/state.js';
 import { Store } from '../../src/store/repository.js';
 import type { Deps } from '../../src/deps.js';
 import {
-  cancelApproval, listApprovals, prepareConnectionRequests, prepareFollowUp, sendMessage,
+  cancelApproval, listApprovals, prepareConnectionRequests, prepareFollowUp, prepareMessage, sendMessage,
 } from '../../src/tools/actions.js';
 import { checkInbox, checkReplies, checkRepliesSchema } from '../../src/tools/discovery.js';
 import type { InboxRow } from '../../src/browser/parsers.js';
 import { getMyProfile, saveMyProfile } from '../../src/tools/profile.js';
 import { AppError } from '../../src/errors.js';
+import { sendGuardedDeps } from '../../src/scheduler/runner.js';
+import type { Campaign, Person } from '../../src/types.js';
 
 let dir: string;
 let deps: Deps;
@@ -231,6 +233,165 @@ describe('checkInbox', () => {
     const result = await checkInbox(deps, {});
     expect(result).toMatchObject({ newReplies: [], ambiguous: 1 });
     expect(deps.store.raw().interactions.some((i) => i.type === 'reply_detected')).toBe(false);
+  });
+  describe('confirming unconfirmed sends', () => {
+    const TEXT = 'Hi Dana, I saw the platform work at Acme and would love to hear how the team approaches reliability.';
+    const TEXT_2 = 'Hi Eli, I saw the data work at Acme and would love to hear how the team approaches testing it.';
+
+    /** Runs the real send path with a browser that cannot confirm the message landed. */
+    async function unconfirmedSend(campaign: Campaign, person: Person, text: string) {
+      const prepared = await prepareMessage(deps, { personId: person.id, campaignId: campaign.id, text });
+      const browser = deps.browser as unknown as { sendMessage: () => Promise<{ status: string }> };
+      const original = browser.sendMessage;
+      browser.sendMessage = async () => ({ status: 'ambiguous' });
+      try {
+        await expect(sendMessage(deps, { approvalId: prepared.approvalId })).rejects.toMatchObject({ code: 'AMBIGUOUS_WRITE' });
+      } finally {
+        browser.sendMessage = original;
+      }
+      clock = new Date(clock.getTime() + 60 * 60_000);
+      return prepared.approvalId;
+    }
+    const sendRows = (person: Person) => deps.store.listInteractions({ personId: person.id, type: 'message_sent' });
+
+    it('confirms an unconfirmed send that the inbox shows, and fixes the target', async () => {
+      const { campaign, person } = seed({ connected: true });
+      const approvalId = await unconfirmedSend(campaign, person, TEXT);
+      expect(deps.store.getTarget(campaign.id, person.id)?.status).toBe('unknown');
+      inboxRows = [row('Dana R.', TEXT, { direction: 'out' })];
+
+      const result = await checkInbox(deps, {});
+
+      expect(result.confirmedSends).toEqual([{ personId: person.id, name: 'Dana Reed' }]);
+      expect(result.stillUnconfirmed).toEqual([]);
+      const sends = sendRows(person);
+      expect(sends).toHaveLength(1);
+      expect(sends[0]).toMatchObject({ outcome: 'ok', text: TEXT, approvalId });
+      expect(sends[0]?.error).toBeUndefined();
+      expect(deps.store.getApproval(approvalId).settledAs).toBe('sent');
+      expect(deps.store.getTarget(campaign.id, person.id)?.status).toBe('messaged');
+      expect(reads).toEqual([]);
+      const log = fs.readFileSync(path.join(dir, 'logs', 'actions.jsonl'), 'utf8');
+      expect(log).toContain('confirmed unconfirmed send from the inbox');
+    });
+
+    it('leaves an unconfirmed send alone when the inbox does not show it', async () => {
+      const { campaign, person } = seed({ connected: true });
+      const approvalId = await unconfirmedSend(campaign, person, TEXT);
+      inboxRows = [row('Dana R.', 'Something else entirely', { direction: 'out' })];
+
+      const result = await checkInbox(deps, {});
+
+      expect(result.confirmedSends).toEqual([]);
+      expect(result.stillUnconfirmed).toEqual([{ personId: person.id, name: 'Dana Reed' }]);
+      expect(sendRows(person)[0]).toMatchObject({ outcome: 'error' });
+      expect(deps.store.getApproval(approvalId).settledAs).toBe('unconfirmed');
+      expect(deps.store.getTarget(campaign.id, person.id)?.status).toBe('unknown');
+    });
+
+    it('confirms once: a second run changes nothing', async () => {
+      const { campaign, person } = seed({ connected: true });
+      await unconfirmedSend(campaign, person, TEXT);
+      inboxRows = [row('Dana R.', TEXT, { direction: 'out' })];
+      await checkInbox(deps, {});
+      const after = JSON.stringify(deps.store.raw());
+
+      const second = await checkInbox(deps, {});
+
+      expect(second.confirmedSends).toEqual([]);
+      expect(second.stillUnconfirmed).toEqual([]);
+      expect(JSON.stringify(deps.store.raw())).toBe(after);
+      expect(deps.store.raw().interactions.filter((i) => i.type === 'note' && i.text?.startsWith('Confirmed from the inbox'))).toHaveLength(1);
+    });
+
+    it('leaves a target that is not unknown, and a missing target, alone without an error', async () => {
+      const { campaign, person } = seed({ connected: true });
+      await unconfirmedSend(campaign, person, TEXT);
+      deps.store.updateTargetStatus(campaign.id, person.id, 'replied');
+      inboxRows = [row('Dana R.', TEXT, { direction: 'out' })];
+      const first = await checkInbox(deps, {});
+      expect(first.confirmedSends).toEqual([{ personId: person.id, name: 'Dana Reed' }]);
+      expect(deps.store.getTarget(campaign.id, person.id)?.status).toBe('replied');
+
+      const eli = deps.store.upsertPerson({ profileSlug: 'eli', name: 'Eli Ford', headline: 'Engineer', company: 'Acme', profileUrl: 'https://www.linkedin.com/in/eli/', degree: 1 });
+      deps.store.setPersonRelationship(eli.id, 'connected', 1);
+      deps.store.upsertTarget(campaign.id, eli.id, 60, {
+        functionRelevance: 40, persona: 18, personaKind: 'peer', degreeBonus: 8, mutualBonus: 4, unknownTitlePenalty: 0, total: 70,
+      });
+      await unconfirmedSend(campaign, eli, TEXT_2);
+      deps.store.update((doc) => { doc.targets = doc.targets.filter((t) => t.personId !== eli.id); });
+      inboxRows = [row('Eli F.', TEXT_2, { direction: 'out' })];
+      const second = await checkInbox(deps, {});
+      expect(second.confirmedSends).toEqual([{ personId: eli.id, name: 'Eli Ford' }]);
+      expect(deps.store.getTarget(campaign.id, eli.id)).toBeUndefined();
+      expect(sendRows(eli)[0]).toMatchObject({ outcome: 'ok' });
+    });
+
+    it('still records replies in the same run', async () => {
+      const { campaign, person } = seed({ connected: true });
+      await unconfirmedSend(campaign, person, TEXT);
+      const eli = deps.store.upsertPerson({ profileSlug: 'eli', name: 'Eli Ford', headline: 'Engineer', company: 'Acme', profileUrl: 'https://www.linkedin.com/in/eli/', degree: 1 });
+      deps.store.setPersonRelationship(eli.id, 'connected', 1);
+      deps.store.appendInteraction({ type: 'message_sent', personId: eli.id, campaignId: campaign.id, text: 'Hi Eli' });
+      inboxRows = [row('Dana R.', TEXT, { direction: 'out' }), row('Eli F.', 'Sounds good')];
+
+      const result = await checkInbox(deps, {});
+
+      expect(result.confirmedSends).toEqual([{ personId: person.id, name: 'Dana Reed' }]);
+      expect(result.newReplies).toEqual([{ personId: eli.id, name: 'Eli Ford', snippet: 'Sounds good', dateLabel: 'Oct 20' }]);
+    });
+
+    it('does not open any thread', async () => {
+      const { campaign, person } = seed({ connected: true });
+      await unconfirmedSend(campaign, person, TEXT);
+      inboxRows = [row('Dana R.', TEXT, { direction: 'out' })];
+      await checkInbox(deps, {});
+      expect(reads).toEqual([]);
+    });
+
+    it('leaves a person unconfirmed when confirming fails, and carries on with the rest', async () => {
+      const { campaign, person } = seed({ connected: true });
+      await unconfirmedSend(campaign, person, TEXT);
+      const eli = deps.store.upsertPerson({ profileSlug: 'eli', name: 'Eli Ford', headline: 'Engineer', company: 'Acme', profileUrl: 'https://www.linkedin.com/in/eli/', degree: 1 });
+      deps.store.setPersonRelationship(eli.id, 'connected', 1);
+      deps.store.upsertTarget(campaign.id, eli.id, 60, {
+        functionRelevance: 40, persona: 18, personaKind: 'peer', degreeBonus: 8, mutualBonus: 4, unknownTitlePenalty: 0, total: 70,
+      });
+      await unconfirmedSend(campaign, eli, TEXT_2);
+      const danaSend = sendRows(person)[0]!;
+      const real = deps.store.confirmUnconfirmedMessage.bind(deps.store);
+      vi.spyOn(deps.store, 'confirmUnconfirmedMessage').mockImplementation((id: string) => {
+        if (id === danaSend.id) throw new Error('disk full');
+        return real(id);
+      });
+      inboxRows = [row('Dana R.', TEXT, { direction: 'out' }), row('Eli F.', TEXT_2, { direction: 'out' })];
+
+      const result = await checkInbox(deps, {});
+
+      expect(result.confirmedSends).toEqual([{ personId: eli.id, name: 'Eli Ford' }]);
+      expect(result.stillUnconfirmed).toEqual([{ personId: person.id, name: 'Dana Reed' }]);
+      expect(sendRows(person)[0]).toMatchObject({ outcome: 'error' });
+      expect(deps.store.getTarget(campaign.id, person.id)?.status).toBe('unknown');
+      expect(sendRows(eli)[0]).toMatchObject({ outcome: 'ok' });
+      expect(deps.store.getTarget(campaign.id, eli.id)?.status).toBe('messaged');
+    });
+
+    it('a scheduled run leaves the send unconfirmed (the guarded store refuses) and still detects replies', async () => {
+      const { campaign, person } = seed({ connected: true });
+      await unconfirmedSend(campaign, person, TEXT);
+      const eli = deps.store.upsertPerson({ profileSlug: 'eli', name: 'Eli Ford', headline: 'Engineer', company: 'Acme', profileUrl: 'https://www.linkedin.com/in/eli/', degree: 1 });
+      deps.store.setPersonRelationship(eli.id, 'connected', 1);
+      deps.store.appendInteraction({ type: 'message_sent', personId: eli.id, campaignId: campaign.id, text: 'Hi Eli' });
+      inboxRows = [row('Dana R.', TEXT, { direction: 'out' }), row('Eli F.', 'Sounds good')];
+
+      const result = await checkInbox(sendGuardedDeps(deps), {});
+
+      expect(result.confirmedSends).toEqual([]);
+      expect(result.stillUnconfirmed).toEqual([{ personId: person.id, name: 'Dana Reed' }]);
+      expect(result.newReplies).toHaveLength(1);
+      expect(sendRows(person)[0]).toMatchObject({ outcome: 'error' });
+      expect(deps.store.getTarget(campaign.id, person.id)?.status).toBe('unknown');
+    });
   });
 });
 

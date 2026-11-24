@@ -71,7 +71,7 @@ function assertCampaignTarget(deps: Deps, personId: string, campaignId: string |
  * happened and its interaction is recorded, so a missing target (a campaign
  * that changed since the approval was prepared) is a warning, never a failure.
  */
-function settleTarget(
+export function settleTarget(
   deps: Deps,
   campaignId: string | undefined,
   personId: string,

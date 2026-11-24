@@ -250,7 +250,13 @@ export interface ReviewResult { approvalId: string; text: string; textHash: stri
 export type SendResult = { status: 'sent' | 'ambiguous'; interactionAt: string }
 export interface CheckRepliesResult { newReply: boolean; messageCount: number }
 export interface CheckAcceptedResult { newlyConnected: number; stillPending: number; notChecked: number }
-export interface CheckInboxResult { checked: number; newReplies: { personId: string; name: string }[]; ambiguous: number }
+export interface CheckInboxResult {
+  checked: number; newReplies: { personId: string; name: string }[]; ambiguous: number;
+  /** Earlier message sends that ended unconfirmed and the inbox proved were sent. */
+  confirmedSends?: { personId: string; name: string }[];
+  /** Earlier message sends still unconfirmed: the inbox did not prove them (they stay unknown). */
+  stillUnconfirmed?: { personId: string; name: string }[];
+}
 
 /** One editable prompt: the text in force, its default, and what the code adds around it (read-only). */
 export interface PromptInfo {
