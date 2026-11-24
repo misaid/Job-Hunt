@@ -54,6 +54,7 @@ const INTERACTION_ICONS: Record<InteractionType, ReactNode> = {
   snoozed: <Undo2 className="h-3.5 w-3.5" />,
   snooze_cleared: <Undo2 className="h-3.5 w-3.5" />,
   note: <StickyNote className="h-3.5 w-3.5" />,
+  message_external: <Send className="h-3.5 w-3.5" />,
 };
 
 type StepKind = 'invite' | 'message' | 'accept' | 'reply' | 'reply_cleared' | 'draft_cleared' | 'followup_cleared' | 'note';

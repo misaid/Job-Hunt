@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { AppError } from '../errors.js';
 import { countsTowardPacing } from '../domain/pacing.js';
+import type { SyncMerge } from '../domain/conversation.js';
 import { applySettingsPatch } from '../domain/settings.js';
 import { nextVariantCode } from '../domain/variants.js';
 import type { StateStore, StateDoc } from './state.js';
@@ -620,6 +621,44 @@ export class Store {
       const person = this.getPerson(personId);
       person.thread = { readAt: this.clock().toISOString(), messages: messages.map((message) => ({ ...message })) };
       return person;
+    });
+  }
+
+  /**
+   * Keep the merged conversation mirror for one person and record each message they sent outside the app as a `message_external`.
+   * LinkedIn is the source: the mirror is replaced by `merge.messages`. App sends (`message_sent`) are never created, edited or deleted here.
+   * Idempotent: an outside message already recorded (by its id as `threadKey`) is skipped, and so is one whose text is already recorded
+   * while its id was in the stored mirror before this sync (ids can shift after a capped first sync, so a re-record would be false).
+   */
+  applyConversationSync(personId: string, merge: SyncMerge): { recorded: number } {
+    return this.update((doc) => {
+      const person = doc.people.find((p) => p.id === personId);
+      if (!person) throw new AppError('INVALID_INPUT', `No person with id ${personId}`, 'Sync a conversation for a person the app already knows.');
+
+      const existing = doc.interactions.filter((i) => i.type === 'message_external' && i.personId === personId);
+      const recordedKeys = new Set(existing.flatMap((i) => (i.threadKey !== undefined ? [i.threadKey] : [])));
+      const recordedTexts = new Set(existing.flatMap((i) => (i.text !== undefined ? [i.text] : [])));
+      const mirrorIds = new Set((person.thread?.messages ?? []).flatMap((m) => (m.id !== undefined ? [m.id] : [])));
+      const priorLastId = person.thread?.messages.at(-1)?.id;
+      const priorSentiment = person.thread?.sentiment;
+
+      const now = this.clock().toISOString();
+      const fresh: Interaction[] = [];
+      for (const message of merge.external) {
+        const id = message.id;
+        if (id === undefined || recordedKeys.has(id)) continue;
+        const text = message.text.trim() !== '' ? message.text : `[Attachment: ${(message.attachments ?? []).map((a) => a.name).join(', ')}]`;
+        if (recordedTexts.has(text) && mirrorIds.has(id)) continue;
+        recordedKeys.add(id);
+        const at = message.at !== undefined && !Number.isNaN(Date.parse(message.at)) ? new Date(message.at).toISOString() : now;
+        fresh.push({ id: `int_${randomUUID()}`, type: 'message_external', personId, at, outcome: 'ok', text, threadKey: id });
+      }
+
+      const messages = merge.messages.map((message) => ({ ...message }));
+      const keepSentiment = priorSentiment !== undefined && priorLastId !== undefined && messages.at(-1)?.id === priorLastId;
+      person.thread = { readAt: now, messages, ...(keepSentiment ? { sentiment: priorSentiment } : {}) };
+      doc.interactions.push(...fresh);
+      return { recorded: fresh.length };
     });
   }
 

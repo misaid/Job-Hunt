@@ -1,0 +1,158 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { mergeConversation } from '../../src/domain/conversation.js';
+import { StateFile } from '../../src/store/state.js';
+import { Store } from '../../src/store/repository.js';
+import type { Interaction, ThreadMessage } from '../../src/types.js';
+
+let dir: string;
+let store: Store;
+let statePath: string;
+
+beforeEach(() => {
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lmcp-'));
+  statePath = path.join(dir, 'state.json');
+  store = new Store({ stateFile: new StateFile(statePath), now: () => new Date('2026-11-24T15:00:00Z') });
+});
+afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+const person = () => store.upsertPerson({ profileSlug: 'dana', name: 'Dana Reed', headline: '', company: 'Acme', profileUrl: 'https://www.linkedin.com/in/dana/', degree: 1 });
+const sendsOf = (personId: string): Interaction[] => store.raw().interactions.filter((i) => i.personId === personId && i.type === 'message_sent');
+const externalsOf = (personId: string): Interaction[] => store.raw().interactions.filter((i) => i.personId === personId && i.type === 'message_external');
+const sync = (personId: string, scraped: ThreadMessage[], reachedTop = true) => {
+  const p = store.getPerson(personId);
+  return store.applyConversationSync(personId, mergeConversation(p.thread?.messages ?? [], scraped, sendsOf(personId), { reachedTop }));
+};
+
+describe('applyConversationSync', () => {
+  it('replaces the mirror with the merge and stamps readAt from the store clock', () => {
+    const p = person();
+    store.saveThread(p.id, [{ direction: 'in', text: 'old' }]);
+    const result = sync(p.id, [{ direction: 'in', text: 'Hello' }, { direction: 'out', text: 'Hi Dana' }]);
+    expect(result).toEqual({ recorded: 1 });
+    const thread = store.getPerson(p.id).thread!;
+    expect(thread.readAt).toBe('2026-11-24T15:00:00.000Z');
+    expect(thread.messages.map((m) => m.text)).toEqual(['Hello', 'Hi Dana']);
+    expect(thread.messages.every((m) => m.id !== undefined)).toBe(true);
+  });
+
+  it('records each outside message once when synced twice', () => {
+    const p = person();
+    const scraped: ThreadMessage[] = [{ direction: 'in', text: 'Hello' }, { direction: 'out', text: 'Sent from my phone' }];
+    expect(sync(p.id, scraped)).toEqual({ recorded: 1 });
+    expect(sync(p.id, scraped)).toEqual({ recorded: 0 });
+    const externals = externalsOf(p.id);
+    expect(externals).toHaveLength(1);
+    expect(externals[0]).toMatchObject({ type: 'message_external', outcome: 'ok', text: 'Sent from my phone', personId: p.id });
+    expect(externals[0]!.threadKey).toBe(store.getPerson(p.id).thread!.messages[1]!.id);
+    expect(externals[0]!.campaignId).toBeUndefined();
+    expect(externals[0]!.approvalId).toBeUndefined();
+  });
+
+  it('records an attachment-only outside message as [Attachment: name]', () => {
+    const p = person();
+    sync(p.id, [{ direction: 'in', text: 'Please send your resume' }, { direction: 'out', text: '', attachments: [{ name: 'resume.pdf' }, { name: 'cover.pdf' }] }]);
+    expect(externalsOf(p.id).map((i) => i.text)).toEqual(['[Attachment: resume.pdf, cover.pdf]']);
+  });
+
+  it('uses the text of a message that has both text and attachments', () => {
+    const p = person();
+    sync(p.id, [{ direction: 'out', text: 'Here is my resume', attachments: [{ name: 'resume.pdf' }] }]);
+    expect(externalsOf(p.id).map((i) => i.text)).toEqual(['Here is my resume']);
+  });
+
+  it('dates the record from the message when it has a valid date, else the store clock', () => {
+    const p = person();
+    sync(p.id, [
+      { direction: 'out', text: 'dated', at: '2026-11-20T10:00:00.000Z' },
+      { direction: 'out', text: 'bad date', at: 'not a date' },
+      { direction: 'out', text: 'undated' },
+    ]);
+    const byText = Object.fromEntries(externalsOf(p.id).map((i) => [i.text, i.at]));
+    expect(byText).toEqual({ dated: '2026-11-20T10:00:00.000Z', 'bad date': '2026-11-24T15:00:00.000Z', undated: '2026-11-24T15:00:00.000Z' });
+  });
+
+  it('never creates or edits a message_sent, and links app sends without touching them', () => {
+    const p = person();
+    const sent = store.appendInteraction({ type: 'message_sent', personId: p.id, text: 'Hi Dana', outcome: 'ok' });
+    const before = JSON.stringify(sendsOf(p.id));
+    sync(p.id, [{ direction: 'out', text: 'Hi Dana' }, { direction: 'out', text: 'Outside note' }]);
+    expect(JSON.stringify(sendsOf(p.id))).toBe(before);
+    expect(sendsOf(p.id)).toHaveLength(1);
+    const linked = store.getPerson(p.id).thread!.messages[0]!;
+    expect(linked).toMatchObject({ source: 'app', interactionId: sent.id });
+    expect(externalsOf(p.id).map((i) => i.text)).toEqual(['Outside note']);
+  });
+
+  it('skips a message whose id is already recorded as an external threadKey', () => {
+    const p = person();
+    sync(p.id, [{ direction: 'out', text: 'Sent from my phone' }]);
+    const id = store.getPerson(p.id).thread!.messages[0]!.id!;
+    // A fresh mirror (as after a manual wipe) still must not re-record the same message.
+    store.saveThread(p.id, []);
+    expect(sync(p.id, [{ direction: 'out', text: 'Sent from my phone' }])).toEqual({ recorded: 0 });
+    expect(externalsOf(p.id).map((i) => i.threadKey)).toEqual([id]);
+  });
+
+  it('skips a message with the same text as a recorded outside send when its id was already in the mirror (ids shifted)', () => {
+    const p = person();
+    store.appendInteraction({ type: 'message_external', personId: p.id, text: 'Resume attached', threadKey: 'msg_shifted_away', outcome: 'ok' });
+    const scraped: ThreadMessage[] = [{ direction: 'in', text: 'Hi' }, { direction: 'out', text: 'Resume attached' }];
+    // The mirror already holds this message under its current id, but the recorded send carries an older key.
+    store.saveThread(p.id, mergeConversation([], scraped, [], { reachedTop: true }).messages);
+    const merge = mergeConversation(store.getPerson(p.id).thread!.messages, scraped, [], { reachedTop: true });
+    expect(merge.external).toHaveLength(1);
+    expect(store.applyConversationSync(p.id, merge)).toEqual({ recorded: 0 });
+    expect(externalsOf(p.id)).toHaveLength(1);
+  });
+
+  it('still records same-text outside messages when the id was not in the mirror (a real repeat)', () => {
+    const p = person();
+    store.appendInteraction({ type: 'message_external', personId: p.id, text: 'Thanks!', threadKey: 'msg_old', outcome: 'ok' });
+    expect(sync(p.id, [{ direction: 'out', text: 'Thanks!' }])).toEqual({ recorded: 1 });
+    expect(externalsOf(p.id)).toHaveLength(2);
+  });
+
+  it('keeps the sentiment only while the last message is unchanged', () => {
+    const p = person();
+    const scraped: ThreadMessage[] = [{ direction: 'in', text: 'Hello' }, { direction: 'out', text: 'Hi' }];
+    sync(p.id, scraped);
+    store.setThreadSentiment(p.id, 'positive');
+    sync(p.id, scraped);
+    expect(store.getPerson(p.id).thread!.sentiment).toBe('positive');
+    sync(p.id, [...scraped, { direction: 'in', text: 'New reply' }]);
+    expect(store.getPerson(p.id).thread!.sentiment).toBeUndefined();
+  });
+
+  it('does not invent a sentiment, and drops it when the stored last message has no id', () => {
+    const p = person();
+    sync(p.id, [{ direction: 'in', text: 'Hello' }]);
+    expect(store.getPerson(p.id).thread!.sentiment).toBeUndefined();
+    store.saveThread(p.id, [{ direction: 'in', text: 'Hello' }]);
+    store.setThreadSentiment(p.id, 'positive');
+    sync(p.id, [{ direction: 'in', text: 'Hello' }]);
+    expect(store.getPerson(p.id).thread!.sentiment).toBeUndefined();
+  });
+
+  it('refuses an unknown person without changing anything', () => {
+    const p = person();
+    const merge = mergeConversation([], [{ direction: 'out', text: 'x' }], [], { reachedTop: true });
+    expect(() => store.applyConversationSync('per_missing', merge)).toThrowError(/per_missing/);
+    expect(store.raw().interactions).toHaveLength(0);
+    expect(store.getPerson(p.id).thread).toBeUndefined();
+  });
+
+  it('loads and merges an old snapshot that has none of the new fields', () => {
+    const p = person();
+    store.saveThread(p.id, [{ direction: 'in', text: 'Hello', atText: '1:47 PM' }, { direction: 'out', text: 'Hi Dana', atText: '1:50 PM' }]);
+    const reopened = new Store({ stateFile: new StateFile(statePath), now: () => new Date('2026-11-24T16:00:00Z') });
+    const old = reopened.getPerson(p.id).thread!.messages;
+    expect(old.every((m) => m.id === undefined && m.source === undefined)).toBe(true);
+    const sent = store.appendInteraction({ type: 'message_sent', personId: p.id, text: 'Hi Dana', outcome: 'ok' });
+    const merge = mergeConversation(old, [{ direction: 'in', text: 'Hello' }, { direction: 'out', text: 'Hi Dana' }, { direction: 'in', text: 'Thanks' }], [sent], { reachedTop: false });
+    expect(reopened.applyConversationSync(p.id, merge)).toEqual({ recorded: 0 });
+    expect(reopened.getPerson(p.id).thread!.messages.map((m) => m.text)).toEqual(['Hello', 'Hi Dana', 'Thanks']);
+  });
+});
