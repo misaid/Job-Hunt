@@ -67,6 +67,8 @@ export interface Person {
   notes?: string;
   /** The whole conversation as of the last time check_replies read it, so the dashboard can show it. Replaced on each read. */
   thread?: { readAt: string; messages: ThreadMessage[]; /** The AI client's overall read of the whole conversation, set by rate_thread. Cleared by the next read. */ sentiment?: ReplySentiment };
+  /** When a scheduled routine last read this person's conversation without being allowed to keep it. Only the routine's candidate filter reads it; `thread` is never touched by that read. */
+  threadCheckedAt?: string;
   /** Last time refresh_people re-read this profile from LinkedIn. */
   lastVerifiedAt?: string;
   /** Set when a refresh found a different current company. */
