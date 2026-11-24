@@ -73,7 +73,7 @@ export function waitingReplyCount(rungs: RungsPayload): number {
 export function bubbles(interactions: readonly PersonInteractionRow[]): Bubble[] {
   return interactions
     .filter((row) => row.outcome === 'ok' && row.text !== null && row.text !== ''
-      && (row.type === 'invite_sent' || row.type === 'message_sent' || row.type === 'reply_detected'))
+      && (row.type === 'invite_sent' || row.type === 'message_sent' || row.type === 'message_external' || row.type === 'reply_detected'))
     .map((row) => ({
       id: row.id,
       direction: row.type === 'reply_detected' ? 'in' as const : 'out' as const,

@@ -627,6 +627,7 @@ export class Store {
   /**
    * Keep the merged conversation mirror for one person and record each message they sent outside the app as a `message_external`.
    * LinkedIn is the source: the mirror is replaced by `merge.messages`. App sends (`message_sent`) are never created, edited or deleted here.
+   * A new outside message also moves the person's `connected`/`unknown` targets to `messaged` (never any other status).
    * Idempotent: an outside message already recorded (by its id as `threadKey`) is skipped, and so is one whose text is already recorded
    * while its id was in the stored mirror before this sync (ids can shift after a capped first sync, so a re-record would be false).
    */
@@ -661,6 +662,23 @@ export class Store {
       const keepSentiment = priorSentiment !== undefined && priorLastId !== undefined && messages.at(-1)?.id === priorLastId;
       person.thread = { readAt: now, messages, ...(keepSentiment ? { sentiment: priorSentiment } : {}) };
       doc.interactions.push(...fresh);
+      // An outside message is contact, so a target that was only `connected` (or left `unknown` by an unconfirmed invite) has now been messaged.
+      // It has no campaign, so this moves every one of the person's targets; any other status is left alone, so it never goes backwards or
+      // overrides a decision. Done here so the status and the record that explains it are saved in one write.
+      // An `unknown` target whose own message send is still unconfirmed is also left alone: the outside copy of that very text may be the
+      // unconfirmed send, and only the confirm or resolve_unknown path may settle it.
+      if (fresh.length > 0) {
+        const unconfirmedIn = new Set(doc.interactions
+          .filter((i) => i.type === 'message_sent' && i.personId === personId && i.outcome === 'error' && (i.error === 'ambiguous' || i.error === 'unconfirmed'))
+          .map((i) => i.campaignId));
+        for (const target of doc.targets) {
+          if (target.personId !== personId) continue;
+          if (target.status === 'unknown' && unconfirmedIn.has(target.campaignId)) continue;
+          if (target.status !== 'connected' && target.status !== 'unknown') continue;
+          target.status = 'messaged';
+          target.updatedAt = now;
+        }
+      }
       return { recorded: fresh.length };
     });
   }

@@ -62,6 +62,16 @@ describe('evaluatePacing', () => {
     expect(evaluatePacing('invite', store, store.getSettings(), clock).allowed).toBe(true);
   });
 
+  it('does not count a message sent outside the app against the caps', () => {
+    store.updateSettings({ messagesPerDay: 1, maxMessagesPerCampaignPerDay: 1 });
+    store.appendInteraction({ type: 'message_external', personId: 'per_x', campaignId: 'cmp_a', text: 'Sent from my phone' });
+    store.appendInteraction({ type: 'message_external', personId: 'per_y', text: 'Sent from my laptop' });
+    expect(evaluatePacing('message', store, store.getSettings(), clock).allowed).toBe(true);
+    expect(evaluatePacing('message', store, store.getSettings(), clock, { campaignId: 'cmp_a' }).allowed).toBe(true);
+    expect(store.countInteractions('message_sent', new Date(T0.getTime() - 1000))).toBe(0);
+    expect(evaluatePacing('invite', store, store.getSettings(), clock).allowed).toBe(true);
+  });
+
   it('enforces a per-campaign cap without blocking other campaigns', () => {
     store.updateSettings({ maxInvitesPerCampaignPerDay: 1 });
     store.appendInteraction({ type: 'invite_sent', personId: 'per_x', campaignId: 'cmp_a' });

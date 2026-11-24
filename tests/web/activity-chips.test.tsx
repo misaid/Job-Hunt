@@ -51,6 +51,15 @@ describe('interactionChips', () => {
     expect(summary).toBe('4 events, 1 message sent, 1 reply');
     expect(earlier).toBe(0);
   });
+  it('words a message sent outside the app as sent on LinkedIn, and does not count it as an app send', () => {
+    const { chips, summary } = interactionChips([
+      row({ id: 'a', type: 'message_sent', at: '2026-11-02T12:00:00.000Z' }),
+      row({ id: 'b', type: 'message_external', at: '2026-11-03T12:00:00.000Z', text: 'Sent from my phone', campaignId: null }),
+    ]);
+    expect(chips.map((c) => c.label)).toEqual(['Message sent, Nov 2', 'Sent on LinkedIn, Nov 3']);
+    expect(chips[1]).toMatchObject({ glyph: 'send', tone: 'violet' });
+    expect(summary).toBe('2 events, 1 message sent, 1 sent on LinkedIn');
+  });
   it('marks a failed send in coral and counts it', () => {
     const { chips, summary } = interactionChips([row({ id: 'a', type: 'message_sent', at: '2026-11-02T12:00:00.000Z', outcome: 'error', error: 'x' })]);
     expect(chips[0]).toMatchObject({ label: 'Message failed, Nov 2', tone: 'coral', glyph: 'alert' });
@@ -137,6 +146,11 @@ describe('PersonDetail interaction chips', () => {
     expect(html).toContain('Message sent');
     expect(html).toContain('Reply received');
     expect(html).toContain('<ol');
+  });
+  it('shows a message sent outside the app on the timeline as sent on LinkedIn, with its text', () => {
+    const html = render({ ...payload, interactions: [row({ id: 'int_x', type: 'message_external', at: '2026-11-02T12:00:00.000Z', text: 'Sent from my phone', campaignId: null })] });
+    expect(html).toContain('Sent on LinkedIn');
+    expect(html).toContain('Sent from my phone');
   });
   it('keeps the empty line when there is no activity', () => {
     const html = render({ ...payload, interactions: [] });

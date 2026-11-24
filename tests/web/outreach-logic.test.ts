@@ -106,6 +106,16 @@ describe('bubbles', () => {
   });
 });
 
+describe('bubbles with a message sent outside the app', () => {
+  it('shows it as one of your own messages', () => {
+    const out = bubbles([
+      row('1', 'message_sent', '2026-10-01T00:00:00.000Z', { text: 'From the app' }),
+      row('2', 'message_external', '2026-10-02T00:00:00.000Z', { text: 'From my phone' }),
+    ]);
+    expect(out.map((b) => [b.direction, b.text])).toEqual([['out', 'From the app'], ['out', 'From my phone']]);
+  });
+});
+
 describe('currentDraft', () => {
   it('returns the latest prepared draft that has not been sent or cleared', () => {
     expect(currentDraft([
