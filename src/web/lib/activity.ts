@@ -23,6 +23,9 @@ export function shortDay(iso: string): string {
   return Number.isNaN(date.getTime()) ? 'n/a' : date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 }
 
+/** Whether an outside message's `at` can be shown as when it was sent. A record that does not say (an older export) is not trusted, the same rule as contact. */
+export const isUndatedOutside = (row: Pick<PersonInteractionRow, 'type' | 'dateKnown'>): boolean => row.type === 'message_external' && row.dateKnown !== true;
+
 const fullTime = (iso: string): string => {
   const date = new Date(iso);
   return Number.isNaN(date.getTime()) ? 'n/a' : date.toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
@@ -90,7 +93,9 @@ export function interactionChips(interactions: readonly PersonInteractionRow[]):
     const look = INTERACTION_LOOK[row.type] as InteractionLook;
     const failed = row.outcome === 'error';
     const name = failed ? look.failed ?? `${look.name}, failed` : look.name;
-    return { key: row.id, name, label: `${name}, ${shortDay(row.at)}`, tone: failed ? 'coral' : look.tone, glyph: failed ? 'alert' : look.glyph, title: fullTime(row.at) };
+    // The sync time of an undated outside message is when it was seen, not when it was sent: never shown as a date.
+    const undated = isUndatedOutside(row);
+    return { key: row.id, name, label: `${name}, ${undated ? 'date unknown' : shortDay(row.at)}`, tone: failed ? 'coral' : look.tone, glyph: failed ? 'alert' : look.glyph, title: undated ? 'Date unknown' : fullTime(row.at) };
   });
   const sent = rows.filter((row) => row.type === 'message_sent' && row.outcome !== 'error').length;
   // Outside messages are counted apart: they are not sends the app made.

@@ -198,6 +198,44 @@ describe('conversation', () => {
     expect(c.messages.at(-1)).toMatchObject({ text: 'newer preview', unopened: true });
   });
 
+  it('carries the synced fields onto each message and keeps a legacy thread free of them', () => {
+    const synced = conversation([], { readAt: '2026-10-20T10:00:00.000Z', messages: [
+      { direction: 'out' as const, text: 'Hi', id: 'a', source: 'app' as const, dayLabel: 'Mon', at: '2026-10-19T14:00:00.000Z', atText: '2:00 PM' },
+      { direction: 'out' as const, text: '', id: 'b', source: 'linkedin' as const, dayLabel: 'Today', attachments: [{ name: 'cv.pdf' }], gapBefore: true as const },
+    ] });
+    expect(synced.messages[0]).toMatchObject({ source: 'app', dayLabel: 'Mon', at: '2026-10-19T14:00:00.000Z', label: '2:00 PM' });
+    expect(synced.messages[1]).toMatchObject({ source: 'linkedin', dayLabel: 'Today', attachments: [{ name: 'cv.pdf' }], gapBefore: true });
+    const legacy = conversation([], thread);
+    for (const message of legacy.messages) {
+      expect(message).not.toHaveProperty('source');
+      expect(message).not.toHaveProperty('dayLabel');
+      expect(message).not.toHaveProperty('attachments');
+      expect(message).not.toHaveProperty('gapBefore');
+      expect(message.at).toBe('2026-10-20T10:00:00.000Z');
+    }
+  });
+
+  it('dates a mirrored message by its own time, and says date unknown for an undated outside one', () => {
+    const external = (id: string, dateKnown: boolean | undefined) => ({
+      ...row(`int_${id}`, 'message_external', '2026-10-20T10:00:00.000Z', { text: 'x' }), threadKey: id, ...(dateKnown === undefined ? {} : { dateKnown }),
+    });
+    const messages = [
+      { direction: 'out' as const, text: 'one', id: 'k1', source: 'linkedin' as const },
+      { direction: 'out' as const, text: 'two', id: 'k2', source: 'linkedin' as const },
+      { direction: 'out' as const, text: 'three', id: 'k3', source: 'linkedin' as const },
+      { direction: 'out' as const, text: 'four', id: 'k4', source: 'linkedin' as const, atText: '9:30 AM' },
+    ];
+    const c = conversation([external('k1', false), external('k2', true), external('k4', false)], { readAt: '2026-10-20T10:00:00.000Z', messages });
+    expect(c.messages[0]?.label).toBe('date unknown');
+    // Dated by the sync window: the interaction's own time is what shows.
+    expect(c.messages[1]?.label).toBeUndefined();
+    expect(c.messages[1]?.at).toBe('2026-10-20T10:00:00.000Z');
+    // Nothing known about an outside message at all: never the sync time.
+    expect(c.messages[2]?.label).toBe('date unknown');
+    // LinkedIn's own label is real information and stays.
+    expect(c.messages[3]?.label).toBe('9:30 AM');
+  });
+
   it('without a saved thread, shows sends and previews only', () => {
     const c = conversation([
       row('1', 'message_sent', '2026-10-18T00:00:00.000Z', { text: 'Hi Dana' }),

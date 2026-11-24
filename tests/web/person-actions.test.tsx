@@ -31,6 +31,7 @@ function makeActions(over: Partial<PersonActions> = {}): PersonActions {
     busy: null,
     onCheckReplies: vi.fn(),
     onCheckAccepted: vi.fn(),
+    onSyncConversation: vi.fn(),
     onSnooze: vi.fn(),
     onSaveNote: vi.fn(async () => {}),
     ...over,
@@ -145,6 +146,8 @@ describe('PersonDetail actions', () => {
     const first = view(base, actions);
     await user.click(screen.getByRole('button', { name: 'Check replies' }));
     expect(actions.onCheckReplies).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole('button', { name: 'Sync with LinkedIn' }));
+    expect(actions.onSyncConversation).toHaveBeenCalledTimes(1);
     first.unmount();
     view(requested, actions);
     await user.click(screen.getByRole('button', { name: 'Check if accepted' }));

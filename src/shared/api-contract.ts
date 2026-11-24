@@ -227,6 +227,10 @@ export interface PersonInteractionRow {
   variant: string | null;
   /** For a recorded reply: the sentiment it was logged with. */
   sentiment: 'positive' | 'neutral' | 'negative' | null;
+  /** For a message sent outside the app only: whether `at` is the real time of the message. False when the sync could not date it (`at` is then the sync time). */
+  dateKnown?: boolean;
+  /** For a message sent outside the app only: the id of the synced thread message this record stands for. */
+  threadKey?: string;
 }
 
 export interface PersonDetailPayload {
@@ -236,7 +240,7 @@ export interface PersonDetailPayload {
   campaigns: PersonCampaignRow[];
   interactions: PersonInteractionRow[];
   /** The whole conversation from the last time check_replies read it, or null if it never has. */
-  thread: { readAt: string; messages: { direction: 'in' | 'out'; text: string; atText?: string }[]; sentiment: 'positive' | 'neutral' | 'negative' | null } | null;
+  thread: { readAt: string; messages: ThreadMessage[]; sentiment: 'positive' | 'neutral' | 'negative' | null } | null;
 }
 
 /** No approval: the owner reviews (which creates one) before anything can be sent. */

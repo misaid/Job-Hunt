@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { summarizeAccepted, summarizeInbox, summarizeReplies } from '@/lib/checks';
+import { summarizeAccepted, summarizeInbox, summarizeReplies, summarizeSync } from '@/lib/checks';
 
 describe('summarizeAccepted', () => {
   it('lists accepted, pending and not checked', () => {
@@ -43,5 +43,28 @@ describe('summarizeInbox', () => {
   it('behaves as before when nothing was confirmed, or the field is absent', () => {
     expect(summarizeInbox({ checked: 10, newReplies: [reply(1)], ambiguous: 0, confirmedSends: [] })).toBe('1 new reply');
     expect(summarizeInbox({ checked: 10, newReplies: [], ambiguous: 0, stillUnconfirmed: confirmed(1) })).toBe('No new replies');
+  });
+});
+
+describe('summarizeSync', () => {
+  const sync = (over: Record<string, unknown> = {}) => ({ anchored: true, gap: false, newMessages: 0, externalSends: 0, confirmedSends: 0, removed: 0, ...over });
+  const result = (over: Record<string, unknown> = {}) => ({ newReply: false, messageCount: 4, sync: sync(over) });
+  it('counts new messages and messages sent outside the app', () => {
+    expect(summarizeSync(result({ newMessages: 3, externalSends: 1 }))).toBe('Synced: 3 new messages, 1 sent outside the app');
+  });
+  it('uses the singular, and leaves out a zero part', () => {
+    expect(summarizeSync(result({ newMessages: 1 }))).toBe('Synced: 1 new message');
+    expect(summarizeSync(result({ newMessages: 2, externalSends: 0 }))).toBe('Synced: 2 new messages');
+  });
+  it('mentions a confirmed send and earlier history that was not loaded', () => {
+    expect(summarizeSync(result({ newMessages: 1, confirmedSends: 1 }))).toBe('Synced: 1 new message, 1 send confirmed');
+    expect(summarizeSync(result({ newMessages: 5, gap: true }))).toBe('Synced: 5 new messages, earlier history not loaded');
+  });
+  it('says Already up to date when nothing changed', () => {
+    expect(summarizeSync(result())).toBe('Already up to date');
+  });
+  it('never claims success when the sync is absent, refused or the thread was not read', () => {
+    expect(summarizeSync({ newReply: false, messageCount: 0 })).toBe('Could not sync with LinkedIn');
+    expect(summarizeSync({ newReply: false, messageCount: 4, sync: { ...sync({ newMessages: 3 }), refused: true } })).toBe('Could not sync with LinkedIn');
   });
 });
