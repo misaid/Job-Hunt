@@ -645,6 +645,8 @@ export class Store {
 
       const now = this.clock().toISOString();
       const fresh: Interaction[] = [];
+      /** Times of the new messages that carried a real date; one that fell back to the sync time is not in here. */
+      const datedAts: string[] = [];
       for (const message of merge.external) {
         const id = message.id;
         if (id === undefined || recordedKeys.has(id)) continue;
@@ -654,7 +656,9 @@ export class Store {
         const text = message.text.trim() !== '' ? message.text : `[Attachment: ${names.join(', ')}]`;
         if (recordedTexts.has(text) && mirrorIds.has(id)) continue;
         recordedKeys.add(id);
-        const at = message.at !== undefined && !Number.isNaN(Date.parse(message.at)) ? new Date(message.at).toISOString() : now;
+        const dated = message.at !== undefined && !Number.isNaN(Date.parse(message.at));
+        const at = dated ? new Date(message.at as string).toISOString() : now;
+        if (dated) datedAts.push(at);
         fresh.push({ id: `int_${randomUUID()}`, type: 'message_external', personId, at, outcome: 'ok', text, threadKey: id });
       }
 
@@ -665,9 +669,18 @@ export class Store {
       // An outside message is contact, so a target that was only `connected` (or left `unknown` by an unconfirmed invite) has now been messaged.
       // It has no campaign, so this moves every one of the person's targets; any other status is left alone, so it never goes backwards or
       // overrides a decision. Done here so the status and the record that explains it are saved in one write.
-      // An `unknown` target whose own message send is still unconfirmed is also left alone: the outside copy of that very text may be the
-      // unconfirmed send, and only the confirm or resolve_unknown path may settle it.
-      if (fresh.length > 0) {
+      // The first sync records the whole visible history, so an old chat must not count: like the "accepted, not messaged" rung, only a message
+      // dated at or after the person's latest `accept_detected` counts (falling back to the target's own `updatedAt`, when it reached its
+      // current status, rather than the rung's `lastSeenAt`, which every search bumps). A message with no date is never used: it may be old,
+      // and leaving the person in the first-message queue is the benign direction.
+      if (datedAts.length > 0) {
+        const latestOutside = datedAts.reduce((a, b) => (a > b ? a : b));
+        const acceptedAt = doc.interactions
+          .filter((i) => i.type === 'accept_detected' && i.personId === personId)
+          .reduce<string | undefined>((latest, i) => (latest === undefined || i.at > latest ? i.at : latest), undefined);
+        // An unconfirmed *invite* leaves `unknown` targets movable by an outside message (resolve_unknown then refuses them); that is fine,
+        // because messaging someone proves the contact. Only an `unknown` target with its own message send still unconfirmed is held back:
+        // the outside copy of that very text may be the unconfirmed send, and only the confirm or resolve_unknown path may settle it.
         const unconfirmedIn = new Set(doc.interactions
           .filter((i) => i.type === 'message_sent' && i.personId === personId && i.outcome === 'error' && (i.error === 'ambiguous' || i.error === 'unconfirmed'))
           .map((i) => i.campaignId));
@@ -675,6 +688,7 @@ export class Store {
           if (target.personId !== personId) continue;
           if (target.status === 'unknown' && unconfirmedIn.has(target.campaignId)) continue;
           if (target.status !== 'connected' && target.status !== 'unknown') continue;
+          if (latestOutside < (acceptedAt ?? target.updatedAt)) continue;
           target.status = 'messaged';
           target.updatedAt = now;
         }

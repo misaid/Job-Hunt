@@ -115,6 +115,28 @@ describe('followUpStatus', () => {
       expect(result.reason).toBe('replied');
     });
 
+    it('is answered by a reply that carries no campaign, when a campaign is asked about, even after the reply was handled', () => {
+      const { campaignId: _campaign, ...bare } = reply('2026-10-20T12:00:00.000Z');
+      for (const type of ['reply_logged', 'reply_detected'] as const) {
+        const handled: Interaction = { id: 'cleared', type: 'reply_cleared', personId: 'per_1', at: '2026-10-21T12:00:00.000Z', outcome: 'ok' };
+        const result = followUpStatus({
+          person: person(), campaignId: 'cmp_1',
+          interactions: [outside('2026-10-01T12:00:00.000Z'), { ...bare, type }, handled],
+          settings, now: NOW,
+        });
+        expect(result).toMatchObject({ due: false, reason: 'replied' });
+      }
+    });
+
+    it('is not answered by a reply that belongs to a different campaign', () => {
+      const result = followUpStatus({
+        person: person(), campaignId: 'cmp_1',
+        interactions: [outside('2026-10-01T12:00:00.000Z'), { ...reply('2026-10-02T12:00:00.000Z'), campaignId: 'cmp_2' }],
+        settings, now: NOW,
+      });
+      expect(result.reason).toBe('due');
+    });
+
     it('is ignored when it is not an ok record', () => {
       const result = followUpStatus({ person: person(), interactions: [outside('2026-10-19T12:00:00.000Z', { outcome: 'error' })], settings, now: NOW });
       expect(result.reason).toBe('no_message');
