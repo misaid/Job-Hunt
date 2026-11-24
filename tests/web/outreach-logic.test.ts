@@ -236,6 +236,24 @@ describe('conversation', () => {
     expect(c.messages[3]?.label).toBe('9:30 AM');
   });
 
+  it('never ages an app message by the thread read time: it uses the linked send, else says time unknown', () => {
+    const send = row('int_9', 'message_sent', '2026-10-18T09:00:00.000Z', { text: 'Hi' });
+    const c = conversation([send], { readAt: '2026-10-20T10:00:00.000Z', messages: [
+      { direction: 'out' as const, text: 'Linked', id: 'a', source: 'app' as const, interactionId: 'int_9' },
+      { direction: 'out' as const, text: 'Orphan', id: 'b', source: 'app' as const, interactionId: 'int_gone' },
+      { direction: 'out' as const, text: 'No link', id: 'c', source: 'app' as const },
+      { direction: 'out' as const, text: 'With label', id: 'd', source: 'app' as const, atText: '9:00 AM' },
+      { direction: 'out' as const, text: 'Legacy', id: 'e' },
+    ] });
+    expect(c.messages[0]).toMatchObject({ at: '2026-10-18T09:00:00.000Z' });
+    expect(c.messages[0]?.label).toBeUndefined();
+    expect(c.messages[1]?.label).toBe('time unknown');
+    expect(c.messages[2]?.label).toBe('time unknown');
+    expect(c.messages[3]?.label).toBe('9:00 AM');
+    expect(c.messages[4]?.at).toBe('2026-10-20T10:00:00.000Z');
+    expect(c.messages[4]?.label).toBeUndefined();
+  });
+
   it('without a saved thread, shows sends and previews only', () => {
     const c = conversation([
       row('1', 'message_sent', '2026-10-18T00:00:00.000Z', { text: 'Hi Dana' }),

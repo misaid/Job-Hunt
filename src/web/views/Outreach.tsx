@@ -905,7 +905,7 @@ export function ThreadView({ name, conversation: convo }: { name: string; conver
               {bubble.attachments === undefined ? null : (
                 <span className="mt-1 flex flex-wrap gap-1">
                   {bubble.attachments.map((file, index) => (
-                    <span key={`${file.name}-${index}`} className="inline-flex max-w-full items-center gap-1 rounded-full bg-black/10 px-2 py-0.5 text-[11px] font-bold">
+                    <span key={`${file.name}-${index}`} title={file.name} className="inline-flex max-w-full items-center gap-1 rounded-full bg-black/10 px-2 py-0.5 text-[11px] font-bold">
                       <Paperclip className="h-3 w-3 shrink-0" aria-hidden="true" />
                       <span className="truncate">{file.name}</span>
                     </span>
