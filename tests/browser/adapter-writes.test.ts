@@ -216,6 +216,61 @@ function fakeInviteSession(slug: string, opts: { noteAvailable?: boolean; confir
   return { handle, clicks };
 }
 
+type FakeHistory = {
+  /** Messages shown when the conversation opens, oldest first. */
+  initial: Array<[direction: 'in' | 'out', text: string]>;
+  /** Older batches, nearest first; each batch is oldest first and is prepended by one scroll to the top. */
+  older: Array<Array<[direction: 'in' | 'out', text: string]>>;
+  /** The scroll loads nothing even though older batches remain. */
+  stuck?: boolean;
+};
+
+/** A message list as LinkedIn renders it in the overlay, with scrollTop = 0 loading the next older batch one tick later. */
+class FakeHistoryList {
+  private shown: Array<[string, string]>;
+  private nextOlder = 0;
+  private pending = false;
+  scrolls = 0;
+  constructor(private readonly h: FakeHistory, private readonly events: string[]) {
+    this.shown = [...h.initial];
+  }
+  tick(): void {
+    if (!this.pending) return;
+    this.pending = false;
+    const batch = this.h.older[this.nextOlder];
+    if (this.h.stuck || !batch) return;
+    this.nextOlder += 1;
+    this.shown = [...batch, ...this.shown];
+  }
+  private html(): string {
+    const items = this.shown.map(([direction, text]) => `<li class="msg-s-message-list__event clearfix">`
+      + `<div class="msg-s-event-listitem msg-s-event-listitem--${direction === 'in' ? 'other' : 'self'}">`
+      + `<div class="msg-s-event__content"><p class="msg-s-event-listitem__body"> ${text} </p></div></div></li>`).join('');
+    return `<div class="msg-s-message-list"><ul class="msg-s-message-list-content">${items}</ul></div>`;
+  }
+  document(): unknown {
+    const self = this;
+    const list = {
+      closest: (sel: string) => (sel === '.msg-s-message-list' ? scroller : null),
+      parentElement: null,
+      querySelectorAll: () => ({ length: self.shown.length }),
+    };
+    const scroller = {
+      set scrollTop(value: number) {
+        if (value !== 0) return;
+        self.scrolls += 1;
+        self.events.push('scroll-top');
+        self.pending = true;
+      },
+    };
+    const root = {
+      innerHTML: this.html(),
+      querySelector: (sel: string) => (sel === '.msg-s-message-list-content' ? list : null),
+    };
+    return { querySelector: (sel: string) => (sel === '#interop-outlet' ? { shadowRoot: root } : null) };
+  }
+}
+
 /**
  * Models the failure that sent two different messages into one thread: LinkedIn
  * briefly restores the previous conversation after the profile's Message action
@@ -243,6 +298,8 @@ function fakeMessagingSession(opts: {
   noComposer?: boolean;
   /** Model a first-time message: header says "New message", recipient is a pill. */
   newCompose?: boolean;
+  /** A scrollable message list in the overlay shadow root that loads one older batch per scroll to the top. */
+  history?: FakeHistory;
 }) {
   const overlayClosable = opts.overlayClosable ?? true;
   const confirm = opts.confirm ?? true;
@@ -365,11 +422,14 @@ function fakeMessagingSession(opts: {
     getByText: () => sentBodies,
   };
 
+  const history = opts.history ? new FakeHistoryList(opts.history, events) : undefined;
+
   const page = {
     goto: async (url: string) => { events.push(`goto:${url}`); return null; },
     url: () => `https://www.linkedin.com/in/${opts.landingSlug ?? opts.slug}/`,
     content: async () => `<html data-open="${open ?? 'none'}"></html>`,
     waitForTimeout: async () => {
+      history?.tick();
       if (pollsUntilSwitch !== null) {
         pollsUntilSwitch -= 1;
         if (pollsUntilSwitch <= 0) {
@@ -392,7 +452,14 @@ function fakeMessagingSession(opts: {
       if (selector.startsWith('a[href')) return { first: () => ({ getAttribute: async () => null }) };
       return bubbles();
     },
-    evaluate: async () => '',
+    // Runs the adapter's real in-page function against a stand-in document, so selector use is exercised.
+    evaluate: async (fn: (arg?: unknown) => unknown, arg?: unknown) => {
+      const g = globalThis as { document?: unknown };
+      const before = g.document;
+      // Without a history the page has no #interop-outlet at all.
+      g.document = history ? history.document() : { querySelector: () => null };
+      try { return fn(arg); } finally { g.document = before; }
+    },
     getByRole: (role: string, o: { name?: RegExp } = {}) => {
       pageRoles.push(role);
       if (role === 'link' && o.name && o.name.test('Message')) {
@@ -442,6 +509,117 @@ describe('PlaywrightBrowser readThread leaves no conversation in the way', () =>
     const browser = new PlaywrightBrowser(handle, tempDir());
     await expect(browser.readThread('dana-reed', 'Dana Reed')).rejects.toMatchObject({ code: 'WRONG_RECIPIENT' });
     expect(events.lastIndexOf('close-click')).toBeGreaterThan(events.indexOf('message-click'));
+  });
+});
+
+const msg = (n: number, direction: 'in' | 'out' = n % 2 ? 'in' : 'out'): ['in' | 'out', string] => [direction, `message ${n}`];
+const batch = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => msg(from + i));
+
+describe('PlaywrightBrowser readThreadFull scrolls up until the stop condition holds', () => {
+  const history = (): FakeHistory => ({ initial: batch(21, 30), older: [batch(11, 20), batch(1, 10)] });
+
+  it('stops after the first parse when the stop condition already holds, and never scrolls', async () => {
+    const { handle, events } = fakeMessagingSession({ slug: 'dana-reed', history: history() });
+    const browser = new PlaywrightBrowser(handle, tempDir());
+    const seen: number[] = [];
+    const read = await browser.readThreadFull('dana-reed', 'Dana Reed', { stopWhen: (m) => { seen.push(m.length); return true; } });
+    expect(read.messages).toHaveLength(10);
+    expect(read.reachedTop).toBe(false);
+    expect(seen).toEqual([10]);
+    expect(events).not.toContain('scroll-top');
+  });
+
+  it('loads older batches until the stop condition turns true', async () => {
+    const { handle, events } = fakeMessagingSession({ slug: 'dana-reed', history: history() });
+    const browser = new PlaywrightBrowser(handle, tempDir());
+    const read = await browser.readThreadFull('dana-reed', 'Dana Reed', { stopWhen: (m) => m.some((x) => x.text === 'message 12') });
+    expect(read.messages).toHaveLength(20);
+    expect(read.messages[0]?.text).toBe('message 11');
+    expect(read.reachedTop).toBe(false);
+    expect(events.filter((e) => e === 'scroll-top')).toHaveLength(1);
+  });
+
+  it('reports reachedTop when two scrolls in a row add nothing', async () => {
+    const { handle, events } = fakeMessagingSession({ slug: 'dana-reed', history: history() });
+    const browser = new PlaywrightBrowser(handle, tempDir());
+    const read = await browser.readThreadFull('dana-reed', 'Dana Reed', { stopWhen: () => false });
+    expect(read.messages).toHaveLength(30);
+    expect(read.reachedTop).toBe(true);
+    // two scrolls load the two older batches, then two more add nothing.
+    expect(events.filter((e) => e === 'scroll-top')).toHaveLength(4);
+  });
+
+  it('stops at the message cap with reachedTop false and returns what it has', async () => {
+    const { handle } = fakeMessagingSession({ slug: 'dana-reed', history: history() });
+    const browser = new PlaywrightBrowser(handle, tempDir());
+    const read = await browser.readThreadFull('dana-reed', 'Dana Reed', { stopWhen: () => false, maxMessages: 20 });
+    expect(read.messages).toHaveLength(20);
+    expect(read.reachedTop).toBe(false);
+  });
+
+  it('stops at the step cap with reachedTop false and does not fail the read', async () => {
+    const { handle, events } = fakeMessagingSession({ slug: 'dana-reed', history: history() });
+    const browser = new PlaywrightBrowser(handle, tempDir());
+    const read = await browser.readThreadFull('dana-reed', 'Dana Reed', { stopWhen: () => false, maxSteps: 1 });
+    expect(read.messages).toHaveLength(20);
+    expect(read.reachedTop).toBe(false);
+    expect(events.filter((e) => e === 'scroll-top')).toHaveLength(1);
+  });
+
+  it('defaults to a 200 message and 25 step cap', async () => {
+    const older = Array.from({ length: 30 }, (_, i) => [msg(1000 + i)]);
+    const { handle, events } = fakeMessagingSession({ slug: 'dana-reed', history: { initial: [msg(1)], older } });
+    const browser = new PlaywrightBrowser(handle, tempDir());
+    const read = await browser.readThreadFull('dana-reed', 'Dana Reed', { stopWhen: () => false });
+    expect(read.reachedTop).toBe(false);
+    expect(events.filter((e) => e === 'scroll-top')).toHaveLength(25);
+    expect(read.messages).toHaveLength(26);
+  });
+
+  it('does not claim the top when the message list is not on the page', async () => {
+    const { handle, events } = fakeMessagingSession({ slug: 'dana-reed' });
+    const read = await new PlaywrightBrowser(handle, tempDir()).readThreadFull('dana-reed', 'Dana Reed', { stopWhen: () => false });
+    expect(read.reachedTop).toBe(false);
+    expect(events).not.toContain('scroll-top');
+  });
+
+  it('treats a list that stops loading as the top after two idle scrolls', async () => {
+    const { handle, events } = fakeMessagingSession({ slug: 'dana-reed', history: { ...history(), stuck: true } });
+    const read = await new PlaywrightBrowser(handle, tempDir()).readThreadFull('dana-reed', 'Dana Reed', { stopWhen: () => false });
+    expect(read.messages).toHaveLength(10);
+    expect(read.reachedTop).toBe(true);
+    expect(events.filter((e) => e === 'scroll-top')).toHaveLength(2);
+  });
+
+  it('reads only the visible window without opts, and never scrolls', async () => {
+    const { handle, events } = fakeMessagingSession({ slug: 'dana-reed', history: history() });
+    const browser = new PlaywrightBrowser(handle, tempDir());
+    const messages = await browser.readThread('dana-reed', 'Dana Reed');
+    expect(messages).toHaveLength(10);
+    expect(events).not.toContain('scroll-top');
+    const full = await browser.readThreadFull('dana-reed', 'Dana Reed');
+    expect(full.messages).toHaveLength(10);
+    expect(events).not.toContain('scroll-top');
+  });
+
+  it('closes the open conversation afterward, and also when the stop condition throws mid-loop', async () => {
+    const ok = fakeMessagingSession({ slug: 'dana-reed', history: history() });
+    await new PlaywrightBrowser(ok.handle, tempDir()).readThreadFull('dana-reed', 'Dana Reed', { stopWhen: () => false });
+    expect(ok.events.lastIndexOf('close-click')).toBeGreaterThan(ok.events.lastIndexOf('scroll-top'));
+
+    const bad = fakeMessagingSession({ slug: 'dana-reed', history: history() });
+    let calls = 0;
+    await expect(new PlaywrightBrowser(bad.handle, tempDir()).readThreadFull('dana-reed', 'Dana Reed', {
+      stopWhen: () => { calls += 1; if (calls > 1) throw new Error('boom'); return false; },
+    })).rejects.toThrow('boom');
+    expect(bad.events.lastIndexOf('close-click')).toBeGreaterThan(bad.events.lastIndexOf('scroll-top'));
+  });
+
+  it('never types or sends while scrolling', async () => {
+    const { handle, events, delivered } = fakeMessagingSession({ slug: 'dana-reed', history: history() });
+    await new PlaywrightBrowser(handle, tempDir()).readThreadFull('dana-reed', 'Dana Reed', { stopWhen: () => false });
+    expect(events.some((e) => e.startsWith('fill:') || e.startsWith('send:'))).toBe(false);
+    expect(delivered).toEqual([]);
   });
 });
 

@@ -44,6 +44,27 @@ interface GeoHit {
   displayName: string;
 }
 
+export interface ReadThreadOptions {
+  /** Checked on the messages rendered so far, before every scroll; true stops the scrolling. */
+  stopWhen?: (messages: ThreadMessage[]) => boolean;
+  /** Stop once this many messages are loaded (default 200). */
+  maxMessages?: number;
+  /** Stop after this many scroll steps (default 25). */
+  maxSteps?: number;
+}
+
+export interface ThreadRead {
+  messages: ThreadMessage[];
+  /** True only when scrolling up added nothing twice in a row. A hit cap or a satisfied `stopWhen` leaves it false. */
+  reachedTop: boolean;
+}
+
+const DEFAULT_MAX_MESSAGES = 200;
+const DEFAULT_MAX_STEPS = 25;
+/** How long one scroll step waits for LinkedIn to render an older batch. */
+const OLDER_BATCH_WAIT_MS = 2_000;
+const OLDER_BATCH_POLL_MS = 250;
+
 export interface Browser {
   info(): Promise<SessionInfo>;
   ensure(): Promise<SessionInfo>;
@@ -66,6 +87,13 @@ export interface Browser {
    * Returns [] when the thread has no delivered messages yet.
    */
   readThread(slug: string, recipientName: string): Promise<ThreadMessage[]>;
+  /**
+   * Like `readThread`, and with `opts` it also scrolls the conversation upward, re-reading after each step, until
+   * `stopWhen` holds, the top is reached, or a cap is hit (defaults: 200 messages, 25 scroll steps). A hit cap
+   * reports `reachedTop: false` and never fails the read. Without `opts` only the visible window is read and
+   * `reachedTop` is false. Read-only: it scrolls and never types or clicks Send.
+   */
+  readThreadFull(slug: string, recipientName: string, opts?: ReadThreadOptions): Promise<ThreadRead>;
   /**
    * Read the Messaging dock's conversation list (who, latest snippet, who sent it) without opening any
    * thread, so nothing is marked as read. Returns every row; the caller decides which ones matter.
@@ -727,6 +755,10 @@ export class PlaywrightBrowser implements Browser {
    * tool layer, not something the browser decides.
    */
   async readThread(slug: string, recipientName: string): Promise<ThreadMessage[]> {
+    return (await this.readThreadFull(slug, recipientName)).messages;
+  }
+
+  async readThreadFull(slug: string, recipientName: string, opts?: ReadThreadOptions): Promise<ThreadRead> {
     await this.navigate(LINKEDIN.profile(slug), 'thread-precheck');
     this.assertOnProfile(slug);
     // Verify the conversation header links back to the same profile URL
@@ -738,9 +770,9 @@ export class PlaywrightBrowser implements Browser {
     // bubble instead of opening this person's, and the read fails naming the previous person. A bubble holding
     // unsent text is kept (drafts are never discarded), and the recipient check still guards the read.
     await this.closeOpenConversations();
-    let html: string;
+    let read: ThreadRead;
     try {
-      html = await withArtifacts(this.session.page, this.artifactsDir, 'thread-read', async () => {
+      read = await withArtifacts(this.session.page, this.artifactsDir, 'thread-read', async () => {
         const page = this.session.page;
         await page.getByRole('link', { name: SELECTORS.messageButton }).first().click({ timeout: 10_000 });
         const conversation = await this.findConversation(recipientName);
@@ -749,8 +781,14 @@ export class PlaywrightBrowser implements Browser {
         // existing thread render its history without failing the read.
         await conversation.bubble.locator(SELECTORS.sentMessageBody).first().waitFor({ timeout: 5_000 }).catch(() => undefined);
         // The conversation overlay now lives in the #interop-outlet shadow root, which page.content() leaves out.
-        const overlay = await page.evaluate(() => document.querySelector('#interop-outlet')?.shadowRoot?.innerHTML ?? '').catch(() => '');
-        return `${await page.content()}\n${overlay}`;
+        const snapshot = async (): Promise<ThreadMessage[]> => {
+          const overlay = await page.evaluate(() => document.querySelector('#interop-outlet')?.shadowRoot?.innerHTML ?? '').catch(() => '');
+          return parseThreadHtml(`${await page.content()}\n${overlay}`);
+        };
+        let messages = await snapshot();
+        // Without options only the rendered window is read, exactly as before.
+        if (!opts) return { messages, reachedTop: false };
+        return this.loadOlderMessages(messages, snapshot, opts);
       });
     } catch (err) {
       // A failed read must not leave the thread it ran into open for the next person's read or send.
@@ -758,7 +796,48 @@ export class PlaywrightBrowser implements Browser {
       throw err;
     }
     await this.closeOpenConversations();
-    return parseThreadHtml(html);
+    return read;
+  }
+
+  /**
+   * Scroll the open conversation's message list to the top, one batch at a time, until `stopWhen` holds, a cap is
+   * hit, or two scrolls in a row add nothing (the top). Read-only: it only changes the list's scroll position.
+   */
+  private async loadOlderMessages(first: ThreadMessage[], snapshot: () => Promise<ThreadMessage[]>, opts: ReadThreadOptions): Promise<ThreadRead> {
+    const page = this.session.page;
+    const maxMessages = opts.maxMessages ?? DEFAULT_MAX_MESSAGES;
+    const maxSteps = opts.maxSteps ?? DEFAULT_MAX_STEPS;
+    const selectors = { list: SELECTORS.messageList, scroller: SELECTORS.messageListScroller, item: SELECTORS.messageListItem };
+    const count = (): Promise<number> => page.evaluate(
+      (sel) => document.querySelector('#interop-outlet')?.shadowRoot?.querySelector(sel.list)?.querySelectorAll(sel.item).length ?? -1,
+      selectors,
+    );
+    let messages = first;
+    let idle = 0;
+    for (let step = 0; ; step += 1) {
+      if (opts.stopWhen?.(messages)) return { messages, reachedTop: false };
+      if (messages.length >= maxMessages || step >= maxSteps) return { messages, reachedTop: false };
+      const before = await count();
+      // -1: the list is not on the page, so nothing is known about the top.
+      if (before < 0) return { messages, reachedTop: false };
+      await page.evaluate((sel) => {
+        const list = document.querySelector('#interop-outlet')?.shadowRoot?.querySelector(sel.list);
+        const scroller = list?.closest(sel.scroller) ?? list?.parentElement ?? list;
+        if (scroller) scroller.scrollTop = 0;
+      }, selectors);
+      let grew = false;
+      for (let waited = 0; waited < OLDER_BATCH_WAIT_MS && !grew; waited += OLDER_BATCH_POLL_MS) {
+        await page.waitForTimeout(OLDER_BATCH_POLL_MS);
+        grew = (await count()) > before;
+      }
+      if (!grew) {
+        idle += 1;
+        if (idle >= 2) return { messages, reachedTop: true };
+        continue;
+      }
+      idle = 0;
+      messages = await snapshot();
+    }
   }
 
   /** Expand the Messaging dock on the feed and read its Focused list. Never clicks a conversation. */
