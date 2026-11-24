@@ -25,11 +25,52 @@ describe('mergeConversation', () => {
   const open = { reachedTop: false };
 
   it('empty mirror takes everything', () => {
-    const result = mergeConversation([], [i('a'), o('b')], [], { reachedTop: false });
+    const result = mergeConversation([], [i('a'), o('b')], [], { reachedTop: true });
     expect(texts(result.messages)).toEqual(['in:a', 'out:b']);
     expect(result.gap).toBe(false);
     expect(result.anchor.found).toBe(false);
     expect(result.messages.every((x) => typeof x.id === 'string')).toBe(true);
+  });
+
+  it('empty mirror with the cap hit takes the window, sets gap and marks the first message gapBefore', () => {
+    const result = mergeConversation([], [i('a'), o('b')], [], { reachedTop: false });
+    expect(texts(result.messages)).toEqual(['in:a', 'out:b']);
+    expect(result.gap).toBe(true);
+    expect(result.messages[0]?.gapBefore).toBe(true);
+    expect(result.messages[1]?.gapBefore).toBeUndefined();
+    expect(result.removed).toEqual([]);
+  });
+
+  it('an empty scrape against a stored mirror returns the mirror unchanged with no external, removed or linked, even at the top', () => {
+    const stored = [i('a'), { ...o('b'), source: 'app' as const, interactionId: 's1', id: 'keep' }];
+    for (const reachedTop of [true, false]) {
+      const result = mergeConversation(stored, [], [send('s1', 'b', '2026-10-01T00:00:00.000Z')], { reachedTop });
+      expect(result.messages).toEqual(stored);
+      expect(result.gap).toBe(false);
+      expect(result.external).toEqual([]);
+      expect(result.removed).toEqual([]);
+      expect(result.linked).toEqual([]);
+    }
+  });
+
+  it('gap mode overlapping the kept history does not report an app-sent message as sent outside the app', () => {
+    const stored = [i('x'), { ...o('hello'), source: 'app' as const, interactionId: 's1' }, i('y'), o('z')];
+    const scraped = [i('x'), o('hello'), i('y'), o('new')];
+    const result = mergeConversation(stored, scraped, [send('s1', 'hello', '2026-10-01T00:00:00.000Z')], { reachedTop: false });
+    expect(result.gap).toBe(true);
+    expect(texts(result.external)).toEqual(['out:new']);
+    expect(result.linked).toEqual([]);
+    const overlapped = result.messages.filter((x) => x.direction === 'out' && x.text === 'hello');
+    expect(overlapped).toHaveLength(2);
+    expect(overlapped[1]?.source).toBeUndefined();
+    expect(overlapped[1]?.interactionId).toBeUndefined();
+  });
+
+  it('gap mode still reports a genuinely new outgoing message in the window as external', () => {
+    const result = mergeConversation([i('a'), o('b'), i('c')], [i('x'), o('fresh from phone')], [], { reachedTop: false });
+    expect(result.gap).toBe(true);
+    expect(texts(result.external)).toEqual(['out:fresh from phone']);
+    expect(result.messages.at(-1)?.source).toBe('linkedin');
   });
 
   it('anchor of 3 found and the tail after it replaced', () => {
@@ -108,7 +149,7 @@ describe('mergeConversation', () => {
     expect(result.removed).toEqual([]);
   });
 
-  it('a stored message that LinkedIn no longer has lands in removed and drops from the mirror (Review Focus 4)', () => {
+  it('a stored message that LinkedIn no longer has lands in removed and drops from the mirror (Review Focus 4, the no-anchor reached-top path: removed is only non-empty there)', () => {
     const stored = [i('a'), o('b'), i('c'), o('deleted'), i('d')];
     const scraped = [i('a'), o('b'), i('c'), i('d')];
     const result = mergeConversation(stored, scraped, [], { reachedTop: true });
