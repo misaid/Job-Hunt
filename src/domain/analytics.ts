@@ -568,6 +568,7 @@ export function todayRungs(state: AnalyticsInput, now: Date): RungsPayload {
     const target = open[0];
     accepted.push(personEntry(state, 'accepted_not_messaged', person, target?.campaignId, since, {
       ...(target === undefined ? {} : { score: target.score, status: target.status }),
+      ...(acceptedAt === undefined ? {} : { acceptedAt: acceptedAt.at }),
     }));
   }
 
@@ -597,8 +598,9 @@ export function todayRungs(state: AnalyticsInput, now: Date): RungsPayload {
     const history = byPerson.get(person.id) ?? [];
     // A failed send is not a send, and a draft you dismissed is not still waiting on you. The clear
     // marker is an interaction rather than an approval field, because a pruned approval may not
-    // exist any more while the prepared event still does.
-    const prepared = unsentPreparedDraft(history);
+    // exist any more while the prepared event still does. A pending connection invite is not a drafted
+    // message, so only message drafts count here.
+    const prepared = unsentPreparedDraft(history, 'message');
     if (!prepared) continue;
     const approval = state.approvals
       .filter((candidate) => candidate.payload.personId === person.id && candidate.createdAt >= prepared.at)
