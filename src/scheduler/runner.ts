@@ -69,6 +69,9 @@ function guardStore(store: Store): Store {
       if (BLOCKED_STORE_METHODS.has(prop)) {
         return () => { throw cannotSend(`store.${String(prop)}`); };
       }
+      // Derived from the same list, so it can never claim a sync this store would refuse: a caller (check_replies) skips the long scroll
+      // whose only purpose is a sync that would be thrown away.
+      if (prop === 'canSyncThread') return !BLOCKED_STORE_METHODS.has('applyConversationSync');
       if (prop === 'appendInteraction') {
         return (input: Parameters<Store['appendInteraction']>[0]) => {
           if (SEND_INTERACTIONS.includes(input.type)) throw cannotSend(`recording ${input.type}`);

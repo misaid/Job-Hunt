@@ -18,18 +18,21 @@ let deps: Deps;
 let clock: Date;
 let scrape: Read;
 let stopWhenSeen: StopWhen | undefined;
+let readOpts: Array<unknown>;
 
 beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lmcp-'));
   clock = new Date('2026-11-24T12:00:00Z');
   scrape = { messages: [], reachedTop: true };
   stopWhenSeen = undefined;
+  readOpts = [];
   const store = new Store({ stateFile: new StateFile(path.join(dir, 'state.json')), now: () => clock });
   deps = {
     store,
     browser: {
       readThreadFull: async (_slug: string, _name: string, opts?: { stopWhen?: StopWhen }) => {
         stopWhenSeen = opts?.stopWhen;
+        readOpts.push(opts);
         return { messages: scrape.messages.map((m) => ({ ...m })), reachedTop: scrape.reachedTop };
       },
       sendMessage: async () => ({ status: 'sent' }),
@@ -138,15 +141,51 @@ describe('check_replies syncs the conversation', () => {
     scrape = { reachedTop: true, messages: [{ direction: 'in', text: 'Earlier hello' }, { direction: 'out', text: 'Hi Dana' }, { direction: 'in', text: 'Thanks' }, { direction: 'in', text: 'Talk soon' }] };
     await checkReplies(deps, { personId: person.id });
     const sendBefore = JSON.stringify(sends(person));
-    scrape = { reachedTop: true, messages: [{ direction: 'in', text: 'Earlier hello' }, { direction: 'in', text: 'Thanks' }, { direction: 'in', text: 'Talk soon' }] };
+    // A complete read (as long as the mirror, the top reached) that no longer has the app message.
+    scrape = { reachedTop: true, messages: [{ direction: 'in', text: 'Earlier hello' }, { direction: 'in', text: 'Thanks' }, { direction: 'in', text: 'Talk soon' }, { direction: 'in', text: 'Bye' }] };
 
     const result = await checkReplies(deps, { personId: person.id });
 
-    expect(deps.store.getPerson(person.id).thread!.messages.map((m) => m.text)).toEqual(['Earlier hello', 'Thanks', 'Talk soon']);
+    expect(deps.store.getPerson(person.id).thread!.messages.map((m) => m.text)).toEqual(['Earlier hello', 'Thanks', 'Talk soon', 'Bye']);
     expect(syncOf(result)).toMatchObject({ removed: 1 });
     expect(JSON.stringify(sends(person))).toBe(sendBefore);
     expect(sends(person)).toHaveLength(1);
     expect(externals(person)).toHaveLength(0);
+  });
+
+  it('a read shorter than the mirror is not proof of the whole conversation: nothing saved is removed, even at the top', async () => {
+    const { campaign, person } = seed();
+    deps.store.appendInteraction({ type: 'message_sent', personId: person.id, campaignId: campaign.id, text: 'Hi Dana' });
+    scrape = { reachedTop: true, messages: [{ direction: 'in', text: 'Earlier hello' }, { direction: 'out', text: 'Hi Dana' }, { direction: 'in', text: 'Thanks' }, { direction: 'in', text: 'Talk soon' }] };
+    await checkReplies(deps, { personId: person.id });
+    scrape = { reachedTop: true, messages: [{ direction: 'in', text: 'Thanks' }, { direction: 'in', text: 'Talk soon!' }] };
+
+    const result = await checkReplies(deps, { personId: person.id });
+
+    expect(deps.store.getPerson(person.id).thread!.messages.map((m) => m.text).slice(0, 4)).toEqual(['Earlier hello', 'Hi Dana', 'Thanks', 'Talk soon']);
+    // 'Thanks' is already in the kept history, so only the edited message counts as new.
+    expect(syncOf(result)).toMatchObject({ anchored: false, gap: true, removed: 0, newMessages: 1, externalSends: 0 });
+    expect(sends(person)).toHaveLength(1);
+  });
+
+  it('an empty read keeps the saved mirror and its read time, so the next sync still knows when it was last read', async () => {
+    const { person } = seed();
+    deps.store.saveThread(person.id, [{ direction: 'in', text: 'Earlier hello' }]);
+    const readAt = deps.store.getPerson(person.id).thread!.readAt;
+    clock = new Date(clock.getTime() + 60 * 60_000);
+    scrape = { reachedTop: true, messages: [] };
+
+    await checkReplies(deps, { personId: person.id });
+
+    expect(deps.store.getPerson(person.id).thread).toMatchObject({ readAt, messages: [{ text: 'Earlier hello' }] });
+  });
+
+  it('a normal read scrolls the conversation back (it passes the stop condition)', async () => {
+    const { person } = seed();
+    scrape = { reachedTop: true, messages: [{ direction: 'in', text: 'a' }] };
+    await checkReplies(deps, { personId: person.id });
+    expect(readOpts).toHaveLength(1);
+    expect(readOpts[0]).toMatchObject({ stopWhen: expect.any(Function) });
   });
 
   it('keeps the mirror and reports the gap when the cap was hit before the stored history', async () => {
@@ -176,6 +215,8 @@ describe('check_replies syncs the conversation', () => {
       expect(deps.store.getPerson(person.id).thread!.messages[0]).toMatchObject({ source: 'app', interactionId: sends(person)[0]!.id });
       expect(externals(person)).toHaveLength(0);
       expect(fs.readFileSync(path.join(dir, 'logs', 'actions.jsonl'), 'utf8')).toContain('confirmed unconfirmed send from the conversation');
+      const notes = deps.store.listInteractions({ personId: person.id, type: 'note' });
+      expect(notes.map((n) => n.text)).toEqual(['Confirmed from the conversation sync: the message is in the conversation.']);
     });
 
     it('leaves a target that is not unknown, and a missing target, alone without an error', async () => {
@@ -426,6 +467,17 @@ describe('check_replies syncs the conversation', () => {
       expect(after.threadCheckedAt).toBe(clock.toISOString());
     });
 
+    it('reads only the visible window: a store that cannot keep the sync never scrolls the conversation', async () => {
+      const { person } = seed();
+      // No saved thread, so no anchor could ever stop a scroll: a scrolling read would run to the caps and be thrown away.
+      scrape = { reachedTop: false, messages: [{ direction: 'in', text: 'Hello' }] };
+      const guarded = sendGuardedDeps(deps);
+      expect(guarded.store.canSyncThread).toBe(false);
+      expect(deps.store.canSyncThread).toBe(true);
+      await checkReplies(guarded, { personId: person.id });
+      expect(readOpts).toEqual([undefined]);
+    });
+
     it('keeps nothing when the guarded read finds a plain conversation either: only the check is noted', async () => {
       const { campaign, person } = seed();
       deps.store.appendInteraction({ type: 'message_sent', personId: person.id, campaignId: campaign.id, text: 'Hi Dana' });
@@ -434,6 +486,23 @@ describe('check_replies syncs the conversation', () => {
       expect(deps.store.getPerson(person.id).thread).toBeUndefined();
       expect(deps.store.getPerson(person.id).threadCheckedAt).toBe(clock.toISOString());
     });
+  });
+});
+
+describe('preparing a text already sent outside the app', () => {
+  it('prepares it (an app send is never blocked by an outside message) and warns that it was already sent on LinkedIn', async () => {
+    const { campaign, person } = seed();
+    scrape = { reachedTop: true, messages: [{ direction: 'out', text: 'Coffee next week?' }, { direction: 'in', text: 'Maybe' }] };
+    await checkReplies(deps, { personId: person.id });
+    expect(externals(person)).toHaveLength(1);
+
+    const same = await prepareMessage(deps, { personId: person.id, campaignId: campaign.id, text: '  Coffee  next week? ' });
+    expect(same.approvalId).toBeDefined();
+    expect(same.warnings).toEqual([expect.stringContaining('already sent this text on LinkedIn')]);
+    deps.store.cancelApproval(same.approvalId);
+
+    const other = await prepareMessage(deps, { personId: person.id, campaignId: campaign.id, text: 'Something new' });
+    expect(other.warnings).toBeUndefined();
   });
 });
 

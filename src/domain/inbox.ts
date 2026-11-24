@@ -108,7 +108,7 @@ function previewShowsText(snippet: string, text: string): boolean {
 /**
  * Find message sends that ended unconfirmed and that the Messaging list now proves went out. Strict by design:
  * every guard fails safe, so an unproven send is only ever reported, never confirmed. Absence proves nothing,
- * and a reply is not proof.
+ * and a reply is not proof. Like `confirmableSend`, an earlier OK send or a recorded outside message with the same text blocks it.
  */
 export function matchConfirmedSends(
   rows: readonly InboxRow[],
@@ -137,6 +137,9 @@ export function matchConfirmedSends(
     const proven = (() => {
       const alreadySent = interactions.some((i) => i.type === 'message_sent' && i.personId === person.id && i.outcome === 'ok' && i.text !== undefined && normaliseText(i.text) === text);
       if (alreadySent) return false;
+      // A message sent outside the app with this text was recorded (dated or not): the preview may show that message, not this send.
+      const sentOutside = interactions.some((i) => i.type === 'message_external' && i.personId === person.id && i.text !== undefined && normaliseText(i.text) === text);
+      if (sentOutside) return false;
       const found = oneToOne.filter((row) => matches(displayName(row.name), person));
       if (found.length !== 1) return false;
       const row = found[0] as InboxRow;

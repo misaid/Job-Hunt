@@ -211,6 +211,14 @@ export class Store {
   private readonly stateFile: StateStore;
   private readonly clock: () => Date;
 
+  /**
+   * Whether this store keeps a conversation sync (`applyConversationSync`). Always true here; a scheduled routine's guarded store answers false
+   * from the same list of refused methods, so a caller can skip work whose only purpose is a sync that would be refused.
+   */
+  get canSyncThread(): boolean {
+    return true;
+  }
+
   constructor(deps: StoreDeps) {
     this.stateFile = deps.stateFile;
     this.clock = deps.now;
@@ -356,16 +364,16 @@ export class Store {
   }
 
   /**
-   * Repair an unconfirmed message send in place once the inbox proves the message is there. Strict:
+   * Repair an unconfirmed message send in place once the inbox (or a conversation sync, `source`) proves the message is there. Strict:
    * everything is checked before anything changes, and it refuses unless the row is still an
    * unconfirmed message send whose approval was settled `unconfirmed`. One record per send: the
    * error row becomes the normal ok row (pacing already counted it), the approval is settled
    * `sent`, and a note records why.
    */
-  confirmUnconfirmedMessage(interactionId: string): Interaction {
+  confirmUnconfirmedMessage(interactionId: string, source: 'inbox' | 'conversation' = 'inbox'): Interaction {
     return this.update((doc) => {
       const refuse = (why: string): never => {
-        throw new AppError('INVALID_INPUT', `Cannot confirm ${interactionId}: ${why}`, 'Only an unconfirmed message send can be confirmed from the inbox.');
+        throw new AppError('INVALID_INPUT', `Cannot confirm ${interactionId}: ${why}`, 'Only an unconfirmed message send can be confirmed.');
       };
       const interaction = doc.interactions.find((i) => i.id === interactionId);
       if (!interaction) return refuse('no such interaction');
@@ -389,7 +397,7 @@ export class Store {
         type: 'note',
         at: this.clock().toISOString(),
         outcome: 'ok',
-        text: 'Confirmed from the inbox: the message is in the conversation.',
+        text: `Confirmed from the ${source === 'conversation' ? 'conversation sync' : 'inbox'}: the message is in the conversation.`,
         ...(interaction.personId !== undefined ? { personId: interaction.personId } : {}),
         ...(interaction.campaignId !== undefined ? { campaignId: interaction.campaignId } : {}),
       });
@@ -689,7 +697,9 @@ export class Store {
 
       const messages = merge.messages.map((message) => ({ ...message }));
       const keepSentiment = priorSentiment !== undefined && priorLastId !== undefined && messages.at(-1)?.id === priorLastId;
-      person.thread = { readAt: now, messages, ...(keepSentiment ? { sentiment: priorSentiment } : {}) };
+      // A failed (empty) read is not a read: the earlier `readAt` stays, because the next sync uses it as the lower bound for what is new.
+      const readAt = merge.emptyRead === true && priorReadAt !== undefined ? priorReadAt : now;
+      person.thread = { readAt, messages, ...(keepSentiment ? { sentiment: priorSentiment } : {}) };
       doc.interactions.push(...fresh);
       // An outside message is contact, so a target that was only `connected` (or left `unknown` by an unconfirmed invite) has now been messaged.
       // It has no campaign, so this moves every one of the person's targets; any other status is left alone, so it never goes backwards or

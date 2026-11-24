@@ -65,6 +65,8 @@ export interface Bubble {
   label?: string;
   /** Where an outgoing message was sent from. Absent on a legacy message and on an incoming one. */
   source?: 'app' | 'linkedin';
+  /** An app message linked to a send that is still unconfirmed (or failed): it must not read as sent from the app. */
+  unconfirmed?: true;
   /** The day heading LinkedIn showed above the message. Messages without one are not grouped. */
   dayLabel?: string;
   attachments?: { name: string }[];
@@ -139,7 +141,11 @@ export function conversation(
     const record = message.id === undefined ? undefined : outside.get(message.id);
     const undated = message.source === 'linkedin' && message.at === undefined && (record === undefined || record.dateKnown !== true);
     // An app message is dated by the send it is linked to; without that or a time of its own, the read time must not stand in for it.
-    const send = message.source === 'app' && message.interactionId !== undefined ? sends.get(message.interactionId) : undefined;
+    // A linked send that is not `ok` (still unconfirmed, or failed) is not a delivered send: the message is marked unconfirmed and takes no
+    // date from it.
+    const linkedSend = message.source === 'app' && message.interactionId !== undefined ? sends.get(message.interactionId) : undefined;
+    const unconfirmed = linkedSend !== undefined && linkedSend.outcome !== 'ok';
+    const send = unconfirmed ? undefined : linkedSend;
     const appUnknown = message.source === 'app' && message.at === undefined && message.atText === undefined && send === undefined;
     const label = message.atText ?? (undated ? DATE_UNKNOWN : appUnknown ? TIME_UNKNOWN : undefined);
     return {
@@ -150,6 +156,7 @@ export function conversation(
       unopened: false,
       ...(label === undefined ? {} : { label }),
       ...(message.source === undefined ? {} : { source: message.source }),
+      ...(unconfirmed ? { unconfirmed: true as const } : {}),
       ...(message.dayLabel === undefined ? {} : { dayLabel: message.dayLabel }),
       ...(message.attachments === undefined || message.attachments.length === 0 ? {} : { attachments: message.attachments }),
       ...(message.gapBefore === true ? { gapBefore: true as const } : {}),

@@ -10,7 +10,8 @@ import { awaitDelay, evaluatePacing } from '../domain/pacing.js';
 import { isDatedContact } from '../domain/contact.js';
 import { followUpStatus } from '../domain/followup.js';
 import { matchConfirmedSends, matchInboxReplies } from '../domain/inbox.js';
-import { confirmableSend, hasAnchor, mergeConversation } from '../domain/conversation.js';
+import type { ConversationSyncSummary } from '../shared/api-contract.js';
+import { confirmableSend, countNewMessages, hasAnchor, mergeConversation } from '../domain/conversation.js';
 import { settleTarget } from './actions.js';
 import { actionLogPath, appendActionLogSafe } from './log.js';
 import { todayRungs } from '../domain/analytics.js';
@@ -272,7 +273,11 @@ export async function checkReplies(deps: Deps, input: { personId: string; campai
     const stored = person.thread?.messages ?? [];
     // Taken before the read: a day heading read just before midnight must not be resolved after it.
     const now = deps.now();
-    const read = await deps.browser.readThreadFull(person.profileSlug, person.name, { stopWhen: (loaded) => hasAnchor(stored, loaded) });
+    // Scrolling back only serves the sync. A store that cannot keep it (a scheduled routine's guarded store) reads the visible window alone,
+    // as the old single-window read did, instead of scrolling to the caps and discarding the result.
+    const read = deps.store.canSyncThread === false
+      ? await deps.browser.readThreadFull(person.profileSlug, person.name)
+      : await deps.browser.readThreadFull(person.profileSlug, person.name, { stopWhen: (loaded) => hasAnchor(stored, loaded) });
     const merge = mergeConversation(
       stored,
       read.messages,
@@ -286,11 +291,11 @@ export async function checkReplies(deps: Deps, input: { personId: string; campai
     // messages and logs the reply, but nothing is recorded, confirmed or kept, and the stored thread is left exactly as it was (a new
     // `readAt` would hide the reply the routine flagged). The routine only notes that it checked, so it does not reopen the thread every run.
     let recorded: number | undefined;
-    let sync: Record<string, unknown> | undefined;
+    let sync: ConversationSyncSummary | undefined;
     const counts = {
       anchored: merge.anchor.found,
       gap: merge.gap,
-      newMessages: Math.max(0, merge.messages.length - (stored.length - merge.removed.length)),
+      newMessages: countNewMessages(stored.length, merge),
       removed: merge.removed.length,
     };
     try {
@@ -302,13 +307,13 @@ export async function checkReplies(deps: Deps, input: { personId: string; campai
       } catch {
         // Only a convenience for the routine's candidate list: the read does not fail over it.
       }
-      sync = { refused: true, ...counts, externalSends: 0, confirmedSends: 0 };
+      sync = { refused: true as const, ...counts, externalSends: 0, confirmedSends: 0 };
     }
 
     let confirmedSends = 0;
     if (recorded !== undefined && confirmable !== undefined) {
       try {
-        const interaction = deps.store.confirmUnconfirmedMessage(confirmable.id);
+        const interaction = deps.store.confirmUnconfirmedMessage(confirmable.id, 'conversation');
         confirmedSends = 1;
         settleConfirmedSend(deps, interaction, 'check_replies', 'conversation');
       } catch {
