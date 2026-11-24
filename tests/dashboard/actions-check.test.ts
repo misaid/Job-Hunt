@@ -10,6 +10,7 @@ import { createDashboardActions } from '../../src/dashboard/actions-impl.js';
 import { AppError } from '../../src/errors.js';
 import type { ThreadMessage } from '../../src/types.js';
 import type { InboxRow } from '../../src/browser/parsers.js';
+import { prepareMessage, sendMessage } from '../../src/tools/actions.js';
 
 let dir: string;
 let deps: Deps;
@@ -159,6 +160,19 @@ describe('checkInbox', () => {
     ];
     const result = await make().checkInbox();
     expect(result).toEqual({ checked: 2, newReplies: [{ personId, name: 'Dana Reed' }], ambiguous: 0, confirmedSends: [], stillUnconfirmed: [] });
+  });
+});
+
+describe('checkInbox with an unconfirmed send', () => {
+  it('passes the confirmed send through to the dashboard result', async () => {
+    const text = 'Hi Dana, I saw the platform work at Acme and would love to hear how the team approaches reliability.';
+    const prepared = await prepareMessage(deps, { personId, campaignId, text });
+    const browser = deps.browser as unknown as { sendMessage: () => Promise<{ status: string }> };
+    browser.sendMessage = async () => ({ status: 'ambiguous' });
+    await expect(sendMessage(deps, { approvalId: prepared.approvalId })).rejects.toMatchObject({ code: 'AMBIGUOUS_WRITE' });
+    inboxRows = [{ name: 'Dana R.', snippet: text, direction: 'out', dateLabel: 'Oct 19', group: false }];
+    const result = await make().checkInbox();
+    expect(result).toMatchObject({ newReplies: [], confirmedSends: [{ personId, name: 'Dana Reed' }], stillUnconfirmed: [] });
   });
 });
 

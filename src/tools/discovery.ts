@@ -302,8 +302,9 @@ export async function checkInbox(deps: Deps, _input: Record<string, never>) {
   if (rows.length === 0) {
     throw new AppError('SELECTOR_FAILED', 'no conversations were read from the Messaging list', 'Run check_inbox again. If it keeps coming back empty, open LinkedIn and check that the Messaging list under Focused shows conversations.');
   }
-  const state = deps.store.raw();
   const { confirmedSends, stillUnconfirmed } = confirmUnconfirmedSends(deps, rows);
+  // Read after the repair, so reply matching never works from a snapshot the confirmation just changed.
+  const state = deps.store.raw();
   const { detections, ambiguous } = matchInboxReplies(rows, state.people, state.interactions, state.targets);
   const newReplies = detections.map((detection) => {
     deps.store.appendInteraction({

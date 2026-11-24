@@ -141,6 +141,11 @@ describe('matchConfirmedSends', () => {
     }
   });
 
+  it('confirms a truncated preview of exactly 40 characters', () => {
+    const result = matchConfirmedSends([out('Dana R.', TEXT.slice(0, 40) + '\u2026')], [dana], [unconfirmed('p1', TEXT)], [approval('p1')]);
+    expect(result.confirmed).toHaveLength(1);
+  });
+
   it('does not confirm a truncated prefix under 40 characters', () => {
     const result = matchConfirmedSends([out('Dana R.', TEXT.slice(0, 39) + '\u2026')], [dana], [unconfirmed('p1', TEXT)], [approval('p1')]);
     expect(result.confirmed).toEqual([]);
