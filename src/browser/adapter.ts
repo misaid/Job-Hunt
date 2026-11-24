@@ -146,6 +146,8 @@ export function deliveredCount(bodies: readonly string[], text: string): number 
 const ACTIVITY_FATAL: ReadonlySet<string> = new Set(['SESSION_EXPIRED', 'RATE_LIMITED', 'MCP_STANDBY', 'BROWSER_BUSY', 'SHUTTING_DOWN']);
 
 const CONFIRM_POLL_MS = 500;
+/** How long an in-page read of the verified conversation bubble may wait for it to resolve. */
+const BUBBLE_EVALUATE_TIMEOUT_MS = 5_000;
 /** About 15 seconds of polling for the delivered bubble. */
 const CONFIRM_POLLS = 30;
 
@@ -786,14 +788,14 @@ export class PlaywrightBrowser implements Browser {
         // A brand-new thread has no delivered body; waiting briefly lets an
         // existing thread render its history without failing the read.
         await conversation.bubble.locator(SELECTORS.sentMessageBody).first().waitFor({ timeout: 5_000 }).catch(() => undefined);
-        // The conversation overlay now lives in the #interop-outlet shadow root, which page.content() leaves out.
-        const snapshot = async (): Promise<ThreadMessage[]> => {
-          const overlay = await page.evaluate(() => document.querySelector('#interop-outlet')?.shadowRoot?.innerHTML ?? '').catch(() => '');
-          return parseThreadHtml(`${await page.content()}\n${overlay}`);
-        };
+        // Parse only the verified bubble's own HTML. The page and the #interop-outlet shadow root can also hold
+        // another person's open bubble (one with an unsent draft is kept open), whose messages must never be read as
+        // this person's. Playwright locators pierce the shadow root, so the bubble's outerHTML includes its list.
+        const bubble = conversation.bubble;
+        const snapshot = async (): Promise<ThreadMessage[]> => parseThreadHtml(await this.readBubbleHtml(bubble, recipientName));
         // Without options only the rendered window is read, exactly as before.
         if (!opts) return { messages: await snapshot(), reachedTop: false };
-        return this.loadOlderMessages(snapshot, guardedOpts ?? opts);
+        return this.loadOlderMessages(bubble, snapshot, guardedOpts ?? opts);
       });
     } catch (err) {
       // A failed read must not leave the thread it ran into open for the next person's read or send.
@@ -808,14 +810,17 @@ export class PlaywrightBrowser implements Browser {
    * Scroll the open conversation's message list to the top, one batch at a time, until `stopWhen` holds, a cap is
    * hit, or two scrolls in a row add nothing (the top). Read-only: it only changes the list's scroll position.
    */
-  private async loadOlderMessages(snapshot: () => Promise<ThreadMessage[]>, opts: ReadThreadOptions): Promise<ThreadRead> {
+  private async loadOlderMessages(bubble: Locator, snapshot: () => Promise<ThreadMessage[]>, opts: ReadThreadOptions): Promise<ThreadRead> {
     const page = this.session.page;
     const maxMessages = opts.maxMessages ?? DEFAULT_MAX_MESSAGES;
     const maxSteps = opts.maxSteps ?? DEFAULT_MAX_STEPS;
     const selectors = { list: SELECTORS.messageList, scroller: SELECTORS.messageListScroller, item: SELECTORS.messageListItem };
-    const count = (): Promise<number> => page.evaluate(
-      (sel) => document.querySelector('#interop-outlet')?.shadowRoot?.querySelector(sel.list)?.querySelectorAll(sel.item).length ?? -1,
+    // The list is looked up inside the verified bubble, never as the first list in the document: that may be another
+    // person's open bubble.
+    const count = (): Promise<number> => bubble.evaluate(
+      (el, sel) => el.querySelector(sel.list)?.querySelectorAll(sel.item).length ?? -1,
       selectors,
+      { timeout: BUBBLE_EVALUATE_TIMEOUT_MS },
     );
     // The message count behind `messages`: measured just before each parse, so a batch that renders after a wait
     // times out is still seen as growth on a later step instead of being mistaken for "nothing new".
@@ -829,14 +834,14 @@ export class PlaywrightBrowser implements Browser {
       // The cap is checked between steps, so `messages` can exceed `maxMessages` by up to one batch.
       if (messages.length >= maxMessages || step >= maxSteps) return { messages, reachedTop: false };
       // Nudge off the top first, so a list already at 0 still fires a real scroll event on every step.
-      await page.evaluate((sel) => {
-        const list = document.querySelector('#interop-outlet')?.shadowRoot?.querySelector(sel.list);
+      await bubble.evaluate((el, sel) => {
+        const list = el.querySelector(sel.list);
         const scroller = list?.closest(sel.scroller) ?? list?.parentElement ?? list;
         if (scroller) {
           scroller.scrollTop = 1;
           scroller.scrollTop = 0;
         }
-      }, selectors);
+      }, selectors, { timeout: BUBBLE_EVALUATE_TIMEOUT_MS });
       let now = await count();
       for (let waited = 0; waited < OLDER_BATCH_WAIT_MS && now === parsedCount; waited += OLDER_BATCH_POLL_MS) {
         await page.waitForTimeout(OLDER_BATCH_POLL_MS);
@@ -853,6 +858,18 @@ export class PlaywrightBrowser implements Browser {
       parsedCount = now;
       messages = await snapshot();
     }
+  }
+
+  /**
+   * The verified bubble's own HTML. Fails closed: a bubble that cannot be read is an error, never a reason to parse the
+   * whole page, which can hold another person's conversation.
+   */
+  private async readBubbleHtml(bubble: Locator, recipientName: string): Promise<string> {
+    const html = await bubble.evaluate((el) => el.outerHTML, undefined, { timeout: BUBBLE_EVALUATE_TIMEOUT_MS }).catch(() => undefined);
+    if (typeof html !== 'string' || html === '') {
+      throw new AppError('SELECTOR_FAILED', `could not read the open conversation with ${recipientName}`, 'Call close_overlay, then retry.');
+    }
+    return html;
   }
 
   /** Expand the Messaging dock on the feed and read its Focused list. Never clicks a conversation. */

@@ -229,13 +229,17 @@ type FakeHistory = {
   loads?: boolean[];
 };
 
-/** A message list as LinkedIn renders it in the overlay, with scrollTop = 0 loading the next older batch one tick later. */
+/**
+ * A conversation bubble as LinkedIn renders it in the overlay, with scrollTop = 0 on its list loading the next older
+ * batch one tick later. `tag` prefixes this bubble's scroll events, so a scroll that lands on another person's bubble
+ * is visible in `events`.
+ */
 class FakeHistoryList {
   private shown: Array<[string, string]>;
   private nextOlder = 0;
   private ticksLeft = 0;
   scrolls = 0;
-  constructor(private readonly h: FakeHistory, private readonly events: string[]) {
+  constructor(private readonly h: FakeHistory, private readonly events: string[], private readonly tag = '') {
     this.shown = [...h.initial];
   }
   tick(): void {
@@ -247,34 +251,48 @@ class FakeHistoryList {
     this.nextOlder += 1;
     this.shown = [...batch, ...this.shown];
   }
-  private html(): string {
+  html(): string {
     const items = this.shown.map(([direction, text]) => `<li class="msg-s-message-list__event clearfix">`
       + `<div class="msg-s-event-listitem msg-s-event-listitem--${direction === 'in' ? 'other' : 'self'}">`
       + `<div class="msg-s-event__content"><p class="msg-s-event-listitem__body"> ${text} </p></div></div></li>`).join('');
-    return `<div class="msg-s-message-list"><ul class="msg-s-message-list-content">${items}</ul></div>`;
+    return `<div class="msg-overlay-conversation-bubble"><div class="msg-s-message-list"><ul class="msg-s-message-list-content">${items}</ul></div></div>`;
   }
-  document(): unknown {
+  /** The message list element, with the scroller it sits in. */
+  list(): unknown {
     const self = this;
-    const list = {
-      closest: (sel: string) => (sel === '.msg-s-message-list' ? scroller : null),
-      parentElement: null,
-      querySelectorAll: () => ({ length: self.shown.length }),
-    };
     const scroller = {
       set scrollTop(value: number) {
-        if (value !== 0) { self.events.push('scroll-nudge'); return; }
+        if (value !== 0) { self.events.push(`${self.tag}scroll-nudge`); return; }
         self.scrolls += 1;
-        self.events.push('scroll-top');
+        self.events.push(`${self.tag}scroll-top`);
         // A load already under way keeps its own timing; a later scroll does not restart it.
         if (self.ticksLeft === 0 && (self.h.loads ? self.h.loads[self.scrolls - 1] === true : true)) self.ticksLeft = self.h.delayTicks ?? 1;
       },
     };
-    const root = {
-      innerHTML: this.html(),
+    return {
+      closest: (sel: string) => (sel === '.msg-s-message-list' ? scroller : null),
+      parentElement: null,
+      querySelectorAll: () => ({ length: self.shown.length }),
+    };
+  }
+  /** The bubble element itself, as a locator's evaluate hands it to the in-page function. */
+  element(): unknown {
+    const list = this.list();
+    return {
+      outerHTML: this.html(),
       querySelector: (sel: string) => (sel === '.msg-s-message-list-content' ? list : null),
     };
-    return { querySelector: (sel: string) => (sel === '#interop-outlet' ? { shadowRoot: root } : null) };
   }
+}
+
+/** The page document: every bubble lives in the #interop-outlet shadow root, in order, so the first list may be anyone's. */
+function fakeOverlayDocument(lists: FakeHistoryList[]): unknown {
+  if (lists.length === 0) return { querySelector: () => null };
+  const root = {
+    innerHTML: lists.map((l) => l.html()).join(''),
+    querySelector: (sel: string) => (sel === '.msg-s-message-list-content' ? lists[0]!.list() : null),
+  };
+  return { querySelector: (sel: string) => (sel === '#interop-outlet' ? { shadowRoot: root } : null) };
 }
 
 /**
@@ -306,6 +324,13 @@ function fakeMessagingSession(opts: {
   newCompose?: boolean;
   /** A scrollable message list in the overlay shadow root that loads one older batch per scroll to the top. */
   history?: FakeHistory;
+  /**
+   * Another person's conversation bubble left open in the same shadow root (a bubble holding an unsent draft is kept
+   * open), rendered before the target's. Its scroll events are prefixed `other:`.
+   */
+  otherBubble?: FakeHistory;
+  /** Reading the target bubble's own element throws (it detached). */
+  bubbleUnreadable?: boolean;
 }) {
   const overlayClosable = opts.overlayClosable ?? true;
   const confirm = opts.confirm ?? true;
@@ -400,6 +425,11 @@ function fakeMessagingSession(opts: {
       },
       getByText: () => sentBodies,
       innerText: async () => (open ? headerText(open) : ''),
+      // Runs the adapter's in-page function against this bubble's own element, as Playwright's locator.evaluate does.
+      evaluate: async (fn: (el: unknown, arg?: unknown) => unknown, arg?: unknown) => {
+        if (opts.bubbleUnreadable) throw new Error('element is not attached to the DOM');
+        return fn(history ? history.element() : { outerHTML: '<div class="msg-overlay-conversation-bubble"></div>', querySelector: () => null }, arg);
+      },
       count: async () => (matches() ? 1 : 0),
       isVisible: async () => matches(),
     };
@@ -429,6 +459,8 @@ function fakeMessagingSession(opts: {
   };
 
   const history = opts.history ? new FakeHistoryList(opts.history, events) : undefined;
+  const other = opts.otherBubble ? new FakeHistoryList(opts.otherBubble, events, 'other:') : undefined;
+  const overlayLists = [...(other ? [other] : []), ...(history ? [history] : [])];
 
   const page = {
     goto: async (url: string) => { events.push(`goto:${url}`); return null; },
@@ -436,6 +468,7 @@ function fakeMessagingSession(opts: {
     content: async () => `<html data-open="${open ?? 'none'}"></html>`,
     waitForTimeout: async () => {
       history?.tick();
+      other?.tick();
       if (pollsUntilSwitch !== null) {
         pollsUntilSwitch -= 1;
         if (pollsUntilSwitch <= 0) {
@@ -462,8 +495,8 @@ function fakeMessagingSession(opts: {
     evaluate: async (fn: (arg?: unknown) => unknown, arg?: unknown) => {
       const g = globalThis as { document?: unknown };
       const before = g.document;
-      // Without a history the page has no #interop-outlet at all.
-      g.document = history ? history.document() : { querySelector: () => null };
+      // Without any bubble the page has no #interop-outlet at all.
+      g.document = fakeOverlayDocument(overlayLists);
       try { return fn(arg); } finally { g.document = before; }
     },
     getByRole: (role: string, o: { name?: RegExp } = {}) => {
@@ -673,6 +706,39 @@ describe('PlaywrightBrowser readThreadFull scrolls up until the stop condition h
     await new PlaywrightBrowser(handle, tempDir()).readThreadFull('dana-reed', 'Dana Reed', { stopWhen: () => false });
     expect(events.some((e) => e.startsWith('fill:') || e.startsWith('send:'))).toBe(false);
     expect(delivered).toEqual([]);
+  });
+});
+
+describe('PlaywrightBrowser reads only the verified recipient\'s bubble', () => {
+  // Another person's bubble kept open (it holds an unsent draft) sits first in the same shadow root.
+  const someoneElse = (): FakeHistory => ({
+    initial: [['in', 'Hey, great to connect with a fellow grad!'], ['out', 'Likewise, thanks for the note']],
+    older: [[['in', 'older message from someone else'], ['out', 'older reply to someone else']]],
+  });
+  const target = (): FakeHistory => ({ initial: batch(21, 30), older: [batch(11, 20), batch(1, 10)] });
+  const texts = (messages: Array<{ text: string }>) => messages.map((m) => m.text);
+
+  it('reads the visible window from the target bubble only, without opts', async () => {
+    const { handle } = fakeMessagingSession({ slug: 'dana-reed', history: target(), otherBubble: someoneElse() });
+    const messages = await new PlaywrightBrowser(handle, tempDir()).readThread('dana-reed', 'Dana Reed');
+    expect(texts(messages)).toEqual(batch(21, 30).map(([, t]) => t));
+  });
+
+  it('counts and scrolls the target bubble\'s own list, and never parses the other bubble', async () => {
+    const { handle, events } = fakeMessagingSession({ slug: 'dana-reed', history: target(), otherBubble: someoneElse() });
+    const read = await new PlaywrightBrowser(handle, tempDir()).readThreadFull('dana-reed', 'Dana Reed', { stopWhen: () => false });
+    expect(texts(read.messages)).toEqual(batch(1, 30).map(([, t]) => t));
+    expect(read.reachedTop).toBe(true);
+    expect(events.filter((e) => e === 'scroll-top')).toHaveLength(4);
+    expect(events.some((e) => e.startsWith('other:'))).toBe(false);
+  });
+
+  it('fails closed when the target bubble cannot be read, instead of falling back to the whole page', async () => {
+    const { handle } = fakeMessagingSession({ slug: 'dana-reed', history: target(), otherBubble: someoneElse(), bubbleUnreadable: true });
+    await expect(new PlaywrightBrowser(handle, tempDir()).readThread('dana-reed', 'Dana Reed')).rejects.toMatchObject({ code: 'SELECTOR_FAILED' });
+    const again = fakeMessagingSession({ slug: 'dana-reed', history: target(), otherBubble: someoneElse(), bubbleUnreadable: true });
+    await expect(new PlaywrightBrowser(again.handle, tempDir()).readThreadFull('dana-reed', 'Dana Reed', { stopWhen: () => false }))
+      .rejects.toMatchObject({ code: 'SELECTOR_FAILED' });
   });
 });
 

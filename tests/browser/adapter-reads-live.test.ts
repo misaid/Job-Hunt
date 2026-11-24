@@ -49,8 +49,10 @@ describe('getJobDescription', () => {
   });
 });
 
-function threadPage(opts: { content: string; shadow: string; navigations: string[]; clicks: string[] }) {
+function threadPage(opts: { bubbleHtml: string; content: string; shadow: string; navigations: string[]; clicks: string[] }) {
   const bubble = {
+    // The verified bubble's own element, as Playwright's locator.evaluate hands it to the in-page function.
+    evaluate: async (fn: (el: unknown) => unknown) => fn({ outerHTML: opts.bubbleHtml, querySelector: () => null }),
     getByRole: () => ({
       first: () => ({
         isVisible: async () => false,
@@ -70,7 +72,7 @@ function threadPage(opts: { content: string; shadow: string; navigations: string
   return {
     goto: async (url: string) => { opts.navigations.push(url); return null; },
     content: async () => opts.content,
-    // The conversation overlay lives in a shadow root, which page.content() does not include.
+    // The whole shadow root, holding every open bubble; a read must never parse it.
     evaluate: async () => opts.shadow,
     waitForTimeout: async () => undefined,
     url: () => 'https://www.linkedin.com/in/dana-reed/',
@@ -86,7 +88,7 @@ describe('readThread', () => {
   it('opens the verified conversation and parses messages without clicking send', async () => {
     const navigations: string[] = [];
     const clicks: string[] = [];
-    const browser = new PlaywrightBrowser(handle(threadPage({ content: threadHtml, shadow: '', navigations, clicks })), '/tmp');
+    const browser = new PlaywrightBrowser(handle(threadPage({ bubbleHtml: threadHtml, content: '<html><body>profile</body></html>', shadow: '', navigations, clicks })), '/tmp');
     const messages = await browser.readThread('dana-reed', 'Dana Reed');
 
     expect(navigations).toContain('https://www.linkedin.com/in/dana-reed/');
@@ -95,10 +97,11 @@ describe('readThread', () => {
     expect(messages.map((message) => message.direction)).toEqual(['in', 'out', 'in']);
   });
 
-  it('reads messages that live inside the shadow root, where page.content() cannot see them', async () => {
+  it('reads the verified bubble\'s own messages, and nothing else the page or the shadow root holds', async () => {
     const navigations: string[] = [];
     const clicks: string[] = [];
-    const browser = new PlaywrightBrowser(handle(threadPage({ content: '<html><body>profile</body></html>', shadow: overlayHtml, navigations, clicks })), '/tmp');
+    // The page and the shadow root also hold another person's open conversation.
+    const browser = new PlaywrightBrowser(handle(threadPage({ bubbleHtml: overlayHtml, content: threadHtml, shadow: `${threadHtml}\n${overlayHtml}`, navigations, clicks })), '/tmp');
     const messages = await browser.readThread('dana-reed', 'Dana Reed');
     expect(messages.map((message) => [message.direction, message.text])).toEqual([
       ['in', 'Hello'],
