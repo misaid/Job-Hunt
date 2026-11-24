@@ -45,7 +45,8 @@ export function followUpStatus(input: FollowUpInput): FollowUpStatus {
     item.personId === person.id
     && (item.type === 'reply_logged' || item.type === 'reply_detected')
     && item.outcome === 'ok'
-    && (campaignId === undefined || item.campaignId === campaignId)
+    // A reply logged for a conversation held outside any campaign carries no campaign, so (like an outside message) it counts in every campaign.
+    && (campaignId === undefined || item.campaignId === undefined || item.campaignId === campaignId)
     && item.at > last.at);
   if (replied) return { due: false, dueAt: null, daysSinceLastMessage: null, reason: 'replied' };
 

@@ -6,6 +6,7 @@ import { mergeConversation } from '../../src/domain/conversation.js';
 import { StateFile } from '../../src/store/state.js';
 import { Store } from '../../src/store/repository.js';
 import { sanitizeImport } from '../../src/store/import.js';
+import { todayRungs } from '../../src/domain/analytics.js';
 import type { Interaction, ThreadMessage } from '../../src/types.js';
 
 let dir: string;
@@ -166,7 +167,9 @@ describe('applyConversationSync', () => {
 
 describe('target status after an outside message', () => {
   const breakdown = { functionRelevance: 50, persona: 0, personaKind: 'other' as const, degreeBonus: 0, mutualBonus: 0, unknownTitlePenalty: 0, total: 50 };
-  const outsideMessage: ThreadMessage[] = [{ direction: 'in', text: 'Hello' }, { direction: 'out', text: 'Sent from my phone' }];
+  // Dated after the connection was accepted (below), so it counts as contact made since then.
+  const outsideMessage: ThreadMessage[] = [{ direction: 'in', text: 'Hello' }, { direction: 'out', text: 'Sent from my phone', at: '2026-11-23T10:05:00.000Z' }];
+  const accepted = (personId: string, at = '2026-11-20T09:00:00.000Z') => store.appendInteraction({ type: 'accept_detected', personId, at: new Date(at) });
   const statusIn = (campaignId: string, personId: string) => store.getTarget(campaignId, personId)!.status;
   const targetFor = (personId: string, company: string, status: Parameters<Store['updateTargetStatus']>[2]) => {
     const campaign = store.createCampaign({ company, roleTitle: 'SWE', jobDescription: 'a' });
@@ -177,6 +180,7 @@ describe('target status after an outside message', () => {
 
   it('moves a connected or unknown target on to messaged, in every campaign the person is in', () => {
     const p = person();
+    accepted(p.id);
     const a = targetFor(p.id, 'Acme', 'connected');
     const b = targetFor(p.id, 'Globex', 'unknown');
     sync(p.id, outsideMessage);
@@ -187,12 +191,45 @@ describe('target status after an outside message', () => {
 
   it('leaves an unknown target alone while its own message send is still unconfirmed', () => {
     const p = person();
+    accepted(p.id);
     const pending = targetFor(p.id, 'Acme', 'unknown');
     const other = targetFor(p.id, 'Globex', 'unknown');
     store.appendInteraction({ type: 'message_sent', personId: p.id, campaignId: pending, text: 'A different note', outcome: 'error', error: 'ambiguous' });
     sync(p.id, outsideMessage);
     expect(statusIn(pending, p.id)).toBe('unknown');
     expect(statusIn(other, p.id)).toBe('messaged');
+  });
+
+  it('does not move a target for a message from before the connection was accepted, and the person stays in the first-message queue', () => {
+    const p = person();
+    store.setPersonRelationship(p.id, 'connected', 1);
+    accepted(p.id);
+    const a = targetFor(p.id, 'Acme', 'connected');
+    sync(p.id, [{ direction: 'out', text: 'An old chat from 2024', at: '2024-03-01T10:00:00.000Z' }]);
+    expect(externalsOf(p.id)).toHaveLength(1);
+    expect(statusIn(a, p.id)).toBe('connected');
+    const rungs = todayRungs({ ...store.raw(), media: [] } as never, new Date('2026-11-24T16:00:00Z'));
+    expect(rungs.groups.find((g) => g.rung === 'accepted_not_messaged')?.entries.map((e) => e.personId)).toEqual([p.id]);
+  });
+
+  it('moves the target for a message dated at or after the accept, falling back to the target\'s own time when no accept was seen', () => {
+    const p = person();
+    const a = targetFor(p.id, 'Acme', 'connected');
+    const updatedAt = store.getTarget(a, p.id)!.updatedAt;
+    sync(p.id, [{ direction: 'out', text: 'Before the target existed', at: '2026-11-24T14:00:00.000Z' }]);
+    expect(updatedAt).toBe('2026-11-24T15:00:00.000Z');
+    expect(statusIn(a, p.id)).toBe('connected');
+    sync(p.id, [{ direction: 'out', text: 'Before the target existed', at: '2026-11-24T14:00:00.000Z' }, { direction: 'out', text: 'After it', at: '2026-11-24T15:00:00.000Z' }]);
+    expect(statusIn(a, p.id)).toBe('messaged');
+  });
+
+  it('does not move a target for a message with no date, because it may be old', () => {
+    const p = person();
+    accepted(p.id);
+    const a = targetFor(p.id, 'Acme', 'connected');
+    sync(p.id, [{ direction: 'out', text: 'No date on this one' }]);
+    expect(externalsOf(p.id)).toHaveLength(1);
+    expect(statusIn(a, p.id)).toBe('connected');
   });
 
   it('never moves a target backwards or sideways', () => {
@@ -213,6 +250,7 @@ describe('target status after an outside message', () => {
   it('does not touch another person\'s targets, and writes no app send', () => {
     const p = person();
     const other = store.upsertPerson({ profileSlug: 'sam', name: 'Sam Lee', headline: '', company: 'Acme', profileUrl: 'https://www.linkedin.com/in/sam/', degree: 1 });
+    accepted(p.id);
     const a = targetFor(p.id, 'Acme', 'connected');
     store.upsertTarget(a, other.id, 40, breakdown);
     store.updateTargetStatus(a, other.id, 'connected');
@@ -223,6 +261,7 @@ describe('target status after an outside message', () => {
 
   it('keeps a recorded outside message from moving the target twice, so a later manual status sticks', () => {
     const p = person();
+    accepted(p.id);
     const a = targetFor(p.id, 'Acme', 'connected');
     sync(p.id, outsideMessage);
     store.updateTargetStatus(a, p.id, 'not_reached_out');
