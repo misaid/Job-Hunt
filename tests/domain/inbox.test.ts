@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { matchInboxReplies } from '../../src/domain/inbox.js';
+import { matchConfirmedSends, matchInboxReplies } from '../../src/domain/inbox.js';
 import type { InboxRow } from '../../src/browser/parsers.js';
-import type { Interaction, Person, Target } from '../../src/types.js';
+import type { Approval, Interaction, Person, Target } from '../../src/types.js';
 
 const person = (id: string, name: string, over: Partial<Person> = {}): Person => ({
   id, profileSlug: id, name, headline: '', company: 'Acme', profileUrl: '', degree: 1, relationship: 'connected',
@@ -98,5 +98,136 @@ describe('matchInboxReplies', () => {
   it('uses the best-scoring campaign for a target who has not been messaged', () => {
     const result = matchInboxReplies([row('Dana R.', 'hi')], [person('p1', 'Dana Reed')], [], [target('p1', 'low', 10), target('p1', 'high', 90)]);
     expect(result.detections[0]?.campaignId).toBe('high');
+  });
+});
+
+describe('matchConfirmedSends', () => {
+  const TEXT = 'Hi Dana, I saw your post about the platform migration and would love to hear how the team approached the rollout.';
+  const unconfirmed = (personId: string, text: string, over: Partial<Interaction> = {}): Interaction => ({
+    id: `u_${personId}`, type: 'message_sent', personId, campaignId: 'cmp_1', text, approvalId: `apr_${personId}`,
+    at: '2026-10-10T00:00:00.000Z', outcome: 'error', error: 'ambiguous', ...over,
+  });
+  const approval = (personId: string, settledAs: Approval['settledAs'] = 'unconfirmed'): Approval => ({
+    id: `apr_${personId}`, kind: 'message', payload: { personId, profileSlug: personId, text: TEXT }, preview: TEXT,
+    createdAt: '2026-10-10T00:00:00.000Z', settledAs,
+  });
+  const out = (name: string, snippet: string, over: Partial<InboxRow> = {}): InboxRow => row(name, snippet, { direction: 'out', ...over });
+  const dana = person('p1', 'Dana Reed');
+  const stillP1 = [{ personId: 'p1', name: 'Dana Reed' }];
+
+  it('confirms when the latest outgoing preview equals the attempted text', () => {
+    const result = matchConfirmedSends([out('Dana R.', TEXT)], [dana], [unconfirmed('p1', TEXT)], [approval('p1')]);
+    expect(result.confirmed).toEqual([{ interactionId: 'u_p1', approvalId: 'apr_p1', personId: 'p1', campaignId: 'cmp_1', name: 'Dana Reed' }]);
+    expect(result.stillUnconfirmed).toEqual([]);
+  });
+
+  it('accepts the unconfirmed error value as well as ambiguous', () => {
+    const result = matchConfirmedSends([out('Dana R.', TEXT)], [dana], [unconfirmed('p1', TEXT, { error: 'unconfirmed' })], [approval('p1')]);
+    expect(result.confirmed).toHaveLength(1);
+  });
+
+  it('tolerates whitespace and curly quote differences', () => {
+    const text = 'Hi Dana, it\'s "great" to see the migration work, and I\'d love to hear how it went for the team.';
+    const snippet = 'Hi  Dana, it\u2019s \u201Cgreat\u201D to see the migration work,\n and I\u2019d love to hear how it went for the team. ';
+    const result = matchConfirmedSends([out('Dana R.', snippet)], [dana], [unconfirmed('p1', text)], [approval('p1')]);
+    expect(result.confirmed).toHaveLength(1);
+  });
+
+  it('confirms a truncated preview that is a long enough prefix', () => {
+    for (const ellipsis of ['\u2026', '...']) {
+      const result = matchConfirmedSends([out('Dana R.', TEXT.slice(0, 60) + ellipsis)], [dana], [unconfirmed('p1', TEXT)], [approval('p1')]);
+      expect(result.confirmed).toHaveLength(1);
+      expect(result.stillUnconfirmed).toEqual([]);
+    }
+  });
+
+  it('does not confirm a truncated prefix under 40 characters', () => {
+    const result = matchConfirmedSends([out('Dana R.', TEXT.slice(0, 39) + '\u2026')], [dana], [unconfirmed('p1', TEXT)], [approval('p1')]);
+    expect(result.confirmed).toEqual([]);
+    expect(result.stillUnconfirmed).toEqual(stillP1);
+  });
+
+  it('does not confirm a non-truncated prefix', () => {
+    const result = matchConfirmedSends([out('Dana R.', TEXT.slice(0, 60))], [dana], [unconfirmed('p1', TEXT)], [approval('p1')]);
+    expect(result.confirmed).toEqual([]);
+    expect(result.stillUnconfirmed).toEqual(stillP1);
+  });
+
+  it('does not confirm different text', () => {
+    const result = matchConfirmedSends([out('Dana R.', 'Thanks for connecting, talk soon about the migration project.')], [dana], [unconfirmed('p1', TEXT)], [approval('p1')]);
+    expect(result.confirmed).toEqual([]);
+    expect(result.stillUnconfirmed).toEqual(stillP1);
+  });
+
+  it('does not confirm a truncated preview that differs from the text', () => {
+    const result = matchConfirmedSends([out('Dana R.', TEXT.slice(0, 59) + 'X\u2026')], [dana], [unconfirmed('p1', TEXT)], [approval('p1')]);
+    expect(result.confirmed).toEqual([]);
+    expect(result.stillUnconfirmed).toEqual(stillP1);
+  });
+
+  it('does not confirm an incoming latest message, even if it equals the text', () => {
+    const result = matchConfirmedSends([row('Dana R.', TEXT, { direction: 'in' })], [dana], [unconfirmed('p1', TEXT)], [approval('p1')]);
+    expect(result.confirmed).toEqual([]);
+    expect(result.stillUnconfirmed).toEqual(stillP1);
+  });
+
+  it('ignores group conversations', () => {
+    const result = matchConfirmedSends([out('Dana R.', TEXT, { group: true })], [dana], [unconfirmed('p1', TEXT)], [approval('p1')]);
+    expect(result.confirmed).toEqual([]);
+    expect(result.stillUnconfirmed).toEqual(stillP1);
+  });
+
+  it('does not confirm when the person also has an OK send of the same text', () => {
+    const earlier: Interaction = { id: 'ok1', type: 'message_sent', personId: 'p1', campaignId: 'cmp_1', text: `  ${TEXT}`, at: '2026-10-01T00:00:00.000Z', outcome: 'ok' };
+    const result = matchConfirmedSends([out('Dana R.', TEXT)], [dana], [earlier, unconfirmed('p1', TEXT)], [approval('p1')]);
+    expect(result.confirmed).toEqual([]);
+    expect(result.stillUnconfirmed).toEqual(stillP1);
+  });
+
+  it('does not confirm when a later message_sent exists', () => {
+    const later: Interaction = { id: 'ok2', type: 'message_sent', personId: 'p1', campaignId: 'cmp_1', text: 'Another message entirely.', at: '2026-10-11T00:00:00.000Z', outcome: 'ok' };
+    const result = matchConfirmedSends([out('Dana R.', TEXT)], [dana], [unconfirmed('p1', TEXT), later], [approval('p1')]);
+    expect(result.confirmed).toEqual([]);
+  });
+
+  it('does not confirm when the approval is not unconfirmed', () => {
+    for (const approvals of [[approval('p1', 'sent')], [approval('p1', 'not_sent')], [{ ...approval('p1'), settledAs: undefined }], []]) {
+      const result = matchConfirmedSends([out('Dana R.', TEXT)], [dana], [unconfirmed('p1', TEXT)], approvals);
+      expect(result.confirmed).toEqual([]);
+    }
+  });
+
+  it('does not confirm when the name also matches a person who is not tracked', () => {
+    const other = person('p2', 'Dana Rios', { relationship: 'none' });
+    const result = matchConfirmedSends([out('Dana R.', TEXT)], [dana, other], [unconfirmed('p1', TEXT)], [approval('p1')]);
+    expect(result.confirmed).toEqual([]);
+    expect(result.stillUnconfirmed).toEqual(stillP1);
+  });
+
+  it('does not confirm when two rows match the person', () => {
+    const result = matchConfirmedSends([out('Dana R.', TEXT), out('Dana Reed', TEXT)], [dana], [unconfirmed('p1', TEXT)], [approval('p1')]);
+    expect(result.confirmed).toEqual([]);
+    expect(result.stillUnconfirmed).toEqual(stillP1);
+  });
+
+  it('does not confirm an error row whose error is something else', () => {
+    const result = matchConfirmedSends([out('Dana R.', TEXT)], [dana], [unconfirmed('p1', TEXT, { error: 'timeout' })], [approval('p1')]);
+    expect(result.confirmed).toEqual([]);
+  });
+
+  it('does not confirm an error row without text', () => {
+    const { text: _text, ...bare } = unconfirmed('p1', TEXT);
+    const result = matchConfirmedSends([out('Dana R.', TEXT)], [dana], [bare], [approval('p1')]);
+    expect(result.confirmed).toEqual([]);
+  });
+
+  it('confirms several people independently', () => {
+    const bo = person('p2', 'Bo Low');
+    const result = matchConfirmedSends(
+      [out('Dana R.', TEXT), out('Bo L.', 'something else')], [dana, bo],
+      [unconfirmed('p1', TEXT), unconfirmed('p2', TEXT)], [approval('p1'), approval('p2')],
+    );
+    expect(result.confirmed.map((c) => c.personId)).toEqual(['p1']);
+    expect(result.stillUnconfirmed).toEqual([{ personId: 'p2', name: 'Bo Low' }]);
   });
 });

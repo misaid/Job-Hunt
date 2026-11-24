@@ -1,5 +1,5 @@
 import type { InboxRow } from '../browser/parsers.js';
-import type { Interaction, Person, Target } from '../types.js';
+import type { Approval, Interaction, Person, Target } from '../types.js';
 
 export interface InboxDetection {
   personId: string;
@@ -76,4 +76,77 @@ export function matchInboxReplies(
     detections.push({ personId: person.id, campaignId: lastSend.get(person.id)?.campaignId ?? bestTarget.get(person.id)?.campaignId, name: row.name, snippet: row.snippet, dateLabel: row.dateLabel });
   }
   return { detections, ambiguous };
+}
+
+export interface ConfirmedSend {
+  interactionId: string;
+  approvalId: string;
+  personId: string;
+  campaignId: string | undefined;
+  /** The person's stored name. */
+  name: string;
+}
+
+/** Collapse whitespace runs, trim, and straighten curly quotes; case is kept. */
+const normaliseText = (value: string): string =>
+  value.replace(/[\u2018\u2019]/g, "'").replace(/[\u201C\u201D]/g, '"').replace(/\s+/g, ' ').trim();
+
+const MIN_TRUNCATED_PREFIX = 40;
+
+/** True when the preview is the whole text, or an ellipsis-cut start of it that is long enough to be telling. */
+function previewShowsText(snippet: string, text: string): boolean {
+  const shown = normaliseText(snippet);
+  const wanted = normaliseText(text);
+  if (wanted === '') return false;
+  if (shown === wanted) return true;
+  const cut = shown.endsWith('\u2026') ? shown.slice(0, -1) : shown.endsWith('...') ? shown.slice(0, -3) : null;
+  if (cut === null) return false;
+  const prefix = cut.trimEnd();
+  return prefix.length >= MIN_TRUNCATED_PREFIX && wanted.startsWith(prefix);
+}
+
+/**
+ * Find message sends that ended unconfirmed and that the Messaging list now proves went out. Strict by design:
+ * every guard fails safe, so an unproven send is only ever reported, never confirmed. Absence proves nothing,
+ * and a reply is not proof.
+ */
+export function matchConfirmedSends(
+  rows: readonly InboxRow[],
+  people: readonly Person[],
+  interactions: readonly Interaction[],
+  approvals: readonly Approval[],
+): { confirmed: ConfirmedSend[]; stillUnconfirmed: { personId: string; name: string }[] } {
+  const settledAs = new Map(approvals.map((approval) => [approval.id, approval.settledAs]));
+  const latest = new Map<string, Interaction>();
+  for (const interaction of interactions) {
+    if (interaction.type !== 'message_sent' || interaction.personId === undefined) continue;
+    const previous = latest.get(interaction.personId);
+    if (previous === undefined || interaction.at >= previous.at) latest.set(interaction.personId, interaction);
+  }
+
+  const confirmed: ConfirmedSend[] = [];
+  const stillUnconfirmed: { personId: string; name: string }[] = [];
+  const oneToOne = rows.filter((row) => !row.group);
+  for (const person of people) {
+    const candidate = latest.get(person.id);
+    if (candidate === undefined || candidate.outcome !== 'error') continue;
+    if (candidate.error !== 'ambiguous' && candidate.error !== 'unconfirmed') continue;
+    const text = candidate.text === undefined ? '' : normaliseText(candidate.text);
+    if (text === '' || candidate.approvalId === undefined || settledAs.get(candidate.approvalId) !== 'unconfirmed') continue;
+
+    const proven = (() => {
+      const alreadySent = interactions.some((i) => i.type === 'message_sent' && i.personId === person.id && i.outcome === 'ok' && i.text !== undefined && normaliseText(i.text) === text);
+      if (alreadySent) return false;
+      const found = oneToOne.filter((row) => matches(displayName(row.name), person));
+      if (found.length !== 1) return false;
+      const row = found[0] as InboxRow;
+      const display = displayName(row.name);
+      if (people.some((other) => other.id !== person.id && matches(display, other))) return false;
+      return row.direction === 'out' && previewShowsText(row.snippet, text);
+    })();
+
+    if (proven) confirmed.push({ interactionId: candidate.id, approvalId: candidate.approvalId, personId: person.id, campaignId: candidate.campaignId, name: person.name });
+    else stillUnconfirmed.push({ personId: person.id, name: person.name });
+  }
+  return { confirmed, stillUnconfirmed };
 }
