@@ -18,6 +18,7 @@ import { DAY_MS, WEEK_MS } from '../config.js';
 import { countsTowardPacing, evaluatePacing } from './pacing.js';
 import type { Counter, PacingDecision } from './pacing.js';
 import { isDatedContact } from './contact.js';
+import { previewShowsText } from './inbox.js';
 import { followUpStatus } from './followup.js';
 import type { Approval, Campaign, CampaignStatus, Interaction, Job, Person, ScoreBreakdown, Target } from '../types.js';
 
@@ -589,6 +590,14 @@ export function todayRungs(state: AnalyticsInput, now: Date): RungsPayload {
     const campaignId = liveCampaignId(person.id, history.find((interaction) => interaction.campaignId)?.campaignId);
     // A reply seen only in the inbox list is "not opened" until the thread has been read after it arrived.
     const threadRead = person.thread !== undefined && person.thread.readAt >= reply.at;
+    // LinkedIn is the source of truth: a thread read after the reply that holds the reply itself and ends with one of the owner's own messages
+    // was answered, even when that message was sent outside the app and its date could not be read (so no dated contact proves it).
+    // The reply must be found in the thread by its text; a reply that is not in the mirror proves nothing about where the owner's message sits.
+    if (threadRead && reply.text !== undefined && person.thread !== undefined) {
+      const messages = person.thread.messages;
+      const replyAt = messages.map((m, index) => (m.direction === 'in' && previewShowsText(reply.text as string, m.text) ? index : -1)).filter((index) => index >= 0).pop();
+      if (replyAt !== undefined && messages.at(-1)?.direction === 'out') continue;
+    }
     replied.push(personEntry(state, 'replied_awaiting', person, campaignId, reply.at, reply.type === 'reply_detected'
       ? { detail: threadRead ? 'Thread read, your turn' : 'New reply, not opened', ...(reply.text ? { subtitle: reply.text.slice(0, 160) } : {}) }
       : {}));

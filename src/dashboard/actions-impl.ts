@@ -301,7 +301,7 @@ export function createDashboardActions(
   }
 
   /** Resolves a first-message variant and fills it for this person. Reads the store only. */
-  function fillFor(personId: string, variantRef: string) {
+  function fillFor(personId: string, variantRef: string, named?: string) {
     const person = deps.store.getPerson(personId);
     const variantId = resolveVariantId(deps.store, variantRef);
     const variant = deps.store.listVariants().find((v) => v.id === variantId);
@@ -313,7 +313,11 @@ export function createDashboardActions(
         'Pick a first-message variant, whose code starts with M.',
       );
     }
-    const campaignId = campaignFor(personId);
+    // The campaign the owner is looking at wins when this person is still its target: a connection with no history
+    // in two campaigns cannot be guessed from past interactions, and the role and company would stay unfilled.
+    const picked = named !== undefined && deps.store.getTarget(named, personId) ? named : undefined;
+    if (picked) campaignOf.set(personId, picked);
+    const campaignId = picked ?? campaignFor(personId);
     const campaign = campaignId ? deps.store.getCampaign(campaignId) : undefined;
     const { text, unfilled } = fillVariantTemplate(variant.template, {
       personName: person.name,
@@ -323,15 +327,15 @@ export function createDashboardActions(
     return { person, campaign, campaignId, variant, text, unfilled };
   }
 
-  async function variantDraft(personId: string, variantRef: string): Promise<VariantDraftResult> {
-    const { variant, text, unfilled } = fillFor(personId, variantRef);
+  async function variantDraft(personId: string, variantRef: string, campaignId?: string): Promise<VariantDraftResult> {
+    const { variant, text, unfilled } = fillFor(personId, variantRef, campaignId);
     return { text, check: checkDraft(personId, text), variantId: variant.id, code: variant.code, unfilled };
   }
 
   /** The filled variant, reworked by Claude. Uses no browser and writes nothing: the owner reviews the text like any draft. */
-  function personalize(personId: string, variantRef: string, ownerText?: string): Promise<VariantDraftResult> {
+  function personalize(personId: string, variantRef: string, ownerText?: string, campaignHint?: string): Promise<VariantDraftResult> {
     return guarded(`personalize:${personId}`, 'a personalize for this person', async () => {
-      const fill = fillFor(personId, variantRef);
+      const fill = fillFor(personId, variantRef, campaignHint);
       const { person, campaign, campaignId, variant } = fill;
       // The owner's own text (hand-filled tokens, edits) is what gets personalized; the template stays as context.
       const own = ownerText !== undefined && ownerText.trim() !== '';
