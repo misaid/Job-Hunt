@@ -8,6 +8,7 @@ import { z } from 'zod';
 import { isPromptId, resetPrompt, savePrompt } from '../prompts/store.js';
 import { promptInfo, promptsPayload } from './prompts-api.js';
 import { mePayload } from './me.js';
+import { handleChatRoute, type ChatHost } from './chat-api.js';
 import { AppError } from '../errors.js';
 import type { DashboardActions } from './actions.js';
 import { resolveDashboardPort } from './port.js';
@@ -196,6 +197,8 @@ export async function startDashboardServer(opts: {
    * state.db, unless only a legacy state.json exists (then that file); this default never migrates.
    */
   stateStore?: StateStore;
+  /** Present only when the MCP embeds the dashboard: the chat agent's deps. Absent means every `/api/chat/*` route answers 503. */
+  chat?: ChatHost;
 }): Promise<DashboardServer> {
   const host = '127.0.0.1';
   const port = opts.port ?? resolveDashboardPort();
@@ -357,6 +360,18 @@ export async function startDashboardServer(opts: {
         // the action routes can answer, so a view-only dashboard shows those buttons off before anyone clicks.
         if (req.method !== 'GET') { json(res, 405, { error: 'use GET' }); return; }
         json(res, 200, { ok: true, actions: opts.actions !== undefined });
+        return;
+      }
+
+      if (url.pathname === '/api/chat' || url.pathname.startsWith('/api/chat/')) {
+        const listeningPort = typeof listening === 'object' && listening !== null ? listening.port : port;
+        await handleChatRoute({
+          req, res, url, chat: opts.chat, json, readJsonBody,
+          sameOrigin: (r) => requireSameOrigin(r, opts.extraHosts),
+          // Loopback only: the Host is 127.0.0.1 or localhost with this port, never a proxy name from extraHosts.
+          isLoopback: (r) => hostAllowed(r.headers.host, listeningPort),
+          isShuttingDown: draining,
+        });
         return;
       }
 

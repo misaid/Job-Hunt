@@ -150,6 +150,7 @@ async function startEmbeddedDashboard(deps: MutableDeps, mutex: BrowserMutex, se
       browserQueue: () => mutex.snapshot(),
       actions: opts.createActions?.(deps, { mutex, setBusy }),
       runtime: { isShuttingDown: () => runtime.isShuttingDown() },
+      chat: { deps },
     });
     dashboard = server;
     runtime.setDashboardUrl(server.url);
