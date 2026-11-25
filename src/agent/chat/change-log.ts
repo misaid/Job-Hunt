@@ -27,7 +27,8 @@ export interface ChangeEntry {
   runId: string;
   model: string;
   tool: string;
-  kind: Exclude<ToolKind, 'read' | 'denied'>;
+  /** `denied` and `unknown` appear only on a `refused` end line: a call the agent may not make, or a name no tool has. */
+  kind: Exclude<ToolKind, 'read'> | 'unknown';
   args: unknown;
   outcome?: 'ok' | 'error' | 'refused';
   reason?: string;
