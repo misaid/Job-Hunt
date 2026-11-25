@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import ChatConnectionCard from '@/views/ChatConnectionCard';
 import type { ChatConnectionPayload, ChatConnectionTestPayload, ChatModelOption } from '../../src/shared/api-contract';
 
@@ -117,6 +117,51 @@ describe('Chat connection card', () => {
     expect(hit.closest('label')?.textContent).toMatch(/262k context/);
     expect(hit.closest('label')?.textContent).toMatch(/\$0\.20 \/ \$0\.80 per million/);
     expect(screen.queryByRole('radio', { name: /Mistral/ })).toBeNull();
+  });
+
+  it('a picked search result keeps its row and focus, with the mouse and with the keyboard', async () => {
+    connection = { connected: true, last4: 'a91f', model: 'anthropic/claude-sonnet-5.5', maxSteps: 20, maxSpendUsd: 0.5 };
+    render(<ChatConnectionCard hostname="127.0.0.1" />);
+    await screen.findByRole('radio', { name: /Claude Sonnet 5.5/ });
+    fireEvent.click(screen.getByRole('button', { name: 'Search all OpenRouter models' }));
+    fireEvent.change(screen.getByLabelText('Search models'), { target: { value: 'e' } });
+    const group = await screen.findByRole('radiogroup', { name: 'Search results' });
+    const qwen = within(group).getByRole('radio', { name: /Qwen 4 Coder/ }) as HTMLInputElement;
+    const mistral = within(group).getByRole('radio', { name: /Mistral/ }) as HTMLInputElement;
+
+    // Mouse: the clicked row stays where it was, as the same node.
+    fireEvent.click(qwen);
+    expect(qwen.checked).toBe(true);
+    expect(qwen.isConnected).toBe(true);
+    expect(within(group).getByRole('radio', { name: /Qwen 4 Coder/ })).toBe(qwen);
+
+    // Keyboard: an arrow key moves focus to the next radio and checks it (jsdom has no native arrow handling, so the
+    // browser's two effects are applied by hand). Both rows stay in the results and focus stays on the checked radio.
+    qwen.focus();
+    mistral.focus();
+    fireEvent.click(mistral);
+    expect(mistral.checked).toBe(true);
+    expect(document.activeElement).toBe(mistral);
+    expect(within(group).getByRole('radio', { name: /Mistral/ })).toBe(mistral);
+    expect(within(group).getByRole('radio', { name: /Qwen 4 Coder/ })).toBe(qwen);
+    expect(screen.getAllByRole('radiogroup')[0]?.querySelectorAll('input[type=radio]')).toHaveLength(3);
+  });
+
+  it('after Save, a saved model that is not suggested is listed with the suggested ones', async () => {
+    connection = { connected: true, last4: 'a91f', model: 'anthropic/claude-sonnet-5.5', maxSteps: 20, maxSpendUsd: 0.5 };
+    render(<ChatConnectionCard hostname="127.0.0.1" />);
+    await screen.findByRole('radio', { name: /Claude Sonnet 5.5/ });
+    fireEvent.click(screen.getByRole('button', { name: 'Search all OpenRouter models' }));
+    fireEvent.change(screen.getByLabelText('Search models'), { target: { value: 'qwen' } });
+    fireEvent.click(await screen.findByRole('radio', { name: /Qwen 4 Coder/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await screen.findByText('Saved.');
+    expect(puts[0]).toMatchObject({ model: 'qwen/qwen-4-coder' });
+    const top = screen.getAllByRole('radiogroup')[0] as HTMLElement;
+    const saved = within(top).getByRole('radio', { name: /Qwen 4 Coder/ }) as HTMLInputElement;
+    expect(saved.checked).toBe(true);
+    expect(within(top).getAllByRole('radio')).toHaveLength(4);
   });
 
   it('invalid limits show the server message', async () => {
