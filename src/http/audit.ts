@@ -4,7 +4,8 @@ import type { ClientName } from './clients.js';
 
 export interface AuditEntry {
   at: string;
-  client: ClientName;
+  /** `agent` is the in-process dashboard chat agent, which has no bearer token. */
+  client: ClientName | 'agent';
   method: string;
   tool?: string;
   outcome: 'ok' | 'error';

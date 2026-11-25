@@ -1,0 +1,259 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import {
+  appendChange,
+  diffState,
+  readChanges,
+  summarize,
+  type ChangeEntry,
+} from '../../../src/agent/chat/change-log.js';
+import { defaultState } from '../../../src/store/state.js';
+import type { Job } from '../../../src/types.js';
+
+const dirs: string[] = [];
+
+function tempDir(): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'chat-changes-'));
+  dirs.push(dir);
+  return dir;
+}
+
+afterEach(() => {
+  while (dirs.length) {
+    const dir = dirs.pop()!;
+    try { fs.chmodSync(dir, 0o700); } catch { /* already gone */ }
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+function job(over: Partial<Job> = {}): Job {
+  return {
+    id: 'job_1', postingId: 'p1', title: 'Robotics Engineer', company: 'Acme Robotics', location: 'Remote',
+    workplaceType: 'remote', url: 'https://example.com/1', postedText: '1d', postedAt: null, status: 'applied',
+    firstSeenAt: '2026-01-01T00:00:00Z', lastSeenAt: '2026-01-01T00:00:00Z', ...over,
+  } as Job;
+}
+
+function entry(over: Partial<ChangeEntry> = {}): ChangeEntry {
+  return {
+    callId: 'c1', phase: 'start', at: '2026-11-24T10:00:00.000Z', chatId: 'chat1', runId: 'run1',
+    model: 'm/x', tool: 'set_job_status', kind: 'write', args: { jobId: 'job_1', status: 'phone_screen' },
+    ...over,
+  };
+}
+
+const KEY = 'sk-or-v1-supersecretkey';
+
+describe('appendChange', () => {
+  it('writes one JSON line per call to chat-changes.log with mode 0600', () => {
+    const dir = tempDir();
+    appendChange(dir, entry());
+    appendChange(dir, entry({ phase: 'end', outcome: 'ok' }));
+    const file = path.join(dir, 'chat-changes.log');
+    const lines = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean);
+    expect(lines).toHaveLength(2);
+    expect(JSON.parse(lines[0]!).phase).toBe('start');
+    expect(fs.statSync(file).mode & 0o777).toBe(0o600);
+  });
+
+  it('creates a missing data dir with mode 0700', () => {
+    const dir = path.join(tempDir(), 'nested');
+    appendChange(dir, entry());
+    expect(fs.statSync(dir).mode & 0o777).toBe(0o700);
+  });
+
+  it('appends and never rewrites earlier lines', () => {
+    const dir = tempDir();
+    appendChange(dir, entry({ callId: 'a' }));
+    const first = fs.readFileSync(path.join(dir, 'chat-changes.log'), 'utf8');
+    appendChange(dir, entry({ callId: 'b' }));
+    expect(fs.readFileSync(path.join(dir, 'chat-changes.log'), 'utf8').startsWith(first)).toBe(true);
+  });
+
+  it.skipIf(process.getuid?.() === 0)('throws when the directory is read-only', () => {
+    const dir = tempDir();
+    fs.chmodSync(dir, 0o500);
+    expect(() => appendChange(dir, entry())).toThrow();
+  });
+
+  it('throws when the log path cannot be written', () => {
+    const dir = tempDir();
+    fs.mkdirSync(path.join(dir, 'chat-changes.log'));
+    expect(() => appendChange(dir, entry())).toThrow();
+  });
+
+  it('stores the key as [key] in args, reason and summary', () => {
+    const dir = tempDir();
+    appendChange(
+      dir,
+      entry({
+        args: { note: `use ${KEY} here`, nested: [{ k: KEY }] },
+        reason: `leaked ${KEY}`,
+        summary: `did ${KEY}`,
+        changes: [{ path: 'jobs.job_1.notes', before: null, after: KEY }],
+      }),
+      [KEY],
+    );
+    const raw = fs.readFileSync(path.join(dir, 'chat-changes.log'), 'utf8');
+    expect(raw).not.toContain(KEY);
+    const stored = JSON.parse(raw.trim());
+    expect(stored.args.note).toBe('use [key] here');
+    expect(stored.args.nested[0].k).toBe('[key]');
+    expect(stored.reason).toBe('leaked [key]');
+    expect(stored.summary).toBe('did [key]');
+    expect(stored.changes[0].after).toBe('[key]');
+  });
+
+  it('scrubs a key that only appears once JSON-escaped', () => {
+    const dir = tempDir();
+    const tricky = 'ab"cd\\ef';
+    appendChange(dir, entry({ args: { text: `x ${tricky} y` } }), [tricky]);
+    const raw = fs.readFileSync(path.join(dir, 'chat-changes.log'), 'utf8');
+    expect(raw).not.toContain('ab\\"cd');
+    expect(JSON.parse(raw.trim()).args.text).toBe('x [key] y');
+  });
+
+  it('ignores empty secrets', () => {
+    const dir = tempDir();
+    appendChange(dir, entry({ args: { a: 'keep' } }), ['']);
+    expect(JSON.parse(fs.readFileSync(path.join(dir, 'chat-changes.log'), 'utf8').trim()).args.a).toBe('keep');
+  });
+
+  it('throws on args that cannot be serialized, instead of logging nothing', () => {
+    const dir = tempDir();
+    const circular: Record<string, unknown> = {};
+    circular.self = circular;
+    expect(() => appendChange(dir, entry({ args: circular }))).toThrow();
+  });
+});
+
+describe('readChanges', () => {
+  it('merges the start and end of a call, newest first', () => {
+    const dir = tempDir();
+    appendChange(dir, entry({ callId: 'a', at: '2026-11-24T10:00:00.000Z' }));
+    appendChange(dir, entry({ callId: 'a', phase: 'end', at: '2026-11-24T10:00:01.000Z', outcome: 'ok', summary: 'Moved', changes: [{ path: 'jobs.job_1.status', before: 'applied', after: 'phone_screen' }] }));
+    appendChange(dir, entry({ callId: 'b', at: '2026-11-24T11:00:00.000Z' }));
+    const out = readChanges(dir);
+    expect(out.map((e) => e.callId)).toEqual(['b', 'a']);
+    const a = out[1]!;
+    expect(a.outcome).toBe('ok');
+    expect(a.summary).toBe('Moved');
+    expect(a.args).toEqual({ jobId: 'job_1', status: 'phone_screen' });
+    expect(a.changes).toHaveLength(1);
+    // a call with a start and no end is still visible: the tool may have run
+    expect(out[0]!.outcome).toBeUndefined();
+  });
+
+  it('keeps a refused call that has only an end line', () => {
+    const dir = tempDir();
+    appendChange(dir, entry({ callId: 'r', phase: 'end', outcome: 'refused', reason: 'denied tool' }));
+    const out = readChanges(dir);
+    expect(out).toHaveLength(1);
+    expect(out[0]!.outcome).toBe('refused');
+  });
+
+  it('filters by chatId and applies limit', () => {
+    const dir = tempDir();
+    appendChange(dir, entry({ callId: 'a', chatId: 'one', at: '2026-11-24T10:00:00.000Z' }));
+    appendChange(dir, entry({ callId: 'b', chatId: 'two', at: '2026-11-24T10:01:00.000Z' }));
+    appendChange(dir, entry({ callId: 'c', chatId: 'one', at: '2026-11-24T10:02:00.000Z' }));
+    expect(readChanges(dir, { chatId: 'one' }).map((e) => e.callId)).toEqual(['c', 'a']);
+    expect(readChanges(dir, { limit: 1 }).map((e) => e.callId)).toEqual(['c']);
+  });
+
+  it('returns an empty list when there is no log', () => {
+    expect(readChanges(tempDir())).toEqual([]);
+  });
+
+  it('skips a torn or garbage line and still reads the rest', () => {
+    const dir = tempDir();
+    appendChange(dir, entry({ callId: 'a' }));
+    fs.appendFileSync(path.join(dir, 'chat-changes.log'), '{"callId":"torn","pha');
+    expect(readChanges(dir).map((e) => e.callId)).toEqual(['a']);
+  });
+
+  it('a later append after a torn line is still readable', () => {
+    const dir = tempDir();
+    fs.writeFileSync(path.join(dir, 'chat-changes.log'), '{"callId":"torn","pha');
+    appendChange(dir, entry({ callId: 'after' }));
+    expect(readChanges(dir).map((e) => e.callId)).toEqual(['after']);
+  });
+});
+
+describe('diffState', () => {
+  it('reports a job status change and ignores untouched fields', () => {
+    const before = defaultState();
+    before.jobs = [job()];
+    const after = structuredClone(before);
+    after.jobs[0]!.status = 'phone_screen';
+    expect(diffState(before, after)).toEqual([{ path: 'jobs.job_1.status', before: 'applied', after: 'phone_screen' }]);
+  });
+
+  it('returns nothing for identical states', () => {
+    const s = defaultState();
+    s.jobs = [job()];
+    expect(diffState(s, structuredClone(s))).toEqual([]);
+  });
+
+  it('handles added and removed records without throwing', () => {
+    const before = defaultState();
+    before.jobs = [job({ id: 'job_1' })];
+    const after = defaultState();
+    after.jobs = [job({ id: 'job_2' })];
+    const diff = diffState(before, after);
+    expect(diff).toContainEqual({ path: 'jobs.job_1', before: expect.objectContaining({ id: 'job_1' }), after: undefined });
+    expect(diff).toContainEqual({ path: 'jobs.job_2', before: undefined, after: expect.objectContaining({ id: 'job_2' }) });
+  });
+
+  it('reports an added field and a removed field on a record', () => {
+    const before = defaultState();
+    before.jobs = [job({ notes: 'old' })];
+    const after = structuredClone(before);
+    delete after.jobs[0]!.notes;
+    after.jobs[0]!.interviewAt = '2026-12-01T10:00:00Z';
+    const diff = diffState(before, after);
+    expect(diff).toContainEqual({ path: 'jobs.job_1.notes', before: 'old', after: undefined });
+    expect(diff).toContainEqual({ path: 'jobs.job_1.interviewAt', before: undefined, after: '2026-12-01T10:00:00Z' });
+  });
+
+  it('keys targets by campaign and person, and covers profile and settings', () => {
+    const before = defaultState();
+    before.targets = [{ campaignId: 'c1', personId: 'p1', score: 1, scoreBreakdown: {} as never, status: 'queued' as never, updatedAt: 't' }];
+    const after = structuredClone(before);
+    after.targets[0]!.status = 'skipped' as never;
+    after.settings = { ...after.settings, dailyInviteCap: 99 } as never;
+    const diff = diffState(before, after);
+    expect(diff).toContainEqual({ path: 'targets.c1:p1.status', before: 'queued', after: 'skipped' });
+    expect(diff.some((c) => c.path === 'settings.dailyInviteCap')).toBe(true);
+  });
+});
+
+describe('summarize', () => {
+  it('describes a job status move from the diff', () => {
+    const before = defaultState();
+    before.jobs = [job()];
+    const after = structuredClone(before);
+    after.jobs[0]!.status = 'phone_screen';
+    const changes = diffState(before, after);
+    expect(summarize('set_job_status', { jobId: 'job_1', status: 'phone_screen' }, '', changes, after)).toBe(
+      'Moved Acme Robotics from Applied to Phone screen',
+    );
+  });
+
+  it('names the job by id when no state is passed', () => {
+    const changes = [{ path: 'jobs.job_1.status', before: 'applied', after: 'offer' }];
+    expect(summarize('set_job_status', {}, '', changes)).toBe('Moved job job_1 from Applied to Offer');
+  });
+
+  it('falls back to the tool name and the number of changed fields', () => {
+    const changes = [
+      { path: 'people.p1.notes', before: undefined, after: 'x' },
+      { path: 'people.p1.lastSeenAt', before: 'a', after: 'b' },
+    ];
+    expect(summarize('set_person_note', {}, '', changes)).toBe('set_person_note changed 2 fields');
+    expect(summarize('set_person_note', {}, '', [changes[0]!])).toBe('set_person_note changed 1 field');
+    expect(summarize('prepare_message', {}, 'drafted', [])).toBe('prepare_message made no stored changes');
+  });
+});

@@ -1,0 +1,237 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import type { StateDoc } from '../../store/state.js';
+import type { JobStatus } from '../../types.js';
+import type { ToolKind } from '../../http/agent-policy.js';
+import { redact } from './config.js';
+
+/**
+ * The permanent audit trail of everything the dashboard chat model does to stored data.
+ * `<dataDir>/chat-changes.log` is append-only JSON lines: it is never pruned, rotated or
+ * deleted by this code. A logged call writes a `start` line before the tool runs and an
+ * `end` line after; if the `start` write throws, the caller must not run the tool, so
+ * "no entry, no change" holds. A refused call writes a single `end` line (no start).
+ */
+export interface FieldChange {
+  /** Dotted path such as `jobs.<id>.status`; a whole added or removed record is `jobs.<id>`. */
+  path: string;
+  before: unknown;
+  after: unknown;
+}
+
+export interface ChangeEntry {
+  callId: string;
+  phase: 'start' | 'end';
+  at: string;
+  chatId: string;
+  runId: string;
+  model: string;
+  tool: string;
+  kind: Exclude<ToolKind, 'read' | 'denied'>;
+  args: unknown;
+  outcome?: 'ok' | 'error' | 'refused';
+  reason?: string;
+  summary?: string;
+  changes?: FieldChange[];
+}
+
+const LOG_NAME = 'chat-changes.log';
+
+function logPath(dataDir: string): string {
+  return path.join(dataDir, LOG_NAME);
+}
+
+/** Replace every secret in every string (and object key) of a plain JSON value. */
+function scrub(value: unknown, secrets: readonly string[]): unknown {
+  if (typeof value === 'string') return secrets.reduce((text, secret) => redact(text, secret), value);
+  if (Array.isArray(value)) return value.map((item) => scrub(item, secrets));
+  if (typeof value === 'object' && value !== null) {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [secrets.reduce((text, secret) => redact(text, secret), key), scrub(item, secrets)]),
+    );
+  }
+  return value;
+}
+
+/**
+ * Appends one line. Throws on any failure (fail closed): the caller must stop the tool call
+ * the entry describes. Every secret is replaced with `[key]` before anything is written, so
+ * no caller can forget to scrub.
+ */
+export function appendChange(dataDir: string, entry: ChangeEntry, secrets: string[] = []): void {
+  // Round-trip through JSON first: it throws on circular or BigInt input and drops undefined.
+  const plain: unknown = JSON.parse(JSON.stringify(entry));
+  const active = secrets.filter((secret) => secret !== '').sort((a, b) => b.length - a.length);
+  const line = JSON.stringify(active.length > 0 ? scrub(plain, active) : plain);
+
+  // chmod only a directory we created; never loosen or tighten an existing one.
+  const created = fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+  if (created) fs.chmodSync(dataDir, 0o700);
+
+  const fd = fs.openSync(logPath(dataDir), 'a+', 0o600);
+  try {
+    fs.fchmodSync(fd, 0o600);
+    // A crash can leave a torn last line with no newline; start a fresh line so this entry stays readable.
+    const size = fs.fstatSync(fd).size;
+    let prefix = '';
+    if (size > 0) {
+      const last = Buffer.alloc(1);
+      fs.readSync(fd, last, 0, 1, size - 1);
+      if (last[0] !== 0x0a) prefix = '\n';
+    }
+    fs.writeSync(fd, `${prefix}${line}\n`);
+    fs.fsyncSync(fd);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+function parseLine(text: string): ChangeEntry | null {
+  try {
+    const parsed: unknown = JSON.parse(text);
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null;
+    const raw = parsed as Record<string, unknown>;
+    if (typeof raw.callId !== 'string' || (raw.phase !== 'start' && raw.phase !== 'end')) return null;
+    return parsed as ChangeEntry;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Newest first, one merged entry per callId: the start line supplies the base and the end
+ * line adds the outcome, summary and changes. A start with no end stays listed (the tool
+ * may have run). Torn or unparsable lines are skipped.
+ */
+export function readChanges(dataDir: string, opts: { chatId?: string; limit?: number } = {}): ChangeEntry[] {
+  let raw: string;
+  try {
+    raw = fs.readFileSync(logPath(dataDir), 'utf8');
+  } catch {
+    return [];
+  }
+  const calls = new Map<string, { merged: ChangeEntry; order: number }>();
+  let order = 0;
+  for (const text of raw.split('\n')) {
+    if (text.trim() === '') continue;
+    const line = parseLine(text);
+    if (!line) continue;
+    order += 1;
+    const existing = calls.get(line.callId);
+    if (!existing) {
+      calls.set(line.callId, { merged: { ...line }, order });
+      continue;
+    }
+    const start = line.phase === 'start' ? line : existing.merged;
+    const end = line.phase === 'end' ? line : existing.merged;
+    existing.merged = { ...start, ...end, at: start.at, args: start.args ?? end.args, phase: end.phase };
+    existing.order = order;
+  }
+  let out = [...calls.values()]
+    .sort((a, b) => (a.merged.at < b.merged.at ? 1 : a.merged.at > b.merged.at ? -1 : b.order - a.order))
+    .map((call) => call.merged);
+  if (opts.chatId !== undefined) out = out.filter((e) => e.chatId === opts.chatId);
+  if (opts.limit !== undefined) out = out.slice(0, Math.max(0, opts.limit));
+  return out;
+}
+
+function isEqual(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  const keysA = Object.keys(a);
+  const keysB = Object.keys(b);
+  if (keysA.length !== keysB.length) return false;
+  return keysA.every(
+    (key) => Object.hasOwn(b, key) && isEqual((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key]),
+  );
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** Field-level diff of two plain objects; a changed field is reported whole, not recursed into. */
+function diffFields(prefix: string, before: Record<string, unknown>, after: Record<string, unknown>, out: FieldChange[]): void {
+  const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
+  for (const key of keys) {
+    const a = before[key];
+    const b = after[key];
+    if (!isEqual(a, b)) out.push({ path: `${prefix}.${key}`, before: a, after: b });
+  }
+}
+
+/** The stable key of a stored record: its id, or campaign and person for a target. */
+function recordKey(record: unknown, index: number): string {
+  if (isRecord(record)) {
+    if (typeof record.id === 'string') return record.id;
+    if (typeof record.campaignId === 'string' && typeof record.personId === 'string') return `${record.campaignId}:${record.personId}`;
+  }
+  return `#${index}`;
+}
+
+const COLLECTIONS = [
+  'campaigns', 'jobs', 'people', 'targets', 'interactions', 'approvals', 'variants', 'media',
+  'scheduledTasks', 'taskRuns', 'notifications', 'draftContexts',
+] as const;
+
+/** Every stored difference between two states, as `collection.<key>.<field>` paths. */
+export function diffState(before: StateDoc, after: StateDoc): FieldChange[] {
+  const out: FieldChange[] = [];
+
+  for (const name of COLLECTIONS) {
+    const beforeList: unknown[] = before[name] ?? [];
+    const afterList: unknown[] = after[name] ?? [];
+    const beforeByKey = new Map(beforeList.map((record, i) => [recordKey(record, i), record] as const));
+    const afterByKey = new Map(afterList.map((record, i) => [recordKey(record, i), record] as const));
+    for (const [key, was] of beforeByKey) {
+      const now = afterByKey.get(key);
+      if (!afterByKey.has(key)) out.push({ path: `${name}.${key}`, before: was, after: undefined });
+      else if (isRecord(was) && isRecord(now)) diffFields(`${name}.${key}`, was, now, out);
+      else if (!isEqual(was, now)) out.push({ path: `${name}.${key}`, before: was, after: now });
+    }
+    for (const [key, now] of afterByKey) {
+      if (!beforeByKey.has(key)) out.push({ path: `${name}.${key}`, before: undefined, after: now });
+    }
+  }
+
+  for (const name of ['profile', 'settings'] as const) {
+    const was: unknown = before[name];
+    const now: unknown = after[name];
+    if (isRecord(was) && isRecord(now)) diffFields(name, was, now, out);
+    else if (!isEqual(was, now)) out.push({ path: name, before: was, after: now });
+  }
+  return out;
+}
+
+const STATUS_LABELS: Record<JobStatus, string> = {
+  new: 'New',
+  campaign_started: 'Campaign started',
+  applied: 'Applied',
+  phone_screen: 'Phone screen',
+  onsite: 'Onsite',
+  offer: 'Offer',
+  rejected: 'Rejected',
+  skipped: 'Skipped',
+};
+
+function statusLabel(value: unknown): string {
+  return typeof value === 'string' && Object.hasOwn(STATUS_LABELS, value) ? STATUS_LABELS[value as JobStatus] : String(value);
+}
+
+/**
+ * One plain-English line for the log. Job status moves read "Moved <company> from <old> to
+ * <new>"; the company comes from `state` (the state after the call) when given, else the job id.
+ * Anything else falls back to the tool name and how many fields changed.
+ */
+export function summarize(tool: string, _args: unknown, _resultText: string, changes: FieldChange[], state?: StateDoc): string {
+  const move = changes.length === 1 ? /^jobs\.([^.]+)\.status$/.exec(changes[0]!.path) : null;
+  if (move && (tool === 'set_job_status' || tool === 'restore_job')) {
+    const id = move[1]!;
+    const company = state?.jobs.find((job) => job.id === id)?.company;
+    const change = changes[0]!;
+    return `Moved ${company ?? `job ${id}`} from ${statusLabel(change.before)} to ${statusLabel(change.after)}`;
+  }
+  if (changes.length === 0) return `${tool} made no stored changes`;
+  return `${tool} changed ${changes.length} ${changes.length === 1 ? 'field' : 'fields'}`;
+}
