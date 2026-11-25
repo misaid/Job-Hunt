@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { AsyncPanel } from '@/components/AsyncPanel';
 import { useEndpoint } from '@/lib/api';
 import { Segmented } from '@/components/Segmented';
+import ChatConnectionCard from '@/views/ChatConnectionCard';
 import PromptsPanel from '@/views/PromptsPanel';
 import { ScheduledTasksSection } from '@/views/ScheduledTasks';
 import Settings from '@/views/Settings';
@@ -32,6 +33,8 @@ export default function SettingsHub({ reloadKey }: { reloadKey: number }) {
     <div className="space-y-4">
       <Segmented<Pane> label="Settings section" scroll value={pane} onChange={show} options={PANES} />
       <div hidden={pane !== 'limits'} className="pane-swap">
+        {/* First in the pane Settings opens on, so "Open Settings" from the chat lands on it. */}
+        <div className="mb-4"><ChatConnectionCard /></div>
         <AsyncPanel<SettingsPayload> path="/api/settings" reloadKey={reloadKey} remember label="Settings">
           {(payload) => <Settings payload={payload} />}
         </AsyncPanel>

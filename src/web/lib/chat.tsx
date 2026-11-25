@@ -59,6 +59,11 @@ export function useChat(): ChatState {
   return value;
 }
 
+/** The chat state when a provider is above, else null. For Settings, which must also render on its own. */
+export function useOptionalChat(): ChatState | null {
+  return useContext(ChatContext);
+}
+
 /** Reads an NDJSON body line by line: handles lines split across chunks and a last line with no newline. Bad lines are skipped. */
 export async function readNdjson<T>(body: ReadableStream<Uint8Array>, onLine: (line: T) => void): Promise<void> {
   const reader = body.getReader();
