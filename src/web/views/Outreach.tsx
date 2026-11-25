@@ -255,7 +255,8 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
           {triage ? (
             <TriageBar progress={progress} sent={sentTotal} snoozedCount={snoozed.size} position={position} count={all.length} disabled={sending} onStep={(delta) => setPicked(stepId(ids, current.personId, delta))} />
           ) : null}
-          <div className={triage ? 'grid grid-cols-1 gap-3 xl:grid-cols-[minmax(0,1fr)_280px]' : 'grid grid-cols-1 gap-3 lg:grid-cols-[290px_minmax(0,1fr)] xl:grid-cols-[290px_minmax(0,1fr)_280px]'}>
+          {/* items-start: each column is as tall as its content, so a short queue or the one-line fit card never stretch into empty boxes. */}
+          <div className={triage ? 'grid grid-cols-1 items-start gap-3 xl:grid-cols-[minmax(0,1fr)_280px]' : 'grid grid-cols-1 items-start gap-3 lg:grid-cols-[290px_minmax(0,1fr)] xl:grid-cols-[290px_minmax(0,1fr)_280px]'}>
             {triage ? null : <Queue groups={groups} currentId={current.personId} onPick={setPicked} disabled={sending} snoozed={snoozedRows} onWake={(personId) => void unsnooze(personId)} />}
             <PersonPane key={current.personId} personId={current.personId} mediaKey={current.mediaKey} snoozedAt={current.snoozedAt} title={current.title} subtitle={current.subtitle} score={current.score} rung={current.rung} onSnooze={snooze} onSkip={current.rung === 'accepted_not_messaged' || current.rung === 'drafted_unsent' || current.rung === 'replied_awaiting' ? skip : undefined} campaignId={current.campaignId} memory={memory} focusNext={focusNext} onOpenPerson={onOpenPerson} locked={sending} onSendingChange={setSending} onSent={sent} commands={commands} onToast={setToast} browserBusy={browserBusy} />
           </div>
@@ -648,7 +649,11 @@ function PersonPane({ personId, mediaKey, title, subtitle, score, rung, snoozedA
         <div className="flex min-w-0 items-start gap-3 border-b border-line pb-3">
           <Media kind="person" mediaKey={mediaKey} label={title} className="h-12 w-12 text-base" />
           <div className="min-w-0 flex-1">
-            <h2 ref={headingRef} tabIndex={-1} className="break-words text-xl font-extrabold leading-tight text-ink outline-none">{title}</h2>
+            <div className="flex min-w-0 items-start gap-3">
+              <h2 ref={headingRef} tabIndex={-1} className="min-w-0 flex-1 break-words text-xl font-extrabold leading-tight text-ink outline-none">{title}</h2>
+              {/* Going to the person is navigation, so it sits with their name instead of among the actions on them. */}
+              {onOpenPerson === undefined ? null : <button type="button" disabled={locked} className="-mr-1 inline-flex h-7 flex-none items-center rounded-md px-1 text-sm font-bold text-violet-ink outline-none focus-visible:ring-2 focus-visible:ring-violet-ink disabled:opacity-50 [@media(hover:hover)_and_(pointer:fine)]:hover:underline pointer-coarse:h-11" onClick={() => onOpenPerson(personId)}>Open person →</button>}
+            </div>
             <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
               <small className="min-w-0 break-words text-ink-muted">{subtitle}</small>
               {snoozedAt === undefined ? null : <span className="rounded-full bg-sun-soft px-2 py-0.5 text-xs font-bold text-sun-ink">{snoozedLabel(snoozedAt)}</span>}
@@ -695,7 +700,6 @@ function PersonPane({ personId, mediaKey, title, subtitle, score, rung, snoozedA
         >
           <SnoozeGroup disabled={locked || snoozing || reviewing || sending} onSnooze={(days) => void snoozeFor(days)} />
           {onSkip === undefined ? null : <button type="button" className={SECONDARY_BUTTON} disabled={locked || snoozing || reviewing || sending} onClick={() => void skipPerson()}>Skip</button>}
-          {onOpenPerson === undefined ? null : <button type="button" disabled={locked} className="ml-auto inline-flex h-8 items-center px-1 text-sm font-bold text-violet-ink hover:underline disabled:opacity-50 pointer-coarse:h-11" onClick={() => onOpenPerson(personId)}>Open person →</button>}
         </ComposeView>
       </section>
       <SidePane detail={data} />
@@ -771,7 +775,8 @@ export function ComposeView({ name, waiting, draft, check, checks, busy, editLoc
       {readonly ? <p role="status" className="mt-2 text-sm text-coral-ink">{READONLY_TEXT}</p> : null}
       {readonly || draft === null || draft.trim() === '' || gate.reason === null || check === null ? null : <p className="pane-swap mt-2 text-xs text-ink">{gate.reason}</p>}
       {error === null || readonly ? null : <p role="alert" className="pane-swap mt-2 text-sm text-coral-ink">{error.text}</p>}
-      <p className="mt-2 text-xs text-ink">Nothing sends until you confirm {name} in the review.</p>
+      {/* Only with a draft on screen: before there is one, nothing could be sent anyway. */}
+      {draft === null ? null : <p className="mt-2 text-xs text-ink-muted">Nothing sends until you confirm {name} in the review.</p>}
     </div>
   );
 }
