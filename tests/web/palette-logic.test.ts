@@ -13,9 +13,9 @@ const data = {
 } satisfies PaletteData;
 
 describe('palette entries', () => {
-  it('lists the six tabs and the help entry with no query', () => {
+  it('lists the seven tabs and the help entry with no query', () => {
     const labels = searchEntries('', data).map((e) => e.label);
-    expect(labels).toEqual(['Board', 'Outreach', 'Campaigns', 'People', 'Insights', 'Settings', 'Keyboard shortcuts']);
+    expect(labels).toEqual(['Board', 'Outreach', 'Campaigns', 'People', 'Insights', 'Chat', 'Settings', 'Keyboard shortcuts']);
   });
 
   it('finds people, jobs and campaigns, grouped in a fixed order', () => {
@@ -35,7 +35,7 @@ describe('palette entries', () => {
 
   it('does not repeat the group on a Go to row', () => {
     const goTo = staticEntries().filter((e) => e.group === 'Go to');
-    expect(goTo).toHaveLength(6);
+    expect(goTo).toHaveLength(7);
     expect(goTo.every((e) => e.hint === '')).toBe(true);
   });
 

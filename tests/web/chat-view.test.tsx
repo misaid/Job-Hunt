@@ -1,0 +1,227 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import App from '@/App';
+import type { ChatAgentEvent, ChatConnectionPayload, ChatListItem, ChatPayload, ChatStreamLine, ChatTurn } from '../../src/shared/api-contract';
+
+const CHAT_ID = 'c_00000000000000a1';
+const summary = {
+  generatedAt: '2026-11-24T12:00:00.000Z',
+  counts: { sent: 0, accepted: 0, pendingApprovals: 3 },
+  rungs: { pendingApprovals: 3, groups: [] },
+  goals: { applied: { value: 0, goal: 0 }, invites: { value: 0, goal: 0 }, messages: { value: 0, goal: 0 } },
+  nextInterview: null,
+  browserQueue: { holding: null, waiting: 0 },
+};
+
+const RUN_EVENTS: ChatAgentEvent[] = [
+  { type: 'step', n: 1 },
+  { type: 'tool_call', id: 'call_1', name: 'list_jobs', args: { limit: 5 } },
+  { type: 'tool_result', id: 'call_1', name: 'list_jobs', ok: true, ms: 300, text: JSON.stringify([{ id: 'job_1', title: 'Staff Data Engineer', company: 'Acme Robotics', location: 'Remote', fit: { total: 90 } }]) },
+  { type: 'step', n: 2 },
+  { type: 'tool_call', id: 'call_2', name: 'send_message', args: { approvalId: 'ap_1' } },
+  { type: 'tool_result', id: 'call_2', name: 'send_message', ok: false, ms: 0, text: 'No such tool: send_message. Use one of the tools offered.' },
+  { type: 'tool_call', id: 'call_3', name: 'prepare_message', args: { personId: 'per_1', text: 'Hi Sam, checking back on the platform role.' } },
+  { type: 'tool_result', id: 'call_3', name: 'prepare_message', ok: true, ms: 1100, text: JSON.stringify({ approvalId: 'ap_2', preview: 'Message Sam Rivera (43 chars):\n\nHi Sam, checking back on the platform role.' }) },
+  { type: 'text', text: 'Two match. Acme has the stronger fit.' },
+  { type: 'finish', summary: { runId: 'r_1', stop: 'done', steps: 2, spendUsd: 0.04, spendEstimated: false, promptTokens: 8000, completionTokens: 1200 } },
+];
+
+const savedTurns = (events: ChatAgentEvent[], text: string): ChatTurn[] => {
+  const finish = events.find((e): e is Extract<ChatAgentEvent, { type: 'finish' }> => e.type === 'finish');
+  return [
+    { id: 't_1', at: new Date().toISOString(), role: 'user', text: 'Which roles fit me?', events: [], modelMessages: [] },
+    { id: 't_2', at: new Date().toISOString(), role: 'assistant', text, events, ...(finish ? { run: finish.summary } : {}), modelMessages: [] },
+  ];
+};
+
+let connection: ChatConnectionPayload;
+let chats: ChatListItem[];
+let stored: ChatPayload;
+let fetches: string[];
+let streamLines: ChatStreamLine[];
+/** Lines before this index go out at once; the rest wait for `release()`. */
+let holdAt: number;
+let release: () => void;
+let messageStatus: number;
+let messageError: string;
+
+/** A body that sends the NDJSON in awkward chunks: lines split mid-JSON, and the last line has no newline. */
+function streamBody(lines: ChatStreamLine[], hold: number): ReadableStream<Uint8Array> {
+  const enc = new TextEncoder();
+  const text = (part: ChatStreamLine[], last: boolean) => part.map((l) => JSON.stringify(l)).join('\n') + (last ? '' : '\n');
+  return new ReadableStream<Uint8Array>({
+    async start(controller) {
+      const first = text(lines.slice(0, hold), hold >= lines.length);
+      // Split the first batch in the middle of a line.
+      const cut = Math.floor(first.length / 2) + 3;
+      controller.enqueue(enc.encode(first.slice(0, cut)));
+      controller.enqueue(enc.encode(first.slice(cut)));
+      if (hold < lines.length) {
+        await new Promise<void>((resolve) => { release = resolve; });
+        const rest = text(lines.slice(hold), true);
+        controller.enqueue(enc.encode(rest.slice(0, 7)));
+        controller.enqueue(enc.encode(rest.slice(7)));
+      }
+      controller.close();
+    },
+  });
+}
+
+beforeEach(() => {
+  window.location.hash = '#/chat';
+  connection = { connected: true, last4: 'a91f', model: 'anthropic/claude-sonnet-5.5', maxSteps: 20, maxSpendUsd: 0.5 };
+  chats = [];
+  stored = { id: CHAT_ID, title: 'New chat', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), turns: [] };
+  fetches = [];
+  streamLines = [...RUN_EVENTS, { type: 'saved', chatId: CHAT_ID, title: 'Which roles fit me?', turns: savedTurns(RUN_EVENTS, 'Two match. Acme has the stronger fit.') }];
+  holdAt = Number.POSITIVE_INFINITY;
+  release = () => {};
+  messageStatus = 200;
+  messageError = '';
+  vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
+    const url = String(input).split('?')[0] as string;
+    const method = init?.method ?? 'GET';
+    fetches.push(`${method} ${url}`);
+    const ok = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+    if (url === '/api/runtime') return ok({ ok: true });
+    if (url === '/api/summary') return ok(summary);
+    if (url === '/api/jobs') return ok({ jobs: [] });
+    if (url === '/api/chat/connection') return ok(connection);
+    if (url === '/api/chat/changes') return ok({ changes: [] });
+    if (url === '/api/chat/cancel') { release(); return ok({ cancelled: true }); }
+    if (url === '/api/chat/chats' && method === 'POST') {
+      chats = [{ id: CHAT_ID, title: 'New chat', updatedAt: stored.updatedAt, preview: '' }, ...chats];
+      return ok(stored, 201);
+    }
+    if (url === '/api/chat/chats') return ok({ chats });
+    if (url === `/api/chat/chats/${CHAT_ID}/messages`) {
+      if (messageStatus !== 200) return ok({ error: messageError, code: 'IN_FLIGHT' }, messageStatus);
+      const saved = streamLines.find((l): l is Extract<ChatStreamLine, { type: 'saved' }> => l.type === 'saved');
+      if (saved) stored = { ...stored, title: saved.title, turns: [...stored.turns, ...saved.turns] };
+      return new Response(streamBody(streamLines, Math.min(holdAt, streamLines.length)), { status: 200, headers: { 'content-type': 'application/x-ndjson' } });
+    }
+    if (url === `/api/chat/chats/${CHAT_ID}`) return ok(stored);
+    return new Response('{}', { status: 404 });
+  }));
+});
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); window.location.hash = ''; });
+
+const composer = () => screen.getByRole('textbox', { name: 'Message' }) as HTMLInputElement;
+async function ask(text: string): Promise<void> {
+  await waitFor(() => expect(composer().disabled).toBe(false));
+  fireEvent.change(composer(), { target: { value: text } });
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+}
+
+describe('Chat tab', () => {
+  it('appears in the tab bar between Insights and Settings', async () => {
+    render(<App />);
+    const nav = await screen.findByRole('navigation', { name: 'Sections' });
+    const labels = within(nav).getAllByRole('button').map((b) => b.textContent?.trim());
+    expect(labels.indexOf('Chat')).toBe(labels.indexOf('Insights') + 1);
+    expect(labels.indexOf('Settings')).toBe(labels.indexOf('Chat') + 1);
+    await waitFor(() => expect(document.querySelector('[aria-current="page"]')?.textContent).toContain('Chat'));
+  });
+
+  it('streams a run into a live trace row, then shows the final answer from the saved chat', async () => {
+    holdAt = 4; // step, list_jobs call and result, then wait
+    render(<App />);
+    await ask('Which roles fit me?');
+    const live = await screen.findByTestId('live-trace');
+    await waitFor(() => expect(within(live).getByText('List jobs')).toBeTruthy());
+    expect(screen.getByText('Which roles fit me?')).toBeTruthy();
+    expect(screen.queryByText('Two match. Acme has the stronger fit.')).toBeNull();
+    release();
+    expect(await screen.findByText('Two match. Acme has the stronger fit.')).toBeTruthy();
+    await waitFor(() => expect(screen.queryByTestId('live-trace')).toBeNull());
+    // History is the saved turns, read back from the server after the stream ended.
+    await waitFor(() => expect(fetches).toContain(`GET /api/chat/chats/${CHAT_ID}`));
+    expect(fetches).toContain('POST /api/chat/chats');
+    // The job row uses the board's Fit pill.
+    const fit = screen.getAllByText('Fit 90%')[0] as HTMLElement;
+    expect(fit.className).toContain('bg-mint-soft');
+  });
+
+  it('shows a refused send_message call as a coral chip', async () => {
+    render(<App />);
+    await ask('Send Sam a message');
+    await screen.findByText('Two match. Acme has the stronger fit.');
+    const refused = screen.getAllByText(/Send message/).map((n) => n.closest('[data-tone]')).find((n) => n !== null) as HTMLElement;
+    expect(refused.getAttribute('data-tone')).toBe('coral');
+    expect(refused.className).toContain('bg-coral-soft');
+    const done = screen.getAllByText('List jobs').map((n) => n.closest('[data-tone]')).find((n) => n !== null) as HTMLElement;
+    expect(done.getAttribute('data-tone')).toBe('mint');
+  });
+
+  it('the draft card says it is not sent, and Review and send opens the Outreach tab', async () => {
+    render(<App />);
+    await ask('Draft a follow-up for Sam');
+    const card = (await screen.findByText('Draft · not sent')).closest('[data-draft-card]') as HTMLElement;
+    expect(within(card).getByText('Sam Rivera')).toBeTruthy();
+    expect(within(card).getByText(/Hi Sam, checking back/)).toBeTruthy();
+    fireEvent.click(within(card).getByRole('button', { name: 'Review and send' }));
+    await waitFor(() => expect(window.location.hash).toBe('#/outreach'));
+    await waitFor(() => expect(document.querySelector('[aria-current="page"]')?.textContent).toContain('Outreach'));
+  });
+
+  it('with no key, shows the connect prompt that links to Settings and disables the composer', async () => {
+    connection = { connected: false, last4: null, model: null, maxSteps: 20, maxSpendUsd: 0.5 };
+    render(<App />);
+    expect(await screen.findByText(/Add your OpenRouter key in Settings/)).toBeTruthy();
+    expect(composer().disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Open Settings' }));
+    await waitFor(() => expect(window.location.hash).toBe('#/settings'));
+  });
+
+  it('Stop calls the cancel route and the stopped run is kept', async () => {
+    holdAt = 2;
+    const stopped: ChatAgentEvent[] = [RUN_EVENTS[0]!, RUN_EVENTS[1]!, { type: 'finish', summary: { runId: 'r_1', stop: 'cancelled', steps: 1, spendUsd: 0.01, spendEstimated: false, promptTokens: 100, completionTokens: 0 } }];
+    streamLines = [...stopped, { type: 'saved', chatId: CHAT_ID, title: 'Which roles fit me?', turns: savedTurns(stopped, '') }];
+    render(<App />);
+    await ask('Which roles fit me?');
+    fireEvent.click(await screen.findByRole('button', { name: 'Stop this run' }));
+    await waitFor(() => expect(fetches).toContain('POST /api/chat/cancel'));
+    expect(await screen.findByText(/You stopped this run/)).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Stop this run' })).toBeNull());
+  });
+
+  it('a refused send shows the server message (409: a run is already going)', async () => {
+    messageStatus = 409;
+    messageError = 'A chat run is already going. Wait for it to finish or stop it.';
+    render(<App />);
+    await ask('Hello');
+    expect((await screen.findByRole('alert')).textContent).toContain('A chat run is already going');
+    expect(composer().disabled).toBe(false);
+  });
+
+  it('groups the history by day: Today and Earlier', async () => {
+    chats = [
+      { id: 'c_00000000000000b1', title: 'Quiet connections', updatedAt: new Date().toISOString(), preview: 'Three people have not answered.' },
+      { id: 'c_00000000000000b2', title: 'Compare my variants', updatedAt: '2026-01-05T10:00:00.000Z', preview: 'M2 got the most replies.' },
+      { id: 'c_00000000000000b3', title: 'Who replied at Acme?', updatedAt: '2026-01-04T10:00:00.000Z', preview: 'Priya answered.' },
+    ];
+    render(<App />);
+    const history = await screen.findByRole('complementary', { name: 'Chats' });
+    const today = await within(history).findByRole('group', { name: 'Today' });
+    const earlier = within(history).getByRole('group', { name: 'Earlier' });
+    expect(within(today).getByText('Quiet connections')).toBeTruthy();
+    expect(within(earlier).getByText('Compare my variants')).toBeTruthy();
+    expect(within(earlier).getByText('Who replied at Acme?')).toBeTruthy();
+    expect(within(today).queryByText('Compare my variants')).toBeNull();
+  });
+
+  it('lists an unreadable chat as unreadable and still lists the rest', async () => {
+    chats = [
+      { id: 'c_00000000000000c1', title: 'Unreadable chat', updatedAt: new Date().toISOString(), preview: '', unreadable: true },
+      { id: 'c_00000000000000c2', title: 'Best fit in Calgary', updatedAt: new Date().toISOString(), preview: 'Acme scores highest.' },
+    ];
+    render(<App />);
+    const history = await screen.findByRole('complementary', { name: 'Chats' });
+    const bad = (await within(history).findByText('Unreadable chat')).closest('button') as HTMLButtonElement;
+    expect(bad.disabled).toBe(true);
+    expect(within(history).getByText(/could not be read/)).toBeTruthy();
+    expect(within(history).getByText('Best fit in Calgary')).toBeTruthy();
+  });
+});

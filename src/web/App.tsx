@@ -5,6 +5,7 @@ import JobPanel from '@/components/JobPanel';
 import Shell from '@/components/Shell';
 import { Toast, type ToastMessage } from '@/components/Toast';
 import { useEndpoint, postJson, useServerLiveness } from '@/lib/api';
+import { ChatProvider } from '@/lib/chat';
 import { usePersonActions } from '@/lib/person-actions';
 import { ActionsAvailableContext } from '@/lib/actions-available';
 import { afterLoad, lazyView } from '@/lib/lazy-views';
@@ -16,6 +17,7 @@ import { applyTheme, readTheme, storedTheme, TABS, watchSystemTheme, type Tab, t
 import CampaignDetail from '@/views/CampaignDetail';
 import Board from '@/views/Board';
 import Campaigns from '@/views/Campaigns';
+import Chat from '@/views/Chat';
 import Outreach, { type DraftMemory } from '@/views/Outreach';
 import People from '@/views/People';
 import SettingsHub from '@/views/SettingsHub';
@@ -247,6 +249,8 @@ export default function App() {
   return (
     <MotionConfig reducedMotion="user">
       <ActionsAvailableContext.Provider value={actionsAvailable}>
+      {/* One chat state above every tab, so a run keeps streaming while the reader moves around (the buddy uses it too). */}
+      <ChatProvider draftsWaiting={summary.data?.counts.pendingApprovals ?? 0}>
       <Shell
         tab={tab}
         onTab={changeTab}
@@ -314,6 +318,13 @@ export default function App() {
               {(payload) => <InsightsHost payload={payload} groupBy={groupBy} onGroupBy={setGroupBy} />}
             </AsyncPanel>
           ) : null}
+          {shownTab === 'chat' ? (
+            <Chat
+              onOpenSettings={() => changeTab('settings')}
+              onReview={(id) => { changeTab('outreach'); if (id !== null) setOutreachPerson(id); }}
+              onOpenJob={setJobId}
+            />
+          ) : null}
           {shownTab === 'settings' ? <SettingsHub reloadKey={refresh} /> : null}
         </div>
         {palette === null ? null : <PaletteHost initial={palette} onClose={() => setPalette(null)} onPick={goTo} />}
@@ -331,6 +342,7 @@ export default function App() {
           )}
         </AnimatePresence>
       </Shell>
+      </ChatProvider>
       </ActionsAvailableContext.Provider>
     </MotionConfig>
   );

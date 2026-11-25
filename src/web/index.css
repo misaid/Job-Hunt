@@ -599,3 +599,20 @@ button.filter-chip:not(:disabled, .touch-none) {
 @media (prefers-reduced-motion: reduce) {
   .disclose { transition: none; }
 }
+
+/*
+ * Chat tab. The trace chevron turns a quarter when the step list opens (not when it was opened from the keyboard, where
+ * motion only delays the answer). Hover washes are for real pointers. The run bars fill by scaleX, never by width.
+ */
+.chat-chev { transition: transform 180ms var(--ease-out); }
+.chat-trace[open] > summary .chat-chev { transform: rotate(90deg); }
+.chat-trace > summary:focus-visible .chat-chev { transition: none; }
+.chat-bar { transition: transform 300ms var(--ease-out); }
+@media (hover: hover) and (pointer: fine) {
+  .chat-row:not(:disabled):hover { background-color: var(--jh-surface-2); }
+  .chat-soft:hover, .chat-icon-btn:not(:disabled):hover { background-color: var(--jh-line); color: var(--jh-ink); }
+  .chat-cta:not(:disabled):hover { background-color: var(--jh-violet-ink); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .chat-chev, .chat-bar { transition: none; }
+}
