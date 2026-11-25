@@ -111,6 +111,16 @@ describe('getOutreachContext personContext', () => {
   });
 });
 
+describe('getOutreachContext priorMessages', () => {
+  it('lists a message sent outside the app so a draft does not repeat it, labelled as such', async () => {
+    const p = seed();
+    deps.store.appendInteraction({ type: 'message_sent', personId: p.id, text: 'From the app' });
+    deps.store.appendInteraction({ type: 'message_external', personId: p.id, text: 'From my phone' });
+    const { priorMessages } = await getOutreachContext(deps, { personId: p.id });
+    expect(priorMessages.map((m) => [m.type, m.text])).toEqual([['message_sent', 'From the app'], ['message_external', 'From my phone']]);
+  });
+});
+
 describe('refresh control', () => {
   it("'never' (default) makes no browser call", async () => {
     const p = seed();

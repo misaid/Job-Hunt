@@ -10,6 +10,7 @@ import { StateFile } from '../../src/store/state.js';
 import type { InboxRow } from '../../src/browser/parsers.js';
 import type { RoutineName, ScheduledTask, ThreadMessage } from '../../src/types.js';
 import { recordHumanized } from '../../src/humanize/ledger.js';
+import { withFullThreadRead } from '../helpers/thread-fakes.js';
 
 let dir: string;
 let clock: Date;
@@ -61,7 +62,7 @@ beforeEach(() => {
   const store = new Store({ stateFile: new StateFile(path.join(dir, 'state.json')), now: () => clock });
   deps = {
     store,
-    browser: {
+    browser: withFullThreadRead({
       ensure: async () => ({ valid: true }),
       checkRelationship: async (slugs: string[]) => {
         calls.push('checkRelationship');
@@ -72,7 +73,7 @@ beforeEach(() => {
       readThread: async (slug: string) => { calls.push(`readThread:${slug}`); return threads[slug] ?? []; },
       sendInvite: async () => { calls.push('sendInvite'); return { status: 'sent' }; },
       sendMessage: async () => { calls.push('sendMessage'); return { status: 'sent' }; },
-    } as never,
+    }) as never,
     media: {} as never,
     config: { dataDir: dir, jobhuntDir: dir, requireHumanizer: false } as never,
     now: () => clock,
@@ -176,13 +177,15 @@ describe('reply_review', () => {
     set('2026-11-05T09:00:00.000Z');
     await tickOnce(deps, routines);
     expect(reads()).toHaveLength(10);
-    expect(deps.store.listPeople().filter((p) => p.thread !== undefined)).toHaveLength(10);
+    // The routine's guarded store refuses the sync, so it only notes the check and leaves `thread` alone.
+    expect(deps.store.listPeople().filter((p) => p.threadCheckedAt !== undefined)).toHaveLength(10);
+    expect(deps.store.listPeople().every((p) => p.thread === undefined)).toBe(true);
     set('2026-11-06T09:00:00.000Z');
     await tickOnce(deps, routines);
     expect(reads()).toHaveLength(12);
     expect(new Set(reads()).size).toBe(12);
     const people = deps.store.listPeople();
-    expect(people.every((p) => p.thread?.readAt !== undefined)).toBe(true);
+    expect(people.every((p) => p.threadCheckedAt !== undefined)).toBe(true);
     set('2026-11-07T09:00:00.000Z');
     await tickOnce(deps, routines);
     expect(reads()).toHaveLength(12);

@@ -112,8 +112,8 @@ Parameters ending in `?` are optional. IDs: `jobId` is the internal `job_...` id
 
 | Tool | What it does |
 |---|---|
-| `check_inbox()` | Read the Focused inbox list for replies from tracked people. Opens nothing, marks nothing read. |
-| `check_replies(personId, campaignId?)` | Open **one** person's thread (marks it read on LinkedIn) and return inbound messages since your last one. Saves the thread for the dashboard and records the reply (`reply_logged`, once per inbound message; `replyLogged` says whether it just did). |
+| `check_inbox()` | Read the Focused inbox list for replies from tracked people. Opens nothing, marks nothing read. Also confirms an earlier message send left unconfirmed when the list shows that exact message as the latest one in the conversation (`confirmedSends`); anything it cannot prove stays unconfirmed (`stillUnconfirmed`) and is never marked as not sent. |
+| `check_replies(personId, campaignId?)` | Open **one** person's thread (marks it read on LinkedIn) and return inbound messages since your last one. Syncs the conversation back to the shared history, recording messages sent outside the app, and saves it for the dashboard. Records the reply (`reply_logged`, once per inbound message; `replyLogged` says whether it just did). |
 | `log_reply(personId, campaignId?, sentiment?)` | Manually record a reply you learned about outside `check_replies`, with an optional sentiment. Not needed after `check_replies` for the same message. |
 | `rate_thread(personId, sentiment)` | Save your read (positive, neutral, negative) of the whole thread `check_replies` last read. |
 | `resolve_unknown(personId, campaignId?, outcome, note?)` | Settle a target left "unknown" by an unconfirmed send, after checking LinkedIn yourself. |

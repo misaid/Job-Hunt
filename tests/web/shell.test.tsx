@@ -94,4 +94,14 @@ describe('Shell', () => {
     expect(strip).toContain('aria-live="polite"');
     expect(strip).toContain('>The browser runs one action at a time; the rest queue');
   });
+
+  it('marks the other sections aria-disabled while a send locks navigation, and not the current one', () => {
+    const html = renderToStaticMarkup(
+      <Shell tab="outreach" onTab={() => {}} needCount={0} generatedAt={null} onRefresh={() => {}} theme="light" onTheme={() => {}} goals={null} nextInterview={null} navLocked>
+        <p>body</p>
+      </Shell>,
+    );
+    expect(html.match(/aria-disabled="true"/g)).toHaveLength(TABS.length - 1);
+    expect(html).toMatch(/aria-current="page"(?![^>]*aria-disabled)/);
+  });
 });

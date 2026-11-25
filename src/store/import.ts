@@ -40,6 +40,13 @@ const threadMessage = z.object({
   direction: z.enum(['in', 'out']),
   text,
   atText: short.optional(),
+  id: short.optional(),
+  source: z.enum(['app', 'linkedin']).optional(),
+  interactionId: id.optional(),
+  dayLabel: short.optional(),
+  at: ts.optional(),
+  attachments: z.array(z.object({ name: short })).max(100).optional(),
+  gapBefore: z.literal(true).optional(),
 });
 
 const sentiment = z.enum(['positive', 'neutral', 'negative']);
@@ -78,6 +85,7 @@ const person = z.object({
     messages: z.array(threadMessage).max(5_000),
     sentiment: sentiment.optional(),
   }).optional(),
+  threadCheckedAt: ts.optional(),
   lastVerifiedAt: ts.optional(),
   companyChangedAt: ts.optional(),
   contextRefreshedAt: ts.optional().catch(undefined),
@@ -118,6 +126,7 @@ const interaction = z.object({
   type: z.enum([
     'search', 'invite_prepared', 'invite_sent', 'accept_detected', 'message_prepared', 'message_sent',
     'reply_logged', 'reply_detected', 'reply_cleared', 'draft_cleared', 'followup_cleared', 'snoozed', 'snooze_cleared', 'note',
+    'message_external',
   ]),
   campaignId: id.optional(),
   personId: id.optional(),
@@ -131,6 +140,7 @@ const interaction = z.object({
   stage: z.literal('follow_up').optional(),
   dateLabel: short.optional(),
   threadKey: short.optional(),
+  dateKnown: z.boolean().optional(),
   until: ts.optional(),
 });
 

@@ -17,6 +17,8 @@ import { companyMediaKey, personMediaKey } from '../media/paths.js';
 import { DAY_MS, WEEK_MS } from '../config.js';
 import { countsTowardPacing, evaluatePacing } from './pacing.js';
 import type { Counter, PacingDecision } from './pacing.js';
+import { isDatedContact } from './contact.js';
+import { previewShowsText } from './inbox.js';
 import { followUpStatus } from './followup.js';
 import type { Approval, Campaign, CampaignStatus, Interaction, Job, Person, ScoreBreakdown, Target } from '../types.js';
 
@@ -563,11 +565,12 @@ export function todayRungs(state: AnalyticsInput, now: Date): RungsPayload {
     if (targets.length > 0 && open.length === 0) continue;
     const since = acceptedAt?.at ?? person.lastSeenAt;
     const messagedAfter = history.some((interaction) =>
-      interaction.type === 'message_sent' && interaction.outcome === 'ok' && interaction.at >= since);
+      isDatedContact(interaction) && interaction.at >= since);
     if (messagedAfter) continue;
     const target = open[0];
     accepted.push(personEntry(state, 'accepted_not_messaged', person, target?.campaignId, since, {
       ...(target === undefined ? {} : { score: target.score, status: target.status }),
+      ...(acceptedAt === undefined ? {} : { acceptedAt: acceptedAt.at }),
     }));
   }
 
@@ -583,10 +586,18 @@ export function todayRungs(state: AnalyticsInput, now: Date): RungsPayload {
     const cleared = latest(history, ['reply_cleared']);
     if (cleared && cleared.at >= reply.at) continue;
     if (history.some((interaction) =>
-      interaction.type === 'message_sent' && interaction.outcome === 'ok' && interaction.at >= reply.at)) continue;
+      isDatedContact(interaction) && interaction.at >= reply.at)) continue;
     const campaignId = liveCampaignId(person.id, history.find((interaction) => interaction.campaignId)?.campaignId);
     // A reply seen only in the inbox list is "not opened" until the thread has been read after it arrived.
     const threadRead = person.thread !== undefined && person.thread.readAt >= reply.at;
+    // LinkedIn is the source of truth: a thread read after the reply that holds the reply itself and ends with one of the owner's own messages
+    // was answered, even when that message was sent outside the app and its date could not be read (so no dated contact proves it).
+    // The reply must be found in the thread by its text; a reply that is not in the mirror proves nothing about where the owner's message sits.
+    if (threadRead && reply.text !== undefined && person.thread !== undefined) {
+      const messages = person.thread.messages;
+      const replyAt = messages.map((m, index) => (m.direction === 'in' && previewShowsText(reply.text as string, m.text) ? index : -1)).filter((index) => index >= 0).pop();
+      if (replyAt !== undefined && messages.at(-1)?.direction === 'out') continue;
+    }
     replied.push(personEntry(state, 'replied_awaiting', person, campaignId, reply.at, reply.type === 'reply_detected'
       ? { detail: threadRead ? 'Thread read, your turn' : 'New reply, not opened', ...(reply.text ? { subtitle: reply.text.slice(0, 160) } : {}) }
       : {}));
@@ -597,8 +608,9 @@ export function todayRungs(state: AnalyticsInput, now: Date): RungsPayload {
     const history = byPerson.get(person.id) ?? [];
     // A failed send is not a send, and a draft you dismissed is not still waiting on you. The clear
     // marker is an interaction rather than an approval field, because a pruned approval may not
-    // exist any more while the prepared event still does.
-    const prepared = unsentPreparedDraft(history);
+    // exist any more while the prepared event still does. A pending connection invite is not a drafted
+    // message, so only message drafts count here.
+    const prepared = unsentPreparedDraft(history, 'message');
     if (!prepared) continue;
     const approval = state.approvals
       .filter((candidate) => candidate.payload.personId === person.id && candidate.createdAt >= prepared.at)

@@ -92,4 +92,23 @@ describe('usePersonActions', () => {
     act(() => { hook.result.current.onCheckReplies(); hook.result.current.onCheckAccepted(); });
     expect(calls).toEqual(['/api/person/per_1/check-replies']);
   });
+
+  it('Sync with LinkedIn reuses the check-replies action, shows the sync summary and refetches', async () => {
+    reply = () => json(200, { newReply: false, messageCount: 5, sync: { anchored: true, gap: false, newMessages: 3, externalSends: 1, confirmedSends: 0, removed: 0 } });
+    const { host, hook } = setup();
+    act(() => hook.result.current.onSyncConversation());
+    expect(hook.result.current.busy).toBe('sync');
+    await waitFor(() => expect(host.toast).toHaveBeenCalledWith('Synced: 3 new messages, 1 sent outside the app'));
+    expect(calls).toEqual(['/api/person/per_1/check-replies']);
+    expect(host.reload).toHaveBeenCalledTimes(1);
+    expect(host.changed).toHaveBeenCalledTimes(1);
+    expect(hook.result.current.busy).toBeNull();
+  });
+
+  it('a refused sync is not toasted as success', async () => {
+    reply = () => json(200, { newReply: false, messageCount: 5, sync: { refused: true, anchored: true, gap: false, newMessages: 3, externalSends: 0, confirmedSends: 0, removed: 0 } });
+    const { host, hook } = setup();
+    act(() => hook.result.current.onSyncConversation());
+    await waitFor(() => expect(host.toast).toHaveBeenCalledWith('Could not sync with LinkedIn'));
+  });
 });
