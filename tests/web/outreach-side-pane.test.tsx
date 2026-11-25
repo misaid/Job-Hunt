@@ -1,76 +1,48 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
-import { SidePane } from '@/views/Outreach';
-import type { PersonDetailPayload } from '../../src/shared/api-contract';
-
-const detail = (over: Partial<PersonDetailPayload> = {}): PersonDetailPayload => ({
-  person: { id: 'p1', name: 'Dana Reed' },
-  scoreBreakdown: { functionRelevance: 40, persona: 18, personaKind: 'peer', degreeBonus: 15, mutualBonus: 0, unknownTitlePenalty: 0, total: 73 },
-  notes: null,
-  campaigns: [{ campaignId: 'c1', company: 'Acme', roleTitle: 'Staff Engineer', status: 'connected', score: 73, variant: null }],
-  thread: null,
-  interactions: [],
-  ...over,
-} as unknown as PersonDetailPayload);
+import { FitRing } from '@/components/FitRing';
+import * as OutreachView from '@/views/Outreach';
 
 afterEach(cleanup);
 
-describe('Outreach SidePane', () => {
-  it('shows one fit line by default and keeps the breakdown and campaigns hidden', () => {
-    render(<SidePane detail={detail()} />);
-    expect(screen.getByText('Fit 73')).toBeTruthy();
-    const toggle = screen.getByRole('button', { name: /Details/ });
-    expect(toggle.getAttribute('aria-expanded')).toBe('false');
-    expect(screen.queryByText('Role fit')).toBeNull();
-    expect(screen.queryByText('Persona')).toBeNull();
-    expect(screen.queryByText('Degree')).toBeNull();
-    expect(screen.queryByText('Mutual')).toBeNull();
-    expect(screen.queryByText('Campaigns')).toBeNull();
-    expect(screen.queryByText(/Acme/)).toBeNull();
-    expect(screen.queryByText('Why this person')).toBeNull();
+describe('Outreach fit ring (replaces the Fit/Details side card)', () => {
+  it('the side card is gone from the Outreach view', () => {
+    expect('SidePane' in OutreachView).toBe(false);
+    const source = readFileSync('src/web/views/Outreach.tsx', 'utf8');
+    expect(source).not.toContain('side-pane-details');
+    expect(source).not.toContain('<SidePane');
   });
 
-  it('reveals the breakdown and campaigns after the toggle, and hides them again', async () => {
-    const user = userEvent.setup();
-    render(<SidePane detail={detail()} />);
-    const toggle = screen.getByRole('button', { name: /Details/ });
-    await user.click(toggle);
-    expect(toggle.getAttribute('aria-expanded')).toBe('true');
-    for (const label of ['Role fit', 'Persona', 'Degree', 'Mutual', 'Campaigns']) expect(screen.getByText(label)).toBeTruthy();
-    expect(screen.getByText(/Acme · Staff Engineer/)).toBeTruthy();
-    await user.click(toggle);
-    expect(screen.queryByText('Role fit')).toBeNull();
+  it('colours the ring by the Fit pill bands and names the score', () => {
+    const { rerender } = render(<FitRing fit={66} size={36}><span>avatar</span></FitRing>);
+    let ring = document.querySelector('[data-fit-ring]') as HTMLElement;
+    expect(ring.getAttribute('data-fit-ring')).toBe('mint');
+    expect(ring.getAttribute('title')).toBe('Fit 66');
+    expect(screen.getByText('Fit 66').className).toContain('sr-only');
+    const badge = ring.querySelector('[data-fit-badge]') as HTMLElement;
+    expect(badge.textContent).toBe('66');
+    expect(badge.className).toContain('bg-mint-soft');
+
+    rerender(<FitRing fit={40} size={36}><span>avatar</span></FitRing>);
+    ring = document.querySelector('[data-fit-ring]') as HTMLElement;
+    expect(ring.getAttribute('data-fit-ring')).toBe('sun');
+    expect((ring.querySelector('[data-fit-badge]') as HTMLElement).className).toContain('bg-sun-soft');
+
+    rerender(<FitRing fit={null} size={36}><span>avatar</span></FitRing>);
+    ring = document.querySelector('[data-fit-ring]') as HTMLElement;
+    expect(ring.getAttribute('data-fit-ring')).toBe('mute');
+    expect(ring.getAttribute('title')).toBe('No fit score');
+    // No score, no arc: just the track.
+    expect(ring.querySelectorAll('circle').length).toBe(1);
   });
 
-  it('can be opened from the keyboard', async () => {
-    const user = userEvent.setup();
-    render(<SidePane detail={detail()} />);
-    await user.tab();
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: /Details/ }));
-    await user.keyboard('{Enter}');
-    expect(screen.getByText('Role fit')).toBeTruthy();
-  });
-
-  it('keeps the note visible, clamped to two lines', () => {
-    render(<SidePane detail={detail({ notes: 'Met at a conference in May.' })} />);
-    const note = screen.getByText('Met at a conference in May.');
-    expect(note.className).toContain('line-clamp-2');
-    expect(screen.queryByText('Role fit')).toBeNull();
-  });
-
-  it('says there is no score compactly, with no details toggle needed for the bars', () => {
-    render(<SidePane detail={detail({ scoreBreakdown: null })} />);
-    expect(screen.getByText('No score.')).toBeTruthy();
-    expect(screen.queryByText(/^Fit /)).toBeNull();
-    expect(screen.queryByText('Role fit')).toBeNull();
-  });
-
-  it('lists none when there are no campaigns once opened', async () => {
-    const user = userEvent.setup();
-    render(<SidePane detail={detail({ campaigns: [] })} />);
-    await user.click(screen.getByRole('button', { name: /Details/ }));
-    expect(screen.getByText('None.')).toBeTruthy();
+  it('draws the arc for the share of 100', () => {
+    render(<FitRing fit={50} size={36}><span>avatar</span></FitRing>);
+    const arcs = document.querySelectorAll('[data-fit-ring] circle');
+    expect(arcs.length).toBe(2);
+    const [shown, total] = (arcs[1]!.getAttribute('stroke-dasharray') ?? '').split(' ').map(Number);
+    expect(shown! / total!).toBeCloseTo(0.5, 2);
   });
 });
