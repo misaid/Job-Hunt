@@ -149,7 +149,7 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, r
   return (
     // The app's one tooltip provider: every Tip below shares its delays.
     <TooltipProvider>
-    <div className="mx-auto max-w-6xl px-4 pb-[calc(var(--jh-nav-clear)+1.25rem)] pt-[max(1rem,env(safe-area-inset-top))] sm:px-6 md:pb-5 md:pt-5">
+    <div className="mx-auto max-w-6xl px-4 pb-[calc(var(--jh-nav-clear)+1.25rem+var(--jh-buddy-clear))] pt-[max(1rem,env(safe-area-inset-top))] sm:px-6 md:pb-[calc(1.25rem+var(--jh-buddy-clear))] md:pt-5">
       <a href="#main" onClick={(event) => { event.preventDefault(); document.getElementById('main')?.focus(); }} className="sr-only rounded-xl bg-violet px-3 py-2 text-sm font-bold text-on-violet focus:not-sr-only focus:absolute focus:left-4 focus:top-2 focus:z-50">Skip to content</a>
       {disconnected ? <DisconnectedBanner /> : null}
       <header className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5 md:mb-4 md:gap-y-3">

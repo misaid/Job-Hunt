@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Download, KeyRound, Plus, Settings as SettingsIcon } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Download, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Segmented } from '@/components/Segmented';
-import { ChatComposer, ChatThread } from '@/components/ChatThread';
+import { ChatComposer, ChatErrorNote, ChatSuggestions, ChatThread, ChatUnavailable, composerDisabledReason } from '@/components/ChatThread';
 import {
   downloadFile, finishOf, formatMs, groupByDay, modelSteps, runSteps, toolLabel, useChat,
-  type AgentEvent, type ChatChangeEntry, type ChatState, type ChatRunSummary, type ChatSummary,
+  type AgentEvent, type ChatChangeEntry, type ChatRunSummary, type ChatSummary,
 } from '@/lib/chat';
 import { errorMessageFrom } from '@/lib/api';
 import { formatAge, formatTokens, formatUsd } from '@/lib/format';
@@ -20,7 +20,6 @@ export interface ChatProps {
   onOpenJob?: (jobId: string) => void;
 }
 
-const SUGGESTIONS = ["What's new that fits me?", 'Who replied this week?', 'Draft follow-ups for anyone quiet for a week'];
 /** The tokens bar has no hard limit to measure against, so it fills against a generous single-run reference. */
 const TOKEN_REFERENCE = 100_000;
 
@@ -40,7 +39,7 @@ export default function Chat({ onOpenSettings, onReview, onOpenJob }: ChatProps)
   useEffect(() => { if (liveKey !== null) runStart.current = Date.now(); }, [liveKey]);
   const turns = chat.active?.turns ?? [];
 
-  const empty = threadEmpty(chat, onOpenSettings);
+  const empty = <ChatUnavailable chat={chat} onOpenSettings={onOpenSettings} />;
 
   return (
     <section className="space-y-3">
@@ -67,15 +66,9 @@ export default function Chat({ onOpenSettings, onReview, onOpenJob }: ChatProps)
               connection={chat.connection}
               onReview={onReview}
               {...(onOpenJob === undefined ? {} : { onOpenJob })}
-              empty={chat.ready ? <Suggestions onPick={(text) => { void chat.send(text); }} /> : empty}
+              empty={chat.ready ? <ChatSuggestions onPick={(text) => { void chat.send(text); }} /> : empty}
             />
-            {chat.error === null ? null : (
-              <div role="alert" className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl bg-coral-soft px-3 py-2 text-sm text-coral-ink">
-                <span className="min-w-0 flex-1">{chat.error.message}</span>
-                {chat.error.kind === 'settings' ? <button type="button" onClick={onOpenSettings} className="font-bold underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-coral-ink">Go to Settings</button> : null}
-                <button type="button" onClick={chat.dismissError} className="font-semibold underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-coral-ink">Dismiss</button>
-              </div>
-            )}
+            {chat.error === null ? null : <ChatErrorNote error={chat.error} onOpenSettings={onOpenSettings} onDismiss={chat.dismissError} />}
             <ChatComposer
               className="mt-3"
               ready={chat.ready}
@@ -84,7 +77,7 @@ export default function Chat({ onOpenSettings, onReview, onOpenJob }: ChatProps)
               onSend={(text) => { void chat.send(text); }}
               onStop={chat.cancel}
               onOpenSettings={onOpenSettings}
-              disabledReason={chat.connection === null ? 'Chat is not available right now' : !chat.connection.connected ? 'Add your OpenRouter key in Settings to start' : 'Pick a model in Settings to start'}
+              disabledReason={composerDisabledReason(chat.connection)}
             />
           </section>
           {details ? (
@@ -105,58 +98,12 @@ export default function Chat({ onOpenSettings, onReview, onOpenJob }: ChatProps)
   );
 }
 
-/** What the thread shows with no conversation and no way to start one: why, and the way to fix it. */
-function threadEmpty(chat: ChatState, open: () => void): ReactNode {
-  if (chat.connection === null) {
-    return (
-      <EmptyCard icon={<SettingsIcon className="h-5 w-5" aria-hidden="true" />} title="Chat is not available right now">
-        {chat.connectionError ?? 'Loading the chat connection.'}
-      </EmptyCard>
-    );
-  }
-  const noKey = !chat.connection.connected;
-  return (
-    <EmptyCard
-      icon={<KeyRound className="h-5 w-5" aria-hidden="true" />}
-      title={noKey ? 'Connect OpenRouter to start chatting' : 'Pick a model to start chatting'}
-      action={<Button type="button" variant="cta" onClick={open}>Open Settings</Button>}
-    >
-      {noKey ? 'Add your OpenRouter key in Settings. The key stays on this computer.' : 'Choose the model chat should use in Settings, Chat connection.'}
-    </EmptyCard>
-  );
-}
-
 function lastRun(turns: readonly { role: string; events: AgentEvent[]; run?: ChatRunSummary }[]): { events: AgentEvent[]; run: ChatRunSummary | null } | null {
   for (let i = turns.length - 1; i >= 0; i -= 1) {
     const turn = turns[i]!;
     if (turn.role === 'assistant') return { events: turn.events, run: turn.run ?? finishOf(turn.events) };
   }
   return null;
-}
-
-function EmptyCard({ icon, title, action, children }: { icon: ReactNode; title: string; action?: ReactNode; children: ReactNode }) {
-  return (
-    <div className="flex h-full flex-col items-center justify-center gap-2.5 px-6 py-10 text-center">
-      <span className="flex h-10 w-10 items-center justify-center rounded-full bg-surface-2 text-ink-muted">{icon}</span>
-      <p className="text-base font-extrabold text-ink">{title}</p>
-      <p className="max-w-sm text-sm text-ink-muted">{children}</p>
-      {action === undefined ? null : <div className="mt-1">{action}</div>}
-    </div>
-  );
-}
-
-function Suggestions({ onPick }: { onPick: (text: string) => void }) {
-  return (
-    <div className="flex h-full flex-col items-center justify-center gap-3 px-6 py-10 text-center">
-      <p className="text-base font-extrabold text-ink">Ask about your jobs, people and replies</p>
-      <p className="max-w-sm text-sm text-ink-muted">Chat reads your data and can write drafts. It never sends: drafts wait for you in Outreach.</p>
-      <div className="flex flex-wrap justify-center gap-1.5">
-        {SUGGESTIONS.map((text) => (
-          <button key={text} type="button" onClick={() => onPick(text)} className="rounded-full bg-surface px-3 py-1 text-[13px] font-semibold text-violet-ink ring-1 ring-line outline-none focus-visible:ring-2 focus-visible:ring-violet-ink chat-row">{text}</button>
-        ))}
-      </div>
-    </div>
-  );
 }
 
 function History({ chats, activeId, onSelect }: { chats: readonly ChatSummary[]; activeId: string | null; onSelect: (id: string) => void }) {

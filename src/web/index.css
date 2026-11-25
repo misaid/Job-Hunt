@@ -616,3 +616,76 @@ button.filter-chip:not(:disabled, .touch-none) {
 @media (prefers-reduced-motion: reduce) {
   .chat-chev, .chat-bar { transition: none; }
 }
+
+/*
+ * Chat buddy: the brand tile fixed bottom-right (above the phone's section bar, inside the safe area), and the popover that
+ * grows from its corner (scale .95 and opacity, 200ms in, 140ms out, origin bottom right; never from the centre or from
+ * zero). Opened from the keyboard it skips the motion (data-instant). Moods animate transform and opacity only: the face
+ * breathes and the spark turns while a run streams; under reduced motion the spark rests turned and a ring marks the run.
+ * While the buddy is on screen, --jh-buddy-clear lifts the page's bottom padding and the settings save bar clear of it.
+ */
+:root {
+  --buddy-size: 3.25rem;
+  --buddy-right: max(1rem, env(safe-area-inset-right));
+  --buddy-bottom: calc(var(--jh-nav-clear) + 0.75rem);
+  --jh-buddy-clear: 0px;
+}
+@media (min-width: 768px) {
+  :root {
+    --buddy-size: 3.75rem;
+    --buddy-right: max(1.25rem, calc((100vw - 72rem) / 2 - 0.5rem), env(safe-area-inset-right));
+    --buddy-bottom: max(1.5rem, env(safe-area-inset-bottom));
+  }
+}
+:root:has([data-chat-buddy]) { --jh-buddy-clear: calc(var(--buddy-size) + 1rem); }
+.buddy-dock { position: fixed; right: var(--buddy-right); bottom: var(--buddy-bottom); z-index: 35; }
+.buddy {
+  position: relative; display: block; width: var(--buddy-size); height: var(--buddy-size); border-radius: 1.15rem;
+  box-shadow: 0 10px 22px -10px color-mix(in srgb, var(--jh-violet-ink) 75%, transparent), 0 0 0 1px var(--jh-line);
+  transition: transform 200ms var(--ease-out);
+}
+@media (hover: hover) and (pointer: fine) { .buddy:hover { transform: translateY(-2px); } }
+.buddy:active { transform: scale(0.97); }
+.buddy-face { display: block; width: 100%; height: 100%; border-radius: inherit; transition: opacity 200ms var(--ease-out); }
+.buddy-svg { display: block; width: 100%; height: 100%; overflow: visible; border-radius: inherit; }
+.buddy-spark { transform-box: fill-box; transform-origin: center; }
+.buddy-mini { display: block; flex: none; width: 2rem; height: 2rem; border-radius: 0.65rem; box-shadow: 0 0 0 1px var(--jh-line); }
+[data-mood="nokey"] > .buddy-face { opacity: 0.55; filter: grayscale(1); }
+/* Faded, the violet glow would still read as alive: the resting shadow goes neutral. */
+[data-mood="nokey"].buddy { box-shadow: 0 8px 18px -10px color-mix(in srgb, var(--jh-scrim-ink) 45%, transparent), 0 0 0 1px var(--jh-line); }
+[data-mood="working"].buddy > .buddy-face { animation: buddy-breathe 1.4s var(--ease-in-out) infinite; }
+[data-mood="working"] .buddy-spark { animation: buddy-spin 1.6s linear infinite; }
+@keyframes buddy-breathe { 50% { transform: scale(0.94); } }
+@keyframes buddy-spin { to { transform: rotate(360deg); } }
+.buddy-badge {
+  position: absolute; top: -0.4rem; right: -0.4rem; min-width: 1.25rem; padding: 0 0.3rem; border-radius: 999px;
+  background: var(--jh-coral-soft); color: var(--jh-coral-ink); font-size: 0.7rem; font-weight: 700; line-height: 1.25rem; text-align: center;
+  box-shadow: 0 0 0 2px var(--jh-canvas);
+  animation: buddy-badge-in 160ms var(--ease-out) both;
+}
+@keyframes buddy-badge-in { from { opacity: 0; transform: scale(0.9); } }
+.buddy-icon-btn {
+  display: inline-flex; align-items: center; justify-content: center; width: 2rem; height: 2rem; border-radius: 0.6rem;
+  background: var(--jh-surface); color: var(--jh-ink-muted);
+  transition: transform 160ms var(--ease-out);
+}
+@media (pointer: coarse) { .buddy-icon-btn { width: 2.5rem; height: 2.5rem; } }
+.buddy-pop {
+  position: fixed; right: var(--buddy-right); bottom: calc(var(--buddy-bottom) + var(--buddy-size) + 0.75rem); z-index: 35;
+  display: flex; flex-direction: column; overflow: hidden;
+  width: min(22.5rem, calc(100vw - 2rem)); height: 32rem;
+  max-height: calc(100dvh - var(--buddy-bottom) - var(--buddy-size) - 0.75rem - max(1rem, env(safe-area-inset-top)));
+  border-radius: 1.5rem; background: var(--jh-surface);
+  box-shadow: 0 0 0 1px var(--jh-line), 0 24px 48px -20px color-mix(in srgb, var(--jh-scrim-ink) 45%, transparent), 0 4px 12px -6px color-mix(in srgb, var(--jh-scrim-ink) 25%, transparent);
+  transform-origin: bottom right; opacity: 0; transform: scale(0.95) translateY(6px); pointer-events: none;
+  transition: opacity 140ms var(--ease-out), transform 140ms var(--ease-out);
+}
+.buddy-pop[data-open="true"] { opacity: 1; transform: none; pointer-events: auto; transition-duration: 200ms; }
+.buddy-pop[data-instant="true"] { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  .buddy-pop { transform: none; }
+  .buddy, .buddy-face, .buddy-icon-btn { transition: none; }
+  .buddy-badge, [data-mood="working"].buddy > .buddy-face, [data-mood="working"] .buddy-spark { animation: none; }
+  [data-mood="working"] .buddy-spark { transform: rotate(45deg); }
+  [data-mood="working"].buddy { box-shadow: 0 0 0 2px var(--jh-canvas), 0 0 0 4px var(--jh-violet); }
+}
