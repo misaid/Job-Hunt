@@ -1,0 +1,163 @@
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { Pencil, Trash2 } from 'lucide-react';
+import { groupByRecency, type ChatSummary } from '@/lib/chat';
+import { formatAge } from '@/lib/format';
+import { cn } from '@/lib/utils';
+
+/**
+ * The list of saved chats, one design for both places it appears: the Chat tab's side list (with rename and delete) and
+ * the buddy's recent-chats menu (a short list, no row actions). Grouped Today, Yesterday, Previous 7 days, Older; the open
+ * chat carries aria-current and the violet wash. Each row is the title over a quiet line: the last answer's opening, or
+ * how long ago it was used.
+ */
+
+export interface ChatListProps {
+  chats: readonly ChatSummary[];
+  activeId: string | null;
+  onSelect: (id: string) => void;
+  /** Rename and delete on each row (the Chat tab). Absent in the buddy's menu. */
+  onRename?: (id: string, title: string) => Promise<void>;
+  onDelete?: (id: string) => Promise<void>;
+  /** At most this many rows (the buddy's menu); the rest are in the Chat tab. */
+  limit?: number;
+  /** What to say when there is nothing to list. */
+  emptyText: string;
+}
+
+export function subline(chat: ChatSummary, now: Date): string {
+  if (chat.unreadable) return 'This chat file could not be read.';
+  return chat.preview === '' ? formatAge(chat.updatedAt, now) : chat.preview;
+}
+
+export function ChatList({ chats, activeId, onSelect, onRename, onDelete, limit, emptyText }: ChatListProps) {
+  const now = new Date();
+  const shown = limit === undefined ? chats : chats.filter((c) => c.unreadable !== true).slice(0, limit);
+  const groups = groupByRecency(shown, now);
+  if (groups.length === 0) return <p className="px-2.5 py-2 text-sm text-ink-muted">{emptyText}</p>;
+  return (
+    <div className="space-y-3">
+      {groups.map((group) => (
+        <div key={group.label} role="group" aria-label={group.label}>
+          <h3 className="chat-list-head">{group.label}</h3>
+          <ul className="space-y-px">
+            {group.chats.map((item) => (
+              <ChatRow
+                key={item.id}
+                chat={item}
+                on={item.id === activeId}
+                now={now}
+                onSelect={onSelect}
+                {...(onRename === undefined ? {} : { onRename })}
+                {...(onDelete === undefined ? {} : { onDelete })}
+              />
+            ))}
+          </ul>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function ChatRow({ chat, on, now, onSelect, onRename, onDelete }: {
+  chat: ChatSummary; on: boolean; now: Date; onSelect: (id: string) => void;
+  onRename?: (id: string, title: string) => Promise<void>; onDelete?: (id: string) => Promise<void>;
+}) {
+  const [mode, setMode] = useState<'idle' | 'rename' | 'confirm'>('idle');
+  const [draft, setDraft] = useState(chat.title);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const actions = onRename !== undefined || onDelete !== undefined;
+  useEffect(() => { if (mode === 'rename') input.current?.select(); }, [mode]);
+
+  const saveName = async (): Promise<void> => {
+    const title = draft.trim();
+    if (title === '' || title === chat.title || onRename === undefined) { setMode('idle'); return; }
+    setBusy(true);
+    setError(null);
+    try {
+      await onRename(chat.id, title);
+      setMode('idle');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const confirmDelete = async (): Promise<void> => {
+    if (onDelete === undefined) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await onDelete(chat.id);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+      setBusy(false);
+    }
+  };
+  const onRenameKey = (event: ReactKeyboardEvent<HTMLInputElement>): void => {
+    if (event.key === 'Enter') { event.preventDefault(); void saveName(); }
+    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setDraft(chat.title); setMode('idle'); }
+  };
+
+  if (mode === 'rename') {
+    return (
+      <li className="chat-list-row" data-editing>
+        <label className="sr-only" htmlFor={`rename-${chat.id}`}>Chat name</label>
+        <input
+          id={`rename-${chat.id}`}
+          ref={input}
+          value={draft}
+          maxLength={120}
+          disabled={busy}
+          onChange={(event) => setDraft(event.target.value)}
+          onKeyDown={onRenameKey}
+          onBlur={() => { void saveName(); }}
+          className="h-8 w-full rounded-lg bg-surface px-2 text-sm font-semibold text-ink outline-none ring-1 ring-violet-ink"
+        />
+        {error === null ? null : <p role="alert" className="mt-1 px-0.5 text-xs text-coral-ink">{error}</p>}
+      </li>
+    );
+  }
+  if (mode === 'confirm') {
+    return (
+      <li className="chat-list-row" data-confirm>
+        <p className="truncate text-sm font-semibold text-ink">{`Delete “${chat.title}”?`}</p>
+        <p className="text-xs text-ink-muted">Its messages and traces go. The change log keeps its entries.</p>
+        <div className="mt-2 flex gap-1.5">
+          <button type="button" disabled={busy} onClick={() => { void confirmDelete(); }} className="inline-flex h-8 items-center rounded-[0.625rem] bg-coral-ink px-3 text-[13px] font-bold text-canvas outline-none focus-visible:ring-2 focus-visible:ring-violet-ink disabled:opacity-50">Delete</button>
+          <button type="button" disabled={busy} onClick={() => { setMode('idle'); setError(null); }} className="chat-soft inline-flex h-8 items-center rounded-[0.625rem] bg-surface-2 px-3 text-[13px] font-bold text-ink outline-none focus-visible:ring-2 focus-visible:ring-violet-ink">Cancel</button>
+        </div>
+        {error === null ? null : <p role="alert" className="mt-1.5 text-xs text-coral-ink">{error}</p>}
+      </li>
+    );
+  }
+  return (
+    <li className={cn('chat-list-item group relative', actions && 'has-actions')}>
+      <button
+        type="button"
+        disabled={chat.unreadable === true}
+        aria-current={on ? 'true' : undefined}
+        onClick={() => onSelect(chat.id)}
+        className="chat-list-row chat-list-pick"
+      >
+        <span className={cn('block truncate text-sm font-semibold', chat.unreadable ? 'text-ink-muted' : 'text-ink')}>{chat.title}</span>
+        <span className="block truncate text-[13px] text-ink-muted">{subline(chat, now)}</span>
+      </button>
+      {!actions || chat.unreadable ? null : (
+        <span className="chat-row-actions">
+          {onRename === undefined ? null : (
+            <button type="button" aria-label={`Rename ${chat.title}`} title="Rename" onClick={() => { setDraft(chat.title); setMode('rename'); }} className="chat-row-action">
+              <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          )}
+          {onDelete === undefined ? null : (
+            <button type="button" aria-label={`Delete ${chat.title}`} title="Delete" onClick={() => setMode('confirm')} className="chat-row-action">
+              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          )}
+        </span>
+      )}
+    </li>
+  );
+}

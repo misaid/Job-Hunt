@@ -47,6 +47,10 @@ export interface ChatState {
   select(id: string | null): void;
   /** Starts a fresh conversation. The chat file is created with the first message, so empty chats never pile up. */
   newChat(): Promise<void>;
+  /** Renames a saved chat. Throws with the server's message when it is refused. */
+  rename(id: string, title: string): Promise<void>;
+  /** Deletes a saved chat (its traces too; the change log keeps its entries). Throws when refused, e.g. while it runs. */
+  remove(id: string): Promise<void>;
   reload(): void;
   dismissError(): void;
 }
@@ -202,6 +206,28 @@ export function ChatProvider({ draftsWaiting, children }: { draftsWaiting: numbe
 
   const newChat = useCallback(async (): Promise<void> => { select(null); }, [select]);
 
+  const rename = useCallback(async (id: string, title: string): Promise<void> => {
+    const res = await fetch(chatPath(id), {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json', ...authHeaders() },
+      body: JSON.stringify({ title }),
+      credentials: 'same-origin',
+    });
+    const text = await res.text();
+    if (!res.ok) throw new Error(errorMessageFrom(text, res.status));
+    const saved = JSON.parse(text) as StoredChat;
+    if (!mounted.current) return;
+    setChats((prev) => prev.map((c) => (c.id === id ? { ...c, title: saved.title } : c)));
+    setActive((prev) => (prev !== null && prev.id === id ? { ...prev, title: saved.title } : prev));
+  }, []);
+
+  const remove = useCallback(async (id: string): Promise<void> => {
+    await sendJson('DELETE', chatPath(id));
+    if (!mounted.current) return;
+    setChats((prev) => prev.filter((c) => c.id !== id));
+    if (activeIdRef.current === id) select(null);
+  }, [select]);
+
   const reload = useCallback((): void => {
     void loadConnection();
     void loadList();
@@ -309,8 +335,8 @@ export function ChatProvider({ draftsWaiting, children }: { draftsWaiting: numbe
 
   const value = useMemo<ChatState>(() => ({
     connection, connectionError, chats, active, activeId, running, runChatId, liveEvents, pendingText, error, draftsWaiting, changes, ready,
-    send, cancel, select, newChat, reload, dismissError,
-  }), [connection, connectionError, chats, active, activeId, running, runChatId, liveEvents, pendingText, error, draftsWaiting, changes, ready, send, cancel, select, newChat, reload, dismissError]);
+    send, cancel, select, newChat, rename, remove, reload, dismissError,
+  }), [connection, connectionError, chats, active, activeId, running, runChatId, liveEvents, pendingText, error, draftsWaiting, changes, ready, send, cancel, select, newChat, rename, remove, reload, dismissError]);
 
   return <ChatContext.Provider value={value}>{children}</ChatContext.Provider>;
 }
@@ -333,6 +359,24 @@ export interface RunStep {
   ms: number | null;
   /** The refusal or error text on a failed call. */
   reason: string | null;
+  /** What the call was asked, in a few words ("limit 5 · status applied"), for the trace row's quiet second line. */
+  detail: string | null;
+}
+
+/** A tool call's arguments as one short line: the first few scalar values, keys in plain words. */
+export function argsLine(args: unknown, max = 60): string | null {
+  if (!isRecord(args)) return null;
+  const parts: string[] = [];
+  for (const [key, value] of Object.entries(args)) {
+    if (typeof value !== 'string' && typeof value !== 'number' && typeof value !== 'boolean') continue;
+    const text = typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : String(value);
+    if (text === '') continue;
+    parts.push(`${key.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').toLowerCase()} ${text}`);
+    if (parts.length === 3) break;
+  }
+  if (parts.length === 0) return null;
+  const line = parts.join(' · ');
+  return line.length > max ? `${line.slice(0, max - 1)}…` : line;
 }
 
 /** Each tool call with its result, in call order. */
@@ -341,13 +385,13 @@ export function runSteps(events: readonly AgentEvent[]): RunStep[] {
   const byId = new Map<string, RunStep>();
   for (const e of events) {
     if (e.type === 'tool_call') {
-      const step: RunStep = { id: e.id, name: e.name, label: toolLabel(e.name), ok: null, ms: null, reason: null };
+      const step: RunStep = { id: e.id, name: e.name, label: toolLabel(e.name), ok: null, ms: null, reason: null, detail: argsLine(e.args) };
       steps.push(step);
       byId.set(e.id, step);
     } else if (e.type === 'tool_result') {
       let step = byId.get(e.id);
       if (step === undefined) {
-        step = { id: e.id, name: e.name, label: toolLabel(e.name), ok: null, ms: null, reason: null };
+        step = { id: e.id, name: e.name, label: toolLabel(e.name), ok: null, ms: null, reason: null, detail: null };
         steps.push(step);
         byId.set(e.id, step);
       }
@@ -471,17 +515,29 @@ export function stopNote(summary: ChatRunSummary | null | undefined, connection:
   }
 }
 
-/** Chats split into Today and Earlier by their last update, in the reader's time zone. */
-export function groupByDay(chats: readonly ChatSummary[], now: Date): { label: 'Today' | 'Earlier'; chats: ChatSummary[] }[] {
-  const today = now.toDateString();
-  const isToday = (c: ChatSummary): boolean => {
+export type RecencyLabel = 'Today' | 'Yesterday' | 'Previous 7 days' | 'Older';
+
+/**
+ * Chats grouped by their last update, in the reader's time zone, the way claude.ai and ChatGPT group theirs: Today,
+ * Yesterday, Previous 7 days, Older. Shared by the Chat tab's list and the buddy's recent-chats menu. Empty groups are left out.
+ */
+export function groupByRecency(chats: readonly ChatSummary[], now: Date): { label: RecencyLabel; chats: ChatSummary[] }[] {
+  const startOf = (d: Date): number => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const today = startOf(now);
+  const DAY = 86_400_000;
+  const labelOf = (c: ChatSummary): RecencyLabel => {
     const d = new Date(c.updatedAt);
-    return !Number.isNaN(d.getTime()) && d.toDateString() === today;
+    if (Number.isNaN(d.getTime())) return 'Older';
+    const day = startOf(d);
+    // Calendar days, so a DST change never moves a chat across a boundary.
+    const ago = Math.round((today - day) / DAY);
+    if (ago <= 0) return 'Today';
+    if (ago === 1) return 'Yesterday';
+    if (ago <= 7) return 'Previous 7 days';
+    return 'Older';
   };
-  return [
-    { label: 'Today' as const, chats: chats.filter(isToday) },
-    { label: 'Earlier' as const, chats: chats.filter((c) => !isToday(c)) },
-  ].filter((group) => group.chats.length > 0);
+  const order: RecencyLabel[] = ['Today', 'Yesterday', 'Previous 7 days', 'Older'];
+  return order.map((label) => ({ label, chats: chats.filter((c) => labelOf(c) === label) })).filter((group) => group.chats.length > 0);
 }
 
 /** The open chat's name for headers: its saved title, the list's while it loads, or "New chat" before the first message. */

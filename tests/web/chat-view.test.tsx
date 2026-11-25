@@ -105,13 +105,24 @@ beforeEach(() => {
       if (saved) stored = { ...stored, title: saved.title, turns: [...stored.turns, ...saved.turns] };
       return new Response(streamBody(streamLines, Math.min(holdAt, streamLines.length)), { status: 200, headers: { 'content-type': 'application/x-ndjson' } });
     }
+    if (url.startsWith('/api/chat/chats/c_') && method === 'PATCH') {
+      const id = url.split('/').pop() as string;
+      const title = (JSON.parse(String(init?.body)) as { title: string }).title;
+      chats = chats.map((c) => (c.id === id ? { ...c, title } : c));
+      return ok({ id, title, createdAt: stored.createdAt, updatedAt: stored.updatedAt, turns: [] });
+    }
+    if (url.startsWith('/api/chat/chats/c_') && method === 'DELETE') {
+      const id = url.split('/').pop() as string;
+      chats = chats.filter((c) => c.id !== id);
+      return ok({ deleted: true });
+    }
     if (url === `/api/chat/chats/${CHAT_ID}`) return ok(stored);
     return new Response('{}', { status: 404 });
   }));
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); window.location.hash = ''; });
 
-const composer = () => screen.getByRole('textbox', { name: 'Message' }) as HTMLInputElement;
+const composer = () => screen.getByRole('textbox', { name: 'Message' }) as HTMLTextAreaElement;
 async function ask(text: string): Promise<void> {
   await waitFor(() => expect(composer().disabled).toBe(false));
   fireEvent.change(composer(), { target: { value: text } });
@@ -161,7 +172,7 @@ describe('Chat tab', () => {
     await screen.findByText('Two match. Acme has the stronger fit.');
     const refused = screen.getAllByText(/Send message/).map((n) => n.closest('[data-tone]')).find((n) => n !== null) as HTMLElement;
     expect(refused.getAttribute('data-tone')).toBe('coral');
-    expect(refused.className).toContain('bg-coral-soft');
+    expect(within(refused).getByText('Send message, refused').className).toContain('text-coral-ink');
     const done = screen.getAllByText('List jobs').map((n) => n.closest('[data-tone]')).find((n) => n !== null) as HTMLElement;
     expect(done.getAttribute('data-tone')).toBe('mint');
   });
@@ -233,20 +244,112 @@ describe('Chat tab', () => {
     expect(composer().disabled).toBe(false);
   });
 
-  it('groups the history by day: Today and Earlier', async () => {
+  it('groups the history by recency: Today, Yesterday, Previous 7 days, Older', async () => {
+    const daysAgo = (n: number) => { const d = new Date(); d.setDate(d.getDate() - n); return d.toISOString(); };
     chats = [
-      { id: 'c_00000000000000b1', title: 'Quiet connections', updatedAt: new Date().toISOString(), preview: 'Three people have not answered.' },
-      { id: 'c_00000000000000b2', title: 'Compare my variants', updatedAt: '2026-01-05T10:00:00.000Z', preview: 'M2 got the most replies.' },
+      { id: 'c_00000000000000b1', title: 'Quiet connections', updatedAt: daysAgo(0), preview: 'Three people have not answered.' },
+      { id: 'c_00000000000000b4', title: 'Best fit this week', updatedAt: daysAgo(1), preview: 'Acme leads.' },
+      { id: 'c_00000000000000b2', title: 'Compare my variants', updatedAt: daysAgo(4), preview: 'M2 got the most replies.' },
       { id: 'c_00000000000000b3', title: 'Who replied at Acme?', updatedAt: '2026-01-04T10:00:00.000Z', preview: 'Priya answered.' },
     ];
     render(<App />);
     const history = await screen.findByRole('complementary', { name: 'Chats' });
     const today = await within(history).findByRole('group', { name: 'Today' });
-    const earlier = within(history).getByRole('group', { name: 'Earlier' });
     expect(within(today).getByText('Quiet connections')).toBeTruthy();
-    expect(within(earlier).getByText('Compare my variants')).toBeTruthy();
-    expect(within(earlier).getByText('Who replied at Acme?')).toBeTruthy();
+    expect(within(within(history).getByRole('group', { name: 'Yesterday' })).getByText('Best fit this week')).toBeTruthy();
+    expect(within(within(history).getByRole('group', { name: 'Previous 7 days' })).getByText('Compare my variants')).toBeTruthy();
+    expect(within(within(history).getByRole('group', { name: 'Older' })).getByText('Who replied at Acme?')).toBeTruthy();
     expect(within(today).queryByText('Compare my variants')).toBeNull();
+    // The search narrows the list by title or preview.
+    fireEvent.change(within(history).getByRole('searchbox', { name: 'Search chats' }), { target: { value: 'priya' } });
+    expect(within(history).getByText('Who replied at Acme?')).toBeTruthy();
+    expect(within(history).queryByText('Quiet connections')).toBeNull();
+  });
+
+  it('renames a chat from its row (PATCH) and deletes one after a confirm (DELETE)', async () => {
+    chats = [
+      { id: 'c_00000000000000d1', title: 'Old name', updatedAt: new Date().toISOString(), preview: 'Hi.' },
+      { id: 'c_00000000000000d2', title: 'Throwaway', updatedAt: new Date().toISOString(), preview: 'Bye.' },
+    ];
+    render(<App />);
+    const history = await screen.findByRole('complementary', { name: 'Chats' });
+    fireEvent.click(await within(history).findByRole('button', { name: 'Rename Old name' }));
+    const field = within(history).getByRole('textbox', { name: 'Chat name' });
+    fireEvent.change(field, { target: { value: 'Calgary roles' } });
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(await within(history).findByText('Calgary roles')).toBeTruthy();
+    expect(fetches).toContain('PATCH /api/chat/chats/c_00000000000000d1');
+
+    fireEvent.click(within(history).getByRole('button', { name: 'Delete Throwaway' }));
+    expect(fetches).not.toContain('DELETE /api/chat/chats/c_00000000000000d2');
+    fireEvent.click(within(history).getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(within(history).queryByText('Throwaway')).toBeNull());
+    expect(fetches).toContain('DELETE /api/chat/chats/c_00000000000000d2');
+  });
+
+  it('a starter prompt sends through the usual send path', async () => {
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: 'List my best-fit jobs' }));
+    await waitFor(() => expect(fetches).toContain(`POST /api/chat/chats/${CHAT_ID}/messages`));
+  });
+
+  it('Enter sends, Shift+Enter does not', async () => {
+    render(<App />);
+    await waitFor(() => expect(composer().disabled).toBe(false));
+    fireEvent.change(composer(), { target: { value: 'line one' } });
+    fireEvent.keyDown(composer(), { key: 'Enter', shiftKey: true });
+    expect(fetches).not.toContain('POST /api/chat/chats');
+    fireEvent.keyDown(composer(), { key: 'Enter' });
+    await waitFor(() => expect(fetches).toContain(`POST /api/chat/chats/${CHAT_ID}/messages`));
+    expect(composer().value).toBe('');
+  });
+
+  it('the Chats button opens the list as a drawer and Esc closes it', async () => {
+    render(<App />);
+    const toggle = await screen.findByRole('button', { name: 'Chats' });
+    const side = screen.getByRole('complementary', { name: 'Chats' });
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(side.getAttribute('data-open')).toBe('false');
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(side.getAttribute('data-open')).toBe('true');
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(side.getAttribute('data-open')).toBe('false');
+    expect(document.activeElement).toBe(toggle);
+  });
+
+  it('copies an answer as its raw Markdown, renders it formatted, and folds the tool work into one toggle', async () => {
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    const md = 'Two match. **Acme** leads.\n\n- one\n- two';
+    streamLines = [...RUN_EVENTS.slice(0, -2), { type: 'text', text: md }, RUN_EVENTS[RUN_EVENTS.length - 1]!, { type: 'saved', chatId: CHAT_ID, title: 'Which roles fit me?', turns: savedTurns(RUN_EVENTS, md) }];
+    render(<App />);
+    await ask('Which roles fit me?');
+    expect((await screen.findByText('Acme', { selector: 'strong' })).tagName).toBe('STRONG');
+    fireEvent.click(screen.getByRole('button', { name: 'Copy answer' }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(md));
+    const trace = screen.getByRole('button', { name: /Used 3 tools/ });
+    expect(trace.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(trace);
+    expect(trace.getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('has no run details panel; the (i) popover holds the run, its changes and the trace download', async () => {
+    render(<App />);
+    await ask('Which roles fit me?');
+    await screen.findByText('Two match. Acme has the stronger fit.');
+    expect(screen.queryByRole('complementary', { name: 'Run details' })).toBeNull();
+    const info = screen.getByRole('button', { name: 'Run details' });
+    expect(info.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(info);
+    const pop = await screen.findByRole('dialog', { name: 'Run details' });
+    expect(within(pop).getByText('Last run')).toBeTruthy();
+    expect(within(pop).getByText('2 of 20')).toBeTruthy();
+    expect(within(pop).getByText('This run changed nothing.')).toBeTruthy();
+    expect(within(pop).getByRole('button', { name: 'Download trace' })).toBeTruthy();
+    fireEvent.keyDown(pop, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'Run details' })).toBeNull();
+    expect(document.activeElement).toBe(info);
   });
 
   it('lists an unreadable chat as unreadable and still lists the rest', async () => {
@@ -264,21 +367,21 @@ describe('Chat tab', () => {
 
   it('heads the conversation with the open chat, and marks an unsaved new chat in the history', async () => {
     const now = new Date().toISOString();
-    chats = [{ id: CHAT_ID, title: 'Which roles fit me?', createdAt: now, updatedAt: now, preview: 'Two match.' }] as ChatListItem[];
+    chats = [{ id: CHAT_ID, title: 'Which roles fit me?', updatedAt: now, preview: 'Two match.' }];
     stored = { ...stored, title: 'Which roles fit me?', turns: savedTurns(RUN_EVENTS, 'Two match. Acme has the stronger fit.') };
     render(<App />);
     const history = await screen.findByRole('complementary', { name: 'Chats' });
-    const fresh = within(history).getByRole('button', { name: /New chat/ });
+    const fresh = within(history).getByRole('button', { name: /Not saved yet/ });
     expect(fresh.getAttribute('aria-current')).toBe('true');
     expect(screen.getByRole('heading', { name: 'New chat' })).toBeTruthy();
 
-    fireEvent.click(await within(history).findByRole('button', { name: /Which roles fit me\?/ }));
+    fireEvent.click(await within(history).findByRole('button', { name: /^Which roles fit me\?/ }));
     expect(await screen.findByRole('heading', { name: 'Which roles fit me?' })).toBeTruthy();
-    expect(within(history).queryByRole('button', { name: /^New chat/ })).toBeNull();
-    expect(within(history).getByRole('button', { name: /Which roles fit me\?/ }).getAttribute('aria-current')).toBe('true');
+    expect(within(history).queryByRole('button', { name: /Not saved yet/ })).toBeNull();
+    expect(within(history).getByRole('button', { name: /^Which roles fit me\?/ }).getAttribute('aria-current')).toBe('true');
 
     fireEvent.click(screen.getByRole('button', { name: 'New chat' }));
     expect(await screen.findByRole('heading', { name: 'New chat' })).toBeTruthy();
-    expect(within(history).getByRole('button', { name: /^New chat/ }).getAttribute('aria-current')).toBe('true');
+    expect(within(history).getByRole('button', { name: /Not saved yet/ }).getAttribute('aria-current')).toBe('true');
   });
 });
