@@ -30,7 +30,7 @@ function NumField({ value, onChange, min, max, scale = 1, ...rest }: { value: nu
 /** One group of settings: what it is on the left, its fields on the right. Groups are divided by a rule, not boxed. */
 function Section({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
   return (
-    <section className="grid gap-4 py-6 first:pt-0 last:pb-0 md:grid-cols-[13rem_minmax(0,1fr)] md:gap-8">
+    <section className="grid gap-4 py-6 first:pt-0 last:pb-0 md:grid-cols-[13rem_minmax(0,52rem)] md:gap-8">
       <div>
         <h2 className="card-h">{title}</h2>
         {note === undefined ? null : <p className="mt-1 text-[13px] leading-snug text-ink-muted">{note}</p>}

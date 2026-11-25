@@ -22,7 +22,7 @@ export interface ChatProps {
  * The Chat tab, laid out like the frontier chat pages: the conversation list on the left (New chat at the top, grouped by
  * recency, searchable, rename and delete on each row), the thread in one centred reading column, and the composer pinned
  * under it. The run's numbers, changes and trace sit behind the (i) by the model chip. On a phone the list is a drawer
- * opened from the thread header. The page uses the wide page rule, like the Board.
+ * opened from the thread header. 
  */
 export default function Chat({ onOpenSettings, onReview, onOpenJob }: ChatProps) {
   const chat = useChat();
@@ -80,7 +80,7 @@ export default function Chat({ onOpenSettings, onReview, onOpenJob }: ChatProps)
   const empty = <ChatUnavailable chat={chat} onOpenSettings={onOpenSettings} />;
 
   return (
-    <section className="page-stack page-wide">
+    <section className="page-stack">
       <div className="surface-card page-bar text-sm text-ink-muted">
         <Segmented label="Chat view" value={view} options={[['chat', 'Chat'], ['changes', 'Changes']]} onChange={setView} />
         <span className="ml-auto flex items-center gap-x-4">
@@ -249,7 +249,7 @@ function ChangesView({ chats }: { chats: readonly ChatSummary[] }) {
     }
   };
   return (
-    <section aria-label="Changes" className="surface-card card-pad mx-auto w-full max-w-[var(--jh-page)] rounded-2xl bg-surface">
+    <section aria-label="Changes" className="surface-card card-pad rounded-2xl bg-surface">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="card-h">Changes made by chat</h2>
