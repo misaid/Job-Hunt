@@ -56,20 +56,28 @@ export function StepTrace({ events, durationMs, defaultOpen = false }: { events:
   );
 }
 
-/** The run in progress: a loader, the step it is on, the time so far, and the tool chips as they land. */
+function liveStepText(events: readonly AgentEvent[]): string {
+  const step = modelSteps(events);
+  return step === 0 ? 'Thinking' : `Working · step ${step}`;
+}
+
+/**
+ * The run in progress: a loader, the step it is on, the time so far, and the tool chips as they land. It is visual only:
+ * the thread holds the log busy during a run and speaks the step through its own status line (see ChatThread), so a
+ * screen reader hears each step once, not a ticking clock or every chip.
+ */
 export function LiveTrace({ events, startedAt }: { events: readonly AgentEvent[]; startedAt: number }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const id = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(id);
   }, []);
-  const step = modelSteps(events);
   return (
     <div data-testid="live-trace" className="text-[13px] text-ink-muted">
-      <div className="flex items-center gap-2 font-semibold" role="status">
+      <div className="flex items-center gap-2 font-semibold">
         <PixelLoader size="xs" />
-        <span>{step === 0 ? 'Thinking' : `Working · step ${step}`}</span>
-        <span className="ml-auto font-medium tabular-nums">{`${Math.max(0, Math.round((now - startedAt) / 1000))}s`}</span>
+        <span>{liveStepText(events)}</span>
+        <span data-testid="live-elapsed" aria-hidden="true" className="ml-auto font-medium tabular-nums">{`${Math.max(0, Math.round((now - startedAt) / 1000))}s`}</span>
       </div>
       <ToolChips steps={runSteps(events)} />
     </div>
@@ -201,7 +209,11 @@ export function ChatThread({ turns, live, connection, onReview, onOpenJob, empty
   const lastAssistant = turns.reduce((last, turn, i) => (turn.role === 'assistant' ? i : last), -1);
   const nothing = turns.length === 0 && live === null;
   return (
-    <div ref={windowRef} role="log" aria-label={label} tabIndex={0} className={cn('min-h-0 overflow-y-auto overscroll-contain rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-violet-ink', className)}>
+    <>
+    {/* While a run streams the log is busy, so its chips and partial text are not read out one by one; the step line
+        below is the only thing spoken until the run ends and the saved answer lands in the log. */}
+    {live === null ? null : <p role="status" className="sr-only">{liveStepText(live.events)}</p>}
+    <div ref={windowRef} role="log" aria-label={label} aria-busy={live !== null} tabIndex={0} className={cn('min-h-0 overflow-y-auto overscroll-contain rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-violet-ink', className)}>
       {nothing ? empty ?? null : (
         <div className="space-y-3 p-0.5">
           {turns.map((turn, i) => {
@@ -240,6 +252,7 @@ export function ChatThread({ turns, live, connection, onReview, onOpenJob, empty
         </div>
       )}
     </div>
+    </>
   );
 }
 
