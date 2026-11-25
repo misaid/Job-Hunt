@@ -94,7 +94,7 @@ export const normaliseText = (value: string): string =>
 const MIN_TRUNCATED_PREFIX = 40;
 
 /** True when the preview is the whole text, or an ellipsis-cut start of it that is long enough to be telling. */
-function previewShowsText(snippet: string, text: string): boolean {
+export function previewShowsText(snippet: string, text: string): boolean {
   const shown = normaliseText(snippet);
   const wanted = normaliseText(text);
   if (wanted === '') return false;

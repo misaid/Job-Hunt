@@ -56,6 +56,27 @@ describe('variantDraft', () => {
     expect(res.check.ok).toBe(true);
   });
 
+  it('fills role and company from the campaign the owner is viewing when the person has no history and sits in two campaigns', async () => {
+    const first = deps.store.createCampaign({ company: 'Catalis', roleTitle: 'Developer I (Edmonton)', jobDescription: 'Build.' });
+    const second = deps.store.createCampaign({ company: 'Catalis', roleTitle: 'Developer I', jobDescription: 'Build.' });
+    const mark = deps.store.upsertPerson({
+      profileSlug: 'mark', name: 'Mark Singh', headline: 'Lead', company: 'Old Co',
+      profileUrl: 'https://www.linkedin.com/in/mark/', degree: 1,
+    });
+    deps.store.setPersonRelationship(mark.id, 'connected', 1);
+    const breakdown = { functionRelevance: 40, persona: 18, personaKind: 'peer' as const, degreeBonus: 8, mutualBonus: 4, unknownTitlePenalty: 0, total: 70 };
+    deps.store.upsertTarget(first.id, mark.id, 70, breakdown);
+    deps.store.upsertTarget(second.id, mark.id, 70, breakdown);
+    const v = save('Hi [first name], the [role] role at [company].');
+    const res = await make().variantDraft(mark.id, v.id, second.id);
+    expect(res.text).toBe('Hi Mark, the Developer I role at Catalis.');
+    expect(res.unfilled).toEqual([]);
+    // A campaign the person is not a target of is ignored rather than trusted.
+    const other = deps.store.createCampaign({ company: 'Elsewhere', roleTitle: 'Other', jobDescription: 'Build.' });
+    const ignored = await make().variantDraft(mark.id, v.id, other.id);
+    expect(ignored.text).not.toContain('Elsewhere');
+  });
+
   it('uses the person company and no role when no campaign has this person as a target', async () => {
     const lone = deps.store.upsertPerson({
       profileSlug: 'sam', name: 'Sam Lee', headline: 'PM', company: 'Solo Inc',

@@ -578,7 +578,7 @@ function PersonPane({ personId, mediaKey, title, subtitle, score, rung, snoozedA
     // Personalize reworks what the owner has in the editor (hand-filled tokens included), not the bare template.
     const ownText = path === 'personalize' && draft !== null && draft.trim() !== '' ? { text: draft } : {};
     try {
-      const result = await postJson<VariantDraftResult>(`${base}/${path}`, { variantId: id, ...ownText });
+      const result = await postJson<VariantDraftResult>(`${base}/${path}`, { variantId: id, ...ownText, ...(campaignId === undefined ? {} : { campaignId }) });
       if (seq !== fillSeq.current) return;
       const seed = variantSeed(result, editsAtStart, edits.current, flow.state.reviewing || flow.sending);
       if (seed === null) {

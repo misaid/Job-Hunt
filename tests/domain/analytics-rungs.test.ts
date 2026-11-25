@@ -329,6 +329,23 @@ describe('detected replies in the replied_awaiting rung', () => {
     expect(entries[0]?.detail).toBe('Thread read, your turn');
   });
 
+  it('stops waiting when the thread read after the reply ends with your own message, even one sent outside the app with no known date', () => {
+    const answered = (messages: Array<{ direction: 'in' | 'out'; text: string }>, readAt = '2026-10-19T03:00:00.000Z') => state({
+      people: [{ ...person(1), relationship: 'connected', thread: { readAt, messages } }],
+      targets: [target('per_1', 60, 'messaged')],
+      interactions: [
+        event('message_sent', 'per_1', '2026-10-18T00:00:00.000Z'),
+        event('reply_detected', 'per_1', '2026-10-19T00:00:00.000Z', { text: 'Can you forward your resume?' }),
+        event('message_external', 'per_1', '2026-10-19T03:00:00.000Z', { text: 'Resume attached', dateKnown: false }),
+      ],
+    });
+    const mine = [{ direction: 'in' as const, text: 'Can you forward your resume?' }, { direction: 'out' as const, text: 'Resume attached' }];
+    expect(todayRungs(answered(mine), NOW).groups.find((g) => g.rung === 'replied_awaiting')?.entries ?? []).toHaveLength(0);
+    // Their message is the last one, or the thread was read before the reply arrived: still your turn.
+    expect(todayRungs(answered([...mine, { direction: 'in', text: 'Thanks' }]), NOW).groups.find((g) => g.rung === 'replied_awaiting')?.entries ?? []).toHaveLength(1);
+    expect(todayRungs(answered(mine, '2026-10-18T12:00:00.000Z'), NOW).groups.find((g) => g.rung === 'replied_awaiting')?.entries ?? []).toHaveLength(1);
+  });
+
   it('keeps the not-opened label when a newer reply was detected after the last read', () => {
     const stale = state({
       people: [{ ...person(1), relationship: 'connected', thread: { readAt: '2026-10-19T00:00:00.000Z', messages: [] } }],

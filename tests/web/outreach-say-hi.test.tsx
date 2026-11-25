@@ -149,7 +149,7 @@ describe('Outreach say-hi picker', () => {
     await user.click(await screen.findByRole('radio', { name: /M1/ }));
     const box = (await screen.findByRole('textbox')) as HTMLTextAreaElement;
     expect(box.value).toBe('Hi Dana, I saw the role at Acme.');
-    expect(posts.find((post) => post.url.endsWith('/variant-draft'))).toEqual({ url: '/api/person/a1/variant-draft', body: { variantId: 'var_m1' } });
+    expect(posts.find((post) => post.url.endsWith('/variant-draft'))).toEqual({ url: '/api/person/a1/variant-draft', body: { variantId: 'var_m1', campaignId: 'c1' } });
     expect(screen.getByRole('radio', { name: /M1/ }).getAttribute('aria-checked')).toBe('true');
     expect(await screen.findByRole('button', { name: /Personalize/ })).toBeTruthy();
     await waitFor(() => expect(screen.getByText('Filled from M1')).toBeTruthy());
@@ -233,7 +233,7 @@ describe('Outreach say-hi picker', () => {
     await screen.findByRole('textbox');
     await user.click(await screen.findByRole('button', { name: /Personalize/ }));
     await waitFor(() => expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('Hi Dana, Claude wrote this for you.'));
-    expect(posts.find((post) => post.url.endsWith('/personalize'))?.body).toEqual({ variantId: 'var_m1', text: 'Hi Dana, I saw the role at Acme.' });
+    expect(posts.find((post) => post.url.endsWith('/personalize'))?.body).toEqual({ variantId: 'var_m1', campaignId: 'c1', text: 'Hi Dana, I saw the role at Acme.' });
   });
 
   it('a view-only dashboard says so, turns the cards off and keeps no pick', async () => {
@@ -457,7 +457,7 @@ describe('Outreach say-hi picker', () => {
     await user.click(await screen.findByRole('radio', { name: /M1/ }));
     await user.type(await screen.findByRole('textbox'), ' Sam says hi.');
     await user.click(screen.getByRole('button', { name: /Personalize/ }));
-    await waitFor(() => expect(posts.find((post) => post.url.endsWith('/personalize'))?.body).toEqual({ variantId: 'var_m1', text: 'Hi Dana, I saw the role at Acme. Sam says hi.' }));
+    await waitFor(() => expect(posts.find((post) => post.url.endsWith('/personalize'))?.body).toEqual({ variantId: 'var_m1', campaignId: 'c1', text: 'Hi Dana, I saw the role at Acme. Sam says hi.' }));
   });
 
   it('a pick that replaces edited text offers Undo, which brings back the text, the variant and the radio', async () => {
