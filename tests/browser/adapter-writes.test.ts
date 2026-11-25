@@ -331,6 +331,11 @@ function fakeMessagingSession(opts: {
   otherBubble?: FakeHistory;
   /** Reading the target bubble's own element throws (it detached). */
   bubbleUnreadable?: boolean;
+  /**
+   * LinkedIn restores `leftover` this many waits AFTER the profile loads (the real page showed it about a second after
+   * navigation). Nothing is open at load. A Message click made while it is open leaves it open: the target never opens.
+   */
+  restoreLeftoverAfterNav?: number;
 }) {
   const overlayClosable = opts.overlayClosable ?? true;
   const confirm = opts.confirm ?? true;
@@ -347,7 +352,8 @@ function fakeMessagingSession(opts: {
   const events: string[] = [];
   const bubbleRoles: string[] = [];
   const pageRoles: string[] = [];
-  let open: string | null = opts.leftover ?? null;
+  let open: string | null = opts.restoreLeftoverAfterNav === undefined ? opts.leftover ?? null : null;
+  let restoreIn: number | null = null;
   let pollsUntilSwitch: number | null = null;
   let draft = '';
   let sentText = '';
@@ -463,10 +469,18 @@ function fakeMessagingSession(opts: {
   const overlayLists = [...(other ? [other] : []), ...(history ? [history] : [])];
 
   const page = {
-    goto: async (url: string) => { events.push(`goto:${url}`); return null; },
+    goto: async (url: string) => {
+      events.push(`goto:${url}`);
+      if (opts.restoreLeftoverAfterNav !== undefined) restoreIn = opts.restoreLeftoverAfterNav;
+      return null;
+    },
     url: () => `https://www.linkedin.com/in/${opts.landingSlug ?? opts.slug}/`,
     content: async () => `<html data-open="${open ?? 'none'}"></html>`,
     waitForTimeout: async () => {
+      if (restoreIn !== null) {
+        restoreIn -= 1;
+        if (restoreIn <= 0) { open = opts.leftover ?? null; restoreIn = null; }
+      }
       history?.tick();
       other?.tick();
       if (pollsUntilSwitch !== null) {
@@ -508,6 +522,8 @@ function fakeMessagingSession(opts: {
               events.push('message-click');
               if (opts.noComposer) {
                 open = null;
+              } else if (opts.restoreLeftoverAfterNav !== undefined && open === opts.leftover) {
+                // The restored thread is still open: LinkedIn keeps it and does not open the target.
               } else if (opts.staleOnMessageClick && opts.leftover) {
                 open = opts.leftover;
                 pollsUntilSwitch = opts.switchAfterPolls ?? Infinity;
@@ -553,6 +569,15 @@ describe('PlaywrightBrowser readThread leaves no conversation in the way', () =>
 
 const msg = (n: number, direction: 'in' | 'out' = n % 2 ? 'in' : 'out'): ['in' | 'out', string] => [direction, `message ${n}`];
 const batch = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => msg(from + i));
+
+describe('PlaywrightBrowser readThread after LinkedIn restores the previous conversation', () => {
+  it('waits for the restore, closes it, and reads the right person\'s thread', async () => {
+    const { handle, events } = fakeMessagingSession({ slug: 'parinay-kapoor', leftover: 'abdxl', restoreLeftoverAfterNav: 3 });
+    const browser = new PlaywrightBrowser(handle, tempDir());
+    await expect(browser.readThreadFull('parinay-kapoor', 'Parinay Kapoor')).resolves.toMatchObject({ messages: expect.any(Array) });
+    expect(events.indexOf('close-click')).toBeLessThan(events.indexOf('message-click'));
+  });
+});
 
 describe('PlaywrightBrowser readThreadFull scrolls up until the stop condition holds', () => {
   const history = (): FakeHistory => ({ initial: batch(21, 30), older: [batch(11, 20), batch(1, 10)] });
@@ -778,6 +803,23 @@ describe('PlaywrightBrowser message targeting', () => {
       .resolves.toMatchObject({ status: 'sent' });
     expect(events).toContain('fill:parinay-kapoor');
     expect(delivered).toEqual([{ to: 'parinay-kapoor', text: 'Hey Parinay' }]);
+  });
+
+  it('waits for LinkedIn to restore the previous conversation after the profile loads, closes it, then sends to the right person', async () => {
+    const { handle, delivered, events } = fakeMessagingSession({ slug: 'parinay-kapoor', leftover: 'abdxl', restoreLeftoverAfterNav: 3 });
+    const browser = new PlaywrightBrowser(handle, tempDir());
+    await expect(browser.sendMessage('parinay-kapoor', 'Hey Parinay', 'Parinay Kapoor')).resolves.toMatchObject({ status: 'sent' });
+    expect(events).toContain('close-click');
+    expect(events.indexOf('close-click')).toBeLessThan(events.indexOf('message-click'));
+    expect(delivered).toEqual([{ to: 'parinay-kapoor', text: 'Hey Parinay' }]);
+  });
+
+  it('still sends nothing when the restored conversation cannot be closed', async () => {
+    const { handle, delivered, events } = fakeMessagingSession({ slug: 'parinay-kapoor', leftover: 'abdxl', restoreLeftoverAfterNav: 3, overlayClosable: false });
+    const browser = new PlaywrightBrowser(handle, tempDir());
+    await expect(browser.sendMessage('parinay-kapoor', 'Hey Parinay', 'Parinay Kapoor')).rejects.toMatchObject({ code: 'STALE_THREAD' });
+    expect(events).not.toContain('message-click');
+    expect(delivered).toEqual([]);
   });
 
   it('sends a first-time message when only the compose recipient pill names the person', async () => {

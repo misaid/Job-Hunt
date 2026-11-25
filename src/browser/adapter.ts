@@ -61,6 +61,14 @@ export interface ThreadRead {
 
 const DEFAULT_MAX_MESSAGES = 200;
 const DEFAULT_MAX_STEPS = 25;
+/**
+ * LinkedIn restores the last open conversation about a second after a profile loads (seen live: nothing at load, the
+ * previous person's bubble at +1s). Cleanup that runs before that sees nothing open, and the next Message click then
+ * keeps the restored bubble instead of opening this person's.
+ */
+const OVERLAY_SETTLE_MS = 1_000;
+const OVERLAY_SETTLE_QUIET_ROUNDS = 2;
+const OVERLAY_SETTLE_MAX_ROUNDS = 6;
 /** How long one scroll step waits for LinkedIn to render an older batch. */
 const OLDER_BATCH_WAIT_MS = 2_000;
 const OLDER_BATCH_POLL_MS = 250;
@@ -572,6 +580,21 @@ export class PlaywrightBrowser implements Browser {
     return { status: confirmed ? 'sent' : 'ambiguous' };
   }
 
+  /**
+   * Close whatever conversation is open, and keep watching until the overlay has stayed empty for a few checks: a
+   * conversation LinkedIn restores after the profile loads is closed too. A bubble holding an unsent draft is never
+   * closed, so it stays and the caller's own check refuses to continue.
+   */
+  private async clearRestoredConversations(): Promise<void> {
+    let quiet = 0;
+    for (let round = 0; round < OVERLAY_SETTLE_MAX_ROUNDS && quiet < OVERLAY_SETTLE_QUIET_ROUNDS; round += 1) {
+      await this.session.page.waitForTimeout(OVERLAY_SETTLE_MS);
+      const before = await this.openConversationCount();
+      await this.closeOpenConversations();
+      quiet = before === 0 && (await this.openConversationCount()) === 0 ? quiet + 1 : 0;
+    }
+  }
+
   /** Visible text of a conversation bubble's header (recipient name + status). */
   private async readConversationHeader(bubble: Locator): Promise<string> {
     return bubble.locator('header').first().innerText({ timeout: 1_000 }).catch(() => '');
@@ -653,10 +676,9 @@ export class PlaywrightBrowser implements Browser {
     // Bind the send to the profile we asked for. Without this, a redirect or a
     // slow navigation can leave us typing into whoever is on screen.
     this.assertOnProfile(slug);
-    // Close any conversation left open by an earlier send. This narrows the
-    // window in which LinkedIn can restore the previous thread, but it is not
-    // trusted on its own: the recipient check below is the actual guard.
-    await this.closeOpenConversations();
+    // Close any conversation left open by an earlier send, including the one LinkedIn restores a moment after the
+    // profile loads. This is not trusted on its own: the recipient check below is the actual guard.
+    await this.clearRestoredConversations();
     if ((await this.openConversationCount()) > 0) {
       throw new AppError(
         'STALE_THREAD',
@@ -771,7 +793,7 @@ export class PlaywrightBrowser implements Browser {
     // Whatever an earlier send or read left open would otherwise win the search below: LinkedIn reuses the open
     // bubble instead of opening this person's, and the read fails naming the previous person. A bubble holding
     // unsent text is kept (drafts are never discarded), and the recipient check still guards the read.
-    await this.closeOpenConversations();
+    await this.clearRestoredConversations();
     let read: ThreadRead;
     // An error thrown by the caller's own `stopWhen` is not a LinkedIn page failure; it is rethrown as it was.
     let stopError: { error: unknown } | undefined;
