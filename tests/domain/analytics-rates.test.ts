@@ -129,6 +129,51 @@ describe('groupRates', () => {
   });
 });
 
+describe('rates never exceed 100%', () => {
+  // Day 1: three people are only invited. Day 2: one of them is messaged and replies.
+  // Replies used to be credited to the invite day too, so day 1 read "3 replied" against
+  // zero messages, and a day with one message and several earlier invites read above 100%.
+  const input = state([
+    event('invite_sent', 'per_1', '2026-10-01T00:00:00.000Z'),
+    event('invite_sent', 'per_2', '2026-10-01T00:00:00.000Z'),
+    event('invite_sent', 'per_3', '2026-10-01T00:00:00.000Z'),
+    event('accept_detected', 'per_1', '2026-10-01T05:00:00.000Z'),
+    event('message_sent', 'per_1', '2026-10-02T00:00:00.000Z'),
+    event('message_sent', 'per_2', '2026-10-03T00:00:00.000Z'),
+    event('message_sent', 'per_3', '2026-10-03T01:00:00.000Z'),
+    event('reply_logged', 'per_1', '2026-10-04T00:00:00.000Z'),
+    event('reply_logged', 'per_2', '2026-10-04T00:00:00.000Z'),
+  ]);
+
+  it('credits a reply to the day the message went out, not the day of the invite', () => {
+    const points = ratesOverTime(input, { bucket: 'day' });
+    expect(points.find((p) => p.bucket === '2026-10-01')).toMatchObject({ invited: 3, messaged: 0, replied: 0, replyRate: 0 });
+    expect(points.find((p) => p.bucket === '2026-10-02')).toMatchObject({ messaged: 1, replied: 1, replyRate: 100 });
+    expect(points.find((p) => p.bucket === '2026-10-03')).toMatchObject({ messaged: 2, replied: 1, replyRate: 50 });
+    for (const point of points) {
+      expect(point.replyRate).toBeLessThanOrEqual(100);
+      expect(point.acceptRate).toBeLessThanOrEqual(100);
+      expect(point.replied).toBeLessThanOrEqual(point.messaged);
+      expect(point.accepted).toBeLessThanOrEqual(point.invited);
+    }
+  });
+
+  it('credits an accept to the day of the invite only', () => {
+    const points = ratesOverTime(input, { bucket: 'day' });
+    expect(points.find((p) => p.bucket === '2026-10-01')).toMatchObject({ invited: 3, accepted: 1, acceptRate: 33 });
+    expect(points.find((p) => p.bucket === '2026-10-02')?.accepted).toBe(0);
+  });
+
+  it('keeps every group and the totals at or under 100% as well', () => {
+    for (const by of ['day', 'variant', 'company'] as const) {
+      const { groups, totals } = groupRates(input, by);
+      for (const g of groups) { expect(g.replyRate).toBeLessThanOrEqual(100); expect(g.acceptRate).toBeLessThanOrEqual(100); }
+      expect(totals.replyRate).toBeLessThanOrEqual(100);
+      expect(totals.acceptRate).toBeLessThanOrEqual(100);
+    }
+  });
+});
+
 describe('ratesOverTime', () => {
   it('buckets by day, ascending, and never divides by zero', () => {
     const input = state([
