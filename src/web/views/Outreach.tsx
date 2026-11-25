@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useReducer, useRef, useState, type Ref } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { AlarmClock, Check } from 'lucide-react';
+import { AlarmClock, Check, ChevronDown } from 'lucide-react';
 import { ApiError, useEndpoint, postJson } from '@/lib/api';
 import { useActionsAvailable } from '@/lib/actions-available';
 import { browserBusyText, canReview, describeActionError, READONLY_TEXT, draftSeed, variantSeed, CHECK_DEBOUNCE_MS, ReviewFlow, type ActionError } from '@/lib/compose';
@@ -805,35 +805,52 @@ function SayHiSlot({ children, onReady, ...picker }: Omit<React.ComponentProps<t
   );
 }
 
-function SidePane({ detail }: { detail: PersonDetailPayload | null }) {
+/** The fit at a glance. The score parts and the campaigns sit behind Details, so the pane stays one short row. */
+export function SidePane({ detail }: { detail: PersonDetailPayload | null }) {
+  const [open, setOpen] = useState(false);
   if (detail === null) return <aside className="hidden xl:block" />;
   const b = detail.scoreBreakdown;
   // What each part can add at most, from the scoring rules, so the bar shows how much of it this person earned.
   const parts: [string, number, number][] = b === null ? [] : [['Role fit', b.functionRelevance, 40], ['Persona', b.persona, 25], ['Degree', b.degreeBonus, 15], ['Mutual', b.mutualBonus, 10]];
+  const note = detail.notes === null || detail.notes === '' ? null : detail.notes;
   return (
-    <aside className="surface-card min-w-0 space-y-4 rounded-2xl bg-surface p-3 sm:p-4 lg:col-span-2 xl:col-span-1">
-      <div>
-        <h4 className="mb-2 text-sm font-extrabold text-ink">Why this person{b === null ? '' : ` · ${b.total}`}</h4>
-        {b === null ? <p className="text-sm text-ink-muted">No score.</p> : (
-          <ul className="space-y-2.5 text-sm text-ink-muted">
-            {parts.map(([label, value, max]) => (
-              <li key={label}>
-                <div className="flex justify-between"><span>{label}</span><b className="tabular-nums text-ink">{value}</b></div>
-                <div aria-hidden="true" className="mt-1 h-1 overflow-hidden rounded-full bg-surface-2"><div className="h-full rounded-full bg-violet" style={{ width: `${Math.min(100, Math.round((value / max) * 100))}%` }} /></div>
-              </li>
-            ))}
-          </ul>
+    <aside className="surface-card min-w-0 space-y-2 rounded-2xl bg-surface p-3 sm:px-4 lg:col-span-2 xl:col-span-1">
+      <div className="flex items-center justify-between gap-3">
+        {b === null ? <p className="text-sm text-ink-muted">No score.</p> : <p className="text-sm font-extrabold tabular-nums text-ink">Fit {b.total}</p>}
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls="side-pane-details"
+          onClick={() => setOpen((v) => !v)}
+          className="-mr-1.5 inline-flex h-8 items-center gap-1 rounded-md px-1.5 text-sm font-bold text-violet-ink outline-none focus-visible:ring-2 focus-visible:ring-violet-ink [@media(hover:hover)_and_(pointer:fine)]:hover:underline pointer-coarse:h-11"
+        >
+          Details
+          <ChevronDown aria-hidden="true" className={`h-4 w-4 transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none ${open ? 'rotate-180' : ''}`} />
+        </button>
+      </div>
+      {note === null ? null : <p className="line-clamp-2 text-sm text-ink-muted"><span className="font-bold text-ink">Your note</span> {note}</p>}
+      <div id="side-pane-details">
+        {!open ? null : (
+          <div className="space-y-4 border-t border-line pt-3">
+            {b === null ? null : (
+              <ul className="space-y-2.5 text-sm text-ink-muted">
+                {parts.map(([label, value, max]) => (
+                  <li key={label}>
+                    <div className="flex justify-between"><span>{label}</span><b className="tabular-nums text-ink">{value}</b></div>
+                    <div aria-hidden="true" className="mt-1 h-1 overflow-hidden rounded-full bg-surface-2"><div className="h-full rounded-full bg-violet" style={{ width: `${Math.min(100, Math.round((value / max) * 100))}%` }} /></div>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <div>
+              <h4 className="mb-1.5 text-sm font-extrabold text-ink">Campaigns</h4>
+              {detail.campaigns.length === 0 ? <p className="text-sm text-ink-muted">None.</p> : (
+                <ul className="space-y-1 text-sm text-ink-muted">{detail.campaigns.map((c) => <li key={c.campaignId}>{c.company} · {c.roleTitle}</li>)}</ul>
+              )}
+            </div>
+          </div>
         )}
       </div>
-      <div>
-        <h4 className="mb-1.5 text-sm font-extrabold text-ink">Campaigns</h4>
-        {detail.campaigns.length === 0 ? <p className="text-sm text-ink-muted">None.</p> : (
-          <ul className="space-y-1 text-sm text-ink-muted">{detail.campaigns.map((c) => <li key={c.campaignId}>{c.company} · {c.roleTitle}</li>)}</ul>
-        )}
-      </div>
-      {detail.notes === null || detail.notes === '' ? null : (
-        <div><h4 className="mb-1.5 text-sm font-extrabold text-ink">Your note</h4><p className="text-sm text-ink-muted">{detail.notes}</p></div>
-      )}
     </aside>
   );
 }
