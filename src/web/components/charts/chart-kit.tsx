@@ -146,8 +146,8 @@ export function legendLabel(value: string): ReactNode {
 /** The one card the Insights page uses, for the numbers and the charts alike: one surface, one padding, one heading style (icon, then title). */
 export function Panel({ title, icon: Icon, children, className = '' }: { title: string; icon: LucideIcon; children: ReactNode; className?: string }) {
   return (
-    <section className={`surface-card min-w-0 rounded-2xl bg-surface p-4 ${className}`}>
-      <h3 className="mb-3 flex items-center gap-2 text-sm font-extrabold leading-none tracking-tight text-ink">
+    <section className={`surface-card card-pad min-w-0 rounded-2xl bg-surface ${className}`}>
+      <h3 className="card-h mb-3 flex items-center gap-2">
         <Icon className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
         {title}
       </h3>

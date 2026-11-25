@@ -137,8 +137,8 @@ export default function Board({ payload, onOpenJob, onNudge, now }: BoardProps) 
   const visible = needle === '' ? jobs : jobs.filter((job) => `${job.title} ${job.company}`.toLowerCase().includes(needle));
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-3">
+    <div className="page-stack page-wide">
+      <div className="surface-card page-bar">
         <Segmented label="View" value={mode} onChange={setMode} options={[['board', 'Board'], ['list', 'List']]} />
         <span className="flex-1" />
         {mode === 'board' ? (
@@ -147,7 +147,7 @@ export default function Board({ payload, onOpenJob, onNudge, now }: BoardProps) 
             placeholder="Search title or company"
             value={boardQuery}
             onChange={(event) => setBoardQuery(event.target.value)}
-            className="order-last min-h-11 w-full rounded-xl bg-surface px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-violet-ink sm:order-none sm:min-h-0 sm:w-auto sm:max-w-64 sm:py-1.5"
+            className="order-last h-11 w-full rounded-xl bg-surface-2 px-3 text-sm outline-none placeholder:text-ink-muted focus-visible:ring-2 focus-visible:ring-violet-ink sm:order-none sm:h-9 sm:w-auto sm:max-w-64 pointer-coarse:sm:h-11"
           />
         ) : null}
         <AddApplication onAdd={add} />
@@ -177,7 +177,7 @@ function Stat({ value, label, tone = 'ink' }: { value: number; label: string; to
 export function BoardSummary({ jobs, now }: { jobs: readonly JobPayload[]; now: Date }) {
   const summary = boardSummary(jobs, now);
   return (
-    <div data-board-summary role="group" aria-label="Board summary" className="surface-card hidden flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl bg-surface px-4 py-3 md:flex lg:gap-x-6">
+    <div data-board-summary role="group" aria-label="Board summary" className="surface-card page-bar hidden gap-x-4 md:flex lg:gap-x-6">
       <Stat value={summary.open} label={summary.open === 1 ? 'open application' : 'open applications'} />
       <span aria-hidden="true" className="h-5 w-px bg-line" />
       <Stat value={summary.first} label="campaign started" />
@@ -217,7 +217,7 @@ function Columns({ jobs, onOpenJob, onClear, onAdvance, onDrop, onRestore, onRej
   // One clock for the strip and the cards' own "no reply" chip, so the two never disagree.
   const clock = now ?? new Date();
   return (
-    <div className="space-y-4">
+    <div className="page-stack">
       <BoardSummary jobs={jobs} now={clock} />
       <div className="md:hidden">
         <Segmented<BoardStage> label="Stage" scroll value={mobileStage} onChange={setMobileStage} options={STAGES.map((stage) => [stage.id, `${stage.name} ${groups[stage.id].length}`] as const)} />
@@ -248,7 +248,7 @@ function Columns({ jobs, onOpenJob, onClear, onAdvance, onDrop, onRestore, onRej
           })}
         </div>
       </LayoutGroup>
-      <section aria-label="Rejected" className="surface-card rounded-2xl bg-surface p-3">
+      <section aria-label="Rejected" className="surface-card rounded-2xl bg-surface px-4 py-2">
         <button type="button" aria-expanded={showRejected} className="flex min-h-10 w-full items-center gap-2 text-left" onClick={() => setShowRejected(!showRejected)}>
           <b className="text-sm text-ink">Rejected</b><span className="rounded-full bg-surface-2 px-2 text-xs font-bold tabular-nums text-ink-muted">{rejected.length}</span>
           <span className="flex-1" />
@@ -273,7 +273,7 @@ function Columns({ jobs, onOpenJob, onClear, onAdvance, onDrop, onRestore, onRej
           ) : null}
         </AnimatePresence>
       </section>
-      <section className="surface-card rounded-2xl bg-surface p-3">
+      <section className="surface-card rounded-2xl bg-surface px-4 py-2">
         <button type="button" aria-expanded={showCleared} className="flex min-h-10 w-full items-center gap-2 text-left" onClick={() => setShowCleared(!showCleared)}>
           <b className="text-sm text-ink">Archive</b><span className="rounded-full bg-surface-2 px-2 text-xs font-bold tabular-nums text-ink-muted">{cleared.length}</span>
           <span className="flex-1" />
@@ -325,14 +325,14 @@ export function JobsList({ jobs, onOpenJob, onStage, initialFilter = 'all' }: { 
     });
   const total = Math.max(rows.length, jobs.filter(inBoard).length);
   return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-3">
+    <div className="page-stack">
+      <div className="surface-card page-bar">
         <input
           aria-label="Search jobs"
           placeholder="Search title or company"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          className="min-w-52 rounded-xl bg-surface px-3 py-1.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-violet-ink max-sm:w-full pointer-coarse:min-h-11"
+          className="h-9 min-w-52 rounded-xl bg-surface-2 px-3 text-sm outline-none placeholder:text-ink-muted focus-visible:ring-2 focus-visible:ring-violet-ink max-sm:w-full pointer-coarse:h-11"
         />
         <Segmented<ListFilter> label="Stage filter" scroll value={filter} onChange={setFilter} options={[['all', 'Open'], ['campaign_started', 'Campaign started'], ['applied', 'Applied'], ['phone_screen', 'Phone'], ['onsite', 'Onsite'], ['offer', 'Offer'], ['skipped', 'Archived'], ['rejected', 'Rejected']]} />
         <span className="flex-1" />

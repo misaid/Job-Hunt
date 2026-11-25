@@ -236,11 +236,11 @@ export default function ChatConnectionCard({ hostname }: { hostname?: string } =
 
   const title = (
     <div>
-      <h2 id={`${ids}-title`} className="text-base font-extrabold text-ink">Chat connection</h2>
+      <h2 id={`${ids}-title`} className="card-h">Chat connection</h2>
       <p className="mt-1 text-[13px] leading-snug text-ink-muted">Chat thinks with your OpenRouter account; the key stays on this computer. It reads your data and writes drafts, and sending stays behind your approval in Outreach.</p>
     </div>
   );
-  const GROUP = 'surface-card grid gap-4 rounded-2xl bg-surface p-5 sm:p-6 md:grid-cols-[13rem_minmax(0,1fr)] md:gap-8';
+  const GROUP = 'surface-card card-pad grid gap-4 rounded-2xl bg-surface md:grid-cols-[13rem_minmax(0,1fr)] md:gap-8';
   const LABEL = 'text-[13px] font-semibold text-ink';
 
   if (conn === null) {

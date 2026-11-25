@@ -50,8 +50,8 @@ export function FilterBar({
 }: FilterBarProps) {
   const anyActive = search.trim() !== '' || groups.some((group) => group.active.size > 0);
   return (
-    <div className={cn('filter-bar surface-card space-y-2 rounded-2xl bg-surface p-3', className)}>
-      <div className="flex flex-wrap items-center gap-2">
+    <div className={cn('filter-bar surface-card page-bar', className)}>
+      <div className="flex basis-full flex-wrap items-center gap-2">
         <div className="relative min-w-48 flex-1 max-sm:basis-full">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 pointer-coarse:h-4 pointer-coarse:w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
           <Input
@@ -59,7 +59,7 @@ export function FilterBar({
             value={search}
             placeholder={searchPlaceholder}
             onChange={(event) => onSearchChange(event.target.value)}
-            className="h-8 pl-8 text-xs pointer-coarse:h-11 pointer-coarse:pl-9"
+            className="h-9 rounded-xl bg-surface-2 pl-8 text-sm shadow-none pointer-coarse:h-11 pointer-coarse:pl-9"
             data-filter-search
           />
         </div>
@@ -80,7 +80,7 @@ export function FilterBar({
         {actions ? <div className="flex shrink-0 items-center gap-1.5">{actions}</div> : null}
       </div>
       {groups.map((group) => (
-        <div key={group.key} data-filter-group={group.key} className="scroll-row flex flex-wrap items-center gap-1.5">
+        <div key={group.key} data-filter-group={group.key} className="scroll-row flex basis-full flex-wrap items-center gap-1.5">
           <span className="text-[11px] font-bold text-muted-foreground first-letter:uppercase">{group.label}</span>
           {group.options.map((option) => {
             const active = group.active.has(option.value);

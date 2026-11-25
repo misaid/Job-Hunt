@@ -135,9 +135,9 @@ function UsageBlocks({ usage }: { usage: UsagePayload }) {
 export default function UsageCard() {
   const [range, setRange] = useState<UsageRange>('today');
   return (
-    <section id="usage-card" className="surface-card min-w-0 rounded-2xl bg-surface p-5 sm:p-6" aria-label="Usage">
+    <section id="usage-card" className="surface-card card-pad min-w-0 rounded-2xl bg-surface" aria-label="Usage">
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-        <h3 className="text-base font-extrabold text-ink">Usage &amp; tokens</h3>
+        <h3 className="card-h">Usage &amp; tokens</h3>
         <Segmented<UsageRange> label="Usage range" value={range} onChange={setRange} options={RANGES} />
       </div>
       <AsyncPanel<UsagePayload> path={`/api/usage?range=${range}`} label="Usage" keepPrevious="usage">

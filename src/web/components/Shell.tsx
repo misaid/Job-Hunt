@@ -34,13 +34,13 @@ interface ShellProps {
   children: ReactNode;
 }
 
-const bannerShell = 'sticky top-0 z-30 -mx-4 mb-4 border-b-2 border-coral-ink bg-coral-soft px-4 py-3 text-coral-ink shadow-md sm:-mx-6 sm:px-6';
+const bannerShell = 'sticky top-0 z-30 mx-[calc(-1*var(--jh-gutter))] mb-4 border-b-2 border-coral-ink bg-coral-soft px-[var(--jh-gutter)] py-3 text-coral-ink shadow-md';
 
 /** When the server stops every request fails; say so instead of leaving a dashboard that looks alive. */
 function DisconnectedBanner() {
   return (
     <div role="alert" data-disconnected className={bannerShell}>
-      <div className="mx-auto max-w-6xl leading-tight">
+      <div className="leading-tight">
         <b className="text-sm">Disconnected from the MCP server</b>
         <small className="mt-1 block text-xs">
           Data may be out of date. Restart the MCP or reopen the dashboard.
@@ -149,7 +149,7 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, r
   return (
     // The app's one tooltip provider: every Tip below shares its delays.
     <TooltipProvider>
-    <div className="mx-auto max-w-6xl px-4 pb-[calc(var(--jh-nav-clear)+1.25rem+var(--jh-buddy-clear))] pt-[max(1rem,env(safe-area-inset-top))] sm:px-6 md:pb-[calc(1.25rem+var(--jh-buddy-clear))] md:pt-5">
+    <div className="page-shell pb-[calc(var(--jh-nav-clear)+1.25rem+var(--jh-buddy-clear))] pt-[max(1rem,env(safe-area-inset-top))] md:pb-[calc(1.25rem+var(--jh-buddy-clear))] md:pt-5">
       <a href="#main" onClick={(event) => { event.preventDefault(); document.getElementById('main')?.focus(); }} className="sr-only rounded-xl bg-violet px-3 py-2 text-sm font-bold text-on-violet focus:not-sr-only focus:absolute focus:left-4 focus:top-2 focus:z-50">Skip to content</a>
       {disconnected ? <DisconnectedBanner /> : null}
       <header className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5 md:mb-4 md:gap-y-3">
@@ -221,7 +221,7 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, r
         <div ref={sentinel} aria-hidden="true" className="-mb-px h-px" />
         {/* From md up the bar is sticky, always the full column width, and a solid canvas strip fades in behind it once the page scrolls so nothing shows through or around it. It has no size of its own on a phone. */}
         <div className="md:sticky md:top-0 md:z-20 md:-mt-2 md:mb-3 md:py-2">
-          <span aria-hidden="true" data-stuck={stuck} className="nav-glass absolute -inset-x-3 inset-y-0 max-md:hidden" />
+          <span aria-hidden="true" data-stuck={stuck} className="nav-glass absolute inset-y-0 left-[calc(50%-50vw)] right-[calc(50%-50vw)] max-md:hidden" />
           {/* Phone: a floating bar at the bottom, where the thumb is, with an icon over each label. From md up it is the text row under the header. */}
           <nav
             ref={nav}

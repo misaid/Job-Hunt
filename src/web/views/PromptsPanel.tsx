@@ -101,7 +101,7 @@ function PromptsEditor({ initial }: { initial: PromptsPayload }) {
   };
 
   return (
-    <div className="surface-card rounded-2xl bg-surface p-5 sm:p-6">
+    <div className="surface-card card-pad rounded-2xl bg-surface">
       <div className="grid gap-6 md:grid-cols-[17rem_minmax(0,1fr)]">
         <nav aria-label="Prompts" className="flex flex-col gap-1.5">
           {prompts.map((prompt) => (
@@ -125,7 +125,7 @@ function PromptsEditor({ initial }: { initial: PromptsPayload }) {
         </nav>
 
         <div key={current.id} className="swap-in min-w-0 space-y-3">
-          <h3 className="text-base font-extrabold text-ink">{current.title}</h3>
+          <h3 className="card-h">{current.title}</h3>
           <textarea
             aria-label={current.title}
             value={text}

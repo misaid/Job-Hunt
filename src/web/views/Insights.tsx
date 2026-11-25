@@ -8,7 +8,7 @@ import { HEAT_CLASS, heatLevel, rateTone, RATE_TONE_CLASS } from '@/lib/heat';
 
 function Kpi({ id, label, icon: Icon, value, format, sub, hint, className = '' }: { id: string; label: string; icon: LucideIcon; value: number; format: (n: number) => string; sub?: string | undefined; hint?: string; className?: string }) {
   return (
-    <div data-kpi={id} className={`surface-card flex flex-col rounded-2xl bg-surface p-4 ${className}`} {...(hint === undefined ? {} : { title: hint })}>
+    <div data-kpi={id} className={`surface-card card-pad flex flex-col rounded-2xl bg-surface ${className}`} {...(hint === undefined ? {} : { title: hint })}>
       <div className="flex items-center gap-2">
         <Icon className="h-4 w-4 shrink-0 text-ink-muted" aria-hidden="true" />
         <small className="text-xs font-bold text-ink-muted">{label}</small>
@@ -29,7 +29,7 @@ function rateBasis(count: number, rate: number, denominator: number | undefined,
 /** The one number that asks something of you. The sentence beside it says what it counts, and the card carries the breakdown, so there is one place to look. */
 function NeedYouKpi({ count, queued, rows }: { count: number; queued: number; rows: InsightsProps['payload']['attention'] }) {
   return (
-    <div data-kpi="need-you" className="surface-card flex flex-col gap-4 rounded-2xl bg-surface p-4 max-md:col-span-2 md:col-span-5 md:flex-row md:items-center md:justify-between md:gap-8">
+    <div data-kpi="need-you" className="surface-card card-pad flex flex-col gap-4 rounded-2xl bg-surface max-md:col-span-2 md:col-span-5 md:flex-row md:items-center md:justify-between md:gap-8">
       <div className="flex flex-col items-start gap-3">
         <p className="flex items-baseline gap-2.5">
           <b className={`text-4xl font-extrabold tabular-nums ${count === 0 ? 'text-ink-muted' : 'text-ink'}`}><NumberTicker value={count} format={formatCount} /></b>
@@ -42,7 +42,7 @@ function NeedYouKpi({ count, queued, rows }: { count: number; queued: number; ro
         )}
       </div>
       <section className="min-w-0 md:w-1/2 md:max-w-xl">
-        <h3 className="mb-2 text-sm font-extrabold text-ink">Needs attention</h3>
+        <h3 className="card-sub mb-2">Needs attention</h3>
         {count === 0 ? <p className="empty text-sm text-ink-muted">Nothing needs you.</p> : (
           <ul className="grid gap-x-8 gap-y-1.5 text-sm md:grid-cols-2">
             {rows.map((row) => (
@@ -82,7 +82,7 @@ export default function Insights(props: InsightsProps) {
   const showCharts = useDeferredValue(true, false);
 
   return (
-    <div className="space-y-4">
+    <div className="page-stack">
       <div className="enter-stagger grid grid-cols-2 gap-3 md:grid-cols-5">
         <NeedYouKpi count={needYou} queued={queued} rows={payload.attention} />
         <Kpi id="sent" label="People contacted" icon={Send} value={totals.sent} format={formatCount} sub={discovered > 0 ? `of ${formatCount(discovered)} found` : undefined} />

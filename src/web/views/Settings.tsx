@@ -32,7 +32,7 @@ function Section({ title, note, children }: { title: string; note?: string; chil
   return (
     <section className="grid gap-4 py-6 first:pt-0 last:pb-0 md:grid-cols-[13rem_minmax(0,1fr)] md:gap-8">
       <div>
-        <h2 className="text-base font-extrabold text-ink">{title}</h2>
+        <h2 className="card-h">{title}</h2>
         {note === undefined ? null : <p className="mt-1 text-[13px] leading-snug text-ink-muted">{note}</p>}
       </div>
       <div className="min-w-0">{children}</div>
@@ -78,7 +78,7 @@ export default function Settings({ payload }: SettingsProps) {
   };
 
   return (
-    <form onSubmit={(e) => { e.preventDefault(); save(); }} className="surface-card rounded-2xl bg-surface p-5 sm:p-6">
+    <form onSubmit={(e) => { e.preventDefault(); save(); }} className="surface-card card-pad rounded-2xl bg-surface">
       <div className="divide-y divide-line">
         <Section title="Pacing caps">
           <PacingBar rows={pacingNow.rows} className="mb-5" />
