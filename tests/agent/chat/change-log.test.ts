@@ -4,12 +4,14 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   appendChange,
+  MAX_LOGGED_VALUE_BYTES,
   diffState,
   readChanges,
   summarize,
   type ChangeEntry,
 } from '../../../src/agent/chat/change-log.js';
-import { defaultState } from '../../../src/store/state.js';
+import { StateFile, defaultState } from '../../../src/store/state.js';
+import { Store } from '../../../src/store/repository.js';
 import type { Job } from '../../../src/types.js';
 
 const dirs: string[] = [];
@@ -255,5 +257,110 @@ describe('summarize', () => {
     expect(summarize('set_person_note', {}, '', changes)).toBe('set_person_note changed 2 fields');
     expect(summarize('set_person_note', {}, '', [changes[0]!])).toBe('set_person_note changed 1 field');
     expect(summarize('prepare_message', {}, 'drafted', [])).toBe('prepare_message made no stored changes');
+  });
+});
+
+describe('diffState bounds', () => {
+  it('replaces a large array field with a small marker', () => {
+    const before = defaultState();
+    before.jobs = [job({ history: [{ status: 'new', at: '2026-01-01T00:00:00Z' }] })];
+    const after = structuredClone(before);
+    after.jobs[0]!.history = Array.from({ length: 200 }, (_, i) => ({ status: 'applied' as const, at: `2026-01-01T00:00:${i}Z` }));
+    const diff = diffState(before, after);
+    expect(diff).toHaveLength(1);
+    expect(diff[0]!.path).toBe('jobs.job_1.history');
+    expect(diff[0]!.before).toEqual(before.jobs[0]!.history);
+    expect(diff[0]!.after).toEqual({ truncated: true, bytes: expect.any(Number) });
+    expect(JSON.stringify(diff).length).toBeLessThan(MAX_LOGGED_VALUE_BYTES);
+  });
+
+  it('bounds a whole added record and a long string', () => {
+    const before = defaultState();
+    const after = defaultState();
+    after.jobs = [job({ description: 'x'.repeat(10_000) })];
+    const diff = diffState(before, after);
+    expect(diff[0]!.after).toEqual({ truncated: true, bytes: expect.any(Number) });
+    const longNote = structuredClone(after);
+    longNote.jobs[0]!.notes = 'n'.repeat(5000);
+    const noteDiff = diffState(after, longNote);
+    expect(noteDiff[0]!.after).toEqual({ truncated: true, bytes: expect.any(Number) });
+  });
+
+  it('logs a small field intact', () => {
+    const before = defaultState();
+    before.jobs = [job()];
+    const after = structuredClone(before);
+    after.jobs[0]!.notes = 'referred by Dana';
+    after.jobs[0]!.history = [{ status: 'applied', at: '2026-01-01T00:00:00Z' }];
+    expect(diffState(before, after)).toEqual([
+      { path: 'jobs.job_1.notes', before: undefined, after: 'referred by Dana' },
+      { path: 'jobs.job_1.history', before: undefined, after: [{ status: 'applied', at: '2026-01-01T00:00:00Z' }] },
+    ]);
+  });
+});
+
+describe('summarize with real repository mutations', () => {
+  function setup(): { store: Store; dir: string; id: string } {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'chat-changes-store-'));
+    dirs.push(dir);
+    const store = new Store({ stateFile: new StateFile(path.join(dir, 'state.json')), now: () => new Date('2026-10-19T12:00:00Z') });
+    const { job: created } = store.upsertJob({
+      postingId: '1', title: 'Robotics Engineer', company: 'Acme Robotics', location: 'Remote',
+      workplaceType: 'remote', url: 'https://example.com/1', postedText: '1d', postedAt: null,
+    });
+    store.setJobStatus(created.id, 'applied');
+    return { store, dir, id: created.id };
+  }
+
+  it('summarizes a real set_job_status that also changes history and notes', () => {
+    const { store, id } = setup();
+    const before = structuredClone(store.raw());
+    store.setJobStatus(id, 'phone_screen', 'recruiter called');
+    const after = structuredClone(store.raw());
+    const changes = diffState(before, after);
+    expect(changes.length).toBeGreaterThan(1);
+    expect(changes.map((c) => c.path)).toEqual(expect.arrayContaining([`jobs.${id}.status`, `jobs.${id}.history`, `jobs.${id}.notes`]));
+    expect(summarize('set_job_status', { jobId: id, status: 'phone_screen' }, '', changes, after)).toBe(
+      'Moved Acme Robotics from Applied to Phone screen',
+    );
+  });
+
+  it('summarizes a real reject and restore, including the archived campaign', () => {
+    const { store, id } = setup();
+    store.addCampaignForJob(id);
+    const beforeReject = structuredClone(store.raw());
+    store.setJobStatus(id, 'rejected');
+    const afterReject = structuredClone(store.raw());
+    const rejectChanges = diffState(beforeReject, afterReject);
+    expect(rejectChanges.some((c) => c.path.startsWith('campaigns.'))).toBe(true);
+    expect(summarize('set_job_status', {}, '', rejectChanges, afterReject)).toBe('Moved Acme Robotics from Applied to Rejected');
+
+    store.restoreJob(id);
+    const afterRestore = structuredClone(store.raw());
+    const restoreChanges = diffState(afterReject, afterRestore);
+    expect(restoreChanges.length).toBeGreaterThan(1);
+    expect(summarize('restore_job', {}, '', restoreChanges, afterRestore)).toBe('Moved Acme Robotics from Rejected to Applied');
+  });
+});
+
+describe('readChanges errors', () => {
+  it('rethrows a read failure that is not a missing file', () => {
+    const dir = tempDir();
+    fs.mkdirSync(path.join(dir, 'chat-changes.log'));
+    expect(() => readChanges(dir)).toThrow();
+  });
+
+  it('skips lines missing at, chatId or callId', () => {
+    const dir = tempDir();
+    fs.writeFileSync(
+      path.join(dir, 'chat-changes.log'),
+      [
+        JSON.stringify({ callId: 'x', phase: 'start', chatId: 'c' }),
+        JSON.stringify({ callId: 'y', phase: 'start', at: 't' }),
+        JSON.stringify({ phase: 'start', at: 't', chatId: 'c' }),
+        '',
+      ].join('\n'),
+    );
+    expect(readChanges(dir)).toEqual([]);
   });
 });
