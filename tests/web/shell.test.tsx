@@ -13,10 +13,10 @@ const render = (needCount: number, extra: { goals?: typeof goals; nextInterview?
 );
 
 describe('Shell', () => {
-  it('shows the brand and the six tabs in order', () => {
+  it('shows the brand and the seven tabs in order', () => {
     const html = render(0);
     expect(html).toContain('J*b Hunt');
-    const labels = ['Board', 'Outreach', 'Campaigns', 'People', 'Insights', 'Settings'];
+    const labels = ['Board', 'Outreach', 'Campaigns', 'People', 'Insights', 'Chat', 'Settings'];
     const at = labels.map((l) => html.indexOf(`>${l}<`));
     expect(at.every((i) => i >= 0)).toBe(true);
     expect([...at].sort((a, b) => a - b)).toEqual(at);

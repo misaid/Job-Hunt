@@ -16,8 +16,8 @@ const FIT_PILL: Record<Tone, string> = {
   mint: 'bg-mint-soft text-mint-ink', sun: 'bg-sun-soft text-sun-ink', coral: 'bg-coral-soft text-coral-ink', mute: 'bg-surface-2 text-ink-muted',
 };
 
-/** The score as words: "Fit 40%" or "Fit n/a". */
-function FitPill({ fit, tone }: { fit: number | null; tone: Tone }) {
+/** The score as words: "Fit 40%" or "Fit n/a". Exported so other job rows (the chat's) wear the same pill. */
+export function FitPill({ fit, tone = fitTone(fit) }: { fit: number | null; tone?: Tone }) {
   return <span data-fit className={`${PILL} ${FIT_PILL[tone]}`}>{`Fit ${fit === null ? 'n/a' : `${fit}%`}`}</span>;
 }
 

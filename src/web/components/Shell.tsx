@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
-import { BarChart3, Check, Columns3, Megaphone, Moon, RefreshCw, Search, Send, Settings, Sun, Users, type LucideIcon } from 'lucide-react';
+import { BarChart3, Check, Columns3, Megaphone, MessageCircle, Moon, RefreshCw, Search, Send, Settings, Sun, Users, type LucideIcon } from 'lucide-react';
 import { NumberTicker } from '@/components/NumberTicker';
 import { PixelLoader } from '@/components/PixelLoader';
 import { Tip, TooltipProvider } from '@/components/ui/tooltip';
@@ -61,7 +61,7 @@ const asCount = (n: number): string => String(Math.round(n));
 const RING_LABELS = [['applied', 'Applied'], ['invites', 'Invites'], ['messages', 'Messages']] as const;
 
 /** The icon over each label in the phone's bottom bar. From md up the bar is the text row and the icons are hidden. */
-const TAB_ICON: Record<Tab, LucideIcon> = { board: Columns3, outreach: Send, campaigns: Megaphone, people: Users, insights: BarChart3, settings: Settings };
+const TAB_ICON: Record<Tab, LucideIcon> = { board: Columns3, outreach: Send, campaigns: Megaphone, people: Users, insights: BarChart3, chat: MessageCircle, settings: Settings };
 
 function Ring({ id, label, value, goal }: { id: string; label: string; value: number; goal: number }) {
   const state = goalState(value, goal);
