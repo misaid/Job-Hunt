@@ -10,7 +10,7 @@ import { draftReply, personalizeVariant, runClaudeCli, type ClaudeRunner } from 
 import { checkAcceptedConnections, checkInbox, checkReplies, getOutreachContext } from '../tools/discovery.js';
 import { prepareMessage, sendMessage } from '../tools/actions.js';
 import { personMediaKey } from '../media/paths.js';
-import type { Approval, ThreadMessage } from '../types.js';
+import type { Approval, Campaign, ThreadMessage } from '../types.js';
 import { charCount, messageProblems } from '../domain/validation.js';
 import { fillVariantTemplate, leftoverTokens } from '../domain/variant-fill.js';
 import { resolveVariantId } from '../domain/variants.js';
@@ -52,6 +52,15 @@ export function createDashboardActions(
     const guessed = campaignOf.get(personId)
       ?? deps.store.listInteractions({ personId }).filter((i) => i.campaignId).at(-1)?.campaignId;
     return guessed !== undefined && deps.store.getTarget(guessed, personId) ? guessed : undefined;
+  }
+
+  /** The newest campaign this person is a target of, an open one before an archived one; the default when nothing else says which. */
+  function newestCampaignOf(personId: string): string | undefined {
+    const rank = (campaign: Campaign) => [campaign.archivedAt === undefined ? 1 : 0, campaign.createdAt] as const;
+    return deps.store.raw().targets
+      .filter((t) => t.personId === personId)
+      .flatMap((t) => { const c = deps.store.getCampaign(t.campaignId); return c ? [c] : []; })
+      .sort((a, b) => { const [ao, at] = rank(a); const [bo, bt] = rank(b); return bo - ao || (at < bt ? 1 : at > bt ? -1 : 0); })[0]?.id;
   }
 
   /** Runs the humanizer pass over Claude's draft and remembers whether it passed. */
@@ -317,7 +326,7 @@ export function createDashboardActions(
     // in two campaigns cannot be guessed from past interactions, and the role and company would stay unfilled.
     const picked = named !== undefined && deps.store.getTarget(named, personId) ? named : undefined;
     if (picked) campaignOf.set(personId, picked);
-    const campaignId = picked ?? campaignFor(personId);
+    const campaignId = picked ?? campaignFor(personId) ?? newestCampaignOf(personId);
     const campaign = campaignId ? deps.store.getCampaign(campaignId) : undefined;
     const { text, unfilled } = fillVariantTemplate(variant.template, {
       personName: person.name,

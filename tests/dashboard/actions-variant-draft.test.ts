@@ -77,6 +77,24 @@ describe('variantDraft', () => {
     expect(ignored.text).not.toContain('Elsewhere');
   });
 
+  it('defaults to the newest open campaign when no campaign is named and nothing in the history says which', async () => {
+    const older = deps.store.createCampaign({ company: 'Catalis', roleTitle: 'Developer I (Edmonton)', jobDescription: 'Build.' });
+    clock = new Date('2026-10-20T12:00:00Z');
+    const newest = deps.store.createCampaign({ company: 'Catalis', roleTitle: 'Developer I', jobDescription: 'Build.' });
+    clock = new Date('2026-10-21T12:00:00Z');
+    const archived = deps.store.createCampaign({ company: 'Catalis', roleTitle: 'Developer Archived', jobDescription: 'Build.' });
+    const mark = deps.store.upsertPerson({
+      profileSlug: 'mark', name: 'Mark Singh', headline: 'Lead', company: 'Old Co',
+      profileUrl: 'https://www.linkedin.com/in/mark/', degree: 1,
+    });
+    const breakdown = { functionRelevance: 40, persona: 18, personaKind: 'peer' as const, degreeBonus: 8, mutualBonus: 4, unknownTitlePenalty: 0, total: 70 };
+    for (const c of [older, newest, archived]) deps.store.upsertTarget(c.id, mark.id, 70, breakdown);
+    deps.store.archiveCampaign(archived.id);
+    const v = save('Hi [first name], the [role] role at [company].');
+    const res = await make().variantDraft(mark.id, v.id);
+    expect(res.text).toBe('Hi Mark, the Developer I role at Catalis.');
+  });
+
   it('uses the person company and no role when no campaign has this person as a target', async () => {
     const lone = deps.store.upsertPerson({
       profileSlug: 'sam', name: 'Sam Lee', headline: 'PM', company: 'Solo Inc',
