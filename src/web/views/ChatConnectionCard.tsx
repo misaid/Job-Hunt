@@ -218,11 +218,13 @@ export default function ChatConnectionCard({ hostname }: { hostname?: string } =
   };
 
   const suggested = useMemo(() => (models ?? []).filter((m) => m.suggested), [models]);
+  const savedModel = conn?.model ?? null;
   const listed = useMemo(() => {
-    // The saved model stays visible even when it is not one of the suggested three.
-    const current = model !== null && !suggested.some((m) => m.id === model) ? (models ?? []).find((m) => m.id === model) : undefined;
+    // The saved model stays visible even when it is not one of the suggested three. Only the saved one: a model picked
+    // from the search keeps its row in the results until it is saved, so the row (and keyboard focus) never jumps away.
+    const current = savedModel !== null && !suggested.some((m) => m.id === savedModel) ? (models ?? []).find((m) => m.id === savedModel) : undefined;
     return current === undefined ? suggested : [...suggested, current];
-  }, [models, suggested, model]);
+  }, [models, suggested, savedModel]);
   const results = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!searching || q === '' || models === null) return [];
