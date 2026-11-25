@@ -130,10 +130,13 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
   };
   // Skip: the person is accepted but you decided not to message them, so they become not_reached_out and leave the queue.
   // From a draft row, an accepted person is cleared as accepted (which also retires the draft); anyone else just loses the draft.
+  // From a replied row, the reply is marked handled, so they leave the queue until they write again.
   const skip = async (personId: string, campaignId: string | undefined, rung: string): Promise<void> => {
     const name = all.find((entry) => entry.personId === personId)?.title ?? 'This person';
     const accepted = payload.rungs.groups.find((group) => group.rung === 'accepted_not_messaged')?.entries.find((entry) => entry.personId === personId);
-    if (rung === 'drafted_unsent' && accepted === undefined) {
+    if (rung === 'replied_awaiting') {
+      await postJson('/api/today/clear', { rung: 'replied_awaiting', personId, ...(campaignId === undefined ? {} : { campaignId }) });
+    } else if (rung === 'drafted_unsent' && accepted === undefined) {
       await postJson('/api/today/clear', { rung: 'drafted_unsent', personId, ...(campaignId === undefined ? {} : { campaignId }) });
     } else {
       const target = accepted?.campaignId ?? campaignId;
@@ -254,7 +257,7 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
           ) : null}
           <div className={triage ? 'grid grid-cols-1 gap-3 xl:grid-cols-[minmax(0,1fr)_280px]' : 'grid grid-cols-1 gap-3 lg:grid-cols-[290px_minmax(0,1fr)] xl:grid-cols-[290px_minmax(0,1fr)_280px]'}>
             {triage ? null : <Queue groups={groups} currentId={current.personId} onPick={setPicked} disabled={sending} snoozed={snoozedRows} onWake={(personId) => void unsnooze(personId)} />}
-            <PersonPane key={current.personId} personId={current.personId} mediaKey={current.mediaKey} snoozedAt={current.snoozedAt} title={current.title} subtitle={current.subtitle} score={current.score} rung={current.rung} onSnooze={snooze} onSkip={current.rung === 'accepted_not_messaged' || current.rung === 'drafted_unsent' ? skip : undefined} campaignId={current.campaignId} memory={memory} focusNext={focusNext} onOpenPerson={onOpenPerson} locked={sending} onSendingChange={setSending} onSent={sent} commands={commands} onToast={setToast} browserBusy={browserBusy} />
+            <PersonPane key={current.personId} personId={current.personId} mediaKey={current.mediaKey} snoozedAt={current.snoozedAt} title={current.title} subtitle={current.subtitle} score={current.score} rung={current.rung} onSnooze={snooze} onSkip={current.rung === 'accepted_not_messaged' || current.rung === 'drafted_unsent' || current.rung === 'replied_awaiting' ? skip : undefined} campaignId={current.campaignId} memory={memory} focusNext={focusNext} onOpenPerson={onOpenPerson} locked={sending} onSendingChange={setSending} onSent={sent} commands={commands} onToast={setToast} browserBusy={browserBusy} />
           </div>
         </>
       )}
@@ -844,6 +847,13 @@ const SENTIMENT_CHIP = { positive: 'bg-mint-soft text-mint-ink', neutral: 'bg-su
  */
 export function ThreadView({ name, conversation: convo }: { name: string; conversation: Conversation }) {
   const preview = convo.messages.some((bubble) => bubble.unopened);
+  // The bubbles sit in a short window so a long conversation never pushes the compose area off screen; it opens on the newest.
+  const windowRef = useRef<HTMLDivElement>(null);
+  const count = convo.messages.length;
+  useEffect(() => {
+    const el = windowRef.current;
+    if (el !== null) el.scrollTop = el.scrollHeight;
+  }, [count]);
   return (
     <div className="space-y-2">
       {convo.full && convo.readAt !== null ? (
@@ -852,15 +862,18 @@ export function ThreadView({ name, conversation: convo }: { name: string; conver
           {convo.sentiment === null ? null : <span className={`rounded-full px-2 py-0.5 font-bold ${SENTIMENT_CHIP[convo.sentiment]}`}>Overall: {convo.sentiment}</span>}
         </p>
       ) : null}
-      {convo.messages.map((bubble) => (
-        <div key={bubble.id} className={`max-w-[85%] rounded-2xl px-3 py-2 text-sm ${bubble.direction === 'out' ? 'ml-auto bg-violet text-on-violet' : 'bg-surface-2 text-ink'}`}>
-          <small className="block text-[11px]">
-            {bubble.direction === 'out' ? 'You' : name} · {bubble.label ?? formatAge(bubble.at, new Date())}{bubble.unopened ? ' · Preview only' : ''}
-          </small>
-          {bubble.text}
+      {count === 0 ? <p className="text-sm text-ink-muted">No messages.</p> : (
+        <div ref={windowRef} role="log" aria-label={`Conversation with ${name}`} tabIndex={0} className="max-h-48 space-y-2 overflow-y-auto overscroll-contain">
+          {convo.messages.map((bubble) => (
+            <div key={bubble.id} className={`max-w-[85%] rounded-2xl px-3 py-2 text-sm ${bubble.direction === 'out' ? 'ml-auto bg-violet text-on-violet' : 'bg-surface-2 text-ink'}`}>
+              <small className="block text-[11px]">
+                {bubble.direction === 'out' ? 'You' : name} · {bubble.label ?? formatAge(bubble.at, new Date())}{bubble.unopened ? ' · Preview only' : ''}
+              </small>
+              {bubble.text}
+            </div>
+          ))}
         </div>
-      ))}
-      {convo.messages.length === 0 ? <p className="text-sm text-ink-muted">No messages.</p> : null}
+      )}
       {preview ? (
         <p className="rounded-xl bg-sun-soft px-3 py-2 text-xs text-sun-ink">
           Read thread and draft opens the conversation and marks it seen.
