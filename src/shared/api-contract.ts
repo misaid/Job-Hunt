@@ -370,3 +370,149 @@ export interface ScheduledPayload {
   generatedAt: string;
   tasks: ScheduledTaskRow[];
 }
+
+// ---------------------------------------------------------------------------------------------------------
+// Dashboard chat (`/api/chat/*`). Plain interfaces, so the web bundle never pulls in the node-only agent code;
+// they mirror src/agent/chat/{store,loop,change-log}.ts.
+
+/** Three tool-capable models shown first in Settings. Checked against OpenRouter's live model list on 2026-11-24. */
+export const SUGGESTED_CHAT_MODELS: readonly string[] = [
+  'anthropic/claude-sonnet-5.5',
+  'openai/gpt-6-luna',
+  'deepseek/deepseek-v4.1-flash',
+];
+
+/** `GET`/`PUT /api/chat/connection`. The key itself is never returned. */
+export interface ChatConnectionPayload {
+  connected: boolean;
+  last4: string | null;
+  model: string | null;
+  maxSteps: number;
+  maxSpendUsd: number;
+}
+
+/** `PUT /api/chat/connection` body. `key` is accepted only on the loopback host. */
+export interface ChatConnectionUpdate {
+  key?: string;
+  model?: string | null;
+  maxSteps?: number;
+  maxSpendUsd?: number;
+}
+
+/** `POST /api/chat/connection/test`. */
+export type ChatConnectionTestPayload = { ok: true } | { ok: false; reason: string };
+
+export interface ChatModelOption {
+  id: string;
+  name: string;
+  contextLength: number;
+  promptPerMillion: number;
+  completionPerMillion: number;
+  suggested: boolean;
+}
+
+/** `GET /api/chat/models`: tool-capable models, the suggested ones first. */
+export interface ChatModelsPayload {
+  models: ChatModelOption[];
+}
+
+export type ChatStopReason = 'done' | 'max_steps' | 'max_spend' | 'model_error' | 'cancelled';
+
+export interface ChatRunSummary {
+  runId: string;
+  stop: ChatStopReason;
+  steps: number;
+  spendUsd: number;
+  spendEstimated: boolean;
+  promptTokens: number;
+  completionTokens: number;
+  error?: string;
+}
+
+/**
+ * One event of a run as streamed and stored. Long tool results and arguments are cut for the browser
+ * (`truncated: true`); the full text stays in the run's trace file.
+ */
+export type ChatAgentEvent =
+  | { type: 'step'; n: number }
+  | { type: 'tool_call'; id: string; name: string; args: unknown; truncated?: true }
+  | { type: 'tool_result'; id: string; name: string; ok: boolean; text: string; ms: number; truncated?: true }
+  | { type: 'text'; text: string }
+  | { type: 'finish'; summary: ChatRunSummary };
+
+export interface ChatModelMessage {
+  role: 'system' | 'user' | 'assistant' | 'tool';
+  content: string | null;
+  tool_calls?: Array<{ id: string; type: 'function'; function: { name: string; arguments: string } }>;
+  tool_call_id?: string;
+}
+
+export interface ChatTurn {
+  id: string;
+  at: string;
+  role: 'user' | 'assistant';
+  text: string;
+  events: ChatAgentEvent[];
+  /** On an assistant turn: the run's steps, spend, tokens and stop reason. */
+  run?: ChatRunSummary;
+  modelMessages: ChatModelMessage[];
+}
+
+/** `GET /api/chat/chats/:id`, `POST /api/chat/chats` and `PATCH /api/chat/chats/:id`. */
+export interface ChatPayload {
+  id: string;
+  title: string;
+  createdAt: string;
+  updatedAt: string;
+  turns: ChatTurn[];
+}
+
+export interface ChatListItem {
+  id: string;
+  title: string;
+  updatedAt: string;
+  preview: string;
+  unreadable?: true;
+}
+
+/** `GET /api/chat/chats`: newest first. */
+export interface ChatListPayload {
+  chats: ChatListItem[];
+}
+
+/**
+ * One line of the `POST /api/chat/chats/:id/messages` NDJSON stream: the run's events in order, then one
+ * `saved` line with the turns written to the chat (also after an early stop), or an `error` line.
+ */
+export type ChatStreamLine =
+  | ChatAgentEvent
+  | { type: 'saved'; chatId: string; title: string; turns: ChatTurn[] }
+  | { type: 'error'; error: string };
+
+export interface ChatFieldChange {
+  path: string;
+  before: unknown;
+  after: unknown;
+}
+
+/** One model-made call from the permanent change log (start and end lines merged). */
+export interface ChatChangeEntry {
+  callId: string;
+  phase: 'start' | 'end';
+  at: string;
+  chatId: string;
+  runId: string;
+  model: string;
+  tool: string;
+  kind: 'draft' | 'write' | 'browser' | 'denied' | 'unknown';
+  args: unknown;
+  outcome?: 'ok' | 'error' | 'refused';
+  reason?: string;
+  summary?: string;
+  changes?: ChatFieldChange[];
+}
+
+/** `GET /api/chat/changes?chatId=`: newest first. */
+export interface ChatChangesPayload {
+  changes: ChatChangeEntry[];
+}
