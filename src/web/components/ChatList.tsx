@@ -35,7 +35,7 @@ export function ChatList({ chats, activeId, onSelect, onRename, onDelete, limit,
   const groups = groupByRecency(shown, now);
   if (groups.length === 0) return <p className="px-2.5 py-2 text-sm text-ink-muted">{emptyText}</p>;
   return (
-    <div className="space-y-3">
+    <div data-chat-list className="space-y-3">
       {groups.map((group) => (
         <div key={group.label} role="group" aria-label={group.label}>
           <h3 className="chat-list-head">{group.label}</h3>
@@ -66,43 +66,75 @@ function ChatRow({ chat, on, now, onSelect, onRename, onDelete }: {
   const [draft, setDraft] = useState(chat.title);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const row = useRef<HTMLLIElement>(null);
+  const pick = useRef<HTMLButtonElement>(null);
   const input = useRef<HTMLInputElement>(null);
+  const confirmButton = useRef<HTMLButtonElement>(null);
+  /** The rename ended (saved, saving or cancelled): a later blur from the input unmounting must not save again. */
+  const settled = useRef(false);
+  /** Leaving rename or the confirm from the keyboard or a button puts focus back on the row; a blur elsewhere does not. */
+  const refocus = useRef(false);
   const actions = onRename !== undefined || onDelete !== undefined;
-  useEffect(() => { if (mode === 'rename') input.current?.select(); }, [mode]);
+  useEffect(() => {
+    if (mode === 'rename') { input.current?.focus(); input.current?.select(); }
+    if (mode === 'confirm') confirmButton.current?.focus();
+    if (mode === 'idle' && refocus.current) { refocus.current = false; pick.current?.focus(); }
+  }, [mode]);
 
-  const saveName = async (): Promise<void> => {
+  const startRename = (): void => { settled.current = false; setDraft(chat.title); setError(null); setMode('rename'); };
+  const saveName = async (back: boolean): Promise<void> => {
+    if (settled.current) return;
+    settled.current = true;
     const title = draft.trim();
-    if (title === '' || title === chat.title || onRename === undefined) { setMode('idle'); return; }
+    if (title === '' || title === chat.title || onRename === undefined) { refocus.current = back; setMode('idle'); return; }
     setBusy(true);
     setError(null);
     try {
       await onRename(chat.id, title);
+      refocus.current = back;
       setMode('idle');
     } catch (err) {
+      // Refused: stay in the field so the name can be fixed or the rename cancelled.
+      settled.current = false;
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setBusy(false);
     }
   };
+  const cancelRename = (): void => {
+    settled.current = true;
+    refocus.current = true;
+    setDraft(chat.title);
+    setError(null);
+    setMode('idle');
+  };
   const confirmDelete = async (): Promise<void> => {
     if (onDelete === undefined) return;
+    // Where focus goes once this row is gone: the row that takes its place, else the one before it.
+    const list = row.current?.closest('[data-chat-list]') ?? null;
+    const at = list === null || row.current === null ? -1 : [...list.querySelectorAll('li')].indexOf(row.current);
     setBusy(true);
     setError(null);
     try {
       await onDelete(chat.id);
+      window.setTimeout(() => {
+        const picks = list === null ? [] : [...list.querySelectorAll<HTMLButtonElement>('.chat-list-pick')];
+        const next = picks[at] ?? picks[at - 1];
+        if (next !== undefined && next.isConnected) next.focus();
+      }, 0);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
       setBusy(false);
     }
   };
   const onRenameKey = (event: ReactKeyboardEvent<HTMLInputElement>): void => {
-    if (event.key === 'Enter') { event.preventDefault(); void saveName(); }
-    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setDraft(chat.title); setMode('idle'); }
+    if (event.key === 'Enter') { event.preventDefault(); void saveName(true); }
+    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); cancelRename(); }
   };
 
   if (mode === 'rename') {
     return (
-      <li className="chat-list-row" data-editing>
+      <li ref={row} className="chat-list-row" data-editing>
         <label className="sr-only" htmlFor={`rename-${chat.id}`}>Chat name</label>
         <input
           id={`rename-${chat.id}`}
@@ -112,7 +144,7 @@ function ChatRow({ chat, on, now, onSelect, onRename, onDelete }: {
           disabled={busy}
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={onRenameKey}
-          onBlur={() => { void saveName(); }}
+          onBlur={() => { void saveName(false); }}
           className="h-8 w-full rounded-lg bg-surface px-2 text-sm font-semibold text-ink outline-none ring-1 ring-violet-ink"
         />
         {error === null ? null : <p role="alert" className="mt-1 px-0.5 text-xs text-coral-ink">{error}</p>}
@@ -121,20 +153,21 @@ function ChatRow({ chat, on, now, onSelect, onRename, onDelete }: {
   }
   if (mode === 'confirm') {
     return (
-      <li className="chat-list-row" data-confirm>
+      <li ref={row} className="chat-list-row" data-confirm onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); refocus.current = true; setMode('idle'); setError(null); } }}>
         <p className="truncate text-sm font-semibold text-ink">{`Delete “${chat.title}”?`}</p>
         <p className="text-xs text-ink-muted">Its messages and traces go. The change log keeps its entries.</p>
         <div className="mt-2 flex gap-1.5">
-          <button type="button" disabled={busy} onClick={() => { void confirmDelete(); }} className="inline-flex h-8 items-center rounded-[0.625rem] bg-coral-ink px-3 text-[13px] font-bold text-canvas outline-none focus-visible:ring-2 focus-visible:ring-violet-ink disabled:opacity-50">Delete</button>
-          <button type="button" disabled={busy} onClick={() => { setMode('idle'); setError(null); }} className="chat-soft inline-flex h-8 items-center rounded-[0.625rem] bg-surface-2 px-3 text-[13px] font-bold text-ink outline-none focus-visible:ring-2 focus-visible:ring-violet-ink">Cancel</button>
+          <button ref={confirmButton} type="button" disabled={busy} onClick={() => { void confirmDelete(); }} className="inline-flex h-8 items-center rounded-[0.625rem] bg-coral-ink px-3 text-[13px] font-bold text-canvas outline-none focus-visible:ring-2 focus-visible:ring-violet-ink disabled:opacity-50">Delete</button>
+          <button type="button" disabled={busy} onClick={() => { refocus.current = true; setMode('idle'); setError(null); }} className="chat-soft inline-flex h-8 items-center rounded-[0.625rem] bg-surface-2 px-3 text-[13px] font-bold text-ink outline-none focus-visible:ring-2 focus-visible:ring-violet-ink">Cancel</button>
         </div>
         {error === null ? null : <p role="alert" className="mt-1.5 text-xs text-coral-ink">{error}</p>}
       </li>
     );
   }
   return (
-    <li className={cn('chat-list-item group relative', actions && 'has-actions')}>
+    <li ref={row} className={cn('chat-list-item group relative', actions && 'has-actions')}>
       <button
+        ref={pick}
         type="button"
         disabled={chat.unreadable === true}
         aria-current={on ? 'true' : undefined}
@@ -147,7 +180,7 @@ function ChatRow({ chat, on, now, onSelect, onRename, onDelete }: {
       {!actions || chat.unreadable ? null : (
         <span className="chat-row-actions">
           {onRename === undefined ? null : (
-            <button type="button" aria-label={`Rename ${chat.title}`} title="Rename" onClick={() => { setDraft(chat.title); setMode('rename'); }} className="chat-row-action">
+            <button type="button" aria-label={`Rename ${chat.title}`} title="Rename" onClick={startRename} className="chat-row-action">
               <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
           )}

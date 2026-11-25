@@ -391,7 +391,8 @@ export function ChatComposer({ ready, running, model, onSend, onStop, onOpenSett
     setText('');
   };
   const onKey = (event: ReactKeyboardEvent<HTMLTextAreaElement>): void => {
-    if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
+    // keyCode 229: Safari reports the Enter that ends an IME composition this way, with isComposing already false.
+    if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || event.keyCode === 229) return;
     event.preventDefault();
     submit();
   };

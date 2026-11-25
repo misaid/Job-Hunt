@@ -645,6 +645,7 @@ function PersonPane({ personId, mediaKey, title, subtitle, score, rung, snoozedA
 
   const fit = data?.scoreBreakdown?.total ?? score ?? null;
   const campaigns = data?.campaigns ?? [];
+  const note = data?.notes === null || data?.notes === undefined || data.notes.trim() === '' ? null : data.notes;
   const campaignLine = campaigns.length === 0 ? null : `${campaigns[0]!.company} · ${campaigns[0]!.roleTitle}${campaigns.length > 1 ? ` · +${campaigns.length - 1} more` : ''}`;
 
   return (
@@ -664,6 +665,8 @@ function PersonPane({ personId, mediaKey, title, subtitle, score, rung, snoozedA
             </div>
             {/* The campaign this person came from: one quiet line, now that the side card is gone. */}
             {campaignLine === null ? null : <p data-campaign-line className="mt-0.5 truncate text-xs text-ink-muted">{campaignLine}</p>}
+            {/* Your own note on this person, the context you wrote down, kept in view while drafting (two lines, the rest on hover). */}
+            {note === null ? null : <p data-person-note title={note} className="mt-1.5 line-clamp-2 rounded-lg bg-surface-2 px-2 py-1 text-xs text-ink-muted"><span className="font-bold text-ink">Your note</span> {note}</p>}
           </div>
         </div>
         {error === null ? null : <p className="text-sm text-coral-ink">{error}</p>}
