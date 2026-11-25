@@ -91,7 +91,8 @@ function parseLine(text: string): ChangeEntry | null {
     const parsed: unknown = JSON.parse(text);
     if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null;
     const raw = parsed as Record<string, unknown>;
-    if (typeof raw.callId !== 'string' || (raw.phase !== 'start' && raw.phase !== 'end')) return null;
+    if (typeof raw.callId !== 'string' || typeof raw.at !== 'string' || typeof raw.chatId !== 'string') return null;
+    if (raw.phase !== 'start' && raw.phase !== 'end') return null;
     return parsed as ChangeEntry;
   } catch {
     return null;
@@ -107,8 +108,10 @@ export function readChanges(dataDir: string, opts: { chatId?: string; limit?: nu
   let raw: string;
   try {
     raw = fs.readFileSync(logPath(dataDir), 'utf8');
-  } catch {
-    return [];
+  } catch (err) {
+    // Only a missing log means "no changes yet"; any other read failure must not look like an empty trail.
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    throw err;
   }
   const calls = new Map<string, { merged: ChangeEntry; order: number }>();
   let order = 0;
@@ -151,13 +154,32 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+/**
+ * The log is never pruned, so one value may not grow it without bound (a whole added record, a
+ * job's `history`, a person's saved thread). A before/after value whose JSON exceeds this is
+ * stored as `{ truncated: true, bytes }`: the path still says what changed, and the exact
+ * content stays in the state file. Scalars such as `status` are far below the cap.
+ */
+export const MAX_LOGGED_VALUE_BYTES = 2048;
+
+function bound(value: unknown): unknown {
+  const json = JSON.stringify(value);
+  if (json === undefined) return value;
+  const bytes = Buffer.byteLength(json);
+  return bytes > MAX_LOGGED_VALUE_BYTES ? { truncated: true, bytes } : value;
+}
+
+function change(path: string, before: unknown, after: unknown): FieldChange {
+  return { path, before: bound(before), after: bound(after) };
+}
+
 /** Field-level diff of two plain objects; a changed field is reported whole, not recursed into. */
 function diffFields(prefix: string, before: Record<string, unknown>, after: Record<string, unknown>, out: FieldChange[]): void {
   const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
   for (const key of keys) {
     const a = before[key];
     const b = after[key];
-    if (!isEqual(a, b)) out.push({ path: `${prefix}.${key}`, before: a, after: b });
+    if (!isEqual(a, b)) out.push(change(`${prefix}.${key}`, a, b));
   }
 }
 
@@ -186,12 +208,12 @@ export function diffState(before: StateDoc, after: StateDoc): FieldChange[] {
     const afterByKey = new Map(afterList.map((record, i) => [recordKey(record, i), record] as const));
     for (const [key, was] of beforeByKey) {
       const now = afterByKey.get(key);
-      if (!afterByKey.has(key)) out.push({ path: `${name}.${key}`, before: was, after: undefined });
+      if (!afterByKey.has(key)) out.push(change(`${name}.${key}`, was, undefined));
       else if (isRecord(was) && isRecord(now)) diffFields(`${name}.${key}`, was, now, out);
-      else if (!isEqual(was, now)) out.push({ path: `${name}.${key}`, before: was, after: now });
+      else if (!isEqual(was, now)) out.push(change(`${name}.${key}`, was, now));
     }
     for (const [key, now] of afterByKey) {
-      if (!beforeByKey.has(key)) out.push({ path: `${name}.${key}`, before: undefined, after: now });
+      if (!beforeByKey.has(key)) out.push(change(`${name}.${key}`, undefined, now));
     }
   }
 
@@ -199,7 +221,7 @@ export function diffState(before: StateDoc, after: StateDoc): FieldChange[] {
     const was: unknown = before[name];
     const now: unknown = after[name];
     if (isRecord(was) && isRecord(now)) diffFields(name, was, now, out);
-    else if (!isEqual(was, now)) out.push({ path: name, before: was, after: now });
+    else if (!isEqual(was, now)) out.push(change(name, was, now));
   }
   return out;
 }
@@ -225,12 +247,15 @@ function statusLabel(value: unknown): string {
  * Anything else falls back to the tool name and how many fields changed.
  */
 export function summarize(tool: string, _args: unknown, _resultText: string, changes: FieldChange[], state?: StateDoc): string {
-  const move = changes.length === 1 ? /^jobs\.([^.]+)\.status$/.exec(changes[0]!.path) : null;
-  if (move && (tool === 'set_job_status' || tool === 'restore_job')) {
-    const id = move[1]!;
-    const company = state?.jobs.find((job) => job.id === id)?.company;
-    const change = changes[0]!;
-    return `Moved ${company ?? `job ${id}`} from ${statusLabel(change.before)} to ${statusLabel(change.after)}`;
+  if (tool === 'set_job_status' || tool === 'restore_job') {
+    // A real status move also changes history, previousStatus, notes or an archived campaign, so find the status change among all of them.
+    const moves = changes.flatMap((c) => {
+      const match = /^jobs\.([^.]+)\.status$/.exec(c.path);
+      if (!match) return [];
+      const company = state?.jobs.find((job) => job.id === match[1])?.company;
+      return [`Moved ${company ?? `job ${match[1]}`} from ${statusLabel(c.before)} to ${statusLabel(c.after)}`];
+    });
+    if (moves.length > 0) return moves.join('; ');
   }
   if (changes.length === 0) return `${tool} made no stored changes`;
   return `${tool} changed ${changes.length} ${changes.length === 1 ? 'field' : 'fields'}`;
