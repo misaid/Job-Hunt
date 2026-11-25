@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { changeLogGuard, humanizerGuard, agentSystemPrompt, capLoggedArgs } from '../../../src/agent/chat/guards.js';
+import { changeLogGuard, humanizerGuard, agentSystemPrompt, capLoggedArgs, logText } from '../../../src/agent/chat/guards.js';
 import { connectToolBridge, runAgent, type AgentEvent, type ToolBridge, type ToolGuard } from '../../../src/agent/chat/loop.js';
 import { readChanges } from '../../../src/agent/chat/change-log.js';
 import { assertHumanized } from '../../../src/humanize/gate.js';
@@ -253,6 +253,63 @@ describe('changeLogGuard', () => {
     expect(logged.note).toContain('[truncated, 5000 bytes]');
     expect(logged.nested.list[0]).toContain('[truncated, 5000 bytes]');
     expect(capLoggedArgs({ a: 'short', n: 3 })).toEqual({ a: 'short', n: 3 });
+  });
+});
+
+/** Every 8-character window of the key: none may reach the log, not only the whole key. */
+function expectNoKeyFragment(text: string): void {
+  for (let i = 0; i + 8 <= KEY.length; i++) expect(text).not.toContain(KEY.slice(i, i + 8));
+}
+
+function hasLoneSurrogate(text: string): boolean {
+  return /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(text);
+}
+
+describe('change log capping never leaks part of a secret', () => {
+  const logFile = (deps: MutableDeps) => fs.readFileSync(path.join(deps.config.dataDir, 'chat-changes.log'), 'utf8');
+
+  it('a key straddling the cut in an argument is redacted before the cut', async () => {
+    const { deps, seed } = await setup();
+    const g = changeLogGuard(deps, ctx);
+    const straddling = `${'x'.repeat(2040)}${KEY}${'y'.repeat(100)}`;
+    const call = { id: 'c1', name: 'set_person_note', args: { personId: seed.people[0]!.id, note: straddling, nested: [{ [KEY]: straddling }] } };
+    await g.before!(call);
+    await g.onRefused!({ ...call, id: 'c2' }, straddling);
+    const raw = logFile(deps);
+    expectNoKeyFragment(raw);
+    expect(raw).toContain('[key]');
+    expect(raw).toContain('[truncated,');
+  });
+
+  it('a key straddling the cut in a summary is redacted before the cut', async () => {
+    const { deps } = await setup();
+    // The status summary names the company, so a company carrying the key near the cut reaches the summary.
+    const { job } = deps.store.upsertJob({
+      postingId: '4100000002', title: 'Engineer', company: `${'x'.repeat(2030)}${KEY}${'y'.repeat(100)}`, location: 'Remote',
+      workplaceType: 'remote', url: 'https://www.linkedin.com/jobs/view/4100000002/', postedText: '1 day ago', postedAt: null,
+    });
+    const g = changeLogGuard(deps, ctx);
+    const call = { id: 'c1', name: 'set_job_status', args: { jobId: job.id, status: 'applied' } };
+    await g.before!(call);
+    deps.store.setJobStatus(job.id, 'applied');
+    await g.after!(call, { ok: true, text: `${'z'.repeat(2040)}${KEY}` });
+    const end = readChanges(deps.config.dataDir)[0]!;
+    expect(end.summary).toMatch(/^Moved x+\[key\]y+… \[truncated, \d+ bytes\]$/);
+    expectNoKeyFragment(logFile(deps));
+    // The same order for any summary-length text.
+    const text = logText(`${'s'.repeat(2040)}${KEY}`, [KEY]);
+    expectNoKeyFragment(text);
+    expect(text).toContain('[key]');
+  });
+
+  it('cuts on code points, so an emoji at the cut leaves no lone surrogate', () => {
+    const cases = [49, 51, 2044, 2045, 2046, 2047].map((pad) => `${'a'.repeat(pad)}${'\u{1F600}'.repeat(pad < 100 ? 1000 : 20)}`);
+    for (const text of cases) {
+      const capped = capLoggedArgs({ t: text }) as { t: string };
+      expect(capped.t).toContain('[truncated,');
+      expect(hasLoneSurrogate(capped.t)).toBe(false);
+      expect(Buffer.byteLength(capped.t.split('…')[0]!)).toBeLessThanOrEqual(2048);
+    }
   });
 });
 

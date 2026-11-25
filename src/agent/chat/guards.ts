@@ -106,19 +106,41 @@ export function humanizerGuard(deps: MutableDeps, runner: ClaudeRunner): ToolGua
 /** A single logged string longer than this (in UTF-8 bytes) is cut, so one call cannot grow the permanent log without bound. */
 export const MAX_LOGGED_STRING_BYTES = 2048;
 
+/** Cuts on code points, never inside a surrogate pair, so the kept head is always valid text. */
 function capString(text: string): string {
   const bytes = Buffer.byteLength(text);
   if (bytes <= MAX_LOGGED_STRING_BYTES) return text;
-  let head = text.slice(0, MAX_LOGGED_STRING_BYTES);
-  while (Buffer.byteLength(head) > MAX_LOGGED_STRING_BYTES) head = head.slice(0, -64);
+  let head = '';
+  let used = 0;
+  for (const point of text) {
+    const size = Buffer.byteLength(point);
+    if (used + size > MAX_LOGGED_STRING_BYTES) break;
+    head += point;
+    used += size;
+  }
   return `${head}… [truncated, ${bytes} bytes]`;
 }
 
-/** The arguments as they go into the change log: every string over MAX_LOGGED_STRING_BYTES is cut, at any depth. */
-export function capLoggedArgs(value: unknown): unknown {
-  if (typeof value === 'string') return capString(value);
-  if (Array.isArray(value)) return value.map(capLoggedArgs);
-  if (isRecord(value)) return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, capLoggedArgs(v)]));
+function scrubText(text: string, secrets: readonly string[]): string {
+  return secrets.filter((s) => s !== '').sort((a, b) => b.length - a.length).reduce((t, secret) => redact(t, secret), text);
+}
+
+/**
+ * A string as it goes into the change log: secrets replaced FIRST, then cut. The other order could cut
+ * through a secret and leave a fragment that exact-match redaction no longer finds.
+ */
+export function logText(text: string, secrets: readonly string[] = []): string {
+  return capString(scrubText(text, secrets));
+}
+
+/**
+ * The arguments as they go into the change log: at any depth, secrets are replaced in every string and
+ * object key, then every string over MAX_LOGGED_STRING_BYTES is cut.
+ */
+export function capLoggedArgs(value: unknown, secrets: readonly string[] = []): unknown {
+  if (typeof value === 'string') return logText(value, secrets);
+  if (Array.isArray(value)) return value.map((item) => capLoggedArgs(item, secrets));
+  if (isRecord(value)) return Object.fromEntries(Object.entries(value).map(([k, v]) => [scrubText(k, secrets), capLoggedArgs(v, secrets)]));
   return value;
 }
 
@@ -141,7 +163,7 @@ export function changeLogGuard(
   ctx: { chatId: string; runId: string; modelName: string; secrets: string[] },
 ): ToolGuard {
   const pending = new Map<string, { before: StateDoc; kind: LoggedKind; args: unknown }>();
-  const clean = (text: string): string => ctx.secrets.reduce((t, secret) => redact(t, secret), text);
+  const clean = (text: string): string => scrubText(text, ctx.secrets);
   const base = (call: Call, kind: ChangeEntry['kind'], args: unknown) => ({
     callId: call.id,
     at: deps.now().toISOString(),
@@ -157,7 +179,7 @@ export function changeLogGuard(
     async before(call: Call) {
       const kind = loggedKind(call.name);
       if (kind === null) return { args: call.args };
-      const args = capLoggedArgs(call.args);
+      const args = capLoggedArgs(call.args, ctx.secrets);
       let before: StateDoc;
       try {
         before = structuredClone(deps.store.raw());
@@ -180,7 +202,7 @@ export function changeLogGuard(
           ...base(call, started.kind, started.args),
           phase: 'end',
           outcome: result.ok ? 'ok' : 'error',
-          summary: capString(summarize(call.name, call.args, result.text, changes, afterState)),
+          summary: logText(summarize(call.name, call.args, result.text, changes, afterState), ctx.secrets),
           changes,
         }, ctx.secrets);
       } catch (err) {
@@ -195,10 +217,10 @@ export function changeLogGuard(
       pending.delete(call.id);
       try {
         appendChange(deps.config.dataDir, {
-          ...base(call, known ?? 'unknown', capLoggedArgs(call.args)),
+          ...base(call, known ?? 'unknown', capLoggedArgs(call.args, ctx.secrets)),
           phase: 'end',
           outcome: 'refused',
-          reason: capString(clean(reason)),
+          reason: logText(reason, ctx.secrets),
         }, ctx.secrets);
       } catch (err) {
         throw new Error(clean(`The change log refused entry for ${call.name} could not be written: ${errorText(err)}`));
