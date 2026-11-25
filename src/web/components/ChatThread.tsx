@@ -1,11 +1,11 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { ArrowUp, Ban, Check, ChevronDown, ChevronLeft, ChevronRight, Square } from 'lucide-react';
+import { ArrowUp, Ban, Check, ChevronDown, ChevronLeft, ChevronRight, KeyRound, Settings as SettingsIcon, Square } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { FitPill } from '@/components/JobCard';
 import { PixelLoader } from '@/components/PixelLoader';
 import {
   draftsFrom, finishOf, formatMs, jobsFrom, modelLabel, modelSteps, runSteps, stopNote,
-  type AgentEvent, type ChatConnectionPayload, type ChatTurn, type DraftView, type JobView, type RunStep,
+  type AgentEvent, type ChatConnectionPayload, type ChatState, type ChatTurn, type DraftView, type JobView, type RunStep,
 } from '@/lib/chat';
 import { formatAge } from '@/lib/format';
 import { cn } from '@/lib/utils';
@@ -311,5 +311,71 @@ export function ChatComposer({ ready, running, model, onSend, onStop, onOpenSett
         )}
       </div>
     </form>
+  );
+}
+
+/** Why the composer is off, as its placeholder. */
+export function composerDisabledReason(connection: ChatConnectionPayload | null): string {
+  return connection === null ? 'Chat is not available right now' : !connection.connected ? 'Add your OpenRouter key in Settings to start' : 'Pick a model in Settings to start';
+}
+
+function EmptyCard({ icon, title, action, children, compact = false }: { icon: ReactNode; title: string; action?: ReactNode; children: ReactNode; compact?: boolean }) {
+  return (
+    <div className={cn('flex h-full flex-col items-center justify-center gap-2.5 text-center', compact ? 'px-4 py-6' : 'px-6 py-10')}>
+      <span className="flex h-10 w-10 items-center justify-center rounded-full bg-surface-2 text-ink-muted">{icon}</span>
+      <p className="text-base font-extrabold text-ink">{title}</p>
+      <p className="max-w-sm text-sm text-ink-muted">{children}</p>
+      {action === undefined ? null : <div className="mt-1">{action}</div>}
+    </div>
+  );
+}
+
+/** What the thread shows with no conversation and no way to start one: why, and the way to fix it. Shared by the tab and the buddy. */
+export function ChatUnavailable({ chat, onOpenSettings, compact = false }: { chat: Pick<ChatState, 'connection' | 'connectionError'>; onOpenSettings: () => void; compact?: boolean }) {
+  if (chat.connection === null) {
+    return (
+      <EmptyCard compact={compact} icon={<SettingsIcon className="h-5 w-5" aria-hidden="true" />} title="Chat is not available right now">
+        {chat.connectionError ?? 'Loading the chat connection.'}
+      </EmptyCard>
+    );
+  }
+  const noKey = !chat.connection.connected;
+  return (
+    <EmptyCard
+      compact={compact}
+      icon={<KeyRound className="h-5 w-5" aria-hidden="true" />}
+      title={noKey ? 'Connect OpenRouter to start chatting' : 'Pick a model to start chatting'}
+      action={<Button type="button" variant="cta" onClick={onOpenSettings}>Open Settings</Button>}
+    >
+      {noKey ? 'Add your OpenRouter key in Settings. The key stays on this computer.' : 'Choose the model chat should use in Settings, Chat connection.'}
+    </EmptyCard>
+  );
+}
+
+const SUGGESTIONS = ["What's new that fits me?", 'Who replied this week?', 'Draft follow-ups for anyone quiet for a week'];
+
+/** The ready thread before the first message: what chat can do, and a few questions to start with. */
+export function ChatSuggestions({ onPick, compact = false }: { onPick: (text: string) => void; compact?: boolean }) {
+  return (
+    <div className={cn('flex h-full flex-col items-center justify-center gap-3 text-center', compact ? 'px-4 py-6' : 'px-6 py-10')}>
+      <p className="text-base font-extrabold text-ink">Ask about your jobs, people and replies</p>
+      <p className="max-w-sm text-sm text-ink-muted">Chat reads your data and can write drafts. It never sends: drafts wait for you in Outreach.</p>
+      <div className="flex flex-wrap justify-center gap-1.5">
+        {SUGGESTIONS.map((text) => (
+          <button key={text} type="button" onClick={() => onPick(text)} className="rounded-full bg-surface px-3 py-1 text-[13px] font-semibold text-violet-ink ring-1 ring-line outline-none focus-visible:ring-2 focus-visible:ring-violet-ink chat-row">{text}</button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** The last send's failure, with Go to Settings when a setting is the cause. */
+export function ChatErrorNote({ error, onOpenSettings, onDismiss, className }: { error: NonNullable<ChatState['error']>; onOpenSettings: () => void; onDismiss: () => void; className?: string }) {
+  return (
+    <div role="alert" className={cn('mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl bg-coral-soft px-3 py-2 text-sm text-coral-ink', className)}>
+      <span className="min-w-0 flex-1">{error.message}</span>
+      {error.kind === 'settings' ? <button type="button" onClick={onOpenSettings} className="font-bold underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-coral-ink">Go to Settings</button> : null}
+      <button type="button" onClick={onDismiss} className="font-semibold underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-coral-ink">Dismiss</button>
+    </div>
   );
 }

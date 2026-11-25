@@ -1,6 +1,7 @@
 import { Suspense, useCallback, useDeferredValue, useEffect, useRef, useState, type ComponentProps } from 'react';
 import { AnimatePresence, MotionConfig } from 'motion/react';
 import { AsyncPanel, ResolvedPanel } from '@/components/AsyncPanel';
+import ChatBuddy from '@/components/ChatBuddy';
 import JobPanel from '@/components/JobPanel';
 import Shell from '@/components/Shell';
 import { Toast, type ToastMessage } from '@/components/Toast';
@@ -162,7 +163,8 @@ export default function App() {
       const shortcut = globalShortcut(event, isTypingTarget(event.target));
       if (shortcut === null) return;
       // Over another dialog (the send check, a drawer) the keys do nothing: stacked modals would fight over focus.
-      if (document.querySelector('[role="dialog"]') !== null) return;
+      // The chat popover is not modal, so it does not count.
+      if (document.querySelector('[role="dialog"]:not([data-chat-popover])') !== null) return;
       event.preventDefault();
       setPalette(shortcut === 'help' ? 'help' : 'search');
     };
@@ -327,6 +329,16 @@ export default function App() {
           ) : null}
           {shownTab === 'settings' ? <SettingsHub reloadKey={refresh} /> : null}
         </div>
+        {/* The corner buddy on every tab but Chat, where the full chat already is. Its popover reads the same chat state. */}
+        {tab === 'chat' ? null : (
+          <ChatBuddy
+            tab={tab}
+            onExpand={() => changeTab('chat')}
+            onOpenSettings={() => changeTab('settings')}
+            onReview={(id) => { changeTab('outreach'); if (id !== null) setOutreachPerson(id); }}
+            onOpenJob={setJobId}
+          />
+        )}
         {palette === null ? null : <PaletteHost initial={palette} onClose={() => setPalette(null)} onPick={goTo} />}
         <AnimatePresence>
           {jobId === null ? null : (

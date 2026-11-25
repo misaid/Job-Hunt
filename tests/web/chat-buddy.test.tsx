@@ -1,0 +1,186 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import App from '@/App';
+import type { ChatAgentEvent, ChatConnectionPayload, ChatPayload, ChatStreamLine, ChatTurn } from '../../src/shared/api-contract';
+
+const CHAT_ID = 'c_00000000000000b1';
+let pendingApprovals: number;
+const summary = () => ({
+  generatedAt: '2026-11-24T12:00:00.000Z',
+  counts: { sent: 0, accepted: 0, pendingApprovals },
+  rungs: { pendingApprovals, groups: [] },
+  goals: { applied: { value: 0, goal: 0 }, invites: { value: 0, goal: 0 }, messages: { value: 0, goal: 0 } },
+  nextInterview: null,
+  browserQueue: { holding: null, waiting: 0 },
+});
+
+const RUN_EVENTS: ChatAgentEvent[] = [
+  { type: 'step', n: 1 },
+  { type: 'text', text: 'Two match.' },
+  { type: 'finish', summary: { runId: 'r_1', stop: 'done', steps: 1, spendUsd: 0.01, spendEstimated: false, promptTokens: 100, completionTokens: 10 } },
+];
+const turns = (): ChatTurn[] => [
+  { id: 't_1', at: new Date().toISOString(), role: 'user', text: 'Which roles fit me?', events: [], modelMessages: [] },
+  { id: 't_2', at: new Date().toISOString(), role: 'assistant', text: 'Two match.', events: RUN_EVENTS, run: { runId: 'r_1', stop: 'done', steps: 1, spendUsd: 0.01, spendEstimated: false, promptTokens: 100, completionTokens: 10 }, modelMessages: [] },
+];
+
+let connection: ChatConnectionPayload;
+let stored: ChatPayload;
+let release: () => void;
+
+/** The first event goes out at once; the rest wait for `release()`, so the run stays in progress until the test lets it end. */
+function heldBody(lines: ChatStreamLine[]): ReadableStream<Uint8Array> {
+  const enc = new TextEncoder();
+  return new ReadableStream<Uint8Array>({
+    async start(controller) {
+      controller.enqueue(enc.encode(`${JSON.stringify(lines[0])}\n`));
+      await new Promise<void>((resolve) => { release = resolve; });
+      controller.enqueue(enc.encode(lines.slice(1).map((l) => JSON.stringify(l)).join('\n')));
+      controller.close();
+    },
+  });
+}
+
+beforeEach(() => {
+  window.location.hash = '#/board';
+  pendingApprovals = 0;
+  connection = { connected: true, last4: 'a91f', model: 'anthropic/claude-sonnet-5.5', maxSteps: 20, maxSpendUsd: 0.5 };
+  stored = { id: CHAT_ID, title: 'New chat', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), turns: [] };
+  release = () => {};
+  vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
+    const url = String(input).split('?')[0] as string;
+    const method = init?.method ?? 'GET';
+    const ok = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+    if (url === '/api/runtime') return ok({ ok: true });
+    if (url === '/api/summary') return ok(summary());
+    if (url === '/api/jobs') return ok({ jobs: [] });
+    if (url === '/api/chat/connection') return ok(connection);
+    if (url === '/api/chat/changes') return ok({ changes: [] });
+    if (url === '/api/chat/cancel') { release(); return ok({ cancelled: true }); }
+    if (url === '/api/chat/chats' && method === 'POST') return ok(stored, 201);
+    if (url === '/api/chat/chats') return ok({ chats: [] });
+    if (url === `/api/chat/chats/${CHAT_ID}/messages`) {
+      const lines: ChatStreamLine[] = [...RUN_EVENTS, { type: 'saved', chatId: CHAT_ID, title: 'Which roles fit me?', turns: turns() }];
+      stored = { ...stored, turns: turns() };
+      return new Response(heldBody(lines), { status: 200, headers: { 'content-type': 'application/x-ndjson' } });
+    }
+    if (url === `/api/chat/chats/${CHAT_ID}`) return ok(stored);
+    return new Response('{}', { status: 404 });
+  }));
+});
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); window.location.hash = ''; });
+
+const buddy = () => screen.findByRole('button', { name: /^Ask J\*b Hunt/ });
+const nav = () => screen.findByRole('navigation', { name: 'Sections' });
+
+describe('Chat buddy', () => {
+  it('sits on the Board and is not on the Chat tab', async () => {
+    render(<App />);
+    expect(await buddy()).toBeTruthy();
+    fireEvent.click(within(await nav()).getByRole('button', { name: /Chat/ }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^Ask J\*b Hunt/ })).toBeNull());
+  });
+
+  it('is not rendered when the app opens on the Chat tab', async () => {
+    window.location.hash = '#/chat';
+    render(<App />);
+    await nav();
+    await screen.findByRole('textbox', { name: 'Message' });
+    expect(screen.queryByRole('button', { name: /^Ask J\*b Hunt/ })).toBeNull();
+  });
+
+  it('shows the drafts waiting as a badge and in its accessible name', async () => {
+    pendingApprovals = 3;
+    render(<App />);
+    const button = await screen.findByRole('button', { name: 'Ask J*b Hunt, 3 drafts waiting' });
+    expect(button.getAttribute('data-mood')).toBe('drafts');
+    expect(within(button).getByText('3').closest('[data-buddy-badge]')).toBeTruthy();
+  });
+
+  it('says one draft in the singular', async () => {
+    pendingApprovals = 1;
+    render(<App />);
+    expect(await screen.findByRole('button', { name: 'Ask J*b Hunt, 1 draft waiting' })).toBeTruthy();
+  });
+
+  it('fades when no key is set, and the popover asks to connect OpenRouter', async () => {
+    connection = { connected: false, last4: null, model: null, maxSteps: 20, maxSpendUsd: 0.5 };
+    render(<App />);
+    const button = await buddy();
+    await waitFor(() => expect(button.getAttribute('data-mood')).toBe('nokey'));
+    fireEvent.click(button);
+    const dialog = await screen.findByRole('dialog', { name: 'Ask J*b Hunt' });
+    expect(within(dialog).getByText('Connect OpenRouter to start chatting')).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Open Settings' }));
+    await waitFor(() => expect(within(screen.getByRole('navigation', { name: 'Sections' })).getByRole('button', { name: /Settings/ }).getAttribute('aria-current')).toBe('page'));
+  });
+
+  it('opens a dialog on click with focus in the composer; Esc closes it and returns focus to the buddy', async () => {
+    render(<App />);
+    const button = await buddy();
+    await waitFor(() => expect(button.getAttribute('data-mood')).toBe('ready'));
+    fireEvent.click(button);
+    const dialog = await screen.findByRole('dialog', { name: 'Ask J*b Hunt' });
+    expect(button.getAttribute('aria-expanded')).toBe('true');
+    expect(dialog.getAttribute('data-instant')).toBe('false');
+    const input = within(dialog).getByRole('textbox', { name: 'Message' });
+    await waitFor(() => expect(document.activeElement).toBe(input));
+    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(button);
+    expect(button.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('closes again when the buddy is clicked a second time', async () => {
+    render(<App />);
+    const button = await buddy();
+    fireEvent.click(button);
+    await screen.findByRole('dialog', { name: 'Ask J*b Hunt' });
+    fireEvent.click(button);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('opens with / outside a field, without animation, and ignores / typed in a field', async () => {
+    render(<App />);
+    await buddy();
+    const field = document.createElement('input');
+    document.body.appendChild(field);
+    field.focus();
+    fireEvent.keyDown(field, { key: '/' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    field.remove();
+    fireEvent.keyDown(document.body, { key: '/' });
+    const dialog = await screen.findByRole('dialog', { name: 'Ask J*b Hunt' });
+    expect(dialog.getAttribute('data-instant')).toBe('true');
+  });
+
+  it('expand opens the Chat tab and closes the popover', async () => {
+    render(<App />);
+    fireEvent.click(await buddy());
+    const dialog = await screen.findByRole('dialog', { name: 'Ask J*b Hunt' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Open full chat' }));
+    await waitFor(() => expect(within(screen.getByRole('navigation', { name: 'Sections' })).getByRole('button', { name: /Chat/ }).getAttribute('aria-current')).toBe('page'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Ask J\*b Hunt/ })).toBeNull();
+  });
+
+  it('works while a run is in progress, and the run keeps going when the popover closes', async () => {
+    render(<App />);
+    const button = await buddy();
+    fireEvent.click(button);
+    const dialog = await screen.findByRole('dialog', { name: 'Ask J*b Hunt' });
+    const input = within(dialog).getByRole('textbox', { name: 'Message' }) as HTMLInputElement;
+    await waitFor(() => expect(input.disabled).toBe(false));
+    fireEvent.change(input, { target: { value: 'Which roles fit me?' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(button.getAttribute('data-mood')).toBe('working'));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(button.getAttribute('data-mood')).toBe('working');
+    await act(async () => { release(); });
+    await waitFor(() => expect(button.getAttribute('data-mood')).toBe('ready'));
+    fireEvent.click(button);
+    expect(await within(await screen.findByRole('dialog', { name: 'Ask J*b Hunt' })).findByText('Two match.')).toBeTruthy();
+  });
+});
