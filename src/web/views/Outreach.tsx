@@ -201,7 +201,7 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
   const position = current === null ? 0 : ids.indexOf(current.personId) + 1;
 
   return (
-    <div className="page-stack page-wide">
+    <div className="page-stack">
       <NotificationsStrip />
       <div className="surface-card page-bar gap-x-5 text-sm text-ink-muted sm:gap-x-6">
         <span title="Invites and messages"><b className="mr-1 text-lg tabular-nums text-ink">{payload.counts.sent + done.size}</b> sent<span className="sr-only"> (invites and messages)</span></span>
@@ -255,7 +255,7 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
             <TriageBar progress={progress} sent={sentTotal} snoozedCount={snoozed.size} position={position} count={all.length} disabled={sending} onStep={(delta) => setPicked(stepId(ids, current.personId, delta))} />
           ) : null}
           {/* items-start: the queue is as tall as its content and sticks while the thread scrolls. The thread takes the rest of the
-              (wide) page; the fit lives on the avatar's ring, so there is no third column. Triage keeps one readable column. */}
+              page; the fit lives on the avatar's ring, so there is no third column. Triage keeps one readable column. */}
           <div className={triage ? 'mx-auto grid w-full max-w-4xl grid-cols-1 items-start gap-3' : 'grid grid-cols-1 items-start gap-3 lg:grid-cols-[19rem_minmax(0,1fr)]'}>
             {triage ? null : <Queue groups={groups} currentId={current.personId} onPick={setPicked} disabled={sending} snoozed={snoozedRows} onWake={(personId) => void unsnooze(personId)} />}
             <PersonPane key={current.personId} personId={current.personId} mediaKey={current.mediaKey} snoozedAt={current.snoozedAt} title={current.title} subtitle={current.subtitle} score={current.score} rung={current.rung} onSnooze={snooze} onSkip={current.rung === 'accepted_not_messaged' || current.rung === 'drafted_unsent' || current.rung === 'replied_awaiting' ? skip : undefined} campaignId={current.campaignId} memory={memory} focusNext={focusNext} onOpenPerson={onOpenPerson} locked={sending} onSendingChange={setSending} onSent={sent} commands={commands} onToast={setToast} browserBusy={browserBusy} />

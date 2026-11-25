@@ -137,7 +137,7 @@ export default function Board({ payload, onOpenJob, onNudge, now }: BoardProps) 
   const visible = needle === '' ? jobs : jobs.filter((job) => `${job.title} ${job.company}`.toLowerCase().includes(needle));
 
   return (
-    <div className="page-stack page-wide">
+    <div className="page-stack">
       <div className="surface-card page-bar">
         <Segmented label="View" value={mode} onChange={setMode} options={[['board', 'Board'], ['list', 'List']]} />
         <span className="flex-1" />
