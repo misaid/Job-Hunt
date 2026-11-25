@@ -47,7 +47,7 @@ export default function SayHiPicker({ variants, selected, busy, readonly, person
         role="radiogroup"
         aria-label="First message variant"
         onKeyDown={move}
-        className={`grid grid-cols-1 gap-2 ${ordered.length > MAX_UNSCROLLED ? 'max-h-72 overflow-y-auto p-0.5' : ''}`}
+        className={`grid grid-cols-1 gap-1.5 ${ordered.length > MAX_UNSCROLLED ? 'max-h-72 overflow-y-auto p-0.5' : ''}`}
       >
         {ordered.map((variant, index) => (
           <button
@@ -60,7 +60,7 @@ export default function SayHiPicker({ variants, selected, busy, readonly, person
             tabIndex={index === tabStop ? 0 : -1}
             title={readonly ? READONLY_TEXT : undefined}
             onClick={() => { if (!off) onPick(variant.id); }}
-            className="say-hi-card flex w-full items-start gap-3 rounded-xl px-3 py-2 text-left"
+            className="say-hi-card flex w-full items-start gap-3 rounded-xl px-3 py-1.5 text-left"
           >
             <span className="say-hi-dot mt-0.5" aria-hidden="true" />
             <span className="min-w-0 flex-1">
