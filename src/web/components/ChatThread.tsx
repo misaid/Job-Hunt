@@ -201,10 +201,22 @@ export interface ChatThreadProps {
 export function ChatThread({ turns, live, connection, onReview, onOpenJob, empty, label = 'Conversation', className }: ChatThreadProps) {
   const windowRef = useRef<HTMLDivElement>(null);
   const liveCount = live?.events.length ?? -1;
+  // Follows the newest line only while the reader is at the bottom: scrolled up to read, a streaming step does not yank
+  // them back down. A new message (yours, or the saved answer) always brings the view to the end.
+  const stuck = useRef(true);
+  const seenTurns = useRef(turns.length);
+  const seenLive = useRef(live?.text ?? null);
   useLayoutEffect(() => {
     const el = windowRef.current;
-    if (el !== null) el.scrollTop = el.scrollHeight;
+    const fresh = turns.length !== seenTurns.current || (live?.text ?? null) !== seenLive.current;
+    seenTurns.current = turns.length;
+    seenLive.current = live?.text ?? null;
+    if (el !== null && (stuck.current || fresh)) { el.scrollTop = el.scrollHeight; stuck.current = true; }
   }, [turns.length, liveCount, live?.text]);
+  const onScroll = (): void => {
+    const el = windowRef.current;
+    if (el !== null) stuck.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+  };
 
   const lastAssistant = turns.reduce((last, turn, i) => (turn.role === 'assistant' ? i : last), -1);
   const nothing = turns.length === 0 && live === null;
@@ -213,7 +225,7 @@ export function ChatThread({ turns, live, connection, onReview, onOpenJob, empty
     {/* While a run streams the log is busy, so its chips and partial text are not read out one by one; the step line
         below is the only thing spoken until the run ends and the saved answer lands in the log. */}
     {live === null ? null : <p role="status" className="sr-only">{liveStepText(live.events)}</p>}
-    <div ref={windowRef} role="log" aria-label={label} aria-busy={live !== null} tabIndex={0} className={cn('min-h-0 overflow-y-auto overscroll-contain rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-violet-ink', className)}>
+    <div ref={windowRef} role="log" aria-label={label} aria-busy={live !== null} tabIndex={0} onScroll={onScroll} className={cn('min-h-0 overflow-y-auto overscroll-contain rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-violet-ink', className)}>
       {nothing ? empty ?? null : (
         <div className="space-y-3 p-0.5">
           {turns.map((turn, i) => {

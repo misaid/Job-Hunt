@@ -484,6 +484,13 @@ export function groupByDay(chats: readonly ChatSummary[], now: Date): { label: '
   ].filter((group) => group.chats.length > 0);
 }
 
+/** The open chat's name for headers: its saved title, the list's while it loads, or "New chat" before the first message. */
+export function chatTitleOf(state: Pick<ChatState, 'activeId' | 'active' | 'chats'>): string {
+  if (state.activeId === null) return 'New chat';
+  if (state.active !== null && state.active.id === state.activeId) return state.active.title;
+  return state.chats.find((c) => c.id === state.activeId)?.title ?? 'Loading chat';
+}
+
 /** "anthropic/claude-sonnet-5.5" -> "Claude Sonnet 5.5". */
 export function modelLabel(id: string | null): string {
   if (id === null || id === '') return 'No model';

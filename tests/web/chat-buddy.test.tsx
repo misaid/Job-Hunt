@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import App from '@/App';
-import type { ChatAgentEvent, ChatConnectionPayload, ChatPayload, ChatStreamLine, ChatTurn } from '../../src/shared/api-contract';
+import type { ChatAgentEvent, ChatConnectionPayload, ChatListItem, ChatPayload, ChatStreamLine, ChatTurn } from '../../src/shared/api-contract';
 
 const CHAT_ID = 'c_00000000000000b1';
 let pendingApprovals: number;
@@ -27,6 +27,8 @@ const turns = (): ChatTurn[] => [
 
 let connection: ChatConnectionPayload;
 let stored: ChatPayload;
+let list: ChatListItem[];
+const OTHER_ID = 'c_00000000000000b2';
 let release: () => void;
 
 /** The first event goes out at once; the rest wait for `release()`, so the run stays in progress until the test lets it end. */
@@ -48,6 +50,7 @@ beforeEach(() => {
   connection = { connected: true, last4: 'a91f', model: 'anthropic/claude-sonnet-5.5', maxSteps: 20, maxSpendUsd: 0.5 };
   stored = { id: CHAT_ID, title: 'New chat', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), turns: [] };
   release = () => {};
+  list = [];
   vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
     const url = String(input).split('?')[0] as string;
     const method = init?.method ?? 'GET';
@@ -59,7 +62,8 @@ beforeEach(() => {
     if (url === '/api/chat/changes') return ok({ changes: [] });
     if (url === '/api/chat/cancel') { release(); return ok({ cancelled: true }); }
     if (url === '/api/chat/chats' && method === 'POST') return ok(stored, 201);
-    if (url === '/api/chat/chats') return ok({ chats: [] });
+    if (url === '/api/chat/chats') return ok({ chats: list });
+    if (url === `/api/chat/chats/${OTHER_ID}`) return ok({ id: OTHER_ID, title: 'Who replied this week?', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), turns: turns() });
     if (url === `/api/chat/chats/${CHAT_ID}/messages`) {
       const lines: ChatStreamLine[] = [...RUN_EVENTS, { type: 'saved', chatId: CHAT_ID, title: 'Which roles fit me?', turns: turns() }];
       stored = { ...stored, turns: turns() };
@@ -182,5 +186,49 @@ describe('Chat buddy', () => {
     await waitFor(() => expect(button.getAttribute('data-mood')).toBe('ready'));
     fireEvent.click(button);
     expect(await within(await screen.findByRole('dialog', { name: 'Ask J*b Hunt' })).findByText('Two match.')).toBeTruthy();
+  });
+
+  it('names the open chat in its header: New chat before the first message', async () => {
+    render(<App />);
+    fireEvent.click(await buddy());
+    const dialog = await screen.findByRole('dialog', { name: 'Ask J*b Hunt' });
+    expect(within(dialog).getByRole('button', { name: 'Chat: New chat. Switch chats' })).toBeTruthy();
+  });
+
+  it('switches to a recent chat from the header list, then starts a new one with the plus', async () => {
+    const now = new Date().toISOString();
+    list = [
+      { id: OTHER_ID, title: 'Who replied this week?', createdAt: now, updatedAt: now, preview: 'Two did.' },
+      { id: 'c_00000000000000b3', title: 'Older question', createdAt: now, updatedAt: now, preview: '' },
+    ] as ChatListItem[];
+    render(<App />);
+    fireEvent.click(await buddy());
+    const dialog = await screen.findByRole('dialog', { name: 'Ask J*b Hunt' });
+    const switcher = within(dialog).getByRole('button', { name: /^Chat: New chat/ });
+    fireEvent.click(switcher);
+    expect(switcher.getAttribute('aria-expanded')).toBe('true');
+    const recent = await within(dialog).findByRole('group', { name: 'Recent chats' });
+    expect(within(recent).getByRole('button', { name: /Older question/ })).toBeTruthy();
+    // Esc closes the list first and leaves the popover open.
+    fireEvent.keyDown(recent, { key: 'Escape' });
+    expect(within(dialog).queryByRole('group', { name: 'Recent chats' })).toBeNull();
+    expect(screen.getByRole('dialog', { name: 'Ask J*b Hunt' })).toBeTruthy();
+    expect(document.activeElement).toBe(switcher);
+
+    fireEvent.click(switcher);
+    fireEvent.click(within(await within(dialog).findByRole('group', { name: 'Recent chats' })).getByRole('button', { name: /Who replied this week\?/ }));
+    expect(await within(dialog).findByRole('button', { name: 'Chat: Who replied this week?. Switch chats' })).toBeTruthy();
+    expect(await within(dialog).findByText('Two match.')).toBeTruthy();
+    expect(within(dialog).queryByRole('group', { name: 'Recent chats' })).toBeNull();
+
+    // The open chat is the one marked in the list.
+    fireEvent.click(within(dialog).getByRole('button', { name: /^Chat: Who replied/ }));
+    const marked = within(await within(dialog).findByRole('group', { name: 'Recent chats' })).getByRole('button', { name: /Who replied this week\?/ });
+    expect(marked.getAttribute('aria-current')).toBe('true');
+    fireEvent.keyDown(marked, { key: 'Escape' });
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'New chat' }));
+    expect(await within(dialog).findByRole('button', { name: 'Chat: New chat. Switch chats' })).toBeTruthy();
+    expect(within(dialog).queryByText('Two match.')).toBeNull();
   });
 });

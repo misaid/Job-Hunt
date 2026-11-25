@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { Maximize2, X } from 'lucide-react';
+import { Check, ChevronDown, Maximize2, Plus, X } from 'lucide-react';
 import { ChatComposer, ChatErrorNote, ChatSuggestions, ChatThread, ChatUnavailable, composerDisabledReason } from '@/components/ChatThread';
-import { modelLabel, useChat } from '@/lib/chat';
+import { chatTitleOf, modelLabel, useChat } from '@/lib/chat';
+import { formatAge } from '@/lib/format';
 import { isTypingTarget } from '@/lib/outreach';
 import type { Tab } from '@/lib/tabs';
 
@@ -10,7 +11,8 @@ import type { Tab } from '@/lib/tabs';
  * from it. Its mood says what chat is doing: ready, working (the tile breathes and the spark turns while a run streams),
  * drafts waiting (a coral count) and no key (faded and grey). The popover grows out of the buddy's corner; opened from
  * the keyboard (the / key) it appears at once, since motion would only delay the answer. All chat state lives in the
- * provider, so closing the popover or changing tabs never stops a run.
+ * provider, so closing the popover or changing tabs never stops a run. The header names the open chat; its title opens a
+ * short list of recent chats to switch to, and the plus starts a new one.
  */
 
 export type BuddyMood = 'ready' | 'working' | 'drafts' | 'nokey';
@@ -33,6 +35,8 @@ function BrandTile() {
 }
 
 const CLOSE_MS = 140;
+/** How many recent chats the header list offers; the rest are a click away in the Chat tab. */
+const RECENT = 6;
 type Phase = 'closed' | 'entering' | 'open' | 'leaving';
 
 export function buddyLabel(drafts: number): string {
@@ -57,7 +61,10 @@ export default function ChatBuddy({ tab, onExpand, onOpenSettings, onReview, onO
   const popRef = useRef<HTMLDivElement>(null);
   const closeTimer = useRef<number | null>(null);
   const popId = useId();
-  const titleId = useId();
+  const menuId = useId();
+  const [menu, setMenu] = useState(false);
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
   const runStart = useRef<number>(Date.now());
 
   const offline = chat.connection === null ? chat.connectionError !== null : !chat.ready;
@@ -100,13 +107,32 @@ export default function ChatBuddy({ tab, onExpand, onOpenSettings, onReview, onO
     if (!visible) return;
     reload();
   }, [visible, reload]);
+  // Keyed on `expanded`, not `visible`: reopening during the close (still visible, never closed) refocuses the composer too.
   useEffect(() => {
-    if (!visible) return;
+    if (!expanded) return;
     const root = popRef.current;
     if (root === null) return;
     const target = root.querySelector<HTMLElement>('input:not(:disabled)') ?? root.querySelector<HTMLElement>('[role="log"] button') ?? root;
     target.focus({ preventScroll: true });
-  }, [visible, chat.ready]);
+  }, [expanded, chat.ready]);
+  useEffect(() => { if (!visible) setMenu(false); }, [visible]);
+  // The list opens with focus on the open chat (or the first row), so arrows and Enter work at once.
+  useEffect(() => {
+    if (!menu) return;
+    const list = menuRef.current;
+    (list?.querySelector<HTMLElement>('[aria-current="true"]') ?? list?.querySelector<HTMLElement>('button'))?.focus({ preventScroll: true });
+  }, [menu]);
+  // A press anywhere outside the list (or its title button, which toggles it) closes it.
+  useEffect(() => {
+    if (!menu) return undefined;
+    const onDown = (event: PointerEvent): void => {
+      const target = event.target as Node | null;
+      if (target !== null && (menuRef.current?.contains(target) || menuButtonRef.current?.contains(target))) return;
+      setMenu(false);
+    };
+    document.addEventListener('pointerdown', onDown);
+    return () => document.removeEventListener('pointerdown', onDown);
+  }, [menu]);
 
   const lastTab = useRef(tab);
   useEffect(() => {
@@ -135,11 +161,33 @@ export default function ChatBuddy({ tab, onExpand, onOpenSettings, onReview, onO
     return () => window.removeEventListener('keydown', onKey);
   }, [phase, open, close]);
 
+  const focusComposer = (): void => {
+    // After the click that switched chats has settled, so the composer is the one that ends up focused.
+    window.requestAnimationFrame(() => popRef.current?.querySelector<HTMLElement>('input:not(:disabled)')?.focus({ preventScroll: true }));
+  };
   const onPopKey = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
     if (event.key !== 'Escape') return;
     event.preventDefault();
     event.stopPropagation();
+    // Esc closes the innermost layer first: the chat list, then the popover.
+    if (menu) { setMenu(false); menuButtonRef.current?.focus({ preventScroll: true }); return; }
     close(true, true);
+  };
+  const onMenuKey = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp' && event.key !== 'Home' && event.key !== 'End') return;
+    const items = [...(menuRef.current?.querySelectorAll<HTMLElement>('button:not(:disabled)') ?? [])];
+    if (items.length === 0) return;
+    event.preventDefault();
+    const at = items.indexOf(document.activeElement as HTMLElement);
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1
+      : (at + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+    items[next]?.focus();
+  };
+  const pick = (id: string | null): void => {
+    setMenu(false);
+    if (id === null) void chat.newChat();
+    else if (id !== chat.activeId) chat.select(id);
+    focusComposer();
   };
 
   const showLive = chat.pendingText !== null && chat.runChatId === chat.activeId;
@@ -148,6 +196,9 @@ export default function ChatBuddy({ tab, onExpand, onOpenSettings, onReview, onO
   const turns = chat.active?.turns ?? [];
   const model = chat.connection?.model ?? null;
   const drafts = chat.draftsWaiting;
+  const title = chatTitleOf(chat);
+  const recent = chat.chats.filter((c) => c.unreadable !== true).slice(0, RECENT);
+  const now = new Date();
 
   return (
     <>
@@ -173,7 +224,7 @@ export default function ChatBuddy({ tab, onExpand, onOpenSettings, onReview, onO
           ref={popRef}
           id={popId}
           role="dialog"
-          aria-labelledby={titleId}
+          aria-label="Ask J*b Hunt"
           data-chat-popover
           data-open={phase === 'open'}
           data-instant={instant}
@@ -181,20 +232,61 @@ export default function ChatBuddy({ tab, onExpand, onOpenSettings, onReview, onO
           onKeyDown={onPopKey}
           className="buddy-pop outline-none"
         >
-          <div className="flex items-center gap-2.5 px-3.5 py-3 shadow-[inset_0_-1px_0_var(--jh-line)]">
+          <div className="buddy-head">
             <span className="buddy-mini" data-mood={mood}><span className="buddy-face"><BrandTile /></span></span>
-            <div className="min-w-0 leading-tight">
-              <h2 id={titleId} className="block text-base font-extrabold text-ink">Ask J*b Hunt</h2>
-              <small className="block truncate text-xs text-ink-muted">{chat.ready ? `${modelLabel(model)} · draft only` : 'Not connected'}</small>
+            <div className="min-w-0 flex-1">
+              <button
+                ref={menuButtonRef}
+                type="button"
+                aria-expanded={menu}
+                aria-controls={menu ? menuId : undefined}
+                aria-label={`Chat: ${title}. Switch chats`}
+                onClick={() => setMenu((v) => !v)}
+                className="buddy-switch outline-none focus-visible:ring-2 focus-visible:ring-violet-ink"
+              >
+                <span data-chat-title className="min-w-0 truncate">{title}</span>
+                <ChevronDown className="buddy-switch-chev h-3.5 w-3.5 flex-none" aria-hidden="true" />
+              </button>
+              <small className="block truncate pl-1.5 text-xs text-ink-muted">{chat.ready ? `${modelLabel(model)} · draft only` : 'Not connected'}</small>
             </div>
-            <div className="ml-auto flex gap-1.5">
-              <button type="button" aria-label="Open full chat" onClick={onExpand} className="buddy-icon-btn chat-icon-btn outline-none focus-visible:ring-2 focus-visible:ring-violet-ink">
+            <div className="flex flex-none gap-1">
+              <button type="button" aria-label="New chat" title="New chat" onClick={() => pick(null)} className="buddy-icon-btn chat-icon-btn outline-none focus-visible:ring-2 focus-visible:ring-violet-ink">
+                <Plus className="h-4 w-4" aria-hidden="true" />
+              </button>
+              <button type="button" aria-label="Open full chat" title="Open full chat" onClick={onExpand} className="buddy-icon-btn chat-icon-btn outline-none focus-visible:ring-2 focus-visible:ring-violet-ink">
                 <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
-              <button type="button" aria-label="Close" onClick={() => close(false, true)} className="buddy-icon-btn chat-icon-btn outline-none focus-visible:ring-2 focus-visible:ring-violet-ink">
-                <X className="h-3.5 w-3.5" aria-hidden="true" />
+              <button type="button" aria-label="Close" title="Close" onClick={() => close(false, true)} className="buddy-icon-btn chat-icon-btn outline-none focus-visible:ring-2 focus-visible:ring-violet-ink">
+                <X className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>
+            {menu ? (
+              <div ref={menuRef} id={menuId} role="group" aria-label="Recent chats" onKeyDown={onMenuKey} className="buddy-menu">
+                {recent.length === 0 ? <p className="px-2.5 py-2 text-sm text-ink-muted">No saved chats yet. This one is saved when you send the first message.</p> : (
+                  <ul className="space-y-0.5">
+                    {recent.map((c) => {
+                      const on = c.id === chat.activeId;
+                      return (
+                        <li key={c.id}>
+                          <button type="button" aria-current={on ? 'true' : undefined} onClick={() => pick(c.id)} className="buddy-menu-row outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-violet-ink">
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate text-sm font-bold text-ink">{c.title}</span>
+                              <span className="block truncate text-xs text-ink-muted">{formatAge(c.updatedAt, now)}</span>
+                            </span>
+                            {on ? <Check className="h-4 w-4 flex-none text-violet-ink" strokeWidth={2.5} aria-hidden="true" /> : null}
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+                <div className="mt-1 border-t border-line pt-1">
+                  <button type="button" onClick={() => { setMenu(false); onExpand(); }} className="buddy-menu-row text-sm font-bold text-violet-ink outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-violet-ink">
+                    All chats
+                  </button>
+                </div>
+              </div>
+            ) : null}
           </div>
           <div className="flex min-h-0 flex-1 flex-col px-3 pt-3">
             <ChatThread

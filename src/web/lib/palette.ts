@@ -120,7 +120,7 @@ export const SHORTCUTS: readonly { keys: readonly string[]; does: string; scope:
   { keys: ['Ctrl/⌘', 'K'], does: 'Open search and jump', scope: 'Anywhere' },
   { keys: ['?'], does: 'Show this sheet', scope: 'Anywhere, outside a field' },
   { keys: ['Esc'], does: 'Close a sheet, drawer or search', scope: 'Anywhere' },
-  { keys: ['/'], does: 'Ask J*b Hunt (opens the chat popover)', scope: 'Anywhere outside a field, except Chat' },
+  { keys: ['/'], does: 'Ask J*b Hunt (opens the small chat in the corner)', scope: 'Anywhere outside a field, except Chat' },
   { keys: ['J'], does: 'Next person', scope: 'Outreach, triage on' },
   { keys: ['K'], does: 'Previous person', scope: 'Outreach, triage on' },
   { keys: ['D'], does: 'Read the thread and draft a reply', scope: 'Outreach, triage on' },

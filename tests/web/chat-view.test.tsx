@@ -261,4 +261,24 @@ describe('Chat tab', () => {
     expect(within(history).getByText(/could not be read/)).toBeTruthy();
     expect(within(history).getByText('Best fit in Calgary')).toBeTruthy();
   });
+
+  it('heads the conversation with the open chat, and marks an unsaved new chat in the history', async () => {
+    const now = new Date().toISOString();
+    chats = [{ id: CHAT_ID, title: 'Which roles fit me?', createdAt: now, updatedAt: now, preview: 'Two match.' }] as ChatListItem[];
+    stored = { ...stored, title: 'Which roles fit me?', turns: savedTurns(RUN_EVENTS, 'Two match. Acme has the stronger fit.') };
+    render(<App />);
+    const history = await screen.findByRole('complementary', { name: 'Chats' });
+    const fresh = within(history).getByRole('button', { name: /New chat/ });
+    expect(fresh.getAttribute('aria-current')).toBe('true');
+    expect(screen.getByRole('heading', { name: 'New chat' })).toBeTruthy();
+
+    fireEvent.click(await within(history).findByRole('button', { name: /Which roles fit me\?/ }));
+    expect(await screen.findByRole('heading', { name: 'Which roles fit me?' })).toBeTruthy();
+    expect(within(history).queryByRole('button', { name: /^New chat/ })).toBeNull();
+    expect(within(history).getByRole('button', { name: /Which roles fit me\?/ }).getAttribute('aria-current')).toBe('true');
+
+    fireEvent.click(screen.getByRole('button', { name: 'New chat' }));
+    expect(await screen.findByRole('heading', { name: 'New chat' })).toBeTruthy();
+    expect(within(history).getByRole('button', { name: /^New chat/ }).getAttribute('aria-current')).toBe('true');
+  });
 });
