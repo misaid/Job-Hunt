@@ -27,7 +27,7 @@ export interface ChangeEntry {
   runId: string;
   model: string;
   tool: string;
-  /** `denied` and `unknown` appear only on a `refused` end line: a call the agent may not make, or a name no tool has. */
+  /** `denied` and `unknown` mark a call the agent may not make, or a name the policy does not classify; a refused call gets one `refused` end line. */
   kind: Exclude<ToolKind, 'read'> | 'unknown';
   args: unknown;
   outcome?: 'ok' | 'error' | 'refused';

@@ -241,6 +241,20 @@ describe('changeLogGuard', () => {
     expect(lines[0].reason).toBe('bad [key]');
   });
 
+  it('logs a tool the policy does not classify as unknown, start and end; a read tool is not logged', async () => {
+    const { deps } = await setup();
+    const g = changeLogGuard(deps, ctx);
+    const call = { id: 'c1', name: 'made_up_tool', args: { x: 1 } };
+    expect(await g.before!(call)).toEqual({ args: { x: 1 } });
+    await g.after!(call, { ok: true, text: '{}' });
+    expect(await g.before!({ id: 'c2', name: 'list_jobs', args: {} })).toEqual({ args: {} });
+    const lines = fs.readFileSync(path.join(deps.config.dataDir, 'chat-changes.log'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    expect(lines.map((l) => [l.callId, l.phase, l.kind])).toEqual([
+      ['c1', 'start', 'unknown'],
+      ['c1', 'end', 'unknown'],
+    ]);
+  });
+
   it('caps long string arguments in the log', async () => {
     const { deps, seed } = await setup();
     const g = changeLogGuard(deps, ctx);

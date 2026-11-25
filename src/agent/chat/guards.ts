@@ -144,11 +144,15 @@ export function capLoggedArgs(value: unknown, secrets: readonly string[] = []): 
   return value;
 }
 
-type LoggedKind = Exclude<ChangeEntry['kind'], 'denied' | 'unknown'>;
+type LoggedKind = ChangeEntry['kind'];
 
+/**
+ * What the change log records a call as. Fail closed: only a known read tool goes unlogged, so a name the
+ * policy does not classify is logged as `unknown` instead of slipping through as if it were a read.
+ */
 function loggedKind(name: string): LoggedKind | null {
-  const kind = toolKind(name);
-  return kind === 'draft' || kind === 'write' || kind === 'browser' ? kind : null;
+  const kind = toolKind(name) ?? 'unknown';
+  return kind === 'read' ? null : kind;
 }
 
 /**
@@ -212,12 +216,12 @@ export function changeLogGuard(
     },
 
     async onRefused(call: Call, reason: string) {
-      const known = toolKind(call.name);
-      if (known === 'read') return;
+      const known = loggedKind(call.name);
+      if (known === null) return;
       pending.delete(call.id);
       try {
         appendChange(deps.config.dataDir, {
-          ...base(call, known ?? 'unknown', capLoggedArgs(call.args, ctx.secrets)),
+          ...base(call, known, capLoggedArgs(call.args, ctx.secrets)),
           phase: 'end',
           outcome: 'refused',
           reason: logText(reason, ctx.secrets),

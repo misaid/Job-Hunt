@@ -135,6 +135,10 @@ export function ChatProvider({ draftsWaiting, children }: { draftsWaiting: numbe
   const activeIdRef = useRef<string | null>(null);
   const runningRef = useRef(false);
   const abortRef = useRef<AbortController | null>(null);
+  /** Stop was pressed during this send; a send still creating its chat must not post the message afterwards. */
+  const stopRequestedRef = useRef(false);
+  /** The message POST has gone out, so the server owns the run and the cancel route is how to stop it. */
+  const streamStartedRef = useRef(false);
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -208,6 +212,8 @@ export function ChatProvider({ draftsWaiting, children }: { draftsWaiting: numbe
     const message = text.trim();
     if (message === '' || runningRef.current) return;
     runningRef.current = true;
+    stopRequestedRef.current = false;
+    streamStartedRef.current = false;
     setRunning(true);
     setError(null);
     setLiveEvents([]);
@@ -228,6 +234,9 @@ export function ChatProvider({ draftsWaiting, children }: { draftsWaiting: numbe
         }
         setRunChatId(created.id);
       }
+      // Stop was pressed while the chat was being created: no run exists on the server, so do not start one.
+      if (stopRequestedRef.current) return;
+      streamStartedRef.current = true;
       const res = await fetch(`${chatPath(chatId)}/messages`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', ...authHeaders() },
@@ -283,6 +292,12 @@ export function ChatProvider({ draftsWaiting, children }: { draftsWaiting: numbe
 
   const cancel = useCallback((): void => {
     if (!runningRef.current) return;
+    stopRequestedRef.current = true;
+    // Before the message is posted there is no server run to cancel: drop the local request and let `send` stop.
+    if (!streamStartedRef.current) {
+      abortRef.current?.abort();
+      return;
+    }
     // The server stops the run and still streams the saved turns, so the stream ends on its own. If the stop
     // request itself fails, dropping the stream stops the run too (the server cancels when the browser leaves).
     sendJson('POST', '/api/chat/cancel').catch(() => abortRef.current?.abort());
