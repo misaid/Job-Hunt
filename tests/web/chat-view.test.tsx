@@ -132,6 +132,14 @@ describe('Chat tab', () => {
     await waitFor(() => expect(within(live).getByText('List jobs')).toBeTruthy());
     expect(screen.getByText('Which roles fit me?')).toBeTruthy();
     expect(screen.queryByText('Two match. Acme has the stronger fit.')).toBeNull();
+    // Quiet for screen readers: the ticking seconds are hidden and outside any status region, the log is busy while the
+    // run streams, and the only spoken line is the step.
+    const elapsed = within(live).getByTestId('live-elapsed');
+    expect(elapsed.getAttribute('aria-hidden')).toBe('true');
+    expect(elapsed.closest('[role="status"], [aria-live]')).toBeNull();
+    expect(live.closest('[role="status"], [aria-live]')).toBeNull();
+    expect(screen.getByRole('log', { name: 'Conversation' }).getAttribute('aria-busy')).toBe('true');
+    expect(screen.getAllByRole('status').map((n) => n.textContent)).toContain('Working · step 2');
     release();
     expect(await screen.findByText('Two match. Acme has the stronger fit.')).toBeTruthy();
     await waitFor(() => expect(screen.queryByTestId('live-trace')).toBeNull());
@@ -185,6 +193,15 @@ describe('Chat tab', () => {
     await waitFor(() => expect(fetches).toContain('POST /api/chat/cancel'));
     expect(await screen.findByText(/You stopped this run/)).toBeTruthy();
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Stop this run' })).toBeNull());
+  });
+
+  it('a stream that ends with no saved or error line says the connection dropped', async () => {
+    streamLines = RUN_EVENTS.slice(0, 3);
+    render(<App />);
+    await ask('Which roles fit me?');
+    expect((await screen.findByRole('alert')).textContent).toContain('The connection to the chat dropped');
+    await waitFor(() => expect(screen.queryByTestId('live-trace')).toBeNull());
+    expect(screen.getByRole('log', { name: 'Conversation' }).getAttribute('aria-busy')).toBe('false');
   });
 
   it('a refused send shows the server message (409: a run is already going)', async () => {

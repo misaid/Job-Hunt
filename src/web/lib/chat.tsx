@@ -237,7 +237,10 @@ export function ChatProvider({ draftsWaiting, children }: { draftsWaiting: numbe
         return;
       }
       if (res.body === null) throw new Error('no body');
+      // A response can also end cleanly with no result line (the server's bug path, a proxy cutting it): say so.
+      let ended = false;
       await readNdjson<ChatStreamLine>(res.body, (line) => {
+        if (line.type === 'saved' || line.type === 'error') ended = true;
         if (!mounted.current) return;
         if (line.type === 'saved') {
           setActive((prev) => (prev !== null && prev.id === line.chatId ? { ...prev, title: line.title, turns: [...prev.turns, ...line.turns] } : prev));
@@ -250,6 +253,7 @@ export function ChatProvider({ draftsWaiting, children }: { draftsWaiting: numbe
           setLiveEvents((prev) => [...prev, line]);
         }
       });
+      if (!ended && !controller.signal.aborted && mounted.current) setError({ message: DROPPED, kind: 'other' });
     } catch (err) {
       if (!mounted.current) return;
       if (controller.signal.aborted) return;
