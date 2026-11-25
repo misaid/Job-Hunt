@@ -51,3 +51,16 @@ describe('chart reveal', () => {
     expect(kit).toContain('ready ? <div key={revealKey} data-reveal={reveal}');
   });
 });
+
+describe('chat list under reduced motion', () => {
+  const css = readFileSync('src/web/index.css', 'utf8');
+  it('hides the list (opacity 0) only inside the phone drawer query, never on desktop', () => {
+    const blocks = css.split('@media').slice(1);
+    const hiding = blocks.filter((block) => /\.chat-side\s*\{[^}]*opacity:\s*0/.test(block.slice(0, block.indexOf('\n}') + 2)));
+    expect(hiding.length).toBeGreaterThan(0);
+    for (const block of hiding) {
+      const head = block.slice(0, block.indexOf('{'));
+      expect(head).toMatch(/max-width:\s*767px/);
+    }
+  });
+});
