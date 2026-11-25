@@ -128,7 +128,7 @@ export default function Campaigns({ payload, onOpen, onChanged }: CampaignsProps
   const showStatusPill = statusCounts.size > 1 || (statusCounts.size === 1 && !statusCounts.has('active'));
 
   return (
-    <div className="space-y-2.5">
+    <div className="page-stack">
       <FilterBar
         search={search}
         onSearchChange={setSearch}
@@ -141,7 +141,7 @@ export default function Campaigns({ payload, onOpen, onChanged }: CampaignsProps
         actions={
           <>
             {archivedCount === 0 ? null : (
-              <Button type="button" variant="outline" size="sm" aria-pressed={showArchived} data-toggle-archived className="pointer-coarse:h-10" onClick={() => setShowArchived((value) => !value)}>
+              <Button type="button" variant="soft" aria-pressed={showArchived} data-toggle-archived className="pointer-coarse:h-11" onClick={() => setShowArchived((value) => !value)}>
                 {showArchived ? 'Hide archived' : `Show archived (${archivedCount})`}
               </Button>
             )}
@@ -170,7 +170,7 @@ export default function Campaigns({ payload, onOpen, onChanged }: CampaignsProps
                 data-campaign={campaign.campaignId}
                 data-campaign-card={campaign.campaignId}
                 data-archived={archived ? 'true' : undefined}
-                className="lift-card surface-card cursor-pointer rounded-2xl bg-surface p-4"
+                className="lift-card surface-card card-pad cursor-pointer rounded-2xl bg-surface"
                 onClick={() => onOpen(campaign.campaignId)}
               >
                 {/* Only the summary dims for an archived campaign; the action links below stay at full contrast. */}

@@ -196,6 +196,59 @@ html { -webkit-tap-highlight-color: transparent; }
   input:not([type="checkbox"], [type="radio"], [type="range"]), select, textarea { font-size: 16px; }
 }
 
+/*
+ * One sizing scale for every page. Before this each view picked its own numbers (section gaps of 10, 12 or 16px, card
+ * padding from 12 to 24px, toolbar buttons at 32px beside others at 36px, card headings at 14, 16 or 18px). Every page
+ * now reads these:
+ *  - the column: 72rem (--jh-page) with a 16px gutter on a phone and 24px from sm up;
+ *  - wide pages (Board, Chat) break out of the column the same way: .page-wide grows to 90rem, never past the gutters;
+ *  - the page bar (.page-bar): the first row of a page with controls, 56px tall, 10px/16px inside;
+ *  - sections stack 12px apart (.page-stack); cards pad 16px on a phone and 20px from sm up (.card-pad);
+ *  - controls: 36px (Button default, search fields, selects, the Segmented bar), 32px for actions inside a card
+ *    (Button sm); 44px under a coarse pointer;
+ *  - two heading steps inside a page: .card-h (16px/800) for a card's title, .card-sub (14px/800) inside a card.
+ * The tab bar names the page, so there is no visible page title anywhere (the h1 is for screen readers).
+ */
+:root {
+  --jh-page: 72rem;
+  --jh-page-wide: 90rem;
+  --jh-gutter: 1rem;
+  --jh-stack: 0.75rem;
+  --jh-card-pad: 1rem;
+  --jh-control: 2.25rem;
+}
+@media (min-width: 640px) { :root { --jh-gutter: 1.5rem; --jh-card-pad: 1.25rem; } }
+@media (pointer: coarse) { :root { --jh-control: 2.75rem; } }
+/* The breakout below is a few pixels wider than the viewport when a scrollbar takes room: clip that, never scroll it. */
+body { overflow-x: clip; }
+.page-shell { max-width: var(--jh-page); margin-inline: auto; padding-inline: var(--jh-gutter); }
+/* Components layer, so a utility on the same element (hidden, md:flex, p-0) still wins. */
+@layer components {
+.page-stack > :not(:last-child) { margin-bottom: var(--jh-stack); }
+.page-wide {
+  --page-w: max(100%, min(var(--jh-page-wide), calc(100vw - 2 * var(--jh-gutter))));
+  width: var(--page-w);
+  margin-inline: calc((100% - var(--page-w)) / 2);
+}
+.card-pad { padding: var(--jh-card-pad); }
+.page-bar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem;
+  min-height: 3.5rem; padding: 0.625rem 0.75rem 0.625rem 1rem;
+  border-radius: 1rem; background-color: var(--jh-surface);
+}
+.card-h, .card-sub { font-family: "Bricolage Grotesque Variable", "DM Sans Variable", ui-sans-serif, system-ui, sans-serif; font-weight: 800; color: var(--jh-ink); letter-spacing: -0.01em; }
+.card-h { font-size: 1rem; line-height: 1.25rem; }
+.card-sub { font-size: 0.875rem; line-height: 1.25rem; }
+.control-h { height: var(--jh-control); }
+}
+
+/*
+ * The Outreach conversation window (max-h on the element): it grows with the screen, from 12rem to 40rem, leaving room for the header, the draft
+ * area and the page chrome, so the actions stay on the first screen. With more above, the top edge fades out instead of
+ * cutting a bubble mid-line.
+ */
+.thread-window[data-more="true"] { mask-image: linear-gradient(to bottom, transparent, #000 1.5rem); }
+
 /* The "nothing here" line inside a panel: a quiet, bounded box instead of floating text. */
 .empty {
   border: 1px dashed var(--lmcp-border);
@@ -633,9 +686,11 @@ button.filter-chip:not(:disabled, .touch-none) {
 @media (min-width: 768px) {
   :root {
     --buddy-size: 3.75rem;
-    --buddy-right: max(1.25rem, calc((100vw - 72rem) / 2 - 0.5rem), env(safe-area-inset-right));
+    --buddy-right: max(1.25rem, calc((100vw - var(--jh-page)) / 2 - 0.5rem), env(safe-area-inset-right));
     --buddy-bottom: max(1.5rem, env(safe-area-inset-bottom));
   }
+  /* On a wide page the buddy follows the wide edge, the same rule the content uses. */
+  :root:has(.page-wide) { --buddy-right: max(1.25rem, calc((100vw - var(--jh-page-wide)) / 2 - 0.5rem), env(safe-area-inset-right)); }
 }
 :root:has([data-chat-buddy]) { --jh-buddy-clear: calc(var(--buddy-size) + 1rem); }
 /* Shadows sit on a fixed deep ink, not --jh-scrim-ink (which turns light in dark mode and would make them glow). */

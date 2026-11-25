@@ -30,15 +30,15 @@ export default function SettingsHub({ reloadKey }: { reloadKey: number }) {
     setPane(next);
   };
   return (
-    <div className="space-y-4">
-      <Segmented<Pane> label="Settings section" scroll value={pane} onChange={show} options={PANES} />
-      <div hidden={pane !== 'limits'} className="pane-swap">
+    <div className="page-stack">
+      <div className="surface-card page-bar"><Segmented<Pane> label="Settings section" scroll value={pane} onChange={show} options={PANES} /></div>
+      <div hidden={pane !== 'limits'} className="pane-swap page-stack">
         {/* First in the pane Settings opens on, so "Open Settings" from the chat lands on it. */}
-        <div className="mb-4"><ChatConnectionCard /></div>
+        <div><ChatConnectionCard /></div>
         <AsyncPanel<SettingsPayload> path="/api/settings" reloadKey={reloadKey} remember label="Settings">
           {(payload) => <Settings payload={payload} />}
         </AsyncPanel>
-        <div className="mt-4"><ScheduledTasksSection result={scheduled} /></div>
+        <div><ScheduledTasksSection result={scheduled} /></div>
       </div>
       {opened.has('prompts') ? <div hidden={pane !== 'prompts'} className="pane-swap"><PromptsPanel /></div> : null}
       {opened.has('usage') ? <div hidden={pane !== 'usage'} className="pane-swap"><UsageCard /></div> : null}

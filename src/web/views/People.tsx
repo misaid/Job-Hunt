@@ -173,7 +173,7 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
   };
 
   return (
-    <div className="space-y-2.5">
+    <div className="page-stack">
       <FilterBar
         search={search}
         onSearchChange={setSearch}
