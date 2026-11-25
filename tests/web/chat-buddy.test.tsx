@@ -198,9 +198,9 @@ describe('Chat buddy', () => {
   it('switches to a recent chat from the header list, then starts a new one with the plus', async () => {
     const now = new Date().toISOString();
     list = [
-      { id: OTHER_ID, title: 'Who replied this week?', createdAt: now, updatedAt: now, preview: 'Two did.' },
-      { id: 'c_00000000000000b3', title: 'Older question', createdAt: now, updatedAt: now, preview: '' },
-    ] as ChatListItem[];
+      { id: OTHER_ID, title: 'Who replied this week?', updatedAt: now, preview: 'Two did.' },
+      { id: 'c_00000000000000b3', title: 'Older question', updatedAt: now, preview: '' },
+    ];
     render(<App />);
     fireEvent.click(await buddy());
     const dialog = await screen.findByRole('dialog', { name: 'Ask J*b Hunt' });
@@ -209,6 +209,8 @@ describe('Chat buddy', () => {
     expect(switcher.getAttribute('aria-expanded')).toBe('true');
     const recent = await within(dialog).findByRole('group', { name: 'Recent chats' });
     expect(within(recent).getByRole('button', { name: /Older question/ })).toBeTruthy();
+    // The same grouping and labels as the Chat tab's list.
+    expect(within(recent).getByRole('group', { name: 'Today' })).toBeTruthy();
     // Esc closes the list first and leaves the popover open.
     fireEvent.keyDown(recent, { key: 'Escape' });
     expect(within(dialog).queryByRole('group', { name: 'Recent chats' })).toBeNull();

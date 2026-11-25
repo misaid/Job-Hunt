@@ -200,8 +200,9 @@ html { -webkit-tap-highlight-color: transparent; }
  * One sizing scale for every page. Before this each view picked its own numbers (section gaps of 10, 12 or 16px, card
  * padding from 12 to 24px, toolbar buttons at 32px beside others at 36px, card headings at 14, 16 or 18px). Every page
  * now reads these:
- *  - the column: 72rem (--jh-page) with a 16px gutter on a phone and 24px from sm up;
- *  - wide pages (Board, Chat) break out of the column the same way: .page-wide grows to 90rem, never past the gutters;
+ *  - the column: 72rem (--jh-page, gutters included) with a 16px gutter on a phone and 24px from sm up;
+ *  - wide pages (Board, Outreach, Chat) mark their root .page-wide, and the whole shell column (header and tab bar
+ *    included, so edges stay aligned) grows to 90rem, never past the gutters;
  *  - the page bar (.page-bar): the first row of a page with controls, 56px tall, 10px/16px inside;
  *  - sections stack 12px apart (.page-stack); cards pad 16px on a phone and 20px from sm up (.card-pad);
  *  - controls: 36px (Button default, search fields, selects, the Segmented bar), 32px for actions inside a card
@@ -219,17 +220,11 @@ html { -webkit-tap-highlight-color: transparent; }
 }
 @media (min-width: 640px) { :root { --jh-gutter: 1.5rem; --jh-card-pad: 1.25rem; } }
 @media (pointer: coarse) { :root { --jh-control: 2.75rem; } }
-/* The breakout below is a few pixels wider than the viewport when a scrollbar takes room: clip that, never scroll it. */
-body { overflow-x: clip; }
 .page-shell { max-width: var(--jh-page); margin-inline: auto; padding-inline: var(--jh-gutter); }
+:root:has(.page-wide) .page-shell { max-width: var(--jh-page-wide); }
 /* Components layer, so a utility on the same element (hidden, md:flex, p-0) still wins. */
 @layer components {
 .page-stack > :not(:last-child) { margin-bottom: var(--jh-stack); }
-.page-wide {
-  --page-w: max(100%, min(var(--jh-page-wide), calc(100vw - 2 * var(--jh-gutter))));
-  width: var(--page-w);
-  margin-inline: calc((100% - var(--page-w)) / 2);
-}
 .card-pad { padding: var(--jh-card-pad); }
 .page-bar {
   display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem;
@@ -654,21 +649,157 @@ button.filter-chip:not(:disabled, .touch-none) {
 }
 
 /*
- * Chat tab. The trace chevron turns a quarter when the step list opens (not when it was opened from the keyboard, where
- * motion only delays the answer). Hover washes are for real pointers. The run bars fill by scaleX, never by width.
+ * Chat tab, set against the frontier chat pages. One centred reading column (46rem) for the thread and the composer; the
+ * assistant's answer is unboxed prose, your message a quiet tinted block. Hover washes are for real pointers only. The
+ * trace chevron turns a quarter when the step rail opens; from the keyboard (data-instant) nothing moves.
  */
+:root { --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1); }
+.chat-col { width: 100%; max-width: 46rem; margin-inline: auto; padding: 1.5rem 1rem 2rem; }
+.chat-col-compact { max-width: none; padding: 0.875rem 0.75rem 1rem; }
+.chat-user { font-size: 0.9375rem; line-height: 1.6; }
+.chat-col-compact .chat-user { font-size: 0.875rem; }
+.chat-trace-line {
+  display: inline-flex; max-width: 100%; align-items: center; gap: 0.375rem; min-height: 1.75rem;
+  margin-left: -0.375rem; padding: 0.125rem 0.375rem; border-radius: 0.5rem; color: var(--jh-ink-muted); text-align: left;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+.chat-trace-line:focus-visible { outline: 2px solid var(--jh-violet-ink); outline-offset: 1px; }
 .chat-chev { transition: transform 180ms var(--ease-out); }
-.chat-trace[open] > summary .chat-chev { transform: rotate(90deg); }
-.chat-trace > summary:focus-visible .chat-chev { transition: none; }
-.chat-bar { transition: transform 300ms var(--ease-out); }
+.chat-chev[data-open="true"] { transform: rotate(90deg); }
+.chat-trace-line[data-instant="true"] .chat-chev { transition: none; }
+.disclose[data-instant="true"] { transition: none; }
+/* The step rail: a hairline down the left, a row per tool call. */
+.chat-rail { position: relative; margin: 0.25rem 0 0 0.4375rem; padding: 0.125rem 0 0.125rem 1rem; }
+.chat-rail::before { content: ""; position: absolute; left: 0; top: 0.25rem; bottom: 0.25rem; width: 1px; background-color: var(--jh-line); }
+/* "Running tools": a soft light passes over the words while the run goes. Decorative; reduced motion holds it still. */
+@keyframes jh-shimmer { from { mask-position: 150% 0; } to { mask-position: -50% 0; } }
+@media (prefers-reduced-motion: no-preference) {
+  .chat-shimmer {
+    mask-image: linear-gradient(100deg, #000 35%, rgb(0 0 0 / 0.45) 50%, #000 65%);
+    mask-size: 250% 100%;
+    animation: jh-shimmer 1.6s linear infinite;
+  }
+}
+/* Scrolled up while a reply grows: a round button back to the latest, centred over the composer. */
+.chat-latest {
+  position: absolute; left: 50%; bottom: 0.75rem; z-index: 2; translate: -50% 0;
+  display: inline-flex; width: 2.25rem; height: 2.25rem; align-items: center; justify-content: center; border-radius: 999px;
+  background-color: var(--jh-surface); color: var(--jh-ink);
+  box-shadow: 0 0 0 1px var(--jh-line), 0 6px 16px -8px rgb(22 18 52 / 0.35);
+  animation: jh-fade 150ms var(--ease-out);
+}
+.chat-latest:focus-visible { outline: 2px solid var(--jh-violet-ink); outline-offset: 2px; }
+/* The composer: a large rounded field, the focus edge in violet. */
+.chat-composer {
+  display: block; border-radius: 1.5rem; background-color: var(--jh-surface); padding: 0.625rem 0.625rem 0.5rem 0.75rem;
+  box-shadow: 0 0 0 1px var(--jh-line), 0 2px 10px -6px rgb(22 18 52 / 0.18);
+  transition: box-shadow 150ms var(--ease-out);
+}
+.chat-composer:focus-within { box-shadow: 0 0 0 2px var(--jh-violet-ink), 0 2px 10px -6px rgb(22 18 52 / 0.18); }
+.chat-starter {
+  display: flex; align-items: center; gap: 0.625rem; min-height: 3rem; padding: 0.625rem 0.875rem; border-radius: 1rem;
+  background-color: var(--jh-surface); color: var(--jh-ink); font-size: 0.875rem; font-weight: 600; text-align: left;
+  box-shadow: 0 0 0 1px var(--jh-line);
+}
+.chat-starter:focus-visible { outline: 2px solid var(--jh-violet-ink); outline-offset: 2px; }
+/* The chat list (the Chat tab's side list and the buddy's menu): group labels and rows. */
+.chat-list-head { padding: 0 0.625rem 0.25rem; font-size: 0.75rem; font-weight: 700; color: var(--jh-ink-muted); font-family: inherit; }
+.chat-list-row { display: block; width: 100%; min-height: 2.75rem; padding: 0.4375rem 0.625rem; border-radius: 0.75rem; text-align: left; }
+.chat-list-pick { outline: none; transition: background-color 150ms ease; }
+.chat-list-pick:focus-visible { box-shadow: inset 0 0 0 2px var(--jh-violet-ink); }
+.chat-list-pick:disabled { cursor: not-allowed; }
+.chat-list-pick[aria-current="true"] { background-color: var(--jh-violet-soft); }
+.has-actions > .chat-list-pick { padding-right: 4.25rem; }
+.chat-row-actions { position: absolute; top: 50%; right: 0.375rem; translate: 0 -50%; display: flex; gap: 0.125rem; }
+.chat-row-action {
+  display: inline-flex; width: 1.75rem; height: 1.75rem; align-items: center; justify-content: center; border-radius: 0.5rem;
+  color: var(--jh-ink-muted); outline: none;
+}
+.chat-row-action:focus-visible { box-shadow: inset 0 0 0 2px var(--jh-violet-ink); }
+@media (pointer: coarse) { .chat-row-action { width: 2.5rem; height: 2.5rem; } .has-actions > .chat-list-pick { padding-right: 5.5rem; } }
+/* With a mouse the row actions wait until the row is hovered or holds focus; touch always shows them. */
 @media (hover: hover) and (pointer: fine) {
+  .chat-row-actions { opacity: 0; transition: opacity 150ms var(--ease-out); }
+  .chat-list-item:hover .chat-row-actions, .chat-list-item:focus-within .chat-row-actions { opacity: 1; }
+  .chat-list-pick:not(:disabled, [aria-current="true"]):hover { background-color: var(--jh-surface-2); }
+  .chat-row-action:hover { background-color: var(--jh-line); color: var(--jh-ink); }
+  .chat-starter:hover { background-color: var(--jh-surface-2); }
+  .chat-trace-line:hover { background-color: var(--jh-surface-2); color: var(--jh-ink); }
+  .chat-latest:hover { background-color: var(--jh-surface-2); }
   .chat-row:not(:disabled):hover { background-color: var(--jh-surface-2); }
-  .chat-soft:hover, .chat-icon-btn:not(:disabled):hover { background-color: var(--jh-line); color: var(--jh-ink); }
+  .chat-soft:hover, .chat-icon-btn:not(:disabled):hover { background-color: var(--jh-surface-2); color: var(--jh-ink); }
   .chat-cta:not(:disabled):hover { background-color: var(--jh-violet-ink); }
 }
-@media (prefers-reduced-motion: reduce) {
-  .chat-chev, .chat-bar { transition: none; }
+/* The run details popover: grows from its (i) button, above the composer. From the keyboard it appears at once. */
+.run-pop {
+  position: absolute; bottom: calc(100% + 0.5rem); left: -0.25rem; z-index: 30; width: min(18rem, calc(100vw - 2.5rem));
+  padding: 0.75rem 0.875rem 0.875rem; border-radius: 1rem; background-color: var(--jh-surface); outline: none;
+  box-shadow: 0 0 0 1px var(--jh-line), 0 16px 32px -16px rgb(22 18 52 / 0.4);
+  transform-origin: bottom left;
+  transition: opacity 160ms var(--ease-out), transform 160ms var(--ease-out);
+  @starting-style { opacity: 0; transform: scale(0.95) translateY(4px); }
 }
+.run-pop[data-instant="true"] { transition: none; }
+/*
+ * The chat frame: the side list and the thread fill the screen under the page bar, like a chat page, with a floor for
+ * short windows. On a phone the list is a drawer that slides in from the left over a scrim (iOS drawer curve, 260ms in,
+ * 200ms out), opened from the thread header; from the keyboard it appears at once.
+ */
+/* --chat-top is where the frame starts on the page (measured in Chat.tsx, since a busy-browser note or a wrapped header moves it). */
+.chat-frame { height: clamp(26rem, calc(100dvh - var(--chat-top, 13.5rem) - var(--jh-nav-clear) - 1.25rem), 64rem); }
+.chat-scrim { display: none; }
+@media (max-width: 767px) {
+  .chat-side {
+    position: fixed; z-index: 45; top: 0; bottom: 0; left: 0; width: min(20rem, 86vw); max-height: none;
+    border-radius: 0 1.25rem 1.25rem 0; padding-top: max(0.75rem, env(safe-area-inset-top));
+    transform: translateX(-100%); visibility: hidden;
+    transition: transform 200ms var(--ease-drawer), visibility 0s linear 200ms;
+  }
+  .chat-side[data-open="true"] { transform: none; visibility: visible; transition: transform 260ms var(--ease-drawer), visibility 0s; }
+  .chat-side[data-instant="true"] { transition: none; }
+  .chat-scrim { display: block; position: fixed; inset: 0; z-index: 44; background-color: var(--jh-scrim); opacity: 0; pointer-events: none; transition: opacity 200ms var(--ease-out); }
+  .chat-scrim[data-open="true"] { opacity: 1; pointer-events: auto; transition-duration: 260ms; }
+  .chat-scrim[data-instant="true"] { transition: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .chat-chev, .run-pop, .chat-trace-line { transition: none; }
+  .chat-side { transition: opacity 200ms ease, visibility 0s linear 200ms !important; transform: none !important; opacity: 0; }
+  .chat-side[data-open="true"] { opacity: 1; transition: opacity 200ms ease !important; }
+  .chat-latest { animation: none; }
+}
+
+/*
+ * Markdown in chat answers (react-markdown, see Markdown.tsx), in the thread column's type: 15px on 1.7, headings
+ * scaled for a message (not a page), code in a scrolling well with its own copy button, tables in a sideways scroller.
+ */
+.md { font-size: 0.9375rem; line-height: 1.7; color: var(--jh-ink); overflow-wrap: anywhere; }
+.md-compact { font-size: 0.875rem; line-height: 1.6; }
+.md > :first-child { margin-top: 0; }
+.md > * + * { margin-top: 0.75em; }
+.md h1, .md h2, .md h3, .md h4, .md h5, .md h6 { font-weight: 800; line-height: 1.35; letter-spacing: -0.01em; margin-top: 1.25em; }
+.md h1 { font-size: 1.1875em; } .md h2 { font-size: 1.0625em; } .md h3, .md h4, .md h5, .md h6 { font-size: 1em; }
+.md strong { font-weight: 700; }
+.md a { color: var(--jh-violet-ink); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px; }
+.md ul, .md ol { padding-left: 1.4em; }
+.md ul { list-style: disc; } .md ol { list-style: decimal; }
+.md li + li, .md li > ul, .md li > ol { margin-top: 0.3em; }
+.md li::marker { color: var(--jh-ink-muted); }
+.md li.task-list-item { list-style: none; margin-left: -1.3em; }
+.md input[type="checkbox"] { margin-right: 0.45em; accent-color: var(--jh-violet); vertical-align: -0.1em; }
+.md blockquote { padding-left: 0.9em; color: var(--jh-ink-muted); box-shadow: inset 2px 0 0 var(--jh-line); }
+.md hr { border: 0; border-top: 1px solid var(--jh-line); margin-block: 1.25em; }
+.md code { font-family: ui-monospace, "SF Mono", "Cascadia Code", Menlo, Consolas, monospace; font-size: 0.86em; padding: 0.1em 0.35em; border-radius: 0.375rem; background-color: var(--jh-surface-2); }
+.md-pre { position: relative; border-radius: 0.75rem; background-color: var(--jh-surface-2); box-shadow: inset 0 0 0 1px var(--jh-line); }
+.md-pre pre { overflow-x: auto; padding: 0.75rem 2.75rem 0.75rem 0.875rem; font-size: 0.8125rem; line-height: 1.6; }
+.md-pre pre code { padding: 0; background: none; font-size: inherit; white-space: pre; }
+.md-pre-copy { position: absolute; top: 0.375rem; right: 0.375rem; background-color: var(--jh-surface-2); }
+.md-table { overflow-x: auto; border-radius: 0.75rem; box-shadow: inset 0 0 0 1px var(--jh-line); outline: none; }
+.md-table:focus-visible { box-shadow: inset 0 0 0 2px var(--jh-violet-ink); }
+.md table { width: 100%; border-collapse: collapse; font-size: 0.875em; font-variant-numeric: tabular-nums; }
+.md th, .md td { padding: 0.45em 0.75em; text-align: left; white-space: nowrap; }
+.md td { border-top: 1px solid var(--jh-line); }
+.md th { font-weight: 700; color: var(--jh-ink-muted); }
+.md del { color: var(--jh-ink-muted); }
 
 /*
  * Chat buddy: the brand tile fixed bottom-right (above the phone's section bar, inside the safe area), and the popover that

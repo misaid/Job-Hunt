@@ -5,7 +5,7 @@ import { cn } from '@/lib/utils';
 
 /**
  * A person's fit as a ring around their avatar. The bands and colours are the Fit pill's (fitTone, FIT_PILL): mint from 60,
- * sun from 30, quiet below. The arc runs clockwise from the top for the score out of 100 over a hairline track, and the
+ * sun from 30, quiet below. With no score there is only the track and no badge. The arc runs clockwise from the top for the score out of 100 over a hairline track, and the
  * number sits on a small badge at the lower right, so the score never rests on colour alone. Screen readers hear "Fit 66".
  * Static on purpose: it is read many times a day.
  */
@@ -26,13 +26,13 @@ export function FitRing({ fit, size, children, className }: { fit: number | null
         )}
       </svg>
       {children}
-      <span
+      {fit === null ? null : <span
         aria-hidden="true"
         data-fit-badge
         className={cn('absolute -bottom-1 -right-1.5 inline-flex h-4 min-w-[1.375rem] items-center justify-center rounded-full px-1 text-[10px] font-extrabold leading-none tabular-nums shadow-[0_0_0_2px_var(--jh-surface)]', FIT_PILL[tone])}
       >
-        {fit === null ? '–' : fit}
-      </span>
+        {fit}
+      </span>}
       <span className="sr-only">{label}</span>
     </span>
   );

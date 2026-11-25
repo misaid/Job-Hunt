@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { Check, ChevronDown, Maximize2, Plus, X } from 'lucide-react';
-import { ChatComposer, ChatErrorNote, ChatSuggestions, ChatThread, ChatUnavailable, composerDisabledReason } from '@/components/ChatThread';
-import { chatTitleOf, modelLabel, useChat } from '@/lib/chat';
-import { formatAge } from '@/lib/format';
+import { ChevronDown, Maximize2, Plus, X } from 'lucide-react';
+import { ChatComposer, ChatErrorNote, ChatSuggestions, ChatThread, ChatUnavailable, composerDisabledReason, lastRunOf, RunInfo } from '@/components/ChatThread';
+import { ChatList } from '@/components/ChatList';
+import { chatTitleOf, finishOf, modelLabel, useChat } from '@/lib/chat';
 import { isTypingTarget } from '@/lib/outreach';
 import type { Tab } from '@/lib/tabs';
 
@@ -112,7 +112,7 @@ export default function ChatBuddy({ tab, onExpand, onOpenSettings, onReview, onO
     if (!expanded) return;
     const root = popRef.current;
     if (root === null) return;
-    const target = root.querySelector<HTMLElement>('input:not(:disabled)') ?? root.querySelector<HTMLElement>('[role="log"] button') ?? root;
+    const target = root.querySelector<HTMLElement>('textarea:not(:disabled)') ?? root.querySelector<HTMLElement>('[role="log"] button') ?? root;
     target.focus({ preventScroll: true });
   }, [expanded, chat.ready]);
   useEffect(() => { if (!visible) setMenu(false); }, [visible]);
@@ -155,7 +155,7 @@ export default function ChatBuddy({ tab, onExpand, onOpenSettings, onReview, onO
       if (document.querySelector('[role="dialog"]:not([data-chat-popover])') !== null) return;
       event.preventDefault();
       if (phase === 'closed' || phase === 'leaving') open(true);
-      else popRef.current?.querySelector<HTMLElement>('input:not(:disabled)')?.focus();
+      else popRef.current?.querySelector<HTMLElement>('textarea:not(:disabled)')?.focus();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -163,7 +163,7 @@ export default function ChatBuddy({ tab, onExpand, onOpenSettings, onReview, onO
 
   const focusComposer = (): void => {
     // After the click that switched chats has settled, so the composer is the one that ends up focused.
-    window.requestAnimationFrame(() => popRef.current?.querySelector<HTMLElement>('input:not(:disabled)')?.focus({ preventScroll: true }));
+    window.requestAnimationFrame(() => popRef.current?.querySelector<HTMLElement>('textarea:not(:disabled)')?.focus({ preventScroll: true }));
   };
   const onPopKey = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
     if (event.key !== 'Escape') return;
@@ -197,8 +197,7 @@ export default function ChatBuddy({ tab, onExpand, onOpenSettings, onReview, onO
   const model = chat.connection?.model ?? null;
   const drafts = chat.draftsWaiting;
   const title = chatTitleOf(chat);
-  const recent = chat.chats.filter((c) => c.unreadable !== true).slice(0, RECENT);
-  const now = new Date();
+  const last = lastRunOf(turns);
 
   return (
     <>
@@ -262,34 +261,19 @@ export default function ChatBuddy({ tab, onExpand, onOpenSettings, onReview, onO
             </div>
             {menu ? (
               <div ref={menuRef} id={menuId} role="group" aria-label="Recent chats" onKeyDown={onMenuKey} className="buddy-menu">
-                {recent.length === 0 ? <p className="px-2.5 py-2 text-sm text-ink-muted">No saved chats yet. This one is saved when you send the first message.</p> : (
-                  <ul className="space-y-0.5">
-                    {recent.map((c) => {
-                      const on = c.id === chat.activeId;
-                      return (
-                        <li key={c.id}>
-                          <button type="button" aria-current={on ? 'true' : undefined} onClick={() => pick(c.id)} className="buddy-menu-row outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-violet-ink">
-                            <span className="min-w-0 flex-1">
-                              <span className="block truncate text-sm font-bold text-ink">{c.title}</span>
-                              <span className="block truncate text-xs text-ink-muted">{formatAge(c.updatedAt, now)}</span>
-                            </span>
-                            {on ? <Check className="h-4 w-4 flex-none text-violet-ink" strokeWidth={2.5} aria-hidden="true" /> : null}
-                          </button>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                )}
+                {/* The same list as the Chat tab's, cut to the most recent few: same groups, same rows. */}
+                <ChatList chats={chat.chats} activeId={chat.activeId} onSelect={pick} limit={RECENT} emptyText="No saved chats yet. This one is saved when you send the first message." />
                 <div className="mt-1 border-t border-line pt-1">
-                  <button type="button" onClick={() => { setMenu(false); onExpand(); }} className="buddy-menu-row text-sm font-bold text-violet-ink outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-violet-ink">
+                  <button type="button" onClick={() => { setMenu(false); onExpand(); }} className="chat-list-row chat-list-pick text-sm font-bold text-violet-ink">
                     All chats
                   </button>
                 </div>
               </div>
             ) : null}
           </div>
-          <div className="flex min-h-0 flex-1 flex-col px-3 pt-3">
+          <div className="flex min-h-0 flex-1 flex-col">
             <ChatThread
+              compact
               className="flex-1"
               turns={turns}
               live={showLive ? { text: chat.pendingText as string, events: chat.liveEvents, startedAt: runStart.current } : null}
@@ -301,9 +285,9 @@ export default function ChatBuddy({ tab, onExpand, onOpenSettings, onReview, onO
                 : <ChatUnavailable compact chat={chat} onOpenSettings={() => { close(false, false); onOpenSettings(); }} />}
             />
           </div>
-          {chat.error === null ? null : <ChatErrorNote className="mx-3 mt-2" error={chat.error} onOpenSettings={() => { close(false, false); onOpenSettings(); }} onDismiss={chat.dismissError} />}
+          {chat.error === null ? null : <ChatErrorNote className="mx-3 mb-2" error={chat.error} onOpenSettings={() => { close(false, false); onOpenSettings(); }} onDismiss={chat.dismissError} />}
           <ChatComposer
-            className="m-2.5"
+            className="m-2.5 mt-0"
             ready={chat.ready}
             running={chat.running}
             model={model}
@@ -313,6 +297,17 @@ export default function ChatBuddy({ tab, onExpand, onOpenSettings, onReview, onO
             placeholder="Ask anything"
             disabledReason={chat.connection === null ? composerDisabledReason(null) : 'Connect chat in Settings to start'}
             showDraftOnly={false}
+            info={(
+              <RunInfo
+                chatId={chat.activeId}
+                events={showLive ? chat.liveEvents : last?.events ?? []}
+                summary={showLive ? finishOf(chat.liveEvents) : last?.run ?? null}
+                live={showLive}
+                maxSteps={chat.connection?.maxSteps ?? null}
+                maxSpendUsd={chat.connection?.maxSpendUsd ?? null}
+                changes={chat.changes}
+              />
+            )}
           />
         </div>
       ) : null}
