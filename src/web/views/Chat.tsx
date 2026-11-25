@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Segmented } from '@/components/Segmented';
 import { ChatComposer, ChatErrorNote, ChatSuggestions, ChatThread, ChatUnavailable, composerDisabledReason } from '@/components/ChatThread';
 import {
-  downloadFile, finishOf, formatMs, groupByDay, modelSteps, runSteps, toolLabel, useChat,
+  chatTitleOf, downloadFile, finishOf, formatMs, groupByDay, modelSteps, runSteps, toolLabel, useChat,
   type AgentEvent, type ChatChangeEntry, type ChatRunSummary, type ChatSummary,
 } from '@/lib/chat';
 import { errorMessageFrom } from '@/lib/api';
@@ -57,8 +57,12 @@ export default function Chat({ onOpenSettings, onReview, onOpenJob }: ChatProps)
 
       {view === 'changes' ? <ChangesView chats={chat.chats} /> : (
         <div className={cn('grid items-start gap-3 md:grid-cols-[13rem_minmax(0,1fr)]', details ? 'lg:grid-cols-[15rem_minmax(0,1fr)_15.5rem]' : 'lg:grid-cols-[15rem_minmax(0,1fr)]')}>
-          <History chats={chat.chats} activeId={chat.activeId} onSelect={chat.select} />
-          <section aria-label="Chat" className="surface-card flex h-[clamp(26rem,calc(100dvh-15rem),46rem)] min-w-0 flex-col rounded-2xl bg-surface p-3 sm:p-4">
+          <History chats={chat.chats} activeId={chat.activeId} onSelect={chat.select} onNew={() => { void chat.newChat(); }} />
+          <section aria-labelledby="chat-open-title" className="surface-card flex h-[clamp(26rem,calc(100dvh-15rem),46rem)] min-w-0 flex-col rounded-2xl bg-surface p-3 sm:p-4">
+            <header className="-mx-3 -mt-3 mb-3 flex min-w-0 items-baseline gap-3 px-4 py-3 shadow-[inset_0_-1px_0_var(--jh-line)] sm:-mx-4 sm:-mt-4 sm:px-5">
+              <h2 id="chat-open-title" data-chat-title className="min-w-0 truncate text-base font-extrabold text-ink">{chatTitleOf(chat)}</h2>
+              <small className="ml-auto flex-none text-xs text-ink-muted">{openMeta(chat.activeId, chat.chats)}</small>
+            </header>
             <ChatThread
               className="flex-1"
               turns={turns}
@@ -106,17 +110,31 @@ function lastRun(turns: readonly { role: string; events: AgentEvent[]; run?: Cha
   return null;
 }
 
-function History({ chats, activeId, onSelect }: { chats: readonly ChatSummary[]; activeId: string | null; onSelect: (id: string) => void }) {
+/** Under the open chat's title: when it was last used, or that it is not saved until the first message. */
+function openMeta(activeId: string | null, chats: readonly ChatSummary[]): string {
+  if (activeId === null) return 'Saved when you send the first message';
+  const item = chats.find((c) => c.id === activeId);
+  return item === undefined ? '' : `Updated ${formatAge(item.updatedAt, new Date())}`;
+}
+
+const HISTORY_ROW = 'flex w-full flex-col items-start gap-0.5 rounded-[0.85rem] px-2.5 py-2 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-violet-ink disabled:cursor-not-allowed';
+const HISTORY_ON = 'bg-violet-soft shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--jh-violet)_35%,transparent)]';
+
+function History({ chats, activeId, onSelect, onNew }: { chats: readonly ChatSummary[]; activeId: string | null; onSelect: (id: string) => void; onNew: () => void }) {
   const groups = groupByDay(chats, new Date());
   return (
     <aside aria-label="Chats" className="surface-card min-w-0 rounded-2xl bg-surface p-2 max-md:max-h-56 max-md:overflow-y-auto md:max-h-[46rem] md:overflow-y-auto">
-      {groups.length === 0 ? <p className="px-2 py-3 text-sm text-ink-muted">No chats yet. Your conversations show up here.</p> : null}
+      {/* The unsaved new chat has a row of its own while it is open, so the list always marks where you are. */}
+      {activeId === null ? (
+        <button type="button" aria-current="true" onClick={onNew} className={cn(HISTORY_ROW, HISTORY_ON, 'mb-1')}>
+          <span className="font-bold text-ink">New chat</span>
+          <span className="text-[13px] text-ink-muted">Not saved yet</span>
+        </button>
+      ) : null}
+      {groups.length === 0 ? <p className="px-2.5 py-2 text-sm text-ink-muted">Your conversations show up here.</p> : null}
       {groups.map((group, gi) => (
         <div key={group.label} role="group" aria-label={group.label}>
-          <h2 className={cn('flex items-center justify-between px-2 pb-1.5 text-base font-extrabold text-ink', gi === 0 ? 'pt-2' : 'pt-4')}>
-            {group.label}
-            <span className="rounded-full bg-surface-2 px-2 text-xs font-bold tabular-nums text-ink-muted">{group.chats.length}</span>
-          </h2>
+          <h2 className={cn('px-2.5 pb-1 text-xs font-bold text-ink-muted', gi === 0 && activeId !== null ? 'pt-1.5' : 'pt-3')}>{group.label}</h2>
           {group.chats.map((item) => {
             const on = item.id === activeId;
             return (
@@ -126,10 +144,7 @@ function History({ chats, activeId, onSelect }: { chats: readonly ChatSummary[];
                 disabled={item.unreadable === true}
                 aria-current={on ? 'true' : undefined}
                 onClick={() => onSelect(item.id)}
-                className={cn(
-                  'flex w-full flex-col items-start gap-0.5 rounded-[0.85rem] px-2.5 py-2 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-violet-ink disabled:cursor-not-allowed',
-                  on ? 'bg-violet-soft shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--jh-violet)_35%,transparent)]' : 'chat-row',
-                )}
+                className={cn(HISTORY_ROW, on ? HISTORY_ON : 'chat-row')}
               >
                 <span className={cn('max-w-full truncate font-bold', item.unreadable ? 'text-ink-muted' : 'text-ink')}>{item.title}</span>
                 <span className="max-w-full truncate text-[13px] text-ink-muted">{item.unreadable ? 'This chat file could not be read.' : item.preview === '' ? formatAge(item.updatedAt, new Date()) : item.preview}</span>

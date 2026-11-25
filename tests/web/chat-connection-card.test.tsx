@@ -96,7 +96,10 @@ describe('Chat connection card', () => {
     connection = { connected: true, last4: 'a91f', model: null, maxSteps: 20, maxSpendUsd: 0.5 };
     render(<ChatConnectionCard hostname="127.0.0.1" />);
     const radio = await screen.findByRole('radio', { name: /GPT-6 Luna/ });
+    expect(screen.queryByText('Unsaved changes')).toBeNull();
     fireEvent.click(radio);
+    // The same save bar as the settings form below says there is something to save.
+    expect(screen.getByText('Unsaved changes')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
     await waitFor(() => expect(puts).toHaveLength(1));

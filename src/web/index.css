@@ -638,53 +638,83 @@ button.filter-chip:not(:disabled, .touch-none) {
   }
 }
 :root:has([data-chat-buddy]) { --jh-buddy-clear: calc(var(--buddy-size) + 1rem); }
-.buddy-dock { position: fixed; right: var(--buddy-right); bottom: var(--buddy-bottom); z-index: 35; }
+/* Shadows sit on a fixed deep ink, not --jh-scrim-ink (which turns light in dark mode and would make them glow). */
+.buddy-dock { position: fixed; right: var(--buddy-right); bottom: var(--buddy-bottom); z-index: 35; --buddy-shade: 22 18 52; }
 .buddy {
-  position: relative; display: block; width: var(--buddy-size); height: var(--buddy-size); border-radius: 1.15rem;
-  box-shadow: 0 10px 22px -10px color-mix(in srgb, var(--jh-violet-ink) 75%, transparent), 0 0 0 1px var(--jh-line);
+  position: relative; display: block; width: var(--buddy-size); height: var(--buddy-size); border-radius: 22.6%;
+  box-shadow: 0 1px 2px rgb(var(--buddy-shade) / 0.18), 0 10px 24px -10px color-mix(in srgb, var(--jh-violet) 70%, transparent);
   transition: transform 200ms var(--ease-out);
 }
 @media (hover: hover) and (pointer: fine) { .buddy:hover { transform: translateY(-2px); } }
 .buddy:active { transform: scale(0.97); }
+/* The face's corners follow the artwork's own (rx 116 of 512), so the tile and its shadow share one outline. */
 .buddy-face { display: block; width: 100%; height: 100%; border-radius: inherit; transition: opacity 200ms var(--ease-out); }
 .buddy-svg { display: block; width: 100%; height: 100%; overflow: visible; border-radius: inherit; }
-.buddy-spark { transform-box: fill-box; transform-origin: center; }
-.buddy-mini { display: block; flex: none; width: 2rem; height: 2rem; border-radius: 0.65rem; box-shadow: 0 0 0 1px var(--jh-line); }
+.buddy-spark { transform-box: fill-box; transform-origin: center; transition: opacity 160ms var(--ease-out); }
+/* With drafts waiting the count takes the spark's corner, so the two never pile up on each other. */
+[data-mood="drafts"].buddy .buddy-spark { opacity: 0; }
+.buddy-mini { display: block; flex: none; width: 2.25rem; height: 2.25rem; border-radius: 22.6%; }
 [data-mood="nokey"] > .buddy-face { opacity: 0.55; filter: grayscale(1); }
 /* Faded, the violet glow would still read as alive: the resting shadow goes neutral. */
-[data-mood="nokey"].buddy { box-shadow: 0 8px 18px -10px color-mix(in srgb, var(--jh-scrim-ink) 45%, transparent), 0 0 0 1px var(--jh-line); }
+[data-mood="nokey"].buddy { box-shadow: 0 1px 2px rgb(var(--buddy-shade) / 0.14), 0 8px 18px -10px rgb(var(--buddy-shade) / 0.4), 0 0 0 1px var(--jh-line); }
 [data-mood="working"].buddy > .buddy-face { animation: buddy-breathe 1.4s var(--ease-in-out) infinite; }
 [data-mood="working"] .buddy-spark { animation: buddy-spin 1.6s linear infinite; }
 @keyframes buddy-breathe { 50% { transform: scale(0.94); } }
 @keyframes buddy-spin { to { transform: rotate(360deg); } }
 .buddy-badge {
-  position: absolute; top: -0.4rem; right: -0.4rem; min-width: 1.25rem; padding: 0 0.3rem; border-radius: 999px;
-  background: var(--jh-coral-soft); color: var(--jh-coral-ink); font-size: 0.7rem; font-weight: 700; line-height: 1.25rem; text-align: center;
+  position: absolute; top: -0.375rem; right: -0.375rem; min-width: 1.375rem; height: 1.375rem; padding: 0 0.375rem; border-radius: 999px;
+  background: var(--jh-coral-ink); color: var(--jh-canvas); font-size: 0.75rem; font-weight: 800; line-height: 1.375rem; text-align: center;
   box-shadow: 0 0 0 2px var(--jh-canvas);
   animation: buddy-badge-in 160ms var(--ease-out) both;
 }
 @keyframes buddy-badge-in { from { opacity: 0; transform: scale(0.9); } }
 .buddy-icon-btn {
-  display: inline-flex; align-items: center; justify-content: center; width: 2rem; height: 2rem; border-radius: 0.6rem;
-  background: var(--jh-surface); color: var(--jh-ink-muted);
-  transition: transform 160ms var(--ease-out);
+  display: inline-flex; align-items: center; justify-content: center; width: 2.25rem; height: 2.25rem; border-radius: 0.7rem;
+  background: transparent; color: var(--jh-ink-muted);
+  transition: transform 160ms var(--ease-out), background-color 150ms ease, color 150ms ease;
 }
-@media (pointer: coarse) { .buddy-icon-btn { width: 2.5rem; height: 2.5rem; } }
+.buddy-icon-btn:active { transform: scale(0.97); }
+@media (pointer: coarse) { .buddy-icon-btn { width: 2.75rem; height: 2.75rem; } }
 .buddy-pop {
+  --buddy-shade: 22 18 52;
   position: fixed; right: var(--buddy-right); bottom: calc(var(--buddy-bottom) + var(--buddy-size) + 0.75rem); z-index: 35;
   display: flex; flex-direction: column; overflow: hidden;
-  width: min(22.5rem, calc(100vw - 2rem)); height: 32rem;
+  width: min(24rem, calc(100vw - 2rem)); height: 34rem;
   max-height: calc(100dvh - var(--buddy-bottom) - var(--buddy-size) - 0.75rem - max(1rem, env(safe-area-inset-top)));
   border-radius: 1.5rem; background: var(--jh-surface);
-  box-shadow: 0 0 0 1px var(--jh-line), 0 24px 48px -20px color-mix(in srgb, var(--jh-scrim-ink) 45%, transparent), 0 4px 12px -6px color-mix(in srgb, var(--jh-scrim-ink) 25%, transparent);
+  box-shadow: 0 0 0 1px var(--jh-line), 0 2px 6px -2px rgb(var(--buddy-shade) / 0.12), 0 28px 56px -24px rgb(var(--buddy-shade) / 0.45);
   transform-origin: bottom right; opacity: 0; transform: scale(0.95) translateY(6px); pointer-events: none;
   transition: opacity 140ms var(--ease-out), transform 140ms var(--ease-out);
 }
 .buddy-pop[data-open="true"] { opacity: 1; transform: none; pointer-events: auto; transition-duration: 200ms; }
 .buddy-pop[data-instant="true"] { transition: none; }
+/* Header: the mini tile, the open chat's title (it opens the recent chats), then new, expand and close. */
+.buddy-head { position: relative; display: flex; align-items: center; gap: 0.5rem; padding: 0.625rem 0.625rem 0.625rem 0.875rem; box-shadow: inset 0 -1px 0 var(--jh-line); }
+.buddy-switch {
+  display: inline-flex; max-width: 100%; align-items: center; gap: 0.25rem; border-radius: 0.6rem; padding: 0.125rem 0.375rem;
+  font-size: 0.9375rem; font-weight: 800; line-height: 1.35; color: var(--jh-ink); text-align: left;
+  transition: transform 160ms var(--ease-out), background-color 150ms ease;
+}
+.buddy-switch:active { transform: scale(0.97); }
+.buddy-switch-chev { color: var(--jh-ink-muted); transition: transform 180ms var(--ease-out); }
+.buddy-switch[aria-expanded="true"] .buddy-switch-chev { transform: rotate(180deg); }
+.buddy-menu {
+  position: absolute; z-index: 2; top: calc(100% + 0.25rem); left: 0.5rem; right: 0.5rem;
+  max-height: 18rem; overflow-y: auto; overscroll-behavior: contain; padding: 0.375rem; border-radius: 1rem; background: var(--jh-surface);
+  box-shadow: 0 0 0 1px var(--jh-line), 0 16px 32px -16px rgb(var(--buddy-shade) / 0.4);
+  transform-origin: top left; animation: buddy-menu-in 150ms var(--ease-out);
+}
+@keyframes buddy-menu-in { from { opacity: 0; transform: scale(0.97) translateY(-4px); } }
+.buddy-menu-row { display: flex; width: 100%; min-height: 2.75rem; align-items: center; gap: 0.5rem; border-radius: 0.7rem; padding: 0.375rem 0.625rem; text-align: left; }
+.buddy-menu-row[aria-current="true"] { background: var(--jh-violet-soft); }
+@media (hover: hover) and (pointer: fine) {
+  .buddy-switch:hover { background-color: var(--jh-surface-2); }
+  .buddy-menu-row:not([aria-current="true"]):hover { background-color: var(--jh-surface-2); }
+}
 @media (prefers-reduced-motion: reduce) {
   .buddy-pop { transform: none; }
-  .buddy, .buddy-face, .buddy-icon-btn { transition: none; }
+  .buddy, .buddy-face, .buddy-icon-btn, .buddy-switch, .buddy-switch-chev { transition: none; }
+  .buddy-menu { animation: jh-fade 150ms ease; }
   .buddy-badge, [data-mood="working"].buddy > .buddy-face, [data-mood="working"] .buddy-spark { animation: none; }
   [data-mood="working"] .buddy-spark { transform: rotate(45deg); }
   [data-mood="working"].buddy { box-shadow: 0 0 0 2px var(--jh-canvas), 0 0 0 4px var(--jh-violet); }

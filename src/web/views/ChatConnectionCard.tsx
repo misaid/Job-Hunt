@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Check, CircleAlert, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { FIELD_INPUT } from '@/components/Field';
+import { Field, FIELD_INPUT } from '@/components/Field';
 import { ApiError, errorMessageFrom, sendJson } from '@/lib/api';
 import { useOptionalChat } from '@/lib/chat';
 import { authHeaders } from '@/lib/token';
@@ -12,6 +12,7 @@ import type { ChatConnectionPayload, ChatConnectionTestPayload, ChatModelOption,
  * Settings, Chat connection: the OpenRouter key (write-only: the server answers with the last four characters and
  * nothing more), the model, and the two per-message limits. The typed key lives only in the uncontrolled input until it
  * is saved, then the input is cleared and unmounted, so it never sits in React state or the page afterwards.
+ * It has the shape of the other Settings groups: what it is on the left, its fields on the right, the save bar below.
  */
 
 const PILL = 'inline-flex min-h-6 max-w-full items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold leading-4';
@@ -78,7 +79,7 @@ function ModelRow({ model, checked, onPick, name }: { model: ChatModelOption; ch
 function StatusPill({ check }: { check: KeyCheck }): ReactNode {
   if (check === 'ok') return <span className={cn(PILL, 'bg-mint-soft text-mint-ink')}><Check className="h-3 w-3" strokeWidth={3} aria-hidden="true" />Connected</span>;
   if (check === 'failed') return <span className={cn(PILL, 'bg-coral-soft text-coral-ink')}><CircleAlert className="h-3 w-3" aria-hidden="true" />Key not working</span>;
-  if (check === 'checking') return <span className={cn(PILL, 'bg-surface-2 text-ink-muted')}>Checking</span>;
+  if (check === 'checking') return <span className={cn(PILL, 'bg-surface text-ink-muted')}>Checking</span>;
   return <span className={cn(PILL, 'bg-sun-soft text-sun-ink')}>Saved, not checked</span>;
 }
 
@@ -88,8 +89,6 @@ export default function ChatConnectionCard({ hostname }: { hostname?: string } =
   const ids = useId();
   const keyId = `${ids}-key`;
   const keyHintId = `${ids}-key-hint`;
-  const stepsId = `${ids}-steps`;
-  const spendId = `${ids}-spend`;
   const searchId = `${ids}-search`;
   const modelLabelId = `${ids}-model`;
 
@@ -107,6 +106,8 @@ export default function ChatConnectionCard({ hostname }: { hostname?: string } =
   const [query, setQuery] = useState('');
   const [busy, setBusy] = useState<'save' | 'test' | null>(null);
   const [notice, setNotice] = useState<Notice>(null);
+  /** Whether the key box has text. Only the flag: the key itself stays in the uncontrolled input. */
+  const [keyTyped, setKeyTyped] = useState(false);
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
 
@@ -179,6 +180,7 @@ export default function ChatConnectionCard({ hostname }: { hostname?: string } =
           return;
         }
         if (keyRef.current) keyRef.current.value = '';
+        setKeyTyped(false);
         keySaved = true;
         setReplacing(false);
         setConn(latest);
@@ -232,130 +234,145 @@ export default function ChatConnectionCard({ hostname }: { hostname?: string } =
   }, [models, query, searching, listed]);
   const radioName = `${ids}-model-choice`;
 
+  const title = (
+    <div>
+      <h2 id={`${ids}-title`} className="text-base font-extrabold text-ink">Chat connection</h2>
+      <p className="mt-1 text-[13px] leading-snug text-ink-muted">Chat thinks with your OpenRouter account; the key stays on this computer. It reads your data and writes drafts, and sending stays behind your approval in Outreach.</p>
+    </div>
+  );
+  const GROUP = 'surface-card grid gap-4 rounded-2xl bg-surface p-5 sm:p-6 md:grid-cols-[13rem_minmax(0,1fr)] md:gap-8';
+  const LABEL = 'text-[13px] font-semibold text-ink';
+
   if (conn === null) {
     return (
-      <section aria-labelledby={`${ids}-title`} className="surface-card max-w-2xl rounded-2xl bg-surface p-4 sm:p-5">
-        <h2 id={`${ids}-title`} className="card-title text-lg font-extrabold leading-none tracking-tight text-ink">Chat connection</h2>
-        <p className="mt-1.5 text-sm text-ink-muted">{loadError ?? 'Loading the chat connection.'}</p>
+      <section aria-labelledby={`${ids}-title`} className={GROUP}>
+        {title}
+        <p className="text-sm text-ink-muted">{loadError ?? 'Loading the chat connection.'}</p>
       </section>
     );
   }
 
+  const dirty = keyTyped || model !== conn.model || steps !== String(conn.maxSteps) || spend !== conn.maxSpendUsd.toFixed(2);
+
   return (
-    <form noValidate onSubmit={(e) => void save(e)} aria-labelledby={`${ids}-title`} className="surface-card max-w-2xl space-y-5 rounded-2xl bg-surface p-4 sm:p-5">
-      <div>
-        <h2 id={`${ids}-title`} className="card-title text-lg font-extrabold leading-none tracking-tight text-ink">Chat connection</h2>
-        <p className="mt-1.5 text-sm text-ink-muted">The chat uses your OpenRouter account to think. The key stays on this computer.</p>
-      </div>
-
-      <div className="space-y-1.5">
-        {showKeyInput ? (
-          <>
-            <label htmlFor={keyId} className="text-sm font-bold text-ink">OpenRouter key</label>
-            <div className="flex items-center gap-2">
-              <input
-                ref={keyRef}
-                id={keyId}
-                type="password"
-                name="chat-connection-secret"
-                autoComplete="off"
-                spellCheck={false}
-                data-1p-ignore="true"
-                data-lpignore="true"
-                data-bwignore="true"
-                disabled={!local}
-                placeholder="sk-or-..."
-                aria-describedby={keyHintId}
-                className={FIELD_INPUT}
-              />
-              {replacing ? <Button type="button" variant="soft" className="h-10 shrink-0" onClick={() => { if (keyRef.current) keyRef.current.value = ''; setReplacing(false); }}>Cancel</Button> : null}
-            </div>
-          </>
-        ) : (
-          <>
-            <span className="text-sm font-bold text-ink">OpenRouter key</span>
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="flex h-10 min-w-0 flex-1 items-center rounded-lg border border-line bg-surface-2 px-3 text-sm text-ink tabular-nums">{`••••${conn.last4 ?? ''}`}</span>
-              <StatusPill check={check} />
-              <Button type="button" variant="soft" className="h-10 shrink-0" disabled={!local} onClick={() => setReplacing(true)}>Replace</Button>
-            </div>
-          </>
-        )}
-        <p id={keyHintId} className="text-xs text-ink-muted">
-          {local ? 'Create one at openrouter.ai/keys. Saving checks it with a free call.' : REMOTE_REASON}
-        </p>
-      </div>
-
-      <div className="space-y-1.5">
-        <span id={modelLabelId} className="text-sm font-bold text-ink">Model</span>
-        {listed.length > 0 ? (
-          <div role="radiogroup" aria-labelledby={modelLabelId} className="divide-y divide-line overflow-hidden rounded-2xl ring-1 ring-line">
-            {listed.map((m) => <ModelRow key={m.id} model={m} name={radioName} checked={model === m.id} onPick={setModel} />)}
-          </div>
-        ) : (
-          <p className="rounded-xl bg-surface-2 px-3 py-2 text-sm text-ink-muted">
-            {!conn.connected
-              ? 'Save a key to see the models.'
-              : modelsError !== null
-                ? `The model list did not load. ${modelsError}`
-                : models === null ? 'Loading models.' : model !== null ? `Using ${model}.` : 'No suggested models are available right now. Search below.'}
-          </p>
-        )}
-        {models !== null && models.length > 0 ? (
-          searching ? (
-            <div className="space-y-1.5 pt-1">
-              <label htmlFor={searchId} className="sr-only">Search models</label>
-              <div className="relative">
-                <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" />
-                <input id={searchId} type="search" autoComplete="off" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search by name or id" className={cn(FIELD_INPUT, 'pl-9')} />
+    <form noValidate onSubmit={(e) => void save(e)} aria-labelledby={`${ids}-title`} className={GROUP}>
+      {title}
+      <div className="min-w-0 space-y-5">
+        <div className="flex min-w-0 flex-col gap-1.5">
+          {showKeyInput ? (
+            <>
+              <label htmlFor={keyId} className={LABEL}>OpenRouter key</label>
+              <div className="flex items-center gap-2">
+                <input
+                  ref={keyRef}
+                  id={keyId}
+                  type="password"
+                  name="chat-connection-secret"
+                  autoComplete="off"
+                  spellCheck={false}
+                  data-1p-ignore="true"
+                  data-lpignore="true"
+                  data-bwignore="true"
+                  disabled={!local}
+                  placeholder="sk-or-..."
+                  aria-describedby={keyHintId}
+                  onInput={(e) => setKeyTyped(e.currentTarget.value.trim() !== '')}
+                  className={FIELD_INPUT}
+                />
+                {replacing ? <Button type="button" variant="soft" className="h-10 shrink-0" onClick={() => { if (keyRef.current) keyRef.current.value = ''; setKeyTyped(false); setReplacing(false); }}>Cancel</Button> : null}
               </div>
-              {query.trim() === '' ? null : results.length > 0 ? (
-                <div role="radiogroup" aria-label="Search results" className="max-h-80 divide-y divide-line overflow-y-auto overscroll-contain rounded-2xl ring-1 ring-line">
-                  {results.map((m) => <ModelRow key={m.id} model={m} name={radioName} checked={model === m.id} onPick={setModel} />)}
-                </div>
-              ) : (
-                <p className="text-sm text-ink-muted">No tool-capable model matches that.</p>
-              )}
+            </>
+          ) : (
+            <>
+              <span className={LABEL}>OpenRouter key</span>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-lg border border-line bg-surface-2 px-3 text-sm text-ink tabular-nums">
+                  <span className="min-w-0 flex-1 truncate">{`••••${conn.last4 ?? ''}`}</span>
+                  <StatusPill check={check} />
+                </span>
+                <Button type="button" variant="soft" className="h-10 shrink-0" disabled={!local} onClick={() => setReplacing(true)}>Replace</Button>
+              </div>
+            </>
+          )}
+          <p id={keyHintId} className="text-xs leading-snug text-ink-muted">
+            {local ? 'Create one at openrouter.ai/keys. Saving checks it with a free call.' : REMOTE_REASON}
+          </p>
+        </div>
+
+        <div className="flex min-w-0 flex-col gap-1.5">
+          <span id={modelLabelId} className={LABEL}>Model</span>
+          {listed.length > 0 ? (
+            <div role="radiogroup" aria-labelledby={modelLabelId} className="divide-y divide-line overflow-hidden rounded-xl border border-line">
+              {listed.map((m) => <ModelRow key={m.id} model={m} name={radioName} checked={model === m.id} onPick={setModel} />)}
             </div>
           ) : (
-            <button type="button" onClick={() => setSearching(true)} className="min-h-9 rounded-md text-sm font-semibold text-violet-ink outline-none hover:underline focus-visible:ring-2 focus-visible:ring-violet-ink pointer-coarse:min-h-11">
-              Search all OpenRouter models
-            </button>
-          )
-        ) : null}
-      </div>
-
-      <div className="grid gap-3 sm:grid-cols-2">
-        <div className="flex min-w-0 flex-col gap-1.5">
-          <label htmlFor={stepsId} className="text-sm font-bold text-ink">Most steps per message</label>
-          <input id={stepsId} type="number" inputMode="numeric" min={1} max={50} step={1} value={steps} onChange={(e) => setSteps(e.target.value)} className={FIELD_INPUT} />
+            <p className="rounded-lg border border-line bg-surface-2 px-3 py-2.5 text-sm text-ink-muted">
+              {!conn.connected
+                ? 'Save a key to see the models.'
+                : modelsError !== null
+                  ? `The model list did not load. ${modelsError}`
+                  : models === null ? 'Loading models.' : model !== null ? `Using ${model}.` : 'No suggested models are available right now. Search below.'}
+            </p>
+          )}
+          {models !== null && models.length > 0 ? (
+            searching ? (
+              <div className="space-y-1.5 pt-1">
+                <label htmlFor={searchId} className="sr-only">Search models</label>
+                <div className="relative">
+                  <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" />
+                  <input id={searchId} type="search" autoComplete="off" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search by name or id" className={cn(FIELD_INPUT, 'pl-9')} />
+                </div>
+                {query.trim() === '' ? null : results.length > 0 ? (
+                  <div role="radiogroup" aria-label="Search results" className="max-h-80 divide-y divide-line overflow-y-auto overscroll-contain rounded-xl border border-line">
+                    {results.map((m) => <ModelRow key={m.id} model={m} name={radioName} checked={model === m.id} onPick={setModel} />)}
+                  </div>
+                ) : (
+                  <p className="text-xs leading-snug text-ink-muted">No tool-capable model matches that.</p>
+                )}
+              </div>
+            ) : (
+              <button type="button" onClick={() => setSearching(true)} className="w-fit rounded-md text-sm font-bold text-violet-ink outline-none focus-visible:ring-2 focus-visible:ring-violet-ink [@media(hover:hover)_and_(pointer:fine)]:hover:underline pointer-coarse:min-h-11">
+                Search all OpenRouter models
+              </button>
+            )
+          ) : null}
         </div>
-        <div className="flex min-w-0 flex-col gap-1.5">
-          <label htmlFor={spendId} className="text-sm font-bold text-ink">Most spend per message</label>
-          <div className="relative">
-            <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-sm text-ink-muted">$</span>
-            <input id={spendId} type="number" inputMode="decimal" min={0.01} max={20} step={0.01} value={spend} onChange={(e) => setSpend(e.target.value)} className={cn(FIELD_INPUT, 'pl-6')} />
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <Field label="Most steps per message" unit="steps">
+            <input type="number" inputMode="numeric" min={1} max={50} step={1} value={steps} onChange={(e) => setSteps(e.target.value)} />
+          </Field>
+          <Field label="Most spend per message" unit="USD">
+            <input type="number" inputMode="decimal" min={0.01} max={20} step={0.01} value={spend} onChange={(e) => setSpend(e.target.value)} />
+          </Field>
+        </div>
+
+        {/* The same bar as the settings form below: what is pending or what just happened on the left, the actions on the right. */}
+        {/* Like that bar it only takes its tinted box while it has something to say; clean, the actions sit on their own. */}
+        <div className={cn('flex flex-wrap items-center justify-between gap-3 rounded-xl border', dirty || notice !== null || busy !== null ? 'border-line bg-surface-2 px-4 py-2.5' : 'border-transparent px-0 py-0')}>
+          {/* Always mounted, so a screen reader hears each result once; it is empty, not hidden, between results. */}
+          <p role="status" aria-live="polite" className="min-w-0 flex-1 text-[13px]">
+            {notice !== null ? (notice.kind === 'ok' ? (
+              <span key="ok" className="swap-in inline-flex items-center gap-1.5 font-semibold text-mint-ink"><Check className="h-3.5 w-3.5" aria-hidden="true" />{notice.text}</span>
+            ) : (
+              <span key={notice.text} className="swap-in block rounded-lg bg-coral-soft px-3 py-1.5 font-semibold text-coral-ink">{notice.text}</span>
+            )) : dirty ? (
+              <span key="dirty" className="swap-in inline-flex items-center gap-2 font-semibold text-sun-ink"><span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-current" />Unsaved changes</span>
+            ) : null}
+          </p>
+          <div className="flex shrink-0 items-center gap-2">
+            <Button type="button" variant="soft" className="pointer-coarse:h-11" disabled={busy !== null || !local || !conn.connected} onClick={() => void test()}>
+              {busy === 'test' ? 'Testing…' : 'Test connection'}
+            </Button>
+            <button
+              type="submit"
+              disabled={busy !== null}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-transparent bg-violet px-4 py-2 text-sm font-bold text-on-violet hover:bg-violet-ink disabled:cursor-not-allowed disabled:border-line disabled:bg-surface-2 disabled:text-ink-muted disabled:hover:bg-surface-2 pointer-coarse:h-11"
+            >
+              {busy === 'save' ? 'Saving…' : 'Save'}
+            </button>
           </div>
         </div>
-      </div>
-
-      <p className="rounded-xl bg-mint-soft px-3 py-2 text-xs text-mint-ink">
-        Chat can read your data and write drafts. It can't send. Sending stays behind your approval in Outreach.
-      </p>
-
-      <div className="flex flex-wrap items-center gap-2">
-        <Button type="submit" variant="cta" className="pointer-coarse:h-11" disabled={busy !== null}>{busy === 'save' ? 'Saving…' : 'Save'}</Button>
-        <Button type="button" variant="soft" className="pointer-coarse:h-11" disabled={busy !== null || !local || !conn.connected} onClick={() => void test()}>
-          {busy === 'test' ? 'Testing…' : 'Test connection'}
-        </Button>
-        {/* Always mounted, so a screen reader hears each result once; it is empty, not hidden, between results. */}
-        <p role="status" aria-live="polite" className="min-w-0 basis-full text-[13px]">
-          {notice === null ? null : notice.kind === 'ok' ? (
-            <span key="ok" className="swap-in inline-flex items-center gap-1.5 font-semibold text-mint-ink"><Check className="h-3.5 w-3.5" aria-hidden="true" />{notice.text}</span>
-          ) : (
-            <span key={notice.text} className="swap-in block rounded-lg bg-coral-soft px-3 py-1.5 font-semibold text-coral-ink">{notice.text}</span>
-          )}
-        </p>
       </div>
     </form>
   );
