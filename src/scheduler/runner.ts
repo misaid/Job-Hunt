@@ -35,9 +35,9 @@ const DEFAULT_RETRY_DELAYS_MS = [60_000, 300_000, 900_000];
 const INTERRUPTED_AFTER_MS = 10 * 60_000;
 
 const SEND_INTERACTIONS: readonly InteractionType[] = ['invite_sent', 'message_sent'];
-/** Store methods that consume, settle or cancel an approval (`update` is what `consumeApproval` locks through).
+/** Store methods that consume, settle, confirm or cancel an approval (`update` is what `consumeApproval` locks through).
  * Creating an approval (a draft) stays allowed. */
-const BLOCKED_STORE_METHODS = new Set<PropertyKey>(['update', 'settleApproval', 'cancelApproval', 'replaceAll']);
+const BLOCKED_STORE_METHODS = new Set<PropertyKey>(['update', 'settleApproval', 'cancelApproval', 'confirmUnconfirmedMessage', 'applyConversationSync', 'replaceAll']);
 
 /** Ids of runs this process is executing right now. A stale-run sweep must never fail one of these. */
 const executing = new Set<string>();
@@ -69,6 +69,9 @@ function guardStore(store: Store): Store {
       if (BLOCKED_STORE_METHODS.has(prop)) {
         return () => { throw cannotSend(`store.${String(prop)}`); };
       }
+      // Derived from the same list, so it can never claim a sync this store would refuse: a caller (check_replies) skips the long scroll
+      // whose only purpose is a sync that would be thrown away.
+      if (prop === 'canSyncThread') return !BLOCKED_STORE_METHODS.has('applyConversationSync');
       if (prop === 'appendInteraction') {
         return (input: Parameters<Store['appendInteraction']>[0]) => {
           if (SEND_INTERACTIONS.includes(input.type)) throw cannotSend(`recording ${input.type}`);

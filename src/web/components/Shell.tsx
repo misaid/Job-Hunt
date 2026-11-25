@@ -31,6 +31,8 @@ interface ShellProps {
   disconnected?: boolean;
   /** Opens the search-and-jump palette; the button is the touch route to Ctrl/Cmd-K. */
   onPalette?: () => void;
+  /** A send is in flight: the other sections stay put until it finishes, so its outcome is not lost to another view. */
+  navLocked?: boolean;
   children: ReactNode;
 }
 
@@ -105,7 +107,7 @@ type Box = { x: number; y: number; width: number; height: number };
 const sameBoxes = (a: Partial<Record<Tab, Box>>, b: Partial<Record<Tab, Box>>): boolean =>
   TABS.every(({ id }) => a[id]?.x === b[id]?.x && a[id]?.y === b[id]?.y && a[id]?.width === b[id]?.width && a[id]?.height === b[id]?.height);
 
-export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, refreshing = false, theme, onTheme, goals, nextInterview, browserQueue, disconnected = false, onPalette, children }: ShellProps) {
+export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, refreshing = false, theme, onTheme, goals, nextInterview, browserQueue, disconnected = false, onPalette, navLocked = false, children }: ShellProps) {
   const nav = useRef<HTMLElement>(null);
   // The solid strip behind the section bar appears once the page has scrolled past where the bar sits.
   const sentinel = useRef<HTMLDivElement>(null);
@@ -251,15 +253,18 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, r
             {TABS.map(({ id, label }) => {
               const on = id === tab;
               const Icon = TAB_ICON[id];
+              const locked = navLocked && !on;
               return (
                 <button
                   key={id}
                   ref={(el) => { buttons.current[id] = el; }}
                   type="button"
                   aria-current={on ? 'page' : undefined}
-                  onClick={() => onTab(id)}
+                  aria-disabled={locked ? true : undefined}
+                  title={locked ? 'Wait for the send to finish' : undefined}
+                  onClick={() => { if (!locked) onTab(id); }}
                   onPointerEnter={(event) => { if (event.pointerType === 'mouse') setHover((current) => ({ id, on: true, fresh: current === null || !current.on })); }}
-                  className={`relative flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-0 py-1.5 text-[10px] font-bold tracking-tight outline-none focus-visible:ring-2 focus-visible:ring-violet-ink min-[400px]:text-[11px] md:flex-1 md:shrink-0 md:flex-row md:px-3.5 md:text-sm ${on ? 'text-on-violet' : 'text-ink-muted hover:text-ink'}`}
+                  className={`relative flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-0 py-1.5 text-[10px] font-bold tracking-tight outline-none focus-visible:ring-2 focus-visible:ring-violet-ink min-[400px]:text-[11px] md:flex-1 md:shrink-0 md:flex-row md:px-3.5 md:text-sm ${on ? 'text-on-violet' : locked ? 'cursor-not-allowed text-ink-muted opacity-50' : 'text-ink-muted hover:text-ink'}`}
                 >
                   <Icon className="relative h-5 w-5 md:hidden" aria-hidden="true" />
                   <span className="relative max-w-full truncate">{label}</span>

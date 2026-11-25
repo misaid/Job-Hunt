@@ -14,11 +14,11 @@ export interface DashboardActions {
   checkAccepted(input: { personId?: string }): Promise<CheckAcceptedResult>;
   checkInbox(): Promise<CheckInboxResult>;
   /** Fill a first_message variant (id or code) for this person. No browser, no approval: the owner reviews it like any draft. */
-  variantDraft(personId: string, variantRef: string): Promise<VariantDraftResult>;
+  variantDraft(personId: string, variantRef: string, campaignId?: string): Promise<VariantDraftResult>;
   /**
    * variantDraft, then Claude reworks the filled text for this person. No browser, no approval, nothing stored.
    * A non-blank `text` (what the owner has in the editor) is reworked instead of the freshly filled template, and
    * `unfilled` is what that text still leaves open; otherwise `unfilled` is the template's.
    */
-  personalize(personId: string, variantRef: string, text?: string): Promise<VariantDraftResult>;
+  personalize(personId: string, variantRef: string, text?: string, campaignId?: string): Promise<VariantDraftResult>;
 }

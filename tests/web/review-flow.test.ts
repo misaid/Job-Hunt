@@ -67,4 +67,40 @@ describe('ReviewFlow', () => {
     const body = (post as unknown as ReturnType<typeof vi.fn>).mock.calls[0]?.[1] as Record<string, unknown>;
     expect('variantId' in body).toBe(false);
   });
+  it('does not start a second review while a send is in flight', async () => {
+    const d = deferred<{ status: 'sent'; interactionAt: string }>();
+    const post = vi.fn((path: string) => (path.endsWith('/review') ? Promise.resolve(rev('hi')) : d.promise)) as unknown as Post;
+    const { flow } = make(post);
+    await flow.start('hi');
+    const send = flow.confirm();
+    await flow.start('hi');
+    const reviews = (post as unknown as ReturnType<typeof vi.fn>).mock.calls.filter((c) => String(c[0]).endsWith('/review'));
+    expect(reviews).toHaveLength(1);
+    expect(flow.state.reviewing).toBe(false);
+    d.resolve({ status: 'sent', interactionAt: 't' });
+    await send;
+  });
+
+  it('does not start a review over a locked outcome, and a late review cannot clear the lock', async () => {
+    const post = vi.fn((path: string) => (path.endsWith('/review') ? Promise.resolve(rev('hi')) : Promise.reject(new ApiError('unknown', 'AMBIGUOUS_WRITE', 'Do not retry this approval.')))) as unknown as Post;
+    const { flow } = make(post);
+    await flow.start('hi');
+    await flow.confirm();
+    expect(flow.state.locked).toBe(true);
+    await flow.start('hi');
+    expect(flow.state.locked).toBe(true);
+    expect(flow.state.error?.kind).toBe('ambiguous');
+    expect((post as unknown as ReturnType<typeof vi.fn>).mock.calls.filter((c) => String(c[0]).endsWith('/review'))).toHaveLength(1);
+  });
+
+  it('starts a fresh review after an edit clears the lock', async () => {
+    const post = vi.fn((path: string) => (path.endsWith('/review') ? Promise.resolve(rev('hi')) : Promise.reject(new ApiError('unknown', 'AMBIGUOUS_WRITE', 'Do not retry this approval.')))) as unknown as Post;
+    const { flow } = make(post);
+    await flow.start('hi');
+    await flow.confirm();
+    flow.edit();
+    await flow.start('hi again');
+    expect(flow.state.locked).toBe(false);
+    expect(flow.state.review).not.toBeNull();
+  });
 });

@@ -44,6 +44,35 @@ interface GeoHit {
   displayName: string;
 }
 
+export interface ReadThreadOptions {
+  /** Checked on the messages rendered so far, before every scroll; true stops the scrolling. */
+  stopWhen?: (messages: ThreadMessage[]) => boolean;
+  /** Stop once this many messages are loaded (default 200). */
+  maxMessages?: number;
+  /** Stop after this many scroll steps (default 25). */
+  maxSteps?: number;
+}
+
+export interface ThreadRead {
+  messages: ThreadMessage[];
+  /** True only when scrolling up added nothing twice in a row. A hit cap or a satisfied `stopWhen` leaves it false. */
+  reachedTop: boolean;
+}
+
+const DEFAULT_MAX_MESSAGES = 200;
+const DEFAULT_MAX_STEPS = 25;
+/**
+ * LinkedIn restores the last open conversation about a second after a profile loads (seen live: nothing at load, the
+ * previous person's bubble at +1s). Cleanup that runs before that sees nothing open, and the next Message click then
+ * keeps the restored bubble instead of opening this person's.
+ */
+const OVERLAY_SETTLE_MS = 1_000;
+const OVERLAY_SETTLE_QUIET_ROUNDS = 2;
+const OVERLAY_SETTLE_MAX_ROUNDS = 6;
+/** How long one scroll step waits for LinkedIn to render an older batch. */
+const OLDER_BATCH_WAIT_MS = 2_000;
+const OLDER_BATCH_POLL_MS = 250;
+
 export interface Browser {
   info(): Promise<SessionInfo>;
   ensure(): Promise<SessionInfo>;
@@ -66,6 +95,13 @@ export interface Browser {
    * Returns [] when the thread has no delivered messages yet.
    */
   readThread(slug: string, recipientName: string): Promise<ThreadMessage[]>;
+  /**
+   * Like `readThread`, and with `opts` it also scrolls the conversation upward, re-reading after each step, until
+   * `stopWhen` holds, the top is reached, or a cap is hit (defaults: 200 messages, 25 scroll steps). A hit cap
+   * reports `reachedTop: false` and never fails the read. Without `opts` only the visible window is read and
+   * `reachedTop` is false. Read-only: it scrolls and never types or clicks Send.
+   */
+  readThreadFull(slug: string, recipientName: string, opts?: ReadThreadOptions): Promise<ThreadRead>;
   /**
    * Read the Messaging dock's conversation list (who, latest snippet, who sent it) without opening any
    * thread, so nothing is marked as read. Returns every row; the caller decides which ones matter.
@@ -118,6 +154,8 @@ export function deliveredCount(bodies: readonly string[], text: string): number 
 const ACTIVITY_FATAL: ReadonlySet<string> = new Set(['SESSION_EXPIRED', 'RATE_LIMITED', 'MCP_STANDBY', 'BROWSER_BUSY', 'SHUTTING_DOWN']);
 
 const CONFIRM_POLL_MS = 500;
+/** How long an in-page read of the verified conversation bubble may wait for it to resolve. */
+const BUBBLE_EVALUATE_TIMEOUT_MS = 5_000;
 /** About 15 seconds of polling for the delivered bubble. */
 const CONFIRM_POLLS = 30;
 
@@ -542,6 +580,21 @@ export class PlaywrightBrowser implements Browser {
     return { status: confirmed ? 'sent' : 'ambiguous' };
   }
 
+  /**
+   * Close whatever conversation is open, and keep watching until the overlay has stayed empty for a few checks: a
+   * conversation LinkedIn restores after the profile loads is closed too. A bubble holding an unsent draft is never
+   * closed, so it stays and the caller's own check refuses to continue.
+   */
+  private async clearRestoredConversations(): Promise<void> {
+    let quiet = 0;
+    for (let round = 0; round < OVERLAY_SETTLE_MAX_ROUNDS && quiet < OVERLAY_SETTLE_QUIET_ROUNDS; round += 1) {
+      await this.session.page.waitForTimeout(OVERLAY_SETTLE_MS);
+      const before = await this.openConversationCount();
+      await this.closeOpenConversations();
+      quiet = before === 0 && (await this.openConversationCount()) === 0 ? quiet + 1 : 0;
+    }
+  }
+
   /** Visible text of a conversation bubble's header (recipient name + status). */
   private async readConversationHeader(bubble: Locator): Promise<string> {
     return bubble.locator('header').first().innerText({ timeout: 1_000 }).catch(() => '');
@@ -623,10 +676,9 @@ export class PlaywrightBrowser implements Browser {
     // Bind the send to the profile we asked for. Without this, a redirect or a
     // slow navigation can leave us typing into whoever is on screen.
     this.assertOnProfile(slug);
-    // Close any conversation left open by an earlier send. This narrows the
-    // window in which LinkedIn can restore the previous thread, but it is not
-    // trusted on its own: the recipient check below is the actual guard.
-    await this.closeOpenConversations();
+    // Close any conversation left open by an earlier send, including the one LinkedIn restores a moment after the
+    // profile loads. This is not trusted on its own: the recipient check below is the actual guard.
+    await this.clearRestoredConversations();
     if ((await this.openConversationCount()) > 0) {
       throw new AppError(
         'STALE_THREAD',
@@ -727,6 +779,10 @@ export class PlaywrightBrowser implements Browser {
    * tool layer, not something the browser decides.
    */
   async readThread(slug: string, recipientName: string): Promise<ThreadMessage[]> {
+    return (await this.readThreadFull(slug, recipientName)).messages;
+  }
+
+  async readThreadFull(slug: string, recipientName: string, opts?: ReadThreadOptions): Promise<ThreadRead> {
     await this.navigate(LINKEDIN.profile(slug), 'thread-precheck');
     this.assertOnProfile(slug);
     // Verify the conversation header links back to the same profile URL
@@ -734,20 +790,108 @@ export class PlaywrightBrowser implements Browser {
     if (profileUrlFromThread && !profileUrlFromThread.includes(slug)) {
       throw new AppError('STALE_THREAD', `the open conversation links to a different profile (${profileUrlFromThread})`, 'Call close_overlay, then retry.');
     }
-    const html = await withArtifacts(this.session.page, this.artifactsDir, 'thread-read', async () => {
-      const page = this.session.page;
-      await page.getByRole('link', { name: SELECTORS.messageButton }).first().click({ timeout: 10_000 });
-      const conversation = await this.findConversation(recipientName);
-      if (!conversation) throw this.wrongRecipient(recipientName, await this.openConversationRecipients());
-      // A brand-new thread has no delivered body; waiting briefly lets an
-      // existing thread render its history without failing the read.
-      await conversation.bubble.locator(SELECTORS.sentMessageBody).first().waitFor({ timeout: 5_000 }).catch(() => undefined);
-      // The conversation overlay now lives in the #interop-outlet shadow root, which page.content() leaves out.
-      const overlay = await page.evaluate(() => document.querySelector('#interop-outlet')?.shadowRoot?.innerHTML ?? '').catch(() => '');
-      return `${await page.content()}\n${overlay}`;
-    });
+    // Whatever an earlier send or read left open would otherwise win the search below: LinkedIn reuses the open
+    // bubble instead of opening this person's, and the read fails naming the previous person. A bubble holding
+    // unsent text is kept (drafts are never discarded), and the recipient check still guards the read.
+    await this.clearRestoredConversations();
+    let read: ThreadRead;
+    // An error thrown by the caller's own `stopWhen` is not a LinkedIn page failure; it is rethrown as it was.
+    let stopError: { error: unknown } | undefined;
+    const stopWhen = opts?.stopWhen;
+    const guardedOpts: ReadThreadOptions | undefined = opts && stopWhen
+      ? { ...opts, stopWhen: (messages) => { try { return stopWhen(messages); } catch (error) { stopError = { error }; throw error; } } }
+      : opts;
+    try {
+      read = await withArtifacts(this.session.page, this.artifactsDir, 'thread-read', async () => {
+        const page = this.session.page;
+        await page.getByRole('link', { name: SELECTORS.messageButton }).first().click({ timeout: 10_000 });
+        const conversation = await this.findConversation(recipientName);
+        if (!conversation) throw this.wrongRecipient(recipientName, await this.openConversationRecipients());
+        // A brand-new thread has no delivered body; waiting briefly lets an
+        // existing thread render its history without failing the read.
+        await conversation.bubble.locator(SELECTORS.sentMessageBody).first().waitFor({ timeout: 5_000 }).catch(() => undefined);
+        // Parse only the verified bubble's own HTML. The page and the #interop-outlet shadow root can also hold
+        // another person's open bubble (one with an unsent draft is kept open), whose messages must never be read as
+        // this person's. Playwright locators pierce the shadow root, so the bubble's outerHTML includes its list.
+        const bubble = conversation.bubble;
+        const snapshot = async (): Promise<ThreadMessage[]> => parseThreadHtml(await this.readBubbleHtml(bubble, recipientName));
+        // Without options only the rendered window is read, exactly as before.
+        if (!opts) return { messages: await snapshot(), reachedTop: false };
+        return this.loadOlderMessages(bubble, snapshot, guardedOpts ?? opts);
+      });
+    } catch (err) {
+      // A failed read must not leave the thread it ran into open for the next person's read or send.
+      await this.closeOpenConversations().catch(() => undefined);
+      throw stopError ? stopError.error : err;
+    }
     await this.closeOpenConversations();
-    return parseThreadHtml(html);
+    return read;
+  }
+
+  /**
+   * Scroll the open conversation's message list to the top, one batch at a time, until `stopWhen` holds, a cap is
+   * hit, or two scrolls in a row add nothing (the top). Read-only: it only changes the list's scroll position.
+   */
+  private async loadOlderMessages(bubble: Locator, snapshot: () => Promise<ThreadMessage[]>, opts: ReadThreadOptions): Promise<ThreadRead> {
+    const page = this.session.page;
+    const maxMessages = opts.maxMessages ?? DEFAULT_MAX_MESSAGES;
+    const maxSteps = opts.maxSteps ?? DEFAULT_MAX_STEPS;
+    const selectors = { list: SELECTORS.messageList, scroller: SELECTORS.messageListScroller, item: SELECTORS.messageListItem };
+    // The list is looked up inside the verified bubble, never as the first list in the document: that may be another
+    // person's open bubble.
+    const count = (): Promise<number> => bubble.evaluate(
+      (el, sel) => el.querySelector(sel.list)?.querySelectorAll(sel.item).length ?? -1,
+      selectors,
+      { timeout: BUBBLE_EVALUATE_TIMEOUT_MS },
+    );
+    // The message count behind `messages`: measured just before each parse, so a batch that renders after a wait
+    // times out is still seen as growth on a later step instead of being mistaken for "nothing new".
+    let parsedCount = await count();
+    let messages = await snapshot();
+    // -1: the list is not on the page, so nothing is known about the top.
+    if (parsedCount < 0) return { messages, reachedTop: false };
+    let idle = 0;
+    for (let step = 0; ; step += 1) {
+      if (opts.stopWhen?.(messages)) return { messages, reachedTop: false };
+      // The cap is checked between steps, so `messages` can exceed `maxMessages` by up to one batch.
+      if (messages.length >= maxMessages || step >= maxSteps) return { messages, reachedTop: false };
+      // Nudge off the top first, so a list already at 0 still fires a real scroll event on every step.
+      await bubble.evaluate((el, sel) => {
+        const list = el.querySelector(sel.list);
+        const scroller = list?.closest(sel.scroller) ?? list?.parentElement ?? list;
+        if (scroller) {
+          scroller.scrollTop = 1;
+          scroller.scrollTop = 0;
+        }
+      }, selectors, { timeout: BUBBLE_EVALUATE_TIMEOUT_MS });
+      let now = await count();
+      for (let waited = 0; waited < OLDER_BATCH_WAIT_MS && now === parsedCount; waited += OLDER_BATCH_POLL_MS) {
+        await page.waitForTimeout(OLDER_BATCH_POLL_MS);
+        now = await count();
+      }
+      if (now < 0) return { messages, reachedTop: false };
+      if (now === parsedCount) {
+        // Nothing changed since the last parse. Two such steps in a row are the top.
+        idle += 1;
+        if (idle >= 2) return { messages, reachedTop: true };
+        continue;
+      }
+      idle = 0;
+      parsedCount = now;
+      messages = await snapshot();
+    }
+  }
+
+  /**
+   * The verified bubble's own HTML. Fails closed: a bubble that cannot be read is an error, never a reason to parse the
+   * whole page, which can hold another person's conversation.
+   */
+  private async readBubbleHtml(bubble: Locator, recipientName: string): Promise<string> {
+    const html = await bubble.evaluate((el) => el.outerHTML, undefined, { timeout: BUBBLE_EVALUATE_TIMEOUT_MS }).catch(() => undefined);
+    if (typeof html !== 'string' || html === '') {
+      throw new AppError('SELECTOR_FAILED', `could not read the open conversation with ${recipientName}`, 'Call close_overlay, then retry.');
+    }
+    return html;
   }
 
   /** Expand the Messaging dock on the feed and read its Focused list. Never clicks a conversation. */

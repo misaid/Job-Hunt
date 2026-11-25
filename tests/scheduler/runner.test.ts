@@ -287,6 +287,18 @@ describe('scheduler runner', () => {
     expect(runsFor(task)[0]).toMatchObject({ status: 'ok', summary: 'tried to send' });
   });
 
+  it('a routine cannot confirm an unconfirmed send: the guarded store refuses it', async () => {
+    dailyAt9();
+    set('2026-11-05T09:00:00.000Z');
+    const codes: string[] = [];
+    const routine: Routine = async (ctx) => {
+      try { ctx.deps.store.confirmUnconfirmedMessage('int_anything'); codes.push('resolved'); } catch (err) { codes.push(err instanceof AppError ? err.code : String(err)); }
+      return { summary: 'tried to confirm' };
+    };
+    await tickOnce(deps, routinesWith(routine));
+    expect(codes).toEqual(['SCHEDULER_CANNOT_SEND']);
+  });
+
   it('result.notify creates a linked notification', async () => {
     const task = dailyAt9();
     set('2026-11-05T09:00:00.000Z');

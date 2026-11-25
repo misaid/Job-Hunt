@@ -10,7 +10,7 @@ export type TargetStatus =
 export type InteractionType =
   | 'search' | 'invite_prepared' | 'invite_sent' | 'accept_detected'
   | 'message_prepared' | 'message_sent' | 'reply_logged' | 'reply_detected' | 'reply_cleared' | 'draft_cleared'
-  | 'followup_cleared' | 'snoozed' | 'snooze_cleared' | 'note';
+  | 'followup_cleared' | 'snoozed' | 'snooze_cleared' | 'note' | 'message_external';
 export type PersonaKind = 'hiring_manager' | 'recruiter' | 'peer' | 'other';
 export type VariantStage = 'connection_note' | 'first_message' | 'follow_up';
 
@@ -67,6 +67,8 @@ export interface Person {
   notes?: string;
   /** The whole conversation as of the last time check_replies read it, so the dashboard can show it. Replaced on each read. */
   thread?: { readAt: string; messages: ThreadMessage[]; /** The AI client's overall read of the whole conversation, set by rate_thread. Cleared by the next read. */ sentiment?: ReplySentiment };
+  /** When a scheduled routine last read this person's conversation without being allowed to keep it. Only the routine's candidate filter reads it; `thread` is never touched by that read. */
+  threadCheckedAt?: string;
   /** Last time refresh_people re-read this profile from LinkedIn. */
   lastVerifiedAt?: string;
   /** Set when a refresh found a different current company. */
@@ -133,6 +135,11 @@ export interface Interaction {
   dateLabel?: string;
   /** For `reply_logged` written by check_replies: identifies the inbound message it was logged for, so a re-read does not log it twice. */
   threadKey?: string;
+  /**
+   * For `message_external`: whether `at` can be trusted as the time of contact. False, or missing in an older export, means the message was only
+   * seen at a sync that could not date it, so `at` is the sync time and the message may be much older: it is shown but never counted as contact.
+   */
+  dateKnown?: boolean;
   /** For `snoozed`: when the person comes back to the queue (ISO). */
   until?: string;
 }
@@ -250,6 +257,20 @@ export interface ThreadMessage {
   text: string;
   /** The rendered timestamp label (not parsed into a date; LinkedIn localises it). */
   atText?: string;
+  /** Stable identity within the conversation mirror: a hash of direction, normalised text and occurrence index. */
+  id?: string;
+  /** `app` when linked to one of the app's own message sends, `linkedin` when sent outside the app. Absent on incoming messages. */
+  source?: 'app' | 'linkedin';
+  /** The `message_sent` interaction this outgoing message is linked to. */
+  interactionId?: string;
+  /** The day heading LinkedIn showed above the message ("Today", "Mon", "Nov 20"). Display only, never used for matching. */
+  dayLabel?: string;
+  /** Best-effort ISO date resolved from the day and time labels at read time. Display and ordering only. */
+  at?: string;
+  /** Files attached to the message. An attachment-only message has empty text. */
+  attachments?: { name: string }[];
+  /** Set on the first message of a window stored after older history when a sync hit its cap without reaching the stored history. */
+  gapBefore?: true;
 }
 
 export interface RawJob {

@@ -10,6 +10,10 @@ import { createDashboardActions } from '../../src/dashboard/actions-impl.js';
 import { AppError } from '../../src/errors.js';
 import type { ThreadMessage } from '../../src/types.js';
 import type { InboxRow } from '../../src/browser/parsers.js';
+import { prepareMessage, sendMessage } from '../../src/tools/actions.js';
+import { withFullThreadRead } from '../helpers/thread-fakes.js';
+import { summarizeSync } from '../../src/web/lib/checks.js';
+import { sendGuardedDeps } from '../../src/scheduler/runner.js';
 
 let dir: string;
 let deps: Deps;
@@ -38,7 +42,7 @@ beforeEach(() => {
   const store = new Store({ stateFile: new StateFile(path.join(dir, 'state.json')), now: () => clock });
   deps = {
     store,
-    browser: {
+    browser: withFullThreadRead({
       readThread: async (slug: string) => {
         labelsSeen.push(mutex.current());
         reads.push(slug);
@@ -55,7 +59,7 @@ beforeEach(() => {
         labelsSeen.push(mutex.current());
         return inboxRows;
       },
-    } as never,
+    }) as never,
     config: { dataDir: dir, jobhuntDir: dir, requireHumanizer: false } as never,
     now: () => clock,
     sleep: async () => undefined,
@@ -98,16 +102,32 @@ function addPending(n: number): string[] {
 describe('checkReplies', () => {
   it('saves the thread and reports a new reply', async () => {
     const result = await make().checkReplies(personId);
-    expect(result).toEqual({ newReply: true, messageCount: 2 });
+    expect(result).toEqual({
+      newReply: true, messageCount: 2,
+      sync: { anchored: false, gap: false, newMessages: 2, externalSends: 0, confirmedSends: 0, removed: 0 },
+    });
     expect(deps.store.getPerson(personId).thread).toMatchObject({ messages: thread });
     expect(deps.store.listInteractions({ personId, type: 'reply_logged' })).toHaveLength(1);
   });
 
   it('a second read of the same thread reports newReply false', async () => {
     const actions = make();
-    expect(await actions.checkReplies(personId)).toEqual({ newReply: true, messageCount: 2 });
-    expect(await actions.checkReplies(personId)).toEqual({ newReply: false, messageCount: 2 });
+    expect(await actions.checkReplies(personId)).toMatchObject({ newReply: true, messageCount: 2 });
+    expect(await actions.checkReplies(personId)).toMatchObject({ newReply: false, messageCount: 2, sync: { anchored: true, newMessages: 0 } });
     expect(deps.store.listInteractions({ personId, type: 'reply_logged' })).toHaveLength(1);
+  });
+
+  it('the real action result reads as a sync, not a failure, in the Sync with LinkedIn toast', async () => {
+    const actions = make();
+    expect(summarizeSync(await actions.checkReplies(personId))).toBe('Synced: 2 new messages');
+    expect(summarizeSync(await actions.checkReplies(personId))).toBe('Already up to date');
+  });
+
+  it('passes a refused sync through, so the toast says it could not sync', async () => {
+    deps = { ...deps, store: sendGuardedDeps(deps).store };
+    const result = await make().checkReplies(personId);
+    expect(result.sync).toMatchObject({ refused: true, externalSends: 0, confirmedSends: 0 });
+    expect(summarizeSync(result)).toBe('Could not sync with LinkedIn');
   });
 
   it('refuses a person who is not connected before opening the browser', async () => {
@@ -158,7 +178,20 @@ describe('checkInbox', () => {
       { name: 'Stranger S.', snippet: 'private words', direction: 'in', dateLabel: 'Oct 19', group: false },
     ];
     const result = await make().checkInbox();
-    expect(result).toEqual({ checked: 2, newReplies: [{ personId, name: 'Dana Reed' }], ambiguous: 0 });
+    expect(result).toEqual({ checked: 2, newReplies: [{ personId, name: 'Dana Reed' }], ambiguous: 0, confirmedSends: [], stillUnconfirmed: [] });
+  });
+});
+
+describe('checkInbox with an unconfirmed send', () => {
+  it('passes the confirmed send through to the dashboard result', async () => {
+    const text = 'Hi Dana, I saw the platform work at Acme and would love to hear how the team approaches reliability.';
+    const prepared = await prepareMessage(deps, { personId, campaignId, text });
+    const browser = deps.browser as unknown as { sendMessage: () => Promise<{ status: string }> };
+    browser.sendMessage = async () => ({ status: 'ambiguous' });
+    await expect(sendMessage(deps, { approvalId: prepared.approvalId })).rejects.toMatchObject({ code: 'AMBIGUOUS_WRITE' });
+    inboxRows = [{ name: 'Dana R.', snippet: text, direction: 'out', dateLabel: 'Oct 19', group: false }];
+    const result = await make().checkInbox();
+    expect(result).toMatchObject({ newReplies: [], confirmedSends: [{ personId, name: 'Dana Reed' }], stillUnconfirmed: [] });
   });
 });
 

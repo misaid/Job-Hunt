@@ -103,12 +103,13 @@ const person: PersonDetailPayload = {
 };
 const requested: PersonDetailPayload = { ...person, person: { ...person.person, relationship: 'pending', status: 'requested' } };
 const actions = (over: Partial<PersonActions> = {}): PersonActions => ({
-  readonly: false, busy: null, onCheckReplies: vi.fn(), onCheckAccepted: vi.fn(), onSnooze: vi.fn(), onSaveNote: vi.fn(async () => {}), ...over,
+  readonly: false, busy: null, onCheckReplies: vi.fn(), onCheckAccepted: vi.fn(), onSyncConversation: vi.fn(), onSnooze: vi.fn(), onSaveNote: vi.fn(async () => {}), ...over,
 });
 
 describe('the person page while the browser is busy', () => {
   it.each([
     ['Check replies', person, 'onCheckReplies'],
+    ['Sync with LinkedIn', person, 'onSyncConversation'],
     ['Check if accepted', requested, 'onCheckAccepted'],
   ] as const)('%s is disabled with the reason and does nothing on click; Snooze stays enabled', async (name, payload, handler) => {
     const user = userEvent.setup();

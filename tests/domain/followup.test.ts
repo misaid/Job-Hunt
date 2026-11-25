@@ -76,4 +76,81 @@ describe('followUpStatus', () => {
     const result = followUpStatus({ person: person(), campaignId: 'cmp_1', interactions: [other], settings, now: NOW });
     expect(result.reason).toBe('no_message');
   });
+
+  describe('a message sent outside the app', () => {
+    const outside = (at: string, extra: Partial<Interaction> = {}): Interaction => {
+      const { campaignId: _campaign, ...rest } = sent(at);
+      return { ...rest, id: `ext_${at}`, type: 'message_external', dateKnown: true, ...extra };
+    };
+
+    it('restarts the clock, so a recent outside message holds off a follow-up the app sends alone would make due', () => {
+      const result = followUpStatus({
+        person: person(),
+        interactions: [sent('2026-10-01T12:00:00.000Z'), outside('2026-10-24T12:00:00.000Z')],
+        settings, now: NOW,
+      });
+      expect(result).toMatchObject({ due: false, reason: 'recent', daysSinceLastMessage: 2 });
+    });
+
+    it('counts for a campaign even though it carries no campaign id', () => {
+      const result = followUpStatus({ person: person(), campaignId: 'cmp_1', interactions: [outside('2026-10-19T12:00:00.000Z')], settings, now: NOW });
+      expect(result).toMatchObject({ due: true, reason: 'due', daysSinceLastMessage: 7 });
+    });
+
+    it('does not count an older outside message over a newer app send', () => {
+      const result = followUpStatus({
+        person: person(),
+        interactions: [outside('2026-10-01T12:00:00.000Z'), sent('2026-10-24T12:00:00.000Z')],
+        settings, now: NOW,
+      });
+      expect(result).toMatchObject({ due: false, reason: 'recent', daysSinceLastMessage: 2 });
+    });
+
+    it('is not due when a reply arrived after it, like any other message', () => {
+      const result = followUpStatus({
+        person: person(),
+        interactions: [outside('2026-10-01T12:00:00.000Z'), reply('2026-10-02T12:00:00.000Z')],
+        settings, now: NOW,
+      });
+      expect(result.reason).toBe('replied');
+    });
+
+    it('is answered by a reply that carries no campaign, when a campaign is asked about, even after the reply was handled', () => {
+      const { campaignId: _campaign, ...bare } = reply('2026-10-20T12:00:00.000Z');
+      for (const type of ['reply_logged', 'reply_detected'] as const) {
+        const handled: Interaction = { id: 'cleared', type: 'reply_cleared', personId: 'per_1', at: '2026-10-21T12:00:00.000Z', outcome: 'ok' };
+        const result = followUpStatus({
+          person: person(), campaignId: 'cmp_1',
+          interactions: [outside('2026-10-01T12:00:00.000Z'), { ...bare, type }, handled],
+          settings, now: NOW,
+        });
+        expect(result).toMatchObject({ due: false, reason: 'replied' });
+      }
+    });
+
+    it('is not answered by a reply that belongs to a different campaign', () => {
+      const result = followUpStatus({
+        person: person(), campaignId: 'cmp_1',
+        interactions: [outside('2026-10-01T12:00:00.000Z'), { ...reply('2026-10-02T12:00:00.000Z'), campaignId: 'cmp_2' }],
+        settings, now: NOW,
+      });
+      expect(result.reason).toBe('due');
+    });
+
+    it('is ignored when its date is not known, however it is marked or not marked', () => {
+      for (const extra of [{ dateKnown: false }, { dateKnown: undefined }] as Partial<Interaction>[]) {
+        const result = followUpStatus({ person: person(), interactions: [outside('2026-10-19T12:00:00.000Z', extra)], settings, now: NOW });
+        expect(result.reason).toBe('no_message');
+      }
+      const old = followUpStatus({
+        person: person(), interactions: [sent('2026-10-01T12:00:00.000Z'), outside('2026-10-25T12:00:00.000Z', { dateKnown: false })], settings, now: NOW,
+      });
+      expect(old).toMatchObject({ due: true, daysSinceLastMessage: 25 });
+    });
+
+    it('is ignored when it is not an ok record', () => {
+      const result = followUpStatus({ person: person(), interactions: [outside('2026-10-19T12:00:00.000Z', { outcome: 'error' })], settings, now: NOW });
+      expect(result.reason).toBe('no_message');
+    });
+  });
 });

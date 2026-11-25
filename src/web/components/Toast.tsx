@@ -5,8 +5,8 @@ export interface ToastMessage {
   id: number;
   text: string;
   undo?: () => void;
-  /** A failure: stays long enough to read, in the coral warning tones, with a close button. */
-  kind?: 'error';
+  /** A failure: stays long enough to read, in the coral warning tones, with a close button. `loading` is work in flight: a spinner that stays until the view replaces or clears it. */
+  kind?: 'error' | 'loading';
 }
 
 /** 2.2s, 6s when it carries an Undo, 8s for a failure. */
@@ -45,7 +45,9 @@ export function Toast({ toast, onDone }: { toast: ToastMessage | null; onDone: (
     const id = toast.id;
     const gone = (): void => { if (shown.current?.id === id) { shown.current = null; done.current(); } };
     const common = { id: `jh-toast-${id}`, onDismiss: gone, onAutoClose: gone };
-    const key = toast.kind === 'error'
+    const key = toast.kind === 'loading'
+      ? sonner.loading(toast.text, { ...common, duration: Infinity })
+      : toast.kind === 'error'
       // richColors is what makes Sonner read the --error-* variables above.
       ? sonner.error(toast.text, { ...common, duration: ERROR_MS, closeButton: true, richColors: true })
       : sonner(toast.text, {
