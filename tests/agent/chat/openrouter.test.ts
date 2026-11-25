@@ -239,6 +239,45 @@ describe('openRouterRunner', () => {
     });
   });
 
+  it('reports the call cost to onSpend, or the token estimate (flagged) when the cost is null', async () => {
+    const turn = (costUsd: number | null) => async () => ({
+      message: { role: 'assistant' as const, content: 'ok' },
+      model: 'm',
+      usage: { promptTokens: 1000, completionTokens: 100, costUsd },
+    });
+    const onSpend = vi.fn();
+    await openRouterRunner(turn(0.003), { onSpend })('x', { timeoutMs: 1000 });
+    expect(onSpend).toHaveBeenLastCalledWith(0.003, false);
+    await openRouterRunner(turn(null), { onSpend })('x', { timeoutMs: 1000 });
+    const [usd, estimated] = onSpend.mock.calls[1] as [number, boolean];
+    expect(usd).toBeCloseTo(1000 * (15 / 1e6) + 100 * (75 / 1e6));
+    expect(estimated).toBe(true);
+  });
+
+  it('counts the spend of a call whose reply is empty', async () => {
+    const model = vi.fn(async () => ({
+      message: { role: 'assistant' as const, content: '' },
+      model: 'm',
+      usage: { promptTokens: 10, completionTokens: 0, costUsd: 0.01 },
+    }));
+    const onSpend = vi.fn();
+    await expect(openRouterRunner(model, { onSpend })('x', { timeoutMs: 1000 })).rejects.toBeInstanceOf(ModelError);
+    expect(onSpend).toHaveBeenCalledWith(0.01, false);
+  });
+
+  it('aborts the model call when the run signal fires', async () => {
+    const model = vi.fn(
+      (req: { signal: AbortSignal }) =>
+        new Promise<never>((_resolve, reject) => {
+          req.signal.addEventListener('abort', () => reject(new ModelError('Stopped.', 'aborted')));
+        }),
+    );
+    const ac = new AbortController();
+    const pending = openRouterRunner(model as never, { signal: ac.signal })('x', { timeoutMs: 60_000 });
+    ac.abort();
+    await expect(pending).rejects.toBeInstanceOf(ModelError);
+  });
+
   it('works without onUsage and aborts the model call at the timeout', async () => {
     const model = vi.fn(
       (req: { signal: AbortSignal }) =>

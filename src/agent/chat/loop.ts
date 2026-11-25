@@ -2,7 +2,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { buildServer } from '../../mcp/build-server.js';
 import type { MutableDeps } from '../../deps.js';
-import { ModelError, type ChatMessage, type ModelFn, type ModelTurn, type ToolCall, type ToolDef } from './openrouter.js';
+import { ModelError, turnSpend, type ChatMessage, type ModelFn, type ModelTurn, type ToolCall, type ToolDef } from './openrouter.js';
 
 /**
  * The dashboard chat agent's model-tool loop. One `runAgent` call handles one user message: it sends the
@@ -49,10 +49,6 @@ export interface ToolGuard {
 export interface TraceSink {
   write(event: Record<string, unknown>): void;
 }
-
-/** Conservative USD-per-token prices used when OpenRouter reports no cost (above most models' list price). */
-const EST_PROMPT_USD_PER_TOKEN = 15 / 1_000_000;
-const EST_COMPLETION_USD_PER_TOKEN = 75 / 1_000_000;
 
 const TRACE_TEXT_MAX = 4096;
 
@@ -159,6 +155,8 @@ export async function runAgent(opts: {
   emit: (e: AgentEvent) => void;
   guards?: ToolGuard[];
   trace: TraceSink;
+  /** Spend made outside the loop's own model calls (the humanizer pass on a draft); counted in the budget and the summary. */
+  extraSpend?: () => { usd: number; estimated: boolean };
 }): Promise<{ summary: RunSummary; messages: ChatMessage[] }> {
   const { runId, bridge, signal, emit, trace, limits } = opts;
   const guards = opts.guards ?? [];
@@ -184,13 +182,19 @@ export async function runAgent(opts: {
     }
   };
 
+  const totalSpend = (): { usd: number; estimated: boolean } => {
+    const extra = opts.extraSpend?.() ?? { usd: 0, estimated: false };
+    return { usd: spendUsd + extra.usd, estimated: spendEstimated || extra.estimated };
+  };
+
   const finish = (stop: StopReason, error?: string): { summary: RunSummary; messages: ChatMessage[] } => {
+    const total = totalSpend();
     const summary: RunSummary = {
       runId,
       stop,
       steps,
-      spendUsd,
-      spendEstimated,
+      spendUsd: total.usd,
+      spendEstimated: total.estimated,
       promptTokens,
       completionTokens,
       ...(error !== undefined ? { error } : {}),
@@ -235,6 +239,8 @@ export async function runAgent(opts: {
       if ('refuse' in verdict) return refuse({ id: c.id, name: c.name, args }, verdict.refuse);
       args = verdict.args;
     }
+    // Stop pressed while a guard (the humanizer pass) was working: the start line is written, so pair it with a refusal.
+    if (signal.aborted) return refuse({ id: c.id, name: c.name, args }, 'Not run: the user stopped the request.');
     let result: { ok: boolean; text: string };
     try {
       result = await bridge.call(c.name, args);
@@ -256,7 +262,7 @@ export async function runAgent(opts: {
 
   for (;;) {
     if (signal.aborted) return finish('cancelled');
-    if (spendUsd >= limits.maxSpendUsd) return finish('max_spend');
+    if (totalSpend().usd >= limits.maxSpendUsd) return finish('max_spend');
     if (steps >= limits.maxSteps) return finish('max_steps');
 
     steps++;
@@ -276,12 +282,9 @@ export async function runAgent(opts: {
     const usage = turn.usage;
     promptTokens += usage.promptTokens;
     completionTokens += usage.completionTokens;
-    if (usage.costUsd === null) {
-      spendEstimated = true;
-      spendUsd += usage.promptTokens * EST_PROMPT_USD_PER_TOKEN + usage.completionTokens * EST_COMPLETION_USD_PER_TOKEN;
-    } else {
-      spendUsd += usage.costUsd;
-    }
+    const spend = turnSpend(usage);
+    spendUsd += spend.usd;
+    if (spend.estimated) spendEstimated = true;
 
     const rawCalls: unknown[] = Array.isArray(turn.message.tool_calls) ? turn.message.tool_calls : [];
     const checked = rawCalls.map((tc, i) => checkCall(tc, i, steps));

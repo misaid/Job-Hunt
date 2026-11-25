@@ -45,6 +45,8 @@ let holdAt: number;
 let release: () => void;
 let messageStatus: number;
 let messageError: string;
+/** When set, the chat creation request waits for it (and still answers 201 once it resolves). */
+let createGate: Promise<void> | null;
 
 /** A body that sends the NDJSON in awkward chunks: lines split mid-JSON, and the last line has no newline. */
 function streamBody(lines: ChatStreamLine[], hold: number): ReadableStream<Uint8Array> {
@@ -79,6 +81,7 @@ beforeEach(() => {
   release = () => {};
   messageStatus = 200;
   messageError = '';
+  createGate = null;
   vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
     const url = String(input).split('?')[0] as string;
     const method = init?.method ?? 'GET';
@@ -91,6 +94,7 @@ beforeEach(() => {
     if (url === '/api/chat/changes') return ok({ changes: [] });
     if (url === '/api/chat/cancel') { release(); return ok({ cancelled: true }); }
     if (url === '/api/chat/chats' && method === 'POST') {
+      if (createGate) await createGate;
       chats = [{ id: CHAT_ID, title: 'New chat', updatedAt: stored.updatedAt, preview: '' }, ...chats];
       return ok(stored, 201);
     }
@@ -193,6 +197,22 @@ describe('Chat tab', () => {
     await waitFor(() => expect(fetches).toContain('POST /api/chat/cancel'));
     expect(await screen.findByText(/You stopped this run/)).toBeTruthy();
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Stop this run' })).toBeNull());
+  });
+
+  it('Stop pressed while the chat is being created never posts the message', async () => {
+    let open!: () => void;
+    createGate = new Promise<void>((resolve) => { open = resolve; });
+    render(<App />);
+    await ask('Which roles fit me?');
+    fireEvent.click(await screen.findByRole('button', { name: 'Stop this run' }));
+    open();
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Stop this run' })).toBeNull());
+    expect(fetches).toContain('POST /api/chat/chats');
+    expect(fetches).not.toContain(`POST /api/chat/chats/${CHAT_ID}/messages`);
+    // No run on the server, so there is nothing to cancel there, and the reader is not shown an error.
+    expect(fetches).not.toContain('POST /api/chat/cancel');
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(composer().disabled).toBe(false);
   });
 
   it('a stream that ends with no saved or error line says the connection dropped', async () => {

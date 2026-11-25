@@ -66,6 +66,7 @@ function run(opts: {
   guards?: ToolGuard[];
   signal?: AbortSignal;
   history?: ChatMessage[];
+  extraSpend?: () => { usd: number; estimated: boolean };
 }): Promise<Harness & Awaited<ReturnType<typeof runAgent>>> {
   const events: AgentEvent[] = [];
   const trace: Array<Record<string, unknown>> = [];
@@ -81,6 +82,7 @@ function run(opts: {
     signal: opts.signal ?? new AbortController().signal,
     emit: (e) => events.push(e),
     ...(opts.guards ? { guards: opts.guards } : {}),
+    ...(opts.extraSpend ? { extraSpend: opts.extraSpend } : {}),
     trace: { write: (e) => trace.push(e) },
   }).then((r) => ({ ...r, events, trace }));
 }
@@ -161,6 +163,35 @@ describe('runAgent', () => {
     expect(r.summary.stop).toBe('max_spend');
     expect(model.requests.length).toBe(2);
     expect(r.summary.spendUsd).toBeCloseTo(0.6);
+  });
+
+  it('counts extra spend (the humanizer) toward max_spend and the summary', async () => {
+    const bridge = fakeBridge({ list_jobs: '[]' });
+    let extra = 0;
+    const guard: ToolGuard = { async before(call) { extra += 0.4; return { args: call.args }; } };
+    const model = fakeModel([0, 1, 2].map((i) => toolTurn(`c${i}`, 'list_jobs', '{}', 0.05)));
+    const r = await run({ model, bridge, guards: [guard], limits: { maxSteps: 20, maxSpendUsd: 0.5 }, extraSpend: () => ({ usd: extra, estimated: true }) });
+    // Step 1: 0.05 + 0.4 extra = 0.45, under the limit; step 2 pushes it to 0.9, so no third call.
+    expect(r.summary.stop).toBe('max_spend');
+    expect(model.requests.length).toBe(2);
+    expect(r.summary.spendUsd).toBeCloseTo(0.9);
+    expect(r.summary.spendEstimated).toBe(true);
+  });
+
+  it('a Stop pressed while a guard works refuses the call: the tool does not run and the start gets its end', async () => {
+    const bridge = fakeBridge({ list_jobs: '[]' });
+    const ac = new AbortController();
+    const log: string[] = [];
+    const guard: ToolGuard = {
+      async before(call) { log.push('start'); ac.abort(); return { args: call.args }; },
+      async onRefused(_call, reason) { log.push(`refused: ${reason}`); },
+    };
+    const model = fakeModel([toolTurn('c1', 'list_jobs', '{}'), textTurn('never')]);
+    const r = await run({ model, bridge, guards: [guard], signal: ac.signal });
+    expect(bridge.calls).toEqual([]);
+    expect(log).toEqual(['start', 'refused: Not run: the user stopped the request.']);
+    expect(r.summary.stop).toBe('cancelled');
+    expectValidHistory(r.messages);
   });
 
   it('estimates spend from tokens when the turn has no cost', async () => {

@@ -371,6 +371,17 @@ async function sendMessage(ctx: ChatRouteContext, host: ChatHost, dataDir: strin
     const model = (host.modelFor ?? ((k: string, m: string) => openRouterModel({ key: k, model: m, ...(host.fetchImpl ? { fetchImpl: host.fetchImpl } : {}) })))(key, modelName);
     const startedAt = host.deps.now().toISOString();
 
+    // The humanizer pass makes its own model calls; their cost counts toward this run's budget and summary.
+    let humanizerUsd = 0;
+    let humanizerEstimated = false;
+    const humanizerRunner = openRouterRunner(model, {
+      signal: controller.signal,
+      onSpend: (usd, estimated) => {
+        humanizerUsd += usd;
+        if (estimated) humanizerEstimated = true;
+      },
+    });
+
     let summary: RunSummary;
     let added: ChatMessage[];
     try {
@@ -386,10 +397,11 @@ async function sendMessage(ctx: ChatRouteContext, host: ChatHost, dataDir: strin
         signal: controller.signal,
         emit,
         guards: [
-          humanizerGuard(host.deps, openRouterRunner(model)),
+          humanizerGuard(host.deps, humanizerRunner),
           changeLogGuard(host.deps, { chatId, runId, modelName, secrets: [key] }),
         ],
         trace: { write: (event) => sink.write(redactDeep(event, key)) },
+        extraSpend: () => ({ usd: humanizerUsd, estimated: humanizerEstimated }),
       });
       summary = result.summary;
       added = result.messages;

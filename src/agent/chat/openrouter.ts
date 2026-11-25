@@ -43,6 +43,16 @@ export interface ModelTurn {
   usage: { promptTokens: number; completionTokens: number; costUsd: number | null };
 }
 
+/** Conservative USD-per-token prices used when OpenRouter reports no cost (above most models' list price). */
+const EST_PROMPT_USD_PER_TOKEN = 15 / 1_000_000;
+const EST_COMPLETION_USD_PER_TOKEN = 75 / 1_000_000;
+
+/** The spend of one model turn: the reported cost, or a token-based estimate (flagged) when OpenRouter reports none. */
+export function turnSpend(usage: ModelTurn['usage']): { usd: number; estimated: boolean } {
+  if (usage.costUsd !== null) return { usd: usage.costUsd, estimated: false };
+  return { usd: usage.promptTokens * EST_PROMPT_USD_PER_TOKEN + usage.completionTokens * EST_COMPLETION_USD_PER_TOKEN, estimated: true };
+}
+
 export type ModelFn = (req: { messages: ChatMessage[]; tools: ToolDef[]; signal: AbortSignal }) => Promise<ModelTurn>;
 
 /** `reason` is a short code: auth, rate_limit, server, request, network, aborted, bad_response. The message is already redacted. */
@@ -221,32 +231,39 @@ export async function checkKey(key: string, fetchImpl: typeof fetch = fetch): Pr
   }
 }
 
-/** Adapts a ModelFn to the single-prompt runner the humanizer and drafters take: one user message, no tools. */
-export function openRouterRunner(model: ModelFn): ClaudeRunner {
+/**
+ * Adapts a ModelFn to the single-prompt runner the humanizer and drafters take: one user message, no tools.
+ * `signal` (the run's Stop) and the per-call timeout both abort the model call; `onSpend` reports each call's cost.
+ */
+export function openRouterRunner(
+  model: ModelFn,
+  opts: { signal?: AbortSignal; onSpend?: (usd: number, estimated: boolean) => void } = {},
+): ClaudeRunner {
   return async (prompt, { timeoutMs, onUsage }) => {
-    const ac = new AbortController();
-    const timer = setTimeout(() => ac.abort(), timeoutMs);
+    const timeout = AbortSignal.timeout(timeoutMs);
+    const signal = opts.signal ? AbortSignal.any([opts.signal, timeout]) : timeout;
     const started = Date.now();
-    try {
-      const turn = await model({ messages: [{ role: 'user', content: prompt }], tools: [], signal: ac.signal });
-      const text = turn.message.content;
-      if (typeof text !== 'string' || text.trim() === '') {
-        throw new ModelError('The model returned an empty reply. Retry, or pick another model.', 'bad_response');
-      }
-      const usage: ClaudeUsage = {
-        inputTokens: turn.usage.promptTokens,
-        outputTokens: turn.usage.completionTokens,
-        cacheCreationTokens: 0,
-        cacheReadTokens: 0,
-        costUsd: turn.usage.costUsd,
-        model: turn.model,
-        durationMs: Date.now() - started,
-        apiDurationMs: null,
-      };
-      onUsage?.(usage);
-      return text;
-    } finally {
-      clearTimeout(timer);
+    const turn = await model({ messages: [{ role: 'user', content: prompt }], tools: [], signal });
+    // The call was paid for even when its text turns out to be unusable.
+    if (opts.onSpend) {
+      const spend = turnSpend(turn.usage);
+      opts.onSpend(spend.usd, spend.estimated);
     }
+    const text = turn.message.content;
+    if (typeof text !== 'string' || text.trim() === '') {
+      throw new ModelError('The model returned an empty reply. Retry, or pick another model.', 'bad_response');
+    }
+    const usage: ClaudeUsage = {
+      inputTokens: turn.usage.promptTokens,
+      outputTokens: turn.usage.completionTokens,
+      cacheCreationTokens: 0,
+      cacheReadTokens: 0,
+      costUsd: turn.usage.costUsd,
+      model: turn.model,
+      durationMs: Date.now() - started,
+      apiDurationMs: null,
+    };
+    onUsage?.(usage);
+    return text;
   };
 }
