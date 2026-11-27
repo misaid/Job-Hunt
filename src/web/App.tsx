@@ -14,7 +14,8 @@ import { isTypingTarget, queueFromRungs, waitingReplyCount } from '@/lib/outreac
 import { globalShortcut, type PaletteTarget } from '@/lib/palette';
 import { formatHash, parseHash } from '@/lib/route';
 import { useVisiblePollTick } from '@/lib/visible-poll';
-import { applyTheme, readTheme, storedTheme, TABS, watchSystemTheme, type Tab, type ThemePref } from '@/lib/tabs';
+import { applyTheme, TABS, type Tab, type ThemePref } from '@/lib/tabs';
+import { applyPalette, setMode, useAppearance } from '@/lib/appearance';
 import CampaignDetail from '@/views/CampaignDetail';
 import Board from '@/views/Board';
 import Campaigns from '@/views/Campaigns';
@@ -100,7 +101,8 @@ export default function App() {
   const [personTick, setPersonTick] = useState(0);
   // Archiving changes Today's counts but must not remount the view the reader is working in.
   const [summaryTick, setSummaryTick] = useState(0);
-  const [theme, setTheme] = useState<ThemePref>(() => readTheme());
+  // Mode and palette live in one small store shared with Settings, Appearance; the header toggle picks Light or Dark.
+  const { theme, palette: paletteId } = useAppearance();
   const [jobId, setJobId] = useState<string | null>(null);
   // A person's page can hand them to Outreach, which then opens on that person.
   const [outreachPerson, setOutreachPerson] = useState<string | null>(null);
@@ -109,11 +111,10 @@ export default function App() {
   const [triage, setTriage] = useState(false);
   const [palette, setPalette] = useState<'search' | 'help' | null>(null);
 
-  // Until the reader uses the toggle the system decides, and it keeps deciding if the system setting changes.
-  // The toggle is the only thing that stores a theme.
+  // Until the reader picks Light or Dark (the toggle or Settings) the system decides, and keeps deciding if it changes.
   useEffect(() => { applyTheme(theme, false); }, [theme]);
-  useEffect(() => watchSystemTheme((pref) => { if (storedTheme() === null) setTheme(pref); }), []);
-  const chooseTheme = (next: ThemePref) => { applyTheme(next); setTheme(next); };
+  useEffect(() => { applyPalette(paletteId); }, [paletteId]);
+  const chooseTheme = (next: ThemePref) => { setMode(next); };
   // The browser tab names the section ("Board · J*b Hunt"); a campaign or person page keeps its section's name. Leaving restores what was there.
   useEffect(() => {
     const before = document.title;
