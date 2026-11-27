@@ -84,10 +84,10 @@ describe('SettingsHub prompts section', () => {
 });
 
 describe('SettingsHub section order', () => {
-  it('puts the things you tune before the read-only numbers: Limits, Prompts, Variants, Appearance, Usage & tokens, then Your data', async () => {
+  it('puts the things you tune before the read-only numbers: Limits, Prompts, Variants, Themes, Usage & tokens, then Your data', async () => {
     render(<SettingsHub reloadKey={0} />);
     await screen.findByLabelText('Invites per day');
     const names = [...screen.getByRole('group', { name: 'Settings section' }).querySelectorAll('button')].map((b) => b.textContent);
-    expect(names).toEqual(['Limits', 'Prompts', 'Variants', 'Appearance', 'Usage & tokens', 'Your data']);
+    expect(names).toEqual(['Limits', 'Prompts', 'Variants', 'Themes', 'Usage & tokens', 'Your data']);
   });
 });

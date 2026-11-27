@@ -14,8 +14,8 @@ import { isTypingTarget, queueFromRungs, waitingReplyCount } from '@/lib/outreac
 import { globalShortcut, type PaletteTarget } from '@/lib/palette';
 import { formatHash, parseHash } from '@/lib/route';
 import { useVisiblePollTick } from '@/lib/visible-poll';
-import { applyTheme, TABS, type Tab, type ThemePref } from '@/lib/tabs';
-import { applyPalette, setMode, useAppearance } from '@/lib/appearance';
+import { TABS, type Tab, type ThemePref } from '@/lib/tabs';
+import { applyPreset, migrateLegacy, readPreset, setPreset, useAppearance } from '@/lib/appearance';
 import CampaignDetail from '@/views/CampaignDetail';
 import Board from '@/views/Board';
 import Campaigns from '@/views/Campaigns';
@@ -101,8 +101,8 @@ export default function App() {
   const [personTick, setPersonTick] = useState(0);
   // Archiving changes Today's counts but must not remount the view the reader is working in.
   const [summaryTick, setSummaryTick] = useState(0);
-  // Mode and palette live in one small store shared with Settings, Appearance; the header toggle picks Light or Dark.
-  const { theme, palette: paletteId } = useAppearance();
+  // One preset shared with Settings, Themes; the header toggle picks Light or Dark and restores Dim on the way back.
+  const { preset, theme } = useAppearance();
   const [jobId, setJobId] = useState<string | null>(null);
   // A person's page can hand them to Outreach, which then opens on that person.
   const [outreachPerson, setOutreachPerson] = useState<string | null>(null);
@@ -111,10 +111,23 @@ export default function App() {
   const [triage, setTriage] = useState(false);
   const [palette, setPalette] = useState<'search' | 'help' | null>(null);
 
-  // Until the reader picks Light or Dark (the toggle or Settings) the system decides, and keeps deciding if it changes.
-  useEffect(() => { applyTheme(theme, false); }, [theme]);
-  useEffect(() => { applyPalette(paletteId); }, [paletteId]);
-  const chooseTheme = (next: ThemePref) => { setMode(next); };
+  // One-time: fold the old theme keys into the preset and paint it, so the pre-paint script and React agree.
+  useEffect(() => {
+    migrateLegacy();
+    applyPreset(readPreset(), false);
+  }, []);
+  // The header toggle only knows light and dark, so a Dim pick is remembered for the way back.
+  const dimReturn = useRef(false);
+  const chooseTheme = (next: ThemePref): void => {
+    if (next === 'light') {
+      dimReturn.current = preset === 'dim';
+      setPreset('light');
+      return;
+    }
+    const back = dimReturn.current && preset === 'light';
+    dimReturn.current = false;
+    setPreset(back ? 'dim' : 'dark');
+  };
   // The browser tab names the section ("Board · J*b Hunt"); a campaign or person page keeps its section's name. Leaving restores what was there.
   useEffect(() => {
     const before = document.title;
