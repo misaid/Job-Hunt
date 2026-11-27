@@ -52,6 +52,7 @@ export default function AppearanceCard() {
                   type="button"
                   role="radio"
                   aria-checked={on}
+                  aria-labelledby={`palette-name-${p.id}`}
                   aria-describedby={`palette-note-${p.id}`}
                   tabIndex={on ? 0 : -1}
                   data-palette-option={p.id}
@@ -67,7 +68,7 @@ export default function AppearanceCard() {
                     </span>
                   </span>
                   <span className="flex items-center justify-between gap-2 px-0.5 pt-2">
-                    <span className="text-sm font-semibold text-ink">{p.name}</span>
+                    <span id={`palette-name-${p.id}`} className="text-sm font-semibold text-ink">{p.name}</span>
                     <span aria-hidden="true" className="palette-dot" />
                   </span>
                   <span id={`palette-note-${p.id}`} className="block px-0.5 pt-0.5 text-xs leading-snug text-ink-muted">{p.note}</span>
