@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
-import { Clock } from 'lucide-react';
+import { Columns3, List } from 'lucide-react';
 import { JobCard } from '@/components/JobCard';
 import { Segmented } from '@/components/Segmented';
 import { Toast, type ToastMessage } from '@/components/Toast';
 import { postJson } from '@/lib/api';
 import {
-  applyStageChange, boardSummary, clearedJobs, createWriteTracker, fitTone, groupByStage, isCleared, nextStage, rejectedJobs, STAGES, stageLabel, type BoardStage,
+  applyStageChange, clearedJobs, createWriteTracker, fitTone, groupByStage, isCleared, nextStage, rejectedJobs, STAGES, stageLabel, type BoardStage,
 } from '@/lib/board';
 import { celebrate } from '@/lib/confetti';
 import type { JobPayload, JobsPayload } from '../../shared/api-contract';
@@ -20,6 +20,31 @@ export interface BoardProps {
 }
 
 const FIT_TEXT = { mint: 'text-mint-ink', sun: 'text-sun-ink', coral: 'text-coral-ink', mute: 'text-ink-muted' } as const;
+
+/** The page-level view switch: quiet neutral track, raised active surface, no status colour. */
+function ViewSwitch({ value, onChange }: { value: 'board' | 'list'; onChange: (next: 'board' | 'list') => void }) {
+  const options = [
+    { id: 'board', label: 'Board', Icon: Columns3 },
+    { id: 'list', label: 'List', Icon: List },
+  ] as const;
+  return (
+    <div role="group" aria-label="View" className="inline-flex max-w-full rounded-xl bg-surface-2 p-0.5 shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--jh-ink-muted)_22%,var(--jh-line))] dark:shadow-none">
+      {options.map(({ id, label, Icon }) => (
+        <button
+          key={id}
+          type="button"
+          data-view={id}
+          aria-pressed={value === id}
+          onClick={() => onChange(id)}
+          className={`inline-flex h-8 items-center gap-1.5 rounded-[10px] px-2.5 text-[13px] font-bold outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:h-10 pointer-coarse:px-3.5 ${value === id ? 'bg-surface text-ink shadow-[0_1px_2px_color-mix(in_srgb,var(--jh-ink)_12%,transparent)]' : 'text-ink hover:bg-surface/60'}`}
+        >
+          <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>{label}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
 
 /** Applied jobs as a kanban or a list. Moves are optimistic; a refused write puts the card back and says why. */
 export default function Board({ payload, onOpenJob, onNudge, now }: BoardProps) {
@@ -135,11 +160,20 @@ export default function Board({ payload, onOpenJob, onNudge, now }: BoardProps) 
 
   const needle = boardQuery.trim().toLowerCase();
   const visible = needle === '' ? jobs : jobs.filter((job) => `${job.title} ${job.company}`.toLowerCase().includes(needle));
-
+  // The top-bar count is the live sum of the five columns, not the archive/rejected drawers.
+  const openCount = visible.filter((job) => STAGES.some((stage) => stage.id === job.status)).length;
+  const openLabel = openCount === 1 ? 'open application' : 'open applications';
   return (
     <div className="page-stack">
       <div className="surface-card page-bar">
-        <Segmented label="View" value={mode} onChange={setMode} options={[['board', 'Board'], ['list', 'List']]} />
+        <ViewSwitch value={mode} onChange={setMode} />
+        <div data-board-open={openCount} aria-label={`${openCount} ${openLabel}`} className="flex items-baseline gap-1.5 whitespace-nowrap">
+          <b className="text-base font-bold tabular-nums leading-none text-ink sm:text-lg">{openCount}</b>
+          <span aria-hidden="true" className="text-xs font-medium text-ink-muted">
+            <span className="sm:hidden">open</span>
+            <span className="hidden sm:inline">{openLabel}</span>
+          </span>
+        </div>
         <span className="flex-1" />
         {mode === 'board' ? (
           <input
@@ -156,41 +190,6 @@ export default function Board({ payload, onOpenJob, onNudge, now }: BoardProps) 
         ? <Columns jobs={visible} onOpenJob={onOpenJob} onClear={(id) => { void setStage(id, 'skipped'); }} onAdvance={advance} onDrop={(id, stage) => { void setStage(id, stage); }} onRestore={(id) => { void restore(id); }} onReject={(id) => { void reject(id); }} {...(onNudge === undefined ? {} : { onNudge: nudge })} {...(now === undefined ? {} : { now })} />
         : <JobsList jobs={jobs} onOpenJob={onOpenJob} onStage={(id, status) => { void setStage(id, status); }} />}
       <Toast toast={toast} onDone={dismiss} />
-    </div>
-  );
-}
-
-/** One number and its label. Zero stays quiet so the eye goes to what is not zero. */
-function Stat({ value, label, tone = 'ink' }: { value: number; label: string; tone?: 'ink' | 'sun' }) {
-  return (
-    <div data-board-stat={label} className="flex items-baseline gap-1.5 whitespace-nowrap">
-      <b className={`text-lg font-bold tabular-nums leading-none ${value === 0 ? 'text-ink-muted' : tone === 'sun' ? 'text-sun-ink' : 'text-ink'}`}>{value}</b>
-      <span className="text-xs font-medium text-ink-muted">{label}</span>
-    </div>
-  );
-}
-
-/**
- * What is on the board, in one line, above the columns (md and up; a phone already has the stage bar). The counts are taken
- * from the same jobs the columns show, and "stale" is the card's own rule (Applied, no reply, 10 days or more).
- */
-export function BoardSummary({ jobs, now }: { jobs: readonly JobPayload[]; now: Date }) {
-  const summary = boardSummary(jobs, now);
-  return (
-    <div data-board-summary role="group" aria-label="Board summary" className="surface-card page-bar hidden gap-x-4 md:flex lg:gap-x-6">
-      <Stat value={summary.open} label={summary.open === 1 ? 'open application' : 'open applications'} />
-      <span aria-hidden="true" className="h-5 w-px bg-line" />
-      <Stat value={summary.first} label="campaign started" />
-      {summary.stale > 0 ? (
-        <>
-          <span aria-hidden="true" className="h-5 w-px bg-line" />
-          <div data-board-stat="stale" className="inline-flex items-center gap-1.5 rounded-full bg-sun-soft py-1 pr-3 pl-2.5 text-sun-ink">
-            <Clock className="h-3.5 w-3.5" aria-hidden="true" />
-            <b className="text-sm font-extrabold tabular-nums leading-none">{summary.stale}</b>
-            <span className="whitespace-nowrap text-xs font-medium">stale, no reply</span>
-          </div>
-        </>
-      ) : null}
     </div>
   );
 }
@@ -214,11 +213,10 @@ function Columns({ jobs, onOpenJob, onClear, onAdvance, onDrop, onRestore, onRej
   const [showRejected, setShowRejected] = useState(false);
   // Phone: five columns would be a 6000px scroll, so one stage shows at a time and a bar of counts switches between them.
   const [mobileStage, setMobileStage] = useState<BoardStage>(() => STAGES.find((stage) => groups[stage.id].length > 0)?.id ?? 'applied');
-  // One clock for the strip and the cards' own "no reply" chip, so the two never disagree.
+  // One clock keeps every card's "no reply" chip consistent with the current board.
   const clock = now ?? new Date();
   return (
     <div className="page-stack">
-      <BoardSummary jobs={jobs} now={clock} />
       <div className="md:hidden">
         <Segmented<BoardStage> label="Stage" scroll value={mobileStage} onChange={setMobileStage} options={STAGES.map((stage) => [stage.id, `${stage.name} ${groups[stage.id].length}`] as const)} />
       </div>

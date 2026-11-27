@@ -14,7 +14,7 @@ export function Segmented<T extends string>({ value, options, onChange, label, s
           type="button"
           aria-pressed={value === id}
           onClick={() => onChange(id)}
-          className={`inline-flex h-8 items-center rounded-[10px] px-3 text-[13px] font-bold pointer-coarse:h-10 pointer-coarse:px-3.5 ${scroll ? 'shrink-0 whitespace-nowrap' : ''} ${value === id ? 'bg-accent text-accent-foreground' : 'text-ink-muted hover:text-ink'}`}
+          className={`inline-flex h-8 items-center rounded-[10px] px-3 text-[13px] font-bold outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:h-10 pointer-coarse:px-3.5 ${scroll ? 'shrink-0 whitespace-nowrap' : ''} ${value === id ? 'bg-surface text-ink shadow-[0_1px_2px_color-mix(in_srgb,var(--jh-ink)_12%,transparent)]' : 'text-ink hover:bg-surface/60'}`}
         >
           {text}
         </button>
