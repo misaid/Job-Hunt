@@ -15,7 +15,7 @@ import { globalShortcut, type PaletteTarget } from '@/lib/palette';
 import { formatHash, parseHash } from '@/lib/route';
 import { useVisiblePollTick } from '@/lib/visible-poll';
 import { TABS, type Tab, type ThemePref } from '@/lib/tabs';
-import { applyPreset, migrateLegacy, readPreset, setPreset, useAppearance } from '@/lib/appearance';
+import { applyPreset, migrateLegacy, readPreset, resolvedTheme, setPreset, useAppearance, type ThemePreset } from '@/lib/appearance';
 import CampaignDetail from '@/views/CampaignDetail';
 import Board from '@/views/Board';
 import Campaigns from '@/views/Campaigns';
@@ -101,7 +101,7 @@ export default function App() {
   const [personTick, setPersonTick] = useState(0);
   // Archiving changes Today's counts but must not remount the view the reader is working in.
   const [summaryTick, setSummaryTick] = useState(0);
-  // One preset shared with Settings, Themes; the header toggle picks Light or Dark and restores Dim on the way back.
+  // One preset shared with Settings, Themes; the header toggle targets Light or Dark and restores the exact preset it left.
   const { preset, theme } = useAppearance();
   const [jobId, setJobId] = useState<string | null>(null);
   // A person's page can hand them to Outreach, which then opens on that person.
@@ -116,17 +116,24 @@ export default function App() {
     migrateLegacy();
     applyPreset(readPreset(), false);
   }, []);
-  // The header toggle only knows light and dark, so a Dim pick is remembered for the way back.
-  const dimReturn = useRef(false);
+  // The header toggle only knows Light and Dark, so remember the preset it left and restore it when that target comes back.
+  const returnPreset = useRef<ThemePreset | null>(null);
+  const toggledPreset = useRef<ThemePreset | null>(null);
+  useEffect(() => {
+    // A pick made in Settings replaces the pending return; one made by this toggle does not.
+    if (returnPreset.current !== null && preset !== toggledPreset.current) returnPreset.current = null;
+  }, [preset]);
   const chooseTheme = (next: ThemePref): void => {
-    if (next === 'light') {
-      dimReturn.current = preset === 'dim';
-      setPreset('light');
+    const back = returnPreset.current;
+    if (back !== null && resolvedTheme(back) === next) {
+      returnPreset.current = null;
+      toggledPreset.current = back;
+      setPreset(back);
       return;
     }
-    const back = dimReturn.current && preset === 'light';
-    dimReturn.current = false;
-    setPreset(back ? 'dim' : 'dark');
+    returnPreset.current = preset;
+    toggledPreset.current = next;
+    setPreset(next);
   };
   // The browser tab names the section ("Board · J*b Hunt"); a campaign or person page keeps its section's name. Leaving restores what was there.
   useEffect(() => {

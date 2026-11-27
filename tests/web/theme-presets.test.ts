@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { readFileSync } from 'node:fs';
 import { act } from '@testing-library/react';
 import { applyPreset, DEFAULT_PRESET, migrateLegacy, readPreset, resolvedTheme, setPreset } from '@/lib/appearance';
 
@@ -27,6 +26,17 @@ describe('theme presets', () => {
     expect(document.documentElement.getAttribute('data-tone')).toBe('dim');
     setPreset('light');
     expect(document.documentElement.getAttribute('data-tone')).toBeNull();
+  });
+
+  it('applies Sepia and Slate tones with their base themes', () => {
+    setPreset('sepia');
+    expect(readPreset()).toBe('sepia');
+    expect(document.documentElement.getAttribute('data-theme')).toBe('light');
+    expect(document.documentElement.getAttribute('data-tone')).toBe('sepia');
+    setPreset('slate');
+    expect(readPreset()).toBe('slate');
+    expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
+    expect(document.documentElement.getAttribute('data-tone')).toBe('slate');
   });
 
   it('migrates midnight dark to dim', () => {
@@ -69,5 +79,21 @@ describe('theme presets', () => {
     new Function(readFileSync('src/web/public/assets/theme-boot-v2.js', 'utf8'))();
     expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
     expect(document.documentElement.getAttribute('data-tone')).toBe('dim');
+  });
+
+  it('the boot script applies Sepia and Slate tones before React runs', async () => {
+    const { readFileSync } = await import('node:fs');
+    const boot = readFileSync('src/web/public/assets/theme-boot-v2.js', 'utf8');
+    localStorage.setItem('jh-theme-preset', 'sepia');
+    // eslint-disable-next-line no-new-func
+    new Function(boot)();
+    expect(document.documentElement.getAttribute('data-theme')).toBe('light');
+    expect(document.documentElement.getAttribute('data-tone')).toBe('sepia');
+    document.documentElement.removeAttribute('data-tone');
+    localStorage.setItem('jh-theme-preset', 'slate');
+    // eslint-disable-next-line no-new-func
+    new Function(boot)();
+    expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
+    expect(document.documentElement.getAttribute('data-tone')).toBe('slate');
   });
 });

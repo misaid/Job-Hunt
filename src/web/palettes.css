@@ -1,6 +1,6 @@
 /*
- * Generated tokens.css holds the neutral Light and Dark palettes. Dim is the only override, so it lives here.
- * This file is imported after tokens.css in index.css, which lets [data-tone="dim"] win over both the
+ * Generated tokens.css holds the neutral Light and Dark palettes. Dim, Sepia and Slate are overrides, so they live here.
+ * This file is imported after tokens.css in index.css, which lets [data-tone] win over both the
  * prefers-color-scheme block and the forced-dark block without raising specificity.
  */
 :root[data-tone="dim"] {
@@ -15,4 +15,32 @@
   --jh-accent-soft: #2e2e32;
   --jh-accent-ink: #e8e8e4;
   --jh-brand: #d9d9d5;
+}
+
+:root[data-tone="sepia"] {
+  --jh-canvas: #f4f1ea;
+  --jh-surface: #fbf9f4;
+  --jh-surface-2: #eeeade;
+  --jh-line: #ded8ca;
+  --jh-ink: #1d1b17;
+  --jh-ink-muted: #625c52;
+  --jh-accent: #4a443c;
+  --jh-on-accent: #fbf9f4;
+  --jh-accent-soft: #e8e2d6;
+  --jh-accent-ink: #37322b;
+  --jh-brand: #4a443c;
+}
+
+:root[data-tone="slate"] {
+  --jh-canvas: #15181c;
+  --jh-surface: #1c2025;
+  --jh-surface-2: #23282f;
+  --jh-line: #313842;
+  --jh-ink: #eceef2;
+  --jh-ink-muted: #a7afba;
+  --jh-accent: #d8dde4;
+  --jh-on-accent: #15181c;
+  --jh-accent-soft: #282e36;
+  --jh-accent-ink: #d8dde4;
+  --jh-brand: #a9b2bd;
 }

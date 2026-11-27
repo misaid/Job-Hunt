@@ -66,8 +66,59 @@ describe('neutral theme tokens', () => {
     expect(dim.canvas).not.toBe(dark.canvas);
   });
 
+  it('sepia gives the light palette warm paper and crisp ink', () => {
+    const sepia = varsIn(blockAfter(palettesCss, ':root[data-tone="sepia"]'));
+    expect(sepia).toEqual({
+      canvas: '#f4f1ea',
+      surface: '#fbf9f4',
+      'surface-2': '#eeeade',
+      line: '#ded8ca',
+      ink: '#1d1b17',
+      'ink-muted': '#625c52',
+      accent: '#4a443c',
+      'on-accent': '#fbf9f4',
+      'accent-soft': '#e8e2d6',
+      'accent-ink': '#37322b',
+      brand: '#4a443c',
+    });
+    for (const name of OWNED) expect(sepia[name], `--jh-${name}`).toMatch(/^#[0-9a-f]{6}$/);
+    assertAA(sepia, 'sepia');
+  });
+
+  it('slate gives the dark palette cool graphite and crisp ink', () => {
+    const slate = varsIn(blockAfter(palettesCss, ':root[data-tone="slate"]'));
+    expect(slate).toEqual({
+      canvas: '#15181c',
+      surface: '#1c2025',
+      'surface-2': '#23282f',
+      line: '#313842',
+      ink: '#eceef2',
+      'ink-muted': '#a7afba',
+      accent: '#d8dde4',
+      'on-accent': '#15181c',
+      'accent-soft': '#282e36',
+      'accent-ink': '#d8dde4',
+      brand: '#a9b2bd',
+    });
+    for (const name of OWNED) expect(slate[name], `--jh-${name}`).toMatch(/^#[0-9a-f]{6}$/);
+    assertAA(slate, 'slate');
+  });
+
+  it('keeps light and dark surfaces quiet while secondary text stays crisp', () => {
+    const light = varsIn(blockAfter(tokensCss, ':root'));
+    expect(light['surface-2']).toBe('#f2f2ef');
+    expect(light.line).toBe('#e8e8e4');
+    expect(light['ink-muted']).toBe('#555551');
+    expect(light['accent-soft']).toBe('#efefed');
+    const dark = varsIn(blockAfter(tokensCss, ':root[data-theme="dark"]'));
+    expect(dark['surface-2']).toBe('#202023');
+    expect(dark.line).toBe('#2c2c31');
+    expect(dark['ink-muted']).toBe('#a8a8a3');
+    expect(dark['accent-soft']).toBe('#242428');
+  });
+
   it('has no palette blocks for removed palettes', () => {
-    for (const id of ['graphite', 'midnight', 'forest', 'sand', 'slate']) {
+    for (const id of ['graphite', 'midnight', 'forest', 'sand']) {
       expect(palettesCss).not.toContain(`data-palette="${id}"`);
     }
   });

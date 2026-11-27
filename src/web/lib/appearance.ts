@@ -2,10 +2,10 @@ import { useSyncExternalStore } from 'react';
 import { applyTheme, readTheme, watchSystemTheme, type ThemePref } from './tabs.js';
 
 /**
- * Themes: one preset (System, Light, Dark or Dim) shared by Settings and the header toggle. The versioned
- * /assets/theme-boot-v2.js applies the same mapping before first paint, so there is no flash.
+ * Themes: one preset (System, Light, Dark, Dim, Sepia or Slate) shared by Settings and the header toggle.
+ * The versioned /assets/theme-boot-v2.js applies the same mapping before first paint, so there is no flash.
  */
-export type ThemePreset = 'system' | 'light' | 'dark' | 'dim';
+export type ThemePreset = 'system' | 'light' | 'dark' | 'dim' | 'sepia' | 'slate';
 
 export interface PresetInfo {
   id: ThemePreset;
@@ -22,10 +22,14 @@ export const PRESETS: readonly PresetInfo[] = [
   { id: 'light', name: 'Light', note: 'Quiet paper and ink.', swatch: { canvas: '#f7f7f5', surface: '#ffffff', accent: '#3f3f43', ink: '#18181a' } },
   { id: 'dark', name: 'Dark', note: 'Deep charcoal, low glare.', swatch: { canvas: '#111112', surface: '#1a1a1c', accent: '#d4d4d0', ink: '#ededeb' } },
   { id: 'dim', name: 'Dim', note: 'Softer dark, warmer grey.', swatch: { canvas: '#191919', surface: '#222224', accent: '#d9d9d5', ink: '#ececea' } },
+  { id: 'sepia', name: 'Sepia', note: 'Warm paper, dark ink.', swatch: { canvas: '#f4f1ea', surface: '#fbf9f4', accent: '#4a443c', ink: '#1d1b17' } },
+  { id: 'slate', name: 'Slate', note: 'Cool graphite, crisp light.', swatch: { canvas: '#15181c', surface: '#1c2025', accent: '#d8dde4', ink: '#eceef2' } },
 ];
 
 const PRESET_KEY = 'jh-theme-preset';
 const isPreset = (value: unknown): value is ThemePreset => PRESETS.some((p) => p.id === value);
+const TONE_PRESETS = new Set<ThemePreset>(['dim', 'sepia', 'slate']);
+const DARK_PRESETS = new Set<ThemePreset>(['dark', 'dim', 'slate']);
 
 /** New key wins; old jh-theme + jh-palette map onto the closest preset. Midnight in dark mode becomes Dim. */
 export function readPreset(): ThemePreset {
@@ -48,14 +52,15 @@ export function readPreset(): ThemePreset {
 
 export function resolvedTheme(preset: ThemePreset): ThemePref {
   if (preset === 'system') return readTheme();
-  return preset === 'dim' ? 'dark' : preset;
+  return DARK_PRESETS.has(preset) ? 'dark' : 'light';
 }
 
 /** Paints the preset. `persist` is false while following the system or applying at boot. */
 export function applyPreset(preset: ThemePreset, persist = true): void {
   applyTheme(resolvedTheme(preset), false);
-  if (preset === 'dim') document.documentElement.setAttribute('data-tone', 'dim');
-  else document.documentElement.removeAttribute('data-tone');
+  const tone = TONE_PRESETS.has(preset) ? preset : null;
+  if (tone === null) document.documentElement.removeAttribute('data-tone');
+  else document.documentElement.setAttribute('data-tone', tone);
   if (persist) {
     try { localStorage.setItem(PRESET_KEY, preset); } catch { /* still applied for this page */ }
   }

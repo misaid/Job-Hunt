@@ -12,13 +12,14 @@
       preset = theme === 'dark' && palette === 'midnight' ? 'dim'
         : (theme === 'light' || theme === 'dark' ? theme : 'system');
     }
-    if (!/^(system|light|dark|dim)$/.test(preset)) preset = 'system';
+    if (!/^(system|light|dark|dim|sepia|slate)$/.test(preset)) preset = 'system';
+    var tone = preset === 'dim' || preset === 'sepia' || preset === 'slate' ? preset : null;
     var resolved = preset === 'system'
       ? (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
-      : (preset === 'dim' ? 'dark' : preset);
+      : (preset === 'dark' || preset === 'dim' || preset === 'slate' ? 'dark' : 'light');
     root.setAttribute('data-theme', resolved);
-    if (preset === 'dim') root.setAttribute('data-tone', 'dim');
-    else root.removeAttribute('data-tone');
+    if (tone === null) root.removeAttribute('data-tone');
+    else root.setAttribute('data-tone', tone);
   } catch (e) {
     // storage blocked: the system theme and the default tone apply
   }
