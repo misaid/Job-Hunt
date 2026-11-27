@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type 
 import { ChevronDown, Maximize2, Plus, X } from 'lucide-react';
 import { ChatComposer, ChatErrorNote, ChatSuggestions, ChatThread, ChatUnavailable, composerDisabledReason, lastRunOf, RunInfo } from '@/components/ChatThread';
 import { ChatList } from '@/components/ChatList';
+import { BrandTile } from '@/components/BrandTile';
 import { chatTitleOf, finishOf, modelLabel, useChat } from '@/lib/chat';
 import { isTypingTarget } from '@/lib/outreach';
 import type { Tab } from '@/lib/tabs';
@@ -16,23 +17,6 @@ import type { Tab } from '@/lib/tabs';
  */
 
 export type BuddyMood = 'ready' | 'working' | 'drafts' | 'nokey';
-
-/** The brand mark drawn inline (the same artwork as brand/favicon.svg), so the spark can turn on its own. */
-function BrandTile() {
-  const gradient = useId();
-  return (
-    <svg viewBox="0 0 512 512" className="buddy-svg" aria-hidden="true" focusable="false">
-      <defs>
-        <linearGradient id={gradient} x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#7A5CFF" /><stop offset="1" stopColor="#5A3BF0" /></linearGradient>
-      </defs>
-      <rect width="512" height="512" rx="116" fill={`url(#${gradient})`} />
-      <path d="M192 196v-24a24 24 0 0 1 24-24h80a24 24 0 0 1 24 24v24" fill="none" stroke="#FFF8EC" strokeWidth="28" strokeLinecap="round" />
-      <rect x="96" y="196" width="320" height="208" rx="36" fill="#FFF8EC" />
-      <g stroke="#FF5470" strokeWidth="22" strokeLinecap="round"><path d="M256 242v96" /><path d="M214 266l84 48" /><path d="M298 266l-84 48" /></g>
-      <path className="buddy-spark" d="M400 62q4 46 50 50-46 4-50 50-4-46-50-50 46-4 50-50z" fill="#FFB300" />
-    </svg>
-  );
-}
 
 const CLOSE_MS = 140;
 /** How many recent chats the header list offers; the rest are a click away in the Chat tab. */
@@ -214,7 +198,7 @@ export default function ChatBuddy({ tab, onExpand, onOpenSettings, onReview, onO
           aria-keyshortcuts="/"
           onClick={() => (expanded ? close(false, false) : open(false))}
         >
-          <span className="buddy-face"><BrandTile /></span>
+          <span className="buddy-face"><BrandTile className="buddy-svg" /></span>
           {drafts > 0 ? <span data-buddy-badge aria-hidden="true" className="buddy-badge tabular-nums">{drafts > 99 ? '99+' : drafts}</span> : null}
         </button>
       </div>
@@ -232,7 +216,7 @@ export default function ChatBuddy({ tab, onExpand, onOpenSettings, onReview, onO
           className="buddy-pop outline-none"
         >
           <div className="buddy-head">
-            <span className="buddy-mini" data-mood={mood}><span className="buddy-face"><BrandTile /></span></span>
+            <span className="buddy-mini" data-mood={mood}><span className="buddy-face"><BrandTile className="buddy-svg" /></span></span>
             <div className="min-w-0 flex-1">
               <button
                 ref={menuButtonRef}

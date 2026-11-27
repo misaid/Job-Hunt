@@ -15,8 +15,8 @@ describe('design tokens', () => {
     expect(css).toContain('@media (prefers-color-scheme: dark)');
     expect(css).toContain(':root:not([data-theme="light"])');
     expect(css).toContain(':root[data-theme="dark"]');
-    expect(css).toContain('--jh-canvas: #f6f6fa');
-    expect(css).toContain('--jh-canvas: #14122b');
+    expect(css).toContain('--jh-canvas: #f5f5f3');
+    expect(css).toContain('--jh-canvas: #131315');
     expect(css).toContain('--color-violet-soft: var(--jh-violet-soft)');
   });
 });
