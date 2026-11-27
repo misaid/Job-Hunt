@@ -6,7 +6,7 @@ import { cn } from '@/lib/utils';
 /** The app's soft/ink pairs, so each tone follows the theme without dark: variants. */
 const TONE: Record<ChipTone, string> = {
   mint: 'bg-mint-soft text-mint-ink',
-  violet: 'bg-violet-soft text-violet-ink',
+  accent: 'bg-accent text-accent-foreground',
   sky: 'bg-sky-soft text-sky-ink',
   sun: 'bg-sun-soft text-sun-ink',
   coral: 'bg-coral-soft text-coral-ink',

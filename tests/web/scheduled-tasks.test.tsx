@@ -47,7 +47,7 @@ describe('scheduled helpers', () => {
   });
 
   it('has a tone for each state', () => {
-    expect(toneFor('status-running')).toBe('bg-violet-soft text-violet-ink');
+    expect(toneFor('status-running')).toBe('bg-accent text-accent-foreground');
     expect(toneFor('status-done')).toBe('bg-mint-soft text-mint-ink');
     expect(toneFor('status-failed')).toBe('bg-coral-soft text-coral-ink');
     expect(toneFor('status-waiting')).toBe('bg-sun-soft text-sun-ink');

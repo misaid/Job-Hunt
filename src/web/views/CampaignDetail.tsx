@@ -39,8 +39,8 @@ function useToggle(): [ReadonlySet<string>, (value: string) => void, () => void]
   return [active, toggle, clear];
 }
 
-/** One style for links that lead somewhere: bold violet, underline on hover only. */
-const NAV_LINK = 'inline-flex items-center gap-1 rounded text-xs font-bold text-violet-ink hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50';
+/** One style for links that lead somewhere: bold accent ink, underline on hover only. */
+const NAV_LINK = 'inline-flex items-center gap-1 rounded text-xs font-bold text-accent-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50';
 
 /** View, set or clear the saved LinkedIn company id and page address. Saving writes only those two fields. */
 function CompanyIds({ campaignId, companyId, companyUrl, onChanged }: { campaignId: string; companyId: string | null; companyUrl: string | null; onChanged?: () => void }) {

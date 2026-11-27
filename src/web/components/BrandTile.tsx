@@ -2,7 +2,7 @@ import { useId } from 'react';
 
 /**
  * The brand mark drawn inline (the same artwork as brand/favicon.svg), so its tile follows the palette: a soft gradient
- * on --jh-brand instead of the fixed violet. The spark (class buddy-spark) can turn on its own in the chat buddy.
+ * on --jh-brand instead of a fixed accent. The spark (class buddy-spark) can turn on its own in the chat buddy.
  */
 export function BrandTile({ className }: { className?: string }) {
   const gradient = useId();

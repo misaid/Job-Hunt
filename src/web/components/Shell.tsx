@@ -82,7 +82,7 @@ function Ring({ id, label, value, goal }: { id: string; label: string; value: nu
             : <circle cx="22" cy="22" r="17" fill="none" stroke="var(--jh-line)" strokeWidth="5" />}
           {goalFraction(value, goal) === 0 ? null : (
             <motion.circle
-              cx="22" cy="22" r="17" fill="none" stroke={done ? 'var(--jh-mint)' : 'var(--jh-violet)'} strokeWidth="5" strokeLinecap="round" transform="rotate(-90 22 22)"
+              cx="22" cy="22" r="17" fill="none" stroke={done ? 'var(--jh-mint)' : 'var(--jh-accent)'} strokeWidth="5" strokeLinecap="round" transform="rotate(-90 22 22)"
               initial={false} animate={{ pathLength: goalFraction(value, goal) }} transition={{ duration: calm === true ? 0 : 0.3, ease: [0.23, 1, 0.32, 1] }}
             />
           )}
@@ -150,7 +150,7 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, r
     // The app's one tooltip provider: every Tip below shares its delays.
     <TooltipProvider>
     <div className="page-shell pb-[calc(var(--jh-nav-clear)+1.25rem+var(--jh-buddy-clear))] pt-[max(1rem,env(safe-area-inset-top))] md:pb-[calc(1.25rem+var(--jh-buddy-clear))] md:pt-5">
-      <a href="#main" onClick={(event) => { event.preventDefault(); document.getElementById('main')?.focus(); }} className="sr-only rounded-xl bg-violet px-3 py-2 text-sm font-bold text-on-violet focus:not-sr-only focus:absolute focus:left-4 focus:top-2 focus:z-50">Skip to content</a>
+      <a href="#main" onClick={(event) => { event.preventDefault(); document.getElementById('main')?.focus(); }} className="sr-only rounded-xl bg-primary px-3 py-2 text-sm font-bold text-primary-foreground focus:not-sr-only focus:absolute focus:left-4 focus:top-2 focus:z-50">Skip to content</a>
       {disconnected ? <DisconnectedBanner /> : null}
       <header className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5 md:mb-4 md:gap-y-3">
         <div className="order-1 flex items-center gap-2.5">
@@ -175,8 +175,8 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, r
             </div>
           )}
           {nextInterview === null ? null : (
-            <div className="col-span-3 rounded-xl bg-violet-soft px-3 py-1.5 leading-tight sm:col-span-1" title={`${nextInterview.title} at ${nextInterview.company}`}>
-              <small className="block text-[11px] font-bold text-violet-ink">Next interview</small>
+            <div className="col-span-3 rounded-xl bg-accent px-3 py-1.5 leading-tight sm:col-span-1" title={`${nextInterview.title} at ${nextInterview.company}`}>
+              <small className="block text-[11px] font-bold text-accent-foreground">Next interview</small>
               <b className="text-sm text-ink">{interviewLabel(nextInterview.at)} · {nextInterview.company}</b>
             </div>
           )}
@@ -184,7 +184,7 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, r
         <div className="order-2 flex items-center gap-2 text-xs text-ink-muted sm:gap-3 md:order-3 md:ml-auto">
           {/* The slot is always there from sm up, at a fixed width, so Refresh and Search stay put when the text appears, changes or goes. */}
           <span className="hidden whitespace-nowrap text-right sm:inline-block sm:w-32" aria-hidden={generatedAt === null ? true : undefined}>{generatedAt === null ? null : `as of ${formatAge(generatedAt, new Date())}`}</span>
-          <button type="button" aria-busy={refreshing ? true : undefined} data-refreshing={refreshing ? 'true' : undefined} className="inline-flex min-h-6 items-center justify-center gap-1 px-1 font-medium text-violet-ink hover:underline pointer-coarse:min-h-10 pointer-coarse:min-w-10" onClick={onRefresh}>
+          <button type="button" aria-busy={refreshing ? true : undefined} data-refreshing={refreshing ? 'true' : undefined} className="inline-flex min-h-6 items-center justify-center gap-1 px-1 font-medium text-accent-foreground hover:underline pointer-coarse:min-h-10 pointer-coarse:min-w-10" onClick={onRefresh}>
             {refreshing
               ? <span className="flex h-3.5 w-3.5 items-center justify-center sm:h-3 sm:w-3"><PixelLoader size="xs" /></span>
               : <RefreshCw className="h-3.5 w-3.5 sm:h-3 sm:w-3" aria-hidden="true" />}
@@ -198,7 +198,7 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, r
                 aria-label="Search and jump"
                 aria-haspopup="dialog"
                 aria-keyshortcuts="Control+K Meta+K"
-                className="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg bg-surface px-2 text-ink-muted outline-none hover:text-ink focus-visible:ring-2 focus-visible:ring-violet-ink sm:h-7 pointer-coarse:h-10 pointer-coarse:min-w-10"
+                className="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg bg-surface px-2 text-ink-muted outline-none hover:text-ink focus-visible:ring-2 focus-visible:ring-ring sm:h-7 pointer-coarse:h-10 pointer-coarse:min-w-10"
                 onClick={onPalette}
               >
                 <Search className="h-3.5 w-3.5" aria-hidden="true" />
@@ -242,7 +242,7 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, r
             {pillBox !== undefined ? (
               <motion.span
                 aria-hidden="true"
-                className="pointer-events-none absolute left-0 top-0 rounded-xl bg-violet"
+                className="pointer-events-none absolute left-0 top-0 rounded-xl bg-primary"
                 initial={false}
                 animate={pillBox}
                 transition={{ type: 'spring', stiffness: 500, damping: 36 }}
@@ -259,7 +259,7 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, r
                   aria-current={on ? 'page' : undefined}
                   onClick={() => onTab(id)}
                   onPointerEnter={(event) => { if (event.pointerType === 'mouse') setHover((current) => ({ id, on: true, fresh: current === null || !current.on })); }}
-                  className={`relative flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-0 py-1.5 text-[10px] font-bold tracking-tight outline-none focus-visible:ring-2 focus-visible:ring-violet-ink min-[400px]:text-[11px] md:flex-1 md:shrink-0 md:flex-row md:px-3.5 md:text-sm ${on ? 'text-on-violet' : 'text-ink-muted hover:text-ink'}`}
+                  className={`relative flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-0 py-1.5 text-[10px] font-bold tracking-tight outline-none focus-visible:ring-2 focus-visible:ring-ring min-[400px]:text-[11px] md:flex-1 md:shrink-0 md:flex-row md:px-3.5 md:text-sm ${on ? 'text-primary-foreground' : 'text-ink-muted hover:text-ink'}`}
                 >
                   <Icon className="relative h-5 w-5 md:hidden" aria-hidden="true" />
                   <span className="relative max-w-full truncate">{label}</span>

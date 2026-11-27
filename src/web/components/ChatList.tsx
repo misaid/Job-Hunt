@@ -7,7 +7,7 @@ import { cn } from '@/lib/utils';
 /**
  * The list of saved chats, one design for both places it appears: the Chat tab's side list (with rename and delete) and
  * the buddy's recent-chats menu (a short list, no row actions). Grouped Today, Yesterday, Previous 7 days, Older; the open
- * chat carries aria-current and the violet wash. Each row is the title over a quiet line: the last answer's opening, or
+ * chat carries aria-current and the accent wash. Each row is the title over a quiet line: the last answer's opening, or
  * how long ago it was used.
  */
 
@@ -145,7 +145,7 @@ function ChatRow({ chat, on, now, onSelect, onRename, onDelete }: {
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={onRenameKey}
           onBlur={() => { void saveName(false); }}
-          className="h-8 w-full rounded-lg bg-surface px-2 text-sm font-semibold text-ink outline-none ring-1 ring-violet-ink"
+          className="h-8 w-full rounded-lg bg-surface px-2 text-sm font-semibold text-ink outline-none ring-1 ring-ring"
         />
         {error === null ? null : <p role="alert" className="mt-1 px-0.5 text-xs text-coral-ink">{error}</p>}
       </li>
@@ -157,8 +157,8 @@ function ChatRow({ chat, on, now, onSelect, onRename, onDelete }: {
         <p className="truncate text-sm font-semibold text-ink">{`Delete “${chat.title}”?`}</p>
         <p className="text-xs text-ink-muted">Its messages and traces go. The change log keeps its entries.</p>
         <div className="mt-2 flex gap-1.5">
-          <button ref={confirmButton} type="button" disabled={busy} onClick={() => { void confirmDelete(); }} className="inline-flex h-8 items-center rounded-[0.625rem] bg-coral-ink px-3 text-[13px] font-bold text-canvas outline-none focus-visible:ring-2 focus-visible:ring-violet-ink disabled:opacity-50">Delete</button>
-          <button type="button" disabled={busy} onClick={() => { refocus.current = true; setMode('idle'); setError(null); }} className="chat-soft inline-flex h-8 items-center rounded-[0.625rem] bg-surface-2 px-3 text-[13px] font-bold text-ink outline-none focus-visible:ring-2 focus-visible:ring-violet-ink">Cancel</button>
+          <button ref={confirmButton} type="button" disabled={busy} onClick={() => { void confirmDelete(); }} className="inline-flex h-8 items-center rounded-[0.625rem] bg-coral-ink px-3 text-[13px] font-bold text-canvas outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50">Delete</button>
+          <button type="button" disabled={busy} onClick={() => { refocus.current = true; setMode('idle'); setError(null); }} className="chat-soft inline-flex h-8 items-center rounded-[0.625rem] bg-surface-2 px-3 text-[13px] font-bold text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring">Cancel</button>
         </div>
         {error === null ? null : <p role="alert" className="mt-1.5 text-xs text-coral-ink">{error}</p>}
       </li>

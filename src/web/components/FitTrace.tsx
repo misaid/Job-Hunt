@@ -54,7 +54,7 @@ export function FitTrace({ fit, defaultOpen = false }: { fit: Fit | null; defaul
         aria-expanded={wanted}
         aria-controls={regionId}
         onClick={() => setWanted((value) => !value)}
-        className="inline-flex items-center gap-1.5 rounded-lg text-sm font-extrabold text-ink hover:text-violet-ink pointer-coarse:min-h-11"
+        className="inline-flex items-center gap-1.5 rounded-lg text-sm font-extrabold text-ink hover:text-accent-foreground pointer-coarse:min-h-11"
       >
         How this fit was scored
         <ChevronDown aria-hidden="true" className={`h-4 w-4 transition-transform duration-200 ease-out ${wanted ? 'rotate-180' : ''}`} />
