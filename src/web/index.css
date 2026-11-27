@@ -1,17 +1,15 @@
 @import "tailwindcss";
 @import "./tokens.css";
+@import "./palettes.css";
 
 /*
  * Overrides on top of the generated tokens (tokens.css is built from docs/redesign/design-system/tokens.json and must stay
- * as generated; fold these into tokens.json to retire this block). The dark blocks in tokens.css are more specific than a
- * plain :root, so these two only change light mode and the scrim.
- * surface-2: the generated #f6f5fb was 1.01:1 against the canvas, so tracks, columns and chips built on it vanished.
+ * as generated; fold these into tokens.json to retire this block).
  * scrim: a dark translucent wash in both themes. scrim-ink flips to near-white in dark mode, which lightened the page
- * behind a drawer instead of dimming it; scrim-ink stays for shadows.
+ * behind a drawer instead of dimming it; scrim-ink stays for shadows. A neutral near-black, so it suits every palette.
  */
 :root {
-  --jh-surface-2: #eeedf6;
-  --jh-scrim: rgb(8 6 22 / 0.55);
+  --jh-scrim: rgb(8 8 10 / 0.55);
 }
 
 /*
@@ -684,17 +682,17 @@ button.filter-chip:not(:disabled, .touch-none) {
   position: absolute; left: 50%; bottom: 0.75rem; z-index: 2; translate: -50% 0;
   display: inline-flex; width: 2.25rem; height: 2.25rem; align-items: center; justify-content: center; border-radius: 999px;
   background-color: var(--jh-surface); color: var(--jh-ink);
-  box-shadow: 0 0 0 1px var(--jh-line), 0 6px 16px -8px rgb(22 18 52 / 0.35);
+  box-shadow: 0 0 0 1px var(--jh-line), 0 6px 16px -8px rgb(12 12 16 / 0.35);
   animation: jh-fade 150ms var(--ease-out);
 }
 .chat-latest:focus-visible { outline: 2px solid var(--jh-violet-ink); outline-offset: 2px; }
 /* The composer: a large rounded field, the focus edge in violet. */
 .chat-composer {
   display: block; border-radius: 1.5rem; background-color: var(--jh-surface); padding: 0.625rem 0.625rem 0.5rem 0.75rem;
-  box-shadow: 0 0 0 1px var(--jh-line), 0 2px 10px -6px rgb(22 18 52 / 0.18);
+  box-shadow: 0 0 0 1px var(--jh-line), 0 2px 10px -6px rgb(12 12 16 / 0.18);
 }
 /* The focus edge is instant: focus usually arrives from the keyboard, and keyboard actions never animate. */
-.chat-composer:focus-within { box-shadow: 0 0 0 2px var(--jh-violet-ink), 0 2px 10px -6px rgb(22 18 52 / 0.18); }
+.chat-composer:focus-within { box-shadow: 0 0 0 2px var(--jh-violet-ink), 0 2px 10px -6px rgb(12 12 16 / 0.18); }
 .chat-starter {
   display: flex; align-items: center; gap: 0.625rem; min-height: 3rem; padding: 0.625rem 0.875rem; border-radius: 1rem;
   background-color: var(--jh-surface); color: var(--jh-ink); font-size: 0.875rem; font-weight: 600; text-align: left;
@@ -733,7 +731,7 @@ button.filter-chip:not(:disabled, .touch-none) {
 .run-pop {
   position: absolute; bottom: calc(100% + 0.5rem); left: -0.25rem; z-index: 30; width: min(18rem, calc(100vw - 2.5rem));
   padding: 0.75rem 0.875rem 0.875rem; border-radius: 1rem; background-color: var(--jh-surface); outline: none;
-  box-shadow: 0 0 0 1px var(--jh-line), 0 16px 32px -16px rgb(22 18 52 / 0.4);
+  box-shadow: 0 0 0 1px var(--jh-line), 0 16px 32px -16px rgb(12 12 16 / 0.4);
   transform-origin: bottom left;
   transition: opacity 160ms var(--ease-out), transform 160ms var(--ease-out);
   @starting-style { opacity: 0; transform: scale(0.95) translateY(4px); }
@@ -825,7 +823,7 @@ button.filter-chip:not(:disabled, .touch-none) {
 }
 :root:has([data-chat-buddy]) { --jh-buddy-clear: calc(var(--buddy-size) + 1rem); }
 /* Shadows sit on a fixed deep ink, not --jh-scrim-ink (which turns light in dark mode and would make them glow). */
-.buddy-dock { position: fixed; right: var(--buddy-right); bottom: var(--buddy-bottom); z-index: 35; --buddy-shade: 22 18 52; }
+.buddy-dock { position: fixed; right: var(--buddy-right); bottom: var(--buddy-bottom); z-index: 35; --buddy-shade: 12 12 16; }
 .buddy {
   position: relative; display: block; width: var(--buddy-size); height: var(--buddy-size); border-radius: 22.6%;
   box-shadow: 0 1px 2px rgb(var(--buddy-shade) / 0.18), 0 10px 24px -10px color-mix(in srgb, var(--jh-violet) 70%, transparent);
@@ -862,7 +860,7 @@ button.filter-chip:not(:disabled, .touch-none) {
 .buddy-icon-btn:active { transform: scale(0.97); }
 @media (pointer: coarse) { .buddy-icon-btn { width: 2.75rem; height: 2.75rem; } }
 .buddy-pop {
-  --buddy-shade: 22 18 52;
+  --buddy-shade: 12 12 16;
   position: fixed; right: var(--buddy-right); bottom: calc(var(--buddy-bottom) + var(--buddy-size) + 0.75rem); z-index: 35;
   display: flex; flex-direction: column; overflow: hidden;
   width: min(24rem, calc(100vw - 2rem)); height: 34rem;

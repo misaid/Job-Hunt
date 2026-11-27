@@ -9,7 +9,7 @@ import { TABS, type Tab, type ThemePref } from '@/lib/tabs';
 import { formatAge } from '@/lib/format';
 import { formatElapsed, useSlowLoad } from '@/lib/elapsed';
 import type { SummaryPayload } from '../../shared/api-contract';
-import brandMark from '../brand/favicon.svg';
+import { BrandTile } from '@/components/BrandTile';
 
 interface ShellProps {
   tab: Tab;
@@ -155,7 +155,7 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, r
       <header className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5 md:mb-4 md:gap-y-3">
         <div className="order-1 flex items-center gap-2.5">
           <span className="shrink-0 rounded-[11px] ring-1 ring-line">
-            <img src={brandMark} alt="" width={36} height={36} className="block h-8 w-8 rounded-[10px] md:h-9 md:w-9" />
+            <BrandTile className="block h-8 w-8 rounded-[10px] md:h-9 md:w-9" />
           </span>
           <span className="text-2xl font-extrabold leading-8 tracking-tight text-ink md:text-[28px]">J*b Hunt</span>
         </div>
