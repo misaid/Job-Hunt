@@ -42,6 +42,12 @@ export interface ChatState {
   changes: ChatChangeEntry[];
   /** True when a key and a model are both set, so a message can be sent. */
   ready: boolean;
+  /**
+   * The chat whose run ended (answer saved, or failed) while nobody was looking at it, or null. The buddy shows a dot for
+   * it; whoever shows that chat (the Chat tab, the open buddy) calls markSeen. Not kept across reloads.
+   */
+  unreadReplyChatId: string | null;
+  markSeen(): void;
   send(text: string): Promise<void>;
   cancel(): void;
   select(id: string | null): void;
@@ -135,6 +141,7 @@ export function ChatProvider({ draftsWaiting, children }: { draftsWaiting: numbe
   const [pendingText, setPendingText] = useState<string | null>(null);
   const [error, setError] = useState<ChatState['error']>(null);
   const [changes, setChanges] = useState<ChatChangeEntry[]>([]);
+  const [unreadReplyChatId, setUnreadReplyChatId] = useState<string | null>(null);
 
   const activeIdRef = useRef<string | null>(null);
   const runningRef = useRef(false);
@@ -307,6 +314,8 @@ export function ChatProvider({ draftsWaiting, children }: { draftsWaiting: numbe
         if (chatId !== null && activeIdRef.current === chatId) await loadChat(chatId);
         void loadList();
         if (mounted.current) {
+          // The run is over (answered, failed or stopped): its chat has something new until it is looked at.
+          if (chatId !== null && !controller.signal.aborted) setUnreadReplyChatId(chatId);
           setRunning(false);
           setRunChatId(null);
           setLiveEvents([]);
@@ -330,13 +339,15 @@ export function ChatProvider({ draftsWaiting, children }: { draftsWaiting: numbe
   }, []);
 
   const dismissError = useCallback((): void => setError(null), []);
+  const markSeen = useCallback((): void => setUnreadReplyChatId(null), []);
 
   const ready = connection !== null && connection.connected && connection.model !== null;
 
   const value = useMemo<ChatState>(() => ({
     connection, connectionError, chats, active, activeId, running, runChatId, liveEvents, pendingText, error, draftsWaiting, changes, ready,
+    unreadReplyChatId, markSeen,
     send, cancel, select, newChat, rename, remove, reload, dismissError,
-  }), [connection, connectionError, chats, active, activeId, running, runChatId, liveEvents, pendingText, error, draftsWaiting, changes, ready, send, cancel, select, newChat, rename, remove, reload, dismissError]);
+  }), [connection, connectionError, chats, active, activeId, running, runChatId, liveEvents, pendingText, error, draftsWaiting, changes, ready, unreadReplyChatId, markSeen, send, cancel, select, newChat, rename, remove, reload, dismissError]);
 
   return <ChatContext.Provider value={value}>{children}</ChatContext.Provider>;
 }

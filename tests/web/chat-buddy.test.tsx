@@ -94,18 +94,59 @@ describe('Chat buddy', () => {
     expect(screen.queryByRole('button', { name: /^Ask J\*b Hunt/ })).toBeNull();
   });
 
-  it('shows the drafts waiting as a badge and in its accessible name', async () => {
-    pendingApprovals = 3;
-    render(<App />);
-    const button = await screen.findByRole('button', { name: 'Ask J*b Hunt, 3 drafts waiting' });
-    expect(button.getAttribute('data-mood')).toBe('drafts');
-    expect(within(button).getByText('3').closest('[data-buddy-badge]')).toBeTruthy();
+  it('shows no badge for drafts waiting: the buddy is not a draft counter', async () => {
+    for (const n of [0, 3, 120]) {
+      pendingApprovals = n;
+      render(<App />);
+      const button = await screen.findByRole('button', { name: 'Ask J*b Hunt' });
+      await waitFor(() => expect(button.getAttribute('data-mood')).toBe('ready'));
+      expect(button.querySelector('[data-buddy-dot]')).toBeNull();
+      expect(button.textContent).toBe('');
+      cleanup();
+    }
   });
 
-  it('says one draft in the singular', async () => {
-    pendingApprovals = 1;
+  it('shows a plain dot when a run finishes while the popover is closed, none while it runs, and clears it on opening the chat', async () => {
     render(<App />);
-    expect(await screen.findByRole('button', { name: 'Ask J*b Hunt, 1 draft waiting' })).toBeTruthy();
+    const button = await buddy();
+    fireEvent.click(button);
+    const dialog = await screen.findByRole('dialog', { name: 'Ask J*b Hunt' });
+    const input = within(dialog).getByRole('textbox', { name: 'Message' }) as HTMLTextAreaElement;
+    await waitFor(() => expect(input.disabled).toBe(false));
+    fireEvent.change(input, { target: { value: 'Which roles fit me?' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(button.getAttribute('data-mood')).toBe('working'));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    // Still running: the working mood says so, no dot.
+    expect(button.querySelector('[data-buddy-dot]')).toBeNull();
+    await act(async () => { release(); });
+    await waitFor(() => expect(button.getAttribute('data-mood')).toBe('ready'));
+    const dot = button.querySelector('[data-buddy-dot]') as HTMLElement;
+    expect(dot).toBeTruthy();
+    expect(dot.getAttribute('aria-hidden')).toBe('true');
+    expect(dot.textContent).toBe('');
+    expect(button.getAttribute('aria-label')).toBe('Ask J*b Hunt, new reply');
+    fireEvent.click(button);
+    await screen.findByRole('dialog', { name: 'Ask J*b Hunt' });
+    await waitFor(() => expect(button.querySelector('[data-buddy-dot]')).toBeNull());
+    expect(button.getAttribute('aria-label')).toBe('Ask J*b Hunt');
+  });
+
+  it('shows no dot when the run finishes while you are looking at that chat', async () => {
+    render(<App />);
+    const button = await buddy();
+    fireEvent.click(button);
+    const dialog = await screen.findByRole('dialog', { name: 'Ask J*b Hunt' });
+    const input = within(dialog).getByRole('textbox', { name: 'Message' }) as HTMLTextAreaElement;
+    await waitFor(() => expect(input.disabled).toBe(false));
+    fireEvent.change(input, { target: { value: 'Which roles fit me?' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(button.getAttribute('data-mood')).toBe('working'));
+    await act(async () => { release(); });
+    await waitFor(() => expect(button.getAttribute('data-mood')).toBe('ready'));
+    expect(await within(dialog).findByText('Two match.')).toBeTruthy();
+    expect(button.querySelector('[data-buddy-dot]')).toBeNull();
   });
 
   it('fades when no key is set, and the popover asks to connect OpenRouter', async () => {

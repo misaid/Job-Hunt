@@ -42,6 +42,9 @@ export default function Chat({ onOpenSettings, onReview, onOpenJob }: ChatProps)
   useEffect(() => { if (liveKey !== null) runStart.current = Date.now(); }, [liveKey]);
   const turns = chat.active?.turns ?? [];
   const last = lastRunOf(turns);
+  // The open chat is on screen here: a reply that finished in it is seen.
+  const { markSeen, unreadReplyChatId, activeId } = chat;
+  useEffect(() => { if (unreadReplyChatId !== null && unreadReplyChatId === activeId) markSeen(); }, [unreadReplyChatId, activeId, markSeen]);
 
   // The drawer (phone): focus moves into it on open, Esc closes it, and focus returns to the button that opened it.
   useEffect(() => {

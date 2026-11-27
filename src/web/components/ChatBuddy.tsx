@@ -9,22 +9,23 @@ import type { Tab } from '@/lib/tabs';
 
 /**
  * The corner buddy: the header's brand tile, fixed bottom-right on every tab but Chat, and the small chat that opens
- * from it. Its mood says what chat is doing: ready, working (the tile breathes and the spark turns while a run streams),
- * drafts waiting (a coral count) and no key (faded and grey). The popover grows out of the buddy's corner; opened from
+ * from it. Its mood says what chat is doing: ready, working (the tile breathes and the spark turns while a run streams)
+ * and no key (faded and grey). A small dot means an answer finished while you were not looking at it. The popover grows out of the buddy's corner; opened from
  * the keyboard (the / key) it appears at once, since motion would only delay the answer. All chat state lives in the
  * provider, so closing the popover or changing tabs never stops a run. The header names the open chat; its title opens a
  * short list of recent chats to switch to, and the plus starts a new one.
  */
 
-export type BuddyMood = 'ready' | 'working' | 'drafts' | 'nokey';
+export type BuddyMood = 'ready' | 'working' | 'nokey';
 
 const CLOSE_MS = 140;
 /** How many recent chats the header list offers; the rest are a click away in the Chat tab. */
 const RECENT = 6;
 type Phase = 'closed' | 'entering' | 'open' | 'leaving';
 
-export function buddyLabel(drafts: number): string {
-  return drafts > 0 ? `Ask J*b Hunt, ${drafts} ${drafts === 1 ? 'draft' : 'drafts'} waiting` : 'Ask J*b Hunt';
+/** The buddy's name, plus "new reply" while a finished answer waits unread (the dot says the same, visually). */
+export function buddyLabel(newReply: boolean): string {
+  return newReply ? 'Ask J*b Hunt, new reply' : 'Ask J*b Hunt';
 }
 
 export interface ChatBuddyProps {
@@ -52,7 +53,7 @@ export default function ChatBuddy({ tab, onExpand, onOpenSettings, onReview, onO
   const runStart = useRef<number>(Date.now());
 
   const offline = chat.connection === null ? chat.connectionError !== null : !chat.ready;
-  const mood: BuddyMood = chat.running ? 'working' : offline ? 'nokey' : chat.draftsWaiting > 0 ? 'drafts' : 'ready';
+  const mood: BuddyMood = chat.running ? 'working' : offline ? 'nokey' : 'ready';
   const visible = phase !== 'closed';
   const expanded = phase === 'entering' || phase === 'open';
 
@@ -179,7 +180,12 @@ export default function ChatBuddy({ tab, onExpand, onOpenSettings, onReview, onO
   useEffect(() => { if (liveKey !== null) runStart.current = Date.now(); }, [liveKey]);
   const turns = chat.active?.turns ?? [];
   const model = chat.connection?.model ?? null;
-  const drafts = chat.draftsWaiting;
+  // A dot only for an answer that finished (or failed) while you were not looking at its chat; never a count, never while
+  // a run streams (the working mood says that). Opening the popover on that chat clears it.
+  const { markSeen, unreadReplyChatId } = chat;
+  const seeing = expanded && unreadReplyChatId !== null && unreadReplyChatId === chat.activeId;
+  useEffect(() => { if (seeing) markSeen(); }, [seeing, markSeen]);
+  const newReply = unreadReplyChatId !== null && !chat.running && !seeing;
   const title = chatTitleOf(chat);
   const last = lastRunOf(turns);
 
@@ -191,7 +197,7 @@ export default function ChatBuddy({ tab, onExpand, onOpenSettings, onReview, onO
           type="button"
           className="buddy outline-none focus-visible:ring-2 focus-visible:ring-violet-ink focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
           data-mood={mood}
-          aria-label={buddyLabel(drafts)}
+          aria-label={buddyLabel(newReply)}
           aria-haspopup="dialog"
           aria-expanded={expanded}
           aria-controls={visible ? popId : undefined}
@@ -199,7 +205,7 @@ export default function ChatBuddy({ tab, onExpand, onOpenSettings, onReview, onO
           onClick={() => (expanded ? close(false, false) : open(false))}
         >
           <span className="buddy-face"><BrandTile className="buddy-svg" /></span>
-          {drafts > 0 ? <span data-buddy-badge aria-hidden="true" className="buddy-badge tabular-nums">{drafts > 99 ? '99+' : drafts}</span> : null}
+          {newReply ? <span data-buddy-dot aria-hidden="true" className="buddy-dot" /> : null}
         </button>
       </div>
       {visible ? (
