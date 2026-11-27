@@ -12,7 +12,7 @@ export function heatLevel(count: number, max: number): HeatLevel {
 
 export const HEAT_CLASS: Record<HeatLevel, string> = {
   none: 'bg-surface-2 text-ink',
-  low: 'bg-accent text-accent-foreground',
+  low: 'bg-accent-soft text-accent-ink',
   high: 'bg-primary text-primary-foreground',
 };
 
