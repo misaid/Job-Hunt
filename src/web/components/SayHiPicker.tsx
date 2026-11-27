@@ -65,7 +65,7 @@ export default function SayHiPicker({ variants, selected, busy, readonly, person
             <span className="say-hi-dot mt-0.5" aria-hidden="true" />
             <span className="min-w-0 flex-1">
               <span className="flex items-baseline justify-between gap-3">
-                <b className="min-w-0 truncate text-sm text-ink"><span className="mr-1.5 text-violet-ink">{variant.code}</span>{variantLabel(variant.name)}</b>
+                <b className="min-w-0 truncate text-sm text-ink"><span className="mr-1.5 text-accent-foreground">{variant.code}</span>{variantLabel(variant.name)}</b>
                 {hasReplyRate(variant) && variant.stats !== null ? (
                   <span className="shrink-0 text-xs tabular-nums text-ink-muted">{Math.round(variant.stats.replyRate)}% reply · {variant.stats.sent} sent</span>
                 ) : null}
