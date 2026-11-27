@@ -2,13 +2,13 @@
 :root {
   --jh-canvas: #f7f7f5;
   --jh-surface: #ffffff;
-  --jh-surface-2: #efefec;
-  --jh-line: #e4e4e0;
+  --jh-surface-2: #f2f2ef;
+  --jh-line: #e8e8e4;
   --jh-ink: #18181a;
-  --jh-ink-muted: #5a5a56;
+  --jh-ink-muted: #555551;
   --jh-accent: #3f3f43;
   --jh-on-accent: #ffffff;
-  --jh-accent-soft: #ececea;
+  --jh-accent-soft: #efefed;
   --jh-accent-ink: #2b2b2e;
   --jh-coral: #ff5470;
   --jh-coral-soft: #ffe3e8;
@@ -30,13 +30,13 @@
   :root:not([data-theme="light"]) {
     --jh-canvas: #111112;
     --jh-surface: #1a1a1c;
-    --jh-surface-2: #232326;
-    --jh-line: #303035;
+    --jh-surface-2: #202023;
+    --jh-line: #2c2c31;
     --jh-ink: #ededeb;
-    --jh-ink-muted: #a3a39e;
+    --jh-ink-muted: #a8a8a3;
     --jh-accent: #d4d4d0;
     --jh-on-accent: #111112;
-    --jh-accent-soft: #26262a;
+    --jh-accent-soft: #242428;
     --jh-accent-ink: #e4e4e0;
     --jh-coral: #ff6f87;
     --jh-coral-soft: #3d2026;
@@ -58,13 +58,13 @@
 :root[data-theme="dark"] {
   --jh-canvas: #111112;
   --jh-surface: #1a1a1c;
-  --jh-surface-2: #232326;
-  --jh-line: #303035;
+  --jh-surface-2: #202023;
+  --jh-line: #2c2c31;
   --jh-ink: #ededeb;
-  --jh-ink-muted: #a3a39e;
+  --jh-ink-muted: #a8a8a3;
   --jh-accent: #d4d4d0;
   --jh-on-accent: #111112;
-  --jh-accent-soft: #26262a;
+  --jh-accent-soft: #242428;
   --jh-accent-ink: #e4e4e0;
   --jh-coral: #ff6f87;
   --jh-coral-soft: #3d2026;

@@ -3,7 +3,7 @@ import { PRESETS, setPreset, useAppearance, type ThemePreset } from '@/lib/appea
 import { cn } from '@/lib/utils';
 
 /**
- * Settings, Themes: four one-tap presets. A radio group with one tab stop; arrows move and pick, Home and End jump.
+ * Settings, Themes: six one-tap presets. A radio group with one tab stop; arrows move and pick, Home and End jump.
  * Picking applies at once and is remembered here. The header's theme toggle reads and writes the same state.
  */
 export default function AppearanceCard() {
@@ -32,10 +32,10 @@ export default function AppearanceCard() {
       <div className="min-w-0 space-y-5">
         <div className="flex flex-col gap-1.5">
           <span id="themes-label" className="text-[13px] font-semibold text-ink">Theme</span>
-          <div ref={group} role="radiogroup" aria-labelledby="themes-label" onKeyDown={onKey} className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+          <div ref={group} role="radiogroup" aria-labelledby="themes-label" onKeyDown={onKey} className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
             {PRESETS.map((p) => {
               const on = p.id === preset;
-              // Each preset carries its own literal swatch: System and Light show paper, Dark and Dim show charcoal.
+              // Each preset carries its own literal swatch: paper, charcoal, warm sepia and cool slate.
               const s = p.swatch;
               return (
                 <button
