@@ -13,7 +13,7 @@ import AppearanceCard from '@/views/AppearanceCard';
 import type { MePayload, ScheduledPayload, SettingsPayload, VariantsPayload } from '../../shared/api-contract';
 
 /** What you tune comes first (caps, how drafts sound, the message templates, how the dashboard looks); the read-only numbers come last. */
-const PANES = [['limits', 'Limits'], ['prompts', 'Prompts'], ['variants', 'Variants'], ['appearance', 'Appearance'], ['usage', 'Usage & tokens'], ['you', 'Your data']] as const;
+const PANES = [['limits', 'Limits'], ['prompts', 'Prompts'], ['variants', 'Variants'], ['appearance', 'Themes'], ['usage', 'Usage & tokens'], ['you', 'Your data']] as const;
 type Pane = (typeof PANES)[number][0];
 
 /**
