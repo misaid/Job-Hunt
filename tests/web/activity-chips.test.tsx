@@ -28,7 +28,7 @@ describe('stageChips', () => {
     const chips = stageChips(history, new Date('2026-11-05T12:00:00.000Z'));
     expect(chips.map((c) => c.label)).toEqual(['Campaign started, Oct 10', 'Applied, Oct 21', 'Phone screen, Nov 2']);
     expect(chips.map((c) => c.glyph)).toEqual(['megaphone', 'check', 'phone']);
-    expect(chips.map((c) => c.tone)).toEqual(['sky', 'mint', 'violet']);
+    expect(chips.map((c) => c.tone)).toEqual(['sky', 'mint', 'accent']);
     expect(stageSummary(chips)).toBe('3 stages, latest Phone screen');
   });
   it('gives a rejection a coral chip and an empty history no chips and no summary', () => {

@@ -2,17 +2,17 @@ import type { RungEntry, RungKey, RungsPayload } from '../../shared/analytics-co
 import type { PersonInteractionRow, VariantPayload } from '../../shared/api-contract.js';
 
 /** The queue groups, most urgent first: a waiting reply outranks everything. */
-export const QUEUE_GROUPS: readonly { rung: RungKey; label: string; tone: 'mint' | 'violet' | 'sun' }[] = [
+export const QUEUE_GROUPS: readonly { rung: RungKey; label: string; tone: 'mint' | 'accent' | 'sun' }[] = [
   { rung: 'replied_awaiting', label: 'Replied, your turn', tone: 'mint' },
-  { rung: 'accepted_not_messaged', label: 'Accepted, say hi', tone: 'violet' },
-  { rung: 'drafted_unsent', label: 'Drafts ready', tone: 'violet' },
+  { rung: 'accepted_not_messaged', label: 'Accepted, say hi', tone: 'accent' },
+  { rung: 'drafted_unsent', label: 'Drafts ready', tone: 'accent' },
   { rung: 'followups_due', label: 'Follow-ups due', tone: 'sun' },
 ];
 
 export interface QueueGroup {
   rung: RungKey;
   label: string;
-  tone: 'mint' | 'violet' | 'sun';
+  tone: 'mint' | 'accent' | 'sun';
   entries: (RungEntry & { personId: string })[];
 }
 

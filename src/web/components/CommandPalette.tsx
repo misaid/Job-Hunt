@@ -57,7 +57,7 @@ export default function CommandPalette({ initial, onClose, onPick }: Props) {
           <>
             <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
               <h2 className="text-base font-extrabold">Keyboard shortcuts</h2>
-              <button type="button" data-autofocus aria-label="Close" onClick={onClose} className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-muted outline-none hover:text-ink focus-visible:ring-2 focus-visible:ring-violet-ink"><X className="h-4 w-4" aria-hidden="true" /></button>
+              <button type="button" data-autofocus aria-label="Close" onClick={onClose} className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-muted outline-none hover:text-ink focus-visible:ring-2 focus-visible:ring-ring"><X className="h-4 w-4" aria-hidden="true" /></button>
             </div>
             <ul className="divide-y divide-line overflow-y-auto px-4 py-1">
               {SHORTCUTS.map((row) => (
@@ -67,7 +67,7 @@ export default function CommandPalette({ initial, onClose, onPick }: Props) {
                 </li>
               ))}
             </ul>
-            <div className="border-t border-line px-4 py-2.5"><button type="button" onClick={() => setMode('search')} className="text-xs font-bold text-violet-ink outline-none hover:underline focus-visible:ring-2 focus-visible:ring-violet-ink">Back to search</button></div>
+            <div className="border-t border-line px-4 py-2.5"><button type="button" onClick={() => setMode('search')} className="text-xs font-bold text-accent-foreground outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring">Back to search</button></div>
           </>
         ) : (
           <>
@@ -84,7 +84,7 @@ export default function CommandPalette({ initial, onClose, onPick }: Props) {
                   onValueChange={setQuery}
                   className="min-w-0 flex-1 bg-transparent py-1 text-base text-ink outline-none placeholder:text-ink-muted"
                 />
-                <button type="button" aria-label="Close" onClick={onClose} className="shrink-0 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-violet-ink"><kbd className={kbdClass}>Esc</kbd></button>
+                <button type="button" aria-label="Close" onClick={onClose} className="shrink-0 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"><kbd className={kbdClass}>Esc</kbd></button>
               </div>
               <Command.List aria-label="Results" className="min-h-0 flex-1 overflow-y-auto p-2">
                 {GROUP_ORDER.map((group) => {
@@ -102,7 +102,7 @@ export default function CommandPalette({ initial, onClose, onPick }: Props) {
                             onSelect={() => choose(entry)}
                             className={`flex cursor-pointer items-center gap-3 rounded-xl px-3 py-2 text-sm text-ink ${on ? 'bg-surface-2' : ''}`}
                           >
-                            <Icon className={`h-4 w-4 shrink-0 ${on ? 'text-violet-ink' : 'text-ink-muted'}`} aria-hidden="true" />
+                            <Icon className={`h-4 w-4 shrink-0 ${on ? 'text-accent-foreground' : 'text-ink-muted'}`} aria-hidden="true" />
                             <span className="flex min-w-0 flex-1 flex-col sm:flex-row sm:items-center sm:gap-3">
                               <span className="min-w-0 truncate font-semibold">{entry.label}</span>
                               {entry.hint === '' ? null : <span className="min-w-0 truncate text-xs text-ink-muted sm:ml-auto sm:shrink-0 sm:max-w-[45%]">{entry.hint}</span>}

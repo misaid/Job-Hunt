@@ -95,9 +95,9 @@ export function FilterBar({
                 className={cn(
                   'filter-chip inline-flex min-h-7 items-center gap-1.5 rounded-full py-0.5 pl-2.5 pr-1 text-[11px] font-semibold pointer-coarse:min-h-10 pointer-coarse:pl-3.5 pointer-coarse:pr-1.5 pointer-coarse:text-xs',
                   active
-                    // Selected: the fill carries the tone (violet by default). No halo or lift.
-                    ? (tone ?? 'bg-violet text-on-violet')
-                    : 'bg-surface-2 text-ink-muted shadow-[inset_0_0_0_1px_var(--jh-line)] hover:bg-violet-soft hover:text-violet-ink'
+                    // Selected: the fill carries the tone (the accent by default). No halo or lift.
+                    ? (tone ?? 'bg-primary text-primary-foreground')
+                    : 'bg-surface-2 text-ink-muted shadow-[inset_0_0_0_1px_var(--jh-line)] hover:bg-accent hover:text-accent-foreground'
                 )}
               >
                 {option.label}

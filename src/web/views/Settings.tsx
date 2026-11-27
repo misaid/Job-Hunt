@@ -112,7 +112,7 @@ export default function Settings({ payload }: SettingsProps) {
 
         <Section title="Quiet hours & follow-up" note="The timezone sets when a day starts for goals and usage.">
           <label className="mb-4 flex w-fit cursor-pointer select-none items-center gap-2.5 rounded-lg text-sm font-semibold text-ink pointer-coarse:min-h-11">
-            <input type="checkbox" className="h-4 w-4 cursor-pointer accent-[var(--jh-violet)] pointer-coarse:h-5 pointer-coarse:w-5" checked={form.quietHoursEnabled} onChange={(e) => handleInput('quietHoursEnabled', e.target.checked)} />
+            <input type="checkbox" className="h-4 w-4 cursor-pointer accent-[var(--jh-accent)] pointer-coarse:h-5 pointer-coarse:w-5" checked={form.quietHoursEnabled} onChange={(e) => handleInput('quietHoursEnabled', e.target.checked)} />
             <span>Enable quiet hours</span>
           </label>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -145,7 +145,7 @@ export default function Settings({ payload }: SettingsProps) {
         <button
           type="submit"
           disabled={saving}
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-transparent bg-violet px-4 py-2 text-sm font-bold text-on-violet hover:bg-violet-ink disabled:cursor-not-allowed disabled:border-line disabled:bg-surface-2 disabled:text-ink-muted disabled:hover:bg-surface-2"
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-transparent bg-primary px-4 py-2 text-sm font-bold text-primary-foreground hover:bg-accent-ink disabled:cursor-not-allowed disabled:border-line disabled:bg-surface-2 disabled:text-ink-muted disabled:hover:bg-surface-2"
         >
           {saving ? 'Saving…' : 'Save settings'}
         </button>

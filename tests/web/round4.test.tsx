@@ -37,7 +37,7 @@ describe('Round 4 Insights', () => {
 
   it('the pipeline draws one accent bar per stage, scaled to the largest count, with no per-stage colour', () => {
     const html = renderToStaticMarkup(<Insights payload={perf} groupBy="company" onGroupBy={() => {}} />);
-    expect(html.match(/class="grow-x block h-full w-full rounded-full bg-violet"/g)).toHaveLength(2);
+    expect(html.match(/class="grow-x block h-full w-full rounded-full bg-primary"/g)).toHaveLength(2);
     expect(html).toContain('transform:scaleX(1)');
     expect(html).toContain('transform:scaleX(0.2)');
     expect(html).not.toContain('background-color:');

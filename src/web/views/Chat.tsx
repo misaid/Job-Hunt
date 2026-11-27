@@ -113,7 +113,7 @@ export default function Chat({ onOpenSettings, onReview, onOpenJob }: ChatProps)
                 aria-expanded={drawer}
                 aria-controls="chat-side"
                 onClick={(event) => openDrawer(event.detail === 0)}
-                className="chat-icon-btn inline-flex h-10 w-10 flex-none items-center justify-center rounded-xl text-ink-muted outline-none focus-visible:ring-2 focus-visible:ring-violet-ink md:hidden"
+                className="chat-icon-btn inline-flex h-10 w-10 flex-none items-center justify-center rounded-xl text-ink-muted outline-none focus-visible:ring-2 focus-visible:ring-ring md:hidden"
               >
                 <PanelLeft className="h-5 w-5" aria-hidden="true" />
               </button>
@@ -189,7 +189,7 @@ function ChatSide({ ref, chat, open, instant, onSelect, onNew }: {
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               placeholder="Search chats"
-              className="h-9 w-full rounded-xl bg-surface-2 pl-8 pr-2.5 text-sm text-ink outline-none placeholder:text-ink-muted focus-visible:ring-2 focus-visible:ring-violet-ink pointer-coarse:h-11"
+              className="h-9 w-full rounded-xl bg-surface-2 pl-8 pr-2.5 text-sm text-ink outline-none placeholder:text-ink-muted focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:h-11"
             />
           </div>
         )}
@@ -260,7 +260,7 @@ function ChangesView({ chats }: { chats: readonly ChatSummary[] }) {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <label className="sr-only" htmlFor="chat-changes-filter">Show changes from</label>
-          <select id="chat-changes-filter" value={chatId} onChange={(event) => setChatId(event.target.value)} className="h-9 max-w-[16rem] rounded-xl border border-line bg-surface-2 px-2.5 text-sm text-ink outline-none focus-visible:border-violet-ink">
+          <select id="chat-changes-filter" value={chatId} onChange={(event) => setChatId(event.target.value)} className="h-9 max-w-[16rem] rounded-xl border border-line bg-surface-2 px-2.5 text-sm text-ink outline-none focus-visible:border-accent-ink">
             <option value="">All chats</option>
             {chats.filter((c) => !c.unreadable).map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}
           </select>

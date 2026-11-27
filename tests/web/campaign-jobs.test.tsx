@@ -84,7 +84,7 @@ describe('CampaignDetail company link and labels', () => {
     const html = render({ ...base, campaign: { ...base.campaign, companyUrl: 'https://www.linkedin.com/company/acme/', jobUrl: 'https://example.test/job' } });
     expect(html).toContain('>Company<');
     expect(html).toContain('Job posting');
-    const styled = html.match(/font-bold text-violet-ink hover:underline/g) ?? [];
+    const styled = html.match(/font-bold text-accent-foreground hover:underline/g) ?? [];
     expect(styled.length).toBeGreaterThanOrEqual(3);
   });
 });

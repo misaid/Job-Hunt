@@ -29,7 +29,7 @@ const count = (n: number): string => String(Math.round(n));
 
 /** The state glyph sits in the same soft/ink tile the Insights tiles use, so each state keeps one hue in both themes. */
 const GLYPH_TONE: Record<TaskState, string> = {
-  running: 'bg-violet-soft text-violet-ink',
+  running: 'bg-accent text-accent-foreground',
   done: 'bg-mint-soft text-mint-ink',
   failed: 'bg-coral-soft text-coral-ink',
   waiting: 'bg-sun-soft text-sun-ink',
