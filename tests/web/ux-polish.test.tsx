@@ -319,7 +319,11 @@ describe('heatmap contrast', () => {
   };
   const light = block(':root {');
   const dark = block(':root[data-theme="dark"]');
-  const pairs = { none: ['surface-2', 'ink'], low: ['accent-soft', 'accent-ink'], high: ['accent', 'on-accent'] } as const;
+  const pairs = {
+    none: { ground: 'surface-2', ink: 'ink', klass: 'bg-surface-2' },
+    low: { ground: 'accent-soft', ink: 'accent-ink', klass: 'bg-accent-soft' },
+    high: { ground: 'accent', ink: 'on-accent', klass: 'bg-primary' },
+  } as const;
 
   it('maps counts to a level, with the count always readable', () => {
     expect(heatLevel(0, 4)).toBe('none');
@@ -329,10 +333,10 @@ describe('heatmap contrast', () => {
   });
 
   for (const [theme, palette] of [['light', light], ['dark', dark]] as const) {
-    for (const [level, [ground, ink]] of Object.entries(pairs)) {
+    for (const [level, pair] of Object.entries(pairs)) {
       it(`${level} cells meet 4.5:1 in the ${theme} theme`, () => {
-        expect(contrast(palette[ground] as string, palette[ink] as string)).toBeGreaterThanOrEqual(4.5);
-        expect(HEAT_CLASS[level as keyof typeof HEAT_CLASS]).toContain(ground === 'surface-2' ? 'bg-surface-2' : `bg-${ground}`);
+        expect(contrast(palette[pair.ground] as string, palette[pair.ink] as string)).toBeGreaterThanOrEqual(4.5);
+        expect(HEAT_CLASS[level as keyof typeof HEAT_CLASS]).toContain(pair.klass);
       });
     }
   }
