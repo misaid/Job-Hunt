@@ -92,7 +92,7 @@ describe('goal state', () => {
 
 describe('avatar status ring', () => {
   it('uses the status pill hue, a quiet neutral for not reached out, and nothing for new or unknown', () => {
-    expect(ringColorFor('messaged')).toBe('var(--jh-violet)');
+    expect(ringColorFor('messaged')).toBe('var(--jh-accent)');
     expect(ringColorFor('requested')).toBe('var(--jh-sky)');
     expect(ringColorFor('connected')).toBe('var(--jh-mint)');
     expect(ringColorFor('not_reached_out')).toContain('--jh-ink-muted');
@@ -113,7 +113,7 @@ describe('People polish', () => {
   it('rings the avatars of people who have been reached and leaves new people bare', () => {
     render(<People payload={payload} onOpen={() => {}} />);
     const ringOf = (id: string): string | null => document.querySelector(`tr[data-person="${id}"] [data-media="person"]`)?.getAttribute('style') ?? null;
-    expect(ringOf('p1')).toContain('--jh-violet');
+    expect(ringOf('p1')).toContain('--jh-accent');
     expect(ringOf('p3')).toContain('--jh-sky');
     expect(ringOf('p2')).toBeNull();
   });

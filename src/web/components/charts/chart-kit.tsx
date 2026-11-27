@@ -2,26 +2,30 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { LucideIcon } from 'lucide-react';
 
 /**
- * Chart colours, as CSS custom properties defined in `index.css` for both
- * themes. Validated with the dataviz skill's palette checker against this
- * app's actual light/dark chart surfaces: lightness band, CVD-adjacent
- * separation, and contrast all pass — the previous ad hoc hex set did not
- * (blue and violet read as the same colour under deuteranopia).
+ * Chart series colours, as CSS custom properties defined in `index.css` for
+ * both themes. A near-monochrome lightness ramp: series 1 is the strongest ink
+ * and each later series steps lighter, so charts stay inside the neutral
+ * system. Validated against this app's actual light/dark chart surfaces for
+ * lightness separation and contrast — the previous ad hoc hex set did not
+ * (adjacent hues collapsed under deuteranopia).
  *
- * Fixed hue order, never cycled past what a chart actually uses — a 6th
+ * Fixed order, never cycled past what a chart actually uses — a 6th
  * category does not get a generated colour, it folds into "Other".
  */
 export const CHART_COLORS = [
-  'var(--lmcp-chart-blue)',
-  'var(--lmcp-chart-orange)',
-  'var(--lmcp-chart-aqua)',
-  'var(--lmcp-chart-yellow)',
-  'var(--lmcp-chart-magenta)',
+  'var(--lmcp-chart-1)',
+  'var(--lmcp-chart-2)',
+  'var(--lmcp-chart-3)',
+  'var(--lmcp-chart-4)',
+  'var(--lmcp-chart-5)',
 ] as const;
 
 export function colorAt(index: number): string {
   return CHART_COLORS[index % CHART_COLORS.length] ?? CHART_COLORS[0];
 }
+
+/** Dash patterns pair with the lightness ramp so the near-monochrome series stay distinguishable in print and for colour-blind readers. */
+export const CHART_DASH: readonly (string | undefined)[] = [undefined, '6 4', '2 4', '10 5', '1 5'];
 
 /** One hue, light→dark, for a value that moves through an ordered sequence of stages rather than naming distinct categories — the funnel. */
 export const FUNNEL_COLORS = [
@@ -32,8 +36,8 @@ export const FUNNEL_COLORS = [
   'var(--lmcp-chart-funnel-5)',
 ] as const;
 
-/** The single series colour for a magnitude-by-category bar chart (one metric, many nominal categories — no identity to carry, so every bar is the same hue). */
-export const SERIES_COLOR = 'var(--lmcp-chart-blue)';
+/** The single series colour for a magnitude-by-category bar chart (one metric, many nominal categories — no identity to carry, so every bar is the same shade). */
+export const SERIES_COLOR = 'var(--lmcp-chart-1)';
 
 /** The card surface a chart sits on, used as the 2px gap/ring between touching marks — never a drawn border. */
 export const SURFACE_COLOR = 'var(--lmcp-card)';

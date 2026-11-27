@@ -1,7 +1,7 @@
 import { Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import type { RatePoint } from '../../../shared/analytics-contract';
 import { formatBucket, formatPercent } from '@/lib/format';
-import { AXIS_TICK, ChartFrame, CHART_COLORS, legendLabel } from './chart-kit';
+import { AXIS_TICK, ChartFrame, CHART_COLORS, CHART_DASH, legendLabel } from './chart-kit';
 
 export interface RatesChartProps {
   points: RatePoint[];
@@ -89,9 +89,9 @@ export function RatesChart({ points }: RatesChartProps) {
             />
             <Tooltip labelFormatter={(label) => formatBucket(dayOf(Number(label)))} formatter={tooltipFormat} />
             <Legend wrapperStyle={{ fontSize: 11 }} formatter={legendLabel} />
-            <Line type="linear" dataKey="accept" name="Accept rate" stroke={CHART_COLORS[0]} strokeWidth={2} dot={{ r: 4 }} connectNulls isAnimationActive={false} />
-            <Line type="linear" dataKey="reply" name="Reply rate" stroke={CHART_COLORS[1]} strokeWidth={2} dot={{ r: 4 }} connectNulls isAnimationActive={false} />
-            <Line type="linear" dataKey="acceptFew" name="Accept rate" legendType="none" stroke={CHART_COLORS[0]} strokeWidth={0} dot={hollow(CHART_COLORS[0])} activeDot={false} isAnimationActive={false} />
+            <Line type="linear" dataKey="accept" name="Accept rate" stroke={CHART_COLORS[0]} strokeDasharray={CHART_DASH[0]} strokeWidth={2} dot={{ r: 4 }} connectNulls isAnimationActive={false} />
+            <Line type="linear" dataKey="reply" name="Reply rate" stroke={CHART_COLORS[1]} strokeDasharray={CHART_DASH[1]} strokeWidth={2} dot={{ r: 4 }} connectNulls isAnimationActive={false} />
+            <Line type="linear" dataKey="acceptFew" name="Accept rate" legendType="none" stroke={CHART_COLORS[0]} strokeDasharray={CHART_DASH[0]} strokeWidth={0} dot={hollow(CHART_COLORS[0])} activeDot={false} isAnimationActive={false} />
           </LineChart>
         </ResponsiveContainer>
       </ChartFrame>

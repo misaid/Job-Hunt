@@ -260,7 +260,7 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
               <TableRow
                 key={person.id}
                 data-person={person.id}
-                className={`group/row hover:bg-violet-soft/50 focus-within:bg-violet-soft/50 ${onOpen ? 'cursor-pointer' : ''}`}
+                className={`group/row hover:bg-accent/50 focus-within:bg-accent/50 ${onOpen ? 'cursor-pointer' : ''}`}
                 onClick={onOpen ? () => onOpen(person.id) : undefined}
               >
                 <TableCell className="max-w-0 px-2 py-1.5">
@@ -270,7 +270,7 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
                     <button
                       type="button"
                       onClick={(event) => { event.stopPropagation(); onOpen(person.id); }}
-                      className="flex w-full min-w-0 max-w-full items-center gap-2 rounded-lg text-left font-medium hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-ink focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
+                      className="flex w-full min-w-0 max-w-full items-center gap-2 rounded-lg text-left font-medium hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
                     >
                       <MediaCell kind="person" mediaKey={person.mediaKey} label={person.name} ring={ringColorFor(person.status)} />
                     </button>
@@ -333,7 +333,7 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
                     >
                       <ExternalLink className="h-3.5 w-3.5 pointer-coarse:h-5 pointer-coarse:w-5" aria-hidden="true" />
                     </a>
-                    {onOpen ? <ChevronRight className="h-3.5 w-3.5 text-violet-ink transition-transform duration-150 ease-out group-hover/row:translate-x-0.5 motion-reduce:transition-none motion-reduce:group-hover/row:translate-x-0" aria-hidden="true" /> : null}
+                    {onOpen ? <ChevronRight className="h-3.5 w-3.5 text-accent-foreground transition-transform duration-150 ease-out group-hover/row:translate-x-0.5 motion-reduce:transition-none motion-reduce:group-hover/row:translate-x-0" aria-hidden="true" /> : null}
                   </div>
                 </TableCell>
               </TableRow>
@@ -355,7 +355,7 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
                   type="button"
                   aria-label={`Page ${item + 1}`}
                   aria-current={item === current ? 'page' : undefined}
-                  className={`h-7 min-w-7 rounded-lg px-2 font-bold tabular-nums max-sm:hidden pointer-coarse:h-11 pointer-coarse:min-w-11 ${item === current ? 'bg-violet text-on-violet' : 'text-ink hover:bg-surface'}`}
+                  className={`h-7 min-w-7 rounded-lg px-2 font-bold tabular-nums max-sm:hidden pointer-coarse:h-11 pointer-coarse:min-w-11 ${item === current ? 'bg-primary text-primary-foreground' : 'text-ink hover:bg-surface'}`}
                   onClick={() => goToPage(item)}
                 >
                   {item + 1}

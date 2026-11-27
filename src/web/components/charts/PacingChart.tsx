@@ -36,7 +36,7 @@ export function PacingChart({ rows }: PacingChartProps) {
               aria-valuenow={Math.min(row.today, row.dailyCap)}
               className="h-2 overflow-hidden rounded-full bg-surface-2 max-sm:col-span-2 sm:col-start-2 sm:row-start-1"
             >
-              <span className="block h-full rounded-full bg-violet" style={{ width: `${share}%` }} />
+              <span className="block h-full rounded-full bg-primary" style={{ width: `${share}%` }} />
             </span>
           </li>
         );
