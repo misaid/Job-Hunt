@@ -36,7 +36,7 @@ function NeedYouKpi({ count, queued, rows }: { count: number; queued: number; ro
           <span className="text-base font-bold text-ink">{count === 1 ? "person is" : "people are"} waiting on you</span>
         </p>
         {count === 0 ? null : (
-          <a href="#/outreach" className="link inline-flex min-h-10 items-center rounded-xl bg-violet px-4 text-sm font-bold text-on-violet">
+          <a href="#/outreach" className="link inline-flex min-h-10 items-center rounded-xl bg-primary px-4 text-sm font-bold text-primary-foreground">
             Open Outreach
           </a>
         )}
@@ -137,7 +137,7 @@ export default function Insights(props: InsightsProps) {
                   {/* One accent for every bar: the label names the stage and the number is the content, so colour has nothing to add. */}
                   <span className="w-28 text-ink-muted">{row.label}</span>
                   <span className="h-2 flex-1 overflow-hidden rounded-full bg-surface-2">
-                    <span className="grow-x block h-full w-full rounded-full bg-violet" style={{ transform: `scaleX(${row.count / maxPipeline})` }} />
+                    <span className="grow-x block h-full w-full rounded-full bg-primary" style={{ transform: `scaleX(${row.count / maxPipeline})` }} />
                   </span>
                   <b className={`w-6 text-right tabular-nums ${row.count === 0 ? 'text-ink-muted' : 'text-ink'}`}>{row.count}</b>
                 </li>

@@ -22,7 +22,7 @@ import type { SnoozedEntry } from '../../shared/analytics-contract';
 
 const CHECK_FAILED_TEXT = 'Could not check the draft. Try again.';
 
-const TONE_FLAG = { mint: 'bg-mint-soft text-mint-ink', violet: 'bg-violet-soft text-violet-ink', sun: 'bg-sun-soft text-sun-ink' } as const;
+const TONE_FLAG = { mint: 'bg-mint-soft text-mint-ink', accent: 'bg-accent text-accent-foreground', sun: 'bg-sun-soft text-sun-ink' } as const;
 
 /** What the keyboard can ask of the open person; the pane keeps this current and Outreach calls it. */
 interface PaneCommands { read: () => void; review: () => void; snooze: () => void }
@@ -282,7 +282,7 @@ function TriageBar({ progress, sent, snoozedCount, position, count, disabled, on
         </div>
       </div>
       <div role="progressbar" aria-label="Triage progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress.percent} className="h-2 overflow-hidden rounded-full bg-surface-2">
-        <div className="h-full rounded-full bg-violet transition-[width] duration-300 ease-[var(--ease-out)]" style={{ width: `${progress.percent}%` }} />
+        <div className="h-full rounded-full bg-primary transition-[width] duration-300 ease-[var(--ease-out)]" style={{ width: `${progress.percent}%` }} />
       </div>
     </div>
   );
@@ -297,7 +297,7 @@ function SnoozedList({ rows, onWake, className = '' }: { rows: readonly SnoozedR
             <b className="block truncate text-sm text-ink">{row.title}</b>
             <small className="block truncate text-xs text-ink-muted">{backLabel(row.until, new Date())}</small>
           </span>
-          <button type="button" aria-label={`Wake ${row.title} now`} className="min-h-6 shrink-0 rounded-lg bg-violet-soft px-2.5 py-1 text-xs font-bold text-violet-ink pointer-coarse:min-h-11 pointer-coarse:px-3.5" onClick={() => onWake(row.personId)}>Wake now</button>
+          <button type="button" aria-label={`Wake ${row.title} now`} className="min-h-6 shrink-0 rounded-lg bg-accent px-2.5 py-1 text-xs font-bold text-accent-foreground pointer-coarse:min-h-11 pointer-coarse:px-3.5" onClick={() => onWake(row.personId)}>Wake now</button>
         </li>
       ))}
     </ul>
@@ -337,7 +337,7 @@ function Queue({ groups, currentId, onPick, disabled, snoozed, onWake }: { group
                         disabled={disabled}
                         title={disabled ? 'Wait for the send to finish' : undefined}
                         onClick={() => onPick(entry.personId)}
-                        className={`pick-row block h-full w-full rounded-xl px-2.5 py-2.5 text-left ${on ? 'bg-violet-soft' : 'bg-surface-2/60 hover:bg-surface-2 lg:bg-transparent lg:hover:bg-surface-2'}`}
+                        className={`pick-row block h-full w-full rounded-xl px-2.5 py-2.5 text-left ${on ? 'bg-accent' : 'bg-surface-2/60 hover:bg-surface-2 lg:bg-transparent lg:hover:bg-surface-2'}`}
                       >
                         <span className="flex items-center gap-2.5">
                           <FitRing fit={entry.score ?? null} size={36}><Media kind="person" mediaKey={entry.mediaKey} label={entry.title} className="h-9 w-9" /></FitRing>
@@ -657,7 +657,7 @@ function PersonPane({ personId, mediaKey, title, subtitle, score, rung, snoozedA
             <div className="flex min-w-0 items-start gap-3">
               <h2 ref={headingRef} tabIndex={-1} className="min-w-0 flex-1 break-words text-xl font-extrabold leading-tight text-ink outline-none">{title}</h2>
               {/* Going to the person is navigation, so it sits with their name instead of among the actions on them. */}
-              {onOpenPerson === undefined ? null : <button type="button" disabled={locked} className="-mr-1 inline-flex h-7 flex-none items-center rounded-md px-1 text-sm font-bold text-violet-ink outline-none focus-visible:ring-2 focus-visible:ring-violet-ink disabled:opacity-50 [@media(hover:hover)_and_(pointer:fine)]:hover:underline pointer-coarse:h-11" onClick={() => onOpenPerson(personId)}>Open person →</button>}
+              {onOpenPerson === undefined ? null : <button type="button" disabled={locked} className="-mr-1 inline-flex h-7 flex-none items-center rounded-md px-1 text-sm font-bold text-accent-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 [@media(hover:hover)_and_(pointer:fine)]:hover:underline pointer-coarse:h-11" onClick={() => onOpenPerson(personId)}>Open person →</button>}
             </div>
             <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
               <small className="min-w-0 break-words text-ink-muted">{subtitle}</small>
@@ -766,15 +766,15 @@ export function ComposeView({ name, waiting, draft, check, checks, busy, editLoc
       <div className={`${picker !== undefined && draft === null ? 'mt-1' : 'mt-3'} flex flex-wrap items-center gap-2 [&>button:first-child]:max-sm:flex-1`}>
         {draft === null ? (
           waiting ? (
-            <Button type="button" variant="cta" disabled={busy || readonly || (browserBusy !== null && !busy)} title={readonly ? READONLY_TEXT : browserBusy !== null && !busy ? browserBusyText(browserBusy) : undefined} onClick={onRead} className="px-3.5 disabled:pointer-events-auto disabled:cursor-not-allowed disabled:hover:bg-violet pointer-coarse:h-11">
+            <Button type="button" variant="cta" disabled={busy || readonly || (browserBusy !== null && !busy)} title={readonly ? READONLY_TEXT : browserBusy !== null && !busy ? browserBusyText(browserBusy) : undefined} onClick={onRead} className="px-3.5 disabled:pointer-events-auto disabled:cursor-not-allowed disabled:hover:bg-primary pointer-coarse:h-11">
               <span key={busy ? 'busy' : 'idle'} className="swap-in">{busy ? 'Reading…' : 'Read thread and draft'}</span>
             </Button>
           ) : null
         ) : (
-          <Button ref={reviewRef} type="button" variant="cta" disabled={!gate.enabled || readonly} title={readonly ? READONLY_TEXT : gate.reason ?? undefined} onClick={onReview} className="px-3.5 disabled:pointer-events-auto disabled:cursor-not-allowed disabled:hover:bg-violet pointer-coarse:h-11">Review and send</Button>
+          <Button ref={reviewRef} type="button" variant="cta" disabled={!gate.enabled || readonly} title={readonly ? READONLY_TEXT : gate.reason ?? undefined} onClick={onReview} className="px-3.5 disabled:pointer-events-auto disabled:cursor-not-allowed disabled:hover:bg-primary pointer-coarse:h-11">Review and send</Button>
         )}
         {draft === null ? (
-          <button type="button" disabled={busy || readonly} className="inline-flex h-8 items-center rounded-lg text-sm font-bold text-violet-ink hover:underline disabled:cursor-not-allowed disabled:opacity-50 pointer-coarse:h-11" onClick={onWriteOwn}>Write my own</button>
+          <button type="button" disabled={busy || readonly} className="inline-flex h-8 items-center rounded-lg text-sm font-bold text-accent-foreground hover:underline disabled:cursor-not-allowed disabled:opacity-50 pointer-coarse:h-11" onClick={onWriteOwn}>Write my own</button>
         ) : null}
       </div>
       {children === undefined || children === null ? null : <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-2 border-t border-line pt-3">{children}</div>}
@@ -848,7 +848,7 @@ export function ThreadView({ name, conversation: convo }: { name: string; conver
       {count === 0 ? <p className="text-sm text-ink-muted">No messages.</p> : (
         <div ref={windowRef} role="log" aria-label={`Conversation with ${name}`} tabIndex={0} data-more={more} onScroll={(event) => setMore(event.currentTarget.scrollTop > 0)} className="thread-window max-h-[clamp(12rem,calc(100dvh-36rem),40rem)] space-y-2 overflow-y-auto overscroll-contain">
           {convo.messages.map((bubble) => (
-            <div key={bubble.id} className={`max-w-[85%] rounded-2xl px-3 py-2 text-sm ${bubble.direction === 'out' ? 'ml-auto bg-violet text-on-violet' : 'bg-surface-2 text-ink'}`}>
+            <div key={bubble.id} className={`max-w-[85%] rounded-2xl px-3 py-2 text-sm ${bubble.direction === 'out' ? 'ml-auto bg-primary text-primary-foreground' : 'bg-surface-2 text-ink'}`}>
               <small className="block text-[11px]">
                 {bubble.direction === 'out' ? 'You' : name} · {bubble.label ?? formatAge(bubble.at, new Date())}{bubble.unopened ? ' · Preview only' : ''}
               </small>

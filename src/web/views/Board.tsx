@@ -147,7 +147,7 @@ export default function Board({ payload, onOpenJob, onNudge, now }: BoardProps) 
             placeholder="Search title or company"
             value={boardQuery}
             onChange={(event) => setBoardQuery(event.target.value)}
-            className="order-last h-11 w-full rounded-xl bg-surface-2 px-3 text-sm outline-none placeholder:text-ink-muted focus-visible:ring-2 focus-visible:ring-violet-ink sm:order-none sm:h-9 sm:w-auto sm:max-w-64 pointer-coarse:sm:h-11"
+            className="order-last h-11 w-full rounded-xl bg-surface-2 px-3 text-sm outline-none placeholder:text-ink-muted focus-visible:ring-2 focus-visible:ring-ring sm:order-none sm:h-9 sm:w-auto sm:max-w-64 pointer-coarse:sm:h-11"
           />
         ) : null}
         <AddApplication onAdd={add} />
@@ -230,16 +230,16 @@ function Columns({ jobs, onOpenJob, onClear, onAdvance, onDrop, onRestore, onRej
               <section
                 key={stage.id}
                 data-stage={stage.id}
-                className={`stage-pane min-h-40 rounded-2xl p-2.5 transition-colors duration-200 max-md:min-h-0 ${mobileStage === stage.id ? '' : 'max-md:hidden'} ${over === stage.id ? 'bg-violet-soft ring-1 ring-inset ring-violet-ink/40' : 'bg-surface-2'}`}
+                className={`stage-pane min-h-40 rounded-2xl p-2.5 transition-colors duration-200 max-md:min-h-0 ${mobileStage === stage.id ? '' : 'max-md:hidden'} ${over === stage.id ? 'bg-accent ring-1 ring-inset ring-ring/40' : 'bg-surface-2'}`}
               >
-                <h2 tabIndex={-1} data-stage-heading={stage.id} className="mb-2 flex items-center gap-2 whitespace-nowrap px-1 text-sm font-bold text-ink outline-none focus-visible:ring-2 focus-visible:ring-violet-ink max-md:sr-only md:sticky md:top-[var(--jh-sticky-top)] md:z-10 md:-mx-2.5 md:-mt-2.5 md:mb-2.5 md:rounded-t-2xl md:bg-inherit md:px-[22px] md:pb-2.5 md:pt-3 md:after:absolute md:after:inset-x-2.5 md:after:bottom-0 md:after:h-px md:after:bg-line">{stage.name}<span className="text-xs font-semibold tabular-nums text-ink-muted">{column.length}</span></h2>
+                <h2 tabIndex={-1} data-stage-heading={stage.id} className="mb-2 flex items-center gap-2 whitespace-nowrap px-1 text-sm font-bold text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring max-md:sr-only md:sticky md:top-[var(--jh-sticky-top)] md:z-10 md:-mx-2.5 md:-mt-2.5 md:mb-2.5 md:rounded-t-2xl md:bg-inherit md:px-[22px] md:pb-2.5 md:pt-3 md:after:absolute md:after:inset-x-2.5 md:after:bottom-0 md:after:h-px md:after:bg-line">{stage.name}<span className="text-xs font-semibold tabular-nums text-ink-muted">{column.length}</span></h2>
                 <AnimatePresence mode="popLayout" initial={false}>
                   {column.map((job) => (
                     <JobCard key={job.id} job={job} onOpenJob={onOpenJob} onClear={onClear} onAdvance={onAdvance} onDrop={onDrop} onHover={setOver} onReject={onReject} {...(onNudge === undefined ? {} : { onNudge })} now={clock} />
                   ))}
                 </AnimatePresence>
                 {column.length === 0 ? (
-                  <p className={`rounded-xl border-2 border-dashed px-3 py-6 text-center text-sm transition-colors duration-200 ${over === stage.id ? 'border-violet/60 text-violet-ink' : 'border-ink-muted/30 text-ink-muted'}`}>
+                  <p className={`rounded-xl border-2 border-dashed px-3 py-6 text-center text-sm transition-colors duration-200 ${over === stage.id ? 'border-primary/60 text-accent-foreground' : 'border-ink-muted/30 text-ink-muted'}`}>
                     {over === stage.id ? 'Drop here' : 'Nothing here'}
                   </p>
                 ) : null}
@@ -332,7 +332,7 @@ export function JobsList({ jobs, onOpenJob, onStage, initialFilter = 'all' }: { 
           placeholder="Search title or company"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          className="h-9 min-w-52 rounded-xl bg-surface-2 px-3 text-sm outline-none placeholder:text-ink-muted focus-visible:ring-2 focus-visible:ring-violet-ink max-sm:w-full pointer-coarse:h-11"
+          className="h-9 min-w-52 rounded-xl bg-surface-2 px-3 text-sm outline-none placeholder:text-ink-muted focus-visible:ring-2 focus-visible:ring-ring max-sm:w-full pointer-coarse:h-11"
         />
         <Segmented<ListFilter> label="Stage filter" scroll value={filter} onChange={setFilter} options={[['all', 'Open'], ['campaign_started', 'Campaign started'], ['applied', 'Applied'], ['phone_screen', 'Phone'], ['onsite', 'Onsite'], ['offer', 'Offer'], ['skipped', 'Archived'], ['rejected', 'Rejected']]} />
         <span className="flex-1" />
@@ -386,7 +386,7 @@ function AddApplication({ onAdd }: { onAdd: (title: string, company: string) => 
   const [title, setTitle] = useState('');
   const [company, setCompany] = useState('');
   if (!open) {
-    return <button type="button" className="rounded-xl bg-violet px-3 py-1.5 text-sm font-bold text-on-violet pointer-coarse:min-h-11 pointer-coarse:px-4" onClick={() => setOpen(true)}>+ Add application</button>;
+    return <button type="button" className="rounded-xl bg-primary px-3 py-1.5 text-sm font-bold text-primary-foreground pointer-coarse:min-h-11 pointer-coarse:px-4" onClick={() => setOpen(true)}>+ Add application</button>;
   }
   const submit = async (event: React.FormEvent): Promise<void> => {
     event.preventDefault();
@@ -397,12 +397,12 @@ function AddApplication({ onAdd }: { onAdd: (title: string, company: string) => 
       setOpen(false);
     }
   };
-  const field = 'rounded-xl bg-surface px-3 py-1.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-violet-ink pointer-coarse:min-h-11 max-sm:w-full';
+  const field = 'rounded-xl bg-surface px-3 py-1.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11 max-sm:w-full';
   return (
     <form className="flex flex-wrap items-center gap-2" onSubmit={(event) => { void submit(event); }}>
       <input className={field} aria-label="Job title" placeholder="Job title" value={title} onChange={(event) => setTitle(event.target.value)} />
       <input className={field} aria-label="Company" placeholder="Company" value={company} onChange={(event) => setCompany(event.target.value)} />
-      <button type="submit" className="rounded-xl bg-violet px-3 py-1.5 text-sm font-bold text-on-violet pointer-coarse:min-h-11 pointer-coarse:px-5">Add</button>
+      <button type="submit" className="rounded-xl bg-primary px-3 py-1.5 text-sm font-bold text-primary-foreground pointer-coarse:min-h-11 pointer-coarse:px-5">Add</button>
       <button type="button" className="rounded-xl bg-surface-2 px-3 py-1.5 text-sm font-bold pointer-coarse:min-h-11 pointer-coarse:px-5" onClick={() => setOpen(false)}>Cancel</button>
     </form>
   );

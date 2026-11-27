@@ -59,12 +59,12 @@ function ModelRow({ model, checked, onPick, name }: { model: ChatModelOption; ch
   return (
     <label
       className={cn(
-        'flex min-h-12 cursor-pointer items-center gap-3 px-3.5 py-2.5 has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:-outline-offset-2 has-[:focus-visible]:outline-violet-ink',
-        checked ? 'bg-violet-soft' : 'chat-row',
+        'flex min-h-12 cursor-pointer items-center gap-3 px-3.5 py-2.5 has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:-outline-offset-2 has-[:focus-visible]:outline-ring',
+        checked ? 'bg-accent' : 'chat-row',
       )}
     >
       <input type="radio" name={name} value={model.id} checked={checked} onChange={() => onPick(model.id)} className="peer sr-only" />
-      <span aria-hidden="true" className="h-4 w-4 flex-none rounded-full shadow-[inset_0_0_0_2px_var(--jh-line)] peer-checked:shadow-[inset_0_0_0_5px_var(--jh-violet)]" />
+      <span aria-hidden="true" className="h-4 w-4 flex-none rounded-full shadow-[inset_0_0_0_2px_var(--jh-line)] peer-checked:shadow-[inset_0_0_0_5px_var(--jh-accent)]" />
       <span className="min-w-0 flex-1">
         <span className="block truncate text-sm font-bold text-ink">{label}</span>
         <span className="block truncate text-xs text-ink-muted">{maker} · {formatContext(model.contextLength)} context</span>
@@ -331,7 +331,7 @@ export default function ChatConnectionCard({ hostname }: { hostname?: string } =
                 )}
               </div>
             ) : (
-              <button type="button" onClick={() => setSearching(true)} className="w-fit rounded-md text-sm font-bold text-violet-ink outline-none focus-visible:ring-2 focus-visible:ring-violet-ink [@media(hover:hover)_and_(pointer:fine)]:hover:underline pointer-coarse:min-h-11">
+              <button type="button" onClick={() => setSearching(true)} className="w-fit rounded-md text-sm font-bold text-accent-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)_and_(pointer:fine)]:hover:underline pointer-coarse:min-h-11">
                 Search all OpenRouter models
               </button>
             )
@@ -367,7 +367,7 @@ export default function ChatConnectionCard({ hostname }: { hostname?: string } =
             <button
               type="submit"
               disabled={busy !== null}
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-transparent bg-violet px-4 py-2 text-sm font-bold text-on-violet hover:bg-violet-ink disabled:cursor-not-allowed disabled:border-line disabled:bg-surface-2 disabled:text-ink-muted disabled:hover:bg-surface-2 pointer-coarse:h-11"
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-transparent bg-primary px-4 py-2 text-sm font-bold text-primary-foreground hover:bg-accent-ink disabled:cursor-not-allowed disabled:border-line disabled:bg-surface-2 disabled:text-ink-muted disabled:hover:bg-surface-2 pointer-coarse:h-11"
             >
               {busy === 'save' ? 'Saving…' : 'Save'}
             </button>

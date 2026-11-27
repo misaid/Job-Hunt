@@ -195,7 +195,7 @@ export default function ChatBuddy({ tab, onExpand, onOpenSettings, onReview, onO
         <button
           ref={buddyRef}
           type="button"
-          className="buddy outline-none focus-visible:ring-2 focus-visible:ring-violet-ink focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
+          className="buddy outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
           data-mood={mood}
           aria-label={buddyLabel(newReply)}
           aria-haspopup="dialog"
@@ -231,7 +231,7 @@ export default function ChatBuddy({ tab, onExpand, onOpenSettings, onReview, onO
                 aria-controls={menu ? menuId : undefined}
                 aria-label={`Chat: ${title}. Switch chats`}
                 onClick={() => setMenu((v) => !v)}
-                className="buddy-switch outline-none focus-visible:ring-2 focus-visible:ring-violet-ink"
+                className="buddy-switch outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <span data-chat-title className="min-w-0 truncate">{title}</span>
                 <ChevronDown className="buddy-switch-chev h-3.5 w-3.5 flex-none" aria-hidden="true" />
@@ -239,13 +239,13 @@ export default function ChatBuddy({ tab, onExpand, onOpenSettings, onReview, onO
               <small className="block truncate pl-1.5 text-xs text-ink-muted">{chat.ready ? `${modelLabel(model)} · draft only` : 'Not connected'}</small>
             </div>
             <div className="flex flex-none gap-1">
-              <button type="button" aria-label="New chat" title="New chat" onClick={() => pick(null)} className="buddy-icon-btn chat-icon-btn outline-none focus-visible:ring-2 focus-visible:ring-violet-ink">
+              <button type="button" aria-label="New chat" title="New chat" onClick={() => pick(null)} className="buddy-icon-btn chat-icon-btn outline-none focus-visible:ring-2 focus-visible:ring-ring">
                 <Plus className="h-4 w-4" aria-hidden="true" />
               </button>
-              <button type="button" aria-label="Open full chat" title="Open full chat" onClick={onExpand} className="buddy-icon-btn chat-icon-btn outline-none focus-visible:ring-2 focus-visible:ring-violet-ink">
+              <button type="button" aria-label="Open full chat" title="Open full chat" onClick={onExpand} className="buddy-icon-btn chat-icon-btn outline-none focus-visible:ring-2 focus-visible:ring-ring">
                 <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
-              <button type="button" aria-label="Close" title="Close" onClick={() => close(false, true)} className="buddy-icon-btn chat-icon-btn outline-none focus-visible:ring-2 focus-visible:ring-violet-ink">
+              <button type="button" aria-label="Close" title="Close" onClick={() => close(false, true)} className="buddy-icon-btn chat-icon-btn outline-none focus-visible:ring-2 focus-visible:ring-ring">
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>
@@ -254,7 +254,7 @@ export default function ChatBuddy({ tab, onExpand, onOpenSettings, onReview, onO
                 {/* The same list as the Chat tab's, cut to the most recent few: same groups, same rows. */}
                 <ChatList chats={chat.chats} activeId={chat.activeId} onSelect={pick} limit={RECENT} emptyText="No saved chats yet. This one is saved when you send the first message." />
                 <div className="mt-1 border-t border-line pt-1">
-                  <button type="button" onClick={() => { setMenu(false); onExpand(); }} className="chat-list-row chat-list-pick text-sm font-bold text-violet-ink">
+                  <button type="button" onClick={() => { setMenu(false); onExpand(); }} className="chat-list-row chat-list-pick text-sm font-bold text-accent-foreground">
                     All chats
                   </button>
                 </div>

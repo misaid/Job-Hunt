@@ -89,7 +89,7 @@ function Trace({ steps, count, live, durationMs, startedAt }: { steps: readonly 
         onClick={(event) => { setInstant(event.detail === 0); setManual(!open); }}
         className="chat-trace-line"
       >
-        <Sparkles className={cn('h-3.5 w-3.5 flex-none', live ? 'text-violet-ink' : '')} aria-hidden="true" />
+        <Sparkles className={cn('h-3.5 w-3.5 flex-none', live ? 'text-accent-foreground' : '')} aria-hidden="true" />
         {live ? (
           <>
             <span className="chat-shimmer font-semibold text-ink">{steps.length > 0 ? 'Running tools' : count === 0 ? 'Thinking' : 'Working'}</span>
@@ -159,7 +159,7 @@ export function JobRows({ jobs, onOpenJob }: { jobs: readonly JobView[]; onOpenJ
         );
         const row = 'flex w-full items-center gap-2.5 bg-surface px-3 py-2 [&+&]:border-t [&+&]:border-line';
         return job.id !== null && onOpenJob !== undefined ? (
-          <button key={job.key} type="button" onClick={() => onOpenJob(job.id as string)} aria-label={`Open ${job.title} at ${job.company}`} className={cn(row, 'outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-violet-ink chat-row')}>{body}</button>
+          <button key={job.key} type="button" onClick={() => onOpenJob(job.id as string)} aria-label={`Open ${job.title} at ${job.company}`} className={cn(row, 'outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring chat-row')}>{body}</button>
         ) : (
           <div key={job.key} className={row}>{body}</div>
         );
@@ -187,11 +187,11 @@ export function DraftCards({ drafts, onReview }: { drafts: readonly DraftView[];
         </small>
         {drafts.length > 1 ? (
           <span className="inline-flex items-center gap-1 text-xs tabular-nums text-ink-muted">
-            <button type="button" aria-label="Previous draft" disabled={at === 0} onClick={() => setIndex(at - 1)} className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-ink-muted outline-none focus-visible:ring-2 focus-visible:ring-violet-ink disabled:opacity-40 chat-icon-btn">
+            <button type="button" aria-label="Previous draft" disabled={at === 0} onClick={() => setIndex(at - 1)} className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-ink-muted outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40 chat-icon-btn">
               <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
             {`${at + 1} of ${drafts.length}`}
-            <button type="button" aria-label="Next draft" disabled={at === drafts.length - 1} onClick={() => setIndex(at + 1)} className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-ink-muted outline-none focus-visible:ring-2 focus-visible:ring-violet-ink disabled:opacity-40 chat-icon-btn">
+            <button type="button" aria-label="Next draft" disabled={at === drafts.length - 1} onClick={() => setIndex(at + 1)} className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-ink-muted outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40 chat-icon-btn">
               <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
           </span>
@@ -296,7 +296,7 @@ export function ChatThread({ turns, live, connection, onReview, onOpenJob, empty
       {/* While a run streams the log is busy, so its rows and partial text are not read out one by one; the step line
           below is the only thing spoken until the run ends and the saved answer lands in the log. */}
       {live === null ? null : <p role="status" className="sr-only">{liveStepText(live.events)}</p>}
-      <div ref={windowRef} role="log" aria-label={label} aria-busy={live !== null} tabIndex={0} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto overscroll-contain outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-violet-ink [scrollbar-gutter:stable]">
+      <div ref={windowRef} role="log" aria-label={label} aria-busy={live !== null} tabIndex={0} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto overscroll-contain outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [scrollbar-gutter:stable]">
         {nothing ? empty ?? null : (
           <div className={cn('chat-col', compact ? 'chat-col-compact space-y-5' : 'space-y-7')}>
             {turns.map((turn, i) => {
@@ -415,18 +415,18 @@ export function ChatComposer({ ready, running, model, onSend, onStop, onOpenSett
         className="block w-full resize-none bg-transparent px-2 py-1.5 text-[15px] leading-6 text-ink outline-none placeholder:text-ink-muted disabled:cursor-not-allowed"
       />
       <div className="mt-1 flex items-center gap-2">
-        <button type="button" onClick={onOpenSettings} aria-label={`Model: ${modelLabel(model)}. Change it in Settings`} className="inline-flex h-8 max-w-[60%] items-center gap-1 rounded-full px-2.5 text-xs font-semibold text-ink-muted outline-none focus-visible:ring-2 focus-visible:ring-violet-ink chat-soft pointer-coarse:h-10">
+        <button type="button" onClick={onOpenSettings} aria-label={`Model: ${modelLabel(model)}. Change it in Settings`} className="inline-flex h-8 max-w-[60%] items-center gap-1 rounded-full px-2.5 text-xs font-semibold text-ink-muted outline-none focus-visible:ring-2 focus-visible:ring-ring chat-soft pointer-coarse:h-10">
           <span className="truncate">{modelLabel(model)}</span>
           <ChevronDown className="h-3.5 w-3.5 flex-none" aria-hidden="true" />
         </button>
         {info}
         {showDraftOnly ? <span className={cn(PILL, 'bg-mint-soft text-mint-ink')} title="Chat can read your data and write drafts. Sending stays behind your approval in Outreach.">Draft only</span> : null}
         {running ? (
-          <button type="button" onClick={onStop} aria-label="Stop this run" title="Stop" className="ml-auto inline-flex h-9 w-9 flex-none items-center justify-center rounded-full bg-ink text-canvas outline-none focus-visible:ring-2 focus-visible:ring-violet-ink focus-visible:ring-offset-2 focus-visible:ring-offset-surface pointer-coarse:h-11 pointer-coarse:w-11">
+          <button type="button" onClick={onStop} aria-label="Stop this run" title="Stop" className="ml-auto inline-flex h-9 w-9 flex-none items-center justify-center rounded-full bg-ink text-canvas outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface pointer-coarse:h-11 pointer-coarse:w-11">
             <Square className="h-3.5 w-3.5" fill="currentColor" aria-hidden="true" />
           </button>
         ) : (
-          <button type="submit" aria-label="Send" title="Send (Enter)" disabled={disabled || text.trim() === ''} className="ml-auto inline-flex h-9 w-9 flex-none items-center justify-center rounded-full bg-violet text-on-violet outline-none focus-visible:ring-2 focus-visible:ring-violet-ink focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:opacity-40 chat-cta pointer-coarse:h-11 pointer-coarse:w-11">
+          <button type="submit" aria-label="Send" title="Send (Enter)" disabled={disabled || text.trim() === ''} className="ml-auto inline-flex h-9 w-9 flex-none items-center justify-center rounded-full bg-primary text-primary-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:opacity-40 chat-cta pointer-coarse:h-11 pointer-coarse:w-11">
             <ArrowUp className="h-4 w-4" strokeWidth={2.75} aria-hidden="true" />
           </button>
         )}
@@ -507,7 +507,7 @@ export function RunInfo({ chatId, events, summary, live, maxSteps, maxSpendUsd, 
         aria-expanded={open}
         aria-controls={open ? popId : undefined}
         onClick={(event) => { setInstant(event.detail === 0); setOpen((v) => !v); }}
-        className="chat-icon-btn inline-flex h-8 w-8 items-center justify-center rounded-full text-ink-muted outline-none focus-visible:ring-2 focus-visible:ring-violet-ink pointer-coarse:h-10 pointer-coarse:w-10"
+        className="chat-icon-btn inline-flex h-8 w-8 items-center justify-center rounded-full text-ink-muted outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:h-10 pointer-coarse:w-10"
       >
         <Info className="h-4 w-4" aria-hidden="true" />
       </button>
@@ -611,7 +611,7 @@ export function ChatSuggestions({ onPick, compact = false }: { onPick: (text: st
       <div className={cn('grid gap-2', compact ? 'grid-cols-1' : 'sm:grid-cols-2')}>
         {starters.map(({ text, icon: Icon }) => (
           <button key={text} type="button" onClick={() => onPick(text)} className="chat-starter">
-            <Icon className="h-4 w-4 flex-none text-violet-ink" aria-hidden="true" />
+            <Icon className="h-4 w-4 flex-none text-accent-foreground" aria-hidden="true" />
             <span>{text}</span>
           </button>
         ))}

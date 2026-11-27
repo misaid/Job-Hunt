@@ -268,7 +268,7 @@ export default function PersonDetail({ payload, onBack, onOpenCampaign, onReply,
           href={person.profileUrl}
           rel="noreferrer noopener"
           target="_blank"
-          className="inline-flex shrink-0 items-center gap-1 rounded text-xs font-bold text-violet-ink hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+          className="inline-flex shrink-0 items-center gap-1 rounded text-xs font-bold text-accent-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
         >
           Profile
           <ExternalLink className="h-3 w-3" aria-hidden="true" />
@@ -393,7 +393,7 @@ export default function PersonDetail({ payload, onBack, onOpenCampaign, onReply,
             <button
               type="button"
               disabled={actions.busy !== null}
-              className="rounded font-bold text-violet-ink hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-50"
+              className="rounded font-bold text-accent-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-50"
               onClick={() => { setNoteDraft(''); setEditingNote(true); }}
             >
               Add note

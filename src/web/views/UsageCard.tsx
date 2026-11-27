@@ -88,7 +88,7 @@ function UsageBlocks({ usage }: { usage: UsagePayload }) {
                 <span className="truncate text-ink-muted" title={tool.tool}>{tool.tool}</span>
                 <span className="h-1.5 overflow-hidden rounded-full bg-surface-2" aria-hidden="true">
                   {/* Scaled, never resized: it grows from the left with no layout work. */}
-                  <span data-bar className="grow-x block h-full w-full rounded-full bg-violet" style={{ transform: `scaleX(${tool.returnedTokensEst / maxReturned})` }} />
+                  <span data-bar className="grow-x block h-full w-full rounded-full bg-primary" style={{ transform: `scaleX(${tool.returnedTokensEst / maxReturned})` }} />
                 </span>
                 <b className="text-right tabular-nums text-ink">~{formatTokens(tool.returnedTokensEst)}</b>
               </li>
