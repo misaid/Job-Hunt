@@ -41,7 +41,8 @@ describe('neutral shell primitives', () => {
     const field = readFileSync('src/web/components/Field.tsx', 'utf8');
     expect(field).toContain('focus-visible:border-accent-ink');
     const segmented = readFileSync('src/web/components/Segmented.tsx', 'utf8');
-    expect(segmented).toContain('bg-accent');
+    // The active option is a raised neutral surface inside the recessed track, not a chromatic accent.
+    expect(segmented).toContain('bg-surface');
   });
 
   it('hovers primary actions with the defined accent-ink colour', () => {
