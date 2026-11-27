@@ -39,8 +39,8 @@
   --lmcp-popover-foreground: var(--jh-ink);
   /* The one accent: used for primary actions, the active tab, selection, and
      focus — never as page decoration. */
-  --lmcp-primary: var(--jh-violet);
-  --lmcp-primary-foreground: var(--jh-on-violet);
+  --lmcp-primary: var(--jh-accent);
+  --lmcp-primary-foreground: var(--jh-on-accent);
   --lmcp-secondary: var(--jh-surface-2);
   --lmcp-secondary-foreground: var(--jh-ink);
   --lmcp-muted: var(--jh-surface-2);
@@ -51,49 +51,49 @@
   --lmcp-destructive-foreground: var(--jh-coral-soft);
   --lmcp-border: var(--jh-line);
   --lmcp-input: var(--jh-line);
-  --lmcp-ring: var(--jh-violet-ink);
+  --lmcp-ring: var(--jh-accent-ink);
 
-  /* Chart palette: the app's own accent tokens (violet, coral, mint, sun, sky), so charts
-     follow both themes. Categorical: fixed hue order, never cycled past what a chart
-     actually uses. Funnel: one hue (violet), strong to faint. */
-  --lmcp-chart-blue: var(--jh-violet);
-  --lmcp-chart-orange: var(--jh-coral);
-  --lmcp-chart-aqua: var(--jh-mint);
-  --lmcp-chart-yellow: var(--jh-sun);
-  --lmcp-chart-magenta: var(--jh-sky);
-  --lmcp-chart-funnel-1: color-mix(in srgb, var(--jh-violet) 100%, var(--jh-surface));
-  --lmcp-chart-funnel-2: color-mix(in srgb, var(--jh-violet) 82%, var(--jh-surface));
-  --lmcp-chart-funnel-3: color-mix(in srgb, var(--jh-violet) 66%, var(--jh-surface));
-  --lmcp-chart-funnel-4: color-mix(in srgb, var(--jh-violet) 52%, var(--jh-surface));
-  --lmcp-chart-funnel-5: color-mix(in srgb, var(--jh-violet) 40%, var(--jh-surface));
+  /* Chart palette: a neutral lightness ramp off ink and the neutral accent, so charts
+     follow both themes without introducing hue. Categorical: fixed lightness order, never
+     cycled past what a chart actually uses. Funnel: the accent, strong to faint. */
+  --lmcp-chart-1: var(--jh-ink);
+  --lmcp-chart-2: color-mix(in srgb, var(--jh-ink) 74%, var(--jh-surface));
+  --lmcp-chart-3: color-mix(in srgb, var(--jh-ink) 54%, var(--jh-surface));
+  --lmcp-chart-4: color-mix(in srgb, var(--jh-ink) 38%, var(--jh-surface));
+  --lmcp-chart-5: color-mix(in srgb, var(--jh-ink) 24%, var(--jh-surface));
+  --lmcp-chart-funnel-1: color-mix(in srgb, var(--jh-accent) 100%, var(--jh-surface));
+  --lmcp-chart-funnel-2: color-mix(in srgb, var(--jh-accent) 82%, var(--jh-surface));
+  --lmcp-chart-funnel-3: color-mix(in srgb, var(--jh-accent) 66%, var(--jh-surface));
+  --lmcp-chart-funnel-4: color-mix(in srgb, var(--jh-accent) 52%, var(--jh-surface));
+  --lmcp-chart-funnel-5: color-mix(in srgb, var(--jh-accent) 40%, var(--jh-surface));
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --lmcp-chart-blue: var(--jh-violet);
-    --lmcp-chart-orange: var(--jh-coral);
-    --lmcp-chart-aqua: var(--jh-mint);
-    --lmcp-chart-yellow: var(--jh-sun);
-    --lmcp-chart-magenta: var(--jh-sky);
-    --lmcp-chart-funnel-1: color-mix(in srgb, var(--jh-violet) 100%, var(--jh-surface));
-    --lmcp-chart-funnel-2: color-mix(in srgb, var(--jh-violet) 82%, var(--jh-surface));
-    --lmcp-chart-funnel-3: color-mix(in srgb, var(--jh-violet) 66%, var(--jh-surface));
-    --lmcp-chart-funnel-4: color-mix(in srgb, var(--jh-violet) 52%, var(--jh-surface));
-    --lmcp-chart-funnel-5: color-mix(in srgb, var(--jh-violet) 40%, var(--jh-surface));
+    --lmcp-chart-1: var(--jh-ink);
+    --lmcp-chart-2: color-mix(in srgb, var(--jh-ink) 74%, var(--jh-surface));
+    --lmcp-chart-3: color-mix(in srgb, var(--jh-ink) 54%, var(--jh-surface));
+    --lmcp-chart-4: color-mix(in srgb, var(--jh-ink) 38%, var(--jh-surface));
+    --lmcp-chart-5: color-mix(in srgb, var(--jh-ink) 24%, var(--jh-surface));
+    --lmcp-chart-funnel-1: color-mix(in srgb, var(--jh-accent) 100%, var(--jh-surface));
+    --lmcp-chart-funnel-2: color-mix(in srgb, var(--jh-accent) 82%, var(--jh-surface));
+    --lmcp-chart-funnel-3: color-mix(in srgb, var(--jh-accent) 66%, var(--jh-surface));
+    --lmcp-chart-funnel-4: color-mix(in srgb, var(--jh-accent) 52%, var(--jh-surface));
+    --lmcp-chart-funnel-5: color-mix(in srgb, var(--jh-accent) 40%, var(--jh-surface));
   }
 }
 
 :root[data-theme="dark"] {
-  --lmcp-chart-blue: var(--jh-violet);
-  --lmcp-chart-orange: var(--jh-coral);
-  --lmcp-chart-aqua: var(--jh-mint);
-  --lmcp-chart-yellow: var(--jh-sun);
-  --lmcp-chart-magenta: var(--jh-sky);
-  --lmcp-chart-funnel-1: color-mix(in srgb, var(--jh-violet) 100%, var(--jh-surface));
-  --lmcp-chart-funnel-2: color-mix(in srgb, var(--jh-violet) 82%, var(--jh-surface));
-  --lmcp-chart-funnel-3: color-mix(in srgb, var(--jh-violet) 66%, var(--jh-surface));
-  --lmcp-chart-funnel-4: color-mix(in srgb, var(--jh-violet) 52%, var(--jh-surface));
-  --lmcp-chart-funnel-5: color-mix(in srgb, var(--jh-violet) 40%, var(--jh-surface));
+  --lmcp-chart-1: var(--jh-ink);
+  --lmcp-chart-2: color-mix(in srgb, var(--jh-ink) 74%, var(--jh-surface));
+  --lmcp-chart-3: color-mix(in srgb, var(--jh-ink) 54%, var(--jh-surface));
+  --lmcp-chart-4: color-mix(in srgb, var(--jh-ink) 38%, var(--jh-surface));
+  --lmcp-chart-5: color-mix(in srgb, var(--jh-ink) 24%, var(--jh-surface));
+  --lmcp-chart-funnel-1: color-mix(in srgb, var(--jh-accent) 100%, var(--jh-surface));
+  --lmcp-chart-funnel-2: color-mix(in srgb, var(--jh-accent) 82%, var(--jh-surface));
+  --lmcp-chart-funnel-3: color-mix(in srgb, var(--jh-accent) 66%, var(--jh-surface));
+  --lmcp-chart-funnel-4: color-mix(in srgb, var(--jh-accent) 52%, var(--jh-surface));
+  --lmcp-chart-funnel-5: color-mix(in srgb, var(--jh-accent) 40%, var(--jh-surface));
 }
 
 @theme inline {
@@ -159,7 +159,7 @@ h1, h2, h3, h4 { font-family: "Bricolage Grotesque Variable", "DM Sans Variable"
 
 /* Browser surfaces nobody draws, themed from the same palette instead of
    left at the user-agent default. */
-::selection { background-color: var(--jh-violet-soft); color: var(--lmcp-foreground); }
+::selection { background-color: var(--jh-accent-soft); color: var(--lmcp-foreground); }
 
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-track { background: transparent; }
@@ -168,13 +168,13 @@ h1, h2, h3, h4 { font-family: "Bricolage Grotesque Variable", "DM Sans Variable"
 * { scrollbar-width: thin; scrollbar-color: var(--lmcp-border) transparent; }
 
 /*
- * Focus: a 2px violet-ink ring with a 2px offset on every focusable element (design system, "Focus").
+ * Focus: a 2px neutral accent-ink ring with a 2px offset on every focusable element (design system, "Focus").
  * It sits in the base layer, so a component that draws its own ring (outline-none plus
  * focus-visible:ring-*) replaces it; this is the floor for the rest.
  */
 @layer base {
   :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
-    outline: 2px solid var(--jh-violet-ink);
+    outline: 2px solid var(--jh-accent-ink);
     outline-offset: 2px;
   }
 }
@@ -319,12 +319,12 @@ html { -webkit-tap-highlight-color: transparent; }
 .say-hi-card {
   background-color: var(--jh-surface);
   border: 1px solid var(--jh-line);
-  box-shadow: 0 0 0 0 var(--jh-violet-ink);
+  box-shadow: 0 0 0 0 var(--jh-accent-ink);
 }
 .say-hi-card[aria-checked="true"] {
-  background-color: var(--jh-violet-soft);
-  border-color: var(--jh-violet-ink);
-  box-shadow: 0 0 0 1px var(--jh-violet-ink);
+  background-color: var(--jh-accent-soft);
+  border-color: var(--jh-accent-ink);
+  box-shadow: 0 0 0 1px var(--jh-accent-ink);
 }
 .say-hi-card[aria-disabled="true"] { opacity: 0.6; cursor: not-allowed; }
 button.say-hi-card:not(:disabled, .touch-none) {
@@ -397,7 +397,7 @@ button.say-hi-card:not(:disabled, .touch-none) {
   transition-timing-function: var(--ease-out);
 }
 .settings-bar[data-dirty="true"] {
-  border-color: color-mix(in srgb, var(--jh-violet-ink) 55%, var(--jh-line));
+  border-color: color-mix(in srgb, var(--jh-accent-ink) 55%, var(--jh-line));
   background-color: var(--jh-surface);
   box-shadow: 0 8px 24px -8px color-mix(in srgb, var(--jh-scrim-ink) 28%, transparent);
 }
@@ -409,11 +409,11 @@ button.say-hi-card:not(:disabled, .touch-none) {
   transition: border-color 150ms ease, background-color 150ms ease;
 }
 .say-hi-dot::after {
-  content: ""; position: absolute; inset: 3px; border-radius: 999px; background: var(--jh-violet-ink);
+  content: ""; position: absolute; inset: 3px; border-radius: 999px; background: var(--jh-accent-ink);
   opacity: 0; transform: scale(0.6);
   transition: opacity 150ms var(--ease-out), transform 150ms var(--ease-out);
 }
-.say-hi-card[aria-checked="true"] .say-hi-dot { border-color: var(--jh-violet-ink); }
+.say-hi-card[aria-checked="true"] .say-hi-dot { border-color: var(--jh-accent-ink); }
 .say-hi-card[aria-checked="true"] .say-hi-dot::after { opacity: 1; transform: scale(1); }
 @media (prefers-reduced-motion: reduce) {
   .say-hi-dot::after { transform: none; }
@@ -544,7 +544,7 @@ button.filter-chip:not(:disabled, .touch-none) {
 }
 
 /* The tab bar's resting pill and its sliding hover wash sit above md only; below it the floating bottom bar is untouched. */
-.tab-hover { background-color: color-mix(in srgb, var(--jh-violet) 9%, transparent); }
+.tab-hover { background-color: color-mix(in srgb, var(--jh-accent) 9%, transparent); }
 
 /* A scrolling chip row keeps 8px of air above and below, so a chip's shadow is not cut by the scroll box. */
 @media (max-width: 639px) {
@@ -576,12 +576,12 @@ button.filter-chip:not(:disabled, .touch-none) {
 
 /* A list row you pick (Outreach queue): colour on hover, a hairline on the open one. Colour and shadow only. */
 .pick-row { transition: background-color 150ms ease, box-shadow 150ms var(--ease-out); }
-.pick-row[aria-current="true"] { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--jh-violet-ink) 35%, transparent); }
+.pick-row[aria-current="true"] { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--jh-accent-ink) 35%, transparent); }
 
 /*
  * Toasts (Sonner). The colours come from the variables set on the Toaster; the shape lives here: the card radius, the hairline
  * and one soft shadow, so a toast looks like part of the page in both themes. The Undo button
- * is the app's violet button. Specificity is one class above Sonner's own attribute selector, so no !important.
+ * is the app's neutral accent button. Specificity is one class above Sonner's own attribute selector, so no !important.
  */
 [data-sonner-toast].jh-toast {
   border: 1px solid var(--jh-line);
@@ -591,7 +591,7 @@ button.filter-chip:not(:disabled, .touch-none) {
 [data-sonner-toast].jh-toast[data-type="error"] { border-color: var(--jh-coral-ink); }
 [data-sonner-toast].jh-toast [data-button] {
   height: 1.75rem; padding-inline: 0.75rem; border-radius: 0.625rem;
-  background-color: var(--jh-violet); color: var(--jh-on-violet); font-weight: 700;
+  background-color: var(--jh-accent); color: var(--jh-on-accent); font-weight: 700;
 }
 [data-sonner-toast].jh-toast [data-close-button] {
   background-color: var(--jh-surface); color: var(--jh-ink-muted); border: 1px solid var(--jh-line);
@@ -660,7 +660,7 @@ button.filter-chip:not(:disabled, .touch-none) {
   margin-left: -0.375rem; padding: 0.125rem 0.375rem; border-radius: 0.5rem; color: var(--jh-ink-muted); text-align: left;
   transition: background-color 150ms var(--ease-out), color 150ms var(--ease-out);
 }
-.chat-trace-line:focus-visible { outline: 2px solid var(--jh-violet-ink); outline-offset: 1px; }
+.chat-trace-line:focus-visible { outline: 2px solid var(--jh-accent-ink); outline-offset: 1px; }
 .chat-chev { transition: transform 180ms var(--ease-out); }
 .chat-chev[data-open="true"] { transform: rotate(90deg); }
 .chat-trace-line[data-instant="true"] .chat-chev { transition: none; }
@@ -685,34 +685,34 @@ button.filter-chip:not(:disabled, .touch-none) {
   box-shadow: 0 0 0 1px var(--jh-line), 0 6px 16px -8px rgb(12 12 16 / 0.35);
   animation: jh-fade 150ms var(--ease-out);
 }
-.chat-latest:focus-visible { outline: 2px solid var(--jh-violet-ink); outline-offset: 2px; }
-/* The composer: a large rounded field, the focus edge in violet. */
+.chat-latest:focus-visible { outline: 2px solid var(--jh-accent-ink); outline-offset: 2px; }
+/* The composer: a large rounded field, the focus edge in the neutral accent. */
 .chat-composer {
   display: block; border-radius: 1.5rem; background-color: var(--jh-surface); padding: 0.625rem 0.625rem 0.5rem 0.75rem;
   box-shadow: 0 0 0 1px var(--jh-line), 0 2px 10px -6px rgb(12 12 16 / 0.18);
 }
 /* The focus edge is instant: focus usually arrives from the keyboard, and keyboard actions never animate. */
-.chat-composer:focus-within { box-shadow: 0 0 0 2px var(--jh-violet-ink), 0 2px 10px -6px rgb(12 12 16 / 0.18); }
+.chat-composer:focus-within { box-shadow: 0 0 0 2px var(--jh-accent-ink), 0 2px 10px -6px rgb(12 12 16 / 0.18); }
 .chat-starter {
   display: flex; align-items: center; gap: 0.625rem; min-height: 3rem; padding: 0.625rem 0.875rem; border-radius: 1rem;
   background-color: var(--jh-surface); color: var(--jh-ink); font-size: 0.875rem; font-weight: 600; text-align: left;
   box-shadow: 0 0 0 1px var(--jh-line);
 }
-.chat-starter:focus-visible { outline: 2px solid var(--jh-violet-ink); outline-offset: 2px; }
+.chat-starter:focus-visible { outline: 2px solid var(--jh-accent-ink); outline-offset: 2px; }
 /* The chat list (the Chat tab's side list and the buddy's menu): group labels and rows. */
 .chat-list-head { padding: 0 0.625rem 0.25rem; font-size: 0.75rem; font-weight: 700; color: var(--jh-ink-muted); font-family: inherit; }
 .chat-list-row { display: block; width: 100%; min-height: 2.75rem; padding: 0.4375rem 0.625rem; border-radius: 0.75rem; text-align: left; }
 .chat-list-pick { outline: none; transition: background-color 150ms var(--ease-out); }
-.chat-list-pick:focus-visible { box-shadow: inset 0 0 0 2px var(--jh-violet-ink); }
+.chat-list-pick:focus-visible { box-shadow: inset 0 0 0 2px var(--jh-accent-ink); }
 .chat-list-pick:disabled { cursor: not-allowed; }
-.chat-list-pick[aria-current="true"] { background-color: var(--jh-violet-soft); }
+.chat-list-pick[aria-current="true"] { background-color: var(--jh-accent-soft); }
 .has-actions > .chat-list-pick { padding-right: 4.25rem; }
 .chat-row-actions { position: absolute; top: 50%; right: 0.375rem; translate: 0 -50%; display: flex; gap: 0.125rem; }
 .chat-row-action {
   display: inline-flex; width: 1.75rem; height: 1.75rem; align-items: center; justify-content: center; border-radius: 0.5rem;
   color: var(--jh-ink-muted); outline: none;
 }
-.chat-row-action:focus-visible { box-shadow: inset 0 0 0 2px var(--jh-violet-ink); }
+.chat-row-action:focus-visible { box-shadow: inset 0 0 0 2px var(--jh-accent-ink); }
 @media (pointer: coarse) { .chat-row-action { width: 2.5rem; height: 2.5rem; } .has-actions > .chat-list-pick { padding-right: 5.5rem; } }
 /* With a mouse the row actions wait until the row is hovered or holds focus; touch always shows them. */
 @media (hover: hover) and (pointer: fine) {
@@ -725,7 +725,7 @@ button.filter-chip:not(:disabled, .touch-none) {
   .chat-latest:hover { background-color: var(--jh-surface-2); }
   .chat-row:not(:disabled):hover { background-color: var(--jh-surface-2); }
   .chat-soft:hover, .chat-icon-btn:not(:disabled):hover { background-color: var(--jh-surface-2); color: var(--jh-ink); }
-  .chat-cta:not(:disabled):hover { background-color: var(--jh-violet-ink); }
+  .chat-cta:not(:disabled):hover { background-color: var(--jh-accent-ink); }
 }
 /* The run details popover: grows from its (i) button, above the composer. From the keyboard it appears at once. */
 .run-pop {
@@ -779,13 +779,13 @@ button.filter-chip:not(:disabled, .touch-none) {
 .md h1, .md h2, .md h3, .md h4, .md h5, .md h6 { font-weight: 800; line-height: 1.35; letter-spacing: -0.01em; margin-top: 1.25em; }
 .md h1 { font-size: 1.1875em; } .md h2 { font-size: 1.0625em; } .md h3, .md h4, .md h5, .md h6 { font-size: 1em; }
 .md strong { font-weight: 700; }
-.md a { color: var(--jh-violet-ink); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px; }
+.md a { color: var(--jh-accent-ink); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px; }
 .md ul, .md ol { padding-left: 1.4em; }
 .md ul { list-style: disc; } .md ol { list-style: decimal; }
 .md li + li, .md li > ul, .md li > ol { margin-top: 0.3em; }
 .md li::marker { color: var(--jh-ink-muted); }
 .md li.task-list-item { list-style: none; margin-left: -1.3em; }
-.md input[type="checkbox"] { margin-right: 0.45em; accent-color: var(--jh-violet); vertical-align: -0.1em; }
+.md input[type="checkbox"] { margin-right: 0.45em; accent-color: var(--jh-accent); vertical-align: -0.1em; }
 .md blockquote { padding-left: 0.9em; color: var(--jh-ink-muted); box-shadow: inset 2px 0 0 var(--jh-line); }
 .md hr { border: 0; border-top: 1px solid var(--jh-line); margin-block: 1.25em; }
 .md code { font-family: ui-monospace, "SF Mono", "Cascadia Code", Menlo, Consolas, monospace; font-size: 0.86em; padding: 0.1em 0.35em; border-radius: 0.375rem; background-color: var(--jh-surface-2); }
@@ -794,7 +794,7 @@ button.filter-chip:not(:disabled, .touch-none) {
 .md-pre pre code { padding: 0; background: none; font-size: inherit; white-space: pre; }
 .md-pre-copy { position: absolute; top: 0.375rem; right: 0.375rem; background-color: var(--jh-surface-2); }
 .md-table { overflow-x: auto; border-radius: 0.75rem; box-shadow: inset 0 0 0 1px var(--jh-line); outline: none; }
-.md-table:focus-visible { box-shadow: inset 0 0 0 2px var(--jh-violet-ink); }
+.md-table:focus-visible { box-shadow: inset 0 0 0 2px var(--jh-accent-ink); }
 .md table { width: 100%; border-collapse: collapse; font-size: 0.875em; font-variant-numeric: tabular-nums; }
 .md th, .md td { padding: 0.45em 0.75em; text-align: left; white-space: nowrap; }
 .md td { border-top: 1px solid var(--jh-line); }
@@ -826,7 +826,7 @@ button.filter-chip:not(:disabled, .touch-none) {
 .buddy-dock { position: fixed; right: var(--buddy-right); bottom: var(--buddy-bottom); z-index: 35; --buddy-shade: 12 12 16; }
 .buddy {
   position: relative; display: block; width: var(--buddy-size); height: var(--buddy-size); border-radius: 22.6%;
-  box-shadow: 0 1px 2px rgb(var(--buddy-shade) / 0.18), 0 10px 24px -10px color-mix(in srgb, var(--jh-violet) 70%, transparent);
+  box-shadow: 0 1px 2px rgb(var(--buddy-shade) / 0.18), 0 10px 24px -10px color-mix(in srgb, var(--jh-accent) 70%, transparent);
   transition: transform 200ms var(--ease-out);
 }
 @media (hover: hover) and (pointer: fine) { .buddy:hover { transform: translateY(-2px); } }
@@ -837,7 +837,7 @@ button.filter-chip:not(:disabled, .touch-none) {
 .buddy-spark { transform-box: fill-box; transform-origin: center; transition: opacity 160ms var(--ease-out); }
 .buddy-mini { display: block; flex: none; width: 2.25rem; height: 2.25rem; border-radius: 22.6%; }
 [data-mood="nokey"] > .buddy-face { opacity: 0.55; filter: grayscale(1); }
-/* Faded, the violet glow would still read as alive: the resting shadow goes neutral. */
+/* Faded, the neutral accent glow would still read as alive: the resting shadow goes neutral. */
 [data-mood="nokey"].buddy { box-shadow: 0 1px 2px rgb(var(--buddy-shade) / 0.14), 0 8px 18px -10px rgb(var(--buddy-shade) / 0.4), 0 0 0 1px var(--jh-line); }
 [data-mood="working"].buddy > .buddy-face { animation: buddy-breathe 1.4s var(--ease-in-out) infinite; }
 [data-mood="working"] .buddy-spark { animation: buddy-spin 1.6s linear infinite; }
@@ -887,7 +887,7 @@ button.filter-chip:not(:disabled, .touch-none) {
 }
 @keyframes buddy-menu-in { from { opacity: 0; transform: scale(0.97) translateY(-4px); } }
 .buddy-menu-row { display: flex; width: 100%; min-height: 2.75rem; align-items: center; gap: 0.5rem; border-radius: 0.7rem; padding: 0.375rem 0.625rem; text-align: left; }
-.buddy-menu-row[aria-current="true"] { background: var(--jh-violet-soft); }
+.buddy-menu-row[aria-current="true"] { background: var(--jh-accent-soft); }
 @media (hover: hover) and (pointer: fine) {
   .buddy-switch:hover { background-color: var(--jh-surface-2); }
   .buddy-menu-row:not([aria-current="true"]):hover { background-color: var(--jh-surface-2); }
@@ -898,7 +898,7 @@ button.filter-chip:not(:disabled, .touch-none) {
   .buddy-menu { animation: jh-fade 150ms ease; }
   .buddy-dot, [data-mood="working"].buddy > .buddy-face, [data-mood="working"] .buddy-spark { animation: none; }
   [data-mood="working"] .buddy-spark { transform: rotate(45deg); }
-  [data-mood="working"].buddy { box-shadow: 0 0 0 2px var(--jh-canvas), 0 0 0 4px var(--jh-violet); }
+  [data-mood="working"].buddy { box-shadow: 0 0 0 2px var(--jh-canvas), 0 0 0 4px var(--jh-accent); }
 }
 
 /*
@@ -915,8 +915,8 @@ button.palette-option:not(:disabled, .touch-none) {
   /* Press only. Selecting and focusing with the arrow keys must not animate: the edge and the dot change at once. */
   transition: transform 160ms var(--ease-out);
 }
-.palette-option.is-on { box-shadow: 0 0 0 2px var(--jh-violet-ink); }
-.palette-option:focus-visible { box-shadow: 0 0 0 2px var(--jh-violet-ink), 0 0 0 5px color-mix(in srgb, var(--jh-violet-ink) 30%, transparent); }
+.palette-option.is-on { box-shadow: 0 0 0 2px var(--jh-accent-ink); }
+.palette-option:focus-visible { box-shadow: 0 0 0 2px var(--jh-accent-ink), 0 0 0 5px color-mix(in srgb, var(--jh-accent-ink) 30%, transparent); }
 @media (hover: hover) and (pointer: fine) {
   button.palette-option:not(:disabled, .touch-none, .is-on):hover { background-color: var(--jh-surface-2); }
 }
@@ -926,6 +926,6 @@ button.palette-option:not(:disabled, .touch-none) {
 .palette-line.short { width: 45%; opacity: 0.45; }
 .palette-pill { display: block; width: 2.25rem; height: 0.75rem; margin-top: 0.15rem; border-radius: 999px; }
 .palette-dot { position: relative; flex: none; width: 1rem; height: 1rem; border-radius: 999px; box-shadow: inset 0 0 0 1.5px var(--jh-ink-muted); }
-.palette-dot::after { content: ""; position: absolute; inset: 3px; border-radius: 999px; background: var(--jh-violet-ink); opacity: 0; transform: scale(0.6); }
-.palette-option.is-on .palette-dot { box-shadow: inset 0 0 0 1.5px var(--jh-violet-ink); }
+.palette-dot::after { content: ""; position: absolute; inset: 3px; border-radius: 999px; background: var(--jh-accent-ink); opacity: 0; transform: scale(0.6); }
+.palette-option.is-on .palette-dot { box-shadow: inset 0 0 0 1.5px var(--jh-accent-ink); }
 .palette-option.is-on .palette-dot::after { opacity: 1; transform: scale(1); }

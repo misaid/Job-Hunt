@@ -319,7 +319,7 @@ describe('heatmap contrast', () => {
   };
   const light = block(':root {');
   const dark = block(':root[data-theme="dark"]');
-  const pairs = { none: ['surface-2', 'ink'], low: ['violet-soft', 'violet-ink'], high: ['violet', 'on-violet'] } as const;
+  const pairs = { none: ['surface-2', 'ink'], low: ['accent-soft', 'accent-ink'], high: ['accent', 'on-accent'] } as const;
 
   it('maps counts to a level, with the count always readable', () => {
     expect(heatLevel(0, 4)).toBe('none');
@@ -339,8 +339,8 @@ describe('heatmap contrast', () => {
 });
 
 describe('global focus ring', () => {
-  it('draws a 2px violet-ink ring with a 2px offset on focus-visible', () => {
+  it('draws a 2px neutral accent-ink ring with a 2px offset on focus-visible', () => {
     const rule = css('index.css');
-    expect(rule).toMatch(/:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--jh-violet-ink\)[^}]*outline-offset:\s*2px/);
+    expect(rule).toMatch(/:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--jh-accent-ink\)[^}]*outline-offset:\s*2px/);
   });
 });
