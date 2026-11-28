@@ -765,6 +765,27 @@ export class CdpExtensionBrowser implements Browser {
     return false;
   }
 
+  /**
+   * Confirm through the dialog or the profile's own relationship badge, never a page-wide "pending"
+   * string: unrelated feed/profile text must not turn an unconfirmed invite into "sent".
+   */
+  private async inviteConfirmed(slug: string): Promise<boolean> {
+    const deadline = this.deadline(10_000);
+    const scopedPending: SelectorSpec = {
+      within: SELECTORS.inviteDialog,
+      regex: SELECTORS.pendingBadge.source,
+      flags: SELECTORS.pendingBadge.flags,
+    };
+    for (;;) {
+      if ((await this.page.count(scopedPending)) > 0) return true;
+      const { relationship } = parseProfileHtml(await this.page.html(), slug);
+      if (relationship === 'pending') return true;
+      const left = this.remaining(deadline);
+      if (left === undefined) return false;
+      await new Promise((resolve) => setTimeout(resolve, Math.min(250, left)));
+    }
+  }
+
   async sendInvite(slug: string, note?: string): Promise<InviteOutcome> {
     if (note !== undefined && note.trim() !== '') assertSendableText(note, 'connection note');
     const html = await this.navigate(LINKEDIN.profile(slug), 'invite-precheck');
@@ -791,8 +812,11 @@ export class CdpExtensionBrowser implements Browser {
         throw new AppError('INVITE_UNAVAILABLE', 'the invitation dialog did not open', 'Nothing was sent. Open the profile manually and retry.', { step: 'invite-open' });
       }
       if (note !== undefined && note.trim() !== '') {
-        // LinkedIn gates the note box behind "Add a note"; without this click a note invite always times out.
+        // Scope the whole note path to the invitation dialog. A restored messaging composer also
+        // exposes textarea[name="message"], and filling it would overwrite an unsent draft.
+        const dialog: SelectorSpec = { selector: SELECTORS.inviteDialog };
         const addNote: SelectorSpec = {
+          within: dialog,
           role: 'button',
           nameRegex: SELECTORS.addNoteButton.source,
           nameFlags: SELECTORS.addNoteButton.flags,
@@ -800,8 +824,9 @@ export class CdpExtensionBrowser implements Browser {
         if ((await this.page.count(addNote).catch(() => 0)) > 0) {
           await this.page.clickFirstActionable(addNote).catch(() => undefined);
         }
-        const noteOffered = await this.page.waitForSelector(SELECTORS.noteTextarea, 10_000)
-          && (await this.page.count(SELECTORS.noteTextarea)) > 0;
+        const noteField: SelectorSpec = { within: dialog, selector: SELECTORS.noteTextarea };
+        const noteOffered = await this.page.waitForSelector(noteField, 10_000)
+          && (await this.page.count(noteField)) > 0;
         if (!noteOffered) {
           throw new AppError(
             'NOTE_UNAVAILABLE',
@@ -810,7 +835,7 @@ export class CdpExtensionBrowser implements Browser {
             { step: 'invite-note' },
           );
         }
-        await this.page.fill(SELECTORS.noteTextarea, note);
+        await this.page.fill(noteField, note);
       }
       // Scope to the invitation dialog: a restored messaging bubble also exposes a "Send" button,
       // and activating it would send a message to the wrong recipient.
@@ -822,7 +847,7 @@ export class CdpExtensionBrowser implements Browser {
         throw new AppError('INVITE_UNAVAILABLE', 'the invitation dialog had no Send control', 'Nothing was sent. Open the profile manually and retry.', { step: 'invite-send' });
       }
       await this.page.clickVerifiedNode(sendControl);
-      const confirmed = await this.page.waitForSelector(SELECTORS.pendingBadge, 10_000);
+      const confirmed = await this.inviteConfirmed(slug);
       return { status: confirmed ? 'sent' : 'ambiguous' };
     } catch (err) {
       await this.diagnose('invite', err);
