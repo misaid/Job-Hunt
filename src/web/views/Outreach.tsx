@@ -256,9 +256,18 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
     <div className="page-stack">
       <NotificationsStrip />
       <div className="surface-card page-bar gap-x-5 text-sm text-ink-muted sm:gap-x-6">
+        <Segmented label="Outreach view" value={mode} options={[['focused', 'Focused'], ['all', 'All']]} onChange={setMode} />
+        <motion.span
+          data-testid="directory-size"
+          initial={false}
+          aria-hidden={mode !== 'all'}
+          animate={{ opacity: mode === 'all' ? 1 : 0, x: mode === 'all' ? 0 : -4 }}
+          transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+          className="inline-flex min-w-[5.5rem] shrink-0 items-center whitespace-nowrap tabular-nums text-ink-muted"
+        >
+          <b className="mr-1 text-ink">{directory.length}</b> people
+        </motion.span>
         <div className="grid w-full grid-cols-2 items-center gap-2 sm:ml-auto sm:flex sm:w-auto sm:flex-wrap sm:items-center">
-          <Segmented label="Outreach view" value={mode} options={[['focused', 'Focused'], ['all', 'All']]} onChange={setMode} />
-          {mode === 'all' ? <span className="text-sm tabular-nums text-ink-muted"><b className="mr-1 text-ink">{directory.length}</b> people</span> : null}
           {(['inbox', 'accepted'] as const).map((kind) => (
             <Button
               key={kind}
