@@ -3,6 +3,8 @@ export const ownedTabGroup = 'jobhunt';
 const LINKEDIN = 'https://www.linkedin.com/feed/';
 const TAB_KEY = 'jobhunt.ownedTabId';
 const NATIVE_HOST = 'com.jobhunt.bridge';
+const MAX_PARTIALS = 64;
+const PARTIAL_TTL_MS = 60_000;
 
 let tabId = null;
 let port = null;
@@ -137,16 +139,33 @@ function response(source, id, body) {
 function collect(msg) {
   const chunk = msg?.__jobhuntChunk;
   if (chunk === undefined) return msg;
+  const id = typeof chunk?.id === 'string' ? chunk.id : undefined;
   if (
-    typeof chunk?.id !== 'string' || !Number.isInteger(chunk.seq) || !Number.isInteger(chunk.total)
+    id === undefined || !Number.isInteger(chunk.seq) || !Number.isInteger(chunk.total)
     || chunk.seq < 0 || chunk.total <= 0 || chunk.seq >= chunk.total || typeof chunk.data !== 'string'
-  ) return undefined;
-  let entry = partials.get(chunk.id);
-  if (entry === undefined) {
-    entry = { parts: new Map(), total: chunk.total };
-    partials.set(chunk.id, entry);
+  ) {
+    // A malformed piece must not poison a valid partial already stored under the same id.
+    if (id !== undefined) partials.delete(id);
+    return undefined;
   }
-  if (entry.total !== chunk.total) return undefined;
+  const now = Date.now();
+  for (const [key, value] of partials) {
+    if (now - value.at > PARTIAL_TTL_MS) partials.delete(key);
+  }
+  let entry = partials.get(id);
+  if (entry === undefined) {
+    // Unfinished chunk streams are rare; evict the oldest rather than let a bad host grow forever.
+    if (partials.size >= MAX_PARTIALS) {
+      const oldest = partials.keys().next().value;
+      if (oldest !== undefined) partials.delete(oldest);
+    }
+    entry = { parts: new Map(), total: chunk.total, at: now };
+    partials.set(id, entry);
+  }
+  if (entry.total !== chunk.total) {
+    partials.delete(id);
+    return undefined;
+  }
   entry.parts.set(chunk.seq, chunk.data);
   if (entry.parts.size < entry.total) return undefined;
   partials.delete(chunk.id);
@@ -180,6 +199,9 @@ async function handleMessage(msg, source) {
     if (tabId === null) throw new Error('owned tab unavailable');
     const result = await chrome.debugger.sendCommand({ tabId }, full.method, full.params ?? {});
     lastError = null;
+    // The port existing is not proof the host authenticated and reached CDP; a correlated
+    // reply is. Keep the popup honest until this point.
+    nativeBridge = 'connected';
     response(source, full.id, { result });
   } catch (err) {
     lastError = errorText(err);
@@ -216,7 +238,7 @@ chrome.debugger.onDetach.addListener(async (source, reason) => {
 function connectPort() {
   const source = chrome.runtime.connectNative(NATIVE_HOST);
   port = source;
-  nativeBridge = 'connected';
+  nativeBridge = 'connecting';
   lastError = null;
   source.onMessage.addListener((msg) => handleMessage(msg, source));
   source.onDisconnect.addListener(() => {

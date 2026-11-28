@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import WebSocket from 'ws';
+import { nextChunkId } from './chunk-id.mjs';
 
 // Chrome starts the native host as: <host> <caller-origin>. Modern Chrome
 // ignores a native host manifest's `arguments` field, so the token path is
@@ -63,7 +64,7 @@ function writeToExtension(message) {
     writeFrame(message);
     return;
   }
-  const id = message.id === undefined ? `event-${Date.now()}` : String(message.id);
+  const id = message.id === undefined ? nextChunkId('event') : String(message.id);
   const parts = [];
   for (let at = 0; at < bytes.length; at += CHUNK_BYTES) {
     parts.push(bytes.subarray(at, Math.min(at + CHUNK_BYTES, bytes.length)).toString('base64'));

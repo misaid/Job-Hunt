@@ -47,6 +47,8 @@ interface ParityOptions {
   htmlByUrl?: Record<string, string>;
   counts?: Record<string, number>;
   captures?: MediaCaptureInput[];
+  /** Simulate an HTTP status from LinkedIn's place lookup. */
+  geoStatus?: number;
   failWrite?: boolean;
   failRead?: boolean;
   now?: () => Date;
@@ -158,7 +160,10 @@ class ParityChannel implements CdpChannel {
     } else if (expression.includes('__jobhuntQuery.rect(')) {
       value = { x: 1, y: 2, width: 3, height: 4 };
     } else if (expression.includes('fetch(')) {
-      value = [{ id: '1041001', displayName: 'Denver, Colorado' }];
+      value = {
+        status: this.options.geoStatus ?? 200,
+        body: JSON.stringify([{ id: '1041001', displayName: 'Denver, Colorado' }]),
+      };
     } else if (expression.includes('__jobhuntQuery.url()')) {
       value = this.url;
     } else if (expression.includes('shadowRoot?.innerHTML')) {
@@ -571,6 +576,12 @@ describe('browser method parity', () => {
     const result = await browser.searchJobs({ keywords: 'product manager', location: 'Denver' });
     expect(result.searchedLocation).toBe('Denver, Colorado');
     expect(result.jobs.length).toBeGreaterThan(0);
+  });
+
+  it('rejects an HTTP error from the location lookup instead of accepting its body', async () => {
+    const { browser } = harness({ geoStatus: 429 });
+    await expect(browser.searchJobs({ keywords: 'product manager', location: 'Denver' }))
+      .rejects.toMatchObject({ code: 'SELECTOR_FAILED', message: expect.stringContaining('HTTP 429') });
   });
 
   it('captures diagnostics when the jobs page shape is unrecognized', async () => {

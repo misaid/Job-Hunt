@@ -44,6 +44,8 @@ interface WriteStubOptions {
   noteFlow?: 'open' | 'gated' | 'unavailable';
   /** Add a decoy More trigger outside the profile card whose Connect item names a stranger. */
   strangerConnect?: boolean;
+  /** Render a duplicate Connect anchor whose first copy is covered by the sticky header. */
+  coveredFirstConnect?: boolean;
   failReads?: boolean;
   /** Simulate an overlay inspection that fails before any restored conversation can be accounted for. */
   failOverlayInspection?: boolean;
@@ -111,6 +113,7 @@ class WriteChannel implements CdpChannel {
   private readonly inviteMode: 'connect' | 'more';
   private readonly noteFlow: 'open' | 'gated' | 'unavailable';
   private readonly strangerConnect: boolean;
+  private readonly coveredFirstConnect: boolean;
   private readonly failReads: boolean;
   private readonly failOverlayInspection: boolean;
   private readonly bubbleDisappearsOnSend: boolean;
@@ -138,6 +141,7 @@ class WriteChannel implements CdpChannel {
     this.inviteMode = opts.inviteMode ?? 'connect';
     this.noteFlow = opts.noteFlow ?? 'open';
     this.strangerConnect = opts.strangerConnect ?? false;
+    this.coveredFirstConnect = opts.coveredFirstConnect ?? false;
     this.failReads = opts.failReads ?? false;
     this.failOverlayInspection = opts.failOverlayInspection ?? false;
     this.bubbleDisappearsOnSend = opts.bubbleDisappearsOnSend ?? false;
@@ -160,6 +164,8 @@ class WriteChannel implements CdpChannel {
   }
 
   get messageClickCount(): number { return this.messageClicks; }
+
+  get invitePending(): boolean { return this.pending; }
 
   send(msg: CdpRequest): void {
     this.sent.push(msg);
@@ -235,6 +241,13 @@ class WriteChannel implements CdpChannel {
     }
     elements.push({ kind: 'image', text: '', value: '', src: 'https://media.licdn.com/dms/image/company-logo.png' });
     if (this.inviteMode === 'connect') {
+      if (this.coveredFirstConnect) {
+        elements.push({
+          kind: 'connect', text: 'Connect', value: '', src: '', role: 'link', name: 'Connect',
+          href: 'https://www.linkedin.com/in/dana-reed/?custom-invite&vanityName=dana-reed&trk=sticky',
+          scopeKey: 'stickyHeader',
+        });
+      }
       elements.push({
         kind: 'connect', text: 'Connect', value: '', src: '', role: 'link', name: 'Connect',
         href: 'https://www.linkedin.com/in/dana-reed/?custom-invite&vanityName=dana-reed',
@@ -257,13 +270,16 @@ class WriteChannel implements CdpChannel {
       });
     }
     if (this.inviteDialog) {
+      elements.push({ kind: 'inviteDialog', text: '', value: '', src: '', scopeKey: 'inviteDialog' });
       if (this.noteFlow !== 'open') {
-        elements.push({ kind: 'addNote', text: 'Add a note', value: '', src: '', role: 'button', name: 'Add a note' });
+        elements.push({ kind: 'addNote', text: 'Add a note', value: '', src: '', role: 'button', name: 'Add a note', scopeKey: 'inviteDialog' });
       }
       if (this.noteFlow === 'open' || (this.noteFlow === 'gated' && this.addNoteClicked)) {
-        elements.push({ kind: 'note', text: this.note, value: this.note, src: '', role: 'textbox' });
+        elements.push({ kind: 'note', text: this.note, value: this.note, src: '', role: 'textbox', scopeKey: 'inviteDialog' });
       }
-      elements.push({ kind: 'inviteSend', text: 'Send invitation', value: '', src: '', role: 'button', name: 'Send invitation' });
+      elements.push({
+        kind: 'inviteSend', text: 'Send invitation', value: '', src: '', role: 'button', name: 'Send invitation', scopeKey: 'inviteDialog',
+      });
     }
     if (this.pending) elements.push({ kind: 'pending', text: 'pending', value: '', src: '' });
     return elements;
@@ -276,6 +292,7 @@ class WriteChannel implements CdpChannel {
     if (css.includes('msg-s-event-listitem__body')) return element.kind === 'body';
     if (css.includes('contenteditable')) return element.kind === 'editor' || element.kind === 'note';
     if (css.includes('custom-invite')) return element.kind === 'connect';
+    if (css.includes('send-invite')) return element.kind === 'inviteDialog';
     if (css.includes('pvs-profile-actions')) return element.kind === 'profileActions';
     if (css.includes('dropdown__content') || css.includes('[role="menu"]')) return element.kind === 'dropdown';
     if (css.includes('artdeco-dropdown__item') || css.includes('[role="menuitem"]')) return element.kind === 'dropdownItem';
@@ -420,7 +437,18 @@ class WriteChannel implements CdpChannel {
     if (expression.includes('__jobhuntQuery.hitTest(')) {
       const spec = argumentAt(expression, 'hitTest');
       this.mouseSpec = spec;
-      return { result: { value: { x: 60, y: 40, ok: true, top: null } } };
+      const record = spec as Record<string, unknown>;
+      const trailingIndex = expression.match(/,\s*(\d+)\s*\)\s*$/);
+      const index = typeof record.index === 'number' ? record.index : Number(trailingIndex?.[1] ?? 0);
+      const covered = this.coveredFirstConnect && String(spec).includes('custom-invite') && index === 0;
+      return {
+        result: {
+          value: {
+            x: 60, y: 40, ok: !covered,
+            top: covered ? { tagName: 'DIV', text: 'sticky header', ariaLabel: '' } : null,
+          },
+        },
+      };
     }
     if (expression.includes('__jobhuntQuery.point(') || expression.includes('__jobhuntQuery.rect(')) {
       const spec = argumentAt(expression, expression.includes('__jobhuntQuery.point(') ? 'point' : 'rect');
@@ -852,6 +880,26 @@ describe('CdpExtensionBrowser writes', () => {
     expect(directSendClick).toBeDefined();
   });
 
+  it('does not activate a restored conversation Send while inviting', async () => {
+    const html = profileHtml.replace('· 1st', '· 2nd');
+    const { browser, channel } = browserFor({
+      htmlOverride: html,
+      bubbles: [{ recipient: 'Grace Hopper', editor: 'unsent text' }],
+    });
+    await expect(browser.sendInvite('dana-reed')).resolves.toMatchObject({ status: 'sent' });
+    expect(channel.bubblesAtSend).toEqual([]);
+    expect(channel.invitePending).toBe(true);
+  });
+
+  it('tries the last visible Connect candidate first when an earlier copy is covered', async () => {
+    const html = profileHtml.replace('· 1st', '· 2nd');
+    const { browser, channel } = browserFor({ htmlOverride: html, coveredFirstConnect: true });
+    await expect(browser.sendInvite('dana-reed')).resolves.toMatchObject({ status: 'sent' });
+    expect(channel.connectClicks).toEqual([
+      'https://www.linkedin.com/in/dana-reed/?custom-invite&vanityName=dana-reed',
+    ]);
+  });
+
   it('activates Add a note before filling a gated invitation note', async () => {
     const html = profileHtml.replace('· 1st', '· 2nd');
     const { browser, channel } = browserFor({ htmlOverride: html, noteFlow: 'gated' });
@@ -887,9 +935,11 @@ describe('CdpExtensionBrowser writes', () => {
   });
 
   it('refuses an invitation that is already pending without clicking', async () => {
-    const html = profileHtml.replace('· 1st', 'Pending');
+    const html = profileHtml
+      .replace('<p><span>· 1st</span></p>', '<p><span>Pending</span></p>')
+      .replace('Profile 1st', 'Profile 2nd');
     const { browser, channel } = browserFor({ htmlOverride: html });
-    await expect(browser.sendInvite('dana-reed')).resolves.toMatchObject({ status: 'already_connected' });
+    await expect(browser.sendInvite('dana-reed')).resolves.toMatchObject({ status: 'already_pending' });
     expect(channel.sent.filter((msg) => msg.method === 'Input.dispatchMouseEvent')).toEqual([]);
   });
 
