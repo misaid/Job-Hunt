@@ -30,6 +30,10 @@ interface ShimOptions {
   body?: string;
   /** Record clicks on data-click-key nodes so recipient safety can be asserted. */
   trackClicks?: boolean;
+  /** Prepend these messages after a real 1→0 scroll nudge and a render delay. */
+  scrollLoads?: { delayMs: number; texts: string[] };
+  /** Remove the More trigger and restore it after a delay to exercise render waits. */
+  moreDelayMs?: number;
 }
 
 interface ParityOptions {
@@ -182,8 +186,10 @@ class ShimChannel implements CdpChannel {
   readonly sent: CdpRequest[] = [];
   readonly clicks: string[] = [];
   private handler: ((msg: CdpResponse) => void) | null = null;
+  private readonly options: ShimOptions;
 
   constructor(options: ShimOptions = {}) {
+    this.options = options;
     if (options.body !== undefined) {
       document.body.innerHTML = options.body;
       // The pending badge must appear only after a send, not in the profile HTML used for prechecks.
@@ -199,6 +205,12 @@ class ShimChannel implements CdpChannel {
           if (keyed !== null) this.clicks.push(keyed.getAttribute('data-click-key') ?? '');
         });
       }
+      const moreDelayMs = options.moreDelayMs;
+      if (moreDelayMs !== undefined) {
+        const more = document.querySelector('button') as HTMLElement | null;
+        more?.remove();
+        setTimeout(() => { if (more !== null) document.body.prepend(more); }, moreDelayMs);
+      }
       // jsdom's elementFromPoint is unreliable; the body contains every control under test.
       document.elementFromPoint = () => document.body;
       vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({
@@ -206,6 +218,7 @@ class ShimChannel implements CdpChannel {
       } as DOMRect);
       // No navigate() call here, so install the real shim against this body up front.
       new Function(QUERY_SHIM_SOURCE)();
+      this.installScrollLoads();
       return;
     }
     const shadowThread = threadHtml.replace(
@@ -236,6 +249,39 @@ class ShimChannel implements CdpChannel {
     } as DOMRect);
   }
 
+  /** Re-hook after each shim install; navigation replaces window.__jobhuntQuery. */
+  private installScrollLoads(): void {
+    if (this.options.scrollLoads === undefined) return;
+    const list = document.querySelector('.msg-s-message-list') as HTMLElement | null;
+    if (list !== null && list.dataset.jhScrollHooked !== '1') {
+      list.dataset.jhScrollHooked = '1';
+      list.addEventListener('scroll', () => {
+        for (const text of this.options.scrollLoads?.texts ?? []) {
+          setTimeout(() => {
+            const item = document.createElement('li');
+            item.className = 'msg-s-message-list__event clearfix';
+            item.innerHTML = `<div class="msg-s-event-listitem msg-s-event-listitem--other"><div class="msg-s-event__content"><p class="msg-s-event-listitem__body">${text}</p></div></div>`;
+            list.prepend(item);
+          }, this.options.scrollLoads?.delayMs ?? 0);
+        }
+      });
+    }
+    type ScrollShim = { scrollTop(spec: unknown, value?: number): number };
+    const shim = (window as unknown as { __jobhuntQuery: ScrollShim }).__jobhuntQuery;
+    const rawScrollTop = shim.scrollTop.bind(shim);
+    let lastValue: number | undefined;
+    shim.scrollTop = (spec, value) => {
+      const result = rawScrollTop(spec, value);
+      if (typeof value === 'number') {
+        // jsdom does not fire scroll on assignment; mirror a real list that loads only when
+        // the scroller is nudged off 0 so a plain scrollTop(0) cannot satisfy this test.
+        if (lastValue === 1 && value === 0) list?.dispatchEvent(new Event('scroll'));
+        lastValue = value;
+      }
+      return result;
+    };
+  }
+
   onResponse(cb: (msg: CdpResponse) => void): () => void {
     this.handler = cb;
     return () => { this.handler = null; };
@@ -257,6 +303,7 @@ class ShimChannel implements CdpChannel {
       const expression = String(msg.params?.expression ?? '');
       if (expression === QUERY_SHIM_SOURCE) {
         new Function(expression)();
+        this.installScrollLoads();
         this.respond(msg, {});
         return;
       }
@@ -306,13 +353,31 @@ function shimHarness(options: ShimOptions = {}): { browser: CdpExtensionBrowser;
   return { browser, channel };
 }
 
+/** A verified conversation with a real scroller, so scroll-driven history loading can be exercised. */
+function threadBodyWithScroller(texts: string[]): string {
+  const items = texts.map((text) => `
+      <li class="msg-s-message-list__event clearfix">
+        <div class="msg-s-event-listitem msg-s-event-listitem--other">
+          <div class="msg-s-event__content"><p class="msg-s-event-listitem__body">${text}</p></div>
+        </div>
+      </li>`).join('');
+  return `
+    <a aria-label="Message" href="#">Message</a>
+    <div class="msg-overlay-conversation-bubble">
+      <header>Dana Reed
+status is active</header>
+      <div class="msg-s-message-list"><ul class="msg-s-message-list-content">${items}</ul></div>
+    </div>
+  `;
+}
+
 /** LinkedIn-like More menu with nested Connect labels and a decoy menu outside the profile card. */
-function inviteDropdownBody(candidateHref: string): string {
+function inviteDropdownBody(candidateHref?: string): string {
   return `
     <div class="pvs-profile-actions">
       <button type="button">More</button>
       <div class="artdeco-dropdown__content">
-        <a role="menuitem" data-click-key="candidate" href="${candidateHref}"><span>Connect</span></a>
+        <a role="menuitem" data-click-key="candidate"${candidateHref === undefined ? '' : ` href="${candidateHref}"`}><span>Connect</span></a>
       </div>
     </div>
     <div class="artdeco-dropdown__content">
@@ -322,6 +387,36 @@ function inviteDropdownBody(candidateHref: string): string {
     <div class="send-invite">
       <button type="button">Send invitation</button>
     </div>
+  `;
+}
+
+/** A page without the top-card actions row must not fall back to a vanity-less Connect control. */
+function unscopedDropdownBody(candidateHref?: string): string {
+  return `
+    <button type="button">More</button>
+    <div class="artdeco-dropdown__content">
+      <a role="menuitem" data-click-key="candidate"${candidateHref === undefined ? '' : ` href="${candidateHref}"`}><span>Connect</span></a>
+    </div>
+    <div class="artdeco-dropdown__content">
+      <a role="menuitem" data-click-key="stranger"
+         href="https://www.linkedin.com/in/other/?custom-invite&vanityName=someone-else"><span>Connect</span></a>
+    </div>
+    <div class="send-invite"><button type="button">Send invitation</button></div>
+  `;
+}
+
+/** A scoped dropdown with a vanity-less item beside one that names a different person. */
+function ambiguousDropdownBody(): string {
+  return `
+    <div class="pvs-profile-actions">
+      <button type="button">More</button>
+      <div class="artdeco-dropdown__content">
+        <a role="menuitem" data-click-key="candidate"><span>Connect</span></a>
+        <a role="menuitem" data-click-key="stranger"
+           href="https://www.linkedin.com/in/other/?custom-invite&vanityName=someone-else"><span>Connect</span></a>
+      </div>
+    </div>
+    <div class="send-invite"><button type="button">Send invitation</button></div>
   `;
 }
 
@@ -405,6 +500,28 @@ describe('browser method parity', () => {
       .resolves.toEqual({ messages: expect.any(Array), reachedTop: false });
   });
 
+  it('loads an older batch that renders after a delayed, nudge-triggered scroll', async () => {
+    const body = threadBodyWithScroller(['message 2', 'message 1']);
+    const { browser } = shimHarness({ body, scrollLoads: { delayMs: 300, texts: ['message 0'] } });
+    const seen: number[] = [];
+    const read = await browser.readThreadFull('dana-reed', 'Dana Reed', {
+      stopWhen: (messages) => {
+        seen.push(messages.length);
+        return messages.some((message) => message.text === 'message 0');
+      },
+    });
+    expect(read.messages.map((message) => message.text)).toEqual(['message 0', 'message 2', 'message 1']);
+    expect(read.reachedTop).toBe(false);
+    expect(seen).toEqual([2, 3]);
+  });
+
+  it('rethrows a stopWhen error unchanged instead of reporting a page failure', async () => {
+    const { browser } = harness({ html: threadHtml });
+    const boom = new Error('boom');
+    await expect(browser.readThreadFull('dana-reed', 'Dana Reed', { stopWhen: () => { throw boom; } }))
+      .rejects.toBe(boom);
+  });
+
   it('readInboxList parses the inbox fixture without opening a thread', async () => {
     const { browser } = harness({ html: inboxHtml });
     const rows = await browser.readInboxList();
@@ -461,6 +578,35 @@ describe('browser method parity', () => {
     const open = browser as unknown as { openInviteFromMoreMenu(slug: string): Promise<boolean> };
     await expect(open.openInviteFromMoreMenu('dana')).resolves.toBe(false);
     expect(channel.clicks).toEqual([]);
+  });
+
+  it('opens a scoped Connect item that has no vanityName in its href', async () => {
+    const { browser, channel } = shimHarness({ body: inviteDropdownBody(), trackClicks: true });
+    const open = browser as unknown as { openInviteFromMoreMenu(slug: string): Promise<boolean> };
+    await expect(open.openInviteFromMoreMenu('dana-reed')).resolves.toBe(true);
+    expect(channel.clicks).toEqual(['candidate']);
+  });
+
+  it('refuses a vanity-less Connect item when the page has no verified top card', async () => {
+    const { browser, channel } = shimHarness({ body: unscopedDropdownBody(), trackClicks: true });
+    const open = browser as unknown as { openInviteFromMoreMenu(slug: string): Promise<boolean> };
+    await expect(open.openInviteFromMoreMenu('dana-reed')).resolves.toBe(false);
+    expect(channel.clicks).toEqual([]);
+  });
+
+  it('refuses a vanity-less Connect item beside one that names another person', async () => {
+    const { browser, channel } = shimHarness({ body: ambiguousDropdownBody(), trackClicks: true });
+    const open = browser as unknown as { openInviteFromMoreMenu(slug: string): Promise<boolean> };
+    await expect(open.openInviteFromMoreMenu('dana-reed')).resolves.toBe(false);
+    expect(channel.clicks).toEqual([]);
+  });
+
+  it('waits for a delayed More trigger when there is no top card to scope it', async () => {
+    const body = unscopedDropdownBody('https://www.linkedin.com/in/dana-reed/?custom-invite&vanityName=dana-reed');
+    const { browser, channel } = shimHarness({ body, moreDelayMs: 200, trackClicks: true });
+    const open = browser as unknown as { openInviteFromMoreMenu(slug: string): Promise<boolean> };
+    await expect(open.openInviteFromMoreMenu('dana-reed')).resolves.toBe(true);
+    expect(channel.clicks).toEqual(['candidate']);
   });
 
   it('does not let a profile-page header satisfy the conversation recipient guard', async () => {

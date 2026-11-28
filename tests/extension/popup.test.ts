@@ -12,7 +12,6 @@ function renderSkeleton(): void {
       <span id="debugger">—</span>
       <span id="tab-group">—</span>
       <span id="last-error">—</span>
-      <span id="extension-id">—</span>
       <span id="version">—</span>
     </main>
   `;
@@ -61,8 +60,9 @@ describe('extension popup', () => {
     expect(document.querySelector('#debugger')?.textContent).toBe('Attached');
     expect(document.querySelector('#tab-group')?.textContent).toBe('jobhunt');
     expect(document.querySelector('#last-error')?.textContent).toBe('None');
-    expect(document.querySelector('#extension-id')?.textContent).toBe(ready.extensionId);
     expect(document.querySelector('#version')?.textContent).toBe('v1.0.0');
+    expect(document.querySelector('#extension-id')).toBeNull();
+    expect(document.body.textContent).not.toContain(ready.extensionId);
     expect(document.body.textContent).not.toMatch(/token|bearer|allowedHosts/i);
   });
 
@@ -96,12 +96,5 @@ describe('extension popup', () => {
     expect(manifest.action.default_popup).toBe('popup.html');
     expect(manifest.action.default_icon['48']).toBe('icons/icon-48.png');
     expect(manifest.icons['128']).toBe('icons/icon-128.png');
-  });
-
-  it('leaves enough room for the full 32-character extension ID', () => {
-    const css = readFileSync('extension/popup.css', 'utf8');
-    const match = /#extension-id\s*\{[^}]*max-width:\s*(\d+)px/s.exec(css);
-    expect(match).not.toBeNull();
-    expect(Number(match![1])).toBeGreaterThanOrEqual(210);
   });
 });

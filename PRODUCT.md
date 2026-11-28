@@ -29,7 +29,7 @@ The extension makes an outbound native-messaging connection to a local bridge an
 ## Capabilities and Constraints
 
 - Chrome only; no headless Chromium instance is required or desired in extension mode.
-- The popup reports native bridge, owned tab, debugger attach, tab group, last error, extension ID, and version.
+- The popup reports native bridge, owned tab, debugger attach, tab group, last error, and version.
 - The popup is read-only: no reconnect, reopen, copy, or other state-changing controls.
 - The popup must never show tokens, allowed origins, or page/DOM content.
 - The native-host token is a `0600` file beside the native-host manifest, never an argument or manifest field.

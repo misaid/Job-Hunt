@@ -24,7 +24,6 @@ export function renderStatus(response, forcedError = undefined) {
     put('status-detail', 'Background did not answer');
     for (const id of ['native-bridge', 'owned-tab', 'debugger', 'tab-group']) put(id, '—');
     put('last-error', error);
-    put('extension-id', '—');
     put('version', '—');
     document.getElementById('overall')?.setAttribute('data-state', 'error');
     return;
@@ -41,7 +40,6 @@ export function renderStatus(response, forcedError = undefined) {
   put('debugger', status.debugger === 'attached' ? 'Attached' : 'Detached');
   put('tab-group', status.tabGroup === 'jobhunt' ? 'jobhunt' : 'Missing');
   put('last-error', status.lastError === null || status.lastError === undefined || status.lastError === '' ? 'None' : String(status.lastError));
-  put('extension-id', String(status.extensionId ?? '—'));
   put('version', status.version ? `v${status.version}` : '—');
 }
 

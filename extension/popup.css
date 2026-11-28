@@ -149,13 +149,6 @@ footer {
   border-radius: 999px;
 }
 
-#extension-id {
-  max-width: 210px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 #version { font-variant-numeric: tabular-nums; }
 
 @media (prefers-reduced-motion: reduce) {
