@@ -22,6 +22,7 @@ export const LINKEDIN = {
   geoLookup: (query: string) =>
     `https://www.linkedin.com/jobs-guest/api/typeaheadHits?origin=jserp&typeaheadType=GEO&query=${encodeURIComponent(query)}`,
   invitationManager: 'https://www.linkedin.com/mynetwork/invitation-manager/',
+  connections: 'https://www.linkedin.com/mynetwork/invite-connect/connections/',
 } as const;
 
 export const SELECTORS = {
