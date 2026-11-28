@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
-  extractJsonBlobs, looksLikeNoResultsPage, looksLikeSearchPage, normalizeWorkplaceType, parseJobAge, parseJobsHtml, parseProfileHtml, parseSearchHtml,
+  extractJsonBlobs, looksLikeNoResultsPage, looksLikeSearchPage, normalizeWorkplaceType, parseConnectionsHtml, parseJobAge, parseJobsHtml, parseProfileHtml, parseSearchHtml,
   stripTagsToLines,
 } from '../../src/browser/parsers.js';
 
@@ -30,6 +30,25 @@ describe('extractJsonBlobs', () => {
 
   it('does not throw on malformed JSON', () => {
     expect(extractJsonBlobs('<code>{"a":</code>')).toEqual([]);
+  });
+});
+
+describe('parseConnectionsHtml', () => {
+  it('reads names and slugs from connection cards and ignores unrelated profile links', () => {
+    const html = `
+      <li class="mn-connection-card">
+        <a href="/in/mohamed-said-ba5484287/">
+          <span class="mn-connection-card__name">Mohamed Said</span>
+          <span class="mn-connection-card__occupation">Engineer</span>
+        </a>
+      </li>
+      <div role="listitem"><a href="/in/other-person/"><h3>Other Person</h3></a></div>
+      <a href="/feed/">Feed</a>
+    `;
+    expect(parseConnectionsHtml(html)).toEqual([
+      { profileSlug: 'mohamed-said-ba5484287', name: 'Mohamed Said' },
+      { profileSlug: 'other-person', name: 'Other Person' },
+    ]);
   });
 });
 

@@ -564,11 +564,20 @@ describe('browser method parity', () => {
     await expect(browser.getProfile('dana-reed')).resolves.toMatchObject({ profileSlug: 'dana-reed', name: 'Dana Reed' });
   });
 
-  it('checkRelationship returns the parser degree and relationship', async () => {
-    const { browser } = harness();
-    await expect(browser.checkRelationship(['dana-reed'])).resolves.toEqual([
+  it('checkRelationship loads the connections page once and matches requested slugs locally', async () => {
+    const html = `
+      <li class="mn-connection-card">
+        <a href="/in/dana-reed/"><span class="mn-connection-card__name">Dana Reed</span></a>
+      </li>
+    `;
+    const { browser, channel } = harness({ html });
+    await expect(browser.checkRelationship(['dana-reed', 'missing-person'])).resolves.toEqual([
       { slug: 'dana-reed', relationship: 'connected', degree: 1 },
+      { slug: 'missing-person', relationship: 'none', degree: null },
     ]);
+    const navigations = channel.sent.filter((msg) => msg.method === 'Page.navigate');
+    expect(navigations).toHaveLength(1);
+    expect(navigations[0]?.params?.url).toBe('https://www.linkedin.com/mynetwork/invite-connect/connections/');
   });
 
   it('searchJobs returns searchedLocation and the parsed jobs', async () => {

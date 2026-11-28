@@ -20,7 +20,7 @@ import { captureArtifacts, withArtifacts } from '../artifacts.js';
 import { mediaImagesSelector, personCardSelector, pickMediaImageIndex } from '../../media/locate.js';
 import { LINKEDIN, SELECTORS } from '../linkedin.js';
 import {
-  looksLikeNoResultsPage, looksLikeSearchPage, parseEmployment, parseInboxListHtml, parseJobDetailHtml,
+  looksLikeNoResultsPage, looksLikeSearchPage, parseConnectionsHtml, parseEmployment, parseInboxListHtml, parseJobDetailHtml,
   parseJobsHtml, parseProfileHtml, parseRecentPosts, parseSearchHtml, parseThreadHtml, type InboxRow,
 } from '../parsers.js';
 import { CdpPage, encodeSelectorSpec } from './page.js';
@@ -200,12 +200,14 @@ export class CdpExtensionBrowser implements Browser {
   }
 
   async checkRelationship(slugs: string[]): Promise<Array<{ slug: string; relationship: Relationship; degree: Degree }>> {
-    const results: Array<{ slug: string; relationship: Relationship; degree: Degree }> = [];
-    for (const slug of slugs) {
-      const profile = await this.getProfile(slug);
-      results.push({ slug, relationship: profile.relationship, degree: profile.degree });
-    }
-    return results;
+    if (slugs.length === 0) return [];
+    // Parity with headless: one Connections page load, matched locally by slug.
+    const html = await this.navigate(LINKEDIN.connections, 'connections');
+    const connected = new Set(parseConnectionsHtml(html).map((row) => row.profileSlug.toLowerCase()));
+    return slugs.map((slug) => {
+      const isConnected = connected.has(slug.toLowerCase());
+      return { slug, relationship: isConnected ? 'connected' : 'none', degree: isConnected ? 1 : null };
+    });
   }
 
   private pickGeoHit(hits: GeoHit[], text: string): GeoHit | undefined {

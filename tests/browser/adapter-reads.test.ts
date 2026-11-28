@@ -137,12 +137,25 @@ describe('PlaywrightBrowser reads', () => {
     expect(profile.mutualConnections).toBe(12);
   });
 
-  it('reports relationship per slug and tolerates an empty list', async () => {
-    const { handle } = fakeSession(profileHtml);
+  it('loads the connections page once and matches requested slugs locally', async () => {
+    const connectionsHtml = `
+      <li class="mn-connection-card">
+        <a href="/in/dana-reed/"><span class="mn-connection-card__name">Dana Reed</span></a>
+      </li>
+    `;
+    const { handle, navigations } = fakeSession(connectionsHtml);
     const browser = new PlaywrightBrowser(handle, 'screenshots');
     expect(await browser.checkRelationship([])).toEqual([]);
-    const [state] = await browser.checkRelationship(['dana-reed']);
-    expect(state).toMatchObject({ slug: 'dana-reed', relationship: 'connected', degree: 1 });
+    expect(navigations).toEqual([]);
+
+    const states = await browser.checkRelationship(['dana-reed', 'missing-person']);
+    expect(navigations.filter((url) => !url.includes('/feed/'))).toEqual([
+      'https://www.linkedin.com/mynetwork/invite-connect/connections/',
+    ]);
+    expect(states).toEqual([
+      { slug: 'dana-reed', relationship: 'connected', degree: 1 },
+      { slug: 'missing-person', relationship: 'none', degree: null },
+    ]);
   });
 
   it('refuses to read with a dead session instead of returning empty results', async () => {

@@ -204,6 +204,43 @@ function personFromResultCard(card: string, slug: string): RawPerson | null {
   };
 }
 
+export interface ConnectionRow {
+  profileSlug: string;
+  name: string;
+}
+
+const CONNECTION_CARD_START = /(?=<(?:li|div|article)\b[^>]*\b(?:mn-connection-card|role=["']listitem["']))/i;
+const PROFILE_HREF = /\bhref=["'](?:https?:\/\/(?:www\.)?linkedin\.com)?\/in\/([^/?#"']+)/i;
+const CONNECTION_NAME = /\bclass=["'][^"']*\bmn-connection-card__name\b[^"']*["'][^>]*>([\s\S]*?)</i;
+
+/**
+ * Read the signed-in account's Connections list. The page is the single source
+ * of truth for first-degree relationships; a name here is only a display label,
+ * while the profile slug is the identity used for matching campaign targets.
+ */
+export function parseConnectionsHtml(html: string): ConnectionRow[] {
+  const scoped = html.split(CONNECTION_CARD_START).slice(1);
+  const chunks = scoped.length > 0 ? scoped : html.split(/(?=<a\b[^>]*\bhref=["'][^"']*\/in\/)/i).slice(1);
+  const seen = new Set<string>();
+  const rows: ConnectionRow[] = [];
+  for (const chunk of chunks) {
+    const rawSlug = chunk.match(PROFILE_HREF)?.[1];
+    if (rawSlug === undefined) continue;
+    let slug = rawSlug;
+    try { slug = decodeURIComponent(rawSlug); } catch { /* keep the literal href value */ }
+    slug = slug.trim();
+    if (slug.length === 0 || seen.has(slug)) continue;
+    const lines = stripTagsToLines(chunk);
+    const label = chunk.match(CONNECTION_NAME)?.[1] ?? '';
+    const name = stripTagsToLines(label)[0]
+      ?? lines.find((line) => line !== slug && !DEGREE_LINE.test(line) && !CONTROL_LINE.test(line))
+      ?? slug;
+    seen.add(slug);
+    rows.push({ profileSlug: slug, name });
+  }
+  return rows;
+}
+
 export function parseSearchHtml(html: string): RawPerson[] {
   const seen = new Set<string>();
   const people: RawPerson[] = [];
