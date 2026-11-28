@@ -78,7 +78,7 @@ class ParityChannel implements CdpChannel {
 
   private countFor(expression: string): number {
     const rules: Array<[string, number]> = [
-      ['msg-overlay-conversation-bubble', this.options.bubbles ?? 0],
+      ['msg-overlay-conversation-bubble', this.options.bubbles ?? 1],
       ['msg-s-event-listitem__body', this.bodies.length],
       ['custom-invite', this.options.counts?.['connect'] ?? 1],
       ['has-text("Send")', this.options.counts?.['send'] ?? 1],
@@ -90,10 +90,13 @@ class ParityChannel implements CdpChannel {
     return this.options.counts?.['default'] ?? 1;
   }
 
-  private resolveFor(expression: string): string[] {
-    if (expression.includes('msg-s-event-listitem__body')) return this.bodies;
+  private resolveFor(expression: string): Array<{ text: string; value: string; src: string; html: string }> {
+    const describe = (text: string, src = ''): { text: string; value: string; src: string; html: string } => ({
+      text, value: '', src, html: `<span>${text}</span>`,
+    });
+    if (expression.includes('msg-s-event-listitem__body')) return this.bodies.map((body) => describe(body));
     if (expression.includes('header') || expression.includes('msg-connections-typeahead')) {
-      return this.options.headers ?? ['Dana Reed'];
+      return (this.options.headers ?? ['Dana Reed']).map((header) => describe(header));
     }
     return [];
   }
@@ -110,7 +113,13 @@ class ParityChannel implements CdpChannel {
     if (msg.method !== 'Runtime.evaluate') return {};
     const expression = String(msg.params?.expression ?? '');
     let value: unknown;
-    if (expression.includes('fetch(')) {
+    if (expression.includes('const found =')) {
+      value = this.pendingText ?? '';
+    } else if (expression.includes('__jobhuntQuery.resolve(') && expression.includes('img')) {
+      value = [{ text: '', value: '', src: 'https://media.licdn.com/company-logo.png', html: '<img>' }];
+    } else if (expression.includes('__jobhuntQuery.rect(')) {
+      value = { x: 1, y: 2, width: 3, height: 4 };
+    } else if (expression.includes('fetch(')) {
       value = [{ id: '1041001', displayName: 'Denver, Colorado' }];
     } else if (expression.includes('__jobhuntQuery.url()')) {
       value = this.url;
@@ -239,7 +248,7 @@ describe('browser method parity', () => {
   });
 
   it('closeOverlay reports an empty overlay', async () => {
-    const { browser } = harness();
+    const { browser } = harness({ bubbles: 0 });
     await expect(browser.closeOverlay()).resolves.toEqual({ closed: true, complete: true, remaining: 0, recipients: [], drafts: [] });
   });
 

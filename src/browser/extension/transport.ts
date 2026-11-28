@@ -28,6 +28,8 @@ export interface CdpTransport {
   send(method: string, params?: Record<string, unknown>, timeoutMs?: number): Promise<unknown>;
   pendingCount(): number;
   onEvent(cb: (msg: CdpEvent) => void): () => void;
+  /** In-memory channels may omit CDP events; callers must not wait for them. */
+  readonly supportsEvents?: boolean;
   close(): void;
 }
 
@@ -79,6 +81,7 @@ export function createCdpTransport(channel: CdpChannel, nextId: () => number = d
       });
     },
     pendingCount: () => pending.size,
+    supportsEvents: typeof channel.onEvent === 'function',
     onEvent(cb) {
       eventHandlers.add(cb);
       return () => { eventHandlers.delete(cb); };

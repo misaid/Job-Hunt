@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createCdpTransport, type CdpChannel, type CdpRequest, type CdpResponse } from '../../src/browser/extension/transport.js';
+import { createCdpTransport, type CdpChannel, type CdpEvent, type CdpRequest, type CdpResponse } from '../../src/browser/extension/transport.js';
 import { CdpExtensionBrowser } from '../../src/browser/extension/browser.js';
 
 const fixture = (name: string): string => fs.readFileSync(path.join('tests', 'fixtures', name), 'utf8');
@@ -21,11 +21,14 @@ interface StubOptions {
   htmlOverride?: string;
   headers?: string[];
   geo?: unknown;
+  now?: () => Date;
 }
 
 class StubChannel implements CdpChannel {
   readonly sent: CdpRequest[] = [];
+  cookieReads = 0;
   private handler: ((msg: CdpResponse) => void) | null = null;
+  private eventHandler: ((msg: CdpEvent) => void) | null = null;
   private url = 'https://www.linkedin.com/feed/';
   private readonly cookieValue: string;
   private readonly htmlOverride?: string;
@@ -50,6 +53,11 @@ class StubChannel implements CdpChannel {
     return () => { this.handler = null; };
   }
 
+  onEvent(cb: (msg: CdpEvent) => void): () => void {
+    this.eventHandler = cb;
+    return () => { this.eventHandler = null; };
+  }
+
   navigations(): string[] {
     return this.sent.filter((msg) => msg.method === 'Page.navigate').map((msg) => String(msg.params?.url));
   }
@@ -65,9 +73,14 @@ class StubChannel implements CdpChannel {
   private resultFor(msg: CdpRequest): unknown {
     if (msg.method === 'Page.navigate') {
       this.url = String(msg.params?.url);
+      queueMicrotask(() => {
+        this.eventHandler?.({ method: 'Page.frameNavigated', params: { frame: { id: 'main', url: this.url } } });
+        this.eventHandler?.({ method: 'Page.loadEventFired', params: {} });
+      });
       return {};
     }
     if (msg.method === 'Storage.getCookies') {
+      this.cookieReads += 1;
       return { cookies: [{ name: 'li_at', value: this.cookieValue, domain: '.linkedin.com', path: '/' }] };
     }
     if (msg.method !== 'Runtime.evaluate') return {};
@@ -80,11 +93,13 @@ class StubChannel implements CdpChannel {
     if (expression.includes('__jobhuntQuery.title()')) return { result: { value: 'Fixture' } };
     if (expression.includes('__jobhuntQuery.point(')) return { result: { value: { x: 60, y: 40 } } };
     if (expression.includes('__jobhuntQuery.count(')) {
-      if (expression.includes('messageEditor') || expression.includes('conversationBubble') || expression.includes('Message')) return { result: { value: 1 } };
+      if (expression.includes('msg-overlay-conversation-bubble') || expression.includes('contenteditable') || expression.includes('Message')) return { result: { value: 1 } };
       return { result: { value: 0 } };
     }
     if (expression.includes('__jobhuntQuery.resolve(')) {
-      if (expression.includes('header') || expression.includes('msg-connections-typeahead')) return { result: { value: this.headers } };
+      if (expression.includes('header') || expression.includes('msg-connections-typeahead')) {
+        return { result: { value: this.headers.map((text) => ({ text, value: '', src: '', html: `<span>${text}</span>` })) } };
+      }
       return { result: { value: [] } };
     }
     return { result: { value: undefined } };
@@ -95,7 +110,7 @@ function browserFor(opts: StubOptions = {}): { browser: CdpExtensionBrowser; cha
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jobhunt-cdp-reads-'));
   dirs.push(dir);
   const channel = new StubChannel(opts);
-  const browser = new CdpExtensionBrowser(createCdpTransport(channel), { artifactsDir: dir });
+  const browser = new CdpExtensionBrowser(createCdpTransport(channel), { artifactsDir: dir, now: opts.now });
   return { browser, channel };
 }
 
@@ -109,6 +124,21 @@ describe('CdpExtensionBrowser reads', () => {
 
     const stale = browserFor({ cookieValue: 'short' });
     await expect(stale.browser.isReady()).resolves.toEqual({ ready: false });
+  });
+
+  it('uses a fresh five-second session cache for readiness', async () => {
+    let now = new Date('2026-01-01T00:00:00.000Z');
+    const { browser, channel } = browserFor({ now: () => now });
+    await expect(browser.isReady()).resolves.toMatchObject({ ready: true });
+    expect(channel.cookieReads).toBe(1);
+
+    now = new Date(now.getTime() + 4_000);
+    await browser.isReady();
+    expect(channel.cookieReads).toBe(1);
+
+    now = new Date(now.getTime() + 2_000);
+    await browser.isReady();
+    expect(channel.cookieReads).toBe(2);
   });
 
   it('navigates to a profile and parses it with the existing parser', async () => {

@@ -3,38 +3,43 @@ import type {
   Browser, JobSearchResult, OverlayState, ReadThreadOptions, SearchInput, SearchJobsInput, ThreadRead,
 } from '../adapter.js';
 import type {
-  Degree, EmploymentContext, InviteOutcome, MessageOutcome, RecentPostContext, RawJob, RawPerson, RawProfile,
-  Relationship, SessionInfo, ThreadMessage,
+  Degree, EmploymentContext, InviteOutcome, MediaKind, MediaRecord, MediaSource, MessageOutcome, RecentPostContext,
+  RawJob, RawPerson, RawProfile, Relationship, SessionInfo, ThreadMessage,
 } from '../../types.js';
 import { AppError, LOGIN_STEPS } from '../../errors.js';
 import { assertSendableText } from '../../domain/validation.js';
 import { deliveredCount } from '../adapter.js';
 import { selectRecentJobs } from '../../domain/jobs.js';
-import { companyMediaKey } from '../../media/paths.js';
+import { companyMediaKey, personMediaKey } from '../../media/paths.js';
 import type { MediaSink } from '../../media/sink.js';
 import {
   companyIdFromUrl, companySlugFromUrl, isCompanyPageUrl, parseCompanyIdFromHtml, parseSoleCompanySlugFromSearchHtml,
 } from '../../domain/company.js';
 import { expandRegion } from '../regions.js';
-import { captureArtifacts } from '../artifacts.js';
+import { captureArtifacts, withArtifacts } from '../artifacts.js';
+import { mediaImagesSelector, personCardSelector, pickMediaImageIndex } from '../../media/locate.js';
 import { LINKEDIN, SELECTORS } from '../linkedin.js';
 import {
   looksLikeNoResultsPage, looksLikeSearchPage, parseEmployment, parseInboxListHtml, parseJobDetailHtml,
   parseJobsHtml, parseProfileHtml, parseRecentPosts, parseSearchHtml, parseThreadHtml, type InboxRow,
 } from '../parsers.js';
-import { CdpPage } from './page.js';
+import { CdpPage, encodeSelectorSpec } from './page.js';
 import type { CdpTransport } from './transport.js';
 
 const PAGE_SIZE = 10;
 const MAX_AGE_MS = 5 * 60 * 1000;
-const OVERLAY_SETTLE_MS = 1_000;
+const READY_MAX_AGE_MS = 5_000;
+const CONVERSATION_POLL_MS = 300;
 const ACTIVITY_FATAL = new Set(['SESSION_EXPIRED', 'RATE_LIMITED', 'MCP_STANDBY', 'BROWSER_BUSY', 'SHUTTING_DOWN']);
 const MESSAGE_CONTROL = 'a[aria-label="Message"], button[aria-label="Message"], a:has-text("Message"), button:has-text("Message")';
-const SEND_CONTROL = 'button[aria-label^="Send"], button:has-text("Send")';
-const NOTE_TEXTAREA = 'textarea[name="message"], div[role="dialog"] textarea';
-const PENDING_BADGE = 'div[role="dialog"]:has-text("pending"), .artdeco-pill:has-text("pending")';
 const CONFIRM_POLL_MS = 500;
 const CONFIRM_POLLS = 30;
+
+type SelectorSpec = string | RegExp | Record<string, unknown>;
+
+interface ConversationScope {
+  bubble: Record<string, unknown>;
+}
 
 interface GeoHit { id: string; displayName: string }
 
@@ -61,9 +66,11 @@ export class CdpExtensionBrowser implements Browser {
     this.media = opts.media ?? { capture: async () => undefined };
   }
 
-  async info(): Promise<SessionInfo> {
-    const last = this.lastCheck ?? 0;
-    if (this.cachedInfo?.valid && Date.now() - last < MAX_AGE_MS) return this.cachedInfo;
+  private async checkSession(maxAgeMs: number): Promise<SessionInfo> {
+    const checkedAt = this.now().getTime();
+    if (this.cachedInfo?.valid && this.lastCheck !== undefined && checkedAt - this.lastCheck < maxAgeMs) {
+      return this.cachedInfo;
+    }
     const cookies = await this.page.cookies(LINKEDIN.base);
     const session = cookies.find((cookie) => cookie.name === 'li_at');
     if (!session || session.value.length < 100) {
@@ -80,34 +87,37 @@ export class CdpExtensionBrowser implements Browser {
     }
     const info: SessionInfo = { valid: true, capturedAt: this.now().toISOString() };
     this.cachedInfo = info;
-    this.lastCheck = Date.now();
+    this.lastCheck = checkedAt;
     return info;
   }
+
+  info(): Promise<SessionInfo> { return this.checkSession(MAX_AGE_MS); }
 
   ensure(): Promise<SessionInfo> { return this.info(); }
 
   async isReady(): Promise<{ ready: boolean; info?: SessionInfo }> {
     try {
-      return { ready: true, info: await this.info() };
+      return { ready: true, info: await this.checkSession(READY_MAX_AGE_MS) };
     } catch {
       return { ready: false };
     }
   }
 
   private async navigate(url: string, step: string): Promise<string> {
-    await this.ensure();
-    try {
+    return withArtifacts(this.page, this.artifactsDir, step, async () => {
+      await this.ensure();
       await this.page.goto(url);
-      return await this.page.html();
-    } catch (err) {
-      await captureArtifacts(this.page, this.artifactsDir, step).catch(() => undefined);
-      throw err;
-    }
+      return this.page.html();
+    }, { now: this.now });
   }
 
   private async diagnose(step: string, err: unknown): Promise<never> {
-    await captureArtifacts(this.page, this.artifactsDir, step).catch(() => undefined);
-    throw err;
+    if (err instanceof AppError) {
+      await captureArtifacts(this.page, this.artifactsDir, step, { now: this.now }).catch(() => undefined);
+      throw err;
+    }
+    throw await withArtifacts(this.page, this.artifactsDir, step, async () => { throw err; }, { now: this.now })
+      .catch((wrapped: unknown) => wrapped);
   }
 
   async searchPeople(input: SearchInput): Promise<RawPerson[]> {
@@ -134,6 +144,7 @@ export class CdpExtensionBrowser implements Browser {
       for (const person of fresh) {
         seen.add(person.profileSlug);
         people.push(person);
+        await this.captureScopedMedia('person', personMediaKey(person.profileSlug), 'search', personCardSelector(person.profileSlug));
       }
       if (found.length < PAGE_SIZE) break;
     }
@@ -163,6 +174,7 @@ export class CdpExtensionBrowser implements Browser {
 
   async getProfile(slug: string): Promise<RawProfile> {
     const html = await this.navigate(LINKEDIN.profile(slug), 'profile');
+    await this.captureScopedMedia('person', personMediaKey(slug), 'profile', 'main');
     return parseProfileHtml(html, slug);
   }
 
@@ -319,6 +331,21 @@ export class CdpExtensionBrowser implements Browser {
     return candidates.map((candidate) => this.normaliseName(candidate)).some((candidate) => candidate === target);
   }
 
+  private encodeSpec(spec: SelectorSpec): unknown {
+    return encodeSelectorSpec(spec);
+  }
+
+  /** Scope a selector to one already-identified conversation bubble. */
+  private scoped(bubble: Record<string, unknown>, spec: SelectorSpec): Record<string, unknown> {
+    const encoded = this.encodeSpec(spec);
+    const inner = typeof encoded === 'string' ? { selector: encoded } : encoded;
+    return { within: bubble, ...(inner as Record<string, unknown>) };
+  }
+
+  private async waitForConversation(ms: number): Promise<void> {
+    await new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
   private wrongRecipient(recipientName: string, open: string[]): AppError {
     return new AppError(
       'WRONG_RECIPIENT',
@@ -330,10 +357,44 @@ export class CdpExtensionBrowser implements Browser {
     );
   }
 
-  private async readConversationRecipients(): Promise<string[]> {
-    const header = await this.page.text('header').catch(() => []);
-    const pills = await this.page.text(SELECTORS.composeRecipients).catch(() => []);
-    return [...header, ...pills].map((line) => line.trim()).filter((line) => line !== '');
+  private async readConversationRecipients(bubble: Record<string, unknown>): Promise<string[]> {
+    const header = await this.page.text(this.scoped(bubble, 'header')).catch(() => []);
+    const headerNames = header
+      .flatMap((line) => line.split('\n'))
+      .map((line) => line.trim())
+      .filter((line) => line !== '' && !/^(status is|active |new message$|open the options|minimize |close your )/i.test(line));
+    const pills = await this.page.text(this.scoped(bubble, SELECTORS.composeRecipients)).catch(() => []);
+    return [...headerNames, ...pills.map((pill) => pill.trim()).filter((pill) => pill !== '')];
+  }
+
+  /** Recipients of every visible bubble, for a useful failure message. */
+  private async openConversationRecipients(selector: string = SELECTORS.conversationBubble): Promise<string[]> {
+    const names: string[] = [];
+    const count = await this.page.count(selector).catch(() => 0);
+    for (let index = 0; index < count; index += 1) {
+      names.push(...await this.readConversationRecipients({ selector, index }));
+    }
+    return [...new Set(names)];
+  }
+
+  /**
+   * Pin every write to one visible bubble whose header or recipient pill names
+   * the requested person exactly. A wrong bubble already on screen fails fast;
+   * only an empty overlay is retried while LinkedIn finishes opening the thread.
+   */
+  private async findConversation(recipientName: string, attempts = 50): Promise<ConversationScope | undefined> {
+    for (let attempt = 0; attempt < attempts; attempt += 1) {
+      const count = await this.page.count(SELECTORS.conversationBubble).catch(() => 0);
+      if (count > 0) {
+        for (let index = 0; index < count; index += 1) {
+          const bubble = { selector: SELECTORS.conversationBubble, index };
+          if (this.namesRecipient(await this.readConversationRecipients(bubble), recipientName)) return { bubble };
+        }
+        return undefined;
+      }
+      await this.waitForConversation(CONVERSATION_POLL_MS);
+    }
+    return undefined;
   }
 
   private async openConversation(recipientName: string): Promise<void> {
@@ -342,8 +403,10 @@ export class CdpExtensionBrowser implements Browser {
         throw new AppError('SELECTOR_FAILED', 'the profile had no Message control', 'Open the profile manually and retry.', { step: 'message-open' });
       }
       await this.page.click(MESSAGE_CONTROL);
-      const open = await this.readConversationRecipients();
-      if (!this.namesRecipient(open, recipientName)) await this.diagnose('message-recipient', this.wrongRecipient(recipientName, open));
+      const conversation = await this.findConversation(recipientName);
+      if (conversation === undefined) {
+        await this.diagnose('message-recipient', this.wrongRecipient(recipientName, await this.openConversationRecipients()));
+      }
     } catch (err) {
       if (err instanceof AppError && err.code === 'WRONG_RECIPIENT') throw err;
       await this.diagnose('message-open', err);
@@ -395,21 +458,30 @@ export class CdpExtensionBrowser implements Browser {
     if (relationship === 'pending') return { status: 'already_pending' };
     try {
       const connect = SELECTORS.connectControl(slug);
-      if ((await this.page.count(connect)) === 0) {
-        throw new AppError('INVITE_UNAVAILABLE', 'could not find this person\'s Connect control', 'The profile may lead with Follow. Nothing was sent.', { step: 'invite-open' });
+      if ((await this.page.count(connect)) > 0) {
+        await this.page.click(connect);
+      } else {
+        // A profile that leads with Follow keeps Connect behind an exact-name More menu.
+        if ((await this.page.count(SELECTORS.moreButton)) === 0) {
+          throw new AppError('INVITE_UNAVAILABLE', 'could not find this person\'s Connect control', 'The profile may lead with Follow. Nothing was sent.', { step: 'invite-open' });
+        }
+        await this.page.click(SELECTORS.moreButton);
+        if (!(await this.page.waitForSelector(SELECTORS.dropdownMenu, 10_000))) {
+          throw new AppError('INVITE_UNAVAILABLE', 'the More menu did not open', 'Nothing was sent. Open the profile manually and retry.', { step: 'invite-open' });
+        }
+        await this.page.click({ within: SELECTORS.dropdownMenu, nameRegex: SELECTORS.connectMenuItem.source, nameFlags: SELECTORS.connectMenuItem.flags });
       }
-      await this.page.click(connect);
       if (note !== undefined && note.trim() !== '') {
-        if (!(await this.page.waitForSelector(NOTE_TEXTAREA, 10_000))) {
+        if (!(await this.page.waitForSelector(SELECTORS.noteTextarea, 10_000))) {
           throw new AppError('NOTE_UNAVAILABLE', 'LinkedIn did not offer a note box for this invitation', 'You may be out of free custom notes. Nothing was sent.');
         }
-        await this.page.type(NOTE_TEXTAREA, note);
+        await this.page.fill(SELECTORS.noteTextarea, note);
       }
-      if (!(await this.page.waitForSelector(SEND_CONTROL, 10_000))) {
+      if (!(await this.page.waitForSelector(SELECTORS.sendButton, 10_000))) {
         throw new AppError('INVITE_UNAVAILABLE', 'the invitation dialog had no Send control', 'Nothing was sent. Open the profile manually and retry.', { step: 'invite-send' });
       }
-      await this.page.click(SEND_CONTROL);
-      const confirmed = await this.page.waitForSelector(PENDING_BADGE, 10_000);
+      await this.page.click(SELECTORS.sendButton);
+      const confirmed = await this.page.waitForSelector(SELECTORS.pendingBadge, 10_000);
       return { status: confirmed ? 'sent' : 'ambiguous' };
     } catch (err) {
       await this.diagnose('invite', err);
@@ -421,32 +493,41 @@ export class CdpExtensionBrowser implements Browser {
     assertSendableText(text, 'message');
     await this.navigate(LINKEDIN.profile(slug), 'message-precheck');
     await this.assertOnProfile(slug);
-    if ((await this.page.count(SELECTORS.conversationBubble)) > 0) {
-      await this.page.press('Escape');
-      if ((await this.page.count(SELECTORS.conversationBubble)) > 0) {
-        throw new AppError('STALE_THREAD', 'a LinkedIn conversation was already open and could not be closed', 'Nothing was sent: that thread may belong to someone else. Call close_overlay, then retry.', { step: 'message-precheck', slug });
-      }
-    }
     try {
       await this.page.click(MESSAGE_CONTROL);
-      const open = await this.readConversationRecipients();
-      if (!this.namesRecipient(open, recipientName)) await this.diagnose('message-recipient', this.wrongRecipient(recipientName, open));
-      if (!(await this.page.waitForSelector(SELECTORS.messageEditor, 15_000))) {
+      const conversation = await this.findConversation(recipientName);
+      if (conversation === undefined) {
+        await this.diagnose('message-recipient', this.wrongRecipient(recipientName, await this.openConversationRecipients()));
+        throw new Error('unreachable conversation failure');
+      }
+      const bubble = conversation.bubble;
+      const editor = this.scoped(bubble, SELECTORS.messageEditor);
+      if (!(await this.page.waitForSelector(editor, 15_000))) {
         throw new AppError('SELECTOR_FAILED', 'the conversation had no message editor', 'Nothing was typed. Call close_overlay and retry.', { step: 'message-editor' });
       }
-      await this.page.type(SELECTORS.messageEditor, text);
-      if (!this.namesRecipient(await this.readConversationRecipients(), recipientName)) {
-        await this.diagnose('message-recipient', this.wrongRecipient(recipientName, await this.readConversationRecipients()));
+      await this.page.fill(editor, text);
+      if (!this.namesRecipient(await this.readConversationRecipients(bubble), recipientName)) {
+        await this.diagnose('message-recipient', this.wrongRecipient(recipientName, await this.openConversationRecipients()));
       }
-      const before = deliveredCount(await this.page.text(SELECTORS.sentMessageBody).catch(() => []), text);
-      await this.page.click(SEND_CONTROL);
+      let before = 0;
+      try {
+        before = deliveredCount(await this.page.text(this.scoped(bubble, SELECTORS.sentMessageBody)), text);
+      } catch (err) {
+        throw new AppError('SELECTOR_FAILED', 'could not read the conversation before sending', 'Nothing was sent. Call close_overlay and retry.', {
+          step: 'message-precheck', cause: err instanceof Error ? err.message : String(err),
+        });
+      }
+      await this.page.click(this.scoped(bubble, { role: 'button', nameRegex: SELECTORS.sendButton.source, nameFlags: SELECTORS.sendButton.flags }));
       let confirmed = false;
       for (let poll = 0; poll < CONFIRM_POLLS; poll += 1) {
-        const bodies = await this.page.text(SELECTORS.sentMessageBody).catch(() => []);
-        if (deliveredCount(bodies, text) > before) { confirmed = true; break; }
-        await new Promise((resolve) => setTimeout(resolve, CONFIRM_POLL_MS));
+        const current = await this.findConversation(recipientName, 17);
+        if (current !== undefined) {
+          const bodies = await this.page.text(this.scoped(current.bubble, SELECTORS.sentMessageBody)).catch(() => []);
+          if (deliveredCount(bodies, text) > before) { confirmed = true; break; }
+        }
+        await this.waitForConversation(CONFIRM_POLL_MS);
       }
-      const artifactPath = await captureArtifacts(this.page, this.artifactsDir, 'message-sent').catch(() => undefined);
+      const artifactPath = await captureArtifacts(this.page, this.artifactsDir, 'message-sent', { now: this.now }).catch(() => undefined);
       return artifactPath ? { status: confirmed ? 'sent' : 'ambiguous', artifactPath } : { status: confirmed ? 'sent' : 'ambiguous' };
     } catch (err) {
       await this.diagnose('message', err);
@@ -455,23 +536,83 @@ export class CdpExtensionBrowser implements Browser {
   }
 
   async closeOverlay(): Promise<OverlayState> {
-    const before = await this.page.count(SELECTORS.allConversationBubble);
-    if (before === 0) return { closed: true, complete: true, remaining: 0, recipients: [], drafts: [] };
-    const recipients = await this.readConversationRecipients();
-    const drafts: string[] = [];
-    for (const name of recipients) {
-      const editors = await this.page.text(SELECTORS.messageEditor).catch(() => []);
-      if (editors.some((value) => value.trim() !== '')) drafts.push(name);
+    const inspect = (): Promise<number> => this.page.count(SELECTORS.allConversationBubble);
+    let before = 0;
+    try {
+      before = await inspect();
+    } catch {
+      return { closed: false, complete: false, remaining: 0, recipients: [], drafts: [] };
     }
-    await this.page.press('Escape');
-    const remaining = await this.page.count(SELECTORS.allConversationBubble);
+    if (before === 0) return { closed: true, complete: true, remaining: 0, recipients: [], drafts: [] };
+
+    const drafts: string[] = [];
+    let complete = true;
+    try {
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        let count = await inspect();
+        if (count === 0) break;
+        for (let index = count - 1; index >= 0; index -= 1) {
+          const bubble = { selector: SELECTORS.allConversationBubble, index };
+          const editor = await this.page.text(this.scoped(bubble, SELECTORS.messageEditor));
+          if (editor.some((value) => value.trim() !== '')) {
+            const name = (await this.readConversationRecipients(bubble))[0];
+            if (name !== undefined && !drafts.includes(name)) drafts.push(name);
+            continue;
+          }
+          await this.page.click(this.scoped(bubble, {
+            role: 'button', nameRegex: SELECTORS.closeConversationButton.source, nameFlags: SELECTORS.closeConversationButton.flags,
+          })).catch(() => undefined);
+        }
+        await this.waitForConversation(CONVERSATION_POLL_MS);
+      }
+    } catch {
+      complete = false;
+    }
+
+    let remaining = 0;
+    try {
+      remaining = await inspect();
+    } catch {
+      complete = false;
+    }
+    let recipients: string[] = [];
+    try {
+      if (remaining > 0) recipients = await this.openConversationRecipients(SELECTORS.allConversationBubble);
+    } catch {
+      complete = false;
+    }
     return {
-      closed: remaining === 0,
-      complete: true,
+      closed: complete && remaining === 0,
+      complete,
       remaining,
       recipients: remaining === 0 ? [] : recipients,
       drafts,
     };
+  }
+
+  /**
+   * Capture the best image inside `scope`, clipped to its rectangle. Never breaks the parent read:
+   * `located` distinguishes "no usable image" from a sink that deliberately skipped a recorded file.
+   */
+  private async captureScopedMedia(
+    kind: MediaKind, key: string, source: MediaSource, scope: string,
+  ): Promise<{ record?: MediaRecord; located: boolean }> {
+    let located = false;
+    try {
+      const record = await this.media.capture({ kind, key, source }, async (absPath) => {
+        const selector = mediaImagesSelector(scope);
+        const images = await this.page.resolve(selector);
+        const chosen = pickMediaImageIndex(images.map((image) => image.src), kind);
+        if (chosen === undefined) throw new Error('no usable image in scope');
+        located = true;
+        const rect = await this.page.rect({ selector, index: chosen });
+        await this.page.screenshot({ path: absPath, clip: rect });
+      });
+      return { record, located };
+    } catch {
+      // A missing image or unwritable file must not fail the read doing the work.
+      return { located };
+    }
   }
 
   async captureCompanyMedia(input: { company: string; pageUrl: string }): Promise<void> {
@@ -480,9 +621,18 @@ export class CdpExtensionBrowser implements Browser {
     if (/\/(login|authwall|checkpoint|uas\/)/.test(landed)) {
       throw new AppError('SESSION_EXPIRED', 'LinkedIn redirected to a login or verification page.', `To refresh the session, ${LOGIN_STEPS}. Then retry.`);
     }
-    await this.media.capture(
-      { kind: 'company', key: companyMediaKey(input.company), source: 'company_page' },
-      async (absPath) => { await this.page.screenshot({ path: absPath, fullPage: true }); },
+    const capture = await this.captureScopedMedia('company', companyMediaKey(input.company), 'company_page', 'main');
+    if (capture.located) return;
+    const inMain = await this.page.count('main img').catch(() => -1);
+    const anywhere = await this.page.count('img').catch(() => -1);
+    const title = (await this.page.title().catch(() => '')).slice(0, 60);
+    if (/just a moment|security (check|verification)|verify you are|captcha/i.test(title)) {
+      throw new AppError('RATE_LIMITED', `LinkedIn served a bot check ("${title}") at ${new URL(landed).pathname}.`, 'Wait a few hours before capturing more media; do not retry now.');
+    }
+    throw new AppError(
+      'SELECTOR_FAILED',
+      `No usable logo image on the company page (main img ${inMain}, page img ${anywhere}, title "${title}", at ${new URL(landed).pathname}).`,
+      'Skip this company; its page has no logo to capture.',
     );
   }
 }

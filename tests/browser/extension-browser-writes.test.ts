@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createCdpTransport, type CdpChannel, type CdpRequest, type CdpResponse } from '../../src/browser/extension/transport.js';
+import { createCdpTransport, type CdpChannel, type CdpEvent, type CdpRequest, type CdpResponse } from '../../src/browser/extension/transport.js';
 import { CdpExtensionBrowser } from '../../src/browser/extension/browser.js';
 import type { MediaCaptureInput } from '../../src/media/sink.js';
 import type { MediaSink } from '../../src/media/sink.js';
@@ -13,28 +13,85 @@ afterEach(() => {
   for (const dir of dirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
 });
 
-interface WriteStubOptions {
-  headers?: string[];
+interface Bubble {
+  recipient: string;
+  editor?: string;
   bodies?: string[];
-  bubbleCount?: number;
+  header?: string[];
+  pills?: string[];
+}
+
+interface Element {
+  kind: string;
+  text: string;
+  value: string;
+  src: string;
+  role?: string;
+  name?: string;
+  bubbleIndex?: number;
+}
+
+interface WriteStubOptions {
+  bubbles?: Bubble[];
+  /** Recipient revealed when the profile's Message control is clicked; null means no bubble opens. */
+  openRecipient?: string | null;
   htmlOverride?: string;
+  inviteMode?: 'connect' | 'more';
+  failReads?: boolean;
+}
+
+function argumentAt(expression: string, method: string): unknown {
+  const marker = `__jobhuntQuery.${method}(`;
+  const at = expression.indexOf(marker);
+  if (at < 0) throw new Error(`no ${method} call in ${expression}`);
+  const start = at + marker.length;
+  let quote: string | null = null;
+  let depth = 0;
+  for (let i = start; i < expression.length; i += 1) {
+    const char = expression[i] as string;
+    if (quote !== null) {
+      if (char === '\\') i += 1;
+      else if (char === quote) {
+        quote = null;
+        if (depth === 0 && (expression[i + 1] === ',' || expression[i + 1] === ')')) {
+          return JSON.parse(expression.slice(start, i + 1)) as unknown;
+        }
+      }
+    } else if (char === '"' || char === "'") quote = char;
+    else if (char === '{' || char === '[' || char === '(') depth += 1;
+    else if (char === '}' || char === ']' || char === ')') {
+      if (depth === 0) return JSON.parse(expression.slice(start, i)) as unknown;
+      depth -= 1;
+      if (depth === 0) return JSON.parse(expression.slice(start, i + 1)) as unknown;
+    }
+  }
+  throw new Error(`unterminated ${method} call`);
 }
 
 class WriteChannel implements CdpChannel {
   readonly sent: CdpRequest[] = [];
+  readonly expressions: string[] = [];
+  readonly screenshots: Array<{ path?: string; clip?: unknown; fullPage?: boolean }> = [];
   private handler: ((msg: CdpResponse) => void) | null = null;
+  private eventHandler: ((msg: CdpEvent) => void) | null = null;
   private url = 'https://www.linkedin.com/feed/';
-  private bodies: string[];
-  private pendingDelivered = false;
-  private readonly headers: string[];
-  private readonly bubbleCount: number;
+  private bubbles: Bubble[];
+  private readonly openRecipient: string | null;
   private readonly htmlOverride?: string;
+  private readonly inviteMode: 'connect' | 'more';
+  private readonly failReads: boolean;
+  private moreOpen = false;
+  private inviteDialog = false;
+  private pending = false;
+  private lastInsert = '';
+  private activeField: 'editor' | 'note' = 'editor';
 
   constructor(opts: WriteStubOptions = {}) {
-    this.headers = opts.headers ?? ['Dana Reed'];
-    this.bodies = opts.bodies ?? [];
-    this.bubbleCount = opts.bubbleCount ?? 0;
+    this.bubbles = (opts.bubbles ?? []).map((bubble) => ({ ...bubble, editor: bubble.editor ?? '', bodies: bubble.bodies ?? [] }));
+    this.openRecipient = opts.openRecipient === undefined ? 'Dana Reed' : opts.openRecipient;
     this.htmlOverride = opts.htmlOverride;
+    this.inviteMode = opts.inviteMode ?? 'connect';
+    this.failReads = opts.failReads ?? false;
   }
 
   get insertTexts(): string[] {
@@ -43,10 +100,25 @@ class WriteChannel implements CdpChannel {
 
   send(msg: CdpRequest): void {
     this.sent.push(msg);
-    if (msg.method === 'Input.insertText') this.pendingDelivered = true;
-    if (msg.method === 'Input.dispatchMouseEvent' && msg.params?.type === 'mouseReleased' && this.pendingDelivered) {
-      this.bodies.push(String(this.sent.find((m) => m.method === 'Input.insertText')?.params?.text ?? ''));
-      this.pendingDelivered = false;
+    if (msg.method === 'Runtime.evaluate') this.expressions.push(String(msg.params?.expression ?? ''));
+    if (msg.method === 'Page.captureScreenshot') {
+      this.screenshots.push({
+        path: msg.params?.path === undefined ? undefined : String(msg.params.path),
+        clip: msg.params?.clip,
+        fullPage: msg.params?.fullPage === undefined ? undefined : Boolean(msg.params.fullPage),
+      });
+    }
+    if (msg.method === 'Input.insertText') {
+      this.lastInsert = String(msg.params?.text ?? '');
+      if (this.activeField === 'note' && this.inviteDialog) {
+        this.note = this.lastInsert;
+      } else if (this.bubbles.length > 0) {
+        this.bubbles[0]!.editor = this.lastInsert;
+      }
+    }
+    if (msg.method === 'Input.dispatchMouseEvent' && msg.params?.type === 'mouseReleased') {
+      const spec = this.lastMouseSpec;
+      this.click(spec);
     }
     const result = this.resultFor(msg);
     Promise.resolve().then(() => this.handler?.({ id: msg.id, result }));
@@ -57,19 +129,150 @@ class WriteChannel implements CdpChannel {
     return () => { this.handler = null; };
   }
 
+  onEvent(cb: (msg: CdpEvent) => void): () => void {
+    this.eventHandler = cb;
+    return () => { this.eventHandler = null; };
+  }
+
+  private note = '';
+  private lastMouseSpec: unknown = undefined;
+
   private html(): string {
     if (this.htmlOverride !== undefined) return this.htmlOverride;
     return this.url.includes('/in/') ? profileHtml : '<html><body>Feed</body></html>';
   }
 
+  private elements(): Element[] {
+    const elements: Element[] = [];
+    this.bubbles.forEach((bubble, index) => {
+      const header = bubble.header ?? [bubble.recipient, 'status is active'];
+      elements.push({ kind: 'bubble', text: header.join('\n'), value: '', src: '', bubbleIndex: index });
+      elements.push({ kind: 'header', text: header.join('\n'), value: '', src: '', bubbleIndex: index });
+      for (const pill of bubble.pills ?? []) {
+        elements.push({ kind: 'pill', text: pill, value: '', src: '', bubbleIndex: index });
+      }
+      elements.push({ kind: 'editor', text: bubble.editor ?? '', value: '', src: '', role: 'textbox', bubbleIndex: index });
+      for (const body of bubble.bodies ?? []) {
+        elements.push({ kind: 'body', text: body, value: '', src: '', bubbleIndex: index });
+      }
+      elements.push({ kind: 'send', text: 'Send', value: '', src: '', role: 'button', name: 'Send', bubbleIndex: index });
+      elements.push({
+        kind: 'close', text: `Close your conversation with ${bubble.recipient}`, value: '', src: '',
+        role: 'button', name: `Close your conversation with ${bubble.recipient}`, bubbleIndex: index,
+      });
+    });
+    elements.push({ kind: 'messageControl', text: 'Message', value: '', src: '', role: 'link', name: 'Message' });
+    if (this.url.includes('/in/')) {
+      elements.push({ kind: 'profileHeader', text: 'Dana Reed', value: '', src: '' });
+    }
+    elements.push({ kind: 'image', text: '', value: '', src: 'https://media.licdn.com/dms/image/company-logo.png' });
+    if (this.inviteMode === 'connect') {
+      elements.push({ kind: 'connect', text: 'Connect', value: '', src: '', role: 'link', name: 'Connect' });
+    } else {
+      elements.push({ kind: 'more', text: 'More', value: '', src: '', role: 'button', name: 'More' });
+    }
+    if (this.moreOpen) {
+      elements.push({ kind: 'dropdown', text: '', value: '', src: '', role: 'menu' });
+      elements.push({ kind: 'dropdownItem', text: 'Connect', value: '', src: '', role: 'menuitem', name: 'Connect' });
+    }
+    if (this.inviteDialog) {
+      elements.push({ kind: 'note', text: this.note, value: this.note, src: '', role: 'textbox' });
+      elements.push({ kind: 'inviteSend', text: 'Send invitation', value: '', src: '', role: 'button', name: 'Send invitation' });
+    }
+    if (this.pending) elements.push({ kind: 'pending', text: 'pending', value: '', src: '' });
+    return elements;
+  }
+
+  private matchesCss(element: Element, selector: string): boolean {
+    const css = selector.toLowerCase();
+    if (css.includes('msg-overlay-conversation-bubble')) return element.kind === 'bubble';
+    if (css.includes('msg-connections-typeahead')) return element.kind === 'pill';
+    if (css.includes('msg-s-event-listitem__body')) return element.kind === 'body';
+    if (css.includes('contenteditable')) return element.kind === 'editor' || element.kind === 'note';
+    if (css.includes('custom-invite')) return element.kind === 'connect';
+    if (css.includes('dropdown__content') || css.includes('[role="menu"]')) return element.kind === 'dropdown';
+    if (css.includes('artdeco-dropdown__item') || css.includes('[role="menuitem"]')) return element.kind === 'dropdownItem';
+    if (css.includes('textarea[name="message"]')) return element.kind === 'note';
+    if (css.includes('aria-label="message"')) return element.kind === 'messageControl' || element.kind === 'editor';
+    if (css.trim() === 'header') return element.kind === 'header' || element.kind === 'profileHeader';
+    if (css.trim() === 'img' || css.endsWith(' img')) return element.kind === 'image';
+    return false;
+  }
+
+  private matches(spec: unknown, scope?: Element): Element[] {
+    let list = this.elements();
+    if (scope !== undefined && scope.bubbleIndex !== undefined) {
+      list = list.filter((element) => element.bubbleIndex === scope.bubbleIndex && element.kind !== 'bubble');
+    }
+    if (typeof spec === 'string') return list.filter((element) => this.matchesCss(element, spec));
+    if (spec === null || typeof spec !== 'object') return [];
+    const record = spec as Record<string, unknown>;
+    if (record.within !== undefined) {
+      const hosts = this.matches(record.within);
+      const inner = { ...record };
+      delete inner.within;
+      return [...new Set(hosts.flatMap((host) => this.matches(inner, host)))];
+    }
+    if (typeof record.selector === 'string') list = list.filter((element) => this.matchesCss(element, record.selector as string));
+    else if (typeof record.role === 'string') list = list.filter((element) => element.role === String(record.role).toLowerCase());
+    else if (typeof record.regex === 'string') {
+      const re = new RegExp(String(record.regex), typeof record.flags === 'string' ? record.flags : '');
+      list = list.filter((element) => re.test(element.text));
+    }
+    if (typeof record.hasText === 'string') list = list.filter((element) => element.text.includes(String(record.hasText)));
+    if (typeof record.name === 'string') {
+      list = list.filter((element) => (element.name ?? element.text).toLowerCase().includes(String(record.name).toLowerCase()));
+    }
+    if (typeof record.nameRegex === 'string') {
+      const re = new RegExp(String(record.nameRegex), typeof record.nameFlags === 'string' ? record.nameFlags : 'i');
+      list = list.filter((element) => re.test(element.name ?? element.text));
+    }
+    if (typeof record.index === 'number') return list[record.index] === undefined ? [] : [list[record.index] as Element];
+    return list;
+  }
+
+  private click(spec: unknown): void {
+    const element = this.matches(spec)[0];
+    if (element === undefined) return;
+    if (element.kind === 'messageControl') {
+      if (this.openRecipient !== null && !this.bubbles.some((bubble) => bubble.recipient === this.openRecipient)) {
+        this.bubbles.push({ recipient: this.openRecipient, editor: '', bodies: [] });
+      }
+    } else if (element.kind === 'editor') {
+      this.activeField = 'editor';
+    } else if (element.kind === 'note') {
+      this.activeField = 'note';
+    } else if (element.kind === 'send' && element.bubbleIndex !== undefined) {
+      const bubble = this.bubbles[element.bubbleIndex] as Bubble;
+      bubble.bodies = [...(bubble.bodies ?? []), this.lastInsert];
+      bubble.editor = '';
+    } else if (element.kind === 'close' && element.bubbleIndex !== undefined) {
+      this.bubbles.splice(element.bubbleIndex, 1);
+    } else if (element.kind === 'more') {
+      this.moreOpen = true;
+    } else if (element.kind === 'dropdownItem' || element.kind === 'connect') {
+      this.inviteDialog = true;
+    } else if (element.kind === 'inviteSend') {
+      this.pending = true;
+    }
+  }
+
   private resultFor(msg: CdpRequest): unknown {
     if (msg.method === 'Page.navigate') {
       this.url = String(msg.params?.url);
+      queueMicrotask(() => {
+        this.eventHandler?.({ method: 'Page.frameNavigated', params: { frame: { id: 'main', url: this.url } } });
+        this.eventHandler?.({ method: 'Page.loadEventFired', params: {} });
+      });
       return {};
     }
     if (msg.method === 'Page.captureScreenshot') return { data: Buffer.from('media').toString('base64') };
     if (msg.method === 'Storage.getCookies') {
       return { cookies: [{ name: 'li_at', value: 'x'.repeat(120), domain: '.linkedin.com', path: '/' }] };
+    }
+    if (msg.method === 'Input.dispatchMouseEvent') {
+      if (msg.params?.type === 'mousePressed') this.lastMouseSpec = this.mouseSpec;
+      return {};
     }
     if (msg.method !== 'Runtime.evaluate') return {};
     const expression = String(msg.params?.expression ?? '');
@@ -77,21 +280,41 @@ class WriteChannel implements CdpChannel {
     if (expression.includes('fetch(')) return { result: { value: [] } };
     if (expression.includes('__jobhuntQuery.url()')) return { result: { value: this.url } };
     if (expression.includes('__jobhuntQuery.html()')) return { result: { value: this.html() } };
-    if (expression.includes('__jobhuntQuery.point(')) return { result: { value: { x: 10, y: 20 } } };
-    if (expression.includes('__jobhuntQuery.scrollTop(')) return { result: { value: 0 } };
+    if (expression.includes('__jobhuntQuery.title()')) return { result: { value: 'Fixture' } };
+    if (expression.includes('__jobhuntQuery.point(') || expression.includes('__jobhuntQuery.rect(')) {
+      const spec = argumentAt(expression, expression.includes('__jobhuntQuery.point(') ? 'point' : 'rect');
+      if (expression.includes('__jobhuntQuery.point(')) this.mouseSpec = spec;
+      const element = this.matches(spec)[0];
+      const rect = element?.kind === 'image' ? { x: 1, y: 2, width: 3, height: 4 } : { x: 10, y: 20, width: 100, height: 40 };
+      const value = expression.includes('__jobhuntQuery.point(')
+        ? { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 }
+        : rect;
+      return { result: { value } };
+    }
     if (expression.includes('__jobhuntQuery.count(')) {
-      if (expression.includes('msg-overlay-conversation-bubble') || expression.includes('[role="dialog"]')) return { result: { value: this.bubbleCount } };
-      if (expression.includes('msg-s-event-listitem__body')) return { result: { value: this.bodies.length } };
-      if (expression.includes('Message') || expression.includes('Connect') || expression.includes('textarea') || expression.includes('contenteditable')) return { result: { value: 1 } };
-      return { result: { value: 0 } };
+      const spec = argumentAt(expression, 'count');
+      return { result: { value: this.matches(spec).length } };
     }
     if (expression.includes('__jobhuntQuery.resolve(')) {
-      if (expression.includes('msg-s-event-listitem__body')) return { result: { value: this.bodies } };
-      if (expression.includes('header') || expression.includes('msg-connections-typeahead')) return { result: { value: this.headers } };
-      return { result: { value: [] } };
+      if (this.failReads && /header|contenteditable/.test(expression)) {
+        return { exceptionDetails: { text: 'injected read failure' } };
+      }
+      const spec = argumentAt(expression, 'resolve');
+      const resolved = this.matches(spec).map((element) => ({
+        text: element.text,
+        value: element.value,
+        src: element.src,
+        html: `<${element.kind}>`,
+      }));
+      if (expression.includes('const found =')) {
+        return { result: { value: resolved[0]?.value || resolved[0]?.text || '' } };
+      }
+      return { result: { value: resolved } };
     }
     return { result: { value: undefined } };
   }
+
+  private mouseSpec: unknown = undefined;
 }
 
 function browserFor(opts: WriteStubOptions = {}, media?: MediaSink): { browser: CdpExtensionBrowser; channel: WriteChannel } {
@@ -103,14 +326,47 @@ function browserFor(opts: WriteStubOptions = {}, media?: MediaSink): { browser: 
 }
 
 describe('CdpExtensionBrowser writes', () => {
-  it('refuses to type when the open conversation belongs to someone else', async () => {
-    const { browser, channel } = browserFor({ headers: ['Grace Hopper'] });
+  it('refuses to type when only the profile header names the recipient', async () => {
+    const { browser, channel } = browserFor({ openRecipient: '' });
     await expect(browser.sendMessage('dana-reed', 'Hello Dana', 'Dana Reed')).rejects.toMatchObject({ code: 'WRONG_RECIPIENT' });
     expect(channel.insertTexts).toEqual([]);
   });
 
+  it('blocks a send when the open bubble belongs to another recipient', async () => {
+    const { browser, channel } = browserFor({ bubbles: [{ recipient: 'Grace Hopper' }], openRecipient: null });
+    await expect(browser.sendMessage('dana-reed', 'Hello Dana', 'Dana Reed')).rejects.toMatchObject({ code: 'WRONG_RECIPIENT' });
+    expect(channel.insertTexts).toEqual([]);
+  });
+
+  it('clears the verified editor before inserting the approved text', async () => {
+    const { browser, channel } = browserFor({ bubbles: [{ recipient: 'Dana Reed', editor: 'old draft' }] });
+    await expect(browser.sendMessage('dana-reed', 'Hello Dana', 'Dana Reed')).resolves.toMatchObject({ status: 'sent' });
+    const ctrlA = channel.sent.findIndex((msg) =>
+      msg.method === 'Input.dispatchKeyEvent' && msg.params?.key === 'a' && Number(msg.params?.modifiers ?? 0) >= 2);
+    expect(ctrlA).toBeGreaterThanOrEqual(0);
+    expect(ctrlA).toBeLessThan(channel.sent.findIndex((msg) => msg.method === 'Input.insertText'));
+    expect(channel.insertTexts).toEqual(['Hello Dana']);
+    expect(channel.expressions.some((expression) =>
+      expression.includes('const found =') && expression.includes('msg-overlay-conversation-bubble'))).toBe(true);
+  });
+
+  it('resolves Send and delivered bodies inside the verified bubble', async () => {
+    const { browser, channel } = browserFor({
+      bubbles: [
+        { recipient: 'Dana Reed' },
+        { recipient: 'Grace Hopper', bodies: ['Hello Dana'] },
+      ],
+    });
+    await expect(browser.sendMessage('dana-reed', 'Hello Dana', 'Dana Reed')).resolves.toMatchObject({ status: 'sent' });
+    const bodyExpressions = channel.expressions.filter((expression) => expression.includes('msg-s-event-listitem__body'));
+    expect(bodyExpressions.length).toBeGreaterThan(0);
+    expect(bodyExpressions.every((expression) => expression.includes('"within"') && expression.includes('"index":0'))).toBe(true);
+    expect(bodyExpressions.some((expression) => expression.includes('"index":1'))).toBe(false);
+    expect(channel.expressions.some((expression) => expression.includes('"nameRegex":"^send"') && expression.includes('"within"'))).toBe(true);
+  });
+
   it('confirms a send only when a new exact delivered body appears', async () => {
-    const { browser, channel } = browserFor({ bodies: ['Hello Dana'] });
+    const { browser, channel } = browserFor({ bubbles: [{ recipient: 'Dana Reed', bodies: ['Hello Dana'] }] });
     await expect(browser.sendMessage('dana-reed', 'Hello Dana', 'Dana Reed')).resolves.toMatchObject({ status: 'sent' });
     expect(channel.insertTexts).toEqual(['Hello Dana']);
   });
@@ -124,6 +380,33 @@ describe('CdpExtensionBrowser writes', () => {
   it('reports an empty overlay without typing or clicking', async () => {
     const { browser } = browserFor();
     await expect(browser.closeOverlay()).resolves.toEqual({ closed: true, complete: true, remaining: 0, recipients: [], drafts: [] });
+  });
+
+  it('preserves drafts while closing other bubbles through their own controls', async () => {
+    const { browser } = browserFor({
+      bubbles: [{ recipient: 'Dana Reed', editor: 'draft' }, { recipient: 'Grace Hopper' }],
+    });
+    await expect(browser.closeOverlay()).resolves.toEqual({
+      closed: false,
+      complete: true,
+      remaining: 1,
+      recipients: ['Dana Reed'],
+      drafts: ['Dana Reed'],
+    });
+  });
+
+  it('reports an incomplete overlay when a bubble read fails', async () => {
+    const { browser } = browserFor({ bubbles: [{ recipient: 'Grace Hopper' }], failReads: true });
+    await expect(browser.closeOverlay()).resolves.toMatchObject({ closed: false, complete: false });
+  });
+
+  it('uses the More dropdown fallback and confirms a pending invitation', async () => {
+    const html = profileHtml.replace('· 1st', '· 2nd');
+    const { browser, channel } = browserFor({ inviteMode: 'more', htmlOverride: html });
+    await expect(browser.sendInvite('dana-reed', 'Hello Dana')).resolves.toMatchObject({ status: 'sent' });
+    expect(channel.insertTexts).toEqual(['Hello Dana']);
+    expect(channel.expressions.some((expression) => expression.includes('dropdown__content'))).toBe(true);
+    expect(channel.expressions.some((expression) => expression.includes('pending'))).toBe(true);
   });
 
   it('refuses an invitation that is already pending without clicking', async () => {
@@ -142,8 +425,9 @@ describe('CdpExtensionBrowser writes', () => {
         return undefined;
       },
     };
-    const { browser } = browserFor({}, media);
+    const { browser, channel } = browserFor({}, media);
     await browser.captureCompanyMedia({ company: 'Acme, Inc.', pageUrl: 'https://www.linkedin.com/company/2711891/' });
     expect(seen).toEqual([{ kind: 'company', key: expect.stringContaining('acme-inc'), source: 'company_page' }]);
+    expect(channel.screenshots[0]?.clip).toEqual({ x: 1, y: 2, width: 3, height: 4 });
   });
 });

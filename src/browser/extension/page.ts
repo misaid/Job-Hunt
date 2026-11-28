@@ -22,6 +22,25 @@ interface EvaluateResult<T> {
   value?: T;
 }
 
+export interface ResolvedElement {
+  text: string;
+  value: string;
+  src: string;
+  html: string;
+}
+
+/** Make a selector spec safe to send through JSON to the in-page shim. */
+export function encodeSelectorSpec(spec: unknown): unknown {
+  if (spec instanceof RegExp) return { regex: spec.source, flags: spec.flags };
+  if (Array.isArray(spec)) return spec.map(encodeSelectorSpec);
+  if (spec !== null && typeof spec === 'object') {
+    const encoded: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(spec)) encoded[key] = encodeSelectorSpec(value);
+    return encoded;
+  }
+  return spec;
+}
+
 /** The page-facing half of the bridge: CDP commands plus the in-page query shim. */
 export class CdpPage {
   constructor(
@@ -46,6 +65,10 @@ export class CdpPage {
     await this.transport.send('Runtime.evaluate', { expression: QUERY_SHIM_SOURCE }, this.timeoutMs);
   }
 
+  async resolve(spec: unknown): Promise<ResolvedElement[]> {
+    return this.eval<ResolvedElement[]>(`window.__jobhuntQuery.resolve(${JSON.stringify(encodeSelectorSpec(spec))})`);
+  }
+
   private onceEvent(method: string, match: (params: unknown) => boolean, timeoutMs: number): Promise<void> {
     return new Promise<void>((resolve, reject) => {
       let off = (): void => undefined;
@@ -63,19 +86,24 @@ export class CdpPage {
   }
 
   async goto(url: string): Promise<void> {
-    const navigated = this.onceEvent(
-      'Page.frameNavigated',
-      (params) => (params as { frame?: { parentId?: string } } | undefined)?.frame?.parentId === undefined,
-      30_000,
-    );
-    const loaded = this.onceEvent('Page.loadEventFired', () => true, 30_000);
+    const watchEvents = this.transport.supportsEvents !== false;
+    const navigated = watchEvents
+      ? this.onceEvent(
+        'Page.frameNavigated',
+        (params) => (params as { frame?: { parentId?: string } } | undefined)?.frame?.parentId === undefined,
+        30_000,
+      )
+      : undefined;
+    const loaded = watchEvents ? this.onceEvent('Page.loadEventFired', () => true, 30_000) : undefined;
     await this.transport.send('Page.enable', {}, this.timeoutMs);
     await this.transport.send('Runtime.enable', {}, this.timeoutMs);
     await this.transport.send('Page.navigate', { url }, 30_000);
-    // Install into the committed document; the outgoing document is gone by now.
-    await navigated;
-    await this.install();
-    await loaded;
+    if (navigated !== undefined && loaded !== undefined) {
+      // Install into the committed document; the outgoing document is gone by now.
+      await navigated;
+      await this.install();
+      await loaded;
+    }
     await this.install();
     await this.wait('document.readyState !== "loading"', 30_000);
   }
@@ -86,28 +114,28 @@ export class CdpPage {
   title(): Promise<string> { return this.eval<string>('window.__jobhuntQuery.title()'); }
 
   count(spec: unknown): Promise<number> {
-    return this.eval<number>(`window.__jobhuntQuery.count(${JSON.stringify(spec)})`);
+    return this.eval<number>(`window.__jobhuntQuery.count(${JSON.stringify(encodeSelectorSpec(spec))})`);
   }
 
-  text(spec: unknown): Promise<string[]> {
-    return this.eval<string[]>(`window.__jobhuntQuery.resolve(${JSON.stringify(spec)}).map(x => x.text)`);
+  async text(spec: unknown): Promise<string[]> {
+    return (await this.resolve(spec)).map((element) => element.text);
   }
 
   point(spec: unknown, index = 0): Promise<{ x: number; y: number }> {
-    return this.eval(`window.__jobhuntQuery.point(${JSON.stringify(spec)}, ${index})`);
+    return this.eval(`window.__jobhuntQuery.point(${JSON.stringify(encodeSelectorSpec(spec))}, ${index})`);
   }
 
   rect(spec: unknown, index = 0): Promise<ScreenshotClip & { x: number; y: number }> {
-    return this.eval(`window.__jobhuntQuery.rect(${JSON.stringify(spec)}, ${index})`);
+    return this.eval(`window.__jobhuntQuery.rect(${JSON.stringify(encodeSelectorSpec(spec))}, ${index})`);
   }
 
   scrollTop(spec: unknown, value?: number): Promise<number> {
     const arg = value === undefined ? '' : `, ${value}`;
-    return this.eval<number>(`window.__jobhuntQuery.scrollTop(${JSON.stringify(spec)}${arg})`);
+    return this.eval<number>(`window.__jobhuntQuery.scrollTop(${JSON.stringify(encodeSelectorSpec(spec))}${arg})`);
   }
 
   scrollIntoView(spec: unknown): Promise<void> {
-    return this.eval<void>(`window.__jobhuntQuery.scrollIntoView(${JSON.stringify(spec)})`);
+    return this.eval<void>(`window.__jobhuntQuery.scrollIntoView(${JSON.stringify(encodeSelectorSpec(spec))})`);
   }
 
   wait(expression: string, timeoutMs: number): Promise<boolean> {
@@ -123,7 +151,7 @@ export class CdpPage {
   }
 
   waitForSelector(spec: unknown, timeoutMs = 10_000): Promise<boolean> {
-    return this.wait(`window.__jobhuntQuery.count(${JSON.stringify(spec)}) > 0`, timeoutMs);
+    return this.wait(`window.__jobhuntQuery.count(${JSON.stringify(encodeSelectorSpec(spec))}) > 0`, timeoutMs);
   }
 
   async click(spec: unknown, index = 0): Promise<void> {
@@ -152,7 +180,7 @@ export class CdpPage {
 
   async verifyText(spec: unknown, expected: string): Promise<void> {
     const expression = `(() => {
-      const found = window.__jobhuntQuery.resolve(${JSON.stringify(spec)}, { visibleOnly: false })[0];
+      const found = window.__jobhuntQuery.resolve(${JSON.stringify(encodeSelectorSpec(spec))}, { visibleOnly: false })[0];
       if (!found) return '';
       return String(found.value || found.text || '');
     })()`;
