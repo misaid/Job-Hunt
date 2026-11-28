@@ -25,6 +25,25 @@ describe('Board', () => {
     expect(html).toContain('data-view="list"');
     expect(html).toMatch(/data-view="board"[^>]*aria-pressed="true"/);
     expect(html).toMatch(/data-view="list"[^>]*aria-pressed="false"/);
+    const pill = /<span[^>]*data-switch-pill[^>]*>/.exec(html)?.[0] ?? '';
+    expect(html.match(/data-switch-pill/g)).toHaveLength(1);
+    expect(html).toContain('data-switch-value="board"');
+    expect(pill).not.toMatch(/shadow(?:-\[|:)/);
+    expect(html).toMatch(/data-view="board"[^>]*pointer-coarse:h-11/);
+  });
+
+  it('settles one content panel as the view changes', () => {
+    renderView(<Board payload={{ jobs: [job('a', 'applied')] } as JobsPayload} onOpenJob={() => {}} />);
+    expect(document.querySelector('[data-view-transition]')).toBeTruthy();
+    expect(document.querySelector('[data-view-panel="board"]')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'List' }));
+    expect(document.querySelector('[data-view-panel="list"]')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'List' }).getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('announces the top-bar open count as a polite live status', () => {
+    const html = render([]);
+    expect(html).toMatch(/data-board-open="0"[^>]*role="status"[^>]*aria-live="polite"/);
   });
 
   it('keeps the top-bar open count in step with board search', () => {
@@ -72,6 +91,12 @@ describe('Board', () => {
     const html = render([job('a', 'applied'), job('x', 'skipped', { previousStatus: 'onsite' })]);
     expect(html).toMatch(/Archive<\/b><span[^>]*>1</);
     expect(html).not.toContain('drag a card');
+  });
+
+  it('gives the Rejected and Archive disclosure rows a 44px touch target', () => {
+    const html = render([job('x', 'skipped'), job('r', 'rejected')]);
+    expect(html.match(/aria-expanded="false"[^>]*class="[^"]*min-h-11 w-full/g)).toHaveLength(2);
+    expect(html).not.toContain('min-h-10 w-full');
   });
 
   it('wraps long titles inside the card rather than pushing the buttons out', () => {

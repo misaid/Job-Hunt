@@ -44,6 +44,12 @@ describe('Shell', () => {
     expect(html.match(/aria-current="page"/g)).toHaveLength(1);
   });
 
+  it('keeps phone tabs at 44px by scrolling the bar instead of squeezing the tabs', () => {
+    const html = render(0);
+    expect(html).toMatch(/<nav[^>]*overflow-x-auto/);
+    expect(html).toContain('min-w-[2.75rem]');
+  });
+
   it('badges Outreach only when something needs attention', () => {
     expect(render(3)).toContain('data-badge="3"');
     expect(render(0)).not.toContain('data-badge');

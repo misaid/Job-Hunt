@@ -65,9 +65,10 @@ describe('board cards on touch', () => {
   it('shows a new payload on the same mounted board, keeping the view mode', () => {
     const { rerender } = render(<Board payload={{ jobs: [job('a')] } as JobsPayload} onOpenJob={() => {}} />);
     fireEvent.click(screen.getByRole('button', { name: 'List' }));
-    expect(screen.getByText('Role a')).toBeTruthy();
+    const listPanel = () => document.querySelector('[data-view-panel="list"]') as HTMLElement;
+    expect(listPanel().textContent).toContain('Role a');
     rerender(<Board payload={{ jobs: [job('a'), job('b')] } as JobsPayload} onOpenJob={() => {}} />);
-    expect(screen.getByText('Role b')).toBeTruthy();
+    expect(listPanel().textContent).toContain('Role b');
     // Still in List mode: the Segmented control for it is still pressed.
     expect(screen.getByRole('button', { name: 'List' }).getAttribute('aria-pressed')).toBe('true');
   });

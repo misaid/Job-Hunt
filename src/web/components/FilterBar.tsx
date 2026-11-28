@@ -71,7 +71,7 @@ export function FilterBar({
             type="button"
             data-filter-clear
             onClick={onClear}
-            className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground pointer-coarse:min-h-10 pointer-coarse:px-1"
+            className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground pointer-coarse:min-h-11 pointer-coarse:px-1"
           >
             <X className="h-3 w-3" aria-hidden="true" />
             Clear
@@ -93,7 +93,7 @@ export function FilterBar({
                 aria-pressed={active}
                 onClick={() => group.onToggle(option.value)}
                 className={cn(
-                  'filter-chip inline-flex min-h-7 items-center gap-1.5 rounded-full py-0.5 pl-2.5 pr-1 text-[11px] font-semibold pointer-coarse:min-h-10 pointer-coarse:pl-3.5 pointer-coarse:pr-1.5 pointer-coarse:text-xs',
+                  'filter-chip inline-flex min-h-7 items-center gap-1.5 rounded-full py-0.5 pl-2.5 pr-1 text-[11px] font-semibold pointer-coarse:min-h-11 pointer-coarse:pl-3.5 pointer-coarse:pr-1.5 pointer-coarse:text-xs',
                   active
                     // Selected: the fill carries the tone (the accent by default). No halo or lift.
                     ? (tone ?? 'bg-primary text-primary-foreground')

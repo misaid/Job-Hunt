@@ -93,7 +93,7 @@ describe('App', () => {
     render(<App />);
     await waitFor(() => expect(document.querySelector('[aria-current="page"]')?.textContent).toContain('Settings'));
     fireEvent.click(screen.getByRole('button', { name: 'Insights' }));
-    expect(window.location.hash).toBe('#/insights');
+    await waitFor(() => expect(window.location.hash).toBe('#/insights'));
   });
 
   it('Check replies on the person page posts /api/person/:id/check-replies and reloads the person', async () => {

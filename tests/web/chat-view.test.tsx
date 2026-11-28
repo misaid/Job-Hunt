@@ -318,6 +318,24 @@ describe('Chat tab', () => {
     expect(document.activeElement).toBe(toggle);
   });
 
+  it('keeps keyboard focus inside the open chat drawer and returns it to the toggle on close', async () => {
+    render(<App />);
+    const toggle = await screen.findByRole('button', { name: 'Chats' });
+    fireEvent.click(toggle);
+    const dialog = screen.getByRole('dialog', { name: 'Chats' });
+    expect(dialog.getAttribute('aria-modal')).toBe('true');
+    const focusables = await within(dialog).findAllByRole('button');
+    expect(document.activeElement).toBe(focusables[0]);
+    const last = focusables[focusables.length - 1]!;
+    last.focus();
+    fireEvent.keyDown(window, { key: 'Tab' });
+    expect(document.activeElement).toBe(focusables[0]);
+    fireEvent.keyDown(window, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(last);
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(document.activeElement).toBe(toggle);
+  });
+
   it('copies an answer as its raw Markdown, renders it formatted, and folds the tool work into one toggle', async () => {
     const writeText = vi.fn(async () => {});
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
@@ -371,17 +389,24 @@ describe('Chat tab', () => {
     stored = { ...stored, title: 'Which roles fit me?', turns: savedTurns(RUN_EVENTS, 'Two match. Acme has the stronger fit.') };
     render(<App />);
     const history = await screen.findByRole('complementary', { name: 'Chats' });
+    const panels = () => [...document.querySelectorAll('[data-chat-panel]')].map((node) => node.getAttribute('data-chat-panel'));
     const fresh = within(history).getByRole('button', { name: /Not saved yet/ });
+    expect(document.querySelector('[data-chat-transition]')).toBeTruthy();
+    expect(panels()).toContain('new');
     expect(fresh.getAttribute('aria-current')).toBe('true');
     expect(screen.getByRole('heading', { name: 'New chat' })).toBeTruthy();
 
     fireEvent.click(await within(history).findByRole('button', { name: /^Which roles fit me\?/ }));
     expect(await screen.findByRole('heading', { name: 'Which roles fit me?' })).toBeTruthy();
+    await waitFor(() => expect(panels()).toContain(CHAT_ID));
     expect(within(history).queryByRole('button', { name: /Not saved yet/ })).toBeNull();
-    expect(within(history).getByRole('button', { name: /^Which roles fit me\?/ }).getAttribute('aria-current')).toBe('true');
+    const activeRow = within(history).getByRole('button', { name: /^Which roles fit me\?/ });
+    expect(activeRow.getAttribute('aria-current')).toBe('true');
+    expect(activeRow.querySelector('[data-chat-selection]')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'New chat' }));
     expect(await screen.findByRole('heading', { name: 'New chat' })).toBeTruthy();
+    await waitFor(() => expect(panels()).toContain('new'));
     expect(within(history).getByRole('button', { name: /Not saved yet/ }).getAttribute('aria-current')).toBe('true');
   });
 });
