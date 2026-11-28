@@ -629,6 +629,39 @@ export class CdpExtensionBrowser implements Browser {
     }, { now: this.now });
   }
 
+  /**
+   * Profiles that lead with Follow keep Connect behind an exact-name More menu. Only the top card's
+   * trigger is used when it exists, and a Connect item naming another vanity belongs to a stranger.
+   */
+  private async openInviteFromMoreMenu(slug: string): Promise<boolean> {
+    const scoped = (await this.page.count(SELECTORS.profileActions).catch(() => 0)) > 0;
+    const more: SelectorSpec = {
+      ...(scoped ? { within: SELECTORS.profileActions } : {}),
+      role: 'button',
+      nameRegex: SELECTORS.moreButton.source,
+      nameFlags: SELECTORS.moreButton.flags,
+    };
+    const moreCount = await this.page.count(more).catch(() => 0);
+    for (let index = 0; index < moreCount; index += 1) {
+      await this.page.clickFirstActionable({ ...more, index }).catch(() => undefined);
+      if (!(await this.page.waitForSelector(SELECTORS.dropdownMenu, 5_000))) continue;
+      const item: SelectorSpec = {
+        within: SELECTORS.dropdownMenu,
+        nameRegex: SELECTORS.connectMenuItem.source,
+        nameFlags: SELECTORS.connectMenuItem.flags,
+      };
+      // Inspect hrefs before activating: LinkedIn's Connect items carry vanityName for their recipient.
+      const candidates = await this.page.resolve(item).catch(() => []);
+      for (let itemIndex = candidates.length - 1; itemIndex >= 0; itemIndex -= 1) {
+        const href = candidates[itemIndex]?.href ?? '';
+        if (href.includes('vanityName=') && !href.includes(`vanityName=${slug}`)) continue;
+        await this.page.clickFirstActionable({ ...item, index: itemIndex }).catch(() => undefined);
+        if (await this.page.waitForSelector(SELECTORS.inviteDialog, 5_000)) return true;
+      }
+    }
+    return false;
+  }
+
   async sendInvite(slug: string, note?: string): Promise<InviteOutcome> {
     if (note !== undefined && note.trim() !== '') assertSendableText(note, 'connection note');
     const html = await this.navigate(LINKEDIN.profile(slug), 'invite-precheck');
@@ -639,20 +672,31 @@ export class CdpExtensionBrowser implements Browser {
       const connect = SELECTORS.connectControl(slug);
       if ((await this.page.count(connect)) > 0) {
         await this.page.click(connect);
-      } else {
-        // A profile that leads with Follow keeps Connect behind an exact-name More menu.
-        if ((await this.page.count(SELECTORS.moreButton)) === 0) {
-          throw new AppError('INVITE_UNAVAILABLE', 'could not find this person\'s Connect control', 'The profile may lead with Follow. Nothing was sent.', { step: 'invite-open' });
-        }
-        await this.page.click(SELECTORS.moreButton);
-        if (!(await this.page.waitForSelector(SELECTORS.dropdownMenu, 10_000))) {
-          throw new AppError('INVITE_UNAVAILABLE', 'the More menu did not open', 'Nothing was sent. Open the profile manually and retry.', { step: 'invite-open' });
-        }
-        await this.page.click({ within: SELECTORS.dropdownMenu, nameRegex: SELECTORS.connectMenuItem.source, nameFlags: SELECTORS.connectMenuItem.flags });
+      } else if (!(await this.openInviteFromMoreMenu(slug))) {
+        throw new AppError('INVITE_UNAVAILABLE', 'could not open this person\'s Connect control', 'The profile may lead with Follow. Nothing was sent.', { step: 'invite-open' });
+      }
+      if (!(await this.page.waitForSelector(SELECTORS.inviteDialog, 10_000))) {
+        throw new AppError('INVITE_UNAVAILABLE', 'the invitation dialog did not open', 'Nothing was sent. Open the profile manually and retry.', { step: 'invite-open' });
       }
       if (note !== undefined && note.trim() !== '') {
-        if (!(await this.page.waitForSelector(SELECTORS.noteTextarea, 10_000))) {
-          throw new AppError('NOTE_UNAVAILABLE', 'LinkedIn did not offer a note box for this invitation', 'You may be out of free custom notes. Nothing was sent.');
+        // LinkedIn gates the note box behind "Add a note"; without this click a note invite always times out.
+        const addNote: SelectorSpec = {
+          role: 'button',
+          nameRegex: SELECTORS.addNoteButton.source,
+          nameFlags: SELECTORS.addNoteButton.flags,
+        };
+        if ((await this.page.count(addNote).catch(() => 0)) > 0) {
+          await this.page.clickFirstActionable(addNote).catch(() => undefined);
+        }
+        const noteOffered = await this.page.waitForSelector(SELECTORS.noteTextarea, 10_000)
+          && (await this.page.count(SELECTORS.noteTextarea)) > 0;
+        if (!noteOffered) {
+          throw new AppError(
+            'NOTE_UNAVAILABLE',
+            'LinkedIn did not offer a note box for this invitation',
+            'You may be out of free custom notes. Retry without a note, or try again after the monthly reset. Nothing was sent.',
+            { step: 'invite-note' },
+          );
         }
         await this.page.fill(SELECTORS.noteTextarea, note);
       }
