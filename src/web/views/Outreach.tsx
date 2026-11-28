@@ -321,7 +321,7 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
               />
             ) : triage ? null : <Queue groups={groups} currentId={current.personId} onPick={setPicked} disabled={sending} snoozed={snoozedRows} onWake={(personId) => void unsnooze(personId)} />}
             <div ref={paneRef} data-person-pane className="min-w-0">
-              <PersonPane key={current.personId} personId={current.personId} mediaKey={current.mediaKey} snoozedAt={current.snoozedAt} title={current.title} subtitle={current.subtitle} score={current.score} rung={current.rung} onSnooze={snooze} onSkip={current.rung === 'accepted_not_messaged' || current.rung === 'drafted_unsent' || current.rung === 'replied_awaiting' ? skip : undefined} campaignId={current.campaignId} memory={memory} focusNext={focusNext} onOpenPerson={onOpenPerson} locked={sending} onSendingChange={onPaneSending} onHoldChange={setHolding} onSent={sent} commands={commands} onToast={setToast} browserBusy={browserBusy} />
+              <PersonPane key={current.personId} personId={current.personId} mediaKey={current.mediaKey} snoozedAt={current.snoozedAt} title={current.title} subtitle={current.subtitle} score={current.score} rung={current.rung} readAlways={mode === 'all'} onSnooze={snooze} onSkip={current.rung === 'accepted_not_messaged' || current.rung === 'drafted_unsent' || current.rung === 'replied_awaiting' ? skip : undefined} campaignId={current.campaignId} memory={memory} focusNext={focusNext} onOpenPerson={onOpenPerson} locked={sending} onSendingChange={onPaneSending} onHoldChange={setHolding} onSent={sent} commands={commands} onToast={setToast} browserBusy={browserBusy} />
             </div>
           </div>
         </>
@@ -479,15 +479,15 @@ function Queue({ groups, currentId, onPick, disabled, snoozed, onWake }: { group
   );
 }
 
-function PersonPane({ personId, mediaKey, title, subtitle, score, rung, snoozedAt, onSnooze, onSkip, campaignId, memory, focusNext, onOpenPerson, locked, onSendingChange, onHoldChange, onSent, commands, onToast, browserBusy }: {
+function PersonPane({ personId, mediaKey, title, subtitle, score, rung, readAlways, snoozedAt, onSnooze, onSkip, campaignId, memory, focusNext, onOpenPerson, locked, onSendingChange, onHoldChange, onSent, commands, onToast, browserBusy }: {
   /** What holds the browser, or null: Read thread and draft waits for it. */
   browserBusy: string | null;
   /** Speaks through Outreach's toast, which carries the Undo when a pick replaces the owner's text. */
   onToast: (toast: ToastMessage) => void;
-  personId: string; mediaKey: string | null; snoozedAt: string | undefined; memory: { current: Map<string, PaneMemory> }; focusNext: { current: boolean }; title: string; subtitle: string; score: number | undefined; rung: QueueGroup['rung']; locked: boolean; onSendingChange: (sending: boolean, name?: string) => void; onHoldChange: (holding: boolean) => void; onSent: (name: string, personId: string) => void; commands: { current: PaneCommands | null };
+  personId: string; mediaKey: string | null; snoozedAt: string | undefined; memory: { current: Map<string, PaneMemory> }; focusNext: { current: boolean }; title: string; subtitle: string; score: number | undefined; rung: QueueGroup['rung']; readAlways: boolean; locked: boolean; onSendingChange: (sending: boolean, name?: string) => void; onHoldChange: (holding: boolean) => void; onSent: (name: string, personId: string) => void; commands: { current: PaneCommands | null };
   onSnooze: (personId: string, days: number) => Promise<void>; onSkip: ((personId: string, campaignId: string | undefined, rung: string) => Promise<void>) | undefined; campaignId: string | undefined; onOpenPerson: ((personId: string) => void) | undefined;
 }) {
-  const waiting = rung === 'replied_awaiting';
+  const waiting = readAlways || rung === 'replied_awaiting';
   const { data, error, reload } = useEndpoint<PersonDetailPayload>(`/api/person/${encodeURIComponent(personId)}`);
   const base = `/api/person/${encodeURIComponent(personId)}`;
   const savedDraft = data === null ? null : currentDraft(data.interactions);

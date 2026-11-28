@@ -140,4 +140,17 @@ describe('Outreach triage mode', () => {
     await waitFor(() => expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('Dana Reed'));
     expect((await screen.findByRole('textbox') as HTMLTextAreaElement).value).toBe('Hi Dana, typed by hand');
   });
+
+  it('All mode offers Read thread and draft for a person who is not waiting on a reply', async () => {
+    const allPayload = {
+      ...payload,
+      rungs: {
+        pendingApprovals: 0,
+        groups: [{ rung: 'accepted_not_messaged', label: 'Accepted', entries: [{ ...entry('p9', 'Nia Park'), rung: 'accepted_not_messaged' }] }],
+      },
+    } as unknown as SummaryPayload;
+    render(<Outreach payload={allPayload} />);
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'All' }));
+    expect(await screen.findByRole('button', { name: 'Read thread and draft' })).toBeTruthy();
+  });
 });
