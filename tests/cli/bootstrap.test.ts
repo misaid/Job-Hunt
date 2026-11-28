@@ -17,12 +17,15 @@ const mkServe = () => {
 };
 
 describe('runBootstrap', () => {
+  const extensionId = 'abcdefghijklmnopabcdefghijklmnop';
+  const bootstrapArgs = ['--extension-id', extensionId];
   const tokenIo = () => fakeIo({ env: { JOBHUNT_BRIDGE_TOKEN: 'a'.repeat(48) }, home: root, platform: 'linux' });
   const manifestLine = () => `bootstrap: native host installed at ${path.join(root, '.config/google-chrome/NativeMessagingHosts/com.jobhunt.bridge.json')}`;
+  const extensionLine = () => `bootstrap: load the unpacked extension at ${path.join(root, 'extension')}`;
 
   it('runs all three steps in order with the plugin root as cwd when nothing exists', async () => {
     const io = tokenIo();
-    expect(await runBootstrap(io, root)).toBe(0);
+    expect(await runBootstrap(io, root, bootstrapArgs)).toBe(0);
     expect(io.calls).toEqual([
       { cmd: 'npm', args: ['ci'], opts: { cwd: root } },
       { cmd: 'npm', args: ['run', 'build'], opts: { cwd: root } },
@@ -33,6 +36,7 @@ describe('runBootstrap', () => {
       'bootstrap: building…',
       'bootstrap: installing the Chromium browser…',
       manifestLine(),
+      extensionLine(),
       'bootstrap: done',
     ]);
   });
@@ -41,13 +45,14 @@ describe('runBootstrap', () => {
     mkNodeModules();
     mkServe();
     const io = tokenIo();
-    expect(await runBootstrap(io, root)).toBe(0);
+    expect(await runBootstrap(io, root, bootstrapArgs)).toBe(0);
     expect(io.calls).toEqual([{ cmd: 'npx', args: ['playwright', 'install', 'chromium'], opts: { cwd: root } }]);
     expect(io.outLines).toEqual([
       'bootstrap: dependencies skipped (already present)',
       'bootstrap: build skipped (already present)',
       'bootstrap: installing the Chromium browser…',
       manifestLine(),
+      extensionLine(),
       'bootstrap: done',
     ]);
   });
@@ -55,14 +60,14 @@ describe('runBootstrap', () => {
   it('skips only the step whose output exists', async () => {
     mkNodeModules();
     const io = tokenIo();
-    await runBootstrap(io, root);
+    await runBootstrap(io, root, bootstrapArgs);
     expect(io.calls.map((c) => c.args.join(' '))).toEqual(['run build', 'playwright install chromium']);
   });
 
   it('stops at the first failing step, prints the stderr tail on err and returns 1', async () => {
     const stderr = Array.from({ length: 40 }, (_, i) => `line ${i + 1}`).join('\n');
-    const io = fakeIo({ run: (_cmd, args) => (args[0] === 'ci' ? { code: 1, stdout: '', stderr } : ok) });
-    expect(await runBootstrap(io, root)).toBe(1);
+    const io = fakeIo({ env: { JOBHUNT_BRIDGE_TOKEN: 'a'.repeat(48) }, run: (_cmd, args) => (args[0] === 'ci' ? { code: 1, stdout: '', stderr } : ok) });
+    expect(await runBootstrap(io, root, bootstrapArgs)).toBe(1);
     expect(io.calls).toHaveLength(1);
     expect(io.errLines).toContain('line 40');
     expect(io.errLines).not.toContain('line 1');
@@ -72,14 +77,14 @@ describe('runBootstrap', () => {
 
   it('falls back to stdout when a failing step wrote nothing to stderr', async () => {
     mkNodeModules();
-    const io = fakeIo({ run: () => ({ code: 3, stdout: 'build exploded', stderr: '' }) });
-    expect(await runBootstrap(io, root)).toBe(1);
+    const io = fakeIo({ env: { JOBHUNT_BRIDGE_TOKEN: 'a'.repeat(48) }, run: () => ({ code: 3, stdout: 'build exploded', stderr: '' }) });
+    expect(await runBootstrap(io, root, bootstrapArgs)).toBe(1);
     expect(io.errLines.join('\n')).toContain('build exploded');
   });
 
   it('reports a program that cannot be started and returns 1', async () => {
-    const io = fakeIo({ run: () => { throw new Error('spawn npm ENOENT'); } });
-    expect(await runBootstrap(io, root)).toBe(1);
+    const io = fakeIo({ env: { JOBHUNT_BRIDGE_TOKEN: 'a'.repeat(48) }, run: () => { throw new Error('spawn npm ENOENT'); } });
+    expect(await runBootstrap(io, root, bootstrapArgs)).toBe(1);
     expect(io.errLines.join('\n')).toContain('spawn npm ENOENT');
     expect(io.calls).toHaveLength(1);
   });
