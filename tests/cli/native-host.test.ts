@@ -378,6 +378,40 @@ describe('jobhunt-bridge', () => {
     expect(unavailable).toEqual({ type: 'jobhunt:summary', summary: null });
   });
 
+  it('recovers when a summary fetch stalls past its timeout', async () => {
+    dashboard = http.createServer((_req) => {
+      // Never respond: the host must time out, push unavailable, and poll again.
+    });
+    await new Promise<void>((resolve) => dashboard!.listen(0, '127.0.0.1', resolve));
+    const dashboardPort = (dashboard.address() as AddressInfo).port;
+
+    wss = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+    await once(wss, 'listening');
+    const port = (wss.address() as AddressInfo).port;
+    const connected = once(wss, 'connection');
+    fs.writeFileSync(tokenFile(), nativeHostToken);
+    fs.mkdirSync(root, { recursive: true });
+    fs.writeFileSync(path.join(root, 'dashboard-token'), 'd'.repeat(48));
+    child = spawn(process.execPath, [bridgeScript, origin], {
+      env: {
+        ...process.env,
+        HOME: root,
+        JOBHUNT_MCP_WS_URL: `ws://127.0.0.1:${port}/extension`,
+        JOBHUNT_BRIDGE_DASHBOARD_URL: `http://127.0.0.1:${dashboardPort}/api/summary`,
+        JOBHUNT_BRIDGE_SUMMARY_MS: '40',
+        JOBHUNT_BRIDGE_SUMMARY_TIMEOUT_MS: '20',
+        LINKEDIN_MCP_DATA_DIR: root,
+      },
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+    await connected;
+
+    const unavailable = await nextFrame(child, (message) => message?.type === 'jobhunt:summary') as { summary: unknown };
+    expect(unavailable.summary).toBeNull();
+    const second = await nextFrame(child, (message) => message?.type === 'jobhunt:summary') as { summary: unknown };
+    expect(second.summary).toBeNull();
+  });
+
   it('bounds the offline queue and warns on stderr', async () => {
     fs.writeFileSync(tokenFile(), nativeHostToken);
     child = spawn(process.execPath, [bridgeScript, origin], {
