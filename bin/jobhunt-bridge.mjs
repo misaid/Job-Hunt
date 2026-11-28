@@ -1,38 +1,117 @@
 #!/usr/bin/env node
+import fs from 'node:fs';
 import WebSocket from 'ws';
 
-const token = process.argv[2];
-if (!token) {
-  process.stderr.write('jobhunt bridge: missing token\n');
+// Chrome starts the native host as: <host> <caller-origin> <token-file...>.
+// The origin is intentionally not trusted for authentication; the WebSocket
+// token is the credential. It is kept here because Chrome always supplies it.
+const callerOrigin = process.argv[2];
+const tokenPath = process.argv[3];
+if (!callerOrigin?.startsWith('chrome-extension://') || !tokenPath) {
+  process.stderr.write('jobhunt bridge: expected <chrome-extension-origin> <token-file>\n');
+  process.exit(1);
+}
+
+let token = '';
+try {
+  token = fs.readFileSync(tokenPath, 'utf8').trim();
+} catch (err) {
+  process.stderr.write(`jobhunt bridge: cannot read token file: ${err instanceof Error ? err.message : String(err)}\n`);
+  process.exit(1);
+}
+if (!/^[a-f0-9]{48}$/.test(token)) {
+  process.stderr.write('jobhunt bridge: invalid token in token file\n');
   process.exit(1);
 }
 
 const url = process.env.JOBHUNT_MCP_WS_URL ?? 'ws://127.0.0.1:8788/extension';
-const retryMs = Number(process.env.JOBHUNT_BRIDGE_RETRY_MS ?? 500);
+const retryMs = Math.max(20, Number(process.env.JOBHUNT_BRIDGE_RETRY_MS ?? 500) || 500);
+const pingMs = Math.max(20, Number(process.env.JOBHUNT_BRIDGE_PING_MS ?? 15_000) || 15_000);
+const queueLimit = Math.max(1, Number(process.env.JOBHUNT_BRIDGE_QUEUE_LIMIT ?? 100) || 100);
+const BACKOFF_CAP_MS = 5_000;
+// Base64 expands bytes by 4/3; 480 KB becomes 640 KB on the wire, safely below
+// Chrome's 1 MiB host-to-extension message limit after JSON framing overhead.
+const CHUNK_BYTES = 480_000;
+
 let ws = null;
+let reconnectTimer = null;
+let pingTimer = null;
+let attempts = 0;
 const queue = [];
+
+function warn(message) {
+  process.stderr.write(`jobhunt bridge: ${message}\n`);
+}
+
+function writeFrame(message) {
+  const body = Buffer.from(JSON.stringify(message), 'utf8');
+  const head = Buffer.alloc(4);
+  head.writeUInt32LE(body.length, 0);
+  process.stdout.write(Buffer.concat([head, body]));
+}
+
+function writeToExtension(message) {
+  const bytes = Buffer.from(JSON.stringify(message), 'utf8');
+  if (bytes.length <= CHUNK_BYTES) {
+    writeFrame(message);
+    return;
+  }
+  const id = message.id === undefined ? `event-${Date.now()}` : String(message.id);
+  const parts = [];
+  for (let at = 0; at < bytes.length; at += CHUNK_BYTES) {
+    parts.push(bytes.subarray(at, Math.min(at + CHUNK_BYTES, bytes.length)).toString('base64'));
+  }
+  for (const [seq, data] of parts.entries()) {
+    writeFrame({ __jobhuntChunk: { id, seq, total: parts.length, data } });
+  }
+}
+
+function enqueue(text) {
+  if (queue.length >= queueLimit) {
+    warn(`queue full (${queueLimit}); dropping CDP message`);
+    return;
+  }
+  queue.push(text);
+}
+
+function scheduleReconnect() {
+  if (reconnectTimer !== null) return;
+  const delay = Math.min(retryMs * 2 ** attempts, BACKOFF_CAP_MS);
+  attempts += 1;
+  reconnectTimer = setTimeout(() => {
+    reconnectTimer = null;
+    connect();
+  }, delay);
+}
 
 function connect() {
   ws = new WebSocket(url, ['bearer', token]);
-  ws.on('open', () => { while (queue.length > 0) ws.send(queue.shift()); });
-  ws.on('message', (raw) => {
-    let msg;
-    try { msg = JSON.parse(String(raw)); } catch { return; }
-    const body = Buffer.from(JSON.stringify(msg), 'utf8');
-    const head = Buffer.alloc(4);
-    head.writeUInt32LE(body.length, 0);
-    process.stdout.write(Buffer.concat([head, body]));
+  ws.on('open', () => {
+    attempts = 0;
+    while (queue.length > 0) ws.send(queue.shift());
+    pingTimer = setInterval(() => {
+      if (ws?.readyState === WebSocket.OPEN) ws.ping();
+    }, pingMs);
   });
-  ws.on('close', () => { ws = null; setTimeout(connect, retryMs); });
+  ws.on('message', (raw) => {
+    let message;
+    try { message = JSON.parse(String(raw)); } catch { return; }
+    writeToExtension(message);
+  });
+  ws.on('close', () => {
+    if (pingTimer !== null) { clearInterval(pingTimer); pingTimer = null; }
+    ws = null;
+    scheduleReconnect();
+  });
   ws.on('error', () => undefined);
 }
 connect();
 
 let size = 0;
 let chunks = [];
-process.stdin.on('data', (chunk) => {
-  chunks.push(chunk);
-  size += chunk.length;
+process.stdin.on('data', (part) => {
+  chunks.push(part);
+  size += part.length;
   while (size >= 4) {
     const buffer = Buffer.concat(chunks);
     const length = buffer.readUInt32LE(0);
@@ -41,10 +120,10 @@ process.stdin.on('data', (chunk) => {
     const rest = buffer.subarray(length + 4);
     chunks = [rest];
     size = rest.length;
-    let msg;
-    try { msg = JSON.parse(body.toString('utf8')); } catch { continue; }
-    const text = JSON.stringify(msg);
-    if (ws?.readyState === 1) ws.send(text);
-    else queue.push(text);
+    let message;
+    try { message = JSON.parse(body.toString('utf8')); } catch { continue; }
+    const text = JSON.stringify(message);
+    if (ws?.readyState === WebSocket.OPEN) ws.send(text);
+    else enqueue(text);
   }
 });

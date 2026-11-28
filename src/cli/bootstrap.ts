@@ -23,6 +23,26 @@ const STEPS: Step[] = [
   { doing: 'installing the Chromium browser…', cmd: 'npx', args: ['playwright', 'install', 'chromium'] },
 ];
 
+const EXTENSION_ID_PATTERN = /^[a-p]{32}$/;
+const TOKEN_PATTERN = /^[a-f0-9]{48}$/;
+
+function parseExtensionId(args: string[]): string | undefined {
+  let found: string | undefined;
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i] ?? '';
+    if (arg.startsWith('--extension-id=')) found = arg.slice('--extension-id='.length);
+    else if (arg === '--extension-id') { found = args[i + 1]; i += 1; }
+  }
+  return found;
+}
+
+function writePrivateFile(file: string, contents: string): void {
+  const temp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(temp, contents, { mode: 0o600 });
+  fs.renameSync(temp, file);
+  fs.chmodSync(file, 0o600);
+}
+
 function tail(text: string, lines = 20): string {
   return text.trimEnd().split('\n').slice(-lines).join('\n');
 }
@@ -34,7 +54,17 @@ export function nativeHostManifestPath(platform: string, home: string): string {
 }
 
 /** Installs dependencies, builds and fetches the browser, each in `pluginRoot`. Returns the exit code. */
-export async function runBootstrap(io: CliIo, pluginRoot: string): Promise<number> {
+export async function runBootstrap(io: CliIo, pluginRoot: string, args: string[] = []): Promise<number> {
+  const extensionId = parseExtensionId(args);
+  if (extensionId === undefined || !EXTENSION_ID_PATTERN.test(extensionId)) {
+    io.err('bootstrap: pass --extension-id <id> with the 32-character a-p ID from chrome://extensions');
+    return 1;
+  }
+  const token = io.env.JOBHUNT_BRIDGE_TOKEN;
+  if (token === undefined || !TOKEN_PATTERN.test(token)) {
+    io.err('bootstrap: set JOBHUNT_BRIDGE_TOKEN to the registered 48-hex MCP client token before installing the bridge');
+    return 1;
+  }
   for (const step of STEPS) {
     if (step.unlessExists !== undefined && fs.existsSync(path.join(pluginRoot, step.unlessExists))) {
       io.out(`bootstrap: ${step.skipped}`);
@@ -56,23 +86,21 @@ export async function runBootstrap(io: CliIo, pluginRoot: string): Promise<numbe
       return 1;
     }
   }
-  const token = io.env.JOBHUNT_BRIDGE_TOKEN;
-  if (!token) {
-    io.err('bootstrap: set JOBHUNT_BRIDGE_TOKEN to the registered MCP client token before installing the bridge');
-    return 1;
-  }
   const manifestPath = nativeHostManifestPath(io.platform, io.home);
+  const tokenPath = manifestPath.replace(/\.json$/, '.token');
   const bridgeScript = path.join(pluginRoot, 'bin', 'jobhunt-bridge.mjs');
   fs.mkdirSync(path.dirname(manifestPath), { recursive: true });
-  fs.writeFileSync(manifestPath, JSON.stringify({
+  writePrivateFile(tokenPath, token);
+  writePrivateFile(manifestPath, JSON.stringify({
     name: 'com.jobhunt.bridge',
     description: 'jobhunt CDP bridge',
     path: bridgeScript,
     type: 'stdio',
-    allowed_origins: ['chrome-extension://*/*'],
-    arguments: [token],
+    allowed_origins: [`chrome-extension://${extensionId}/`],
+    arguments: [tokenPath],
   }, null, 2));
   io.out(`bootstrap: native host installed at ${manifestPath}`);
+  io.out(`bootstrap: load the unpacked extension at ${path.join(pluginRoot, 'extension')}`);
   io.out('bootstrap: done');
   return 0;
 }
@@ -87,7 +115,7 @@ function rootOf(deps: BootstrapCommandDeps): string {
 }
 
 export function createBootstrapCommand(deps: BootstrapCommandDeps = {}): (args: string[], io: CliIo) => Promise<number> {
-  return (_args, io) => runBootstrap(io, rootOf(deps));
+  return (args, io) => runBootstrap(io, rootOf(deps), args);
 }
 
 export const bootstrapCommand = createBootstrapCommand();
