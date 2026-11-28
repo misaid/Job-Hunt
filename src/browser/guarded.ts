@@ -2,7 +2,7 @@ import type { Browser } from './adapter.js';
 import type { BrowserMutex } from '../runtime/browser-mutex.js';
 
 /** Every Browser method; `satisfies` fails the type check if a name is not a Browser key, and the Record below fails if one is missing. */
-const BROWSER_METHODS = [
+export const BROWSER_METHODS = [
   'info', 'ensure', 'searchPeople', 'resolveCompanyId', 'captureCompanyMedia', 'getProfile', 'checkRelationship',
   'searchJobs', 'sendInvite', 'sendMessage', 'readThread', 'readThreadFull', 'readInboxList', 'closeOverlay', 'getJobDescription', 'isReady', 'getProfileContext',
 ] as const satisfies readonly (keyof Browser)[];

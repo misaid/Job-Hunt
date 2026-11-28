@@ -2,6 +2,8 @@
 
 **Safety, in one line:** single-use approvals that stay valid until sent or canceled; `[ ] < > { }` and look-alikes refused on every send path; placeholder, recipient, duplicate, pacing and quiet-hours checks at send time; a canceled approval is never sent; one MCP, one Chromium and one dashboard at a time; shutdown waits for a send in progress.
 
+The extension browser owns one Chrome tab in the `jobhunt` group. MCP reaches it through a native host and an authenticated local WebSocket; the extension never listens for inbound connections. Single-use approvals, caps, quiet hours, recipient checks and the browser queue apply unchanged.
+
 ## Rules
 
 - Reads are free to call. Writes require an approval id that stays valid until it is sent or canceled

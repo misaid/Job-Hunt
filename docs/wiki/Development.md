@@ -58,4 +58,8 @@ change must never look like "no results". To refresh the fixtures after such a
 change, capture a live page with `tsx scripts/capture-fixture.ts <search|profile|jobs>`,
 sanitize a copy into `tests/fixtures/`, and commit it.
 
+### Owned-tab extension (optional)
+
+Load `extension/` unpacked once with Developer mode at `chrome://extensions`. `jobhunt bootstrap` installs the native host manifest and prints the extension path. Set `JOBHUNT_BROWSER=extension` on the central `jobhunt serve` process to drive the owned tab instead of the service-owned Chromium; the stdio entrypoint refuses this mode because it has no local WebSocket route for the extension.
+
 Contributor setup: [CONTRIBUTING.md](https://github.com/misaid/linkedin-mcp/blob/main/CONTRIBUTING.md).
