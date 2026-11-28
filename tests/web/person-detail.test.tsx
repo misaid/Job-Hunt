@@ -175,7 +175,7 @@ describe('PersonDetail', () => {
     );
     const elementWith = (tag: string, bodyPattern: RegExp): string => {
       const elements = [...html.matchAll(new RegExp(`<${tag}\\b[^>]*>([\\s\\S]*?)<\\/${tag}>`, 'g'))];
-      return elements.find(([, body]) => bodyPattern.test(body))?.[0] ?? '';
+      return elements.find(([, body = '']) => bodyPattern.test(body))?.[0] ?? '';
     };
     const controls: Array<[string, string]> = [
       ['campaign link', elementWith('button', /Acme · Staff Engineer/)],
