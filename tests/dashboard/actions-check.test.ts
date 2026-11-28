@@ -156,12 +156,12 @@ describe('checkReplies', () => {
 });
 
 describe('checkAccepted', () => {
-  it('passes limit 10 and the personId', async () => {
+  it('checks every pending target in one call and scopes a personId check', async () => {
     addPending(12);
     const all = await make().checkAccepted({});
     expect(relationshipCalls).toHaveLength(1);
-    expect(relationshipCalls[0]).toHaveLength(10);
-    expect(all).toEqual({ newlyConnected: 0, stillPending: 10, notChecked: 2 });
+    expect(relationshipCalls[0]).toHaveLength(12);
+    expect(all).toEqual({ newlyConnected: 0, stillPending: 12, notChecked: 0 });
 
     relationshipCalls = [];
     const [one] = addPending(1);

@@ -23,9 +23,6 @@ import type {
 export const textHash = (text: string): string =>
   createHash('sha256').update(text.normalize('NFC'), 'utf8').digest('hex');
 
-/** The most profiles one dashboard-started accepted check visits in a single browser hold. */
-export const DASHBOARD_ACCEPTED_CHECK_LIMIT = 10;
-
 export function createDashboardActions(
   deps: Deps,
   opts: { runClaude?: ClaudeRunner; mutex: BrowserMutex; setBusy?: (busy: boolean) => void },
@@ -289,7 +286,6 @@ export function createDashboardActions(
   function checkAcceptedFor(input: { personId?: string }): Promise<CheckAcceptedResult> {
     return guarded(`accepted:${input.personId ?? 'all'}`, 'an accepted-connections check', async () => {
       const out = await opts.mutex.run('checkAccepted', () => checkAcceptedConnections(deps, {
-        limit: DASHBOARD_ACCEPTED_CHECK_LIMIT,
         ...(input.personId !== undefined ? { personId: input.personId } : {}),
       }));
       return { newlyConnected: out.newlyConnected.length, stillPending: out.stillPending.length, notChecked: out.notChecked };

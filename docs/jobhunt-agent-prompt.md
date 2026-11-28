@@ -89,7 +89,7 @@ Parameters ending in `?` are optional. IDs: `jobId` is the internal `job_...` id
 | `list_targets(campaignId, status?, minScore?, limit?)` | Ranked targets for a campaign. |
 | `list_connections(company, campaignId?)` | A live LinkedIn search (through the shared browser) for your first-degree connections at a company; saves the people it finds. Not a stored read: use `list_targets` or `get_person` for that. |
 | `get_person(personId)` | One stored person: profile, notes, campaigns, interaction timeline and the saved thread. Stored data only; never opens LinkedIn. |
-| `check_accepted_connections(campaignId?, since?, limit?)` | Refresh pending invitations and report who accepted. `limit` caps profiles visited (default 20, max 100); `notChecked` says how many were left, so call again for the rest. `since` must be a valid date. |
+| `check_accepted_connections(campaignId?, since?, limit?)` | Refresh pending invitations and report who accepted. Without `limit`, every pending target is checked in one browser hold; an optional `limit` (max 100) caps the targets and `notChecked` says how many were left. `since` must be a valid date. |
 | `refresh_people(campaignId?, personIds?, limit?)` | Re-read stored profiles and record job or company changes. Paced, read-only. |
 | `set_person_note(personId, note)` | Store a personalization hook about a person. |
 | `get_outreach_context(personId, campaignId?, refreshContext?)` | Everything needed to draft: person, job description, your profile, follow-up state, the saved thread, your sent messages, variants, limits, pacing. |

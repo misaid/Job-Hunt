@@ -36,12 +36,12 @@ function seedPending(count: number) {
 }
 
 describe('check_accepted_connections bounds', () => {
-  it('visits at most 20 profiles by default and says how many were left', async () => {
+  it('checks every pending target in one call by default', async () => {
     seedPending(30);
     const result = await checkAcceptedConnections(deps, {});
     expect(visited).toHaveLength(1);
-    expect(visited[0]).toHaveLength(20);
-    expect(result.notChecked).toBe(10);
+    expect(visited[0]).toHaveLength(30);
+    expect(result.notChecked).toBe(0);
   });
 
   it('honours an explicit limit', async () => {

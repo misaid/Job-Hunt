@@ -129,9 +129,6 @@ function verificationBatch<T extends { person: Person }>(targets: T[], limit: nu
     .map(({ row }) => row);
 }
 
-/** One check visits each profile in a single browser hold, so an unspecified limit must not mean "every pending profile". */
-export const DEFAULT_ACCEPTED_CHECK_LIMIT = 20;
-
 export async function checkAcceptedConnections(deps: Deps, input: { campaignId?: string; since?: string; limit?: number; personId?: string }) {
   // `since` is compared with ISO timestamps, so anything that is not a real date would silently filter wrong.
   let since: string | undefined;
@@ -142,7 +139,8 @@ export async function checkAcceptedConnections(deps: Deps, input: { campaignId?:
     }
     since = new Date(ms).toISOString();
   }
-  const limit = input.limit ?? DEFAULT_ACCEPTED_CHECK_LIMIT;
+  // An explicit limit is for scheduled rounds; interactive checks cover all pending targets in one browser hold.
+  const limit = input.limit;
   // `unknown` targets are exactly the ones an ambiguous send left behind: the
   // user has checked LinkedIn, so re-visiting them is how a person gets unstuck.
   const targets = deps.store.listTargets({ status: ['requested', 'unknown'], ...(input.campaignId ? { campaignId: input.campaignId } : {}) })
@@ -153,7 +151,7 @@ export async function checkAcceptedConnections(deps: Deps, input: { campaignId?:
       return invite !== undefined && invite.at >= since;
     });
   if (targets.length === 0) return { newlyConnected: [], stillPending: [], notChecked: 0 };
-  // One checkRelationship call holds the browser for every profile it visits, so a scheduled run passes a limit.
+  // One checkRelationship call holds the browser for every target it checks, so a scheduled run passes a limit.
   const batch = verificationBatch(targets, limit);
   const states = await deps.browser.checkRelationship(batch.map((row) => row.person.profileSlug));
   deps.store.markPeopleVerified(
@@ -677,7 +675,7 @@ export function registerDiscoveryTools(server: McpServer, deps: Deps): void {
   registerTool(server, deps, 'list_connections', 'Run a live LinkedIn people search through the shared browser for your 1st-degree connections at a company, save the people it finds, and return them with when you last had contact. This is not a read of stored data (use list_targets or get_person for that); it takes a turn in the browser queue. Read-only on LinkedIn.', z.object({
     company: z.string(), campaignId: z.string().optional(),
   }), listConnections);
-  registerTool(server, deps, 'check_accepted_connections', 'Refresh pending invitations and report who accepted. limit caps how many profiles are visited in one call (default 20; least recently verified first) and notChecked says how many were left for later: call again for the rest. since is an ISO date that keeps only invitations sent on or after it.', z.object({
+  registerTool(server, deps, 'check_accepted_connections', 'Refresh pending invitations and report who accepted. Without limit, every pending target is checked in one browser hold. An optional limit caps the targets checked (least recently verified first) and notChecked says how many were left for later. since is an ISO date that keeps only invitations sent on or after it.', z.object({
     campaignId: z.string().optional(), since: z.string().optional(), limit: z.number().int().min(1).max(100).optional(),
   }), checkAcceptedConnections);
   registerTool(server, deps, 'get_outreach_context', 'Everything needed to draft: person, campaign JD, profile, follow-up state, the conversation (whole saved thread, overall sentiment, any newer preview), your sent messages, variants, limits, and pacing.', z.object({
