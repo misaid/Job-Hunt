@@ -134,3 +134,23 @@ process.stdin.on('data', (part) => {
     else enqueue(text);
   }
 });
+
+// Chrome terminates the native host by closing its stdin pipe. Without this,
+// the open WebSocket keeps the process alive after Chrome exits or restarts.
+let shuttingDown = false;
+function shutdown() {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  if (reconnectTimer !== null) {
+    clearTimeout(reconnectTimer);
+    reconnectTimer = null;
+  }
+  if (pingTimer !== null) {
+    clearInterval(pingTimer);
+    pingTimer = null;
+  }
+  ws?.close();
+  process.exit(0);
+}
+process.stdin.on('end', shutdown);
+process.stdin.on('close', shutdown);
