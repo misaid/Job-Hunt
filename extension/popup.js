@@ -27,17 +27,28 @@ function labelForOverall(status) {
     : { text: 'Needs attention', state: 'error', detail: 'Check the row below' };
 }
 
+function isStaleContext(error) {
+  return /extension context invalidated/i.test(error);
+}
+
+function renderFailure(error) {
+  const stale = isStaleContext(error);
+  if (stale) stopPolling();
+  put('overall', stale ? 'Reload popup' : 'Retrying…');
+  put('status-detail', stale
+    ? 'Close and reopen this popup after reloading the extension'
+    : `Background did not answer; checking again in ${POLL_SECONDS}s`);
+  for (const id of ['native-bridge', 'owned-tab', 'debugger', 'tab-group']) put(id, '—');
+  put('last-error', stale ? 'Extension context invalidated.' : UNAVAILABLE);
+  put('last-updated', 'Last check failed');
+  put('version', '—');
+  setState(stale ? 'error' : 'warn');
+}
+
 export function renderStatus(response, forcedError = undefined) {
   const status = response?.ok === true ? response.status : null;
   if (status === null) {
-    const error = forcedError ?? response?.error?.message ?? UNAVAILABLE;
-    put('overall', 'Retrying…');
-    put('status-detail', `Background did not answer; checking again in ${POLL_SECONDS}s`);
-    for (const id of ['native-bridge', 'owned-tab', 'debugger', 'tab-group']) put(id, '—');
-    put('last-error', error);
-    put('last-updated', 'Last check failed');
-    put('version', '—');
-    setState('warn');
+    renderFailure(forcedError ?? response?.error?.message ?? UNAVAILABLE);
     return;
   }
 
@@ -62,9 +73,9 @@ export function refreshStatus() {
     try {
       const response = await chrome.runtime.sendMessage({ type: 'jobhunt:status' });
       renderStatus(response);
-    } catch {
-      // Do not surface browser internals here; the status rows stay literal and secret-free.
-      renderStatus(null, UNAVAILABLE);
+    } catch (err) {
+      // Only a stale extension context is terminal; other misses are retried.
+      renderStatus(null, err instanceof Error ? err.message : String(err));
     } finally {
       inFlight = null;
     }

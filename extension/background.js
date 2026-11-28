@@ -103,32 +103,54 @@ async function ensureTab() {
   return ensuring;
 }
 
-async function statusSnapshot() {
-  await initialize();
-  let ownedTab = 'missing';
-  let ownedTabId = null;
-  let tabGroup = 'missing';
-  if (tabId !== null) {
-    try {
-      const tab = await chrome.tabs.get(tabId);
-      ownedTab = 'open';
-      ownedTabId = tabId;
-      if ((await groupId(tab.windowId)) !== undefined) tabGroup = ownedTabGroup;
-    } catch {
-      tabId = null;
-      debuggerAttached = false;
-      await persistTab();
-    }
+function manifestVersion() {
+  try {
+    return chrome.runtime.getManifest?.().version ?? '';
+  } catch {
+    return '';
   }
-  return {
-    nativeBridge,
-    ownedTab,
-    ownedTabId,
-    debugger: ownedTab === 'open' && debuggerAttached ? 'attached' : 'detached',
-    tabGroup,
-    lastError: lastError ?? attachError,
-    version: chrome.runtime.getManifest?.().version ?? '',
-  };
+}
+
+async function statusSnapshot() {
+  try {
+    await initialize();
+    let ownedTab = 'missing';
+    let ownedTabId = null;
+    let tabGroup = 'missing';
+    if (tabId !== null) {
+      try {
+        const tab = await chrome.tabs.get(tabId);
+        ownedTab = 'open';
+        ownedTabId = tabId;
+        if ((await groupId(tab.windowId)) !== undefined) tabGroup = ownedTabGroup;
+      } catch {
+        tabId = null;
+        debuggerAttached = false;
+        await persistTab();
+      }
+    }
+    return {
+      nativeBridge,
+      ownedTab,
+      ownedTabId,
+      debugger: ownedTab === 'open' && debuggerAttached ? 'attached' : 'detached',
+      tabGroup,
+      lastError: lastError ?? attachError,
+      version: manifestVersion(),
+    };
+  } catch (err) {
+    // A status read must stay useful even when storage/tab APIs fail; otherwise
+    // every popup poll gets `ok: false` and looks permanently unavailable.
+    return {
+      nativeBridge,
+      ownedTab: 'missing',
+      ownedTabId: null,
+      debugger: 'detached',
+      tabGroup: 'missing',
+      lastError: errorText(err),
+      version: manifestVersion(),
+    };
+  }
 }
 
 function response(source, id, body) {

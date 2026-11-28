@@ -207,6 +207,25 @@ describe('background extension', () => {
     expect(JSON.stringify(response)).not.toMatch(/token|allowedHosts|bearer/i);
   });
 
+  it('returns a degraded status snapshot when Chrome status APIs fail', async () => {
+    fake.chrome.storage.session.get = async () => { throw new Error('session storage unavailable'); };
+    await load();
+    const response = await requestStatus(fake);
+
+    expect(response).toEqual({
+      ok: true,
+      status: {
+        nativeBridge: 'connecting',
+        ownedTab: 'missing',
+        ownedTabId: null,
+        debugger: 'detached',
+        tabGroup: 'missing',
+        lastError: 'session storage unavailable',
+        version: '1.0.0',
+      },
+    });
+  });
+
   it('reports the native bridge connected only after a CDP command succeeds', async () => {
     await load();
     await fire(fake.startup);
