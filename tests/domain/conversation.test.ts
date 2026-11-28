@@ -179,6 +179,23 @@ describe('mergeConversation', () => {
     expect(full.messages[0]).toMatchObject({ source: 'linkedin' });
   });
 
+  it('a pre-anchor outside message with the same text as a saved app send keeps the label on the newest copy', () => {
+    const sent = send('s1', 'Hi', '2026-11-24T12:00:00.000Z');
+    const stored = [{ ...o('Hi'), source: 'app' as const, interactionId: 's1' }, i('a'), i('b'), i('c')];
+    const scraped = [o('Hi'), o('Hi'), i('a'), i('b'), i('c'), i('d')];
+
+    const result = mergeConversation(stored, scraped, [sent], { reachedTop: true });
+
+    expect(result.anchor.found).toBe(false);
+    expect(texts(result.messages)).toEqual(['out:Hi', 'out:Hi', 'in:a', 'in:b', 'in:c', 'in:d']);
+    expect(result.messages[0]).toMatchObject({ source: 'linkedin' });
+    expect(result.messages[0]!.interactionId).toBeUndefined();
+    expect(result.messages[1]).toMatchObject({ source: 'app', interactionId: 's1' });
+    expect(texts(result.external)).toEqual(['out:Hi']);
+    expect(result.external[0]?.id).toBe(result.messages[0]!.id);
+    expect(result.linked).toEqual([{ messageId: result.messages[1]!.id, interactionId: 's1' }]);
+  });
+
   it('no anchor and reachedTop false keeps the old mirror and sets gap (Review Focus 3: cap hit)', () => {
     const stored = [i('old1'), o('old2'), i('old3')];
     const result = mergeConversation(stored, [i('x'), o('y')], [], { reachedTop: false });
