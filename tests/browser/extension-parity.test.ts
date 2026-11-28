@@ -34,6 +34,7 @@ interface ParityOptions {
   counts?: Record<string, number>;
   captures?: MediaCaptureInput[];
   failWrite?: boolean;
+  failRead?: boolean;
   now?: () => Date;
   onEvaluate?: (expression: string) => void;
 }
@@ -121,6 +122,9 @@ class ParityChannel implements CdpChannel {
     if (msg.method !== 'Runtime.evaluate') return {};
     const expression = String(msg.params?.expression ?? '');
     let value: unknown;
+    if (this.options.failRead && expression.includes('__jobhuntQuery.html({')) {
+      return { error: { message: 'raw CDP read exploded' } };
+    }
     if (expression.includes('__jobhuntQuery.pin(')) {
       value = `pin-${++this.pinCounter}`;
     } else if (expression.includes('__jobhuntQuery.release(')) {
@@ -388,6 +392,14 @@ describe('browser method parity', () => {
       },
     });
     await expect(browser.readThread('dana-reed', 'Dana Reed')).rejects.toMatchObject({ code: 'WRONG_RECIPIENT' });
+  });
+
+  it('wraps a raw thread-read failure as SELECTOR_FAILED with an artifact path', async () => {
+    const { browser } = harness({ html: threadHtml, failRead: true });
+    await expect(browser.readThread('dana-reed', 'Dana Reed')).rejects.toMatchObject({
+      code: 'SELECTOR_FAILED',
+      details: { step: 'thread-read', artifactPath: expect.any(String) },
+    });
   });
 
   it('wraps a raw CDP write failure as SELECTOR_FAILED with an artifact path', async () => {

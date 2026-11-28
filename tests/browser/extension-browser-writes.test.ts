@@ -507,6 +507,26 @@ describe('CdpExtensionBrowser writes', () => {
     }
   });
 
+  it('stops sibling bubble reads once the deadline is exhausted', async () => {
+    let now = new Date('2026-01-01T00:00:00.000Z');
+    const { browser, channel } = browserFor({
+      bubbles: [{ recipient: 'Dana Reed' }],
+      now: () => now,
+      onEvaluate: (expression) => {
+        if (expression.includes('__jobhuntQuery.resolve(') && expression.includes('"selector":"header"') && expression.includes('"within"')) {
+          now = new Date(now.getTime() + 20_000);
+        }
+      },
+    });
+    await expect(browser.sendMessage('dana-reed', 'Hello Dana', 'Dana Reed')).rejects.toMatchObject({ code: 'WRONG_RECIPIENT' });
+    const headerReads = channel.expressions.filter((expression) =>
+      expression.includes('__jobhuntQuery.resolve(') && expression.includes('"selector":"header"') && expression.includes('"within"'));
+    expect(headerReads.length).toBeGreaterThan(0);
+    const pillReads = channel.expressions.filter((expression) =>
+      expression.includes('__jobhuntQuery.resolve(') && expression.includes('msg-connections-typeahead') && expression.includes('"within"'));
+    expect(pillReads).toEqual([]);
+  });
+
   it('bounds conversation discovery by injected wall-clock time', async () => {
     let now = new Date('2026-01-01T00:00:00.000Z');
     const { browser, channel } = browserFor({
@@ -560,6 +580,20 @@ describe('CdpExtensionBrowser writes', () => {
       recipients: ['Dana Reed'],
       drafts: ['Dana Reed'],
     });
+  });
+
+  it('bounds overlay cleanup by injected wall-clock time', async () => {
+    let now = new Date('2026-01-01T00:00:00.000Z');
+    const { browser, channel } = browserFor({
+      bubbles: [{ recipient: 'Grace Hopper' }],
+      now: () => now,
+      onEvaluate: (expression) => {
+        if (expression.includes('msg-overlay-conversation-bubble')) now = new Date(now.getTime() + 20_000);
+      },
+    });
+    await expect(browser.closeOverlay()).resolves.toMatchObject({ complete: false });
+    const editorReads = channel.expressions.filter((expression) => expression.includes('contenteditable'));
+    expect(editorReads).toEqual([]);
   });
 
   it('reports an incomplete overlay when a bubble read fails', async () => {
