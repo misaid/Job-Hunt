@@ -1,0 +1,265 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { BROWSER_METHODS } from '../../src/browser/guarded.js';
+import { CdpExtensionBrowser } from '../../src/browser/extension/browser.js';
+import { createCdpTransport, type CdpChannel, type CdpRequest, type CdpResponse } from '../../src/browser/extension/transport.js';
+import type { MediaCaptureInput } from '../../src/media/sink.js';
+
+const fixture = (name: string): string => fs.readFileSync(path.join('tests', 'fixtures', name), 'utf8');
+const profileHtml = fixture('profile.html');
+const searchHtml = fixture('search.html');
+const jobsHtml = fixture('jobs.html');
+const jobDetailHtml = fixture('job-detail.html');
+const companyHtml = fixture('company-page.html');
+const threadHtml = fixture('thread-overlay.html');
+const inboxHtml = fixture('inbox-list.html');
+const experienceHtml = fixture('profile-experience.html');
+const activityHtml = fixture('profile-activity.html');
+
+const dirs: string[] = [];
+afterEach(() => {
+  for (const dir of dirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
+});
+
+interface ParityOptions {
+  headers?: string[];
+  bubbles?: number;
+  bodies?: string[];
+  html?: string;
+  htmlByUrl?: Record<string, string>;
+  counts?: Record<string, number>;
+  captures?: MediaCaptureInput[];
+}
+
+class ParityChannel implements CdpChannel {
+  readonly sent: CdpRequest[] = [];
+  private handler: ((msg: CdpResponse) => void) | null = null;
+  private url = 'https://www.linkedin.com/feed/';
+  private bodies: string[];
+  private pendingText: string | undefined;
+  private readonly options: ParityOptions;
+
+  constructor(options: ParityOptions = {}) {
+    this.options = options;
+    this.bodies = options.bodies ?? [];
+  }
+
+  onResponse(cb: (msg: CdpResponse) => void): () => void {
+    this.handler = cb;
+    return () => { this.handler = null; };
+  }
+
+  send(msg: CdpRequest): void {
+    this.sent.push(msg);
+    if (msg.method === 'Input.insertText') this.pendingText = String(msg.params?.text ?? '');
+    if (msg.method === 'Input.dispatchMouseEvent' && msg.params?.type === 'mouseReleased' && this.pendingText !== undefined) {
+      this.bodies.push(this.pendingText);
+      this.pendingText = undefined;
+    }
+    const result = this.resultFor(msg);
+    Promise.resolve().then(() => this.handler?.({ id: msg.id, result }));
+  }
+
+  private html(): string {
+    if (this.options.html !== undefined) return this.options.html;
+    for (const [needle, html] of Object.entries(this.options.htmlByUrl ?? {})) {
+      if (this.url.includes(needle)) return html;
+    }
+    if (this.url.includes('/recent-activity/')) return activityHtml;
+    if (this.url.includes('/search/results/people')) return searchHtml;
+    if (this.url.includes('/jobs/search')) return jobsHtml;
+    if (this.url.includes('/jobs/view/')) return jobDetailHtml;
+    if (this.url.includes('/company/')) return companyHtml;
+    if (this.url.includes('/in/')) return profileHtml;
+    return inboxHtml;
+  }
+
+  private countFor(expression: string): number {
+    const rules: Array<[string, number]> = [
+      ['msg-overlay-conversation-bubble', this.options.bubbles ?? 0],
+      ['msg-s-event-listitem__body', this.bodies.length],
+      ['custom-invite', this.options.counts?.['connect'] ?? 1],
+      ['has-text("Send")', this.options.counts?.['send'] ?? 1],
+      ['has-text("pending")', this.options.counts?.['pending'] ?? 1],
+      ['contenteditable', this.options.counts?.['editor'] ?? 1],
+      ['Message', this.options.counts?.['message'] ?? 1],
+    ];
+    for (const [needle, value] of rules) if (expression.includes(needle)) return value;
+    return this.options.counts?.['default'] ?? 1;
+  }
+
+  private resolveFor(expression: string): string[] {
+    if (expression.includes('msg-s-event-listitem__body')) return this.bodies;
+    if (expression.includes('header') || expression.includes('msg-connections-typeahead')) {
+      return this.options.headers ?? ['Dana Reed'];
+    }
+    return [];
+  }
+
+  private resultFor(msg: CdpRequest): unknown {
+    if (msg.method === 'Page.navigate') {
+      this.url = String(msg.params?.url);
+      return {};
+    }
+    if (msg.method === 'Storage.getCookies') {
+      return { cookies: [{ name: 'li_at', value: 'x'.repeat(120), domain: '.linkedin.com', path: '/' }] };
+    }
+    if (msg.method === 'Page.captureScreenshot') return { data: Buffer.from('png').toString('base64') };
+    if (msg.method !== 'Runtime.evaluate') return {};
+    const expression = String(msg.params?.expression ?? '');
+    let value: unknown;
+    if (expression.includes('fetch(')) {
+      value = [{ id: '1041001', displayName: 'Denver, Colorado' }];
+    } else if (expression.includes('__jobhuntQuery.url()')) {
+      value = this.url;
+    } else if (expression.includes('__jobhuntQuery.html()')) {
+      value = this.html();
+    } else if (expression.includes('__jobhuntQuery.title()')) {
+      value = 'Parity fixture';
+    } else if (expression.includes('__jobhuntQuery.point(')) {
+      value = { x: 10, y: 20 };
+    } else if (expression.includes('__jobhuntQuery.scrollTop(')) {
+      value = 0;
+    } else if (expression.includes('__jobhuntQuery.count(')) {
+      value = this.countFor(expression);
+    } else if (expression.includes('__jobhuntQuery.resolve(')) {
+      value = this.resolveFor(expression);
+    } else {
+      value = true;
+    }
+    return { result: { value } };
+  }
+}
+
+function harness(options: ParityOptions = {}): { browser: CdpExtensionBrowser; channel: ParityChannel } {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jobhunt-parity-'));
+  dirs.push(dir);
+  const captures = options.captures ?? [];
+  const channel = new ParityChannel(options);
+  const browser = new CdpExtensionBrowser(createCdpTransport(channel), {
+    artifactsDir: dir,
+    media: {
+      async capture(input, writePng) {
+        captures.push(input);
+        await writePng(path.join(dir, 'company.png'));
+        return undefined;
+      },
+    },
+  });
+  return { browser, channel };
+}
+
+describe('browser method parity', () => {
+  it('covers all 17 guarded methods, including readThreadFull', () => {
+    expect([...BROWSER_METHODS].sort()).toEqual([
+      'info', 'ensure', 'searchPeople', 'resolveCompanyId', 'captureCompanyMedia', 'getProfile', 'checkRelationship',
+      'searchJobs', 'sendInvite', 'sendMessage', 'readThread', 'readThreadFull', 'readInboxList', 'closeOverlay',
+      'getJobDescription', 'isReady', 'getProfileContext',
+    ].sort());
+  });
+
+  it('info returns the same valid session shape', async () => {
+    const { browser } = harness();
+    await expect(browser.info()).resolves.toEqual({ valid: true, capturedAt: expect.any(String) });
+  });
+
+  it('ensure returns the same valid session shape', async () => {
+    const { browser } = harness();
+    await expect(browser.ensure()).resolves.toEqual({ valid: true, capturedAt: expect.any(String) });
+  });
+
+  it('searchPeople returns a person from the search fixture', async () => {
+    const { browser } = harness();
+    const people = await browser.searchPeople({ companyId: '1234', limit: 1, pace: async () => undefined });
+    expect(people.map((person) => person.profileSlug)).toEqual(['dana-reed']);
+  });
+
+  it('resolveCompanyId returns the id embedded in the company fixture', async () => {
+    const { browser } = harness({ html: companyHtml });
+    await expect(browser.resolveCompanyId({ company: 'LawDepot', companyUrl: 'https://www.linkedin.com/company/lawdepot/' }))
+      .resolves.toBe('2711891');
+  });
+
+  it('captureCompanyMedia writes through the same media sink', async () => {
+    const captures: MediaCaptureInput[] = [];
+    const { browser } = harness({ captures });
+    await browser.captureCompanyMedia({ company: 'LawDepot', pageUrl: 'https://www.linkedin.com/company/lawdepot/' });
+    expect(captures).toEqual([{ kind: 'company', key: 'lawdepot', source: 'company_page' }]);
+  });
+
+  it('getProfile parses the profile fixture', async () => {
+    const { browser } = harness();
+    await expect(browser.getProfile('dana-reed')).resolves.toMatchObject({ profileSlug: 'dana-reed', name: 'Dana Reed' });
+  });
+
+  it('checkRelationship returns the parser degree and relationship', async () => {
+    const { browser } = harness();
+    await expect(browser.checkRelationship(['dana-reed'])).resolves.toEqual([
+      { slug: 'dana-reed', relationship: 'connected', degree: 1 },
+    ]);
+  });
+
+  it('searchJobs returns searchedLocation and the parsed jobs', async () => {
+    const { browser } = harness();
+    const result = await browser.searchJobs({ keywords: 'product manager', location: 'Denver' });
+    expect(result.searchedLocation).toBe('Denver, Colorado');
+    expect(result.jobs.length).toBeGreaterThan(0);
+  });
+
+  it('sendInvite returns a sent status from the connect flow', async () => {
+    const { browser } = harness({ html: fixture('profile-priya.html') });
+    await expect(browser.sendInvite('priya-example')).resolves.toEqual({ status: 'sent' });
+  });
+
+  it('sendMessage returns sent only after a delivered body appears', async () => {
+    const { browser } = harness();
+    await expect(browser.sendMessage('dana-reed', 'Hello Dana', 'Dana Reed')).resolves.toMatchObject({ status: 'sent' });
+  });
+
+  it('readThread parses the thread fixture after the recipient check', async () => {
+    const { browser } = harness({ html: threadHtml });
+    const messages = await browser.readThread('dana-reed', 'Dana Reed');
+    expect(messages.length).toBeGreaterThan(0);
+    expect(messages.some((message) => message.direction === 'in')).toBe(true);
+  });
+
+  it('readThreadFull returns bounded messages and a reachedTop flag', async () => {
+    const { browser } = harness({ html: threadHtml });
+    await expect(browser.readThreadFull('dana-reed', 'Dana Reed', { maxMessages: 2 }))
+      .resolves.toEqual({ messages: expect.any(Array), reachedTop: false });
+  });
+
+  it('readInboxList parses the inbox fixture without opening a thread', async () => {
+    const { browser } = harness({ html: inboxHtml });
+    const rows = await browser.readInboxList();
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows[0]?.name ?? rows[0]?.participants).toBeDefined();
+  });
+
+  it('closeOverlay reports an empty overlay', async () => {
+    const { browser } = harness();
+    await expect(browser.closeOverlay()).resolves.toEqual({ closed: true, complete: true, remaining: 0, recipients: [], drafts: [] });
+  });
+
+  it('getJobDescription parses the job detail fixture', async () => {
+    const { browser } = harness({ html: jobDetailHtml });
+    await expect(browser.getJobDescription('https://www.linkedin.com/jobs/view/123456/'))
+      .resolves.toEqual({ description: expect.any(String) });
+  });
+
+  it('isReady reports a valid owned-tab session', async () => {
+    const { browser } = harness();
+    await expect(browser.isReady()).resolves.toMatchObject({ ready: true, info: { valid: true } });
+  });
+
+  it('getProfileContext returns employment and posts from the fixtures', async () => {
+    const { browser } = harness({
+      htmlByUrl: { '/recent-activity/': activityHtml, '/in/': experienceHtml },
+    });
+    const context = await browser.getProfileContext('dana-reed', { postLimit: 3 });
+    expect(context.employment).not.toBeNull();
+    expect(Array.isArray(context.posts)).toBe(true);
+  });
+});
