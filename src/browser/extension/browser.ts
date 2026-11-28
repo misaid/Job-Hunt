@@ -421,7 +421,13 @@ export class CdpExtensionBrowser implements Browser {
           const remainingForPin = this.remaining(deadline);
           if (remainingForPin === undefined) return undefined;
           try {
-            return { pin: await this.page.pin(bubble, 0, remainingForPin) };
+            const pin = await this.page.pin(bubble, 0, remainingForPin);
+            const scope = { pin };
+            // Pinning re-resolves the selector, so verify the pinned node itself before any input event.
+            if (this.namesRecipient(await this.readConversationRecipients({ pinned: pin }, deadline), recipientName)) {
+              return scope;
+            }
+            await this.release(scope);
           } catch {
             // The bubble changed between verification and pinning; evaluate the next candidate.
             continue;
