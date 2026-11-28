@@ -210,6 +210,9 @@ export async function startMcpHttpServer(opts: McpHttpServerOptions): Promise<{ 
     port,
     extensionBridge,
     close: () => new Promise<void>((resolve) => {
+      // Upgraded sockets are not tracked by closeAllConnections; release the
+      // bridge first or server.close() can wait forever on an open WebSocket.
+      extensionBridge.close();
       server.close(() => resolve());
       server.closeAllConnections();
     }),
