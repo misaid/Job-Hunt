@@ -6,6 +6,7 @@ interface Resolved {
   text: string;
   value: string;
   src: string;
+  href: string;
   html: string;
 }
 interface Shim {
@@ -15,7 +16,7 @@ interface Shim {
   count(spec: unknown): number;
   scrollTop(spec: unknown, value?: number): number;
   scrollIntoView(spec: unknown): void;
-  html(): string;
+  html(spec?: unknown): string;
   url(): string;
   title(): string;
 }
@@ -32,6 +33,7 @@ beforeEach(() => {
     <button aria-label="Follow" style="display:none">Follow</button>
     <input value="hello">
     <button aria-label="Send">Send</button>
+    <a id="profile-link" href="https://www.linkedin.com/in/ada-lovelace/">Ada Lovelace</a>
   `;
   const outlet = document.querySelector('#interop-outlet')!;
   const shadow = outlet.attachShadow({ mode: 'open' });
@@ -71,6 +73,13 @@ describe('QUERY_SHIM_SOURCE', () => {
     expect(q.point('[data-test="bubble"]')).toEqual({ x: 60, y: 40 });
     expect(q.html()).toContain('data-test="body"');
     expect(q.html()).toContain('Hello from the shadow root');
+  });
+
+  it('serializes only the requested node when html() receives a spec', () => {
+    const q = window.__jobhuntQuery!;
+    expect(q.html('[data-test="bubble"]')).toContain('Hello from the shadow root');
+    expect(q.html('[data-test="header"]')).not.toContain('Hello from the shadow root');
+    expect(q.resolve('#profile-link')[0]!.href).toBe('https://www.linkedin.com/in/ada-lovelace/');
   });
 
   it('supports scoped, regex and role-regex selector specs', () => {

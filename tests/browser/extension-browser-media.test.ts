@@ -121,7 +121,7 @@ class MediaChannel implements CdpChannel {
     const expression = String(msg.params?.expression ?? '');
     if (expression.includes('document.readyState') || expression.includes('setTimeout')) return { result: { value: true } };
     if (expression.includes('__jobhuntQuery.url()')) return { result: { value: this.url } };
-    if (expression.includes('__jobhuntQuery.html()')) return { result: { value: this.html() } };
+    if (expression.includes('__jobhuntQuery.html(')) return { result: { value: this.html() } };
     if (expression.includes('__jobhuntQuery.title()')) return { result: { value: 'Fixture' } };
     if (expression.includes('__jobhuntQuery.resolve(')) {
       const spec = argumentAt(expression, 'resolve');

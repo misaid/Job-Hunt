@@ -133,6 +133,7 @@ export const QUERY_SHIM_SOURCE = `
     text: deepText(el),
     value: el.value === undefined ? '' : String(el.value),
     src: el.getAttribute('src') || '',
+    href: el.getAttribute('href') || '',
     html: serialize(el),
   });
   window.__jobhuntQuery = {
@@ -165,7 +166,10 @@ export const QUERY_SHIM_SOURCE = `
       const el = first(spec, false);
       if (el !== undefined && typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'center', inline: 'nearest' });
     },
-    html() { return serialize(document.documentElement); },
+    html(spec) {
+      const root = spec === undefined ? document.documentElement : resolveList(spec)[0];
+      return root === undefined ? '' : serialize(root);
+    },
     url() { return location.href; },
     title() { return document.title; },
   };
