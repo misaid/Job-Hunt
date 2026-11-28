@@ -13,6 +13,12 @@ function renderSkeleton(): void {
       <span id="owned-tab">—</span>
       <span id="debugger">—</span>
       <span id="tab-group">—</span>
+      <span id="needs-attention">—</span>
+      <span id="replies-waiting">—</span>
+      <span id="browser-queue">—</span>
+      <div class="ring" data-ring="applied" data-goal="idle"><circle class="ring-arc"></circle><span class="ring-value">— / —</span><span class="ring-check"></span><span class="ring-note"></span></div>
+      <div class="ring" data-ring="invites" data-goal="idle"><circle class="ring-arc"></circle><span class="ring-value">— / —</span><span class="ring-check"></span><span class="ring-note"></span></div>
+      <div class="ring" data-ring="messages" data-goal="idle"><circle class="ring-arc"></circle><span class="ring-value">— / —</span><span class="ring-check"></span><span class="ring-note"></span></div>
       <span id="last-error">—</span>
       <span id="last-updated">—</span>
       <span id="version">—</span>
@@ -39,6 +45,17 @@ const ready = {
   version: '1.0.0',
 };
 
+const todaySummary = {
+  goals: {
+    applied: { value: 2, goal: 5 },
+    invites: { value: 15, goal: 15 },
+    messages: { value: 0, goal: 5 },
+  },
+  needsAttention: 3,
+  repliesWaiting: 4,
+  browserQueue: { holding: 'Claude', waiting: 2 },
+};
+
 describe('extension popup', () => {
   let popup: PopupModule | undefined;
 
@@ -63,7 +80,8 @@ describe('extension popup', () => {
 
     expect(sendMessage).toHaveBeenCalledWith({ type: 'jobhunt:status' });
     expect(document.querySelector('#overall')?.textContent).toBe('Ready');
-    expect(document.querySelector('#status-detail')?.textContent).toBe('One owned LinkedIn tab');
+    expect(document.querySelector('#status-detail')?.textContent).toBe('');
+    expect(document.body.textContent).not.toContain('One owned LinkedIn tab');
     expect(document.querySelector('#native-bridge')?.textContent).toBe('Connected');
     expect(document.querySelector('#owned-tab')?.textContent).toBe('Open · 100');
     expect(document.querySelector('#debugger')?.textContent).toBe('Attached');
@@ -74,6 +92,70 @@ describe('extension popup', () => {
     expect(document.querySelector('#extension-id')).toBeNull();
     expect(document.body.textContent).not.toContain(ready.extensionId);
     expect(document.body.textContent).not.toMatch(/token|bearer|allowedHosts/i);
+  });
+
+  it('renders daily rings and attention rows from the status summary', async () => {
+    const status = { ...ready, summary: todaySummary };
+    stubChrome(vi.fn().mockResolvedValue({ ok: true, status }));
+
+    popup = await import('../../extension/popup.js');
+    await flush();
+
+    const applied = document.querySelector('[data-ring="applied"]');
+    expect(applied?.getAttribute('data-goal')).toBe('progress');
+    expect(applied?.querySelector('.ring-value')?.textContent).toBe('2 / 5');
+
+    const invites = document.querySelector('[data-ring="invites"]');
+    expect(invites?.getAttribute('data-goal')).toBe('done');
+    expect(invites?.querySelector('.ring-check')?.getAttribute('aria-hidden')).toBe('false');
+
+    const messages = document.querySelector('[data-ring="messages"]');
+    expect(messages?.getAttribute('data-goal')).toBe('idle');
+    expect(messages?.querySelector('.ring-value')?.textContent).toBe('0 / 5');
+
+    expect(document.querySelector('#needs-attention')?.textContent).toBe('3 approvals');
+    expect(document.querySelector('#replies-waiting')?.textContent).toBe('4');
+    expect(document.querySelector('#browser-queue')?.textContent).toBe('Claude · 2 waiting');
+  });
+
+  it('shows unavailable rings and rows when the summary is missing', async () => {
+    stubChrome(vi.fn().mockResolvedValue({ ok: true, status: ready }));
+
+    popup = await import('../../extension/popup.js');
+    await flush();
+
+    for (const id of ['applied', 'invites', 'messages']) {
+      const ring = document.querySelector(`[data-ring="${id}"]`);
+      expect(ring?.getAttribute('data-goal')).toBe('idle');
+      expect(ring?.querySelector('.ring-value')?.textContent).toBe('— / —');
+      expect(ring?.querySelector('.ring-check')?.getAttribute('aria-hidden')).toBe('true');
+      expect(ring?.hasAttribute('hidden')).toBe(false);
+    }
+    expect(document.querySelector('#needs-attention')?.textContent).toBe('—');
+    expect(document.querySelector('#replies-waiting')?.textContent).toBe('—');
+    expect(document.querySelector('#browser-queue')?.textContent).toBe('—');
+  });
+
+  it('hides a ring whose daily goal is zero and never prints summary text', async () => {
+    const status = {
+      ...ready,
+      summary: {
+        ...todaySummary,
+        goals: { ...todaySummary.goals, invites: { value: 0, goal: 0 } },
+        needsAttention: 1,
+        repliesWaiting: 2,
+        browserQueue: { holding: null, waiting: 0 },
+      },
+    };
+    stubChrome(vi.fn().mockResolvedValue({ ok: true, status }));
+
+    popup = await import('../../extension/popup.js');
+    await flush();
+
+    expect(document.querySelector('[data-ring="invites"]')?.hasAttribute('hidden')).toBe(true);
+    expect(document.querySelector('#needs-attention')?.textContent).toBe('1 approval');
+    expect(document.querySelector('#browser-queue')?.textContent).toBe('Idle');
+    expect(document.body.textContent).not.toMatch(/token|bearer|dashboard/i);
   });
 
   it('reports ready while idle before the first CDP reply when the owned tab is attached', async () => {
@@ -123,6 +205,23 @@ describe('extension popup', () => {
     expect(document.querySelector('#overall')?.textContent).toBe('Ready');
     expect(document.querySelector('#last-updated')?.textContent).toBe('Updated just now');
     expect(document.querySelector('#overall')?.getAttribute('data-state')).toBe('ok');
+  });
+
+  it('asks for an extension reload when the background has no status listener', async () => {
+    vi.useFakeTimers();
+    const sendMessage = vi.fn().mockResolvedValue(null);
+    stubChrome(sendMessage);
+
+    popup = await import('../../extension/popup.js');
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(document.querySelector('#overall')?.textContent).toBe('Reload extension');
+    expect(document.querySelector('#status-detail')?.textContent).toBe('Reload the bridge at chrome://extensions, then reopen this popup');
+    expect(document.querySelector('#last-error')?.textContent).toBe('Background has no status listener');
+    expect(document.querySelector('#overall')?.getAttribute('data-state')).toBe('error');
+
+    await vi.advanceTimersByTimeAsync(6_000);
+    expect(sendMessage).toHaveBeenCalledTimes(1);
   });
 
   it('stops polling and asks for a reopen when the popup context is stale', async () => {
