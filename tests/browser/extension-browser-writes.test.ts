@@ -56,6 +56,8 @@ interface WriteStubOptions {
   initialUrl?: string;
   /** Simulate LinkedIn re-opening its discard dialog after a bubble has been pinned. */
   reopenDialogAfterPin?: boolean;
+  /** Simulate a discard confirmation appearing together with a late-restored draft. */
+  reopenDialogAfterEditorRead?: boolean;
 }
 
 function argumentAt(expression: string, method: string): unknown {
@@ -94,6 +96,7 @@ class WriteChannel implements CdpChannel {
   readonly connectClicks: string[] = [];
   readonly moreClickScopes: string[] = [];
   private readonly reopenDialogAfterPin: boolean;
+  private lateDialogArmed: boolean;
   private discardDialogPending = false;
   private discardCancellationCount = 0;
   private handler: ((msg: CdpResponse) => void) | null = null;
@@ -138,6 +141,7 @@ class WriteChannel implements CdpChannel {
     this.swapBubblesOnPin = opts.swapBubblesOnPin ?? false;
     this.onEvaluate = opts.onEvaluate;
     this.reopenDialogAfterPin = opts.reopenDialogAfterPin ?? false;
+    this.lateDialogArmed = opts.reopenDialogAfterEditorRead ?? false;
   }
 
   get discardCancellations(): number { return this.discardCancellationCount; }
@@ -449,6 +453,10 @@ class WriteChannel implements CdpChannel {
       if (expression.includes('const found =')) {
         return { result: { value: resolved[0]?.value || resolved[0]?.text || '' } };
       }
+      if (this.lateDialogArmed && expression.includes('contenteditable')) {
+        this.discardDialogPending = true;
+        this.lateDialogArmed = false;
+      }
       return { result: { value: resolved } };
     }
     return { result: { value: undefined } };
@@ -633,6 +641,18 @@ describe('CdpExtensionBrowser writes', () => {
       revealRecipientAfterCounts: { counts: 1, recipient: 'Dana Reed', editor: 'Hello Dana' },
     });
     await expect(browser.sendMessage('dana-reed', 'Hello Dana', 'Dana Reed')).resolves.toMatchObject({ status: 'sent' });
+    expect(channel.insertTexts).toEqual([]);
+    expect(channel.bubblesAtSend.at(-1)).toEqual(['Hello Dana']);
+  });
+
+  it('cancels a discard dialog that accompanies a late-restored exact draft', async () => {
+    const { browser, channel } = browserFor({
+      bubbles: [],
+      revealRecipientAfterCounts: { counts: 1, recipient: 'Dana Reed', editor: 'Hello Dana' },
+      reopenDialogAfterEditorRead: true,
+    });
+    await expect(browser.sendMessage('dana-reed', 'Hello Dana', 'Dana Reed')).resolves.toMatchObject({ status: 'sent' });
+    expect(channel.discardCancellations).toBeGreaterThan(0);
     expect(channel.insertTexts).toEqual([]);
     expect(channel.bubblesAtSend.at(-1)).toEqual(['Hello Dana']);
   });
