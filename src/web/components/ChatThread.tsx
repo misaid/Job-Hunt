@@ -415,7 +415,7 @@ export function ChatComposer({ ready, running, model, onSend, onStop, onOpenSett
         className="block w-full resize-none bg-transparent px-2 py-1.5 text-[15px] leading-6 text-ink outline-none placeholder:text-ink-muted disabled:cursor-not-allowed"
       />
       <div className="mt-1 flex items-center gap-2">
-        <button type="button" onClick={onOpenSettings} aria-label={`Model: ${modelLabel(model)}. Change it in Settings`} className="inline-flex h-8 max-w-[60%] items-center gap-1 rounded-full px-2.5 text-xs font-semibold text-ink-muted outline-none focus-visible:ring-2 focus-visible:ring-ring chat-soft pointer-coarse:h-10">
+        <button type="button" onClick={onOpenSettings} aria-label={`Model: ${modelLabel(model)}. Change it in Settings`} className="inline-flex h-8 max-w-[60%] items-center gap-1 rounded-full px-2.5 text-xs font-semibold text-ink-muted outline-none focus-visible:ring-2 focus-visible:ring-ring chat-soft pointer-coarse:h-11">
           <span className="truncate">{modelLabel(model)}</span>
           <ChevronDown className="h-3.5 w-3.5 flex-none" aria-hidden="true" />
         </button>
@@ -507,7 +507,7 @@ export function RunInfo({ chatId, events, summary, live, maxSteps, maxSpendUsd, 
         aria-expanded={open}
         aria-controls={open ? popId : undefined}
         onClick={(event) => { setInstant(event.detail === 0); setOpen((v) => !v); }}
-        className="chat-icon-btn inline-flex h-8 w-8 items-center justify-center rounded-full text-ink-muted outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:h-10 pointer-coarse:w-10"
+        className="chat-icon-btn inline-flex h-8 w-8 items-center justify-center rounded-full text-ink-muted outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:h-11 pointer-coarse:w-11"
       >
         <Info className="h-4 w-4" aria-hidden="true" />
       </button>

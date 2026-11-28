@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { motion } from 'motion/react';
 import { Pencil, Trash2 } from 'lucide-react';
 import { groupByRecency, type ChatSummary } from '@/lib/chat';
 import { formatAge } from '@/lib/format';
@@ -22,6 +23,8 @@ export interface ChatListProps {
   limit?: number;
   /** What to say when there is nothing to list. */
   emptyText: string;
+  /** Shared layout id for a selection surface that travels between rows. */
+  selectionLayoutId?: string;
 }
 
 export function subline(chat: ChatSummary, now: Date): string {
@@ -29,7 +32,7 @@ export function subline(chat: ChatSummary, now: Date): string {
   return chat.preview === '' ? formatAge(chat.updatedAt, now) : chat.preview;
 }
 
-export function ChatList({ chats, activeId, onSelect, onRename, onDelete, limit, emptyText }: ChatListProps) {
+export function ChatList({ chats, activeId, onSelect, onRename, onDelete, limit, emptyText, selectionLayoutId }: ChatListProps) {
   const now = new Date();
   const shown = limit === undefined ? chats : chats.filter((c) => c.unreadable !== true).slice(0, limit);
   const groups = groupByRecency(shown, now);
@@ -47,6 +50,7 @@ export function ChatList({ chats, activeId, onSelect, onRename, onDelete, limit,
                 on={item.id === activeId}
                 now={now}
                 onSelect={onSelect}
+                {...(selectionLayoutId === undefined ? {} : { selectionLayoutId })}
                 {...(onRename === undefined ? {} : { onRename })}
                 {...(onDelete === undefined ? {} : { onDelete })}
               />
@@ -58,9 +62,10 @@ export function ChatList({ chats, activeId, onSelect, onRename, onDelete, limit,
   );
 }
 
-function ChatRow({ chat, on, now, onSelect, onRename, onDelete }: {
+function ChatRow({ chat, on, now, onSelect, onRename, onDelete, selectionLayoutId }: {
   chat: ChatSummary; on: boolean; now: Date; onSelect: (id: string) => void;
   onRename?: (id: string, title: string) => Promise<void>; onDelete?: (id: string) => Promise<void>;
+  selectionLayoutId?: string;
 }) {
   const [mode, setMode] = useState<'idle' | 'rename' | 'confirm'>('idle');
   const [draft, setDraft] = useState(chat.title);
@@ -171,11 +176,21 @@ function ChatRow({ chat, on, now, onSelect, onRename, onDelete }: {
         type="button"
         disabled={chat.unreadable === true}
         aria-current={on ? 'true' : undefined}
+        data-animated-selection={selectionLayoutId === undefined ? undefined : 'true'}
         onClick={() => onSelect(chat.id)}
-        className="chat-list-row chat-list-pick"
+        className={cn('chat-list-row chat-list-pick', selectionLayoutId !== undefined && 'relative isolate')}
       >
-        <span className={cn('block truncate text-sm font-semibold', chat.unreadable ? 'text-ink-muted' : 'text-ink')}>{chat.title}</span>
-        <span className="block truncate text-[13px] text-ink-muted">{subline(chat, now)}</span>
+        {on && selectionLayoutId !== undefined ? (
+          <motion.span
+            aria-hidden="true"
+            layoutId={selectionLayoutId}
+            data-chat-selection={selectionLayoutId}
+            transition={{ type: 'spring', bounce: 0, duration: 0.32 }}
+            className="pointer-events-none absolute inset-0 rounded-xl bg-accent-soft"
+          />
+        ) : null}
+        <span className={cn('relative z-10 block truncate text-sm font-semibold', chat.unreadable ? 'text-ink-muted' : 'text-ink')}>{chat.title}</span>
+        <span className="relative z-10 block truncate text-[13px] text-ink-muted">{subline(chat, now)}</span>
       </button>
       {!actions || chat.unreadable ? null : (
         <span className="chat-row-actions">

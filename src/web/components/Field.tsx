@@ -3,7 +3,7 @@ import { cn } from '@/lib/utils';
 
 /** The one input look for forms: a quiet filled box, an accent edge on focus. */
 export const FIELD_INPUT =
-  'h-9 w-full rounded-[0.625rem] border border-line bg-surface-2 px-3 text-sm text-ink tabular-nums placeholder:text-ink-muted ' +
+  'h-9 w-full rounded-[0.625rem] border border-line bg-surface-2 px-3 text-sm text-ink tabular-nums placeholder:text-ink-muted pointer-coarse:h-11 ' +
   'transition-[border-color,background-color] duration-150 ease-[var(--ease-out)] ' +
   'hover:border-ink-muted/50 focus-visible:border-accent-ink focus-visible:bg-surface focus-visible:outline-ring/40 ' +
   'aria-[invalid=true]:border-coral-ink disabled:opacity-50';

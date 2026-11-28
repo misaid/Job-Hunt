@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
 import { Download, PanelLeft, Plus, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Segmented } from '@/components/Segmented';
@@ -27,6 +28,8 @@ export interface ChatProps {
 export default function Chat({ onOpenSettings, onReview, onOpenJob }: ChatProps) {
   const chat = useChat();
   const [view, setView] = useState<'chat' | 'changes'>('chat');
+  // A deliberate chat switch changes the panel key; saving the unsaved chat mid-stream must not remount its thread.
+  const [threadKey, setThreadKey] = useState(chat.activeId ?? 'new');
   const [drawer, setDrawer] = useState(false);
   const [instant, setInstant] = useState(false);
   const drawerButton = useRef<HTMLButtonElement>(null);
@@ -51,9 +54,24 @@ export default function Chat({ onOpenSettings, onReview, onOpenJob }: ChatProps)
     if (!drawer) return undefined;
     side.current?.querySelector<HTMLElement>('button, input')?.focus({ preventScroll: true });
     const onKey = (event: KeyboardEvent): void => {
-      if (event.key !== 'Escape' || event.defaultPrevented) return;
-      event.preventDefault();
-      closeDrawer(true);
+      if (event.defaultPrevented) return;
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        closeDrawer(true);
+        return;
+      }
+      if (event.key !== 'Tab' || side.current === null) return;
+      const focusable = [...side.current.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')];
+      if (focusable.length === 0) return;
+      const first = focusable[0]!;
+      const last = focusable[focusable.length - 1]!;
+      const active = document.activeElement;
+      if (event.shiftKey) {
+        if (active === first || !side.current.contains(active)) { event.preventDefault(); last.focus(); }
+      } else if (active === last || !side.current.contains(active)) {
+        event.preventDefault();
+        first.focus();
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -77,13 +95,14 @@ export default function Chat({ onOpenSettings, onReview, onOpenJob }: ChatProps)
     setDrawer(false);
     drawerButton.current?.focus({ preventScroll: true });
   };
-  const select = (id: string): void => { chat.select(id); if (drawer) closeDrawer(false); };
-  const startNew = (): void => { setView('chat'); void chat.newChat(); if (drawer) closeDrawer(false); };
+  const select = (id: string): void => { setThreadKey(id); chat.select(id); if (drawer) closeDrawer(false); };
+  const startNew = (): void => { setThreadKey('new'); setView('chat'); void chat.newChat(); if (drawer) closeDrawer(false); };
 
   const empty = <ChatUnavailable chat={chat} onOpenSettings={onOpenSettings} />;
 
   return (
-    <section className="page-stack">
+    <LayoutGroup id="chat-motion">
+      <section className="page-stack">
       <div className="surface-card page-bar text-sm text-ink-muted">
         <Segmented label="Chat view" value={view} options={[['chat', 'Chat'], ['changes', 'Changes']]} onChange={setView} />
         <span className="ml-auto flex items-center gap-x-4">
@@ -113,7 +132,7 @@ export default function Chat({ onOpenSettings, onReview, onOpenJob }: ChatProps)
                 aria-expanded={drawer}
                 aria-controls="chat-side"
                 onClick={(event) => openDrawer(event.detail === 0)}
-                className="chat-icon-btn inline-flex h-10 w-10 flex-none items-center justify-center rounded-xl text-ink-muted outline-none focus-visible:ring-2 focus-visible:ring-ring md:hidden"
+                className="chat-icon-btn inline-flex h-10 w-10 flex-none items-center justify-center rounded-xl text-ink-muted outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:h-11 pointer-coarse:w-11 md:hidden"
               >
                 <PanelLeft className="h-5 w-5" aria-hidden="true" />
               </button>
@@ -122,15 +141,29 @@ export default function Chat({ onOpenSettings, onReview, onOpenJob }: ChatProps)
                 <small className="block truncate text-xs text-ink-muted">{openMeta(chat.activeId, chat.chats)}</small>
               </div>
             </header>
-            <ChatThread
-              className="flex-1"
-              turns={turns}
-              live={showLive ? { text: chat.pendingText as string, events: chat.liveEvents, startedAt: runStart.current } : null}
-              connection={chat.connection}
-              onReview={onReview}
-              {...(onOpenJob === undefined ? {} : { onOpenJob })}
-              empty={chat.ready ? <ChatSuggestions onPick={(text) => { void chat.send(text); }} /> : empty}
-            />
+            <div data-chat-transition className="relative min-h-0 flex-1">
+              <AnimatePresence mode="popLayout" initial={false}>
+                <motion.div
+                  key={threadKey}
+                  data-chat-panel={threadKey}
+                  initial={{ opacity: 0, y: 4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -4 }}
+                  transition={{ duration: 0.16, ease: [0.23, 1, 0.32, 1] }}
+                  className="absolute inset-0 flex min-h-0 flex-col"
+                >
+                  <ChatThread
+                    className="min-h-0 flex-1"
+                    turns={turns}
+                    live={showLive ? { text: chat.pendingText as string, events: chat.liveEvents, startedAt: runStart.current } : null}
+                    connection={chat.connection}
+                    onReview={onReview}
+                    {...(onOpenJob === undefined ? {} : { onOpenJob })}
+                    empty={chat.ready ? <ChatSuggestions onPick={(text) => { void chat.send(text); }} /> : empty}
+                  />
+                </motion.div>
+              </AnimatePresence>
+            </div>
             <div className="mx-auto w-full max-w-[46rem] px-3 pb-3 sm:px-4 sm:pb-4">
               {chat.error === null ? null : <ChatErrorNote className="mb-2" error={chat.error} onOpenSettings={onOpenSettings} onDismiss={chat.dismissError} />}
               <ChatComposer
@@ -157,7 +190,8 @@ export default function Chat({ onOpenSettings, onReview, onOpenJob }: ChatProps)
           </section>
         </div>
       )}
-    </section>
+      </section>
+    </LayoutGroup>
   );
 }
 
@@ -176,7 +210,7 @@ function ChatSide({ ref, chat, open, instant, onSelect, onNew }: {
   const needle = query.trim().toLowerCase();
   const shown = needle === '' ? chat.chats : chat.chats.filter((c) => `${c.title} ${c.preview}`.toLowerCase().includes(needle));
   return (
-    <aside ref={ref} id="chat-side" aria-label="Chats" data-open={open} data-instant={instant} className="chat-side surface-card flex min-h-0 min-w-0 flex-col rounded-2xl bg-surface">
+    <aside ref={ref} id="chat-side" {...(open ? { role: 'dialog', 'aria-modal': true } : {})} aria-label="Chats" data-open={open} data-instant={instant} className="chat-side surface-card flex min-h-0 min-w-0 flex-col rounded-2xl bg-surface">
       <div className="space-y-2 p-2 pb-1">
         <Button type="button" variant="soft" className="w-full justify-start gap-2 px-3" onClick={onNew}><Plus aria-hidden="true" />New chat</Button>
         {chat.chats.length === 0 ? null : (
@@ -195,21 +229,31 @@ function ChatSide({ ref, chat, open, instant, onSelect, onNew }: {
         )}
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-2 pt-1">
-        {/* The unsaved new chat has a row of its own while it is open, so the list always marks where you are. */}
-        {chat.activeId === null ? (
-          <button type="button" aria-current="true" onClick={onNew} className="chat-list-row chat-list-pick mb-2">
-            <span className="block text-sm font-semibold text-ink">New chat</span>
-            <span className="block text-[13px] text-ink-muted">Not saved yet</span>
-          </button>
-        ) : null}
-        <ChatList
-          chats={shown}
-          activeId={chat.activeId}
-          onSelect={onSelect}
-          onRename={chat.rename}
-          onDelete={chat.remove}
-          emptyText={needle === '' ? 'Your conversations show up here.' : 'No chats match.'}
-        />
+        <LayoutGroup id="chat-side-selection">
+          {/* The unsaved new chat has a row of its own while it is open, so the list always marks where you are. */}
+          {chat.activeId === null ? (
+            <button type="button" aria-current="true" data-animated-selection="true" onClick={onNew} className="chat-list-row chat-list-pick relative isolate mb-2">
+              <motion.span
+                aria-hidden="true"
+                layoutId="chat-side-selection"
+                data-chat-selection="chat-side-selection"
+                transition={{ type: 'spring', bounce: 0, duration: 0.32 }}
+                className="pointer-events-none absolute inset-0 rounded-xl bg-accent-soft"
+              />
+              <span className="relative z-10 block text-sm font-semibold text-ink">New chat</span>
+              <span className="relative z-10 block text-[13px] text-ink-muted">Not saved yet</span>
+            </button>
+          ) : null}
+          <ChatList
+            chats={shown}
+            activeId={chat.activeId}
+            selectionLayoutId="chat-side-selection"
+            onSelect={onSelect}
+            onRename={chat.rename}
+            onDelete={chat.remove}
+            emptyText={needle === '' ? 'Your conversations show up here.' : 'No chats match.'}
+          />
+        </LayoutGroup>
       </div>
     </aside>
   );

@@ -109,7 +109,7 @@ export function JobCard({ job, onOpenJob, onClear, onAdvance, onDrop, onHover, o
                 type="button"
                 aria-label={`Details for ${job.title}`}
                 data-job-details={job.id}
-                className="inline-flex h-6 w-6 items-center justify-center rounded-full text-ink-muted hover:bg-surface-2 hover:text-ink pointer-coarse:h-10 pointer-coarse:w-10"
+                className="inline-flex h-6 w-6 items-center justify-center rounded-full text-ink-muted hover:bg-surface-2 hover:text-ink pointer-coarse:h-11 pointer-coarse:w-11"
                 onClick={(event) => { event.stopPropagation(); onOpenJob(job.id); }}
                 {...stop}
               >
@@ -122,7 +122,7 @@ export function JobCard({ job, onOpenJob, onClear, onAdvance, onDrop, onHover, o
                   type="button"
                   aria-label={`Mark ${job.title} rejected`}
                   data-job-reject={job.id}
-                  className="inline-flex h-6 w-6 items-center justify-center rounded-full text-ink-muted hover:bg-coral-soft hover:text-coral-ink pointer-coarse:h-10 pointer-coarse:w-10"
+                  className="inline-flex h-6 w-6 items-center justify-center rounded-full text-ink-muted hover:bg-coral-soft hover:text-coral-ink pointer-coarse:h-11 pointer-coarse:w-11"
                   onClick={(event) => { event.stopPropagation(); onReject(job.id); }}
                   {...stop}
                 >
@@ -134,7 +134,7 @@ export function JobCard({ job, onOpenJob, onClear, onAdvance, onDrop, onHover, o
               <button
                 type="button"
                 aria-label={`Archive ${job.title}`}
-                className="inline-flex h-6 w-6 items-center justify-center rounded-full text-ink-muted hover:bg-surface-2 hover:text-ink pointer-coarse:h-10 pointer-coarse:w-10"
+                className="inline-flex h-6 w-6 items-center justify-center rounded-full text-ink-muted hover:bg-surface-2 hover:text-ink pointer-coarse:h-11 pointer-coarse:w-11"
                 onClick={(event) => { event.stopPropagation(); onClear(job.id); }}
                 {...stop}
               >
@@ -163,8 +163,8 @@ export function JobCard({ job, onOpenJob, onClear, onAdvance, onDrop, onHover, o
       {age === null || age.stale ? null : <p className="mt-2 text-xs text-ink-muted">{age.text}</p>}
       {age?.stale !== true ? null : (
         <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1">
-          {onNudge === undefined ? null : <button type="button" className="inline-flex min-h-6 items-center px-1 text-xs font-bold text-accent-foreground hover:underline pointer-coarse:min-h-10" onClick={() => onNudge(job)} {...stop}>Nudge a contact</button>}
-          {onReject === undefined ? null : <button type="button" className="inline-flex min-h-6 items-center px-1 text-xs font-bold text-ink-muted hover:underline pointer-coarse:min-h-10" aria-label={`Mark rejected, ${job.title}`} onClick={() => onReject(job.id)} {...stop}>Mark rejected</button>}
+          {onNudge === undefined ? null : <button type="button" className="inline-flex min-h-6 items-center px-1 text-xs font-bold text-accent-foreground hover:underline pointer-coarse:min-h-11" onClick={() => onNudge(job)} {...stop}>Nudge a contact</button>}
+          {onReject === undefined ? null : <button type="button" className="inline-flex min-h-6 items-center px-1 text-xs font-bold text-ink-muted hover:underline pointer-coarse:min-h-11" aria-label={`Mark rejected, ${job.title}`} onClick={() => onReject(job.id)} {...stop}>Mark rejected</button>}
         </div>
       )}
       {next === null ? null : (

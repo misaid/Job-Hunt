@@ -256,7 +256,7 @@ export default function CampaignDetail({ payload, onBack, onOpenPerson, onOpenJo
           {manyJobs ? (
             <label className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
               Best for
-              <select aria-label="Filter by job" value={jobFilter} onChange={(event) => setJobFilter(event.target.value)} className="rounded-md border bg-background px-2 py-1 text-xs pointer-coarse:min-h-10">
+              <select aria-label="Filter by job" value={jobFilter} onChange={(event) => setJobFilter(event.target.value)} className="rounded-md border bg-background px-2 py-1 text-xs pointer-coarse:min-h-11">
                 <option value="all">All jobs</option>
                 {jobs.map((job) => <option key={job.id} value={job.id}>{job.title}</option>)}
               </select>

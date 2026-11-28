@@ -73,3 +73,23 @@ describe('ChatList row actions', () => {
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: /^Third/ })));
   });
 });
+
+describe('ChatList selection motion', () => {
+  it('keeps one selection pill and moves it to the chosen chat', async () => {
+    const onSelect = vi.fn();
+    const renderList = (activeId: string | null) => (
+      <ChatList chats={chats} activeId={activeId} selectionLayoutId="chat-side-selection" onSelect={onSelect} emptyText="None" />
+    );
+    const { rerender } = render(renderList('c_1'));
+    const pillRow = () => document.querySelector('[data-chat-selection]')?.closest('button');
+    expect(document.querySelectorAll('[data-chat-selection]')).toHaveLength(1);
+    expect(pillRow()?.textContent).toContain('First');
+
+    rerender(renderList('c_2'));
+    expect(document.querySelectorAll('[data-chat-selection]')).toHaveLength(1);
+    expect(pillRow()?.textContent).toContain('Second');
+
+    fireEvent.click(screen.getByRole('button', { name: /^Third/ }));
+    await waitFor(() => expect(onSelect).toHaveBeenCalledWith('c_3'));
+  });
+});

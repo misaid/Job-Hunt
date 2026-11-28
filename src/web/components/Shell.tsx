@@ -184,7 +184,7 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, r
         <div className="order-2 flex items-center gap-2 text-xs text-ink-muted sm:gap-3 md:order-3 md:ml-auto">
           {/* The slot is always there from sm up, at a fixed width, so Refresh and Search stay put when the text appears, changes or goes. */}
           <span className="hidden whitespace-nowrap text-right sm:inline-block sm:w-32" aria-hidden={generatedAt === null ? true : undefined}>{generatedAt === null ? null : `as of ${formatAge(generatedAt, new Date())}`}</span>
-          <button type="button" aria-busy={refreshing ? true : undefined} data-refreshing={refreshing ? 'true' : undefined} className="inline-flex min-h-6 items-center justify-center gap-1 px-1 font-medium text-accent-foreground hover:underline pointer-coarse:min-h-10 pointer-coarse:min-w-10" onClick={onRefresh}>
+          <button type="button" aria-busy={refreshing ? true : undefined} data-refreshing={refreshing ? 'true' : undefined} className="inline-flex min-h-6 items-center justify-center gap-1 px-1 font-medium text-accent-foreground hover:underline pointer-coarse:min-h-11 pointer-coarse:min-w-11" onClick={onRefresh}>
             {refreshing
               ? <span className="flex h-3.5 w-3.5 items-center justify-center sm:h-3 sm:w-3"><PixelLoader size="xs" /></span>
               : <RefreshCw className="h-3.5 w-3.5 sm:h-3 sm:w-3" aria-hidden="true" />}
@@ -198,7 +198,7 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, r
                 aria-label="Search and jump"
                 aria-haspopup="dialog"
                 aria-keyshortcuts="Control+K Meta+K"
-                className="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg bg-surface px-2 text-ink-muted outline-none hover:text-ink focus-visible:ring-2 focus-visible:ring-ring sm:h-7 pointer-coarse:h-10 pointer-coarse:min-w-10"
+                className="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg bg-surface px-2 text-ink-muted outline-none hover:text-ink focus-visible:ring-2 focus-visible:ring-ring sm:h-7 pointer-coarse:h-11 pointer-coarse:min-w-11"
                 onClick={onPalette}
               >
                 <Search className="h-3.5 w-3.5" aria-hidden="true" />
@@ -210,7 +210,7 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, r
             <button
               type="button"
               aria-label={`Theme: ${theme}. Switch to ${NEXT_THEME[theme]}`}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-surface text-ink-muted hover:text-ink pointer-coarse:h-10 pointer-coarse:w-10"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-surface text-ink-muted hover:text-ink pointer-coarse:h-11 pointer-coarse:w-11"
               onClick={() => onTheme(NEXT_THEME[theme])}
             >
               {THEME_ICON[theme]}
@@ -227,7 +227,7 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, r
             ref={nav}
             aria-label="Sections"
             onPointerLeave={() => setHover((current) => (current === null ? null : { ...current, on: false, fresh: false }))}
-            className="fixed inset-x-3 bottom-[max(0.5rem,env(safe-area-inset-bottom))] z-30 flex gap-0.5 rounded-2xl border border-line bg-surface p-1 shadow-[0_4px_16px_-8px_color-mix(in_srgb,var(--jh-scrim-ink)_30%,transparent)] md:relative md:inset-auto md:bottom-auto md:z-auto md:w-full md:max-w-full md:overflow-x-auto md:bg-surface md:shadow-none"
+            className="fixed inset-x-3 bottom-[max(0.5rem,env(safe-area-inset-bottom))] z-30 flex gap-0.5 overflow-x-auto rounded-2xl border border-line bg-surface p-1 shadow-[0_4px_16px_-8px_color-mix(in_srgb,var(--jh-scrim-ink)_30%,transparent)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:relative md:inset-auto md:bottom-auto md:z-auto md:w-full md:max-w-full md:bg-surface md:shadow-none"
           >
             {/* The resting pill and the hover wash are positioned from each tab's measured box (not shared layout), so a scrolled page never adds a vertical jump to their slide. */}
             {hoverBox !== undefined ? (
@@ -259,7 +259,7 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, r
                   aria-current={on ? 'page' : undefined}
                   onClick={() => onTab(id)}
                   onPointerEnter={(event) => { if (event.pointerType === 'mouse') setHover((current) => ({ id, on: true, fresh: current === null || !current.on })); }}
-                  className={`relative flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-0 py-1.5 text-[10px] font-bold tracking-tight outline-none focus-visible:ring-2 focus-visible:ring-ring min-[400px]:text-[11px] md:flex-1 md:shrink-0 md:flex-row md:px-3.5 md:text-sm ${on ? 'text-primary-foreground' : 'text-ink-muted hover:text-ink'}`}
+                  className={`relative flex min-w-[2.75rem] flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-0 py-1.5 text-[10px] font-bold tracking-tight outline-none focus-visible:ring-2 focus-visible:ring-ring min-[400px]:text-[11px] md:flex-1 md:shrink-0 md:flex-row md:px-3.5 md:text-sm ${on ? 'text-primary-foreground' : 'text-ink-muted hover:text-ink'}`}
                 >
                   <Icon className="relative h-5 w-5 md:hidden" aria-hidden="true" />
                   <span className="relative max-w-full truncate">{label}</span>
