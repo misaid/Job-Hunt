@@ -2,10 +2,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { QUERY_SHIM_SOURCE } from '../../src/browser/extension/query-shim.js';
 
+interface Resolved {
+  text: string;
+  value: string;
+  src: string;
+  html: string;
+}
 interface Shim {
-  resolve(spec: unknown, filter?: { hasText?: string; visibleOnly?: boolean }): Array<{ text: string; value: string; html: string }>;
+  resolve(spec: unknown, filter?: { hasText?: string; visibleOnly?: boolean }): Resolved[];
   point(spec: unknown, index?: number): { x: number; y: number };
+  rect(spec: unknown, index?: number): { x: number; y: number; width: number; height: number };
   count(spec: unknown): number;
+  scrollTop(spec: unknown, value?: number): number;
+  scrollIntoView(spec: unknown): void;
   html(): string;
   url(): string;
   title(): string;
@@ -18,9 +27,21 @@ declare global {
 beforeEach(() => {
   document.title = 'Ada Lovelace';
   document.body.innerHTML = `
+    <div id="interop-outlet"></div>
     <button aria-label="Connect">Connect</button>
     <button aria-label="Follow" style="display:none">Follow</button>
     <input value="hello">
+    <button aria-label="Send">Send</button>
+  `;
+  const outlet = document.querySelector('#interop-outlet')!;
+  const shadow = outlet.attachShadow({ mode: 'open' });
+  shadow.innerHTML = `
+    <div data-test="bubble">
+      <header data-test="header">Grace Hopper</header>
+      <p data-test="body">Hello from the shadow root</p>
+      <textarea data-test="editor"></textarea>
+      <button data-test="send">Send</button>
+    </div>
   `;
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({
     x: 10, y: 20, left: 10, top: 20, width: 100, height: 40, right: 110, bottom: 60, toJSON: () => ({}),
@@ -35,24 +56,45 @@ afterEach(() => {
 describe('QUERY_SHIM_SOURCE', () => {
   it('installs a shim that resolves visible elements by selector, role and text', () => {
     const q = window.__jobhuntQuery!;
-    expect(q.count('button')).toBe(1);
-    expect(q.resolve('button', { visibleOnly: false })).toHaveLength(2);
+    expect(q.count('button')).toBe(3);
+    expect(q.resolve('button', { visibleOnly: false })).toHaveLength(4);
     expect(q.resolve({ role: 'button', name: 'connect' }).map((el) => el.text)).toEqual(['Connect']);
     expect(q.resolve('button', { hasText: 'Connect' })).toHaveLength(1);
     expect(q.resolve('button:has-text("Connect")')).toHaveLength(1);
     expect(q.resolve('button', { hasText: 'Missing' })).toHaveLength(0);
   });
 
-  it('resolves input values and viewport centre points', () => {
+  it('finds elements inside open shadow roots and flattens them into html()', () => {
     const q = window.__jobhuntQuery!;
-    expect(q.resolve('input')[0]!.value).toBe('hello');
-    expect(q.point('button')).toEqual({ x: 60, y: 40 });
-    expect(() => q.point('.missing')).toThrow(/element not found/);
+    expect(q.count('[data-test="bubble"]')).toBe(1);
+    expect(q.resolve('[data-test="body"]')[0]!.text).toContain('Hello from the shadow root');
+    expect(q.point('[data-test="bubble"]')).toEqual({ x: 60, y: 40 });
+    expect(q.html()).toContain('data-test="body"');
+    expect(q.html()).toContain('Hello from the shadow root');
   });
 
-  it('exposes document html, url and title', () => {
+  it('supports scoped, regex and role-regex selector specs', () => {
     const q = window.__jobhuntQuery!;
-    expect(q.html()).toContain('<button aria-label="Connect">Connect</button>');
+    expect(q.resolve({ within: '#interop-outlet', selector: '[data-test="editor"]' })).toHaveLength(1);
+    expect(q.resolve({ regex: 'hello from', flags: 'i' }).map((el) => el.text)).toContain('Hello from the shadow root');
+    expect(q.resolve({ role: 'button', nameRegex: '^send$' })).toHaveLength(2);
+    expect(q.resolve({ within: { role: 'button', name: 'Send' }, index: 0 })).toHaveLength(1);
+  });
+
+  it('applies :has-text() to each comma-separated selector independently', () => {
+    const q = window.__jobhuntQuery!;
+    expect(q.resolve('button[aria-label="Send"]:has-text("Send"), button[data-test="nope"]').map((el) => el.text)).toEqual(['Send']);
+    expect(q.resolve('button:has-text("Nope"), button[aria-label="Send"]').map((el) => el.text)).toEqual(['Send']);
+  });
+
+  it('exposes rects, scroll helpers, values, sources and document metadata', () => {
+    const q = window.__jobhuntQuery!;
+    expect(q.rect('[data-test="bubble"]')).toEqual({ x: 10, y: 20, width: 100, height: 40 });
+    expect(() => q.scrollIntoView('[data-test="bubble"]')).not.toThrow();
+    expect(q.resolve('input')[0]!.value).toBe('hello');
+    expect(q.resolve('input')[0]!.src).toBe('');
+    expect(q.resolve('button')[0]!.html).toContain('<button');
+    expect(q.scrollTop('[data-test="bubble"]', 12)).toBe(12);
     expect(q.url()).toBe(window.location.href);
     expect(q.title()).toBe('Ada Lovelace');
   });

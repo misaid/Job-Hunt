@@ -1,11 +1,19 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { QUERY_SHIM_SOURCE } from './query-shim.js';
-import type { CdpTransport } from './transport.js';
+import type { CdpEvent, CdpTransport } from './transport.js';
+
+export interface ScreenshotClip {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
 
 export interface ScreenshotOptions {
   path?: string;
   fullPage?: boolean;
+  clip?: ScreenshotClip;
 }
 
 interface EvaluateResult<T> {
@@ -38,8 +46,36 @@ export class CdpPage {
     await this.transport.send('Runtime.evaluate', { expression: QUERY_SHIM_SOURCE }, this.timeoutMs);
   }
 
+  private onceEvent(method: string, match: (params: unknown) => boolean, timeoutMs: number): Promise<void> {
+    return new Promise<void>((resolve, reject) => {
+      let off = (): void => undefined;
+      const timer = setTimeout(() => {
+        off();
+        reject(new Error(`Timed out waiting for ${method}`));
+      }, timeoutMs);
+      off = this.transport.onEvent((msg: CdpEvent) => {
+        if (msg.method !== method || !match(msg.params)) return;
+        clearTimeout(timer);
+        off();
+        resolve();
+      });
+    });
+  }
+
   async goto(url: string): Promise<void> {
+    const navigated = this.onceEvent(
+      'Page.frameNavigated',
+      (params) => (params as { frame?: { parentId?: string } } | undefined)?.frame?.parentId === undefined,
+      30_000,
+    );
+    const loaded = this.onceEvent('Page.loadEventFired', () => true, 30_000);
+    await this.transport.send('Page.enable', {}, this.timeoutMs);
+    await this.transport.send('Runtime.enable', {}, this.timeoutMs);
     await this.transport.send('Page.navigate', { url }, 30_000);
+    // Install into the committed document; the outgoing document is gone by now.
+    await navigated;
+    await this.install();
+    await loaded;
     await this.install();
     await this.wait('document.readyState !== "loading"', 30_000);
   }
@@ -61,9 +97,17 @@ export class CdpPage {
     return this.eval(`window.__jobhuntQuery.point(${JSON.stringify(spec)}, ${index})`);
   }
 
+  rect(spec: unknown, index = 0): Promise<ScreenshotClip & { x: number; y: number }> {
+    return this.eval(`window.__jobhuntQuery.rect(${JSON.stringify(spec)}, ${index})`);
+  }
+
   scrollTop(spec: unknown, value?: number): Promise<number> {
     const arg = value === undefined ? '' : `, ${value}`;
     return this.eval<number>(`window.__jobhuntQuery.scrollTop(${JSON.stringify(spec)}${arg})`);
+  }
+
+  scrollIntoView(spec: unknown): Promise<void> {
+    return this.eval<void>(`window.__jobhuntQuery.scrollIntoView(${JSON.stringify(spec)})`);
   }
 
   wait(expression: string, timeoutMs: number): Promise<boolean> {
@@ -92,9 +136,34 @@ export class CdpPage {
     }, this.timeoutMs);
   }
 
-  async type(spec: unknown, text: string): Promise<void> {
+  /** Replaces the field's existing contents: LinkedIn keeps drafts across conversations. */
+  async fill(spec: unknown, text: string): Promise<void> {
     await this.click(spec);
+    const modifier = { key: 'Control', code: 'ControlLeft', windowsVirtualKeyCode: 17, nativeVirtualKeyCode: 17, modifiers: 2 };
+    await this.transport.send('Input.dispatchKeyEvent', { type: 'keyDown', ...modifier }, this.timeoutMs);
+    await this.transport.send('Input.dispatchKeyEvent', {
+      type: 'keyDown', key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65, nativeVirtualKeyCode: 65, modifiers: 2,
+    }, this.timeoutMs);
+    await this.transport.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'a', code: 'KeyA' }, this.timeoutMs);
+    await this.transport.send('Input.dispatchKeyEvent', { type: 'keyUp', ...modifier }, this.timeoutMs);
     await this.transport.send('Input.insertText', { text }, this.timeoutMs);
+    await this.verifyText(spec, text);
+  }
+
+  async verifyText(spec: unknown, expected: string): Promise<void> {
+    const expression = `(() => {
+      const found = window.__jobhuntQuery.resolve(${JSON.stringify(spec)}, { visibleOnly: false })[0];
+      if (!found) return '';
+      return String(found.value || found.text || '');
+    })()`;
+    const actual = await this.eval<string>(expression);
+    if (actual.trim() !== expected.trim()) {
+      throw new Error(`editor text mismatch: expected "${expected}" but found "${actual}"`);
+    }
+  }
+
+  async type(spec: unknown, text: string): Promise<void> {
+    await this.fill(spec, text);
   }
 
   async press(key: string): Promise<void> {
@@ -109,7 +178,9 @@ export class CdpPage {
 
   async screenshot(options: ScreenshotOptions = {}): Promise<Buffer> {
     const out = await this.transport.send('Page.captureScreenshot', {
-      format: 'png', captureBeyondViewport: options.fullPage !== false,
+      format: 'png',
+      captureBeyondViewport: options.clip === undefined && options.fullPage !== false,
+      ...(options.clip !== undefined ? { clip: options.clip } : {}),
     }, this.timeoutMs) as { data?: string };
     const buffer = Buffer.from(out.data ?? '', 'base64');
     if (options.path !== undefined) {
@@ -123,11 +194,14 @@ export class CdpPage {
     const out = await this.transport.send('Storage.getCookies', {}, this.timeoutMs) as {
       cookies?: Array<{ name: string; value: string; domain: string; path: string }>;
     };
-    const hostname = new URL(url).hostname;
+    const parsed = new URL(url);
     return (out.cookies ?? []).filter((cookie) => {
       const domain = cookie.domain.replace(/^\./, '');
-      const matches = hostname === domain || hostname.endsWith(`.${domain}`);
-      return matches && (cookie.path === '/' || hostname.startsWith(cookie.path));
-    });
+      const matches = parsed.hostname === domain || parsed.hostname.endsWith(`.${domain}`);
+      const pathMatches = cookie.path === '/'
+        || parsed.pathname === cookie.path
+        || parsed.pathname.startsWith(cookie.path.endsWith('/') ? cookie.path : `${cookie.path}/`);
+      return matches && pathMatches;
+    }).map(({ name, value }) => ({ name, value }));
   }
 }
