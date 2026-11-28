@@ -75,6 +75,13 @@ describe('People paging', () => {
     expect(status()).toBe('61–65 of 65');
   });
 
+  it('gives each person name button a 44px touch target', () => {
+    render(<People payload={payload} onOpen={() => {}} />);
+    const name = document.querySelector('tr[data-person="p0"] button') as HTMLButtonElement;
+    expect(name.textContent).toContain('Person 000');
+    expect(name.className).toContain('pointer-coarse:min-h-11');
+  });
+
   it('does not page a roster that fits on one page', () => {
     render(<People payload={{ people: payload.people.slice(0, 20) }} onOpen={() => {}} />);
     expect(screen.queryByRole('navigation', { name: 'People pages' })).toBeNull();
