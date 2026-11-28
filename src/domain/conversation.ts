@@ -113,7 +113,27 @@ export function mergeConversation(
     return { messages: stored.map((message) => ({ ...message })), anchor: { found: false, storedFrom: stored.length, scrapedFrom: 0 }, gap: false, linked: [], external: [], removed: [], emptyRead: true };
   }
 
-  const found = findAnchor(stored, scraped);
+  const anchorFound = findAnchor(stored, scraped);
+  let found = anchorFound;
+  // An anchor only proves the tail matches. If the complete read also carries messages before the anchor that the
+  // mirror lacks (a message sent on LinkedIn that an earlier sync missed), the tail alone would drop them. When the
+  // top was reached and the read is at least as long as the mirror, the scrape can replace the mirror instead.
+  let forceWhole = false;
+  if (found !== undefined) {
+    const pool = new Map<string, number>();
+    for (const message of stored.slice(0, found.storedFrom)) {
+      const key = keyOf(message);
+      pool.set(key, (pool.get(key) ?? 0) + 1);
+    }
+    let missing = false;
+    for (const message of scraped.slice(0, found.scrapedFrom)) {
+      const key = keyOf(message);
+      const left = pool.get(key) ?? 0;
+      if (left > 0) pool.set(key, left - 1);
+      else { missing = true; break; }
+    }
+    forceWhole = missing && opts.reachedTop && scraped.length >= stored.length;
+  }
   let prefix: readonly ThreadMessage[];
   let tail: readonly ThreadMessage[];
   let anchor: SyncMerge['anchor'];
@@ -122,17 +142,17 @@ export function mergeConversation(
   // The stored messages that this merge replaces by their scraped version. A re-scraped message that is one of them keeps the source and link it
   // already had, so a message recorded as sent outside the app can never turn into a send of the app just because the texts are equal.
   let replaced: readonly ThreadMessage[] = [];
-  if (found !== undefined) {
+  if (found !== undefined && !forceWhole) {
     replaced = stored.slice(found.storedFrom);
     prefix = stored.slice(0, found.storedFrom);
     tail = scraped.slice(found.scrapedFrom);
     anchor = { found: true, ...found };
     removed = missingFrom(stored.slice(found.storedFrom), tail);
-  } else if ((opts.reachedTop && scraped.length >= stored.length) || scraped.length === 0) {
+  } else if (forceWhole || (opts.reachedTop && scraped.length >= stored.length) || scraped.length === 0) {
     replaced = stored;
     prefix = [];
     tail = scraped;
-    anchor = { found: false, storedFrom: 0, scrapedFrom: 0 };
+    anchor = found !== undefined ? { found: true, ...found } : { found: false, storedFrom: 0, scrapedFrom: 0 };
     removed = missingFrom(stored, scraped);
   } else if (stored.length === 0) {
     // Nothing stored and the top was not reached: take the window, and flag that earlier history is not loaded.

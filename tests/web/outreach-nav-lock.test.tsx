@@ -42,7 +42,7 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); window.location.hash = ''; });
 
 describe('navigation during a send', () => {
-  it('stays on Outreach and keeps the progress toast until the send finishes', async () => {
+  it('lets the reader leave Outreach while a send is in flight', async () => {
     const user = userEvent.setup();
     render(<App />);
     const reviewButton = await screen.findByRole('button', { name: 'Review and send' });
@@ -53,16 +53,12 @@ describe('navigation during a send', () => {
 
     const nav = screen.getByRole('navigation', { name: 'Sections' });
     const insights = Array.from(nav.querySelectorAll('button')).find((button) => button.textContent?.includes('Insights')) as HTMLButtonElement;
-    await waitFor(() => expect(insights.getAttribute('aria-disabled')).toBe('true'));
-    await user.click(insights);
-    expect(window.location.hash).toBe('#/outreach');
-    expect(screen.getByText('Sending to Dana Reed…')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Check inbox' }).hasAttribute('disabled')).toBe(true);
-
-    finishSend(new Response(JSON.stringify({ status: 'sent', interactionAt: '2026-10-20T10:05:00.000Z' }), { status: 200 }));
-    await screen.findByText('Sent to Dana Reed');
-    await waitFor(() => expect(insights.getAttribute('aria-disabled')).toBeNull());
+    expect(insights.getAttribute('aria-disabled')).toBeNull();
     await user.click(insights);
     await waitFor(() => expect(window.location.hash).toBe('#/insights'));
+
+    // The send still settles server-side: no locked screen, no stuck spinner left behind.
+    finishSend(new Response(JSON.stringify({ status: 'sent', interactionAt: '2026-10-20T10:05:00.000Z' }), { status: 200 }));
+    await waitFor(() => expect(screen.queryByText('Sending to Dana Reed…')).toBeNull());
   });
 });

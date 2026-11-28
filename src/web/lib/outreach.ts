@@ -29,6 +29,56 @@ export interface QueueGroup {
   entries: (RungEntry & { personId: string })[];
 }
 
+export type DirectorySort = 'recent' | 'oldest' | 'needs-reply';
+export interface DirectoryEntry extends RungEntry {
+  personId: string;
+  /** The stage this person was last seen at, for the row's quiet label. */
+  groupLabel: string;
+}
+
+/** The reply-first order used by "needs reply": a waiting reply outranks a draft, then a new connection, then a follow-up. */
+const REPLY_PRIORITY: readonly RungKey[] = ['replied_awaiting', 'drafted_unsent', 'accepted_not_messaged', 'followups_due'];
+
+/**
+ * Every tracked person in the summary, once, for Outreach's All view. The focused queue is deliberately narrow; this
+ * is the same data seen as a directory: newest activity first by default, searchable by name or company, and sortable.
+ * Snoozed people are included, marked as such, so a conversation does not disappear just because it is on pause.
+ */
+export function peopleFromRungs(rungs: RungsPayload, search = '', sort: DirectorySort = 'recent'): DirectoryEntry[] {
+  const all: DirectoryEntry[] = [];
+  for (const group of rungs.groups) {
+    for (const entry of group.entries) {
+      if (entry.personId === undefined) continue;
+      all.push({ ...entry, personId: entry.personId, groupLabel: group.label });
+    }
+  }
+  for (const entry of rungs.snoozed ?? []) all.push({ ...entry, mediaKey: null, groupLabel: 'Snoozed' });
+  // A person can appear in several rungs. Their most recent row is the one that tells where the conversation stands.
+  const byPerson = new Map<string, DirectoryEntry>();
+  for (const entry of all) {
+    const seen = byPerson.get(entry.personId);
+    if (seen === undefined || Date.parse(entry.at) > Date.parse(seen.at)) byPerson.set(entry.personId, entry);
+  }
+  const needle = search.trim().toLowerCase();
+  const rows = [...byPerson.values()].filter((entry) => needle === '' || `${entry.title} ${entry.subtitle}`.toLowerCase().includes(needle));
+  const time = (entry: DirectoryEntry): number => {
+    const parsed = Date.parse(entry.at);
+    return Number.isNaN(parsed) ? 0 : parsed;
+  };
+  rows.sort((a, b) => {
+    if (sort === 'oldest') return time(a) - time(b);
+    if (sort === 'needs-reply') {
+      const pa = REPLY_PRIORITY.indexOf(a.rung);
+      const pb = REPLY_PRIORITY.indexOf(b.rung);
+      const rankA = pa === -1 ? REPLY_PRIORITY.length : pa;
+      const rankB = pb === -1 ? REPLY_PRIORITY.length : pb;
+      if (rankA !== rankB) return rankA - rankB;
+    }
+    return time(b) - time(a);
+  });
+  return rows;
+}
+
 const DAY_MS = 86_400_000;
 
 /** Whether the accept was seen within the last FRESH_ACCEPT_DAYS. No (or an unreadable) acceptedAt is not fresh. */

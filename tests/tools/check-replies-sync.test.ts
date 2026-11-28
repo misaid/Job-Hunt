@@ -11,27 +11,23 @@ import { sendGuardedDeps } from '../../src/scheduler/runner.js';
 import type { Campaign, Interaction, Person, ThreadMessage } from '../../src/types.js';
 
 interface Read { messages: ThreadMessage[]; reachedTop: boolean }
-type StopWhen = (messages: ThreadMessage[]) => boolean;
 
 let dir: string;
 let deps: Deps;
 let clock: Date;
 let scrape: Read;
-let stopWhenSeen: StopWhen | undefined;
 let readOpts: Array<unknown>;
 
 beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lmcp-'));
   clock = new Date('2026-11-24T12:00:00Z');
   scrape = { messages: [], reachedTop: true };
-  stopWhenSeen = undefined;
   readOpts = [];
   const store = new Store({ stateFile: new StateFile(path.join(dir, 'state.json')), now: () => clock });
   deps = {
     store,
     browser: {
-      readThreadFull: async (_slug: string, _name: string, opts?: { stopWhen?: StopWhen }) => {
-        stopWhenSeen = opts?.stopWhen;
+      readThreadFull: async (_slug: string, _name: string, opts?: unknown) => {
         readOpts.push(opts);
         return { messages: scrape.messages.map((m) => ({ ...m })), reachedTop: scrape.reachedTop };
       },
@@ -110,6 +106,34 @@ describe('check_replies syncs the conversation', () => {
     expect(result.threads[0]).toMatchObject({ personId: person.id, needsReply: false, newReplies: [], replyLogged: false });
   });
 
+  it('keeps an outside message that sits before the stored anchor', async () => {
+    const { campaign, person } = seed();
+    deps.store.appendInteraction({ type: 'message_sent', personId: person.id, campaignId: campaign.id, text: 'Hi Dana' });
+    deps.store.saveThread(person.id, [
+      { direction: 'in', text: 'Earlier hello' },
+      { direction: 'out', text: 'Hi Dana' },
+      { direction: 'in', text: 'Thanks' },
+    ]);
+    scrape = {
+      reachedTop: true,
+      messages: [
+        { direction: 'out', text: 'Sent from my phone' },
+        { direction: 'in', text: 'Earlier hello' },
+        { direction: 'out', text: 'Hi Dana' },
+        { direction: 'in', text: 'Thanks' },
+        { direction: 'in', text: 'Any update?' },
+      ],
+    };
+
+    const result = await checkReplies(deps, { personId: person.id });
+
+    const mirror = deps.store.getPerson(person.id).thread!.messages;
+    expect(mirror.map((m) => m.text)).toEqual(['Sent from my phone', 'Earlier hello', 'Hi Dana', 'Thanks', 'Any update?']);
+    expect(mirror[0]).toMatchObject({ direction: 'out', source: 'linkedin' });
+    expect(externals(person).map((i) => i.text)).toEqual(['Sent from my phone']);
+    expect(syncOf(result)).toMatchObject({ anchored: true, externalSends: 1 });
+  });
+
   it('records nothing new on a second sync of the same conversation', async () => {
     const { campaign, person } = seed();
     deps.store.appendInteraction({ type: 'message_sent', personId: person.id, campaignId: campaign.id, text: 'Hi Dana' });
@@ -124,15 +148,13 @@ describe('check_replies syncs the conversation', () => {
     expect(syncOf(second)).toEqual({ anchored: true, gap: false, newMessages: 0, externalSends: 0, confirmedSends: 0, removed: 0 });
   });
 
-  it('stops scrolling once the loaded messages contain the stored history', async () => {
+  it('reads past the stored history instead of stopping at the anchor', async () => {
     const { person } = seed();
     scrape = { reachedTop: true, messages: [{ direction: 'in', text: 'a' }, { direction: 'in', text: 'b' }, { direction: 'in', text: 'c' }] };
     await checkReplies(deps, { personId: person.id });
-    // The stop condition is built from the mirror as it stood before this read.
     await checkReplies(deps, { personId: person.id });
-    expect(stopWhenSeen).toBeDefined();
-    expect(stopWhenSeen!([{ direction: 'in', text: 'z' }, { direction: 'in', text: 'a' }, { direction: 'in', text: 'b' }, { direction: 'in', text: 'c' }])).toBe(true);
-    expect(stopWhenSeen!([{ direction: 'in', text: 'c' }])).toBe(false);
+    expect(readOpts).toHaveLength(2);
+    expect(readOpts.every((opts) => typeof opts === 'object' && opts !== null && !('stopWhen' in opts))).toBe(true);
   });
 
   it('leaves the app send alone when the message was deleted on LinkedIn', async () => {
@@ -180,12 +202,11 @@ describe('check_replies syncs the conversation', () => {
     expect(deps.store.getPerson(person.id).thread).toMatchObject({ readAt, messages: [{ text: 'Earlier hello' }] });
   });
 
-  it('a normal read scrolls the conversation back (it passes the stop condition)', async () => {
+  it('a normal read scrolls the conversation back', async () => {
     const { person } = seed();
     scrape = { reachedTop: true, messages: [{ direction: 'in', text: 'a' }] };
     await checkReplies(deps, { personId: person.id });
-    expect(readOpts).toHaveLength(1);
-    expect(readOpts[0]).toMatchObject({ stopWhen: expect.any(Function) });
+    expect(readOpts).toEqual([{}]);
   });
 
   it('keeps the mirror and reports the gap when the cap was hit before the stored history', async () => {
