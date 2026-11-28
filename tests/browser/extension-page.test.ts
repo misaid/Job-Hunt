@@ -8,6 +8,7 @@ class ScriptedTransport implements CdpTransport {
   readonly calls: Call[] = [];
   phase = 'old';
   editorText = '';
+  evalReply: unknown | ((expression: string) => unknown) | undefined;
   private readonly events = new Set<(msg: CdpEvent) => void>();
 
   send(method: string, params?: Record<string, unknown>): Promise<unknown> {
@@ -20,6 +21,10 @@ class ScriptedTransport implements CdpTransport {
       });
     }
     if (method === 'Input.insertText') this.editorText = String(params?.text ?? '');
+    if (method === 'Runtime.evaluate' && this.evalReply !== undefined) {
+      const value = typeof this.evalReply === 'function' ? this.evalReply(String(params?.expression ?? '')) : this.evalReply;
+      return Promise.resolve({ result: { value } });
+    }
     return Promise.resolve(this.reply(method));
   }
 
@@ -89,5 +94,16 @@ describe('CdpPage', () => {
     const page = new CdpPage(transport);
     await expect(page.cookies('https://www.linkedin.com/foo/bar')).resolves.toEqual([{ name: 'lidc', value: '1' }]);
     await expect(page.cookies('https://www.linkedin.com/other')).resolves.toEqual([]);
+  });
+
+  it('does not dispatch mouse events when another element covers the click point', async () => {
+    const transport = new ScriptedTransport();
+    transport.evalReply = (expression) => expression.includes('__jobhuntQuery.hitTest')
+      ? { x: 10, y: 20, ok: false, top: { tag: 'a', href: 'https://www.linkedin.com/premium/products/', text: 'Premium for your Page' } }
+      : undefined;
+    const page = new CdpPage(transport);
+    await page.click('a[aria-label="Message"]');
+    expect(transport.calls.some((call) => call.method === 'Input.dispatchMouseEvent')).toBe(false);
+    expect(transport.calls.some((call) => call.method === 'Runtime.evaluate' && String(call.params?.expression).includes('__jobhuntQuery.click('))).toBe(true);
   });
 });

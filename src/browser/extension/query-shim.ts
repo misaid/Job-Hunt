@@ -143,6 +143,11 @@ export const QUERY_SHIM_SOURCE = `
     href: el.getAttribute('href') || '',
     html: serialize(el),
   });
+  const summarize = (el) => ({
+    tag: el.tagName.toLowerCase(),
+    href: el.getAttribute('href') || '',
+    text: (el.textContent || '').trim().slice(0, 120),
+  });
   window.__jobhuntQuery = {
     resolve(spec, filter) {
       let list = resolveList(spec);
@@ -155,6 +160,25 @@ export const QUERY_SHIM_SOURCE = `
       if (!el) throw new Error('element not found: ' + JSON.stringify(spec));
       const r = el.getBoundingClientRect();
       return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    },
+    hitTest(spec, index = 0) {
+      const el = resolveList(spec).filter(visible)[index];
+      if (!el) throw new Error('element not found: ' + JSON.stringify(spec));
+      if (typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'center', inline: 'nearest' });
+      const r = el.getBoundingClientRect();
+      const x = r.left + r.width / 2;
+      const y = r.top + r.height / 2;
+      // jsdom (and some unusual page states) has no hit-test API; treat that as an
+      // unobstructed request and let CdpPage.click fall back to the node's own click().
+      const top = typeof document.elementFromPoint === 'function' ? document.elementFromPoint(x, y) : null;
+      const ok = top !== null && (el === top || el.contains(top) || top.contains(el));
+      return { x, y, ok, top: top === null ? null : summarize(top) };
+    },
+    click(spec, index = 0) {
+      const el = resolveList(spec).filter(visible)[index];
+      if (!el) throw new Error('element not found: ' + JSON.stringify(spec));
+      if (typeof el.click !== 'function') throw new Error('element is not clickable: ' + JSON.stringify(spec));
+      el.click();
     },
     rect(spec, index = 0) {
       const el = resolveList(spec).filter(visible)[index];
