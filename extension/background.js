@@ -32,7 +32,7 @@ async function groupId(windowId) {
 }
 
 async function openOwnedTab() {
-  const [created] = await chrome.tabs.create({ url: LINKEDIN, active: false });
+  const created = await chrome.tabs.create({ url: LINKEDIN, active: false });
   tabId = created.id;
   await persistTab();
   const existing = await groupId(created.windowId);
