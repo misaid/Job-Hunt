@@ -69,7 +69,9 @@ export const QUERY_SHIM_SOURCE = `
     if (tag === 'input' || tag === 'textarea') return 'textbox';
     return '';
   };
-  const nameOf = (el) => el.getAttribute('aria-label') || deepText(el);
+  // LinkedIn renders button labels with surrounding newlines/indentation. Accessible-name
+  // matching must ignore that whitespace or anchored nameRegex values never match.
+  const nameOf = (el) => String(el.getAttribute('aria-label') || deepText(el)).replace(/\\s+/g, ' ').trim();
   const matchSelectors = (selector, scope) => {
     const nodes = allElements(scope);
     const found = [];
@@ -148,6 +150,30 @@ export const QUERY_SHIM_SOURCE = `
     href: el.getAttribute('href') || '',
     text: (el.textContent || '').trim().slice(0, 120),
   });
+  const clean = (el) => (el === null || el === undefined ? '' : deepText(el).replace(/\\s+/g, ' ').trim().slice(0, 120));
+  const hitSummary = (el) => {
+    const r = el.getBoundingClientRect();
+    const x = r.left + r.width / 2;
+    const y = r.top + r.height / 2;
+    const top = typeof document.elementFromPoint === 'function' ? document.elementFromPoint(x, y) : null;
+    return {
+      ok: top !== null && (el === top || el.contains(top) || top.contains(el)),
+      top: top === null ? null : summarize(top),
+    };
+  };
+  const activeSummary = () => {
+    let el = document.activeElement;
+    for (let depth = 0; el !== null && el.shadowRoot !== null && depth < 5; depth += 1) {
+      const inner = el.shadowRoot.activeElement;
+      if (inner === null || inner === el) break;
+      el = inner;
+    }
+    return el === null ? null : {
+      tag: el.tagName.toLowerCase(),
+      ariaLabel: el.getAttribute('aria-label') || '',
+      text: clean(el),
+    };
+  };
   window.__jobhuntQuery = {
     resolve(spec, filter) {
       let list = resolveList(spec);
@@ -180,6 +206,40 @@ export const QUERY_SHIM_SOURCE = `
       if (typeof el.click !== 'function') throw new Error('element is not clickable: ' + JSON.stringify(spec));
       el.click();
     },
+    cancelDiscardDialog() {
+      const overlays = resolveList('.artdeco-modal-overlay--layer-confirmation, [role="alertdialog"]')
+        .filter((el) => /discard this message/i.test(deepText(el).replace(/\\s+/g, ' ').trim()));
+      for (const overlay of overlays) {
+        const cancel = resolveList('button', overlay).filter(visible)
+          .find((el) => /^cancel$/i.test(deepText(el).replace(/\\s+/g, ' ').trim()));
+        if (cancel === undefined || typeof cancel.click !== 'function') continue;
+        cancel.click();
+        if (overlay.parentElement !== null) overlay.parentElement.removeChild(overlay);
+        return true;
+      }
+      return false;
+    },
+    focus(spec, index = 0) {
+      const el = resolveList(spec).filter(visible)[index];
+      if (!el) throw new Error('element not found: ' + JSON.stringify(spec));
+      if (typeof el.focus === 'function') el.focus();
+      const root = typeof el.getRootNode === 'function' ? el.getRootNode() : document;
+      const active = root && root.activeElement !== undefined ? root.activeElement : document.activeElement;
+      if (active !== el && !(active !== null && typeof el.contains === 'function' && el.contains(active))) {
+        throw new Error('element did not take focus: ' + JSON.stringify(spec));
+      }
+      // Select only this field's contents. A document-level Ctrl+A highlights the whole
+      // LinkedIn page when CDP mouse events fail to focus a contenteditable.
+      if (typeof el.select === 'function') el.select();
+      else if (typeof window.getSelection === 'function' && typeof document.createRange === 'function') {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        const selection = window.getSelection();
+        selection.removeAllRanges();
+        selection.addRange(range);
+      }
+      return true;
+    },
     rect(spec, index = 0) {
       const el = resolveList(spec).filter(visible)[index];
       if (!el) throw new Error('element not found: ' + JSON.stringify(spec));
@@ -211,6 +271,47 @@ export const QUERY_SHIM_SOURCE = `
     },
     url() { return location.href; },
     title() { return document.title; },
+    diagnostics() {
+      const messageControls = unique(resolveList({ role: 'link' }).concat(resolveList({ role: 'button' })))
+        .filter((el) => /^message\\b/i.test(nameOf(el).trim()) || /^message\\b/i.test(clean(el)))
+        .slice(0, 12)
+        .map((el) => ({
+          tag: el.tagName.toLowerCase(),
+          text: clean(el),
+          ariaLabel: el.getAttribute('aria-label') || '',
+          href: el.getAttribute('href') || '',
+          visible: visible(el),
+          hit: hitSummary(el),
+        }));
+      const bubbles = resolveList('.msg-overlay-conversation-bubble:not(.msg-overlay-conversation-bubble--is-minimized)');
+      const conversationBubbles = bubbles.slice(0, 8).map((bubble) => {
+        const header = resolveList('header', bubble)[0];
+        const sendButtons = resolveList('button', bubble)
+          .filter((button) => /^send\\b/i.test(nameOf(button).trim()) || /^send\\b/i.test(clean(button)))
+          .map((button) => ({
+            text: clean(button),
+            disabled: button.disabled === true || button.getAttribute('disabled') !== null,
+            ariaDisabled: button.getAttribute('aria-disabled') || '',
+          }));
+        return {
+          active: String(bubble.className).includes('--is-active'),
+          header: clean(header ?? bubble),
+          editors: resolveList('[contenteditable="true"]', bubble).map(clean),
+          bodies: resolveList('.msg-s-event-listitem__body', bubble).map(clean).slice(-8),
+          sendButtons,
+        };
+      });
+      return {
+        url: location.href,
+        title: document.title,
+        readyState: document.readyState,
+        activeElement: activeSummary(),
+        dialogs: resolveList('[role="dialog"]').length,
+        messageControls,
+        bubbleCount: resolveList('.msg-overlay-conversation-bubble').length,
+        conversationBubbles,
+      };
+    },
   };
 })();
 `;

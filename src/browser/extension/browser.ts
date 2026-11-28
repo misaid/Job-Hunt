@@ -31,8 +31,13 @@ const MAX_AGE_MS = 5 * 60 * 1000;
 const READY_MAX_AGE_MS = 5_000;
 const CONVERSATION_POLL_MS = 300;
 const CONVERSATION_TIMEOUT_MS = 15_000;
+const MESSAGE_OPEN_ATTEMPT_MS = 1_500;
+const MESSAGE_OPEN_MAX_ATTEMPTS = 3;
 const ACTIVITY_FATAL = new Set(['SESSION_EXPIRED', 'RATE_LIMITED', 'MCP_STANDBY', 'BROWSER_BUSY', 'SHUTTING_DOWN']);
-const MESSAGE_CONTROL = 'a[aria-label="Message"], button[aria-label="Message"], a:has-text("Message"), button:has-text("Message")';
+/** Match the headless browser's exact link role/name so a sticky upsell link is never chosen. */
+const MESSAGE_CONTROL = {
+  role: 'link', nameRegex: SELECTORS.messageButton.source, nameFlags: SELECTORS.messageButton.flags,
+};
 const CONFIRM_POLL_MS = 500;
 const CONFIRM_TIMEOUT_MS = 15_000;
 
@@ -82,8 +87,15 @@ export class CdpExtensionBrowser implements Browser {
         `To sign in again, ${LOGIN_STEPS}. Then retry.`,
       );
     }
-    await this.page.goto(LINKEDIN.feed);
-    const landed = await this.page.url();
+    // Reusing the owned LinkedIn tab must not navigate away from an open draft. Only move
+    // when the tab is not on LinkedIn at all; a login wall is checked in place below.
+    const current = await this.page.url().catch(() => '');
+    let landed = typeof current === 'string' ? current : '';
+    if (!landed.startsWith(`${LINKEDIN.base}/`)) {
+      await this.page.goto(LINKEDIN.feed);
+      const navigated = await this.page.url().catch(() => '');
+      landed = typeof navigated === 'string' ? navigated : '';
+    }
     if (/\/(login|authwall|checkpoint|uas\/)/.test(landed)) {
       throw new AppError('SESSION_EXPIRED', 'LinkedIn redirected to the login wall.', `To refresh the session, ${LOGIN_STEPS}. Then retry.`);
     }
@@ -417,7 +429,8 @@ export class CdpExtensionBrowser implements Browser {
       if (count > 0) {
         for (let index = 0; index < count; index += 1) {
           const bubble = { selector: SELECTORS.conversationBubble, index };
-          if (!this.namesRecipient(await this.readConversationRecipients(bubble, deadline), recipientName)) continue;
+          const recipients = await this.readConversationRecipients(bubble, deadline);
+          if (!this.namesRecipient(recipients, recipientName)) continue;
           const remainingForPin = this.remaining(deadline);
           if (remainingForPin === undefined) return undefined;
           try {
@@ -440,14 +453,71 @@ export class CdpExtensionBrowser implements Browser {
     }
   }
 
-  private async openConversation(recipientName: string): Promise<ConversationScope> {
-    try {
+  /**
+   * Reuse a bubble already holding the exact approved text. Closing such a bubble would discard
+   * the user's draft, so send it in place instead of treating it as stale.
+   */
+  private async findConversationWithDraft(
+    recipientName: string,
+    text: string,
+    deadline = this.deadline(CONVERSATION_TIMEOUT_MS),
+  ): Promise<ConversationScope | undefined> {
+    const budget = this.remaining(deadline);
+    if (budget === undefined) return undefined;
+    const count = await this.page.count(SELECTORS.conversationBubble, budget).catch(() => 0);
+    for (let index = 0; index < count; index += 1) {
+      const bubble = { selector: SELECTORS.conversationBubble, index };
+      const recipients = await this.readConversationRecipients(bubble, deadline);
+      if (!this.namesRecipient(recipients, recipientName)) continue;
+      const editor = this.scopedWithin(bubble, SELECTORS.messageEditor);
+      const drafts = await this.page.text(editor, budget).catch(() => []);
+      if (drafts.find((value) => value.trim() !== '')?.trim() !== text.trim()) continue;
+      const pinBudget = this.remaining(deadline);
+      if (pinBudget === undefined) return undefined;
+      try {
+        const pin = await this.page.pin(bubble, 0, pinBudget);
+        const scope = { pin };
+        // LinkedIn can re-open its discard confirm as the bubble is pinned. Cancel it again
+        // (never Discard) so the pinned reads and Send activation see the live node.
+        await this.page.cancelDiscardDialog().catch(() => false);
+        const pinnedDrafts = await this.page.text(this.scoped(scope, SELECTORS.messageEditor), pinBudget).catch(() => []);
+        if (pinnedDrafts.find((value) => value.trim() !== '')?.trim() === text.trim()
+          && this.namesRecipient(await this.readConversationRecipients({ pinned: pin }, deadline), recipientName)) {
+          return scope;
+        }
+        await this.release(scope);
+      } catch {
+        // The bubble changed between verification and pinning; evaluate the next candidate.
+      }
+    }
+    return undefined;
+  }
+
+  /**
+   * Click the profile's Message link and wait for a verified bubble. LinkedIn sometimes ignores the
+   * first click after an overlay is cleared, so retry a bounded number of times before failing.
+   */
+  private async clickMessageAndFindConversation(
+    recipientName: string,
+    deadline = this.deadline(CONVERSATION_TIMEOUT_MS),
+  ): Promise<ConversationScope | undefined> {
+    for (let attempt = 0; attempt < MESSAGE_OPEN_MAX_ATTEMPTS; attempt += 1) {
+      if (this.remaining(deadline) === undefined) return undefined;
       if ((await this.page.count(MESSAGE_CONTROL)) === 0) {
         throw new AppError('SELECTOR_FAILED', 'the profile had no Message control', 'Open the profile manually and retry.', { step: 'message-open' });
       }
-      await this.page.click(MESSAGE_CONTROL);
+      await this.page.clickFirstActionable(MESSAGE_CONTROL);
+      const attemptDeadline = Math.min(deadline, this.deadline(MESSAGE_OPEN_ATTEMPT_MS));
+      const conversation = await this.findConversation(recipientName, attemptDeadline);
+      if (conversation !== undefined) return conversation;
+    }
+    return undefined;
+  }
+
+  private async openConversation(recipientName: string): Promise<ConversationScope> {
+    try {
       const deadline = this.deadline(CONVERSATION_TIMEOUT_MS);
-      const conversation = await this.findConversation(recipientName, deadline);
+      const conversation = await this.clickMessageAndFindConversation(recipientName, deadline);
       if (conversation === undefined) {
         throw this.wrongRecipient(recipientName, await this.openConversationRecipients(undefined, deadline));
       }
@@ -536,7 +606,27 @@ export class CdpExtensionBrowser implements Browser {
   }
 
   async readInboxList(): Promise<InboxRow[]> {
-    return parseInboxListHtml(await this.navigate(LINKEDIN.feed, 'inbox'));
+    return withArtifacts(this.page, this.artifactsDir, 'inbox-list-read', async () => {
+      await this.navigate(LINKEDIN.feed, 'inbox');
+      const card = '.msg-conversation-card';
+      // LinkedIn restores the Messaging dock collapsed after a conversation is open. Expand only
+      // the dock header; a conversation row must never be opened just to read the inbox.
+      if ((await this.page.count(card)) === 0) {
+        await this.page.clickVerifiedNode('#msg-overlay-list-bubble-header__button');
+        await this.page.waitForSelector(card, 10_000).catch(() => undefined);
+      }
+      const focused = { role: 'tab', nameRegex: '^focused', nameFlags: 'i' };
+      const tabs = await this.page.resolve(focused).catch(() => []);
+      if (tabs.some((tab) => /aria-selected="false"/.test(tab.html))) {
+        await this.page.clickVerifiedNode(focused);
+        await this.page.waitForSelector(card, 5_000).catch(() => undefined);
+      }
+      // Serialize the shadow root itself: the host's outerHTML contains no conversation cards.
+      const html = await this.page.eval<string>(
+        "document.querySelector('#interop-outlet')?.shadowRoot?.innerHTML ?? ''",
+      );
+      return parseInboxListHtml(html);
+    }, { now: this.now });
   }
 
   async sendInvite(slug: string, note?: string): Promise<InviteOutcome> {
@@ -585,42 +675,60 @@ export class CdpExtensionBrowser implements Browser {
     let scope: ConversationScope | undefined;
     try {
       const overlay = await this.clearRestoredConversations();
-      if (overlay.drafts.length > 0) {
-        throw new AppError(
-          'STALE_THREAD',
-          `another conversation is still open with an unsent draft (${overlay.drafts.join(', ')})`,
-          'Nothing was sent. Finish or discard that draft in LinkedIn, call close_overlay, then retry.',
-          { step: 'message-precheck', drafts: overlay.drafts },
-        );
-      }
-      await this.page.click(MESSAGE_CONTROL);
       const conversationDeadline = this.deadline(CONVERSATION_TIMEOUT_MS);
-      scope = await this.findConversation(recipientName, conversationDeadline);
+      let reusedDraft = false;
+      if (overlay.drafts.length > 0) {
+        scope = await this.findConversationWithDraft(recipientName, text, conversationDeadline);
+        if (scope === undefined) {
+          throw new AppError(
+            'STALE_THREAD',
+            `another conversation is still open with an unsent draft (${overlay.drafts.join(', ')})`,
+            'Nothing was sent. Finish or discard that draft in LinkedIn, call close_overlay, then retry.',
+            { step: 'message-precheck', drafts: overlay.drafts },
+          );
+        }
+        reusedDraft = true;
+      }
       if (scope === undefined) {
-        throw this.wrongRecipient(recipientName, await this.openConversationRecipients(undefined, conversationDeadline));
+        scope = await this.clickMessageAndFindConversation(recipientName, conversationDeadline);
+        if (scope === undefined) {
+          throw this.wrongRecipient(recipientName, await this.openConversationRecipients(undefined, conversationDeadline));
+        }
       }
       const editor = this.scoped(scope, SELECTORS.messageEditor);
       if (!(await this.page.waitForSelector(editor, 15_000))) {
         throw new AppError('SELECTOR_FAILED', 'the conversation had no message editor', 'Nothing was typed. Call close_overlay and retry.', { step: 'message-editor' });
       }
-      // LinkedIn restores unsent drafts. Ctrl+A inside fill() would silently overwrite one, so refuse instead.
-      let existingDraft: string | undefined;
+      // LinkedIn restores unsent drafts. Ctrl+A inside fill() would silently overwrite one, so reuse
+      // an exact approved draft in place and refuse any other text.
+      let currentDraft: string | undefined;
       try {
-        existingDraft = (await this.page.text(editor)).find((value) => value.trim() !== '');
+        currentDraft = (await this.page.text(editor)).find((value) => value.trim() !== '');
       } catch (err) {
         throw new AppError('SELECTOR_FAILED', 'could not read the conversation editor before sending', 'Nothing was typed. Call close_overlay and retry.', {
           step: 'message-precheck', cause: err instanceof Error ? err.message : String(err),
         });
       }
-      if (existingDraft !== undefined) {
-        throw new AppError(
-          'STALE_THREAD',
-          `the conversation with ${recipientName} already holds an unsent draft ("${existingDraft.slice(0, 80)}")`,
-          'Nothing was sent. Finish or discard that draft in LinkedIn, call close_overlay, then retry.',
-          { step: 'message-precheck', slug, drafts: [recipientName], preservedDraft: existingDraft },
-        );
+      if (reusedDraft) {
+        if (currentDraft?.trim() !== text.trim()) {
+          throw new AppError(
+            'STALE_THREAD',
+            `the reusable draft changed before sending ("${currentDraft?.slice(0, 80) ?? 'empty'}")`,
+            'Nothing was sent. Finish or discard that draft in LinkedIn, then retry.',
+            { step: 'message-precheck', slug, drafts: [recipientName], preservedDraft: currentDraft },
+          );
+        }
+      } else {
+        if (currentDraft !== undefined) {
+          throw new AppError(
+            'STALE_THREAD',
+            `the conversation with ${recipientName} already holds an unsent draft ("${currentDraft.slice(0, 80)}")`,
+            'Nothing was sent. Finish or discard that draft in LinkedIn, call close_overlay, then retry.',
+            { step: 'message-precheck', slug, drafts: [recipientName], preservedDraft: currentDraft },
+          );
+        }
+        await this.page.fill(editor, text);
       }
-      await this.page.fill(editor, text);
       if (!this.namesRecipient(await this.readConversationRecipients({ pinned: scope.pin }), recipientName)) {
         throw this.wrongRecipient(recipientName, await this.openConversationRecipients());
       }
@@ -632,7 +740,9 @@ export class CdpExtensionBrowser implements Browser {
           step: 'message-precheck', cause: err instanceof Error ? err.message : String(err),
         });
       }
-      await this.page.click(this.scoped(scope, { role: 'button', nameRegex: SELECTORS.sendButton.source, nameFlags: SELECTORS.sendButton.flags }));
+      // LinkedIn's confirmation overlay can cover Send even after Cancel. Resolve the pinned node
+      // by hit test, then activate it directly; CDP mouse events do not reliably reach these buttons.
+      await this.page.clickVerifiedNode(this.scoped(scope, { role: 'button', nameRegex: SELECTORS.sendButton.source, nameFlags: SELECTORS.sendButton.flags }));
       let confirmed = false;
       const confirmationDeadline = this.deadline(CONFIRM_TIMEOUT_MS);
       for (;;) {

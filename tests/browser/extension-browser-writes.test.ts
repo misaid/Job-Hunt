@@ -41,10 +41,15 @@ interface WriteStubOptions {
   bubbleDisappearsOnSend?: boolean;
   /** Simulate LinkedIn replacing a briefly shown wrong bubble with the requested conversation. */
   revealRecipientAfterCounts?: { counts: number; recipient: string };
+  /** Simulate LinkedIn ignoring the first Message click after the overlay is cleared. */
+  openMessageAfterClicks?: number;
   /** Simulate LinkedIn reordering bubbles between the recipient read and the pin evaluation. */
   swapBubblesOnPin?: boolean;
   now?: () => Date;
   onEvaluate?: (expression: string) => void;
+  initialUrl?: string;
+  /** Simulate LinkedIn re-opening its discard dialog after a bubble has been pinned. */
+  reopenDialogAfterPin?: boolean;
 }
 
 function argumentAt(expression: string, method: string): unknown {
@@ -79,9 +84,13 @@ class WriteChannel implements CdpChannel {
   readonly sent: CdpRequest[] = [];
   readonly expressions: string[] = [];
   readonly screenshots: Array<{ path?: string; clip?: unknown; fullPage?: boolean }> = [];
+  readonly bubblesAtSend: string[][] = [];
+  private readonly reopenDialogAfterPin: boolean;
+  private discardDialogPending = false;
+  private discardCancellationCount = 0;
   private handler: ((msg: CdpResponse) => void) | null = null;
   private eventHandler: ((msg: CdpEvent) => void) | null = null;
-  private url = 'https://www.linkedin.com/feed/';
+  private url: string;
   private bubbles: Bubble[];
   private readonly openRecipient: string | null;
   private readonly htmlOverride?: string;
@@ -89,6 +98,7 @@ class WriteChannel implements CdpChannel {
   private readonly failReads: boolean;
   private readonly bubbleDisappearsOnSend: boolean;
   private readonly revealRecipientAfterCounts?: { counts: number; recipient: string };
+  private readonly openMessageAfterClicks: number;
   private readonly swapBubblesOnPin: boolean;
   private readonly onEvaluate?: (expression: string) => void;
   private readonly pinned = new Map<string, number>();
@@ -97,11 +107,13 @@ class WriteChannel implements CdpChannel {
   private inviteDialog = false;
   private pending = false;
   private messageClicked = false;
+  private messageClicks = 0;
   private bubbleCountsAfterMessage = 0;
   private lastInsert = '';
   private activeField: 'editor' | 'note' = 'editor';
 
   constructor(opts: WriteStubOptions = {}) {
+    this.url = opts.initialUrl ?? 'https://www.linkedin.com/feed/';
     this.bubbles = (opts.bubbles ?? []).map((bubble) => ({ ...bubble, editor: bubble.editor ?? '', bodies: bubble.bodies ?? [] }));
     this.openRecipient = opts.openRecipient === undefined ? 'Dana Reed' : opts.openRecipient;
     this.htmlOverride = opts.htmlOverride;
@@ -109,9 +121,13 @@ class WriteChannel implements CdpChannel {
     this.failReads = opts.failReads ?? false;
     this.bubbleDisappearsOnSend = opts.bubbleDisappearsOnSend ?? false;
     this.revealRecipientAfterCounts = opts.revealRecipientAfterCounts;
+    this.openMessageAfterClicks = opts.openMessageAfterClicks ?? 1;
     this.swapBubblesOnPin = opts.swapBubblesOnPin ?? false;
     this.onEvaluate = opts.onEvaluate;
+    this.reopenDialogAfterPin = opts.reopenDialogAfterPin ?? false;
   }
+
+  get discardCancellations(): number { return this.discardCancellationCount; }
 
   bubbleRecipients(): string[] {
     return this.bubbles.map((bubble) => bubble.recipient);
@@ -120,6 +136,8 @@ class WriteChannel implements CdpChannel {
   get insertTexts(): string[] {
     return this.sent.filter((msg) => msg.method === 'Input.insertText').map((msg) => String(msg.params?.text));
   }
+
+  get messageClickCount(): number { return this.messageClicks; }
 
   send(msg: CdpRequest): void {
     this.sent.push(msg);
@@ -236,7 +254,7 @@ class WriteChannel implements CdpChannel {
     const record = spec as Record<string, unknown>;
     if (typeof record.pinned === 'string') {
       const index = this.pinned.get(record.pinned);
-      if (index === undefined) return [];
+      if (index === undefined || this.discardDialogPending) return [];
       const inner = { ...record };
       delete inner.pinned;
       return this.matches(inner, { kind: 'bubble', text: '', value: '', src: '', bubbleIndex: index });
@@ -269,8 +287,9 @@ class WriteChannel implements CdpChannel {
     const element = this.matches(spec)[0];
     if (element === undefined) return;
     if (element.kind === 'messageControl') {
+      this.messageClicks += 1;
       // LinkedIn reuses an open bubble instead of opening the profile's thread.
-      if (this.openRecipient !== null && this.bubbles.length === 0) {
+      if (this.openRecipient !== null && this.bubbles.length === 0 && this.messageClicks >= this.openMessageAfterClicks) {
         this.bubbles.push({ recipient: this.openRecipient, editor: '', bodies: [] });
       }
       this.messageClicked = true;
@@ -280,7 +299,8 @@ class WriteChannel implements CdpChannel {
       this.activeField = 'note';
     } else if (element.kind === 'send' && element.bubbleIndex !== undefined) {
       const bubble = this.bubbles[element.bubbleIndex] as Bubble;
-      bubble.bodies = [...(bubble.bodies ?? []), this.lastInsert];
+      bubble.bodies = [...(bubble.bodies ?? []), this.lastInsert || bubble.editor || ''];
+      this.bubblesAtSend.push([...bubble.bodies]);
       bubble.editor = '';
       if (this.bubbleDisappearsOnSend) this.bubbles = [];
     } else if (element.kind === 'close' && element.bubbleIndex !== undefined) {
@@ -313,6 +333,21 @@ class WriteChannel implements CdpChannel {
     }
     if (msg.method !== 'Runtime.evaluate') return {};
     const expression = String(msg.params?.expression ?? '');
+    if (expression.includes('__jobhuntQuery.click(')) {
+      this.click(argumentAt(expression, 'click'));
+      return { result: { value: true } };
+    }
+    if (expression.includes('__jobhuntQuery.cancelDiscardDialog()')) {
+      this.discardCancellationCount += 1;
+      this.discardDialogPending = false;
+      return { result: { value: true } };
+    }
+    if (expression.includes('__jobhuntQuery.focus(')) {
+      const spec = argumentAt(expression, 'focus');
+      if (String(spec).includes('textarea[name="message"]')) this.activeField = 'note';
+      else this.activeField = 'editor';
+      return { result: { value: true } };
+    }
     if (expression.includes('__jobhuntQuery.pin(')) {
       if (this.swapBubblesOnPin) this.bubbles.reverse();
       const spec = argumentAt(expression, 'pin');
@@ -320,6 +355,7 @@ class WriteChannel implements CdpChannel {
       if (index === undefined) return { exceptionDetails: { text: 'nothing to pin' } };
       const token = `pin-${++this.pinCounter}`;
       this.pinned.set(token, index);
+      if (this.reopenDialogAfterPin) this.discardDialogPending = true;
       return { result: { value: token } };
     }
     if (expression.includes('__jobhuntQuery.release(')) {
@@ -380,6 +416,11 @@ class WriteChannel implements CdpChannel {
   private mouseSpec: unknown = undefined;
 }
 
+/** Ignore shim installation source; it contains selector strings but is not a page query. */
+function queryExpressions(channel: WriteChannel): string[] {
+  return channel.expressions.filter((expression) => !expression.includes('__jobhuntQuery ='));
+}
+
 function browserFor(opts: WriteStubOptions = {}, media?: MediaSink): { browser: CdpExtensionBrowser; channel: WriteChannel } {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jobhunt-cdp-writes-'));
   dirs.push(dir);
@@ -389,13 +430,35 @@ function browserFor(opts: WriteStubOptions = {}, media?: MediaSink): { browser: 
 }
 
 describe('CdpExtensionBrowser writes', () => {
+  it('checks the session without navigating away from an authenticated LinkedIn page', async () => {
+    const profile = 'https://www.linkedin.com/in/mohamed-said-ba5484287/';
+    const { browser, channel } = browserFor({ initialUrl: profile });
+    await expect(browser.info()).resolves.toMatchObject({ valid: true });
+    expect(channel.sent.filter((msg) => msg.method === 'Page.navigate')).toEqual([]);
+  });
+
+  it('navigates to the feed when the owned tab is not on LinkedIn', async () => {
+    const { browser, channel } = browserFor({ initialUrl: 'about:blank' });
+    await expect(browser.info()).resolves.toMatchObject({ valid: true });
+    expect(channel.sent.some((msg) => msg.method === 'Page.navigate'
+      && msg.params?.url === 'https://www.linkedin.com/feed/')).toBe(true);
+  });
+
+  it('rejects a login wall without navigating away from it', async () => {
+    const { browser, channel } = browserFor({ initialUrl: 'https://www.linkedin.com/authwall?sessionExpired=true' });
+    await expect(browser.info()).rejects.toMatchObject({ code: 'SESSION_EXPIRED' });
+    expect(channel.sent.filter((msg) => msg.method === 'Page.navigate')).toEqual([]);
+  });
+
   it('refuses to type when only the profile header names the recipient', async () => {
     let now = new Date('2026-01-01T00:00:00.000Z');
     const { browser, channel } = browserFor({
       openRecipient: '',
       now: () => now,
       onEvaluate: (expression) => {
-        if (expression.includes('msg-overlay-conversation-bubble')) now = new Date(now.getTime() + 20_000);
+        if (!expression.includes('__jobhuntQuery =') && expression.includes('msg-overlay-conversation-bubble')) {
+          now = new Date(now.getTime() + 20_000);
+        }
       },
     });
     await expect(browser.sendMessage('dana-reed', 'Hello Dana', 'Dana Reed')).rejects.toMatchObject({ code: 'WRONG_RECIPIENT' });
@@ -409,7 +472,9 @@ describe('CdpExtensionBrowser writes', () => {
       openRecipient: null,
       now: () => now,
       onEvaluate: (expression) => {
-        if (expression.includes('msg-overlay-conversation-bubble')) now = new Date(now.getTime() + 20_000);
+        if (!expression.includes('__jobhuntQuery =') && expression.includes('msg-overlay-conversation-bubble')) {
+          now = new Date(now.getTime() + 20_000);
+        }
       },
     });
     await expect(browser.sendMessage('dana-reed', 'Hello Dana', 'Dana Reed')).rejects.toMatchObject({ code: 'WRONG_RECIPIENT' });
@@ -423,6 +488,18 @@ describe('CdpExtensionBrowser writes', () => {
       details: { drafts: ['Dana Reed'] },
     });
     expect(channel.insertTexts).toEqual([]);
+  });
+
+  it('opens the profile thread through the exact Message link and skips a covered match', async () => {
+    const { browser, channel } = browserFor({ bubbles: [{ recipient: 'Dana Reed' }] });
+    await expect(browser.sendMessage('dana-reed', 'Hello Dana', 'Dana Reed')).resolves.toMatchObject({ status: 'sent' });
+    const messageHit = queryExpressions(channel).find((expression) =>
+      expression.includes('__jobhuntQuery.hitTest(') && expression.includes('"role":"link"'));
+    expect(messageHit).toBeDefined();
+    expect(argumentAt(messageHit!, 'hitTest')).toEqual({
+      role: 'link', nameRegex: '^message$', nameFlags: 'i',
+    });
+    expect(queryExpressions(channel).some((expression) => expression.includes(':has-text("Message")'))).toBe(false);
   });
 
   it('closes a restored conversation before sending to the requested recipient', async () => {
@@ -459,6 +536,27 @@ describe('CdpExtensionBrowser writes', () => {
     expect(channel.insertTexts).toEqual([]);
   });
 
+  it('activates the verified Send button directly instead of a CDP mouse click', async () => {
+    const { browser, channel } = browserFor({ bubbles: [{ recipient: 'Dana Reed' }] });
+    await expect(browser.sendMessage('dana-reed', 'Hello Dana', 'Dana Reed')).resolves.toMatchObject({ status: 'sent' });
+    const directSendClick = queryExpressions(channel).find((expression) =>
+      expression.includes('__jobhuntQuery.click(') && expression.includes('"nameRegex":"^send"'));
+    expect(directSendClick).toBeDefined();
+    expect(channel.insertTexts).toEqual(['Hello Dana']);
+    expect(channel.bubbleRecipients()).toEqual(['Dana Reed']);
+  });
+
+  it('retries the profile Message click when LinkedIn ignores the first one', async () => {
+    const { browser, channel } = browserFor({
+      bubbles: [],
+      openRecipient: 'Dana Reed',
+      openMessageAfterClicks: 2,
+    });
+    await expect(browser.sendMessage('dana-reed', 'Hello Dana', 'Dana Reed')).resolves.toMatchObject({ status: 'sent' });
+    expect(channel.messageClickCount).toBe(2);
+    expect(channel.insertTexts).toEqual(['Hello Dana']);
+  });
+
   it('waits through a briefly wrong conversation for the verified recipient', async () => {
     const { browser, channel } = browserFor({
       bubbles: [{ recipient: 'Grace Hopper' }],
@@ -478,15 +576,42 @@ describe('CdpExtensionBrowser writes', () => {
     expect(channel.bubbleRecipients()).toEqual([]);
   });
 
-  it('clears the empty verified editor before inserting the approved text', async () => {
+  it('sends an existing exact draft instead of retyping or rejecting it', async () => {
+    const { browser, channel } = browserFor({
+      bubbles: [{ recipient: 'Dana Reed', editor: 'Hello Dana', bodies: ['Earlier message'] }],
+    });
+    await expect(browser.sendMessage('dana-reed', 'Hello Dana', 'Dana Reed')).resolves.toMatchObject({ status: 'sent' });
+    expect(channel.insertTexts).toEqual([]);
+    expect(queryExpressions(channel).some((expression) => expression.includes('__jobhuntQuery.focus('))).toBe(false);
+    expect(channel.bubblesAtSend.at(-1)).toEqual(['Earlier message', 'Hello Dana']);
+  });
+
+  it('cancels a discard dialog that reappears before Send is activated', async () => {
+    const { browser, channel } = browserFor({
+      bubbles: [{ recipient: 'Dana Reed', editor: 'Hello Dana' }],
+      reopenDialogAfterPin: true,
+    });
+    await expect(browser.sendMessage('dana-reed', 'Hello Dana', 'Dana Reed')).resolves.toMatchObject({ status: 'sent' });
+    expect(channel.discardCancellations).toBeGreaterThan(1);
+    expect(channel.bubblesAtSend.at(-1)).toEqual(['Hello Dana']);
+  });
+
+  it('does not reuse a draft held by a different recipient', async () => {
+    const { browser, channel } = browserFor({
+      bubbles: [{ recipient: 'Grace Hopper', editor: 'Hello Dana' }],
+      openRecipient: 'Dana Reed',
+    });
+    await expect(browser.sendMessage('dana-reed', 'Hello Dana', 'Dana Reed')).rejects.toMatchObject({ code: 'STALE_THREAD' });
+    expect(channel.insertTexts).toEqual([]);
+  });
+
+  it('focuses the verified editor before inserting the approved text', async () => {
     const { browser, channel } = browserFor({ bubbles: [{ recipient: 'Dana Reed' }] });
     await expect(browser.sendMessage('dana-reed', 'Hello Dana', 'Dana Reed')).resolves.toMatchObject({ status: 'sent' });
-    const ctrlA = channel.sent.findIndex((msg) =>
-      msg.method === 'Input.dispatchKeyEvent' && msg.params?.key === 'a' && Number(msg.params?.modifiers ?? 0) >= 2);
-    expect(ctrlA).toBeGreaterThanOrEqual(0);
-    expect(ctrlA).toBeLessThan(channel.sent.findIndex((msg) => msg.method === 'Input.insertText'));
+    expect(channel.sent.some((msg) => msg.method === 'Input.dispatchKeyEvent')).toBe(false);
+    expect(queryExpressions(channel).some((expression) => expression.includes('__jobhuntQuery.focus('))).toBe(true);
     expect(channel.insertTexts).toEqual(['Hello Dana']);
-    expect(channel.expressions.some((expression) =>
+    expect(queryExpressions(channel).some((expression) =>
       expression.includes('const found =') && expression.includes('"pinned"'))).toBe(true);
   });
 
@@ -498,11 +623,11 @@ describe('CdpExtensionBrowser writes', () => {
       ],
     });
     await expect(browser.sendMessage('dana-reed', 'Hello Dana', 'Dana Reed')).resolves.toMatchObject({ status: 'sent' });
-    const bodyExpressions = channel.expressions.filter((expression) => expression.includes('msg-s-event-listitem__body'));
+    const bodyExpressions = queryExpressions(channel).filter((expression) => expression.includes('msg-s-event-listitem__body'));
     expect(bodyExpressions.length).toBeGreaterThan(0);
     expect(bodyExpressions.every((expression) => expression.includes('"within"') && expression.includes('"pinned"'))).toBe(true);
     expect(bodyExpressions.some((expression) => expression.includes('"index":1'))).toBe(false);
-    expect(channel.expressions.some((expression) => expression.includes('"nameRegex":"^send"') && expression.includes('"pinned"'))).toBe(true);
+    expect(queryExpressions(channel).some((expression) => expression.includes('"nameRegex":"^send"') && expression.includes('"pinned"'))).toBe(true);
   });
 
   it('confirms a send only when a new exact delivered body appears', async () => {
@@ -522,9 +647,9 @@ describe('CdpExtensionBrowser writes', () => {
       await vi.advanceTimersByTimeAsync(0);
       await vi.advanceTimersByTimeAsync(16_000);
       await expect(pending).resolves.toMatchObject({ status: 'ambiguous' });
-      const sendAt = channel.expressions.findIndex((expression) => expression.includes('"nameRegex":"^send"'));
+      const sendAt = queryExpressions(channel).findIndex((expression) => expression.includes('"nameRegex":"^send"'));
       expect(sendAt).toBeGreaterThanOrEqual(0);
-      const afterSend = channel.expressions.slice(sendAt + 1);
+      const afterSend = queryExpressions(channel).slice(sendAt + 1);
       expect(afterSend.some((expression) => expression.includes('msg-overlay-conversation-bubble'))).toBe(false);
     } finally {
       vi.useRealTimers();
@@ -543,10 +668,10 @@ describe('CdpExtensionBrowser writes', () => {
       },
     });
     await expect(browser.sendMessage('dana-reed', 'Hello Dana', 'Dana Reed')).rejects.toMatchObject({ code: 'WRONG_RECIPIENT' });
-    const headerReads = channel.expressions.filter((expression) =>
+    const headerReads = queryExpressions(channel).filter((expression) =>
       expression.includes('__jobhuntQuery.resolve(') && expression.includes('"selector":"header"') && expression.includes('"within"'));
     expect(headerReads.length).toBeGreaterThan(0);
-    const pillReads = channel.expressions.filter((expression) =>
+    const pillReads = queryExpressions(channel).filter((expression) =>
       expression.includes('__jobhuntQuery.resolve(') && expression.includes('msg-connections-typeahead') && expression.includes('"within"'));
     expect(pillReads).toEqual([]);
   });
@@ -558,11 +683,13 @@ describe('CdpExtensionBrowser writes', () => {
       openRecipient: null,
       now: () => now,
       onEvaluate: (expression) => {
-        if (expression.includes('msg-overlay-conversation-bubble')) now = new Date(now.getTime() + 20_000);
+        if (!expression.includes('__jobhuntQuery =') && expression.includes('msg-overlay-conversation-bubble')) {
+          now = new Date(now.getTime() + 20_000);
+        }
       },
     });
     await expect(browser.sendMessage('dana-reed', 'Hello Dana', 'Dana Reed')).rejects.toMatchObject({ code: 'WRONG_RECIPIENT' });
-    const polls = channel.expressions.filter((expression) => expression.includes('msg-overlay-conversation-bubble'));
+    const polls = queryExpressions(channel).filter((expression) => expression.includes('msg-overlay-conversation-bubble'));
     expect(polls.length).toBeLessThanOrEqual(2);
   });
 
@@ -573,11 +700,13 @@ describe('CdpExtensionBrowser writes', () => {
       bubbleDisappearsOnSend: true,
       now: () => now,
       onEvaluate: (expression) => {
-        if (expression.includes('msg-s-event-listitem__body')) now = new Date(now.getTime() + 20_000);
+        if (!expression.includes('__jobhuntQuery =') && expression.includes('msg-s-event-listitem__body')) {
+          now = new Date(now.getTime() + 20_000);
+        }
       },
     });
     await expect(browser.sendMessage('dana-reed', 'Hello Dana', 'Dana Reed')).resolves.toMatchObject({ status: 'ambiguous' });
-    const polls = channel.expressions.filter((expression) =>
+    const polls = queryExpressions(channel).filter((expression) =>
       expression.includes('msg-s-event-listitem__body') && expression.includes('"pinned"'));
     expect(polls.length).toBeLessThanOrEqual(2);
   });
@@ -612,11 +741,13 @@ describe('CdpExtensionBrowser writes', () => {
       bubbles: [{ recipient: 'Grace Hopper' }],
       now: () => now,
       onEvaluate: (expression) => {
-        if (expression.includes('msg-overlay-conversation-bubble')) now = new Date(now.getTime() + 20_000);
+        if (!expression.includes('__jobhuntQuery =') && expression.includes('msg-overlay-conversation-bubble')) {
+          now = new Date(now.getTime() + 20_000);
+        }
       },
     });
     await expect(browser.closeOverlay()).resolves.toMatchObject({ complete: false });
-    const editorReads = channel.expressions.filter((expression) => expression.includes('contenteditable'));
+    const editorReads = queryExpressions(channel).filter((expression) => expression.includes('contenteditable'));
     expect(editorReads).toEqual([]);
   });
 
@@ -630,8 +761,8 @@ describe('CdpExtensionBrowser writes', () => {
     const { browser, channel } = browserFor({ inviteMode: 'more', htmlOverride: html });
     await expect(browser.sendInvite('dana-reed', 'Hello Dana')).resolves.toMatchObject({ status: 'sent' });
     expect(channel.insertTexts).toEqual(['Hello Dana']);
-    expect(channel.expressions.some((expression) => expression.includes('dropdown__content'))).toBe(true);
-    expect(channel.expressions.some((expression) => expression.includes('pending'))).toBe(true);
+    expect(queryExpressions(channel).some((expression) => expression.includes('dropdown__content'))).toBe(true);
+    expect(queryExpressions(channel).some((expression) => expression.includes('pending'))).toBe(true);
   });
 
   it('refuses an invitation that is already pending without clicking', async () => {

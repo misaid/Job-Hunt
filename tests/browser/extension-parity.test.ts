@@ -67,6 +67,14 @@ class ParityChannel implements CdpChannel {
       this.bodies.push(this.pendingText);
       this.pendingText = undefined;
     }
+    const expression = String(msg.params?.expression ?? '');
+    // The extension activates LinkedIn's React Send button through the in-page shim rather than
+    // a CDP mouse event, so a send is delivered when that verified node is clicked.
+    if (expression.includes('__jobhuntQuery.click(') && expression.includes('"nameRegex":"^send"')
+      && this.pendingText !== undefined) {
+      this.bodies.push(this.pendingText);
+      this.pendingText = undefined;
+    }
     const result = this.resultFor(msg);
     Promise.resolve().then(() => this.handler?.({ id: msg.id, result }));
   }
@@ -139,6 +147,8 @@ class ParityChannel implements CdpChannel {
       value = [{ id: '1041001', displayName: 'Denver, Colorado' }];
     } else if (expression.includes('__jobhuntQuery.url()')) {
       value = this.url;
+    } else if (expression.includes('shadowRoot?.innerHTML')) {
+      value = this.html();
     } else if (expression.includes('__jobhuntQuery.html(')) {
       value = this.html();
     } else if (expression.includes('__jobhuntQuery.title()')) {
@@ -171,7 +181,7 @@ class ShimChannel implements CdpChannel {
       '$1<header>Dana Reed\nstatus is active</header>',
     );
     document.body.innerHTML = `
-      <button aria-label="Message">Message</button>
+      <a aria-label="Message" href="#">Message</a>
       <div id="interop-outlet"></div>
     `;
     const outlet = document.querySelector('#interop-outlet') as HTMLElement;
@@ -185,6 +195,10 @@ class ShimChannel implements CdpChannel {
     const decoyHost = document.createElement('div');
     decoyHost.attachShadow({ mode: 'closed' }).innerHTML = '<p class="msg-s-event-listitem__body">Decoy message</p>';
     document.body.appendChild(decoyHost);
+    const messageLink = document.querySelector('a[aria-label="Message"]');
+    // jsdom's elementFromPoint is not reliable; report the exact Message link as the top node at
+    // its own centre so the actionability check exercises the real shim's hit test.
+    document.elementFromPoint = () => messageLink as Element;
     vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({
       x: 10, y: 20, left: 10, top: 20, width: 100, height: 40, right: 110, bottom: 60, toJSON: () => ({}),
     } as DOMRect);
