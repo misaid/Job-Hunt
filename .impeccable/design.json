@@ -1,0 +1,360 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-28T08:27:31Z",
+  "title": "Design System: J*b Hunt",
+  "extensions": {
+    "colorMeta": {
+      "brand-charcoal": {
+        "role": "primary",
+        "displayName": "Brand Charcoal",
+        "canonical": "#3f3f43",
+        "tonalRamp": [
+          "#09090a",
+          "#161617",
+          "#262628",
+          "#323236",
+          "#3f3f43",
+          "#6f6f72",
+          "#9f9fa1",
+          "#cfcfd0"
+        ]
+      },
+      "brand-cream": {
+        "role": "primary",
+        "displayName": "Brand Cream",
+        "canonical": "#fff8ec",
+        "tonalRamp": [
+          "#262523",
+          "#595753",
+          "#99958e",
+          "#ccc6bd",
+          "#fff8ec",
+          "#fffaf1",
+          "#fffcf6",
+          "#fffdfa"
+        ]
+      },
+      "brand-coral": {
+        "role": "secondary",
+        "displayName": "Brand Coral",
+        "canonical": "#ff5470",
+        "tonalRamp": [
+          "#260d11",
+          "#591d27",
+          "#993243",
+          "#cc435a",
+          "#ff5470",
+          "#ff7f94",
+          "#ffaab8",
+          "#ffd4db"
+        ]
+      },
+      "brand-sun": {
+        "role": "secondary",
+        "displayName": "Brand Sun",
+        "canonical": "#ffb300",
+        "tonalRamp": [
+          "#261b00",
+          "#593f00",
+          "#996b00",
+          "#cc8f00",
+          "#ffb300",
+          "#ffc640",
+          "#ffd980",
+          "#ffecbf"
+        ]
+      },
+      "surface": {
+        "role": "neutral",
+        "displayName": "Surface",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "#262626",
+          "#595959",
+          "#999999",
+          "#cccccc",
+          "#ffffff",
+          "#ffffff",
+          "#ffffff",
+          "#ffffff"
+        ]
+      },
+      "surface-2": {
+        "role": "neutral",
+        "displayName": "Surface 2",
+        "canonical": "#f2f2ef",
+        "tonalRamp": [
+          "#242424",
+          "#555554",
+          "#91918f",
+          "#c2c2bf",
+          "#f2f2ef",
+          "#f5f5f3",
+          "#f8f8f7",
+          "#fcfcfb"
+        ]
+      },
+      "line": {
+        "role": "neutral",
+        "displayName": "Line",
+        "canonical": "#e8e8e4",
+        "tonalRamp": [
+          "#232322",
+          "#515150",
+          "#8b8b89",
+          "#babab6",
+          "#e8e8e4",
+          "#eeeeeb",
+          "#f4f4f2",
+          "#f9f9f8"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Ink",
+        "canonical": "#18181a",
+        "tonalRamp": [
+          "#040404",
+          "#080809",
+          "#0e0e10",
+          "#131315",
+          "#18181a",
+          "#525253",
+          "#8c8c8c",
+          "#c5c5c6"
+        ]
+      },
+      "ink-muted": {
+        "role": "neutral",
+        "displayName": "Ink Muted",
+        "canonical": "#555551",
+        "tonalRamp": [
+          "#0d0d0c",
+          "#1e1e1c",
+          "#333331",
+          "#444441",
+          "#555551",
+          "#80807c",
+          "#aaaaa8",
+          "#d4d4d4"
+        ]
+      },
+      "mint-soft": {
+        "role": "tertiary",
+        "displayName": "Ready Mint Soft",
+        "canonical": "#d9f7ee",
+        "tonalRamp": [
+          "#212524",
+          "#4c5653",
+          "#82948f",
+          "#aec6be",
+          "#d9f7ee",
+          "#e2f9f2",
+          "#ecfbf6",
+          "#f6fdfb"
+        ]
+      },
+      "mint-ink": {
+        "role": "tertiary",
+        "displayName": "Ready Mint Ink",
+        "canonical": "#08694f",
+        "tonalRamp": [
+          "#01100c",
+          "#03251c",
+          "#053f2f",
+          "#06543f",
+          "#08694f",
+          "#468e7b",
+          "#84b4a7",
+          "#c1dad3"
+        ]
+      },
+      "sun-soft": {
+        "role": "secondary",
+        "displayName": "Reconnecting Sun Soft",
+        "canonical": "#fff1cc",
+        "tonalRamp": [
+          "#26241f",
+          "#595447",
+          "#99917a",
+          "#ccc1a3",
+          "#fff1cc",
+          "#fff4d9",
+          "#fff8e6",
+          "#fffcf2"
+        ]
+      },
+      "sun-ink": {
+        "role": "secondary",
+        "displayName": "Reconnecting Sun Ink",
+        "canonical": "#8a5a00",
+        "tonalRamp": [
+          "#150e00",
+          "#301f00",
+          "#533600",
+          "#6e4800",
+          "#8a5a00",
+          "#a78340",
+          "#c4ac80",
+          "#e2d6bf"
+        ]
+      },
+      "coral-soft": {
+        "role": "secondary",
+        "displayName": "Error Coral Soft",
+        "canonical": "#ffe3e8",
+        "tonalRamp": [
+          "#262223",
+          "#594f51",
+          "#99888b",
+          "#ccb6ba",
+          "#ffe3e8",
+          "#ffeaee",
+          "#fff1f4",
+          "#fff8f9"
+        ]
+      },
+      "coral-ink": {
+        "role": "secondary",
+        "displayName": "Error Coral Ink",
+        "canonical": "#b3173a",
+        "tonalRamp": [
+          "#1b0309",
+          "#3f0814",
+          "#6b0e23",
+          "#8f122e",
+          "#b3173a",
+          "#c6516b",
+          "#d98b9c",
+          "#ecc5ce"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "title": {
+        "displayName": "Title",
+        "purpose": "Product name in the popup header."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Detail copy and status row values."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Eyebrow, error label, footer, and pills."
+      }
+    },
+    "shadows": [],
+    "motion": [
+      {
+        "name": "status-pill-state",
+        "value": "background-color 140ms ease, color 140ms ease",
+        "purpose": "State transition for the overall status pill."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "popup",
+        "value": "360px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Status Pill — Default",
+      "kind": "chip",
+      "refersTo": "status-pill",
+      "description": "Neutral pill shown while the background answer is pending.",
+      "html": "<span class=\"ds-status-pill ds-status-pill-default\">Checking…</span>",
+      "css": ".ds-status-pill{display:inline-flex;align-items:center;padding:5px 9px;border-radius:999px;background:#f2f2ef;color:#555551;font:700 11px/1.4 -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;transition:background-color 140ms ease,color 140ms ease}.ds-status-pill:focus-visible{outline:2px solid #3f3f43;outline-offset:2px}"
+    },
+    {
+      "name": "Status Pill — Ready",
+      "kind": "chip",
+      "refersTo": "status-pill-ready",
+      "description": "Mint pill for a healthy bridge, tab, debugger, and group.",
+      "html": "<span class=\"ds-status-pill ds-status-pill-ready\">Ready</span>",
+      "css": ".ds-status-pill-ready{background:#d9f7ee;color:#08694f}"
+    },
+    {
+      "name": "Status Pill — Reconnecting",
+      "kind": "chip",
+      "refersTo": "status-pill-warn",
+      "description": "Sun pill while the native host is retrying.",
+      "html": "<span class=\"ds-status-pill ds-status-pill-warn\">Reconnecting…</span>",
+      "css": ".ds-status-pill-warn{background:#fff1cc;color:#8a5a00}"
+    },
+    {
+      "name": "Status Pill — Error",
+      "kind": "chip",
+      "refersTo": "status-pill-error",
+      "description": "Coral pill for an unhealthy or unavailable status.",
+      "html": "<span class=\"ds-status-pill ds-status-pill-error\">Needs attention</span>",
+      "css": ".ds-status-pill-error{background:#ffe3e8;color:#b3173a}"
+    },
+    {
+      "name": "Status Row",
+      "kind": "card",
+      "refersTo": "status-row",
+      "description": "Read-only label/value row with a hairline divider.",
+      "html": "<div class=\"ds-status-row\"><span>Native bridge</span><strong>Connected</strong></div>",
+      "css": ".ds-status-row{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:7px 0;border-bottom:1px solid #e8e8e4;color:#18181a;font:400 13px/1.4 -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif}.ds-status-row span{color:#555551}.ds-status-row strong{font-weight:600;text-align:right;font-variant-numeric:tabular-nums}"
+    },
+    {
+      "name": "Error Panel",
+      "kind": "card",
+      "refersTo": "error-panel",
+      "description": "Wrapped last-error message on a quiet tonal panel.",
+      "html": "<div class=\"ds-error-panel\"><span class=\"ds-error-label\">Last error</span><span>Native host disconnected; retrying…</span></div>",
+      "css": ".ds-error-panel{display:grid;gap:2px;padding:8px 10px;border-radius:8px;background:#f2f2ef;color:#18181a;font:400 11px/1.35 -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;overflow-wrap:anywhere}.ds-error-label{color:#555551;font-weight:700;font-size:11px;letter-spacing:.1em;text-transform:uppercase}"
+    },
+    {
+      "name": "Brand Mark",
+      "kind": "custom",
+      "refersTo": "brand-mark",
+      "description": "Rounded charcoal tile carrying the cream bag, coral asterisk, and sun spark.",
+      "html": "<img class=\"ds-brand-mark\" src=\"icons/icon-48.png\" alt=\"\" width=\"34\" height=\"34\">",
+      "css": ".ds-brand-mark{display:block;width:34px;height:34px;border-radius:9px;background:#3f3f43}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Instrument Panel",
+    "overview": "This is the incumbent dashboard language carried into the Chrome extension: quiet, factual, and built around one owned browser session. Charcoal and cream come from the brand mark; a minimal set of signal colors reports state without turning the interface into a control surface. Density is high but not cramped: rows do one job, labels are literal, and the last error is available without demanding attention.",
+    "keyCharacteristics": [
+      "Charcoal brand tile with cream bag, coral asterisk, and sun spark.",
+      "Neutral sheets with hairline dividers and no decorative shadows.",
+      "Literal status text; color is reinforcement, never the only signal.",
+      "Compact rows with one value aligned to the right.",
+      "No state-changing controls in status surfaces."
+    ],
+    "rules": [
+      {
+        "name": "The Literal Status Rule",
+        "body": "A state color never carries meaning alone; the row always says Connected, Reconnecting…, Detached, Missing, or None.",
+        "section": "colors"
+      },
+      {
+        "name": "The Signal Budget Rule",
+        "body": "Coral, sun, and mint appear only in state treatments or the brand mark. They are never used as general decoration.",
+        "section": "colors"
+      },
+      {
+        "name": "The 11px Floor Rule",
+        "body": "Functional text never drops below 11px, including footers and micro-labels.",
+        "section": "typography"
+      }
+    ],
+    "dos": [
+      "Do keep status states literal and readable without color.",
+      "Do keep the popup at 360px with all four rows visible.",
+      "Do use the system font stack and the 11px functional-text floor.",
+      "Do derive extension icons from the source SVG with transparency preserved."
+    ],
+    "donts": [
+      "Don't add buttons, links, or other state-changing controls to the status popup.",
+      "Don't show tokens, allowed origins, or page/DOM content.",
+      "Don't use decorative shadows or introduce a display typeface.",
+      "Don't rasterize the brand mark onto an opaque background."
+    ]
+  }
+}

@@ -14,6 +14,7 @@ interface State {
   nativeNames: string[];
   groupCalls: unknown[];
   groupUpdates: unknown[];
+  groups: Array<{ id: number; windowId: number; title?: string; tabIds: number[] }>;
   attachCalls: unknown[];
   sendCalls: unknown[];
   ports: FakePort[];
@@ -29,7 +30,8 @@ class FakePort {
 function freshState(): State {
   return {
     session: {}, tabs: [], created: [], removed: [], nextTabId: 100, nextGroupId: 1,
-    posts: [], nativeNames: [], groupCalls: [], groupUpdates: [], attachCalls: [], sendCalls: [], ports: [],
+    posts: [], nativeNames: [], groupCalls: [], groupUpdates: [], groups: [],
+    attachCalls: [], sendCalls: [], ports: [],
   };
 }
 
@@ -39,12 +41,16 @@ function fakeChrome(state: State) {
   const removedListeners = new Set<Listener>();
   const detached = new Set<Listener>();
   const debuggerEvents = new Set<Listener>();
+  const messageListeners = new Set<Listener>();
   const groupQueries: unknown[] = [];
 
   const chrome = {
     runtime: {
+      id: 'jobhunt-extension-id',
+      getManifest: () => ({ version: '1.0.0' }),
       onStartup: { addListener: (fn: Listener) => startup.add(fn) },
       onInstalled: { addListener: (fn: Listener) => installed.add(fn) },
+      onMessage: { addListener: (fn: Listener) => messageListeners.add(fn) },
       connectNative: (name: string) => {
         state.nativeNames.push(name);
         const port = new FakePort();
@@ -84,15 +90,24 @@ function fakeChrome(state: State) {
         state.tabs = state.tabs.filter((tab) => tab.id !== id);
         await fire(removedListeners, id);
       },
-      group: async (opts: unknown) => {
+      group: async (opts: { tabIds?: number[] }) => {
         state.groupCalls.push(opts);
-        return state.nextGroupId++;
+        const id = state.nextGroupId++;
+        state.groups.push({ id, windowId: 7, tabIds: opts.tabIds ?? [] });
+        return id;
       },
       onRemoved: { addListener: (fn: Listener) => removedListeners.add(fn) },
     },
     tabGroups: {
-      query: async (opts: unknown) => { groupQueries.push(opts); return []; },
-      update: async (id: number, info: unknown) => state.groupUpdates.push({ id, info }),
+      query: async (opts: { windowId: number }) => {
+        groupQueries.push(opts);
+        return state.groups.filter((group) => group.windowId === opts.windowId);
+      },
+      update: async (id: number, info: { title?: string; color?: string }) => {
+        const group = state.groups.find((candidate) => candidate.id === id);
+        if (group !== undefined && info.title !== undefined) group.title = info.title;
+        state.groupUpdates.push({ id, info });
+      },
     },
     debugger: {
       attach: async (target: unknown, version: string) => { state.attachCalls.push({ target, version }); },
@@ -105,7 +120,7 @@ function fakeChrome(state: State) {
     },
   };
 
-  return { chrome, startup, installed, detached, debuggerEvents, groupQueries };
+  return { chrome, startup, installed, detached, debuggerEvents, messageListeners, groupQueries };
 }
 
 async function fire(listeners: Set<Listener>, ...args: unknown[]): Promise<void> {
@@ -118,6 +133,12 @@ async function load(): Promise<void> {
 
 function messagePort(state: State, msg: unknown, port = state.ports[0]!): Promise<void> {
   return fire(port.onMessageListeners, msg);
+}
+
+function requestStatus(fake: ReturnType<typeof fakeChrome>): Promise<any> {
+  return new Promise((resolve) => {
+    void fire(fake.messageListeners, { type: 'jobhunt:status' }, {}, resolve);
+  });
 }
 
 function chunked(id: string, raw: string, parts = 3): unknown[] {
@@ -155,6 +176,47 @@ describe('background extension', () => {
     expect(state.attachCalls).toEqual([{ target: { tabId: tab.id }, version: '1.3' }]);
     expect(state.nativeNames).toEqual(['com.jobhunt.bridge']);
     expect(state.session['jobhunt.ownedTabId']).toBe(tab.id);
+  });
+
+  it('reports a ready status snapshot without secrets or state changes', async () => {
+    await load();
+    await fire(fake.startup);
+    const beforeTabs = state.created.length;
+    const response = await requestStatus(fake);
+
+    expect(response).toEqual({
+      ok: true,
+      status: {
+        nativeBridge: 'connected',
+        ownedTab: 'open',
+        ownedTabId: state.created[0]!.id,
+        debugger: 'attached',
+        tabGroup: 'jobhunt',
+        lastError: null,
+        extensionId: 'jobhunt-extension-id',
+        version: '1.0.0',
+      },
+    });
+    expect(state.created).toHaveLength(beforeTabs);
+    expect(state.sendCalls).toEqual([]);
+    expect(JSON.stringify(response)).not.toMatch(/token|allowedHosts|bearer/i);
+  });
+
+  it('reports a reconnecting native bridge with a sanitized error after disconnect', async () => {
+    vi.useFakeTimers();
+    await load();
+    await fire(fake.startup);
+    await fire(state.ports[0]!.onDisconnectListeners);
+    const response = await requestStatus(fake);
+
+    expect(response).toMatchObject({
+      ok: true,
+      status: {
+        nativeBridge: 'reconnecting',
+        lastError: 'Native host disconnected; retrying…',
+      },
+    });
+    expect(JSON.stringify(response)).not.toMatch(/token|allowedHosts|bearer/i);
   });
 
   it('restores the persisted tab after a service worker restart without opening another', async () => {
