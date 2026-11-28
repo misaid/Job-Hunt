@@ -216,6 +216,24 @@ describe('jobhunt-bridge', () => {
     await expect(incoming).resolves.toEqual({ id: 'c', result: { ok: true } });
   });
 
+  it('exits when Chrome closes the native messaging pipe', async () => {
+    wss = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+    await once(wss, 'listening');
+    const port = (wss.address() as AddressInfo).port;
+    const connected = once(wss, 'connection');
+    fs.writeFileSync(tokenFile(), nativeHostToken);
+    child = spawn(process.execPath, [bridgeScript, origin], {
+      env: {
+        ...process.env, HOME: root, JOBHUNT_MCP_WS_URL: `ws://127.0.0.1:${port}/extension`,
+      },
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+    await connected;
+    child.stdin!.end();
+    const [code] = await once(child, 'exit');
+    expect(code).toBe(0);
+  });
+
   it('reassembles a response larger than Chrome\'s 1 MiB host message limit', async () => {
     wss = new WebSocketServer({ host: '127.0.0.1', port: 0 });
     await once(wss, 'listening');
