@@ -72,7 +72,7 @@ function fakeChrome(state: State) {
         const tab = { id: state.nextTabId++, windowId: 7, url: opts.url, active: opts.active };
         state.tabs.push(tab);
         state.created.push(tab);
-        return [tab];
+        return tab;
       },
       get: async (id: number) => {
         const tab = state.tabs.find((candidate) => candidate.id === id);
