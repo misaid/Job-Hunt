@@ -138,7 +138,7 @@ chrome.tabs.onRemoved.addListener(async (removed) => {
   await persistTab();
   await ensureTab();
 });
-chrome.debugger.onMessage.addListener((_source, method, params) => {
+chrome.debugger.onEvent.addListener((_source, method, params) => {
   port?.postMessage({ method, params });
 });
 chrome.debugger.onDetach.addListener(async (source, reason) => {

@@ -38,7 +38,7 @@ function fakeChrome(state: State) {
   const installed = new Set<Listener>();
   const removedListeners = new Set<Listener>();
   const detached = new Set<Listener>();
-  const debuggerMessages = new Set<Listener>();
+  const debuggerEvents = new Set<Listener>();
   const groupQueries: unknown[] = [];
 
   const chrome = {
@@ -101,11 +101,11 @@ function fakeChrome(state: State) {
         return { result: 'ok' };
       },
       onDetach: { addListener: (fn: Listener) => detached.add(fn) },
-      onMessage: { addListener: (fn: Listener) => debuggerMessages.add(fn) },
+      onEvent: { addListener: (fn: Listener) => debuggerEvents.add(fn) },
     },
   };
 
-  return { chrome, startup, installed, detached, debuggerMessages, groupQueries };
+  return { chrome, startup, installed, detached, debuggerEvents, groupQueries };
 }
 
 async function fire(listeners: Set<Listener>, ...args: unknown[]): Promise<void> {
@@ -200,9 +200,9 @@ describe('background extension', () => {
     expect(first.messages).toEqual([]);
   });
 
-  it('forwards debugger CDP events to the native port without an id', async () => {
+  it('forwards debugger CDP events through chrome.debugger.onEvent to the native port', async () => {
     await load();
-    await fire(fake.debuggerMessages, { tabId: state.created[0]?.id ?? 100 }, 'Page.frameNavigated', { frameId: 'f' });
+    await fire(fake.debuggerEvents, { tabId: state.created[0]?.id ?? 100 }, 'Page.frameNavigated', { frameId: 'f' });
     expect(state.posts).toEqual([{ method: 'Page.frameNavigated', params: { frameId: 'f' } }]);
   });
 
