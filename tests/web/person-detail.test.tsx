@@ -155,4 +155,27 @@ describe('PersonDetail', () => {
     });
     expect(html).not.toContain('ANY LOGGED SUMMARY');
   });
+
+  it('gives the campaign, profile and add-note links a 44px touch target', () => {
+    const html = renderToStaticMarkup(
+      <PersonDetail
+        payload={{ ...payload, notes: null }}
+        onBack={() => {}}
+        onOpenCampaign={() => {}}
+        now={NOW}
+        actions={{
+          readonly: false,
+          busy: null,
+          onCheckReplies: () => {},
+          onCheckAccepted: () => {},
+          onSnooze: () => {},
+          onSaveNote: async () => {},
+        }}
+      />
+    );
+    const campaign = /<button[^>]*title="Open campaign"[^>]*>/.exec(html)?.[0] ?? '';
+    const profile = /<a[^>]*>Profile/.exec(html)?.[0] ?? '';
+    const addNote = /<button[^>]*>Add note<\/button>/.exec(html)?.[0] ?? '';
+    for (const control of [campaign, profile, addNote]) expect(control).toContain('pointer-coarse:min-h-11');
+  });
 });
