@@ -149,7 +149,8 @@ footer {
   border-radius: 999px;
 }
 
-#version { font-variant-numeric: tabular-nums; }
+#last-updated,
+#version { font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 @media (prefers-reduced-motion: reduce) {
   .pill { transition: none; }
