@@ -412,7 +412,7 @@ export function ChatComposer({ ready, running, model, onSend, onStop, onOpenSett
         enterKeyHint="send"
         aria-keyshortcuts="Enter"
         placeholder={disabled ? disabledReason ?? placeholder : placeholder}
-        className="block w-full resize-none bg-transparent px-2 py-1.5 text-[15px] leading-6 text-ink outline-none placeholder:text-ink-muted disabled:cursor-not-allowed"
+        className="block w-full resize-none bg-transparent px-2 py-1.5 text-[15px] leading-6 text-ink outline-none placeholder:text-ink-muted disabled:cursor-not-allowed pointer-coarse:min-h-11"
       />
       <div className="mt-1 flex items-center gap-2">
         <button type="button" onClick={onOpenSettings} aria-label={`Model: ${modelLabel(model)}. Change it in Settings`} className="inline-flex h-8 max-w-[60%] items-center gap-1 rounded-full px-2.5 text-xs font-semibold text-ink-muted outline-none focus-visible:ring-2 focus-visible:ring-ring chat-soft pointer-coarse:h-11">

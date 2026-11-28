@@ -139,6 +139,12 @@ describe('Chat tab', () => {
     await waitFor(() => expect(document.querySelector('[aria-current="page"]')?.textContent).toContain('Chat'));
   });
 
+  it('gives the composer a 44px touch target', async () => {
+    render(<App />);
+    await waitFor(() => expect(composer().disabled).toBe(false));
+    expect(composer().className).toContain('pointer-coarse:min-h-11');
+  });
+
   it('streams a run into a live trace row, then shows the final answer from the saved chat', async () => {
     holdAt = 4; // step, list_jobs call and result, then wait
     render(<App />);
