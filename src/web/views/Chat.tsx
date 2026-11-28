@@ -128,7 +128,6 @@ export default function Chat({ onOpenSettings, onReview, onOpenJob, onRefresh, r
         <Segmented label="Chat view" value={view} options={[['chat', 'Chat'], ['changes', 'Changes']]} onChange={setView} />
         <span className="ml-auto flex items-center gap-x-4">
           <span><b className="font-extrabold tabular-nums text-ink">{chat.chats.length}</b> {chat.chats.length === 1 ? 'chat' : 'chats'}</span>
-          <span><b className={cn('font-extrabold tabular-nums', chat.draftsWaiting === 0 ? 'text-ink-muted' : 'text-ink')}>{chat.draftsWaiting}</b> {chat.draftsWaiting === 1 ? 'draft waiting' : 'drafts waiting'}</span>
         </span>
       </div>
 
@@ -179,7 +178,7 @@ export default function Chat({ onOpenSettings, onReview, onOpenJob, onRefresh, r
                     turns={turns}
                     live={showLive ? { text: chat.pendingText as string, events: chat.liveEvents, startedAt: runStart.current } : null}
                     connection={chat.connection}
-                    onReview={onReview}
+                    onReview={(draft) => onReview(draft.personId)}
                     {...(onOpenJob === undefined ? {} : { onOpenJob })}
                     empty={chat.ready ? <ChatSuggestions onPick={(text) => { void chat.send(text); }} /> : empty}
                   />

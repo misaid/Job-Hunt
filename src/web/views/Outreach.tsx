@@ -4,6 +4,7 @@ import { AlarmClock, Check, Paperclip } from 'lucide-react';
 import { ApiError, useEndpoint, postJson } from '@/lib/api';
 import { useActionsAvailable } from '@/lib/actions-available';
 import { browserBusyText, canReview, describeActionError, READONLY_TEXT, draftSeed, variantSeed, CHECK_DEBOUNCE_MS, ReviewFlow, type ActionError } from '@/lib/compose';
+import { Segmented } from '@/components/Segmented';
 import DraftEditor from '@/components/DraftEditor';
 import SayHiPicker from '@/components/SayHiPicker';
 import { SECONDARY_BUTTON, SnoozeGroup } from '@/components/SnoozeGroup';
@@ -14,7 +15,7 @@ import { FitRing } from '@/components/FitRing';
 import { Button } from '@/components/ui/button';
 import NotificationsStrip from '@/components/NotificationsStrip';
 import { Toast, type ToastMessage } from '@/components/Toast';
-import { backLabel, conversation, currentDraft, isTypingTarget, nextAfter, orderFirstMessageVariants, queueFromRungs, SNOOZE_CHOICES, stepId, triageAction, triageProgress, type Conversation, type QueueGroup } from '@/lib/outreach';
+import { backLabel, conversation, currentDraft, isTypingTarget, nextAfter, orderFirstMessageVariants, peopleFromRungs, queueFromRungs, SNOOZE_CHOICES, stepId, triageAction, triageProgress, type Conversation, type DirectoryEntry, type DirectorySort, type QueueGroup } from '@/lib/outreach';
 import { formatAge } from '@/lib/format';
 import { summarizeAccepted, summarizeInbox } from '@/lib/checks';
 import type { CheckAcceptedResult, CheckInboxResult, DraftCheck, PersonDetailPayload, ReadAndDraftResult, SummaryPayload, VariantDraftResult, VariantsPayload } from '../../shared/api-contract';
@@ -51,7 +52,7 @@ export interface OutreachProps {
   onTriageChange?: (on: boolean) => void;
   /** What holds the browser right now (the polled browser queue), or null. The checks wait while it is set; a send does not. */
   browserBusy?: string | null;
-  /** A send is in flight (true) or over (false). The app locks tab navigation while it runs, so the outcome is never lost to another view. */
+  /** A send is in flight (true) or over (false). Kept for hosts that show their own progress; navigation is never locked. */
   onSendingChange?: (sending: boolean) => void;
 }
 
@@ -73,6 +74,10 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
   const [sentTotal, setSentTotal] = useState(0);
   const [picked, setPicked] = useState<string | null>(initialPersonId);
   const [sending, setSending] = useState(false);
+  // Focused is the to-do queue; All is every tracked conversation in time order, with its own search and sort.
+  const [mode, setMode] = useState<'focused' | 'all'>('focused');
+  const [search, setSearch] = useState('');
+  const [sort, setSort] = useState<DirectorySort>('recent');
   // A send is running, or its outcome is unknown or stale and the dialog is up: the open person must stay put.
   const [holding, setHolding] = useState(false);
   const [ownTriage, setOwnTriage] = useState(false);
@@ -107,14 +112,16 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
   snoozedRows.sort((a, b) => (a.until < b.until ? -1 : 1));
   const groups = queueFromRungs(payload.rungs, hidden);
   const all = groups.flatMap((group) => group.entries);
-  const ids = all.map((entry) => entry.personId);
-  const listed = all.find((entry) => entry.personId === picked) ?? all[0] ?? null;
+  const directory = peopleFromRungs(payload.rungs, search, sort);
+  const scope = mode === 'all' ? directory : all;
+  const ids = scope.map((entry) => entry.personId);
+  const listed = scope.find((entry) => entry.personId === picked) ?? scope[0] ?? null;
   // While a send runs or its outcome is unknown, the poll may move that person out of the queue. Keep showing them, so the pane
   // (and the locked dialog in it) is not remounted under a different person.
   const lastOpen = useRef<typeof listed>(null);
   if (!holding) lastOpen.current = listed;
   const keptId = lastOpen.current?.personId;
-  const kept = holding && keptId !== undefined && !hidden.has(keptId) ? (all.find((entry) => entry.personId === keptId) ?? lastOpen.current) : null;
+  const kept = holding && keptId !== undefined && !hidden.has(keptId) ? (scope.find((entry) => entry.personId === keptId) ?? lastOpen.current) : null;
   const current = kept ?? listed;
   // Pin the open person when a hold starts, so who is open no longer depends on being first in a list that keeps changing.
   useEffect(() => { if (holding && current !== null) setPicked(current.personId); }, [holding]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -261,6 +268,10 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
         </Button>
         </div>
       </div>
+      <div className="surface-card page-bar flex-wrap gap-x-5 text-sm text-ink-muted sm:gap-x-6">
+        <Segmented label="Outreach view" value={mode} options={[['focused', 'Focused'], ['all', 'All']]} onChange={setMode} />
+        {mode === 'all' ? <span className="ml-auto"><b className="mr-1 text-lg tabular-nums text-ink">{directory.length}</b> people</span> : null}
+      </div>
       {checksReadonly ? <p role="status" className="text-sm text-coral-ink">{READONLY_TEXT}</p> : null}
       {current === null ? (
         <div role="status" className="enter-settle rounded-2xl bg-surface p-8 text-center ring-1 ring-line sm:p-12">
@@ -278,13 +289,23 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
         </div>
       ) : (
         <>
-          {triage ? (
+          {triage && mode === 'focused' ? (
             <TriageBar progress={progress} sent={sentTotal} snoozedCount={snoozed.size} position={position} count={all.length} disabled={sending} onStep={(delta) => setPicked(stepId(ids, current.personId, delta))} />
           ) : null}
           {/* items-start: the queue is as tall as its content and sticks while the thread scrolls. The thread takes the rest of the
               page; the fit lives on the avatar's ring, so there is no third column. Triage keeps one readable column. */}
-          <div className={triage ? 'mx-auto grid w-full max-w-4xl grid-cols-1 items-start gap-3' : 'grid grid-cols-1 items-start gap-3 lg:grid-cols-[19rem_minmax(0,1fr)]'}>
-            {triage ? null : <Queue groups={groups} currentId={current.personId} onPick={setPicked} disabled={sending} snoozed={snoozedRows} onWake={(personId) => void unsnooze(personId)} />}
+          <div className={triage && mode === 'focused' ? 'mx-auto grid w-full max-w-4xl grid-cols-1 items-start gap-3' : 'grid grid-cols-1 items-start gap-3 lg:grid-cols-[19rem_minmax(0,1fr)]'}>
+            {mode === 'all' ? (
+              <AllDirectory
+                rows={directory}
+                currentId={current.personId}
+                search={search}
+                onSearch={setSearch}
+                sort={sort}
+                onSort={setSort}
+                onPick={setPicked}
+              />
+            ) : triage ? null : <Queue groups={groups} currentId={current.personId} onPick={setPicked} disabled={sending} snoozed={snoozedRows} onWake={(personId) => void unsnooze(personId)} />}
             <PersonPane key={current.personId} personId={current.personId} mediaKey={current.mediaKey} snoozedAt={current.snoozedAt} title={current.title} subtitle={current.subtitle} score={current.score} rung={current.rung} onSnooze={snooze} onSkip={current.rung === 'accepted_not_messaged' || current.rung === 'drafted_unsent' || current.rung === 'replied_awaiting' ? skip : undefined} campaignId={current.campaignId} memory={memory} focusNext={focusNext} onOpenPerson={onOpenPerson} locked={sending} onSendingChange={onPaneSending} onHoldChange={setHolding} onSent={sent} commands={commands} onToast={setToast} browserBusy={browserBusy} />
           </div>
         </>
@@ -328,6 +349,50 @@ function SnoozedList({ rows, onWake, className = '' }: { rows: readonly SnoozedR
         </li>
       ))}
     </ul>
+  );
+}
+
+/**
+ * Every tracked conversation, newest first unless the reader asks otherwise. Same left column as the queue at desktop
+ * widths; on a phone it is a plain vertical list, since swiping here would hide the search and sort controls.
+ */
+function AllDirectory({ rows, currentId, search, onSearch, sort, onSort, onPick }: {
+  rows: readonly DirectoryEntry[]; currentId: string; search: string; onSearch: (value: string) => void;
+  sort: DirectorySort; onSort: (value: DirectorySort) => void; onPick: (personId: string) => void;
+}) {
+  const input = 'min-h-9 w-full rounded-lg border border-line bg-surface-2 px-2.5 text-sm text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11';
+  return (
+    <aside aria-label="All conversations" className="surface-card min-w-0 rounded-2xl bg-surface p-2 lg:sticky lg:top-[calc(var(--jh-sticky-top)+0.25rem)] lg:max-h-[calc(100dvh-var(--jh-sticky-top)-1.5rem)] lg:overflow-y-auto">
+      <div className="space-y-2 px-1 pb-2 pt-1">
+        <input type="search" aria-label="Search people" placeholder="Search people" value={search} onChange={(event) => onSearch(event.target.value)} className={input} />
+        <select aria-label="Sort people" value={sort} onChange={(event) => onSort(event.target.value as DirectorySort)} className={input}>
+          <option value="recent">Most recent</option>
+          <option value="oldest">Oldest first</option>
+          <option value="needs-reply">Needs reply</option>
+        </select>
+      </div>
+      {rows.length === 0 ? <p className="px-2 py-4 text-sm text-ink-muted">No people match that search.</p> : null}
+      <ul className="space-y-1">
+        {rows.map((row) => (
+          <li key={row.personId} data-directory-row>
+            <button
+              type="button"
+              aria-label={`Open conversation with ${row.title}`}
+              aria-current={currentId === row.personId ? 'true' : undefined}
+              onClick={() => onPick(row.personId)}
+              className={`pick-row block w-full rounded-xl px-2.5 py-2 text-left ${currentId === row.personId ? 'bg-accent' : 'hover:bg-surface-2'}`}
+            >
+              <b className="block truncate text-sm text-ink">{row.title}</b>
+              <small className="block truncate text-xs text-ink-muted">{row.subtitle}</small>
+              <span className="mt-1 flex items-center gap-2 text-[11px] font-bold text-ink-muted">
+                <span className="rounded-full bg-surface-2 px-2 py-0.5">{row.groupLabel}</span>
+                <span>{formatAge(row.at, new Date())}</span>
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </aside>
   );
 }
 

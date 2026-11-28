@@ -11,7 +11,7 @@ import { isDatedContact } from '../domain/contact.js';
 import { followUpStatus } from '../domain/followup.js';
 import { matchConfirmedSends, matchInboxReplies } from '../domain/inbox.js';
 import type { ConversationSyncSummary } from '../shared/api-contract.js';
-import { confirmableSend, countNewMessages, hasAnchor, mergeConversation } from '../domain/conversation.js';
+import { confirmableSend, countNewMessages, mergeConversation } from '../domain/conversation.js';
 import { settleTarget } from './actions.js';
 import { actionLogPath, appendActionLogSafe } from './log.js';
 import { todayRungs } from '../domain/analytics.js';
@@ -271,11 +271,12 @@ export async function checkReplies(deps: Deps, input: { personId: string; campai
     const stored = person.thread?.messages ?? [];
     // Taken before the read: a day heading read just before midnight must not be resolved after it.
     const now = deps.now();
-    // Scrolling back only serves the sync. A store that cannot keep it (a scheduled routine's guarded store) reads the visible window alone,
-    // as the old single-window read did, instead of scrolling to the caps and discarding the result.
+    // Scroll back to the top within the existing caps. Stopping at the stored anchor hid messages sent outside the app that sat before it:
+    // the merge never saw them, so they were never recorded. A store that cannot keep the sync (a scheduled routine's guarded store) still
+    // reads the visible window alone, as the old single-window read did, instead of scrolling to the caps and discarding the result.
     const read = deps.store.canSyncThread === false
       ? await deps.browser.readThreadFull(person.profileSlug, person.name)
-      : await deps.browser.readThreadFull(person.profileSlug, person.name, { stopWhen: (loaded) => hasAnchor(stored, loaded) });
+      : await deps.browser.readThreadFull(person.profileSlug, person.name, {});
     const merge = mergeConversation(
       stored,
       read.messages,
@@ -683,7 +684,7 @@ export function registerDiscoveryTools(server: McpServer, deps: Deps): void {
     refreshContext: z.enum(REFRESH_MODES).default('auto').describe("Default 'auto': may read the person's profile and recent activity from LinkedIn (read-only) when stored context is stale. 'force' always re-reads; 'never' uses stored data only."),
   }), (d, input) => getOutreachContext(d, { personId: input.personId, ...(input.campaignId ? { campaignId: input.campaignId } : {}), refresh: input.refreshContext }));
   registerTool(server, deps, 'check_inbox', 'Look at the LinkedIn Messaging list (the Focused inbox only) for new replies from connected people you track (messaged, or a campaign target). Read-only and does NOT open any conversation, so nothing is marked as read. Returns who replied and the latest snippet only; it also repairs an earlier message send left unconfirmed when the list proves the message is there (the latest message in that one-to-one conversation is yours and matches the text), and reports it in confirmedSends, with stillUnconfirmed listing sends it could not prove, which it never marks as not sent; conversations that do not match a tracked person are discarded. Follow up with check_replies for ONE person when the user wants to read and answer.', z.object({}), checkInbox);
-  registerTool(server, deps, 'check_replies', 'Open ONE connected person\'s conversation, sync it back to the shared history (messages sent outside the app are recorded as sent from outside), and return the inbound messages since your last message. Opening the thread marks it as read on LinkedIn, so personId is required and there is no bulk mode: only call this for a person the user wants to answer now. It sends nothing. It saves the merged conversation on that person so the dashboard shows the whole conversation, and it records the reply (reply_logged, once per inbound message, so re-reading does not double count; replyLogged says whether it just did), so you do not need log_reply for the same message. Rate the whole thread with rate_thread.', checkRepliesSchema, checkReplies);
+  registerTool(server, deps, 'check_replies', 'Open ONE connected person\'s conversation, read it back to the start within the read caps, sync it to the shared history (messages sent outside the app are recorded as sent from outside), and return the inbound messages since your last message. Opening the thread marks it as read on LinkedIn, so personId is required and there is no bulk mode: only call this for a person the user wants to answer now. It sends nothing. It saves the merged conversation on that person so the dashboard shows the whole conversation, and it records the reply (reply_logged, once per inbound message, so re-reading does not double count; replyLogged says whether it just did), so you do not need log_reply for the same message. Rate the whole thread with rate_thread.', checkRepliesSchema, checkReplies);
   registerTool(server, deps, 'get_person', 'Read one stored person by their internal id: profile, notes, the campaigns they are a target in, the interaction timeline and the saved conversation from the last check_replies. Reads stored data only and never opens LinkedIn (get_outreach_context is the drafting view and may browse).', z.object({ personId: z.string() }), getPerson);
   registerTool(server, deps, 'set_person_note', 'Store a personalization hook about a person.', z.object({
     personId: z.string(), note: z.string(),

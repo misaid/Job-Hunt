@@ -183,15 +183,13 @@ describe('Chat tab', () => {
     expect(done.getAttribute('data-tone')).toBe('mint');
   });
 
-  it('the draft card says it is not sent, and Review and send opens the Outreach tab', async () => {
+  it('does not show drafts in the chat tab: they go stale and belong in Outreach', async () => {
     render(<App />);
     await ask('Draft a follow-up for Sam');
-    const card = (await screen.findByText('Draft · not sent')).closest('[data-draft-card]') as HTMLElement;
-    expect(within(card).getByText('Sam Rivera')).toBeTruthy();
-    expect(within(card).getByText(/Hi Sam, checking back/)).toBeTruthy();
-    fireEvent.click(within(card).getByRole('button', { name: 'Review and send' }));
-    await waitFor(() => expect(window.location.hash).toBe('#/outreach'));
-    await waitFor(() => expect(document.querySelector('[aria-current="page"]')?.textContent).toContain('Outreach'));
+    await screen.findByText('Two match. Acme has the stronger fit.');
+    expect(screen.queryByText('Draft · not sent')).toBeNull();
+    expect(document.querySelector('[data-draft-card]')).toBeNull();
+    expect(screen.queryByText(/drafts? waiting/)).toBeNull();
   });
 
   it('with no key, shows the connect prompt that links to Settings and disables the composer', async () => {
