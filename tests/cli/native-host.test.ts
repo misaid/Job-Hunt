@@ -142,8 +142,8 @@ describe('runBootstrap native host registration', () => {
       path: path.join(root, 'bin', 'jobhunt-bridge.mjs'),
       type: 'stdio',
       allowed_origins: [origin],
-      arguments: [tokenFile()],
     });
+    expect(manifest).not.toHaveProperty('arguments');
     expect(raw).not.toContain(token);
     expect(fs.statSync(manifestPath).mode & 0o777).toBe(0o600);
     expect(fs.readFileSync(tokenFile(), 'utf8')).toBe(token);
@@ -190,14 +190,14 @@ describe('runBootstrap native host registration', () => {
 });
 
 describe('jobhunt-bridge', () => {
-  it('forwards framed messages both ways using the token file', async () => {
+  it('forwards framed messages using the token beside the manifest when Chrome passes only the origin', async () => {
     wss = new WebSocketServer({ host: '127.0.0.1', port: 0 });
     await once(wss, 'listening');
     const port = (wss.address() as AddressInfo).port;
     const connected = once(wss, 'connection');
     fs.writeFileSync(tokenFile(), nativeHostToken);
-    child = spawn(process.execPath, [bridgeScript, origin, tokenFile()], {
-      env: { ...process.env, JOBHUNT_MCP_WS_URL: `ws://127.0.0.1:${port}/extension` },
+    child = spawn(process.execPath, [bridgeScript, origin], {
+      env: { ...process.env, HOME: root, JOBHUNT_MCP_WS_URL: `ws://127.0.0.1:${port}/extension` },
       stdio: ['pipe', 'pipe', 'pipe'],
     });
     const [ws, req] = await connected as [WebSocket, { headers: Record<string, string | string[] | undefined> }];
@@ -222,8 +222,8 @@ describe('jobhunt-bridge', () => {
     const port = (wss.address() as AddressInfo).port;
     const connected = once(wss, 'connection');
     fs.writeFileSync(tokenFile(), nativeHostToken);
-    child = spawn(process.execPath, [bridgeScript, origin, tokenFile()], {
-      env: { ...process.env, JOBHUNT_MCP_WS_URL: `ws://127.0.0.1:${port}/extension` },
+    child = spawn(process.execPath, [bridgeScript, origin], {
+      env: { ...process.env, HOME: root, JOBHUNT_MCP_WS_URL: `ws://127.0.0.1:${port}/extension` },
       stdio: ['pipe', 'pipe', 'pipe'],
     });
     const [ws] = await connected as [WebSocket];
@@ -245,9 +245,9 @@ describe('jobhunt-bridge', () => {
     const connected = once(wss, 'connection');
     fs.writeFileSync(tokenFile(), nativeHostToken);
     let pings = 0;
-    child = spawn(process.execPath, [bridgeScript, origin, tokenFile()], {
+    child = spawn(process.execPath, [bridgeScript, origin], {
       env: {
-        ...process.env,
+        ...process.env, HOME: root,
         JOBHUNT_MCP_WS_URL: `ws://127.0.0.1:${port}/extension`,
         JOBHUNT_BRIDGE_PING_MS: '20',
       },
@@ -263,9 +263,9 @@ describe('jobhunt-bridge', () => {
     await once(wss, 'listening');
     const port = (wss.address() as AddressInfo).port;
     fs.writeFileSync(tokenFile(), nativeHostToken);
-    child = spawn(process.execPath, [bridgeScript, origin, tokenFile()], {
+    child = spawn(process.execPath, [bridgeScript, origin], {
       env: {
-        ...process.env,
+        ...process.env, HOME: root,
         JOBHUNT_MCP_WS_URL: `ws://127.0.0.1:${port}/extension`,
         JOBHUNT_BRIDGE_RETRY_MS: '20',
       },
@@ -278,9 +278,9 @@ describe('jobhunt-bridge', () => {
 
   it('bounds the offline queue and warns on stderr', async () => {
     fs.writeFileSync(tokenFile(), nativeHostToken);
-    child = spawn(process.execPath, [bridgeScript, origin, tokenFile()], {
+    child = spawn(process.execPath, [bridgeScript, origin], {
       env: {
-        ...process.env,
+        ...process.env, HOME: root,
         JOBHUNT_MCP_WS_URL: 'ws://127.0.0.1:1/extension',
         JOBHUNT_BRIDGE_RETRY_MS: '1000',
         JOBHUNT_BRIDGE_QUEUE_LIMIT: '1',

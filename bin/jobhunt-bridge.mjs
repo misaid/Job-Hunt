@@ -1,16 +1,23 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
+import os from 'node:os';
 import WebSocket from 'ws';
 
-// Chrome starts the native host as: <host> <caller-origin> <token-file...>.
+// Chrome starts the native host as: <host> <caller-origin>. Modern Chrome
+// ignores a native host manifest's `arguments` field, so the token path is
+// derived from the profile home rather than passed on the command line.
 // The origin is intentionally not trusted for authentication; the WebSocket
 // token is the credential. It is kept here because Chrome always supplies it.
 const callerOrigin = process.argv[2];
-const tokenPath = process.argv[3];
-if (!callerOrigin?.startsWith('chrome-extension://') || !tokenPath) {
-  process.stderr.write('jobhunt bridge: expected <chrome-extension-origin> <token-file>\n');
+if (!callerOrigin?.startsWith('chrome-extension://')) {
+  process.stderr.write('jobhunt bridge: expected <chrome-extension-origin>\n');
   process.exit(1);
 }
+const home = process.env.HOME ?? os.homedir();
+const defaultTokenPath = process.platform === 'darwin'
+  ? `${home}/Library/Application Support/Google/Chrome/NativeMessagingHosts/com.jobhunt.bridge.token`
+  : `${home}/.config/google-chrome/NativeMessagingHosts/com.jobhunt.bridge.token`;
+const tokenPath = process.env.JOBHUNT_BRIDGE_TOKEN_PATH ?? defaultTokenPath;
 
 let token = '';
 try {
