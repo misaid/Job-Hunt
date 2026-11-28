@@ -16,9 +16,9 @@ function renderSkeleton(): void {
       <span id="needs-attention">—</span>
       <span id="replies-waiting">—</span>
       <span id="browser-queue">—</span>
-      <div class="ring" data-ring="applied" data-goal="idle"><circle class="ring-arc"></circle><span class="ring-value">— / —</span><span class="ring-check"></span><span class="ring-note"></span></div>
-      <div class="ring" data-ring="invites" data-goal="idle"><circle class="ring-arc"></circle><span class="ring-value">— / —</span><span class="ring-check"></span><span class="ring-note"></span></div>
-      <div class="ring" data-ring="messages" data-goal="idle"><circle class="ring-arc"></circle><span class="ring-value">— / —</span><span class="ring-check"></span><span class="ring-note"></span></div>
+      <div class="ring" data-ring="applied" data-goal="idle"><circle class="ring-arc" style="stroke-dasharray: 106.81415022205297; stroke-dashoffset: 106.81415022205297"></circle><span class="ring-value">— / —</span><span class="ring-check"></span><span class="ring-note"></span></div>
+      <div class="ring" data-ring="invites" data-goal="idle"><circle class="ring-arc" style="stroke-dasharray: 106.81415022205297; stroke-dashoffset: 106.81415022205297"></circle><span class="ring-value">— / —</span><span class="ring-check"></span><span class="ring-note"></span></div>
+      <div class="ring" data-ring="messages" data-goal="idle"><circle class="ring-arc" style="stroke-dasharray: 106.81415022205297; stroke-dashoffset: 106.81415022205297"></circle><span class="ring-value">— / —</span><span class="ring-check"></span><span class="ring-note"></span></div>
       <span id="last-error">—</span>
       <span id="last-updated">—</span>
       <span id="version">—</span>
@@ -94,6 +94,30 @@ describe('extension popup', () => {
     expect(document.body.textContent).not.toMatch(/token|bearer|allowedHosts/i);
   });
 
+  it('seeds every ring arc empty in the markup so the first summary fills it', () => {
+    const html = readFileSync('extension/popup.html', 'utf8');
+    const arcs = html.match(/<circle class="ring-arc"[^>]*>/g) ?? [];
+    const circumference = String(2 * Math.PI * 17);
+
+    expect(arcs).toHaveLength(3);
+    for (const arc of arcs) {
+      expect(arc).toContain(`stroke-dasharray: ${circumference}`);
+      expect(arc).toContain(`stroke-dashoffset: ${circumference}`);
+    }
+  });
+
+  it('keeps ring arcs empty when the summary is unavailable', async () => {
+    stubChrome(vi.fn().mockResolvedValue({ ok: true, status: ready }));
+
+    popup = await import('../../extension/popup.js');
+    await flush();
+
+    for (const key of ['applied', 'invites', 'messages']) {
+      const style = document.querySelector(`[data-ring="${key}"] .ring-arc`)?.getAttribute('style') ?? '';
+      expect(style).toContain('stroke-dashoffset: 106.81415022205297');
+    }
+  });
+
   it('renders daily rings and attention rows from the status summary', async () => {
     const status = { ...ready, summary: todaySummary };
     stubChrome(vi.fn().mockResolvedValue({ ok: true, status }));
@@ -103,6 +127,8 @@ describe('extension popup', () => {
 
     const applied = document.querySelector('[data-ring="applied"]');
     expect(applied?.getAttribute('data-goal')).toBe('progress');
+    const offset = Number(/stroke-dashoffset:\s*([\d.]+)/.exec(applied?.querySelector('.ring-arc')?.getAttribute('style') ?? '')?.[1]);
+    expect(offset).toBeCloseTo(106.81415022205297 * 0.6, 10);
     expect(applied?.querySelector('.ring-value')?.textContent).toBe('2 / 5');
 
     const invites = document.querySelector('[data-ring="invites"]');
