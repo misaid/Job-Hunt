@@ -39,6 +39,8 @@ interface WriteStubOptions {
   inviteMode?: 'connect' | 'more';
   failReads?: boolean;
   bubbleDisappearsOnSend?: boolean;
+  /** Simulate LinkedIn replacing a briefly shown wrong bubble with the requested conversation. */
+  revealRecipientAfterCounts?: { counts: number; recipient: string };
   now?: () => Date;
   onEvaluate?: (expression: string) => void;
 }
@@ -84,12 +86,15 @@ class WriteChannel implements CdpChannel {
   private readonly inviteMode: 'connect' | 'more';
   private readonly failReads: boolean;
   private readonly bubbleDisappearsOnSend: boolean;
+  private readonly revealRecipientAfterCounts?: { counts: number; recipient: string };
   private readonly onEvaluate?: (expression: string) => void;
   private readonly pinned = new Map<string, number>();
   private pinCounter = 0;
   private moreOpen = false;
   private inviteDialog = false;
   private pending = false;
+  private messageClicked = false;
+  private bubbleCountsAfterMessage = 0;
   private lastInsert = '';
   private activeField: 'editor' | 'note' = 'editor';
 
@@ -100,7 +105,12 @@ class WriteChannel implements CdpChannel {
     this.inviteMode = opts.inviteMode ?? 'connect';
     this.failReads = opts.failReads ?? false;
     this.bubbleDisappearsOnSend = opts.bubbleDisappearsOnSend ?? false;
+    this.revealRecipientAfterCounts = opts.revealRecipientAfterCounts;
     this.onEvaluate = opts.onEvaluate;
+  }
+
+  bubbleRecipients(): string[] {
+    return this.bubbles.map((bubble) => bubble.recipient);
   }
 
   get insertTexts(): string[] {
@@ -255,9 +265,11 @@ class WriteChannel implements CdpChannel {
     const element = this.matches(spec)[0];
     if (element === undefined) return;
     if (element.kind === 'messageControl') {
-      if (this.openRecipient !== null && !this.bubbles.some((bubble) => bubble.recipient === this.openRecipient)) {
+      // LinkedIn reuses an open bubble instead of opening the profile's thread.
+      if (this.openRecipient !== null && this.bubbles.length === 0) {
         this.bubbles.push({ recipient: this.openRecipient, editor: '', bodies: [] });
       }
+      this.messageClicked = true;
     } else if (element.kind === 'editor') {
       this.activeField = 'editor';
     } else if (element.kind === 'note') {
@@ -327,6 +339,13 @@ class WriteChannel implements CdpChannel {
     }
     if (expression.includes('__jobhuntQuery.count(')) {
       const spec = argumentAt(expression, 'count');
+      if (this.messageClicked && String(spec).includes('msg-overlay-conversation-bubble')) {
+        this.bubbleCountsAfterMessage += 1;
+        const reveal = this.revealRecipientAfterCounts;
+        if (reveal !== undefined && this.bubbleCountsAfterMessage >= reveal.counts) {
+          this.bubbles = [{ recipient: reveal.recipient, editor: '', bodies: [] }];
+        }
+      }
       return { result: { value: this.matches(spec).length } };
     }
     if (expression.includes('__jobhuntQuery.resolve(')) {
@@ -361,13 +380,28 @@ function browserFor(opts: WriteStubOptions = {}, media?: MediaSink): { browser: 
 
 describe('CdpExtensionBrowser writes', () => {
   it('refuses to type when only the profile header names the recipient', async () => {
-    const { browser, channel } = browserFor({ openRecipient: '' });
+    let now = new Date('2026-01-01T00:00:00.000Z');
+    const { browser, channel } = browserFor({
+      openRecipient: '',
+      now: () => now,
+      onEvaluate: (expression) => {
+        if (expression.includes('msg-overlay-conversation-bubble')) now = new Date(now.getTime() + 20_000);
+      },
+    });
     await expect(browser.sendMessage('dana-reed', 'Hello Dana', 'Dana Reed')).rejects.toMatchObject({ code: 'WRONG_RECIPIENT' });
     expect(channel.insertTexts).toEqual([]);
   });
 
-  it('blocks a send when the open bubble belongs to another recipient', async () => {
-    const { browser, channel } = browserFor({ bubbles: [{ recipient: 'Grace Hopper' }], openRecipient: null });
+  it('blocks a send when no verified recipient appears', async () => {
+    let now = new Date('2026-01-01T00:00:00.000Z');
+    const { browser, channel } = browserFor({
+      bubbles: [{ recipient: 'Grace Hopper' }],
+      openRecipient: null,
+      now: () => now,
+      onEvaluate: (expression) => {
+        if (expression.includes('msg-overlay-conversation-bubble')) now = new Date(now.getTime() + 20_000);
+      },
+    });
     await expect(browser.sendMessage('dana-reed', 'Hello Dana', 'Dana Reed')).rejects.toMatchObject({ code: 'WRONG_RECIPIENT' });
     expect(channel.insertTexts).toEqual([]);
   });
@@ -379,6 +413,35 @@ describe('CdpExtensionBrowser writes', () => {
       details: { drafts: ['Dana Reed'] },
     });
     expect(channel.insertTexts).toEqual([]);
+  });
+
+  it('closes a restored conversation before sending to the requested recipient', async () => {
+    const { browser, channel } = browserFor({
+      bubbles: [{ recipient: 'Grace Hopper' }],
+      openRecipient: 'Dana Reed',
+    });
+    await expect(browser.sendMessage('dana-reed', 'Hello Dana', 'Dana Reed')).resolves.toMatchObject({ status: 'sent' });
+    expect(channel.bubbleRecipients()).toEqual(['Dana Reed']);
+    expect(channel.insertTexts).toEqual(['Hello Dana']);
+  });
+
+  it('waits through a briefly wrong conversation for the verified recipient', async () => {
+    const { browser, channel } = browserFor({
+      bubbles: [{ recipient: 'Grace Hopper' }],
+      openRecipient: 'Grace Hopper',
+      revealRecipientAfterCounts: { counts: 2, recipient: 'Dana Reed' },
+    });
+    await expect(browser.sendMessage('dana-reed', 'Hello Dana', 'Dana Reed')).resolves.toMatchObject({ status: 'sent' });
+    expect(channel.insertTexts).toEqual(['Hello Dana']);
+  });
+
+  it('closes a restored conversation before reading another person\'s thread', async () => {
+    const { browser, channel } = browserFor({
+      bubbles: [{ recipient: 'Grace Hopper' }],
+      openRecipient: 'Dana Reed',
+    });
+    await expect(browser.readThread('dana-reed', 'Dana Reed')).resolves.toEqual(expect.any(Array));
+    expect(channel.bubbleRecipients()).toEqual([]);
   });
 
   it('clears the empty verified editor before inserting the approved text', async () => {
@@ -423,7 +486,7 @@ describe('CdpExtensionBrowser writes', () => {
       });
       const pending = browser.sendMessage('dana-reed', 'Hello Dana', 'Dana Reed');
       await vi.advanceTimersByTimeAsync(0);
-      await vi.advanceTimersByTimeAsync(15_000);
+      await vi.advanceTimersByTimeAsync(16_000);
       await expect(pending).resolves.toMatchObject({ status: 'ambiguous' });
       const sendAt = channel.expressions.findIndex((expression) => expression.includes('"nameRegex":"^send"'));
       expect(sendAt).toBeGreaterThanOrEqual(0);
