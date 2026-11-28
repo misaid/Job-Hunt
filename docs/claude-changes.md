@@ -4,7 +4,7 @@ Read this if you already know jobhunt from before PR #9 (merged 2026-11-12). The
 
 ## 1. Removed: take-over / hand-over
 - The **`take_over` tool is gone**, with the SIGTERM path, the take-over request file, the standby watch, the dashboard "Hand over / Keep this one" banner and `/api/runtime/handover|keep`.
-- **One browser only.** A second stdio MCP never launches a second Chromium and never signals the owner. `MCP_STANDBY` now means: use the owner's session, or ask the user to stop it. Do not try to take it.
+- **One browser only.** A second stdio MCP never launches a second browser session and never signals the owner. `MCP_STANDBY` now means: use the owner's session, or ask the user to stop it. Do not try to take it.
 - A standby re-checks the lock on its next tool call and activates only if the owner is gone (`mcp_status` is exempt: it never launches a browser).
 - `STANDBY_REMEDY`: "Another MCP owns the browser. Use that one, or stop it and retry."
 
@@ -35,7 +35,7 @@ Read this if you already know jobhunt from before PR #9 (merged 2026-11-12). The
 - `add_applied_job`: creates a new record every call. Prefer `save_discovered_job` + `record_submission`.
 
 ## 5. CLI
-- `jobhunt doctor` adds checks: service running, MCP endpoint answering, saved browser profile and cookie age, Chromium installed, Claude Code registration. It launches no browser. Run it as `node "${CLAUDE_PLUGIN_ROOT}/dist/cli-main.js" doctor` if `jobhunt` isn't on PATH.
+- `jobhunt doctor` adds checks: service running, MCP endpoint answering, saved browser profile and cookie age, Chromium installed for the deprecated fallback, Claude Code registration. It launches no browser. Run it as `node "${CLAUDE_PLUGIN_ROOT}/dist/cli-main.js" doctor` if `jobhunt` isn't on PATH.
 - New `jobhunt clients list|rotate|revoke` (HTTP client tokens).
 
 ## 6. Dashboard (user-facing; useful to know when guiding them)

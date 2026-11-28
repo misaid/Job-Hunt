@@ -61,7 +61,7 @@ Only one owned Chrome tab may use the LinkedIn profile at a time, but several ag
 - **Requests queue first in, first out**, with interactive requests ahead of routine (scheduled) ones. A running action is never interrupted.
 - **Waiting is patient.** The default wait is 180 seconds, adjustable with `LINKEDIN_MCP_BROWSER_WAIT_MS` (in milliseconds). A waiting request says what it is queued behind, for example `browser busy: queued behind "reading a thread" (position 2)`. If the wait runs out the request fails with `BROWSER_BUSY` and nothing was started; ask again.
 - **The queue is visible.** `mcp_status` returns a `browserQueue` with what is running and how many are waiting, and the dashboard status strip shows the same.
-- **A second server never launches a second Chromium.** A stdio MCP goes to standby; `npm run serve` started by hand while the service runs exits with an error (see [One MCP at a time](#one-mcp-at-a-time)).
+- **A second server never launches a second browser session.** A stdio MCP goes to standby; `npm run serve` started by hand while the service runs exits with an error (see [One MCP at a time](#one-mcp-at-a-time)).
 
 Claude in Chrome is a different browser: your own Chrome, driven by the agent session itself, not by the service. It is used for hiring.cafe, the Indeed feed, postings outside LinkedIn and filling applications, each in a tab the session opened itself. The service's queue does not hold those calls.
 

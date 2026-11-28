@@ -2,7 +2,7 @@
 
 ## Connect other MCP clients
 
-Claude Code is connected for you by `jobhunt register` ([Connect Claude Code](https://github.com/misaid/linkedin-mcp/blob/main/docs/connect/claude.md)). For another stdio client from a source checkout (`npm install`, then `npx playwright install chromium`), a config like this works, but a stdio server cannot run while the service holds the browser:
+Claude Code is connected for you by `jobhunt register` ([Connect Claude Code](https://github.com/misaid/linkedin-mcp/blob/main/docs/connect/claude.md)). For another stdio client from a source checkout (`npm install`, then `npx playwright install chromium` for the deprecated fallback), a config like this works, but a stdio server cannot run while the service holds the browser. stdio has no extension WebSocket route, so it always uses that legacy browser and refuses `JOBHUNT_BROWSER=extension`:
 
 ```json
 {

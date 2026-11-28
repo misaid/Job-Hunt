@@ -21,20 +21,20 @@ The extension makes an outbound native-messaging connection to a local bridge an
 ## Operating Context
 
 - Unpacked Manifest V3 extension loaded in Google Chrome.
-- Local bridge process started with `JOBHUNT_BROWSER=extension`; headless Chromium remains the default.
+- `jobhunt serve` starts the local extension bridge path by default; the legacy headless Chromium is an explicit, deprecated fallback.
 - MCP access may be local or through an allowed tailnet host.
-- Approval, cap, quiet-hour, recipient-validation, and artifact-diagnostic behavior are unchanged from headless mode.
+- Approval, cap, quiet-hour, recipient-validation, and artifact-diagnostic behavior are unchanged from the retained headless path.
 - Clicking the toolbar icon opens a read-only status panel.
 
 ## Capabilities and Constraints
 
-- Chrome only; no headless Chromium instance is required or desired in extension mode.
+- Chrome only; the default path needs no separate headless Chromium instance, though the legacy browser is still installed for fallback.
 - The popup reports native bridge, owned tab, debugger attach, tab group, last error, and version.
 - The popup is read-only: no reconnect, reopen, copy, or other state-changing controls.
 - The popup must never show tokens, allowed origins, or page/DOM content.
 - The native-host token is a `0600` file beside the native-host manifest, never an argument or manifest field.
-- Bootstrap without `--extension-id` remains the unchanged default headless install.
-- Full `Browser` parity with headless mode is required before extension mode can become the default.
+- Bootstrap always installs the legacy Chromium fallback; `--extension-id` additionally registers the native host for the owned Chrome tab.
+- Full `Browser` parity with the headless path is now enforced; extension mode is the default for `jobhunt serve`.
 
 ## Brand Commitments
 
@@ -56,7 +56,7 @@ The extension makes an outbound native-messaging connection to a local bridge an
 - Show real health, not a reassuring placeholder; failures are visible and specific.
 - Expose the least information needed to diagnose the connection.
 - Keep the owned tab isolated from the operator's other work.
-- Preserve headless behavior unless extension parity is proven.
+- Preserve the retained headless fallback unchanged; the extension bridge is the preferred default.
 
 ## Accessibility & Inclusion
 

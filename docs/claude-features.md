@@ -7,7 +7,7 @@ jobhunt is a local job-search and LinkedIn-outreach system: a Claude Code plugin
 - Applications are filled up to the review page; the user submits and ticks consent boxes.
 - All prose passes the humanizer and is recorded (`record_humanized`) before `prepare_*` accepts it.
 - Caps (defaults 10 invites/day, 40/week, 25 messages/day, quiet hours 22:00-07:00, follow-up after 7 days) and ceilings (25/100/50) apply; `get_settings.pacing` shows what is left.
-- One browser: queue (FIFO, interactive before scheduled, 3 minute default wait); no second Chromium; no take-over.
+- One browser: queue (FIFO, interactive before scheduled, 3 minute default wait); no second owned browser session; no take-over.
 
 ## Skills (`/jobhunt:*`)
 `setup` (first run, checks, service install), `search` (multi-source search, score, rank, ask per job), `campaign` (outreach before applying), `apply` (fill forms in the user's Chrome to the review page), `submitted` (log a submission, start outreach), `tailor-resume`, `cover-letter`, `humanizer`, `network-scan`, `jobsearch-telegram`.

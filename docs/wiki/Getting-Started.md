@@ -66,12 +66,13 @@ Then run `/jobhunt:setup` (it also runs on its own, inline, the first time any j
 | Step | What it does |
 |---|---|
 | Build | The repository does not commit `dist/` or `node_modules/`, so a fresh install is built once in the plugin directory: `npm ci && npm run build`. |
-| `jobhunt bootstrap` | Installs dependencies and builds if that has not happened. With `--extension-id <id>` it installs the native host for the owned Chrome tab used by `jobhunt serve`; without it, it also fetches Playwright Chromium for the deprecated headless fallback. Safe to repeat. |
+| `jobhunt bootstrap` | Installs dependencies, builds, and fetches Playwright Chromium for the deprecated headless fallback. With `--extension-id <id>` and `JOBHUNT_BRIDGE_TOKEN` set to a registered client token, it also registers the native host for the owned Chrome tab. Safe to repeat. |
+| Owned Chrome tab | Load `extension/` unpacked in Chrome, copy its 32-character ID, then run `JOBHUNT_BRIDGE_TOKEN=<client token> jobhunt bootstrap --extension-id <id>`. `jobhunt serve` then uses that tab by default; see [Development](Development.md#owned-tab-extension-default-for-jobhunt-serve). |
 | Data folder | Creates `~/.jobhunt` (or `JOBHUNT_DIR`). Offers to import an old `~/.proficiently` folder. |
 | Interview and files | Your folder of resume variants (and an optional base cover letter), job preferences in your order of preference, optional LinkedIn contacts export, a work history interview and an answer bank for application forms. |
-| `jobhunt doctor` | Checks Node, `pdflatex`, whether the service is installed and running, whether the MCP endpoint answers, the saved browser profile, Chromium and the Claude Code registration. It never launches a browser. A `FAIL` must be fixed; a `warn` is reported as a gap. |
+| `jobhunt doctor` | Checks Node, `pdflatex`, whether the service is installed and running, whether the MCP endpoint answers, the saved browser profile and Chromium for the deprecated fallback, and the Claude Code registration. It never launches a browser. A `FAIL` must be fixed; a `warn` is reported as a gap. |
 | `jobhunt clients` | `list`, `rotate <claude\|codex\|muse>` or `revoke <name>` the per-client MCP tokens (the same as `npm run clients --`). |
-| `jobhunt login` | Opens a visible Chromium window for you to sign in to LinkedIn once. Needs a display, and the service must not be running (see [The background service](Background-Service#the-background-service)). |
+| `jobhunt login` | Opens a visible Chromium window for you to sign in to LinkedIn for the deprecated headless fallback. Extension mode uses your already-signed-in Chrome session instead. Needs a display, and the service must not be running (see [The background service](Background-Service#the-background-service)). |
 | `jobhunt service install` | Installs and starts the always-on service. |
 | `jobhunt register` | Adds the service's MCP endpoint to Claude Code with a client token. |
 | `jobhunt open` | Prints the dashboard address with its access token and opens it. |
@@ -81,7 +82,7 @@ By hand, the build is, in the plugin directory (`${CLAUDE_PLUGIN_ROOT}`, under `
 
 ```bash
 npm ci && npm run build
-node dist/cli-main.js bootstrap   # fetches the Playwright Chromium browser
+node dist/cli-main.js bootstrap   # fetches the Chromium fallback; add --extension-id <id> with JOBHUNT_BRIDGE_TOKEN to register the owned tab
 ```
 
 Until the build exists the form-answer hook does nothing: Claude Code treats a hook that cannot start as a non-blocking error and the browser keeps working.
