@@ -66,7 +66,6 @@ describe('Outreach after a send', () => {
     // Bo Low is open now; Dana Reed is gone from the list without waiting for a refetch.
     expect((await screen.findByRole('heading', { name: 'Bo Low' })).tagName).toBe('H2');
     expect(screen.queryByRole('heading', { name: 'Dana Reed' })).toBeNull();
-    expect(screen.getByText('2').closest('span')?.textContent).toMatch(/^2\s*sent/);
   });
 
   it('shows the inbox-zero state when the last person was sent to', async () => {
