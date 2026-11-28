@@ -402,6 +402,10 @@ export function personDetailPayload(state: StateDoc, personId: string): PersonDe
           draftText: draft,
           variant: interaction.variant ?? null,
           sentiment: interaction.sentiment ?? null,
+          // Only an outside message has a date that may be unknown: without this the page would show the sync time as when it was sent.
+          ...(interaction.type === 'message_external'
+            ? { dateKnown: interaction.dateKnown === true, ...(interaction.threadKey === undefined ? {} : { threadKey: interaction.threadKey }) }
+            : {}),
         };
       }),
     thread: original?.thread === undefined ? null : { readAt: original.thread.readAt, messages: original.thread.messages, sentiment: original.thread.sentiment ?? null },

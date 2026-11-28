@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { backLabel, bubbles, conversation, currentDraft, queueFromRungs, waitingReplyCount } from '@/lib/outreach';
+import { backLabel, bubbles, conversation, currentDraft, FRESH_ACCEPT_DAYS, queueFromRungs, waitingReplyCount } from '@/lib/outreach';
 import type { RungsPayload } from '../../src/shared/analytics-contract';
 import type { PersonInteractionRow } from '../../src/shared/api-contract';
 
@@ -25,18 +25,67 @@ describe('queueFromRungs', () => {
       ],
     } as unknown as RungsPayload;
     const groups = queueFromRungs(both, new Set());
-    expect(groups.map((g) => [g.rung, g.entries.map((e) => e.personId)])).toEqual([['accepted_not_messaged', ['p2']], ['drafted_unsent', ['p9']]]);
+    expect(groups.map((g) => [g.id, g.entries.map((e) => e.personId)])).toEqual([['connected_stale', ['p2']], ['drafted_unsent', ['p9']]]);
   });
 
   it('keeps only the four to-do groups that have people, in reply-first order', () => {
     const groups = queueFromRungs(rungs, new Set());
-    expect(groups.map((g) => g.rung)).toEqual(['replied_awaiting', 'accepted_not_messaged', 'followups_due']);
+    expect(groups.map((g) => g.id)).toEqual(['replied_awaiting', 'connected_stale', 'followups_due']);
     expect(groups[0]?.entries.map((e) => e.personId)).toEqual(['p1']);
   });
 
   it('drops people the person skipped this session, and empties vanish', () => {
     const groups = queueFromRungs(rungs, new Set(['p1', 'p2']));
-    expect(groups.map((g) => g.rung)).toEqual(['followups_due']);
+    expect(groups.map((g) => g.id)).toEqual(['followups_due']);
+  });
+
+  describe('splitting the accepted rung by age', () => {
+    const now = Date.parse('2026-10-20T12:00:00.000Z');
+    const accepted = (personId: string, acceptedAt?: string) => ({ ...entry('accepted_not_messaged', personId, personId), ...(acceptedAt === undefined ? {} : { acceptedAt }) });
+    const payload = (entries: unknown[], extra: unknown[] = []) => ({
+      pendingApprovals: 0,
+      groups: [{ rung: 'accepted_not_messaged', label: 'Accepted', entries }, ...extra],
+    }) as unknown as RungsPayload;
+
+    it('puts an accept from the last 7 days under Accepted, say hi', () => {
+      const groups = queueFromRungs(payload([accepted('p1', '2026-10-15T12:00:00.000Z')]), new Set(), now);
+      expect(groups).toHaveLength(1);
+      expect(groups[0]?.id).toBe('accepted_fresh');
+      expect(groups[0]?.label).toBe('Accepted, say hi');
+    });
+
+    it('treats exactly 7 days as fresh and 7 days plus 1 ms as not', () => {
+      expect(FRESH_ACCEPT_DAYS).toBe(7);
+      const edge = now - FRESH_ACCEPT_DAYS * 86_400_000;
+      const groups = queueFromRungs(payload([accepted('exact', new Date(edge).toISOString()), accepted('over', new Date(edge - 1).toISOString())]), new Set(), now);
+      expect(groups.map((g) => [g.id, g.entries.map((e) => e.personId)])).toEqual([['accepted_fresh', ['exact']], ['connected_stale', ['over']]]);
+    });
+
+    it('puts a connection with no acceptedAt under Already connected, with the can message now chip', () => {
+      const groups = queueFromRungs(payload([accepted('p1')]), new Set(), now);
+      expect(groups[0]?.id).toBe('connected_stale');
+      expect(groups[0]?.label).toBe('Already connected');
+      expect(groups[0]?.entries[0]?.detail).toBe('can message now');
+    });
+
+    it('does not mutate the payload when it adds the chip', () => {
+      const source = accepted('p1');
+      queueFromRungs(payload([source]), new Set(), now);
+      expect(source).not.toHaveProperty('detail');
+    });
+
+    it('splits one rung into two groups in order, fresh first', () => {
+      const groups = queueFromRungs(payload([accepted('old', '2026-09-01T00:00:00.000Z'), accepted('new', '2026-10-19T00:00:00.000Z')]), new Set(), now);
+      expect(groups.map((g) => g.id)).toEqual(['accepted_fresh', 'connected_stale']);
+      expect(groups.map((g) => g.rung)).toEqual(['accepted_not_messaged', 'accepted_not_messaged']);
+    });
+
+    it('lists an accepted person with a saved draft once, under the accepted group', () => {
+      const groups = queueFromRungs(payload([accepted('p1', '2026-10-19T00:00:00.000Z')], [
+        { rung: 'drafted_unsent', label: 'Drafts', entries: [entry('drafted_unsent', 'p1', 'p1')] },
+      ]), new Set(), now);
+      expect(groups.map((g) => g.id)).toEqual(['accepted_fresh']);
+    });
   });
 });
 
@@ -54,6 +103,16 @@ describe('bubbles', () => {
       row('5', 'message_sent', '2026-10-05T00:00:00.000Z', { text: 'Thanks!' }),
     ]);
     expect(out.map((b) => [b.direction, b.text])).toEqual([['out', 'Hi Dana'], ['out', 'Thanks!']]);
+  });
+});
+
+describe('bubbles with a message sent outside the app', () => {
+  it('shows it as one of your own messages', () => {
+    const out = bubbles([
+      row('1', 'message_sent', '2026-10-01T00:00:00.000Z', { text: 'From the app' }),
+      row('2', 'message_external', '2026-10-02T00:00:00.000Z', { text: 'From my phone' }),
+    ]);
+    expect(out.map((b) => [b.direction, b.text])).toEqual([['out', 'From the app'], ['out', 'From my phone']]);
   });
 });
 
@@ -137,6 +196,73 @@ describe('conversation', () => {
     const c = conversation([before, after], thread);
     expect(c.messages.map((m) => m.text)).not.toContain('older preview');
     expect(c.messages.at(-1)).toMatchObject({ text: 'newer preview', unopened: true });
+  });
+
+  it('carries the synced fields onto each message and keeps a legacy thread free of them', () => {
+    const synced = conversation([], { readAt: '2026-10-20T10:00:00.000Z', messages: [
+      { direction: 'out' as const, text: 'Hi', id: 'a', source: 'app' as const, dayLabel: 'Mon', at: '2026-10-19T14:00:00.000Z', atText: '2:00 PM' },
+      { direction: 'out' as const, text: '', id: 'b', source: 'linkedin' as const, dayLabel: 'Today', attachments: [{ name: 'cv.pdf' }], gapBefore: true as const },
+    ] });
+    expect(synced.messages[0]).toMatchObject({ source: 'app', dayLabel: 'Mon', at: '2026-10-19T14:00:00.000Z', label: '2:00 PM' });
+    expect(synced.messages[1]).toMatchObject({ source: 'linkedin', dayLabel: 'Today', attachments: [{ name: 'cv.pdf' }], gapBefore: true });
+    const legacy = conversation([], thread);
+    for (const message of legacy.messages) {
+      expect(message).not.toHaveProperty('source');
+      expect(message).not.toHaveProperty('dayLabel');
+      expect(message).not.toHaveProperty('attachments');
+      expect(message).not.toHaveProperty('gapBefore');
+      expect(message.at).toBe('2026-10-20T10:00:00.000Z');
+    }
+  });
+
+  it('dates a mirrored message by its own time, and says date unknown for an undated outside one', () => {
+    const external = (id: string, dateKnown: boolean | undefined) => ({
+      ...row(`int_${id}`, 'message_external', '2026-10-20T10:00:00.000Z', { text: 'x' }), threadKey: id, ...(dateKnown === undefined ? {} : { dateKnown }),
+    });
+    const messages = [
+      { direction: 'out' as const, text: 'one', id: 'k1', source: 'linkedin' as const },
+      { direction: 'out' as const, text: 'two', id: 'k2', source: 'linkedin' as const },
+      { direction: 'out' as const, text: 'three', id: 'k3', source: 'linkedin' as const },
+      { direction: 'out' as const, text: 'four', id: 'k4', source: 'linkedin' as const, atText: '9:30 AM' },
+    ];
+    const c = conversation([external('k1', false), external('k2', true), external('k4', false)], { readAt: '2026-10-20T10:00:00.000Z', messages });
+    expect(c.messages[0]?.label).toBe('date unknown');
+    // Dated by the sync window: the interaction's own time is what shows.
+    expect(c.messages[1]?.label).toBeUndefined();
+    expect(c.messages[1]?.at).toBe('2026-10-20T10:00:00.000Z');
+    // Nothing known about an outside message at all: never the sync time.
+    expect(c.messages[2]?.label).toBe('date unknown');
+    // LinkedIn's own label is real information and stays.
+    expect(c.messages[3]?.label).toBe('9:30 AM');
+  });
+
+  it('never ages an app message by the thread read time: it uses the linked send, else says time unknown', () => {
+    const send = row('int_9', 'message_sent', '2026-10-18T09:00:00.000Z', { text: 'Hi' });
+    const c = conversation([send], { readAt: '2026-10-20T10:00:00.000Z', messages: [
+      { direction: 'out' as const, text: 'Linked', id: 'a', source: 'app' as const, interactionId: 'int_9' },
+      { direction: 'out' as const, text: 'Orphan', id: 'b', source: 'app' as const, interactionId: 'int_gone' },
+      { direction: 'out' as const, text: 'No link', id: 'c', source: 'app' as const },
+      { direction: 'out' as const, text: 'With label', id: 'd', source: 'app' as const, atText: '9:00 AM' },
+      { direction: 'out' as const, text: 'Legacy', id: 'e' },
+    ] });
+    expect(c.messages[0]).toMatchObject({ at: '2026-10-18T09:00:00.000Z' });
+    expect(c.messages[0]?.label).toBeUndefined();
+    expect(c.messages[1]?.label).toBe('time unknown');
+    expect(c.messages[2]?.label).toBe('time unknown');
+    expect(c.messages[3]?.label).toBe('9:00 AM');
+    expect(c.messages[4]?.at).toBe('2026-10-20T10:00:00.000Z');
+    expect(c.messages[4]?.label).toBeUndefined();
+  });
+
+  it('marks an app message linked to a send that is not confirmed, and takes no date from that send', () => {
+    const pending = row('int_7', 'message_sent', '2026-10-18T09:00:00.000Z', { text: 'Hi', outcome: 'error' });
+    const c = conversation([pending], { readAt: '2026-10-20T10:00:00.000Z', messages: [
+      { direction: 'out' as const, text: 'Hi', id: 'a', source: 'app' as const, interactionId: 'int_7' },
+      { direction: 'out' as const, text: 'Hi', id: 'b', source: 'app' as const, interactionId: 'int_7', atText: '9:00 AM' },
+    ] });
+    expect(c.messages[0]).toMatchObject({ unconfirmed: true, label: 'time unknown' });
+    expect(c.messages[0]?.at).not.toBe('2026-10-18T09:00:00.000Z');
+    expect(c.messages[1]).toMatchObject({ unconfirmed: true, label: '9:00 AM' });
   });
 
   it('without a saved thread, shows sends and previews only', () => {

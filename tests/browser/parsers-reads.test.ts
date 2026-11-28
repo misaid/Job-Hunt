@@ -20,6 +20,38 @@ describe('parseThreadHtml', () => {
   });
 });
 
+describe('parseThreadHtml with a long conversation saved from LinkedIn', () => {
+  const messages = parseThreadHtml(read('thread-long.html'));
+
+  it('reads the owner\'s own messages, which carry neither the other nor the self class', () => {
+    expect(messages.map((m) => [m.direction, m.text])).toEqual([
+      ['in', 'Hi Alex, great to connect. I would like to chat about the role.'],
+      ['out', 'Hi Sam, thanks for reaching out. Happy to talk, send over a time that works for you.'],
+      ['in', 'sam.rivera@example.com'],
+      ['out', 'Talk soon'],
+      ['in', 'See you then'],
+    ]);
+  });
+
+  it('carries the date heading in force for each message', () => {
+    expect(messages.map((m) => m.dayLabel)).toEqual(['Sep 8, 2024', 'Sep 8, 2024', 'Sep 19, 2024', 'Oct 20', 'Oct 20']);
+  });
+
+  it('keeps each message\'s own time, never the next day\'s heading', () => {
+    expect(messages.map((m) => m.atText)).toEqual(['7:55 PM', '9:32 PM', '4:07 PM', '2:50 PM', '3:49 PM']);
+  });
+
+  it('skips a GIF and a deleted-message placeholder, which are not text anyone wrote', () => {
+    expect(messages.map((m) => m.text)).not.toContain('This message has been deleted.');
+    expect(messages).toHaveLength(5);
+  });
+
+  it('does not guess a direction when neither the class nor the sender link settles it', () => {
+    const html = '<ul><li class="msg-s-event-listitem"><p class="msg-s-event-listitem__body">who wrote this</p></li></ul>';
+    expect(parseThreadHtml(html)).toEqual([]);
+  });
+});
+
 describe('parseJobDetailHtml', () => {
   it('extracts readable description text from the detail container', () => {
     const { description } = parseJobDetailHtml(read('job-detail.html'));

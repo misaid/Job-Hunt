@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { postJson } from './api.js';
-import { summarizeAccepted, summarizeReplies } from './checks.js';
+import { summarizeAccepted, summarizeReplies, summarizeSync } from './checks.js';
 import { describeActionError } from './compose.js';
 import { backLabel } from './outreach.js';
 import { useActionsAvailable } from './actions-available.js';
@@ -11,9 +11,11 @@ export interface PersonActions {
   /** The checks are unavailable: the dashboard has no browser behind it. Snooze and notes are local writes and stay usable. */
   readonly: boolean;
   /** The action in flight, if any. Every action button is disabled while one runs. */
-  busy: 'replies' | 'accepted' | 'note' | null;
+  busy: 'replies' | 'accepted' | 'sync' | 'note' | null;
   onCheckReplies: () => void;
   onCheckAccepted: () => void;
+  /** Reads the conversation from LinkedIn into the saved one: the same server action as Check replies, worded by what changed. */
+  onSyncConversation: () => void;
   onSnooze: (days: number) => void;
   /** Rejects when the save fails, which keeps the editor open. */
   onSaveNote: (note: string) => Promise<void>;
@@ -72,6 +74,12 @@ export function usePersonActions(personId: string, host: PersonActionsHost): Per
     onCheckReplies: () => fire('replies', async () => {
       const result = await postJson<CheckRepliesResult>(path('check-replies'), {});
       hostRef.current.toast(summarizeReplies(result));
+      hostRef.current.reload();
+      hostRef.current.changed?.();
+    }, true),
+    onSyncConversation: () => fire('sync', async () => {
+      const result = await postJson<CheckRepliesResult>(path('check-replies'), {});
+      hostRef.current.toast(summarizeSync(result));
       hostRef.current.reload();
       hostRef.current.changed?.();
     }, true),

@@ -137,6 +137,10 @@ describe('the person page on a view-only dashboard', () => {
     expect(check.disabled).toBe(true);
     expect(check.title).toBe(READONLY_TEXT);
     await user.click(check);
+    const sync = button('Sync with LinkedIn');
+    expect(sync.disabled).toBe(true);
+    expect(sync.title).toBe(READONLY_TEXT);
+    await user.click(sync);
     expect(actionPosts()).toEqual([]);
     expect(button('Edit note').disabled).toBe(false);
     expect(button('Tomorrow').disabled).toBe(false);
@@ -147,7 +151,7 @@ describe('the person page on a view-only dashboard', () => {
   it('the hook reports read-only up front and its checks post nothing', () => {
     const { result } = renderHook(() => usePersonActions('per_1', { reload: () => {}, toast: () => {} }), { wrapper: viewOnly });
     expect(result.current.readonly).toBe(true);
-    act(() => { result.current.onCheckReplies(); result.current.onCheckAccepted(); });
+    act(() => { result.current.onCheckReplies(); result.current.onCheckAccepted(); result.current.onSyncConversation(); });
     expect(posts).toEqual([]);
   });
 

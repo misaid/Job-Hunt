@@ -25,10 +25,26 @@ export interface ActionError { kind: ActionErrorKind; text: string }
 
 const STALE_CODES = new Set(['REVIEW_STALE', 'RECIPIENT_MISMATCH']);
 
+/**
+ * The server words its errors for the assistant, which can call `close_overlay`; the dashboard cannot. Say what
+ * happened in plain terms and give the one thing the person can do: close the stray window in the LinkedIn browser.
+ */
+const SEND_ERROR_CODES = new Set(['WRONG_RECIPIENT', 'STALE_THREAD', 'SELECTOR_FAILED']);
+
+function forDashboard(text: string): string {
+  const swapped = text
+    .replace(/^could not confirm a conversation with (.+)$/, 'The message window for $1 never opened in the LinkedIn browser')
+    .replace(/Call close_overlay(?:, then retry| and retry)\./g, 'Close any open message windows in the LinkedIn browser, then try again.');
+  return swapped.charAt(0).toUpperCase() + swapped.slice(1);
+}
+
 /** Turn a failed action into what the screen should say and how it should behave. */
 export function describeActionError(err: unknown): ActionError {
   if (!(err instanceof ApiError)) return { kind: 'other', text: err instanceof Error ? err.message : String(err) };
-  const withRemedy = err.remedy === undefined ? err.message : `${err.message}. ${err.remedy}`.replace(/\.\.\s/g, '. ');
+  // Only the send errors that name an assistant-only tool are reworded; every other message reaches the screen as the server wrote it.
+  const reword = err.code !== undefined && SEND_ERROR_CODES.has(err.code) ? forDashboard : (text: string): string => text;
+  const message = reword(err.message);
+  const withRemedy = err.remedy === undefined ? message : `${message}. ${reword(err.remedy)}`.replace(/\.\.\s/g, '. ');
   if (err.code === 'DASHBOARD_READONLY') return { kind: 'readonly', text: READONLY_TEXT };
   if (err.code === 'AMBIGUOUS_WRITE') {
     const text = withRemedy.includes('Do not retry') ? withRemedy : `${withRemedy} Do not retry this approval; check LinkedIn manually.`;
@@ -108,6 +124,8 @@ export class ReviewFlow {
   }
 
   async start(text: string, variantId?: string): Promise<void> {
+    // A send is running, or its outcome is unknown or stale: a new review would replace that outcome. An edit (or closing the dialog) clears the lock first.
+    if (this.inFlight || this.state.locked) return;
     const version = this.version;
     this.set({ reviewing: true, error: null });
     try {

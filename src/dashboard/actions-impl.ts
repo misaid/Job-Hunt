@@ -10,7 +10,7 @@ import { draftReply, personalizeVariant, runClaudeCli, type ClaudeRunner } from 
 import { checkAcceptedConnections, checkInbox, checkReplies, getOutreachContext } from '../tools/discovery.js';
 import { prepareMessage, sendMessage } from '../tools/actions.js';
 import { personMediaKey } from '../media/paths.js';
-import type { Approval, ThreadMessage } from '../types.js';
+import type { Approval, Campaign, ThreadMessage } from '../types.js';
 import { charCount, messageProblems } from '../domain/validation.js';
 import { fillVariantTemplate, leftoverTokens } from '../domain/variant-fill.js';
 import { resolveVariantId } from '../domain/variants.js';
@@ -52,6 +52,15 @@ export function createDashboardActions(
     const guessed = campaignOf.get(personId)
       ?? deps.store.listInteractions({ personId }).filter((i) => i.campaignId).at(-1)?.campaignId;
     return guessed !== undefined && deps.store.getTarget(guessed, personId) ? guessed : undefined;
+  }
+
+  /** The newest campaign this person is a target of, an open one before an archived one; the default when nothing else says which. */
+  function newestCampaignOf(personId: string): string | undefined {
+    const rank = (campaign: Campaign) => [campaign.archivedAt === undefined ? 1 : 0, campaign.createdAt] as const;
+    return deps.store.raw().targets
+      .filter((t) => t.personId === personId)
+      .flatMap((t) => { const c = deps.store.getCampaign(t.campaignId); return c ? [c] : []; })
+      .sort((a, b) => { const [ao, at] = rank(a); const [bo, bt] = rank(b); return bo - ao || (at < bt ? 1 : at > bt ? -1 : 0); })[0]?.id;
   }
 
   /** Runs the humanizer pass over Claude's draft and remembers whether it passed. */
@@ -268,11 +277,12 @@ export function createDashboardActions(
       if (failure) {
         throw new AppError(failure.code as ErrorCode, failure.message, 'Open the conversation on LinkedIn yourself, or try again. Nothing was sent.');
       }
-      const found = read.threads[0] as { messages: ThreadMessage[]; replyLogged: boolean } | undefined;
+      const found = read.threads[0] as { messages: ThreadMessage[]; replyLogged: boolean; sync?: CheckRepliesResult['sync'] } | undefined;
       if (!found) {
         throw new AppError('SELECTOR_FAILED', 'the thread could not be read', 'Try again. Nothing was sent.');
       }
-      return { newReply: found.replyLogged, messageCount: found.messages.length };
+      // The sync summary (kept, or `refused` by a guarded store) goes through as it is: without it the dashboard can only say it could not sync.
+      return { newReply: found.replyLogged, messageCount: found.messages.length, ...(found.sync !== undefined ? { sync: found.sync } : {}) };
     });
   }
 
@@ -293,12 +303,14 @@ export function createDashboardActions(
         checked: out.checked,
         newReplies: out.newReplies.map((r) => ({ personId: r.personId, name: r.name })),
         ambiguous: out.ambiguous,
+        confirmedSends: out.confirmedSends,
+        stillUnconfirmed: out.stillUnconfirmed,
       };
     });
   }
 
   /** Resolves a first-message variant and fills it for this person. Reads the store only. */
-  function fillFor(personId: string, variantRef: string) {
+  function fillFor(personId: string, variantRef: string, named?: string) {
     const person = deps.store.getPerson(personId);
     const variantId = resolveVariantId(deps.store, variantRef);
     const variant = deps.store.listVariants().find((v) => v.id === variantId);
@@ -310,7 +322,11 @@ export function createDashboardActions(
         'Pick a first-message variant, whose code starts with M.',
       );
     }
-    const campaignId = campaignFor(personId);
+    // The campaign the owner is looking at wins when this person is still its target: a connection with no history
+    // in two campaigns cannot be guessed from past interactions, and the role and company would stay unfilled.
+    const picked = named !== undefined && deps.store.getTarget(named, personId) ? named : undefined;
+    if (picked) campaignOf.set(personId, picked);
+    const campaignId = picked ?? campaignFor(personId) ?? newestCampaignOf(personId);
     const campaign = campaignId ? deps.store.getCampaign(campaignId) : undefined;
     const { text, unfilled } = fillVariantTemplate(variant.template, {
       personName: person.name,
@@ -320,15 +336,15 @@ export function createDashboardActions(
     return { person, campaign, campaignId, variant, text, unfilled };
   }
 
-  async function variantDraft(personId: string, variantRef: string): Promise<VariantDraftResult> {
-    const { variant, text, unfilled } = fillFor(personId, variantRef);
+  async function variantDraft(personId: string, variantRef: string, campaignId?: string): Promise<VariantDraftResult> {
+    const { variant, text, unfilled } = fillFor(personId, variantRef, campaignId);
     return { text, check: checkDraft(personId, text), variantId: variant.id, code: variant.code, unfilled };
   }
 
   /** The filled variant, reworked by Claude. Uses no browser and writes nothing: the owner reviews the text like any draft. */
-  function personalize(personId: string, variantRef: string, ownerText?: string): Promise<VariantDraftResult> {
+  function personalize(personId: string, variantRef: string, ownerText?: string, campaignHint?: string): Promise<VariantDraftResult> {
     return guarded(`personalize:${personId}`, 'a personalize for this person', async () => {
-      const fill = fillFor(personId, variantRef);
+      const fill = fillFor(personId, variantRef, campaignHint);
       const { person, campaign, campaignId, variant } = fill;
       // The owner's own text (hand-filled tokens, edits) is what gets personalized; the template stays as context.
       const own = ownerText !== undefined && ownerText.trim() !== '';

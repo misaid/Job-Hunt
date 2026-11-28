@@ -168,6 +168,7 @@ describe('PersonDetail', () => {
           busy: null,
           onCheckReplies: () => {},
           onCheckAccepted: () => {},
+          onSyncConversation: async () => {},
           onSnooze: () => {},
           onSaveNote: async () => {},
         }}

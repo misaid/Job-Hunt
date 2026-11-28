@@ -443,6 +443,35 @@ describe('personDetailPayload thread and sentiment', () => {
     expect(personDetailPayload(withThread, 'per_1')?.thread).toEqual({ readAt: '2026-10-20T11:00:00.000Z', messages: [{ direction: 'in', text: 'Hello', atText: '1:47 PM' }], sentiment: null });
   });
 
+  it('carries the synced message fields untouched, and leaves them off a legacy message', () => {
+    const messages = [
+      { direction: 'out' as const, text: 'Hi', id: 'a', source: 'app' as const, interactionId: 'int_1', dayLabel: 'Mon', at: '2026-10-19T14:00:00.000Z', atText: '2:00 PM' },
+      { direction: 'in' as const, text: '', id: 'b', attachments: [{ name: 'cv.pdf' }], gapBefore: true as const },
+      { direction: 'in' as const, text: 'old' },
+    ];
+    const synced = state({ people: [{ ...person, thread: { readAt: '2026-10-20T11:00:00.000Z', messages } }] });
+    expect(personDetailPayload(synced, 'per_1')?.thread?.messages).toEqual(messages);
+  });
+
+  it('tells the page whether an outside message was dated, and which mirror message it is', () => {
+    const s = state({
+      people: [person],
+      interactions: [
+        { id: 'i1', type: 'message_external', personId: 'per_1', text: 'from phone', threadKey: 'k1', dateKnown: false, at: '2026-10-20T11:00:00.000Z', outcome: 'ok' },
+        { id: 'i2', type: 'message_external', personId: 'per_1', text: 'dated', threadKey: 'k2', dateKnown: true, at: '2026-10-20T11:01:00.000Z', outcome: 'ok' },
+        { id: 'i3', type: 'message_external', personId: 'per_1', text: 'older export', at: '2026-10-20T11:02:00.000Z', outcome: 'ok' },
+        { id: 'i4', type: 'message_sent', personId: 'per_1', text: 'app', at: '2026-10-20T11:03:00.000Z', outcome: 'ok' },
+      ],
+    });
+    const rows = personDetailPayload(s, 'per_1')?.interactions ?? [];
+    expect(rows[0]).toMatchObject({ id: 'i1', dateKnown: false, threadKey: 'k1' });
+    expect(rows[1]).toMatchObject({ id: 'i2', dateKnown: true, threadKey: 'k2' });
+    expect(rows[2]).toMatchObject({ id: 'i3', dateKnown: false });
+    expect(rows[2]).not.toHaveProperty('threadKey');
+    expect(rows[3]).not.toHaveProperty('dateKnown');
+    expect(rows[3]).not.toHaveProperty('threadKey');
+  });
+
   it('carries the overall sentiment rated on the thread', () => {
     const rated = state({ people: [{ ...person, thread: { readAt: '2026-10-20T11:00:00.000Z', sentiment: 'neutral' as const, messages: [] } }] });
     expect(personDetailPayload(rated, 'per_1')?.thread?.sentiment).toBe('neutral');

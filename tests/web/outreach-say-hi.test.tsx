@@ -83,6 +83,13 @@ describe('Outreach say-hi picker', () => {
     expect(screen.getAllByRole('radio').length).toBe(3);
   });
 
+  it('shows the picker for a person under Already connected', async () => {
+    // The fixture accepts carry no acceptedAt, so they sit under Already connected.
+    render(<Outreach payload={payload} initialPersonId="a1" />);
+    expect(screen.getByText('Already connected')).toBeTruthy();
+    expect(await screen.findByRole('radiogroup')).toBeTruthy();
+  });
+
   it('does not show it for a replied person', async () => {
     render(<Outreach payload={payload} initialPersonId="r1" />);
     await screen.findByRole('heading', { level: 2, name: 'Rae Fox' });
@@ -91,13 +98,58 @@ describe('Outreach say-hi picker', () => {
     expect(calls).not.toContain('GET /api/variants');
   });
 
+  describe('over a saved draft', () => {
+    beforeEach(() => {
+      savedInteractions = [{ type: 'message_prepared', at: '2026-10-20T10:00:00.000Z', draftText: 'Old saved draft.', text: 'Old saved draft.' }];
+    });
+
+    it('shows the picker over a saved draft the owner has not touched', async () => {
+      render(<Outreach payload={payload} initialPersonId="a1" />);
+      expect(await screen.findByRole('radiogroup')).toBeTruthy();
+      await waitFor(() => expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('Old saved draft.'));
+    });
+
+    it('picking a variant replaces the saved draft text', async () => {
+      const user = userEvent.setup();
+      render(<Outreach payload={payload} initialPersonId="a1" />);
+      await waitFor(() => expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('Old saved draft.'));
+      await user.click(await screen.findByRole('radio', { name: /M1/ }));
+      await waitFor(() => expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('Hi Dana, I saw the role at Acme.'));
+    });
+
+    it('Undo after picking over a saved draft keeps the picker and restores the saved text', async () => {
+      const user = userEvent.setup();
+      render(<Outreach payload={payload} initialPersonId="a1" />);
+      await waitFor(() => expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('Old saved draft.'));
+      await user.click(await screen.findByRole('radio', { name: /M1/ }));
+      await waitFor(() => expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('Hi Dana, I saw the role at Acme.'));
+      expect(await screen.findByText('Replaced your text with M1')).toBeTruthy();
+      // A plain click: Sonner's swipe handler calls setPointerCapture, which jsdom lacks.
+      act(() => { screen.getByRole('button', { name: 'Undo' }).click(); });
+      await waitFor(() => expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('Old saved draft.'));
+      expect(screen.getByRole('radiogroup')).toBeTruthy();
+      expect(screen.getByRole('radio', { name: /M1/ }).getAttribute('aria-checked')).toBe('false');
+    });
+
+    it('hides the picker once the owner types over a saved draft', async () => {
+      const user = userEvent.setup();
+      render(<Outreach payload={payload} initialPersonId="a1" />);
+      await screen.findByRole('radiogroup');
+      const box = (await screen.findByRole('textbox')) as HTMLTextAreaElement;
+      await waitFor(() => expect(box.value).toBe('Old saved draft.'));
+      await user.type(box, ' Plus mine.');
+      await waitFor(() => expect(screen.queryByRole('radiogroup')).toBeNull());
+      expect(box.value).toBe('Old saved draft. Plus mine.');
+    });
+  });
+
   it('picking M1 posts /variant-draft and fills the editor with the returned text', async () => {
     const user = userEvent.setup();
     render(<Outreach payload={payload} initialPersonId="a1" />);
     await user.click(await screen.findByRole('radio', { name: /M1/ }));
     const box = (await screen.findByRole('textbox')) as HTMLTextAreaElement;
     expect(box.value).toBe('Hi Dana, I saw the role at Acme.');
-    expect(posts.find((post) => post.url.endsWith('/variant-draft'))).toEqual({ url: '/api/person/a1/variant-draft', body: { variantId: 'var_m1' } });
+    expect(posts.find((post) => post.url.endsWith('/variant-draft'))).toEqual({ url: '/api/person/a1/variant-draft', body: { variantId: 'var_m1', campaignId: 'c1' } });
     expect(screen.getByRole('radio', { name: /M1/ }).getAttribute('aria-checked')).toBe('true');
     expect(await screen.findByRole('button', { name: /Personalize/ })).toBeTruthy();
     await waitFor(() => expect(screen.getByText('Filled from M1')).toBeTruthy());
@@ -181,7 +233,7 @@ describe('Outreach say-hi picker', () => {
     await screen.findByRole('textbox');
     await user.click(await screen.findByRole('button', { name: /Personalize/ }));
     await waitFor(() => expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('Hi Dana, Claude wrote this for you.'));
-    expect(posts.find((post) => post.url.endsWith('/personalize'))?.body).toEqual({ variantId: 'var_m1', text: 'Hi Dana, I saw the role at Acme.' });
+    expect(posts.find((post) => post.url.endsWith('/personalize'))?.body).toEqual({ variantId: 'var_m1', campaignId: 'c1', text: 'Hi Dana, I saw the role at Acme.' });
   });
 
   it('a view-only dashboard says so, turns the cards off and keeps no pick', async () => {
@@ -261,15 +313,14 @@ describe('Outreach say-hi picker', () => {
     await waitFor(() => expect(reviewBody()).toEqual({ text: 'Mine.' }));
   });
 
-  it('brings the picker back after Start over on a person who already had a saved draft', async () => {
+  it('still offers the picker after Start over on a person who had a saved draft', async () => {
     savedInteractions = [{ type: 'message_prepared', at: '2026-10-20T10:00:00.000Z', draftText: 'Old saved draft.', text: 'Old saved draft.' }];
     const user = userEvent.setup();
     render(<Outreach payload={payload} initialPersonId="a1" />);
     await waitFor(() => expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('Old saved draft.'));
-    expect(screen.queryByRole('radiogroup')).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Start over' }));
-    await screen.findByRole('radiogroup');
-    await user.click(screen.getByRole('radio', { name: /M1/ }));
+    await waitFor(() => expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe(''));
+    await user.click(await screen.findByRole('radio', { name: /M1/ }));
     await waitFor(() => expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('Hi Dana, I saw the role at Acme.'));
   });
 
@@ -406,7 +457,7 @@ describe('Outreach say-hi picker', () => {
     await user.click(await screen.findByRole('radio', { name: /M1/ }));
     await user.type(await screen.findByRole('textbox'), ' Sam says hi.');
     await user.click(screen.getByRole('button', { name: /Personalize/ }));
-    await waitFor(() => expect(posts.find((post) => post.url.endsWith('/personalize'))?.body).toEqual({ variantId: 'var_m1', text: 'Hi Dana, I saw the role at Acme. Sam says hi.' }));
+    await waitFor(() => expect(posts.find((post) => post.url.endsWith('/personalize'))?.body).toEqual({ variantId: 'var_m1', campaignId: 'c1', text: 'Hi Dana, I saw the role at Acme. Sam says hi.' }));
   });
 
   it('a pick that replaces edited text offers Undo, which brings back the text, the variant and the radio', async () => {

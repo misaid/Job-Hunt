@@ -76,6 +76,14 @@ export const SELECTORS = {
   closeConversationButton: /close your .*conversation/i,
   /** A delivered message body. Drafts live in the editor, never here. */
   sentMessageBody: '.msg-s-event-listitem__body',
+  /**
+   * The open conversation's message list inside the #interop-outlet shadow root (see tests/fixtures/thread-overlay.html),
+   * the scrollable wrapper that holds it, and one entry of it. Older messages load when the wrapper is scrolled to the top.
+   * Unverified against live LinkedIn: the wrapper class is assumed from the page's naming, the fixture has only the list.
+   */
+  messageList: '.msg-s-message-list-content',
+  messageListScroller: '.msg-s-message-list',
+  messageListItem: '.msg-s-message-list__event',
   /** Recipient pills inside a brand-new compose (the header only says "New message"). */
   composeRecipients: '.msg-connections-typeahead__added-recipients button.artdeco-pill',
   dialog: 'div[role="dialog"]',

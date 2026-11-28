@@ -32,4 +32,13 @@ describe('Toast', () => {
     (await screen.findByRole('button', { name: 'Undo' })).click();
     expect(undo).toHaveBeenCalledTimes(1);
   });
+
+  it('a loading toast shows a spinner and stays until it is replaced', async () => {
+    const onDone = vi.fn();
+    render(<Toast toast={{ id: 4, text: 'Sending to Ada…', kind: 'loading' }} onDone={onDone} />);
+    const item = (await screen.findByText('Sending to Ada…')).closest('[data-sonner-toast]') as HTMLElement;
+    expect(item.dataset.type).toBe('loading');
+    expect(item.querySelector('[data-close-button]')).toBeNull();
+    expect(onDone).not.toHaveBeenCalled();
+  });
 });

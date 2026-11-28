@@ -1,30 +1,53 @@
 import type { RungEntry, RungKey, RungsPayload } from '../../shared/analytics-contract.js';
 import type { PersonInteractionRow, VariantPayload } from '../../shared/api-contract.js';
+import type { ThreadMessage } from '../../types.js';
 
-/** The queue groups, most urgent first: a waiting reply outranks everything. */
-export const QUEUE_GROUPS: readonly { rung: RungKey; label: string; tone: 'mint' | 'accent' | 'sun' }[] = [
-  { rung: 'replied_awaiting', label: 'Replied, your turn', tone: 'mint' },
-  { rung: 'accepted_not_messaged', label: 'Accepted, say hi', tone: 'accent' },
-  { rung: 'drafted_unsent', label: 'Drafts ready', tone: 'accent' },
-  { rung: 'followups_due', label: 'Follow-ups due', tone: 'sun' },
+/** An accept from the last this-many days is a fresh one to say hi to; an older one is just a connection you can message. */
+export const FRESH_ACCEPT_DAYS = 7;
+
+type QueueTone = 'mint' | 'accent' | 'sun';
+type QueueGroupId = 'replied_awaiting' | 'accepted_fresh' | 'connected_stale' | 'drafted_unsent' | 'followups_due';
+
+/**
+ * The queue groups, most urgent first: a waiting reply outranks everything. The server's one accepted rung shows as
+ * two groups, split by how long ago the accept was seen (`fresh`).
+ */
+export const QUEUE_GROUPS: readonly { id: QueueGroupId; rung: RungKey; label: string; tone: QueueTone; fresh?: boolean }[] = [
+  { id: 'replied_awaiting', rung: 'replied_awaiting', label: 'Replied, your turn', tone: 'mint' },
+  { id: 'accepted_fresh', rung: 'accepted_not_messaged', label: 'Accepted, say hi', tone: 'accent', fresh: true },
+  { id: 'connected_stale', rung: 'accepted_not_messaged', label: 'Already connected', tone: 'accent', fresh: false },
+  { id: 'drafted_unsent', rung: 'drafted_unsent', label: 'Drafts ready', tone: 'accent' },
+  { id: 'followups_due', rung: 'followups_due', label: 'Follow-ups due', tone: 'sun' },
 ];
 
 export interface QueueGroup {
+  /** Tells the two accepted groups apart (they share a rung); also the React key. */
+  id: QueueGroupId;
   rung: RungKey;
   label: string;
-  tone: 'mint' | 'accent' | 'sun';
+  tone: QueueTone;
   entries: (RungEntry & { personId: string })[];
 }
 
+const DAY_MS = 86_400_000;
+
+/** Whether the accept was seen within the last FRESH_ACCEPT_DAYS. No (or an unreadable) acceptedAt is not fresh. */
+function isFreshAccept(entry: RungEntry, now: number): boolean {
+  if (entry.acceptedAt === undefined) return false;
+  const at = Date.parse(entry.acceptedAt);
+  return !Number.isNaN(at) && now - at <= FRESH_ACCEPT_DAYS * DAY_MS;
+}
+
 /** The people who need you, grouped. Entries without a person and people skipped this session are left out. */
-export function queueFromRungs(rungs: RungsPayload, skipped: ReadonlySet<string>): QueueGroup[] {
+export function queueFromRungs(rungs: RungsPayload, skipped: ReadonlySet<string>, now: number = Date.now()): QueueGroup[] {
   const groups: QueueGroup[] = [];
   const listed = new Set<string>();
-  for (const spec of QUEUE_GROUPS) {
+  for (const { fresh, ...spec } of QUEUE_GROUPS) {
     const source = rungs.groups.find((group) => group.rung === spec.rung);
-    const entries = (source?.entries ?? []).filter(
-      (entry): entry is RungEntry & { personId: string } => entry.personId !== undefined && !skipped.has(entry.personId) && !listed.has(entry.personId),
-    );
+    const entries = (source?.entries ?? [])
+      .filter((entry) => fresh === undefined || isFreshAccept(entry, now) === fresh)
+      .filter((entry): entry is RungEntry & { personId: string } => entry.personId !== undefined && !skipped.has(entry.personId) && !listed.has(entry.personId))
+      .map((entry) => (spec.id === 'connected_stale' ? { ...entry, detail: 'can message now' } : entry));
     for (const entry of entries) listed.add(entry.personId);
     if (entries.length > 0) groups.push({ ...spec, entries });
   }
@@ -38,9 +61,23 @@ export interface Bubble {
   at: string;
   /** True for a reply known only from the inbox list preview: the full thread has not been read. */
   unopened: boolean;
-  /** LinkedIn's own time label for a message read from the thread, such as "1:47 PM". */
+  /** LinkedIn's own time label for a message read from the thread, such as "1:47 PM". Also "date unknown" for an outside message nothing could date. */
   label?: string;
+  /** Where an outgoing message was sent from. Absent on a legacy message and on an incoming one. */
+  source?: 'app' | 'linkedin';
+  /** An app message linked to a send that is still unconfirmed (or failed): it must not read as sent from the app. */
+  unconfirmed?: true;
+  /** The day heading LinkedIn showed above the message. Messages without one are not grouped. */
+  dayLabel?: string;
+  attachments?: { name: string }[];
+  /** Older history than this message was not loaded. */
+  gapBefore?: true;
 }
+
+/** What a bubble says in place of a time when an outside message cannot be dated: never the time of the sync. */
+export const DATE_UNKNOWN = 'date unknown';
+/** The same for an app message whose send record cannot be found: the thread read time is not when it was sent. */
+export const TIME_UNKNOWN = 'time unknown';
 
 /** People whose reply is waiting, which is what the Outreach tab badge counts. */
 export function waitingReplyCount(rungs: RungsPayload): number {
@@ -51,13 +88,14 @@ export function waitingReplyCount(rungs: RungsPayload): number {
 export function bubbles(interactions: readonly PersonInteractionRow[]): Bubble[] {
   return interactions
     .filter((row) => row.outcome === 'ok' && row.text !== null && row.text !== ''
-      && (row.type === 'invite_sent' || row.type === 'message_sent' || row.type === 'reply_detected'))
+      && (row.type === 'invite_sent' || row.type === 'message_sent' || row.type === 'message_external' || row.type === 'reply_detected'))
     .map((row) => ({
       id: row.id,
       direction: row.type === 'reply_detected' ? 'in' as const : 'out' as const,
       text: row.text ?? '',
       at: row.at,
       unopened: row.type === 'reply_detected',
+      ...(row.type === 'message_external' ? { source: 'linkedin' as const, ...(row.dateKnown === true ? {} : { label: DATE_UNKNOWN }) } : {}),
     }))
     .sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
 }
@@ -92,18 +130,38 @@ export interface Conversation {
  */
 export function conversation(
   interactions: readonly PersonInteractionRow[],
-  thread: { readAt: string; sentiment?: 'positive' | 'neutral' | 'negative' | null; messages: readonly { direction: 'in' | 'out'; text: string; atText?: string }[] } | null,
+  thread: { readAt: string; sentiment?: 'positive' | 'neutral' | 'negative' | null; messages: readonly ThreadMessage[] } | null,
 ): Conversation {
   const others = bubbles(interactions);
   if (thread === null) return { messages: others, full: false, readAt: null, sentiment: null };
-  const saved: Bubble[] = thread.messages.map((message, index) => ({
-    id: `thread-${index}`,
-    direction: message.direction,
-    text: message.text,
-    at: thread.readAt,
-    unopened: false,
-    ...(message.atText === undefined ? {} : { label: message.atText }),
-  }));
+  // An outside message is dated by the record the sync made for it, which says whether its time is real or only the sync time.
+  const outside = new Map(interactions.flatMap((row) => (row.type === 'message_external' && row.threadKey !== undefined ? [[row.threadKey, row] as const] : [])));
+  const sends = new Map(interactions.map((row) => [row.id, row] as const));
+  const saved: Bubble[] = thread.messages.map((message, index) => {
+    const record = message.id === undefined ? undefined : outside.get(message.id);
+    const undated = message.source === 'linkedin' && message.at === undefined && (record === undefined || record.dateKnown !== true);
+    // An app message is dated by the send it is linked to; without that or a time of its own, the read time must not stand in for it.
+    // A linked send that is not `ok` (still unconfirmed, or failed) is not a delivered send: the message is marked unconfirmed and takes no
+    // date from it.
+    const linkedSend = message.source === 'app' && message.interactionId !== undefined ? sends.get(message.interactionId) : undefined;
+    const unconfirmed = linkedSend !== undefined && linkedSend.outcome !== 'ok';
+    const send = unconfirmed ? undefined : linkedSend;
+    const appUnknown = message.source === 'app' && message.at === undefined && message.atText === undefined && send === undefined;
+    const label = message.atText ?? (undated ? DATE_UNKNOWN : appUnknown ? TIME_UNKNOWN : undefined);
+    return {
+      id: `thread-${index}`,
+      direction: message.direction,
+      text: message.text,
+      at: message.at ?? (message.source === 'linkedin' && record?.dateKnown === true ? record.at : send?.at ?? thread.readAt),
+      unopened: false,
+      ...(label === undefined ? {} : { label }),
+      ...(message.source === undefined ? {} : { source: message.source }),
+      ...(unconfirmed ? { unconfirmed: true as const } : {}),
+      ...(message.dayLabel === undefined ? {} : { dayLabel: message.dayLabel }),
+      ...(message.attachments === undefined || message.attachments.length === 0 ? {} : { attachments: message.attachments }),
+      ...(message.gapBefore === true ? { gapBefore: true as const } : {}),
+    };
+  });
   const newer = others.filter((bubble) => bubble.unopened && bubble.at > thread.readAt);
   return { messages: [...saved, ...newer], full: true, readAt: thread.readAt, sentiment: thread.sentiment ?? null };
 }

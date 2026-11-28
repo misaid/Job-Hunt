@@ -227,6 +227,10 @@ export interface PersonInteractionRow {
   variant: string | null;
   /** For a recorded reply: the sentiment it was logged with. */
   sentiment: 'positive' | 'neutral' | 'negative' | null;
+  /** For a message sent outside the app only: whether `at` is the real time of the message. False when the sync could not date it (`at` is then the sync time). */
+  dateKnown?: boolean;
+  /** For a message sent outside the app only: the id of the synced thread message this record stands for. */
+  threadKey?: string;
 }
 
 export interface PersonDetailPayload {
@@ -236,7 +240,7 @@ export interface PersonDetailPayload {
   campaigns: PersonCampaignRow[];
   interactions: PersonInteractionRow[];
   /** The whole conversation from the last time check_replies read it, or null if it never has. */
-  thread: { readAt: string; messages: { direction: 'in' | 'out'; text: string; atText?: string }[]; sentiment: 'positive' | 'neutral' | 'negative' | null } | null;
+  thread: { readAt: string; messages: ThreadMessage[]; sentiment: 'positive' | 'neutral' | 'negative' | null } | null;
 }
 
 /** No approval: the owner reviews (which creates one) before anything can be sent. */
@@ -248,9 +252,21 @@ export interface DraftCheck { ok: boolean; problems: { code: 'EMPTY' | 'FORBIDDE
 export interface VariantDraftResult { text: string; check: DraftCheck; variantId: string; code: string; unfilled: string[]; humanized?: boolean }
 export interface ReviewResult { approvalId: string; text: string; textHash: string; recipient: { personId: string; name: string; profileUrl: string; mediaKey: string | null }; checks: string[] }
 export type SendResult = { status: 'sent' | 'ambiguous'; interactionAt: string }
-export interface CheckRepliesResult { newReply: boolean; messageCount: number }
+/**
+ * What a conversation sync did: how the read matched the stored history, and what it recorded. `refused` is set when a scheduled routine's
+ * guarded store refused the sync: nothing was recorded, confirmed or kept, and the counts only describe the read. `newMessages` counts what the
+ * read added; in gap mode a window message already present in the kept history (same direction and text) is not counted.
+ */
+export interface ConversationSyncSummary { refused?: true; anchored: boolean; gap: boolean; newMessages: number; externalSends: number; confirmedSends: number; removed: number }
+export interface CheckRepliesResult { newReply: boolean; messageCount: number; sync?: ConversationSyncSummary }
 export interface CheckAcceptedResult { newlyConnected: number; stillPending: number; notChecked: number }
-export interface CheckInboxResult { checked: number; newReplies: { personId: string; name: string }[]; ambiguous: number }
+export interface CheckInboxResult {
+  checked: number; newReplies: { personId: string; name: string }[]; ambiguous: number;
+  /** Earlier message sends that ended unconfirmed and the inbox proved were sent. */
+  confirmedSends?: { personId: string; name: string }[];
+  /** Earlier message sends still unconfirmed: the inbox did not prove them (they stay unknown). */
+  stillUnconfirmed?: { personId: string; name: string }[];
+}
 
 /** One editable prompt: the text in force, its default, and what the code adds around it (read-only). */
 export interface PromptInfo {

@@ -23,6 +23,9 @@ export function shortDay(iso: string): string {
   return Number.isNaN(date.getTime()) ? 'n/a' : date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 }
 
+/** Whether an outside message's `at` can be shown as when it was sent. A record that does not say (an older export) is not trusted, the same rule as contact. */
+export const isUndatedOutside = (row: Pick<PersonInteractionRow, 'type' | 'dateKnown'>): boolean => row.type === 'message_external' && row.dateKnown !== true;
+
 const fullTime = (iso: string): string => {
   const date = new Date(iso);
   return Number.isNaN(date.getTime()) ? 'n/a' : date.toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
@@ -60,6 +63,7 @@ const INTERACTION_LOOK: Record<string, InteractionLook> = {
   accept_detected: { name: 'Invite accepted', tone: 'mint', glyph: 'user-check' },
   message_prepared: { name: 'Draft prepared', tone: 'mute', glyph: 'edit' },
   message_sent: { name: 'Message sent', failed: 'Message failed', tone: 'accent', glyph: 'send' },
+  message_external: { name: 'Sent on LinkedIn', tone: 'accent', glyph: 'send' },
   reply_logged: { name: 'Reply received', tone: 'mint', glyph: 'reply' },
   reply_detected: { name: 'Reply received', tone: 'mint', glyph: 'reply' },
   reply_cleared: { name: 'Reply handled', tone: 'mute', glyph: 'undo' },
@@ -89,13 +93,18 @@ export function interactionChips(interactions: readonly PersonInteractionRow[]):
     const look = INTERACTION_LOOK[row.type] as InteractionLook;
     const failed = row.outcome === 'error';
     const name = failed ? look.failed ?? `${look.name}, failed` : look.name;
-    return { key: row.id, name, label: `${name}, ${shortDay(row.at)}`, tone: failed ? 'coral' : look.tone, glyph: failed ? 'alert' : look.glyph, title: fullTime(row.at) };
+    // The sync time of an undated outside message is when it was seen, not when it was sent: never shown as a date.
+    const undated = isUndatedOutside(row);
+    return { key: row.id, name, label: `${name}, ${undated ? 'date unknown' : shortDay(row.at)}`, tone: failed ? 'coral' : look.tone, glyph: failed ? 'alert' : look.glyph, title: undated ? 'Date unknown' : fullTime(row.at) };
   });
   const sent = rows.filter((row) => row.type === 'message_sent' && row.outcome !== 'error').length;
+  // Outside messages are counted apart: they are not sends the app made.
+  const outside = rows.filter((row) => row.type === 'message_external' && row.outcome !== 'error').length;
   const replies = rows.filter((row) => row.type === 'reply_logged' || row.type === 'reply_detected').length;
   const failed = rows.filter((row) => row.outcome === 'error').length;
   const parts = [`${rows.length} ${rows.length === 1 ? 'event' : 'events'}`];
   if (sent > 0) parts.push(`${sent} ${sent === 1 ? 'message' : 'messages'} sent`);
+  if (outside > 0) parts.push(`${outside} sent on LinkedIn`);
   if (replies > 0) parts.push(`${replies} ${replies === 1 ? 'reply' : 'replies'}`);
   if (failed > 0) parts.push(`${failed} failed`);
   const earlier = Math.max(0, all.length - MAX_INTERACTION_CHIPS);
