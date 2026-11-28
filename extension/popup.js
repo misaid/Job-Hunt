@@ -90,8 +90,9 @@ function renderSummary(summary) {
 
 function labelForOverall(status) {
   if (status.nativeBridge === 'reconnecting') return { text: 'Reconnecting…', state: 'warn', detail: 'Bridge is retrying the connection' };
+  if (status.nativeBridge === 'connecting') return { text: 'Connecting…', state: 'warn', detail: 'Waiting for the native bridge' };
   // A live native port plus an attached owned tab is enough to act; CDP is verified on the first MCP call.
-  const ready = (status.nativeBridge === 'connected' || status.nativeBridge === 'connecting')
+  const ready = status.nativeBridge === 'connected'
     && status.ownedTab === 'open'
     && status.debugger === 'attached'
     && status.tabGroup === 'jobhunt';

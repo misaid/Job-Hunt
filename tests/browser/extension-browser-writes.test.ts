@@ -162,6 +162,7 @@ class WriteChannel implements CdpChannel {
     this.swapBubblesOnPin = opts.swapBubblesOnPin ?? false;
     this.onEvaluate = opts.onEvaluate;
     this.reopenDialogAfterPin = opts.reopenDialogAfterPin ?? false;
+    this.discardDialogPending = opts.reopenDialogAfterPin ?? false;
     this.lateDialogArmed = opts.reopenDialogAfterEditorRead ?? false;
   }
 
@@ -208,6 +209,9 @@ class WriteChannel implements CdpChannel {
       } else if (this.bubbles.length > 0) {
         this.bubbles[0]!.editor = this.lastInsert;
       }
+    }
+    if (msg.method === 'Input.dispatchMouseEvent' && msg.params?.type === 'mousePressed') {
+      this.lastMouseSpec = this.mouseSpec;
     }
     if (msg.method === 'Input.dispatchMouseEvent' && msg.params?.type === 'mouseReleased') {
       const spec = this.lastMouseSpec;
@@ -384,6 +388,11 @@ class WriteChannel implements CdpChannel {
   }
 
   private click(spec: unknown): void {
+    if (typeof spec === 'object' && spec !== null && JSON.stringify(spec).includes('pin-cancel')) {
+      this.discardCancellationCount += 1;
+      this.discardDialogPending = false;
+      return;
+    }
     const element = this.matches(spec)[0];
     if (element === undefined) return;
     if (element.kind === 'messageControl') {
@@ -440,17 +449,11 @@ class WriteChannel implements CdpChannel {
     }
     if (msg.method !== 'Runtime.evaluate') return {};
     const expression = String(msg.params?.expression ?? '');
-    if (expression.includes('__jobhuntQuery.click(')) {
-      this.click(argumentAt(expression, 'click'));
-      return { result: { value: true } };
+    if (expression.includes('__jobhuntQuery.discardDialogCancelSpec()')) {
+      return { result: { value: this.discardDialogPending ? { pinned: 'pin-cancel' } : null } };
     }
-    if (expression.includes('__jobhuntQuery.cancelDiscardDialog()')) {
-      this.discardCancellationCount += 1;
-      this.discardDialogPending = false;
-      return { result: { value: true } };
-    }
-    if (expression.includes('__jobhuntQuery.focus(')) {
-      const spec = argumentAt(expression, 'focus');
+    if (expression.includes('__jobhuntQuery.activeMatches(')) {
+      const spec = argumentAt(expression, 'activeMatches');
       const encoded = JSON.stringify(spec);
       if (encoded.includes('"within"') && encoded.includes('send-invite')) this.activeField = 'note';
       else if (encoded.includes('textarea[name="message"]')) this.activeField = 'restoredDraft';
@@ -477,6 +480,22 @@ class WriteChannel implements CdpChannel {
     if (expression.includes('__jobhuntQuery.url()')) return { result: { value: this.url } };
     if (expression.includes('__jobhuntQuery.html(')) return { result: { value: this.html() } };
     if (expression.includes('__jobhuntQuery.title()')) return { result: { value: 'Fixture' } };
+    if (expression.includes('__jobhuntQuery.hitPoint(')) {
+      const spec = argumentAt(expression, 'hitPoint');
+      this.mouseSpec = spec;
+      const record = spec as Record<string, unknown>;
+      const trailingIndex = expression.match(/,\s*(\d+)\s*\)\s*$/);
+      const index = typeof record.index === 'number' ? record.index : Number(trailingIndex?.[1] ?? 0);
+      const covered = this.coveredFirstConnect && String(spec).includes('custom-invite') && index === 0;
+      return {
+        result: {
+          value: {
+            x: 60, y: 40, ok: !covered,
+            top: covered ? { tag: 'DIV', text: 'sticky header', ariaLabel: '' } : null,
+          },
+        },
+      };
+    }
     if (expression.includes('__jobhuntQuery.hitTest(')) {
       const spec = argumentAt(expression, 'hitTest');
       this.mouseSpec = spec;
@@ -623,9 +642,9 @@ describe('CdpExtensionBrowser writes', () => {
     const { browser, channel } = browserFor({ bubbles: [{ recipient: 'Dana Reed' }] });
     await expect(browser.sendMessage('dana-reed', 'Hello Dana', 'Dana Reed')).resolves.toMatchObject({ status: 'sent' });
     const messageHit = queryExpressions(channel).find((expression) =>
-      expression.includes('__jobhuntQuery.hitTest(') && expression.includes('"role":"link"'));
+      expression.includes('__jobhuntQuery.hitPoint(') && expression.includes('"role":"link"'));
     expect(messageHit).toBeDefined();
-    expect(argumentAt(messageHit!, 'hitTest')).toEqual({
+    expect(argumentAt(messageHit!, 'hitPoint')).toEqual({
       role: 'link', nameRegex: '^message$', nameFlags: 'i',
     });
     expect(queryExpressions(channel).some((expression) => expression.includes(':has-text("Message")'))).toBe(false);
@@ -672,12 +691,15 @@ describe('CdpExtensionBrowser writes', () => {
     expect(channel.insertTexts).toEqual([]);
   });
 
-  it('activates the verified Send button directly instead of a CDP mouse click', async () => {
+  it('activates the verified Send button with a trusted CDP mouse click', async () => {
     const { browser, channel } = browserFor({ bubbles: [{ recipient: 'Dana Reed' }] });
     await expect(browser.sendMessage('dana-reed', 'Hello Dana', 'Dana Reed')).resolves.toMatchObject({ status: 'sent' });
-    const directSendClick = queryExpressions(channel).find((expression) =>
-      expression.includes('__jobhuntQuery.click(') && expression.includes('"nameRegex":"^send"'));
-    expect(directSendClick).toBeDefined();
+    const sendHit = queryExpressions(channel).find((expression) =>
+      expression.includes('__jobhuntQuery.hitPoint(') && expression.includes('"nameRegex":"^send"'));
+    expect(sendHit).toBeDefined();
+    expect(channel.sent.some((msg) => msg.method === 'Input.dispatchMouseEvent'
+      && msg.params?.type === 'mouseReleased')).toBe(true);
+    expect(queryExpressions(channel).some((expression) => expression.includes('__jobhuntQuery.click('))).toBe(false);
     expect(channel.insertTexts).toEqual(['Hello Dana']);
     expect(channel.bubbleRecipients()).toEqual(['Dana Reed']);
   });
@@ -763,11 +785,13 @@ describe('CdpExtensionBrowser writes', () => {
     expect(channel.insertTexts).toEqual([]);
   });
 
-  it('focuses the verified editor before inserting the approved text', async () => {
+  it('focuses and selects the verified editor with trusted CDP input before inserting text', async () => {
     const { browser, channel } = browserFor({ bubbles: [{ recipient: 'Dana Reed' }] });
     await expect(browser.sendMessage('dana-reed', 'Hello Dana', 'Dana Reed')).resolves.toMatchObject({ status: 'sent' });
-    expect(channel.sent.some((msg) => msg.method === 'Input.dispatchKeyEvent')).toBe(false);
-    expect(queryExpressions(channel).some((expression) => expression.includes('__jobhuntQuery.focus('))).toBe(true);
+    const keys = channel.sent.filter((msg) => msg.method === 'Input.dispatchKeyEvent');
+    expect(keys.some((msg) => String(msg.params?.key) === 'a' && msg.params?.modifiers === 2)).toBe(true);
+    expect(queryExpressions(channel).some((expression) => expression.includes('__jobhuntQuery.activeMatches('))).toBe(true);
+    expect(queryExpressions(channel).some((expression) => expression.includes('__jobhuntQuery.focus('))).toBe(false);
     expect(channel.insertTexts).toEqual(['Hello Dana']);
     expect(queryExpressions(channel).some((expression) =>
       expression.includes('const found =') && expression.includes('"pinned"'))).toBe(true);
@@ -914,13 +938,14 @@ describe('CdpExtensionBrowser writes', () => {
     await expect(browser.closeOverlay()).resolves.toMatchObject({ closed: false, complete: false });
   });
 
-  it('activates the invitation Send control as a verified node', async () => {
+  it('activates the invitation Send control with a trusted CDP click', async () => {
     const html = profileHtml.replace('· 1st', '· 2nd');
     const { browser, channel } = browserFor({ htmlOverride: html });
     await expect(browser.sendInvite('dana-reed')).resolves.toMatchObject({ status: 'sent' });
-    const directSendClick = queryExpressions(channel).find((expression) =>
-      expression.includes('__jobhuntQuery.click(') && expression.includes('"nameRegex":"^send"'));
-    expect(directSendClick).toBeDefined();
+    const sendHit = queryExpressions(channel).find((expression) =>
+      expression.includes('__jobhuntQuery.hitPoint(') && expression.includes('"nameRegex":"^send"'));
+    expect(sendHit).toBeDefined();
+    expect(queryExpressions(channel).some((expression) => expression.includes('__jobhuntQuery.click('))).toBe(false);
   });
 
   it('does not activate a restored conversation Send while inviting', async () => {
@@ -948,7 +973,7 @@ describe('CdpExtensionBrowser writes', () => {
     const { browser, channel } = browserFor({ htmlOverride: html, noteFlow: 'gated' });
     await expect(browser.sendInvite('dana-reed', 'Hello Dana')).resolves.toMatchObject({ status: 'sent' });
     expect(channel.insertTexts).toEqual(['Hello Dana']);
-    expect(queryExpressions(channel).some((expression) => expression.includes('__jobhuntQuery.click(')
+    expect(queryExpressions(channel).some((expression) => expression.includes('__jobhuntQuery.hitPoint(')
       && expression.includes('add a note'))).toBe(true);
   });
 

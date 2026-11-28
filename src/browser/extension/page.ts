@@ -54,12 +54,17 @@ export class CdpPage {
       expression,
       returnByValue: true,
       awaitPromise: true,
-      userGesture: true,
     }, timeoutMs) as EvaluateResult<T>;
     if (out.exceptionDetails) {
       throw new Error(out.exceptionDetails.exception?.description ?? out.exceptionDetails.text ?? 'Runtime.evaluate failed');
     }
-    return (out.result?.value ?? out.value) as T;
+    // A shim result of null is meaningful (for example "no discard dialog"). Do not collapse it
+    // into undefined with ??, or the caller will treat it as a missing reply and click anyway.
+    if (out.result !== undefined && Object.prototype.hasOwnProperty.call(out.result, 'value')) {
+      return out.result.value as T;
+    }
+    if (Object.prototype.hasOwnProperty.call(out, 'value')) return out.value as T;
+    return undefined as T;
   }
 
   async install(): Promise<void> {
@@ -96,9 +101,18 @@ export class CdpPage {
     ).catch(() => undefined);
   }
 
-  /** Cancel LinkedIn's DOM confirm dialog for an unsent draft; Cancel keeps the text. */
+  /** Cancel LinkedIn's DOM confirm dialog for an unsent draft with trusted input; Cancel keeps the text. */
   async cancelDiscardDialog(): Promise<boolean> {
-    return this.eval<boolean>('window.__jobhuntQuery.cancelDiscardDialog()');
+    const spec = await this.eval<{ pinned: string } | null>(
+      'window.__jobhuntQuery.discardDialogCancelSpec()',
+    );
+    if (spec === null || spec === undefined || typeof spec.pinned !== 'string') return false;
+    try {
+      await this.clickVerifiedNode(spec, 0, Math.min(this.timeoutMs, 5_000));
+      return true;
+    } finally {
+      await this.release(spec.pinned, Math.min(this.timeoutMs, 5_000)).catch(() => undefined);
+    }
   }
 
   async goto(url: string): Promise<void> {
@@ -217,26 +231,32 @@ export class CdpPage {
     return this.wait(`window.__jobhuntQuery.count(${JSON.stringify(encodeSelectorSpec(spec))}) > 0`, timeoutMs);
   }
 
-  async click(spec: unknown, index = 0, timeoutMs = this.timeoutMs): Promise<void> {
+  private async trustedClickPoint(
+    spec: unknown,
+    index: number,
+    timeoutMs: number,
+  ): Promise<{ x: number; y: number }> {
     const encoded = encodeSelectorSpec(spec);
-    const hit = await this.eval<{ x: number; y: number; ok: boolean; top: unknown }>(
-      `window.__jobhuntQuery.hitTest(${JSON.stringify(encoded)}, ${index})`, timeoutMs,
+    const hit = await this.eval<{ x: number; y: number; ok: boolean; top?: unknown; reason?: string }>(
+      `window.__jobhuntQuery.hitPoint(${JSON.stringify(encoded)}, ${index})`, timeoutMs,
     );
-    // LinkedIn's sticky upsell banners can cover a real control at its centre. A raw
-    // coordinate click would go to the banner, so click the verified node itself instead.
-    if (!hit.ok) {
-      await this.eval<void>(`window.__jobhuntQuery.click(${JSON.stringify(encoded)}, ${index})`, timeoutMs);
-      return;
+    if (!hit?.ok) {
+      const reason = hit?.reason === undefined || hit.reason === '' ? 'no uncovered point' : hit.reason;
+      throw new Error(`${JSON.stringify(encoded)} is covered by ${JSON.stringify(hit?.top ?? null)}: ${reason}`);
     }
+    return { x: hit.x, y: hit.y };
+  }
+
+  /** Activate a control with browser-generated mouse input, never with an in-page click(). */
+  async click(spec: unknown, index = 0, timeoutMs = this.timeoutMs): Promise<void> {
+    const hit = await this.trustedClickPoint(spec, index, timeoutMs);
     await this.dispatchClick(hit.x, hit.y, timeoutMs);
   }
 
   /**
-   * Click the first matching control that is actually on top at its own centre. LinkedIn's sticky
-   * Premium banner permanently covers the first "Message" link on a profile, which sends the browser
-   * to the upsell page when clicked. Input.dispatchMouseEvent at a later match also fails to trigger
-   * LinkedIn's messaging interop in regular Chrome, while the node's own click() works, so this
-   * verifies actionability by hit test but activates the node directly.
+   * Click the first matching control with an uncovered point. LinkedIn's sticky Premium banner
+   * covers the first "Message" link on a profile, so coordinate-based input must skip a covered
+   * match instead of sending the browser to the upsell page.
    */
   async clickFirstActionable(spec: unknown, timeoutMs = this.timeoutMs): Promise<void> {
     const encoded = encodeSelectorSpec(spec);
@@ -244,14 +264,8 @@ export class CdpPage {
     let lastError = 'no matching element';
     for (let index = 0; index < count; index += 1) {
       try {
-        const hit = await this.eval<{ x: number; y: number; ok: boolean; top: unknown }>(
-          `window.__jobhuntQuery.hitTest(${JSON.stringify(encoded)}, ${index})`, timeoutMs,
-        );
-        if (!hit.ok) {
-          lastError = `match ${index} is covered by another element`;
-          continue;
-        }
-        await this.eval<void>(`window.__jobhuntQuery.click(${JSON.stringify(encoded)}, ${index})`, timeoutMs);
+        const hit = await this.trustedClickPoint(spec, index, timeoutMs);
+        await this.dispatchClick(hit.x, hit.y, timeoutMs);
         return;
       } catch (err) {
         lastError = err instanceof Error ? err.message : String(err);
@@ -260,35 +274,47 @@ export class CdpPage {
     throw new Error(`no actionable element for ${JSON.stringify(encoded)}: ${lastError}`);
   }
 
-  /**
-   * Verify a pinned control resolves, then activate the node directly. LinkedIn's React buttons do
-   * not reliably receive CDP mouse events in regular Chrome, and a confirmation overlay may cover
-   * them even after Cancel, so an obstructed hit test is not a reason to skip activation.
-   */
+  /** Verify a pinned control is actionable, then activate it with trusted CDP mouse input. */
   async clickVerifiedNode(spec: unknown, index = 0, timeoutMs = this.timeoutMs): Promise<void> {
-    const encoded = encodeSelectorSpec(spec);
-    await this.eval<{ ok: boolean; top: unknown }>(
-      `window.__jobhuntQuery.hitTest(${JSON.stringify(encoded)}, ${index})`, timeoutMs,
-    );
-    await this.eval<void>(`window.__jobhuntQuery.click(${JSON.stringify(encoded)}, ${index})`, timeoutMs);
+    const hit = await this.trustedClickPoint(spec, index, timeoutMs);
+    await this.dispatchClick(hit.x, hit.y, timeoutMs);
   }
 
   private async dispatchClick(x: number, y: number, timeoutMs: number): Promise<void> {
     await this.transport.send('Input.dispatchMouseEvent', {
-      type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1,
+      type: 'mouseMoved', x, y, button: 'none', buttons: 0, pointerType: 'mouse',
     }, timeoutMs);
     await this.transport.send('Input.dispatchMouseEvent', {
-      type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: 1,
+      type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1, pointerType: 'mouse',
+    }, timeoutMs);
+    await this.transport.send('Input.dispatchMouseEvent', {
+      type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: 1, pointerType: 'mouse',
     }, timeoutMs);
   }
 
   /**
-   * Replaces the field's contents without a document-level Ctrl+A. LinkedIn's contenteditable does not
-   * reliably take focus from CDP mouse events in regular Chrome, which leaves the whole page selected
-   * and sends the text nowhere. Focus the node in-page and select only its contents before inserting.
+   * Trusted CDP click + Ctrl+A selects only this editor's contents, then Input.insertText replaces
+   * them. Focus is verified by reading activeElement; no in-page focus or selection is performed.
    */
   async fill(spec: unknown, text: string): Promise<void> {
-    await this.eval<void>(`window.__jobhuntQuery.focus(${JSON.stringify(encodeSelectorSpec(spec))}, 0)`, this.timeoutMs);
+    const encoded = encodeSelectorSpec(spec);
+    await this.click(spec, 0, this.timeoutMs);
+    const focused = await this.eval<boolean>(
+      `window.__jobhuntQuery.activeMatches(${JSON.stringify(encoded)}, 0)`, this.timeoutMs,
+    );
+    if (!focused) throw new Error(`editor did not take focus: ${JSON.stringify(encoded)}`);
+    const control = {
+      key: 'Control', code: 'ControlLeft', windowsVirtualKeyCode: 17, nativeVirtualKeyCode: 17, modifiers: 2,
+    };
+    const selectAll = {
+      key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65, nativeVirtualKeyCode: 65, modifiers: 2,
+    };
+    await this.transport.send('Input.dispatchKeyEvent', { type: 'keyDown', ...control }, this.timeoutMs);
+    await this.transport.send('Input.dispatchKeyEvent', { type: 'keyDown', ...selectAll }, this.timeoutMs);
+    await this.transport.send('Input.dispatchKeyEvent', { type: 'keyUp', ...selectAll }, this.timeoutMs);
+    await this.transport.send('Input.dispatchKeyEvent', {
+      type: 'keyUp', key: 'Control', code: 'ControlLeft', windowsVirtualKeyCode: 17, nativeVirtualKeyCode: 17,
+    }, this.timeoutMs);
     await this.transport.send('Input.insertText', { text }, this.timeoutMs);
     await this.verifyText(spec, text);
   }

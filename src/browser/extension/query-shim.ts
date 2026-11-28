@@ -153,13 +153,35 @@ export const QUERY_SHIM_SOURCE = `
     text: (el.textContent || '').trim().slice(0, 120),
   });
   const clean = (el) => (el === null || el === undefined ? '' : deepText(el).replace(/\\s+/g, ' ').trim().slice(0, 120));
+  const sameOrAncestor = (ancestor, node) => {
+    if (ancestor === node) return true;
+    let current = node;
+    for (let depth = 0; current !== null && current !== undefined && depth < 12; depth += 1) {
+      if (typeof ancestor.contains === 'function' && ancestor.contains(current)) return true;
+      const root = typeof current.getRootNode === 'function' ? current.getRootNode() : null;
+      current = current.parentNode ?? (root !== null && root !== undefined && root.host ? root.host : null);
+    }
+    return false;
+  };
+  const pointTarget = (x, y) => {
+    if (typeof document.elementFromPoint !== 'function') return null;
+    let target = document.elementFromPoint(x, y);
+    for (let depth = 0; target !== null && target.shadowRoot !== null && depth < 5; depth += 1) {
+      const inner = typeof target.shadowRoot.elementFromPoint === 'function'
+        ? target.shadowRoot.elementFromPoint(x, y)
+        : null;
+      if (inner === null || inner === target) break;
+      target = inner;
+    }
+    return target;
+  };
   const hitSummary = (el) => {
     const r = el.getBoundingClientRect();
     const x = r.left + r.width / 2;
     const y = r.top + r.height / 2;
-    const top = typeof document.elementFromPoint === 'function' ? document.elementFromPoint(x, y) : null;
+    const top = pointTarget(x, y);
     return {
-      ok: top !== null && (el === top || el.contains(top) || top.contains(el)),
+      ok: top !== null && (sameOrAncestor(el, top) || sameOrAncestor(top, el)),
       top: top === null ? null : summarize(top),
     };
   };
@@ -198,51 +220,72 @@ export const QUERY_SHIM_SOURCE = `
       const r = el.getBoundingClientRect();
       const x = r.left + r.width / 2;
       const y = r.top + r.height / 2;
-      // jsdom (and some unusual page states) has no hit-test API; treat that as an
-      // unobstructed request and let CdpPage.click fall back to the node's own click().
-      const top = typeof document.elementFromPoint === 'function' ? document.elementFromPoint(x, y) : null;
-      const ok = top !== null && (el === top || el.contains(top) || top.contains(el));
+      const top = pointTarget(x, y);
+      const ok = top !== null && (sameOrAncestor(el, top) || sameOrAncestor(top, el));
       return { x, y, ok, top: top === null ? null : summarize(top) };
     },
-    click(spec, index = 0) {
+    // Read-only actionability probe: find a point inside the target that is not covered by a
+    // sticky banner, overlay or dialog. CdpPage then dispatches all clicks with CDP Input events.
+    hitPoint(spec, index = 0) {
       const el = resolveList(spec).filter(visible)[index];
       if (!el) throw new Error('element not found: ' + JSON.stringify(spec));
-      if (typeof el.click !== 'function') throw new Error('element is not clickable: ' + JSON.stringify(spec));
-      el.click();
+      if (typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'center', inline: 'nearest' });
+      const r = el.getBoundingClientRect();
+      const viewWidth = window.innerWidth || document.documentElement.clientWidth || r.right;
+      const viewHeight = window.innerHeight || document.documentElement.clientHeight || r.bottom;
+      const left = Math.max(r.left, 0);
+      const right = Math.min(r.right, viewWidth);
+      const topY = Math.max(r.top, 0);
+      const bottom = Math.min(r.bottom, viewHeight);
+      const centerX = (left + right) / 2;
+      const centerY = (topY + bottom) / 2;
+      if (right - left < 1 || bottom - topY < 1) {
+        return { x: centerX, y: centerY, ok: false, top: null, reason: 'outside viewport' };
+      }
+      const fractions = [0.5, 0.25, 0.75, 0.1, 0.9];
+      const xs = unique(fractions.map((f) => left + (right - left) * f));
+      const ys = unique(fractions.map((f) => topY + (bottom - topY) * f));
+      for (const y of ys) {
+        for (const x of xs) {
+          const top = pointTarget(x, y);
+          if (top !== null && (sameOrAncestor(el, top) || sameOrAncestor(top, el))) {
+            return { x, y, ok: true, top: summarize(top), reason: '' };
+          }
+        }
+      }
+      const top = pointTarget(centerX, centerY);
+      return {
+        x: centerX, y: centerY, ok: false, top: top === null ? null : summarize(top),
+        reason: 'covered by another element',
+      };
     },
-    cancelDiscardDialog() {
+    // Trusted CDP clicks must focus the editor before Ctrl+A. Reading activeElement is safe;
+    // focusing or selecting the node in-page is not.
+    activeMatches(spec, index = 0) {
+      const el = resolveList(spec).filter(visible)[index];
+      if (!el) return false;
+      let active = document.activeElement;
+      for (let depth = 0; active !== null && active !== undefined && depth < 5; depth += 1) {
+        if (sameOrAncestor(el, active)) return true;
+        const root = active.shadowRoot;
+        const next = root !== null && root !== undefined && root.activeElement ? root.activeElement : null;
+        if (next === null || next === active) break;
+        active = next;
+      }
+      return false;
+    },
+    discardDialogCancelSpec() {
       const overlays = resolveList('.artdeco-modal-overlay--layer-confirmation, [role="alertdialog"]')
         .filter((el) => /discard this message/i.test(deepText(el).replace(/\\s+/g, ' ').trim()));
       for (const overlay of overlays) {
         const cancel = resolveList('button', overlay).filter(visible)
           .find((el) => /^cancel$/i.test(deepText(el).replace(/\\s+/g, ' ').trim()));
-        if (cancel === undefined || typeof cancel.click !== 'function') continue;
-        cancel.click();
-        if (overlay.parentElement !== null) overlay.parentElement.removeChild(overlay);
-        return true;
+        if (cancel === undefined) continue;
+        const token = 'jh-pin-' + (++pinCounter);
+        pinned.set(token, cancel);
+        return { pinned: token };
       }
-      return false;
-    },
-    focus(spec, index = 0) {
-      const el = resolveList(spec).filter(visible)[index];
-      if (!el) throw new Error('element not found: ' + JSON.stringify(spec));
-      if (typeof el.focus === 'function') el.focus();
-      const root = typeof el.getRootNode === 'function' ? el.getRootNode() : document;
-      const active = root && root.activeElement !== undefined ? root.activeElement : document.activeElement;
-      if (active !== el && !(active !== null && typeof el.contains === 'function' && el.contains(active))) {
-        throw new Error('element did not take focus: ' + JSON.stringify(spec));
-      }
-      // Select only this field's contents. A document-level Ctrl+A highlights the whole
-      // LinkedIn page when CDP mouse events fail to focus a contenteditable.
-      if (typeof el.select === 'function') el.select();
-      else if (typeof window.getSelection === 'function' && typeof document.createRange === 'function') {
-        const range = document.createRange();
-        range.selectNodeContents(el);
-        const selection = window.getSelection();
-        selection.removeAllRanges();
-        selection.addRange(range);
-      }
-      return true;
+      return null;
     },
     rect(spec, index = 0) {
       const el = resolveList(spec).filter(visible)[index];

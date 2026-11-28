@@ -21,6 +21,34 @@ const inboxHtml = fixture('inbox-list.html');
 const experienceHtml = fixture('profile-experience.html');
 const activityHtml = fixture('profile-activity.html');
 
+function argumentAt(expression: string, method: string): unknown {
+  const marker = `__jobhuntQuery.${method}(`;
+  const at = expression.indexOf(marker);
+  if (at < 0) throw new Error(`no ${method} call in ${expression}`);
+  const start = at + marker.length;
+  let quote: string | null = null;
+  let depth = 0;
+  for (let i = start; i < expression.length; i += 1) {
+    const char = expression[i] as string;
+    if (quote !== null) {
+      if (char === '\\') i += 1;
+      else if (char === quote) {
+        quote = null;
+        if (depth === 0 && (expression[i + 1] === ',' || expression[i + 1] === ')')) {
+          return JSON.parse(expression.slice(start, i + 1)) as unknown;
+        }
+      }
+    } else if (char === '"' || char === "'") quote = char;
+    else if (char === '{' || char === '[' || char === '(') depth += 1;
+    else if (char === '}' || char === ']' || char === ')') {
+      if (depth === 0) return JSON.parse(expression.slice(start, i)) as unknown;
+      depth -= 1;
+      if (depth === 0) return JSON.parse(expression.slice(start, i + 1)) as unknown;
+    }
+  }
+  throw new Error(`unterminated ${method} call`);
+}
+
 const dirs: string[] = [];
 afterEach(() => {
   for (const dir of dirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
@@ -87,13 +115,6 @@ class ParityChannel implements CdpChannel {
       this.pendingText = undefined;
     }
     const expression = String(msg.params?.expression ?? '');
-    // The extension activates LinkedIn's React Send button through the in-page shim rather than
-    // a CDP mouse event, so a send is delivered when that verified node is clicked.
-    if (expression.includes('__jobhuntQuery.click(') && expression.includes('"nameRegex":"^send"')
-      && this.pendingText !== undefined) {
-      this.bodies.push(this.pendingText);
-      this.pendingText = undefined;
-    }
     const result = this.resultFor(msg);
     Promise.resolve().then(() => this.handler?.({ id: msg.id, result }));
   }
@@ -179,6 +200,12 @@ class ParityChannel implements CdpChannel {
       value = this.html();
     } else if (expression.includes('__jobhuntQuery.title()')) {
       value = 'Parity fixture';
+    } else if (expression.includes('__jobhuntQuery.discardDialogCancelSpec()')) {
+      value = null;
+    } else if (expression.includes('__jobhuntQuery.activeMatches(')) {
+      value = true;
+    } else if (expression.includes('__jobhuntQuery.hitPoint(')) {
+      value = { x: 10, y: 20, ok: true, top: null };
     } else if (expression.includes('__jobhuntQuery.hitTest(')) {
       value = { x: 10, y: 20, ok: true, top: null };
     } else if (expression.includes('__jobhuntQuery.point(')) {
@@ -205,6 +232,7 @@ class ShimChannel implements CdpChannel {
   private insertedAfterFirstHtml = false;
   private pendingInsertAfterResponse: string | undefined;
   private readonly dropdowns = new Map<string, { menu: HTMLElement; parent: Element }>();
+  private mouseSpec: unknown = undefined;
 
   constructor(options: ShimOptions = {}) {
     this.options = options;
@@ -286,6 +314,37 @@ class ShimChannel implements CdpChannel {
     } as DOMRect);
   }
 
+  /** Translate a CDP click into a DOM click in jsdom for real-shim parity tests. */
+  private resolveClickable(spec: unknown, root: ParentNode = document): Element[] {
+    if (typeof spec === 'string') return Array.from(root.querySelectorAll(spec));
+    if (spec === null || typeof spec !== 'object') return [];
+    const record = spec as Record<string, unknown>;
+    let list: Element[];
+    if (record.within !== undefined) {
+      const hosts = this.resolveClickable(record.within, root);
+      const inner = { ...record };
+      delete inner.within;
+      delete inner.index;
+      list = hosts.flatMap((host) => this.resolveClickable(inner, host));
+    } else if (typeof record.selector === 'string') {
+      list = Array.from(root.querySelectorAll(record.selector));
+    } else if (typeof record.role === 'string') {
+      list = Array.from(root.querySelectorAll('*')).filter((el) =>
+        (el.getAttribute('role') ?? el.tagName.toLowerCase()) === String(record.role).toLowerCase());
+    } else {
+      list = Array.from(root.querySelectorAll('*'));
+    }
+    if (typeof record.hasText === 'string') {
+      list = list.filter((el) => (el.textContent ?? '').includes(String(record.hasText)));
+    }
+    if (typeof record.nameRegex === 'string') {
+      const regex = new RegExp(record.nameRegex, typeof record.nameFlags === 'string' ? record.nameFlags : 'i');
+      list = list.filter((el) => regex.test(el.getAttribute('aria-label') ?? (el.textContent ?? '').trim()));
+    }
+    if (typeof record.index === 'number') return list[record.index] === undefined ? [] : [list[record.index]!];
+    return list;
+  }
+
   private appendMessage(text: string): void {
     const list = document.querySelector('.msg-s-message-list') as HTMLElement | null;
     if (list === null) return;
@@ -350,8 +409,15 @@ class ShimChannel implements CdpChannel {
       this.respond(msg, {});
       return;
     }
+    if (msg.method === 'Input.dispatchMouseEvent' && msg.params?.type === 'mouseReleased') {
+      const target = this.resolveClickable(this.mouseSpec)[0];
+      target?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+      this.respond(msg, {});
+      return;
+    }
     if (msg.method === 'Runtime.evaluate') {
       const expression = String(msg.params?.expression ?? '');
+      if (expression.includes('__jobhuntQuery.hitPoint(')) this.mouseSpec = argumentAt(expression, 'hitPoint');
       if (expression.includes('__jobhuntRenderSettle(')) {
         this.respond(msg, { result: { value: true } });
         return;

@@ -14,8 +14,9 @@ describe('MV3 extension manifest', () => {
     expect(manifest.manifest_version).toBe(3);
     expect(manifest.background).toMatchObject({ service_worker: 'background.js', type: 'module' });
     expect(manifest.permissions).toEqual(expect.arrayContaining([
-      'debugger', 'cookies', 'tabs', 'tabGroups', 'nativeMessaging', 'storage',
+      'debugger', 'tabs', 'tabGroups', 'nativeMessaging', 'storage',
     ]));
+    expect(manifest.permissions).not.toContain('cookies');
     expect(manifest.host_permissions).toEqual(['https://www.linkedin.com/*']);
   });
 

@@ -158,14 +158,16 @@ describe('extension popup', () => {
     expect(document.body.textContent).not.toMatch(/token|bearer|dashboard/i);
   });
 
-  it('reports ready while idle before the first CDP reply when the owned tab is attached', async () => {
+  it('does not claim ready while the native bridge is still connecting', async () => {
     const idle = { ...ready, nativeBridge: 'connecting' };
     stubChrome(vi.fn().mockResolvedValue({ ok: true, status: idle }));
 
     popup = await import('../../extension/popup.js');
     await flush();
 
-    expect(document.querySelector('#overall')?.textContent).toBe('Ready');
+    expect(document.querySelector('#overall')?.textContent).toBe('Connecting…');
+    expect(document.querySelector('#overall')?.getAttribute('data-state')).toBe('warn');
+    expect(document.querySelector('#status-detail')?.textContent).toBe('Waiting for the native bridge');
     expect(document.querySelector('#native-bridge')?.textContent).toBe('Connecting…');
   });
 
