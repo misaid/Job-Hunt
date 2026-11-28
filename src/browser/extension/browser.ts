@@ -629,9 +629,24 @@ export class CdpExtensionBrowser implements Browser {
     }, { now: this.now });
   }
 
+  /** A dropdown item is usable only when its vanityName matches the whole slug, not merely a prefix. */
+  private inviteHrefMatchesSlug(href: string, slug: string): boolean {
+    const match = /(?:^|[?&])vanityName=([^&#]*)/i.exec(href);
+    if (match === null) return false;
+    const raw = match[1] ?? '';
+    const value = (() => {
+      try {
+        return decodeURIComponent(raw);
+      } catch {
+        return raw;
+      }
+    })();
+    return value.toLowerCase() === slug.toLowerCase();
+  }
+
   /**
    * Profiles that lead with Follow keep Connect behind an exact-name More menu. Only the top card's
-   * trigger is used when it exists, and a Connect item naming another vanity belongs to a stranger.
+   * trigger and dropdown are used when that card exists; a Connect item naming another vanity is a stranger's.
    */
   private async openInviteFromMoreMenu(slug: string): Promise<boolean> {
     const scoped = (await this.page.count(SELECTORS.profileActions).catch(() => 0)) > 0;
@@ -641,20 +656,26 @@ export class CdpExtensionBrowser implements Browser {
       nameRegex: SELECTORS.moreButton.source,
       nameFlags: SELECTORS.moreButton.flags,
     };
+    // LinkedIn renders the top card after its load events; give the exact-name trigger time to appear.
+    if (scoped) await this.page.waitForSelector(more, 8_000).catch(() => undefined);
     const moreCount = await this.page.count(more).catch(() => 0);
     for (let index = 0; index < moreCount; index += 1) {
       await this.page.clickFirstActionable({ ...more, index }).catch(() => undefined);
-      if (!(await this.page.waitForSelector(SELECTORS.dropdownMenu, 5_000))) continue;
+      const dropdown: SelectorSpec = scoped
+        ? { within: SELECTORS.profileActions, selector: SELECTORS.dropdownMenu }
+        : SELECTORS.dropdownMenu;
+      if (!(await this.page.waitForSelector(dropdown, 5_000))) continue;
+      // Restrict resolution to dropdown items: an inner <span> has the same accessible name but no href.
       const item: SelectorSpec = {
-        within: SELECTORS.dropdownMenu,
+        within: dropdown,
+        selector: SELECTORS.dropdownItem,
         nameRegex: SELECTORS.connectMenuItem.source,
         nameFlags: SELECTORS.connectMenuItem.flags,
       };
-      // Inspect hrefs before activating: LinkedIn's Connect items carry vanityName for their recipient.
       const candidates = await this.page.resolve(item).catch(() => []);
       for (let itemIndex = candidates.length - 1; itemIndex >= 0; itemIndex -= 1) {
         const href = candidates[itemIndex]?.href ?? '';
-        if (href.includes('vanityName=') && !href.includes(`vanityName=${slug}`)) continue;
+        if (!this.inviteHrefMatchesSlug(href, slug)) continue;
         await this.page.clickFirstActionable({ ...item, index: itemIndex }).catch(() => undefined);
         if (await this.page.waitForSelector(SELECTORS.inviteDialog, 5_000)) return true;
       }
