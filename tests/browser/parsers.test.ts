@@ -34,6 +34,15 @@ describe('extractJsonBlobs', () => {
 });
 
 describe('parseConnectionsHtml', () => {
+  it('keeps the first card when the page starts with a connection', () => {
+    const html = '<li class="mn-connection-card"><a href="/in/first-person/"><span class="mn-connection-card__name">First Person</span></a></li>'
+      + '<li class="mn-connection-card"><a href="/in/second-person/"><span class="mn-connection-card__name">Second Person</span></a></li>';
+    expect(parseConnectionsHtml(html)).toEqual([
+      { profileSlug: 'first-person', name: 'First Person' },
+      { profileSlug: 'second-person', name: 'Second Person' },
+    ]);
+  });
+
   it('reads names and slugs from connection cards and ignores unrelated profile links', () => {
     const html = `
       <li class="mn-connection-card">

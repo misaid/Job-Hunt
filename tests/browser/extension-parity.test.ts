@@ -45,6 +45,8 @@ interface ParityOptions {
   bodies?: string[];
   html?: string;
   htmlByUrl?: Record<string, string>;
+  /** Successive HTML snapshots returned after each connections-page scroll. */
+  connectionPages?: string[];
   counts?: Record<string, number>;
   captures?: MediaCaptureInput[];
   /** Simulate an HTTP status from LinkedIn's place lookup. */
@@ -60,6 +62,7 @@ class ParityChannel implements CdpChannel {
   private handler: ((msg: CdpResponse) => void) | null = null;
   private url = 'https://www.linkedin.com/feed/';
   private bodies: string[];
+  private connectionScrolls = 0;
   private pendingText: string | undefined;
   private pinCounter = 0;
   private readonly options: ParityOptions;
@@ -96,6 +99,9 @@ class ParityChannel implements CdpChannel {
   }
 
   private html(): string {
+    if (this.url.includes('/invite-connect/connections/') && this.options.connectionPages?.length) {
+      return this.options.connectionPages[Math.min(this.connectionScrolls, this.options.connectionPages.length - 1)] ?? '';
+    }
     if (this.options.html !== undefined) return this.options.html;
     for (const [needle, html] of Object.entries(this.options.htmlByUrl ?? {})) {
       if (this.url.includes(needle)) return html;
@@ -146,6 +152,7 @@ class ParityChannel implements CdpChannel {
     if (msg.method !== 'Runtime.evaluate') return {};
     const expression = String(msg.params?.expression ?? '');
     let value: unknown;
+    if (expression.includes('scrollTop') && expression.includes('scrollHeight')) this.connectionScrolls += 1;
     if (this.options.failRead && expression.includes('__jobhuntQuery.html({')) {
       return { error: { message: 'raw CDP read exploded' } };
     }
@@ -578,6 +585,24 @@ describe('browser method parity', () => {
     const navigations = channel.sent.filter((msg) => msg.method === 'Page.navigate');
     expect(navigations).toHaveLength(1);
     expect(navigations[0]?.params?.url).toBe('https://www.linkedin.com/mynetwork/invite-connect/connections/');
+  });
+
+  it('checkRelationship scrolls lazy connections cards while keeping one navigation', async () => {
+    const first = '<li class="mn-connection-card"><a href="/in/dana-reed/"><span class="mn-connection-card__name">Dana Reed</span></a></li>';
+    const later = `${first}<li class="mn-connection-card"><a href="/in/late-target/"><span class="mn-connection-card__name">Late Target</span></a></li>`;
+    const { browser, channel } = harness({ connectionPages: [first, later] });
+
+    await expect(browser.checkRelationship(['late-target'])).resolves.toEqual([
+      { slug: 'late-target', relationship: 'connected', degree: 1 },
+    ]);
+
+    const navigations = channel.sent.filter((msg) => msg.method === 'Page.navigate');
+    const scrolls = channel.sent.filter(
+      (msg) => msg.method === 'Runtime.evaluate'
+        && String(msg.params?.expression).includes('scrollHeight'),
+    );
+    expect(navigations).toHaveLength(1);
+    expect(scrolls).toHaveLength(1);
   });
 
   it('searchJobs returns searchedLocation and the parsed jobs', async () => {
