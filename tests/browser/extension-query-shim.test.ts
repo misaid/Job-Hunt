@@ -23,8 +23,28 @@ interface Shim {
   scrollTop(spec: unknown, value?: number): number;
   scrollIntoView(spec: unknown): void;
   html(spec?: unknown): string;
+  cancelDiscardDialog(): boolean;
   url(): string;
   title(): string;
+  diagnostics(): {
+    url: string;
+    title: string;
+    readyState: string;
+    activeElement: { tag: string; ariaLabel: string; text: string } | null;
+    dialogs: number;
+    messageControls: Array<{
+      tag: string; text: string; ariaLabel: string; href: string; visible: boolean;
+      hit: { ok: boolean; top: { tag: string; href: string; text: string } | null };
+    }>;
+    bubbleCount: number;
+    conversationBubbles: Array<{
+      active: boolean;
+      header: string;
+      editors: string[];
+      bodies: string[];
+      sendButtons: Array<{ text: string; disabled: boolean; ariaDisabled: string }>;
+    }>;
+  };
 }
 
 declare global {
@@ -124,6 +144,84 @@ describe('QUERY_SHIM_SOURCE', () => {
     expect(q.scrollTop('[data-test="bubble"]', 12)).toBe(12);
     expect(q.url()).toBe(window.location.href);
     expect(q.title()).toBe('Ada Lovelace');
+  });
+
+  it('dumps message controls and conversation state for debugging', () => {
+    const link = document.createElement('a');
+    link.setAttribute('aria-label', 'Message Grace Hopper');
+    link.href = 'https://www.linkedin.com/messaging/compose/?recipient=abc';
+    link.textContent = 'Message';
+    document.body.prepend(link);
+    const bubble = document.querySelector('#interop-outlet')!.shadowRoot!.querySelector('[data-test="bubble"]')!;
+    bubble.classList.add('msg-overlay-conversation-bubble', 'msg-overlay-conversation-bubble--is-active');
+    const editor = document.createElement('div');
+    editor.setAttribute('contenteditable', 'true');
+    editor.setAttribute('role', 'textbox');
+    bubble.appendChild(editor);
+    const q = window.__jobhuntQuery!;
+    const dump = q.diagnostics();
+    expect(dump.url).toBe(window.location.href);
+    expect(dump.title).toBe('Ada Lovelace');
+    expect(dump.messageControls).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        tag: 'a', text: 'Message', ariaLabel: 'Message Grace Hopper', href: link.href,
+      }),
+    ]));
+    expect(dump.conversationBubbles[0]).toMatchObject({
+      header: expect.stringContaining('Grace Hopper'),
+      editors: [''],
+      sendButtons: [expect.objectContaining({ text: 'Send' })],
+    });
+  });
+
+  it('matches role names with leading whitespace in the visible label', () => {
+    const button = document.createElement('button');
+    button.id = 'whitespace-send';
+    button.innerHTML = '\n      Send\n    ';
+    document.body.appendChild(button);
+    const q = window.__jobhuntQuery!;
+    const matches = q.resolve({ role: 'button', nameRegex: '^send$' });
+    expect(matches.some((element) => element.html.includes('whitespace-send'))).toBe(true);
+  });
+
+  it('cancels the discard-message dialog without discarding the draft', () => {
+    const overlay = document.createElement('div');
+    overlay.className = 'artdeco-modal-overlay--layer-confirmation';
+    overlay.innerHTML = `
+      <div role="alertdialog">
+        <p>Leave? Are you sure you want to discard this message?</p>
+        <button data-test="cancel">Cancel</button>
+        <button data-test="discard">Discard</button>
+      </div>
+    `;
+    document.body.appendChild(overlay);
+    const cancel = overlay.querySelector('[data-test="cancel"]')!;
+    const discard = overlay.querySelector('[data-test="discard"]')!;
+    const cancelSpy = vi.spyOn(cancel, 'click');
+    const discardSpy = vi.spyOn(discard, 'click');
+    const q = window.__jobhuntQuery!;
+    expect(q.cancelDiscardDialog()).toBe(true);
+    expect(cancelSpy).toHaveBeenCalledTimes(1);
+    expect(discardSpy).not.toHaveBeenCalled();
+    expect(overlay.isConnected).toBe(false);
+  });
+
+  it('leaves unrelated confirmation dialogs alone', () => {
+    const overlay = document.createElement('div');
+    overlay.className = 'artdeco-modal-overlay--layer-confirmation';
+    overlay.innerHTML = `
+      <div role="alertdialog">
+        <p>Delete this job?</p>
+        <button data-test="cancel">Cancel</button>
+        <button data-test="delete">Delete</button>
+      </div>
+    `;
+    document.body.appendChild(overlay);
+    const cancelSpy = vi.spyOn(overlay.querySelector('[data-test="cancel"]')!, 'click');
+    const q = window.__jobhuntQuery!;
+    expect(q.cancelDiscardDialog()).toBe(false);
+    expect(cancelSpy).not.toHaveBeenCalled();
+    expect(overlay.isConnected).toBe(true);
   });
 
   it('reports when a premium overlay covers the intended click point', () => {

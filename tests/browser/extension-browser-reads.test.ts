@@ -10,6 +10,7 @@ const profileHtml = fixture('profile.html');
 const searchHtml = fixture('search.html');
 const jobsHtml = fixture('jobs.html');
 const threadHtml = fixture('thread-overlay.html');
+const inboxHtml = fixture('inbox-list.html');
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -39,6 +40,7 @@ class StubChannel implements CdpChannel {
   private readonly geo: unknown;
   private readonly onEvaluate?: (expression: string) => void;
   private pinCounter = 0;
+  private inboxOpen = false;
 
   constructor(opts: StubOptions = {}) {
     this.cookieValue = opts.cookieValue ?? 'x'.repeat(120);
@@ -93,6 +95,17 @@ class StubChannel implements CdpChannel {
     }
     if (msg.method !== 'Runtime.evaluate') return {};
     const expression = String(msg.params?.expression ?? '');
+    if (expression.includes('__jobhuntQuery.count(') && expression.includes('msg-conversation-card')) {
+      return { result: { value: this.inboxOpen ? 1 : 0 } };
+    }
+    if (expression.includes('__jobhuntQuery.count(') && expression.includes('msg-overlay-list-bubble-header__button')) {
+      return { result: { value: 1 } };
+    }
+    if (expression.includes('__jobhuntQuery.click(') && expression.includes('msg-overlay-list-bubble-header__button')) {
+      this.inboxOpen = true;
+      return { result: { value: true } };
+    }
+    if (expression.includes('shadowRoot?.innerHTML')) return { result: { value: inboxHtml } };
     if (expression.includes('fetch(')) return { result: { value: this.geo } };
     if (expression.includes('__jobhuntQuery.pin(')) return { result: { value: `pin-${++this.pinCounter}` } };
     if (expression.includes('__jobhuntQuery.release(')) return { result: { value: true } };
@@ -104,7 +117,10 @@ class StubChannel implements CdpChannel {
     if (expression.includes('__jobhuntQuery.hitTest(')) return { result: { value: { x: 60, y: 40, ok: true, top: null } } };
     if (expression.includes('__jobhuntQuery.point(')) return { result: { value: { x: 60, y: 40 } } };
     if (expression.includes('__jobhuntQuery.count(')) {
-      if (expression.includes('msg-overlay-conversation-bubble') || expression.includes('contenteditable') || expression.includes('Message')) return { result: { value: 1 } };
+      if (expression.includes('msg-overlay-conversation-bubble') || expression.includes('contenteditable')
+        || expression.includes('Message') || expression.includes('"nameRegex":"^message$"')) {
+        return { result: { value: 1 } };
+      }
       return { result: { value: 0 } };
     }
     if (expression.includes('__jobhuntQuery.resolve(')) {
@@ -176,6 +192,17 @@ describe('CdpExtensionBrowser reads', () => {
     expect(result.searchedLocation).toBe('Denver, Colorado');
     expect(result.jobs.length).toBeGreaterThan(0);
     expect(channel.navigations().some((url) => url.includes('geoId=1041001'))).toBe(true);
+  });
+
+  it('expands a collapsed Messaging dock before reading the inbox list', async () => {
+    const { browser, channel } = browserFor();
+    const rows = await browser.readInboxList();
+    expect(rows.length).toBeGreaterThan(0);
+    expect(channel.sent.some((msg) => msg.method === 'Runtime.evaluate'
+      && String(msg.params?.expression).includes('__jobhuntQuery.click(')
+      && String(msg.params?.expression).includes('msg-overlay-list-bubble-header__button'))).toBe(true);
+    expect(channel.sent.some((msg) => msg.method === 'Runtime.evaluate'
+      && String(msg.params?.expression).includes('shadowRoot?.innerHTML'))).toBe(true);
   });
 
   it('refuses to read a thread when no matching conversation appears', async () => {

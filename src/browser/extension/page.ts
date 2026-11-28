@@ -86,7 +86,35 @@ export class CdpPage {
     });
   }
 
+  /**
+   * Cancel a blocking JavaScript dialog (for example LinkedIn's unsent-draft beforeunload prompt).
+   * Accepting would discard the draft, so always dismiss. No dialog is a normal error and is ignored.
+   */
+  private async cancelBlockingDialog(): Promise<void> {
+    await this.transport.send(
+      'Page.handleJavaScriptDialog', { accept: false }, Math.min(this.timeoutMs, 5_000),
+    ).catch(() => undefined);
+  }
+
+  /** Cancel LinkedIn's DOM confirm dialog for an unsent draft; Cancel keeps the text. */
+  async cancelDiscardDialog(): Promise<boolean> {
+    return this.eval<boolean>('window.__jobhuntQuery.cancelDiscardDialog()');
+  }
+
   async goto(url: string): Promise<void> {
+    await this.cancelBlockingDialog();
+    await this.transport.send('Page.enable', {}, this.timeoutMs);
+    await this.transport.send('Runtime.enable', {}, this.timeoutMs);
+    // Pre-navigation checks need the shim on the current document. A second install after
+    // navigation covers the new document when the tab really has to move.
+    await this.install();
+    const cancelled = await this.cancelDiscardDialog().catch(() => false);
+    const currentUrl = await this.url().catch(() => '');
+    if (currentUrl === url) {
+      await this.wait('document.readyState !== "loading"', 30_000);
+      return;
+    }
+
     const watchEvents = this.transport.supportsEvents !== false;
     const navigated = watchEvents
       ? this.onceEvent(
@@ -96,17 +124,29 @@ export class CdpPage {
       )
       : undefined;
     const loaded = watchEvents ? this.onceEvent('Page.loadEventFired', () => true, 30_000) : undefined;
-    await this.transport.send('Page.enable', {}, this.timeoutMs);
-    await this.transport.send('Runtime.enable', {}, this.timeoutMs);
-    await this.transport.send('Page.navigate', { url }, 30_000);
-    if (navigated !== undefined && loaded !== undefined) {
-      // Install into the committed document; the outgoing document is gone by now.
-      await navigated;
+    // Either watcher can time out before the other is awaited (or while install() throws).
+    // Mark both as handled immediately so a navigation failure cannot crash the server process.
+    navigated?.catch(() => undefined);
+    loaded?.catch(() => undefined);
+    // LinkedIn raises beforeunload when an unsent draft is open. The dialog can appear after
+    // Page.navigate returns, so cancel it as it opens instead of accepting and losing the draft.
+    const offDialog = watchEvents ? this.transport.onEvent((msg) => {
+      if (msg.method !== 'Page.javascriptDialogOpening') return;
+      void this.transport.send('Page.handleJavaScriptDialog', { accept: false }, 5_000).catch(() => undefined);
+    }) : undefined;
+    try {
+      await this.transport.send('Page.navigate', { url }, 30_000);
+      if (navigated !== undefined && loaded !== undefined) {
+        // Install into the committed document; the outgoing document is gone by now.
+        await navigated;
+        await this.install();
+        await loaded;
+      }
       await this.install();
-      await loaded;
+      await this.wait('document.readyState !== "loading"', 30_000);
+    } finally {
+      offDialog?.();
     }
-    await this.install();
-    await this.wait('document.readyState !== "loading"', 30_000);
   }
 
   html(): Promise<string> { return this.eval<string>('window.__jobhuntQuery.html()'); }
@@ -115,6 +155,8 @@ export class CdpPage {
     return this.eval<string>(`window.__jobhuntQuery.html(${JSON.stringify(encodeSelectorSpec(spec))})`, timeoutMs);
   }
   content(): Promise<string> { return this.html(); }
+  /** Compact, structured page state written beside every artifact for fast triage. */
+  diagnostics(): Promise<unknown> { return this.eval<unknown>('window.__jobhuntQuery.diagnostics()'); }
   url(): Promise<string> { return this.eval<string>('window.__jobhuntQuery.url()'); }
   title(): Promise<string> { return this.eval<string>('window.__jobhuntQuery.title()'); }
 
@@ -169,34 +211,77 @@ export class CdpPage {
   }
 
   async click(spec: unknown, index = 0, timeoutMs = this.timeoutMs): Promise<void> {
-    const hit = await this.eval<{ x: number; y: number; ok: boolean }>(
-      `window.__jobhuntQuery.hitTest(${JSON.stringify(encodeSelectorSpec(spec))}, ${index})`, timeoutMs,
+    const encoded = encodeSelectorSpec(spec);
+    const hit = await this.eval<{ x: number; y: number; ok: boolean; top: unknown }>(
+      `window.__jobhuntQuery.hitTest(${JSON.stringify(encoded)}, ${index})`, timeoutMs,
     );
     // LinkedIn's sticky upsell banners can cover a real control at its centre. A raw
     // coordinate click would go to the banner, so click the verified node itself instead.
     if (!hit.ok) {
-      await this.eval<void>(`window.__jobhuntQuery.click(${JSON.stringify(encodeSelectorSpec(spec))}, ${index})`, timeoutMs);
+      await this.eval<void>(`window.__jobhuntQuery.click(${JSON.stringify(encoded)}, ${index})`, timeoutMs);
       return;
     }
-    const { x, y } = hit;
+    await this.dispatchClick(hit.x, hit.y, timeoutMs);
+  }
+
+  /**
+   * Click the first matching control that is actually on top at its own centre. LinkedIn's sticky
+   * Premium banner permanently covers the first "Message" link on a profile, which sends the browser
+   * to the upsell page when clicked. Input.dispatchMouseEvent at a later match also fails to trigger
+   * LinkedIn's messaging interop in regular Chrome, while the node's own click() works, so this
+   * verifies actionability by hit test but activates the node directly.
+   */
+  async clickFirstActionable(spec: unknown, timeoutMs = this.timeoutMs): Promise<void> {
+    const encoded = encodeSelectorSpec(spec);
+    const count = await this.count(spec, timeoutMs);
+    let lastError = 'no matching element';
+    for (let index = 0; index < count; index += 1) {
+      try {
+        const hit = await this.eval<{ x: number; y: number; ok: boolean; top: unknown }>(
+          `window.__jobhuntQuery.hitTest(${JSON.stringify(encoded)}, ${index})`, timeoutMs,
+        );
+        if (!hit.ok) {
+          lastError = `match ${index} is covered by another element`;
+          continue;
+        }
+        await this.eval<void>(`window.__jobhuntQuery.click(${JSON.stringify(encoded)}, ${index})`, timeoutMs);
+        return;
+      } catch (err) {
+        lastError = err instanceof Error ? err.message : String(err);
+      }
+    }
+    throw new Error(`no actionable element for ${JSON.stringify(encoded)}: ${lastError}`);
+  }
+
+  /**
+   * Verify a pinned control resolves, then activate the node directly. LinkedIn's React buttons do
+   * not reliably receive CDP mouse events in regular Chrome, and a confirmation overlay may cover
+   * them even after Cancel, so an obstructed hit test is not a reason to skip activation.
+   */
+  async clickVerifiedNode(spec: unknown, index = 0, timeoutMs = this.timeoutMs): Promise<void> {
+    const encoded = encodeSelectorSpec(spec);
+    await this.eval<{ ok: boolean; top: unknown }>(
+      `window.__jobhuntQuery.hitTest(${JSON.stringify(encoded)}, ${index})`, timeoutMs,
+    );
+    await this.eval<void>(`window.__jobhuntQuery.click(${JSON.stringify(encoded)}, ${index})`, timeoutMs);
+  }
+
+  private async dispatchClick(x: number, y: number, timeoutMs: number): Promise<void> {
     await this.transport.send('Input.dispatchMouseEvent', {
-      type: 'mousePressed', x, y, button: 'left', clickCount: 1,
+      type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1,
     }, timeoutMs);
     await this.transport.send('Input.dispatchMouseEvent', {
-      type: 'mouseReleased', x, y, button: 'left', clickCount: 1,
+      type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: 1,
     }, timeoutMs);
   }
 
-  /** Replaces the field's existing contents: LinkedIn keeps drafts across conversations. */
+  /**
+   * Replaces the field's contents without a document-level Ctrl+A. LinkedIn's contenteditable does not
+   * reliably take focus from CDP mouse events in regular Chrome, which leaves the whole page selected
+   * and sends the text nowhere. Focus the node in-page and select only its contents before inserting.
+   */
   async fill(spec: unknown, text: string): Promise<void> {
-    await this.click(spec);
-    const modifier = { key: 'Control', code: 'ControlLeft', windowsVirtualKeyCode: 17, nativeVirtualKeyCode: 17, modifiers: 2 };
-    await this.transport.send('Input.dispatchKeyEvent', { type: 'keyDown', ...modifier }, this.timeoutMs);
-    await this.transport.send('Input.dispatchKeyEvent', {
-      type: 'keyDown', key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65, nativeVirtualKeyCode: 65, modifiers: 2,
-    }, this.timeoutMs);
-    await this.transport.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'a', code: 'KeyA' }, this.timeoutMs);
-    await this.transport.send('Input.dispatchKeyEvent', { type: 'keyUp', ...modifier }, this.timeoutMs);
+    await this.eval<void>(`window.__jobhuntQuery.focus(${JSON.stringify(encodeSelectorSpec(spec))}, 0)`, this.timeoutMs);
     await this.transport.send('Input.insertText', { text }, this.timeoutMs);
     await this.verifyText(spec, text);
   }

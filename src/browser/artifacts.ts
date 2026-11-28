@@ -5,6 +5,8 @@ import { AppError } from '../errors.js';
 export interface PageLike {
   screenshot(options: { path: string; fullPage: boolean }): Promise<unknown>;
   content(): Promise<string>;
+  /** Optional structured page state. Kept separate from the full HTML dump for fast triage. */
+  diagnostics?(): Promise<unknown>;
 }
 
 export interface CaptureOptions {
@@ -37,6 +39,13 @@ export async function captureArtifacts(
     fs.writeFileSync(path.join(target, 'page.html'), await page.content());
   } catch {
     // Same: diagnostics are best-effort.
+  }
+  if (page.diagnostics !== undefined) {
+    try {
+      fs.writeFileSync(path.join(target, 'diagnostics.json'), JSON.stringify(await page.diagnostics(), null, 2));
+    } catch {
+      // Same: diagnostics are best-effort.
+    }
   }
   return target;
 }

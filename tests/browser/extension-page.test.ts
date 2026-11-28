@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { CdpPage } from '../../src/browser/extension/page.js';
 import type { CdpEvent, CdpTransport } from '../../src/browser/extension/transport.js';
 
@@ -8,6 +8,8 @@ class ScriptedTransport implements CdpTransport {
   readonly calls: Call[] = [];
   phase = 'old';
   editorText = '';
+  omitFrameEvent = false;
+  emitDialogOnNavigate = false;
   evalReply: unknown | ((expression: string) => unknown) | undefined;
   private readonly events = new Set<(msg: CdpEvent) => void>();
 
@@ -15,8 +17,13 @@ class ScriptedTransport implements CdpTransport {
     this.calls.push({ method, params, phase: this.phase });
     if (method === 'Page.navigate') {
       queueMicrotask(() => {
+        if (this.emitDialogOnNavigate) {
+          this.emit({ method: 'Page.javascriptDialogOpening', params: { type: 'beforeunload', message: 'Leave site?' } });
+        }
         this.phase = 'new';
-        this.emit({ method: 'Page.frameNavigated', params: { frame: { id: 'main', url: params?.url } } });
+        if (!this.omitFrameEvent) {
+          this.emit({ method: 'Page.frameNavigated', params: { frame: { id: 'main', url: params?.url } } });
+        }
         this.emit({ method: 'Page.loadEventFired', params: {} });
       });
     }
@@ -51,25 +58,96 @@ class ScriptedTransport implements CdpTransport {
 }
 
 describe('CdpPage', () => {
-  it('enables CDP domains and installs the shim only after the navigation commits', async () => {
+  it('installs the shim again after the navigation commits', async () => {
     const transport = new ScriptedTransport();
     const page = new CdpPage(transport);
     await page.goto('https://www.linkedin.com/feed/');
     expect(transport.calls.map((call) => call.method)).toEqual(expect.arrayContaining(['Page.enable', 'Runtime.enable', 'Page.navigate']));
     const installs = transport.calls.filter((call) => call.method === 'Runtime.evaluate' && String(call.params?.expression).includes('__jobhuntQuery ='));
     expect(installs.length).toBeGreaterThan(0);
-    expect(installs.every((call) => call.phase === 'new')).toBe(true);
-    expect(transport.calls.findIndex((call) => call.method === 'Page.navigate'))
-      .toBeLessThan(installs[0] === undefined ? -1 : transport.calls.indexOf(installs[0]!));
+    expect(installs.some((call) => call.phase === 'new')).toBe(true);
   });
 
-  it('clears the editor before inserting approved text and verifies the result', async () => {
+  it('cancels a blocking JavaScript dialog before enabling CDP domains', async () => {
+    const transport = new ScriptedTransport();
+    const page = new CdpPage(transport);
+    await page.goto('https://www.linkedin.com/feed/');
+    const dismiss = transport.calls.findIndex((call) => call.method === 'Page.handleJavaScriptDialog');
+    expect(dismiss).toBeGreaterThanOrEqual(0);
+    expect(transport.calls[dismiss]?.params).toEqual({ accept: false });
+    expect(dismiss).toBeLessThan(transport.calls.findIndex((call) => call.method === 'Page.enable'));
+  });
+
+  it('cancels a dialog opened by the navigation itself', async () => {
+    const transport = new ScriptedTransport();
+    transport.emitDialogOnNavigate = true;
+    const page = new CdpPage(transport);
+    await page.goto('https://www.linkedin.com/feed/');
+    const navigate = transport.calls.findIndex((call) => call.method === 'Page.navigate');
+    expect(transport.calls.slice(navigate + 1).some((call) => call.method === 'Page.handleJavaScriptDialog'
+      && call.params?.accept === false)).toBe(true);
+  });
+
+  it('cancels LinkedIn discard dialogs before navigating away', async () => {
+    const transport = new ScriptedTransport();
+    const target = 'https://www.linkedin.com/feed/';
+    transport.evalReply = (expression) => {
+      if (expression.includes('__jobhuntQuery.cancelDiscardDialog()')) return true;
+      if (expression.includes('__jobhuntQuery.url()')) return 'https://www.linkedin.com/in/mohamed-said-ba5484287/';
+      return undefined;
+    };
+    const page = new CdpPage(transport);
+    await page.goto(target);
+    const cancel = transport.calls.findIndex((call) => call.method === 'Runtime.evaluate'
+      && String(call.params?.expression).includes('__jobhuntQuery.cancelDiscardDialog()'));
+    const navigate = transport.calls.findIndex((call) => call.method === 'Page.navigate');
+    expect(cancel).toBeGreaterThanOrEqual(0);
+    expect(navigate).toBeGreaterThan(cancel);
+  });
+
+  it('does not navigate when the tab is already on the requested URL', async () => {
+    const transport = new ScriptedTransport();
+    const target = 'https://www.linkedin.com/in/mohamed-said-ba5484287/';
+    transport.evalReply = (expression) => {
+      if (expression.includes('__jobhuntQuery.cancelDiscardDialog()')) return false;
+      if (expression.includes('__jobhuntQuery.url()')) return target;
+      return undefined;
+    };
+    const page = new CdpPage(transport);
+    await page.goto(target);
+    expect(transport.calls.some((call) => call.method === 'Page.navigate')).toBe(false);
+  });
+
+  it('rejects a navigation without an unhandled load-event timeout', async () => {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown): void => { unhandled.push(reason); };
+    process.on('unhandledRejection', onUnhandled);
+    vi.useFakeTimers();
+    try {
+      const transport = new ScriptedTransport();
+      transport.omitFrameEvent = true;
+      const page = new CdpPage(transport);
+      const navigation = page.goto('https://www.linkedin.com/feed/');
+      const assertion = expect(navigation).rejects.toThrow(/Timed out waiting for Page.frameNavigated/);
+      await vi.advanceTimersByTimeAsync(0);
+      await vi.advanceTimersByTimeAsync(30_000);
+      await assertion;
+      await vi.advanceTimersByTimeAsync(0);
+      expect(unhandled).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+      process.off('unhandledRejection', onUnhandled);
+    }
+  });
+
+  it('focuses the editor and selects only its contents before inserting approved text', async () => {
     const transport = new ScriptedTransport();
     const page = new CdpPage(transport);
     await page.fill('[data-test="editor"]', 'Hello');
-    const methods = transport.calls.map((call) => call.method);
-    expect(methods.indexOf('Input.dispatchKeyEvent')).toBeLessThan(methods.indexOf('Input.insertText'));
-    expect(transport.calls.some((call) => call.method === 'Input.dispatchKeyEvent' && String(call.params?.key) === 'a')).toBe(true);
+    expect(transport.calls.some((call) => call.method === 'Input.dispatchMouseEvent')).toBe(false);
+    expect(transport.calls.some((call) => call.method === 'Input.dispatchKeyEvent')).toBe(false);
+    expect(transport.calls.some((call) => call.method === 'Runtime.evaluate'
+      && String(call.params?.expression).includes('__jobhuntQuery.focus("[data-test=\\"editor\\"]", 0)'))).toBe(true);
     expect(transport.calls.some((call) => call.method === 'Input.insertText' && call.params?.text === 'Hello')).toBe(true);
   });
 
@@ -79,6 +157,16 @@ describe('CdpPage', () => {
     transport.editorText = 'stale';
     const page = new CdpPage(transport);
     await expect(page.verifyText('[data-test="editor"]', 'Hello')).rejects.toThrow(/editor text/);
+  });
+
+  it('exposes structured page diagnostics through the in-page shim', async () => {
+    const transport = new ScriptedTransport();
+    const dump = { url: 'https://www.linkedin.com/feed/', messageControls: [] };
+    transport.evalReply = dump;
+    const page = new CdpPage(transport);
+    await expect(page.diagnostics()).resolves.toEqual(dump);
+    expect(transport.calls.some((call) => call.method === 'Runtime.evaluate'
+      && String(call.params?.expression).includes('__jobhuntQuery.diagnostics()'))).toBe(true);
   });
 
   it('passes a screenshot clip through to CDP', async () => {
@@ -105,5 +193,23 @@ describe('CdpPage', () => {
     await page.click('a[aria-label="Message"]');
     expect(transport.calls.some((call) => call.method === 'Input.dispatchMouseEvent')).toBe(false);
     expect(transport.calls.some((call) => call.method === 'Runtime.evaluate' && String(call.params?.expression).includes('__jobhuntQuery.click('))).toBe(true);
+  });
+
+  it('clicks the first unobstructed control directly when CDP mouse events miss LinkedIn interop links', async () => {
+    const transport = new ScriptedTransport();
+    transport.evalReply = (expression) => {
+      if (expression.includes('__jobhuntQuery.count(')) return 3;
+      if (expression.includes('__jobhuntQuery.hitTest(')) {
+        return expression.includes(', 1)')
+          ? { x: 450, y: 480, ok: true, top: null }
+          : { x: 1456, y: 27, ok: false, top: { tag: 'a', text: 'Premium for your Page' } };
+      }
+      return undefined;
+    };
+    const page = new CdpPage(transport);
+    await page.clickFirstActionable('a[aria-label="Message"]');
+    expect(transport.calls.some((call) => call.method === 'Input.dispatchMouseEvent')).toBe(false);
+    expect(transport.calls.some((call) => call.method === 'Runtime.evaluate'
+      && String(call.params?.expression).includes('__jobhuntQuery.click("a[aria-label=\\"Message\\"]", 1)'))).toBe(true);
   });
 });
