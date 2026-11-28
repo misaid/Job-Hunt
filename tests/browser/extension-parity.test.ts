@@ -127,7 +127,7 @@ class ParityChannel implements CdpChannel {
       value = [{ id: '1041001', displayName: 'Denver, Colorado' }];
     } else if (expression.includes('__jobhuntQuery.url()')) {
       value = this.url;
-    } else if (expression.includes('__jobhuntQuery.html()')) {
+    } else if (expression.includes('__jobhuntQuery.html(')) {
       value = this.html();
     } else if (expression.includes('__jobhuntQuery.title()')) {
       value = 'Parity fixture';
@@ -162,7 +162,12 @@ class ShimChannel implements CdpChannel {
     `;
     const outlet = document.querySelector('#interop-outlet') as HTMLElement;
     outlet.attachShadow({ mode: 'open' }).innerHTML = shadowThread;
-    // Closed shadow content is invisible to the shim and must not leak into parsed threads.
+    // A second, light-DOM bubble with an unsent draft can stay open; its messages must never be parsed as this
+    // person's thread. Closed shadow content is invisible to the shim and must not leak either.
+    const decoyBubble = document.createElement('div');
+    decoyBubble.className = 'msg-overlay-conversation-bubble';
+    decoyBubble.innerHTML = '<header>Grace Hopper</header><p class="msg-s-event-listitem__body">Other person private message</p>';
+    document.body.appendChild(decoyBubble);
     const decoyHost = document.createElement('div');
     decoyHost.attachShadow({ mode: 'closed' }).innerHTML = '<p class="msg-s-event-listitem__body">Decoy message</p>';
     document.body.appendChild(decoyHost);
@@ -358,7 +363,8 @@ describe('browser method parity', () => {
     expect(messages.length).toBeGreaterThan(0);
     expect(messages.some((message) => message.text.includes('Why did you reach out?'))).toBe(true);
     expect(messages.some((message) => message.text.includes('Decoy message'))).toBe(false);
-    expect(channel.sent.some((msg) => msg.method === 'Runtime.evaluate' && String(msg.params?.expression).includes('__jobhuntQuery.html()'))).toBe(true);
+    expect(messages.some((message) => message.text.includes('Other person private message'))).toBe(false);
+    expect(channel.sent.some((msg) => msg.method === 'Runtime.evaluate' && String(msg.params?.expression).includes('__jobhuntQuery.html('))).toBe(true);
   });
 
   it('does not let a profile-page header satisfy the conversation recipient guard', async () => {

@@ -26,6 +26,7 @@ export interface ResolvedElement {
   text: string;
   value: string;
   src: string;
+  href: string;
   html: string;
 }
 
@@ -109,6 +110,10 @@ export class CdpPage {
   }
 
   html(): Promise<string> { return this.eval<string>('window.__jobhuntQuery.html()'); }
+  /** Serialize one resolved node (including its shadow tree) rather than the whole document. */
+  htmlOf(spec: unknown): Promise<string> {
+    return this.eval<string>(`window.__jobhuntQuery.html(${JSON.stringify(encodeSelectorSpec(spec))})`);
+  }
   content(): Promise<string> { return this.html(); }
   url(): Promise<string> { return this.eval<string>('window.__jobhuntQuery.url()'); }
   title(): Promise<string> { return this.eval<string>('window.__jobhuntQuery.title()'); }

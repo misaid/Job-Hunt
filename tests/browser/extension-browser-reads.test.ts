@@ -20,6 +20,7 @@ interface StubOptions {
   cookieValue?: string;
   htmlOverride?: string;
   headers?: string[];
+  profileLinks?: string[];
   geo?: unknown;
   now?: () => Date;
 }
@@ -33,12 +34,14 @@ class StubChannel implements CdpChannel {
   private readonly cookieValue: string;
   private readonly htmlOverride?: string;
   private readonly headers: string[];
+  private readonly profileLinks: string[];
   private readonly geo: unknown;
 
   constructor(opts: StubOptions = {}) {
     this.cookieValue = opts.cookieValue ?? 'x'.repeat(120);
     this.htmlOverride = opts.htmlOverride;
     this.headers = opts.headers ?? ['Dana Reed'];
+    this.profileLinks = opts.profileLinks ?? [];
     this.geo = opts.geo ?? [{ id: '1041001', displayName: 'Denver, Colorado' }];
   }
 
@@ -89,7 +92,7 @@ class StubChannel implements CdpChannel {
     if (expression.includes('document.readyState')) return { result: { value: true } };
     if (expression.includes('setTimeout')) return { result: { value: true } };
     if (expression.includes('__jobhuntQuery.url()')) return { result: { value: this.url } };
-    if (expression.includes('__jobhuntQuery.html()')) return { result: { value: this.html() } };
+    if (expression.includes('__jobhuntQuery.html(')) return { result: { value: this.html() } };
     if (expression.includes('__jobhuntQuery.title()')) return { result: { value: 'Fixture' } };
     if (expression.includes('__jobhuntQuery.point(')) return { result: { value: { x: 60, y: 40 } } };
     if (expression.includes('__jobhuntQuery.count(')) {
@@ -97,8 +100,11 @@ class StubChannel implements CdpChannel {
       return { result: { value: 0 } };
     }
     if (expression.includes('__jobhuntQuery.resolve(')) {
+      if (expression.includes('linkedin.com/in/')) {
+        return { result: { value: this.profileLinks.map((href) => ({ text: '', value: '', src: '', href, html: `<a href="${href}"></a>` })) } };
+      }
       if (expression.includes('header') || expression.includes('msg-connections-typeahead')) {
-        return { result: { value: this.headers.map((text) => ({ text, value: '', src: '', html: `<span>${text}</span>` })) } };
+        return { result: { value: this.headers.map((text) => ({ text, value: '', src: '', href: '', html: `<span>${text}</span>` })) } };
       }
       return { result: { value: [] } };
     }
@@ -167,5 +173,10 @@ describe('CdpExtensionBrowser reads', () => {
   it('refuses to read a thread when the open conversation belongs to someone else', async () => {
     const { browser } = browserFor({ htmlOverride: threadHtml, headers: ['Grace Hopper'] });
     await expect(browser.readThread('dana-reed', 'Dana Reed')).rejects.toMatchObject({ code: 'WRONG_RECIPIENT' });
+  });
+
+  it('refuses a thread whose profile link points at a different person', async () => {
+    const { browser } = browserFor({ htmlOverride: threadHtml, profileLinks: ['https://www.linkedin.com/in/grace-hopper/'] });
+    await expect(browser.readThread('dana-reed', 'Dana Reed')).rejects.toMatchObject({ code: 'STALE_THREAD' });
   });
 });

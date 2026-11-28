@@ -397,7 +397,7 @@ export class CdpExtensionBrowser implements Browser {
     return undefined;
   }
 
-  private async openConversation(recipientName: string): Promise<void> {
+  private async openConversation(recipientName: string): Promise<ConversationScope> {
     try {
       if ((await this.page.count(MESSAGE_CONTROL)) === 0) {
         throw new AppError('SELECTOR_FAILED', 'the profile had no Message control', 'Open the profile manually and retry.', { step: 'message-open' });
@@ -405,39 +405,60 @@ export class CdpExtensionBrowser implements Browser {
       await this.page.click(MESSAGE_CONTROL);
       const conversation = await this.findConversation(recipientName);
       if (conversation === undefined) {
-        await this.diagnose('message-recipient', this.wrongRecipient(recipientName, await this.openConversationRecipients()));
+        throw this.wrongRecipient(recipientName, await this.openConversationRecipients());
       }
+      return conversation;
     } catch (err) {
       if (err instanceof AppError && err.code === 'WRONG_RECIPIENT') throw err;
-      await this.diagnose('message-open', err);
+      return await this.diagnose('message-open', err);
     }
   }
 
-  private async openThread(slug: string, recipientName: string): Promise<void> {
+  /** Match the headless browser's guard against a conversation left open for a different profile. */
+  private async assertThreadProfile(slug: string): Promise<void> {
+    const links = await this.page.resolve('a[href*="linkedin.com/in/"]').catch(() => []);
+    const actual = links[0]?.href === undefined ? undefined : this.profileSlugFromUrl(links[0].href);
+    if (actual !== undefined && actual.toLowerCase() !== slug.toLowerCase()) {
+      throw new AppError(
+        'STALE_THREAD',
+        `the open conversation links to a different profile (/in/${actual}/)`,
+        'Call close_overlay, then retry.',
+        { step: 'thread-precheck', expected: slug, actual },
+      );
+    }
+  }
+
+  private async openThread(slug: string, recipientName: string): Promise<ConversationScope> {
     await this.navigate(LINKEDIN.profile(slug), 'thread-precheck');
     await this.assertOnProfile(slug);
-    await this.openConversation(recipientName);
+    await this.assertThreadProfile(slug);
+    const scope = await this.openConversation(recipientName);
+    // A restored thread can render its history a moment after the bubble appears.
+    await this.page.waitForSelector(this.scoped(scope.bubble, SELECTORS.sentMessageBody), 5_000).catch(() => undefined);
+    return scope;
   }
 
   async readThread(slug: string, recipientName: string): Promise<ThreadMessage[]> {
-    await this.openThread(slug, recipientName);
-    return parseThreadHtml(await this.page.html());
+    const scope = await this.openThread(slug, recipientName);
+    return parseThreadHtml(await this.page.htmlOf(scope.bubble));
   }
 
   async readThreadFull(slug: string, recipientName: string, opts?: ReadThreadOptions): Promise<ThreadRead> {
-    await this.openThread(slug, recipientName);
-    let messages = parseThreadHtml(await this.page.html());
+    const scope = await this.openThread(slug, recipientName);
+    const snapshot = async (): Promise<ThreadMessage[]> => parseThreadHtml(await this.page.htmlOf(scope.bubble));
+    let messages = await snapshot();
     if (opts === undefined) return { messages, reachedTop: false };
     const maxMessages = opts.maxMessages ?? 200;
     const maxSteps = opts.maxSteps ?? 25;
     let reachedTop = false;
     let stagnant = 0;
+    const scroller = this.scoped(scope.bubble, SELECTORS.messageListScroller);
     for (let step = 0; step < maxSteps; step += 1) {
       if (opts.stopWhen?.(messages) || messages.length >= maxMessages) break;
       const before = messages.map((message) => JSON.stringify(message)).join('\n');
-      await this.page.scrollTop(SELECTORS.messageListScroller, 0);
+      await this.page.scrollTop(scroller, 0);
       await new Promise((resolve) => setTimeout(resolve, 250));
-      const next = parseThreadHtml(await this.page.html());
+      const next = await snapshot();
       const after = next.map((message) => JSON.stringify(message)).join('\n');
       stagnant = after === before ? stagnant + 1 : 0;
       messages = next;

@@ -279,7 +279,7 @@ class WriteChannel implements CdpChannel {
     if (expression.includes('document.readyState') || expression.includes('setTimeout')) return { result: { value: true } };
     if (expression.includes('fetch(')) return { result: { value: [] } };
     if (expression.includes('__jobhuntQuery.url()')) return { result: { value: this.url } };
-    if (expression.includes('__jobhuntQuery.html()')) return { result: { value: this.html() } };
+    if (expression.includes('__jobhuntQuery.html(')) return { result: { value: this.html() } };
     if (expression.includes('__jobhuntQuery.title()')) return { result: { value: 'Fixture' } };
     if (expression.includes('__jobhuntQuery.point(') || expression.includes('__jobhuntQuery.rect(')) {
       const spec = argumentAt(expression, expression.includes('__jobhuntQuery.point(') ? 'point' : 'rect');
