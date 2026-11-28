@@ -378,32 +378,36 @@ export class CdpExtensionBrowser implements Browser {
     );
   }
 
-  private async readConversationRecipients(bubble: Record<string, unknown>, timeoutMs?: number): Promise<string[]> {
-    if (timeoutMs === 0) return [];
-    const header = await this.page.text(this.scopedWithin(bubble, 'header'), timeoutMs).catch(() => []);
+  private async readConversationRecipients(bubble: Record<string, unknown>, deadline?: number): Promise<string[]> {
+    const headerBudget = deadline === undefined ? undefined : this.remaining(deadline);
+    if (deadline !== undefined && headerBudget === undefined) return [];
+    const header = await this.page.text(this.scopedWithin(bubble, 'header'), headerBudget).catch(() => []);
     const headerNames = header
       .flatMap((line) => line.split('\n'))
       .map((line) => line.trim())
       .filter((line) => line !== '' && !/^(status is|active |new message$|open the options|minimize |close your )/i.test(line));
-    const pills = await this.page.text(this.scopedWithin(bubble, SELECTORS.composeRecipients), timeoutMs).catch(() => []);
+    const pillBudget = deadline === undefined ? undefined : this.remaining(deadline);
+    if (deadline !== undefined && pillBudget === undefined) return headerNames;
+    const pills = await this.page.text(this.scopedWithin(bubble, SELECTORS.composeRecipients), pillBudget).catch(() => []);
     return [...headerNames, ...pills.map((pill) => pill.trim()).filter((pill) => pill !== '')];
   }
 
   /** Recipients of every visible bubble, for a useful failure message. */
-  private async openConversationRecipients(selector: string = SELECTORS.conversationBubble, timeoutMs?: number): Promise<string[]> {
-    if (timeoutMs === 0) return [];
+  private async openConversationRecipients(selector: string = SELECTORS.conversationBubble, deadline?: number): Promise<string[]> {
+    const countBudget = deadline === undefined ? undefined : this.remaining(deadline);
+    if (deadline !== undefined && countBudget === undefined) return [];
     const names: string[] = [];
-    const count = await this.page.count(selector, timeoutMs).catch(() => 0);
+    const count = await this.page.count(selector, countBudget).catch(() => 0);
     for (let index = 0; index < count; index += 1) {
-      names.push(...await this.readConversationRecipients({ selector, index }, timeoutMs));
+      names.push(...await this.readConversationRecipients({ selector, index }, deadline));
     }
     return [...new Set(names)];
   }
 
   /**
    * Pin every write to one visible bubble whose header or recipient pill names
-   * the requested person exactly. A wrong bubble already on screen fails fast;
-   * only an empty overlay is retried while LinkedIn finishes opening the thread.
+   * the requested person exactly. A wrong bubble may be transient, so keep
+   * polling until the deadline while LinkedIn finishes opening the thread.
    */
   private async findConversation(recipientName: string, deadline = this.deadline(CONVERSATION_TIMEOUT_MS)): Promise<ConversationScope | undefined> {
     for (;;) {
@@ -412,10 +416,8 @@ export class CdpExtensionBrowser implements Browser {
       const count = await this.page.count(SELECTORS.conversationBubble, budget).catch(() => 0);
       if (count > 0) {
         for (let index = 0; index < count; index += 1) {
-          const remainingForRead = this.remaining(deadline);
-          if (remainingForRead === undefined) return undefined;
           const bubble = { selector: SELECTORS.conversationBubble, index };
-          if (!this.namesRecipient(await this.readConversationRecipients(bubble, remainingForRead), recipientName)) continue;
+          if (!this.namesRecipient(await this.readConversationRecipients(bubble, deadline), recipientName)) continue;
           const remainingForPin = this.remaining(deadline);
           if (remainingForPin === undefined) return undefined;
           try {
@@ -441,7 +443,7 @@ export class CdpExtensionBrowser implements Browser {
       const deadline = this.deadline(CONVERSATION_TIMEOUT_MS);
       const conversation = await this.findConversation(recipientName, deadline);
       if (conversation === undefined) {
-        throw this.wrongRecipient(recipientName, await this.openConversationRecipients(undefined, this.remaining(deadline) ?? 0));
+        throw this.wrongRecipient(recipientName, await this.openConversationRecipients(undefined, deadline));
       }
       return conversation;
     } catch (err) {
@@ -483,8 +485,11 @@ export class CdpExtensionBrowser implements Browser {
   async readThread(slug: string, recipientName: string): Promise<ThreadMessage[]> {
     let scope: ConversationScope | undefined;
     try {
-      scope = await this.openThread(slug, recipientName);
-      return parseThreadHtml(await this.page.htmlOf({ pinned: scope.pin }));
+      return await withArtifacts(this.page, this.artifactsDir, 'thread-read', async () => {
+        const opened = await this.openThread(slug, recipientName);
+        scope = opened;
+        return parseThreadHtml(await this.page.htmlOf({ pinned: opened.pin }));
+      }, { now: this.now });
     } finally {
       if (scope !== undefined) await this.release(scope);
       await this.closeOverlay().catch(() => undefined);
@@ -494,27 +499,30 @@ export class CdpExtensionBrowser implements Browser {
   async readThreadFull(slug: string, recipientName: string, opts?: ReadThreadOptions): Promise<ThreadRead> {
     let scope: ConversationScope | undefined;
     try {
-      scope = await this.openThread(slug, recipientName);
-      const snapshot = async (): Promise<ThreadMessage[]> => parseThreadHtml(await this.page.htmlOf({ pinned: scope!.pin }));
-      let messages = await snapshot();
-      if (opts === undefined) return { messages, reachedTop: false };
-      const maxMessages = opts.maxMessages ?? 200;
-      const maxSteps = opts.maxSteps ?? 25;
-      let reachedTop = false;
-      let stagnant = 0;
-      const scroller = this.scoped(scope!, SELECTORS.messageListScroller);
-      for (let step = 0; step < maxSteps; step += 1) {
-        if (opts.stopWhen?.(messages) || messages.length >= maxMessages) break;
-        const before = messages.map((message) => JSON.stringify(message)).join('\n');
-        await this.page.scrollTop(scroller, 0);
-        await new Promise((resolve) => setTimeout(resolve, 250));
-        const next = await snapshot();
-        const after = next.map((message) => JSON.stringify(message)).join('\n');
-        stagnant = after === before ? stagnant + 1 : 0;
-        messages = next;
-        if (stagnant >= 2) { reachedTop = true; break; }
-      }
-      return { messages: messages.slice(0, maxMessages), reachedTop };
+      return await withArtifacts(this.page, this.artifactsDir, 'thread-read', async () => {
+        const opened = await this.openThread(slug, recipientName);
+        scope = opened;
+        const snapshot = async (): Promise<ThreadMessage[]> => parseThreadHtml(await this.page.htmlOf({ pinned: opened.pin }));
+        let messages = await snapshot();
+        if (opts === undefined) return { messages, reachedTop: false };
+        const maxMessages = opts.maxMessages ?? 200;
+        const maxSteps = opts.maxSteps ?? 25;
+        let reachedTop = false;
+        let stagnant = 0;
+        const scroller = this.scoped(opened, SELECTORS.messageListScroller);
+        for (let step = 0; step < maxSteps; step += 1) {
+          if (opts.stopWhen?.(messages) || messages.length >= maxMessages) break;
+          const before = messages.map((message) => JSON.stringify(message)).join('\n');
+          await this.page.scrollTop(scroller, 0);
+          await new Promise((resolve) => setTimeout(resolve, 250));
+          const next = await snapshot();
+          const after = next.map((message) => JSON.stringify(message)).join('\n');
+          stagnant = after === before ? stagnant + 1 : 0;
+          messages = next;
+          if (stagnant >= 2) { reachedTop = true; break; }
+        }
+        return { messages: messages.slice(0, maxMessages), reachedTop };
+      }, { now: this.now });
     } finally {
       if (scope !== undefined) await this.release(scope);
       await this.closeOverlay().catch(() => undefined);
@@ -583,7 +591,7 @@ export class CdpExtensionBrowser implements Browser {
       const conversationDeadline = this.deadline(CONVERSATION_TIMEOUT_MS);
       scope = await this.findConversation(recipientName, conversationDeadline);
       if (scope === undefined) {
-        throw this.wrongRecipient(recipientName, await this.openConversationRecipients(undefined, this.remaining(conversationDeadline) ?? 0));
+        throw this.wrongRecipient(recipientName, await this.openConversationRecipients(undefined, conversationDeadline));
       }
       const editor = this.scoped(scope, SELECTORS.messageEditor);
       if (!(await this.page.waitForSelector(editor, 15_000))) {
@@ -639,7 +647,12 @@ export class CdpExtensionBrowser implements Browser {
   }
 
   async closeOverlay(): Promise<OverlayState> {
-    const inspect = (): Promise<number> => this.page.count(SELECTORS.allConversationBubble);
+    const deadline = this.deadline(CONVERSATION_TIMEOUT_MS);
+    const inspect = async (): Promise<number> => {
+      const budget = this.remaining(deadline);
+      if (budget === undefined) throw new Error('overlay cleanup deadline exhausted');
+      return this.page.count(SELECTORS.allConversationBubble, budget);
+    };
     let before = 0;
     try {
       before = await inspect();
@@ -652,21 +665,25 @@ export class CdpExtensionBrowser implements Browser {
     let complete = true;
     try {
       for (let attempt = 0; attempt < 3; attempt += 1) {
-        let count = await inspect();
+        const count = await inspect();
         if (count === 0) break;
         for (let index = count - 1; index >= 0; index -= 1) {
           const bubble = { selector: SELECTORS.allConversationBubble, index };
-          const editor = await this.page.text(this.scopedWithin(bubble, SELECTORS.messageEditor));
+          const editorBudget = this.remaining(deadline);
+          if (editorBudget === undefined) throw new Error('overlay cleanup deadline exhausted');
+          const editor = await this.page.text(this.scopedWithin(bubble, SELECTORS.messageEditor), editorBudget);
           if (editor.some((value) => value.trim() !== '')) {
-            const name = (await this.readConversationRecipients(bubble))[0];
+            const name = (await this.readConversationRecipients(bubble, deadline))[0];
             if (name !== undefined && !drafts.includes(name)) drafts.push(name);
             continue;
           }
+          const clickBudget = this.remaining(deadline);
+          if (clickBudget === undefined) throw new Error('overlay cleanup deadline exhausted');
           await this.page.click(this.scopedWithin(bubble, {
             role: 'button', nameRegex: SELECTORS.closeConversationButton.source, nameFlags: SELECTORS.closeConversationButton.flags,
-          })).catch(() => undefined);
+          }), 0, clickBudget).catch(() => undefined);
         }
-        await this.waitForConversation(CONVERSATION_POLL_MS);
+        await this.waitForConversation(CONVERSATION_POLL_MS, deadline);
       }
     } catch {
       complete = false;
@@ -680,7 +697,7 @@ export class CdpExtensionBrowser implements Browser {
     }
     let recipients: string[] = [];
     try {
-      if (remaining > 0) recipients = await this.openConversationRecipients(SELECTORS.allConversationBubble);
+      if (remaining > 0) recipients = await this.openConversationRecipients(SELECTORS.allConversationBubble, deadline);
     } catch {
       complete = false;
     }

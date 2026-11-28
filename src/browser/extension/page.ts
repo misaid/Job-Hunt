@@ -135,8 +135,8 @@ export class CdpPage {
     return (await this.resolve(spec, timeoutMs)).map((element) => element.text);
   }
 
-  point(spec: unknown, index = 0): Promise<{ x: number; y: number }> {
-    return this.eval(`window.__jobhuntQuery.point(${JSON.stringify(encodeSelectorSpec(spec))}, ${index})`);
+  point(spec: unknown, index = 0, timeoutMs = this.timeoutMs): Promise<{ x: number; y: number }> {
+    return this.eval(`window.__jobhuntQuery.point(${JSON.stringify(encodeSelectorSpec(spec))}, ${index})`, timeoutMs);
   }
 
   rect(spec: unknown, index = 0): Promise<ScreenshotClip & { x: number; y: number }> {
@@ -168,14 +168,14 @@ export class CdpPage {
     return this.wait(`window.__jobhuntQuery.count(${JSON.stringify(encodeSelectorSpec(spec))}) > 0`, timeoutMs);
   }
 
-  async click(spec: unknown, index = 0): Promise<void> {
-    const { x, y } = await this.point(spec, index);
+  async click(spec: unknown, index = 0, timeoutMs = this.timeoutMs): Promise<void> {
+    const { x, y } = await this.point(spec, index, timeoutMs);
     await this.transport.send('Input.dispatchMouseEvent', {
       type: 'mousePressed', x, y, button: 'left', clickCount: 1,
-    }, this.timeoutMs);
+    }, timeoutMs);
     await this.transport.send('Input.dispatchMouseEvent', {
       type: 'mouseReleased', x, y, button: 'left', clickCount: 1,
-    }, this.timeoutMs);
+    }, timeoutMs);
   }
 
   /** Replaces the field's existing contents: LinkedIn keeps drafts across conversations. */
