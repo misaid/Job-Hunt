@@ -160,11 +160,11 @@ describe('runBootstrap native host registration', () => {
     expect(manifest.allowed_origins).toEqual([origin]);
   });
 
-  it('refuses a missing extension id before running any install step', async () => {
-    const io = fakeIo({ env: { JOBHUNT_BRIDGE_TOKEN: 'a'.repeat(48) }, home: root, platform: 'linux' });
-    expect(await runBootstrap(io, root)).toBe(1);
-    expect(io.calls).toEqual([]);
-    expect(io.errLines.join('\n')).toContain('--extension-id');
+  it('leaves the native host untouched for a bare headless bootstrap', async () => {
+    const io = fakeIo({ env: {}, home: root, platform: 'linux' });
+    expect(await runBootstrap(io, root)).toBe(0);
+    expect(fs.existsSync(path.join(root, '.config/google-chrome/NativeMessagingHosts/com.jobhunt.bridge.json'))).toBe(false);
+    expect(io.errLines).toEqual([]);
   });
 
   it('refuses a malformed extension id before running any install step', async () => {

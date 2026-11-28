@@ -55,15 +55,21 @@ export function nativeHostManifestPath(platform: string, home: string): string {
 
 /** Installs dependencies, builds and fetches the browser, each in `pluginRoot`. Returns the exit code. */
 export async function runBootstrap(io: CliIo, pluginRoot: string, args: string[] = []): Promise<number> {
+  // Bare bootstrap is the documented headless install. Native-host registration is an explicit opt-in.
+  const extensionFlag = args.some((arg, index) => arg === '--extension-id' || arg.startsWith('--extension-id=') || args[index - 1] === '--extension-id');
   const extensionId = parseExtensionId(args);
-  if (extensionId === undefined || !EXTENSION_ID_PATTERN.test(extensionId)) {
+  const installExtension = extensionFlag || extensionId !== undefined;
+  if (installExtension && (extensionId === undefined || !EXTENSION_ID_PATTERN.test(extensionId))) {
     io.err('bootstrap: pass --extension-id <id> with the 32-character a-p ID from chrome://extensions');
     return 1;
   }
-  const token = io.env.JOBHUNT_BRIDGE_TOKEN;
-  if (token === undefined || !TOKEN_PATTERN.test(token)) {
-    io.err('bootstrap: set JOBHUNT_BRIDGE_TOKEN to a registered 48-hex MCP client token (see `jobhunt clients list`) before installing the bridge');
-    return 1;
+  let token: string | undefined;
+  if (installExtension) {
+    token = io.env.JOBHUNT_BRIDGE_TOKEN;
+    if (token === undefined || !TOKEN_PATTERN.test(token)) {
+      io.err('bootstrap: set JOBHUNT_BRIDGE_TOKEN to a registered 48-hex MCP client token (see `jobhunt clients list`) before installing the bridge');
+      return 1;
+    }
   }
   for (const step of STEPS) {
     if (step.unlessExists !== undefined && fs.existsSync(path.join(pluginRoot, step.unlessExists))) {
@@ -86,21 +92,23 @@ export async function runBootstrap(io: CliIo, pluginRoot: string, args: string[]
       return 1;
     }
   }
-  const manifestPath = nativeHostManifestPath(io.platform, io.home);
-  const tokenPath = manifestPath.replace(/\.json$/, '.token');
-  const bridgeScript = path.join(pluginRoot, 'bin', 'jobhunt-bridge.mjs');
-  fs.mkdirSync(path.dirname(manifestPath), { recursive: true });
-  writePrivateFile(tokenPath, token);
-  writePrivateFile(manifestPath, JSON.stringify({
-    name: 'com.jobhunt.bridge',
-    description: 'jobhunt CDP bridge',
-    path: bridgeScript,
-    type: 'stdio',
-    allowed_origins: [`chrome-extension://${extensionId}/`],
-    arguments: [tokenPath],
-  }, null, 2));
-  io.out(`bootstrap: native host installed at ${manifestPath}`);
-  io.out(`bootstrap: load the unpacked extension at ${path.join(pluginRoot, 'extension')}`);
+  if (installExtension && extensionId !== undefined && token !== undefined) {
+    const manifestPath = nativeHostManifestPath(io.platform, io.home);
+    const tokenPath = manifestPath.replace(/\.json$/, '.token');
+    const bridgeScript = path.join(pluginRoot, 'bin', 'jobhunt-bridge.mjs');
+    fs.mkdirSync(path.dirname(manifestPath), { recursive: true });
+    writePrivateFile(tokenPath, token);
+    writePrivateFile(manifestPath, JSON.stringify({
+      name: 'com.jobhunt.bridge',
+      description: 'jobhunt CDP bridge',
+      path: bridgeScript,
+      type: 'stdio',
+      allowed_origins: [`chrome-extension://${extensionId}/`],
+      arguments: [tokenPath],
+    }, null, 2));
+    io.out(`bootstrap: native host installed at ${manifestPath}`);
+    io.out(`bootstrap: load the unpacked extension at ${path.join(pluginRoot, 'extension')}`);
+  }
   io.out('bootstrap: done');
   return 0;
 }
