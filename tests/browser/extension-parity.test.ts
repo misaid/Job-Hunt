@@ -143,6 +143,8 @@ class ParityChannel implements CdpChannel {
       value = this.html();
     } else if (expression.includes('__jobhuntQuery.title()')) {
       value = 'Parity fixture';
+    } else if (expression.includes('__jobhuntQuery.hitTest(')) {
+      value = { x: 10, y: 20, ok: true, top: null };
     } else if (expression.includes('__jobhuntQuery.point(')) {
       value = { x: 10, y: 20 };
     } else if (expression.includes('__jobhuntQuery.scrollTop(')) {

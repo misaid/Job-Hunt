@@ -101,6 +101,7 @@ class StubChannel implements CdpChannel {
     if (expression.includes('__jobhuntQuery.url()')) return { result: { value: this.url } };
     if (expression.includes('__jobhuntQuery.html(')) return { result: { value: this.html() } };
     if (expression.includes('__jobhuntQuery.title()')) return { result: { value: 'Fixture' } };
+    if (expression.includes('__jobhuntQuery.hitTest(')) return { result: { value: { x: 60, y: 40, ok: true, top: null } } };
     if (expression.includes('__jobhuntQuery.point(')) return { result: { value: { x: 60, y: 40 } } };
     if (expression.includes('__jobhuntQuery.count(')) {
       if (expression.includes('msg-overlay-conversation-bubble') || expression.includes('contenteditable') || expression.includes('Message')) return { result: { value: 1 } };

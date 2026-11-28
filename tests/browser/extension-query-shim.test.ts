@@ -12,6 +12,10 @@ interface Resolved {
 interface Shim {
   resolve(spec: unknown, filter?: { hasText?: string; visibleOnly?: boolean }): Resolved[];
   point(spec: unknown, index?: number): { x: number; y: number };
+  hitTest(spec: unknown, index?: number): {
+    x: number; y: number; ok: boolean; top: { tag: string; href: string; text: string } | null;
+  };
+  click(spec: unknown, index?: number): void;
   rect(spec: unknown, index?: number): { x: number; y: number; width: number; height: number };
   count(spec: unknown): number;
   pin(spec: unknown, index?: number): string;
@@ -120,5 +124,52 @@ describe('QUERY_SHIM_SOURCE', () => {
     expect(q.scrollTop('[data-test="bubble"]', 12)).toBe(12);
     expect(q.url()).toBe(window.location.href);
     expect(q.title()).toBe('Ada Lovelace');
+  });
+
+  it('reports when a premium overlay covers the intended click point', () => {
+    const q = window.__jobhuntQuery!;
+    const overlay = document.createElement('a');
+    overlay.setAttribute('href', 'https://www.linkedin.com/premium/products/');
+    overlay.textContent = 'Premium for your Page';
+    document.body.prepend(overlay);
+    const original = document.elementFromPoint;
+    document.elementFromPoint = () => overlay;
+    try {
+      expect(q.hitTest('button[aria-label="Connect"]').ok).toBe(false);
+      expect(q.hitTest('button[aria-label="Connect"]').top?.href).toBe('https://www.linkedin.com/premium/products/');
+    } finally {
+      document.elementFromPoint = original;
+    }
+  });
+
+  it('clicks the intended element directly when an overlay covers it', () => {
+    const q = window.__jobhuntQuery!;
+    const overlay = document.createElement('a');
+    overlay.setAttribute('href', 'https://www.linkedin.com/premium/products/');
+    overlay.textContent = 'Premium for your Page';
+    document.body.prepend(overlay);
+    const onClick = vi.fn();
+    document.querySelector('button[aria-label="Connect"]')!.addEventListener('click', onClick);
+    const original = document.elementFromPoint;
+    document.elementFromPoint = () => overlay;
+    try {
+      q.click('button[aria-label="Connect"]');
+    } finally {
+      document.elementFromPoint = original;
+    }
+    expect(onClick).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not throw when the document has no elementFromPoint implementation', () => {
+    const q = window.__jobhuntQuery!;
+    const original = document.elementFromPoint;
+    document.elementFromPoint = undefined as unknown as typeof document.elementFromPoint;
+    try {
+      expect(q.hitTest('button[aria-label="Connect"]')).toEqual({
+        x: 60, y: 40, ok: false, top: null,
+      });
+    } finally {
+      document.elementFromPoint = original;
+    }
   });
 });

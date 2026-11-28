@@ -169,7 +169,16 @@ export class CdpPage {
   }
 
   async click(spec: unknown, index = 0, timeoutMs = this.timeoutMs): Promise<void> {
-    const { x, y } = await this.point(spec, index, timeoutMs);
+    const hit = await this.eval<{ x: number; y: number; ok: boolean }>(
+      `window.__jobhuntQuery.hitTest(${JSON.stringify(encodeSelectorSpec(spec))}, ${index})`, timeoutMs,
+    );
+    // LinkedIn's sticky upsell banners can cover a real control at its centre. A raw
+    // coordinate click would go to the banner, so click the verified node itself instead.
+    if (!hit.ok) {
+      await this.eval<void>(`window.__jobhuntQuery.click(${JSON.stringify(encodeSelectorSpec(spec))}, ${index})`, timeoutMs);
+      return;
+    }
+    const { x, y } = hit;
     await this.transport.send('Input.dispatchMouseEvent', {
       type: 'mousePressed', x, y, button: 'left', clickCount: 1,
     }, timeoutMs);
