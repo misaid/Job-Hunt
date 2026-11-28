@@ -283,14 +283,23 @@ describe('background extension', () => {
     expect((await requestStatus(fake)).status.summary).toBeNull();
   });
 
-  it('reports the native bridge connected only after a CDP command succeeds', async () => {
+  it('reports the native bridge connected after a valid summary push without a CDP command', async () => {
     await load();
     await fire(fake.startup);
     expect((await requestStatus(fake)).status).toMatchObject({ nativeBridge: 'connecting' });
 
-    await messagePort(state, { id: 'probe', method: 'Runtime.evaluate', params: { expression: '1' } });
+    await messagePort(state, {
+      type: 'jobhunt:summary',
+      summary: {
+        goals: { applied: { value: 1, goal: 5 }, invites: { value: 0, goal: 0 }, messages: { value: 0, goal: 5 } },
+        needsAttention: 0,
+        repliesWaiting: 0,
+        browserQueue: { holding: null, waiting: 0 },
+      },
+    });
 
-    expect((await requestStatus(fake)).status).toMatchObject({ nativeBridge: 'connected' });
+    expect(state.sendCalls).toEqual([]);
+    expect((await requestStatus(fake)).status).toMatchObject({ nativeBridge: 'connected', lastError: null });
   });
 
   it('does not report an attached debugger when attach fails for a real reason', async () => {

@@ -33,6 +33,7 @@ const dashboardPort = dashboardPortRaw === undefined || dashboardPortRaw === ''
 const dashboardUrl = process.env.JOBHUNT_BRIDGE_DASHBOARD_URL?.trim()
   || `http://127.0.0.1:${Number.isInteger(dashboardPort) && dashboardPort > 0 && dashboardPort < 65_536 ? dashboardPort : 8787}/api/summary`;
 const summaryMs = Math.max(20, Number(process.env.JOBHUNT_BRIDGE_SUMMARY_MS ?? 10_000) || 10_000);
+const summaryTimeoutMs = Math.max(20, Number(process.env.JOBHUNT_BRIDGE_SUMMARY_TIMEOUT_MS ?? 2_000) || 2_000);
 
 let token = '';
 try {
@@ -103,7 +104,10 @@ async function refreshSummary() {
   try {
     const dashboardToken = fs.readFileSync(dashboardTokenPath, 'utf8').trim();
     if (!/^[a-f0-9]{48}$/.test(dashboardToken)) throw new Error('invalid dashboard token');
-    const response = await fetch(dashboardUrl, { headers: { 'x-dashboard-token': dashboardToken } });
+    const response = await fetch(dashboardUrl, {
+      headers: { 'x-dashboard-token': dashboardToken },
+      signal: AbortSignal.timeout(summaryTimeoutMs),
+    });
     if (!response.ok) throw new Error(`dashboard summary failed: ${response.status}`);
     const summary = compactSummary(await response.json());
     writeFrame({ type: 'jobhunt:summary', summary });

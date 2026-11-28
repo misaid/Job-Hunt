@@ -296,7 +296,13 @@ function connectPort() {
       if (msg.summary === null) summary = null;
       else {
         const next = sanitizeSummary(msg.summary);
-        if (next !== null) summary = next;
+        if (next !== null) {
+          summary = next;
+          // A valid summary proves the host reached the bridge service and the
+          // dashboard. That is ready for read-only use without waiting for CDP.
+          nativeBridge = 'connected';
+          lastError = null;
+        }
       }
       return;
     }

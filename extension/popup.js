@@ -31,6 +31,15 @@ function setRingText(ring, selector, text) {
   if (node !== null) node.textContent = text;
 }
 
+function emptyRingArc(ring) {
+  const arc = ring.querySelector('.ring-arc');
+  if (arc !== null && 'style' in arc) {
+    // Keep the markup's empty state so the next value fills forward, not backward.
+    arc.style.strokeDasharray = String(RING_CIRCUMFERENCE);
+    arc.style.strokeDashoffset = String(RING_CIRCUMFERENCE);
+  }
+}
+
 function renderRing(key, entry) {
   const ring = document.querySelector(`[data-ring="${key}"]`);
   if (ring === null) return;
@@ -43,7 +52,7 @@ function renderRing(key, entry) {
     setRingText(ring, '.ring-value', '— / —');
     setRingText(ring, '.ring-note', '');
     ring.querySelector('.ring-check')?.setAttribute('aria-hidden', 'true');
-    ring.querySelector('.ring-arc')?.removeAttribute('style');
+    emptyRingArc(ring);
     return;
   }
 
@@ -54,6 +63,7 @@ function renderRing(key, entry) {
     setRingText(ring, '.ring-value', `${value} / 0`);
     setRingText(ring, '.ring-note', '');
     ring.querySelector('.ring-check')?.setAttribute('aria-hidden', 'true');
+    emptyRingArc(ring);
     return;
   }
   ring.removeAttribute('hidden');
