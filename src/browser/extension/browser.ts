@@ -17,10 +17,11 @@ import {
 } from '../../domain/company.js';
 import { expandRegion } from '../regions.js';
 import { captureArtifacts, withArtifacts } from '../artifacts.js';
+import { collectConnections, SCROLL_TO_BOTTOM_EXPRESSION } from '../connections.js';
 import { mediaImagesSelector, personCardSelector, pickMediaImageIndex } from '../../media/locate.js';
 import { LINKEDIN, SELECTORS } from '../linkedin.js';
 import {
-  looksLikeNoResultsPage, looksLikeSearchPage, parseConnectionsHtml, parseEmployment, parseInboxListHtml, parseJobDetailHtml,
+  looksLikeNoResultsPage, looksLikeSearchPage, parseEmployment, parseInboxListHtml, parseJobDetailHtml,
   parseJobsHtml, parseProfileHtml, parseRecentPosts, parseSearchHtml, parseThreadHtml, type InboxRow,
 } from '../parsers.js';
 import { CdpPage, encodeSelectorSpec } from './page.js';
@@ -201,9 +202,14 @@ export class CdpExtensionBrowser implements Browser {
 
   async checkRelationship(slugs: string[]): Promise<Array<{ slug: string; relationship: Relationship; degree: Degree }>> {
     if (slugs.length === 0) return [];
-    // Parity with headless: one Connections page load, matched locally by slug.
-    const html = await this.navigate(LINKEDIN.connections, 'connections');
-    const connected = new Set(parseConnectionsHtml(html).map((row) => row.profileSlug.toLowerCase()));
+    // Parity with headless: one Connections page load, then bounded scrolling for lazy-loaded cards.
+    await this.navigate(LINKEDIN.connections, 'connections');
+    const rows = await collectConnections({
+      content: () => this.page.content(),
+      scrollToBottom: async () => { await this.page.eval(SCROLL_TO_BOTTOM_EXPRESSION); },
+      pause: (ms) => this.page.eval(`new Promise(resolve => setTimeout(() => resolve(true), ${ms}))`, ms + 1_000),
+    }, slugs);
+    const connected = new Set(rows.map((row) => row.profileSlug.toLowerCase()));
     return slugs.map((slug) => {
       const isConnected = connected.has(slug.toLowerCase());
       return { slug, relationship: isConnected ? 'connected' : 'none', degree: isConnected ? 1 : null };

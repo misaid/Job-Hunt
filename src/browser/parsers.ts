@@ -219,8 +219,13 @@ const CONNECTION_NAME = /\bclass=["'][^"']*\bmn-connection-card__name\b[^"']*["'
  * while the profile slug is the identity used for matching campaign targets.
  */
 export function parseConnectionsHtml(html: string): ConnectionRow[] {
-  const scoped = html.split(CONNECTION_CARD_START).slice(1);
-  const chunks = scoped.length > 0 ? scoped : html.split(/(?=<a\b[^>]*\bhref=["'][^"']*\/in\/)/i).slice(1);
+  // A zero-width split at position 0 does not create an empty leading chunk, so do not
+  // discard index 0 here or the first connection card is lost whenever the HTML starts
+  // with a card instead of page chrome.
+  const cardChunks = html.split(CONNECTION_CARD_START);
+  const chunks = cardChunks.some((chunk) => PROFILE_HREF.test(chunk))
+    ? cardChunks
+    : html.split(/(?=<a\b[^>]*\bhref=["'][^"']*\/in\/)/i);
   const seen = new Set<string>();
   const rows: ConnectionRow[] = [];
   for (const chunk of chunks) {
