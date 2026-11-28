@@ -40,7 +40,7 @@ function useToggle(): [ReadonlySet<string>, (value: string) => void, () => void]
 }
 
 /** One style for links that lead somewhere: bold accent ink, underline on hover only. */
-const NAV_LINK = 'inline-flex items-center gap-1 rounded text-xs font-bold text-accent-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50';
+const NAV_LINK = 'inline-flex items-center gap-1 rounded text-xs font-bold text-accent-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:min-h-11';
 
 /** View, set or clear the saved LinkedIn company id and page address. Saving writes only those two fields. */
 function CompanyIds({ campaignId, companyId, companyUrl, onChanged }: { campaignId: string; companyId: string | null; companyUrl: string | null; onChanged?: () => void }) {
@@ -68,7 +68,7 @@ function CompanyIds({ campaignId, companyId, companyUrl, onChanged }: { campaign
   const missing = companyId === null && companyUrl === null;
   return (
     <details id="company-ids" className="mt-2.5 rounded-lg border bg-muted/30 px-2.5 py-1.5 text-xs">
-      <summary className="cursor-pointer select-none font-medium text-muted-foreground">
+      <summary className="cursor-pointer select-none font-medium text-muted-foreground pointer-coarse:min-h-11">
         Company link
         {missing ? <span className="ml-1.5 font-normal">Not set</span> : null}
       </summary>
@@ -211,7 +211,7 @@ export default function CampaignDetail({ payload, onBack, onOpenPerson, onOpenJo
         <CompanyIds campaignId={campaign.id} companyId={campaign.companyId} companyUrl={campaign.companyUrl} {...(onChanged === undefined ? {} : { onChanged })} />
         {campaign.jobDescription.trim() === '' ? null : (
           <details className="mt-2.5 rounded-lg border bg-muted/30 px-2.5 py-1.5 text-xs">
-            <summary className="cursor-pointer select-none font-medium text-muted-foreground">Job description</summary>
+            <summary className="cursor-pointer select-none font-medium text-muted-foreground pointer-coarse:min-h-11">Job description</summary>
             <p className="mt-1.5 max-h-48 overflow-y-auto whitespace-pre-wrap text-muted-foreground">{campaign.jobDescription}</p>
           </details>
         )}
@@ -333,7 +333,7 @@ export default function CampaignDetail({ payload, onBack, onOpenPerson, onOpenJo
                           onClick={(event) => event.stopPropagation()}
                           className="inline-flex rounded text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:-m-3 pointer-coarse:p-3"
                         >
-                          <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                          <ExternalLink className="h-3.5 w-3.5 pointer-coarse:h-5 pointer-coarse:w-5" aria-hidden="true" />
                         </a>
                         {onOpenPerson === undefined ? null : <ChevronRight className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />}
                       </div>
