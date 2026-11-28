@@ -596,14 +596,14 @@ export class CdpExtensionBrowser implements Browser {
         const opened = await this.openThread(slug, recipientName);
         scope = opened;
         const snapshot = async (): Promise<ThreadMessage[]> => parseThreadHtml(await this.page.htmlOf({ pinned: opened.pin }));
-        let messages = await snapshot();
-        if (opts === undefined) return { messages, reachedTop: false };
+        if (opts === undefined) return { messages: await snapshot(), reachedTop: false };
         const maxMessages = opts.maxMessages ?? DEFAULT_MAX_MESSAGES;
         const maxSteps = opts.maxSteps ?? DEFAULT_MAX_STEPS;
-        // Count the rendered items inside the verified bubble, not the parsed text: a batch that appears after a
-        // wait must be seen as growth before the next snapshot interprets it as another idle step.
+        // Count the rendered items inside the verified bubble, not the parsed text. Measure it before the first
+        // parse, exactly like headless, so a batch that lands between the two is still seen as later growth.
         const count = (): Promise<number> => this.page.count(this.scoped(opened, SELECTORS.messageListItem)).catch(() => -1);
         let parsedCount = await count();
+        let messages = await snapshot();
         if (parsedCount < 0) return { messages, reachedTop: false };
         let reachedTop = false;
         let idle = 0;
@@ -628,7 +628,8 @@ export class CdpExtensionBrowser implements Browser {
           parsedCount = now;
           messages = await snapshot();
         }
-        return { messages: messages.slice(0, maxMessages), reachedTop };
+        // The cap is checked between steps, so a loaded window may overshoot it just as it does in headless.
+        return { messages, reachedTop };
       }, { now: this.now });
     } catch (err) {
       throw stopError ? stopError.error : err;
@@ -727,6 +728,8 @@ export class CdpExtensionBrowser implements Browser {
         await this.page.clickFirstActionable({ ...item, index: itemIndex }).catch(() => undefined);
         if (await this.page.waitForSelector(SELECTORS.inviteDialog, 5_000)) return true;
       }
+      // A menu that held no Connect item must not block the next More trigger.
+      await this.page.press('Escape').catch(() => undefined);
     }
     return false;
   }

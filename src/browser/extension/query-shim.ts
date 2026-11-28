@@ -106,6 +106,8 @@ export const QUERY_SHIM_SOURCE = `
       const hosts = resolveList(spec.within, scope);
       const inner = Object.assign({}, spec);
       delete inner.within;
+      // An index selects across every scoped host, like Playwright's nth(), not once per host.
+      delete inner.index;
       list = unique(hosts.flatMap((host) => resolveList(inner, host)));
     }
     if (spec.hasText !== undefined) list = list.filter((el) => deepText(el).includes(String(spec.hasText)));

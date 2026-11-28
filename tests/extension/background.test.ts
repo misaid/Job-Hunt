@@ -18,6 +18,8 @@ interface State {
   attachCalls: unknown[];
   sendCalls: unknown[];
   ports: FakePort[];
+  attachError?: Error;
+  sendCommandError?: Error;
 }
 
 class FakePort {
@@ -110,9 +112,13 @@ function fakeChrome(state: State) {
       },
     },
     debugger: {
-      attach: async (target: unknown, version: string) => { state.attachCalls.push({ target, version }); },
+      attach: async (target: unknown, version: string) => {
+        state.attachCalls.push({ target, version });
+        if (state.attachError !== undefined) throw state.attachError;
+      },
       sendCommand: async (target: unknown, method: string, params: unknown) => {
         state.sendCalls.push({ target, method, params });
+        if (state.sendCommandError !== undefined) throw state.sendCommandError;
         return { result: 'ok' };
       },
       onDetach: { addListener: (fn: Listener) => detached.add(fn) },
@@ -199,6 +205,26 @@ describe('background extension', () => {
     expect(state.created).toHaveLength(beforeTabs);
     expect(state.sendCalls).toEqual([]);
     expect(JSON.stringify(response)).not.toMatch(/token|allowedHosts|bearer/i);
+  });
+
+  it('does not report an attached debugger when attach fails for a real reason', async () => {
+    state.attachError = new Error('Cannot attach debugger: permission denied');
+    await load();
+    await fire(fake.startup);
+    const response = await requestStatus(fake);
+
+    expect(response.status).toMatchObject({ ownedTab: 'open', debugger: 'detached' });
+    expect(response.status.lastError).toContain('permission denied');
+  });
+
+  it('accepts an already-attached debugger only after a command probe succeeds', async () => {
+    state.attachError = new Error('Another debugger is already attached to the tab with id: 100');
+    await load();
+    await fire(fake.startup);
+    const response = await requestStatus(fake);
+
+    expect(state.sendCalls).toEqual([{ target: { tabId: state.created[0]!.id }, method: 'Runtime.evaluate', params: { expression: '1' } }]);
+    expect(response.status).toMatchObject({ debugger: 'attached', lastError: null });
   });
 
   it('reports a reconnecting native bridge with a sanitized error after disconnect', async () => {
