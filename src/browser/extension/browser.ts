@@ -458,6 +458,24 @@ export class CdpExtensionBrowser implements Browser {
   }
 
   /**
+   * Cancel any discard confirmation that restored with the draft, then re-read the pinned editor and
+   * recipient before reusing the draft. Never accepts a bubble that changed between verification and use.
+   */
+  private async reuseVerifiedDraft(
+    scope: ConversationScope,
+    recipientName: string,
+    text: string,
+    deadline = this.deadline(CONVERSATION_TIMEOUT_MS),
+  ): Promise<boolean> {
+    await this.page.cancelDiscardDialog().catch(() => false);
+    const budget = this.remaining(deadline);
+    if (budget === undefined) return false;
+    const pinnedDrafts = await this.page.text(this.scoped(scope, SELECTORS.messageEditor), budget).catch(() => []);
+    if (pinnedDrafts.find((value) => value.trim() !== '')?.trim() !== text.trim()) return false;
+    return this.namesRecipient(await this.readConversationRecipients({ pinned: scope.pin }, deadline), recipientName);
+  }
+
+  /**
    * Reuse a bubble already holding the exact approved text. Closing such a bubble would discard
    * the user's draft, so send it in place instead of treating it as stale.
    */
@@ -481,14 +499,7 @@ export class CdpExtensionBrowser implements Browser {
       try {
         const pin = await this.page.pin(bubble, 0, pinBudget);
         const scope = { pin };
-        // LinkedIn can re-open its discard confirm as the bubble is pinned. Cancel it again
-        // (never Discard) so the pinned reads and Send activation see the live node.
-        await this.page.cancelDiscardDialog().catch(() => false);
-        const pinnedDrafts = await this.page.text(this.scoped(scope, SELECTORS.messageEditor), pinBudget).catch(() => []);
-        if (pinnedDrafts.find((value) => value.trim() !== '')?.trim() === text.trim()
-          && this.namesRecipient(await this.readConversationRecipients({ pinned: pin }, deadline), recipientName)) {
-          return scope;
-        }
+        if (await this.reuseVerifiedDraft(scope, recipientName, text, deadline)) return scope;
         await this.release(scope);
       } catch {
         // The bubble changed between verification and pinning; evaluate the next candidate.
@@ -835,6 +846,14 @@ export class CdpExtensionBrowser implements Browser {
           throw new AppError(
             'STALE_THREAD',
             `the conversation with ${recipientName} holds a different unsent draft ("${currentDraft.slice(0, 80)}")`,
+            'Nothing was sent. Finish or discard that draft in LinkedIn, call close_overlay, then retry.',
+            { step: 'message-precheck', slug, drafts: [recipientName], preservedDraft: currentDraft },
+          );
+        }
+        if (!(await this.reuseVerifiedDraft(scope, recipientName, text, conversationDeadline))) {
+          throw new AppError(
+            'STALE_THREAD',
+            `the exact draft in the conversation with ${recipientName} changed before sending`,
             'Nothing was sent. Finish or discard that draft in LinkedIn, call close_overlay, then retry.',
             { step: 'message-precheck', slug, drafts: [recipientName], preservedDraft: currentDraft },
           );
