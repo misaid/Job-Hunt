@@ -42,9 +42,10 @@ handles LinkedIn outreach. You approve every message and press Submit yourself.
   chat, the conversation and the tool results the chat sends to OpenRouter.
 - **Low volume by design.** Hard caps of 10 connection requests a day and 40 a
   week, enforced in the tools, not left to the prompt.
-- **One browser, owned by one service.** A background service holds the single
-  LinkedIn session. The agent and the dashboard both go through it, so two
-  clients never fight over the same page.
+- **One browser, owned by one service.** A background service drives one owned
+  tab in your regular Chrome through the extension bridge by default. The
+  service-owned headless Chromium is retained only as a deprecated fallback,
+  and the agent and dashboard both go through the same browser session.
 - **Writing that reads like you.** Resumes, cover letters and messages pass a
   humanizer check before they are saved, and message variants are templates with
   bracketed placeholders you control.
@@ -172,7 +173,7 @@ You need Node 22.13 or newer and [Claude Code](https://claude.com/claude-code). 
    /jobhunt:setup
    ```
 
-   It builds the plugin, creates your data folder (`~/.jobhunt`), asks for your resume variants, preferences and work history, signs you in to LinkedIn (a browser window opens once), installs the background service, connects Claude Code to it and prints your dashboard address.
+   It builds the plugin, creates your data folder (`~/.jobhunt`), asks for your resume variants, preferences and work history, installs the background service, connects Claude Code to it and prints your dashboard address. To use the default owned-tab bridge, load `extension/` unpacked in Chrome and run `JOBHUNT_BRIDGE_TOKEN=<client token> jobhunt bootstrap --extension-id <id>` as described in [Development](docs/wiki/Development.md#owned-tab-extension-default-for-jobhunt-serve). The old `jobhunt login` window remains for the deprecated headless fallback.
 
 3. Check it worked: `node "${CLAUDE_PLUGIN_ROOT}/dist/cli-main.js" doctor` (or `jobhunt doctor` if the command is on your PATH) should report no errors, and the dashboard address from setup should open. If not, see [Troubleshooting](https://github.com/misaid/linkedin-mcp/wiki/Troubleshooting).
 4. Ask for something: **"find product manager jobs in Austin and remote"**.
