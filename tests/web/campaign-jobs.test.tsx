@@ -62,6 +62,22 @@ describe('CampaignDetail jobs', () => {
   });
 });
 
+describe('CampaignDetail touch targets', () => {
+  it('gives the company inputs, target names and profile links a 44px touch target', () => {
+    const html = renderToStaticMarkup(
+      <CampaignDetail
+        payload={detail([], [target(1, null)])}
+        onBack={() => {}}
+        onOpenJob={() => {}}
+        onOpenPerson={() => {}}
+      />
+    );
+    expect(html).toMatch(/<input[^>]*pointer-coarse:h-11[^>]*>/);
+    expect(html).toMatch(/<button[^>]*class="flex w-full min-w-0[^"]*pointer-coarse:min-h-11/);
+    expect(html).toMatch(/<a[^>]*aria-label="Open LinkedIn profile"[^>]*pointer-coarse:-m-3[^>]*>/);
+  });
+});
+
 describe('CampaignDetail company link and labels', () => {
   it('keeps the company link editor in a collapsed disclosure, not an always-open form', () => {
     const html = render(detail([], [target(1, null)]));

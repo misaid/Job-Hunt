@@ -78,11 +78,11 @@ function CompanyIds({ campaignId, companyId, companyUrl, onChanged }: { campaign
       >
         <label className="flex flex-col gap-0.5">
           Company id
-          <Input value={id} onChange={(event) => setId(event.target.value)} inputMode="numeric" className="h-7 w-36 text-xs" />
+          <Input value={id} onChange={(event) => setId(event.target.value)} inputMode="numeric" className="h-7 w-36 text-xs pointer-coarse:h-11" />
         </label>
         <label className="flex min-w-[14rem] flex-1 flex-col gap-0.5">
           Page address
-          <Input value={url} onChange={(event) => setUrl(event.target.value)} placeholder="https://www.linkedin.com/company/acme/" className="h-7 text-xs" />
+          <Input value={url} onChange={(event) => setUrl(event.target.value)} placeholder="https://www.linkedin.com/company/acme/" className="h-7 text-xs pointer-coarse:h-11" />
         </label>
         <Button type="submit" size="sm" disabled={busy}>Save</Button>
         <Button type="button" size="sm" variant="ghost" disabled={busy || missing} onClick={() => { void save({ companyId: null, companyUrl: null }); }}>Clear both</Button>
@@ -294,7 +294,7 @@ export default function CampaignDetail({ payload, onBack, onOpenPerson, onOpenJo
                         <button
                           type="button"
                           onClick={(event) => { event.stopPropagation(); onOpenPerson(target.personId); }}
-                          className="flex w-full min-w-0 max-w-full items-center gap-2 rounded text-left font-medium hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                          className="flex w-full min-w-0 max-w-full items-center gap-2 rounded text-left font-medium hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:min-h-11"
                         >
                           <MediaCell kind="person" mediaKey={target.mediaKey} label={target.name} />
                         </button>
@@ -331,7 +331,7 @@ export default function CampaignDetail({ payload, onBack, onOpenPerson, onOpenJo
                           title="Open LinkedIn profile"
                           aria-label="Open LinkedIn profile"
                           onClick={(event) => event.stopPropagation()}
-                          className="inline-flex rounded text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                          className="inline-flex rounded text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:-m-3 pointer-coarse:p-3"
                         >
                           <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
                         </a>
