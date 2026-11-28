@@ -173,7 +173,7 @@ export function JobRows({ jobs, onOpenJob }: { jobs: readonly JobView[]; onOpenJ
  * The drafts a run saved, one at a time with a pager, set as the review surface they are: who it is for, the message as
  * it will read, and the way to Outreach. Nothing here sends: Review and send opens the Outreach review.
  */
-export function DraftCards({ drafts, onReview }: { drafts: readonly DraftView[]; onReview: (personId: string | null) => void }) {
+export function DraftCards({ drafts, onReview }: { drafts: readonly DraftView[]; onReview: (draft: DraftView) => void }) {
   const [index, setIndex] = useState(0);
   if (drafts.length === 0) return null;
   const at = Math.min(index, drafts.length - 1);
@@ -202,7 +202,7 @@ export function DraftCards({ drafts, onReview }: { drafts: readonly DraftView[];
       </p>
       <p className="mt-1.5 line-clamp-6 whitespace-pre-wrap rounded-xl bg-surface-2 px-3 py-2.5 text-sm leading-relaxed text-ink">{draft.text}</p>
       <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2">
-        <Button type="button" variant="cta" onClick={() => onReview(draft.personId)}>Review and send</Button>
+        <Button type="button" variant="cta" onClick={() => onReview(draft)}>Review and send</Button>
         <p className="text-xs text-ink-muted">{`Nothing sends until you confirm ${draft.name} in the review.`}</p>
       </div>
     </div>
@@ -219,9 +219,9 @@ function UserMessage({ text, at }: { text: string; at: string | null }) {
   );
 }
 
-function AssistantMessage({ at, trace, jobs, text, note, drafts, compact, live, onReview, onOpenJob }: {
+function AssistantMessage({ at, trace, jobs, text, note, drafts, showDrafts, compact, live, onReview, onOpenJob }: {
   at: string | null; trace: ReactNode; jobs: readonly JobView[]; text: string; note: string | null; drafts: readonly DraftView[];
-  compact: boolean; live: boolean; onReview: (personId: string | null) => void; onOpenJob?: (id: string) => void;
+  showDrafts: boolean; compact: boolean; live: boolean; onReview: (draft: DraftView) => void; onOpenJob?: (id: string) => void;
 }) {
   return (
     <div data-role="assistant" className="space-y-3">
@@ -229,7 +229,7 @@ function AssistantMessage({ at, trace, jobs, text, note, drafts, compact, live, 
       <JobRows jobs={jobs} {...(onOpenJob === undefined ? {} : { onOpenJob })} />
       {text === '' ? null : <ChatMarkdown text={text} compact={compact} />}
       {note === null ? null : <p className="text-[13px] font-medium text-ink-muted">{note}</p>}
-      <DraftCards drafts={drafts} onReview={onReview} />
+      {showDrafts ? <DraftCards drafts={drafts} onReview={onReview} /> : null}
       {live || text === '' ? null : (
         <div className="-ml-1.5 flex items-center gap-1 text-xs text-ink-muted">
           <CopyButton text={text} label="Copy answer" />
@@ -245,7 +245,9 @@ export interface ChatThreadProps {
   /** The run in progress for this chat, if any. */
   live: { text: string; events: readonly AgentEvent[]; startedAt: number } | null;
   connection: ChatConnectionPayload | null;
-  onReview: (personId: string | null) => void;
+  onReview: (draft: DraftView) => void;
+  /** Show a run's saved drafts as review cards. Off in the Chat tab, where drafts go stale; on in the buddy. */
+  showDrafts?: boolean;
   onOpenJob?: (id: string) => void;
   /** Shown when there are no turns and no run. */
   empty?: ReactNode;
@@ -260,7 +262,7 @@ export interface ChatThreadProps {
  * the newest line only while the reader is at the bottom; scrolled up to read, nothing yanks them down, and a round
  * button offers the way back to the latest.
  */
-export function ChatThread({ turns, live, connection, onReview, onOpenJob, empty, label = 'Conversation', compact = false, className }: ChatThreadProps) {
+export function ChatThread({ turns, live, connection, onReview, showDrafts = false, onOpenJob, empty, label = 'Conversation', compact = false, className }: ChatThreadProps) {
   const windowRef = useRef<HTMLDivElement>(null);
   const liveCount = live?.events.length ?? -1;
   const stuck = useRef(true);
@@ -312,6 +314,7 @@ export function ChatThread({ turns, live, connection, onReview, onOpenJob, empty
                   text={turn.text}
                   note={stopNote(turn.run ?? finishOf(turn.events), connection)}
                   drafts={draftsFrom(turn.events)}
+                  showDrafts={showDrafts}
                   compact={compact}
                   live={false}
                   onReview={onReview}
@@ -329,6 +332,7 @@ export function ChatThread({ turns, live, connection, onReview, onOpenJob, empty
                   text={live.events.flatMap((e) => (e.type === 'text' ? [e.text] : [])).join('\n\n')}
                   note={null}
                   drafts={draftsFrom(live.events)}
+                  showDrafts={showDrafts}
                   compact={compact}
                   live
                   onReview={onReview}

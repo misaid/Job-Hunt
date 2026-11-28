@@ -4,6 +4,7 @@ import { Pencil, Trash2 } from 'lucide-react';
 import { groupByRecency, type ChatSummary } from '@/lib/chat';
 import { formatAge } from '@/lib/format';
 import { cn } from '@/lib/utils';
+import { InlineMarkdown } from '@/components/InlineMarkdown';
 
 /**
  * The list of saved chats, one design for both places it appears: the Chat tab's side list (with rename and delete) and
@@ -190,7 +191,9 @@ function ChatRow({ chat, on, now, onSelect, onRename, onDelete, selectionLayoutI
           />
         ) : null}
         <span className={cn('relative z-10 block truncate text-sm font-semibold', chat.unreadable ? 'text-ink-muted' : 'text-ink')}>{chat.title}</span>
-        <span className="relative z-10 block truncate text-[13px] text-ink-muted">{subline(chat, now)}</span>
+        <span className="relative z-10 block truncate text-[13px] text-ink-muted">
+          {chat.unreadable || chat.preview === '' ? subline(chat, now) : <InlineMarkdown text={chat.preview} />}
+        </span>
       </button>
       {!actions || chat.unreadable ? null : (
         <span className="chat-row-actions">
