@@ -425,6 +425,16 @@ describe('CdpExtensionBrowser writes', () => {
     expect(channel.insertTexts).toEqual(['Hello Dana']);
   });
 
+  it('refuses to send when a preserved draft keeps another conversation open', async () => {
+    const { browser, channel } = browserFor({
+      bubbles: [{ recipient: 'Grace Hopper', editor: 'private draft' }],
+      openRecipient: 'Dana Reed',
+    });
+    await expect(browser.sendMessage('dana-reed', 'Hello Dana', 'Dana Reed')).rejects.toMatchObject({ code: 'STALE_THREAD' });
+    expect(channel.insertTexts).toEqual([]);
+    expect(channel.bubbleRecipients()).toEqual(['Grace Hopper']);
+  });
+
   it('waits through a briefly wrong conversation for the verified recipient', async () => {
     const { browser, channel } = browserFor({
       bubbles: [{ recipient: 'Grace Hopper' }],

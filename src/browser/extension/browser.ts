@@ -465,8 +465,8 @@ export class CdpExtensionBrowser implements Browser {
   }
 
   /** Close whatever LinkedIn restored on profile load; closeOverlay keeps unsent drafts intact. */
-  private async clearRestoredConversations(): Promise<void> {
-    await this.closeOverlay().catch(() => undefined);
+  private async clearRestoredConversations(): Promise<OverlayState> {
+    return await this.closeOverlay().catch(() => ({ closed: false, complete: false, remaining: 0, recipients: [], drafts: [] }));
   }
 
   private async openThread(slug: string, recipientName: string): Promise<ConversationScope> {
@@ -570,7 +570,15 @@ export class CdpExtensionBrowser implements Browser {
     await this.assertOnProfile(slug);
     let scope: ConversationScope | undefined;
     try {
-      await this.clearRestoredConversations();
+      const overlay = await this.clearRestoredConversations();
+      if (overlay.drafts.length > 0) {
+        throw new AppError(
+          'STALE_THREAD',
+          `another conversation is still open with an unsent draft (${overlay.drafts.join(', ')})`,
+          'Nothing was sent. Finish or discard that draft in LinkedIn, call close_overlay, then retry.',
+          { step: 'message-precheck', drafts: overlay.drafts },
+        );
+      }
       await this.page.click(MESSAGE_CONTROL);
       const conversationDeadline = this.deadline(CONVERSATION_TIMEOUT_MS);
       scope = await this.findConversation(recipientName, conversationDeadline);
