@@ -122,6 +122,15 @@ export class CdpPage {
     return this.eval<number>(`window.__jobhuntQuery.count(${JSON.stringify(encodeSelectorSpec(spec))})`);
   }
 
+  /** Keep a stable handle on one node so later scoped reads cannot drift to a sibling. */
+  pin(spec: unknown, index = 0): Promise<string> {
+    return this.eval<string>(`window.__jobhuntQuery.pin(${JSON.stringify(encodeSelectorSpec(spec))}, ${index})`);
+  }
+
+  release(token: string): Promise<void> {
+    return this.eval<void>(`window.__jobhuntQuery.release(${JSON.stringify(token)})`);
+  }
+
   async text(spec: unknown): Promise<string[]> {
     return (await this.resolve(spec)).map((element) => element.text);
   }
