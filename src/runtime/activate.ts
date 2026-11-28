@@ -1,5 +1,8 @@
 import { AppError } from '../errors.js';
 import { PlaywrightBrowser } from '../browser/adapter.js';
+import { CdpExtensionBrowser } from '../browser/extension/browser.js';
+import { createCdpTransport } from '../browser/extension/transport.js';
+import type { ExtensionBridge } from '../http/extension-route.js';
 import { withBrowserMutex } from '../browser/guarded.js';
 import { launchSession, type SessionHandle } from '../browser/session.js';
 import type { MutableDeps } from '../deps.js';
@@ -28,6 +31,15 @@ export interface ActivateOptions {
   dashboardExtraHosts?: string[];
   /** Injectable so tests can force a dashboard failure. */
   startDashboard?: typeof startDashboardServerNear;
+  /** The owned-tab WebSocket channel, created by `serve` before activation. */
+  extensionBridge?: ExtensionBridge;
+}
+
+export type BrowserKind = 'headless' | 'extension';
+
+/** Extension mode is opt-in and exact; every other value keeps the headless default. */
+export function browserKind(): BrowserKind {
+  return process.env.JOBHUNT_BROWSER === 'extension' ? 'extension' : 'headless';
 }
 
 let dashboard: DashboardServer | null = null;
@@ -69,6 +81,14 @@ export async function stopDashboard(): Promise<void> {
 export async function activate(deps: MutableDeps, opts: ActivateOptions = {}): Promise<void> {
   // Shutdown already began (the caller still owns and releases any lock it passed in).
   if (runtime.isShuttingDown()) throw shuttingDownError();
+  const kind = browserKind();
+  if (kind === 'extension' && !opts.extensionBridge) {
+    throw new AppError(
+      'INVALID_INPUT',
+      'extension mode needs a bridge to the owned Chrome tab',
+      'Start through `jobhunt serve`; the stdio entrypoint has no local WebSocket route for the extension.',
+    );
+  }
   let lock = opts.lock;
   if (!lock) {
     const res = acquireInstanceLock(deps.config.dataDir, deps.now);
@@ -84,20 +104,22 @@ export async function activate(deps: MutableDeps, opts: ActivateOptions = {}): P
     lock = res.lock;
     pendingLock = lock;
   }
-  let session: SessionHandle;
-  try {
-    session = await (opts.launch ?? launchSession)(deps.config.profileDir, true);
-  } catch (err) {
-    lock.release();
-    pendingLock = null;
-    throw err;
-  }
-  // Shutdown began while the browser was launching: shutdown already released the lock; do not go active.
-  if (runtime.isShuttingDown()) {
-    await session.close().catch(() => undefined);
-    lock.release();
-    pendingLock = null;
-    throw shuttingDownError();
+  let session: SessionHandle | undefined;
+  if (kind === 'headless') {
+    try {
+      session = await (opts.launch ?? launchSession)(deps.config.profileDir, true);
+    } catch (err) {
+      lock.release();
+      pendingLock = null;
+      throw err;
+    }
+    // Shutdown began while the browser was launching: shutdown already released the lock; do not go active.
+    if (runtime.isShuttingDown()) {
+      await session.close().catch(() => undefined);
+      lock.release();
+      pendingLock = null;
+      throw shuttingDownError();
+    }
   }
   // The lock is busy while the browser mutex is held or a dashboard send is running (which also
   // covers its wait for the mutex). Neither source may clear the other's busy.
@@ -111,7 +133,13 @@ export async function activate(deps: MutableDeps, opts: ActivateOptions = {}): P
   });
   runtime.setBrowserQueue(() => mutex.snapshot());
   const setBusy = (busy: boolean): void => { sends = Math.max(0, sends + (busy ? 1 : -1)); syncBusy(); };
-  const raw = new PlaywrightBrowser(session, deps.config.artifactsDir, deps.now, deps.media);
+  const raw = kind === 'extension'
+    ? new CdpExtensionBrowser(createCdpTransport(opts.extensionBridge as ExtensionBridge), {
+      artifactsDir: deps.config.artifactsDir,
+      now: deps.now,
+      media: deps.media,
+    })
+    : new PlaywrightBrowser(session as SessionHandle, deps.config.artifactsDir, deps.now, deps.media);
   deps.browser = withBrowserMutex(raw, mutex);
   deps.serialize = (label, fn) => mutex.run(label, fn);
   deps.session = session;

@@ -3,7 +3,7 @@ import { AppError } from './errors.js';
 import { buildStandbyDeps } from './deps.js';
 import { loadConfig } from './config.js';
 import { acquireInstanceLock, readLockHolder, type LockResult } from './runtime/instance-lock.js';
-import { activate, drainBrowser, productionActions, releasePendingLock, stopDashboard } from './runtime/activate.js';
+import { activate, browserKind, drainBrowser, productionActions, releasePendingLock, stopDashboard } from './runtime/activate.js';
 import { createShutdown } from './runtime/shutdown.js';
 import { runtime } from './runtime/runtime.js';
 import { buildServer } from './mcp/build-server.js';
@@ -20,8 +20,17 @@ async function acquireWithRetry(dataDir: string): Promise<LockResult> {
   return result;
 }
 
-export async function main(): Promise<void> {
-  const config = loadConfig();
+export async function main(options: { config?: ReturnType<typeof loadConfig> } = {}): Promise<void> {
+  // The stdio process has no HTTP server, so an extension can never reach its CDP channel. Fail before
+  // touching config, state, locks or signals rather than starting a browser that can never be driven.
+  if (browserKind() === 'extension') {
+    throw new AppError(
+      'INVALID_INPUT',
+      'JOBHUNT_BROWSER=extension requires the central `jobhunt serve` process',
+      'Run jobhunt serve and point the MCP client at its /mcp endpoint.',
+    );
+  }
+  const config = options.config ?? loadConfig();
   const deps = buildStandbyDeps(config);
   // Installed before the lock is taken, and the acquired lock is tracked here, so a signal mid-launch still releases it.
   let acquired: { release(): void } | null = null;
