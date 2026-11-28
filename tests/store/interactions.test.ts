@@ -56,4 +56,11 @@ describe('interactions', () => {
     expect(store.messagesTo('per_1').map((i) => i.text)).toEqual(['Hello there']);
     expect(store.lastInteractionFor('per_1')?.type).toBe('message_sent');
   });
+
+  it('lists only app sends in messagesTo, which the duplicate check reads: a message sent outside the app is not one', () => {
+    store.appendInteraction({ type: 'message_sent', personId: 'per_1', text: 'Hello there' });
+    store.appendInteraction({ type: 'message_external', personId: 'per_1', text: 'Sent from my phone' });
+    expect(store.messagesTo('per_1').map((i) => i.text)).toEqual(['Hello there']);
+    expect(store.countInteractions('message_sent', new Date(0))).toBe(1);
+  });
 });

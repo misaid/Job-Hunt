@@ -57,6 +57,21 @@ describe('listConnections lastContactAt', () => {
     expect(rows[0]?.lastContactAt).toBe('2026-10-01T10:00:00.000Z');
   });
 
+  it('counts a message sent outside the app only when its date is known', async () => {
+    connections = [raw('dana', 'Staff Engineer at Acme', 1)];
+    const person = deps.store.upsertPerson(connections[0]!);
+    deps.store.appendInteraction({ type: 'message_sent', personId: person.id, text: 'hi', at: new Date('2026-10-01T10:00:00Z') });
+    deps.store.update((doc) => {
+      doc.interactions.push({ id: 'int_a', type: 'message_external', personId: person.id, at: '2026-10-18T10:00:00.000Z', outcome: 'ok', text: 'old chat', dateKnown: false });
+      doc.interactions.push({ id: 'int_b', type: 'message_external', personId: person.id, at: '2026-10-18T11:00:00.000Z', outcome: 'ok', text: 'older export' });
+    });
+    expect((await listConnections(deps, { company: 'Acme' }))[0]?.lastContactAt).toBe('2026-10-01T10:00:00.000Z');
+    deps.store.update((doc) => {
+      doc.interactions.push({ id: 'int_c', type: 'message_external', personId: person.id, at: '2026-10-17T10:00:00.000Z', outcome: 'ok', text: 'dated', dateKnown: true });
+    });
+    expect((await listConnections(deps, { company: 'Acme' }))[0]?.lastContactAt).toBe('2026-10-17T10:00:00.000Z');
+  });
+
   it('a person whose only interaction is a skip marker has no lastContactAt', async () => {
     connections = [raw('sam', 'Recruiter', 1)];
     const person = deps.store.upsertPerson(connections[0]!);

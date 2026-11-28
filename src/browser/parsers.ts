@@ -489,7 +489,12 @@ export function parseJobsHtml(html: string, now: Date): RawJob[] {
 /** The start of one message. It was an `li`; the overlay now renders it as a `div` inside the `li`, so either is read. */
 const THREAD_ITEM_START = /<(?:li|div)\b[^>]*\bclass="([^"]*\bmsg-s-event-listitem\b[^"]*)"[^>]*>/gi;
 const THREAD_BODY = /<(p|div)[^>]*class="[^"]*\bmsg-s-event-listitem__body\b[^"]*"[^>]*>([\s\S]*?)<\/\1>/i;
-const THREAD_TIME = /<time[^>]*>([\s\S]*?)<\/time>/i;
+const THREAD_TIME = /<time\b([^>]*)>([\s\S]*?)<\/time>/gi;
+/** The date heading LinkedIn puts before the first message of each day ("Sep 8, 2024", "Oct 20", "Today"). */
+const THREAD_DAY_HEADING = /<time\b[^>]*\bclass="[^"]*\bmsg-s-message-list__time-heading\b[^"]*"[^>]*>([\s\S]*?)<\/time>/gi;
+const THREAD_SENDER_LINK = /<a\b[^>]*\bmsg-s-event-listitem__link\b[^>]*>/i;
+/** LinkedIn replaces a deleted message's text with this; it is not something either person wrote. */
+const DELETED_MESSAGE_TEXT = 'This message has been deleted.';
 
 function htmlFragmentToText(fragment: string): string {
   return unescapeHtml(
@@ -505,27 +510,45 @@ function htmlFragmentToText(fragment: string): string {
 }
 
 /**
- * Read the delivered messages out of an open LinkedIn conversation. Direction is
- * carried only by the item class, so it is read from the opening tag; a draft
- * or empty-state item has no body and is skipped.
+ * Who wrote an item when its class says nothing. A conversation's older messages carry neither `--other` nor
+ * `--self`, so the owner's own messages would be dropped. Every item names its sender in a profile link and its
+ * mailbox owner in `data-event-urn`; a link to the mailbox owner is the owner's message, any other link is the
+ * other person's. With either one missing nothing is guessed.
+ */
+function directionFromSender(opening: string, item: string): 'in' | 'out' | null {
+  const owner = /data-event-urn="[^"]*fsd_profile:([^,")]+)/.exec(opening)?.[1];
+  const link = THREAD_SENDER_LINK.exec(item)?.[0];
+  const sender = link ? /\bhref="[^"]*\/in\/([^"/?]+)/.exec(link)?.[1] : undefined;
+  if (!owner || !sender) return null;
+  return sender === owner ? 'out' : 'in';
+}
+
+/**
+ * Read the delivered messages out of an open LinkedIn conversation. Direction comes from the item class, or from
+ * the sender link when the class is silent; an item that is neither, a draft, a GIF or an empty-state item has no
+ * body and is skipped. `dayLabel` is the date heading in force for the item, in LinkedIn's own words.
  */
 export function parseThreadHtml(html: string): ThreadMessage[] {
   const messages: ThreadMessage[] = [];
+  const headings = [...html.matchAll(THREAD_DAY_HEADING)].map((m) => ({ at: m.index ?? 0, label: htmlFragmentToText(m[1] ?? '') }));
   const starts = [...html.matchAll(THREAD_ITEM_START)];
   for (const [index, match] of starts.entries()) {
     const classes = match[1] ?? '';
-    const begin = (match.index ?? 0) + match[0].length;
+    const itemStart = match.index ?? 0;
+    const begin = itemStart + match[0].length;
     const item = html.slice(begin, starts[index + 1]?.index ?? html.length);
     const direction = /\bmsg-s-event-listitem--other\b/.test(classes)
       ? 'in'
-      : /\bmsg-s-event-listitem--self\b/.test(classes) ? 'out' : null;
+      : /\bmsg-s-event-listitem--self\b/.test(classes) ? 'out' : directionFromSender(match[0], item);
     if (direction === null) continue;
     const body = THREAD_BODY.exec(item);
     const text = body ? htmlFragmentToText(body[2] ?? '') : '';
-    if (text === '') continue;
-    const time = THREAD_TIME.exec(item);
-    const atText = time ? htmlFragmentToText(time[1] ?? '') : '';
-    messages.push({ direction, text, ...(atText ? { atText } : {}) });
+    if (text === '' || text === DELETED_MESSAGE_TEXT) continue;
+    // The item's own time. The next day's heading can sit at the end of this slice, so a heading is never a time.
+    const time = [...item.matchAll(THREAD_TIME)].find((t) => !/\bmsg-s-message-list__time-heading\b/.test(t[1] ?? ''));
+    const atText = time ? htmlFragmentToText(time[2] ?? '') : '';
+    const dayLabel = headings.filter((h) => h.at < itemStart).pop()?.label;
+    messages.push({ direction, text, ...(atText ? { atText } : {}), ...(dayLabel ? { dayLabel } : {}) });
   }
   return messages;
 }

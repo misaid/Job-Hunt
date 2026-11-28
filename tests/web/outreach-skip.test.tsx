@@ -38,6 +38,15 @@ describe('Outreach Skip', () => {
     expect(await screen.findByRole('heading', { level: 2, name: 'Bo Low' })).toBeTruthy();
   });
 
+  it('skipping from Already connected still posts the accepted_not_messaged rung', async () => {
+    const user = userEvent.setup();
+    // The fixture has no acceptedAt, so both accepted people sit under Already connected.
+    render(<Outreach payload={payload} initialPersonId="a2" />);
+    expect(screen.getByText('Already connected')).toBeTruthy();
+    await user.click(await screen.findByRole('button', { name: 'Skip' }));
+    await waitFor(() => expect(clearBodies).toEqual([{ rung: 'accepted_not_messaged', personId: 'a2', campaignId: 'c1' }]));
+  });
+
   it('is offered for someone who replied and marks the reply handled', async () => {
     const user = userEvent.setup();
     render(<Outreach payload={payload} initialPersonId="r1" />);

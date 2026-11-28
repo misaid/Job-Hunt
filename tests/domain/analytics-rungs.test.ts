@@ -215,6 +215,72 @@ describe('todayRungs', () => {
     expect(group?.entries[0]).toMatchObject({ personId: 'per_1', campaignId: 'cmp_1' });
   });
 
+  describe('a message sent outside the app counts as contact', () => {
+    const rung = (input: AnalyticsInput, key: string) => todayRungs(input, NOW).groups.find((group) => group.rung === key)?.entries ?? [];
+    const outside = (personId: string, at: string, dateKnown: boolean | 'missing' = true) => {
+      const { campaignId: _campaign, ...rest } = event('message_external', personId, at, dateKnown === 'missing' ? {} : { dateKnown });
+      return rest as Interaction;
+    };
+
+    it('takes an accepted connection off "accepted, message them"', () => {
+      const input = state({
+        people: [{ ...person(1), relationship: 'connected' }],
+        targets: [target('per_1', 60, 'connected')],
+        interactions: [event('accept_detected', 'per_1', '2026-10-18T09:00:00.000Z'), outside('per_1', '2026-10-18T10:00:00.000Z')],
+      });
+      expect(rung(input, 'accepted_not_messaged')).toEqual([]);
+    });
+
+    it('stops a reply waiting once you answered it on LinkedIn', () => {
+      const input = state({
+        people: [person(1)],
+        interactions: [event('reply_logged', 'per_1', '2026-10-19T09:00:00.000Z'), outside('per_1', '2026-10-19T10:00:00.000Z')],
+      });
+      expect(rung(input, 'replied_awaiting')).toEqual([]);
+    });
+
+    it('keeps a reply waiting when the outside message is older than the reply', () => {
+      const input = state({
+        people: [person(1)],
+        interactions: [outside('per_1', '2026-10-19T08:00:00.000Z'), event('reply_logged', 'per_1', '2026-10-19T09:00:00.000Z')],
+      });
+      expect(rung(input, 'replied_awaiting')).toHaveLength(1);
+    });
+
+    it('is not contact at all when its date is unknown: the person stays queued and no follow-up clock starts', () => {
+      for (const known of [false, 'missing'] as const) {
+        const accepted = state({
+          people: [{ ...person(1), relationship: 'connected' }],
+          targets: [target('per_1', 60, 'connected')],
+          interactions: [event('accept_detected', 'per_1', '2026-10-18T09:00:00.000Z'), outside('per_1', '2026-10-19T10:00:00.000Z', known)],
+        });
+        expect(rung(accepted, 'accepted_not_messaged')).toHaveLength(1);
+        const replied = state({
+          people: [person(1)],
+          interactions: [event('reply_logged', 'per_1', '2026-10-19T09:00:00.000Z'), outside('per_1', '2026-10-19T10:00:00.000Z', known)],
+        });
+        expect(rung(replied, 'replied_awaiting')).toHaveLength(1);
+        const followUp = state({
+          people: [{ ...person(1), relationship: 'connected' }],
+          targets: [target('per_1', 50, 'messaged')],
+          interactions: [event('message_sent', 'per_1', '2026-10-01T12:00:00.000Z'), outside('per_1', '2026-10-19T12:00:00.000Z', known)],
+        });
+        expect(rung(followUp, 'followups_due')).toHaveLength(1);
+      }
+    });
+
+    it('holds off a follow-up while the outside message is recent, and makes one due once it is old enough', () => {
+      const base = {
+        people: [{ ...person(1), relationship: 'connected' as const }],
+        targets: [target('per_1', 50, 'messaged')],
+      };
+      const old = event('message_sent', 'per_1', '2026-10-01T12:00:00.000Z');
+      expect(rung(state({ ...base, interactions: [old] }), 'followups_due')).toHaveLength(1);
+      expect(rung(state({ ...base, interactions: [old, outside('per_1', '2026-10-18T12:00:00.000Z')] }), 'followups_due')).toEqual([]);
+      expect(rung(state({ ...base, interactions: [outside('per_1', '2026-10-05T12:00:00.000Z')] }), 'followups_due')).toHaveLength(1);
+    });
+  });
+
   it('exposes the rungs in order even when they are empty', () => {
     const payload = todayRungs(state({}), NOW);
     expect(payload.groups.map((group) => group.rung)).toEqual([
@@ -261,6 +327,23 @@ describe('detected replies in the replied_awaiting rung', () => {
     const entries = todayRungs(read, NOW).groups.find((g) => g.rung === 'replied_awaiting')?.entries ?? [];
     expect(entries).toHaveLength(1);
     expect(entries[0]?.detail).toBe('Thread read, your turn');
+  });
+
+  it('stops waiting when the thread read after the reply ends with your own message, even one sent outside the app with no known date', () => {
+    const answered = (messages: Array<{ direction: 'in' | 'out'; text: string }>, readAt = '2026-10-19T03:00:00.000Z') => state({
+      people: [{ ...person(1), relationship: 'connected', thread: { readAt, messages } }],
+      targets: [target('per_1', 60, 'messaged')],
+      interactions: [
+        event('message_sent', 'per_1', '2026-10-18T00:00:00.000Z'),
+        event('reply_detected', 'per_1', '2026-10-19T00:00:00.000Z', { text: 'Can you forward your resume?' }),
+        event('message_external', 'per_1', '2026-10-19T03:00:00.000Z', { text: 'Resume attached', dateKnown: false }),
+      ],
+    });
+    const mine = [{ direction: 'in' as const, text: 'Can you forward your resume?' }, { direction: 'out' as const, text: 'Resume attached' }];
+    expect(todayRungs(answered(mine), NOW).groups.find((g) => g.rung === 'replied_awaiting')?.entries ?? []).toHaveLength(0);
+    // Their message is the last one, or the thread was read before the reply arrived: still your turn.
+    expect(todayRungs(answered([...mine, { direction: 'in', text: 'Thanks' }]), NOW).groups.find((g) => g.rung === 'replied_awaiting')?.entries ?? []).toHaveLength(1);
+    expect(todayRungs(answered(mine, '2026-10-18T12:00:00.000Z'), NOW).groups.find((g) => g.rung === 'replied_awaiting')?.entries ?? []).toHaveLength(1);
   });
 
   it('keeps the not-opened label when a newer reply was detected after the last read', () => {
@@ -348,5 +431,43 @@ describe('archived campaigns', () => {
     const archived = attentionCounts(waiting([campaign('cmp_1', ARCHIVED)]), NOW).reduce((sum, row) => sum + row.count, 0);
     expect(live).toBeGreaterThan(0);
     expect(archived).toBe(0);
+  });
+});
+
+describe('drafted and accepted rung entries', () => {
+  const entries = (input: AnalyticsInput, rung: string) => todayRungs(input, NOW).groups.find((g) => g.rung === rung)?.entries ?? [];
+
+  it('does not list a person whose only prepared item is a connection invite', () => {
+    const input = state({
+      people: [person(1)],
+      interactions: [event('invite_prepared', 'per_1', '2026-10-20T11:00:00.000Z')],
+    });
+    expect(entries(input, 'drafted_unsent')).toHaveLength(0);
+  });
+
+  it('still lists a person with a prepared invite and a prepared message', () => {
+    const input = state({
+      people: [person(1)],
+      interactions: [
+        event('invite_prepared', 'per_1', '2026-10-20T10:00:00.000Z'),
+        event('message_prepared', 'per_1', '2026-10-20T11:00:00.000Z'),
+      ],
+    });
+    expect(entries(input, 'drafted_unsent')).toHaveLength(1);
+  });
+
+  it('stamps acceptedAt when the accept was detected', () => {
+    const input = state({
+      people: [{ ...person(1), relationship: 'connected' }],
+      interactions: [event('accept_detected', 'per_1', '2026-10-18T09:00:00.000Z')],
+    });
+    expect(entries(input, 'accepted_not_messaged')[0]).toMatchObject({ acceptedAt: '2026-10-18T09:00:00.000Z' });
+  });
+
+  it('leaves acceptedAt off a connection nobody saw accept', () => {
+    const input = state({ people: [{ ...person(1), relationship: 'connected' }] });
+    const [entry] = entries(input, 'accepted_not_messaged');
+    expect(entry).toBeDefined();
+    expect(entry).not.toHaveProperty('acceptedAt');
   });
 });

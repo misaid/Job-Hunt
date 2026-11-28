@@ -233,3 +233,21 @@ describe('pacingStatus', () => {
     expect(decisions.invite.nextSlotAt).toBe('2026-10-21T01:00:00.000Z');
   });
 });
+
+describe('a message sent outside the app', () => {
+  const outside = (personId: string, at: string, extra: Partial<Interaction> = {}) => event('message_external', personId, at, extra);
+
+  it('is not an app send in the funnel, the rates, the send counts or the pacing rows', () => {
+    const input = state([
+      outside('per_1', '2026-10-20T01:00:00.000Z', { variant: 'v_a' }),
+      event('reply_logged', 'per_1', '2026-10-20T03:00:00.000Z', { sentiment: 'positive' }),
+      event('message_sent', 'per_2', '2026-10-20T02:00:00.000Z', { variant: 'v_b' }),
+    ]);
+    expect(funnel(input).steps.find((step) => step.key === 'messaged')?.count).toBe(1);
+    const byVariant = groupRates(input, 'variant');
+    expect(byVariant.groups.map((group) => group.key)).toEqual(['v_b']);
+    expect(byVariant.totals.sent).toBe(1);
+    expect(ratesOverTime(input, { bucket: 'day' }).reduce((total, point) => total + point.sent, 0)).toBe(1);
+    expect(pacingStatus(input, NOW).rows.find((row) => row.kind === 'message')).toMatchObject({ today: 1, week: 1 });
+  });
+});

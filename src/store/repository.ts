@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { AppError } from '../errors.js';
+import { isDatedContact } from '../domain/contact.js';
 import { countsTowardPacing } from '../domain/pacing.js';
+import type { SyncMerge } from '../domain/conversation.js';
 import { applySettingsPatch } from '../domain/settings.js';
 import { nextVariantCode } from '../domain/variants.js';
 import type { StateStore, StateDoc } from './state.js';
@@ -209,6 +211,14 @@ export class Store {
   private readonly stateFile: StateStore;
   private readonly clock: () => Date;
 
+  /**
+   * Whether this store keeps a conversation sync (`applyConversationSync`). Always true here; a scheduled routine's guarded store answers false
+   * from the same list of refused methods, so a caller can skip work whose only purpose is a sync that would be refused.
+   */
+  get canSyncThread(): boolean {
+    return true;
+  }
+
   constructor(deps: StoreDeps) {
     this.stateFile = deps.stateFile;
     this.clock = deps.now;
@@ -350,6 +360,48 @@ export class Store {
         approval.settledAs = as;
       }
       return approval;
+    });
+  }
+
+  /**
+   * Repair an unconfirmed message send in place once the inbox (or a conversation sync, `source`) proves the message is there. Strict:
+   * everything is checked before anything changes, and it refuses unless the row is still an
+   * unconfirmed message send whose approval was settled `unconfirmed`. One record per send: the
+   * error row becomes the normal ok row (pacing already counted it), the approval is settled
+   * `sent`, and a note records why.
+   */
+  confirmUnconfirmedMessage(interactionId: string, source: 'inbox' | 'conversation' = 'inbox'): Interaction {
+    return this.update((doc) => {
+      const refuse = (why: string): never => {
+        throw new AppError('INVALID_INPUT', `Cannot confirm ${interactionId}: ${why}`, 'Only an unconfirmed message send can be confirmed.');
+      };
+      const interaction = doc.interactions.find((i) => i.id === interactionId);
+      if (!interaction) return refuse('no such interaction');
+      if (interaction.type !== 'message_sent') return refuse('it is not a message send');
+      if (interaction.outcome !== 'error' || (interaction.error !== 'ambiguous' && interaction.error !== 'unconfirmed')) {
+        return refuse('it is not an unconfirmed send');
+      }
+      const approval = interaction.approvalId ? doc.approvals.find((a) => a.id === interaction.approvalId) : undefined;
+      if (!approval) return refuse('its approval is missing');
+      if (approval.settledAs !== 'unconfirmed') return refuse('its approval was not settled as unconfirmed');
+      const prepared = doc.interactions.find((i) => i.type === 'message_prepared' && i.approvalId === approval.id);
+      const stage = approval.payload.stage;
+
+      interaction.outcome = 'ok';
+      delete interaction.error;
+      if (prepared?.variant) interaction.variant = prepared.variant;
+      if (stage) interaction.stage = stage;
+      approval.settledAs = 'sent';
+      doc.interactions.push({
+        id: `int_${randomUUID()}`,
+        type: 'note',
+        at: this.clock().toISOString(),
+        outcome: 'ok',
+        text: `Confirmed from the ${source === 'conversation' ? 'conversation sync' : 'inbox'}: the message is in the conversation.`,
+        ...(interaction.personId !== undefined ? { personId: interaction.personId } : {}),
+        ...(interaction.campaignId !== undefined ? { campaignId: interaction.campaignId } : {}),
+      });
+      return interaction;
     });
   }
 
@@ -577,6 +629,118 @@ export class Store {
     return this.update(() => {
       const person = this.getPerson(personId);
       person.thread = { readAt: this.clock().toISOString(), messages: messages.map((message) => ({ ...message })) };
+      return person;
+    });
+  }
+
+  /**
+   * Keep the merged conversation mirror for one person and record each message they sent outside the app as a `message_external`.
+   * LinkedIn is the source: the mirror is replaced by `merge.messages`. App sends (`message_sent`) are never created, edited or deleted here.
+   * A new outside message also moves the person's `connected`/`unknown` targets to `messaged` (never any other status).
+   * Idempotent: an outside message already recorded (by its id as `threadKey`) is skipped, and so is one whose text is already recorded
+   * while its id was in the stored mirror before this sync (ids can shift after a capped first sync, so a re-record would be false).
+   */
+  applyConversationSync(personId: string, merge: SyncMerge): { recorded: number } {
+    return this.update((doc) => {
+      const person = doc.people.find((p) => p.id === personId);
+      if (!person) throw new AppError('INVALID_INPUT', `No person with id ${personId}`, 'Sync a conversation for a person the app already knows.');
+
+      const existing = doc.interactions.filter((i) => i.type === 'message_external' && i.personId === personId);
+      const recordedKeys = new Set(existing.flatMap((i) => (i.threadKey !== undefined ? [i.threadKey] : [])));
+      const recordedTexts = new Set(existing.flatMap((i) => (i.text !== undefined ? [i.text] : [])));
+      const mirrorIds = new Set((person.thread?.messages ?? []).flatMap((m) => (m.id !== undefined ? [m.id] : [])));
+      const priorLastId = person.thread?.messages.at(-1)?.id;
+      const priorSentiment = person.thread?.sentiment;
+
+      const now = this.clock().toISOString();
+      // A message can be called recent only on evidence. A real date on the message is one. The other is that it is new relative to a
+      // mirror read before this sync: the stored mirror was non-empty with a `readAt`, and the merge anchored to it (so not a first sync,
+      // a gap or a whole replacement). Such a message was sent between that read and now. Which end to stamp matters: `now` is the latest
+      // it can be, and would wrongly "answer" a reply that came after it and was logged meanwhile (a routine can log a reply without
+      // updating the mirror). So when any incoming message follows it in the thread, it is stamped with the earlier read's time (the true
+      // lower bound); only when nothing from them follows it, so that any logged reply is older, is it stamped `now`. If the lower bound is
+      // earlier than the person's latest accept, the message might predate the accept and is left undated (the fail-safe choice).
+      // Anything not on this evidence may be years old and is recorded undated.
+      const stored = person.thread?.messages ?? [];
+      const priorReadAt = person.thread?.readAt;
+      const anchoredToEarlierRead = merge.anchor.found && stored.length > 0 && priorReadAt !== undefined;
+      const newCount = Math.max(0, merge.messages.length - (stored.length - merge.removed.length));
+      const firstNew = merge.messages.length - newCount;
+      const latestAccept = doc.interactions
+        .filter((i) => i.type === 'accept_detected' && i.personId === personId)
+        .reduce<string | undefined>((latest, i) => (latest === undefined || i.at > latest ? i.at : latest), undefined);
+      const windowStamp = new Map<string, string | undefined>();
+      if (anchoredToEarlierRead && newCount > 0) {
+        merge.messages.forEach((m, index) => {
+          if (index < firstNew || m.id === undefined) return;
+          if (!merge.messages.slice(index + 1).some((later) => later.direction === 'in')) { windowStamp.set(m.id, now); return; }
+          const lowerBound = new Date(priorReadAt as string).toISOString();
+          windowStamp.set(m.id, latestAccept !== undefined && lowerBound < latestAccept ? undefined : lowerBound);
+        });
+      }
+      const fresh: Interaction[] = [];
+      for (const message of merge.external) {
+        const id = message.id;
+        if (id === undefined || recordedKeys.has(id)) continue;
+        const names = (message.attachments ?? []).map((a) => a.name);
+        // Nothing to say (no text, no file): an empty record would be a false claim, so record nothing.
+        if (message.text.trim() === '' && names.length === 0) continue;
+        const text = message.text.trim() !== '' ? message.text : `[Attachment: ${names.join(', ')}]`;
+        if (recordedTexts.has(text) && mirrorIds.has(id)) continue;
+        recordedKeys.add(id);
+        const dated = message.at !== undefined && !Number.isNaN(Date.parse(message.at));
+        const stamp = windowStamp.get(id);
+        const at = dated ? new Date(message.at as string).toISOString() : stamp ?? now;
+        const dateKnown = dated || stamp !== undefined;
+        fresh.push({ id: `int_${randomUUID()}`, type: 'message_external', personId, at, outcome: 'ok', text, threadKey: id, dateKnown });
+      }
+
+      const messages = merge.messages.map((message) => ({ ...message }));
+      const keepSentiment = priorSentiment !== undefined && priorLastId !== undefined && messages.at(-1)?.id === priorLastId;
+      // A failed (empty) read is not a read: the earlier `readAt` stays, because the next sync uses it as the lower bound for what is new.
+      const readAt = merge.emptyRead === true && priorReadAt !== undefined ? priorReadAt : now;
+      person.thread = { readAt, messages, ...(keepSentiment ? { sentiment: priorSentiment } : {}) };
+      doc.interactions.push(...fresh);
+      // An outside message is contact, so a target that was only `connected` (or left `unknown` by an unconfirmed invite) has now been messaged.
+      // It has no campaign, so this moves every one of the person's targets; any other status is left alone, so it never goes backwards or
+      // overrides a decision. Done here so the status and the record that explains it are saved in one write.
+      // The first sync records the whole visible history, so an old chat must not count: like the "accepted, not messaged" rung, only a message
+      // dated at or after the person's latest `accept_detected` counts (falling back to the target's own `updatedAt`, when it reached its
+      // current status, rather than the rung's `lastSeenAt`, which every search bumps). A message whose date is not known (see `isDatedContact`) is never
+      // used: it may be old, and leaving the person in the first-message queue is the benign direction.
+      const contactAts = fresh.filter(isDatedContact).map((i) => i.at);
+      if (contactAts.length > 0) {
+        const latestOutside = contactAts.reduce((a, b) => (a > b ? a : b));
+        const acceptedAt = doc.interactions
+          .filter((i) => i.type === 'accept_detected' && i.personId === personId)
+          .reduce<string | undefined>((latest, i) => (latest === undefined || i.at > latest ? i.at : latest), undefined);
+        // An unconfirmed *invite* leaves `unknown` targets movable by an outside message (resolve_unknown then refuses them); that is fine,
+        // because messaging someone proves the contact. Only an `unknown` target with its own message send still unconfirmed is held back:
+        // the outside copy of that very text may be the unconfirmed send, and only the confirm or resolve_unknown path may settle it.
+        const unconfirmedIn = new Set(doc.interactions
+          .filter((i) => i.type === 'message_sent' && i.personId === personId && i.outcome === 'error' && (i.error === 'ambiguous' || i.error === 'unconfirmed'))
+          .map((i) => i.campaignId));
+        for (const target of doc.targets) {
+          if (target.personId !== personId) continue;
+          if (target.status === 'unknown' && unconfirmedIn.has(target.campaignId)) continue;
+          if (target.status !== 'connected' && target.status !== 'unknown') continue;
+          if (latestOutside < (acceptedAt ?? target.updatedAt)) continue;
+          target.status = 'messaged';
+          target.updatedAt = now;
+        }
+      }
+      return { recorded: fresh.length };
+    });
+  }
+
+  /**
+   * Note that a scheduled routine read this person's conversation but was not allowed to keep it. It writes neither `thread` nor an interaction,
+   * so it is not a send path and stays available to a guarded store; its only reader is the routine's own candidate filter.
+   */
+  markThreadChecked(personId: string): Person {
+    return this.update(() => {
+      const person = this.getPerson(personId);
+      person.threadCheckedAt = this.clock().toISOString();
       return person;
     });
   }

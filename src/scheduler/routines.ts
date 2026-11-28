@@ -81,7 +81,9 @@ const replyReview: Routine = async ({ deps, task }) => {
   const candidates = [...latestDetected.entries()]
     .filter(([personId, at]) => {
       const person = deps.store.getPerson(personId);
-      return person.relationship === 'connected' && (person.thread === undefined || person.thread.readAt < at);
+      // A thread a routine could not keep (its guarded store refuses the sync) is noted in `threadCheckedAt`, so it is not reopened every run.
+      const checkedAt = [person.thread?.readAt, person.threadCheckedAt].filter((value): value is string => value !== undefined).sort().at(-1);
+      return person.relationship === 'connected' && (checkedAt === undefined || checkedAt < at);
     })
     .sort((a, b) => (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0))
     .map(([personId]) => personId);

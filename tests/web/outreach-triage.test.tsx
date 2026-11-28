@@ -86,7 +86,8 @@ describe('Outreach triage mode', () => {
     await waitFor(() => expect((reviewButton as HTMLButtonElement).disabled).toBe(false));
     fireEvent.keyDown(window, { key: 'r' });
     await screen.findByRole('dialog', { name: 'Review before sending' });
-    expect(document.body.style.overflow).toBe('hidden');
+    // The dialog node can be present before its modal-focus effect applies the scroll lock under parallel load.
+    await waitFor(() => expect(document.body.style.overflow).toBe('hidden'));
     fireEvent.click(screen.getByRole('button', { name: 'Back to editing' }));
     // The exit animation keeps the node for a moment; once it is gone the page scrolls again.
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());

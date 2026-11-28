@@ -35,6 +35,8 @@ interface ShellProps {
   onPalette?: () => void;
   /** The Chat tab owns the phone screen: its header chrome is reduced to the in-chat options menu. */
   immersive?: boolean;
+  /** A send is in flight: the other sections stay put until it finishes, so its outcome is not lost to another view. */
+  navLocked?: boolean;
   children: ReactNode;
 }
 
@@ -125,7 +127,7 @@ const sameBoxes = (a: Partial<Record<NavKey, Box>>, b: Partial<Record<NavKey, Bo
  * Tab stays inside, Escape closes, the page stops scrolling, and focus goes back to More. The scrim fades while the sheet
  * rises in parallel; reduced motion keeps only the short fade.
  */
-function MoreSheet({ current, onPick, onClose, calm }: { current: Tab; onPick: (tab: Tab) => void; onClose: () => void; calm: boolean }) {
+function MoreSheet({ current, onPick, onClose, calm, locked }: { current: Tab; onPick: (tab: Tab) => void; onClose: () => void; calm: boolean; locked: boolean }) {
   const sheet = useRef<HTMLDivElement>(null);
   useModalFocus(sheet, { initialFocus: '[data-more-first]', onEscape: onClose });
   return (
@@ -157,14 +159,17 @@ function MoreSheet({ current, onPick, onClose, calm }: { current: Tab; onPick: (
           {MORE_TABS.map((id, index) => {
             const Icon = TAB_ICON[id];
             const active = id === current;
+            const disabled = locked && !active;
             return (
               <button
                 key={id}
                 type="button"
                 data-more-first={index === 0 ? 'true' : undefined}
                 aria-current={active ? 'page' : undefined}
-                onClick={() => onPick(id)}
-                className={`flex min-h-14 w-full items-center gap-3 rounded-xl px-3 text-left font-bold outline-none focus-visible:ring-2 focus-visible:ring-ring ${active ? 'bg-primary text-primary-foreground' : 'text-ink hover:bg-surface-2'}`}
+                aria-disabled={disabled ? true : undefined}
+                title={disabled ? 'Wait for the send to finish' : undefined}
+                onClick={() => { if (!disabled) onPick(id); }}
+                className={`flex min-h-14 w-full items-center gap-3 rounded-xl px-3 text-left font-bold outline-none focus-visible:ring-2 focus-visible:ring-ring ${active ? 'bg-primary text-primary-foreground' : disabled ? 'cursor-not-allowed text-ink-muted opacity-50' : 'text-ink hover:bg-surface-2'}`}
               >
                 <Icon className="h-5 w-5 shrink-0" aria-hidden="true" />
                 {TABS.find((entry) => entry.id === id)?.label}
@@ -177,7 +182,7 @@ function MoreSheet({ current, onPick, onClose, calm }: { current: Tab; onPick: (
   );
 }
 
-export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, refreshing = false, theme, onTheme, goals, nextInterview, browserQueue, disconnected = false, onPalette, immersive = false, children }: ShellProps) {
+export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, refreshing = false, theme, onTheme, goals, nextInterview, browserQueue, disconnected = false, onPalette, immersive = false, navLocked = false, children }: ShellProps) {
   const nav = useRef<HTMLElement>(null);
   // The solid strip behind the section bar appears once the page has scrolled past where the bar sits.
   const sentinel = useRef<HTMLDivElement>(null);
@@ -353,15 +358,18 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, r
               }
               const on = id === tab;
               const Icon = TAB_ICON[id];
+              const locked = navLocked && !on;
               return (
                 <button
                   key={id}
                   ref={(el) => { buttons.current[id] = el; }}
                   type="button"
                   aria-current={on ? 'page' : undefined}
-                  onClick={() => onTab(id)}
+                  aria-disabled={locked ? true : undefined}
+                  title={locked ? 'Wait for the send to finish' : undefined}
+                  onClick={() => { if (!locked) onTab(id); }}
                   onPointerEnter={(event) => { if (event.pointerType === 'mouse') setHover((current) => ({ id, on: true, fresh: current === null || !current.on })); }}
-                  className={`${tabClass} ${on ? 'text-primary-foreground' : 'text-ink-muted hover:text-ink'}`}
+                  className={`${tabClass} ${on ? 'text-primary-foreground' : locked ? 'cursor-not-allowed text-ink-muted opacity-50' : 'text-ink-muted hover:text-ink'}`}
                 >
                   <Icon className="relative h-5 w-5 md:hidden" aria-hidden="true" />
                   <span className="relative max-w-full truncate">{TABS.find((entry) => entry.id === id)?.label}</span>
@@ -385,6 +393,7 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, r
           onPick={(id) => { setMoreOpen(false); onTab(id); }}
           onClose={() => setMoreOpen(false)}
           calm={calm === true}
+          locked={navLocked}
         />
       ) : null}
     </AnimatePresence>
