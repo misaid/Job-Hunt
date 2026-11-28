@@ -38,7 +38,8 @@ const CONFIRM_POLLS = 30;
 type SelectorSpec = string | RegExp | Record<string, unknown>;
 
 interface ConversationScope {
-  bubble: Record<string, unknown>;
+  /** Stable in-page handle; scoped reads use `pinned` instead of a mutable bubble index. */
+  pin: string;
 }
 
 interface GeoHit { id: string; displayName: string }
@@ -335,15 +336,24 @@ export class CdpExtensionBrowser implements Browser {
     return encodeSelectorSpec(spec);
   }
 
-  /** Scope a selector to one already-identified conversation bubble. */
-  private scoped(bubble: Record<string, unknown>, spec: SelectorSpec): Record<string, unknown> {
+  /** Scope a selector to a raw bubble spec (by selector/index or by pin). */
+  private scopedWithin(bubble: Record<string, unknown>, spec: SelectorSpec): Record<string, unknown> {
     const encoded = this.encodeSpec(spec);
     const inner = typeof encoded === 'string' ? { selector: encoded } : encoded;
     return { within: bubble, ...(inner as Record<string, unknown>) };
   }
 
+  /** Scope every read/write to the pinned bubble verified for this operation. */
+  private scoped(scope: ConversationScope, spec: SelectorSpec): Record<string, unknown> {
+    return this.scopedWithin({ pinned: scope.pin }, spec);
+  }
+
   private async waitForConversation(ms: number): Promise<void> {
     await new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
+  private async release(scope: ConversationScope): Promise<void> {
+    await this.page.release(scope.pin).catch(() => undefined);
   }
 
   private wrongRecipient(recipientName: string, open: string[]): AppError {
@@ -358,12 +368,12 @@ export class CdpExtensionBrowser implements Browser {
   }
 
   private async readConversationRecipients(bubble: Record<string, unknown>): Promise<string[]> {
-    const header = await this.page.text(this.scoped(bubble, 'header')).catch(() => []);
+    const header = await this.page.text(this.scopedWithin(bubble, 'header')).catch(() => []);
     const headerNames = header
       .flatMap((line) => line.split('\n'))
       .map((line) => line.trim())
       .filter((line) => line !== '' && !/^(status is|active |new message$|open the options|minimize |close your )/i.test(line));
-    const pills = await this.page.text(this.scoped(bubble, SELECTORS.composeRecipients)).catch(() => []);
+    const pills = await this.page.text(this.scopedWithin(bubble, SELECTORS.composeRecipients)).catch(() => []);
     return [...headerNames, ...pills.map((pill) => pill.trim()).filter((pill) => pill !== '')];
   }
 
@@ -388,7 +398,13 @@ export class CdpExtensionBrowser implements Browser {
       if (count > 0) {
         for (let index = 0; index < count; index += 1) {
           const bubble = { selector: SELECTORS.conversationBubble, index };
-          if (this.namesRecipient(await this.readConversationRecipients(bubble), recipientName)) return { bubble };
+          if (!this.namesRecipient(await this.readConversationRecipients(bubble), recipientName)) continue;
+          try {
+            return { pin: await this.page.pin(bubble) };
+          } catch {
+            // The bubble changed between verification and pinning; evaluate the next candidate.
+            continue;
+          }
         }
         return undefined;
       }
@@ -434,37 +450,45 @@ export class CdpExtensionBrowser implements Browser {
     await this.assertThreadProfile(slug);
     const scope = await this.openConversation(recipientName);
     // A restored thread can render its history a moment after the bubble appears.
-    await this.page.waitForSelector(this.scoped(scope.bubble, SELECTORS.sentMessageBody), 5_000).catch(() => undefined);
+    await this.page.waitForSelector(this.scoped(scope, SELECTORS.sentMessageBody), 5_000).catch(() => undefined);
     return scope;
   }
 
   async readThread(slug: string, recipientName: string): Promise<ThreadMessage[]> {
     const scope = await this.openThread(slug, recipientName);
-    return parseThreadHtml(await this.page.htmlOf(scope.bubble));
+    try {
+      return parseThreadHtml(await this.page.htmlOf({ pinned: scope.pin }));
+    } finally {
+      await this.release(scope);
+    }
   }
 
   async readThreadFull(slug: string, recipientName: string, opts?: ReadThreadOptions): Promise<ThreadRead> {
     const scope = await this.openThread(slug, recipientName);
-    const snapshot = async (): Promise<ThreadMessage[]> => parseThreadHtml(await this.page.htmlOf(scope.bubble));
-    let messages = await snapshot();
-    if (opts === undefined) return { messages, reachedTop: false };
-    const maxMessages = opts.maxMessages ?? 200;
-    const maxSteps = opts.maxSteps ?? 25;
-    let reachedTop = false;
-    let stagnant = 0;
-    const scroller = this.scoped(scope.bubble, SELECTORS.messageListScroller);
-    for (let step = 0; step < maxSteps; step += 1) {
-      if (opts.stopWhen?.(messages) || messages.length >= maxMessages) break;
-      const before = messages.map((message) => JSON.stringify(message)).join('\n');
-      await this.page.scrollTop(scroller, 0);
-      await new Promise((resolve) => setTimeout(resolve, 250));
-      const next = await snapshot();
-      const after = next.map((message) => JSON.stringify(message)).join('\n');
-      stagnant = after === before ? stagnant + 1 : 0;
-      messages = next;
-      if (stagnant >= 2) { reachedTop = true; break; }
+    try {
+      const snapshot = async (): Promise<ThreadMessage[]> => parseThreadHtml(await this.page.htmlOf({ pinned: scope.pin }));
+      let messages = await snapshot();
+      if (opts === undefined) return { messages, reachedTop: false };
+      const maxMessages = opts.maxMessages ?? 200;
+      const maxSteps = opts.maxSteps ?? 25;
+      let reachedTop = false;
+      let stagnant = 0;
+      const scroller = this.scoped(scope, SELECTORS.messageListScroller);
+      for (let step = 0; step < maxSteps; step += 1) {
+        if (opts.stopWhen?.(messages) || messages.length >= maxMessages) break;
+        const before = messages.map((message) => JSON.stringify(message)).join('\n');
+        await this.page.scrollTop(scroller, 0);
+        await new Promise((resolve) => setTimeout(resolve, 250));
+        const next = await snapshot();
+        const after = next.map((message) => JSON.stringify(message)).join('\n');
+        stagnant = after === before ? stagnant + 1 : 0;
+        messages = next;
+        if (stagnant >= 2) { reachedTop = true; break; }
+      }
+      return { messages: messages.slice(0, maxMessages), reachedTop };
+    } finally {
+      await this.release(scope);
     }
-    return { messages: messages.slice(0, maxMessages), reachedTop };
   }
 
   async readInboxList(): Promise<InboxRow[]> {
@@ -514,38 +538,49 @@ export class CdpExtensionBrowser implements Browser {
     assertSendableText(text, 'message');
     await this.navigate(LINKEDIN.profile(slug), 'message-precheck');
     await this.assertOnProfile(slug);
+    let scope: ConversationScope | undefined;
     try {
       await this.page.click(MESSAGE_CONTROL);
-      const conversation = await this.findConversation(recipientName);
-      if (conversation === undefined) {
-        await this.diagnose('message-recipient', this.wrongRecipient(recipientName, await this.openConversationRecipients()));
-        throw new Error('unreachable conversation failure');
-      }
-      const bubble = conversation.bubble;
-      const editor = this.scoped(bubble, SELECTORS.messageEditor);
+      scope = await this.findConversation(recipientName);
+      if (scope === undefined) throw this.wrongRecipient(recipientName, await this.openConversationRecipients());
+      const editor = this.scoped(scope, SELECTORS.messageEditor);
       if (!(await this.page.waitForSelector(editor, 15_000))) {
         throw new AppError('SELECTOR_FAILED', 'the conversation had no message editor', 'Nothing was typed. Call close_overlay and retry.', { step: 'message-editor' });
       }
+      // LinkedIn restores unsent drafts. Ctrl+A inside fill() would silently overwrite one, so refuse instead.
+      let existingDraft: string | undefined;
+      try {
+        existingDraft = (await this.page.text(editor)).find((value) => value.trim() !== '');
+      } catch (err) {
+        throw new AppError('SELECTOR_FAILED', 'could not read the conversation editor before sending', 'Nothing was typed. Call close_overlay and retry.', {
+          step: 'message-precheck', cause: err instanceof Error ? err.message : String(err),
+        });
+      }
+      if (existingDraft !== undefined) {
+        throw new AppError(
+          'STALE_THREAD',
+          `the conversation with ${recipientName} already holds an unsent draft ("${existingDraft.slice(0, 80)}")`,
+          'Nothing was sent. Finish or discard that draft in LinkedIn, call close_overlay, then retry.',
+          { step: 'message-precheck', slug, drafts: [recipientName], preservedDraft: existingDraft },
+        );
+      }
       await this.page.fill(editor, text);
-      if (!this.namesRecipient(await this.readConversationRecipients(bubble), recipientName)) {
-        await this.diagnose('message-recipient', this.wrongRecipient(recipientName, await this.openConversationRecipients()));
+      if (!this.namesRecipient(await this.readConversationRecipients({ pinned: scope.pin }), recipientName)) {
+        throw this.wrongRecipient(recipientName, await this.openConversationRecipients());
       }
       let before = 0;
       try {
-        before = deliveredCount(await this.page.text(this.scoped(bubble, SELECTORS.sentMessageBody)), text);
+        before = deliveredCount(await this.page.text(this.scoped(scope, SELECTORS.sentMessageBody)), text);
       } catch (err) {
         throw new AppError('SELECTOR_FAILED', 'could not read the conversation before sending', 'Nothing was sent. Call close_overlay and retry.', {
           step: 'message-precheck', cause: err instanceof Error ? err.message : String(err),
         });
       }
-      await this.page.click(this.scoped(bubble, { role: 'button', nameRegex: SELECTORS.sendButton.source, nameFlags: SELECTORS.sendButton.flags }));
+      await this.page.click(this.scoped(scope, { role: 'button', nameRegex: SELECTORS.sendButton.source, nameFlags: SELECTORS.sendButton.flags }));
       let confirmed = false;
       for (let poll = 0; poll < CONFIRM_POLLS; poll += 1) {
-        const current = await this.findConversation(recipientName, 17);
-        if (current !== undefined) {
-          const bodies = await this.page.text(this.scoped(current.bubble, SELECTORS.sentMessageBody)).catch(() => []);
-          if (deliveredCount(bodies, text) > before) { confirmed = true; break; }
-        }
+        const bodies = await this.page.text(this.scoped(scope, SELECTORS.sentMessageBody)).catch(() => []);
+        if (deliveredCount(bodies, text) > before) { confirmed = true; break; }
         await this.waitForConversation(CONFIRM_POLL_MS);
       }
       const artifactPath = await captureArtifacts(this.page, this.artifactsDir, 'message-sent', { now: this.now }).catch(() => undefined);
@@ -553,6 +588,8 @@ export class CdpExtensionBrowser implements Browser {
     } catch (err) {
       await this.diagnose('message', err);
       throw err;
+    } finally {
+      if (scope !== undefined) await this.release(scope);
     }
   }
 
@@ -574,13 +611,13 @@ export class CdpExtensionBrowser implements Browser {
         if (count === 0) break;
         for (let index = count - 1; index >= 0; index -= 1) {
           const bubble = { selector: SELECTORS.allConversationBubble, index };
-          const editor = await this.page.text(this.scoped(bubble, SELECTORS.messageEditor));
+          const editor = await this.page.text(this.scopedWithin(bubble, SELECTORS.messageEditor));
           if (editor.some((value) => value.trim() !== '')) {
             const name = (await this.readConversationRecipients(bubble))[0];
             if (name !== undefined && !drafts.includes(name)) drafts.push(name);
             continue;
           }
-          await this.page.click(this.scoped(bubble, {
+          await this.page.click(this.scopedWithin(bubble, {
             role: 'button', nameRegex: SELECTORS.closeConversationButton.source, nameFlags: SELECTORS.closeConversationButton.flags,
           })).catch(() => undefined);
         }

@@ -14,6 +14,8 @@ interface Shim {
   point(spec: unknown, index?: number): { x: number; y: number };
   rect(spec: unknown, index?: number): { x: number; y: number; width: number; height: number };
   count(spec: unknown): number;
+  pin(spec: unknown, index?: number): string;
+  release(token: string): void;
   scrollTop(spec: unknown, value?: number): number;
   scrollIntoView(spec: unknown): void;
   html(spec?: unknown): string;
@@ -88,6 +90,18 @@ describe('QUERY_SHIM_SOURCE', () => {
     expect(q.resolve({ regex: 'hello from', flags: 'i' }).map((el) => el.text)).toContain('Hello from the shadow root');
     expect(q.resolve({ role: 'button', nameRegex: '^send$' })).toHaveLength(2);
     expect(q.resolve({ within: { role: 'button', name: 'Send' }, index: 0 })).toHaveLength(1);
+  });
+
+  it('pins a resolved node so later scoped queries survive sibling changes', () => {
+    const q = window.__jobhuntQuery!;
+    const token = q.pin('[data-test="bubble"]');
+    expect(q.count({ pinned: token, selector: '[data-test="body"]' })).toBe(1);
+    const other = document.createElement('div');
+    other.innerHTML = '<p data-test="body">Another body</p>';
+    document.body.prepend(other);
+    expect(q.resolve({ pinned: token, selector: '[data-test="body"]' }).map((el) => el.text)).toEqual(['Hello from the shadow root']);
+    q.release(token);
+    expect(q.resolve({ pinned: token, selector: '[data-test="body"]' })).toHaveLength(0);
   });
 
   it('applies :has-text() to each comma-separated selector independently', () => {

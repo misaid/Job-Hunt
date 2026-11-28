@@ -42,6 +42,7 @@ class ParityChannel implements CdpChannel {
   private url = 'https://www.linkedin.com/feed/';
   private bodies: string[];
   private pendingText: string | undefined;
+  private pinCounter = 0;
   private readonly options: ParityOptions;
 
   constructor(options: ParityOptions = {}) {
@@ -117,7 +118,11 @@ class ParityChannel implements CdpChannel {
     if (msg.method !== 'Runtime.evaluate') return {};
     const expression = String(msg.params?.expression ?? '');
     let value: unknown;
-    if (expression.includes('const found =')) {
+    if (expression.includes('__jobhuntQuery.pin(')) {
+      value = `pin-${++this.pinCounter}`;
+    } else if (expression.includes('__jobhuntQuery.release(')) {
+      value = true;
+    } else if (expression.includes('const found =')) {
       value = this.pendingText ?? '';
     } else if (expression.includes('__jobhuntQuery.resolve(') && expression.includes('img')) {
       value = [{ text: '', value: '', src: 'https://media.licdn.com/company-logo.png', html: '<img>' }];

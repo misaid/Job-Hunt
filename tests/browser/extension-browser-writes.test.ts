@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createCdpTransport, type CdpChannel, type CdpEvent, type CdpRequest, type CdpResponse } from '../../src/browser/extension/transport.js';
 import { CdpExtensionBrowser } from '../../src/browser/extension/browser.js';
 import type { MediaCaptureInput } from '../../src/media/sink.js';
@@ -38,6 +38,7 @@ interface WriteStubOptions {
   htmlOverride?: string;
   inviteMode?: 'connect' | 'more';
   failReads?: boolean;
+  bubbleDisappearsOnSend?: boolean;
 }
 
 function argumentAt(expression: string, method: string): unknown {
@@ -80,6 +81,9 @@ class WriteChannel implements CdpChannel {
   private readonly htmlOverride?: string;
   private readonly inviteMode: 'connect' | 'more';
   private readonly failReads: boolean;
+  private readonly bubbleDisappearsOnSend: boolean;
+  private readonly pinned = new Map<string, number>();
+  private pinCounter = 0;
   private moreOpen = false;
   private inviteDialog = false;
   private pending = false;
@@ -92,6 +96,7 @@ class WriteChannel implements CdpChannel {
     this.htmlOverride = opts.htmlOverride;
     this.inviteMode = opts.inviteMode ?? 'connect';
     this.failReads = opts.failReads ?? false;
+    this.bubbleDisappearsOnSend = opts.bubbleDisappearsOnSend ?? false;
   }
 
   get insertTexts(): string[] {
@@ -207,6 +212,13 @@ class WriteChannel implements CdpChannel {
     if (typeof spec === 'string') return list.filter((element) => this.matchesCss(element, spec));
     if (spec === null || typeof spec !== 'object') return [];
     const record = spec as Record<string, unknown>;
+    if (typeof record.pinned === 'string') {
+      const index = this.pinned.get(record.pinned);
+      if (index === undefined) return [];
+      const inner = { ...record };
+      delete inner.pinned;
+      return this.matches(inner, { kind: 'bubble', text: '', value: '', src: '', bubbleIndex: index });
+    }
     if (record.within !== undefined) {
       const hosts = this.matches(record.within);
       const inner = { ...record };
@@ -246,6 +258,7 @@ class WriteChannel implements CdpChannel {
       const bubble = this.bubbles[element.bubbleIndex] as Bubble;
       bubble.bodies = [...(bubble.bodies ?? []), this.lastInsert];
       bubble.editor = '';
+      if (this.bubbleDisappearsOnSend) this.bubbles = [];
     } else if (element.kind === 'close' && element.bubbleIndex !== undefined) {
       this.bubbles.splice(element.bubbleIndex, 1);
     } else if (element.kind === 'more') {
@@ -276,6 +289,19 @@ class WriteChannel implements CdpChannel {
     }
     if (msg.method !== 'Runtime.evaluate') return {};
     const expression = String(msg.params?.expression ?? '');
+    if (expression.includes('__jobhuntQuery.pin(')) {
+      const spec = argumentAt(expression, 'pin');
+      const index = this.matches(spec)[0]?.bubbleIndex;
+      if (index === undefined) return { exceptionDetails: { text: 'nothing to pin' } };
+      const token = `pin-${++this.pinCounter}`;
+      this.pinned.set(token, index);
+      return { result: { value: token } };
+    }
+    if (expression.includes('__jobhuntQuery.release(')) {
+      const token = argumentAt(expression, 'release');
+      if (typeof token === 'string') this.pinned.delete(token);
+      return { result: { value: true } };
+    }
     if (expression.includes('document.readyState') || expression.includes('setTimeout')) return { result: { value: true } };
     if (expression.includes('fetch(')) return { result: { value: [] } };
     if (expression.includes('__jobhuntQuery.url()')) return { result: { value: this.url } };
@@ -338,8 +364,17 @@ describe('CdpExtensionBrowser writes', () => {
     expect(channel.insertTexts).toEqual([]);
   });
 
-  it('clears the verified editor before inserting the approved text', async () => {
+  it('refuses to overwrite an unsent draft in the verified conversation', async () => {
     const { browser, channel } = browserFor({ bubbles: [{ recipient: 'Dana Reed', editor: 'old draft' }] });
+    await expect(browser.sendMessage('dana-reed', 'Hello Dana', 'Dana Reed')).rejects.toMatchObject({
+      code: 'STALE_THREAD',
+      details: { drafts: ['Dana Reed'] },
+    });
+    expect(channel.insertTexts).toEqual([]);
+  });
+
+  it('clears the empty verified editor before inserting the approved text', async () => {
+    const { browser, channel } = browserFor({ bubbles: [{ recipient: 'Dana Reed' }] });
     await expect(browser.sendMessage('dana-reed', 'Hello Dana', 'Dana Reed')).resolves.toMatchObject({ status: 'sent' });
     const ctrlA = channel.sent.findIndex((msg) =>
       msg.method === 'Input.dispatchKeyEvent' && msg.params?.key === 'a' && Number(msg.params?.modifiers ?? 0) >= 2);
@@ -347,7 +382,7 @@ describe('CdpExtensionBrowser writes', () => {
     expect(ctrlA).toBeLessThan(channel.sent.findIndex((msg) => msg.method === 'Input.insertText'));
     expect(channel.insertTexts).toEqual(['Hello Dana']);
     expect(channel.expressions.some((expression) =>
-      expression.includes('const found =') && expression.includes('msg-overlay-conversation-bubble'))).toBe(true);
+      expression.includes('const found =') && expression.includes('"pinned"'))).toBe(true);
   });
 
   it('resolves Send and delivered bodies inside the verified bubble', async () => {
@@ -360,15 +395,35 @@ describe('CdpExtensionBrowser writes', () => {
     await expect(browser.sendMessage('dana-reed', 'Hello Dana', 'Dana Reed')).resolves.toMatchObject({ status: 'sent' });
     const bodyExpressions = channel.expressions.filter((expression) => expression.includes('msg-s-event-listitem__body'));
     expect(bodyExpressions.length).toBeGreaterThan(0);
-    expect(bodyExpressions.every((expression) => expression.includes('"within"') && expression.includes('"index":0'))).toBe(true);
+    expect(bodyExpressions.every((expression) => expression.includes('"within"') && expression.includes('"pinned"'))).toBe(true);
     expect(bodyExpressions.some((expression) => expression.includes('"index":1'))).toBe(false);
-    expect(channel.expressions.some((expression) => expression.includes('"nameRegex":"^send"') && expression.includes('"within"'))).toBe(true);
+    expect(channel.expressions.some((expression) => expression.includes('"nameRegex":"^send"') && expression.includes('"pinned"'))).toBe(true);
   });
 
   it('confirms a send only when a new exact delivered body appears', async () => {
     const { browser, channel } = browserFor({ bubbles: [{ recipient: 'Dana Reed', bodies: ['Hello Dana'] }] });
     await expect(browser.sendMessage('dana-reed', 'Hello Dana', 'Dana Reed')).resolves.toMatchObject({ status: 'sent' });
     expect(channel.insertTexts).toEqual(['Hello Dana']);
+  });
+
+  it('keeps confirmation pinned to the verified bubble and gives up within 15 seconds', async () => {
+    vi.useFakeTimers();
+    try {
+      const { browser, channel } = browserFor({
+        bubbles: [{ recipient: 'Dana Reed' }],
+        bubbleDisappearsOnSend: true,
+      });
+      const pending = browser.sendMessage('dana-reed', 'Hello Dana', 'Dana Reed');
+      await vi.advanceTimersByTimeAsync(0);
+      await vi.advanceTimersByTimeAsync(15_000);
+      await expect(pending).resolves.toMatchObject({ status: 'ambiguous' });
+      const sendAt = channel.expressions.findIndex((expression) => expression.includes('"nameRegex":"^send"'));
+      expect(sendAt).toBeGreaterThanOrEqual(0);
+      const afterSend = channel.expressions.slice(sendAt + 1);
+      expect(afterSend.some((expression) => expression.includes('msg-overlay-conversation-bubble'))).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('rejects forbidden characters before navigating', async () => {

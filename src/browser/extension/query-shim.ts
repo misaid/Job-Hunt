@@ -51,6 +51,8 @@ export const QUERY_SHIM_SOURCE = `
     return out;
   };
   const unique = (list) => Array.from(new Set(list));
+  const pinned = new Map();
+  let pinCounter = 0;
   const deepText = (el) => {
     let text = el.textContent || '';
     for (const child of Array.from(el.querySelectorAll('*'))) {
@@ -87,7 +89,12 @@ export const QUERY_SHIM_SOURCE = `
     if (typeof spec === 'string') return matchSelectors(spec, scope);
     if (typeof spec !== 'object') return [];
     let list;
-    if (typeof spec.selector === 'string') list = matchSelectors(spec.selector, scope);
+    if (typeof spec.pinned === 'string') {
+      const host = pinned.get(String(spec.pinned));
+      const inner = Object.assign({}, spec);
+      delete inner.pinned;
+      list = host === undefined ? [] : (Object.keys(inner).length === 0 ? [host] : resolveList(inner, host));
+    } else if (typeof spec.selector === 'string') list = matchSelectors(spec.selector, scope);
     else if (typeof spec.role === 'string') list = allElements(scope).filter((el) => roleOf(el) === String(spec.role).toLowerCase());
     else if (typeof spec.regex === 'string') {
       const re = new RegExp(spec.regex, spec.flags || '');
@@ -156,6 +163,14 @@ export const QUERY_SHIM_SOURCE = `
       return { x: r.left, y: r.top, width: r.width, height: r.height };
     },
     count(spec) { return resolveList(spec).filter(visible).length; },
+    pin(spec, index = 0) {
+      const el = resolveList(spec).filter(visible)[index];
+      if (!el) throw new Error('element not found: ' + JSON.stringify(spec));
+      const token = 'jh-pin-' + (++pinCounter);
+      pinned.set(token, el);
+      return token;
+    },
+    release(token) { pinned.delete(String(token)); },
     scrollTop(spec, value) {
       const el = first(spec, false);
       if (!el) return 0;
