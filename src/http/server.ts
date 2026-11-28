@@ -6,6 +6,7 @@ import type { MutableDeps } from '../deps.js';
 import { buildServer } from '../mcp/build-server.js';
 import { appendAudit } from './audit.js';
 import { clientsPath, identifyClient } from './clients.js';
+import { attachExtensionRoute, createExtensionBridge, type ExtensionBridge } from './extension-route.js';
 
 const MAX_BODY_BYTES = 1024 * 1024;
 const LOOPBACK_PEERS = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
@@ -16,6 +17,8 @@ export interface McpHttpServerOptions {
   port: number;
   allowedHosts: string[];
   allowedTailscaleLogins?: string[];
+  /** Pre-created so activation can use the same bridge before this server starts. */
+  extensionBridge?: ExtensionBridge;
 }
 
 /** Strict `Bearer <token>`: exact scheme case, exactly one space, non-empty token without whitespace. */
@@ -97,7 +100,7 @@ function responseOutcomes(body: string): { byId: Map<string, boolean>; anyError:
   return { byId, anyError };
 }
 
-export async function startMcpHttpServer(opts: McpHttpServerOptions): Promise<{ url: string; port: number; close(): Promise<void> }> {
+export async function startMcpHttpServer(opts: McpHttpServerOptions): Promise<{ url: string; port: number; extensionBridge: ExtensionBridge; close(): Promise<void> }> {
   const { deps } = opts;
   const dataDir = deps.config.dataDir;
   const allowedHosts = new Set(opts.allowedHosts.map((h) => h.toLowerCase()));
@@ -191,6 +194,7 @@ export async function startMcpHttpServer(opts: McpHttpServerOptions): Promise<{ 
       reply(res, 500, 'Internal error');
     });
   });
+  const extensionBridge = attachExtensionRoute(server, dataDir, opts.extensionBridge ?? createExtensionBridge());
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
     server.listen(opts.port, '127.0.0.1', () => {
@@ -204,6 +208,7 @@ export async function startMcpHttpServer(opts: McpHttpServerOptions): Promise<{ 
   return {
     url: `http://127.0.0.1:${port}/mcp`,
     port,
+    extensionBridge,
     close: () => new Promise<void>((resolve) => {
       server.close(() => resolve());
       server.closeAllConnections();
