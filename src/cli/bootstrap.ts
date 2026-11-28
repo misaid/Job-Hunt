@@ -62,7 +62,7 @@ export async function runBootstrap(io: CliIo, pluginRoot: string, args: string[]
   }
   const token = io.env.JOBHUNT_BRIDGE_TOKEN;
   if (token === undefined || !TOKEN_PATTERN.test(token)) {
-    io.err('bootstrap: set JOBHUNT_BRIDGE_TOKEN to the registered 48-hex MCP client token before installing the bridge');
+    io.err('bootstrap: set JOBHUNT_BRIDGE_TOKEN to a registered 48-hex MCP client token (see `jobhunt clients list`) before installing the bridge');
     return 1;
   }
   for (const step of STEPS) {
