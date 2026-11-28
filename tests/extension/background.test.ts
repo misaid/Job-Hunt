@@ -193,7 +193,7 @@ describe('background extension', () => {
     expect(response).toEqual({
       ok: true,
       status: {
-        nativeBridge: 'connected',
+        nativeBridge: 'connecting',
         ownedTab: 'open',
         ownedTabId: state.created[0]!.id,
         debugger: 'attached',
@@ -205,6 +205,16 @@ describe('background extension', () => {
     expect(state.created).toHaveLength(beforeTabs);
     expect(state.sendCalls).toEqual([]);
     expect(JSON.stringify(response)).not.toMatch(/token|allowedHosts|bearer/i);
+  });
+
+  it('reports the native bridge connected only after a CDP command succeeds', async () => {
+    await load();
+    await fire(fake.startup);
+    expect((await requestStatus(fake)).status).toMatchObject({ nativeBridge: 'connecting' });
+
+    await messagePort(state, { id: 'probe', method: 'Runtime.evaluate', params: { expression: '1' } });
+
+    expect((await requestStatus(fake)).status).toMatchObject({ nativeBridge: 'connected' });
   });
 
   it('does not report an attached debugger when attach fails for a real reason', async () => {
@@ -301,6 +311,45 @@ describe('background extension', () => {
     const request = JSON.parse(raw) as { id: string; method: string; params: unknown };
     expect(state.sendCalls).toEqual([{ target: { tabId: 100 }, method: request.method, params: request.params }]);
     expect(state.posts).toEqual([{ id: 'big', result: { result: 'ok' } }]);
+  });
+
+  it('drops a partial chunk when a later piece disagrees about its total', async () => {
+    await load();
+    const raw = JSON.stringify({ id: 'mixed', method: 'Runtime.evaluate', params: { expression: '1' } });
+    const parts = chunked('mixed', raw, 2);
+    await messagePort(state, parts[0]);
+    await messagePort(state, { __jobhuntChunk: { id: 'mixed', seq: 0, total: 3, data: 'YQ==' } });
+    await messagePort(state, parts[1]);
+
+    expect(state.sendCalls).toEqual([]);
+  });
+
+  it('bounds retained partial chunks so an old orphan cannot complete later', async () => {
+    await load();
+    const raw = JSON.stringify({ id: 'orphan-0', method: 'Runtime.evaluate', params: { expression: '1' } });
+    const parts = chunked('orphan-0', raw, 2) as Array<{
+      __jobhuntChunk: { id: string; seq: number; total: number; data: string };
+    }>;
+    for (let index = 0; index < 80; index += 1) {
+      await messagePort(state, { __jobhuntChunk: { ...parts[0]!.__jobhuntChunk, id: `orphan-${index}` } });
+    }
+    await messagePort(state, parts[1]);
+
+    expect(state.sendCalls).toEqual([]);
+  });
+
+  it('drops partial chunks that age out before the remaining pieces arrive', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-01-01T00:00:00.000Z'));
+    await load();
+    const raw = JSON.stringify({ id: 'aged', method: 'Runtime.evaluate', params: { expression: '1' } });
+    const parts = chunked('aged', raw, 2);
+    await messagePort(state, parts[0]);
+
+    vi.setSystemTime(new Date('2026-01-01T00:02:00.000Z'));
+    await messagePort(state, parts[1]);
+
+    expect(state.sendCalls).toEqual([]);
   });
 
   it('closes and reopens the tab when the user cancels debugger attachment', async () => {

@@ -226,11 +226,21 @@ export class CdpExtensionBrowser implements Browser {
       'LinkedIn may be limiting requests or may have changed this lookup. Wait a few minutes and retry. Nothing was searched.',
       { step: 'jobs-location' },
     );
-    let body: unknown;
+    let response: { status: number; body: string };
     try {
-      body = await this.page.eval<unknown>(`fetch(${JSON.stringify(LINKEDIN.geoLookup(query))}).then(r => r.json())`, 15_000);
+      response = await this.page.eval<{ status: number; body: string }>(
+        `fetch(${JSON.stringify(LINKEDIN.geoLookup(query))}).then(async r => ({ status: r.status, body: await r.text() }))`,
+        15_000,
+      );
     } catch (err) {
       throw unusable(err instanceof Error ? err.message.split('\n')[0] ?? 'request failed' : 'request failed');
+    }
+    if (response.status >= 400) throw unusable(`HTTP ${response.status}`);
+    let body: unknown;
+    try {
+      body = JSON.parse(response.body);
+    } catch {
+      throw unusable('not JSON');
     }
     if (!Array.isArray(body)) throw unusable('not a list');
     return body.flatMap((item: unknown) => {
@@ -762,10 +772,19 @@ export class CdpExtensionBrowser implements Browser {
     if (relationship === 'connected') return { status: 'already_connected' };
     if (relationship === 'pending') return { status: 'already_pending' };
     try {
-      const connect = SELECTORS.connectControl(slug);
-      if ((await this.page.count(connect)) > 0) {
-        await this.page.click(connect);
-      } else if (!(await this.openInviteFromMoreMenu(slug))) {
+      // LinkedIn renders the same Connect anchor more than once. The sticky-header copy can be
+      // covered, so try visible copies from last to first like headless before the More menu.
+      const connect: SelectorSpec = { selector: SELECTORS.connectControl(slug) };
+      const connectCount = await this.page.count(connect).catch(() => 0);
+      let opened = false;
+      for (let index = connectCount - 1; index >= 0; index -= 1) {
+        await this.page.clickFirstActionable({ ...connect, index }).catch(() => undefined);
+        if (await this.page.waitForSelector(SELECTORS.inviteDialog, 5_000)) {
+          opened = true;
+          break;
+        }
+      }
+      if (!opened && !(await this.openInviteFromMoreMenu(slug))) {
         throw new AppError('INVITE_UNAVAILABLE', 'could not open this person\'s Connect control', 'The profile may lead with Follow. Nothing was sent.', { step: 'invite-open' });
       }
       if (!(await this.page.waitForSelector(SELECTORS.inviteDialog, 10_000))) {
@@ -793,7 +812,10 @@ export class CdpExtensionBrowser implements Browser {
         }
         await this.page.fill(SELECTORS.noteTextarea, note);
       }
+      // Scope to the invitation dialog: a restored messaging bubble also exposes a "Send" button,
+      // and activating it would send a message to the wrong recipient.
       const sendControl: SelectorSpec = {
+        within: SELECTORS.inviteDialog,
         role: 'button', nameRegex: SELECTORS.sendButton.source, nameFlags: SELECTORS.sendButton.flags,
       };
       if (!(await this.page.waitForSelector(sendControl, 10_000))) {

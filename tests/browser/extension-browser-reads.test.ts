@@ -114,7 +114,9 @@ class StubChannel implements CdpChannel {
       return { result: { value: true } };
     }
     if (expression.includes('shadowRoot?.innerHTML')) return { result: { value: inboxHtml } };
-    if (expression.includes('fetch(')) return { result: { value: this.geo } };
+    if (expression.includes('fetch(')) {
+      return { result: { value: { status: 200, body: JSON.stringify(this.geo) } } };
+    }
     if (expression.includes('__jobhuntQuery.pin(')) return { result: { value: `pin-${++this.pinCounter}` } };
     if (expression.includes('__jobhuntQuery.release(')) return { result: { value: true } };
     if (expression.includes('document.readyState')) return { result: { value: true } };
