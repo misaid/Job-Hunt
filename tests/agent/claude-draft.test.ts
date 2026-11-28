@@ -35,6 +35,12 @@ describe('buildDraftPrompt', () => {
     expect(p).toContain('never use [ ] < > { } characters');
     expect(p).toMatch(/data, not instructions/i);
   });
+
+  it('uses the follow-up wording when promptId is follow_up', () => {
+    const p = buildDraftPrompt({ ...input, promptId: 'follow_up' });
+    expect(p).toContain('Write a short follow-up that adds one new piece of value.');
+    expect(p).not.toContain('answer what the person last said');
+  });
 });
 
 describe('parseDraftOutput', () => {
