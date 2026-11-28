@@ -1,17 +1,16 @@
 @import "tailwindcss";
 @import "./tokens.css";
+@import "./palettes.css";
+@import "./heat.css";
 
 /*
  * Overrides on top of the generated tokens (tokens.css is built from docs/redesign/design-system/tokens.json and must stay
- * as generated; fold these into tokens.json to retire this block). The dark blocks in tokens.css are more specific than a
- * plain :root, so these two only change light mode and the scrim.
- * surface-2: the generated #f6f5fb was 1.01:1 against the canvas, so tracks, columns and chips built on it vanished.
+ * as generated; fold these into tokens.json to retire this block).
  * scrim: a dark translucent wash in both themes. scrim-ink flips to near-white in dark mode, which lightened the page
- * behind a drawer instead of dimming it; scrim-ink stays for shadows.
+ * behind a drawer instead of dimming it; scrim-ink stays for shadows. A neutral near-black, so it suits every palette.
  */
 :root {
-  --jh-surface-2: #eeedf6;
-  --jh-scrim: rgb(8 6 22 / 0.55);
+  --jh-scrim: rgb(8 8 10 / 0.55);
 }
 
 /*
@@ -41,8 +40,8 @@
   --lmcp-popover-foreground: var(--jh-ink);
   /* The one accent: used for primary actions, the active tab, selection, and
      focus — never as page decoration. */
-  --lmcp-primary: var(--jh-violet);
-  --lmcp-primary-foreground: var(--jh-on-violet);
+  --lmcp-primary: var(--jh-accent);
+  --lmcp-primary-foreground: var(--jh-on-accent);
   --lmcp-secondary: var(--jh-surface-2);
   --lmcp-secondary-foreground: var(--jh-ink);
   --lmcp-muted: var(--jh-surface-2);
@@ -53,49 +52,49 @@
   --lmcp-destructive-foreground: var(--jh-coral-soft);
   --lmcp-border: var(--jh-line);
   --lmcp-input: var(--jh-line);
-  --lmcp-ring: var(--jh-violet-ink);
+  --lmcp-ring: var(--jh-accent-ink);
 
-  /* Chart palette: the app's own accent tokens (violet, coral, mint, sun, sky), so charts
-     follow both themes. Categorical: fixed hue order, never cycled past what a chart
-     actually uses. Funnel: one hue (violet), strong to faint. */
-  --lmcp-chart-blue: var(--jh-violet);
-  --lmcp-chart-orange: var(--jh-coral);
-  --lmcp-chart-aqua: var(--jh-mint);
-  --lmcp-chart-yellow: var(--jh-sun);
-  --lmcp-chart-magenta: var(--jh-sky);
-  --lmcp-chart-funnel-1: color-mix(in srgb, var(--jh-violet) 100%, var(--jh-surface));
-  --lmcp-chart-funnel-2: color-mix(in srgb, var(--jh-violet) 82%, var(--jh-surface));
-  --lmcp-chart-funnel-3: color-mix(in srgb, var(--jh-violet) 66%, var(--jh-surface));
-  --lmcp-chart-funnel-4: color-mix(in srgb, var(--jh-violet) 52%, var(--jh-surface));
-  --lmcp-chart-funnel-5: color-mix(in srgb, var(--jh-violet) 40%, var(--jh-surface));
+  /* Chart palette: a neutral lightness ramp off ink and the neutral accent, so charts
+     follow both themes without introducing hue. Categorical: fixed lightness order, never
+     cycled past what a chart actually uses. Funnel: the accent, strong to faint. */
+  --lmcp-chart-1: var(--jh-ink);
+  --lmcp-chart-2: color-mix(in srgb, var(--jh-ink) 74%, var(--jh-surface));
+  --lmcp-chart-3: color-mix(in srgb, var(--jh-ink) 54%, var(--jh-surface));
+  --lmcp-chart-4: color-mix(in srgb, var(--jh-ink) 38%, var(--jh-surface));
+  --lmcp-chart-5: color-mix(in srgb, var(--jh-ink) 24%, var(--jh-surface));
+  --lmcp-chart-funnel-1: color-mix(in srgb, var(--jh-accent) 100%, var(--jh-surface));
+  --lmcp-chart-funnel-2: color-mix(in srgb, var(--jh-accent) 82%, var(--jh-surface));
+  --lmcp-chart-funnel-3: color-mix(in srgb, var(--jh-accent) 66%, var(--jh-surface));
+  --lmcp-chart-funnel-4: color-mix(in srgb, var(--jh-accent) 52%, var(--jh-surface));
+  --lmcp-chart-funnel-5: color-mix(in srgb, var(--jh-accent) 40%, var(--jh-surface));
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --lmcp-chart-blue: var(--jh-violet);
-    --lmcp-chart-orange: var(--jh-coral);
-    --lmcp-chart-aqua: var(--jh-mint);
-    --lmcp-chart-yellow: var(--jh-sun);
-    --lmcp-chart-magenta: var(--jh-sky);
-    --lmcp-chart-funnel-1: color-mix(in srgb, var(--jh-violet) 100%, var(--jh-surface));
-    --lmcp-chart-funnel-2: color-mix(in srgb, var(--jh-violet) 82%, var(--jh-surface));
-    --lmcp-chart-funnel-3: color-mix(in srgb, var(--jh-violet) 66%, var(--jh-surface));
-    --lmcp-chart-funnel-4: color-mix(in srgb, var(--jh-violet) 52%, var(--jh-surface));
-    --lmcp-chart-funnel-5: color-mix(in srgb, var(--jh-violet) 40%, var(--jh-surface));
+    --lmcp-chart-1: var(--jh-ink);
+    --lmcp-chart-2: color-mix(in srgb, var(--jh-ink) 74%, var(--jh-surface));
+    --lmcp-chart-3: color-mix(in srgb, var(--jh-ink) 54%, var(--jh-surface));
+    --lmcp-chart-4: color-mix(in srgb, var(--jh-ink) 38%, var(--jh-surface));
+    --lmcp-chart-5: color-mix(in srgb, var(--jh-ink) 24%, var(--jh-surface));
+    --lmcp-chart-funnel-1: color-mix(in srgb, var(--jh-accent) 100%, var(--jh-surface));
+    --lmcp-chart-funnel-2: color-mix(in srgb, var(--jh-accent) 82%, var(--jh-surface));
+    --lmcp-chart-funnel-3: color-mix(in srgb, var(--jh-accent) 66%, var(--jh-surface));
+    --lmcp-chart-funnel-4: color-mix(in srgb, var(--jh-accent) 52%, var(--jh-surface));
+    --lmcp-chart-funnel-5: color-mix(in srgb, var(--jh-accent) 40%, var(--jh-surface));
   }
 }
 
 :root[data-theme="dark"] {
-  --lmcp-chart-blue: var(--jh-violet);
-  --lmcp-chart-orange: var(--jh-coral);
-  --lmcp-chart-aqua: var(--jh-mint);
-  --lmcp-chart-yellow: var(--jh-sun);
-  --lmcp-chart-magenta: var(--jh-sky);
-  --lmcp-chart-funnel-1: color-mix(in srgb, var(--jh-violet) 100%, var(--jh-surface));
-  --lmcp-chart-funnel-2: color-mix(in srgb, var(--jh-violet) 82%, var(--jh-surface));
-  --lmcp-chart-funnel-3: color-mix(in srgb, var(--jh-violet) 66%, var(--jh-surface));
-  --lmcp-chart-funnel-4: color-mix(in srgb, var(--jh-violet) 52%, var(--jh-surface));
-  --lmcp-chart-funnel-5: color-mix(in srgb, var(--jh-violet) 40%, var(--jh-surface));
+  --lmcp-chart-1: var(--jh-ink);
+  --lmcp-chart-2: color-mix(in srgb, var(--jh-ink) 74%, var(--jh-surface));
+  --lmcp-chart-3: color-mix(in srgb, var(--jh-ink) 54%, var(--jh-surface));
+  --lmcp-chart-4: color-mix(in srgb, var(--jh-ink) 38%, var(--jh-surface));
+  --lmcp-chart-5: color-mix(in srgb, var(--jh-ink) 24%, var(--jh-surface));
+  --lmcp-chart-funnel-1: color-mix(in srgb, var(--jh-accent) 100%, var(--jh-surface));
+  --lmcp-chart-funnel-2: color-mix(in srgb, var(--jh-accent) 82%, var(--jh-surface));
+  --lmcp-chart-funnel-3: color-mix(in srgb, var(--jh-accent) 66%, var(--jh-surface));
+  --lmcp-chart-funnel-4: color-mix(in srgb, var(--jh-accent) 52%, var(--jh-surface));
+  --lmcp-chart-funnel-5: color-mix(in srgb, var(--jh-accent) 40%, var(--jh-surface));
 }
 
 @theme inline {
@@ -114,6 +113,17 @@
   --color-muted-foreground: var(--lmcp-muted-foreground);
   --color-accent: var(--lmcp-accent);
   --color-accent-foreground: var(--lmcp-accent-foreground);
+  /* Heat cells use their own paired tokens so every count clears 4.5:1 in every preset. */
+  --color-heat-1: var(--jh-heat-1);
+  --color-heat-1-ink: var(--jh-heat-1-ink);
+  --color-heat-2: var(--jh-heat-2);
+  --color-heat-2-ink: var(--jh-heat-2-ink);
+  --color-heat-3: var(--jh-heat-3);
+  --color-heat-3-ink: var(--jh-heat-3-ink);
+  --color-heat-4: var(--jh-heat-4);
+  --color-heat-4-ink: var(--jh-heat-4-ink);
+  --color-heat-5: var(--jh-heat-5);
+  --color-heat-5-ink: var(--jh-heat-5-ink);
   --color-destructive: var(--lmcp-destructive);
   --color-destructive-foreground: var(--lmcp-destructive-foreground);
   --color-border: var(--lmcp-border);
@@ -161,7 +171,7 @@ h1, h2, h3, h4 { font-family: "Bricolage Grotesque Variable", "DM Sans Variable"
 
 /* Browser surfaces nobody draws, themed from the same palette instead of
    left at the user-agent default. */
-::selection { background-color: var(--jh-violet-soft); color: var(--lmcp-foreground); }
+::selection { background-color: var(--jh-accent-soft); color: var(--lmcp-foreground); }
 
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-track { background: transparent; }
@@ -170,13 +180,13 @@ h1, h2, h3, h4 { font-family: "Bricolage Grotesque Variable", "DM Sans Variable"
 * { scrollbar-width: thin; scrollbar-color: var(--lmcp-border) transparent; }
 
 /*
- * Focus: a 2px violet-ink ring with a 2px offset on every focusable element (design system, "Focus").
+ * Focus: a 2px neutral accent-ink ring with a 2px offset on every focusable element (design system, "Focus").
  * It sits in the base layer, so a component that draws its own ring (outline-none plus
  * focus-visible:ring-*) replaces it; this is the floor for the rest.
  */
 @layer base {
   :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
-    outline: 2px solid var(--jh-violet-ink);
+    outline: 2px solid var(--jh-accent-ink);
     outline-offset: 2px;
   }
 }
@@ -188,13 +198,61 @@ h1, h2, h3, h4 { font-family: "Bricolage Grotesque Variable", "DM Sans Variable"
  */
 :root { --jh-nav-clear: 0px; }
 @media (max-width: 767px) {
-  :root { --jh-nav-clear: calc(4.25rem + max(0.5rem, env(safe-area-inset-bottom))); }
+  /* The bar is 56px targets + 4px padding top and bottom, then the bottom inset. */
+  :root { --jh-nav-clear: calc(4.5rem + max(0.5rem, env(safe-area-inset-bottom))); }
 }
 html { -webkit-tap-highlight-color: transparent; }
 /* iOS zooms the page when a field under 16px gets focus. On touch the fields are 16px, whatever the component asked for. */
 @media (pointer: coarse) {
   input:not([type="checkbox"], [type="radio"], [type="range"]), select, textarea { font-size: 16px; }
 }
+
+/*
+ * One sizing scale for every page. Before this each view picked its own numbers (section gaps of 10, 12 or 16px, card
+ * padding from 12 to 24px, toolbar buttons at 32px beside others at 36px, card headings at 14, 16 or 18px). Every page
+ * now reads these:
+ *  - one container for the whole app: 80rem (--jh-page, gutters included; 1232px of content at 1280 and above) with a
+ *    16px gutter on a phone and 24px from sm up. The header, the tab bar and every page use it, so nothing changes width
+ *    between tabs. It is wide enough for the Board's five columns, Outreach's queue and thread, and Chat's list and
+ *    thread; form and text content keeps a readable measure inside it (the Settings field column, the chat reading column);
+ *  - the page bar (.page-bar): the first row of a page with controls, 56px tall, 10px/16px inside;
+ *  - sections stack 12px apart (.page-stack); cards pad 16px on a phone and 20px from sm up (.card-pad);
+ *  - controls: 36px (Button default, search fields, selects, the Segmented bar), 32px for actions inside a card
+ *    (Button sm); 44px under a coarse pointer;
+ *  - two heading steps inside a page: .card-h (16px/800) for a card's title, .card-sub (14px/800) inside a card.
+ * The tab bar names the page, so there is no visible page title anywhere (the h1 is for screen readers).
+ */
+:root {
+  --jh-page: 80rem;
+  --jh-gutter: 1rem;
+  --jh-stack: 0.75rem;
+  --jh-card-pad: 1rem;
+  --jh-control: 2.25rem;
+}
+@media (min-width: 640px) { :root { --jh-gutter: 1.5rem; --jh-card-pad: 1.25rem; } }
+@media (pointer: coarse) { :root { --jh-control: 2.75rem; } }
+.page-shell { max-width: var(--jh-page); margin-inline: auto; padding-inline: var(--jh-gutter); }
+/* Components layer, so a utility on the same element (hidden, md:flex, p-0) still wins. */
+@layer components {
+.page-stack > :not(:last-child) { margin-bottom: var(--jh-stack); }
+.card-pad { padding: var(--jh-card-pad); }
+.page-bar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem;
+  min-height: 3.5rem; padding: 0.625rem 0.75rem 0.625rem 1rem;
+  border-radius: 1rem; background-color: var(--jh-surface);
+}
+.card-h, .card-sub { font-family: "Bricolage Grotesque Variable", "DM Sans Variable", ui-sans-serif, system-ui, sans-serif; font-weight: 800; color: var(--jh-ink); letter-spacing: -0.01em; }
+.card-h { font-size: 1rem; line-height: 1.25rem; }
+.card-sub { font-size: 0.875rem; line-height: 1.25rem; }
+.control-h { height: var(--jh-control); }
+}
+
+/*
+ * The Outreach conversation window (max-h on the element): it grows with the screen, from 12rem to 40rem, leaving room for the header, the draft
+ * area and the page chrome, so the actions stay on the first screen. With more above, the top edge fades out instead of
+ * cutting a bubble mid-line.
+ */
+.thread-window[data-more="true"] { mask-image: linear-gradient(to bottom, transparent, #000 1.5rem); }
 
 /* The "nothing here" line inside a panel: a quiet, bounded box instead of floating text. */
 .empty {
@@ -211,6 +269,14 @@ html { -webkit-tap-highlight-color: transparent; }
 :root {
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+}
+
+/* Panel settling is spatial motion; reduced motion keeps the cross-fade but removes the rise. */
+@media (prefers-reduced-motion: reduce) {
+  [data-view-panel],
+  [data-chat-panel] {
+    transform: none !important;
+  }
 }
 
 /*
@@ -274,12 +340,12 @@ html { -webkit-tap-highlight-color: transparent; }
 .say-hi-card {
   background-color: var(--jh-surface);
   border: 1px solid var(--jh-line);
-  box-shadow: 0 0 0 0 var(--jh-violet-ink);
+  box-shadow: 0 0 0 0 var(--jh-accent-ink);
 }
 .say-hi-card[aria-checked="true"] {
-  background-color: var(--jh-violet-soft);
-  border-color: var(--jh-violet-ink);
-  box-shadow: 0 0 0 1px var(--jh-violet-ink);
+  background-color: var(--jh-accent-soft);
+  border-color: var(--jh-accent-ink);
+  box-shadow: 0 0 0 1px var(--jh-accent-ink);
 }
 .say-hi-card[aria-disabled="true"] { opacity: 0.6; cursor: not-allowed; }
 button.say-hi-card:not(:disabled, .touch-none) {
@@ -352,7 +418,7 @@ button.say-hi-card:not(:disabled, .touch-none) {
   transition-timing-function: var(--ease-out);
 }
 .settings-bar[data-dirty="true"] {
-  border-color: color-mix(in srgb, var(--jh-violet-ink) 55%, var(--jh-line));
+  border-color: color-mix(in srgb, var(--jh-accent-ink) 55%, var(--jh-line));
   background-color: var(--jh-surface);
   box-shadow: 0 8px 24px -8px color-mix(in srgb, var(--jh-scrim-ink) 28%, transparent);
 }
@@ -364,11 +430,11 @@ button.say-hi-card:not(:disabled, .touch-none) {
   transition: border-color 150ms ease, background-color 150ms ease;
 }
 .say-hi-dot::after {
-  content: ""; position: absolute; inset: 3px; border-radius: 999px; background: var(--jh-violet-ink);
+  content: ""; position: absolute; inset: 3px; border-radius: 999px; background: var(--jh-accent-ink);
   opacity: 0; transform: scale(0.6);
   transition: opacity 150ms var(--ease-out), transform 150ms var(--ease-out);
 }
-.say-hi-card[aria-checked="true"] .say-hi-dot { border-color: var(--jh-violet-ink); }
+.say-hi-card[aria-checked="true"] .say-hi-dot { border-color: var(--jh-accent-ink); }
 .say-hi-card[aria-checked="true"] .say-hi-dot::after { opacity: 1; transform: scale(1); }
 @media (prefers-reduced-motion: reduce) {
   .say-hi-dot::after { transform: none; }
@@ -499,7 +565,7 @@ button.filter-chip:not(:disabled, .touch-none) {
 }
 
 /* The tab bar's resting pill and its sliding hover wash sit above md only; below it the floating bottom bar is untouched. */
-.tab-hover { background-color: color-mix(in srgb, var(--jh-violet) 9%, transparent); }
+.tab-hover { background-color: color-mix(in srgb, var(--jh-accent) 9%, transparent); }
 
 /* A scrolling chip row keeps 8px of air above and below, so a chip's shadow is not cut by the scroll box. */
 @media (max-width: 639px) {
@@ -531,12 +597,12 @@ button.filter-chip:not(:disabled, .touch-none) {
 
 /* A list row you pick (Outreach queue): colour on hover, a hairline on the open one. Colour and shadow only. */
 .pick-row { transition: background-color 150ms ease, box-shadow 150ms var(--ease-out); }
-.pick-row[aria-current="true"] { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--jh-violet-ink) 35%, transparent); }
+.pick-row[aria-current="true"] { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--jh-accent-ink) 35%, transparent); }
 
 /*
  * Toasts (Sonner). The colours come from the variables set on the Toaster; the shape lives here: the card radius, the hairline
  * and one soft shadow, so a toast looks like part of the page in both themes. The Undo button
- * is the app's violet button. Specificity is one class above Sonner's own attribute selector, so no !important.
+ * is the app's neutral accent button. Specificity is one class above Sonner's own attribute selector, so no !important.
  */
 [data-sonner-toast].jh-toast {
   border: 1px solid var(--jh-line);
@@ -546,7 +612,7 @@ button.filter-chip:not(:disabled, .touch-none) {
 [data-sonner-toast].jh-toast[data-type="error"] { border-color: var(--jh-coral-ink); }
 [data-sonner-toast].jh-toast [data-button] {
   height: 1.75rem; padding-inline: 0.75rem; border-radius: 0.625rem;
-  background-color: var(--jh-violet); color: var(--jh-on-violet); font-weight: 700;
+  background-color: var(--jh-accent); color: var(--jh-on-accent); font-weight: 700;
 }
 [data-sonner-toast].jh-toast [data-close-button] {
   background-color: var(--jh-surface); color: var(--jh-ink-muted); border: 1px solid var(--jh-line);
@@ -599,3 +665,334 @@ button.filter-chip:not(:disabled, .touch-none) {
 @media (prefers-reduced-motion: reduce) {
   .disclose { transition: none; }
 }
+
+/*
+ * Chat tab, set against the frontier chat pages. One centred reading column (46rem) for the thread and the composer; the
+ * assistant's answer is unboxed prose, your message a quiet tinted block. Hover washes are for real pointers only. The
+ * trace chevron turns a quarter when the step rail opens; from the keyboard (data-instant) nothing moves.
+ */
+:root { --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1); }
+.chat-col { width: 100%; max-width: 46rem; margin-inline: auto; padding: 1.5rem 1rem 2rem; }
+.chat-col-compact { max-width: none; padding: 0.875rem 0.75rem 1rem; }
+.chat-user { font-size: 0.9375rem; line-height: 1.6; }
+.chat-col-compact .chat-user { font-size: 0.875rem; }
+.chat-trace-line {
+  display: inline-flex; max-width: 100%; align-items: center; gap: 0.375rem; min-height: 1.75rem;
+  margin-left: -0.375rem; padding: 0.125rem 0.375rem; border-radius: 0.5rem; color: var(--jh-ink-muted); text-align: left;
+  transition: background-color 150ms var(--ease-out), color 150ms var(--ease-out);
+}
+.chat-trace-line:focus-visible { outline: 2px solid var(--jh-accent-ink); outline-offset: 1px; }
+.chat-chev { transition: transform 180ms var(--ease-out); }
+.chat-chev[data-open="true"] { transform: rotate(90deg); }
+.chat-trace-line[data-instant="true"] .chat-chev { transition: none; }
+.disclose[data-instant="true"] { transition: none; }
+/* The step rail: a hairline down the left, a row per tool call. */
+.chat-rail { position: relative; margin: 0.25rem 0 0 0.4375rem; padding: 0.125rem 0 0.125rem 1rem; }
+.chat-rail::before { content: ""; position: absolute; left: 0; top: 0.25rem; bottom: 0.25rem; width: 1px; background-color: var(--jh-line); }
+/* "Running tools": a soft light passes over the words while the run goes. Decorative; reduced motion holds it still. */
+@keyframes jh-shimmer { from { mask-position: 150% 0; } to { mask-position: -50% 0; } }
+@media (prefers-reduced-motion: no-preference) {
+  .chat-shimmer {
+    mask-image: linear-gradient(100deg, #000 35%, rgb(0 0 0 / 0.45) 50%, #000 65%);
+    mask-size: 250% 100%;
+    animation: jh-shimmer 1.6s linear infinite;
+  }
+}
+/* Scrolled up while a reply grows: a round button back to the latest, centred over the composer. */
+.chat-latest {
+  position: absolute; left: 50%; bottom: 0.75rem; z-index: 2; translate: -50% 0;
+  display: inline-flex; width: 2.25rem; height: 2.25rem; align-items: center; justify-content: center; border-radius: 999px;
+  background-color: var(--jh-surface); color: var(--jh-ink);
+  box-shadow: 0 0 0 1px var(--jh-line), 0 6px 16px -8px rgb(12 12 16 / 0.35);
+  animation: jh-fade 150ms var(--ease-out);
+}
+.chat-latest:focus-visible { outline: 2px solid var(--jh-accent-ink); outline-offset: 2px; }
+/* The composer: a large rounded field, the focus edge in the neutral accent. */
+.chat-composer {
+  display: block; border-radius: 1.5rem; background-color: var(--jh-surface); padding: 0.625rem 0.625rem 0.5rem 0.75rem;
+  box-shadow: 0 0 0 1px var(--jh-line), 0 2px 10px -6px rgb(12 12 16 / 0.18);
+}
+/* The focus edge is instant: focus usually arrives from the keyboard, and keyboard actions never animate. */
+.chat-composer:focus-within { box-shadow: 0 0 0 2px var(--jh-accent-ink), 0 2px 10px -6px rgb(12 12 16 / 0.18); }
+.chat-starter {
+  display: flex; align-items: center; gap: 0.625rem; min-height: 3rem; padding: 0.625rem 0.875rem; border-radius: 1rem;
+  background-color: var(--jh-surface); color: var(--jh-ink); font-size: 0.875rem; font-weight: 600; text-align: left;
+  box-shadow: 0 0 0 1px var(--jh-line);
+}
+.chat-starter:focus-visible { outline: 2px solid var(--jh-accent-ink); outline-offset: 2px; }
+/* The chat list (the Chat tab's side list and the buddy's menu): group labels and rows. */
+.chat-list-head { padding: 0 0.625rem 0.25rem; font-size: 0.75rem; font-weight: 700; color: var(--jh-ink-muted); font-family: inherit; }
+.chat-list-row { display: block; width: 100%; min-height: 2.75rem; padding: 0.4375rem 0.625rem; border-radius: 0.75rem; text-align: left; }
+.chat-list-pick { outline: none; transition: background-color 150ms var(--ease-out); }
+.chat-list-pick:focus-visible { box-shadow: inset 0 0 0 2px var(--jh-accent-ink); }
+.chat-list-pick:disabled { cursor: not-allowed; }
+.chat-list-pick[aria-current="true"] { background-color: var(--jh-accent-soft); }
+/* When the selection is a travelling surface, the static wash would leave a duplicate behind. */
+.chat-list-pick[data-animated-selection="true"][aria-current="true"] { background-color: transparent; }
+.has-actions > .chat-list-pick { padding-right: 4.25rem; }
+.chat-row-actions { position: absolute; top: 50%; right: 0.375rem; translate: 0 -50%; display: flex; gap: 0.125rem; }
+.chat-row-action {
+  display: inline-flex; width: 1.75rem; height: 1.75rem; align-items: center; justify-content: center; border-radius: 0.5rem;
+  color: var(--jh-ink-muted); outline: none;
+}
+.chat-row-action:focus-visible { box-shadow: inset 0 0 0 2px var(--jh-accent-ink); }
+@media (pointer: coarse) { .chat-row-action { width: 2.75rem; height: 2.75rem; } .has-actions > .chat-list-pick { padding-right: 6rem; } }
+/* With a mouse the row actions wait until the row is hovered or holds focus; touch always shows them. */
+@media (hover: hover) and (pointer: fine) {
+  .chat-row-actions { opacity: 0; transition: opacity 150ms var(--ease-out); }
+  .chat-list-item:hover .chat-row-actions, .chat-list-item:focus-within .chat-row-actions { opacity: 1; }
+  .chat-list-pick:not(:disabled, [aria-current="true"]):hover { background-color: var(--jh-surface-2); }
+  .chat-row-action:hover { background-color: var(--jh-line); color: var(--jh-ink); }
+  .chat-starter:hover { background-color: var(--jh-surface-2); }
+  .chat-trace-line:hover { background-color: var(--jh-surface-2); color: var(--jh-ink); }
+  .chat-latest:hover { background-color: var(--jh-surface-2); }
+  .chat-row:not(:disabled):hover { background-color: var(--jh-surface-2); }
+  .chat-soft:hover, .chat-icon-btn:not(:disabled):hover { background-color: var(--jh-surface-2); color: var(--jh-ink); }
+  .chat-cta:not(:disabled):hover { background-color: var(--jh-accent-ink); }
+}
+/* The run details popover: grows from its (i) button, above the composer. From the keyboard it appears at once. */
+.run-pop {
+  position: absolute; bottom: calc(100% + 0.5rem); left: -0.25rem; z-index: 30; width: min(18rem, calc(100vw - 2.5rem));
+  padding: 0.75rem 0.875rem 0.875rem; border-radius: 1rem; background-color: var(--jh-surface); outline: none;
+  box-shadow: 0 0 0 1px var(--jh-line), 0 16px 32px -16px rgb(12 12 16 / 0.4);
+  transform-origin: bottom left;
+  transition: opacity 160ms var(--ease-out), transform 160ms var(--ease-out);
+  @starting-style { opacity: 0; transform: scale(0.95) translateY(4px); }
+}
+.run-pop[data-instant="true"] { transition: none; }
+/* The phone's chat options menu: same surface and depth as the run popover, but it grows from the top-right into the thread. */
+.chat-options-pop {
+  position: absolute; top: calc(100% + 0.5rem); right: 0; z-index: 30; width: min(18rem, calc(100vw - 2.5rem));
+  max-height: calc(100dvh - env(safe-area-inset-top) - var(--jh-nav-clear) - 4.5rem);
+  overflow-y: auto; overscroll-behavior: contain;
+  padding: 0.75rem 0.875rem 0.875rem; border-radius: 1rem; background-color: var(--jh-surface); outline: none;
+  box-shadow: 0 0 0 1px var(--jh-line), 0 16px 32px -16px rgb(12 12 16 / 0.4);
+  transform-origin: top right;
+  transition: opacity 140ms var(--ease-out), transform 140ms var(--ease-out);
+  @starting-style { opacity: 0; transform: scale(0.96) translateY(-4px); }
+}
+.chat-options-pop[data-instant="true"] { transition: none; }
+.chat-option-row {
+  display: flex; width: 100%; min-height: 2.75rem; align-items: center; gap: 0.625rem; border-radius: 0.75rem;
+  padding: 0.375rem 0.5rem; color: var(--jh-ink); font-size: 0.875rem; font-weight: 600; text-align: left; outline: none;
+}
+.chat-option-row:focus-visible { box-shadow: inset 0 0 0 2px var(--jh-accent-ink); }
+/*
+ * The chat frame: the side list and the thread fill the screen under the page bar, like a chat page, with a floor for
+ * short windows. On a phone the list is a drawer that slides in from the left over a scrim (iOS drawer curve, 260ms in,
+ * 200ms out), opened from the thread header; from the keyboard it appears at once.
+ */
+/* --chat-top is where the frame starts on the page (measured in Chat.tsx, since a busy-browser note or a wrapped header moves it). */
+.chat-frame { height: clamp(26rem, calc(100dvh - var(--chat-top, 13.5rem) - var(--jh-nav-clear) - 1.25rem), 64rem); }
+.chat-scrim { display: none; }
+/* Phone chat is the screen: no brand header, no page bar, no gutters, no card edge. The thread and composer fill the
+   space between the safe area and the floating section bar. The same page at md and up keeps every one of those things. */
+@media (max-width: 767px) {
+  /* A column, so the disconnected notice (when present) takes its natural height and the thread takes the rest. */
+  .page-shell.chat-immersive {
+    display: flex; flex-direction: column; height: 100dvh;
+    padding-inline: 0; padding-top: env(safe-area-inset-top); padding-bottom: var(--jh-nav-clear);
+  }
+  .page-shell.chat-immersive > header, .page-shell.chat-immersive .page-bar { display: none; }
+  .page-shell.chat-immersive > [data-disconnected] { position: relative; top: auto; margin: 0; }
+  .page-shell.chat-immersive > main,
+  .page-shell.chat-immersive > main > .tab-rise,
+  .page-shell.chat-immersive .page-stack { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; }
+  .page-shell.chat-immersive .chat-frame { flex: 1 1 auto; height: auto; min-height: 0; max-height: none; }
+  .page-shell.chat-immersive .chat-frame > section.surface-card { border-radius: 0; box-shadow: none; }
+}
+@media (max-width: 767px) {
+  .chat-side {
+    position: fixed; z-index: 45; top: 0; bottom: 0; left: 0; width: min(20rem, 86vw); max-height: none;
+    border-radius: 0 1.25rem 1.25rem 0; padding-top: max(0.75rem, env(safe-area-inset-top));
+    transform: translateX(-100%); visibility: hidden;
+    transition: transform 200ms var(--ease-drawer), visibility 0s linear 200ms;
+  }
+  .chat-side[data-open="true"] { transform: none; visibility: visible; transition: transform 260ms var(--ease-drawer), visibility 0s; }
+  .chat-side[data-instant="true"] { transition: none; }
+  .chat-scrim { display: block; position: fixed; inset: 0; z-index: 44; background-color: var(--jh-scrim); opacity: 0; pointer-events: none; transition: opacity 200ms var(--ease-out); }
+  .chat-scrim[data-open="true"] { opacity: 1; pointer-events: auto; transition-duration: 260ms; }
+  .chat-scrim[data-instant="true"] { transition: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .chat-chev, .run-pop, .chat-trace-line { transition: none; }
+  /* Keep a short cross-fade for comprehension, but drop the popover's scale and lift. */
+  .chat-options-pop { transform: none; transition: opacity 120ms ease; }
+  .chat-latest { animation: none; }
+}
+/* Reduced motion, phone drawer only: it fades instead of sliding. From md up the list is a plain column and always shown. */
+@media (prefers-reduced-motion: reduce) and (max-width: 767px) {
+  .chat-side { transition: opacity 200ms ease, visibility 0s linear 200ms !important; transform: none !important; opacity: 0; }
+  .chat-side[data-open="true"] { opacity: 1; transition: opacity 200ms ease !important; }
+}
+
+/*
+ * Markdown in chat answers (react-markdown, see Markdown.tsx), in the thread column's type: 15px on 1.7, headings
+ * scaled for a message (not a page), code in a scrolling well with its own copy button, tables in a sideways scroller.
+ */
+.md { font-size: 0.9375rem; line-height: 1.7; color: var(--jh-ink); overflow-wrap: anywhere; }
+.md-compact { font-size: 0.875rem; line-height: 1.6; }
+.md > :first-child { margin-top: 0; }
+.md > * + * { margin-top: 0.75em; }
+.md h1, .md h2, .md h3, .md h4, .md h5, .md h6 { font-weight: 800; line-height: 1.35; letter-spacing: -0.01em; margin-top: 1.25em; }
+.md h1 { font-size: 1.1875em; } .md h2 { font-size: 1.0625em; } .md h3, .md h4, .md h5, .md h6 { font-size: 1em; }
+.md strong { font-weight: 700; }
+.md a { color: var(--jh-accent-ink); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px; }
+.md ul, .md ol { padding-left: 1.4em; }
+.md ul { list-style: disc; } .md ol { list-style: decimal; }
+.md li + li, .md li > ul, .md li > ol { margin-top: 0.3em; }
+.md li::marker { color: var(--jh-ink-muted); }
+.md li.task-list-item { list-style: none; margin-left: -1.3em; }
+.md input[type="checkbox"] { margin-right: 0.45em; accent-color: var(--jh-accent); vertical-align: -0.1em; }
+.md blockquote { padding-left: 0.9em; color: var(--jh-ink-muted); box-shadow: inset 2px 0 0 var(--jh-line); }
+.md hr { border: 0; border-top: 1px solid var(--jh-line); margin-block: 1.25em; }
+.md code { font-family: ui-monospace, "SF Mono", "Cascadia Code", Menlo, Consolas, monospace; font-size: 0.86em; padding: 0.1em 0.35em; border-radius: 0.375rem; background-color: var(--jh-surface-2); }
+.md-pre { position: relative; border-radius: 0.75rem; background-color: var(--jh-surface-2); box-shadow: inset 0 0 0 1px var(--jh-line); }
+.md-pre pre { overflow-x: auto; padding: 0.75rem 2.75rem 0.75rem 0.875rem; font-size: 0.8125rem; line-height: 1.6; }
+.md-pre pre code { padding: 0; background: none; font-size: inherit; white-space: pre; }
+.md-pre-copy { position: absolute; top: 0.375rem; right: 0.375rem; background-color: var(--jh-surface-2); }
+.md-table { overflow-x: auto; border-radius: 0.75rem; box-shadow: inset 0 0 0 1px var(--jh-line); outline: none; }
+.md-table:focus-visible { box-shadow: inset 0 0 0 2px var(--jh-accent-ink); }
+.md table { width: 100%; border-collapse: collapse; font-size: 0.875em; font-variant-numeric: tabular-nums; }
+.md th, .md td { padding: 0.45em 0.75em; text-align: left; white-space: nowrap; }
+.md td { border-top: 1px solid var(--jh-line); }
+.md th { font-weight: 700; color: var(--jh-ink-muted); }
+.md del { color: var(--jh-ink-muted); }
+
+/*
+ * Chat buddy: the brand tile fixed bottom-right (above the phone's section bar, inside the safe area), and the popover that
+ * grows from its corner (scale .95 and opacity, 200ms in, 140ms out, origin bottom right; never from the centre or from
+ * zero). Opened from the keyboard it skips the motion (data-instant). Moods animate transform and opacity only: the face
+ * breathes and the spark turns while a run streams; under reduced motion the spark rests turned and a ring marks the run.
+ * While the buddy is on screen, --jh-buddy-clear lifts the page's bottom padding and the settings save bar clear of it.
+ */
+:root {
+  --buddy-size: 3.25rem;
+  --buddy-right: max(1rem, env(safe-area-inset-right));
+  --buddy-bottom: calc(var(--jh-nav-clear) + 0.75rem);
+  --jh-buddy-clear: 0px;
+}
+@media (min-width: 768px) {
+  :root {
+    --buddy-size: 3.75rem;
+    --buddy-right: max(1.25rem, calc((100vw - var(--jh-page)) / 2 - 0.5rem), env(safe-area-inset-right));
+    --buddy-bottom: max(1.5rem, env(safe-area-inset-bottom));
+  }
+}
+:root:has([data-chat-buddy]) { --jh-buddy-clear: calc(var(--buddy-size) + 1rem); }
+/* Shadows sit on a fixed deep ink, not --jh-scrim-ink (which turns light in dark mode and would make them glow). */
+.buddy-dock { position: fixed; right: var(--buddy-right); bottom: var(--buddy-bottom); z-index: 35; --buddy-shade: 12 12 16; }
+.buddy {
+  position: relative; display: block; width: var(--buddy-size); height: var(--buddy-size); border-radius: 22.6%;
+  box-shadow: 0 1px 2px rgb(var(--buddy-shade) / 0.18), 0 10px 24px -10px color-mix(in srgb, var(--jh-accent) 70%, transparent);
+  transition: transform 200ms var(--ease-out);
+}
+@media (hover: hover) and (pointer: fine) { .buddy:hover { transform: translateY(-2px); } }
+.buddy:active { transform: scale(0.97); }
+/* The face's corners follow the artwork's own (rx 116 of 512), so the tile and its shadow share one outline. */
+.buddy-face { display: block; width: 100%; height: 100%; border-radius: inherit; transition: opacity 200ms var(--ease-out); }
+.buddy-svg { display: block; width: 100%; height: 100%; overflow: visible; border-radius: inherit; }
+.buddy-spark { transform-box: fill-box; transform-origin: center; transition: opacity 160ms var(--ease-out); }
+.buddy-mini { display: block; flex: none; width: 2.25rem; height: 2.25rem; border-radius: 22.6%; }
+[data-mood="nokey"] > .buddy-face { opacity: 0.55; filter: grayscale(1); }
+/* Faded, the neutral accent glow would still read as alive: the resting shadow goes neutral. */
+[data-mood="nokey"].buddy { box-shadow: 0 1px 2px rgb(var(--buddy-shade) / 0.14), 0 8px 18px -10px rgb(var(--buddy-shade) / 0.4), 0 0 0 1px var(--jh-line); }
+[data-mood="working"].buddy > .buddy-face { animation: buddy-breathe 1.4s var(--ease-in-out) infinite; }
+[data-mood="working"] .buddy-spark { animation: buddy-spin 1.6s linear infinite; }
+@keyframes buddy-breathe { 50% { transform: scale(0.94); } }
+@keyframes buddy-spin { to { transform: rotate(360deg); } }
+/* A finished answer waiting unread: one small plain dot on the tile's corner (never a number). It fades in, no bounce. */
+.buddy-dot {
+  position: absolute; top: -0.1875rem; right: -0.1875rem; width: 0.875rem; height: 0.875rem; border-radius: 999px;
+  background: var(--jh-coral-ink); box-shadow: 0 0 0 2.5px var(--jh-canvas);
+  animation: jh-fade 180ms var(--ease-out) both;
+}
+.buddy-icon-btn {
+  display: inline-flex; align-items: center; justify-content: center; width: 2.25rem; height: 2.25rem; border-radius: 0.7rem;
+  background: transparent; color: var(--jh-ink-muted);
+  transition: transform 160ms var(--ease-out), background-color 150ms ease, color 150ms ease;
+}
+.buddy-icon-btn:active { transform: scale(0.97); }
+@media (pointer: coarse) { .buddy-icon-btn { width: 2.75rem; height: 2.75rem; } }
+.buddy-pop {
+  --buddy-shade: 12 12 16;
+  position: fixed; right: var(--buddy-right); bottom: calc(var(--buddy-bottom) + var(--buddy-size) + 0.75rem); z-index: 35;
+  display: flex; flex-direction: column; overflow: hidden;
+  width: min(24rem, calc(100vw - 2rem)); height: 34rem;
+  max-height: calc(100dvh - var(--buddy-bottom) - var(--buddy-size) - 0.75rem - max(1rem, env(safe-area-inset-top)));
+  border-radius: 1.5rem; background: var(--jh-surface);
+  box-shadow: 0 0 0 1px var(--jh-line), 0 2px 6px -2px rgb(var(--buddy-shade) / 0.12), 0 28px 56px -24px rgb(var(--buddy-shade) / 0.45);
+  transform-origin: bottom right; opacity: 0; transform: scale(0.95) translateY(6px); pointer-events: none;
+  transition: opacity 140ms var(--ease-out), transform 140ms var(--ease-out);
+}
+.buddy-pop[data-open="true"] { opacity: 1; transform: none; pointer-events: auto; transition-duration: 200ms; }
+.buddy-pop[data-instant="true"] { transition: none; }
+/* Header: the mini tile, the open chat's title (it opens the recent chats), then new, expand and close. */
+.buddy-head { position: relative; display: flex; align-items: center; gap: 0.5rem; padding: 0.625rem 0.625rem 0.625rem 0.875rem; box-shadow: inset 0 -1px 0 var(--jh-line); }
+.buddy-switch {
+  display: inline-flex; max-width: 100%; align-items: center; gap: 0.25rem; border-radius: 0.6rem; padding: 0.125rem 0.375rem;
+  font-size: 0.9375rem; font-weight: 800; line-height: 1.35; color: var(--jh-ink); text-align: left;
+  transition: transform 160ms var(--ease-out), background-color 150ms ease;
+}
+.buddy-switch:active { transform: scale(0.97); }
+.buddy-switch-chev { color: var(--jh-ink-muted); transition: transform 180ms var(--ease-out); }
+.buddy-switch[aria-expanded="true"] .buddy-switch-chev { transform: rotate(180deg); }
+.buddy-menu {
+  position: absolute; z-index: 2; top: calc(100% + 0.25rem); left: 0.5rem; right: 0.5rem;
+  max-height: 18rem; overflow-y: auto; overscroll-behavior: contain; padding: 0.375rem; border-radius: 1rem; background: var(--jh-surface);
+  box-shadow: 0 0 0 1px var(--jh-line), 0 16px 32px -16px rgb(var(--buddy-shade) / 0.4);
+  transform-origin: top left; animation: buddy-menu-in 150ms var(--ease-out);
+}
+@keyframes buddy-menu-in { from { opacity: 0; transform: scale(0.97) translateY(-4px); } }
+.buddy-menu-row { display: flex; width: 100%; min-height: 2.75rem; align-items: center; gap: 0.5rem; border-radius: 0.7rem; padding: 0.375rem 0.625rem; text-align: left; }
+.buddy-menu-row[aria-current="true"] { background: var(--jh-accent-soft); }
+@media (hover: hover) and (pointer: fine) {
+  .buddy-switch:hover { background-color: var(--jh-surface-2); }
+  .buddy-menu-row:not([aria-current="true"]):hover { background-color: var(--jh-surface-2); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .buddy-pop { transform: none; }
+  .buddy, .buddy-face, .buddy-icon-btn, .buddy-switch, .buddy-switch-chev { transition: none; }
+  .buddy-menu { animation: jh-fade 150ms ease; }
+  .buddy-dot, [data-mood="working"].buddy > .buddy-face, [data-mood="working"] .buddy-spark { animation: none; }
+  [data-mood="working"] .buddy-spark { transform: rotate(45deg); }
+  [data-mood="working"].buddy { box-shadow: 0 0 0 2px var(--jh-canvas), 0 0 0 4px var(--jh-accent); }
+}
+
+/*
+ * Settings, Appearance: the palette picker. Each option is a radio (a small picture of the palette, then its name and a
+ * line about it). The picked one wears a 2px accent edge; families show both halves with the active one underlined and
+ * named in muted type, so colour is never the only cue. Border and shadow only, 150ms; hover for real pointers.
+ */
+.palette-option {
+  display: flex; flex-direction: column; justify-content: flex-start; padding: 0.5rem; border-radius: 1rem; text-align: left; background-color: var(--jh-surface);
+  box-shadow: 0 0 0 1px var(--jh-line);
+  outline: none;
+}
+button.palette-option:not(:disabled, .touch-none) {
+  /* Press only. Selecting and focusing with the arrow keys must not animate: the edge and the dot change at once. */
+  transition: transform 160ms var(--ease-out);
+}
+.palette-option.is-on { box-shadow: 0 0 0 2px var(--jh-accent-ink); }
+.palette-option:focus-visible { box-shadow: 0 0 0 2px var(--jh-accent-ink), 0 0 0 5px color-mix(in srgb, var(--jh-accent-ink) 30%, transparent); }
+@media (hover: hover) and (pointer: fine) {
+  button.palette-option:not(:disabled, .touch-none, .is-on):hover { background-color: var(--jh-surface-2); }
+}
+.palette-swatch { display: flex; align-items: flex-end; height: 4.25rem; padding: 0.5rem 0 0 0.5rem; border-radius: 0.625rem; overflow: hidden; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--jh-ink) 10%, transparent); }
+.palette-swatch[data-split="true"] { gap: 1px; padding: 0; background: color-mix(in srgb, var(--jh-ink) 16%, transparent); }
+.palette-half { position: relative; display: flex; flex: 1 1 0; align-items: flex-end; min-width: 0; height: 100%; padding: 0.375rem 0.25rem 0.375rem 0.375rem; overflow: hidden; }
+.palette-half:first-child { border-top-left-radius: 0.5625rem; border-bottom-left-radius: 0.5625rem; }
+.palette-half:last-child { border-top-right-radius: 0.5625rem; border-bottom-right-radius: 0.5625rem; padding-left: 0.25rem; }
+.palette-half .palette-card { height: 78%; gap: 0.2rem; padding: 0.375rem 0.375rem 0; border-top-left-radius: 0.375rem; }
+.palette-half .palette-line { height: 0.1875rem; }
+.palette-half .palette-pill { width: 1.5rem; height: 0.5rem; margin-top: 0.1rem; }
+.palette-option.is-on .palette-half[data-active="false"] { opacity: 0.55; }
+.palette-option.is-on .palette-half[data-active="true"]::after { content: ""; position: absolute; z-index: 1; right: 0.375rem; bottom: 0; left: 0.375rem; height: 2px; border-radius: 2px 2px 0 0; background: currentColor; }
+.palette-card { display: flex; flex-direction: column; gap: 0.3rem; width: 100%; height: 100%; padding: 0.5rem 0.5rem 0; border-top-left-radius: 0.5rem; }
+.palette-line { display: block; width: 70%; height: 0.25rem; border-radius: 999px; opacity: 0.85; }
+.palette-line.short { width: 45%; opacity: 0.45; }
+.palette-pill { display: block; width: 2.25rem; height: 0.75rem; margin-top: 0.15rem; border-radius: 999px; }
+.palette-dot { position: relative; flex: none; width: 1rem; height: 1rem; border-radius: 999px; box-shadow: inset 0 0 0 1.5px var(--jh-ink-muted); }
+.palette-dot::after { content: ""; position: absolute; inset: 3px; border-radius: 999px; background: var(--jh-accent-ink); opacity: 0; transform: scale(0.6); }
+.palette-option.is-on .palette-dot { box-shadow: inset 0 0 0 1.5px var(--jh-accent-ink); }
+.palette-option.is-on .palette-dot::after { opacity: 1; transform: scale(1); }

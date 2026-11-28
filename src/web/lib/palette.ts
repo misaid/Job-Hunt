@@ -7,6 +7,7 @@ export type PaletteTarget =
   | { kind: 'job'; id: string }
   | { kind: 'person'; id: string }
   | { kind: 'campaign'; id: string }
+  | { kind: 'new-chat' }
   | { kind: 'help' };
 
 export type PaletteGroup = 'Go to' | 'Jobs' | 'People' | 'Campaigns' | 'Help';
@@ -38,6 +39,7 @@ const join = (...parts: (string | null | undefined)[]): string => parts.filter((
 export function staticEntries(): PaletteEntry[] {
   return [
     ...TABS.map(({ id, label }): PaletteEntry => ({ key: `tab-${id}`, group: 'Go to', label, hint: '', haystack: `${label} go to tab`.toLowerCase(), target: { kind: 'tab', tab: id } })),
+    { key: 'new-chat', group: 'Go to', label: 'New chat', hint: 'Start a fresh conversation', haystack: 'new chat start fresh conversation ask', target: { kind: 'new-chat' } },
     { key: 'help', group: 'Help', label: 'Keyboard shortcuts', hint: 'Press ? anywhere', haystack: 'keyboard shortcuts help keys', target: { kind: 'help' } },
   ];
 }
@@ -117,9 +119,10 @@ export function globalShortcut(event: { key: string; ctrlKey: boolean; metaKey: 
 
 /** The shortcuts the help sheet lists. */
 export const SHORTCUTS: readonly { keys: readonly string[]; does: string; scope: string }[] = [
-  { keys: ['Ctrl/⌘', 'K'], does: 'Open search and jump', scope: 'Anywhere' },
+  { keys: ['Ctrl/⌘', 'K'], does: 'Open search, jump or start a new chat', scope: 'Anywhere' },
   { keys: ['?'], does: 'Show this sheet', scope: 'Anywhere, outside a field' },
   { keys: ['Esc'], does: 'Close a sheet, drawer or search', scope: 'Anywhere' },
+  { keys: ['/'], does: 'Ask J*b Hunt (opens the small chat in the corner)', scope: 'Anywhere outside a field, except Chat' },
   { keys: ['J'], does: 'Next person', scope: 'Outreach, triage on' },
   { keys: ['K'], does: 'Previous person', scope: 'Outreach, triage on' },
   { keys: ['D'], does: 'Read the thread and draft a reply', scope: 'Outreach, triage on' },

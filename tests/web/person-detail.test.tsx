@@ -155,4 +155,34 @@ describe('PersonDetail', () => {
     });
     expect(html).not.toContain('ANY LOGGED SUMMARY');
   });
+
+  it('gives the campaign, profile and add-note links a 44px touch target', () => {
+    const html = renderToStaticMarkup(
+      <PersonDetail
+        payload={{ ...payload, notes: null }}
+        onBack={() => {}}
+        onOpenCampaign={() => {}}
+        now={NOW}
+        actions={{
+          readonly: false,
+          busy: null,
+          onCheckReplies: () => {},
+          onCheckAccepted: () => {},
+          onSyncConversation: async () => {},
+          onSnooze: () => {},
+          onSaveNote: async () => {},
+        }}
+      />
+    );
+    const elementWith = (tag: string, bodyPattern: RegExp): string => {
+      const elements = [...html.matchAll(new RegExp(`<${tag}\\b[^>]*>([\\s\\S]*?)<\\/${tag}>`, 'g'))];
+      return elements.find(([, body = '']) => bodyPattern.test(body))?.[0] ?? '';
+    };
+    const controls: Array<[string, string]> = [
+      ['campaign link', elementWith('button', /Acme · Staff Engineer/)],
+      ['Profile link', elementWith('a', /^Profile/)],
+      ['Add note button', elementWith('button', /^Add note$/)],
+    ];
+    for (const [label, control] of controls) expect(control, label).toContain('pointer-coarse:min-h-11');
+  });
 });

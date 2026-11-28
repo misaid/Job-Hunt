@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest';
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it } from 'vitest';
+import { cleanup, fireEvent, render as renderView, screen } from '@testing-library/react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import Board, { JobsList } from '@/views/Board';
 import type { JobPayload, JobsPayload } from '../../src/shared/api-contract';
@@ -13,7 +15,44 @@ const render = (jobs: JobPayload[]) => renderToStaticMarkup(
   <Board payload={{ jobs } as JobsPayload} onOpenJob={() => {}} />,
 );
 
+afterEach(() => { cleanup(); });
+
 describe('Board', () => {
+  it('offers a quiet two-mode switcher with Board active', () => {
+    const html = render([]);
+    expect(html).toContain('aria-label="View"');
+    expect(html).toContain('data-view="board"');
+    expect(html).toContain('data-view="list"');
+    expect(html).toMatch(/data-view="board"[^>]*aria-pressed="true"/);
+    expect(html).toMatch(/data-view="list"[^>]*aria-pressed="false"/);
+    const pill = /<span[^>]*data-switch-pill[^>]*>/.exec(html)?.[0] ?? '';
+    expect(html.match(/data-switch-pill/g)).toHaveLength(1);
+    expect(html).toContain('data-switch-value="board"');
+    expect(pill).not.toMatch(/shadow(?:-\[|:)/);
+    expect(html).toMatch(/data-view="board"[^>]*pointer-coarse:h-11/);
+  });
+
+  it('settles one content panel as the view changes', () => {
+    renderView(<Board payload={{ jobs: [job('a', 'applied')] } as JobsPayload} onOpenJob={() => {}} />);
+    expect(document.querySelector('[data-view-transition]')).toBeTruthy();
+    expect(document.querySelector('[data-view-panel="board"]')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'List' }));
+    expect(document.querySelector('[data-view-panel="list"]')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'List' }).getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('announces the top-bar open count as a polite live status', () => {
+    const html = render([]);
+    expect(html).toMatch(/data-board-open="0"[^>]*role="status"[^>]*aria-live="polite"/);
+  });
+
+  it('keeps the top-bar open count in step with board search', () => {
+    renderView(<Board payload={{ jobs: [job('a', 'applied'), job('b', 'onsite', { company: 'Globex' })] } as JobsPayload} onOpenJob={() => {}} />);
+    expect(screen.getByLabelText('2 open applications')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Search jobs'), { target: { value: 'Globex' } });
+    expect(screen.getByLabelText('1 open application')).toBeTruthy();
+  });
+
   it('shows the five stage columns with counts, and no New column', () => {
     const html = render([job('a', 'applied'), job('b', 'applied'), job('c', 'onsite')]);
     for (const name of ['Campaign started', 'Applied', 'Phone screen', 'Onsite', 'Offer']) expect(html).toContain(`>${name}<`);
@@ -52,6 +91,12 @@ describe('Board', () => {
     const html = render([job('a', 'applied'), job('x', 'skipped', { previousStatus: 'onsite' })]);
     expect(html).toMatch(/Archive<\/b><span[^>]*>1</);
     expect(html).not.toContain('drag a card');
+  });
+
+  it('gives the Rejected and Archive disclosure rows a 44px touch target', () => {
+    const html = render([job('x', 'skipped'), job('r', 'rejected')]);
+    expect(html.match(/aria-expanded="false"[^>]*class="[^"]*min-h-11 w-full/g)).toHaveLength(2);
+    expect(html).not.toContain('min-h-10 w-full');
   });
 
   it('wraps long titles inside the card rather than pushing the buttons out', () => {

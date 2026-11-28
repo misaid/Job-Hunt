@@ -128,7 +128,7 @@ export default function Campaigns({ payload, onOpen, onChanged }: CampaignsProps
   const showStatusPill = statusCounts.size > 1 || (statusCounts.size === 1 && !statusCounts.has('active'));
 
   return (
-    <div className="space-y-2.5">
+    <div className="page-stack">
       <FilterBar
         search={search}
         onSearchChange={setSearch}
@@ -141,7 +141,7 @@ export default function Campaigns({ payload, onOpen, onChanged }: CampaignsProps
         actions={
           <>
             {archivedCount === 0 ? null : (
-              <Button type="button" variant="outline" size="sm" aria-pressed={showArchived} data-toggle-archived className="pointer-coarse:h-10" onClick={() => setShowArchived((value) => !value)}>
+              <Button type="button" variant="soft" aria-pressed={showArchived} data-toggle-archived className="pointer-coarse:h-11" onClick={() => setShowArchived((value) => !value)}>
                 {showArchived ? 'Hide archived' : `Show archived (${archivedCount})`}
               </Button>
             )}
@@ -170,7 +170,7 @@ export default function Campaigns({ payload, onOpen, onChanged }: CampaignsProps
                 data-campaign={campaign.campaignId}
                 data-campaign-card={campaign.campaignId}
                 data-archived={archived ? 'true' : undefined}
-                className="lift-card surface-card cursor-pointer rounded-2xl bg-surface p-4"
+                className="lift-card surface-card card-pad cursor-pointer rounded-2xl bg-surface"
                 onClick={() => onOpen(campaign.campaignId)}
               >
                 {/* Only the summary dims for an archived campaign; the action links below stay at full contrast. */}
@@ -199,7 +199,7 @@ export default function Campaigns({ payload, onOpen, onChanged }: CampaignsProps
                     <span className="tabular-nums">{progress}%</span>
                   </div>
                   <div role="progressbar" aria-label="Contacted share of targets" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress} className="mt-1 h-2 overflow-hidden rounded-full bg-surface-2 shadow-[inset_0_0_0_1px_var(--jh-line)]">
-                    <div className={`grow-x h-full rounded-full ${progress >= 100 ? 'bg-mint' : 'bg-violet'}`} style={{ width: `${progress}%` }} />
+                    <div className={`grow-x h-full rounded-full ${progress >= 100 ? 'bg-mint' : 'bg-primary'}`} style={{ width: `${progress}%` }} />
                   </div>
                 </div>
                 <div className="mt-3 flex items-center gap-3 border-t border-line pt-2 text-xs text-ink-muted">
@@ -216,7 +216,7 @@ export default function Campaigns({ payload, onOpen, onChanged }: CampaignsProps
                     type="button"
                     variant="link"
                     size="sm"
-                    className="link h-auto min-h-6 shrink-0 gap-0.5 px-1 py-1 text-xs font-bold text-violet-ink no-underline hover:underline pointer-coarse:min-h-11 pointer-coarse:px-2"
+                    className="link h-auto min-h-6 shrink-0 gap-0.5 px-1 py-1 text-xs font-bold text-accent-foreground no-underline hover:underline pointer-coarse:min-h-11 pointer-coarse:px-2"
                     data-open-campaign={campaign.campaignId}
                     onClick={(event) => { event.stopPropagation(); onOpen(campaign.campaignId); }}
                   >

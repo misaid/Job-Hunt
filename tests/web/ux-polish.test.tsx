@@ -65,9 +65,10 @@ describe('board cards on touch', () => {
   it('shows a new payload on the same mounted board, keeping the view mode', () => {
     const { rerender } = render(<Board payload={{ jobs: [job('a')] } as JobsPayload} onOpenJob={() => {}} />);
     fireEvent.click(screen.getByRole('button', { name: 'List' }));
-    expect(screen.getByText('Role a')).toBeTruthy();
+    const listPanel = () => document.querySelector('[data-view-panel="list"]') as HTMLElement;
+    expect(listPanel().textContent).toContain('Role a');
     rerender(<Board payload={{ jobs: [job('a'), job('b')] } as JobsPayload} onOpenJob={() => {}} />);
-    expect(screen.getByText('Role b')).toBeTruthy();
+    expect(listPanel().textContent).toContain('Role b');
     // Still in List mode: the Segmented control for it is still pressed.
     expect(screen.getByRole('button', { name: 'List' }).getAttribute('aria-pressed')).toBe('true');
   });
@@ -311,36 +312,41 @@ function contrast(a: string, b: string): number {
 }
 
 describe('heatmap contrast', () => {
-  const tokens = css('tokens.css');
+  const heat = css('heat.css');
   const block = (start: string): Record<string, string> => {
-    const open = tokens.indexOf(start);
-    const body = tokens.slice(open, tokens.indexOf('}', open));
+    const open = heat.indexOf(start);
+    const body = heat.slice(open, heat.indexOf('}', open));
     return Object.fromEntries([...body.matchAll(/--jh-([\w-]+):\s*(#[0-9a-fA-F]{6})/g)].map((m) => [m[1] as string, m[2] as string]));
   };
   const light = block(':root {');
   const dark = block(':root[data-theme="dark"]');
-  const pairs = { none: ['surface-2', 'ink'], low: ['violet-soft', 'violet-ink'], high: ['violet', 'on-violet'] } as const;
 
-  it('maps counts to a level, with the count always readable', () => {
-    expect(heatLevel(0, 4)).toBe('none');
-    expect(heatLevel(1, 4)).toBe('low');
-    expect(heatLevel(4, 4)).toBe('high');
+  it('maps counts to one of five levels', () => {
+    expect(heatLevel(0, 8)).toBe('none');
+    expect(heatLevel(1, 8)).toBe('low');
+    expect(heatLevel(4, 8)).toBe('mid');
+    expect(heatLevel(6, 8)).toBe('high');
+    expect(heatLevel(8, 8)).toBe('peak');
     expect(heatLevel(3, 0)).toBe('none');
   });
 
   for (const [theme, palette] of [['light', light], ['dark', dark]] as const) {
-    for (const [level, [ground, ink]] of Object.entries(pairs)) {
+    for (const [index, level] of ['none', 'low', 'mid', 'high', 'peak'].entries()) {
       it(`${level} cells meet 4.5:1 in the ${theme} theme`, () => {
-        expect(contrast(palette[ground] as string, palette[ink] as string)).toBeGreaterThanOrEqual(4.5);
-        expect(HEAT_CLASS[level as keyof typeof HEAT_CLASS]).toContain(ground === 'surface-2' ? 'bg-surface-2' : `bg-${ground}`);
+        const ground = palette[`heat-${index + 1}`] as string;
+        const ink = palette[`heat-${index + 1}-ink`] as string;
+        expect(ground).toMatch(/^#[0-9a-f]{6}$/);
+        expect(ink).toMatch(/^#[0-9a-f]{6}$/);
+        expect(contrast(ground, ink)).toBeGreaterThanOrEqual(4.5);
+        expect(HEAT_CLASS[level as keyof typeof HEAT_CLASS]).toBe(`bg-heat-${index + 1} text-heat-${index + 1}-ink`);
       });
     }
   }
 });
 
 describe('global focus ring', () => {
-  it('draws a 2px violet-ink ring with a 2px offset on focus-visible', () => {
+  it('draws a 2px neutral accent-ink ring with a 2px offset on focus-visible', () => {
     const rule = css('index.css');
-    expect(rule).toMatch(/:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--jh-violet-ink\)[^}]*outline-offset:\s*2px/);
+    expect(rule).toMatch(/:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--jh-accent-ink\)[^}]*outline-offset:\s*2px/);
   });
 });

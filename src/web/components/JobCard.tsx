@@ -12,12 +12,16 @@ type Tone = ReturnType<typeof fitTone>;
 const PILL = 'inline-flex min-h-6 max-w-full items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold leading-4 tabular-nums';
 
 /** The Fit pill: a soft tinted capsule. The tone is the one colour a card carries (mint from 60, sun from 30, quiet below that or when there is none). */
-const FIT_PILL: Record<Tone, string> = {
+export const FIT_PILL: Record<Tone, string> = {
   mint: 'bg-mint-soft text-mint-ink', sun: 'bg-sun-soft text-sun-ink', coral: 'bg-coral-soft text-coral-ink', mute: 'bg-surface-2 text-ink-muted',
 };
+/** The same bands as a stroke colour, for the fit ring around an avatar (the ink of each tone, so the arc holds 3:1 in both themes). */
+export const FIT_STROKE: Record<Tone, string> = {
+  mint: 'var(--jh-mint-ink)', sun: 'var(--jh-sun-ink)', coral: 'var(--jh-coral-ink)', mute: 'var(--jh-ink-muted)',
+};
 
-/** The score as words: "Fit 40%" or "Fit n/a". */
-function FitPill({ fit, tone }: { fit: number | null; tone: Tone }) {
+/** The score as words: "Fit 40%" or "Fit n/a". Exported so other job rows (the chat's) wear the same pill. */
+export function FitPill({ fit, tone = fitTone(fit) }: { fit: number | null; tone?: Tone }) {
   return <span data-fit className={`${PILL} ${FIT_PILL[tone]}`}>{`Fit ${fit === null ? 'n/a' : `${fit}%`}`}</span>;
 }
 
@@ -105,7 +109,7 @@ export function JobCard({ job, onOpenJob, onClear, onAdvance, onDrop, onHover, o
                 type="button"
                 aria-label={`Details for ${job.title}`}
                 data-job-details={job.id}
-                className="inline-flex h-6 w-6 items-center justify-center rounded-full text-ink-muted hover:bg-surface-2 hover:text-ink pointer-coarse:h-10 pointer-coarse:w-10"
+                className="inline-flex h-6 w-6 items-center justify-center rounded-full text-ink-muted hover:bg-surface-2 hover:text-ink pointer-coarse:h-11 pointer-coarse:w-11"
                 onClick={(event) => { event.stopPropagation(); onOpenJob(job.id); }}
                 {...stop}
               >
@@ -118,7 +122,7 @@ export function JobCard({ job, onOpenJob, onClear, onAdvance, onDrop, onHover, o
                   type="button"
                   aria-label={`Mark ${job.title} rejected`}
                   data-job-reject={job.id}
-                  className="inline-flex h-6 w-6 items-center justify-center rounded-full text-ink-muted hover:bg-coral-soft hover:text-coral-ink pointer-coarse:h-10 pointer-coarse:w-10"
+                  className="inline-flex h-6 w-6 items-center justify-center rounded-full text-ink-muted hover:bg-coral-soft hover:text-coral-ink pointer-coarse:h-11 pointer-coarse:w-11"
                   onClick={(event) => { event.stopPropagation(); onReject(job.id); }}
                   {...stop}
                 >
@@ -130,7 +134,7 @@ export function JobCard({ job, onOpenJob, onClear, onAdvance, onDrop, onHover, o
               <button
                 type="button"
                 aria-label={`Archive ${job.title}`}
-                className="inline-flex h-6 w-6 items-center justify-center rounded-full text-ink-muted hover:bg-surface-2 hover:text-ink pointer-coarse:h-10 pointer-coarse:w-10"
+                className="inline-flex h-6 w-6 items-center justify-center rounded-full text-ink-muted hover:bg-surface-2 hover:text-ink pointer-coarse:h-11 pointer-coarse:w-11"
                 onClick={(event) => { event.stopPropagation(); onClear(job.id); }}
                 {...stop}
               >
@@ -159,15 +163,15 @@ export function JobCard({ job, onOpenJob, onClear, onAdvance, onDrop, onHover, o
       {age === null || age.stale ? null : <p className="mt-2 text-xs text-ink-muted">{age.text}</p>}
       {age?.stale !== true ? null : (
         <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1">
-          {onNudge === undefined ? null : <button type="button" className="inline-flex min-h-6 items-center px-1 text-xs font-bold text-violet-ink hover:underline pointer-coarse:min-h-10" onClick={() => onNudge(job)} {...stop}>Nudge a contact</button>}
-          {onReject === undefined ? null : <button type="button" className="inline-flex min-h-6 items-center px-1 text-xs font-bold text-ink-muted hover:underline pointer-coarse:min-h-10" aria-label={`Mark rejected, ${job.title}`} onClick={() => onReject(job.id)} {...stop}>Mark rejected</button>}
+          {onNudge === undefined ? null : <button type="button" className="inline-flex min-h-6 items-center px-1 text-xs font-bold text-accent-foreground hover:underline pointer-coarse:min-h-11" onClick={() => onNudge(job)} {...stop}>Nudge a contact</button>}
+          {onReject === undefined ? null : <button type="button" className="inline-flex min-h-6 items-center px-1 text-xs font-bold text-ink-muted hover:underline pointer-coarse:min-h-11" aria-label={`Mark rejected, ${job.title}`} onClick={() => onReject(job.id)} {...stop}>Mark rejected</button>}
         </div>
       )}
       {next === null ? null : (
         // A quiet ghost button with a mouse (the arrow leans 2px toward the next lane on hover); on touch it becomes the full-width tinted button.
         <button
           type="button"
-          className="group/move -ml-2 mt-1.5 inline-flex min-h-7 items-center gap-1 rounded-lg px-2 text-xs font-bold text-violet-ink hover:bg-violet-soft pointer-coarse:ml-0 pointer-coarse:mt-2 pointer-coarse:flex pointer-coarse:min-h-11 pointer-coarse:w-full pointer-coarse:items-center pointer-coarse:justify-center pointer-coarse:rounded-xl pointer-coarse:bg-violet-soft pointer-coarse:text-[13px]"
+          className="group/move -ml-2 mt-1.5 inline-flex min-h-7 items-center gap-1 rounded-lg px-2 text-xs font-bold text-accent-foreground hover:bg-accent pointer-coarse:ml-0 pointer-coarse:mt-2 pointer-coarse:flex pointer-coarse:min-h-11 pointer-coarse:w-full pointer-coarse:items-center pointer-coarse:justify-center pointer-coarse:rounded-xl pointer-coarse:bg-accent pointer-coarse:text-[13px]"
           onClick={() => onAdvance(job.id)}
           {...stop}
         >

@@ -34,7 +34,7 @@ export default function ReviewDialog({ review, onConfirm, onCancel, sending, err
           <Media kind="person" mediaKey={recipient.mediaKey} label={recipient.name} />
           <div className="min-w-0">
             <b className="block truncate text-ink">{recipient.name}</b>
-            <a href={recipient.profileUrl} target="_blank" rel="noreferrer" className="block truncate text-xs font-bold text-violet-ink hover:underline">{recipient.profileUrl}</a>
+            <a href={recipient.profileUrl} target="_blank" rel="noreferrer" className="block truncate text-xs font-bold text-accent-foreground hover:underline">{recipient.profileUrl}</a>
           </div>
         </div>
         <p className="whitespace-pre-line rounded-xl bg-surface-2 p-3 text-sm text-ink">{review.text}</p>
@@ -50,7 +50,7 @@ export default function ReviewDialog({ review, onConfirm, onCancel, sending, err
             variant="cta"
             disabled={sending || locked}
             onClick={onConfirm}
-            className="h-auto min-h-9 whitespace-normal px-3.5 pointer-coarse:min-h-11 disabled:pointer-events-auto disabled:cursor-not-allowed disabled:hover:bg-violet"
+            className="h-auto min-h-9 whitespace-normal px-3.5 pointer-coarse:min-h-11 disabled:pointer-events-auto disabled:cursor-not-allowed disabled:hover:bg-primary"
           >
             <span key={sending ? 'busy' : 'idle'} className="swap-in">{sending ? 'Sending…' : `Yes, send to ${recipient.name}`}</span>
           </Button>

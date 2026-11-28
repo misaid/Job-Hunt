@@ -88,7 +88,7 @@ function UsageBlocks({ usage }: { usage: UsagePayload }) {
                 <span className="truncate text-ink-muted" title={tool.tool}>{tool.tool}</span>
                 <span className="h-1.5 overflow-hidden rounded-full bg-surface-2" aria-hidden="true">
                   {/* Scaled, never resized: it grows from the left with no layout work. */}
-                  <span data-bar className="grow-x block h-full w-full rounded-full bg-violet" style={{ transform: `scaleX(${tool.returnedTokensEst / maxReturned})` }} />
+                  <span data-bar className="grow-x block h-full w-full rounded-full bg-primary" style={{ transform: `scaleX(${tool.returnedTokensEst / maxReturned})` }} />
                 </span>
                 <b className="text-right tabular-nums text-ink">~{formatTokens(tool.returnedTokensEst)}</b>
               </li>
@@ -135,9 +135,9 @@ function UsageBlocks({ usage }: { usage: UsagePayload }) {
 export default function UsageCard() {
   const [range, setRange] = useState<UsageRange>('today');
   return (
-    <section id="usage-card" className="surface-card min-w-0 rounded-2xl bg-surface p-5 sm:p-6" aria-label="Usage">
+    <section id="usage-card" className="surface-card card-pad min-w-0 rounded-2xl bg-surface" aria-label="Usage">
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-        <h3 className="text-base font-extrabold text-ink">Usage &amp; tokens</h3>
+        <h3 className="card-h">Usage &amp; tokens</h3>
         <Segmented<UsageRange> label="Usage range" value={range} onChange={setRange} options={RANGES} />
       </div>
       <AsyncPanel<UsagePayload> path={`/api/usage?range=${range}`} label="Usage" keepPrevious="usage">

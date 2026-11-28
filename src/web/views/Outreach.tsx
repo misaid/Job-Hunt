@@ -10,6 +10,7 @@ import { SECONDARY_BUTTON, SnoozeGroup } from '@/components/SnoozeGroup';
 import { Spinner } from '@/components/Spinner';
 import ReviewDialog from '@/components/ReviewDialog';
 import { Media } from '@/components/Media';
+import { FitRing } from '@/components/FitRing';
 import { Button } from '@/components/ui/button';
 import NotificationsStrip from '@/components/NotificationsStrip';
 import { Toast, type ToastMessage } from '@/components/Toast';
@@ -21,7 +22,7 @@ import type { SnoozedEntry } from '../../shared/analytics-contract';
 
 const CHECK_FAILED_TEXT = 'Could not check the draft. Try again.';
 
-const TONE_FLAG = { mint: 'bg-mint-soft text-mint-ink', violet: 'bg-violet-soft text-violet-ink', sun: 'bg-sun-soft text-sun-ink' } as const;
+const TONE_FLAG = { mint: 'bg-mint-soft text-mint-ink', accent: 'bg-accent text-accent-foreground', sun: 'bg-sun-soft text-sun-ink' } as const;
 
 /** What the keyboard can ask of the open person; the pane keeps this current and Outreach calls it. */
 interface PaneCommands { read: () => void; review: () => void; snooze: () => void }
@@ -156,10 +157,13 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
   };
   // Skip: the person is accepted but you decided not to message them, so they become not_reached_out and leave the queue.
   // From a draft row, an accepted person is cleared as accepted (which also retires the draft); anyone else just loses the draft.
+  // From a replied row, the reply is marked handled, so they leave the queue until they write again.
   const skip = async (personId: string, campaignId: string | undefined, rung: string): Promise<void> => {
     const name = all.find((entry) => entry.personId === personId)?.title ?? 'This person';
     const accepted = payload.rungs.groups.find((group) => group.rung === 'accepted_not_messaged')?.entries.find((entry) => entry.personId === personId);
-    if (rung === 'drafted_unsent' && accepted === undefined) {
+    if (rung === 'replied_awaiting') {
+      await postJson('/api/today/clear', { rung: 'replied_awaiting', personId, ...(campaignId === undefined ? {} : { campaignId }) });
+    } else if (rung === 'drafted_unsent' && accepted === undefined) {
       await postJson('/api/today/clear', { rung: 'drafted_unsent', personId, ...(campaignId === undefined ? {} : { campaignId }) });
     } else {
       const target = accepted?.campaignId ?? campaignId;
@@ -223,9 +227,9 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
   const position = current === null ? 0 : ids.indexOf(current.personId) + 1;
 
   return (
-    <div className="space-y-3">
+    <div className="page-stack">
       <NotificationsStrip />
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-3 surface-card rounded-2xl bg-surface px-4 py-3 text-sm text-ink-muted sm:gap-x-6 sm:py-2.5">
+      <div className="surface-card page-bar gap-x-5 text-sm text-ink-muted sm:gap-x-6">
         <span title="Invites and messages"><b className="mr-1 text-lg tabular-nums text-ink">{payload.counts.sent + done.size}</b> sent<span className="sr-only"> (invites and messages)</span></span>
         <span><b className="mr-1 text-lg tabular-nums text-ink">{payload.counts.accepted}</b> accepted</span>
         {triage ? null : <span><b className="mr-1 text-lg tabular-nums text-ink">{all.length}</b> to do</span>}
@@ -249,7 +253,6 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
         <Button
           type="button"
           variant={triage ? 'cta' : 'soft'}
-          size="sm"
           aria-pressed={triage}
           onClick={() => setTriage((on) => !on)}
           className="col-span-2 pointer-coarse:h-11 sm:col-auto"
@@ -278,9 +281,11 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
           {triage ? (
             <TriageBar progress={progress} sent={sentTotal} snoozedCount={snoozed.size} position={position} count={all.length} disabled={sending} onStep={(delta) => setPicked(stepId(ids, current.personId, delta))} />
           ) : null}
-          <div className={triage ? 'grid grid-cols-1 gap-3 xl:grid-cols-[minmax(0,1fr)_280px]' : 'grid grid-cols-1 gap-3 lg:grid-cols-[290px_minmax(0,1fr)] xl:grid-cols-[290px_minmax(0,1fr)_280px]'}>
+          {/* items-start: the queue is as tall as its content and sticks while the thread scrolls. The thread takes the rest of the
+              page; the fit lives on the avatar's ring, so there is no third column. Triage keeps one readable column. */}
+          <div className={triage ? 'mx-auto grid w-full max-w-4xl grid-cols-1 items-start gap-3' : 'grid grid-cols-1 items-start gap-3 lg:grid-cols-[19rem_minmax(0,1fr)]'}>
             {triage ? null : <Queue groups={groups} currentId={current.personId} onPick={setPicked} disabled={sending} snoozed={snoozedRows} onWake={(personId) => void unsnooze(personId)} />}
-            <PersonPane key={current.personId} personId={current.personId} mediaKey={current.mediaKey} snoozedAt={current.snoozedAt} title={current.title} subtitle={current.subtitle} score={current.score} rung={current.rung} onSnooze={snooze} onSkip={current.rung === 'accepted_not_messaged' || current.rung === 'drafted_unsent' ? skip : undefined} campaignId={current.campaignId} memory={memory} focusNext={focusNext} onOpenPerson={onOpenPerson} locked={sending} onSendingChange={onPaneSending} onHoldChange={setHolding} onSent={sent} commands={commands} onToast={setToast} browserBusy={browserBusy} />
+            <PersonPane key={current.personId} personId={current.personId} mediaKey={current.mediaKey} snoozedAt={current.snoozedAt} title={current.title} subtitle={current.subtitle} score={current.score} rung={current.rung} onSnooze={snooze} onSkip={current.rung === 'accepted_not_messaged' || current.rung === 'drafted_unsent' || current.rung === 'replied_awaiting' ? skip : undefined} campaignId={current.campaignId} memory={memory} focusNext={focusNext} onOpenPerson={onOpenPerson} locked={sending} onSendingChange={onPaneSending} onHoldChange={setHolding} onSent={sent} commands={commands} onToast={setToast} browserBusy={browserBusy} />
           </div>
         </>
       )}
@@ -304,7 +309,7 @@ function TriageBar({ progress, sent, snoozedCount, position, count, disabled, on
         </div>
       </div>
       <div role="progressbar" aria-label="Triage progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress.percent} className="h-2 overflow-hidden rounded-full bg-surface-2">
-        <div className="h-full rounded-full bg-violet transition-[width] duration-300 ease-[var(--ease-out)]" style={{ width: `${progress.percent}%` }} />
+        <div className="h-full rounded-full bg-primary transition-[width] duration-300 ease-[var(--ease-out)]" style={{ width: `${progress.percent}%` }} />
       </div>
     </div>
   );
@@ -319,7 +324,7 @@ function SnoozedList({ rows, onWake, className = '' }: { rows: readonly SnoozedR
             <b className="block truncate text-sm text-ink">{row.title}</b>
             <small className="block truncate text-xs text-ink-muted">{backLabel(row.until, new Date())}</small>
           </span>
-          <button type="button" aria-label={`Wake ${row.title} now`} className="min-h-6 shrink-0 rounded-lg bg-violet-soft px-2.5 py-1 text-xs font-bold text-violet-ink pointer-coarse:min-h-11 pointer-coarse:px-3.5" onClick={() => onWake(row.personId)}>Wake now</button>
+          <button type="button" aria-label={`Wake ${row.title} now`} className="min-h-6 shrink-0 rounded-lg bg-accent px-2.5 py-1 text-xs font-bold text-accent-foreground pointer-coarse:min-h-11 pointer-coarse:px-3.5" onClick={() => onWake(row.personId)}>Wake now</button>
         </li>
       ))}
     </ul>
@@ -340,7 +345,7 @@ function Queue({ groups, currentId, onPick, disabled, snoozed, onWake }: { group
     node.scrollTo({ left: Math.max(0, open.offsetLeft - node.offsetLeft - 8), behavior: 'smooth' });
   }, [currentId]);
   return (
-    <aside aria-label="People who need you" className="surface-card min-w-0 rounded-2xl bg-surface p-2 lg:max-h-[70vh] lg:overflow-y-auto">
+    <aside aria-label="People who need you" className="surface-card min-w-0 rounded-2xl bg-surface p-2 lg:sticky lg:top-[calc(var(--jh-sticky-top)+0.25rem)] lg:max-h-[calc(100dvh-var(--jh-sticky-top)-1.5rem)] lg:overflow-y-auto">
       <div ref={strip} className="flex snap-x snap-mandatory gap-4 overflow-x-auto overscroll-x-contain pb-1 [scrollbar-width:none] lg:block lg:space-y-3 lg:overflow-visible lg:pb-0 [&::-webkit-scrollbar]:hidden">
         {groups.map((group) => (
           <div key={group.id} className="flex shrink-0 flex-col lg:block">
@@ -359,17 +364,17 @@ function Queue({ groups, currentId, onPick, disabled, snoozed, onWake }: { group
                         disabled={disabled}
                         title={disabled ? 'Wait for the send to finish' : undefined}
                         onClick={() => onPick(entry.personId)}
-                        className={`pick-row block h-full w-full rounded-xl px-2.5 py-2.5 text-left ${on ? 'bg-violet-soft' : 'bg-surface-2/60 hover:bg-surface-2 lg:bg-transparent lg:hover:bg-surface-2'}`}
+                        className={`pick-row block h-full w-full rounded-xl px-2.5 py-2.5 text-left ${on ? 'bg-accent' : 'bg-surface-2/60 hover:bg-surface-2 lg:bg-transparent lg:hover:bg-surface-2'}`}
                       >
                         <span className="flex items-center gap-2.5">
-                          <Media kind="person" mediaKey={entry.mediaKey} label={entry.title} className="h-9 w-9" />
+                          <FitRing fit={entry.score ?? null} size={36}><Media kind="person" mediaKey={entry.mediaKey} label={entry.title} className="h-9 w-9" /></FitRing>
                           <span className="min-w-0 flex-1">
                             <b className="block truncate text-sm text-ink">{entry.title}</b>
                             <small className={`block truncate text-xs ${on ? 'text-ink' : 'text-ink-muted'}`}>{entry.subtitle}</small>
                           </span>
                         </span>
                         {entry.detail === undefined && entry.snoozedAt === undefined ? null : (
-                          <span className="mt-1.5 flex flex-wrap gap-1 pl-[2.875rem]">
+                          <span className="mt-1.5 flex flex-wrap gap-1 pl-[3.375rem]">
                             {entry.detail === undefined ? null : <small className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-bold leading-4 ${TONE_FLAG[group.tone]}`}>{entry.detail}</small>}
                             {entry.snoozedAt === undefined ? null : <small className="inline-block rounded-full bg-sun-soft px-2 py-0.5 text-[11px] font-bold leading-4 text-sun-ink">{snoozedLabel(entry.snoozedAt)}</small>}
                           </span>
@@ -671,18 +676,30 @@ function PersonPane({ personId, mediaKey, title, subtitle, score, rung, snoozedA
   };
   useEffect(() => () => { commands.current = null; }, [commands]);
 
+  const fit = data?.scoreBreakdown?.total ?? score ?? null;
+  const campaigns = data?.campaigns ?? [];
+  const note = data?.notes === null || data?.notes === undefined || data.notes.trim() === '' ? null : data.notes;
+  const campaignLine = campaigns.length === 0 ? null : `${campaigns[0]!.company} · ${campaigns[0]!.roleTitle}${campaigns.length > 1 ? ` · +${campaigns.length - 1} more` : ''}`;
+
   return (
     <>
-      <section className="surface-card min-w-0 space-y-3 rounded-2xl bg-surface p-3 sm:p-4">
+      <section className="surface-card card-pad min-w-0 space-y-3 rounded-2xl bg-surface">
         <div className="flex min-w-0 items-start gap-3 border-b border-line pb-3">
-          <Media kind="person" mediaKey={mediaKey} label={title} className="h-12 w-12 text-base" />
+          <FitRing fit={fit} size={48}><Media kind="person" mediaKey={mediaKey} label={title} className="h-12 w-12 text-base" /></FitRing>
           <div className="min-w-0 flex-1">
-            <h2 ref={headingRef} tabIndex={-1} className="break-words text-xl font-extrabold leading-tight text-ink outline-none">{title}</h2>
+            <div className="flex min-w-0 items-start gap-3">
+              <h2 ref={headingRef} tabIndex={-1} className="min-w-0 flex-1 break-words text-xl font-extrabold leading-tight text-ink outline-none">{title}</h2>
+              {/* Going to the person is navigation, so it sits with their name instead of among the actions on them. */}
+              {onOpenPerson === undefined ? null : <button type="button" disabled={locked} className="-mr-1 inline-flex h-7 flex-none items-center rounded-md px-1 text-sm font-bold text-accent-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 [@media(hover:hover)_and_(pointer:fine)]:hover:underline pointer-coarse:h-11" onClick={() => onOpenPerson(personId)}>Open person →</button>}
+            </div>
             <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
               <small className="min-w-0 break-words text-ink-muted">{subtitle}</small>
               {snoozedAt === undefined ? null : <span className="rounded-full bg-sun-soft px-2 py-0.5 text-xs font-bold text-sun-ink">{snoozedLabel(snoozedAt)}</span>}
-              {score === undefined ? null : <span className="rounded-full bg-surface-2 px-2 py-0.5 text-xs font-bold text-ink-muted">score {score}</span>}
             </div>
+            {/* The campaign this person came from: one quiet line, now that the side card is gone. */}
+            {campaignLine === null ? null : <p data-campaign-line className="mt-0.5 truncate text-xs text-ink-muted">{campaignLine}</p>}
+            {/* Your own note on this person, the context you wrote down, kept in view while drafting (two lines, the rest on hover). */}
+            {note === null ? null : <p data-person-note title={note} className="mt-1.5 line-clamp-2 rounded-lg bg-surface-2 px-2 py-1 text-xs text-ink-muted"><span className="font-bold text-ink">Your note</span> {note}</p>}
           </div>
         </div>
         {error === null ? null : <p className="text-sm text-coral-ink">{error}</p>}
@@ -724,10 +741,8 @@ function PersonPane({ personId, mediaKey, title, subtitle, score, rung, snoozedA
         >
           <SnoozeGroup disabled={locked || snoozing || reviewing || sending} onSnooze={(days) => void snoozeFor(days)} />
           {onSkip === undefined ? null : <button type="button" className={SECONDARY_BUTTON} disabled={locked || snoozing || reviewing || sending} onClick={() => void skipPerson()}>Skip</button>}
-          {onOpenPerson === undefined ? null : <button type="button" disabled={locked} className="ml-auto inline-flex h-8 items-center px-1 text-sm font-bold text-violet-ink hover:underline disabled:opacity-50 pointer-coarse:h-11" onClick={() => onOpenPerson(personId)}>Open person →</button>}
         </ComposeView>
       </section>
-      <SidePane detail={data} />
       <AnimatePresence>
         {/* A send in flight closes the dialog: the toast shows the progress, and a failure brings the dialog back with its error. */}
         {review === null || readonly || sending ? null : (
@@ -785,15 +800,15 @@ export function ComposeView({ name, waiting, draft, check, checks, busy, editLoc
       <div className={`${picker !== undefined && draft === null ? 'mt-1' : 'mt-3'} flex flex-wrap items-center gap-2 [&>button:first-child]:max-sm:flex-1`}>
         {draft === null ? (
           waiting ? (
-            <Button type="button" variant="cta" disabled={busy || readonly || (browserBusy !== null && !busy)} title={readonly ? READONLY_TEXT : browserBusy !== null && !busy ? browserBusyText(browserBusy) : undefined} onClick={onRead} className="px-3.5 disabled:pointer-events-auto disabled:cursor-not-allowed disabled:hover:bg-violet pointer-coarse:h-11">
+            <Button type="button" variant="cta" disabled={busy || readonly || (browserBusy !== null && !busy)} title={readonly ? READONLY_TEXT : browserBusy !== null && !busy ? browserBusyText(browserBusy) : undefined} onClick={onRead} className="px-3.5 disabled:pointer-events-auto disabled:cursor-not-allowed disabled:hover:bg-primary pointer-coarse:h-11">
               <span key={busy ? 'busy' : 'idle'} className="swap-in">{busy ? 'Reading…' : 'Read thread and draft'}</span>
             </Button>
           ) : null
         ) : (
-          <Button ref={reviewRef} type="button" variant="cta" disabled={!gate.enabled || readonly} title={readonly ? READONLY_TEXT : gate.reason ?? undefined} onClick={onReview} className="px-3.5 disabled:pointer-events-auto disabled:cursor-not-allowed disabled:hover:bg-violet pointer-coarse:h-11">Review and send</Button>
+          <Button ref={reviewRef} type="button" variant="cta" disabled={!gate.enabled || readonly} title={readonly ? READONLY_TEXT : gate.reason ?? undefined} onClick={onReview} className="px-3.5 disabled:pointer-events-auto disabled:cursor-not-allowed disabled:hover:bg-primary pointer-coarse:h-11">Review and send</Button>
         )}
         {draft === null ? (
-          <button type="button" disabled={busy || readonly} className="inline-flex h-8 items-center rounded-lg text-sm font-bold text-violet-ink hover:underline disabled:cursor-not-allowed disabled:opacity-50 pointer-coarse:h-11" onClick={onWriteOwn}>Write my own</button>
+          <button type="button" disabled={busy || readonly} className="inline-flex h-8 items-center rounded-lg text-sm font-bold text-accent-foreground hover:underline disabled:cursor-not-allowed disabled:opacity-50 pointer-coarse:h-11" onClick={onWriteOwn}>Write my own</button>
         ) : null}
       </div>
       {children === undefined || children === null ? null : <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-2 border-t border-line pt-3">{children}</div>}
@@ -801,7 +816,8 @@ export function ComposeView({ name, waiting, draft, check, checks, busy, editLoc
       {readonly ? <p role="status" className="mt-2 text-sm text-coral-ink">{READONLY_TEXT}</p> : null}
       {readonly || draft === null || draft.trim() === '' || gate.reason === null || check === null ? null : <p className="pane-swap mt-2 text-xs text-ink">{gate.reason}</p>}
       {error === null || readonly ? null : <p role="alert" className="pane-swap mt-2 text-sm text-coral-ink">{error.text}</p>}
-      <p className="mt-2 text-xs text-ink">Nothing sends until you confirm {name} in the review.</p>
+      {/* Only with a draft on screen: before there is one, nothing could be sent anyway. */}
+      {draft === null ? null : <p className="mt-2 text-xs text-ink-muted">Nothing sends until you confirm {name} in the review.</p>}
     </div>
   );
 }
@@ -835,39 +851,6 @@ function SayHiSlot({ children, onReady, ...picker }: Omit<React.ComponentProps<t
   );
 }
 
-function SidePane({ detail }: { detail: PersonDetailPayload | null }) {
-  if (detail === null) return <aside className="hidden xl:block" />;
-  const b = detail.scoreBreakdown;
-  // What each part can add at most, from the scoring rules, so the bar shows how much of it this person earned.
-  const parts: [string, number, number][] = b === null ? [] : [['Role fit', b.functionRelevance, 40], ['Persona', b.persona, 25], ['Degree', b.degreeBonus, 15], ['Mutual', b.mutualBonus, 10]];
-  return (
-    <aside className="surface-card min-w-0 space-y-4 rounded-2xl bg-surface p-3 sm:p-4 lg:col-span-2 xl:col-span-1">
-      <div>
-        <h4 className="mb-2 text-sm font-extrabold text-ink">Why this person{b === null ? '' : ` · ${b.total}`}</h4>
-        {b === null ? <p className="text-sm text-ink-muted">No score.</p> : (
-          <ul className="space-y-2.5 text-sm text-ink-muted">
-            {parts.map(([label, value, max]) => (
-              <li key={label}>
-                <div className="flex justify-between"><span>{label}</span><b className="tabular-nums text-ink">{value}</b></div>
-                <div aria-hidden="true" className="mt-1 h-1 overflow-hidden rounded-full bg-surface-2"><div className="h-full rounded-full bg-violet" style={{ width: `${Math.min(100, Math.round((value / max) * 100))}%` }} /></div>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-      <div>
-        <h4 className="mb-1.5 text-sm font-extrabold text-ink">Campaigns</h4>
-        {detail.campaigns.length === 0 ? <p className="text-sm text-ink-muted">None.</p> : (
-          <ul className="space-y-1 text-sm text-ink-muted">{detail.campaigns.map((c) => <li key={c.campaignId}>{c.company} · {c.roleTitle}</li>)}</ul>
-        )}
-      </div>
-      {detail.notes === null || detail.notes === '' ? null : (
-        <div><h4 className="mb-1.5 text-sm font-extrabold text-ink">Your note</h4><p className="text-sm text-ink-muted">{detail.notes}</p></div>
-      )}
-    </aside>
-  );
-}
-
 const SENTIMENT_CHIP = { positive: 'bg-mint-soft text-mint-ink', neutral: 'bg-surface-2 text-ink-muted', negative: 'bg-coral-soft text-coral-ink' } as const;
 
 /**
@@ -877,6 +860,17 @@ const SENTIMENT_CHIP = { positive: 'bg-mint-soft text-mint-ink', neutral: 'bg-su
  */
 export function ThreadView({ name, conversation: convo }: { name: string; conversation: Conversation }) {
   const preview = convo.messages.some((bubble) => bubble.unopened);
+  // The bubbles sit in a window that grows with the screen (a floor and a ceiling), so the actions under it stay on the first
+  // screen; it opens on the newest. Once there is more above, the top edge fades instead of cutting a bubble mid-line.
+  const windowRef = useRef<HTMLDivElement>(null);
+  const [more, setMore] = useState(false);
+  const count = convo.messages.length;
+  useEffect(() => {
+    const el = windowRef.current;
+    if (el === null) return;
+    el.scrollTop = el.scrollHeight;
+    setMore(el.scrollTop > 0);
+  }, [count]);
   // A saved thread with no messages is a read that never synced, not a conversation that was read in full.
   const notSynced = convo.full && convo.messages.length === 0;
   let day: string | undefined;
@@ -888,35 +882,40 @@ export function ThreadView({ name, conversation: convo }: { name: string; conver
           {convo.sentiment === null ? null : <span className={`rounded-full px-2 py-0.5 font-bold ${SENTIMENT_CHIP[convo.sentiment]}`}>Overall: {convo.sentiment}</span>}
         </p>
       ) : null}
-      {convo.messages.map((bubble) => {
-        // One heading per run of the same LinkedIn day. A message without a day label (a legacy one) starts no heading and does not end a run.
-        const heading = bubble.dayLabel !== undefined && bubble.dayLabel !== day ? bubble.dayLabel : null;
-        if (bubble.dayLabel !== undefined) day = bubble.dayLabel;
-        const sentFrom = bubble.direction !== 'out' ? null : bubble.source === 'app' ? (bubble.unconfirmed === true ? 'Sent, not confirmed' : 'Sent from the app') : bubble.source === 'linkedin' ? 'Sent on LinkedIn' : null;
-        return (
-          <Fragment key={bubble.id}>
-            {heading === null ? null : <h4 className="pt-1 text-center text-[11px] font-bold uppercase tracking-wide text-ink-muted">{heading}</h4>}
-            {bubble.gapBefore === true ? <p className="text-center text-xs text-ink-muted">Earlier history not loaded</p> : null}
-            <div className={`max-w-[85%] rounded-2xl px-3 py-2 text-sm ${bubble.direction === 'out' ? 'ml-auto bg-violet text-on-violet' : 'bg-surface-2 text-ink'}`}>
-              <small className="block text-[11px]">
-                {bubble.direction === 'out' ? 'You' : name} · {bubble.label ?? formatAge(bubble.at, new Date())}{sentFrom === null ? '' : ` · ${sentFrom}`}{bubble.unopened ? ' · Preview only' : ''}
-              </small>
-              {bubble.text}
-              {bubble.attachments === undefined ? null : (
-                <span className="mt-1 flex flex-wrap gap-1">
-                  {bubble.attachments.map((file, index) => (
-                    <span key={`${file.name}-${index}`} title={file.name} className="inline-flex max-w-full items-center gap-1 rounded-full bg-black/10 px-2 py-0.5 text-[11px] font-bold">
-                      <Paperclip className="h-3 w-3 shrink-0" aria-hidden="true" />
-                      <span className="truncate">{file.name}</span>
+      {count === 0 ? (
+        <p className="text-sm text-ink-muted">{notSynced ? 'Not synced from LinkedIn yet.' : 'No messages.'}</p>
+      ) : (
+        <div ref={windowRef} role="log" aria-label={`Conversation with ${name}`} tabIndex={0} data-more={more} onScroll={(event) => setMore(event.currentTarget.scrollTop > 0)} className="thread-window max-h-[clamp(12rem,calc(100dvh-36rem),40rem)] space-y-2 overflow-y-auto overscroll-contain">
+          {convo.messages.map((bubble) => {
+            // One heading per run of the same LinkedIn day. A message without a day label (a legacy one) starts no heading and does not end a run.
+            const heading = bubble.dayLabel !== undefined && bubble.dayLabel !== day ? bubble.dayLabel : null;
+            if (bubble.dayLabel !== undefined) day = bubble.dayLabel;
+            const sentFrom = bubble.direction !== 'out' ? null : bubble.source === 'app' ? (bubble.unconfirmed === true ? 'Sent, not confirmed' : 'Sent from the app') : bubble.source === 'linkedin' ? 'Sent on LinkedIn' : null;
+            return (
+              <Fragment key={bubble.id}>
+                {heading === null ? null : <h4 className="pt-1 text-center text-[11px] font-bold uppercase tracking-wide text-ink-muted">{heading}</h4>}
+                {bubble.gapBefore === true ? <p className="text-center text-xs text-ink-muted">Earlier history not loaded</p> : null}
+                <div className={`max-w-[85%] rounded-2xl px-3 py-2 text-sm ${bubble.direction === 'out' ? 'ml-auto bg-primary text-primary-foreground' : 'bg-surface-2 text-ink'}`}>
+                  <small className="block text-[11px]">
+                    {bubble.direction === 'out' ? 'You' : name} · {bubble.label ?? formatAge(bubble.at, new Date())}{sentFrom === null ? '' : ` · ${sentFrom}`}{bubble.unopened ? ' · Preview only' : ''}
+                  </small>
+                  {bubble.text}
+                  {bubble.attachments === undefined ? null : (
+                    <span className="mt-1 flex flex-wrap gap-1">
+                      {bubble.attachments.map((file, index) => (
+                        <span key={`${file.name}-${index}`} title={file.name} className="inline-flex max-w-full items-center gap-1 rounded-full bg-black/10 px-2 py-0.5 text-[11px] font-bold">
+                          <Paperclip className="h-3 w-3 shrink-0" aria-hidden="true" />
+                          <span className="truncate">{file.name}</span>
+                        </span>
+                      ))}
                     </span>
-                  ))}
-                </span>
-              )}
-            </div>
-          </Fragment>
-        );
-      })}
-      {convo.messages.length === 0 ? <p className="text-sm text-ink-muted">{notSynced ? 'Not synced from LinkedIn yet.' : 'No messages.'}</p> : null}
+                  )}
+                </div>
+              </Fragment>
+            );
+          })}
+        </div>
+      )}
       {preview ? (
         <p className="rounded-xl bg-sun-soft px-3 py-2 text-xs text-sun-ink">
           Read thread and draft opens the conversation and marks it seen.

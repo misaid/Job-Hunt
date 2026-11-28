@@ -62,6 +62,51 @@ describe('CampaignDetail jobs', () => {
   });
 });
 
+describe('CampaignDetail touch targets', () => {
+  it('gives the company inputs, target names and profile links a 44px touch target', () => {
+    const html = renderToStaticMarkup(
+      <CampaignDetail
+        payload={detail([], [target(1, null)])}
+        onBack={() => {}}
+        onOpenJob={() => {}}
+        onOpenPerson={() => {}}
+      />
+    );
+    const inputs = [...html.matchAll(/<input\b[^>]*>/g)].map(([tag]) => tag);
+    expect(inputs.filter((tag) => tag.includes('pointer-coarse:h-11')).length).toBeGreaterThanOrEqual(2);
+
+    const nameButtons = [...html.matchAll(/<button\b[^>]*>([\s\S]*?)<\/button>/g)].filter(([, body = '']) => body.includes('Person 1'));
+    expect(nameButtons.length).toBe(1);
+    expect(nameButtons[0]?.[0]).toContain('pointer-coarse:min-h-11');
+
+    const profileLinks = [...html.matchAll(/<a\b[^>]*aria-label="Open LinkedIn profile"[^>]*>([\s\S]*?)<\/a>/g)];
+    expect(profileLinks.length).toBe(1);
+    expect(profileLinks[0]?.[0]).toContain('pointer-coarse:-m-3');
+    expect(profileLinks[0]?.[1]).toContain('pointer-coarse:h-5');
+
+    const withLinks = renderToStaticMarkup(
+      <CampaignDetail
+        payload={{
+          ...detail([], [target(1, null)]),
+          campaign: { ...detail([], []).campaign, companyUrl: 'https://www.linkedin.com/company/acme/', jobUrl: 'https://example.test/job', jobDescription: 'Role details' },
+        }}
+        onBack={() => {}}
+        onOpenJob={() => {}}
+        onOpenPerson={() => {}}
+      />
+    );
+    const navLinks = [...withLinks.matchAll(/<a\b[^>]*>([\s\S]*?)<\/a>/g)].filter(([, body = '']) => /Company|Job posting/.test(body));
+    expect(navLinks.length).toBe(2);
+    for (const [tag = ''] of navLinks) expect(tag).toContain('pointer-coarse:min-h-11');
+
+    const summaries = [...withLinks.matchAll(/<summary\b[^>]*>([\s\S]*?)<\/summary>/g)];
+    for (const label of ['Company link', 'Job description']) {
+      const summary = summaries.find(([, body = '']) => body.includes(label));
+      expect(summary?.[0]).toContain('pointer-coarse:min-h-11');
+    }
+  });
+});
+
 describe('CampaignDetail company link and labels', () => {
   it('keeps the company link editor in a collapsed disclosure, not an always-open form', () => {
     const html = render(detail([], [target(1, null)]));
@@ -84,7 +129,7 @@ describe('CampaignDetail company link and labels', () => {
     const html = render({ ...base, campaign: { ...base.campaign, companyUrl: 'https://www.linkedin.com/company/acme/', jobUrl: 'https://example.test/job' } });
     expect(html).toContain('>Company<');
     expect(html).toContain('Job posting');
-    const styled = html.match(/font-bold text-violet-ink hover:underline/g) ?? [];
+    const styled = html.match(/font-bold text-accent-foreground hover:underline/g) ?? [];
     expect(styled.length).toBeGreaterThanOrEqual(3);
   });
 });

@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { Deps } from '../deps.js';
 import type { ClientName } from '../http/clients.js';
+import type { PolicyClient } from '../http/policy.js';
 import { registerTool } from '../mcp/register.js';
 import type { RoutineName, ScheduledTask, SideEffect } from '../types.js';
 
@@ -21,8 +22,9 @@ const taskView = (task: ScheduledTask) => ({
  * `opts.client` is the calling HTTP client and becomes the task's `createdBy`. With no client
  * (the stdio entrypoint, which has a single local owner) tasks are recorded as 'claude'.
  */
-export function registerTaskTools(server: McpServer, deps: Deps, opts: { client?: ClientName } = {}): void {
-  const createdBy: ClientName = opts.client ?? 'claude';
+export function registerTaskTools(server: McpServer, deps: Deps, opts: { client?: PolicyClient } = {}): void {
+  // The agent profile never registers create_scheduled_task, so 'agent' never reaches a task row.
+  const createdBy: ClientName = opts.client === undefined || opts.client === 'agent' ? 'claude' : opts.client;
 
   registerTool(
     server, deps, 'create_scheduled_task',

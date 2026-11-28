@@ -39,8 +39,8 @@ function useToggle(): [ReadonlySet<string>, (value: string) => void, () => void]
   return [active, toggle, clear];
 }
 
-/** One style for links that lead somewhere: bold violet, underline on hover only. */
-const NAV_LINK = 'inline-flex items-center gap-1 rounded text-xs font-bold text-violet-ink hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50';
+/** One style for links that lead somewhere: bold accent ink, underline on hover only. */
+const NAV_LINK = 'inline-flex items-center gap-1 rounded text-xs font-bold text-accent-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:min-h-11';
 
 /** View, set or clear the saved LinkedIn company id and page address. Saving writes only those two fields. */
 function CompanyIds({ campaignId, companyId, companyUrl, onChanged }: { campaignId: string; companyId: string | null; companyUrl: string | null; onChanged?: () => void }) {
@@ -68,7 +68,7 @@ function CompanyIds({ campaignId, companyId, companyUrl, onChanged }: { campaign
   const missing = companyId === null && companyUrl === null;
   return (
     <details id="company-ids" className="mt-2.5 rounded-lg border bg-muted/30 px-2.5 py-1.5 text-xs">
-      <summary className="cursor-pointer select-none font-medium text-muted-foreground">
+      <summary className="cursor-pointer select-none font-medium text-muted-foreground pointer-coarse:min-h-11">
         Company link
         {missing ? <span className="ml-1.5 font-normal">Not set</span> : null}
       </summary>
@@ -78,11 +78,11 @@ function CompanyIds({ campaignId, companyId, companyUrl, onChanged }: { campaign
       >
         <label className="flex flex-col gap-0.5">
           Company id
-          <Input value={id} onChange={(event) => setId(event.target.value)} inputMode="numeric" className="h-7 w-36 text-xs" />
+          <Input value={id} onChange={(event) => setId(event.target.value)} inputMode="numeric" className="h-7 w-36 text-xs pointer-coarse:h-11" />
         </label>
         <label className="flex min-w-[14rem] flex-1 flex-col gap-0.5">
           Page address
-          <Input value={url} onChange={(event) => setUrl(event.target.value)} placeholder="https://www.linkedin.com/company/acme/" className="h-7 text-xs" />
+          <Input value={url} onChange={(event) => setUrl(event.target.value)} placeholder="https://www.linkedin.com/company/acme/" className="h-7 text-xs pointer-coarse:h-11" />
         </label>
         <Button type="submit" size="sm" disabled={busy}>Save</Button>
         <Button type="button" size="sm" variant="ghost" disabled={busy || missing} onClick={() => { void save({ companyId: null, companyUrl: null }); }}>Clear both</Button>
@@ -211,7 +211,7 @@ export default function CampaignDetail({ payload, onBack, onOpenPerson, onOpenJo
         <CompanyIds campaignId={campaign.id} companyId={campaign.companyId} companyUrl={campaign.companyUrl} {...(onChanged === undefined ? {} : { onChanged })} />
         {campaign.jobDescription.trim() === '' ? null : (
           <details className="mt-2.5 rounded-lg border bg-muted/30 px-2.5 py-1.5 text-xs">
-            <summary className="cursor-pointer select-none font-medium text-muted-foreground">Job description</summary>
+            <summary className="cursor-pointer select-none font-medium text-muted-foreground pointer-coarse:min-h-11">Job description</summary>
             <p className="mt-1.5 max-h-48 overflow-y-auto whitespace-pre-wrap text-muted-foreground">{campaign.jobDescription}</p>
           </details>
         )}
@@ -256,7 +256,7 @@ export default function CampaignDetail({ payload, onBack, onOpenPerson, onOpenJo
           {manyJobs ? (
             <label className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
               Best for
-              <select aria-label="Filter by job" value={jobFilter} onChange={(event) => setJobFilter(event.target.value)} className="rounded-md border bg-background px-2 py-1 text-xs pointer-coarse:min-h-10">
+              <select aria-label="Filter by job" value={jobFilter} onChange={(event) => setJobFilter(event.target.value)} className="rounded-md border bg-background px-2 py-1 text-xs pointer-coarse:min-h-11">
                 <option value="all">All jobs</option>
                 {jobs.map((job) => <option key={job.id} value={job.id}>{job.title}</option>)}
               </select>
@@ -294,7 +294,7 @@ export default function CampaignDetail({ payload, onBack, onOpenPerson, onOpenJo
                         <button
                           type="button"
                           onClick={(event) => { event.stopPropagation(); onOpenPerson(target.personId); }}
-                          className="flex w-full min-w-0 max-w-full items-center gap-2 rounded text-left font-medium hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                          className="flex w-full min-w-0 max-w-full items-center gap-2 rounded text-left font-medium hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:min-h-11"
                         >
                           <MediaCell kind="person" mediaKey={target.mediaKey} label={target.name} />
                         </button>
@@ -331,9 +331,9 @@ export default function CampaignDetail({ payload, onBack, onOpenPerson, onOpenJo
                           title="Open LinkedIn profile"
                           aria-label="Open LinkedIn profile"
                           onClick={(event) => event.stopPropagation()}
-                          className="inline-flex rounded text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                          className="inline-flex rounded text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:-m-3 pointer-coarse:p-3"
                         >
-                          <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                          <ExternalLink className="h-3.5 w-3.5 pointer-coarse:h-5 pointer-coarse:w-5" aria-hidden="true" />
                         </a>
                         {onOpenPerson === undefined ? null : <ChevronRight className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />}
                       </div>

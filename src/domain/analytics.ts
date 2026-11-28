@@ -110,8 +110,11 @@ export function groupRates(state: AnalyticsInput, groupBy: GroupBy): { groupBy: 
     const later = interactions.filter((candidate) =>
       candidate.personId === event.personId && candidate.at >= event.at && candidate.outcome === 'ok' &&
       (candidate.type === 'accept_detected' || candidate.type === 'reply_logged'));
-    if (later.some((candidate) => candidate.type === 'accept_detected')) bucket.accepted.add(event.personId);
-    if (later.some((candidate) => candidate.type === 'reply_logged')) bucket.replied.add(event.personId);
+    // An accept is the outcome of an invite and a reply is the outcome of a message, and each
+    // rate divides by exactly those people. Crediting either outcome to the other kind of send
+    // put people in the numerator who were not in the denominator, so a day could read above 100%.
+    if (event.type === 'invite_sent' && later.some((candidate) => candidate.type === 'accept_detected')) bucket.accepted.add(event.personId);
+    if (event.type === 'message_sent' && later.some((candidate) => candidate.type === 'reply_logged')) bucket.replied.add(event.personId);
     buckets.set(key, bucket);
   }
 
@@ -226,8 +229,11 @@ export function ratesOverTime(state: AnalyticsInput, input: { bucket: 'day' | 'w
     const later = state.interactions.filter((candidate) =>
       candidate.personId === event.personId && candidate.at >= event.at && candidate.outcome === 'ok' &&
       (candidate.type === 'accept_detected' || candidate.type === 'reply_logged'));
-    if (later.some((candidate) => candidate.type === 'accept_detected')) bucket.accepted.add(event.personId);
-    if (later.some((candidate) => candidate.type === 'reply_logged')) bucket.replied.add(event.personId);
+    // An accept is the outcome of an invite and a reply is the outcome of a message, and each
+    // rate divides by exactly those people. Crediting either outcome to the other kind of send
+    // put people in the numerator who were not in the denominator, so a day could read above 100%.
+    if (event.type === 'invite_sent' && later.some((candidate) => candidate.type === 'accept_detected')) bucket.accepted.add(event.personId);
+    if (event.type === 'message_sent' && later.some((candidate) => candidate.type === 'reply_logged')) bucket.replied.add(event.personId);
     buckets.set(key, bucket);
   }
 

@@ -21,8 +21,8 @@ const purposeOf = (prompt: PromptInfo): string => {
   return line.trim().toLowerCase() === prompt.title.trim().toLowerCase() ? '' : line;
 };
 
-/** Disabled reads as a flat, outlined button with muted text, not as a faded one: a faded violet is about 2:1 in dark and looks missing. */
-const SAVE_BUTTON = 'inline-flex h-9 items-center rounded-xl border border-transparent bg-violet px-4 text-sm font-bold text-on-violet hover:bg-violet-ink disabled:cursor-not-allowed disabled:border-line disabled:bg-surface-2 disabled:text-ink-muted disabled:hover:bg-surface-2';
+/** Disabled reads as a flat, outlined button with muted text, not as a faded one: a faded accent is about 2:1 in dark and looks missing. */
+const SAVE_BUTTON = 'inline-flex h-9 items-center rounded-xl border border-transparent bg-primary px-4 text-sm font-bold text-primary-foreground hover:bg-accent-ink disabled:cursor-not-allowed disabled:border-line disabled:bg-surface-2 disabled:text-ink-muted disabled:hover:bg-surface-2';
 
 type Status = { id: string; kind: 'ok' | 'error'; text: string } | null;
 
@@ -101,7 +101,7 @@ function PromptsEditor({ initial }: { initial: PromptsPayload }) {
   };
 
   return (
-    <div className="surface-card rounded-2xl bg-surface p-5 sm:p-6">
+    <div className="surface-card card-pad rounded-2xl bg-surface">
       <div className="grid gap-6 md:grid-cols-[17rem_minmax(0,1fr)]">
         <nav aria-label="Prompts" className="flex flex-col gap-1.5">
           {prompts.map((prompt) => (
@@ -112,7 +112,7 @@ function PromptsEditor({ initial }: { initial: PromptsPayload }) {
               onClick={() => { setSelected(prompt.id); setStatus(null); }}
               className={cn(
                 'rounded-xl border px-3 py-2.5 text-left',
-                prompt.id === current.id ? 'border-violet-ink bg-violet-soft' : 'border-line bg-surface hover:bg-surface-2',
+                prompt.id === current.id ? 'border-accent-ink bg-accent' : 'border-line bg-surface hover:bg-surface-2',
               )}
             >
               <span className="flex items-center justify-between gap-2">
@@ -125,7 +125,7 @@ function PromptsEditor({ initial }: { initial: PromptsPayload }) {
         </nav>
 
         <div key={current.id} className="swap-in min-w-0 space-y-3">
-          <h3 className="text-base font-extrabold text-ink">{current.title}</h3>
+          <h3 className="card-h">{current.title}</h3>
           <textarea
             aria-label={current.title}
             value={text}
@@ -137,7 +137,7 @@ function PromptsEditor({ initial }: { initial: PromptsPayload }) {
             <span className={cn('text-xs tabular-nums', tooLong ? 'font-bold text-coral-ink' : 'text-ink-muted')}>{text.length} / {maxChars}</span>
             <div className="flex flex-wrap items-center gap-2">
               {canReset ? (
-                <button type="button" onClick={() => void reset()} className="inline-flex h-9 items-center rounded-xl px-3 text-sm font-bold text-violet-ink hover:bg-violet-soft">
+                <button type="button" onClick={() => void reset()} className="inline-flex h-9 items-center rounded-xl px-3 text-sm font-bold text-accent-foreground hover:bg-accent">
                   Reset to default
                 </button>
               ) : null}

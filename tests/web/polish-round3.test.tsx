@@ -43,24 +43,21 @@ describe('boardSummary', () => {
     expect(boardSummary([], NOW)).toEqual({ open: 0, first: 0, later: 0, stale: 0 });
   });
 
-  it('the strip on the Board shows the same numbers as the columns', () => {
+  it('the top bar shows the open count the columns agree with', () => {
     const html = renderToStaticMarkup(<Board payload={{ jobs } as JobsPayload} onOpenJob={() => {}} now={NOW} />);
-    const stat = (label: string): string => new RegExp(`data-board-stat="${label}"[^>]*>(?:<[^>]+>)*?<b[^>]*>(\\d+)</b>`).exec(html)?.[1] ?? 'missing';
-    expect(stat('open application' + 's')).toBe('7');
-    expect(stat('campaign started')).toBe('2');
-    // The strip does not repeat what the first two numbers already say.
-    expect(html).not.toContain('applied or later');
-    expect(stat('stale')).toBe('1');
-    // The column headings agree with the strip.
+    const open = /data-board-open="([^"]+)"/.exec(html)?.[1] ?? 'missing';
+    expect(open).toBe('7');
+    expect(html).not.toContain('data-board-summary');
+    // The column headings agree with the single count in the top bar.
     const columns = [...html.matchAll(/<h2[^>]*data-stage-heading="[a-z_]+"[^>]*>[^<]*<span[^>]*>(\d+)<\/span>/g)].map((m) => Number(m[1]));
     expect(columns).toEqual([2, 3, 1, 0, 1]);
     expect(columns.reduce((a, b) => a + b, 0)).toBe(7);
   });
 
-  it('the strip follows the board search, like the columns do', () => {
+  it('the top bar follows the jobs in the board payload, like the columns do', () => {
     const html = renderToStaticMarkup(<Board payload={{ jobs: [job('a', 'applied'), job('b', 'onsite', { company: 'Globex' })] } as JobsPayload} onOpenJob={() => {}} now={NOW} />);
-    expect(html).toContain('data-board-summary');
-    expect(html).toMatch(/data-board-stat="open applications"[^>]*>(?:<[^>]+>)*?<b[^>]*>2</);
+    expect(/data-board-open="([^"]+)"/.exec(html)?.[1]).toBe('2');
+    expect(html).not.toContain('data-board-summary');
   });
 });
 
@@ -92,7 +89,7 @@ describe('goal state', () => {
 
 describe('avatar status ring', () => {
   it('uses the status pill hue, a quiet neutral for not reached out, and nothing for new or unknown', () => {
-    expect(ringColorFor('messaged')).toBe('var(--jh-violet)');
+    expect(ringColorFor('messaged')).toBe('var(--jh-accent)');
     expect(ringColorFor('requested')).toBe('var(--jh-sky)');
     expect(ringColorFor('connected')).toBe('var(--jh-mint)');
     expect(ringColorFor('not_reached_out')).toContain('--jh-ink-muted');
@@ -113,7 +110,7 @@ describe('People polish', () => {
   it('rings the avatars of people who have been reached and leaves new people bare', () => {
     render(<People payload={payload} onOpen={() => {}} />);
     const ringOf = (id: string): string | null => document.querySelector(`tr[data-person="${id}"] [data-media="person"]`)?.getAttribute('style') ?? null;
-    expect(ringOf('p1')).toContain('--jh-violet');
+    expect(ringOf('p1')).toContain('--jh-accent');
     expect(ringOf('p3')).toContain('--jh-sky');
     expect(ringOf('p2')).toBeNull();
   });

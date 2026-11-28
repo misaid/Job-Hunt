@@ -2,7 +2,7 @@ import { stageTimeline } from './board.js';
 import { isSchedulerSkipNote } from '../../shared/markers.js';
 import type { PersonInteractionRow } from '../../shared/api-contract.js';
 
-export type ChipTone = 'mint' | 'violet' | 'sky' | 'sun' | 'coral' | 'mute';
+export type ChipTone = 'mint' | 'accent' | 'sky' | 'sun' | 'coral' | 'mute';
 export type ChipGlyph = 'megaphone' | 'check' | 'phone' | 'building' | 'award' | 'x' | 'archive' | 'user-plus' | 'user-check' | 'send' | 'edit' | 'reply' | 'undo' | 'note' | 'moon' | 'alert';
 
 /** One compact record of something that happened: what, when, and how it went. `label` is the chip text, "Applied, Oct 21". */
@@ -34,8 +34,8 @@ const fullTime = (iso: string): string => {
 const STAGE_LOOK: Record<string, { tone: ChipTone; glyph: ChipGlyph }> = {
   campaign_started: { tone: 'sky', glyph: 'megaphone' },
   applied: { tone: 'mint', glyph: 'check' },
-  phone_screen: { tone: 'violet', glyph: 'phone' },
-  onsite: { tone: 'violet', glyph: 'building' },
+  phone_screen: { tone: 'accent', glyph: 'phone' },
+  onsite: { tone: 'accent', glyph: 'building' },
   offer: { tone: 'mint', glyph: 'award' },
   rejected: { tone: 'coral', glyph: 'x' },
   skipped: { tone: 'mute', glyph: 'archive' },
@@ -62,8 +62,8 @@ const INTERACTION_LOOK: Record<string, InteractionLook> = {
   invite_sent: { name: 'Invite sent', failed: 'Invite failed', tone: 'sky', glyph: 'user-plus' },
   accept_detected: { name: 'Invite accepted', tone: 'mint', glyph: 'user-check' },
   message_prepared: { name: 'Draft prepared', tone: 'mute', glyph: 'edit' },
-  message_sent: { name: 'Message sent', failed: 'Message failed', tone: 'violet', glyph: 'send' },
-  message_external: { name: 'Sent on LinkedIn', tone: 'violet', glyph: 'send' },
+  message_sent: { name: 'Message sent', failed: 'Message failed', tone: 'accent', glyph: 'send' },
+  message_external: { name: 'Sent on LinkedIn', tone: 'accent', glyph: 'send' },
   reply_logged: { name: 'Reply received', tone: 'mint', glyph: 'reply' },
   reply_detected: { name: 'Reply received', tone: 'mint', glyph: 'reply' },
   reply_cleared: { name: 'Reply handled', tone: 'mute', glyph: 'undo' },

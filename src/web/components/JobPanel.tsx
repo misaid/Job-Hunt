@@ -10,7 +10,7 @@ import type { JobDetailPayload } from '../../shared/api-contract';
 
 const FIT_TEXT = { mint: 'text-mint-ink', sun: 'text-sun-ink', coral: 'text-coral-ink', mute: 'text-ink-muted' } as const;
 const SEGMENT_TONE: Record<string, string> = {
-  campaign_started: 'bg-violet-soft', applied: 'bg-violet', phone_screen: 'bg-sun', onsite: 'bg-mint', offer: 'bg-mint', rejected: 'bg-coral', skipped: 'bg-line',
+  campaign_started: 'bg-accent', applied: 'bg-primary', phone_screen: 'bg-sun', onsite: 'bg-mint', offer: 'bg-mint', rejected: 'bg-coral', skipped: 'bg-line',
 };
 const flag = 'rounded-full px-2.5 py-0.5 text-xs font-bold';
 
@@ -76,7 +76,7 @@ export default function JobPanel({ detail, onClose, onOpenCampaign, onOpenOutrea
         <h2 className="pr-10 text-xl font-extrabold text-ink">{job.title}</h2>
         <small className="text-ink-muted">{job.company}</small>
         <div className="mt-2.5 flex flex-wrap gap-1.5">
-          <span className={`${flag} bg-violet-soft text-violet-ink`}>{stageLabel(job.status)}</span>
+          <span className={`${flag} bg-accent text-accent-foreground`}>{stageLabel(job.status)}</span>
           {job.location === '' ? null : <span className={`${flag} bg-surface-2 text-ink-muted`}>{job.location}</span>}
           {job.workplaceType === 'unknown' ? null : <span className={`${flag} bg-surface-2 text-ink-muted`}>{job.workplaceType.replace('_', '-')}</span>}
           {job.postedText === '' ? null : <span className={`${flag} bg-surface-2 text-ink-muted`}>{job.postedText}</span>}
@@ -117,20 +117,20 @@ export default function JobPanel({ detail, onClose, onOpenCampaign, onOpenOutrea
           <div className="space-y-2">
             <textarea aria-label="Job description" className="h-48 w-full rounded-xl bg-surface-2 p-2.5 text-sm text-ink" value={draft} onChange={(event) => setDraft(event.target.value)} />
             <div className="flex gap-2">
-              <button type="button" disabled={saving} className="rounded-xl bg-violet px-3 py-1.5 text-xs font-bold text-on-violet disabled:opacity-50" onClick={() => void saveDescription()}>Save description</button>
+              <button type="button" disabled={saving} className="rounded-xl bg-primary px-3 py-1.5 text-xs font-bold text-primary-foreground disabled:opacity-50" onClick={() => void saveDescription()}>Save description</button>
               <button type="button" disabled={saving} className="rounded-xl bg-surface-2 px-3 py-1.5 text-xs font-bold text-ink" onClick={() => { setDraft(description); setEditing(false); }}>Cancel</button>
             </div>
           </div>
         ) : description === '' ? (
           <>
             <p className="text-sm text-ink-muted">No description saved.</p>
-            <button type="button" className="mt-1 text-xs font-bold text-violet-ink hover:underline" onClick={() => { setDraft(''); setEditing(true); }}>Paste the description</button>
+            <button type="button" className="mt-1 text-xs font-bold text-accent-foreground hover:underline" onClick={() => { setDraft(''); setEditing(true); }}>Paste the description</button>
           </>
         ) : (
           <>
             <p className={`whitespace-pre-line text-sm text-ink ${more ? '' : 'line-clamp-4'}`}>{description}</p>
-            <button type="button" className="mt-1 text-xs font-bold text-violet-ink hover:underline" onClick={() => setMore(!more)}>{more ? 'Show less' : 'Show more'}</button>
-            <button type="button" className="ml-3 mt-1 text-xs font-bold text-violet-ink hover:underline" onClick={() => { setDraft(description); setEditing(true); }}>Edit</button>
+            <button type="button" className="mt-1 text-xs font-bold text-accent-foreground hover:underline" onClick={() => setMore(!more)}>{more ? 'Show less' : 'Show more'}</button>
+            <button type="button" className="ml-3 mt-1 text-xs font-bold text-accent-foreground hover:underline" onClick={() => { setDraft(description); setEditing(true); }}>Edit</button>
           </>
         )}
 
@@ -149,7 +149,7 @@ export default function JobPanel({ detail, onClose, onOpenCampaign, onOpenOutrea
           </ul>
         )}
         {campaign === null ? null : (
-          <button type="button" className="mt-2 text-sm font-bold text-violet-ink hover:underline" onClick={() => onOpenCampaign(campaign.id)}>
+          <button type="button" className="mt-2 text-sm font-bold text-accent-foreground hover:underline" onClick={() => onOpenCampaign(campaign.id)}>
             {campaign.targets > topContacts.length ? `See all ${campaign.targets} in ${campaign.company} campaign →` : `Open ${campaign.company} campaign →`}
           </button>
         )}
@@ -174,7 +174,7 @@ export default function JobPanel({ detail, onClose, onOpenCampaign, onOpenOutrea
                 Save
               </button>
               {job.interviewAt === null ? null : (
-                <button type="button" className="text-sm font-bold text-violet-ink hover:underline" onClick={() => { setInterview(''); onSetInterview(job.id, null); }}>Clear interview</button>
+                <button type="button" className="text-sm font-bold text-accent-foreground hover:underline" onClick={() => { setInterview(''); onSetInterview(job.id, null); }}>Clear interview</button>
               )}
             </div>
           </>

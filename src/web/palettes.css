@@ -1,0 +1,247 @@
+/*
+ * Generated tokens.css holds the neutral Light and Dark palettes. Every tinted preset is an override, so they live here.
+ * This file is imported after tokens.css in index.css, which lets [data-tone] win over both the
+ * prefers-color-scheme block and the forced-dark block without raising specificity.
+ */
+:root[data-tone="dim"] {
+  --jh-canvas: #191919;
+  --jh-surface: #222224;
+  --jh-surface-2: #2b2b2e;
+  --jh-line: #38383c;
+  --jh-ink: #ececea;
+  --jh-ink-muted: #a8a8a4;
+  --jh-accent: #d9d9d5;
+  --jh-on-accent: #1a1a1c;
+  --jh-accent-soft: #2e2e32;
+  --jh-accent-ink: #e8e8e4;
+  --jh-brand: #d9d9d5;
+}
+
+:root[data-tone="sepia"] {
+  --jh-canvas: #f4f1ea;
+  --jh-surface: #fbf9f4;
+  --jh-surface-2: #eeeade;
+  --jh-line: #ded8ca;
+  --jh-ink: #1d1b17;
+  --jh-ink-muted: #625c52;
+  --jh-accent: #4a443c;
+  --jh-on-accent: #fbf9f4;
+  --jh-accent-soft: #e8e2d6;
+  --jh-accent-ink: #37322b;
+  --jh-brand: #4a443c;
+}
+
+:root[data-tone="slate"] {
+  --jh-canvas: #15181c;
+  --jh-surface: #1c2025;
+  --jh-surface-2: #23282f;
+  --jh-line: #313842;
+  --jh-ink: #eceef2;
+  --jh-ink-muted: #a7afba;
+  --jh-accent: #d8dde4;
+  --jh-on-accent: #15181c;
+  --jh-accent-soft: #282e36;
+  --jh-accent-ink: #d8dde4;
+  --jh-brand: #a9b2bd;
+}
+
+:root[data-tone="rose-pine"] {
+  --jh-canvas: #191724;
+  --jh-surface: #1f1d2e;
+  --jh-surface-2: #26233a;
+  --jh-line: #3b3653;
+  --jh-ink: #e0def4;
+  --jh-ink-muted: #908caa;
+  --jh-accent: #9ccfd8;
+  --jh-on-accent: #191724;
+  --jh-accent-soft: #26233a;
+  --jh-accent-ink: #9ccfd8;
+  --jh-brand: #c4a7e7;
+}
+
+:root[data-tone="nord"] {
+  --jh-canvas: #2e3440;
+  --jh-surface: #3b4252;
+  --jh-surface-2: #434c5e;
+  --jh-line: #4c566a;
+  --jh-ink: #eceff4;
+  --jh-ink-muted: #d8dee9;
+  --jh-accent: #88c0d0;
+  --jh-on-accent: #2e3440;
+  --jh-accent-soft: #434c5e;
+  --jh-accent-ink: #a8d8e6;
+  --jh-brand: #5e81ac;
+}
+
+:root[data-tone="gruvbox"] {
+  --jh-canvas: #1d2021;
+  --jh-surface: #282828;
+  --jh-surface-2: #3c3836;
+  --jh-line: #504945;
+  --jh-ink: #fbf1c7;
+  --jh-ink-muted: #d5c4a1;
+  --jh-accent: #fabd2f;
+  --jh-on-accent: #1d2021;
+  --jh-accent-soft: #3c3836;
+  --jh-accent-ink: #fabd2f;
+  --jh-brand: #b8bb26;
+}
+
+:root[data-tone="dracula"] {
+  --jh-canvas: #191a21;
+  --jh-surface: #282a36;
+  --jh-surface-2: #44475a;
+  --jh-line: #6272a4;
+  --jh-ink: #f8f8f2;
+  --jh-ink-muted: #d8c9ff;
+  --jh-accent: #bd93f9;
+  --jh-on-accent: #282a36;
+  --jh-accent-soft: #44475a;
+  --jh-accent-ink: #d8c9ff;
+  --jh-brand: #ff79c6;
+}
+
+:root[data-tone="tokyo-night"] {
+  --jh-canvas: #16161e;
+  --jh-surface: #1a1b26;
+  --jh-surface-2: #1f2335;
+  --jh-line: #292e42;
+  --jh-ink: #c0caf5;
+  --jh-ink-muted: #a9b1d6;
+  --jh-accent: #7aa2f7;
+  --jh-on-accent: #16161e;
+  --jh-accent-soft: #1f2335;
+  --jh-accent-ink: #7aa2f7;
+  --jh-brand: #bb9af7;
+}
+
+:root[data-tone="catppuccin"] {
+  --jh-canvas: #1e1e2e;
+  --jh-surface: #313244;
+  --jh-surface-2: #45475a;
+  --jh-line: #585b70;
+  --jh-ink: #cdd6f4;
+  --jh-ink-muted: #bac2de;
+  --jh-accent: #89b4fa;
+  --jh-on-accent: #1e1e2e;
+  --jh-accent-soft: #45475a;
+  --jh-accent-ink: #a6c8ff;
+  --jh-brand: #cba6f7;
+}
+
+:root[data-tone="solarized-light"] {
+  --jh-canvas: #eee8d5;
+  --jh-surface: #fdf6e3;
+  --jh-surface-2: #e2ddca;
+  --jh-line: #d6cfb8;
+  --jh-ink: #073642;
+  --jh-ink-muted: #4d6570;
+  --jh-accent: #1c6fa8;
+  --jh-on-accent: #fdf6e3;
+  --jh-accent-soft: #dce9e5;
+  --jh-accent-ink: #155f88;
+  --jh-brand: #b58900;
+}
+
+:root[data-tone="solarized-dark"] {
+  --jh-canvas: #002b36;
+  --jh-surface: #073642;
+  --jh-surface-2: #0d3b47;
+  --jh-line: #185269;
+  --jh-ink: #eee8d5;
+  --jh-ink-muted: #93a1a1;
+  --jh-accent: #2aa198;
+  --jh-on-accent: #002b36;
+  --jh-accent-soft: #0d3b47;
+  --jh-accent-ink: #56d6c9;
+  --jh-brand: #b58900;
+}
+
+/*
+ * Light companions for the imported dark families. They are reached by the header theme toggle, not
+ * shown as separate picker cards, so one family stays one choice. Values are AA-checked in theme-tokens.
+ */
+
+:root[data-tone="rose-pine-dawn"] {
+  --jh-canvas: #faf4ed;
+  --jh-surface: #fffaf3;
+  --jh-surface-2: #f2e9e1;
+  --jh-line: #e4d9d0;
+  --jh-ink: #575279;
+  --jh-ink-muted: #5d5878;
+  --jh-accent: #3b7b86;
+  --jh-on-accent: #fffaf3;
+  --jh-accent-soft: #e0ebeb;
+  --jh-accent-ink: #286983;
+  --jh-brand: #907aa9;
+}
+
+:root[data-tone="nord-light"] {
+  --jh-canvas: #eceff4;
+  --jh-surface: #f8f9fb;
+  --jh-surface-2: #e5e9f0;
+  --jh-line: #d8dee9;
+  --jh-ink: #2e3440;
+  --jh-ink-muted: #4c566a;
+  --jh-accent: #4c6f9c;
+  --jh-on-accent: #f8f9fb;
+  --jh-accent-soft: #d8e2ef;
+  --jh-accent-ink: #3b5b82;
+  --jh-brand: #5e81ac;
+}
+
+:root[data-tone="catppuccin-latte"] {
+  --jh-canvas: #eff1f5;
+  --jh-surface: #ffffff;
+  --jh-surface-2: #e6e9ef;
+  --jh-line: #ccd0da;
+  --jh-ink: #4c4f69;
+  --jh-ink-muted: #5c5f77;
+  --jh-accent: #1757d1;
+  --jh-on-accent: #ffffff;
+  --jh-accent-soft: #e0e8ff;
+  --jh-accent-ink: #1757d1;
+  --jh-brand: #8839ef;
+}
+
+:root[data-tone="dracula-light"] {
+  --jh-canvas: #f8f8f2;
+  --jh-surface: #ffffff;
+  --jh-surface-2: #eeeef0;
+  --jh-line: #d6d6df;
+  --jh-ink: #282a36;
+  --jh-ink-muted: #525f8f;
+  --jh-accent: #7c5cbf;
+  --jh-on-accent: #ffffff;
+  --jh-accent-soft: #efe9fb;
+  --jh-accent-ink: #6846a3;
+  --jh-brand: #ff79c6;
+}
+
+:root[data-tone="gruvbox-light"] {
+  --jh-canvas: #fbf1c7;
+  --jh-surface: #f2e5bc;
+  --jh-surface-2: #ebdbb2;
+  --jh-line: #d5c4a1;
+  --jh-ink: #282828;
+  --jh-ink-muted: #665c54;
+  --jh-accent: #076678;
+  --jh-on-accent: #fbf1c7;
+  --jh-accent-soft: #d8e0c8;
+  --jh-accent-ink: #076678;
+  --jh-brand: #b57614;
+}
+
+:root[data-tone="tokyo-night-light"] {
+  --jh-canvas: #e1e2e7;
+  --jh-surface: #ffffff;
+  --jh-surface-2: #d4d6df;
+  --jh-line: #c0c5d0;
+  --jh-ink: #343b58;
+  --jh-ink-muted: #4b5478;
+  --jh-accent: #34548a;
+  --jh-on-accent: #ffffff;
+  --jh-accent-soft: #d9e4f2;
+  --jh-accent-ink: #34548a;
+  --jh-brand: #745aa6;
+}

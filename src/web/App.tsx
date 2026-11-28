@@ -1,21 +1,26 @@
 import { Suspense, useCallback, useDeferredValue, useEffect, useRef, useState, type ComponentProps } from 'react';
 import { AnimatePresence, MotionConfig } from 'motion/react';
 import { AsyncPanel, ResolvedPanel } from '@/components/AsyncPanel';
+import ChatBuddy from '@/components/ChatBuddy';
 import JobPanel from '@/components/JobPanel';
 import Shell from '@/components/Shell';
 import { Toast, type ToastMessage } from '@/components/Toast';
 import { useEndpoint, postJson, useServerLiveness } from '@/lib/api';
+import { ChatProvider, useChat } from '@/lib/chat';
 import { usePersonActions } from '@/lib/person-actions';
 import { ActionsAvailableContext } from '@/lib/actions-available';
 import { afterLoad, lazyView } from '@/lib/lazy-views';
 import { isTypingTarget, queueFromRungs, waitingReplyCount } from '@/lib/outreach';
+import { useIsPhone } from '@/lib/media';
 import { globalShortcut, type PaletteTarget } from '@/lib/palette';
 import { formatHash, parseHash } from '@/lib/route';
 import { useVisiblePollTick } from '@/lib/visible-poll';
-import { applyTheme, readTheme, storedTheme, TABS, watchSystemTheme, type Tab, type ThemePref } from '@/lib/tabs';
+import { TABS, type Tab, type ThemePref } from '@/lib/tabs';
+import { applyPreset, familyToggle, migrateLegacy, readPreset, resolvedTheme, setPreset, useAppearance, type ThemePreset } from '@/lib/appearance';
 import CampaignDetail from '@/views/CampaignDetail';
 import Board from '@/views/Board';
 import Campaigns from '@/views/Campaigns';
+import Chat from '@/views/Chat';
 import Outreach, { type DraftMemory } from '@/views/Outreach';
 import People from '@/views/People';
 import SettingsHub from '@/views/SettingsHub';
@@ -55,6 +60,23 @@ function PaletteHost(props: ComponentProps<typeof PaletteType>) {
   const [View] = useState(() => paletteView.current());
   return <Suspense fallback={null}><View {...props} /></Suspense>;
 }
+/** Inside the provider: the palette's New chat entry clears the conversation, then opens the Chat tab. */
+function PaletteLayer({ onNavigate, onNewChat, ...props }: Omit<ComponentProps<typeof PaletteType>, 'onPick'> & {
+  onNavigate: (target: PaletteTarget) => void;
+  onNewChat: () => void;
+}) {
+  const chat = useChat();
+  const onPick = (target: PaletteTarget): void => {
+    if (target.kind === 'new-chat') {
+      void chat.newChat();
+      onNewChat();
+      onNavigate({ kind: 'tab', tab: 'chat' });
+      return;
+    }
+    onNavigate(target);
+  };
+  return <PaletteHost {...props} onPick={onPick} />;
+}
 function PersonDetailHost(props: ComponentProps<typeof PersonDetailType>) {
   const [View] = useState(() => personDetailView.current());
   return <Suspense fallback={null}><View {...props} /></Suspense>;
@@ -81,6 +103,9 @@ export default function App() {
   // The URL hash carries the tab and the open campaign or person, so a reload, a bookmark and Back all work.
   const [initial] = useState(() => parseHash(window.location.hash));
   const [tab, setTab] = useState<Tab>(initial.tab);
+  // A palette "New chat" remounts Chat even when the tab was already open, resetting its Changes view and thread key.
+  const [newChatNonce, setNewChatNonce] = useState(0);
+  const phone = useIsPhone();
   // The tab pill moves on `tab` at once; the view under it follows on `shownTab`, rendered in the background. A heavy view
   // (Insights draws about eight charts) then cannot stall the pill's animation or the click that started it.
   const shownTab = useDeferredValue(tab);
@@ -97,7 +122,8 @@ export default function App() {
   const [personTick, setPersonTick] = useState(0);
   // Archiving changes Today's counts but must not remount the view the reader is working in.
   const [summaryTick, setSummaryTick] = useState(0);
-  const [theme, setTheme] = useState<ThemePref>(() => readTheme());
+  // One preset shared with Settings, Themes; the header toggle targets Light or Dark and restores the exact preset it left.
+  const { preset, theme } = useAppearance();
   const [jobId, setJobId] = useState<string | null>(null);
   // A person's page can hand them to Outreach, which then opens on that person.
   const [outreachPerson, setOutreachPerson] = useState<string | null>(null);
@@ -108,11 +134,41 @@ export default function App() {
   // Outreach reports a send in flight. Leaving the view mid-send would hide its outcome, so navigation waits for it.
   const [sending, setSending] = useState(false);
 
-  // Until the reader uses the toggle the system decides, and it keeps deciding if the system setting changes.
-  // The toggle is the only thing that stores a theme.
-  useEffect(() => { applyTheme(theme, false); }, [theme]);
-  useEffect(() => watchSystemTheme((pref) => { if (storedTheme() === null) setTheme(pref); }), []);
-  const chooseTheme = (next: ThemePref) => { applyTheme(next); setTheme(next); };
+  // One-time: fold the old theme keys into the preset and paint it, so the pre-paint script and React agree.
+  useEffect(() => {
+    migrateLegacy();
+    applyPreset(readPreset(), false);
+  }, []);
+  // The header toggle only knows Light and Dark, so remember the preset it left and restore it when that target comes back.
+  const returnPreset = useRef<ThemePreset | null>(null);
+  const toggledPreset = useRef<ThemePreset | null>(null);
+  useEffect(() => {
+    // A pick made in Settings replaces the pending return; one made by this toggle does not.
+    if (returnPreset.current !== null && preset !== toggledPreset.current) returnPreset.current = null;
+  }, [preset]);
+  const chooseTheme = (next: ThemePref): void => {
+    // Read storage, not the render's snapshot: a tab switch can defer a view while the toggle is still live.
+    // A family has its own dark and light presets, so the toggle stays inside it and needs no memory.
+    const current = readPreset();
+    // A pending return outranks the pair: Slate goes through plain Light, which now has its own Dark half.
+    const back = returnPreset.current;
+    if (back !== null && resolvedTheme(back) === next) {
+      returnPreset.current = null;
+      toggledPreset.current = back;
+      setPreset(back);
+      return;
+    }
+    const companion = familyToggle(current);
+    if (companion !== null && resolvedTheme(companion) === next) {
+      returnPreset.current = null;
+      toggledPreset.current = companion;
+      setPreset(companion);
+      return;
+    }
+    returnPreset.current = current;
+    toggledPreset.current = next;
+    setPreset(next);
+  };
   // The browser tab names the section ("Board · J*b Hunt"); a campaign or person page keeps its section's name. Leaving restores what was there.
   useEffect(() => {
     const before = document.title;
@@ -162,7 +218,8 @@ export default function App() {
       const shortcut = globalShortcut(event, isTypingTarget(event.target));
       if (shortcut === null) return;
       // Over another dialog (the send check, a drawer) the keys do nothing: stacked modals would fight over focus.
-      if (document.querySelector('[role="dialog"]') !== null) return;
+      // The chat popover is not modal, so it does not count.
+      if (document.querySelector('[role="dialog"]:not([data-chat-popover])') !== null) return;
       event.preventDefault();
       setPalette(shortcut === 'help' ? 'help' : 'search');
     };
@@ -186,6 +243,7 @@ export default function App() {
   const browserBusy = summary.data?.browserQueue?.holding ?? null;
 
   const onSummaryLoaded = useCallback((payload: SummaryPayload): void => setGenerated(payload.generatedAt), []);
+  const refreshNow = (): void => { setRefresh((value) => value + 1); setRefreshPhase('waiting'); };
   const wake = async (id: string): Promise<void> => {
     try { await postJson('/api/today/unsnooze', { personId: id }); } catch { return; }
     setSummaryTick((value) => value + 1);
@@ -251,12 +309,14 @@ export default function App() {
   return (
     <MotionConfig reducedMotion="user">
       <ActionsAvailableContext.Provider value={actionsAvailable}>
+      {/* One chat state above every tab, so a run keeps streaming while the reader moves around (the buddy uses it too). */}
+      <ChatProvider draftsWaiting={summary.data?.counts.pendingApprovals ?? 0}>
       <Shell
         tab={tab}
         onTab={changeTab}
         needCount={needCount}
         generatedAt={generated}
-        onRefresh={() => { setRefresh((value) => value + 1); setRefreshPhase('waiting'); }}
+        onRefresh={refreshNow}
         refreshing={refreshPhase !== 'idle'}
         theme={theme}
         onTheme={chooseTheme}
@@ -265,6 +325,7 @@ export default function App() {
         browserQueue={summary.data?.browserQueue}
         disconnected={disconnected}
         onPalette={() => setPalette('search')}
+        immersive={shownTab === 'chat'}
         navLocked={sending}
       >
         {/* One wrapper per tab, keyed by the tab alone: switching tabs plays the rise once; a refetch or a move inside a tab (list to detail) keeps the same node and stays still. */}
@@ -319,9 +380,34 @@ export default function App() {
               {(payload) => <InsightsHost payload={payload} groupBy={groupBy} onGroupBy={setGroupBy} />}
             </AsyncPanel>
           ) : null}
+          {shownTab === 'chat' ? (
+            <Chat
+              key={newChatNonce}
+              onOpenSettings={() => changeTab('settings')}
+              onReview={(id) => { changeTab('outreach'); if (id !== null) setOutreachPerson(id); }}
+              onOpenJob={setJobId}
+              onRefresh={refreshNow}
+              refreshing={refreshPhase !== 'idle'}
+              onPalette={() => setPalette('search')}
+              theme={theme}
+              onTheme={chooseTheme}
+              goals={summary.data?.goals ?? null}
+            />
+          ) : null}
           {shownTab === 'settings' ? <SettingsHub reloadKey={refresh} /> : null}
         </div>
-        {palette === null ? null : <PaletteHost initial={palette} onClose={() => setPalette(null)} onPick={goTo} />}
+        {/* Desktop keeps the corner buddy on every tab but Chat. On a phone it is unmounted: the four-tab bar and the
+            full-screen Chat own the small screen, and the / shortcut and buddy clearance go away with it. */}
+        {phone || tab === 'chat' ? null : (
+          <ChatBuddy
+            tab={tab}
+            onExpand={() => changeTab('chat')}
+            onOpenSettings={() => changeTab('settings')}
+            onReview={(id) => { changeTab('outreach'); if (id !== null) setOutreachPerson(id); }}
+            onOpenJob={setJobId}
+          />
+        )}
+        {palette === null ? null : <PaletteLayer initial={palette} onClose={() => setPalette(null)} onNavigate={goTo} onNewChat={() => setNewChatNonce((n) => n + 1)} />}
         <AnimatePresence>
           {jobId === null ? null : (
             <JobPanelHost
@@ -336,6 +422,7 @@ export default function App() {
           )}
         </AnimatePresence>
       </Shell>
+      </ChatProvider>
       </ActionsAvailableContext.Provider>
     </MotionConfig>
   );

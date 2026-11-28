@@ -40,7 +40,7 @@ export function SlowLoadNotice({ label }: { label: string }) {
     <div data-slow-load className="pointer-events-none absolute inset-x-0 top-6 z-10 flex justify-center px-4">
       <span className="sr-only">Still loading {label.toLowerCase()}.</span>
       <div aria-hidden="true" className="swap-in surface-card flex max-w-full items-center gap-3 rounded-2xl bg-surface px-4 py-2.5 text-sm text-ink-muted">
-        <PixelLoader className="text-violet-ink" />
+        <PixelLoader className="text-accent-foreground" />
         <span className="truncate">Still loading {label.toLowerCase()}</span>
         <b data-elapsed className="min-w-[3ch] text-right tabular-nums text-ink">{formatElapsed(elapsed)}</b>
       </div>

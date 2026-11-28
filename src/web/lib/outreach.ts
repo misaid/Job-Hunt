@@ -5,7 +5,7 @@ import type { ThreadMessage } from '../../types.js';
 /** An accept from the last this-many days is a fresh one to say hi to; an older one is just a connection you can message. */
 export const FRESH_ACCEPT_DAYS = 7;
 
-type QueueTone = 'mint' | 'violet' | 'sun';
+type QueueTone = 'mint' | 'accent' | 'sun';
 type QueueGroupId = 'replied_awaiting' | 'accepted_fresh' | 'connected_stale' | 'drafted_unsent' | 'followups_due';
 
 /**
@@ -14,9 +14,9 @@ type QueueGroupId = 'replied_awaiting' | 'accepted_fresh' | 'connected_stale' | 
  */
 export const QUEUE_GROUPS: readonly { id: QueueGroupId; rung: RungKey; label: string; tone: QueueTone; fresh?: boolean }[] = [
   { id: 'replied_awaiting', rung: 'replied_awaiting', label: 'Replied, your turn', tone: 'mint' },
-  { id: 'accepted_fresh', rung: 'accepted_not_messaged', label: 'Accepted, say hi', tone: 'violet', fresh: true },
-  { id: 'connected_stale', rung: 'accepted_not_messaged', label: 'Already connected', tone: 'violet', fresh: false },
-  { id: 'drafted_unsent', rung: 'drafted_unsent', label: 'Drafts ready', tone: 'violet' },
+  { id: 'accepted_fresh', rung: 'accepted_not_messaged', label: 'Accepted, say hi', tone: 'accent', fresh: true },
+  { id: 'connected_stale', rung: 'accepted_not_messaged', label: 'Already connected', tone: 'accent', fresh: false },
+  { id: 'drafted_unsent', rung: 'drafted_unsent', label: 'Drafts ready', tone: 'accent' },
   { id: 'followups_due', rung: 'followups_due', label: 'Follow-ups due', tone: 'sun' },
 ];
 
