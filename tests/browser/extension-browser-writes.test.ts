@@ -41,6 +41,8 @@ interface WriteStubOptions {
   bubbleDisappearsOnSend?: boolean;
   /** Simulate LinkedIn replacing a briefly shown wrong bubble with the requested conversation. */
   revealRecipientAfterCounts?: { counts: number; recipient: string };
+  /** Simulate LinkedIn reordering bubbles between the recipient read and the pin evaluation. */
+  swapBubblesOnPin?: boolean;
   now?: () => Date;
   onEvaluate?: (expression: string) => void;
 }
@@ -87,6 +89,7 @@ class WriteChannel implements CdpChannel {
   private readonly failReads: boolean;
   private readonly bubbleDisappearsOnSend: boolean;
   private readonly revealRecipientAfterCounts?: { counts: number; recipient: string };
+  private readonly swapBubblesOnPin: boolean;
   private readonly onEvaluate?: (expression: string) => void;
   private readonly pinned = new Map<string, number>();
   private pinCounter = 0;
@@ -106,6 +109,7 @@ class WriteChannel implements CdpChannel {
     this.failReads = opts.failReads ?? false;
     this.bubbleDisappearsOnSend = opts.bubbleDisappearsOnSend ?? false;
     this.revealRecipientAfterCounts = opts.revealRecipientAfterCounts;
+    this.swapBubblesOnPin = opts.swapBubblesOnPin ?? false;
     this.onEvaluate = opts.onEvaluate;
   }
 
@@ -310,6 +314,7 @@ class WriteChannel implements CdpChannel {
     if (msg.method !== 'Runtime.evaluate') return {};
     const expression = String(msg.params?.expression ?? '');
     if (expression.includes('__jobhuntQuery.pin(')) {
+      if (this.swapBubblesOnPin) this.bubbles.reverse();
       const spec = argumentAt(expression, 'pin');
       const index = this.matches(spec)[0]?.bubbleIndex;
       if (index === undefined) return { exceptionDetails: { text: 'nothing to pin' } };
@@ -433,6 +438,20 @@ describe('CdpExtensionBrowser writes', () => {
     await expect(browser.sendMessage('dana-reed', 'Hello Dana', 'Dana Reed')).rejects.toMatchObject({ code: 'STALE_THREAD' });
     expect(channel.insertTexts).toEqual([]);
     expect(channel.bubbleRecipients()).toEqual(['Grace Hopper']);
+  });
+
+  it('rechecks the pinned recipient before typing when bubbles reorder during pinning', async () => {
+    let now = new Date('2026-01-01T00:00:00.000Z');
+    const { browser, channel } = browserFor({
+      bubbles: [{ recipient: 'Dana Reed' }, { recipient: 'Grace Hopper' }],
+      swapBubblesOnPin: true,
+      now: () => now,
+      onEvaluate: (expression) => {
+        if (expression.includes('__jobhuntQuery.pin(')) now = new Date(now.getTime() + 20_000);
+      },
+    });
+    await expect(browser.sendMessage('dana-reed', 'Hello Dana', 'Dana Reed')).rejects.toMatchObject({ code: 'WRONG_RECIPIENT' });
+    expect(channel.insertTexts).toEqual([]);
   });
 
   it('waits through a briefly wrong conversation for the verified recipient', async () => {
