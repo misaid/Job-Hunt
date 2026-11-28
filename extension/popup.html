@@ -19,6 +19,47 @@
 
     <p id="status-detail" class="detail">Reading connection status…</p>
 
+    <section class="today" aria-labelledby="today-title">
+      <h2 id="today-title" class="section-title">Today</h2>
+      <div class="rings" id="rings">
+        <div class="ring" data-ring="applied" data-goal="idle">
+          <svg class="ring-svg" viewBox="0 0 44 44" aria-hidden="true">
+            <circle class="ring-track" cx="22" cy="22" r="17" />
+            <circle class="ring-arc" cx="22" cy="22" r="17" />
+          </svg>
+          <span class="ring-check" aria-hidden="true">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.4l3 3 6-6.5" /></svg>
+          </span>
+          <span class="ring-copy"><small>Applied</small><b class="ring-value">— / —</b><span class="ring-note sr-only"></span></span>
+        </div>
+        <div class="ring" data-ring="invites" data-goal="idle">
+          <svg class="ring-svg" viewBox="0 0 44 44" aria-hidden="true">
+            <circle class="ring-track" cx="22" cy="22" r="17" />
+            <circle class="ring-arc" cx="22" cy="22" r="17" />
+          </svg>
+          <span class="ring-check" aria-hidden="true">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.4l3 3 6-6.5" /></svg>
+          </span>
+          <span class="ring-copy"><small>Invites</small><b class="ring-value">— / —</b><span class="ring-note sr-only"></span></span>
+        </div>
+        <div class="ring" data-ring="messages" data-goal="idle">
+          <svg class="ring-svg" viewBox="0 0 44 44" aria-hidden="true">
+            <circle class="ring-track" cx="22" cy="22" r="17" />
+            <circle class="ring-arc" cx="22" cy="22" r="17" />
+          </svg>
+          <span class="ring-check" aria-hidden="true">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.4l3 3 6-6.5" /></svg>
+          </span>
+          <span class="ring-copy"><small>Messages</small><b class="ring-value">— / —</b><span class="ring-note sr-only"></span></span>
+        </div>
+      </div>
+      <div class="today-rows" aria-label="Today at a glance">
+        <div class="row"><span>Needs attention</span><strong id="needs-attention">—</strong></div>
+        <div class="row"><span>Replies waiting</span><strong id="replies-waiting">—</strong></div>
+        <div class="row"><span>Browser queue</span><strong id="browser-queue">—</strong></div>
+      </div>
+    </section>
+
     <section class="rows" aria-label="Connection details">
       <div class="row"><span>Native bridge</span><strong id="native-bridge">—</strong></div>
       <div class="row"><span>Owned tab</span><strong id="owned-tab">—</strong></div>

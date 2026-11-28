@@ -200,6 +200,7 @@ describe('background extension', () => {
         tabGroup: 'jobhunt',
         lastError: null,
         version: '1.0.0',
+        summary: null,
       },
     });
     expect(state.created).toHaveLength(beforeTabs);
@@ -222,8 +223,64 @@ describe('background extension', () => {
         tabGroup: 'missing',
         lastError: 'session storage unavailable',
         version: '1.0.0',
+        summary: null,
       },
     });
+  });
+
+  it('caches a summary pushed by the native host and includes it in status', async () => {
+    const summary = {
+      goals: {
+        applied: { value: 2, goal: 5 },
+        invites: { value: 5, goal: 5 },
+        messages: { value: 0, goal: 0 },
+      },
+      needsAttention: 1,
+      repliesWaiting: 3,
+      browserQueue: { holding: 'Claude', waiting: 2 },
+    };
+    await load();
+    await fire(fake.startup);
+
+    await messagePort(state, { type: 'jobhunt:summary', summary });
+
+    expect((await requestStatus(fake)).status.summary).toEqual(summary);
+    expect(state.posts).toEqual([]);
+    expect(JSON.stringify(summary)).not.toMatch(/token|bearer/i);
+  });
+
+  it('ignores a malformed summary push without disturbing the last good one', async () => {
+    const summary = {
+      goals: { applied: { value: 1, goal: 5 }, invites: { value: 0, goal: 0 }, messages: { value: 0, goal: 5 } },
+      needsAttention: 0,
+      repliesWaiting: 0,
+      browserQueue: { holding: null, waiting: 0 },
+    };
+    await load();
+    await fire(fake.startup);
+    await messagePort(state, { type: 'jobhunt:summary', summary });
+
+    await messagePort(state, { type: 'jobhunt:summary', summary: { goals: { applied: 'nope' } } });
+
+    expect((await requestStatus(fake)).status.summary).toEqual(summary);
+    expect(state.posts).toEqual([]);
+  });
+
+  it('clears the cached summary when the dashboard becomes unavailable', async () => {
+    const summary = {
+      goals: { applied: { value: 1, goal: 5 }, invites: { value: 0, goal: 0 }, messages: { value: 0, goal: 5 } },
+      needsAttention: 0,
+      repliesWaiting: 0,
+      browserQueue: { holding: null, waiting: 0 },
+    };
+    await load();
+    await fire(fake.startup);
+    await messagePort(state, { type: 'jobhunt:summary', summary });
+    expect((await requestStatus(fake)).status.summary).toEqual(summary);
+
+    await messagePort(state, { type: 'jobhunt:summary', summary: null });
+
+    expect((await requestStatus(fake)).status.summary).toBeNull();
   });
 
   it('reports the native bridge connected only after a CDP command succeeds', async () => {

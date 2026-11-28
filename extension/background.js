@@ -15,11 +15,37 @@ let nativeBridge = 'connecting';
 let debuggerAttached = false;
 let attachError = null;
 let lastError = null;
+let summary = null;
 const partials = new Map();
 
 function errorText(err) {
   const message = err instanceof Error ? err.message : String(err);
   return message.length > 160 ? `${message.slice(0, 157)}…` : message;
+}
+
+const SUMMARY_GOALS = ['applied', 'invites', 'messages'];
+
+function summaryCount(value) {
+  return Number.isInteger(value) && value >= 0 && value <= 1_000_000 ? value : null;
+}
+
+/** Only the popup's five fields survive; nothing else in a dashboard payload can reach the extension. */
+function sanitizeSummary(value) {
+  if (value === null || typeof value !== 'object') return null;
+  const goals = {};
+  for (const key of SUMMARY_GOALS) {
+    const entry = value.goals?.[key];
+    const current = summaryCount(entry?.value);
+    const goal = summaryCount(entry?.goal);
+    if (current === null || goal === null) return null;
+    goals[key] = { value: current, goal };
+  }
+  const needsAttention = summaryCount(value.needsAttention);
+  const repliesWaiting = summaryCount(value.repliesWaiting);
+  const waiting = summaryCount(value.browserQueue?.waiting);
+  const holding = typeof value.browserQueue?.holding === 'string' ? value.browserQueue.holding.trim().slice(0, 80) : null;
+  if (needsAttention === null || repliesWaiting === null || waiting === null) return null;
+  return { goals, needsAttention, repliesWaiting, browserQueue: { holding, waiting } };
 }
 
 async function initialize() {
@@ -137,6 +163,7 @@ async function statusSnapshot() {
       tabGroup,
       lastError: lastError ?? attachError,
       version: manifestVersion(),
+      summary,
     };
   } catch (err) {
     // A status read must stay useful even when storage/tab APIs fail; otherwise
@@ -149,6 +176,7 @@ async function statusSnapshot() {
       tabGroup: 'missing',
       lastError: errorText(err),
       version: manifestVersion(),
+      summary,
     };
   }
 }
@@ -262,7 +290,18 @@ function connectPort() {
   port = source;
   nativeBridge = 'connecting';
   lastError = null;
-  source.onMessage.addListener((msg) => handleMessage(msg, source));
+  source.onMessage.addListener((msg) => {
+    if (msg?.type === 'jobhunt:summary') {
+      // A summary is data for the popup, never a CDP envelope. Validate before caching it.
+      if (msg.summary === null) summary = null;
+      else {
+        const next = sanitizeSummary(msg.summary);
+        if (next !== null) summary = next;
+      }
+      return;
+    }
+    return handleMessage(msg, source);
+  });
   source.onDisconnect.addListener(() => {
     if (port !== source) return;
     port = null;
@@ -270,6 +309,7 @@ function connectPort() {
     // process complete a same-id reply after reconnect.
     partials.clear();
     nativeBridge = 'reconnecting';
+    summary = null;
     lastError = 'Native host disconnected; retrying…';
     const delay = Math.min(500 * 2 ** portAttempts, 5_000);
     portAttempts += 1;

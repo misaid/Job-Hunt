@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
+import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -17,6 +18,7 @@ const nativeHostToken = 'b'.repeat(48);
 let root: string;
 let child: ChildProcess | null = null;
 let wss: WebSocketServer | null = null;
+let dashboard: http.Server | null = null;
 
 beforeEach(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'jobhunt-native-host-'));
@@ -33,6 +35,10 @@ afterEach(async () => {
     for (const socket of wss.clients) socket.terminate();
     await new Promise<void>((resolve) => wss!.close(() => resolve()));
     wss = null;
+  }
+  if (dashboard !== null) {
+    await new Promise<void>((resolve) => dashboard!.close(() => resolve()));
+    dashboard = null;
   }
   fs.rmSync(root, { recursive: true, force: true });
 });
@@ -56,17 +62,23 @@ function chunkOf(message: unknown): Chunk | undefined {
   return value?.__jobhuntChunk;
 }
 
-function nextFrame(proc: ChildProcess): Promise<unknown> {
+function nextFrame(proc: ChildProcess, accept: (message: any) => boolean = () => true): Promise<unknown> {
   return new Promise((resolve, reject) => {
     let buffer = Buffer.alloc(0);
     const onData = (chunk: Buffer | string): void => {
       buffer = Buffer.concat([buffer, typeof chunk === 'string' ? Buffer.from(chunk) : chunk]);
-      if (buffer.length < 4) return;
-      const length = buffer.readUInt32LE(0);
-      if (buffer.length < length + 4) return;
-      proc.stdout!.off('data', onData);
-      try { resolve(JSON.parse(buffer.subarray(4, length + 4).toString('utf8'))); }
-      catch (err) { reject(err); }
+      while (buffer.length >= 4) {
+        const length = buffer.readUInt32LE(0);
+        if (buffer.length < length + 4) return;
+        const body = buffer.subarray(4, length + 4);
+        buffer = buffer.subarray(length + 4);
+        let message: unknown;
+        try { message = JSON.parse(body.toString('utf8')); } catch { continue; }
+        if (!accept(message)) continue;
+        proc.stdout!.off('data', onData);
+        resolve(message);
+        return;
+      }
     };
     proc.stdout!.on('data', onData);
     proc.once('error', reject);
@@ -211,7 +223,7 @@ describe('jobhunt-bridge', () => {
     await waitFor(() => seen.length === 2, 'two forwarded messages');
     expect(seen).toEqual([a, b]);
 
-    const incoming = nextFrame(child);
+    const incoming = nextFrame(child, (message) => message?.id === 'c');
     ws.send(JSON.stringify({ id: 'c', result: { ok: true } }));
     await expect(incoming).resolves.toEqual({ id: 'c', result: { ok: true } });
   });
@@ -292,6 +304,78 @@ describe('jobhunt-bridge', () => {
     const [first] = await once(wss, 'connection') as [WebSocket];
     first.close();
     await once(wss, 'connection');
+  });
+
+  it('pushes a compact popup summary from the dashboard without exposing the token', async () => {
+    const dashboardToken = 'c'.repeat(48);
+    let dashboardStatus = 200;
+    let seenToken: string | undefined;
+    let body = {
+      generatedAt: new Date().toISOString(),
+      goals: {
+        applied: { value: 2, goal: 5 },
+        invites: { value: 5, goal: 5 },
+        messages: { value: 0, goal: 0 },
+      },
+      counts: { pendingApprovals: 3, sent: 120 },
+      rungs: { groups: [{ rung: 'replied_awaiting', entries: [{ personId: 'p1' }, { personId: 'p2' }] }] },
+      browserQueue: { holding: 'Claude', waiting: 2 },
+      secret: 'never leave this machine',
+    };
+    dashboard = http.createServer((req, res) => {
+      seenToken = Array.isArray(req.headers['x-dashboard-token']) ? req.headers['x-dashboard-token'][0] : req.headers['x-dashboard-token'];
+      setTimeout(() => {
+        res.writeHead(dashboardStatus, { 'content-type': 'application/json' });
+        res.end(JSON.stringify(body));
+      }, 10);
+    });
+    await new Promise<void>((resolve) => dashboard!.listen(0, '127.0.0.1', resolve));
+    const dashboardPort = (dashboard.address() as AddressInfo).port;
+
+    wss = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+    await once(wss, 'listening');
+    const port = (wss.address() as AddressInfo).port;
+    const connected = once(wss, 'connection');
+    fs.writeFileSync(tokenFile(), nativeHostToken);
+    fs.mkdirSync(root, { recursive: true });
+    fs.writeFileSync(path.join(root, 'dashboard-token'), dashboardToken);
+    child = spawn(process.execPath, [bridgeScript, origin], {
+      env: {
+        ...process.env,
+        HOME: root,
+        JOBHUNT_MCP_WS_URL: `ws://127.0.0.1:${port}/extension`,
+        JOBHUNT_BRIDGE_DASHBOARD_URL: `http://127.0.0.1:${dashboardPort}/api/summary`,
+        JOBHUNT_BRIDGE_SUMMARY_MS: '20',
+        LINKEDIN_MCP_DATA_DIR: root,
+      },
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+    await connected;
+
+    const first = await nextFrame(child) as { type: string; summary: unknown };
+    expect(first.type).toBe('jobhunt:summary');
+    expect(first.summary).toEqual({
+      goals: {
+        applied: { value: 2, goal: 5 },
+        invites: { value: 5, goal: 5 },
+        messages: { value: 0, goal: 0 },
+      },
+      needsAttention: 3,
+      repliesWaiting: 2,
+      browserQueue: { holding: 'Claude', waiting: 2 },
+    });
+    expect(JSON.stringify(first)).not.toContain(dashboardToken);
+    expect(JSON.stringify(first)).not.toContain('secret');
+    expect(seenToken).toBe(dashboardToken);
+
+    body = { ...body, goals: { ...body.goals, applied: { value: 3, goal: 5 } } };
+    const refreshed = await nextFrame(child) as { type: string; summary: { goals: { applied: { value: number } } } };
+    expect(refreshed.type).toBe('jobhunt:summary');
+    expect(refreshed.summary.goals.applied.value).toBe(3);
+
+    dashboardStatus = 500;
+    const unavailable = await nextFrame(child) as { type: string; summary: unknown };
+    expect(unavailable).toEqual({ type: 'jobhunt:summary', summary: null });
   });
 
   it('bounds the offline queue and warns on stderr', async () => {

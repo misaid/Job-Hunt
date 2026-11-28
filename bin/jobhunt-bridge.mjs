@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
 import os from 'node:os';
+import path from 'node:path';
 import WebSocket from 'ws';
 import { nextChunkId } from './chunk-id.mjs';
 
@@ -19,6 +20,19 @@ const defaultTokenPath = process.platform === 'darwin'
   ? `${home}/Library/Application Support/Google/Chrome/NativeMessagingHosts/com.jobhunt.bridge.token`
   : `${home}/.config/google-chrome/NativeMessagingHosts/com.jobhunt.bridge.token`;
 const tokenPath = process.env.JOBHUNT_BRIDGE_TOKEN_PATH ?? defaultTokenPath;
+
+// The popup needs a few dashboard numbers, but it must never see the dashboard
+// token. This process already lives on the desktop with both credentials, so it
+// reads the dashboard token itself and forwards only the reduced result.
+const dataDir = process.env.LINKEDIN_MCP_DATA_DIR?.trim() || path.join(home, '.local', 'share', 'linkedin-mcp');
+const dashboardTokenPath = process.env.JOBHUNT_BRIDGE_DASHBOARD_TOKEN_PATH ?? path.join(dataDir, 'dashboard-token');
+const dashboardPortRaw = process.env.LINKEDIN_MCP_DASHBOARD_PORT?.trim();
+const dashboardPort = dashboardPortRaw === undefined || dashboardPortRaw === ''
+  ? 8787
+  : Number(dashboardPortRaw);
+const dashboardUrl = process.env.JOBHUNT_BRIDGE_DASHBOARD_URL?.trim()
+  || `http://127.0.0.1:${Number.isInteger(dashboardPort) && dashboardPort > 0 && dashboardPort < 65_536 ? dashboardPort : 8787}/api/summary`;
+const summaryMs = Math.max(20, Number(process.env.JOBHUNT_BRIDGE_SUMMARY_MS ?? 10_000) || 10_000);
 
 let token = '';
 try {
@@ -44,11 +58,61 @@ const CHUNK_BYTES = 480_000;
 let ws = null;
 let reconnectTimer = null;
 let pingTimer = null;
+let summaryTimer = null;
+let refreshingSummary = false;
 let attempts = 0;
 const queue = [];
 
 function warn(message) {
   process.stderr.write(`jobhunt bridge: ${message}\n`);
+}
+
+const SUMMARY_GOALS = ['applied', 'invites', 'messages'];
+
+function summaryCount(value) {
+  return Number.isInteger(value) && value >= 0 && value <= 1_000_000 ? value : null;
+}
+
+/** Dashboard -> popup: the five fields the popup shows and nothing else. */
+function compactSummary(payload) {
+  if (payload === null || typeof payload !== 'object') return null;
+  const goals = {};
+  for (const key of SUMMARY_GOALS) {
+    const current = summaryCount(payload.goals?.[key]?.value);
+    const goal = summaryCount(payload.goals?.[key]?.goal);
+    if (current === null || goal === null) return null;
+    goals[key] = { value: current, goal };
+  }
+  const needsAttention = summaryCount(payload.counts?.pendingApprovals);
+  const groups = Array.isArray(payload.rungs?.groups) ? payload.rungs.groups : [];
+  const replied = groups.find((group) => group?.rung === 'replied_awaiting');
+  const repliesWaiting = Array.isArray(replied?.entries)
+    ? summaryCount(replied.entries.filter((entry) => entry !== null && typeof entry === 'object' && typeof entry.personId === 'string').length)
+    : null;
+  const waiting = summaryCount(payload.browserQueue?.waiting);
+  const holding = typeof payload.browserQueue?.holding === 'string'
+    ? payload.browserQueue.holding.trim().slice(0, 80)
+    : null;
+  if (needsAttention === null || repliesWaiting === null || waiting === null) return null;
+  return { goals, needsAttention, repliesWaiting, browserQueue: { holding, waiting } };
+}
+
+async function refreshSummary() {
+  if (refreshingSummary) return;
+  refreshingSummary = true;
+  try {
+    const dashboardToken = fs.readFileSync(dashboardTokenPath, 'utf8').trim();
+    if (!/^[a-f0-9]{48}$/.test(dashboardToken)) throw new Error('invalid dashboard token');
+    const response = await fetch(dashboardUrl, { headers: { 'x-dashboard-token': dashboardToken } });
+    if (!response.ok) throw new Error(`dashboard summary failed: ${response.status}`);
+    const summary = compactSummary(await response.json());
+    writeFrame({ type: 'jobhunt:summary', summary });
+  } catch {
+    // A stopped dashboard clears the popup figures without taking down CDP traffic.
+    writeFrame({ type: 'jobhunt:summary', summary: null });
+  } finally {
+    refreshingSummary = false;
+  }
 }
 
 function writeFrame(message) {
@@ -100,6 +164,8 @@ function connect() {
     pingTimer = setInterval(() => {
       if (ws?.readyState === WebSocket.OPEN) ws.ping();
     }, pingMs);
+    void refreshSummary();
+    summaryTimer = setInterval(() => { void refreshSummary(); }, summaryMs);
   });
   ws.on('message', (raw) => {
     let message;
@@ -108,6 +174,7 @@ function connect() {
   });
   ws.on('close', () => {
     if (pingTimer !== null) { clearInterval(pingTimer); pingTimer = null; }
+    if (summaryTimer !== null) { clearInterval(summaryTimer); summaryTimer = null; }
     ws = null;
     scheduleReconnect();
   });
@@ -149,6 +216,10 @@ function shutdown() {
   if (pingTimer !== null) {
     clearInterval(pingTimer);
     pingTimer = null;
+  }
+  if (summaryTimer !== null) {
+    clearInterval(summaryTimer);
+    summaryTimer = null;
   }
   ws?.close();
   process.exit(0);
