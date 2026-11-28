@@ -17,17 +17,18 @@ This is the real-Chrome runbook for the extension bridge. It uses the actual MCP
 
 ## One-time local setup
 
-Use a separate terminal for the server. The installed systemd service is stopped and does not set `JOBHUNT_BROWSER`, so extension mode needs a manual serve.
+Use a separate terminal for the server. The installed systemd service is stopped, so the central `jobhunt serve` process is started manually. `jobhunt serve` now defaults to the extension bridge; the explicit variable is optional but harmless.
 
 ```bash
-cd /home/archmo/.local/share/opencode/worktree/71c602/feat/extension-bridge
+cd /path/to/jobhunt
 
 pkill -f '[n]pm run serve|[t]sx src/serve.ts' || true
 rm -f /home/archmo/.local/share/linkedin-mcp/mcp.lock
-JOBHUNT_BROWSER=extension \
 LINKEDIN_MCP_ALLOWED_HOSTS=archlinux.taild0d1fe.ts.net \
 npm run serve
 ```
+
+The retained headless Chromium is deprecated and only used when `JOBHUNT_BROWSER=headless` is set explicitly, or in a stdio client that has no extension bridge.
 
 Expected endpoints:
 

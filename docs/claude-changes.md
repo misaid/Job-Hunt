@@ -42,4 +42,4 @@ Read this if you already know jobhunt from before PR #9 (merged 2026-11-12). The
 Outreach **Triage mode** (J/K/D/R/S; R only opens the review dialog) and **Snooze** (replaces Skip, with a real Undo and a "Snoozed (N)" group); **Rejected pool** on the Board with Restore; **stage ageing** and a **stage timeline** on jobs; **command palette** (Ctrl/Cmd-K, `?` for shortcuts; navigation only); drafts survive tab switches; gzip + long-cache assets; self-hosted fonts.
 
 ## 7. Unchanged rules
-Nothing sends without a prepared approval; humanizer enforced; caps and quiet hours apply; one headless Chromium owned by the service.
+Nothing sends without a prepared approval; humanizer enforced; caps and quiet hours apply; one owned Chrome tab driven by the service, with the old headless Chromium retained only as a deprecated fallback.

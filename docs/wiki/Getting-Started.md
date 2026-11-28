@@ -66,7 +66,7 @@ Then run `/jobhunt:setup` (it also runs on its own, inline, the first time any j
 | Step | What it does |
 |---|---|
 | Build | The repository does not commit `dist/` or `node_modules/`, so a fresh install is built once in the plugin directory: `npm ci && npm run build`. |
-| `jobhunt bootstrap` | Installs dependencies and builds if that has not happened, and fetches the Playwright Chromium browser (the headless browser the service uses for LinkedIn). Safe to repeat. |
+| `jobhunt bootstrap` | Installs dependencies and builds if that has not happened. With `--extension-id <id>` it installs the native host for the owned Chrome tab used by `jobhunt serve`; without it, it also fetches Playwright Chromium for the deprecated headless fallback. Safe to repeat. |
 | Data folder | Creates `~/.jobhunt` (or `JOBHUNT_DIR`). Offers to import an old `~/.proficiently` folder. |
 | Interview and files | Your folder of resume variants (and an optional base cover letter), job preferences in your order of preference, optional LinkedIn contacts export, a work history interview and an answer bank for application forms. |
 | `jobhunt doctor` | Checks Node, `pdflatex`, whether the service is installed and running, whether the MCP endpoint answers, the saved browser profile, Chromium and the Claude Code registration. It never launches a browser. A `FAIL` must be fixed; a `warn` is reported as a gap. |
