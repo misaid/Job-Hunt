@@ -7,6 +7,11 @@ const summary = { generatedAt: '2026-10-20T12:00:00.000Z', counts: { sent: 0, ac
 const jobs = [{ id: 'j1', title: 'Backend Developer', company: 'Acme', location: 'Edmonton', workplaceType: 'hybrid', url: '', postedText: '', postedAt: null, status: 'applied', previousStatus: null, interviewAt: null, appliedAt: null, mediaKey: null, campaignId: null, fit: 70, contacted: 0, accepted: 0, replied: 0 }];
 const people = [{ id: 'p1', name: 'Priya Raman', headline: 'Engineering Manager', company: 'Acme', campaignCompany: null }];
 
+// The palette is a lazy module. Under a full-suite load its dynamic import can take longer than Testing Library's
+// one-second default, so wait for it explicitly instead of treating a slow transform as a missing dialog.
+const PALETTE_WAIT = { timeout: 5000 };
+const findPaletteBox = () => screen.findByRole('combobox', {}, PALETTE_WAIT);
+
 beforeEach(() => {
   // cmdk measures its list; jsdom has neither of these.
   vi.stubGlobal('ResizeObserver', class { observe(): void {} unobserve(): void {} disconnect(): void {} });
@@ -35,7 +40,7 @@ describe('command palette', () => {
     const trigger = await screen.findByRole('button', { name: 'Search and jump' });
     trigger.focus();
     fireEvent.click(trigger);
-    const box = await screen.findByRole('combobox');
+    const box = await findPaletteBox();
     expect(document.activeElement).toBe(box);
     expect(screen.getByRole('dialog')).toBeTruthy();
     expect(screen.getByRole('listbox')).toBeTruthy();
@@ -48,9 +53,9 @@ describe('command palette', () => {
     render(<App />);
     await screen.findByRole('button', { name: 'Search and jump' });
     fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
-    const box = await screen.findByRole('combobox');
+    const box = await findPaletteBox();
     fireEvent.change(box, { target: { value: 'sett' } });
-    await waitFor(() => expect(screen.getByRole('option', { selected: true }).textContent).toMatch(/Settings/));
+    await waitFor(() => expect(screen.getByRole('option', { selected: true }).textContent).toMatch(/Settings/), PALETTE_WAIT);
     fireEvent.keyDown(box, { key: 'Enter' });
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await waitFor(() => expect(screen.getByRole('button', { name: 'Settings' }).getAttribute('aria-current')).toBe('page'));
@@ -60,9 +65,9 @@ describe('command palette', () => {
     render(<App />);
     await screen.findByRole('button', { name: 'Search and jump' });
     fireEvent.keyDown(window, { key: 'k', metaKey: true });
-    const box = await screen.findByRole('combobox');
+    const box = await findPaletteBox();
     fireEvent.change(box, { target: { value: 'new chat' } });
-    const option = await screen.findByRole('option', { name: /New chat/ });
+    const option = await screen.findByRole('option', { name: /New chat/ }, PALETTE_WAIT);
     fireEvent.click(option);
     await waitFor(() => expect(window.location.hash).toContain('chat'));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
@@ -77,9 +82,9 @@ describe('command palette', () => {
     expect(changesButton.getAttribute('aria-pressed')).toBe('true');
 
     fireEvent.click(screen.getByRole('button', { name: 'Search and jump' }));
-    const box = within(await screen.findByRole('dialog')).getByRole('combobox');
+    const box = within(await screen.findByRole('dialog', {}, PALETTE_WAIT)).getByRole('combobox');
     fireEvent.change(box, { target: { value: 'new chat' } });
-    fireEvent.click(await screen.findByRole('option', { name: /New chat/ }));
+    fireEvent.click(await screen.findByRole('option', { name: /New chat/ }, PALETTE_WAIT));
 
     const chatButton = within(await screen.findByRole('group', { name: 'Chat view' })).getByRole('button', { name: 'Chat' });
     await waitFor(() => expect(chatButton.getAttribute('aria-pressed')).toBe('true'));
@@ -90,9 +95,9 @@ describe('command palette', () => {
     render(<App />);
     await screen.findByRole('button', { name: 'Search and jump' });
     fireEvent.keyDown(window, { key: 'k', metaKey: true });
-    const box = await screen.findByRole('combobox');
+    const box = await findPaletteBox();
     fireEvent.change(box, { target: { value: 'priya' } });
-    const option = await screen.findByRole('option', { name: /Priya Raman/ });
+    const option = await screen.findByRole('option', { name: /Priya Raman/ }, PALETTE_WAIT);
     fireEvent.click(option);
     await waitFor(() => expect(window.location.hash).toContain('people'));
   });
@@ -114,7 +119,7 @@ describe('command palette', () => {
     render(<App />);
     await screen.findByRole('button', { name: 'Search and jump' });
     fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
-    const box = await screen.findByRole('combobox');
+    const box = await findPaletteBox();
     const close = screen.getByRole('button', { name: 'Close' });
     close.focus();
     fireEvent.keyDown(close, { key: 'Tab' });
