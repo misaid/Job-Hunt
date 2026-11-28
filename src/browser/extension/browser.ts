@@ -425,7 +425,8 @@ export class CdpExtensionBrowser implements Browser {
             continue;
           }
         }
-        return undefined;
+        // LinkedIn can briefly surface the previous thread after Message is clicked. Keep polling
+        // for the verified recipient until the deadline instead of failing on a stale bubble.
       }
       await this.waitForConversation(CONVERSATION_POLL_MS, deadline);
     }
@@ -463,10 +464,16 @@ export class CdpExtensionBrowser implements Browser {
     }
   }
 
+  /** Close whatever LinkedIn restored on profile load; closeOverlay keeps unsent drafts intact. */
+  private async clearRestoredConversations(): Promise<void> {
+    await this.closeOverlay().catch(() => undefined);
+  }
+
   private async openThread(slug: string, recipientName: string): Promise<ConversationScope> {
     await this.navigate(LINKEDIN.profile(slug), 'thread-precheck');
     await this.assertOnProfile(slug);
     await this.assertThreadProfile(slug);
+    await this.clearRestoredConversations();
     const scope = await this.openConversation(recipientName);
     // A restored thread can render its history a moment after the bubble appears.
     await this.page.waitForSelector(this.scoped(scope, SELECTORS.sentMessageBody), 5_000).catch(() => undefined);
@@ -474,25 +481,28 @@ export class CdpExtensionBrowser implements Browser {
   }
 
   async readThread(slug: string, recipientName: string): Promise<ThreadMessage[]> {
-    const scope = await this.openThread(slug, recipientName);
+    let scope: ConversationScope | undefined;
     try {
+      scope = await this.openThread(slug, recipientName);
       return parseThreadHtml(await this.page.htmlOf({ pinned: scope.pin }));
     } finally {
-      await this.release(scope);
+      if (scope !== undefined) await this.release(scope);
+      await this.closeOverlay().catch(() => undefined);
     }
   }
 
   async readThreadFull(slug: string, recipientName: string, opts?: ReadThreadOptions): Promise<ThreadRead> {
-    const scope = await this.openThread(slug, recipientName);
+    let scope: ConversationScope | undefined;
     try {
-      const snapshot = async (): Promise<ThreadMessage[]> => parseThreadHtml(await this.page.htmlOf({ pinned: scope.pin }));
+      scope = await this.openThread(slug, recipientName);
+      const snapshot = async (): Promise<ThreadMessage[]> => parseThreadHtml(await this.page.htmlOf({ pinned: scope!.pin }));
       let messages = await snapshot();
       if (opts === undefined) return { messages, reachedTop: false };
       const maxMessages = opts.maxMessages ?? 200;
       const maxSteps = opts.maxSteps ?? 25;
       let reachedTop = false;
       let stagnant = 0;
-      const scroller = this.scoped(scope, SELECTORS.messageListScroller);
+      const scroller = this.scoped(scope!, SELECTORS.messageListScroller);
       for (let step = 0; step < maxSteps; step += 1) {
         if (opts.stopWhen?.(messages) || messages.length >= maxMessages) break;
         const before = messages.map((message) => JSON.stringify(message)).join('\n');
@@ -506,7 +516,8 @@ export class CdpExtensionBrowser implements Browser {
       }
       return { messages: messages.slice(0, maxMessages), reachedTop };
     } finally {
-      await this.release(scope);
+      if (scope !== undefined) await this.release(scope);
+      await this.closeOverlay().catch(() => undefined);
     }
   }
 
@@ -559,6 +570,7 @@ export class CdpExtensionBrowser implements Browser {
     await this.assertOnProfile(slug);
     let scope: ConversationScope | undefined;
     try {
+      await this.clearRestoredConversations();
       await this.page.click(MESSAGE_CONTROL);
       const conversationDeadline = this.deadline(CONVERSATION_TIMEOUT_MS);
       scope = await this.findConversation(recipientName, conversationDeadline);

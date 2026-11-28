@@ -34,6 +34,8 @@ interface ParityOptions {
   counts?: Record<string, number>;
   captures?: MediaCaptureInput[];
   failWrite?: boolean;
+  now?: () => Date;
+  onEvaluate?: (expression: string) => void;
 }
 
 class ParityChannel implements CdpChannel {
@@ -57,6 +59,7 @@ class ParityChannel implements CdpChannel {
 
   send(msg: CdpRequest): void {
     this.sent.push(msg);
+    if (msg.method === 'Runtime.evaluate') this.options.onEvaluate?.(String(msg.params?.expression ?? ''));
     if (this.options.failWrite && msg.method === 'Input.insertText') throw new Error('raw CDP write exploded');
     if (msg.method === 'Input.insertText') this.pendingText = String(msg.params?.text ?? '');
     if (msg.method === 'Input.dispatchMouseEvent' && msg.params?.type === 'mouseReleased' && this.pendingText !== undefined) {
@@ -231,6 +234,7 @@ function harness(options: ParityOptions = {}): { browser: CdpExtensionBrowser; c
   const channel = new ParityChannel(options);
   const browser = new CdpExtensionBrowser(createCdpTransport(channel), {
     artifactsDir: dir,
+    now: options.now,
     media: {
       async capture(input, writePng) {
         captures.push(input);
@@ -373,7 +377,16 @@ describe('browser method parity', () => {
   });
 
   it('does not let a profile-page header satisfy the conversation recipient guard', async () => {
-    const { browser } = harness({ bubbles: 1, headers: ['Grace Hopper'], html: profileHtml });
+    let now = new Date('2026-01-01T00:00:00.000Z');
+    const { browser } = harness({
+      bubbles: 1,
+      headers: ['Grace Hopper'],
+      html: profileHtml,
+      now: () => now,
+      onEvaluate: (expression) => {
+        if (expression.includes('msg-overlay-conversation-bubble')) now = new Date(now.getTime() + 20_000);
+      },
+    });
     await expect(browser.readThread('dana-reed', 'Dana Reed')).rejects.toMatchObject({ code: 'WRONG_RECIPIENT' });
   });
 

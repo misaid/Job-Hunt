@@ -23,6 +23,7 @@ interface StubOptions {
   profileLinks?: string[];
   geo?: unknown;
   now?: () => Date;
+  onEvaluate?: (expression: string) => void;
 }
 
 class StubChannel implements CdpChannel {
@@ -36,6 +37,7 @@ class StubChannel implements CdpChannel {
   private readonly headers: string[];
   private readonly profileLinks: string[];
   private readonly geo: unknown;
+  private readonly onEvaluate?: (expression: string) => void;
   private pinCounter = 0;
 
   constructor(opts: StubOptions = {}) {
@@ -44,10 +46,12 @@ class StubChannel implements CdpChannel {
     this.headers = opts.headers ?? ['Dana Reed'];
     this.profileLinks = opts.profileLinks ?? [];
     this.geo = opts.geo ?? [{ id: '1041001', displayName: 'Denver, Colorado' }];
+    this.onEvaluate = opts.onEvaluate;
   }
 
   send(msg: CdpRequest): void {
     this.sent.push(msg);
+    if (msg.method === 'Runtime.evaluate') this.onEvaluate?.(String(msg.params?.expression ?? ''));
     const result = this.resultFor(msg);
     Promise.resolve().then(() => this.handler?.({ id: msg.id, result }));
   }
@@ -173,8 +177,16 @@ describe('CdpExtensionBrowser reads', () => {
     expect(channel.navigations().some((url) => url.includes('geoId=1041001'))).toBe(true);
   });
 
-  it('refuses to read a thread when the open conversation belongs to someone else', async () => {
-    const { browser } = browserFor({ htmlOverride: threadHtml, headers: ['Grace Hopper'] });
+  it('refuses to read a thread when no matching conversation appears', async () => {
+    let now = new Date('2026-01-01T00:00:00.000Z');
+    const { browser } = browserFor({
+      htmlOverride: threadHtml,
+      headers: ['Grace Hopper'],
+      now: () => now,
+      onEvaluate: (expression) => {
+        if (expression.includes('msg-overlay-conversation-bubble')) now = new Date(now.getTime() + 20_000);
+      },
+    });
     await expect(browser.readThread('dana-reed', 'Dana Reed')).rejects.toMatchObject({ code: 'WRONG_RECIPIENT' });
   });
 
