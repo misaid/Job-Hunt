@@ -174,12 +174,15 @@ export class CdpExtensionBrowser implements Browser {
     if (fromUrl) return fromUrl;
     if (input.companyUrl && isCompanyPageUrl(input.companyUrl)) {
       const html = await this.navigate(input.companyUrl.split('?')[0] as string, 'company');
+      await this.captureScopedMedia('company', companyMediaKey(input.company), 'company_page', 'main');
       const id = parseCompanyIdFromHtml(html, companySlugFromUrl(input.companyUrl));
       if (id) return id;
     } else {
       const slug = parseSoleCompanySlugFromSearchHtml(await this.navigate(LINKEDIN.companyLookup(input.company), 'company-search'));
       if (slug) {
-        const id = parseCompanyIdFromHtml(await this.navigate(LINKEDIN.companyPage(slug), 'company'), slug);
+        const html = await this.navigate(LINKEDIN.companyPage(slug), 'company');
+        await this.captureScopedMedia('company', companyMediaKey(input.company), 'company_page', 'main');
+        const id = parseCompanyIdFromHtml(html, slug);
         if (id) return id;
       }
     }
@@ -267,16 +270,18 @@ export class CdpExtensionBrowser implements Browser {
     const html = await this.navigate(LINKEDIN.jobsSearch(input.keywords, place.id), 'jobs');
     const landed = await this.page.url();
     if (!landed.includes(`geoId=${place.id}`)) {
-      throw new AppError(
+      await this.diagnose('jobs', new AppError(
         'SELECTOR_FAILED',
         `LinkedIn did not apply the location "${place.displayName}" to the job search`,
         'LinkedIn changed its job search page, so the results would be for a different place and were not returned. Nothing was saved.',
         { step: 'jobs-location' },
-      );
+      ));
     }
     const parsed: RawJob[] = parseJobsHtml(html, this.now());
     if (parsed.length === 0 && !looksLikeNoResultsPage(html)) {
-      throw new AppError('SELECTOR_FAILED', 'the jobs page contained no recognizable postings', 'Open LinkedIn manually and retry.', { step: 'jobs' });
+      await this.diagnose('jobs', new AppError(
+        'SELECTOR_FAILED', 'the jobs page contained no recognizable postings', 'Open LinkedIn manually and retry.', { step: 'jobs' },
+      ));
     }
     return { ...selectRecentJobs(parsed, input.limit === undefined ? {} : { limit: input.limit }), searchedLocation: place.displayName };
   }
@@ -288,12 +293,12 @@ export class CdpExtensionBrowser implements Browser {
     const html = await this.navigate(url, 'job-detail');
     const parsed = parseJobDetailHtml(html);
     if (parsed.description === '') {
-      throw new AppError(
+      await this.diagnose('job-detail', new AppError(
         'SELECTOR_FAILED',
         'the job page contained no recognizable description',
         'Open the posting manually; the description may be behind a login wall or a changed layout. No campaign was created.',
         { step: 'job-detail', url },
-      );
+      ));
     }
     return parsed;
   }
@@ -788,10 +793,13 @@ export class CdpExtensionBrowser implements Browser {
         }
         await this.page.fill(SELECTORS.noteTextarea, note);
       }
-      if (!(await this.page.waitForSelector(SELECTORS.sendButton, 10_000))) {
+      const sendControl: SelectorSpec = {
+        role: 'button', nameRegex: SELECTORS.sendButton.source, nameFlags: SELECTORS.sendButton.flags,
+      };
+      if (!(await this.page.waitForSelector(sendControl, 10_000))) {
         throw new AppError('INVITE_UNAVAILABLE', 'the invitation dialog had no Send control', 'Nothing was sent. Open the profile manually and retry.', { step: 'invite-send' });
       }
-      await this.page.click(SELECTORS.sendButton);
+      await this.page.clickVerifiedNode(sendControl);
       const confirmed = await this.page.waitForSelector(SELECTORS.pendingBadge, 10_000);
       return { status: confirmed ? 'sent' : 'ambiguous' };
     } catch (err) {
@@ -809,6 +817,14 @@ export class CdpExtensionBrowser implements Browser {
       const overlay = await this.clearRestoredConversations();
       const conversationDeadline = this.deadline(CONVERSATION_TIMEOUT_MS);
       if (overlay.drafts.length > 0) {
+        if (!overlay.complete) {
+          throw new AppError(
+            'STALE_THREAD',
+            `the conversation overlay could not be fully inspected while a draft was preserved (${overlay.drafts.join(', ')})`,
+            'Nothing was sent. Finish or discard that draft in LinkedIn, call close_overlay, then retry.',
+            { step: 'message-precheck', drafts: overlay.drafts, remaining: overlay.remaining },
+          );
+        }
         scope = await this.findConversationWithDraft(recipientName, text, conversationDeadline);
         if (scope === undefined) {
           throw new AppError(
@@ -818,6 +834,15 @@ export class CdpExtensionBrowser implements Browser {
             { step: 'message-precheck', drafts: overlay.drafts },
           );
         }
+      } else if (!overlay.complete) {
+        // A fully inspected overlay may keep an empty bubble open; the pinned recipient check below
+        // handles that. Only an inspection that could not account for the bubbles is unsafe to send after.
+        throw new AppError(
+          'SELECTOR_FAILED',
+          'could not verify that no restored conversation was left open before sending',
+          'Nothing was sent. Call close_overlay, then retry.',
+          { step: 'message-precheck', remaining: overlay.remaining },
+        );
       }
       if (scope === undefined) {
         scope = await this.clickMessageAndFindConversation(recipientName, conversationDeadline);
@@ -960,26 +985,26 @@ export class CdpExtensionBrowser implements Browser {
 
   /**
    * Capture the best image inside `scope`, clipped to its rectangle. Never breaks the parent read:
-   * `located` distinguishes "no usable image" from a sink that deliberately skipped a recorded file.
+   * `located` distinguishes "no usable image" from a sink/screenshot failure after one was found.
    */
   private async captureScopedMedia(
     kind: MediaKind, key: string, source: MediaSource, scope: string,
-  ): Promise<{ record?: MediaRecord; located: boolean }> {
+  ): Promise<{ record?: MediaRecord; located: boolean; error?: unknown }> {
     let located = false;
     try {
+      const selector = mediaImagesSelector(scope);
+      const images = await this.page.resolve(selector);
+      const chosen = pickMediaImageIndex(images.map((image) => image.src), kind);
+      if (chosen === undefined) return { located };
+      located = true;
+      const rect = await this.page.rect({ selector, index: chosen });
       const record = await this.media.capture({ kind, key, source }, async (absPath) => {
-        const selector = mediaImagesSelector(scope);
-        const images = await this.page.resolve(selector);
-        const chosen = pickMediaImageIndex(images.map((image) => image.src), kind);
-        if (chosen === undefined) throw new Error('no usable image in scope');
-        located = true;
-        const rect = await this.page.rect({ selector, index: chosen });
         await this.page.screenshot({ path: absPath, clip: rect });
       });
       return { record, located };
-    } catch {
+    } catch (err) {
       // A missing image or unwritable file must not fail the read doing the work.
-      return { located };
+      return { located, error: err };
     }
   }
 
@@ -990,7 +1015,16 @@ export class CdpExtensionBrowser implements Browser {
       throw new AppError('SESSION_EXPIRED', 'LinkedIn redirected to a login or verification page.', `To refresh the session, ${LOGIN_STEPS}. Then retry.`);
     }
     const capture = await this.captureScopedMedia('company', companyMediaKey(input.company), 'company_page', 'main');
-    if (capture.located) return;
+    if (capture.record !== undefined) return;
+    if (capture.located) {
+      const cause = capture.error instanceof Error ? capture.error.message : 'the media sink did not record a file';
+      await this.diagnose('company-media', new AppError(
+        'SELECTOR_FAILED',
+        `the company logo was found but could not be captured (${cause})`,
+        'The logo file could not be written. Nothing was sent.',
+        { step: 'company-media', cause },
+      ));
+    }
     const inMain = await this.page.count('main img').catch(() => -1);
     const anywhere = await this.page.count('img').catch(() => -1);
     const title = (await this.page.title().catch(() => '')).slice(0, 60);

@@ -20,6 +20,8 @@ interface MediaOptions {
   mainImages?: Image[];
   cardImages?: Record<string, Image[]>;
   failNavigate?: boolean;
+  /** Simulate a located logo whose screenshot cannot be written. */
+  failScreenshot?: boolean;
 }
 
 function argumentAt(expression: string, method: string): unknown {
@@ -59,15 +61,18 @@ class MediaChannel implements CdpChannel {
   private readonly mainImages: Image[];
   private readonly cardImages: Record<string, Image[]>;
   private readonly failNavigate: boolean;
+  private readonly failScreenshot: boolean;
 
   constructor(opts: MediaOptions = {}) {
     this.mainImages = opts.mainImages ?? [];
     this.cardImages = opts.cardImages ?? {};
     this.failNavigate = opts.failNavigate ?? false;
+    this.failScreenshot = opts.failScreenshot ?? false;
   }
 
   send(msg: CdpRequest): void {
     if (this.failNavigate && msg.method === 'Page.navigate') throw new Error('navigation exploded');
+    if (this.failScreenshot && msg.method === 'Page.captureScreenshot') throw new Error('screenshot exploded');
     if (msg.method === 'Page.navigate') {
       this.url = String(msg.params?.url ?? '');
       queueMicrotask(() => {
@@ -181,6 +186,18 @@ describe('CdpExtensionBrowser media and artifacts', () => {
     expect(channel.screenshots[0]?.clip).toEqual(logo.rect);
     expect(fs.existsSync(path.join(dir, '1.png'))).toBe(true);
     expect(channel.scopes.some((scope) => scope.includes('main img'))).toBe(true);
+  });
+
+  it('reports an explicit company capture that found a logo but could not write it', async () => {
+    const { browser } = browserFor({ mainImages: [logo], failScreenshot: true });
+    await expect(browser.captureCompanyMedia({ company: 'Acme, Inc.', pageUrl: 'https://www.linkedin.com/company/2711891/' }))
+      .rejects.toMatchObject({ code: 'SELECTOR_FAILED' });
+  });
+
+  it('does not break a profile read when a best-effort screenshot fails', async () => {
+    const { browser, seen } = browserFor({ mainImages: [photo], failScreenshot: true });
+    await expect(browser.getProfile('dana-reed')).resolves.toMatchObject({ profileSlug: 'dana-reed' });
+    expect(seen).toEqual([{ kind: 'person', key: 'dana-reed', source: 'profile' }]);
   });
 
   it('captures the scoped profile photo during getProfile', async () => {
