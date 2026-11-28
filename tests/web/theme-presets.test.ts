@@ -96,4 +96,58 @@ describe('theme presets', () => {
     expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
     expect(document.documentElement.getAttribute('data-tone')).toBe('slate');
   });
+
+  it('applies each community preset with its base theme and tone', () => {
+    const cases = [
+      ['rose-pine', 'dark', 'rose-pine'],
+      ['nord', 'dark', 'nord'],
+      ['catppuccin', 'dark', 'catppuccin'],
+      ['dracula', 'dark', 'dracula'],
+      ['gruvbox', 'dark', 'gruvbox'],
+      ['tokyo-night', 'dark', 'tokyo-night'],
+      ['solarized-light', 'light', 'solarized-light'],
+      ['solarized-dark', 'dark', 'solarized-dark'],
+    ] as const;
+    for (const [preset, theme, tone] of cases) {
+      setPreset(preset);
+      expect(readPreset()).toBe(preset);
+      expect(document.documentElement.getAttribute('data-theme')).toBe(theme);
+      expect(document.documentElement.getAttribute('data-tone')).toBe(tone);
+    }
+  });
+
+  it('the shipped v4 boot script applies every preset, including companions, before React runs', async () => {
+    const { readFileSync } = await import('node:fs');
+    const boot = readFileSync('src/web/public/assets/theme-boot-v4.js', 'utf8');
+    const cases = [
+      ['system', 'light', null],
+      ['light', 'light', null],
+      ['dark', 'dark', null],
+      ['dim', 'dark', 'dim'],
+      ['sepia', 'light', 'sepia'],
+      ['slate', 'dark', 'slate'],
+      ['rose-pine', 'dark', 'rose-pine'],
+      ['nord', 'dark', 'nord'],
+      ['catppuccin', 'dark', 'catppuccin'],
+      ['dracula', 'dark', 'dracula'],
+      ['gruvbox', 'dark', 'gruvbox'],
+      ['tokyo-night', 'dark', 'tokyo-night'],
+      ['solarized-light', 'light', 'solarized-light'],
+      ['solarized-dark', 'dark', 'solarized-dark'],
+      ['rose-pine-dawn', 'light', 'rose-pine-dawn'],
+      ['nord-light', 'light', 'nord-light'],
+      ['catppuccin-latte', 'light', 'catppuccin-latte'],
+      ['dracula-light', 'light', 'dracula-light'],
+      ['gruvbox-light', 'light', 'gruvbox-light'],
+      ['tokyo-night-light', 'light', 'tokyo-night-light'],
+    ] as const;
+    for (const [preset, theme, tone] of cases) {
+      localStorage.setItem('jh-theme-preset', preset);
+      document.documentElement.removeAttribute('data-tone');
+      // eslint-disable-next-line no-new-func
+      new Function(boot)();
+      expect(document.documentElement.getAttribute('data-theme')).toBe(theme);
+      expect(document.documentElement.getAttribute('data-tone')).toBe(tone);
+    }
+  });
 });

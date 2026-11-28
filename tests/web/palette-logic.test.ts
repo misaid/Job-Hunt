@@ -13,9 +13,9 @@ const data = {
 } satisfies PaletteData;
 
 describe('palette entries', () => {
-  it('lists the seven tabs and the help entry with no query', () => {
+  it('lists the seven tabs, New chat and the help entry with no query', () => {
     const labels = searchEntries('', data).map((e) => e.label);
-    expect(labels).toEqual(['Board', 'Outreach', 'Campaigns', 'People', 'Insights', 'Chat', 'Settings', 'Keyboard shortcuts']);
+    expect(labels).toEqual(['Board', 'Outreach', 'Campaigns', 'People', 'Insights', 'Chat', 'Settings', 'New chat', 'Keyboard shortcuts']);
   });
 
   it('finds people, jobs and campaigns, grouped in a fixed order', () => {
@@ -33,15 +33,16 @@ describe('palette entries', () => {
     expect(scoreEntry(board, 'bo')).toBeGreaterThan(scoreEntry(people, 'go'));
   });
 
-  it('does not repeat the group on a Go to row', () => {
+  it('keeps the Go to rows uncluttered except for the New chat hint', () => {
     const goTo = staticEntries().filter((e) => e.group === 'Go to');
-    expect(goTo).toHaveLength(7);
-    expect(goTo.every((e) => e.hint === '')).toBe(true);
+    expect(goTo).toHaveLength(8);
+    expect(goTo.filter((e) => e.hint === '').map((e) => e.label)).toEqual(['Board', 'Outreach', 'Campaigns', 'People', 'Insights', 'Chat', 'Settings']);
+    expect(goTo.find((e) => e.label === 'New chat')?.hint).toBe('Start a fresh conversation');
   });
 
-  it('only ever navigates: no entry carries a send, approve, archive or delete action', () => {
+  it('only offers navigation or starting a chat: no entry sends, approves, archives or deletes', () => {
     const kinds = new Set([...staticEntries(), ...dataEntries(data)].map((e) => e.target.kind));
-    expect([...kinds].sort()).toEqual(['campaign', 'help', 'job', 'person', 'tab']);
+    expect([...kinds].sort()).toEqual(['campaign', 'help', 'job', 'new-chat', 'person', 'tab']);
   });
 
   it('wraps arrow movement', () => {

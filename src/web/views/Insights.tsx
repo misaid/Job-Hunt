@@ -4,13 +4,15 @@ import Performance, { type PerformanceProps } from '@/views/Performance';
 import { Panel } from '@/components/charts/chart-kit';
 import { NumberTicker } from '@/components/NumberTicker';
 import { formatCount, formatPercent } from '@/lib/format';
-import { HEAT_CLASS, heatLevel, rateTone, RATE_TONE_CLASS } from '@/lib/heat';
+import { HEAT_CLASS, HEAT_LEVELS, heatLevel, rateTone, RATE_TONE_CLASS } from '@/lib/heat';
 
 function Kpi({ id, label, icon: Icon, value, format, sub, hint, className = '' }: { id: string; label: string; icon: LucideIcon; value: number; format: (n: number) => string; sub?: string | undefined; hint?: string; className?: string }) {
   return (
     <div data-kpi={id} className={`surface-card card-pad flex flex-col rounded-2xl bg-surface ${className}`} {...(hint === undefined ? {} : { title: hint })}>
       <div className="flex items-center gap-2">
-        <Icon className="h-4 w-4 shrink-0 text-ink-muted" aria-hidden="true" />
+        <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-accent-soft text-accent-ink">
+          <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+        </span>
         <small className="text-xs font-bold text-ink-muted">{label}</small>
       </div>
       <b className={`mt-2 block text-2xl font-extrabold leading-tight tabular-nums ${value === 0 ? 'text-ink-muted' : 'text-ink'}`}><NumberTicker value={value} format={format} /></b>
@@ -105,25 +107,41 @@ export default function Insights(props: InsightsProps) {
           {payload.heatmap.max === 0 ? (
             <p className="empty text-sm text-ink-muted">No sends yet.</p>
           ) : (
+          <>
           <div className="grid flex-1 grid-cols-[2.5rem_repeat(4,minmax(0,1fr))] grid-rows-[auto_repeat(7,minmax(1.75rem,1fr))] gap-1 text-xs text-ink-muted">
             <span />
             {payload.heatmap.dayparts.map((part) => <span key={part} className="text-center">{part}</span>)}
             {payload.heatmap.rows.map((row) => (
               <div key={row.day} className="contents">
                 <span className="self-center">{row.day}</span>
-                {row.counts.map((count, index) => (
-                  <span
-                    key={index}
-                    role="img"
-                    aria-label={`${row.day} ${payload.heatmap.dayparts[index]}: ${count} sends`}
-                    className={`flex min-h-7 items-center justify-center rounded-md text-[11px] font-bold ${HEAT_CLASS[heatLevel(count, payload.heatmap.max)]}`}
-                  >
-                    {count === 0 ? '' : count}
-                  </span>
-                ))}
+                {row.counts.map((count, index) => {
+                  const level = heatLevel(count, payload.heatmap.max);
+                  return (
+                    <span
+                      key={index}
+                      role="img"
+                      data-heat-level={level}
+                      aria-label={`${row.day} ${payload.heatmap.dayparts[index]}: ${count} sends`}
+                      className={`flex min-h-7 items-center justify-center rounded-md text-[11px] font-bold ${HEAT_CLASS[level]}`}
+                    >
+                      {count === 0 ? '' : count}
+                    </span>
+                  );
+                })}
               </div>
             ))}
           </div>
+          {/* The ramp is relative, so say what the ends mean instead of leaving five unlabelled shades. */}
+          <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-line pt-2 text-[11px] text-ink-muted">
+            <span>Quiet</span>
+            <span className="flex items-center gap-1">
+              {HEAT_LEVELS.map((level) => (
+                <span key={level} data-heat-swatch={level} aria-hidden="true" className={`h-2.5 w-5 rounded-sm ${HEAT_CLASS[level]}`} />
+              ))}
+            </span>
+            <span>Busy</span>
+          </div>
+          </>
           )}
         </Panel>
 
@@ -137,7 +155,7 @@ export default function Insights(props: InsightsProps) {
                   {/* One accent for every bar: the label names the stage and the number is the content, so colour has nothing to add. */}
                   <span className="w-28 text-ink-muted">{row.label}</span>
                   <span className="h-2 flex-1 overflow-hidden rounded-full bg-surface-2">
-                    <span className="grow-x block h-full w-full rounded-full bg-primary" style={{ transform: `scaleX(${row.count / maxPipeline})` }} />
+                    <span className="grow-x block h-full w-full rounded-full bg-accent-ink" style={{ transform: `scaleX(${row.count / maxPipeline})` }} />
                   </span>
                   <b className={`w-6 text-right tabular-nums ${row.count === 0 ? 'text-ink-muted' : 'text-ink'}`}>{row.count}</b>
                 </li>

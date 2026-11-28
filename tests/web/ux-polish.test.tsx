@@ -312,32 +312,33 @@ function contrast(a: string, b: string): number {
 }
 
 describe('heatmap contrast', () => {
-  const tokens = css('tokens.css');
+  const heat = css('heat.css');
   const block = (start: string): Record<string, string> => {
-    const open = tokens.indexOf(start);
-    const body = tokens.slice(open, tokens.indexOf('}', open));
+    const open = heat.indexOf(start);
+    const body = heat.slice(open, heat.indexOf('}', open));
     return Object.fromEntries([...body.matchAll(/--jh-([\w-]+):\s*(#[0-9a-fA-F]{6})/g)].map((m) => [m[1] as string, m[2] as string]));
   };
   const light = block(':root {');
   const dark = block(':root[data-theme="dark"]');
-  const pairs = {
-    none: { ground: 'surface-2', ink: 'ink', klass: 'bg-surface-2' },
-    low: { ground: 'accent-soft', ink: 'accent-ink', klass: 'bg-accent-soft' },
-    high: { ground: 'accent', ink: 'on-accent', klass: 'bg-primary' },
-  } as const;
 
-  it('maps counts to a level, with the count always readable', () => {
-    expect(heatLevel(0, 4)).toBe('none');
-    expect(heatLevel(1, 4)).toBe('low');
-    expect(heatLevel(4, 4)).toBe('high');
+  it('maps counts to one of five levels', () => {
+    expect(heatLevel(0, 8)).toBe('none');
+    expect(heatLevel(1, 8)).toBe('low');
+    expect(heatLevel(4, 8)).toBe('mid');
+    expect(heatLevel(6, 8)).toBe('high');
+    expect(heatLevel(8, 8)).toBe('peak');
     expect(heatLevel(3, 0)).toBe('none');
   });
 
   for (const [theme, palette] of [['light', light], ['dark', dark]] as const) {
-    for (const [level, pair] of Object.entries(pairs)) {
+    for (const [index, level] of ['none', 'low', 'mid', 'high', 'peak'].entries()) {
       it(`${level} cells meet 4.5:1 in the ${theme} theme`, () => {
-        expect(contrast(palette[pair.ground] as string, palette[pair.ink] as string)).toBeGreaterThanOrEqual(4.5);
-        expect(HEAT_CLASS[level as keyof typeof HEAT_CLASS]).toContain(pair.klass);
+        const ground = palette[`heat-${index + 1}`] as string;
+        const ink = palette[`heat-${index + 1}-ink`] as string;
+        expect(ground).toMatch(/^#[0-9a-f]{6}$/);
+        expect(ink).toMatch(/^#[0-9a-f]{6}$/);
+        expect(contrast(ground, ink)).toBeGreaterThanOrEqual(4.5);
+        expect(HEAT_CLASS[level as keyof typeof HEAT_CLASS]).toBe(`bg-heat-${index + 1} text-heat-${index + 1}-ink`);
       });
     }
   }

@@ -104,6 +104,56 @@ describe('neutral theme tokens', () => {
     assertAA(slate, 'slate');
   });
 
+  for (const [tone, expected] of [
+    ['rose-pine', {
+      canvas: '#191724', surface: '#1f1d2e', 'surface-2': '#26233a', line: '#3b3653',
+      ink: '#e0def4', 'ink-muted': '#908caa', accent: '#9ccfd8', 'on-accent': '#191724',
+      'accent-soft': '#26233a', 'accent-ink': '#9ccfd8', brand: '#c4a7e7',
+    }],
+    ['nord', {
+      canvas: '#2e3440', surface: '#3b4252', 'surface-2': '#434c5e', line: '#4c566a',
+      ink: '#eceff4', 'ink-muted': '#d8dee9', accent: '#88c0d0', 'on-accent': '#2e3440',
+      'accent-soft': '#434c5e', 'accent-ink': '#a8d8e6', brand: '#5e81ac',
+    }],
+    ['gruvbox', {
+      canvas: '#1d2021', surface: '#282828', 'surface-2': '#3c3836', line: '#504945',
+      ink: '#fbf1c7', 'ink-muted': '#d5c4a1', accent: '#fabd2f', 'on-accent': '#1d2021',
+      'accent-soft': '#3c3836', 'accent-ink': '#fabd2f', brand: '#b8bb26',
+    }],
+    ['dracula', {
+      canvas: '#191a21', surface: '#282a36', 'surface-2': '#44475a', line: '#6272a4',
+      ink: '#f8f8f2', 'ink-muted': '#d8c9ff', accent: '#bd93f9', 'on-accent': '#282a36',
+      'accent-soft': '#44475a', 'accent-ink': '#d8c9ff', brand: '#ff79c6',
+    }],
+    ['tokyo-night', {
+      canvas: '#16161e', surface: '#1a1b26', 'surface-2': '#1f2335', line: '#292e42',
+      ink: '#c0caf5', 'ink-muted': '#a9b1d6', accent: '#7aa2f7', 'on-accent': '#16161e',
+      'accent-soft': '#1f2335', 'accent-ink': '#7aa2f7', brand: '#bb9af7',
+    }],
+    ['catppuccin', {
+      canvas: '#1e1e2e', surface: '#313244', 'surface-2': '#45475a', line: '#585b70',
+      ink: '#cdd6f4', 'ink-muted': '#bac2de', accent: '#89b4fa', 'on-accent': '#1e1e2e',
+      'accent-soft': '#45475a', 'accent-ink': '#a6c8ff', brand: '#cba6f7',
+    }],
+    ['solarized-light', {
+      canvas: '#eee8d5', surface: '#fdf6e3', 'surface-2': '#e2ddca', line: '#d6cfb8',
+      ink: '#073642', 'ink-muted': '#4d6570', accent: '#1c6fa8', 'on-accent': '#fdf6e3',
+      'accent-soft': '#dce9e5', 'accent-ink': '#155f88', brand: '#b58900',
+    }],
+    ['solarized-dark', {
+      canvas: '#002b36', surface: '#073642', 'surface-2': '#0d3b47', line: '#185269',
+      ink: '#eee8d5', 'ink-muted': '#93a1a1', accent: '#2aa198', 'on-accent': '#002b36',
+      'accent-soft': '#0d3b47', 'accent-ink': '#56d6c9', brand: '#b58900',
+    }],
+  ] as const) {
+    it(`${tone} gives a complete AA palette`, () => {
+      const block = varsIn(blockAfter(palettesCss, `:root[data-tone="${tone}"]`));
+      expect(block).toEqual(expected);
+      for (const name of OWNED) expect(block[name], `--jh-${name}`).toMatch(/^#[0-9a-f]{6}$/);
+      assertAA(block, tone);
+    });
+  }
+
   it('keeps light and dark surfaces quiet while secondary text stays crisp', () => {
     const light = varsIn(blockAfter(tokensCss, ':root'));
     expect(light['surface-2']).toBe('#f2f2ef');
@@ -122,4 +172,70 @@ describe('neutral theme tokens', () => {
       expect(palettesCss).not.toContain(`data-palette="${id}"`);
     }
   });
+});
+
+const LIGHT_VARIANTS = [
+  ['rose-pine-dawn', {
+    canvas: '#faf4ed', surface: '#fffaf3', 'surface-2': '#f2e9e1', line: '#e4d9d0',
+    ink: '#575279', 'ink-muted': '#5d5878', accent: '#3b7b86', 'on-accent': '#fffaf3',
+    'accent-soft': '#e0ebeb', 'accent-ink': '#286983', brand: '#907aa9',
+  }],
+  ['nord-light', {
+    canvas: '#eceff4', surface: '#f8f9fb', 'surface-2': '#e5e9f0', line: '#d8dee9',
+    ink: '#2e3440', 'ink-muted': '#4c566a', accent: '#4c6f9c', 'on-accent': '#f8f9fb',
+    'accent-soft': '#d8e2ef', 'accent-ink': '#3b5b82', brand: '#5e81ac',
+  }],
+  ['catppuccin-latte', {
+    canvas: '#eff1f5', surface: '#ffffff', 'surface-2': '#e6e9ef', line: '#ccd0da',
+    ink: '#4c4f69', 'ink-muted': '#5c5f77', accent: '#1757d1', 'on-accent': '#ffffff',
+    'accent-soft': '#e0e8ff', 'accent-ink': '#1757d1', brand: '#8839ef',
+  }],
+  ['dracula-light', {
+    canvas: '#f8f8f2', surface: '#ffffff', 'surface-2': '#eeeef0', line: '#d6d6df',
+    ink: '#282a36', 'ink-muted': '#525f8f', accent: '#7c5cbf', 'on-accent': '#ffffff',
+    'accent-soft': '#efe9fb', 'accent-ink': '#6846a3', brand: '#ff79c6',
+  }],
+  ['gruvbox-light', {
+    canvas: '#fbf1c7', surface: '#f2e5bc', 'surface-2': '#ebdbb2', line: '#d5c4a1',
+    ink: '#282828', 'ink-muted': '#665c54', accent: '#076678', 'on-accent': '#fbf1c7',
+    'accent-soft': '#d8e0c8', 'accent-ink': '#076678', brand: '#b57614',
+  }],
+  ['tokyo-night-light', {
+    canvas: '#e1e2e7', surface: '#ffffff', 'surface-2': '#d4d6df', line: '#c0c5d0',
+    ink: '#343b58', 'ink-muted': '#4b5478', accent: '#34548a', 'on-accent': '#ffffff',
+    'accent-soft': '#d9e4f2', 'accent-ink': '#34548a', brand: '#745aa6',
+  }],
+] as const;
+
+describe('family light companions', () => {
+  for (const [tone, expected] of LIGHT_VARIANTS) {
+    it(`${tone} gives a complete AA light palette`, () => {
+      const block = varsIn(blockAfter(palettesCss, `:root[data-tone="${tone}"]`));
+      expect(block).toEqual(expected);
+      for (const name of OWNED) expect(block[name], `--jh-${name}`).toMatch(/^#[0-9a-f]{6}$/);
+      assertAA(block, tone);
+    });
+  }
+});
+
+const heatCss = readFileSync('src/web/heat.css', 'utf8');
+const TONES = ['light', 'dark', 'dim', 'sepia', 'slate', 'rose-pine', 'nord', 'catppuccin', 'dracula', 'gruvbox', 'tokyo-night', 'solarized-light', 'solarized-dark', ...LIGHT_VARIANTS.map(([id]) => id)];
+
+describe('heat ramp tokens', () => {
+  for (const tone of TONES) {
+    it(`${tone} has five readable, distinct heat steps`, () => {
+      const selector = tone === 'light' ? ':root' : tone === 'dark' ? ':root[data-theme="dark"]' : `:root[data-tone="${tone}"]`;
+      const block = varsIn(blockAfter(heatCss, selector));
+      const grounds: string[] = [];
+      for (let step = 1; step <= 5; step++) {
+        const ground = block[`heat-${step}`];
+        const ink = block[`heat-${step}-ink`];
+        expect(ground, `--jh-heat-${step}`).toMatch(/^#[0-9a-f]{6}$/);
+        expect(ink, `--jh-heat-${step}-ink`).toMatch(/^#[0-9a-f]{6}$/);
+        expect(contrast(ground!, ink!), `step ${step}`).toBeGreaterThanOrEqual(4.5);
+        grounds.push(ground!);
+      }
+      expect(new Set(grounds).size).toBe(5);
+    });
+  }
 });

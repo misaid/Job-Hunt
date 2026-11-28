@@ -1,6 +1,7 @@
 @import "tailwindcss";
 @import "./tokens.css";
 @import "./palettes.css";
+@import "./heat.css";
 
 /*
  * Overrides on top of the generated tokens (tokens.css is built from docs/redesign/design-system/tokens.json and must stay
@@ -112,6 +113,17 @@
   --color-muted-foreground: var(--lmcp-muted-foreground);
   --color-accent: var(--lmcp-accent);
   --color-accent-foreground: var(--lmcp-accent-foreground);
+  /* Heat cells use their own paired tokens so every count clears 4.5:1 in every preset. */
+  --color-heat-1: var(--jh-heat-1);
+  --color-heat-1-ink: var(--jh-heat-1-ink);
+  --color-heat-2: var(--jh-heat-2);
+  --color-heat-2-ink: var(--jh-heat-2-ink);
+  --color-heat-3: var(--jh-heat-3);
+  --color-heat-3-ink: var(--jh-heat-3-ink);
+  --color-heat-4: var(--jh-heat-4);
+  --color-heat-4-ink: var(--jh-heat-4-ink);
+  --color-heat-5: var(--jh-heat-5);
+  --color-heat-5-ink: var(--jh-heat-5-ink);
   --color-destructive: var(--lmcp-destructive);
   --color-destructive-foreground: var(--lmcp-destructive-foreground);
   --color-border: var(--lmcp-border);
@@ -949,8 +961,8 @@ button.filter-chip:not(:disabled, .touch-none) {
 
 /*
  * Settings, Appearance: the palette picker. Each option is a radio (a small picture of the palette, then its name and a
- * line about it). The picked one wears a 2px accent edge and a filled dot; the name is always there, so colour is never
- * the only cue. Border and shadow only, 150ms; hover for real pointers.
+ * line about it). The picked one wears a 2px accent edge; families show both halves with the active one underlined and
+ * named in muted type, so colour is never the only cue. Border and shadow only, 150ms; hover for real pointers.
  */
 .palette-option {
   display: flex; flex-direction: column; justify-content: flex-start; padding: 0.5rem; border-radius: 1rem; text-align: left; background-color: var(--jh-surface);
@@ -967,6 +979,15 @@ button.palette-option:not(:disabled, .touch-none) {
   button.palette-option:not(:disabled, .touch-none, .is-on):hover { background-color: var(--jh-surface-2); }
 }
 .palette-swatch { display: flex; align-items: flex-end; height: 4.25rem; padding: 0.5rem 0 0 0.5rem; border-radius: 0.625rem; overflow: hidden; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--jh-ink) 10%, transparent); }
+.palette-swatch[data-split="true"] { gap: 1px; padding: 0; background: color-mix(in srgb, var(--jh-ink) 16%, transparent); }
+.palette-half { position: relative; display: flex; flex: 1 1 0; align-items: flex-end; min-width: 0; height: 100%; padding: 0.375rem 0.25rem 0.375rem 0.375rem; overflow: hidden; }
+.palette-half:first-child { border-top-left-radius: 0.5625rem; border-bottom-left-radius: 0.5625rem; }
+.palette-half:last-child { border-top-right-radius: 0.5625rem; border-bottom-right-radius: 0.5625rem; padding-left: 0.25rem; }
+.palette-half .palette-card { height: 78%; gap: 0.2rem; padding: 0.375rem 0.375rem 0; border-top-left-radius: 0.375rem; }
+.palette-half .palette-line { height: 0.1875rem; }
+.palette-half .palette-pill { width: 1.5rem; height: 0.5rem; margin-top: 0.1rem; }
+.palette-option.is-on .palette-half[data-active="false"] { opacity: 0.55; }
+.palette-option.is-on .palette-half[data-active="true"]::after { content: ""; position: absolute; z-index: 1; right: 0.375rem; bottom: 0; left: 0.375rem; height: 2px; border-radius: 2px 2px 0 0; background: currentColor; }
 .palette-card { display: flex; flex-direction: column; gap: 0.3rem; width: 100%; height: 100%; padding: 0.5rem 0.5rem 0; border-top-left-radius: 0.5rem; }
 .palette-line { display: block; width: 70%; height: 0.25rem; border-radius: 999px; opacity: 0.85; }
 .palette-line.short { width: 45%; opacity: 0.45; }
