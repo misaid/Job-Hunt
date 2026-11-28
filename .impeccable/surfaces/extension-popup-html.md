@@ -11,7 +11,7 @@ Audience: the local operator who has just clicked the toolbar icon before or dur
 
 Job: confirm in a few seconds whether the bridge can safely act through the owned LinkedIn tab.
 
-Content: one overall state plus native bridge, owned tab, debugger attach, tab group, last error, extension ID, and version. No token, allowed origin, or page content.
+Content: one overall state plus native bridge, owned tab, debugger attach, tab group, last error, and version. No token, allowed origin, extension ID, or page content.
 
 Constraints: no state-changing controls; compact popup width; text labels carry meaning without relying on color; inherits the existing dashboard palette and brand mark.
 

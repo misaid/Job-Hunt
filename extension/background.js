@@ -108,7 +108,6 @@ async function statusSnapshot() {
     debugger: ownedTab === 'open' && debuggerAttached ? 'attached' : 'detached',
     tabGroup,
     lastError,
-    extensionId: chrome.runtime.id ?? '',
     version: chrome.runtime.getManifest?.().version ?? '',
   };
 }

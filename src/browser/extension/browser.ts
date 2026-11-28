@@ -40,6 +40,10 @@ const MESSAGE_CONTROL = {
 };
 const CONFIRM_POLL_MS = 500;
 const CONFIRM_TIMEOUT_MS = 15_000;
+const DEFAULT_MAX_MESSAGES = 200;
+const DEFAULT_MAX_STEPS = 25;
+const OLDER_BATCH_WAIT_MS = 2_000;
+const OLDER_BATCH_POLL_MS = 250;
 
 type SelectorSpec = string | RegExp | Record<string, unknown>;
 
@@ -574,6 +578,19 @@ export class CdpExtensionBrowser implements Browser {
 
   async readThreadFull(slug: string, recipientName: string, opts?: ReadThreadOptions): Promise<ThreadRead> {
     let scope: ConversationScope | undefined;
+    // A caller's stopWhen error is not a LinkedIn page failure; preserve it exactly as headless does.
+    let stopError: { error: unknown } | undefined;
+    const stopWhen = opts?.stopWhen;
+    const guardedOpts: ReadThreadOptions | undefined = opts && stopWhen
+      ? { ...opts, stopWhen: (messages) => {
+        try {
+          return stopWhen(messages);
+        } catch (error) {
+          stopError = { error };
+          throw error;
+        }
+      } }
+      : opts;
     try {
       return await withArtifacts(this.page, this.artifactsDir, 'thread-read', async () => {
         const opened = await this.openThread(slug, recipientName);
@@ -581,24 +598,40 @@ export class CdpExtensionBrowser implements Browser {
         const snapshot = async (): Promise<ThreadMessage[]> => parseThreadHtml(await this.page.htmlOf({ pinned: opened.pin }));
         let messages = await snapshot();
         if (opts === undefined) return { messages, reachedTop: false };
-        const maxMessages = opts.maxMessages ?? 200;
-        const maxSteps = opts.maxSteps ?? 25;
+        const maxMessages = opts.maxMessages ?? DEFAULT_MAX_MESSAGES;
+        const maxSteps = opts.maxSteps ?? DEFAULT_MAX_STEPS;
+        // Count the rendered items inside the verified bubble, not the parsed text: a batch that appears after a
+        // wait must be seen as growth before the next snapshot interprets it as another idle step.
+        const count = (): Promise<number> => this.page.count(this.scoped(opened, SELECTORS.messageListItem)).catch(() => -1);
+        let parsedCount = await count();
+        if (parsedCount < 0) return { messages, reachedTop: false };
         let reachedTop = false;
-        let stagnant = 0;
+        let idle = 0;
         const scroller = this.scoped(opened, SELECTORS.messageListScroller);
         for (let step = 0; step < maxSteps; step += 1) {
-          if (opts.stopWhen?.(messages) || messages.length >= maxMessages) break;
-          const before = messages.map((message) => JSON.stringify(message)).join('\n');
+          if (guardedOpts?.stopWhen?.(messages) || messages.length >= maxMessages) break;
+          // Nudge off the top first: a list already at 0 emits no scroll event when set to 0 again.
+          await this.page.scrollTop(scroller, 1);
           await this.page.scrollTop(scroller, 0);
-          await new Promise((resolve) => setTimeout(resolve, 250));
-          const next = await snapshot();
-          const after = next.map((message) => JSON.stringify(message)).join('\n');
-          stagnant = after === before ? stagnant + 1 : 0;
-          messages = next;
-          if (stagnant >= 2) { reachedTop = true; break; }
+          let now = await count();
+          for (let waited = 0; waited < OLDER_BATCH_WAIT_MS && now === parsedCount; waited += OLDER_BATCH_POLL_MS) {
+            await new Promise((resolve) => setTimeout(resolve, OLDER_BATCH_POLL_MS));
+            now = await count();
+          }
+          if (now < 0) break;
+          if (now === parsedCount) {
+            idle += 1;
+            if (idle >= 2) { reachedTop = true; break; }
+            continue;
+          }
+          idle = 0;
+          parsedCount = now;
+          messages = await snapshot();
         }
         return { messages: messages.slice(0, maxMessages), reachedTop };
       }, { now: this.now });
+    } catch (err) {
+      throw stopError ? stopError.error : err;
     } finally {
       if (scope !== undefined) await this.release(scope);
       await this.closeOverlay().catch(() => undefined);
@@ -629,10 +662,10 @@ export class CdpExtensionBrowser implements Browser {
     }, { now: this.now });
   }
 
-  /** A dropdown item is usable only when its vanityName matches the whole slug, not merely a prefix. */
-  private inviteHrefMatchesSlug(href: string, slug: string): boolean {
+  /** Return the linked vanity only when the href names one, decoded and lowercased for exact comparison. */
+  private inviteVanityFromHref(href: string): string | undefined {
     const match = /(?:^|[?&])vanityName=([^&#]*)/i.exec(href);
-    if (match === null) return false;
+    if (match === null) return undefined;
     const raw = match[1] ?? '';
     const value = (() => {
       try {
@@ -641,7 +674,13 @@ export class CdpExtensionBrowser implements Browser {
         return raw;
       }
     })();
-    return value.toLowerCase() === slug.toLowerCase();
+    return value.toLowerCase();
+  }
+
+  /** A dropdown item is usable only when its vanityName matches the whole slug, not merely a prefix. */
+  private inviteHrefMatchesSlug(href: string, slug: string): boolean {
+    const vanity = this.inviteVanityFromHref(href);
+    return vanity !== undefined && vanity === slug.toLowerCase();
   }
 
   /**
@@ -656,8 +695,9 @@ export class CdpExtensionBrowser implements Browser {
       nameRegex: SELECTORS.moreButton.source,
       nameFlags: SELECTORS.moreButton.flags,
     };
-    // LinkedIn renders the top card after its load events; give the exact-name trigger time to appear.
-    if (scoped) await this.page.waitForSelector(more, 8_000).catch(() => undefined);
+    // LinkedIn renders its actions after load events; give the exact-name trigger time to appear
+    // even on newer profiles with no top-card actions row.
+    await this.page.waitForSelector(more, 8_000).catch(() => undefined);
     const moreCount = await this.page.count(more).catch(() => 0);
     for (let index = 0; index < moreCount; index += 1) {
       await this.page.clickFirstActionable({ ...more, index }).catch(() => undefined);
@@ -673,9 +713,17 @@ export class CdpExtensionBrowser implements Browser {
         nameFlags: SELECTORS.connectMenuItem.flags,
       };
       const candidates = await this.page.resolve(item).catch(() => []);
+      const namesAnotherPerson = candidates.some((candidate) => {
+        const vanity = this.inviteVanityFromHref(candidate?.href ?? '');
+        return vanity !== undefined && vanity !== slug.toLowerCase();
+      });
       for (let itemIndex = candidates.length - 1; itemIndex >= 0; itemIndex -= 1) {
         const href = candidates[itemIndex]?.href ?? '';
-        if (!this.inviteHrefMatchesSlug(href, slug)) continue;
+        if (!this.inviteHrefMatchesSlug(href, slug)) {
+          // Headless tolerates a menuitem with no vanity. Accept it only inside the verified top card
+          // when no sibling Connect item names somebody else; otherwise fail closed.
+          if (this.inviteVanityFromHref(href) !== undefined || !scoped || namesAnotherPerson) continue;
+        }
         await this.page.clickFirstActionable({ ...item, index: itemIndex }).catch(() => undefined);
         if (await this.page.waitForSelector(SELECTORS.inviteDialog, 5_000)) return true;
       }

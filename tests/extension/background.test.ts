@@ -193,7 +193,6 @@ describe('background extension', () => {
         debugger: 'attached',
         tabGroup: 'jobhunt',
         lastError: null,
-        extensionId: 'jobhunt-extension-id',
         version: '1.0.0',
       },
     });
