@@ -1,6 +1,22 @@
 export const QUERY_SHIM_SOURCE = `
 (() => {
-  const all = (sel) => Array.from(document.querySelectorAll(sel));
+  const all = (sel) => {
+    const texts = [];
+    let base = String(sel);
+    for (;;) {
+      const at = base.indexOf(':has-text(');
+      if (at === -1) break;
+      const start = at + ':has-text('.length;
+      const quote = base[start];
+      if (quote !== '"' && quote !== "'") break;
+      let end = start + 1;
+      while (end < base.length && base[end] !== quote) end += 1;
+      texts.push(base.slice(start + 1, end));
+      base = base.slice(0, at) + base.slice(Math.min(end + 2, base.length));
+    }
+    return Array.from(document.querySelectorAll(base))
+      .filter((el) => texts.every((text) => (el.textContent || '').includes(text)));
+  };
   const visible = (el) => {
     const r = el.getBoundingClientRect();
     const s = getComputedStyle(el);
@@ -28,6 +44,12 @@ export const QUERY_SHIM_SOURCE = `
       return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
     },
     count(spec) { return resolveList(spec).filter(visible).length; },
+    scrollTop(spec, value) {
+      const el = resolveList(spec).filter(visible)[0];
+      if (!el) return 0;
+      if (typeof value === 'number') el.scrollTop = value;
+      return el.scrollTop;
+    },
     html() { return document.documentElement.outerHTML; },
     url() { return location.href; },
     title() { return document.title; },

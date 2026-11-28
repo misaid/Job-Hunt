@@ -39,6 +39,7 @@ describe('QUERY_SHIM_SOURCE', () => {
     expect(q.resolve('button', { visibleOnly: false })).toHaveLength(2);
     expect(q.resolve({ role: 'button', name: 'connect' }).map((el) => el.text)).toEqual(['Connect']);
     expect(q.resolve('button', { hasText: 'Connect' })).toHaveLength(1);
+    expect(q.resolve('button:has-text("Connect")')).toHaveLength(1);
     expect(q.resolve('button', { hasText: 'Missing' })).toHaveLength(0);
   });
 

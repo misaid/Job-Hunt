@@ -1,0 +1,141 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { createCdpTransport, type CdpChannel, type CdpRequest, type CdpResponse } from '../../src/browser/extension/transport.js';
+import { CdpExtensionBrowser } from '../../src/browser/extension/browser.js';
+
+const fixture = (name: string): string => fs.readFileSync(path.join('tests', 'fixtures', name), 'utf8');
+const profileHtml = fixture('profile.html');
+const searchHtml = fixture('search.html');
+const jobsHtml = fixture('jobs.html');
+const threadHtml = fixture('thread-overlay.html');
+
+const dirs: string[] = [];
+afterEach(() => {
+  for (const dir of dirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
+});
+
+interface StubOptions {
+  cookieValue?: string;
+  htmlOverride?: string;
+  headers?: string[];
+  geo?: unknown;
+}
+
+class StubChannel implements CdpChannel {
+  readonly sent: CdpRequest[] = [];
+  private handler: ((msg: CdpResponse) => void) | null = null;
+  private url = 'https://www.linkedin.com/feed/';
+  private readonly cookieValue: string;
+  private readonly htmlOverride?: string;
+  private readonly headers: string[];
+  private readonly geo: unknown;
+
+  constructor(opts: StubOptions = {}) {
+    this.cookieValue = opts.cookieValue ?? 'x'.repeat(120);
+    this.htmlOverride = opts.htmlOverride;
+    this.headers = opts.headers ?? ['Dana Reed'];
+    this.geo = opts.geo ?? [{ id: '1041001', displayName: 'Denver, Colorado' }];
+  }
+
+  send(msg: CdpRequest): void {
+    this.sent.push(msg);
+    const result = this.resultFor(msg);
+    Promise.resolve().then(() => this.handler?.({ id: msg.id, result }));
+  }
+
+  onResponse(cb: (msg: CdpResponse) => void): () => void {
+    this.handler = cb;
+    return () => { this.handler = null; };
+  }
+
+  navigations(): string[] {
+    return this.sent.filter((msg) => msg.method === 'Page.navigate').map((msg) => String(msg.params?.url));
+  }
+
+  private html(): string {
+    if (this.htmlOverride !== undefined) return this.htmlOverride;
+    if (this.url.includes('/search/results/people')) return searchHtml;
+    if (this.url.includes('/jobs/search')) return jobsHtml;
+    if (this.url.includes('/in/')) return profileHtml;
+    return '<html><body>Feed</body></html>';
+  }
+
+  private resultFor(msg: CdpRequest): unknown {
+    if (msg.method === 'Page.navigate') {
+      this.url = String(msg.params?.url);
+      return {};
+    }
+    if (msg.method === 'Storage.getCookies') {
+      return { cookies: [{ name: 'li_at', value: this.cookieValue, domain: '.linkedin.com', path: '/' }] };
+    }
+    if (msg.method !== 'Runtime.evaluate') return {};
+    const expression = String(msg.params?.expression ?? '');
+    if (expression.includes('fetch(')) return { result: { value: this.geo } };
+    if (expression.includes('document.readyState')) return { result: { value: true } };
+    if (expression.includes('setTimeout')) return { result: { value: true } };
+    if (expression.includes('__jobhuntQuery.url()')) return { result: { value: this.url } };
+    if (expression.includes('__jobhuntQuery.html()')) return { result: { value: this.html() } };
+    if (expression.includes('__jobhuntQuery.title()')) return { result: { value: 'Fixture' } };
+    if (expression.includes('__jobhuntQuery.point(')) return { result: { value: { x: 60, y: 40 } } };
+    if (expression.includes('__jobhuntQuery.count(')) {
+      if (expression.includes('messageEditor') || expression.includes('conversationBubble') || expression.includes('Message')) return { result: { value: 1 } };
+      return { result: { value: 0 } };
+    }
+    if (expression.includes('__jobhuntQuery.resolve(')) {
+      if (expression.includes('header') || expression.includes('msg-connections-typeahead')) return { result: { value: this.headers } };
+      return { result: { value: [] } };
+    }
+    return { result: { value: undefined } };
+  }
+}
+
+function browserFor(opts: StubOptions = {}): { browser: CdpExtensionBrowser; channel: StubChannel } {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jobhunt-cdp-reads-'));
+  dirs.push(dir);
+  const channel = new StubChannel(opts);
+  const browser = new CdpExtensionBrowser(createCdpTransport(channel), { artifactsDir: dir });
+  return { browser, channel };
+}
+
+describe('CdpExtensionBrowser reads', () => {
+  it('reports ready only when the LinkedIn session cookie is present', async () => {
+    const ready = browserFor();
+    await expect(ready.browser.isReady()).resolves.toEqual({
+      ready: true,
+      info: { valid: true, capturedAt: expect.any(String) },
+    });
+
+    const stale = browserFor({ cookieValue: 'short' });
+    await expect(stale.browser.isReady()).resolves.toEqual({ ready: false });
+  });
+
+  it('navigates to a profile and parses it with the existing parser', async () => {
+    const { browser, channel } = browserFor();
+    const person = await browser.getProfile('dana-reed');
+    expect(person.profileSlug).toBe('dana-reed');
+    expect(person.name).toBe('Dana Reed');
+    expect(channel.navigations()).toContain('https://www.linkedin.com/in/dana-reed/');
+  });
+
+  it('paginates people search with the same result parser', async () => {
+    const { browser, channel } = browserFor();
+    const people = await browser.searchPeople({ companyId: '1234', limit: 1, pace: async () => undefined });
+    expect(people.map((person) => person.profileSlug)).toEqual(['dana-reed']);
+    expect(channel.navigations().some((url) => url.includes('currentCompany=%5B%221234%22%5D'))).toBe(true);
+  });
+
+  it('resolves the job location before searching and returns the searched place', async () => {
+    const { browser, channel } = browserFor();
+    const result = await browser.searchJobs({ keywords: 'product manager', location: 'Denver' });
+    expect(result.searchedLocation).toBe('Denver, Colorado');
+    expect(result.jobs.length).toBeGreaterThan(0);
+    expect(channel.navigations().some((url) => url.includes('geoId=1041001'))).toBe(true);
+  });
+
+  it('refuses to read a thread when the open conversation belongs to someone else', async () => {
+    const { browser } = browserFor({ htmlOverride: threadHtml, headers: ['Grace Hopper'] });
+    await expect(browser.readThread('dana-reed', 'Dana Reed')).rejects.toMatchObject({ code: 'WRONG_RECIPIENT' });
+  });
+});
