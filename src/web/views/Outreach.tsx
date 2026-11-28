@@ -87,6 +87,9 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
   const [lastGenerated, setLastGenerated] = useState(payload.generatedAt);
   if (lastGenerated !== payload.generatedAt) { setLastGenerated(payload.generatedAt); setDone(new Set()); setPassed(new Set()); setWoken(new Set()); }
   const commands = useRef<PaneCommands | null>(null);
+  // On a phone the All directory sits above the person pane. Keep the pane reachable when a row is picked.
+  const paneRef = useRef<HTMLDivElement>(null);
+  const revealPane = useRef(false);
   const dismiss = useCallback(() => setToast(null), []);
   // The send takes as long as LinkedIn does. The review dialog closes at once; this toast is the progress, and the "Sent to" toast (or the reopened dialog's error) replaces it.
   const sendingName = useRef('them');
@@ -101,6 +104,12 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
     if (sending) setToast({ id: Date.now(), text: `Sending to ${sendingName.current}…`, kind: 'loading' });
     else setToast((shown) => (shown?.kind === 'loading' ? null : shown));
   }, [sending]);
+  useEffect(() => {
+    if (!revealPane.current) return;
+    revealPane.current = false;
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function' || !window.matchMedia('(max-width: 1023px)').matches) return;
+    paneRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+  }, [picked, mode]);
   const hidden = new Set([...snoozed.keys(), ...done, ...passed]);
   // The server list is the truth after a reload; what was just snoozed here shows at once, before the refetch.
   const snoozedRows: SnoozedRow[] = [
@@ -123,6 +132,16 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
   const keptId = lastOpen.current?.personId;
   const kept = holding && keptId !== undefined && !hidden.has(keptId) ? (scope.find((entry) => entry.personId === keptId) ?? lastOpen.current) : null;
   const current = kept ?? listed;
+  const pickDirectory = (personId: string): void => {
+    if (personId === picked) {
+      if (typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 1023px)').matches) {
+        paneRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+      }
+      return;
+    }
+    revealPane.current = true;
+    setPicked(personId);
+  };
   // Pin the open person when a hold starts, so who is open no longer depends on being first in a list that keeps changing.
   useEffect(() => { if (holding && current !== null) setPicked(current.personId); }, [holding]); // eslint-disable-line react-hooks/exhaustive-deps
   // The toast lives here, not in the person pane: the sent person leaves the queue and the pane unmounts.
@@ -303,10 +322,12 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
                 onSearch={setSearch}
                 sort={sort}
                 onSort={setSort}
-                onPick={setPicked}
+                onPick={pickDirectory}
               />
             ) : triage ? null : <Queue groups={groups} currentId={current.personId} onPick={setPicked} disabled={sending} snoozed={snoozedRows} onWake={(personId) => void unsnooze(personId)} />}
-            <PersonPane key={current.personId} personId={current.personId} mediaKey={current.mediaKey} snoozedAt={current.snoozedAt} title={current.title} subtitle={current.subtitle} score={current.score} rung={current.rung} onSnooze={snooze} onSkip={current.rung === 'accepted_not_messaged' || current.rung === 'drafted_unsent' || current.rung === 'replied_awaiting' ? skip : undefined} campaignId={current.campaignId} memory={memory} focusNext={focusNext} onOpenPerson={onOpenPerson} locked={sending} onSendingChange={onPaneSending} onHoldChange={setHolding} onSent={sent} commands={commands} onToast={setToast} browserBusy={browserBusy} />
+            <div ref={paneRef} data-person-pane className="min-w-0">
+              <PersonPane key={current.personId} personId={current.personId} mediaKey={current.mediaKey} snoozedAt={current.snoozedAt} title={current.title} subtitle={current.subtitle} score={current.score} rung={current.rung} onSnooze={snooze} onSkip={current.rung === 'accepted_not_messaged' || current.rung === 'drafted_unsent' || current.rung === 'replied_awaiting' ? skip : undefined} campaignId={current.campaignId} memory={memory} focusNext={focusNext} onOpenPerson={onOpenPerson} locked={sending} onSendingChange={onPaneSending} onHoldChange={setHolding} onSent={sent} commands={commands} onToast={setToast} browserBusy={browserBusy} />
+            </div>
           </div>
         </>
       )}

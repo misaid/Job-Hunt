@@ -131,7 +131,8 @@ describe('check_replies syncs the conversation', () => {
     expect(mirror.map((m) => m.text)).toEqual(['Sent from my phone', 'Earlier hello', 'Hi Dana', 'Thanks', 'Any update?']);
     expect(mirror[0]).toMatchObject({ direction: 'out', source: 'linkedin' });
     expect(externals(person).map((i) => i.text)).toEqual(['Sent from my phone']);
-    expect(syncOf(result)).toMatchObject({ anchored: true, externalSends: 1 });
+    // A full replacement is not an anchor merge: the pre-anchor message is a front insertion, not a tail-new message.
+    expect(syncOf(result)).toMatchObject({ anchored: false, externalSends: 1 });
   });
 
   it('records nothing new on a second sync of the same conversation', async () => {

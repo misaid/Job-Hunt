@@ -243,8 +243,8 @@ function settleConfirmedSend(deps: Deps, interaction: Interaction, tool: string,
 
 /**
  * Reads exactly one conversation. Opening a thread marks it read on LinkedIn, so this is never a scan:
- * the person is required, and nothing else's thread is touched. It scrolls back only as far as the app's stored copy of the
- * conversation, then makes that copy match LinkedIn: messages sent outside the app are recorded as `message_external`, an unconfirmed
+ * the person is required, and nothing else's thread is touched. It scrolls back to the start within the read caps, then makes that copy
+ * match LinkedIn: messages sent outside the app are recorded as `message_external`, an unconfirmed
  * send that the conversation proves is confirmed, and the merged conversation is saved on that person so the dashboard can show it.
  * It never changes anything on LinkedIn, and never edits or deletes an app send. A scheduled routine's guarded store refuses the sync, so a
  * routine records and confirms nothing. It records a `reply_logged` for a new inbound message (once per message), which is what the reply stats count.

@@ -133,6 +133,9 @@ export function mergeConversation(
       else { missing = true; break; }
     }
     forceWhole = missing && opts.reachedTop && scraped.length >= stored.length;
+    // The anchor was only evidence that the whole read is complete. Once we replace the whole mirror, treating it as an
+    // anchor would align saved labels from the wrong end and tell the store that front-inserted messages are tail-new.
+    if (forceWhole) found = undefined;
   }
   let prefix: readonly ThreadMessage[];
   let tail: readonly ThreadMessage[];
