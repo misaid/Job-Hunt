@@ -75,6 +75,22 @@ describe('CampaignDetail touch targets', () => {
     expect(html).toMatch(/<input[^>]*pointer-coarse:h-11[^>]*>/);
     expect(html).toMatch(/<button[^>]*class="flex w-full min-w-0[^"]*pointer-coarse:min-h-11/);
     expect(html).toMatch(/<a[^>]*aria-label="Open LinkedIn profile"[^>]*pointer-coarse:-m-3[^>]*>/);
+    expect(html).toMatch(/aria-label="Open LinkedIn profile"[\s\S]{0,500}?pointer-coarse:h-5/);
+
+    const withLinks = renderToStaticMarkup(
+      <CampaignDetail
+        payload={{
+          ...detail([], [target(1, null)]),
+          campaign: { ...detail([], []).campaign, companyUrl: 'https://www.linkedin.com/company/acme/', jobUrl: 'https://example.test/job', jobDescription: 'Role details' },
+        }}
+        onBack={() => {}}
+        onOpenJob={() => {}}
+        onOpenPerson={() => {}}
+      />
+    );
+    expect(withLinks.match(/<a[^>]*class="[^"]*pointer-coarse:min-h-11[^"]*"[^>]*>/g)?.length ?? 0).toBeGreaterThanOrEqual(2);
+    expect(withLinks).toMatch(/<summary[^>]*pointer-coarse:min-h-11[^>]*>Company link/);
+    expect(withLinks).toMatch(/<summary[^>]*pointer-coarse:min-h-11[^>]*>Job description/);
   });
 });
 
