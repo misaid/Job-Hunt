@@ -41,11 +41,11 @@ describe('Outreach', () => {
     expect(html).toContain('Cy Wu');
   });
 
-  it('shows the stat strip', () => {
+  it('puts the Focused/All segment first and keeps Outreach stats out of the top bar', () => {
     const html = render(payload);
-    expect(html).toMatch(/<b[^>]*>16<\/b>\s*sent/);
-    expect(html).toContain('title="Invites and messages"');
-    expect(html).toMatch(/<b[^>]*>2<\/b>\s*to do/);
+    expect(html).not.toMatch(/<b[^>]*>16<\/b>\s*sent/);
+    expect(html).not.toMatch(/<b[^>]*>2<\/b>\s*to do/);
+    expect(html.indexOf('aria-label="Outreach view"')).toBeLessThan(html.indexOf('Check inbox'));
   });
 
   it('opens the first person by default and offers to read the waiting reply, with no send button', () => {
