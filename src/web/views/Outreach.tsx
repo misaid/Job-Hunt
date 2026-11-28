@@ -256,40 +256,35 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
     <div className="page-stack">
       <NotificationsStrip />
       <div className="surface-card page-bar gap-x-5 text-sm text-ink-muted sm:gap-x-6">
-        <span title="Invites and messages"><b className="mr-1 text-lg tabular-nums text-ink">{payload.counts.sent + done.size}</b> sent<span className="sr-only"> (invites and messages)</span></span>
-        <span><b className="mr-1 text-lg tabular-nums text-ink">{payload.counts.accepted}</b> accepted</span>
-        {triage ? null : <span><b className="mr-1 text-lg tabular-nums text-ink">{all.length}</b> to do</span>}
-        <div className="grid w-full grid-cols-2 gap-2 sm:ml-auto sm:flex sm:w-auto sm:flex-wrap sm:items-center">
-        {(['inbox', 'accepted'] as const).map((kind) => (
+        <div className="grid w-full grid-cols-2 items-center gap-2 sm:ml-auto sm:flex sm:w-auto sm:flex-wrap sm:items-center">
+          <Segmented label="Outreach view" value={mode} options={[['focused', 'Focused'], ['all', 'All']]} onChange={setMode} />
+          {mode === 'all' ? <span className="text-sm tabular-nums text-ink-muted"><b className="mr-1 text-ink">{directory.length}</b> people</span> : null}
+          {(['inbox', 'accepted'] as const).map((kind) => (
+            <Button
+              key={kind}
+              type="button"
+              variant="soft"
+              size="sm"
+              disabled={checking !== null || checksReadonly || browserBusy !== null || sending}
+              aria-busy={checking === kind ? true : undefined}
+              // The running check is the one holding the browser: it reads "Checking…", not "busy".
+              title={checksReadonly ? READONLY_TEXT : browserBusy !== null && checking !== kind ? browserBusyText(browserBusy) : undefined}
+              className="disabled:pointer-events-auto disabled:cursor-not-allowed pointer-coarse:h-11"
+              onClick={() => { void runCheck(kind); }}
+            >
+              <span key={checking === kind ? 'busy' : 'idle'} className="swap-in inline-flex items-center gap-2">{checking === kind ? <><Spinner />Checking…</> : kind === 'inbox' ? 'Check inbox' : 'Check accepted'}</span>
+            </Button>
+          ))}
           <Button
-            key={kind}
             type="button"
-            variant="soft"
-            size="sm"
-            disabled={checking !== null || checksReadonly || browserBusy !== null || sending}
-            aria-busy={checking === kind ? true : undefined}
-            // The running check is the one holding the browser: it reads "Checking…", not "busy".
-            title={checksReadonly ? READONLY_TEXT : browserBusy !== null && checking !== kind ? browserBusyText(browserBusy) : undefined}
-            className="disabled:pointer-events-auto disabled:cursor-not-allowed pointer-coarse:h-11"
-            onClick={() => { void runCheck(kind); }}
+            variant={triage ? 'cta' : 'soft'}
+            aria-pressed={triage}
+            onClick={() => setTriage((on) => !on)}
+            className="col-span-2 pointer-coarse:h-11 sm:col-auto"
           >
-            <span key={checking === kind ? 'busy' : 'idle'} className="swap-in inline-flex items-center gap-2">{checking === kind ? <><Spinner />Checking…</> : kind === 'inbox' ? 'Check inbox' : 'Check accepted'}</span>
+            Triage mode
           </Button>
-        ))}
-        <Button
-          type="button"
-          variant={triage ? 'cta' : 'soft'}
-          aria-pressed={triage}
-          onClick={() => setTriage((on) => !on)}
-          className="col-span-2 pointer-coarse:h-11 sm:col-auto"
-        >
-          Triage mode
-        </Button>
         </div>
-      </div>
-      <div className="surface-card page-bar flex-wrap gap-x-5 text-sm text-ink-muted sm:gap-x-6">
-        <Segmented label="Outreach view" value={mode} options={[['focused', 'Focused'], ['all', 'All']]} onChange={setMode} />
-        {mode === 'all' ? <span className="ml-auto"><b className="mr-1 text-lg tabular-nums text-ink">{directory.length}</b> people</span> : null}
       </div>
       {checksReadonly ? <p role="status" className="text-sm text-coral-ink">{READONLY_TEXT}</p> : null}
       {current === null ? (
