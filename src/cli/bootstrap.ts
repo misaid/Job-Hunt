@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { CliIo } from './io.js';
@@ -26,6 +27,12 @@ function tail(text: string, lines = 20): string {
   return text.trimEnd().split('\n').slice(-lines).join('\n');
 }
 
+/** Chrome's user-level native messaging host manifest for the jobhunt bridge. */
+export function nativeHostManifestPath(platform: string, home: string): string {
+  if (platform === 'darwin') return `${home}/Library/Application Support/Google/Chrome/NativeMessagingHosts/com.jobhunt.bridge.json`;
+  return `${home}/.config/google-chrome/NativeMessagingHosts/com.jobhunt.bridge.json`;
+}
+
 /** Installs dependencies, builds and fetches the browser, each in `pluginRoot`. Returns the exit code. */
 export async function runBootstrap(io: CliIo, pluginRoot: string): Promise<number> {
   for (const step of STEPS) {
@@ -49,6 +56,23 @@ export async function runBootstrap(io: CliIo, pluginRoot: string): Promise<numbe
       return 1;
     }
   }
+  const token = io.env.JOBHUNT_BRIDGE_TOKEN;
+  if (!token) {
+    io.err('bootstrap: set JOBHUNT_BRIDGE_TOKEN to the registered MCP client token before installing the bridge');
+    return 1;
+  }
+  const manifestPath = nativeHostManifestPath(io.platform, io.home);
+  const bridgeScript = path.join(pluginRoot, 'bin', 'jobhunt-bridge.mjs');
+  fs.mkdirSync(path.dirname(manifestPath), { recursive: true });
+  fs.writeFileSync(manifestPath, JSON.stringify({
+    name: 'com.jobhunt.bridge',
+    description: 'jobhunt CDP bridge',
+    path: bridgeScript,
+    type: 'stdio',
+    allowed_origins: ['chrome-extension://*/*'],
+    arguments: [token],
+  }, null, 2));
+  io.out(`bootstrap: native host installed at ${manifestPath}`);
   io.out('bootstrap: done');
   return 0;
 }
