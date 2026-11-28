@@ -25,6 +25,13 @@ afterEach(() => {
   for (const dir of dirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
 });
 
+interface ShimOptions {
+  /** Replace the default thread fixture with a purpose-built LinkedIn-like page. */
+  body?: string;
+  /** Record clicks on data-click-key nodes so recipient safety can be asserted. */
+  trackClicks?: boolean;
+}
+
 interface ParityOptions {
   headers?: string[];
   bubbles?: number;
@@ -173,9 +180,34 @@ class ParityChannel implements CdpChannel {
 /** Runs the real in-page shim against a jsdom shadow root instead of scripted query results. */
 class ShimChannel implements CdpChannel {
   readonly sent: CdpRequest[] = [];
+  readonly clicks: string[] = [];
   private handler: ((msg: CdpResponse) => void) | null = null;
 
-  constructor() {
+  constructor(options: ShimOptions = {}) {
+    if (options.body !== undefined) {
+      document.body.innerHTML = options.body;
+      // The pending badge must appear only after a send, not in the profile HTML used for prechecks.
+      document.querySelector('.send-invite button')?.addEventListener('click', () => {
+        const badge = document.createElement('span');
+        badge.textContent = 'pending';
+        document.querySelector('.send-invite')?.appendChild(badge);
+      });
+      if (options.trackClicks) {
+        document.addEventListener('click', (event) => {
+          const target = event.target as Element | null;
+          const keyed = target?.closest?.('[data-click-key]') ?? null;
+          if (keyed !== null) this.clicks.push(keyed.getAttribute('data-click-key') ?? '');
+        });
+      }
+      // jsdom's elementFromPoint is unreliable; the body contains every control under test.
+      document.elementFromPoint = () => document.body;
+      vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({
+        x: 10, y: 20, left: 10, top: 20, width: 100, height: 40, right: 110, bottom: 60, toJSON: () => ({}),
+      } as DOMRect);
+      // No navigate() call here, so install the real shim against this body up front.
+      new Function(QUERY_SHIM_SOURCE)();
+      return;
+    }
     const shadowThread = threadHtml.replace(
       /(<div class="msg-convo-wrapper[^>]*>)/,
       '$1<header>Dana Reed\nstatus is active</header>',
@@ -266,12 +298,31 @@ function harness(options: ParityOptions = {}): { browser: CdpExtensionBrowser; c
   return { browser, channel };
 }
 
-function shimHarness(): { browser: CdpExtensionBrowser; channel: ShimChannel } {
+function shimHarness(options: ShimOptions = {}): { browser: CdpExtensionBrowser; channel: ShimChannel } {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jobhunt-parity-shim-'));
   dirs.push(dir);
-  const channel = new ShimChannel();
+  const channel = new ShimChannel(options);
   const browser = new CdpExtensionBrowser(createCdpTransport(channel), { artifactsDir: dir });
   return { browser, channel };
+}
+
+/** LinkedIn-like More menu with nested Connect labels and a decoy menu outside the profile card. */
+function inviteDropdownBody(candidateHref: string): string {
+  return `
+    <div class="pvs-profile-actions">
+      <button type="button">More</button>
+      <div class="artdeco-dropdown__content">
+        <a role="menuitem" data-click-key="candidate" href="${candidateHref}"><span>Connect</span></a>
+      </div>
+    </div>
+    <div class="artdeco-dropdown__content">
+      <a role="menuitem" data-click-key="stranger"
+         href="https://www.linkedin.com/in/other/?custom-invite&vanityName=someone-else"><span>Connect</span></a>
+    </div>
+    <div class="send-invite">
+      <button type="button">Send invitation</button>
+    </div>
+  `;
 }
 
 describe('browser method parity', () => {
@@ -394,6 +445,22 @@ describe('browser method parity', () => {
     expect(messages.some((message) => message.text.includes('Decoy message'))).toBe(false);
     expect(messages.some((message) => message.text.includes('Other person private message'))).toBe(false);
     expect(channel.sent.some((msg) => msg.method === 'Runtime.evaluate' && String(msg.params?.expression).includes('__jobhuntQuery.html('))).toBe(true);
+  });
+
+  it('activates the profile dropdown item, not a stranger nested Connect label', async () => {
+    const body = inviteDropdownBody('https://www.linkedin.com/in/dana-reed/?custom-invite&vanityName=dana-reed');
+    const { browser, channel } = shimHarness({ body, trackClicks: true });
+    const open = browser as unknown as { openInviteFromMoreMenu(slug: string): Promise<boolean> };
+    await expect(open.openInviteFromMoreMenu('dana-reed')).resolves.toBe(true);
+    expect(channel.clicks).toEqual(['candidate']);
+  });
+
+  it('does not accept a vanityName prefix as the invited recipient', async () => {
+    const body = inviteDropdownBody('https://www.linkedin.com/in/dana-reed/?custom-invite&vanityName=dana-reed');
+    const { browser, channel } = shimHarness({ body, trackClicks: true });
+    const open = browser as unknown as { openInviteFromMoreMenu(slug: string): Promise<boolean> };
+    await expect(open.openInviteFromMoreMenu('dana')).resolves.toBe(false);
+    expect(channel.clicks).toEqual([]);
   });
 
   it('does not let a profile-page header satisfy the conversation recipient guard', async () => {
