@@ -66,8 +66,8 @@ export class CdpPage {
     await this.transport.send('Runtime.evaluate', { expression: QUERY_SHIM_SOURCE }, this.timeoutMs);
   }
 
-  async resolve(spec: unknown): Promise<ResolvedElement[]> {
-    return this.eval<ResolvedElement[]>(`window.__jobhuntQuery.resolve(${JSON.stringify(encodeSelectorSpec(spec))})`);
+  async resolve(spec: unknown, timeoutMs = this.timeoutMs): Promise<ResolvedElement[]> {
+    return this.eval<ResolvedElement[]>(`window.__jobhuntQuery.resolve(${JSON.stringify(encodeSelectorSpec(spec))})`, timeoutMs);
   }
 
   private onceEvent(method: string, match: (params: unknown) => boolean, timeoutMs: number): Promise<void> {
@@ -111,28 +111,28 @@ export class CdpPage {
 
   html(): Promise<string> { return this.eval<string>('window.__jobhuntQuery.html()'); }
   /** Serialize one resolved node (including its shadow tree) rather than the whole document. */
-  htmlOf(spec: unknown): Promise<string> {
-    return this.eval<string>(`window.__jobhuntQuery.html(${JSON.stringify(encodeSelectorSpec(spec))})`);
+  htmlOf(spec: unknown, timeoutMs = this.timeoutMs): Promise<string> {
+    return this.eval<string>(`window.__jobhuntQuery.html(${JSON.stringify(encodeSelectorSpec(spec))})`, timeoutMs);
   }
   content(): Promise<string> { return this.html(); }
   url(): Promise<string> { return this.eval<string>('window.__jobhuntQuery.url()'); }
   title(): Promise<string> { return this.eval<string>('window.__jobhuntQuery.title()'); }
 
-  count(spec: unknown): Promise<number> {
-    return this.eval<number>(`window.__jobhuntQuery.count(${JSON.stringify(encodeSelectorSpec(spec))})`);
+  count(spec: unknown, timeoutMs = this.timeoutMs): Promise<number> {
+    return this.eval<number>(`window.__jobhuntQuery.count(${JSON.stringify(encodeSelectorSpec(spec))})`, timeoutMs);
   }
 
   /** Keep a stable handle on one node so later scoped reads cannot drift to a sibling. */
-  pin(spec: unknown, index = 0): Promise<string> {
-    return this.eval<string>(`window.__jobhuntQuery.pin(${JSON.stringify(encodeSelectorSpec(spec))}, ${index})`);
+  pin(spec: unknown, index = 0, timeoutMs = this.timeoutMs): Promise<string> {
+    return this.eval<string>(`window.__jobhuntQuery.pin(${JSON.stringify(encodeSelectorSpec(spec))}, ${index})`, timeoutMs);
   }
 
-  release(token: string): Promise<void> {
-    return this.eval<void>(`window.__jobhuntQuery.release(${JSON.stringify(token)})`);
+  release(token: string, timeoutMs = this.timeoutMs): Promise<void> {
+    return this.eval<void>(`window.__jobhuntQuery.release(${JSON.stringify(token)})`, timeoutMs);
   }
 
-  async text(spec: unknown): Promise<string[]> {
-    return (await this.resolve(spec)).map((element) => element.text);
+  async text(spec: unknown, timeoutMs = this.timeoutMs): Promise<string[]> {
+    return (await this.resolve(spec, timeoutMs)).map((element) => element.text);
   }
 
   point(spec: unknown, index = 0): Promise<{ x: number; y: number }> {
