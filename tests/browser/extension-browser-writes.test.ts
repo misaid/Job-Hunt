@@ -26,6 +26,8 @@ interface Element {
   text: string;
   value: string;
   src: string;
+  href?: string;
+  scopeKey?: string;
   role?: string;
   name?: string;
   bubbleIndex?: number;
@@ -37,6 +39,10 @@ interface WriteStubOptions {
   openRecipient?: string | null;
   htmlOverride?: string;
   inviteMode?: 'connect' | 'more';
+  /** Mirrors LinkedIn's gated note box: hidden until "Add a note" is activated, or never offered. */
+  noteFlow?: 'open' | 'gated' | 'unavailable';
+  /** Add a decoy More trigger outside the profile card whose Connect item names a stranger. */
+  strangerConnect?: boolean;
   failReads?: boolean;
   bubbleDisappearsOnSend?: boolean;
   /** Simulate LinkedIn replacing a briefly shown wrong bubble with the requested conversation. */
@@ -85,6 +91,8 @@ class WriteChannel implements CdpChannel {
   readonly expressions: string[] = [];
   readonly screenshots: Array<{ path?: string; clip?: unknown; fullPage?: boolean }> = [];
   readonly bubblesAtSend: string[][] = [];
+  readonly connectClicks: string[] = [];
+  readonly moreClickScopes: string[] = [];
   private readonly reopenDialogAfterPin: boolean;
   private discardDialogPending = false;
   private discardCancellationCount = 0;
@@ -95,6 +103,8 @@ class WriteChannel implements CdpChannel {
   private readonly openRecipient: string | null;
   private readonly htmlOverride?: string;
   private readonly inviteMode: 'connect' | 'more';
+  private readonly noteFlow: 'open' | 'gated' | 'unavailable';
+  private readonly strangerConnect: boolean;
   private readonly failReads: boolean;
   private readonly bubbleDisappearsOnSend: boolean;
   private readonly revealRecipientAfterCounts?: { counts: number; recipient: string };
@@ -103,8 +113,9 @@ class WriteChannel implements CdpChannel {
   private readonly onEvaluate?: (expression: string) => void;
   private readonly pinned = new Map<string, number>();
   private pinCounter = 0;
-  private moreOpen = false;
+  private openMoreScope: string | null = null;
   private inviteDialog = false;
+  private addNoteClicked = false;
   private pending = false;
   private messageClicked = false;
   private messageClicks = 0;
@@ -118,6 +129,8 @@ class WriteChannel implements CdpChannel {
     this.openRecipient = opts.openRecipient === undefined ? 'Dana Reed' : opts.openRecipient;
     this.htmlOverride = opts.htmlOverride;
     this.inviteMode = opts.inviteMode ?? 'connect';
+    this.noteFlow = opts.noteFlow ?? 'open';
+    this.strangerConnect = opts.strangerConnect ?? false;
     this.failReads = opts.failReads ?? false;
     this.bubbleDisappearsOnSend = opts.bubbleDisappearsOnSend ?? false;
     this.revealRecipientAfterCounts = opts.revealRecipientAfterCounts;
@@ -209,19 +222,38 @@ class WriteChannel implements CdpChannel {
     elements.push({ kind: 'messageControl', text: 'Message', value: '', src: '', role: 'link', name: 'Message' });
     if (this.url.includes('/in/')) {
       elements.push({ kind: 'profileHeader', text: 'Dana Reed', value: '', src: '' });
+      elements.push({ kind: 'profileActions', text: '', value: '', src: '', scopeKey: 'profileActions' });
     }
     elements.push({ kind: 'image', text: '', value: '', src: 'https://media.licdn.com/dms/image/company-logo.png' });
     if (this.inviteMode === 'connect') {
-      elements.push({ kind: 'connect', text: 'Connect', value: '', src: '', role: 'link', name: 'Connect' });
+      elements.push({
+        kind: 'connect', text: 'Connect', value: '', src: '', role: 'link', name: 'Connect',
+        href: 'https://www.linkedin.com/in/dana-reed/?custom-invite&vanityName=dana-reed',
+      });
     } else {
-      elements.push({ kind: 'more', text: 'More', value: '', src: '', role: 'button', name: 'More' });
+      // LinkedIn posts also have exact-name "More actions" buttons; the first one is not the profile's.
+      if (this.strangerConnect) {
+        elements.push({ kind: 'more', text: 'More actions', value: '', src: '', role: 'button', name: 'More actions', scopeKey: 'post' });
+      }
+      elements.push({ kind: 'more', text: 'More', value: '', src: '', role: 'button', name: 'More', scopeKey: 'profileActions' });
     }
-    if (this.moreOpen) {
-      elements.push({ kind: 'dropdown', text: '', value: '', src: '', role: 'menu' });
-      elements.push({ kind: 'dropdownItem', text: 'Connect', value: '', src: '', role: 'menuitem', name: 'Connect' });
+    if (this.openMoreScope !== null) {
+      const href = this.openMoreScope === 'profileActions'
+        ? 'https://www.linkedin.com/in/dana-reed/?custom-invite&vanityName=dana-reed'
+        : 'https://www.linkedin.com/in/someone-else/?custom-invite&vanityName=someone-else';
+      elements.push({ kind: 'dropdown', text: '', value: '', src: '', role: 'menu', scopeKey: this.openMoreScope });
+      elements.push({
+        kind: 'dropdownItem', text: 'Connect', value: '', src: '', role: 'menuitem', name: 'Connect',
+        href, scopeKey: this.openMoreScope,
+      });
     }
     if (this.inviteDialog) {
-      elements.push({ kind: 'note', text: this.note, value: this.note, src: '', role: 'textbox' });
+      if (this.noteFlow !== 'open') {
+        elements.push({ kind: 'addNote', text: 'Add a note', value: '', src: '', role: 'button', name: 'Add a note' });
+      }
+      if (this.noteFlow === 'open' || (this.noteFlow === 'gated' && this.addNoteClicked)) {
+        elements.push({ kind: 'note', text: this.note, value: this.note, src: '', role: 'textbox' });
+      }
       elements.push({ kind: 'inviteSend', text: 'Send invitation', value: '', src: '', role: 'button', name: 'Send invitation' });
     }
     if (this.pending) elements.push({ kind: 'pending', text: 'pending', value: '', src: '' });
@@ -235,6 +267,7 @@ class WriteChannel implements CdpChannel {
     if (css.includes('msg-s-event-listitem__body')) return element.kind === 'body';
     if (css.includes('contenteditable')) return element.kind === 'editor' || element.kind === 'note';
     if (css.includes('custom-invite')) return element.kind === 'connect';
+    if (css.includes('pvs-profile-actions')) return element.kind === 'profileActions';
     if (css.includes('dropdown__content') || css.includes('[role="menu"]')) return element.kind === 'dropdown';
     if (css.includes('artdeco-dropdown__item') || css.includes('[role="menuitem"]')) return element.kind === 'dropdownItem';
     if (css.includes('textarea[name="message"]')) return element.kind === 'note';
@@ -248,6 +281,9 @@ class WriteChannel implements CdpChannel {
     let list = this.elements();
     if (scope !== undefined && scope.bubbleIndex !== undefined) {
       list = list.filter((element) => element.bubbleIndex === scope.bubbleIndex && element.kind !== 'bubble');
+    }
+    if (scope !== undefined && scope.scopeKey !== undefined) {
+      list = list.filter((element) => element.scopeKey === scope.scopeKey);
     }
     if (typeof spec === 'string') return list.filter((element) => this.matchesCss(element, spec));
     if (spec === null || typeof spec !== 'object') return [];
@@ -306,9 +342,13 @@ class WriteChannel implements CdpChannel {
     } else if (element.kind === 'close' && element.bubbleIndex !== undefined) {
       this.bubbles.splice(element.bubbleIndex, 1);
     } else if (element.kind === 'more') {
-      this.moreOpen = true;
+      this.openMoreScope = element.scopeKey ?? null;
+      this.moreClickScopes.push(element.scopeKey ?? 'page');
     } else if (element.kind === 'dropdownItem' || element.kind === 'connect') {
+      this.connectClicks.push(element.href ?? '');
       this.inviteDialog = true;
+    } else if (element.kind === 'addNote') {
+      this.addNoteClicked = true;
     } else if (element.kind === 'inviteSend') {
       this.pending = true;
     }
@@ -403,6 +443,7 @@ class WriteChannel implements CdpChannel {
         text: element.text,
         value: element.value,
         src: element.src,
+        href: element.href ?? '',
         html: `<${element.kind}>`,
       }));
       if (expression.includes('const found =')) {
@@ -754,6 +795,31 @@ describe('CdpExtensionBrowser writes', () => {
   it('reports an incomplete overlay when a bubble read fails', async () => {
     const { browser } = browserFor({ bubbles: [{ recipient: 'Grace Hopper' }], failReads: true });
     await expect(browser.closeOverlay()).resolves.toMatchObject({ closed: false, complete: false });
+  });
+
+  it('activates Add a note before filling a gated invitation note', async () => {
+    const html = profileHtml.replace('· 1st', '· 2nd');
+    const { browser, channel } = browserFor({ htmlOverride: html, noteFlow: 'gated' });
+    await expect(browser.sendInvite('dana-reed', 'Hello Dana')).resolves.toMatchObject({ status: 'sent' });
+    expect(channel.insertTexts).toEqual(['Hello Dana']);
+    expect(queryExpressions(channel).some((expression) => expression.includes('__jobhuntQuery.click(')
+      && expression.includes('add a note'))).toBe(true);
+  });
+
+  it('reports NOTE_UNAVAILABLE when Add a note reveals no note box', async () => {
+    const html = profileHtml.replace('· 1st', '· 2nd');
+    const { browser } = browserFor({ htmlOverride: html, noteFlow: 'unavailable' });
+    await expect(browser.sendInvite('dana-reed', 'Hello Dana')).rejects.toMatchObject({ code: 'NOTE_UNAVAILABLE' });
+  });
+
+  it('never activates a stranger Connect item from the More dropdown', async () => {
+    const html = profileHtml.replace('· 1st', '· 2nd');
+    const { browser, channel } = browserFor({ inviteMode: 'more', htmlOverride: html, strangerConnect: true });
+    await expect(browser.sendInvite('dana-reed')).resolves.toMatchObject({ status: 'sent' });
+    expect(channel.moreClickScopes).toEqual(['profileActions']);
+    expect(channel.connectClicks).toEqual([
+      'https://www.linkedin.com/in/dana-reed/?custom-invite&vanityName=dana-reed',
+    ]);
   });
 
   it('uses the More dropdown fallback and confirms a pending invitation', async () => {
