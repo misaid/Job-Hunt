@@ -77,7 +77,7 @@ export function FilterBar({
             Clear
           </button>
         ) : null}
-        {actions ? <div data-filter-actions className="flex basis-full flex-wrap items-center gap-1.5 sm:basis-auto sm:flex-nowrap">{actions}</div> : null}
+        {actions ? <div data-filter-actions className="flex basis-full flex-wrap items-center gap-1.5 sm:basis-auto sm:shrink-0 sm:flex-nowrap">{actions}</div> : null}
       </div>
       {groups.map((group) => (
         <div key={group.key} data-filter-group={group.key} className="scroll-row flex basis-full flex-wrap items-center gap-1.5">

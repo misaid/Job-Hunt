@@ -173,9 +173,15 @@ describe('PersonDetail', () => {
         }}
       />
     );
-    const campaign = /<button[^>]*title="Open campaign"[^>]*>/.exec(html)?.[0] ?? '';
-    const profile = /<a[^>]*>Profile/.exec(html)?.[0] ?? '';
-    const addNote = /<button[^>]*>Add note<\/button>/.exec(html)?.[0] ?? '';
-    for (const control of [campaign, profile, addNote]) expect(control).toContain('pointer-coarse:min-h-11');
+    const elementWith = (tag: string, bodyPattern: RegExp): string => {
+      const elements = [...html.matchAll(new RegExp(`<${tag}\\b[^>]*>([\\s\\S]*?)<\\/${tag}>`, 'g'))];
+      return elements.find(([, body]) => bodyPattern.test(body))?.[0] ?? '';
+    };
+    const controls: Array<[string, string]> = [
+      ['campaign link', elementWith('button', /Acme · Staff Engineer/)],
+      ['Profile link', elementWith('a', /^Profile/)],
+      ['Add note button', elementWith('button', /^Add note$/)],
+    ];
+    for (const [label, control] of controls) expect(control, label).toContain('pointer-coarse:min-h-11');
   });
 });

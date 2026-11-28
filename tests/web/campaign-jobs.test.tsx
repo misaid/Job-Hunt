@@ -72,10 +72,17 @@ describe('CampaignDetail touch targets', () => {
         onOpenPerson={() => {}}
       />
     );
-    expect(html).toMatch(/<input[^>]*pointer-coarse:h-11[^>]*>/);
-    expect(html).toMatch(/<button[^>]*class="flex w-full min-w-0[^"]*pointer-coarse:min-h-11/);
-    expect(html).toMatch(/<a[^>]*aria-label="Open LinkedIn profile"[^>]*pointer-coarse:-m-3[^>]*>/);
-    expect(html).toMatch(/aria-label="Open LinkedIn profile"[\s\S]{0,500}?pointer-coarse:h-5/);
+    const inputs = [...html.matchAll(/<input\b[^>]*>/g)].map(([tag]) => tag);
+    expect(inputs.filter((tag) => tag.includes('pointer-coarse:h-11')).length).toBeGreaterThanOrEqual(2);
+
+    const nameButtons = [...html.matchAll(/<button\b[^>]*>([\s\S]*?)<\/button>/g)].filter(([, body]) => body.includes('Person 1'));
+    expect(nameButtons.length).toBe(1);
+    expect(nameButtons[0][0]).toContain('pointer-coarse:min-h-11');
+
+    const profileLinks = [...html.matchAll(/<a\b[^>]*aria-label="Open LinkedIn profile"[^>]*>([\s\S]*?)<\/a>/g)];
+    expect(profileLinks.length).toBe(1);
+    expect(profileLinks[0][0]).toContain('pointer-coarse:-m-3');
+    expect(profileLinks[0][1]).toContain('pointer-coarse:h-5');
 
     const withLinks = renderToStaticMarkup(
       <CampaignDetail
@@ -88,9 +95,15 @@ describe('CampaignDetail touch targets', () => {
         onOpenPerson={() => {}}
       />
     );
-    expect(withLinks.match(/<a[^>]*class="[^"]*pointer-coarse:min-h-11[^"]*"[^>]*>/g)?.length ?? 0).toBeGreaterThanOrEqual(2);
-    expect(withLinks).toMatch(/<summary[^>]*pointer-coarse:min-h-11[^>]*>Company link/);
-    expect(withLinks).toMatch(/<summary[^>]*pointer-coarse:min-h-11[^>]*>Job description/);
+    const navLinks = [...withLinks.matchAll(/<a\b[^>]*>([\s\S]*?)<\/a>/g)].filter(([, body]) => /Company|Job posting/.test(body));
+    expect(navLinks.length).toBe(2);
+    for (const [tag] of navLinks) expect(tag).toContain('pointer-coarse:min-h-11');
+
+    const summaries = [...withLinks.matchAll(/<summary\b[^>]*>([\s\S]*?)<\/summary>/g)];
+    for (const label of ['Company link', 'Job description']) {
+      const summary = summaries.find(([, body]) => body.includes(label));
+      expect(summary?.[0]).toContain('pointer-coarse:min-h-11');
+    }
   });
 });
 

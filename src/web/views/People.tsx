@@ -292,7 +292,7 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
                       type="button"
                       onClick={(event) => { event.stopPropagation(); onOpenCampaign(person.campaignId as string); }}
                       title={person.campaignRole === null ? 'Open campaign' : `Open campaign: ${person.campaignRole}`}
-                      className="block max-w-full truncate text-left hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                      className="block max-w-full truncate text-left hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:min-h-11"
                     >
                       {person.company || person.campaignCompany || 'Campaign'}
                     </button>

@@ -74,7 +74,8 @@ describe('FilterBar', () => {
     expect(actions).toContain('basis-full');
     expect(actions).toContain('flex-wrap');
     expect(actions).toContain('sm:basis-auto');
-    expect(actions).not.toContain('shrink-0');
+    expect(actions).toContain('sm:shrink-0');
+    expect(actions).not.toContain(' shrink-0 ');
   });
 
   it('renders every option in a group with its count, inactive by default', () => {

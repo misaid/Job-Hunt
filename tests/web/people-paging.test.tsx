@@ -77,9 +77,20 @@ describe('People paging', () => {
 
   it('gives each person name button a 44px touch target', () => {
     render(<People payload={payload} onOpen={() => {}} />);
-    const name = document.querySelector('tr[data-person="p0"] button') as HTMLButtonElement;
-    expect(name.textContent).toContain('Person 000');
+    const name = [...document.querySelectorAll('tr[data-person="p0"] button')].find((button) => button.textContent?.includes('Person 000')) as HTMLButtonElement;
+    expect(name).toBeTruthy();
     expect(name.className).toContain('pointer-coarse:min-h-11');
+  });
+
+  it('gives the Open campaign button a 44px touch target', () => {
+    const inCampaign = person(0);
+    inCampaign.campaignId = 'cmp_1';
+    inCampaign.campaignCompany = 'Acme';
+    inCampaign.campaignRole = 'Engineer';
+    render(<People payload={{ people: [inCampaign] }} onOpen={() => {}} onOpenCampaign={() => {}} />);
+    const openCampaign = [...document.querySelectorAll('button[title^="Open campaign"]')][0] as HTMLButtonElement;
+    expect(openCampaign).toBeTruthy();
+    expect(openCampaign.className).toContain('pointer-coarse:min-h-11');
   });
 
   it('does not page a roster that fits on one page', () => {
