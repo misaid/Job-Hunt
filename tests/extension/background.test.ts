@@ -313,6 +313,23 @@ describe('background extension', () => {
     expect(state.posts).toEqual([{ id: 'big', result: { result: 'ok' } }]);
   });
 
+  it('discards partial chunks when the native port disconnects before reassembly', async () => {
+    vi.useFakeTimers();
+    await load();
+    const first = state.ports[0]!;
+    const raw = JSON.stringify({ id: 'cdp-1', method: 'Runtime.evaluate', params: { expression: 'stale' } });
+    const parts = chunked('cdp-1', raw, 2);
+    await messagePort(state, parts[0], first);
+
+    await fire(first.onDisconnectListeners);
+    await vi.advanceTimersByTimeAsync(500);
+    const second = state.ports[1]!;
+    await messagePort(state, parts[1], second);
+
+    expect(state.sendCalls).toEqual([]);
+    expect(second.messages).toEqual([]);
+  });
+
   it('drops a partial chunk when a later piece disagrees about its total', async () => {
     await load();
     const raw = JSON.stringify({ id: 'mixed', method: 'Runtime.evaluate', params: { expression: '1' } });

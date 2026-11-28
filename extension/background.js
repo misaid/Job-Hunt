@@ -244,6 +244,9 @@ function connectPort() {
   source.onDisconnect.addListener(() => {
     if (port !== source) return;
     port = null;
+    // CDP ids restart with the host process. Never let a partial from the old
+    // process complete a same-id reply after reconnect.
+    partials.clear();
     nativeBridge = 'reconnecting';
     lastError = 'Native host disconnected; retrying…';
     const delay = Math.min(500 * 2 ** portAttempts, 5_000);

@@ -44,6 +44,12 @@ interface WriteStubOptions {
   noteFlow?: 'open' | 'gated' | 'unavailable';
   /** Add a decoy More trigger outside the profile card whose Connect item names a stranger. */
   strangerConnect?: boolean;
+  /** Render a restored messaging composer beside the invitation dialog. */
+  decoyInviteComposer?: boolean;
+  /** Render unrelated pending text outside the invitation dialog. */
+  decoyPending?: boolean;
+  /** Simulate a Send click that has not yet produced a dialog/profile confirmation. */
+  withholdInvitePending?: boolean;
   /** Render a duplicate Connect anchor whose first copy is covered by the sticky header. */
   coveredFirstConnect?: boolean;
   failReads?: boolean;
@@ -113,6 +119,9 @@ class WriteChannel implements CdpChannel {
   private readonly inviteMode: 'connect' | 'more';
   private readonly noteFlow: 'open' | 'gated' | 'unavailable';
   private readonly strangerConnect: boolean;
+  private readonly decoyInviteComposer: boolean;
+  private readonly decoyPending: boolean;
+  private readonly withholdInvitePending: boolean;
   private readonly coveredFirstConnect: boolean;
   private readonly failReads: boolean;
   private readonly failOverlayInspection: boolean;
@@ -131,7 +140,7 @@ class WriteChannel implements CdpChannel {
   private messageClicks = 0;
   private bubbleCountsAfterMessage = 0;
   private lastInsert = '';
-  private activeField: 'editor' | 'note' = 'editor';
+  private activeField: 'editor' | 'note' | 'restoredDraft' = 'editor';
 
   constructor(opts: WriteStubOptions = {}) {
     this.url = opts.initialUrl ?? 'https://www.linkedin.com/feed/';
@@ -141,6 +150,9 @@ class WriteChannel implements CdpChannel {
     this.inviteMode = opts.inviteMode ?? 'connect';
     this.noteFlow = opts.noteFlow ?? 'open';
     this.strangerConnect = opts.strangerConnect ?? false;
+    this.decoyInviteComposer = opts.decoyInviteComposer ?? false;
+    this.decoyPending = opts.decoyPending ?? false;
+    this.withholdInvitePending = opts.withholdInvitePending ?? false;
     this.coveredFirstConnect = opts.coveredFirstConnect ?? false;
     this.failReads = opts.failReads ?? false;
     this.failOverlayInspection = opts.failOverlayInspection ?? false;
@@ -167,6 +179,12 @@ class WriteChannel implements CdpChannel {
 
   get invitePending(): boolean { return this.pending; }
 
+  draftTexts(): string[] { return this.bubbles.map((bubble) => bubble.editor ?? ''); }
+
+  get inviteNote(): string { return this.note; }
+
+  get addNoteClickScopes(): string[] { return this.addNoteScopes; }
+
   send(msg: CdpRequest): void {
     this.sent.push(msg);
     if (msg.method === 'Runtime.evaluate') {
@@ -185,6 +203,8 @@ class WriteChannel implements CdpChannel {
       this.lastInsert = String(msg.params?.text ?? '');
       if (this.activeField === 'note' && this.inviteDialog) {
         this.note = this.lastInsert;
+      } else if (this.activeField === 'restoredDraft' && this.bubbles.length > 0) {
+        this.bubbles[0]!.editor = this.lastInsert;
       } else if (this.bubbles.length > 0) {
         this.bubbles[0]!.editor = this.lastInsert;
       }
@@ -208,6 +228,7 @@ class WriteChannel implements CdpChannel {
   }
 
   private note = '';
+  private readonly addNoteScopes: string[] = [];
   private lastMouseSpec: unknown = undefined;
 
   private html(): string {
@@ -233,6 +254,16 @@ class WriteChannel implements CdpChannel {
         kind: 'close', text: `Close your conversation with ${bubble.recipient}`, value: '', src: '',
         role: 'button', name: `Close your conversation with ${bubble.recipient}`, bubbleIndex: index,
       });
+      if (this.inviteDialog && this.decoyInviteComposer) {
+        elements.push({
+          kind: 'decoyAddNote', text: 'Add a note', value: '', src: '', role: 'button', name: 'Add a note',
+          scopeKey: 'bubble', bubbleIndex: index,
+        });
+        elements.push({
+          kind: 'restoredNote', text: bubble.editor ?? '', value: bubble.editor ?? '', src: '',
+          role: 'textbox', scopeKey: 'bubble', bubbleIndex: index,
+        });
+      }
     });
     elements.push({ kind: 'messageControl', text: 'Message', value: '', src: '', role: 'link', name: 'Message' });
     if (this.url.includes('/in/')) {
@@ -281,7 +312,12 @@ class WriteChannel implements CdpChannel {
         kind: 'inviteSend', text: 'Send invitation', value: '', src: '', role: 'button', name: 'Send invitation', scopeKey: 'inviteDialog',
       });
     }
-    if (this.pending) elements.push({ kind: 'pending', text: 'pending', value: '', src: '' });
+    if (this.pending) {
+      elements.push({ kind: 'pending', text: 'pending', value: '', src: '', scopeKey: 'inviteDialog' });
+    }
+    if (this.decoyPending) {
+      elements.push({ kind: 'pending', text: 'pending', value: '', src: '', scopeKey: 'feed' });
+    }
     return elements;
   }
 
@@ -296,7 +332,9 @@ class WriteChannel implements CdpChannel {
     if (css.includes('pvs-profile-actions')) return element.kind === 'profileActions';
     if (css.includes('dropdown__content') || css.includes('[role="menu"]')) return element.kind === 'dropdown';
     if (css.includes('artdeco-dropdown__item') || css.includes('[role="menuitem"]')) return element.kind === 'dropdownItem';
-    if (css.includes('textarea[name="message"]')) return element.kind === 'note';
+    if (css.includes('textarea[name="message"]')) {
+      return element.kind === 'note' || element.kind === 'restoredNote';
+    }
     if (css.includes('aria-label="message"')) return element.kind === 'messageControl' || element.kind === 'editor';
     if (css.trim() === 'header') return element.kind === 'header' || element.kind === 'profileHeader';
     if (css.trim() === 'img' || css.endsWith(' img')) return element.kind === 'image';
@@ -359,6 +397,8 @@ class WriteChannel implements CdpChannel {
       this.activeField = 'editor';
     } else if (element.kind === 'note') {
       this.activeField = 'note';
+    } else if (element.kind === 'restoredNote') {
+      this.activeField = 'restoredDraft';
     } else if (element.kind === 'send' && element.bubbleIndex !== undefined) {
       const bubble = this.bubbles[element.bubbleIndex] as Bubble;
       bubble.bodies = [...(bubble.bodies ?? []), this.lastInsert || bubble.editor || ''];
@@ -373,10 +413,11 @@ class WriteChannel implements CdpChannel {
     } else if (element.kind === 'dropdownItem' || element.kind === 'connect') {
       this.connectClicks.push(element.href ?? '');
       this.inviteDialog = true;
-    } else if (element.kind === 'addNote') {
+    } else if (element.kind === 'addNote' || element.kind === 'decoyAddNote') {
+      this.addNoteScopes.push(element.scopeKey ?? 'page');
       this.addNoteClicked = true;
     } else if (element.kind === 'inviteSend') {
-      this.pending = true;
+      this.pending = !this.withholdInvitePending;
     }
   }
 
@@ -410,7 +451,9 @@ class WriteChannel implements CdpChannel {
     }
     if (expression.includes('__jobhuntQuery.focus(')) {
       const spec = argumentAt(expression, 'focus');
-      if (String(spec).includes('textarea[name="message"]')) this.activeField = 'note';
+      const encoded = JSON.stringify(spec);
+      if (encoded.includes('"within"') && encoded.includes('send-invite')) this.activeField = 'note';
+      else if (encoded.includes('textarea[name="message"]')) this.activeField = 'restoredDraft';
       else this.activeField = 'editor';
       return { result: { value: true } };
     }
@@ -907,6 +950,40 @@ describe('CdpExtensionBrowser writes', () => {
     expect(channel.insertTexts).toEqual(['Hello Dana']);
     expect(queryExpressions(channel).some((expression) => expression.includes('__jobhuntQuery.click(')
       && expression.includes('add a note'))).toBe(true);
+  });
+
+  it('keeps a restored messaging draft intact while filling a scoped invitation note', async () => {
+    const html = profileHtml.replace('· 1st', '· 2nd');
+    const { browser, channel } = browserFor({
+      htmlOverride: html,
+      noteFlow: 'gated',
+      decoyInviteComposer: true,
+      bubbles: [{ recipient: 'Grace Hopper', editor: 'unsent text' }],
+    });
+    await expect(browser.sendInvite('dana-reed', 'Hello Dana')).resolves.toMatchObject({ status: 'sent' });
+    expect(channel.draftTexts()).toEqual(['unsent text']);
+    expect(channel.inviteNote).toBe('Hello Dana');
+    expect(channel.addNoteClickScopes).toEqual(['inviteDialog']);
+  });
+
+  it('does not confirm an invitation from unrelated page pending text', async () => {
+    const html = profileHtml.replace('· 1st', '· 2nd');
+    let now = new Date('2026-01-01T00:00:00.000Z');
+    const { browser, channel } = browserFor({
+      htmlOverride: html,
+      decoyPending: true,
+      withholdInvitePending: true,
+      now: () => now,
+      onEvaluate: (expression) => {
+        if (expression.includes('__jobhuntQuery.count(') && expression.includes('pending')) {
+          now = new Date(now.getTime() + 10_000);
+        }
+      },
+    });
+    await expect(browser.sendInvite('dana-reed')).resolves.toMatchObject({ status: 'ambiguous' });
+    expect(channel.invitePending).toBe(false);
+    expect(queryExpressions(channel).some((expression) =>
+      expression.includes('pending') && expression.includes('send-invite'))).toBe(true);
   });
 
   it('reports NOTE_UNAVAILABLE when Add a note reveals no note box', async () => {
