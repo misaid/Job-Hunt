@@ -7,7 +7,11 @@ import type {
   Relationship, SessionInfo, ThreadMessage,
 } from '../../types.js';
 import { AppError, LOGIN_STEPS } from '../../errors.js';
+import { assertSendableText } from '../../domain/validation.js';
+import { deliveredCount } from '../adapter.js';
 import { selectRecentJobs } from '../../domain/jobs.js';
+import { companyMediaKey } from '../../media/paths.js';
+import type { MediaSink } from '../../media/sink.js';
 import {
   companyIdFromUrl, companySlugFromUrl, isCompanyPageUrl, parseCompanyIdFromHtml, parseSoleCompanySlugFromSearchHtml,
 } from '../../domain/company.js';
@@ -26,12 +30,18 @@ const MAX_AGE_MS = 5 * 60 * 1000;
 const OVERLAY_SETTLE_MS = 1_000;
 const ACTIVITY_FATAL = new Set(['SESSION_EXPIRED', 'RATE_LIMITED', 'MCP_STANDBY', 'BROWSER_BUSY', 'SHUTTING_DOWN']);
 const MESSAGE_CONTROL = 'a[aria-label="Message"], button[aria-label="Message"], a:has-text("Message"), button:has-text("Message")';
+const SEND_CONTROL = 'button[aria-label^="Send"], button:has-text("Send")';
+const NOTE_TEXTAREA = 'textarea[name="message"], div[role="dialog"] textarea';
+const PENDING_BADGE = 'div[role="dialog"]:has-text("pending"), .artdeco-pill:has-text("pending")';
+const CONFIRM_POLL_MS = 500;
+const CONFIRM_POLLS = 30;
 
 interface GeoHit { id: string; displayName: string }
 
 export interface CdpExtensionBrowserOptions {
   now?: () => Date;
   artifactsDir?: string;
+  media?: MediaSink;
 }
 
 /** A `Browser` backed by the owned Chrome tab rather than a Playwright-launched browser. */
@@ -39,6 +49,7 @@ export class CdpExtensionBrowser implements Browser {
   private readonly page: CdpPage;
   private readonly now: () => Date;
   private readonly artifactsDir: string;
+  private readonly media: MediaSink;
   private readonly geoCache = new Map<string, GeoHit>();
   private cachedInfo?: SessionInfo;
   private lastCheck?: number;
@@ -47,6 +58,7 @@ export class CdpExtensionBrowser implements Browser {
     this.page = new CdpPage(transport);
     this.now = opts.now ?? (() => new Date());
     this.artifactsDir = opts.artifactsDir ?? path.join(process.cwd(), 'artifacts');
+    this.media = opts.media ?? { capture: async () => undefined };
   }
 
   async info(): Promise<SessionInfo> {
@@ -375,9 +387,102 @@ export class CdpExtensionBrowser implements Browser {
     return parseInboxListHtml(await this.navigate(LINKEDIN.feed, 'inbox'));
   }
 
-  // Write methods are implemented in the next task; the interface is complete here so activation can type-check.
-  async sendInvite(_slug: string, _note?: string): Promise<InviteOutcome> { throw new AppError('BROWSER_BUSY', 'sendInvite is not wired', 'Use the headless browser until extension writes are enabled.'); }
-  async sendMessage(_slug: string, _text: string, _recipientName: string): Promise<MessageOutcome> { throw new AppError('BROWSER_BUSY', 'sendMessage is not wired', 'Use the headless browser until extension writes are enabled.'); }
-  async closeOverlay(): Promise<OverlayState> { throw new AppError('BROWSER_BUSY', 'closeOverlay is not wired', 'Use the headless browser until extension writes are enabled.'); }
-  async captureCompanyMedia(_input: { company: string; pageUrl: string }): Promise<void> { throw new AppError('BROWSER_BUSY', 'captureCompanyMedia is not wired', 'Use the headless browser until extension writes are enabled.'); }
+  async sendInvite(slug: string, note?: string): Promise<InviteOutcome> {
+    if (note !== undefined && note.trim() !== '') assertSendableText(note, 'connection note');
+    const html = await this.navigate(LINKEDIN.profile(slug), 'invite-precheck');
+    const { relationship } = parseProfileHtml(html, slug);
+    if (relationship === 'connected') return { status: 'already_connected' };
+    if (relationship === 'pending') return { status: 'already_pending' };
+    try {
+      const connect = SELECTORS.connectControl(slug);
+      if ((await this.page.count(connect)) === 0) {
+        throw new AppError('INVITE_UNAVAILABLE', 'could not find this person\'s Connect control', 'The profile may lead with Follow. Nothing was sent.', { step: 'invite-open' });
+      }
+      await this.page.click(connect);
+      if (note !== undefined && note.trim() !== '') {
+        if (!(await this.page.waitForSelector(NOTE_TEXTAREA, 10_000))) {
+          throw new AppError('NOTE_UNAVAILABLE', 'LinkedIn did not offer a note box for this invitation', 'You may be out of free custom notes. Nothing was sent.');
+        }
+        await this.page.type(NOTE_TEXTAREA, note);
+      }
+      if (!(await this.page.waitForSelector(SEND_CONTROL, 10_000))) {
+        throw new AppError('INVITE_UNAVAILABLE', 'the invitation dialog had no Send control', 'Nothing was sent. Open the profile manually and retry.', { step: 'invite-send' });
+      }
+      await this.page.click(SEND_CONTROL);
+      const confirmed = await this.page.waitForSelector(PENDING_BADGE, 10_000);
+      return { status: confirmed ? 'sent' : 'ambiguous' };
+    } catch (err) {
+      await this.diagnose('invite', err);
+      throw err;
+    }
+  }
+
+  async sendMessage(slug: string, text: string, recipientName: string): Promise<MessageOutcome> {
+    assertSendableText(text, 'message');
+    await this.navigate(LINKEDIN.profile(slug), 'message-precheck');
+    await this.assertOnProfile(slug);
+    if ((await this.page.count(SELECTORS.conversationBubble)) > 0) {
+      await this.page.press('Escape');
+      if ((await this.page.count(SELECTORS.conversationBubble)) > 0) {
+        throw new AppError('STALE_THREAD', 'a LinkedIn conversation was already open and could not be closed', 'Nothing was sent: that thread may belong to someone else. Call close_overlay, then retry.', { step: 'message-precheck', slug });
+      }
+    }
+    try {
+      await this.page.click(MESSAGE_CONTROL);
+      const open = await this.readConversationRecipients();
+      if (!this.namesRecipient(open, recipientName)) await this.diagnose('message-recipient', this.wrongRecipient(recipientName, open));
+      if (!(await this.page.waitForSelector(SELECTORS.messageEditor, 15_000))) {
+        throw new AppError('SELECTOR_FAILED', 'the conversation had no message editor', 'Nothing was typed. Call close_overlay and retry.', { step: 'message-editor' });
+      }
+      await this.page.type(SELECTORS.messageEditor, text);
+      if (!this.namesRecipient(await this.readConversationRecipients(), recipientName)) {
+        await this.diagnose('message-recipient', this.wrongRecipient(recipientName, await this.readConversationRecipients()));
+      }
+      const before = deliveredCount(await this.page.text(SELECTORS.sentMessageBody).catch(() => []), text);
+      await this.page.click(SEND_CONTROL);
+      let confirmed = false;
+      for (let poll = 0; poll < CONFIRM_POLLS; poll += 1) {
+        const bodies = await this.page.text(SELECTORS.sentMessageBody).catch(() => []);
+        if (deliveredCount(bodies, text) > before) { confirmed = true; break; }
+        await new Promise((resolve) => setTimeout(resolve, CONFIRM_POLL_MS));
+      }
+      const artifactPath = await captureArtifacts(this.page, this.artifactsDir, 'message-sent').catch(() => undefined);
+      return artifactPath ? { status: confirmed ? 'sent' : 'ambiguous', artifactPath } : { status: confirmed ? 'sent' : 'ambiguous' };
+    } catch (err) {
+      await this.diagnose('message', err);
+      throw err;
+    }
+  }
+
+  async closeOverlay(): Promise<OverlayState> {
+    const before = await this.page.count(SELECTORS.allConversationBubble);
+    if (before === 0) return { closed: true, complete: true, remaining: 0, recipients: [], drafts: [] };
+    const recipients = await this.readConversationRecipients();
+    const drafts: string[] = [];
+    for (const name of recipients) {
+      const editors = await this.page.text(SELECTORS.messageEditor).catch(() => []);
+      if (editors.some((value) => value.trim() !== '')) drafts.push(name);
+    }
+    await this.page.press('Escape');
+    const remaining = await this.page.count(SELECTORS.allConversationBubble);
+    return {
+      closed: remaining === 0,
+      complete: true,
+      remaining,
+      recipients: remaining === 0 ? [] : recipients,
+      drafts,
+    };
+  }
+
+  async captureCompanyMedia(input: { company: string; pageUrl: string }): Promise<void> {
+    await this.navigate(input.pageUrl.split('?')[0] as string, 'company');
+    const landed = await this.page.url();
+    if (/\/(login|authwall|checkpoint|uas\/)/.test(landed)) {
+      throw new AppError('SESSION_EXPIRED', 'LinkedIn redirected to a login or verification page.', `To refresh the session, ${LOGIN_STEPS}. Then retry.`);
+    }
+    await this.media.capture(
+      { kind: 'company', key: companyMediaKey(input.company), source: 'company_page' },
+      async (absPath) => { await this.page.screenshot({ path: absPath, fullPage: true }); },
+    );
+  }
 }
