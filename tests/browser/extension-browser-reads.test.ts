@@ -44,6 +44,7 @@ class StubChannel implements CdpChannel {
   private readonly inboxCardsAppearWhenWaited: boolean;
   private pinCounter = 0;
   private inboxOpen = false;
+  private mouseSpec: unknown = undefined;
 
   constructor(opts: StubOptions = {}) {
     this.cookieValue = opts.cookieValue ?? 'x'.repeat(120);
@@ -58,6 +59,10 @@ class StubChannel implements CdpChannel {
   send(msg: CdpRequest): void {
     this.sent.push(msg);
     if (msg.method === 'Runtime.evaluate') this.onEvaluate?.(String(msg.params?.expression ?? ''));
+    if (msg.method === 'Input.dispatchMouseEvent' && msg.params?.type === 'mouseReleased'
+      && String(JSON.stringify(this.mouseSpec)).includes('msg-overlay-list-bubble-header__button')) {
+      this.inboxOpen = true;
+    }
     const result = this.resultFor(msg);
     Promise.resolve().then(() => this.handler?.({ id: msg.id, result }));
   }
@@ -109,10 +114,7 @@ class StubChannel implements CdpChannel {
     if (expression.includes('__jobhuntQuery.count(') && expression.includes('msg-overlay-list-bubble-header__button')) {
       return { result: { value: 1 } };
     }
-    if (expression.includes('__jobhuntQuery.click(') && expression.includes('msg-overlay-list-bubble-header__button')) {
-      this.inboxOpen = true;
-      return { result: { value: true } };
-    }
+    if (expression.includes('__jobhuntQuery.discardDialogCancelSpec()')) return { result: { value: null } };
     if (expression.includes('shadowRoot?.innerHTML')) return { result: { value: inboxHtml } };
     if (expression.includes('fetch(')) {
       return { result: { value: { status: 200, body: JSON.stringify(this.geo) } } };
@@ -124,6 +126,10 @@ class StubChannel implements CdpChannel {
     if (expression.includes('__jobhuntQuery.url()')) return { result: { value: this.url } };
     if (expression.includes('__jobhuntQuery.html(')) return { result: { value: this.html() } };
     if (expression.includes('__jobhuntQuery.title()')) return { result: { value: 'Fixture' } };
+    if (expression.includes('__jobhuntQuery.hitPoint(')) {
+      this.mouseSpec = String(expression).slice(expression.indexOf('__jobhuntQuery.hitPoint('));
+      return { result: { value: { x: 60, y: 40, ok: true, top: null } } };
+    }
     if (expression.includes('__jobhuntQuery.hitTest(')) return { result: { value: { x: 60, y: 40, ok: true, top: null } } };
     if (expression.includes('__jobhuntQuery.point(')) return { result: { value: { x: 60, y: 40 } } };
     if (expression.includes('__jobhuntQuery.count(')) {
@@ -209,8 +215,10 @@ describe('CdpExtensionBrowser reads', () => {
     const rows = await browser.readInboxList();
     expect(rows.length).toBeGreaterThan(0);
     expect(channel.sent.some((msg) => msg.method === 'Runtime.evaluate'
-      && String(msg.params?.expression).includes('__jobhuntQuery.click(')
+      && String(msg.params?.expression).includes('__jobhuntQuery.hitPoint(')
       && String(msg.params?.expression).includes('msg-overlay-list-bubble-header__button'))).toBe(true);
+    expect(channel.sent.some((msg) => msg.method === 'Input.dispatchMouseEvent'
+      && msg.params?.type === 'mouseReleased')).toBe(true);
     expect(channel.sent.some((msg) => msg.method === 'Runtime.evaluate'
       && String(msg.params?.expression).includes('shadowRoot?.innerHTML'))).toBe(true);
   });
@@ -219,9 +227,8 @@ describe('CdpExtensionBrowser reads', () => {
     const { browser, channel } = browserFor({ inboxCardsAppearWhenWaited: true });
     const rows = await browser.readInboxList();
     expect(rows.length).toBeGreaterThan(0);
-    expect(channel.sent.some((msg) => msg.method === 'Runtime.evaluate'
-      && String(msg.params?.expression).includes('__jobhuntQuery.click(')
-      && String(msg.params?.expression).includes('msg-overlay-list-bubble-header__button'))).toBe(false);
+    expect(channel.sent.some((msg) => msg.method === 'Input.dispatchMouseEvent'
+      && msg.params?.type === 'mouseReleased')).toBe(false);
   });
 
   it('refuses to read a thread when no matching conversation appears', async () => {

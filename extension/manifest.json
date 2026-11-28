@@ -4,7 +4,7 @@
   "short_name": "J*b Hunt bridge",
   "description": "Read-only connection status for the local J*b Hunt MCP bridge driving one owned LinkedIn tab.",
   "version": "1.0.0",
-  "permissions": ["debugger", "cookies", "tabs", "tabGroups", "nativeMessaging", "storage"],
+  "permissions": ["debugger", "tabs", "tabGroups", "nativeMessaging", "storage"],
   "host_permissions": ["https://www.linkedin.com/*"],
   "background": { "service_worker": "background.js", "type": "module" },
   "action": {

@@ -15,7 +15,10 @@ interface Shim {
   hitTest(spec: unknown, index?: number): {
     x: number; y: number; ok: boolean; top: { tag: string; href: string; text: string } | null;
   };
-  click(spec: unknown, index?: number): void;
+  hitPoint(spec: unknown, index?: number): {
+    x: number; y: number; ok: boolean; top: { tag: string; href: string; text: string } | null; reason?: string;
+  };
+  activeMatches(spec: unknown, index?: number): boolean;
   rect(spec: unknown, index?: number): { x: number; y: number; width: number; height: number };
   count(spec: unknown): number;
   pin(spec: unknown, index?: number): string;
@@ -23,7 +26,7 @@ interface Shim {
   scrollTop(spec: unknown, value?: number): number;
   scrollIntoView(spec: unknown): void;
   html(spec?: unknown): string;
-  cancelDiscardDialog(): boolean;
+  discardDialogCancelSpec(): { pinned: string } | null;
   url(): string;
   title(): string;
   diagnostics(): {
@@ -184,7 +187,7 @@ describe('QUERY_SHIM_SOURCE', () => {
     expect(matches.some((element) => element.html.includes('whitespace-send'))).toBe(true);
   });
 
-  it('cancels the discard-message dialog without discarding the draft', () => {
+  it('exposes the discard-message Cancel target without activating it in-page', () => {
     const overlay = document.createElement('div');
     overlay.className = 'artdeco-modal-overlay--layer-confirmation';
     overlay.innerHTML = `
@@ -200,10 +203,13 @@ describe('QUERY_SHIM_SOURCE', () => {
     const cancelSpy = vi.spyOn(cancel, 'click');
     const discardSpy = vi.spyOn(discard, 'click');
     const q = window.__jobhuntQuery!;
-    expect(q.cancelDiscardDialog()).toBe(true);
-    expect(cancelSpy).toHaveBeenCalledTimes(1);
+    const spec = q.discardDialogCancelSpec();
+    expect(spec?.pinned).toEqual(expect.any(String));
+    expect(q.resolve(spec!).map((element) => element.text)).toEqual(['Cancel']);
+    expect(cancelSpy).not.toHaveBeenCalled();
     expect(discardSpy).not.toHaveBeenCalled();
-    expect(overlay.isConnected).toBe(false);
+    expect(overlay.isConnected).toBe(true);
+    q.release(spec!.pinned);
   });
 
   it('leaves unrelated confirmation dialogs alone', () => {
@@ -219,7 +225,7 @@ describe('QUERY_SHIM_SOURCE', () => {
     document.body.appendChild(overlay);
     const cancelSpy = vi.spyOn(overlay.querySelector('[data-test="cancel"]')!, 'click');
     const q = window.__jobhuntQuery!;
-    expect(q.cancelDiscardDialog()).toBe(false);
+    expect(q.discardDialogCancelSpec()).toBeNull();
     expect(cancelSpy).not.toHaveBeenCalled();
     expect(overlay.isConnected).toBe(true);
   });
@@ -240,25 +246,35 @@ describe('QUERY_SHIM_SOURCE', () => {
     }
   });
 
-  it('clicks the intended element directly when an overlay covers it', () => {
+  it('finds an uncovered point inside the intended element instead of clicking through an overlay', () => {
     const q = window.__jobhuntQuery!;
+    const button = document.querySelector('button[aria-label="Connect"]')!;
     const overlay = document.createElement('a');
     overlay.setAttribute('href', 'https://www.linkedin.com/premium/products/');
     overlay.textContent = 'Premium for your Page';
     document.body.prepend(overlay);
-    const onClick = vi.fn();
-    document.querySelector('button[aria-label="Connect"]')!.addEventListener('click', onClick);
     const original = document.elementFromPoint;
-    document.elementFromPoint = () => overlay;
+    document.elementFromPoint = (x: number) => (x < 50 ? button : overlay);
     try {
-      q.click('button[aria-label="Connect"]');
+      const hit = q.hitPoint('button[aria-label="Connect"]');
+      expect(hit.ok).toBe(true);
+      expect(hit.x).toBeLessThan(50);
+      expect(hit.y).toBeGreaterThan(0);
     } finally {
       document.elementFromPoint = original;
     }
-    expect(onClick).toHaveBeenCalledTimes(1);
+    expect((q as unknown as { click?: unknown }).click).toBeUndefined();
   });
 
-  it('does not throw when the document has no elementFromPoint implementation', () => {
+  it('reports that a node is active through open shadow roots', () => {
+    const q = window.__jobhuntQuery!;
+    const editor = document.querySelector('#interop-outlet')!.shadowRoot!.querySelector('[data-test="editor"]')! as HTMLElement;
+    editor.focus();
+    expect(q.activeMatches({ within: '#interop-outlet', selector: '[data-test="editor"]' })).toBe(true);
+    expect(q.activeMatches('[data-test="body"]')).toBe(false);
+  });
+
+  it('does not throw or claim actionability when the document has no elementFromPoint implementation', () => {
     const q = window.__jobhuntQuery!;
     const original = document.elementFromPoint;
     document.elementFromPoint = undefined as unknown as typeof document.elementFromPoint;
@@ -266,6 +282,7 @@ describe('QUERY_SHIM_SOURCE', () => {
       expect(q.hitTest('button[aria-label="Connect"]')).toEqual({
         x: 60, y: 40, ok: false, top: null,
       });
+      expect(q.hitPoint('button[aria-label="Connect"]')).toMatchObject({ ok: false, top: null });
     } finally {
       document.elementFromPoint = original;
     }

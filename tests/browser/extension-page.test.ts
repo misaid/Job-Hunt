@@ -58,6 +58,15 @@ class ScriptedTransport implements CdpTransport {
 }
 
 describe('CdpPage', () => {
+  it('does not grant in-page user activation to shim evaluations', async () => {
+    const transport = new ScriptedTransport();
+    await new CdpPage(transport).eval('1 + 1');
+    expect(transport.calls[0]?.method).toBe('Runtime.evaluate');
+    expect(transport.calls[0]?.params).toEqual({
+      expression: '1 + 1', returnByValue: true, awaitPromise: true,
+    });
+  });
+
   it('installs the shim again after the navigation commits', async () => {
     const transport = new ScriptedTransport();
     const page = new CdpPage(transport);
@@ -101,24 +110,29 @@ describe('CdpPage', () => {
     const transport = new ScriptedTransport();
     const target = 'https://www.linkedin.com/feed/';
     transport.evalReply = (expression) => {
-      if (expression.includes('__jobhuntQuery.cancelDiscardDialog()')) return true;
+      if (expression.includes('__jobhuntQuery.discardDialogCancelSpec()')) return { pinned: 'pin-1' };
+      if (expression.includes('__jobhuntQuery.hitPoint(')) return { x: 70, y: 80, ok: true, top: null };
+      if (expression.includes('__jobhuntQuery.release(')) return true;
       if (expression.includes('__jobhuntQuery.url()')) return 'https://www.linkedin.com/in/mohamed-said-ba5484287/';
       return undefined;
     };
     const page = new CdpPage(transport);
     await page.goto(target);
     const cancel = transport.calls.findIndex((call) => call.method === 'Runtime.evaluate'
-      && String(call.params?.expression).includes('__jobhuntQuery.cancelDiscardDialog()'));
+      && String(call.params?.expression).includes('__jobhuntQuery.discardDialogCancelSpec()'));
+    const click = transport.calls.findIndex((call) => call.method === 'Input.dispatchMouseEvent'
+      && call.params?.type === 'mouseReleased');
     const navigate = transport.calls.findIndex((call) => call.method === 'Page.navigate');
     expect(cancel).toBeGreaterThanOrEqual(0);
-    expect(navigate).toBeGreaterThan(cancel);
+    expect(click).toBeGreaterThan(cancel);
+    expect(navigate).toBeGreaterThan(click);
   });
 
   it('does not navigate when the tab is already on the requested URL', async () => {
     const transport = new ScriptedTransport();
     const target = 'https://www.linkedin.com/in/mohamed-said-ba5484287/';
     transport.evalReply = (expression) => {
-      if (expression.includes('__jobhuntQuery.cancelDiscardDialog()')) return false;
+      if (expression.includes('__jobhuntQuery.discardDialogCancelSpec()')) return null;
       if (expression.includes('__jobhuntQuery.url()')) return target;
       return undefined;
     };
@@ -149,15 +163,62 @@ describe('CdpPage', () => {
     }
   });
 
-  it('focuses the editor and selects only its contents before inserting approved text', async () => {
+  it('activates and selects the editor with trusted CDP input before inserting approved text', async () => {
     const transport = new ScriptedTransport();
+    transport.evalReply = (expression) => {
+      if (expression.includes('__jobhuntQuery.hitPoint(')) return { x: 40, y: 50, ok: true, top: null };
+      if (expression.includes('__jobhuntQuery.activeMatches(')) return true;
+      if (expression.includes('const found =')) return transport.editorText;
+      return undefined;
+    };
     const page = new CdpPage(transport);
     await page.fill('[data-test="editor"]', 'Hello');
-    expect(transport.calls.some((call) => call.method === 'Input.dispatchMouseEvent')).toBe(false);
-    expect(transport.calls.some((call) => call.method === 'Input.dispatchKeyEvent')).toBe(false);
-    expect(transport.calls.some((call) => call.method === 'Runtime.evaluate'
-      && String(call.params?.expression).includes('__jobhuntQuery.focus("[data-test=\\"editor\\"]", 0)'))).toBe(true);
+    const mouse = transport.calls.filter((call) => call.method === 'Input.dispatchMouseEvent').map((call) => call.params);
+    expect(mouse).toEqual([
+      expect.objectContaining({ type: 'mouseMoved', x: 40, y: 50, buttons: 0 }),
+      expect.objectContaining({ type: 'mousePressed', x: 40, y: 50, button: 'left', buttons: 1, clickCount: 1 }),
+      expect.objectContaining({ type: 'mouseReleased', x: 40, y: 50, button: 'left', buttons: 0, clickCount: 1 }),
+    ]);
+    const keys = transport.calls.filter((call) => call.method === 'Input.dispatchKeyEvent').map((call) => call.params);
+    expect(keys).toEqual(expect.arrayContaining([
+      expect.objectContaining({ type: 'keyDown', key: 'Control', modifiers: 2 }),
+      expect.objectContaining({ type: 'keyDown', key: 'a', modifiers: 2, windowsVirtualKeyCode: 65 }),
+      expect.objectContaining({ type: 'keyUp', key: 'a', modifiers: 2 }),
+      expect.objectContaining({ type: 'keyUp', key: 'Control' }),
+    ]));
     expect(transport.calls.some((call) => call.method === 'Input.insertText' && call.params?.text === 'Hello')).toBe(true);
+    expect(transport.calls.some((call) => call.method === 'Runtime.evaluate'
+      && String(call.params?.expression).includes('__jobhuntQuery.focus('))).toBe(false);
+  });
+
+  it('refuses to insert text when the trusted click did not focus the editor', async () => {
+    const transport = new ScriptedTransport();
+    transport.evalReply = (expression) => {
+      if (expression.includes('__jobhuntQuery.hitPoint(')) return { x: 40, y: 50, ok: true, top: null };
+      if (expression.includes('__jobhuntQuery.activeMatches(')) return false;
+      if (expression.includes('const found =')) return transport.editorText;
+      return undefined;
+    };
+    const page = new CdpPage(transport);
+    await expect(page.fill('[data-test="editor"]', 'Hello')).rejects.toThrow(/did not take focus/);
+    expect(transport.calls.some((call) => call.method === 'Input.insertText')).toBe(false);
+  });
+
+  it('cancels a discard dialog through trusted CDP input instead of an in-page click', async () => {
+    const transport = new ScriptedTransport();
+    transport.evalReply = (expression) => {
+      if (expression.includes('__jobhuntQuery.discardDialogCancelSpec()')) return { pinned: 'pin-1' };
+      if (expression.includes('__jobhuntQuery.hitPoint(')) return { x: 70, y: 80, ok: true, top: null };
+      if (expression.includes('__jobhuntQuery.release(')) return true;
+      return undefined;
+    };
+    const page = new CdpPage(transport);
+    await expect(page.cancelDiscardDialog()).resolves.toBe(true);
+    expect(transport.calls.filter((call) => call.method === 'Input.dispatchMouseEvent')).toHaveLength(3);
+    expect(transport.calls.some((call) => call.method === 'Runtime.evaluate'
+      && String(call.params?.expression).includes('__jobhuntQuery.cancelDiscardDialog()'))).toBe(false);
+    expect(transport.calls.some((call) => call.method === 'Runtime.evaluate'
+      && String(call.params?.expression).includes('__jobhuntQuery.release("pin-1")'))).toBe(true);
   });
 
   it('rejects when the editor does not contain the inserted text', async () => {
@@ -193,22 +254,39 @@ describe('CdpPage', () => {
     await expect(page.cookies('https://www.linkedin.com/other')).resolves.toEqual([]);
   });
 
-  it('does not dispatch mouse events when another element covers the click point', async () => {
+  it('dispatches a trusted mouse sequence at an actionable point', async () => {
     const transport = new ScriptedTransport();
-    transport.evalReply = (expression) => expression.includes('__jobhuntQuery.hitTest')
-      ? { x: 10, y: 20, ok: false, top: { tag: 'a', href: 'https://www.linkedin.com/premium/products/', text: 'Premium for your Page' } }
+    transport.evalReply = (expression) => expression.includes('__jobhuntQuery.hitPoint(')
+      ? { x: 120, y: 130, ok: true, top: null }
       : undefined;
     const page = new CdpPage(transport);
     await page.click('a[aria-label="Message"]');
-    expect(transport.calls.some((call) => call.method === 'Input.dispatchMouseEvent')).toBe(false);
-    expect(transport.calls.some((call) => call.method === 'Runtime.evaluate' && String(call.params?.expression).includes('__jobhuntQuery.click('))).toBe(true);
+    const mouse = transport.calls.filter((call) => call.method === 'Input.dispatchMouseEvent').map((call) => call.params);
+    expect(mouse).toEqual([
+      expect.objectContaining({ type: 'mouseMoved', x: 120, y: 130, buttons: 0 }),
+      expect.objectContaining({ type: 'mousePressed', x: 120, y: 130, button: 'left', buttons: 1, clickCount: 1 }),
+      expect.objectContaining({ type: 'mouseReleased', x: 120, y: 130, button: 'left', buttons: 0, clickCount: 1 }),
+    ]);
+    expect(transport.calls.some((call) => call.method === 'Runtime.evaluate'
+      && String(call.params?.expression).includes('__jobhuntQuery.click('))).toBe(false);
   });
 
-  it('clicks the first unobstructed control directly when CDP mouse events miss LinkedIn interop links', async () => {
+  it('refuses a covered control instead of falling back to an in-page click', async () => {
+    const transport = new ScriptedTransport();
+    transport.evalReply = (expression) => expression.includes('__jobhuntQuery.hitPoint(')
+      ? { x: 10, y: 20, ok: false, top: { tag: 'a', href: 'https://www.linkedin.com/premium/products/', text: 'Premium for your Page' } }
+      : undefined;
+    const page = new CdpPage(transport);
+    await expect(page.click('a[aria-label="Message"]')).rejects.toThrow(/covered by/);
+    expect(transport.calls.some((call) => call.method === 'Input.dispatchMouseEvent')).toBe(false);
+    expect(transport.calls.some((call) => call.method === 'Runtime.evaluate' && String(call.params?.expression).includes('__jobhuntQuery.click('))).toBe(false);
+  });
+
+  it('clicks the first unobstructed control with CDP mouse events, skipping a covered match', async () => {
     const transport = new ScriptedTransport();
     transport.evalReply = (expression) => {
       if (expression.includes('__jobhuntQuery.count(')) return 3;
-      if (expression.includes('__jobhuntQuery.hitTest(')) {
+      if (expression.includes('__jobhuntQuery.hitPoint(')) {
         return expression.includes(', 1)')
           ? { x: 450, y: 480, ok: true, top: null }
           : { x: 1456, y: 27, ok: false, top: { tag: 'a', text: 'Premium for your Page' } };
@@ -217,8 +295,10 @@ describe('CdpPage', () => {
     };
     const page = new CdpPage(transport);
     await page.clickFirstActionable('a[aria-label="Message"]');
-    expect(transport.calls.some((call) => call.method === 'Input.dispatchMouseEvent')).toBe(false);
+    const released = transport.calls.find((call) => call.method === 'Input.dispatchMouseEvent'
+      && call.params?.type === 'mouseReleased');
+    expect(released?.params).toMatchObject({ x: 450, y: 480, button: 'left', buttons: 0, clickCount: 1 });
     expect(transport.calls.some((call) => call.method === 'Runtime.evaluate'
-      && String(call.params?.expression).includes('__jobhuntQuery.click("a[aria-label=\\"Message\\"]", 1)'))).toBe(true);
+      && String(call.params?.expression).includes('__jobhuntQuery.click('))).toBe(false);
   });
 });

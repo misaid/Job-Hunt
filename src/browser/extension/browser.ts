@@ -952,8 +952,8 @@ export class CdpExtensionBrowser implements Browser {
           step: 'message-precheck', cause: err instanceof Error ? err.message : String(err),
         });
       }
-      // LinkedIn's confirmation overlay can cover Send even after Cancel. Resolve the pinned node
-      // by hit test, then activate it directly; CDP mouse events do not reliably reach these buttons.
+      // LinkedIn's confirmation overlay can cover Send even after Cancel. The shim finds an
+      // uncovered point inside the pinned control before CdpPage dispatches trusted mouse input.
       await this.page.clickVerifiedNode(this.scoped(scope, { role: 'button', nameRegex: SELECTORS.sendButton.source, nameFlags: SELECTORS.sendButton.flags }));
       let confirmed = false;
       const confirmationDeadline = this.deadline(CONFIRM_TIMEOUT_MS);
