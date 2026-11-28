@@ -34,6 +34,8 @@ export interface DirectoryEntry extends RungEntry {
   personId: string;
   /** The stage this person was last seen at, for the row's quiet label. */
   groupLabel: string;
+  /** A separate search field: a rung's subtitle is often a snippet, not the company. Missing on older summaries. */
+  company?: string | null;
 }
 
 /** The reply-first order used by "needs reply": a waiting reply outranks a draft, then a new connection, then a follow-up. */
@@ -45,22 +47,53 @@ const REPLY_PRIORITY: readonly RungKey[] = ['replied_awaiting', 'drafted_unsent'
  * Snoozed people are included, marked as such, so a conversation does not disappear just because it is on pause.
  */
 export function peopleFromRungs(rungs: RungsPayload, search = '', sort: DirectorySort = 'recent'): DirectoryEntry[] {
-  const all: DirectoryEntry[] = [];
+  // The stage belongs to the rung; the person's name, company and activity belong to the directory. Keeping them apart
+  // matters because a waiting reply's subtitle is the reply, not "Engineer · Acme".
+  const stages = new Map<string, { rung: RungKey; label: string; entry: RungEntry }>();
+  const remember = (personId: string, rung: RungKey, label: string, entry: RungEntry): void => {
+    const seen = stages.get(personId);
+    if (seen === undefined || Date.parse(entry.at) >= Date.parse(seen.entry.at)) stages.set(personId, { rung, label, entry });
+  };
   for (const group of rungs.groups) {
     for (const entry of group.entries) {
-      if (entry.personId === undefined) continue;
-      all.push({ ...entry, personId: entry.personId, groupLabel: group.label });
+      if (entry.personId !== undefined) remember(entry.personId, entry.rung, group.label, entry);
     }
   }
-  for (const entry of rungs.snoozed ?? []) all.push({ ...entry, mediaKey: null, groupLabel: 'Snoozed' });
-  // A person can appear in several rungs. Their most recent row is the one that tells where the conversation stands.
+  for (const entry of rungs.snoozed ?? []) {
+    stages.set(entry.personId, {
+      rung: entry.rung, label: 'Snoozed',
+      entry: { rung: entry.rung, personId: entry.personId, title: entry.title, subtitle: entry.subtitle, at: entry.at, mediaKey: null },
+    });
+  }
   const byPerson = new Map<string, DirectoryEntry>();
-  for (const entry of all) {
-    const seen = byPerson.get(entry.personId);
-    if (seen === undefined || Date.parse(entry.at) > Date.parse(seen.at)) byPerson.set(entry.personId, entry);
+  if (rungs.directory !== undefined && rungs.directory.length > 0) {
+    for (const base of rungs.directory) {
+      const stage = stages.get(base.personId);
+      byPerson.set(base.personId, {
+        ...(stage?.entry ?? {}),
+        rung: stage?.rung ?? 'high_score_uncontacted',
+        personId: base.personId,
+        title: base.title,
+        subtitle: base.subtitle,
+        company: base.company,
+        at: base.at,
+        mediaKey: base.mediaKey,
+        groupLabel: stage?.label ?? 'Conversation',
+      });
+    }
+  }
+  // Older summaries have no directory. Keep working from their rungs, and never lose a person a new payload's directory missed.
+  for (const group of rungs.groups) {
+    for (const entry of group.entries) {
+      if (entry.personId === undefined || byPerson.has(entry.personId)) continue;
+      byPerson.set(entry.personId, { ...entry, personId: entry.personId, groupLabel: group.label });
+    }
+  }
+  for (const entry of rungs.snoozed ?? []) {
+    if (!byPerson.has(entry.personId)) byPerson.set(entry.personId, { ...entry, mediaKey: null, groupLabel: 'Snoozed' });
   }
   const needle = search.trim().toLowerCase();
-  const rows = [...byPerson.values()].filter((entry) => needle === '' || `${entry.title} ${entry.subtitle}`.toLowerCase().includes(needle));
+  const rows = [...byPerson.values()].filter((entry) => needle === '' || `${entry.title} ${entry.subtitle} ${entry.company ?? ''}`.toLowerCase().includes(needle));
   const time = (entry: DirectoryEntry): number => {
     const parsed = Date.parse(entry.at);
     return Number.isNaN(parsed) ? 0 : parsed;

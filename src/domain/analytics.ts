@@ -1,13 +1,13 @@
 export type {
   FunnelKey, FunnelStep, ScoreParts, ScoreBucket, ScoreHistogram,
   RateGroup, RateTotals, RatePoint, PacingRow, GroupBy,
-  RungKey, RungEntry, RungGroup, RungsPayload, SnoozedEntry, CampaignRollup,
+  RungKey, RungEntry, RungGroup, RungsPayload, SnoozedEntry, ConversationDirectoryEntry, CampaignRollup,
   DurationBucket, DurationHistogram, SendHeatmap, PipelineRow, AttentionRow,
 } from '../shared/analytics-contract.js';
 import type {
   FunnelKey, FunnelStep, ScoreParts, ScoreBucket, ScoreHistogram,
   RateGroup, RateTotals, RatePoint, PacingRow, GroupBy,
-  RungKey, RungEntry, RungGroup, RungsPayload, SnoozedEntry, CampaignRollup,
+  RungKey, RungEntry, RungGroup, RungsPayload, SnoozedEntry, ConversationDirectoryEntry, CampaignRollup,
   DurationHistogram, SendHeatmap, PipelineRow, AttentionRow,
 } from '../shared/analytics-contract.js';
 
@@ -509,6 +509,22 @@ function personEntry(state: AnalyticsInput, rung: RungKey, person: Person, campa
   };
 }
 
+/** Interactions that are part of a conversation, as opposed to setup or bookkeeping events. */
+const CONVERSATION_INTERACTIONS: ReadonlySet<Interaction['type']> = new Set([
+  'invite_sent', 'message_prepared', 'message_sent', 'reply_logged', 'reply_detected', 'message_external',
+]);
+
+/** The latest timestamp in a list, ignoring unparseable ones. Keeps the first value when none can be parsed. */
+function latestTimestamp(values: readonly string[]): string {
+  let latest = values[0] ?? '';
+  let best = Number.NEGATIVE_INFINITY;
+  for (const value of values) {
+    const parsed = Date.parse(value);
+    if (!Number.isNaN(parsed) && parsed >= best) { best = parsed; latest = value; }
+  }
+  return latest;
+}
+
 /** The 70th percentile when a campaign has enough targets, else a flat floor. */
 function highScoreThreshold(scores: number[]): number {
   if (scores.length < HIGH_SCORE_MIN_TARGETS) return HIGH_SCORE_FALLBACK;
@@ -736,9 +752,47 @@ export function todayRungs(state: AnalyticsInput, now: Date): RungsPayload {
       : highScore,
   }));
 
+  // The All view needs every conversation, not just the ones in a to-do rung. A quiet person who was messaged once
+  // belongs here even when nothing is waiting, and the company must stay searchable when a rung's subtitle is a reply snippet.
+  const activityAt = (personId: string, fallback: string): string => latestTimestamp([
+    ...(byPerson.get(personId) ?? []).filter((item) => CONVERSATION_INTERACTIONS.has(item.type)).map((item) => item.at),
+    fallback,
+  ]);
+  const directoryEntry = (personId: string, title: string, subtitle: string, at: string): ConversationDirectoryEntry | undefined => {
+    if (hiddenPeople.has(personId)) return undefined;
+    const person = personById.get(personId);
+    const entryAt = activityAt(personId, at);
+    if (person === undefined) return { personId, title, subtitle, company: null, at: entryAt, mediaKey: null };
+    return {
+      personId,
+      title: person.name,
+      subtitle: [person.headline, person.company].filter(Boolean).join(' · '),
+      company: person.company || null,
+      at: entryAt,
+      mediaKey: mediaPresent(state, 'person', personMediaKey(person.profileSlug)),
+    };
+  };
+  const directoryById = new Map<string, ConversationDirectoryEntry>();
+  const addDirectory = (entry: ConversationDirectoryEntry | undefined): void => {
+    if (entry === undefined) return;
+    const seen = directoryById.get(entry.personId);
+    if (seen === undefined || Date.parse(entry.at) > Date.parse(seen.at)) directoryById.set(entry.personId, entry);
+  };
+  for (const [personId, interactions] of byPerson) {
+    if (!interactions.some((item) => CONVERSATION_INTERACTIONS.has(item.type))) continue;
+    addDirectory(directoryEntry(personId, '', '', ''));
+  }
+  for (const group of groups) {
+    for (const entry of group.entries) {
+      if (entry.personId !== undefined) addDirectory(directoryEntry(entry.personId, entry.title, entry.subtitle, entry.at));
+    }
+  }
+  for (const entry of snoozedNow.values()) addDirectory(directoryEntry(entry.personId, entry.title, entry.subtitle, entry.at));
+
   return {
     groups,
     snoozed: [...snoozedNow.values()].sort((a, b) => (a.until < b.until ? -1 : a.until > b.until ? 1 : 0)),
+    directory: [...directoryById.values()].sort((a, b) => Date.parse(b.at) - Date.parse(a.at)),
     pendingApprovals: state.approvals.filter((approval) =>
       approval.usedAt === undefined && approval.canceledAt === undefined).length,
   };
