@@ -34,6 +34,8 @@ interface ShimOptions {
   scrollLoads?: { delayMs: number; texts: string[] };
   /** Remove the More trigger and restore it after a delay to exercise render waits. */
   moreDelayMs?: number;
+  /** Insert this older message after the first HTML snapshot but before its count is taken. */
+  insertAfterFirstHtml?: string;
 }
 
 interface ParityOptions {
@@ -187,24 +189,46 @@ class ShimChannel implements CdpChannel {
   readonly clicks: string[] = [];
   private handler: ((msg: CdpResponse) => void) | null = null;
   private readonly options: ShimOptions;
+  private insertedAfterFirstHtml = false;
+  private pendingInsertAfterResponse: string | undefined;
+  private readonly dropdowns = new Map<string, { menu: HTMLElement; parent: Element }>();
 
   constructor(options: ShimOptions = {}) {
     this.options = options;
     if (options.body !== undefined) {
       document.body.innerHTML = options.body;
+      // Menus open on click and close on Escape. Detach them so the shim cannot count items in a closed menu.
+      for (const node of document.querySelectorAll('[data-dropdown-index]')) {
+        const menu = node as HTMLElement;
+        const parent = menu.parentElement;
+        if (parent === null) continue;
+        this.dropdowns.set(menu.dataset.dropdownIndex ?? '', { menu, parent });
+        menu.remove();
+      }
       // The pending badge must appear only after a send, not in the profile HTML used for prechecks.
       document.querySelector('.send-invite button')?.addEventListener('click', () => {
         const badge = document.createElement('span');
         badge.textContent = 'pending';
         document.querySelector('.send-invite')?.appendChild(badge);
       });
-      if (options.trackClicks) {
-        document.addEventListener('click', (event) => {
-          const target = event.target as Element | null;
-          const keyed = target?.closest?.('[data-click-key]') ?? null;
-          if (keyed !== null) this.clicks.push(keyed.getAttribute('data-click-key') ?? '');
-        });
-      }
+      document.addEventListener('click', (event) => {
+        const target = event.target as Element | null;
+        const more = target?.closest?.('[data-more-index]') ?? null;
+        if (more !== null) {
+          const entry = this.dropdowns.get(more.getAttribute('data-more-index') ?? '');
+          if (entry !== undefined) {
+            entry.menu.style.display = '';
+            entry.parent.appendChild(entry.menu);
+          }
+        }
+        const keyed = target?.closest?.('[data-click-key]') ?? null;
+        if (keyed === null) return;
+        if (options.trackClicks) this.clicks.push(keyed.getAttribute('data-click-key') ?? '');
+        if (keyed.getAttribute('data-click-key') === 'candidate') {
+          const dialog = document.querySelector('.send-invite') as HTMLElement | null;
+          if (dialog !== null) dialog.style.display = '';
+        }
+      });
       const moreDelayMs = options.moreDelayMs;
       if (moreDelayMs !== undefined) {
         const more = document.querySelector('button') as HTMLElement | null;
@@ -247,6 +271,15 @@ class ShimChannel implements CdpChannel {
     vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({
       x: 10, y: 20, left: 10, top: 20, width: 100, height: 40, right: 110, bottom: 60, toJSON: () => ({}),
     } as DOMRect);
+  }
+
+  private appendMessage(text: string): void {
+    const list = document.querySelector('.msg-s-message-list') as HTMLElement | null;
+    if (list === null) return;
+    const item = document.createElement('li');
+    item.className = 'msg-s-message-list__event clearfix';
+    item.innerHTML = `<div class="msg-s-event-listitem msg-s-event-listitem--other"><div class="msg-s-event__content"><p class="msg-s-event-listitem__body">${text}</p></div></div>`;
+    list.prepend(item);
   }
 
   /** Re-hook after each shim install; navigation replaces window.__jobhuntQuery. */
@@ -299,6 +332,11 @@ class ShimChannel implements CdpChannel {
       this.respond(msg, { cookies: [{ name: 'li_at', value: 'x'.repeat(120), domain: '.linkedin.com', path: '/' }] });
       return;
     }
+    if (msg.method === 'Input.dispatchKeyEvent' && msg.params?.type === 'keyDown' && msg.params?.key === 'Escape') {
+      for (const { menu } of this.dropdowns.values()) menu.remove();
+      this.respond(msg, {});
+      return;
+    }
     if (msg.method === 'Runtime.evaluate') {
       const expression = String(msg.params?.expression ?? '');
       if (expression === QUERY_SHIM_SOURCE) {
@@ -313,6 +351,12 @@ class ShimChannel implements CdpChannel {
           (resolved) => this.respond(msg, { result: { value: resolved } }),
           (err: unknown) => this.respond(msg, { error: { message: err instanceof Error ? err.message : String(err) } }),
         );
+        const late = this.options.insertAfterFirstHtml;
+        if (late !== undefined && !this.insertedAfterFirstHtml
+          && expression.includes('__jobhuntQuery.html(') && expression.includes('"pinned"')) {
+          this.insertedAfterFirstHtml = true;
+          this.pendingInsertAfterResponse = late;
+        }
       } catch (err) {
         this.respond(msg, { error: { message: err instanceof Error ? err.message : String(err) } });
       }
@@ -322,6 +366,13 @@ class ShimChannel implements CdpChannel {
   }
 
   private respond(msg: CdpRequest, result: unknown): void {
+    // Insert after the snapshot's HTML string is captured but before its CDP response reaches the browser,
+    // so the next count sees a batch the parsed snapshot does not yet contain.
+    if (this.pendingInsertAfterResponse !== undefined) {
+      const text = this.pendingInsertAfterResponse;
+      this.pendingInsertAfterResponse = undefined;
+      this.appendMessage(text);
+    }
     Promise.resolve().then(() => this.handler?.({ id: msg.id, result }));
   }
 }
@@ -420,6 +471,27 @@ function ambiguousDropdownBody(): string {
   `;
 }
 
+/** Two scoped More menus: the first is a stranger, the second belongs to the intended recipient. */
+function twoMoreDropdownBody(): string {
+  return `
+    <div class="pvs-profile-actions">
+      <button type="button" data-more-index="0">More</button>
+      <div class="artdeco-dropdown__content" data-dropdown-index="0" style="display:none">
+        <a role="menuitem" data-click-key="stranger"
+           href="https://www.linkedin.com/in/other/?custom-invite&vanityName=someone-else"><span>Connect</span></a>
+      </div>
+    </div>
+    <div class="pvs-profile-actions">
+      <button type="button" data-more-index="1">More</button>
+      <div class="artdeco-dropdown__content" data-dropdown-index="1" style="display:none">
+        <a role="menuitem" data-click-key="candidate"
+           href="https://www.linkedin.com/in/dana-reed/?custom-invite&vanityName=dana-reed"><span>Connect</span></a>
+      </div>
+    </div>
+    <div class="send-invite" style="display:none"><button type="button">Send invitation</button></div>
+  `;
+}
+
 describe('browser method parity', () => {
   it('covers all 17 guarded methods, including readThreadFull', () => {
     expect([...BROWSER_METHODS].sort()).toEqual([
@@ -498,6 +570,20 @@ describe('browser method parity', () => {
     const { browser } = harness({ html: threadHtml });
     await expect(browser.readThreadFull('dana-reed', 'Dana Reed', { maxMessages: 2 }))
       .resolves.toEqual({ messages: expect.any(Array), reachedTop: false });
+  });
+
+  it('returns an overshooting loaded batch untruncated like headless', async () => {
+    const body = threadBodyWithScroller(['message 2', 'message 1', 'message 0']);
+    const { browser } = shimHarness({ body });
+    const read = await browser.readThreadFull('dana-reed', 'Dana Reed', { maxMessages: 1, maxSteps: 1 });
+    expect(read.messages.map((message) => message.text)).toEqual(['message 2', 'message 1', 'message 0']);
+  });
+
+  it('keeps a batch that arrives between the first count and the first snapshot', async () => {
+    const body = threadBodyWithScroller(['message 2', 'message 1']);
+    const { browser } = shimHarness({ body, insertAfterFirstHtml: 'late message' });
+    const read = await browser.readThreadFull('dana-reed', 'Dana Reed', { maxSteps: 1 });
+    expect(read.messages.map((message) => message.text)).toEqual(['late message', 'message 2', 'message 1']);
   });
 
   it('loads an older batch that renders after a delayed, nudge-triggered scroll', async () => {
@@ -600,6 +686,15 @@ describe('browser method parity', () => {
     await expect(open.openInviteFromMoreMenu('dana-reed')).resolves.toBe(false);
     expect(channel.clicks).toEqual([]);
   });
+
+  it('dismisses a stranger menu before trying the next More trigger', async () => {
+    const { browser, channel } = shimHarness({ body: twoMoreDropdownBody(), trackClicks: true });
+    const open = browser as unknown as { openInviteFromMoreMenu(slug: string): Promise<boolean> };
+    await expect(open.openInviteFromMoreMenu('dana-reed')).resolves.toBe(true);
+    expect(channel.clicks).toEqual(['candidate']);
+    expect(channel.sent.some((msg) => msg.method === 'Input.dispatchKeyEvent'
+      && String(msg.params?.key) === 'Escape')).toBe(true);
+  }, 15_000);
 
   it('waits for a delayed More trigger when there is no top card to scope it', async () => {
     const body = unscopedDropdownBody('https://www.linkedin.com/in/dana-reed/?custom-invite&vanityName=dana-reed');

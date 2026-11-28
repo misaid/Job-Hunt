@@ -11,6 +11,7 @@ let ensuring = null;
 let portAttempts = 0;
 let nativeBridge = 'connecting';
 let debuggerAttached = false;
+let attachError = null;
 let lastError = null;
 const partials = new Map();
 
@@ -54,12 +55,28 @@ async function openOwnedTab() {
 
 async function attach() {
   if (tabId === null) return;
+  const target = { tabId };
   try {
-    await chrome.debugger.attach({ tabId }, '1.3');
-  } catch {
-    // Already attached by this extension or a previous attempt.
+    await chrome.debugger.attach(target, '1.3');
+    debuggerAttached = true;
+    attachError = null;
+    return;
+  } catch (err) {
+    // Only the benign "already attached" race is recoverable, and only after a command proves the link works.
+    if (!/already attached/i.test(err instanceof Error ? err.message : String(err))) {
+      debuggerAttached = false;
+      attachError = errorText(err);
+      return;
+    }
   }
-  debuggerAttached = true;
+  try {
+    await chrome.debugger.sendCommand(target, 'Runtime.evaluate', { expression: '1' });
+    debuggerAttached = true;
+    attachError = null;
+  } catch (err) {
+    debuggerAttached = false;
+    attachError = errorText(err);
+  }
 }
 
 async function ensureTab() {
@@ -107,7 +124,7 @@ async function statusSnapshot() {
     ownedTabId,
     debugger: ownedTab === 'open' && debuggerAttached ? 'attached' : 'detached',
     tabGroup,
-    lastError,
+    lastError: lastError ?? attachError,
     version: chrome.runtime.getManifest?.().version ?? '',
   };
 }
