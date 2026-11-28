@@ -1,0 +1,8 @@
+{
+  "manifest_version": 3,
+  "name": "jobhunt LinkedIn bridge",
+  "version": "1.0.0",
+  "permissions": ["debugger", "cookies", "tabs", "tabGroups"],
+  "host_permissions": ["https://www.linkedin.com/*"],
+  "background": { "service_worker": "background.js" }
+}
