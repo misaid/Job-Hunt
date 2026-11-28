@@ -6,6 +6,7 @@ import { createCdpTransport, type CdpChannel, type CdpEvent, type CdpRequest, ty
 import { CdpExtensionBrowser } from '../../src/browser/extension/browser.js';
 import type { MediaCaptureInput } from '../../src/media/sink.js';
 import type { MediaSink } from '../../src/media/sink.js';
+import type { MediaRecord } from '../../src/types.js';
 
 const profileHtml = fs.readFileSync(path.join('tests', 'fixtures', 'profile.html'), 'utf8');
 const dirs: string[] = [];
@@ -44,6 +45,8 @@ interface WriteStubOptions {
   /** Add a decoy More trigger outside the profile card whose Connect item names a stranger. */
   strangerConnect?: boolean;
   failReads?: boolean;
+  /** Simulate an overlay inspection that fails before any restored conversation can be accounted for. */
+  failOverlayInspection?: boolean;
   bubbleDisappearsOnSend?: boolean;
   /** Simulate LinkedIn replacing a briefly shown wrong bubble with the requested conversation. */
   revealRecipientAfterCounts?: { counts: number; recipient: string; editor?: string };
@@ -109,6 +112,7 @@ class WriteChannel implements CdpChannel {
   private readonly noteFlow: 'open' | 'gated' | 'unavailable';
   private readonly strangerConnect: boolean;
   private readonly failReads: boolean;
+  private readonly failOverlayInspection: boolean;
   private readonly bubbleDisappearsOnSend: boolean;
   private readonly revealRecipientAfterCounts?: { counts: number; recipient: string };
   private readonly openMessageAfterClicks: number;
@@ -135,6 +139,7 @@ class WriteChannel implements CdpChannel {
     this.noteFlow = opts.noteFlow ?? 'open';
     this.strangerConnect = opts.strangerConnect ?? false;
     this.failReads = opts.failReads ?? false;
+    this.failOverlayInspection = opts.failOverlayInspection ?? false;
     this.bubbleDisappearsOnSend = opts.bubbleDisappearsOnSend ?? false;
     this.revealRecipientAfterCounts = opts.revealRecipientAfterCounts;
     this.openMessageAfterClicks = opts.openMessageAfterClicks ?? 1;
@@ -429,6 +434,9 @@ class WriteChannel implements CdpChannel {
     }
     if (expression.includes('__jobhuntQuery.count(')) {
       const spec = argumentAt(expression, 'count');
+      if (this.failOverlayInspection && String(spec).includes('msg-overlay-conversation-bubble')) {
+        return { exceptionDetails: { text: 'overlay inspection failed' } };
+      }
       if (this.messageClicked && String(spec).includes('msg-overlay-conversation-bubble')) {
         this.bubbleCountsAfterMessage += 1;
         const reveal = this.revealRecipientAfterCounts;
@@ -521,7 +529,8 @@ describe('CdpExtensionBrowser writes', () => {
       openRecipient: null,
       now: () => now,
       onEvaluate: (expression) => {
-        if (!expression.includes('__jobhuntQuery =') && expression.includes('msg-overlay-conversation-bubble')) {
+        // Advance only the post-cleanup conversation poll, not overlay inspection itself.
+        if (expression.includes(':not(.msg-overlay-conversation-bubble--is-minimized)')) {
           now = new Date(now.getTime() + 20_000);
         }
       },
@@ -569,6 +578,13 @@ describe('CdpExtensionBrowser writes', () => {
     await expect(browser.sendMessage('dana-reed', 'Hello Dana', 'Dana Reed')).rejects.toMatchObject({ code: 'STALE_THREAD' });
     expect(channel.insertTexts).toEqual([]);
     expect(channel.bubbleRecipients()).toEqual(['Grace Hopper']);
+  });
+
+  it('refuses to send when the restored overlay could not be inspected', async () => {
+    const { browser, channel } = browserFor({ bubbles: [{ recipient: 'Dana Reed' }], failOverlayInspection: true });
+    await expect(browser.sendMessage('dana-reed', 'Hello Dana', 'Dana Reed')).rejects.toMatchObject({ code: 'SELECTOR_FAILED' });
+    expect(channel.insertTexts).toEqual([]);
+    expect(channel.sent.some((msg) => msg.method === 'Input.dispatchMouseEvent')).toBe(false);
   });
 
   it('rechecks the pinned recipient before typing when bubbles reorder during pinning', async () => {
@@ -827,6 +843,15 @@ describe('CdpExtensionBrowser writes', () => {
     await expect(browser.closeOverlay()).resolves.toMatchObject({ closed: false, complete: false });
   });
 
+  it('activates the invitation Send control as a verified node', async () => {
+    const html = profileHtml.replace('· 1st', '· 2nd');
+    const { browser, channel } = browserFor({ htmlOverride: html });
+    await expect(browser.sendInvite('dana-reed')).resolves.toMatchObject({ status: 'sent' });
+    const directSendClick = queryExpressions(channel).find((expression) =>
+      expression.includes('__jobhuntQuery.click(') && expression.includes('"nameRegex":"^send"'));
+    expect(directSendClick).toBeDefined();
+  });
+
   it('activates Add a note before filling a gated invitation note', async () => {
     const html = profileHtml.replace('· 1st', '· 2nd');
     const { browser, channel } = browserFor({ htmlOverride: html, noteFlow: 'gated' });
@@ -874,7 +899,11 @@ describe('CdpExtensionBrowser writes', () => {
       async capture(input, writePng) {
         seen.push(input);
         await writePng('/tmp/opencode/cdp-company-media.png');
-        return undefined;
+        const record: MediaRecord = {
+          id: `media-${seen.length}`, kind: input.kind, key: input.key,
+          file: 'cdp-company-media.png', capturedAt: '2026-01-01T00:00:00.000Z', source: input.source,
+        };
+        return record;
       },
     };
     const { browser, channel } = browserFor({}, media);

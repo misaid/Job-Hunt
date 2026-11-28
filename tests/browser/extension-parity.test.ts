@@ -8,6 +8,7 @@ import { CdpExtensionBrowser } from '../../src/browser/extension/browser.js';
 import { QUERY_SHIM_SOURCE } from '../../src/browser/extension/query-shim.js';
 import { createCdpTransport, type CdpChannel, type CdpRequest, type CdpResponse } from '../../src/browser/extension/transport.js';
 import type { MediaCaptureInput } from '../../src/media/sink.js';
+import type { MediaRecord } from '../../src/types.js';
 
 const fixture = (name: string): string => fs.readFileSync(path.join('tests', 'fixtures', name), 'utf8');
 const profileHtml = fixture('profile.html');
@@ -393,7 +394,11 @@ function harness(options: ParityOptions = {}): { browser: CdpExtensionBrowser; c
       async capture(input, writePng) {
         captures.push(input);
         await writePng(path.join(dir, 'company.png'));
-        return undefined;
+        const record: MediaRecord = {
+          id: `media-${captures.length}`, kind: input.kind, key: input.key,
+          file: 'company.png', capturedAt: '2026-01-01T00:00:00.000Z', source: input.source,
+        };
+        return record;
       },
     },
   });
@@ -521,10 +526,25 @@ describe('browser method parity', () => {
     expect(people.map((person) => person.profileSlug)).toEqual(['dana-reed']);
   });
 
-  it('resolveCompanyId returns the id embedded in the company fixture', async () => {
-    const { browser } = harness({ html: companyHtml });
+  it('resolveCompanyId returns the id embedded in the company fixture and captures its logo', async () => {
+    const captures: MediaCaptureInput[] = [];
+    const { browser } = harness({ html: companyHtml, captures });
     await expect(browser.resolveCompanyId({ company: 'LawDepot', companyUrl: 'https://www.linkedin.com/company/lawdepot/' }))
       .resolves.toBe('2711891');
+    expect(captures).toEqual([{ kind: 'company', key: 'lawdepot', source: 'company_page' }]);
+  });
+
+  it('captures the company logo when resolving a bare name through the companies search', async () => {
+    const captures: MediaCaptureInput[] = [];
+    const { browser } = harness({
+      captures,
+      htmlByUrl: {
+        '/search/results/companies': '<a href="https://www.linkedin.com/company/lawdepot/">LawDepot</a>',
+        '/company/lawdepot/': companyHtml,
+      },
+    });
+    await expect(browser.resolveCompanyId({ company: 'LawDepot' })).resolves.toBe('2711891');
+    expect(captures).toEqual([{ kind: 'company', key: 'lawdepot', source: 'company_page' }]);
   });
 
   it('captureCompanyMedia writes through the same media sink', async () => {
@@ -551,6 +571,20 @@ describe('browser method parity', () => {
     const result = await browser.searchJobs({ keywords: 'product manager', location: 'Denver' });
     expect(result.searchedLocation).toBe('Denver, Colorado');
     expect(result.jobs.length).toBeGreaterThan(0);
+  });
+
+  it('captures diagnostics when the jobs page shape is unrecognized', async () => {
+    const { browser, channel } = harness({ html: '<html><body>Feed</body></html>' });
+    await expect(browser.searchJobs({ keywords: 'product manager', location: 'Denver' }))
+      .rejects.toMatchObject({ code: 'SELECTOR_FAILED' });
+    expect(channel.sent.some((msg) => msg.method === 'Page.captureScreenshot')).toBe(true);
+  });
+
+  it('captures diagnostics when the job detail page has no description', async () => {
+    const { browser, channel } = harness({ html: '<html><body>No posting here</body></html>' });
+    await expect(browser.getJobDescription('https://www.linkedin.com/jobs/view/123456/'))
+      .rejects.toMatchObject({ code: 'SELECTOR_FAILED' });
+    expect(channel.sent.some((msg) => msg.method === 'Page.captureScreenshot')).toBe(true);
   });
 
   it('sendInvite returns a sent status from the connect flow', async () => {
