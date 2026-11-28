@@ -17,8 +17,11 @@ const mkServe = () => {
 };
 
 describe('runBootstrap', () => {
+  const tokenIo = () => fakeIo({ env: { JOBHUNT_BRIDGE_TOKEN: 'a'.repeat(48) }, home: root, platform: 'linux' });
+  const manifestLine = () => `bootstrap: native host installed at ${path.join(root, '.config/google-chrome/NativeMessagingHosts/com.jobhunt.bridge.json')}`;
+
   it('runs all three steps in order with the plugin root as cwd when nothing exists', async () => {
-    const io = fakeIo();
+    const io = tokenIo();
     expect(await runBootstrap(io, root)).toBe(0);
     expect(io.calls).toEqual([
       { cmd: 'npm', args: ['ci'], opts: { cwd: root } },
@@ -29,6 +32,7 @@ describe('runBootstrap', () => {
       'bootstrap: installing dependencies…',
       'bootstrap: building…',
       'bootstrap: installing the Chromium browser…',
+      manifestLine(),
       'bootstrap: done',
     ]);
   });
@@ -36,20 +40,21 @@ describe('runBootstrap', () => {
   it('skips npm ci and the build when their outputs exist, but still installs the browser', async () => {
     mkNodeModules();
     mkServe();
-    const io = fakeIo();
+    const io = tokenIo();
     expect(await runBootstrap(io, root)).toBe(0);
     expect(io.calls).toEqual([{ cmd: 'npx', args: ['playwright', 'install', 'chromium'], opts: { cwd: root } }]);
     expect(io.outLines).toEqual([
       'bootstrap: dependencies skipped (already present)',
       'bootstrap: build skipped (already present)',
       'bootstrap: installing the Chromium browser…',
+      manifestLine(),
       'bootstrap: done',
     ]);
   });
 
   it('skips only the step whose output exists', async () => {
     mkNodeModules();
-    const io = fakeIo();
+    const io = tokenIo();
     await runBootstrap(io, root);
     expect(io.calls.map((c) => c.args.join(' '))).toEqual(['run build', 'playwright install chromium']);
   });
