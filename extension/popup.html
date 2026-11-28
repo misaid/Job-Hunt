@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>J*b Hunt bridge</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <main class="panel">
+    <header class="header">
+      <img class="mark" src="icons/icon-48.png" alt="" width="34" height="34">
+      <div class="identity">
+        <p class="eyebrow">J*B HUNT</p>
+        <h1>LinkedIn bridge</h1>
+      </div>
+      <span id="overall" class="pill" data-state="loading" role="status">Checking…</span>
+    </header>
+
+    <p id="status-detail" class="detail">Reading connection status…</p>
+
+    <section class="rows" aria-label="Connection details">
+      <div class="row"><span>Native bridge</span><strong id="native-bridge">—</strong></div>
+      <div class="row"><span>Owned tab</span><strong id="owned-tab">—</strong></div>
+      <div class="row"><span>Debugger</span><strong id="debugger">—</strong></div>
+      <div class="row"><span>Tab group</span><strong id="tab-group">—</strong></div>
+    </section>
+
+    <div class="error" aria-label="Last error">
+      <span class="error-label">Last error</span>
+      <span id="last-error">—</span>
+    </div>
+
+    <footer>
+      <span class="mode">Read-only</span>
+      <span id="extension-id">—</span>
+      <span id="version">—</span>
+    </footer>
+  </main>
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

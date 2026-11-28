@@ -9,7 +9,15 @@ let port = null;
 let initializing = null;
 let ensuring = null;
 let portAttempts = 0;
+let nativeBridge = 'connecting';
+let debuggerAttached = false;
+let lastError = null;
 const partials = new Map();
+
+function errorText(err) {
+  const message = err instanceof Error ? err.message : String(err);
+  return message.length > 160 ? `${message.slice(0, 157)}…` : message;
+}
 
 async function initialize() {
   if (initializing === null) {
@@ -51,6 +59,7 @@ async function attach() {
   } catch {
     // Already attached by this extension or a previous attempt.
   }
+  debuggerAttached = true;
 }
 
 async function ensureTab() {
@@ -64,6 +73,7 @@ async function ensureTab() {
           return;
         } catch {
           tabId = null;
+          debuggerAttached = false;
           await persistTab();
         }
       }
@@ -72,6 +82,35 @@ async function ensureTab() {
     })().finally(() => { ensuring = null; });
   }
   return ensuring;
+}
+
+async function statusSnapshot() {
+  await initialize();
+  let ownedTab = 'missing';
+  let ownedTabId = null;
+  let tabGroup = 'missing';
+  if (tabId !== null) {
+    try {
+      const tab = await chrome.tabs.get(tabId);
+      ownedTab = 'open';
+      ownedTabId = tabId;
+      if ((await groupId(tab.windowId)) !== undefined) tabGroup = ownedTabGroup;
+    } catch {
+      tabId = null;
+      debuggerAttached = false;
+      await persistTab();
+    }
+  }
+  return {
+    nativeBridge,
+    ownedTab,
+    ownedTabId,
+    debugger: ownedTab === 'open' && debuggerAttached ? 'attached' : 'detached',
+    tabGroup,
+    lastError,
+    extensionId: chrome.runtime.id ?? '',
+    version: chrome.runtime.getManifest?.().version ?? '',
+  };
 }
 
 function response(source, id, body) {
@@ -124,9 +163,11 @@ async function handleMessage(msg, source) {
     await ensureTab();
     if (tabId === null) throw new Error('owned tab unavailable');
     const result = await chrome.debugger.sendCommand({ tabId }, full.method, full.params ?? {});
+    lastError = null;
     response(source, full.id, { result });
   } catch (err) {
-    response(source, full.id, { error: { message: err instanceof Error ? err.message : String(err) } });
+    lastError = errorText(err);
+    response(source, full.id, { error: { message: errorText(err) } });
   }
 }
 
@@ -135,6 +176,7 @@ chrome.runtime.onInstalled.addListener(() => ensureTab());
 chrome.tabs.onRemoved.addListener(async (removed) => {
   if (removed !== tabId) return;
   tabId = null;
+  debuggerAttached = false;
   await persistTab();
   await ensureTab();
 });
@@ -143,6 +185,7 @@ chrome.debugger.onEvent.addListener((_source, method, params) => {
 });
 chrome.debugger.onDetach.addListener(async (source, reason) => {
   if (source.tabId !== tabId) return;
+  debuggerAttached = false;
   if (reason === 'canceled_by_user') {
     const old = tabId;
     tabId = null;
@@ -157,13 +200,27 @@ chrome.debugger.onDetach.addListener(async (source, reason) => {
 function connectPort() {
   const source = chrome.runtime.connectNative(NATIVE_HOST);
   port = source;
+  nativeBridge = 'connected';
+  lastError = null;
   source.onMessage.addListener((msg) => handleMessage(msg, source));
   source.onDisconnect.addListener(() => {
     if (port !== source) return;
     port = null;
+    nativeBridge = 'reconnecting';
+    lastError = 'Native host disconnected; retrying…';
     const delay = Math.min(500 * 2 ** portAttempts, 5_000);
     portAttempts += 1;
     setTimeout(connectPort, delay);
   });
 }
+
+chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+  if (msg?.type !== 'jobhunt:status') return false;
+  statusSnapshot().then(
+    (status) => sendResponse({ ok: true, status }),
+    (err) => sendResponse({ ok: false, error: { message: errorText(err) } }),
+  );
+  return true;
+});
+
 connectPort();
