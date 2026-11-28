@@ -339,6 +339,10 @@ class ShimChannel implements CdpChannel {
     }
     if (msg.method === 'Runtime.evaluate') {
       const expression = String(msg.params?.expression ?? '');
+      if (expression.includes('__jobhuntRenderSettle(')) {
+        this.respond(msg, { result: { value: true } });
+        return;
+      }
       if (expression === QUERY_SHIM_SOURCE) {
         new Function(expression)();
         this.installScrollLoads();
@@ -599,6 +603,19 @@ describe('browser method parity', () => {
     expect(read.messages.map((message) => message.text)).toEqual(['message 0', 'message 2', 'message 1']);
     expect(read.reachedTop).toBe(false);
     expect(seen).toEqual([2, 3]);
+  });
+
+  it('checks stopWhen on the final loaded batch like headless', async () => {
+    const body = threadBodyWithScroller(['message 2', 'message 1']);
+    const { browser } = shimHarness({ body, scrollLoads: { delayMs: 300, texts: ['message 0'] } });
+    const boom = new Error('found final batch');
+    await expect(browser.readThreadFull('dana-reed', 'Dana Reed', {
+      maxSteps: 1,
+      stopWhen: (messages) => {
+        if (messages.some((message) => message.text === 'message 0')) throw boom;
+        return false;
+      },
+    })).rejects.toBe(boom);
   });
 
   it('rethrows a stopWhen error unchanged instead of reporting a page failure', async () => {

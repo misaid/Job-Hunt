@@ -68,6 +68,15 @@ describe('CdpPage', () => {
     expect(installs.some((call) => call.phase === 'new')).toBe(true);
   });
 
+  it('lets LinkedIn render after a navigation before returning', async () => {
+    const transport = new ScriptedTransport();
+    const page = new CdpPage(transport);
+    await page.goto('https://www.linkedin.com/feed/');
+    const settle = transport.calls.find((call) => call.method === 'Runtime.evaluate'
+      && String(call.params?.expression).includes('__jobhuntRenderSettle(2000)'));
+    expect(settle).toBeDefined();
+  });
+
   it('cancels a blocking JavaScript dialog before enabling CDP domains', async () => {
     const transport = new ScriptedTransport();
     const page = new CdpPage(transport);

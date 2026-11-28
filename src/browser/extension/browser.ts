@@ -608,8 +608,10 @@ export class CdpExtensionBrowser implements Browser {
         let reachedTop = false;
         let idle = 0;
         const scroller = this.scoped(opened, SELECTORS.messageListScroller);
-        for (let step = 0; step < maxSteps; step += 1) {
-          if (guardedOpts?.stopWhen?.(messages) || messages.length >= maxMessages) break;
+        for (let step = 0; ; step += 1) {
+          // Check the caller's predicate before the caps, including after the final loaded batch, like headless.
+          if (guardedOpts?.stopWhen?.(messages)) break;
+          if (messages.length >= maxMessages || step >= maxSteps) break;
           // Nudge off the top first: a list already at 0 emits no scroll event when set to 0 again.
           await this.page.scrollTop(scroller, 1);
           await this.page.scrollTop(scroller, 0);
@@ -643,6 +645,9 @@ export class CdpExtensionBrowser implements Browser {
     return withArtifacts(this.page, this.artifactsDir, 'inbox-list-read', async () => {
       await this.navigate(LINKEDIN.feed, 'inbox');
       const card = '.msg-conversation-card';
+      // Wait for the dock to render in whatever state LinkedIn restored. Clicking its header before
+      // the cards appear would collapse a dock that is already open.
+      await this.page.waitForSelector(card, 8_000).catch(() => undefined);
       // LinkedIn restores the Messaging dock collapsed after a conversation is open. Expand only
       // the dock header; a conversation row must never be opened just to read the inbox.
       if ((await this.page.count(card)) === 0) {
@@ -792,7 +797,6 @@ export class CdpExtensionBrowser implements Browser {
     try {
       const overlay = await this.clearRestoredConversations();
       const conversationDeadline = this.deadline(CONVERSATION_TIMEOUT_MS);
-      let reusedDraft = false;
       if (overlay.drafts.length > 0) {
         scope = await this.findConversationWithDraft(recipientName, text, conversationDeadline);
         if (scope === undefined) {
@@ -803,7 +807,6 @@ export class CdpExtensionBrowser implements Browser {
             { step: 'message-precheck', drafts: overlay.drafts },
           );
         }
-        reusedDraft = true;
       }
       if (scope === undefined) {
         scope = await this.clickMessageAndFindConversation(recipientName, conversationDeadline);
@@ -825,24 +828,18 @@ export class CdpExtensionBrowser implements Browser {
           step: 'message-precheck', cause: err instanceof Error ? err.message : String(err),
         });
       }
-      if (reusedDraft) {
-        if (currentDraft?.trim() !== text.trim()) {
+      // The draft may restore after the overlay inspection and before this read. Reuse it whenever it is
+      // exactly the approved text, regardless of which path found the conversation; refuse any other text.
+      if (currentDraft !== undefined) {
+        if (currentDraft.trim() !== text.trim()) {
           throw new AppError(
             'STALE_THREAD',
-            `the reusable draft changed before sending ("${currentDraft?.slice(0, 80) ?? 'empty'}")`,
-            'Nothing was sent. Finish or discard that draft in LinkedIn, then retry.',
-            { step: 'message-precheck', slug, drafts: [recipientName], preservedDraft: currentDraft },
-          );
-        }
-      } else {
-        if (currentDraft !== undefined) {
-          throw new AppError(
-            'STALE_THREAD',
-            `the conversation with ${recipientName} already holds an unsent draft ("${currentDraft.slice(0, 80)}")`,
+            `the conversation with ${recipientName} holds a different unsent draft ("${currentDraft.slice(0, 80)}")`,
             'Nothing was sent. Finish or discard that draft in LinkedIn, call close_overlay, then retry.',
             { step: 'message-precheck', slug, drafts: [recipientName], preservedDraft: currentDraft },
           );
         }
+      } else {
         await this.page.fill(editor, text);
       }
       if (!this.namesRecipient(await this.readConversationRecipients({ pinned: scope.pin }), recipientName)) {

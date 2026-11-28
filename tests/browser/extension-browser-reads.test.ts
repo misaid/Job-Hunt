@@ -25,6 +25,8 @@ interface StubOptions {
   geo?: unknown;
   now?: () => Date;
   onEvaluate?: (expression: string) => void;
+  /** Simulate cards that appear while the bounded inbox render wait is running. */
+  inboxCardsAppearWhenWaited?: boolean;
 }
 
 class StubChannel implements CdpChannel {
@@ -39,6 +41,7 @@ class StubChannel implements CdpChannel {
   private readonly profileLinks: string[];
   private readonly geo: unknown;
   private readonly onEvaluate?: (expression: string) => void;
+  private readonly inboxCardsAppearWhenWaited: boolean;
   private pinCounter = 0;
   private inboxOpen = false;
 
@@ -49,6 +52,7 @@ class StubChannel implements CdpChannel {
     this.profileLinks = opts.profileLinks ?? [];
     this.geo = opts.geo ?? [{ id: '1041001', displayName: 'Denver, Colorado' }];
     this.onEvaluate = opts.onEvaluate;
+    this.inboxCardsAppearWhenWaited = opts.inboxCardsAppearWhenWaited ?? false;
   }
 
   send(msg: CdpRequest): void {
@@ -95,6 +99,10 @@ class StubChannel implements CdpChannel {
     }
     if (msg.method !== 'Runtime.evaluate') return {};
     const expression = String(msg.params?.expression ?? '');
+    if (expression.includes('setTimeout') && expression.includes('msg-conversation-card')) {
+      if (this.inboxCardsAppearWhenWaited) this.inboxOpen = true;
+      return { result: { value: true } };
+    }
     if (expression.includes('__jobhuntQuery.count(') && expression.includes('msg-conversation-card')) {
       return { result: { value: this.inboxOpen ? 1 : 0 } };
     }
@@ -203,6 +211,15 @@ describe('CdpExtensionBrowser reads', () => {
       && String(msg.params?.expression).includes('msg-overlay-list-bubble-header__button'))).toBe(true);
     expect(channel.sent.some((msg) => msg.method === 'Runtime.evaluate'
       && String(msg.params?.expression).includes('shadowRoot?.innerHTML'))).toBe(true);
+  });
+
+  it('waits for delayed inbox cards before deciding the dock is collapsed', async () => {
+    const { browser, channel } = browserFor({ inboxCardsAppearWhenWaited: true });
+    const rows = await browser.readInboxList();
+    expect(rows.length).toBeGreaterThan(0);
+    expect(channel.sent.some((msg) => msg.method === 'Runtime.evaluate'
+      && String(msg.params?.expression).includes('__jobhuntQuery.click(')
+      && String(msg.params?.expression).includes('msg-overlay-list-bubble-header__button'))).toBe(false);
   });
 
   it('refuses to read a thread when no matching conversation appears', async () => {

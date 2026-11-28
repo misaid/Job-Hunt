@@ -112,6 +112,7 @@ export class CdpPage {
     const currentUrl = await this.url().catch(() => '');
     if (currentUrl === url) {
       await this.wait('document.readyState !== "loading"', 30_000);
+      await this.settle();
       return;
     }
 
@@ -144,9 +145,15 @@ export class CdpPage {
       }
       await this.install();
       await this.wait('document.readyState !== "loading"', 30_000);
+      await this.settle();
     } finally {
       offDialog?.();
     }
+  }
+
+  /** Give LinkedIn's SPA a bounded moment to paint after DOM-ready, matching headless navigate(). */
+  settle(ms = 2_000): Promise<void> {
+    return this.eval<void>(`window.__jobhuntRenderSettle(${ms})`, ms + 1_000);
   }
 
   html(): Promise<string> { return this.eval<string>('window.__jobhuntQuery.html()'); }

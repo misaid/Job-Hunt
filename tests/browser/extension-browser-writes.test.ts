@@ -46,7 +46,7 @@ interface WriteStubOptions {
   failReads?: boolean;
   bubbleDisappearsOnSend?: boolean;
   /** Simulate LinkedIn replacing a briefly shown wrong bubble with the requested conversation. */
-  revealRecipientAfterCounts?: { counts: number; recipient: string };
+  revealRecipientAfterCounts?: { counts: number; recipient: string; editor?: string };
   /** Simulate LinkedIn ignoring the first Message click after the overlay is cleared. */
   openMessageAfterClicks?: number;
   /** Simulate LinkedIn reordering bubbles between the recipient read and the pin evaluation. */
@@ -429,7 +429,7 @@ class WriteChannel implements CdpChannel {
         this.bubbleCountsAfterMessage += 1;
         const reveal = this.revealRecipientAfterCounts;
         if (reveal !== undefined && this.bubbleCountsAfterMessage >= reveal.counts) {
-          this.bubbles = [{ recipient: reveal.recipient, editor: '', bodies: [] }];
+          this.bubbles = [{ recipient: reveal.recipient, editor: reveal.editor ?? '', bodies: [] }];
         }
       }
       return { result: { value: this.matches(spec).length } };
@@ -625,6 +625,16 @@ describe('CdpExtensionBrowser writes', () => {
     expect(channel.insertTexts).toEqual([]);
     expect(queryExpressions(channel).some((expression) => expression.includes('__jobhuntQuery.focus('))).toBe(false);
     expect(channel.bubblesAtSend.at(-1)).toEqual(['Earlier message', 'Hello Dana']);
+  });
+
+  it('reuses an exact draft restored after the initial overlay inspection', async () => {
+    const { browser, channel } = browserFor({
+      bubbles: [],
+      revealRecipientAfterCounts: { counts: 1, recipient: 'Dana Reed', editor: 'Hello Dana' },
+    });
+    await expect(browser.sendMessage('dana-reed', 'Hello Dana', 'Dana Reed')).resolves.toMatchObject({ status: 'sent' });
+    expect(channel.insertTexts).toEqual([]);
+    expect(channel.bubblesAtSend.at(-1)).toEqual(['Hello Dana']);
   });
 
   it('cancels a discard dialog that reappears before Send is activated', async () => {
