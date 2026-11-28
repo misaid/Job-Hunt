@@ -20,10 +20,10 @@ function reader(pages: string[]): ConnectionsPageReader & { scrolls: number } {
 }
 
 describe('collectConnections', () => {
-  it('scrolls until the 1.5x candidate target is reached and then stops', async () => {
+  it('scrolls until the requested slug is rendered and then stops', async () => {
     const page = reader([card('a', 'A') + card('b', 'B'), card('a', 'A') + card('b', 'B') + card('c', 'C')]);
 
-    const rows = await collectConnections(page, ['missing-a', 'missing-b']);
+    const rows = await collectConnections(page, ['c']);
 
     expect(rows.map((row) => row.profileSlug)).toEqual(['a', 'b', 'c']);
     expect(page.scrolls).toBe(1);
@@ -54,5 +54,15 @@ describe('collectConnections', () => {
 
     expect(rows.map((row) => row.profileSlug)).toEqual(['only']);
     expect(page.scrolls).toBe(2);
+  });
+
+  it('keeps scrolling for a missing slug when the first page already exceeds the candidate target', async () => {
+    const first = ['a', 'b', 'c', 'd', 'e'].map((slug) => card(slug)).join('');
+    const page = reader([first, `${first}${card('deep-target', 'Deep Target')}`]);
+
+    const rows = await collectConnections(page, ['deep-target']);
+
+    expect(rows.map((row) => row.profileSlug)).toContain('deep-target');
+    expect(page.scrolls).toBe(1);
   });
 });

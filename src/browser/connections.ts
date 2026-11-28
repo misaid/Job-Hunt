@@ -14,22 +14,19 @@ export interface ConnectionsPageReader {
 export const SCROLL_TO_BOTTOM_EXPRESSION =
   '(() => { const el = document.scrollingElement || document.documentElement; el.scrollTop = el.scrollHeight; return el.scrollTop; })()';
 
-const CANDIDATE_MULTIPLIER = 1.5;
 const MAX_SCROLLS = 12;
 const STAGNANT_SCROLL_LIMIT = 2;
 const SCROLL_PAUSE_MS = 300;
 
 /**
- * Read enough of the Connections page to match the requested slugs. The 1.5x candidate
- * allowance leaves room for pending/unrendered profiles without turning discovery into an
- * unbounded crawl. Rows are accumulated because LinkedIn replaces the visible list as it
- * lazy-loads instead of only appending to it.
+ * Read the Connections page until every requested slug is found. Rows are accumulated because
+ * LinkedIn replaces the visible list as it lazy-loads instead of only appending to it. The
+ * scroll and stagnant limits keep discovery bounded.
  */
 export async function collectConnections(reader: ConnectionsPageReader, wantedSlugs: string[]): Promise<ConnectionRow[]> {
   const wanted = new Set(wantedSlugs.map((slug) => slug.toLowerCase()));
   if (wanted.size === 0) return [];
 
-  const target = Math.max(1, Math.ceil(wanted.size * CANDIDATE_MULTIPLIER));
   const rows = new Map<string, ConnectionRow>();
   const ingest = (html: string): void => {
     for (const row of parseConnectionsHtml(html)) rows.set(row.profileSlug.toLowerCase(), row);
@@ -38,7 +35,7 @@ export async function collectConnections(reader: ConnectionsPageReader, wantedSl
 
   ingest(await reader.content());
   let stagnant = 0;
-  for (let scrolls = 0; scrolls < MAX_SCROLLS && missingSlug() && rows.size < target; scrolls += 1) {
+  for (let scrolls = 0; scrolls < MAX_SCROLLS && missingSlug(); scrolls += 1) {
     const before = rows.size;
     await reader.scrollToBottom();
     await reader.pause(SCROLL_PAUSE_MS);
