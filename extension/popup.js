@@ -1,13 +1,24 @@
 const UNAVAILABLE = 'Could not read extension status.';
+const POLL_MS = 2_000;
+const POLL_SECONDS = POLL_MS / 1_000;
+
+let pollTimer = null;
+let inFlight = null;
+let visibilityHandler = null;
 
 function put(id, value) {
   const node = document.getElementById(id);
   if (node !== null) node.textContent = value;
 }
 
+function setState(state) {
+  document.getElementById('overall')?.setAttribute('data-state', state);
+}
+
 function labelForOverall(status) {
   if (status.nativeBridge === 'reconnecting') return { text: 'Reconnecting…', state: 'warn', detail: 'Bridge is retrying the connection' };
-  const ready = status.nativeBridge === 'connected'
+  // A live native port plus an attached owned tab is enough to act; CDP is verified on the first MCP call.
+  const ready = (status.nativeBridge === 'connected' || status.nativeBridge === 'connecting')
     && status.ownedTab === 'open'
     && status.debugger === 'attached'
     && status.tabGroup === 'jobhunt';
@@ -20,19 +31,20 @@ export function renderStatus(response, forcedError = undefined) {
   const status = response?.ok === true ? response.status : null;
   if (status === null) {
     const error = forcedError ?? response?.error?.message ?? UNAVAILABLE;
-    put('overall', 'Unavailable');
-    put('status-detail', 'Background did not answer');
+    put('overall', 'Retrying…');
+    put('status-detail', `Background did not answer; checking again in ${POLL_SECONDS}s`);
     for (const id of ['native-bridge', 'owned-tab', 'debugger', 'tab-group']) put(id, '—');
     put('last-error', error);
+    put('last-updated', 'Last check failed');
     put('version', '—');
-    document.getElementById('overall')?.setAttribute('data-state', 'error');
+    setState('warn');
     return;
   }
 
   const overall = labelForOverall(status);
   put('overall', overall.text);
   put('status-detail', overall.detail);
-  document.getElementById('overall')?.setAttribute('data-state', overall.state);
+  setState(overall.state);
 
   put('native-bridge', status.nativeBridge === 'connected' ? 'Connected'
     : status.nativeBridge === 'reconnecting' ? 'Reconnecting…' : 'Connecting…');
@@ -40,16 +52,43 @@ export function renderStatus(response, forcedError = undefined) {
   put('debugger', status.debugger === 'attached' ? 'Attached' : 'Detached');
   put('tab-group', status.tabGroup === 'jobhunt' ? 'jobhunt' : 'Missing');
   put('last-error', status.lastError === null || status.lastError === undefined || status.lastError === '' ? 'None' : String(status.lastError));
+  put('last-updated', 'Updated just now');
   put('version', status.version ? `v${status.version}` : '—');
 }
 
-export async function refreshStatus() {
-  try {
-    const response = await chrome.runtime.sendMessage({ type: 'jobhunt:status' });
-    renderStatus(response);
-  } catch {
-    renderStatus(null, UNAVAILABLE);
-  }
+export function refreshStatus() {
+  if (inFlight !== null) return inFlight;
+  inFlight = (async () => {
+    try {
+      const response = await chrome.runtime.sendMessage({ type: 'jobhunt:status' });
+      renderStatus(response);
+    } catch {
+      // Do not surface browser internals here; the status rows stay literal and secret-free.
+      renderStatus(null, UNAVAILABLE);
+    } finally {
+      inFlight = null;
+    }
+  })();
+  return inFlight;
 }
 
-if (document.getElementById('overall') !== null) void refreshStatus();
+export function startPolling(intervalMs = POLL_MS) {
+  stopPolling();
+  pollTimer = setInterval(() => { void refreshStatus(); }, intervalMs);
+}
+
+export function stopPolling() {
+  if (pollTimer !== null) clearInterval(pollTimer);
+  pollTimer = null;
+  if (visibilityHandler !== null) document.removeEventListener('visibilitychange', visibilityHandler);
+  visibilityHandler = null;
+}
+
+if (document.getElementById('overall') !== null) {
+  void refreshStatus();
+  startPolling();
+  visibilityHandler = () => {
+    if (document.visibilityState === 'visible') void refreshStatus();
+  };
+  document.addEventListener('visibilitychange', visibilityHandler);
+}
