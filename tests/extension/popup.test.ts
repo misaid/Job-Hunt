@@ -125,6 +125,23 @@ describe('extension popup', () => {
     expect(document.querySelector('#overall')?.getAttribute('data-state')).toBe('ok');
   });
 
+  it('stops polling and asks for a reopen when the popup context is stale', async () => {
+    vi.useFakeTimers();
+    const sendMessage = vi.fn().mockRejectedValue(new Error('Extension context invalidated.'));
+    stubChrome(sendMessage);
+
+    popup = await import('../../extension/popup.js');
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(document.querySelector('#overall')?.textContent).toBe('Reload popup');
+    expect(document.querySelector('#status-detail')?.textContent).toBe('Close and reopen this popup after reloading the extension');
+    expect(document.querySelector('#last-error')?.textContent).toBe('Extension context invalidated.');
+    expect(document.querySelector('#overall')?.getAttribute('data-state')).toBe('error');
+
+    await vi.advanceTimersByTimeAsync(6_000);
+    expect(sendMessage).toHaveBeenCalledTimes(1);
+  });
+
   it('does not stack polls while a status request is still in flight', async () => {
     vi.useFakeTimers();
     let resolveFirst: (value: unknown) => void = () => undefined;
