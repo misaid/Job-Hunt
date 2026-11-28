@@ -39,6 +39,8 @@ interface WriteStubOptions {
   inviteMode?: 'connect' | 'more';
   failReads?: boolean;
   bubbleDisappearsOnSend?: boolean;
+  now?: () => Date;
+  onEvaluate?: (expression: string) => void;
 }
 
 function argumentAt(expression: string, method: string): unknown {
@@ -82,6 +84,7 @@ class WriteChannel implements CdpChannel {
   private readonly inviteMode: 'connect' | 'more';
   private readonly failReads: boolean;
   private readonly bubbleDisappearsOnSend: boolean;
+  private readonly onEvaluate?: (expression: string) => void;
   private readonly pinned = new Map<string, number>();
   private pinCounter = 0;
   private moreOpen = false;
@@ -97,6 +100,7 @@ class WriteChannel implements CdpChannel {
     this.inviteMode = opts.inviteMode ?? 'connect';
     this.failReads = opts.failReads ?? false;
     this.bubbleDisappearsOnSend = opts.bubbleDisappearsOnSend ?? false;
+    this.onEvaluate = opts.onEvaluate;
   }
 
   get insertTexts(): string[] {
@@ -105,7 +109,11 @@ class WriteChannel implements CdpChannel {
 
   send(msg: CdpRequest): void {
     this.sent.push(msg);
-    if (msg.method === 'Runtime.evaluate') this.expressions.push(String(msg.params?.expression ?? ''));
+    if (msg.method === 'Runtime.evaluate') {
+      const expression = String(msg.params?.expression ?? '');
+      this.expressions.push(expression);
+      this.onEvaluate?.(expression);
+    }
     if (msg.method === 'Page.captureScreenshot') {
       this.screenshots.push({
         path: msg.params?.path === undefined ? undefined : String(msg.params.path),
@@ -347,7 +355,7 @@ function browserFor(opts: WriteStubOptions = {}, media?: MediaSink): { browser: 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jobhunt-cdp-writes-'));
   dirs.push(dir);
   const channel = new WriteChannel(opts);
-  const browser = new CdpExtensionBrowser(createCdpTransport(channel), { artifactsDir: dir, media });
+  const browser = new CdpExtensionBrowser(createCdpTransport(channel), { artifactsDir: dir, media, now: opts.now });
   return { browser, channel };
 }
 
@@ -424,6 +432,37 @@ describe('CdpExtensionBrowser writes', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('bounds conversation discovery by injected wall-clock time', async () => {
+    let now = new Date('2026-01-01T00:00:00.000Z');
+    const { browser, channel } = browserFor({
+      bubbles: [],
+      openRecipient: null,
+      now: () => now,
+      onEvaluate: (expression) => {
+        if (expression.includes('msg-overlay-conversation-bubble')) now = new Date(now.getTime() + 20_000);
+      },
+    });
+    await expect(browser.sendMessage('dana-reed', 'Hello Dana', 'Dana Reed')).rejects.toMatchObject({ code: 'WRONG_RECIPIENT' });
+    const polls = channel.expressions.filter((expression) => expression.includes('msg-overlay-conversation-bubble'));
+    expect(polls.length).toBeLessThanOrEqual(2);
+  });
+
+  it('bounds send confirmation by injected wall-clock time', async () => {
+    let now = new Date('2026-01-01T00:00:00.000Z');
+    const { browser, channel } = browserFor({
+      bubbles: [{ recipient: 'Dana Reed' }],
+      bubbleDisappearsOnSend: true,
+      now: () => now,
+      onEvaluate: (expression) => {
+        if (expression.includes('msg-s-event-listitem__body')) now = new Date(now.getTime() + 20_000);
+      },
+    });
+    await expect(browser.sendMessage('dana-reed', 'Hello Dana', 'Dana Reed')).resolves.toMatchObject({ status: 'ambiguous' });
+    const polls = channel.expressions.filter((expression) =>
+      expression.includes('msg-s-event-listitem__body') && expression.includes('"pinned"'));
+    expect(polls.length).toBeLessThanOrEqual(2);
   });
 
   it('rejects forbidden characters before navigating', async () => {

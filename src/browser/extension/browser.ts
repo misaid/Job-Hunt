@@ -30,10 +30,11 @@ const PAGE_SIZE = 10;
 const MAX_AGE_MS = 5 * 60 * 1000;
 const READY_MAX_AGE_MS = 5_000;
 const CONVERSATION_POLL_MS = 300;
+const CONVERSATION_TIMEOUT_MS = 15_000;
 const ACTIVITY_FATAL = new Set(['SESSION_EXPIRED', 'RATE_LIMITED', 'MCP_STANDBY', 'BROWSER_BUSY', 'SHUTTING_DOWN']);
 const MESSAGE_CONTROL = 'a[aria-label="Message"], button[aria-label="Message"], a:has-text("Message"), button:has-text("Message")';
 const CONFIRM_POLL_MS = 500;
-const CONFIRM_POLLS = 30;
+const CONFIRM_TIMEOUT_MS = 15_000;
 
 type SelectorSpec = string | RegExp | Record<string, unknown>;
 
@@ -348,8 +349,18 @@ export class CdpExtensionBrowser implements Browser {
     return this.scopedWithin({ pinned: scope.pin }, spec);
   }
 
-  private async waitForConversation(ms: number): Promise<void> {
-    await new Promise((resolve) => setTimeout(resolve, ms));
+  private deadline(ms: number): number { return this.now().getTime() + ms; }
+
+  /** Remaining CDP budget, or undefined once the wall-clock deadline has passed. */
+  private remaining(deadline: number): number | undefined {
+    const left = deadline - this.now().getTime();
+    return left > 0 ? Math.max(1, left) : undefined;
+  }
+
+  private async waitForConversation(ms: number, deadline?: number): Promise<void> {
+    const wait = deadline === undefined ? ms : Math.min(ms, this.remaining(deadline) ?? 0);
+    if (wait <= 0) return;
+    await new Promise((resolve) => setTimeout(resolve, wait));
   }
 
   private async release(scope: ConversationScope): Promise<void> {
@@ -367,22 +378,24 @@ export class CdpExtensionBrowser implements Browser {
     );
   }
 
-  private async readConversationRecipients(bubble: Record<string, unknown>): Promise<string[]> {
-    const header = await this.page.text(this.scopedWithin(bubble, 'header')).catch(() => []);
+  private async readConversationRecipients(bubble: Record<string, unknown>, timeoutMs?: number): Promise<string[]> {
+    if (timeoutMs === 0) return [];
+    const header = await this.page.text(this.scopedWithin(bubble, 'header'), timeoutMs).catch(() => []);
     const headerNames = header
       .flatMap((line) => line.split('\n'))
       .map((line) => line.trim())
       .filter((line) => line !== '' && !/^(status is|active |new message$|open the options|minimize |close your )/i.test(line));
-    const pills = await this.page.text(this.scopedWithin(bubble, SELECTORS.composeRecipients)).catch(() => []);
+    const pills = await this.page.text(this.scopedWithin(bubble, SELECTORS.composeRecipients), timeoutMs).catch(() => []);
     return [...headerNames, ...pills.map((pill) => pill.trim()).filter((pill) => pill !== '')];
   }
 
   /** Recipients of every visible bubble, for a useful failure message. */
-  private async openConversationRecipients(selector: string = SELECTORS.conversationBubble): Promise<string[]> {
+  private async openConversationRecipients(selector: string = SELECTORS.conversationBubble, timeoutMs?: number): Promise<string[]> {
+    if (timeoutMs === 0) return [];
     const names: string[] = [];
-    const count = await this.page.count(selector).catch(() => 0);
+    const count = await this.page.count(selector, timeoutMs).catch(() => 0);
     for (let index = 0; index < count; index += 1) {
-      names.push(...await this.readConversationRecipients({ selector, index }));
+      names.push(...await this.readConversationRecipients({ selector, index }, timeoutMs));
     }
     return [...new Set(names)];
   }
@@ -392,15 +405,21 @@ export class CdpExtensionBrowser implements Browser {
    * the requested person exactly. A wrong bubble already on screen fails fast;
    * only an empty overlay is retried while LinkedIn finishes opening the thread.
    */
-  private async findConversation(recipientName: string, attempts = 50): Promise<ConversationScope | undefined> {
-    for (let attempt = 0; attempt < attempts; attempt += 1) {
-      const count = await this.page.count(SELECTORS.conversationBubble).catch(() => 0);
+  private async findConversation(recipientName: string, deadline = this.deadline(CONVERSATION_TIMEOUT_MS)): Promise<ConversationScope | undefined> {
+    for (;;) {
+      const budget = this.remaining(deadline);
+      if (budget === undefined) return undefined;
+      const count = await this.page.count(SELECTORS.conversationBubble, budget).catch(() => 0);
       if (count > 0) {
         for (let index = 0; index < count; index += 1) {
+          const remainingForRead = this.remaining(deadline);
+          if (remainingForRead === undefined) return undefined;
           const bubble = { selector: SELECTORS.conversationBubble, index };
-          if (!this.namesRecipient(await this.readConversationRecipients(bubble), recipientName)) continue;
+          if (!this.namesRecipient(await this.readConversationRecipients(bubble, remainingForRead), recipientName)) continue;
+          const remainingForPin = this.remaining(deadline);
+          if (remainingForPin === undefined) return undefined;
           try {
-            return { pin: await this.page.pin(bubble) };
+            return { pin: await this.page.pin(bubble, 0, remainingForPin) };
           } catch {
             // The bubble changed between verification and pinning; evaluate the next candidate.
             continue;
@@ -408,9 +427,8 @@ export class CdpExtensionBrowser implements Browser {
         }
         return undefined;
       }
-      await this.waitForConversation(CONVERSATION_POLL_MS);
+      await this.waitForConversation(CONVERSATION_POLL_MS, deadline);
     }
-    return undefined;
   }
 
   private async openConversation(recipientName: string): Promise<ConversationScope> {
@@ -419,9 +437,10 @@ export class CdpExtensionBrowser implements Browser {
         throw new AppError('SELECTOR_FAILED', 'the profile had no Message control', 'Open the profile manually and retry.', { step: 'message-open' });
       }
       await this.page.click(MESSAGE_CONTROL);
-      const conversation = await this.findConversation(recipientName);
+      const deadline = this.deadline(CONVERSATION_TIMEOUT_MS);
+      const conversation = await this.findConversation(recipientName, deadline);
       if (conversation === undefined) {
-        throw this.wrongRecipient(recipientName, await this.openConversationRecipients());
+        throw this.wrongRecipient(recipientName, await this.openConversationRecipients(undefined, this.remaining(deadline) ?? 0));
       }
       return conversation;
     } catch (err) {
@@ -541,8 +560,11 @@ export class CdpExtensionBrowser implements Browser {
     let scope: ConversationScope | undefined;
     try {
       await this.page.click(MESSAGE_CONTROL);
-      scope = await this.findConversation(recipientName);
-      if (scope === undefined) throw this.wrongRecipient(recipientName, await this.openConversationRecipients());
+      const conversationDeadline = this.deadline(CONVERSATION_TIMEOUT_MS);
+      scope = await this.findConversation(recipientName, conversationDeadline);
+      if (scope === undefined) {
+        throw this.wrongRecipient(recipientName, await this.openConversationRecipients(undefined, this.remaining(conversationDeadline) ?? 0));
+      }
       const editor = this.scoped(scope, SELECTORS.messageEditor);
       if (!(await this.page.waitForSelector(editor, 15_000))) {
         throw new AppError('SELECTOR_FAILED', 'the conversation had no message editor', 'Nothing was typed. Call close_overlay and retry.', { step: 'message-editor' });
@@ -578,10 +600,13 @@ export class CdpExtensionBrowser implements Browser {
       }
       await this.page.click(this.scoped(scope, { role: 'button', nameRegex: SELECTORS.sendButton.source, nameFlags: SELECTORS.sendButton.flags }));
       let confirmed = false;
-      for (let poll = 0; poll < CONFIRM_POLLS; poll += 1) {
-        const bodies = await this.page.text(this.scoped(scope, SELECTORS.sentMessageBody)).catch(() => []);
+      const confirmationDeadline = this.deadline(CONFIRM_TIMEOUT_MS);
+      for (;;) {
+        const budget = this.remaining(confirmationDeadline);
+        if (budget === undefined) break;
+        const bodies = await this.page.text(this.scoped(scope, SELECTORS.sentMessageBody), budget).catch(() => []);
         if (deliveredCount(bodies, text) > before) { confirmed = true; break; }
-        await this.waitForConversation(CONFIRM_POLL_MS);
+        await this.waitForConversation(CONFIRM_POLL_MS, confirmationDeadline);
       }
       const artifactPath = await captureArtifacts(this.page, this.artifactsDir, 'message-sent', { now: this.now }).catch(() => undefined);
       return artifactPath ? { status: confirmed ? 'sent' : 'ambiguous', artifactPath } : { status: confirmed ? 'sent' : 'ambiguous' };
