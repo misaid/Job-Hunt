@@ -104,7 +104,6 @@ export async function runBootstrap(io: CliIo, pluginRoot: string, args: string[]
       path: bridgeScript,
       type: 'stdio',
       allowed_origins: [`chrome-extension://${extensionId}/`],
-      arguments: [tokenPath],
     }, null, 2));
     io.out(`bootstrap: native host installed at ${manifestPath}`);
     io.out(`bootstrap: load the unpacked extension at ${path.join(pluginRoot, 'extension')}`);
