@@ -1,6 +1,6 @@
 # jobhunt: complete feature reference (for Claude)
 
-jobhunt is a local job-search and LinkedIn-outreach system: a Claude Code plugin (skills + form hook + `jobhunt` CLI) and one always-on user service that owns the dashboard, the MCP endpoint, the scheduler and a single headless Chromium. Everything runs on the user's machine. For exact tool signatures and error handling see [jobhunt-agent-prompt.md](jobhunt-agent-prompt.md); for what changed recently see [claude-changes.md](claude-changes.md).
+jobhunt is a local job-search and LinkedIn-outreach system: a Claude Code plugin (skills + form hook + `jobhunt` CLI) and one always-on user service that owns the dashboard, the MCP endpoint, the scheduler and a single owned Chrome tab through the extension bridge. The old service-owned headless Chromium is retained as a deprecated fallback. Everything runs on the user's machine. For exact tool signatures and error handling see [jobhunt-agent-prompt.md](jobhunt-agent-prompt.md); for what changed recently see [claude-changes.md](claude-changes.md).
 
 ## Hard guarantees (enforced by code)
 - Nothing is sent without a prepared **approval id**; connection requests go without a note; messages only after the user approves that draft.

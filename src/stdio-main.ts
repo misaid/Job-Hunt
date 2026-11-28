@@ -23,7 +23,7 @@ async function acquireWithRetry(dataDir: string): Promise<LockResult> {
 export async function main(options: { config?: ReturnType<typeof loadConfig> } = {}): Promise<void> {
   // The stdio process has no HTTP server, so an extension can never reach its CDP channel. Fail before
   // touching config, state, locks or signals rather than starting a browser that can never be driven.
-  if (browserKind() === 'extension') {
+  if (browserKind('stdio') === 'extension') {
     throw new AppError(
       'INVALID_INPUT',
       'JOBHUNT_BROWSER=extension requires the central `jobhunt serve` process',

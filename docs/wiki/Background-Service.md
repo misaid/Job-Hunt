@@ -1,6 +1,6 @@
 # The background service
 
-One program owns the dashboard, the outreach MCP endpoint, the scheduler (empty by default) and the single headless Chromium. `jobhunt service install` registers it as a systemd user service on Linux or a launchd agent on macOS. It starts at login and restarts if it stops (`Restart=on-failure` after 5 seconds; launchd `KeepAlive`).
+One program owns the dashboard, the outreach MCP endpoint, the scheduler (empty by default) and the single owned Chrome tab used for LinkedIn. `jobhunt service install` registers it as a systemd user service on Linux or a launchd agent on macOS. It starts at login and restarts if it stops (`Restart=on-failure` after 5 seconds; launchd `KeepAlive`). The old service-owned headless Chromium is retained as a deprecated fallback.
 
 ```bash
 jobhunt service install     # write the unit, enable and start it
@@ -55,9 +55,9 @@ If login fails or times out (five minutes), still run `jobhunt service start`.
 
 ## One browser, many agents
 
-Only one headless Chromium may use the LinkedIn profile at a time, but several agents can ask for it: two Claude Code sessions, or a session and the dashboard.
+Only one owned Chrome tab may use the LinkedIn profile at a time, but several agents can ask for it: two Claude Code sessions, or a session and the dashboard.
 
-- **The service owns the one Chromium.** Every Claude Code session connects to the service over HTTP and never starts a browser of its own.
+- **The service owns the one browser session.** Every Claude Code session connects to the service over HTTP and never starts a browser of its own.
 - **Requests queue first in, first out**, with interactive requests ahead of routine (scheduled) ones. A running action is never interrupted.
 - **Waiting is patient.** The default wait is 180 seconds, adjustable with `LINKEDIN_MCP_BROWSER_WAIT_MS` (in milliseconds). A waiting request says what it is queued behind, for example `browser busy: queued behind "reading a thread" (position 2)`. If the wait runs out the request fails with `BROWSER_BUSY` and nothing was started; ask again.
 - **The queue is visible.** `mcp_status` returns a `browserQueue` with what is running and how many are waiting, and the dashboard status strip shows the same.

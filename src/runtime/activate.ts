@@ -36,10 +36,45 @@ export interface ActivateOptions {
 }
 
 export type BrowserKind = 'headless' | 'extension';
+export type BrowserContext = 'serve' | 'stdio';
 
-/** Extension mode is opt-in and exact; every other value keeps the headless default. */
-export function browserKind(): BrowserKind {
-  return process.env.JOBHUNT_BROWSER === 'extension' ? 'extension' : 'headless';
+const LEGACY_HEADLESS_VALUES = new Set(['headless', 'chromium']);
+let legacyHeadlessWarned = false;
+
+/** Test seam: the warning is once per process so a startup path cannot spam stderr. */
+export function resetLegacyHeadlessWarning(): void {
+  legacyHeadlessWarned = false;
+}
+
+function warnLegacyHeadless(): void {
+  if (legacyHeadlessWarned) return;
+  legacyHeadlessWarned = true;
+  process.stderr.write(
+    'jobhunt: the service-owned headless Chromium is deprecated. `jobhunt serve` now uses the Chrome extension bridge by default; '
+    + 'the legacy browser remains available with JOBHUNT_BROWSER=headless.\n',
+  );
+}
+
+/**
+ * The owned Chrome tab is the default wherever a bridge can exist. stdio has no local WebSocket
+ * route, so it keeps the retained headless fallback with a deprecation warning. An explicit
+ * `extension` remains exact, and explicit legacy values keep the old browser available.
+ */
+export function browserKind(context: BrowserContext = 'serve'): BrowserKind {
+  const value = process.env.JOBHUNT_BROWSER;
+  if (value === 'extension') return 'extension';
+  if (value !== undefined && LEGACY_HEADLESS_VALUES.has(value)) {
+    warnLegacyHeadless();
+    return 'headless';
+  }
+  if (context === 'stdio') {
+    warnLegacyHeadless();
+    return 'headless';
+  }
+  if (value === undefined || value === '') return 'extension';
+  // Unknown values used to silently fall back to headless; keep that escape hatch but make it loud.
+  warnLegacyHeadless();
+  return 'headless';
 }
 
 let dashboard: DashboardServer | null = null;
@@ -81,7 +116,7 @@ export async function stopDashboard(): Promise<void> {
 export async function activate(deps: MutableDeps, opts: ActivateOptions = {}): Promise<void> {
   // Shutdown already began (the caller still owns and releases any lock it passed in).
   if (runtime.isShuttingDown()) throw shuttingDownError();
-  const kind = browserKind();
+  const kind = browserKind(opts.extensionBridge ? 'serve' : 'stdio');
   if (kind === 'extension' && !opts.extensionBridge) {
     throw new AppError(
       'INVALID_INPUT',

@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { activate, browserKind } from '../../src/runtime/activate.js';
+import { activate, browserKind, resetLegacyHeadlessWarning } from '../../src/runtime/activate.js';
 import { buildStandbyDeps } from '../../src/deps.js';
 import { loadConfig } from '../../src/config.js';
 import { resetRuntimeForTests, runtime } from '../../src/runtime/runtime.js';
@@ -22,6 +22,8 @@ beforeEach(() => {
 afterEach(async () => {
   await runtime.releaseLock();
   resetRuntimeForTests();
+  resetLegacyHeadlessWarning();
+  vi.restoreAllMocks();
   if (savedBrowser === undefined) delete process.env.JOBHUNT_BROWSER;
   else process.env.JOBHUNT_BROWSER = savedBrowser;
   fs.rmSync(dir, { recursive: true, force: true });
@@ -62,17 +64,28 @@ function stubBridge(): ExtensionBridge {
 }
 
 describe('browserKind', () => {
-  it('defaults to headless', () => {
-    expect(browserKind()).toBe('headless');
+  it('defaults serve to the extension bridge and stdio to the deprecated headless fallback', () => {
+    expect(browserKind('serve')).toBe('extension');
+    expect(browserKind('stdio')).toBe('headless');
   });
 
   it('selects extension only on the exact lowercase value', () => {
     process.env.JOBHUNT_BROWSER = 'extension';
-    expect(browserKind()).toBe('extension');
+    expect(browserKind('serve')).toBe('extension');
+    expect(browserKind('stdio')).toBe('extension');
     process.env.JOBHUNT_BROWSER = 'Extension';
-    expect(browserKind()).toBe('headless');
+    expect(browserKind('serve')).toBe('headless');
+  });
+
+  it('keeps headless and chromium as explicit deprecated fallbacks and warns once', () => {
+    const write = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    resetLegacyHeadlessWarning();
     process.env.JOBHUNT_BROWSER = 'headless';
-    expect(browserKind()).toBe('headless');
+    expect(browserKind('serve')).toBe('headless');
+    process.env.JOBHUNT_BROWSER = 'chromium';
+    expect(browserKind('serve')).toBe('headless');
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(write.mock.calls[0]?.[0]).toMatch(/deprecated/i);
   });
 });
 
@@ -99,7 +112,19 @@ describe('activate with the extension browser', () => {
     expect(fs.existsSync(path.join(dir, 'mcp.lock'))).toBe(false);
   });
 
-  it('keeps the headless browser as the default', async () => {
+  it('uses the extension bridge by default when the serve channel is available', async () => {
+    const deps = buildStandbyDeps(loadConfig({ LINKEDIN_MCP_DATA_DIR: dir }));
+    const launch = vi.fn(async () => fakeSession());
+    await activate(deps, {
+      launch,
+      extensionBridge: stubBridge(),
+      startDashboard: async () => ({ url: 'http://127.0.0.1:1/?t=x', close: async () => undefined }),
+    });
+    expect(launch).not.toHaveBeenCalled();
+    await expect(deps.browser.isReady()).resolves.toMatchObject({ ready: true });
+  });
+
+  it('keeps the headless browser as the fallback when no bridge is available', async () => {
     const deps = buildStandbyDeps(loadConfig({ LINKEDIN_MCP_DATA_DIR: dir }));
     const session = fakeSession();
     const launch = vi.fn(async () => session);
