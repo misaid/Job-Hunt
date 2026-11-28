@@ -35,7 +35,7 @@ Make every dashboard page hold up at phone widths: no horizontal overflow, reada
 
 - `FilterBar`: let trailing actions wrap onto their own full-width row on phones instead of forcing a single non-shrinking row.
 - `People`, `CampaignDetail`, `PersonDetail`: expand person-name campaign link buttons and icon/text links to 44px coarse hit areas.
-- `CampaignDetail`: expand the Company link form inputs to the shared 44px coarse height.
+- `CampaignDetail`: expand the Company link form inputs, header links, and disclosure summaries to the shared 44px coarse height; grow the target-row profile icon to 20px under coarse pointers so its padded hit area reaches 44px.
 - `ChatThread`: give the composer textarea the shared `pointer-coarse:min-h-11` height.
 
 ## Out of scope
