@@ -166,10 +166,13 @@ describe('background extension', () => {
     const restarted = fakeChrome(state);
     vi.stubGlobal('chrome', restarted.chrome);
     await load();
-    await messagePort(state, { id: 'restored', method: 'Runtime.evaluate', params: { expression: '1' } }, state.ports[0]!);
+    const restartedPort = state.ports[1]!;
+    await messagePort(state, { id: 'restored', method: 'Runtime.evaluate', params: { expression: '1' } }, restartedPort);
 
     expect(state.created).toHaveLength(1);
     expect(state.sendCalls).toEqual([{ target: { tabId: tab.id }, method: 'Runtime.evaluate', params: { expression: '1' } }]);
+    expect(restartedPort.messages).toEqual([{ id: 'restored', result: { result: 'ok' } }]);
+    expect(state.ports[0]!.messages).toEqual([]);
   });
 
   it('serializes concurrent initialization and replies to the captured port', async () => {
