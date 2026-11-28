@@ -1,9 +1,11 @@
+// @vitest-environment jsdom
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BROWSER_METHODS } from '../../src/browser/guarded.js';
 import { CdpExtensionBrowser } from '../../src/browser/extension/browser.js';
+import { QUERY_SHIM_SOURCE } from '../../src/browser/extension/query-shim.js';
 import { createCdpTransport, type CdpChannel, type CdpRequest, type CdpResponse } from '../../src/browser/extension/transport.js';
 import type { MediaCaptureInput } from '../../src/media/sink.js';
 
@@ -31,6 +33,7 @@ interface ParityOptions {
   htmlByUrl?: Record<string, string>;
   counts?: Record<string, number>;
   captures?: MediaCaptureInput[];
+  failWrite?: boolean;
 }
 
 class ParityChannel implements CdpChannel {
@@ -53,6 +56,7 @@ class ParityChannel implements CdpChannel {
 
   send(msg: CdpRequest): void {
     this.sent.push(msg);
+    if (this.options.failWrite && msg.method === 'Input.insertText') throw new Error('raw CDP write exploded');
     if (msg.method === 'Input.insertText') this.pendingText = String(msg.params?.text ?? '');
     if (msg.method === 'Input.dispatchMouseEvent' && msg.params?.type === 'mouseReleased' && this.pendingText !== undefined) {
       this.bodies.push(this.pendingText);
@@ -142,6 +146,74 @@ class ParityChannel implements CdpChannel {
   }
 }
 
+/** Runs the real in-page shim against a jsdom shadow root instead of scripted query results. */
+class ShimChannel implements CdpChannel {
+  readonly sent: CdpRequest[] = [];
+  private handler: ((msg: CdpResponse) => void) | null = null;
+
+  constructor() {
+    const shadowThread = threadHtml.replace(
+      /(<div class="msg-convo-wrapper[^>]*>)/,
+      '$1<header>Dana Reed\nstatus is active</header>',
+    );
+    document.body.innerHTML = `
+      <button aria-label="Message">Message</button>
+      <div id="interop-outlet"></div>
+    `;
+    const outlet = document.querySelector('#interop-outlet') as HTMLElement;
+    outlet.attachShadow({ mode: 'open' }).innerHTML = shadowThread;
+    // Closed shadow content is invisible to the shim and must not leak into parsed threads.
+    const decoyHost = document.createElement('div');
+    decoyHost.attachShadow({ mode: 'closed' }).innerHTML = '<p class="msg-s-event-listitem__body">Decoy message</p>';
+    document.body.appendChild(decoyHost);
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({
+      x: 10, y: 20, left: 10, top: 20, width: 100, height: 40, right: 110, bottom: 60, toJSON: () => ({}),
+    } as DOMRect);
+  }
+
+  onResponse(cb: (msg: CdpResponse) => void): () => void {
+    this.handler = cb;
+    return () => { this.handler = null; };
+  }
+
+  send(msg: CdpRequest): void {
+    this.sent.push(msg);
+    if (msg.method === 'Page.navigate') {
+      const url = new URL(String(msg.params?.url));
+      window.history.replaceState({}, '', `${url.pathname}${url.search}`);
+      this.respond(msg, {});
+      return;
+    }
+    if (msg.method === 'Storage.getCookies') {
+      this.respond(msg, { cookies: [{ name: 'li_at', value: 'x'.repeat(120), domain: '.linkedin.com', path: '/' }] });
+      return;
+    }
+    if (msg.method === 'Runtime.evaluate') {
+      const expression = String(msg.params?.expression ?? '');
+      if (expression === QUERY_SHIM_SOURCE) {
+        new Function(expression)();
+        this.respond(msg, {});
+        return;
+      }
+      try {
+        const value = new Function(`return (${expression})`)();
+        Promise.resolve(value).then(
+          (resolved) => this.respond(msg, { result: { value: resolved } }),
+          (err: unknown) => this.respond(msg, { error: { message: err instanceof Error ? err.message : String(err) } }),
+        );
+      } catch (err) {
+        this.respond(msg, { error: { message: err instanceof Error ? err.message : String(err) } });
+      }
+      return;
+    }
+    this.respond(msg, {});
+  }
+
+  private respond(msg: CdpRequest, result: unknown): void {
+    Promise.resolve().then(() => this.handler?.({ id: msg.id, result }));
+  }
+}
+
 function harness(options: ParityOptions = {}): { browser: CdpExtensionBrowser; channel: ParityChannel } {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jobhunt-parity-'));
   dirs.push(dir);
@@ -157,6 +229,14 @@ function harness(options: ParityOptions = {}): { browser: CdpExtensionBrowser; c
       },
     },
   });
+  return { browser, channel };
+}
+
+function shimHarness(): { browser: CdpExtensionBrowser; channel: ShimChannel } {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jobhunt-parity-shim-'));
+  dirs.push(dir);
+  const channel = new ShimChannel();
+  const browser = new CdpExtensionBrowser(createCdpTransport(channel), { artifactsDir: dir });
   return { browser, channel };
 }
 
@@ -270,5 +350,27 @@ describe('browser method parity', () => {
     const context = await browser.getProfileContext('dana-reed', { postLimit: 3 });
     expect(context.employment).not.toBeNull();
     expect(Array.isArray(context.posts)).toBe(true);
+  });
+
+  it('reads a shadow-root thread through the real query shim only', async () => {
+    const { browser, channel } = shimHarness();
+    const messages = await browser.readThread('dana-reed', 'Dana Reed');
+    expect(messages.length).toBeGreaterThan(0);
+    expect(messages.some((message) => message.text.includes('Why did you reach out?'))).toBe(true);
+    expect(messages.some((message) => message.text.includes('Decoy message'))).toBe(false);
+    expect(channel.sent.some((msg) => msg.method === 'Runtime.evaluate' && String(msg.params?.expression).includes('__jobhuntQuery.html()'))).toBe(true);
+  });
+
+  it('does not let a profile-page header satisfy the conversation recipient guard', async () => {
+    const { browser } = harness({ bubbles: 1, headers: ['Grace Hopper'], html: profileHtml });
+    await expect(browser.readThread('dana-reed', 'Dana Reed')).rejects.toMatchObject({ code: 'WRONG_RECIPIENT' });
+  });
+
+  it('wraps a raw CDP write failure as SELECTOR_FAILED with an artifact path', async () => {
+    const { browser } = harness({ failWrite: true });
+    await expect(browser.sendMessage('dana-reed', 'Hello Dana', 'Dana Reed')).rejects.toMatchObject({
+      code: 'SELECTOR_FAILED',
+      details: { step: 'message', artifactPath: expect.any(String) },
+    });
   });
 });

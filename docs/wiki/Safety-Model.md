@@ -2,7 +2,7 @@
 
 **Safety, in one line:** single-use approvals that stay valid until sent or canceled; `[ ] < > { }` and look-alikes refused on every send path; placeholder, recipient, duplicate, pacing and quiet-hours checks at send time; a canceled approval is never sent; one MCP, one Chromium and one dashboard at a time; shutdown waits for a send in progress.
 
-The extension browser owns one Chrome tab in the `jobhunt` group. MCP reaches it through a native host and an authenticated local WebSocket; the extension never listens for inbound connections. Single-use approvals, caps, quiet hours, recipient checks and the browser queue apply unchanged.
+The extension browser owns one Chrome tab in the `jobhunt` group. MCP reaches it through a native host and an authenticated local WebSocket; the extension never listens for inbound connections. Bootstrap pins the exact Chrome extension origin and stores the auth token in a `0600` file beside the native host manifest. Queries and writes traverse open shadow roots only, with writes scoped to the verified card or conversation, so single-use approvals, caps, quiet hours, recipient checks and the browser queue apply unchanged. This path is experimental until live parity with the default headless browser is proven.
 
 ## Rules
 
