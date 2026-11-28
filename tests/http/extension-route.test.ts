@@ -67,4 +67,52 @@ describe('attachExtensionRoute', () => {
     ws.close();
     await close(server, bridge);
   });
+
+  it('forwards CDP events from the native host to transport subscribers', async () => {
+    const dataDir = tempDataDir();
+    const token = loadOrCreateClientTokens(dataDir).claude!;
+    const { server, port, bridge } = await listen(dataDir);
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/extension`, ['bearer', token]);
+    await once(ws, 'open');
+
+    const events: unknown[] = [];
+    const off = bridge.onEvent((msg) => events.push(msg));
+    const event = { method: 'Page.frameNavigated', params: { frame: { id: 'f' } } };
+    ws.send(JSON.stringify(event));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(events).toEqual([event]);
+
+    off();
+    ws.close();
+    await close(server, bridge);
+  });
+
+  it('closes an earlier socket and notifies disconnect handlers when a replacement connects', async () => {
+    const dataDir = tempDataDir();
+    const token = loadOrCreateClientTokens(dataDir).claude!;
+    const { server, port, bridge } = await listen(dataDir);
+    let disconnects = 0;
+    const off = bridge.onDisconnect(() => { disconnects += 1; });
+    const first = new WebSocket(`ws://127.0.0.1:${port}/extension`, ['bearer', token]);
+    await once(first, 'open');
+    const closed = once(first, 'close');
+    const second = new WebSocket(`ws://127.0.0.1:${port}/extension`, ['bearer', token]);
+    await once(second, 'open');
+    await closed;
+    expect(disconnects).toBe(1);
+
+    off();
+    second.close();
+    await close(server, bridge);
+  });
+
+  it('destroys an upgrade request to any path other than /extension', async () => {
+    const dataDir = tempDataDir();
+    const { server, port, bridge } = await listen(dataDir);
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/other`);
+    ws.on('error', () => undefined);
+    await once(ws, 'error');
+    expect(ws.readyState).toBe(WebSocket.CLOSED);
+    await close(server, bridge);
+  });
 });

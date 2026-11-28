@@ -2,123 +2,246 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 type Listener = (...args: any[]) => void | Promise<void>;
 
-function fakeChrome() {
+interface Tab { id: number; windowId: number; url: string; active: boolean }
+interface State {
+  session: Record<string, unknown>;
+  tabs: Tab[];
+  created: Tab[];
+  removed: number[];
+  nextTabId: number;
+  nextGroupId: number;
+  posts: unknown[];
+  nativeNames: string[];
+  groupCalls: unknown[];
+  groupUpdates: unknown[];
+  attachCalls: unknown[];
+  sendCalls: unknown[];
+  ports: FakePort[];
+}
+
+class FakePort {
+  readonly messages: unknown[] = [];
+  readonly onMessageListeners = new Set<Listener>();
+  readonly onDisconnectListeners = new Set<Listener>();
+  postMessage(msg: unknown): void { this.messages.push(msg); }
+}
+
+function freshState(): State {
+  return {
+    session: {}, tabs: [], created: [], removed: [], nextTabId: 100, nextGroupId: 1,
+    posts: [], nativeNames: [], groupCalls: [], groupUpdates: [], attachCalls: [], sendCalls: [], ports: [],
+  };
+}
+
+function fakeChrome(state: State) {
   const startup = new Set<Listener>();
   const installed = new Set<Listener>();
-  const removed = new Set<Listener>();
+  const removedListeners = new Set<Listener>();
   const detached = new Set<Listener>();
-  const portMessages = new Set<Listener>();
-  const posts: unknown[] = [];
-  const nativeNames: string[] = [];
-  const created: Array<{ id: number; windowId: number; url: string; active: boolean }> = [];
-  const groupCalls: unknown[] = [];
-  const groupUpdates: unknown[] = [];
-  const attachCalls: unknown[] = [];
-  const sendCalls: unknown[] = [];
-  let nextTabId = 100;
-  let nextGroupId = 1;
+  const debuggerMessages = new Set<Listener>();
+  const groupQueries: unknown[] = [];
 
   const chrome = {
     runtime: {
       onStartup: { addListener: (fn: Listener) => startup.add(fn) },
       onInstalled: { addListener: (fn: Listener) => installed.add(fn) },
       connectNative: (name: string) => {
-        nativeNames.push(name);
+        state.nativeNames.push(name);
+        const port = new FakePort();
+        state.ports.push(port);
         return {
-          postMessage: (msg: unknown) => posts.push(msg),
-          onMessage: { addListener: (fn: Listener) => portMessages.add(fn) },
-          onDisconnect: { addListener: (_fn: Listener) => undefined },
+          postMessage: (msg: unknown) => {
+            port.postMessage(msg);
+            state.posts.push(msg);
+          },
+          onMessage: { addListener: (fn: Listener) => port.onMessageListeners.add(fn) },
+          onDisconnect: { addListener: (fn: Listener) => port.onDisconnectListeners.add(fn) },
         };
       },
     },
+    storage: {
+      session: {
+        get: async (key: string) => ({ [key]: state.session[key] }),
+        set: async (values: Record<string, unknown>) => { Object.assign(state.session, values); },
+        remove: async (key: string) => { delete state.session[key]; },
+      },
+    },
     tabs: {
-      query: async () => [],
+      query: async () => state.tabs.filter((tab) => tab.active).slice(0, 1),
       create: async (opts: { url: string; active: boolean }) => {
-        const tab = { id: nextTabId++, windowId: 1, url: opts.url, active: opts.active };
-        created.push(tab);
+        const tab = { id: state.nextTabId++, windowId: 7, url: opts.url, active: opts.active };
+        state.tabs.push(tab);
+        state.created.push(tab);
         return [tab];
       },
       get: async (id: number) => {
-        if (!created.some((tab) => tab.id === id)) throw new Error('no tab');
-        return { id };
+        const tab = state.tabs.find((candidate) => candidate.id === id);
+        if (tab === undefined) throw new Error('no tab');
+        return tab;
+      },
+      remove: async (id: number) => {
+        state.removed.push(id);
+        state.tabs = state.tabs.filter((tab) => tab.id !== id);
+        await fire(removedListeners, id);
       },
       group: async (opts: unknown) => {
-        groupCalls.push(opts);
-        return nextGroupId++;
+        state.groupCalls.push(opts);
+        return state.nextGroupId++;
       },
-      onRemoved: { addListener: (fn: Listener) => removed.add(fn) },
+      onRemoved: { addListener: (fn: Listener) => removedListeners.add(fn) },
     },
     tabGroups: {
-      query: async () => [],
-      update: async (id: number, info: unknown) => groupUpdates.push({ id, info }),
+      query: async (opts: unknown) => { groupQueries.push(opts); return []; },
+      update: async (id: number, info: unknown) => state.groupUpdates.push({ id, info }),
     },
     debugger: {
-      attach: async (target: unknown, version: string) => attachCalls.push({ target, version }),
+      attach: async (target: unknown, version: string) => { state.attachCalls.push({ target, version }); },
       sendCommand: async (target: unknown, method: string, params: unknown) => {
-        sendCalls.push({ target, method, params });
+        state.sendCalls.push({ target, method, params });
         return { result: 'ok' };
       },
       onDetach: { addListener: (fn: Listener) => detached.add(fn) },
+      onMessage: { addListener: (fn: Listener) => debuggerMessages.add(fn) },
     },
   };
 
-  return {
-    chrome, startup, installed, removed, detached, portMessages, posts, nativeNames,
-    created, groupCalls, groupUpdates, attachCalls, sendCalls,
-  };
+  return { chrome, startup, installed, detached, debuggerMessages, groupQueries };
 }
 
 async function fire(listeners: Set<Listener>, ...args: unknown[]): Promise<void> {
   await Promise.all([...listeners].map((fn) => fn(...args)));
 }
 
+async function load(): Promise<void> {
+  await import(new URL('../../extension/background.js', import.meta.url).href);
+}
+
+function messagePort(state: State, msg: unknown, port = state.ports[0]!): Promise<void> {
+  return fire(port.onMessageListeners, msg);
+}
+
+function chunked(id: string, raw: string, parts = 3): unknown[] {
+  const bytes = Buffer.from(raw, 'utf8');
+  const size = Math.ceil(bytes.length / parts);
+  const data = Array.from({ length: parts }, (_, i) => bytes.subarray(i * size, (i + 1) * size).toString('base64'));
+  return data.map((piece, seq) => ({ __jobhuntChunk: { id, seq, total: parts, data: piece } }));
+}
+
 describe('background extension', () => {
+  let state: State;
   let fake: ReturnType<typeof fakeChrome>;
 
   beforeEach(() => {
     vi.resetModules();
-    fake = fakeChrome();
+    vi.useRealTimers();
+    state = freshState();
+    fake = fakeChrome(state);
     vi.stubGlobal('chrome', fake.chrome);
   });
-  afterEach(() => vi.unstubAllGlobals());
-
-  async function load(): Promise<void> {
-    await import(new URL('../../extension/background.js', import.meta.url).href);
-    await fire(fake.startup);
-  }
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
 
   it('opens one LinkedIn tab, groups it as jobhunt, attaches the debugger and connects the native host', async () => {
     await load();
-    const tab = fake.created[0]!;
-    expect(fake.created).toHaveLength(1);
+    await fire(fake.startup);
+    const tab = state.created[0]!;
+    expect(state.created).toHaveLength(1);
     expect(tab.url).toBe('https://www.linkedin.com/feed/');
-    expect(fake.groupCalls).toEqual([{ tabIds: [tab.id] }]);
-    expect(fake.groupUpdates).toEqual([{ id: 1, info: { title: 'jobhunt', color: 'grey' } }]);
-    expect(fake.attachCalls).toEqual([{ target: { tabId: tab.id }, version: '1.3' }]);
-    expect(fake.nativeNames).toEqual(['com.jobhunt.bridge']);
+    expect(state.groupCalls).toEqual([{ tabIds: [tab.id] }]);
+    expect(state.groupUpdates).toEqual([{ id: 1, info: { title: 'jobhunt', color: 'grey' } }]);
+    expect(fake.groupQueries).toEqual([{ windowId: tab.windowId }]);
+    expect(state.attachCalls).toEqual([{ target: { tabId: tab.id }, version: '1.3' }]);
+    expect(state.nativeNames).toEqual(['com.jobhunt.bridge']);
+    expect(state.session['jobhunt.ownedTabId']).toBe(tab.id);
   });
 
-  it('forwards a native CDP envelope to the debugger and posts the correlated result', async () => {
+  it('restores the persisted tab after a service worker restart without opening another', async () => {
     await load();
-    const tab = fake.created[0]!;
-    await fire(fake.portMessages, { id: 'x', method: 'Runtime.evaluate', params: { expression: '1' } });
-    expect(fake.sendCalls).toEqual([{ target: { tabId: tab.id }, method: 'Runtime.evaluate', params: { expression: '1' } }]);
-    expect(fake.posts).toEqual([{ id: 'x', result: { result: 'ok' } }]);
+    await fire(fake.startup);
+    const tab = state.created[0]!;
+
+    vi.resetModules();
+    const restarted = fakeChrome(state);
+    vi.stubGlobal('chrome', restarted.chrome);
+    await load();
+    await messagePort(state, { id: 'restored', method: 'Runtime.evaluate', params: { expression: '1' } }, state.ports[0]!);
+
+    expect(state.created).toHaveLength(1);
+    expect(state.sendCalls).toEqual([{ target: { tabId: tab.id }, method: 'Runtime.evaluate', params: { expression: '1' } }]);
   });
 
-  it('reopens and reattaches when the owned tab is removed', async () => {
+  it('serializes concurrent initialization and replies to the captured port', async () => {
     await load();
-    const first = fake.created[0]!;
-    await fire(fake.removed, first.id);
-    const second = fake.created[1]!;
-    expect(second.id).not.toBe(first.id);
-    expect(fake.attachCalls).toHaveLength(2);
+    const port = state.ports[0]!;
+    await Promise.all([
+      messagePort(state, { id: 'a', method: 'Runtime.evaluate', params: { expression: '1' } }, port),
+      messagePort(state, { id: 'b', method: 'Page.navigate', params: { url: 'https://www.linkedin.com/feed/' } }, port),
+    ]);
+    expect(state.created).toHaveLength(1);
+    expect(port.messages.map((msg) => (msg as { id: string }).id)).toEqual(['a', 'b']);
+    expect(state.posts.map((msg) => (msg as { id: string }).id)).toEqual(['a', 'b']);
   });
 
-  it('reattaches when DevTools takes over the debugger', async () => {
+  it('uses the port that received a message after the native port reconnects', async () => {
+    vi.useFakeTimers();
     await load();
-    const tab = fake.created[0]!;
-    await fire(fake.detached, { tabId: tab.id });
-    expect(fake.attachCalls).toHaveLength(2);
+    const first = state.ports[0]!;
+    await fire(first.onDisconnectListeners);
+    await vi.advanceTimersByTimeAsync(500);
+    const second = state.ports[1]!;
+    expect(state.ports).toHaveLength(2);
+    await messagePort(state, { id: 'new', method: 'Runtime.evaluate', params: {} }, second);
+    expect(second.messages).toEqual([{ id: 'new', result: { result: 'ok' } }]);
+    expect(first.messages).toEqual([]);
+  });
+
+  it('forwards debugger CDP events to the native port without an id', async () => {
+    await load();
+    await fire(fake.debuggerMessages, { tabId: state.created[0]?.id ?? 100 }, 'Page.frameNavigated', { frameId: 'f' });
+    expect(state.posts).toEqual([{ method: 'Page.frameNavigated', params: { frameId: 'f' } }]);
+  });
+
+  it('reassembles chunked CDP responses and ignores partial chunks', async () => {
+    await load();
+    const raw = JSON.stringify({ id: 'big', method: 'Runtime.evaluate', params: { expression: 'x'.repeat(10_000) } });
+    await messagePort(state, { __jobhuntChunk: { id: 'partial', seq: 0, total: 2, data: 'YQ==' } });
+    for (const chunk of chunked('big', raw)) await messagePort(state, chunk);
+    const request = JSON.parse(raw) as { id: string; method: string; params: unknown };
+    expect(state.sendCalls).toEqual([{ target: { tabId: 100 }, method: request.method, params: request.params }]);
+    expect(state.posts).toEqual([{ id: 'big', result: { result: 'ok' } }]);
+  });
+
+  it('closes and reopens the tab when the user cancels debugger attachment', async () => {
+    await load();
+    await fire(fake.startup);
+    const first = state.created[0]!;
+    await fire(fake.detached, { tabId: first.id }, 'canceled_by_user');
+    expect(state.removed).toEqual([first.id]);
+    expect(state.created).toHaveLength(2);
+    expect(state.attachCalls).toHaveLength(2);
+    expect(state.session['jobhunt.ownedTabId']).toBe(state.created[1]!.id);
+  });
+
+  it('reattaches for detach reasons other than user cancellation', async () => {
+    await load();
+    await fire(fake.startup);
+    const first = state.created[0]!;
+    await fire(fake.detached, { tabId: first.id }, 'other_client');
+    expect(state.removed).toEqual([]);
+    expect(state.created).toHaveLength(1);
+    expect(state.attachCalls).toHaveLength(2);
+  });
+
+  it('rejects invalid envelopes without sending them to the debugger', async () => {
+    await load();
+    await messagePort(state, { id: 7, method: 'Runtime.evaluate', params: {} });
+    await messagePort(state, { id: 'bad', method: 42, params: {} });
+    expect(state.sendCalls).toEqual([]);
+    expect(state.posts).toHaveLength(2);
+    for (const post of state.posts) {
+      expect((post as { error: { message: string } }).error.message).toBeTruthy();
+    }
   });
 });

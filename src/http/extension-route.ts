@@ -1,7 +1,7 @@
 import http from 'node:http';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { identifyClient } from './clients.js';
-import type { CdpChannel, CdpRequest, CdpResponse } from '../browser/extension/transport.js';
+import type { CdpChannel, CdpEvent, CdpRequest, CdpResponse } from '../browser/extension/transport.js';
 
 const LOOPBACK_PEERS = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 
@@ -22,16 +22,33 @@ function tokenFromProtocols(header: string | string[] | undefined): string | nul
 export function createExtensionBridge(): ExtensionBridge {
   const wss = new WebSocketServer({ noServer: true });
   const handlers = new Set<(msg: CdpResponse) => void>();
+  const eventHandlers = new Set<(msg: CdpEvent) => void>();
+  const disconnectHandlers = new Set<() => void>();
   let socket: WebSocket | null = null;
   let closed = false;
 
+  function notifyDisconnect(): void {
+    for (const handler of disconnectHandlers) handler();
+  }
+
   wss.on('connection', (ws) => {
+    const previous = socket;
+    if (previous !== null && previous !== ws) {
+      previous.close();
+      notifyDisconnect();
+    }
+    socket = ws;
     ws.on('message', (raw) => {
-      let msg: CdpResponse;
-      try { msg = JSON.parse(String(raw)) as CdpResponse; } catch { return; }
-      if (typeof msg.id !== 'string') return;
-      for (const handler of handlers) handler(msg);
+      let msg: CdpResponse & CdpEvent;
+      try { msg = JSON.parse(String(raw)) as CdpResponse & CdpEvent; } catch { return; }
+      if (typeof msg.id === 'string') {
+        for (const handler of handlers) handler(msg);
+      } else if (typeof msg.method === 'string') {
+        const event = { method: msg.method, ...(msg.params !== undefined ? { params: msg.params } : {}) };
+        for (const handler of eventHandlers) handler(event);
+      }
     });
+    ws.on('close', () => { if (socket === ws) { socket = null; notifyDisconnect(); } });
   });
 
   const bridge: ExtensionBridge = {
@@ -42,11 +59,22 @@ export function createExtensionBridge(): ExtensionBridge {
       handlers.add(cb);
       return () => { handlers.delete(cb); };
     },
+    onEvent(cb) {
+      eventHandlers.add(cb);
+      return () => { eventHandlers.delete(cb); };
+    },
+    onDisconnect(cb) {
+      disconnectHandlers.add(cb);
+      return () => { disconnectHandlers.delete(cb); };
+    },
     listen(server, dataDir) {
       if (closed) return;
       server.on('upgrade', (req, raw, head) => {
         const url = new URL(req.url ?? '/', 'http://localhost');
-        if (url.pathname !== '/extension') return;
+        if (url.pathname !== '/extension') {
+          raw.destroy();
+          return;
+        }
         if (!LOOPBACK_PEERS.has(req.socket.remoteAddress ?? '')) {
           raw.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
           raw.destroy();
@@ -59,9 +87,6 @@ export function createExtensionBridge(): ExtensionBridge {
           return;
         }
         wss.handleUpgrade(req, raw, head, (ws) => {
-          if (socket !== null && socket !== ws) socket.close();
-          socket = ws;
-          ws.on('close', () => { if (socket === ws) socket = null; });
           wss.emit('connection', ws, req);
         });
       });
@@ -71,6 +96,9 @@ export function createExtensionBridge(): ExtensionBridge {
       if (closed) return;
       closed = true;
       handlers.clear();
+      eventHandlers.clear();
+      notifyDisconnect();
+      disconnectHandlers.clear();
       socket?.close();
       socket = null;
       wss.close();
