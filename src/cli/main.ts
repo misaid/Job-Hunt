@@ -36,7 +36,7 @@ const USAGE = [
   '  open                 open the dashboard in a browser',
   '  doctor               check Node, pdflatex, the background service, the MCP endpoint, session, Chromium and registration',
   '  clients              list, rotate or revoke the per-client MCP tokens (claude, codex, muse) and show the token path',
-  '  bootstrap            install dependencies, build, fetch the browser; with --extension-id <id> and JOBHUNT_BRIDGE_TOKEN, install the Chrome native host',
+  '  bootstrap            install dependencies, build, fetch the browser; add --extension-id <id> and JOBHUNT_BRIDGE_TOKEN to install the Chrome native host',
   '  login                sign in to LinkedIn in a visible browser',
   '  register             add jobhunt to Claude Code as an MCP server',
   '  humanize             record or check the humanizer pass on a message',

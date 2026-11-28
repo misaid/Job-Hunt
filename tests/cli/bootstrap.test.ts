@@ -23,6 +23,23 @@ describe('runBootstrap', () => {
   const manifestLine = () => `bootstrap: native host installed at ${path.join(root, '.config/google-chrome/NativeMessagingHosts/com.jobhunt.bridge.json')}`;
   const extensionLine = () => `bootstrap: load the unpacked extension at ${path.join(root, 'extension')}`;
 
+  it('runs the standard install without an extension id or bridge token', async () => {
+    const io = fakeIo({ home: root, platform: 'linux' });
+    expect(await runBootstrap(io, root)).toBe(0);
+    expect(io.calls).toEqual([
+      { cmd: 'npm', args: ['ci'], opts: { cwd: root } },
+      { cmd: 'npm', args: ['run', 'build'], opts: { cwd: root } },
+      { cmd: 'npx', args: ['playwright', 'install', 'chromium'], opts: { cwd: root } },
+    ]);
+    expect(io.outLines).toEqual([
+      'bootstrap: installing dependencies…',
+      'bootstrap: building…',
+      'bootstrap: installing the Chromium browser…',
+      'bootstrap: done',
+    ]);
+    expect(io.errLines).toEqual([]);
+  });
+
   it('runs all three steps in order with the plugin root as cwd when nothing exists', async () => {
     const io = tokenIo();
     expect(await runBootstrap(io, root, bootstrapArgs)).toBe(0);
