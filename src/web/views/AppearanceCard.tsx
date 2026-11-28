@@ -1,9 +1,39 @@
 import { useRef, type KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { PRESETS, setPreset, useAppearance, type ThemePreset } from '@/lib/appearance';
+import { familyPreset, familyToggle, PRESETS, resolvedTheme, setPreset, useAppearance, type ThemePreset, type ThemeSwatch } from '@/lib/appearance';
 import { cn } from '@/lib/utils';
 
+function Miniature({ swatch }: { swatch: ThemeSwatch }) {
+  return (
+    <span className="palette-card" style={{ backgroundColor: swatch.surface }}>
+      <span className="palette-line" style={{ backgroundColor: swatch.ink }} />
+      <span className="palette-line short" style={{ backgroundColor: swatch.ink }} />
+      <span className="palette-pill" style={{ backgroundColor: swatch.accent }} />
+    </span>
+  );
+}
+
+function SwatchPreview({ swatch, companion, variant }: { swatch: ThemeSwatch; companion?: ThemeSwatch; variant: 'Dark' | 'Light' | null }) {
+  if (companion === undefined) {
+    return (
+      <span aria-hidden="true" className="palette-swatch" style={{ backgroundColor: swatch.canvas }}>
+        <Miniature swatch={swatch} />
+      </span>
+    );
+  }
+  return (
+    <span aria-hidden="true" className="palette-swatch" data-split="true">
+      <span className="palette-half" data-swatch-half="dark" data-active={variant === 'Dark'} style={{ backgroundColor: swatch.canvas, color: swatch.accent }}>
+        <Miniature swatch={swatch} />
+      </span>
+      <span className="palette-half" data-swatch-half="light" data-active={variant === 'Light'} style={{ backgroundColor: companion.canvas, color: companion.accent }}>
+        <Miniature swatch={companion} />
+      </span>
+    </span>
+  );
+}
+
 /**
- * Settings, Themes: six one-tap presets. A radio group with one tab stop; arrows move and pick, Home and End jump.
+ * Settings, Themes: one card per light/dark family. A radio group with one tab stop; arrows move and pick, Home and End jump.
  * Picking applies at once and is remembered here. The header's theme toggle reads and writes the same state.
  */
 export default function AppearanceCard() {
@@ -14,7 +44,7 @@ export default function AppearanceCard() {
     const keys = ['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp', 'Home', 'End'];
     if (!keys.includes(event.key)) return;
     event.preventDefault();
-    const at = PRESETS.findIndex((p) => p.id === preset);
+    const at = PRESETS.findIndex((p) => p.id === familyPreset(preset));
     const last = PRESETS.length - 1;
     const next = event.key === 'Home' ? 0 : event.key === 'End' ? last
       : event.key === 'ArrowRight' || event.key === 'ArrowDown' ? (at + 1) % PRESETS.length : (at - 1 + PRESETS.length) % PRESETS.length;
@@ -34,9 +64,12 @@ export default function AppearanceCard() {
           <span id="themes-label" className="text-[13px] font-semibold text-ink">Theme</span>
           <div ref={group} role="radiogroup" aria-labelledby="themes-label" onKeyDown={onKey} className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
             {PRESETS.map((p) => {
-              const on = p.id === preset;
-              // Each preset carries its own literal swatch: paper, charcoal, warm sepia and cool slate.
-              const s = p.swatch;
+              const on = p.id === familyPreset(preset);
+              const hasCompanion = p.companion !== undefined;
+              // Every paired family shows both halves and quietly names the active one; Slate and System have no companion.
+              const variant = on && familyToggle(p.id) !== null
+                ? (resolvedTheme(preset) === 'dark' ? 'Dark' : 'Light')
+                : null;
               return (
                 <button
                   key={p.id}
@@ -44,22 +77,31 @@ export default function AppearanceCard() {
                   role="radio"
                   aria-checked={on}
                   aria-labelledby={`preset-name-${p.id}`}
-                  aria-describedby={`preset-note-${p.id}`}
+                  aria-describedby={variant === null ? `preset-note-${p.id}` : `preset-note-${p.id} preset-variant-${p.id}`}
                   tabIndex={on ? 0 : -1}
                   data-preset-option={p.id}
                   onClick={() => setPreset(p.id as ThemePreset)}
                   className={cn('palette-option', on && 'is-on')}
                 >
-                  <span aria-hidden="true" className="palette-swatch" style={{ backgroundColor: s.canvas }}>
-                    <span className="palette-card" style={{ backgroundColor: s.surface }}>
-                      <span className="palette-line" style={{ backgroundColor: s.ink }} />
-                      <span className="palette-line short" style={{ backgroundColor: s.ink }} />
-                      <span className="palette-pill" style={{ backgroundColor: s.accent }} />
+                  <SwatchPreview swatch={p.swatch} companion={p.companion} variant={variant} />
+                  <span className="grid gap-1 px-0.5 pt-2">
+                    <span className="flex items-center justify-between gap-2">
+                      <span id={`preset-name-${p.id}`} className="truncate text-sm font-semibold text-ink">{p.name}</span>
+                      {variant === null ? <span aria-hidden="true" className="palette-dot" /> : null}
                     </span>
-                  </span>
-                  <span className="flex items-center justify-between gap-2 px-0.5 pt-2">
-                    <span id={`preset-name-${p.id}`} className="text-sm font-semibold text-ink">{p.name}</span>
-                    <span aria-hidden="true" className="palette-dot" />
+                    {hasCompanion ? (
+                      <span
+                        id={`preset-variant-${p.id}`}
+                        data-variant-slot=""
+                        data-variant={variant ?? undefined}
+                        className={cn(
+                          'justify-self-start text-[10px] font-medium uppercase leading-none tracking-[0.16em] text-ink-muted',
+                          variant === null && 'invisible',
+                        )}
+                      >
+                        {variant ?? 'Dark'}
+                      </span>
+                    ) : null}
                   </span>
                   <span id={`preset-note-${p.id}`} className="block px-0.5 pt-0.5 text-xs leading-snug text-ink-muted">
                     {p.id === 'system' ? `${p.note} Now ${theme}.` : p.note}

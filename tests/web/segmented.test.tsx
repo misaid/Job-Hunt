@@ -31,6 +31,22 @@ describe('Segmented', () => {
     expect(inactive).not.toContain('text-ink-muted');
   });
 
+  it('uses one small radius inside and out, with no shadow on the well', () => {
+    const html = renderToStaticMarkup(
+      <Segmented label="Chat view" value="chat" options={[['chat', 'Chat'], ['changes', 'Changes']]} onChange={() => {}} />,
+    );
+    const well = /<div role="group"[^>]*>/.exec(html)?.[0] ?? '';
+    const active = /<button[^>]*aria-pressed="true"[^>]*>/.exec(html)?.[0] ?? '';
+    const pill = /<span[^>]*data-segment-pill[^>]*>/.exec(html)?.[0] ?? '';
+    expect(well).toContain('rounded-md');
+    expect(active).toContain('rounded-md');
+    expect(pill).toContain('rounded-md');
+    expect(well).not.toMatch(/shadow/);
+    expect(well).not.toContain('rounded-xl');
+    expect(active).not.toContain('rounded-[10px]');
+    expect(pill).not.toContain('rounded-[10px]');
+  });
+
   it('moves the same pill when the selection changes', () => {
     render(<StatefulSegmented />);
     expect(document.querySelectorAll('[data-segment-pill]')).toHaveLength(1);

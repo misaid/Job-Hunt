@@ -6,7 +6,7 @@ import JobPanel from '@/components/JobPanel';
 import Shell from '@/components/Shell';
 import { Toast, type ToastMessage } from '@/components/Toast';
 import { useEndpoint, postJson, useServerLiveness } from '@/lib/api';
-import { ChatProvider } from '@/lib/chat';
+import { ChatProvider, useChat } from '@/lib/chat';
 import { usePersonActions } from '@/lib/person-actions';
 import { ActionsAvailableContext } from '@/lib/actions-available';
 import { afterLoad, lazyView } from '@/lib/lazy-views';
@@ -16,7 +16,7 @@ import { globalShortcut, type PaletteTarget } from '@/lib/palette';
 import { formatHash, parseHash } from '@/lib/route';
 import { useVisiblePollTick } from '@/lib/visible-poll';
 import { TABS, type Tab, type ThemePref } from '@/lib/tabs';
-import { applyPreset, migrateLegacy, readPreset, resolvedTheme, setPreset, useAppearance, type ThemePreset } from '@/lib/appearance';
+import { applyPreset, familyToggle, migrateLegacy, readPreset, resolvedTheme, setPreset, useAppearance, type ThemePreset } from '@/lib/appearance';
 import CampaignDetail from '@/views/CampaignDetail';
 import Board from '@/views/Board';
 import Campaigns from '@/views/Campaigns';
@@ -60,6 +60,23 @@ function PaletteHost(props: ComponentProps<typeof PaletteType>) {
   const [View] = useState(() => paletteView.current());
   return <Suspense fallback={null}><View {...props} /></Suspense>;
 }
+/** Inside the provider: the palette's New chat entry clears the conversation, then opens the Chat tab. */
+function PaletteLayer({ onNavigate, onNewChat, ...props }: Omit<ComponentProps<typeof PaletteType>, 'onPick'> & {
+  onNavigate: (target: PaletteTarget) => void;
+  onNewChat: () => void;
+}) {
+  const chat = useChat();
+  const onPick = (target: PaletteTarget): void => {
+    if (target.kind === 'new-chat') {
+      void chat.newChat();
+      onNewChat();
+      onNavigate({ kind: 'tab', tab: 'chat' });
+      return;
+    }
+    onNavigate(target);
+  };
+  return <PaletteHost {...props} onPick={onPick} />;
+}
 function PersonDetailHost(props: ComponentProps<typeof PersonDetailType>) {
   const [View] = useState(() => personDetailView.current());
   return <Suspense fallback={null}><View {...props} /></Suspense>;
@@ -86,6 +103,8 @@ export default function App() {
   // The URL hash carries the tab and the open campaign or person, so a reload, a bookmark and Back all work.
   const [initial] = useState(() => parseHash(window.location.hash));
   const [tab, setTab] = useState<Tab>(initial.tab);
+  // A palette "New chat" remounts Chat even when the tab was already open, resetting its Changes view and thread key.
+  const [newChatNonce, setNewChatNonce] = useState(0);
   const phone = useIsPhone();
   // The tab pill moves on `tab` at once; the view under it follows on `shownTab`, rendered in the background. A heavy view
   // (Insights draws about eight charts) then cannot stall the pill's animation or the click that started it.
@@ -126,6 +145,10 @@ export default function App() {
     if (returnPreset.current !== null && preset !== toggledPreset.current) returnPreset.current = null;
   }, [preset]);
   const chooseTheme = (next: ThemePref): void => {
+    // Read storage, not the render's snapshot: a tab switch can defer a view while the toggle is still live.
+    // A family has its own dark and light presets, so the toggle stays inside it and needs no memory.
+    const current = readPreset();
+    // A pending return outranks the pair: Slate goes through plain Light, which now has its own Dark half.
     const back = returnPreset.current;
     if (back !== null && resolvedTheme(back) === next) {
       returnPreset.current = null;
@@ -133,7 +156,14 @@ export default function App() {
       setPreset(back);
       return;
     }
-    returnPreset.current = preset;
+    const companion = familyToggle(current);
+    if (companion !== null && resolvedTheme(companion) === next) {
+      returnPreset.current = null;
+      toggledPreset.current = companion;
+      setPreset(companion);
+      return;
+    }
+    returnPreset.current = current;
     toggledPreset.current = next;
     setPreset(next);
   };
@@ -347,6 +377,7 @@ export default function App() {
           ) : null}
           {shownTab === 'chat' ? (
             <Chat
+              key={newChatNonce}
               onOpenSettings={() => changeTab('settings')}
               onReview={(id) => { changeTab('outreach'); if (id !== null) setOutreachPerson(id); }}
               onOpenJob={setJobId}
@@ -371,7 +402,7 @@ export default function App() {
             onOpenJob={setJobId}
           />
         )}
-        {palette === null ? null : <PaletteHost initial={palette} onClose={() => setPalette(null)} onPick={goTo} />}
+        {palette === null ? null : <PaletteLayer initial={palette} onClose={() => setPalette(null)} onNavigate={goTo} onNewChat={() => setNewChatNonce((n) => n + 1)} />}
         <AnimatePresence>
           {jobId === null ? null : (
             <JobPanelHost
