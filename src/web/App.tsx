@@ -11,6 +11,7 @@ import { usePersonActions } from '@/lib/person-actions';
 import { ActionsAvailableContext } from '@/lib/actions-available';
 import { afterLoad, lazyView } from '@/lib/lazy-views';
 import { isTypingTarget, queueFromRungs, waitingReplyCount } from '@/lib/outreach';
+import { useIsPhone } from '@/lib/media';
 import { globalShortcut, type PaletteTarget } from '@/lib/palette';
 import { formatHash, parseHash } from '@/lib/route';
 import { useVisiblePollTick } from '@/lib/visible-poll';
@@ -85,6 +86,7 @@ export default function App() {
   // The URL hash carries the tab and the open campaign or person, so a reload, a bookmark and Back all work.
   const [initial] = useState(() => parseHash(window.location.hash));
   const [tab, setTab] = useState<Tab>(initial.tab);
+  const phone = useIsPhone();
   // The tab pill moves on `tab` at once; the view under it follows on `shownTab`, rendered in the background. A heavy view
   // (Insights draws about eight charts) then cannot stall the pill's animation or the click that started it.
   const shownTab = useDeferredValue(tab);
@@ -209,6 +211,7 @@ export default function App() {
   const browserBusy = summary.data?.browserQueue?.holding ?? null;
 
   const onSummaryLoaded = useCallback((payload: SummaryPayload): void => setGenerated(payload.generatedAt), []);
+  const refreshNow = (): void => { setRefresh((value) => value + 1); setRefreshPhase('waiting'); };
   const wake = async (id: string): Promise<void> => {
     try { await postJson('/api/today/unsnooze', { personId: id }); } catch { return; }
     setSummaryTick((value) => value + 1);
@@ -279,7 +282,7 @@ export default function App() {
         onTab={changeTab}
         needCount={needCount}
         generatedAt={generated}
-        onRefresh={() => { setRefresh((value) => value + 1); setRefreshPhase('waiting'); }}
+        onRefresh={refreshNow}
         refreshing={refreshPhase !== 'idle'}
         theme={theme}
         onTheme={chooseTheme}
@@ -288,6 +291,7 @@ export default function App() {
         browserQueue={summary.data?.browserQueue}
         disconnected={disconnected}
         onPalette={() => setPalette('search')}
+        immersive={shownTab === 'chat'}
       >
         {/* One wrapper per tab, keyed by the tab alone: switching tabs plays the rise once; a refetch or a move inside a tab (list to detail) keeps the same node and stays still. */}
         <div key={shownTab} className="tab-rise">
@@ -346,12 +350,19 @@ export default function App() {
               onOpenSettings={() => changeTab('settings')}
               onReview={(id) => { changeTab('outreach'); if (id !== null) setOutreachPerson(id); }}
               onOpenJob={setJobId}
+              onRefresh={refreshNow}
+              refreshing={refreshPhase !== 'idle'}
+              onPalette={() => setPalette('search')}
+              theme={theme}
+              onTheme={chooseTheme}
+              goals={summary.data?.goals ?? null}
             />
           ) : null}
           {shownTab === 'settings' ? <SettingsHub reloadKey={refresh} /> : null}
         </div>
-        {/* The corner buddy on every tab but Chat, where the full chat already is. Its popover reads the same chat state. */}
-        {tab === 'chat' ? null : (
+        {/* Desktop keeps the corner buddy on every tab but Chat. On a phone it is unmounted: the four-tab bar and the
+            full-screen Chat own the small screen, and the / shortcut and buddy clearance go away with it. */}
+        {phone || tab === 'chat' ? null : (
           <ChatBuddy
             tab={tab}
             onExpand={() => changeTab('chat')}

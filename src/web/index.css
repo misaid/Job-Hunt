@@ -186,7 +186,8 @@ h1, h2, h3, h4 { font-family: "Bricolage Grotesque Variable", "DM Sans Variable"
  */
 :root { --jh-nav-clear: 0px; }
 @media (max-width: 767px) {
-  :root { --jh-nav-clear: calc(4.25rem + max(0.5rem, env(safe-area-inset-bottom))); }
+  /* The bar is 56px targets + 4px padding top and bottom, then the bottom inset. */
+  :root { --jh-nav-clear: calc(4.5rem + max(0.5rem, env(safe-area-inset-bottom))); }
 }
 html { -webkit-tap-highlight-color: transparent; }
 /* iOS zooms the page when a field under 16px gets focus. On touch the fields are 16px, whatever the component asked for. */
@@ -747,6 +748,23 @@ button.filter-chip:not(:disabled, .touch-none) {
   @starting-style { opacity: 0; transform: scale(0.95) translateY(4px); }
 }
 .run-pop[data-instant="true"] { transition: none; }
+/* The phone's chat options menu: same surface and depth as the run popover, but it grows from the top-right into the thread. */
+.chat-options-pop {
+  position: absolute; top: calc(100% + 0.5rem); right: 0; z-index: 30; width: min(18rem, calc(100vw - 2.5rem));
+  max-height: calc(100dvh - env(safe-area-inset-top) - var(--jh-nav-clear) - 4.5rem);
+  overflow-y: auto; overscroll-behavior: contain;
+  padding: 0.75rem 0.875rem 0.875rem; border-radius: 1rem; background-color: var(--jh-surface); outline: none;
+  box-shadow: 0 0 0 1px var(--jh-line), 0 16px 32px -16px rgb(12 12 16 / 0.4);
+  transform-origin: top right;
+  transition: opacity 140ms var(--ease-out), transform 140ms var(--ease-out);
+  @starting-style { opacity: 0; transform: scale(0.96) translateY(-4px); }
+}
+.chat-options-pop[data-instant="true"] { transition: none; }
+.chat-option-row {
+  display: flex; width: 100%; min-height: 2.75rem; align-items: center; gap: 0.625rem; border-radius: 0.75rem;
+  padding: 0.375rem 0.5rem; color: var(--jh-ink); font-size: 0.875rem; font-weight: 600; text-align: left; outline: none;
+}
+.chat-option-row:focus-visible { box-shadow: inset 0 0 0 2px var(--jh-accent-ink); }
 /*
  * The chat frame: the side list and the thread fill the screen under the page bar, like a chat page, with a floor for
  * short windows. On a phone the list is a drawer that slides in from the left over a scrim (iOS drawer curve, 260ms in,
@@ -755,6 +773,22 @@ button.filter-chip:not(:disabled, .touch-none) {
 /* --chat-top is where the frame starts on the page (measured in Chat.tsx, since a busy-browser note or a wrapped header moves it). */
 .chat-frame { height: clamp(26rem, calc(100dvh - var(--chat-top, 13.5rem) - var(--jh-nav-clear) - 1.25rem), 64rem); }
 .chat-scrim { display: none; }
+/* Phone chat is the screen: no brand header, no page bar, no gutters, no card edge. The thread and composer fill the
+   space between the safe area and the floating section bar. The same page at md and up keeps every one of those things. */
+@media (max-width: 767px) {
+  /* A column, so the disconnected notice (when present) takes its natural height and the thread takes the rest. */
+  .page-shell.chat-immersive {
+    display: flex; flex-direction: column; height: 100dvh;
+    padding-inline: 0; padding-top: env(safe-area-inset-top); padding-bottom: var(--jh-nav-clear);
+  }
+  .page-shell.chat-immersive > header, .page-shell.chat-immersive .page-bar { display: none; }
+  .page-shell.chat-immersive > [data-disconnected] { position: relative; top: auto; margin: 0; }
+  .page-shell.chat-immersive > main,
+  .page-shell.chat-immersive > main > .tab-rise,
+  .page-shell.chat-immersive .page-stack { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; }
+  .page-shell.chat-immersive .chat-frame { flex: 1 1 auto; height: auto; min-height: 0; max-height: none; }
+  .page-shell.chat-immersive .chat-frame > section.surface-card { border-radius: 0; box-shadow: none; }
+}
 @media (max-width: 767px) {
   .chat-side {
     position: fixed; z-index: 45; top: 0; bottom: 0; left: 0; width: min(20rem, 86vw); max-height: none;
@@ -770,6 +804,8 @@ button.filter-chip:not(:disabled, .touch-none) {
 }
 @media (prefers-reduced-motion: reduce) {
   .chat-chev, .run-pop, .chat-trace-line { transition: none; }
+  /* Keep a short cross-fade for comprehension, but drop the popover's scale and lift. */
+  .chat-options-pop { transform: none; transition: opacity 120ms ease; }
   .chat-latest { animation: none; }
 }
 /* Reduced motion, phone drawer only: it fades instead of sliding. From md up the list is a plain column and always shown. */

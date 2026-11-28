@@ -1,10 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { motion, useReducedMotion } from 'motion/react';
-import { BarChart3, Check, Columns3, Megaphone, MessageCircle, Moon, RefreshCw, Search, Send, Settings, Sun, Users, type LucideIcon } from 'lucide-react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { BarChart3, Check, Columns3, Ellipsis, Megaphone, MessageCircle, Moon, RefreshCw, Search, Send, Settings, Sun, Users, type LucideIcon } from 'lucide-react';
 import { NumberTicker } from '@/components/NumberTicker';
 import { PixelLoader } from '@/components/PixelLoader';
 import { Tip, TooltipProvider } from '@/components/ui/tooltip';
 import { goalFraction, goalState } from '@/lib/goals';
+import { useIsPhone } from '@/lib/media';
+import { useModalFocus } from '@/lib/modal-focus';
 import { TABS, type Tab, type ThemePref } from '@/lib/tabs';
 import { formatAge } from '@/lib/format';
 import { formatElapsed, useSlowLoad } from '@/lib/elapsed';
@@ -31,6 +33,8 @@ interface ShellProps {
   disconnected?: boolean;
   /** Opens the search-and-jump palette; the button is the touch route to Ctrl/Cmd-K. */
   onPalette?: () => void;
+  /** The Chat tab owns the phone screen: its header chrome is reduced to the in-chat options menu. */
+  immersive?: boolean;
   children: ReactNode;
 }
 
@@ -62,6 +66,10 @@ const RING_LABELS = [['applied', 'Applied'], ['invites', 'Invites'], ['messages'
 
 /** The icon over each label in the phone's bottom bar. From md up the bar is the text row and the icons are hidden. */
 const TAB_ICON: Record<Tab, LucideIcon> = { board: Columns3, outreach: Send, campaigns: Megaphone, people: Users, insights: BarChart3, chat: MessageCircle, settings: Settings };
+/** On a phone the four everyday sections stay in the bar; the rest open from More. From md up nothing is hidden. */
+const PHONE_TABS: readonly Tab[] = ['board', 'outreach', 'chat', 'insights'];
+const MORE_TABS: readonly Tab[] = ['campaigns', 'people', 'settings'];
+type NavKey = Tab | 'more';
 
 function Ring({ id, label, value, goal }: { id: string; label: string; value: number; goal: number }) {
   const state = goalState(value, goal);
@@ -102,22 +110,93 @@ const interviewLabel = (at: string): string =>
   new Date(at).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' });
 
 type Box = { x: number; y: number; width: number; height: number };
-const sameBoxes = (a: Partial<Record<Tab, Box>>, b: Partial<Record<Tab, Box>>): boolean =>
-  TABS.every(({ id }) => a[id]?.x === b[id]?.x && a[id]?.y === b[id]?.y && a[id]?.width === b[id]?.width && a[id]?.height === b[id]?.height);
+const sameBoxes = (a: Partial<Record<NavKey, Box>>, b: Partial<Record<NavKey, Box>>): boolean => {
+  const keys = new Set<NavKey>([...Object.keys(a), ...Object.keys(b)] as NavKey[]);
+  for (const key of keys) {
+    const first = a[key];
+    const second = b[key];
+    if (first?.x !== second?.x || first?.y !== second?.y || first?.width !== second?.width || first?.height !== second?.height) return false;
+  }
+  return true;
+};
 
-export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, refreshing = false, theme, onTheme, goals, nextInterview, browserQueue, disconnected = false, onPalette, children }: ShellProps) {
+/**
+ * The phone's More sheet. One surface over a scrim, with the existing modal focus helper: focus lands on the first row,
+ * Tab stays inside, Escape closes, the page stops scrolling, and focus goes back to More. The scrim fades while the sheet
+ * rises in parallel; reduced motion keeps only the short fade.
+ */
+function MoreSheet({ current, onPick, onClose, calm }: { current: Tab; onPick: (tab: Tab) => void; onClose: () => void; calm: boolean }) {
+  const sheet = useRef<HTMLDivElement>(null);
+  useModalFocus(sheet, { initialFocus: '[data-more-first]', onEscape: onClose });
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center">
+      <motion.div
+        data-more-scrim
+        aria-hidden="true"
+        className="absolute inset-0 bg-scrim"
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0, transition: { duration: calm ? 0.12 : 0.18 } }}
+        transition={{ duration: calm ? 0.12 : 0.2, ease: 'easeOut' }}
+        onPointerDown={onClose}
+      />
+      <motion.div
+        ref={sheet}
+        id="more-sections"
+        role="dialog"
+        aria-modal="true"
+        aria-label="More sections"
+        className="relative w-full rounded-t-2xl border-t border-line bg-surface px-3 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2 shadow-[0_-12px_32px_-16px_color-mix(in_srgb,var(--jh-scrim-ink)_45%,transparent)]"
+        initial={calm ? { opacity: 0 } : { y: '100%' }}
+        animate={calm ? { opacity: 1 } : { y: 0 }}
+        exit={calm ? { opacity: 0, transition: { duration: 0.12 } } : { y: '100%', transition: { duration: 0.18, ease: [0.4, 0, 1, 1] } }}
+        transition={{ duration: calm ? 0.12 : 0.26, ease: [0.32, 0.72, 0, 1] }}
+      >
+        <span aria-hidden="true" className="mx-auto mb-2 block h-1 w-10 rounded-full bg-line" />
+        <div className="space-y-1">
+          {MORE_TABS.map((id, index) => {
+            const Icon = TAB_ICON[id];
+            const active = id === current;
+            return (
+              <button
+                key={id}
+                type="button"
+                data-more-first={index === 0 ? 'true' : undefined}
+                aria-current={active ? 'page' : undefined}
+                onClick={() => onPick(id)}
+                className={`flex min-h-14 w-full items-center gap-3 rounded-xl px-3 text-left font-bold outline-none focus-visible:ring-2 focus-visible:ring-ring ${active ? 'bg-primary text-primary-foreground' : 'text-ink hover:bg-surface-2'}`}
+              >
+                <Icon className="h-5 w-5 shrink-0" aria-hidden="true" />
+                {TABS.find((entry) => entry.id === id)?.label}
+              </button>
+            );
+          })}
+        </div>
+      </motion.div>
+    </div>
+  );
+}
+
+export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, refreshing = false, theme, onTheme, goals, nextInterview, browserQueue, disconnected = false, onPalette, immersive = false, children }: ShellProps) {
   const nav = useRef<HTMLElement>(null);
   // The solid strip behind the section bar appears once the page has scrolled past where the bar sits.
   const sentinel = useRef<HTMLDivElement>(null);
   const [stuck, setStuck] = useState(false);
   const refreshElapsed = useSlowLoad(refreshing);
-  const buttons = useRef<Partial<Record<Tab, HTMLButtonElement | null>>>({});
-  const [boxes, setBoxes] = useState<Partial<Record<Tab, Box>>>({});
-  // Each tab's box inside the bar, re-read when the open tab changes and whenever the bar resizes (rotation, font load, a badge appearing).
+  const isPhone = useIsPhone();
+  const [moreOpen, setMoreOpen] = useState(false);
+  const calm = useReducedMotion();
+  const hiddenActive = MORE_TABS.includes(tab);
+  const moreLabel = hiddenActive ? TABS.find(({ id }) => id === tab)?.label ?? 'More' : 'More';
+  const buttons = useRef<Partial<Record<NavKey, HTMLButtonElement | null>>>({});
+  const [boxes, setBoxes] = useState<Partial<Record<NavKey, Box>>>({});
+  // Each visible tab's box inside the bar, re-read when the open tab changes and whenever the bar resizes (rotation,
+  // font load, a badge appearing). On a phone the hidden sections have no button, so More stands in for the open one.
   useLayoutEffect(() => {
     const measure = () => {
-      const next: Partial<Record<Tab, Box>> = {};
-      for (const { id } of TABS) {
+      const next: Partial<Record<NavKey, Box>> = {};
+      const keys: readonly NavKey[] = isPhone ? [...PHONE_TABS, 'more'] : TABS.map(({ id }) => id);
+      for (const id of keys) {
         const el = buttons.current[id];
         if (el) next[id] = { x: el.offsetLeft, y: el.offsetTop, width: el.offsetWidth, height: el.offsetHeight };
       }
@@ -129,11 +208,13 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, r
     const watch = new ResizeObserver(measure);
     watch.observe(bar);
     return () => watch.disconnect();
-  }, [tab, needCount]);
+  }, [tab, needCount, isPhone]);
+  // A navigation from elsewhere (the palette, a link, a view) closes the sheet too.
+  useEffect(() => { setMoreOpen(false); }, [tab]);
   // The tab under the mouse, for the hover wash that slides between tabs. Mouse only: touch and pen never set it.
   // On leaving the bar the wash stays on its last tab and fades out there; `fresh` is true when it starts from nothing (it fades in instead of sliding).
-  const [hover, setHover] = useState<{ id: Tab; on: boolean; fresh: boolean } | null>(null);
-  const pillBox = boxes[tab];
+  const [hover, setHover] = useState<{ id: NavKey; on: boolean; fresh: boolean } | null>(null);
+  const pillBox = boxes[isPhone && hiddenActive ? 'more' : tab];
   const hoverBox = hover === null ? undefined : boxes[hover.id];
   useEffect(() => {
     const el = sentinel.current;
@@ -149,7 +230,7 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, r
   return (
     // The app's one tooltip provider: every Tip below shares its delays.
     <TooltipProvider>
-    <div className="page-shell pb-[calc(var(--jh-nav-clear)+1.25rem+var(--jh-buddy-clear))] pt-[max(1rem,env(safe-area-inset-top))] md:pb-[calc(1.25rem+var(--jh-buddy-clear))] md:pt-5">
+    <div data-immersive={immersive ? 'true' : undefined} className={`page-shell pb-[calc(var(--jh-nav-clear)+1.25rem+var(--jh-buddy-clear))] pt-[max(1rem,env(safe-area-inset-top))] md:pb-[calc(1.25rem+var(--jh-buddy-clear))] md:pt-5${immersive ? ' chat-immersive' : ''}`}>
       <a href="#main" onClick={(event) => { event.preventDefault(); document.getElementById('main')?.focus(); }} className="sr-only rounded-xl bg-primary px-3 py-2 text-sm font-bold text-primary-foreground focus:not-sr-only focus:absolute focus:left-4 focus:top-2 focus:z-50">Skip to content</a>
       {disconnected ? <DisconnectedBanner /> : null}
       <header className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5 md:mb-4 md:gap-y-3">
@@ -227,7 +308,7 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, r
             ref={nav}
             aria-label="Sections"
             onPointerLeave={() => setHover((current) => (current === null ? null : { ...current, on: false, fresh: false }))}
-            className="fixed inset-x-3 bottom-[max(0.5rem,env(safe-area-inset-bottom))] z-30 flex gap-0.5 overflow-x-auto rounded-2xl border border-line bg-surface p-1 shadow-[0_4px_16px_-8px_color-mix(in_srgb,var(--jh-scrim-ink)_30%,transparent)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:relative md:inset-auto md:bottom-auto md:z-auto md:w-full md:max-w-full md:bg-surface md:shadow-none"
+            className="fixed inset-x-3 bottom-[max(0.5rem,env(safe-area-inset-bottom))] z-30 flex gap-0.5 rounded-2xl border border-line bg-surface p-1 shadow-[0_4px_16px_-8px_color-mix(in_srgb,var(--jh-scrim-ink)_30%,transparent)] md:relative md:inset-auto md:bottom-auto md:z-auto md:w-full md:max-w-full md:bg-surface md:shadow-none"
           >
             {/* The resting pill and the hover wash are positioned from each tab's measured box (not shared layout), so a scrolled page never adds a vertical jump to their slide. */}
             {hoverBox !== undefined ? (
@@ -248,7 +329,28 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, r
                 transition={{ type: 'spring', stiffness: 500, damping: 36 }}
               />
             ) : null}
-            {TABS.map(({ id, label }) => {
+            {(isPhone ? [...PHONE_TABS, 'more' as const] : TABS.map(({ id }) => id)).map((id) => {
+              const tabClass = 'relative flex min-h-14 min-w-14 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-0 py-1 text-[11px] font-bold tracking-tight outline-none focus-visible:ring-2 focus-visible:ring-ring md:min-h-0 md:min-w-[2.75rem] md:flex-row md:shrink-0 md:px-3.5 md:py-1.5 md:text-sm';
+              if (id === 'more') {
+                return (
+                  <button
+                    key="more"
+                    ref={(el) => { buttons.current.more = el; }}
+                    type="button"
+                    aria-label={hiddenActive ? `More: ${moreLabel}` : 'More'}
+                    aria-haspopup="dialog"
+                    aria-expanded={moreOpen}
+                    aria-controls={moreOpen ? 'more-sections' : undefined}
+                    aria-current={hiddenActive ? 'page' : undefined}
+                    onClick={(event) => { event.currentTarget.focus(); setMoreOpen(true); }}
+                    onPointerEnter={(event) => { if (event.pointerType === 'mouse') setHover((current) => ({ id, on: true, fresh: current === null || !current.on })); }}
+                    className={`${tabClass} ${hiddenActive ? 'text-primary-foreground' : 'text-ink-muted hover:text-ink'}`}
+                  >
+                    <Ellipsis className="relative h-5 w-5" aria-hidden="true" />
+                    <span className="relative max-w-full truncate">{moreLabel}</span>
+                  </button>
+                );
+              }
               const on = id === tab;
               const Icon = TAB_ICON[id];
               return (
@@ -259,10 +361,10 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, r
                   aria-current={on ? 'page' : undefined}
                   onClick={() => onTab(id)}
                   onPointerEnter={(event) => { if (event.pointerType === 'mouse') setHover((current) => ({ id, on: true, fresh: current === null || !current.on })); }}
-                  className={`relative flex min-w-[2.75rem] flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-0 py-1.5 text-[10px] font-bold tracking-tight outline-none focus-visible:ring-2 focus-visible:ring-ring min-[400px]:text-[11px] md:flex-1 md:shrink-0 md:flex-row md:px-3.5 md:text-sm ${on ? 'text-primary-foreground' : 'text-ink-muted hover:text-ink'}`}
+                  className={`${tabClass} ${on ? 'text-primary-foreground' : 'text-ink-muted hover:text-ink'}`}
                 >
                   <Icon className="relative h-5 w-5 md:hidden" aria-hidden="true" />
-                  <span className="relative max-w-full truncate">{label}</span>
+                  <span className="relative max-w-full truncate">{TABS.find((entry) => entry.id === id)?.label}</span>
                   {id === 'outreach' && needCount > 0 ? (
                     <span data-badge={needCount} title={`${needCount} ${needCount === 1 ? 'reply' : 'replies'} waiting`} className="absolute right-1.5 top-0.5 min-w-4 rounded-full bg-coral-soft px-1 text-center text-[10px] font-bold leading-4 text-coral-ink md:relative md:right-auto md:top-auto md:ml-1.5 md:min-w-0 md:px-1.5 md:text-xs md:leading-normal">{needCount}</span>
                   ) : null}
@@ -276,6 +378,16 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, r
         {children}
       </main>
     </div>
+    <AnimatePresence>
+      {moreOpen && isPhone ? (
+        <MoreSheet
+          current={tab}
+          onPick={(id) => { setMoreOpen(false); onTab(id); }}
+          onClose={() => setMoreOpen(false)}
+          calm={calm === true}
+        />
+      ) : null}
+    </AnimatePresence>
     </TooltipProvider>
   );
 }

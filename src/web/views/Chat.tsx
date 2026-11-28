@@ -1,22 +1,31 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
-import { Download, PanelLeft, Plus, Search } from 'lucide-react';
+import { Download, Ellipsis, Moon, PanelLeft, Plus, RefreshCw, Search, Sun } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { PixelLoader } from '@/components/PixelLoader';
 import { Segmented } from '@/components/Segmented';
 import { ChatList } from '@/components/ChatList';
 import { ChatComposer, ChatErrorNote, ChatSuggestions, ChatThread, ChatUnavailable, composerDisabledReason, lastRunOf, RunInfo } from '@/components/ChatThread';
 import { chatTitleOf, downloadFile, finishOf, toolLabel, useChat, type ChatChangeEntry, type ChatState, type ChatSummary } from '@/lib/chat';
 import { errorMessageFrom } from '@/lib/api';
 import { formatAge } from '@/lib/format';
+import type { ThemePref } from '@/lib/tabs';
 import { authHeaders } from '@/lib/token';
 import { cn } from '@/lib/utils';
-import type { ChatChangesPayload } from '../../shared/api-contract';
+import type { ChatChangesPayload, SummaryPayload } from '../../shared/api-contract';
 
 export interface ChatProps {
   onOpenSettings: () => void;
   /** Opens the Outreach review, on this person when known. */
   onReview: (personId: string | null) => void;
   onOpenJob?: (jobId: string) => void;
+  /** Shell actions that move into the phone's chat options menu. */
+  onRefresh: () => void;
+  refreshing: boolean;
+  onPalette: () => void;
+  theme: ThemePref;
+  onTheme: (next: ThemePref) => void;
+  goals: SummaryPayload['goals'] | null;
 }
 
 /**
@@ -25,7 +34,7 @@ export interface ChatProps {
  * under it. The run's numbers, changes and trace sit behind the (i) by the model chip. On a phone the list is a drawer
  * opened from the thread header. 
  */
-export default function Chat({ onOpenSettings, onReview, onOpenJob }: ChatProps) {
+export default function Chat({ onOpenSettings, onReview, onOpenJob, onRefresh, refreshing, onPalette, theme, onTheme, goals }: ChatProps) {
   const chat = useChat();
   const [view, setView] = useState<'chat' | 'changes'>('chat');
   // A deliberate chat switch changes the panel key; saving the unsaved chat mid-stream must not remount its thread.
@@ -99,6 +108,18 @@ export default function Chat({ onOpenSettings, onReview, onOpenJob }: ChatProps)
   const startNew = (): void => { setThreadKey('new'); setView('chat'); void chat.newChat(); if (drawer) closeDrawer(false); };
 
   const empty = <ChatUnavailable chat={chat} onOpenSettings={onOpenSettings} />;
+  const options = (
+    <ChatOptions
+      view={view}
+      onView={setView}
+      onRefresh={onRefresh}
+      refreshing={refreshing}
+      onPalette={onPalette}
+      theme={theme}
+      onTheme={onTheme}
+      goals={goals}
+    />
+  );
 
   return (
     <LayoutGroup id="chat-motion">
@@ -111,7 +132,7 @@ export default function Chat({ onOpenSettings, onReview, onOpenJob }: ChatProps)
         </span>
       </div>
 
-      {view === 'changes' ? <ChangesView chats={chat.chats} /> : (
+      {view === 'changes' ? <ChangesView chats={chat.chats} options={options} /> : (
         <div ref={frame} className="chat-frame grid grid-rows-[minmax(0,1fr)] gap-3 md:grid-cols-[16.5rem_minmax(0,1fr)]">
           <div aria-hidden="true" data-open={drawer} data-instant={instant} className="chat-scrim" onClick={() => closeDrawer(false)} />
           <ChatSide
@@ -140,6 +161,7 @@ export default function Chat({ onOpenSettings, onReview, onOpenJob }: ChatProps)
                 <h2 id="chat-open-title" data-chat-title className="card-h truncate">{chatTitleOf(chat)}</h2>
                 <small className="block truncate text-xs text-ink-muted">{openMeta(chat.activeId, chat.chats)}</small>
               </div>
+              {options}
             </header>
             <div data-chat-transition className="relative min-h-0 flex-1">
               <AnimatePresence mode="popLayout" initial={false}>
@@ -192,6 +214,120 @@ export default function Chat({ onOpenSettings, onReview, onOpenJob }: ChatProps)
       )}
       </section>
     </LayoutGroup>
+  );
+}
+
+const NEXT_THEME: Record<ThemePref, ThemePref> = { light: 'dark', dark: 'light' };
+const GOAL_ROWS = [['applied', 'Applied'], ['invites', 'Invites'], ['messages', 'Messages']] as const;
+
+/**
+ * The phone's one place for chat chrome: the view switch and the Shell actions that would otherwise crowd the thread.
+ * A plain popover, like RunInfo: Esc or a press outside closes it, focus returns, and keyboard opens skip the motion.
+ */
+function ChatOptions({ view, onView, onRefresh, refreshing, onPalette, theme, onTheme, goals }: {
+  view: 'chat' | 'changes';
+  onView: (next: 'chat' | 'changes') => void;
+  onRefresh: () => void;
+  refreshing: boolean;
+  onPalette: () => void;
+  theme: ThemePref;
+  onTheme: (next: ThemePref) => void;
+  goals: SummaryPayload['goals'] | null;
+}) {
+  const [open, setOpen] = useState(false);
+  const [instant, setInstant] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  const pop = useRef<HTMLDivElement>(null);
+  const popId = useId();
+  useEffect(() => {
+    if (!open) return undefined;
+    pop.current?.querySelector<HTMLElement>('button:not([disabled])')?.focus({ preventScroll: true });
+    const onDown = (event: PointerEvent): void => {
+      const target = event.target as Node | null;
+      if (target !== null && (pop.current?.contains(target) || button.current?.contains(target))) return;
+      setOpen(false);
+      button.current?.focus({ preventScroll: true });
+    };
+    document.addEventListener('pointerdown', onDown);
+    return () => document.removeEventListener('pointerdown', onDown);
+  }, [open]);
+  const close = (): void => { setOpen(false); button.current?.focus({ preventScroll: true }); };
+  const shown = goals === null ? [] : GOAL_ROWS.filter(([id]) => goals[id].goal > 0);
+  return (
+    <span className="relative inline-flex md:hidden">
+      <button
+        ref={button}
+        type="button"
+        aria-label="Chat options"
+        title="Chat options"
+        data-chat-options-trigger
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-controls={open ? popId : undefined}
+        onClick={(event) => { setInstant(event.detail === 0); setOpen((value) => !value); }}
+        className="chat-icon-btn inline-flex h-10 w-10 flex-none items-center justify-center rounded-xl text-ink-muted outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:h-11 pointer-coarse:w-11"
+      >
+        <Ellipsis className="h-5 w-5" aria-hidden="true" />
+      </button>
+      {!open ? null : (
+        <div
+          ref={pop}
+          id={popId}
+          role="dialog"
+          aria-label="Chat options"
+          data-chat-popover
+          data-instant={instant}
+          tabIndex={-1}
+          onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); } }}
+          className="chat-options-pop"
+        >
+          <div className="flex items-baseline justify-between gap-2">
+            <p className="card-sub">Chat options</p>
+            <span className="text-xs text-ink-muted">Today</span>
+          </div>
+          <div className="mt-2">
+            <Segmented label="Chat view" value={view} options={[['chat', 'Chat'], ['changes', 'Changes']]} onChange={(next) => {
+              // The trigger remounts under the other view: focus the new one after React commits, not the node being removed.
+              setOpen(false);
+              onView(next);
+              requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-chat-options-trigger]')?.focus({ preventScroll: true }));
+            }} />
+          </div>
+          <div className="mt-2 space-y-0.5 border-t border-line pt-2">
+            <button
+              type="button"
+              aria-busy={refreshing ? true : undefined}
+              onClick={() => { close(); onRefresh(); }}
+              className="chat-option-row"
+            >
+              {refreshing ? <PixelLoader size="xs" /> : <RefreshCw className="h-4 w-4 flex-none" aria-hidden="true" />}
+              <span>Refresh</span>
+            </button>
+            <button type="button" onClick={() => { close(); onPalette(); }} className="chat-option-row">
+              <Search className="h-4 w-4 flex-none" aria-hidden="true" />
+              <span>Search and jump</span>
+            </button>
+            <button type="button" onClick={() => { close(); onTheme(NEXT_THEME[theme]); }} className="chat-option-row">
+              {theme === 'dark' ? <Sun className="h-4 w-4 flex-none" aria-hidden="true" /> : <Moon className="h-4 w-4 flex-none" aria-hidden="true" />}
+              <span>{`Theme: ${theme}. Switch to ${NEXT_THEME[theme]}`}</span>
+            </button>
+          </div>
+          <div className="mt-2 border-t border-line pt-2">
+            <p className="card-sub">Daily goals</p>
+            {shown.length === 0 ? <p className="mt-1 text-[13px] text-ink-muted">No daily goals set</p> : (
+              <dl className="mt-1 text-[13px]">
+                {shown.map(([id, label]) => (
+                  <div key={id} className="flex items-baseline justify-between gap-3 py-0.5">
+                    <dt className="text-ink-muted">{label}</dt>
+                    <dd className="font-semibold tabular-nums text-ink">{`${Math.round(goals?.[id].value ?? 0)} of ${Math.round(goals?.[id].goal ?? 0)}`}</dd>
+                  </div>
+                ))}
+              </dl>
+            )}
+          </div>
+        </div>
+      )}
+    </span>
   );
 }
 
@@ -266,7 +402,7 @@ const OUTCOME: Record<string, { label: string; className: string }> = {
 };
 
 /** The permanent change log: every draft and edit the chat made, and every call it was refused, newest first. */
-function ChangesView({ chats }: { chats: readonly ChatSummary[] }) {
+function ChangesView({ chats, options }: { chats: readonly ChatSummary[]; options?: ReactNode }) {
   const [chatId, setChatId] = useState<string>('');
   const [state, setState] = useState<{ changes: ChatChangeEntry[] | null; error: string | null }>({ changes: null, error: null });
   const [note, setNote] = useState<string | null>(null);
@@ -303,6 +439,7 @@ function ChangesView({ chats }: { chats: readonly ChatSummary[] }) {
           <p className="mt-1 text-sm text-ink-muted">Every draft and edit chat made, and every call it was refused, newest first. Reads are not listed.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {options}
           <label className="sr-only" htmlFor="chat-changes-filter">Show changes from</label>
           <select id="chat-changes-filter" value={chatId} onChange={(event) => setChatId(event.target.value)} className="h-9 max-w-[16rem] rounded-xl border border-line bg-surface-2 px-2.5 text-sm text-ink outline-none focus-visible:border-accent-ink">
             <option value="">All chats</option>
