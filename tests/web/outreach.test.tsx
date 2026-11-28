@@ -56,6 +56,16 @@ describe('Outreach', () => {
     expect(html).not.toContain('Approve');
   });
 
+  it('rings each queue avatar and the open person with their fit, and has no Fit/Details side card', () => {
+    const html = render(payload);
+    // Two queue rows plus the open person's header avatar.
+    expect(html.match(/data-fit-ring="mint"/g)?.length).toBe(3);
+    expect(html.match(/title="Fit 61"/g)?.length).toBe(3);
+    expect(html).toContain('<span class="sr-only">Fit 61</span>');
+    expect(html).not.toContain('Details');
+    expect(html).not.toContain('score 61');
+  });
+
   it('shows inbox zero when nobody needs you', () => {
     const html = render({ ...payload, rungs: { pendingApprovals: 0, groups: [] } } as unknown as SummaryPayload);
     expect(html).toContain('Inbox zero');

@@ -50,8 +50,8 @@ export function FilterBar({
 }: FilterBarProps) {
   const anyActive = search.trim() !== '' || groups.some((group) => group.active.size > 0);
   return (
-    <div className={cn('filter-bar surface-card space-y-2 rounded-2xl bg-surface p-3', className)}>
-      <div className="flex flex-wrap items-center gap-2">
+    <div className={cn('filter-bar surface-card page-bar', className)}>
+      <div className="flex basis-full flex-wrap items-center gap-2">
         <div className="relative min-w-48 flex-1 max-sm:basis-full">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 pointer-coarse:h-4 pointer-coarse:w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
           <Input
@@ -59,7 +59,7 @@ export function FilterBar({
             value={search}
             placeholder={searchPlaceholder}
             onChange={(event) => onSearchChange(event.target.value)}
-            className="h-8 pl-8 text-xs pointer-coarse:h-11 pointer-coarse:pl-9"
+            className="h-9 rounded-xl bg-surface-2 pl-8 text-sm shadow-none pointer-coarse:h-11 pointer-coarse:pl-9"
             data-filter-search
           />
         </div>
@@ -71,16 +71,16 @@ export function FilterBar({
             type="button"
             data-filter-clear
             onClick={onClear}
-            className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground pointer-coarse:min-h-10 pointer-coarse:px-1"
+            className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground pointer-coarse:min-h-11 pointer-coarse:px-1"
           >
             <X className="h-3 w-3" aria-hidden="true" />
             Clear
           </button>
         ) : null}
-        {actions ? <div className="flex shrink-0 items-center gap-1.5">{actions}</div> : null}
+        {actions ? <div data-filter-actions className="flex basis-full flex-wrap items-center gap-1.5 sm:basis-auto sm:shrink-0 sm:flex-nowrap">{actions}</div> : null}
       </div>
       {groups.map((group) => (
-        <div key={group.key} data-filter-group={group.key} className="scroll-row flex flex-wrap items-center gap-1.5">
+        <div key={group.key} data-filter-group={group.key} className="scroll-row flex basis-full flex-wrap items-center gap-1.5">
           <span className="text-[11px] font-bold text-muted-foreground first-letter:uppercase">{group.label}</span>
           {group.options.map((option) => {
             const active = group.active.has(option.value);
@@ -93,11 +93,11 @@ export function FilterBar({
                 aria-pressed={active}
                 onClick={() => group.onToggle(option.value)}
                 className={cn(
-                  'filter-chip inline-flex min-h-7 items-center gap-1.5 rounded-full py-0.5 pl-2.5 pr-1 text-[11px] font-semibold pointer-coarse:min-h-10 pointer-coarse:pl-3.5 pointer-coarse:pr-1.5 pointer-coarse:text-xs',
+                  'filter-chip inline-flex min-h-7 items-center gap-1.5 rounded-full py-0.5 pl-2.5 pr-1 text-[11px] font-semibold pointer-coarse:min-h-11 pointer-coarse:pl-3.5 pointer-coarse:pr-1.5 pointer-coarse:text-xs',
                   active
-                    // Selected: the fill carries the tone (violet by default). No halo or lift.
-                    ? (tone ?? 'bg-violet text-on-violet')
-                    : 'bg-surface-2 text-ink-muted shadow-[inset_0_0_0_1px_var(--jh-line)] hover:bg-violet-soft hover:text-violet-ink'
+                    // Selected: the fill carries the tone (the accent by default). No halo or lift.
+                    ? (tone ?? 'bg-primary text-primary-foreground')
+                    : 'bg-surface-2 text-ink-muted shadow-[inset_0_0_0_1px_var(--jh-line)] hover:bg-accent hover:text-accent-foreground'
                 )}
               >
                 {option.label}

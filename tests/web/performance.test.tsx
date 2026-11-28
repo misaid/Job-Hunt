@@ -150,9 +150,9 @@ describe('Performance', () => {
   it('keeps the group-by control', () => {
     const html = render(withGrouping(rich, 'day'), 'day');
     for (const option of ['Variant', 'Company', 'Day']) {
-      expect(html).toMatch(new RegExp(`<button[^>]*aria-pressed="(true|false)"[^>]*>${option}</button>`));
+      expect(html).toMatch(new RegExp(`<button[^>]*aria-pressed="(true|false)"[^>]*>(?:<[^>]+>)*${option}</span></button>`));
     }
-    expect(html).toMatch(/aria-pressed="true"[^>]*>Day</);
+    expect(html).toMatch(/aria-pressed="true"[^>]*>(?:<[^>]+>)*Day<\/span>/);
     expect(html).toContain('By day');
   });
 

@@ -1,7 +1,7 @@
 // The app's own soft/ink token pairs. They follow the theme by themselves, so no dark: variants.
 const MINT = 'bg-mint-soft text-mint-ink';
 const SKY = 'bg-sky-soft text-sky-ink';
-const VIOLET = 'bg-violet-soft text-violet-ink';
+const ACCENT = 'bg-accent text-accent-foreground';
 const SUN = 'bg-sun-soft text-sun-ink';
 const CORAL = 'bg-coral-soft text-coral-ink';
 const MUTED = 'bg-muted text-muted-foreground';
@@ -20,9 +20,9 @@ export const STATUS_TONES: Record<string, string> = {
   'status-applied': MINT,
   'status-offer': MINT,
   'status-requested': SKY,
-  'status-messaged': VIOLET,
-  'status-phone_screen': VIOLET,
-  'status-onsite': VIOLET,
+  'status-messaged': ACCENT,
+  'status-phone_screen': ACCENT,
+  'status-onsite': ACCENT,
   'status-pending': SUN,
   'status-paused': SUN,
   'status-skipped': MUTED,
@@ -34,7 +34,7 @@ export const STATUS_TONES: Record<string, string> = {
   'status-new': SKY,
   'status-none': MUTED,
   // The four task-row states (scheduled routines).
-  'status-running': VIOLET,
+  'status-running': ACCENT,
   'status-done': MINT,
   'status-failed': CORAL,
   'status-waiting': SUN,
@@ -56,7 +56,7 @@ export function toneFor(kind: string): string | undefined {
 const RING_BY_TONE = new Map<string, string>([
   [MINT, 'var(--jh-mint)'],
   [SKY, 'var(--jh-sky)'],
-  [VIOLET, 'var(--jh-violet)'],
+  [ACCENT, 'var(--jh-accent)'],
   [SUN, 'var(--jh-sun)'],
   [CORAL, 'var(--jh-coral)'],
   [MUTED, 'color-mix(in srgb, var(--jh-ink-muted) 45%, transparent)'],

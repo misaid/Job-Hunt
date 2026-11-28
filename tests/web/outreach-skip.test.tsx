@@ -47,10 +47,14 @@ describe('Outreach Skip', () => {
     await waitFor(() => expect(clearBodies).toEqual([{ rung: 'accepted_not_messaged', personId: 'a2', campaignId: 'c1' }]));
   });
 
-  it('is not offered for someone who replied', async () => {
+  it('is offered for someone who replied and marks the reply handled', async () => {
+    const user = userEvent.setup();
     render(<Outreach payload={payload} initialPersonId="r1" />);
     await screen.findByRole('heading', { level: 2, name: 'Rae Fox' });
-    expect(screen.queryByRole('button', { name: 'Skip' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Skip' }));
+    await waitFor(() => expect(clearBodies).toEqual([{ rung: 'replied_awaiting', personId: 'r1', campaignId: 'c1' }]));
+    expect(await screen.findByRole('heading', { level: 2, name: 'Dana Reed' })).toBeTruthy();
+    expect(screen.getByText('Skipped Rae Fox')).toBeTruthy();
   });
 
   it('is offered on a draft row and dismisses just the draft for someone not accepted', async () => {

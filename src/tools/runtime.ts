@@ -4,7 +4,7 @@ import type { MutableDeps } from '../deps.js';
 import { registerTool } from '../mcp/register.js';
 import { runtime } from '../runtime/runtime.js';
 import { browserQueueCounts } from '../runtime/browser-mutex.js';
-import type { ClientName } from '../http/clients.js';
+import type { PolicyClient } from '../http/policy.js';
 import { healthView } from './status-health.js';
 import { readUsage } from '../usage/log.js';
 import { usageSummary } from '../usage/summary.js';
@@ -21,7 +21,7 @@ export function withoutDashboardToken(url: string | null): string | null {
 
 export interface RuntimeToolHooks {
   /** Set when the server is built for an HTTP client: such clients never see the dashboard token. */
-  client?: ClientName;
+  client?: PolicyClient;
 }
 
 function safeHealth(deps: MutableDeps): ReturnType<typeof healthView> | { unavailable: string } {

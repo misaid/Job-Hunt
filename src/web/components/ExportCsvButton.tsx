@@ -13,9 +13,8 @@ export function ExportCsvButton({ filename, headers, rows }: ExportCsvButtonProp
   return (
     <Button
       type="button"
-      variant="outline"
-      size="sm"
-      className="h-8 gap-1.5 px-2.5 text-xs pointer-coarse:h-10"
+      variant="soft"
+      className="gap-1.5 px-3 pointer-coarse:h-11"
       data-export-csv
       data-export-filename={filename}
       onClick={() => downloadCsv(filename, toCsv(headers, rows))}

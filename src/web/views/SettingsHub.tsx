@@ -2,16 +2,18 @@ import { useState } from 'react';
 import { AsyncPanel } from '@/components/AsyncPanel';
 import { useEndpoint } from '@/lib/api';
 import { Segmented } from '@/components/Segmented';
+import ChatConnectionCard from '@/views/ChatConnectionCard';
 import PromptsPanel from '@/views/PromptsPanel';
 import { ScheduledTasksSection } from '@/views/ScheduledTasks';
 import Settings from '@/views/Settings';
 import UsageCard from '@/views/UsageCard';
 import Variants from '@/views/Variants';
 import YourData from '@/views/YourData';
+import AppearanceCard from '@/views/AppearanceCard';
 import type { MePayload, ScheduledPayload, SettingsPayload, VariantsPayload } from '../../shared/api-contract';
 
-/** What you tune comes first (caps, then how drafts sound, then the message templates); the read-only numbers come last. */
-const PANES = [['limits', 'Limits'], ['prompts', 'Prompts'], ['variants', 'Variants'], ['usage', 'Usage & tokens'], ['you', 'Your data']] as const;
+/** What you tune comes first (caps, how drafts sound, the message templates, how the dashboard looks); the read-only numbers come last. */
+const PANES = [['limits', 'Limits'], ['prompts', 'Prompts'], ['variants', 'Variants'], ['appearance', 'Themes'], ['usage', 'Usage & tokens'], ['you', 'Your data']] as const;
 type Pane = (typeof PANES)[number][0];
 
 /**
@@ -29,15 +31,18 @@ export default function SettingsHub({ reloadKey }: { reloadKey: number }) {
     setPane(next);
   };
   return (
-    <div className="space-y-4">
-      <Segmented<Pane> label="Settings section" scroll value={pane} onChange={show} options={PANES} />
-      <div hidden={pane !== 'limits'} className="pane-swap">
+    <div className="page-stack">
+      <div className="surface-card page-bar"><Segmented<Pane> label="Settings section" scroll value={pane} onChange={show} options={PANES} /></div>
+      <div hidden={pane !== 'limits'} className="pane-swap page-stack">
+        {/* First in the pane Settings opens on, so "Open Settings" from the chat lands on it. */}
+        <div><ChatConnectionCard /></div>
         <AsyncPanel<SettingsPayload> path="/api/settings" reloadKey={reloadKey} remember label="Settings">
           {(payload) => <Settings payload={payload} />}
         </AsyncPanel>
-        <div className="mt-4"><ScheduledTasksSection result={scheduled} /></div>
+        <div><ScheduledTasksSection result={scheduled} /></div>
       </div>
       {opened.has('prompts') ? <div hidden={pane !== 'prompts'} className="pane-swap"><PromptsPanel /></div> : null}
+      {opened.has('appearance') ? <div hidden={pane !== 'appearance'} className="pane-swap"><AppearanceCard /></div> : null}
       {opened.has('usage') ? <div hidden={pane !== 'usage'} className="pane-swap"><UsageCard /></div> : null}
       {opened.has('you') ? (
         <div hidden={pane !== 'you'} className="pane-swap">

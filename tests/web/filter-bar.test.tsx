@@ -57,6 +57,27 @@ describe('FilterBar', () => {
     expect(html).toContain('aria-pressed="true"');
   });
 
+  it('lets trailing actions wrap onto their own row on a phone', () => {
+    const html = renderToStaticMarkup(
+      <FilterBar
+        search=""
+        onSearchChange={() => {}}
+        searchPlaceholder="Search…"
+        matched={1}
+        total={1}
+        noun="thing"
+        onClear={() => {}}
+        actions={<button type="button">Export CSV</button>}
+      />
+    );
+    const actions = /<div[^>]*data-filter-actions[^>]*>/.exec(html)?.[0] ?? '';
+    expect(actions).toContain('basis-full');
+    expect(actions).toContain('flex-wrap');
+    expect(actions).toContain('sm:basis-auto');
+    expect(actions).toContain('sm:shrink-0');
+    expect(actions).not.toContain(' shrink-0 ');
+  });
+
   it('renders every option in a group with its count, inactive by default', () => {
     const group: FilterGroup = {
       key: 'status', label: 'status', active: new Set(), onToggle: () => {},

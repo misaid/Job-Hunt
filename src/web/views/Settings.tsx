@@ -30,9 +30,9 @@ function NumField({ value, onChange, min, max, scale = 1, ...rest }: { value: nu
 /** One group of settings: what it is on the left, its fields on the right. Groups are divided by a rule, not boxed. */
 function Section({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
   return (
-    <section className="grid gap-4 py-6 first:pt-0 last:pb-0 md:grid-cols-[13rem_minmax(0,1fr)] md:gap-8">
+    <section className="grid gap-4 py-6 first:pt-0 last:pb-0 md:grid-cols-[13rem_minmax(0,52rem)] md:gap-8">
       <div>
-        <h2 className="text-base font-extrabold text-ink">{title}</h2>
+        <h2 className="card-h">{title}</h2>
         {note === undefined ? null : <p className="mt-1 text-[13px] leading-snug text-ink-muted">{note}</p>}
       </div>
       <div className="min-w-0">{children}</div>
@@ -78,7 +78,7 @@ export default function Settings({ payload }: SettingsProps) {
   };
 
   return (
-    <form onSubmit={(e) => { e.preventDefault(); save(); }} className="surface-card rounded-2xl bg-surface p-5 sm:p-6">
+    <form onSubmit={(e) => { e.preventDefault(); save(); }} className="surface-card card-pad rounded-2xl bg-surface">
       <div className="divide-y divide-line">
         <Section title="Pacing caps">
           <PacingBar rows={pacingNow.rows} className="mb-5" />
@@ -112,7 +112,7 @@ export default function Settings({ payload }: SettingsProps) {
 
         <Section title="Quiet hours & follow-up" note="The timezone sets when a day starts for goals and usage.">
           <label className="mb-4 flex w-fit cursor-pointer select-none items-center gap-2.5 rounded-lg text-sm font-semibold text-ink pointer-coarse:min-h-11">
-            <input type="checkbox" className="h-4 w-4 cursor-pointer accent-[var(--jh-violet)] pointer-coarse:h-5 pointer-coarse:w-5" checked={form.quietHoursEnabled} onChange={(e) => handleInput('quietHoursEnabled', e.target.checked)} />
+            <input type="checkbox" className="h-4 w-4 cursor-pointer accent-[var(--jh-accent)] pointer-coarse:h-5 pointer-coarse:w-5" checked={form.quietHoursEnabled} onChange={(e) => handleInput('quietHoursEnabled', e.target.checked)} />
             <span>Enable quiet hours</span>
           </label>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -128,7 +128,7 @@ export default function Settings({ payload }: SettingsProps) {
       {dirty || saving || message !== null ? (
       <div
         data-dirty={dirty ? 'true' : 'false'}
-        className="settings-bar sticky bottom-[calc(var(--jh-nav-clear)+0.75rem)] z-10 mt-6 flex items-center justify-between gap-3 rounded-xl border border-line bg-surface-2 px-4 py-2.5"
+        className="settings-bar sticky bottom-[calc(var(--jh-nav-clear)+0.75rem+var(--jh-buddy-clear))] z-10 mt-6 flex items-center justify-between gap-3 rounded-xl border border-line bg-surface-2 px-4 py-2.5"
       >
         <div className="min-w-0 text-[13px]">
           {message === null
@@ -145,7 +145,7 @@ export default function Settings({ payload }: SettingsProps) {
         <button
           type="submit"
           disabled={saving}
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-transparent bg-violet px-4 py-2 text-sm font-bold text-on-violet hover:bg-violet-ink disabled:cursor-not-allowed disabled:border-line disabled:bg-surface-2 disabled:text-ink-muted disabled:hover:bg-surface-2"
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-transparent bg-primary px-4 py-2 text-sm font-bold text-primary-foreground hover:bg-accent-ink disabled:cursor-not-allowed disabled:border-line disabled:bg-surface-2 disabled:text-ink-muted disabled:hover:bg-surface-2"
         >
           {saving ? 'Saving…' : 'Save settings'}
         </button>

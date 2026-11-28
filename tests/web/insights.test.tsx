@@ -53,11 +53,36 @@ describe('Insights', () => {
     expect(html.match(/min-h-4/g)).toHaveLength(5);
   });
 
-  it('shows the send-time heatmap with its busiest cell', () => {
+  it('shows the send-time heatmap with its busiest cell and a five-step legend', () => {
     const html = render(base);
     expect(html).toContain('Send-time heatmap');
     expect(html).toContain('Morning');
     expect(html).toContain('aria-label="Mon Morning: 4 sends"');
+    expect(html).toContain('data-heat-level="peak"');
+    expect(html).toContain('data-heat-level="none"');
+    expect(html).toContain('Quiet');
+    expect(html).toContain('Busy');
+    expect(html.match(/data-heat-swatch=/g)).toHaveLength(5);
+  });
+
+  it('gives heat cells a level that rises with their count', () => {
+    const heatmap = {
+      dayparts: ['Morning', 'Midday', 'Afternoon', 'Evening'],
+      rows: [{ day: 'Mon', counts: [0, 2, 5, 8] }],
+      max: 8,
+    };
+    const html = render({ ...base, heatmap });
+    expect(html).toContain('data-heat-level="none"');
+    expect(html).toContain('data-heat-level="low"');
+    expect(html).toContain('data-heat-level="high"');
+    expect(html).toContain('data-heat-level="peak"');
+  });
+
+  it('lets the active theme colour the KPI chips and pipeline bars', () => {
+    const html = render(base);
+    expect(html).toMatch(/data-kpi="sent"[^>]*>.*?bg-accent-soft text-accent-ink/s);
+    expect(html).toContain('bg-accent-ink');
+    expect(html).not.toContain('rounded-full bg-primary');
   });
 
   it('shows the job pipeline, attention list and leaderboard', () => {

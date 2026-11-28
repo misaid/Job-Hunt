@@ -35,6 +35,13 @@ function matches(display: { first: string; last: string | null; initial: string 
   return display.last === null ? last[0] === display.initial : last === display.last;
 }
 
+/** A label that LinkedIn later replaces with a calendar date: a time of day or a weekday name. */
+function isRelativeLabel(label: string | undefined): boolean {
+  if (label === undefined) return false;
+  const text = label.trim();
+  return /^\d{1,2}:\d{2}\s*(am|pm)?$/i.test(text) || /^(mon|tue|wed|thu|fri|sat|sun)[a-z]*\.?$/i.test(text) || /^(today|yesterday)$/i.test(text);
+}
+
 /**
  * Turn the Messaging list into "this person replied" detections. Only incoming, one-to-one conversations with
  * a connected person you track (messaged, or a campaign target who may write first) are considered, and an ambiguous name is skipped rather than
@@ -63,6 +70,22 @@ export function matchInboxReplies(
       .map((i) => `${i.personId}|${i.text ?? ''}|${i.dateLabel ?? ''}`),
   );
 
+  // LinkedIn shows a message's age as a time of day ("9:21 PM") or a weekday ("Mon") and later relabels the very
+  // same message as a date ("Nov 24"). A reply recorded under one of those short-lived labels is still the
+  // same reply when only the label changed, provided you have not messaged them since. Without this, every
+  // inbox check after the relabel recorded it again and put a person you had already cleared back in Replied.
+  const agedReplies = new Map<string, Interaction[]>();
+  for (const i of interactions) {
+    if (i.type !== 'reply_detected' || i.personId === undefined || !isRelativeLabel(i.dateLabel)) continue;
+    const list = agedReplies.get(i.personId);
+    if (list === undefined) agedReplies.set(i.personId, [i]); else list.push(i);
+  }
+  const relabelled = (personId: string, snippet: string, label: string): boolean => {
+    if (isRelativeLabel(label)) return false;
+    const sendAt = lastSend.get(personId)?.at;
+    return (agedReplies.get(personId) ?? []).some((i) => i.text === snippet && (sendAt === undefined || sendAt < i.at));
+  };
+
   const detections: InboxDetection[] = [];
   let ambiguous = 0;
   for (const row of rows) {
@@ -73,6 +96,7 @@ export function matchInboxReplies(
     if (found.length > 1) { ambiguous += 1; continue; }
     const person = found[0] as Person;
     if (seen.has(`${person.id}|${row.snippet}|${row.dateLabel}`)) continue;
+    if (relabelled(person.id, row.snippet, row.dateLabel)) continue;
     detections.push({ personId: person.id, campaignId: lastSend.get(person.id)?.campaignId ?? bestTarget.get(person.id)?.campaignId, name: row.name, snippet: row.snippet, dateLabel: row.dateLabel });
   }
   return { detections, ambiguous };

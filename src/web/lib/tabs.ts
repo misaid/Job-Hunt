@@ -1,7 +1,7 @@
 /** The tab names the pre-v2 views navigate with. */
 export type LegacyTab = 'today' | 'performance' | 'campaigns' | 'jobs' | 'applied' | 'people' | 'variants' | 'settings';
 
-export type Tab = 'board' | 'outreach' | 'campaigns' | 'people' | 'insights' | 'settings';
+export type Tab = 'board' | 'outreach' | 'campaigns' | 'people' | 'insights' | 'chat' | 'settings';
 
 export const TABS: readonly { id: Tab; label: string }[] = [
   { id: 'board', label: 'Board' },
@@ -9,6 +9,7 @@ export const TABS: readonly { id: Tab; label: string }[] = [
   { id: 'campaigns', label: 'Campaigns' },
   { id: 'people', label: 'People' },
   { id: 'insights', label: 'Insights' },
+  { id: 'chat', label: 'Chat' },
   { id: 'settings', label: 'Settings' },
 ];
 

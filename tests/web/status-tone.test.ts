@@ -9,7 +9,7 @@ describe('status tones', () => {
     }
     expect(toneFor('status-connected')).toBe('bg-mint-soft text-mint-ink');
     expect(toneFor('status-requested')).toBe('bg-sky-soft text-sky-ink');
-    expect(toneFor('status-messaged')).toBe('bg-violet-soft text-violet-ink');
+    expect(toneFor('status-messaged')).toBe('bg-accent text-accent-foreground');
     expect(toneFor('status-paused')).toBe('bg-sun-soft text-sun-ink');
     expect(toneFor('status-rejected')).toBe('bg-coral-soft text-coral-ink');
   });

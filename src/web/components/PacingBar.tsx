@@ -15,11 +15,11 @@ export interface PacingBarProps {
   className?: string;
 }
 
-/** Violet with room to spare, amber approaching the cap, red at or past it. */
+/** The primary accent with room to spare, amber approaching the cap, red at or past it. */
 function trackColor(pct: number): string {
   if (pct >= 100) return 'bg-coral';
   if (pct >= 75) return 'bg-sun';
-  return 'bg-violet';
+  return 'bg-primary';
 }
 
 /** How close today is to the daily cap, with the week beside it. */

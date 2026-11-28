@@ -1,0 +1,266 @@
+/*
+ * Heat ramp: five steps from the calmest cell to the busiest, one set per theme family.
+ * Each ground is mixed from that preset's accent and surface, with an ink chosen for 4.5:1 or better.
+ * Generated from the validated palette ramps; keep in sync with tokens.css and palettes.css.
+ */
+:root {
+  --jh-heat-1: #f2f2ef;
+  --jh-heat-1-ink: #111112;
+  --jh-heat-2: #cececd;
+  --jh-heat-2-ink: #111112;
+  --jh-heat-3: #999999;
+  --jh-heat-3-ink: #111112;
+  --jh-heat-4: #636365;
+  --jh-heat-4-ink: #ffffff;
+  --jh-heat-5: #3f3f43;
+  --jh-heat-5-ink: #ffffff;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --jh-heat-1: #202023;
+    --jh-heat-1-ink: #ffffff;
+    --jh-heat-2: #444446;
+    --jh-heat-2-ink: #ffffff;
+    --jh-heat-3: #8c8c8b;
+    --jh-heat-3-ink: #111112;
+    --jh-heat-4: #b0b0ad;
+    --jh-heat-4-ink: #111112;
+    --jh-heat-5: #d4d4d0;
+    --jh-heat-5-ink: #111112;
+  }
+}
+
+:root[data-theme="dark"] {
+  --jh-heat-1: #202023;
+  --jh-heat-1-ink: #ffffff;
+  --jh-heat-2: #444446;
+  --jh-heat-2-ink: #ffffff;
+  --jh-heat-3: #8c8c8b;
+  --jh-heat-3-ink: #111112;
+  --jh-heat-4: #b0b0ad;
+  --jh-heat-4-ink: #111112;
+  --jh-heat-5: #d4d4d0;
+  --jh-heat-5-ink: #111112;
+}
+
+:root[data-tone="dim"] {
+  --jh-heat-1: #2b2b2e;
+  --jh-heat-1-ink: #ffffff;
+  --jh-heat-2: #5f5f60;
+  --jh-heat-2-ink: #ffffff;
+  --jh-heat-3: #828282;
+  --jh-heat-3-ink: #111112;
+  --jh-heat-4: #b6b6b4;
+  --jh-heat-4-ink: #111112;
+  --jh-heat-5: #d9d9d5;
+  --jh-heat-5-ink: #111112;
+}
+
+:root[data-tone="sepia"] {
+  --jh-heat-1: #eeeade;
+  --jh-heat-1-ink: #111112;
+  --jh-heat-2: #cdc9be;
+  --jh-heat-2-ink: #111112;
+  --jh-heat-3: #9c978d;
+  --jh-heat-3-ink: #111112;
+  --jh-heat-4: #6b655c;
+  --jh-heat-4-ink: #ffffff;
+  --jh-heat-5: #4a443c;
+  --jh-heat-5-ink: #ffffff;
+}
+
+:root[data-tone="slate"] {
+  --jh-heat-1: #23282f;
+  --jh-heat-1-ink: #ffffff;
+  --jh-heat-2: #595e65;
+  --jh-heat-2-ink: #ffffff;
+  --jh-heat-3: #7e838a;
+  --jh-heat-3-ink: #111112;
+  --jh-heat-4: #b4b9c0;
+  --jh-heat-4-ink: #111112;
+  --jh-heat-5: #d8dde4;
+  --jh-heat-5-ink: #111112;
+}
+
+:root[data-tone="rose-pine"] {
+  --jh-heat-1: #26233a;
+  --jh-heat-1-ink: #ffffff;
+  --jh-heat-2: #3e455a;
+  --jh-heat-2-ink: #ffffff;
+  --jh-heat-3: #6d8a99;
+  --jh-heat-3-ink: #111112;
+  --jh-heat-4: #84adb8;
+  --jh-heat-4-ink: #111112;
+  --jh-heat-5: #9ccfd8;
+  --jh-heat-5-ink: #111112;
+}
+
+:root[data-tone="nord"] {
+  --jh-heat-1: #434c5e;
+  --jh-heat-1-ink: #ffffff;
+  --jh-heat-2: #516375;
+  --jh-heat-2-ink: #ffffff;
+  --jh-heat-3: #6c92a2;
+  --jh-heat-3-ink: #111112;
+  --jh-heat-4: #7aa9b9;
+  --jh-heat-4-ink: #111112;
+  --jh-heat-5: #88c0d0;
+  --jh-heat-5-ink: #111112;
+}
+
+:root[data-tone="catppuccin"] {
+  --jh-heat-1: #45475a;
+  --jh-heat-1-ink: #ffffff;
+  --jh-heat-2: #59688a;
+  --jh-heat-2-ink: #ffffff;
+  --jh-heat-3: #677eaa;
+  --jh-heat-3-ink: #111112;
+  --jh-heat-4: #7b9eda;
+  --jh-heat-4-ink: #111112;
+  --jh-heat-5: #89b4fa;
+  --jh-heat-5-ink: #111112;
+}
+
+:root[data-tone="dracula"] {
+  --jh-heat-1: #44475a;
+  --jh-heat-1-ink: #ffffff;
+  --jh-heat-2: #5c567a;
+  --jh-heat-2-ink: #ffffff;
+  --jh-heat-3: #8d75b9;
+  --jh-heat-3-ink: #111112;
+  --jh-heat-4: #a584d9;
+  --jh-heat-4-ink: #111112;
+  --jh-heat-5: #bd93f9;
+  --jh-heat-5-ink: #111112;
+}
+
+:root[data-tone="gruvbox"] {
+  --jh-heat-1: #3c3836;
+  --jh-heat-1-ink: #ffffff;
+  --jh-heat-2: #756034;
+  --jh-heat-2-ink: #ffffff;
+  --jh-heat-3: #9b7b33;
+  --jh-heat-3-ink: #111112;
+  --jh-heat-4: #d4a230;
+  --jh-heat-4-ink: #111112;
+  --jh-heat-5: #fabd2f;
+  --jh-heat-5-ink: #111112;
+}
+
+:root[data-tone="tokyo-night"] {
+  --jh-heat-1: #1f2335;
+  --jh-heat-1-ink: #ffffff;
+  --jh-heat-2: #313c5c;
+  --jh-heat-2-ink: #ffffff;
+  --jh-heat-3: #4d6396;
+  --jh-heat-3-ink: #ffffff;
+  --jh-heat-4: #6889d0;
+  --jh-heat-4-ink: #111112;
+  --jh-heat-5: #7aa2f7;
+  --jh-heat-5-ink: #111112;
+}
+
+:root[data-tone="solarized-light"] {
+  --jh-heat-1: #e2ddca;
+  --jh-heat-1-ink: #111112;
+  --jh-heat-2: #a7bcc0;
+  --jh-heat-2-ink: #111112;
+  --jh-heat-3: #7fa6b9;
+  --jh-heat-3-ink: #111112;
+  --jh-heat-4: #4485af;
+  --jh-heat-4-ink: #111112;
+  --jh-heat-5: #1c6fa8;
+  --jh-heat-5-ink: #ffffff;
+}
+
+:root[data-tone="solarized-dark"] {
+  --jh-heat-1: #0d3b47;
+  --jh-heat-1-ink: #ffffff;
+  --jh-heat-2: #134f57;
+  --jh-heat-2-ink: #ffffff;
+  --jh-heat-3: #1c6e70;
+  --jh-heat-3-ink: #ffffff;
+  --jh-heat-4: #248d88;
+  --jh-heat-4-ink: #111112;
+  --jh-heat-5: #2aa198;
+  --jh-heat-5-ink: #111112;
+}
+
+:root[data-tone="rose-pine-dawn"] {
+  --jh-heat-1: #f2e9e1;
+  --jh-heat-1-ink: #111112;
+  --jh-heat-2: #bbc8c6;
+  --jh-heat-2-ink: #111112;
+  --jh-heat-3: #97b2b4;
+  --jh-heat-3-ink: #111112;
+  --jh-heat-4: #609198;
+  --jh-heat-4-ink: #111112;
+  --jh-heat-5: #3b7b86;
+  --jh-heat-5-ink: #ffffff;
+}
+
+:root[data-tone="nord-light"] {
+  --jh-heat-1: #e5e9f0;
+  --jh-heat-1-ink: #111112;
+  --jh-heat-2: #c6d1df;
+  --jh-heat-2-ink: #111112;
+  --jh-heat-3: #99acc6;
+  --jh-heat-3-ink: #111112;
+  --jh-heat-4: #7a94b5;
+  --jh-heat-4-ink: #111112;
+  --jh-heat-5: #4c6f9c;
+  --jh-heat-5-ink: #ffffff;
+}
+
+:root[data-tone="catppuccin-latte"] {
+  --jh-heat-1: #e6e9ef;
+  --jh-heat-1-ink: #111112;
+  --jh-heat-2: #bdcce9;
+  --jh-heat-2-ink: #111112;
+  --jh-heat-3: #7fa0e0;
+  --jh-heat-3-ink: #111112;
+  --jh-heat-4: #5583da;
+  --jh-heat-4-ink: #111112;
+  --jh-heat-5: #1757d1;
+  --jh-heat-5-ink: #ffffff;
+}
+
+:root[data-tone="dracula-light"] {
+  --jh-heat-1: #eeeef0;
+  --jh-heat-1-ink: #111112;
+  --jh-heat-2: #d7d1e6;
+  --jh-heat-2-ink: #111112;
+  --jh-heat-3: #b5a5d8;
+  --jh-heat-3-ink: #111112;
+  --jh-heat-4: #9e88ce;
+  --jh-heat-4-ink: #111112;
+  --jh-heat-5: #7c5cbf;
+  --jh-heat-5-ink: #ffffff;
+}
+
+:root[data-tone="gruvbox-light"] {
+  --jh-heat-1: #ebdbb2;
+  --jh-heat-1-ink: #111112;
+  --jh-heat-2: #a7b8a1;
+  --jh-heat-2-ink: #111112;
+  --jh-heat-3: #79a195;
+  --jh-heat-3-ink: #111112;
+  --jh-heat-4: #357d84;
+  --jh-heat-4-ink: #ffffff;
+  --jh-heat-5: #076678;
+  --jh-heat-5-ink: #ffffff;
+}
+
+:root[data-tone="tokyo-night-light"] {
+  --jh-heat-1: #d4d6df;
+  --jh-heat-1-ink: #111112;
+  --jh-heat-2: #b4bcce;
+  --jh-heat-2-ink: #111112;
+  --jh-heat-3: #8495b5;
+  --jh-heat-3-ink: #111112;
+  --jh-heat-4: #546e9b;
+  --jh-heat-4-ink: #ffffff;
+  --jh-heat-5: #34548a;
+  --jh-heat-5-ink: #ffffff;
+}

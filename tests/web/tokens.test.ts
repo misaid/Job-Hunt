@@ -15,8 +15,14 @@ describe('design tokens', () => {
     expect(css).toContain('@media (prefers-color-scheme: dark)');
     expect(css).toContain(':root:not([data-theme="light"])');
     expect(css).toContain(':root[data-theme="dark"]');
-    expect(css).toContain('--jh-canvas: #f6f6fa');
-    expect(css).toContain('--jh-canvas: #14122b');
-    expect(css).toContain('--color-violet-soft: var(--jh-violet-soft)');
+    expect(css).toContain('--jh-canvas: #f7f7f5');
+    expect(css).toContain('--jh-canvas: #111112');
+    expect(css).toContain('--color-accent-soft: var(--jh-accent-soft)');
+  });
+
+  it('has no violet-named token left', () => {
+    const css = renderTokensCss(json);
+    expect(css).not.toContain('--jh-violet');
+    expect(css).not.toContain('--color-violet');
   });
 });

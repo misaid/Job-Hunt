@@ -58,6 +58,28 @@ describe('matchInboxReplies', () => {
     expect(matchInboxReplies([row('Yousuf J.', 'Bing chiling', { dateLabel: 'Oct 27' })], people, [sent('p1'), earlier]).detections).toHaveLength(1);
   });
 
+  it('does not report the same reply again when LinkedIn relabels its time as a date', () => {
+    // A reply first seen as "9:21 PM" is listed as "Nov 24" a day later. It is the same message.
+    const earlier: Interaction = { id: 'd1', type: 'reply_detected', personId: 'p1', text: 'Bing chiling', dateLabel: '9:21 PM', at: '2026-11-25T03:26:56.013Z', outcome: 'ok' };
+    const people = [person('p1', 'Yousuf Jamal')];
+    expect(matchInboxReplies([row('Yousuf J.', 'Bing chiling', { dateLabel: 'Nov 24' })], people, [sent('p1'), earlier]).detections).toEqual([]);
+    const weekday: Interaction = { ...earlier, dateLabel: 'Mon' };
+    expect(matchInboxReplies([row('Yousuf J.', 'Bing chiling', { dateLabel: 'Nov 24' })], people, [sent('p1'), weekday]).detections).toEqual([]);
+  });
+
+  it('reports the same text again once you have messaged them since, even if the label looks relabelled', () => {
+    const earlier: Interaction = { id: 'd1', type: 'reply_detected', personId: 'p1', text: 'Thanks!', dateLabel: '9:21 PM', at: '2026-11-25T03:26:56.013Z', outcome: 'ok' };
+    const answered = sent('p1', '2026-11-25T04:00:00.000Z');
+    const people = [person('p1', 'Yousuf Jamal')];
+    expect(matchInboxReplies([row('Yousuf J.', 'Thanks!', { dateLabel: 'Nov 26' })], people, [answered, earlier]).detections).toHaveLength(1);
+  });
+
+  it('reports a second identical reply that carries another time of day', () => {
+    const earlier: Interaction = { id: 'd1', type: 'reply_detected', personId: 'p1', text: 'Thanks!', dateLabel: '9:21 PM', at: '2026-11-25T03:26:56.013Z', outcome: 'ok' };
+    const people = [person('p1', 'Yousuf Jamal')];
+    expect(matchInboxReplies([row('Yousuf J.', 'Thanks!', { dateLabel: '10:40 PM' })], people, [sent('p1'), earlier]).detections).toHaveLength(1);
+  });
+
   it('uses the campaign of your most recent message to that person', () => {
     const result = matchInboxReplies([row('Dana R.', 'hi')], [person('p1', 'Dana Reed')], [sent('p1', '2026-10-01T00:00:00.000Z', 'old'), sent('p1', '2026-10-09T00:00:00.000Z', 'new')]);
     expect(result.detections[0]?.campaignId).toBe('new');

@@ -51,9 +51,9 @@ export function ScheduledTasksSection({ result, now }: { result: EndpointResult<
   const { data, error, loading, reload } = result;
   const at = now ?? new Date();
   return (
-    <section aria-label="Scheduled tasks" data-scheduled className="surface-card grid gap-4 rounded-2xl bg-surface p-5 sm:p-6 md:grid-cols-[13rem_minmax(0,1fr)] md:gap-8">
+    <section aria-label="Scheduled tasks" data-scheduled className="surface-card card-pad grid gap-4 rounded-2xl bg-surface md:grid-cols-[13rem_minmax(0,52rem)] md:gap-8">
       <div>
-        <h2 className="text-base font-extrabold text-ink">Scheduled tasks</h2>
+        <h2 className="card-h">Scheduled tasks</h2>
         <p className="mt-1 text-[13px] leading-snug text-ink-muted">Read-only list. Routines read and draft, never send.</p>
       </div>
       <div className="relative min-w-0">
