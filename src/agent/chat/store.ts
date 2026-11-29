@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { AppError } from '../../errors.js';
+import type { ChatRunState } from '../../shared/api-contract.js';
 import type { AgentEvent, RunSummary, TraceSink } from './loop.js';
 import type { ChatMessage } from './openrouter.js';
 
@@ -45,6 +46,8 @@ const CHAT_ID = /^c_[0-9a-f]{16}$/;
 const RUN_ID = /^r_[0-9a-f]{16}$/;
 const CHAT_FILE = /^(c_[0-9a-f]{16})\.json$/;
 const TRACE_FILE = /^r_[0-9a-f]{16}\.jsonl$/;
+const STATE_SUFFIX = '.state.json';
+const STATE_FILE = /^r_[0-9a-f]{16}\.state\.json$/;
 const DEFAULT_TITLE = 'New chat';
 const TITLE_MAX = 60;
 const PREVIEW_MAX = 100;
@@ -281,6 +284,111 @@ export function traceFile(dataDir: string, chatId: string, runId: string): strin
   } catch {
     return null;
   }
+}
+
+/** The atomic file holding a run's pollable state, beside its full trace. */
+export function runStatePath(dataDir: string, chatId: string, runId: string): string {
+  requireChatId(chatId);
+  requireRunId(runId);
+  return path.join(chatTracesDir(dataDir, chatId), `${runId}${STATE_SUFFIX}`);
+}
+
+function isChatRunState(value: unknown, chatId: string, runId: string): value is ChatRunState {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const s = value as Record<string, unknown>;
+  return (
+    s.chatId === chatId &&
+    s.runId === runId &&
+    (s.status === 'running' || s.status === 'finished' || s.status === 'interrupted') &&
+    typeof s.startedAt === 'string' &&
+    (s.endedAt === null || typeof s.endedAt === 'string') &&
+    typeof s.pendingText === 'string' &&
+    Array.isArray(s.events)
+  );
+}
+
+export function saveRunState(dataDir: string, state: ChatRunState): void {
+  requireChatId(state.chatId);
+  requireRunId(state.runId);
+  writeAtomic(runStatePath(dataDir, state.chatId, state.runId), `${JSON.stringify(state, null, 2)}\n`);
+}
+
+/** Null for invalid ids, missing/unreadable state, or a file with the wrong shape. */
+export function getRunState(dataDir: string, chatId: string, runId: string): ChatRunState | null {
+  if (!isChatId(chatId) || !isRunId(runId)) return null;
+  try {
+    const parsed: unknown = JSON.parse(fs.readFileSync(runStatePath(dataDir, chatId, runId), 'utf8'));
+    return isChatRunState(parsed, chatId, runId) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Every valid running state on disk, across all chats. */
+export function listRunningRunStates(dataDir: string): ChatRunState[] {
+  const out: ChatRunState[] = [];
+  let chatDirs: string[];
+  try {
+    chatDirs = fs.readdirSync(tracesDir(dataDir)).filter(isChatId);
+  } catch {
+    return out;
+  }
+  for (const chatId of chatDirs) {
+    let names: string[];
+    try {
+      names = fs.readdirSync(path.join(tracesDir(dataDir), chatId));
+    } catch {
+      continue;
+    }
+    for (const name of names) {
+      const match = STATE_FILE.exec(name);
+      if (!match) continue;
+      const runId = name.slice(0, -STATE_SUFFIX.length);
+      const state = getRunState(dataDir, chatId, runId);
+      if (state?.status === 'running') out.push(state);
+    }
+  }
+  return out;
+}
+
+/** A restarted process has no in-flight runs: mark every stored running state interrupted. */
+export function interruptStaleRunStates(dataDir: string, now: Date): number {
+  const states = listRunningRunStates(dataDir);
+  const endedAt = now.toISOString();
+  for (const state of states) {
+    saveRunState(dataDir, {
+      ...state,
+      status: 'interrupted',
+      endedAt,
+      error: 'The chat service restarted before this run finished.',
+    });
+  }
+  return states.length;
+}
+
+/** Keeps the newest `keep` run-state files across all chats (by mtime), removes the rest. */
+export function pruneRunStates(dataDir: string, keep = 50): void {
+  const files: { file: string; mtime: number }[] = [];
+  let chatDirs: string[];
+  try {
+    chatDirs = fs.readdirSync(tracesDir(dataDir)).filter(isChatId);
+  } catch {
+    return;
+  }
+  for (const chatId of chatDirs) {
+    const dir = path.join(tracesDir(dataDir), chatId);
+    try {
+      for (const name of fs.readdirSync(dir)) {
+        if (!STATE_FILE.test(name)) continue;
+        const file = path.join(dir, name);
+        files.push({ file, mtime: fs.statSync(file).mtimeMs });
+      }
+    } catch {
+      // Not a directory or unreadable: leave it alone.
+    }
+  }
+  files.sort((a, b) => b.mtime - a.mtime || (a.file < b.file ? 1 : -1));
+  for (const { file } of files.slice(Math.max(0, keep))) fs.rmSync(file, { force: true });
 }
 
 /** Keeps the newest `keep` trace files across all chats (by mtime), removes the rest and any empty chat trace dirs. */

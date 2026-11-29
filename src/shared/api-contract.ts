@@ -505,6 +505,36 @@ export type ChatStreamLine =
   | { type: 'saved'; chatId: string; title: string; turns: ChatTurn[] }
   | { type: 'error'; error: string };
 
+export type ChatRunStatus = 'running' | 'finished' | 'interrupted';
+
+/** A pollable snapshot of one background chat run. Capped events only; the full trace stays on disk. */
+export interface ChatRunState {
+  chatId: string;
+  runId: string;
+  status: ChatRunStatus;
+  startedAt: string;
+  endedAt: string | null;
+  /** The user message being answered, so a reopened tab can show it before the saved answer arrives. */
+  pendingText: string;
+  events: ChatAgentEvent[];
+  summary?: ChatRunSummary;
+  error?: string;
+}
+
+/** `GET /api/chat/runs/active`. */
+export interface ChatActiveRunPayload {
+  run: { chatId: string; runId: string } | null;
+}
+
+/** `POST /api/chat/chats/:chatId/messages`. */
+export interface ChatMessageAcceptedPayload {
+  chatId: string;
+  runId: string;
+}
+
+/** `GET /api/chat/chats/:chatId/runs/:runId`. */
+export type ChatRunPayload = ChatRunState;
+
 export interface ChatFieldChange {
   path: string;
   before: unknown;
