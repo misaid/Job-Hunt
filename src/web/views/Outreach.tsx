@@ -285,6 +285,10 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
               page; the fit lives on the avatar's ring, so there is no third column. Triage keeps one readable column. */}
           <div className={triage ? 'mx-auto grid w-full max-w-4xl grid-cols-1 items-start gap-3' : 'grid grid-cols-1 items-start gap-3 lg:grid-cols-[19rem_minmax(0,1fr)]'}>
             {triage ? null : <Queue groups={groups} currentId={current.personId} onPick={setPicked} disabled={sending} snoozed={snoozedRows} onWake={(personId) => void unsnooze(personId)} ids={ids} />}
+            {/* On a phone the queue and the person card stack, so the person's name appears twice (once as a pickable row,
+                once as the conversation heading). A phone-only section label frames the second one as the conversation, so
+                the hierarchy is clear without changing the desktop DOM or copy. */}
+            {!triage && <p className="max-md:block hidden mt-4 mb-1 text-xs font-bold text-ink-muted tracking-wide uppercase">Conversation</p>}
             <PersonPane key={current.personId} personId={current.personId} mediaKey={current.mediaKey} snoozedAt={current.snoozedAt} title={current.title} subtitle={current.subtitle} score={current.score} rung={current.rung} onSnooze={snooze} onSkip={current.rung === 'accepted_not_messaged' || current.rung === 'drafted_unsent' || current.rung === 'replied_awaiting' ? skip : undefined} campaignId={current.campaignId} memory={memory} focusNext={focusNext} onOpenPerson={onOpenPerson} locked={sending} onSendingChange={onPaneSending} onHoldChange={setHolding} onSent={sent} commands={commands} onToast={setToast} browserBusy={browserBusy} />
           </div>
         </>
@@ -495,6 +499,8 @@ function PersonPane({ personId, mediaKey, title, subtitle, score, rung, snoozedA
   const convo = read !== null
     ? conversation([], { readAt: new Date().toISOString(), sentiment: read.sentiment, messages: read.messages })
     : data === null ? null : conversation(data.interactions, data.thread);
+  /** True when the thread is only known from the inbox preview and has not been read in full. */
+  const previewOnly = convo !== null && convo.messages.some((bubble) => bubble.unopened);
 
   const fail = (err: unknown): ActionError => {
     const described = describeActionError(err);
@@ -700,8 +706,12 @@ function PersonPane({ personId, mediaKey, title, subtitle, score, rung, snoozedA
           <div className="min-w-0 flex-1">
             <div className="flex min-w-0 items-start gap-3">
               <h2 ref={headingRef} tabIndex={-1} className="min-w-0 flex-1 break-words text-xl font-extrabold leading-tight text-ink outline-none">{title}</h2>
-              {/* Going to the person is navigation, so it sits with their name instead of among the actions on them. */}
-              {onOpenPerson === undefined ? null : <button type="button" disabled={locked} className="-mr-1 inline-flex h-7 flex-none items-center rounded-md px-1 text-sm font-bold text-accent-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 [@media(hover:hover)_and_(pointer:fine)]:hover:underline pointer-coarse:h-11" onClick={() => onOpenPerson(personId)}>Open person →</button>}
+              {/* Going to the person is navigation, so it sits with their name instead of among the actions on them. On a phone,
+                  the person's name already appears in the queue row; when the thread is preview only there is no conversation
+                  to open, so hide the contradictory affordance instead of promising navigation that cannot land. Desktop keeps it. */}
+              {onOpenPerson === undefined ? null : (
+                <button type="button" disabled={locked} className={`-mr-1 inline-flex h-7 flex-none items-center rounded-md px-1 text-sm font-bold text-accent-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 [@media(hover:hover)_and_(pointer:fine)]:hover:underline pointer-coarse:h-11 ${previewOnly ? 'max-md:hidden' : ''}`} onClick={() => onOpenPerson(personId)}>Open person →</button>
+              )}
             </div>
             <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
               <small className="min-w-0 break-words text-ink-muted">{subtitle}</small>
