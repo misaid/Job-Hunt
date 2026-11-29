@@ -183,7 +183,7 @@ describe('CdpExtensionBrowser media and artifacts', () => {
     });
     await browser.captureCompanyMedia({ company: 'Acme, Inc.', pageUrl: 'https://www.linkedin.com/company/2711891/' });
     expect(seen).toEqual([{ kind: 'company', key: 'acme-inc', source: 'company_page' }]);
-    expect(channel.screenshots[0]?.clip).toEqual(logo.rect);
+    expect(channel.screenshots[0]?.clip).toEqual({ ...logo.rect, scale: 1 });
     expect(fs.existsSync(path.join(dir, '1.png'))).toBe(true);
     expect(channel.scopes.some((scope) => scope.includes('main img'))).toBe(true);
   });
@@ -204,7 +204,7 @@ describe('CdpExtensionBrowser media and artifacts', () => {
     const { browser, channel, seen } = browserFor({ mainImages: [photo] });
     await expect(browser.getProfile('dana-reed')).resolves.toMatchObject({ profileSlug: 'dana-reed' });
     expect(seen).toEqual([{ kind: 'person', key: 'dana-reed', source: 'profile' }]);
-    expect(channel.screenshots[0]?.clip).toEqual(photo.rect);
+    expect(channel.screenshots[0]?.clip).toEqual({ ...photo.rect, scale: 1 });
   });
 
   it('captures one scoped photo per search result card', async () => {
@@ -219,7 +219,7 @@ describe('CdpExtensionBrowser media and artifacts', () => {
       { kind: 'person', key: 'dana-reed', source: 'search' },
       { kind: 'person', key: 'sam-okafor', source: 'search' },
     ]);
-    expect(channel.screenshots.map((shot) => shot.clip)).toEqual([dana.rect, sam.rect]);
+    expect(channel.screenshots.map((shot) => shot.clip)).toEqual([{ ...dana.rect, scale: 1 }, { ...sam.rect, scale: 1 }]);
     expect(channel.scopes.some((scope) => scope.includes('/in/dana-reed/'))).toBe(true);
     expect(channel.scopes.some((scope) => scope.includes('/in/sam-okafor/'))).toBe(true);
   });

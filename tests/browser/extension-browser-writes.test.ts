@@ -1061,6 +1061,6 @@ describe('CdpExtensionBrowser writes', () => {
     const { browser, channel } = browserFor({}, media);
     await browser.captureCompanyMedia({ company: 'Acme, Inc.', pageUrl: 'https://www.linkedin.com/company/2711891/' });
     expect(seen).toEqual([{ kind: 'company', key: expect.stringContaining('acme-inc'), source: 'company_page' }]);
-    expect(channel.screenshots[0]?.clip).toEqual({ x: 1, y: 2, width: 3, height: 4 });
+    expect(channel.screenshots[0]?.clip).toEqual({ x: 1, y: 2, width: 3, height: 4, scale: 1 });
   });
 });
