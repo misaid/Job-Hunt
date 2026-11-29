@@ -135,18 +135,29 @@ export function JobCard({ job, onOpenJob, onClear, onAdvance, onDrop, onHover, o
                   role="menuitem"
                   type="button"
                   aria-label={`Details for ${job.title}`}
-                  className="flex items-center gap-2 px-2 py-1.5 text-sm text-ink-muted hover:bg-surface-2 rounded-md mb-1"
+                  className="flex items-center gap-2 px-2 py-1.5 text-sm text-ink-muted hover:bg-surface-2 rounded-md mb-1 pointer-coarse:min-h-11"
                   onClick={() => { setMoreActionsOpen(false); onOpenJob(job.id); }}
                 >
                   <Info className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                   <span>Details</span>
                 </button>
+                {onNudge !== undefined ? (
+                  <button
+                    role="menuitem"
+                    type="button"
+                    aria-label={`Nudge a contact for ${job.title}`}
+                    className="flex items-center gap-2 px-2 py-1.5 text-sm text-ink-muted hover:bg-surface-2 rounded-md mb-1 pointer-coarse:min-h-11"
+                    onClick={() => { setMoreActionsOpen(false); onNudge(job); }}
+                  >
+                    <span>Nudge a contact</span>
+                  </button>
+                ) : null}
                 {onReject !== undefined ? (
                   <button
                     role="menuitem"
                     type="button"
                     aria-label={`Mark ${job.title} rejected`}
-                    className="flex items-center gap-2 px-2 py-1.5 text-sm text-ink-muted hover:bg-coral-soft rounded-md mb-1"
+                    className="flex items-center gap-2 px-2 py-1.5 text-sm text-ink-muted hover:bg-coral-soft rounded-md mb-1 pointer-coarse:min-h-11"
                     onClick={() => { setMoreActionsOpen(false); onReject(job.id); }}
                   >
                     <ThumbsDown className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -157,7 +168,7 @@ export function JobCard({ job, onOpenJob, onClear, onAdvance, onDrop, onHover, o
                   role="menuitem"
                   type="button"
                   aria-label={`Archive ${job.title}`}
-                  className="flex items-center gap-2 px-2 py-1.5 text-sm text-ink-muted hover:bg-surface-2 rounded-md"
+                  className="flex items-center gap-2 px-2 py-1.5 text-sm text-ink-muted hover:bg-surface-2 rounded-md pointer-coarse:min-h-11"
                   onClick={() => { setMoreActionsOpen(false); onClear(job.id); }}
                 >
                   <X className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -227,7 +238,7 @@ export function JobCard({ job, onOpenJob, onClear, onAdvance, onDrop, onHover, o
         ) : null}
       </div>
       {age === null || age.stale ? null : <p className="mt-2 text-xs text-ink-muted">{age.text}</p>}
-      {age?.stale !== true ? null : (
+      {isPhone || age?.stale !== true ? null : (
         <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1">
           {onNudge === undefined ? null : <button type="button" className="inline-flex min-h-6 items-center px-1 text-xs font-bold text-accent-foreground hover:underline pointer-coarse:min-h-11" onClick={() => onNudge(job)} {...stop}>Nudge a contact</button>}
           {onReject === undefined ? null : <button type="button" className="inline-flex min-h-6 items-center px-1 text-xs font-bold text-ink-muted hover:underline pointer-coarse:min-h-11" aria-label={`Mark rejected, ${job.title}`} onClick={() => onReject(job.id)} {...stop}>Mark rejected</button>}

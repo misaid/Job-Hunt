@@ -140,8 +140,8 @@ describe('Board', () => {
 
   it('shortens the phone stage tabs without losing their full accessible names', () => {
     const html = render([job('a', 'applied')]);
-    expect(html).toMatch(/<button[^>]*aria-label="Campaign started 0"[^>]*><span[^>]*>Campaign 0<\/span><\/button>/);
-    expect(html).toMatch(/<button[^>]*aria-label="Phone screen 0"[^>]*><span[^>]*>Phone 0<\/span><\/button>/);
+    expect(html).toMatch(/<button[^>]*aria-label="Campaign started 0"[^>]*><span[^>]*>Campaign<\/span><\/button>/);
+    expect(html).toMatch(/<button[^>]*aria-label="Phone screen 0"[^>]*><span[^>]*>Phone<\/span><\/button>/);
   });
 
   it('fits all five full stage tabs on a phone without sideways scrolling', () => {
@@ -158,18 +158,18 @@ describe('Board', () => {
       expect(tab).toContain('pointer-coarse:h-11');
       expect(tab).toContain('shrink-0 whitespace-nowrap');
     }
-    expect(html).toContain('>Campaign 0</span>');
-    expect(html).toContain('>Applied 0</span>');
-    expect(html).toContain('>Phone 0</span>');
-    expect(html).toContain('>Onsite 0</span>');
-    expect(html).toContain('>Offer 0</span>');
+    expect(html).toContain('>Campaign</span>');
+    expect(html).toContain('>Applied</span>');
+    expect(html).toContain('>Phone</span>');
+    expect(html).toContain('>Onsite</span>');
+    expect(html).toContain('>Offer</span>');
   });
 
   it('keeps the phone top controls to two rows with a short Add button and a full-width search', () => {
     const html = render([]);
     // The spacer would push Add onto its own row between the switch and the search field.
     expect(html).toContain('<span class="flex-1 max-md:hidden"></span>');
-    expect(html).toMatch(/<button[^>]*aria-label="Add application"[^>]*><span[^>]*max-md:hidden[^>]*>\+ Add application<\/span><span[^>]*md:hidden[^>]*>\+ Add<\/span><\/button>/);
+    expect(html).toMatch(/<button[^>]*aria-label="Add application"[^>]*><span[^>]*max-md:hidden[^>]*>\+ Add application<\/span><span[^>]*md:hidden[^>]*>\+ Job<\/span><\/button>/);
     expect(html).toMatch(/aria-label="Search jobs"[^>]*class="[^"]*order-last h-11 w-full/);
     renderView(<Board payload={{ jobs: [] } as JobsPayload} onOpenJob={() => {}} />);
     expect(screen.getByRole('button', { name: 'Add application' })).toBeTruthy();

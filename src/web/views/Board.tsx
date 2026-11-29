@@ -9,6 +9,7 @@ import {
   applyStageChange, clearedJobs, createWriteTracker, fitTone, groupByStage, isCleared, nextStage, rejectedJobs, STAGES, stageLabel, type BoardStage,
 } from '@/lib/board';
 import { celebrate } from '@/lib/confetti';
+import { useIsPhone } from '@/lib/media';
 import type { JobPayload, JobsPayload } from '../../shared/api-contract';
 
 export interface BoardProps {
@@ -264,7 +265,7 @@ function Columns({ jobs, onOpenJob, onClear, onAdvance, onDrop, onRestore, onRej
   return (
     <div className="page-stack">
       <div className="md:hidden">
-        <Segmented<BoardStage> compact label="Stage" scroll value={mobileStage} onChange={setMobileStage} options={STAGES.map((stage) => [stage.id, `${PHONE_STAGE[stage.id]} ${groups[stage.id].length}`, `${stage.name} ${groups[stage.id].length}`] as const)} />
+        <Segmented<BoardStage> compact label="Stage" scroll value={mobileStage} onChange={setMobileStage} options={STAGES.map((stage) => [stage.id, PHONE_STAGE[stage.id], `${stage.name} ${groups[stage.id].length}`] as const)} />
       </div>
       <LayoutGroup>
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-5">
@@ -429,16 +430,17 @@ function AddApplication({ onAdd }: { onAdd: (title: string, company: string) => 
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState('');
   const [company, setCompany] = useState('');
+  const isPhone = useIsPhone();
   if (!open) {
     return (
       <button
         type="button"
-        aria-label="Add application"
+        aria-label={isPhone ? 'Add job' : 'Add application'}
         className="rounded-xl bg-primary px-3 py-1.5 text-sm font-bold text-primary-foreground pointer-coarse:min-h-11 pointer-coarse:px-4 max-md:px-2"
         onClick={() => setOpen(true)}
       >
         <span className="max-md:hidden">+ Add application</span>
-        <span className="md:hidden">+ Add</span>
+        <span className="md:hidden">+ Job</span>
       </button>
     );
   }
