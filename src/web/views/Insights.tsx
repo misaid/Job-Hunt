@@ -1,5 +1,5 @@
 import { useDeferredValue } from 'react';
-import { Briefcase, CalendarClock, Columns3, MessageCircle, Send, Trophy, UserCheck, Users, type LucideIcon } from 'lucide-react';
+import { Briefcase, CalendarClock, ChevronRight, Columns3, MessageCircle, Send, Trophy, UserCheck, Users, type LucideIcon } from 'lucide-react';
 import Performance, { type PerformanceProps } from '@/views/Performance';
 import { Panel } from '@/components/charts/chart-kit';
 import { NumberTicker } from '@/components/NumberTicker';
@@ -48,9 +48,10 @@ function NeedYouKpi({ count, queued, rows }: { count: number; queued: number; ro
         {count === 0 ? <p className="empty text-sm text-ink-muted">Nothing needs you.</p> : (
           <ul className="grid gap-x-8 gap-y-1.5 text-sm md:grid-cols-2">
             {rows.map((row) => (
-              <li key={row.rung} className={`flex items-center justify-between gap-3${row.count === 0 ? ' max-md:hidden' : ''}`}>
+              <li key={row.rung} className={`flex items-center justify-between gap-3${row.count === 0 ? ' max-md:hidden' : ''} max-md:min-h-[44px] max-md:rounded-xl max-md:bg-surface-2 max-md:px-3 max-md:py-2`}>
                 <span className="text-ink-muted">{row.label}</span>
                 <span className={`min-w-6 rounded-full px-2 text-center text-xs font-bold tabular-nums ${row.count > 0 ? 'bg-surface-2 text-ink' : 'text-ink-muted'}`}>{row.count}</span>
+                <ChevronRight className="hidden max-md:block shrink-0 h-4 w-4 text-ink-muted" aria-hidden="true" />
               </li>
             ))}
           </ul>
