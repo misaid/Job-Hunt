@@ -199,7 +199,7 @@ export default function Board({ payload, onOpenJob, onNudge, now }: BoardProps) 
       <div className="page-stack">
         <div className="surface-card page-bar">
           <ViewSwitch value={mode} onChange={setMode} />
-          <div data-board-open={openCount} role="status" aria-live="polite" aria-label={`${openCount} ${openLabel}`} className="flex items-baseline gap-1.5 whitespace-nowrap">
+          <div data-board-open={openCount} role="status" aria-live="polite" aria-label={`${openCount} ${openLabel}`} className="flex items-baseline gap-1.5 whitespace-nowrap max-md:hidden">
             <b className="text-base font-bold tabular-nums leading-none text-ink sm:text-lg">{openCount}</b>
             <span aria-hidden="true" className="text-xs font-medium text-ink-muted">
               <span className="sm:hidden">open</span>
@@ -258,14 +258,18 @@ function Columns({ jobs, onOpenJob, onClear, onAdvance, onDrop, onRestore, onRej
   const cleared = clearedJobs(jobs);
   const rejected = rejectedJobs(jobs);
   const [showRejected, setShowRejected] = useState(false);
-  // Phone: five columns would be a 6000px scroll, so one stage shows at a time and a bar of counts switches between them.
-  const [mobileStage, setMobileStage] = useState<BoardStage>(() => STAGES.find((stage) => groups[stage.id].length > 0)?.id ?? 'applied');
+  // Phone: one stage shows at a time, with "All" as the clear/default state so every column stays reachable.
+  const [mobileStage, setMobileStage] = useState<BoardStage | 'all'>(() => 'all');
+  const stageOptions: readonly (readonly [BoardStage | 'all', string, string?])[] = [
+    ['all', 'All', 'All stages'] as const,
+    ...STAGES.map((stage) => [stage.id, PHONE_STAGE[stage.id], `${stage.name} ${groups[stage.id].length}`] as const),
+  ];
   // One clock keeps every card's "no reply" chip consistent with the current board.
   const clock = now ?? new Date();
   return (
     <div className="page-stack">
       <div className="md:hidden">
-        <Segmented<BoardStage> compact label="Stage" scroll value={mobileStage} onChange={setMobileStage} options={STAGES.map((stage) => [stage.id, PHONE_STAGE[stage.id], `${stage.name} ${groups[stage.id].length}`] as const)} />
+        <Segmented<BoardStage | 'all'> compact label="Stage" scroll value={mobileStage} onChange={setMobileStage} options={stageOptions} />
       </div>
       <LayoutGroup>
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-5">
@@ -275,7 +279,7 @@ function Columns({ jobs, onOpenJob, onClear, onAdvance, onDrop, onRestore, onRej
               <section
                 key={stage.id}
                 data-stage={stage.id}
-                className={`stage-pane min-h-40 rounded-2xl p-2.5 transition-colors duration-200 max-md:min-h-0 ${mobileStage === stage.id ? '' : 'max-md:hidden'} ${over === stage.id ? 'bg-accent ring-1 ring-inset ring-ring/40' : 'bg-surface-2'}`}
+                className={`stage-pane min-h-40 rounded-2xl p-2.5 transition-colors duration-200 max-md:min-h-0 ${mobileStage !== 'all' && mobileStage !== stage.id ? 'max-md:hidden' : ''} ${over === stage.id ? 'bg-accent ring-1 ring-inset ring-ring/40' : 'bg-surface-2'}`}
               >
                 <h2 tabIndex={-1} data-stage-heading={stage.id} className="mb-2 flex items-center gap-2 whitespace-nowrap px-1 text-sm font-bold text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring max-md:sr-only md:sticky md:top-[var(--jh-sticky-top)] md:z-10 md:-mx-2.5 md:-mt-2.5 md:mb-2.5 md:rounded-t-2xl md:bg-inherit md:px-[22px] md:pb-2.5 md:pt-3 md:after:absolute md:after:inset-x-2.5 md:after:bottom-0 md:after:h-px md:after:bg-line">{stage.name}<span className="text-xs font-semibold tabular-nums text-ink-muted">{column.length}</span></h2>
                 <AnimatePresence mode="popLayout" initial={false}>

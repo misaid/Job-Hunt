@@ -114,3 +114,32 @@ describe('Board phone actions and filters', () => {
     expect(html).not.toContain('More actions');
   });
 });
+
+describe('Phone open count and stage filter', () => {
+  it('hides the open-count pill on phones but keeps it on desktop', () => {
+    const desktop = render([]);
+    // Desktop markup keeps the pill and its text intact.
+    expect(desktop).toContain('data-board-open="0"');
+    expect(desktop).toContain('open applications');
+    // The pill is hidden below the md breakpoint so it does not orphan between the view switch and Add.
+    expect(desktop).toMatch(/data-board-open="0"[^>]*class="[^"]*\bmax-md:hidden\b[^"]*"/);
+  });
+
+  it('renders an All chip as the clear stage-filter state on phones', () => {
+    const html = render([]);
+    expect(html).toMatch(/<button[^>]*aria-label="All stages"[^>]*>[\s\S]*?<span[^>]*>All<\/span><\/button>/);
+    // Campaign remains a reachable filter chip with its full accessible name.
+    expect(html).toMatch(/<button[^>]*aria-label="Campaign started 0"[^>]*><span[^>]*>Campaign<\/span><\/button>/);
+    expect(html).toMatch(/aria-label="Applied 0"/);
+    expect(html).toMatch(/aria-label="Phone screen 0"/);
+    expect(html).toMatch(/aria-label="Onsite 0"/);
+    expect(html).toMatch(/aria-label="Offer 0"/);
+  });
+
+  it('keeps every stage filter reachable once All is added', () => {
+    const html = render([]);
+    const group = /<div[^>]*role="group"[^>]*aria-label="Stage"[^>]*>[\s\S]*?<\/div>/.exec(html)?.[0] ?? '';
+    const buttons = (group.match(/<button /g) ?? []).length;
+    expect(buttons).toBe(6);
+  });
+});
