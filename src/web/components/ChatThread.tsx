@@ -581,7 +581,7 @@ export function composerDisabledReason(connection: ChatConnectionPayload | null)
 function EmptyCard({ icon, title, action, children, compact = false }: { icon: ReactNode; title: string; action?: ReactNode; children: ReactNode; compact?: boolean }) {
   // On a phone the thread is short and wide: lift the block off the top edge and keep its three lines close together.
   // Desktop keeps the centred card; the buddy is compact and never takes the phone layout.
-  const tight = compact ? '' : 'max-md:justify-start max-md:gap-2 max-md:px-5 max-md:pb-6 max-md:pt-8';
+  const tight = compact ? '' : 'max-md:justify-start max-md:gap-2 max-md:px-5 max-md:pb-6 max-md:pt-8 max-md:min-h-[calc(100dvh-19rem)]';
   return (
     <div className={cn('flex h-full flex-col items-center justify-center gap-2.5 text-center', compact ? 'px-4 py-6' : 'px-6 py-10', tight)}>
       <span className={cn('flex h-10 w-10 items-center justify-center rounded-full bg-surface-2 text-ink-muted', !compact && 'max-md:h-9 max-md:w-9')}>{icon}</span>
@@ -600,7 +600,7 @@ function CopySetupAction(): ReactNode {
       <CopyButton
         text={SETUP_COMMAND}
         label="Copy setup command"
-        showText
+        showLabel
         className="w-full justify-center rounded-xl bg-primary text-sm font-bold text-primary-foreground pointer-coarse:min-h-12"
       />
     </div>

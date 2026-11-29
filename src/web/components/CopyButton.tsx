@@ -3,7 +3,7 @@ import { Check, Copy } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 /** Copies text to the clipboard; the icon turns to a check and the label to "Copied" for a moment. */
-export function CopyButton({ text, label = 'Copy', className, showText = false }: { text: string; label?: string; className?: string; showText?: boolean }) {
+export function CopyButton({ text, label = 'Copy', className, showText = false, showLabel = false }: { text: string; label?: string; className?: string; showText?: boolean; showLabel?: boolean }) {
   const [copied, setCopied] = useState(false);
   const timer = useRef<number | null>(null);
   useEffect(() => () => { if (timer.current !== null) window.clearTimeout(timer.current); }, []);
@@ -27,6 +27,7 @@ export function CopyButton({ text, label = 'Copy', className, showText = false }
     >
       {copied ? <Check className="h-3.5 w-3.5 text-mint-ink" strokeWidth={2.5} aria-hidden="true" /> : <Copy className="h-3.5 w-3.5" aria-hidden="true" />}
       {showText ? <span aria-hidden="true">{copied ? 'Copied' : 'Copy'}</span> : null}
+      {showLabel ? <span>{copied ? 'Copied' : label}</span> : null}
     </button>
   );
 }

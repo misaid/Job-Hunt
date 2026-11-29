@@ -56,10 +56,37 @@ describe('Phone chat empty state is honest and actionable', () => {
 
     // The thread header must not imply a new chat can be started while the screen says it is blocked.
     expect(await screen.findByRole('heading', { name: 'Chat unavailable' })).toBeTruthy();
-    expect(await screen.findByText('Open this chat in Claude Code on your computer.')).toBeTruthy();
+    // Shortened phone copy, never clipped mid-word.
+    const subtitle = await screen.findByText('Open in Claude Code on your computer');
+    expect(subtitle.className).toContain('max-md:whitespace-normal');
+    expect(subtitle.className).toContain('max-md:break-words');
 
     // The honest subline replaces "Saved when you send the first message" on the blocked phone screen.
     expect(screen.queryByText('Saved when you send the first message')).toBeNull();
+  });
+
+  it('centers the unavailable card in the available phone space', async () => {
+    const screen = await blockedPhone();
+
+    const heading = await screen.findByText('Chat is not available right now');
+    const card = heading.parentElement as HTMLElement;
+    expect(card.className).toContain('justify-center');
+    expect(card.className).toContain('max-md:min-h-[calc(100dvh-19rem)]');
+  });
+
+  it('says "Copy setup command" visibly on the phone copy pill', async () => {
+    // 'MCP server offline' is the beforeEach error, which routes to the setup command on phones.
+    const screen = await blockedPhone();
+
+    const pill = screen.getByText('Copy setup command');
+    const button = pill.closest('button');
+    expect(button).toBeTruthy();
+    expect(button!.getAttribute('aria-label')).toBe('Copy setup command');
+    expect(button!.className).toContain('min-h-12');
+    expect(button!.className).toContain('bg-primary');
+    fireEvent.click(button!);
+    expect(copied).toHaveBeenCalledWith('/jobhunt:setup');
+    expect(await screen.findByRole('button', { name: 'Copied' })).toBeTruthy();
   });
 
   it('renders the setup command as one unbroken monospace command in a light gray pill', async () => {

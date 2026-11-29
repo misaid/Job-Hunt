@@ -165,9 +165,9 @@ export default function Chat({ onOpenSettings, onReview, onOpenJob, onRefresh, r
                     ? 'Chat unavailable'
                     : chatTitleOf(chat)}
                 </h2>
-                <small className="block truncate text-xs text-ink-muted">
+                <small className="block truncate max-md:whitespace-normal max-md:break-words text-xs text-ink-muted">
                   {phone && chat.connection === null && chat.activeId === null
-                    ? 'Open this chat in Claude Code on your computer.'
+                    ? 'Open in Claude Code on your computer'
                     : openMeta(chat.activeId, chat.chats)}
                 </small>
               </div>
