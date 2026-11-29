@@ -8,7 +8,8 @@ import { appendChange } from '../../src/agent/chat/change-log.js';
 import type { ChatMessage, ModelTurn, ToolDef } from '../../src/agent/chat/openrouter.js';
 import type { MutableDeps } from '../../src/deps.js';
 import type {
-  ChatChangesPayload, ChatConnectionPayload, ChatListPayload, ChatModelsPayload, ChatPayload, ChatStreamLine,
+  ChatActiveRunPayload, ChatChangesPayload, ChatConnectionPayload, ChatListPayload, ChatModelsPayload, ChatMessageAcceptedPayload,
+  ChatPayload, ChatRunPayload,
 } from '../../src/shared/api-contract.js';
 import { seedStore, tempDeps } from '../agent/chat/harness.js';
 import { textTurn, toolTurn } from '../agent/chat/fake-model.js';
@@ -56,6 +57,15 @@ function untilAborted(): { step: Step; reached: Promise<void> } {
   return { step, reached };
 }
 
+/** Resolves `reached` when called, then waits for the test to release it. Unlike `untilAborted`, no abort is involved. */
+function gated(turn: ModelTurn): { step: Step; reached: Promise<void>; release: () => void } {
+  let mark!: () => void;
+  const reached = new Promise<void>((r) => { mark = r; });
+  let open!: () => void;
+  const gate = new Promise<void>((r) => { open = r; });
+  return { step: async () => { mark(); await gate; return structuredClone(turn); }, reached, release: () => open() };
+}
+
 interface Ctx {
   s: DashboardServer;
   deps: MutableDeps;
@@ -94,11 +104,12 @@ async function start(opts: {
   return { s, deps, dataDir, modelKeys, model };
 }
 
-const call = (s: DashboardServer, method: string, p: string, body?: unknown, headers: Record<string, string> = {}) =>
+const call = (s: DashboardServer, method: string, p: string, body?: unknown, headers: Record<string, string> = {}, signal?: AbortSignal) =>
   fetch(`http://127.0.0.1:${s.port}${p}`, {
     method,
     headers: { 'content-type': 'application/json', origin: `http://127.0.0.1:${s.port}`, 'x-dashboard-token': TOKEN, ...headers },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    ...(signal === undefined ? {} : { signal }),
   });
 
 /** node:http so the Host header can be set (fetch cannot). */
@@ -114,8 +125,6 @@ function raw(s: DashboardServer, method: string, p: string, headers: Record<stri
     r.end(body === undefined ? undefined : JSON.stringify(body));
   });
 }
-
-const lines = (text: string): ChatStreamLine[] => text.split('\n').filter((l) => l.trim() !== '').map((l) => JSON.parse(l) as ChatStreamLine);
 
 async function newChat(s: DashboardServer): Promise<string> {
   const r = await call(s, 'POST', '/api/chat/chats');
@@ -139,6 +148,16 @@ async function chatWithTurns(s: DashboardServer, id: string, n: number): Promise
     return c.turns.length >= n ? c : null;
   });
 }
+
+const activeOf = async (s: DashboardServer) =>
+  ((await (await call(s, 'GET', '/api/chat/runs/active')).json()) as ChatActiveRunPayload).run;
+const stateOf = async (s: DashboardServer, chatId: string, runId: string) =>
+  (await (await call(s, 'GET', `/api/chat/chats/${chatId}/runs/${runId}`)).json()) as ChatRunPayload;
+const waitState = (s: DashboardServer, chatId: string, runId: string, status: ChatRunPayload['status']) =>
+  waitFor(async () => {
+    const state = await stateOf(s, chatId, runId);
+    return state.status === status ? state : null;
+  });
 
 describe('chat connection', () => {
   it('GET never contains the key, only connected and last4', async () => {
@@ -231,7 +250,7 @@ describe('chat CRUD', () => {
 });
 
 describe('chat messages', () => {
-  it('streams step, tool_call, tool_result, text, finish in order, then the saved turns', async () => {
+  it('records step, tool_call, tool_result, text and finish in order, then saves the turns', async () => {
     const { deps, modelKeys } = await start();
     const seed = seedStore(deps);
     const personId = seed.people[0]!.id;
@@ -239,22 +258,19 @@ describe('chat messages', () => {
       now(toolTurn('call_1', 'set_person_note', JSON.stringify({ personId, note: 'Likes Rust.' }))),
       now(textTurn('Saved the note.')),
     ]);
-    const id2 = await newChat(ctx.s);
-    const r = await call(ctx.s, 'POST', `/api/chat/chats/${id2}/messages`, { text: 'Note that Dana likes Rust.' });
-    expect(r.status).toBe(200);
-    expect(r.headers.get('content-type')).toContain('application/x-ndjson');
-    const text = await r.text();
-    expect(text).not.toContain(KEY);
-    const out = lines(text);
-    expect(out.map((l) => l.type)).toEqual(['step', 'tool_call', 'tool_result', 'step', 'text', 'finish', 'saved']);
-    const finish = out[5] as Extract<ChatStreamLine, { type: 'finish' }>;
-    expect(finish.summary.stop).toBe('done');
-    const saved = out[6] as Extract<ChatStreamLine, { type: 'saved' }>;
-    expect(saved.turns.map((t) => t.role)).toEqual(['user', 'assistant']);
-    expect(saved.title).toBe('Note that Dana likes Rust.');
+    const id = await newChat(ctx.s);
+    const posted = await call(ctx.s, 'POST', `/api/chat/chats/${id}/messages`, { text: 'Note that Dana likes Rust.' });
+    expect(posted.status).toBe(202);
+    const { runId } = (await posted.json()) as ChatMessageAcceptedPayload;
+    expect(runId).toMatch(/^r_[0-9a-f]{16}$/);
 
-    const chat = (await (await call(ctx.s, 'GET', `/api/chat/chats/${id2}`)).json()) as ChatPayload;
-    expect(chat.turns).toHaveLength(2);
+    const state = await waitState(ctx.s, id, runId, 'finished');
+    expect(state.events.map((e) => e.type)).toEqual(['step', 'tool_call', 'tool_result', 'step', 'text', 'finish']);
+    expect(state.summary?.stop).toBe('done');
+    expect(JSON.stringify(state)).not.toContain(KEY);
+
+    const chat = await chatWithTurns(ctx.s, id, 2);
+    expect(chat.title).toBe('Note that Dana likes Rust.');
     expect(chat.turns[1]!.text).toBe('Saved the note.');
     expect(chat.turns[1]!.run?.stop).toBe('done');
     expect(chat.turns[1]!.events.map((e) => e.type)).toEqual(['step', 'tool_call', 'tool_result', 'step', 'text', 'finish']);
@@ -264,24 +280,54 @@ describe('chat messages', () => {
     expect(ctx.modelKeys).toEqual([KEY]);
     expect(modelKeys).toEqual([]);
 
-    // The trace download returns that run's lines.
-    const runId = finish.summary.runId;
-    const trace = await call(ctx.s, 'GET', `/api/chat/chats/${id2}/runs/${runId}/trace`);
+    const trace = await call(ctx.s, 'GET', `/api/chat/chats/${id}/runs/${runId}/trace`);
     expect(trace.status).toBe(200);
     expect(trace.headers.get('content-disposition')).toContain('attachment');
-    const traceLines = (await trace.text()).trim().split('\n').map((l) => JSON.parse(l) as { runId: string; type: string });
+    const traceText = await trace.text();
+    expect(traceText).not.toContain(KEY);
+    const traceLines = traceText.trim().split('\n').map((l) => JSON.parse(l) as { runId: string; type: string });
     expect(traceLines.length).toBeGreaterThan(3);
     expect(traceLines.every((l) => l.runId === runId)).toBe(true);
     expect(traceLines.at(-1)!.type).toBe('finish');
-    expect((await call(ctx.s, 'GET', `/api/chat/chats/${id2}/runs/r_0000000000000000/trace`)).status).toBe(404);
+    expect((await call(ctx.s, 'GET', `/api/chat/chats/${id}/runs/r_0000000000000000/trace`)).status).toBe(404);
 
     // The second message carries the first exchange as history.
     const ctx3 = await startWith(deps, [now(textTurn('Yes.'))]);
-    await (await call(ctx3.s, 'POST', `/api/chat/chats/${id2}/messages`, { text: 'Done?' })).text();
+    const second = await call(ctx3.s, 'POST', `/api/chat/chats/${id}/messages`, { text: 'Done?' });
+    expect(second.status).toBe(202);
+    const secondRun = (await second.json()) as ChatMessageAcceptedPayload;
+    await waitState(ctx3.s, id, secondRun.runId, 'finished');
     expect(ctx3.model.calls[0]!.messages.map((m) => m.role)).toEqual(['system', 'user', 'assistant', 'tool', 'assistant', 'user']);
   });
 
-  it('a long tool result is cut in the stream and stored events, full in the trace', async () => {
+  it('accepts a message immediately, exposes live run state, then saves the answer', async () => {
+    const gate = gated(toolTurn('call_gate', 'list_jobs', '{}'));
+    const { s } = await start({ steps: [gate.step, now(textTurn('Saved the note.'))] });
+    const id = await newChat(s);
+    const controller = new AbortController();
+    const posted = await call(s, 'POST', `/api/chat/chats/${id}/messages`, { text: 'go' }, {}, controller.signal);
+    expect(posted.status).toBe(202);
+    const { runId } = (await posted.json()) as ChatMessageAcceptedPayload;
+
+    await gate.reached;
+    const runningState = await waitState(s, id, runId, 'running');
+    expect(runningState.pendingText).toBe('go');
+    expect(await activeOf(s)).toEqual({ chatId: id, runId });
+    expect(((await (await call(s, 'GET', `/api/chat/chats/${id}`)).json()) as ChatPayload).turns).toMatchObject([
+      { role: 'user', text: 'go' },
+    ]);
+
+    controller.abort(); // the browser response is gone; the backend must not care
+    gate.release();
+    const done = await waitState(s, id, runId, 'finished');
+    expect(done.events.map((e) => e.type)).toEqual(['step', 'tool_call', 'tool_result', 'step', 'text', 'finish']);
+    expect(done.summary?.stop).toBe('done');
+    expect(await activeOf(s)).toBeNull();
+    const chat = await chatWithTurns(s, id, 2);
+    expect(chat.turns[1]!.text).toBe('Saved the note.');
+  });
+
+  it('a long tool result is cut in run state and stored events, full in the trace', async () => {
     const { deps } = await start();
     const seed = seedStore(deps);
     const personId = seed.people[0]!.id;
@@ -292,69 +338,81 @@ describe('chat messages', () => {
       now(textTurn('ok')),
     ]);
     const id = await newChat(ctx.s);
-    const out = lines(await (await call(ctx.s, 'POST', `/api/chat/chats/${id}/messages`, { text: 'go' })).text());
-    const call1 = out.find((l) => l.type === 'tool_call' && l.id === 'call_1') as Extract<ChatStreamLine, { type: 'tool_call' }>;
-    expect(call1.truncated).toBe(true);
-    expect(JSON.stringify(call1.args).length).toBeLessThan(10_000);
-    const result2 = out.find((l) => l.type === 'tool_result' && l.id === 'call_2') as Extract<ChatStreamLine, { type: 'tool_result' }>;
-    expect(result2.truncated).toBe(true);
-    expect(result2.text.length).toBeLessThan(10_000);
+    const posted = await call(ctx.s, 'POST', `/api/chat/chats/${id}/messages`, { text: 'go' });
+    const { runId } = (await posted.json()) as ChatMessageAcceptedPayload;
+    const state = await waitState(ctx.s, id, runId, 'finished');
+    const call1 = state.events.find((e) => e.type === 'tool_call' && e.id === 'call_1');
+    expect(call1?.truncated).toBe(true);
+    expect(JSON.stringify(call1 && 'args' in call1 ? call1.args : {}).length).toBeLessThan(10_000);
+    const result2 = state.events.find((e) => e.type === 'tool_result' && e.id === 'call_2');
+    expect(result2?.truncated).toBe(true);
+    expect(result2 && 'text' in result2 ? result2.text.length : 0).toBeLessThan(10_000);
+
+    const trace = await call(ctx.s, 'GET', `/api/chat/chats/${id}/runs/${runId}/trace`);
+    const traceText = await trace.text();
+    expect(traceText).toContain(longNote);
   });
 
-  it('a second message during a run is 409, and cancel ends the run cancelled', async () => {
+  it('a second message during a run is 409 with the active run, and cancel ends the run cancelled', async () => {
     const gate = untilAborted();
     const { s } = await start({ steps: [gate.step] });
     const id = await newChat(s);
-    const first = call(s, 'POST', `/api/chat/chats/${id}/messages`, { text: 'Find jobs.' });
-    const res = await first;
-    expect(res.status).toBe(200);
-    const body = res.text();
+    const first = await call(s, 'POST', `/api/chat/chats/${id}/messages`, { text: 'Find jobs.' });
+    expect(first.status).toBe(202);
+    const { runId } = (await first.json()) as ChatMessageAcceptedPayload;
     await gate.reached;
+
     const second = await call(s, 'POST', `/api/chat/chats/${id}/messages`, { text: 'Again.' });
     expect(second.status).toBe(409);
+    expect(await second.json()).toMatchObject({ code: 'IN_FLIGHT', run: { chatId: id, runId } });
     expect((await call(s, 'DELETE', `/api/chat/chats/${id}`)).status).toBe(409);
     const cancel = await call(s, 'POST', '/api/chat/cancel');
     expect(cancel.status).toBe(200);
     expect(await cancel.json()).toEqual({ cancelled: true });
-    const out = lines(await body);
-    const finish = out.find((l) => l.type === 'finish') as Extract<ChatStreamLine, { type: 'finish' }>;
-    expect(finish.summary.stop).toBe('cancelled');
+
+    const done = await waitState(s, id, runId, 'finished');
+    expect(done.summary?.stop).toBe('cancelled');
     const chat = await chatWithTurns(s, id, 2);
     expect(chat.turns[1]!.run?.stop).toBe('cancelled');
     expect(await (await call(s, 'POST', '/api/chat/cancel')).json()).toEqual({ cancelled: false });
   });
 
-  it('closing the response mid-run aborts it: run recorded cancelled, change log end entry written', async () => {
-    const gate = untilAborted();
+  it('a disconnected tab does not cancel the run; the change log still closes its tool call', async () => {
+    const gate = gated(toolTurn('call_gate', 'list_jobs', '{}'));
     const { deps } = await start();
     const seed = seedStore(deps);
     const personId = seed.people[0]!.id;
-    const ctx = await startWith(deps, [now(toolTurn('call_1', 'set_person_note', JSON.stringify({ personId, note: 'Met at a meetup.' }))), gate.step]);
+    const ctx = await startWith(deps, [
+      now(toolTurn('call_1', 'set_person_note', JSON.stringify({ personId, note: 'Met at a meetup.' }))),
+      gate.step,
+      now(textTurn('Done.')),
+    ]);
     const id = await newChat(ctx.s);
-    await new Promise<void>((resolve, reject) => {
-      const r = http.request({
-        host: '127.0.0.1', port: ctx.s.port, method: 'POST', path: `/api/chat/chats/${id}/messages`,
-        headers: { 'content-type': 'application/json', origin: `http://127.0.0.1:${ctx.s.port}`, 'x-dashboard-token': TOKEN },
-      }, (res) => {
-        res.on('data', () => undefined);
-        res.on('error', () => undefined);
-        void gate.reached.then(() => { r.destroy(); resolve(); });
-      });
-      r.on('error', () => undefined);
-      r.on('close', () => resolve());
-      setTimeout(() => reject(new Error('no response')), 5000);
-      r.end(JSON.stringify({ text: 'Add a note.' }));
-    });
+    const controller = new AbortController();
+    const posted = await call(ctx.s, 'POST', `/api/chat/chats/${id}/messages`, { text: 'Add a note.' }, {}, controller.signal);
+    expect(posted.status).toBe(202);
+    const { runId } = (await posted.json()) as ChatMessageAcceptedPayload;
+    controller.abort();
+    await gate.reached;
+    gate.release();
+
+    const done = await waitState(ctx.s, id, runId, 'finished');
+    expect(done.summary?.stop).toBe('done');
     const chat = await chatWithTurns(ctx.s, id, 2);
-    expect(chat.turns[1]!.run?.stop).toBe('cancelled');
+    expect(chat.turns[1]!.text).toBe('Done.');
     const changes = ((await (await call(ctx.s, 'GET', `/api/chat/changes?chatId=${id}`)).json()) as ChatChangesPayload).changes;
     expect(changes).toHaveLength(1);
     expect(changes[0]).toMatchObject({ tool: 'set_person_note', phase: 'end', outcome: 'ok', chatId: id });
-    // The slot is free again.
-    const next = await startWith(deps, [now(textTurn('hi'))]);
-    const again = await call(next.s, 'POST', `/api/chat/chats/${id}/messages`, { text: 'hello' });
-    expect(again.status).toBe(200);
-    await again.text();
+    expect(await activeOf(ctx.s)).toBeNull();
+  });
+
+  it('invalid ids and unknown runs are 404, not path reads', async () => {
+    const { s } = await start();
+    const active = await call(s, 'GET', '/api/chat/runs/active');
+    expect(active.status).toBe(200);
+    expect((await active.json())).toEqual({ run: null });
+    expect((await call(s, 'GET', '/api/chat/chats/c_bad/runs/r_0000000000000001')).status).toBe(404);
+    expect((await call(s, 'GET', '/api/chat/chats/c_0000000000000001/runs/r_0000000000000001')).status).toBe(404);
   });
 
   it('no key returns 400 naming Settings; no model too; an empty text is 400', async () => {
@@ -372,13 +430,19 @@ describe('chat messages', () => {
     expect((await call(noModel.s, 'POST', '/api/chat/chats/c_0000000000000000/messages', { text: 'hi' })).status).toBe(404);
   });
 
-  it('a model error is saved as a model_error stop without the key', async () => {
+  it('a model error is saved as model_error without the key', async () => {
     const { s } = await start({ steps: [async () => { throw new Error(`boom ${KEY}`); }] });
     const id = await newChat(s);
-    const text = await (await call(s, 'POST', `/api/chat/chats/${id}/messages`, { text: 'hi' })).text();
-    expect(text).not.toContain(KEY);
-    const finish = lines(text).find((l) => l.type === 'finish') as Extract<ChatStreamLine, { type: 'finish' }>;
-    expect(finish.summary.stop).toBe('model_error');
+    const posted = await call(s, 'POST', `/api/chat/chats/${id}/messages`, { text: 'hi' });
+    expect(posted.status).toBe(202);
+    const { runId } = (await posted.json()) as ChatMessageAcceptedPayload;
+    const state = await waitState(s, id, runId, 'finished');
+    expect(JSON.stringify(state)).not.toContain(KEY);
+    expect(state.summary?.stop).toBe('model_error');
+    expect(await call(s, 'GET', '/api/chat/runs/active').then((r) => r.text())).not.toContain(KEY);
+    const chat = await chatWithTurns(s, id, 2);
+    expect(chat.turns[1]!.run?.stop).toBe('model_error');
+    expect(JSON.stringify(chat)).not.toContain(KEY);
   });
 });
 
@@ -410,7 +474,9 @@ describe('without chat', () => {
       ['GET', '/api/chat/models'], ['GET', '/api/chat/chats'], ['POST', '/api/chat/chats'],
       ['GET', '/api/chat/chats/c_0000000000000000'], ['PATCH', '/api/chat/chats/c_0000000000000000'],
       ['DELETE', '/api/chat/chats/c_0000000000000000'], ['POST', '/api/chat/chats/c_0000000000000000/messages'],
-      ['POST', '/api/chat/cancel'], ['GET', '/api/chat/chats/c_0000000000000000/runs/r_0000000000000000/trace'],
+      ['POST', '/api/chat/cancel'], ['GET', '/api/chat/runs/active'],
+      ['GET', '/api/chat/chats/c_0000000000000000/runs/r_0000000000000000'],
+      ['GET', '/api/chat/chats/c_0000000000000000/runs/r_0000000000000000/trace'],
       ['GET', '/api/chat/changes'], ['GET', '/api/chat/changes/download'],
     ];
     for (const [method, p] of routes) {
