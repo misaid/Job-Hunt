@@ -29,7 +29,7 @@ const person = (over: Partial<PersonPayload> = {}): PersonPayload => ({
 const rowOf = (): HTMLTableRowElement => document.querySelector('tr[data-person="p1"]') as HTMLTableRowElement;
 
 describe('People phone layout', () => {
-  it('wraps filter chips on a phone instead of clipping the last label', () => {
+  it('puts both filter groups on one compact, cued phone row without losing their labels', () => {
     render(
       <People
         payload={{
@@ -37,15 +37,21 @@ describe('People phone layout', () => {
         }}
       />
     );
+    const strip = document.querySelector('[data-filter-chip-strip]') as HTMLDivElement;
+    expect(strip).toBeTruthy();
+    // .scroll-row fades the right edge on phones: a visible cue that the row scrolls sideways.
+    expect(strip.className).toContain('scroll-row');
     const rows = [...document.querySelectorAll('[data-filter-group]')];
     expect(rows).toHaveLength(2);
     for (const chipRow of rows) {
-      // The shared .scroll-row turns into a sideways scroller below 640px; People turns that off on phones only.
-      expect(chipRow.className).toContain('max-md:!flex-wrap');
-      expect(chipRow.className).toContain('max-md:!overflow-visible');
-      expect(chipRow.className).toContain('max-md:!mask-none');
-      expect(chipRow.className).toContain('max-md:[&>*]:!whitespace-normal');
+      expect(chipRow.className).toContain('max-md:contents');
+      expect(chipRow.className).not.toContain('max-md:!flex-wrap');
     }
+    // Screen-reader-only group labels in the consolidated strip.
+    const srOnlyLabels = [...document.querySelectorAll('.max-md\\:sr-only')]
+      .map((el) => el.textContent?.trim())
+      .filter((t) => t);
+    expect(srOnlyLabels).toEqual(['Status', 'Relationship']);
     expect(document.body.textContent).toContain('Not reached out');
     expect(document.body.textContent).toContain('Messaged');
   });
@@ -66,8 +72,20 @@ describe('People phone layout', () => {
     const trailing = row.lastElementChild as HTMLTableCellElement;
     const actions = [...trailing.querySelectorAll('a, button')];
     expect(actions).toHaveLength(1);
-    expect(actions[0]!.getAttribute('aria-label')).toBe('Open LinkedIn profile');
-    expect(actions[0]!.className).toContain('pointer-coarse:p-3');
+    const link = actions[0] as HTMLAnchorElement;
+    expect(link.getAttribute('href')).toBe('https://example.test/ada');
+    expect(link.getAttribute('aria-label')).toBe('Open LinkedIn profile');
+    // A named, 44x44 target on touch; the negative margin keeps that tap area out of the row's layout height.
+    expect(link.className).toContain('pointer-coarse:h-11');
+    expect(link.className).toContain('pointer-coarse:w-11');
+    expect(link.className).toContain('pointer-coarse:-m-3');
+    expect(link.className).toContain('pointer-coarse:p-3');
+    // On a phone the small icon reads as a tappable, outlined circle rather than a bare glyph.
+    expect(link.className).toContain('max-md:rounded-full');
+    expect(link.className).toContain('max-md:bg-surface-2');
+    const icon = link.querySelector('svg') as SVGElement;
+    expect(icon.getAttribute('class')).toContain('pointer-coarse:h-5');
+    expect(icon.getAttribute('class')).toContain('pointer-coarse:w-5');
     const chevron = trailing.querySelector('div.row-quick > svg') as SVGElement | null;
     expect(chevron?.getAttribute('class') ?? '').toContain('max-md:hidden');
 

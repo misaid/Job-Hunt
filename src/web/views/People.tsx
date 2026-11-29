@@ -183,8 +183,10 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
         total={scoped.length}
         noun="people"
         onClear={clearAll}
-        // On a phone every chip stays visible: wrap the row instead of the shared sideways scroller clipping a label.
-        chipRowClassName="max-md:!m-0 max-md:!flex-wrap max-md:!overflow-visible max-md:!p-0 max-md:!mask-none max-md:[&>*]:!whitespace-normal"
+        compactPhoneFilters
+        // On a phone both filter groups share one sideways-scrolling row with a faded trailing-edge cue; the
+        // redundant `Status` / `Relationship` row labels stay for screen readers, and duplicate labels (e.g.
+        // `Connected` in both groups) are disambiguated by the filter bar. Desktop keeps one row per group.
         actions={
           <ExportCsvButton
             filename="people.csv"
@@ -329,7 +331,7 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
                       title="Open LinkedIn profile"
                       aria-label="Open LinkedIn profile"
                       onClick={(event) => event.stopPropagation()}
-                      className="inline-flex rounded text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:-m-3 pointer-coarse:p-3"
+                      className="inline-flex rounded text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:h-11 pointer-coarse:w-11 pointer-coarse:-m-3 pointer-coarse:p-3 max-md:rounded-full max-md:bg-surface-2"
                     >
                       <ExternalLink className="h-3.5 w-3.5 pointer-coarse:h-5 pointer-coarse:w-5" aria-hidden="true" />
                     </a>
