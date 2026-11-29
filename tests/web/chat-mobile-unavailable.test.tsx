@@ -1,0 +1,89 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import App from '@/App';
+
+const summary = {
+  generatedAt: '2026-11-24T12:00:00.000Z',
+  counts: { sent: 0, accepted: 0, pendingApprovals: 0 },
+  rungs: { pendingApprovals: 0, groups: [] },
+  goals: { applied: { value: 0, goal: 0 }, invites: { value: 0, goal: 0 }, messages: { value: 0, goal: 0 } },
+  nextInterview: null,
+  browserQueue: { holding: null, waiting: 0 },
+};
+let phone: boolean;
+
+beforeEach(() => {
+  window.location.hash = '#/chat';
+  window.localStorage.setItem('jh-theme-preset', 'light');
+  phone = true;
+  // The app's phone breakpoint: (max-width: 767px). Every other media query stays false.
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    media: query,
+    get matches() { return query === '(max-width: 767px)' ? phone : false; },
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }));
+  vi.stubGlobal('ResizeObserver', class { observe(): void {} unobserve(): void {} disconnect(): void {} });
+  Element.prototype.scrollIntoView = () => {};
+  vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
+    const url = String(input).split('?')[0] as string;
+    const ok = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+    if (url === '/api/runtime') return ok({ ok: true });
+    if (url === '/api/summary') return ok(summary);
+    // The MCP-backed connection could not be read: the chat is genuinely unavailable.
+    if (url === '/api/chat/connection') return ok({ error: 'MCP server offline' }, 503);
+    if (url === '/api/chat/chats') return ok({ chats: [] });
+    if (url === '/api/chat/changes') return ok({ changes: [] });
+    return new Response('{}', { status: 404 });
+  }));
+});
+
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); window.location.hash = ''; });
+
+async function readyChat() {
+  render(<App />);
+  const log = await screen.findByRole('log', { name: 'Conversation' });
+  const textarea = await screen.findByRole('textbox', { name: 'Message' });
+  return { log, textarea };
+}
+
+describe('Phone chat unavailable state', () => {
+  it('keeps one clear message and a prominent CTA into the existing chat setup', async () => {
+    const { textarea } = await readyChat();
+
+    expect(await screen.findByText('Chat is not available right now')).toBeTruthy();
+    // The composer must not repeat the empty state's sentence on a phone.
+    expect(textarea.getAttribute('placeholder')).toBe('');
+
+    const cta = screen.getByRole('button', { name: 'Set up chat in Settings' });
+    expect(cta.className).toContain('bg-primary');
+    expect(cta.className).toContain('min-h-12');
+
+    fireEvent.click(cta);
+    await waitFor(() => expect(window.location.hash).toBe('#/settings'));
+    expect(await screen.findByRole('heading', { name: 'Chat connection' })).toBeTruthy();
+  });
+
+  it('keeps the thread scrollable while adding phone clearance above the nav', async () => {
+    const { log } = await readyChat();
+
+    // The nav is fixed, but it does not cover the scroll window: the immersive shell reserves --jh-nav-clear.
+    expect((document.querySelector('.page-shell') as HTMLElement).className).toContain('chat-immersive');
+    expect(log.className).toContain('overflow-y-auto');
+
+    const composer = log.closest('.chat-frame')?.querySelector('.chat-composer') as HTMLElement;
+    const wrapper = composer.parentElement as HTMLElement;
+    expect(wrapper.className).toContain('max-md:pb-6');
+  });
+
+  it('leaves the desktop unavailable state visually unchanged', async () => {
+    phone = false;
+    const { textarea } = await readyChat();
+
+    expect(await screen.findByText('Chat is not available right now')).toBeTruthy();
+    expect(textarea.getAttribute('placeholder')).toBe('Chat is not available right now');
+    expect(screen.queryByRole('button', { name: 'Set up chat in Settings' })).toBeNull();
+    expect(screen.queryByRole('navigation', { name: 'Sections' })).toBeTruthy();
+  });
+});

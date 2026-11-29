@@ -9,6 +9,7 @@ import {
   type AgentEvent, type ChatChangeEntry, type ChatRunSummary, type ChatConnectionPayload, type ChatState, type ChatTurn, type DraftView, type JobView, type RunStep,
 } from '@/lib/chat';
 import { formatAge, formatTokens, formatUsd } from '@/lib/format';
+import { useIsPhone } from '@/lib/media';
 import { cn } from '@/lib/utils';
 
 /**
@@ -571,9 +572,16 @@ function EmptyCard({ icon, title, action, children, compact = false }: { icon: R
 
 /** What the thread shows with no conversation and no way to start one: why, and the way to fix it. Shared by the tab and the buddy. */
 export function ChatUnavailable({ chat, onOpenSettings, compact = false }: { chat: Pick<ChatState, 'connection' | 'connectionError'>; onOpenSettings: () => void; compact?: boolean }) {
+  const phone = useIsPhone();
   if (chat.connection === null) {
+    // On a phone there is no corner buddy or labelled header action, so name the setup route the other chat states use.
     return (
-      <EmptyCard compact={compact} icon={<SettingsIcon className="h-5 w-5" aria-hidden="true" />} title="Chat is not available right now">
+      <EmptyCard
+        compact={compact}
+        icon={<SettingsIcon className="h-5 w-5" aria-hidden="true" />}
+        title="Chat is not available right now"
+        action={phone ? <Button type="button" variant="cta" className="min-h-12 w-full max-w-xs" onClick={onOpenSettings}>Set up chat in Settings</Button> : undefined}
+      >
         {chat.connectionError ?? 'Loading the chat connection.'}
       </EmptyCard>
     );

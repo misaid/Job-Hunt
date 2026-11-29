@@ -9,6 +9,7 @@ import { ChatComposer, ChatErrorNote, ChatSuggestions, ChatThread, ChatUnavailab
 import { chatTitleOf, downloadFile, finishOf, toolLabel, useChat, type ChatChangeEntry, type ChatState, type ChatSummary } from '@/lib/chat';
 import { errorMessageFrom } from '@/lib/api';
 import { formatAge } from '@/lib/format';
+import { useIsPhone } from '@/lib/media';
 import type { ThemePref } from '@/lib/tabs';
 import { authHeaders } from '@/lib/token';
 import { cn } from '@/lib/utils';
@@ -36,6 +37,7 @@ export interface ChatProps {
  */
 export default function Chat({ onOpenSettings, onReview, onOpenJob, onRefresh, refreshing, onPalette, theme, onTheme, goals }: ChatProps) {
   const chat = useChat();
+  const phone = useIsPhone();
   const [view, setView] = useState<'chat' | 'changes'>('chat');
   // A deliberate chat switch changes the panel key; saving the unsaved chat mid-stream must not remount its thread.
   const [threadKey, setThreadKey] = useState(chat.activeId ?? 'new');
@@ -186,8 +188,9 @@ export default function Chat({ onOpenSettings, onReview, onOpenJob, onRefresh, r
                 </motion.div>
               </AnimatePresence>
             </div>
-            <div className="mx-auto w-full max-w-[46rem] px-3 pb-3 sm:px-4 sm:pb-4">
+            <div className="mx-auto w-full max-w-[46rem] px-3 pb-3 sm:px-4 md:pb-4 max-md:pb-6">
               {chat.error === null ? null : <ChatErrorNote className="mb-2" error={chat.error} onOpenSettings={onOpenSettings} onDismiss={chat.dismissError} />}
+              {/* The phone's empty state already says why chat is off; repeating it in the composer wastes the small screen. */}
               <ChatComposer
                 ready={chat.ready}
                 running={chat.running}
@@ -195,7 +198,7 @@ export default function Chat({ onOpenSettings, onReview, onOpenJob, onRefresh, r
                 onSend={(text) => { void chat.send(text); }}
                 onStop={chat.cancel}
                 onOpenSettings={onOpenSettings}
-                disabledReason={composerDisabledReason(chat.connection)}
+                disabledReason={phone && chat.connection === null ? '' : composerDisabledReason(chat.connection)}
                 info={(
                   <RunInfo
                     chatId={chat.activeId}
