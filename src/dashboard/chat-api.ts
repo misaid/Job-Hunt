@@ -5,27 +5,28 @@ import path from 'node:path';
 import type { MutableDeps } from '../deps.js';
 import { AppError } from '../errors.js';
 import { readChanges } from '../agent/chat/change-log.js';
-import { chatConnection, readChatConfig, readChatKey, redact, writeChatConfig, writeChatKey } from '../agent/chat/config.js';
+import { chatConnection, readChatConfig, readChatKey, redact, writeChatConfig, writeChatKey, type ChatConfig } from '../agent/chat/config.js';
 import { agentSystemPrompt, changeLogGuard, humanizerGuard } from '../agent/chat/guards.js';
 import { connectToolBridge, runAgent, truncateForTrace, type AgentEvent, type RunSummary, type ToolBridge } from '../agent/chat/loop.js';
 import { checkKey, listModels, ModelError, openRouterModel, openRouterRunner, type ChatMessage, type ModelFn, type ModelInfo } from '../agent/chat/openrouter.js';
 import {
-  appendTurns, createChat, deleteChat, getChat, historyFor, isChatId, listChats, newRunId, pruneTraces, renameChat,
-  traceFile, traceSink, type StoredTurn,
+  appendTurns, createChat, deleteChat, getChat, getRunState, historyFor, isChatId, listChats, newRunId, pruneRunStates,
+  pruneTraces, renameChat, saveRunState, traceFile, traceSink, type StoredChat, type StoredTurn,
 } from '../agent/chat/store.js';
 import {
-  SUGGESTED_CHAT_MODELS, type ChatAgentEvent, type ChatChangesPayload, type ChatConnectionPayload, type ChatConnectionTestPayload,
-  type ChatListPayload, type ChatModelOption, type ChatModelsPayload, type ChatPayload, type ChatStreamLine, type ChatTurn,
+  SUGGESTED_CHAT_MODELS, type ChatActiveRunPayload, type ChatAgentEvent, type ChatChangesPayload, type ChatConnectionPayload,
+  type ChatConnectionTestPayload, type ChatListPayload, type ChatMessageAcceptedPayload, type ChatModelOption, type ChatModelsPayload,
+  type ChatPayload, type ChatRunPayload, type ChatRunState,
 } from '../shared/api-contract.js';
 
 /**
  * The dashboard chat API (`/api/chat/*`). It wires the agent harness (src/agent/chat) into the dashboard
  * server. The server passes its helpers in `ChatRouteContext`, so this file never imports server.ts.
  *
- * One run at a time, process-wide. A run ends when the model is done, a budget stops it, the user cancels,
- * or the browser drops the response stream; in every case its turns are saved to the chat. The OpenRouter
- * key is read on the server for each run and never written to a response, a stream line, a chat file or a
- * trace (every line and stored turn goes through `redact`).
+ * One run at a time, process-wide. A run ends when the model is done, a budget stops it, or the user
+ * cancels — not when the browser drops the response. Its progress is saved as a pollable run state and its
+ * turns are saved to the chat in every case. The OpenRouter key is read on the server for each run and never
+ * written to a response, a run-state file, a chat file or a trace (everything leaves through `redact`).
  */
 export interface ChatHost {
   deps: MutableDeps;
@@ -59,14 +60,37 @@ const MODELS_TTL_MS = 10 * 60_000;
 const OPEN_SETTINGS = 'Open Settings, Chat connection, to add your OpenRouter key and pick a model.';
 const LOOPBACK_ONLY = 'The OpenRouter key can be saved or tested only from this computer (http://127.0.0.1 or http://localhost), not through a remote address.';
 
+interface ChatRun {
+  chatId: string;
+  runId: string;
+  controller: AbortController;
+}
+
 /** The one active run, process-wide. */
-let active: { chatId: string; runId: string; controller: AbortController } | null = null;
+let active: ChatRun | null = null;
+
+export function activeChatRun(): { chatId: string; runId: string } | null {
+  return active === null ? null : { chatId: active.chatId, runId: active.runId };
+}
+
+export function activeChatRunCount(): number {
+  return active === null ? 0 : 1;
+}
+
+/** The only browser-initiated way to stop a run: closing a tab never calls this. */
+export function cancelActiveChatRun(): boolean {
+  if (active === null) return false;
+  active.controller.abort();
+  return true;
+}
 
 const modelCache = new WeakMap<ChatHost, { key: string; at: number; models: ModelInfo[] }>();
 
 const CHATS = /^\/api\/chat\/chats$/;
 const CHAT = /^\/api\/chat\/chats\/([^/]+)$/;
 const MESSAGES = /^\/api\/chat\/chats\/([^/]+)\/messages$/;
+const RUNS_ACTIVE = /^\/api\/chat\/runs\/active$/;
+const RUN_STATE = /^\/api\/chat\/chats\/([^/]+)\/runs\/([^/]+)$/;
 const TRACE = /^\/api\/chat\/chats\/([^/]+)\/runs\/([^/]+)\/trace$/;
 const CONNECTION_FIELDS = new Set(['key', 'model', 'maxSteps', 'maxSpendUsd']);
 
@@ -217,11 +241,24 @@ async function route(ctx: ChatRouteContext, host: ChatHost, dataDir: string, met
     return;
   }
 
+  if (RUNS_ACTIVE.test(p)) {
+    if (!only('GET')) return;
+    json(res, 200, { run: activeChatRun() } satisfies ChatActiveRunPayload);
+    return;
+  }
+
+  const runState = RUN_STATE.exec(p);
+  if (runState) {
+    if (!only('GET')) return;
+    const state = getRunState(dataDir, runState[1]!, runState[2]!);
+    if (!state) { json(res, 404, { error: 'no such run', code: 'NOT_FOUND' }); return; }
+    json(res, 200, state satisfies ChatRunPayload);
+    return;
+  }
+
   if (p === '/api/chat/cancel') {
     if (!only('POST')) return;
-    const run = active;
-    if (run) run.controller.abort();
-    json(res, 200, { cancelled: run !== null });
+    json(res, 200, { cancelled: cancelActiveChatRun() });
     return;
   }
 
@@ -303,7 +340,7 @@ async function route(ctx: ChatRouteContext, host: ChatHost, dataDir: string, met
     }
     if (!only('DELETE')) return;
     if (!isChatId(id)) { json(res, 404, { error: 'no such chat', code: 'NOT_FOUND' }); return; }
-    if (active?.chatId === id) { json(res, 409, { error: 'This chat has a run going. Stop it first, then delete the chat.', code: 'IN_FLIGHT' }); return; }
+    if (activeChatRun()?.chatId === id) { json(res, 409, { error: 'This chat has a run going. Stop it first, then delete the chat.', code: 'IN_FLIGHT' }); return; }
     deleteChat(dataDir, id);
     json(res, 200, { deleted: true });
     return;
@@ -319,120 +356,177 @@ async function sendMessage(ctx: ChatRouteContext, host: ChatHost, dataDir: strin
   if (text === '') { json(res, 400, { error: 'text must be a non-empty string', code: 'INVALID_INPUT' }); return; }
   if (text.length > MAX_MESSAGE_CHARS) { json(res, 400, { error: `text must be at most ${MAX_MESSAGE_CHARS} characters`, code: 'INVALID_INPUT' }); return; }
   if (ctx.isShuttingDown?.() === true) { json(res, 503, { error: 'this MCP is shutting down', code: 'SHUTTING_DOWN' }); return; }
-  if (active) { json(res, 409, { error: 'A chat run is already going. Wait for it to finish or stop it.', code: 'IN_FLIGHT' }); return; }
+  if (active !== null) {
+    json(res, 409, {
+      error: 'A chat run is already going. Wait for it to finish or stop it.',
+      code: 'IN_FLIGHT',
+      run: activeChatRun(),
+    });
+    return;
+  }
   const chat = getChat(dataDir, chatId);
   if (!chat) { json(res, 404, { error: 'no such chat', code: 'NOT_FOUND' }); return; }
   const key = readChatKey(dataDir);
   const config = readChatConfig(dataDir);
   if (!key) { json(res, 400, { error: `No OpenRouter key is saved. ${OPEN_SETTINGS}`, code: 'INVALID_INPUT' }); return; }
   if (!config.model) { json(res, 400, { error: `No model is selected. ${OPEN_SETTINGS}`, code: 'INVALID_INPUT' }); return; }
-  const modelName = config.model;
 
-  // Claim the slot synchronously, before any await, so two requests cannot both pass the check above.
+  // Claim the slot synchronously, before any await from here on, so two requests cannot both pass the check above.
   const runId = newRunId();
-  const controller = new AbortController();
-  const run = { chatId, runId, controller };
+  const run: ChatRun = { chatId, runId, controller: new AbortController() };
   active = run;
-  let finished = false;
-  const onClose = (): void => {
-    if (!finished) controller.abort();
+  const startedAt = host.deps.now().toISOString();
+  const initial: ChatRunState = {
+    chatId, runId, status: 'running', startedAt, endedAt: null, pendingText: text, events: [],
   };
+  try {
+    saveRunState(dataDir, redactDeep(initial, key));
+    appendTurns(dataDir, chatId, [redactDeep({
+      id: turnId(), at: startedAt, role: 'user', text, events: [],
+      modelMessages: [{ role: 'user', content: text }],
+    }, key)], host.deps.now());
+  } catch {
+    if (active === run) active = null;
+    try {
+      saveRunState(dataDir, redactDeep({
+        ...initial, status: 'interrupted', endedAt: host.deps.now().toISOString(), error: 'The chat could not start. Try again.',
+      }, key));
+    } catch {
+      // The disk is already failing; the 500 response is all we can do.
+    }
+    json(res, 500, { error: 'The chat could not start. Try again.' });
+    return;
+  }
+
+  json(res, 202, { chatId, runId } satisfies ChatMessageAcceptedPayload);
+  void runChat({ host, dataDir, chat, run, key, modelName: config.model, config, text, startedAt, initial });
+}
+
+interface RunChatArgs {
+  host: ChatHost;
+  dataDir: string;
+  /** The chat as it was before the user turn was appended, so that turn is not sent to the model twice. */
+  chat: StoredChat;
+  run: ChatRun;
+  key: string;
+  modelName: string;
+  config: ChatConfig;
+  text: string;
+  startedAt: string;
+  initial: ChatRunState;
+}
+
+/** Owns the run after the 202: polls see its state change, and the saved answer arrives at the end. */
+async function runChat(args: RunChatArgs): Promise<void> {
+  const { host, dataDir, chat, run, key, modelName, config, text, startedAt, initial } = args;
+  const state: ChatRunState = redactDeep({ ...initial }, key);
+  const texts: string[] = [];
+  const sink = traceSink(dataDir, chat.id, run.runId);
+  const persist = (): void => {
+    try {
+      saveRunState(dataDir, redactDeep(state, key));
+    } catch {
+      // A state write must never take down an otherwise healthy run.
+    }
+  };
+  const emit = (e: AgentEvent): void => {
+    const shown = redactDeep(capEvent(e), key);
+    if (state.events.length >= 500) state.events.shift();
+    state.events.push(shown);
+    if (shown.type === 'text') texts.push(shown.text);
+    persist();
+    // The full trace is written by runAgent's own safeTrace; writing here would duplicate lines.
+  };
+  const failureSummary = (error: string): RunSummary => ({
+    runId: run.runId, stop: 'model_error', steps: 0, spendUsd: 0, spendEstimated: false,
+    promptTokens: 0, completionTokens: 0, error,
+  });
+
   let bridge: ToolBridge | null = null;
+  let summary: RunSummary | null = null;
+  let added: ChatMessage[] = [{ role: 'user', content: text }];
   try {
     try {
       bridge = await connectToolBridge(host.deps);
     } catch {
-      json(res, 500, { error: 'The chat tools could not start. Restart the MCP, then retry.' });
-      return;
+      summary = failureSummary('The chat tools could not start. Restart the MCP, then retry.');
+      emit({ type: 'finish', summary });
     }
-    // Registered before the first byte goes out: a browser that leaves now still stops the run.
-    res.on('close', onClose);
-    res.on('error', () => undefined);
-    res.writeHead(200, { 'content-type': 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-store', 'x-accel-buffering': 'no' });
-    if (res.destroyed) controller.abort();
+    if (bridge) {
+      const model = (host.modelFor ?? ((k: string, m: string) => openRouterModel({
+        key: k, model: m, ...(host.fetchImpl ? { fetchImpl: host.fetchImpl } : {}),
+      })))(key, modelName);
 
-    const write = (line: ChatStreamLine): void => {
-      if (res.destroyed || res.writableEnded) return;
-      try {
-        res.write(`${JSON.stringify(redactDeep(line, key))}\n`);
-      } catch {
-        // The browser left; the close handler stops the run.
-      }
-    };
-    const events: ChatAgentEvent[] = [];
-    const texts: string[] = [];
-    const emit = (e: AgentEvent): void => {
-      const shown = redactDeep(capEvent(e), key);
-      events.push(shown);
-      if (e.type === 'text') texts.push(e.text);
-      write(shown);
-    };
-    const sink = traceSink(dataDir, chatId, runId);
-    const model = (host.modelFor ?? ((k: string, m: string) => openRouterModel({ key: k, model: m, ...(host.fetchImpl ? { fetchImpl: host.fetchImpl } : {}) })))(key, modelName);
-    const startedAt = host.deps.now().toISOString();
-
-    // The humanizer pass makes its own model calls; their cost counts toward this run's budget and summary.
-    let humanizerUsd = 0;
-    let humanizerEstimated = false;
-    const humanizerRunner = openRouterRunner(model, {
-      signal: controller.signal,
-      onSpend: (usd, estimated) => {
-        humanizerUsd += usd;
-        if (estimated) humanizerEstimated = true;
-      },
-    });
-
-    let summary: RunSummary;
-    let added: ChatMessage[];
-    try {
-      const result = await runAgent({
-        runId,
-        model,
-        modelName,
-        bridge,
-        system: agentSystemPrompt(),
-        history: historyFor(chat),
-        userText: text,
-        limits: { maxSteps: config.maxSteps, maxSpendUsd: config.maxSpendUsd },
-        signal: controller.signal,
-        emit,
-        guards: [
-          humanizerGuard(host.deps, humanizerRunner),
-          changeLogGuard(host.deps, { chatId, runId, modelName, secrets: [key] }),
-        ],
-        trace: { write: (event) => sink.write(redactDeep(event, key)) },
-        extraSpend: () => ({ usd: humanizerUsd, estimated: humanizerEstimated }),
+      // The humanizer pass makes its own model calls; their cost counts toward this run's budget and summary.
+      let humanizerUsd = 0;
+      let humanizerEstimated = false;
+      const humanizerRunner = openRouterRunner(model, {
+        signal: run.controller.signal,
+        onSpend: (usd, estimated) => {
+          humanizerUsd += usd;
+          if (estimated) humanizerEstimated = true;
+        },
       });
-      summary = result.summary;
-      added = result.messages;
-    } catch {
-      // runAgent handles model and tool failures itself; this is a bug path. Keep the history valid: the user turn only.
-      summary = { runId, stop: 'model_error', steps: 0, spendUsd: 0, spendEstimated: false, promptTokens: 0, completionTokens: 0, error: 'The run failed. Retry.' };
+      try {
+        const result = await runAgent({
+          runId: run.runId,
+          model,
+          modelName,
+          bridge,
+          system: agentSystemPrompt(),
+          history: historyFor(chat),
+          userText: text,
+          limits: { maxSteps: config.maxSteps, maxSpendUsd: config.maxSpendUsd },
+          signal: run.controller.signal,
+          emit,
+          guards: [
+            humanizerGuard(host.deps, humanizerRunner),
+            changeLogGuard(host.deps, { chatId: chat.id, runId: run.runId, modelName, secrets: [key] }),
+          ],
+          trace: { write: (event) => sink.write(redactDeep(event, key)) },
+          extraSpend: () => ({ usd: humanizerUsd, estimated: humanizerEstimated }),
+        });
+        summary = result.summary;
+        added = result.messages;
+      } catch {
+        // runAgent handles model and tool failures itself; this is a bug path. Keep the history valid: the user turn only.
+        summary = failureSummary('The run failed. Retry.');
+        added = [{ role: 'user', content: text }];
+        emit({ type: 'finish', summary });
+      }
+    }
+  } catch {
+    if (summary === null) {
+      summary = failureSummary('The run failed. Retry.');
       added = [{ role: 'user', content: text }];
       emit({ type: 'finish', summary });
     }
-
-    const [userMessage, ...rest] = added;
-    const turns: StoredTurn[] = redactDeep([
-      { id: turnId(), at: startedAt, role: 'user', text, events: [], modelMessages: userMessage ? [userMessage] : [{ role: 'user', content: text }] },
-      { id: turnId(), at: host.deps.now().toISOString(), role: 'assistant', text: texts.join('\n\n'), events: events as AgentEvent[], run: summary, modelMessages: rest },
-    ], key);
-    try {
-      const saved = appendTurns(dataDir, chatId, turns, host.deps.now());
-      write({ type: 'saved', chatId, title: saved.title, turns: turns as ChatTurn[] });
-    } catch {
-      write({ type: 'error', error: 'The run finished but the chat could not be saved.' });
-    }
   } finally {
-    finished = true;
-    res.off('close', onClose);
-    if (active === run) active = null;
+    if (summary !== null) {
+      const rest = added.slice(1);
+      const assistant: StoredTurn = redactDeep({
+        id: turnId(), at: host.deps.now().toISOString(), role: 'assistant', text: texts.join('\n\n'),
+        events: state.events as AgentEvent[], run: summary, modelMessages: rest,
+      }, key);
+      let saveError: string | undefined;
+      try {
+        appendTurns(dataDir, chat.id, [assistant], host.deps.now());
+      } catch {
+        saveError = 'The run finished but the chat could not be saved.';
+      }
+      state.status = saveError === undefined ? 'finished' : 'interrupted';
+      state.endedAt = host.deps.now().toISOString();
+      state.summary = redactDeep(summary, key);
+      if (saveError !== undefined) state.error = saveError;
+      persist();
+    }
     if (bridge) void bridge.close().catch(() => undefined);
     try {
       pruneTraces(dataDir);
+      pruneRunStates(dataDir);
     } catch {
       // Pruning is housekeeping; it never fails a run.
     }
-    if (res.headersSent && !res.writableEnded) res.end();
+    if (active === run) active = null;
   }
 }
