@@ -74,4 +74,26 @@ describe('Segmented', () => {
     expect(group).toContain('max-md:gap-1');
     expect(button).toContain('max-md:!px-2.5');
   });
+
+  it('keeps a scrollable tab row fully accessible on phones without clipping the last tab', () => {
+    const html = renderToStaticMarkup(
+      <Segmented
+        scroll
+        label="Settings section"
+        value="limits"
+        options={[['limits', 'Limits'], ['prompts', 'Prompts'], ['variants', 'Variants'], ['themes', 'Themes'], ['usage', 'Usage & tokens'], ['you', 'Your data']]}
+        onChange={() => {}}
+      />,
+    );
+    const group = /<div role="group"[^>]*>/.exec(html)?.[0] ?? '';
+    const buttons = [...html.matchAll(/<button[^>]*>/g)].map((m) => m[0]);
+    expect(group).toContain('overflow-x-auto');
+    expect(group).toContain('flex-nowrap');
+    expect(group).toContain('min-w-0');
+    expect(group).toContain('max-md:w-full');
+    expect(group).not.toContain('overflow-hidden');
+    // Every tab stays tappable at phone touch-target size.
+    for (const button of buttons) expect(button).toContain('pointer-coarse:h-11');
+    expect(html).toContain('Your data');
+  });
 });

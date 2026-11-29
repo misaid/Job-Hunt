@@ -20,7 +20,7 @@ export function Segmented<T extends string>({ value, options, onChange, label, s
   const pillId = `segmented-${uid}`;
   return (
     <LayoutGroup id={pillId}>
-      <div role="group" aria-label={label} className={`inline-flex max-w-full rounded-md bg-surface-2 p-0.5 ${scroll ? 'flex-nowrap overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden' : 'flex-wrap'} ${compact ? 'max-md:gap-1' : ''}`}>
+      <div role="group" aria-label={label} className={`inline-flex max-w-full min-w-0 rounded-md bg-surface-2 p-0.5 ${scroll ? 'flex-nowrap overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden max-md:w-full' : 'flex-wrap'} ${compact ? 'max-md:gap-1' : ''}`}>
         {options.map(([id, text, ariaLabel]) => (
           <button
             key={id}
