@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
-import { Columns3, List } from 'lucide-react';
+import { ChevronDown, Columns3, List } from 'lucide-react';
 import { JobCard } from '@/components/JobCard';
 import { Segmented } from '@/components/Segmented';
 import { Toast, type ToastMessage } from '@/components/Toast';
@@ -20,6 +20,20 @@ export interface BoardProps {
 }
 
 const FIT_TEXT = { mint: 'text-mint-ink', sun: 'text-sun-ink', coral: 'text-coral-ink', mute: 'text-ink-muted' } as const;
+
+/** Phone: a chevron says "expandable" without spending a row on the Show/Hide word. */
+function DisclosureState({ open }: { open: boolean }) {
+  return (
+    <>
+      <span data-disclosure-label="phone" className="text-xs text-ink-muted max-md:hidden">{open ? 'Hide' : 'Show'}</span>
+      <ChevronDown
+        data-disclosure-chevron="phone"
+        aria-hidden="true"
+        className={`hidden h-4 w-4 text-ink-muted transition-transform duration-150 motion-reduce:transition-none max-md:block ${open ? 'max-md:rotate-180' : ''}`}
+      />
+    </>
+  );
+}
 
 /** The page-level view switch: quiet neutral track, one raised surface that travels between the two modes. */
 function ViewSwitch({ value, onChange }: { value: 'board' | 'list'; onChange: (next: 'board' | 'list') => void }) {
@@ -273,11 +287,11 @@ function Columns({ jobs, onOpenJob, onClear, onAdvance, onDrop, onRestore, onRej
           })}
         </div>
       </LayoutGroup>
-      <section aria-label="Rejected" className="surface-card rounded-2xl bg-surface px-4 py-2">
+      <section aria-label="Rejected" className={`surface-card rounded-2xl bg-surface px-4 py-2 ${rejected.length === 0 ? 'max-md:hidden' : ''}`}>
         <button type="button" aria-expanded={showRejected} className="flex min-h-11 w-full items-center gap-2 text-left" onClick={() => setShowRejected(!showRejected)}>
           <b className="text-sm text-ink">Rejected</b><span className="rounded-full bg-surface-2 px-2 text-xs font-bold tabular-nums text-ink-muted">{rejected.length}</span>
           <span className="flex-1" />
-          <span className="text-xs text-ink-muted">{showRejected ? 'Hide' : 'Show'}</span>
+          <DisclosureState open={showRejected} />
         </button>
         <AnimatePresence>
           {showRejected ? (
@@ -302,7 +316,7 @@ function Columns({ jobs, onOpenJob, onClear, onAdvance, onDrop, onRestore, onRej
         <button type="button" aria-expanded={showCleared} className="flex min-h-11 w-full items-center gap-2 text-left" onClick={() => setShowCleared(!showCleared)}>
           <b className="text-sm text-ink">Archive</b><span className="rounded-full bg-surface-2 px-2 text-xs font-bold tabular-nums text-ink-muted">{cleared.length}</span>
           <span className="flex-1" />
-          <span className="text-xs text-ink-muted">{showCleared ? 'Hide' : 'Show'}</span>
+          <DisclosureState open={showCleared} />
         </button>
         <AnimatePresence>
           {showCleared ? (

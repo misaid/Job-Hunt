@@ -104,6 +104,29 @@ describe('Board', () => {
     expect(html).toContain('min-w-0');
     expect(html).toContain('shrink-0');
   });
+
+  it('hides the empty Rejected drawer on phones', () => {
+    const html = render([job('a', 'applied')]);
+    const section = /<section aria-label="Rejected"[^>]*class="([^"]*)"/.exec(html)?.[1] ?? '';
+    expect(section).toContain('max-md:hidden');
+  });
+
+  it('keeps the Rejected drawer visible on phones when it has rows', () => {
+    const html = render([job('r', 'rejected')]);
+    const section = /<section aria-label="Rejected"[^>]*class="([^"]*)"/.exec(html)?.[1] ?? '';
+    expect(section).not.toContain('max-md:hidden');
+  });
+
+  it('mutes the Fit pill on phones inside board cards', () => {
+    const html = render([job('a', 'applied')]);
+    expect(html).toMatch(/data-fit="true"[^>]*class="[^"]*max-md:!bg-transparent/);
+  });
+
+  it('gives phone disclosures a chevron instead of the Show label', () => {
+    const html = render([job('x', 'skipped')]);
+    expect(html).toContain('data-disclosure-chevron="phone"');
+    expect(html).toMatch(/data-disclosure-label="phone"[^>]*class="[^"]*max-md:hidden/);
+  });
 });
 
 describe('JobsList', () => {
