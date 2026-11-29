@@ -15,6 +15,7 @@ import { drainBrowserWork, type DrainTarget } from './shutdown.js';
 import type { DashboardActions } from '../dashboard/actions.js';
 import { createDashboardActions } from '../dashboard/actions-impl.js';
 import { activeChatRunCount, cancelActiveChatRun } from '../dashboard/chat-api.js';
+import { interruptStaleRunStates } from '../agent/chat/store.js';
 import { runClaudeCli } from '../agent/claude-draft.js';
 import { startDashboardServerNear, type DashboardServer } from '../dashboard/server.js';
 import { loadOrCreateDashboardToken, shouldRotateToken } from '../dashboard/token.js';
@@ -184,6 +185,11 @@ export async function activate(deps: MutableDeps, opts: ActivateOptions = {}): P
   deps.session = session;
   drainTarget = { mutex, sends: () => sends, chatRuns: activeChatRunCount };
   settleInterruptedSends(deps);
+  try {
+    interruptStaleRunStates(deps.config.dataDir, deps.now());
+  } catch (err) {
+    process.stderr.write(`jobhunt: could not reconcile interrupted chat runs: ${err instanceof Error ? err.message : String(err)}\n`);
+  }
   runtime.setActive(lock);
   pendingLock = null;
   await startEmbeddedDashboard(deps, mutex, setBusy, opts);
