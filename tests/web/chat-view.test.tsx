@@ -51,6 +51,8 @@ let messageError: string;
 let createGate: Promise<void> | null;
 /** When set, the message POST waits for it before claiming the run and answering 202. */
 let messageGate: Promise<void> | null;
+/** The real server saves the user turn before it answers 202; flip this to reproduce that ordering. */
+let saveUserTurnOnPost: boolean;
 
 /** Arms the mock run: the POST sees `running`, and `finishRun()` moves it to its terminal state. */
 function armRun(text: string): void {
@@ -110,6 +112,7 @@ beforeEach(() => {
   messageError = '';
   createGate = null;
   messageGate = null;
+  saveUserTurnOnPost = false;
   vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
     const url = String(input).split('?')[0] as string;
     const method = init?.method ?? 'GET';
@@ -134,6 +137,9 @@ beforeEach(() => {
       if (messageStatus !== 200) return ok({ error: messageError, code: 'IN_FLIGHT' }, messageStatus);
       const { text } = JSON.parse(String(init?.body)) as { text: string };
       armRun(text);
+      if (saveUserTurnOnPost) {
+        stored = { ...stored, turns: [{ id: 't_user', at: new Date().toISOString(), role: 'user', text, events: [], modelMessages: [] }] };
+      }
       return ok({ chatId: CHAT_ID, runId: 'r_1' }, 202);
     }
     if (url.startsWith('/api/chat/chats/c_') && method === 'PATCH') {
@@ -203,6 +209,20 @@ describe('Chat tab', () => {
     // The job row uses the board's Fit pill.
     const fit = screen.getAllByText('Fit 90%')[0] as HTMLElement;
     expect(fit.className).toContain('bg-mint-soft');
+  });
+
+  it('shows the sent message once when the server has saved the user turn before the run ends', async () => {
+    autoFinish = false;
+    saveUserTurnOnPost = true;
+    render(<App />);
+    await ask('Which roles fit me?');
+    await screen.findByTestId('live-trace');
+    const log = screen.getByRole('log', { name: 'Conversation' });
+    await waitFor(() => expect(within(log).getAllByText('Which roles fit me?')).toHaveLength(1));
+    expect(log.querySelectorAll('[data-role="user"]')).toHaveLength(1);
+    await act(async () => { finishRun(); });
+    await waitFor(() => expect(within(log).getAllByText('Which roles fit me?')).toHaveLength(1));
+    expect(log.querySelectorAll('[data-role="user"]')).toHaveLength(1);
   });
 
   it('reattaches to an active run on mount and shows its events', async () => {
