@@ -596,7 +596,7 @@ function EmptyCard({ icon, title, action, children, compact = false }: { icon: R
 function CopySetupAction(): ReactNode {
   return (
     <div className="flex w-full max-w-xs flex-col items-center gap-2">
-      <code className="w-full select-all rounded-lg bg-surface-2 px-3 py-2 text-center text-sm font-bold text-ink">{SETUP_COMMAND}</code>
+      <code className="w-full select-all rounded-lg bg-surface-2 px-3 py-2 text-left text-sm font-normal font-mono text-ink">{SETUP_COMMAND}</code>
       <CopyButton
         text={SETUP_COMMAND}
         label="Copy setup command"

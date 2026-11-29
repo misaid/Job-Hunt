@@ -160,8 +160,16 @@ export default function Chat({ onOpenSettings, onReview, onOpenJob, onRefresh, r
                 <PanelLeft className="h-5 w-5" aria-hidden="true" />
               </button>
               <div className="min-w-0 flex-1">
-                <h2 id="chat-open-title" data-chat-title className="card-h truncate">{chatTitleOf(chat)}</h2>
-                <small className="block truncate text-xs text-ink-muted">{openMeta(chat.activeId, chat.chats)}</small>
+                <h2 id="chat-open-title" data-chat-title className="card-h truncate">
+                  {phone && chat.connection === null && chat.activeId === null
+                    ? 'Chat unavailable'
+                    : chatTitleOf(chat)}
+                </h2>
+                <small className="block truncate text-xs text-ink-muted">
+                  {phone && chat.connection === null && chat.activeId === null
+                    ? 'Open this chat in Claude Code on your computer.'
+                    : openMeta(chat.activeId, chat.chats)}
+                </small>
               </div>
               {options}
             </header>
