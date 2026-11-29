@@ -90,4 +90,20 @@ describe('SettingsHub section order', () => {
     const names = [...screen.getByRole('group', { name: 'Settings section' }).querySelectorAll('button')].map((b) => b.textContent);
     expect(names).toEqual(['Limits', 'Prompts', 'Variants', 'Themes', 'Usage & tokens', 'Your data']);
   });
+
+  it('wraps every section tab into visible phone rows instead of hiding labels behind a scroll cue', async () => {
+    render(<SettingsHub reloadKey={0} />);
+    await screen.findByLabelText('Invites per day');
+    const group = screen.getByRole('group', { name: 'Settings section' });
+    // The shared scrollable Segmented stays as it is on desktop; only this usage wraps on a phone.
+    expect(group.className).toContain('max-md:!flex-wrap');
+    expect(group.className).toContain('max-md:!overflow-visible');
+    const buttons = [...group.querySelectorAll('button')];
+    expect(buttons.map((button) => button.textContent)).toEqual(['Limits', 'Prompts', 'Variants', 'Themes', 'Usage & tokens', 'Your data']);
+    // Compact phone padding keeps three labels per row; the coarse-pointer height never drops below 44px.
+    for (const button of buttons) {
+      expect(button.className).toContain('max-md:!px-2');
+      expect(button.className).toContain('pointer-coarse:h-11');
+    }
+  });
 });

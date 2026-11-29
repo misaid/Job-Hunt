@@ -5,6 +5,7 @@ import { PacingBar } from '@/components/PacingBar';
 import { postJson } from '../lib/api';
 import type { SettingsPayload } from '../../shared/api-contract';
 import { settingsRequest, type SettingsForm } from '@/lib/settings-form';
+import { cn } from '@/lib/utils';
 
 export interface SettingsProps {
   payload: SettingsPayload;
@@ -12,10 +13,12 @@ export interface SettingsProps {
 
 /** A number box that can be empty while typing: clearing it must not snap to 0 under the cursor. */
 /** `scale` shows a stored value in a bigger unit (1000 turns milliseconds into seconds). */
-function NumField({ value, onChange, min, max, scale = 1, ...rest }: { value: number | ''; onChange: (value: number | '') => void; min: number; max?: number; scale?: number; id?: string; className?: string; 'aria-describedby'?: string }) {
+function NumField({ value, onChange, min, max, scale = 1, className, ...rest }: { value: number | ''; onChange: (value: number | '') => void; min: number; max?: number; scale?: number; id?: string; className?: string; 'aria-describedby'?: string }) {
   return (
     <input
       {...rest}
+      // Match the line box to the field height: coarse pointers get a 44px box, so the value sits in its middle.
+      className={cn('leading-9 pointer-coarse:leading-11', className)}
       type="number"
       min={min}
       {...(max === undefined ? {} : { max })}

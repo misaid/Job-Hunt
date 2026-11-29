@@ -75,6 +75,16 @@ describe('Settings form', () => {
     expect(goals.className).toContain('sm:grid-cols-3');
     void container;
   });
+
+  it('centers number values in the tall phone fields instead of pinning them to the top', () => {
+    render(<Settings payload={payload} />);
+    for (const label of ['Invites per day', 'Invites per week', 'Messages per day']) {
+      const field = screen.getByLabelText(label) as HTMLInputElement;
+      expect(field.type).toBe('number');
+      expect(field.className).toContain('leading-9');
+      expect(field.className).toContain('pointer-coarse:leading-11');
+    }
+  });
 });
 
 describe('Settings save bar', () => {

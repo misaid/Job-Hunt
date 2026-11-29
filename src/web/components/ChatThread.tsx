@@ -20,6 +20,8 @@ import { cn } from '@/lib/utils';
 
 const PILL = 'inline-flex min-h-6 max-w-full items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold leading-4 tabular-nums';
 const TONE_TEXT = { mint: 'text-mint-ink', coral: 'text-coral-ink', mute: 'text-ink-muted' } as const;
+/** The documented first-run command (README Quick start). The read-only dashboard cannot start its own MCP host. */
+const SETUP_COMMAND = '/jobhunt:setup';
 
 /** The Markdown renderer is its own chunk: the buddy is on every tab, and only an answer needs it. Plain text until it lands. */
 const Markdown = lazy(() => import('@/components/Markdown'));
@@ -590,19 +592,36 @@ function EmptyCard({ icon, title, action, children, compact = false }: { icon: R
   );
 }
 
+/** Phone-only fix for the read-only dashboard: show the documented command as text you can select or copy. */
+function CopySetupAction(): ReactNode {
+  return (
+    <div className="flex w-full max-w-xs flex-col items-center gap-2">
+      <code className="w-full select-all rounded-lg bg-surface-2 px-3 py-2 text-center text-sm font-bold text-ink">{SETUP_COMMAND}</code>
+      <CopyButton
+        text={SETUP_COMMAND}
+        label="Copy setup command"
+        showText
+        className="w-full justify-center rounded-xl bg-primary text-sm font-bold text-primary-foreground pointer-coarse:min-h-12"
+      />
+    </div>
+  );
+}
+
 /** What the thread shows with no conversation and no way to start one: why, and the way to fix it. Shared by the tab and the buddy. */
 export function ChatUnavailable({ chat, onOpenSettings, compact = false }: { chat: Pick<ChatState, 'connection' | 'connectionError'>; onOpenSettings: () => void; compact?: boolean }) {
   const phone = useIsPhone();
   if (chat.connection === null) {
-    // On a phone there is no corner buddy or labelled header action, so name the setup route the other chat states use.
+    // Settings cannot start the host process. The server's "start the MCP" message becomes the documented command
+    // to run in the assistant session; other connection errors still point at the existing Settings setup route.
+    const mcpDown = /mcp/i.test(chat.connectionError ?? '');
     return (
       <EmptyCard
         compact={compact}
         icon={<SettingsIcon className="h-5 w-5" aria-hidden="true" />}
         title="Chat is not available right now"
-        action={phone ? <Button type="button" variant="cta" className="min-h-12 w-full max-w-xs" onClick={onOpenSettings}>Set up chat in Settings</Button> : undefined}
+        action={phone ? (mcpDown ? <CopySetupAction /> : <Button type="button" variant="cta" className="min-h-12 w-full max-w-xs" onClick={onOpenSettings}>Set up chat in Settings</Button>) : undefined}
       >
-        {chat.connectionError ?? 'Loading the chat connection.'}
+        {mcpDown ? 'Run this in Claude Code on your computer to start the MCP, then reopen the dashboard.' : (chat.connectionError ?? 'Loading the chat connection.')}
       </EmptyCard>
     );
   }

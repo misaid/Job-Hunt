@@ -12,11 +12,16 @@ const summary = {
   browserQueue: { holding: null, waiting: 0 },
 };
 let phone: boolean;
+let connectionError: string;
+let copied: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
   window.location.hash = '#/chat';
   window.localStorage.setItem('jh-theme-preset', 'light');
   phone = true;
+  connectionError = 'MCP server offline';
+  copied = vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: copied } });
   // The app's phone breakpoint: (max-width: 767px). Every other media query stays false.
   vi.stubGlobal('matchMedia', (query: string) => ({
     media: query,
@@ -32,7 +37,7 @@ beforeEach(() => {
     if (url === '/api/runtime') return ok({ ok: true });
     if (url === '/api/summary') return ok(summary);
     // The MCP-backed connection could not be read: the chat is genuinely unavailable.
-    if (url === '/api/chat/connection') return ok({ error: 'MCP server offline' }, 503);
+    if (url === '/api/chat/connection') return ok({ error: connectionError }, 503);
     if (url === '/api/chat/chats') return ok({ chats: [] });
     if (url === '/api/chat/changes') return ok({ changes: [] });
     return new Response('{}', { status: 404 });
@@ -50,6 +55,8 @@ async function readyChat() {
 
 describe('Phone chat unavailable state', () => {
   it('keeps one clear message and a prominent CTA into the existing chat setup', async () => {
+    // A connection problem inside the running MCP is fixed in Settings, not by starting the service.
+    connectionError = 'Chat connection failed';
     const { textarea } = await readyChat();
 
     expect(await screen.findByText('Chat is not available right now')).toBeTruthy();
@@ -63,6 +70,26 @@ describe('Phone chat unavailable state', () => {
     fireEvent.click(cta);
     await waitFor(() => expect(window.location.hash).toBe('#/settings'));
     expect(await screen.findByRole('heading', { name: 'Chat connection' })).toBeTruthy();
+  });
+
+  it('turns the dead-end "start the MCP" line into a selectable command with a copy CTA', async () => {
+    connectionError = 'start the MCP to use chat';
+    await readyChat();
+
+    expect(await screen.findByText('Chat is not available right now')).toBeTruthy();
+    expect(screen.queryByText('Start the MCP to use chat.')).toBeNull();
+    // The documented setup command is shown verbatim so it can be selected even when copying is unavailable.
+    expect(screen.getByText('/jobhunt:setup').className).toContain('select-all');
+    expect(screen.getByText(/Run this in Claude Code on your computer/)).toBeTruthy();
+
+    const cta = screen.getByRole('button', { name: 'Copy setup command' });
+    expect(cta.className).toContain('min-h-12');
+    expect(cta.className).toContain('bg-primary');
+    fireEvent.click(cta);
+    expect(copied).toHaveBeenCalledWith('/jobhunt:setup');
+    expect(await screen.findByRole('button', { name: 'Copied' })).toBeTruthy();
+    // Settings cannot start the MCP, so it is not offered as the fix for this error.
+    expect(screen.queryByRole('button', { name: 'Set up chat in Settings' })).toBeNull();
   });
 
   it('keeps the thread scrollable while adding phone clearance above the nav', async () => {
@@ -79,11 +106,14 @@ describe('Phone chat unavailable state', () => {
 
   it('leaves the desktop unavailable state visually unchanged', async () => {
     phone = false;
+    connectionError = 'start the MCP to use chat';
     const { textarea } = await readyChat();
 
     expect(await screen.findByText('Chat is not available right now')).toBeTruthy();
     expect(textarea.getAttribute('placeholder')).toBe('Chat is not available right now');
     expect(screen.queryByRole('button', { name: 'Set up chat in Settings' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Copy setup command' })).toBeNull();
+    expect(screen.queryByText('/jobhunt:setup')).toBeNull();
     expect(screen.queryByRole('navigation', { name: 'Sections' })).toBeTruthy();
   });
 });

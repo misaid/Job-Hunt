@@ -32,7 +32,19 @@ export default function SettingsHub({ reloadKey }: { reloadKey: number }) {
   };
   return (
     <div className="page-stack">
-      <div className="surface-card page-bar"><Segmented<Pane> label="Settings section" scroll value={pane} onChange={show} options={PANES} /></div>
+      {/* The scrollable group stays one line on desktop. On a phone six labels would scroll out of sight with no cue,
+          so this usage wraps into short rows and keeps every tab visible and tappable. */}
+      <div className="surface-card page-bar">
+        <Segmented<Pane>
+          label="Settings section"
+          scroll
+          compact
+          value={pane}
+          onChange={show}
+          options={PANES}
+          className="max-md:!flex-wrap max-md:!overflow-visible max-md:justify-center"
+        />
+      </div>
       <div hidden={pane !== 'limits'} className="pane-swap page-stack">
         {/* First in the pane Settings opens on, so "Open Settings" from the chat lands on it. */}
         <div><ChatConnectionCard /></div>
