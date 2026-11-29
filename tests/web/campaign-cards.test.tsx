@@ -182,4 +182,17 @@ describe('Campaigns on a phone', () => {
     expect(screen.getByRole('button', { name: 'Archive Acme · Data Engineer' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Details for Acme · Data Engineer' })).toBeTruthy();
   });
+
+  it('keeps Archive and Details at one unified phone weight so neither reads as the sole primary action', () => {
+    const html = render([row('c1', 'Acme')]);
+    const archive = tag(html, /<button[^>]*data-archive-campaign="c1"[^>]*>/);
+    const details = tag(html, /<button[^>]*data-open-campaign="c1"[^>]*>/);
+    const phone = ['max-md:inline-flex', 'max-md:min-h-11', 'max-md:items-center', 'max-md:rounded-lg', 'max-md:bg-surface-2', 'max-md:px-3', 'max-md:text-xs', 'max-md:font-bold', 'max-md:text-ink'];
+    for (const control of [archive, details]) {
+      for (const cls of phone) expect(control).toContain(cls);
+    }
+    // Named, reachable controls with 44px touch targets.
+    expect(archive).toContain('aria-label="Archive Acme · Data Engineer"');
+    expect(details).toContain('aria-label="Details for Acme · Data Engineer"');
+  });
 });

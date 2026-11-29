@@ -125,7 +125,11 @@ export function FilterBar({
           />
         </div>
         <span className="result-count shrink-0 text-xs text-muted-foreground">
-          {formatCount(matched)} of {formatCount(total)} {noun}
+          {/* Desktop keeps the full "matched of total" rollup. It is hidden on phones so the shorter
+             single label below stays grouped with the filter row instead of reading as disconnected microcopy. */}
+          <span className="max-md:hidden">{formatCount(matched)} of {formatCount(total)} {noun}</span>
+          {/* Phone: one clear label ("3 campaigns") rather than "3 of 3 campaigns" split from the filters. */}
+          <span className="hidden max-md:inline">{formatCount(matched)} {noun}</span>
         </span>
         {anyActive ? (
           <button

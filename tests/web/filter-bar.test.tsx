@@ -226,4 +226,26 @@ describe('FilterBar', () => {
     expect(html).toContain('data-filter-chip="status:connected"');
     expect(html).not.toContain('aria-pressed="true"');
   });
+
+  it('keeps the full "matched of total" rollup on desktop but shows a single clear phone label', () => {
+    const html = renderToStaticMarkup(
+      <FilterBar
+        search=""
+        onSearchChange={() => {}}
+        searchPlaceholder="Search…"
+        matched={3}
+        total={3}
+        noun="campaigns"
+        onClear={() => {}}
+      />
+    );
+    // Desktop keeps the full rollup unchanged.
+    expect(html).toContain('3 of 3 campaigns');
+    // Phone shortens the disconnected microcopy to one clear label grouped with the filter row.
+    expect(html).toContain('3 campaigns');
+    const desktopSpan = /<span[^>]*max-md:hidden[^>]*>[^<]*<\/span>/.exec(html)?.[0] ?? '';
+    expect(desktopSpan).toContain('3 of 3 campaigns');
+    const phoneSpan = /<span[^>]*hidden max-md:inline[^>]*>[^<]*<\/span>/.exec(html)?.[0] ?? '';
+    expect(phoneSpan).toContain('3 campaigns');
+  });
 });
