@@ -11,8 +11,13 @@ const companyHtml = fs.readFileSync(path.join('tests', 'fixtures', 'company.html
 const companyPageHtml = fs.readFileSync(path.join('tests', 'fixtures', 'company-page.html'), 'utf8');
 const companiesSearchHtml = fs.readFileSync(path.join('tests', 'fixtures', 'companies-search.html'), 'utf8');
 
-function fakeSession(html: string | ((url: string) => string), urls: string[] = []) {
+function fakeSession(
+  html: string | ((url: string) => string),
+  urls: string[] = [],
+  onEvaluate: (expression: string) => void = () => {},
+) {
   const navigations: string[] = [];
+  const evaluateCalls: string[] = [];
   const current = () => (typeof html === 'function' ? html(urls[urls.length - 1] ?? '') : html);
   const page = {
     goto: async (url: string) => { navigations.push(url); urls.push(url); return null; },
@@ -20,7 +25,11 @@ function fakeSession(html: string | ((url: string) => string), urls: string[] = 
     url: () => urls[urls.length - 1] ?? 'https://www.linkedin.com/feed/',
     waitForTimeout: async () => undefined,
     waitForSelector: async () => ({}),
-    evaluate: async () => [],
+    evaluate: async (expression: string) => {
+      evaluateCalls.push(expression);
+      onEvaluate(expression);
+      return [];
+    },
     screenshot: async () => undefined,
   };
   const handle: SessionHandle = {
@@ -28,7 +37,7 @@ function fakeSession(html: string | ((url: string) => string), urls: string[] = 
     page: page as never,
     close: async () => undefined,
   };
-  return { handle, navigations };
+  return { handle, navigations, evaluateCalls };
 }
 
 const card = (slug: string, degree: 1 | 2 = 2) =>
@@ -137,12 +146,47 @@ describe('PlaywrightBrowser reads', () => {
     expect(profile.mutualConnections).toBe(12);
   });
 
-  it('reports relationship per slug and tolerates an empty list', async () => {
-    const { handle } = fakeSession(profileHtml);
+  it('loads the connections page once and matches requested slugs locally', async () => {
+    const connectionsHtml = `
+      <li class="mn-connection-card">
+        <a href="/in/dana-reed/"><span class="mn-connection-card__name">Dana Reed</span></a>
+      </li>
+    `;
+    const { handle, navigations } = fakeSession(connectionsHtml);
     const browser = new PlaywrightBrowser(handle, 'screenshots');
     expect(await browser.checkRelationship([])).toEqual([]);
-    const [state] = await browser.checkRelationship(['dana-reed']);
-    expect(state).toMatchObject({ slug: 'dana-reed', relationship: 'connected', degree: 1 });
+    expect(navigations).toEqual([]);
+
+    const states = await browser.checkRelationship(['dana-reed', 'missing-person']);
+    expect(navigations.filter((url) => !url.includes('/feed/'))).toEqual([
+      'https://www.linkedin.com/mynetwork/invite-connect/connections/',
+    ]);
+    expect(states).toEqual([
+      { slug: 'dana-reed', relationship: 'connected', degree: 1 },
+      { slug: 'missing-person', relationship: 'none', degree: null },
+    ]);
+  });
+
+  it('scrolls a lazy connections page until a later target is rendered', async () => {
+    const first = '<li class="mn-connection-card"><a href="/in/dana-reed/"><span class="mn-connection-card__name">Dana Reed</span></a></li>';
+    const later = `${first}<li class="mn-connection-card"><a href="/in/late-target/"><span class="mn-connection-card__name">Late Target</span></a></li>`;
+    let scrolled = false;
+    const { handle, navigations, evaluateCalls } = fakeSession(
+      () => (scrolled ? later : first),
+      [],
+      (expression) => {
+        if (expression.includes('scrollTop') && expression.includes('scrollHeight')) scrolled = true;
+      },
+    );
+    const browser = new PlaywrightBrowser(handle, 'screenshots');
+
+    const states = await browser.checkRelationship(['late-target']);
+
+    expect(states).toEqual([{ slug: 'late-target', relationship: 'connected', degree: 1 }]);
+    expect(navigations.filter((url) => !url.includes('/feed/'))).toEqual([
+      'https://www.linkedin.com/mynetwork/invite-connect/connections/',
+    ]);
+    expect(evaluateCalls.filter((expression) => expression.includes('scrollHeight'))).toHaveLength(1);
   });
 
   it('refuses to read with a dead session instead of returning empty results', async () => {

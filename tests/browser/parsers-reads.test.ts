@@ -50,6 +50,40 @@ describe('parseThreadHtml with a long conversation saved from LinkedIn', () => {
     const html = '<ul><li class="msg-s-event-listitem"><p class="msg-s-event-listitem__body">who wrote this</p></li></ul>';
     expect(parseThreadHtml(html)).toEqual([]);
   });
+
+  it('reads every message in a sender group when only the first one carries the sender link', () => {
+    const owner = 'ACoAAOwnerFixtureAlexChen00000000000000';
+    const other = 'ACoAAOtherFixtureSamRivera00000000000';
+    const message = (suffix: string, body: string, sender: string, name: string, withLink = false): string => `
+      <li class="msg-s-message-list__event clearfix">
+        <div class="msg-s-event-listitem" data-event-urn="urn:li:msg_message:(urn:li:fsd_profile:${owner},2-FIXTURE-${suffix})">
+          ${withLink ? `<a href="https://www.linkedin.com/in/${sender}" class="msg-s-event-listitem__link"><img title="${name}"></a>` : ''}
+          <div class="msg-s-message-group__meta">
+            <a href="https://www.linkedin.com/in/${sender}"><span class="msg-s-message-group__profile-link">${name}</span></a>
+            <time class="msg-s-message-group__timestamp">6:06 AM</time>
+          </div>
+          <div class="msg-s-event-listitem__message-bubble">
+            <p class="msg-s-event-listitem__body">${body}</p>
+          </div>
+        </div>
+      </li>`;
+    const html = `<ul>
+      <li class="msg-s-message-list__event clearfix"><time class="msg-s-message-list__time-heading">Today</time></li>
+      ${message('1', 'test', owner, 'Alex Chen', true)}
+      ${message('2', '2', owner, 'Alex Chen')}
+      ${message('3', '3', owner, 'Alex Chen')}
+      ${message('4', 'Hi Alex', other, 'Sam Rivera', true)}
+      ${message('5', 'Still there?', other, 'Sam Rivera')}
+    </ul>`;
+
+    expect(parseThreadHtml(html).map((m) => [m.direction, m.text, m.dayLabel])).toEqual([
+      ['out', 'test', 'Today'],
+      ['out', '2', 'Today'],
+      ['out', '3', 'Today'],
+      ['in', 'Hi Alex', 'Today'],
+      ['in', 'Still there?', 'Today'],
+    ]);
+  });
 });
 
 describe('parseJobDetailHtml', () => {

@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import App from '@/App';
-import type { ChatAgentEvent, ChatConnectionPayload, ChatListItem, ChatPayload, ChatStreamLine, ChatTurn } from '../../src/shared/api-contract';
+import type { ChatAgentEvent, ChatConnectionPayload, ChatListItem, ChatPayload, ChatRunPayload, ChatTurn } from '../../src/shared/api-contract';
 
 const CHAT_ID = 'c_00000000000000a1';
 const summary = {
@@ -39,34 +39,55 @@ let connection: ChatConnectionPayload;
 let chats: ChatListItem[];
 let stored: ChatPayload;
 let fetches: string[];
-let streamLines: ChatStreamLine[];
-/** Lines before this index go out at once; the rest wait for `release()`. */
-let holdAt: number;
-let release: () => void;
+let activeRun: { chatId: string; runId: string } | null;
+let runState: ChatRunPayload;
+let initialEvents: ChatAgentEvent[];
+let completion: { events: ChatAgentEvent[]; text: string; status?: 'finished' | 'interrupted'; error?: string };
+let finishRun: () => void;
+let autoFinish: boolean;
 let messageStatus: number;
 let messageError: string;
 /** When set, the chat creation request waits for it (and still answers 201 once it resolves). */
 let createGate: Promise<void> | null;
+/** When set, the message POST waits for it before claiming the run and answering 202. */
+let messageGate: Promise<void> | null;
 
-/** A body that sends the NDJSON in awkward chunks: lines split mid-JSON, and the last line has no newline. */
-function streamBody(lines: ChatStreamLine[], hold: number): ReadableStream<Uint8Array> {
-  const enc = new TextEncoder();
-  const text = (part: ChatStreamLine[], last: boolean) => part.map((l) => JSON.stringify(l)).join('\n') + (last ? '' : '\n');
-  return new ReadableStream<Uint8Array>({
-    async start(controller) {
-      const first = text(lines.slice(0, hold), hold >= lines.length);
-      // Split the first batch in the middle of a line.
-      const cut = Math.floor(first.length / 2) + 3;
-      controller.enqueue(enc.encode(first.slice(0, cut)));
-      controller.enqueue(enc.encode(first.slice(cut)));
-      if (hold < lines.length) {
-        await new Promise<void>((resolve) => { release = resolve; });
-        const rest = text(lines.slice(hold), true);
-        controller.enqueue(enc.encode(rest.slice(0, 7)));
-        controller.enqueue(enc.encode(rest.slice(7)));
-      }
-      controller.close();
-    },
+/** Arms the mock run: the POST sees `running`, and `finishRun()` moves it to its terminal state. */
+function armRun(text: string): void {
+  activeRun = { chatId: CHAT_ID, runId: 'r_1' };
+  runState = {
+    chatId: CHAT_ID, runId: 'r_1', status: 'running', startedAt: new Date().toISOString(), endedAt: null,
+    pendingText: text, events: initialEvents,
+  };
+  finishRun = () => {
+    if (activeRun === null) return;
+    const done = completion.events.find((e): e is Extract<ChatAgentEvent, { type: 'finish' }> => e.type === 'finish');
+    runState = {
+      ...runState,
+      status: completion.status ?? 'finished',
+      endedAt: new Date().toISOString(),
+      events: completion.events,
+      ...(done ? { summary: done.summary } : {}),
+      ...(completion.error ? { error: completion.error } : {}),
+    };
+    stored = { ...stored, title: 'Which roles fit me?', turns: savedTurns(completion.events, completion.text) };
+    activeRun = null;
+  };
+  if (autoFinish) queueMicrotask(finishRun);
+}
+
+/** The gated POST honours AbortSignal the way fetch does, so a Stop really stops the request we made. */
+function waitForGate(gate: Promise<void> | null, signal?: AbortSignal | null): Promise<void> {
+  if (gate === null) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const onAbort = (): void => reject(new DOMException('Aborted', 'AbortError'));
+    if (signal?.aborted) { onAbort(); return; }
+    signal?.addEventListener('abort', onAbort, { once: true });
+    const done = (fn: () => void): void => {
+      signal?.removeEventListener('abort', onAbort);
+      fn();
+    };
+    gate.then(() => done(() => resolve()), (err: unknown) => done(() => reject(err)));
   });
 }
 
@@ -76,12 +97,19 @@ beforeEach(() => {
   chats = [];
   stored = { id: CHAT_ID, title: 'New chat', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), turns: [] };
   fetches = [];
-  streamLines = [...RUN_EVENTS, { type: 'saved', chatId: CHAT_ID, title: 'Which roles fit me?', turns: savedTurns(RUN_EVENTS, 'Two match. Acme has the stronger fit.') }];
-  holdAt = Number.POSITIVE_INFINITY;
-  release = () => {};
+  activeRun = null;
+  runState = {
+    chatId: CHAT_ID, runId: 'r_1', status: 'running', startedAt: new Date().toISOString(), endedAt: null,
+    pendingText: '', events: [],
+  };
+  initialEvents = RUN_EVENTS.slice(0, 4);
+  completion = { events: RUN_EVENTS, text: 'Two match. Acme has the stronger fit.' };
+  finishRun = () => undefined;
+  autoFinish = true;
   messageStatus = 200;
   messageError = '';
   createGate = null;
+  messageGate = null;
   vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
     const url = String(input).split('?')[0] as string;
     const method = init?.method ?? 'GET';
@@ -92,7 +120,9 @@ beforeEach(() => {
     if (url === '/api/jobs') return ok({ jobs: [] });
     if (url === '/api/chat/connection') return ok(connection);
     if (url === '/api/chat/changes') return ok({ changes: [] });
-    if (url === '/api/chat/cancel') { release(); return ok({ cancelled: true }); }
+    if (url === '/api/chat/runs/active') return ok({ run: activeRun });
+    if (/^\/api\/chat\/chats\/c_[0-9a-f]+\/runs\/r_[0-9a-f]+$/.test(url)) return ok(runState);
+    if (url === '/api/chat/cancel') { finishRun(); return ok({ cancelled: true }); }
     if (url === '/api/chat/chats' && method === 'POST') {
       if (createGate) await createGate;
       chats = [{ id: CHAT_ID, title: 'New chat', updatedAt: stored.updatedAt, preview: '' }, ...chats];
@@ -100,10 +130,11 @@ beforeEach(() => {
     }
     if (url === '/api/chat/chats') return ok({ chats });
     if (url === `/api/chat/chats/${CHAT_ID}/messages`) {
+      await waitForGate(messageGate, init?.signal);
       if (messageStatus !== 200) return ok({ error: messageError, code: 'IN_FLIGHT' }, messageStatus);
-      const saved = streamLines.find((l): l is Extract<ChatStreamLine, { type: 'saved' }> => l.type === 'saved');
-      if (saved) stored = { ...stored, title: saved.title, turns: [...stored.turns, ...saved.turns] };
-      return new Response(streamBody(streamLines, Math.min(holdAt, streamLines.length)), { status: 200, headers: { 'content-type': 'application/x-ndjson' } });
+      const { text } = JSON.parse(String(init?.body)) as { text: string };
+      armRun(text);
+      return ok({ chatId: CHAT_ID, runId: 'r_1' }, 202);
     }
     if (url.startsWith('/api/chat/chats/c_') && method === 'PATCH') {
       const id = url.split('/').pop() as string;
@@ -145,8 +176,8 @@ describe('Chat tab', () => {
     expect(composer().className).toContain('pointer-coarse:min-h-11');
   });
 
-  it('streams a run into a live trace row, then shows the final answer from the saved chat', async () => {
-    holdAt = 4; // step, list_jobs call and result, then wait
+  it('polls live run state and then shows the final answer from the saved chat', async () => {
+    autoFinish = false;
     render(<App />);
     await ask('Which roles fit me?');
     const live = await screen.findByTestId('live-trace');
@@ -161,15 +192,40 @@ describe('Chat tab', () => {
     expect(live.closest('[role="status"], [aria-live]')).toBeNull();
     expect(screen.getByRole('log', { name: 'Conversation' }).getAttribute('aria-busy')).toBe('true');
     expect(screen.getAllByRole('status').map((n) => n.textContent)).toContain('Working · step 2');
-    release();
+    await act(async () => { finishRun(); });
     expect(await screen.findByText('Two match. Acme has the stronger fit.')).toBeTruthy();
     await waitFor(() => expect(screen.queryByTestId('live-trace')).toBeNull());
-    // History is the saved turns, read back from the server after the stream ended.
+    // History is the saved turns, read back from the server after the run ended.
     await waitFor(() => expect(fetches).toContain(`GET /api/chat/chats/${CHAT_ID}`));
     expect(fetches).toContain('POST /api/chat/chats');
+    expect(fetches).toContain('GET /api/chat/runs/active');
+    expect(fetches).toContain(`GET /api/chat/chats/${CHAT_ID}/runs/r_1`);
     // The job row uses the board's Fit pill.
     const fit = screen.getAllByText('Fit 90%')[0] as HTMLElement;
     expect(fit.className).toContain('bg-mint-soft');
+  });
+
+  it('reattaches to an active run on mount and shows its events', async () => {
+    autoFinish = false;
+    initialEvents = RUN_EVENTS.slice(0, 3);
+    armRun('Which roles fit me?');
+    render(<App />);
+    const live = await screen.findByTestId('live-trace');
+    await waitFor(() => expect(within(live).getByText('List jobs')).toBeTruthy());
+    expect(screen.getByText('Which roles fit me?')).toBeTruthy();
+    expect(fetches).toContain('GET /api/chat/runs/active');
+    await act(async () => { finishRun(); });
+    expect(await screen.findByText('Two match. Acme has the stronger fit.')).toBeTruthy();
+  });
+
+  it('unmounting the tab does not cancel the backend run', async () => {
+    autoFinish = false;
+    render(<App />);
+    await ask('Which roles fit me?');
+    await screen.findByTestId('live-trace');
+    cleanup();
+    expect(fetches).not.toContain('POST /api/chat/cancel');
+    expect(fetches).toContain(`POST /api/chat/chats/${CHAT_ID}/messages`);
   });
 
   it('shows a refused send_message call as a coral chip', async () => {
@@ -183,15 +239,13 @@ describe('Chat tab', () => {
     expect(done.getAttribute('data-tone')).toBe('mint');
   });
 
-  it('the draft card says it is not sent, and Review and send opens the Outreach tab', async () => {
+  it('does not show drafts in the chat tab: they go stale and belong in Outreach', async () => {
     render(<App />);
     await ask('Draft a follow-up for Sam');
-    const card = (await screen.findByText('Draft · not sent')).closest('[data-draft-card]') as HTMLElement;
-    expect(within(card).getByText('Sam Rivera')).toBeTruthy();
-    expect(within(card).getByText(/Hi Sam, checking back/)).toBeTruthy();
-    fireEvent.click(within(card).getByRole('button', { name: 'Review and send' }));
-    await waitFor(() => expect(window.location.hash).toBe('#/outreach'));
-    await waitFor(() => expect(document.querySelector('[aria-current="page"]')?.textContent).toContain('Outreach'));
+    await screen.findByText('Two match. Acme has the stronger fit.');
+    expect(screen.queryByText('Draft · not sent')).toBeNull();
+    expect(document.querySelector('[data-draft-card]')).toBeNull();
+    expect(screen.queryByText(/drafts? waiting/)).toBeNull();
   });
 
   it('with no key, shows the connect prompt that links to Settings and disables the composer', async () => {
@@ -205,13 +259,36 @@ describe('Chat tab', () => {
   });
 
   it('Stop calls the cancel route and the stopped run is kept', async () => {
-    holdAt = 2;
+    autoFinish = false;
+    initialEvents = RUN_EVENTS.slice(0, 2);
     const stopped: ChatAgentEvent[] = [RUN_EVENTS[0]!, RUN_EVENTS[1]!, { type: 'finish', summary: { runId: 'r_1', stop: 'cancelled', steps: 1, spendUsd: 0.01, spendEstimated: false, promptTokens: 100, completionTokens: 0 } }];
-    streamLines = [...stopped, { type: 'saved', chatId: CHAT_ID, title: 'Which roles fit me?', turns: savedTurns(stopped, '') }];
+    completion = { events: stopped, text: '' };
     render(<App />);
     await ask('Which roles fit me?');
     fireEvent.click(await screen.findByRole('button', { name: 'Stop this run' }));
     await waitFor(() => expect(fetches).toContain('POST /api/chat/cancel'));
+    expect(await screen.findByText(/You stopped this run/)).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Stop this run' })).toBeNull());
+  });
+
+  it('Stop before the 202 cancels the run after the POST resolves', async () => {
+    autoFinish = false;
+    initialEvents = RUN_EVENTS.slice(0, 2);
+    completion = {
+      events: [RUN_EVENTS[0]!, { type: 'finish', summary: { runId: 'r_1', stop: 'cancelled', steps: 1, spendUsd: 0.01, spendEstimated: false, promptTokens: 100, completionTokens: 0 } }],
+      text: '',
+    };
+    let releaseMessage!: () => void;
+    messageGate = new Promise<void>((resolve) => { releaseMessage = resolve; });
+    render(<App />);
+    await ask('Which roles fit me?');
+    await waitFor(() => expect(fetches).toContain(`POST /api/chat/chats/${CHAT_ID}/messages`));
+    fireEvent.click(await screen.findByRole('button', { name: 'Stop this run' }));
+    // The cancel route must not race ahead of the server claiming the run.
+    expect(fetches).not.toContain('POST /api/chat/cancel');
+    await act(async () => { releaseMessage(); });
+    await waitFor(() => expect(fetches).toContain('POST /api/chat/cancel'));
+    await waitFor(() => expect(activeRun).toBeNull());
     expect(await screen.findByText(/You stopped this run/)).toBeTruthy();
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Stop this run' })).toBeNull());
   });
@@ -232,11 +309,14 @@ describe('Chat tab', () => {
     expect(composer().disabled).toBe(false);
   });
 
-  it('a stream that ends with no saved or error line says the connection dropped', async () => {
-    streamLines = RUN_EVENTS.slice(0, 3);
+  it('an interrupted run shows the server error and clears the live trace', async () => {
+    completion = {
+      events: RUN_EVENTS.slice(0, 3), text: '', status: 'interrupted',
+      error: 'The MCP restarted while this run was going.',
+    };
     render(<App />);
     await ask('Which roles fit me?');
-    expect((await screen.findByRole('alert')).textContent).toContain('The connection to the chat dropped');
+    expect((await screen.findByRole('alert')).textContent).toContain('The MCP restarted while this run was going.');
     await waitFor(() => expect(screen.queryByTestId('live-trace')).toBeNull());
     expect(screen.getByRole('log', { name: 'Conversation' }).getAttribute('aria-busy')).toBe('false');
   });
@@ -346,7 +426,7 @@ describe('Chat tab', () => {
     const writeText = vi.fn(async () => {});
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
     const md = 'Two match. **Acme** leads.\n\n- one\n- two';
-    streamLines = [...RUN_EVENTS.slice(0, -2), { type: 'text', text: md }, RUN_EVENTS[RUN_EVENTS.length - 1]!, { type: 'saved', chatId: CHAT_ID, title: 'Which roles fit me?', turns: savedTurns(RUN_EVENTS, md) }];
+    completion = { events: [...RUN_EVENTS.slice(0, -2), { type: 'text', text: md }, RUN_EVENTS[RUN_EVENTS.length - 1]!], text: md };
     render(<App />);
     await ask('Which roles fit me?');
     expect((await screen.findByText('Acme', { selector: 'strong' })).tagName).toBe('STRONG');

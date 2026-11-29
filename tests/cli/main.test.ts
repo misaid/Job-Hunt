@@ -27,6 +27,15 @@ describe('runCli', () => {
     expect(io.errLines).toEqual([]);
   });
 
+  it('documents the extension bootstrap inputs in --help', async () => {
+    const io = fakeIo();
+    expect(await runCli(['--help'], io)).toBe(0);
+    const text = io.outLines.join('\n');
+    expect(text).toContain('--extension-id');
+    expect(text).toContain('JOBHUNT_BRIDGE_TOKEN');
+    expect(text).toContain('clients');
+  });
+
   it('treats a listed but unimplemented subcommand as a usage error', async () => {
     // Remove a name from the table for the test and restore it, so this keeps passing as handlers land.
     const saved = commands['humanize'];

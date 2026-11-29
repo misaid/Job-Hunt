@@ -7,6 +7,7 @@ import { activate, drainBrowser, releasePendingLock, stopDashboard } from '../..
 import { buildStandbyDeps } from '../../src/deps.js';
 import { loadConfig } from '../../src/config.js';
 import { acquireInstanceLock } from '../../src/runtime/instance-lock.js';
+import { getRunState, saveRunState } from '../../src/agent/chat/store.js';
 
 let dir: string;
 beforeEach(() => { resetRuntimeForTests(); dir = fs.mkdtempSync(path.join(os.tmpdir(), 'act-')); });
@@ -141,6 +142,18 @@ describe('activate', () => {
     expect(runtime.mode()).toBe('active');
     expect(runtime.dashboardUrl()).toBeNull();
     err.mockRestore();
+  });
+
+  it('marks chat runs interrupted when activation finds stale run states', async () => {
+    const deps = buildStandbyDeps(loadConfig({ LINKEDIN_MCP_DATA_DIR: dir }));
+    const chatId = 'c_0000000000000001';
+    const runId = 'r_0000000000000001';
+    saveRunState(dir, {
+      chatId, runId, status: 'running', startedAt: new Date().toISOString(), endedAt: null,
+      pendingText: 'hi', events: [],
+    });
+    await activate(deps, { launch: async () => fakeSession(), dashboardPort: 0 });
+    expect(getRunState(dir, chatId, runId)?.status).toBe('interrupted');
   });
 });
 

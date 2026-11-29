@@ -23,9 +23,6 @@ import type {
 export const textHash = (text: string): string =>
   createHash('sha256').update(text.normalize('NFC'), 'utf8').digest('hex');
 
-/** The most profiles one dashboard-started accepted check visits in a single browser hold. */
-export const DASHBOARD_ACCEPTED_CHECK_LIMIT = 10;
-
 export function createDashboardActions(
   deps: Deps,
   opts: { runClaude?: ClaudeRunner; mutex: BrowserMutex; setBusy?: (busy: boolean) => void },
@@ -172,12 +169,11 @@ export function createDashboardActions(
         throw new AppError('SELECTOR_FAILED', 'the thread could not be read', 'Try again. Nothing was sent.');
       }
       const messages = found.messages;
-      const remedy = 'Write the reply yourself in the dashboard once there is something to answer. Nothing was sent.';
-      if (messages.length === 0) throw new AppError('DRAFT_UNAVAILABLE', 'the thread came back empty', remedy);
-      const person = deps.store.getPerson(personId);
-      if (!messages.some((m) => m.direction === 'in')) {
-        throw new AppError('DRAFT_UNAVAILABLE', `there is no reply from ${person.name} to answer yet`, remedy);
+      if (messages.length === 0) {
+        throw new AppError('DRAFT_UNAVAILABLE', 'the LinkedIn thread is empty, so there is nothing to sync yet', 'There are no messages to answer or follow up on. Nothing was sent.');
       }
+      const person = deps.store.getPerson(personId);
+      const hasInbound = messages.some((m) => m.direction === 'in');
 
       const campaignId = found.campaignId ?? undefined;
       const ctx = await getOutreachContext(deps, { personId, ...(campaignId ? { campaignId } : {}) });
@@ -190,8 +186,9 @@ export function createDashboardActions(
         conversation: { messages, sentiment: ctx.conversation?.sentiment ?? null },
         limits: { messageMaxChars: ctx.limits.messageMaxChars },
         prompts: loadPrompts(deps.config.dataDir),
+        promptId: hasInbound ? 'reply' : 'follow_up',
       }, opts.runClaude ?? runClaudeCli, {
-        usage: { dataDir: deps.config.dataDir, purpose: 'reply_draft', personId, ...(campaignId ? { campaignId } : {}) },
+        usage: { dataDir: deps.config.dataDir, purpose: hasInbound ? 'reply_draft' : 'follow_up_draft', personId, ...(campaignId ? { campaignId } : {}) },
       });
 
       const final = await humanizeGenerated(personId, campaignId, out.draft);
@@ -289,7 +286,6 @@ export function createDashboardActions(
   function checkAcceptedFor(input: { personId?: string }): Promise<CheckAcceptedResult> {
     return guarded(`accepted:${input.personId ?? 'all'}`, 'an accepted-connections check', async () => {
       const out = await opts.mutex.run('checkAccepted', () => checkAcceptedConnections(deps, {
-        limit: DASHBOARD_ACCEPTED_CHECK_LIMIT,
         ...(input.personId !== undefined ? { personId: input.personId } : {}),
       }));
       return { newlyConnected: out.newlyConnected.length, stillPending: out.stillPending.length, notChecked: out.notChecked };

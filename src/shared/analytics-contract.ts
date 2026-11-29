@@ -124,10 +124,22 @@ export interface SnoozedEntry {
   at: string;
 }
 
+/** One row of Outreach's All directory: the person and their company, independent of the to-do rung their subtitle describes. */
+export interface ConversationDirectoryEntry {
+  personId: string;
+  title: string;
+  subtitle: string;
+  company: string | null;
+  at: string;
+  mediaKey: string | null;
+}
+
 export interface RungsPayload {
   groups: RungGroup[];
   /** People hidden by a snooze right now, soonest to return first. Absent from older payloads. */
   snoozed?: SnoozedEntry[];
+  /** Every visible tracked person, newest activity first, for Outreach's All view. Absent from older payloads. */
+  directory?: ConversationDirectoryEntry[];
   pendingApprovals: number;
 }
 

@@ -288,6 +288,18 @@ describe('todayRungs', () => {
     ]);
     expect(payload.groups.every((group) => group.entries.length === 0)).toBe(true);
   });
+
+  it('exposes every tracked person with their company and latest activity for the All directory', () => {
+    const input = state({
+      people: [person(1)],
+      targets: [target('per_1', 60, 'messaged')],
+      interactions: [event('message_sent', 'per_1', '2026-10-18T09:00:00.000Z', { text: 'Hi P1' })],
+    });
+    expect(todayRungs(input, NOW).directory).toEqual([{
+      personId: 'per_1', title: 'P1', subtitle: 'Staff Engineer · Acme', company: 'Acme',
+      at: '2026-10-18T09:00:00.000Z', mediaKey: 'p1',
+    }]);
+  });
 });
 
 describe('detected replies in the replied_awaiting rung', () => {

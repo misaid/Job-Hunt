@@ -7,6 +7,7 @@ import { createShutdown } from './runtime/shutdown.js';
 import { runtime } from './runtime/runtime.js';
 import { withoutDashboardToken } from './tools/runtime.js';
 import { clientsPath, loadOrCreateClientTokens } from './http/clients.js';
+import { createExtensionBridge, type ExtensionBridge } from './http/extension-route.js';
 import { startMcpHttpServer } from './http/server.js';
 import { startScheduler as realStartScheduler } from './scheduler/runner.js';
 import { buildRoutines } from './scheduler/routines.js';
@@ -71,9 +72,11 @@ export async function runServe(hooks: ServeHooks = {}): Promise<void> {
   let acquired: { release(): void } | null = null;
   let http: { close(): Promise<void> } | null = null;
   let stopScheduler: (() => void) | null = null;
+  let extensionBridge: ExtensionBridge | null = null;
   const releaseAll = (): void => {
     runtime.releaseLock();
     acquired?.release();
+    extensionBridge?.close();
   };
   const shutdown = createShutdown({
     beginDrain: () => runtime.beginShutdown(),
@@ -121,16 +124,20 @@ export async function runServe(hooks: ServeHooks = {}): Promise<void> {
   acquired = lockResult.lock;
   try {
     loadOrCreateClientTokens(config.dataDir);
+    // One bridge for both consumers: activation owns the CDP channel, the HTTP server only registers its upgrade route.
+    extensionBridge = createExtensionBridge();
     await (hooks.activate ?? realActivate)(deps, {
       lock: lockResult.lock,
       createActions: productionActions,
       dashboardExtraHosts: config.serve.allowedHosts,
+      extensionBridge,
     });
     const server = await (hooks.startHttp ?? startMcpHttpServer)({
       deps,
       port: config.serve.port,
       allowedHosts: config.serve.allowedHosts,
       allowedTailscaleLogins: config.serve.allowedTailscaleLogins,
+      extensionBridge,
     });
     http = server;
     // Only the central service runs scheduled routines; the stdio entrypoint never does. Routines are read/draft only.

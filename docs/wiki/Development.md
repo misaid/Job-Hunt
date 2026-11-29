@@ -58,4 +58,8 @@ change must never look like "no results". To refresh the fixtures after such a
 change, capture a live page with `tsx scripts/capture-fixture.ts <search|profile|jobs>`,
 sanitize a copy into `tests/fixtures/`, and commit it.
 
+### Owned-tab extension (default for `jobhunt serve`)
+
+The owned-tab bridge is the default LinkedIn browser for the central service. Load `extension/` unpacked once with Developer mode at `chrome://extensions`, then copy the 32-character ID shown there. Use a registered 48-hex MCP client token from `clients.json` in the data directory (`jobhunt clients list` prints the path, never the token) and run `JOBHUNT_BRIDGE_TOKEN=<client token> jobhunt bootstrap --extension-id <id>`; bootstrap installs the native host manifest with that exact Chrome origin and a `0600` token file beside it. `jobhunt serve` then drives the owned tab without extra configuration. The old service-owned Chromium is retained but deprecated: opt into it with `JOBHUNT_BROWSER=headless` (or `chromium`). The stdio entrypoint has no local WebSocket route, so it keeps the legacy browser with a deprecation warning.
+
 Contributor setup: [CONTRIBUTING.md](https://github.com/misaid/linkedin-mcp/blob/main/CONTRIBUTING.md).

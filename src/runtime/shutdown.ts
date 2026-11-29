@@ -55,12 +55,14 @@ export interface DrainTarget {
   mutex: { close(): void; isIdle(): boolean };
   /** Dashboard sends still running (including their bookkeeping after the browser call). */
   sends: () => number;
+  /** Background chat runs still saving their final state. */
+  chatRuns?: () => number;
 }
 
 /**
- * Refuse new browser work, then wait until the mutex is idle and no dashboard send is running, so a
- * send that is mid-click finishes and records its message_sent before the browser closes. Bounded:
- * after `timeoutMs` it logs to stderr and returns. Returns true when idle was reached.
+ * Refuse new browser work, then wait until the mutex is idle, no dashboard send is running, and no
+ * background chat run is still finishing, so work finishes and records its outcome before the browser
+ * closes. Bounded: after `timeoutMs` it logs to stderr and returns. Returns true when idle was reached.
  */
 export async function drainBrowserWork(target: DrainTarget, opts: { timeoutMs?: number; pollMs?: number; log?: (m: string) => void } = {}): Promise<boolean> {
   target.mutex.close();
@@ -68,9 +70,12 @@ export async function drainBrowserWork(target: DrainTarget, opts: { timeoutMs?: 
   const pollMs = opts.pollMs ?? 25;
   const log = opts.log ?? ((m: string) => console.error(m));
   const deadline = Date.now() + timeoutMs;
-  while (!(target.mutex.isIdle() && target.sends() === 0)) {
+  while (!(target.mutex.isIdle() && target.sends() === 0 && (target.chatRuns?.() ?? 0) === 0)) {
     if (Date.now() >= deadline) {
-      log(`Shutdown: a browser action was still running after ${Math.ceil(timeoutMs / 1000)}s; closing anyway. Check LinkedIn for a message that may have been sent and run check_replies before sending again.`);
+      const stuck: string[] = [];
+      if (!target.mutex.isIdle() || target.sends() > 0) stuck.push('a browser action');
+      if ((target.chatRuns?.() ?? 0) > 0) stuck.push('a chat run');
+      log(`Shutdown: ${stuck.join(' and ') || 'work'} was still running after ${Math.ceil(timeoutMs / 1000)}s; closing anyway. Check LinkedIn for a message that may have been sent and run check_replies before sending again.`);
       return false;
     }
     await new Promise((resolve) => setTimeout(resolve, pollMs));

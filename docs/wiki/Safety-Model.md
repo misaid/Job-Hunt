@@ -1,6 +1,8 @@
 # Safety model
 
-**Safety, in one line:** single-use approvals that stay valid until sent or canceled; `[ ] < > { }` and look-alikes refused on every send path; placeholder, recipient, duplicate, pacing and quiet-hours checks at send time; a canceled approval is never sent; one MCP, one Chromium and one dashboard at a time; shutdown waits for a send in progress.
+**Safety, in one line:** single-use approvals that stay valid until sent or canceled; `[ ] < > { }` and look-alikes refused on every send path; placeholder, recipient, duplicate, pacing and quiet-hours checks at send time; a canceled approval is never sent; one MCP, one owned browser session (or deprecated Chromium fallback) and one dashboard at a time; shutdown waits for a send in progress.
+
+The extension browser owns one Chrome tab in the `jobhunt` group and is the default LinkedIn browser for `jobhunt serve`. MCP reaches it through a native host and an authenticated local WebSocket; the extension never listens for inbound connections. Bootstrap pins the exact Chrome extension origin and stores the auth token in a `0600` file beside the native host manifest. Queries and writes traverse open shadow roots only, with writes scoped to the verified card or conversation, so single-use approvals, caps, quiet hours, recipient checks and the browser queue apply unchanged. The old service-owned Chromium is retained as a deprecated fallback for explicit `JOBHUNT_BROWSER=headless` and stdio use; it is not deleted.
 
 ## Rules
 

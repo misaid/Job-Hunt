@@ -141,6 +141,33 @@ describe('shutdown drains an in-flight send', () => {
     await done;
     expect(order.at(-1)).toBe('exit0');
   });
+
+  it('waits for an active chat run to release its slot', async () => {
+    let runs = 1;
+    const target = {
+      mutex: { close: () => undefined, isIdle: () => true },
+      sends: () => 0,
+      chatRuns: () => runs,
+    };
+    const drain = drainBrowserWork(target, { pollMs: 5, timeoutMs: 100, log: () => undefined });
+    let done = false;
+    void drain.then(() => { done = true; });
+    await new Promise((r) => setTimeout(r, 25));
+    expect(done).toBe(false);
+    runs = 0;
+    expect(await drain).toBe(true);
+  });
+
+  it('names a stuck chat run in the timeout log', async () => {
+    const logs: string[] = [];
+    const ok = await drainBrowserWork({
+      mutex: { close: () => undefined, isIdle: () => true },
+      sends: () => 0,
+      chatRuns: () => 1,
+    }, { pollMs: 5, timeoutMs: 20, log: (m) => { logs.push(m); } });
+    expect(ok).toBe(false);
+    expect(logs.join('\n')).toMatch(/a chat run was still running/);
+  });
 });
 
 describe('createShutdown ordering with a drain', () => {
