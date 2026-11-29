@@ -33,9 +33,11 @@ function NeedYouKpi({ count, queued, rows }: { count: number; queued: number; ro
   return (
     <div data-kpi="need-you" className="surface-card card-pad flex flex-col gap-4 rounded-2xl bg-surface max-md:col-span-2 md:col-span-5 md:flex-row md:items-center md:justify-between md:gap-8">
       <div className="flex flex-col items-start gap-3">
-        <p className="flex items-baseline gap-2.5">
+        <p className="flex items-baseline gap-2.5 max-md:flex-wrap max-md:gap-y-1">
           <b className={`text-4xl font-extrabold tabular-nums ${count === 0 ? 'text-ink-muted' : 'text-ink'}`}><NumberTicker value={count} format={formatCount} /></b>
           <span className="text-base font-bold text-ink">{count === 1 ? "person is" : "people are"} waiting on you</span>
+          {/* On a phone the sum needs explaining right here; the footnote below is for the wider card. */}
+          {queued > count ? <span className="hidden text-sm font-semibold text-ink max-md:block">Categories add up to {formatCount(queued)} (lists overlap).</span> : null}
         </p>
         {count === 0 ? null : (
           <a href="#/outreach" className="link inline-flex min-h-10 items-center rounded-xl bg-primary px-4 text-sm font-bold text-primary-foreground">
@@ -48,14 +50,14 @@ function NeedYouKpi({ count, queued, rows }: { count: number; queued: number; ro
         {count === 0 ? <p className="empty text-sm text-ink-muted">Nothing needs you.</p> : (
           <ul className="grid gap-x-8 gap-y-1.5 text-sm md:grid-cols-2">
             {rows.map((row) => (
-              <li key={row.rung} className="flex items-center justify-between gap-3">
+              <li key={row.rung} className={`flex items-center justify-between gap-3${row.count === 0 ? ' max-md:hidden' : ''}`}>
                 <span className="text-ink-muted">{row.label}</span>
                 <span className={`min-w-6 rounded-full px-2 text-center text-xs font-bold tabular-nums ${row.count > 0 ? 'bg-surface-2 text-ink' : 'text-ink-muted'}`}>{row.count}</span>
               </li>
             ))}
           </ul>
         )}
-        {queued > count ? <p className="mt-2 text-xs text-ink-muted">Lists overlap, so they add up to {formatCount(queued)}.</p> : null}
+        {queued > count ? <p className="mt-2 text-xs text-ink-muted max-md:hidden">Lists overlap, so they add up to {formatCount(queued)}.</p> : null}
       </section>
     </div>
   );
