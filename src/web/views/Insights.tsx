@@ -6,16 +6,16 @@ import { NumberTicker } from '@/components/NumberTicker';
 import { formatCount, formatPercent } from '@/lib/format';
 import { HEAT_CLASS, HEAT_LEVELS, heatLevel, rateTone, RATE_TONE_CLASS } from '@/lib/heat';
 
-function Kpi({ id, label, icon: Icon, value, format, sub, hint, className = '' }: { id: string; label: string; icon: LucideIcon; value: number; format: (n: number) => string; sub?: string | undefined; hint?: string; className?: string }) {
+function Kpi({ id, label, icon: Icon, value, format, sub, hint, className = '', valueClassName, iconClassName }: { id: string; label: string; icon: LucideIcon; value: number; format: (n: number) => string; sub?: string | undefined; hint?: string; className?: string; valueClassName?: string; iconClassName?: string }) {
   return (
     <div data-kpi={id} className={`surface-card card-pad flex flex-col rounded-2xl bg-surface ${className}`} {...(hint === undefined ? {} : { title: hint })}>
       <div className="flex items-center gap-2">
-        <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-accent-soft text-accent-ink">
+        <span className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-accent-soft text-accent-ink ${iconClassName ?? ''}`}>
           <Icon className="h-3.5 w-3.5" aria-hidden="true" />
         </span>
         <small className="text-xs font-bold text-ink-muted">{label}</small>
       </div>
-      <b className={`mt-2 block text-2xl font-extrabold leading-tight tabular-nums ${value === 0 ? 'text-ink-muted' : 'text-ink'}`}><NumberTicker value={value} format={format} /></b>
+      <b className={`mt-2 block text-2xl font-extrabold leading-tight tabular-nums ${value === 0 ? 'text-ink-muted' : 'text-ink'} ${valueClassName ?? ''}`}><NumberTicker value={value} format={format} /></b>
       {/* Always one line tall, so every tile in the row has the same height whether or not it has something to add. */}
       <span className="mt-0.5 block min-h-4 text-xs tabular-nums text-ink-muted">{sub ?? '\u00a0'}</span>
     </div>
@@ -36,8 +36,6 @@ function NeedYouKpi({ count, queued, rows }: { count: number; queued: number; ro
         <p className="flex items-baseline gap-2.5 max-md:flex-wrap max-md:gap-y-1">
           <b className={`text-4xl font-extrabold tabular-nums ${count === 0 ? 'text-ink-muted' : 'text-ink'}`}><NumberTicker value={count} format={formatCount} /></b>
           <span className="text-base font-bold text-ink">{count === 1 ? "person is" : "people are"} waiting on you</span>
-          {/* On a phone the sum needs explaining right here; the footnote below is for the wider card. */}
-          {queued > count ? <span className="hidden text-sm font-semibold text-ink max-md:block">Categories add up to {formatCount(queued)} (lists overlap).</span> : null}
         </p>
         {count === 0 ? null : (
           <a href="#/outreach" className="link inline-flex min-h-10 items-center rounded-xl bg-primary px-4 text-sm font-bold text-primary-foreground">
@@ -99,6 +97,10 @@ export default function Insights(props: InsightsProps) {
           id="replied" label="Reply rate" icon={MessageCircle} value={totals.replyRate} format={formatPercent}
           sub={rateBasis(totals.replied, totals.replyRate, funnelCount('messaged'), 'messaged', 'replied')}
           hint="Replies that came after a message was sent, out of the people messaged. The funnel counts everyone who ever replied."
+          // Dead data is not a headline: on phones the empty rate and its icon step back so the
+          // basis line ("0 of 3 messaged") is what remains, quieter.
+          valueClassName={totals.replyRate === 0 ? 'max-md:hidden' : undefined}
+          iconClassName={totals.replyRate === 0 ? 'max-md:hidden' : undefined}
         />
         <Kpi id="discovered" label="People found" icon={Users} value={discovered} format={formatCount} sub={discovered > 0 ? `${formatCount(Math.max(0, discovered - totals.sent))} not contacted` : undefined} />
         <Kpi id="applied" label="Applications" icon={Briefcase} value={applied} format={formatCount} sub={`${formatCount(pastApplied)} past applied`} className="max-md:col-span-2" />
