@@ -122,3 +122,34 @@ describe('Insights on phones', () => {
     expect(html).toContain('data-chart="scores"');
   });
 });
+
+describe('Insights stat cards drop the phone shadow and keep a hierarchy', () => {
+  it('removes the drop shadow from stat cards on phones and uses a subtle border instead, desktop unchanged', () => {
+    show();
+    for (const id of ['sent', 'accepted', 'replied', 'discovered', 'applied']) {
+      const tile = kpi(id);
+      expect(tile.className).toContain('max-md:shadow-none');
+      expect(tile.className).toContain('max-md:border');
+      expect(tile.className).toContain('max-md:border-line');
+      // desktop markup untouched: no unscoped shadow removal or border classes
+      expect(tile.className).not.toMatch(/(^|\s)shadow-none(\s|$)/);
+      expect(tile.className).not.toMatch(/(^|\s)border-line(\s|$)/);
+      expect(tile.className).not.toMatch(/(^|\s)border(\s|$)/);
+    }
+  });
+
+  it('keeps soft elevation on the primary needs-attention card on phones', () => {
+    show();
+    const primary = kpi('need-you');
+    expect(primary.className).toContain('surface-card');
+    expect(primary.className).not.toContain('max-md:shadow-none');
+  });
+
+  it('gives the Open Outreach link a 44px phone height while keeping desktop sizing', () => {
+    show();
+    const link = screen.getByText('Open Outreach');
+    expect(link.className).toContain('max-md:min-h-[44px]');
+    expect(link.className).toContain('min-h-10');
+    expect(link.className).not.toMatch(/(^|\s)min-h-\[44px\](\s|$)/);
+  });
+});

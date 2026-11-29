@@ -8,7 +8,7 @@ import { HEAT_CLASS, HEAT_LEVELS, heatLevel, rateTone, RATE_TONE_CLASS } from '@
 
 function Kpi({ id, label, icon: Icon, value, format, sub, hint, className = '', valueClassName, iconClassName }: { id: string; label: string; icon: LucideIcon; value: number; format: (n: number) => string; sub?: string | undefined; hint?: string; className?: string; valueClassName?: string; iconClassName?: string }) {
   return (
-    <div data-kpi={id} className={`surface-card card-pad flex flex-col rounded-2xl bg-surface ${className}`} {...(hint === undefined ? {} : { title: hint })}>
+    <div data-kpi={id} className={`surface-card card-pad flex flex-col rounded-2xl bg-surface max-md:shadow-none max-md:border max-md:border-line ${className}`} {...(hint === undefined ? {} : { title: hint })}>
       <div className="flex items-center gap-2">
         <span className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-accent-soft text-accent-ink ${iconClassName ?? ''}`}>
           <Icon className="h-3.5 w-3.5" aria-hidden="true" />
@@ -38,7 +38,7 @@ function NeedYouKpi({ count, queued, rows }: { count: number; queued: number; ro
           <span className="text-base font-bold text-ink">{count === 1 ? "person is" : "people are"} waiting on you</span>
         </p>
         {count === 0 ? null : (
-          <a href="#/outreach" className="link inline-flex min-h-10 items-center rounded-xl bg-primary px-4 text-sm font-bold text-primary-foreground">
+          <a href="#/outreach" className="link inline-flex min-h-10 items-center rounded-xl bg-primary px-4 text-sm font-bold text-primary-foreground max-md:min-h-[44px]">
             Open Outreach
           </a>
         )}
