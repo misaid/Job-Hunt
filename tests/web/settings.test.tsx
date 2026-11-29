@@ -86,4 +86,21 @@ describe('Settings', () => {
     expect(html).toContain('Messages per day goal');
     expect(html).toContain('0 hides the ring');
   });
+
+  it('renders pacing cap number fields as obvious editable phone inputs with 44px targets', () => {
+    const html = renderToStaticMarkup(<Settings payload={payload} />);
+    // The cap values are real editable number inputs, not static read-only fills.
+    expect(html).toMatch(/value="10"/);
+    expect(html).toMatch(/value="40"/);
+    expect(html).toContain('type="number"');
+    // Visible border and background so the box reads as an input, with its label right above it.
+    expect(html).toContain('border');
+    expect(html).toContain('bg-surface-2');
+    expect(html).toContain('Invites per day');
+    expect(html).toContain('Invites per week');
+    expect(html).toContain('Messages per day');
+    // Phone-scoped 44px touch target: max-md is the phone breakpoint (≤767px), desktop untouched.
+    expect(html).toContain('max-md:h-11');
+    expect(html).toContain('max-md:leading-11');
+  });
 });

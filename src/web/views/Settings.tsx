@@ -18,7 +18,7 @@ function NumField({ value, onChange, min, max, scale = 1, className, ...rest }: 
     <input
       {...rest}
       // Match the line box to the field height: coarse pointers get a 44px box, so the value sits in its middle.
-      className={cn('leading-9 pointer-coarse:leading-11', className)}
+      className={cn('leading-9 pointer-coarse:leading-11 max-md:h-11 max-md:leading-11', className)}
       type="number"
       min={min}
       {...(max === undefined ? {} : { max })}
