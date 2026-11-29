@@ -102,5 +102,7 @@ describe('Settings', () => {
     // Phone-scoped 44px touch target: max-md is the phone breakpoint (≤767px), desktop untouched.
     expect(html).toContain('max-md:h-11');
     expect(html).toContain('max-md:leading-11');
+    // Constrained width so the value reads as an editable field, not an empty card.
+    expect(html).toContain('max-md:w-28');
   });
 });

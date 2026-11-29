@@ -13,7 +13,7 @@ import AppearanceCard from '@/views/AppearanceCard';
 import type { MePayload, ScheduledPayload, SettingsPayload, VariantsPayload } from '../../shared/api-contract';
 
 /** What you tune comes first (caps, how drafts sound, the message templates, how the dashboard looks); the read-only numbers come last. */
-const PANES = [['limits', 'Limits'], ['prompts', 'Prompts'], ['variants', 'Variants'], ['appearance', 'Themes'], ['usage', 'Usage & tokens'], ['you', 'Your data']] as const;
+const PANES = [['limits', 'Limits'], ['prompts', 'Prompts'], ['variants', 'Variants'], ['appearance', 'Themes'], ['usage', 'Usage & tokens', undefined, 'max-md:opacity-60 max-md:text-xs'], ['you', 'Your data', undefined, 'max-md:opacity-60 max-md:text-xs']] as const;
 type Pane = (typeof PANES)[number][0];
 
 /**
@@ -44,6 +44,10 @@ export default function SettingsHub({ reloadKey }: { reloadKey: number }) {
           options={PANES}
           className="max-md:!flex-wrap max-md:!overflow-visible max-md:justify-center"
         />
+        {/* Phone-only subtle label demoting the read-only tabs into an "Advanced" subsection. Hidden on desktop; markup/order unchanged there. */}
+        <div className="max-md:block hidden mt-2 mb-2 text-xs font-bold text-ink-muted tracking-wide uppercase max-md:w-full">
+          Advanced
+        </div>
       </div>
       <div hidden={pane !== 'limits'} className="pane-swap page-stack">
         {/* First in the pane Settings opens on, so "Open Settings" from the chat lands on it. */}

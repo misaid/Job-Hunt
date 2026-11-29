@@ -106,4 +106,22 @@ describe('SettingsHub section order', () => {
       expect(button.className).toContain('pointer-coarse:h-11');
     }
   });
+
+  it('demotes Usage & tokens and Your data into a phone-only Advanced subsection', async () => {
+    render(<SettingsHub reloadKey={0} />);
+    await screen.findByLabelText('Invites per day');
+    const group = screen.getByRole('group', { name: 'Settings section' });
+    // Desktop markup/order unchanged: all six tabs stay in one group, in order.
+    const buttons = [...group.querySelectorAll('button')].map((b) => b.textContent);
+    expect(buttons).toEqual(['Limits', 'Prompts', 'Variants', 'Themes', 'Usage & tokens', 'Your data']);
+    // Phone-only subtle label separating the read-only tabs: hidden on desktop, shown on phones.
+    const advanced = screen.getByText('Advanced');
+    expect(advanced.className).toContain('max-md:block');
+    expect(advanced.className).toContain('hidden');
+    // The read-only tabs are demoted on phones.
+    const usage = screen.getByRole('button', { name: 'Usage & tokens' });
+    const you = screen.getByRole('button', { name: 'Your data' });
+    expect(usage.className).toContain('max-md:opacity-60');
+    expect(you.className).toContain('max-md:opacity-60');
+  });
 });
