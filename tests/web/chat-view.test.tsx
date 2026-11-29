@@ -49,6 +49,8 @@ let messageStatus: number;
 let messageError: string;
 /** When set, the chat creation request waits for it (and still answers 201 once it resolves). */
 let createGate: Promise<void> | null;
+/** When set, the message POST waits for it before claiming the run and answering 202. */
+let messageGate: Promise<void> | null;
 
 /** Arms the mock run: the POST sees `running`, and `finishRun()` moves it to its terminal state. */
 function armRun(text: string): void {
@@ -74,6 +76,21 @@ function armRun(text: string): void {
   if (autoFinish) queueMicrotask(finishRun);
 }
 
+/** The gated POST honours AbortSignal the way fetch does, so a Stop really stops the request we made. */
+function waitForGate(gate: Promise<void> | null, signal?: AbortSignal | null): Promise<void> {
+  if (gate === null) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const onAbort = (): void => reject(new DOMException('Aborted', 'AbortError'));
+    if (signal?.aborted) { onAbort(); return; }
+    signal?.addEventListener('abort', onAbort, { once: true });
+    const done = (fn: () => void): void => {
+      signal?.removeEventListener('abort', onAbort);
+      fn();
+    };
+    gate.then(() => done(() => resolve()), (err: unknown) => done(() => reject(err)));
+  });
+}
+
 beforeEach(() => {
   window.location.hash = '#/chat';
   connection = { connected: true, last4: 'a91f', model: 'anthropic/claude-sonnet-5.5', maxSteps: 20, maxSpendUsd: 0.5 };
@@ -92,6 +109,7 @@ beforeEach(() => {
   messageStatus = 200;
   messageError = '';
   createGate = null;
+  messageGate = null;
   vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
     const url = String(input).split('?')[0] as string;
     const method = init?.method ?? 'GET';
@@ -112,6 +130,7 @@ beforeEach(() => {
     }
     if (url === '/api/chat/chats') return ok({ chats });
     if (url === `/api/chat/chats/${CHAT_ID}/messages`) {
+      await waitForGate(messageGate, init?.signal);
       if (messageStatus !== 200) return ok({ error: messageError, code: 'IN_FLIGHT' }, messageStatus);
       const { text } = JSON.parse(String(init?.body)) as { text: string };
       armRun(text);
@@ -248,6 +267,28 @@ describe('Chat tab', () => {
     await ask('Which roles fit me?');
     fireEvent.click(await screen.findByRole('button', { name: 'Stop this run' }));
     await waitFor(() => expect(fetches).toContain('POST /api/chat/cancel'));
+    expect(await screen.findByText(/You stopped this run/)).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Stop this run' })).toBeNull());
+  });
+
+  it('Stop before the 202 cancels the run after the POST resolves', async () => {
+    autoFinish = false;
+    initialEvents = RUN_EVENTS.slice(0, 2);
+    completion = {
+      events: [RUN_EVENTS[0]!, { type: 'finish', summary: { runId: 'r_1', stop: 'cancelled', steps: 1, spendUsd: 0.01, spendEstimated: false, promptTokens: 100, completionTokens: 0 } }],
+      text: '',
+    };
+    let releaseMessage!: () => void;
+    messageGate = new Promise<void>((resolve) => { releaseMessage = resolve; });
+    render(<App />);
+    await ask('Which roles fit me?');
+    await waitFor(() => expect(fetches).toContain(`POST /api/chat/chats/${CHAT_ID}/messages`));
+    fireEvent.click(await screen.findByRole('button', { name: 'Stop this run' }));
+    // The cancel route must not race ahead of the server claiming the run.
+    expect(fetches).not.toContain('POST /api/chat/cancel');
+    await act(async () => { releaseMessage(); });
+    await waitFor(() => expect(fetches).toContain('POST /api/chat/cancel'));
+    await waitFor(() => expect(activeRun).toBeNull());
     expect(await screen.findByText(/You stopped this run/)).toBeTruthy();
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Stop this run' })).toBeNull());
   });

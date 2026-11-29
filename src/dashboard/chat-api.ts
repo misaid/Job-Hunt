@@ -399,7 +399,7 @@ async function sendMessage(ctx: ChatRouteContext, host: ChatHost, dataDir: strin
   }
 
   json(res, 202, { chatId, runId } satisfies ChatMessageAcceptedPayload);
-  void runChat({ host, dataDir, chat, run, key, modelName: config.model, config, text, startedAt, initial });
+  void runChat({ host, dataDir, chat, run, key, modelName: config.model, config, text, initial });
 }
 
 interface RunChatArgs {
@@ -412,13 +412,12 @@ interface RunChatArgs {
   modelName: string;
   config: ChatConfig;
   text: string;
-  startedAt: string;
   initial: ChatRunState;
 }
 
 /** Owns the run after the 202: polls see its state change, and the saved answer arrives at the end. */
 async function runChat(args: RunChatArgs): Promise<void> {
-  const { host, dataDir, chat, run, key, modelName, config, text, startedAt, initial } = args;
+  const { host, dataDir, chat, run, key, modelName, config, text, initial } = args;
   const state: ChatRunState = redactDeep({ ...initial }, key);
   const texts: string[] = [];
   const sink = traceSink(dataDir, chat.id, run.runId);
