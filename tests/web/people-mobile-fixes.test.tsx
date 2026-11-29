@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup, render } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { SortHeader } from '@/components/SortableHeader';
 import { FilterBar, type FilterGroup } from '@/components/FilterBar';
@@ -118,5 +118,48 @@ describe('People phone-only fixes', () => {
       expect(legend!.className).toContain('hidden');
       expect(document.body.textContent).toContain('Ring = status');
     });
+  });
+});
+
+describe('score column on phones', () => {
+  it('hides the per-row progress bar but keeps the score', () => {
+    const html = renderToStaticMarkup(<People payload={{ people: [person()] }} />);
+    const scoreAt = html.indexOf('>72<');
+    expect(scoreAt).toBeGreaterThanOrEqual(0);
+    const cellStart = html.lastIndexOf('<td', scoreAt);
+    const cellEnd = html.indexOf('</td>', scoreAt);
+    const scoreCell = html.slice(cellStart, cellEnd + 5);
+    expect(scoreCell).toContain('>72<');
+    expect(scoreCell).toContain('max-md:hidden');
+  });
+
+  it('keeps one vertically centered 44x44 trailing action per row', () => {
+    render(<People payload={{ people: [person()] }} onOpen={() => {}} />);
+    const row = document.querySelector('tr[data-person="p1"]') as HTMLTableRowElement;
+    const trailing = row.lastElementChild as HTMLTableCellElement;
+    const actions = [...trailing.querySelectorAll('a, button')];
+    expect(actions).toHaveLength(1);
+    const link = actions[0] as HTMLAnchorElement;
+    expect(link.getAttribute('href')).toBe('https://example.test/ada');
+    expect(link.getAttribute('aria-label')).toBe('Open LinkedIn profile');
+    // A named, 44x44 touch target, vertically centered with the row.
+    expect(link.className).toContain('pointer-coarse:h-11');
+    expect(link.className).toContain('pointer-coarse:w-11');
+    expect(trailing.firstElementChild?.className).toContain('flex');
+    expect(trailing.firstElementChild?.className).toContain('items-center');
+  });
+});
+
+describe('sort buttons on phones', () => {
+  it('gives Name and Score sort buttons min-w-11 so they are 44x44 without changing desktop widths', () => {
+    render(<People payload={{ people: [person()] }} />);
+    const name = screen.getByRole('button', { name: /^name$/i });
+    const score = screen.getByRole('button', { name: /^score$/i });
+    expect(name.closest('th')?.className).toContain('min-w-11');
+    expect(score.closest('th')?.className).toContain('min-w-11');
+    // Desktop classes are untouched.
+    expect(name.closest('th')?.className).toContain('md:w-[22%]');
+    expect(score.closest('th')?.className).toContain('w-14');
+    expect(score.closest('th')?.className).toContain('md:w-[6%]');
   });
 });

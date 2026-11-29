@@ -89,8 +89,10 @@ describe('People phone layout', () => {
     const chevron = trailing.querySelector('div.row-quick > svg') as SVGElement | null;
     expect(chevron?.getAttribute('class') ?? '').toContain('max-md:hidden');
 
-    // The score still reads next to the two lines, number above its bar.
+    // The score still reads next to the two lines; the per-row bar is hidden on phones.
     expect(row.textContent).toContain('72');
-    expect(trailing.previousElementSibling?.querySelector('span[aria-hidden="true"]')).toBeTruthy();
+    const bar = trailing.previousElementSibling?.querySelector('span[aria-hidden="true"]');
+    expect(bar).toBeTruthy();
+    expect(bar!.className).toContain('max-md:hidden');
   });
 });

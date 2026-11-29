@@ -235,7 +235,7 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
                 label="Name"
                 active={sort?.key === 'name'}
                 direction={sort?.key === 'name' ? sort.dir : 'asc'}
-                className="md:w-[22%]"
+                className="min-w-11 md:w-[22%]"
                 onClick={() => toggleSort('name')}
               />
               <TableHead className="hidden h-8 w-[20%] px-2 text-xs md:table-cell">headline</TableHead>
@@ -255,7 +255,7 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
                 align="right"
                 active={sort?.key === 'score'}
                 direction={sort?.key === 'score' ? sort.dir : 'desc'}
-                className="w-14 md:w-[6%]"
+                className="w-14 min-w-11 md:w-[6%]"
                 onClick={() => toggleSort('score')}
               />
               <TableHead className="h-8 w-16 px-1 text-xs md:w-[4%]" />
@@ -321,7 +321,7 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
                     // The number and its bar share one 40px column, so the digits end where the bar ends.
                     <span className="ml-auto flex w-10 flex-col gap-1">
                       <span className="block text-right text-[13px] font-semibold leading-4 text-ink">{formatCount(person.score)}</span>
-                      <span aria-hidden="true" className="block h-1.5 w-full overflow-hidden rounded-full bg-line">
+                      <span aria-hidden="true" className="block h-1.5 w-full overflow-hidden rounded-full bg-line max-md:hidden">
                         <span className={`block h-full rounded-full ${SCORE_BAR[fitTone(person.score)]}`} style={{ width: `${Math.min(100, Math.max(0, person.score))}%` }} />
                       </span>
                     </span>
