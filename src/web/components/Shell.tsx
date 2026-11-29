@@ -92,6 +92,7 @@ function Ring({ id, label, value, goal }: { id: string; label: string; value: nu
           <circle className={goalFraction(value, goal) === 0 ? 'hidden max-md:block' : undefined} cx="22" cy="22" r="17" fill="none" stroke="var(--jh-line)" strokeWidth="5" />
           {goalFraction(value, goal) === 0 ? null : (
             <motion.circle
+              className="max-md:[stroke:var(--jh-accent)]"
               cx="22" cy="22" r="17" fill="none" stroke={done ? 'var(--jh-mint)' : 'var(--jh-accent)'} strokeWidth="5" strokeLinecap="round" transform="rotate(-90 22 22)"
               initial={false} animate={{ pathLength: goalFraction(value, goal) }} transition={{ duration: calm === true ? 0 : 0.3, ease: [0.23, 1, 0.32, 1] }}
             />
@@ -287,7 +288,7 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, r
                 aria-label="Search and jump"
                 aria-haspopup="dialog"
                 aria-keyshortcuts="Control+K Meta+K"
-                className="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg bg-surface px-2 text-ink-muted outline-none hover:text-ink focus-visible:ring-2 focus-visible:ring-ring sm:h-7 pointer-coarse:h-11 pointer-coarse:min-w-11"
+                className="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg bg-surface px-2 text-ink-muted outline-none hover:text-ink focus-visible:ring-2 focus-visible:ring-ring sm:h-7 pointer-coarse:h-11 pointer-coarse:min-w-11 max-md:hidden"
                 onClick={onPalette}
               >
                 <Search className="h-3.5 w-3.5" aria-hidden="true" />
@@ -299,7 +300,7 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, r
             <button
               type="button"
               aria-label={`Theme: ${theme}. Switch to ${NEXT_THEME[theme]}`}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-surface text-ink-muted hover:text-ink pointer-coarse:h-11 pointer-coarse:w-11"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-surface text-ink-muted hover:text-ink pointer-coarse:h-11 pointer-coarse:w-11 max-md:hidden"
               onClick={() => onTheme(NEXT_THEME[theme])}
             >
               {THEME_ICON[theme]}

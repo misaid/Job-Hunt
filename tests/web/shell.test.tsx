@@ -8,7 +8,7 @@ const interview = { jobId: 'j1', title: 'Data Engineer', company: 'Acme', at: '2
 const visibleText = (html: string): string => html.replace(/<[^>]*>/g, '');
 
 const render = (needCount: number, extra: { goals?: typeof goals; nextInterview?: typeof interview | null; browserQueue?: { holding: string | null; waiting: number } } = {}) => renderToStaticMarkup(
-  <Shell tab="board" onTab={() => {}} needCount={needCount} generatedAt={null} onRefresh={() => {}} theme="light" onTheme={() => {}} goals={extra.goals ?? null} nextInterview={extra.nextInterview ?? null} browserQueue={extra.browserQueue}>
+  <Shell tab="board" onTab={() => {}} needCount={needCount} generatedAt={null} onRefresh={() => {}} onPalette={() => {}} theme="light" onTheme={() => {}} goals={extra.goals ?? null} nextInterview={extra.nextInterview ?? null} browserQueue={extra.browserQueue}>
     <p>body</p>
   </Shell>,
 );
@@ -93,6 +93,13 @@ describe('Shell', () => {
     const html = render(0, { goals: { applied: { value: 6, goal: 5 }, invites: { value: 1, goal: 15 }, messages: { value: 0, goal: 5 } } });
     expect(html).toMatch(/data-ring="applied"[\s\S]*?class="goal-check[^\"]*max-md:hidden"/);
     expect(html).toMatch(/data-ring="messages"[\s\S]*?<circle class="max-md:hidden" cx="22" cy="22" r="17"/);
+    expect(html).toMatch(/data-ring="applied"[\s\S]*?max-md:\[stroke:var\(--jh-accent\)\]/);
+  });
+
+  it('hides the duplicate header search and theme controls on phones', () => {
+    const html = render(0);
+    expect(html).toMatch(/aria-label="Search and jump"[^>]*class="[^\"]*max-md:hidden/);
+    expect(html).toMatch(/aria-label="Theme: light\. Switch to dark"[^>]*class="[^\"]*max-md:hidden/);
   });
 
   it('shows the next interview, and nothing when there is none', () => {
