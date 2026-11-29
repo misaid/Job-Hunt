@@ -34,7 +34,10 @@ export function SortHeader({ label, active, direction, onClick, className, align
       >
         {/* The cell's first-letter rule does not reach into a button, so the label carries its own. */}
         <span className="inline-block first-letter:uppercase">{label}</span>
-        <Icon className={`h-3 w-3 ${active ? '' : 'opacity-40'}`} aria-hidden="true" />
+        <Icon
+          className={`h-3 w-3 ${active ? '' : 'opacity-40 max-md:hidden'}`}
+          aria-hidden="true"
+        />
       </button>
     </TableHead>
   );

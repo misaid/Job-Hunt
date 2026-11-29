@@ -219,6 +219,11 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
           </div>
         </div>
       )}
+      {/* Phone-only: the status column is hidden on phones, so the avatar ring is the per-row status cue.
+          Explain what it means — a colored ring = a status is set, a plain circle = new / not reached out. */}
+      <p className="max-md:block hidden mt-3 text-[10px] text-muted-foreground" aria-hidden="true">
+        Ring = status · plain = new
+      </p>
       {filtered.length === 0 ? (
         <FilterEmptyState message="No one matches these filters." onClear={clearAll} />
       ) : (

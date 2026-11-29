@@ -94,8 +94,12 @@ export function FilterBar({
               'filter-chip inline-flex min-h-7 items-center gap-1.5 rounded-full py-0.5 pl-2.5 pr-1 text-[11px] font-semibold pointer-coarse:min-h-11 pointer-coarse:pl-3.5 pointer-coarse:pr-1.5 pointer-coarse:text-xs',
               compact && 'max-md:shrink-0',
               active
-                // Selected: the fill carries the tone (the accent by default). No halo or lift.
-                ? (tone ?? 'bg-primary text-primary-foreground')
+                // Selected: the fill carries the tone (the accent by default). On phones a matching inset
+                // ring makes the applied chip unmistakable; desktop classes are untouched.
+                ? cn(
+                    tone ?? 'bg-primary text-primary-foreground',
+                    'max-md:ring-2 max-md:ring-inset max-md:ring-current'
+                  )
                 : 'bg-surface-2 text-ink-muted shadow-[inset_0_0_0_1px_var(--jh-line)] hover:bg-accent hover:text-accent-foreground'
             )}
           >
