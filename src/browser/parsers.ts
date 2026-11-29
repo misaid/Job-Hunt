@@ -567,21 +567,26 @@ function directionFromSender(opening: string, item: string): 'in' | 'out' | null
 
 /**
  * Read the delivered messages out of an open LinkedIn conversation. Direction comes from the item class, or from
- * the sender link when the class is silent; an item that is neither, a draft, a GIF or an empty-state item has no
- * body and is skipped. `dayLabel` is the date heading in force for the item, in LinkedIn's own words.
+ * the sender link when the class is silent. LinkedIn groups several messages sent together under one sender link,
+ * so a later item in that group has neither a class nor a link: it inherits the last known sender until another
+ * item establishes one. A draft, a GIF or an empty-state item has no body and is skipped. `dayLabel` is the date
+ * heading in force for the item, in LinkedIn's own words.
  */
 export function parseThreadHtml(html: string): ThreadMessage[] {
   const messages: ThreadMessage[] = [];
   const headings = [...html.matchAll(THREAD_DAY_HEADING)].map((m) => ({ at: m.index ?? 0, label: htmlFragmentToText(m[1] ?? '') }));
   const starts = [...html.matchAll(THREAD_ITEM_START)];
+  let groupDirection: 'in' | 'out' | null = null;
   for (const [index, match] of starts.entries()) {
     const classes = match[1] ?? '';
     const itemStart = match.index ?? 0;
     const begin = itemStart + match[0].length;
     const item = html.slice(begin, starts[index + 1]?.index ?? html.length);
-    const direction = /\bmsg-s-event-listitem--other\b/.test(classes)
+    const explicitDirection = /\bmsg-s-event-listitem--other\b/.test(classes)
       ? 'in'
       : /\bmsg-s-event-listitem--self\b/.test(classes) ? 'out' : directionFromSender(match[0], item);
+    if (explicitDirection !== null) groupDirection = explicitDirection;
+    const direction = explicitDirection ?? groupDirection;
     if (direction === null) continue;
     const body = THREAD_BODY.exec(item);
     const text = body ? htmlFragmentToText(body[2] ?? '') : '';
