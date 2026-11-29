@@ -2,8 +2,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { ApiError, errorMessageFrom, sendJson } from './api.js';
 import { authHeaders } from './token.js';
 import type {
-  ChatAgentEvent, ChatChangeEntry, ChatChangesPayload, ChatConnectionPayload, ChatListItem, ChatListPayload, ChatPayload, ChatRunSummary,
-  ChatStreamLine, ChatTurn,
+  ChatActiveRunPayload, ChatAgentEvent, ChatChangeEntry, ChatChangesPayload, ChatConnectionPayload, ChatListItem, ChatListPayload,
+  ChatMessageAcceptedPayload, ChatPayload, ChatRunPayload, ChatRunState, ChatRunSummary, ChatTurn,
 } from '../../shared/api-contract';
 
 /**
@@ -127,7 +127,7 @@ export async function downloadFile(path: string, filename: string): Promise<void
 }
 
 const chatPath = (id: string): string => `/api/chat/chats/${encodeURIComponent(id)}`;
-const DROPPED = 'The connection to the chat dropped before the run finished. What was done so far is saved; reload the chat to see it.';
+const RUN_POLL_MS = 200;
 
 export function ChatProvider({ draftsWaiting, children }: { draftsWaiting: number; children: ReactNode }) {
   const [connection, setConnection] = useState<ChatConnectionPayload | null>(null);
@@ -145,15 +145,27 @@ export function ChatProvider({ draftsWaiting, children }: { draftsWaiting: numbe
 
   const activeIdRef = useRef<string | null>(null);
   const runningRef = useRef(false);
-  const abortRef = useRef<AbortController | null>(null);
+  /** The server-owned run this view is following; it survives a reload or a change of tab. */
+  const runRef = useRef<{ chatId: string; runId: string } | null>(null);
+  const pollRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pollFailuresRef = useRef(0);
   /** Stop was pressed during this send; a send still creating its chat must not post the message afterwards. */
   const stopRequestedRef = useRef(false);
-  /** The message POST has gone out, so the server owns the run and the cancel route is how to stop it. */
-  const streamStartedRef = useRef(false);
+  /** The 202 has been read, so the server owns the run and the cancel route is the only way to stop it. */
+  const messagePostedRef = useRef(false);
   const mounted = useRef(true);
+  const stopPolling = useCallback((): void => {
+    if (pollRef.current !== null) {
+      clearTimeout(pollRef.current);
+      pollRef.current = null;
+    }
+  }, []);
   useEffect(() => {
     mounted.current = true;
-    return () => { mounted.current = false; abortRef.current?.abort(); };
+    return () => {
+      mounted.current = false;
+      if (pollRef.current !== null) clearTimeout(pollRef.current);
+    };
   }, []);
 
   const loadConnection = useCallback(async (): Promise<void> => {
@@ -199,7 +211,106 @@ export function ChatProvider({ draftsWaiting, children }: { draftsWaiting: numbe
     void loadChanges(id);
   }, [loadChanges]);
 
-  useEffect(() => { void loadConnection(); void loadList(); }, [loadConnection, loadList]);
+  const clearRun = useCallback((): void => {
+    runningRef.current = false;
+    runRef.current = null;
+    messagePostedRef.current = false;
+    stopPolling();
+    if (!mounted.current) return;
+    setRunning(false);
+    setRunChatId(null);
+    setLiveEvents([]);
+    setPendingText(null);
+  }, [stopPolling]);
+
+  /** A terminal state is the end of the poll: read back what the server saved before dropping the live view. */
+  const finishRun = useCallback(async (state: ChatRunState, chatId: string): Promise<void> => {
+    stopPolling();
+    if (!mounted.current) return;
+    if (activeIdRef.current === chatId) await loadChat(chatId);
+    void loadList();
+    if (state.error !== undefined) setError({ message: state.error, kind: 'other' });
+    // The views clear this themselves when the finished chat is actually being looked at.
+    setUnreadReplyChatId(chatId);
+    clearRun();
+  }, [clearRun, loadChat, loadList, stopPolling]);
+
+  const pollRun = useCallback(async (chatId: string, runId: string): Promise<void> => {
+    pollRef.current = null;
+    const stillThisRun = (): boolean => mounted.current && runRef.current?.chatId === chatId && runRef.current.runId === runId;
+    if (!stillThisRun()) return;
+    try {
+      const res = await fetch(`${chatPath(chatId)}/runs/${encodeURIComponent(runId)}`, {
+        credentials: 'same-origin', headers: authHeaders(),
+      });
+      if (!stillThisRun()) return;
+      const text = await res.text();
+      if (!stillThisRun()) return;
+      if (!res.ok) {
+        pollFailuresRef.current += 1;
+        const detail = errorMessageFrom(text, res.status);
+        if (res.status === 404 || pollFailuresRef.current >= 3) {
+          clearRun();
+          if (mounted.current) setError({ message: detail, kind: 'other' });
+          return;
+        }
+      } else {
+        const state = JSON.parse(text) as ChatRunPayload;
+        pollFailuresRef.current = 0;
+        if (state.chatId !== chatId || state.runId !== runId) return;
+        setLiveEvents(Array.isArray(state.events) ? state.events : []);
+        setPendingText(state.pendingText);
+        if (state.status !== 'running') {
+          await finishRun(state, chatId);
+          return;
+        }
+      }
+    } catch (err) {
+      pollFailuresRef.current += 1;
+      if (pollFailuresRef.current >= 3) {
+        clearRun();
+        if (mounted.current) setError({ message: err instanceof Error ? err.message : String(err), kind: 'other' });
+        return;
+      }
+    }
+    if (stillThisRun()) pollRef.current = setTimeout(() => { void pollRun(chatId, runId); }, RUN_POLL_MS);
+  }, [clearRun, finishRun]);
+
+  /** Follow a run the server already owns: our own 202, a 409 naming another chat's run, or an active run on mount. */
+  const attachRun = useCallback((chatId: string, runId: string, pendingText?: string): void => {
+    stopPolling();
+    pollFailuresRef.current = 0;
+    runRef.current = { chatId, runId };
+    messagePostedRef.current = true;
+    runningRef.current = true;
+    setRunning(true);
+    setRunChatId(chatId);
+    setLiveEvents([]);
+    setPendingText(pendingText ?? '');
+    setError(null);
+    if (activeIdRef.current !== chatId) {
+      activeIdRef.current = chatId;
+      setActiveId(chatId);
+      setActive(null);
+    }
+    void loadChat(chatId);
+    void pollRun(chatId, runId);
+  }, [loadChat, pollRun, stopPolling]);
+
+  useEffect(() => {
+    void loadConnection();
+    void loadList();
+    void getJson<ChatActiveRunPayload>('/api/chat/runs/active').then(({ run }) => {
+      if (run !== null && runRef.current === null && mounted.current) attachRun(run.chatId, run.runId);
+    }).catch(() => undefined);
+  }, [attachRun, loadConnection, loadList]);
+
+  /** Ask the server to stop a run. No local abort: a tab going away must never be what stops the run. */
+  const requestCancel = useCallback((): void => {
+    void sendJson('POST', '/api/chat/cancel').catch((err: unknown) => {
+      if (mounted.current) setError({ message: err instanceof Error ? err.message : String(err), kind: 'other' });
+    });
+  }, []);
 
   const select = useCallback((id: string | null): void => {
     activeIdRef.current = id;
@@ -246,13 +357,11 @@ export function ChatProvider({ draftsWaiting, children }: { draftsWaiting: numbe
     if (message === '' || runningRef.current) return;
     runningRef.current = true;
     stopRequestedRef.current = false;
-    streamStartedRef.current = false;
+    messagePostedRef.current = false;
     setRunning(true);
     setError(null);
     setLiveEvents([]);
     setPendingText(message);
-    const controller = new AbortController();
-    abortRef.current = controller;
     let chatId = activeIdRef.current;
     setRunChatId(chatId);
     try {
@@ -269,74 +378,64 @@ export function ChatProvider({ draftsWaiting, children }: { draftsWaiting: numbe
       }
       // Stop was pressed while the chat was being created: no run exists on the server, so do not start one.
       if (stopRequestedRef.current) return;
-      streamStartedRef.current = true;
+
       const res = await fetch(`${chatPath(chatId)}/messages`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', ...authHeaders() },
         body: JSON.stringify({ text: message }),
         credentials: 'same-origin',
-        signal: controller.signal,
       });
+      const raw = await res.text();
+      let payload: unknown = null;
+      try {
+        payload = raw === '' ? null : JSON.parse(raw) as unknown;
+      } catch {
+        // The server's message below is more useful than a parse error.
+      }
+      const record = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+      const acceptedPayload = payload as Partial<ChatMessageAcceptedPayload>;
+      const accepted = record(payload) && typeof acceptedPayload.chatId === 'string' && typeof acceptedPayload.runId === 'string';
+
       if (!res.ok) {
-        const detail = errorMessageFrom(await res.text(), res.status);
+        // A 409 naming the run already going lets this tab follow it; an older server without that body does not.
+        const busyRun = res.status === 409 && record(payload) ? payload.run : null;
+        if (record(busyRun) && typeof busyRun.chatId === 'string' && typeof busyRun.runId === 'string') {
+          // A stop during the POST applies to the run that refused this message; follow it so its saved stop is shown.
+          attachRun(busyRun.chatId, busyRun.runId, message);
+          if (stopRequestedRef.current) requestCancel();
+          return;
+        }
         const kind: ChatErrorKind = res.status === 400 ? 'settings' : res.status === 409 ? 'busy' : 'other';
-        if (mounted.current) setError({ message: detail, kind });
+        if (mounted.current) setError({ message: errorMessageFrom(raw, res.status), kind });
         return;
       }
-      if (res.body === null) throw new Error('no body');
-      // A response can also end cleanly with no result line (the server's bug path, a proxy cutting it): say so.
-      let ended = false;
-      await readNdjson<ChatStreamLine>(res.body, (line) => {
-        if (line.type === 'saved' || line.type === 'error') ended = true;
-        if (!mounted.current) return;
-        if (line.type === 'saved') {
-          setActive((prev) => (prev !== null && prev.id === line.chatId ? { ...prev, title: line.title, turns: [...prev.turns, ...line.turns] } : prev));
-          setChats((prev) => prev.map((c) => (c.id === line.chatId ? { ...c, title: line.title } : c)));
-          setLiveEvents([]);
-          setPendingText(null);
-        } else if (line.type === 'error') {
-          setError({ message: line.error, kind: 'other' });
-        } else {
-          setLiveEvents((prev) => [...prev, line]);
-        }
-      });
-      if (!ended && !controller.signal.aborted && mounted.current) setError({ message: DROPPED, kind: 'other' });
+      if (!accepted) {
+        if (mounted.current) setError({ message: 'The chat accepted the message but did not start a run.', kind: 'other' });
+        return;
+      }
+      messagePostedRef.current = true;
+      attachRun(acceptedPayload.chatId as string, acceptedPayload.runId as string, message);
+      // Stop landed while the POST was in flight: the run exists now, so stop it there and show what it saved.
+      if (stopRequestedRef.current) requestCancel();
     } catch (err) {
       if (!mounted.current) return;
-      if (controller.signal.aborted) return;
-      // A refused chat creation carries the server's message; anything else is the stream breaking off.
-      setError(err instanceof ApiError ? { message: err.message, kind: 'other' } : { message: DROPPED, kind: 'other' });
+      setError({ message: err instanceof ApiError ? err.message : err instanceof Error ? err.message : String(err), kind: 'other' });
     } finally {
-      if (abortRef.current === controller) abortRef.current = null;
-      runningRef.current = false;
-      if (mounted.current) {
-        // History is what the server saved: read it back before the live turn goes away, so nothing flickers.
-        if (chatId !== null && activeIdRef.current === chatId) await loadChat(chatId);
-        void loadList();
-        if (mounted.current) {
-          // The run is over (answered, failed or stopped): its chat has something new until it is looked at.
-          if (chatId !== null && !controller.signal.aborted) setUnreadReplyChatId(chatId);
-          setRunning(false);
-          setRunChatId(null);
-          setLiveEvents([]);
-          setPendingText(null);
-        }
-      }
+      void loadList();
+      // `attachRun` owns the state from here; only clear it when no run was actually started.
+      if (runRef.current === null) clearRun();
     }
-  }, [loadChat, loadList]);
+  }, [attachRun, clearRun, loadList, requestCancel]);
 
   const cancel = useCallback((): void => {
     if (!runningRef.current) return;
     stopRequestedRef.current = true;
-    // Before the message is posted there is no server run to cancel: drop the local request and let `send` stop.
-    if (!streamStartedRef.current) {
-      abortRef.current?.abort();
-      return;
-    }
-    // The server stops the run and still streams the saved turns, so the stream ends on its own. If the stop
-    // request itself fails, dropping the stream stops the run too (the server cancels when the browser leaves).
-    sendJson('POST', '/api/chat/cancel').catch(() => abortRef.current?.abort());
-  }, []);
+    // The POST is still in flight. Let its 202 handler do the cancel: a request sent now could reach the server
+    // before the run is claimed, and aborting the POST would leave that handler no chance to retry.
+    if (!messagePostedRef.current) return;
+    // Only this explicit stop cancels the backend run. The poll sees its saved turns.
+    requestCancel();
+  }, [requestCancel]);
 
   const dismissError = useCallback((): void => setError(null), []);
   const markSeen = useCallback((): void => setUnreadReplyChatId(null), []);

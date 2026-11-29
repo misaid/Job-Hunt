@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import App from '@/App';
-import type { ChatAgentEvent, ChatConnectionPayload, ChatListItem, ChatPayload, ChatStreamLine, ChatTurn } from '../../src/shared/api-contract';
+import type { ChatAgentEvent, ChatConnectionPayload, ChatListItem, ChatPayload, ChatRunPayload, ChatTurn } from '../../src/shared/api-contract';
 
 const CHAT_ID = 'c_00000000000000b1';
 let pendingApprovals: number;
@@ -29,19 +29,26 @@ let connection: ChatConnectionPayload;
 let stored: ChatPayload;
 let list: ChatListItem[];
 const OTHER_ID = 'c_00000000000000b2';
-let release: () => void;
+let activeRun: { chatId: string; runId: string } | null;
+let runState: ChatRunPayload;
+let finishRun: () => void;
 
-/** The first event goes out at once; the rest wait for `release()`, so the run stays in progress until the test lets it end. */
-function heldBody(lines: ChatStreamLine[]): ReadableStream<Uint8Array> {
-  const enc = new TextEncoder();
-  return new ReadableStream<Uint8Array>({
-    async start(controller) {
-      controller.enqueue(enc.encode(`${JSON.stringify(lines[0])}\n`));
-      await new Promise<void>((resolve) => { release = resolve; });
-      controller.enqueue(enc.encode(lines.slice(1).map((l) => JSON.stringify(l)).join('\n')));
-      controller.close();
-    },
-  });
+/** Arms the mock run: the POST sees `running`, and `finishRun()` moves it to the saved answer. */
+function armRun(text: string): void {
+  activeRun = { chatId: CHAT_ID, runId: 'r_1' };
+  runState = {
+    chatId: CHAT_ID, runId: 'r_1', status: 'running', startedAt: new Date().toISOString(), endedAt: null,
+    pendingText: text, events: RUN_EVENTS.slice(0, 1),
+  };
+  finishRun = () => {
+    if (activeRun === null) return;
+    runState = {
+      ...runState, status: 'finished', endedAt: new Date().toISOString(), events: RUN_EVENTS,
+      summary: { runId: 'r_1', stop: 'done', steps: 1, spendUsd: 0.01, spendEstimated: false, promptTokens: 100, completionTokens: 10 },
+    };
+    stored = { ...stored, title: 'Which roles fit me?', turns: turns() };
+    activeRun = null;
+  };
 }
 
 beforeEach(() => {
@@ -49,7 +56,12 @@ beforeEach(() => {
   pendingApprovals = 0;
   connection = { connected: true, last4: 'a91f', model: 'anthropic/claude-sonnet-5.5', maxSteps: 20, maxSpendUsd: 0.5 };
   stored = { id: CHAT_ID, title: 'New chat', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), turns: [] };
-  release = () => {};
+  activeRun = null;
+  runState = {
+    chatId: CHAT_ID, runId: 'r_1', status: 'running', startedAt: new Date().toISOString(), endedAt: null,
+    pendingText: '', events: [],
+  };
+  finishRun = () => {};
   list = [];
   vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
     const url = String(input).split('?')[0] as string;
@@ -60,14 +72,16 @@ beforeEach(() => {
     if (url === '/api/jobs') return ok({ jobs: [] });
     if (url === '/api/chat/connection') return ok(connection);
     if (url === '/api/chat/changes') return ok({ changes: [] });
-    if (url === '/api/chat/cancel') { release(); return ok({ cancelled: true }); }
+    if (url === '/api/chat/runs/active') return ok({ run: activeRun });
+    if (/^\/api\/chat\/chats\/c_[0-9a-f]+\/runs\/r_[0-9a-f]+$/.test(url)) return ok(runState);
+    if (url === '/api/chat/cancel') { finishRun(); return ok({ cancelled: true }); }
     if (url === '/api/chat/chats' && method === 'POST') return ok(stored, 201);
     if (url === '/api/chat/chats') return ok({ chats: list });
     if (url === `/api/chat/chats/${OTHER_ID}`) return ok({ id: OTHER_ID, title: 'Who replied this week?', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), turns: turns() });
     if (url === `/api/chat/chats/${CHAT_ID}/messages`) {
-      const lines: ChatStreamLine[] = [...RUN_EVENTS, { type: 'saved', chatId: CHAT_ID, title: 'Which roles fit me?', turns: turns() }];
-      stored = { ...stored, turns: turns() };
-      return new Response(heldBody(lines), { status: 200, headers: { 'content-type': 'application/x-ndjson' } });
+      const { text } = JSON.parse(String(init?.body)) as { text: string };
+      armRun(text);
+      return ok({ chatId: CHAT_ID, runId: 'r_1' }, 202);
     }
     if (url === `/api/chat/chats/${CHAT_ID}`) return ok(stored);
     return new Response('{}', { status: 404 });
@@ -120,7 +134,7 @@ describe('Chat buddy', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     // Still running: the working mood says so, no dot.
     expect(button.querySelector('[data-buddy-dot]')).toBeNull();
-    await act(async () => { release(); });
+    await act(async () => { finishRun(); });
     await waitFor(() => expect(button.getAttribute('data-mood')).toBe('ready'));
     const dot = button.querySelector('[data-buddy-dot]') as HTMLElement;
     expect(dot).toBeTruthy();
@@ -143,7 +157,7 @@ describe('Chat buddy', () => {
     fireEvent.change(input, { target: { value: 'Which roles fit me?' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Send' }));
     await waitFor(() => expect(button.getAttribute('data-mood')).toBe('working'));
-    await act(async () => { release(); });
+    await act(async () => { finishRun(); });
     await waitFor(() => expect(button.getAttribute('data-mood')).toBe('ready'));
     expect(await within(dialog).findByText('Two match.')).toBeTruthy();
     expect(button.querySelector('[data-buddy-dot]')).toBeNull();
@@ -223,7 +237,7 @@ describe('Chat buddy', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(button.getAttribute('data-mood')).toBe('working');
-    await act(async () => { release(); });
+    await act(async () => { finishRun(); });
     await waitFor(() => expect(button.getAttribute('data-mood')).toBe('ready'));
     fireEvent.click(button);
     expect(await within(await screen.findByRole('dialog', { name: 'Ask J*b Hunt' })).findByText('Two match.')).toBeTruthy();

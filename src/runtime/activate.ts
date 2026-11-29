@@ -14,6 +14,8 @@ import { runtime, shuttingDownError, STANDBY_REMEDY } from './runtime.js';
 import { drainBrowserWork, type DrainTarget } from './shutdown.js';
 import type { DashboardActions } from '../dashboard/actions.js';
 import { createDashboardActions } from '../dashboard/actions-impl.js';
+import { activeChatRunCount, cancelActiveChatRun } from '../dashboard/chat-api.js';
+import { interruptStaleRunStates } from '../agent/chat/store.js';
 import { runClaudeCli } from '../agent/claude-draft.js';
 import { startDashboardServerNear, type DashboardServer } from '../dashboard/server.js';
 import { loadOrCreateDashboardToken, shouldRotateToken } from '../dashboard/token.js';
@@ -90,12 +92,15 @@ export function releasePendingLock(): void {
 let drainTarget: DrainTarget | null = null;
 
 /**
- * Shutdown drain: refuse new browser work, then wait (bounded) for a running browser action or
- * dashboard send to finish and record its outcome. A no-op on standby.
+ * Shutdown drain: refuse new browser work, cancel the active chat run, then wait (bounded) for a
+ * running browser action, dashboard send or chat run to finish and record its outcome. A no-op on standby.
  */
 export async function drainBrowser(opts: { timeoutMs?: number; log?: (m: string) => void } = {}): Promise<void> {
   const target = drainTarget;
-  if (target) await drainBrowserWork(target, opts);
+  if (target) {
+    cancelActiveChatRun();
+    await drainBrowserWork(target, opts);
+  }
 }
 
 /** The production seam: the embedded dashboard gets the real send-flow actions, drafting through the claude CLI. */
@@ -178,8 +183,13 @@ export async function activate(deps: MutableDeps, opts: ActivateOptions = {}): P
   deps.browser = withBrowserMutex(raw, mutex);
   deps.serialize = (label, fn) => mutex.run(label, fn);
   deps.session = session;
-  drainTarget = { mutex, sends: () => sends };
+  drainTarget = { mutex, sends: () => sends, chatRuns: activeChatRunCount };
   settleInterruptedSends(deps);
+  try {
+    interruptStaleRunStates(deps.config.dataDir, deps.now());
+  } catch (err) {
+    process.stderr.write(`jobhunt: could not reconcile interrupted chat runs: ${err instanceof Error ? err.message : String(err)}\n`);
+  }
   runtime.setActive(lock);
   pendingLock = null;
   await startEmbeddedDashboard(deps, mutex, setBusy, opts);
