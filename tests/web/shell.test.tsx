@@ -83,9 +83,10 @@ describe('Shell', () => {
     expect(html).toMatch(/data-ring="messages"[\s\S]*?<span class="sr-only"> of 5 goal<\/span>/);
   });
 
-  it('shortens the Messages label on phones without losing its accessible name', () => {
+  it('keeps the full Messages label on phones with a tighter size', () => {
     const html = render(0, { goals: { applied: { value: 6, goal: 5 }, invites: { value: 2, goal: 15 }, messages: { value: 0, goal: 5 } } });
-    expect(html).toMatch(/data-ring="messages"[\s\S]*?<small class="block truncate text-\[11px\] font-bold text-ink-muted max-md:sr-only">Messages<\/small><small aria-hidden="true" class="hidden text-\[11px\] font-bold text-ink-muted max-md:block">Msgs<\/small>/);
+    expect(html).toMatch(/data-ring="messages"[\s\S]*?<small class="block truncate text-\[11px\] font-bold text-ink-muted max-md:sr-only">Messages<\/small><small aria-hidden="true" class="hidden text-\[11px\] font-bold text-ink-muted max-md:block max-md:text-\[10px\]">Messages<\/small>/);
+    expect(html).not.toContain('>Msgs<');
   });
 
   it('uses one ring treatment on phones, with no check badge over the label', () => {
