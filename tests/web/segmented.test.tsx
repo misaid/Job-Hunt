@@ -72,7 +72,9 @@ describe('Segmented', () => {
     const group = /<div role="group"[^>]*>/.exec(html)?.[0] ?? '';
     const button = /<button[^>]*>/.exec(html)?.[0] ?? '';
     expect(group).toContain('max-md:gap-1');
-    expect(button).toContain('max-md:!px-2.5');
+    expect(button).toMatch(/class="[^"]*\bmax-md:!px-2(?:\s|")/);
+    expect(button).not.toContain('max-md:!px-2.5');
+    expect(button).toContain('max-md:text-xs');
   });
 
   it('keeps a scrollable tab row fully accessible on phones without clipping the last tab', () => {

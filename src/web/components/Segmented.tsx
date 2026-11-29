@@ -28,7 +28,7 @@ export function Segmented<T extends string>({ value, options, onChange, label, s
             aria-label={ariaLabel}
             aria-pressed={value === id}
             onClick={() => onChange(id)}
-            className={`relative inline-flex h-8 items-center rounded-md px-3 text-[13px] font-bold outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:h-11 pointer-coarse:px-3.5 ${scroll ? 'shrink-0 whitespace-nowrap' : ''} ${compact ? 'max-md:!px-2.5' : ''} ${value === id ? 'text-ink' : 'text-ink hover:bg-surface/60'}`}
+            className={`relative inline-flex h-8 items-center rounded-md px-3 text-[13px] font-bold outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:h-11 pointer-coarse:px-3.5 ${scroll ? 'shrink-0 whitespace-nowrap' : ''} ${compact ? 'max-md:!px-2 max-md:text-xs' : ''} ${value === id ? 'text-ink' : 'text-ink hover:bg-surface/60'}`}
           >
             {value === id ? (
               <motion.span

@@ -128,6 +128,37 @@ describe('Board', () => {
     expect(html).toMatch(/<button[^>]*aria-label="Phone screen 0"[^>]*><span[^>]*>Phone 0<\/span><\/button>/);
   });
 
+  it('fits all five full stage tabs on a phone without sideways scrolling', () => {
+    const html = render([]);
+    const group = /<div[^>]*role="group"[^>]*aria-label="Stage"[^>]*>/.exec(html)?.[0] ?? '';
+    expect(group).toContain('max-md:gap-1');
+    const tabs = [...html.matchAll(/<button[^>]*aria-label="(?:Campaign started|Applied|Phone screen|Onsite|Offer) \d+"[^>]*>/g)].map((match) => match[0]);
+    expect(tabs).toHaveLength(5);
+    for (const tab of tabs) {
+      // Tighten the phone-only spacing and type, but keep the 44px touch height on coarse pointers.
+      expect(tab).toMatch(/class="[^"]*\bmax-md:!px-2(?:\s|")/);
+      expect(tab).not.toContain('max-md:!px-2.5');
+      expect(tab).toContain('max-md:text-xs');
+      expect(tab).toContain('pointer-coarse:h-11');
+      expect(tab).toContain('shrink-0 whitespace-nowrap');
+    }
+    expect(html).toContain('>Campaign 0</span>');
+    expect(html).toContain('>Applied 0</span>');
+    expect(html).toContain('>Phone 0</span>');
+    expect(html).toContain('>Onsite 0</span>');
+    expect(html).toContain('>Offer 0</span>');
+  });
+
+  it('keeps the phone top controls to two rows with a short Add button and a full-width search', () => {
+    const html = render([]);
+    // The spacer would push Add onto its own row between the switch and the search field.
+    expect(html).toContain('<span class="flex-1 max-md:hidden"></span>');
+    expect(html).toMatch(/<button[^>]*aria-label="Add application"[^>]*><span[^>]*max-md:hidden[^>]*>\+ Add application<\/span><span[^>]*md:hidden[^>]*>\+ Add<\/span><\/button>/);
+    expect(html).toMatch(/aria-label="Search jobs"[^>]*class="[^"]*order-last h-11 w-full/);
+    renderView(<Board payload={{ jobs: [] } as JobsPayload} onOpenJob={() => {}} />);
+    expect(screen.getByRole('button', { name: 'Add application' })).toBeTruthy();
+  });
+
   it('gives phone disclosures a chevron instead of the Show label', () => {
     const html = render([job('x', 'skipped')]);
     expect(html).toContain('data-disclosure-chevron="phone"');

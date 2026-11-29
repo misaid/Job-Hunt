@@ -205,7 +205,8 @@ export default function Board({ payload, onOpenJob, onNudge, now }: BoardProps) 
               <span className="hidden sm:inline">{openLabel}</span>
             </span>
           </div>
-          <span className="flex-1" />
+          {/* On a phone the spacer would push Add onto a third row above the search field. */}
+          <span className="flex-1 max-md:hidden" />
           {mode === 'board' ? (
             <input
               aria-label="Search jobs"
@@ -429,7 +430,17 @@ function AddApplication({ onAdd }: { onAdd: (title: string, company: string) => 
   const [title, setTitle] = useState('');
   const [company, setCompany] = useState('');
   if (!open) {
-    return <button type="button" className="rounded-xl bg-primary px-3 py-1.5 text-sm font-bold text-primary-foreground pointer-coarse:min-h-11 pointer-coarse:px-4" onClick={() => setOpen(true)}>+ Add application</button>;
+    return (
+      <button
+        type="button"
+        aria-label="Add application"
+        className="rounded-xl bg-primary px-3 py-1.5 text-sm font-bold text-primary-foreground pointer-coarse:min-h-11 pointer-coarse:px-4 max-md:px-2"
+        onClick={() => setOpen(true)}
+      >
+        <span className="max-md:hidden">+ Add application</span>
+        <span className="md:hidden">+ Add</span>
+      </button>
+    );
   }
   const submit = async (event: React.FormEvent): Promise<void> => {
     event.preventDefault();
