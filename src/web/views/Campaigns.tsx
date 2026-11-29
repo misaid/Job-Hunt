@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { ChevronRight, Megaphone } from 'lucide-react';
+import { Archive as ArchiveIcon, ChevronRight, Megaphone } from 'lucide-react';
 import { Chip, StatusPill } from '@/components/Chip';
 import { EmptyState, FilterEmptyState } from '@/components/EmptyState';
 import { ExportCsvButton } from '@/components/ExportCsvButton';
@@ -13,6 +13,9 @@ import { formatCount, formatDate } from '@/lib/format';
 import { statusLabel } from '@/lib/labels';
 import { cn } from '@/lib/utils';
 import type { CampaignsPayload } from '../../shared/api-contract';
+
+// Both row actions share one phone-sized tap target; desktop keeps its quiet text links.
+const PHONE_ACTION = 'max-md:inline-flex max-md:min-h-11 max-md:items-center max-md:justify-center max-md:gap-1 max-md:rounded-lg max-md:bg-surface-2 max-md:px-3 max-md:text-xs max-md:font-bold max-md:text-ink max-md:no-underline max-md:shadow-[inset_0_0_0_1px_var(--jh-line)] max-md:hover:bg-line max-md:hover:text-ink max-md:hover:no-underline';
 
 export interface CampaignsProps {
   payload: CampaignsPayload;
@@ -155,7 +158,7 @@ export default function Campaigns({ payload, onOpen, onChanged }: CampaignsProps
                   className={cn(
                     'pointer-coarse:h-11 max-md:h-8 max-md:rounded-md max-md:px-2.5 max-md:text-[13px] max-md:font-bold max-md:shadow-none',
                     showArchived
-                      ? 'max-md:bg-surface max-md:text-ink max-md:hover:bg-surface'
+                      ? 'max-md:bg-ink max-md:text-surface max-md:hover:bg-ink'
                       : 'max-md:bg-transparent max-md:text-ink-muted max-md:hover:bg-surface/60'
                   )}
                   onClick={() => setShowArchived((value) => !value)}
@@ -170,7 +173,7 @@ export default function Campaigns({ payload, onOpen, onChanged }: CampaignsProps
                 value={sortKey}
                 onChange={setSortKey}
                 options={[['created', 'Newest'], ['company', 'Name']]}
-                className="max-md:rounded-none max-md:bg-transparent max-md:p-0"
+                className="max-md:rounded-none max-md:bg-transparent max-md:p-0 [&>button[aria-pressed=true]>span[data-segment-pill]]:max-md:bg-ink [&>button[aria-pressed=true]]:max-md:text-surface"
               />
             </div>
             <ExportCsvButton
@@ -213,11 +216,11 @@ export default function Campaigns({ payload, onOpen, onChanged }: CampaignsProps
                   </div>
                 </div>
                 {/* Four counts in one tray on desktop; one compact label/value line on a phone. */}
-                  <dl className="mt-3 grid grid-cols-4 divide-x divide-line rounded-xl bg-surface-2 py-2.5 text-center max-md:mt-2 max-md:flex max-md:items-baseline max-md:gap-x-2 max-md:divide-x-0 max-md:rounded-none max-md:bg-transparent max-md:p-0 max-md:text-left">
+                  <dl className="mt-3 grid grid-cols-4 divide-x divide-line rounded-xl bg-surface-2 py-2.5 text-center max-md:mt-2 max-md:flex max-md:items-baseline max-md:gap-x-2 max-md:rounded-none max-md:bg-transparent max-md:p-0 max-md:text-left">
                     {([['targets', campaign.targets], ['contacted', campaign.contacted], ['accepted', campaign.accepted], ['replied', campaign.replied]] as const).map(([label, value]) => (
-                      <div key={label} className="min-w-0 px-1 max-md:flex max-md:items-baseline max-md:gap-1 max-md:px-0">
-                        <dd className={cn('text-lg font-extrabold leading-6 tabular-nums max-md:order-2 max-md:text-[11px] max-md:leading-none', value === 0 ? 'text-ink-muted' : 'text-ink')}>{formatCount(value)}</dd>
-                        <dt className="text-[11px] font-medium text-ink-muted max-md:order-1">{label}</dt>
+                      <div key={label} className="min-w-0 px-1 max-md:flex max-md:items-baseline max-md:gap-1 max-md:px-2 max-md:first:pl-0">
+                        <dd className={cn('text-lg font-extrabold leading-6 tabular-nums max-md:order-2 max-md:text-xs max-md:font-extrabold max-md:leading-none max-md:text-ink', value === 0 ? 'text-ink-muted' : 'text-ink')}>{formatCount(value)}</dd>
+                        <dt className="text-[11px] font-medium text-ink-muted max-md:order-1 max-md:font-semibold">{label}</dt>
                       </div>
                     ))}
                   </dl>
@@ -235,17 +238,20 @@ export default function Campaigns({ payload, onOpen, onChanged }: CampaignsProps
                   <span className={`min-w-0 flex-1 truncate ${archived ? 'opacity-60' : ''}`}>{campaign.topScore === null ? 'No score' : `Top score ${formatCount(campaign.topScore)}`} · {formatDate(campaign.createdAt)}</span>
                   <button
                     type="button"
-                    className="shrink-0 rounded px-1 py-1 text-ink-muted hover:text-ink hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:min-h-11 pointer-coarse:px-2"
+                    aria-label={`${archived ? 'Restore' : 'Archive'} ${campaign.company} · ${campaign.roleTitle}`}
+                    className={cn(PHONE_ACTION, 'shrink-0 rounded px-1 py-1 text-ink-muted hover:text-ink hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:min-h-11 pointer-coarse:px-2')}
                     data-archive-campaign={campaign.campaignId}
                     onClick={(event) => { event.stopPropagation(); void toggleArchived(campaign.campaignId, !archived, `${campaign.company} · ${campaign.roleTitle}`); }}
                   >
+                    <ArchiveIcon className="h-3 w-3 md:hidden" aria-hidden="true" />
                     {archived ? 'Restore' : 'Archive'}
                   </button>
                   <Button
                     type="button"
                     variant="link"
                     size="sm"
-                    className="link h-auto min-h-6 shrink-0 gap-0.5 px-1 py-1 text-xs font-bold text-accent-foreground no-underline hover:underline pointer-coarse:min-h-11 pointer-coarse:px-2"
+                    aria-label={`Details for ${campaign.company} · ${campaign.roleTitle}`}
+                    className={cn(PHONE_ACTION, 'link h-auto min-h-6 shrink-0 gap-0.5 px-1 py-1 text-xs font-bold text-accent-foreground no-underline hover:underline pointer-coarse:min-h-11 pointer-coarse:px-2')}
                     data-open-campaign={campaign.campaignId}
                     onClick={(event) => { event.stopPropagation(); onOpen(campaign.campaignId); }}
                   >

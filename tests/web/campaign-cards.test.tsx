@@ -1,7 +1,11 @@
-import { describe, expect, it } from 'vitest';
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it } from 'vitest';
+import { cleanup, fireEvent, render as renderDom, screen } from '@testing-library/react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import Campaigns from '@/views/Campaigns';
 import type { CampaignsPayload } from '../../src/shared/api-contract';
+
+afterEach(cleanup);
 
 const row = (id: string, company: string, over: Partial<CampaignsPayload['campaigns'][number]> = {}) => ({
   campaignId: id, company, roleTitle: 'Data Engineer', status: 'active', archivedAt: null as string | null, companyMediaKey: null, targets: 12, contacted: 3,
@@ -44,7 +48,8 @@ describe('Campaigns cards', () => {
 
   it('keeps Archive a quiet text button apart from the Details link', () => {
     const html = render([row('c1', 'Acme')]);
-    expect(html).toMatch(/<button[^>]*data-archive-campaign="c1"[^>]*>Archive<\/button>/);
+    expect(html).toContain('aria-label="Archive Acme · Data Engineer"');
+    expect(html).toContain('>Archive</button>');
     expect(html).toContain('data-open-campaign="c1"');
   });
 
@@ -93,5 +98,70 @@ describe('Campaigns on a phone', () => {
     const live = render([row('c1', 'Acme')]);
     expect(tag(empty, /<div[^>]*data-campaign-progress[^>]*>/)).toContain('max-md:hidden');
     expect(tag(live, /<div[^>]*data-campaign-progress[^>]*>/)).not.toContain('max-md:hidden');
+  });
+
+  it('fills the active archive and sort options with contrasting ink on phones', () => {
+    const campaigns = [row('c1', 'Acme'), row('c2', 'Globex', { archivedAt: '2026-10-20T00:00:00.000Z' })];
+    const html = render(campaigns);
+    // The shared pill itself stays raised; only this group restyles it on phones.
+    const pill = tag(html, /<span[^>]*data-segment-pill[^>]*>/);
+    expect(pill).toContain('bg-surface');
+
+    renderDom(<Campaigns payload={{ campaigns }} onOpen={() => {}} />);
+    const sort = document.querySelector('[role="group"][aria-label="Sort"]');
+    expect(sort?.className).toContain('[&>button[aria-pressed=true]>span[data-segment-pill]]:max-md:bg-ink');
+    expect(sort?.className).toContain('[&>button[aria-pressed=true]]:max-md:text-surface');
+    expect(sort?.className).not.toContain('[&>button[aria-pressed=true]>span[data-segment-pill]]:bg-ink');
+    fireEvent.click(screen.getByRole('button', { name: 'Show archived (1)' }));
+    const archive = document.querySelector('[data-toggle-archived]');
+    expect(archive?.getAttribute('aria-pressed')).toBe('true');
+    expect(archive?.className).toContain('max-md:bg-ink');
+    expect(archive?.className).toContain('max-md:text-surface');
+  });
+
+  it('gives the phone count line strong values and visible dividers', () => {
+    const html = render([row('c1', 'Acme', { replied: 0 })]);
+    const tray = tag(html, /<dl[^>]*>/);
+    expect(tray).toContain('divide-x');
+    expect(tray).toContain('divide-line');
+    expect(tray).not.toContain('max-md:divide-x-0');
+    const cells = [...html.matchAll(/<div class="[^"]*max-md:flex[^"]*">/g)].map((match) => match[0]);
+    expect(cells).toHaveLength(4);
+    for (const cell of cells) expect(cell).toContain('max-md:px-2');
+    expect(cells[0]).toContain('max-md:first:pl-0');
+
+    const values = [...html.matchAll(/<dd[^>]*>/g)].map((match) => match[0]);
+    expect(values).toHaveLength(4);
+    for (const value of values) {
+      expect(value).toContain('max-md:text-xs');
+      expect(value).toContain('max-md:text-ink');
+      expect(value).toContain('font-extrabold');
+    }
+    for (const label of [...html.matchAll(/<dt[^>]*>/g)].map((match) => match[0])) {
+      expect(label).toContain('max-md:font-semibold');
+    }
+  });
+
+  it('gives Archive and Details the same 44px phone affordance and named labels', () => {
+    const campaigns = [row('c1', 'Acme')];
+    const html = render(campaigns);
+    const archive = tag(html, /<button[^>]*data-archive-campaign="c1"[^>]*>/);
+    const details = tag(html, /<button[^>]*data-open-campaign="c1"[^>]*>/);
+    for (const control of [archive, details]) {
+      expect(control).toContain('max-md:inline-flex');
+      expect(control).toContain('max-md:min-h-11');
+      expect(control).toContain('max-md:items-center');
+      expect(control).toContain('max-md:rounded-lg');
+      expect(control).toContain('max-md:bg-surface-2');
+      expect(control).toContain('max-md:px-3');
+      expect(control).toContain('max-md:text-xs');
+      expect(control).toContain('max-md:font-bold');
+    }
+    expect(archive).toContain('aria-label="Archive Acme · Data Engineer"');
+    expect(details).toContain('aria-label="Details for Acme · Data Engineer"');
+
+    renderDom(<Campaigns payload={{ campaigns }} onOpen={() => {}} />);
+    expect(screen.getByRole('button', { name: 'Archive Acme · Data Engineer' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Details for Acme · Data Engineer' })).toBeTruthy();
   });
 });
