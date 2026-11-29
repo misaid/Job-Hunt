@@ -50,7 +50,10 @@ class ScriptedTransport implements CdpTransport {
   private reply(method: string): unknown {
     if (method === 'Runtime.evaluate') return { result: { value: this.editorText } };
     if (method === 'Storage.getCookies') {
-      return { cookies: [{ name: 'lidc', value: '1', domain: '.linkedin.com', path: '/foo' }] };
+      return { cookies: [
+        { name: 'lidc', value: '1', domain: '.linkedin.com', path: '/foo' },
+        { name: 'li_at', value: 'session', domain: '.linkedin.com', path: '/foo' },
+      ] };
     }
     if (method === 'Page.captureScreenshot') return { data: Buffer.from('png').toString('base64') };
     return {};
@@ -247,11 +250,11 @@ describe('CdpPage', () => {
     expect(transport.calls.find((call) => call.method === 'Page.captureScreenshot')?.params?.clip).toEqual({ ...clip, scale: 1 });
   });
 
-  it('filters cookies by the URL pathname', async () => {
+  it('returns only the session cookie needed by checkSession, filtered by URL pathname', async () => {
     const transport = new ScriptedTransport();
     const page = new CdpPage(transport);
-    await expect(page.cookies('https://www.linkedin.com/foo/bar')).resolves.toEqual([{ name: 'lidc', value: '1' }]);
-    await expect(page.cookies('https://www.linkedin.com/other')).resolves.toEqual([]);
+    await expect(page.sessionCookie('https://www.linkedin.com/foo/bar')).resolves.toEqual({ name: 'li_at', value: 'session' });
+    await expect(page.sessionCookie('https://www.linkedin.com/other')).resolves.toBeUndefined();
   });
 
   it('dispatches a trusted mouse sequence at an actionable point', async () => {

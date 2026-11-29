@@ -83,8 +83,7 @@ export class CdpExtensionBrowser implements Browser {
     if (this.cachedInfo?.valid && this.lastCheck !== undefined && checkedAt - this.lastCheck < maxAgeMs) {
       return this.cachedInfo;
     }
-    const cookies = await this.page.cookies(LINKEDIN.base);
-    const session = cookies.find((cookie) => cookie.name === 'li_at');
+    const session = await this.page.sessionCookie(LINKEDIN.base);
     if (!session || session.value.length < 100) {
       throw new AppError(
         'SESSION_EXPIRED',

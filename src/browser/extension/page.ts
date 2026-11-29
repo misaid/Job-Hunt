@@ -359,18 +359,20 @@ export class CdpPage {
     return buffer;
   }
 
-  async cookies(url: string): Promise<Array<{ name: string; value: string }>> {
+  /** Only the LinkedIn session cookie crosses the bridge; unrelated cookie values never leave CDP. */
+  async sessionCookie(url: string): Promise<{ name: string; value: string } | undefined> {
     const out = await this.transport.send('Storage.getCookies', {}, this.timeoutMs) as {
       cookies?: Array<{ name: string; value: string; domain: string; path: string }>;
     };
     const parsed = new URL(url);
     return (out.cookies ?? []).filter((cookie) => {
+      if (cookie.name !== 'li_at') return false;
       const domain = cookie.domain.replace(/^\./, '');
       const matches = parsed.hostname === domain || parsed.hostname.endsWith(`.${domain}`);
       const pathMatches = cookie.path === '/'
         || parsed.pathname === cookie.path
         || parsed.pathname.startsWith(cookie.path.endsWith('/') ? cookie.path : `${cookie.path}/`);
       return matches && pathMatches;
-    }).map(({ name, value }) => ({ name, value }));
+    }).map(({ name, value }) => ({ name, value }))[0];
   }
 }

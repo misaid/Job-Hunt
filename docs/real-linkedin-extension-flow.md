@@ -5,7 +5,7 @@ This is the real-Chrome runbook for the extension bridge. It uses the actual MCP
 ## Hard gates
 
 - Google Chrome only. Do not start headless Chromium for LinkedIn work in extension mode.
-- Do not change the default browser.
+- The extension bridge is already the default for `jobhunt serve`; do not flip it during a read-only run.
 - The only approved message recipient is **Mohamed Said**:
   - personId: `per_cd46adc3-167f-4b2f-bc77-e70389d1a595`
   - campaignId: `cmp_3169e3ff-c092-4018-bfc9-4c4aa57cd1fd`

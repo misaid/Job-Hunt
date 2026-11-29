@@ -4,6 +4,8 @@ Date: 2026-11-27
 Spec: `docs/superpowers/specs/2026-11-27-extension-bridge-hardening-design.md`
 Base: `e792eb5` (`feat/extension-bridge` after the hardening spec)
 
+> Later cutover: the default-browser convention below applied to the hardening phase only. `PRODUCT.md` supersedes it: `jobhunt serve` now defaults to the extension bridge, with headless as an explicit deprecated fallback.
+
 ## Conventions
 
 - Work sequentially. Each task is red → green → typecheck → targeted tests → commit.
