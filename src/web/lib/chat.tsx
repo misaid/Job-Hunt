@@ -147,16 +147,12 @@ export function ChatProvider({ draftsWaiting, children }: { draftsWaiting: numbe
   const runningRef = useRef(false);
   /** The server-owned run this view is following; it survives a reload or a change of tab. */
   const runRef = useRef<{ chatId: string; runId: string } | null>(null);
-  /** Only the chat-creation request is abortable; once the 202 arrives the cancel route owns stopping the run. */
-  const createAbortRef = useRef<AbortController | null>(null);
   const pollRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pollFailuresRef = useRef(0);
   /** Stop was pressed during this send; a send still creating its chat must not post the message afterwards. */
   const stopRequestedRef = useRef(false);
-  /** The message POST has gone out, so the server owns the run and the cancel route is how to stop it. */
+  /** The 202 has been read, so the server owns the run and the cancel route is the only way to stop it. */
   const messagePostedRef = useRef(false);
-  /** The POST may have reached the server before its 202 was read, so even an early stop must try the cancel route. */
-  const messageRequestSentRef = useRef(false);
   const mounted = useRef(true);
   const stopPolling = useCallback((): void => {
     if (pollRef.current !== null) {
@@ -169,7 +165,6 @@ export function ChatProvider({ draftsWaiting, children }: { draftsWaiting: numbe
     return () => {
       mounted.current = false;
       if (pollRef.current !== null) clearTimeout(pollRef.current);
-      createAbortRef.current?.abort();
     };
   }, []);
 
@@ -310,6 +305,13 @@ export function ChatProvider({ draftsWaiting, children }: { draftsWaiting: numbe
     }).catch(() => undefined);
   }, [attachRun, loadConnection, loadList]);
 
+  /** Ask the server to stop a run. No local abort: a tab going away must never be what stops the run. */
+  const requestCancel = useCallback((): void => {
+    void sendJson('POST', '/api/chat/cancel').catch((err: unknown) => {
+      if (mounted.current) setError({ message: err instanceof Error ? err.message : String(err), kind: 'other' });
+    });
+  }, []);
+
   const select = useCallback((id: string | null): void => {
     activeIdRef.current = id;
     setActiveId(id);
@@ -356,13 +358,10 @@ export function ChatProvider({ draftsWaiting, children }: { draftsWaiting: numbe
     runningRef.current = true;
     stopRequestedRef.current = false;
     messagePostedRef.current = false;
-    messageRequestSentRef.current = false;
     setRunning(true);
     setError(null);
     setLiveEvents([]);
     setPendingText(message);
-    const controller = new AbortController();
-    createAbortRef.current = controller;
     let chatId = activeIdRef.current;
     setRunChatId(chatId);
     try {
@@ -380,13 +379,11 @@ export function ChatProvider({ draftsWaiting, children }: { draftsWaiting: numbe
       // Stop was pressed while the chat was being created: no run exists on the server, so do not start one.
       if (stopRequestedRef.current) return;
 
-      messageRequestSentRef.current = true;
       const res = await fetch(`${chatPath(chatId)}/messages`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', ...authHeaders() },
         body: JSON.stringify({ text: message }),
         credentials: 'same-origin',
-        signal: controller.signal,
       });
       const raw = await res.text();
       let payload: unknown = null;
@@ -403,7 +400,9 @@ export function ChatProvider({ draftsWaiting, children }: { draftsWaiting: numbe
         // A 409 naming the run already going lets this tab follow it; an older server without that body does not.
         const busyRun = res.status === 409 && record(payload) ? payload.run : null;
         if (record(busyRun) && typeof busyRun.chatId === 'string' && typeof busyRun.runId === 'string') {
+          // A stop during the POST applies to the run that refused this message; follow it so its saved stop is shown.
           attachRun(busyRun.chatId, busyRun.runId, message);
+          if (stopRequestedRef.current) requestCancel();
           return;
         }
         const kind: ChatErrorKind = res.status === 400 ? 'settings' : res.status === 409 ? 'busy' : 'other';
@@ -414,38 +413,29 @@ export function ChatProvider({ draftsWaiting, children }: { draftsWaiting: numbe
         if (mounted.current) setError({ message: 'The chat accepted the message but did not start a run.', kind: 'other' });
         return;
       }
-      if (stopRequestedRef.current) {
-        // Stop landed after the server claimed the run: cancel it there instead of following it.
-        void sendJson('POST', '/api/chat/cancel').catch(() => undefined);
-        return;
-      }
       messagePostedRef.current = true;
       attachRun(acceptedPayload.chatId as string, acceptedPayload.runId as string, message);
+      // Stop landed while the POST was in flight: the run exists now, so stop it there and show what it saved.
+      if (stopRequestedRef.current) requestCancel();
     } catch (err) {
-      if (!mounted.current || controller.signal.aborted) return;
+      if (!mounted.current) return;
       setError({ message: err instanceof ApiError ? err.message : err instanceof Error ? err.message : String(err), kind: 'other' });
     } finally {
-      if (createAbortRef.current === controller) createAbortRef.current = null;
       void loadList();
       // `attachRun` owns the state from here; only clear it when no run was actually started.
       if (runRef.current === null) clearRun();
     }
-  }, [attachRun, clearRun, loadList]);
+  }, [attachRun, clearRun, loadList, requestCancel]);
 
   const cancel = useCallback((): void => {
     if (!runningRef.current) return;
     stopRequestedRef.current = true;
-    // Before the 202 is read, abort the request we own; if it already reached the server, ask it to cancel too.
-    if (!messagePostedRef.current) {
-      createAbortRef.current?.abort();
-      if (messageRequestSentRef.current) void sendJson('POST', '/api/chat/cancel').catch(() => undefined);
-      return;
-    }
-    // Do not abort the message request: only this explicit stop cancels the backend run. The poll sees its saved turns.
-    void sendJson('POST', '/api/chat/cancel').catch((err: unknown) => {
-      if (mounted.current) setError({ message: err instanceof Error ? err.message : String(err), kind: 'other' });
-    });
-  }, []);
+    // The POST is still in flight. Let its 202 handler do the cancel: a request sent now could reach the server
+    // before the run is claimed, and aborting the POST would leave that handler no chance to retry.
+    if (!messagePostedRef.current) return;
+    // Only this explicit stop cancels the backend run. The poll sees its saved turns.
+    requestCancel();
+  }, [requestCancel]);
 
   const dismissError = useCallback((): void => setError(null), []);
   const markSeen = useCallback((): void => setUnreadReplyChatId(null), []);
