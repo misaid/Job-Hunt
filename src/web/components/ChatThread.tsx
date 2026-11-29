@@ -292,6 +292,10 @@ export function ChatThread({ turns, live, connection, onReview, showDrafts = fal
     else el.scrollTop = el.scrollHeight;
   }, []);
 
+  // The server saves the user turn before it answers 202, so once the live view attaches, that same message is also in
+  // `turns`. Prefer the saved turn and drop only the optimistic copy; the live answer still streams underneath it.
+  const last = turns[turns.length - 1];
+  const liveUserSaved = live !== null && last !== undefined && last.role === 'user' && last.text === live.text;
   const nothing = turns.length === 0 && live === null;
   return (
     <div className={cn('relative flex min-h-0 flex-col', className)}>
@@ -324,7 +328,7 @@ export function ChatThread({ turns, live, connection, onReview, showDrafts = fal
             })}
             {live === null ? null : (
               <>
-                <UserMessage text={live.text} at={null} />
+                {liveUserSaved ? null : <UserMessage text={live.text} at={null} />}
                 <AssistantMessage
                   at={null}
                   trace={<LiveTrace events={live.events} startedAt={live.startedAt} />}
