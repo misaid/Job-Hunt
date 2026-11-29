@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button';
 import { setCampaignArchived } from '@/lib/api';
 import { formatCount, formatDate } from '@/lib/format';
 import { statusLabel } from '@/lib/labels';
+import { cn } from '@/lib/utils';
 import type { CampaignsPayload } from '../../shared/api-contract';
 
 export interface CampaignsProps {
@@ -140,12 +141,38 @@ export default function Campaigns({ payload, onOpen, onChanged }: CampaignsProps
         onClear={clearAll}
         actions={
           <>
-            {archivedCount === 0 ? null : (
-              <Button type="button" variant="soft" aria-pressed={showArchived} data-toggle-archived className="pointer-coarse:h-11" onClick={() => setShowArchived((value) => !value)}>
-                {showArchived ? 'Hide archived' : `Show archived (${archivedCount})`}
-              </Button>
-            )}
-            <Segmented<'created' | 'company'> label="Sort" value={sortKey} onChange={setSortKey} options={[['created', 'Newest'], ['company', 'Name']]} />
+            <div
+              data-campaign-controls
+              className="contents max-md:inline-flex max-md:items-center max-md:gap-0 max-md:rounded-md max-md:bg-surface-2 max-md:p-0.5"
+            >
+              {archivedCount === 0 ? null : (
+                <Button
+                  type="button"
+                  variant="soft"
+                  aria-label={showArchived ? 'Hide archived' : `Show archived (${archivedCount})`}
+                  aria-pressed={showArchived}
+                  data-toggle-archived
+                  className={cn(
+                    'pointer-coarse:h-11 max-md:h-8 max-md:rounded-md max-md:px-2.5 max-md:text-[13px] max-md:font-bold max-md:shadow-none',
+                    showArchived
+                      ? 'max-md:bg-surface max-md:text-ink max-md:hover:bg-surface'
+                      : 'max-md:bg-transparent max-md:text-ink-muted max-md:hover:bg-surface/60'
+                  )}
+                  onClick={() => setShowArchived((value) => !value)}
+                >
+                  <span className="max-md:hidden">{showArchived ? 'Hide archived' : `Show archived (${archivedCount})`}</span>
+                  <span className="md:hidden">Archived ({archivedCount})</span>
+                </Button>
+              )}
+              <Segmented<'created' | 'company'>
+                compact
+                label="Sort"
+                value={sortKey}
+                onChange={setSortKey}
+                options={[['created', 'Newest'], ['company', 'Name']]}
+                className="max-md:rounded-none max-md:bg-transparent max-md:p-0"
+              />
+            </div>
             <ExportCsvButton
             filename="campaigns.csv"
             headers={['company', 'role', 'created', 'status', 'targets', 'contacted', 'accepted', 'replied', 'topScore']}
@@ -185,21 +212,23 @@ export default function Campaigns({ payload, onOpen, onChanged }: CampaignsProps
                     {showStatusPill ? <StatusPill status={campaign.status} label={statusLabel(campaign.status)} /> : null}
                   </div>
                 </div>
-                {/* Four counts in one tray, hairlines between them; a zero is quiet so the live numbers stand out. */}
-                  <dl className="mt-3 grid grid-cols-4 divide-x divide-line rounded-xl bg-surface-2 py-2.5 text-center">
+                {/* Four counts in one tray on desktop; one compact label/value line on a phone. */}
+                  <dl className="mt-3 grid grid-cols-4 divide-x divide-line rounded-xl bg-surface-2 py-2.5 text-center max-md:mt-2 max-md:flex max-md:items-baseline max-md:gap-x-2 max-md:divide-x-0 max-md:rounded-none max-md:bg-transparent max-md:p-0 max-md:text-left">
                     {([['targets', campaign.targets], ['contacted', campaign.contacted], ['accepted', campaign.accepted], ['replied', campaign.replied]] as const).map(([label, value]) => (
-                      <div key={label} className="min-w-0 px-1">
-                        <dd className={`text-lg font-extrabold leading-6 tabular-nums ${value === 0 ? 'text-ink-muted' : 'text-ink'}`}>{formatCount(value)}</dd>
-                        <dt className="text-[11px] font-medium text-ink-muted">{label}</dt>
+                      <div key={label} className="min-w-0 px-1 max-md:flex max-md:items-baseline max-md:gap-1 max-md:px-0">
+                        <dd className={cn('text-lg font-extrabold leading-6 tabular-nums max-md:order-2 max-md:text-[11px] max-md:leading-none', value === 0 ? 'text-ink-muted' : 'text-ink')}>{formatCount(value)}</dd>
+                        <dt className="text-[11px] font-medium text-ink-muted max-md:order-1">{label}</dt>
                       </div>
                     ))}
                   </dl>
-                  <div className="mt-3 flex items-baseline justify-between text-[11px] font-medium text-ink-muted">
-                    <span>Contacted</span>
-                    <span className="tabular-nums">{progress}%</span>
-                  </div>
-                  <div role="progressbar" aria-label="Contacted share of targets" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress} className="mt-1 h-2 overflow-hidden rounded-full bg-surface-2 shadow-[inset_0_0_0_1px_var(--jh-line)]">
-                    <div className={`grow-x h-full rounded-full ${progress >= 100 ? 'bg-mint' : 'bg-primary'}`} style={{ width: `${progress}%` }} />
+                  <div data-campaign-progress className={cn('contents', progress === 0 ? 'max-md:hidden' : undefined)}>
+                    <div className="mt-3 flex items-baseline justify-between text-[11px] font-medium text-ink-muted">
+                      <span>Contacted</span>
+                      <span className="tabular-nums">{progress}%</span>
+                    </div>
+                    <div role="progressbar" aria-label="Contacted share of targets" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress} className="mt-1 h-2 overflow-hidden rounded-full bg-surface-2 shadow-[inset_0_0_0_1px_var(--jh-line)]">
+                      <div className={`grow-x h-full rounded-full ${progress >= 100 ? 'bg-mint' : 'bg-primary'}`} style={{ width: `${progress}%` }} />
+                    </div>
                   </div>
                 </div>
                 <div className="mt-3 flex items-center gap-3 border-t border-line pt-2 text-xs text-ink-muted">

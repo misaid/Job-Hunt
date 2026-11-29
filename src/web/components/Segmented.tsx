@@ -1,11 +1,12 @@
 import { useId } from 'react';
 import { LayoutGroup, motion } from 'motion/react';
+import { cn } from '@/lib/utils';
 
 /** A raised surface that travels between options instead of blinking from one button to the next. */
 const PILL = 'pointer-events-none absolute inset-0 rounded-md bg-surface';
 const SPRING = { type: 'spring' as const, bounce: 0, duration: 0.32 };
 
-export function Segmented<T extends string>({ value, options, onChange, label, scroll = false, compact = false }: {
+export function Segmented<T extends string>({ value, options, onChange, label, scroll = false, compact = false, className }: {
   value: T;
   /** The optional third item is the full accessible name when a short label is shown on a phone. */
   options: readonly (readonly [T, string, string?])[];
@@ -15,12 +16,14 @@ export function Segmented<T extends string>({ value, options, onChange, label, s
   scroll?: boolean;
   /** Phone-only tighter spacing for a dense row of tabs. */
   compact?: boolean;
+  /** Optional surface overrides, e.g. to join this group into a larger phone control. */
+  className?: string;
 }) {
   const uid = useId().replace(/:/g, '');
   const pillId = `segmented-${uid}`;
   return (
     <LayoutGroup id={pillId}>
-      <div role="group" aria-label={label} className={`inline-flex max-w-full min-w-0 rounded-md bg-surface-2 p-0.5 ${scroll ? 'flex-nowrap overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden max-md:w-full' : 'flex-wrap'} ${compact ? 'max-md:gap-1' : ''}`}>
+      <div role="group" aria-label={label} className={cn('inline-flex max-w-full min-w-0 rounded-md bg-surface-2 p-0.5', scroll ? 'flex-nowrap overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden max-md:w-full' : 'flex-wrap', compact ? 'max-md:gap-1' : '', className)}>
         {options.map(([id, text, ariaLabel]) => (
           <button
             key={id}

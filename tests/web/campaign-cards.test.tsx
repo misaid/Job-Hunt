@@ -54,3 +54,44 @@ describe('Campaigns cards', () => {
     expect(html).toContain('aria-label="Sort"');
   });
 });
+
+describe('Campaigns on a phone', () => {
+  const tag = (html: string, pattern: RegExp): string => pattern.exec(html)?.[0] ?? '';
+
+  it('groups the archive filter and sort into one compact segmented control', () => {
+    const html = render([row('c1', 'Acme'), row('c2', 'Globex', { archivedAt: '2026-10-20T00:00:00.000Z' })]);
+    const control = tag(html, /<div[^>]*data-campaign-controls[^>]*>/);
+    expect(control).toContain('contents');
+    expect(control).toContain('max-md:inline-flex');
+    expect(control).toContain('max-md:bg-surface-2');
+    // The wrapper is display:contents on desktop, so the child order is the visual order there too.
+    expect(html.indexOf('data-toggle-archived')).toBeLessThan(html.indexOf('aria-label="Sort"'));
+
+    const archive = tag(html, /<button[^>]*data-toggle-archived[^>]*>/);
+    expect(archive).toContain('max-md:h-8');
+    expect(archive).toContain('max-md:bg-transparent');
+    expect(archive).toContain('max-md:px-2.5');
+
+    const sort = tag(html, /<div[^>]*role="group"[^>]*aria-label="Sort"[^>]*>/);
+    expect(sort).toContain('max-md:bg-transparent');
+    expect(sort).toContain('max-md:p-0');
+  });
+
+  it('puts the four counts on one line with labels before values', () => {
+    const html = render([row('c1', 'Acme')]);
+    const tray = tag(html, /<dl[^>]*>/);
+    expect(tray).toContain('max-md:flex');
+    expect(tray).toContain('max-md:items-baseline');
+    expect(tray).toContain('max-md:gap-x-2');
+    expect(tray).toContain('max-md:bg-transparent');
+    expect(tag(html, /<dt[^>]*>/)).toContain('max-md:order-1');
+    expect(tag(html, /<dd[^>]*>/)).toContain('max-md:order-2');
+  });
+
+  it('hides a zero-value progress bar on phones but keeps a real one', () => {
+    const empty = render([row('c1', 'Acme', { targets: 0, contacted: 0, accepted: 0, replied: 0 })]);
+    const live = render([row('c1', 'Acme')]);
+    expect(tag(empty, /<div[^>]*data-campaign-progress[^>]*>/)).toContain('max-md:hidden');
+    expect(tag(live, /<div[^>]*data-campaign-progress[^>]*>/)).not.toContain('max-md:hidden');
+  });
+});
