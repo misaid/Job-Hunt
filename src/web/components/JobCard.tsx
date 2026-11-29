@@ -136,11 +136,11 @@ export function JobCard({ job, onOpenJob, onClear, onAdvance, onDrop, onHover, o
               <button
                 type="button"
                 aria-label={`Archive ${job.title}`}
-                className="inline-flex h-6 w-6 items-center justify-center rounded-full text-ink-muted hover:bg-surface-2 hover:text-ink pointer-coarse:h-11 pointer-coarse:w-11"
+                className="inline-flex h-6 w-6 items-center justify-center rounded-full text-ink-muted hover:bg-surface-2 hover:text-ink pointer-coarse:h-11 pointer-coarse:w-11 max-md:!h-11 max-md:!w-11 max-md:!bg-ink max-md:!text-canvas"
                 onClick={(event) => { event.stopPropagation(); onClear(job.id); }}
                 {...stop}
               >
-                <X className="h-3.5 w-3.5" aria-hidden="true" />
+                <X className="h-3.5 w-3.5 max-md:h-5 max-md:w-5" aria-hidden="true" />
               </button>
             </Tip>
           </div>

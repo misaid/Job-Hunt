@@ -74,6 +74,22 @@ describe('Board', () => {
     expect(html).toContain('aria-label="Archive Role a"');
   });
 
+  it('makes the phone clear action a filled dark 44px X without changing desktop', () => {
+    renderView(<Board payload={{ jobs: [job('a', 'applied')] } as JobsPayload} onOpenJob={() => {}} />);
+    const clear = screen.getByRole('button', { name: 'Archive Role a' });
+    const classes = clear.className;
+    expect(clear.getAttribute('aria-label')).toBe('Archive Role a');
+    expect(classes).toContain('rounded-full');
+    expect(classes).toMatch(/(?:^|\s)max-md:!?bg-ink(?:\s|$)/);
+    expect(classes).toMatch(/(?:^|\s)max-md:!?text-canvas(?:\s|$)/);
+    expect(classes).toMatch(/(?:^|\s)max-md:!?h-11(?:\s|$)/);
+    expect(classes).toMatch(/(?:^|\s)max-md:!?w-11(?:\s|$)/);
+    // Desktop keeps the original quiet icon button; only phones get the filled treatment.
+    expect(classes).toContain('h-6 w-6');
+    expect(classes).toContain('text-ink-muted');
+    expect(clear.querySelector('svg')?.getAttribute('class')).toMatch(/max-md:h-5/);
+  });
+
   it('offers to move a card on, except from Offer', () => {
     const html = render([job('a', 'applied'), job('o', 'offer')]);
     // The arrow is its own aria-hidden icon (it nudges on hover), so the label reads "Move to Phone screen".
