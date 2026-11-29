@@ -117,9 +117,15 @@ describe('Board', () => {
     expect(section).not.toContain('max-md:hidden');
   });
 
-  it('mutes the Fit pill on phones inside board cards', () => {
+  it('mutes but keeps the Fit pill scannable on phones inside board cards', () => {
     const html = render([job('a', 'applied')]);
-    expect(html).toMatch(/data-fit="true"[^>]*class="[^"]*max-md:!bg-transparent/);
+    expect(html).toMatch(/data-fit="true"[^>]*class="[^"]*max-md:!bg-transparent[^"]*max-md:!text-ink[^"]*max-md:!font-bold/);
+  });
+
+  it('shortens the phone stage tabs without losing their full accessible names', () => {
+    const html = render([job('a', 'applied')]);
+    expect(html).toMatch(/<button[^>]*aria-label="Campaign started 0"[^>]*><span[^>]*>Campaign 0<\/span><\/button>/);
+    expect(html).toMatch(/<button[^>]*aria-label="Phone screen 0"[^>]*><span[^>]*>Phone 0<\/span><\/button>/);
   });
 
   it('gives phone disclosures a chevron instead of the Show label', () => {

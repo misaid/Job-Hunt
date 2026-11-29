@@ -20,6 +20,10 @@ export interface BoardProps {
 }
 
 const FIT_TEXT = { mint: 'text-mint-ink', sun: 'text-sun-ink', coral: 'text-coral-ink', mute: 'text-ink-muted' } as const;
+/** Five tabs have to fit a phone: keep the full stage name for assistive tech, show the short form. */
+const PHONE_STAGE: Record<BoardStage, string> = {
+  campaign_started: 'Campaign', applied: 'Applied', phone_screen: 'Phone', onsite: 'Onsite', offer: 'Offer',
+};
 
 /** Phone: a chevron says "expandable" without spending a row on the Show/Hide word. */
 function DisclosureState({ open }: { open: boolean }) {
@@ -259,7 +263,7 @@ function Columns({ jobs, onOpenJob, onClear, onAdvance, onDrop, onRestore, onRej
   return (
     <div className="page-stack">
       <div className="md:hidden">
-        <Segmented<BoardStage> label="Stage" scroll value={mobileStage} onChange={setMobileStage} options={STAGES.map((stage) => [stage.id, `${stage.name} ${groups[stage.id].length}`] as const)} />
+        <Segmented<BoardStage> compact label="Stage" scroll value={mobileStage} onChange={setMobileStage} options={STAGES.map((stage) => [stage.id, `${PHONE_STAGE[stage.id]} ${groups[stage.id].length}`, `${stage.name} ${groups[stage.id].length}`] as const)} />
       </div>
       <LayoutGroup>
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-5">

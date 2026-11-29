@@ -23,7 +23,7 @@ export const FIT_STROKE: Record<Tone, string> = {
 /** The score as words: "Fit 40%" or "Fit n/a". Exported so other job rows (the chat's) wear the same pill. */
 export function FitPill({ fit, tone = fitTone(fit), quietOnPhone = false }: { fit: number | null; tone?: Tone; quietOnPhone?: boolean }) {
   // On a phone a board card has one line for metadata, so fit drops its fill and becomes quiet inline text.
-  const phone = quietOnPhone ? 'max-md:!bg-transparent max-md:!px-0 max-md:!text-ink-muted' : '';
+  const phone = quietOnPhone ? 'max-md:!bg-transparent max-md:!px-0 max-md:!text-ink max-md:!font-bold' : '';
   return <span data-fit className={`${PILL} ${FIT_PILL[tone]} ${phone}`}>{`Fit ${fit === null ? 'n/a' : `${fit}%`}`}</span>;
 }
 

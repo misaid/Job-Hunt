@@ -56,4 +56,22 @@ describe('Segmented', () => {
     expect(document.querySelector('[data-segment-value]')?.getAttribute('data-segment-value')).toBe('changes');
     expect(screen.getByRole('button', { name: 'Changes' }).getAttribute('aria-pressed')).toBe('true');
   });
+
+  it('keeps a full accessible name when a tab shows a short label', () => {
+    const html = renderToStaticMarkup(
+      <Segmented label="Stage" value="campaign_started" options={[['campaign_started', 'Campaign 0', 'Campaign started 0']]} onChange={() => {}} />,
+    );
+    expect(html).toContain('aria-label="Campaign started 0"');
+    expect(html).toContain('>Campaign 0</span>');
+  });
+
+  it('tightens phone-only spacing when compact', () => {
+    const html = renderToStaticMarkup(
+      <Segmented compact label="Stage" value="chat" options={[['chat', 'Chat'], ['changes', 'Changes']]} onChange={() => {}} />,
+    );
+    const group = /<div role="group"[^>]*>/.exec(html)?.[0] ?? '';
+    const button = /<button[^>]*>/.exec(html)?.[0] ?? '';
+    expect(group).toContain('max-md:gap-1');
+    expect(button).toContain('max-md:!px-2.5');
+  });
 });
