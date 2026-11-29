@@ -183,6 +183,8 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
         total={scoped.length}
         noun="people"
         onClear={clearAll}
+        // On a phone every chip stays visible: wrap the row instead of the shared sideways scroller clipping a label.
+        chipRowClassName="max-md:!m-0 max-md:!flex-wrap max-md:!overflow-visible max-md:!p-0 max-md:!mask-none max-md:[&>*]:!whitespace-normal"
         actions={
           <ExportCsvButton
             filename="people.csv"
@@ -275,12 +277,10 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
                       <MediaCell kind="person" mediaKey={person.mediaKey} label={person.name} ring={ringColorFor(person.status)} />
                     </button>
                   )}
-                  {/* On a phone the headline, company and status columns are hidden, so the status pill and the company sit under the name (the name gets the width the status column used). */}
-                  {person.status === null && phoneCompany === '' ? null : (
-                    <span className="mt-0.5 flex min-w-0 items-center gap-2 pl-11 text-xs text-ink-muted md:hidden">
-                      {person.status === null ? null : <StatusPill status={person.status} className="shrink-0" />}
-                      {phoneCompany === '' ? null : <span className="truncate min-w-0">{phoneCompany}</span>}
-                    </span>
+                  {/* On a phone the headline, company and status columns are hidden: company gets its own wrapping line under the name,
+                      while the status stays with the filter chips and its desktop column. */}
+                  {phoneCompany === '' ? null : (
+                    <span className="mt-0.5 block break-words pl-11 text-xs text-ink-muted md:hidden">{phoneCompany}</span>
                   )}
                 </TableCell>
                 <TableCell className="hidden px-2 py-1.5 md:table-cell">
@@ -333,7 +333,7 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
                     >
                       <ExternalLink className="h-3.5 w-3.5 pointer-coarse:h-5 pointer-coarse:w-5" aria-hidden="true" />
                     </a>
-                    {onOpen ? <ChevronRight className="h-3.5 w-3.5 text-accent-foreground transition-transform duration-150 ease-out group-hover/row:translate-x-0.5 motion-reduce:transition-none motion-reduce:group-hover/row:translate-x-0" aria-hidden="true" /> : null}
+                    {onOpen ? <ChevronRight className="h-3.5 w-3.5 text-accent-foreground transition-transform duration-150 ease-out group-hover/row:translate-x-0.5 motion-reduce:transition-none motion-reduce:group-hover/row:translate-x-0 max-md:hidden" aria-hidden="true" /> : null}
                   </div>
                 </TableCell>
               </TableRow>

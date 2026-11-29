@@ -31,6 +31,8 @@ export interface FilterBarProps {
   noun: string;
   onClear: () => void;
   className?: string;
+  /** Phone-only classes for each chip row, for views that need the shared scroller to wrap instead. */
+  chipRowClassName?: string;
   /** Trailing controls for this view's own table, e.g. an export button. */
   actions?: ReactNode;
 }
@@ -46,6 +48,7 @@ export function FilterBar({
   noun,
   onClear,
   className,
+  chipRowClassName,
   actions,
 }: FilterBarProps) {
   const anyActive = search.trim() !== '' || groups.some((group) => group.active.size > 0);
@@ -80,7 +83,7 @@ export function FilterBar({
         {actions ? <div data-filter-actions className="flex basis-full flex-wrap items-center gap-1.5 sm:basis-auto sm:shrink-0 sm:flex-nowrap">{actions}</div> : null}
       </div>
       {groups.map((group) => (
-        <div key={group.key} data-filter-group={group.key} className="scroll-row flex basis-full flex-wrap items-center gap-1.5">
+        <div key={group.key} data-filter-group={group.key} className={cn('scroll-row flex basis-full flex-wrap items-center gap-1.5', chipRowClassName)}>
           <span className="text-[11px] font-bold text-muted-foreground first-letter:uppercase">{group.label}</span>
           {group.options.map((option) => {
             const active = group.active.has(option.value);
