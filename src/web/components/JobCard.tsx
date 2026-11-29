@@ -1,8 +1,9 @@
 import { useRef, useState } from 'react';
 import { motion, useDragControls } from 'motion/react';
-import { ArrowRight, Clock, GripVertical, Info, ThumbsDown, X } from 'lucide-react';
+import { ArrowRight, Clock, Ellipsis, GripVertical, Info, ThumbsDown, X } from 'lucide-react';
 import { Media } from '@/components/Media';
 import { Tip } from '@/components/ui/tooltip';
+import { useIsPhone } from '@/lib/media';
 import { dropTarget, fitTone, nextStage, stageAge, STAGES, type BoardStage } from '@/lib/board';
 import type { JobPayload } from '../../shared/api-contract';
 
@@ -60,6 +61,8 @@ export function JobCard({ job, onOpenJob, onClear, onAdvance, onDrop, onHover, o
   const dragging = useRef(false);
   // While the grip holds the card it lifts: one longer soft shadow (see data-lifting below).
   const [lifted, setLifted] = useState(false);
+  const [moreActionsOpen, setMoreActionsOpen] = useState(false);
+  const isPhone = useIsPhone();
   return (
     <motion.div
       layout
@@ -92,19 +95,79 @@ export function JobCard({ job, onOpenJob, onClear, onAdvance, onDrop, onHover, o
       >
       <div className="flex items-start gap-2">
         <div className="card-actions">
-          <Tip label="Drag to move" open={gripTip} onOpenChange={(open) => setGripTip(open && !dragging.current)}>
+        {/* Always show the grip/drag handle */}
+        <Tip label="Drag to move" open={gripTip} onOpenChange={(open) => setGripTip(open && !dragging.current)}>
+          <button
+            type="button"
+            aria-label={`Drag ${job.title} to another stage`}
+            data-drag-handle
+            className="order-first -ml-1 mt-0.5 h-6 w-5 shrink-0 cursor-grab touch-none rounded max-md:hidden pointer-coarse:h-11 pointer-coarse:w-9 pointer-fine:ml-0 pointer-fine:mt-0 pointer-fine:rounded-full pointer-fine:h-6 pointer-fine:w-6 text-ink-muted hover:bg-surface-2 hover:text-ink active:cursor-grabbing"
+            onPointerDown={(event) => { event.preventDefault(); dragging.current = true; setLifted(true); setGripTip(false); controls.start(event); }}
+            onPointerUp={() => { dragging.current = false; setLifted(false); }}
+            onPointerCancel={() => { dragging.current = false; setLifted(false); }}
+          >
+            <GripVertical className="mx-auto h-4 w-4" aria-hidden="true" />
+          </button>
+        </Tip>
+
+        {/* Phone: "More actions" overflow button + menu; Desktop: show secondary actions inline */}
+        {isPhone ? (
+          <div className="relative">
+            {/* Overflow trigger: >=44px button with accessible label */}
             <button
               type="button"
-              aria-label={`Drag ${job.title} to another stage`}
-              data-drag-handle
-              className="order-first -ml-1 mt-0.5 h-6 w-5 shrink-0 cursor-grab touch-none rounded max-md:hidden pointer-coarse:h-11 pointer-coarse:w-9 pointer-fine:ml-0 pointer-fine:mt-0 pointer-fine:rounded-full pointer-fine:h-6 pointer-fine:w-6 text-ink-muted hover:bg-surface-2 hover:text-ink active:cursor-grabbing"
-              onPointerDown={(event) => { event.preventDefault(); dragging.current = true; setLifted(true); setGripTip(false); controls.start(event); }}
-              onPointerUp={() => { dragging.current = false; setLifted(false); }}
-              onPointerCancel={() => { dragging.current = false; setLifted(false); }}
+              aria-label="More actions"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-line bg-surface hover:bg-surface-2 text-ink-muted focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:h-11 pointer-coarse:w-11"
+              onClick={() => setMoreActionsOpen(!moreActionsOpen)}
             >
-              <GripVertical className="mx-auto h-4 w-4" aria-hidden="true" />
+              <Ellipsis className="h-4 w-4" aria-hidden="true" />
+              <span className="sr-only">More actions</span>
             </button>
-          </Tip>
+
+            {/* Overflow menu */}
+            {moreActionsOpen && (
+              <div
+                role="menu"
+                aria-label="Job actions for {job.title}"
+                className="absolute right-0 mt-2 w-32 rounded-md bg-surface border border-line shadow-lg p-2 z-20"
+              >
+                <button
+                  role="menuitem"
+                  type="button"
+                  aria-label={`Details for ${job.title}`}
+                  className="flex items-center gap-2 px-2 py-1.5 text-sm text-ink-muted hover:bg-surface-2 rounded-md mb-1"
+                  onClick={() => { setMoreActionsOpen(false); onOpenJob(job.id); }}
+                >
+                  <Info className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>Details</span>
+                </button>
+                {onReject !== undefined ? (
+                  <button
+                    role="menuitem"
+                    type="button"
+                    aria-label={`Mark ${job.title} rejected`}
+                    className="flex items-center gap-2 px-2 py-1.5 text-sm text-ink-muted hover:bg-coral-soft rounded-md mb-1"
+                    onClick={() => { setMoreActionsOpen(false); onReject(job.id); }}
+                  >
+                    <ThumbsDown className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span>Mark rejected</span>
+                  </button>
+                ) : null}
+                <button
+                  role="menuitem"
+                  type="button"
+                  aria-label={`Archive ${job.title}`}
+                  className="flex items-center gap-2 px-2 py-1.5 text-sm text-ink-muted hover:bg-surface-2 rounded-md"
+                  onClick={() => { setMoreActionsOpen(false); onClear(job.id); }}
+                >
+                  <X className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>Archive</span>
+                </button>
+              </div>
+            )}
+          </div>
+        ) : (
+          /* Desktop: show secondary actions inline, unchanged */
           <div className="order-last flex shrink-0 items-center gap-1 pointer-coarse:gap-2 pointer-fine:gap-0.5">
             <Tip label="Job details">
               <button
@@ -144,7 +207,8 @@ export function JobCard({ job, onOpenJob, onClear, onAdvance, onDrop, onHover, o
               </button>
             </Tip>
           </div>
-        </div>
+        )}
+      </div>
         <div className="min-w-0 flex-1">
           <div className="mb-1.5 flex items-center gap-2">
             <Media kind="company" mediaKey={job.mediaKey} label={job.company} className="h-7 w-7 rounded-lg ring-1 ring-line" />

@@ -247,7 +247,9 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, r
           <span className="shrink-0 rounded-[11px] ring-1 ring-line">
             <BrandTile className="block h-8 w-8 rounded-[10px] md:h-9 md:w-9" />
           </span>
-          <span className="text-2xl font-extrabold leading-8 tracking-tight text-ink md:text-[28px]">J*b Hunt</span>
+          <span className="text-2xl font-extrabold leading-8 tracking-tight text-ink md:text-[28px]">
+            {isPhone ? 'Job Hunt' : 'J*b Hunt'}
+          </span>
         </div>
         {/* Phone: the goals are three equal columns under the brand. From sm up they sit in a row. */}
         <div className="order-3 grid w-full grid-cols-3 items-center gap-x-2 gap-y-2 sm:flex sm:flex-wrap sm:gap-x-3 md:order-2 md:w-auto">
