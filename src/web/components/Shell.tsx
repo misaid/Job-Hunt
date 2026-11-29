@@ -82,14 +82,15 @@ function Ring({ id, label, value, goal }: { id: string; label: string; value: nu
     <div
       data-ring={id}
       data-goal={state}
-      className="flex min-w-0 items-center gap-1.5 rounded-2xl bg-surface px-2 py-1.5 ring-1 ring-line sm:gap-2.5 sm:px-3"
+      className="flex min-w-0 items-center gap-1.5 rounded-2xl bg-surface px-2 py-1.5 ring-1 ring-line sm:gap-2.5 sm:px-3 max-md:gap-1 max-md:py-1"
     >
-      <span className="relative h-8 w-8 shrink-0 sm:h-10 sm:w-10">
+      <span className="relative h-8 w-8 shrink-0 sm:h-10 sm:w-10 max-md:h-7 max-md:w-7">
         <svg viewBox="0 0 44 44" className="h-full w-full" aria-hidden="true">
           {goalFraction(value, goal) === 0
-            // Nothing done yet: a thin dashed outline, not a full empty track, so it reads as a goal waiting and never as a stalled loader.
-            ? <circle cx="22" cy="22" r="17" fill="none" stroke="var(--jh-ink-muted)" strokeOpacity="0.35" strokeWidth="2" strokeDasharray="1.5 5.2" strokeLinecap="round" />
-            : <circle cx="22" cy="22" r="17" fill="none" stroke="var(--jh-line)" strokeWidth="5" />}
+            // Nothing done yet: a thin dashed outline on desktop; a phone uses the same solid track as every other ring.
+            ? <circle className="max-md:hidden" cx="22" cy="22" r="17" fill="none" stroke="var(--jh-ink-muted)" strokeOpacity="0.35" strokeWidth="2" strokeDasharray="1.5 5.2" strokeLinecap="round" />
+            : null}
+          <circle className={goalFraction(value, goal) === 0 ? 'hidden max-md:block' : undefined} cx="22" cy="22" r="17" fill="none" stroke="var(--jh-line)" strokeWidth="5" />
           {goalFraction(value, goal) === 0 ? null : (
             <motion.circle
               cx="22" cy="22" r="17" fill="none" stroke={done ? 'var(--jh-mint)' : 'var(--jh-accent)'} strokeWidth="5" strokeLinecap="round" transform="rotate(-90 22 22)"
@@ -97,11 +98,11 @@ function Ring({ id, label, value, goal }: { id: string; label: string; value: nu
             />
           )}
         </svg>
-        {done ? <span aria-hidden="true" className="goal-check absolute inset-0 flex items-center justify-center text-mint-ink"><Check className="h-3.5 w-3.5 sm:h-4 sm:w-4" strokeWidth={3.25} /></span> : null}
+        {done ? <span aria-hidden="true" className="goal-check absolute inset-0 flex items-center justify-center text-mint-ink max-md:hidden"><Check className="h-3.5 w-3.5 sm:h-4 sm:w-4" strokeWidth={3.25} /></span> : null}
       </span>
-      <div className="min-w-0 leading-tight">
+      <div className="min-w-0 leading-tight max-md:flex max-md:items-baseline max-md:gap-1">
         <small className="block truncate text-[11px] font-bold text-ink-muted">{label}</small>
-        <b className="text-sm tabular-nums text-ink"><NumberTicker value={value} format={asCount} /> / {goal}</b>
+        <b className="text-sm tabular-nums text-ink"><NumberTicker value={value} format={asCount} /><span className="max-md:hidden"> / {goal}</span><span className="sr-only"> of {goal} goal</span></b>
         {done ? <span className="sr-only"> goal met</span> : null}
       </div>
     </div>

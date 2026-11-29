@@ -83,7 +83,7 @@ describe('goal state', () => {
     expect(html).toMatch(/data-ring="messages" data-goal="idle"/);
     expect(html.match(/goal-check/g)).toHaveLength(1);
     expect(html.match(/goal met/g)).toHaveLength(1);
-    expect(html).toContain('5 / 5');
+    expect(html.replace(/<[^>]*>/g, '')).toContain('5 / 5');
   });
 });
 

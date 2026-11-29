@@ -5,6 +5,7 @@ import { TABS, fromLegacyTab } from '@/lib/tabs';
 
 const goals = { applied: { value: 3, goal: 5 }, invites: { value: 12, goal: 15 }, messages: { value: 0, goal: 0 } };
 const interview = { jobId: 'j1', title: 'Data Engineer', company: 'Acme', at: '2026-10-29T20:00:00.000Z' };
+const visibleText = (html: string): string => html.replace(/<[^>]*>/g, '');
 
 const render = (needCount: number, extra: { goals?: typeof goals; nextInterview?: typeof interview | null; browserQueue?: { holding: string | null; waiting: number } } = {}) => renderToStaticMarkup(
   <Shell tab="board" onTab={() => {}} needCount={needCount} generatedAt={null} onRefresh={() => {}} theme="light" onTheme={() => {}} goals={extra.goals ?? null} nextInterview={extra.nextInterview ?? null} browserQueue={extra.browserQueue}>
@@ -67,13 +68,25 @@ describe('Shell', () => {
   it('shows goal rings with progress and hides a ring whose goal is zero', () => {
     const html = render(0, { goals });
     expect(html).toContain('data-ring="applied"');
-    expect(html).toContain('3 / 5');
-    expect(html).toContain('12 / 15');
+    expect(visibleText(html)).toContain('3 / 5');
+    expect(visibleText(html)).toContain('12 / 15');
     expect(html).not.toContain('data-ring="messages"');
   });
 
   it('shows no rings before the summary has loaded', () => {
     expect(render(0)).not.toContain('data-ring');
+  });
+
+  it('shows a plain count on phones while keeping the goal in the accessible name', () => {
+    const html = render(0, { goals: { applied: { value: 6, goal: 5 }, invites: { value: 2, goal: 15 }, messages: { value: 0, goal: 5 } } });
+    expect(html).toMatch(/data-ring="applied"[\s\S]*?<span class="max-md:hidden"> \/ 5<\/span><span class="sr-only"> of 5 goal<\/span>/);
+    expect(html).toMatch(/data-ring="messages"[\s\S]*?<span class="sr-only"> of 5 goal<\/span>/);
+  });
+
+  it('uses one ring treatment on phones, with no check badge over the label', () => {
+    const html = render(0, { goals: { applied: { value: 6, goal: 5 }, invites: { value: 1, goal: 15 }, messages: { value: 0, goal: 5 } } });
+    expect(html).toMatch(/data-ring="applied"[\s\S]*?class="goal-check[^\"]*max-md:hidden"/);
+    expect(html).toMatch(/data-ring="messages"[\s\S]*?<circle class="max-md:hidden" cx="22" cy="22" r="17"/);
   });
 
   it('shows the next interview, and nothing when there is none', () => {
