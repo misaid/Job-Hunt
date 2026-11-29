@@ -31,6 +31,18 @@ describe('withArtifacts', () => {
     }
   });
 
+  it('writes a JSON page-state dump when the page provides one', async () => {
+    const dump = { url: 'https://www.linkedin.com/feed/', messageControls: [{ text: 'Message', visible: true }] };
+    const page = { ...fakePage(), diagnostics: async () => dump };
+    try {
+      await withArtifacts(page, dir, 'message', async () => { throw new Error('wrong thread'); });
+      throw new Error('expected a throw');
+    } catch (err) {
+      const artifactPath = (err as { details?: { artifactPath?: string } }).details?.artifactPath as string;
+      expect(JSON.parse(fs.readFileSync(path.join(artifactPath, 'diagnostics.json'), 'utf8'))).toEqual(dump);
+    }
+  });
+
   it('does not swallow AppErrors that already carry a code', async () => {
     const original = Object.assign(new Error('rate limited'), { code: 'RATE_LIMITED' });
     try {

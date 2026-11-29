@@ -6,6 +6,7 @@ import { companyMediaKey, personMediaKey } from '../media/paths.js';
 import { ensureSession, type SessionHandle } from './session.js';
 import { LINKEDIN, SELECTORS } from './linkedin.js';
 import { captureArtifacts, withArtifacts } from './artifacts.js';
+import { collectConnections, SCROLL_TO_BOTTOM_EXPRESSION } from './connections.js';
 import { withRetry } from './retry.js';
 import { looksLikeNoResultsPage, looksLikeSearchPage, parseJobDetailHtml, parseJobsHtml, parseEmployment, parseProfileHtml, parseRecentPosts, parseSearchHtml, parseThreadHtml, parseInboxListHtml, type InboxRow } from './parsers.js';
 import { selectRecentJobs } from '../domain/jobs.js';
@@ -379,12 +380,20 @@ export class PlaywrightBrowser implements Browser {
   }
 
   async checkRelationship(slugs: string[]): Promise<Array<{ slug: string; relationship: Relationship; degree: Degree }>> {
-    const results: Array<{ slug: string; relationship: Relationship; degree: Degree }> = [];
-    for (const slug of slugs) {
-      const profile = await this.getProfile(slug);
-      results.push({ slug, relationship: profile.relationship, degree: profile.degree });
-    }
-    return results;
+    if (slugs.length === 0) return [];
+    // One load of the signed-in account's Connections page replaces one profile
+    // visit per target. Matching stays scoped to the profile slug from each card.
+    await this.navigate(LINKEDIN.connections, 'connections');
+    const rows = await collectConnections({
+      content: () => this.session.page.content(),
+      scrollToBottom: async () => { await this.session.page.evaluate(SCROLL_TO_BOTTOM_EXPRESSION); },
+      pause: (ms) => this.session.page.waitForTimeout(ms),
+    }, slugs);
+    const connected = new Set(rows.map((row) => row.profileSlug.toLowerCase()));
+    return slugs.map((slug) => {
+      const isConnected = connected.has(slug.toLowerCase());
+      return { slug, relationship: isConnected ? 'connected' : 'none', degree: isConnected ? 1 : null };
+    });
   }
 
   /**

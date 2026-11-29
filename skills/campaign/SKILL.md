@@ -24,7 +24,7 @@ Resolve the data directory using `skills/shared/references/data-directory.md`.
 
 - Connection requests go WITHOUT a note. Never pass `note`. They stay within the caps: 10 a day and 40 a week (the `invitesPerDay` and `invitesPerWeek` values from `get_settings`). Every send still needs its single-use approval id from the prepare call.
 - Messages and follow-ups are never sent on your own. You draft them, run the full humanizer, record them, prepare them, and then stop. They send only after the user approves them.
-- LinkedIn work (people search, connection requests, threads) runs through the service's one headless browser, queued behind other work. Reading the job posting for a non-LinkedIn job is the only Chrome step, and it uses your own tab.
+- LinkedIn work (people search, connection requests, threads) runs through the service's one owned Chrome tab by default, queued behind other work. The service-owned headless Chromium is retained only as a deprecated fallback when explicitly selected. Reading the job posting for a non-LinkedIn job is the only Chrome step, and it uses your own tab.
 
 ---
 

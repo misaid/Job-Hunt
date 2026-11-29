@@ -25,7 +25,7 @@ export type ClaudeRunner = (
   opts: { timeoutMs: number; onUsage?: (usage: ClaudeUsage | null) => void },
 ) => Promise<string>;
 
-export type ClaudePurpose = 'reply_draft' | 'personalize' | 'scheduled_draft' | 'humanize';
+export type ClaudePurpose = 'reply_draft' | 'follow_up_draft' | 'personalize' | 'scheduled_draft' | 'humanize';
 
 export interface UsageTarget { dataDir: string; purpose: ClaudePurpose; personId?: string; campaignId?: string }
 
@@ -64,6 +64,8 @@ export interface DraftInput {
   limits: { messageMaxChars: number };
   /** The owner's editable wording; absent means the defaults. */
   prompts?: PromptTexts;
+  /** Which editable prompt supplies the guidance. Defaults to a reply. */
+  promptId?: 'reply' | 'follow_up';
 }
 
 export interface DraftOutput { draft: string; sentiment: ReplySentiment }
@@ -79,6 +81,7 @@ function unavailable(message: string): AppError {
 export function buildDraftPrompt(input: DraftInput): string {
   const { person, campaign, profile, conversation, limits } = input;
   const texts = input.prompts ?? defaultPromptTexts();
+  const guidance = input.promptId === 'follow_up' ? texts.follow_up : texts.reply;
   const thread = conversation.messages
     .map((m) => `${m.direction === 'out' ? 'owner' : person.name}: ${m.text}`)
     .join('\n');
@@ -105,7 +108,7 @@ export function buildDraftPrompt(input: DraftInput): string {
     `- The draft must be at most ${limits.messageMaxChars} characters.`,
     '- Do not leave placeholders; use real names only.',
     '- never use [ ] < > { } characters',
-    ...wordingSections(texts.reply, texts.style),
+    ...wordingSections(guidance, texts.style),
     '',
     'Reply with only a JSON object, no other text:',
     '{"draft": string, "sentiment": "positive"|"neutral"|"negative"}',

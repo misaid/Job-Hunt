@@ -21,7 +21,7 @@ export type UsageEvent =
     })
   | (Base & {
       kind: 'claude_cli';
-      purpose: 'reply_draft' | 'personalize' | 'scheduled_draft' | 'humanize';
+      purpose: 'reply_draft' | 'follow_up_draft' | 'personalize' | 'scheduled_draft' | 'humanize';
       model: string;
       inputTokens: number;
       outputTokens: number;

@@ -42,7 +42,7 @@ Only the sources that are available run. Check each one before searching and nev
 | Indeed search | the Indeed connector: `mcp__claude_ai_Indeed__search_jobs` for results, `mcp__claude_ai_Indeed__get_job_details` for a description | none (a claude.ai connector) | those tools are not in this session: the connector is not enabled |
 | Indeed "Jobs for you" feed | Claude in Chrome: open Indeed's signed-in home page in your own tab and read the "Jobs for you" feed | the user's own Chrome; read-only browsing, in a tab you opened | Claude in Chrome is not connected, or Indeed is not signed in |
 | hiring.cafe | Claude in Chrome: search hiring.cafe in your own tab | the user's own Chrome; read-only browsing, in a tab you opened | Claude in Chrome is not connected |
-| LinkedIn | `search_jobs` (`keywords`, `location`, optional `limit`), run by the service | the service's headless browser, queued behind other LinkedIn work | `auth_status` returns `valid: false`, or the jobhunt service is not reachable |
+| LinkedIn | `search_jobs` (`keywords`, `location`, optional `limit`), run by the service | the service's owned Chrome tab, queued behind other LinkedIn work; the deprecated headless fallback is used only when explicitly selected | `auth_status` returns `valid: false`, the owned tab is not Ready, or the jobhunt service is not reachable |
 
 Rules for the Chrome sources:
 - Start with the browser setup in `skills/shared/references/browser-setup.md`: look at the open tabs, then open a NEW tab and work only there. Never touch, reuse or close the user's other tabs. Close your own tabs when done.

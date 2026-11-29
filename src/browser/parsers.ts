@@ -204,6 +204,48 @@ function personFromResultCard(card: string, slug: string): RawPerson | null {
   };
 }
 
+export interface ConnectionRow {
+  profileSlug: string;
+  name: string;
+}
+
+const CONNECTION_CARD_START = /(?=<(?:li|div|article)\b[^>]*\b(?:mn-connection-card|role=["']listitem["']))/i;
+const PROFILE_HREF = /\bhref=["'](?:https?:\/\/(?:www\.)?linkedin\.com)?\/in\/([^/?#"']+)/i;
+const CONNECTION_NAME = /\bclass=["'][^"']*\bmn-connection-card__name\b[^"']*["'][^>]*>([\s\S]*?)</i;
+
+/**
+ * Read the signed-in account's Connections list. The page is the single source
+ * of truth for first-degree relationships; a name here is only a display label,
+ * while the profile slug is the identity used for matching campaign targets.
+ */
+export function parseConnectionsHtml(html: string): ConnectionRow[] {
+  // A zero-width split at position 0 does not create an empty leading chunk, so do not
+  // discard index 0 here or the first connection card is lost whenever the HTML starts
+  // with a card instead of page chrome.
+  const cardChunks = html.split(CONNECTION_CARD_START);
+  const chunks = cardChunks.some((chunk) => PROFILE_HREF.test(chunk))
+    ? cardChunks
+    : html.split(/(?=<a\b[^>]*\bhref=["'][^"']*\/in\/)/i);
+  const seen = new Set<string>();
+  const rows: ConnectionRow[] = [];
+  for (const chunk of chunks) {
+    const rawSlug = chunk.match(PROFILE_HREF)?.[1];
+    if (rawSlug === undefined) continue;
+    let slug = rawSlug;
+    try { slug = decodeURIComponent(rawSlug); } catch { /* keep the literal href value */ }
+    slug = slug.trim();
+    if (slug.length === 0 || seen.has(slug)) continue;
+    const lines = stripTagsToLines(chunk);
+    const label = chunk.match(CONNECTION_NAME)?.[1] ?? '';
+    const name = stripTagsToLines(label)[0]
+      ?? lines.find((line) => line !== slug && !DEGREE_LINE.test(line) && !CONTROL_LINE.test(line))
+      ?? slug;
+    seen.add(slug);
+    rows.push({ profileSlug: slug, name });
+  }
+  return rows;
+}
+
 export function parseSearchHtml(html: string): RawPerson[] {
   const seen = new Set<string>();
   const people: RawPerson[] = [];
@@ -525,21 +567,26 @@ function directionFromSender(opening: string, item: string): 'in' | 'out' | null
 
 /**
  * Read the delivered messages out of an open LinkedIn conversation. Direction comes from the item class, or from
- * the sender link when the class is silent; an item that is neither, a draft, a GIF or an empty-state item has no
- * body and is skipped. `dayLabel` is the date heading in force for the item, in LinkedIn's own words.
+ * the sender link when the class is silent. LinkedIn groups several messages sent together under one sender link,
+ * so a later item in that group has neither a class nor a link: it inherits the last known sender until another
+ * item establishes one. A draft, a GIF or an empty-state item has no body and is skipped. `dayLabel` is the date
+ * heading in force for the item, in LinkedIn's own words.
  */
 export function parseThreadHtml(html: string): ThreadMessage[] {
   const messages: ThreadMessage[] = [];
   const headings = [...html.matchAll(THREAD_DAY_HEADING)].map((m) => ({ at: m.index ?? 0, label: htmlFragmentToText(m[1] ?? '') }));
   const starts = [...html.matchAll(THREAD_ITEM_START)];
+  let groupDirection: 'in' | 'out' | null = null;
   for (const [index, match] of starts.entries()) {
     const classes = match[1] ?? '';
     const itemStart = match.index ?? 0;
     const begin = itemStart + match[0].length;
     const item = html.slice(begin, starts[index + 1]?.index ?? html.length);
-    const direction = /\bmsg-s-event-listitem--other\b/.test(classes)
+    const explicitDirection = /\bmsg-s-event-listitem--other\b/.test(classes)
       ? 'in'
       : /\bmsg-s-event-listitem--self\b/.test(classes) ? 'out' : directionFromSender(match[0], item);
+    if (explicitDirection !== null) groupDirection = explicitDirection;
+    const direction = explicitDirection ?? groupDirection;
     if (direction === null) continue;
     const body = THREAD_BODY.exec(item);
     const text = body ? htmlFragmentToText(body[2] ?? '') : '';

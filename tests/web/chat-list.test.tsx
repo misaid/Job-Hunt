@@ -20,6 +20,17 @@ function setup(list = chats) {
   return { ...utils, onRename, onDelete };
 }
 
+describe('ChatList preview', () => {
+  it('renders the preview snippet as inline markdown without interactive links or raw HTML', () => {
+    const list = [{ ...chats[0]!, preview: '**Bold** and [a site](https://example.com) <script>alert(1)</script>' }];
+    render(<ChatList chats={list} activeId={null} onSelect={() => {}} emptyText="None" />);
+    const row = screen.getByRole('button', { name: /First/ });
+    expect(row.querySelector('strong')?.textContent).toBe('Bold');
+    expect(row.querySelector('a')).toBeNull();
+    expect(row.querySelector('script')).toBeNull();
+  });
+});
+
 describe('ChatList row actions', () => {
   it('Rename puts focus in the field; Escape cancels without saving and returns focus to the row', async () => {
     const { onRename } = setup();

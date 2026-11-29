@@ -96,7 +96,8 @@ describe('search', () => {
     expect(table).toMatch(/hiring\.cafe/);
     expect(table).toMatch(/Claude in Chrome/);
     expect(table).toMatch(/`search_jobs`/);
-    expect(table).toMatch(/headless browser/i);
+    expect(table).toMatch(/owned Chrome tab/i);
+    expect(table).toMatch(/deprecated headless fallback/i);
     expect(table).toMatch(/your own Chrome|user's own Chrome/);
     expect(table).toMatch(/read-only/i);
     expect(table).toMatch(/own tab/i);

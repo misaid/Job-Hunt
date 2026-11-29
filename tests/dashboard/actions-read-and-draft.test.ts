@@ -134,17 +134,19 @@ describe('readAndDraft', () => {
 
   it('empty thread gives DRAFT_UNAVAILABLE and no approval', async () => {
     thread = [];
-    await expect(make().readAndDraft(personId)).rejects.toMatchObject({ code: 'DRAFT_UNAVAILABLE', message: 'the thread came back empty' });
+    await expect(make().readAndDraft(personId)).rejects.toMatchObject({ code: 'DRAFT_UNAVAILABLE', message: 'the LinkedIn thread is empty, so there is nothing to sync yet' });
     expect(prompts).toEqual([]);
     expect(approvals()).toBe(0);
   });
 
-  it('a thread with only outgoing messages is not drafted', async () => {
+  it('a thread with only outgoing messages still syncs and drafts a follow-up', async () => {
     thread = [{ direction: 'out', text: 'Hi Dana' }];
-    await expect(make().readAndDraft(personId)).rejects.toMatchObject({ code: 'DRAFT_UNAVAILABLE', message: 'there is no reply from Dana Reed to answer yet' });
-    expect(prompts).toEqual([]);
-    expect(approvals()).toBe(0);
+    const res = await make().readAndDraft(personId);
+    expect(res.messages).toMatchObject(thread);
+    expect(res.draft).toBe('Thanks Dana, happy to share more.');
+    expect(prompts[0]).toContain('Write a short follow-up that adds one new piece of value.');
     expect(deps.store.getPerson(personId).thread?.messages).toMatchObject(thread);
+    expect(approvals()).toBe(0);
   });
 
   it('surfaces a read failure with its original code and no approval', async () => {

@@ -832,6 +832,8 @@ button.filter-chip:not(:disabled, .touch-none) {
  */
 .md { font-size: 0.9375rem; line-height: 1.7; color: var(--jh-ink); overflow-wrap: anywhere; }
 .md-compact { font-size: 0.875rem; line-height: 1.6; }
+.md-inline { font-size: inherit; line-height: inherit; color: inherit; }
+.md-inline > * + * { margin-top: 0; }
 .md > :first-child { margin-top: 0; }
 .md > * + * { margin-top: 0.75em; }
 .md h1, .md h2, .md h3, .md h4, .md h5, .md h6 { font-weight: 800; line-height: 1.35; letter-spacing: -0.01em; margin-top: 1.25em; }

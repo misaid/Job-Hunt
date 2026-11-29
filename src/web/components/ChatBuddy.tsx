@@ -3,7 +3,8 @@ import { ChevronDown, Maximize2, Plus, X } from 'lucide-react';
 import { ChatComposer, ChatErrorNote, ChatSuggestions, ChatThread, ChatUnavailable, composerDisabledReason, lastRunOf, RunInfo } from '@/components/ChatThread';
 import { ChatList } from '@/components/ChatList';
 import { BrandTile } from '@/components/BrandTile';
-import { chatTitleOf, finishOf, modelLabel, useChat } from '@/lib/chat';
+import DraftReview from '@/components/DraftReview';
+import { chatTitleOf, finishOf, modelLabel, useChat, type DraftView } from '@/lib/chat';
 import { isTypingTarget } from '@/lib/outreach';
 import type { Tab } from '@/lib/tabs';
 
@@ -33,11 +34,12 @@ export interface ChatBuddyProps {
   tab: Tab;
   onExpand: () => void;
   onOpenSettings: () => void;
-  onReview: (personId: string | null) => void;
+  /** Refetch the summary after a draft was sent from here. */
+  onSent?: () => void;
   onOpenJob?: (jobId: string) => void;
 }
 
-export default function ChatBuddy({ tab, onExpand, onOpenSettings, onReview, onOpenJob }: ChatBuddyProps) {
+export default function ChatBuddy({ tab, onExpand, onOpenSettings, onSent, onOpenJob }: ChatBuddyProps) {
   const chat = useChat();
   const { reload } = chat;
   const [phase, setPhase] = useState<Phase>('closed');
@@ -51,6 +53,8 @@ export default function ChatBuddy({ tab, onExpand, onOpenSettings, onReview, onO
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const runStart = useRef<number>(Date.now());
+  // A draft sent from here is reviewed in place. The host sits outside the popover so closing the chat does not drop the send.
+  const [reviewDraft, setReviewDraft] = useState<DraftView | null>(null);
 
   const offline = chat.connection === null ? chat.connectionError !== null : !chat.ready;
   const mood: BuddyMood = chat.running ? 'working' : offline ? 'nokey' : 'ready';
@@ -268,7 +272,8 @@ export default function ChatBuddy({ tab, onExpand, onOpenSettings, onReview, onO
               turns={turns}
               live={showLive ? { text: chat.pendingText as string, events: chat.liveEvents, startedAt: runStart.current } : null}
               connection={chat.connection}
-              onReview={(id) => { close(false, false); onReview(id); }}
+              showDrafts
+              onReview={(draft) => setReviewDraft(draft)}
               {...(onOpenJob === undefined ? {} : { onOpenJob })}
               empty={chat.ready
                 ? <ChatSuggestions compact onPick={(text) => { void chat.send(text); }} />
@@ -301,6 +306,14 @@ export default function ChatBuddy({ tab, onExpand, onOpenSettings, onReview, onO
           />
         </div>
       ) : null}
+      {reviewDraft === null ? null : (
+        <DraftReview
+          key={reviewDraft.key}
+          draft={reviewDraft}
+          onClose={() => setReviewDraft(null)}
+          onSent={() => onSent?.()}
+        />
+      )}
     </>
   );
 }
