@@ -46,10 +46,10 @@ beforeEach(() => {
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); window.location.hash = ''; });
 
-async function readyChat() {
+async function readyChat(withComposer = true) {
   render(<App />);
   const log = await screen.findByRole('log', { name: 'Conversation' });
-  const textarea = await screen.findByRole('textbox', { name: 'Message' });
+  const textarea = withComposer ? await screen.findByRole('textbox', { name: 'Message' }) : null;
   return { log, textarea };
 }
 
@@ -57,11 +57,12 @@ describe('Phone chat unavailable state', () => {
   it('keeps one clear message and a prominent CTA into the existing chat setup', async () => {
     // A connection problem inside the running MCP is fixed in Settings, not by starting the service.
     connectionError = 'Chat connection failed';
-    const { textarea } = await readyChat();
+    await readyChat(false);
 
     expect(await screen.findByText('Chat is not available right now')).toBeTruthy();
-    // The composer must not repeat the empty state's sentence on a phone.
-    expect(textarea.getAttribute('placeholder')).toBe('');
+    // An unusable composer is hidden on phones instead of repeating the empty state and wasting the viewport.
+    expect(screen.queryByRole('textbox', { name: 'Message' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Send' })).toBeNull();
 
     const cta = screen.getByRole('button', { name: 'Set up chat in Settings' });
     expect(cta.className).toContain('bg-primary');
@@ -74,10 +75,10 @@ describe('Phone chat unavailable state', () => {
 
   it('turns the dead-end "start the MCP" line into a selectable command with a copy CTA', async () => {
     connectionError = 'start the MCP to use chat';
-    await readyChat();
+    await readyChat(false);
 
     expect(await screen.findByText('Chat is not available right now')).toBeTruthy();
-    expect(screen.queryByText('Start the MCP to use chat.')).toBeNull();
+    expect(screen.queryByText('Start the MCP to use chat')).toBeNull();
     // The documented setup command is shown verbatim so it can be selected even when copying is unavailable.
     expect(screen.getByText('/jobhunt:setup').className).toContain('select-all');
     expect(screen.getByText(/Run this in Claude Code on your computer/)).toBeTruthy();
@@ -93,15 +94,12 @@ describe('Phone chat unavailable state', () => {
   });
 
   it('keeps the thread scrollable while adding phone clearance above the nav', async () => {
-    const { log } = await readyChat();
+    const { log } = await readyChat(false);
 
     // The nav is fixed, but it does not cover the scroll window: the immersive shell reserves --jh-nav-clear.
     expect((document.querySelector('.page-shell') as HTMLElement).className).toContain('chat-immersive');
     expect(log.className).toContain('overflow-y-auto');
-
-    const composer = log.closest('.chat-frame')?.querySelector('.chat-composer') as HTMLElement;
-    const wrapper = composer.parentElement as HTMLElement;
-    expect(wrapper.className).toContain('max-md:pb-6');
+    expect(log.closest('.chat-frame')?.querySelector('.chat-composer')).toBeNull();
   });
 
   it('leaves the desktop unavailable state visually unchanged', async () => {
@@ -110,7 +108,9 @@ describe('Phone chat unavailable state', () => {
     const { textarea } = await readyChat();
 
     expect(await screen.findByText('Chat is not available right now')).toBeTruthy();
-    expect(textarea.getAttribute('placeholder')).toBe('Chat is not available right now');
+    expect(textarea?.getAttribute('placeholder')).toBe('Chat is not available right now');
+    // The new phone-only setup command must not leak into the unchanged desktop empty state.
+    expect(screen.getByText('Start the MCP to use chat')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Set up chat in Settings' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Copy setup command' })).toBeNull();
     expect(screen.queryByText('/jobhunt:setup')).toBeNull();

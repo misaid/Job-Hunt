@@ -64,6 +64,9 @@ describe('Phone chat fixes', () => {
     const note = card.querySelector('p.text-ink-muted') as HTMLElement;
     expect(note.className).toContain('max-md:text-[13px]');
     expect(within(card).getAllByRole('button')).toHaveLength(1);
+    // The dead composer is gone on a phone, so the setup CTA owns the cleared viewport.
+    expect(within(chatFrame()).queryByRole('textbox', { name: 'Message' })).toBeNull();
+    expect(within(chatFrame()).queryByRole('button', { name: 'Send' })).toBeNull();
   });
 
   it('explains the disabled send button and links to the model picker on a phone', async () => {
@@ -116,8 +119,7 @@ describe('Phone chat fixes', () => {
 
   it('does not blame the model when the connection itself is unavailable', async () => {
     await readyChat();
-    const send = within(chatFrame()).getByRole('button', { name: 'Send' }) as HTMLButtonElement;
-    expect(send.getAttribute('aria-describedby')).toBeNull();
+    expect(within(chatFrame()).queryByRole('button', { name: 'Send' })).toBeNull();
     expect(document.body.textContent).not.toContain('to enable sending');
   });
 

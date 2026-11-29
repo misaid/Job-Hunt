@@ -33,6 +33,14 @@ describe('Campaigns cards', () => {
     expect(html).toContain('aria-valuenow="25"');
   });
 
+  it('keeps the desktop footer date on one line and fully formatted', () => {
+    const html = render([row('c1', 'Acme')]);
+    const footer = /<span class="[^"]*min-w-0 flex-1[^"]*">/.exec(html)?.[0] ?? '';
+    expect(footer).toContain('truncate');
+    expect(html).toContain('Top score 61');
+    expect(html).toContain(' · Oct 15, 2026');
+  });
+
   it('shows the count strip and progress row as zeros for a campaign with no data', () => {
     const html = render([row('c1', 'Acme', { targets: 0, contacted: 0, accepted: 0, replied: 0 })]);
     expect(html).toContain('data-campaign-card="c1"');
@@ -98,6 +106,16 @@ describe('Campaigns on a phone', () => {
     const live = render([row('c1', 'Acme')]);
     expect(tag(empty, /<div[^>]*data-campaign-progress[^>]*>/)).toContain('max-md:hidden');
     expect(tag(live, /<div[^>]*data-campaign-progress[^>]*>/)).not.toContain('max-md:hidden');
+  });
+
+  it('uses one high-contrast phone fill without changing the desktop progress colors', () => {
+    const full = render([row('c1', 'Acme', { targets: 12, contacted: 12 })]);
+    const partial = render([row('c2', 'Globex', { targets: 12, contacted: 6 })]);
+    for (const html of [full, partial]) {
+      expect(tag(html, /<div class="grow-x[^"]*"/)).toContain('max-md:bg-primary');
+    }
+    // Desktop keeps the mint completion state from the baseline.
+    expect(tag(full, /<div class="grow-x[^"]*"/)).toContain('bg-mint');
   });
 
   it('fills the active archive and sort options with contrasting ink on phones', () => {

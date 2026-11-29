@@ -614,6 +614,7 @@ export function ChatUnavailable({ chat, onOpenSettings, compact = false }: { cha
     // Settings cannot start the host process. The server's "start the MCP" message becomes the documented command
     // to run in the assistant session; other connection errors still point at the existing Settings setup route.
     const mcpDown = /mcp/i.test(chat.connectionError ?? '');
+    const fallback = chat.connectionError ?? 'Loading the chat connection.';
     return (
       <EmptyCard
         compact={compact}
@@ -621,7 +622,7 @@ export function ChatUnavailable({ chat, onOpenSettings, compact = false }: { cha
         title="Chat is not available right now"
         action={phone ? (mcpDown ? <CopySetupAction /> : <Button type="button" variant="cta" className="min-h-12 w-full max-w-xs" onClick={onOpenSettings}>Set up chat in Settings</Button>) : undefined}
       >
-        {mcpDown ? 'Run this in Claude Code on your computer to start the MCP, then reopen the dashboard.' : (chat.connectionError ?? 'Loading the chat connection.')}
+        {phone && mcpDown ? 'Run this in Claude Code on your computer to start the MCP, then reopen the dashboard.' : fallback}
       </EmptyCard>
     );
   }

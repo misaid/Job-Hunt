@@ -61,7 +61,7 @@ export function FilterBar({
   const compact = compactPhoneFilters && groups.length > 0;
   // Dissolving the group wrappers on a phone lets all their chips share one scroller; on desktop they stay full-width rows.
   const groupRowClass = compact
-    ? 'flex basis-full flex-wrap items-center gap-1.5 max-md:contents'
+    ? cn('scroll-row flex basis-full flex-wrap items-center gap-1.5', chipRowClassName, 'max-md:contents')
     : cn('scroll-row flex basis-full flex-wrap items-center gap-1.5', chipRowClassName);
   // On a consolidated phone row the same word can sit in two groups (e.g. "Connected" as a status and as a
   // relationship), which reads as contradictory. Disambiguate any label that appears in more than one group
@@ -138,7 +138,7 @@ export function FilterBar({
       </div>
       {compact ? (
         // One scroller on a phone; the wrappers above dissolve into it and .scroll-row fades its trailing edge.
-        <div data-filter-chip-strip className="scroll-row flex basis-full flex-wrap items-center gap-1.5">
+        <div data-filter-chip-strip className="scroll-row flex basis-full flex-wrap items-center gap-1.5 md:contents">
           {groupRows}
         </div>
       ) : groupRows}

@@ -110,12 +110,15 @@ describe('FilterBar', () => {
     // The shared .scroll-row fades both edges below 640px, so there is a visible cue that more chips wait offscreen.
     expect(strip).toContain('scroll-row');
     expect(strip).toContain('basis-full');
+    // The extra phone scroller must disappear on desktop so each group keeps its original row.
+    expect(strip).toContain('md:contents');
 
     const groupRows = html.match(/<div[^>]*data-filter-group[^>]*>/g) ?? [];
     expect(groupRows).toHaveLength(2);
     for (const row of groupRows) {
       // The wrappers dissolve on a phone so both groups share the one scroller; on desktop each keeps its own full row.
       expect(row).toContain('max-md:contents');
+      expect(row).toContain('scroll-row');
       expect(row).toContain('basis-full');
     }
     // Group names and option names survive when the redundant phone labels are hidden visually.

@@ -230,16 +230,15 @@ export default function Campaigns({ payload, onOpen, onChanged }: CampaignsProps
                       <span className="tabular-nums">{progress}%</span>
                     </div>
                     <div role="progressbar" aria-label="Contacted share of targets" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress} className="mt-1 h-2 overflow-hidden rounded-full bg-surface-2 shadow-[inset_0_0_0_1px_var(--jh-line)]">
-                      <div className={`grow-x h-full rounded-full bg-primary`} style={{ width: `${progress}%` }} />
+                      <div className={cn('grow-x h-full rounded-full max-md:bg-primary', progress >= 100 ? 'bg-mint' : 'bg-primary')} style={{ width: `${progress}%` }} />
                     </div>
                   </div>
                 </div>
                 <div className="mt-3 flex items-center gap-3 border-t border-line pt-2 text-xs text-ink-muted">
-                  <span className={`min-w-0 flex-1 ${archived ? 'opacity-60' : ''}`}>
+                  <span className={`min-w-0 flex-1 truncate ${archived ? 'opacity-60' : ''}`}>
                     {campaign.topScore === null ? 'No score' : `Top score ${formatCount(campaign.topScore)}`}
-                    ·
-                    <span className="max-md:hidden">{formatDate(campaign.createdAt)}</span>
-                    <span className="hidden max-md:inline">{new Date(campaign.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}</span>
+                    <span className="max-md:hidden">{' · '}{formatDate(campaign.createdAt)}</span>
+                    <span className="hidden max-md:inline">{' · '}{new Date(campaign.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}</span>
                   </span>
                   <button
                     type="button"

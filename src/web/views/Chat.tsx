@@ -190,8 +190,8 @@ export default function Chat({ onOpenSettings, onReview, onOpenJob, onRefresh, r
             </div>
             <div className="mx-auto w-full max-w-[46rem] px-3 pb-3 sm:px-4 md:pb-4 max-md:pb-6">
               {chat.error === null ? null : <ChatErrorNote className="mb-2" error={chat.error} onOpenSettings={onOpenSettings} onDismiss={chat.dismissError} />}
-              {/* The phone's empty state already says why chat is off; repeating it in the composer wastes the small screen. */}
-              <ChatComposer
+              {/* The phone's empty state already says why chat is off; an unusable composer only wastes the small screen. */}
+              {phone && chat.connection === null ? null : <ChatComposer
                 ready={chat.ready}
                 running={chat.running}
                 model={chat.connection?.model ?? null}
@@ -199,7 +199,7 @@ export default function Chat({ onOpenSettings, onReview, onOpenJob, onRefresh, r
                 onSend={(text) => { void chat.send(text); }}
                 onStop={chat.cancel}
                 onOpenSettings={onOpenSettings}
-                disabledReason={phone && chat.connection === null ? '' : composerDisabledReason(chat.connection)}
+                disabledReason={composerDisabledReason(chat.connection)}
                 info={(
                   <RunInfo
                     chatId={chat.activeId}
@@ -211,7 +211,7 @@ export default function Chat({ onOpenSettings, onReview, onOpenJob, onRefresh, r
                     changes={chat.changes}
                   />
                 )}
-              />
+              />}
             </div>
           </section>
         </div>
