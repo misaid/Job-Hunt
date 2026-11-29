@@ -3,20 +3,27 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { AppError } from '../../../src/errors.js';
+import type { ChatRunState } from '../../../src/shared/api-contract.js';
 import type { ChatMessage } from '../../../src/agent/chat/openrouter.js';
 import {
   appendTurns,
   createChat,
   deleteChat,
   getChat,
+  getRunState,
   historyFor,
+  interruptStaleRunStates,
   isChatId,
   isRunId,
   listChats,
+  listRunningRunStates,
   newChatId,
   newRunId,
+  pruneRunStates,
   pruneTraces,
   renameChat,
+  runStatePath,
+  saveRunState,
   titleFrom,
   traceFile,
   traceSink,
@@ -395,5 +402,54 @@ describe('traces', () => {
     pruneTraces(dir);
     expect(fs.readdirSync(path.join(dir, 'chats', 'traces', chat))).toHaveLength(50);
     expect(fs.existsSync(stray)).toBe(true);
+  });
+});
+
+describe('run state', () => {
+  const state = (id: string, status: ChatRunState['status']): ChatRunState => ({
+    chatId: 'c_0000000000000001',
+    runId: id,
+    status,
+    startedAt: T0.toISOString(),
+    endedAt: status === 'running' ? null : T1.toISOString(),
+    pendingText: 'Find jobs.',
+    events: [{ type: 'step', n: 1 }],
+    ...(status === 'running' ? {} : {
+      summary: {
+        runId: id, stop: 'done', steps: 1, spendUsd: 0, spendEstimated: false,
+        promptTokens: 10, completionTokens: 5,
+      },
+    }),
+  });
+
+  it('saves and reads a run state atomically, with generated ids only', () => {
+    const dir = tempDir();
+    const id = 'r_0000000000000001';
+    expect(runStatePath(dir, 'c_0000000000000001', id)).toBe(
+      path.join(dir, 'chats', 'traces', 'c_0000000000000001', `${id}.state.json`),
+    );
+    saveRunState(dir, state(id, 'running'));
+    expect(getRunState(dir, 'c_0000000000000001', id)).toEqual(state(id, 'running'));
+    expect(fs.statSync(runStatePath(dir, 'c_0000000000000001', id)).mode & 0o777).toBe(0o600);
+    expect(getRunState(dir, '../etc', id)).toBeNull();
+    expect(getRunState(dir, 'c_0000000000000001', 'r_bad')).toBeNull();
+  });
+
+  it('marks stale running states interrupted on activation, and prunes old states', () => {
+    const dir = tempDir();
+    const fresh = 'r_0000000000000002';
+    const stale = 'r_0000000000000003';
+    saveRunState(dir, state(fresh, 'running'));
+    saveRunState(dir, state(stale, 'running'));
+    expect(listRunningRunStates(dir)).toHaveLength(2);
+    expect(interruptStaleRunStates(dir, T1)).toBe(2);
+    expect(getRunState(dir, 'c_0000000000000001', stale)).toMatchObject({
+      status: 'interrupted', endedAt: T1.toISOString(), error: 'The chat service restarted before this run finished.',
+    });
+    expect(listRunningRunStates(dir)).toEqual([]);
+    fs.utimesSync(runStatePath(dir, 'c_0000000000000001', stale), T0, T0);
+    pruneRunStates(dir, 1);
+    expect(getRunState(dir, 'c_0000000000000001', fresh)).not.toBeNull();
+    expect(getRunState(dir, 'c_0000000000000001', stale)).toBeNull();
   });
 });
