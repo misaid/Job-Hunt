@@ -337,6 +337,7 @@ function SnoozedList({ rows, onWake, className = '' }: { rows: readonly SnoozedR
  */
 function Queue({ groups, currentId, onPick, disabled, snoozed, onWake }: { groups: QueueGroup[]; currentId: string; onPick: (personId: string) => void; disabled: boolean; snoozed: readonly SnoozedRow[]; onWake: (personId: string) => void }) {
   const strip = useRef<HTMLDivElement>(null);
+  const total = groups.reduce((count, group) => count + group.entries.length, 0);
   // The open person scrolls into view in the row; a no-op wherever the list is vertical.
   useEffect(() => {
     const node = strip.current;
@@ -356,8 +357,9 @@ function Queue({ groups, currentId, onPick, disabled, snoozed, onWake }: { group
                   const on = entry.personId === currentId;
                   return (
                     // The row animates on the wrapper; the button inside stays a plain element, so its
-                    // CSS press transition never fights motion's inline transform.
-                    <motion.div key={entry.personId} layout initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, x: 60 }} className="w-[13.5rem] shrink-0 snap-start scroll-ml-2 lg:w-auto">
+                    // CSS press transition never fights motion's inline transform. On a phone one card fills the
+                    // strip: the viewport less both page gutters and both sides of the card's 8px padding.
+                    <motion.div key={entry.personId} layout initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, x: 60 }} className="w-[13.5rem] shrink-0 snap-start scroll-ml-2 max-md:w-[calc(100vw_-_2*var(--jh-gutter)_-_1rem)] lg:w-auto">
                       <button
                         type="button"
                         aria-current={on ? 'true' : undefined}
@@ -369,8 +371,8 @@ function Queue({ groups, currentId, onPick, disabled, snoozed, onWake }: { group
                         <span className="flex items-center gap-2.5">
                           <FitRing fit={entry.score ?? null} size={36}><Media kind="person" mediaKey={entry.mediaKey} label={entry.title} className="h-9 w-9" /></FitRing>
                           <span className="min-w-0 flex-1">
-                            <b className="block truncate text-sm text-ink">{entry.title}</b>
-                            <small className={`block truncate text-xs ${on ? 'text-ink' : 'text-ink-muted'}`}>{entry.subtitle}</small>
+                            <b className="block truncate text-sm text-ink max-md:whitespace-normal max-md:break-words">{entry.title}</b>
+                            <small className={`block truncate text-xs max-md:whitespace-normal max-md:break-words ${on ? 'text-ink' : 'text-ink-muted'}`}>{entry.subtitle}</small>
                           </span>
                         </span>
                         {entry.detail === undefined && entry.snoozedAt === undefined ? null : (
@@ -388,6 +390,7 @@ function Queue({ groups, currentId, onPick, disabled, snoozed, onWake }: { group
           </div>
         ))}
       </div>
+      {total <= 1 ? null : <p className="hidden px-2 pb-1 text-center text-[11px] font-bold text-ink-muted max-md:block">Swipe for more people →</p>}
       {snoozed.length === 0 ? null : (
         <details className="mt-2 px-1 lg:mt-3">
           <summary className="cursor-pointer px-1 py-2 text-sm font-bold text-ink-muted pointer-coarse:py-3 lg:py-1 lg:pointer-coarse:py-3">Snoozed ({snoozed.length})</summary>
