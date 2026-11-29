@@ -37,6 +37,6 @@ describe('Outreach queue on a phone', () => {
   });
 
   it('tells phone users that more people can be swiped into view', () => {
-    expect(html()).toContain('Swipe for more people');
+    expect(html()).toContain('Next →');
   });
 });

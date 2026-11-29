@@ -284,7 +284,7 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
           {/* items-start: the queue is as tall as its content and sticks while the thread scrolls. The thread takes the rest of the
               page; the fit lives on the avatar's ring, so there is no third column. Triage keeps one readable column. */}
           <div className={triage ? 'mx-auto grid w-full max-w-4xl grid-cols-1 items-start gap-3' : 'grid grid-cols-1 items-start gap-3 lg:grid-cols-[19rem_minmax(0,1fr)]'}>
-            {triage ? null : <Queue groups={groups} currentId={current.personId} onPick={setPicked} disabled={sending} snoozed={snoozedRows} onWake={(personId) => void unsnooze(personId)} />}
+            {triage ? null : <Queue groups={groups} currentId={current.personId} onPick={setPicked} disabled={sending} snoozed={snoozedRows} onWake={(personId) => void unsnooze(personId)} ids={ids} />}
             <PersonPane key={current.personId} personId={current.personId} mediaKey={current.mediaKey} snoozedAt={current.snoozedAt} title={current.title} subtitle={current.subtitle} score={current.score} rung={current.rung} onSnooze={snooze} onSkip={current.rung === 'accepted_not_messaged' || current.rung === 'drafted_unsent' || current.rung === 'replied_awaiting' ? skip : undefined} campaignId={current.campaignId} memory={memory} focusNext={focusNext} onOpenPerson={onOpenPerson} locked={sending} onSendingChange={onPaneSending} onHoldChange={setHolding} onSent={sent} commands={commands} onToast={setToast} browserBusy={browserBusy} />
           </div>
         </>
@@ -335,7 +335,7 @@ function SnoozedList({ rows, onWake, className = '' }: { rows: readonly SnoozedR
  * The people who need you. From `lg` up it is the left column; below that it is one swipeable row, so the person you are
  * working on stays on the first screen instead of sitting under a list that scrolls inside the page.
  */
-function Queue({ groups, currentId, onPick, disabled, snoozed, onWake }: { groups: QueueGroup[]; currentId: string; onPick: (personId: string) => void; disabled: boolean; snoozed: readonly SnoozedRow[]; onWake: (personId: string) => void }) {
+function Queue({ groups, currentId, onPick, disabled, snoozed, onWake, ids }: { groups: QueueGroup[]; currentId: string; onPick: (personId: string) => void; disabled: boolean; snoozed: readonly SnoozedRow[]; onWake: (personId: string) => void; ids: readonly string[] }) {
   const strip = useRef<HTMLDivElement>(null);
   const total = groups.reduce((count, group) => count + group.entries.length, 0);
   // The open person scrolls into view in the row; a no-op wherever the list is vertical.
@@ -369,7 +369,7 @@ function Queue({ groups, currentId, onPick, disabled, snoozed, onWake }: { group
                         className={`pick-row block h-full w-full rounded-xl px-2.5 py-2.5 text-left ${on ? 'bg-accent' : 'bg-surface-2/60 hover:bg-surface-2 lg:bg-transparent lg:hover:bg-surface-2'}`}
                       >
                         <span className="flex items-center gap-2.5">
-                          <FitRing fit={entry.score ?? null} size={36}><Media kind="person" mediaKey={entry.mediaKey} label={entry.title} className="h-9 w-9" /></FitRing>
+                          <FitRing fit={entry.score ?? null} size={36} className="max-md:px-2"><Media kind="person" mediaKey={entry.mediaKey} label={entry.title} className="h-9 w-9" /></FitRing>
                           <span className="min-w-0 flex-1">
                             <b className="block truncate text-sm text-ink max-md:whitespace-normal max-md:break-words">{entry.title}</b>
                             <small className={`block truncate text-xs max-md:whitespace-normal max-md:break-words ${on ? 'text-ink' : 'text-ink-muted'}`}>{entry.subtitle}</small>
@@ -390,7 +390,15 @@ function Queue({ groups, currentId, onPick, disabled, snoozed, onWake }: { group
           </div>
         ))}
       </div>
-      {total <= 1 ? null : <p className="hidden px-2 pb-1 text-center text-[11px] font-bold text-ink-muted max-md:block">Swipe for more people →</p>}
+      {total <= 1 ? null : (
+        <button
+          type="button"
+          className="max-md:block lg:hidden rounded-full bg-surface-2 px-2.5 py-1 text-xs font-bold text-ink disabled:opacity-50 pointer-coarse:h-11"
+          onClick={() => { const next = nextAfter(ids, currentId); if (next) onPick(next); }}
+        >
+          Next →
+        </button>
+      )}
       {snoozed.length === 0 ? null : (
         <details className="mt-2 px-1 lg:mt-3">
           <summary className="cursor-pointer px-1 py-2 text-sm font-bold text-ink-muted pointer-coarse:py-3 lg:py-1 lg:pointer-coarse:py-3">Snoozed ({snoozed.length})</summary>
@@ -800,7 +808,7 @@ export function ComposeView({ name, waiting, draft, check, checks, busy, editLoc
           {notHumanized ? <p role="status" className="pane-swap mt-2 text-xs text-coral-ink">Not humanized: the humanizer pass failed. Edit it before sending; unchanged, it is refused.</p> : null}
         </div>
       )}
-      <div className={`${picker !== undefined && draft === null ? 'mt-1' : 'mt-3'} flex flex-wrap items-center gap-2 [&>button:first-child]:max-sm:flex-1`}>
+      <div className={`${picker !== undefined && draft === null ? 'mt-1' : 'mt-3'} max-md:flex max-md:flex-col max-md:items-center max-md:gap-4 flex flex-wrap items-center gap-2 [&>button:first-child]:max-sm:flex-1`}>
         {draft === null ? (
           waiting ? (
             <Button type="button" variant="cta" disabled={busy || readonly || (browserBusy !== null && !busy)} title={readonly ? READONLY_TEXT : browserBusy !== null && !busy ? browserBusyText(browserBusy) : undefined} onClick={onRead} className="px-3.5 disabled:pointer-events-auto disabled:cursor-not-allowed disabled:hover:bg-primary pointer-coarse:h-11">
