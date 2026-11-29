@@ -195,6 +195,7 @@ export default function Chat({ onOpenSettings, onReview, onOpenJob, onRefresh, r
                 ready={chat.ready}
                 running={chat.running}
                 model={chat.connection?.model ?? null}
+                modelMissing={chat.connection !== null && chat.connection.connected && chat.connection.model === null}
                 onSend={(text) => { void chat.send(text); }}
                 onStop={chat.cancel}
                 onOpenSettings={onOpenSettings}

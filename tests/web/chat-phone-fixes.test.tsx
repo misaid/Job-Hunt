@@ -113,4 +113,20 @@ describe('Phone chat fixes', () => {
     const heading = await screen.findByText('Pick a model to start chatting');
     expect(heading.parentElement?.className).toContain('justify-center');
   });
+
+  it('does not blame the model when the connection itself is unavailable', async () => {
+    await readyChat();
+    const send = within(chatFrame()).getByRole('button', { name: 'Send' }) as HTMLButtonElement;
+    expect(send.getAttribute('aria-describedby')).toBeNull();
+    expect(document.body.textContent).not.toContain('to enable sending');
+  });
+
+  it('does not blame the model when the OpenRouter key is missing', async () => {
+    connection = { connected: false, last4: null, model: null, maxSteps: 20, maxSpendUsd: 0.5 };
+    connectionStatus = 200;
+    await readyChat();
+    const send = within(chatFrame()).getByRole('button', { name: 'Send' }) as HTMLButtonElement;
+    expect(send.getAttribute('aria-describedby')).toBeNull();
+    expect(document.body.textContent).not.toContain('to enable sending');
+  });
 });

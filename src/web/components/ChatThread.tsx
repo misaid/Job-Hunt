@@ -360,6 +360,8 @@ export interface ChatComposerProps {
   /** Why the composer is off, used as its placeholder. */
   disabledReason?: string;
   showDraftOnly?: boolean;
+  /** True only when a connected chat has no model chosen; drives the phone's send hint. */
+  modelMissing?: boolean;
   /** The run details button, beside the model chip. */
   info?: ReactNode;
   className?: string;
@@ -373,12 +375,12 @@ const COMPOSER_MAX_PX = 200;
  * is never cut short), the model chip that opens Settings, the Draft only pill, and Send, which turns into Stop while a
  * run is going.
  */
-export function ChatComposer({ ready, running, model, onSend, onStop, onOpenSettings, placeholder = 'Ask about jobs, people or replies', disabledReason, showDraftOnly = true, info, className }: ChatComposerProps) {
+export function ChatComposer({ ready, running, model, onSend, onStop, onOpenSettings, placeholder = 'Ask about jobs, people or replies', disabledReason, showDraftOnly = true, modelMissing = false, info, className }: ChatComposerProps) {
   const [text, setText] = useState('');
   const inputId = useId();
   const hintId = useId();
   const phone = useIsPhone();
-  const needsModel = phone && (model === null || model === '');
+  const needsModel = phone && modelMissing;
   const area = useRef<HTMLTextAreaElement>(null);
   const disabled = !ready;
   useLayoutEffect(() => {
