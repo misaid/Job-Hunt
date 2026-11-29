@@ -65,6 +65,8 @@ const THEME_ICON: Record<ThemePref, ReactNode> = {
 const asCount = (n: number): string => String(Math.round(n));
 
 const RING_LABELS = [['applied', 'Applied'], ['invites', 'Invites'], ['messages', 'Messages']] as const;
+/** A phone chip is only a third of the row: shorten the longest word, not the meaning. */
+const PHONE_RING_LABEL: Record<string, string> = { messages: 'Msgs' };
 
 /** The icon over each label in the phone's bottom bar. From md up the bar is the text row and the icons are hidden. */
 const TAB_ICON: Record<Tab, LucideIcon> = { board: Columns3, outreach: Send, campaigns: Megaphone, people: Users, insights: BarChart3, chat: MessageCircle, settings: Settings };
@@ -101,7 +103,8 @@ function Ring({ id, label, value, goal }: { id: string; label: string; value: nu
         {done ? <span aria-hidden="true" className="goal-check absolute inset-0 flex items-center justify-center text-mint-ink max-md:hidden"><Check className="h-3.5 w-3.5 sm:h-4 sm:w-4" strokeWidth={3.25} /></span> : null}
       </span>
       <div className="min-w-0 leading-tight max-md:flex max-md:items-baseline max-md:gap-1">
-        <small className="block truncate text-[11px] font-bold text-ink-muted">{label}</small>
+        <small className="block truncate text-[11px] font-bold text-ink-muted max-md:sr-only">{label}</small>
+        <small aria-hidden="true" className="hidden text-[11px] font-bold text-ink-muted max-md:block">{PHONE_RING_LABEL[id] ?? label}</small>
         <b className="text-sm tabular-nums text-ink"><NumberTicker value={value} format={asCount} /><span className="max-md:hidden"> / {goal}</span><span className="sr-only"> of {goal} goal</span></b>
         {done ? <span className="sr-only"> goal met</span> : null}
       </div>
