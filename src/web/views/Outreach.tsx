@@ -244,7 +244,7 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
             aria-busy={checking === kind ? true : undefined}
             // The running check is the one holding the browser: it reads "Checking…", not "busy".
             title={checksReadonly ? READONLY_TEXT : browserBusy !== null && checking !== kind ? browserBusyText(browserBusy) : undefined}
-            className="disabled:pointer-events-auto disabled:cursor-not-allowed pointer-coarse:h-11"
+            className={`disabled:pointer-events-auto disabled:cursor-not-allowed pointer-coarse:h-11 max-md:h-11 ${kind === 'inbox' ? 'max-md:bg-primary max-md:text-primary-foreground max-md:hover:bg-primary/90' : 'max-md:border max-md:border-line'}`}
             onClick={() => { void runCheck(kind); }}
           >
             <span key={checking === kind ? 'busy' : 'idle'} className="swap-in inline-flex items-center gap-2">{checking === kind ? <><Spinner />Checking…</> : kind === 'inbox' ? 'Check inbox' : 'Check accepted'}</span>
@@ -255,7 +255,7 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
           variant={triage ? 'cta' : 'soft'}
           aria-pressed={triage}
           onClick={() => setTriage((on) => !on)}
-          className="col-span-2 pointer-coarse:h-11 sm:col-auto"
+          className={`col-span-2 pointer-coarse:h-11 sm:col-auto max-md:h-11 ${triage ? '' : 'max-md:border max-md:border-line'}`}
         >
           Triage mode
         </Button>
