@@ -3,6 +3,8 @@
 Date: 2026-11-27
 Status: approved design; implementation plan pending
 
+> Later cutover: this hardening work intentionally kept headless Chromium as the default. The product decision recorded in `PRODUCT.md` supersedes that phase constraint: `jobhunt serve` now defaults to the extension bridge, and headless is an explicit deprecated fallback.
+
 ## Purpose
 
 Harden the Chrome MV3 extension bridge so it can actually load, connect, survive navigation and service-worker restarts, and preserve the safety and artifact behavior of the headless `Browser`. This is a remediation of the final review findings on `feat/extension-bridge`; it does not change the product goal, the `Browser` interface, or the default browser.
@@ -58,7 +60,7 @@ The shim accepts a serializable selector spec:
 - `{ selector, hasText }`, `{ role, name }`, `{ role, nameRegex }`, `{ regex, flags }`, and `{ within, index }` objects
 - `visibleOnly: false` to include hidden nodes
 
-`resolve`, `count`, `point`, `scrollTop`, `scrollIntoView`, and `rect` search the document and all open shadow roots. `resolve` exposes `text`, `value`, `src`, and `html`. `html()` returns a flattened serialization that embeds open shadow-root content so the existing regex-based parsers continue to work.
+`resolve`, `count`, `point`, `scrollTop`, `scrollIntoView`, and `rect` search the document and all open shadow roots. `resolve` exposes `text`, `value`, `src`, and `html`. `html()` returns a flattened serialization that embeds open shadow-root content so the existing regex-based parsers continue to work. The scroll helpers only normalize layout before coordinates are read; they are not activation primitives. Clicks, key events and text insertion remain CDP trusted input, and the shim exposes no `click`, `focus`, selection or `userGesture` entry point.
 
 `CdpPage.goto()` subscribes to `Page.frameNavigated` and `Page.loadEventFired`, navigates, installs the shim after the main-frame commit, and verifies/reinstalls after load. `CdpPage.fill()` clicks the verified editor, sends a Ctrl+A key event, inserts the approved text, and verifies the editor's visible text. `screenshot()` accepts a clip rectangle.
 
