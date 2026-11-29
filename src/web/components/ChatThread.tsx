@@ -376,6 +376,9 @@ const COMPOSER_MAX_PX = 200;
 export function ChatComposer({ ready, running, model, onSend, onStop, onOpenSettings, placeholder = 'Ask about jobs, people or replies', disabledReason, showDraftOnly = true, info, className }: ChatComposerProps) {
   const [text, setText] = useState('');
   const inputId = useId();
+  const hintId = useId();
+  const phone = useIsPhone();
+  const needsModel = phone && (model === null || model === '');
   const area = useRef<HTMLTextAreaElement>(null);
   const disabled = !ready;
   useLayoutEffect(() => {
@@ -421,17 +424,29 @@ export function ChatComposer({ ready, running, model, onSend, onStop, onOpenSett
           <ChevronDown className="h-3.5 w-3.5 flex-none" aria-hidden="true" />
         </button>
         {info}
-        {showDraftOnly ? <span className={cn(PILL, 'bg-mint-soft text-mint-ink')} title="Chat can read your data and write drafts. Sending stays behind your approval in Outreach.">Draft only</span> : null}
+        {showDraftOnly && !phone ? <span className={cn(PILL, 'bg-mint-soft text-mint-ink')} title="Chat can read your data and write drafts. Sending stays behind your approval in Outreach.">Draft only</span> : null}
         {running ? (
           <button type="button" onClick={onStop} aria-label="Stop this run" title="Stop" className="ml-auto inline-flex h-9 w-9 flex-none items-center justify-center rounded-full bg-ink text-canvas outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface pointer-coarse:h-11 pointer-coarse:w-11">
             <Square className="h-3.5 w-3.5" fill="currentColor" aria-hidden="true" />
           </button>
         ) : (
-          <button type="submit" aria-label="Send" title="Send (Enter)" disabled={disabled || text.trim() === ''} className="ml-auto inline-flex h-9 w-9 flex-none items-center justify-center rounded-full bg-primary text-primary-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:opacity-40 chat-cta pointer-coarse:h-11 pointer-coarse:w-11">
+          <button type="submit" aria-label="Send" aria-describedby={needsModel ? hintId : undefined} title={needsModel ? 'Choose a model in Settings to enable sending' : 'Send (Enter)'} disabled={disabled || text.trim() === ''} className="ml-auto inline-flex h-9 w-9 flex-none items-center justify-center rounded-full bg-primary text-primary-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:opacity-40 chat-cta pointer-coarse:h-11 pointer-coarse:w-11">
             <ArrowUp className="h-4 w-4" strokeWidth={2.75} aria-hidden="true" />
           </button>
         )}
       </div>
+      {/* A phone cannot spare a hot-bar slot for the draft note, and a disabled send button has no press state:
+          both messages move below the row, where the note can be read and the model route can be pressed. */}
+      {needsModel || (showDraftOnly && phone) ? (
+        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+          {showDraftOnly && phone ? <span className={cn(PILL, 'bg-surface-2 text-ink ring-1 ring-line')} title="Chat can read your data and write drafts. Sending stays behind your approval in Outreach.">Draft only</span> : null}
+          {needsModel ? (
+            <p id={hintId} className="text-xs leading-4 text-ink">
+              <button type="button" onClick={onOpenSettings} className="font-bold underline decoration-line underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-ring">Choose a model</button> in Settings to enable sending
+            </p>
+          ) : null}
+        </div>
+      ) : null}
     </form>
   );
 }
@@ -560,11 +575,14 @@ export function composerDisabledReason(connection: ChatConnectionPayload | null)
 }
 
 function EmptyCard({ icon, title, action, children, compact = false }: { icon: ReactNode; title: string; action?: ReactNode; children: ReactNode; compact?: boolean }) {
+  // On a phone the thread is short and wide: lift the block off the top edge and keep its three lines close together.
+  // Desktop keeps the centred card; the buddy is compact and never takes the phone layout.
+  const tight = compact ? '' : 'max-md:justify-start max-md:gap-2 max-md:px-5 max-md:pb-6 max-md:pt-8';
   return (
-    <div className={cn('flex h-full flex-col items-center justify-center gap-2.5 text-center', compact ? 'px-4 py-6' : 'px-6 py-10')}>
-      <span className="flex h-10 w-10 items-center justify-center rounded-full bg-surface-2 text-ink-muted">{icon}</span>
+    <div className={cn('flex h-full flex-col items-center justify-center gap-2.5 text-center', compact ? 'px-4 py-6' : 'px-6 py-10', tight)}>
+      <span className={cn('flex h-10 w-10 items-center justify-center rounded-full bg-surface-2 text-ink-muted', !compact && 'max-md:h-9 max-md:w-9')}>{icon}</span>
       <p className="card-h">{title}</p>
-      <p className="max-w-sm text-sm text-ink-muted">{children}</p>
+      <p className={cn('max-w-sm text-sm text-ink-muted', !compact && 'max-md:max-w-xs max-md:text-[13px] max-md:leading-5')}>{children}</p>
       {action === undefined ? null : <div className="mt-1">{action}</div>}
     </div>
   );
