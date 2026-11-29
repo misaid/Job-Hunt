@@ -239,12 +239,12 @@ describe('CdpPage', () => {
       && String(call.params?.expression).includes('__jobhuntQuery.diagnostics()'))).toBe(true);
   });
 
-  it('passes a screenshot clip through to CDP', async () => {
+  it('includes the required CDP scale when passing a screenshot clip', async () => {
     const transport = new ScriptedTransport();
     const page = new CdpPage(transport);
     const clip = { x: 1, y: 2, width: 3, height: 4 };
     await expect(page.screenshot({ clip })).resolves.toEqual(Buffer.from('png'));
-    expect(transport.calls.find((call) => call.method === 'Page.captureScreenshot')?.params?.clip).toEqual(clip);
+    expect(transport.calls.find((call) => call.method === 'Page.captureScreenshot')?.params?.clip).toEqual({ ...clip, scale: 1 });
   });
 
   it('filters cookies by the URL pathname', async () => {

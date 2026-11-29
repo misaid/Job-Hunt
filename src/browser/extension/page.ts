@@ -349,7 +349,7 @@ export class CdpPage {
     const out = await this.transport.send('Page.captureScreenshot', {
       format: 'png',
       captureBeyondViewport: options.clip === undefined && options.fullPage !== false,
-      ...(options.clip !== undefined ? { clip: options.clip } : {}),
+      ...(options.clip !== undefined ? { clip: { ...options.clip, scale: 1 } } : {}),
     }, this.timeoutMs) as { data?: string };
     const buffer = Buffer.from(out.data ?? '', 'base64');
     if (options.path !== undefined) {
