@@ -70,7 +70,7 @@ function Heatmap({ columns, rows, max, unit, empty }: {
           </div>
         ))}
         <div className="contents">
-          <span className="self-center font-bold text-ink">Total</span>
+          <span className="self-center">Total</span>
           {totals.map((total, index) => {
             const level = heatLevel(total, totalMax);
             return (
@@ -79,7 +79,7 @@ function Heatmap({ columns, rows, max, unit, empty }: {
                 role="img"
                 data-heat-level={level}
                 aria-label={`Total ${columns[index]}: ${total} ${unit}`}
-                className={`flex min-h-7 items-center justify-center border-t border-line pt-1 text-[11px] font-bold tabular-nums ${HEAT_CLASS[level]}`}
+                className={`flex min-h-7 items-center justify-center rounded-md text-[11px] font-bold ${HEAT_CLASS[level]}`}
               >
                 {total}
               </span>
