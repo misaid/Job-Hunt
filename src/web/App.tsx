@@ -2,11 +2,12 @@ import { Suspense, useCallback, useDeferredValue, useEffect, useRef, useState, t
 import { AnimatePresence, MotionConfig } from 'motion/react';
 import { AsyncPanel, ResolvedPanel } from '@/components/AsyncPanel';
 import ChatBuddy from '@/components/ChatBuddy';
+import DraftReview from '@/components/DraftReview';
 import JobPanel from '@/components/JobPanel';
 import Shell from '@/components/Shell';
 import { Toast, type ToastMessage } from '@/components/Toast';
 import { useEndpoint, postJson, useServerLiveness } from '@/lib/api';
-import { ChatProvider, useChat } from '@/lib/chat';
+import { ChatProvider, useChat, type DraftView } from '@/lib/chat';
 import { usePersonActions } from '@/lib/person-actions';
 import { ActionsAvailableContext } from '@/lib/actions-available';
 import { afterLoad, lazyView } from '@/lib/lazy-views';
@@ -130,6 +131,7 @@ export default function App() {
   // Drafts and triage live here, above the views, so leaving Outreach (Open person, another tab) loses neither.
   const draftMemory = useRef<DraftMemory>(new Map());
   const [triage, setTriage] = useState(false);
+  const [chatReview, setChatReview] = useState<DraftView | null>(null);
   const [palette, setPalette] = useState<'search' | 'help' | null>(null);
 
   // One-time: fold the old theme keys into the preset and paint it, so the pre-paint script and React agree.
@@ -379,7 +381,7 @@ export default function App() {
             <Chat
               key={newChatNonce}
               onOpenSettings={() => changeTab('settings')}
-              onReview={(id) => { changeTab('outreach'); if (id !== null) setOutreachPerson(id); }}
+              onReview={setChatReview}
               onOpenJob={setJobId}
               onRefresh={refreshNow}
               refreshing={refreshPhase !== 'idle'}
@@ -390,6 +392,14 @@ export default function App() {
             />
           ) : null}
           {shownTab === 'settings' ? <SettingsHub reloadKey={refresh} /> : null}
+          {chatReview === null ? null : (
+            <DraftReview
+              key={chatReview.key}
+              draft={chatReview}
+              onClose={() => setChatReview(null)}
+              onSent={() => setSummaryTick((value) => value + 1)}
+            />
+          )}
         </div>
         {/* Desktop keeps the corner buddy on every tab but Chat. On a phone it is unmounted: the four-tab bar and the
             full-screen Chat own the small screen, and the / shortcut and buddy clearance go away with it. */}

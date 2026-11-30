@@ -154,6 +154,14 @@ beforeEach(() => {
       return ok({ deleted: true });
     }
     if (url === `/api/chat/chats/${CHAT_ID}`) return ok(stored);
+    if (url === '/api/person/per_1/review' && method === 'POST') {
+      return ok({
+        approvalId: 'ap_2', text: 'Hi Sam, checking back on the platform role.', textHash: 'h',
+        recipient: { personId: 'per_1', name: 'Sam Rivera', profileUrl: 'https://www.linkedin.com/in/sam', mediaKey: null },
+        checks: ['Checked'],
+      });
+    }
+    if (url === '/api/approval/ap_2/send' && method === 'POST') return ok({ status: 'sent', interactionAt: '2026-11-29T12:00:00.000Z' });
     return new Response('{}', { status: 404 });
   }));
 });
@@ -259,13 +267,38 @@ describe('Chat tab', () => {
     expect(done.getAttribute('data-tone')).toBe('mint');
   });
 
-  it('does not show drafts in the chat tab: they go stale and belong in Outreach', async () => {
+  it('shows the saved draft inline in the chat tab with the original card layout', async () => {
     render(<App />);
     await ask('Draft a follow-up for Sam');
     await screen.findByText('Two match. Acme has the stronger fit.');
-    expect(screen.queryByText('Draft · not sent')).toBeNull();
-    expect(document.querySelector('[data-draft-card]')).toBeNull();
-    expect(screen.queryByText(/drafts? waiting/)).toBeNull();
+    const card = (await screen.findByText('Draft · not sent')).closest('[data-draft-card]') as HTMLElement;
+    expect(card).toBeTruthy();
+    expect(within(card).getByText('Message to')).toBeTruthy();
+    expect(within(card).getByText('Sam Rivera')).toBeTruthy();
+    expect(within(card).getByText('Hi Sam, checking back on the platform role.')).toBeTruthy();
+    expect(within(card).getByRole('button', { name: 'Review and send' })).toBeTruthy();
+    expect(within(card).getByText('Nothing sends until you confirm Sam Rivera in the review.')).toBeTruthy();
+  });
+
+  it('reviews and sends a chat draft without leaving the chat tab', async () => {
+    render(<App />);
+    await ask('Draft a follow-up for Sam');
+    await screen.findByText('Two match. Acme has the stronger fit.');
+    const card = (await screen.findByText('Draft · not sent')).closest('[data-draft-card]') as HTMLElement;
+    fireEvent.click(within(card).getByRole('button', { name: 'Review and send' }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'Review before sending' });
+    expect(within(dialog).getByText('Hi Sam, checking back on the platform role.')).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Yes, send to Sam Rivera' }));
+
+    const busy = await screen.findByRole('button', { name: 'Sending…' });
+    expect((busy as HTMLButtonElement).disabled).toBe(true);
+    expect(await screen.findByText('Sending to Sam Rivera…')).toBeTruthy();
+    expect(await screen.findByText('Sent to Sam Rivera')).toBeTruthy();
+    expect(fetches).toContain('POST /api/person/per_1/review');
+    expect(fetches).toContain('POST /api/approval/ap_2/send');
+    expect(fetches.filter((entry) => entry === 'GET /api/summary').length).toBeGreaterThan(1);
+    expect(window.location.hash).toBe('#/chat');
   });
 
   it('with no key, shows the connect prompt that links to Settings and disables the composer', async () => {
