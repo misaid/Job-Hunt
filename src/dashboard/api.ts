@@ -321,7 +321,7 @@ export function perfPayload(state: StateDoc, groupBy: GroupBy, now: Date): PerfP
     pacing: { rows: pacingStatus(input, now).rows },
     timeToAccept: timeToAccept(input),
     timeToReply: timeToReply(input),
-    heatmap: sendHeatmap(input),
+    heatmap: sendHeatmap(input, now),
     jobHeatmap: applicationHeatmap(input, now),
     pipeline: jobPipeline(input),
     leaderboard: campaignLeaderboard(input, 5).map((row) => ({ ...row, companyMediaKey: mediaKeyFor(state.media, 'company', row.companyMediaKey) })),

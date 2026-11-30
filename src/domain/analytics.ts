@@ -799,37 +799,7 @@ export function todayRungs(state: AnalyticsInput, now: Date): RungsPayload {
 }
 
 const HEATMAP_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const;
-const HEATMAP_DAYPARTS = ['Morning', 'Midday', 'Afternoon', 'Evening'] as const;
-
-function daypartOf(hour: number): number {
-  if (hour >= 6 && hour < 11) return 0;
-  if (hour >= 11 && hour < 14) return 1;
-  if (hour >= 14 && hour < 18) return 2;
-  return 3;
-}
-
-/** Delivered invites and messages by weekday and time of day, read in the person's configured timezone. */
-export function sendHeatmap(state: AnalyticsInput): SendHeatmap {
-  const make = (timeZone: string): Intl.DateTimeFormat => new Intl.DateTimeFormat('en-US', { timeZone, weekday: 'short', hour: 'numeric', hourCycle: 'h23' });
-  let format: Intl.DateTimeFormat;
-  try {
-    format = make(state.settings.timezone || 'UTC');
-  } catch {
-    format = make('UTC');
-  }
-  const rows = HEATMAP_DAYS.map((day) => ({ day: day as string, counts: [0, 0, 0, 0] }));
-  for (const interaction of state.interactions) {
-    if (interaction.outcome !== 'ok' || (interaction.type !== 'invite_sent' && interaction.type !== 'message_sent')) continue;
-    const parts = format.formatToParts(new Date(interaction.at));
-    const weekday = parts.find((part) => part.type === 'weekday')?.value;
-    const hour = Number(parts.find((part) => part.type === 'hour')?.value ?? '0') % 24;
-    const row = rows.find((candidate) => candidate.day === weekday);
-    if (row !== undefined) row.counts[daypartOf(hour)] = (row.counts[daypartOf(hour)] ?? 0) + 1;
-  }
-  return { dayparts: HEATMAP_DAYPARTS, rows, max: Math.max(0, ...rows.flatMap((row) => row.counts)) };
-}
-
-const APPLICATION_HEATMAP_WEEKS = ['This week', 'Last week', '2 weeks ago', '3 weeks ago'] as const;
+const HEATMAP_WEEKS = ['This week', 'Last week', '2 weeks ago', '3 weeks ago'] as const;
 
 function dayKeyInZone(at: Date | string, timeZone: string): string {
   const make = (zone: string): Intl.DateTimeFormat => new Intl.DateTimeFormat('en-CA', {
@@ -852,24 +822,37 @@ function mondayIndex(day: number): number {
   return (new Date(day).getUTCDay() + 6) % 7;
 }
 
-/** Jobs entering Applied by weekday and week, read in the person's configured timezone. */
-export function applicationHeatmap(state: AnalyticsInput, now: Date): ApplicationHeatmap {
+/** Count timestamped events by weekday and trailing week, in the person's configured timezone. */
+function weekdayHeatmap(entries: readonly { at: string }[], state: AnalyticsInput, now: Date): SendHeatmap {
   const zone = state.settings.timezone || 'UTC';
   const today = dayNumber(dayKeyInZone(now, zone));
   const thisMonday = today - mondayIndex(today) * DAY_MS;
   const oldestMonday = thisMonday - 3 * WEEK_MS;
   const rows = HEATMAP_DAYS.map((day) => ({ day: day as string, counts: [0, 0, 0, 0] }));
-  for (const job of state.jobs) {
-    // A later return to Applied is the same application, not a new one.
-    const first = (job.history ?? []).find((entry) => entry.status === 'applied');
-    if (first === undefined) continue;
-    const day = dayNumber(dayKeyInZone(first.at, zone));
+  for (const entry of entries) {
+    const day = dayNumber(dayKeyInZone(entry.at, zone));
     if (day < oldestMonday || day > today) continue;
     const week = (thisMonday - (day - mondayIndex(day) * DAY_MS)) / WEEK_MS;
     const row = rows[mondayIndex(day)]!;
     row.counts[week] = (row.counts[week] ?? 0) + 1;
   }
-  return { weeks: APPLICATION_HEATMAP_WEEKS, rows, max: Math.max(0, ...rows.flatMap((row) => row.counts)) };
+  return { weeks: HEATMAP_WEEKS, rows, max: Math.max(0, ...rows.flatMap((row) => row.counts)) };
+}
+
+/** Delivered invites and messages by weekday and week. Every delivered send counts; no per-person dedupe. */
+export function sendHeatmap(state: AnalyticsInput, now: Date): SendHeatmap {
+  const delivered = state.interactions.filter((interaction) =>
+    interaction.outcome === 'ok' && (interaction.type === 'invite_sent' || interaction.type === 'message_sent'));
+  return weekdayHeatmap(delivered, state, now);
+}
+
+/** Jobs entering Applied by weekday and week, counted once on their first milestone. */
+export function applicationHeatmap(state: AnalyticsInput, now: Date): ApplicationHeatmap {
+  const firstApplied = state.jobs.flatMap((job) => {
+    const first = (job.history ?? []).find((entry) => entry.status === 'applied');
+    return first === undefined ? [] : [first];
+  });
+  return weekdayHeatmap(firstApplied, state, now);
 }
 
 const PIPELINE_STAGES: { stage: PipelineRow['stage']; label: string }[] = [

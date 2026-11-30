@@ -18,7 +18,7 @@ const perf: PerfPayload = {
   pacing: { rows: [] },
   timeToAccept: { buckets: [], total: 0, min: 0, max: 0, unit: 'days' },
   timeToReply: { buckets: [], total: 0, min: 0, max: 0, unit: 'days' },
-  heatmap: { dayparts: ['Morning', 'Midday', 'Afternoon', 'Evening'], rows: [], max: 0 },
+  heatmap: { weeks: ['This week', 'Last week', '2 weeks ago', '3 weeks ago'], rows: [], max: 0 },
   jobHeatmap: { weeks: ['This week', 'Last week', '2 weeks ago', '3 weeks ago'], rows: [], max: 0 },
   pipeline: [{ stage: 'applied', label: 'Applied', count: 5 }, { stage: 'offer', label: 'Offer', count: 1 }],
   leaderboard: [

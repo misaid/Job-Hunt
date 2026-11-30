@@ -158,7 +158,7 @@ export default function Insights(props: InsightsProps) {
 
       <div className="grid gap-3 lg:grid-cols-2">
         <Panel title="Send-time heatmap" icon={CalendarClock} className="flex flex-col">
-          <Heatmap columns={payload.heatmap.dayparts} rows={payload.heatmap.rows} max={payload.heatmap.max} unit="sends" empty="No sends yet." />
+          <Heatmap columns={payload.heatmap.weeks} rows={payload.heatmap.rows} max={payload.heatmap.max} unit="sends" empty="No sends yet." />
         </Panel>
         <Panel title="Job heatmap" icon={Briefcase} className="flex flex-col">
           <Heatmap columns={payload.jobHeatmap.weeks} rows={payload.jobHeatmap.rows} max={payload.jobHeatmap.max} unit="applications" empty="No applications yet." />

@@ -361,6 +361,15 @@ describe('perfPayload insights', () => {
     expect(JSON.stringify(payload)).not.toContain('NaN');
   });
 
+  it('carries delivered sends in the same weekly heatmap shape as applications', () => {
+    const payload = perfPayload(state({
+      settings: { ...DEFAULT_SETTINGS, timezone: 'UTC' },
+      interactions: [{ id: 'i1', type: 'message_sent', personId: 'per_1', at: '2026-10-20T09:00:00.000Z', outcome: 'ok' }],
+    }), 'company', NOW);
+    expect(payload.heatmap.weeks).toEqual(['This week', 'Last week', '2 weeks ago', '3 weeks ago']);
+    expect(payload.heatmap.rows[1]).toEqual({ day: 'Tue', counts: [1, 0, 0, 0] });
+  });
+
   it('carries applications submitted today in the job heatmap', () => {
     const payload = perfPayload(state({
       settings: { ...DEFAULT_SETTINGS, timezone: 'UTC' },
