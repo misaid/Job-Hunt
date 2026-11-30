@@ -13,11 +13,14 @@ export const LINKEDIN = {
   /**
    * LinkedIn's job search ignores a free-text `location` (it redirects to /jobs/search-results/ and falls back
    * to the account's saved city), so the place is passed as the `geoId` that `geoLookup` returns. `distance` is
-   * in miles. `f_WT` and `sortBy` may be dropped by the redirect; the caller filters and orders the cards itself.
+   * in miles. LinkedIn no longer sorts by most recent, so recency comes from `f_TPR` (posted within N days, in
+   * seconds) and `start` pages through the results. `f_WT` and `f_TPR` may still be dropped by a redirect, so the
+   * caller enforces both itself and orders the cards itself.
    */
-  jobsSearch: (keywords: string, geoId: string) =>
-    `https://www.linkedin.com/jobs/search/?keywords=${encodeURIComponent(keywords)}` +
-    `&geoId=${encodeURIComponent(geoId)}&distance=25&f_WT=1%2C3&sortBy=DD`,
+  jobsSearch: (keywords: string, geoId: string, postedWithinDays: number, start = 0) =>
+    `https://www.linkedin.com/jobs/search-results/?keywords=${encodeURIComponent(keywords)}` +
+    `&geoId=${encodeURIComponent(geoId)}&distance=25&f_WT=1%2C3&f_TPR=r${postedWithinDays * 86_400}` +
+    (start > 0 ? `&start=${start}` : ''),
   /** LinkedIn's own place lookup (the one behind the location box): a JSON list of { id, displayName }. */
   geoLookup: (query: string) =>
     `https://www.linkedin.com/jobs-guest/api/typeaheadHits?origin=jserp&typeaheadType=GEO&query=${encodeURIComponent(query)}`,
