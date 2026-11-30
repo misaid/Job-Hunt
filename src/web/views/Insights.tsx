@@ -38,6 +38,7 @@ function Heatmap({ columns, rows, max, unit, empty }: {
 }) {
   if (max === 0) return <p className="empty text-sm text-ink-muted">{empty}</p>;
   const totals = columns.map((_, index) => rows.reduce((sum, row) => sum + (row.counts[index] ?? 0), 0));
+  const totalMax = Math.max(0, ...totals);
   return (
     <>
       <div
@@ -70,15 +71,20 @@ function Heatmap({ columns, rows, max, unit, empty }: {
         ))}
         <div className="contents">
           <span className="self-center font-bold text-ink">Total</span>
-          {totals.map((total, index) => (
-            <span
-              key={index}
-              aria-label={`Total ${columns[index]}: ${total} ${unit}`}
-              className="flex min-h-7 items-center justify-center border-t border-line pt-1 text-[11px] font-bold tabular-nums text-ink"
-            >
-              {total}
-            </span>
-          ))}
+          {totals.map((total, index) => {
+            const level = heatLevel(total, totalMax);
+            return (
+              <span
+                key={index}
+                role="img"
+                data-heat-level={level}
+                aria-label={`Total ${columns[index]}: ${total} ${unit}`}
+                className={`flex min-h-7 items-center justify-center border-t border-line pt-1 text-[11px] font-bold tabular-nums ${HEAT_CLASS[level]}`}
+              >
+                {total}
+              </span>
+            );
+          })}
         </div>
       </div>
       {/* The ramp is relative, so say what the ends mean instead of leaving five unlabelled shades. */}
