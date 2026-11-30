@@ -54,4 +54,18 @@ describe('collectJobCards', () => {
     await collectJobCards(h.opts);
     expect(h.paced()).toBe(2);
   });
+
+  it('counts only wanted cards toward the limit, so filtered-out cards do not end paging early', async () => {
+    const h = harness({ 0: ['x1', 'x2', '1'], [JOB_PAGE_SIZE]: ['2', '3'] });
+    const cards = await collectJobCards({ ...h.opts, limit: 2, counts: (c) => !c.postingId.startsWith('x') });
+    expect(h.loads).toEqual([0, JOB_PAGE_SIZE]);
+    expect(cards.map((c) => c.postingId)).toEqual(['x1', 'x2', '1', '2', '3']);
+  });
+
+  it('keeps what it has when a later page fails, but still fails when the first page does', async () => {
+    const h = harness({ 0: ['1', '2'] });
+    const failingLater = { ...h.opts, loadPage: async (start: number) => { if (start > 0) throw new Error('timed out'); return '1,2'; } };
+    expect((await collectJobCards(failingLater)).map((c) => c.postingId)).toEqual(['1', '2']);
+    await expect(collectJobCards({ ...h.opts, loadPage: async () => { throw new Error('boom'); } })).rejects.toThrow('boom');
+  });
 });

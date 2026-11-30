@@ -33,6 +33,10 @@ interface FakeOptions {
   body?: string;
   /** Simulate LinkedIn dropping geoId when it redirects. */
   dropGeoId?: boolean;
+  /** Simulate LinkedIn dropping geoId only on result pages after the first. */
+  dropGeoIdOnLaterPages?: boolean;
+  /** What result pages after the first contain, when it should differ from the first. */
+  laterPageHtml?: string;
 }
 
 function fakeSession(html: string, options: FakeOptions = {}) {
@@ -43,12 +47,12 @@ function fakeSession(html: string, options: FakeOptions = {}) {
     goto: async (url: string) => {
       navigations.push(url);
       // LinkedIn redirects the search to /jobs/search-results/ and keeps only some parameters.
-      current = options.dropGeoId
+      current = options.dropGeoId || (options.dropGeoIdOnLaterPages && url.includes('start='))
         ? 'https://www.linkedin.com/jobs/search-results/?keywords=x'
         : url.replace('/jobs/search/', '/jobs/search-results/').replace(/&f_WT=[^&]*/, '').replace(/&sortBy=[^&]*/, '');
       return null;
     },
-    content: async () => html,
+    content: async () => (options.laterPageHtml !== undefined && (navigations.at(-1) ?? '').includes('start=') ? options.laterPageHtml : html),
     url: () => current,
     waitForTimeout: async () => undefined,
     screenshot: async () => undefined,
@@ -96,6 +100,22 @@ describe('searchJobs', () => {
     expect(result.droppedStale).toBe(2);
     expect(result.undated).toBe(0);
     expect(result.jobs.every((job) => job.workplaceType !== 'remote')).toBe(true);
+  });
+
+  it('keeps a "1 week ago" posting even though the clock moves while the pages load', async () => {
+    const { handle } = fakeSession(jobsHtml.replace('Posted 2 days ago', 'Posted 1 week ago'));
+    let ticks = 0;
+    const movingClock = (): Date => new Date(Date.parse('2026-10-19T12:00:00.000Z') + (ticks++) * 5_000);
+    const browser = new PlaywrightBrowser(handle, '/tmp', movingClock);
+    const result = await browser.searchJobs({ keywords: 'product manager', location: 'Denver' });
+    expect(result.jobs.map((job) => job.postingId)).toContain('4001002');
+  });
+
+  it('does not merge a later page that lost the location, and keeps the first page', async () => {
+    const { handle } = fakeSession(jobsHtml, { dropGeoIdOnLaterPages: true, laterPageHtml: jobsHtml.replaceAll('4001001', '4009999') });
+    const browser = new PlaywrightBrowser(handle, '/tmp', now);
+    const result = await browser.searchJobs({ keywords: 'product manager', location: 'Denver' });
+    expect(result.jobs.map((job) => job.postingId)).toEqual(['4001001', '4001002']);
   });
 
   it('narrows the window when asked, and stops paging when the next page repeats the last', async () => {

@@ -22,6 +22,15 @@ function byRecency(a: RawJob, b: RawJob): number {
   return 0;
 }
 
+interface Window { postedWithinDays?: number; now?: Date }
+
+/** Whether a posting belongs in the results: not fully remote, and not older than the window. A posting with no readable date passes. */
+export function isWantedJob(job: RawJob, window: Window = {}): boolean {
+  if (job.workplaceType === 'remote') return false;
+  if (window.postedWithinDays === undefined || window.now === undefined || job.postedAt === null) return true;
+  return Date.parse(job.postedAt) >= window.now.getTime() - window.postedWithinDays * 86_400_000;
+}
+
 /**
  * The requirement is a guarantee, not a preference: fully-remote postings never
  * reach the caller, postings older than the window never do either (when a window
@@ -29,23 +38,16 @@ function byRecency(a: RawJob, b: RawJob): number {
  * to LinkedIn's facets, and all are pure so they are testable alone. A posting whose
  * age cannot be read is kept and counted, never silently dropped.
  */
-export function selectRecentJobs(
-  jobs: RawJob[],
-  opts: { limit?: number; postedWithinDays?: number; now?: Date } = {},
-): JobSelection {
+export function selectRecentJobs(jobs: RawJob[], opts: Window & { limit?: number } = {}): JobSelection {
   const hiddenRemote = jobs.filter((job) => job.workplaceType === 'remote').length;
-  const cutoff = opts.postedWithinDays !== undefined && opts.now !== undefined
-    ? opts.now.getTime() - opts.postedWithinDays * 86_400_000
-    : undefined;
   const local = jobs.filter((job) => job.workplaceType !== 'remote');
-  const fresh = cutoff === undefined
-    ? local
-    : local.filter((job) => job.postedAt === null || Date.parse(job.postedAt) >= cutoff);
+  const fresh = local.filter((job) => isWantedJob(job, opts));
   const ordered = fresh.sort(byRecency);
+  const returned = opts.limit === undefined ? ordered : ordered.slice(0, opts.limit);
   return {
-    jobs: opts.limit === undefined ? ordered : ordered.slice(0, opts.limit),
+    jobs: returned,
     hiddenRemote,
     droppedStale: local.length - fresh.length,
-    undated: fresh.filter((job) => job.postedAt === null).length,
+    undated: returned.filter((job) => job.postedAt === null).length,
   };
 }
