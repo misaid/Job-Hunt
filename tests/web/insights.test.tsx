@@ -144,6 +144,13 @@ describe('Insights', () => {
     expect(cell('Mon 3 weeks ago: 1 sends')).toContain('data-heat-level="mid"');
   });
 
+  it('gives total cells the same styling as day cells', () => {
+    const html = render(base);
+    const classesFor = (label: string) => html.match(new RegExp(`<span[^>]*aria-label="${label}"[^>]*class="([^"]+)"`))?.[1] ?? '';
+    expect(classesFor('Total This week: 4 sends')).toBe(classesFor('Mon This week: 4 sends'));
+    expect(html).toContain('<span class="self-center">Total</span>');
+  });
+
   it('lets the active theme colour the KPI chips and pipeline bars', () => {
     const html = render(base);
     expect(html).toMatch(/data-kpi="sent"[^>]*>.*?bg-accent-soft text-accent-ink/s);
