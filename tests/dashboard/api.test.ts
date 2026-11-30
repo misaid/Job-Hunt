@@ -360,6 +360,21 @@ describe('perfPayload insights', () => {
     expect(payload.attention.map((row) => row.rung)).toEqual(['replied_awaiting', 'accepted_not_messaged', 'drafted_unsent', 'followups_due']);
     expect(JSON.stringify(payload)).not.toContain('NaN');
   });
+
+  it('carries applications submitted today in the job heatmap', () => {
+    const payload = perfPayload(state({
+      settings: { ...DEFAULT_SETTINGS, timezone: 'UTC' },
+      jobs: [{
+        id: 'job_1', postingId: 'p1', title: 'Role', company: 'Acme', location: '', workplaceType: 'remote',
+        url: '', postedText: '', postedAt: null, status: 'applied',
+        history: [{ status: 'applied', at: '2026-10-20T09:00:00.000Z' }],
+        firstSeenAt: '2026-10-19T00:00:00.000Z', lastSeenAt: '2026-10-20T09:00:00.000Z',
+      }],
+    }), 'company', NOW);
+    const jobHeatmap = (payload as typeof payload & { jobHeatmap?: { rows: { day: string; counts: number[] }[] } }).jobHeatmap;
+    expect(jobHeatmap?.rows).toHaveLength(7);
+    expect(jobHeatmap?.rows[1]).toEqual({ day: 'Tue', counts: [1, 0, 0, 0] });
+  });
 });
 
 describe('summaryPayload goals and next interview', () => {

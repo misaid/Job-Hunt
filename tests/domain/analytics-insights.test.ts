@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { attentionCounts, campaignLeaderboard, jobPipeline, sendHeatmap, type AnalyticsInput } from '../../src/domain/analytics.js';
+import { applicationHeatmap, attentionCounts, campaignLeaderboard, jobPipeline, sendHeatmap, type AnalyticsInput } from '../../src/domain/analytics.js';
 import { DEFAULT_SETTINGS } from '../../src/config.js';
 import type { Interaction, Job } from '../../src/types.js';
 
@@ -66,6 +66,46 @@ describe('campaign_started jobs', () => {
     expect(rows.map((row) => row.stage)).toEqual(['applied', 'phone_screen', 'onsite', 'offer']);
     expect(rows.reduce((sum, row) => sum + row.count, 0)).toBe(1);
     expect(rows.find((row) => row.stage === 'applied')?.count).toBe(1);
+  });
+});
+
+describe('applicationHeatmap', () => {
+  const applied = (id: string, at: string, later: string[] = []): Job => ({
+    ...job(id, 'applied'),
+    history: [{ status: 'applied', at }, ...later.map((entry) => ({ status: 'phone_screen' as const, at: entry }))],
+  });
+  it('buckets each job once by its first applied day across four Monday-start weeks', () => {
+    const heat = applicationHeatmap(base({ jobs: [
+      applied('a', '2026-10-19T08:00:00.000Z', ['2026-10-20T08:00:00.000Z']),
+      applied('b', '2026-10-19T18:00:00.000Z'),
+      applied('c', '2026-10-12T10:00:00.000Z'),
+      applied('d', '2026-10-05T11:00:00.000Z'),
+      applied('e', '2026-09-28T12:00:00.000Z'),
+    ] }), new Date('2026-10-21T12:00:00.000Z'));
+
+    expect(heat.weeks).toEqual(['This week', 'Last week', '2 weeks ago', '3 weeks ago']);
+    expect(heat.rows[0]).toEqual({ day: 'Mon', counts: [2, 1, 1, 1] });
+    expect(heat.rows[1]).toEqual({ day: 'Tue', counts: [0, 0, 0, 0] });
+    expect(heat.max).toBe(2);
+  });
+
+  it('uses the configured timezone for the weekday and week', () => {
+    const heat = applicationHeatmap(base({
+      settings: { ...DEFAULT_SETTINGS, timezone: 'America/Edmonton' },
+      jobs: [applied('a', '2026-10-19T02:00:00.000Z')], // Sunday evening in Edmonton, Monday in UTC.
+    }), new Date('2026-10-21T12:00:00.000Z'));
+    expect(heat.rows[6]).toEqual({ day: 'Sun', counts: [0, 1, 0, 0] });
+    expect(heat.rows[0]).toEqual({ day: 'Mon', counts: [0, 0, 0, 0] });
+  });
+
+  it('ignores jobs without an applied milestone and dates outside the four-week window', () => {
+    const heat = applicationHeatmap(base({ jobs: [
+      job('a', 'applied'),
+      applied('b', '2026-09-27T12:00:00.000Z'),
+      applied('c', '2026-10-22T12:00:00.000Z'),
+    ] }), new Date('2026-10-21T12:00:00.000Z'));
+    expect(heat.max).toBe(0);
+    expect(heat.rows.flatMap((row) => row.counts)).toEqual(Array(28).fill(0));
   });
 });
 

@@ -28,6 +28,60 @@ function rateBasis(count: number, rate: number, denominator: number | undefined,
   return `${formatCount(count)} ${fallback}`;
 }
 
+/** Both Insights heatmaps share one grid and ramp: only the column labels and counted thing change. */
+function Heatmap({ columns, rows, max, unit, empty }: {
+  columns: readonly string[];
+  rows: readonly { day: string; counts: number[] }[];
+  max: number;
+  unit: string;
+  empty: string;
+}) {
+  if (max === 0) return <p className="empty text-sm text-ink-muted">{empty}</p>;
+  return (
+    <>
+      <div
+        className="grid flex-1 gap-1 text-xs text-ink-muted"
+        style={{
+          gridTemplateColumns: `2.5rem repeat(${columns.length}, minmax(0, 1fr))`,
+          gridTemplateRows: `auto repeat(${rows.length}, minmax(1.75rem, 1fr))`,
+        }}
+      >
+        <span />
+        {columns.map((column) => <span key={column} className="text-center">{column}</span>)}
+        {rows.map((row) => (
+          <div key={row.day} className="contents">
+            <span className="self-center">{row.day}</span>
+            {row.counts.map((count, index) => {
+              const level = heatLevel(count, max);
+              return (
+                <span
+                  key={index}
+                  role="img"
+                  data-heat-level={level}
+                  aria-label={`${row.day} ${columns[index]}: ${count} ${unit}`}
+                  className={`flex min-h-7 items-center justify-center rounded-md text-[11px] font-bold ${HEAT_CLASS[level]}`}
+                >
+                  {count === 0 ? '' : count}
+                </span>
+              );
+            })}
+          </div>
+        ))}
+      </div>
+      {/* The ramp is relative, so say what the ends mean instead of leaving five unlabelled shades. */}
+      <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-line pt-2 text-[11px] text-ink-muted">
+        <span>Quiet</span>
+        <span className="flex items-center gap-1">
+          {HEAT_LEVELS.map((level) => (
+            <span key={level} data-heat-swatch={level} aria-hidden="true" className={`h-2.5 w-5 rounded-sm ${HEAT_CLASS[level]}`} />
+          ))}
+        </span>
+        <span>Busy</span>
+      </div>
+    </>
+  );
+}
+
 /** The one number that asks something of you. The sentence beside it says what it counts, and the card carries the breakdown, so there is one place to look. */
 function NeedYouKpi({ count, queued, rows }: { count: number; queued: number; rows: InsightsProps['payload']['attention'] }) {
   return (
@@ -104,83 +158,47 @@ export default function Insights(props: InsightsProps) {
 
       <div className="grid gap-3 lg:grid-cols-2">
         <Panel title="Send-time heatmap" icon={CalendarClock} className="flex flex-col">
-          {payload.heatmap.max === 0 ? (
-            <p className="empty text-sm text-ink-muted">No sends yet.</p>
-          ) : (
-          <>
-          <div className="grid flex-1 grid-cols-[2.5rem_repeat(4,minmax(0,1fr))] grid-rows-[auto_repeat(7,minmax(1.75rem,1fr))] gap-1 text-xs text-ink-muted">
-            <span />
-            {payload.heatmap.dayparts.map((part) => <span key={part} className="text-center">{part}</span>)}
-            {payload.heatmap.rows.map((row) => (
-              <div key={row.day} className="contents">
-                <span className="self-center">{row.day}</span>
-                {row.counts.map((count, index) => {
-                  const level = heatLevel(count, payload.heatmap.max);
-                  return (
-                    <span
-                      key={index}
-                      role="img"
-                      data-heat-level={level}
-                      aria-label={`${row.day} ${payload.heatmap.dayparts[index]}: ${count} sends`}
-                      className={`flex min-h-7 items-center justify-center rounded-md text-[11px] font-bold ${HEAT_CLASS[level]}`}
-                    >
-                      {count === 0 ? '' : count}
-                    </span>
-                  );
-                })}
-              </div>
+          <Heatmap columns={payload.heatmap.dayparts} rows={payload.heatmap.rows} max={payload.heatmap.max} unit="sends" empty="No sends yet." />
+        </Panel>
+        <Panel title="Job heatmap" icon={Briefcase} className="flex flex-col">
+          <Heatmap columns={payload.jobHeatmap.weeks} rows={payload.jobHeatmap.rows} max={payload.jobHeatmap.max} unit="applications" empty="No applications yet." />
+        </Panel>
+      </div>
+
+      <div className="grid gap-3 lg:grid-cols-2">
+        <Panel title="Job pipeline" icon={Columns3}>
+          {inPipeline === 0 ? <p className="empty text-sm text-ink-muted">No applications yet. Add one on the Board.</p> : (
+          <ul className="space-y-2">
+            {payload.pipeline.map((row) => (
+              <li key={row.stage} className="flex items-center gap-3 text-sm">
+                {/* One accent for every bar: the label names the stage and the number is the content, so colour has nothing to add. */}
+                <span className="w-28 text-ink-muted">{row.label}</span>
+                <span className="h-2 flex-1 overflow-hidden rounded-full bg-surface-2">
+                  <span className="grow-x block h-full w-full rounded-full bg-accent-ink" style={{ transform: `scaleX(${row.count / maxPipeline})` }} />
+                </span>
+                <b className={`w-6 text-right tabular-nums ${row.count === 0 ? 'text-ink-muted' : 'text-ink'}`}>{row.count}</b>
+              </li>
             ))}
-          </div>
-          {/* The ramp is relative, so say what the ends mean instead of leaving five unlabelled shades. */}
-          <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-line pt-2 text-[11px] text-ink-muted">
-            <span>Quiet</span>
-            <span className="flex items-center gap-1">
-              {HEAT_LEVELS.map((level) => (
-                <span key={level} data-heat-swatch={level} aria-hidden="true" className={`h-2.5 w-5 rounded-sm ${HEAT_CLASS[level]}`} />
-              ))}
-            </span>
-            <span>Busy</span>
-          </div>
-          </>
+          </ul>
           )}
         </Panel>
 
-        {/* Pipeline and leaderboard share the column beside the heatmap, so it is as tall as the heatmap and no card has an empty block. */}
-        <div className="flex min-w-0 flex-col gap-3">
-          <Panel title="Job pipeline" icon={Columns3}>
-            {inPipeline === 0 ? <p className="empty text-sm text-ink-muted">No applications yet. Add one on the Board.</p> : (
-            <ul className="space-y-2">
-              {payload.pipeline.map((row) => (
-                <li key={row.stage} className="flex items-center gap-3 text-sm">
-                  {/* One accent for every bar: the label names the stage and the number is the content, so colour has nothing to add. */}
-                  <span className="w-28 text-ink-muted">{row.label}</span>
-                  <span className="h-2 flex-1 overflow-hidden rounded-full bg-surface-2">
-                    <span className="grow-x block h-full w-full rounded-full bg-accent-ink" style={{ transform: `scaleX(${row.count / maxPipeline})` }} />
-                  </span>
-                  <b className={`w-6 text-right tabular-nums ${row.count === 0 ? 'text-ink-muted' : 'text-ink'}`}>{row.count}</b>
+        <Panel title="Campaign leaderboard" icon={Trophy}>
+          {payload.leaderboard.length === 0 ? (
+            <p className="empty text-sm text-ink-muted">No campaigns contacted.</p>
+          ) : (
+            <ol className="space-y-1.5 text-sm">
+              {payload.leaderboard.map((row, index) => (
+                <li key={row.campaignId} className="flex items-center gap-3">
+                  <span className="w-5 text-ink-muted tabular-nums">{index + 1}</span>
+                  <span className="min-w-0 flex-1 truncate"><b className="text-ink">{row.company}</b> <span className="text-ink-muted">{row.roleTitle}</span></span>
+                  <span className="text-xs tabular-nums text-ink-muted">{row.replied}/{row.contacted} replied</span>
+                  <b className={`w-12 text-right text-xs tabular-nums ${RATE_TONE_CLASS[rateTone(row.replied)]}`}>{formatPercent((row.replied / row.contacted) * 100)}</b>
                 </li>
               ))}
-            </ul>
-            )}
-          </Panel>
-
-          <Panel title="Campaign leaderboard" icon={Trophy}>
-            {payload.leaderboard.length === 0 ? (
-              <p className="empty text-sm text-ink-muted">No campaigns contacted.</p>
-            ) : (
-              <ol className="space-y-1.5 text-sm">
-                {payload.leaderboard.map((row, index) => (
-                  <li key={row.campaignId} className="flex items-center gap-3">
-                    <span className="w-5 text-ink-muted tabular-nums">{index + 1}</span>
-                    <span className="min-w-0 flex-1 truncate"><b className="text-ink">{row.company}</b> <span className="text-ink-muted">{row.roleTitle}</span></span>
-                    <span className="text-xs tabular-nums text-ink-muted">{row.replied}/{row.contacted} replied</span>
-                    <b className={`w-12 text-right text-xs tabular-nums ${RATE_TONE_CLASS[rateTone(row.replied)]}`}>{formatPercent((row.replied / row.contacted) * 100)}</b>
-                  </li>
-                ))}
-              </ol>
-            )}
-          </Panel>
-        </div>
+            </ol>
+          )}
+        </Panel>
       </div>
 
       {showCharts ? <Performance {...props} /> : <div className="min-h-96" aria-hidden="true" />}

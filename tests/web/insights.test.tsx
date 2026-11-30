@@ -12,6 +12,7 @@ const base: PerfPayload = {
   timeToAccept: { buckets: [], total: 0, min: 0, max: 0, unit: 'days' },
   timeToReply: { buckets: [], total: 0, min: 0, max: 0, unit: 'days' },
   heatmap: { dayparts: ['Morning', 'Midday', 'Afternoon', 'Evening'], rows: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((day, i) => ({ day, counts: [i === 0 ? 4 : 0, 0, 0, 0] })), max: 4 },
+  jobHeatmap: { weeks: ['This week', 'Last week', '2 weeks ago', '3 weeks ago'], rows: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((day, i) => ({ day, counts: [i === 1 ? 3 : 0, 0, 0, 0] })), max: 3 },
   pipeline: [{ stage: 'applied', label: 'Applied', count: 5 }, { stage: 'phone_screen', label: 'Phone screen', count: 2 }, { stage: 'onsite', label: 'Onsite', count: 0 }, { stage: 'offer', label: 'Offer', count: 1 }],
   leaderboard: [{ campaignId: 'c1', company: 'Acme', roleTitle: 'Data Engineer', status: 'active', archivedAt: null, companyMediaKey: null, targets: 10, contacted: 6, accepted: 4, replied: 3, topScore: 70, createdAt: '2026-10-01T00:00:00.000Z' }],
   attention: [{ rung: 'replied_awaiting', label: 'Replied, your turn', count: 2 }, { rung: 'drafted_unsent', label: 'Drafts', count: 0 }], attentionPeople: 2,
@@ -62,7 +63,7 @@ describe('Insights', () => {
     expect(html).toContain('data-heat-level="none"');
     expect(html).toContain('Quiet');
     expect(html).toContain('Busy');
-    expect(html.match(/data-heat-swatch=/g)).toHaveLength(5);
+    expect(html.match(/data-heat-swatch=/g)).toHaveLength(10);
   });
 
   it('gives heat cells a level that rises with their count', () => {
@@ -83,6 +84,26 @@ describe('Insights', () => {
     expect(html).toMatch(/data-kpi="sent"[^>]*>.*?bg-accent-soft text-accent-ink/s);
     expect(html).toContain('bg-accent-ink');
     expect(html).not.toContain('rounded-full bg-primary');
+  });
+
+  it('puts the job heatmap beside the send-time heatmap and the lower panels beneath both', () => {
+    const html = render(base);
+    expect(html).toContain('Job heatmap');
+    expect(html).toContain('aria-label="Tue This week: 3 applications"');
+    const sends = html.indexOf('Send-time heatmap');
+    const jobs = html.indexOf('Job heatmap');
+    const pipeline = html.indexOf('Job pipeline');
+    const leaderboard = html.indexOf('Campaign leaderboard');
+    expect(sends).toBeGreaterThanOrEqual(0);
+    expect(jobs).toBeGreaterThan(sends);
+    expect(pipeline).toBeGreaterThan(jobs);
+    expect(leaderboard).toBeGreaterThan(pipeline);
+  });
+
+  it('shows an empty job heatmap without inventing application counts', () => {
+    const html = render({ ...base, jobHeatmap: { weeks: ['This week', 'Last week', '2 weeks ago', '3 weeks ago'], rows: base.jobHeatmap.rows.map((row) => ({ ...row, counts: [0, 0, 0, 0] })), max: 0 } });
+    expect(html).toContain('No applications yet.');
+    expect(html).not.toContain('applications"');
   });
 
   it('shows the job pipeline, attention list and leaderboard', () => {
