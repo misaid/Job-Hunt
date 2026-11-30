@@ -180,6 +180,13 @@ export interface SendHeatmap {
   max: number;
 }
 
+export interface ApplicationHeatmap {
+  weeks: readonly string[];
+  /** Monday first; `counts` lines up with `weeks`. */
+  rows: { day: string; counts: number[] }[];
+  max: number;
+}
+
 export interface PipelineRow {
   stage: 'applied' | 'phone_screen' | 'onsite' | 'offer';
   label: string;

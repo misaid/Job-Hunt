@@ -288,13 +288,14 @@ describe('Insights', () => {
     scores: { buckets: [], total: 0, min: 0, max: 0 }, pacing: { rows: [] },
     timeToAccept: { buckets: [], total: 0, min: 0, max: 0, unit: 'days' }, timeToReply: { buckets: [], total: 0, min: 0, max: 0, unit: 'days' },
     heatmap: { dayparts: ['Morning', 'Midday', 'Afternoon', 'Evening'], rows: ['Mon'].map((day) => ({ day, counts: [0, 0, 0, 0] })), max: 0 },
+    jobHeatmap: { weeks: ['This week', 'Last week', '2 weeks ago', '3 weeks ago'], rows: [], max: 0 },
     pipeline: [{ stage: 'applied', label: 'Applied', count: 0 }], leaderboard: [], attention: [{ rung: 'replied_awaiting', label: 'Replied', count: 0 }], attentionPeople: 0,
   };
 
   it('explains an empty heatmap, pipeline and attention list instead of drawing blank grids and bars', () => {
     render(<Insights payload={empty} groupBy="company" onGroupBy={() => {}} />);
     expect(screen.getAllByText('No sends yet.').length).toBeGreaterThan(0);
-    expect(screen.getByText(/No applications yet\./)).toBeTruthy();
+    expect(screen.getAllByText(/No applications yet\./).length).toBeGreaterThan(0);
     expect(screen.getByText('Nothing needs you.')).toBeTruthy();
     expect(screen.queryByRole('img', { name: /sends$/ })).toBeNull();
   });

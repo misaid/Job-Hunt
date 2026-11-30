@@ -1,4 +1,4 @@
-import type { SendHeatmap, PipelineRow, AttentionRow, FunnelStep, RatePoint, PacingRow, ScoreHistogram, RungsPayload, CampaignRollup, RateGroup, RateTotals, GroupBy, DurationHistogram } from './analytics-contract.js';
+import type { SendHeatmap, ApplicationHeatmap, PipelineRow, AttentionRow, FunnelStep, RatePoint, PacingRow, ScoreHistogram, RungsPayload, CampaignRollup, RateGroup, RateTotals, GroupBy, DurationHistogram } from './analytics-contract.js';
 import type { CandidateProfile, InteractionType, ReplySentiment, RoutineName, ScheduledTask, ScoreBreakdown, Settings, TargetStatus, ThreadMessage, VariantStage } from '../types.js';
 
 export interface SummaryPayload {
@@ -161,6 +161,8 @@ export interface PerfPayload {
   timeToAccept: DurationHistogram;
   timeToReply: DurationHistogram;
   heatmap: SendHeatmap;
+  /** Applications submitted per weekday over the last four weeks. */
+  jobHeatmap: ApplicationHeatmap;
   pipeline: PipelineRow[];
   /** Best-replying campaigns, at most five. */
   leaderboard: CampaignRow[];

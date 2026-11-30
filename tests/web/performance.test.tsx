@@ -15,6 +15,7 @@ const base: PerfPayload = {
   timeToAccept: { buckets: [], total: 0, min: 0, max: 0, unit: 'days' },
   timeToReply: { buckets: [], total: 0, min: 0, max: 0, unit: 'days' },
   heatmap: { dayparts: ['Morning', 'Midday', 'Afternoon', 'Evening'], rows: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((day) => ({ day, counts: [0, 0, 0, 0] })), max: 0 },
+  jobHeatmap: { weeks: ['This week', 'Last week', '2 weeks ago', '3 weeks ago'], rows: [], max: 0 },
   pipeline: [{ stage: 'applied', label: 'Applied', count: 0 }, { stage: 'phone_screen', label: 'Phone screen', count: 0 }, { stage: 'onsite', label: 'Onsite', count: 0 }, { stage: 'offer', label: 'Offer', count: 0 }],
   leaderboard: [],
   attention: [{ rung: 'replied_awaiting', label: 'Replied', count: 0 }], attentionPeople: 0,

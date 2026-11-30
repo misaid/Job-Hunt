@@ -2,13 +2,13 @@ export type {
   FunnelKey, FunnelStep, ScoreParts, ScoreBucket, ScoreHistogram,
   RateGroup, RateTotals, RatePoint, PacingRow, GroupBy,
   RungKey, RungEntry, RungGroup, RungsPayload, SnoozedEntry, ConversationDirectoryEntry, CampaignRollup,
-  DurationBucket, DurationHistogram, SendHeatmap, PipelineRow, AttentionRow,
+  DurationBucket, DurationHistogram, SendHeatmap, ApplicationHeatmap, PipelineRow, AttentionRow,
 } from '../shared/analytics-contract.js';
 import type {
   FunnelKey, FunnelStep, ScoreParts, ScoreBucket, ScoreHistogram,
   RateGroup, RateTotals, RatePoint, PacingRow, GroupBy,
   RungKey, RungEntry, RungGroup, RungsPayload, SnoozedEntry, ConversationDirectoryEntry, CampaignRollup,
-  DurationHistogram, SendHeatmap, PipelineRow, AttentionRow,
+  DurationHistogram, SendHeatmap, ApplicationHeatmap, PipelineRow, AttentionRow,
 } from '../shared/analytics-contract.js';
 
 import type { StateDoc } from '../store/state.js';
@@ -827,6 +827,49 @@ export function sendHeatmap(state: AnalyticsInput): SendHeatmap {
     if (row !== undefined) row.counts[daypartOf(hour)] = (row.counts[daypartOf(hour)] ?? 0) + 1;
   }
   return { dayparts: HEATMAP_DAYPARTS, rows, max: Math.max(0, ...rows.flatMap((row) => row.counts)) };
+}
+
+const APPLICATION_HEATMAP_WEEKS = ['This week', 'Last week', '2 weeks ago', '3 weeks ago'] as const;
+
+function dayKeyInZone(at: Date | string, timeZone: string): string {
+  const make = (zone: string): Intl.DateTimeFormat => new Intl.DateTimeFormat('en-CA', {
+    timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit',
+  });
+  try {
+    return make(timeZone).format(new Date(at));
+  } catch {
+    return make('UTC').format(new Date(at));
+  }
+}
+
+/** Interpret a local YYYY-MM-DD key as a UTC midnight, so week maths never crosses a DST boundary. */
+function dayNumber(key: string): number {
+  const [year = 0, month = 1, day = 1] = key.split('-').map(Number);
+  return Date.UTC(year, month - 1, day);
+}
+
+function mondayIndex(day: number): number {
+  return (new Date(day).getUTCDay() + 6) % 7;
+}
+
+/** Jobs entering Applied by weekday and week, read in the person's configured timezone. */
+export function applicationHeatmap(state: AnalyticsInput, now: Date): ApplicationHeatmap {
+  const zone = state.settings.timezone || 'UTC';
+  const today = dayNumber(dayKeyInZone(now, zone));
+  const thisMonday = today - mondayIndex(today) * DAY_MS;
+  const oldestMonday = thisMonday - 3 * WEEK_MS;
+  const rows = HEATMAP_DAYS.map((day) => ({ day: day as string, counts: [0, 0, 0, 0] }));
+  for (const job of state.jobs) {
+    // A later return to Applied is the same application, not a new one.
+    const first = (job.history ?? []).find((entry) => entry.status === 'applied');
+    if (first === undefined) continue;
+    const day = dayNumber(dayKeyInZone(first.at, zone));
+    if (day < oldestMonday || day > today) continue;
+    const week = (thisMonday - (day - mondayIndex(day) * DAY_MS)) / WEEK_MS;
+    const row = rows[mondayIndex(day)]!;
+    row.counts[week] = (row.counts[week] ?? 0) + 1;
+  }
+  return { weeks: APPLICATION_HEATMAP_WEEKS, rows, max: Math.max(0, ...rows.flatMap((row) => row.counts)) };
 }
 
 const PIPELINE_STAGES: { stage: PipelineRow['stage']; label: string }[] = [
