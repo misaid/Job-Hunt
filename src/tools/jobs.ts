@@ -5,8 +5,9 @@ import { registerTool } from '../mcp/register.js';
 import { AppError } from '../errors.js';
 import { scoreJobFit } from '../domain/fit.js';
 import { jobDetailPayload } from '../dashboard/api.js';
+import { DEFAULT_POSTED_WITHIN_DAYS } from '../domain/jobs.js';
 
-export async function searchJobs(deps: Deps, input: { keywords: string; location: string; limit?: number }) {
+export async function searchJobs(deps: Deps, input: { keywords: string; location: string; limit?: number; postedWithinDays?: number }) {
   const keywords = input.keywords.trim();
   const location = input.location.trim();
   if (!keywords) {
@@ -18,6 +19,7 @@ export async function searchJobs(deps: Deps, input: { keywords: string; location
   const found = await deps.browser.searchJobs({
     keywords,
     location,
+    postedWithinDays: input.postedWithinDays ?? DEFAULT_POSTED_WITHIN_DAYS,
     ...(input.limit !== undefined ? { limit: input.limit } : {}),
   });
   let discovered = 0;
@@ -30,6 +32,9 @@ export async function searchJobs(deps: Deps, input: { keywords: string; location
     jobs,
     discovered,
     hiddenRemote: found.hiddenRemote,
+    // Postings dropped for being older than the window, and kept ones whose age could not be read.
+    droppedStale: found.droppedStale,
+    undated: found.undated,
     // The place LinkedIn actually searched; show it, so a place that was resolved differently than meant is noticed.
     ...(found.searchedLocation !== undefined ? { searchedLocation: found.searchedLocation } : {}),
   };
@@ -172,8 +177,9 @@ export async function recordSubmission(deps: Deps, input: { jobId: string; appli
 }
 
 export function registerJobTools(server: McpServer, deps: Deps): void {
-  registerTool(server, deps, 'search_jobs', 'Search LinkedIn job postings by role and location. The location is resolved to LinkedIn\'s own place (e.g. "Edmonton, Alberta" becomes "Edmonton, Alberta, Canada") and the place actually searched is returned as searchedLocation; check it is the place meant, and retry with a fuller name if not. An unknown place is an error, never a silent fallback to another city. Results are ordered most recent first and fully-remote postings are hidden. Read-only on LinkedIn.', z.object({
+  registerTool(server, deps, 'search_jobs', 'Search LinkedIn job postings by role and location. The location is resolved to LinkedIn\'s own place (e.g. "Edmonton, Alberta" becomes "Edmonton, Alberta, Canada") and the place actually searched is returned as searchedLocation; check it is the place meant, and retry with a fuller name if not. An unknown place is an error, never a silent fallback to another city. Only postings from the last postedWithinDays days (default 7) are returned, newest first; older ones are counted in droppedStale and postings whose age could not be read are kept and counted in undated. Fully-remote postings are hidden. Read-only on LinkedIn.', z.object({
     keywords: z.string(), location: z.string(), limit: z.number().int().min(1).max(100).optional(),
+    postedWithinDays: z.number().int().min(1).max(30).optional(),
   }), searchJobs);
   registerTool(server, deps, 'list_jobs', 'List stored job records, newest first.', z.object({
     status: z.enum(JOB_STATUSES).optional(),
