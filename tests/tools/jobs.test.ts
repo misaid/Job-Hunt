@@ -20,7 +20,7 @@ const raw = (postingId: string): RawJob => ({
 
 beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lmcp-'));
-  searchJobsStub = vi.fn(async () => ({ jobs: [raw('1'), raw('2')], hiddenRemote: 3 }));
+  searchJobsStub = vi.fn(async () => ({ jobs: [raw('1'), raw('2')], hiddenRemote: 3, droppedStale: 4, undated: 1 }));
   const store = new Store({ stateFile: new StateFile(path.join(dir, 'state.json')), now: () => new Date('2026-10-19T12:00:00Z') });
   deps = {
     store,
@@ -54,6 +54,19 @@ describe('search_jobs', () => {
   it('omits searchedLocation when the browser did not report one', async () => {
     const result = await searchJobs(deps, { keywords: 'pm', location: 'Denver' });
     expect(result).not.toHaveProperty('searchedLocation');
+  });
+
+  it('searches the last 7 days unless told otherwise', async () => {
+    await searchJobs(deps, { keywords: 'pm', location: 'Denver' });
+    expect(searchJobsStub).toHaveBeenLastCalledWith(expect.objectContaining({ postedWithinDays: 7 }));
+    await searchJobs(deps, { keywords: 'pm', location: 'Denver', postedWithinDays: 3 });
+    expect(searchJobsStub).toHaveBeenLastCalledWith(expect.objectContaining({ postedWithinDays: 3 }));
+  });
+
+  it('reports how many postings were dropped as too old and how many have no readable date', async () => {
+    const result = await searchJobs(deps, { keywords: 'pm', location: 'Denver' });
+    expect(result.droppedStale).toBe(4);
+    expect(result.undated).toBe(1);
   });
 
   it('rejects a blank keyword or location before touching the browser', async () => {

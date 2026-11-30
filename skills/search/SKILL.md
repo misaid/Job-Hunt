@@ -99,7 +99,7 @@ Array.from(document.querySelectorAll('[class*="job"], [class*="listing"], [class
 
 If that selector does not match, take a screenshot to understand the page, then write a targeted selector. The goal is the listing rows only (title, company, location, salary, link). Fallback: `read_page`, never `get_page_text`.
 
-**LinkedIn**: call `search_jobs` with `keywords` and `location` for each pairing. Write the place in full ("Edmonton, Alberta", "Calgary, Alberta"): the tool resolves it to LinkedIn's own place and returns it as `searchedLocation`. Check that `searchedLocation` is the place the user meant, and say it in the results ("LinkedIn, Edmonton, Alberta, Canada"). If it is not, search again with a fuller name; never keep results for the wrong city. If the tool errors because LinkedIn does not know the place, retry once with "City, Province, Country" and otherwise list LinkedIn as skipped with that reason. It stores what it finds and returns `jobs` with their `id` values, so these jobs need no `save_discovered_job`. They arrive without a description: call `save_job_description` with the `jobId` for the ones you shortlist (it fetches the posting from the job's URL).
+**LinkedIn**: call `search_jobs` with `keywords` and `location` for each pairing. Write the place in full ("Edmonton, Alberta", "Calgary, Alberta"): the tool resolves it to LinkedIn's own place and returns it as `searchedLocation`. Check that `searchedLocation` is the place the user meant, and say it in the results ("LinkedIn, Edmonton, Alberta, Canada"). If it is not, search again with a fuller name; never keep results for the wrong city. If the tool errors because LinkedIn does not know the place, retry once with "City, Province, Country" and otherwise list LinkedIn as skipped with that reason. It already limits results to the last 7 days (LinkedIn no longer sorts by most recent), so do not add a date filter yourself; pass `postedWithinDays` only when the user asks for another window. The result also reports `droppedStale` (older postings it left out) and `undated` (kept postings whose age could not be read): mention `undated` when it is not zero. It stores what it finds and returns `jobs` with their `id` values, so these jobs need no `save_discovered_job`. They arrive without a description: call `save_job_description` with the `jobId` for the ones you shortlist (it fetches the posting from the job's URL).
 
 Hiring.cafe is only a search tool. Never show hiring.cafe links to the user: resolve the direct employer URL for the jobs you present (Step 6).
 
@@ -124,7 +124,7 @@ If LinkedIn contacts were loaded, cross-reference each result's company against 
 
 Resolve the direct employer URL for the jobs you show where you can (for hiring.cafe results, click through in your own tab). If you cannot, name the company so the user can find it. Never show hiring.cafe links.
 
-Show one row per job, each with its source and score:
+Show how old each posting is (LinkedIn's own wording, such as "2 days ago", from `postedText`) in the Notes column, so a stale posting is never mistaken for a fresh one. Show one row per job, each with its source and score:
 
 ```markdown
 ## Results for [DATE]: [titles] in [locations]
