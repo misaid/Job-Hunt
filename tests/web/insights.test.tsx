@@ -125,6 +125,25 @@ describe('Insights', () => {
     expect(jobSection.indexOf('aria-label="Tue 3 weeks ago: 0 applications"')).toBeLessThan(jobSection.indexOf('aria-label="Total This week: 2 applications"'));
   });
 
+  it('colours total cells against the busiest total, not the busiest day', () => {
+    const heatmap = {
+      weeks: ['This week', 'Last week', '2 weeks ago', '3 weeks ago'],
+      rows: [
+        { day: 'Mon', counts: [2, 2, 2, 1] },
+        { day: 'Tue', counts: [2, 1, 0, 0] },
+      ],
+      max: 2,
+    };
+    const html = render({ ...base, heatmap });
+    const cell = (label: string) => html.match(new RegExp(`<span[^>]*aria-label="${label}"[^>]*>`))?.[0] ?? '';
+    expect(cell('Total This week: 4 sends')).toContain('data-heat-level="peak"');
+    expect(cell('Total Last week: 3 sends')).toContain('data-heat-level="high"');
+    expect(cell('Total 2 weeks ago: 2 sends')).toContain('data-heat-level="mid"');
+    expect(cell('Total 3 weeks ago: 1 sends')).toContain('data-heat-level="low"');
+    expect(cell('Mon This week: 2 sends')).toContain('data-heat-level="peak"');
+    expect(cell('Mon 3 weeks ago: 1 sends')).toContain('data-heat-level="mid"');
+  });
+
   it('lets the active theme colour the KPI chips and pipeline bars', () => {
     const html = render(base);
     expect(html).toMatch(/data-kpi="sent"[^>]*>.*?bg-accent-soft text-accent-ink/s);
