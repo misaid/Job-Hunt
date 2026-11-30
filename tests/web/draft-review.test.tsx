@@ -30,7 +30,7 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 describe('sending a chat draft from the buddy', () => {
-  it('reviews in place, shows inline sending state and a sent toast, without needing the Outreach tab', async () => {
+  it('closes the review on confirm and lets the sending toast take over, like Outreach', async () => {
     const user = userEvent.setup();
     const onSent = vi.fn();
     const onClose = vi.fn();
@@ -38,14 +38,13 @@ describe('sending a chat draft from the buddy', () => {
 
     const confirm = await screen.findByRole('button', { name: 'Yes, send to Dana Reed' });
     await user.click(confirm);
-    const busy = await screen.findByRole('button', { name: 'Sending…' });
-    expect((busy as HTMLButtonElement).disabled).toBe(true);
     expect(await screen.findByText('Sending to Dana Reed…')).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(document.body.style.overflow).toBe(''));
 
     finishSend(new Response(JSON.stringify({ status: 'sent', interactionAt: '2026-11-28T10:05:00.000Z' }), { status: 200 }));
     expect(await screen.findByText('Sent to Dana Reed')).toBeTruthy();
     expect(onSent).toHaveBeenCalledTimes(1);
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
   it('keeps the read-only reason on screen instead of silently closing', async () => {
@@ -66,11 +65,12 @@ describe('sending a chat draft from the buddy', () => {
     render(<DraftReview draft={draft} onSent={vi.fn()} onClose={vi.fn()} />);
     await user.click(await screen.findByRole('button', { name: 'Yes, send to Dana Reed' }));
     await screen.findByText('Sending to Dana Reed…');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 
     finishSend(new Response(JSON.stringify({ error: 'could not confirm a conversation with Dana Reed', code: 'WRONG_RECIPIENT', remedy: 'Nothing was sent.' }), { status: 409 }));
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toContain('The message window for Dana Reed never opened');
-    const dialog = screen.getByRole('dialog');
+    const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByRole('button', { name: 'Yes, send to Dana Reed' })).toBeTruthy();
     await waitFor(() => expect(screen.queryByText('Sending to Dana Reed…')).toBeNull());
   });

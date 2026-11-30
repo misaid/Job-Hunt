@@ -266,6 +266,38 @@ describe('QUERY_SHIM_SOURCE', () => {
     expect((q as unknown as { click?: unknown }).click).toBeUndefined();
   });
 
+  it('refuses a point whose topmost element is an ancestor of the intended control', () => {
+    const q = window.__jobhuntQuery!;
+    const button = document.querySelector('button[aria-label="Connect"]')!;
+    const wrapper = document.createElement('div');
+    button.parentNode!.insertBefore(wrapper, button);
+    wrapper.appendChild(button);
+    const original = document.elementFromPoint;
+    // A click at any point in the button's rect currently lands on the wrapper, which would activate the
+    // conversation bubble instead of the Send button. An ancestor is never a valid activation target.
+    document.elementFromPoint = () => wrapper;
+    try {
+      expect(q.hitPoint('button[aria-label="Connect"]')).toMatchObject({ ok: false });
+    } finally {
+      document.elementFromPoint = original;
+    }
+  });
+
+  it('accepts a point on a label inside the intended control', () => {
+    const q = window.__jobhuntQuery!;
+    const button = document.querySelector('button[aria-label="Connect"]')!;
+    const label = document.createElement('span');
+    label.textContent = 'Connect';
+    button.appendChild(label);
+    const original = document.elementFromPoint;
+    document.elementFromPoint = () => label;
+    try {
+      expect(q.hitPoint('button[aria-label="Connect"]').ok).toBe(true);
+    } finally {
+      document.elementFromPoint = original;
+    }
+  });
+
   it('reports that a node is active through open shadow roots', () => {
     const q = window.__jobhuntQuery!;
     const editor = document.querySelector('#interop-outlet')!.shadowRoot!.querySelector('[data-test="editor"]')! as HTMLElement;

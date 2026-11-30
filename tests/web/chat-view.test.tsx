@@ -291,9 +291,7 @@ describe('Chat tab', () => {
     expect(within(dialog).getByText('Hi Sam, checking back on the platform role.')).toBeTruthy();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Yes, send to Sam Rivera' }));
 
-    const busy = await screen.findByRole('button', { name: 'Sending…' });
-    expect((busy as HTMLButtonElement).disabled).toBe(true);
-    expect(await screen.findByText('Sending to Sam Rivera…')).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(await screen.findByText('Sent to Sam Rivera')).toBeTruthy();
     expect(fetches).toContain('POST /api/person/per_1/review');
     expect(fetches).toContain('POST /api/approval/ap_2/send');

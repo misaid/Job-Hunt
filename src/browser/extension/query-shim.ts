@@ -181,7 +181,7 @@ export const QUERY_SHIM_SOURCE = `
     const y = r.top + r.height / 2;
     const top = pointTarget(x, y);
     return {
-      ok: top !== null && (sameOrAncestor(el, top) || sameOrAncestor(top, el)),
+      ok: top !== null && (sameOrAncestor(el, top)),
       top: top === null ? null : summarize(top),
     };
   };
@@ -221,7 +221,7 @@ export const QUERY_SHIM_SOURCE = `
       const x = r.left + r.width / 2;
       const y = r.top + r.height / 2;
       const top = pointTarget(x, y);
-      const ok = top !== null && (sameOrAncestor(el, top) || sameOrAncestor(top, el));
+      const ok = top !== null && (sameOrAncestor(el, top));
       return { x, y, ok, top: top === null ? null : summarize(top) };
     },
     // Read-only actionability probe: find a point inside the target that is not covered by a
@@ -248,7 +248,7 @@ export const QUERY_SHIM_SOURCE = `
       for (const y of ys) {
         for (const x of xs) {
           const top = pointTarget(x, y);
-          if (top !== null && (sameOrAncestor(el, top) || sameOrAncestor(top, el))) {
+          if (top !== null && (sameOrAncestor(el, top))) {
             return { x, y, ok: true, top: summarize(top), reason: '' };
           }
         }
