@@ -8,7 +8,7 @@ import type { Deps } from '../../src/deps.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import { prepareConnectionRequest, prepareConnectionRequests, prepareFollowUp, prepareMessage, registerActionTools, sendConnectionRequest, sendMessage } from '../../src/tools/actions.js';
+import { clearMessageDraft, prepareConnectionRequest, prepareConnectionRequests, prepareFollowUp, prepareMessage, registerActionTools, sendConnectionRequest, sendMessage, setMessageDraft } from '../../src/tools/actions.js';
 import { registerStatsTools } from '../../src/tools/stats.js';
 import { recordHumanized } from '../../src/humanize/ledger.js';
 import { actionLogPath, readActionLog } from '../../src/tools/log.js';
@@ -17,10 +17,12 @@ import { AppError } from '../../src/errors.js';
 let dir: string;
 let deps: Deps;
 let sent: string[];
+let draftCalls: string[];
 
 beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lmcp-'));
   sent = [];
+  draftCalls = [];
   const store = new Store({ stateFile: new StateFile(path.join(dir, 'state.json')), now: () => new Date('2026-10-19T12:00:00Z') });
   deps = {
     store,
@@ -28,6 +30,8 @@ beforeEach(() => {
       ensure: async () => ({ valid: true }),
       sendInvite: async (slug: string, note?: string) => { sent.push(`invite:${slug}:${note ?? ''}`); return { status: 'sent' }; },
       sendMessage: async (slug: string, text: string, recipientName: string) => { sent.push(`message:${slug}:${recipientName}:${text}`); return { status: 'sent' }; },
+      clearDraft: async (slug: string, recipientName: string) => { draftCalls.push(`clear:${slug}:${recipientName}`); return { cleared: true, text: 'old draft' }; },
+      setDraft: async (slug: string, recipientName: string, text: string) => { draftCalls.push(`set:${slug}:${recipientName}:${text}`); return { ok: true, text }; },
     } as never,
     config: { dataDir: dir, requireHumanizer: false } as never,
     now: () => new Date('2026-10-19T12:00:00Z'),
@@ -319,5 +323,25 @@ describe('humanizer gate on outreach messages', () => {
     expect(await call('record_humanized', { texts: [' '], skippedByUser: { reason: '  ' } })).toMatchObject({ ok: false, error: { code: 'INVALID_INPUT' } });
     await client.close();
     await server.close();
+  });
+});
+
+describe('draft recovery tools', () => {
+  it('clears an unsent draft through the browser without sending a message', async () => {
+    const { person } = seedPerson('connected');
+    await expect(clearMessageDraft(deps, { personId: person.id })).resolves.toEqual({
+      ok: true, personId: person.id, cleared: true, text: 'old draft',
+    });
+    expect(draftCalls).toEqual(['clear:dana:Dana']);
+    expect(sent).toEqual([]);
+  });
+
+  it('sets an exact draft through the browser without sending a message', async () => {
+    const { person } = seedPerson('connected');
+    await expect(setMessageDraft(deps, { personId: person.id, text: 'Hello Dana' })).resolves.toEqual({
+      ok: true, personId: person.id, text: 'Hello Dana',
+    });
+    expect(draftCalls).toEqual(['set:dana:Dana:Hello Dana']);
+    expect(sent).toEqual([]);
   });
 });

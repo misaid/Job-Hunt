@@ -12,6 +12,8 @@ const PER_CLIENT_DENIED: Record<PolicyClient, readonly string[]> = {
   codex: [],
   muse: [
     'auth_status',
+    'clear_message_draft',
+    'set_message_draft',
     'close_overlay',
     'capture_media',
     'export_data',

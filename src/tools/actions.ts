@@ -542,6 +542,28 @@ export async function prepareConnectionRequests(
   return { prepared, failed };
 }
 
+export async function clearMessageDraft(deps: Deps, input: { personId: string }) {
+  const person = deps.store.getPerson(input.personId);
+  if (person === undefined) throw new AppError('INVALID_INPUT', `no person with id ${input.personId}`, 'Check the person id and retry.');
+  const slug = person.profileSlug;
+  if (slug === undefined || slug === '') {
+    throw new AppError('INVALID_INPUT', `${person.name} has no LinkedIn profile slug`, 'Nothing was cleared. Add the profile URL first.');
+  }
+  const result = await deps.browser.clearDraft(slug, person.name);
+  return { ok: true, personId: person.id, ...result };
+}
+
+export async function setMessageDraft(deps: Deps, input: { personId: string; text: string }) {
+  const person = deps.store.getPerson(input.personId);
+  if (person === undefined) throw new AppError('INVALID_INPUT', `no person with id ${input.personId}`, 'Check the person id and retry.');
+  const slug = person.profileSlug;
+  if (slug === undefined || slug === '') {
+    throw new AppError('INVALID_INPUT', `${person.name} has no LinkedIn profile slug`, 'Nothing was set. Add the profile URL first.');
+  }
+  const result = await deps.browser.setDraft(slug, person.name, input.text);
+  return { personId: person.id, ...result };
+}
+
 export function registerActionTools(server: McpServer, deps: Deps): void {
   registerTool(server, deps, 'prepare_connection_request', 'Validate and preview a connection request. Nothing is sent.', z.object({
     personId: z.string(), campaignId: z.string().optional(), note: z.string().optional(), personalization: personalizationSchema.optional(),
@@ -565,6 +587,12 @@ export function registerActionTools(server: McpServer, deps: Deps): void {
   registerTool(server, deps, 'send_message', 'Send the prepared message. Requires its approval id.', z.object({
     approvalId: z.string(),
   }), sendMessage);
+  registerTool(server, deps, 'clear_message_draft', 'Clear an unsent draft from one person\'s verified LinkedIn conversation. Sends nothing and never touches other conversations.', z.object({
+    personId: z.string(),
+  }), clearMessageDraft);
+  registerTool(server, deps, 'set_message_draft', 'Put exact text into one person\'s verified LinkedIn conversation editor for repeatable draft-reuse testing. Sends nothing.', z.object({
+    personId: z.string(), text: z.string().min(1),
+  }), setMessageDraft);
   registerTool(server, deps, 'list_approvals', 'List prepared approvals by status (pending, used, canceled). Each carries `context`: the facts the drafter could see when it was prepared (with observedAt), or null when none was recorded.', z.object({
     status: z.enum(['pending', 'used', 'canceled']).optional(),
   }), listApprovals);

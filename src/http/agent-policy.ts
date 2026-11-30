@@ -32,7 +32,7 @@ const KINDS: Record<ToolKind, readonly string[]> = {
     'search_people',
   ],
   denied: [
-    'auth_status', 'cancel_scheduled_task', 'capture_media', 'close_overlay', 'create_scheduled_task',
+    'auth_status', 'cancel_scheduled_task', 'capture_media', 'clear_message_draft', 'close_overlay', 'create_scheduled_task', 'set_message_draft',
     'delete_scheduled_task', 'export_data', 'import_data', 'record_humanized',
     'send_connection_request', 'send_message', 'update_settings',
   ],

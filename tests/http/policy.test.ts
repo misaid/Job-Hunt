@@ -99,7 +99,7 @@ describe('client tool policy', () => {
   });
   it('denied sets match the policy', () => {
     expect([...deniedTools('claude')]).toEqual([]);
-    expect(deniedTools('muse').size).toBe(8);
+    expect(deniedTools('muse').size).toBe(10);
   });
   it('muse cannot change settings but can still read them', async () => {
     const names = await listTools('muse');
@@ -116,5 +116,13 @@ describe('client tool policy', () => {
     expect(await listTools('codex')).toContain('send_message');
     expect(await listTools('claude')).toContain('send_message');
     expect(await listTools('muse')).not.toContain('send_message');
+  });
+  it('muse cannot clear or set LinkedIn drafts', async () => {
+    const muse = await listTools('muse');
+    for (const tool of ['clear_message_draft', 'set_message_draft']) expect(muse).not.toContain(tool);
+    for (const client of ['claude', 'codex'] as const) {
+      const names = await listTools(client);
+      for (const tool of ['clear_message_draft', 'set_message_draft']) expect(names).toContain(tool);
+    }
   });
 });

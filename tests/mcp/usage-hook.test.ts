@@ -187,7 +187,7 @@ describe('buildServer usage recording', () => {
     const muse = buildServer(deps, { client: 'muse' });
     const [full, limited] = sessions();
     expect(limited!.client).toBe('muse');
-    expect(limited!.toolCount).toBe(full!.toolCount - 8);
+    expect(limited!.toolCount).toBe(full!.toolCount - 10);
     expect(limited!.definitionsTokensEst).toBeGreaterThan(0);
     expect(limited!.definitionsTokensEst).toBeLessThan(full!.definitionsTokensEst);
     expect(definitionsTokensEst(muse)).toBe(limited!.definitionsTokensEst);
