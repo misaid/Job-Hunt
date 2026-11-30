@@ -83,14 +83,30 @@ describe('searchJobs', () => {
     expect(requested).toContain('keywords=product%20manager');
     expect(requested).toContain('geoId=103736294');
     expect(requested).toContain('f_WT=1%2C3');
-    expect(requested).toContain('sortBy=DD');
+    expect(requested).toContain('/jobs/search-results/');
+    expect(requested).toContain('f_TPR=r604800');
+    expect(requested).not.toContain('sortBy');
     // Free-text location is ignored by LinkedIn's current search page, so it must not be what we rely on.
     expect(requested).not.toContain('location=');
 
     expect(result.searchedLocation).toBe('Denver, Colorado, United States');
     expect(result.hiddenRemote).toBe(1);
-    expect(result.jobs.map((job) => job.postingId)).toEqual(['4001001', '4001002', '4001004', '4001005']);
+    // The 3 weeks and 1 month old postings fall outside the 7-day window.
+    expect(result.jobs.map((job) => job.postingId)).toEqual(['4001001', '4001002']);
+    expect(result.droppedStale).toBe(2);
+    expect(result.undated).toBe(0);
     expect(result.jobs.every((job) => job.workplaceType !== 'remote')).toBe(true);
+  });
+
+  it('narrows the window when asked, and stops paging when the next page repeats the last', async () => {
+    const { handle, navigations } = fakeSession(jobsHtml);
+    const browser = new PlaywrightBrowser(handle, '/tmp', now);
+    const result = await browser.searchJobs({ keywords: 'product manager', location: 'Denver', postedWithinDays: 1 });
+    expect(navigations.at(-1)).toContain('f_TPR=r86400');
+    expect(result.jobs.map((job) => job.postingId)).toEqual(['4001001']);
+    // The fake serves the same cards for every URL, so the second page adds nothing and paging stops there.
+    expect(navigations.filter((url) => url.includes('/jobs/search-results/'))).toHaveLength(2);
+    expect(navigations.at(-1)).toContain('start=25');
   });
 
   it('uses the right id for different cities (the Edmonton and Calgary searches that all came back as Vancouver)', async () => {
@@ -200,6 +216,8 @@ describe('searchJobs', () => {
     await expect(browser.searchJobs({ keywords: 'pm', location: 'Denver' })).resolves.toEqual({
       jobs: [],
       hiddenRemote: 0,
+      droppedStale: 0,
+      undated: 0,
       searchedLocation: 'Denver, Colorado, United States',
     });
   });

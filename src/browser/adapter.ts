@@ -9,7 +9,8 @@ import { captureArtifacts, withArtifacts } from './artifacts.js';
 import { collectConnections, SCROLL_TO_BOTTOM_EXPRESSION } from './connections.js';
 import { withRetry } from './retry.js';
 import { looksLikeNoResultsPage, looksLikeSearchPage, parseJobDetailHtml, parseJobsHtml, parseEmployment, parseProfileHtml, parseRecentPosts, parseSearchHtml, parseThreadHtml, parseInboxListHtml, type InboxRow } from './parsers.js';
-import { selectRecentJobs } from '../domain/jobs.js';
+import { DEFAULT_POSTED_WITHIN_DAYS, selectRecentJobs } from '../domain/jobs.js';
+import { collectJobCards } from './job-paging.js';
 import { companyIdFromUrl, companySlugFromUrl, isCompanyPageUrl, parseCompanyIdFromHtml, parseSoleCompanySlugFromSearchHtml } from '../domain/company.js';
 import { AppError, LOGIN_STEPS } from '../errors.js';
 import { assertSendableText } from '../domain/validation.js';
@@ -30,11 +31,17 @@ export interface SearchJobsInput {
   keywords: string;
   location: string;
   limit?: number;
+  /** Only postings from the last N days (default 7). */
+  postedWithinDays?: number;
 }
 
 export interface JobSearchResult {
   jobs: RawJob[];
   hiddenRemote: number;
+  /** Postings dropped for being older than the window. */
+  droppedStale: number;
+  /** Returned postings whose age could not be read, so the window was not checked for them. */
+  undated: number;
   /** The place LinkedIn was actually asked about (its own display name), so a caller can tell if it was not the one meant. */
   searchedLocation?: string;
 }
@@ -409,7 +416,8 @@ export class PlaywrightBrowser implements Browser {
     return withArtifacts(this.session.page, this.artifactsDir, 'jobs', async () => {
       await ensureSession(this.session);
       const place = await this.resolveLocation(input.location);
-      const html = await this.navigate(LINKEDIN.jobsSearch(input.keywords, place.id), 'jobs-navigate');
+      const days = input.postedWithinDays ?? DEFAULT_POSTED_WITHIN_DAYS;
+      const html = await this.navigate(LINKEDIN.jobsSearch(input.keywords, place.id, days), 'jobs-navigate');
       if (!this.session.page.url().includes(`geoId=${place.id}`)) {
         throw new AppError(
           'SELECTOR_FAILED',
@@ -424,7 +432,16 @@ export class PlaywrightBrowser implements Browser {
       if (parsed.length === 0 && !looksLikeNoResultsPage(html)) {
         throw new Error('the jobs page contained no recognizable postings');
       }
-      return { ...selectRecentJobs(parsed, input.limit === undefined ? {} : { limit: input.limit }), searchedLocation: place.displayName };
+      const cards = await collectJobCards({
+        loadPage: async (start) => (start === 0 ? html : this.navigate(LINKEDIN.jobsSearch(input.keywords, place.id, days, start), 'jobs-page')),
+        parse: (pageHtml) => parseJobsHtml(pageHtml, this.now()),
+        ...(input.limit === undefined ? {} : { limit: input.limit }),
+        pace: async () => { await this.session.page.waitForTimeout(1_500); },
+      });
+      return {
+        ...selectRecentJobs(cards, { ...(input.limit === undefined ? {} : { limit: input.limit }), postedWithinDays: days, now: this.now() }),
+        searchedLocation: place.displayName,
+      };
     });
   }
 

@@ -9,7 +9,8 @@ import type {
 import { AppError, LOGIN_STEPS } from '../../errors.js';
 import { assertSendableText } from '../../domain/validation.js';
 import { deliveredCount } from '../adapter.js';
-import { selectRecentJobs } from '../../domain/jobs.js';
+import { DEFAULT_POSTED_WITHIN_DAYS, selectRecentJobs } from '../../domain/jobs.js';
+import { collectJobCards } from '../job-paging.js';
 import { companyMediaKey, personMediaKey } from '../../media/paths.js';
 import type { MediaSink } from '../../media/sink.js';
 import {
@@ -59,6 +60,8 @@ export interface CdpExtensionBrowserOptions {
   now?: () => Date;
   artifactsDir?: string;
   media?: MediaSink;
+  /** Pause before each extra page of job results; tests pass a no-op. */
+  jobPagePause?: () => Promise<void>;
 }
 
 /** A `Browser` backed by the owned Chrome tab rather than a Playwright-launched browser. */
@@ -67,6 +70,7 @@ export class CdpExtensionBrowser implements Browser {
   private readonly now: () => Date;
   private readonly artifactsDir: string;
   private readonly media: MediaSink;
+  private readonly jobPagePause: () => Promise<void>;
   private readonly geoCache = new Map<string, GeoHit>();
   private cachedInfo?: SessionInfo;
   private lastCheck?: number;
@@ -76,6 +80,7 @@ export class CdpExtensionBrowser implements Browser {
     this.now = opts.now ?? (() => new Date());
     this.artifactsDir = opts.artifactsDir ?? path.join(process.cwd(), 'artifacts');
     this.media = opts.media ?? { capture: async () => undefined };
+    this.jobPagePause = opts.jobPagePause ?? (async () => { await new Promise((resolve) => setTimeout(resolve, 1_500)); });
   }
 
   private async checkSession(maxAgeMs: number): Promise<SessionInfo> {
@@ -284,7 +289,8 @@ export class CdpExtensionBrowser implements Browser {
 
   async searchJobs(input: SearchJobsInput): Promise<JobSearchResult> {
     const place = await this.resolveLocation(input.location);
-    const html = await this.navigate(LINKEDIN.jobsSearch(input.keywords, place.id), 'jobs');
+    const days = input.postedWithinDays ?? DEFAULT_POSTED_WITHIN_DAYS;
+    const html = await this.navigate(LINKEDIN.jobsSearch(input.keywords, place.id, days), 'jobs');
     const landed = await this.page.url();
     if (!landed.includes(`geoId=${place.id}`)) {
       await this.diagnose('jobs', new AppError(
@@ -300,7 +306,17 @@ export class CdpExtensionBrowser implements Browser {
         'SELECTOR_FAILED', 'the jobs page contained no recognizable postings', 'Open LinkedIn manually and retry.', { step: 'jobs' },
       ));
     }
-    return { ...selectRecentJobs(parsed, input.limit === undefined ? {} : { limit: input.limit }), searchedLocation: place.displayName };
+    const limit = input.limit === undefined ? {} : { limit: input.limit };
+    const cards = await collectJobCards({
+      loadPage: async (start) => (start === 0 ? html : this.navigate(LINKEDIN.jobsSearch(input.keywords, place.id, days, start), 'jobs-page')),
+      parse: (pageHtml) => parseJobsHtml(pageHtml, this.now()),
+      ...limit,
+      pace: this.jobPagePause,
+    });
+    return {
+      ...selectRecentJobs(cards, { ...limit, postedWithinDays: days, now: this.now() }),
+      searchedLocation: place.displayName,
+    };
   }
 
   async getJobDescription(url: string): Promise<{ description: string }> {

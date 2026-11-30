@@ -478,6 +478,7 @@ function harness(options: ParityOptions = {}): { browser: CdpExtensionBrowser; c
   const browser = new CdpExtensionBrowser(createCdpTransport(channel), {
     artifactsDir: dir,
     now: options.now,
+    jobPagePause: async () => undefined,
     media: {
       async capture(input, writePng) {
         captures.push(input);
@@ -686,6 +687,20 @@ describe('browser method parity', () => {
     const result = await browser.searchJobs({ keywords: 'product manager', location: 'Denver' });
     expect(result.searchedLocation).toBe('Denver, Colorado');
     expect(result.jobs.length).toBeGreaterThan(0);
+  });
+
+  it('searchJobs asks for the last 7 days and drops older postings, like the headless browser', async () => {
+    const { browser, channel } = harness();
+    const result = await browser.searchJobs({ keywords: 'product manager', location: 'Denver' });
+    const urls = channel.sent.filter((msg) => msg.method === 'Page.navigate').map((msg) => String(msg.params?.url));
+    const searches = urls.filter((url) => url.includes('/jobs/search-results/'));
+    expect(searches[0]).toContain('f_TPR=r604800');
+    expect(searches[0]).not.toContain('sortBy');
+    // The fixture serves the same cards for every URL, so page two adds nothing and paging stops there.
+    expect(searches).toHaveLength(2);
+    expect(searches[1]).toContain('start=25');
+    expect(result.jobs.map((job) => job.postingId)).toEqual(['4001001', '4001002']);
+    expect(result.droppedStale).toBe(2);
   });
 
   it('rejects an HTTP error from the location lookup instead of accepting its body', async () => {
