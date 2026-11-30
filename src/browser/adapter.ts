@@ -91,6 +91,10 @@ export interface Browser {
    * stale overlay can never receive someone else's message.
    */
   sendMessage(slug: string, text: string, recipientName: string): Promise<MessageOutcome>;
+  /** Clear an unsent draft in this person's verified conversation. Never sends. */
+  clearDraft(slug: string, recipientName: string): Promise<{ cleared: boolean; text?: string }>;
+  /** Put exact text into this person's verified conversation editor. Never sends. */
+  setDraft(slug: string, recipientName: string, text: string): Promise<{ ok: true; text: string }>;
   /**
    * Read the existing conversation with this person, without sending anything.
    * Returns [] when the thread has no delivered messages yet.
@@ -677,6 +681,50 @@ export class PlaywrightBrowser implements Browser {
       'Nothing was sent. Call close_overlay, then retry. If it keeps opening a different thread, message this person manually.',
       { step: 'message-recipient', expected: recipientName, open },
     );
+  }
+
+  async clearDraft(slug: string, recipientName: string): Promise<{ cleared: boolean; text?: string }> {
+    await this.navigate(LINKEDIN.profile(slug), 'draft-clear');
+    this.assertOnProfile(slug);
+    await this.clearRestoredConversations();
+    let conversation = await this.findConversation(recipientName);
+    if (conversation === undefined) {
+      await this.session.page.getByRole('link', { name: SELECTORS.messageButton }).first().click({ timeout: 10_000 });
+      conversation = await this.findConversation(recipientName);
+    }
+    if (conversation === undefined) throw this.wrongRecipient(recipientName, await this.openConversationRecipients());
+    const editor = conversation.bubble.locator(SELECTORS.messageEditor).first();
+    await editor.waitFor({ timeout: 15_000 });
+    const current = (await editor.innerText()).trim();
+    if (current === '') return { cleared: false };
+    await editor.fill('');
+    if ((await editor.innerText()).trim() !== '') {
+      throw new AppError('STALE_THREAD', 'the conversation draft could not be cleared', 'Finish or discard that draft in LinkedIn, then retry.', { step: 'draft-clear' });
+    }
+    return { cleared: true, text: current };
+  }
+
+  async setDraft(slug: string, recipientName: string, text: string): Promise<{ ok: true; text: string }> {
+    await this.navigate(LINKEDIN.profile(slug), 'draft-set');
+    this.assertOnProfile(slug);
+    await this.clearRestoredConversations();
+    let conversation = await this.findConversation(recipientName);
+    if (conversation === undefined) {
+      await this.session.page.getByRole('link', { name: SELECTORS.messageButton }).first().click({ timeout: 10_000 });
+      conversation = await this.findConversation(recipientName);
+    }
+    if (conversation === undefined) throw this.wrongRecipient(recipientName, await this.openConversationRecipients());
+    const editor = conversation.bubble.locator(SELECTORS.messageEditor).first();
+    await editor.waitFor({ timeout: 15_000 });
+    const current = (await editor.innerText()).trim();
+    if (current !== '' && current !== text.trim()) {
+      throw new AppError('STALE_THREAD', 'the conversation already holds a different unsent draft', 'Clear it first, then retry.', { step: 'draft-set' });
+    }
+    await editor.fill(text);
+    if ((await editor.innerText()).trim() !== text.trim()) {
+      throw new AppError('STALE_THREAD', 'the conversation draft could not be set', 'Nothing was sent. Check LinkedIn, then retry.', { step: 'draft-set' });
+    }
+    return { ok: true, text };
   }
 
   async sendMessage(slug: string, text: string, recipientName: string): Promise<MessageOutcome> {

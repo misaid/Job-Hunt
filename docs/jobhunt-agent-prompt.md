@@ -49,7 +49,7 @@ You are working with **jobhunt**, a job-search and LinkedIn-outreach system that
 
 `new` (found, nothing done) -> `campaign_started` (outreach begun, not applied) -> `applied` -> `phone_screen` -> `onsite` -> `offer`; or `rejected`; or `skipped` (cleared). `record_submission` moves a job to `applied` and refuses a `skipped` one until it is restored. `set_job_status` moves a job to any stage. A cleared or rejected job comes back to the stage it was in with `restore_job` (not by setting `new`, which forgets that stage).
 
-## 5. Tool catalog (67 tools)
+## 5. Tool catalog (69 tools)
 
 Parameters ending in `?` are optional. IDs: `jobId` is the internal `job_...` id (not LinkedIn's posting id), `personId`, `campaignId`, `approvalId`. Tools that touch LinkedIn go through the one shared browser and may wait in the queue.
 
@@ -104,6 +104,8 @@ Parameters ending in `?` are optional. IDs: `jobId` is the internal `job_...` id
 | `prepare_message(personId, campaignId?, text, variantId?, personalization?, replaceExisting?)` | Validate and preview a message. Fails with `HUMANIZER_REQUIRED` unless the exact text was recorded. Sends nothing. A pending draft for the person is returned with `existing: true` and nothing new is prepared, unless `replaceExisting: true` (cancels the old draft once the new one is prepared). |
 | `prepare_follow_up(personId, campaignId?, text, variantId?, personalization?, replaceExisting?)` | Same, for a follow-up whose window is due. |
 | `send_message(approvalId)` | Send a prepared message. Needs its approval id. |
+| `clear_message_draft(personId)` | Clear an unsent draft from one person's verified LinkedIn conversation. Sends nothing. |
+| `set_message_draft(personId, text)` | Put exact text into one person's verified conversation editor for repeatable draft-reuse testing. Sends nothing. |
 | `list_approvals(status?)` | Approvals by status (`pending`, `used`, `canceled`), each with the facts the drafter could see. |
 | `cancel_approval(approvalId)` | Cancel a pending approval; it can never be sent. |
 | `record_humanized(texts, skippedByUser?)` | Record that the exact texts went through the full humanizer so `prepare_message` / `prepare_follow_up` accept them. `skippedByUser` only when the user explicitly said to skip. |

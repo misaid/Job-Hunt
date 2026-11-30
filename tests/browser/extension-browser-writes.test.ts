@@ -638,6 +638,52 @@ describe('CdpExtensionBrowser writes', () => {
     expect(channel.insertTexts).toEqual([]);
   });
 
+  it('clears only the unsent draft in the verified conversation without sending', async () => {
+    const { browser, channel } = browserFor({ bubbles: [{ recipient: 'Dana Reed', editor: 'old draft' }] });
+    await expect(browser.clearDraft('dana-reed', 'Dana Reed')).resolves.toEqual({ cleared: true, text: 'old draft' });
+    expect(channel.draftTexts()).toEqual(['']);
+    expect(channel.insertTexts).toEqual(['']);
+    expect(queryExpressions(channel).some((expression) => expression.includes('"nameRegex":"^send"'))).toBe(false);
+  });
+
+  it('reports no draft to clear when the verified editor is empty', async () => {
+    const { browser, channel } = browserFor({ bubbles: [{ recipient: 'Dana Reed' }] });
+    await expect(browser.clearDraft('dana-reed', 'Dana Reed')).resolves.toEqual({ cleared: false });
+    expect(channel.insertTexts).toEqual([]);
+  });
+
+  it('refuses to clear a draft held by a different recipient', async () => {
+    let now = new Date('2026-01-01T00:00:00.000Z');
+    const { browser, channel } = browserFor({
+      bubbles: [{ recipient: 'Grace Hopper', editor: 'private draft' }],
+      openRecipient: null,
+      now: () => now,
+      onEvaluate: (expression) => {
+        if (expression.includes(':not(.msg-overlay-conversation-bubble--is-minimized)')) {
+          now = new Date(now.getTime() + 20_000);
+        }
+      },
+    });
+    await expect(browser.clearDraft('dana-reed', 'Dana Reed')).rejects.toMatchObject({ code: 'WRONG_RECIPIENT' });
+    expect(channel.insertTexts).toEqual([]);
+    expect(channel.draftTexts()).toEqual(['private draft']);
+  });
+
+  it('sets an exact draft in the verified conversation without sending', async () => {
+    const { browser, channel } = browserFor({ bubbles: [{ recipient: 'Dana Reed' }] });
+    await expect(browser.setDraft('dana-reed', 'Dana Reed', 'Hello Dana')).resolves.toEqual({ ok: true, text: 'Hello Dana' });
+    expect(channel.draftTexts()).toEqual(['Hello Dana']);
+    expect(channel.insertTexts).toEqual(['Hello Dana']);
+    expect(queryExpressions(channel).some((expression) => expression.includes('"nameRegex":"^send"'))).toBe(false);
+  });
+
+  it('refuses to overwrite a different unsent draft when setting a draft', async () => {
+    const { browser, channel } = browserFor({ bubbles: [{ recipient: 'Dana Reed', editor: 'old draft' }] });
+    await expect(browser.setDraft('dana-reed', 'Dana Reed', 'Hello Dana')).rejects.toMatchObject({ code: 'STALE_THREAD' });
+    expect(channel.insertTexts).toEqual([]);
+    expect(channel.draftTexts()).toEqual(['old draft']);
+  });
+
   it('opens the profile thread through the exact Message link and skips a covered match', async () => {
     const { browser, channel } = browserFor({ bubbles: [{ recipient: 'Dana Reed' }] });
     await expect(browser.sendMessage('dana-reed', 'Hello Dana', 'Dana Reed')).resolves.toMatchObject({ status: 'sent' });

@@ -862,6 +862,72 @@ export class CdpExtensionBrowser implements Browser {
     }
   }
 
+  /** Clear only the unsent draft in a recipient-verified conversation. Never clicks Send. */
+  async clearDraft(slug: string, recipientName: string): Promise<{ cleared: boolean; text?: string }> {
+    await this.navigate(LINKEDIN.profile(slug), 'draft-clear');
+    await this.assertOnProfile(slug);
+    const deadline = this.deadline(CONVERSATION_TIMEOUT_MS);
+    const overlay = await this.clearRestoredConversations();
+    let scope: ConversationScope | undefined;
+    if (overlay.drafts.length > 0) {
+      const count = await this.page.count(SELECTORS.conversationBubble, this.remaining(deadline) ?? 1_000).catch(() => 0);
+      for (let index = 0; index < count; index += 1) {
+        const bubble = { selector: SELECTORS.conversationBubble, index };
+        const recipients = await this.readConversationRecipients(bubble, deadline);
+        if (!this.namesRecipient(recipients, recipientName)) continue;
+        const drafts = await this.page.text(this.scopedWithin(bubble, SELECTORS.messageEditor), this.remaining(deadline) ?? 1_000).catch(() => []);
+        if (drafts.every((value) => value.trim() === '')) continue;
+        scope = { pin: await this.page.pin(bubble, 0, this.remaining(deadline) ?? 1_000) };
+        break;
+      }
+    }
+    if (scope === undefined) scope = await this.clickMessageAndFindConversation(recipientName, deadline);
+    if (scope === undefined) {
+      throw this.wrongRecipient(recipientName, await this.openConversationRecipients(undefined, deadline));
+    }
+    try {
+      const editor = this.scoped(scope, SELECTORS.messageEditor);
+      const current = (await this.page.text(editor, this.remaining(deadline) ?? 1_000).catch(() => []))
+        .find((value) => value.trim() !== '')?.trim();
+      if (current === undefined) return { cleared: false };
+      await this.page.fill(editor, '');
+      const after = await this.page.text(editor, this.remaining(deadline) ?? 1_000).catch(() => ['']);
+      if (after.some((value) => value.trim() !== '')) {
+        throw new AppError('STALE_THREAD', 'the conversation draft could not be cleared', 'Finish or discard that draft in LinkedIn, then retry.', { step: 'draft-clear' });
+      }
+      return { cleared: true, text: current };
+    } finally {
+      await this.release(scope);
+    }
+  }
+
+  /** Put exact text into a recipient-verified conversation for repeatable draft-reuse tests. Never clicks Send. */
+  async setDraft(slug: string, recipientName: string, text: string): Promise<{ ok: true; text: string }> {
+    await this.navigate(LINKEDIN.profile(slug), 'draft-set');
+    await this.assertOnProfile(slug);
+    const deadline = this.deadline(CONVERSATION_TIMEOUT_MS);
+    await this.clearRestoredConversations();
+    const scope = await this.clickMessageAndFindConversation(recipientName, deadline);
+    if (scope === undefined) throw this.wrongRecipient(recipientName, await this.openConversationRecipients(undefined, deadline));
+    try {
+      const editor = this.scoped(scope, SELECTORS.messageEditor);
+      const current = (await this.page.text(editor, this.remaining(deadline) ?? 1_000).catch(() => []))
+        .find((value) => value.trim() !== '')?.trim();
+      if (current !== undefined && current !== text.trim()) {
+        throw new AppError('STALE_THREAD', 'the conversation already holds a different unsent draft', 'Clear it first, then retry.', { step: 'draft-set' });
+      }
+      await this.page.fill(editor, text);
+      const after = (await this.page.text(editor, this.remaining(deadline) ?? 1_000).catch(() => []))
+        .find((value) => value.trim() !== '')?.trim();
+      if (after !== text.trim()) {
+        throw new AppError('STALE_THREAD', 'the conversation draft could not be set', 'Nothing was sent. Check LinkedIn, then retry.', { step: 'draft-set' });
+      }
+      return { ok: true, text };
+    } finally {
+      await this.release(scope);
+    }
+  }
+
   async sendMessage(slug: string, text: string, recipientName: string): Promise<MessageOutcome> {
     assertSendableText(text, 'message');
     await this.navigate(LINKEDIN.profile(slug), 'message-precheck');

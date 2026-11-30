@@ -590,10 +590,10 @@ function twoMoreDropdownBody(): string {
 }
 
 describe('browser method parity', () => {
-  it('covers all 17 guarded methods, including readThreadFull', () => {
+  it('covers all 19 guarded methods, including readThreadFull and the draft helpers', () => {
     expect([...BROWSER_METHODS].sort()).toEqual([
       'info', 'ensure', 'searchPeople', 'resolveCompanyId', 'captureCompanyMedia', 'getProfile', 'checkRelationship',
-      'searchJobs', 'sendInvite', 'sendMessage', 'readThread', 'readThreadFull', 'readInboxList', 'closeOverlay',
+      'searchJobs', 'sendInvite', 'sendMessage', 'clearDraft', 'setDraft', 'readThread', 'readThreadFull', 'readInboxList', 'closeOverlay',
       'getJobDescription', 'isReady', 'getProfileContext',
     ].sort());
   });
