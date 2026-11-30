@@ -52,6 +52,17 @@ export interface TraceSink {
 
 const TRACE_TEXT_MAX = 4096;
 
+const SHARED_HUMANIZER_REQUIREMENT = 'The exact text must already have been through the full humanizer skill and been recorded with record_humanized, or this fails with HUMANIZER_REQUIRED.';
+const CHAT_HUMANIZER_GUIDANCE = 'The chat humanizes your text automatically. Pass your proposed text directly; no humanizer call or record step is needed. If the humanizer refuses, rewrite the draft in plain words and call this tool again.';
+
+/**
+ * The shared tool registry keeps the explicit humanizer contract for external MCP clients. The dashboard chat has no
+ * humanizer tool to call; `humanizerGuard` runs the pass inside `prepare_*`, so the chat-facing description must say so.
+ */
+function chatToolDescription(description: string): string {
+  return description.split(SHARED_HUMANIZER_REQUIREMENT).join(CHAT_HUMANIZER_GUIDANCE);
+}
+
 /** Cuts text to `max` characters for the trace, with a marker saying how much was left out. */
 export function truncateForTrace(text: string, max = TRACE_TEXT_MAX): string {
   if (text.length <= max) return text;
@@ -83,7 +94,7 @@ export async function connectToolBridge(deps: MutableDeps): Promise<ToolBridge> 
   do {
     const page = await client.listTools(cursor ? { cursor } : {});
     for (const t of page.tools) {
-      tools.push({ type: 'function', function: { name: t.name, description: t.description ?? '', parameters: t.inputSchema } });
+      tools.push({ type: 'function', function: { name: t.name, description: chatToolDescription(t.description ?? ''), parameters: t.inputSchema } });
     }
     cursor = page.nextCursor;
   } while (cursor);

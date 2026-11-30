@@ -171,7 +171,7 @@ export function JobRows({ jobs, onOpenJob }: { jobs: readonly JobView[]; onOpenJ
 
 /**
  * The drafts a run saved, one at a time with a pager, set as the review surface they are: who it is for, the message as
- * it will read, and the way to Outreach. Nothing here sends: Review and send opens the Outreach review.
+ * it will read, and the way to review it. Nothing here sends: Review and send opens the confirmation dialog in place.
  */
 export function DraftCards({ drafts, onReview }: { drafts: readonly DraftView[]; onReview: (draft: DraftView) => void }) {
   const [index, setIndex] = useState(0);
@@ -246,7 +246,7 @@ export interface ChatThreadProps {
   live: { text: string; events: readonly AgentEvent[]; startedAt: number } | null;
   connection: ChatConnectionPayload | null;
   onReview: (draft: DraftView) => void;
-  /** Show a run's saved drafts as review cards. Off in the Chat tab, where drafts go stale; on in the buddy. */
+  /** Show a run's saved drafts as review cards, in the Chat tab and the buddy. */
   showDrafts?: boolean;
   onOpenJob?: (id: string) => void;
   /** Shown when there are no turns and no run. */
@@ -428,7 +428,7 @@ export function ChatComposer({ ready, running, model, onSend, onStop, onOpenSett
           <ChevronDown className="h-3.5 w-3.5 flex-none" aria-hidden="true" />
         </button>
         {info}
-        {showDraftOnly ? <span className={cn(PILL, 'bg-mint-soft text-mint-ink')} title="Chat can read your data and write drafts. Sending stays behind your approval in Outreach.">Draft only</span> : null}
+        {showDraftOnly ? <span className={cn(PILL, 'bg-mint-soft text-mint-ink')} title="Chat can read your data and write drafts. Sending stays behind your approval in the chat review.">Draft only</span> : null}
         {running ? (
           <button type="button" onClick={onStop} aria-label="Stop this run" title="Stop" className="ml-auto inline-flex h-9 w-9 flex-none items-center justify-center rounded-full bg-ink text-canvas outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface pointer-coarse:h-11 pointer-coarse:w-11">
             <Square className="h-3.5 w-3.5" fill="currentColor" aria-hidden="true" />
@@ -614,7 +614,7 @@ export function ChatSuggestions({ onPick, compact = false }: { onPick: (text: st
     <div className={cn('chat-col flex h-full flex-col justify-center', compact ? 'chat-col-compact gap-4 py-5' : 'gap-6 py-10')}>
       <div className={compact ? 'text-center' : ''}>
         <p className={cn('font-[Bricolage_Grotesque_Variable,DM_Sans_Variable,sans-serif] font-extrabold tracking-tight text-ink', compact ? 'text-lg' : 'text-2xl sm:text-[1.75rem]')}>What should we look at?</p>
-        <p className={cn('mt-1.5 text-sm text-ink-muted', compact ? 'mx-auto max-w-xs' : 'max-w-md')}>Chat reads your jobs, people and replies, and can write drafts. It never sends: drafts wait for you in Outreach.</p>
+        <p className={cn('mt-1.5 text-sm text-ink-muted', compact ? 'mx-auto max-w-xs' : 'max-w-md')}>Chat reads your jobs, people and replies, and can write drafts. It never sends: drafts wait for you here.</p>
       </div>
       <div className={cn('grid gap-2', compact ? 'grid-cols-1' : 'sm:grid-cols-2')}>
         {starters.map(({ text, icon: Icon }) => (

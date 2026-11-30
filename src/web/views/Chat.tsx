@@ -6,7 +6,7 @@ import { PixelLoader } from '@/components/PixelLoader';
 import { Segmented } from '@/components/Segmented';
 import { ChatList } from '@/components/ChatList';
 import { ChatComposer, ChatErrorNote, ChatSuggestions, ChatThread, ChatUnavailable, composerDisabledReason, lastRunOf, RunInfo } from '@/components/ChatThread';
-import { chatTitleOf, downloadFile, finishOf, toolLabel, useChat, type ChatChangeEntry, type ChatState, type ChatSummary } from '@/lib/chat';
+import { chatTitleOf, downloadFile, finishOf, toolLabel, useChat, type ChatChangeEntry, type ChatState, type ChatSummary, type DraftView } from '@/lib/chat';
 import { errorMessageFrom } from '@/lib/api';
 import { formatAge } from '@/lib/format';
 import type { ThemePref } from '@/lib/tabs';
@@ -16,8 +16,8 @@ import type { ChatChangesPayload, SummaryPayload } from '../../shared/api-contra
 
 export interface ChatProps {
   onOpenSettings: () => void;
-  /** Opens the Outreach review, on this person when known. */
-  onReview: (personId: string | null) => void;
+  /** Reviews this draft in place, without leaving the Chat tab. */
+  onReview: (draft: DraftView) => void;
   onOpenJob?: (jobId: string) => void;
   /** Shell actions that move into the phone's chat options menu. */
   onRefresh: () => void;
@@ -178,7 +178,8 @@ export default function Chat({ onOpenSettings, onReview, onOpenJob, onRefresh, r
                     turns={turns}
                     live={showLive ? { text: chat.pendingText as string, events: chat.liveEvents, startedAt: runStart.current } : null}
                     connection={chat.connection}
-                    onReview={(draft) => onReview(draft.personId)}
+                    showDrafts
+                    onReview={onReview}
                     {...(onOpenJob === undefined ? {} : { onOpenJob })}
                     empty={chat.ready ? <ChatSuggestions onPick={(text) => { void chat.send(text); }} /> : empty}
                   />

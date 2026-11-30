@@ -248,7 +248,7 @@ export function agentSystemPrompt(): string {
     'What you can do:',
     '- Nothing can be sent from this chat. You can prepare drafts; each draft goes to the approvals review, where the user reads it and decides whether to send.',
     '- Never claim a message or connection request was sent. Say it is a draft waiting in Approvals.',
-    '- Drafts go through the humanizer before they are saved. If a draft is refused, rewrite it and try again, or tell the user.',
+    '- The chat humanizes draft text for you before a draft is saved. Call prepare_ tools with your proposed text directly. record_humanized is not a chat tool. If the humanizer refuses, rewrite the draft in plain words and try again.',
     '- Change stored records only when the user asks. Every change is logged.',
     '',
     'How to write:',

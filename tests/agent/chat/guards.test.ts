@@ -340,4 +340,26 @@ describe('agentSystemPrompt', () => {
     expect(p).toMatch(/exclamation marks/i);
     expect(p).not.toContain(KEY);
   });
+
+  it('says the chat humanizes drafts automatically so the model calls prepare directly', () => {
+    const p = agentSystemPrompt();
+    expect(p).toMatch(/humanizes draft text for you/i);
+    expect(p).toMatch(/call prepare_/i);
+    expect(p).toMatch(/record_humanized is not a chat tool/i);
+    expect(p).toMatch(/if the humanizer refuses/i);
+  });
+});
+
+describe('chat-facing prepare tool descriptions', () => {
+  it('describe the automatic humanizer without requiring record_humanized', async () => {
+    const { bridge } = await setup();
+    for (const name of ['prepare_message', 'prepare_follow_up']) {
+      const tool = bridge.tools.find((t) => t.function.name === name);
+      expect(tool, `${name} should be offered to the chat model`).toBeDefined();
+      const description = tool!.function.description;
+      expect(description, `${name} must not point at an absent tool`).not.toContain('record_humanized');
+      expect(description, `${name} must explain that the chat humanizes text`).toMatch(/chat humanizes/i);
+      expect(description, `${name} must tell the model to pass its text directly`).toMatch(/pass your proposed text directly/i);
+    }
+  });
 });
