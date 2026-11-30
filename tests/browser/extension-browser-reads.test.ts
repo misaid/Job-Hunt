@@ -156,7 +156,7 @@ function browserFor(opts: StubOptions = {}): { browser: CdpExtensionBrowser; cha
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jobhunt-cdp-reads-'));
   dirs.push(dir);
   const channel = new StubChannel(opts);
-  const browser = new CdpExtensionBrowser(createCdpTransport(channel), { artifactsDir: dir, now: opts.now });
+  const browser = new CdpExtensionBrowser(createCdpTransport(channel), { artifactsDir: dir, now: opts.now, jobPagePause: async () => undefined });
   return { browser, channel };
 }
 
