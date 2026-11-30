@@ -173,19 +173,16 @@ export interface CampaignRollup {
   createdAt: string;
 }
 
-export interface SendHeatmap {
-  dayparts: readonly string[];
-  /** Monday first; `counts` lines up with `dayparts`. */
-  rows: { day: string; counts: number[] }[];
-  max: number;
-}
-
-export interface ApplicationHeatmap {
+/** Monday-first weekday rows against four trailing-week columns, shared by sends and applications. */
+export interface WeekdayHeatmap {
   weeks: readonly string[];
   /** Monday first; `counts` lines up with `weeks`. */
   rows: { day: string; counts: number[] }[];
   max: number;
 }
+
+export type SendHeatmap = WeekdayHeatmap;
+export type ApplicationHeatmap = WeekdayHeatmap;
 
 export interface PipelineRow {
   stage: 'applied' | 'phone_screen' | 'onsite' | 'offer';

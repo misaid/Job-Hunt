@@ -11,7 +11,7 @@ const base: PerfPayload = {
   pacing: { rows: [] },
   timeToAccept: { buckets: [], total: 0, min: 0, max: 0, unit: 'days' },
   timeToReply: { buckets: [], total: 0, min: 0, max: 0, unit: 'days' },
-  heatmap: { dayparts: ['Morning', 'Midday', 'Afternoon', 'Evening'], rows: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((day, i) => ({ day, counts: [i === 0 ? 4 : 0, 0, 0, 0] })), max: 4 },
+  heatmap: { weeks: ['This week', 'Last week', '2 weeks ago', '3 weeks ago'], rows: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((day, i) => ({ day, counts: [i === 0 ? 4 : 0, 0, 0, 0] })), max: 4 },
   jobHeatmap: { weeks: ['This week', 'Last week', '2 weeks ago', '3 weeks ago'], rows: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((day, i) => ({ day, counts: [i === 1 ? 3 : 0, 0, 0, 0] })), max: 3 },
   pipeline: [{ stage: 'applied', label: 'Applied', count: 5 }, { stage: 'phone_screen', label: 'Phone screen', count: 2 }, { stage: 'onsite', label: 'Onsite', count: 0 }, { stage: 'offer', label: 'Offer', count: 1 }],
   leaderboard: [{ campaignId: 'c1', company: 'Acme', roleTitle: 'Data Engineer', status: 'active', archivedAt: null, companyMediaKey: null, targets: 10, contacted: 6, accepted: 4, replied: 3, topScore: 70, createdAt: '2026-10-01T00:00:00.000Z' }],
@@ -57,8 +57,8 @@ describe('Insights', () => {
   it('shows the send-time heatmap with its busiest cell and a five-step legend', () => {
     const html = render(base);
     expect(html).toContain('Send-time heatmap');
-    expect(html).toContain('Morning');
-    expect(html).toContain('aria-label="Mon Morning: 4 sends"');
+    expect(html).toContain('This week');
+    expect(html).toContain('aria-label="Mon This week: 4 sends"');
     expect(html).toContain('data-heat-level="peak"');
     expect(html).toContain('data-heat-level="none"');
     expect(html).toContain('Quiet');
@@ -66,9 +66,19 @@ describe('Insights', () => {
     expect(html.match(/data-heat-swatch=/g)).toHaveLength(10);
   });
 
+  it('uses the same week columns for sends as for applications', () => {
+    const html = render({ ...base, heatmap: {
+      weeks: ['This week', 'Last week', '2 weeks ago', '3 weeks ago'],
+      rows: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((day, i) => ({ day, counts: [i === 0 ? 4 : 0, 0, 0, 0] })),
+      max: 4,
+    } });
+    expect(html).toContain('aria-label="Mon This week: 4 sends"');
+    expect(html).not.toContain('Morning');
+  });
+
   it('gives heat cells a level that rises with their count', () => {
     const heatmap = {
-      dayparts: ['Morning', 'Midday', 'Afternoon', 'Evening'],
+      weeks: ['This week', 'Last week', '2 weeks ago', '3 weeks ago'],
       rows: [{ day: 'Mon', counts: [0, 2, 5, 8] }],
       max: 8,
     };

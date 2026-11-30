@@ -11,32 +11,44 @@ const base = (over: Partial<AnalyticsInput>): AnalyticsInput => ({
 const sent = (id: string, at: string, over: Partial<Interaction> = {}): Interaction => ({ id, type: 'message_sent', personId: 'per_1', at, outcome: 'ok', ...over });
 
 describe('sendHeatmap', () => {
-  it('counts delivered sends by weekday and time of day in the settings timezone', () => {
-    // 2026-10-19 is a Monday.
+  const now = new Date('2026-10-21T12:00:00.000Z'); // Wednesday, so this week starts Monday 2026-10-19.
+
+  it('counts delivered sends by weekday and week in the settings timezone', () => {
     const heat = sendHeatmap(base({ interactions: [
       sent('1', '2026-10-19T08:00:00.000Z'),
-      sent('2', '2026-10-19T09:30:00.000Z'),
-      sent('3', '2026-10-19T19:00:00.000Z', { type: 'invite_sent' }),
-      sent('4', '2026-10-20T13:00:00.000Z'),
-      sent('5', '2026-10-19T08:00:00.000Z', { outcome: 'error' }),
-      sent('6', '2026-10-19T08:00:00.000Z', { type: 'reply_logged' }),
-    ] }));
-    expect(heat.dayparts).toEqual(['Morning', 'Midday', 'Afternoon', 'Evening']);
-    expect(heat.rows[0]).toEqual({ day: 'Mon', counts: [2, 0, 0, 1] });
-    expect(heat.rows[1]).toEqual({ day: 'Tue', counts: [0, 1, 0, 0] });
+      sent('2', '2026-10-19T18:00:00.000Z'),
+      sent('3', '2026-10-12T10:00:00.000Z', { type: 'invite_sent' }),
+      sent('4', '2026-10-05T11:00:00.000Z'),
+      sent('5', '2026-09-28T12:00:00.000Z'),
+      sent('6', '2026-10-19T08:00:00.000Z', { outcome: 'error' }),
+      sent('7', '2026-10-19T08:00:00.000Z', { type: 'reply_logged' }),
+    ] }), now);
+    expect(heat.weeks).toEqual(['This week', 'Last week', '2 weeks ago', '3 weeks ago']);
+    expect(heat.rows[0]).toEqual({ day: 'Mon', counts: [2, 1, 1, 1] });
+    expect(heat.rows[1]).toEqual({ day: 'Tue', counts: [0, 0, 0, 0] });
     expect(heat.max).toBe(2);
   });
 
-  it('uses the configured timezone, not UTC', () => {
+  it('uses the configured timezone for the weekday and week', () => {
     const heat = sendHeatmap(base({
       settings: { ...DEFAULT_SETTINGS, timezone: 'America/Edmonton' },
-      interactions: [sent('1', '2026-10-19T15:00:00.000Z')], // 09:00 Monday in Edmonton (MDT)
-    }));
-    expect(heat.rows[0]?.counts).toEqual([1, 0, 0, 0]);
+      interactions: [sent('1', '2026-10-19T02:00:00.000Z')], // Sunday evening in Edmonton, Monday in UTC.
+    }), now);
+    expect(heat.rows[6]).toEqual({ day: 'Sun', counts: [0, 1, 0, 0] });
+    expect(heat.rows[0]).toEqual({ day: 'Mon', counts: [0, 0, 0, 0] });
+  });
+
+  it('ignores sends outside the four-week window', () => {
+    const heat = sendHeatmap(base({ interactions: [
+      sent('old', '2026-09-27T12:00:00.000Z'),
+      sent('future', '2026-10-22T12:00:00.000Z'),
+    ] }), now);
+    expect(heat.max).toBe(0);
+    expect(heat.rows.flatMap((row) => row.counts)).toEqual(Array(28).fill(0));
   });
 
   it('is all zeros with no sends and falls back to UTC for a bad timezone', () => {
-    const empty = sendHeatmap(base({ settings: { ...DEFAULT_SETTINGS, timezone: 'Not/AZone' } }));
+    const empty = sendHeatmap(base({ settings: { ...DEFAULT_SETTINGS, timezone: 'Not/AZone' } }), now);
     expect(empty.max).toBe(0);
     expect(empty.rows).toHaveLength(7);
   });
