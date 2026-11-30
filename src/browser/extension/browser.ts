@@ -9,7 +9,7 @@ import type {
 import { AppError, LOGIN_STEPS } from '../../errors.js';
 import { assertSendableText } from '../../domain/validation.js';
 import { deliveredCount } from '../adapter.js';
-import { DEFAULT_POSTED_WITHIN_DAYS, selectRecentJobs } from '../../domain/jobs.js';
+import { DEFAULT_POSTED_WITHIN_DAYS, isWantedJob, selectRecentJobs } from '../../domain/jobs.js';
 import { collectJobCards } from '../job-paging.js';
 import { companyMediaKey, personMediaKey } from '../../media/paths.js';
 import type { MediaSink } from '../../media/sink.js';
@@ -290,6 +290,8 @@ export class CdpExtensionBrowser implements Browser {
   async searchJobs(input: SearchJobsInput): Promise<JobSearchResult> {
     const place = await this.resolveLocation(input.location);
     const days = input.postedWithinDays ?? DEFAULT_POSTED_WITHIN_DAYS;
+    // One reading of the clock for the whole search: card ages and the cutoff must agree to the millisecond.
+    const at = this.now();
     const html = await this.navigate(LINKEDIN.jobsSearch(input.keywords, place.id, days), 'jobs');
     const landed = await this.page.url();
     if (!landed.includes(`geoId=${place.id}`)) {
@@ -300,21 +302,29 @@ export class CdpExtensionBrowser implements Browser {
         { step: 'jobs-location' },
       ));
     }
-    const parsed: RawJob[] = parseJobsHtml(html, this.now());
+    const parsed: RawJob[] = parseJobsHtml(html, at);
     if (parsed.length === 0 && !looksLikeNoResultsPage(html)) {
       await this.diagnose('jobs', new AppError(
         'SELECTOR_FAILED', 'the jobs page contained no recognizable postings', 'Open LinkedIn manually and retry.', { step: 'jobs' },
       ));
     }
     const limit = input.limit === undefined ? {} : { limit: input.limit };
+    const window = { postedWithinDays: days, now: at };
     const cards = await collectJobCards({
-      loadPage: async (start) => (start === 0 ? html : this.navigate(LINKEDIN.jobsSearch(input.keywords, place.id, days, start), 'jobs-page')),
-      parse: (pageHtml) => parseJobsHtml(pageHtml, this.now()),
+      loadPage: async (start) => {
+        if (start === 0) return html;
+        const pageHtml = await this.navigate(LINKEDIN.jobsSearch(input.keywords, place.id, days, start), 'jobs-page');
+        // A later page that lost the place holds another city's jobs; refuse it like the first page would be.
+        if (!(await this.page.url()).includes(`geoId=${place.id}`)) throw new Error('a later results page lost the location');
+        return pageHtml;
+      },
+      parse: (pageHtml) => parseJobsHtml(pageHtml, at),
+      counts: (card) => isWantedJob(card, window),
       ...limit,
       pace: this.jobPagePause,
     });
     return {
-      ...selectRecentJobs(cards, { ...limit, postedWithinDays: days, now: this.now() }),
+      ...selectRecentJobs(cards, { ...limit, ...window }),
       searchedLocation: place.displayName,
     };
   }

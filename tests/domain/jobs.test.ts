@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { selectRecentJobs } from '../../src/domain/jobs.js';
+import { isWantedJob, selectRecentJobs } from '../../src/domain/jobs.js';
 import type { RawJob } from '../../src/types.js';
 
 const job = (postingId: string, workplaceType: RawJob['workplaceType'], postedAt: string | null): RawJob => ({
@@ -68,10 +68,27 @@ describe('selectRecentJobs', () => {
       expect(result.droppedStale).toBe(0);
     });
 
+    it('counts undated postings after the limit, so it describes what is returned', () => {
+      const result = selectRecentJobs([job('a', 'on_site', daysAgo(1)), job('b', 'on_site', null), job('c', 'on_site', null)], { postedWithinDays: 7, now, limit: 1 });
+      expect(result.jobs.map((entry) => entry.postingId)).toEqual(['a']);
+      expect(result.undated).toBe(0);
+    });
+
     it('applies no cutoff without a window', () => {
       const result = selectRecentJobs([job('old', 'on_site', daysAgo(90))]);
       expect(result.jobs).toHaveLength(1);
       expect(result.droppedStale).toBe(0);
+    });
+  });
+
+  describe('isWantedJob', () => {
+    const now = new Date('2026-10-19T12:00:00.000Z');
+    it('is the same test selectRecentJobs applies: not remote, and not older than the window', () => {
+      const fresh = job('f', 'on_site', '2026-10-18T12:00:00.000Z');
+      expect(isWantedJob(fresh, { postedWithinDays: 7, now })).toBe(true);
+      expect(isWantedJob(job('r', 'remote', '2026-10-18T12:00:00.000Z'), { postedWithinDays: 7, now })).toBe(false);
+      expect(isWantedJob(job('s', 'on_site', '2026-10-01T12:00:00.000Z'), { postedWithinDays: 7, now })).toBe(false);
+      expect(isWantedJob(job('u', 'on_site', null), { postedWithinDays: 7, now })).toBe(true);
     });
   });
 });
