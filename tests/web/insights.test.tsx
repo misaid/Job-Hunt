@@ -89,6 +89,42 @@ describe('Insights', () => {
     expect(html).toContain('data-heat-level="peak"');
   });
 
+  it('totals the send heatmap columns in a final row', () => {
+    const heatmap = {
+      weeks: ['This week', 'Last week', '2 weeks ago', '3 weeks ago'],
+      rows: [
+        { day: 'Mon', counts: [2, 0, 2, 0] },
+        { day: 'Tue', counts: [3, 4, 0, 5] },
+      ],
+      max: 5,
+    };
+    const sendSection = render({ ...base, heatmap }).split('Job heatmap')[0] ?? '';
+    expect(sendSection).toContain('>Total<');
+    expect(sendSection).toContain('aria-label="Total This week: 5 sends"');
+    expect(sendSection).toContain('aria-label="Total Last week: 4 sends"');
+    expect(sendSection).toContain('aria-label="Total 2 weeks ago: 2 sends"');
+    expect(sendSection).toContain('aria-label="Total 3 weeks ago: 5 sends"');
+    expect(sendSection.indexOf('aria-label="Tue 3 weeks ago: 5 sends"')).toBeLessThan(sendSection.indexOf('aria-label="Total This week: 5 sends"'));
+  });
+
+  it('totals the job heatmap columns in a final row', () => {
+    const jobHeatmap = {
+      weeks: ['This week', 'Last week', '2 weeks ago', '3 weeks ago'],
+      rows: [
+        { day: 'Mon', counts: [2, 2, 0, 0] },
+        { day: 'Tue', counts: [0, 3, 4, 0] },
+      ],
+      max: 4,
+    };
+    const jobSection = render({ ...base, jobHeatmap }).split('Job heatmap')[1] ?? '';
+    expect(jobSection).toContain('>Total<');
+    expect(jobSection).toContain('aria-label="Total This week: 2 applications"');
+    expect(jobSection).toContain('aria-label="Total Last week: 5 applications"');
+    expect(jobSection).toContain('aria-label="Total 2 weeks ago: 4 applications"');
+    expect(jobSection).toContain('aria-label="Total 3 weeks ago: 0 applications"');
+    expect(jobSection.indexOf('aria-label="Tue 3 weeks ago: 0 applications"')).toBeLessThan(jobSection.indexOf('aria-label="Total This week: 2 applications"'));
+  });
+
   it('lets the active theme colour the KPI chips and pipeline bars', () => {
     const html = render(base);
     expect(html).toMatch(/data-kpi="sent"[^>]*>.*?bg-accent-soft text-accent-ink/s);

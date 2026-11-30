@@ -37,13 +37,14 @@ function Heatmap({ columns, rows, max, unit, empty }: {
   empty: string;
 }) {
   if (max === 0) return <p className="empty text-sm text-ink-muted">{empty}</p>;
+  const totals = columns.map((_, index) => rows.reduce((sum, row) => sum + (row.counts[index] ?? 0), 0));
   return (
     <>
       <div
         className="grid flex-1 gap-1 text-xs text-ink-muted"
         style={{
           gridTemplateColumns: `2.5rem repeat(${columns.length}, minmax(0, 1fr))`,
-          gridTemplateRows: `auto repeat(${rows.length}, minmax(1.75rem, 1fr))`,
+          gridTemplateRows: `auto repeat(${rows.length}, minmax(1.75rem, 1fr)) auto`,
         }}
       >
         <span />
@@ -67,6 +68,18 @@ function Heatmap({ columns, rows, max, unit, empty }: {
             })}
           </div>
         ))}
+        <div className="contents">
+          <span className="self-center font-bold text-ink">Total</span>
+          {totals.map((total, index) => (
+            <span
+              key={index}
+              aria-label={`Total ${columns[index]}: ${total} ${unit}`}
+              className="flex min-h-7 items-center justify-center border-t border-line pt-1 text-[11px] font-bold tabular-nums text-ink"
+            >
+              {total}
+            </span>
+          ))}
+        </div>
       </div>
       {/* The ramp is relative, so say what the ends mean instead of leaving five unlabelled shades. */}
       <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-line pt-2 text-[11px] text-ink-muted">
