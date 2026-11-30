@@ -280,7 +280,7 @@ describe('CdpPage', () => {
       ? { x: 10, y: 20, ok: false, top: { tag: 'a', href: 'https://www.linkedin.com/premium/products/', text: 'Premium for your Page' } }
       : undefined;
     const page = new CdpPage(transport);
-    await expect(page.click('a[aria-label="Message"]')).rejects.toThrow(/covered by/);
+    await expect(page.click('a[aria-label="Message"]', 0, 200)).rejects.toThrow(/covered by/);
     expect(transport.calls.some((call) => call.method === 'Input.dispatchMouseEvent')).toBe(false);
     expect(transport.calls.some((call) => call.method === 'Runtime.evaluate' && String(call.params?.expression).includes('__jobhuntQuery.click('))).toBe(false);
   });
@@ -303,5 +303,76 @@ describe('CdpPage', () => {
     expect(released?.params).toMatchObject({ x: 450, y: 480, button: 'left', buttons: 0, clickCount: 1 });
     expect(transport.calls.some((call) => call.method === 'Runtime.evaluate'
       && String(call.params?.expression).includes('__jobhuntQuery.click('))).toBe(false);
+  });
+
+  it('waits through a briefly covered control instead of giving up on the first probe', async () => {
+    vi.useFakeTimers();
+    try {
+      const transport = new ScriptedTransport();
+      let probes = 0;
+      transport.evalReply = (expression) => {
+        if (expression.includes('__jobhuntQuery.count(')) return 1;
+        if (expression.includes('__jobhuntQuery.hitPoint(')) {
+          probes += 1;
+          return probes === 1
+            ? { x: 1456, y: 27, ok: false, top: { tag: 'iframe' } }
+            : { x: 450, y: 480, ok: true, top: null };
+        }
+        return undefined;
+      };
+      const page = new CdpPage(transport);
+      const pending = page.clickFirstActionable('a[aria-label="Message"]', 1_000);
+      const assertion = expect(pending).resolves.toBeUndefined();
+      await vi.advanceTimersByTimeAsync(0);
+      await vi.advanceTimersByTimeAsync(100);
+      await assertion;
+      expect(probes).toBe(2);
+      const released = transport.calls.find((call) => call.method === 'Input.dispatchMouseEvent'
+        && call.params?.type === 'mouseReleased');
+      expect(released?.params).toMatchObject({ x: 450, y: 480, button: 'left', buttons: 0, clickCount: 1 });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('fails fast when a trusted-click target does not exist, instead of waiting for coverage', async () => {
+    vi.useFakeTimers();
+    try {
+      const transport = new ScriptedTransport();
+      transport.evalReply = () => { throw new Error('element not found: "[data-optional]"'); };
+      const page = new CdpPage(transport);
+      await expect(page.click('[data-optional]', 0, 1_000)).rejects.toThrow(/element not found/);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('waits through a briefly covered single control before dispatching a trusted click', async () => {
+    vi.useFakeTimers();
+    try {
+      const transport = new ScriptedTransport();
+      let probes = 0;
+      transport.evalReply = (expression) => {
+        if (expression.includes('__jobhuntQuery.hitPoint(')) {
+          probes += 1;
+          return probes === 1
+            ? { x: 900, y: 25, ok: false, top: { tag: 'iframe' } }
+            : { x: 320, y: 410, ok: true, top: null };
+        }
+        return undefined;
+      };
+      const page = new CdpPage(transport);
+      const pending = page.click('button[aria-label="Send"]', 0, 1_000);
+      const assertion = expect(pending).resolves.toBeUndefined();
+      await vi.advanceTimersByTimeAsync(0);
+      await vi.advanceTimersByTimeAsync(100);
+      await assertion;
+      expect(probes).toBe(2);
+      const released = transport.calls.find((call) => call.method === 'Input.dispatchMouseEvent'
+        && call.params?.type === 'mouseReleased');
+      expect(released?.params).toMatchObject({ x: 320, y: 410, button: 'left', buttons: 0, clickCount: 1 });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

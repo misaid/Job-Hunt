@@ -276,8 +276,9 @@ class ShimChannel implements CdpChannel {
         more?.remove();
         setTimeout(() => { if (more !== null) document.body.prepend(more); }, moreDelayMs);
       }
-      // jsdom's elementFromPoint is unreliable; the body contains every control under test.
-      document.elementFromPoint = () => document.body;
+      // jsdom's elementFromPoint is unreliable. Report the node named by the current hitPoint probe as the topmost
+      // element; returning body would make the real shim correctly reject it as an ancestor of every control.
+      document.elementFromPoint = () => this.resolveClickable(this.mouseSpec)[0] ?? document.body;
       vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({
         x: 10, y: 20, left: 10, top: 20, width: 100, height: 40, right: 110, bottom: 60, toJSON: () => ({}),
       } as DOMRect);
@@ -329,8 +330,13 @@ class ShimChannel implements CdpChannel {
     } else if (typeof record.selector === 'string') {
       list = Array.from(root.querySelectorAll(record.selector));
     } else if (typeof record.role === 'string') {
-      list = Array.from(root.querySelectorAll('*')).filter((el) =>
-        (el.getAttribute('role') ?? el.tagName.toLowerCase()) === String(record.role).toLowerCase());
+      list = Array.from(root.querySelectorAll('*')).filter((el) => {
+        const explicit = el.getAttribute('role');
+        const tag = el.tagName.toLowerCase();
+        const implicit = tag === 'a' ? 'link' : tag === 'button' ? 'button'
+          : tag === 'input' || tag === 'textarea' ? 'textbox' : '';
+        return (explicit ?? implicit) === String(record.role).toLowerCase();
+      });
     } else {
       list = Array.from(root.querySelectorAll('*'));
     }
@@ -432,7 +438,7 @@ class ShimChannel implements CdpChannel {
         const value = new Function(`return (${expression})`)();
         Promise.resolve(value).then(
           (resolved) => this.respond(msg, { result: { value: resolved } }),
-          (err: unknown) => this.respond(msg, { error: { message: err instanceof Error ? err.message : String(err) } }),
+          (err: unknown) => this.respondError(msg, err instanceof Error ? err.message : String(err)),
         );
         const late = this.options.insertAfterFirstHtml;
         if (late !== undefined && !this.insertedAfterFirstHtml
@@ -441,11 +447,15 @@ class ShimChannel implements CdpChannel {
           this.pendingInsertAfterResponse = late;
         }
       } catch (err) {
-        this.respond(msg, { error: { message: err instanceof Error ? err.message : String(err) } });
+        this.respondError(msg, err instanceof Error ? err.message : String(err));
       }
       return;
     }
     this.respond(msg, {});
+  }
+
+  private respondError(msg: CdpRequest, message: string): void {
+    Promise.resolve().then(() => this.handler?.({ id: msg.id, error: { message } }));
   }
 
   private respond(msg: CdpRequest, result: unknown): void {

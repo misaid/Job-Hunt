@@ -22,6 +22,12 @@ interface EvaluateResult<T> {
   value?: T;
 }
 
+/** How often to re-probe a control covered by a transient overlay, like Playwright's actionability wait. */
+const CLICK_POLL_MS = 100;
+
+/** Only actionability failures are worth waiting out; a missing or broken selector must fail fast. */
+const isCoverageError = (message: string): boolean => /is covered by|outside viewport/.test(message);
+
 export interface ResolvedElement {
   text: string;
   value: string;
@@ -247,9 +253,31 @@ export class CdpPage {
     return { x: hit.x, y: hit.y };
   }
 
+  /** Keep probing a single control until an uncovered point appears or the caller's deadline expires. */
+  private async waitForClickPoint(
+    spec: unknown,
+    index: number,
+    timeoutMs: number,
+  ): Promise<{ x: number; y: number }> {
+    const deadline = Date.now() + timeoutMs;
+    let lastError = 'no actionable point';
+    for (;;) {
+      try {
+        return await this.trustedClickPoint(spec, index, Math.max(1, deadline - Date.now()));
+      } catch (err) {
+        lastError = err instanceof Error ? err.message : String(err);
+        if (!isCoverageError(lastError)) throw err;
+      }
+      const left = deadline - Date.now();
+      if (left <= 0) break;
+      await new Promise((resolve) => setTimeout(resolve, Math.min(CLICK_POLL_MS, left)));
+    }
+    throw new Error(lastError);
+  }
+
   /** Activate a control with browser-generated mouse input, never with an in-page click(). */
   async click(spec: unknown, index = 0, timeoutMs = this.timeoutMs): Promise<void> {
-    const hit = await this.trustedClickPoint(spec, index, timeoutMs);
+    const hit = await this.waitForClickPoint(spec, index, timeoutMs);
     await this.dispatchClick(hit.x, hit.y, timeoutMs);
   }
 
@@ -260,23 +288,35 @@ export class CdpPage {
    */
   async clickFirstActionable(spec: unknown, timeoutMs = this.timeoutMs): Promise<void> {
     const encoded = encodeSelectorSpec(spec);
-    const count = await this.count(spec, timeoutMs);
+    const deadline = Date.now() + timeoutMs;
     let lastError = 'no matching element';
-    for (let index = 0; index < count; index += 1) {
-      try {
-        const hit = await this.trustedClickPoint(spec, index, timeoutMs);
-        await this.dispatchClick(hit.x, hit.y, timeoutMs);
-        return;
-      } catch (err) {
+    for (;;) {
+      const budget = Math.max(1, deadline - Date.now());
+      const count = await this.count(spec, budget).catch((err: unknown) => {
         lastError = err instanceof Error ? err.message : String(err);
+        return 0;
+      });
+      for (let index = 0; index < count; index += 1) {
+        try {
+          const remaining = Math.max(1, deadline - Date.now());
+          const hit = await this.trustedClickPoint(spec, index, remaining);
+          await this.dispatchClick(hit.x, hit.y, Math.max(1, deadline - Date.now()));
+          return;
+        } catch (err) {
+          lastError = err instanceof Error ? err.message : String(err);
+          if (!isCoverageError(lastError)) throw err;
+        }
       }
+      const left = deadline - Date.now();
+      if (left <= 0) break;
+      await new Promise((resolve) => setTimeout(resolve, Math.min(CLICK_POLL_MS, left)));
     }
     throw new Error(`no actionable element for ${JSON.stringify(encoded)}: ${lastError}`);
   }
 
   /** Verify a pinned control is actionable, then activate it with trusted CDP mouse input. */
   async clickVerifiedNode(spec: unknown, index = 0, timeoutMs = this.timeoutMs): Promise<void> {
-    const hit = await this.trustedClickPoint(spec, index, timeoutMs);
+    const hit = await this.waitForClickPoint(spec, index, timeoutMs);
     await this.dispatchClick(hit.x, hit.y, timeoutMs);
   }
 

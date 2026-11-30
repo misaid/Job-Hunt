@@ -13,10 +13,10 @@ export interface DraftReviewProps {
 }
 
 /**
- * A chat draft reviewed and sent where it was made. The same review-and-send state machine as Outreach, so a draft
- * cannot be sent without a fresh review and an explicit confirmation. The dialog stays up while LinkedIn works (its
- * button says "Sending…"), then a toast confirms the send; the host stays mounted until that toast is done, so the
- * outcome is not lost when the chat popover closes. Nothing here navigates away from the chat.
+ * A chat draft reviewed and sent where it was made. The same review-and-send state machine and send transition as
+ * Outreach, so a draft cannot be sent without a fresh review and an explicit confirmation. Confirming drops the
+ * dialog and lets the "Sending…" toast take over; success confirms the send and a failure brings the dialog back with
+ * the reason. The host stays mounted until that toast is done, so the outcome is not lost when the chat popover closes.
  */
 export default function DraftReview({ draft, onClose, onSent }: DraftReviewProps) {
   const [, rerender] = useReducer((n: number) => n + 1, 0);
@@ -62,7 +62,7 @@ export default function DraftReview({ draft, onClose, onSent }: DraftReviewProps
   return (
     <>
       <AnimatePresence>
-        {review === null || sent ? null : (
+        {review === null || sending || sent ? null : (
           <ReviewDialog
             review={review}
             onConfirm={() => { void flow.confirm(); }}
