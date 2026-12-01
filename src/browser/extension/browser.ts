@@ -1143,6 +1143,7 @@ export class CdpExtensionBrowser implements Browser {
       const chosen = pickMediaImageIndex(images.map((image) => image.src), kind);
       if (chosen === undefined) return { located };
       located = true;
+      await this.page.scrollIntoView({ selector, index: chosen });
       const rect = await this.page.rect({ selector, index: chosen });
       const record = await this.media.capture({ kind, key, source }, async (absPath) => {
         await this.page.screenshot({ path: absPath, clip: rect });
