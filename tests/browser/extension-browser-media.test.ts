@@ -54,6 +54,7 @@ function argumentAt(expression: string, method: string): unknown {
 
 class MediaChannel implements CdpChannel {
   readonly screenshots: Array<{ path: string; clip?: unknown; fullPage?: boolean }> = [];
+  readonly scrolls: unknown[] = [];
   readonly scopes: string[] = [];
   private handler: ((msg: CdpResponse) => void) | null = null;
   private eventHandler: ((msg: CdpEvent) => void) | null = null;
@@ -125,6 +126,10 @@ class MediaChannel implements CdpChannel {
     if (msg.method !== 'Runtime.evaluate') return {};
     const expression = String(msg.params?.expression ?? '');
     if (expression.includes('document.readyState') || expression.includes('setTimeout')) return { result: { value: true } };
+    if (expression.includes('__jobhuntQuery.scrollIntoView(')) {
+      this.scrolls.push(argumentAt(expression, 'scrollIntoView'));
+      return { result: { value: undefined } };
+    }
     if (expression.includes('__jobhuntQuery.url()')) return { result: { value: this.url } };
     if (expression.includes('__jobhuntQuery.html(')) return { result: { value: this.html() } };
     if (expression.includes('__jobhuntQuery.title()')) return { result: { value: 'Fixture' } };
@@ -183,6 +188,7 @@ describe('CdpExtensionBrowser media and artifacts', () => {
     });
     await browser.captureCompanyMedia({ company: 'Acme, Inc.', pageUrl: 'https://www.linkedin.com/company/2711891/' });
     expect(seen).toEqual([{ kind: 'company', key: 'acme-inc', source: 'company_page' }]);
+    expect(channel.scrolls).toEqual([{ selector: 'main img', index: 1 }]);
     expect(channel.screenshots[0]?.clip).toEqual({ ...logo.rect, scale: 1 });
     expect(fs.existsSync(path.join(dir, '1.png'))).toBe(true);
     expect(channel.scopes.some((scope) => scope.includes('main img'))).toBe(true);
