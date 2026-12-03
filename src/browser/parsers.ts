@@ -607,10 +607,10 @@ const JOB_DESCRIPTION_CONTAINERS = [
   /<div[^>]*class="[^"]*\bshow-more-less-html__markup\b[^"]*"[^>]*>/i,
 ];
 
-/** Return the inner HTML of the element opened at `opening.index`, balancing nested divs. */
-function divInnerHtml(html: string, opening: RegExpExecArray): string {
+/** Return the inner HTML of the `tag` element opened by `opening`, balancing nested elements of the same tag. */
+function innerHtml(html: string, opening: RegExpExecArray, tag: 'div' | 'span'): string {
   const start = opening.index + opening[0].length;
-  const tokens = /<\/?div\b[^>]*>/gi;
+  const tokens = new RegExp(`</?${tag}\\b[^>]*>`, 'gi');
   tokens.lastIndex = start;
   let depth = 1;
   for (let match = tokens.exec(html); match !== null; match = tokens.exec(html)) {
@@ -618,6 +618,32 @@ function divInnerHtml(html: string, opening: RegExpExecArray): string {
     if (depth === 0) return html.slice(start, match.index);
   }
   return html.slice(start);
+}
+
+/** Return the inner HTML of the div opened at `opening.index`, balancing nested divs. */
+function divInnerHtml(html: string, opening: RegExpExecArray): string {
+  return innerHtml(html, opening, 'div');
+}
+
+/**
+ * LinkedIn's current layout renders the description in an expandable span with no stable class.
+ * The "About the job" heading precedes it; the company blurb uses the same span, so prefer the
+ * box after that heading and only fall back to the first box on a page without the heading.
+ */
+const EXPANDABLE_BOX = /<span[^>]*\bdata-testid="expandable-text-box"[^>]*>/gi;
+const ABOUT_THE_JOB = />\s*About the job\s*</i;
+
+function expandableDescription(html: string): string {
+  const headingAt = ABOUT_THE_JOB.exec(html)?.index ?? 0;
+  for (const from of headingAt > 0 ? [headingAt, 0] : [0]) {
+    EXPANDABLE_BOX.lastIndex = from;
+    const opening = EXPANDABLE_BOX.exec(html);
+    if (opening === null) continue;
+    // The trailing "… more" control is a button inside the box, not description text.
+    const text = htmlFragmentToLines(innerHtml(html, opening, 'span').replace(/<button\b[^>]*>[\s\S]*?<\/button>/gi, ''));
+    if (text !== '') return text;
+  }
+  return '';
 }
 
 /** Read the visible job description from a detail page. Empty means no container matched. */
@@ -628,7 +654,7 @@ export function parseJobDetailHtml(html: string): { description: string } {
     const text = htmlFragmentToLines(divInnerHtml(html, opening));
     if (text !== '') return { description: text };
   }
-  return { description: '' };
+  return { description: expandableDescription(html) };
 }
 
 function htmlFragmentToLines(fragment: string): string {

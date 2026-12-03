@@ -96,6 +96,20 @@ describe('parseJobDetailHtml', () => {
     expect(description.split('\n').length).toBeGreaterThan(2);
   });
 
+  it('reads the description from the expandable text box under "About the job"', () => {
+    const { description } = parseJobDetailHtml(read('job-detail-expandable.html'));
+    expect(description).toContain('We are looking for a Java Backend Engineer');
+    expect(description).toContain('API & Service Development: Design, build, and maintain RESTful APIs');
+    expect(description).toContain('• Database Management:');
+    expect(description).toContain('Key Responsibilities');
+  });
+
+  it('does not pick up the company blurb or the "more" button', () => {
+    const { description } = parseJobDetailHtml(read('job-detail-expandable.html'));
+    expect(description).not.toContain('Maven');
+    expect(description).not.toContain('more');
+  });
+
   it('returns an empty description when the page has no detail container', () => {
     expect(parseJobDetailHtml('<html><body><p>Nothing here</p></body></html>').description).toBe('');
   });
