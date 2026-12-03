@@ -132,6 +132,14 @@ describe('parseProfileHtml', () => {
     });
   });
 
+  it('reads the "3rd+" badge as third degree', () => {
+    const html = '<html><body>'
+      + '<a href="https://www.linkedin.com/in/dana-reed/"><div aria-label="Dana Reed Verified Profile 3rd+"><h1>Dana Reed</h1>'
+      + '<p><span>· 3rd+</span></p><p>Staff Engineer at Acme</p>'
+      + '<button>Message</button></div></a></body></html>';
+    expect(parseProfileHtml(html, 'dana-reed')).toMatchObject({ profileSlug: 'dana-reed', degree: 3 });
+  });
+
   it('ignores the hidden 1st-degree placeholder and reads the real badge', () => {
     // LinkedIn renders a placeholder `· 1st` inside a `data-display-contents`
     // wrapper before the real badge. Taking the first degree line read it as a
