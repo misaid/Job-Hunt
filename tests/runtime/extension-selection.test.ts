@@ -43,7 +43,7 @@ class ReadyChannel implements CdpChannel {
   send(msg: CdpRequest): void {
     if (msg.method === 'Page.navigate') this.url = String(msg.params?.url);
     const expression = String(msg.params?.expression ?? '');
-    if (msg.method === 'Storage.getCookies') {
+    if (msg.method === 'Network.getCookies') {
       Promise.resolve().then(() => this.handler?.({
         id: msg.id,
         result: { cookies: [{ name: 'li_at', value: 'x'.repeat(120), domain: '.linkedin.com', path: '/' }] },

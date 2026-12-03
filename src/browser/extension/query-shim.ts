@@ -291,7 +291,9 @@ export const QUERY_SHIM_SOURCE = `
       const el = resolveList(spec).filter(visible)[index];
       if (!el) throw new Error('element not found: ' + JSON.stringify(spec));
       const r = el.getBoundingClientRect();
-      return { x: r.left, y: r.top, width: r.width, height: r.height };
+      // Page.captureScreenshot's clip is in document coordinates, not viewport coordinates, so a
+      // scrolled page needs the scroll offset added or the clip lands on the wrong region.
+      return { x: r.left + window.scrollX, y: r.top + window.scrollY, width: r.width, height: r.height };
     },
     count(spec) { return resolveList(spec).filter(visible).length; },
     pin(spec, index = 0) {
@@ -308,9 +310,10 @@ export const QUERY_SHIM_SOURCE = `
       if (typeof value === 'number') el.scrollTop = value;
       return el.scrollTop || 0;
     },
-    scrollIntoView(spec) {
-      const el = first(spec, false);
-      if (el !== undefined && typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'center', inline: 'nearest' });
+    scrollIntoView(spec, index = 0) {
+      const el = resolveList(spec).filter(visible)[index];
+      // behavior 'instant' so a CSS scroll-behavior: smooth cannot leave the next rect() mid-animation.
+      if (el !== undefined && typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
     },
     html(spec) {
       const root = spec === undefined ? document.documentElement : resolveList(spec)[0];
