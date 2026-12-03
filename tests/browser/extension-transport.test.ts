@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { AppError } from '../../src/errors.js';
 import { createCdpTransport, type CdpChannel, type CdpRequest, type CdpResponse } from '../../src/browser/extension/transport.js';
 
 class FakeChannel implements CdpChannel {
@@ -6,6 +7,8 @@ class FakeChannel implements CdpChannel {
   private handler: ((msg: CdpResponse) => void) | null = null;
   private eventHandlers = new Set<(msg: { method: string; params?: unknown }) => void>();
   private disconnectHandlers = new Set<() => void>();
+  online = true;
+  isConnected(): boolean { return this.online; }
   send(msg: CdpRequest): void { this.sent.push(msg); }
   onResponse(cb: (msg: CdpResponse) => void): () => void { this.handler = cb; return () => { this.handler = null; }; }
   onEvent(cb: (msg: { method: string; params?: unknown }) => void): () => void { this.eventHandlers.add(cb); return () => { this.eventHandlers.delete(cb); }; }
@@ -74,5 +77,29 @@ describe('createCdpTransport', () => {
     expect(t.pendingCount()).toBe(0);
     t.close();
     await expect(t.send('Runtime.evaluate', {}, 1000)).rejects.toThrow(/closed/);
+  });
+
+  it('fails fast with EXTENSION_OFFLINE, sending nothing, when no extension is connected', async () => {
+    const channel = new FakeChannel();
+    channel.online = false;
+    const t = createCdpTransport(channel);
+    const started = Date.now();
+    const failure = await t.send('Runtime.evaluate', {}, 10_000).catch((err: unknown) => err);
+    expect(failure).toBeInstanceOf(AppError);
+    expect(failure).toMatchObject({ code: 'EXTENSION_OFFLINE' });
+    expect(Date.now() - started).toBeLessThan(500);
+    expect(channel.sent).toEqual([]);
+    expect(t.pendingCount()).toBe(0);
+  });
+
+  it('sends normally once the extension is connected again', async () => {
+    const channel = new FakeChannel();
+    channel.online = false;
+    const t = createCdpTransport(channel);
+    await expect(t.send('Runtime.evaluate', {}, 1000)).rejects.toMatchObject({ code: 'EXTENSION_OFFLINE' });
+    channel.online = true;
+    const p = t.send('Runtime.evaluate', {}, 1000);
+    channel.reply({ id: channel.sent[0]!.id, result: { ok: true } });
+    await expect(p).resolves.toEqual({ ok: true });
   });
 });

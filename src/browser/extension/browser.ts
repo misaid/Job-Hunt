@@ -127,11 +127,20 @@ export class CdpExtensionBrowser implements Browser {
   }
 
   private async navigate(url: string, step: string): Promise<string> {
-    return withArtifacts(this.page, this.artifactsDir, step, async () => {
-      await this.ensure();
-      await this.page.goto(url);
-      return this.page.html();
-    }, { now: this.now });
+    try {
+      return await withArtifacts(this.page, this.artifactsDir, step, async () => {
+        await this.ensure();
+        await this.page.goto(url);
+        return this.page.html();
+      }, { now: this.now });
+    } catch (err) {
+      // Tag the step so the send flow can tell "offline during the read-only precheck" (nothing sent)
+      // from "offline after the write began" (unconfirmed).
+      if (err instanceof AppError && err.code === 'EXTENSION_OFFLINE' && err.details.step === undefined) {
+        throw new AppError(err.code, err.message, err.remedy, { ...err.details, step });
+      }
+      throw err;
+    }
   }
 
   private async diagnose(step: string, err: unknown): Promise<never> {

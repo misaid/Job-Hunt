@@ -45,7 +45,8 @@ function isKnownNotSent(err: unknown): boolean {
   if (err.code === 'FORBIDDEN_CHARACTERS') return true;
   if (err.code === 'WRONG_PROFILE' || err.code === 'WRONG_RECIPIENT' || err.code === 'STALE_THREAD') return true;
   const step = err.details.step;
-  return err.code === 'SELECTOR_FAILED' && typeof step === 'string' && step.endsWith('-precheck');
+  // The precheck only reads the profile page, so a failure there (including an offline extension) sent nothing.
+  return (err.code === 'SELECTOR_FAILED' || err.code === 'EXTENSION_OFFLINE') && typeof step === 'string' && step.endsWith('-precheck');
 }
 
 /**

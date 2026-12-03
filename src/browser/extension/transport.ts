@@ -1,3 +1,5 @@
+import { AppError } from '../../errors.js';
+
 export interface CdpRequest {
   id: string;
   method: string;
@@ -22,6 +24,8 @@ export interface CdpChannel {
   /** Optional hooks: plain in-memory channels need not implement them. */
   onEvent?(cb: (msg: CdpEvent) => void): () => void;
   onDisconnect?(cb: () => void): () => void;
+  /** Absent means "assume connected". False lets the transport fail fast instead of waiting on a timeout. */
+  isConnected?(): boolean;
 }
 
 export interface CdpTransport {
@@ -31,6 +35,15 @@ export interface CdpTransport {
   /** In-memory channels may omit CDP events; callers must not wait for them. */
   readonly supportsEvents?: boolean;
   close(): void;
+}
+
+/** Raised before anything is sent, so no LinkedIn action began on this command. */
+function extensionOffline(): AppError {
+  return new AppError(
+    'EXTENSION_OFFLINE',
+    'The jobhunt Chrome extension is not connected, so there is no owned LinkedIn tab to drive.',
+    'Open Chrome with the jobhunt extension enabled (chrome://extensions should list it without errors), wait a few seconds for it to reconnect, then retry. Run `jobhunt doctor` if it stays offline.',
+  );
 }
 
 let defaultCounter = 0;
@@ -64,6 +77,8 @@ export function createCdpTransport(channel: CdpChannel, nextId: () => number = d
   return {
     send(method, params, timeoutMs = 10_000) {
       if (closed) return Promise.reject(new Error('CDP transport closed'));
+      // Nothing is sent when no extension is attached, so the caller can say so accurately and at once.
+      if (channel.isConnected?.() === false) return Promise.reject(extensionOffline());
       const id = `cdp-${++counter}`;
       return new Promise<unknown>((resolve, reject) => {
         const timer = setTimeout(() => {
