@@ -98,7 +98,7 @@ class StubChannel implements CdpChannel {
       });
       return {};
     }
-    if (msg.method === 'Storage.getCookies') {
+    if (msg.method === 'Network.getCookies') {
       this.cookieReads += 1;
       return { cookies: [{ name: 'li_at', value: this.cookieValue, domain: '.linkedin.com', path: '/' }] };
     }

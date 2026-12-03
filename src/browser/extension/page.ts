@@ -208,6 +208,7 @@ export class CdpPage {
     return this.eval(`window.__jobhuntQuery.point(${JSON.stringify(encodeSelectorSpec(spec))}, ${index})`, timeoutMs);
   }
 
+  /** The element's rectangle in document coordinates, which is what a CDP screenshot clip expects. */
   rect(spec: unknown, index = 0): Promise<ScreenshotClip & { x: number; y: number }> {
     return this.eval(`window.__jobhuntQuery.rect(${JSON.stringify(encodeSelectorSpec(spec))}, ${index})`);
   }
@@ -217,8 +218,8 @@ export class CdpPage {
     return this.eval<number>(`window.__jobhuntQuery.scrollTop(${JSON.stringify(encodeSelectorSpec(spec))}${arg})`);
   }
 
-  scrollIntoView(spec: unknown): Promise<void> {
-    return this.eval<void>(`window.__jobhuntQuery.scrollIntoView(${JSON.stringify(encodeSelectorSpec(spec))})`);
+  scrollIntoView(spec: unknown, index = 0): Promise<void> {
+    return this.eval<void>(`window.__jobhuntQuery.scrollIntoView(${JSON.stringify(encodeSelectorSpec(spec))}, ${index})`);
   }
 
   wait(expression: string, timeoutMs: number): Promise<boolean> {
@@ -399,9 +400,13 @@ export class CdpPage {
     return buffer;
   }
 
-  /** Only the LinkedIn session cookie crosses the bridge; unrelated cookie values never leave CDP. */
+  /**
+   * The LinkedIn session cookie, if one applies to `url`. Chrome filters to the cookies that apply to
+   * the URL before they cross the bridge (unrelated sites' cookies are never requested), and only the
+   * li_at name and value are kept from what comes back.
+   */
   async sessionCookie(url: string): Promise<{ name: string; value: string } | undefined> {
-    const out = await this.transport.send('Storage.getCookies', {}, this.timeoutMs) as {
+    const out = await this.transport.send('Network.getCookies', { urls: [url] }, this.timeoutMs) as {
       cookies?: Array<{ name: string; value: string; domain: string; path: string }>;
     };
     const parsed = new URL(url);

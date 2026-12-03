@@ -24,6 +24,11 @@ interface MediaOptions {
   failScreenshot?: boolean;
 }
 
+/** The visible-list index the page helper passes after the selector spec. */
+function trailingIndex(expression: string): number {
+  return Number(/,\s*(\d+)\s*\)\s*$/.exec(expression)?.[1] ?? 0);
+}
+
 function argumentAt(expression: string, method: string): unknown {
   const marker = `__jobhuntQuery.${method}(`;
   const at = expression.indexOf(marker);
@@ -120,14 +125,14 @@ class MediaChannel implements CdpChannel {
   }
 
   private resultFor(msg: CdpRequest): unknown {
-    if (msg.method === 'Storage.getCookies') {
+    if (msg.method === 'Network.getCookies') {
       return { cookies: [{ name: 'li_at', value: 'x'.repeat(120), domain: '.linkedin.com', path: '/' }] };
     }
     if (msg.method !== 'Runtime.evaluate') return {};
     const expression = String(msg.params?.expression ?? '');
     if (expression.includes('document.readyState') || expression.includes('setTimeout')) return { result: { value: true } };
     if (expression.includes('__jobhuntQuery.scrollIntoView(')) {
-      this.scrolls.push(argumentAt(expression, 'scrollIntoView'));
+      this.scrolls.push({ spec: argumentAt(expression, 'scrollIntoView'), index: trailingIndex(expression) });
       return { result: { value: undefined } };
     }
     if (expression.includes('__jobhuntQuery.url()')) return { result: { value: this.url } };
@@ -138,8 +143,8 @@ class MediaChannel implements CdpChannel {
       return { result: { value: this.imagesFor(spec).map((image) => ({ text: '', value: '', src: image.src, html: '<img>' })) } };
     }
     if (expression.includes('__jobhuntQuery.rect(')) {
-      const spec = argumentAt(expression, 'rect') as { index?: number };
-      return { result: { value: this.imagesFor(spec)[spec.index ?? 0]?.rect ?? { x: 0, y: 0, width: 0, height: 0 } } };
+      const spec = argumentAt(expression, 'rect');
+      return { result: { value: this.imagesFor(spec)[trailingIndex(expression)]?.rect ?? { x: 0, y: 0, width: 0, height: 0 } } };
     }
     if (expression.includes('__jobhuntQuery.count(')) {
       const spec = argumentAt(expression, 'count');
@@ -188,7 +193,7 @@ describe('CdpExtensionBrowser media and artifacts', () => {
     });
     await browser.captureCompanyMedia({ company: 'Acme, Inc.', pageUrl: 'https://www.linkedin.com/company/2711891/' });
     expect(seen).toEqual([{ kind: 'company', key: 'acme-inc', source: 'company_page' }]);
-    expect(channel.scrolls).toEqual([{ selector: 'main img', index: 1 }]);
+    expect(channel.scrolls).toEqual([{ spec: 'main img', index: 1 }]);
     expect(channel.screenshots[0]?.clip).toEqual({ ...logo.rect, scale: 1 });
     expect(fs.existsSync(path.join(dir, '1.png'))).toBe(true);
     expect(channel.scopes.some((scope) => scope.includes('main img'))).toBe(true);

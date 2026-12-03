@@ -166,7 +166,7 @@ class ParityChannel implements CdpChannel {
       this.url = String(msg.params?.url);
       return {};
     }
-    if (msg.method === 'Storage.getCookies') {
+    if (msg.method === 'Network.getCookies') {
       return { cookies: [{ name: 'li_at', value: 'x'.repeat(120), domain: '.linkedin.com', path: '/' }] };
     }
     if (msg.method === 'Page.captureScreenshot') return { data: Buffer.from('png').toString('base64') };
@@ -406,7 +406,7 @@ class ShimChannel implements CdpChannel {
       this.respond(msg, {});
       return;
     }
-    if (msg.method === 'Storage.getCookies') {
+    if (msg.method === 'Network.getCookies') {
       this.respond(msg, { cookies: [{ name: 'li_at', value: 'x'.repeat(120), domain: '.linkedin.com', path: '/' }] });
       return;
     }

@@ -49,7 +49,7 @@ class ScriptedTransport implements CdpTransport {
 
   private reply(method: string): unknown {
     if (method === 'Runtime.evaluate') return { result: { value: this.editorText } };
-    if (method === 'Storage.getCookies') {
+    if (method === 'Network.getCookies') {
       return { cookies: [
         { name: 'lidc', value: '1', domain: '.linkedin.com', path: '/foo' },
         { name: 'li_at', value: 'session', domain: '.linkedin.com', path: '/foo' },
@@ -255,6 +255,13 @@ describe('CdpPage', () => {
     const page = new CdpPage(transport);
     await expect(page.sessionCookie('https://www.linkedin.com/foo/bar')).resolves.toEqual({ name: 'li_at', value: 'session' });
     await expect(page.sessionCookie('https://www.linkedin.com/other')).resolves.toBeUndefined();
+  });
+
+  it('asks Chrome only for the cookies that apply to the LinkedIn URL', async () => {
+    const transport = new ScriptedTransport();
+    await new CdpPage(transport).sessionCookie('https://www.linkedin.com/foo/bar');
+    const request = transport.calls.find((call) => call.method.endsWith('getCookies'));
+    expect(request).toMatchObject({ method: 'Network.getCookies', params: { urls: ['https://www.linkedin.com/foo/bar'] } });
   });
 
   it('dispatches a trusted mouse sequence at an actionable point', async () => {
