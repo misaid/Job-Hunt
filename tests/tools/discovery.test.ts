@@ -117,9 +117,33 @@ describe('searchPeople', () => {
     people = [raw('kundan', 'Product Manager at Acme', 3)];
     connections = [raw('kundan', 'Product Manager at Acme', 1)];
     const campaign = deps.store.createCampaign({ company: 'Acme', roleTitle: 'Staff Engineer', jobDescription: 'Build.' });
-    const result = await searchPeople(deps, { campaignId: campaign.id, company: 'Acme' });
+    const result = await searchPeople(deps, { campaignId: campaign.id, company: 'Acme', includeThirdDegree: false });
     expect(result.people.map((p) => p.person.profileSlug)).toContain('kundan');
     expect(deps.store.listTargets({ campaignId: campaign.id }).map((row) => row.person.profileSlug)).toContain('kundan');
+  });
+
+  it('keeps third-degree people by default', async () => {
+    people = [raw('ana', 'Engineer at Acme', 3), raw('ben', 'Recruiter at Acme', 3)];
+    const campaign = deps.store.createCampaign({ company: 'Acme', roleTitle: 'Engineer', jobDescription: 'Build.' });
+    const result = await searchPeople(deps, { campaignId: campaign.id, company: 'Acme' });
+    expect(result.people.map((p) => p.person.profileSlug).sort()).toEqual(['ana', 'ben']);
+    expect(result.droppedByDegree).toEqual({ first: 0, second: 0, third: 0, unknown: 0 });
+  });
+
+  it('drops third-degree people when includeThirdDegree is false, and says how many', async () => {
+    people = [raw('ana', 'Engineer at Acme', 3), raw('ben', 'Recruiter at Acme', 3), raw('cy', 'Designer at Acme', 2)];
+    const campaign = deps.store.createCampaign({ company: 'Acme', roleTitle: 'Engineer', jobDescription: 'Build.' });
+    const result = await searchPeople(deps, { campaignId: campaign.id, company: 'Acme', includeThirdDegree: false });
+    expect(result.people.map((p) => p.person.profileSlug)).toEqual(['cy']);
+    expect(result.droppedByDegree).toEqual({ first: 0, second: 0, third: 2, unknown: 0 });
+  });
+
+  it('does not count a person as dropped when a later result for the same slug was kept', async () => {
+    people = [raw('kundan', 'Product Manager at Acme', 3)];
+    connections = [raw('kundan', 'Product Manager at Acme', 1)];
+    const campaign = deps.store.createCampaign({ company: 'Acme', roleTitle: 'Engineer', jobDescription: 'Build.' });
+    const result = await searchPeople(deps, { campaignId: campaign.id, company: 'Acme', includeThirdDegree: false });
+    expect(result.droppedByDegree.third).toBe(0);
   });
 
   it('resolves a company id once, caches it, and honours includeConnections: false', async () => {

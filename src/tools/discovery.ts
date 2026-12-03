@@ -39,7 +39,7 @@ export async function authStatus(deps: Deps, _input: Record<string, never>) {
 
 export async function searchPeople(
   deps: Deps,
-  input: { campaignId?: string; company?: string; roleTitle?: string; includeConnections?: boolean; includeSecondDegree?: boolean; limit?: number },
+  input: { campaignId?: string; company?: string; roleTitle?: string; includeConnections?: boolean; includeSecondDegree?: boolean; includeThirdDegree?: boolean; limit?: number },
 ) {
   const campaign = input.campaignId ? deps.store.getCampaign(input.campaignId) : undefined;
   const company = (input.company ?? campaign?.company ?? '').trim();
@@ -50,6 +50,8 @@ export async function searchPeople(
   const companyId = await resolveCompanyId(deps, campaign, { company, companyUrl: campaign?.companyUrl });
   const includeFirst = input.includeConnections ?? true;
   const includeSecond = input.includeSecondDegree ?? true;
+  // On by default: a 3rd-degree profile hides Connect behind the More menu, which the invite flow falls back to.
+  const includeThird = input.includeThirdDegree ?? true;
   const limit = input.limit ?? 30;
   const pace = async () => { await awaitDelay(deps.store.getSettings(), deps.sleep, deps.random); };
 
@@ -62,15 +64,29 @@ export async function searchPeople(
     ? await deps.browser.searchPeople({ companyId, firstDegreeOnly: true, limit, maxPages: 3, pace })
     : [];
 
-  const wanted = (person: RawPerson) => person.degree === 1 ? includeFirst : person.degree === 2 ? includeSecond : false;
+  const wanted = (person: RawPerson) => person.degree === 1 ? includeFirst
+    : person.degree === 2 ? includeSecond
+      : person.degree === 3 ? includeThird
+        : false;
   const seen = new Set<string>();
+  const dropped = new Map<string, RawPerson['degree']>();
   // Filter by degree before de-duping so a filtered-away first occurrence cannot
   // shadow a later valid one with the same slug.
-  const union = [...faceted, ...connections].filter(wanted).filter((person) => {
+  const union = [...faceted, ...connections].filter((person) => {
+    if (wanted(person)) return true;
+    dropped.set(person.profileSlug, person.degree);
+    return false;
+  }).filter((person) => {
     if (seen.has(person.profileSlug)) return false;
     seen.add(person.profileSlug);
     return true;
   });
+  // Report what the degree filter removed, so an empty list is explainable rather than silent.
+  const droppedByDegree = { first: 0, second: 0, third: 0, unknown: 0 };
+  for (const [slug, degree] of dropped) {
+    if (seen.has(slug)) continue;
+    droppedByDegree[degree === 1 ? 'first' : degree === 2 ? 'second' : degree === 3 ? 'third' : 'unknown'] += 1;
+  }
 
   const ranked = union.map((person: RawPerson) => {
     const stored = deps.store.upsertPerson(person);
@@ -80,7 +96,7 @@ export async function searchPeople(
   }).sort((a, b) => b.score.total - a.score.total);
 
   deps.store.appendInteraction({ type: 'search', ...(campaign ? { campaignId: campaign.id } : {}), text: `search: ${company}` });
-  return { company, companyId, campaignId: campaign?.id, roleTitle, people: ranked };
+  return { company, companyId, campaignId: campaign?.id, roleTitle, people: ranked, droppedByDegree };
 }
 
 export async function listTargets(deps: Deps, input: { campaignId: string; status?: 'new' | 'requested' | 'connected' | 'not_reached_out' | 'messaged' | 'replied' | 'skipped' | 'unknown'; minScore?: number; limit?: number }) {
@@ -665,9 +681,9 @@ export async function clearFollowUp(deps: Deps, input: { personId?: string; camp
 
 export function registerDiscoveryTools(server: McpServer, deps: Deps): void {
   registerTool(server, deps, 'auth_status', 'Check whether the stored LinkedIn session is usable.', z.object({}), authStatus);
-  registerTool(server, deps, 'search_people', 'Search LinkedIn for people at a company and rank them. Read-only.', z.object({
+  registerTool(server, deps, 'search_people', 'Search LinkedIn for people at a company and rank them. Read-only. 1st, 2nd and 3rd-degree people are kept by default; pass includeConnections, includeSecondDegree or includeThirdDegree as false to drop a degree. droppedByDegree counts who the filter removed.', z.object({
     campaignId: z.string().optional(), company: z.string().optional(), roleTitle: z.string().optional(),
-    includeConnections: z.boolean().optional(), includeSecondDegree: z.boolean().optional(), limit: z.number().int().min(1).max(100).optional(),
+    includeConnections: z.boolean().optional(), includeSecondDegree: z.boolean().optional(), includeThirdDegree: z.boolean().optional(), limit: z.number().int().min(1).max(100).optional(),
   }), searchPeople);
   registerTool(server, deps, 'list_targets', 'List ranked targets for a campaign.', z.object({
     campaignId: z.string(), status: z.enum(['new', 'requested', 'connected', 'not_reached_out', 'messaged', 'replied', 'skipped', 'unknown']).optional(),

@@ -85,7 +85,7 @@ Parameters ending in `?` are optional. IDs: `jobId` is the internal `job_...` id
 
 | Tool | What it does |
 |---|---|
-| `search_people(campaignId?, company?, roleTitle?, includeConnections?, includeSecondDegree?, limit?)` | Find and rank people at a company. Read-only. |
+| `search_people(campaignId?, company?, roleTitle?, includeConnections?, includeSecondDegree?, includeThirdDegree?, limit?)` | Find and rank people at a company. Read-only. All degrees are kept by default; pass `includeThirdDegree: false` (or the 1st/2nd equivalents) to drop one. `droppedByDegree` says how many were dropped. |
 | `list_targets(campaignId, status?, minScore?, limit?)` | Ranked targets for a campaign. |
 | `list_connections(company, campaignId?)` | A live LinkedIn search (through the shared browser) for your first-degree connections at a company; saves the people it finds. Not a stored read: use `list_targets` or `get_person` for that. |
 | `get_person(personId)` | One stored person: profile, notes, campaigns, interaction timeline and the saved thread. Stored data only; never opens LinkedIn. |

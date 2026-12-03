@@ -3,8 +3,8 @@ import { unescapeHtml } from '../shared/html.js';
 
 const ENTITY_TYPES = ['com.linkedin.voyager.dash.identity.profile.Profile', 'com.linkedin.voyager.identity.shared.MiniProfile'];
 
-/** A visible degree badge, e.g. `• 2nd`. Anchored so unrelated text never matches. */
-export const DEGREE_LINE = /^[·•]?\s*([123])(?:st|nd|rd)$/i;
+/** A visible degree badge, e.g. `• 2nd` or `• 3rd+`. Anchored so unrelated text never matches. */
+export const DEGREE_LINE = /^[·•]?\s*([123])(?:st|nd|rd)\+?$/i;
 /** A card control rendered as its own text line, never a person/location. */
 export const CONTROL_LINE = /^(connect|follow|message|pending)$/i;
 const PROFILE_ANCHOR = /linkedin\.com\/in\/([A-Za-z0-9\-_%]+)(?=[/?#"'\s]|$)/i;
