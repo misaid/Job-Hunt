@@ -6,6 +6,7 @@ import type { CdpChannel, CdpEvent, CdpRequest, CdpResponse } from '../browser/e
 const LOOPBACK_PEERS = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 
 export interface ExtensionBridge extends CdpChannel {
+  isConnected(): boolean;
   close(): void;
   /** Registers the upgrade route. Called by `attachExtensionRoute`; exposed so the bridge can be created before activation. */
   listen(server: http.Server, dataDir: string): void;
@@ -52,6 +53,9 @@ export function createExtensionBridge(): ExtensionBridge {
   });
 
   const bridge: ExtensionBridge = {
+    isConnected() {
+      return !closed && socket?.readyState === 1;
+    },
     send(msg: CdpRequest) {
       if (!closed && socket?.readyState === 1) socket.send(JSON.stringify(msg));
     },

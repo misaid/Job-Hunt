@@ -106,6 +106,23 @@ describe('attachExtensionRoute', () => {
     await close(server, bridge);
   });
 
+  it('reports whether an extension socket is connected', async () => {
+    const dataDir = tempDataDir();
+    const token = loadOrCreateClientTokens(dataDir).claude!;
+    const { server, port, bridge } = await listen(dataDir);
+    expect(bridge.isConnected()).toBe(false);
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/extension`, ['bearer', token]);
+    await once(ws, 'open');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(bridge.isConnected()).toBe(true);
+    const closed = once(ws, 'close');
+    ws.close();
+    await closed;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(bridge.isConnected()).toBe(false);
+    await close(server, bridge);
+  });
+
   it('destroys an upgrade request to any path other than /extension', async () => {
     const dataDir = tempDataDir();
     const { server, port, bridge } = await listen(dataDir);

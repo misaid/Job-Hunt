@@ -139,6 +139,28 @@ describe('connection request tools', () => {
   });
 });
 
+describe('an offline extension', () => {
+  it('is known not sent when it fails in the precheck, so the target is not wedged', async () => {
+    const { campaign, person } = seedPerson();
+    const prepared = await prepareConnectionRequest(deps, { personId: person.id, campaignId: campaign.id, note: 'Hi' });
+    (deps.browser as unknown as { sendInvite: () => Promise<never> }).sendInvite = async () => {
+      throw new AppError('EXTENSION_OFFLINE', 'The jobhunt Chrome extension is not connected.', 'Open Chrome.', { step: 'invite-precheck' });
+    };
+    await expect(sendConnectionRequest(deps, { approvalId: prepared.approvalId })).rejects.toMatchObject({ code: 'EXTENSION_OFFLINE' });
+    expect(deps.store.getTarget(campaign.id, person.id)?.status).toBe('new');
+    expect(deps.store.listInteractions({ personId: person.id, type: 'invite_sent' })).toHaveLength(0);
+  });
+
+  it('stays unconfirmed when the extension drops after the flow began', async () => {
+    const { campaign, person } = seedPerson();
+    const prepared = await prepareConnectionRequest(deps, { personId: person.id, campaignId: campaign.id, note: 'Hi' });
+    (deps.browser as unknown as { sendInvite: () => Promise<never> }).sendInvite = async () => {
+      throw new AppError('EXTENSION_OFFLINE', 'The jobhunt Chrome extension is not connected.', 'Open Chrome.');
+    };
+    await expect(sendConnectionRequest(deps, { approvalId: prepared.approvalId })).rejects.toMatchObject({ code: 'AMBIGUOUS_WRITE' });
+  });
+});
+
 describe('message tools', () => {
   it('refuses to prepare before the person is connected', async () => {
     const { campaign, person } = seedPerson();
