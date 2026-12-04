@@ -186,7 +186,7 @@ export default function Campaigns({ payload, onOpen, onChanged }: CampaignsProps
                   </div>
                 </div>
                 {/* Four counts in one tray, hairlines between them; a zero is quiet so the live numbers stand out. */}
-                  <dl className="mt-3 grid grid-cols-4 divide-x divide-line rounded-xl bg-surface-2 py-2.5 text-center">
+                  <dl className="mt-3 grid grid-cols-4 divide-x divide-line rounded-xl bg-surface-2 py-2.5 text-center max-md:py-2">
                     {([['targets', campaign.targets], ['contacted', campaign.contacted], ['accepted', campaign.accepted], ['replied', campaign.replied]] as const).map(([label, value]) => (
                       <div key={label} className="min-w-0 px-1">
                         <dd className={`text-lg font-extrabold leading-6 tabular-nums ${value === 0 ? 'text-ink-muted' : 'text-ink'}`}>{formatCount(value)}</dd>
@@ -194,11 +194,11 @@ export default function Campaigns({ payload, onOpen, onChanged }: CampaignsProps
                       </div>
                     ))}
                   </dl>
-                  <div className="mt-3 flex items-baseline justify-between text-[11px] font-medium text-ink-muted">
+                  <div className="mt-3 flex items-baseline justify-between text-[11px] font-medium text-ink-muted max-md:hidden">
                     <span>Contacted</span>
                     <span className="tabular-nums">{progress}%</span>
                   </div>
-                  <div role="progressbar" aria-label="Contacted share of targets" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress} className="mt-1 h-2 overflow-hidden rounded-full bg-surface-2 shadow-[inset_0_0_0_1px_var(--jh-line)]">
+                  <div role="progressbar" aria-label="Contacted share of targets" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress} className="mt-1 h-2 overflow-hidden rounded-full bg-surface-2 shadow-[inset_0_0_0_1px_var(--jh-line)] max-md:hidden">
                     <div className={`grow-x h-full rounded-full ${progress >= 100 ? 'bg-mint' : 'bg-primary'}`} style={{ width: `${progress}%` }} />
                   </div>
                 </div>

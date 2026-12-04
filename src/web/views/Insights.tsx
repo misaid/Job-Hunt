@@ -8,14 +8,14 @@ import { HEAT_CLASS, HEAT_LEVELS, heatLevel, rateTone, RATE_TONE_CLASS } from '@
 
 function Kpi({ id, label, icon: Icon, value, format, sub, hint, className = '' }: { id: string; label: string; icon: LucideIcon; value: number; format: (n: number) => string; sub?: string | undefined; hint?: string; className?: string }) {
   return (
-    <div data-kpi={id} className={`surface-card card-pad flex flex-col rounded-2xl bg-surface ${className}`} {...(hint === undefined ? {} : { title: hint })}>
+    <div data-kpi={id} className={`surface-card card-pad flex flex-col rounded-2xl bg-surface max-md:p-3! ${className}`} {...(hint === undefined ? {} : { title: hint })}>
       <div className="flex items-center gap-2">
         <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-accent-soft text-accent-ink">
           <Icon className="h-3.5 w-3.5" aria-hidden="true" />
         </span>
         <small className="text-xs font-bold text-ink-muted">{label}</small>
       </div>
-      <b className={`mt-2 block text-2xl font-extrabold leading-tight tabular-nums ${value === 0 ? 'text-ink-muted' : 'text-ink'}`}><NumberTicker value={value} format={format} /></b>
+      <b className={`mt-2 block text-2xl font-extrabold leading-tight tabular-nums max-md:mt-1 ${value === 0 ? 'text-ink-muted' : 'text-ink'}`}><NumberTicker value={value} format={format} /></b>
       {/* Always one line tall, so every tile in the row has the same height whether or not it has something to add. */}
       <span className="mt-0.5 block min-h-4 text-xs tabular-nums text-ink-muted">{sub ?? '\u00a0'}</span>
     </div>
@@ -208,9 +208,9 @@ export default function Insights(props: InsightsProps) {
           ) : (
             <ol className="space-y-1.5 text-sm">
               {payload.leaderboard.map((row, index) => (
-                <li key={row.campaignId} className="flex items-center gap-3">
+                <li key={row.campaignId} className="flex items-center gap-3 max-sm:gap-2">
                   <span className="w-5 text-ink-muted tabular-nums">{index + 1}</span>
-                  <span className="min-w-0 flex-1 truncate"><b className="text-ink">{row.company}</b> <span className="text-ink-muted">{row.roleTitle}</span></span>
+                  <span className="min-w-0 flex-1 truncate max-sm:[&>b]:block max-sm:[&>span]:block max-sm:[&>span]:truncate"><b className="text-ink">{row.company}</b> <span className="text-ink-muted">{row.roleTitle}</span></span>
                   <span className="text-xs tabular-nums text-ink-muted">{row.replied}/{row.contacted} replied</span>
                   <b className={`w-12 text-right text-xs tabular-nums ${RATE_TONE_CLASS[rateTone(row.replied)]}`}>{formatPercent((row.replied / row.contacted) * 100)}</b>
                 </li>

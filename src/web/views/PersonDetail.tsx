@@ -249,11 +249,11 @@ export default function PersonDetail({ payload, onBack, onOpenCampaign, onReply,
         ← All people
       </Button>
 
-      <div className="surface-card flex flex-wrap items-start gap-3 rounded-2xl bg-surface p-4">
+      <div className="surface-card flex flex-wrap items-start gap-3 rounded-2xl bg-surface p-4 max-md:p-3">
         <Media kind="person" mediaKey={person.mediaKey} label={person.name} className="h-12 w-12 text-sm ring-1 ring-border" />
-        <div className="min-w-0 flex-1">
-          <h2 className="text-xl font-extrabold leading-tight text-ink">{person.name}</h2>
-          <p className="truncate text-xs text-muted-foreground">
+        <div className="min-w-0 flex-1 max-md:basis-[calc(100%-3.75rem)]">
+          <h2 className="text-xl font-extrabold leading-tight text-ink max-md:text-lg">{person.name}</h2>
+          <p className="truncate text-xs text-muted-foreground max-md:line-clamp-2 max-md:whitespace-normal">
             {[person.headline, person.company].filter(Boolean).join(' · ')}
           </p>
           {linkedCampaign === undefined ? null : (
@@ -279,19 +279,19 @@ export default function PersonDetail({ payload, onBack, onOpenCampaign, onReply,
           href={person.profileUrl}
           rel="noreferrer noopener"
           target="_blank"
-          className="inline-flex shrink-0 items-center gap-1 rounded text-xs font-bold text-accent-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:min-h-11"
+          className="inline-flex shrink-0 items-center gap-1 rounded text-xs font-bold text-accent-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:min-h-11 max-md:order-3 max-md:px-2"
         >
           Profile
           <ExternalLink className="h-3 w-3" aria-hidden="true" />
         </a>
         {snoozedUntil === undefined ? null : (
-          <p className="flex shrink-0 items-center gap-2 rounded-xl bg-sun-soft px-3 py-1.5 text-xs font-bold text-sun-ink">
+          <p className="flex shrink-0 items-center gap-2 rounded-xl bg-sun-soft px-3 py-1.5 text-xs font-bold text-sun-ink max-md:order-1 max-md:basis-full">
             Snoozed, {backLabel(snoozedUntil, at)}
             {onWake === undefined ? null : <button type="button" className="underline underline-offset-2" onClick={onWake}>Wake now</button>}
           </p>
         )}
         {onReply === undefined ? null : (
-          <Button type="button" size="sm" className="shrink-0" onClick={onReply}>Reply in Outreach</Button>
+          <Button type="button" size="sm" className="shrink-0 max-md:order-2 max-md:h-11 max-md:flex-1" onClick={onReply}>Reply in Outreach</Button>
         )}
       </div>
 

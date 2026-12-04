@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { Archive, ArchiveRestore, Briefcase, Building2, ChevronRight, ExternalLink } from 'lucide-react';
-import { Chip } from '@/components/Chip';
+import { Chip, StatusPill } from '@/components/Chip';
 import { FilterBar, type FilterGroup } from '@/components/FilterBar';
 import { Media } from '@/components/Media';
 import { MediaCell } from '@/components/MediaCell';
@@ -9,7 +9,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { setCampaignArchived, setCampaignCompany } from '@/lib/api';
-import { formatCount } from '@/lib/format';
+import { formatCount, phoneMeta } from '@/lib/format';
+import { useIsPhone } from '@/lib/media';
 import { statusLabel } from '@/lib/labels';
 import type { CampaignDetailPayload } from '../../shared/api-contract';
 
@@ -118,6 +119,7 @@ export default function CampaignDetail({ payload, onBack, onOpenPerson, onOpenJo
       setArchiveError(err instanceof Error ? err.message : String(err));
     }
   };
+  const phone = useIsPhone();
   const manyJobs = jobs.length >= 2;
   const [jobFilter, setJobFilter] = useState('all');
   const jobTitle = (id: string | null): string => jobs.find((job) => job.id === id)?.title ?? '';
@@ -159,25 +161,44 @@ export default function CampaignDetail({ payload, onBack, onOpenPerson, onOpenJo
         ← All campaigns
       </Button>
 
-      <div className="surface-card rounded-2xl bg-surface p-4">
+      <div className="surface-card rounded-2xl bg-surface p-4 max-md:p-3">
         <div className="flex flex-wrap items-start gap-3">
           <Media kind="company" mediaKey={campaign.companyMediaKey} label={campaign.company} className="h-10 w-10 rounded-lg text-xs ring-1 ring-border" />
           <div className="min-w-0 flex-1 max-sm:basis-[calc(100%-3.25rem)]">
-            <h2 className="text-xl font-extrabold leading-tight text-ink">
+            <h2 className="text-xl font-extrabold leading-tight text-ink max-md:text-lg">
               {campaign.company} · {campaign.roleTitle}
             </h2>
-            <div className="chips mt-1.5 flex flex-wrap items-center gap-1">
-              <Chip label={statusLabel(campaign.status)} kind={`status-${campaign.status}`} />
-              {archived ? <Chip label="Archived" kind="status-closed" /> : null}
-              <Chip label={`${formatCount(campaign.targets)} ${campaign.targets === 1 ? 'target' : 'targets'}`} />
-              <Chip label={`${formatCount(campaign.contacted)} contacted`} />
-              <Chip label={`${formatCount(campaign.accepted)} accepted`} />
-              <Chip label={`${formatCount(campaign.replied)} replied`} />
-              {campaign.topScore === null ? null : <Chip label={`Top score ${formatCount(campaign.topScore)}`} />}
-            </div>
+            {phone ? (
+              // Phone: the stage as one chip, the numbers as one quiet line (six chips wrapped onto three).
+              <>
+                <div className="chips mt-1.5 flex flex-wrap items-center gap-1">
+                  <Chip label={statusLabel(campaign.status)} kind={`status-${campaign.status}`} />
+                  {archived ? <Chip label="Archived" kind="status-closed" /> : null}
+                </div>
+                <p className="mt-1.5 text-xs tabular-nums text-ink-muted">
+                  {[
+                    `${formatCount(campaign.targets)} ${campaign.targets === 1 ? 'target' : 'targets'}`,
+                    `${formatCount(campaign.contacted)} contacted`,
+                    `${formatCount(campaign.accepted)} accepted`,
+                    `${formatCount(campaign.replied)} replied`,
+                    campaign.topScore === null ? null : `top score ${formatCount(campaign.topScore)}`,
+                  ].filter(Boolean).join(' · ')}
+                </p>
+              </>
+            ) : (
+              <div className="chips mt-1.5 flex flex-wrap items-center gap-1">
+                <Chip label={statusLabel(campaign.status)} kind={`status-${campaign.status}`} />
+                {archived ? <Chip label="Archived" kind="status-closed" /> : null}
+                <Chip label={`${formatCount(campaign.targets)} ${campaign.targets === 1 ? 'target' : 'targets'}`} />
+                <Chip label={`${formatCount(campaign.contacted)} contacted`} />
+                <Chip label={`${formatCount(campaign.accepted)} accepted`} />
+                <Chip label={`${formatCount(campaign.replied)} replied`} />
+                {campaign.topScore === null ? null : <Chip label={`Top score ${formatCount(campaign.topScore)}`} />}
+              </div>
+            )}
             {archiveError === null ? null : <p role="alert" className="mt-1.5 text-xs text-destructive">{archiveError}</p>}
           </div>
-          <div className="flex shrink-0 flex-wrap items-center gap-3 text-xs">
+          <div className="flex shrink-0 flex-wrap items-center gap-3 text-xs max-md:w-full max-md:gap-x-4 max-md:border-t max-md:border-line max-md:pt-1">
             <Button type="button" variant="ghost" size="sm" data-archive-campaign={campaign.id} onClick={() => { void setArchived(!archived); }}>
               {archived ? <ArchiveRestore className="h-3 w-3" aria-hidden="true" /> : <Archive className="h-3 w-3" aria-hidden="true" />}
               {archived ? 'Restore' : 'Archive'}
@@ -274,9 +295,9 @@ export default function CampaignDetail({ payload, onBack, onOpenPerson, onOpenJo
                   <TableHead className="hidden h-8 w-[6%] px-2 text-xs lg:table-cell">degree</TableHead>
                   <TableHead className="hidden h-8 w-[9%] px-2 text-xs lg:table-cell">relationship</TableHead>
                   {manyJobs ? <TableHead className="hidden h-8 w-[12%] px-2 text-xs md:table-cell">best for</TableHead> : null}
-                  <TableHead className="h-8 w-24 px-2 text-xs md:w-[10%]">status</TableHead>
+                  <TableHead className="h-8 w-24 px-2 text-xs max-md:hidden md:w-[10%]">status</TableHead>
                   <TableHead className="h-8 w-12 px-2 text-right text-xs md:w-[5%]">score</TableHead>
-                  <TableHead className="h-8 w-16 px-1 text-xs md:w-[4%]" />
+                  <TableHead className={phone ? 'hidden' : 'h-8 w-16 px-1 text-xs md:w-[4%]'} />
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -299,11 +320,23 @@ export default function CampaignDetail({ payload, onBack, onOpenPerson, onOpenJo
                           <MediaCell kind="person" mediaKey={target.mediaKey} label={target.name} />
                         </button>
                       )}
-                      {/* On a phone the headline and company columns are hidden, so what they said sits under the name. */}
-                      <span className="block truncate pl-11 text-xs text-ink-muted md:hidden">{target.headline}</span>
-                      <span className="block truncate pl-11 text-[11px] text-muted-foreground md:hidden">
-                        {[target.company, target.degree === null ? null : `${target.degree}${target.degree === 1 ? 'st' : target.degree === 2 ? 'nd' : 'rd'} degree`, target.relationship === 'none' ? null : statusLabel(target.relationship)].filter(Boolean).join(' · ')}
-                      </span>
+                      {phone ? (
+                        // Phone: status pill, then the headline on one line (the status column is gone).
+                        target.status === null && phoneMeta(target.headline, target.company) === '' ? null : (
+                          <span className="mt-0.5 flex min-w-0 items-center gap-2 pl-11 text-xs text-ink-muted">
+                            {target.status === null ? null : <StatusPill status={target.status} className="shrink-0" />}
+                            <span className="min-w-0 truncate">{phoneMeta(target.headline, target.company)}</span>
+                          </span>
+                        )
+                      ) : (
+                        <>
+                          {/* Below md the headline and company columns are hidden, so what they said sits under the name. */}
+                          <span className="block truncate pl-11 text-xs text-ink-muted md:hidden">{target.headline}</span>
+                          <span className="block truncate pl-11 text-[11px] text-muted-foreground md:hidden">
+                            {[target.company, target.degree === null ? null : `${target.degree}${target.degree === 1 ? 'st' : target.degree === 2 ? 'nd' : 'rd'} degree`, target.relationship === 'none' ? null : statusLabel(target.relationship)].filter(Boolean).join(' · ')}
+                          </span>
+                        </>
+                      )}
                     </TableCell>
                     <TableCell className="hidden max-w-0 px-2 py-1.5 md:table-cell">
                       <span className="block truncate" title={target.headline}>{target.headline}</span>
@@ -318,12 +351,12 @@ export default function CampaignDetail({ payload, onBack, onOpenPerson, onOpenJo
                         <span className="block truncate" title={jobTitle(target.bestJobId)}>{jobTitle(target.bestJobId)}</span>
                       </TableCell>
                     ) : null}
-                    <TableCell className="px-2 py-1.5">
+                    <TableCell className="px-2 py-1.5 max-md:hidden">
                       {target.status === null ? null : <Chip label={statusLabel(target.status)} kind={`status-${target.status}`} />}
                     </TableCell>
                     <TableCell className="px-2 py-1.5 text-right font-medium tabular-nums">{formatCount(target.score ?? 0)}</TableCell>
-                    <TableCell className="px-1 py-1.5">
-                      <div className="flex items-center gap-1">
+                    <TableCell className={phone ? 'hidden' : 'px-1 py-1.5'}>
+                      {phone ? null : <div className="flex items-center gap-1">
                         <a
                           href={target.profileUrl}
                           rel="noreferrer noopener"
@@ -336,7 +369,7 @@ export default function CampaignDetail({ payload, onBack, onOpenPerson, onOpenJo
                           <ExternalLink className="h-3.5 w-3.5 pointer-coarse:h-5 pointer-coarse:w-5" aria-hidden="true" />
                         </a>
                         {onOpenPerson === undefined ? null : <ChevronRight className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />}
-                      </div>
+                      </div>}
                     </TableCell>
                   </TableRow>
                 ))}

@@ -85,3 +85,14 @@ export function formatDuration(ms: number): string {
   if (seconds < 3600) return `${Math.floor(seconds / 60)} min ${seconds % 60} s`;
   return `${Math.floor(seconds / 3600)} h ${Math.floor((seconds % 3600) / 60)} min`;
 }
+
+/**
+ * The one line under a name on a phone: what they do, where. The headline is the most useful thing to know about a
+ * person, so it leads; the company is added only when the headline does not already name it.
+ */
+export function phoneMeta(headline: string, company: string): string {
+  const line = headline.trim();
+  if (line === '') return company;
+  if (company === '' || line.toLowerCase().includes(company.toLowerCase())) return line;
+  return `${line} · ${company}`;
+}
