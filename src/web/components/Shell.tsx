@@ -40,7 +40,7 @@ interface ShellProps {
   children: ReactNode;
 }
 
-const bannerShell = 'sticky top-0 z-30 mx-[calc(-1*var(--jh-gutter))] mb-4 border-b-2 border-coral-ink bg-coral-soft px-[var(--jh-gutter)] py-3 text-coral-ink shadow-md';
+const bannerShell = 'sticky top-0 z-30 mx-[calc(-1*var(--jh-gutter))] mb-4 border-b-2 border-coral-ink bg-coral-soft px-[var(--jh-gutter)] py-3 text-coral-ink';
 
 /** When the server stops every request fails; say so instead of leaving a dashboard that looks alive. */
 function DisconnectedBanner() {
@@ -177,7 +177,7 @@ function MoreSheet({ current, onPick, onClose, calm, locked }: { current: Tab; o
         role="dialog"
         aria-modal="true"
         aria-label="More sections"
-        className="relative w-full rounded-t-2xl border-t border-line bg-surface px-3 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2 shadow-[0_-12px_32px_-16px_color-mix(in_srgb,var(--jh-scrim-ink)_45%,transparent)]"
+        className="relative w-full rounded-t-2xl border-t border-line bg-surface px-3 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2 shadow-[0_-8px_24px_-18px_color-mix(in_srgb,var(--jh-scrim-ink)_30%,transparent)]"
         initial={calm ? { opacity: 0 } : { y: '100%' }}
         animate={calm ? { opacity: 1 } : { y: 0 }}
         exit={calm ? { opacity: 0, transition: { duration: 0.12 } } : { y: '100%', transition: { duration: 0.18, ease: [0.4, 0, 1, 1] } }}
@@ -338,11 +338,13 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, r
         <div className="md:sticky md:top-0 md:z-20 md:-mt-2 md:mb-3 md:py-2">
           <span aria-hidden="true" data-stuck={stuck} className="nav-glass absolute inset-y-0 left-[calc(50%-50vw)] right-[calc(50%-50vw)] max-md:hidden" />
           {/* Phone: a floating bar at the bottom, where the thumb is, with an icon over each label. From md up it is the text row under the header. */}
+          {/* Phone: a canvas-coloured fade under the floating bar, so cards scrolling past never show around or beneath it with a hard edge at the screen bottom. */}
+          <span aria-hidden="true" className="nav-scrim md:hidden" />
           <nav
             ref={nav}
             aria-label="Sections"
             onPointerLeave={() => setHover((current) => (current === null ? null : { ...current, on: false, fresh: false }))}
-            className="fixed inset-x-3 bottom-[max(0.5rem,env(safe-area-inset-bottom))] z-30 flex gap-0.5 rounded-2xl border border-line bg-surface p-1 shadow-[0_4px_16px_-8px_color-mix(in_srgb,var(--jh-scrim-ink)_30%,transparent)] md:relative md:inset-auto md:bottom-auto md:z-auto md:w-full md:max-w-full md:bg-surface md:shadow-none"
+            className="fixed inset-x-3 bottom-[max(0.5rem,env(safe-area-inset-bottom))] z-30 flex gap-0.5 rounded-2xl border border-line bg-surface p-1 shadow-[0_2px_10px_-6px_color-mix(in_srgb,var(--jh-scrim-ink)_22%,transparent)] md:relative md:inset-auto md:bottom-auto md:z-auto md:w-full md:max-w-full md:bg-surface md:shadow-none"
           >
             {/* The resting pill and the hover wash are positioned from each tab's measured box (not shared layout), so a scrolled page never adds a vertical jump to their slide. */}
             {hoverBox !== undefined ? (

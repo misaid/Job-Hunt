@@ -52,7 +52,7 @@ export default function CommandPalette({ initial, onClose, onPick }: Props) {
 
   return (
     <div className="palette-scrim fixed inset-0 z-50 flex items-start justify-center bg-scrim p-3 pt-[10vh] sm:p-4 sm:pt-[14vh]" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-      <div ref={dialog} role="dialog" aria-modal="true" aria-label={mode === 'help' ? 'Keyboard shortcuts' : 'Search and jump'} className="palette-panel flex max-h-[72vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-line bg-surface text-ink shadow-lg">
+      <div ref={dialog} role="dialog" aria-modal="true" aria-label={mode === 'help' ? 'Keyboard shortcuts' : 'Search and jump'} className="palette-panel flex max-h-[72vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-line bg-surface text-ink shadow-[0_12px_32px_-16px_color-mix(in_srgb,var(--jh-scrim-ink)_35%,transparent)]">
         {mode === 'help' ? (
           <>
             <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">

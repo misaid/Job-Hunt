@@ -546,14 +546,14 @@ function StageTabs({ value, onChange, stages }: { value: BoardStage; onChange: (
     node.scrollTo({ left: Math.max(0, open.offsetLeft - (node.clientWidth - open.offsetWidth) / 2), behavior: 'smooth' });
   }, [value]);
   return (
-    <div ref={row} role="group" aria-label="Stage" className="-mx-4 flex gap-1.5 overflow-x-auto overscroll-x-contain px-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+    <div ref={row} role="group" aria-label="Stage" className="-mx-4 flex gap-1.5 overflow-x-auto overscroll-x-contain px-4 py-1 -mt-1 [mask-image:linear-gradient(to_right,transparent,#000_1rem,#000_calc(100%-1rem),transparent)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
       {stages.map((stage) => (
         <button
           key={stage.id}
           type="button"
           aria-pressed={value === stage.id}
           onClick={() => onChange(stage.id)}
-          className={`inline-flex h-11 shrink-0 items-center gap-2 whitespace-nowrap rounded-full px-4 text-sm font-bold outline-none focus-visible:ring-2 focus-visible:ring-ring ${value === stage.id ? 'bg-primary text-primary-foreground' : 'bg-surface text-ink shadow-[0_0_0_1px_var(--jh-line)]'} ${stage.count === 0 && value !== stage.id ? 'opacity-60' : ''}`}
+          className={`inline-flex h-11 shrink-0 items-center gap-2 whitespace-nowrap rounded-full border px-4 text-sm font-bold outline-none focus-visible:ring-2 focus-visible:ring-ring ${value === stage.id ? 'border-transparent bg-primary text-primary-foreground' : 'border-line bg-surface text-ink'} ${stage.count === 0 && value !== stage.id ? 'opacity-60' : ''}`}
         >
           {stage.name}
           <span className={`inline-flex min-w-5 items-center justify-center rounded-full px-1.5 text-xs font-bold leading-5 tabular-nums ${value === stage.id ? 'bg-current/15' : 'bg-surface-2 text-ink-muted'}`}>{stage.count}</span>

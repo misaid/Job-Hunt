@@ -72,7 +72,7 @@ export default function DraftReview({ draft, onClose, onSent }: DraftReviewProps
           />
         )}
         {review !== null || error === null || sent ? null : (
-          <div role="alert" className="fixed inset-x-3 bottom-3 z-40 mx-auto max-w-lg rounded-2xl bg-surface p-4 text-sm text-coral-ink shadow-lg sm:bottom-4">
+          <div role="alert" className="fixed inset-x-3 bottom-3 z-40 mx-auto max-w-lg rounded-2xl bg-surface p-4 text-sm text-coral-ink shadow-[0_8px_20px_-12px_color-mix(in_srgb,var(--jh-scrim-ink)_30%,transparent)] sm:bottom-4">
             <p>{error.text}</p>
             <button type="button" onClick={onClose} className="mt-2 font-bold underline">Close</button>
           </div>

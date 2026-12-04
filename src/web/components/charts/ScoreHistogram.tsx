@@ -74,7 +74,7 @@ function ScoreTooltip({ active, payload, label }: TooltipContentProps) {
   const row = payload[0]?.payload as Record<string, number> | undefined;
   if (!row) return null;
   return (
-    <div className="rounded-md border bg-popover px-2.5 py-1.5 text-xs text-popover-foreground shadow-md">
+    <div className="rounded-md border bg-popover px-2.5 py-1.5 text-xs text-popover-foreground">
       <p className="font-medium">score {label} · {formatCount(row.count ?? 0)} targets</p>
       {SCORE_PARTS.map((part) => (
         <p key={part.key} className="flex items-center gap-1.5 text-muted-foreground">

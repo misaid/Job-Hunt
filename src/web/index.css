@@ -420,7 +420,7 @@ button.say-hi-card:not(:disabled, .touch-none) {
 .settings-bar[data-dirty="true"] {
   border-color: color-mix(in srgb, var(--jh-accent-ink) 55%, var(--jh-line));
   background-color: var(--jh-surface);
-  box-shadow: 0 8px 24px -8px color-mix(in srgb, var(--jh-scrim-ink) 28%, transparent);
+  box-shadow: 0 6px 16px -10px color-mix(in srgb, var(--jh-scrim-ink) 22%, transparent);
 }
 
 /* Say-hi card radio mark: a ring that fills with a dot. Scale starts at 0.6, never 0. */
@@ -472,7 +472,7 @@ button.say-hi-card:not(:disabled, .touch-none) {
     display: flex; align-items: center; gap: 0.125rem; padding: 0.125rem;
     border-radius: 999px;
     background-color: color-mix(in srgb, var(--jh-surface) 92%, transparent);
-    box-shadow: 0 0 0 1px var(--jh-line), 0 1px 2px color-mix(in srgb, var(--jh-scrim-ink) 10%, transparent);
+    box-shadow: 0 0 0 1px var(--jh-line), 0 1px 1px color-mix(in srgb, var(--jh-scrim-ink) 5%, transparent);
     opacity: 0; transform: translateY(-3px);
     transition: opacity 150ms var(--ease-out), transform 150ms var(--ease-out);
     pointer-events: none;
@@ -486,7 +486,7 @@ button.say-hi-card:not(:disabled, .touch-none) {
 @media (hover: hover) and (pointer: fine) {
   .job-card:hover:not([data-lifting='true']) {
     translate: 0 -1px;
-    box-shadow: 0 0 0 1px color-mix(in srgb, var(--jh-ink-muted) 45%, var(--jh-line)), 0 8px 18px -12px var(--jh-scrim);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--jh-ink-muted) 45%, var(--jh-line)), 0 4px 10px -8px var(--jh-scrim);
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -509,6 +509,12 @@ button.say-hi-card:not(:disabled, .touch-none) {
   transition: opacity 180ms var(--ease-out);
 }
 .nav-glass[data-stuck="true"] { opacity: 1; }
+/* Phone: solid canvas under the floating bottom bar and the home-indicator inset, fading out just above it. Below the bar (z-30). */
+.nav-scrim {
+  position: fixed; inset-inline: 0; bottom: 0; z-index: 29; pointer-events: none;
+  height: calc(var(--jh-nav-clear) + 1.5rem);
+  background: linear-gradient(to top, var(--jh-canvas) 0, var(--jh-canvas) calc(var(--jh-nav-clear) - 0.25rem), transparent 100%);
+}
 
 /* A sticky table header sits on an opaque canvas strip with a hairline under it. */
 .sticky-head th {
@@ -586,7 +592,7 @@ button.filter-chip:not(:disabled, .touch-none) {
 .lift-card { transition: transform 200ms var(--ease-out), box-shadow 150ms var(--ease-out); }
 @media (hover: hover) and (pointer: fine) {
   .lift-card:hover {
-    box-shadow: 0 0 0 1px color-mix(in srgb, var(--jh-ink-muted) 45%, var(--jh-line)), 0 1px 2px color-mix(in srgb, var(--jh-scrim-ink) 8%, transparent);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--jh-ink-muted) 45%, var(--jh-line)), 0 1px 1px color-mix(in srgb, var(--jh-scrim-ink) 4%, transparent);
   }
 }
 .lift-card:active:not(:has(button:active, a:active)) { transform: scale(0.98); transition-duration: 120ms; }
@@ -606,7 +612,7 @@ button.filter-chip:not(:disabled, .touch-none) {
  */
 [data-sonner-toast].jh-toast {
   border: 1px solid var(--jh-line);
-  box-shadow: 0 8px 24px -10px color-mix(in srgb, var(--jh-scrim-ink) 30%, transparent);
+  box-shadow: 0 6px 16px -10px color-mix(in srgb, var(--jh-scrim-ink) 22%, transparent);
   font-weight: 600;
 }
 [data-sonner-toast].jh-toast[data-type="error"] { border-color: var(--jh-coral-ink); }
@@ -620,7 +626,7 @@ button.filter-chip:not(:disabled, .touch-none) {
 /* Phone only: a toast lands over cards of its own colour, so it gets a deeper drop to lift off them, a 15px label, and an Undo that is a real tap target. */
 @media (max-width: 767px) {
   [data-sonner-toast].jh-toast {
-    box-shadow: 0 0 0 1px var(--jh-line), 0 14px 30px -10px color-mix(in srgb, var(--jh-scrim-ink) 50%, transparent);
+    box-shadow: 0 0 0 1px var(--jh-line), 0 8px 20px -12px color-mix(in srgb, var(--jh-scrim-ink) 32%, transparent);
     font-size: 0.9375rem;
   }
   [data-sonner-toast].jh-toast [data-button] { height: 2.25rem; padding-inline: 1rem; }
@@ -636,7 +642,7 @@ button.filter-chip:not(:disabled, .touch-none) {
 .surface-card {
   box-shadow:
     0 0 0 1px var(--jh-line),
-    0 1px 2px color-mix(in srgb, var(--jh-scrim-ink) 8%, transparent);
+    0 1px 1px color-mix(in srgb, var(--jh-scrim-ink) 4%, transparent);
 }
 
 /* The card headline face: panels that are not heading elements (the shadcn CardTitle) still use the display font. */
@@ -711,17 +717,17 @@ button.filter-chip:not(:disabled, .touch-none) {
   position: absolute; left: 50%; bottom: 0.75rem; z-index: 2; translate: -50% 0;
   display: inline-flex; width: 2.25rem; height: 2.25rem; align-items: center; justify-content: center; border-radius: 999px;
   background-color: var(--jh-surface); color: var(--jh-ink);
-  box-shadow: 0 0 0 1px var(--jh-line), 0 6px 16px -8px rgb(12 12 16 / 0.35);
+  box-shadow: 0 0 0 1px var(--jh-line), 0 4px 10px -8px rgb(12 12 16 / 0.2);
   animation: jh-fade 150ms var(--ease-out);
 }
 .chat-latest:focus-visible { outline: 2px solid var(--jh-accent-ink); outline-offset: 2px; }
 /* The composer: a large rounded field, the focus edge in the neutral accent. */
 .chat-composer {
   display: block; border-radius: 1.5rem; background-color: var(--jh-surface); padding: 0.625rem 0.625rem 0.5rem 0.75rem;
-  box-shadow: 0 0 0 1px var(--jh-line), 0 2px 10px -6px rgb(12 12 16 / 0.18);
+  box-shadow: 0 0 0 1px var(--jh-line);
 }
 /* The focus edge is instant: focus usually arrives from the keyboard, and keyboard actions never animate. */
-.chat-composer:focus-within { box-shadow: 0 0 0 2px var(--jh-accent-ink), 0 2px 10px -6px rgb(12 12 16 / 0.18); }
+.chat-composer:focus-within { box-shadow: 0 0 0 2px var(--jh-accent-ink); }
 .chat-starter {
   display: flex; align-items: center; gap: 0.625rem; min-height: 3rem; padding: 0.625rem 0.875rem; border-radius: 1rem;
   background-color: var(--jh-surface); color: var(--jh-ink); font-size: 0.875rem; font-weight: 600; text-align: left;
@@ -762,7 +768,7 @@ button.filter-chip:not(:disabled, .touch-none) {
 .run-pop {
   position: absolute; bottom: calc(100% + 0.5rem); left: -0.25rem; z-index: 30; width: min(18rem, calc(100vw - 2.5rem));
   padding: 0.75rem 0.875rem 0.875rem; border-radius: 1rem; background-color: var(--jh-surface); outline: none;
-  box-shadow: 0 0 0 1px var(--jh-line), 0 16px 32px -16px rgb(12 12 16 / 0.4);
+  box-shadow: 0 0 0 1px var(--jh-line), 0 10px 24px -16px rgb(12 12 16 / 0.25);
   transform-origin: bottom left;
   transition: opacity 160ms var(--ease-out), transform 160ms var(--ease-out);
   @starting-style { opacity: 0; transform: scale(0.95) translateY(4px); }
@@ -774,7 +780,7 @@ button.filter-chip:not(:disabled, .touch-none) {
   max-height: calc(100dvh - env(safe-area-inset-top) - var(--jh-nav-clear) - 4.5rem);
   overflow-y: auto; overscroll-behavior: contain;
   padding: 0.75rem 0.875rem 0.875rem; border-radius: 1rem; background-color: var(--jh-surface); outline: none;
-  box-shadow: 0 0 0 1px var(--jh-line), 0 16px 32px -16px rgb(12 12 16 / 0.4);
+  box-shadow: 0 0 0 1px var(--jh-line), 0 10px 24px -16px rgb(12 12 16 / 0.25);
   transform-origin: top right;
   transition: opacity 140ms var(--ease-out), transform 140ms var(--ease-out);
   @starting-style { opacity: 0; transform: scale(0.96) translateY(-4px); }
@@ -894,7 +900,7 @@ button.filter-chip:not(:disabled, .touch-none) {
 .buddy-dock { position: fixed; right: var(--buddy-right); bottom: var(--buddy-bottom); z-index: 35; --buddy-shade: 12 12 16; }
 .buddy {
   position: relative; display: block; width: var(--buddy-size); height: var(--buddy-size); border-radius: 22.6%;
-  box-shadow: 0 1px 2px rgb(var(--buddy-shade) / 0.18), 0 10px 24px -10px color-mix(in srgb, var(--jh-accent) 70%, transparent);
+  box-shadow: 0 1px 1px rgb(var(--buddy-shade) / 0.12), 0 6px 14px -10px color-mix(in srgb, var(--jh-accent) 45%, transparent);
   transition: transform 200ms var(--ease-out);
 }
 @media (hover: hover) and (pointer: fine) { .buddy:hover { transform: translateY(-2px); } }
@@ -931,7 +937,7 @@ button.filter-chip:not(:disabled, .touch-none) {
   width: min(24rem, calc(100vw - 2rem)); height: 34rem;
   max-height: calc(100dvh - var(--buddy-bottom) - var(--buddy-size) - 0.75rem - max(1rem, env(safe-area-inset-top)));
   border-radius: 1.5rem; background: var(--jh-surface);
-  box-shadow: 0 0 0 1px var(--jh-line), 0 2px 6px -2px rgb(var(--buddy-shade) / 0.12), 0 28px 56px -24px rgb(var(--buddy-shade) / 0.45);
+  box-shadow: 0 0 0 1px var(--jh-line), 0 20px 40px -24px rgb(var(--buddy-shade) / 0.3);
   transform-origin: bottom right; opacity: 0; transform: scale(0.95) translateY(6px); pointer-events: none;
   transition: opacity 140ms var(--ease-out), transform 140ms var(--ease-out);
 }
@@ -950,7 +956,7 @@ button.filter-chip:not(:disabled, .touch-none) {
 .buddy-menu {
   position: absolute; z-index: 2; top: calc(100% + 0.25rem); left: 0.5rem; right: 0.5rem;
   max-height: 18rem; overflow-y: auto; overscroll-behavior: contain; padding: 0.375rem; border-radius: 1rem; background: var(--jh-surface);
-  box-shadow: 0 0 0 1px var(--jh-line), 0 16px 32px -16px rgb(var(--buddy-shade) / 0.4);
+  box-shadow: 0 0 0 1px var(--jh-line), 0 10px 24px -16px rgb(var(--buddy-shade) / 0.25);
   transform-origin: top left; animation: buddy-menu-in 150ms var(--ease-out);
 }
 @keyframes buddy-menu-in { from { opacity: 0; transform: scale(0.97) translateY(-4px); } }

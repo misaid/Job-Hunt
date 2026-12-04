@@ -44,7 +44,7 @@ function DurationTooltip({ active, payload, label }: TooltipContentProps) {
   if (!active || !payload || payload.length === 0) return null;
   const count = (payload[0]?.payload as { count?: number } | undefined)?.count ?? 0;
   return (
-    <div className="rounded-md border bg-popover px-2.5 py-1.5 text-xs text-popover-foreground shadow-md">
+    <div className="rounded-md border bg-popover px-2.5 py-1.5 text-xs text-popover-foreground">
       <p className="font-medium">{label} · {formatCount(count)} people</p>
     </div>
   );

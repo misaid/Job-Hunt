@@ -92,7 +92,7 @@ export function JobCard({ job, onOpenJob, onClear, onAdvance, onDrop, onHover, o
       ) : (
       <div
         data-lifting={lifted}
-        className="job-card rounded-2xl bg-surface p-3 shadow-[0_0_0_1px_var(--jh-line)] data-[lifting=true]:shadow-[0_0_0_1px_var(--jh-line),0_14px_24px_-12px_var(--jh-scrim)]!"
+        className="job-card rounded-2xl bg-surface p-3 shadow-[0_0_0_1px_var(--jh-line)] data-[lifting=true]:shadow-[0_0_0_1px_var(--jh-line),0_10px_20px_-14px_var(--jh-scrim)]!"
       >
       <div className="flex items-start gap-2">
         <div className="card-actions">
