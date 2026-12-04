@@ -108,6 +108,35 @@ function Ring({ id, label, value, goal }: { id: string; label: string; value: nu
   );
 }
 
+/**
+ * Phone only: today's three goals as one 28px line instead of three 56px ring tiles, so the page starts higher. Same
+ * labels, same numbers, same mint once a goal is met; the arc is a 16px static ring, and the words carry the state.
+ */
+function PhoneGoals({ goals }: { goals: SummaryPayload['goals'] }) {
+  const shown = RING_LABELS.filter(([id]) => goals[id].goal > 0);
+  if (shown.length === 0) return null;
+  return (
+    <div role="group" aria-label="Today's goals" data-phone-goals className="col-span-3 flex items-center justify-between gap-2 px-1">
+      {shown.map(([id, label]) => {
+        const { value, goal } = goals[id];
+        const done = goalState(value, goal) === 'done';
+        const fraction = goalFraction(value, goal);
+        return (
+          <span key={id} data-ring={id} data-goal={goalState(value, goal)} className="inline-flex min-w-0 items-center gap-1.5 text-xs font-semibold text-ink-muted">
+            <svg viewBox="0 0 20 20" className="h-4 w-4 shrink-0 -rotate-90" aria-hidden="true">
+              <circle cx="10" cy="10" r="7.5" fill="none" stroke="var(--jh-line)" strokeWidth="3" />
+              {fraction === 0 ? null : <circle cx="10" cy="10" r="7.5" fill="none" stroke={done ? 'var(--jh-mint)' : 'var(--jh-accent)'} strokeWidth="3" strokeLinecap="round" strokeDasharray={`${2 * Math.PI * 7.5 * fraction} ${2 * Math.PI * 7.5}`} />}
+            </svg>
+            <span className="truncate">{label}</span>
+            <b className={`tabular-nums ${done ? 'text-mint-ink' : 'text-ink'}`}>{value}/{goal}</b>
+            {done ? <span className="sr-only"> goal met</span> : null}
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
 const interviewLabel = (at: string): string =>
   new Date(at).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' });
 
@@ -247,7 +276,7 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, r
         </div>
         {/* Phone: the goals are three equal columns under the brand. From sm up they sit in a row. */}
         <div className="order-3 grid w-full grid-cols-3 items-center gap-x-2 gap-y-2 sm:flex sm:flex-wrap sm:gap-x-3 md:order-2 md:w-auto">
-          {goals === null ? null : RING_LABELS.map(([id, label]) => (goals[id].goal > 0 ? <Ring key={id} id={id} label={label} value={goals[id].value} goal={goals[id].goal} /> : null))}
+          {goals === null ? null : isPhone ? <PhoneGoals goals={goals} /> : RING_LABELS.map(([id, label]) => (goals[id].goal > 0 ? <Ring key={id} id={id} label={label} value={goals[id].value} goal={goals[id].goal} /> : null))}
           {browserQueue === undefined || browserQueue.holding === null ? null : (
             <div
               data-browser-queue
@@ -260,10 +289,10 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, r
               <span className="sr-only">The browser runs one action at a time; the rest queue</span>
             </div>
           )}
-          {nextInterview === null ? null : (
-            <div className="col-span-3 rounded-xl bg-accent px-3 py-1.5 leading-tight sm:col-span-1" title={`${nextInterview.title} at ${nextInterview.company}`}>
-              <small className="block text-[11px] font-bold text-accent-foreground">Next interview</small>
-              <b className="text-sm text-ink">{interviewLabel(nextInterview.at)} · {nextInterview.company}</b>
+          {nextInterview === null || (isPhone && tab !== 'board') ? null : (
+            <div className="col-span-3 rounded-xl bg-accent px-3 py-1.5 leading-tight max-sm:flex max-sm:items-baseline max-sm:gap-2 sm:col-span-1" title={`${nextInterview.title} at ${nextInterview.company}`}>
+              <small className="block shrink-0 text-[11px] font-bold text-accent-foreground">Next interview</small>
+              <b className="min-w-0 truncate text-sm text-ink">{interviewLabel(nextInterview.at)} · {nextInterview.company}</b>
             </div>
           )}
         </div>

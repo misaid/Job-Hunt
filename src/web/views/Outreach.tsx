@@ -1,9 +1,11 @@
 import { Fragment, useCallback, useEffect, useReducer, useRef, useState, type Ref } from 'react';
+import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
-import { AlarmClock, Check, Paperclip } from 'lucide-react';
+import { AlarmClock, ArrowLeft, Check, ChevronDown, ChevronRight, ChevronUp, Ellipsis, Paperclip } from 'lucide-react';
 import { ApiError, useEndpoint, postJson } from '@/lib/api';
 import { useActionsAvailable } from '@/lib/actions-available';
 import { browserBusyText, canReview, describeActionError, READONLY_TEXT, draftSeed, variantSeed, CHECK_DEBOUNCE_MS, ReviewFlow, type ActionError } from '@/lib/compose';
+import { BottomSheet, SheetAction } from '@/components/BottomSheet';
 import { Segmented } from '@/components/Segmented';
 import DraftEditor from '@/components/DraftEditor';
 import SayHiPicker from '@/components/SayHiPicker';
@@ -17,6 +19,8 @@ import NotificationsStrip from '@/components/NotificationsStrip';
 import { Toast, type ToastMessage } from '@/components/Toast';
 import { backLabel, conversation, currentDraft, isTypingTarget, nextAfter, orderFirstMessageVariants, peopleFromRungs, queueFromRungs, SNOOZE_CHOICES, stepId, triageAction, triageProgress, type Conversation, type DirectoryEntry, type DirectorySort, type QueueGroup } from '@/lib/outreach';
 import { formatAge } from '@/lib/format';
+import { useIsPhone } from '@/lib/media';
+import { lockBodyScroll } from '@/lib/modal-focus';
 import { summarizeAccepted, summarizeInbox } from '@/lib/checks';
 import type { CheckAcceptedResult, CheckInboxResult, DraftCheck, PersonDetailPayload, ReadAndDraftResult, SummaryPayload, VariantDraftResult, VariantsPayload } from '../../shared/api-contract';
 import type { SnoozedEntry } from '../../shared/analytics-contract';
@@ -73,6 +77,11 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
   const [passed, setPassed] = useState<ReadonlySet<string>>(new Set());
   const [sentTotal, setSentTotal] = useState(0);
   const [picked, setPicked] = useState<string | null>(initialPersonId);
+  // Phone: the queue is a list and a person opens full screen over it (and Back, or the arrow, returns to the list).
+  const phone = useIsPhone();
+  const [detailOpen, setDetailOpen] = useState(initialPersonId !== null);
+  // Whether this view put an entry on the history stack for the open person, so the system Back gesture closes it.
+  const pushed = useRef(false);
   const [sending, setSending] = useState(false);
   // Focused is the to-do queue; All is every tracked conversation in time order, with its own search and sort.
   const [mode, setMode] = useState<'focused' | 'all'>('focused');
@@ -81,8 +90,9 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
   // A send is running, or its outcome is unknown or stale and the dialog is up: the open person must stay put.
   const [holding, setHolding] = useState(false);
   const [ownTriage, setOwnTriage] = useState(false);
-  const triage = sharedTriage ?? ownTriage;
-  const setTriage = (next: (on: boolean) => boolean): void => { const value = next(triage); setOwnTriage(value); onTriageChange?.(value); };
+  const triageShared = sharedTriage ?? ownTriage;
+  const triage = triageShared && !phone;
+  const setTriage = (next: (on: boolean) => boolean): void => { const value = next(triageShared); setOwnTriage(value); onTriageChange?.(value); };
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const [lastGenerated, setLastGenerated] = useState(payload.generatedAt);
   if (lastGenerated !== payload.generatedAt) { setLastGenerated(payload.generatedAt); setDone(new Set()); setPassed(new Set()); setWoken(new Set()); }
@@ -142,6 +152,24 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
     revealPane.current = true;
     setPicked(personId);
   };
+  const openDetail = (personId: string): void => {
+    setPicked(personId);
+    setDetailOpen(true);
+    if (!pushed.current) { window.history.pushState({ jhOutreach: 'detail' }, ''); pushed.current = true; }
+  };
+  const closeDetail = useCallback((): void => {
+    setDetailOpen(false);
+    if (pushed.current) { pushed.current = false; window.history.back(); }
+  }, []);
+  // The system Back gesture (or the browser's Back) closes the open person instead of leaving Outreach.
+  useEffect(() => {
+    if (!phone) return undefined;
+    const onPop = (): void => { if (pushed.current) { pushed.current = false; setDetailOpen(false); } };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, [phone]);
+  // Nobody left to show (the last one was sent or snoozed): back to the list, and it must not pop open again when someone new arrives.
+  useEffect(() => { if (phone && detailOpen && current === null) closeDetail(); }, [phone, detailOpen, current, closeDetail]);
   // Pin the open person when a hold starts, so who is open no longer depends on being first in a list that keeps changing.
   useEffect(() => { if (holding && current !== null) setPicked(current.personId); }, [holding]); // eslint-disable-line react-hooks/exhaustive-deps
   // The toast lives here, not in the person pane: the sent person leaves the queue and the pane unmounts.
@@ -165,6 +193,7 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
     if (checkRunning.current || checksReadonly || browserBusy !== null || sending) return;
     checkRunning.current = true;
     setChecking(kind);
+    if (phone) setToast({ id: Date.now(), text: kind === 'inbox' ? 'Checking your inbox…' : 'Checking accepted invites…', kind: 'loading' });
     try {
       const text = kind === 'inbox'
         ? summarizeInbox(await postJson<CheckInboxResult>('/api/check-inbox', {}))
@@ -179,6 +208,7 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
     } finally {
       checkRunning.current = false;
       setChecking(null);
+      if (phone) setToast((shown) => (shown?.kind === 'loading' && shown.text.startsWith('Checking') ? null : shown));
     }
   };
   // Skip: the person is accepted but you decided not to message them, so they become not_reached_out and leave the queue.
@@ -252,9 +282,17 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
   const progress = triageProgress(sentTotal + snoozed.size, all.length);
   const position = current === null ? 0 : ids.indexOf(current.personId) + 1;
 
+  /** The open person's pane. On a phone it is the full-screen detail and gets its own header and docked actions. */
+  const paneFor = (open: NonNullable<typeof current>, phonePane?: PhonePane): React.JSX.Element => (
+    <PersonPane key={open.personId} personId={open.personId} mediaKey={open.mediaKey} snoozedAt={open.snoozedAt} title={open.title} subtitle={open.subtitle} score={open.score} rung={open.rung} readAlways={mode === 'all'} onSnooze={snooze} onSkip={open.rung === 'accepted_not_messaged' || open.rung === 'drafted_unsent' || open.rung === 'replied_awaiting' ? skip : undefined} campaignId={open.campaignId} memory={memory} focusNext={focusNext} onOpenPerson={onOpenPerson} locked={sending} onSendingChange={onPaneSending} onHoldChange={setHolding} onSent={sent} commands={commands} onToast={setToast} browserBusy={browserBusy} {...(phonePane === undefined ? {} : { phone: phonePane })} />
+  );
+
   return (
     <div className="page-stack">
       <NotificationsStrip />
+      {phone ? (
+        <PhoneToolbar mode={mode} onMode={setMode} count={directory.length} checking={checking} readonly={checksReadonly} busyLabel={browserBusy} sending={sending} onCheck={(kind) => { void runCheck(kind); }} />
+      ) : (
       <div className="surface-card page-bar gap-x-5 text-sm text-ink-muted sm:gap-x-6">
         <Segmented label="Outreach view" value={mode} options={[['focused', 'Focused'], ['all', 'All']]} onChange={setMode} />
         <motion.span
@@ -295,7 +333,8 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
           </Button>
         </div>
       </div>
-      {checksReadonly ? <p role="status" className="text-sm text-coral-ink">{READONLY_TEXT}</p> : null}
+      )}
+      {checksReadonly && !phone ? <p role="status" className="text-sm text-coral-ink">{READONLY_TEXT}</p> : null}
       {current === null ? (
         <div role="status" className="enter-settle rounded-2xl bg-surface p-8 text-center ring-1 ring-line sm:p-12">
           <span className={`mx-auto flex h-14 w-14 items-center justify-center rounded-full ${snoozedRows.length > 0 ? 'bg-sun-soft text-sun-ink' : 'bg-mint-soft text-mint-ink'}`}>
@@ -317,6 +356,20 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
           ) : null}
           {/* items-start: the queue is as tall as its content and sticks while the thread scrolls. The thread takes the rest of the
               page; the fit lives on the avatar's ring, so there is no third column. Triage keeps one readable column. */}
+          {phone ? (
+            <>
+              {mode === 'all' ? (
+                <AllDirectory phone rows={directory} currentId={current.personId} search={search} onSearch={setSearch} sort={sort} onSort={setSort} onPick={openDetail} />
+              ) : (
+                <PhoneQueue groups={groups} onPick={openDetail} snoozed={snoozedRows} onWake={(personId) => void unsnooze(personId)} />
+              )}
+              {detailOpen ? (
+                <PhoneDetail onClose={closeDetail}>
+                  {paneFor(current, { onBack: closeDetail, position, count: ids.length, onStep: (delta) => setPicked(stepId(ids, current.personId, delta)) })}
+                </PhoneDetail>
+              ) : null}
+            </>
+          ) : (
           <div className={triage && mode === 'focused' ? 'mx-auto grid w-full max-w-4xl grid-cols-1 items-start gap-3' : 'grid grid-cols-1 items-start gap-3 lg:grid-cols-[19rem_minmax(0,1fr)]'}>
             {mode === 'all' ? (
               <AllDirectory
@@ -330,9 +383,10 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
               />
             ) : triage ? null : <Queue groups={groups} currentId={current.personId} onPick={setPicked} disabled={sending} snoozed={snoozedRows} onWake={(personId) => void unsnooze(personId)} />}
             <div ref={paneRef} data-person-pane className="min-w-0">
-              <PersonPane key={current.personId} personId={current.personId} mediaKey={current.mediaKey} snoozedAt={current.snoozedAt} title={current.title} subtitle={current.subtitle} score={current.score} rung={current.rung} readAlways={mode === 'all'} onSnooze={snooze} onSkip={current.rung === 'accepted_not_messaged' || current.rung === 'drafted_unsent' || current.rung === 'replied_awaiting' ? skip : undefined} campaignId={current.campaignId} memory={memory} focusNext={focusNext} onOpenPerson={onOpenPerson} locked={sending} onSendingChange={onPaneSending} onHoldChange={setHolding} onSent={sent} commands={commands} onToast={setToast} browserBusy={browserBusy} />
+              {paneFor(current)}
             </div>
           </div>
+          )}
         </>
       )}
       <Toast toast={toast} onDone={dismiss} />
@@ -381,11 +435,45 @@ function SnoozedList({ rows, onWake, className = '' }: { rows: readonly SnoozedR
  * Every tracked conversation, newest first unless the reader asks otherwise. Same left column as the queue at desktop
  * widths; on a phone it is a plain vertical list, since swiping here would hide the search and sort controls.
  */
-function AllDirectory({ rows, currentId, search, onSearch, sort, onSort, onPick }: {
+function AllDirectory({ rows, currentId, search, onSearch, sort, onSort, onPick, phone = false }: {
   rows: readonly DirectoryEntry[]; currentId: string; search: string; onSearch: (value: string) => void;
   sort: DirectorySort; onSort: (value: DirectorySort) => void; onPick: (personId: string) => void;
+  /** Phone: search and sort share one row and each person is two lines, so the list is the page. */
+  phone?: boolean;
 }) {
   const input = 'min-h-9 w-full rounded-lg border border-line bg-surface-2 px-2.5 text-sm text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11';
+  if (phone) {
+    return (
+      <aside aria-label="All conversations" className="space-y-2">
+        <div className="flex items-center gap-2">
+          <input type="search" aria-label="Search people" placeholder="Search people" value={search} onChange={(event) => onSearch(event.target.value)} className="h-11 min-w-0 flex-1 rounded-xl bg-surface px-3 text-sm text-ink shadow-[0_0_0_1px_var(--jh-line)] outline-none placeholder:text-ink-muted focus-visible:ring-2 focus-visible:ring-ring" />
+          <select aria-label="Sort people" value={sort} onChange={(event) => onSort(event.target.value as DirectorySort)} className="h-11 w-[9.75rem] shrink-0 rounded-xl bg-surface px-2.5 text-sm font-bold text-ink shadow-[0_0_0_1px_var(--jh-line)] outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            <option value="recent">Most recent</option>
+            <option value="oldest">Oldest first</option>
+            <option value="needs-reply">Needs reply</option>
+          </select>
+        </div>
+        {rows.length === 0 ? <p className="px-2 py-4 text-sm text-ink-muted">No people match that search.</p> : (
+          <ul className="surface-card divide-y divide-line overflow-hidden rounded-2xl bg-surface">
+            {rows.map((row) => (
+              <li key={row.personId} data-directory-row>
+                <button type="button" aria-label={`Open conversation with ${row.title}`} onClick={() => onPick(row.personId)} className="pick-row block min-h-16 w-full px-4 py-2.5 text-left active:bg-surface-2">
+                  <span className="flex items-baseline gap-2">
+                    <b className="min-w-0 flex-1 truncate text-[15px] text-ink">{row.title}</b>
+                    <span className="shrink-0 text-xs tabular-nums text-ink-muted">{formatAge(row.at, new Date())}</span>
+                  </span>
+                  <span className="mt-0.5 flex items-center gap-2">
+                    <span className="shrink-0 rounded-full bg-surface-2 px-2 py-0.5 text-[11px] font-bold text-ink-muted">{row.groupLabel}</span>
+                    <small className="min-w-0 truncate text-[13px] text-ink-muted">{row.subtitle}</small>
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </aside>
+    );
+  }
   return (
     <aside aria-label="All conversations" className="surface-card min-w-0 rounded-2xl bg-surface p-2 lg:sticky lg:top-[calc(var(--jh-sticky-top)+0.25rem)] lg:max-h-[calc(100dvh-var(--jh-sticky-top)-1.5rem)] lg:overflow-y-auto">
       <div className="space-y-2 px-1 pb-2 pt-1">
@@ -488,7 +576,117 @@ function Queue({ groups, currentId, onPick, disabled, snoozed, onWake }: { group
   );
 }
 
-function PersonPane({ personId, mediaKey, title, subtitle, score, rung, readAlways, snoozedAt, onSnooze, onSkip, campaignId, memory, focusNext, onOpenPerson, locked, onSendingChange, onHoldChange, onSent, commands, onToast, browserBusy }: {
+/** What the phone's full-screen detail needs from the list around it. */
+interface PhonePane { onBack: () => void; position: number; count: number; onStep: (delta: 1 | -1) => void }
+
+/**
+ * Phone: the page's controls on one 44px row. The Focused / All switch is all that stays on the page; checking the inbox and
+ * accepted invites are occasional, so they sit behind ⋯ instead of taking three stacked rows of buttons.
+ */
+function PhoneToolbar({ mode, onMode, count, checking, readonly, busyLabel, sending, onCheck }: {
+  mode: 'focused' | 'all'; onMode: (next: 'focused' | 'all') => void; count: number;
+  checking: 'inbox' | 'accepted' | null; readonly: boolean; busyLabel: string | null; sending: boolean; onCheck: (kind: 'inbox' | 'accepted') => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const blocked = checking !== null || readonly || busyLabel !== null || sending;
+  const note = (kind: 'inbox' | 'accepted'): string | undefined =>
+    checking === kind ? 'Checking…' : busyLabel !== null && checking === null ? browserBusyText(busyLabel) : kind === 'inbox' ? 'Reads LinkedIn for new replies.' : 'Finds who accepted your invites.';
+  return (
+    <div className="flex items-center gap-2">
+      <Segmented label="Outreach view" value={mode} options={[['focused', 'Focused'], ['all', 'All']]} onChange={onMode} />
+      {mode === 'all' ? <span data-testid="directory-size" className="whitespace-nowrap text-xs tabular-nums text-ink-muted"><b className="text-ink">{count}</b> people</span> : null}
+      <span className="flex-1" />
+      <button type="button" aria-label="Outreach actions" aria-haspopup="dialog" aria-busy={checking !== null ? true : undefined} onClick={() => setOpen(true)} className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-surface text-ink shadow-[0_0_0_1px_var(--jh-line)] outline-none focus-visible:ring-2 focus-visible:ring-ring active:bg-surface-2">
+        {checking !== null ? <Spinner /> : <Ellipsis className="h-5 w-5" aria-hidden="true" />}
+      </button>
+      <BottomSheet open={open} onClose={() => setOpen(false)} label="Outreach actions" title="Check LinkedIn">
+        <div className="space-y-1 pb-1">
+          <SheetAction disabled={blocked} busy={checking === 'inbox'} note={note('inbox')} onClick={() => { setOpen(false); onCheck('inbox'); }}>Check inbox</SheetAction>
+          <SheetAction disabled={blocked} busy={checking === 'accepted'} note={note('accepted')} onClick={() => { setOpen(false); onCheck('accepted'); }}>Check accepted</SheetAction>
+          {readonly ? <p role="status" className="px-3 pt-2 text-sm text-ink-muted">{READONLY_TEXT}</p> : null}
+        </div>
+      </BottomSheet>
+    </div>
+  );
+}
+
+/**
+ * Phone: the people who need you as one vertical list, a card per group with the people inside it as two-line rows. The
+ * sideways row of 13rem cards hid every group but the first and clipped its headings; this shows what is waiting at a glance.
+ * Tapping a person opens them full screen.
+ */
+function PhoneQueue({ groups, onPick, snoozed, onWake }: { groups: QueueGroup[]; onPick: (personId: string) => void; snoozed: readonly SnoozedRow[]; onWake: (personId: string) => void }) {
+  return (
+    <div className="space-y-3">
+      {groups.map((group) => (
+        <section key={group.id} aria-label={group.label} className="surface-card overflow-hidden rounded-2xl bg-surface">
+          <h2 className="flex items-center justify-between gap-2 px-4 pb-1 pt-3 text-sm font-bold text-ink"><span>{group.label}</span><span className="rounded-full bg-surface-2 px-2 text-xs font-semibold leading-5 tabular-nums text-ink-muted">{group.entries.length}</span></h2>
+          <ul className="divide-y divide-line">
+            {group.entries.map((entry) => (
+              <li key={entry.personId}>
+                <button type="button" onClick={() => onPick(entry.personId)} className="flex min-h-[4.25rem] w-full items-center gap-3 px-4 py-2.5 text-left active:bg-surface-2">
+                  <FitRing fit={entry.score ?? null} size={36}><Media kind="person" mediaKey={entry.mediaKey} label={entry.title} className="h-9 w-9" /></FitRing>
+                  <span className="min-w-0 flex-1">
+                    <b className="block truncate text-[15px] text-ink">{entry.title}</b>
+                    <small className="block truncate text-[13px] text-ink-muted">{entry.subtitle}</small>
+                    {entry.detail === undefined && entry.snoozedAt === undefined ? null : (
+                      <span className="mt-1 flex flex-wrap gap-1">
+                        {entry.detail === undefined ? null : <small className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-bold leading-4 ${TONE_FLAG[group.tone]}`}>{entry.detail}</small>}
+                        {entry.snoozedAt === undefined ? null : <small className="inline-block rounded-full bg-sun-soft px-2 py-0.5 text-[11px] font-bold leading-4 text-sun-ink">{snoozedLabel(entry.snoozedAt)}</small>}
+                      </span>
+                    )}
+                  </span>
+                  <ChevronRight className="h-4 w-4 shrink-0 text-ink-muted" aria-hidden="true" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+      {snoozed.length === 0 ? null : (
+        <details className="px-1">
+          <summary className="flex min-h-11 cursor-pointer items-center px-1 text-sm font-bold text-ink-muted">Snoozed ({snoozed.length})</summary>
+          <SnoozedList rows={snoozed} onWake={onWake} className="mt-1" />
+        </details>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Phone: a person opens as a full screen over the list, with its own header and the actions docked at the bottom. It sits above the
+ * floating section bar (z-40) in the body, so nothing behind it competes for the thumb. Escape and the system Back close it.
+ */
+function PhoneDetail({ onClose, children }: { onClose: () => void; children: React.ReactNode }) {
+  const region = useRef<HTMLDivElement>(null);
+  const close = useRef(onClose);
+  close.current = onClose;
+  useEffect(() => {
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const unlock = lockBodyScroll();
+    region.current?.focus();
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('[role="dialog"]') !== null) return;
+      close.current();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      unlock();
+      if (opener?.isConnected === true) opener.focus();
+    };
+  }, []);
+  return createPortal(
+    <motion.div ref={region} role="region" aria-label="Conversation" tabIndex={-1} data-phone-detail className="fixed inset-0 z-40 flex flex-col bg-canvas outline-none" initial={{ opacity: 0, x: 24 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.2, ease: [0.23, 1, 0.32, 1] }}>
+      <div data-phone-scroll className="min-h-0 flex-1 overflow-y-auto overscroll-contain">{children}</div>
+    </motion.div>,
+    document.body,
+  );
+}
+
+function PersonPane({ personId, mediaKey, title, subtitle, score, rung, readAlways, snoozedAt, onSnooze, onSkip, campaignId, memory, focusNext, onOpenPerson, locked, onSendingChange, onHoldChange, onSent, commands, onToast, browserBusy, phone }: {
+  /** Phone only: the pane is the full-screen detail, with its own compact header and the actions docked at the bottom. */
+  phone?: PhonePane;
   /** What holds the browser, or null: Read thread and draft waits for it. */
   browserBusy: string | null;
   /** Speaks through Outreach's toast, which carries the Undo when a pick replaces the owner's text. */
@@ -771,6 +969,115 @@ function PersonPane({ personId, mediaKey, title, subtitle, score, rung, readAlwa
   const note = data?.notes === null || data?.notes === undefined || data.notes.trim() === '' ? null : data.notes;
   const campaignLine = campaigns.length === 0 ? null : `${campaigns[0]!.company} · ${campaigns[0]!.roleTitle}${campaigns.length > 1 ? ` · +${campaigns.length - 1} more` : ''}`;
 
+  const phoneMessages = convo?.messages.length ?? 0;
+  const isPhonePane = phone !== undefined;
+  // The detail opens on the newest message, like any messaging app: the thread flows in the page, so the page scrolls to its end.
+  useEffect(() => {
+    if (!isPhonePane) return;
+    const scroller = headingRef.current?.closest<HTMLElement>('[data-phone-scroll]');
+    scroller?.scrollTo?.({ top: scroller.scrollHeight });
+  }, [phoneMessages, isPhonePane]);
+  // Phone header: what they do, not the reply snippet the thread shows right below. Falls back to the queue's own line while the page loads.
+  const headline = isPhonePane ? data?.person?.headline?.trim() ?? '' : '';
+  const company = isPhonePane ? data?.person?.company?.trim() ?? '' : '';
+  const role = headline !== '' ? headline : company !== '' ? company : subtitle;
+
+  if (phone !== undefined) {
+    const stepButton = 'inline-flex h-11 w-9 shrink-0 items-center justify-center rounded-full text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40 active:bg-surface-2';
+    const frozen = locked || sending || reviewing;
+    return (
+      <>
+        <section className="flex min-h-full min-w-0 flex-col">
+          <header className="sticky top-0 z-10 flex items-center gap-1 border-b border-line bg-canvas px-2 pb-1.5 pt-[max(0.375rem,env(safe-area-inset-top))]">
+            <button type="button" aria-label="Back to Outreach" disabled={frozen} onClick={phone.onBack} className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40 active:bg-surface-2">
+              <ArrowLeft className="h-5 w-5" aria-hidden="true" />
+            </button>
+            <FitRing fit={fit} size={32}><Media kind="person" mediaKey={mediaKey} label={title} className="h-8 w-8 text-xs" /></FitRing>
+            <div className="ml-1.5 min-w-0 flex-1">
+              <h2 ref={headingRef} tabIndex={-1} className="truncate text-[15px] font-extrabold leading-5 text-ink outline-none">{title}</h2>
+              <small className="block truncate text-xs text-ink-muted">{role}</small>
+            </div>
+            <div className="flex shrink-0 items-center">
+              <button type="button" aria-label="Previous person" disabled={frozen || phone.position <= 1} onClick={() => phone.onStep(-1)} className={stepButton}><ChevronUp className="h-5 w-5" aria-hidden="true" /></button>
+              <span aria-hidden="true" className="min-w-8 text-center text-[11px] font-bold tabular-nums text-ink-muted">{phone.position}/{phone.count}</span>
+              <button type="button" aria-label="Next person" disabled={frozen || phone.position >= phone.count} onClick={() => phone.onStep(1)} className={stepButton}><ChevronDown className="h-5 w-5" aria-hidden="true" /></button>
+            </div>
+          </header>
+          <div className="flex flex-1 flex-col gap-3 px-4 pt-3">
+            {campaignLine === null && onOpenPerson === undefined && snoozedAt === undefined ? null : (
+              <div className="-my-1.5 flex min-h-11 items-center gap-3">
+                {campaignLine === null ? <span className="flex-1" /> : <p data-campaign-line className="min-w-0 flex-1 truncate text-xs text-ink-muted">{campaignLine}</p>}
+                {snoozedAt === undefined ? null : <span className="shrink-0 rounded-full bg-sun-soft px-2 py-0.5 text-xs font-bold text-sun-ink">{snoozedLabel(snoozedAt)}</span>}
+                {onOpenPerson === undefined ? null : <button type="button" disabled={locked} className="inline-flex h-11 shrink-0 items-center px-1 text-sm font-bold text-accent-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50" onClick={() => onOpenPerson(personId)}>Open person →</button>}
+              </div>
+            )}
+            {note === null ? null : <p data-person-note title={note} className="line-clamp-2 rounded-lg bg-surface-2 px-2 py-1 text-xs text-ink-muted"><span className="font-bold text-ink">Your note</span> {note}</p>}
+            {error === null ? null : <p className="text-sm text-coral-ink">{error}</p>}
+            {data === null && error === null ? <p className="text-sm text-ink-muted">Loading…</p> : null}
+            {convo === null ? null : <ThreadView name={title} conversation={convo} flow />}
+            <ComposeView
+              name={title}
+              waiting={waiting}
+              draft={draft}
+              check={check}
+              busy={busy || reviewing}
+              filling={filling || personalizing}
+              editLocked={reviewing || sending}
+              readonly={readonly}
+              browserBusy={browserBusy}
+              error={actionError}
+              onRead={() => void readAndDraft()}
+              onChange={edit}
+              onWriteOwn={writeOwn}
+              onReview={startReview}
+              reviewRef={reviewButton}
+              pickerReady={pickerReady}
+              notHumanized={draft !== null && draft === unhumanizedText}
+              picker={pickerEligible ? (
+                <SayHiSlot
+                  selected={variantId}
+                  busy={reviewing || sending || personalizing}
+                  readonly={readonly}
+                  personalizing={personalizing}
+                  onPick={pickVariant}
+                  onPersonalize={personalize}
+                  onReady={setPickerReady}
+                >
+                  {filling ? <p>Filling…</p> : null}
+                  {!filling && !personalizing && fillNote !== null ? <p>{fillNote}</p> : null}
+                  {stillOpen.length === 0 ? null : <p className="font-bold text-coral-ink">Fill in {stillOpen.join(' and ')} before sending</p>}
+                </SayHiSlot>
+              ) : undefined}
+              dock={{
+                menuTitle: 'Not now',
+                menu: (close) => {
+                  const off = locked || snoozing || reviewing || sending;
+                  return (
+                    <div className="space-y-1 pb-1">
+                      <p className="px-3 pb-0.5 text-xs font-bold text-ink-muted">Snooze</p>
+                      {SNOOZE_CHOICES.map((choice) => <SheetAction key={choice.days} disabled={off} onClick={() => { close(); void snoozeFor(choice.days); }}>{choice.label}</SheetAction>)}
+                      {onSkip === undefined ? null : (
+                        <>
+                          <div aria-hidden="true" className="mx-3 my-1 border-t border-line" />
+                          <SheetAction disabled={off} note="Marks them as not reached out." onClick={() => { close(); void skipPerson(); }}>Skip</SheetAction>
+                        </>
+                      )}
+                    </div>
+                  );
+                },
+              }}
+            />
+          </div>
+        </section>
+        <AnimatePresence>
+          {review === null || readonly || sending ? null : (
+            <ReviewDialog key="review" review={review} sending={sending} error={reviewError} onConfirm={() => void flow.confirm()} onCancel={() => { flow.cancel(); setTimeout(() => reviewButton.current?.focus(), 0); }} />
+          )}
+        </AnimatePresence>
+      </>
+    );
+  }
+
   return (
     <>
       <section className="surface-card card-pad min-w-0 space-y-3 rounded-2xl bg-surface">
@@ -872,11 +1179,57 @@ export interface ComposeViewProps {
   /** Claude's draft failed the humanizer pass: it is shown as it came, and sending it unchanged is refused. */
   notHumanized?: boolean;
   children?: React.ReactNode;
+  /**
+   * Phone: the actions leave the card and dock at the bottom of the screen, in thumb reach, as one primary action and a ⋯ for the rest.
+   * `menu` fills the sheet that ⋯ opens. Without it the draft area is the card it has always been.
+   */
+  dock?: { menu: (close: () => void) => React.ReactNode; menuTitle: string };
 }
 
 /** The draft area: read the thread, edit, and start the review. Pure, so it renders from props. */
-export function ComposeView({ name, waiting, draft, check, checks, busy, editLocked = false, filling = false, readonly, browserBusy = null, error, onRead, onChange, onWriteOwn, onReview, reviewRef, picker, pickerReady = false, notHumanized = false, children }: ComposeViewProps) {
+export function ComposeView({ name, waiting, draft, check, checks, busy, editLocked = false, filling = false, readonly, browserBusy = null, error, onRead, onChange, onWriteOwn, onReview, reviewRef, picker, pickerReady = false, notHumanized = false, children, dock }: ComposeViewProps) {
   const gate = canReview(check, busy || filling || editLocked);
+  const [menuOpen, setMenuOpen] = useState(false);
+  if (dock !== undefined) {
+    return (
+      <div className="flex flex-1 flex-col gap-3">
+        <div className="-my-1.5 flex min-h-11 items-center gap-2">
+          <small className="inline-flex items-center gap-1.5 text-xs font-bold text-ink"><span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${draft === null ? 'bg-ink-muted' : 'bg-sun-ink'}`} />{draft === null ? 'No draft' : 'Draft · not sent'}</small>
+          <span className="flex-1" />
+          {draft === null ? <button type="button" disabled={busy || readonly} className="inline-flex h-11 items-center px-1 text-sm font-bold text-accent-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50" onClick={onWriteOwn}>Write my own</button> : null}
+        </div>
+        {picker === undefined ? null : <div>{picker}</div>}
+        {draft === null ? null : (
+          <div className="pane-swap">
+            <DraftEditor draft={draft} onChange={onChange} check={check} readOnly={editLocked} {...(checks === undefined ? {} : { checks })} onWriteOwn={onWriteOwn} />
+            {notHumanized ? <p role="status" className="pane-swap mt-2 text-xs text-coral-ink">Not humanized: the humanizer pass failed. Edit it before sending; unchanged, it is refused.</p> : null}
+          </div>
+        )}
+        {draft === null && !waiting && !pickerReady ? <p className="text-xs text-ink">Ask your assistant to prepare a first message.</p> : null}
+        {readonly ? <p role="status" className="text-xs text-ink-muted">{READONLY_TEXT}</p> : null}
+        {readonly || draft === null || draft.trim() === '' || gate.reason === null || check === null ? null : <p className="pane-swap text-xs text-ink">{gate.reason}</p>}
+        {error === null || readonly ? null : <p role="alert" className="pane-swap text-sm text-coral-ink">{error.text}</p>}
+        {draft === null ? null : <p className="text-xs text-ink-muted">Nothing sends until you confirm {name} in the review.</p>}
+        <div data-dock className="sticky bottom-0 z-10 -mx-4 mt-auto flex items-center gap-2 border-t border-line bg-canvas px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3">
+          {draft === null ? (
+            waiting ? (
+              <Button type="button" variant="cta" disabled={busy || readonly || (browserBusy !== null && !busy)} title={readonly ? READONLY_TEXT : browserBusy !== null && !busy ? browserBusyText(browserBusy) : undefined} onClick={onRead} className="h-12 flex-1 px-4 text-[15px] disabled:pointer-events-auto disabled:cursor-not-allowed disabled:hover:bg-primary">
+                <span key={busy ? 'busy' : 'idle'} className="swap-in">{busy ? 'Reading…' : 'Read thread and draft'}</span>
+              </Button>
+            ) : <span className="flex-1 text-sm text-ink-muted">{pickerReady ? 'Pick a message to send.' : ''}</span>
+          ) : (
+            <Button ref={reviewRef} type="button" variant="cta" disabled={!gate.enabled || readonly} title={readonly ? READONLY_TEXT : gate.reason ?? undefined} onClick={onReview} className="h-12 flex-1 px-4 text-[15px] disabled:pointer-events-auto disabled:cursor-not-allowed disabled:hover:bg-primary">Review and send</Button>
+          )}
+          <button type="button" aria-label="More actions" aria-haspopup="dialog" aria-expanded={menuOpen} onClick={() => setMenuOpen(true)} className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-surface-2 text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring active:bg-line">
+            <Ellipsis className="h-5 w-5" aria-hidden="true" />
+          </button>
+        </div>
+        <BottomSheet open={menuOpen} onClose={() => setMenuOpen(false)} label="More actions" title={dock.menuTitle}>
+          {dock.menu(() => setMenuOpen(false))}
+        </BottomSheet>
+      </div>
+    );
+  }
   return (
     <div className="rounded-xl border border-line bg-surface-2/60 p-3 sm:p-3.5">
       <small className="inline-flex items-center gap-1.5 text-xs font-bold text-ink"><span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${draft === null ? 'bg-ink-muted' : 'bg-sun-ink'}`} />{draft === null ? 'No draft' : 'Draft · not sent'}</small>
@@ -948,7 +1301,7 @@ const SENTIMENT_CHIP = { positive: 'bg-mint-soft text-mint-ink', neutral: 'bg-su
  * any reply known only from the inbox preview, which is marked as such since reading the whole thread marks it seen.
  * Only real messages are shown, with the overall sentiment of the thread once it has been rated.
  */
-export function ThreadView({ name, conversation: convo }: { name: string; conversation: Conversation }) {
+export function ThreadView({ name, conversation: convo, flow = false }: { name: string; conversation: Conversation; /** Phone: the bubbles flow in the page (the screen scrolls) instead of in a box of their own. */ flow?: boolean }) {
   const preview = convo.messages.some((bubble) => bubble.unopened);
   // The bubbles sit in a window that grows with the screen (a floor and a ceiling), so the actions under it stay on the first
   // screen; it opens on the newest. Once there is more above, the top edge fades instead of cutting a bubble mid-line.
@@ -975,7 +1328,7 @@ export function ThreadView({ name, conversation: convo }: { name: string; conver
       {count === 0 ? (
         <p className="text-sm text-ink-muted">{notSynced ? 'Not synced from LinkedIn yet.' : 'No messages.'}</p>
       ) : (
-        <div ref={windowRef} role="log" aria-label={`Conversation with ${name}`} tabIndex={0} data-more={more} onScroll={(event) => setMore(event.currentTarget.scrollTop > 0)} className="thread-window max-h-[clamp(12rem,calc(100dvh-36rem),40rem)] space-y-2 overflow-y-auto overscroll-contain">
+        <div ref={windowRef} role="log" aria-label={`Conversation with ${name}`} tabIndex={0} data-more={more} onScroll={(event) => setMore(event.currentTarget.scrollTop > 0)} className={`space-y-2 ${flow ? '' : 'thread-window max-h-[clamp(12rem,calc(100dvh-36rem),40rem)] overflow-y-auto overscroll-contain'}`}>
           {convo.messages.map((bubble) => {
             // One heading per run of the same LinkedIn day. A message without a day label (a legacy one) starts no heading and does not end a run.
             const heading = bubble.dayLabel !== undefined && bubble.dayLabel !== day ? bubble.dayLabel : null;

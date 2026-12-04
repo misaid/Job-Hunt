@@ -8,6 +8,7 @@ import { MediaCell } from '@/components/MediaCell';
 import { SortHeader, type SortDirection } from '@/components/SortableHeader';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { fitTone } from '@/lib/board';
+import { useIsPhone } from '@/lib/media';
 import { ringColorFor } from '@/lib/status-tone';
 import { formatCount, formatDate } from '@/lib/format';
 import { statusLabel } from '@/lib/labels';
@@ -71,8 +72,20 @@ function countBy<T>(items: T[], pick: (item: T) => string | null): Map<string, n
   return counts;
 }
 
+/**
+ * The one line under a name on a phone: what they do, where. The headline is the most useful thing to know about a
+ * person, so it leads; the company is added only when the headline does not already name it.
+ */
+function phoneMeta(headline: string, company: string): string {
+  const line = headline.trim();
+  if (line === '') return company;
+  if (company === '' || line.toLowerCase().includes(company.toLowerCase())) return line;
+  return `${line} · ${company}`;
+}
+
 /** Everyone the searches found, best score first — filterable by status and relationship. */
 export default function People({ payload, onOpen, onOpenCampaign, focusIds, onClearFocus }: PeopleProps) {
+  const phone = useIsPhone();
   const [search, setSearch] = useState('');
   type SortKey = 'name' | 'discovered' | 'score';
   const [sort, setSort] = useState<{ key: SortKey; dir: SortDirection } | null>(null);
@@ -249,7 +262,7 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
                 className="w-14 md:w-[6%]"
                 onClick={() => toggleSort('score')}
               />
-              <TableHead className="h-8 w-16 px-1 text-xs md:w-[4%]" />
+              <TableHead className={phone ? 'hidden' : 'h-8 w-16 px-1 text-xs md:w-[4%]'} />
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -276,7 +289,15 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
                     </button>
                   )}
                   {/* On a phone the headline, company and status columns are hidden, so the status pill and the company sit under the name (the name gets the width the status column used). */}
-                  {person.status === null && phoneCompany === '' ? null : (
+                  {phone ? (
+                    // Phone: status pill, then the headline on one line. The relationship is said in words, not by the ring colour alone.
+                    person.status === null && phoneMeta(person.headline, phoneCompany) === '' ? null : (
+                      <span className="mt-0.5 flex min-w-0 items-center gap-2 pl-11 text-xs text-ink-muted">
+                        {person.status === null ? null : <StatusPill status={person.status} className="shrink-0" />}
+                        <span className="min-w-0 truncate">{phoneMeta(person.headline, phoneCompany)}</span>
+                      </span>
+                    )
+                  ) : person.status === null && phoneCompany === '' ? null : (
                     <span className="mt-0.5 flex min-w-0 items-center gap-2 pl-11 text-xs text-ink-muted md:hidden">
                       {person.status === null ? null : <StatusPill status={person.status} className="shrink-0" />}
                       {phoneCompany === '' ? null : <span className="truncate min-w-0">{phoneCompany}</span>}
@@ -320,7 +341,8 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
                     </span>
                   )}
                 </TableCell>
-                <TableCell className="px-1 py-1.5">
+                <TableCell className={phone ? 'hidden' : 'px-1 py-1.5'}>
+                  {phone ? null : (
                   <div className="row-quick flex items-center gap-1">
                     <a
                       href={person.profileUrl}
@@ -335,6 +357,7 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
                     </a>
                     {onOpen ? <ChevronRight className="h-3.5 w-3.5 text-accent-foreground transition-transform duration-150 ease-out group-hover/row:translate-x-0.5 motion-reduce:transition-none motion-reduce:group-hover/row:translate-x-0" aria-hidden="true" /> : null}
                   </div>
+                  )}
                 </TableCell>
               </TableRow>
               );
