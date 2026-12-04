@@ -10,7 +10,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { fitTone } from '@/lib/board';
 import { useIsPhone } from '@/lib/media';
 import { ringColorFor } from '@/lib/status-tone';
-import { formatCount, formatDate } from '@/lib/format';
+import { formatCount, formatDate, phoneMeta } from '@/lib/format';
 import { statusLabel } from '@/lib/labels';
 import type { PeoplePayload } from '../../shared/api-contract';
 
@@ -70,17 +70,6 @@ function countBy<T>(items: T[], pick: (item: T) => string | null): Map<string, n
     counts.set(key, (counts.get(key) ?? 0) + 1);
   }
   return counts;
-}
-
-/**
- * The one line under a name on a phone: what they do, where. The headline is the most useful thing to know about a
- * person, so it leads; the company is added only when the headline does not already name it.
- */
-function phoneMeta(headline: string, company: string): string {
-  const line = headline.trim();
-  if (line === '') return company;
-  if (company === '' || line.toLowerCase().includes(company.toLowerCase())) return line;
-  return `${line} · ${company}`;
 }
 
 /** Everyone the searches found, best score first — filterable by status and relationship. */

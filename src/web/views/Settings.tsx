@@ -102,7 +102,7 @@ export default function Settings({ payload }: SettingsProps) {
         </Section>
 
         <Section title="Send delay & limits">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div className="grid grid-cols-2 gap-x-3 gap-y-4 sm:grid-cols-2 sm:gap-x-4">
             <Field label="Shortest pause between actions" unit="seconds"><NumField min={0} scale={1000} value={form.minDelayMs} onChange={(v) => handleInput('minDelayMs', v)} /></Field>
             <Field label="Longest pause between actions" unit="seconds"><NumField min={0} scale={1000} value={form.maxDelayMs} onChange={(v) => handleInput('maxDelayMs', v)} /></Field>
             <Field label="Note limit" unit="characters"><NumField min={1} value={form.noteMaxChars} onChange={(v) => handleInput('noteMaxChars', v)} /></Field>
@@ -115,7 +115,7 @@ export default function Settings({ payload }: SettingsProps) {
             <input type="checkbox" className="h-4 w-4 cursor-pointer accent-[var(--jh-accent)] pointer-coarse:h-5 pointer-coarse:w-5" checked={form.quietHoursEnabled} onChange={(e) => handleInput('quietHoursEnabled', e.target.checked)} />
             <span>Enable quiet hours</span>
           </label>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div className="grid grid-cols-2 gap-x-3 gap-y-4 sm:grid-cols-2 sm:gap-x-4">
             <Field label="Start hour" unit="0-23"><NumField min={0} max={23} value={form.quietHoursStartHour} onChange={(v) => handleInput('quietHoursStartHour', v)} /></Field>
             <Field label="End hour" unit="0-23"><NumField min={0} max={23} value={form.quietHoursEndHour} onChange={(v) => handleInput('quietHoursEndHour', v)} /></Field>
             <Field label="Timezone" hint="Empty uses this computer's zone."><input type="text" value={form.timezone || ''} onChange={(e) => handleInput('timezone', e.target.value)} placeholder="host zone" /></Field>

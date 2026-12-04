@@ -7,7 +7,8 @@ import { FilterBar, type FilterGroup } from '@/components/FilterBar';
 import { JobCard } from '@/components/JobCard';
 import Board from '@/views/Board';
 import People from '@/views/People';
-import type { JobPayload, JobsPayload, PeoplePayload } from '../../src/shared/api-contract';
+import CampaignDetail from '@/views/CampaignDetail';
+import type { CampaignDetailPayload, JobPayload, JobsPayload, PeoplePayload } from '../../src/shared/api-contract';
 
 /** Everything below is the phone layout: a window under 768px. The desktop markup is covered by the other view tests. */
 function stubPhone(on: boolean): void {
@@ -164,5 +165,30 @@ describe('Phone people', () => {
     const row = document.querySelector('[data-person="p1"]') as HTMLElement;
     expect(row.textContent).not.toContain('Shopify · Shopify');
     expect(row.textContent).not.toContain('@ Shopify · Shopify');
+  });
+});
+
+describe('Phone campaign detail', () => {
+  const campaign: CampaignDetailPayload = {
+    campaign: { id: 'cmp_1', company: 'Acme', roleTitle: 'Data Engineer', status: 'active', archivedAt: null, companyMediaKey: null, targets: 1, contacted: 1, accepted: 1, replied: 0, topScore: 61, jobDescription: '', jobUrl: null, companyUrl: null, companyId: null },
+    jobs: [],
+    targets: [{
+      id: 'p1', personId: 'p1', name: 'Dana Reed', headline: 'Staff Engineer, Payments @ Acme', company: 'Acme', profileSlug: 'dana-reed', profileUrl: 'https://www.linkedin.com/in/dana-reed',
+      degree: 2, relationship: 'none', location: null, score: 61, status: 'new', campaignId: 'cmp_1', campaignRole: 'x', campaignCompany: 'Acme', mediaKey: null,
+      discoveredAt: '2026-10-14T00:00:00.000Z', targetUpdatedAt: '2026-10-15T00:00:00.000Z', bestJobId: null,
+    }],
+  };
+
+  it('says the numbers as one line instead of six chips', () => {
+    render(<CampaignDetail payload={campaign} onBack={() => {}} onOpenPerson={() => {}} />);
+    expect(screen.getByText('1 target · 1 contacted · 1 accepted · 0 replied · top score 61')).toBeTruthy();
+    expect(screen.queryByText('1 contacted')).toBeNull();
+  });
+
+  it('puts the status and headline under the target name and drops the row LinkedIn icon', () => {
+    render(<CampaignDetail payload={campaign} onBack={() => {}} onOpenPerson={() => {}} />);
+    const row = document.querySelector('[data-person="p1"]') as HTMLElement;
+    expect(within(row).getAllByText('Staff Engineer, Payments @ Acme').length).toBeGreaterThan(0);
+    expect(within(row).queryByRole('link', { name: 'Open LinkedIn profile' })).toBeNull();
   });
 });
