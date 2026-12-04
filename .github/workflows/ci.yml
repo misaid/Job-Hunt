@@ -15,4 +15,6 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run build
+      # extension-media-real-chromium.test.ts drives a real Chromium.
+      - run: npx playwright install --with-deps chromium
       - run: npm test
