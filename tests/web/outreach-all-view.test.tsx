@@ -28,10 +28,16 @@ const payload = {
 
 const detail = (id: string, name: string) => ({ person: { id, name }, scoreBreakdown: null, notes: null, campaigns: [], thread: null, interactions: [] }) as unknown as PersonDetailPayload;
 
+/** matchMedia that answers per query, so a test can be a phone, a tablet or a desktop. */
+function stubMedia(matches: (query: string) => boolean): void {
+  vi.stubGlobal('matchMedia', vi.fn((query: string) => ({ matches: matches(query), media: query, addEventListener: vi.fn(), removeEventListener: vi.fn(), addListener: vi.fn(), removeListener: vi.fn(), dispatchEvent: vi.fn() })));
+}
+
 beforeEach(() => {
   scrollIntoView.mockReset();
   Element.prototype.scrollIntoView = scrollIntoView;
-  vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: true, media: '', addEventListener: vi.fn(), removeEventListener: vi.fn(), addListener: vi.fn(), removeListener: vi.fn(), dispatchEvent: vi.fn() })));
+  // A narrow window that is not a phone (768 to 1023px): the two-column layout is off and the pane sits under the list.
+  stubMedia((query) => query.includes('1023'));
   vi.stubGlobal('fetch', vi.fn(async (input: string) => {
     const url = String(input).split('?')[0] as string;
     if (url.startsWith('/api/person/')) {
@@ -107,5 +113,51 @@ describe('Outreach All view', () => {
     expect(count.textContent).toBe('4 people');
     await user.click(screen.getByRole('button', { name: 'All' }));
     expect(count.getAttribute('aria-hidden')).toBe('false');
+  });
+
+  describe('on a phone', () => {
+    beforeEach(() => stubMedia(() => true));
+
+    it('lists the queue as tappable people and opens one full screen, with Back returning to the list', async () => {
+      const user = userEvent.setup();
+      render(<Outreach payload={payload} />);
+      expect(screen.queryByRole('region', { name: 'Conversation' })).toBeNull();
+      await user.click(screen.getByRole('button', { name: /Dana Reed/ }));
+      const detail = await screen.findByRole('region', { name: 'Conversation' });
+      expect(within(detail).getByRole('heading', { level: 2, name: 'Dana Reed' })).toBeTruthy();
+      await user.click(within(detail).getByRole('button', { name: 'Back to Outreach' }));
+      await waitFor(() => expect(screen.queryByRole('region', { name: 'Conversation' })).toBeNull());
+      expect(screen.getByRole('button', { name: /Dana Reed/ })).toBeTruthy();
+    });
+
+    it('steps to the next person from the detail header', async () => {
+      const user = userEvent.setup();
+      render(<Outreach payload={payload} />);
+      await user.click(screen.getByRole('button', { name: /Dana Reed/ }));
+      const detail = await screen.findByRole('region', { name: 'Conversation' });
+      expect(within(detail).getByRole('button', { name: 'Previous person' }).hasAttribute('disabled')).toBe(true);
+      await user.click(within(detail).getByRole('button', { name: 'Next person' }));
+      expect(await within(detail).findByRole('heading', { level: 2, name: 'Bo Low' })).toBeTruthy();
+    });
+
+    it('keeps Check inbox and Check accepted behind one menu button', async () => {
+      const user = userEvent.setup();
+      render(<Outreach payload={payload} />);
+      expect(screen.queryByRole('button', { name: 'Check inbox' })).toBeNull();
+      await user.click(screen.getByRole('button', { name: 'Outreach actions' }));
+      const sheet = await screen.findByRole('dialog', { name: 'Outreach actions' });
+      expect(within(sheet).getByRole('button', { name: /Check inbox/ })).toBeTruthy();
+      expect(within(sheet).getByRole('button', { name: /Check accepted/ })).toBeTruthy();
+    });
+
+    it('opens an All row full screen too', async () => {
+      const user = userEvent.setup();
+      render(<Outreach payload={payload} />);
+      await user.click(screen.getByRole('button', { name: 'All' }));
+      const bo = rows().find((row) => row.textContent?.includes('Bo Low')) as HTMLElement;
+      await user.click(within(bo).getByRole('button', { name: 'Open conversation with Bo Low' }));
+      const detail = await screen.findByRole('region', { name: 'Conversation' });
+      expect(within(detail).getByRole('heading', { level: 2, name: 'Bo Low' })).toBeTruthy();
+    });
   });
 });

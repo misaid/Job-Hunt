@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
-import { Columns3, List } from 'lucide-react';
+import { ChevronDown, Columns3, List, Plus, Search, X } from 'lucide-react';
+import { BottomSheet } from '@/components/BottomSheet';
 import { JobCard } from '@/components/JobCard';
 import { Segmented } from '@/components/Segmented';
 import { Toast, type ToastMessage } from '@/components/Toast';
@@ -9,6 +10,7 @@ import {
   applyStageChange, clearedJobs, createWriteTracker, fitTone, groupByStage, isCleared, nextStage, rejectedJobs, STAGES, stageLabel, type BoardStage,
 } from '@/lib/board';
 import { celebrate } from '@/lib/confetti';
+import { useIsPhone } from '@/lib/media';
 import type { JobPayload, JobsPayload } from '../../shared/api-contract';
 
 export interface BoardProps {
@@ -63,6 +65,7 @@ export default function Board({ payload, onOpenJob, onNudge, now }: BoardProps) 
   const [jobs, setJobs] = useState<JobPayload[]>(payload.jobs);
   // A refresh (or a change made in the job drawer) delivers a new payload to this same, still-mounted board.
   useEffect(() => { setJobs(payload.jobs); }, [payload]);
+  const phone = useIsPhone();
   const [mode, setMode] = useState<'board' | 'list'>('board');
   const [boardQuery, setBoardQuery] = useState('');
   const [toast, setToast] = useState<ToastMessage | null>(null);
@@ -178,6 +181,9 @@ export default function Board({ payload, onOpenJob, onNudge, now }: BoardProps) 
   return (
     <LayoutGroup id="board-view">
       <div className="page-stack">
+        {phone ? (
+          <PhoneBoardBar mode={mode} onMode={setMode} openCount={openCount} openLabel={openLabel} query={boardQuery} onQuery={setBoardQuery} onAdd={add} />
+        ) : (
         <div className="surface-card page-bar">
           <ViewSwitch value={mode} onChange={setMode} />
           <div data-board-open={openCount} role="status" aria-live="polite" aria-label={`${openCount} ${openLabel}`} className="flex items-baseline gap-1.5 whitespace-nowrap">
@@ -199,6 +205,7 @@ export default function Board({ payload, onOpenJob, onNudge, now }: BoardProps) 
           ) : null}
           <AddApplication onAdd={add} />
         </div>
+        )}
         <div data-view-transition className="relative">
           <AnimatePresence mode="popLayout" initial={false}>
             <motion.div
@@ -232,6 +239,7 @@ function Columns({ jobs, onOpenJob, onClear, onAdvance, onDrop, onRestore, onRej
   onNudge?: (job: JobPayload) => void;
   now?: Date;
 }) {
+  const phone = useIsPhone();
   const [over, setOver] = useState<BoardStage | null>(null);
   const [showCleared, setShowCleared] = useState(false);
   const groups = groupByStage(jobs);
@@ -244,9 +252,13 @@ function Columns({ jobs, onOpenJob, onClear, onAdvance, onDrop, onRestore, onRej
   const clock = now ?? new Date();
   return (
     <div className="page-stack">
-      <div className="md:hidden">
-        <Segmented<BoardStage> label="Stage" scroll value={mobileStage} onChange={setMobileStage} options={STAGES.map((stage) => [stage.id, `${stage.name} ${groups[stage.id].length}`] as const)} />
-      </div>
+      {phone ? (
+        <StageTabs value={mobileStage} onChange={setMobileStage} stages={STAGES.map((stage) => ({ id: stage.id, name: stage.name, count: groups[stage.id].length }))} />
+      ) : (
+        <div className="md:hidden">
+          <Segmented<BoardStage> label="Stage" scroll value={mobileStage} onChange={setMobileStage} options={STAGES.map((stage) => [stage.id, `${stage.name} ${groups[stage.id].length}`] as const)} />
+        </div>
+      )}
       <LayoutGroup>
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-5">
           {STAGES.map((stage) => {
@@ -255,7 +267,7 @@ function Columns({ jobs, onOpenJob, onClear, onAdvance, onDrop, onRestore, onRej
               <section
                 key={stage.id}
                 data-stage={stage.id}
-                className={`stage-pane min-h-40 rounded-2xl p-2.5 transition-colors duration-200 max-md:min-h-0 ${mobileStage === stage.id ? '' : 'max-md:hidden'} ${over === stage.id ? 'bg-accent ring-1 ring-inset ring-ring/40' : 'bg-surface-2'}`}
+                className={`stage-pane min-h-40 rounded-2xl p-2.5 transition-colors duration-200 max-md:min-h-0 max-md:bg-transparent! max-md:p-0! ${mobileStage === stage.id ? '' : 'max-md:hidden'} ${over === stage.id ? 'bg-accent ring-1 ring-inset ring-ring/40' : 'bg-surface-2'}`}
               >
                 <h2 tabIndex={-1} data-stage-heading={stage.id} className="mb-2 flex items-center gap-2 whitespace-nowrap px-1 text-sm font-bold text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring max-md:sr-only md:sticky md:top-[var(--jh-sticky-top)] md:z-10 md:-mx-2.5 md:-mt-2.5 md:mb-2.5 md:rounded-t-2xl md:bg-inherit md:px-[22px] md:pb-2.5 md:pt-3 md:after:absolute md:after:inset-x-2.5 md:after:bottom-0 md:after:h-px md:after:bg-line">{stage.name}<span className="text-xs font-semibold tabular-nums text-ink-muted">{column.length}</span></h2>
                 <AnimatePresence mode="popLayout" initial={false}>
@@ -264,7 +276,7 @@ function Columns({ jobs, onOpenJob, onClear, onAdvance, onDrop, onRestore, onRej
                   ))}
                 </AnimatePresence>
                 {column.length === 0 ? (
-                  <p className={`rounded-xl border-2 border-dashed px-3 py-6 text-center text-sm transition-colors duration-200 ${over === stage.id ? 'border-primary/60 text-accent-foreground' : 'border-ink-muted/30 text-ink-muted'}`}>
+                  <p className={`rounded-xl border-2 border-dashed px-3 py-6 text-center text-sm max-md:py-8 transition-colors duration-200 ${over === stage.id ? 'border-primary/60 text-accent-foreground' : 'border-ink-muted/30 text-ink-muted'}`}>
                     {over === stage.id ? 'Drop here' : 'Nothing here'}
                   </p>
                 ) : null}
@@ -349,8 +361,12 @@ export function JobsList({ jobs, onOpenJob, onStage, initialFilter = 'all' }: { 
       return (Date.parse(b.appliedAt ?? b.postedAt ?? '') || 0) - (Date.parse(a.appliedAt ?? a.postedAt ?? '') || 0);
     });
   const total = Math.max(rows.length, jobs.filter(inBoard).length);
+  const phone = useIsPhone();
   return (
     <div className="page-stack">
+      {phone ? (
+        <PhoneListBar query={query} onQuery={setQuery} filter={filter} onFilter={setFilter} sort={sort} onSort={setSort} count={rows.length === total ? `${total} ${total === 1 ? 'application' : 'applications'}` : `${rows.length} of ${total} applications`} />
+      ) : (
       <div className="surface-card page-bar">
         <input
           aria-label="Search jobs"
@@ -363,7 +379,16 @@ export function JobsList({ jobs, onOpenJob, onStage, initialFilter = 'all' }: { 
         <span className="flex-1" />
         <Segmented<ListSort> label="Sort" value={sort} onChange={setSort} options={[['time', 'Newest'], ['alpha', 'A–Z'], ['fit', 'Fit']]} />
       </div>
-      <p className="text-xs text-ink-muted" aria-live="polite">{rows.length === total ? `${total} ${total === 1 ? 'application' : 'applications'}` : `${rows.length} of ${total} applications`}</p>
+      )}
+      <p className={`text-xs text-ink-muted${phone ? ' sr-only' : ''}`} aria-live="polite">{rows.length === total ? `${total} ${total === 1 ? 'application' : 'applications'}` : `${rows.length} of ${total} applications`}</p>
+      {phone ? (
+        <>
+          <ul className="surface-card divide-y divide-line overflow-hidden rounded-2xl bg-surface">
+            {rows.map((job) => <PhoneJobRow key={job.id} job={job} onOpenJob={onOpenJob} onStage={onStage} />)}
+          </ul>
+          {rows.length === 0 ? <p className="p-4 text-center text-sm text-ink-muted">No jobs match.</p> : null}
+        </>
+      ) : (
       <div className="surface-card rounded-2xl bg-surface p-2 sm:overflow-x-auto">
         <table className="block w-full text-sm sm:table">
           <thead className="hidden sm:table-header-group">
@@ -389,16 +414,18 @@ export function JobsList({ jobs, onOpenJob, onStage, initialFilter = 'all' }: { 
         </table>
         {rows.length === 0 ? <p className="p-4 text-center text-sm text-ink-muted">No jobs match.</p> : null}
       </div>
+      )}
     </div>
   );
 }
 
 /** One line of outreach counts for a job row, or nothing when no one has been contacted. Zeros stay quiet. */
-function OutreachCounts({ job }: { job: JobPayload }) {
+function OutreachCounts({ job, className = 'whitespace-nowrap', compact = false }: { job: JobPayload; className?: string; /** Phone: say only what has happened, so the line fits beside the stage. */ compact?: boolean }) {
   if (job.contacted === 0 && job.accepted === 0 && job.replied === 0) return null;
-  const parts: [number, string][] = [[job.contacted, 'contacted'], [job.accepted, 'accepted'], [job.replied, 'replied']];
+  const all: [number, string][] = [[job.contacted, 'contacted'], [job.accepted, 'accepted'], [job.replied, 'replied']];
+  const parts = compact ? all.filter(([count]) => count > 0) : all;
   return (
-    <small className="whitespace-nowrap">
+    <small className={className}>
       {parts.map(([count, label], i) => (
         <span key={label} className={count === 0 ? 'text-ink-muted' : undefined}>{i === 0 ? '' : ' · '}{count} {label}</span>
       ))}
@@ -430,5 +457,166 @@ function AddApplication({ onAdd }: { onAdd: (title: string, company: string) => 
       <button type="submit" className="rounded-xl bg-primary px-3 py-1.5 text-sm font-bold text-primary-foreground pointer-coarse:min-h-11 pointer-coarse:px-5">Add</button>
       <button type="button" className="rounded-xl bg-surface-2 px-3 py-1.5 text-sm font-bold pointer-coarse:min-h-11 pointer-coarse:px-5" onClick={() => setOpen(false)}>Cancel</button>
     </form>
+  );
+}
+
+/**
+ * Phone: the board's whole toolbar on one 44px row. The view switch and the open count on the left, search and Add as icon buttons on
+ * the right. Search opens its field under the row (and stays open while it holds a query); Add opens a sheet. Before this the toolbar
+ * was three stacked rows inside a card and the first job started 436px down the screen.
+ */
+function PhoneBoardBar({ mode, onMode, openCount, openLabel, query, onQuery, onAdd }: {
+  mode: 'board' | 'list'; onMode: (next: 'board' | 'list') => void; openCount: number; openLabel: string;
+  query: string; onQuery: (value: string) => void; onAdd: (title: string, company: string) => Promise<boolean>;
+}) {
+  const [searching, setSearching] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const field = useRef<HTMLInputElement>(null);
+  const open = mode === 'board' && (searching || query !== '');
+  useEffect(() => { if (searching) field.current?.focus(); }, [searching]);
+  const icon = 'inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring active:bg-surface-2';
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center gap-2">
+        <ViewSwitch value={mode} onChange={onMode} />
+        <div data-board-open={openCount} role="status" aria-live="polite" aria-label={`${openCount} ${openLabel}`} className="flex items-baseline gap-1.5 whitespace-nowrap">
+          <b className="text-base font-bold tabular-nums leading-none text-ink">{openCount}</b>
+          <span aria-hidden="true" className="text-xs font-medium text-ink-muted">open</span>
+        </div>
+        <span className="flex-1" />
+        {mode === 'board' ? (
+          <button type="button" aria-label={open ? 'Close search' : 'Search jobs'} aria-expanded={open} className={icon} onClick={() => { if (open) { onQuery(''); setSearching(false); } else setSearching(true); }}>
+            {open ? <X className="h-5 w-5" aria-hidden="true" /> : <Search className="h-5 w-5" aria-hidden="true" />}
+          </button>
+        ) : null}
+        <button type="button" aria-label="Add application" aria-haspopup="dialog" className={`${icon} bg-primary text-primary-foreground active:bg-accent-ink`} onClick={() => setAdding(true)}>
+          <Plus className="h-5 w-5" aria-hidden="true" />
+        </button>
+      </div>
+      {open ? (
+        <input
+          ref={field}
+          type="search"
+          aria-label="Search jobs"
+          placeholder="Search title or company"
+          value={query}
+          onChange={(event) => onQuery(event.target.value)}
+          className="h-11 w-full rounded-xl bg-surface px-3 text-sm shadow-[0_0_0_1px_var(--jh-line)] outline-none placeholder:text-ink-muted focus-visible:ring-2 focus-visible:ring-ring"
+        />
+      ) : null}
+      <AddSheet open={adding} onClose={() => setAdding(false)} onAdd={onAdd} />
+    </div>
+  );
+}
+
+/** Add an application from a sheet: two fields and one clear action, instead of a form that grows inside the toolbar. */
+function AddSheet({ open, onClose, onAdd }: { open: boolean; onClose: () => void; onAdd: (title: string, company: string) => Promise<boolean> }) {
+  const [title, setTitle] = useState('');
+  const [company, setCompany] = useState('');
+  const field = 'h-11 w-full rounded-xl bg-surface-2 px-3 text-sm outline-none placeholder:text-ink-muted focus-visible:ring-2 focus-visible:ring-ring';
+  const submit = async (event: React.FormEvent): Promise<void> => {
+    event.preventDefault();
+    if (title.trim() === '' || company.trim() === '') return;
+    if (await onAdd(title.trim(), company.trim())) { setTitle(''); setCompany(''); onClose(); }
+  };
+  return (
+    <BottomSheet open={open} onClose={onClose} label="Add application" title="Add application">
+      <form className="space-y-2 pb-1" onSubmit={(event) => { void submit(event); }}>
+        <input className={field} aria-label="Job title" placeholder="Job title" autoComplete="off" value={title} onChange={(event) => setTitle(event.target.value)} />
+        <input className={field} aria-label="Company" placeholder="Company" autoComplete="off" value={company} onChange={(event) => setCompany(event.target.value)} />
+        <div className="flex items-center gap-2 pt-1">
+          <button type="button" onClick={onClose} className="inline-flex h-11 flex-1 items-center justify-center rounded-xl bg-surface-2 text-sm font-bold text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring">Cancel</button>
+          <button type="submit" disabled={title.trim() === '' || company.trim() === ''} className="inline-flex h-11 flex-[2] items-center justify-center rounded-xl bg-primary text-sm font-bold text-primary-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50">Add to Applied</button>
+        </div>
+      </form>
+    </BottomSheet>
+  );
+}
+
+/**
+ * Phone: the five stages as one scrolling row of tabs. Each shows its count as a badge, a stage with nothing in it is dimmed so the
+ * work stands out, and the open stage scrolls into view when it changes, so Onsite and Offer are never stranded off the edge.
+ */
+function StageTabs({ value, onChange, stages }: { value: BoardStage; onChange: (next: BoardStage) => void; stages: { id: BoardStage; name: string; count: number }[] }) {
+  const row = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const node = row.current;
+    const open = node?.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (node === null || node === undefined || open === null || open === undefined || typeof node.scrollTo !== 'function') return;
+    node.scrollTo({ left: Math.max(0, open.offsetLeft - (node.clientWidth - open.offsetWidth) / 2), behavior: 'smooth' });
+  }, [value]);
+  return (
+    <div ref={row} role="group" aria-label="Stage" className="-mx-4 flex gap-1.5 overflow-x-auto overscroll-x-contain px-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      {stages.map((stage) => (
+        <button
+          key={stage.id}
+          type="button"
+          aria-pressed={value === stage.id}
+          onClick={() => onChange(stage.id)}
+          className={`inline-flex h-11 shrink-0 items-center gap-2 whitespace-nowrap rounded-full px-4 text-sm font-bold outline-none focus-visible:ring-2 focus-visible:ring-ring ${value === stage.id ? 'bg-primary text-primary-foreground' : 'bg-surface text-ink shadow-[0_0_0_1px_var(--jh-line)]'} ${stage.count === 0 && value !== stage.id ? 'opacity-60' : ''}`}
+        >
+          {stage.name}
+          <span className={`inline-flex min-w-5 items-center justify-center rounded-full px-1.5 text-xs font-bold leading-5 tabular-nums ${value === stage.id ? 'bg-current/15' : 'bg-surface-2 text-ink-muted'}`}>{stage.count}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Phone, List view: search, one scrolling row of stage filters and a single line with the count and the sort. About 140px instead of 230. */
+function PhoneListBar({ query, onQuery, filter, onFilter, sort, onSort, count }: {
+  query: string; onQuery: (value: string) => void; filter: ListFilter; onFilter: (next: ListFilter) => void; sort: ListSort; onSort: (next: ListSort) => void; count: string;
+}) {
+  return (
+    <div className="space-y-2">
+      <input
+        aria-label="Search jobs"
+        type="search"
+        placeholder="Search title or company"
+        value={query}
+        onChange={(event) => onQuery(event.target.value)}
+        className="h-11 w-full rounded-xl bg-surface px-3 text-sm shadow-[0_0_0_1px_var(--jh-line)] outline-none placeholder:text-ink-muted focus-visible:ring-2 focus-visible:ring-ring"
+      />
+      <div className="-mx-4 px-4">
+        <Segmented<ListFilter> label="Stage filter" scroll value={filter} onChange={onFilter} options={[['all', 'Open'], ['campaign_started', 'Campaign started'], ['applied', 'Applied'], ['phone_screen', 'Phone'], ['onsite', 'Onsite'], ['offer', 'Offer'], ['skipped', 'Archived'], ['rejected', 'Rejected']]} />
+      </div>
+      <div className="flex items-center justify-between gap-3 px-1 text-xs text-ink-muted">
+        <span aria-hidden="true" className="tabular-nums">{count}</span>
+        <label className="inline-flex items-center gap-1.5">
+          Sort
+          <select aria-label="Sort" value={sort} onChange={(event) => onSort(event.target.value as ListSort)} className="h-11 rounded-lg bg-transparent pr-1 text-xs font-bold text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            <option value="time">Newest</option>
+            <option value="alpha">A–Z</option>
+            <option value="fit">Fit</option>
+          </select>
+        </label>
+      </div>
+    </div>
+  );
+}
+
+/** Phone, List view: a job as two lines and a stage control, instead of five stacked cells. The title opens the job. */
+function PhoneJobRow({ job, onOpenJob, onStage }: { job: JobPayload; onOpenJob: (id: string) => void; onStage: (id: string, status: string) => void }) {
+  return (
+    <li className="flex items-start gap-3 px-4 py-3">
+      <button type="button" onClick={() => onOpenJob(job.id)} className="min-h-11 min-w-0 flex-1 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        <b className="line-clamp-2 break-words text-[15px] font-extrabold leading-5 text-ink">{job.title}</b>
+        <small className="mt-0.5 block truncate text-xs text-ink-muted">{job.company}{job.location === '' ? '' : ` · ${job.location}`}</small>
+        <OutreachCounts job={job} compact className="mt-0.5 block text-xs" />
+      </button>
+      <div className="flex shrink-0 flex-col items-end gap-1">
+        {job.fit === null ? null : <span className={`text-xs font-bold tabular-nums ${FIT_TEXT[fitTone(job.fit)]}`}>Fit {job.fit}%</span>}
+        {/* A chip you can read at 13px; the real <select> lies over it, invisible, so the native picker still opens (and its 16px text never shows or zooms the page). */}
+        <label className="relative inline-flex h-11 items-center gap-1 rounded-lg bg-surface-2 pl-3 pr-2 text-[13px] font-semibold text-ink focus-within:ring-2 focus-within:ring-ring">
+          <span className="max-w-[8rem] truncate">{STAGES.find((stage) => stage.id === job.status)?.name ?? (job.status === 'rejected' ? 'Rejected' : 'Archived')}</span>
+          <ChevronDown className="h-3.5 w-3.5 shrink-0 text-ink-muted" aria-hidden="true" />
+          <select aria-label={`Stage for ${job.title}`} value={job.status} onChange={(event) => onStage(job.id, event.target.value)} className="absolute inset-0 h-full w-full cursor-pointer opacity-0">
+            {STAGES.map((stage) => <option key={stage.id} value={stage.id}>{stage.name}</option>)}
+            <option value="skipped">Archived</option>
+            {job.status === 'rejected' ? <option value="rejected" disabled>Rejected</option> : null}
+          </select>
+        </label>
+      </div>
+    </li>
   );
 }

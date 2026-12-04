@@ -1,9 +1,11 @@
 import { useRef, useState } from 'react';
 import { motion, useDragControls } from 'motion/react';
-import { ArrowRight, Clock, GripVertical, Info, ThumbsDown, X } from 'lucide-react';
+import { ArrowRight, Clock, Ellipsis, GripVertical, Info, ThumbsDown, X } from 'lucide-react';
+import { BottomSheet, SheetAction } from '@/components/BottomSheet';
 import { Media } from '@/components/Media';
 import { Tip } from '@/components/ui/tooltip';
 import { dropTarget, fitTone, nextStage, stageAge, STAGES, type BoardStage } from '@/lib/board';
+import { useIsPhone } from '@/lib/media';
 import type { JobPayload } from '../../shared/api-contract';
 
 type Tone = ReturnType<typeof fitTone>;
@@ -45,6 +47,7 @@ export interface JobCardProps {
 
 /** One application. Dragging moves it between columns; only the (i) button opens the job panel. */
 export function JobCard({ job, onOpenJob, onClear, onAdvance, onDrop, onHover, onNudge, onReject, now }: JobCardProps) {
+  const phone = useIsPhone();
   const age = stageAge(job, now ?? new Date());
   const next = nextStage(job.status);
   const nextName = STAGES.find((stage) => stage.id === next)?.name;
@@ -84,6 +87,9 @@ export function JobCard({ job, onOpenJob, onClear, onAdvance, onDrop, onHover, o
       className="group relative mb-2.5"
     >
       {/* Motion owns this element's transform while it drags, so the hover rise lives on the face inside it. */}
+      {phone ? (
+        <PhoneJobFace job={job} tone={tone} age={age} nextName={next === null ? undefined : nextName} onOpenJob={onOpenJob} onClear={onClear} onReject={onReject} onNudge={onNudge} onAdvance={onAdvance} />
+      ) : (
       <div
         data-lifting={lifted}
         className="job-card rounded-2xl bg-surface p-3 shadow-[0_0_0_1px_var(--jh-line)] data-[lifting=true]:shadow-[0_0_0_1px_var(--jh-line),0_14px_24px_-12px_var(--jh-scrim)]!"
@@ -180,6 +186,57 @@ export function JobCard({ job, onOpenJob, onClear, onAdvance, onDrop, onHover, o
         </button>
       )}
       </div>
+      )}
     </motion.div>
+  );
+}
+
+type Age = ReturnType<typeof stageAge>;
+
+/**
+ * The phone card: the job and who it is with on two lines, one ⋯ for the actions that remove it from the column, and the move to
+ * the next stage as a quiet link. About 120px tall instead of 190, so a column shows four or five jobs instead of one and a half.
+ * Tapping the title opens the job. Reject and Archive sit behind the menu, away from Details, so a thumb cannot hit them by accident.
+ */
+function PhoneJobFace({ job, tone, age, nextName, onOpenJob, onClear, onReject, onNudge, onAdvance }: {
+  job: JobPayload; tone: Tone; age: Age; nextName: string | undefined;
+  onOpenJob: (id: string) => void; onClear: (id: string) => void; onReject: ((id: string) => void) | undefined; onNudge: ((job: JobPayload) => void) | undefined; onAdvance: (id: string) => void;
+}) {
+  const [menu, setMenu] = useState(false);
+  const place = `${job.company}${job.location === '' ? '' : ` · ${job.location}`}`;
+  return (
+    <div className="job-card rounded-2xl bg-surface pb-1 pl-3 pr-1 pt-3 shadow-[0_0_0_1px_var(--jh-line)]">
+      <div className="flex items-start gap-2.5">
+        <Media kind="company" mediaKey={job.mediaKey} label={job.company} className="h-9 w-9 shrink-0 rounded-lg ring-1 ring-line" />
+        <button type="button" data-job-details={job.id} aria-label={`Details for ${job.title}`} onClick={() => onOpenJob(job.id)} className="min-w-0 flex-1 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          <b className="line-clamp-2 break-words text-[15px] font-extrabold leading-5 text-ink">{job.title}</b>
+          <small className="mt-0.5 block truncate text-xs text-ink-muted">{place}</small>
+        </button>
+        <button type="button" aria-label={`Actions for ${job.title}`} aria-haspopup="dialog" onClick={() => setMenu(true)} className="-mt-2 inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-ink-muted outline-none focus-visible:ring-2 focus-visible:ring-ring active:bg-surface-2">
+          <Ellipsis className="h-5 w-5" aria-hidden="true" />
+        </button>
+      </div>
+      <div className="flex min-h-11 items-center gap-1.5 pr-2">
+        {job.fit === null ? null : <FitPill fit={job.fit} tone={tone} />}
+        {age === null ? null : age.stale ? (
+          <span className={`${PILL} ${FIT_PILL.sun}`}><Clock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />{age.text}</span>
+        ) : <span className="truncate text-xs text-ink-muted">{age.text}</span>}
+        <span className="flex-1" />
+        {age?.stale === true && onNudge !== undefined ? <button type="button" className="inline-flex min-h-11 items-center px-2 text-xs font-bold text-accent-foreground" onClick={() => onNudge(job)}>Nudge</button> : null}
+        {nextName === undefined ? null : (
+          <button type="button" className="inline-flex min-h-11 items-center gap-1 rounded-lg px-2 text-[13px] font-bold text-accent-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring active:bg-accent" onClick={() => onAdvance(job.id)}>
+            Move to {nextName}
+            <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        )}
+      </div>
+      <BottomSheet open={menu} onClose={() => setMenu(false)} label={`Actions for ${job.title}`} title={job.title}>
+        <div className="space-y-1 pb-1">
+          <SheetAction onClick={() => { setMenu(false); onOpenJob(job.id); }}>Details</SheetAction>
+          {onReject === undefined ? null : <SheetAction danger note="Moves it to Rejected. You can restore it." onClick={() => { setMenu(false); onReject(job.id); }}>Mark rejected</SheetAction>}
+          <SheetAction note="Hides it from the board. You can restore it." onClick={() => { setMenu(false); onClear(job.id); }}>Archive</SheetAction>
+        </div>
+      </BottomSheet>
+    </div>
   );
 }

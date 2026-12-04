@@ -617,6 +617,14 @@ button.filter-chip:not(:disabled, .touch-none) {
 [data-sonner-toast].jh-toast [data-close-button] {
   background-color: var(--jh-surface); color: var(--jh-ink-muted); border: 1px solid var(--jh-line);
 }
+/* Phone only: a toast lands over cards of its own colour, so it gets a deeper drop to lift off them, a 15px label, and an Undo that is a real tap target. */
+@media (max-width: 767px) {
+  [data-sonner-toast].jh-toast {
+    box-shadow: 0 0 0 1px var(--jh-line), 0 14px 30px -10px color-mix(in srgb, var(--jh-scrim-ink) 50%, transparent);
+    font-size: 0.9375rem;
+  }
+  [data-sonner-toast].jh-toast [data-button] { height: 2.25rem; padding-inline: 1rem; }
+}
 
 /*
  * Round 4: one card surface.
