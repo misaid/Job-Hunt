@@ -32,16 +32,7 @@ searches several job sources, scores each posting against your profile, tailors
 your resume and cover letter, fills in the application up to the review page, and
 handles LinkedIn outreach. You approve every message and press Submit yourself.
 
-### At a glance
-
-| | |
-|---|---|
-| **What it is** | A Claude Code plugin: skills for the workflow, an MCP server for the tools, and a local dashboard for the overview. |
-| **Stack** | TypeScript on Node 22 · MCP SDK · SQLite (`node:sqlite`) · Playwright · React 19 + Tailwind 4 · motion, cmdk, Sonner, Recharts. |
-| **Quality** | 3,636 tests across 303 files (vitest), type-checked server and web builds, CI on every pull request. |
-| **Interesting problems** | Automating a site that does not want to be automated without sending anything unapproved, scoring and ranking jobs from several unlike sources, and keeping one browser session shared safely between a service and an agent. |
-
-### Engineering highlights
+### Highlights
 
 - **A human gate on every send.** Messages are drafts until you approve them. The
   review step shows exactly what goes out and to whom, binds the approval to that
@@ -63,11 +54,6 @@ handles LinkedIn outreach. You approve every message and press Submit yourself.
 - **A dashboard that earns its place.** Board, Outreach triage with keyboard
   shortcuts, campaigns, people and insights, with a command palette, themed
   light and dark, reduced-motion support and focus handling on every dialog.
-
-> **Heads up.** Automating LinkedIn is against LinkedIn's User Agreement. jobhunt
-> keeps volume low and a human approves every message, which reduces but does not
-> remove the risk of account restriction. Use an account you are willing to risk.
-> It is not affiliated with LinkedIn, Indeed or any job board.
 
 ## Contents
 
