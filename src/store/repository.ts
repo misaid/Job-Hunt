@@ -1099,28 +1099,40 @@ export class Store {
   }
 
   /**
-   * The user says they submitted an application. Moves a new or campaign_started job to applied, makes sure it
-   * has a campaign carrying an appliedAt, and does all of it in one transaction (the calls below join it).
-   * Safe to repeat: a job already applied or further along is returned untouched with alreadyRecorded true.
+   * The user says they submitted an application. Moves a new or campaign_started job to applied.
+   * Gated: the job must already have a saved posting description. Does NOT create/link a campaign;
+   * campaigns are started explicitly. Safe to repeat: a job already applied or further along is
+   * returned untouched with alreadyRecorded true.
    */
-  recordSubmission(jobId: string, opts: { appliedAt?: string } = {}): { job: Job; campaign: Campaign; alreadyRecorded: boolean } {
+  recordSubmission(jobId: string, opts: { appliedAt?: string } = {}): { job: Job; campaign: Campaign | undefined; alreadyRecorded: boolean } {
     const explicitAppliedAt = this.normalizeAppliedAt(opts.appliedAt);
     return this.update(() => {
       const job = this.getJob(jobId);
       if (job.status === 'skipped') {
         throw new AppError('INVALID_INPUT', `Job ${jobId} is cleared`, 'Restore the job first (restore_job), then record the submission.');
       }
+      const description = (job.description ?? '').trim();
+      if (description === '') {
+        const url = (job.url ?? '').trim();
+        const where = url ? `Navigate to ${url} to read the posting` : 'Navigate to the job posting';
+        throw new AppError(
+          'INVALID_INPUT',
+          `Job ${jobId} has no saved description`,
+          `${where}, then call save_job_description with jobId "${jobId}" and the posting text (or call save_job_description with just jobId to fetch a LinkedIn posting URL). Then retry record_submission. Use the job's existing saved data if it already contains the posting text.`,
+        );
+      }
       const alreadyRecorded = job.status !== 'new' && job.status !== 'campaign_started';
       const existing = this.raw().campaigns.find((c) => c.id === job.campaignId);
       if (alreadyRecorded) {
-        return { job, campaign: existing ?? this.addCampaignForJob(jobId), alreadyRecorded };
+        return { job, campaign: existing, alreadyRecorded };
       }
       const appliedAt = explicitAppliedAt ?? this.clock().toISOString();
-      // Giving a new campaign its appliedAt up front keeps it from moving the job to campaign_started on the way.
-      const campaign = existing
-        ? (existing.appliedAt ? existing : this.updateCampaign(existing.id, { appliedAt }))
-        : this.addCampaignForJob(jobId, { appliedAt });
-      return { job: this.setJobStatus(jobId, 'applied'), campaign, alreadyRecorded };
+      const campaign = existing && !existing.appliedAt
+        ? this.updateCampaign(existing.id, { appliedAt })
+        : existing;
+      // Do not create a campaign here; campaigns are started explicitly (create_campaign_from_job / add_campaign_for_job).
+      const updated = this.setJobStatus(jobId, 'applied');
+      return { job: updated, campaign, alreadyRecorded };
     });
   }
 

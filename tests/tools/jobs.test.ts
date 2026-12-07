@@ -204,18 +204,30 @@ describe('save_discovered_job', () => {
 });
 
 describe('record_submission', () => {
-  it('records once and reports alreadyRecorded on the repeat', async () => {
-    const saved = await saveDiscoveredJob(deps, { source: 'indeed', title: 'IT Admin', company: 'Acme' });
+  it('records once and reports alreadyRecorded on the repeat (no campaign auto-created)', async () => {
+    const saved = await saveDiscoveredJob(deps, { source: 'indeed', title: 'IT Admin', company: 'Acme', description: 'Posting text' });
     const first = await recordSubmission(deps, { jobId: saved.job.id });
     expect(first.alreadyRecorded).toBe(false);
     expect(first.job.status).toBe('applied');
+    expect(first.campaign).toBeUndefined();
     const second = await recordSubmission(deps, { jobId: saved.job.id });
     expect(second.alreadyRecorded).toBe(true);
-    expect(second.campaign.id).toBe(first.campaign.id);
-    expect(deps.store.listCampaigns()).toHaveLength(1);
+    expect(second.campaign).toBeUndefined();
+    expect(deps.store.listCampaigns()).toHaveLength(0);
   });
 
   it('rejects an unknown job with NOT_FOUND', async () => {
     await expect(recordSubmission(deps, { jobId: 'job_missing' })).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  });
+
+  it('refuses when description is missing and tells agent to save description', async () => {
+    const saved = await saveDiscoveredJob(deps, { source: 'linkedin', title: 'Dev', company: 'Acme', url: 'https://www.linkedin.com/jobs/view/123/' });
+    await expect(recordSubmission(deps, { jobId: saved.job.id })).rejects.toMatchObject({
+      code: 'INVALID_INPUT',
+      remedy: expect.stringMatching(/save_job_description/),
+    });
+    await expect(recordSubmission(deps, { jobId: saved.job.id })).rejects.toMatchObject({
+      remedy: expect.not.stringMatching(/paste/i),
+    });
   });
 });

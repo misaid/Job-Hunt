@@ -487,59 +487,64 @@ describe('upsertDiscoveredJob', () => {
 });
 
 describe('recordSubmission', () => {
-  it('from new: creates a campaign with appliedAt and marks the job applied', () => {
+  it('from new: marks the job applied and does not create a campaign', () => {
     const { job } = store.upsertJob(raw('5001'));
+    store.setJobDescription(job.id, 'Posting text');
     const result = store.recordSubmission(job.id);
     expect(result.alreadyRecorded).toBe(false);
     expect(result.job.status).toBe('applied');
-    expect(result.job.campaignId).toBe(result.campaign.id);
-    expect(result.campaign.appliedAt).toBe('2026-10-19T12:00:00.000Z');
+    expect(result.job.campaignId).toBeUndefined();
+    expect(result.campaign).toBeUndefined();
     expect(result.job.history).toEqual([{ status: 'applied', at: '2026-10-19T12:00:00.000Z' }]);
-    expect(store.listCampaigns()).toHaveLength(1);
+    expect(store.listCampaigns()).toHaveLength(0);
   });
 
   it('from campaign_started: reuses the campaign and sets appliedAt', () => {
     const { job } = store.upsertJob(raw('5002'));
     const started = store.addCampaignForJob(job.id);
+    store.setJobDescription(job.id, 'Posting text');
     expect(started.appliedAt).toBeUndefined();
     const result = store.recordSubmission(job.id);
     expect(result.alreadyRecorded).toBe(false);
-    expect(result.campaign.id).toBe(started.id);
-    expect(result.campaign.appliedAt).toBe('2026-10-19T12:00:00.000Z');
+    expect(result.campaign?.id).toBe(started.id);
+    expect(result.campaign?.appliedAt).toBe('2026-10-19T12:00:00.000Z');
     expect(result.job.status).toBe('applied');
     expect(result.job.history?.map((entry) => entry.status)).toEqual(['campaign_started', 'applied']);
     expect(store.listCampaigns()).toHaveLength(1);
   });
 
-  it('is idempotent: a second call changes nothing', () => {
+  it('is idempotent: a second call changes nothing and creates no campaign', () => {
     const { job } = store.upsertJob(raw('5003'));
+    store.setJobDescription(job.id, 'Posting text');
     const first = store.recordSubmission(job.id);
     const second = store.recordSubmission(job.id, { appliedAt: '2026-01-01' });
     expect(second.alreadyRecorded).toBe(true);
-    expect(second.campaign.id).toBe(first.campaign.id);
-    expect(second.campaign.appliedAt).toBe(first.campaign.appliedAt);
+    expect(second.campaign).toBeUndefined();
+    expect(first.campaign).toBeUndefined();
     expect(second.job.history).toHaveLength(1);
-    expect(store.listCampaigns()).toHaveLength(1);
+    expect(store.listCampaigns()).toHaveLength(0);
     expect(store.listJobs()).toHaveLength(1);
   });
 
   it.each(['applied', 'phone_screen', 'onsite', 'offer', 'rejected'] as const)('leaves a %s job unchanged', (status) => {
     const { job } = store.upsertJob(raw(`5-${status}`));
+    store.setJobDescription(job.id, 'Posting text');
     store.setJobStatus(job.id, status);
     const result = store.recordSubmission(job.id);
     expect(result.alreadyRecorded).toBe(true);
     expect(result.job.status).toBe(status);
     expect(result.job.history).toHaveLength(1);
-    expect(store.listCampaigns()).toHaveLength(1);
+    expect(result.campaign).toBeUndefined();
+    expect(store.listCampaigns()).toHaveLength(0);
   });
 
-  it('backfills a missing campaign for an already-applied job exactly once', () => {
+  it('does not backfill a campaign for an already-applied job with no campaign', () => {
     const job = store.addAppliedJob({ company: 'Acme', title: 'Dev' });
-    const first = store.recordSubmission(job.id);
-    const second = store.recordSubmission(job.id);
-    expect(first.alreadyRecorded).toBe(true);
-    expect(second.campaign.id).toBe(first.campaign.id);
-    expect(store.listCampaigns()).toHaveLength(1);
+    store.setJobDescription(job.id, 'Posting text');
+    const result = store.recordSubmission(job.id);
+    expect(result.alreadyRecorded).toBe(true);
+    expect(result.campaign).toBeUndefined();
+    expect(store.listCampaigns()).toHaveLength(0);
   });
 
   it('refuses a skipped job and changes nothing', () => {
@@ -550,18 +555,52 @@ describe('recordSubmission', () => {
     expect(store.listCampaigns()).toHaveLength(0);
   });
 
+  it('refuses a job with no saved description and does not mark it applied (gives agent-facing remedy)', () => {
+    const { job } = store.upsertJob(raw('5010'));
+    try {
+      store.recordSubmission(job.id);
+      throw new Error('expected INVALID_INPUT');
+    } catch (e: any) {
+      expect(e.code).toBe('INVALID_INPUT');
+      expect(String(e.message)).toMatch(/description/i);
+      expect(String(e.remedy)).toMatch(/save_job_description/);
+      expect(String(e.remedy)).toMatch(/https:\/\/www\.linkedin\.com\/jobs\/view\/5010/);
+      expect(String(e.remedy)).not.toMatch(/paste/i);
+    }
+    expect(store.getJob(job.id).status).toBe('new');
+    expect(store.listCampaigns()).toHaveLength(0);
+  });
+
+  it('refuses a job with no description and no url with an agent-facing remedy', () => {
+    const nod = store.upsertDiscoveredJob({ source: 'other', title: 'NoUrl', company: 'Acme' });
+    expect(nod.job.url).toBe('');
+    try {
+      store.recordSubmission(nod.job.id);
+      throw new Error('expected INVALID_INPUT');
+    } catch (e: any) {
+      expect(e.code).toBe('INVALID_INPUT');
+      expect(String(e.remedy)).toMatch(/save_job_description/);
+      expect(String(e.remedy)).not.toMatch(/paste/i);
+    }
+    expect(store.getJob(nod.job.id).status).toBe('new');
+  });
+
   it('throws NOT_FOUND for an unknown job', () => {
     expect(() => store.recordSubmission('job_missing')).toThrowError(expect.objectContaining({ code: 'NOT_FOUND' }));
   });
 
-  it('normalizes an explicit appliedAt like other campaigns', () => {
+  it('normalizes an explicit appliedAt on an existing campaign', () => {
     const { job } = store.upsertJob(raw('5005'));
+    store.setJobDescription(job.id, 'Posting text');
+    const started = store.addCampaignForJob(job.id);
     const result = store.recordSubmission(job.id, { appliedAt: '2026-10-01' });
-    expect(result.campaign.appliedAt).toBe('2026-10-01T00:00:00.000Z');
+    expect(result.campaign?.id).toBe(started.id);
+    expect(result.campaign?.appliedAt).toBe('2026-10-01T00:00:00.000Z');
   });
 
   it('rejects a non-date appliedAt without changing the job', () => {
     const { job } = store.upsertJob(raw('5006'));
+    store.setJobDescription(job.id, 'Posting text');
     expect(() => store.recordSubmission(job.id, { appliedAt: 'yesterday-ish' })).toThrowError(expect.objectContaining({ code: 'INVALID_INPUT' }));
     expect(store.getJob(job.id).status).toBe('new');
     expect(store.listCampaigns()).toHaveLength(0);

@@ -31,9 +31,12 @@ Never use `add_applied_job` here: it has no de-duplication and would create the 
 
 Before recording, note the job's current `status` from `list_jobs`: `new` means it never had a campaign; `campaign_started` means a campaign-first flow already sent its connection requests.
 
-### Step 2: Record the Submission
+### Step 2: Save the description, then record the submission
 
-Call `record_submission` with `jobId` (and `appliedAt` only if the user gave another date). It returns `{ job, campaign, alreadyRecorded }`. It sets the job to `applied`, creates its campaign if it has none, and is safe to call twice.
+`record_submission` is gated on a saved posting description and does **not** create a campaign.
+
+1. Make sure the job has a saved description. Check the job (`get_job`/`list_jobs`) and the local `posting.md`. If the description is missing, use the posting text already in saved job data/local files when present; otherwise navigate to the job URL and read the posting, then call `save_job_description` with `jobId` and the `description` you read (or call `save_job_description` with just `jobId` to fetch a LinkedIn posting URL). Do **not** ask the user to paste the posting text.
+2. Call `record_submission` with `jobId` (and `appliedAt` only if the user gave another date). It returns `{ job, campaign, alreadyRecorded }` (`campaign` is the existing linked campaign, or `undefined`; it never creates one). It sets the job to `applied` and is safe to call twice.
 
 - If `alreadyRecorded` is `true`: the job was already applied or further along. Tell the user plainly that it was already recorded and nothing was duplicated: no new job, no new campaign. Make sure the job folder log in Step 3 exists, then stop. No second round of connection requests, no new drafts.
 - If `alreadyRecorded` is `false`: continue.
@@ -56,12 +59,12 @@ Update the job's entry in `DATA_DIR/job-history.md` with the status and date.
 
 ### Step 4: Start or Continue the Campaign
 
-**The job was `campaign_started` before:** the connection requests were sent when the campaign was created. The job simply moves to Applied; this skill sends no second round of requests. Go to Step 5.
+**The job was `campaign_started` before / already has a campaign:** the connection requests were sent when the campaign was created. The job simply moves to Applied; this skill sends no second round of requests. Go to Step 5.
 
-**The job had no campaign (status was `new`):** `record_submission` just created an empty campaign. Do the campaign work now:
+**The job had no campaign:** `record_submission` does not create one. Start outreach only as an explicit, separate step:
 
 1. Call `auth_status`. If `valid` is not `true`, the job is still logged as applied, so say so. The service holds the browser, so `login` refuses while it runs; tell the user to sign in again with this sequence: `node "${CLAUDE_PLUGIN_ROOT}/dist/cli-main.js" service stop`, then `node "${CLAUDE_PLUGIN_ROOT}/dist/cli-main.js" login` (a visible browser window opens on the user's screen, so it needs a display; the user signs in to LinkedIn and the command exits by itself, printing "Session stored."), then `node "${CLAUDE_PLUGIN_ROOT}/dist/cli-main.js" service start`. If the login fails, still start the service again. Then stop here.
-2. Give the campaign its description so drafts use it: call `update_campaign` with `campaignId` (from the result) and `jobDescription` (from `DATA_DIR/jobs/[folder]/posting.md`). If there is no saved posting, ask the user for the description or the URL; skip the update only if they have neither.
+2. Create/link a campaign explicitly (do not rely on `record_submission`). Prefer `create_campaign_from_job` with `jobId` (it fetches/saves the description when needed). If the description is already saved and you need the lean path, `add_campaign_for_job` is fine. The campaign must carry the posting description.
 3. Call `search_people` with `campaignId`. Report the first-degree connections (the people whose `degree` is 1): name and headline.
 4. Send connection requests WITHOUT a note, within the caps of 10 a day and 40 a week by default (`get_settings` shows the real caps and what is left today and this week), exactly as the campaign skill does in its connection request step: `prepare_connection_requests` with `{ personId, campaignId }` for the best-ranked people who are not already connected (default top five per job; tell the user the rest are held back by that default and a later pass can send them), then `send_connection_request` with each `approvalId`, one at a time. Stop on `RATE_LIMITED` or `QUIET_HOURS` and report when sending resumes.
 

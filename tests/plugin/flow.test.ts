@@ -276,9 +276,10 @@ describe('submitted', () => {
     expect(text).toMatch(/no second round/i);
   });
 
-  it('for jobs with no campaign, starts the campaign and sends connection requests within caps', () => {
+  it('for jobs with no campaign, starts the campaign explicitly and sends connection requests within caps', () => {
     expect(text).toMatch(/had no campaign/i);
-    expect(text).toContain('update_campaign');
+    expect(text).toMatch(/does not create a campaign|no campaign/i);
+    expect(text).toMatch(/create_campaign_from_job|add_campaign_for_job/);
     expect(text).toContain('search_people');
     expect(text).toContain('prepare_connection_requests');
     expect(text).toMatch(/WITHOUT a note/);
