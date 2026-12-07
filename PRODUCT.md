@@ -8,7 +8,7 @@ web
 
 ## Users
 
-The primary user is the local operator who installed the J*b Hunt LinkedIn MCP bridge and uses LinkedIn MCP workflows from their own signed-in Google Chrome. They need to know, at a glance, whether the bridge can safely act through their real browser.
+The primary user is the local operator who installed the Job Hunt LinkedIn MCP bridge and uses LinkedIn MCP workflows from their own signed-in Google Chrome. They need to know, at a glance, whether the bridge can safely act through their real browser.
 
 ## Product Purpose
 
@@ -38,7 +38,7 @@ The extension makes an outbound native-messaging connection to a local bridge an
 
 ## Brand Commitments
 
-- Product name: J*b Hunt.
+- Product name: Job Hunt.
 - The interface uses the existing brand mark from `src/web/brand/favicon.svg`: charcoal tile, cream bag, coral asterisk, small sun spark.
 - The existing token system in `src/web/tokens.css` is the incumbent visual authority.
 

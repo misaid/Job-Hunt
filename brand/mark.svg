@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="J*b Hunt"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7A5CFF"/><stop offset="1" stop-color="#5A3BF0"/></linearGradient></defs><rect width="512" height="512" rx="116" fill="url(#g)"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Job Hunt"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7A5CFF"/><stop offset="1" stop-color="#5A3BF0"/></linearGradient></defs><rect width="512" height="512" rx="116" fill="url(#g)"/>
   <path d="M192 196v-24a24 24 0 0 1 24-24h80a24 24 0 0 1 24 24v24" fill="none" stroke="#FFF8EC" stroke-width="28" stroke-linecap="round"/>
   <rect x="96" y="196" width="320" height="208" rx="36" fill="#FFF8EC"/>
   <g stroke="#FF5470" stroke-width="22" stroke-linecap="round"><path d="M256 242v96"/><path d="M214 266l84 48"/><path d="M298 266l-84 48"/></g>

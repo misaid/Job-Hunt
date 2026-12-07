@@ -1,5 +1,5 @@
 ---
-name: J*b Hunt
+name: Job Hunt
 description: A restrained charcoal-and-cream system for a local LinkedIn MCP bridge and its read-only Chrome popup.
 colors:
   brand-charcoal: "#3f3f43"
@@ -84,7 +84,7 @@ components:
     padding: "8px 10px"
 ---
 
-# Design System: J*b Hunt
+# Design System: Job Hunt
 
 ## Overview
 

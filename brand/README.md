@@ -1,6 +1,6 @@
-# J*b Hunt brand
+# Job Hunt brand
 
-A violet squircle holds a cream briefcase. The clasp is the `*` from the name, and a four-point sun spark sits off the top-right corner.
+A violet squircle holds a cream briefcase. The clasp is an asterisk, and a four-point sun spark sits off the top-right corner.
 
 | File | Use |
 | --- | --- |
