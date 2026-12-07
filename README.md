@@ -1,7 +1,22 @@
-# jobhunt
-
 <p align="center">
   <img src="docs/images/banner.svg" alt="Job Hunt" width="100%">
+</p>
+
+<p align="center">The AI job-search assistant for Claude Code, on your own machine.</p>
+
+<p align="center">
+  <a href="#quick-start"><b>Quick start</b></a> ·
+  <a href="#screenshots">Screenshots</a> ·
+  <a href="#example-prompts">Example prompts</a> ·
+  <a href="https://github.com/misaid/linkedin-mcp/wiki">Docs</a> ·
+  <a href="#credits">Credits</a>
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="docs/images/hero-light.png">
+    <img src="docs/images/hero.png" alt="The jobhunt dashboard on desktop, showing the Board with applications by stage, with a phone in front showing the Chat page answering which certifications and languages to learn, after reading the applied jobs and the profile with six tool calls, as a table of four" width="900">
+  </picture>
 </p>
 
 <p align="center">
@@ -16,13 +31,6 @@ that runs on your own machine. Describe the roles you want in plain language. It
 searches several job sources, scores each posting against your profile, tailors
 your resume and cover letter, fills in the application up to the review page, and
 handles LinkedIn outreach. You approve every message and press Submit yourself.
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: light)" srcset="docs/images/hero-light.png">
-    <img src="docs/images/hero.png" alt="The jobhunt dashboard on desktop, showing the Board with applications by stage, with a phone in front showing the Chat page answering which certifications and languages to learn, after reading the applied jobs and the profile with six tool calls, as a table of four" width="900">
-  </picture>
-</p>
 
 ### At a glance
 

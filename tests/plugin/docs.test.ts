@@ -69,8 +69,9 @@ describe('README and wiki structure', () => {
     expect(idx('Install and first run')).toBeLessThan(idx('The background service'));
   });
 
-  it('is named jobhunt, not linkedin-mcp', () => {
-    expect(read(README).split('\n')[0]).toBe('# jobhunt');
+  it('is named Job Hunt (jobhunt), not linkedin-mcp', () => {
+    expect(readme).toMatch(/<img src="docs\/images\/banner\.svg" alt="Job Hunt"/);
+    expect(readme).toContain('**Job Hunt** (`jobhunt`)');
     expect(readme).not.toMatch(/^# LinkedIn Outreach MCP/m);
   });
 
