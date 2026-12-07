@@ -355,6 +355,8 @@ export const QUERY_SHIM_SOURCE = `
         url: location.href,
         title: document.title,
         readyState: document.readyState,
+        visibilityState: document.visibilityState,
+        hasFocus: document.hasFocus(),
         activeElement: activeSummary(),
         dialogs: resolveList('[role="dialog"]').length,
         messageControls,

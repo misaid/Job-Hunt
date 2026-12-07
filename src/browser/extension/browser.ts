@@ -42,6 +42,9 @@ const MESSAGE_CONTROL = {
 };
 const CONFIRM_POLL_MS = 500;
 const CONFIRM_TIMEOUT_MS = 15_000;
+/** How long a Send click gets to visibly register before it is judged swallowed and tried once more. */
+const SEND_REGISTER_MS = 3_000;
+const SEND_REGISTER_POLL_MS = 250;
 const DEFAULT_MAX_MESSAGES = 200;
 const DEFAULT_MAX_STEPS = 25;
 const OLDER_BATCH_WAIT_MS = 2_000;
@@ -1054,7 +1057,13 @@ export class CdpExtensionBrowser implements Browser {
       }
       // LinkedIn's confirmation overlay can cover Send even after Cancel. The shim finds an
       // uncovered point inside the pinned control before CdpPage dispatches trusted mouse input.
-      await this.page.clickVerifiedNode(this.scoped(scope, { role: 'button', nameRegex: SELECTORS.sendButton.source, nameFlags: SELECTORS.sendButton.flags }));
+      const sendButton = this.scoped(scope, { role: 'button', nameRegex: SELECTORS.sendButton.source, nameFlags: SELECTORS.sendButton.flags });
+      await this.page.clickVerifiedNode(sendButton);
+      // A click can be dispatched without LinkedIn acting on it, leaving the approved draft in the box with Send
+      // enabled. Retry exactly once, and only while the editor still holds the exact text and nothing was delivered.
+      if (await this.sendClickWasSwallowed(scope, text, before)) {
+        await this.page.clickVerifiedNode(sendButton);
+      }
       let confirmed = false;
       const confirmationDeadline = this.deadline(CONFIRM_TIMEOUT_MS);
       for (;;) {
@@ -1071,6 +1080,32 @@ export class CdpExtensionBrowser implements Browser {
       throw err;
     } finally {
       if (scope !== undefined) await this.release(scope);
+    }
+  }
+
+  /**
+   * True only when, after the register window, the verified editor still holds exactly the approved text and no
+   * new delivered body appeared. Any other state (editor cleared, bubble gone, unreadable, text changed, delivered)
+   * means the click did something or the page can no longer be trusted, so the caller must not click again.
+   */
+  private async sendClickWasSwallowed(scope: ConversationScope, text: string, before: number): Promise<boolean> {
+    const deadline = this.deadline(SEND_REGISTER_MS);
+    const draftIntact = async (): Promise<boolean | undefined> => {
+      const budget = this.remaining(this.deadline(CONFIRM_TIMEOUT_MS)) ?? CONFIRM_TIMEOUT_MS;
+      try {
+        const bodies = await this.page.text(this.scoped(scope, SELECTORS.sentMessageBody), budget);
+        if (deliveredCount(bodies, text) > before) return false;
+        const draft = (await this.page.text(this.scoped(scope, SELECTORS.messageEditor), budget)).find((value) => value.trim() !== '');
+        return draft !== undefined && draft.trim() === text.trim();
+      } catch {
+        return undefined;
+      }
+    };
+    for (;;) {
+      const intact = await draftIntact();
+      if (intact !== true) return false;
+      if (this.remaining(deadline) === undefined) return true;
+      await this.waitForConversation(SEND_REGISTER_POLL_MS, deadline);
     }
   }
 

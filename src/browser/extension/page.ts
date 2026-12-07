@@ -25,6 +25,12 @@ interface EvaluateResult<T> {
 /** How often to re-probe a control covered by a transient overlay, like Playwright's actionability wait. */
 const CLICK_POLL_MS = 100;
 
+/**
+ * Extra time an in-page promise gets beyond its own duration before the CDP call gives up. Timer-driven
+ * waits run late in a throttled tab, so a tight margin turns slowness into a false failure.
+ */
+const EVAL_SLACK_MS = 3_000;
+
 /** Only actionability failures are worth waiting out; a missing or broken selector must fail fast. */
 const isCoverageError = (message: string): boolean => /is covered by|outside viewport/.test(message);
 
@@ -98,6 +104,18 @@ export class CdpPage {
   }
 
   /**
+   * The owned tab lives in the background, where Chrome reports it hidden: timers are throttled, animation
+   * frames never fire, and Input.dispatchMouseEvent is dropped, so a click on Send silently does nothing.
+   * Focus emulation makes the page behave as visible and focused without raising the tab or taking focus.
+   * It is best effort; the session carries on without it.
+   */
+  async keepVisible(): Promise<void> {
+    await this.transport.send(
+      'Emulation.setFocusEmulationEnabled', { enabled: true }, Math.min(this.timeoutMs, 5_000),
+    ).catch(() => undefined);
+  }
+
+  /**
    * Cancel a blocking JavaScript dialog (for example LinkedIn's unsent-draft beforeunload prompt).
    * Accepting would discard the draft, so always dismiss. No dialog is a normal error and is ignored.
    */
@@ -125,6 +143,7 @@ export class CdpPage {
     await this.cancelBlockingDialog();
     await this.transport.send('Page.enable', {}, this.timeoutMs);
     await this.transport.send('Runtime.enable', {}, this.timeoutMs);
+    await this.keepVisible();
     // Pre-navigation checks need the shim on the current document. A second install after
     // navigation covers the new document when the tab really has to move.
     await this.install();
@@ -173,7 +192,7 @@ export class CdpPage {
 
   /** Give LinkedIn's SPA a bounded moment to paint after DOM-ready, matching headless navigate(). */
   settle(ms = 2_000): Promise<void> {
-    return this.eval<void>(`window.__jobhuntRenderSettle(${ms})`, ms + 1_000);
+    return this.eval<void>(`window.__jobhuntRenderSettle(${ms})`, ms + EVAL_SLACK_MS);
   }
 
   html(): Promise<string> { return this.eval<string>('window.__jobhuntQuery.html()'); }
@@ -231,7 +250,7 @@ export class CdpPage {
         setTimeout(tick, 100);
       };
       tick();
-    })`, timeoutMs + 1_000);
+    })`, timeoutMs + EVAL_SLACK_MS);
   }
 
   waitForSelector(spec: unknown, timeoutMs = 10_000): Promise<boolean> {

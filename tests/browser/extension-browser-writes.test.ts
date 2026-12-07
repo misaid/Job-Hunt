@@ -58,6 +58,8 @@ interface WriteStubOptions {
   bubbleDisappearsOnSend?: boolean;
   /** Simulate LinkedIn replacing a briefly shown wrong bubble with the requested conversation. */
   revealRecipientAfterCounts?: { counts: number; recipient: string; editor?: string };
+  /** Simulate this many Send clicks that LinkedIn swallows without sending (the draft stays put). */
+  dropSendClicks?: number;
   /** Simulate LinkedIn ignoring the first Message click after the overlay is cleared. */
   openMessageAfterClicks?: number;
   /** Simulate LinkedIn reordering bubbles between the recipient read and the pin evaluation. */
@@ -128,6 +130,8 @@ class WriteChannel implements CdpChannel {
   private readonly bubbleDisappearsOnSend: boolean;
   private readonly revealRecipientAfterCounts?: { counts: number; recipient: string };
   private readonly openMessageAfterClicks: number;
+  private sendClicksToDrop: number;
+  sendClickCount = 0;
   private readonly swapBubblesOnPin: boolean;
   private readonly onEvaluate?: (expression: string) => void;
   private readonly pinned = new Map<string, number>();
@@ -159,6 +163,7 @@ class WriteChannel implements CdpChannel {
     this.bubbleDisappearsOnSend = opts.bubbleDisappearsOnSend ?? false;
     this.revealRecipientAfterCounts = opts.revealRecipientAfterCounts;
     this.openMessageAfterClicks = opts.openMessageAfterClicks ?? 1;
+    this.sendClicksToDrop = opts.dropSendClicks ?? 0;
     this.swapBubblesOnPin = opts.swapBubblesOnPin ?? false;
     this.onEvaluate = opts.onEvaluate;
     this.reopenDialogAfterPin = opts.reopenDialogAfterPin ?? false;
@@ -409,6 +414,8 @@ class WriteChannel implements CdpChannel {
     } else if (element.kind === 'restoredNote') {
       this.activeField = 'restoredDraft';
     } else if (element.kind === 'send' && element.bubbleIndex !== undefined) {
+      this.sendClickCount += 1;
+      if (this.sendClicksToDrop > 0) { this.sendClicksToDrop -= 1; return; }
       const bubble = this.bubbles[element.bubbleIndex] as Bubble;
       bubble.bodies = [...(bubble.bodies ?? []), this.lastInsert || bubble.editor || ''];
       this.bubblesAtSend.push([...bubble.bodies]);
@@ -750,6 +757,38 @@ describe('CdpExtensionBrowser writes', () => {
     expect(channel.bubbleRecipients()).toEqual(['Dana Reed']);
   });
 
+  it('clicks Send exactly once when the first click registers', async () => {
+    const { browser, channel } = browserFor({ bubbles: [{ recipient: 'Dana Reed' }] });
+    await expect(browser.sendMessage('dana-reed', 'Hello Dana', 'Dana Reed')).resolves.toMatchObject({ status: 'sent' });
+    expect(channel.sendClickCount).toBe(1);
+  });
+
+  it('clicks Send once more when LinkedIn swallowed the first click and the draft is still there', async () => {
+    const { browser, channel } = browserFor({ bubbles: [{ recipient: 'Dana Reed' }], dropSendClicks: 1 });
+    await expect(browser.sendMessage('dana-reed', 'Hello Dana', 'Dana Reed')).resolves.toMatchObject({ status: 'sent' });
+    expect(channel.sendClickCount).toBe(2);
+    expect(channel.bubbleRecipients()).toEqual(['Dana Reed']);
+  });
+
+  it('never clicks Send a third time when LinkedIn keeps ignoring it', async () => {
+    const { browser, channel } = browserFor({ bubbles: [{ recipient: 'Dana Reed' }], dropSendClicks: 99 });
+    await expect(browser.sendMessage('dana-reed', 'Hello Dana', 'Dana Reed')).resolves.toMatchObject({ status: 'ambiguous' });
+    expect(channel.sendClickCount).toBe(2);
+  }, 30_000);
+
+  it('does not click Send again when the conversation disappears after the click', async () => {
+    vi.useFakeTimers();
+    try {
+      const { browser, channel } = browserFor({ bubbles: [{ recipient: 'Dana Reed' }], bubbleDisappearsOnSend: true });
+      const pending = browser.sendMessage('dana-reed', 'Hello Dana', 'Dana Reed');
+      await vi.advanceTimersByTimeAsync(20_000);
+      await expect(pending).resolves.toMatchObject({ status: 'ambiguous' });
+      expect(channel.sendClickCount).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('retries the profile Message click when LinkedIn ignores the first one', async () => {
     const { browser, channel } = browserFor({
       bubbles: [],
@@ -936,7 +975,8 @@ describe('CdpExtensionBrowser writes', () => {
     await expect(browser.sendMessage('dana-reed', 'Hello Dana', 'Dana Reed')).resolves.toMatchObject({ status: 'ambiguous' });
     const polls = queryExpressions(channel).filter((expression) =>
       expression.includes('msg-s-event-listitem__body') && expression.includes('"pinned"'));
-    expect(polls.length).toBeLessThanOrEqual(2);
+    // The pre-send read, the post-click register check, and at most one confirmation read.
+    expect(polls.length).toBeLessThanOrEqual(3);
   });
 
   it('rejects forbidden characters before navigating', async () => {

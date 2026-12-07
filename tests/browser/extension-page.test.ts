@@ -11,10 +11,12 @@ class ScriptedTransport implements CdpTransport {
   omitFrameEvent = false;
   emitDialogOnNavigate = false;
   evalReply: unknown | ((expression: string) => unknown) | undefined;
+  rejectMethods = new Set<string>();
   private readonly events = new Set<(msg: CdpEvent) => void>();
 
   send(method: string, params?: Record<string, unknown>): Promise<unknown> {
     this.calls.push({ method, params, phase: this.phase });
+    if (this.rejectMethods.has(method)) return Promise.reject(new Error(`${method} unsupported`));
     if (method === 'Page.navigate') {
       queueMicrotask(() => {
         if (this.emitDialogOnNavigate) {
@@ -61,6 +63,22 @@ class ScriptedTransport implements CdpTransport {
 }
 
 describe('CdpPage', () => {
+  it('keeps the page visible without stealing focus, so a background tab can still be driven', async () => {
+    const transport = new ScriptedTransport();
+    await new CdpPage(transport).goto('https://www.linkedin.com/feed/');
+    const focus = transport.calls.find((call) => call.method === 'Emulation.setFocusEmulationEnabled');
+    expect(focus?.params).toEqual({ enabled: true });
+    expect(transport.calls.some((call) => call.method === 'Page.bringToFront')).toBe(false);
+    const order = transport.calls.map((call) => call.method);
+    expect(order.indexOf('Emulation.setFocusEmulationEnabled')).toBeLessThan(order.indexOf('Page.navigate'));
+  });
+
+  it('carries on when focus emulation is unavailable', async () => {
+    const transport = new ScriptedTransport();
+    transport.rejectMethods.add('Emulation.setFocusEmulationEnabled');
+    await expect(new CdpPage(transport).goto('https://www.linkedin.com/feed/')).resolves.toBeUndefined();
+  });
+
   it('does not grant in-page user activation to shim evaluations', async () => {
     const transport = new ScriptedTransport();
     await new CdpPage(transport).eval('1 + 1');
