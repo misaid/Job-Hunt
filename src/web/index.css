@@ -144,11 +144,11 @@
   src: url("./fonts/dm-sans-latin-wght-normal.woff2") format("woff2-variations");
 }
 @font-face {
-  font-family: "Bricolage Grotesque Variable";
+  font-family: "Space Grotesk Variable";
   font-style: normal;
   font-display: swap;
-  font-weight: 200 800;
-  src: url("./fonts/bricolage-grotesque-latin-wght-normal.woff2") format("woff2-variations");
+  font-weight: 300 700;
+  src: url("./fonts/space-grotesk-latin-wght-normal.woff2") format("woff2-variations");
 }
 
 /* In the base layer so a border-<color> utility (border-coral-ink, border-transparent) wins over the default. */
@@ -167,7 +167,7 @@ body {
   text-rendering: optimizeLegibility;
 }
 
-h1, h2, h3, h4 { font-family: "Bricolage Grotesque Variable", "DM Sans Variable", ui-sans-serif, system-ui, sans-serif; }
+h1, h2, h3, h4 { font-family: "Space Grotesk Variable", "DM Sans Variable", ui-sans-serif, system-ui, sans-serif; }
 
 /* Browser surfaces nobody draws, themed from the same palette instead of
    left at the user-agent default. */
@@ -241,7 +241,7 @@ html { -webkit-tap-highlight-color: transparent; }
   min-height: 3.5rem; padding: 0.625rem 0.75rem 0.625rem 1rem;
   border-radius: 1rem; background-color: var(--jh-surface);
 }
-.card-h, .card-sub { font-family: "Bricolage Grotesque Variable", "DM Sans Variable", ui-sans-serif, system-ui, sans-serif; font-weight: 800; color: var(--jh-ink); letter-spacing: -0.01em; }
+.card-h, .card-sub { font-family: "Space Grotesk Variable", "DM Sans Variable", ui-sans-serif, system-ui, sans-serif; font-weight: 700; color: var(--jh-ink); letter-spacing: -0.01em; }
 .card-h { font-size: 1rem; line-height: 1.25rem; }
 .card-sub { font-size: 0.875rem; line-height: 1.25rem; }
 .control-h { height: var(--jh-control); }
@@ -646,7 +646,7 @@ button.filter-chip:not(:disabled, .touch-none) {
 }
 
 /* The card headline face: panels that are not heading elements (the shadcn CardTitle) still use the display font. */
-.card-title { font-family: "Bricolage Grotesque Variable", "DM Sans Variable", ui-sans-serif, system-ui, sans-serif; }
+.card-title { font-family: "Space Grotesk Variable", "DM Sans Variable", ui-sans-serif, system-ui, sans-serif; }
 
 /*
  * A small square that carries one icon (task row state, scheduled tasks heading). The icon colour does the work; the square is the

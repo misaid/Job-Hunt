@@ -12,6 +12,7 @@ import { formatAge } from '@/lib/format';
 import { formatElapsed, useSlowLoad } from '@/lib/elapsed';
 import type { SummaryPayload } from '../../shared/api-contract';
 import { BrandTile } from '@/components/BrandTile';
+import { useBrand } from '@/lib/brand';
 
 interface ShellProps {
   tab: Tab;
@@ -213,6 +214,7 @@ function MoreSheet({ current, onPick, onClose, calm, locked }: { current: Tab; o
 
 export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, refreshing = false, theme, onTheme, goals, nextInterview, browserQueue, disconnected = false, onPalette, immersive = false, navLocked = false, children }: ShellProps) {
   const nav = useRef<HTMLElement>(null);
+  const brand = useBrand();
   // The solid strip behind the section bar appears once the page has scrolled past where the bar sits.
   const sentinel = useRef<HTMLDivElement>(null);
   const [stuck, setStuck] = useState(false);
@@ -272,7 +274,7 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, r
           <span className="shrink-0 rounded-[11px] ring-1 ring-line">
             <BrandTile className="block h-8 w-8 rounded-[10px] md:h-9 md:w-9" />
           </span>
-          <span className="text-2xl font-extrabold leading-8 tracking-tight text-ink md:text-[28px]">J*b Hunt</span>
+          <span className="text-2xl font-extrabold leading-8 tracking-tight text-ink md:text-[28px]">{brand}</span>
         </div>
         {/* Phone: the goals are three equal columns under the brand. From sm up they sit in a row. */}
         <div className="order-3 grid w-full grid-cols-3 items-center gap-x-2 gap-y-2 sm:flex sm:flex-wrap sm:gap-x-3 md:order-2 md:w-auto">

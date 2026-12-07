@@ -3,7 +3,8 @@ import { Command } from 'cmdk';
 import { BarChart3, Briefcase, Columns3, CornerDownLeft, HelpCircle, Megaphone, Search, Send, Settings, User, Users, X, type LucideIcon } from 'lucide-react';
 import { useEndpoint } from '@/lib/api';
 import { useModalFocus } from '@/lib/modal-focus';
-import { GROUP_ORDER, SHORTCUTS, searchEntries, type PaletteData, type PaletteEntry, type PaletteTarget } from '@/lib/palette';
+import { useBrand } from '@/lib/brand';
+import { GROUP_ORDER, shortcuts, searchEntries, type PaletteData, type PaletteEntry, type PaletteTarget } from '@/lib/palette';
 import type { CampaignsPayload, JobsPayload, PeoplePayload } from '../../shared/api-contract';
 
 interface Props {
@@ -20,6 +21,7 @@ const kbdClass = 'rounded-md border border-line bg-surface-2 px-1.5 py-0.5 text-
 
 /** Search-and-jump palette plus the shortcut sheet. Lazy-loaded: it stays out of the first load. */
 export default function CommandPalette({ initial, onClose, onPick }: Props) {
+  const brand = useBrand();
   const [mode, setMode] = useState<'search' | 'help'>(initial);
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
@@ -60,7 +62,7 @@ export default function CommandPalette({ initial, onClose, onPick }: Props) {
               <button type="button" data-autofocus aria-label="Close" onClick={onClose} className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-muted outline-none hover:text-ink focus-visible:ring-2 focus-visible:ring-ring"><X className="h-4 w-4" aria-hidden="true" /></button>
             </div>
             <ul className="divide-y divide-line overflow-y-auto px-4 py-1">
-              {SHORTCUTS.map((row) => (
+              {shortcuts(brand).map((row) => (
                 <li key={row.does} className="flex items-center justify-between gap-3 py-2.5">
                   <div className="min-w-0"><div className="text-sm font-bold">{row.does}</div><div className="text-xs text-ink-muted">{row.scope}</div></div>
                   <span className="flex shrink-0 items-center gap-1">{row.keys.map((key) => <kbd key={key} className="rounded-md border border-line bg-surface-2 px-1.5 py-0.5 text-xs font-bold text-ink">{key}</kbd>)}</span>

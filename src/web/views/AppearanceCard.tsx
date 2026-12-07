@@ -1,5 +1,6 @@
 import { useRef, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { familyPreset, familyToggle, PRESETS, resolvedTheme, setPreset, useAppearance, type ThemePreset, type ThemeSwatch } from '@/lib/appearance';
+import { CENSORED_NAME, PLAIN_NAME, setFilter, useProfanityFilter } from '@/lib/brand';
 import { cn } from '@/lib/utils';
 
 function Miniature({ swatch }: { swatch: ThemeSwatch }) {
@@ -38,6 +39,7 @@ function SwatchPreview({ swatch, companion, variant }: { swatch: ThemeSwatch; co
  */
 export default function AppearanceCard() {
   const { preset, theme } = useAppearance();
+  const filterOn = useProfanityFilter();
   const group = useRef<HTMLDivElement>(null);
 
   const onKey = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
@@ -54,6 +56,7 @@ export default function AppearanceCard() {
   };
 
   return (
+    <div className="space-y-4">
     <section aria-labelledby="themes-title" className="surface-card card-pad grid gap-4 rounded-2xl bg-surface md:grid-cols-[13rem_minmax(0,52rem)] md:gap-8">
       <div>
         <h2 id="themes-title" className="card-h">Themes</h2>
@@ -113,5 +116,37 @@ export default function AppearanceCard() {
         </div>
       </div>
     </section>
+    <section aria-labelledby="filter-title" className="surface-card card-pad grid gap-4 rounded-2xl bg-surface md:grid-cols-[13rem_minmax(0,52rem)] md:gap-8">
+      <div>
+        <h2 id="filter-title" className="card-h">Profanity &amp; Slur Filter</h2>
+        <p className="mt-1 text-[13px] leading-snug text-ink-muted">Some words are not for polite company. Your pick stays in this browser.</p>
+      </div>
+      <div className="min-w-0">
+        <div className="flex items-center justify-between gap-4">
+          <div className="min-w-0">
+            <span id="filter-label" className="text-[13px] font-semibold text-ink">Filter profanity and slurs</span>
+            <p id="filter-note" className="mt-0.5 text-xs leading-snug text-ink-muted">
+              {filterOn ? `On. This app calls itself ${CENSORED_NAME}.` : `Off. This app calls itself ${PLAIN_NAME}.`}
+            </p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={filterOn}
+            aria-labelledby="filter-label"
+            aria-describedby="filter-note"
+            data-profanity-filter
+            onClick={() => setFilter(!filterOn)}
+            className={cn(
+              'relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border border-line outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none',
+              filterOn ? 'bg-primary' : 'bg-surface-2',
+            )}
+          >
+            <span aria-hidden="true" className={cn('absolute left-0.5 h-5 w-5 rounded-full bg-surface shadow transition-transform motion-reduce:transition-none', filterOn ? 'translate-x-[22px]' : 'translate-x-0 bg-ink-muted')} />
+          </button>
+        </div>
+      </div>
+    </section>
+    </div>
   );
 }

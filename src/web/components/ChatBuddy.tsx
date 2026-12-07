@@ -3,6 +3,7 @@ import { ChevronDown, Maximize2, Plus, X } from 'lucide-react';
 import { ChatComposer, ChatErrorNote, ChatSuggestions, ChatThread, ChatUnavailable, composerDisabledReason, lastRunOf, RunInfo } from '@/components/ChatThread';
 import { ChatList } from '@/components/ChatList';
 import { BrandTile } from '@/components/BrandTile';
+import { CENSORED_NAME, useBrand } from '@/lib/brand';
 import DraftReview from '@/components/DraftReview';
 import { chatTitleOf, finishOf, modelLabel, useChat, type DraftView } from '@/lib/chat';
 import { isTypingTarget } from '@/lib/outreach';
@@ -25,8 +26,8 @@ const RECENT = 6;
 type Phase = 'closed' | 'entering' | 'open' | 'leaving';
 
 /** The buddy's name, plus "new reply" while a finished answer waits unread (the dot says the same, visually). */
-export function buddyLabel(newReply: boolean): string {
-  return newReply ? 'Ask J*b Hunt, new reply' : 'Ask J*b Hunt';
+export function buddyLabel(newReply: boolean, brand: string = CENSORED_NAME): string {
+  return newReply ? `Ask ${brand}, new reply` : `Ask ${brand}`;
 }
 
 export interface ChatBuddyProps {
@@ -40,6 +41,7 @@ export interface ChatBuddyProps {
 }
 
 export default function ChatBuddy({ tab, onExpand, onOpenSettings, onSent, onOpenJob }: ChatBuddyProps) {
+  const brand = useBrand();
   const chat = useChat();
   const { reload } = chat;
   const [phase, setPhase] = useState<Phase>('closed');
@@ -201,7 +203,7 @@ export default function ChatBuddy({ tab, onExpand, onOpenSettings, onSent, onOpe
           type="button"
           className="buddy outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
           data-mood={mood}
-          aria-label={buddyLabel(newReply)}
+          aria-label={buddyLabel(newReply, brand)}
           aria-haspopup="dialog"
           aria-expanded={expanded}
           aria-controls={visible ? popId : undefined}
@@ -217,7 +219,7 @@ export default function ChatBuddy({ tab, onExpand, onOpenSettings, onSent, onOpe
           ref={popRef}
           id={popId}
           role="dialog"
-          aria-label="Ask J*b Hunt"
+          aria-label={`Ask ${brand}`}
           data-chat-popover
           data-open={phase === 'open'}
           data-instant={instant}

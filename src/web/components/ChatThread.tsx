@@ -613,7 +613,7 @@ export function ChatSuggestions({ onPick, compact = false }: { onPick: (text: st
   return (
     <div className={cn('chat-col flex h-full flex-col justify-center', compact ? 'chat-col-compact gap-4 py-5' : 'gap-6 py-10')}>
       <div className={compact ? 'text-center' : ''}>
-        <p className={cn('font-[Bricolage_Grotesque_Variable,DM_Sans_Variable,sans-serif] font-extrabold tracking-tight text-ink', compact ? 'text-lg' : 'text-2xl sm:text-[1.75rem]')}>What should we look at?</p>
+        <p className={cn('font-[Space_Grotesk_Variable,DM_Sans_Variable,sans-serif] font-bold tracking-tight text-ink', compact ? 'text-lg' : 'text-2xl sm:text-[1.75rem]')}>What should we look at?</p>
         <p className={cn('mt-1.5 text-sm text-ink-muted', compact ? 'mx-auto max-w-xs' : 'max-w-md')}>Chat reads your jobs, people and replies, and can write drafts. It never sends: drafts wait for you here.</p>
       </div>
       <div className={cn('grid gap-2', compact ? 'grid-cols-1' : 'sm:grid-cols-2')}>

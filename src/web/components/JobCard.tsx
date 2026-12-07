@@ -216,15 +216,15 @@ function PhoneJobFace({ job, tone, age, nextName, onOpenJob, onClear, onReject, 
           <Ellipsis className="h-5 w-5" aria-hidden="true" />
         </button>
       </div>
-      <div className="flex min-h-11 items-center gap-1.5 pr-2">
+      <div className="flex min-h-11 flex-wrap items-center gap-x-1.5 pr-2">
         {job.fit === null ? null : <FitPill fit={job.fit} tone={tone} />}
         {age === null ? null : age.stale ? (
           <span className={`${PILL} ${FIT_PILL.sun}`}><Clock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />{age.text}</span>
         ) : <span className="truncate text-xs text-ink-muted">{age.text}</span>}
         <span className="flex-1" />
-        {age?.stale === true && onNudge !== undefined ? <button type="button" className="inline-flex min-h-11 items-center px-2 text-xs font-bold text-accent-foreground" onClick={() => onNudge(job)}>Nudge</button> : null}
+        {age?.stale === true && onNudge !== undefined ? <button type="button" className="inline-flex min-h-11 shrink-0 items-center px-2 text-xs font-bold text-accent-foreground" onClick={() => onNudge(job)}>Nudge</button> : null}
         {nextName === undefined ? null : (
-          <button type="button" className="inline-flex min-h-11 items-center gap-1 rounded-lg px-2 text-[13px] font-bold text-accent-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring active:bg-accent" onClick={() => onAdvance(job.id)}>
+          <button type="button" className="inline-flex min-h-11 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2 text-[13px] font-bold text-accent-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring active:bg-accent" onClick={() => onAdvance(job.id)}>
             Move to {nextName}
             <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
           </button>

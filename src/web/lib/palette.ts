@@ -1,3 +1,4 @@
+import { CENSORED_NAME } from './brand.js';
 import { TABS, type Tab } from './tabs.js';
 import type { CampaignRow, JobPayload, PersonPayload } from '../../shared/api-contract.js';
 
@@ -118,14 +119,19 @@ export function globalShortcut(event: { key: string; ctrlKey: boolean; metaKey: 
 }
 
 /** The shortcuts the help sheet lists. */
-export const SHORTCUTS: readonly { keys: readonly string[]; does: string; scope: string }[] = [
+export function shortcuts(brand: string = CENSORED_NAME): readonly { keys: readonly string[]; does: string; scope: string }[] {
+  return [
   { keys: ['Ctrl/⌘', 'K'], does: 'Open search, jump or start a new chat', scope: 'Anywhere' },
   { keys: ['?'], does: 'Show this sheet', scope: 'Anywhere, outside a field' },
   { keys: ['Esc'], does: 'Close a sheet, drawer or search', scope: 'Anywhere' },
-  { keys: ['/'], does: 'Ask J*b Hunt (opens the small chat in the corner)', scope: 'Anywhere outside a field, except Chat' },
+  { keys: ['/'], does: `Ask ${brand} (opens the small chat in the corner)`, scope: 'Anywhere outside a field, except Chat' },
   { keys: ['J'], does: 'Next person', scope: 'Outreach, triage on' },
   { keys: ['K'], does: 'Previous person', scope: 'Outreach, triage on' },
   { keys: ['D'], does: 'Read the thread and draft a reply', scope: 'Outreach, triage on' },
   { keys: ['R'], does: 'Review the draft (opens the check before any send)', scope: 'Outreach, triage on' },
   { keys: ['S'], does: 'Snooze this person', scope: 'Outreach, triage on' },
-];
+  ];
+}
+
+/** The sheet as written with the filter on; the palette itself asks for the current name. */
+export const SHORTCUTS = shortcuts();

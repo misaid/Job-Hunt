@@ -8,6 +8,7 @@ import Shell from '@/components/Shell';
 import { Toast, type ToastMessage } from '@/components/Toast';
 import { useEndpoint, postJson, useServerLiveness } from '@/lib/api';
 import { ChatProvider, useChat, type DraftView } from '@/lib/chat';
+import { useBrand } from '@/lib/brand';
 import { usePersonActions } from '@/lib/person-actions';
 import { ActionsAvailableContext } from '@/lib/actions-available';
 import { afterLoad, lazyView } from '@/lib/lazy-views';
@@ -101,6 +102,7 @@ function PersonPageHost({ personId, onReload, onChanged, ...detail }: Omit<Compo
 }
 
 export default function App() {
+  const brand = useBrand();
   // The URL hash carries the tab and the open campaign or person, so a reload, a bookmark and Back all work.
   const [initial] = useState(() => parseHash(window.location.hash));
   const [tab, setTab] = useState<Tab>(initial.tab);
@@ -173,9 +175,9 @@ export default function App() {
   useEffect(() => {
     const before = document.title;
     const label = TABS.find((entry) => entry.id === tab)?.label;
-    if (label !== undefined) document.title = `${label} · J*b Hunt`;
+    if (label !== undefined) document.title = `${label} · ${brand}`;
     return () => { document.title = before; };
-  }, [tab]);
+  }, [tab, brand]);
   useEffect(() => {
     // Not in the first moments of the load: a short wait after it, or at once on the first sign of the reader reaching for a tab.
     let started = false;
