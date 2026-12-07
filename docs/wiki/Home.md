@@ -6,7 +6,7 @@ Describe the roles you want in plain language. jobhunt searches several job sour
 
 > **Heads up:** automating LinkedIn is against LinkedIn's User Agreement. jobhunt keeps volume low (10 connection requests a day, 40 a week) and a human approves every message, which reduces but does not remove the risk of account restriction. Use an account you are willing to risk. It is not affiliated with LinkedIn, Indeed or any job board.
 
-![The J*b Hunt dashboard Board tab](images/dashboard-board.png)
+![The Job Hunt dashboard Board tab](https://raw.githubusercontent.com/misaid/linkedin-mcp/main/docs/images/board.png)
 
 ## The flow in six lines
 

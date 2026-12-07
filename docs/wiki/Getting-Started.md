@@ -12,7 +12,7 @@ npx tsx scripts/demo-dashboard.ts 8899
 
 Open the address it prints (it ends in `?t=demo-token`) and try the tabs: Board, Outreach (turn on Triage mode), Campaigns, People, Insights, Settings. Press Ctrl/Cmd-K to search and jump to any tab, job, person or campaign (`?` lists the keyboard shortcuts). Press Ctrl+C to stop and delete the fake data.
 
-![Outreach tab with a reply open and a draft ready](images/dashboard-outreach.png)
+![Outreach tab with a reply open and a draft ready](https://raw.githubusercontent.com/misaid/linkedin-mcp/main/docs/images/outreach.png)
 
 ## Quick start
 

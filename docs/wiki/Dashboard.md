@@ -4,7 +4,7 @@ The installed service serves it. Run `jobhunt open` to print the address with it
 
 `npm run dashboard` is a standalone variant over the same state file for a checkout with no service. It never opens a browser and uses the same port, so it cannot run while the service is up unless you set `LINKEDIN_MCP_DASHBOARD_PORT` to a free port.
 
-![Board tab: applied jobs as a kanban](images/dashboard-board.png)
+![Board tab: applied jobs as a kanban](https://raw.githubusercontent.com/misaid/linkedin-mcp/main/docs/images/board.png)
 
 Tabs (each has its own URL hash, so a reload or the Back button returns you to it,
 including an open campaign or person): **Board** (applied jobs as a kanban or list,
@@ -44,19 +44,19 @@ it is not a defence against another program running as you.
 ## Tabs at a glance
 
 ### Outreach
-![Outreach tab](images/dashboard-outreach.png)
+![Outreach tab](https://raw.githubusercontent.com/misaid/linkedin-mcp/main/docs/images/outreach.png)
 
 ### Campaigns
-![Campaigns tab](images/dashboard-campaigns.png)
+![Campaigns tab](https://raw.githubusercontent.com/misaid/linkedin-mcp/main/docs/images/campaigns.png)
 
 ### People
-![People tab](images/dashboard-people.png)
+![People tab](https://raw.githubusercontent.com/misaid/linkedin-mcp/main/docs/images/people.png)
 
 ### Insights
-![Insights tab](images/dashboard-insights.png)
+![Insights tab](https://raw.githubusercontent.com/misaid/linkedin-mcp/main/docs/images/insights.png)
 
 ### Settings
-![Settings tab](images/dashboard-settings.png)
+![Settings tab](https://raw.githubusercontent.com/misaid/linkedin-mcp/main/docs/images/settings.png)
 
 Settings has four sections: **Limits** (caps, goals, delays, quiet hours), **Prompts** (below), **Variants**, and **Usage & tokens**. What you tune comes first and the read-only numbers last.
 
@@ -69,9 +69,9 @@ The theme follows your system and can be switched from the header. The layout ad
 - Campaign cards stack in one column, and People and the campaign target list show the company under each name.
 - Buttons and filters are at least 40px tall, and form fields are 16px so the phone does not zoom in when you tap one.
 
-![Board tab in dark mode](images/dashboard-board-dark.png)
+![Board tab in dark mode](https://raw.githubusercontent.com/misaid/linkedin-mcp/main/docs/images/board-dark.png)
 
-![Outreach tab at phone width](images/dashboard-outreach-phone.png)
+![Outreach tab at phone width](https://raw.githubusercontent.com/misaid/linkedin-mcp/main/docs/images/outreach-phone.png)
 
 ## Dashboard actions
 

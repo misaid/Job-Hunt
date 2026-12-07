@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Copies docs/wiki/*.md to the GitHub wiki repo and pushes. Images are kept in the wiki repo and not touched.
+# Copies docs/wiki/*.md to the GitHub wiki repo and pushes. The pages link to screenshots in the main repo by raw GitHub URL, so no images go to the wiki repo.
 # Usage: scripts/sync-wiki.sh [path-to-wiki-clone]   (clones to a temp dir when omitted)
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"

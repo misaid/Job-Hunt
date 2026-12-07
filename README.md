@@ -1,7 +1,7 @@
 # jobhunt
 
 <p align="center">
-  <img src="docs/images/banner.svg" alt="J*b Hunt" width="100%">
+  <img src="docs/images/banner.svg" alt="Job Hunt" width="100%">
 </p>
 
 <p align="center">
@@ -11,14 +11,17 @@
   <img alt="Built with" src="https://img.shields.io/badge/built%20with-TypeScript%20%C2%B7%20MCP%20%C2%B7%20React-orange">
 </p>
 
-**jobhunt** (J\*b Hunt) is an AI job-search assistant for [Claude Code](https://claude.com/claude-code)
+**Job Hunt** (`jobhunt`) is an AI job-search assistant for [Claude Code](https://claude.com/claude-code)
 that runs on your own machine. Describe the roles you want in plain language. It
 searches several job sources, scores each posting against your profile, tailors
 your resume and cover letter, fills in the application up to the review page, and
 handles LinkedIn outreach. You approve every message and press Submit yourself.
 
 <p align="center">
-  <img src="docs/images/board.png" alt="The Board: applications in columns from Campaign started to Offer, each card showing a fit score, how long it has gone without a reply and the next move" width="900">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="docs/images/hero-light.png">
+    <img src="docs/images/hero.png" alt="The jobhunt dashboard on desktop, showing the Board with applications by stage, with a phone in front showing the Chat page answering which certifications and languages to learn, after reading the applied jobs and the profile with six tool calls, as a table of four" width="900">
+  </picture>
 </p>
 
 ### At a glance
@@ -27,7 +30,7 @@ handles LinkedIn outreach. You approve every message and press Submit yourself.
 |---|---|
 | **What it is** | A Claude Code plugin: skills for the workflow, an MCP server for the tools, and a local dashboard for the overview. |
 | **Stack** | TypeScript on Node 22 · MCP SDK · SQLite (`node:sqlite`) · Playwright · React 19 + Tailwind 4 · motion, cmdk, Sonner, Recharts. |
-| **Quality** | 2,846 tests across 258 files (vitest), type-checked server and web builds, CI on every pull request. |
+| **Quality** | 3,636 tests across 303 files (vitest), type-checked server and web builds, CI on every pull request. |
 | **Interesting problems** | Automating a site that does not want to be automated without sending anything unapproved, scoring and ranking jobs from several unlike sources, and keeping one browser session shared safely between a service and an agent. |
 
 ### Engineering highlights
@@ -109,12 +112,12 @@ bulk or high-volume outreach.
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/images/outreach.png" alt="Outreach: the queue of replies waiting, the open thread with a draft button, and why this person scored 82"><br><sub><b>Outreach</b>: who replied, what they said, and a draft that waits for you.</sub></td>
+    <td width="50%"><img src="docs/images/outreach.png" alt="Outreach: the queue of replies waiting and the open thread with a draft button, with the person's fit score of 82 on their avatar"><br><sub><b>Outreach</b>: who replied, what they said, and a draft that waits for you.</sub></td>
     <td width="50%"><img src="docs/images/campaigns.png" alt="Campaigns: one card per company and role showing targets, contacted, accepted and replied counts"><br><sub><b>Campaigns</b>: one card per company, from targets found to replies.</sub></td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/images/insights.png" alt="Insights: accept and reply rates, a send-time heatmap, the job pipeline and what needs attention"><br><sub><b>Insights</b>: accept and reply rates, when your sends land, and what needs you.</sub></td>
-    <td width="50%"><img src="docs/images/banner.svg" alt="J*b Hunt banner"><br><sub><b>Open source</b>: MIT, written in TypeScript.</sub></td>
+    <td width="50%"><img src="docs/images/insights.png" alt="Insights: accept and reply rates, a send-time heatmap, the job pipeline and what needs attention"><br><sub><b>Insights</b>: accept and reply rates, send times, and what needs you.</sub></td>
+    <td width="50%"><img src="docs/images/board.png" alt="The Board: applications in columns from Campaign started to Offer, each card showing a fit score, how long it has gone without a reply and the next move"><br><sub><b>Board</b>: every application by stage, with the next move on each card.</sub></td>
   </tr>
 </table>
 
