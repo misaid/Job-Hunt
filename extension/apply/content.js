@@ -178,7 +178,7 @@
     return relay({
       type: 'jobhunt:apply',
       op: 'context',
-      query: { url: location.href, company: companyGuess() },
+      query: { url: location.origin + location.pathname, company: companyGuess() },
     }).then(function (res) {
       var ctx = okBody(res);
       if (!ctx) {

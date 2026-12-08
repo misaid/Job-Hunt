@@ -137,6 +137,14 @@ describe('engine extractFields', () => {
   });
 });
 
+describe('engine hidden upload widgets', () => {
+  it('still extracts a display:none file input but not other hidden fields', () => {
+    const { doc, api } = loadEngine('<html><body><form><label for="r">Resume/CV</label><input id="r" type="file" style="display:none"><div style="display:none"><label for="e">Email</label><input id="e" type="email"></div></form></body></html>');
+    const fields = api.extractFields(doc);
+    expect(fields.map((f: any) => f.kind)).toEqual(['resume_file']);
+  });
+});
+
 describe('engine fillDeterministic', () => {
   it('fills exact fields, fires input/change, and leaves everything else alone', () => {
     const { doc, api } = loadEngine(GREENHOUSE);

@@ -332,7 +332,8 @@
       var tag = el.tagName.toLowerCase();
       var itype = tag === 'input' ? String(el.getAttribute('type') || 'text').toLowerCase() : tag;
       if (tag === 'input' && (itype === 'hidden' || SKIP_INPUT_TYPES.indexOf(itype) !== -1)) continue;
-      if (isInIgnored(el) || isCaptcha(el) || !isVisible(el)) continue;
+      // Custom upload widgets usually hide the real file input, so file inputs skip the visibility test.
+      if (isInIgnored(el) || isCaptcha(el) || (itype !== 'file' && !isVisible(el))) continue;
 
       if (itype === 'radio' && el.getAttribute('name')) {
         var fkey = el.form || doc;
