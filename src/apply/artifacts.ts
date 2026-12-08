@@ -1,0 +1,213 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { AppError } from '../errors.js';
+
+export interface ApplyArtifactCandidate { dir: string; company: string; date: string }
+
+export interface ApplyArtifacts {
+  status: 'matched' | 'ambiguous' | 'none';
+  /** exact = Store job id line matched (or the user picked the folder); company = single company-slug folder. */
+  confidence: 'exact' | 'company' | 'none';
+  reason: string;
+  /** Folder name only (e.g. "acme-2026-12-01"), never an absolute path. */
+  dir?: string;
+  resumeFile?: string;
+  coverLetterFile?: string;
+  coverLetterText?: string;
+  candidates?: ApplyArtifactCandidate[];
+}
+
+const MAX_ARTIFACT_BYTES = 10 * 1024 * 1024;
+const MAX_TEXT_BYTES = 1024 * 1024;
+const DIR_NAME = /^(.+)-(\d{4}-\d{2}-\d{2})$/;
+const STORE_ID_LINE = /^[ \t>*_-]*store job id[ \t*_]*:[ \t*_]*(\S+?)[ \t*_]*$/gim;
+
+export function slugifyCompany(name: string): string {
+  return name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+}
+
+function invalid(message: string, remedy = 'Pick one of the folders listed in the apply panel.'): AppError {
+  return new AppError('INVALID_INPUT', message, remedy);
+}
+
+/** A single path component: no separators, no `..`, no NUL, not empty. */
+function assertSafeName(label: string, value: string): void {
+  if (typeof value !== 'string' || value.length === 0) throw invalid(`${label} is empty`);
+  if (value.includes('\0') || value.includes('/') || value.includes('\\') || value.includes('..')) {
+    throw invalid(`${label} must be a plain name inside the jobs folder`);
+  }
+}
+
+function isRealDir(p: string): boolean {
+  try {
+    const st = fs.lstatSync(p);
+    return st.isDirectory() && !st.isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
+
+function candidateOf(dir: string): ApplyArtifactCandidate {
+  const m = DIR_NAME.exec(dir);
+  return { dir, company: m?.[1] ?? dir, date: m?.[2] ?? '' };
+}
+
+function listJobDirs(jobsDir: string): string[] {
+  let entries: fs.Dirent[];
+  try {
+    entries = fs.readdirSync(jobsDir, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  // Dirent.isDirectory() is false for symlinks, so linked folders are never scanned.
+  return entries.filter((e) => e.isDirectory()).map((e) => e.name).sort();
+}
+
+function readTextFile(file: string): string | undefined {
+  try {
+    const st = fs.lstatSync(file);
+    if (!st.isFile() || st.size > MAX_TEXT_BYTES) return undefined;
+    return fs.readFileSync(file, 'utf8');
+  } catch {
+    return undefined;
+  }
+}
+
+function postingHasJobId(jobsDir: string, dir: string, jobId: string): boolean {
+  const text = readTextFile(path.join(jobsDir, dir, 'posting.md'));
+  if (text === undefined) return false;
+  const want = jobId.trim().toLowerCase();
+  for (const m of text.matchAll(STORE_ID_LINE)) {
+    if (m[1]?.trim().toLowerCase() === want) return true;
+  }
+  return false;
+}
+
+function pickOne(names: string[], preferred: (n: string) => boolean): string | undefined | 'ambiguous' {
+  if (names.length === 0) return undefined;
+  if (names.length === 1) return names[0];
+  const pref = names.filter(preferred);
+  if (pref.length === 1) return pref[0];
+  return 'ambiguous';
+}
+
+function inspectDir(jobsDir: string, dir: string): Pick<ApplyArtifacts, 'resumeFile' | 'coverLetterFile' | 'coverLetterText'> & { notes: string[] } {
+  const base = path.join(jobsDir, dir);
+  let files: string[] = [];
+  try {
+    files = fs.readdirSync(base, { withFileTypes: true }).filter((e) => e.isFile()).map((e) => e.name).sort();
+  } catch {
+    // unreadable folder: nothing to attach
+  }
+  const pdfs = files.filter((f) => f.toLowerCase().endsWith('.pdf'));
+  const notes: string[] = [];
+
+  const resumes = pdfs.filter((f) => { const l = f.toLowerCase(); return l.includes('resume') && !l.includes('cover'); });
+  const covers = pdfs.filter((f) => { const l = f.toLowerCase(); return /cover[-_ ]?letter/.test(l) || l === 'letter.pdf'; });
+
+  const resume = pickOne(resumes, (n) => n.toLowerCase().endsWith('_resume.pdf'));
+  const cover = pickOne(covers, (n) => /cover[-_ ]?letter/.test(n.toLowerCase()));
+  if (resume === 'ambiguous') notes.push(`several resume PDFs found (${resumes.join(', ')}), none chosen`);
+  if (cover === 'ambiguous') notes.push(`several cover letter PDFs found (${covers.join(', ')}), none chosen`);
+  if (resume === undefined) notes.push('no resume PDF found');
+
+  const text = files.includes('cover-letter.md') ? readTextFile(path.join(base, 'cover-letter.md'))?.trim() : undefined;
+
+  return {
+    resumeFile: resume === 'ambiguous' ? undefined : resume,
+    coverLetterFile: cover === 'ambiguous' ? undefined : cover,
+    coverLetterText: text ? text : undefined,
+    notes,
+  };
+}
+
+function matched(jobsDir: string, dir: string, confidence: 'exact' | 'company', reason: string): ApplyArtifacts {
+  const found = inspectDir(jobsDir, dir);
+  const { notes, ...files } = found;
+  const fullReason = notes.length ? `${reason}; ${notes.join('; ')}` : reason;
+  const out: ApplyArtifacts = { status: 'matched', confidence, reason: fullReason, dir };
+  if (files.resumeFile) out.resumeFile = files.resumeFile;
+  if (files.coverLetterFile) out.coverLetterFile = files.coverLetterFile;
+  if (files.coverLetterText) out.coverLetterText = files.coverLetterText;
+  return out;
+}
+
+function ambiguous(dirs: string[], reason: string): ApplyArtifacts {
+  const candidates = dirs.map(candidateOf).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : a.dir.localeCompare(b.dir)));
+  return { status: 'ambiguous', confidence: 'none', reason, candidates };
+}
+
+export function resolveApplyArtifacts(opts: { jobsDir: string; jobId?: string; company?: string; dirOverride?: string }): ApplyArtifacts {
+  const { jobsDir } = opts;
+
+  if (opts.dirOverride !== undefined && opts.dirOverride !== '') {
+    assertSafeName('Folder', opts.dirOverride);
+    if (!isRealDir(path.join(jobsDir, opts.dirOverride))) {
+      throw new AppError('NOT_FOUND', `Folder ${opts.dirOverride} was not found in the jobs folder`, 'Pick one of the folders listed in the apply panel.');
+    }
+    return matched(jobsDir, opts.dirOverride, 'exact', 'user selected');
+  }
+
+  const dirs = listJobDirs(jobsDir);
+
+  const jobId = opts.jobId?.trim();
+  if (jobId) {
+    const hits = dirs.filter((d) => postingHasJobId(jobsDir, d, jobId));
+    const [only] = hits;
+    if (hits.length === 1 && only !== undefined) return matched(jobsDir, only, 'exact', 'Store job id matched posting.md');
+    if (hits.length > 1) return ambiguous(hits, `Store job id ${jobId} appears in ${hits.length} folders`);
+  }
+
+  const slug = opts.company ? slugifyCompany(opts.company) : '';
+  if (slug) {
+    const hits = dirs.filter((d) => {
+      const m = DIR_NAME.exec(d);
+      return m !== null && m[1] === slug;
+    });
+    const [only] = hits;
+    if (hits.length === 1 && only !== undefined) return matched(jobsDir, only, 'company', `single folder for company ${slug}`);
+    if (hits.length > 1) return ambiguous(hits, `${hits.length} folders for company ${slug}; pick one`);
+  }
+
+  return { status: 'none', confidence: 'none', reason: jobId || slug ? 'no matching job folder found' : 'no job id or company to match' };
+}
+
+export function readApplyArtifact(jobsDir: string, dir: string, fileName: string): { bytes: Buffer; fileName: string; mime: string } {
+  assertSafeName('Folder', dir);
+  assertSafeName('File name', fileName);
+  if (path.extname(fileName).toLowerCase() !== '.pdf') {
+    throw invalid('Only PDF files can be attached', 'Choose the resume or cover letter PDF.');
+  }
+
+  const dirPath = path.join(jobsDir, dir);
+  if (path.dirname(dirPath) !== path.join(jobsDir) || !isRealDir(dirPath)) {
+    throw new AppError('NOT_FOUND', `Folder ${dir} was not found in the jobs folder`, 'Pick one of the folders listed in the apply panel.');
+  }
+  const filePath = path.join(dirPath, fileName);
+  const notFound = () => new AppError('NOT_FOUND', `File ${fileName} was not found in ${dir}`, 'Re-resolve the job folder and pick a listed file.');
+
+  let st: fs.Stats;
+  try {
+    st = fs.lstatSync(filePath);
+  } catch {
+    throw notFound();
+  }
+  if (st.isSymbolicLink() || !st.isFile()) throw invalid('Only regular PDF files can be attached', 'Symlinks and folders are refused; use a real PDF.');
+  if (st.size > MAX_ARTIFACT_BYTES) throw invalid('PDF is larger than 10 MB', 'Attach a smaller PDF.');
+
+  // Re-check on the opened descriptor so a swap after lstat cannot slip a symlink or big file through.
+  let fd: number;
+  try {
+    fd = fs.openSync(filePath, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+  } catch {
+    throw invalid('Only regular PDF files can be attached', 'Symlinks and folders are refused; use a real PDF.');
+  }
+  try {
+    const fst = fs.fstatSync(fd);
+    if (!fst.isFile()) throw invalid('Only regular PDF files can be attached', 'Use a real PDF.');
+    if (fst.size > MAX_ARTIFACT_BYTES) throw invalid('PDF is larger than 10 MB', 'Attach a smaller PDF.');
+    return { bytes: fs.readFileSync(fd), fileName, mime: 'application/pdf' };
+  } finally {
+    fs.closeSync(fd);
+  }
+}

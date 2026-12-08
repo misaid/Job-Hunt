@@ -1,0 +1,232 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { AppError } from '../../src/errors.js';
+import { readApplyArtifact, resolveApplyArtifacts, slugifyCompany } from '../../src/apply/artifacts.js';
+
+let root: string;
+let jobsDir: string;
+
+function job(name: string, files: Record<string, string | Buffer> = {}): string {
+  const d = path.join(jobsDir, name);
+  fs.mkdirSync(d, { recursive: true });
+  for (const [f, c] of Object.entries(files)) fs.writeFileSync(path.join(d, f), c);
+  return d;
+}
+
+beforeEach(() => {
+  root = fs.mkdtempSync(path.join(os.tmpdir(), 'apply-artifacts-'));
+  jobsDir = path.join(root, 'jobs');
+  fs.mkdirSync(jobsDir);
+});
+afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
+
+function thrownCode(fn: () => unknown): string | undefined {
+  try { fn(); } catch (e) { return e instanceof AppError ? e.code : 'OTHER'; }
+  return undefined;
+}
+
+describe('slugifyCompany', () => {
+  it('lowercases, collapses non-alphanumerics and trims dashes', () => {
+    expect(slugifyCompany('  Acme, Inc. ')).toBe('acme-inc');
+    expect(slugifyCompany('Foo & Bar!')).toBe('foo-bar');
+  });
+});
+
+describe('resolveApplyArtifacts', () => {
+  it('matches by Store job id even when another folder shares the company', () => {
+    job('acme-2026-12-01', { 'posting.md': '# Role\nStore job id: job_other\n', 'a_resume.pdf': 'x' });
+    job('acme-2026-12-05', { 'posting.md': '# Role\n**Store job id:** job_target\n', 'Mohamed_Said_resume.pdf': 'x' });
+    const r = resolveApplyArtifacts({ jobsDir, jobId: 'job_target', company: 'Acme' });
+    expect(r).toMatchObject({ status: 'matched', confidence: 'exact', dir: 'acme-2026-12-05', resumeFile: 'Mohamed_Said_resume.pdf' });
+    expect(r.dir).not.toContain('/');
+  });
+
+  it('matches case-insensitively on the label and trims', () => {
+    job('zeta-2026-01-01', { 'posting.md': '  store JOB id:   job_abc  \n' });
+    expect(resolveApplyArtifacts({ jobsDir, jobId: 'job_abc' }).dir).toBe('zeta-2026-01-01');
+  });
+
+  it('is ambiguous when two postings carry the same job id', () => {
+    job('acme-2026-12-01', { 'posting.md': 'Store job id: job_x' });
+    job('acme-2026-12-02', { 'posting.md': 'Store job id: job_x' });
+    const r = resolveApplyArtifacts({ jobsDir, jobId: 'job_x' });
+    expect(r.status).toBe('ambiguous');
+    expect(r.dir).toBeUndefined();
+    expect(r.candidates).toHaveLength(2);
+  });
+
+  it('matches a company with a single folder', () => {
+    job('acme-2026-12-01', { 'Mohamed_Said_resume.pdf': 'x' });
+    job('other-2026-12-01');
+    expect(resolveApplyArtifacts({ jobsDir, company: 'Acme' })).toMatchObject({ status: 'matched', confidence: 'company', dir: 'acme-2026-12-01' });
+  });
+
+  it('does not match a longer company slug that merely starts with the name', () => {
+    job('acme-labs-2026-12-01');
+    expect(resolveApplyArtifacts({ jobsDir, company: 'Acme' }).status).toBe('none');
+  });
+
+  it('never picks latest: two dated folders are ambiguous, newest first', () => {
+    job('acme-2026-11-01', { 'x_resume.pdf': 'x' });
+    job('acme-2026-12-01', { 'x_resume.pdf': 'x' });
+    const r = resolveApplyArtifacts({ jobsDir, company: 'Acme' });
+    expect(r.status).toBe('ambiguous');
+    expect(r.confidence).toBe('none');
+    expect(r.dir).toBeUndefined();
+    expect(r.resumeFile).toBeUndefined();
+    expect(r.candidates?.map((c) => c.dir)).toEqual(['acme-2026-12-01', 'acme-2026-11-01']);
+    expect(r.candidates?.[0]).toEqual({ dir: 'acme-2026-12-01', company: 'acme', date: '2026-12-01' });
+  });
+
+  it('returns none when nothing matches or there is nothing to match on', () => {
+    job('acme-2026-12-01');
+    expect(resolveApplyArtifacts({ jobsDir, company: 'Nope' }).status).toBe('none');
+    expect(resolveApplyArtifacts({ jobsDir }).status).toBe('none');
+    expect(resolveApplyArtifacts({ jobsDir: path.join(root, 'missing'), company: 'Acme' }).status).toBe('none');
+  });
+
+  it('separates resume from cover letter and ignores noise files', () => {
+    job('acme-2026-12-01', {
+      'Mohamed_Said_resume.pdf': 'x',
+      'Mohamed_Said_cover_letter.pdf': 'x',
+      'resume.tex': 'x', 'resume.aux': 'x', 'resume.log': 'x', 'resume.out': 'x',
+      'cover-letter-body.tex': 'x', 'applied.md': 'x', 'form-answers.md': 'x',
+    });
+    const r = resolveApplyArtifacts({ jobsDir, company: 'Acme' });
+    expect(r.resumeFile).toBe('Mohamed_Said_resume.pdf');
+    expect(r.coverLetterFile).toBe('Mohamed_Said_cover_letter.pdf');
+  });
+
+  it('accepts generic names and letter.pdf', () => {
+    job('a-2026-12-01', { 'resume.pdf': 'x', 'letter.pdf': 'x' });
+    const r = resolveApplyArtifacts({ jobsDir, company: 'A' });
+    expect(r.resumeFile).toBe('resume.pdf');
+    expect(r.coverLetterFile).toBe('letter.pdf');
+  });
+
+  it('prefers *_resume.pdf over a generic resume PDF, but never guesses between equals', () => {
+    job('a-2026-12-01', { 'resume.pdf': 'x', 'Mohamed_Said_resume.pdf': 'x' });
+    expect(resolveApplyArtifacts({ jobsDir, company: 'A' }).resumeFile).toBe('Mohamed_Said_resume.pdf');
+    job('b-2026-12-01', { 'resume.pdf': 'x', 'resume-v2.pdf': 'x' });
+    const r = resolveApplyArtifacts({ jobsDir, company: 'B' });
+    expect(r.status).toBe('matched');
+    expect(r.resumeFile).toBeUndefined();
+    expect(r.reason).toMatch(/several resume PDFs/);
+  });
+
+  it('leaves the resume undefined when none exists', () => {
+    job('a-2026-12-01', { 'cover-letter.pdf': 'x' });
+    const r = resolveApplyArtifacts({ jobsDir, company: 'A' });
+    expect(r.resumeFile).toBeUndefined();
+    expect(r.coverLetterFile).toBe('cover-letter.pdf');
+  });
+
+  it('loads and trims cover-letter.md', () => {
+    job('a-2026-12-01', { 'cover-letter.md': '\n  Dear team,\n\nHello.\n\n' });
+    expect(resolveApplyArtifacts({ jobsDir, company: 'A' }).coverLetterText).toBe('Dear team,\n\nHello.');
+  });
+
+  it('dirOverride wins and is reported as user selected', () => {
+    job('acme-2026-11-01');
+    job('acme-2026-12-01', { 'x_resume.pdf': 'x' });
+    const r = resolveApplyArtifacts({ jobsDir, company: 'Acme', jobId: 'job_nope', dirOverride: 'acme-2026-11-01' });
+    expect(r).toMatchObject({ status: 'matched', confidence: 'exact', dir: 'acme-2026-11-01' });
+    expect(r.reason).toContain('user selected');
+  });
+
+  it('dirOverride must be a direct child of the jobs folder', () => {
+    job('acme-2026-12-01');
+    fs.mkdirSync(path.join(root, 'outside'));
+    expect(thrownCode(() => resolveApplyArtifacts({ jobsDir, dirOverride: '../outside' }))).toBe('INVALID_INPUT');
+    expect(thrownCode(() => resolveApplyArtifacts({ jobsDir, dirOverride: path.join(root, 'outside') }))).toBe('INVALID_INPUT');
+    expect(thrownCode(() => resolveApplyArtifacts({ jobsDir, dirOverride: 'acme-2026-12-01/sub' }))).toBe('INVALID_INPUT');
+    expect(thrownCode(() => resolveApplyArtifacts({ jobsDir, dirOverride: 'missing-2026-12-01' }))).toBe('NOT_FOUND');
+  });
+
+  it('dirOverride rejects a symlinked folder', () => {
+    fs.mkdirSync(path.join(root, 'outside'));
+    fs.symlinkSync(path.join(root, 'outside'), path.join(jobsDir, 'evil-2026-12-01'));
+    expect(thrownCode(() => resolveApplyArtifacts({ jobsDir, dirOverride: 'evil-2026-12-01' }))).toBe('NOT_FOUND');
+    expect(resolveApplyArtifacts({ jobsDir, company: 'evil' }).status).toBe('none');
+  });
+
+  it('ignores a symlinked resume PDF', () => {
+    const real = path.join(root, 'secret.pdf');
+    fs.writeFileSync(real, 'x');
+    const d = job('a-2026-12-01');
+    fs.symlinkSync(real, path.join(d, 'resume.pdf'));
+    expect(resolveApplyArtifacts({ jobsDir, company: 'A' }).resumeFile).toBeUndefined();
+  });
+});
+
+describe('readApplyArtifact', () => {
+  it('returns the bytes of a valid pdf', () => {
+    job('acme-2026-12-01', { 'Mohamed_Said_resume.pdf': Buffer.from('%PDF-1.4 hi') });
+    const r = readApplyArtifact(jobsDir, 'acme-2026-12-01', 'Mohamed_Said_resume.pdf');
+    expect(r.bytes.toString()).toBe('%PDF-1.4 hi');
+    expect(r.fileName).toBe('Mohamed_Said_resume.pdf');
+    expect(r.mime).toBe('application/pdf');
+  });
+
+  it('rejects traversal, absolute paths, separators and NUL', () => {
+    job('acme-2026-12-01', { 'a.pdf': 'x' });
+    fs.writeFileSync(path.join(root, 'leak.pdf'), 'x');
+    const bad: Array<[string, string]> = [
+      ['..', 'a.pdf'],
+      ['acme-2026-12-01', '../../leak.pdf'],
+      ['acme-2026-12-01', '../leak.pdf'],
+      ['../', 'leak.pdf'],
+      [path.join(jobsDir, 'acme-2026-12-01'), 'a.pdf'],
+      ['acme-2026-12-01', path.join(jobsDir, 'acme-2026-12-01', 'a.pdf')],
+      ['acme-2026-12-01/..', 'a.pdf'],
+      ['acme-2026-12-01', 'sub\\a.pdf'],
+      ['acme-2026-12-01', 'a.pdf\0.txt'],
+      ['acme\0', 'a.pdf'],
+      ['', 'a.pdf'],
+      ['acme-2026-12-01', ''],
+    ];
+    for (const [d, f] of bad) expect(thrownCode(() => readApplyArtifact(jobsDir, d, f)), `${d} | ${f}`).toBe('INVALID_INPUT');
+  });
+
+  it('rejects a symlink to a pdf inside the job dir', () => {
+    const real = path.join(root, 'secret.pdf');
+    fs.writeFileSync(real, 'secret');
+    const d = job('acme-2026-12-01');
+    fs.symlinkSync(real, path.join(d, 'resume.pdf'));
+    expect(thrownCode(() => readApplyArtifact(jobsDir, 'acme-2026-12-01', 'resume.pdf'))).toBe('INVALID_INPUT');
+  });
+
+  it('rejects a symlinked job folder', () => {
+    const outside = path.join(root, 'outside');
+    fs.mkdirSync(outside);
+    fs.writeFileSync(path.join(outside, 'a.pdf'), 'x');
+    fs.symlinkSync(outside, path.join(jobsDir, 'evil-2026-12-01'));
+    expect(thrownCode(() => readApplyArtifact(jobsDir, 'evil-2026-12-01', 'a.pdf'))).toBe('NOT_FOUND');
+  });
+
+  it('rejects non-pdf files, directories named .pdf, and missing files', () => {
+    const d = job('acme-2026-12-01', { 'resume.tex': 'x', 'applied.md': 'x' });
+    fs.mkdirSync(path.join(d, 'dir.pdf'));
+    expect(thrownCode(() => readApplyArtifact(jobsDir, 'acme-2026-12-01', 'resume.tex'))).toBe('INVALID_INPUT');
+    expect(thrownCode(() => readApplyArtifact(jobsDir, 'acme-2026-12-01', 'applied.md'))).toBe('INVALID_INPUT');
+    expect(thrownCode(() => readApplyArtifact(jobsDir, 'acme-2026-12-01', 'dir.pdf'))).toBe('INVALID_INPUT');
+    expect(thrownCode(() => readApplyArtifact(jobsDir, 'acme-2026-12-01', 'nope.pdf'))).toBe('NOT_FOUND');
+    expect(thrownCode(() => readApplyArtifact(jobsDir, 'missing-2026-12-01', 'a.pdf'))).toBe('NOT_FOUND');
+  });
+
+  it('rejects an oversize pdf and accepts one at the limit', () => {
+    job('acme-2026-12-01', {
+      'big.pdf': Buffer.alloc(10 * 1024 * 1024 + 1),
+      'edge.pdf': Buffer.alloc(10 * 1024 * 1024),
+    });
+    expect(thrownCode(() => readApplyArtifact(jobsDir, 'acme-2026-12-01', 'big.pdf'))).toBe('INVALID_INPUT');
+    expect(readApplyArtifact(jobsDir, 'acme-2026-12-01', 'edge.pdf').bytes.length).toBe(10 * 1024 * 1024);
+  });
+
+  it('accepts an upper-case .PDF extension', () => {
+    job('acme-2026-12-01', { 'A_Resume.PDF': 'x' });
+    expect(readApplyArtifact(jobsDir, 'acme-2026-12-01', 'A_Resume.PDF').mime).toBe('application/pdf');
+  });
+});
