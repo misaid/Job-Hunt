@@ -1,0 +1,75 @@
+import { describe, expect, it } from 'vitest';
+import { classifyField, normalizeLabel } from '../../src/apply/field-map.js';
+
+describe('classifyField', () => {
+  it('maps common deterministic fields', () => {
+    expect(classifyField({ label: 'First name *', type: 'text' }).kind).toBe('first_name');
+    expect(classifyField({ label: 'Email address', type: 'email' }).kind).toBe('email');
+    expect(classifyField({ label: 'LinkedIn Profile', type: 'url' }).kind).toBe('linkedin');
+    expect(classifyField({ label: 'Will you now or in the future require sponsorship?', type: 'select' }).kind).toBe('sponsorship');
+  });
+  it('flags status-screen questions as warn-only', () => {
+    const r = classifyField({ label: 'Are you legally authorized to work in Canada on a permanent basis?', type: 'radio' });
+    expect(r.kind).toBe('status_screen');
+    expect(r.confidence).toBe('exact');
+  });
+  it('does not map EEO by default', () => {
+    expect(classifyField({ label: 'Gender (optional)', type: 'select' }).kind).toBe('eeo');
+  });
+  it('returns unknown for unmapped questions', () => {
+    expect(classifyField({ label: 'What is your favorite bug?', type: 'text' }).kind).toBe('unknown');
+  });
+});
+
+describe('classifyField safety guards', () => {
+  it('classifies plain authorization questions as work_auth, not status_screen', () => {
+    expect(classifyField({ label: 'Are you legally authorized to work in the US?', type: 'radio' }).kind).toBe('work_auth');
+  });
+
+  it('lets status-screen markers win over authorization wording', () => {
+    expect(classifyField({ label: 'Are you a Canadian citizen or permanent resident?', type: 'radio' }).kind).toBe('status_screen');
+  });
+
+  it('does not treat a resume mention in a text field as a file upload', () => {
+    const r = classifyField({ label: 'Paste your resume summary', type: 'textarea' });
+    expect(r.kind).toBe('unknown');
+    expect(r.confidence).toBe('none');
+  });
+
+  it('distinguishes cover letter text from a cover letter file', () => {
+    expect(classifyField({ label: 'Cover letter', type: 'textarea' }).kind).toBe('cover_letter_text');
+    expect(classifyField({ label: 'Cover letter', type: 'file' }).kind).toBe('cover_letter_file');
+  });
+
+  it('does not map salary history to desired salary', () => {
+    expect(classifyField({ label: 'Current salary', type: 'text' }).kind).toBe('unknown');
+  });
+
+  it('maps a bare name field to full_name', () => {
+    expect(classifyField({ label: 'Name', type: 'text' }).kind).toBe('full_name');
+  });
+
+  it('maps relocation questions to work_mode', () => {
+    expect(classifyField({ label: 'Are you willing to relocate?', type: 'radio' }).kind).toBe('work_mode');
+  });
+
+  it('returns unknown for empty labels', () => {
+    expect(classifyField({ label: '', type: 'text' }).kind).toBe('unknown');
+  });
+
+  it('does not read an expected start date as salary', () => {
+    expect(classifyField({ label: 'Expected start date', type: 'date' }).kind).toBe('availability');
+  });
+
+  it('marks a bare location field as ambiguous', () => {
+    const r = classifyField({ label: 'Location', type: 'text' });
+    expect(r.kind).toBe('location_city');
+    expect(r.confidence).toBe('ambiguous');
+  });
+});
+
+describe('normalizeLabel', () => {
+  it('lowercases and strips punctuation and extra whitespace', () => {
+    expect(normalizeLabel('  First  Name *:  ')).toBe('first name');
+  });
+});
