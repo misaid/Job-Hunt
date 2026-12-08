@@ -21,6 +21,9 @@ export function defaultState(): StateDoc {
     taskRuns: [],
     notifications: [],
     draftContexts: [],
+    applyProfiles: [],
+    applyApplications: [],
+    applyDraftRequests: [],
     settings: { ...DEFAULT_SETTINGS },
   };
 }
@@ -79,6 +82,9 @@ export function migrateState(raw: unknown): StateDoc {
     taskRuns: Array.isArray(source.taskRuns) ? source.taskRuns : [],
     notifications: Array.isArray(source.notifications) ? source.notifications : [],
     draftContexts: Array.isArray(source.draftContexts) ? source.draftContexts : [],
+    applyProfiles: Array.isArray(source.applyProfiles) ? source.applyProfiles : [],
+    applyApplications: Array.isArray(source.applyApplications) ? source.applyApplications : [],
+    applyDraftRequests: Array.isArray(source.applyDraftRequests) ? source.applyDraftRequests : [],
     settings: { ...base.settings, ...(source.settings ?? {}) },
   };
 

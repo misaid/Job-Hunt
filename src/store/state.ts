@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { AppError } from '../errors.js';
 import { CURRENT_STATE_VERSION, defaultState, migrateState } from './migrate.js';
+import type { ApplyApplication, ApplyDraftRequest, ApplyProfile } from '../apply/types.js';
 import type {
   Approval, Campaign, CandidateProfile, DraftContextSnapshot, Interaction, Job, MediaRecord, Notification, Person,
   ScheduledTask, Settings, Target, TaskRun, Variant,
@@ -25,6 +26,9 @@ export interface StateDoc {
   taskRuns: TaskRun[];
   notifications: Notification[];
   draftContexts: DraftContextSnapshot[];
+  applyProfiles: ApplyProfile[];
+  applyApplications: ApplyApplication[];
+  applyDraftRequests: ApplyDraftRequest[];
   settings: Settings;
 }
 

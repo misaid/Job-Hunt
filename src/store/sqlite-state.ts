@@ -30,6 +30,9 @@ const COLLECTION_KEYS: { [K in CollectionName]: KeyOf<K> } = {
   taskRuns: byId,
   notifications: byId,
   draftContexts: byId,
+  applyProfiles: byId,
+  applyApplications: byId,
+  applyDraftRequests: byId,
 };
 const COLLECTIONS = Object.keys(COLLECTION_KEYS) as CollectionName[];
 
