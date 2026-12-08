@@ -1,0 +1,88 @@
+#jobhunt-apply-panel {
+  all: initial;
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  z-index: 2147483647;
+  width: 320px;
+  max-height: calc(100vh - 32px);
+  overflow: auto;
+  box-sizing: border-box;
+  padding: 12px;
+  background: #ffffff;
+  color: #1a1a1a;
+  border: 1px solid #b8bcc4;
+  border-radius: 8px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+  font: 13px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  text-align: left;
+}
+
+#jobhunt-apply-panel *,
+#jobhunt-apply-panel *::before,
+#jobhunt-apply-panel *::after {
+  box-sizing: border-box;
+  font-family: inherit;
+  color: inherit;
+}
+
+#jobhunt-apply-panel [hidden] { display: none !important; }
+
+#jobhunt-apply-panel .jh-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+#jobhunt-apply-panel .jh-title { font-size: 14px; font-weight: 700; }
+
+#jobhunt-apply-panel p { margin: 0 0 8px; }
+#jobhunt-apply-panel .jh-note { color: #4a4f57; font-size: 12px; }
+#jobhunt-apply-panel .jh-status { font-size: 12px; }
+
+#jobhunt-apply-panel .jh-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+
+#jobhunt-apply-panel .jh-btn {
+  appearance: none;
+  padding: 6px 10px;
+  background: #eef0f3;
+  color: #1a1a1a;
+  border: 1px solid #b8bcc4;
+  border-radius: 6px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+#jobhunt-apply-panel .jh-btn:hover:not(:disabled) { background: #e2e5ea; }
+#jobhunt-apply-panel .jh-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+#jobhunt-apply-panel .jh-primary { background: #1f5fbf; border-color: #1f5fbf; color: #ffffff; }
+#jobhunt-apply-panel .jh-primary:hover:not(:disabled) { background: #194d9a; }
+#jobhunt-apply-panel .jh-small { padding: 2px 8px; }
+
+#jobhunt-apply-panel .jh-result { font-weight: 600; margin-bottom: 6px; }
+
+#jobhunt-apply-panel ul { margin: 0; padding: 0; list-style: none; }
+
+#jobhunt-apply-panel .jh-warning {
+  margin-bottom: 6px;
+  padding: 6px 8px;
+  background: #fff4d6;
+  color: #3d2e00;
+  border: 1px solid #e0b33a;
+  border-radius: 6px;
+  font-size: 12px;
+}
+
+#jobhunt-apply-panel .jh-fields { border-top: 1px solid #d5d8dd; margin-top: 8px; }
+
+#jobhunt-apply-panel .jh-row {
+  display: flex;
+  flex-direction: column;
+  padding: 4px 0;
+  border-bottom: 1px solid #e6e8ec;
+}
+
+#jobhunt-apply-panel .jh-label { font-weight: 600; font-size: 12px; overflow-wrap: anywhere; }
+#jobhunt-apply-panel .jh-meta { color: #4a4f57; font-size: 11px; }

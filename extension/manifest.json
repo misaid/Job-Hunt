@@ -6,6 +6,27 @@
   "version": "1.0.0",
   "permissions": ["debugger", "tabs", "tabGroups", "nativeMessaging", "storage"],
   "host_permissions": ["https://www.linkedin.com/*"],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://boards.greenhouse.io/*",
+        "https://job-boards.greenhouse.io/*",
+        "https://jobs.lever.co/*",
+        "https://jobs.eu.lever.co/*",
+        "https://*.ashbyhq.com/*",
+        "https://*.workable.com/*",
+        "https://*.myworkdayjobs.com/*",
+        "https://*.icims.com/*",
+        "https://jobs.smartrecruiters.com/*",
+        "https://*.indeed.com/*",
+        "https://smartapply.indeed.com/*"
+      ],
+      "js": ["apply/engine.js", "apply/content.js"],
+      "css": ["apply/panel.css"],
+      "run_at": "document_idle",
+      "all_frames": true
+    }
+  ],
   "background": { "service_worker": "background.js", "type": "module" },
   "action": {
     "default_popup": "popup.html",

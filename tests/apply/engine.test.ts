@@ -1,0 +1,349 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
+import fs from 'node:fs';
+import path from 'node:path';
+import { describe, expect, it, vi } from 'vitest';
+import { loadEngine } from './engine-helpers.js';
+
+const PROFILE = {
+  id: 'default',
+  firstName: 'Adaline', lastName: 'Lovegrove', fullName: 'Adaline Lovegrove',
+  email: 'adaline.lovegrove@example.test', phone: '+1 555 0142',
+  city: 'Edmonton', state: 'Alberta', country: 'Canada', address: '12 Quill Street', postal: 'T5J 0N3',
+  linkedinUrl: 'https://www.linkedin.com/in/adaline-example', githubUrl: 'https://github.com/adaline-example',
+  portfolioUrl: 'https://adaline.example.test',
+  workAuthorization: 'Yes', sponsorship: 'No',
+  availability: 'Two weeks', desiredComp: '95000', yoe: '6', degree: 'Bachelor of Science', workMode: 'Hybrid',
+};
+
+const GREENHOUSE = `<!doctype html><html><body>
+<form id="app" action="/submit">
+  <div class="field"><label for="first_name">First Name *</label><input id="first_name" name="first_name" type="text" required></div>
+  <div class="field"><label for="last_name">Last Name *</label><input id="last_name" name="last_name" type="text" required></div>
+  <div class="field"><label for="email">Email *</label><input id="email" name="email" type="email" required></div>
+  <div class="field"><label for="phone">Phone</label><input id="phone" name="phone" type="tel"></div>
+  <div class="field"><label for="linkedin">LinkedIn Profile</label><input id="linkedin" name="linkedin" type="url"></div>
+  <div class="field"><label for="resume">Resume/CV</label><input id="resume" name="resume" type="file"></div>
+  <div class="field"><label for="cover">Cover Letter</label><input id="cover" name="cover" type="file"></div>
+  <div class="field"><label for="cover_text">Cover Letter</label><textarea id="cover_text" name="cover_text"></textarea></div>
+  <div class="field"><label for="why">Why do you want to work here?</label><textarea id="why" name="why"></textarea></div>
+  <div class="field"><label for="color">Favourite colour</label><input id="color" name="color" type="text"></div>
+  <div class="field"><label for="loc">Location</label><input id="loc" name="loc" type="text"></div>
+  <div class="field"><label for="py">Years of experience with Python</label><input id="py" name="py" type="text"></div>
+  <input type="hidden" name="csrf" value="token">
+  <input type="password" name="pw" aria-label="Password">
+  <div style="display:none"><label for="ghost">Email</label><input id="ghost" name="ghost" type="email"></div>
+  <div hidden><label for="ghost2">Phone</label><input id="ghost2" name="ghost2" type="tel"></div>
+  <div class="g-recaptcha"><textarea name="g-recaptcha-response" aria-label="Email"></textarea></div>
+  <button type="submit" id="submit">Submit Application</button>
+</form></body></html>`;
+
+const LEVER = `<!doctype html><html><body>
+<form id="app">
+  <div class="application-question"><label><span>Full name</span><input id="name" name="name" type="text"></label></div>
+  <div class="application-question"><label><input type="checkbox" id="consent" name="consent"> I agree to the privacy policy</label></div>
+  <div class="application-question"><label><input type="checkbox" id="mail" name="mail"> Email me about similar roles</label></div>
+  <fieldset class="application-question"><legend>Are you legally authorized to work in Canada?</legend>
+    <label><input type="radio" name="auth" value="yes"> Yes</label>
+    <label><input type="radio" name="auth" value="no"> No</label>
+  </fieldset>
+  <div class="field-wrap"><label>Will you now or in the future require sponsorship?</label>
+    <label for="s-yes"><input id="s-yes" type="radio" name="sponsor" value="yes">Yes</label>
+    <label for="s-no"><input id="s-no" type="radio" name="sponsor" value="no">No</label>
+  </div>
+  <div role="group"><button type="button" id="addlink" role="button">Add link</button></div>
+  <input type="submit" id="apply" value="Submit application">
+</form></body></html>`;
+
+const SELECTS = `<!doctype html><html><body><form>
+  <div class="field"><label for="country">Country</label><select id="country"><option value="">Select...</option><option value="CA">Canada</option><option value="US">United States</option></select></div>
+  <div class="field"><label for="degree">Highest education level</label><select id="degree"><option value="">Select...</option><option value="b">Bachelor's Degree</option><option value="m">Master's Degree</option></select></div>
+  <div class="field"><label for="auth">Are you legally authorized to work in Canada?</label><select id="auth"><option value="">Choose</option><option value="y">Yes</option><option value="n">No</option></select></div>
+  <div class="field"><label for="spons">Will you require visa sponsorship?</label><select id="spons"><option value="">Choose</option><option value="y">Yes</option><option value="n">No</option></select></div>
+  <div class="field"><label for="state">State/Province</label><select id="state"><option value="">Select...</option><option>Alberta</option><option>Ontario</option></select></div>
+  <div class="field"><label for="gender">Gender</label><select id="gender"><option value="">Select...</option><option>Female</option><option>Male</option><option>Decline</option></select></div>
+  <div class="field"><label for="race">Race / Ethnicity</label><select id="race"><option value="">Select...</option><option>Asian</option></select></div>
+  <div class="field"><label for="vet">Veteran status</label><select id="vet"><option value="">Select...</option><option>Yes</option></select></div>
+  <div class="field"><label for="cit">Are you a Canadian citizen or permanent resident?</label><select id="cit"><option value="">Select...</option><option>Yes</option><option>No</option></select></div>
+</form></body></html>`;
+
+function byLabel(fields: any[], label: string): any {
+  const f = fields.find((x) => x.label === label);
+  if (!f) throw new Error(`no field labelled ${label}: ${fields.map((x) => x.label).join(' | ')}`);
+  return f;
+}
+
+describe('engine extractFields', () => {
+  it('collects visible fields with resolved labels and never returns values', () => {
+    const { doc, api } = loadEngine(GREENHOUSE);
+    (doc.getElementById('phone') as HTMLInputElement).value = 'SECRET-PREFILL-VALUE';
+    const fields = api.extractFields(doc);
+    const labels = fields.map((f: any) => f.label);
+    expect(labels).toContain('First Name *');
+    expect(labels).toContain('Resume/CV');
+    expect(byLabel(fields, 'First Name *')).toMatchObject({ kind: 'first_name', confidence: 'exact', required: true, type: 'text', filled: false, fieldId: expect.stringMatching(/^jh-\d+$/) });
+    expect(byLabel(fields, 'Email *')).toMatchObject({ kind: 'email', type: 'email' });
+    expect(byLabel(fields, 'Resume/CV')).toMatchObject({ kind: 'resume_file', type: 'file' });
+    expect(fields.filter((f: any) => f.label === 'Cover Letter').map((f: any) => f.kind).sort()).toEqual(['cover_letter_file', 'cover_letter_text']);
+    expect(byLabel(fields, 'Phone')).toMatchObject({ filled: true });
+    expect(byLabel(fields, 'Why do you want to work here?')).toMatchObject({ narrative: true, kind: 'unknown' });
+    expect(byLabel(fields, 'Location')).toMatchObject({ kind: 'location_city', confidence: 'ambiguous' });
+    expect(JSON.stringify(fields)).not.toContain('SECRET-PREFILL-VALUE');
+    expect(JSON.stringify(fields)).not.toContain('token');
+  });
+
+  it('skips hidden, password, display:none, hidden-attribute, captcha, submit and panel inputs', () => {
+    const { doc, api } = loadEngine(GREENHOUSE + '<div id="jobhunt-apply-panel"><input type="text" aria-label="Email"></div><div data-jobhunt-ignore><input type="text" aria-label="Phone"></div>');
+    const ids = api.extractFields(doc).map((f: any) => f.id || f.name);
+    expect(ids).not.toContain('csrf');
+    expect(ids).not.toContain('pw');
+    expect(ids).not.toContain('ghost');
+    expect(ids).not.toContain('ghost2');
+    expect(ids).not.toContain('g-recaptcha-response');
+    expect(api.extractFields(doc).some((f: any) => f.type === 'submit' || f.type === 'password' || f.type === 'hidden')).toBe(false);
+    expect(api.extractFields(doc).every((f: any) => f.label !== 'Phone' || f.id === 'phone')).toBe(true);
+    expect(api.extractFields(doc).filter((f: any) => f.label === 'Email')).toHaveLength(0);
+  });
+
+  it('collapses radios by name, keeps a lone checkbox, and resolves group labels', () => {
+    const { doc, api } = loadEngine(LEVER);
+    const fields = api.extractFields(doc);
+    const auth = byLabel(fields, 'Are you legally authorized to work in Canada?');
+    expect(auth).toMatchObject({ type: 'radio', kind: 'work_auth', options: ['Yes', 'No'] });
+    const sponsor = byLabel(fields, 'Will you now or in the future require sponsorship?');
+    expect(sponsor).toMatchObject({ type: 'radio', kind: 'sponsorship', options: ['Yes', 'No'] });
+    expect(fields.filter((f: any) => f.type === 'radio')).toHaveLength(2);
+    expect(fields.filter((f: any) => f.type === 'checkbox')).toHaveLength(2);
+    expect(byLabel(fields, 'Full name')).toMatchObject({ kind: 'full_name', type: 'text' });
+    // Buttons are never fields.
+    expect(fields.some((f: any) => /Add link|Submit/.test(f.label))).toBe(false);
+  });
+
+  it('reads select options without the empty placeholder and uses label fallbacks', () => {
+    const { doc, api } = loadEngine(`<form>
+      <select id="s" aria-label="Country"><option value="">Pick</option><option>Canada</option><option>Mexico</option></select>
+      <span id="lbl">Postal code</span><input aria-labelledby="lbl" type="text">
+      <fieldset><legend>Portfolio website</legend><input type="text" name="pw"></fieldset>
+      <div class="form-group"><h4>Notice period</h4><input type="text" name="np"></div>
+      <input type="text" placeholder="GitHub URL" name="gh">
+      <input type="text" name="mystery_name">
+    </form>`);
+    const fields = api.extractFields(doc);
+    expect(byLabel(fields, 'Country')).toMatchObject({ kind: 'location_country', options: ['Canada', 'Mexico'], type: 'select' });
+    expect(byLabel(fields, 'Postal code').kind).toBe('postal');
+    expect(byLabel(fields, 'Portfolio website').kind).toBe('portfolio');
+    expect(byLabel(fields, 'Notice period').kind).toBe('availability');
+    expect(byLabel(fields, 'GitHub URL').kind).toBe('github');
+    expect(byLabel(fields, 'mystery_name').kind).toBe('unknown');
+  });
+});
+
+describe('engine fillDeterministic', () => {
+  it('fills exact fields, fires input/change, and leaves everything else alone', () => {
+    const { doc, api } = loadEngine(GREENHOUSE);
+    const seen: string[] = [];
+    for (const id of ['first_name', 'email']) {
+      for (const t of ['input', 'change']) doc.getElementById(id)!.addEventListener(t, () => seen.push(`${id}:${t}`));
+    }
+    // A React-style instance value tracker must be bypassed by the prototype setter.
+    const tracker = vi.fn();
+    Object.defineProperty(doc.getElementById('last_name'), 'value', { configurable: true, get: () => '', set: tracker });
+    const fields = api.extractFields(doc);
+    const res = api.fillDeterministic(doc, fields, PROFILE);
+    expect((doc.getElementById('first_name') as HTMLInputElement).value).toBe('Adaline');
+    expect((doc.getElementById('email') as HTMLInputElement).value).toBe('adaline.lovegrove@example.test');
+    expect((doc.getElementById('phone') as HTMLInputElement).value).toBe('+1 555 0142');
+    expect((doc.getElementById('linkedin') as HTMLInputElement).value).toBe('https://www.linkedin.com/in/adaline-example');
+    expect(seen).toEqual(expect.arrayContaining(['first_name:input', 'first_name:change', 'email:input', 'email:change']));
+    expect(tracker).not.toHaveBeenCalled();
+    for (const id of ['why', 'cover_text', 'color', 'loc', 'py']) expect((doc.getElementById(id) as HTMLInputElement).value).toBe('');
+    expect((doc.getElementById('resume') as any).files).toHaveLength(0);
+    expect(res.filled).toBeGreaterThanOrEqual(4);
+    const outcome = (label: string, nth = 0) => {
+      const f = fields.filter((x: any) => x.label === label)[nth];
+      return res.details.find((d: any) => d.fieldId === f.fieldId);
+    };
+    expect(outcome('Why do you want to work here?')).toMatchObject({ outcome: 'skipped' });
+    expect(outcome('Location')).toMatchObject({ outcome: 'flagged' });
+    expect(outcome('Years of experience with Python')).toMatchObject({ outcome: 'flagged' });
+    expect(outcome('Favourite colour')).toMatchObject({ outcome: 'skipped' });
+    expect(outcome('Resume/CV')).toMatchObject({ outcome: 'skipped' });
+    expect(res.filled + res.flagged + res.skipped).toBe(res.details.length);
+  });
+
+  it('never overwrites a non-empty field', () => {
+    const { doc, api } = loadEngine(GREENHOUSE);
+    (doc.getElementById('first_name') as HTMLInputElement).value = 'Existing';
+    const listener = vi.fn();
+    doc.getElementById('first_name')!.addEventListener('input', listener);
+    const fields = api.extractFields(doc);
+    const res = api.fillDeterministic(doc, fields, PROFILE);
+    expect((doc.getElementById('first_name') as HTMLInputElement).value).toBe('Existing');
+    expect(listener).not.toHaveBeenCalled();
+    const d = res.details.find((x: any) => x.fieldId === byLabel(fields, 'First Name *').fieldId);
+    expect(d).toEqual({ fieldId: d.fieldId, kind: 'first_name', outcome: 'skipped', reason: 'already filled' });
+  });
+
+  it('flags a missing profile value and an over-long value instead of filling', () => {
+    const { doc, api } = loadEngine('<form><label for="a">Phone</label><input id="a" type="tel"><label for="b">Last Name</label><input id="b" maxlength="4"></form>');
+    const fields = api.extractFields(doc);
+    const res = api.fillDeterministic(doc, fields, { lastName: 'Lovegrove' });
+    expect((doc.getElementById('a') as HTMLInputElement).value).toBe('');
+    expect((doc.getElementById('b') as HTMLInputElement).value).toBe('');
+    expect(res.details.map((d: any) => [d.outcome, d.reason])).toEqual([['flagged', 'no profile value'], ['flagged', 'longer than the field allows']]);
+    expect(res.flagged).toBe(2);
+  });
+
+  it('selects only an exact normalized option match and flags the rest', () => {
+    const { doc, api } = loadEngine(SELECTS);
+    const fields = api.extractFields(doc);
+    const res = api.fillDeterministic(doc, fields, { ...PROFILE, degree: "Bachelor's" });
+    const val = (id: string) => (doc.getElementById(id) as HTMLSelectElement).value;
+    expect(val('country')).toBe('CA');
+    expect(val('state')).toBe('Alberta');
+    expect(val('auth')).toBe('y');
+    expect(val('spons')).toBe('n');
+    // "Bachelor's" is not exactly "Bachelor's Degree": flagged, untouched.
+    expect(val('degree')).toBe('');
+    const d = (id: string) => res.details.find((x: any) => x.fieldId === fields.find((f: any) => f.id === id).fieldId);
+    expect(d('degree')).toMatchObject({ outcome: 'flagged', reason: 'no matching option' });
+    expect(d('auth')).toEqual({ fieldId: d('auth').fieldId, kind: 'work_auth', outcome: 'filled', reason: 'knockout-check' });
+    expect(d('spons')).toMatchObject({ kind: 'sponsorship', outcome: 'filled', reason: 'knockout-check' });
+    expect(d('country')).toEqual({ fieldId: d('country').fieldId, kind: 'location_country', outcome: 'filled' });
+  });
+
+  it('leaves EEO and status-screen questions blank and flagged', () => {
+    const { doc, api } = loadEngine(SELECTS);
+    const fields = api.extractFields(doc);
+    const res = api.fillDeterministic(doc, fields, PROFILE);
+    for (const id of ['gender', 'race', 'vet', 'cit']) {
+      expect((doc.getElementById(id) as HTMLSelectElement).value).toBe('');
+      const f = fields.find((x: any) => x.id === id);
+      expect(res.details.find((d: any) => d.fieldId === f.fieldId)).toMatchObject({ outcome: 'flagged' });
+    }
+    expect(fields.find((x: any) => x.id === 'cit').kind).toBe('status_screen');
+    expect(fields.find((x: any) => x.id === 'gender').kind).toBe('eeo');
+  });
+
+  it('flags checkboxes and radios and never changes them, even for exact kinds', () => {
+    const { doc, api } = loadEngine(LEVER);
+    const fields = api.extractFields(doc);
+    const res = api.fillDeterministic(doc, fields, PROFILE);
+    expect((doc.getElementById('consent') as HTMLInputElement).checked).toBe(false);
+    expect((doc.getElementById('mail') as HTMLInputElement).checked).toBe(false);
+    for (const r of Array.from(doc.querySelectorAll('input[type=radio]')) as HTMLInputElement[]) expect(r.checked).toBe(false);
+    expect((doc.getElementById('name') as HTMLInputElement).value).toBe('Adaline Lovegrove');
+    const mail = byLabel(fields, 'Email me about similar roles');
+    expect(mail.kind).toBe('email');
+    expect(res.details.find((d: any) => d.fieldId === mail.fieldId)).toMatchObject({ outcome: 'flagged' });
+    const radios = fields.filter((f: any) => f.type === 'radio');
+    for (const r of radios) expect(res.details.find((d: any) => d.fieldId === r.fieldId)).toMatchObject({ outcome: 'flagged' });
+  });
+
+  it('never clicks, submits or touches buttons', () => {
+    const { win, doc, api } = loadEngine(GREENHOUSE + LEVER.replace(/^.*<body>/s, '').replace('</body></html>', ''));
+    const clickSpy = vi.spyOn(win.HTMLElement.prototype, 'click');
+    const clicks = vi.fn();
+    const submits = vi.fn();
+    doc.addEventListener('click', clicks, true);
+    doc.addEventListener('submit', submits, true);
+    const submitBtn = doc.getElementById('submit') as HTMLButtonElement;
+    const before = submitBtn.outerHTML;
+    const fields = api.extractFields(doc);
+    api.fillDeterministic(doc, fields, PROFILE);
+    api.attachFile(doc, byLabel(fields, 'Resume/CV').fieldId, { fileName: 'r.pdf', mime: 'application/pdf', base64: 'JVBERi0xLjQ=' });
+    expect(clickSpy).not.toHaveBeenCalled();
+    expect(clicks).not.toHaveBeenCalled();
+    expect(submits).not.toHaveBeenCalled();
+    expect(submitBtn.outerHTML).toBe(before);
+  });
+
+  it('returns details with no profile or page values', () => {
+    const { doc, api } = loadEngine(GREENHOUSE + SELECTS.replace(/^.*<body>/s, '').replace('</body></html>', ''));
+    (doc.getElementById('color') as HTMLInputElement).value = 'PRIVATE-PAGE-VALUE';
+    const fields = api.extractFields(doc);
+    const res = api.fillDeterministic(doc, fields, PROFILE);
+    const blob = JSON.stringify(res) + JSON.stringify(fields);
+    for (const v of [PROFILE.firstName, PROFILE.email, PROFILE.phone, PROFILE.postal, PROFILE.address, PROFILE.linkedinUrl, 'PRIVATE-PAGE-VALUE']) {
+      expect(blob).not.toContain(v);
+    }
+    for (const d of res.details) expect(Object.keys(d).every((k) => ['fieldId', 'kind', 'outcome', 'reason'].includes(k))).toBe(true);
+  });
+
+  it('ignores caller-supplied kinds and unknown field ids', () => {
+    const { doc, api } = loadEngine(GREENHOUSE);
+    api.extractFields(doc);
+    const forged = [{ fieldId: 'jh-9999', kind: 'email', confidence: 'exact' }, { fieldId: 'jh-11', kind: 'first_name', confidence: 'exact' }];
+    const res = api.fillDeterministic(doc, forged, PROFILE);
+    expect(res.filled).toBe(0);
+    expect(res.details[0]).toMatchObject({ outcome: 'skipped', reason: 'unknown field' });
+  });
+});
+
+describe('engine attachFile', () => {
+  const pdf = { fileName: 'resume.pdf', mime: 'application/pdf', base64: Buffer.from('%PDF-1.4 test').toString('base64') };
+
+  it('attaches a PDF to the resume input and fires input/change', () => {
+    const { doc, api } = loadEngine(GREENHOUSE);
+    const events: string[] = [];
+    for (const t of ['input', 'change']) doc.getElementById('resume')!.addEventListener(t, () => events.push(t));
+    const fields = api.extractFields(doc);
+    const out = api.attachFile(doc, byLabel(fields, 'Resume/CV').fieldId, pdf);
+    expect(out).toEqual({ ok: true });
+    const files = (doc.getElementById('resume') as any).files;
+    expect(files).toHaveLength(1);
+    expect(files[0].name).toBe('resume.pdf');
+    expect(files[0].type).toBe('application/pdf');
+    expect(events).toEqual(['input', 'change']);
+    // A second attach never replaces what is already there.
+    expect(api.attachFile(doc, byLabel(fields, 'Resume/CV').fieldId, pdf)).toMatchObject({ ok: false, reason: 'already has a file' });
+  });
+
+  it('attaches to a cover letter file input and strips path parts from the name', () => {
+    const { doc, api } = loadEngine(GREENHOUSE);
+    const fields = api.extractFields(doc);
+    const cover = fields.find((f: any) => f.kind === 'cover_letter_file');
+    expect(api.attachFile(doc, cover.fieldId, { ...pdf, fileName: '../../cover letter.pdf' })).toEqual({ ok: true });
+    expect((doc.getElementById('cover') as any).files[0].name).toBe('cover letter.pdf');
+  });
+
+  it('rejects non-PDF, non-file inputs, wrong kinds, bad data and oversize payloads', () => {
+    const { doc, api } = loadEngine(GREENHOUSE + '<label for="up">Portfolio upload</label><input id="up" type="file">');
+    const fields = api.extractFields(doc);
+    const resume = byLabel(fields, 'Resume/CV').fieldId;
+    expect(api.attachFile(doc, resume, { ...pdf, mime: 'text/plain' })).toMatchObject({ ok: false });
+    expect(api.attachFile(doc, resume, { ...pdf, mime: 'application/x-msdownload', fileName: 'a.pdf' })).toMatchObject({ ok: false });
+    expect(api.attachFile(doc, byLabel(fields, 'First Name *').fieldId, pdf)).toMatchObject({ ok: false, reason: 'not a file input' });
+    expect(api.attachFile(doc, fields.find((f: any) => f.id === 'up').fieldId, pdf)).toMatchObject({ ok: false, reason: 'not a resume or cover letter input' });
+    expect(api.attachFile(doc, 'jh-404', pdf)).toMatchObject({ ok: false });
+    expect(api.attachFile(doc, resume, { ...pdf, base64: '***' })).toMatchObject({ ok: false, reason: 'invalid file data' });
+    expect(api.attachFile(doc, resume, { ...pdf, base64: 'A'.repeat(15 * 1024 * 1024) })).toMatchObject({ ok: false, reason: 'file is over 10 MB' });
+    expect((doc.getElementById('resume') as any).files).toHaveLength(0);
+  });
+});
+
+describe('extension/apply source hygiene', () => {
+  const dir = path.join('extension', 'apply');
+  const sources = fs.readdirSync(dir).filter((f) => f.endsWith('.js'));
+
+  it('has the expected scripts', () => {
+    expect(sources.sort()).toEqual(['content.js', 'engine.js']);
+  });
+
+  for (const file of ['content.js', 'engine.js']) {
+    it(`${file} has no innerHTML, click calls, dynamic code, or network`, () => {
+      const src = fs.readFileSync(path.join(dir, file), 'utf8');
+      expect(src).not.toMatch(/innerHTML|outerHTML|insertAdjacentHTML|document\.write/);
+      expect(src).not.toMatch(/\.click\s*\(/);
+      expect(src).not.toMatch(/\beval\s*\(|new Function|setTimeout\s*\(\s*['"`]/);
+      expect(src).not.toMatch(/\bfetch\s*\(|XMLHttpRequest|sendBeacon|WebSocket|EventSource/);
+      expect(src).not.toMatch(/\.submit\s*\(|requestSubmit|console\./);
+      expect(src).not.toMatch(/setInterval|MutationObserver/);
+    });
+  }
+
+  it('engine.js is a classic script that does not export', () => {
+    const src = fs.readFileSync(path.join(dir, 'engine.js'), 'utf8');
+    expect(src).not.toMatch(/module\.exports|^\s*(import|export)\s/m);
+    expect(src.split('\n')[0]).toContain('Keep in sync with src/apply/field-map.ts and classify.ts');
+  });
+});
