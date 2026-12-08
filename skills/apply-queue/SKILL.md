@@ -24,7 +24,7 @@ The Jobhunt Chrome extension fills a job form from the Apply Profile with no mod
 
 1. Call `list_apply_draft_requests` with `status: "queued"`.
 2. If none, say so and stop.
-3. For each request, oldest first: write a concise, human answer to `fieldLabel` for the job in `job` using only `context`. Keep the tone plain: first person, specific, short. Match the cover letter's voice when an excerpt is given.
+3. For each request, oldest first: if `job.jd` is empty, do not draft. Run `skills/shared/references/job-description-gate.md` for the request's job (`jobId`), or call `fail_apply_draft` with the reason "no job description saved" when there is no `jobId` or the gate fails. Otherwise write a concise, human answer to `fieldLabel` for the job in `job` using only `context`. Keep the tone plain: first person, specific, short. Match the cover letter's voice when an excerpt is given.
 4. Humanize, `record_humanized`, then `resolve_apply_draft` with `requestId` and the humanized text. On a refusal, fix the text and retry once, then `fail_apply_draft`.
 5. Finish with one line per request (field, job, character count) and remind the user: "Review each answer in the Jobhunt panel on the form: Insert, edit, Accept. Nothing was submitted."
 

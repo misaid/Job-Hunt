@@ -267,6 +267,10 @@
   body.appendChild(notesBox);
   var statusLine = el('p', 'jh-status', 'Scanning...');
   body.appendChild(statusLine);
+  // Shown when the matched job has no saved posting text: tailoring and written answers are blind without it.
+  var descLine = el('p', 'jh-handoff', '');
+  descLine.hidden = true;
+  body.appendChild(descLine);
 
   var actions = el('div', 'jh-actions');
   var rescanBtn = el('button', 'jh-btn', 'Rescan');
@@ -407,6 +411,14 @@
     var mapped = scanned.filter(function (f) { return f.confidence === 'exact' && f.kind !== 'unknown' && f.kind !== 'eeo' && f.kind !== 'status_screen'; }).length;
     var text = scanned.length + ' fields, ' + mapped + ' mapped';
     statusLine.textContent = extra ? text + '. ' + extra : text;
+  }
+
+  var DESC_MISSING_TEXT = 'No job description saved for this job, so written answers are not queued and the resume and cover letter could not be tailored. '
+    + 'In Claude Code, save the posting (save_job_description), then press Rescan.';
+  function renderDescHint(forceMissing) {
+    var missing = forceMissing === true || (blocked === false && (ctxJob === null || ctxJob.hasDescription !== true));
+    descLine.hidden = !missing;
+    descLine.textContent = missing ? DESC_MISSING_TEXT : '';
   }
 
   function renderStage() {
@@ -556,6 +568,7 @@
       }
       fillBtn.disabled = blocked || profile === null || scanned.length === 0;
       renderStatus(profile === null ? 'No Apply Profile saved yet.' : '');
+      renderDescHint(false);
       renderArtifacts();
       renderFields();
       return true;
@@ -624,6 +637,10 @@
     // A folder the user confirmed is the only non-exact match whose resume may feed a draft.
     if (chosenDir !== '') req.dir = chosenDir;
     return relay({ type: 'jobhunt:apply', op: 'enqueue', body: req }).then(function (res) {
+      if (res && res.ok === true && res.status === 409 && res.body && res.body.code === 'JOB_DESCRIPTION_MISSING') {
+        renderDescHint(true);
+        return;
+      }
       var out = okBody(res);
       if (!out) return;
       batch.forEach(function (f) { enqueued.add(f.fieldId); });

@@ -63,6 +63,8 @@ Parse `$ARGUMENTS`:
 
 **If you only have a company and title:** ask the user to paste the job URL. Always open the application from a URL in a tab of your own; never work in a tab the user already has open.
 
+**HARD GATE: job description saved.** Run `skills/shared/references/job-description-gate.md` for this job before anything else in this skill. If the gate fails, stop; do not generate materials or fill a form for a job whose posting is not stored.
+
 Report what's loaded:
 
 ```

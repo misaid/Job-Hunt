@@ -153,6 +153,7 @@ interface Script {
   drafts?: () => any[];
   contextFor?: (msg: any) => any;
   accept?: (msg: any) => any;
+  enqueue?: (msg: any) => any;
   reject?: (msg: any) => any;
   prefill?: Record<string, string>;
 }
@@ -181,7 +182,7 @@ function mountApply(script: Script = {}) {
           application: script.application ?? null,
         });
       case 'application': return reply({ id: 'app_1', ...msg.body, status: msg.body.status ?? 'drafting' });
-      case 'enqueue': return reply({ queued: msg.body.fields.map((f: any) => ({ id: `d_${f.id}`, fieldId: f.id })), skipped: [] });
+      case 'enqueue': if (script.enqueue) return script.enqueue(msg); return reply({ queued: msg.body.fields.map((f: any) => ({ id: `d_${f.id}`, fieldId: f.id })), skipped: [] });
       case 'drafts': return reply(script.drafts ? script.drafts() : []);
       case 'accept': return script.accept ? script.accept(msg) : reply({ id: msg.body.id, status: 'accepted', draft: msg.body.text, fieldId: 'jh-4', fieldLabel: WHY_LABEL, fieldType: 'textarea', updatedAt: 'now' });
       case 'reject': return script.reject ? script.reject(msg) : reply({ id: msg.body.id, status: 'cancelled', fieldId: 'jh-4', fieldLabel: WHY_LABEL, fieldType: 'textarea', updatedAt: 'now' });
@@ -312,6 +313,31 @@ describe('apply panel application record and draft queue', () => {
     const { doc } = mountApply();
     await flush();
     expect(button(doc, 'Paste existing cover letter').parentElement!.hidden).toBe(true);
+  });
+
+  it('shows a save-the-posting hint when the matched job has no description, and none when it has one', async () => {
+    const missing = mountApply({ job: { id: 'job_7', title: 'Platform Engineer', company: 'Acme Inc', url: URL_NO_QUERY, hasDescription: false } });
+    await flush();
+    expect(panelText(missing.doc)).toContain('No job description saved for this job');
+    expect(panelText(missing.doc)).toContain('save_job_description');
+
+    const unknown = mountApply({ job: null });
+    await flush();
+    expect(panelText(unknown.doc)).toContain('No job description saved for this job');
+
+    const saved = mountApply({ job: { id: 'job_7', title: 'Platform Engineer', company: 'Acme Inc', url: URL_NO_QUERY, hasDescription: true } });
+    await flush();
+    expect(panelText(saved.doc)).not.toContain('No job description saved');
+  });
+
+  it('shows the hint and does not claim anything was queued when the server refuses for a missing description', async () => {
+    const { doc } = mountApply({
+      job: { id: 'job_7', title: 'Platform Engineer', company: 'Acme Inc', url: URL_NO_QUERY, hasDescription: true },
+      enqueue: () => ({ ok: true, status: 409, body: { error: 'No job description saved for this job, so no written answers were queued.', code: 'JOB_DESCRIPTION_MISSING' } }),
+    });
+    await flush();
+    expect(panelText(doc)).toContain('No job description saved for this job');
+    expect(panelText(doc)).not.toContain('Queued');
   });
 
   it('does nothing with the queue when the service is unreachable', async () => {

@@ -146,7 +146,7 @@ Ask per job (or per batch). For example: "apply now to 1 to 3, campaign first on
 - **Campaign first**: run the campaign skill, `/jobhunt:campaign [jobId]`. This looks for a referral before applying.
 - **Skip**: call `set_job_status` with `jobId` and `status` `skipped`.
 
-For both apply now and campaign first, create `DATA_DIR/jobs/[company-slug]-[date]/posting.md` with the employer URL at the top, the line `Store job id: [jobId]` and the posting text, and pass the `jobId` on. The submitted skill uses that line to find the job again.
+For both apply now and campaign first, first run the job description gate in `skills/shared/references/job-description-gate.md` for each chosen job: the posting text must be saved on the stored job (`save_job_description`) before anything else. Then create `DATA_DIR/jobs/[company-slug]-[date]/posting.md` with the employer URL at the top, the line `Store job id: [jobId]` and the posting text, and pass the `jobId` on. The submitted skill uses that line to find the job again. A job that fails the gate is not passed on; tell the user why.
 
 **IMPORTANT**: Do NOT tailor resumes, write cover letters, fill applications, draft messages or contact anyone from this skill. Those are separate skills with their own gates.
 

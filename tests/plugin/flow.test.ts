@@ -489,6 +489,21 @@ describe('own tabs only: no mode works in an existing tab', () => {
   });
 });
 
+describe('job description hard gate', () => {
+  const gate = fs.readFileSync(path.join(root, 'skills', 'shared', 'references', 'job-description-gate.md'), 'utf8');
+
+  it('the shared gate saves the posting, re-checks it and stops when it is still empty', () => {
+    expect(gate).toContain('save_job_description');
+    expect(gate).toContain('get_job');
+    expect(gate).toMatch(/I won't tailor or draft without it/);
+    inOrder(gate, ['get_job', 'save_job_description', 'get_job']);
+  });
+
+  it.each(['search', 'tailor-resume', 'cover-letter', 'apply', 'apply-queue'])('%s runs the gate before it tailors, drafts or applies', (name) => {
+    expect(skill(name)).toContain('job-description-gate.md');
+  });
+});
+
 describe('locations and queued drafts', () => {
   it('tailor-resume, cover-letter and the data directory name the variant and base letter locations', () => {
     expect(skill('tailor-resume')).toContain('DATA_DIR/resume/variants/');

@@ -210,6 +210,17 @@ export async function handleApplyRoute(ctx: ApplyRouteContext): Promise<boolean>
         const bullets = resumeBullets(jobsDir, matchedDir);
         const excerpt = trusted ? (artifacts.coverLetterText ?? '').slice(0, COVER_LETTER_EXCERPT) : '';
 
+        // Hard gate: a written answer drafted without the posting text is guesswork, so nothing is queued.
+        if ((job?.description ?? '').trim() === '') {
+          json(res, 409, {
+            error: 'No job description saved for this job, so no written answers were queued.',
+            code: 'JOB_DESCRIPTION_MISSING',
+            hint: 'In Claude Code, save the posting first (save_job_description), then rescan this page.',
+            ...(jobId !== undefined ? { jobId } : {}),
+          });
+          return true;
+        }
+
         const queued: ApplyDraftRequest[] = [];
         const skipped: Array<{ id: string; reason: string }> = [];
         for (const field of body.fields) {

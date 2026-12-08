@@ -70,6 +70,8 @@ Parse and extract:
 
 If the page can't be loaded or parsed, ask the user to paste the job description directly.
 
+**HARD GATE: job description saved.** Before Step 2, run `skills/shared/references/job-description-gate.md` for this job. The posting text must be stored on the job (`save_job_description`) and confirmed by `get_job`. If the gate fails, stop; never tailor from the title or from memory of similar roles.
+
 ### Step 2: Analyze Match
 
 Before writing, map the candidate's experience to the job:

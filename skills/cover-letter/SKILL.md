@@ -62,6 +62,8 @@ Resolve the data directory, then check prerequisites per `skills/shared/referenc
 
 If the page can't be loaded, ask the user to paste the job description directly.
 
+**HARD GATE: job description saved.** Before Step 2, run `skills/shared/references/job-description-gate.md` for this job. The posting text must be stored on the job (`save_job_description`) and confirmed by `get_job`. If the gate fails, stop; never write a cover letter without the posting.
+
 ### Step 2: Gather Materials
 
 For the target job folder, check what exists:

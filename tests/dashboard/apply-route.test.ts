@@ -46,13 +46,13 @@ const makeJobDir = (name: string, files: Record<string, string | Buffer> = {}): 
   for (const [f, content] of Object.entries(files)) fs.writeFileSync(path.join(jobsDir, name, f), content);
 };
 
-const seedJob = (over: { url?: string; description?: string } = {}) => {
+const seedJob = (over: { url?: string; description?: string; postingId?: string } = {}) => {
   const st = store();
   const { job } = st.upsertJob({
-    postingId: 'p1', title: 'Backend Developer', company: 'Acme', location: 'Edmonton', workplaceType: 'remote',
+    postingId: over.postingId ?? 'p1', title: 'Backend Developer', company: 'Acme', location: 'Edmonton', workplaceType: 'remote',
     url: over.url ?? 'https://www.linkedin.com/jobs/view/1', postedText: '1 day ago', postedAt: null,
   });
-  if (over.description) st.setJobDescription(job.id, over.description);
+  st.setJobDescription(job.id, over.description ?? 'Build and run backend services in TypeScript.');
   return job;
 };
 
@@ -92,7 +92,7 @@ describe('GET /api/apply/context', () => {
   });
 
   it('finds the job by url when no jobId is given, and null when none matches', async () => {
-    const job = seedJob();
+    const job = seedJob({ description: '' });
     const s = await start();
     const hit = await (await get(s, `/api/apply/context?url=${encodeURIComponent('https://linkedin.com/jobs/view/1/?utm_source=x')}`)).json();
     expect(hit.job).toMatchObject({ id: job.id, hasDescription: false });
@@ -252,9 +252,9 @@ describe('POST /api/apply/drafts/enqueue', () => {
     // The user confirmed the folder in the panel.
     const confirmed = (await (await post(s, '/api/apply/drafts/enqueue', { jobId: job.id, url: job.url, company: 'Acme', roleTitle: 'Dev', dir: 'acme-2026-12-01', fields: [field('b')] })).json()).queued[0];
     expect(confirmed.context).toMatchObject({ resumeBullets: ['- Built APIs'], coverLetterExcerpt: 'Dear Acme' });
-    // No job at all: a company-only match is still not trusted for draft context.
-    const companyOnly = (await (await post(s, '/api/apply/drafts/enqueue', { url: 'https://acme.example/apply', company: 'Acme', roleTitle: 'Dev', fields: [field('c')] })).json()).queued[0];
-    expect(companyOnly.context).toEqual({ profileFacts: [], resumeBullets: [] });
+    // No job at all: a company-only match is never trusted, and nothing is queued without a saved description.
+    const companyOnly = await post(s, '/api/apply/drafts/enqueue', { url: 'https://acme.example/apply', company: 'Acme', roleTitle: 'Dev', fields: [field('c')] });
+    expect(companyOnly.status).toBe(409);
   });
 
   it('uses the matched job company over the page company for context', async () => {
@@ -269,6 +269,7 @@ describe('POST /api/apply/drafts/enqueue', () => {
 
   it('400 for an invalid confirmed dir and for an over-long label', async () => {
     makeJobDir('acme-2026-12-01');
+    seedJob({ url: 'https://x.example' });
     const s = await start();
     const common = { url: 'https://x.example', company: 'A', roleTitle: 'B' };
     expect((await post(s, '/api/apply/drafts/enqueue', { ...common, dir: '.', fields: [WHY] })).status).toBe(400);
@@ -279,7 +280,25 @@ describe('POST /api/apply/drafts/enqueue', () => {
     expect(store().listApplyDraftRequests()).toHaveLength(1);
   });
 
+  it('refuses to queue anything when no job description is saved, and says how to fix it', async () => {
+    const s = await start();
+    const unmatched = await post(s, '/api/apply/drafts/enqueue', { url: 'https://x.example/job', company: 'Nowhere', roleTitle: 'Dev', fields: [WHY] });
+    expect(unmatched.status).toBe(409);
+    expect(await unmatched.json()).toMatchObject({ code: 'JOB_DESCRIPTION_MISSING', error: expect.stringContaining('No job description saved'), hint: expect.stringContaining('save_job_description') });
+    const bare = seedJob({ description: '   ' });
+    const blank = await post(s, '/api/apply/drafts/enqueue', { jobId: bare.id, url: bare.url, company: 'Acme', roleTitle: 'Dev', fields: [WHY] });
+    expect(blank.status).toBe(409);
+    expect(await blank.json()).toMatchObject({ code: 'JOB_DESCRIPTION_MISSING', jobId: bare.id });
+    expect(store().listApplyDraftRequests()).toHaveLength(0);
+    // Saving the description opens the gate.
+    store().setJobDescription(bare.id, 'Build backend services.');
+    const ok = await post(s, '/api/apply/drafts/enqueue', { jobId: bare.id, url: bare.url, company: 'Acme', roleTitle: 'Dev', fields: [WHY] });
+    expect(ok.status).toBe(200);
+    expect((await ok.json()).queued).toHaveLength(1);
+  });
+
   it('queues with empty context when nothing matches and dedupes a repeat', async () => {
+    seedJob({ url: 'https://x.example/job' });
     const s = await start();
     const payload = { url: 'https://x.example/job', company: 'Nowhere', roleTitle: 'Dev', fields: [WHY] };
     const first = (await (await post(s, '/api/apply/drafts/enqueue', payload)).json()).queued[0];
@@ -299,6 +318,7 @@ describe('POST /api/apply/drafts/enqueue', () => {
 });
 
 describe('drafts list, accept and reject', () => {
+  beforeEach(() => { seedJob({ url: 'https://x.example/job' }); seedJob({ url: 'https://y.example/job', postingId: 'p2' }); seedJob({ url: 'https://q.example', postingId: 'p3' }); seedJob({ url: 'https://z.example', postingId: 'p4' }); });
   const queue = async (s: DashboardServer): Promise<string> => {
     const r = await post(s, '/api/apply/drafts/enqueue', { url: 'https://x.example/job', company: 'A', roleTitle: 'B', fields: [WHY] });
     return (await r.json()).queued[0].id as string;

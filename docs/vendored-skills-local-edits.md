@@ -22,6 +22,7 @@ below and resolve them by hand, keeping the local behavior.
 | `search/SKILL.md` | Rewritten around several titles and locations per request, source availability, `save_discovered_job`, `score_job_fit`, and the apply / campaign first / skip choice. | The owner's flow. |
 | `apply/SKILL.md`, `apply/scripts/fill-page.md` | Fixed rules block (never click Submit, never tick privacy or consent boxes, parallel applications, blocked jobs parked, own tabs only, humanize once). Removed the `current` mode (the user's open tab) and the post-submit logging steps. | The owner's rules; logging moved to the `submitted` skill. |
 | `tailor-resume/SKILL.md`, `cover-letter/SKILL.md` | LaTeX variants and base letter, humanizer gate before compile, `compile-latex.sh` scripts (new files), fills-only registration. | Resumes and letters are LaTeX; enforcement of the humanizer step. |
+| `search/SKILL.md`, `tailor-resume/SKILL.md`, `cover-letter/SKILL.md`, `apply/SKILL.md`, `apply-queue/SKILL.md`, `shared/references/job-description-gate.md` (new) | Hard gate: the job's description must be saved (`save_job_description`) before a posting is handed on, a resume or letter is tailored, or a form is filled. The server also refuses to queue written answers (409 `JOB_DESCRIPTION_MISSING`) and the apply panel shows a hint. | Tailoring without the posting text is guesswork. |
 | `setup/SKILL.md` | First-run build, bootstrap, login, service install, register, import offer, humanizer sources. | One-command setup. |
 
 ## Added (not from upstream)
