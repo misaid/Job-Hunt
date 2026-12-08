@@ -96,3 +96,17 @@
 
 #jobhunt-apply-panel .jh-label { font-weight: 600; font-size: 12px; overflow-wrap: anywhere; }
 #jobhunt-apply-panel .jh-meta { color: #4a4f57; font-size: 11px; }
+
+#jobhunt-apply-panel .jh-section-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 8px 0 4px; }
+#jobhunt-apply-panel .jh-subtitle { font-size: 12px; font-weight: 700; }
+#jobhunt-apply-panel .jh-select { max-width: 100%; padding: 4px; font-size: 12px; border: 1px solid #b8bcc4; border-radius: 6px; background: #ffffff; color: #1a1a1a; }
+#jobhunt-apply-panel .jh-cards { margin-bottom: 8px; }
+#jobhunt-apply-panel .jh-card { padding: 6px 8px; margin-bottom: 6px; border: 1px solid #d5d8dd; border-radius: 6px; background: #f8f9fb; }
+#jobhunt-apply-panel .jh-card-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 4px; }
+#jobhunt-apply-panel .jh-chip { padding: 1px 6px; border-radius: 10px; background: #e6e8ec; font-size: 11px; }
+#jobhunt-apply-panel .jh-chip-accepted { background: #e1f1e3; color: #1d4d27; }
+#jobhunt-apply-panel .jh-chip-failed { background: #fbe3e0; color: #7a1d12; }
+#jobhunt-apply-panel .jh-badge { padding: 1px 6px; border-radius: 4px; background: #b3261e; color: #ffffff; font-size: 11px; font-weight: 700; letter-spacing: 0.03em; }
+#jobhunt-apply-panel .jh-draft { width: 100%; min-height: 96px; box-sizing: border-box; padding: 6px; font-size: 12px; border: 1px solid #b8bcc4; border-radius: 6px; background: #ffffff; color: #1a1a1a; resize: vertical; }
+#jobhunt-apply-panel .jh-count { color: #4a4f57; font-size: 11px; margin: 2px 0 4px; }
+#jobhunt-apply-panel .jh-error { color: #7a1d12; font-size: 12px; }

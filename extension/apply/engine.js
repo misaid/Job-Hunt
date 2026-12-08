@@ -606,6 +606,41 @@
     return { ok: true };
   }
 
+  // ---------------------------------------------------------------- written answers
+
+  var MAX_NARRATIVE_CHARS = 20000;
+  // element -> the last text this function put there, so a user-initiated re-insert after an edit works.
+  var insertedText = new WeakMap();
+
+  /** Writes reviewed text into a written-answer box. Only ever called from a user click in the panel. */
+  function setNarrativeText(doc, fieldId, text) {
+    var entry = registry.get(fieldId);
+    if (!entry) return { ok: false, reason: 'unknown field' };
+    var f = entry.field;
+    var el = entry.els[0];
+    if (f.kind === 'eeo' || f.kind === 'status_screen') return { ok: false, reason: 'not a written answer' };
+    if (f.narrative !== true && f.kind !== 'cover_letter_text') return { ok: false, reason: 'not a written answer' };
+    var isTextarea = el.tagName === 'TEXTAREA';
+    var isTextInput = el.tagName === 'INPUT' && f.type === 'text';
+    if (!isTextarea && !isTextInput) return { ok: false, reason: 'not a text box' };
+    if (typeof text !== 'string' || text.trim() === '') return { ok: false, reason: 'no text' };
+    if (text.length > MAX_NARRATIVE_CHARS) return { ok: false, reason: 'text is too long' };
+    if (f.maxLength !== undefined && text.length > f.maxLength) return { ok: false, reason: 'longer than the field allows' };
+    if (el.maxLength > 0 && text.length > el.maxLength) return { ok: false, reason: 'longer than the field allows' };
+    if (!el.isConnected || isCaptcha(el) || isInIgnored(el)) return { ok: false, reason: 'not fillable' };
+    if (el.disabled || el.readOnly) return { ok: false, reason: 'disabled or read-only' };
+    var current = String(el.value || '');
+    if (current.trim() !== '' && current !== insertedText.get(el)) return { ok: false, reason: 'field already has text' };
+    setNative(el, text);
+    if (String(el.value) !== text) {
+      setNative(el, current);
+      return { ok: false, reason: 'field rejected the text' };
+    }
+    insertedText.set(el, text);
+    announce(el);
+    return { ok: true };
+  }
+
   window.__jobhuntApply = {
     classify: classify,
     normalizeLabel: normalizeLabel,
@@ -613,6 +648,7 @@
     extractFields: extractFields,
     fillDeterministic: fillDeterministic,
     attachFile: attachFile,
+    setNarrativeText: setNarrativeText,
     knockoutWarnings: knockoutWarnings,
     countFields: countFields,
     setLabelHint: function (fn) { labelHint = typeof fn === 'function' ? fn : null; },

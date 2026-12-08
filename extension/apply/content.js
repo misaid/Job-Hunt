@@ -1,6 +1,8 @@
 // In-page apply panel. Reads the form, fills only deterministic exact-match
 // fields from the local Apply Profile and attaches the per-job PDFs.
-// It never submits, never clicks anything on the page and never solves captchas.
+// It also keeps the application record, queues written answers for Claude Code and shows drafts for review.
+// It never submits, never marks an application submitted, never clicks anything on the page, never calls a
+// model, never inserts a draft on its own and never solves captchas.
 // ATS page text is untrusted: everything is built with createElement + textContent.
 (function () {
   'use strict';
@@ -33,6 +35,11 @@
   var NOTE_TEXT = { 'captcha-present': 'A captcha is on this page. Complete it yourself.' };
   var HIDDEN_NOTES = ['apply-link-present'];
   var RETRY_DELAYS = [1500, 4000, 9000];
+  var POLL_MS = 5000;
+  var MAX_POLLS = 120; // 120 x 5 s = 10 minutes per page load
+  var MAX_CARDS = 40;
+  var MAX_ENQUEUE = 20;
+  var STATUS_TEXT = { queued: 'queued', drafting: 'drafting', needs_review: 'needs review', failed: 'failed', accepted: 'accepted' };
 
   var isTop = true;
   try { isTop = window.top === window; } catch (e) { isTop = false; }
@@ -44,6 +51,20 @@
   var artifacts = null;
   var scanned = [];
   var outcomes = new Map();
+  var ctxJob = null;
+  var applicationId = null;
+  var applicationLocked = false; // an existing record already past drafting keeps its status
+  var applicationSaving = false;
+  var applicationSaved = false;
+  var chosenDir = '';
+  var lastWarnings = [];
+  var enqueued = new Set();
+  var queuedCount = 0;
+  var pasted = new Set();
+  var cards = new Map();
+  var pollTimer = null;
+  var polls = 0;
+  var refreshing = false;
 
   var MAX_ROWS = 60;
 
@@ -109,7 +130,43 @@
   artifactBox.appendChild(attachActions);
   var attachResult = el('p', 'jh-status');
   artifactBox.appendChild(attachResult);
+  var pickRow = el('div', 'jh-actions');
+  var pickSelect = el('select', 'jh-select');
+  pickSelect.setAttribute('aria-label', 'Matching job folders');
+  var pickBtn = el('button', 'jh-btn', 'Use this folder');
+  pickBtn.type = 'button';
+  pickRow.appendChild(pickSelect);
+  pickRow.appendChild(pickBtn);
+  pickRow.hidden = true;
+  artifactBox.appendChild(pickRow);
+  var confidenceNote = el('p', 'jh-note');
+  confidenceNote.hidden = true;
+  artifactBox.appendChild(confidenceNote);
   body.appendChild(artifactBox);
+
+  var writtenBox = el('div', 'jh-written');
+  var queueLine = el('p', 'jh-status');
+  queueLine.hidden = true;
+  writtenBox.appendChild(queueLine);
+  var pasteRow = el('div', 'jh-actions');
+  var pasteBtn = el('button', 'jh-btn', 'Paste existing cover letter');
+  pasteBtn.type = 'button';
+  pasteRow.appendChild(pasteBtn);
+  pasteRow.hidden = true;
+  writtenBox.appendChild(pasteRow);
+  var pasteResult = el('p', 'jh-status');
+  writtenBox.appendChild(pasteResult);
+  var draftHead = el('div', 'jh-section-head');
+  draftHead.appendChild(el('span', 'jh-subtitle', 'Written answers'));
+  var refreshBtn = el('button', 'jh-btn jh-small', 'Refresh drafts');
+  refreshBtn.type = 'button';
+  draftHead.appendChild(refreshBtn);
+  writtenBox.appendChild(draftHead);
+  var draftStatus = el('p', 'jh-status');
+  writtenBox.appendChild(draftStatus);
+  var cardList = el('ul', 'jh-cards');
+  writtenBox.appendChild(cardList);
+  body.appendChild(writtenBox);
 
   var list = el('ul', 'jh-fields');
   body.appendChild(list);
@@ -159,6 +216,7 @@
   function renderFields() {
     clear(list);
     var shown = scanned.slice(0, MAX_ROWS);
+    var inserted = reviewFieldIds();
     for (var i = 0; i < shown.length; i++) {
       var f = shown[i];
       var row = el('li', 'jh-row');
@@ -167,6 +225,8 @@
       if (f.required) meta += ' / required';
       if (f.filled) meta += ' / already filled';
       if (f.narrative) meta += ' / written answer';
+      if (pasted.has(f.fieldId)) meta += ' / existing cover letter, review it';
+      if (inserted.has(f.fieldId)) meta += ' / REVIEW REQUIRED';
       var out = outcomes.get(f.fieldId);
       if (out) meta += ' / ' + out.outcome + (out.reason ? ': ' + out.reason : '');
       row.appendChild(el('span', 'jh-meta', meta));
@@ -194,19 +254,63 @@
     attachCoverBtn.disabled = blocked;
   }
 
+  /** Field ids whose page text came from a draft that is still awaiting review. */
+  function reviewFieldIds() {
+    var ids = new Set();
+    cards.forEach(function (card) {
+      if (card.inserted && card.view.status === 'needs_review') ids.add(card.view.fieldId);
+    });
+    return ids;
+  }
+
+  function hasCoverText() {
+    return !!artifacts && artifacts.status === 'matched' && typeof artifacts.coverLetterText === 'string' && artifacts.coverLetterText.trim() !== '';
+  }
+
+  function coverTextField() {
+    return scanned.filter(function (f) {
+      return f.kind === 'cover_letter_text' && (f.type === 'textarea' || f.type === 'text') && (!f.filled || pasted.has(f.fieldId));
+    })[0];
+  }
+
+  function renderPaste() {
+    pasteRow.hidden = blocked || !hasCoverText() || !coverTextField();
+    pasteBtn.disabled = blocked;
+  }
+
   function renderArtifacts() {
     attachResumeBtn.hidden = true;
     attachCoverBtn.hidden = true;
     attachResult.textContent = '';
-    if (!artifacts) { artifactText.textContent = ''; return; }
+    pickRow.hidden = true;
+    clear(pickSelect);
+    confidenceNote.hidden = true;
+    confidenceNote.textContent = '';
+    if (!artifacts) { artifactText.textContent = ''; renderPaste(); return; }
     if (artifacts.status === 'matched') {
       var names = [artifacts.resumeFile, artifacts.coverLetterFile].filter(Boolean).join(', ');
-      artifactText.textContent = 'Matched folder ' + artifacts.dir + (names ? ': ' + names : '');
+      var how = artifacts.confidence === 'company' ? 'company' : 'exact';
+      artifactText.textContent = 'Matched folder ' + artifacts.dir + ' (' + how + ')' + (names ? ': ' + names : '');
+      if (artifacts.confidence === 'company') {
+        confidenceNote.textContent = 'Matched by company name only, check it is the right role.';
+        confidenceNote.hidden = false;
+      }
       attachResumeBtn.hidden = !artifacts.resumeFile;
       attachCoverBtn.hidden = !artifacts.coverLetterFile;
     } else {
       artifactText.textContent = 'No resume attached: ' + (artifacts.reason || 'no matching folder') + '.';
+      if (artifacts.status === 'ambiguous' && Array.isArray(artifacts.candidates)) {
+        for (var i = 0; i < artifacts.candidates.length; i++) {
+          var c = artifacts.candidates[i];
+          if (!c || typeof c.dir !== 'string' || c.dir === '') continue;
+          var opt = el('option', '', c.dir);
+          opt.value = c.dir;
+          pickSelect.appendChild(opt);
+        }
+        pickRow.hidden = pickSelect.options.length === 0;
+      }
     }
+    renderPaste();
   }
 
   // ---------------------------------------------------------------- actions
@@ -232,34 +336,360 @@
     renderStage();
     renderFields();
     renderStatus('');
+    renderPaste();
   }
 
-  function loadContext() {
+  function pageUrl() {
+    return location.origin + location.pathname;
+  }
+
+  function companyName() {
+    return (ctxJob && typeof ctxJob.company === 'string' && ctxJob.company) || companyGuess();
+  }
+
+  function roleTitle() {
+    return (ctxJob && typeof ctxJob.title === 'string' && ctxJob.title) || String(document.title || '').trim().slice(0, 200) || 'Unknown role';
+  }
+
+  function applicationRecord() {
+    var rec = { company: companyName(), roleTitle: roleTitle(), url: pageUrl() };
+    if (ctxJob && typeof ctxJob.id === 'string' && ctxJob.id) rec.jobId = ctxJob.id;
+    if (applicationId !== null) rec.id = applicationId;
+    return rec;
+  }
+
+  function loadContext(dirOverride, keepOnFailure) {
     fillBtn.disabled = true;
-    return relay({
-      type: 'jobhunt:apply',
-      op: 'context',
-      query: { url: location.origin + location.pathname, company: companyGuess() },
-    }).then(function (res) {
+    var dir = typeof dirOverride === 'string' && dirOverride !== '' ? dirOverride : chosenDir;
+    var query = { url: pageUrl(), company: companyGuess() };
+    if (dir !== '') query.dir = dir;
+    return relay({ type: 'jobhunt:apply', op: 'context', query: query }).then(function (res) {
       var ctx = okBody(res);
       if (!ctx) {
+        fillBtn.disabled = blocked || profile === null || scanned.length === 0;
+        if (keepOnFailure) {
+          attachResult.textContent = 'Could not use that folder.';
+          return false;
+        }
         profile = null;
         artifacts = null;
         renderStatus('Jobhunt service not reachable.');
         renderArtifacts();
-        return;
+        return false;
       }
+      if (dir !== '') chosenDir = dir;
       profile = ctx.profile && typeof ctx.profile === 'object' ? ctx.profile : null;
       artifacts = ctx.artifacts && typeof ctx.artifacts === 'object' ? ctx.artifacts : null;
+      ctxJob = ctx.job && typeof ctx.job === 'object' ? ctx.job : null;
+      var known = ctx.application && typeof ctx.application === 'object' ? ctx.application : null;
+      if (known && typeof known.id === 'string' && known.id !== '' && applicationId === null) {
+        applicationId = known.id;
+        applicationLocked = known.status === 'submitted_manual' || known.status === 'skipped';
+      }
       fillBtn.disabled = blocked || profile === null || scanned.length === 0;
       renderStatus(profile === null ? 'No Apply Profile saved yet.' : '');
       renderArtifacts();
+      renderFields();
+      return true;
+    });
+  }
+
+  // ---------------------------------------------------------------- application record and queue
+
+  var savePromise = null;
+
+  /** Creates or updates the application record. Status is only ever 'drafting' or 'ready_to_review'. */
+  function saveApplication(force) {
+    if (applicationSaving || (applicationSaved && !force)) return savePromise || Promise.resolve();
+    applicationSaving = true;
+    var rec = applicationRecord();
+    if (applicationId === null) rec.status = 'drafting';
+    if (artifacts && artifacts.status === 'matched' && typeof artifacts.dir === 'string' && artifacts.dir !== '') {
+      if (artifacts.resumeFile) rec.resumePath = artifacts.dir + '/' + artifacts.resumeFile;
+      if (artifacts.coverLetterFile) rec.coverLetterPath = artifacts.dir + '/' + artifacts.coverLetterFile;
+    }
+    savePromise = relay({ type: 'jobhunt:apply', op: 'application', body: rec }).then(function (res) {
+      applicationSaving = false;
+      var saved = okBody(res);
+      if (saved && typeof saved.id === 'string' && saved.id !== '') {
+        applicationId = saved.id;
+        applicationSaved = true;
+      }
+    });
+    return savePromise;
+  }
+
+  function saveAfterFill(warnings) {
+    return (savePromise || Promise.resolve()).then(function () {
+      if (applicationId === null) return;
+      var rec = applicationRecord();
+      rec.knockoutWarnings = warnings;
+      if (!applicationLocked) rec.status = 'ready_to_review';
+      return relay({ type: 'jobhunt:apply', op: 'application', body: rec });
+    });
+  }
+
+  function renderQueueLine() {
+    queueLine.hidden = queuedCount === 0;
+    queueLine.textContent = queuedCount === 0 ? '' : 'Queued ' + queuedCount + ' written ' + (queuedCount === 1 ? 'answer' : 'answers')
+      + ' for Claude Code. Ask Claude Code to draft the apply queue.';
+  }
+
+  function queueField(f) {
+    var out = { id: f.fieldId, label: String(f.label || '').slice(0, 1000), type: String(f.type || 'text'), required: f.required === true };
+    if (typeof f.maxLength === 'number' && f.maxLength >= 1 && f.maxLength <= 100000) out.maxLength = f.maxLength;
+    return out;
+  }
+
+  /** Queues empty written-answer fields once each. The panel never writes or requests a draft itself. */
+  function enqueueNarrative() {
+    var wanted = scanned.filter(function (f) {
+      if (f.narrative !== true || f.filled || enqueued.has(f.fieldId)) return false;
+      // An existing cover letter is pasted, not re-drafted.
+      return f.kind !== 'cover_letter_text' || !hasCoverText();
+    });
+    var batch = wanted.slice(0, MAX_ENQUEUE);
+    if (batch.length === 0) return Promise.resolve();
+    var req = { url: pageUrl(), company: companyName(), roleTitle: roleTitle(), fields: batch.map(queueField) };
+    if (applicationId !== null) req.applicationId = applicationId;
+    if (ctxJob && typeof ctxJob.id === 'string' && ctxJob.id) req.jobId = ctxJob.id;
+    return relay({ type: 'jobhunt:apply', op: 'enqueue', body: req }).then(function (res) {
+      var out = okBody(res);
+      if (!out) return;
+      batch.forEach(function (f) { enqueued.add(f.fieldId); });
+      queuedCount += Array.isArray(out.queued) ? out.queued.length : 0;
+      renderQueueLine();
+      if (wanted.length > batch.length) return enqueueNarrative();
+    });
+  }
+
+  function afterContext(force) {
+    renderPaste();
+    if (info.stage !== 'form' || scanned.length < 1) return Promise.resolve();
+    return saveApplication(force === true).then(enqueueNarrative).then(refreshDrafts).then(null, function () { /* the panel keeps working */ });
+  }
+
+  // ---------------------------------------------------------------- drafts
+
+  function stopPolling() {
+    if (pollTimer !== null) clearTimeout(pollTimer);
+    pollTimer = null;
+  }
+
+  function schedulePoll(rows) {
+    stopPolling();
+    var waiting = rows.filter(function (r) { return r.status === 'queued' || r.status === 'drafting'; }).length;
+    if (waiting === 0) {
+      draftStatus.textContent = rows.length === 0 ? 'No written answers queued.' : '';
+      return;
+    }
+    if (polls >= MAX_POLLS) {
+      draftStatus.textContent = 'Stopped checking after 10 minutes. Use Refresh drafts to look again.';
+      return;
+    }
+    draftStatus.textContent = 'Waiting for Claude Code to draft ' + waiting + ' ' + (waiting === 1 ? 'answer' : 'answers') + '.';
+    pollTimer = setTimeout(function () {
+      pollTimer = null;
+      polls += 1;
+      refreshDrafts();
+    }, POLL_MS);
+  }
+
+  function refreshDrafts() {
+    if (refreshing) return Promise.resolve();
+    if (applicationId === null) {
+      draftStatus.textContent = 'No application saved yet, so there are no drafts to show.';
+      return Promise.resolve();
+    }
+    refreshing = true;
+    return relay({ type: 'jobhunt:apply', op: 'drafts', query: { applicationId: applicationId } }).then(function (res) {
+      refreshing = false;
+      var rows = okBody(res);
+      if (!Array.isArray(rows)) {
+        stopPolling();
+        draftStatus.textContent = 'Could not refresh drafts.';
+        return;
+      }
+      renderDrafts(rows);
+      schedulePoll(rows);
+    });
+  }
+
+  function makeCard(id) {
+    var card = { id: id, view: null, edited: false, inserted: false, busy: false };
+    card.root = el('li', 'jh-card');
+    var head = el('div', 'jh-card-head');
+    card.label = el('span', 'jh-label');
+    card.chip = el('span', 'jh-chip');
+    card.badge = el('span', 'jh-badge', 'REVIEW REQUIRED');
+    head.appendChild(card.label);
+    head.appendChild(card.chip);
+    head.appendChild(card.badge);
+    card.root.appendChild(head);
+    card.area = el('textarea', 'jh-draft');
+    card.area.rows = 6;
+    card.root.appendChild(card.area);
+    card.count = el('p', 'jh-count');
+    card.root.appendChild(card.count);
+    card.error = el('p', 'jh-error');
+    card.root.appendChild(card.error);
+    var row = el('div', 'jh-actions');
+    card.insertBtn = el('button', 'jh-btn', 'Insert into form');
+    card.acceptBtn = el('button', 'jh-btn jh-primary', 'Accept');
+    card.rejectBtn = el('button', 'jh-btn', 'Reject');
+    [card.insertBtn, card.acceptBtn, card.rejectBtn].forEach(function (b) { b.type = 'button'; row.appendChild(b); });
+    card.root.appendChild(row);
+    card.note = el('p', 'jh-status');
+    card.root.appendChild(card.note);
+
+    card.area.addEventListener('input', function () { card.edited = true; updateCount(card); });
+    card.insertBtn.addEventListener('click', function () { insertDraft(card); });
+    card.acceptBtn.addEventListener('click', function () { acceptDraft(card); });
+    card.rejectBtn.addEventListener('click', function () { rejectDraft(card); });
+    return card;
+  }
+
+  function updateCount(card) {
+    var n = card.area.value.length;
+    var max = card.view && typeof card.view.maxLength === 'number' ? card.view.maxLength : 0;
+    card.count.textContent = n + (max > 0 ? ' / ' + max : '') + ' characters';
+  }
+
+  function updateCard(card, view) {
+    card.view = view;
+    var status = String(view.status);
+    var review = status === 'needs_review';
+    var text = (review || status === 'accepted') && typeof view.draft === 'string';
+    card.label.textContent = view.fieldLabel || '(no label)';
+    card.chip.textContent = STATUS_TEXT[status] || status;
+    card.chip.className = 'jh-chip jh-chip-' + status;
+    card.badge.hidden = !review;
+    card.area.hidden = !text;
+    card.count.hidden = !text;
+    if (typeof view.maxLength === 'number' && view.maxLength > 0) card.area.maxLength = view.maxLength;
+    card.area.readOnly = status === 'accepted';
+    if (text && (!card.edited || status === 'accepted') && card.area.value !== view.draft) card.area.value = view.draft;
+    if (status === 'accepted') card.edited = false;
+    updateCount(card);
+    card.error.hidden = status !== 'failed';
+    card.error.textContent = status === 'failed' ? (view.error || 'The draft failed.') : '';
+    card.insertBtn.hidden = !text;
+    card.acceptBtn.hidden = !review;
+    card.rejectBtn.hidden = !review;
+  }
+
+  function renderDrafts(rows) {
+    var visible = rows.filter(function (r) { return r && typeof r.id === 'string' && r.status !== 'cancelled'; }).slice(0, MAX_CARDS);
+    var keep = new Set(visible.map(function (r) { return r.id; }));
+    cards.forEach(function (card, id) {
+      if (keep.has(id)) return;
+      cardList.removeChild(card.root);
+      cards.delete(id);
+    });
+    visible.forEach(function (view) {
+      var card = cards.get(view.id);
+      if (!card) {
+        card = makeCard(view.id);
+        cards.set(view.id, card);
+        cardList.appendChild(card.root);
+      }
+      updateCard(card, view);
+    });
+    renderFields();
+  }
+
+  function setBusy(card, busy) {
+    card.busy = busy;
+    card.insertBtn.disabled = busy;
+    card.acceptBtn.disabled = busy;
+    card.rejectBtn.disabled = busy;
+  }
+
+  /** User click only: writes the textarea text into the page field. */
+  function insertDraft(card) {
+    if (blocked) { card.note.textContent = 'Not inserted: this is not an application form.'; return; }
+    scanned = engine.extractFields(document);
+    var target = scanned.filter(function (f) { return f.fieldId === card.view.fieldId; })[0];
+    if (!target || String(target.label || '').trim() !== String(card.view.fieldLabel || '').trim()) {
+      card.note.textContent = 'Not inserted: the form changed. Rescan and try again.';
+      renderFields();
+      return;
+    }
+    var done = engine.setNarrativeText(document, target.fieldId, card.area.value);
+    card.inserted = done.ok === true;
+    card.note.textContent = done.ok ? 'Inserted. Review it on the form before you submit.' : 'Not inserted: ' + done.reason + '.';
+    scanned = engine.extractFields(document);
+    renderFields();
+  }
+
+  function errorText(res, fallback) {
+    var b = res && res.ok === true && res.body && typeof res.body === 'object' ? res.body : null;
+    return b && typeof b.error === 'string' && b.error ? b.error : fallback;
+  }
+
+  function acceptDraft(card) {
+    var text = card.area.value;
+    if (text.trim() === '') { card.note.textContent = 'There is no text to accept.'; return; }
+    setBusy(card, true);
+    relay({ type: 'jobhunt:apply', op: 'accept', body: { id: card.id, text: text } }).then(function (res) {
+      var view = okBody(res);
+      if (view && view.status === 'accepted') {
+        updateCard(card, view);
+        card.note.textContent = 'Accepted. Nothing was submitted.';
+        renderFields();
+      } else {
+        card.note.textContent = errorText(res, 'Could not accept the draft.');
+      }
+      setBusy(card, false);
+    });
+  }
+
+  function rejectDraft(card) {
+    setBusy(card, true);
+    relay({ type: 'jobhunt:apply', op: 'reject', body: { id: card.id } }).then(function (res) {
+      var view = okBody(res);
+      if (view) {
+        cardList.removeChild(card.root);
+        cards.delete(card.id);
+        renderFields();
+      } else {
+        card.note.textContent = errorText(res, 'Could not reject the draft.');
+        setBusy(card, false);
+      }
+    });
+  }
+
+  function pasteCover() {
+    if (blocked || !hasCoverText()) return;
+    scanned = engine.extractFields(document);
+    var target = coverTextField();
+    if (!target) {
+      pasteResult.textContent = 'No empty cover letter text box found on this page.';
+      renderFields();
+      renderPaste();
+      return;
+    }
+    var done = engine.setNarrativeText(document, target.fieldId, artifacts.coverLetterText);
+    if (done.ok) pasted.add(target.fieldId);
+    pasteResult.textContent = done.ok ? 'Pasted your existing cover letter. Review it before you submit.' : 'Not pasted: ' + done.reason + '.';
+    scanned = engine.extractFields(document);
+    renderFields();
+    renderPaste();
+  }
+
+  function useFolder() {
+    var dir = pickSelect.value;
+    if (!dir) return;
+    pickBtn.disabled = true;
+    loadContext(dir, true).then(function (ok) {
+      pickBtn.disabled = false;
+      return ok ? afterContext(true) : undefined;
     });
   }
 
   function rescan() {
     scan();
-    return loadContext();
+    return loadContext().then(function (ok) { return ok ? afterContext(false) : undefined; });
   }
 
   function fill() {
@@ -279,6 +709,8 @@
     clear(warnBox);
     var warnings = engine.knockoutWarnings(profile, scanned.map(function (f) { return { label: f.label, type: f.type, kind: f.kind }; }));
     for (var w = 0; w < warnings.length; w++) warnBox.appendChild(el('li', 'jh-warning', warnings[w]));
+    lastWarnings = warnings.slice(0, 50);
+    saveAfterFill(lastWarnings);
     renderFields();
     renderStatus('');
   }
@@ -316,6 +748,9 @@
   fillBtn.addEventListener('click', fill);
   attachResumeBtn.addEventListener('click', function () { attach('resume_file', artifacts && artifacts.resumeFile, attachResumeBtn); });
   attachCoverBtn.addEventListener('click', function () { attach('cover_letter_file', artifacts && artifacts.coverLetterFile, attachCoverBtn); });
+  pasteBtn.addEventListener('click', pasteCover);
+  pickBtn.addEventListener('click', useFolder);
+  refreshBtn.addEventListener('click', function () { refreshDrafts(); });
 
   // ---------------------------------------------------------------- mounting
 

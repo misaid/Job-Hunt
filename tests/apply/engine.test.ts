@@ -329,6 +329,79 @@ describe('engine attachFile', () => {
   });
 });
 
+describe('engine setNarrativeText', () => {
+  const FORM = GREENHOUSE.replace(
+    '<button type="submit"',
+    '<div class="field"><label for="gender">Gender</label><textarea id="gender" name="gender"></textarea></div>'
+    + '<div class="field"><label for="short">Why this role?</label><textarea id="short" name="short" maxlength="20"></textarea></div>'
+    + '<button type="submit"',
+  );
+  const idOf = (fields: any[], domId: string) => fields.find((f: any) => f.id === domId).fieldId;
+
+  it('writes into narrative and cover letter textareas with native input and change events', () => {
+    const { doc, api } = loadEngine(FORM);
+    const fields = api.extractFields(doc);
+    const events: string[] = [];
+    for (const id of ['why', 'cover_text']) {
+      doc.getElementById(id)!.addEventListener('input', () => events.push(`${id}:input`));
+      doc.getElementById(id)!.addEventListener('change', () => events.push(`${id}:change`));
+    }
+    expect(api.setNarrativeText(doc, idOf(fields, 'why'), 'I like the mission.')).toEqual({ ok: true });
+    expect(api.setNarrativeText(doc, idOf(fields, 'cover_text'), 'Dear team,')).toEqual({ ok: true });
+    expect((doc.getElementById('why') as HTMLTextAreaElement).value).toBe('I like the mission.');
+    expect((doc.getElementById('cover_text') as HTMLTextAreaElement).value).toBe('Dear team,');
+    expect(events).toEqual(['why:input', 'why:change', 'cover_text:input', 'cover_text:change']);
+  });
+
+  it('refuses fields that are not written answers', () => {
+    const { doc, api } = loadEngine(FORM);
+    const fields = api.extractFields(doc);
+    expect(api.setNarrativeText(doc, idOf(fields, 'first_name'), 'Mallory')).toMatchObject({ ok: false, reason: 'not a written answer' });
+    expect(api.setNarrativeText(doc, idOf(fields, 'gender'), 'text')).toMatchObject({ ok: false, reason: 'not a written answer' });
+    expect(api.setNarrativeText(doc, idOf(fields, 'resume'), 'text')).toMatchObject({ ok: false });
+    expect(api.setNarrativeText(doc, 'jh-404', 'text')).toMatchObject({ ok: false, reason: 'unknown field' });
+    expect((doc.getElementById('first_name') as HTMLInputElement).value).toBe('');
+    expect((doc.getElementById('gender') as HTMLTextAreaElement).value).toBe('');
+  });
+
+  it('refuses non-string, empty, oversize and over-maxlength text', () => {
+    const { doc, api } = loadEngine(FORM);
+    const fields = api.extractFields(doc);
+    const why = idOf(fields, 'why');
+    expect(api.setNarrativeText(doc, why, 42)).toMatchObject({ ok: false });
+    expect(api.setNarrativeText(doc, why, '   ')).toMatchObject({ ok: false });
+    expect(api.setNarrativeText(doc, why, 'x'.repeat(20001))).toMatchObject({ ok: false, reason: 'text is too long' });
+    expect(api.setNarrativeText(doc, idOf(fields, 'short'), 'x'.repeat(21))).toMatchObject({ ok: false, reason: 'longer than the field allows' });
+    expect(api.setNarrativeText(doc, idOf(fields, 'short'), 'x'.repeat(20))).toEqual({ ok: true });
+    expect((doc.getElementById('why') as HTMLTextAreaElement).value).toBe('');
+  });
+
+  it('refuses a field that already has text, but allows re-insert over its own earlier insert', () => {
+    const { doc, api } = loadEngine(FORM);
+    let fields = api.extractFields(doc);
+    (doc.getElementById('why') as HTMLTextAreaElement).value = 'typed by the person';
+    expect(api.setNarrativeText(doc, idOf(fields, 'why'), 'draft')).toMatchObject({ ok: false, reason: 'field already has text' });
+    expect((doc.getElementById('why') as HTMLTextAreaElement).value).toBe('typed by the person');
+
+    const cover = idOf(fields, 'cover_text');
+    expect(api.setNarrativeText(doc, cover, 'first draft')).toEqual({ ok: true });
+    expect(api.setNarrativeText(doc, cover, 'second draft')).toEqual({ ok: true });
+    // The person edits it: the engine must not overwrite their edit.
+    (doc.getElementById('cover_text') as HTMLTextAreaElement).value = 'second draft, edited';
+    fields = api.extractFields(doc);
+    expect(api.setNarrativeText(doc, idOf(fields, 'cover_text'), 'third draft')).toMatchObject({ ok: false, reason: 'field already has text' });
+    expect((doc.getElementById('cover_text') as HTMLTextAreaElement).value).toBe('second draft, edited');
+  });
+
+  it('re-inserts after a rescan when the box still holds the text this engine inserted', () => {
+    const { doc, api } = loadEngine(FORM);
+    let fields = api.extractFields(doc);
+    expect(api.setNarrativeText(doc, idOf(fields, 'why'), 'one')).toEqual({ ok: true });
+    fields = api.extractFields(doc);
+    expect(api.setNarrativeText(doc, idOf(fields, 'why'), 'two')).toEqual({ ok: true });
+  });
+});
+
 describe('extension/apply source hygiene', () => {
   const dir = path.join('extension', 'apply');
   const sources = fs.readdirSync(dir).filter((f) => f.endsWith('.js'));

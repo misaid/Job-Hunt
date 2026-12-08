@@ -119,3 +119,411 @@ describe('apply panel (content.js)', () => {
     expect((amb.doc.getElementById('resume') as any).files).toHaveLength(0);
   });
 });
+
+// ---------------------------------------------------------------- application record, queue and review
+
+const APPLY_FORM = `<!doctype html><html><head><title>Senior Dev - Acme Corp</title><meta property="og:site_name" content="Acme Corp"></head><body>
+<form id="app">
+  <div class="field"><label for="first_name">First Name</label><input id="first_name" type="text"></div>
+  <div class="field"><label for="email">Email</label><input id="email" type="email"></div>
+  <div class="field"><label for="resume">Resume/CV</label><input id="resume" type="file"></div>
+  <div class="field"><label for="cover">Cover Letter</label><textarea id="cover"></textarea></div>
+  <div class="field"><label for="why">Why do you want to work here?</label><textarea id="why" maxlength="500"></textarea></div>
+  <div class="field"><label for="color">Favourite colour</label><input id="color" type="text"></div>
+  <button type="submit" id="submit">Submit Application</button>
+</form></body></html>`;
+
+const COVER_TEXT = 'Dear Acme team,\nI would like to join you.\n';
+const WHY_LABEL = 'Why do you want to work here?';
+const URL_NO_QUERY = 'https://boards.greenhouse.io/acme/jobs/1';
+
+interface Script {
+  artifacts?: any;
+  job?: any;
+  application?: any;
+  drafts?: () => any[];
+  contextFor?: (msg: any) => any;
+  accept?: (msg: any) => any;
+  reject?: (msg: any) => any;
+  prefill?: Record<string, string>;
+}
+
+function matchedArtifacts(extra: Record<string, unknown> = {}) {
+  return { status: 'matched', confidence: 'exact', reason: 'ok', dir: 'acme-2026-12-01', resumeFile: 'resume.pdf', coverLetterFile: 'cover-letter.pdf', ...extra };
+}
+
+function mountApply(script: Script = {}) {
+  const dom = new JSDOM(APPLY_FORM, { runScripts: 'outside-only', url: `${URL_NO_QUERY}?gh_src=abc` });
+  const win = dom.window as any;
+  stubFileApis(win);
+  // Route the page timers through the test's clock.
+  win.setTimeout = (fn: () => void, ms?: number) => globalThis.setTimeout(fn, ms);
+  win.clearTimeout = (id: any) => globalThis.clearTimeout(id);
+  const sent: any[] = [];
+  const reply = (body: unknown, status = 200) => ({ ok: true, status, body });
+  const send = vi.fn(async (msg: any) => {
+    sent.push(JSON.parse(JSON.stringify(msg)));
+    switch (msg.op) {
+      case 'context':
+        return script.contextFor ? script.contextFor(msg) : reply({
+          profile: CONTEXT.profile,
+          artifacts: script.artifacts ?? matchedArtifacts(),
+          job: script.job ?? null,
+          application: script.application ?? null,
+        });
+      case 'application': return reply({ id: 'app_1', ...msg.body, status: msg.body.status ?? 'drafting' });
+      case 'enqueue': return reply({ queued: msg.body.fields.map((f: any) => ({ id: `d_${f.id}`, fieldId: f.id })), skipped: [] });
+      case 'drafts': return reply(script.drafts ? script.drafts() : []);
+      case 'accept': return script.accept ? script.accept(msg) : reply({ id: msg.body.id, status: 'accepted', draft: msg.body.text, fieldId: 'jh-4', fieldLabel: WHY_LABEL, fieldType: 'textarea', updatedAt: 'now' });
+      case 'reject': return script.reject ? script.reject(msg) : reply({ id: msg.body.id, status: 'cancelled', fieldId: 'jh-4', fieldLabel: WHY_LABEL, fieldType: 'textarea', updatedAt: 'now' });
+      case 'artifact': return reply({ fileName: msg.query.file, mime: 'application/pdf', base64: Buffer.from('%PDF-1.4').toString('base64'), bytes: 8 });
+      default: return { ok: false, error: { message: 'unexpected' } };
+    }
+  });
+  win.chrome = { runtime: { id: 'ext-id', sendMessage: send } };
+  const doc = win.document as Document;
+  // Anything that reaches a page element other than through the panel is a violation.
+  const pageClicks: Element[] = [];
+  doc.addEventListener('click', (e) => {
+    if (!(e.target as Element).closest('#jobhunt-apply-panel')) pageClicks.push(e.target as Element);
+  }, true);
+  const nativeClick = vi.fn();
+  win.HTMLElement.prototype.click = nativeClick;
+  for (const [id, value] of Object.entries(script.prefill ?? {})) (doc.getElementById(id) as HTMLTextAreaElement).value = value;
+  win.eval(ENGINE_SRC);
+  win.eval(CONTENT_SRC);
+  const ops = (op: string) => sent.filter((m) => m.op === op);
+  return { win, doc, send, sent, ops, pageClicks, nativeClick };
+}
+
+const panelText = (doc: Document) => doc.getElementById('jobhunt-apply-panel')!.textContent ?? '';
+const val = (doc: Document, id: string) => (doc.getElementById(id) as HTMLTextAreaElement).value;
+const cardArea = (doc: Document) => doc.querySelector('#jobhunt-apply-panel .jh-draft') as HTMLTextAreaElement;
+
+async function tick(ms = 0): Promise<void> {
+  await vi.advanceTimersByTimeAsync(ms);
+  for (let i = 0; i < 5; i++) await vi.advanceTimersByTimeAsync(0);
+}
+
+function reviewDraft(extra: Record<string, unknown> = {}) {
+  return { id: 'd1', fieldId: 'jh-4', fieldLabel: WHY_LABEL, fieldType: 'textarea', maxLength: 500, status: 'needs_review', draft: 'Because the mission fits.', humanized: true, needsReview: true, updatedAt: 'now', ...extra };
+}
+
+describe('apply panel application record and draft queue', () => {
+  it('saves the application once with the matched files and never marks anything submitted', async () => {
+    const { win, doc, ops, sent, pageClicks, nativeClick } = mountApply();
+    await flush();
+    expect(panelText(doc)).toContain('Never auto-submits');
+    expect(ops('application')).toHaveLength(1);
+    expect(ops('application')[0]).toEqual({
+      type: 'jobhunt:apply',
+      op: 'application',
+      body: {
+        company: 'Acme Corp',
+        roleTitle: 'Senior Dev - Acme Corp',
+        url: URL_NO_QUERY,
+        status: 'drafting',
+        resumePath: 'acme-2026-12-01/resume.pdf',
+        coverLetterPath: 'acme-2026-12-01/cover-letter.pdf',
+      },
+    });
+
+    press(win, button(doc, 'Rescan'));
+    await flush();
+    expect(ops('application')).toHaveLength(1);
+
+    press(win, button(doc, 'Fill mapped fields'));
+    await flush();
+    expect(ops('application')).toHaveLength(2);
+    const update = ops('application')[1].body;
+    expect(update).toMatchObject({ id: 'app_1', status: 'ready_to_review', company: 'Acme Corp', url: URL_NO_QUERY });
+    expect(Array.isArray(update.knockoutWarnings)).toBe(true);
+
+    expect(JSON.stringify(sent)).not.toContain('submitted_manual');
+    expect(JSON.stringify(sent)).not.toContain('"submitted"');
+    expect(pageClicks).toEqual([]);
+    expect(nativeClick).not.toHaveBeenCalled();
+  });
+
+  it('uses the context job for company, title and job id, and keeps an existing record', async () => {
+    const { ops } = mountApply({
+      job: { id: 'job_7', title: 'Platform Engineer', company: 'Acme Inc', url: URL_NO_QUERY, hasDescription: true },
+      application: { id: 'app_9', status: 'submitted_manual' },
+    });
+    await flush();
+    const body = ops('application')[0].body;
+    expect(body).toMatchObject({ id: 'app_9', jobId: 'job_7', company: 'Acme Inc', roleTitle: 'Platform Engineer' });
+    // An existing record keeps the status the person gave it.
+    expect(body.status).toBeUndefined();
+    expect(ops('enqueue')[0].body).toMatchObject({ applicationId: 'app_9', jobId: 'job_7', company: 'Acme Inc', roleTitle: 'Platform Engineer' });
+  });
+
+  it('queues only the empty written answers, with no profile data, once per page load', async () => {
+    const { win, doc, ops } = mountApply();
+    await flush();
+    expect(ops('enqueue')).toHaveLength(1);
+    const req = ops('enqueue')[0].body;
+    expect(Object.keys(req).sort()).toEqual(['applicationId', 'company', 'fields', 'roleTitle', 'url']);
+    expect(req.applicationId).toBe('app_1');
+    expect(req.url).toBe(URL_NO_QUERY);
+    expect(req.fields).toEqual([
+      { id: 'jh-3', label: 'Cover Letter', type: 'textarea', required: false },
+      { id: 'jh-4', label: WHY_LABEL, type: 'textarea', required: false, maxLength: 500 },
+    ]);
+    const wire = JSON.stringify(req);
+    expect(wire).not.toMatch(/Adaline|adaline@example|sponsorship|firstName/i);
+    expect(panelText(doc)).toContain('Queued 2 written answers for Claude Code. Ask Claude Code to draft the apply queue.');
+    press(win, button(doc, 'Rescan'));
+    await flush();
+    expect(ops('enqueue')).toHaveLength(1);
+  });
+
+  it('does not queue a field the person already filled', async () => {
+    const { ops } = mountApply({ prefill: { why: 'already written' } });
+    await flush();
+    expect(ops('enqueue')[0].body.fields.map((f: any) => f.id)).toEqual(['jh-3']);
+  });
+
+  it('does not queue the cover letter box when an existing letter is available, and pastes exactly that text on click', async () => {
+    const { win, doc, ops, pageClicks, nativeClick } = mountApply({ artifacts: matchedArtifacts({ coverLetterText: COVER_TEXT }) });
+    await flush();
+    expect(ops('enqueue')[0].body.fields.map((f: any) => f.id)).toEqual(['jh-4']);
+    expect(panelText(doc)).toContain('Queued 1 written answer for Claude Code.');
+    expect(val(doc, 'cover')).toBe('');
+    press(win, button(doc, 'Paste existing cover letter'));
+    await flush();
+    expect(val(doc, 'cover')).toBe(COVER_TEXT);
+    expect(panelText(doc)).toContain('existing cover letter, review it');
+    expect(val(doc, 'why')).toBe('');
+    expect(pageClicks).toEqual([]);
+    expect(nativeClick).not.toHaveBeenCalled();
+  });
+
+  it('hides the paste button without an existing letter text', async () => {
+    const { doc } = mountApply();
+    await flush();
+    expect(button(doc, 'Paste existing cover letter').parentElement!.hidden).toBe(true);
+  });
+
+  it('does nothing with the queue when the service is unreachable', async () => {
+    const { ops } = mountApply({ contextFor: () => ({ ok: false, error: { message: 'native bridge not connected' } }) });
+    await flush();
+    expect(ops('application')).toHaveLength(0);
+    expect(ops('enqueue')).toHaveLength(0);
+  });
+});
+
+describe('apply panel draft polling and review', () => {
+  it('polls every 5 seconds while drafts are queued, stops after 10 minutes, and keeps a manual refresh', async () => {
+    vi.useFakeTimers();
+    try {
+      const { win, doc, ops } = mountApply({ drafts: () => [reviewDraft({ status: 'queued', draft: undefined, needsReview: undefined })] });
+      await tick();
+      expect(ops('drafts')).toHaveLength(1);
+      expect(ops('drafts')[0].query).toEqual({ applicationId: 'app_1' });
+      await tick(4900);
+      expect(ops('drafts')).toHaveLength(1);
+      await tick(200);
+      expect(ops('drafts')).toHaveLength(2);
+      await tick(10 * 60 * 1000 + 60_000);
+      const after = ops('drafts').length;
+      expect(after).toBe(121);
+      expect(panelText(doc)).toContain('Stopped checking after 10 minutes');
+      await tick(5 * 60 * 1000);
+      expect(ops('drafts')).toHaveLength(after);
+      press(win, button(doc, 'Refresh drafts'));
+      await tick();
+      expect(ops('drafts')).toHaveLength(after + 1);
+      await tick(60_000);
+      expect(ops('drafts')).toHaveLength(after + 1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('stops polling once nothing is queued or drafting', async () => {
+    vi.useFakeTimers();
+    try {
+      let status = 'drafting';
+      const { doc, ops } = mountApply({ drafts: () => [reviewDraft({ status, draft: status === 'needs_review' ? 'Done.' : undefined })] });
+      await tick();
+      status = 'needs_review';
+      await tick(5100);
+      const n = ops('drafts').length;
+      expect(panelText(doc)).toContain('REVIEW REQUIRED');
+      await tick(60_000);
+      expect(ops('drafts')).toHaveLength(n);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('shows REVIEW REQUIRED, never inserts on its own, and inserts only on a click', async () => {
+    const { win, doc, pageClicks, nativeClick } = mountApply({ drafts: () => [reviewDraft()] });
+    await flush();
+    const card = doc.querySelector('#jobhunt-apply-panel .jh-card')!;
+    expect(card.textContent).toContain(WHY_LABEL);
+    expect(card.textContent).toContain('REVIEW REQUIRED');
+    expect(card.textContent).toContain('needs review');
+    expect(cardArea(doc).value).toBe('Because the mission fits.');
+    expect(cardArea(doc).maxLength).toBe(500);
+    expect(card.textContent).toContain('25 / 500 characters');
+    expect(val(doc, 'why')).toBe('');
+
+    cardArea(doc).value = 'Because the mission fits me well.';
+    cardArea(doc).dispatchEvent(new win.Event('input', { bubbles: true }));
+    expect(card.textContent).toContain('33 / 500 characters');
+    press(win, button(doc, 'Insert into form'));
+    await flush();
+    expect(val(doc, 'why')).toBe('Because the mission fits me well.');
+    // The draft stays flagged until it is accepted.
+    expect(card.textContent).toContain('REVIEW REQUIRED');
+    expect(doc.querySelector('#jobhunt-apply-panel .jh-fields')!.textContent).toContain('REVIEW REQUIRED');
+    expect(pageClicks).toEqual([]);
+    expect(nativeClick).not.toHaveBeenCalled();
+  });
+
+  it('refuses to insert over text the person typed', async () => {
+    const { win, doc } = mountApply({ drafts: () => [reviewDraft()] });
+    await flush();
+    (doc.getElementById('why') as HTMLTextAreaElement).value = 'my own words';
+    press(win, button(doc, 'Insert into form'));
+    await flush();
+    expect(val(doc, 'why')).toBe('my own words');
+    expect(panelText(doc)).toContain('Not inserted: field already has text.');
+  });
+
+  it('keeps the person\'s edits across a poll refresh', async () => {
+    vi.useFakeTimers();
+    try {
+      const { win, doc } = mountApply({ drafts: () => [reviewDraft({ status: 'needs_review' }), reviewDraft({ id: 'd2', fieldId: 'jh-3', fieldLabel: 'Cover Letter', status: 'drafting', draft: undefined })] });
+      await tick();
+      cardArea(doc).value = 'my edit';
+      cardArea(doc).dispatchEvent(new win.Event('input', { bubbles: true }));
+      await tick(5100);
+      expect(cardArea(doc).value).toBe('my edit');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('accepts the edited text, then shows accepted without the badge, and submits nothing', async () => {
+    const { win, doc, ops, sent, pageClicks } = mountApply({ drafts: () => [reviewDraft()] });
+    await flush();
+    cardArea(doc).value = 'Edited answer.';
+    cardArea(doc).dispatchEvent(new win.Event('input', { bubbles: true }));
+    press(win, button(doc, 'Accept'));
+    await flush();
+    expect(ops('accept')).toEqual([{ type: 'jobhunt:apply', op: 'accept', body: { id: 'd1', text: 'Edited answer.' } }]);
+    const card = doc.querySelector('#jobhunt-apply-panel .jh-card')!;
+    expect(card.textContent).toContain('accepted');
+    expect((card.querySelector('.jh-badge') as HTMLElement).hidden).toBe(true);
+    expect(cardArea(doc).readOnly).toBe(true);
+    expect(JSON.stringify(sent)).not.toContain('submitted_manual');
+    expect(pageClicks).toEqual([]);
+  });
+
+  it('shows the server message and keeps the badge when accept fails', async () => {
+    const { win, doc } = mountApply({
+      drafts: () => [reviewDraft()],
+      accept: () => ({ ok: true, status: 400, body: { error: 'Text is 600 characters, over the 500 character limit.' } }),
+    });
+    await flush();
+    press(win, button(doc, 'Accept'));
+    await flush();
+    expect(panelText(doc)).toContain('over the 500 character limit');
+    expect((doc.querySelector('#jobhunt-apply-panel .jh-badge') as HTMLElement).hidden).toBe(false);
+  });
+
+  it('rejects a draft and drops its card', async () => {
+    const { win, doc, ops } = mountApply({ drafts: () => [reviewDraft()] });
+    await flush();
+    press(win, button(doc, 'Reject'));
+    await flush();
+    expect(ops('reject')).toEqual([{ type: 'jobhunt:apply', op: 'reject', body: { id: 'd1' } }]);
+    expect(doc.querySelectorAll('#jobhunt-apply-panel .jh-card')).toHaveLength(0);
+  });
+
+  it('shows a failed draft error and a calm accepted chip', async () => {
+    const { doc } = mountApply({
+      drafts: () => [
+        reviewDraft({ id: 'f1', status: 'failed', draft: undefined, needsReview: undefined, error: 'model refused' }),
+        reviewDraft({ id: 'a1', status: 'accepted', needsReview: false }),
+      ],
+    });
+    await flush();
+    const cards = Array.from(doc.querySelectorAll('#jobhunt-apply-panel .jh-card'));
+    expect(cards).toHaveLength(2);
+    expect(cards[0]!.textContent).toContain('model refused');
+    expect((cards[0]!.querySelector('.jh-badge') as HTMLElement).hidden).toBe(true);
+    expect(cards[1]!.textContent).toContain('accepted');
+    expect((cards[1]!.querySelector('.jh-badge') as HTMLElement).hidden).toBe(true);
+  });
+});
+
+describe('apply panel artifact override', () => {
+  const ambiguous = {
+    status: 'ambiguous', confidence: 'none', reason: 'two folders match',
+    candidates: [{ dir: 'acme-2026-12-05', company: 'Acme', date: '2026-12-05' }, { dir: 'acme-2026-12-01', company: 'Acme', date: '2026-12-01' }],
+  };
+
+  it('offers the candidate folders and re-calls context with the chosen dir', async () => {
+    const { win, doc, ops, pageClicks } = mountApply({
+      contextFor: (msg: any) => ({
+        ok: true,
+        status: 200,
+        body: { profile: CONTEXT.profile, job: null, application: null, artifacts: msg.query.dir ? matchedArtifacts({ dir: msg.query.dir, reason: 'user selected' }) : ambiguous },
+      }),
+    });
+    await flush();
+    const select = doc.querySelector('#jobhunt-apply-panel select') as HTMLSelectElement;
+    expect(Array.from(select.options).map((o) => o.value)).toEqual(['acme-2026-12-05', 'acme-2026-12-01']);
+    expect(button(doc, 'Use this folder').parentElement!.hidden).toBe(false);
+    expect(ops('context')[0].query).toEqual({ url: URL_NO_QUERY, company: 'Acme Corp' });
+
+    select.value = 'acme-2026-12-01';
+    press(win, button(doc, 'Use this folder'));
+    await flush();
+    expect(ops('context')[1].query).toEqual({ url: URL_NO_QUERY, company: 'Acme Corp', dir: 'acme-2026-12-01' });
+    expect(panelText(doc)).toContain('Matched folder acme-2026-12-01 (exact)');
+    expect(button(doc, 'Use this folder').parentElement!.hidden).toBe(true);
+
+    // The choice sticks through a rescan.
+    press(win, button(doc, 'Rescan'));
+    await flush();
+    expect(ops('context')[2].query).toMatchObject({ dir: 'acme-2026-12-01' });
+    expect(pageClicks).toEqual([]);
+  });
+
+  it('keeps the existing state and says so when the folder is refused', async () => {
+    const { win, doc } = mountApply({
+      contextFor: (msg: any) => (msg.query.dir
+        ? { ok: true, status: 404, body: { error: 'Folder not found' } }
+        : { ok: true, status: 200, body: { profile: CONTEXT.profile, job: null, application: null, artifacts: ambiguous } }),
+    });
+    await flush();
+    press(win, button(doc, 'Use this folder'));
+    await flush();
+    expect(panelText(doc)).toContain('Could not use that folder.');
+    expect(button(doc, 'Fill mapped fields').disabled).toBe(false);
+  });
+
+  it('shows the reason and no picker when nothing matches', async () => {
+    const { doc } = mountApply({ artifacts: { status: 'none', confidence: 'none', reason: 'no matching job folder found' } });
+    await flush();
+    expect(panelText(doc)).toContain('no matching job folder found');
+    expect(doc.querySelector('#jobhunt-apply-panel select')!.parentElement!.hidden).toBe(true);
+  });
+
+  it('shows the match confidence and warns when only the company name matched', async () => {
+    const exact = mountApply();
+    await flush();
+    expect(panelText(exact.doc)).toContain('Matched folder acme-2026-12-01 (exact)');
+    expect(panelText(exact.doc)).not.toContain('company name only');
+
+    const company = mountApply({ artifacts: matchedArtifacts({ confidence: 'company' }) });
+    await flush();
+    expect(panelText(company.doc)).toContain('Matched folder acme-2026-12-01 (company)');
+    expect(panelText(company.doc)).toContain('Matched by company name only, check it is the right role.');
+  });
+});
