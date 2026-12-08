@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { StateFile } from '../../src/store/state.js';
+import { StateFile, defaultState } from '../../src/store/state.js';
 import { Store } from '../../src/store/repository.js';
 import type { Deps } from '../../src/deps.js';
 import type { RawProfile } from '../../src/types.js';
@@ -297,6 +297,40 @@ describe('export and import', () => {
     expect(fs.readdirSync(dir).some((name) => name.startsWith('state.json.bak-'))).toBe(true);
   });
 
+  it('preserves apply collections through export and import', async () => {
+    const now = clock.toISOString();
+    deps.store.update((doc) => {
+      doc.applyProfiles.push({ id: 'default', fullName: 'Ada Lovelace', email: 'ada@example.com', updatedAt: now });
+      doc.applyApplications.push({
+        id: 'app_1', company: 'Acme', roleTitle: 'Staff Engineer', url: 'https://example.com/jobs/1',
+        status: 'drafting',
+        answers: [{ fieldId: 'fld_1', label: 'Name', value: 'Ada', source: 'deterministic', needsReview: false }],
+        knockoutWarnings: [],
+        createdAt: now, updatedAt: now,
+      });
+      doc.applyDraftRequests.push({
+        id: 'drf_1', fieldId: 'fld_2', fieldLabel: 'Why us?', fieldType: 'textarea', required: true,
+        job: { title: 'Staff Engineer', company: 'Acme', url: 'https://example.com/jobs/1', jdSnippet: 'Build things.' },
+        context: { profileFacts: ['Engineer'], resumeBullets: [] },
+        constraints: { factualOnly: true, noInvention: true, humanizeRequired: true, tone: 'concise_human' },
+        status: 'queued', createdAt: now, updatedAt: now,
+      });
+    });
+
+    const bundle = await exportData(deps, {});
+    deps.store.replaceAll(defaultState());
+    const result = await importData(deps, { data: bundle, mode: 'replace' });
+
+    const raw = deps.store.raw();
+    expect(raw.applyProfiles).toHaveLength(1);
+    expect(raw.applyProfiles[0]).toMatchObject({ id: 'default', fullName: 'Ada Lovelace' });
+    expect(raw.applyApplications[0]).toMatchObject({
+      id: 'app_1', answers: [expect.objectContaining({ fieldId: 'fld_1', value: 'Ada' })],
+    });
+    expect(raw.applyDraftRequests[0]).toMatchObject({ id: 'drf_1', status: 'queued' });
+    expect(result.counts).toMatchObject({ applyProfiles: 1, applyApplications: 1, applyDraftRequests: 1 });
+  });
+
   it('refuses a future schema without replacing current data', async () => {
     seedPerson();
     await expect(importData(deps, { data: { version: 99, campaigns: [] }, mode: 'replace' }))
@@ -320,6 +354,19 @@ describe('export and import', () => {
       expect(deps.store.raw().media.map((m) => m.id)).toEqual(['med_4']);
       expect(deps.store.raw().media[0]).not.toHaveProperty('extra');
       expect(result.dropped).toMatchObject({ media: 3 });
+    });
+
+    it('drops malformed apply records and counts them', async () => {
+      const result = await importData(deps, { mode: 'replace', data: hostile({
+        applyProfiles: [{ id: 'other', updatedAt: ts }],
+        applyApplications: [{
+          id: 'app_1', company: 'Acme', roleTitle: 'Engineer', url: 'https://example.com/1', status: 'bogus',
+          answers: [], knockoutWarnings: [], createdAt: ts, updatedAt: ts,
+        }],
+      }) });
+      expect(deps.store.raw().applyProfiles).toEqual([]);
+      expect(deps.store.raw().applyApplications).toEqual([]);
+      expect(result.dropped).toMatchObject({ applyProfiles: 1, applyApplications: 1 });
     });
 
     it('never leaves an imported approval usable', async () => {

@@ -43,6 +43,9 @@ export async function importData(deps: Deps, input: { data: unknown; mode: 'repl
       targets: next.targets.length,
       interactions: next.interactions.length,
       approvals: next.approvals.length,
+      applyProfiles: next.applyProfiles.length,
+      applyApplications: next.applyApplications.length,
+      applyDraftRequests: next.applyDraftRequests.length,
     },
   };
 }

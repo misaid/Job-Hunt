@@ -196,6 +196,7 @@ function recordKey(record: unknown, index: number): string {
 const COLLECTIONS = [
   'campaigns', 'jobs', 'people', 'targets', 'interactions', 'approvals', 'variants', 'media',
   'scheduledTasks', 'taskRuns', 'notifications', 'draftContexts',
+  'applyProfiles', 'applyApplications', 'applyDraftRequests',
 ] as const;
 
 /** Every stored difference between two states, as `collection.<key>.<field>` paths. */

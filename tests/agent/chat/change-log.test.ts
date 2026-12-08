@@ -230,6 +230,31 @@ describe('diffState', () => {
     expect(diff).toContainEqual({ path: 'targets.c1:p1.status', before: 'queued', after: 'skipped' });
     expect(diff.some((c) => c.path === 'settings.dailyInviteCap')).toBe(true);
   });
+
+  it('audits the apply collections', () => {
+    const before = defaultState();
+    before.applyProfiles = [{ id: 'default', fullName: 'Ada', updatedAt: '2026-12-08T00:00:00.000Z' }];
+    before.applyApplications = [{
+      id: 'app_1', company: 'Acme', roleTitle: 'Engineer', url: 'https://example.com/1', status: 'drafting',
+      answers: [], knockoutWarnings: [], createdAt: '2026-12-08T00:00:00.000Z', updatedAt: '2026-12-08T00:00:00.000Z',
+    }];
+    const after = structuredClone(before);
+    after.applyProfiles[0]!.fullName = 'Ada Lovelace';
+    after.applyApplications[0]!.status = 'ready_to_review';
+    after.applyDraftRequests = [{
+      id: 'drf_1', fieldId: 'fld_1', fieldLabel: 'Why us?', fieldType: 'textarea', required: true,
+      job: { title: 'Engineer', company: 'Acme', url: 'https://example.com/1', jdSnippet: 'Build things.' },
+      context: { profileFacts: [], resumeBullets: [] },
+      constraints: { factualOnly: true, noInvention: true, humanizeRequired: true, tone: 'concise_human' },
+      status: 'queued', createdAt: '2026-12-08T00:00:00.000Z', updatedAt: '2026-12-08T00:00:00.000Z',
+    }];
+    const diff = diffState(before, after);
+    expect(diff.map((c) => c.path).sort()).toEqual([
+      'applyApplications.app_1.status',
+      'applyDraftRequests.drf_1',
+      'applyProfiles.default.fullName',
+    ]);
+  });
 });
 
 describe('summarize', () => {

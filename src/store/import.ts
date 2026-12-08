@@ -276,9 +276,88 @@ const draftContext = z.object({
   })).max(500),
 });
 
+const applyProfile = z.object({
+  id: z.literal('default'),
+  fullName: short.optional(),
+  firstName: short.optional(),
+  lastName: short.optional(),
+  email: short.optional(),
+  phone: short.optional(),
+  city: short.optional(),
+  state: short.optional(),
+  country: short.optional(),
+  address: short.optional(),
+  postal: short.optional(),
+  linkedinUrl: url.optional(),
+  githubUrl: url.optional(),
+  portfolioUrl: url.optional(),
+  workAuthorization: text.optional(),
+  sponsorship: text.optional(),
+  availability: short.optional(),
+  desiredComp: short.optional(),
+  yoe: short.optional(),
+  degree: short.optional(),
+  workMode: short.optional(),
+  updatedAt: ts,
+});
+
+const applyAnswer = z.object({
+  fieldId: id,
+  label: short,
+  value: text,
+  source: z.enum(['deterministic', 'draft', 'manual', 'existing_cover_letter']),
+  needsReview: z.boolean(),
+});
+
+const applyApplication = z.object({
+  id,
+  jobId: id.optional(),
+  company: short,
+  roleTitle: short,
+  url,
+  status: z.enum(['drafting', 'ready_to_review', 'submitted_manual', 'skipped']),
+  resumePath: text.optional(),
+  coverLetterPath: text.optional(),
+  answers: z.array(applyAnswer).max(1_000),
+  knockoutWarnings: z.array(short).max(500),
+  createdAt: ts,
+  updatedAt: ts,
+});
+
+const applyDraftRequest = z.object({
+  id,
+  jobId: id.optional(),
+  applicationId: id.optional(),
+  fieldId: id,
+  fieldLabel: short,
+  fieldType: short,
+  required: z.boolean(),
+  maxLength: z.number().int().min(0).optional(),
+  job: z.object({ title: short, company: short, url, jdSnippet: text }),
+  context: z.object({
+    profileFacts: z.array(text).max(100),
+    resumeBullets: z.array(text).max(100),
+    coverLetterExcerpt: text.optional(),
+  }),
+  constraints: z.object({
+    factualOnly: z.literal(true),
+    noInvention: z.literal(true),
+    humanizeRequired: z.literal(true),
+    tone: z.literal('concise_human'),
+  }),
+  status: z.enum(['queued', 'drafting', 'needs_review', 'failed', 'accepted', 'cancelled']),
+  draft: text.optional(),
+  humanized: z.boolean().optional(),
+  needsReview: z.boolean().optional(),
+  error: text.optional(),
+  createdAt: ts,
+  updatedAt: ts,
+});
+
 export type ImportDropped = Partial<Record<
   'campaigns' | 'jobs' | 'people' | 'targets' | 'interactions' | 'approvals' | 'variants' | 'media'
-  | 'scheduledTasks' | 'taskRuns' | 'notifications' | 'draftContexts', number
+  | 'scheduledTasks' | 'taskRuns' | 'notifications' | 'draftContexts'
+  | 'applyProfiles' | 'applyApplications' | 'applyDraftRequests', number
 >>;
 
 /** Records kept but changed to be safe, by collection. */
@@ -384,6 +463,10 @@ export function sanitizeImport(source: StateDoc, now: Date): { state: StateDoc; 
   const notifications = keep(notification, source.notifications, 'notifications', dropped);
   const draftContexts = keep(draftContext, source.draftContexts, 'draftContexts', dropped);
 
+  const applyProfiles = keep(applyProfile, source.applyProfiles, 'applyProfiles', dropped);
+  const applyApplications = keep(applyApplication, source.applyApplications, 'applyApplications', dropped);
+  const applyDraftRequests = keep(applyDraftRequest, source.applyDraftRequests, 'applyDraftRequests', dropped);
+
   const parsedProfile = source.profile === null ? null : profile.safeParse(source.profile);
 
   return {
@@ -402,6 +485,9 @@ export function sanitizeImport(source: StateDoc, now: Date): { state: StateDoc; 
       taskRuns,
       notifications,
       draftContexts,
+      applyProfiles,
+      applyApplications,
+      applyDraftRequests,
       settings: importedSettings(source.settings),
     },
     dropped,
