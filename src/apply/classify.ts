@@ -34,6 +34,32 @@ export function isNarrativeField(input: { label: string; type: string; maxLength
   return NARRATIVE_INTENT.test(label);
 }
 
+/** Countries and regions a work authorization question may name, matched on the normalized label. */
+const LABEL_COUNTRY_RE = /\b(united states of america|united states|usa|u s a|u s|canada|united kingdom|uk|european union|europe|eu|australia|germany|india)\b/g;
+
+const COUNTRY_ALIASES: Record<string, string> = {
+  'united states of america': 'us', 'united states': 'us', usa: 'us', 'u s a': 'us', 'u s': 'us', us: 'us', america: 'us',
+  'united kingdom': 'uk', uk: 'uk', 'great britain': 'uk', britain: 'uk', england: 'uk',
+  'european union': 'eu', europe: 'eu', eu: 'eu',
+};
+
+function canonCountry(s: string): string {
+  const n = normalizeLabel(s);
+  return COUNTRY_ALIASES[n] ?? n;
+}
+
+/**
+ * True when a work authorization or sponsorship question names a country or region other than the
+ * profile's country ("authorized to work in the United States?" for a Canadian profile). The profile's
+ * answer is about its own country, so such a question is never answered from it.
+ */
+export function namesOtherCountry(label: string, profileCountry: string | undefined): boolean {
+  const named = Array.from(normalizeLabel(label).matchAll(LABEL_COUNTRY_RE), (m) => canonCountry(m[1] ?? ''));
+  if (named.length === 0) return false;
+  const mine = canonCountry(profileCountry ?? '');
+  return named.some((c) => c !== mine);
+}
+
 /**
  * Build human-readable warnings for questions that can silently reject an
  * application. Nothing here is answered automatically: status screens are
@@ -59,6 +85,9 @@ export function knockoutWarnings(
     }
     if (kind === 'work_auth' && !profile.workAuthorization) {
       out.push(`⚠️ KNOCK-OUT WARNING: The form asks "${label}" and the profile has no work authorization answer. Left blank; answer it yourself.`);
+    }
+    if ((kind === 'work_auth' || kind === 'sponsorship') && namesOtherCountry(label, profile.country)) {
+      out.push(`⚠️ KNOCK-OUT WARNING: The form asks "${label}", which names a different country than your profile${profile.country ? ` (${profile.country})` : ''}. Left blank; answer it yourself.`);
     }
     if (kind === 'yoe' || kind === 'degree' || kind === 'salary' || kind === 'work_mode') {
       const [noun, value] = kind === 'yoe' ? ['years of experience', profile.yoe]

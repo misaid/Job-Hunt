@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { describe, expect, it } from 'vitest';
-import { knockoutWarnings as tsKnockout, isNarrativeField } from '../../src/apply/classify.js';
+import { knockoutWarnings as tsKnockout, isNarrativeField, namesOtherCountry as tsNamesOtherCountry } from '../../src/apply/classify.js';
 import { classifyField, normalizeLabel as tsNormalize } from '../../src/apply/field-map.js';
 import { loadEngine, plain } from './engine-helpers.js';
 
@@ -26,6 +26,14 @@ const LABELS: string[] = [
   'Why do you want to work here?', 'What interests you about this role?', 'Tell us about yourself', 'Anything else you would like to add?', 'Additional information',
   'Describe a challenge you overcame', 'Favourite colour', 'How did you hear about us?', 'Referred by', 'Preferred pronouns', 'Salary', 'Pronouns *:', '', '   ',
   'Número de teléfono', 'Prénom', 'E‑mail',
+  // Final-review cases: citizenship / clearance screens, EEO wording, and words that used to mis-match.
+  'Country of citizenship', 'Nationality', 'Security clearance - country', 'Citizenship', 'Are you a U.S. person?', 'US person', 'ITAR status',
+  'Export control classification', 'Do you hold an active security clearance?',
+  'Veteran status (state)', 'What is your gender? (as on legal name documents)', 'State your salary expectations', 'Mobile app experience',
+  'Mobile development', 'Mobile', 'Cell phone', 'State/Province', 'State or province', 'What is your current state?', 'Home province',
+  'Are you a protected veteran?', 'Do you identify as transgender?', 'LGBTQ+ identity', 'Race',
+  'Are you authorized to work in the United States?', 'Will you require sponsorship to work in the UK?', 'Are you legally authorized to work in the U.S.?',
+  'Do you have the right to work in Europe?', 'Are you authorized to work in Australia or Germany?',
 ];
 
 const TYPES = ['text', 'textarea', 'file', 'email', 'select', 'radio', 'checkbox', 'tel', 'number', 'url'];
@@ -64,6 +72,34 @@ describe('engine parity with the TypeScript rules', () => {
     expect(c('Anything', 'email')).toMatchObject({ kind: 'email', confidence: 'exact' });
   });
 
+  it('classifies the final-review labels safely and identically', () => {
+    const kind = (label: string) => classifyField({ label, type: 'text' }).kind;
+    for (const l of ['Country of citizenship', 'Nationality', 'Security clearance - country', 'Are you a U.S. person?', 'US person', 'ITAR status', 'Export control classification', 'Do you hold an active security clearance?']) {
+      expect(kind(l), l).toBe('status_screen');
+    }
+    for (const l of ['Veteran status (state)', 'What is your gender? (as on legal name documents)', 'Are you a protected veteran?', 'Do you identify as transgender?', 'LGBTQ+ identity', 'Preferred pronouns']) {
+      expect(kind(l), l).toBe('eeo');
+    }
+    expect(kind('State your salary expectations')).toBe('salary');
+    expect(kind('Mobile app experience')).toBe('unknown');
+    expect(kind('Mobile development')).toBe('unknown');
+    expect(kind('Mobile')).toBe('phone');
+    expect(kind('State or province')).toBe('location_state');
+    expect(kind('What is your current state?')).toBe('location_state');
+    for (const l of LABELS) expect(plain(api.classify({ label: l, type: 'text' })), l).toEqual(classifyField({ label: l, type: 'text' }));
+  });
+
+  it('namesOtherCountry matches, with US and UK aliases', () => {
+    const labels = ['Are you authorized to work in the United States?', 'Authorized to work in the USA?', 'Authorized to work in the U.S.?', 'Right to work in the United Kingdom?', 'Right to work in the UK?', 'Authorized to work in Canada?', 'Work authorization', 'Tell us about your authorization'];
+    for (const country of [undefined, '', 'Canada', 'USA', 'United States', 'U.S.', 'UK', 'United Kingdom', 'Germany']) {
+      for (const l of labels) expect(api.namesOtherCountry(l, country), `${l} / ${country}`).toBe(tsNamesOtherCountry(l, country));
+    }
+    expect(tsNamesOtherCountry('Authorized to work in the U.S.?', 'United States')).toBe(false);
+    expect(tsNamesOtherCountry('Right to work in the United Kingdom?', 'UK')).toBe(false);
+    expect(tsNamesOtherCountry('Authorized to work in the USA?', 'Canada')).toBe(true);
+    expect(tsNamesOtherCountry('Tell us about your authorization', 'Canada')).toBe(false);
+  });
+
   it('isNarrative matches isNarrativeField', () => {
     for (const label of LABELS) {
       for (const type of [...TYPES, '']) {
@@ -83,6 +119,9 @@ describe('engine parity with the TypeScript rules', () => {
       {},
       { sponsorship: 'No', workAuthorization: 'Yes' },
       { yoe: '6', degree: 'BSc', desiredComp: '95000', workMode: 'Hybrid', sponsorship: 'Yes', workAuthorization: 'Authorized' },
+      { sponsorship: 'No', workAuthorization: 'Yes', country: 'Canada' },
+      { sponsorship: 'No', workAuthorization: 'Yes', country: 'United States' },
+      { sponsorship: 'No', workAuthorization: 'Yes', country: 'U.K.' },
     ];
     const fieldsNoKind = LABELS.flatMap((label) => [{ label, type: 'text' }, { label, type: 'file' }]);
     const fieldsWithKind = LABELS.map((label) => ({ label, type: 'text', kind: classifyField({ label, type: 'text' }).kind }));

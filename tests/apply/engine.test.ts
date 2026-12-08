@@ -232,6 +232,72 @@ describe('engine fillDeterministic', () => {
     expect(fields.find((x: any) => x.id === 'gender').kind).toBe('eeo');
   });
 
+  it('leaves citizenship, nationality and clearance questions blank and flagged, never as a country field', () => {
+    const html = `<!doctype html><html><body><form>
+      <div class="field"><label for="coc">Country of citizenship</label><select id="coc"><option value="">Select...</option><option value="CA">Canada</option></select></div>
+      <div class="field"><label for="nat">Nationality</label><input id="nat" type="text"></div>
+      <div class="field"><label for="clr">Security clearance - country</label><input id="clr" type="text"></div>
+      <div class="field"><label for="usp">Are you a U.S. person under ITAR?</label><input id="usp" type="text"></div>
+      <div class="field"><label for="ctry">Country</label><input id="ctry" type="text"></div>
+    </form></body></html>`;
+    const { doc, api } = loadEngine(html);
+    const fields = api.extractFields(doc);
+    const res = api.fillDeterministic(doc, fields, PROFILE);
+    for (const id of ['coc', 'nat', 'clr', 'usp']) {
+      const f = fields.find((x: any) => x.id === id);
+      expect(f.kind, id).toBe('status_screen');
+      expect((doc.getElementById(id) as HTMLInputElement).value, id).toBe('');
+      expect(res.details.find((d: any) => d.fieldId === f.fieldId)).toMatchObject({ outcome: 'flagged', reason: 'left blank for you' });
+    }
+    expect((doc.getElementById('ctry') as HTMLInputElement).value).toBe('Canada');
+    const warnings = api.knockoutWarnings(PROFILE, fields);
+    expect(warnings.filter((w: string) => w.includes('STATUS-SCREEN'))).toHaveLength(4);
+  });
+
+  it('does not fill EEO-flavoured, salary or app-experience labels as state, name or phone', () => {
+    const html = `<!doctype html><html><body><form>
+      <div class="field"><label for="vs">Veteran status (state)</label><input id="vs" type="text"></div>
+      <div class="field"><label for="gn">What is your gender? (as on legal name documents)</label><input id="gn" type="text"></div>
+      <div class="field"><label for="sal">State your salary expectations</label><input id="sal" type="text"></div>
+      <div class="field"><label for="mob">Mobile app experience</label><input id="mob" type="text"></div>
+    </form></body></html>`;
+    const { doc, api } = loadEngine(html);
+    const fields = api.extractFields(doc);
+    const kinds = Object.fromEntries(fields.map((f: any) => [f.id, f.kind]));
+    expect(kinds).toEqual({ vs: 'eeo', gn: 'eeo', sal: 'salary', mob: 'unknown' });
+    api.fillDeterministic(doc, fields, PROFILE);
+    for (const id of ['vs', 'gn', 'mob']) expect((doc.getElementById(id) as HTMLInputElement).value, id).toBe('');
+    expect((doc.getElementById('sal') as HTMLInputElement).value).toBe('95000');
+  });
+
+  it('never answers a work authorization question that names a different country than the profile', () => {
+    const html = `<!doctype html><html><body><form>
+      <div class="field"><label for="us">Are you legally authorized to work in the United States?</label><input id="us" type="text"></div>
+      <div class="field"><label for="uk">Will you require visa sponsorship to work in the UK?</label><input id="uk" type="text"></div>
+      <div class="field"><label for="ca">Are you legally authorized to work in Canada?</label><input id="ca" type="text"></div>
+      <div class="field"><label for="any">Work authorization</label><input id="any" type="text"></div>
+    </form></body></html>`;
+    const { doc, api } = loadEngine(html);
+    const fields = api.extractFields(doc);
+    const res = api.fillDeterministic(doc, fields, PROFILE);
+    const v = (id: string) => (doc.getElementById(id) as HTMLInputElement).value;
+    const d = (id: string) => res.details.find((x: any) => x.fieldId === fields.find((f: any) => f.id === id).fieldId);
+    expect(v('us')).toBe('');
+    expect(v('uk')).toBe('');
+    expect(d('us')).toMatchObject({ outcome: 'flagged', reason: 'question names a different country than your profile' });
+    expect(d('uk')).toMatchObject({ outcome: 'flagged', reason: 'question names a different country than your profile' });
+    expect(v('ca')).toBe('Yes');
+    expect(v('any')).toBe('Yes');
+    // US / USA / United States are one country.
+    const us = loadEngine(html);
+    const usFields = us.api.extractFields(us.doc);
+    us.api.fillDeterministic(us.doc, usFields, { ...PROFILE, country: 'USA' });
+    expect((us.doc.getElementById('us') as HTMLInputElement).value).toBe('Yes');
+    expect((us.doc.getElementById('ca') as HTMLInputElement).value).toBe('');
+    const warnings = api.knockoutWarnings(PROFILE, fields);
+    expect(warnings.filter((w: string) => w.includes('names a different country than your profile (Canada)'))).toHaveLength(2);
+  });
+
   it('flags checkboxes and radios and never changes them, even for exact kinds', () => {
     const { doc, api } = loadEngine(LEVER);
     const fields = api.extractFields(doc);

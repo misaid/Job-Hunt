@@ -87,3 +87,19 @@ describe('knockoutWarnings', () => {
     expect(isNarrativeField({ label: 'Tell us about yourself', type: 'number' })).toBe(false);
   });
 });
+
+describe('knockoutWarnings country scope', () => {
+  it('warns when a work authorization question names a different country than the profile', () => {
+    const w = knockoutWarnings({ workAuthorization: 'Yes', country: 'Canada' }, [
+      { label: 'Are you authorized to work in the United States?', type: 'radio' },
+      { label: 'Are you authorized to work in Canada?', type: 'radio' },
+    ]);
+    expect(w.filter((x) => x.includes('names a different country than your profile (Canada)'))).toHaveLength(1);
+    expect(w.some((x) => x.includes('"Are you authorized to work in Canada?", which names'))).toBe(false);
+  });
+
+  it('treats US, USA and United States as one country', () => {
+    const w = knockoutWarnings({ workAuthorization: 'Yes', country: 'United States' }, [{ label: 'Authorized to work in the USA?', type: 'radio' }]);
+    expect(w.some((x) => x.includes('different country'))).toBe(false);
+  });
+});

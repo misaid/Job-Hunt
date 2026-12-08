@@ -25,21 +25,28 @@
   var RULES = [
     // Status screens must stay ahead of work_auth: "authorized to work ... on a
     // permanent basis" is a knock-out question, not a profile fact.
-    { kind: 'status_screen', re: /\b(citizen|permanent resident|permanent basis|green card holder)\b/ },
+    // Citizenship, nationality, US-person / ITAR / export-control and clearance questions are status screens
+    // too: "Country of citizenship" must never be read as a location field.
+    { kind: 'status_screen', re: /\b(citizen\w*|nationality|u\.?s\.? person|u s person|itar|export control\w*|security clearance|permanent resident|permanent basis|green card holder)\b/ },
+    // EEO sits right after status screens so a word like "state" or "name" in an EEO label cannot win first.
+    // It is classified so the caller can skip it; it is never auto-filled.
+    { kind: 'eeo', re: /\b(gender|race|ethnicity|veteran|protected veteran|disability|sexual orientation|demographic|pronouns?|transgender|lgbtq\w*)\b/ },
     { kind: 'sponsorship', re: /\b(sponsorship|visa sponsorship|require (a )?visa|need (a )?visa)\b/ },
     { kind: 'work_auth', re: /\b(legally authorized|authorized to work|work authorization|right to work)\b/ },
     { kind: 'first_name', re: /\b(first name|given name)\b/ },
     { kind: 'last_name', re: /\b(last name|surname|family name)\b/ },
     { kind: 'full_name', re: /\b(full name|legal name|^name$)\b/ },
     { kind: 'email', re: /\b(email|e mail)\b/ },
-    { kind: 'phone', re: /\b(phone|mobile|telephone)\b/ },
+    // "Mobile app experience" is not a phone number: a bare "mobile" counts only as the whole label.
+    { kind: 'phone', re: /\b(phone|telephone|mobile (phone|number)|cell)\b|^mobile$/ },
     { kind: 'linkedin', re: /\blinkedin\b/ },
     { kind: 'github', re: /\bgithub\b/ },
     { kind: 'portfolio', re: /\b(portfolio|website|personal site|personal url)\b/ },
     { kind: 'location_city', re: /\b(city|current location)\b/ },
     // A bare "Location" could be city, region or country; flag it, do not fill it.
     { kind: 'location_city', re: /^location$/, confidence: 'ambiguous' },
-    { kind: 'location_state', re: /\b(state|province|region)\b/ },
+    // "State your salary expectations" is not a location: only the bare word or a clear location question.
+    { kind: 'location_state', re: /^(state|province|region|state\/province|state or province)$|\b(your|current|home) (state|province|region)\b/ },
     { kind: 'location_country', re: /\bcountry\b/ },
     { kind: 'postal', re: /\b(postal|zip)\b/ },
     { kind: 'address', re: /\b(address|street)\b/ },
@@ -53,8 +60,6 @@
     { kind: 'work_mode', re: /\b(relocat\w*|remote|hybrid|onsite|in office|commute)\b/ },
     { kind: 'resume_file', re: /\b(resume|cv|curriculum vitae)\b/ },
     { kind: 'cover_letter_file', re: /\bcover letter\b/ },
-    // EEO is classified so the caller can skip it; it is never auto-filled.
-    { kind: 'eeo', re: /\b(gender|race|ethnicity|veteran|disability|sexual orientation|demographic)\b/ },
   ];
 
   function classify(input) {
@@ -105,6 +110,32 @@
     return NARRATIVE_INTENT.test(label);
   }
 
+  // Countries and regions a work authorization question may name, matched on the normalized label.
+  var LABEL_COUNTRY_RE = /\b(united states of america|united states|usa|u s a|u s|canada|united kingdom|uk|european union|europe|eu|australia|germany|india)\b/g;
+
+  var COUNTRY_ALIASES = {
+    'united states of america': 'us', 'united states': 'us', usa: 'us', 'u s a': 'us', 'u s': 'us', us: 'us', america: 'us',
+    'united kingdom': 'uk', uk: 'uk', 'great britain': 'uk', britain: 'uk', england: 'uk',
+    'european union': 'eu', europe: 'eu', eu: 'eu',
+  };
+
+  function canonCountry(s) {
+    var n = normalizeLabel(s);
+    return Object.prototype.hasOwnProperty.call(COUNTRY_ALIASES, n) ? COUNTRY_ALIASES[n] : n;
+  }
+
+  /** True when a work authorization question names a country other than the profile's. */
+  function namesOtherCountry(label, profileCountry) {
+    var norm = normalizeLabel(label);
+    var mine = canonCountry(profileCountry || '');
+    var re = new RegExp(LABEL_COUNTRY_RE.source, 'g');
+    var m;
+    while ((m = re.exec(norm)) !== null) {
+      if (canonCountry(m[1]) !== mine) return true;
+    }
+    return false;
+  }
+
   function knockoutWarnings(profile, fields) {
     var out = [];
     var p = profile || {};
@@ -123,6 +154,10 @@
       }
       if (kind === 'work_auth' && !p.workAuthorization) {
         out.push(WARN + ' KNOCK-OUT WARNING: The form asks "' + label + '" and the profile has no work authorization answer. Left blank; answer it yourself.');
+      }
+      if ((kind === 'work_auth' || kind === 'sponsorship') && namesOtherCountry(label, p.country)) {
+        out.push(WARN + ' KNOCK-OUT WARNING: The form asks "' + label + '", which names a different country than your profile'
+          + (p.country ? ' (' + p.country + ')' : '') + '. Left blank; answer it yourself.');
       }
       if (kind === 'yoe' || kind === 'degree' || kind === 'salary' || kind === 'work_mode') {
         var noun;
@@ -532,6 +567,11 @@
       if (kind === 'resume_file' || kind === 'cover_letter_file') { note(id, kind, 'skipped', 'use attach'); continue; }
       var key = PROFILE_KEY[kind];
       if (f.confidence !== 'exact' || key === undefined) { note(id, kind, 'skipped', 'no rule'); continue; }
+      // The profile's work authorization answer is about its own country, never another one.
+      if ((kind === 'work_auth' || kind === 'sponsorship') && namesOtherCountry(f.label, p.country)) {
+        note(id, kind, 'flagged', 'question names a different country than your profile');
+        continue;
+      }
       if (f.type === 'checkbox' || f.type === 'radio') { note(id, kind, 'flagged', 'checkbox or radio is never set automatically'); continue; }
       if (f.filled) { note(id, kind, 'skipped', 'already filled'); continue; }
       if (!el.isConnected || isCaptcha(el) || isInIgnored(el)) { note(id, kind, 'skipped', 'not fillable'); continue; }
@@ -650,6 +690,7 @@
     attachFile: attachFile,
     setNarrativeText: setNarrativeText,
     knockoutWarnings: knockoutWarnings,
+    namesOtherCountry: namesOtherCountry,
     countFields: countFields,
     setLabelHint: function (fn) { labelHint = typeof fn === 'function' ? fn : null; },
   };

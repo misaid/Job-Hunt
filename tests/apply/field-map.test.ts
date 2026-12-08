@@ -61,6 +61,32 @@ describe('classifyField safety guards', () => {
     expect(classifyField({ label: 'Expected start date', type: 'date' }).kind).toBe('availability');
   });
 
+  it('treats citizenship, nationality, US-person, ITAR, export-control and clearance questions as status screens', () => {
+    for (const label of ['Country of citizenship', 'Nationality', 'Security clearance - country', 'Citizenship', 'Are you a U.S. person?', 'US person', 'ITAR', 'Export controls', 'Do you have a security clearance?']) {
+      expect(classifyField({ label, type: 'select' }).kind, label).toBe('status_screen');
+    }
+  });
+
+  it('puts EEO wording ahead of name, state and phone rules', () => {
+    expect(classifyField({ label: 'Veteran status (state)', type: 'select' }).kind).toBe('eeo');
+    expect(classifyField({ label: 'What is your gender? (as on legal name documents)', type: 'text' }).kind).toBe('eeo');
+    for (const label of ['Pronouns', 'Are you transgender?', 'LGBTQ+', 'Protected veteran status', 'Race']) {
+      expect(classifyField({ label, type: 'select' }).kind, label).toBe('eeo');
+    }
+  });
+
+  it('matches state only as a location question and phone only as a phone question', () => {
+    expect(classifyField({ label: 'State your salary expectations', type: 'text' }).kind).toBe('salary');
+    expect(classifyField({ label: 'State', type: 'text' }).kind).toBe('location_state');
+    expect(classifyField({ label: 'State/Province', type: 'text' }).kind).toBe('location_state');
+    expect(classifyField({ label: 'Your home province', type: 'text' }).kind).toBe('location_state');
+    expect(classifyField({ label: 'Mobile app experience', type: 'text' }).kind).toBe('unknown');
+    expect(classifyField({ label: 'Mobile development', type: 'text' }).kind).toBe('unknown');
+    expect(classifyField({ label: 'Mobile', type: 'tel' }).kind).toBe('phone');
+    expect(classifyField({ label: 'Mobile phone', type: 'tel' }).kind).toBe('phone');
+    expect(classifyField({ label: 'Cell', type: 'tel' }).kind).toBe('phone');
+  });
+
   it('marks a bare location field as ambiguous', () => {
     const r = classifyField({ label: 'Location', type: 'text' });
     expect(r.kind).toBe('location_city');
