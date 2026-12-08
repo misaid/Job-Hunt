@@ -443,6 +443,14 @@ function capture(block: string, pattern: RegExp): string {
   return match ? unescapeHtml((match[1] ?? '').replace(/<[^>]+>/g, '')).replace(/\s+/g, ' ').trim() : '';
 }
 
+function companyLogoUrlFromCard(card: string): string | undefined {
+  // Prefer explicit company-logo images on LinkedIn's CDN; fall back to any media.licdn.com image.
+  const imgs = [...card.matchAll(/<img\b[^>]*\bsrc="([^"]+)"[^>]*>/gi)].map((m) => unescapeHtml(m[1] ?? ''));
+  const logo = imgs.find((src) => /company-logo|logo/i.test(src) && /media\.licdn\.com/i.test(src))
+    ?? imgs.find((src) => /media\.licdn\.com/i.test(src) && !/profile-displayphoto|ghost|banner|background/i.test(src));
+  return logo && /^https?:\/\//i.test(logo) ? logo : undefined;
+}
+
 function jobCardsFromHtml(html: string, now: Date): RawJob[] {
   const jobs: RawJob[] = [];
   for (const block of html.split(/data-occludable-job-id="/).slice(1)) {
@@ -452,6 +460,7 @@ function jobCardsFromHtml(html: string, now: Date): RawJob[] {
     if (!title) continue;
     const postedText = capture(block, /<time[^>]*>([\s\S]*?)<\/time>/);
     const cardText = block.replace(/<[^>]+>/g, '');
+    const companyLogoUrl = companyLogoUrlFromCard(block);
     jobs.push({
       postingId,
       title,
@@ -461,6 +470,7 @@ function jobCardsFromHtml(html: string, now: Date): RawJob[] {
       url: `https://www.linkedin.com/jobs/view/${postingId}/`,
       postedText,
       postedAt: postedText ? parseJobAge(postedText, now) : null,
+      ...(companyLogoUrl ? { companyLogoUrl } : {}),
     });
   }
   return jobs;
@@ -484,6 +494,7 @@ function jobFromCard(card: string, id: string, now: Date): RawJob | null {
   const location = locationLine.replace(/\s*\((?:remote|hybrid|on-?site)\)\s*$/i, '').trim();
   const postedLine = lines.find((line) => POSTED_LINE.test(line)) ?? '';
   const postedText = postedLine.replace(/^posted\s+/i, '').trim();
+  const companyLogoUrl = companyLogoUrlFromCard(card);
   return {
     postingId: id,
     title,
@@ -493,6 +504,7 @@ function jobFromCard(card: string, id: string, now: Date): RawJob | null {
     url: `https://www.linkedin.com/jobs/view/${id}/`,
     postedText,
     postedAt: postedText ? parseJobAge(postedText, now) : null,
+    ...(companyLogoUrl ? { companyLogoUrl } : {}),
   };
 }
 

@@ -1230,4 +1230,5 @@ export class CdpExtensionBrowser implements Browser {
       'Skip this company; its page has no logo to capture.',
     );
   }
+
 }

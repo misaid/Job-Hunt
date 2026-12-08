@@ -282,6 +282,8 @@ export interface RawJob {
   url: string;
   postedText: string;
   postedAt: string | null;
+  /** Company logo image URL scraped from the search card (best-effort). */
+  companyLogoUrl?: string;
 }
 
 export interface Job extends RawJob {

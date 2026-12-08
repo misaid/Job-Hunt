@@ -25,6 +25,7 @@ beforeEach(() => {
   deps = {
     store,
     browser: { searchJobs: searchJobsStub } as never,
+    media: { capture: vi.fn(async (_input: any, writePng: any) => { await writePng(path.join(dir, 'logo.png')); return { id: 'm1', kind: 'company', key: 'acme', file: 'media/companies/acme.png', capturedAt: 'x', source: 'search' }; }) } as never,
     config: { dataDir: dir } as never,
     now: () => new Date('2026-10-19T12:00:00Z'),
     sleep: async () => undefined,
@@ -73,6 +74,17 @@ describe('search_jobs', () => {
     await expect(searchJobs(deps, { keywords: '  ', location: 'Denver' })).rejects.toThrow(/keywords/i);
     await expect(searchJobs(deps, { keywords: 'pm', location: ' ' })).rejects.toThrow(/location/i);
     expect(searchJobsStub).not.toHaveBeenCalled();
+  });
+
+  it('captures a company logo from the search card URL (no navigation)', async () => {
+    searchJobsStub.mockResolvedValueOnce({ jobs: [{ ...raw('9'), company: 'LogoCo', companyLogoUrl: 'https://media.licdn.com/dms/image/v2/C4/logo.png' }], hiddenRemote: 0, droppedStale: 0, undated: 0 });
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(Buffer.from('png-bytes')));
+    const capture = vi.fn(async (_input: any, writePng: any) => { await writePng(path.join(dir, 'logo.png')); return { id: 'm1', kind: 'company', key: 'logoco', file: 'media/companies/logoco.png', capturedAt: 'x', source: 'search' }; });
+    (deps.media as any).capture = capture;
+    await searchJobs(deps, { keywords: 'pm', location: 'Denver, CO' });
+    expect(fetchSpy).toHaveBeenCalled();
+    expect(capture).toHaveBeenCalled();
+    fetchSpy.mockRestore();
   });
 });
 
@@ -201,6 +213,7 @@ describe('save_discovered_job', () => {
   it('rejects a blank company with INVALID_INPUT', async () => {
     await expect(saveDiscoveredJob(deps, { source: 'indeed', title: 'IT Admin', company: ' ' })).rejects.toMatchObject({ code: 'INVALID_INPUT' });
   });
+
 });
 
 describe('record_submission', () => {

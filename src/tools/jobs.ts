@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { Deps } from '../deps.js';
@@ -6,6 +7,29 @@ import { AppError } from '../errors.js';
 import { scoreJobFit } from '../domain/fit.js';
 import { jobDetailPayload } from '../dashboard/api.js';
 import { DEFAULT_POSTED_WITHIN_DAYS } from '../domain/jobs.js';
+import { companyMediaKey } from '../media/paths.js';
+
+async function captureCompanyLogoFromUrl(deps: Deps, company: string, url: string | undefined): Promise<import('../types.js').MediaRecord | undefined> {
+  const logoUrl = (url ?? '').trim();
+  if (!logoUrl || !/^https?:\/\//i.test(logoUrl)) return undefined;
+  const key = companyMediaKey(company);
+  if (!key) return undefined;
+  const existing = deps.store.getMedia('company', key);
+  if (existing) return existing;
+  try {
+    const res = await fetch(logoUrl, { signal: AbortSignal.timeout(10_000) });
+    if (!res.ok) return undefined;
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.length === 0) return undefined;
+    const record = await deps.media.capture({ kind: 'company', key, source: 'search' }, async (absPath) => {
+      await fs.promises.writeFile(absPath, buf);
+    });
+    return record;
+  } catch {
+    // Best-effort: logo capture must never fail search.
+    return undefined;
+  }
+}
 
 export async function searchJobs(deps: Deps, input: { keywords: string; location: string; limit?: number; postedWithinDays?: number }) {
   const keywords = input.keywords.trim();
@@ -23,11 +47,13 @@ export async function searchJobs(deps: Deps, input: { keywords: string; location
     ...(input.limit !== undefined ? { limit: input.limit } : {}),
   });
   let discovered = 0;
-  const jobs = found.jobs.map((job) => {
+  const jobs: typeof found.jobs = [];
+  for (const job of found.jobs) {
     const { job: stored, created } = deps.store.upsertJob(job);
     if (created) discovered += 1;
-    return stored;
-  });
+    jobs.push(stored);
+    await captureCompanyLogoFromUrl(deps, stored.company, (job as { companyLogoUrl?: string }).companyLogoUrl);
+  }
   return {
     jobs,
     discovered,
@@ -177,7 +203,7 @@ export async function recordSubmission(deps: Deps, input: { jobId: string; appli
 }
 
 export function registerJobTools(server: McpServer, deps: Deps): void {
-  registerTool(server, deps, 'search_jobs', 'Search LinkedIn job postings by role and location. The location is resolved to LinkedIn\'s own place (e.g. "Edmonton, Alberta" becomes "Edmonton, Alberta, Canada") and the place actually searched is returned as searchedLocation; check it is the place meant, and retry with a fuller name if not. An unknown place is an error, never a silent fallback to another city. Only postings from the last postedWithinDays days (default 7) are returned, newest first; older ones are counted in droppedStale and postings whose age could not be read are kept and counted in undated. Fully-remote postings are hidden. Read-only on LinkedIn. Save chosen jobs as you go with save_discovered_job (include description when you have it) so long searches are not lost; search results do not include posting descriptions.', z.object({
+  registerTool(server, deps, 'search_jobs', 'Search LinkedIn job postings by role and location. The location is resolved to LinkedIn\'s own place (e.g. "Edmonton, Alberta" becomes "Edmonton, Alberta, Canada") and the place actually searched is returned as searchedLocation; check it is the place meant, and retry with a fuller name if not. An unknown place is an error, never a silent fallback to another city. Only postings from the last postedWithinDays days (default 7) are returned, newest first; older ones are counted in droppedStale and postings whose age could not be read are kept and counted in undated. Fully-remote postings are hidden. Read-only on LinkedIn.', z.object({
     keywords: z.string(), location: z.string(), limit: z.number().int().min(1).max(100).optional(),
     postedWithinDays: z.number().int().min(1).max(30).optional(),
   }), searchJobs);
