@@ -1,0 +1,60 @@
+import type { ApplyFieldKind, ApplyProfile } from './types.js';
+import { classifyField, normalizeLabel } from './field-map.js';
+
+/** Field kinds that are never free text, even when they land in a textarea. */
+const NON_NARRATIVE_KINDS: ApplyFieldKind[] = [
+  'resume_file',
+  'cover_letter_file',
+  'eeo',
+  'status_screen',
+];
+
+/** Phrasings that ask the applicant to write something in their own words. */
+const NARRATIVE_INTENT =
+  /\b(why|what interests you|tell us about|about yourself|cover letter|anything else|additional information|describe|motivation|accomplishment|challenge|project|role description|message to|strength|weakness|how would you|what makes you)\b/;
+
+/**
+ * Decide whether a form field expects a written answer worth drafting.
+ *
+ * Deterministic profile fields are excluded even when they render as a
+ * textarea, and file uploads / EEO / status screens are always excluded so the
+ * copilot never drafts over something that must stay manual. Pure and local:
+ * no DOM, no network, no model.
+ */
+export function isNarrativeField(input: { label: string; type: string; maxLength?: number }): boolean {
+  const type = (input.type || '').toLowerCase();
+  const label = normalizeLabel(input.label);
+  const kind = classifyField({ label: input.label, type }).kind;
+  if (NON_NARRATIVE_KINDS.includes(kind)) return false;
+  if (kind !== 'unknown' && kind !== 'cover_letter_text') return false;
+  if (type === 'textarea') return true;
+  if (kind === 'cover_letter_text') return true;
+  return NARRATIVE_INTENT.test(label);
+}
+
+/**
+ * Build human-readable warnings for questions that can silently reject an
+ * application. Nothing here is answered automatically: status screens are
+ * flagged and left to the applicant, and sponsorship / work authorization are
+ * surfaced so the profile answer can be confirmed against the form wording.
+ */
+export function knockoutWarnings(
+  profile: Partial<ApplyProfile>,
+  fields: Array<{ label: string; type: string; kind?: ApplyFieldKind }>,
+): string[] {
+  const out: string[] = [];
+  for (const f of fields) {
+    const kind = f.kind ?? classifyField({ label: f.label, type: f.type }).kind;
+    const label = f.label;
+    if (kind === 'sponsorship' && profile.sponsorship) {
+      out.push(`⚠️ KNOCK-OUT WARNING: The form asks "${label}". Profile sponsorship answer: "${profile.sponsorship}". This may trigger rejection. Confirm how to answer or skip.`);
+    }
+    if (kind === 'work_auth' && profile.workAuthorization) {
+      out.push(`⚠️ KNOCK-OUT WARNING: The form asks "${label}". Profile work authorization: "${profile.workAuthorization}". Confirm the answer matches.`);
+    }
+    if (kind === 'status_screen') {
+      out.push(`⚠️ STATUS-SCREEN WARNING: The form asks "${label}". This may screen for immigration status rather than work authorization. Do not auto-answer; review carefully.`);
+    }
+  }
+  return out;
+}
