@@ -9,6 +9,7 @@ import { isPromptId, resetPrompt, savePrompt } from '../prompts/store.js';
 import { promptInfo, promptsPayload } from './prompts-api.js';
 import { mePayload } from './me.js';
 import { handleChatRoute, type ChatHost } from './chat-api.js';
+import { handleApplyRoute } from './apply-route.js';
 import { AppError } from '../errors.js';
 import type { DashboardActions } from './actions.js';
 import { resolveDashboardPort } from './port.js';
@@ -361,6 +362,10 @@ export async function startDashboardServer(opts: {
         if (req.method !== 'GET') { json(res, 405, { error: 'use GET' }); return; }
         json(res, 200, { ok: true, actions: opts.actions !== undefined });
         return;
+      }
+
+      if (url.pathname.startsWith('/api/apply/')) {
+        if (await handleApplyRoute({ req, res, url, store, config: opts.config, json, readJsonBody, now })) return;
       }
 
       if (url.pathname === '/api/chat' || url.pathname.startsWith('/api/chat/')) {

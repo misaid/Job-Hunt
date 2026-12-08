@@ -55,7 +55,7 @@ const TRACKING_PARAM = /^(utm_.*|from|vjk|tk|fbclid|gclid|ref|refid|source|src|t
  * Host without www, path without trailing slash, and the query kept minus tracking params and
  * sorted, so one posting's link variants compare equal while ?jk=a and ?jk=b stay different.
  */
-function normalizeUrl(raw: string): string {
+export function normalizeUrl(raw: string): string {
   const text = raw.trim();
   if (!text) return '';
   let parsed: URL;

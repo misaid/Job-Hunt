@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { Deps } from '../deps.js';
+import type { Store } from '../store/repository.js';
 import { registerTool } from '../mcp/register.js';
 import { AppError } from '../errors.js';
 import { assertDraftReady, buildDraftRequestPayload } from '../apply/drafts.js';
@@ -63,12 +64,17 @@ export async function getApplyProfile(deps: Deps) {
 }
 
 export async function upsertApplyProfile(deps: Deps, input: z.infer<typeof applyProfileSchema>) {
+  return upsertApplyProfileInStore(deps.store, input);
+}
+
+/** Store-only form of `upsertApplyProfile`, for callers (the dashboard routes) that have no Deps. */
+export function upsertApplyProfileInStore(store: Store, input: z.infer<typeof applyProfileSchema>) {
   const parsed = applyProfileSchema.safeParse(input);
   if (!parsed.success) {
     throw new AppError('INVALID_INPUT', `Unsupported apply profile field: ${parsed.error.issues.map((i) => i.message).join('; ')}`, 'Only the documented Apply Profile fields can be stored; EEO and self-identification answers are never stored.');
   }
   const patch = Object.fromEntries(Object.entries(parsed.data).filter(([, v]) => v !== undefined));
-  return deps.store.upsertApplyProfile(patch);
+  return store.upsertApplyProfile(patch);
 }
 
 export async function listApplyDraftRequests(deps: Deps, input: { status?: ApplyDraftStatus; limit?: number }) {
@@ -103,13 +109,18 @@ export async function enqueueApplyDraftRequest(deps: Deps, input: z.infer<typeof
 }
 
 export async function saveApplyApplication(deps: Deps, input: z.infer<typeof saveApplicationSchema>) {
+  return saveApplyApplicationInStore(deps.store, input);
+}
+
+/** Store-only form of `saveApplyApplication`, for callers (the dashboard routes) that have no Deps. */
+export function saveApplyApplicationInStore(store: Store, input: z.infer<typeof saveApplicationSchema>) {
   if (input.status !== undefined && !APPLICATION_STATUSES.includes(input.status)) {
     throw new AppError('INVALID_INPUT', `Unsupported application status: ${String(input.status)}`, `Use one of ${APPLICATION_STATUSES.join(', ')}. Applications are never marked submitted automatically.`);
   }
   const { id, ...fields } = input;
   const defined = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined)) as Omit<typeof fields, never>;
-  if (id === undefined) return deps.store.createApplyApplication(defined);
-  return deps.store.updateApplyApplication(id, defined);
+  if (id === undefined) return store.createApplyApplication(defined);
+  return store.updateApplyApplication(id, defined);
 }
 
 export async function listApplyApplications(deps: Deps, input: { status?: ApplyApplication['status']; jobId?: string; limit?: number }) {
