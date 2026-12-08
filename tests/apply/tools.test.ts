@@ -90,6 +90,7 @@ describe('resolve_apply_draft', () => {
       const req = await queue({ field: { id: `f_${status}`, label: 'L', type: 'textarea', required: false } });
       deps.store.resolveApplyDraftRequest(req.id, { status });
       expect(await codeOf(() => resolveApplyDraft(deps, { requestId: req.id, text }))).toBe('INVALID_INPUT');
+      expect(await codeOf(() => failApplyDraft(deps, { requestId: req.id, error: 'late' }))).toBe('INVALID_INPUT');
       expect(deps.store.getApplyDraftRequest(req.id).status).toBe(status);
     }
   });

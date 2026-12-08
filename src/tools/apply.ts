@@ -92,6 +92,9 @@ export async function resolveApplyDraft(deps: Deps, input: { requestId: string; 
 
 export async function failApplyDraft(deps: Deps, input: { requestId: string; error: string }) {
   const request = deps.store.getApplyDraftRequest(input.requestId);
+  if (!RESOLVABLE.includes(request.status)) {
+    throw new AppError('INVALID_INPUT', `Draft request ${request.id} is ${request.status} and cannot be marked failed.`, 'Only queued, drafting or needs_review requests can be failed.');
+  }
   return deps.store.resolveApplyDraftRequest(request.id, { status: 'failed', error: input.error.trim().slice(0, ERROR_MAX) });
 }
 
