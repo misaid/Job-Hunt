@@ -538,6 +538,14 @@ describe('recordSubmission', () => {
     expect(store.listCampaigns()).toHaveLength(0);
   });
 
+  it('treats a legacy already-applied job with no description as alreadyRecorded (idempotent)', () => {
+    const job = store.addAppliedJob({ company: 'Acme', title: 'Legacy' }); // no description
+    const result = store.recordSubmission(job.id);
+    expect(result.alreadyRecorded).toBe(true);
+    expect(result.job.status).toBe('applied');
+    expect(result.campaign).toBeUndefined();
+  });
+
   it('does not backfill a campaign for an already-applied job with no campaign', () => {
     const job = store.addAppliedJob({ company: 'Acme', title: 'Dev' });
     store.setJobDescription(job.id, 'Posting text');

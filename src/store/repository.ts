@@ -1111,6 +1111,11 @@ export class Store {
       if (job.status === 'skipped') {
         throw new AppError('INVALID_INPUT', `Job ${jobId} is cleared`, 'Restore the job first (restore_job), then record the submission.');
       }
+      const alreadyRecorded = job.status !== 'new' && job.status !== 'campaign_started';
+      const existing = this.raw().campaigns.find((c) => c.id === job.campaignId);
+      if (alreadyRecorded) {
+        return { job, campaign: existing, alreadyRecorded };
+      }
       const description = (job.description ?? '').trim();
       if (description === '') {
         const url = (job.url ?? '').trim();
@@ -1120,11 +1125,6 @@ export class Store {
           `Job ${jobId} has no saved description`,
           `${where}, then call save_job_description with jobId "${jobId}" and the posting text (or call save_job_description with just jobId to fetch a LinkedIn posting URL). Then retry record_submission. Use the job's existing saved data if it already contains the posting text.`,
         );
-      }
-      const alreadyRecorded = job.status !== 'new' && job.status !== 'campaign_started';
-      const existing = this.raw().campaigns.find((c) => c.id === job.campaignId);
-      if (alreadyRecorded) {
-        return { job, campaign: existing, alreadyRecorded };
       }
       const appliedAt = explicitAppliedAt ?? this.clock().toISOString();
       const campaign = existing && !existing.appliedAt
