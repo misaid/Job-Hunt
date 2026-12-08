@@ -6,7 +6,7 @@ export interface ApplyArtifactCandidate { dir: string; company: string; date: st
 
 export interface ApplyArtifacts {
   status: 'matched' | 'ambiguous' | 'none';
-  /** exact = Store job id line matched (or the user picked the folder); company = single company-slug folder. */
+  /** exact = Store job id line matched (or the user picked the folder); company = single company-slug folder, no job id known. */
   confidence: 'exact' | 'company' | 'none';
   reason: string;
   /** Folder name only (e.g. "acme-2026-12-01"), never an absolute path. */
@@ -73,14 +73,16 @@ function readTextFile(file: string): string | undefined {
   }
 }
 
-function postingHasJobId(jobsDir: string, dir: string, jobId: string): boolean {
+/** Every `Store job id:` value posting.md declares, lowercased. Empty when there is no posting.md or no line. */
+function postingJobIds(jobsDir: string, dir: string): string[] {
   const text = readTextFile(path.join(jobsDir, dir, 'posting.md'));
-  if (text === undefined) return false;
-  const want = jobId.trim().toLowerCase();
+  if (text === undefined) return [];
+  const ids: string[] = [];
   for (const m of text.matchAll(STORE_ID_LINE)) {
-    if (m[1]?.trim().toLowerCase() === want) return true;
+    const id = m[1]?.trim().toLowerCase();
+    if (id) ids.push(id);
   }
-  return false;
+  return ids;
 }
 
 function pickOne(names: string[], preferred: (n: string) => boolean): string | undefined | 'ambiguous' {
@@ -137,22 +139,35 @@ function ambiguous(dirs: string[], reason: string): ApplyArtifacts {
   return { status: 'ambiguous', confidence: 'none', reason, candidates };
 }
 
+/** A folder name the user picked: one plain component directly inside the jobs folder. */
+function assertChildDir(jobsDir: string, dir: string): string {
+  if (typeof dir !== 'string' || dir.trim() === '' || dir.trim() === '.') throw invalid('Folder is empty');
+  assertSafeName('Folder', dir);
+  const dirPath = path.join(jobsDir, dir);
+  if (path.dirname(dirPath) !== path.join(jobsDir) || path.basename(dirPath) !== dir) {
+    throw invalid('Folder must be a plain name inside the jobs folder');
+  }
+  return dirPath;
+}
+
 export function resolveApplyArtifacts(opts: { jobsDir: string; jobId?: string; company?: string; dirOverride?: string }): ApplyArtifacts {
   const { jobsDir } = opts;
 
-  if (opts.dirOverride !== undefined && opts.dirOverride !== '') {
-    assertSafeName('Folder', opts.dirOverride);
-    if (!isRealDir(path.join(jobsDir, opts.dirOverride))) {
+  if (opts.dirOverride !== undefined) {
+    const dirPath = assertChildDir(jobsDir, opts.dirOverride);
+    if (!isRealDir(dirPath)) {
       throw new AppError('NOT_FOUND', `Folder ${opts.dirOverride} was not found in the jobs folder`, 'Pick one of the folders listed in the apply panel.');
     }
-    return matched(jobsDir, opts.dirOverride, 'exact', 'user selected');
+    return matched(jobsDir, opts.dirOverride, 'exact', 'chosen by you');
   }
 
   const dirs = listJobDirs(jobsDir);
 
   const jobId = opts.jobId?.trim();
-  if (jobId) {
-    const hits = dirs.filter((d) => postingHasJobId(jobsDir, d, jobId));
+  const want = jobId?.toLowerCase();
+  const ids = new Map(dirs.map((d) => [d, postingJobIds(jobsDir, d)] as const));
+  if (want) {
+    const hits = dirs.filter((d) => ids.get(d)?.includes(want));
     const [only] = hits;
     if (hits.length === 1 && only !== undefined) return matched(jobsDir, only, 'exact', 'Store job id matched posting.md');
     if (hits.length > 1) return ambiguous(hits, `Store job id ${jobId} appears in ${hits.length} folders`);
@@ -162,10 +177,17 @@ export function resolveApplyArtifacts(opts: { jobsDir: string; jobId?: string; c
   if (slug) {
     const hits = dirs.filter((d) => {
       const m = DIR_NAME.exec(d);
-      return m !== null && m[1] === slug;
+      if (m === null || m[1] !== slug) return false;
+      // A folder that belongs to a different job is never offered for this one.
+      const declared = ids.get(d) ?? [];
+      return !(want && declared.length > 0 && !declared.includes(want));
     });
     const [only] = hits;
-    if (hits.length === 1 && only !== undefined) return matched(jobsDir, only, 'company', `single folder for company ${slug}`);
+    if (hits.length === 1 && only !== undefined) {
+      // A company-only match is trusted only when the caller has no job id to tie it to.
+      if (!want) return matched(jobsDir, only, 'company', `single folder for company ${slug}`);
+      return ambiguous(hits, 'no folder is tied to this job; confirm the folder');
+    }
     if (hits.length > 1) return ambiguous(hits, `${hits.length} folders for company ${slug}; pick one`);
   }
 

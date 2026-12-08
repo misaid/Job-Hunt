@@ -509,7 +509,6 @@ describe('background extension', () => {
       ['accept', 'POST', '/api/apply/drafts/accept'],
       ['reject', 'POST', '/api/apply/drafts/reject'],
       ['artifact', 'GET', '/api/apply/artifact'],
-      ['profile', 'POST', '/api/apply/profile'],
       ['context', 'GET', '/api/apply/context'],
     ])('relays op %s as %s %s', async (op, method, apiPath) => {
       await load();
@@ -539,9 +538,11 @@ describe('background extension', () => {
         [{ type: 'jobhunt:apply', op: 'context', query: { n: 1 } }, 'invalid query'],
         [{ type: 'jobhunt:apply', op: 'context', query: 'jobId=1' }, 'invalid query'],
         [{ type: 'jobhunt:apply', op: 'context', query: { big: 'x'.repeat(3_000) } }, 'query too large'],
-        [{ type: 'jobhunt:apply', op: 'profile', body: [1] }, 'invalid body'],
-        [{ type: 'jobhunt:apply', op: 'profile', body: 'text' }, 'invalid body'],
-        [{ type: 'jobhunt:apply', op: 'profile', body: { text: 'x'.repeat(210_000) } }, 'body too large'],
+        [{ type: 'jobhunt:apply', op: 'application', body: [1] }, 'invalid body'],
+        [{ type: 'jobhunt:apply', op: 'application', body: 'text' }, 'invalid body'],
+        [{ type: 'jobhunt:apply', op: 'application', body: { text: 'x'.repeat(210_000) } }, 'body too large'],
+        // The panel never writes the Apply Profile, so there is no relay for it.
+        [{ type: 'jobhunt:apply', op: 'profile', body: { fullName: 'x' } }, 'unknown op'],
       ];
       for (const [message, expected] of bad) {
         const { reply, returned } = askApply(message);

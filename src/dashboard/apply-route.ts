@@ -10,7 +10,9 @@ import { buildDraftRequestPayload } from '../apply/drafts.js';
 import type { ApplyApplication, ApplyDraftRequest, ApplyDraftStatus, ApplyProfile } from '../apply/types.js';
 import { normalizeUrl, type Store } from '../store/repository.js';
 import type { Job } from '../types.js';
-import { applyProfileSchema, saveApplicationSchema, saveApplyApplicationInStore, upsertApplyProfileInStore } from '../tools/apply.js';
+import {
+  applyProfileSchema, MAX_LABEL, MAX_PAGE_TEXT, MAX_URL, saveApplicationSchema, saveApplyApplicationInStore, upsertApplyProfileInStore,
+} from '../tools/apply.js';
 
 /**
  * The dashboard apply API (`/api/apply/*`), reached by the Chrome extension through the native-messaging
@@ -41,12 +43,15 @@ const CANCELLABLE: readonly ApplyDraftStatus[] = ['queued', 'drafting', 'needs_r
 const EnqueueBody = z.object({
   applicationId: z.string().min(1).optional(),
   jobId: z.string().min(1).optional(),
-  url: z.string(),
-  company: z.string(),
-  roleTitle: z.string(),
+  url: z.string().max(MAX_URL),
+  company: z.string().max(MAX_PAGE_TEXT),
+  roleTitle: z.string().max(MAX_PAGE_TEXT),
+  /** The folder the user confirmed in the panel; the only way a non-exact match feeds draft context. */
+  dir: z.string().optional(),
   fields: z.array(z.object({
     id: z.string().min(1).max(200),
-    label: z.string().max(1000),
+    // Labels are page text and reach a drafting model: keep them short.
+    label: z.string().max(MAX_LABEL),
     type: z.string().max(100),
     required: z.boolean(),
     maxLength: z.number().int().min(1).max(100000).optional(),
@@ -58,7 +63,7 @@ const RejectBody = z.object({ id: z.string().min(1) });
 /** What the panel sees of a draft request: no job description snippet and no profile or resume context. */
 export interface ApplyDraftView {
   id: string; fieldId: string; fieldLabel: string; fieldType: string; maxLength?: number;
-  status: ApplyDraftStatus; draft?: string; humanized?: boolean; needsReview?: boolean; error?: string; updatedAt: string;
+  status: ApplyDraftStatus; draft?: string; humanized?: boolean; needsReview?: boolean; edited?: boolean; error?: string; updatedAt: string;
 }
 
 function draftView(r: ApplyDraftRequest): ApplyDraftView {
@@ -69,12 +74,15 @@ function draftView(r: ApplyDraftRequest): ApplyDraftView {
     ...(r.draft !== undefined ? { draft: r.draft } : {}),
     ...(r.humanized !== undefined ? { humanized: r.humanized } : {}),
     ...(r.needsReview !== undefined ? { needsReview: r.needsReview } : {}),
+    ...(r.edited !== undefined ? { edited: r.edited } : {}),
     ...(r.error !== undefined ? { error: r.error } : {}),
     updatedAt: r.updatedAt,
   };
 }
 
 function errorStatus(err: AppError): number {
+  // A status check made inside the write refused a request someone else already settled.
+  if (err.code === 'INVALID_INPUT' && err.details.conflict === true) return 409;
   if (err.code === 'INVALID_INPUT') return 400;
   if (err.code === 'NOT_FOUND') return 404;
   return 500;
@@ -154,7 +162,8 @@ export async function handleApplyRoute(ctx: ApplyRouteContext): Promise<boolean>
         const job = findJob(store, jobIdParam, urlParam);
         const jobId = job?.id ?? jobIdParam;
         const dir = q('dir');
-        const company = q('company') ?? job?.company;
+        // A matched job names its company; the page's guess is only a fallback when no job matched.
+        const company = job ? job.company : q('company');
         const artifacts = resolveApplyArtifacts({
           jobsDir,
           ...(jobId !== undefined ? { jobId } : {}),
@@ -187,15 +196,19 @@ export async function handleApplyRoute(ctx: ApplyRouteContext): Promise<boolean>
         const application = body.applicationId !== undefined ? store.getApplyApplication(body.applicationId) : null;
         const job = findJob(store, body.jobId ?? application?.jobId, body.url);
         const jobId = job?.id ?? application?.jobId;
+        const confirmedDir = body.dir;
         const artifacts = resolveApplyArtifacts({
           jobsDir,
           ...(jobId !== undefined ? { jobId } : {}),
-          company: body.company || job?.company || '',
+          company: job ? job.company : body.company,
+          ...(confirmedDir !== undefined ? { dirOverride: confirmedDir } : {}),
         });
-        const matchedDir = artifacts.status === 'matched' ? artifacts.dir : undefined;
+        // Resume and cover letter text feed a draft only from a folder tied to this job or confirmed by the user.
+        const trusted = artifacts.status === 'matched' && (artifacts.confidence === 'exact' || confirmedDir !== undefined);
+        const matchedDir = trusted ? artifacts.dir : undefined;
         const facts = profileFacts(store.getApplyProfile());
         const bullets = resumeBullets(jobsDir, matchedDir);
-        const excerpt = artifacts.status === 'matched' ? (artifacts.coverLetterText ?? '').slice(0, COVER_LETTER_EXCERPT) : '';
+        const excerpt = trusted ? (artifacts.coverLetterText ?? '').slice(0, COVER_LETTER_EXCERPT) : '';
 
         const queued: ApplyDraftRequest[] = [];
         const skipped: Array<{ id: string; reason: string }> = [];
@@ -239,18 +252,22 @@ export async function handleApplyRoute(ctx: ApplyRouteContext): Promise<boolean>
         if (!need('POST')) return true;
         const parsed = AcceptBody.safeParse(await readJsonBody(req));
         if (!parsed.success) { badRequest(res, json, 'id is required and text, when given, must be a string'); return true; }
-        const request = store.getApplyDraftRequest(parsed.data.id);
-        if (request.status !== 'needs_review') {
-          json(res, 409, { error: `Draft ${request.id} is ${request.status}; only a draft awaiting review can be accepted.`, code: 'INVALID_INPUT' });
-          return true;
-        }
-        const text = parsed.data.text !== undefined ? parsed.data.text.trim() : request.draft;
-        if (!text) { badRequest(res, json, 'There is no draft text to accept.'); return true; }
-        if (request.maxLength !== undefined && text.length > request.maxLength) {
-          badRequest(res, json, `Text is ${text.length} characters, over the ${request.maxLength} character limit.`);
-          return true;
-        }
-        json(res, 200, draftView(store.resolveApplyDraftRequest(request.id, { status: 'accepted', draft: text, needsReview: false })));
+        const given = parsed.data.text !== undefined ? parsed.data.text.trim() : undefined;
+        // Status, text and limit are all checked against the row inside the write, so a concurrent change is refused.
+        const accepted = store.resolveApplyDraftRequestIf(parsed.data.id, ['needs_review'], (row) => {
+          const text = given ?? row.draft;
+          if (!text) throw new AppError('INVALID_INPUT', 'There is no draft text to accept.', 'Write or keep an answer, then accept it.');
+          if (row.maxLength !== undefined && text.length > row.maxLength) {
+            throw new AppError('INVALID_INPUT', `Text is ${text.length} characters, over the ${row.maxLength} character limit.`, 'Shorten the answer, then accept it.');
+          }
+          // The humanizer passed the drafted text, not the user's rewrite: say so instead of claiming it.
+          const edited = text !== (row.draft ?? '').trim();
+          return { status: 'accepted', draft: text, needsReview: false, ...(edited ? { humanized: false, edited: true } : {}) };
+        }, (row) => ({
+          message: `Draft ${row.id} is ${row.status}; only a draft awaiting review can be accepted.`,
+          remedy: 'Refresh drafts in the panel.',
+        }));
+        json(res, 200, draftView(accepted));
         return true;
       }
 
@@ -258,12 +275,11 @@ export async function handleApplyRoute(ctx: ApplyRouteContext): Promise<boolean>
         if (!need('POST')) return true;
         const parsed = RejectBody.safeParse(await readJsonBody(req));
         if (!parsed.success) { badRequest(res, json, 'id is required'); return true; }
-        const request = store.getApplyDraftRequest(parsed.data.id);
-        if (!CANCELLABLE.includes(request.status)) {
-          json(res, 409, { error: `Draft ${request.id} is ${request.status} and can no longer be cancelled.`, code: 'INVALID_INPUT' });
-          return true;
-        }
-        json(res, 200, draftView(store.resolveApplyDraftRequest(request.id, { status: 'cancelled' })));
+        const cancelled = store.resolveApplyDraftRequestIf(parsed.data.id, CANCELLABLE, { status: 'cancelled' }, (row) => ({
+          message: `Draft ${row.id} is ${row.status} and can no longer be cancelled.`,
+          remedy: 'Refresh drafts in the panel.',
+        }));
+        json(res, 200, draftView(cancelled));
         return true;
       }
 

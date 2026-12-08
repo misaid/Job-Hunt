@@ -234,7 +234,8 @@ function collect(msg) {
 }
 
 // Apply relay. A content script names an op; only this table decides the method and path that the native
-// host will call on the dashboard, and the dashboard token never leaves the host.
+// host will call on the dashboard, and the dashboard token never leaves the host. The panel never writes the
+// Apply Profile, so there is deliberately no profile op.
 const APPLY_OPS = {
   context: { method: 'GET', path: '/api/apply/context' },
   application: { method: 'POST', path: '/api/apply/application' },
@@ -243,7 +244,6 @@ const APPLY_OPS = {
   accept: { method: 'POST', path: '/api/apply/drafts/accept' },
   reject: { method: 'POST', path: '/api/apply/drafts/reject' },
   artifact: { method: 'GET', path: '/api/apply/artifact' },
-  profile: { method: 'POST', path: '/api/apply/profile' },
 };
 const APPLY_TIMEOUT_MS = 20_000;
 const APPLY_MAX_BODY_BYTES = 200 * 1024;

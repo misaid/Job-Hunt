@@ -10,6 +10,9 @@ import type {
   ApplyApplication, ApplyDraftRequest, ApplyDraftStatus, ApplyProfile,
 } from '../apply/types.js';
 import * as tasks from './tasks.js';
+
+/** Fields a status change may set on a queued apply draft request. */
+export type ApplyDraftPatch = Partial<Omit<ApplyDraftRequest, 'id' | 'createdAt' | 'updatedAt'>>;
 import type {
   DraftContextSnapshot, Notification, ScheduledTask, TaskRun,
   ThreadMessage,
@@ -366,11 +369,39 @@ export class Store {
     return found;
   }
 
-  resolveApplyDraftRequest(id: string, patch: Partial<Omit<ApplyDraftRequest, 'id' | 'createdAt' | 'updatedAt'>>): ApplyDraftRequest {
+  resolveApplyDraftRequest(id: string, patch: ApplyDraftPatch): ApplyDraftRequest {
     return this.update((doc) => {
       const row = doc.applyDraftRequests.find((r) => r.id === id);
       if (!row) throw new AppError('NOT_FOUND', `No apply draft request with id ${id}`, 'Call list_apply_draft_requests for valid ids.');
       Object.assign(row, patch, { id: row.id, createdAt: row.createdAt, updatedAt: this.clock().toISOString() });
+      return row;
+    });
+  }
+
+  /**
+   * Check the status and apply the patch in one critical section, so a request settled by someone else
+   * between a read and this write is refused instead of overwritten. A refusal is INVALID_INPUT with
+   * `details.conflict: true` and leaves the document unchanged. `patch` may be a function of the current
+   * row; it can throw to refuse, also leaving the document unchanged.
+   */
+  resolveApplyDraftRequestIf(
+    id: string,
+    allowed: readonly ApplyDraftStatus[],
+    patch: ApplyDraftPatch | ((row: ApplyDraftRequest) => ApplyDraftPatch),
+    refusal?: (row: ApplyDraftRequest) => { message: string; remedy: string },
+  ): ApplyDraftRequest {
+    return this.update((doc) => {
+      const row = doc.applyDraftRequests.find((r) => r.id === id);
+      if (!row) throw new AppError('NOT_FOUND', `No apply draft request with id ${id}`, 'Call list_apply_draft_requests for valid ids.');
+      if (!allowed.includes(row.status)) {
+        const r = refusal?.(row) ?? {
+          message: `Draft request ${row.id} is ${row.status}.`,
+          remedy: `Only ${allowed.join(', ')} requests can be changed.`,
+        };
+        throw new AppError('INVALID_INPUT', r.message, r.remedy, { status: row.status, conflict: true });
+      }
+      const next = typeof patch === 'function' ? patch({ ...row }) : patch;
+      Object.assign(row, next, { id: row.id, createdAt: row.createdAt, updatedAt: this.clock().toISOString() });
       return row;
     });
   }

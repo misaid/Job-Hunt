@@ -286,6 +286,26 @@ describe('Store apply methods', () => {
     it('throws NOT_FOUND for a missing draft request on get and resolve', () => {
       expectNotFound(() => store.getApplyDraftRequest('drf_missing'));
       expectNotFound(() => store.resolveApplyDraftRequest('drf_missing', { status: 'cancelled' }));
+      expectNotFound(() => store.resolveApplyDraftRequestIf('drf_missing', ['queued'], { status: 'cancelled' }));
+    });
+
+    it('resolveApplyDraftRequestIf checks the status inside the write and refuses without changing anything', () => {
+      const req = store.enqueueApplyDraftRequest(draftInput());
+      store.resolveApplyDraftRequest(req.id, { status: 'cancelled' });
+      const before = store.getApplyDraftRequest(req.id);
+      let err: unknown;
+      try {
+        store.resolveApplyDraftRequestIf(req.id, ['queued', 'drafting', 'needs_review'], { status: 'needs_review', draft: 'late' });
+      } catch (e) { err = e; }
+      expect(err).toMatchObject({ code: 'INVALID_INPUT', details: { status: 'cancelled', conflict: true } });
+      expect(store.getApplyDraftRequest(req.id)).toEqual(before);
+
+      const live = store.enqueueApplyDraftRequest(draftInput({ fieldId: 'q9' }));
+      const out = store.resolveApplyDraftRequestIf(live.id, ['queued'], (row) => ({ status: 'needs_review', draft: `for ${row.fieldId}` }));
+      expect(out).toMatchObject({ status: 'needs_review', draft: 'for q9' });
+      // A patch function that throws leaves the row as it was.
+      expect(() => store.resolveApplyDraftRequestIf(live.id, ['needs_review'], () => { throw new Error('nope'); })).toThrow('nope');
+      expect(store.getApplyDraftRequest(live.id)).toMatchObject({ status: 'needs_review', draft: 'for q9' });
     });
   });
 

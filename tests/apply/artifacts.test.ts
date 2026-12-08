@@ -128,12 +128,12 @@ describe('resolveApplyArtifacts', () => {
     expect(resolveApplyArtifacts({ jobsDir, company: 'A' }).coverLetterText).toBe('Dear team,\n\nHello.');
   });
 
-  it('dirOverride wins and is reported as user selected', () => {
+  it('dirOverride wins and is reported as chosen by you', () => {
     job('acme-2026-11-01');
     job('acme-2026-12-01', { 'x_resume.pdf': 'x' });
     const r = resolveApplyArtifacts({ jobsDir, company: 'Acme', jobId: 'job_nope', dirOverride: 'acme-2026-11-01' });
     expect(r).toMatchObject({ status: 'matched', confidence: 'exact', dir: 'acme-2026-11-01' });
-    expect(r.reason).toContain('user selected');
+    expect(r.reason).toContain('chosen by you');
   });
 
   it('dirOverride must be a direct child of the jobs folder', () => {
@@ -143,6 +143,45 @@ describe('resolveApplyArtifacts', () => {
     expect(thrownCode(() => resolveApplyArtifacts({ jobsDir, dirOverride: path.join(root, 'outside') }))).toBe('INVALID_INPUT');
     expect(thrownCode(() => resolveApplyArtifacts({ jobsDir, dirOverride: 'acme-2026-12-01/sub' }))).toBe('INVALID_INPUT');
     expect(thrownCode(() => resolveApplyArtifacts({ jobsDir, dirOverride: 'missing-2026-12-01' }))).toBe('NOT_FOUND');
+  });
+
+  it('dirOverride rejects empty, dot and whitespace names', () => {
+    job('acme-2026-12-01');
+    for (const bad of ['', '.', ' ', '..', './acme-2026-12-01']) {
+      expect(thrownCode(() => resolveApplyArtifacts({ jobsDir, dirOverride: bad })), JSON.stringify(bad)).toBe('INVALID_INPUT');
+    }
+  });
+
+  it('excludes a company folder whose posting.md names a different job id', () => {
+    job('acme-2026-12-01', { 'posting.md': 'Store job id: job_other\n', 'x_resume.pdf': 'x' });
+    const r = resolveApplyArtifacts({ jobsDir, jobId: 'job_target', company: 'Acme' });
+    expect(r.status).toBe('none');
+    expect(r.dir).toBeUndefined();
+  });
+
+  it('with a known job id, a single untied company folder is ambiguous with that folder as the only candidate', () => {
+    job('acme-2026-12-01', { 'x_resume.pdf': 'x' });
+    const r = resolveApplyArtifacts({ jobsDir, jobId: 'job_target', company: 'Acme' });
+    expect(r).toMatchObject({ status: 'ambiguous', confidence: 'none' });
+    expect(r.reason).toBe('no folder is tied to this job; confirm the folder');
+    expect(r.dir).toBeUndefined();
+    expect(r.resumeFile).toBeUndefined();
+    expect(r.candidates?.map((c) => c.dir)).toEqual(['acme-2026-12-01']);
+  });
+
+  it('with a known job id, only folders that are not tied to another job are candidates', () => {
+    job('acme-2026-11-01', { 'posting.md': 'Store job id: job_other\n' });
+    job('acme-2026-12-01');
+    job('acme-2026-12-02', { 'posting.md': '# no id line\n' });
+    const r = resolveApplyArtifacts({ jobsDir, jobId: 'job_target', company: 'Acme' });
+    expect(r.status).toBe('ambiguous');
+    expect(r.candidates?.map((c) => c.dir)).toEqual(['acme-2026-12-02', 'acme-2026-12-01']);
+  });
+
+  it('a user-confirmed folder is an exact match', () => {
+    job('acme-2026-12-01', { 'x_resume.pdf': 'x' });
+    expect(resolveApplyArtifacts({ jobsDir, jobId: 'job_target', company: 'Acme', dirOverride: 'acme-2026-12-01' }))
+      .toMatchObject({ status: 'matched', confidence: 'exact', reason: 'chosen by you', dir: 'acme-2026-12-01', resumeFile: 'x_resume.pdf' });
   });
 
   it('dirOverride rejects a symlinked folder', () => {

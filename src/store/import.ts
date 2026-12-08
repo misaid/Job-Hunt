@@ -349,6 +349,7 @@ const applyDraftRequest = z.object({
   draft: text.optional(),
   humanized: z.boolean().optional(),
   needsReview: z.boolean().optional(),
+  edited: z.boolean().optional(),
   error: text.optional(),
   createdAt: ts,
   updatedAt: ts,

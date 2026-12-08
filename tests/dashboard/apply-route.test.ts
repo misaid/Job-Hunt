@@ -79,13 +79,13 @@ describe('GET /api/apply/context', () => {
     const job = seedJob({ description: 'Build APIs.' });
     store().upsertApplyProfile({ fullName: 'Dana Reed', email: 'dana@example.com' });
     const app = store().createApplyApplication({ company: 'Acme', roleTitle: 'Backend Developer', url: job.url, jobId: job.id });
-    makeJobDir('acme-2026-12-01', { 'dana_resume.pdf': PDF, 'dana_cover-letter.pdf': PDF, 'cover-letter.md': 'Hello Acme' });
+    makeJobDir('acme-2026-12-01', { 'posting.md': `Store job id: ${job.id}\n`, 'dana_resume.pdf': PDF, 'dana_cover-letter.pdf': PDF, 'cover-letter.md': 'Hello Acme' });
     const s = await start();
     const r = await get(s, `/api/apply/context?jobId=${job.id}&company=Acme`);
     expect(r.status).toBe(200);
     const body = await r.json();
     expect(body.profile).toMatchObject({ id: 'default', fullName: 'Dana Reed', email: 'dana@example.com' });
-    expect(body.artifacts).toMatchObject({ status: 'matched', dir: 'acme-2026-12-01', resumeFile: 'dana_resume.pdf', coverLetterText: 'Hello Acme' });
+    expect(body.artifacts).toMatchObject({ status: 'matched', confidence: 'exact', dir: 'acme-2026-12-01', resumeFile: 'dana_resume.pdf', coverLetterText: 'Hello Acme' });
     expect(body.job).toEqual({ id: job.id, title: 'Backend Developer', company: 'Acme', url: job.url, hasDescription: true });
     expect(body.application).toMatchObject({ id: app.id });
     expect(JSON.stringify(body)).not.toContain(TOKEN);
@@ -130,6 +130,35 @@ describe('GET /api/apply/context', () => {
   it('405 for POST', async () => {
     const s = await start();
     expect((await post(s, '/api/apply/context')).status).toBe(405);
+  });
+
+  it('uses the matched job company, not the page guess, and asks to confirm an untied folder', async () => {
+    const job = seedJob();
+    makeJobDir('acme-2026-12-01', { 'a_resume.pdf': PDF });
+    makeJobDir('wrongco-2026-12-01', { 'w_resume.pdf': PDF });
+    const s = await start();
+    const body = await (await get(s, `/api/apply/context?jobId=${job.id}&company=WrongCo`)).json();
+    expect(body.artifacts).toMatchObject({ status: 'ambiguous', reason: 'no folder is tied to this job; confirm the folder' });
+    expect(body.artifacts.candidates.map((c: { dir: string }) => c.dir)).toEqual(['acme-2026-12-01']);
+    expect(body.artifacts.resumeFile).toBeUndefined();
+    // With no job, the page guess is used.
+    const guess = await (await get(s, '/api/apply/context?company=WrongCo')).json();
+    expect(guess.artifacts).toMatchObject({ status: 'matched', confidence: 'company', dir: 'wrongco-2026-12-01' });
+  });
+
+  it('never offers a folder tied to another job', async () => {
+    const job = seedJob();
+    makeJobDir('acme-2026-12-01', { 'posting.md': 'Store job id: job_someone_else\n', 'a_resume.pdf': PDF });
+    const s = await start();
+    const body = await (await get(s, `/api/apply/context?jobId=${job.id}`)).json();
+    expect(body.artifacts.status).toBe('none');
+  });
+
+  it('rejects a dot or empty-looking dir override', async () => {
+    makeJobDir('acme-2026-12-01');
+    const s = await start();
+    expect((await get(s, '/api/apply/context?dir=.')).status).toBe(400);
+    expect((await get(s, `/api/apply/context?dir=${encodeURIComponent('./acme-2026-12-01')}`)).status).toBe(400);
   });
 });
 
@@ -187,6 +216,7 @@ describe('POST /api/apply/drafts/enqueue', () => {
     const job = seedJob({ description: 'x'.repeat(5000) });
     store().upsertApplyProfile({ fullName: 'Dana Reed', email: 'dana@example.com', yoe: '5', city: 'Edmonton', desiredComp: '100k' });
     makeJobDir('acme-2026-12-01', {
+      'posting.md': `Store job id: ${job.id}\n`,
       'resume.md': ['# Dana', '- Built APIs', '* Cut latency 40%', 'plain line', ...Array.from({ length: 10 }, (_, i) => `- extra ${i}`)].join('\n'),
       'cover-letter.md': 'c'.repeat(2000),
     });
@@ -208,6 +238,44 @@ describe('POST /api/apply/drafts/enqueue', () => {
     expect(q.context.resumeBullets).toHaveLength(8);
     expect(q.context.resumeBullets.slice(0, 2)).toEqual(['- Built APIs', '* Cut latency 40%']);
     expect(q.context.coverLetterExcerpt.length).toBeLessThanOrEqual(800);
+    expect(store().listApplyDraftRequests()).toHaveLength(1);
+  });
+
+  it('uses resume and cover letter context only from a folder tied to the job or confirmed by the user', async () => {
+    const job = seedJob();
+    makeJobDir('acme-2026-12-01', { 'resume.md': '- Built APIs\n', 'cover-letter.md': 'Dear Acme' });
+    const s = await start();
+    const field = (id: string) => ({ ...WHY, id });
+    // A job is known but no folder declares it: the company folder is only a guess, so no context.
+    const guessed = (await (await post(s, '/api/apply/drafts/enqueue', { jobId: job.id, url: job.url, company: 'Acme', roleTitle: 'Dev', fields: [field('a')] })).json()).queued[0];
+    expect(guessed.context).toEqual({ profileFacts: [], resumeBullets: [] });
+    // The user confirmed the folder in the panel.
+    const confirmed = (await (await post(s, '/api/apply/drafts/enqueue', { jobId: job.id, url: job.url, company: 'Acme', roleTitle: 'Dev', dir: 'acme-2026-12-01', fields: [field('b')] })).json()).queued[0];
+    expect(confirmed.context).toMatchObject({ resumeBullets: ['- Built APIs'], coverLetterExcerpt: 'Dear Acme' });
+    // No job at all: a company-only match is still not trusted for draft context.
+    const companyOnly = (await (await post(s, '/api/apply/drafts/enqueue', { url: 'https://acme.example/apply', company: 'Acme', roleTitle: 'Dev', fields: [field('c')] })).json()).queued[0];
+    expect(companyOnly.context).toEqual({ profileFacts: [], resumeBullets: [] });
+  });
+
+  it('uses the matched job company over the page company for context', async () => {
+    const job = seedJob();
+    makeJobDir('acme-2026-12-01', { 'posting.md': `Store job id: ${job.id}\n`, 'resume.md': '- Real bullet\n' });
+    makeJobDir('evil-2026-12-01', { 'resume.md': '- Wrong bullet\n' });
+    const s = await start();
+    const q = (await (await post(s, '/api/apply/drafts/enqueue', { jobId: job.id, url: job.url, company: 'Evil', roleTitle: 'Dev', fields: [WHY] })).json()).queued[0];
+    expect(q.context.resumeBullets).toEqual(['- Real bullet']);
+    expect(q.job.company).toBe('Acme');
+  });
+
+  it('400 for an invalid confirmed dir and for an over-long label', async () => {
+    makeJobDir('acme-2026-12-01');
+    const s = await start();
+    const common = { url: 'https://x.example', company: 'A', roleTitle: 'B' };
+    expect((await post(s, '/api/apply/drafts/enqueue', { ...common, dir: '.', fields: [WHY] })).status).toBe(400);
+    expect((await post(s, '/api/apply/drafts/enqueue', { ...common, dir: '', fields: [WHY] })).status).toBe(400);
+    expect((await post(s, '/api/apply/drafts/enqueue', { ...common, dir: '../x', fields: [WHY] })).status).toBe(400);
+    expect((await post(s, '/api/apply/drafts/enqueue', { ...common, fields: [{ ...WHY, label: 'x'.repeat(301) }] })).status).toBe(400);
+    expect((await post(s, '/api/apply/drafts/enqueue', { ...common, fields: [{ ...WHY, label: `Why? ${'x'.repeat(290)}` }] })).status).toBe(200);
     expect(store().listApplyDraftRequests()).toHaveLength(1);
   });
 
@@ -275,7 +343,30 @@ describe('drafts list, accept and reject', () => {
     const id2 = await queue(s);
     review(id2);
     const edited = await post(s, '/api/apply/drafts/accept', { id: id2, text: '  My own words.  ' });
-    expect(await edited.json()).toMatchObject({ status: 'accepted', draft: 'My own words.', needsReview: false, humanized: true });
+    expect(await edited.json()).toMatchObject({ status: 'accepted', draft: 'My own words.', needsReview: false, humanized: false, edited: true });
+    expect(store().getApplyDraftRequest(id2)).toMatchObject({ humanized: false, edited: true });
+
+    // The same text as the draft is not an edit.
+    const id3 = (await (await post(s, '/api/apply/drafts/enqueue', { url: 'https://q.example', company: 'A', roleTitle: 'B', fields: [WHY] })).json()).queued[0].id as string;
+    review(id3);
+    const same = await (await post(s, '/api/apply/drafts/accept', { id: id3, text: ' I like the product. ' })).json();
+    expect(same).toMatchObject({ status: 'accepted', humanized: true });
+    expect(same.edited).toBeUndefined();
+  });
+
+  it('refuses to accept or reject a draft settled in between, leaving it unchanged', async () => {
+    const s = await start();
+    const id = await queue(s);
+    review(id);
+    // Someone else settles the request between the panel's read and its write.
+    store().resolveApplyDraftRequest(id, { status: 'cancelled' });
+    const before = store().getApplyDraftRequest(id);
+    const r = await post(s, '/api/apply/drafts/accept', { id, text: 'Late answer.' });
+    expect(r.status).toBe(409);
+    expect((await r.json()).code).toBe('INVALID_INPUT');
+    expect(store().getApplyDraftRequest(id)).toEqual(before);
+    expect((await post(s, '/api/apply/drafts/reject', { id })).status).toBe(409);
+    expect(store().getApplyDraftRequest(id)).toEqual(before);
   });
 
   it('rejects an edit that is empty or over maxLength, and an unknown id', async () => {

@@ -38,6 +38,8 @@ export interface ApplyDraftRequest {
   draft?: string;
   humanized?: boolean;
   needsReview?: boolean;
+  /** True when the user accepted text that differs from the drafted (humanized) text. */
+  edited?: boolean;
   error?: string;
   createdAt: string;
   updatedAt: string;
