@@ -14,6 +14,7 @@ import { registerMediaTools } from '../tools/media.js';
 import { registerHealthTools } from '../tools/health.js';
 import { registerTaskTools } from '../tools/tasks.js';
 import { registerTodayTools } from '../tools/today.js';
+import { registerApplyTools } from '../tools/apply.js';
 import { definitionsTokensEst, noteUsageClient, registeredToolCount } from './register.js';
 import { pruneUsage, recordUsage } from '../usage/log.js';
 import { claimUsagePrune, claimUsageSession } from '../usage/session.js';
@@ -56,6 +57,7 @@ export function buildServer(deps: MutableDeps, opts: { client?: PolicyClient } =
   registerMediaTools(target, deps);
   registerHealthTools(target, deps);
   registerTodayTools(target, deps);
+  registerApplyTools(target, deps);
   registerTaskTools(target, deps, opts.client ? { client: opts.client } : {});
   registerRuntimeTools(target, deps, opts.client ? { client: opts.client } : {});
   recordSession(server, deps, opts.client);

@@ -10,9 +10,9 @@ export type ToolKind = 'read' | 'draft' | 'write' | 'browser' | 'denied';
 
 const KINDS: Record<ToolKind, readonly string[]> = {
   read: [
-    'get_campaign', 'get_job', 'get_my_profile', 'get_outreach_context', 'get_outreach_stats',
-    'get_person', 'get_settings', 'get_today', 'is_ready', 'list_approvals', 'list_campaigns',
-    'list_connections', 'list_jobs', 'list_notifications', 'list_scheduled_tasks', 'list_targets',
+    'get_apply_profile', 'get_campaign', 'get_job', 'get_my_profile', 'get_outreach_context', 'get_outreach_stats',
+    'get_person', 'get_settings', 'get_today', 'is_ready', 'list_apply_applications', 'list_apply_draft_requests', 'list_approvals',
+    'list_campaigns', 'list_connections', 'list_jobs', 'list_notifications', 'list_scheduled_tasks', 'list_targets',
     'list_variants', 'mcp_status',
   ],
   draft: [
@@ -22,10 +22,10 @@ const KINDS: Record<ToolKind, readonly string[]> = {
   write: [
     'add_applied_job', 'add_campaign_for_job', 'add_job_for_campaign', 'archive_campaign',
     'cancel_approval', 'clear_accepted_connection', 'clear_follow_up', 'clear_today_item',
-    'create_campaign', 'create_campaign_from_job', 'log_reply', 'mark_notification', 'rate_thread',
-    'record_submission', 'resolve_unknown', 'restore_job', 'save_discovered_job',
-    'save_job_description', 'save_my_profile', 'score_job_fit', 'set_job_status', 'set_person_note',
-    'snooze_person', 'unarchive_campaign', 'unsnooze_person', 'update_campaign',
+    'create_campaign', 'create_campaign_from_job', 'enqueue_apply_draft_request', 'fail_apply_draft', 'log_reply', 'mark_notification', 'rate_thread',
+    'record_submission', 'resolve_apply_draft', 'resolve_unknown', 'restore_job', 'save_apply_application',
+    'save_discovered_job', 'save_job_description', 'save_my_profile', 'score_job_fit', 'set_job_status', 'set_person_note',
+    'snooze_person', 'unarchive_campaign', 'unsnooze_person', 'update_campaign', 'upsert_apply_profile',
   ],
   browser: [
     'check_accepted_connections', 'check_inbox', 'check_replies', 'refresh_people', 'search_jobs',

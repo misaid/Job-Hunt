@@ -1,0 +1,139 @@
+import { z } from 'zod';
+import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import type { Deps } from '../deps.js';
+import { registerTool } from '../mcp/register.js';
+import { AppError } from '../errors.js';
+import { assertDraftReady, buildDraftRequestPayload } from '../apply/drafts.js';
+import type { ApplyApplication, ApplyDraftStatus } from '../apply/types.js';
+
+const DRAFT_STATUSES = ['queued', 'drafting', 'needs_review', 'failed', 'accepted', 'cancelled'] as const satisfies readonly ApplyDraftStatus[];
+const APPLICATION_STATUSES = ['drafting', 'ready_to_review', 'submitted_manual', 'skipped'] as const satisfies readonly ApplyApplication['status'][];
+const RESOLVABLE: readonly ApplyDraftStatus[] = ['queued', 'drafting', 'needs_review'];
+const ERROR_MAX = 300;
+
+/**
+ * Strict on purpose: only these fields can be stored, so EEO / self-identification answers, SSNs and
+ * secrets are rejected at the schema instead of being silently persisted.
+ */
+export const applyProfileSchema = z.object({
+  fullName: z.string().optional(), firstName: z.string().optional(), lastName: z.string().optional(),
+  email: z.string().optional(), phone: z.string().optional(),
+  city: z.string().optional(), state: z.string().optional(), country: z.string().optional(),
+  address: z.string().optional(), postal: z.string().optional(),
+  linkedinUrl: z.string().optional(), githubUrl: z.string().optional(), portfolioUrl: z.string().optional(),
+  workAuthorization: z.string().optional(), sponsorship: z.string().optional(),
+  availability: z.string().optional(), desiredComp: z.string().optional(), yoe: z.string().optional(),
+  degree: z.string().optional(), workMode: z.string().optional(),
+}).strict();
+
+const answerSchema = z.object({
+  fieldId: z.string(), label: z.string(), value: z.string(),
+  source: z.enum(['deterministic', 'draft', 'manual', 'existing_cover_letter']),
+  needsReview: z.boolean(),
+});
+
+export const saveApplicationSchema = z.object({
+  id: z.string().optional(),
+  jobId: z.string().optional(),
+  company: z.string(),
+  roleTitle: z.string(),
+  url: z.string(),
+  status: z.enum(APPLICATION_STATUSES).optional(),
+  resumePath: z.string().optional(),
+  coverLetterPath: z.string().optional(),
+  answers: z.array(answerSchema).optional(),
+  knockoutWarnings: z.array(z.string()).optional(),
+});
+
+export const enqueueDraftSchema = z.object({
+  field: z.object({
+    id: z.string(), label: z.string(), type: z.string(), required: z.boolean(),
+    maxLength: z.number().int().min(1).optional(),
+  }),
+  job: z.object({ title: z.string(), company: z.string(), url: z.string(), jd: z.string() }),
+  profileFacts: z.array(z.string()),
+  resumeBullets: z.array(z.string()),
+  coverLetterExcerpt: z.string().optional(),
+  jobId: z.string().optional(),
+  applicationId: z.string().optional(),
+});
+
+export async function getApplyProfile(deps: Deps) {
+  return deps.store.getApplyProfile();
+}
+
+export async function upsertApplyProfile(deps: Deps, input: z.infer<typeof applyProfileSchema>) {
+  const parsed = applyProfileSchema.safeParse(input);
+  if (!parsed.success) {
+    throw new AppError('INVALID_INPUT', `Unsupported apply profile field: ${parsed.error.issues.map((i) => i.message).join('; ')}`, 'Only the documented Apply Profile fields can be stored; EEO and self-identification answers are never stored.');
+  }
+  const patch = Object.fromEntries(Object.entries(parsed.data).filter(([, v]) => v !== undefined));
+  return deps.store.upsertApplyProfile(patch);
+}
+
+export async function listApplyDraftRequests(deps: Deps, input: { status?: ApplyDraftStatus; limit?: number }) {
+  return deps.store.listApplyDraftRequests({
+    ...(input.status ? { status: input.status } : {}),
+    ...(input.limit !== undefined ? { limit: input.limit } : {}),
+  });
+}
+
+export async function resolveApplyDraft(deps: Deps, input: { requestId: string; text: string }) {
+  const request = deps.store.getApplyDraftRequest(input.requestId);
+  if (!RESOLVABLE.includes(request.status)) {
+    throw new AppError('INVALID_INPUT', `Draft request ${request.id} is ${request.status} and can no longer be drafted.`, 'Only queued, drafting or needs_review requests can be resolved. Call list_apply_draft_requests for open ones.');
+  }
+  // The humanizer gate: never bypass. The draft is stored for the user to review, never auto-accepted.
+  const text = assertDraftReady(deps, input.text, request.maxLength);
+  return deps.store.resolveApplyDraftRequest(request.id, {
+    status: 'needs_review', draft: text, humanized: true, needsReview: true, error: undefined,
+  });
+}
+
+export async function failApplyDraft(deps: Deps, input: { requestId: string; error: string }) {
+  const request = deps.store.getApplyDraftRequest(input.requestId);
+  return deps.store.resolveApplyDraftRequest(request.id, { status: 'failed', error: input.error.trim().slice(0, ERROR_MAX) });
+}
+
+export async function enqueueApplyDraftRequest(deps: Deps, input: z.infer<typeof enqueueDraftSchema>) {
+  return deps.store.enqueueApplyDraftRequest(buildDraftRequestPayload(input));
+}
+
+export async function saveApplyApplication(deps: Deps, input: z.infer<typeof saveApplicationSchema>) {
+  if (input.status !== undefined && !APPLICATION_STATUSES.includes(input.status)) {
+    throw new AppError('INVALID_INPUT', `Unsupported application status: ${String(input.status)}`, `Use one of ${APPLICATION_STATUSES.join(', ')}. Applications are never marked submitted automatically.`);
+  }
+  const { id, ...fields } = input;
+  const defined = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined)) as Omit<typeof fields, never>;
+  if (id === undefined) return deps.store.createApplyApplication(defined);
+  return deps.store.updateApplyApplication(id, defined);
+}
+
+export async function listApplyApplications(deps: Deps, input: { status?: ApplyApplication['status']; jobId?: string; limit?: number }) {
+  return deps.store.listApplyApplications({
+    ...(input.status ? { status: input.status } : {}),
+    ...(input.jobId ? { jobId: input.jobId } : {}),
+    ...(input.limit !== undefined ? { limit: input.limit } : {}),
+  });
+}
+
+const DRAFTING_RULES = 'Draft only the listed fields: factual, grounded in the provided context (profile facts, resume bullets, job snippet), never inventing facts. Run the humanizer skill on the text, then record_humanized with the final text, then call resolve_apply_draft. Never submit applications; the user reviews and accepts each draft in the Chrome panel.';
+
+export function registerApplyTools(server: McpServer, deps: Deps): void {
+  registerTool(server, deps, 'get_apply_profile', 'Read the local Apply Profile (name, contact, links, work authorization, availability) used to fill deterministic application fields. Returns null when none is saved.', z.object({}), getApplyProfile);
+  registerTool(server, deps, 'upsert_apply_profile', 'Merge fields into the local Apply Profile. Only the listed profile fields are accepted; unknown keys are rejected, so EEO or self-identification answers, government ids and secrets can never be stored.', applyProfileSchema, upsertApplyProfile);
+  registerTool(server, deps, 'list_apply_draft_requests', `List narrative application fields queued for drafting, oldest first (filter by status; use queued for open work). ${DRAFTING_RULES}`, z.object({
+    status: z.enum(DRAFT_STATUSES).optional(), limit: z.number().int().min(1).max(100).optional(),
+  }), listApplyDraftRequests);
+  registerTool(server, deps, 'resolve_apply_draft', `Submit the drafted answer for a queued apply draft request. The text must already be humanized (record_humanized) and within the field's maxLength with no [placeholders]. The request moves to needs_review; it is never auto-accepted, only the user accepts it in the Chrome panel. ${DRAFTING_RULES}`, z.object({
+    requestId: z.string(), text: z.string(),
+  }), resolveApplyDraft);
+  registerTool(server, deps, 'fail_apply_draft', 'Mark an apply draft request failed with a short reason (for example the context had too little to answer truthfully). Use this instead of inventing an answer.', z.object({
+    requestId: z.string(), error: z.string(),
+  }), failApplyDraft);
+  registerTool(server, deps, 'enqueue_apply_draft_request', 'Queue a narrative application field for drafting. Context is capped (job description 2000 chars, 12 profile facts, 8 resume bullets, 800 char cover letter excerpt). A field already queued, drafting or awaiting review for the same application (or posting url) is returned instead of queued again.', enqueueDraftSchema, enqueueApplyDraftRequest);
+  registerTool(server, deps, 'save_apply_application', 'Create (no id) or update (id) an application being prepared. Status is one of drafting, ready_to_review, submitted_manual, skipped; there is no automatic submitted status, the user submits and marks submitted_manual themselves.', saveApplicationSchema, saveApplyApplication);
+  registerTool(server, deps, 'list_apply_applications', 'List applications being prepared, newest first, optionally by status or jobId.', z.object({
+    status: z.enum(APPLICATION_STATUSES).optional(), jobId: z.string().optional(), limit: z.number().int().min(1).max(100).optional(),
+  }), listApplyApplications);
+}
