@@ -84,7 +84,7 @@ describe('skills', () => {
 
   it('has the expected skill folders', () => {
     expect(folders.map((f) => f.name).sort()).toEqual(
-      ['apply', 'campaign', 'cover-letter', 'humanizer', 'network-scan', 'search', 'setup', 'submitted', 'tailor-resume'],
+      ['apply', 'apply-queue', 'campaign', 'cover-letter', 'humanizer', 'network-scan', 'search', 'setup', 'submitted', 'tailor-resume'],
     );
   });
 
