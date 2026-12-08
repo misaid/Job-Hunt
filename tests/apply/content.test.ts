@@ -31,24 +31,34 @@ function mount(opts: { send?: (msg: any) => any; chrome?: any } = {}) {
     return { ok: false, error: { message: 'unexpected' } };
   }));
   win.chrome = opts.chrome ?? { runtime: { id: 'ext-id', sendMessage: send } };
+  win.__JOBHUNT_TEST__ = true;
   win.eval(ENGINE_SRC);
   win.eval(CONTENT_SRC);
   return { win, doc: win.document as Document, send };
 }
 
-const press = (win: any, el: Element) => el.dispatchEvent(new win.MouseEvent('click', { bubbles: true }));
-const button = (doc: Document, text: string) => Array.from(doc.querySelectorAll('#jobhunt-apply-panel button')).find((b) => b.textContent === text) as HTMLButtonElement;
+/** The panel lives in a closed shadow root; tests reach it only through the harness-only hook. */
+const rootOf = (doc: Document): ShadowRoot => {
+  if (!doc.getElementById('jobhunt-apply-panel')) throw new Error('panel not mounted');
+  return (doc.defaultView as any).__jobhuntApplyTest.root as ShadowRoot;
+};
+/** A user action: a trusted-like event delivered through the panel's guard. */
+const press = (win: any, el: Element) => win.__jobhuntApplyTest.fire(el, 'click');
+const typeInto = (win: any, el: Element) => win.__jobhuntApplyTest.fire(el, 'input');
+/** A page script's action: a real but untrusted DOM event. */
+const forge = (win: any, el: Element) => el.dispatchEvent(new win.MouseEvent('click', { bubbles: true }));
+const button = (doc: Document, text: string) => Array.from(rootOf(doc).querySelectorAll('button')).find((b) => b.textContent === text) as HTMLButtonElement;
+const panelText = (doc: Document) => rootOf(doc).textContent ?? '';
 
 describe('apply panel (content.js)', () => {
   it('mounts once, says it never auto-submits, and asks the service for context', async () => {
     const { win, doc, send } = mount();
     await flush();
-    const panel = doc.getElementById('jobhunt-apply-panel')!;
-    expect(panel.textContent).toContain('Never auto-submits');
-    expect(panel.textContent).toContain('4 fields, 3 mapped');
+    expect(panelText(doc)).toContain('Never auto-submits');
+    expect(panelText(doc)).toContain('4 fields, 3 mapped');
     expect(send).toHaveBeenCalledWith({ type: 'jobhunt:apply', op: 'context', query: { url: 'https://boards.greenhouse.io/acme/jobs/1', company: 'Acme Corp' } });
-    expect(panel.textContent).toContain('acme-2026-12-01');
-    expect(panel.textContent).toContain('resume.pdf, cover-letter.pdf');
+    expect(panelText(doc)).toContain('acme-2026-12-01');
+    expect(panelText(doc)).toContain('resume.pdf, cover-letter.pdf');
     expect(button(doc, 'Fill mapped fields').disabled).toBe(false);
     win.eval(CONTENT_SRC);
     expect(doc.querySelectorAll('#jobhunt-apply-panel')).toHaveLength(1);
@@ -59,7 +69,7 @@ describe('apply panel (content.js)', () => {
   it('keeps Fill disabled and says so when the service is unreachable', async () => {
     const { doc } = mount({ send: async () => ({ ok: false, error: { message: 'native bridge not connected' } }) });
     await flush();
-    expect(doc.getElementById('jobhunt-apply-panel')!.textContent).toContain('Jobhunt service not reachable');
+    expect(panelText(doc)).toContain('Jobhunt service not reachable');
     expect(button(doc, 'Fill mapped fields').disabled).toBe(true);
   });
 
@@ -67,13 +77,13 @@ describe('apply panel (content.js)', () => {
     const throwing = { runtime: { id: 'x', sendMessage: () => { throw new Error('Extension context invalidated.'); } } };
     const a = mount({ chrome: throwing });
     await flush();
-    expect(a.doc.getElementById('jobhunt-apply-panel')!.textContent).toContain('Jobhunt service not reachable');
+    expect(panelText(a.doc)).toContain('Jobhunt service not reachable');
     const b = mount({ chrome: { runtime: {} } });
     await flush();
-    expect(b.doc.getElementById('jobhunt-apply-panel')!.textContent).toContain('Jobhunt service not reachable');
+    expect(panelText(b.doc)).toContain('Jobhunt service not reachable');
     const c = mount({ chrome: { runtime: { id: 'x', sendMessage: () => Promise.reject(new Error('gone')) } } });
     await flush();
-    expect(c.doc.getElementById('jobhunt-apply-panel')!.textContent).toContain('Jobhunt service not reachable');
+    expect(panelText(c.doc)).toContain('Jobhunt service not reachable');
   });
 
   it('treats a dashboard error status as unreachable', async () => {
@@ -91,12 +101,11 @@ describe('apply panel (content.js)', () => {
     doc.addEventListener('submit', submits, true);
     press(win, button(doc, 'Fill mapped fields'));
     await flush();
-    const panel = doc.getElementById('jobhunt-apply-panel')!;
     expect((doc.getElementById('first_name') as HTMLInputElement).value).toBe('Adaline');
     expect((doc.getElementById('email') as HTMLInputElement).value).toBe('adaline@example.test');
     expect((doc.getElementById('gender') as HTMLSelectElement).value).toBe('');
-    expect(panel.textContent).toContain('Filled 2, flagged 1, skipped 1.');
-    expect(panel.textContent).toContain('left blank for you');
+    expect(panelText(doc)).toContain('Filled 2, flagged 1, skipped 1.');
+    expect(panelText(doc)).toContain('left blank for you');
     expect(clicks).not.toHaveBeenCalled();
     expect(submits).not.toHaveBeenCalled();
   });
@@ -108,13 +117,13 @@ describe('apply panel (content.js)', () => {
     await flush();
     expect(send).toHaveBeenCalledWith({ type: 'jobhunt:apply', op: 'artifact', query: { dir: 'acme-2026-12-01', file: 'resume.pdf' } });
     expect((doc.getElementById('resume') as any).files).toHaveLength(1);
-    expect(doc.getElementById('jobhunt-apply-panel')!.textContent).toContain('Attached resume.pdf.');
+    expect(panelText(doc)).toContain('Attached resume.pdf.');
 
     const amb = mount({ send: async (m: any) => (m.op === 'context'
       ? { ok: true, status: 200, body: { profile: CONTEXT.profile, artifacts: { status: 'ambiguous', confidence: 'none', reason: 'two folders match', candidates: [] } } }
       : { ok: false, error: { message: 'no' } }) });
     await flush();
-    expect(amb.doc.getElementById('jobhunt-apply-panel')!.textContent).toContain('two folders match');
+    expect(panelText(amb.doc)).toContain('two folders match');
     expect(button(amb.doc, 'Attach resume').hidden).toBe(true);
     expect((amb.doc.getElementById('resume') as any).files).toHaveLength(0);
   });
@@ -181,6 +190,7 @@ function mountApply(script: Script = {}) {
     }
   });
   win.chrome = { runtime: { id: 'ext-id', sendMessage: send } };
+  win.__JOBHUNT_TEST__ = true;
   const doc = win.document as Document;
   // Anything that reaches a page element other than through the panel is a violation.
   const pageClicks: Element[] = [];
@@ -196,9 +206,8 @@ function mountApply(script: Script = {}) {
   return { win, doc, send, sent, ops, pageClicks, nativeClick };
 }
 
-const panelText = (doc: Document) => doc.getElementById('jobhunt-apply-panel')!.textContent ?? '';
 const val = (doc: Document, id: string) => (doc.getElementById(id) as HTMLTextAreaElement).value;
-const cardArea = (doc: Document) => doc.querySelector('#jobhunt-apply-panel .jh-draft') as HTMLTextAreaElement;
+const cardArea = (doc: Document) => rootOf(doc).querySelector('.jh-draft') as HTMLTextAreaElement;
 
 async function tick(ms = 0): Promise<void> {
   await vi.advanceTimersByTimeAsync(ms);
@@ -361,7 +370,7 @@ describe('apply panel draft polling and review', () => {
   it('shows REVIEW REQUIRED, never inserts on its own, and inserts only on a click', async () => {
     const { win, doc, pageClicks, nativeClick } = mountApply({ drafts: () => [reviewDraft()] });
     await flush();
-    const card = doc.querySelector('#jobhunt-apply-panel .jh-card')!;
+    const card = rootOf(doc).querySelector('.jh-card')!;
     expect(card.textContent).toContain(WHY_LABEL);
     expect(card.textContent).toContain('REVIEW REQUIRED');
     expect(card.textContent).toContain('needs review');
@@ -371,14 +380,14 @@ describe('apply panel draft polling and review', () => {
     expect(val(doc, 'why')).toBe('');
 
     cardArea(doc).value = 'Because the mission fits me well.';
-    cardArea(doc).dispatchEvent(new win.Event('input', { bubbles: true }));
+    typeInto(win, cardArea(doc));
     expect(card.textContent).toContain('33 / 500 characters');
     press(win, button(doc, 'Insert into form'));
     await flush();
     expect(val(doc, 'why')).toBe('Because the mission fits me well.');
     // The draft stays flagged until it is accepted.
     expect(card.textContent).toContain('REVIEW REQUIRED');
-    expect(doc.querySelector('#jobhunt-apply-panel .jh-fields')!.textContent).toContain('REVIEW REQUIRED');
+    expect(rootOf(doc).querySelector('.jh-fields')!.textContent).toContain('REVIEW REQUIRED');
     expect(pageClicks).toEqual([]);
     expect(nativeClick).not.toHaveBeenCalled();
   });
@@ -399,7 +408,7 @@ describe('apply panel draft polling and review', () => {
       const { win, doc } = mountApply({ drafts: () => [reviewDraft({ status: 'needs_review' }), reviewDraft({ id: 'd2', fieldId: 'jh-3', fieldLabel: 'Cover Letter', status: 'drafting', draft: undefined })] });
       await tick();
       cardArea(doc).value = 'my edit';
-      cardArea(doc).dispatchEvent(new win.Event('input', { bubbles: true }));
+      typeInto(win, cardArea(doc));
       await tick(5100);
       expect(cardArea(doc).value).toBe('my edit');
     } finally {
@@ -411,11 +420,11 @@ describe('apply panel draft polling and review', () => {
     const { win, doc, ops, sent, pageClicks } = mountApply({ drafts: () => [reviewDraft()] });
     await flush();
     cardArea(doc).value = 'Edited answer.';
-    cardArea(doc).dispatchEvent(new win.Event('input', { bubbles: true }));
+    typeInto(win, cardArea(doc));
     press(win, button(doc, 'Accept'));
     await flush();
     expect(ops('accept')).toEqual([{ type: 'jobhunt:apply', op: 'accept', body: { id: 'd1', text: 'Edited answer.' } }]);
-    const card = doc.querySelector('#jobhunt-apply-panel .jh-card')!;
+    const card = rootOf(doc).querySelector('.jh-card')!;
     expect(card.textContent).toContain('accepted');
     expect((card.querySelector('.jh-badge') as HTMLElement).hidden).toBe(true);
     expect(cardArea(doc).readOnly).toBe(true);
@@ -432,7 +441,7 @@ describe('apply panel draft polling and review', () => {
     press(win, button(doc, 'Accept'));
     await flush();
     expect(panelText(doc)).toContain('over the 500 character limit');
-    expect((doc.querySelector('#jobhunt-apply-panel .jh-badge') as HTMLElement).hidden).toBe(false);
+    expect((rootOf(doc).querySelector('.jh-badge') as HTMLElement).hidden).toBe(false);
   });
 
   it('rejects a draft and drops its card', async () => {
@@ -441,7 +450,7 @@ describe('apply panel draft polling and review', () => {
     press(win, button(doc, 'Reject'));
     await flush();
     expect(ops('reject')).toEqual([{ type: 'jobhunt:apply', op: 'reject', body: { id: 'd1' } }]);
-    expect(doc.querySelectorAll('#jobhunt-apply-panel .jh-card')).toHaveLength(0);
+    expect(rootOf(doc).querySelectorAll('.jh-card')).toHaveLength(0);
   });
 
   it('shows a failed draft error and a calm accepted chip', async () => {
@@ -452,7 +461,7 @@ describe('apply panel draft polling and review', () => {
       ],
     });
     await flush();
-    const cards = Array.from(doc.querySelectorAll('#jobhunt-apply-panel .jh-card'));
+    const cards = Array.from(rootOf(doc).querySelectorAll('.jh-card'));
     expect(cards).toHaveLength(2);
     expect(cards[0]!.textContent).toContain('model refused');
     expect((cards[0]!.querySelector('.jh-badge') as HTMLElement).hidden).toBe(true);
@@ -476,7 +485,7 @@ describe('apply panel artifact override', () => {
       }),
     });
     await flush();
-    const select = doc.querySelector('#jobhunt-apply-panel select') as HTMLSelectElement;
+    const select = rootOf(doc).querySelector('select') as HTMLSelectElement;
     expect(Array.from(select.options).map((o) => o.value)).toEqual(['acme-2026-12-05', 'acme-2026-12-01']);
     expect(button(doc, 'Use this folder').parentElement!.hidden).toBe(false);
     expect(ops('context')[0].query).toEqual({ url: URL_NO_QUERY, company: 'Acme Corp' });
@@ -512,7 +521,7 @@ describe('apply panel artifact override', () => {
     const { doc } = mountApply({ artifacts: { status: 'none', confidence: 'none', reason: 'no matching job folder found' } });
     await flush();
     expect(panelText(doc)).toContain('no matching job folder found');
-    expect(doc.querySelector('#jobhunt-apply-panel select')!.parentElement!.hidden).toBe(true);
+    expect(rootOf(doc).querySelector('select')!.parentElement!.hidden).toBe(true);
   });
 
   it('shows the match confidence and warns when only the company name matched', async () => {
@@ -525,5 +534,159 @@ describe('apply panel artifact override', () => {
     await flush();
     expect(panelText(company.doc)).toContain('Matched folder acme-2026-12-01 (company)');
     expect(panelText(company.doc)).toContain('Matched by company name only, check it is the right role.');
+  });
+});
+
+describe('apply panel isolation and user-only events', () => {
+  it('lives in a closed shadow root the page cannot read, styled from inside it', async () => {
+    const { win, doc } = mountApply();
+    await flush();
+    const host = doc.getElementById('jobhunt-apply-panel')!;
+    expect(host.hasAttribute('data-jobhunt-ignore')).toBe(true);
+    expect(host.shadowRoot).toBeNull();
+    expect(host.textContent).toBe('');
+    expect(host.children).toHaveLength(0);
+    expect(doc.querySelectorAll('button')).toHaveLength(1); // only the page's own submit button
+    expect(doc.querySelector('.jh-card, .jh-btn')).toBeNull();
+    const style = rootOf(doc).querySelector('style')!;
+    expect(style.textContent).toContain(':host');
+    expect(style.textContent).not.toContain('#jobhunt-apply-panel');
+    expect(doc.head.querySelector('style, link[rel=stylesheet]')).toBeNull();
+    void win;
+  });
+
+  it('does not expose the test hook unless the harness defines __JOBHUNT_TEST__ as true', async () => {
+    const dom = new JSDOM(APPLY_FORM, { runScripts: 'outside-only', url: URL_NO_QUERY });
+    const win = dom.window as any;
+    stubFileApis(win);
+    win.chrome = { runtime: { id: 'ext-id', sendMessage: vi.fn(async () => ({ ok: false, error: { message: 'x' } })) } };
+    // A page element named like the flag is not the flag.
+    win.document.body.insertAdjacentHTML('beforeend', '<div id="__JOBHUNT_TEST__"></div>');
+    win.eval(ENGINE_SRC);
+    win.eval(CONTENT_SRC);
+    await flush();
+    expect(win.document.getElementById('jobhunt-apply-panel')).not.toBeNull();
+    expect(win.__jobhuntApplyTest).toBeUndefined();
+  });
+
+  it('checks isTrusted in one guard: fake events are refused, trusted ones honoured', async () => {
+    const { win } = mountApply();
+    await flush();
+    const hook = win.__jobhuntApplyTest;
+    expect(hook.trusted({ isTrusted: false })).toBe(false);
+    expect(hook.trusted({})).toBe(false);
+    expect(hook.trusted(null)).toBe(false);
+    expect(hook.trusted(new win.MouseEvent('click'))).toBe(false);
+    expect(hook.trusted({ isTrusted: true })).toBe(true);
+  });
+
+  it('ignores page-dispatched clicks on Fill, Attach, Accept, Paste and Use this folder', async () => {
+    const { win, doc, ops } = mountApply({
+      artifacts: matchedArtifacts({ coverLetterText: COVER_TEXT }),
+      drafts: () => [reviewDraft()],
+    });
+    await flush();
+    forge(win, button(doc, 'Fill mapped fields'));
+    forge(win, button(doc, 'Attach resume'));
+    forge(win, button(doc, 'Accept'));
+    forge(win, button(doc, 'Reject'));
+    forge(win, button(doc, 'Insert into form'));
+    forge(win, button(doc, 'Paste existing cover letter'));
+    forge(win, button(doc, 'Use this folder'));
+    forge(win, button(doc, 'Rescan'));
+    cardArea(doc).dispatchEvent(new win.Event('input', { bubbles: true }));
+    await flush();
+    expect(val(doc, 'first_name')).toBe('');
+    expect(val(doc, 'cover')).toBe('');
+    expect(val(doc, 'why')).toBe('');
+    expect((doc.getElementById('resume') as any).files).toHaveLength(0);
+    expect(ops('artifact')).toHaveLength(0);
+    expect(ops('accept')).toHaveLength(0);
+    expect(ops('reject')).toHaveLength(0);
+    expect(ops('context')).toHaveLength(1);
+    expect(panelText(doc)).not.toContain('Filled');
+
+    // The same buttons work for a real user action.
+    press(win, button(doc, 'Fill mapped fields'));
+    await flush();
+    expect(val(doc, 'first_name')).toBe('Adaline');
+  });
+});
+
+describe('apply panel folder confirmation', () => {
+  const single = {
+    status: 'ambiguous', confidence: 'none', reason: 'no folder is tied to this job; confirm the folder',
+    candidates: [{ dir: 'acme-2026-12-01', company: 'acme', date: '2026-12-01' }],
+  };
+
+  it('attaches, pastes and saves nothing from an unconfirmed folder, then uses the confirmed one everywhere', async () => {
+    const { win, doc, ops } = mountApply({
+      job: { id: 'job_7', title: 'Platform Engineer', company: 'Acme', url: URL_NO_QUERY, hasDescription: true },
+      contextFor: (msg: any) => ({
+        ok: true,
+        status: 200,
+        body: {
+          profile: CONTEXT.profile, job: { id: 'job_7', title: 'Platform Engineer', company: 'Acme', url: URL_NO_QUERY, hasDescription: true }, application: null,
+          artifacts: msg.query.dir ? matchedArtifacts({ dir: msg.query.dir, reason: 'chosen by you', coverLetterText: COVER_TEXT }) : single,
+        },
+      }),
+    });
+    await flush();
+    expect(panelText(doc)).toContain('no folder is tied to this job; confirm the folder');
+    expect(button(doc, 'Attach resume').hidden).toBe(true);
+    expect(button(doc, 'Paste existing cover letter').parentElement!.hidden).toBe(true);
+    expect(ops('application')[0].body.resumePath).toBeUndefined();
+    expect(ops('enqueue')[0].body.dir).toBeUndefined();
+    press(win, button(doc, 'Attach resume'));
+    await flush();
+    expect(ops('artifact')).toHaveLength(0);
+
+    press(win, button(doc, 'Use this folder'));
+    await flush();
+    expect(ops('context')[1].query).toMatchObject({ dir: 'acme-2026-12-01' });
+    const saved = ops('application').at(-1).body;
+    expect(saved).toMatchObject({ id: 'app_1', resumePath: 'acme-2026-12-01/resume.pdf' });
+    expect(button(doc, 'Attach resume').hidden).toBe(false);
+    press(win, button(doc, 'Attach resume'));
+    await flush();
+    expect(ops('artifact')[0].query).toEqual({ dir: 'acme-2026-12-01', file: 'resume.pdf' });
+  });
+
+  it('sends the confirmed dir with queued answers', async () => {
+    const { win, doc, ops } = mountApply({
+      contextFor: (msg: any) => ({
+        ok: true, status: 200,
+        body: { profile: CONTEXT.profile, job: null, application: null, artifacts: msg.query.dir ? matchedArtifacts({ dir: msg.query.dir }) : single },
+      }),
+    });
+    await flush();
+    expect(ops('enqueue')).toHaveLength(1);
+    expect(ops('enqueue')[0].body.dir).toBeUndefined();
+    // A new written-answer box appears after the user confirmed the folder.
+    press(win, button(doc, 'Use this folder'));
+    await flush();
+    doc.getElementById('app')!.insertAdjacentHTML('beforeend', '<div class="field"><label for="more">Anything else you would like to add?</label><textarea id="more"></textarea></div>');
+    press(win, button(doc, 'Rescan'));
+    await flush();
+    const last = ops('enqueue').at(-1);
+    expect(last.body.dir).toBe('acme-2026-12-01');
+    expect(last.body.fields.map((f: any) => f.label)).toEqual(['Anything else you would like to add?']);
+  });
+
+  it('refuses a folder that is not one of the offered candidates', async () => {
+    const { win, doc, ops } = mountApply({
+      contextFor: () => ({ ok: true, status: 200, body: { profile: CONTEXT.profile, job: null, application: null, artifacts: single } }),
+    });
+    await flush();
+    const select = rootOf(doc).querySelector('select') as HTMLSelectElement;
+    const rogue = doc.createElement('option');
+    rogue.value = 'secret-2026-01-01';
+    rogue.textContent = 'secret-2026-01-01';
+    select.appendChild(rogue);
+    select.value = 'secret-2026-01-01';
+    press(win, button(doc, 'Use this folder'));
+    await flush();
+    expect(ops('context')).toHaveLength(1);
+    expect(JSON.stringify(ops('context'))).not.toContain('secret-2026-01-01');
   });
 });

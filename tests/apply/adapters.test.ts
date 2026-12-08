@@ -399,12 +399,15 @@ function panelPage(body: string, url: string, title = 'Job') {
   const win = dom.window as any;
   stubFileApis(win);
   installChrome(win);
+  win.__JOBHUNT_TEST__ = true;
   for (const src of [ENGINE_SRC, ADAPTERS_SRC, CONTENT_SRC]) win.eval(src);
   return { win, doc: win.document as Document };
 }
 
-const panelOf = (doc: Document) => doc.getElementById('jobhunt-apply-panel');
-const btn = (doc: Document, text: string) => Array.from(doc.querySelectorAll('#jobhunt-apply-panel button')).find((b) => b.textContent === text) as HTMLButtonElement;
+/** The panel's closed shadow root, reached through the harness-only hook; null when not mounted. */
+const panelOf = (doc: Document): ShadowRoot | null => (doc.getElementById('jobhunt-apply-panel') ? (doc.defaultView as any).__jobhuntApplyTest.root : null);
+const btn = (doc: Document, text: string) => Array.from(panelOf(doc)!.querySelectorAll('button')).find((b) => b.textContent === text) as HTMLButtonElement;
+const userClick = (doc: Document, el: Element) => (doc.defaultView as any).__jobhuntApplyTest.fire(el, 'click');
 
 const FORM_FIELDS = '<div class="field"><label for="fn">First name</label><input id="fn" type="text"></div><div class="field"><label for="em">Email</label><input id="em" type="email"></div><div class="field"><label for="ph">Phone</label><input id="ph" type="tel"></div>';
 
@@ -422,8 +425,9 @@ describe('apply panel with adapters', () => {
   it('fills through the label hint on a Workday form', async () => {
     const { win, doc } = panelPage('<form><div data-automation-id="formField-e"><div data-automation-id="formLabel">Email Address</div><input id="em" type="text"></div><div data-automation-id="formField-f"><div data-automation-id="formLabel">First Name</div><input id="fn" type="text"></div></form>', 'https://acme.wd5.myworkdayjobs.com/x/apply');
     await flush();
-    btn(doc, 'Fill mapped fields').dispatchEvent(new win.MouseEvent('click', { bubbles: true }));
+    userClick(doc, btn(doc, 'Fill mapped fields'));
     await flush();
+    void win;
     expect(val(doc, 'em')).toBe('adaline@example.test');
     expect(val(doc, 'fn')).toBe('Adaline');
   });
@@ -444,8 +448,9 @@ describe('apply panel with adapters', () => {
       expect(btn(doc, 'Fill mapped fields').disabled).toBe(true);
       expect(btn(doc, 'Attach resume').disabled).toBe(true);
       expect(btn(doc, 'Attach cover letter').disabled).toBe(true);
-      // Even a forced click does nothing.
+      // Even a forced click does nothing, from the page or as a user action on the disabled button.
       btn(doc, 'Fill mapped fields').dispatchEvent(new win.MouseEvent('click', { bubbles: true }));
+      userClick(doc, btn(doc, 'Fill mapped fields'));
       expect((doc.getElementById('e') as HTMLInputElement | null)?.value ?? '').toBe('');
     });
   }
@@ -470,7 +475,8 @@ describe('apply panel with adapters', () => {
     expect(btn(doc, 'Fill mapped fields').disabled).toBe(true);
     doc.querySelector('input[type=password]')!.remove();
     doc.body.insertAdjacentHTML('beforeend', '<input id="a" type="text" aria-label="First name"><input id="b" type="text" aria-label="Phone">');
-    btn(doc, 'Rescan').dispatchEvent(new win.MouseEvent('click', { bubbles: true }));
+    userClick(doc, btn(doc, 'Rescan'));
+    void win;
     await flush();
     expect(panelOf(doc)!.textContent).toContain('application form');
     expect(btn(doc, 'Fill mapped fields').disabled).toBe(false);
@@ -486,6 +492,7 @@ describe('apply panel in frames', () => {
     for (const w of [top, frame]) {
       stubFileApis(w);
       installChrome(w);
+      w.__JOBHUNT_TEST__ = true;
       for (const src of [ENGINE_SRC, ADAPTERS_SRC, CONTENT_SRC]) w.eval(src);
     }
     return { top: top.document as Document, frame: frame.document as Document };
@@ -525,6 +532,7 @@ describe('content script without adapters', () => {
     const dom = new JSDOM(page(`<form>${FORM_FIELDS}</form>`, 'https://boards.greenhouse.io/a/jobs/1'), { runScripts: 'outside-only', url: 'https://boards.greenhouse.io/a/jobs/1' });
     const win = dom.window as any;
     installChrome(win);
+    win.__JOBHUNT_TEST__ = true;
     win.eval(ENGINE_SRC);
     win.eval(CONTENT_SRC);
     await flush();

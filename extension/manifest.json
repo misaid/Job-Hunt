@@ -22,7 +22,6 @@
         "https://smartapply.indeed.com/*"
       ],
       "js": ["apply/engine.js", "apply/adapters.js", "apply/content.js"],
-      "css": ["apply/panel.css"],
       "run_at": "document_idle",
       "all_frames": true
     }

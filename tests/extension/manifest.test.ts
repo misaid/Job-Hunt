@@ -25,7 +25,7 @@ describe('MV3 extension manifest', () => {
       permissions: string[];
       host_permissions: string[];
       web_accessible_resources?: unknown;
-      content_scripts: Array<{ matches: string[]; js: string[]; css: string[]; run_at: string; all_frames: boolean }>;
+      content_scripts: Array<{ matches: string[]; js: string[]; css?: string[]; run_at: string; all_frames: boolean }>;
     };
 
     expect(manifest.content_scripts).toHaveLength(1);
@@ -44,10 +44,12 @@ describe('MV3 extension manifest', () => {
       'https://smartapply.indeed.com/*',
     ]);
     expect(cs.js).toEqual(['apply/engine.js', 'apply/adapters.js', 'apply/content.js']);
-    expect(cs.css).toEqual(['apply/panel.css']);
+    // The panel styles live inside its closed shadow root, so no stylesheet is injected into ATS pages.
+    expect(cs.css).toBeUndefined();
+    expect(fs.existsSync(path.join('extension', 'apply', 'panel.css'))).toBe(false);
     expect(cs.run_at).toBe('document_idle');
     expect(cs.matches.join(' ')).not.toMatch(/<all_urls>|http:\/\/|\*:\/\/\*/);
-    for (const file of [...cs.js, ...cs.css]) expect(fs.existsSync(path.join('extension', file))).toBe(true);
+    for (const file of cs.js) expect(fs.existsSync(path.join('extension', file))).toBe(true);
     // The ATS sites are content-script matches only: no extra host or API permissions.
     expect(manifest.host_permissions).toEqual(['https://www.linkedin.com/*']);
     expect([...manifest.permissions].sort()).toEqual(['debugger', 'nativeMessaging', 'storage', 'tabGroups', 'tabs']);

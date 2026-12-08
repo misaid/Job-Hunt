@@ -3,7 +3,8 @@
 // It also keeps the application record, queues written answers for Claude Code and shows drafts for review.
 // It never submits, never marks an application submitted, never clicks anything on the page, never calls a
 // model, never inserts a draft on its own and never solves captchas.
-// ATS page text is untrusted: everything is built with createElement + textContent.
+// ATS page text is untrusted: everything is built with createElement + textContent, inside a closed shadow
+// root, and every handler ignores events that a page script dispatched (isTrusted false).
 (function () {
   'use strict';
 
@@ -67,6 +68,149 @@
   var refreshing = false;
 
   var MAX_ROWS = 60;
+  var MAX_QUEUE_LABEL = 300;
+
+  // The panel's own styles, inside its closed shadow root: page CSS cannot restyle or hide it, and no
+  // extension stylesheet is injected into the page.
+  var PANEL_CSS = [
+    ':host {',
+    '  all: initial;',
+    '  position: fixed;',
+    '  top: 16px;',
+    '  right: 16px;',
+    '  z-index: 2147483647;',
+    '  width: 320px;',
+    '  max-height: calc(100vh - 32px);',
+    '  overflow: auto;',
+    '  box-sizing: border-box;',
+    '  padding: 12px;',
+    '  background: #ffffff;',
+    '  color: #1a1a1a;',
+    '  border: 1px solid #b8bcc4;',
+    '  border-radius: 8px;',
+    '  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);',
+    '  font: 13px/1.4 system-ui, -apple-system, \'Segoe UI\', Roboto, sans-serif;',
+    '  text-align: left;',
+    '}',
+    '',
+    '*,',
+    '*::before,',
+    '*::after {',
+    '  box-sizing: border-box;',
+    '  font-family: inherit;',
+    '  color: inherit;',
+    '}',
+    '',
+    '[hidden] { display: none !important; }',
+    '',
+    '.jh-head {',
+    '  display: flex;',
+    '  align-items: center;',
+    '  justify-content: space-between;',
+    '  gap: 8px;',
+    '  margin-bottom: 8px;',
+    '}',
+    '',
+    '.jh-title { font-size: 14px; font-weight: 700; }',
+    '',
+    'p { margin: 0 0 8px; }',
+    '.jh-note { color: #4a4f57; font-size: 12px; }',
+    '.jh-status { font-size: 12px; }',
+    '.jh-stage { font-size: 12px; font-weight: 600; }',
+    '.jh-handoff {',
+    '  padding: 6px 8px;',
+    '  background: #fff4d6;',
+    '  border: 1px solid #d9b24c;',
+    '  border-radius: 6px;',
+    '  font-size: 12px;',
+    '}',
+    '.jh-notes { margin: 0 0 8px; padding-left: 16px; font-size: 12px; }',
+    '.jh-notes:empty { display: none; }',
+    '',
+    '.jh-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }',
+    '',
+    '.jh-btn {',
+    '  appearance: none;',
+    '  padding: 6px 10px;',
+    '  background: #eef0f3;',
+    '  color: #1a1a1a;',
+    '  border: 1px solid #b8bcc4;',
+    '  border-radius: 6px;',
+    '  font-size: 12px;',
+    '  cursor: pointer;',
+    '}',
+    '',
+    '.jh-btn:hover:not(:disabled) { background: #e2e5ea; }',
+    '.jh-btn:disabled { opacity: 0.5; cursor: not-allowed; }',
+    '.jh-primary { background: #1f5fbf; border-color: #1f5fbf; color: #ffffff; }',
+    '.jh-primary:hover:not(:disabled) { background: #194d9a; }',
+    '.jh-small { padding: 2px 8px; }',
+    '',
+    '.jh-result { font-weight: 600; margin-bottom: 6px; }',
+    '',
+    'ul { margin: 0; padding: 0; list-style: none; }',
+    '',
+    '.jh-warning {',
+    '  margin-bottom: 6px;',
+    '  padding: 6px 8px;',
+    '  background: #fff4d6;',
+    '  color: #3d2e00;',
+    '  border: 1px solid #e0b33a;',
+    '  border-radius: 6px;',
+    '  font-size: 12px;',
+    '}',
+    '',
+    '.jh-fields { border-top: 1px solid #d5d8dd; margin-top: 8px; }',
+    '',
+    '.jh-row {',
+    '  display: flex;',
+    '  flex-direction: column;',
+    '  padding: 4px 0;',
+    '  border-bottom: 1px solid #e6e8ec;',
+    '}',
+    '',
+    '.jh-label { font-weight: 600; font-size: 12px; overflow-wrap: anywhere; }',
+    '.jh-meta { color: #4a4f57; font-size: 11px; }',
+    '',
+    '.jh-section-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 8px 0 4px; }',
+    '.jh-subtitle { font-size: 12px; font-weight: 700; }',
+    '.jh-select { max-width: 100%; padding: 4px; font-size: 12px; border: 1px solid #b8bcc4; border-radius: 6px; background: #ffffff; color: #1a1a1a; }',
+    '.jh-cards { margin-bottom: 8px; }',
+    '.jh-card { padding: 6px 8px; margin-bottom: 6px; border: 1px solid #d5d8dd; border-radius: 6px; background: #f8f9fb; }',
+    '.jh-card-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 4px; }',
+    '.jh-chip { padding: 1px 6px; border-radius: 10px; background: #e6e8ec; font-size: 11px; }',
+    '.jh-chip-accepted { background: #e1f1e3; color: #1d4d27; }',
+    '.jh-chip-failed { background: #fbe3e0; color: #7a1d12; }',
+    '.jh-badge { padding: 1px 6px; border-radius: 4px; background: #b3261e; color: #ffffff; font-size: 11px; font-weight: 700; letter-spacing: 0.03em; }',
+    '.jh-draft { width: 100%; min-height: 96px; box-sizing: border-box; padding: 6px; font-size: 12px; border: 1px solid #b8bcc4; border-radius: 6px; background: #ffffff; color: #1a1a1a; resize: vertical; }',
+    '.jh-count { color: #4a4f57; font-size: 11px; margin: 2px 0 4px; }',
+    '.jh-error { color: #7a1d12; font-size: 12px; }',
+  ].join('\n');
+
+  // ---------------------------------------------------------------- user events only
+
+  // Set only by the test harness before this script is evaluated; never defined in the extension.
+  var TEST_HOOK = typeof __JOBHUNT_TEST__ !== 'undefined' && __JOBHUNT_TEST__ === true;
+  var testListeners = TEST_HOOK ? new Map() : null;
+
+  /** Only a real user action counts: events a page script dispatches have isTrusted false. */
+  function trusted(e) {
+    return !!e && e.isTrusted === true;
+  }
+
+  /** Every panel listener goes through here, so a synthetic event never reaches a handler. */
+  function on(node, type, fn) {
+    function guarded(e) {
+      if (!trusted(e)) return;
+      fn(e);
+    }
+    node.addEventListener(type, guarded);
+    if (testListeners) {
+      var byType = testListeners.get(node) || {};
+      byType[type] = guarded;
+      testListeners.set(node, byType);
+    }
+  }
 
   function el(tag, className, text) {
     var node = document.createElement(tag);
@@ -75,9 +219,33 @@
     return node;
   }
 
-  var panel = el('div');
-  panel.id = 'jobhunt-apply-panel';
-  panel.setAttribute('data-jobhunt-ignore', '');
+  // The host is the only node on the page; everything else lives in a CLOSED shadow root, so page scripts
+  // cannot read the panel, change it or reach its buttons.
+  var host = el('div');
+  host.id = 'jobhunt-apply-panel';
+  host.setAttribute('data-jobhunt-ignore', '');
+  var shadow = host.attachShadow({ mode: 'closed' });
+  var styleNode = document.createElement('style');
+  styleNode.textContent = PANEL_CSS;
+  shadow.appendChild(styleNode);
+  var panel = el('div', 'jh-panel');
+  shadow.appendChild(panel);
+
+  if (TEST_HOOK) {
+    window.__jobhuntApplyTest = {
+      root: shadow,
+      trusted: trusted,
+      // Delivers a trusted-like event to the guarded listener, the way a real user action arrives.
+      fire: function (node, type) {
+        if (!node || node.disabled) return false;
+        var byType = testListeners.get(node);
+        var h = byType && byType[type];
+        if (!h) return false;
+        h({ isTrusted: true, type: type, target: node });
+        return true;
+      },
+    };
+  }
 
   var head = el('div', 'jh-head');
   head.appendChild(el('strong', 'jh-title', 'Jobhunt apply'));
@@ -436,7 +604,7 @@
   }
 
   function queueField(f) {
-    var out = { id: f.fieldId, label: String(f.label || '').slice(0, 1000), type: String(f.type || 'text'), required: f.required === true };
+    var out = { id: f.fieldId, label: String(f.label || '').slice(0, MAX_QUEUE_LABEL), type: String(f.type || 'text'), required: f.required === true };
     if (typeof f.maxLength === 'number' && f.maxLength >= 1 && f.maxLength <= 100000) out.maxLength = f.maxLength;
     return out;
   }
@@ -453,6 +621,8 @@
     var req = { url: pageUrl(), company: companyName(), roleTitle: roleTitle(), fields: batch.map(queueField) };
     if (applicationId !== null) req.applicationId = applicationId;
     if (ctxJob && typeof ctxJob.id === 'string' && ctxJob.id) req.jobId = ctxJob.id;
+    // A folder the user confirmed is the only non-exact match whose resume may feed a draft.
+    if (chosenDir !== '') req.dir = chosenDir;
     return relay({ type: 'jobhunt:apply', op: 'enqueue', body: req }).then(function (res) {
       var out = okBody(res);
       if (!out) return;
@@ -542,10 +712,10 @@
     card.note = el('p', 'jh-status');
     card.root.appendChild(card.note);
 
-    card.area.addEventListener('input', function () { card.edited = true; updateCount(card); });
-    card.insertBtn.addEventListener('click', function () { insertDraft(card); });
-    card.acceptBtn.addEventListener('click', function () { acceptDraft(card); });
-    card.rejectBtn.addEventListener('click', function () { rejectDraft(card); });
+    on(card.area, 'input', function () { card.edited = true; updateCount(card); });
+    on(card.insertBtn, 'click', function () { insertDraft(card); });
+    on(card.acceptBtn, 'click', function () { acceptDraft(card); });
+    on(card.rejectBtn, 'click', function () { rejectDraft(card); });
     return card;
   }
 
@@ -677,9 +847,15 @@
     renderPaste();
   }
 
+  /** Only a folder the service offered as a candidate for this page can be chosen. */
+  function isCandidate(dir) {
+    if (typeof dir !== 'string' || dir === '' || !artifacts || artifacts.status !== 'ambiguous' || !Array.isArray(artifacts.candidates)) return false;
+    return artifacts.candidates.some(function (c) { return !!c && c.dir === dir; });
+  }
+
   function useFolder() {
     var dir = pickSelect.value;
-    if (!dir) return;
+    if (!isCandidate(dir)) return;
     pickBtn.disabled = true;
     loadContext(dir, true).then(function (ok) {
       pickBtn.disabled = false;
@@ -740,17 +916,17 @@
     }).then(function () { button.disabled = blocked; }, function () { button.disabled = blocked; });
   }
 
-  toggle.addEventListener('click', function () {
+  on(toggle, 'click', function () {
     body.hidden = !body.hidden;
     toggle.textContent = body.hidden ? 'Show' : 'Hide';
   });
-  rescanBtn.addEventListener('click', function () { rescan(); });
-  fillBtn.addEventListener('click', fill);
-  attachResumeBtn.addEventListener('click', function () { attach('resume_file', artifacts && artifacts.resumeFile, attachResumeBtn); });
-  attachCoverBtn.addEventListener('click', function () { attach('cover_letter_file', artifacts && artifacts.coverLetterFile, attachCoverBtn); });
-  pasteBtn.addEventListener('click', pasteCover);
-  pickBtn.addEventListener('click', useFolder);
-  refreshBtn.addEventListener('click', function () { refreshDrafts(); });
+  on(rescanBtn, 'click', function () { rescan(); });
+  on(fillBtn, 'click', function () { fill(); });
+  on(attachResumeBtn, 'click', function () { attach('resume_file', artifacts && artifacts.resumeFile, attachResumeBtn); });
+  on(attachCoverBtn, 'click', function () { attach('cover_letter_file', artifacts && artifacts.coverLetterFile, attachCoverBtn); });
+  on(pasteBtn, 'click', function () { pasteCover(); });
+  on(pickBtn, 'click', function () { useFolder(); });
+  on(refreshBtn, 'click', function () { refreshDrafts(); });
 
   // ---------------------------------------------------------------- mounting
 
@@ -776,7 +952,7 @@
     if (mounted) return;
     if (shouldMount()) {
       mounted = true;
-      (document.body || document.documentElement).appendChild(panel);
+      (document.body || document.documentElement).appendChild(host);
       rescan();
       return;
     }
