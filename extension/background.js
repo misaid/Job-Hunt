@@ -233,11 +233,114 @@ function collect(msg) {
   }
 }
 
-async function handleMessage(msg, source) {
-  portAttempts = 0;
-  const full = collect(msg);
-  // A chunk part is not a CDP envelope until the whole message has arrived.
-  if (full === undefined) return;
+// Apply relay. A content script names an op; only this table decides the method and path that the native
+// host will call on the dashboard, and the dashboard token never leaves the host.
+const APPLY_OPS = {
+  context: { method: 'GET', path: '/api/apply/context' },
+  application: { method: 'POST', path: '/api/apply/application' },
+  enqueue: { method: 'POST', path: '/api/apply/drafts/enqueue' },
+  drafts: { method: 'GET', path: '/api/apply/drafts' },
+  accept: { method: 'POST', path: '/api/apply/drafts/accept' },
+  reject: { method: 'POST', path: '/api/apply/drafts/reject' },
+  artifact: { method: 'GET', path: '/api/apply/artifact' },
+  profile: { method: 'POST', path: '/api/apply/profile' },
+};
+const APPLY_TIMEOUT_MS = 20_000;
+const APPLY_MAX_BODY_BYTES = 200 * 1024;
+const APPLY_MAX_QUERY_CHARS = 2_000;
+const APPLY_MAX_PENDING = 32;
+const pendingApply = new Map();
+
+function isPlainObject(value) {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
+function applyFailure(message) {
+  return { ok: false, error: { message } };
+}
+
+/** Returns { frame } for a valid op or { error } for a refused one; never throws. */
+function buildApplyFrame(msg) {
+  const route = typeof msg.op === 'string' && Object.hasOwn(APPLY_OPS, msg.op) ? APPLY_OPS[msg.op] : undefined;
+  if (route === undefined) return { error: 'unknown op' };
+  let path = route.path;
+  if (msg.query !== undefined) {
+    if (!isPlainObject(msg.query)) return { error: 'invalid query' };
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(msg.query)) {
+      if (typeof value !== 'string') return { error: 'invalid query' };
+      params.append(key, value);
+    }
+    // URLSearchParams leaves * unescaped, which the native host's path check does not accept.
+    const query = params.toString().replaceAll('*', '%2A');
+    if (query.length > APPLY_MAX_QUERY_CHARS) return { error: 'query too large' };
+    if (query !== '') path = `${path}?${query}`;
+  }
+  const frame = { type: 'jobhunt:apply', method: route.method, path };
+  if (route.method === 'POST') {
+    const body = msg.body === undefined ? {} : msg.body;
+    if (!isPlainObject(body)) return { error: 'invalid body' };
+    let size;
+    try { size = new TextEncoder().encode(JSON.stringify(body)).length; } catch { return { error: 'invalid body' }; }
+    if (size > APPLY_MAX_BODY_BYTES) return { error: 'body too large' };
+    frame.body = body;
+  }
+  return { frame };
+}
+
+function relayApply(msg, sendResponse) {
+  const built = buildApplyFrame(msg);
+  if (built.frame === undefined) {
+    sendResponse(applyFailure(built.error));
+    return false;
+  }
+  if (port === null) {
+    sendResponse(applyFailure('native bridge not connected'));
+    return false;
+  }
+  if (pendingApply.size >= APPLY_MAX_PENDING) {
+    sendResponse(applyFailure('too many apply requests'));
+    return false;
+  }
+  const id = crypto.randomUUID();
+  const timer = setTimeout(() => settleApply(id, applyFailure('timeout')), APPLY_TIMEOUT_MS);
+  pendingApply.set(id, { sendResponse, timer });
+  try {
+    port.postMessage({ ...built.frame, id });
+  } catch {
+    settleApply(id, applyFailure('native bridge not connected'));
+  }
+  return true;
+}
+
+function settleApply(id, reply) {
+  const entry = pendingApply.get(id);
+  if (entry === undefined) return;
+  pendingApply.delete(id);
+  clearTimeout(entry.timer);
+  try { entry.sendResponse(reply); } catch { /* the requesting tab went away */ }
+}
+
+function resolveApply(full) {
+  if (typeof full.id !== 'string') return;
+  const failed = full.status === 0 || typeof full.error === 'string' || !Number.isInteger(full.status);
+  if (failed) {
+    // A host error string is a short fixed phrase; clamp it anyway. No body is ever copied into an error.
+    const message = typeof full.error === 'string' && full.error !== '' ? full.error.slice(0, 80) : 'dashboard unreachable';
+    settleApply(full.id, applyFailure(message));
+    return;
+  }
+  settleApply(full.id, { ok: true, status: full.status, body: full.body ?? null });
+}
+
+function failPendingApply(message) {
+  for (const id of [...pendingApply.keys()]) settleApply(id, applyFailure(message));
+}
+
+async function handleMessage(full, source) {
+  // `full` is a whole message: chunk reassembly already happened in the port listener.
   if (full === null || typeof full.id !== 'string' || typeof full.method !== 'string') {
     response(source, typeof full?.id === 'string' ? full.id : 'unknown', {
       error: { message: 'invalid CDP envelope' },
@@ -306,11 +409,21 @@ function connectPort() {
       }
       return;
     }
-    return handleMessage(msg, source);
+    portAttempts = 0;
+    // Reassemble once, here, so apply results and CDP envelopes share the same chunk scheme.
+    const full = collect(msg);
+    // A chunk part is not a message until the whole of it has arrived.
+    if (full === undefined) return;
+    if (full?.type === 'jobhunt:apply-result') {
+      resolveApply(full);
+      return;
+    }
+    return handleMessage(full, source);
   });
   source.onDisconnect.addListener(() => {
     if (port !== source) return;
     port = null;
+    failPendingApply('native host disconnected');
     // CDP ids restart with the host process. Never let a partial from the old
     // process complete a same-id reply after reconnect.
     partials.clear();
@@ -323,7 +436,15 @@ function connectPort() {
   });
 }
 
-chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (msg?.type === 'jobhunt:apply') {
+    // Only this extension's own content scripts (a sender with a tab) may use the relay.
+    if (sender?.id !== chrome.runtime.id || sender?.tab === undefined || sender.tab === null) {
+      sendResponse(applyFailure('forbidden'));
+      return false;
+    }
+    return relayApply(msg, sendResponse);
+  }
   if (msg?.type !== 'jobhunt:status') return false;
   statusSnapshot().then(
     (status) => sendResponse({ ok: true, status }),

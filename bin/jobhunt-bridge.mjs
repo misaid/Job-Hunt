@@ -119,6 +119,81 @@ async function refreshSummary() {
   }
 }
 
+// Apply relay: the extension asks for /api/apply/* calls over native messaging and this process makes them
+// with the dashboard token, which never leaves here. Nothing about a call (token, body, response) is logged.
+const APPLY_PATH = /^\/api\/apply\/[A-Za-z0-9/_-]*(\?[A-Za-z0-9=&%._~+-]*)?$/;
+const APPLY_MAX_BODY_BYTES = 256 * 1024;
+const APPLY_MAX_RESPONSE_BYTES = 32 * 1024 * 1024;
+const APPLY_MAX_IN_FLIGHT = 4;
+const applyTimeoutMs = Math.max(20, Number(process.env.JOBHUNT_BRIDGE_APPLY_TIMEOUT_MS ?? 15_000) || 15_000);
+let applyInFlight = 0;
+
+function applyReply(id, status, body, error) {
+  writeToExtension({
+    type: 'jobhunt:apply-result',
+    id,
+    status,
+    body,
+    ...(error === undefined ? {} : { error }),
+  });
+}
+
+function validateApplyRequest(message) {
+  if (typeof message.id !== 'string' || message.id === '' || message.id.length > 64) return 'invalid id';
+  if (message.method !== 'GET' && message.method !== 'POST') return 'invalid method';
+  const requestPath = message.path;
+  if (typeof requestPath !== 'string' || requestPath.length > 2_048 || requestPath.includes('..') || !APPLY_PATH.test(requestPath)) {
+    return 'invalid path';
+  }
+  if (message.method === 'POST' && message.body !== undefined) {
+    if (message.body === null || typeof message.body !== 'object' || Array.isArray(message.body)) return 'invalid body';
+    if (Buffer.byteLength(JSON.stringify(message.body), 'utf8') > APPLY_MAX_BODY_BYTES) return 'body too large';
+  }
+  return null;
+}
+
+async function handleApply(message) {
+  const id = typeof message?.id === 'string' && message.id !== '' ? message.id.slice(0, 64) : 'unknown';
+  const invalid = validateApplyRequest(message ?? {});
+  if (invalid !== null) {
+    applyReply(id, 400, null, invalid);
+    return;
+  }
+  if (applyInFlight >= APPLY_MAX_IN_FLIGHT) {
+    applyReply(id, 429, null, 'too many apply requests in flight');
+    return;
+  }
+  applyInFlight += 1;
+  try {
+    const dashboardToken = fs.readFileSync(dashboardTokenPath, 'utf8').trim();
+    if (!/^[a-f0-9]{48}$/.test(dashboardToken)) throw new Error('invalid dashboard token');
+    const base = new URL(dashboardUrl).origin;
+    const headers = { 'x-dashboard-token': dashboardToken };
+    let payload;
+    if (message.method === 'POST') {
+      headers.Origin = base;
+      headers['content-type'] = 'application/json';
+      payload = JSON.stringify(message.body ?? {});
+    }
+    const response = await fetch(`${base}${message.path}`, {
+      method: message.method,
+      headers,
+      ...(payload === undefined ? {} : { body: payload }),
+      redirect: 'error',
+      signal: AbortSignal.timeout(applyTimeoutMs),
+    });
+    const text = await response.text();
+    if (text.length > APPLY_MAX_RESPONSE_BYTES) throw new Error('response too large');
+    let body = null;
+    try { body = text === '' ? null : JSON.parse(text); } catch { body = null; }
+    applyReply(id, response.status, body);
+  } catch {
+    applyReply(id, 0, null, 'dashboard unreachable');
+  } finally {
+    applyInFlight -= 1;
+  }
+}
+
 function writeFrame(message) {
   const body = Buffer.from(JSON.stringify(message), 'utf8');
   const head = Buffer.alloc(4);
@@ -201,6 +276,11 @@ process.stdin.on('data', (part) => {
     size = rest.length;
     let message;
     try { message = JSON.parse(body.toString('utf8')); } catch { continue; }
+    if (message !== null && typeof message === 'object' && message.type === 'jobhunt:apply') {
+      // Apply calls are answered here and are never forwarded to the CDP socket.
+      void handleApply(message);
+      continue;
+    }
     const text = JSON.stringify(message);
     if (ws?.readyState === WebSocket.OPEN) ws.send(text);
     else enqueue(text);

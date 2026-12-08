@@ -475,6 +475,155 @@ describe('background extension', () => {
     expect(state.attachCalls).toHaveLength(2);
   });
 
+  describe('apply relay', () => {
+    const contentSender = { id: 'jobhunt-extension-id', tab: { id: 5 } };
+
+    function askApply(message: unknown, sender: unknown = contentSender): { reply: Promise<any>; returned: Promise<unknown[]> } {
+      let resolveReply!: (value: any) => void;
+      const reply = new Promise<any>((resolve) => { resolveReply = resolve; });
+      const returned = Promise.all([...fake.messageListeners].map((fn) => fn(message, sender, resolveReply)));
+      return { reply, returned };
+    }
+
+    function applyFrames(): any[] {
+      return state.posts.filter((p) => (p as { type?: string }).type === 'jobhunt:apply');
+    }
+
+    it('maps an op to a fixed method and path and posts the frame on the native port', async () => {
+      await load();
+      const { reply, returned } = askApply({ type: 'jobhunt:apply', op: 'context', query: { jobId: 'a b', url: 'https://x.test/p?q=*' } });
+      expect(await returned).toEqual([true]);
+      const [frame] = applyFrames();
+      expect(frame).toMatchObject({ type: 'jobhunt:apply', method: 'GET' });
+      expect(typeof frame.id).toBe('string');
+      expect(frame.path).toBe('/api/apply/context?jobId=a+b&url=https%3A%2F%2Fx.test%2Fp%3Fq%3D%2A');
+      expect(frame).not.toHaveProperty('body');
+      await messagePort(state, { type: 'jobhunt:apply-result', id: frame.id, status: 200, body: { profile: null } });
+      expect(await reply).toEqual({ ok: true, status: 200, body: { profile: null } });
+    });
+
+    it.each([
+      ['application', 'POST', '/api/apply/application'],
+      ['enqueue', 'POST', '/api/apply/drafts/enqueue'],
+      ['drafts', 'GET', '/api/apply/drafts'],
+      ['accept', 'POST', '/api/apply/drafts/accept'],
+      ['reject', 'POST', '/api/apply/drafts/reject'],
+      ['artifact', 'GET', '/api/apply/artifact'],
+      ['profile', 'POST', '/api/apply/profile'],
+      ['context', 'GET', '/api/apply/context'],
+    ])('relays op %s as %s %s', async (op, method, apiPath) => {
+      await load();
+      const body = method === 'POST' ? { id: 'x' } : undefined;
+      askApply({ type: 'jobhunt:apply', op, ...(body ? { body } : {}) });
+      const [frame] = applyFrames();
+      expect(frame).toMatchObject({ method, path: apiPath, ...(body ? { body } : {}) });
+    });
+
+    it('refuses a sender that is not a content script of this extension', async () => {
+      await load();
+      for (const sender of [{ id: 'jobhunt-extension-id' }, { id: 'other-extension', tab: { id: 1 } }, {}, null]) {
+        const { reply, returned } = askApply({ type: 'jobhunt:apply', op: 'context' }, sender);
+        expect(await returned).toEqual([false]);
+        expect(await reply).toEqual({ ok: false, error: { message: 'forbidden' } });
+      }
+      expect(applyFrames()).toEqual([]);
+    });
+
+    it('refuses unknown ops, raw paths, bad queries and bad bodies without posting anything', async () => {
+      await load();
+      const bad: Array<[unknown, string]> = [
+        [{ type: 'jobhunt:apply', op: 'nope' }, 'unknown op'],
+        [{ type: 'jobhunt:apply', op: '__proto__' }, 'unknown op'],
+        [{ type: 'jobhunt:apply', op: 'constructor' }, 'unknown op'],
+        [{ type: 'jobhunt:apply', path: '/api/apply/context' }, 'unknown op'],
+        [{ type: 'jobhunt:apply', op: 'context', query: { n: 1 } }, 'invalid query'],
+        [{ type: 'jobhunt:apply', op: 'context', query: 'jobId=1' }, 'invalid query'],
+        [{ type: 'jobhunt:apply', op: 'context', query: { big: 'x'.repeat(3_000) } }, 'query too large'],
+        [{ type: 'jobhunt:apply', op: 'profile', body: [1] }, 'invalid body'],
+        [{ type: 'jobhunt:apply', op: 'profile', body: 'text' }, 'invalid body'],
+        [{ type: 'jobhunt:apply', op: 'profile', body: { text: 'x'.repeat(210_000) } }, 'body too large'],
+      ];
+      for (const [message, expected] of bad) {
+        const { reply, returned } = askApply(message);
+        expect(await returned).toEqual([false]);
+        expect(await reply).toEqual({ ok: false, error: { message: expected } });
+      }
+      expect(applyFrames()).toEqual([]);
+    });
+
+    it('replies not connected when there is no native port', async () => {
+      vi.useFakeTimers();
+      await load();
+      await fire(state.ports[0]!.onDisconnectListeners);
+      const { reply, returned } = askApply({ type: 'jobhunt:apply', op: 'context' });
+      expect(await returned).toEqual([false]);
+      expect(await reply).toEqual({ ok: false, error: { message: 'native bridge not connected' } });
+    });
+
+    it('resolves each concurrent call with its own result by id', async () => {
+      await load();
+      const first = askApply({ type: 'jobhunt:apply', op: 'context' });
+      const second = askApply({ type: 'jobhunt:apply', op: 'drafts' });
+      const [a, b] = applyFrames();
+      expect(a.id).not.toBe(b.id);
+      await messagePort(state, { type: 'jobhunt:apply-result', id: b.id, status: 200, body: [] });
+      await messagePort(state, { type: 'jobhunt:apply-result', id: a.id, status: 404, body: { error: 'x' } });
+      expect(await second.reply).toEqual({ ok: true, status: 200, body: [] });
+      expect(await first.reply).toEqual({ ok: true, status: 404, body: { error: 'x' } });
+    });
+
+    it('turns status 0 and host errors into ok:false without leaking a body', async () => {
+      await load();
+      const down = askApply({ type: 'jobhunt:apply', op: 'context' });
+      await messagePort(state, { type: 'jobhunt:apply-result', id: applyFrames()[0].id, status: 0, body: { secret: 's' }, error: 'dashboard unreachable' });
+      expect(await down.reply).toEqual({ ok: false, error: { message: 'dashboard unreachable' } });
+
+      const invalid = askApply({ type: 'jobhunt:apply', op: 'drafts' });
+      await messagePort(state, { type: 'jobhunt:apply-result', id: applyFrames()[1].id, status: 400, body: null, error: 'invalid path' });
+      expect(await invalid.reply).toEqual({ ok: false, error: { message: 'invalid path' } });
+      expect((await requestStatus(fake)).status.lastError).toBeNull();
+    });
+
+    it('resolves from a chunked result and ignores results nobody is waiting for', async () => {
+      await load();
+      const call = askApply({ type: 'jobhunt:apply', op: 'artifact', query: { dir: 'd', file: 'resume.pdf' } });
+      const id = applyFrames()[0].id as string;
+      const body = { base64: 'z'.repeat(50_000) };
+      await messagePort(state, { type: 'jobhunt:apply-result', id: 'stranger', status: 200, body: null });
+      for (const part of chunked(id, JSON.stringify({ type: 'jobhunt:apply-result', id, status: 200, body }))) await messagePort(state, part);
+      expect(await call.reply).toEqual({ ok: true, status: 200, body });
+      // An apply result is never treated as a CDP envelope.
+      expect(state.sendCalls).toEqual([]);
+      expect(state.posts.filter((p) => (p as { error?: unknown }).error !== undefined)).toEqual([]);
+    });
+
+    it('fails pending calls when the native port disconnects', async () => {
+      vi.useFakeTimers();
+      await load();
+      const call = askApply({ type: 'jobhunt:apply', op: 'context' });
+      await fire(state.ports[0]!.onDisconnectListeners);
+      expect(await call.reply).toEqual({ ok: false, error: { message: 'native host disconnected' } });
+    });
+
+    it('times out a call after 20 seconds and ignores a late result', async () => {
+      vi.useFakeTimers();
+      await load();
+      const call = askApply({ type: 'jobhunt:apply', op: 'context' });
+      const id = applyFrames()[0].id as string;
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(await call.reply).toEqual({ ok: false, error: { message: 'timeout' } });
+      await messagePort(state, { type: 'jobhunt:apply-result', id, status: 200, body: {} });
+    });
+
+    it('keeps jobhunt:status working beside the relay', async () => {
+      await load();
+      askApply({ type: 'jobhunt:apply', op: 'context' });
+      const status = await requestStatus(fake);
+      expect(status.ok).toBe(true);
+      expect(JSON.stringify(status)).not.toMatch(/token|jobhunt:apply/i);
+    });
+  });
+
   it('rejects invalid envelopes without sending them to the debugger', async () => {
     await load();
     await messagePort(state, { id: 7, method: 'Runtime.evaluate', params: {} });

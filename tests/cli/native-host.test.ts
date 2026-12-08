@@ -412,6 +412,194 @@ describe('jobhunt-bridge', () => {
     expect(second.summary).toBeNull();
   });
 
+  describe('apply relay', () => {
+    const dashboardToken = 'e'.repeat(48);
+    interface Seen { method?: string; url?: string; token?: string | string[]; origin?: string; contentType?: string; body: string }
+    let seen: Seen[];
+    let ws: WebSocket;
+    let forwarded: unknown[];
+
+    async function start(handler: (req: http.IncomingMessage, res: http.ServerResponse, record: Seen) => void, extraEnv: Record<string, string> = {}): Promise<void> {
+      seen = [];
+      forwarded = [];
+      dashboard = http.createServer((req, res) => {
+        const chunks: Buffer[] = [];
+        req.on('data', (c: Buffer) => chunks.push(c));
+        req.on('end', () => {
+          const record: Seen = {
+            method: req.method, url: req.url, token: req.headers['x-dashboard-token'],
+            origin: req.headers.origin, contentType: req.headers['content-type'], body: Buffer.concat(chunks).toString('utf8'),
+          };
+          seen.push(record);
+          handler(req, res, record);
+        });
+      });
+      await new Promise<void>((resolve) => dashboard!.listen(0, '127.0.0.1', resolve));
+      const dashboardPort = (dashboard.address() as AddressInfo).port;
+      wss = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+      await once(wss, 'listening');
+      const port = (wss.address() as AddressInfo).port;
+      const connected = once(wss, 'connection');
+      fs.writeFileSync(tokenFile(), nativeHostToken);
+      fs.writeFileSync(path.join(root, 'dashboard-token'), dashboardToken);
+      child = spawn(process.execPath, [bridgeScript, origin], {
+        env: {
+          ...process.env, HOME: root, LINKEDIN_MCP_DATA_DIR: root,
+          JOBHUNT_MCP_WS_URL: `ws://127.0.0.1:${port}/extension`,
+          JOBHUNT_BRIDGE_DASHBOARD_URL: `http://127.0.0.1:${dashboardPort}/api/summary`,
+          JOBHUNT_BRIDGE_SUMMARY_MS: '600000',
+          ...extraEnv,
+        },
+        stdio: ['pipe', 'pipe', 'pipe'],
+      });
+      [ws] = await connected as [WebSocket];
+      ws.on('message', (raw) => { forwarded.push(JSON.parse(String(raw))); });
+    }
+
+    const isResult = (id: string) => (m: any): boolean => m?.type === 'jobhunt:apply-result' && m.id === id;
+
+    it('sends the token on a GET and token, Origin and JSON content type on a POST, and returns the parsed body', async () => {
+      await start((req, res) => {
+        res.writeHead(req.url?.startsWith('/api/summary') ? 500 : 200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ ok: true, url: req.url }));
+      });
+      const dashboardOrigin = `http://127.0.0.1:${(dashboard!.address() as AddressInfo).port}`;
+
+      const get = nextFrame(child!, isResult('g1'));
+      child!.stdin!.write(frame({ type: 'jobhunt:apply', id: 'g1', method: 'GET', path: '/api/apply/context?jobId=j%201&url=https%3A%2F%2Fx.test' }));
+      await expect(get).resolves.toEqual({
+        type: 'jobhunt:apply-result', id: 'g1', status: 200,
+        body: { ok: true, url: '/api/apply/context?jobId=j%201&url=https%3A%2F%2Fx.test' },
+      });
+      const getSeen = seen.find((s) => s.url?.startsWith('/api/apply/context'))!;
+      expect(getSeen.method).toBe('GET');
+      expect(getSeen.token).toBe(dashboardToken);
+
+      const post = nextFrame(child!, isResult('p1'));
+      child!.stdin!.write(frame({ type: 'jobhunt:apply', id: 'p1', method: 'POST', path: '/api/apply/application', body: { a: 1 } }));
+      const result = await post as { status: number; body: unknown };
+      expect(result.status).toBe(200);
+      const postSeen = seen.find((s) => s.method === 'POST')!;
+      expect(postSeen.url).toBe('/api/apply/application');
+      expect(postSeen.token).toBe(dashboardToken);
+      expect(postSeen.origin).toBe(dashboardOrigin);
+      expect(postSeen.contentType).toBe('application/json');
+      expect(JSON.parse(postSeen.body)).toEqual({ a: 1 });
+      // Apply frames never reach the CDP socket.
+      expect(forwarded).toEqual([]);
+    });
+
+    it('passes a non-2xx dashboard status and body through unchanged', async () => {
+      await start((_req, res) => {
+        res.writeHead(409, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ error: 'nope' }));
+      });
+      const reply = nextFrame(child!, isResult('c1'));
+      child!.stdin!.write(frame({ type: 'jobhunt:apply', id: 'c1', method: 'POST', path: '/api/apply/drafts/accept', body: { id: 'x' } }));
+      await expect(reply).resolves.toEqual({ type: 'jobhunt:apply-result', id: 'c1', status: 409, body: { error: 'nope' } });
+    });
+
+    it('refuses invalid requests with 400 and never calls the dashboard', async () => {
+      await start((_req, res) => { res.writeHead(200); res.end('{}'); });
+      const cases: Array<[string, Record<string, unknown>]> = [
+        ['bad-path-1', { method: 'GET', path: '/api/jobs' }],
+        ['bad-path-2', { method: 'GET', path: '/api/apply/../x' }],
+        ['bad-path-3', { method: 'GET', path: '/api/apply/context#frag' }],
+        ['bad-path-4', { method: 'GET', path: 'http://evil.test/api/apply/context' }],
+        ['bad-method', { method: 'DELETE', path: '/api/apply/context' }],
+        ['bad-body', { method: 'POST', path: '/api/apply/profile', body: [1] }],
+        ['big-body', { method: 'POST', path: '/api/apply/profile', body: { text: 'x'.repeat(300_000) } }],
+      ];
+      for (const [id, rest] of cases) {
+        const reply = nextFrame(child!, isResult(id));
+        child!.stdin!.write(frame({ type: 'jobhunt:apply', id, ...rest }));
+        const result = await reply as { status: number; body: unknown; error?: string };
+        expect(result.status, id).toBe(400);
+        expect(result.body).toBeNull();
+        expect(typeof result.error).toBe('string');
+      }
+      const longId = nextFrame(child!, (m) => m?.type === 'jobhunt:apply-result' && m.status === 400 && m.id === 'a'.repeat(64));
+      child!.stdin!.write(frame({ type: 'jobhunt:apply', id: 'a'.repeat(65), method: 'GET', path: '/api/apply/context' }));
+      await longId;
+      expect(seen.filter((s) => s.url?.startsWith('/api/apply'))).toEqual([]);
+    });
+
+    it('reports status 0 when the dashboard is unreachable', async () => {
+      await start((_req, res) => { res.writeHead(200); res.end('{}'); });
+      await new Promise<void>((resolve) => dashboard!.close(() => resolve()));
+      const reply = nextFrame(child!, isResult('u1'));
+      child!.stdin!.write(frame({ type: 'jobhunt:apply', id: 'u1', method: 'GET', path: '/api/apply/context' }));
+      const result = await reply as { status: number; body: unknown; error?: string };
+      expect(result).toMatchObject({ status: 0, body: null, error: 'dashboard unreachable' });
+      expect(JSON.stringify(result)).not.toContain(dashboardToken);
+    });
+
+    it('reports status 0 when the dashboard token file is missing or malformed', async () => {
+      await start((_req, res) => { res.writeHead(200); res.end('{}'); });
+      fs.writeFileSync(path.join(root, 'dashboard-token'), 'not-a-token');
+      const reply = nextFrame(child!, isResult('t1'));
+      child!.stdin!.write(frame({ type: 'jobhunt:apply', id: 't1', method: 'GET', path: '/api/apply/context' }));
+      await expect(reply).resolves.toMatchObject({ status: 0, body: null });
+      expect(seen.filter((s) => s.url?.startsWith('/api/apply'))).toEqual([]);
+    });
+
+    it('times out a stalled dashboard call', async () => {
+      await start(() => { /* never answer */ }, { JOBHUNT_BRIDGE_APPLY_TIMEOUT_MS: '150' });
+      const reply = nextFrame(child!, isResult('s1'));
+      child!.stdin!.write(frame({ type: 'jobhunt:apply', id: 's1', method: 'GET', path: '/api/apply/context' }));
+      await expect(reply).resolves.toMatchObject({ status: 0, body: null, error: 'dashboard unreachable' });
+    });
+
+    it('answers a fifth concurrent call with 429', async () => {
+      const held: http.ServerResponse[] = [];
+      await start((req, res) => {
+        if (req.url?.startsWith('/api/apply/')) held.push(res);
+        else { res.writeHead(500); res.end(); }
+      });
+      const replies: any[] = [];
+      const collect = (proc: ChildProcess): void => {
+        let buffer = Buffer.alloc(0);
+        proc.stdout!.on('data', (part: Buffer) => {
+          buffer = Buffer.concat([buffer, part]);
+          while (buffer.length >= 4) {
+            const length = buffer.readUInt32LE(0);
+            if (buffer.length < length + 4) return;
+            const message = JSON.parse(buffer.subarray(4, length + 4).toString('utf8'));
+            buffer = buffer.subarray(length + 4);
+            if (message?.type === 'jobhunt:apply-result') replies.push(message);
+          }
+        });
+      };
+      collect(child!);
+      for (let i = 0; i < 4; i += 1) {
+        child!.stdin!.write(frame({ type: 'jobhunt:apply', id: `h${i}`, method: 'GET', path: '/api/apply/drafts' }));
+      }
+      await waitFor(() => held.length === 4, 'four in-flight calls');
+      child!.stdin!.write(frame({ type: 'jobhunt:apply', id: 'h4', method: 'GET', path: '/api/apply/drafts' }));
+      await waitFor(() => replies.some((r) => r.id === 'h4'), 'overflow reply');
+      expect(replies.find((r) => r.id === 'h4')).toMatchObject({ status: 429, body: null });
+      expect(held).toHaveLength(4);
+      for (const res of held) { res.writeHead(200, { 'content-type': 'application/json' }); res.end('[]'); }
+      await waitFor(() => replies.filter((r) => r.status === 200).length === 4, 'held calls to finish');
+    });
+
+    it('chunks a large dashboard response under its request id', async () => {
+      const payload = { base64: 'y'.repeat(800_000) };
+      await start((_req, res) => {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify(payload));
+      });
+      const done = readChunks(child!);
+      child!.stdin!.write(frame({ type: 'jobhunt:apply', id: 'big1', method: 'GET', path: '/api/apply/artifact?dir=d&file=resume.pdf' }));
+      const chunks = await done;
+      expect(chunks.length).toBeGreaterThan(1);
+      expect(chunks.every((c) => c.id === 'big1' && c.total === chunks.length)).toBe(true);
+      expect(chunks.every((c) => c.data.length < 700_000)).toBe(true);
+      const whole = JSON.parse(Buffer.concat(chunks.map((c) => Buffer.from(c.data, 'base64'))).toString('utf8'));
+      expect(whole).toEqual({ type: 'jobhunt:apply-result', id: 'big1', status: 200, body: payload });
+    });
+  });
+
   it('bounds the offline queue and warns on stderr', async () => {
     fs.writeFileSync(tokenFile(), nativeHostToken);
     child = spawn(process.execPath, [bridgeScript, origin], {
