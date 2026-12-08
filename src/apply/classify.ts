@@ -23,6 +23,8 @@ const NARRATIVE_INTENT =
  */
 export function isNarrativeField(input: { label: string; type: string; maxLength?: number }): boolean {
   const type = (input.type || '').toLowerCase();
+  // A written answer lives in a text box. Choices, uploads, numbers and dates are never drafted.
+  if (type !== '' && type !== 'text' && type !== 'textarea') return false;
   const label = normalizeLabel(input.label);
   const kind = classifyField({ label: input.label, type }).kind;
   if (NON_NARRATIVE_KINDS.includes(kind)) return false;
@@ -51,6 +53,21 @@ export function knockoutWarnings(
     }
     if (kind === 'work_auth' && profile.workAuthorization) {
       out.push(`⚠️ KNOCK-OUT WARNING: The form asks "${label}". Profile work authorization: "${profile.workAuthorization}". Confirm the answer matches.`);
+    }
+    if (kind === 'sponsorship' && !profile.sponsorship) {
+      out.push(`⚠️ KNOCK-OUT WARNING: The form asks "${label}" and the profile has no sponsorship answer. Left blank; answer it yourself.`);
+    }
+    if (kind === 'work_auth' && !profile.workAuthorization) {
+      out.push(`⚠️ KNOCK-OUT WARNING: The form asks "${label}" and the profile has no work authorization answer. Left blank; answer it yourself.`);
+    }
+    if (kind === 'yoe' || kind === 'degree' || kind === 'salary' || kind === 'work_mode') {
+      const [noun, value] = kind === 'yoe' ? ['years of experience', profile.yoe]
+        : kind === 'degree' ? ['degree', profile.degree]
+          : kind === 'salary' ? ['salary expectation', profile.desiredComp]
+            : ['work mode or relocation', profile.workMode];
+      out.push(value
+        ? `⚠️ KNOCK-OUT CHECK: The form asks "${label}" (${noun}). Profile answer: "${value}". Confirm it fits the posting before continuing.`
+        : `⚠️ KNOCK-OUT CHECK: The form asks "${label}" (${noun}) and the profile has no answer. Left blank; answer it yourself.`);
     }
     if (kind === 'status_screen') {
       out.push(`⚠️ STATUS-SCREEN WARNING: The form asks "${label}". This may screen for immigration status rather than work authorization. Do not auto-answer; review carefully.`);

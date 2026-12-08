@@ -87,6 +87,10 @@ export function classifyField(input: FieldInput): FieldMatch {
     if (rule.kind === 'resume_file' && type !== 'file') {
       return { kind: 'unknown', confidence: 'none', reason: 'resume-mentioned-not-file' };
     }
+    // "Years of experience with Python" is a per-skill answer the profile's single total cannot give.
+    if (rule.kind === 'yoe' && /\bexperience\b.*\b(with|in|using|on|at|as)\b\s+\S/.test(label)) {
+      return { kind: 'yoe', confidence: 'ambiguous', reason: 'yoe-per-skill' };
+    }
     return { kind: rule.kind, confidence: rule.confidence ?? 'exact', reason: rule.kind };
   }
   return { kind: 'unknown', confidence: 'none', reason: 'no-rule' };

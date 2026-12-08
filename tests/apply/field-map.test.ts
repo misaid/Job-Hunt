@@ -72,4 +72,9 @@ describe('normalizeLabel', () => {
   it('lowercases and strips punctuation and extra whitespace', () => {
     expect(normalizeLabel('  First  Name *:  ')).toBe('first name');
   });
+
+  it('marks per-skill years of experience ambiguous', () => {
+    expect(classifyField({ label: 'How many years of experience do you have with Python?', type: 'text' }).confidence).toBe('ambiguous');
+    expect(classifyField({ label: 'Years of experience', type: 'text' })).toMatchObject({ kind: 'yoe', confidence: 'exact' });
+  });
 });

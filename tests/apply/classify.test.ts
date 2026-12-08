@@ -65,10 +65,25 @@ describe('knockoutWarnings', () => {
     expect(warnings).toEqual([]);
   });
 
-  it('does not warn on sponsorship when the profile has no answer', () => {
+  it('flags sponsorship as left blank when the profile has no answer', () => {
     const warnings = knockoutWarnings({} as any, [
       { label: 'Will you now or in the future require sponsorship?', type: 'select' } as any,
     ]);
-    expect(warnings).toEqual([]);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toMatch(/no sponsorship answer/);
+  });
+
+  it('pre-scans years, degree, salary and relocation fields', () => {
+    const labels = ['Years of experience', 'Highest degree', 'Expected salary', 'Are you willing to relocate?'];
+    const warnings = knockoutWarnings({ yoe: '5' } as any, labels.map((label) => ({ label, type: 'text' }) as any));
+    expect(warnings).toHaveLength(4);
+    expect(warnings[0]).toMatch(/Profile answer: "5"/);
+    expect(warnings[1]).toMatch(/no answer/);
+  });
+
+  it('never drafts choice, upload or number fields', () => {
+    expect(isNarrativeField({ label: 'Why do you want to work here?', type: 'select' })).toBe(false);
+    expect(isNarrativeField({ label: 'Describe your project', type: 'radio' })).toBe(false);
+    expect(isNarrativeField({ label: 'Tell us about yourself', type: 'number' })).toBe(false);
   });
 });
