@@ -6,6 +6,9 @@ import type { SyncMerge } from '../domain/conversation.js';
 import { applySettingsPatch } from '../domain/settings.js';
 import { nextVariantCode } from '../domain/variants.js';
 import type { StateStore, StateDoc } from './state.js';
+import type {
+  ApplyApplication, ApplyDraftRequest, ApplyDraftStatus, ApplyProfile,
+} from '../apply/types.js';
 import * as tasks from './tasks.js';
 import type {
   DraftContextSnapshot, Notification, ScheduledTask, TaskRun,
@@ -257,8 +260,118 @@ export class Store {
       doc.taskRuns = next.taskRuns;
       doc.notifications = next.notifications;
       doc.draftContexts = next.draftContexts;
+      doc.applyProfiles = next.applyProfiles;
+      doc.applyApplications = next.applyApplications;
+      doc.applyDraftRequests = next.applyDraftRequests;
       doc.settings = next.settings;
       return doc;
+    });
+  }
+
+  // Apply copilot: one local profile, applications being prepared, and narrative drafts queued for Claude.
+
+  getApplyProfile(): ApplyProfile | null {
+    return this.raw().applyProfiles.find((p) => p.id === 'default') ?? null;
+  }
+
+  /** Merge a patch over the single default profile, creating it on first use. */
+  upsertApplyProfile(patch: Partial<Omit<ApplyProfile, 'id' | 'updatedAt'>>): ApplyProfile {
+    return this.update((doc) => {
+      const current = doc.applyProfiles.find((p) => p.id === 'default');
+      const next: ApplyProfile = { ...current, ...patch, id: 'default', updatedAt: this.clock().toISOString() };
+      doc.applyProfiles = [next, ...doc.applyProfiles.filter((p) => p.id !== 'default')];
+      return next;
+    });
+  }
+
+  createApplyApplication(
+    input: Pick<ApplyApplication, 'company' | 'roleTitle' | 'url'>
+      & Partial<Pick<ApplyApplication, 'jobId' | 'status' | 'resumePath' | 'coverLetterPath' | 'answers' | 'knockoutWarnings'>>,
+  ): ApplyApplication {
+    return this.update((doc) => {
+      const at = this.clock().toISOString();
+      const app: ApplyApplication = {
+        ...input,
+        id: `app_${randomUUID()}`,
+        status: input.status ?? 'drafting',
+        answers: input.answers ?? [],
+        knockoutWarnings: input.knockoutWarnings ?? [],
+        createdAt: at,
+        updatedAt: at,
+      };
+      doc.applyApplications.push(app);
+      return app;
+    });
+  }
+
+  updateApplyApplication(id: string, patch: Partial<Omit<ApplyApplication, 'id' | 'createdAt' | 'updatedAt'>>): ApplyApplication {
+    return this.update((doc) => {
+      const app = doc.applyApplications.find((a) => a.id === id);
+      if (!app) throw new AppError('NOT_FOUND', `No apply application with id ${id}`, 'Call list_apply_applications for valid ids.');
+      Object.assign(app, patch, { id: app.id, createdAt: app.createdAt, updatedAt: this.clock().toISOString() });
+      return app;
+    });
+  }
+
+  getApplyApplication(id: string): ApplyApplication {
+    const found = this.raw().applyApplications.find((a) => a.id === id);
+    if (!found) throw new AppError('NOT_FOUND', `No apply application with id ${id}`, 'Call list_apply_applications for valid ids.');
+    return found;
+  }
+
+  /** Newest first. */
+  listApplyApplications(filter: { status?: ApplyApplication['status']; jobId?: string; limit?: number } = {}): ApplyApplication[] {
+    const rows = this.raw().applyApplications
+      .filter((a) => (filter.status === undefined || a.status === filter.status)
+        && (filter.jobId === undefined || a.jobId === filter.jobId))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    return filter.limit === undefined ? rows : rows.slice(0, filter.limit);
+  }
+
+  /**
+   * Queue a narrative field for drafting. A request for the same field of the same application (or, with no
+   * application, the same posting url) that is still queued, drafting or waiting for review is returned instead
+   * of queuing a second one. Accepted, failed and cancelled requests do not block a fresh one.
+   */
+  enqueueApplyDraftRequest(
+    input: Omit<ApplyDraftRequest, 'id' | 'status' | 'createdAt' | 'updatedAt' | 'draft' | 'humanized' | 'needsReview' | 'error'>,
+  ): ApplyDraftRequest {
+    return this.update((doc) => {
+      const live: ApplyDraftStatus[] = ['queued', 'drafting', 'needs_review'];
+      const existing = doc.applyDraftRequests.find((r) => live.includes(r.status)
+        && r.fieldId === input.fieldId
+        && (input.applicationId !== undefined
+          ? r.applicationId === input.applicationId
+          : r.applicationId === undefined && r.job.url === input.job.url));
+      if (existing) return existing;
+      const at = this.clock().toISOString();
+      const req: ApplyDraftRequest = { ...input, id: `drf_${randomUUID()}`, status: 'queued', createdAt: at, updatedAt: at };
+      doc.applyDraftRequests.push(req);
+      return req;
+    });
+  }
+
+  /** Oldest first, so the worker drafts in the order fields were queued. */
+  listApplyDraftRequests(filter: { status?: ApplyDraftStatus; applicationId?: string; limit?: number } = {}): ApplyDraftRequest[] {
+    const rows = this.raw().applyDraftRequests
+      .filter((r) => (filter.status === undefined || r.status === filter.status)
+        && (filter.applicationId === undefined || r.applicationId === filter.applicationId))
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    return filter.limit === undefined ? rows : rows.slice(0, filter.limit);
+  }
+
+  getApplyDraftRequest(id: string): ApplyDraftRequest {
+    const found = this.raw().applyDraftRequests.find((r) => r.id === id);
+    if (!found) throw new AppError('NOT_FOUND', `No apply draft request with id ${id}`, 'Call list_apply_draft_requests for valid ids.');
+    return found;
+  }
+
+  resolveApplyDraftRequest(id: string, patch: Partial<Omit<ApplyDraftRequest, 'id' | 'createdAt' | 'updatedAt'>>): ApplyDraftRequest {
+    return this.update((doc) => {
+      const row = doc.applyDraftRequests.find((r) => r.id === id);
+      if (!row) throw new AppError('NOT_FOUND', `No apply draft request with id ${id}`, 'Call list_apply_draft_requests for valid ids.');
+      Object.assign(row, patch, { id: row.id, createdAt: row.createdAt, updatedAt: this.clock().toISOString() });
+      return row;
     });
   }
 
