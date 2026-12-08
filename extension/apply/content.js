@@ -5,12 +5,39 @@
 (function () {
   'use strict';
 
-  // Only the top frame mounts the panel; subframes (Workday, iCIMS, Indeed) do nothing in v1.
-  if (window.top !== window) return;
   if (window.__jobhuntApplyPanel === true || document.getElementById('jobhunt-apply-panel')) return;
   var engine = window.__jobhuntApply;
   if (!engine) return;
   window.__jobhuntApplyPanel = true;
+
+  // adapters.js is optional: without it every page is "generic" and the stage is just form or unknown.
+  var adapters = window.__jobhuntApplyAdapters || null;
+  if (adapters && typeof engine.setLabelHint === 'function') engine.setLabelHint(adapters.labelHint);
+
+  var ATS_NAMES = {
+    greenhouse: 'Greenhouse', lever: 'Lever', ashby: 'Ashby', workable: 'Workable', workday: 'Workday',
+    icims: 'iCIMS', smartrecruiters: 'SmartRecruiters', indeed: 'Indeed', generic: 'Unrecognised site',
+  };
+  var STAGE_NAMES = {
+    form: 'application form', login: 'sign-in page', account: 'account creation', captcha: 'verification page',
+    posting: 'job posting', unknown: 'no form found',
+  };
+  var HANDOFF_STAGES = ['login', 'account', 'captcha', 'posting'];
+  var HANDOFF_TEXT = {
+    login: 'Sign in / create the account yourself. Jobhunt never types passwords.',
+    account: 'Sign in / create the account yourself. Jobhunt never types passwords.',
+    captcha: 'Complete the captcha yourself. Jobhunt never solves captchas.',
+    posting: 'Open the application form yourself, then rescan. Jobhunt never clicks Apply for you.',
+    unknown: 'Open the application form, then rescan.',
+  };
+  var NOTE_TEXT = { 'captcha-present': 'A captcha is on this page. Complete it yourself.' };
+  var HIDDEN_NOTES = ['apply-link-present'];
+  var RETRY_DELAYS = [1500, 4000, 9000];
+
+  var isTop = true;
+  try { isTop = window.top === window; } catch (e) { isTop = false; }
+  var info = { ats: 'generic', stage: 'unknown', notes: [] };
+  var blocked = true;
 
   // Held in this closure only, never on window.
   var profile = null;
@@ -42,6 +69,13 @@
   panel.appendChild(body);
 
   body.appendChild(el('p', 'jh-note', 'Never auto-submits. Fills exact matches only, leaves everything else for you.'));
+  var stageLine = el('p', 'jh-stage', '');
+  body.appendChild(stageLine);
+  var handoffLine = el('p', 'jh-handoff', '');
+  handoffLine.hidden = true;
+  body.appendChild(handoffLine);
+  var notesBox = el('ul', 'jh-notes');
+  body.appendChild(notesBox);
   var statusLine = el('p', 'jh-status', 'Scanning...');
   body.appendChild(statusLine);
 
@@ -147,6 +181,19 @@
     statusLine.textContent = extra ? text + '. ' + extra : text;
   }
 
+  function renderStage() {
+    stageLine.textContent = 'Detected: ' + (ATS_NAMES[info.ats] || ATS_NAMES.generic) + ', ' + (STAGE_NAMES[info.stage] || STAGE_NAMES.unknown) + '.';
+    handoffLine.hidden = !blocked;
+    handoffLine.textContent = blocked ? (HANDOFF_TEXT[info.stage] || HANDOFF_TEXT.unknown) : '';
+    clear(notesBox);
+    for (var i = 0; i < info.notes.length; i++) {
+      if (HIDDEN_NOTES.indexOf(info.notes[i]) !== -1) continue;
+      notesBox.appendChild(el('li', 'jh-note', NOTE_TEXT[info.notes[i]] || info.notes[i]));
+    }
+    attachResumeBtn.disabled = blocked;
+    attachCoverBtn.disabled = blocked;
+  }
+
   function renderArtifacts() {
     attachResumeBtn.hidden = true;
     attachCoverBtn.hidden = true;
@@ -164,11 +211,25 @@
 
   // ---------------------------------------------------------------- actions
 
+  function currentInfo() {
+    if (adapters) {
+      try { return adapters.detect(location, document); } catch (e) { /* fall through to the plain count */ }
+    }
+    return { ats: 'generic', stage: engine.countFields(document) >= 3 ? 'form' : 'unknown', notes: [] };
+  }
+
+  function isBlocked(next, fieldCount) {
+    return HANDOFF_STAGES.indexOf(next.stage) !== -1 || (next.stage === 'unknown' && fieldCount === 0);
+  }
+
   function scan() {
     outcomes = new Map();
     warnBox.textContent = '';
     resultBox.textContent = '';
     scanned = engine.extractFields(document);
+    info = currentInfo();
+    blocked = isBlocked(info, scanned.length);
+    renderStage();
     renderFields();
     renderStatus('');
   }
@@ -190,7 +251,7 @@
       }
       profile = ctx.profile && typeof ctx.profile === 'object' ? ctx.profile : null;
       artifacts = ctx.artifacts && typeof ctx.artifacts === 'object' ? ctx.artifacts : null;
-      fillBtn.disabled = profile === null || scanned.length === 0;
+      fillBtn.disabled = blocked || profile === null || scanned.length === 0;
       renderStatus(profile === null ? 'No Apply Profile saved yet.' : '');
       renderArtifacts();
     });
@@ -202,7 +263,7 @@
   }
 
   function fill() {
-    if (!profile) return;
+    if (!profile || blocked) return;
     // Re-read the page so ids and "already filled" are current.
     scanned = engine.extractFields(document);
     var res = engine.fillDeterministic(document, scanned, profile);
@@ -223,14 +284,14 @@
   }
 
   function attach(kind, fileName, button) {
-    if (!artifacts || artifacts.status !== 'matched' || !artifacts.dir || !fileName) return;
+    if (blocked || !artifacts || artifacts.status !== 'matched' || !artifacts.dir || !fileName) return;
     button.disabled = true;
     attachResult.textContent = 'Attaching...';
     scanned = engine.extractFields(document);
     var target = scanned.filter(function (f) { return f.type === 'file' && f.kind === kind && !f.filled; })[0];
     if (!target) {
       attachResult.textContent = 'No empty ' + (kind === 'resume_file' ? 'resume' : 'cover letter') + ' upload field found on this page.';
-      button.disabled = false;
+      button.disabled = blocked;
       renderFields();
       return;
     }
@@ -244,7 +305,7 @@
       attachResult.textContent = done.ok ? 'Attached ' + file.fileName + '.' : 'Not attached: ' + done.reason + '.';
       scanned = engine.extractFields(document);
       renderFields();
-    }).then(function () { button.disabled = false; }, function () { button.disabled = false; });
+    }).then(function () { button.disabled = blocked; }, function () { button.disabled = blocked; });
   }
 
   toggle.addEventListener('click', function () {
@@ -256,6 +317,36 @@
   attachResumeBtn.addEventListener('click', function () { attach('resume_file', artifacts && artifacts.resumeFile, attachResumeBtn); });
   attachCoverBtn.addEventListener('click', function () { attach('cover_letter_file', artifacts && artifacts.coverLetterFile, attachCoverBtn); });
 
-  (document.body || document.documentElement).appendChild(panel);
-  rescan();
+  // ---------------------------------------------------------------- mounting
+
+  /** A same-origin top frame is readable; a cross-origin one is treated as having no form. */
+  function topHasForm() {
+    try {
+      var topDoc = window.top.document;
+      return topDoc.getElementById('jobhunt-apply-panel') !== null || engine.countFields(topDoc) > 0;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function shouldMount() {
+    var count = engine.countFields(document);
+    if (isTop) return count > 0 || HANDOFF_STAGES.indexOf(currentInfo().stage) !== -1;
+    // A subframe holds the real form (iCIMS, some Workday and Indeed embeds): mount only for that.
+    return count >= 3 && !topHasForm();
+  }
+
+  var mounted = false;
+  function attempt(n) {
+    if (mounted) return;
+    if (shouldMount()) {
+      mounted = true;
+      (document.body || document.documentElement).appendChild(panel);
+      rescan();
+      return;
+    }
+    // Single-page apps render late and nothing here watches the DOM, so look again a few times.
+    if (n < RETRY_DELAYS.length) setTimeout(function () { attempt(n + 1); }, RETRY_DELAYS[n]);
+  }
+  attempt(0);
 })();

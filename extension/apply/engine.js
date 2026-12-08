@@ -146,6 +146,9 @@
 
   // fieldId -> { els: Element[], field: object }. Module-private, never on window.
   var registry = new Map();
+  // Optional per-ATS fallback label source, set by adapters.js through the content script.
+  var labelHint = null;
+  var MAX_SHADOW_DEPTH = 8;
 
   var SKIP_INPUT_TYPES = ['submit', 'button', 'image', 'reset', 'password'];
   var WRAPPER_SELECTOR = '[class*=field],[class*=question],[class*=form-group],[data-qa]';
@@ -163,12 +166,19 @@
     return cleanText(clone.textContent);
   }
 
+  /** Parent element, stepping out of an open shadow root onto its host. */
+  function parentOf(n) {
+    if (n.parentElement) return n.parentElement;
+    var root = typeof n.getRootNode === 'function' ? n.getRootNode() : null;
+    return root && root.host ? root.host : null;
+  }
+
   function isInIgnored(el) {
     return el.closest('#jobhunt-apply-panel, [data-jobhunt-ignore]') !== null;
   }
 
   function isCaptcha(el) {
-    for (var n = el; n && n.nodeType === 1; n = n.parentElement) {
+    for (var n = el; n && n.nodeType === 1; n = parentOf(n)) {
       var cls = typeof n.className === 'string' ? n.className : '';
       if (CAPTCHA_RE.test(cls) || CAPTCHA_RE.test(n.id || '') || /g-recaptcha/i.test(cls)) return true;
     }
@@ -178,7 +188,7 @@
 
   function isVisible(el) {
     var win = el.ownerDocument.defaultView;
-    for (var n = el; n && n.nodeType === 1; n = n.parentElement) {
+    for (var n = el; n && n.nodeType === 1; n = parentOf(n)) {
       if (n.hasAttribute('hidden')) return false;
       var style = win ? win.getComputedStyle(n) : null;
       if (style && (style.display === 'none' || style.visibility === 'hidden')) return false;
@@ -186,9 +196,10 @@
     return true;
   }
 
-  function labelsForIndex(doc) {
+  /** label[for] index for one root (the document or one open shadow root). */
+  function labelsForIndex(root) {
     var map = new Map();
-    var labels = doc.getElementsByTagName('label');
+    var labels = root.querySelectorAll('label');
     for (var i = 0; i < labels.length; i++) {
       var f = labels[i].getAttribute('for');
       if (!f) continue;
@@ -202,7 +213,9 @@
     var ids = (el.getAttribute('aria-labelledby') || '').split(/\s+/).filter(Boolean);
     var parts = [];
     for (var i = 0; i < ids.length; i++) {
-      var ref = el.ownerDocument.getElementById(ids[i]);
+      var scope = typeof el.getRootNode === 'function' ? el.getRootNode() : el.ownerDocument;
+      var ref = scope && typeof scope.getElementById === 'function' ? scope.getElementById(ids[i]) : null;
+      if (!ref) ref = el.ownerDocument.getElementById(ids[i]);
       if (ref) parts.push(textWithoutControls(ref));
     }
     return cleanText(parts.join(' '));
@@ -226,6 +239,17 @@
     return best;
   }
 
+  /** Adapter-supplied label; only reached when nothing in the markup labelled the control. */
+  function hintedLabel(el) {
+    if (typeof labelHint !== 'function') return '';
+    try {
+      var h = labelHint(el, el.ownerDocument);
+      return typeof h === 'string' ? cleanText(h) : '';
+    } catch (e) {
+      return '';
+    }
+  }
+
   function fallbackLabel(el, exclude) {
     var fieldset = el.closest('fieldset');
     if (fieldset) {
@@ -237,6 +261,8 @@
     }
     var pre = precedingLabel(el, exclude);
     if (pre) return pre;
+    var hint = hintedLabel(el);
+    if (hint) return hint;
     return cleanText(el.getAttribute('placeholder')) || cleanText(el.getAttribute('name'));
   }
 
@@ -298,7 +324,8 @@
     });
     if (question) return question;
     var by = labelledByText(first);
-    return by || cleanText(first.getAttribute('name'));
+    if (by) return by;
+    return hintedLabel(first) || cleanText(first.getAttribute('name'));
   }
 
   function selectOptions(sel) {
@@ -319,11 +346,23 @@
     return String(el.value || '').trim() !== '';
   }
 
-  function extractFields(doc) {
-    registry = new Map();
-    var forMap = labelsForIndex(doc);
-    var nodes = doc.querySelectorAll('input, select, textarea');
-    var radioGroups = new Map(); // form -> name -> record
+  /** Every extractable control, in document order, descending into OPEN shadow roots. */
+  function gather(root, acc, depth) {
+    var all = root.querySelectorAll('*');
+    for (var i = 0; i < all.length; i++) {
+      var node = all[i];
+      var name = node.tagName.toLowerCase();
+      if (name === 'input' || name === 'select' || name === 'textarea') acc.push(node);
+      // A closed root has no shadowRoot property, so it is ignored without error.
+      if (node.shadowRoot && depth < MAX_SHADOW_DEPTH) gather(node.shadowRoot, acc, depth + 1);
+    }
+    return acc;
+  }
+
+  /** Group controls into fields (radios by name) without reading any labels. */
+  function collectFields(doc) {
+    var nodes = gather(doc, [], 0);
+    var radioGroups = new Map(); // form or root -> name -> record
     var out = [];
     var index = 0;
 
@@ -336,7 +375,7 @@
       if (isInIgnored(el) || isCaptcha(el) || (itype !== 'file' && !isVisible(el))) continue;
 
       if (itype === 'radio' && el.getAttribute('name')) {
-        var fkey = el.form || doc;
+        var fkey = el.form || el.getRootNode();
         var byName = radioGroups.get(fkey);
         if (!byName) { byName = new Map(); radioGroups.set(fkey, byName); }
         var existing = byName.get(el.getAttribute('name'));
@@ -351,6 +390,24 @@
       var one = { els: [el], field: null, radio: itype === 'radio', id: 'jh-' + index++ };
       out.push(one);
     }
+    return out;
+  }
+
+  /** How many fields extractFields would return; touches no state. */
+  function countFields(doc) {
+    return collectFields(doc).length;
+  }
+
+  function extractFields(doc) {
+    registry = new Map();
+    var forMaps = new Map();
+    function forMapOf(node) {
+      var root = typeof node.getRootNode === 'function' ? node.getRootNode() : doc;
+      var m = forMaps.get(root);
+      if (!m) { m = labelsForIndex(root); forMaps.set(root, m); }
+      return m;
+    }
+    var out = collectFields(doc);
 
     var fields = [];
     for (var j = 0; j < out.length; j++) {
@@ -361,10 +418,10 @@
       var label;
       var options;
       if (type === 'radio') {
-        label = radioGroupLabel(r.els, forMap);
-        options = r.els.map(function (e) { return radioOptionLabel(e, forMap); }).filter(Boolean);
+        label = radioGroupLabel(r.els, forMapOf(first));
+        options = r.els.map(function (e) { return radioOptionLabel(e, forMapOf(e)); }).filter(Boolean);
       } else {
-        label = resolveLabel(first, forMap);
+        label = resolveLabel(first, forMapOf(first));
         if (t === 'select') options = selectOptions(first);
       }
       var m = classify({
@@ -557,5 +614,7 @@
     fillDeterministic: fillDeterministic,
     attachFile: attachFile,
     knockoutWarnings: knockoutWarnings,
+    countFields: countFields,
+    setLabelHint: function (fn) { labelHint = typeof fn === 'function' ? fn : null; },
   };
 })();

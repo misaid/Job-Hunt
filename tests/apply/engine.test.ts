@@ -334,10 +334,10 @@ describe('extension/apply source hygiene', () => {
   const sources = fs.readdirSync(dir).filter((f) => f.endsWith('.js'));
 
   it('has the expected scripts', () => {
-    expect(sources.sort()).toEqual(['content.js', 'engine.js']);
+    expect(sources.sort()).toEqual(['adapters.js', 'content.js', 'engine.js']);
   });
 
-  for (const file of ['content.js', 'engine.js']) {
+  for (const file of ['adapters.js', 'content.js', 'engine.js']) {
     it(`${file} has no innerHTML, click calls, dynamic code, or network`, () => {
       const src = fs.readFileSync(path.join(dir, file), 'utf8');
       expect(src).not.toMatch(/innerHTML|outerHTML|insertAdjacentHTML|document\.write/);

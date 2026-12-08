@@ -4,6 +4,7 @@ import { JSDOM } from 'jsdom';
 
 export const ENGINE_SRC = fs.readFileSync(path.join('extension', 'apply', 'engine.js'), 'utf8');
 export const CONTENT_SRC = fs.readFileSync(path.join('extension', 'apply', 'content.js'), 'utf8');
+export const ADAPTERS_SRC = fs.readFileSync(path.join('extension', 'apply', 'adapters.js'), 'utf8');
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export interface Loaded {

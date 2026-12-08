@@ -43,7 +43,7 @@ describe('MV3 extension manifest', () => {
       'https://*.indeed.com/*',
       'https://smartapply.indeed.com/*',
     ]);
-    expect(cs.js).toEqual(['apply/engine.js', 'apply/content.js']);
+    expect(cs.js).toEqual(['apply/engine.js', 'apply/adapters.js', 'apply/content.js']);
     expect(cs.css).toEqual(['apply/panel.css']);
     expect(cs.run_at).toBe('document_idle');
     expect(cs.matches.join(' ')).not.toMatch(/<all_urls>|http:\/\/|\*:\/\/\*/);

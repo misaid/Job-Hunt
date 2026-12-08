@@ -41,6 +41,16 @@
 #jobhunt-apply-panel p { margin: 0 0 8px; }
 #jobhunt-apply-panel .jh-note { color: #4a4f57; font-size: 12px; }
 #jobhunt-apply-panel .jh-status { font-size: 12px; }
+#jobhunt-apply-panel .jh-stage { font-size: 12px; font-weight: 600; }
+#jobhunt-apply-panel .jh-handoff {
+  padding: 6px 8px;
+  background: #fff4d6;
+  border: 1px solid #d9b24c;
+  border-radius: 6px;
+  font-size: 12px;
+}
+#jobhunt-apply-panel .jh-notes { margin: 0 0 8px; padding-left: 16px; font-size: 12px; }
+#jobhunt-apply-panel .jh-notes:empty { display: none; }
 
 #jobhunt-apply-panel .jh-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
 
