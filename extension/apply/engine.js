@@ -102,6 +102,8 @@
     // A written answer lives in a text box. Choices, uploads, numbers and dates are never drafted.
     if (type !== '' && type !== 'text' && type !== 'textarea') return false;
     var label = normalizeLabel(input.label);
+    // A work or education "Role Description" is filled from the resume's own bullets, so Claude Code never drafts it.
+    if (/\brole description\b/.test(label)) return false;
     var kind = classify({ label: input.label, type: type }).kind;
     if (NON_NARRATIVE_KINDS.indexOf(kind) !== -1) return false;
     if (kind !== 'unknown' && kind !== 'cover_letter_text') return false;
@@ -790,6 +792,11 @@
     return slot.field.type === 'select' || slot.field.type === 'month' || /^\d{4}-\d{2}$/.test(d.value) ? putValue(slot.el, slot.field, d.value) : typeDate(slot.el, slot.field, d.value);
   }
 
+  /** Workday shows a month without its leading zero ("9/2025" for 09/2025), so months compare as numbers. */
+  function sameMonth(shown, want) {
+    return shown !== '' && want !== '' && Number(shown) === Number(want);
+  }
+
   /** What the page itself says the date is: Workday keeps "current value is MM/YYYY" in a hidden label of the date group. */
   function segmentState(segs) {
     var month = segs.month ? segs.month.el : null;
@@ -829,7 +836,7 @@
     if (segs !== undefined) {
       if (!(segs.month || segs.year).el.isConnected) return 'the page redrew the boxes';
       var st = segmentState(segs);
-      return (!segs.month || st.month === m[2]) && (!segs.year || st.year === m[1]) ? '' : segmentReport(segs);
+      return (!segs.month || sameMonth(st.month, m[2])) && (!segs.year || st.year === m[1]) ? '' : segmentReport(segs);
     }
     var slot = block.roles[which];
     if (!slot) return '';
@@ -954,7 +961,7 @@
     var attempts = [typeSegments, setSegments];
     var seen = [];
     var tried = 0;
-    function matches(st) { return (!segs.month || st.month === month) && (!segs.year || st.year === year); }
+    function matches(st) { return (!segs.month || sameMonth(st.month, month)) && (!segs.year || st.year === year); }
     function next() {
       if (tried >= attempts.length) return Promise.resolve('date boxes show "' + seen.join('" and "') + '"; type ' + month + '/' + year + ' yourself');
       var go = attempts[tried++];
@@ -1194,12 +1201,138 @@
     };
   }
 
+  /** Queues a pick from a page dropdown (Workday's degree) for an entry, once the entry is in place. */
+  function queueDropdown(later, locate, aid, value) {
+    later.jobs.push({
+      role: aid,
+      detail: null,
+      run: function () { return pickDropdown(locate(), aid, value); },
+    });
+  }
+
+  /** Workday's search multi-select (Field of Study): its box is marked selectinput, and its own field shows how many items are selected. */
+  function isSearchSelect(el, field) {
+    if (el.getAttribute('data-uxi-widget-type') === 'selectinput') return true;
+    return /items? selected/i.test(String(field && field.label || '')) || /items? selected/i.test(selectBoxText(el));
+  }
+
+  /** The text of the page's box around a field, which for a multi-select says what is selected. */
+  function selectBoxText(el) {
+    var box = el.closest('[data-automation-id^="formField-"]');
+    return box ? String(box.textContent || '') : '';
+  }
+
+  /** Queues a search-and-select multi-select field (Workday's Field of Study) for an entry, once the entry is in place. */
+  function queueMultiPick(later, locate, role, value) {
+    later.jobs.push({
+      role: role,
+      detail: null,
+      run: function () { return pickMulti(locate(), role, value); },
+    });
+  }
+
+  /** Types the value into a search multi-select, presses Enter to pick the match, and checks the box shows it. Resolves to '' or why not. */
+  function pickMulti(block, role, value) {
+    if (!block || !block.roles[role]) return Promise.resolve('the page redrew the entry');
+    var el = block.roles[role].el;
+    if (!el.isConnected) return Promise.resolve('the page redrew the entry');
+    var doc = el.ownerDocument;
+    var win = doc.defaultView;
+    var want = normalizeLabel(value);
+    if (typeof el.focus === 'function') el.focus();
+    if (String(el.value) !== '') setNative(el, '');
+    var typed = false;
+    try { typed = doc.execCommand('insertText', false, value); } catch (e) { typed = false; }
+    if (!typed || String(el.value) !== value) {
+      setNative(el, value);
+      el.dispatchEvent(new win.InputEvent('input', { data: value, inputType: 'insertText', bubbles: true }));
+    }
+    return delay(win, 400).then(function () {
+      ['keydown', 'keyup'].forEach(function (type) {
+        el.dispatchEvent(new win.KeyboardEvent(type, { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true }));
+      });
+      return delay(win, 500);
+    }).then(function () {
+      if (String(el.value) !== '') setNative(el, '');
+      var box = el.closest('[data-automation-id^="formField-"]');
+      var shown = normalizeLabel(box ? box.textContent : '');
+      return shown.indexOf(want) !== -1 ? '' : 'the page did not select "' + value + '"; pick it yourself';
+    });
+  }
+
+  /** The page's own dropdown box for a field, placed after the entry's school and before the next entry's school. */
+  function dropdownBox(doc, anchor, aid) {
+    var FOLLOWING = 4;
+    var nextSchool = Array.prototype.slice.call(doc.querySelectorAll('[data-automation-id="formField-schoolName"]'))
+      .filter(function (el) { return (anchor.compareDocumentPosition(el) & FOLLOWING) !== 0; })[0] || null;
+    var boxes = Array.prototype.slice.call(doc.querySelectorAll('[data-automation-id="formField-' + aid + '"]'));
+    for (var i = 0; i < boxes.length; i++) {
+      var b = boxes[i];
+      if ((anchor.compareDocumentPosition(b) & FOLLOWING) === 0) continue;
+      if (nextSchool !== null && (b.compareDocumentPosition(nextSchool) & FOLLOWING) === 0) continue;
+      return b;
+    }
+    return null;
+  }
+
+  /** Opens a page dropdown, picks the option with the resume's text, and checks the page took it. Resolves to '' or why not. */
+  function pickDropdown(block, aid, value) {
+    if (!block || !block.roles.school) return Promise.resolve('the page redrew the entry');
+    var anchor = block.roles.school.el;
+    var doc = anchor.ownerDocument;
+    var win = doc.defaultView;
+    var box = dropdownBox(doc, anchor, aid);
+    var btn = box === null ? null : box.querySelector('button[aria-haspopup="listbox"]');
+    if (btn === null || btn.disabled) return Promise.resolve('no ' + aid + ' dropdown on the page; pick "' + value + '" yourself');
+    var want = normalizeLabel(value);
+    pressControl(btn);
+    var tries = 0;
+    function look() {
+      var hit = Array.prototype.slice.call(doc.querySelectorAll('[role="option"]'))
+        .filter(function (o) { return normalizeLabel(o.textContent) === want; })[0];
+      if (hit) {
+        pressControl(hit);
+        return delay(win, 250).then(function () {
+          var now = dropdownBox(doc, anchor, aid);
+          var shown = now === null ? '' : normalizeLabel(now.textContent);
+          return shown.indexOf(want) !== -1 ? '' : 'the page did not take "' + value + '"; pick it yourself';
+        });
+      }
+      if (tries++ >= 30) {
+        btn.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true, cancelable: true }));
+        return Promise.resolve('"' + value + '" is not in the ' + aid + ' list; pick it yourself');
+      }
+      return delay(win, 100).then(look);
+    }
+    return delay(win, 150).then(look);
+  }
+
   function queueDescription(later, slot, text) {
     later.jobs.push({ role: 'description', run: function () {
       var w = putValue(slot.el, slot.field, text);
       if (w === '') later.kept.push({ role: 'description', el: slot.el, field: slot.field, value: text });
       return Promise.resolve(w);
     } });
+  }
+
+  /** A work entry is open when it says so, or when its end date reads "Present" (or "Current"). */
+  function isOpenRole(e) {
+    return e.current === true || /^(present|current)$/i.test(String(e.end || '').trim());
+  }
+
+  /**
+   * Ticks "I currently work here" the way a mouse press does: the press events, then the click, sent to the checkbox itself.
+   * Returns '' when it is ticked, otherwise why it was not.
+   */
+  function tickCurrent(slot) {
+    var el = slot.el;
+    if (!el.isConnected || isCaptcha(el) || isInIgnored(el)) return 'not fillable';
+    if (el.disabled) return 'checkbox is disabled';
+    if (el.checked === true) return '';
+    var win = el.ownerDocument.defaultView;
+    var init = { bubbles: true, cancelable: true, view: win };
+    ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'].forEach(function (t) { el.dispatchEvent(new win.MouseEvent(t, init)); });
+    return el.checked === true ? '' : 'the page did not tick it; tick "I currently work here" yourself';
   }
 
   function fillResumeSection(doc, which, entries, later) {
@@ -1225,24 +1358,36 @@
       var values = sec === 'work'
         ? { title: e.title, company: e.company, location: e.location }
         : { school: e.school, degree: degreeName(e.degree), field: e.field, location: e.location };
-      // Checkboxes are never set by the extension (it never clicks), so a current role is left for the user to tick.
-      if (sec === 'work' && e.current === true && target.roles.current) note('current', 'flagged', 'tick "I currently work here" yourself');
+      // A role that is still open ("Present") is ticked before its dates go in, since ticking it removes the To box.
+      var open = sec === 'work' && isOpenRole(e);
+      if (open && target.roles.current) {
+        var tWhy = tickCurrent(target.roles.current);
+        note('current', tWhy ? 'flagged' : 'filled', tWhy);
+      }
       Object.keys(values).forEach(function (role) {
         var slot = target.roles[role];
         var v = typeof values[role] === 'string' ? values[role].trim() : '';
         if (v === '') return;
         // Dropdown buttons are not form controls the extension can see; custom pickers need a click on an option.
         if (!slot) {
+          if (role === 'degree' && later) { queueDropdown(later, blockLocator(doc, sec, anchor, key, target), 'degree', v); return; }
           if (role === 'degree' || role === 'field') note(role, 'flagged', 'pick "' + v + '" from the dropdown yourself');
           return;
         }
-        if (/items? selected/i.test(String(slot.field.label))) { note(role, 'flagged', 'pick "' + v + '" from the dropdown yourself'); return; }
+        if (isSearchSelect(slot.el, slot.field)) {
+          // A multi-select that already shows the value needs nothing; any other value is entered with Enter as a person would.
+          if (normalizeLabel(selectBoxText(slot.el)).indexOf(normalizeLabel(v)) !== -1) { note(role, 'filled', ''); return; }
+          // Workday's search picks the match once the typed text is entered with Enter, so it is typed and entered after the entry is in place.
+          if (later) { queueMultiPick(later, blockLocator(doc, sec, anchor, key, target), role, v); return; }
+          note(role, 'flagged', 'pick "' + v + '" from the dropdown yourself');
+          return;
+        }
         var why = putValue(slot.el, slot.field, v);
         note(role, why ? 'flagged' : 'filled', why);
         if (why === '' && later) later.kept.push({ role: role, el: slot.el, field: slot.field, value: v });
       });
       var dates = [['from', e.start]];
-      if (!(sec === 'work' && e.current === true)) dates.push(['to', e.end]);
+      if (!open) dates.push(['to', e.end]);
       dates.forEach(function (pair) {
         if (later) {
           if (target.segs[pair[0]] !== undefined || target.roles[pair[0]] !== undefined) queueDate(later, blockLocator(doc, sec, anchor, key, target), pair[0], pair[1]);
@@ -1271,21 +1416,122 @@
     return res;
   }
 
+  function blockEls(b) {
+    var out = [];
+    Object.keys(b.roles).forEach(function (r) { out.push(b.roles[r].el); });
+    Object.keys(b.segs).forEach(function (w) { Object.keys(b.segs[w]).forEach(function (s) { out.push(b.segs[w][s].el); }); });
+    return out;
+  }
+
+  function sectionBlockCount(doc, sec) {
+    // The page may have drawn new fields since the last read, so read it again first.
+    extractFields(doc);
+    return resumeBlocks().filter(function (b) { return b.section === sec; }).length;
+  }
+
+  /**
+   * The page's own "Add Another" (work) or "Add Another" / "Add Education" (education) control for a section: it must sit after that
+   * section's last entry and before the next section starts. Only a button of type button is taken, so no form is ever submitted.
+   */
+  function addControl(doc, sec) {
+    var FOLLOWING = 4;
+    var blocks = resumeBlocks();
+    var mine = blocks.filter(function (b) { return b.section === sec; });
+    var headingRe = sec === 'work' ? /^work experience$/i : /^education$/i;
+    var headings = Array.prototype.slice.call(doc.querySelectorAll('h1, h2, h3, h4, h5, legend, [role="heading"]'));
+    var last = null;
+    mine.forEach(function (b) {
+      blockEls(b).forEach(function (el) {
+        if (last === null || (last.compareDocumentPosition(el) & FOLLOWING) !== 0) last = el;
+      });
+    });
+    if (last === null) {
+      // No entry yet: the section's own heading is where its Add control starts.
+      last = headings.filter(function (h) { return headingRe.test(String(h.textContent || '').replace(/\s+/g, ' ').trim()); })[0] || null;
+      if (last === null) return null;
+    }
+    // The control must come before the next section's first entry or the next heading, whichever is first.
+    var nextStop = null;
+    function consider(el) {
+      if ((last.compareDocumentPosition(el) & FOLLOWING) === 0 || el === last) return;
+      if (nextStop === null || (nextStop.compareDocumentPosition(el) & FOLLOWING) !== 0) nextStop = el;
+    }
+    blocks.filter(function (b) { return b.section !== sec; }).forEach(function (b) { blockEls(b).forEach(consider); });
+    headings.forEach(consider);
+    // Only the control itself is taken, never a heading in between.
+    var words = /^add( another| education)?$/i;
+    var cands = Array.prototype.slice.call(doc.querySelectorAll('button, [role="button"]'));
+    for (var i = 0; i < cands.length; i++) {
+      var c = cands[i];
+      if (!words.test(String(c.textContent || '').replace(/\s+/g, ' ').trim())) continue;
+      if (c.disabled || c.getAttribute('aria-disabled') === 'true' || isCaptcha(c) || isInIgnored(c)) continue;
+      // A button with no type submits a form it sits in, so it is taken only when it has type="button" or is outside any form.
+      if (c.tagName === 'BUTTON' && c.getAttribute('type') !== 'button' && c.closest('form') !== null) continue;
+      if ((last.compareDocumentPosition(c) & FOLLOWING) === 0) continue;
+      if (nextStop !== null && (c.compareDocumentPosition(nextStop) & FOLLOWING) === 0) continue;
+      return c;
+    }
+    return null;
+  }
+
+  /** Presses a control with the same mouse events a click makes. */
+  function pressControl(el) {
+    var win = el.ownerDocument.defaultView;
+    var init = { bubbles: true, cancelable: true, view: win };
+    ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'].forEach(function (t) { el.dispatchEvent(new win.MouseEvent(t, init)); });
+  }
+
+  /** Waits for the page to draw one more entry in the section. */
+  function waitForBlock(win, doc, sec, before) {
+    var tries = 0;
+    function look() {
+      if (sectionBlockCount(doc, sec) > before) return Promise.resolve(true);
+      if (tries++ >= 40) return Promise.resolve(false);
+      return delay(win, 100).then(look);
+    }
+    return delay(win, 150).then(look);
+  }
+
   /** Fills a resume section, typing the dates slowly so a masked date box can keep up, then checks nothing was wiped. */
   function fillResumeSectionSlowly(doc, which, entries) {
     var later = { jobs: [], kept: [] };
     var res = fillResumeSection(doc, which, entries, later);
     if (res.error) return Promise.resolve(res);
     var win = doc.defaultView;
-    var chain = Promise.resolve();
-    later.jobs.forEach(function (job) {
-      chain = chain.then(function () { return job.run(); }).then(function (why) {
-        if (why !== null) {
-          addNote(res, job.role, why ? 'flagged' : 'filled', why);
-          job.detail = res.details[res.details.length - 1];
-        }
-        return delay(win, DIGIT_PAUSE);
+    var sec = section(which);
+    // While entries are left and the page has its own "Add" control for this section, press it and fill the new entry, until all are in.
+    function addMore() {
+      if (res.remaining === 0) return Promise.resolve();
+      var before = sectionBlockCount(doc, sec);
+      var control = addControl(doc, sec);
+      if (control === null) return Promise.resolve();
+      pressControl(control);
+      return waitForBlock(win, doc, sec, before).then(function (grew) {
+        if (!grew) return;
+        var again = fillResumeSection(doc, which, entries, later);
+        if (again.error) return;
+        res.filled += again.filled;
+        res.flagged += again.flagged;
+        res.placed += again.placed;
+        res.details = res.details.concat(again.details);
+        res.remaining = again.remaining;
+        if (again.placed === 0) return;
+        return addMore();
       });
+    }
+    // The queued dates and descriptions are read only after every entry has been added, so later entries' jobs are included.
+    var chain = addMore().then(function () {
+      var jobsChain = Promise.resolve();
+      later.jobs.forEach(function (job) {
+        jobsChain = jobsChain.then(function () { return job.run(); }).then(function (why) {
+          if (why !== null) {
+            addNote(res, job.role, why ? 'flagged' : 'filled', why);
+            job.detail = res.details[res.details.length - 1];
+          }
+          return delay(win, DIGIT_PAUSE);
+        });
+      });
+      return jobsChain;
     });
     return chain.then(function () {
       // Pages redraw an entry as it is edited; put back anything they cleared.

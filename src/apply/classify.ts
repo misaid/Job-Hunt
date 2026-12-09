@@ -26,6 +26,8 @@ export function isNarrativeField(input: { label: string; type: string; maxLength
   // A written answer lives in a text box. Choices, uploads, numbers and dates are never drafted.
   if (type !== '' && type !== 'text' && type !== 'textarea') return false;
   const label = normalizeLabel(input.label);
+  // A work or education "Role Description" is filled from the resume's own bullets, so Claude Code never drafts it.
+  if (/\brole description\b/.test(label)) return false;
   const kind = classifyField({ label: input.label, type }).kind;
   if (NON_NARRATIVE_KINDS.includes(kind)) return false;
   if (kind !== 'unknown' && kind !== 'cover_letter_text') return false;

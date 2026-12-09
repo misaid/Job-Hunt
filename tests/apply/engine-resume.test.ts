@@ -31,19 +31,43 @@ const JOBS = [
 ];
 
 describe('fillResumeSection', () => {
-  it('fills the first empty work block, leaves the current-role checkbox to the user, skips the end date', () => {
+  it('fills the first empty work block, ticks "currently work here" first, skips the end date', () => {
     const { doc, api } = loadEngine(page(WORK_BLOCK(1)));
+    const cur = doc.getElementById('cur1') as HTMLInputElement;
+    // Records what was filled when the box was clicked: the tick has to come before the dates.
+    let fromAtClick: string | null = null;
+    cur.addEventListener('click', () => { fromAtClick = val(doc, 'f1'); });
     const res = api.fillResumeSection(doc, 'work', JOBS);
     expect(val(doc, 't1')).toBe('Software Developer');
     expect(val(doc, 'c1')).toBe('Freelance');
     expect(val(doc, 'l1')).toBe('Remote');
     expect(val(doc, 'f1')).toBe('07/2026');
     expect(val(doc, 'e1')).toBe('');
-    expect((doc.getElementById('cur1') as HTMLInputElement).checked).toBe(false);
-    expect(res.details.some((d: any) => d.role === 'current' && d.outcome === 'flagged')).toBe(true);
+    expect(cur.checked).toBe(true);
+    expect(fromAtClick).toBe('');
+    expect(res.details.some((d: any) => d.role === 'current' && d.outcome === 'filled')).toBe(true);
     expect(val(doc, 'd1')).toBe('- Built things\n- Shipped things');
     expect(res.placed).toBe(1);
     expect(res.remaining).toBe(1);
+  });
+
+  it('treats an end date of "Present" as a current role', () => {
+    const { doc, api } = loadEngine(page(WORK_BLOCK(1)));
+    const open = [{ ...JOBS[1], end: 'Present', current: undefined }];
+    api.fillResumeSection(doc, 'work', open);
+    expect((doc.getElementById('cur1') as HTMLInputElement).checked).toBe(true);
+    expect(val(doc, 'f1')).toBe('09/2024');
+    expect(val(doc, 'e1')).toBe('');
+  });
+
+  it('leaves a checkbox the page will not tick to the user, and keeps going', () => {
+    const { doc, api } = loadEngine(page(WORK_BLOCK(1)));
+    const cur = doc.getElementById('cur1') as HTMLInputElement;
+    cur.addEventListener('click', (e) => e.preventDefault());
+    const res = api.fillResumeSection(doc, 'work', JOBS);
+    expect(cur.checked).toBe(false);
+    expect(res.details.some((d: any) => d.role === 'current' && d.outcome === 'flagged')).toBe(true);
+    expect(val(doc, 'f1')).toBe('07/2026');
   });
 
   it('fills the next entry once the page has another empty block, without touching filled ones', () => {
@@ -329,7 +353,8 @@ describe('Workday split date widget', () => {
     const y = doc.getElementById('sd-y') as HTMLInputElement;
     const hidden = doc.getElementById('hidden-sd') as HTMLElement;
     const state = { m: '', y: '' };
-    const show = () => { hidden.textContent = `current value is ${state.m || 'MM'}/${state.y || 'YYYY'}`; };
+    // The live Workday page drops the leading zero of a month ("07" shows as "7"), as the page's own box does.
+    const show = () => { hidden.textContent = `current value is ${state.m ? String(Number(state.m)) : 'MM'}/${state.y || 'YYYY'}`; };
     const keys = (el: HTMLInputElement, which: 'm' | 'y', max: number, next?: HTMLInputElement) => el.addEventListener('keydown', (e) => {
       e.preventDefault();
       const k = (e as KeyboardEvent).key;
@@ -353,7 +378,7 @@ describe('Workday split date widget', () => {
     const { doc, api } = loadEngine(page(html));
     wire(doc, 'keys');
     const res = await api.fillResumeSectionSlowly(doc, 'work', job);
-    expect((doc.getElementById('hidden-sd') as HTMLElement).textContent).toBe('current value is 07/2026');
+    expect((doc.getElementById('hidden-sd') as HTMLElement).textContent).toBe('current value is 7/2026');
     expect(res.flagged).toBe(0);
   });
 
@@ -361,7 +386,7 @@ describe('Workday split date widget', () => {
     const { doc, api } = loadEngine(page(html));
     wire(doc, 'values');
     const res = await api.fillResumeSectionSlowly(doc, 'work', job);
-    expect((doc.getElementById('hidden-sd') as HTMLElement).textContent).toBe('current value is 07/2026');
+    expect((doc.getElementById('hidden-sd') as HTMLElement).textContent).toBe('current value is 7/2026');
     expect(res.flagged).toBe(0);
   });
 
@@ -385,7 +410,7 @@ describe('Workday split date widget', () => {
     const res = await api.fillResumeSectionSlowly(doc, 'work', job);
     expect(wiped).toBe(true);
     expect(res.flagged).toBe(0);
-    expect(hidden.textContent).toBe('current value is 07/2026');
+    expect(hidden.textContent).toBe('current value is 7/2026');
   });
 
   it('says so when the page keeps dropping the date', async () => {
@@ -436,4 +461,198 @@ describe('Workday split date widget', () => {
     await api.fillResumeSectionSlowly(doc, 'work', job);
     expect(committed).toBe(true);
   });
+});
+
+describe('Add Another and Add Education', () => {
+  const addWork = '<button type="button" id="addw">Add Another</button>';
+
+  it('presses the page\'s Add Another until every job is in', async () => {
+    const { doc, api } = loadEngine(page(WORK_BLOCK(1) + addWork));
+    const btn = doc.getElementById('addw') as HTMLElement;
+    let clicks = 0;
+    btn.addEventListener('click', () => {
+      clicks += 1;
+      const d = doc.createElement('div');
+      d.innerHTML = WORK_BLOCK(clicks + 1);
+      btn.parentNode!.insertBefore(d, btn);
+    });
+    const res = await api.fillResumeSectionSlowly(doc, 'work', JOBS);
+    expect(clicks).toBe(1);
+    expect(val(doc, 't2')).toBe('Analyst');
+    // The added entry's dates go in too, not just its text.
+    expect(val(doc, 'f2')).toBe('09/2024');
+    expect(val(doc, 'e2')).toBe('12/2024');
+    expect(res.remaining).toBe(0);
+  }, 20000);
+
+  it('never presses a submit button, and says what is left', async () => {
+    const { doc, api } = loadEngine(page(WORK_BLOCK(1) + '<button type="submit" id="addw">Add Another</button>'));
+    const btn = doc.getElementById('addw') as HTMLElement;
+    let clicks = 0;
+    btn.addEventListener('click', () => { clicks += 1; });
+    const res = await api.fillResumeSectionSlowly(doc, 'work', JOBS);
+    expect(clicks).toBe(0);
+    expect(res.remaining).toBe(1);
+  });
+
+  it('never presses Save or Next, even when they sit after the section', async () => {
+    const { doc, api } = loadEngine(page(WORK_BLOCK(1) + '<button type="button" id="next">Save and Continue</button>'));
+    const next = doc.getElementById('next') as HTMLElement;
+    let clicks = 0;
+    next.addEventListener('click', () => { clicks += 1; });
+    await api.fillResumeSectionSlowly(doc, 'work', JOBS);
+    expect(clicks).toBe(0);
+  });
+
+  it('presses Add Education for the education entries', async () => {
+    const eduBlock = (n: number) => `
+      <div class="edu">
+        <label for="s${n}">School or University*</label><input id="s${n}" type="text">
+        <label for="dg${n}">Degree*</label><input id="dg${n}" type="text">
+        <label for="fs${n}">Field of Study</label><input id="fs${n}" type="text">
+        <label for="ef${n}">From</label><input id="ef${n}" type="text" placeholder="MM/YYYY">
+        <label for="et${n}">To (Actual or Expected)</label><input id="et${n}" type="text" placeholder="MM/YYYY">
+      </div>`;
+    const schools = [
+      { school: 'NAIT', degree: 'Diploma', field: 'IT', start: '2020-09', end: '2022-06', location: 'Edmonton' },
+      { school: 'U of A', degree: 'Degree', field: 'CS', start: '2016-09', end: '2020-06', location: 'Edmonton' },
+    ];
+    const { doc, api } = loadEngine(page(eduBlock(1) + '<button type="button" id="adde">Add Education</button>'));
+    const btn = doc.getElementById('adde') as HTMLElement;
+    let clicks = 0;
+    btn.addEventListener('click', () => {
+      clicks += 1;
+      const d = doc.createElement('div');
+      d.innerHTML = eduBlock(clicks + 1);
+      btn.parentNode!.insertBefore(d, btn);
+    });
+    const res = await api.fillResumeSectionSlowly(doc, 'education', schools);
+    expect(clicks).toBe(1);
+    expect((doc.getElementById('s2') as HTMLInputElement).value).toBe('U of A');
+    expect(res.remaining).toBe(0);
+  }, 20000);
+});
+
+describe('Workday add buttons', () => {
+  // Workday draws its add buttons with no type attribute and outside any form, as on the live page.
+  it('presses a typeless Add Another that sits outside any form', async () => {
+    const html = `<!doctype html><html><body><main>${WORK_BLOCK(1)}<button data-automation-id="add-button" id="addw">Add Another</button></main></body></html>`;
+    const { doc, api } = loadEngine(html);
+    const btn = doc.getElementById('addw') as HTMLElement;
+    let clicks = 0;
+    btn.addEventListener('click', () => {
+      clicks += 1;
+      const d = doc.createElement('div');
+      d.innerHTML = WORK_BLOCK(2);
+      btn.parentNode!.insertBefore(d, btn);
+    });
+    const jobs = [JOBS[1], { ...JOBS[1], title: 'Tester', company: 'Acme' }];
+    const res = await api.fillResumeSectionSlowly(doc, 'work', jobs);
+    expect(clicks).toBe(1);
+    expect(val(doc, 't2')).toBe('Tester');
+    expect(res.remaining).toBe(0);
+  }, 20000);
+
+  it('never presses a typeless button inside a form', async () => {
+    const html = `<!doctype html><html><body><form>${WORK_BLOCK(1)}<button id="addw">Add Another</button></form></body></html>`;
+    const { doc, api } = loadEngine(html);
+    let clicks = 0;
+    (doc.getElementById('addw') as HTMLElement).addEventListener('click', () => { clicks += 1; });
+    const res = await api.fillResumeSectionSlowly(doc, 'work', JOBS);
+    expect(clicks).toBe(0);
+    expect(res.remaining).toBe(1);
+  });
+});
+
+describe('Education add control', () => {
+  // Workday's empty Education section: a heading, then a plain "Add" button, then the next section's heading and its own "Add".
+  const eduBlock = (n: number) => `
+    <div class="edu">
+      <label for="s${n}">School or University*</label><input id="s${n}" type="text">
+      <label for="dg${n}">Degree*</label><input id="dg${n}" type="text">
+      <label for="fs${n}">Field of Study</label><input id="fs${n}" type="text">
+      <label for="ef${n}">From</label><input id="ef${n}" type="text" placeholder="MM/YYYY">
+      <label for="et${n}">To (Actual or Expected)</label><input id="et${n}" type="text" placeholder="MM/YYYY">
+    </div>`;
+  const schools = [{ school: 'NAIT', degree: 'Diploma', field: 'IT', start: '2020-09', end: '2022-06', location: 'Edmonton' }];
+  const shell = (body: string) => `<!doctype html><html><body><main>
+    <h3>Education</h3>${body}
+    <h3>Languages</h3><button type="button" id="addl">Add</button></main></body></html>`;
+
+  it('presses the plain Add under an empty Education heading, then fills the new school', async () => {
+    const { doc, api } = loadEngine(shell('<button type="button" id="adde">Add</button>'));
+    const btn = doc.getElementById('adde') as HTMLElement;
+    let clicks = 0;
+    btn.addEventListener('click', () => {
+      clicks += 1;
+      const d = doc.createElement('div');
+      d.innerHTML = eduBlock(1);
+      btn.parentNode!.insertBefore(d, btn);
+    });
+    let languagesClicks = 0;
+    (doc.getElementById('addl') as HTMLElement).addEventListener('click', () => { languagesClicks += 1; });
+    const res = await api.fillResumeSectionSlowly(doc, 'education', schools);
+    expect(clicks).toBe(1);
+    expect(languagesClicks).toBe(0);
+    expect(val(doc, 's1')).toBe('NAIT');
+    expect(res.remaining).toBe(0);
+  }, 20000);
+});
+
+describe('Workday degree dropdown', () => {
+  it('opens the degree dropdown and picks the matching option', async () => {
+    const html = `<!doctype html><html><body><main>
+      <h3>Education</h3>
+      <div data-automation-id="formField-schoolName"><label for="s1">School or University*</label><input id="s1" type="text"></div>
+      <div data-automation-id="formField-degree"><button type="button" aria-haspopup="listbox" id="dgb">Select One</button></div>
+      <label for="fs1">Field of Study</label><input id="fs1" type="text">
+      <button type="button" id="adde">Add Education</button>
+    </main></body></html>`;
+    const { doc, api } = loadEngine(html);
+    const btn = doc.getElementById('dgb') as HTMLElement;
+    btn.addEventListener('click', () => {
+      const list = doc.createElement('ul');
+      list.setAttribute('role', 'listbox');
+      ['Diploma of College Studies', 'Bachelor of Science'].forEach((name) => {
+        const li = doc.createElement('li');
+        li.setAttribute('role', 'option');
+        li.textContent = name;
+        li.addEventListener('click', () => { btn.textContent = name; list.remove(); });
+        list.appendChild(li);
+      });
+      doc.body.appendChild(list);
+    });
+    const schools = [{ school: 'NAIT', degree: 'BSc', field: 'Computer and Information Science', start: '2020-09', end: '2022-06', location: 'Edmonton' }];
+    const res = await api.fillResumeSectionSlowly(doc, 'education', schools);
+    expect(btn.textContent).toBe('Bachelor of Science');
+    expect(res.details.some((d: any) => d.role === 'degree' && d.outcome === 'filled')).toBe(true);
+    expect(res.details.some((d: any) => d.role === 'degree' && d.outcome === 'flagged')).toBe(false);
+  }, 20000);
+});
+
+describe('Workday search multi-select (Field of Study)', () => {
+  it('types the field, presses Enter, and checks the page selected it', async () => {
+    const html = `<!doctype html><html><body><main>
+      <h3>Education</h3>
+      <div data-automation-id="formField-schoolName"><label for="s1">School or University*</label><input id="s1" type="text"></div>
+      <div data-automation-id="formField-fieldOfStudy"><label for="fos">Field of Study*</label><input id="fos" type="text" placeholder="Search" data-uxi-widget-type="selectinput"><span id="fosl">0 items selected</span></div>
+      <button type="button" id="adde">Add Education</button>
+    </main></body></html>`;
+    const { doc, api } = loadEngine(html);
+    const fos = doc.getElementById('fos') as HTMLInputElement;
+    const label = doc.getElementById('fosl') as HTMLElement;
+    const options = ['Computer and Information Science', 'Computer Engineering'];
+    fos.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter') return;
+      const match = options.find((o) => o.toLowerCase().indexOf(fos.value.toLowerCase()) === 0);
+      if (!match) return;
+      label.textContent = `1 item selected, ${match}`;
+      fos.value = '';
+    });
+    const schools = [{ school: 'NAIT', degree: 'BSc', field: 'Computer and Information Science', start: '2020-09', end: '2022-06', location: 'Edmonton' }];
+    const res = await api.fillResumeSectionSlowly(doc, 'education', schools);
+    expect(label.textContent).toContain('Computer and Information Science');
+    expect(fos.value).toBe('');
+    expect(res.details.some((d: any) => d.role === 'field' && d.outcome === 'filled')).toBe(true);
+  }, 20000);
 });
