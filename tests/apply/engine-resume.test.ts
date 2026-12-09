@@ -413,6 +413,17 @@ describe('Workday split date widget', () => {
     expect(seen.slice(0, 3)).toEqual(['mousedown', 'click', 'key']);
   });
 
+  it('presses Enter in the year box before leaving it, as a person does', async () => {
+    const { doc, api } = loadEngine(page(html + '<label for="after">Role Description</label><textarea id="after"></textarea>'));
+    wire(doc, 'keys');
+    const seen: string[] = [];
+    const year = doc.getElementById('sd-y') as HTMLElement;
+    year.addEventListener('keydown', (e) => { if ((e as KeyboardEvent).key === 'Enter') seen.push('enter'); });
+    year.addEventListener('focusout', () => seen.push('leave'));
+    await api.fillResumeSectionSlowly(doc, 'work', job);
+    expect(seen.slice(0, 2)).toEqual(['enter', 'leave']);
+  });
+
   it('moves focus on to the next control so the page commits the date', async () => {
     const { doc, api } = loadEngine(page(html + '<label for="after">Role Description</label><textarea id="after"></textarea>'));
     wire(doc, 'keys');

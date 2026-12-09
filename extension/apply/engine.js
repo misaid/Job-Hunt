@@ -963,6 +963,10 @@
         if (matches(st)) {
           var last = (segs.year || segs.month).el;
           segmentList(segs).forEach(function (seg) { fire(seg.el, 'change', true); });
+          // A person's own entry ended with Enter in the year box before clicking away. Only keydown and keyup go out, as in that recording.
+          ['keydown', 'keyup'].forEach(function (type) {
+            last.dispatchEvent(new win.KeyboardEvent(type, { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true }));
+          });
           leaveField(last);
           return delay(win, 250).then(function () { return matches(segmentState(segs)) ? '' : 'the page cleared the date; type ' + month + '/' + year + ' yourself'; });
         }
