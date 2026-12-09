@@ -12,7 +12,7 @@ const ESCAPES: Array<[string, string]> = [
 const DROPPED_ARG_COMMANDS = /\\(?:vspace|hspace|vskip|hskip|addtolength|setlength|pagestyle|usepackage|documentclass|renewcommand|newcommand|label|ref|cite|input|include)\*?(?:\[[^\]]*\])?\s*\{[^{}]*\}/g;
 
 /** Protect escaped characters, then drop comments, so later steps see only real markup. */
-function prepare(tex: string): string {
+export function prepare(tex: string): string {
   let out = tex;
   for (const [ch, token] of ESCAPES) out = out.split(`\\${ch}`).join(token);
   return out.replace(/%.*$/gm, '');
@@ -25,7 +25,7 @@ function restore(text: string): string {
 }
 
 /** Turns prepared LaTeX into plain text, keeping line and paragraph breaks. */
-function finish(prepared: string): string {
+export function finish(prepared: string): string {
   let t = prepared;
   t = t.replace(/\\\\(?:\[[^\]]*\])?[ \t]*\n?/g, '\n').replace(/\\newline\b[ \t]*/g, '\n');
   t = t.replace(/\\(?:begin|end)\s*\{[^{}]*\}/g, '');
@@ -60,7 +60,7 @@ export function texToPlain(tex: string): string {
   return finish(prepare(tex));
 }
 
-function documentBody(prepared: string): string {
+export function documentBody(prepared: string): string {
   const begin = prepared.indexOf('\\begin{document}');
   if (begin === -1) return prepared;
   const rest = prepared.slice(begin + '\\begin{document}'.length);
@@ -69,7 +69,7 @@ function documentBody(prepared: string): string {
 }
 
 /** The text between the brace at `open` and its matching close, or undefined when it never closes. */
-function readGroup(s: string, open: number): { text: string; end: number } | undefined {
+export function readGroup(s: string, open: number): { text: string; end: number } | undefined {
   let depth = 0;
   for (let i = open; i < s.length; i++) {
     const c = s[i];
@@ -82,7 +82,7 @@ function readGroup(s: string, open: number): { text: string; end: number } | und
   return undefined;
 }
 
-const BULLET_MACRO = /\\resume(?:Sub)?Item\b\s*(?=\{)/g;
+export const BULLET_MACRO = /\\resume(?:Sub)?Item\b\s*(?=\{)/g;
 
 /** Bullet text from a resume `.tex`: \resumeItem / \resumeSubItem groups, else plain \item lines. */
 export function resumeBulletsFromTex(tex: string): string[] {

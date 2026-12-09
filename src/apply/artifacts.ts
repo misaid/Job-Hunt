@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { AppError } from '../errors.js';
 import { coverLetterFromTex, resumeBulletsFromTex } from './latex.js';
+import { resumeDataFromTex, type ResumeData } from './resume-data.js';
 
 export interface ApplyArtifactCandidate { dir: string; company: string; date: string }
 
@@ -146,6 +147,23 @@ export function readResumeBullets(jobsDir: string, dir: string, resumeFile: stri
   return raw === undefined ? [] : resumeBulletsFromTex(raw).slice(0, max);
 }
 
+/** Structured work, education, skills and links from the job's tailored resume `.tex`, or null when there is none. */
+export function readResumeData(jobsDir: string, dir: string, resumeFile: string | undefined): ResumeData | null {
+  const base = path.join(jobsDir, dir);
+  let files: string[] = [];
+  try {
+    files = fs.readdirSync(base, { withFileTypes: true }).filter((e) => e.isFile()).map((e) => e.name);
+  } catch {
+    return null;
+  }
+  const tex = pickTex(files, resumeFile, 'resume.tex', (l) => l.includes('resume') && !l.includes('cover'));
+  if (tex === undefined) return null;
+  const raw = readTextFile(path.join(base, tex));
+  if (raw === undefined) return null;
+  const data = resumeDataFromTex(raw);
+  return data.experience.length + data.education.length + data.skills.length + data.websites.length === 0 ? null : data;
+}
+
 function inspectDir(jobsDir: string, dir: string): Pick<ApplyArtifacts, 'resumeFile' | 'coverLetterFile' | 'coverLetterText'> & { notes: string[] } {
   const base = path.join(jobsDir, dir);
   let files: string[] = [];
@@ -242,6 +260,14 @@ export function resolveApplyArtifacts(opts: { jobsDir: string; jobId?: string; c
       return ambiguous(hits, 'no folder is tied to this job; confirm the folder');
     }
     if (hits.length > 1) return ambiguous(hits, `${hits.length} folders for company ${slug}; pick one`);
+    // Folders are often named company-role-date. Those are offered for confirmation, never trusted on their own.
+    const named = dirs.filter((d) => {
+      const m = DIR_NAME.exec(d);
+      if (m === null || !(m[1] ?? '').startsWith(`${slug}-`)) return false;
+      const declared = ids.get(d) ?? [];
+      return !(want && declared.length > 0 && !declared.includes(want));
+    });
+    if (named.length > 0) return ambiguous(named, named.length === 1 ? 'one folder name starts with this company; confirm it is this job' : `${named.length} folders start with company ${slug}; pick one`);
   }
 
   return { status: 'none', confidence: 'none', reason: jobId || slug ? 'no matching job folder found' : 'no job id or company to match' };

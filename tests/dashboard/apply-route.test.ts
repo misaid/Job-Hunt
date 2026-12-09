@@ -259,6 +259,21 @@ describe('POST /api/apply/drafts/enqueue', () => {
     expect(q.context.coverLetterExcerpt).toBe('Dear Acme,\n\nI build fast APIs.');
   });
 
+  it('returns structured resume data for a folder tied to the job, and none for an unconfirmed company match', async () => {
+    const job = seedJob({ description: 'Build APIs' });
+    const tex = '\\begin{document}\n\\section{Work Experience}\n\\resumeSubheading{Dev}{Jan. 2024 -- Present}{Acme}{Remote}\n\\resumeItem{Shipped it}\n\\end{document}';
+    makeJobDir('acme-dev-2026-12-01', { 'posting.md': `Store job id: ${job.id}\n`, 'resume.pdf': PDF, 'resume.tex': tex });
+    makeJobDir('other-2026-12-02', { 'resume.pdf': PDF, 'resume.tex': tex });
+    const s = await start();
+    const tied = await (await get(s, `/api/apply/context?jobId=${job.id}`)).json();
+    expect(tied.resumeData.experience[0]).toMatchObject({ title: 'Dev', company: 'Acme', start: '2024-01', current: true, bullets: ['Shipped it'] });
+    const company = await (await get(s, '/api/apply/context?company=Other')).json();
+    expect(company.artifacts).toMatchObject({ confidence: 'company' });
+    expect(company.resumeData).toBeNull();
+    const chosen = await (await get(s, '/api/apply/context?company=Other&dir=other-2026-12-02')).json();
+    expect(chosen.resumeData?.experience).toHaveLength(1);
+  });
+
   it('uses resume and cover letter context only from a folder tied to the job or confirmed by the user', async () => {
     const job = seedJob();
     makeJobDir('acme-2026-12-01', { 'resume.md': '- Built APIs\n', 'cover-letter.md': 'Dear Acme' });
@@ -302,7 +317,7 @@ describe('POST /api/apply/drafts/enqueue', () => {
     const s = await start();
     const unmatched = await post(s, '/api/apply/drafts/enqueue', { url: 'https://x.example/job', company: 'Nowhere', roleTitle: 'Dev', fields: [WHY] });
     expect(unmatched.status).toBe(409);
-    expect(await unmatched.json()).toMatchObject({ code: 'JOB_DESCRIPTION_MISSING', error: expect.stringContaining('No job description saved'), hint: expect.stringContaining('save_job_description') });
+    expect(await unmatched.json()).toMatchObject({ code: 'JOB_NOT_FOUND', error: expect.stringContaining('No saved job matches'), hint: expect.stringContaining('save_job_description') });
     const bare = seedJob({ description: '   ' });
     const blank = await post(s, '/api/apply/drafts/enqueue', { jobId: bare.id, url: bare.url, company: 'Acme', roleTitle: 'Dev', fields: [WHY] });
     expect(blank.status).toBe(409);
@@ -313,6 +328,27 @@ describe('POST /api/apply/drafts/enqueue', () => {
     const ok = await post(s, '/api/apply/drafts/enqueue', { jobId: bare.id, url: bare.url, company: 'Acme', roleTitle: 'Dev', fields: [WHY] });
     expect(ok.status).toBe(200);
     expect((await ok.json()).queued).toHaveLength(1);
+  });
+
+  it('matches the apply form url to the posting url it came from', async () => {
+    const job = seedJob({ url: 'https://jobs.lever.co/acme/abc-123', description: 'Build things.' });
+    const s = await start();
+    const ctx = await (await get(s, '/api/apply/context?url=' + encodeURIComponent('https://jobs.lever.co/acme/abc-123/apply'))).json();
+    expect(ctx.job).toMatchObject({ id: job.id, hasDescription: true });
+    const res = await post(s, '/api/apply/drafts/enqueue', { url: 'https://jobs.lever.co/acme/abc-123/apply', company: 'Acme', roleTitle: 'Dev', fields: [WHY] });
+    expect(res.status).toBe(200);
+  });
+
+  it('ties an ATS page on a different host to its job through a saved application', async () => {
+    const job = seedJob({ url: 'https://www.linkedin.com/jobs/view/123/', description: 'Build things.' });
+    const wd = 'https://acme.wd3.myworkdayjobs.com/en-US/acme/job/Toronto/Dev_J1/apply/applyManually?source=LinkedIn';
+    const s = await start();
+    const before = await (await get(s, '/api/apply/context?url=' + encodeURIComponent(wd))).json();
+    expect(before.job).toBeNull();
+    const saved = await post(s, '/api/apply/application', { jobId: job.id, company: 'Acme', roleTitle: 'Dev', url: wd.replace('/apply/applyManually', '/apply') });
+    expect(saved.status).toBe(200);
+    const after = await (await get(s, '/api/apply/context?url=' + encodeURIComponent(wd))).json();
+    expect(after.job).toMatchObject({ id: job.id, hasDescription: true });
   });
 
   it('queues with empty context when nothing matches and dedupes a repeat', async () => {

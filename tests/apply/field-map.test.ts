@@ -104,3 +104,14 @@ describe('normalizeLabel', () => {
     expect(classifyField({ label: 'Years of experience', type: 'text' })).toMatchObject({ kind: 'yoe', confidence: 'exact' });
   });
 });
+
+describe('state and province labels', () => {
+  it.each(['State', 'Province', 'Province/State', 'State / Province / Region', 'Province or Territory', 'Province or State', 'Province / Territory'])(
+    'maps %s as location_state', (label) => {
+      expect(classifyField({ label, type: 'select' }).kind).toBe('location_state');
+    });
+  it('does not map unrelated labels containing state or region words', () => {
+    expect(classifyField({ label: 'Veteran status (state)', type: 'text' }).kind).not.toBe('location_state');
+    expect(classifyField({ label: 'County', type: 'text' }).kind).not.toBe('location_state');
+  });
+});

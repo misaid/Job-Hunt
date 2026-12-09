@@ -50,6 +50,7 @@
   // Held in this closure only, never on window.
   var profile = null;
   var artifacts = null;
+  var resumeData = null;
   var scanned = [];
   var outcomes = new Map();
   var ctxJob = null;
@@ -96,16 +97,21 @@
     '  --jh-shadow: 0 1px 2px rgba(24, 24, 26, 0.06), 0 14px 34px -10px rgba(24, 24, 26, 0.28);',
     '  --jh-ease: cubic-bezier(0.23, 1, 0.32, 1);',
     '  color-scheme: light;',
+    '  display: block;',
     '  position: fixed;',
     '  top: 16px;',
     '  right: 16px;',
     '  z-index: 2147483647;',
     '  width: min(344px, calc(100vw - 32px));',
+    '}',
+    '',
+    // The painted box is an element inside the shadow root: a page stylesheet aimed at div can restyle the host, not this.
+    '.jh-panel {',
     '  max-height: calc(100vh - 32px);',
     '  overflow: auto;',
     '  overscroll-behavior: contain;',
     '  box-sizing: border-box;',
-    '  background: var(--jh-surface);',
+    '  background-color: var(--jh-surface);',
     '  color: var(--jh-ink);',
     '  border: 1px solid var(--jh-line);',
     '  border-radius: 16px;',
@@ -342,7 +348,7 @@
     '@keyframes jh-rise { from { opacity: 0; transform: translateY(6px); } }',
     '@keyframes jh-pulse { 50% { opacity: 0.3; } }',
     '@media (prefers-reduced-motion: reduce) {',
-    '  :host, .jh-body, .jh-card { animation: jh-fade 160ms ease both; }',
+    '  .jh-panel, .jh-body, .jh-card { animation: jh-fade 160ms ease both; }',
     '  .jh-chip::before { animation: none !important; }',
     '  .jh-btn:active:not(:disabled) { transform: none; }',
     '}',
@@ -385,6 +391,8 @@
   var host = el('div');
   host.id = 'jobhunt-apply-panel';
   host.setAttribute('data-jobhunt-ignore', '');
+  // Inline and important, so a page rule for div cannot move, hide or resize the panel.
+  [['position', 'fixed'], ['top', '16px'], ['right', '16px'], ['z-index', '2147483647'], ['display', 'block'], ['width', 'min(344px, calc(100vw - 32px))']].forEach(function (d) { host.style.setProperty(d[0], d[1], 'important'); });
   var shadow = host.attachShadow({ mode: 'closed' });
   var styleNode = document.createElement('style');
   styleNode.textContent = PANEL_CSS;
@@ -506,6 +514,26 @@
   artifactBox.appendChild(confidenceNote);
   body.appendChild(artifactBox);
 
+  // Work, education, skills and websites come from the matched tailored resume, one click per section.
+  var resumeBox = el('div', 'jh-artifacts');
+  resumeBox.hidden = true;
+  var resumeHead = el('div', 'jh-section-head');
+  resumeHead.appendChild(el('span', 'jh-subtitle', 'From your resume'));
+  resumeBox.appendChild(resumeHead);
+  var resumeActions = el('div', 'jh-actions');
+  var resumeBtns = {};
+  [['work', 'Work experience'], ['education', 'Education'], ['skills', 'Skills'], ['websites', 'Websites']].forEach(function (pair) {
+    var b = el('button', 'jh-btn', pair[1]);
+    b.type = 'button';
+    b.hidden = true;
+    resumeBtns[pair[0]] = b;
+    resumeActions.appendChild(b);
+  });
+  resumeBox.appendChild(resumeActions);
+  var resumeResult = el('p', 'jh-status');
+  resumeBox.appendChild(resumeResult);
+  body.appendChild(resumeBox);
+
   var writtenBox = el('div', 'jh-written');
   var queueLine = el('p', 'jh-status');
   queueLine.hidden = true;
@@ -610,10 +638,15 @@
 
   var DESC_MISSING_TEXT = 'No job description saved for this job, so written answers are not queued and the resume and cover letter could not be tailored. '
     + 'In Claude Code, save the posting (save_job_description), then press Rescan.';
-  function renderDescHint(forceMissing) {
-    var missing = forceMissing === true || (blocked === false && (ctxJob === null || ctxJob.hasDescription !== true));
-    descLine.hidden = !missing;
-    descLine.textContent = missing ? DESC_MISSING_TEXT : '';
+  var NO_JOB_TEXT = 'No saved job matches this page, so written answers are not queued and the resume and cover letter could not be tailored. '
+    + 'In Claude Code, save this posting (save_discovered_job, then save_job_description), then press Rescan.';
+  var notFoundForced = false;
+  function renderDescHint(forceMissing, forceNotFound) {
+    if (forceNotFound === true) notFoundForced = true;
+    var noJob = notFoundForced || (blocked === false && ctxJob === null);
+    var noDesc = forceMissing === true || (blocked === false && ctxJob !== null && ctxJob.hasDescription !== true);
+    descLine.hidden = !(noJob || noDesc);
+    descLine.textContent = noJob ? NO_JOB_TEXT : noDesc ? DESC_MISSING_TEXT : '';
   }
 
   function renderStage() {
@@ -689,6 +722,65 @@
     renderPaste();
   }
 
+  function resumeList(key) {
+    if (!resumeData || typeof resumeData !== 'object') return [];
+    var v = key === 'work' ? resumeData.experience : key === 'education' ? resumeData.education : key === 'skills' ? resumeData.skills : resumeData.websites;
+    return Array.isArray(v) ? v : [];
+  }
+
+  var RESUME_LABEL = { work: 'Work experience', education: 'Education', skills: 'Skills', websites: 'Websites' };
+
+  function renderResume() {
+    var any = false;
+    Object.keys(resumeBtns).forEach(function (key) {
+      var n = resumeList(key).length;
+      resumeBtns[key].hidden = n === 0;
+      resumeBtns[key].disabled = blocked;
+      resumeBtns[key].textContent = RESUME_LABEL[key] + ' (' + n + ')';
+      if (n > 0) any = true;
+    });
+    resumeBox.hidden = !any;
+  }
+
+  function resumeSummary(key, res) {
+    var label = RESUME_LABEL[key].toLowerCase();
+    if (key === 'work' || key === 'education') {
+      if (res.error) return 'Not filled: ' + res.error + '.';
+      var total = resumeList(key).length;
+      var parts = [];
+      if (res.placed > 0) parts.push('Filled ' + res.placed + ' ' + label + ' entr' + (res.placed === 1 ? 'y' : 'ies'));
+      if (res.present > 0) parts.push(res.present + ' already on the page');
+      if (res.flagged > 0) parts.push(res.flagged + ' field(s) need you');
+      var flagged = (res.details || []).filter(function (d) { return d.outcome === 'flagged' && d.reason; });
+      var text = parts.length > 0 ? parts.join(', ') + '.' : 'Nothing to fill: no empty ' + label + ' block on this page.';
+      if (res.remaining > 0) text += ' ' + res.remaining + ' more of ' + total + ': press the page\u2019s Add button, then press this again.';
+      else if (res.placed === 0 && res.present === 0) text += ' Press the page\u2019s Add button first.';
+      if (flagged.length > 0) text += ' ' + flagged.slice(0, 6).map(function (d) { return d.role + ': ' + d.reason; }).join('; ') + '.';
+      return text;
+    }
+    if (key === 'skills') {
+      if (res.error) return 'Not filled: ' + res.error + '.';
+      return 'Typed ' + res.typed + ' skill(s) and pressed Enter after each' + (res.rejected > 0 ? ', ' + res.rejected + ' rejected' : '') + '. Check they were added.';
+    }
+    return 'Filled ' + res.filled + ' website(s)' + (res.present > 0 ? ', ' + res.present + ' already there' : '') + (res.flagged > 0 ? ', ' + res.flagged + ' flagged' : '') + '. Add another website box on the page for more.';
+  }
+
+  function fillResume(key) {
+    if (blocked || resumeList(key).length === 0) return;
+    var btn = resumeBtns[key];
+    btn.disabled = true;
+    var list = resumeList(key);
+    var work;
+    if (key === 'skills') work = engine.addSkills(document, list);
+    else work = Promise.resolve(key === 'websites' ? engine.fillWebsites(document, list) : engine.fillResumeSectionSlowly(document, key, list));
+    work.then(function (res) {
+      resumeResult.textContent = resumeSummary(key, res || {});
+      scanned = engine.extractFields(document);
+      renderFields();
+      renderStatus('');
+    }).then(function () { btn.disabled = blocked; }, function () { btn.disabled = blocked; resumeResult.textContent = 'Not filled: the page rejected it.'; });
+  }
+
   // ---------------------------------------------------------------- actions
 
   function currentInfo() {
@@ -710,6 +802,7 @@
     info = currentInfo();
     blocked = isBlocked(info, scanned.length);
     renderStage();
+    renderResume();
     renderFields();
     renderStatus('');
     renderPaste();
@@ -749,14 +842,17 @@
         }
         profile = null;
         artifacts = null;
+        resumeData = null;
         renderStatus('Jobhunt service not reachable.');
         renderArtifacts();
+        renderResume();
         return false;
       }
       if (dir !== '') chosenDir = dir;
       profile = ctx.profile && typeof ctx.profile === 'object' ? ctx.profile : null;
       artifacts = ctx.artifacts && typeof ctx.artifacts === 'object' ? ctx.artifacts : null;
       ctxJob = ctx.job && typeof ctx.job === 'object' ? ctx.job : null;
+      resumeData = ctx.resumeData && typeof ctx.resumeData === 'object' ? ctx.resumeData : null;
       var known = ctx.application && typeof ctx.application === 'object' ? ctx.application : null;
       if (known && typeof known.id === 'string' && known.id !== '' && applicationId === null) {
         applicationId = known.id;
@@ -764,8 +860,10 @@
       }
       fillBtn.disabled = blocked || profile === null || scanned.length === 0;
       renderStatus(profile === null ? 'No Apply Profile saved yet.' : '');
+      notFoundForced = false;
       renderDescHint(false);
       renderArtifacts();
+      renderResume();
       renderFields();
       return true;
     });
@@ -833,6 +931,10 @@
     // A folder the user confirmed is the only non-exact match whose resume may feed a draft.
     if (chosenDir !== '') req.dir = chosenDir;
     return relay({ type: 'jobhunt:apply', op: 'enqueue', body: req }).then(function (res) {
+      if (res && res.ok === true && res.status === 409 && res.body && res.body.code === 'JOB_NOT_FOUND') {
+        renderDescHint(false, true);
+        return;
+      }
       if (res && res.ok === true && res.status === 409 && res.body && res.body.code === 'JOB_DESCRIPTION_MISSING') {
         renderDescHint(true);
         return;
@@ -1140,6 +1242,7 @@
   on(attachCoverBtn, 'click', function () { attach('cover_letter_file', artifacts && artifacts.coverLetterFile, attachCoverBtn); });
   on(pasteBtn, 'click', function () { pasteCover(); });
   on(pickBtn, 'click', function () { useFolder(); });
+  Object.keys(resumeBtns).forEach(function (key) { on(resumeBtns[key], 'click', function () { fillResume(key); }); });
   on(refreshBtn, 'click', function () { refreshDrafts(); });
 
   // ---------------------------------------------------------------- mounting

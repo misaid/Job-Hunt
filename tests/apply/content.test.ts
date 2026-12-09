@@ -156,6 +156,8 @@ interface Script {
   enqueue?: (msg: any) => any;
   reject?: (msg: any) => any;
   prefill?: Record<string, string>;
+  resumeData?: any;
+  extraHtml?: string;
 }
 
 function matchedArtifacts(extra: Record<string, unknown> = {}) {
@@ -163,7 +165,7 @@ function matchedArtifacts(extra: Record<string, unknown> = {}) {
 }
 
 function mountApply(script: Script = {}) {
-  const dom = new JSDOM(APPLY_FORM, { runScripts: 'outside-only', url: `${URL_NO_QUERY}?gh_src=abc` });
+  const dom = new JSDOM(script.extraHtml ? APPLY_FORM.replace('</form>', `${script.extraHtml}</form>`) : APPLY_FORM, { runScripts: 'outside-only', url: `${URL_NO_QUERY}?gh_src=abc` });
   const win = dom.window as any;
   stubFileApis(win);
   // Route the page timers through the test's clock.
@@ -180,6 +182,7 @@ function mountApply(script: Script = {}) {
           artifacts: script.artifacts ?? matchedArtifacts(),
           job: script.job ?? null,
           application: script.application ?? null,
+          resumeData: script.resumeData ?? null,
         });
       case 'application': return reply({ id: 'app_1', ...msg.body, status: msg.body.status ?? 'drafting' });
       case 'enqueue': if (script.enqueue) return script.enqueue(msg); return reply({ queued: msg.body.fields.map((f: any) => ({ id: `d_${f.id}`, fieldId: f.id })), skipped: [] });
@@ -323,7 +326,8 @@ describe('apply panel application record and draft queue', () => {
 
     const unknown = mountApply({ job: null });
     await flush();
-    expect(panelText(unknown.doc)).toContain('No job description saved for this job');
+    expect(panelText(unknown.doc)).toContain('No saved job matches this page');
+    expect(panelText(unknown.doc)).not.toContain('No job description saved');
 
     const saved = mountApply({ job: { id: 'job_7', title: 'Platform Engineer', company: 'Acme Inc', url: URL_NO_QUERY, hasDescription: true } });
     await flush();
@@ -714,5 +718,49 @@ describe('apply panel folder confirmation', () => {
     await flush();
     expect(ops('context')).toHaveLength(1);
     expect(JSON.stringify(ops('context'))).not.toContain('secret-2026-01-01');
+  });
+});
+
+describe('apply panel resume sections', () => {
+  const resumeData = {
+    experience: [
+      { title: 'Software Developer', company: 'Freelance', location: 'Remote', start: '2026-07', end: '', current: true, bullets: ['Built things'] },
+      { title: 'Analyst', company: 'Nexzones', location: 'Edmonton', start: '2024-09', end: '2024-12', current: false, bullets: ['Did analysis'] },
+    ],
+    education: [{ school: 'University of Alberta', location: '', degree: 'B.Sc.', field: 'Computer Science', start: '2022-09', end: '2025-06' }],
+    skills: ['TypeScript'],
+    websites: [],
+  };
+  const WORK = '<div><label for="jt">Job Title*</label><input id="jt" type="text"><label for="jc">Company*</label><input id="jc" type="text"><label for="jf">From* current value is MM/YYYY</label><input id="jf" type="text" placeholder="MM/YYYY"></div>';
+
+  it('shows nothing when the service sent no resume data', async () => {
+    const { doc } = mountApply({ extraHtml: WORK });
+    await flush();
+    expect((rootOf(doc).querySelectorAll('.jh-artifacts')[1] as HTMLElement).hidden).toBe(true);
+  });
+
+  it('fills the empty work block on click and asks for Add when more entries remain', async () => {
+    const { win, doc, pageClicks, nativeClick } = mountApply({ resumeData, extraHtml: WORK });
+    await flush();
+    expect(panelText(doc)).toContain('From your resume');
+    expect(button(doc, 'Websites (0)').hidden).toBe(true);
+    press(win, button(doc, 'Work experience (2)'));
+    await new Promise((r) => setTimeout(r, 1500));
+    await flush();
+    expect(val(doc, 'jt')).toBe('Software Developer');
+    expect(val(doc, 'jc')).toBe('Freelance');
+    expect(val(doc, 'jf')).toBe('07/2026');
+    expect(panelText(doc)).toContain('Filled 1 work experience entry');
+    expect(panelText(doc)).toContain('1 more of 2');
+    expect(pageClicks).toHaveLength(0);
+    expect(nativeClick).not.toHaveBeenCalled();
+  });
+
+  it('ignores a click the page forged', async () => {
+    const { win, doc } = mountApply({ resumeData, extraHtml: WORK });
+    await flush();
+    forge(win, button(doc, 'Work experience (2)'));
+    await flush();
+    expect(val(doc, 'jt')).toBe('');
   });
 });

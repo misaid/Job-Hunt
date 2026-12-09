@@ -51,7 +51,7 @@ const RULES: Array<{ kind: ApplyFieldKind; re: RegExp; confidence?: FieldMatch['
   // A bare "Location" could be city, region or country; flag it, do not fill it.
   { kind: 'location_city', re: /^location$/, confidence: 'ambiguous' },
   // "State your salary expectations" is not a location: only the bare word or a clear location question.
-  { kind: 'location_state', re: /^(state|province|region|state\/province|state or province)$|\b(your|current|home) (state|province|region)\b/ },
+  { kind: 'location_state', re: /^(state|province|region|territory)( ?(\/|or|and|,) ?(state|province|region|territory))*$|\b(your|current|home) (state|province|region)\b/ },
   { kind: 'location_country', re: /\bcountry\b/ },
   { kind: 'postal', re: /\b(postal|zip)\b/ },
   { kind: 'address', re: /\b(address|street)\b/ },

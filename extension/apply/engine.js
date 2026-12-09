@@ -46,7 +46,7 @@
     // A bare "Location" could be city, region or country; flag it, do not fill it.
     { kind: 'location_city', re: /^location$/, confidence: 'ambiguous' },
     // "State your salary expectations" is not a location: only the bare word or a clear location question.
-    { kind: 'location_state', re: /^(state|province|region|state\/province|state or province)$|\b(your|current|home) (state|province|region)\b/ },
+    { kind: 'location_state', re: /^(state|province|region|territory)( ?(\/|or|and|,) ?(state|province|region|territory))*$|\b(your|current|home) (state|province|region)\b/ },
     { kind: 'location_country', re: /\bcountry\b/ },
     { kind: 'postal', re: /\b(postal|zip)\b/ },
     { kind: 'address', re: /\b(address|street)\b/ },
@@ -524,14 +524,42 @@
     fire(el, 'focusout', true);
   }
 
-  function fillSelect(el, wanted) {
+  // Canada and US region names with their two-letter codes, so a dropdown that lists "AB" or "Alberta (AB)" still matches.
+  var REGION_CODES = {
+    'alberta': 'ab', 'british columbia': 'bc', 'manitoba': 'mb', 'new brunswick': 'nb', 'newfoundland and labrador': 'nl',
+    'nova scotia': 'ns', 'northwest territories': 'nt', 'nunavut': 'nu', 'ontario': 'on', 'prince edward island': 'pe',
+    'quebec': 'qc', 'saskatchewan': 'sk', 'yukon': 'yt',
+    'alabama': 'al', 'alaska': 'ak', 'arizona': 'az', 'arkansas': 'ar', 'california': 'ca', 'colorado': 'co', 'connecticut': 'ct',
+    'delaware': 'de', 'district of columbia': 'dc', 'florida': 'fl', 'georgia': 'ga', 'hawaii': 'hi', 'idaho': 'id', 'illinois': 'il',
+    'indiana': 'in', 'iowa': 'ia', 'kansas': 'ks', 'kentucky': 'ky', 'louisiana': 'la', 'maine': 'me', 'maryland': 'md',
+    'massachusetts': 'ma', 'michigan': 'mi', 'minnesota': 'mn', 'mississippi': 'ms', 'missouri': 'mo', 'montana': 'mt',
+    'nebraska': 'ne', 'nevada': 'nv', 'new hampshire': 'nh', 'new jersey': 'nj', 'new mexico': 'nm', 'new york': 'ny',
+    'north carolina': 'nc', 'north dakota': 'nd', 'ohio': 'oh', 'oklahoma': 'ok', 'oregon': 'or', 'pennsylvania': 'pa',
+    'rhode island': 'ri', 'south carolina': 'sc', 'south dakota': 'sd', 'tennessee': 'tn', 'texas': 'tx', 'utah': 'ut',
+    'vermont': 'vt', 'virginia': 'va', 'washington': 'wa', 'west virginia': 'wv', 'wisconsin': 'wi', 'wyoming': 'wy',
+  };
+
+  /** Does this option text name the wanted region, by name or code, possibly with a prefix or a bracketed code? */
+  function regionOptionMatches(optionText, target) {
+    var t = normalizeLabel(optionText);
+    if (t === target) return true;
+    var code = REGION_CODES[target];
+    if (code === undefined) return false;
+    if (t === code) return true;
+    // "Alberta (AB)", "AB - Alberta", "CA-AB", "Canada - Alberta": drop country words, then name and/or code must remain.
+    var rest = t.split(/[\s/-]+/).filter(function (w) { return w !== '' && ['ca', 'us', 'usa', 'canada', 'united', 'states'].indexOf(w) === -1; }).join(' ');
+    return rest === target || rest === code || rest === target + ' ' + code || rest === code + ' ' + target;
+  }
+
+  function fillSelect(el, wanted, region) {
     var target = normalizeLabel(wanted);
     if (target === '') return 'no matching option';
     var hit = -1;
     for (var i = 0; i < el.options.length; i++) {
       var o = el.options[i];
       if (o.value === '' && cleanText(o.textContent) === '') continue;
-      if (normalizeLabel(o.textContent) !== target) continue;
+      var same = normalizeLabel(o.textContent) === target || (region === true && regionOptionMatches(o.textContent, target));
+      if (!same) continue;
       if (hit !== -1) return 'ambiguous options';
       hit = i;
     }
@@ -584,7 +612,7 @@
 
       var knock = KNOCKOUT_KINDS.indexOf(kind) !== -1;
       if (f.type === 'select') {
-        var problem = fillSelect(el, value);
+        var problem = fillSelect(el, value, kind === 'location_state');
         if (problem) { note(id, kind, 'flagged', problem); continue; }
         note(id, kind, 'filled', knock ? 'knockout-check' : undefined);
         continue;
@@ -681,6 +709,565 @@
     return { ok: true };
   }
 
+  // ---------------------------------------------------------------- resume sections
+
+  // Fills the repeating Work Experience / Education blocks, the skills box and the websites boxes from the
+  // tailored resume. Only ever called from a user click in the panel. Never clicks "Add", never submits.
+  var WORK_ROLES = ['title', 'company', 'current', 'description'];
+  var EDU_ROLES = ['school', 'degree', 'field'];
+  var MAX_DESCRIPTION = 4000;
+
+  function resumeRole(f, el) {
+    var l = String(f.label || '').toLowerCase().replace(/current value is.*$/, '').replace(/[*:]/g, ' ').replace(/\s+/g, ' ').trim();
+    if (f.type === 'checkbox') return /currently|current (job|role|position|employer)|\bpresent\b/.test(l) ? 'current' : '';
+    if (f.type === 'radio' || f.type === 'file') return '';
+    if (/description|responsibilit|duties|accomplishment/.test(l)) return f.type === 'textarea' || f.type === 'text' ? 'description' : '';
+    if (/field of study|major|discipline|area of study/.test(l)) return 'field';
+    if (/school|university|college|institution/.test(l)) return 'school';
+    if (/^degree\b|degree type|level of education/.test(l)) return 'degree';
+    if (/^(job |position |role )?title\b|^position\b|^role\b/.test(l)) return 'title';
+    if (/^(company|employer|organi[sz]ation)\b/.test(l)) return 'company';
+    if (/^(location|city)\b/.test(l)) return 'location';
+    if (/^(from|start)\b/.test(l)) return 'from';
+    if (/^(to|end|graduation)\b/.test(l)) return 'to';
+    return '';
+  }
+
+  /** Workday and a few others split a date into separate month and year boxes. */
+  function dateSegment(el) {
+    var auto = String(el.getAttribute('data-automation-id') || '');
+    var ph = String(el.getAttribute('placeholder') || '').trim();
+    var aria = String(el.getAttribute('aria-label') || '').trim();
+    if (/dateSectionMonth/i.test(auto) || /^mm$/i.test(ph) || /^month$/i.test(aria)) return 'month';
+    if (/dateSectionYear/i.test(auto) || /^yyyy$/i.test(ph) || /^year$/i.test(aria)) return 'year';
+    return '';
+  }
+
+  /** Splits the page's fields into work and education blocks, in document order. */
+  function resumeBlocks() {
+    var blocks = [];
+    var open = null;
+    registry.forEach(function (entry) {
+      var f = entry.field;
+      var el = entry.els[0];
+      var role = resumeRole(f, el);
+      var seg = f.type === 'text' || f.type === 'number' ? dateSegment(el) : '';
+      if (seg !== '') {
+        if (open === null) return;
+        var which = role === 'from' || role === 'to' ? role : (open.segs.from && open.segs.from[seg] ? 'to' : 'from');
+        if (open.segs[which] === undefined) open.segs[which] = {};
+        if (open.segs[which][seg] === undefined) open.segs[which][seg] = { el: el, field: f };
+        return;
+      }
+      if (role === '') return;
+      var section = WORK_ROLES.indexOf(role) !== -1 ? 'work' : EDU_ROLES.indexOf(role) !== -1 ? 'education' : '';
+      if (section !== '' && (open === null || open.section !== section || open.roles[role] !== undefined)) {
+        open = { section: section, roles: {}, segs: {} };
+        blocks.push(open);
+      }
+      if (open === null) return;
+      if (open.roles[role] === undefined) open.roles[role] = { el: el, field: f };
+    });
+    return blocks;
+  }
+
+  /** Writes one date into a block's From or To, whether it is a single box or a month box and a year box. Returns '' or why not. */
+  function fillDate(block, which, raw) {
+    var segs = block.segs[which];
+    if (segs !== undefined) {
+      var m = /^(\d{4})(?:-(\d{2}))?$/.exec(typeof raw === 'string' ? raw : '');
+      if (!m) return 'no date in the resume';
+      if (segs.month && !m[2]) return 'resume has no month';
+      var why = '';
+      if (segs.month) why = typeDate(segs.month.el, segs.month.field, m[2]);
+      if (why === '' && segs.year) why = typeDate(segs.year.el, segs.year.field, m[1]);
+      return why;
+    }
+    var slot = block.roles[which];
+    if (slot === undefined) return null;
+    var d = dateText(raw, slot.el, slot.field);
+    if (d.err) return d.err;
+    return slot.field.type === 'select' || slot.field.type === 'month' || /^\d{4}-\d{2}$/.test(d.value) ? putValue(slot.el, slot.field, d.value) : typeDate(slot.el, slot.field, d.value);
+  }
+
+  /** What the page itself says the date is: Workday keeps "current value is MM/YYYY" in a hidden label of the date group. */
+  function segmentState(segs) {
+    var month = segs.month ? segs.month.el : null;
+    var year = segs.year ? segs.year.el : null;
+    var any = month || year;
+    var doc = any.ownerDocument;
+    var group = any.closest('[role="group"]');
+    var ids = group ? String(group.getAttribute('aria-labelledby') || '').split(/\s+/) : [];
+    for (var i = 0; i < ids.length; i++) {
+      var node = ids[i] === '' ? null : doc.getElementById(ids[i]);
+      var m = node ? /value is\s*([^\s/]+)(?:\s*\/\s*([^\s/]+))?/i.exec(String(node.textContent || '')) : null;
+      if (m) {
+        var first = /^\d+$/.test(m[1]) ? m[1] : '';
+        var second = m[2] !== undefined && /^\d+$/.test(m[2]) ? m[2] : '';
+        return month && year ? { month: first, year: second } : month ? { month: first, year: '' } : { month: '', year: first };
+      }
+    }
+    return { month: month ? String(month.value).replace(/\D/g, '') : '', year: year ? String(year.value).replace(/\D/g, '') : '' };
+  }
+
+  function segmentList(segs) { return [segs.month, segs.year].filter(function (x) { return x !== undefined; }); }
+
+  /** Types month then year the way a person does, one key at a time, letting the page move focus between the boxes. */
+  function typeSegments(segs, month, year) {
+    var chain = Promise.resolve();
+    [[segs.month, month], [segs.year, year]].forEach(function (pair) {
+      if (!pair[0]) return;
+      chain = chain.then(function () {
+        var el = pair[0].el;
+        var win = el.ownerDocument.defaultView;
+        var state = dateBegin(el);
+        var inner = delay(win, DIGIT_PAUSE);
+        pair[1].split('').forEach(function (ch) {
+          inner = inner.then(function () { dateDigit(el, state, ch); return delay(win, DIGIT_PAUSE); });
+        });
+        return inner;
+      });
+    });
+    return chain;
+  }
+
+  /** Sets month and year as values, announcing each as an edit, for pages that read the box instead of the keys. */
+  function setSegments(segs, month, year) {
+    var chain = Promise.resolve();
+    [[segs.month, month], [segs.year, year]].forEach(function (pair) {
+      if (!pair[0]) return;
+      chain = chain.then(function () {
+        var el = pair[0].el;
+        if (typeof el.focus === 'function') el.focus();
+        setNative(el, pair[1]);
+        fire(el, 'input', true);
+        fire(el, 'change', true);
+        return delay(el.ownerDocument.defaultView, DIGIT_PAUSE);
+      });
+    });
+    return chain;
+  }
+
+  function clearSegments(segs) {
+    segmentList(segs).forEach(function (seg) {
+      if (String(seg.el.value) === '') return;
+      setNative(seg.el, '');
+      fire(seg.el, 'input', true);
+      fire(seg.el, 'change', true);
+    });
+  }
+
+  /** Moves focus to the next control on the page, as Tab does, so the page sees the date box lose focus to something else and commits it. */
+  function leaveField(el) {
+    var doc = el.ownerDocument;
+    var group = el.closest('[role="group"]');
+    var all = Array.prototype.slice.call(doc.querySelectorAll('input, textarea, select, button, [tabindex]'));
+    var from = all.indexOf(el);
+    for (var i = from + 1; i < all.length; i++) {
+      var c = all[i];
+      if (group && group.contains(c)) continue;
+      if (c.disabled || c.getAttribute('tabindex') === '-1' || c.type === 'hidden' || isInIgnored(c) || isCaptcha(c)) continue;
+      if (typeof c.focus === 'function') { c.focus(); return; }
+    }
+    if (typeof el.blur === 'function') el.blur();
+  }
+
+  /** Fills split month and year boxes, trying typing first and then plain values, and trusting only what the page reports back. */
+  function fillSegmentsSlowly(segs, month, year) {
+    var any = (segs.month || segs.year).el;
+    var win = any.ownerDocument.defaultView;
+    var guard = '';
+    segmentList(segs).forEach(function (seg) { if (guard === '') guard = dateGuard(seg.el, seg.field, '0'); });
+    if (guard !== '') return Promise.resolve(guard);
+    var attempts = [typeSegments, setSegments];
+    var seen = [];
+    var tried = 0;
+    function matches(st) { return (!segs.month || st.month === month) && (!segs.year || st.year === year); }
+    function next() {
+      if (tried >= attempts.length) return Promise.resolve('date boxes show "' + seen.join('" and "') + '"; type ' + month + '/' + year + ' yourself');
+      var go = attempts[tried++];
+      return go(segs, month, year).then(function () { return delay(win, 250); }).then(function () {
+        var st = segmentState(segs);
+        if (matches(st)) {
+          var last = (segs.year || segs.month).el;
+          segmentList(segs).forEach(function (seg) { fire(seg.el, 'change', true); });
+          leaveField(last);
+          return delay(win, 250).then(function () { return matches(segmentState(segs)) ? '' : 'the page cleared the date; type ' + month + '/' + year + ' yourself'; });
+        }
+        seen.push((st.month || 'MM') + '/' + (st.year || 'YYYY'));
+        clearSegments(segs);
+        return delay(win, DIGIT_PAUSE).then(next);
+      });
+    }
+    return next();
+  }
+
+  /** The same as fillDate, typing slowly. Resolves to null, '' or why not. */
+  function fillDateSlowly(block, which, raw) {
+    var segs = block.segs[which];
+    if (segs !== undefined) {
+      var m = /^(\d{4})(?:-(\d{2}))?$/.exec(typeof raw === 'string' ? raw : '');
+      if (!m) return Promise.resolve('no date in the resume');
+      if (segs.month && !m[2]) return Promise.resolve('resume has no month');
+      return fillSegmentsSlowly(segs, m[2] || '', m[1]);
+    }
+    var slot = block.roles[which];
+    if (slot === undefined) return Promise.resolve(null);
+    var d = dateText(raw, slot.el, slot.field);
+    if (d.err) return Promise.resolve(d.err);
+    if (slot.field.type === 'select' || slot.field.type === 'month' || /^\d{4}-\d{2}$/.test(d.value)) return Promise.resolve(putValue(slot.el, slot.field, d.value));
+    return typeDateSlowly(slot.el, slot.field, d.value);
+  }
+
+  function dateText(raw, el, f) {
+    if (typeof raw !== 'string' || raw === '') return { err: 'no date in the resume' };
+    var m = /^(\d{4})(?:-(\d{2}))?$/.exec(raw);
+    if (!m) return { err: 'unreadable date' };
+    var year = m[1];
+    var month = m[2];
+    var hint = (String(el.getAttribute('placeholder') || '') + ' ' + String(f.label || '') + ' ' + String(el.getAttribute('aria-label') || '')).toLowerCase();
+    if (el.tagName === 'INPUT' && f.type === 'month') return month ? { value: year + '-' + month } : { err: 'resume has no month' };
+    if (/yyyy.?mm/.test(hint)) return month ? { value: year + '-' + month } : { err: 'resume has no month' };
+    // A box that only asks for a year ("current value is YYYY") never gets a month.
+    if (/yyyy|\byear\b/.test(hint) && !/\bmm\b|mm\/|month/.test(hint)) return { value: year };
+    // MM/YYYY is what the pages that show a hint use, and the safest guess when they show none.
+    return month ? { value: month + '/' + year } : { err: 'resume has no month' };
+  }
+
+  function putValue(el, f, value) {
+    if (!el.isConnected || isCaptcha(el) || isInIgnored(el)) return 'not fillable';
+    if (el.disabled || el.readOnly) return 'disabled or read-only';
+    if (f.type === 'select') return fillSelect(el, value, false);
+    if (TEXT_TYPES.indexOf(f.type) === -1) return 'unsupported field type';
+    if (el.maxLength > 0 && value.length > el.maxLength) return 'longer than the field allows';
+    setNative(el, value);
+    if (String(el.value) !== value) { setNative(el, ''); return 'field rejected the value'; }
+    announce(el);
+    return '';
+  }
+
+  var DIGIT_PAUSE = 90;
+  function delay(win, ms) { return new Promise(function (resolve) { win.setTimeout(resolve, ms); }); }
+
+  /**
+   * Dates are typed one digit at a time. Workday's date boxes ignore a value that is only assigned; they take digits typed into
+   * them, add the slash after the month, and re-render in between, so the slow path waits between digits.
+   */
+  function dateGuard(el, f, value) {
+    if (!el.isConnected || isCaptcha(el) || isInIgnored(el)) return 'not fillable';
+    if (el.disabled || el.readOnly) return 'disabled or read-only';
+    if (TEXT_TYPES.indexOf(f.type) === -1) return 'unsupported field type';
+    if (el.maxLength > 0 && value.replace(/\D/g, '').length > el.maxLength) return 'longer than the field allows';
+    return '';
+  }
+
+  function dateBegin(el) {
+    var doc = el.ownerDocument;
+    var win = doc.defaultView;
+    if (typeof el.focus === 'function') el.focus();
+    // The browser's own text insertion keeps the caret and fires the events a person's typing does; synthetic keys are the fallback.
+    var state = { native: typeof doc.execCommand === 'function' && typeof el.select === 'function' };
+    if (state.native) {
+      el.select();
+      try { doc.execCommand('delete', false); } catch (e) { state.native = false; }
+    }
+    if (String(el.value) !== '') {
+      setNative(el, '');
+      el.dispatchEvent(new win.InputEvent('input', { bubbles: true, inputType: 'deleteContentBackward' }));
+    }
+    return state;
+  }
+
+  function dateDigit(el, state, ch) {
+    var doc = el.ownerDocument;
+    var win = doc.defaultView;
+    var code = 48 + Number(ch);
+    if (doc.activeElement !== el && typeof el.focus === 'function') el.focus();
+    var keyInit = { key: ch, code: 'Digit' + ch, keyCode: code, which: code, bubbles: true, cancelable: true };
+    // Some date widgets keep their own state from the key itself and cancel the key; others read the typed text. Do what a keyboard does.
+    var handled = !el.dispatchEvent(new win.KeyboardEvent('keydown', keyInit));
+    if (!handled) {
+      el.dispatchEvent(new win.KeyboardEvent('keypress', { key: ch, code: 'Digit' + ch, keyCode: code, charCode: code, which: code, bubbles: true, cancelable: true }));
+      var inserted = false;
+      if (state.native) {
+        try { inserted = doc.execCommand('insertText', false, ch); } catch (e) { inserted = false; }
+        if (!inserted) state.native = false;
+      }
+      if (!inserted) {
+        var before = new win.InputEvent('beforeinput', { data: ch, inputType: 'insertText', bubbles: true, cancelable: true });
+        if (el.dispatchEvent(before)) {
+          setNative(el, String(el.value) + ch);
+          el.dispatchEvent(new win.InputEvent('input', { data: ch, inputType: 'insertText', bubbles: true }));
+        }
+      }
+    }
+    el.dispatchEvent(new win.KeyboardEvent('keyup', keyInit));
+  }
+
+  function dateFinish(el, value) {
+    var win = el.ownerDocument.defaultView;
+    var digits = value.replace(/\D/g, '');
+    if (String(el.value).replace(/\D/g, '') !== digits) {
+      // Leave the page's own state clean rather than half a date.
+      var took = String(el.value || '');
+      if (typeof el.select === 'function') el.select();
+      setNative(el, '');
+      el.dispatchEvent(new win.InputEvent('input', { bubbles: true, inputType: 'deleteContentBackward' }));
+      announce(el);
+      return 'date box took only "' + took + '"; type ' + value + ' yourself';
+    }
+    if (String(el.value) !== value && value.length !== digits.length) {
+      // The page kept bare digits; give it the formatted date it asked for.
+      setNative(el, value);
+      el.dispatchEvent(new win.InputEvent('input', { data: value, inputType: 'insertText', bubbles: true }));
+    }
+    fire(el, 'change', true);
+    // A real blur, as when the person clicks away, is what commits the date in the page.
+    if (typeof el.blur === 'function') el.blur(); else announce(el);
+    return '';
+  }
+
+  function typeDate(el, f, value) {
+    var why = dateGuard(el, f, value);
+    if (why !== '') return why;
+    var digits = value.replace(/\D/g, '');
+    var state = dateBegin(el);
+    for (var i = 0; i < digits.length; i++) dateDigit(el, state, digits.charAt(i));
+    return dateFinish(el, value);
+  }
+
+  /** The same as typeDate, with a pause after each digit. Resolves to '' or why not. */
+  function typeDateSlowly(el, f, value) {
+    var why = dateGuard(el, f, value);
+    if (why !== '') return Promise.resolve(why);
+    var win = el.ownerDocument.defaultView;
+    var digits = value.replace(/\D/g, '');
+    var state = dateBegin(el);
+    var chain = delay(win, DIGIT_PAUSE);
+    digits.split('').forEach(function (ch) {
+      chain = chain.then(function () { dateDigit(el, state, ch); return delay(win, DIGIT_PAUSE); });
+    });
+    return chain.then(function () { return dateFinish(el, value); }).then(function (why) {
+      if (why !== '') return why;
+      // The value has to survive the page's own commit.
+      return delay(win, 250).then(function () {
+        return !el.isConnected || String(el.value).replace(/\D/g, '') === digits ? '' : 'the page cleared the date; type ' + value + ' yourself';
+      });
+    });
+  }
+
+  var DEGREE_NAMES = {
+    bsc: 'Bachelor of Science', bs: 'Bachelor of Science', ba: 'Bachelor of Arts', beng: 'Bachelor of Engineering',
+    bcom: 'Bachelor of Commerce', bba: 'Bachelor of Business Administration', btech: 'Bachelor of Technology',
+    msc: 'Master of Science', ms: 'Master of Science', ma: 'Master of Arts', meng: 'Master of Engineering',
+    mba: 'Master of Business Administration', mtech: 'Master of Technology',
+  };
+
+  /** "Bachelor of Science in Computer Science" -> "Bachelor of Science"; "B.Sc." -> "Bachelor of Science". */
+  function degreeName(degree) {
+    var d = String(degree || '').replace(/\s+/g, ' ').trim().replace(/\s+in\s+.*$/i, '').trim();
+    var code = d.toLowerCase().replace(/[.\s]/g, '');
+    return DEGREE_NAMES[code] !== undefined ? DEGREE_NAMES[code] : d;
+  }
+
+  function descriptionText(bullets, limit) {
+    var lines = [];
+    var size = 0;
+    for (var i = 0; i < bullets.length; i++) {
+      var line = '- ' + bullets[i];
+      if (size + line.length + 1 > limit) break;
+      lines.push(line);
+      size += line.length + 1;
+    }
+    return lines.join('\n');
+  }
+
+  function section(key) {
+    var s = String(key || '');
+    return s === 'work' || s === 'education' ? s : '';
+  }
+
+  function addNote(res, role, outcome, reason) {
+    res[outcome] += 1;
+    var d = { role: role, outcome: outcome };
+    if (reason) d.reason = reason;
+    res.details.push(d);
+  }
+
+  // These take their own arguments because the loop below reuses its variables for the next entry.
+  function queueDate(later, block, which, raw) {
+    later.jobs.push({ role: which, run: function () { return fillDateSlowly(block, which, raw); } });
+  }
+
+  function queueDescription(later, slot, text) {
+    later.jobs.push({ role: 'description', run: function () {
+      var w = putValue(slot.el, slot.field, text);
+      if (w === '') later.kept.push({ role: 'description', el: slot.el, field: slot.field, value: text });
+      return Promise.resolve(w);
+    } });
+  }
+
+  function fillResumeSection(doc, which, entries, later) {
+    var sec = section(which);
+    var res = { filled: 0, flagged: 0, placed: 0, present: 0, remaining: 0, details: [] };
+    if (sec === '' || !Array.isArray(entries)) { res.error = 'unknown section'; return res; }
+    extractFields(doc);
+    var blocks = resumeBlocks().filter(function (b) { return b.section === sec; });
+    var anchor = sec === 'work' ? 'title' : 'school';
+    function anchorValue(b) { var r = b.roles[anchor]; return r ? normalizeLabel(String(r.el.value || '')) : ''; }
+    function note(role, outcome, reason) { addNote(res, role, outcome, reason); }
+
+    for (var i = 0; i < entries.length; i++) {
+      var e = entries[i];
+      if (!e || typeof e !== 'object') continue;
+      var key = normalizeLabel(String(sec === 'work' ? e.title : e.school || ''));
+      if (key === '') continue;
+      var already = blocks.some(function (b) { return anchorValue(b) === key; });
+      if (already) { res.present += 1; continue; }
+      var target = blocks.filter(function (b) { return b.roles[anchor] !== undefined && anchorValue(b) === ''; })[0];
+      if (!target) { res.remaining = entries.slice(i).filter(function (x) { return x && typeof x === 'object'; }).length; break; }
+
+      var values = sec === 'work'
+        ? { title: e.title, company: e.company, location: e.location }
+        : { school: e.school, degree: degreeName(e.degree), field: e.field, location: e.location };
+      // Checkboxes are never set by the extension (it never clicks), so a current role is left for the user to tick.
+      if (sec === 'work' && e.current === true && target.roles.current) note('current', 'flagged', 'tick "I currently work here" yourself');
+      Object.keys(values).forEach(function (role) {
+        var slot = target.roles[role];
+        var v = typeof values[role] === 'string' ? values[role].trim() : '';
+        if (v === '') return;
+        // Dropdown buttons are not form controls the extension can see; custom pickers need a click on an option.
+        if (!slot) {
+          if (role === 'degree' || role === 'field') note(role, 'flagged', 'pick "' + v + '" from the dropdown yourself');
+          return;
+        }
+        if (/items? selected/i.test(String(slot.field.label))) { note(role, 'flagged', 'pick "' + v + '" from the dropdown yourself'); return; }
+        var why = putValue(slot.el, slot.field, v);
+        note(role, why ? 'flagged' : 'filled', why);
+        if (why === '' && later) later.kept.push({ role: role, el: slot.el, field: slot.field, value: v });
+      });
+      var dates = [['from', e.start]];
+      if (!(sec === 'work' && e.current === true)) dates.push(['to', e.end]);
+      dates.forEach(function (pair) {
+        if (later) {
+          if (target.segs[pair[0]] !== undefined || target.roles[pair[0]] !== undefined) queueDate(later, target, pair[0], pair[1]);
+          return;
+        }
+        var dWhy = fillDate(target, pair[0], pair[1]);
+        if (dWhy !== null) note(pair[0], dWhy ? 'flagged' : 'filled', dWhy);
+      });
+      var desc = target.roles.description;
+      if (sec === 'work' && desc && Array.isArray(e.bullets) && e.bullets.length > 0) {
+        var limit = desc.el.maxLength > 0 ? desc.el.maxLength : MAX_DESCRIPTION;
+        var text = descriptionText(e.bullets.filter(function (b) { return typeof b === 'string' && b.trim() !== ''; }), limit);
+        if (later && text !== '') {
+          // Typing a date can make the page redraw the entry, so the description goes in after the dates.
+          queueDescription(later, desc, text);
+        } else {
+          var why3 = text === '' ? 'no bullet fits the field' : putValue(desc.el, desc.field, text);
+          note('description', why3 ? 'flagged' : 'filled', why3);
+        }
+      }
+      res.placed += 1;
+      // The next entry must see this block as taken.
+      blocks = resumeBlocks().filter(function (b) { return b.section === sec; });
+    }
+    extractFields(doc);
+    return res;
+  }
+
+  /** Fills a resume section, typing the dates slowly so a masked date box can keep up, then checks nothing was wiped. */
+  function fillResumeSectionSlowly(doc, which, entries) {
+    var later = { jobs: [], kept: [] };
+    var res = fillResumeSection(doc, which, entries, later);
+    if (res.error) return Promise.resolve(res);
+    var win = doc.defaultView;
+    var chain = Promise.resolve();
+    later.jobs.forEach(function (job) {
+      chain = chain.then(function () { return job.run(); }).then(function (why) {
+        if (why !== null) addNote(res, job.role, why ? 'flagged' : 'filled', why);
+        return delay(win, DIGIT_PAUSE);
+      });
+    });
+    return chain.then(function () {
+      // Pages redraw an entry as it is edited; put back anything they cleared.
+      later.kept.forEach(function (k) {
+        if (!k.el.isConnected || String(k.el.value) === k.value) return;
+        var why = putValue(k.el, k.field, k.value);
+        if (why !== '' || String(k.el.value) !== k.value) {
+          res.filled -= 1;
+          addNote(res, k.role, 'flagged', 'the page cleared it');
+        }
+      });
+      extractFields(doc);
+      return res;
+    });
+  }
+
+  function pressEnter(el) {
+    var win = el.ownerDocument.defaultView;
+    ['keydown', 'keypress', 'keyup'].forEach(function (type) {
+      el.dispatchEvent(new win.KeyboardEvent(type, { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true }));
+    });
+  }
+
+  /** Types each skill into the page's skills box and presses Enter, as the page itself asks. */
+  function addSkills(doc, skills) {
+    var res = { typed: 0, rejected: 0 };
+    if (!Array.isArray(skills)) return Promise.resolve(res);
+    extractFields(doc);
+    var target = null;
+    registry.forEach(function (entry) {
+      var f = entry.field;
+      if (target === null && f.type === 'text' && !f.filled && /\bskills?\b/i.test(f.label)) target = entry;
+    });
+    if (target === null) { res.error = 'no skills box found'; return Promise.resolve(res); }
+    var el = target.els[0];
+    if (!el.isConnected || el.disabled || el.readOnly || isCaptcha(el) || isInIgnored(el)) { res.error = 'skills box not fillable'; return Promise.resolve(res); }
+    var win = doc.defaultView;
+    var list = skills.filter(function (s) { return typeof s === 'string' && s.trim() !== '' && s.length <= 100; }).slice(0, 40);
+    var chain = Promise.resolve();
+    list.forEach(function (skill) {
+      chain = chain.then(function () {
+        el.focus();
+        setNative(el, skill.trim());
+        if (String(el.value) !== skill.trim()) { res.rejected += 1; return undefined; }
+        fire(el, 'input', true);
+        pressEnter(el);
+        res.typed += 1;
+        return delay(win, 60);
+      });
+    });
+    return chain.then(function () { return res; });
+  }
+
+  /** Fills empty website/URL boxes (other than the profile ones) with the resume's links. */
+  function fillWebsites(doc, websites) {
+    var res = { filled: 0, flagged: 0, present: 0 };
+    if (!Array.isArray(websites)) return res;
+    extractFields(doc);
+    var urls = websites.map(function (w) { return w && typeof w.url === 'string' ? w.url : ''; }).filter(Boolean);
+    var onPage = [];
+    registry.forEach(function (entry) { var v = String(entry.els[0].value || '').trim().toLowerCase(); if (v !== '') onPage.push(v.replace(/\/+$/, '')); });
+    var boxes = [];
+    registry.forEach(function (entry) {
+      var f = entry.field;
+      if (f.filled || (f.type !== 'text' && f.type !== 'url')) return;
+      if (f.kind === 'linkedin' || f.kind === 'github') return;
+      if (/^\s*(website|web site|url|link|site)s?\b/i.test(String(f.label).replace(/[*:]/g, ' '))) boxes.push(entry);
+    });
+    urls.forEach(function (url) {
+      var norm = url.toLowerCase().replace(/\/+$/, '');
+      if (/linkedin\.com\/in\//.test(norm)) return;
+      if (onPage.indexOf(norm) !== -1) { res.present += 1; return; }
+      var box = boxes.shift();
+      if (!box) return;
+      var why = putValue(box.els[0], box.field, url);
+      if (why) res.flagged += 1; else res.filled += 1;
+    });
+    return res;
+  }
+
   window.__jobhuntApply = {
     classify: classify,
     normalizeLabel: normalizeLabel,
@@ -689,6 +1276,10 @@
     fillDeterministic: fillDeterministic,
     attachFile: attachFile,
     setNarrativeText: setNarrativeText,
+    fillResumeSection: fillResumeSection,
+    fillResumeSectionSlowly: fillResumeSectionSlowly,
+    addSkills: addSkills,
+    fillWebsites: fillWebsites,
     knockoutWarnings: knockoutWarnings,
     namesOtherCountry: namesOtherCountry,
     countFields: countFields,

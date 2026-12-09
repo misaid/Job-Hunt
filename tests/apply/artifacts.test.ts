@@ -63,9 +63,18 @@ describe('resolveApplyArtifacts', () => {
     expect(resolveApplyArtifacts({ jobsDir, company: 'Acme' })).toMatchObject({ status: 'matched', confidence: 'company', dir: 'acme-2026-12-01' });
   });
 
-  it('does not match a longer company slug that merely starts with the name', () => {
+  it('only offers a folder that starts with the company name for confirmation, never as a match', () => {
     job('acme-labs-2026-12-01');
-    expect(resolveApplyArtifacts({ jobsDir, company: 'Acme' }).status).toBe('none');
+    const r = resolveApplyArtifacts({ jobsDir, company: 'Acme' });
+    expect(r.status).toBe('ambiguous');
+    expect(r.candidates?.map((c) => c.dir)).toEqual(['acme-labs-2026-12-01']);
+    expect(resolveApplyArtifacts({ jobsDir, company: 'Acme', jobId: 'job_x' }).status).toBe('ambiguous');
+  });
+
+  it('prefers an exact company folder over a folder that merely starts with the name', () => {
+    job('acme-labs-2026-12-01');
+    job('acme-2026-12-02');
+    expect(resolveApplyArtifacts({ jobsDir, company: 'Acme' })).toMatchObject({ status: 'matched', dir: 'acme-2026-12-02' });
   });
 
   it('never picks latest: two dated folders are ambiguous, newest first', () => {

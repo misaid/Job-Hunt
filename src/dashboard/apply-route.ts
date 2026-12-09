@@ -4,7 +4,7 @@ import path from 'node:path';
 import { z } from 'zod';
 import type { Config } from '../config.js';
 import { AppError } from '../errors.js';
-import { readApplyArtifact, readResumeBullets, resolveApplyArtifacts } from '../apply/artifacts.js';
+import { readApplyArtifact, readResumeBullets, readResumeData, resolveApplyArtifacts } from '../apply/artifacts.js';
 import { isNarrativeField } from '../apply/classify.js';
 import { buildDraftRequestPayload } from '../apply/drafts.js';
 import type { ApplyApplication, ApplyDraftRequest, ApplyDraftStatus, ApplyProfile } from '../apply/types.js';
@@ -91,15 +91,26 @@ function badRequest(res: http.ServerResponse, json: ApplyRouteContext['json'], m
   json(res, 400, { error: message, code: 'INVALID_INPUT' });
 }
 
+/** The posting page and its apply form are one job: Lever, Workday and others add /apply (or /apply/applyManually) to the same URL. */
+function postingKey(raw: string): string {
+  return normalizeUrl(raw).replace(/\/(apply|application)(\/[^?]*)?(?=\?|$)/i, '');
+}
+
 function findJob(store: Store, jobId: string | undefined, url: string | undefined): Job | null {
   const jobs = store.raw().jobs;
   if (jobId) {
     const byId = jobs.find((j) => j.id === jobId);
     if (byId) return byId;
   }
-  const key = url ? normalizeUrl(url) : '';
+  const key = url ? postingKey(url) : '';
   if (key === '') return null;
-  const hits = jobs.filter((j) => normalizeUrl(j.url) === key);
+  const hits = jobs.filter((j) => postingKey(j.url) === key);
+  if (hits.length === 0) {
+    // A saved application ties an ATS page (often not the url the job was found at) to its job.
+    const linked = new Set(store.listApplyApplications().filter((a) => a.jobId !== undefined && postingKey(a.url) === key).map((a) => a.jobId));
+    const viaApplication = jobs.filter((j) => linked.has(j.id));
+    return viaApplication.length === 1 ? (viaApplication[0] as Job) : null;
+  }
   return hits.length === 1 ? (hits[0] as Job) : null;
 }
 
@@ -158,6 +169,10 @@ export async function handleApplyRoute(ctx: ApplyRouteContext): Promise<boolean>
           artifacts,
           job: job ? { id: job.id, title: job.title, company: job.company, url: job.url, hasDescription: (job.description ?? '').trim() !== '' } : null,
           application,
+          // Work, education and skills come only from a folder tied to this job or confirmed by the user.
+          resumeData: artifacts.status === 'matched' && artifacts.confidence === 'exact' && artifacts.dir !== undefined
+            ? readResumeData(jobsDir, artifacts.dir, artifacts.resumeFile)
+            : null,
         });
         return true;
       }
@@ -193,7 +208,15 @@ export async function handleApplyRoute(ctx: ApplyRouteContext): Promise<boolean>
         const excerpt = trusted ? (artifacts.coverLetterText ?? '').slice(0, COVER_LETTER_EXCERPT) : '';
 
         // Hard gate: a written answer drafted without the posting text is guesswork, so nothing is queued.
-        if ((job?.description ?? '').trim() === '') {
+        if (job === null) {
+          json(res, 409, {
+            error: 'No saved job matches this page, so no written answers were queued.',
+            code: 'JOB_NOT_FOUND',
+            hint: 'In Claude Code, save this posting (save_discovered_job, then save_job_description), then rescan this page.',
+          });
+          return true;
+        }
+        if ((job.description ?? '').trim() === '') {
           json(res, 409, {
             error: 'No job description saved for this job, so no written answers were queued.',
             code: 'JOB_DESCRIPTION_MISSING',
