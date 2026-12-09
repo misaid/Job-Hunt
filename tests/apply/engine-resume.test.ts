@@ -401,6 +401,18 @@ describe('Workday split date widget', () => {
     expect(res.filled + res.flagged).toBeGreaterThan(0);
   });
 
+  it('presses the overlay on each date box before typing, as a mouse would', async () => {
+    const withOverlay = html.replace('<input role="spinbutton" aria-label="Month"', '<div data-automation-id="dateSectionMonth-display" tabindex="0">MM</div><input role="spinbutton" aria-label="Month"');
+    const { doc, api } = loadEngine(page(withOverlay));
+    wire(doc, 'keys');
+    const seen: string[] = [];
+    const overlay = doc.querySelector('[data-automation-id="dateSectionMonth-display"]') as HTMLElement;
+    ['mousedown', 'click'].forEach((type) => overlay.addEventListener(type, () => seen.push(type)));
+    (doc.getElementById('sd-m') as HTMLElement).addEventListener('keydown', () => seen.push('key'));
+    await api.fillResumeSectionSlowly(doc, 'work', job);
+    expect(seen.slice(0, 3)).toEqual(['mousedown', 'click', 'key']);
+  });
+
   it('moves focus on to the next control so the page commits the date', async () => {
     const { doc, api } = loadEngine(page(html + '<label for="after">Role Description</label><textarea id="after"></textarea>'));
     wire(doc, 'keys');

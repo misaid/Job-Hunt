@@ -839,12 +839,38 @@
     return String(slot.el.value).replace(/\D/g, '') === d.value.replace(/\D/g, '') ? '' : 'box shows "' + String(slot.el.value) + '"';
   }
 
+  /**
+   * Presses the grey MM / YYYY text laid over a Workday date box, the way a mouse does. A recording of a person's own entry showed
+   * Workday starts every date from that press (mousedown, focus, click), then hands focus to the box. This is only ever sent to the
+   * date box's own overlay inside its date group, never to a button.
+   */
+  function pressOverlay(el) {
+    var doc = el.ownerDocument;
+    var win = doc.defaultView;
+    var group = el.closest('[role="group"]');
+    var id = String(el.getAttribute('data-automation-id') || '');
+    if (!group || !/^dateSection\w+-input$/.test(id)) return false;
+    var shown = group.querySelector('[data-automation-id="' + id.replace(/-input$/, '-display') + '"]');
+    if (!shown || shown.matches('button, [role="button"], a, input, select, textarea')) return false;
+    var init = { bubbles: true, cancelable: true, view: win };
+    ['pointerdown', 'mousedown'].forEach(function (t) { shown.dispatchEvent(new win.MouseEvent(t, init)); });
+    if (typeof shown.focus === 'function' && shown.hasAttribute('tabindex')) shown.focus();
+    ['pointerup', 'mouseup', 'click'].forEach(function (t) { shown.dispatchEvent(new win.MouseEvent(t, init)); });
+    return true;
+  }
+
   /** Types month then year the way a person does, one key at a time, letting the page move focus between the boxes. */
   function typeSegments(segs, month, year) {
     var chain = Promise.resolve();
     [[segs.month, month], [segs.year, year]].forEach(function (pair) {
       if (!pair[0]) return;
       chain = chain.then(function () {
+        var el = pair[0].el;
+        var win = el.ownerDocument.defaultView;
+        // Where the page already handed focus on (month to year), there is nothing to press.
+        var pressed = el.ownerDocument.activeElement !== el && pressOverlay(el);
+        return pressed ? delay(win, DIGIT_PAUSE) : undefined;
+      }).then(function () {
         var el = pair[0].el;
         var win = el.ownerDocument.defaultView;
         var state = dateBegin(el);
