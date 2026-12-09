@@ -346,6 +346,7 @@ describe('Workday split date widget', () => {
       show();
     });
     if (mode === 'keys') { keys(m, 'm', 2, y); keys(y, 'y', 4); } else { values(m, 'm'); values(y, 'y'); }
+    return { drop: () => { state.m = ''; state.y = ''; m.value = ''; y.value = ''; show(); } };
   }
 
   it('types the month, lets the page move on, then types the year', async () => {
@@ -368,6 +369,36 @@ describe('Workday split date widget', () => {
     const { doc, api } = loadEngine(page(html));
     const res = await api.fillResumeSectionSlowly(doc, 'work', job);
     expect(JSON.stringify(res.details)).toContain('type 07/2026 yourself');
+  });
+
+  it('types a date again when the page drops it after the other fields went in', async () => {
+    const { doc, api } = loadEngine(page(html + '<label for="after">Role Description</label><textarea id="after"></textarea>'));
+    const page_ = wire(doc, 'keys');
+    const hidden = doc.getElementById('hidden-sd') as HTMLElement;
+    let wiped = false;
+    // The page throws the uncommitted date away once, a moment after the last field is touched.
+    doc.getElementById('after')!.addEventListener('focusin', () => {
+      if (wiped) return;
+      wiped = true;
+      doc.defaultView!.setTimeout(() => page_.drop(), 100);
+    });
+    const res = await api.fillResumeSectionSlowly(doc, 'work', job);
+    expect(wiped).toBe(true);
+    expect(res.flagged).toBe(0);
+    expect(hidden.textContent).toBe('current value is 07/2026');
+  });
+
+  it('says so when the page keeps dropping the date', async () => {
+    const { doc, api } = loadEngine(page(html + '<label for="after">Role Description</label><textarea id="after"></textarea>'));
+    const page_ = wire(doc, 'keys');
+    doc.getElementById('after')!.addEventListener('focusin', () => {
+      doc.defaultView!.setTimeout(() => page_.drop(), 100);
+    });
+    const res = await api.fillResumeSectionSlowly(doc, 'work', job);
+    const from = res.details.find((d: { role: string }) => d.role === 'from');
+    expect(from.outcome).toBe('flagged');
+    expect(from.reason).toContain('the page cleared the date');
+    expect(res.filled + res.flagged).toBeGreaterThan(0);
   });
 
   it('moves focus on to the next control so the page commits the date', async () => {

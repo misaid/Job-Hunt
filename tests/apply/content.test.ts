@@ -745,7 +745,7 @@ describe('apply panel resume sections', () => {
     expect(panelText(doc)).toContain('From your resume');
     expect(button(doc, 'Websites (0)').hidden).toBe(true);
     press(win, button(doc, 'Work experience (2)'));
-    await new Promise((r) => setTimeout(r, 1500));
+    await new Promise((r) => setTimeout(r, 3000));
     await flush();
     expect(val(doc, 'jt')).toBe('Software Developer');
     expect(val(doc, 'jc')).toBe('Freelance');

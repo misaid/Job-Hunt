@@ -812,6 +812,33 @@
 
   function segmentList(segs) { return [segs.month, segs.year].filter(function (x) { return x !== undefined; }); }
 
+  /** What the page and the boxes say right now, for a note the user can act on. */
+  function segmentReport(segs) {
+    var st = segmentState(segs);
+    var shown = segs.month && segs.year ? (st.month || 'MM') + '/' + (st.year || 'YYYY') : segs.month ? st.month || 'MM' : st.year || 'YYYY';
+    var boxes = segmentList(segs).map(function (seg) { return '"' + String(seg.el.value) + '"'; }).join(' and ');
+    return 'page says ' + shown + ', boxes hold ' + boxes;
+  }
+
+  /** '' while the page still shows the date, otherwise what it shows instead. */
+  function dateHolds(block, which, raw) {
+    if (!block) return 'the entry is gone';
+    var m = /^(\d{4})(?:-(\d{2}))?$/.exec(typeof raw === 'string' ? raw : '');
+    if (!m) return '';
+    var segs = block.segs[which];
+    if (segs !== undefined) {
+      if (!(segs.month || segs.year).el.isConnected) return 'the page redrew the boxes';
+      var st = segmentState(segs);
+      return (!segs.month || st.month === m[2]) && (!segs.year || st.year === m[1]) ? '' : segmentReport(segs);
+    }
+    var slot = block.roles[which];
+    if (!slot) return '';
+    if (!slot.el.isConnected) return 'the page redrew the box';
+    var d = dateText(raw, slot.el, slot.field);
+    if (d.err || slot.field.type === 'select' || slot.field.type === 'month' || /^\d{4}-\d{2}$/.test(d.value)) return '';
+    return String(slot.el.value).replace(/\D/g, '') === d.value.replace(/\D/g, '') ? '' : 'box shows "' + String(slot.el.value) + '"';
+  }
+
   /** Types month then year the way a person does, one key at a time, letting the page move focus between the boxes. */
   function typeSegments(segs, month, year) {
     var chain = Promise.resolve();
@@ -857,19 +884,38 @@
     });
   }
 
-  /** Moves focus to the next control on the page, as Tab does, so the page sees the date box lose focus to something else and commits it. */
+  /**
+   * Moves focus to the next control on the page, as Tab does, so the page sees the date box lose focus to something else and commits it.
+   * Chrome sends no focus events while the page's window is not the focused one, so they are sent by hand then.
+   */
   function leaveField(el) {
     var doc = el.ownerDocument;
+    var win = doc.defaultView;
     var group = el.closest('[role="group"]');
     var all = Array.prototype.slice.call(doc.querySelectorAll('input, textarea, select, button, [tabindex]'));
     var from = all.indexOf(el);
-    for (var i = from + 1; i < all.length; i++) {
+    var next = null;
+    for (var i = from + 1; i < all.length && next === null; i++) {
       var c = all[i];
       if (group && group.contains(c)) continue;
       if (c.disabled || c.getAttribute('tabindex') === '-1' || c.type === 'hidden' || isInIgnored(c) || isCaptcha(c)) continue;
-      if (typeof c.focus === 'function') { c.focus(); return; }
+      if (typeof c.focus === 'function') next = c;
     }
-    if (typeof el.blur === 'function') el.blur();
+    var tab = { key: 'Tab', code: 'Tab', keyCode: 9, which: 9, bubbles: true, cancelable: true };
+    el.dispatchEvent(new win.KeyboardEvent('keydown', tab));
+    el.dispatchEvent(new win.KeyboardEvent('keyup', tab));
+    var unfocused = typeof doc.hasFocus === 'function' && !doc.hasFocus();
+    if (unfocused) {
+      el.dispatchEvent(new win.FocusEvent('blur', { relatedTarget: next }));
+      el.dispatchEvent(new win.FocusEvent('focusout', { bubbles: true, relatedTarget: next }));
+    }
+    if (next !== null) {
+      next.focus();
+      if (unfocused) {
+        next.dispatchEvent(new win.FocusEvent('focus', { relatedTarget: el }));
+        next.dispatchEvent(new win.FocusEvent('focusin', { bubbles: true, relatedTarget: el }));
+      }
+    } else if (typeof el.blur === 'function') el.blur();
   }
 
   /** Fills split month and year boxes, trying typing first and then plain values, and trusting only what the page reports back. */
@@ -904,6 +950,7 @@
 
   /** The same as fillDate, typing slowly. Resolves to null, '' or why not. */
   function fillDateSlowly(block, which, raw) {
+    if (!block) return Promise.resolve('the page redrew the entry');
     var segs = block.segs[which];
     if (segs !== undefined) {
       var m = /^(\d{4})(?:-(\d{2}))?$/.exec(typeof raw === 'string' ? raw : '');
@@ -1095,8 +1142,26 @@
   }
 
   // These take their own arguments because the loop below reuses its variables for the next entry.
-  function queueDate(later, block, which, raw) {
-    later.jobs.push({ role: which, run: function () { return fillDateSlowly(block, which, raw); } });
+  function queueDate(later, locate, which, raw) {
+    later.jobs.push({
+      role: which,
+      detail: null,
+      run: function () { return fillDateSlowly(locate(), which, raw); },
+      hold: function () { return dateHolds(locate(), which, raw); },
+    });
+  }
+
+  /** Finds an entry's block again after the page has redrawn it, by the title or school it was filled with. */
+  function blockLocator(doc, sec, anchor, key, block) {
+    return function () {
+      if (block.roles[anchor] && block.roles[anchor].el.isConnected) return block;
+      extractFields(doc);
+      var found = resumeBlocks().filter(function (b) {
+        return b.section === sec && b.roles[anchor] !== undefined && normalizeLabel(String(b.roles[anchor].el.value || '')) === key;
+      })[0];
+      if (found) block = found;
+      return found || null;
+    };
   }
 
   function queueDescription(later, slot, text) {
@@ -1150,7 +1215,7 @@
       if (!(sec === 'work' && e.current === true)) dates.push(['to', e.end]);
       dates.forEach(function (pair) {
         if (later) {
-          if (target.segs[pair[0]] !== undefined || target.roles[pair[0]] !== undefined) queueDate(later, target, pair[0], pair[1]);
+          if (target.segs[pair[0]] !== undefined || target.roles[pair[0]] !== undefined) queueDate(later, blockLocator(doc, sec, anchor, key, target), pair[0], pair[1]);
           return;
         }
         var dWhy = fillDate(target, pair[0], pair[1]);
@@ -1185,7 +1250,10 @@
     var chain = Promise.resolve();
     later.jobs.forEach(function (job) {
       chain = chain.then(function () { return job.run(); }).then(function (why) {
-        if (why !== null) addNote(res, job.role, why ? 'flagged' : 'filled', why);
+        if (why !== null) {
+          addNote(res, job.role, why ? 'flagged' : 'filled', why);
+          job.detail = res.details[res.details.length - 1];
+        }
         return delay(win, DIGIT_PAUSE);
       });
     });
@@ -1199,9 +1267,42 @@
           addNote(res, k.role, 'flagged', 'the page cleared it');
         }
       });
+      return auditDates(res, later, win);
+    }).then(function () {
       extractFields(doc);
       return res;
     });
+  }
+
+  /**
+   * Looks at every date again once everything else is in, since a page can drop a date a moment after taking it.
+   * A date that went is typed once more, and reported as not done if it goes again.
+   */
+  function auditDates(res, later, win) {
+    var chain = delay(win, 700);
+    later.jobs.forEach(function (job) {
+      if (!job.hold) return;
+      chain = chain.then(function () {
+        var d = job.detail;
+        if (!d) return undefined;
+        var dropped = d.outcome === 'flagged' && /cleared/.test(String(d.reason));
+        if (d.outcome !== 'filled' && !dropped) return undefined;
+        if (d.outcome === 'filled' && job.hold() === '') return undefined;
+        return job.run().then(function (why) {
+          return delay(win, 700).then(function () {
+            var seen = why === '' ? job.hold() : why;
+            if (seen === '') {
+              if (d.outcome === 'flagged') { res.flagged -= 1; res.filled += 1; d.outcome = 'filled'; delete d.reason; }
+              return;
+            }
+            if (d.outcome === 'filled') { res.filled -= 1; res.flagged += 1; }
+            d.outcome = 'flagged';
+            d.reason = 'the page cleared the date (' + seen + '); type it yourself';
+          });
+        });
+      });
+    });
+    return chain;
   }
 
   function pressEnter(el) {
