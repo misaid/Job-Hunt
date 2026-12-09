@@ -4,7 +4,7 @@ import path from 'node:path';
 import { z } from 'zod';
 import type { Config } from '../config.js';
 import { AppError } from '../errors.js';
-import { readApplyArtifact, resolveApplyArtifacts } from '../apply/artifacts.js';
+import { readApplyArtifact, readResumeBullets, resolveApplyArtifacts } from '../apply/artifacts.js';
 import { isNarrativeField } from '../apply/classify.js';
 import { buildDraftRequestPayload } from '../apply/drafts.js';
 import type { ApplyApplication, ApplyDraftRequest, ApplyDraftStatus, ApplyProfile } from '../apply/types.js';
@@ -35,7 +35,6 @@ const MAX_FIELDS = 20;
 const MAX_LIST = 100;
 const MAX_BULLETS = 8;
 const MAX_FACTS = 12;
-const MAX_TEXT_BYTES = 1024 * 1024;
 const COVER_LETTER_EXCERPT = 800;
 const DRAFT_STATUSES = ['queued', 'drafting', 'needs_review', 'failed', 'accepted', 'cancelled'] as const satisfies readonly ApplyDraftStatus[];
 const CANCELLABLE: readonly ApplyDraftStatus[] = ['queued', 'drafting', 'needs_review'];
@@ -108,23 +107,6 @@ function latestApplication(store: Store, jobId: string | undefined, url: string 
   const key = url ? normalizeUrl(url) : '';
   const rows = store.listApplyApplications();
   return rows.find((a) => (jobId !== undefined && a.jobId === jobId) || (key !== '' && normalizeUrl(a.url) === key)) ?? null;
-}
-
-function readCappedText(file: string): string | undefined {
-  try {
-    const st = fs.lstatSync(file);
-    if (!st.isFile() || st.size > MAX_TEXT_BYTES) return undefined;
-    return fs.readFileSync(file, 'utf8');
-  } catch {
-    return undefined;
-  }
-}
-
-function resumeBullets(jobsDir: string, dir: string | undefined): string[] {
-  if (!dir) return [];
-  const text = readCappedText(path.join(jobsDir, dir, 'resume.md'));
-  if (text === undefined) return [];
-  return text.split(/\r?\n/).map((l) => l.trim()).filter((l) => l.startsWith('-') || l.startsWith('*')).slice(0, MAX_BULLETS);
 }
 
 /** Short "Label: value" facts from the few profile fields that help an answer; no name, contact or id fields. */
@@ -207,7 +189,7 @@ export async function handleApplyRoute(ctx: ApplyRouteContext): Promise<boolean>
         const trusted = artifacts.status === 'matched' && (artifacts.confidence === 'exact' || confirmedDir !== undefined);
         const matchedDir = trusted ? artifacts.dir : undefined;
         const facts = profileFacts(store.getApplyProfile());
-        const bullets = resumeBullets(jobsDir, matchedDir);
+        const bullets = matchedDir ? readResumeBullets(jobsDir, matchedDir, artifacts.resumeFile, MAX_BULLETS) : [];
         const excerpt = trusted ? (artifacts.coverLetterText ?? '').slice(0, COVER_LETTER_EXCERPT) : '';
 
         // Hard gate: a written answer drafted without the posting text is guesswork, so nothing is queued.

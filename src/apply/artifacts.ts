@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { AppError } from '../errors.js';
+import { coverLetterFromTex, resumeBulletsFromTex } from './latex.js';
 
 export interface ApplyArtifactCandidate { dir: string; company: string; date: string }
 
@@ -93,6 +94,58 @@ function pickOne(names: string[], preferred: (n: string) => boolean): string | u
   return 'ambiguous';
 }
 
+function stem(file: string): string {
+  return file.replace(/\.[^.]+$/, '').toLowerCase();
+}
+
+/** Picks the `.tex` that belongs with the chosen PDF (same name), else the one conventional or sole candidate. */
+function pickTex(files: string[], chosenPdf: string | undefined, conventional: string, isKind: (lower: string) => boolean): string | undefined {
+  const texes = files.filter((f) => f.toLowerCase().endsWith('.tex'));
+  if (chosenPdf !== undefined) {
+    const twin = texes.find((f) => stem(f) === stem(chosenPdf));
+    if (twin) return twin;
+  }
+  const exact = texes.find((f) => f.toLowerCase() === conventional);
+  if (exact) return exact;
+  const kind = texes.filter((f) => isKind(f.toLowerCase()));
+  return kind.length === 1 ? kind[0] : undefined;
+}
+
+function readCoverLetterText(base: string, files: string[], coverPdf: string | undefined): string | undefined {
+  for (const name of ['cover-letter.md', 'cover-letter.txt']) {
+    if (!files.includes(name)) continue;
+    const text = readTextFile(path.join(base, name))?.trim();
+    if (text) return text;
+  }
+  const tex = pickTex(files, coverPdf, 'cover-letter.tex', (l) => /cover[-_ ]?letter/.test(l) && !l.includes('body'));
+  if (tex === undefined) return undefined;
+  const raw = readTextFile(path.join(base, tex));
+  return raw === undefined ? undefined : coverLetterFromTex(raw);
+}
+
+/**
+ * Bullet lines from the job's tailored resume, in document order and capped at `max`.
+ * Reads `resume.md` (lines starting with - or *) first, then the `.tex` tied to the attached PDF.
+ */
+export function readResumeBullets(jobsDir: string, dir: string, resumeFile: string | undefined, max: number): string[] {
+  const base = path.join(jobsDir, dir);
+  let files: string[] = [];
+  try {
+    files = fs.readdirSync(base, { withFileTypes: true }).filter((e) => e.isFile()).map((e) => e.name);
+  } catch {
+    return [];
+  }
+  if (files.includes('resume.md')) {
+    const md = readTextFile(path.join(base, 'resume.md'));
+    const lines = (md ?? '').split(/\r?\n/).map((l) => l.trim()).filter((l) => l.startsWith('-') || l.startsWith('*'));
+    if (lines.length > 0) return lines.slice(0, max);
+  }
+  const tex = pickTex(files, resumeFile, 'resume.tex', (l) => l.includes('resume') && !l.includes('cover'));
+  if (tex === undefined) return [];
+  const raw = readTextFile(path.join(base, tex));
+  return raw === undefined ? [] : resumeBulletsFromTex(raw).slice(0, max);
+}
+
 function inspectDir(jobsDir: string, dir: string): Pick<ApplyArtifacts, 'resumeFile' | 'coverLetterFile' | 'coverLetterText'> & { notes: string[] } {
   const base = path.join(jobsDir, dir);
   let files: string[] = [];
@@ -113,7 +166,7 @@ function inspectDir(jobsDir: string, dir: string): Pick<ApplyArtifacts, 'resumeF
   if (cover === 'ambiguous') notes.push(`several cover letter PDFs found (${covers.join(', ')}), none chosen`);
   if (resume === undefined) notes.push('no resume PDF found');
 
-  const text = files.includes('cover-letter.md') ? readTextFile(path.join(base, 'cover-letter.md'))?.trim() : undefined;
+  const text = readCoverLetterText(base, files, cover === 'ambiguous' ? undefined : cover);
 
   return {
     resumeFile: resume === 'ambiguous' ? undefined : resume,

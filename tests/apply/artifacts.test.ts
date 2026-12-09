@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { AppError } from '../../src/errors.js';
-import { readApplyArtifact, resolveApplyArtifacts, slugifyCompany } from '../../src/apply/artifacts.js';
+import { readApplyArtifact, readResumeBullets, resolveApplyArtifacts, slugifyCompany } from '../../src/apply/artifacts.js';
 
 let root: string;
 let jobsDir: string;
@@ -126,6 +126,59 @@ describe('resolveApplyArtifacts', () => {
   it('loads and trims cover-letter.md', () => {
     job('a-2026-12-01', { 'cover-letter.md': '\n  Dear team,\n\nHello.\n\n' });
     expect(resolveApplyArtifacts({ jobsDir, company: 'A' }).coverLetterText).toBe('Dear team,\n\nHello.');
+  });
+
+  it('falls back to cover-letter.txt, then to the cover letter .tex without its header', () => {
+    job('a-2026-12-01', { 'cover-letter.txt': ' Plain letter ' });
+    expect(resolveApplyArtifacts({ jobsDir, company: 'A' }).coverLetterText).toBe('Plain letter');
+    job('b-2026-12-01', {
+      'cover-letter.tex': '\\begin{document}\n\\begin{center}Dana\\end{center}\nDear team,\n\nCut cost by 65\\%.\n\\end{document}',
+      'cover-letter-body.tex': 'ignored body file',
+    });
+    expect(resolveApplyArtifacts({ jobsDir, company: 'B' }).coverLetterText).toBe('Dear team,\n\nCut cost by 65%.');
+  });
+
+  it('prefers cover-letter.md over the .tex', () => {
+    job('a-2026-12-01', { 'cover-letter.md': 'From markdown', 'cover-letter.tex': '\\begin{document}From tex\\end{document}' });
+    expect(resolveApplyArtifacts({ jobsDir, company: 'A' }).coverLetterText).toBe('From markdown');
+  });
+
+  describe('readResumeBullets', () => {
+    const texOf = (...items: string[]) => `\\begin{document}\n${items.map((i) => `\\resumeItem{${i}}`).join('\n')}\n\\end{document}`;
+
+    it('reads resume.tex when there is no resume.md', () => {
+      job('a-2026-12-01', { 'resume.tex': texOf('Built \\textbf{APIs}', 'Cut latency 40\\%') });
+      expect(readResumeBullets(jobsDir, 'a-2026-12-01', 'resume.pdf', 8)).toEqual(['Built APIs', 'Cut latency 40%']);
+    });
+
+    it('prefers resume.md when it has bullets', () => {
+      job('a-2026-12-01', { 'resume.md': '- From md\n', 'resume.tex': texOf('From tex') });
+      expect(readResumeBullets(jobsDir, 'a-2026-12-01', undefined, 8)).toEqual(['- From md']);
+    });
+
+    it('uses the .tex that matches the attached PDF when several exist', () => {
+      job('a-2026-12-01', {
+        'Dana_Resume.tex': texOf('Tailored one'),
+        'resume-old.tex': texOf('Old one'),
+      });
+      expect(readResumeBullets(jobsDir, 'a-2026-12-01', 'Dana_Resume.pdf', 8)).toEqual(['Tailored one']);
+    });
+
+    it('never guesses between several unrelated resume .tex files', () => {
+      job('a-2026-12-01', { 'resume-a.tex': texOf('A'), 'resume-b.tex': texOf('B') });
+      expect(readResumeBullets(jobsDir, 'a-2026-12-01', undefined, 8)).toEqual([]);
+    });
+
+    it('ignores the cover letter .tex and caps the count', () => {
+      job('a-2026-12-01', { 'resume.tex': texOf(...Array.from({ length: 12 }, (_, i) => `b${i}`)), 'cover-letter.tex': texOf('letter') });
+      const out = readResumeBullets(jobsDir, 'a-2026-12-01', 'resume.pdf', 8);
+      expect(out).toHaveLength(8);
+      expect(out[0]).toBe('b0');
+    });
+
+    it('returns nothing for a missing folder', () => {
+      expect(readResumeBullets(jobsDir, 'nope-2026-12-01', undefined, 8)).toEqual([]);
+    });
   });
 
   it('dirOverride wins and is reported as chosen by you', () => {

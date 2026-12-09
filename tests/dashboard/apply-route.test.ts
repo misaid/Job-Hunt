@@ -241,6 +241,24 @@ describe('POST /api/apply/drafts/enqueue', () => {
     expect(store().listApplyDraftRequests()).toHaveLength(1);
   });
 
+  it('feeds tailored LaTeX bullets and the .tex cover letter into the draft context', async () => {
+    const job = seedJob({ description: 'Build APIs' });
+    makeJobDir('acme-2026-12-01', {
+      'posting.md': `Store job id: ${job.id}\n`,
+      'resume.pdf': PDF,
+      'resume.tex': '\\begin{document}\n\\resumeItem{Cut latency by 40\\% with \\textbf{caching}}\n\\end{document}',
+      'cover-letter.tex': '\\begin{document}\n\\begin{center}Dana\\end{center}\nDear Acme,\n\nI build fast APIs.\n\\end{document}',
+    });
+    const s = await start();
+    const r = await post(s, '/api/apply/drafts/enqueue', {
+      jobId: job.id, url: job.url, company: 'Acme', roleTitle: 'Backend Developer', fields: [WHY],
+    });
+    expect(r.status).toBe(200);
+    const q = (await r.json()).queued[0];
+    expect(q.context.resumeBullets).toEqual(['Cut latency by 40% with caching']);
+    expect(q.context.coverLetterExcerpt).toBe('Dear Acme,\n\nI build fast APIs.');
+  });
+
   it('uses resume and cover letter context only from a folder tied to the job or confirmed by the user', async () => {
     const job = seedJob();
     makeJobDir('acme-2026-12-01', { 'resume.md': '- Built APIs\n', 'cover-letter.md': 'Dear Acme' });
