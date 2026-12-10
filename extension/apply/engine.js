@@ -1231,14 +1231,38 @@
     });
   }
 
-  /** Types the value into a search multi-select, presses Enter to pick the match, and checks the box shows it. Resolves to '' or why not. */
-  function pickMulti(block, role, value) {
-    if (!block || !block.roles[role]) return Promise.resolve('the page redrew the entry');
-    var el = block.roles[role].el;
-    if (!el.isConnected) return Promise.resolve('the page redrew the entry');
+  /** The page's option for a value: an exact text match first, otherwise the shortest option that starts with it. */
+  function findOption(doc, value) {
+    var want = normalizeLabel(value);
+    if (want === '') return null;
+    var opts = Array.prototype.slice.call(doc.querySelectorAll('[role="option"]'));
+    var exact = opts.filter(function (o) { return normalizeLabel(o.textContent) === want; })[0];
+    if (exact) return exact;
+    var starts = opts.filter(function (o) { return normalizeLabel(o.textContent).indexOf(want) === 0; });
+    starts.sort(function (a, b) { return normalizeLabel(a.textContent).length - normalizeLabel(b.textContent).length; });
+    return starts[0] || null;
+  }
+
+  /** Waits for the page to draw an option for the value, polling for up to ms. Resolves to the option or null. */
+  function waitForOption(win, doc, value, ms) {
+    var tries = 0;
+    var limit = Math.max(1, Math.ceil(ms / 100));
+    function look() {
+      var hit = findOption(doc, value);
+      if (hit) return Promise.resolve(hit);
+      if (tries++ >= limit) return Promise.resolve(null);
+      return delay(win, 100).then(look);
+    }
+    return look();
+  }
+
+  /**
+   * Types a value into a search select the way a person does (the text goes in through the editor, so the page sees it),
+   * waits for the page to draw the match, picks it, and clears the search text. Resolves to true when a match was picked.
+   */
+  function pickFromSearch(el, value, waitMs) {
     var doc = el.ownerDocument;
     var win = doc.defaultView;
-    var want = normalizeLabel(value);
     if (typeof el.focus === 'function') el.focus();
     if (String(el.value) !== '') setNative(el, '');
     var typed = false;
@@ -1247,13 +1271,23 @@
       setNative(el, value);
       el.dispatchEvent(new win.InputEvent('input', { data: value, inputType: 'insertText', bubbles: true }));
     }
-    return delay(win, 400).then(function () {
-      ['keydown', 'keyup'].forEach(function (type) {
-        el.dispatchEvent(new win.KeyboardEvent(type, { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true }));
+    return waitForOption(win, doc, value, waitMs).then(function (opt) {
+      if (opt) pressControl(opt);
+      else pressEnter(el);
+      return delay(win, 500).then(function () {
+        if (String(el.value) !== '') setNative(el, '');
+        return opt !== null;
       });
-      return delay(win, 500);
-    }).then(function () {
-      if (String(el.value) !== '') setNative(el, '');
+    });
+  }
+
+  /** Picks a value in a search multi-select (Workday's Field of Study, School) and checks the box shows it. Resolves to '' or why not. */
+  function pickMulti(block, role, value) {
+    if (!block || !block.roles[role]) return Promise.resolve('the page redrew the entry');
+    var el = block.roles[role].el;
+    if (!el.isConnected) return Promise.resolve('the page redrew the entry');
+    var want = normalizeLabel(value);
+    return pickFromSearch(el, value, 6000).then(function () {
       var box = el.closest('[data-automation-id^="formField-"]');
       var shown = normalizeLabel(box ? box.textContent : '');
       return shown.indexOf(want) !== -1 ? '' : 'the page did not select "' + value + '"; pick it yourself';
@@ -1288,8 +1322,7 @@
     pressControl(btn);
     var tries = 0;
     function look() {
-      var hit = Array.prototype.slice.call(doc.querySelectorAll('[role="option"]'))
-        .filter(function (o) { return normalizeLabel(o.textContent) === want; })[0];
+      var hit = findOption(doc, value);
       if (hit) {
         pressControl(hit);
         return delay(win, 250).then(function () {
@@ -1298,7 +1331,7 @@
           return shown.indexOf(want) !== -1 ? '' : 'the page did not take "' + value + '"; pick it yourself';
         });
       }
-      if (tries++ >= 30) {
+      if (tries++ >= 50) {
         btn.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true, cancelable: true }));
         return Promise.resolve('"' + value + '" is not in the ' + aid + ' list; pick it yourself');
       }
@@ -1603,16 +1636,20 @@
     if (!el.isConnected || el.disabled || el.readOnly || isCaptcha(el) || isInIgnored(el)) { res.error = 'skills box not fillable'; return Promise.resolve(res); }
     var win = doc.defaultView;
     var list = skills.filter(function (s) { return typeof s === 'string' && s.trim() !== '' && s.length <= 100; }).slice(0, 40);
+    var box = el.closest('[data-automation-id^="formField-"]');
     var chain = Promise.resolve();
+    // Each skill is typed, the page is given time to draw its match, and the match is picked. Pressing Enter before the match
+    // is drawn is what made the list flash without selecting anything.
     list.forEach(function (skill) {
       chain = chain.then(function () {
-        el.focus();
-        setNative(el, skill.trim());
-        if (String(el.value) !== skill.trim()) { res.rejected += 1; return undefined; }
-        fire(el, 'input', true);
-        pressEnter(el);
-        res.typed += 1;
-        return delay(win, 60);
+        var text = skill.trim();
+        return pickFromSearch(el, text, 1500).then(function () {
+          // With no box to read back, the entry is counted as typed and entered.
+          var shown = normalizeLabel(box ? box.textContent : '');
+          var ok = box ? shown.indexOf(normalizeLabel(text)) !== -1 : true;
+          if (ok) res.typed += 1; else res.rejected += 1;
+          return delay(win, 150);
+        });
       });
     });
     return chain.then(function () { return res; });

@@ -147,7 +147,32 @@ describe('addSkills', () => {
     const res = await api.addSkills(doc, ['TypeScript', 'Python', '']);
     expect(seen).toEqual(['TypeScript', 'Python']);
     expect(res.typed).toBe(2);
-  });
+  }, 20000);
+
+  it('picks each skill from the list the page draws after typing, not an Enter sent too early', async () => {
+    const html = page(`<div data-automation-id="formField-skills"><label for="sk">Type to Add Skills*</label><input id="sk" type="text" data-uxi-widget-type="selectinput"><div id="pop"></div><span id="chips"></span></div>`);
+    const { doc, api } = loadEngine(html);
+    const box = doc.getElementById('sk') as HTMLInputElement;
+    const pop = doc.getElementById('pop') as HTMLElement;
+    const chips = doc.getElementById('chips') as HTMLElement;
+    box.addEventListener('input', () => {
+      // The page draws its match a moment after typing, as a search does.
+      setTimeout(() => {
+        pop.innerHTML = '';
+        if (!box.value) return;
+        const opt = doc.createElement('div');
+        opt.setAttribute('role', 'option');
+        opt.textContent = box.value;
+        opt.addEventListener('click', () => { chips.textContent += `${opt.textContent} `; box.value = ''; pop.innerHTML = ''; });
+        pop.appendChild(opt);
+      }, 300);
+    });
+    const res = await api.addSkills(doc, ['TypeScript', 'Python']);
+    expect(chips.textContent).toContain('TypeScript');
+    expect(chips.textContent).toContain('Python');
+    expect(res.typed).toBe(2);
+    expect(res.rejected).toBe(0);
+  }, 20000);
 
   it('says so when there is no skills box', async () => {
     const { doc, api } = loadEngine(page('<label for="x">Name</label><input id="x" type="text">'));
@@ -654,5 +679,32 @@ describe('Workday search multi-select (Field of Study)', () => {
     expect(label.textContent).toContain('Computer and Information Science');
     expect(fos.value).toBe('');
     expect(res.details.some((d: any) => d.role === 'field' && d.outcome === 'filled')).toBe(true);
+  }, 20000);
+
+  it('picks a school the page draws only after a server search, by clicking its option', async () => {
+    const html = `<!doctype html><html><body><main>
+      <h3>Education</h3>
+      <div data-automation-id="formField-schoolName"><label for="s1">School or University*</label><input id="s1" type="text" data-uxi-widget-type="selectinput"><div id="pop"></div><span id="sl">0 items selected</span></div>
+      <button type="button" id="adde">Add Education</button>
+    </main></body></html>`;
+    const { doc, api } = loadEngine(html);
+    const school = doc.getElementById('s1') as HTMLInputElement;
+    const pop = doc.getElementById('pop') as HTMLElement;
+    const sl = doc.getElementById('sl') as HTMLElement;
+    school.addEventListener('input', () => {
+      setTimeout(() => {
+        pop.innerHTML = '';
+        if (!school.value) return;
+        const opt = doc.createElement('div');
+        opt.setAttribute('role', 'option');
+        opt.textContent = 'University of Alberta';
+        opt.addEventListener('click', () => { sl.textContent = '1 item selected, University of Alberta'; school.value = ''; pop.innerHTML = ''; });
+        pop.appendChild(opt);
+      }, 900);
+    });
+    const schools = [{ school: 'University of Alberta', degree: 'Bachelor of Science', field: '', start: '', end: '', location: 'Edmonton' }];
+    const res = await api.fillResumeSectionSlowly(doc, 'education', schools);
+    expect(sl.textContent).toContain('University of Alberta');
+    expect(res.details.some((d: any) => d.role === 'school' && d.outcome === 'filled')).toBe(true);
   }, 20000);
 });
