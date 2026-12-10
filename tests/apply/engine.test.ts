@@ -159,7 +159,7 @@ describe('engine fillDeterministic', () => {
     const res = api.fillDeterministic(doc, fields, PROFILE);
     expect((doc.getElementById('first_name') as HTMLInputElement).value).toBe('Adaline');
     expect((doc.getElementById('email') as HTMLInputElement).value).toBe('adaline.lovegrove@example.test');
-    expect((doc.getElementById('phone') as HTMLInputElement).value).toBe('+1 555 0142');
+    expect((doc.getElementById('phone') as HTMLInputElement).value).toBe('555 0142');
     expect((doc.getElementById('linkedin') as HTMLInputElement).value).toBe('https://www.linkedin.com/in/adaline-example');
     expect(seen).toEqual(expect.arrayContaining(['first_name:input', 'first_name:change', 'email:input', 'email:change']));
     expect(tracker).not.toHaveBeenCalled();
@@ -492,5 +492,36 @@ describe('extension/apply source hygiene', () => {
     const src = fs.readFileSync(path.join(dir, 'engine.js'), 'utf8');
     expect(src).not.toMatch(/module\.exports|^\s*(import|export)\s/m);
     expect(src.split('\n')[0]).toContain('Keep in sync with src/apply/field-map.ts and classify.ts');
+  });
+});
+
+describe('phone number and phone extension', () => {
+  it('fills the phone without its +1 and leaves a phone extension box empty', () => {
+    const html = `<!doctype html><html><body><form>
+      <div class="field"><label for="ph">Phone</label><input id="ph" name="ph" type="tel"></div>
+      <div class="field"><label for="ext">Phone Extension</label><input id="ext" name="ext" type="text"></div>
+    </form></body></html>`;
+    const { doc, api } = loadEngine(html);
+    const fields = api.extractFields(doc);
+    api.fillDeterministic(doc, fields, { ...PROFILE, phone: '+1 555 0142' });
+    expect((doc.getElementById('ph') as HTMLInputElement).value).toBe('555 0142');
+    expect((doc.getElementById('ext') as HTMLInputElement).value).toBe('');
+  });
+});
+
+describe('engine resume upload box', () => {
+  it('finds an unlabelled upload box that sits under a Resume heading, and never one under Cover Letter', () => {
+    const html = `<!doctype html><html><body><form>
+      <section><h3>Resume/CV</h3><div class="drop"><input id="rup" type="file" style="display:none"></div></section>
+      <section><h3>Cover Letter</h3><div class="drop"><input id="cup" type="file" style="display:none"></div></section>
+    </form></body></html>`;
+    const { doc, api } = loadEngine(html);
+    api.extractFields(doc);
+    const id = api.findUpload('resume_file');
+    expect(id).not.toBeNull();
+    const pdf = { fileName: 'resume.pdf', mime: 'application/pdf', base64: 'JVBERi0xLjQ=' };
+    expect(api.attachFile(doc, id, pdf)).toEqual({ ok: true });
+    expect((doc.getElementById('rup') as HTMLInputElement).files).toHaveLength(1);
+    expect((doc.getElementById('cup') as HTMLInputElement).files).toHaveLength(0);
   });
 });

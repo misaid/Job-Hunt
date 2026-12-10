@@ -96,6 +96,10 @@ export function classifyField(input: FieldInput): FieldMatch {
     if (rule.kind === 'yoe' && /\bexperience\b.*\b(with|in|using|on|at|as)\b\s+\S/.test(label)) {
       return { kind: 'yoe', confidence: 'ambiguous', reason: 'yoe-per-skill' };
     }
+    // A phone extension is not the phone number, so it is never filled from the profile.
+    if (rule.kind === 'phone' && /\b(ext|extension)\b/.test(label)) {
+      return { kind: 'unknown', confidence: 'none', reason: 'phone-extension-not-mapped' };
+    }
     return { kind: rule.kind, confidence: rule.confidence ?? 'exact', reason: rule.kind };
   }
   return { kind: 'unknown', confidence: 'none', reason: 'no-rule' };

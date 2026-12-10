@@ -1174,7 +1174,7 @@
     pickBtn.disabled = true;
     loadContext(dir, true).then(function (ok) {
       pickBtn.disabled = false;
-      return ok ? afterContext(true) : undefined;
+      return ok ? afterContext(true).then(autoAttachResume) : undefined;
     });
   }
 
@@ -1204,31 +1204,46 @@
     saveAfterFill(lastWarnings);
     renderFields();
     renderStatus('');
+    autoAttachResume();
+  }
+
+  /** Puts the matched folder's resume in the page's empty resume box without a separate click. Says nothing when there is no such box. */
+  function autoAttachResume() {
+    return attachArtifact('resume_file', artifacts && artifacts.resumeFile, true).then(function (msg) {
+      if (msg) attachResult.textContent = msg;
+    }, function () { /* the panel keeps working */ });
+  }
+
+  /**
+   * Attaches the matched folder's file to the page's empty upload box of that kind. Resolves to the message for the panel.
+   * With quiet set, a page with no such empty box says nothing, so filling a form never reports a missing box it did not ask for.
+   */
+  function attachArtifact(kind, fileName, quiet) {
+    if (blocked || !artifacts || artifacts.status !== 'matched' || !artifacts.dir || !fileName) return Promise.resolve('');
+    scanned = engine.extractFields(document);
+    var fieldId = engine.findUpload(kind);
+    if (fieldId === null) {
+      return Promise.resolve(quiet ? '' : 'No empty ' + (kind === 'resume_file' ? 'resume' : 'cover letter') + ' upload field found on this page.');
+    }
+    return relay({ type: 'jobhunt:apply', op: 'artifact', query: { dir: artifacts.dir, file: fileName } }).then(function (res) {
+      var file = okBody(res);
+      if (!file) return 'Could not read the file from the Jobhunt service.';
+      var done = engine.attachFile(document, fieldId, { fileName: file.fileName, mime: file.mime, base64: file.base64 });
+      scanned = engine.extractFields(document);
+      renderFields();
+      return done.ok ? 'Attached ' + file.fileName + '.' : 'Not attached: ' + done.reason + '.';
+    });
   }
 
   function attach(kind, fileName, button) {
     if (blocked || !artifacts || artifacts.status !== 'matched' || !artifacts.dir || !fileName) return;
     button.disabled = true;
     attachResult.textContent = 'Attaching...';
-    scanned = engine.extractFields(document);
-    var target = scanned.filter(function (f) { return f.type === 'file' && f.kind === kind && !f.filled; })[0];
-    if (!target) {
-      attachResult.textContent = 'No empty ' + (kind === 'resume_file' ? 'resume' : 'cover letter') + ' upload field found on this page.';
-      button.disabled = blocked;
-      renderFields();
-      return;
-    }
-    relay({ type: 'jobhunt:apply', op: 'artifact', query: { dir: artifacts.dir, file: fileName } }).then(function (res) {
-      var file = okBody(res);
-      if (!file) {
-        attachResult.textContent = 'Could not read the file from the Jobhunt service.';
-        return;
-      }
-      var done = engine.attachFile(document, target.fieldId, { fileName: file.fileName, mime: file.mime, base64: file.base64 });
-      attachResult.textContent = done.ok ? 'Attached ' + file.fileName + '.' : 'Not attached: ' + done.reason + '.';
-      scanned = engine.extractFields(document);
-      renderFields();
-    }).then(function () { button.disabled = blocked; }, function () { button.disabled = blocked; });
+    attachArtifact(kind, fileName, false).then(function (msg) {
+      attachResult.textContent = msg;
+    }, function () {
+      attachResult.textContent = 'Could not attach the file.';
+    }).then(function () { button.disabled = blocked; });
   }
 
   on(toggle, 'click', function () {

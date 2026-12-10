@@ -87,6 +87,10 @@
       if (rule.kind === 'yoe' && /\bexperience\b.*\b(with|in|using|on|at|as)\b\s+\S/.test(label)) {
         return { kind: 'yoe', confidence: 'ambiguous', reason: 'yoe-per-skill' };
       }
+      // A phone extension is not the phone number, so it is never filled from the profile.
+      if (rule.kind === 'phone' && /\b(ext|extension)\b/.test(label)) {
+        return { kind: 'unknown', confidence: 'none', reason: 'phone-extension-not-mapped' };
+      }
       return { kind: rule.kind, confidence: rule.confidence || 'exact', reason: rule.kind };
     }
     return { kind: 'unknown', confidence: 'none', reason: 'no-rule' };
@@ -501,6 +505,11 @@
     salary: 'desiredComp', yoe: 'yoe', degree: 'degree', work_mode: 'workMode',
     work_auth: 'workAuthorization', sponsorship: 'sponsorship',
   };
+
+  /** The profile's phone without a leading +1 country code, which is the only prefix stripped. */
+  function nationalPhone(value) {
+    return value.replace(/^\+1(?=[\s.\-(\d])[\s.\-]*/, '');
+  }
   var KNOCKOUT_KINDS = ['work_auth', 'sponsorship', 'yoe', 'degree', 'salary', 'work_mode'];
   var TEXT_TYPES = ['text', 'email', 'tel', 'url', 'number', 'search', 'textarea'];
 
@@ -610,6 +619,8 @@
 
       var raw = p[key];
       var value = typeof raw === 'string' ? raw.trim() : (typeof raw === 'number' ? String(raw) : '');
+      // Forms that ask for a phone number have their own country box, so the +1 is left out.
+      if (kind === 'phone') value = nationalPhone(value);
       if (value === '') { note(id, kind, 'flagged', 'no profile value'); continue; }
 
       var knock = KNOCKOUT_KINDS.indexOf(kind) !== -1;
@@ -635,13 +646,44 @@
 
   // ---------------------------------------------------------------- file attach
 
+  /** True when the box's own surroundings name a resume (and not a cover letter), for upload boxes whose label is not a word the classifier knows. */
+  function mentionsResume(el) {
+    var node = el;
+    for (var i = 0; i < 4 && node; i++) {
+      node = node.parentElement;
+      if (!node) break;
+      var text = String(node.textContent || '').replace(/\s+/g, ' ');
+      if (text.length > 400) break;
+      if (/\bcover letter\b/i.test(text)) return false;
+      if (/\b(resume|cv|curriculum vitae)\b/i.test(text)) return true;
+    }
+    return false;
+  }
+
+  /**
+   * The id of the empty upload box for a resume or cover letter: the one the classifier named, or for a resume an
+   * unlabelled upload box whose surroundings name a resume. Null when the page has none.
+   */
+  function findUpload(kind) {
+    var named = null;
+    var nearby = null;
+    registry.forEach(function (entry) {
+      var f = entry.field;
+      if (f.type !== 'file' || f.filled || !entry.els[0] || !entry.els[0].isConnected) return;
+      if (named === null && f.kind === kind) named = f.fieldId;
+      if (nearby === null && kind === 'resume_file' && f.kind === 'unknown' && mentionsResume(entry.els[0])) nearby = f.fieldId;
+    });
+    return named !== null ? named : nearby;
+  }
+
   function attachFile(doc, fieldId, file) {
     var entry = registry.get(fieldId);
     if (!entry) return { ok: false, reason: 'unknown field' };
     var el = entry.els[0];
     var f = entry.field;
     if (!el.isConnected || el.tagName !== 'INPUT' || f.type !== 'file') return { ok: false, reason: 'not a file input' };
-    if (f.kind !== 'resume_file' && f.kind !== 'cover_letter_file') return { ok: false, reason: 'not a resume or cover letter input' };
+    var resumeBox = f.kind === 'resume_file' || (f.kind === 'unknown' && mentionsResume(el));
+    if (!resumeBox && f.kind !== 'cover_letter_file') return { ok: false, reason: 'not a resume or cover letter input' };
     if (isCaptcha(el) || isInIgnored(el)) return { ok: false, reason: 'not attachable' };
     if (!file || typeof file !== 'object') return { ok: false, reason: 'no file' };
     if (file.mime !== 'application/pdf') return { ok: false, reason: 'only PDF files can be attached' };
@@ -1689,6 +1731,7 @@
     extractFields: extractFields,
     fillDeterministic: fillDeterministic,
     attachFile: attachFile,
+    findUpload: findUpload,
     setNarrativeText: setNarrativeText,
     fillResumeSection: fillResumeSection,
     fillResumeSectionSlowly: fillResumeSectionSlowly,

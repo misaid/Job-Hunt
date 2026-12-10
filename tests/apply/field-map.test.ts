@@ -85,6 +85,9 @@ describe('classifyField safety guards', () => {
     expect(classifyField({ label: 'Mobile', type: 'tel' }).kind).toBe('phone');
     expect(classifyField({ label: 'Mobile phone', type: 'tel' }).kind).toBe('phone');
     expect(classifyField({ label: 'Cell', type: 'tel' }).kind).toBe('phone');
+    // A phone extension is a different number: it is never filled with the phone.
+    expect(classifyField({ label: 'Phone Extension', type: 'text' }).kind).toBe('unknown');
+    expect(classifyField({ label: 'Phone Ext.', type: 'text' }).kind).toBe('unknown');
   });
 
   it('marks a bare location field as ambiguous', () => {

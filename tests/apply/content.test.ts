@@ -127,6 +127,15 @@ describe('apply panel (content.js)', () => {
     expect(button(amb.doc, 'Attach resume').hidden).toBe(true);
     expect((amb.doc.getElementById('resume') as any).files).toHaveLength(0);
   });
+
+  it('puts the matched resume in the empty resume box when Fill runs, without a separate click', async () => {
+    const { win, doc } = mount();
+    await flush();
+    press(win, button(doc, 'Fill mapped fields'));
+    await flush();
+    expect((doc.getElementById('resume') as any).files).toHaveLength(1);
+    expect(panelText(doc)).toContain('Attached resume.pdf.');
+  });
 });
 
 // ---------------------------------------------------------------- application record, queue and review
