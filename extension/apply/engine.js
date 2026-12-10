@@ -1679,12 +1679,22 @@
     var win = doc.defaultView;
     var list = skills.filter(function (s) { return typeof s === 'string' && s.trim() !== '' && s.length <= 100; }).slice(0, 40);
     var box = el.closest('[data-automation-id^="formField-"]');
+    // A search select (Workday's skills prompt) draws a match list after typing, so each skill waits for its match.
+    // A plain tag box takes each skill on Enter straight away, as it always has; waiting there only slows the fill.
+    var search = isSearchSelect(el, target.field) || el.getAttribute('role') === 'combobox' || el.getAttribute('aria-autocomplete') !== null;
     var chain = Promise.resolve();
-    // Each skill is typed, the page is given time to draw its match, and the match is picked. Pressing Enter before the match
-    // is drawn is what made the list flash without selecting anything.
     list.forEach(function (skill) {
       chain = chain.then(function () {
         var text = skill.trim();
+        if (!search) {
+          el.focus();
+          setNative(el, text);
+          if (String(el.value) !== text) { res.rejected += 1; return undefined; }
+          fire(el, 'input', true);
+          pressEnter(el);
+          res.typed += 1;
+          return delay(win, 60);
+        }
         return pickFromSearch(el, text, 1500).then(function () {
           // With no box to read back, the entry is counted as typed and entered.
           var shown = normalizeLabel(box ? box.textContent : '');

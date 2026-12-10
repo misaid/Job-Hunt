@@ -174,6 +174,18 @@ describe('addSkills', () => {
     expect(res.rejected).toBe(0);
   }, 20000);
 
+  it('fills a plain skills box at once, one Enter per skill, without waiting for a list', async () => {
+    const { doc, api } = loadEngine(page('<label for="sk">Type to Add Skills*</label><input id="sk" type="text">'));
+    const box = doc.getElementById('sk') as HTMLInputElement;
+    let enters = 0;
+    box.addEventListener('keydown', (e: any) => { if (e.key === 'Enter') { enters += 1; box.value = ''; } });
+    const started = Date.now();
+    const res = await api.addSkills(doc, ['Go', 'Rust', 'Java', 'SQL', 'Docker']);
+    expect(Date.now() - started).toBeLessThan(1000);
+    expect(enters).toBe(5);
+    expect(res.typed).toBe(5);
+  }, 20000);
+
   it('says so when there is no skills box', async () => {
     const { doc, api } = loadEngine(page('<label for="x">Name</label><input id="x" type="text">'));
     const res = await api.addSkills(doc, ['Go']);
