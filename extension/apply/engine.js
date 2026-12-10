@@ -649,7 +649,7 @@
   /** True when the box's own surroundings name a resume (and not a cover letter), for upload boxes whose label is not a word the classifier knows. */
   function mentionsResume(el) {
     var node = el;
-    for (var i = 0; i < 4 && node; i++) {
+    for (var i = 0; i < 8 && node; i++) {
       node = node.parentElement;
       if (!node) break;
       var text = String(node.textContent || '').replace(/\s+/g, ' ');
@@ -1285,6 +1285,70 @@
     return starts[0] || null;
   }
 
+  /** The level a degree name stands for, whatever the wording: "B.Sc.", "Bachelor's", "Bachelors - Honours" -> bachelor. '' if none. */
+  function degreeLevel(text) {
+    var t = ' ' + String(text || '').toLowerCase().replace(/[’']/g, '').replace(/\./g, '').replace(/[^a-z0-9]+/g, ' ') + ' ';
+    if (/ (phd|dphil|doctor|doctors|doctorate|doctoral|jd|md|juris doctor) /.test(t)) return 'doctor';
+    if (/ (mba|emba|master|masters|msc|ms|ma|meng|mtech|mphil|postgraduate|post graduate|graduate degree) /.test(t)) return 'master';
+    if (/ (bachelor|bachelors|bsc|bs|ba|beng|bcom|bba|btech|bed|undergraduate|baccalaureate|honours|honors) /.test(t)) return 'bachelor';
+    if (/ (associate|associates|aa|as|aas) /.test(t)) return 'associate';
+    if (/ (high school|ged|secondary|highschool) /.test(t)) return 'highschool';
+    if (/ (diploma|college diploma|advanced diploma) /.test(t)) return 'diploma';
+    if (/ (certificate|certification|course) /.test(t)) return 'certificate';
+    if (/ (trade|apprenticeship|vocational) /.test(t)) return 'trade';
+    return '';
+  }
+
+  /** Words of a degree name with punctuation and filler dropped, and plurals/endings trimmed: "Bachelor's Degree" -> bachelor. */
+  function degreeWords(text) {
+    return String(text || '').toLowerCase().replace(/[’']/g, '').replace(/\./g, '').replace(/[^a-z0-9]+/g, ' ').trim().split(' ')
+      .filter(function (w) { return w !== '' && w !== 'degree' && w !== 'of' && w !== 'in' && w !== 'the' && w !== 'and'; })
+      .map(function (w) { return w.replace(/ate$/, '').replace(/s$/, ''); });
+  }
+
+  /** How alike two strings are, 0 to 1, by shared letter pairs. */
+  function likeness(a, b) {
+    function pairs(x) { var out = []; var y = x.replace(/[^a-z0-9]/g, ''); for (var i = 0; i < y.length - 1; i++) out.push(y.slice(i, i + 2)); return out; }
+    var pa = pairs(a.toLowerCase());
+    var pb = pairs(b.toLowerCase());
+    if (pa.length === 0 || pb.length === 0) return 0;
+    var hit = 0;
+    pa.forEach(function (p) { var k = pb.indexOf(p); if (k !== -1) { hit += 1; pb.splice(k, 1); } });
+    return (2 * hit) / (pa.length + pb.length + hit * 0);
+  }
+
+  /**
+   * The page's option for a degree, for lists worded differently by each company. After the exact and starts-with matches it takes
+   * the option standing for the same level (bachelor, master, ...), preferring more shared words, then the shorter label; and
+   * if no level matches, the option whose text is most alike.
+   */
+  function findDegreeOption(doc, value) {
+    var direct = findOption(doc, value);
+    if (direct) return direct;
+    var opts = Array.prototype.slice.call(doc.querySelectorAll('[role="option"]')).filter(function (o) {
+      return o.getAttribute('aria-disabled') !== 'true' && normalizeLabel(o.textContent) !== '' && !/^select/.test(normalizeLabel(o.textContent));
+    });
+    var want = degreeWords(value);
+    var level = degreeLevel(value);
+    var best = null;
+    var bestScore = 0;
+    if (level !== '') {
+      opts.forEach(function (o) {
+        if (degreeLevel(o.textContent) !== level) return;
+        var words = degreeWords(o.textContent);
+        var score = 1 + want.filter(function (w) { return words.indexOf(w) !== -1; }).length;
+        if (score > bestScore || (score === bestScore && words.length < degreeWords(best.textContent).length)) { best = o; bestScore = score; }
+      });
+      if (best !== null) return best;
+    }
+    var close = 0.6;
+    opts.forEach(function (o) {
+      var l = likeness(String(value), o.textContent);
+      if (l > close) { best = o; close = l; }
+    });
+    return best;
+  }
+
   /** Waits for the page to draw an option for the value, polling for up to ms. Resolves to the option or null. */
   function waitForOption(win, doc, value, ms) {
     var tries = 0;
@@ -1302,33 +1366,56 @@
    * Types a value into a search select the way a person does (the text goes in through the editor, so the page sees it),
    * waits for the page to draw the match, picks it, and clears the search text. Resolves to true when a match was picked.
    */
-  function pickFromSearch(el, value, waitMs) {
+  function pickFromSearch(el, value, waitMs, settleMs) {
     var doc = el.ownerDocument;
     var win = doc.defaultView;
     if (typeof el.focus === 'function') el.focus();
     if (String(el.value) !== '') setNative(el, '');
-    var typed = false;
-    try { typed = doc.execCommand('insertText', false, value); } catch (e) { typed = false; }
-    if (!typed || String(el.value) !== value) {
-      setNative(el, value);
-      el.dispatchEvent(new win.InputEvent('input', { data: value, inputType: 'insertText', bubbles: true }));
-    }
-    // Workday commits a search select on Enter, so Enter goes first, once the match is drawn. Clicking the option is only a fallback.
-    var box = el.closest('[data-automation-id^="formField-"]');
-    var committed = function () { return box !== null && normalizeLabel(box.textContent).indexOf(normalizeLabel(value)) !== -1; };
+    typeKeys(el, value);
+    // Workday's search prompt (school, field, skills) loads its matches when Enter is pressed after the text; Enter does not pick
+    // one. The pick is a click on the match's own checkbox/leaf, the way other Workday fillers do it.
+    pressEnter(el);
     return waitForOption(win, doc, value, waitMs).then(function (opt) {
-      pressEnter(el);
-      return delay(win, 500).then(function () {
-        if (box !== null && !committed() && opt !== null && opt.isConnected) {
-          pressControl(opt);
-          return delay(win, 500);
-        }
-        return undefined;
-      }).then(function () {
+      if (opt === null) return delay(win, settleMs === undefined ? 500 : settleMs).then(function () { return false; });
+      if (typeof opt.scrollIntoView === 'function') opt.scrollIntoView({ block: 'nearest' });
+      pressControl(optionTarget(opt));
+      return delay(win, settleMs === undefined ? 500 : settleMs).then(function () {
         if (String(el.value) !== '') setNative(el, '');
-        return opt !== null;
+        return true;
       });
     });
+  }
+
+  /** The part of a search result Workday listens to: its checkbox or leaf node, else the row itself. */
+  function optionTarget(opt) {
+    return opt.querySelector('[data-automation-id="promptLeafNode"], input[type="checkbox"], [role="checkbox"]') || opt;
+  }
+
+  /**
+   * Types a value one key at a time, the way a keyboard does: a keydown, the new text and its input event, then a keyup for each
+   * character. A search box that only reacts to keystrokes, not to a single text change, then draws its matches.
+   */
+  function typeKeys(el, value) {
+    var win = el.ownerDocument.defaultView;
+    var text = '';
+    for (var i = 0; i < value.length; i++) {
+      var ch = value.charAt(i);
+      el.dispatchEvent(new win.KeyboardEvent('keydown', { key: ch, bubbles: true, cancelable: true }));
+      text += ch;
+      setNative(el, text);
+      el.dispatchEvent(new win.InputEvent('input', { data: ch, inputType: 'insertText', bubbles: true }));
+      el.dispatchEvent(new win.KeyboardEvent('keyup', { key: ch, bubbles: true, cancelable: true }));
+    }
+    if (String(el.value) !== value) setNative(el, value);
+  }
+
+  /** What the page showed when a pick failed, for the panel: how many options it drew and what the box reads. */
+  function pageSeen(doc, near) {
+    var opts = Array.prototype.slice.call(doc.querySelectorAll('[role="option"]'));
+    var first = opts.slice(0, 20).map(function (o) { return normalizeLabel(o.textContent).slice(0, 40); }).join(' | ');
+    var box = near && near.closest ? near.closest('[data-automation-id^="formField-"]') : null;
+    var reads = box ? String(box.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 60) : '';
+    return 'page drew ' + opts.length + ' option(s)' + (first ? ': ' + first : '') + '; box reads "' + reads + '"';
   }
 
   /** Picks a value in a search multi-select (Workday's Field of Study, School) and checks the box shows it. Resolves to '' or why not. */
@@ -1340,7 +1427,8 @@
     return pickFromSearch(el, value, 6000).then(function () {
       var box = el.closest('[data-automation-id^="formField-"]');
       var shown = normalizeLabel(box ? box.textContent : '');
-      return shown.indexOf(want) !== -1 ? '' : 'the page did not select "' + value + '"; pick it yourself';
+      if (shown.indexOf(want) !== -1) return '';
+      return 'the page did not select "' + value + '"; pick it yourself (' + pageSeen(el.ownerDocument, box) + ')';
     });
   }
 
@@ -1361,6 +1449,7 @@
 
   /** Opens a page dropdown, picks the option with the resume's text, and checks the page took it. Resolves to '' or why not. */
   function pickDropdown(block, aid, value) {
+    var find = aid === 'degree' ? findDegreeOption : findOption;
     if (!block || !block.roles.school) return Promise.resolve('the page redrew the entry');
     var anchor = block.roles.school.el;
     var doc = anchor.ownerDocument;
@@ -1372,18 +1461,19 @@
     pressControl(btn);
     var tries = 0;
     function look() {
-      var hit = findOption(doc, value);
+      var hit = find(doc, value);
       if (hit) {
+        var hitText = normalizeLabel(hit.textContent);
         pressControl(hit);
         return delay(win, 250).then(function () {
           var now = dropdownBox(doc, anchor, aid);
           var shown = now === null ? '' : normalizeLabel(now.textContent);
-          return shown.indexOf(want) !== -1 ? '' : 'the page did not take "' + value + '"; pick it yourself';
+          return shown.indexOf(want) !== -1 || shown.indexOf(hitText) !== -1 ? '' : 'the page did not take "' + value + '"; pick it yourself';
         });
       }
       if (tries++ >= 50) {
         btn.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true, cancelable: true }));
-        return Promise.resolve('"' + value + '" is not in the ' + aid + ' list; pick it yourself');
+        return Promise.resolve('"' + value + '" is not in the ' + aid + ' list; pick it yourself (' + pageSeen(doc, btn) + ')');
       }
       return delay(win, 100).then(look);
     }
@@ -1414,7 +1504,10 @@
     if (el.checked === true) return '';
     var win = el.ownerDocument.defaultView;
     var init = { bubbles: true, cancelable: true, view: win };
-    ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'].forEach(function (t) { el.dispatchEvent(new win.MouseEvent(t, init)); });
+    ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'].forEach(function (t) {
+      var Ctor = t.indexOf('pointer') === 0 && typeof win.PointerEvent === 'function' ? win.PointerEvent : win.MouseEvent;
+      el.dispatchEvent(new Ctor(t, t.indexOf('pointer') === 0 ? { bubbles: true, cancelable: true, view: win, button: 0, pointerId: 1, pointerType: 'mouse' } : init));
+    });
     return el.checked === true ? '' : 'the page did not tick it; tick "I currently work here" yourself';
   }
 
@@ -1561,7 +1654,10 @@
   function pressControl(el) {
     var win = el.ownerDocument.defaultView;
     var init = { bubbles: true, cancelable: true, view: win };
-    ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'].forEach(function (t) { el.dispatchEvent(new win.MouseEvent(t, init)); });
+    ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'].forEach(function (t) {
+      var Ctor = t.indexOf('pointer') === 0 && typeof win.PointerEvent === 'function' ? win.PointerEvent : win.MouseEvent;
+      el.dispatchEvent(new Ctor(t, t.indexOf('pointer') === 0 ? { bubbles: true, cancelable: true, view: win, button: 0, pointerId: 1, pointerType: 'mouse' } : init));
+    });
   }
 
   /** Waits for the page to draw one more entry in the section. */
@@ -1694,20 +1790,17 @@
     list.forEach(function (skill) {
       chain = chain.then(function () {
         var text = skill.trim();
+        // A plain box gets a short look for a drawn list: if one appears, its highlight is moved to the match first, as for a search select.
         if (!search) {
-          el.focus();
-          setNative(el, text);
-          if (String(el.value) !== text) { res.rejected += 1; return undefined; }
-          fire(el, 'input', true);
-          pressEnter(el);
-          res.typed += 1;
-          return delay(win, 60);
+          return pickFromSearch(el, text, 100, 60).then(function () { res.typed += 1; });
         }
-        return pickFromSearch(el, text, 1500).then(function () {
-          // With no box to read back, the entry is counted as typed and entered.
-          var shown = normalizeLabel(box ? box.textContent : '');
-          var ok = box ? shown.indexOf(normalizeLabel(text)) !== -1 : true;
-          if (ok) res.typed += 1; else res.rejected += 1;
+        var taken = function () { return box ? normalizeLabel(box.textContent).indexOf(normalizeLabel(text)) !== -1 : true; };
+        // Workday loads the matches from its server after Enter, which can take a few seconds; a skill the page did not take is tried once more.
+        return pickFromSearch(el, text, 4000).then(function () {
+          if (taken()) return undefined;
+          return delay(win, 300).then(function () { return pickFromSearch(el, text, 4000); });
+        }).then(function () {
+          if (taken()) res.typed += 1; else { res.rejected += 1; (res.missed = res.missed || []).push(text); }
           return delay(win, 150);
         });
       });
@@ -1715,14 +1808,9 @@
     return chain.then(function () { return res; });
   }
 
-  /** Fills empty website/URL boxes (other than the profile ones) with the resume's links. */
-  function fillWebsites(doc, websites) {
-    var res = { filled: 0, flagged: 0, present: 0 };
-    if (!Array.isArray(websites)) return res;
+  /** The empty website/URL boxes on the page (the LinkedIn and GitHub ones are filled from the profile, not here). */
+  function websiteBoxes(doc) {
     extractFields(doc);
-    var urls = websites.map(function (w) { return w && typeof w.url === 'string' ? w.url : ''; }).filter(Boolean);
-    var onPage = [];
-    registry.forEach(function (entry) { var v = String(entry.els[0].value || '').trim().toLowerCase(); if (v !== '') onPage.push(v.replace(/\/+$/, '')); });
     var boxes = [];
     registry.forEach(function (entry) {
       var f = entry.field;
@@ -1730,16 +1818,72 @@
       if (f.kind === 'linkedin' || f.kind === 'github') return;
       if (/^\s*(website|web site|url|link|site)s?\b/i.test(String(f.label).replace(/[*:]/g, ' '))) boxes.push(entry);
     });
+    return boxes;
+  }
+
+  /** The page's own "Add" / "Add Another" control under its Websites heading, before the next heading. Never a submit button. */
+  function websitesAddControl(doc) {
+    var FOLLOWING = 4;
+    var headings = Array.prototype.slice.call(doc.querySelectorAll('h1, h2, h3, h4, h5, legend, [role="heading"]'));
+    var mine = headings.filter(function (h) { return /^(web ?sites?|websites? links?)$/i.test(String(h.textContent || '').replace(/\s+/g, ' ').trim()); })[0];
+    if (!mine) return null;
+    var next = headings.filter(function (h) { return (mine.compareDocumentPosition(h) & FOLLOWING) !== 0 && h !== mine; })[0] || null;
+    var cands = Array.prototype.slice.call(doc.querySelectorAll('button, [role="button"]'));
+    for (var i = 0; i < cands.length; i++) {
+      var c = cands[i];
+      if (!/^add( another)?$/i.test(String(c.textContent || '').replace(/\s+/g, ' ').trim())) continue;
+      if (c.disabled || c.getAttribute('aria-disabled') === 'true' || isCaptcha(c) || isInIgnored(c)) continue;
+      if (c.tagName === 'BUTTON' && c.getAttribute('type') !== 'button' && c.closest('form') !== null) continue;
+      if ((mine.compareDocumentPosition(c) & FOLLOWING) === 0) continue;
+      if (next !== null && (c.compareDocumentPosition(next) & FOLLOWING) === 0) continue;
+      return c;
+    }
+    return null;
+  }
+
+  /**
+   * Fills the page's website/URL boxes with the resume's links. When the boxes run out, presses the page's own Add button
+   * under Websites for another box, so each link has one. Resolves to the counts.
+   */
+  function fillWebsites(doc, websites) {
+    var res = { filled: 0, flagged: 0, present: 0, added: 0 };
+    if (!Array.isArray(websites)) return Promise.resolve(res);
+    var win = doc.defaultView;
+    var urls = websites.map(function (w) { return w && typeof w.url === 'string' ? w.url : ''; }).filter(Boolean);
+    var onPage = [];
+    extractFields(doc);
+    registry.forEach(function (entry) { var v = String(entry.els[0].value || '').trim().toLowerCase(); if (v !== '') onPage.push(v.replace(/\/+$/, '')); });
+    var todo = [];
     urls.forEach(function (url) {
       var norm = url.toLowerCase().replace(/\/+$/, '');
       if (/linkedin\.com\/in\//.test(norm)) return;
       if (onPage.indexOf(norm) !== -1) { res.present += 1; return; }
-      var box = boxes.shift();
-      if (!box) return;
-      var why = putValue(box.els[0], box.field, url);
-      if (why) res.flagged += 1; else res.filled += 1;
+      todo.push(url);
     });
-    return res;
+    var chain = Promise.resolve();
+    todo.forEach(function (url) {
+      chain = chain.then(function () {
+        var box = websiteBoxes(doc)[0];
+        if (box) return box;
+        var add = websitesAddControl(doc);
+        if (add === null || res.added >= 10) return null;
+        pressControl(add);
+        res.added += 1;
+        var tries = 0;
+        function look() {
+          var found = websiteBoxes(doc)[0];
+          if (found) return Promise.resolve(found);
+          if (tries++ >= 30) return Promise.resolve(null);
+          return delay(win, 100).then(look);
+        }
+        return delay(win, 150).then(look);
+      }).then(function (box) {
+        if (!box) return;
+        var why = putValue(box.els[0], box.field, url);
+        if (why) res.flagged += 1; else res.filled += 1;
+      });
+    });
+    return chain.then(function () { return res; });
   }
 
   window.__jobhuntApply = {

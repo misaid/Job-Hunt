@@ -478,6 +478,10 @@
   fillBtn.disabled = true;
   actions.appendChild(rescanBtn);
   actions.appendChild(fillBtn);
+  var fillAllBtn = el('button', 'jh-btn jh-primary', 'Fill all');
+  fillAllBtn.type = 'button';
+  fillAllBtn.disabled = true;
+  actions.appendChild(fillAllBtn);
   body.appendChild(actions);
 
   var resultBox = el('div', 'jh-result');
@@ -762,18 +766,18 @@
       if (res.error) return 'Not filled: ' + res.error + '.';
       return 'Typed ' + res.typed + ' skill(s) and pressed Enter after each' + (res.rejected > 0 ? ', ' + res.rejected + ' rejected' : '') + '. Check they were added.';
     }
-    return 'Filled ' + res.filled + ' website(s)' + (res.present > 0 ? ', ' + res.present + ' already there' : '') + (res.flagged > 0 ? ', ' + res.flagged + ' flagged' : '') + '. Add another website box on the page for more.';
+    return 'Filled ' + res.filled + ' website(s)' + (res.present > 0 ? ', ' + res.present + ' already there' : '') + (res.added > 0 ? ', pressed Add ' + res.added + ' time(s)' : '') + (res.flagged > 0 ? ', ' + res.flagged + ' flagged' : '') + '.';
   }
 
   function fillResume(key) {
-    if (blocked || resumeList(key).length === 0) return;
+    if (blocked || resumeList(key).length === 0) return Promise.resolve();
     var btn = resumeBtns[key];
     btn.disabled = true;
     var list = resumeList(key);
     var work;
     if (key === 'skills') work = engine.addSkills(document, list);
     else work = Promise.resolve(key === 'websites' ? engine.fillWebsites(document, list) : engine.fillResumeSectionSlowly(document, key, list));
-    work.then(function (res) {
+    return work.then(function (res) {
       resumeResult.textContent = resumeSummary(key, res || {});
       scanned = engine.extractFields(document);
       renderFields();
@@ -829,6 +833,7 @@
 
   function loadContext(dirOverride, keepOnFailure) {
     fillBtn.disabled = true;
+    fillAllBtn.disabled = true;
     var dir = typeof dirOverride === 'string' && dirOverride !== '' ? dirOverride : chosenDir;
     var query = { url: pageUrl(), company: companyGuess() };
     if (dir !== '') query.dir = dir;
@@ -836,6 +841,7 @@
       var ctx = okBody(res);
       if (!ctx) {
         fillBtn.disabled = blocked || profile === null || scanned.length === 0;
+    fillAllBtn.disabled = fillBtn.disabled;
         if (keepOnFailure) {
           attachResult.textContent = 'Could not use that folder.';
           return false;
@@ -859,6 +865,7 @@
         applicationLocked = known.status === 'submitted_manual' || known.status === 'skipped';
       }
       fillBtn.disabled = blocked || profile === null || scanned.length === 0;
+    fillAllBtn.disabled = fillBtn.disabled;
       renderStatus(profile === null ? 'No Apply Profile saved yet.' : '');
       notFoundForced = false;
       renderDescHint(false);
@@ -1207,6 +1214,29 @@
     autoAttachResume();
   }
 
+  /** Where a resume section starts on the page, so Fill all can work top to bottom. */
+  function sectionTop(key) {
+    var re = { work: /^work experience$/i, education: /^education$/i, skills: /^skills$/i, websites: /^web ?sites?$/i }[key];
+    var hs = document.querySelectorAll('h1, h2, h3, h4, h5, legend, [role="heading"]');
+    for (var i = 0; i < hs.length; i++) {
+      if (re.test(String(hs[i].textContent || '').replace(/\s+/g, ' ').trim())) return hs[i].getBoundingClientRect().top + window.scrollY;
+    }
+    return Infinity;
+  }
+
+  /** Fills every applicable box top to bottom: the mapped fields, the resume upload, then each resume section in page order. */
+  function fillAll() {
+    if (!profile || blocked) return;
+    fillAllBtn.disabled = true;
+    fill();
+    var keys = ['work', 'education', 'skills', 'websites'].filter(function (k) { return resumeList(k).length > 0; });
+    var order = keys.map(function (k, i) { return { k: k, top: sectionTop(k), i: i }; })
+      .sort(function (a, b) { return a.top === b.top ? a.i - b.i : a.top - b.top; });
+    var chain = autoAttachResume();
+    order.forEach(function (o) { chain = chain.then(function () { return fillResume(o.k); }); });
+    chain.then(function () { fillAllBtn.disabled = blocked || profile === null; }, function () { fillAllBtn.disabled = blocked || profile === null; });
+  }
+
   /** Puts the matched folder's resume in the page's empty resume box without a separate click. Says nothing when there is no such box. */
   function autoAttachResume() {
     return attachArtifact('resume_file', artifacts && artifacts.resumeFile, true).then(function (msg) {
@@ -1253,6 +1283,7 @@
   });
   on(rescanBtn, 'click', function () { rescan(); });
   on(fillBtn, 'click', function () { fill(); });
+  on(fillAllBtn, 'click', function () { fillAll(); });
   on(attachResumeBtn, 'click', function () { attach('resume_file', artifacts && artifacts.resumeFile, attachResumeBtn); });
   on(attachCoverBtn, 'click', function () { attach('cover_letter_file', artifacts && artifacts.coverLetterFile, attachCoverBtn); });
   on(pasteBtn, 'click', function () { pasteCover(); });

@@ -162,6 +162,7 @@ export async function handleApplyRoute(ctx: ApplyRouteContext): Promise<boolean>
           ...(jobId !== undefined ? { jobId } : {}),
           ...(company !== undefined ? { company } : {}),
           ...(dir !== undefined ? { dirOverride: dir } : {}),
+          ...(store.getApplyProfile()?.fullName ? { fullName: store.getApplyProfile()?.fullName } : {}),
         });
         const application = latestApplication(store, job?.id ?? jobIdParam, urlParam ?? job?.url);
         json(res, 200, {
@@ -199,6 +200,7 @@ export async function handleApplyRoute(ctx: ApplyRouteContext): Promise<boolean>
           ...(jobId !== undefined ? { jobId } : {}),
           company: job ? job.company : body.company,
           ...(confirmedDir !== undefined ? { dirOverride: confirmedDir } : {}),
+          ...(store.getApplyProfile()?.fullName ? { fullName: store.getApplyProfile()?.fullName } : {}),
         });
         // Resume and cover letter text feed a draft only from a folder tied to this job or confirmed by the user.
         const trusted = artifacts.status === 'matched' && (artifacts.confidence === 'exact' || confirmedDir !== undefined);

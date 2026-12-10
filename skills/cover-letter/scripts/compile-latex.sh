@@ -1,7 +1,10 @@
 #!/bin/sh
 # Compile a LaTeX file, but only after the jobhunt humanizer check passes.
 #
-# Usage: compile-latex.sh <file.tex>
+# Usage: compile-latex.sh <file.tex> [Firstname_Lastname_Resume.pdf]
+#
+# With the second argument the finished PDF is renamed to that name (letters, digits, _ and - only), so the file an
+# employer receives carries the applicant's name.
 #
 # The check is `jobhunt humanize check <file>`: it exits 0 only when the file's text was recorded as
 # having been through the full humanizer skill (or matches a registered resume variant). If it fails,
@@ -11,12 +14,17 @@
 #   JOBHUNT_CLI  path to the jobhunt CLI entry point (default: <plugin root>/dist/cli-main.js)
 set -eu
 
-if [ "$#" -ne 1 ]; then
-  echo "Usage: compile-latex.sh <file.tex>" >&2
+if [ "$#" -lt 1 ] || [ "$#" -gt 2 ]; then
+  echo "Usage: compile-latex.sh <file.tex> [OutputName.pdf]" >&2
   exit 2
 fi
 
 FILE=$1
+OUT=${2:-}
+if [ -n "$OUT" ] && ! printf '%s' "$OUT" | grep -Eq '^[A-Za-z0-9_-]+\.pdf$'; then
+  echo "compile-latex: the output name must be letters, digits, _ and - followed by .pdf (got $OUT)." >&2
+  exit 2
+fi
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 PLUGIN_ROOT=$(cd "$SCRIPT_DIR/../../.." && pwd)
 CLI=${JOBHUNT_CLI:-"$PLUGIN_ROOT/dist/cli-main.js"}
@@ -61,4 +69,9 @@ for pass in 1 2; do
   fi
 done
 
-echo "compile-latex: wrote $DIR/${BASE%.*}.pdf"
+if [ -n "$OUT" ]; then
+  mv -f "$DIR/${BASE%.*}.pdf" "$DIR/$OUT"
+  echo "compile-latex: wrote $DIR/$OUT"
+else
+  echo "compile-latex: wrote $DIR/${BASE%.*}.pdf"
+fi

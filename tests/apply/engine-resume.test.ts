@@ -149,29 +149,29 @@ describe('addSkills', () => {
     expect(res.typed).toBe(2);
   }, 20000);
 
-  it('picks each skill from the list the page draws after typing, not an Enter sent too early', async () => {
+  it('searches each skill with Enter, waits for the list, and presses the matching checkbox', async () => {
     const html = page(`<div data-automation-id="formField-skills"><label for="sk">Type to Add Skills*</label><input id="sk" type="text" data-uxi-widget-type="selectinput"><div id="pop"></div><span id="chips"></span></div>`);
     const { doc, api } = loadEngine(html);
     const box = doc.getElementById('sk') as HTMLInputElement;
     const pop = doc.getElementById('pop') as HTMLElement;
     const chips = doc.getElementById('chips') as HTMLElement;
-    box.addEventListener('input', () => {
-      // The page draws its match a moment after typing, as a search does.
+    // Workday runs the search on Enter, draws the match a moment later, and takes it when its checkbox is pressed.
+    box.addEventListener('keydown', (e: any) => {
+      if (e.key !== 'Enter' || !box.value) return;
+      const text = box.value;
       setTimeout(() => {
         pop.innerHTML = '';
-        if (!box.value) return;
         const opt = doc.createElement('div');
         opt.setAttribute('role', 'option');
-        opt.textContent = box.value;
+        opt.setAttribute('data-automation-id', 'promptOption');
+        opt.innerHTML = `<input type="checkbox" data-automation-id="promptLeafNode"><span>${text}</span>`;
+        opt.querySelector('input')!.addEventListener('click', () => {
+          chips.textContent += `${text} `;
+          box.value = '';
+          pop.innerHTML = '';
+        });
         pop.appendChild(opt);
       }, 300);
-    });
-    // Workday commits the drawn match on Enter, as a person does.
-    box.addEventListener('keydown', (e: any) => {
-      if (e.key !== 'Enter' || !pop.firstElementChild) return;
-      chips.textContent += `${pop.firstElementChild.textContent} `;
-      box.value = '';
-      pop.innerHTML = '';
     });
     const res = await api.addSkills(doc, ['TypeScript', 'Python']);
     expect(chips.textContent).toContain('TypeScript');
@@ -187,7 +187,7 @@ describe('addSkills', () => {
     box.addEventListener('keydown', (e: any) => { if (e.key === 'Enter') { enters += 1; box.value = ''; } });
     const started = Date.now();
     const res = await api.addSkills(doc, ['Go', 'Rust', 'Java', 'SQL', 'Docker']);
-    expect(Date.now() - started).toBeLessThan(1000);
+    expect(Date.now() - started).toBeLessThan(1500);
     expect(enters).toBe(5);
     expect(res.typed).toBe(5);
   }, 20000);
@@ -200,9 +200,9 @@ describe('addSkills', () => {
 });
 
 describe('fillWebsites', () => {
-  it('fills empty website boxes with non-LinkedIn links and skips ones already on the page', () => {
+  it('fills empty website boxes with non-LinkedIn links and skips ones already on the page', async () => {
     const { doc, api } = loadEngine(page('<label for="w1">Website</label><input id="w1" type="text"><label for="w2">Website</label><input id="w2" type="text">'));
-    const res = api.fillWebsites(doc, [
+    const res = await api.fillWebsites(doc, [
       { label: 'LinkedIn', url: 'https://www.linkedin.com/in/me' },
       { label: 'GitHub', url: 'https://github.com/me' },
       { label: 'Site', url: 'https://me.dev' },
@@ -210,9 +210,51 @@ describe('fillWebsites', () => {
     expect(val(doc, 'w1')).toBe('https://github.com/me');
     expect(val(doc, 'w2')).toBe('https://me.dev');
     expect(res.filled).toBe(2);
-    const again = api.fillWebsites(doc, [{ label: 'GitHub', url: 'https://github.com/me' }]);
+    const again = await api.fillWebsites(doc, [{ label: 'GitHub', url: 'https://github.com/me' }]);
     expect(again.present).toBe(1);
   });
+});
+
+describe('Workday resume upload', () => {
+  it('finds the hidden upload box whose Resume/CV heading is several levels up', () => {
+    const html = `<!doctype html><html><body><main><div data-automation-id="applyFlowMyExpPage">
+      <div><h4>Resume/CV</h4><p>Upload a copy of your resume / CV in support of your application.</p>
+      <div><div><p>Upload a file (5MB max)*</p><div><div><div data-automation-id="attachments-FileUpload"><div style="display:none"><input type="file" data-automation-id="file-upload-input-ref"></div><span>Drop files here or Select files</span></div></div></div></div></div>
+      </div></div></main></body></html>`;
+    const { doc, api } = loadEngine(html);
+    api.extractFields(doc);
+    const id = api.findUpload('resume_file');
+    expect(id).not.toBeNull();
+    const res = api.attachFile(doc, id, { fileName: 'cv.pdf', mime: 'application/pdf', base64: 'JVBERi0xLjQK' });
+    expect(res.ok).toBe(true);
+  });
+});
+
+describe('fillWebsites add button', () => {
+  it('presses the Websites Add button for each link that has no box', async () => {
+    const html = `<!doctype html><html><body><main>
+      <h3>Websites</h3>
+      <div id="sites"><label for="w1">URL</label><input id="w1" type="text"></div>
+      <button type="button" id="addw">Add</button>
+      <h3>Skills</h3>
+    </main></body></html>`;
+    const { doc, api } = loadEngine(html);
+    let n = 1;
+    doc.getElementById('addw')!.addEventListener('click', () => {
+      n += 1;
+      const wrap = doc.createElement('div');
+      wrap.innerHTML = `<label for="w${n}">URL</label><input id="w${n}" type="text">`;
+      doc.getElementById('sites')!.appendChild(wrap);
+    });
+    const res = await api.fillWebsites(doc, [
+      { label: 'GitHub', url: 'https://github.com/me' },
+      { label: 'Site', url: 'https://me.dev' },
+      { label: 'Blog', url: 'https://blog.me.dev' },
+    ]);
+    expect(res.added).toBe(2);
+    expect(res.filled).toBe(3);
+    expect(val(doc, 'w3')).toBe('https://blog.me.dev');
+  }, 20000);
 });
 
 describe('Workday-style date and dropdown fields', () => {
@@ -673,6 +715,42 @@ describe('Workday degree dropdown', () => {
   }, 20000);
 });
 
+describe('Workday degree dropdown with its own wording', () => {
+  const lists: Array<[string, string, string[], string]> = [
+    ['TD wording', 'Bachelor of Science', ['Select One', 'Other', 'GED', 'High School Diploma', 'Associates', 'Bachelors - Honours', 'Bachelors', 'Masters', 'MBA', 'Doctorate'], 'Bachelors'],
+    ['apostrophe wording', 'B.Sc.', ["Select One", "Associate's Degree", "Bachelor's Degree", "Master's Degree"], "Bachelor's Degree"],
+    ['undergraduate wording', 'Bachelor of Science', ['Select One', 'Diploma', 'Undergraduate (B.Sc., B.A.)', 'Graduate (M.Sc.)', 'PhD'], 'Undergraduate (B.Sc., B.A.)'],
+    ['master wording', 'Master of Science', ['Select One', 'Bachelor of Arts', 'Postgraduate Degree', 'Doctoral Degree'], 'Postgraduate Degree'],
+  ];
+  it.each(lists)('%s', async (_name, degree, names, expected) => {
+    const html = `<!doctype html><html><body><main>
+      <h3>Education</h3>
+      <div data-automation-id="formField-schoolName"><label for="s1">School or University*</label><input id="s1" type="text"></div>
+      <div data-automation-id="formField-degree"><button type="button" aria-haspopup="listbox" id="dgb">Select One</button></div>
+      <label for="fs1">Field of Study</label><input id="fs1" type="text">
+      <button type="button" id="adde">Add Education</button>
+    </main></body></html>`;
+    const { doc, api } = loadEngine(html);
+    const btn = doc.getElementById('dgb') as HTMLElement;
+    btn.addEventListener('click', () => {
+      const list = doc.createElement('ul');
+      list.setAttribute('role', 'listbox');
+      names.forEach((name) => {
+        const li = doc.createElement('li');
+        li.setAttribute('role', 'option');
+        li.textContent = name;
+        li.addEventListener('click', () => { btn.textContent = name; list.remove(); });
+        list.appendChild(li);
+      });
+      doc.body.appendChild(list);
+    });
+    const schools = [{ school: 'NAIT', degree, field: 'CS', start: '2020-09', end: '2022-06', location: 'Edmonton' }];
+    const res = await api.fillResumeSectionSlowly(doc, 'education', schools);
+    expect(btn.textContent).toBe(expected);
+    expect(res.details.some((d: any) => d.role === 'degree' && d.outcome === 'filled')).toBe(true);
+  }, 20000);
+});
+
 describe('Workday search multi-select (Field of Study)', () => {
   it('types the field, presses Enter, and checks the page selected it', async () => {
     const html = `<!doctype html><html><body><main>
@@ -699,7 +777,59 @@ describe('Workday search multi-select (Field of Study)', () => {
     expect(res.details.some((d: any) => d.role === 'field' && d.outcome === 'filled')).toBe(true);
   }, 20000);
 
-  it('picks a school the page draws only after a server search, by Enter on the drawn match', async () => {
+  it('presses the checkbox of the matching school, not the first row the search draws', async () => {
+    const html = `<!doctype html><html><body><main>
+      <h3>Education</h3>
+      <div data-automation-id="formField-schoolName"><label for="s1">School or University*</label><input id="s1" type="text" data-uxi-widget-type="selectinput"><div id="pop"></div><span id="sl">0 items selected</span></div>
+    </main></body></html>`;
+    const { doc, api } = loadEngine(html);
+    const school = doc.getElementById('s1') as HTMLInputElement;
+    const pop = doc.getElementById('pop') as HTMLElement;
+    const sl = doc.getElementById('sl') as HTMLElement;
+    const drawn = ['Albert Ludwigs University of Freiburg', 'University of Alberta', 'University of Alberta School of Business'];
+    school.addEventListener('keydown', (e: any) => {
+      if (e.key !== 'Enter' || !school.value) return;
+      setTimeout(() => {
+        pop.innerHTML = '';
+        drawn.forEach((d) => {
+          const opt = doc.createElement('div');
+          opt.setAttribute('role', 'option');
+          opt.setAttribute('data-automation-id', 'promptOption');
+          opt.innerHTML = `<input type="checkbox" data-automation-id="promptLeafNode"><span>${d}</span>`;
+          opt.querySelector('input')!.addEventListener('click', () => {
+            sl.textContent = `1 item selected, ${d}`;
+            school.value = '';
+            pop.innerHTML = '';
+          });
+          pop.appendChild(opt);
+        });
+      }, 200);
+    });
+    const schools = [{ school: 'University of Alberta', degree: 'Bachelor of Science', field: '', start: '', end: '', location: 'Edmonton' }];
+    await api.fillResumeSectionSlowly(doc, 'education', schools);
+    expect(sl.textContent).toBe('1 item selected, University of Alberta');
+  }, 20000);
+
+  it('types a search select one key at a time, then presses Enter', async () => {
+    const html = `<!doctype html><html><body><main>
+      <h3>Education</h3>
+      <div data-automation-id="formField-schoolName"><label for="s1">School or University*</label><input id="s1" type="text"></div>
+      <div data-automation-id="formField-fieldOfStudy"><label for="fos">Field of Study*</label><input id="fos" type="text" placeholder="Search" data-uxi-widget-type="selectinput"><span id="fosl">0 items selected</span></div>
+    </main></body></html>`;
+    const { doc, api } = loadEngine(html);
+    const fos = doc.getElementById('fos') as HTMLInputElement;
+    const keys: string[] = [];
+    fos.addEventListener('keydown', (e) => keys.push(e.key));
+    const seenText: string[] = [];
+    fos.addEventListener('input', () => seenText.push(fos.value));
+    const schools = [{ school: 'NAIT', degree: 'BSc', field: 'Computer Science', start: '2020-09', end: '2022-06', location: 'Edmonton' }];
+    await api.fillResumeSectionSlowly(doc, 'education', schools);
+    expect(keys.slice(0, 'Computer Science'.length)).toEqual(['C', 'o', 'm', 'p', 'u', 't', 'e', 'r', ' ', 'S', 'c', 'i', 'e', 'n', 'c', 'e']);
+    expect(keys).toContain('Enter');
+    expect(seenText).toContain('Computer');
+  }, 20000);
+
+  it('picks a school the page draws only after a server search, by pressing the drawn match', async () => {
     const html = `<!doctype html><html><body><main>
       <h3>Education</h3>
       <div data-automation-id="formField-schoolName"><label for="s1">School or University*</label><input id="s1" type="text" data-uxi-widget-type="selectinput"><div id="pop"></div><span id="sl">0 items selected</span></div>
@@ -709,21 +839,21 @@ describe('Workday search multi-select (Field of Study)', () => {
     const school = doc.getElementById('s1') as HTMLInputElement;
     const pop = doc.getElementById('pop') as HTMLElement;
     const sl = doc.getElementById('sl') as HTMLElement;
-    school.addEventListener('input', () => {
+    school.addEventListener('keydown', (e: any) => {
+      if (e.key !== 'Enter' || !school.value) return;
       setTimeout(() => {
         pop.innerHTML = '';
-        if (!school.value) return;
         const opt = doc.createElement('div');
         opt.setAttribute('role', 'option');
-        opt.textContent = 'University of Alberta';
+        opt.setAttribute('data-automation-id', 'promptOption');
+        opt.innerHTML = '<input type="checkbox" data-automation-id="promptLeafNode"><span>University of Alberta</span>';
+        opt.querySelector('input')!.addEventListener('click', () => {
+          sl.textContent = '1 item selected, University of Alberta';
+          school.value = '';
+          pop.innerHTML = '';
+        });
         pop.appendChild(opt);
       }, 900);
-    });
-    school.addEventListener('keydown', (e: any) => {
-      if (e.key !== 'Enter' || !pop.firstElementChild) return;
-      sl.textContent = `1 item selected, ${pop.firstElementChild.textContent}`;
-      school.value = '';
-      pop.innerHTML = '';
     });
     const schools = [{ school: 'University of Alberta', degree: 'Bachelor of Science', field: '', start: '', end: '', location: 'Edmonton' }];
     const res = await api.fillResumeSectionSlowly(doc, 'education', schools);

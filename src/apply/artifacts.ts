@@ -164,7 +164,12 @@ export function readResumeData(jobsDir: string, dir: string, resumeFile: string 
   return data.experience.length + data.education.length + data.skills.length + data.websites.length === 0 ? null : data;
 }
 
-function inspectDir(jobsDir: string, dir: string): Pick<ApplyArtifacts, 'resumeFile' | 'coverLetterFile' | 'coverLetterText'> & { notes: string[] } {
+/** The applicant's name as it appears in a file name: lowercase letters and digits only, first then last. */
+function nameKey(fullName: string | undefined): string {
+  return (fullName ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+}
+
+function inspectDir(jobsDir: string, dir: string, fullName?: string): Pick<ApplyArtifacts, 'resumeFile' | 'coverLetterFile' | 'coverLetterText'> & { notes: string[] } {
   const base = path.join(jobsDir, dir);
   let files: string[] = [];
   try {
@@ -178,24 +183,29 @@ function inspectDir(jobsDir: string, dir: string): Pick<ApplyArtifacts, 'resumeF
   const resumes = pdfs.filter((f) => { const l = f.toLowerCase(); return l.includes('resume') && !l.includes('cover'); });
   const covers = pdfs.filter((f) => { const l = f.toLowerCase(); return /cover[-_ ]?letter/.test(l) || l === 'letter.pdf'; });
 
-  const resume = pickOne(resumes, (n) => n.toLowerCase().endsWith('_resume.pdf'));
-  const cover = pickOne(covers, (n) => /cover[-_ ]?letter/.test(n.toLowerCase()));
-  if (resume === 'ambiguous') notes.push(`several resume PDFs found (${resumes.join(', ')}), none chosen`);
+  // Several PDFs: the one named for the applicant (Firstname_Lastname_Resume.pdf) wins, then any _resume.pdf.
+  const key = nameKey(fullName);
+  const named = (n: string): boolean => key !== '' && n.toLowerCase().replace(/[^a-z0-9]+/g, '').startsWith(key);
+  const resume = pickOne(resumes, (n) => named(n) && n.toLowerCase().endsWith('_resume.pdf'));
+  const resumeChoice = resume === 'ambiguous' ? pickOne(resumes, (n) => n.toLowerCase().endsWith('_resume.pdf')) : resume;
+  const cover0 = pickOne(covers, (n) => named(n) && /cover[-_ ]?letter/.test(n.toLowerCase()));
+  const cover = cover0 === 'ambiguous' ? pickOne(covers, (n) => /cover[-_ ]?letter/.test(n.toLowerCase())) : cover0;
+  if (resumeChoice === 'ambiguous') notes.push(`several resume PDFs found (${resumes.join(', ')}), none chosen`);
   if (cover === 'ambiguous') notes.push(`several cover letter PDFs found (${covers.join(', ')}), none chosen`);
-  if (resume === undefined) notes.push('no resume PDF found');
+  if (resumeChoice === undefined) notes.push('no resume PDF found');
 
   const text = readCoverLetterText(base, files, cover === 'ambiguous' ? undefined : cover);
 
   return {
-    resumeFile: resume === 'ambiguous' ? undefined : resume,
+    resumeFile: resumeChoice === 'ambiguous' ? undefined : resumeChoice,
     coverLetterFile: cover === 'ambiguous' ? undefined : cover,
     coverLetterText: text ? text : undefined,
     notes,
   };
 }
 
-function matched(jobsDir: string, dir: string, confidence: 'exact' | 'company', reason: string): ApplyArtifacts {
-  const found = inspectDir(jobsDir, dir);
+function matched(jobsDir: string, dir: string, confidence: 'exact' | 'company', reason: string, fullName?: string): ApplyArtifacts {
+  const found = inspectDir(jobsDir, dir, fullName);
   const { notes, ...files } = found;
   const fullReason = notes.length ? `${reason}; ${notes.join('; ')}` : reason;
   const out: ApplyArtifacts = { status: 'matched', confidence, reason: fullReason, dir };
@@ -221,7 +231,7 @@ function assertChildDir(jobsDir: string, dir: string): string {
   return dirPath;
 }
 
-export function resolveApplyArtifacts(opts: { jobsDir: string; jobId?: string; company?: string; dirOverride?: string }): ApplyArtifacts {
+export function resolveApplyArtifacts(opts: { jobsDir: string; jobId?: string; company?: string; dirOverride?: string; fullName?: string }): ApplyArtifacts {
   const { jobsDir } = opts;
 
   if (opts.dirOverride !== undefined) {
@@ -229,7 +239,7 @@ export function resolveApplyArtifacts(opts: { jobsDir: string; jobId?: string; c
     if (!isRealDir(dirPath)) {
       throw new AppError('NOT_FOUND', `Folder ${opts.dirOverride} was not found in the jobs folder`, 'Pick one of the folders listed in the apply panel.');
     }
-    return matched(jobsDir, opts.dirOverride, 'exact', 'chosen by you');
+    return matched(jobsDir, opts.dirOverride, 'exact', 'chosen by you', opts.fullName);
   }
 
   const dirs = listJobDirs(jobsDir);
@@ -240,7 +250,7 @@ export function resolveApplyArtifacts(opts: { jobsDir: string; jobId?: string; c
   if (want) {
     const hits = dirs.filter((d) => ids.get(d)?.includes(want));
     const [only] = hits;
-    if (hits.length === 1 && only !== undefined) return matched(jobsDir, only, 'exact', 'Store job id matched posting.md');
+    if (hits.length === 1 && only !== undefined) return matched(jobsDir, only, 'exact', 'Store job id matched posting.md', opts.fullName);
     if (hits.length > 1) return ambiguous(hits, `Store job id ${jobId} appears in ${hits.length} folders`);
   }
 
@@ -256,7 +266,7 @@ export function resolveApplyArtifacts(opts: { jobsDir: string; jobId?: string; c
     const [only] = hits;
     if (hits.length === 1 && only !== undefined) {
       // A company-only match is trusted only when the caller has no job id to tie it to.
-      if (!want) return matched(jobsDir, only, 'company', `single folder for company ${slug}`);
+      if (!want) return matched(jobsDir, only, 'company', `single folder for company ${slug}`, opts.fullName);
       return ambiguous(hits, 'no folder is tied to this job; confirm the folder');
     }
     if (hits.length > 1) return ambiguous(hits, `${hits.length} folders for company ${slug}; pick one`);

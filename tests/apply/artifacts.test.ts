@@ -331,3 +331,26 @@ describe('readApplyArtifact', () => {
     expect(readApplyArtifact(jobsDir, 'acme-2026-12-01', 'A_Resume.PDF').mime).toBe('application/pdf');
   });
 });
+
+describe('applicant-named files', () => {
+  it('prefers Firstname_Lastname_Resume.pdf and Firstname_Lastname_Cover_Letter.pdf by the profile name', () => {
+    job('acme-2026-12-01', {
+      'Jane_Doe_Resume.pdf': 'x', 'Old_Draft_resume.pdf': 'x',
+      'Jane_Doe_Cover_Letter.pdf': 'x', 'Old_Draft_cover-letter.pdf': 'x',
+    });
+    const r = resolveApplyArtifacts({ jobsDir, company: 'Acme', fullName: 'Jane Doe' });
+    expect(r).toMatchObject({ status: 'matched', resumeFile: 'Jane_Doe_Resume.pdf', coverLetterFile: 'Jane_Doe_Cover_Letter.pdf' });
+  });
+
+  it('keeps cover letter and resume apart and handles accents in the name', () => {
+    job('acme-2026-12-01', { 'José_Núñez_Resume.pdf': 'x', 'Jose_Nunez_Cover_Letter.pdf': 'x' });
+    const r = resolveApplyArtifacts({ jobsDir, company: 'Acme', fullName: 'José Núñez' });
+    expect(r).toMatchObject({ resumeFile: 'José_Núñez_Resume.pdf', coverLetterFile: 'Jose_Nunez_Cover_Letter.pdf' });
+  });
+
+  it('still chooses none when several resumes are not told apart', () => {
+    job('acme-2026-12-01', { 'A_Resume.pdf': 'x', 'B_Resume.pdf': 'x' });
+    const r = resolveApplyArtifacts({ jobsDir, company: 'Acme', fullName: 'Jane Doe' });
+    expect(r.resumeFile).toBeUndefined();
+  });
+});
