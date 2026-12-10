@@ -163,9 +163,15 @@ describe('addSkills', () => {
         const opt = doc.createElement('div');
         opt.setAttribute('role', 'option');
         opt.textContent = box.value;
-        opt.addEventListener('click', () => { chips.textContent += `${opt.textContent} `; box.value = ''; pop.innerHTML = ''; });
         pop.appendChild(opt);
       }, 300);
+    });
+    // Workday commits the drawn match on Enter, as a person does.
+    box.addEventListener('keydown', (e: any) => {
+      if (e.key !== 'Enter' || !pop.firstElementChild) return;
+      chips.textContent += `${pop.firstElementChild.textContent} `;
+      box.value = '';
+      pop.innerHTML = '';
     });
     const res = await api.addSkills(doc, ['TypeScript', 'Python']);
     expect(chips.textContent).toContain('TypeScript');
@@ -693,7 +699,7 @@ describe('Workday search multi-select (Field of Study)', () => {
     expect(res.details.some((d: any) => d.role === 'field' && d.outcome === 'filled')).toBe(true);
   }, 20000);
 
-  it('picks a school the page draws only after a server search, by clicking its option', async () => {
+  it('picks a school the page draws only after a server search, by Enter on the drawn match', async () => {
     const html = `<!doctype html><html><body><main>
       <h3>Education</h3>
       <div data-automation-id="formField-schoolName"><label for="s1">School or University*</label><input id="s1" type="text" data-uxi-widget-type="selectinput"><div id="pop"></div><span id="sl">0 items selected</span></div>
@@ -710,9 +716,14 @@ describe('Workday search multi-select (Field of Study)', () => {
         const opt = doc.createElement('div');
         opt.setAttribute('role', 'option');
         opt.textContent = 'University of Alberta';
-        opt.addEventListener('click', () => { sl.textContent = '1 item selected, University of Alberta'; school.value = ''; pop.innerHTML = ''; });
         pop.appendChild(opt);
       }, 900);
+    });
+    school.addEventListener('keydown', (e: any) => {
+      if (e.key !== 'Enter' || !pop.firstElementChild) return;
+      sl.textContent = `1 item selected, ${pop.firstElementChild.textContent}`;
+      school.value = '';
+      pop.innerHTML = '';
     });
     const schools = [{ school: 'University of Alberta', degree: 'Bachelor of Science', field: '', start: '', end: '', location: 'Edmonton' }];
     const res = await api.fillResumeSectionSlowly(doc, 'education', schools);

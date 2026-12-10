@@ -1313,10 +1313,18 @@
       setNative(el, value);
       el.dispatchEvent(new win.InputEvent('input', { data: value, inputType: 'insertText', bubbles: true }));
     }
+    // Workday commits a search select on Enter, so Enter goes first, once the match is drawn. Clicking the option is only a fallback.
+    var box = el.closest('[data-automation-id^="formField-"]');
+    var committed = function () { return box !== null && normalizeLabel(box.textContent).indexOf(normalizeLabel(value)) !== -1; };
     return waitForOption(win, doc, value, waitMs).then(function (opt) {
-      if (opt) pressControl(opt);
-      else pressEnter(el);
+      pressEnter(el);
       return delay(win, 500).then(function () {
+        if (box !== null && !committed() && opt !== null && opt.isConnected) {
+          pressControl(opt);
+          return delay(win, 500);
+        }
+        return undefined;
+      }).then(function () {
         if (String(el.value) !== '') setNative(el, '');
         return opt !== null;
       });
