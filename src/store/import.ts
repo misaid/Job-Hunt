@@ -116,7 +116,7 @@ const target = z.object({
   personId: id,
   score: z.number(),
   scoreBreakdown,
-  status: z.enum(['new', 'requested', 'connected', 'not_reached_out', 'messaged', 'replied', 'skipped', 'unknown']),
+  status: z.enum(['new', 'requested', 'connected', 'not_reached_out', 'messaged', 'replied', 'skipped', 'unknown', 'email_required']),
   variant: short.optional(),
   updatedAt: ts,
 });

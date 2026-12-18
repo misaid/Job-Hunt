@@ -60,7 +60,9 @@ export const SELECTORS = {
   /** The Connect entry inside the More dropdown. */
   connectMenuItem: /^\s*(?:connect|invite\b.*\bto connect)\s*$/i,
   /** The invitation dialog the Connect control opens. */
-  inviteDialog: 'div.send-invite, div[aria-labelledby="send-invite-modal"]',
+  inviteDialog: 'div.send-invite, div[aria-labelledby="send-invite-modal"], dialog[open][aria-labelledby="dialog-header"]',
+  /** The dialog LinkedIn shows instead of "Add a note" when it wants the person's email to connect. */
+  inviteEmailGate: /enter their email|verify this member knows you|email address needed/i,
   pendingBadge: /pending/i,
   addNoteButton: /add a note/i,
   noteTextarea: 'textarea[name="message"], div[role="dialog"] textarea',

@@ -583,7 +583,7 @@ export function todayRungs(state: AnalyticsInput, now: Date): RungsPayload {
     const acceptedAt = latest(history, ['accept_detected']);
     if (person.relationship !== 'connected' && acceptedAt === undefined) continue;
     const targets = targetsOf(person.id);
-    const open = targets.filter((target) => !['not_reached_out', 'messaged', 'replied', 'skipped', 'unknown'].includes(target.status));
+    const open = targets.filter((target) => !['not_reached_out', 'messaged', 'replied', 'skipped', 'unknown', 'email_required'].includes(target.status));
     if (targets.length > 0 && open.length === 0) continue;
     const since = acceptedAt?.at ?? person.lastSeenAt;
     const messagedAfter = history.some((interaction) =>

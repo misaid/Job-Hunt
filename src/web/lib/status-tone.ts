@@ -29,6 +29,7 @@ export const STATUS_TONES: Record<string, string> = {
   'status-not_reached_out': MUTED,
   'status-closed': MUTED,
   'status-unknown': MUTED,
+  'status-email_required': SUN,
   'status-rejected': CORAL,
   'status-campaign_started': SKY,
   'status-new': SKY,
@@ -61,7 +62,7 @@ const RING_BY_TONE = new Map<string, string>([
   [CORAL, 'var(--jh-coral)'],
   [MUTED, 'color-mix(in srgb, var(--jh-ink-muted) 45%, transparent)'],
 ]);
-const NO_RING = new Set(['new', 'none', 'unknown']);
+const NO_RING = new Set(['new', 'none', 'unknown', 'email_required']);
 
 export function ringColorFor(status: string | null): string | null {
   if (status === null || NO_RING.has(status)) return null;

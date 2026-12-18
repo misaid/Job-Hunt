@@ -834,6 +834,25 @@ export class CdpExtensionBrowser implements Browser {
     }
   }
 
+  /** Dismiss the invitation dialog and throw when LinkedIn asks for the member's email to connect. */
+  private async refuseEmailGate(): Promise<void> {
+    const inDialog = { selector: SELECTORS.inviteDialog };
+    const emailGate: SelectorSpec = {
+      within: inDialog,
+      regex: SELECTORS.inviteEmailGate.source,
+      flags: SELECTORS.inviteEmailGate.flags,
+    };
+    const emailInput: SelectorSpec = { within: inDialog, selector: 'input[type="email"], input[name="email"]' };
+    const gated = (await this.page.count(emailGate).catch(() => 0)) > 0
+      || (await this.page.count(emailInput).catch(() => 0)) > 0;
+    if (!gated) return;
+    await this.page.clickFirstActionable({
+      within: inDialog, role: 'button', nameRegex: '^dismiss$', nameFlags: 'i',
+    }).catch(() => undefined);
+    await this.page.press('Escape').catch(() => undefined);
+    throw new AppError('INVITE_UNAVAILABLE', 'LinkedIn requires this member\'s email to connect', 'They only accept invitations from people who know their email. Nothing was sent; skip this person.', { step: 'invite-open', reason: 'email_required' });
+  }
+
   async sendInvite(slug: string, note?: string): Promise<InviteOutcome> {
     if (note !== undefined && note.trim() !== '') assertSendableText(note, 'connection note');
     const html = await this.navigate(LINKEDIN.profile(slug), 'invite-precheck');
@@ -859,6 +878,15 @@ export class CdpExtensionBrowser implements Browser {
       if (!(await this.page.waitForSelector(SELECTORS.inviteDialog, 10_000))) {
         throw new AppError('INVITE_UNAVAILABLE', 'the invitation dialog did not open', 'Nothing was sent. Open the profile manually and retry.', { step: 'invite-open' });
       }
+      // Some members can only be invited by someone who knows their email. The dialog element exists
+      // before its content renders, so wait for the content, then decide.
+      await this.page.waitForSelector({
+        within: { selector: SELECTORS.inviteDialog },
+        regex: 'send without a note|enter their email|add a note|verify this member',
+        flags: 'i',
+      }, 5_000).catch(() => undefined);
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      await this.refuseEmailGate();
       if (note !== undefined && note.trim() !== '') {
         // Scope the whole note path to the invitation dialog. A restored messaging composer also
         // exposes textarea[name="message"], and filling it would overwrite an unsent draft.
@@ -894,6 +922,8 @@ export class CdpExtensionBrowser implements Browser {
       if (!(await this.page.waitForSelector(sendControl, 10_000))) {
         throw new AppError('INVITE_UNAVAILABLE', 'the invitation dialog had no Send control', 'Nothing was sent. Open the profile manually and retry.', { step: 'invite-send' });
       }
+      // Last look before Send: never press it in a dialog that wants the member's email.
+      await this.refuseEmailGate();
       await this.page.clickVerifiedNode(sendControl);
       const confirmed = await this.inviteConfirmed(slug);
       return { status: confirmed ? 'sent' : 'ambiguous' };

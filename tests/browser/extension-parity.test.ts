@@ -138,6 +138,7 @@ class ParityChannel implements CdpChannel {
 
   private countFor(expression: string): number {
     const rules: Array<[string, number]> = [
+      ['email', this.options.counts?.['email'] ?? 0],
       ['msg-overlay-conversation-bubble', this.options.bubbles ?? 1],
       ['msg-s-event-listitem__body', this.bodies.length],
       ['custom-invite', this.options.counts?.['connect'] ?? 1],
@@ -726,6 +727,14 @@ describe('browser method parity', () => {
   it('sendInvite returns a sent status from the connect flow', async () => {
     const { browser } = harness({ html: fixture('profile-priya.html') });
     await expect(browser.sendInvite('priya-example')).resolves.toEqual({ status: 'sent' });
+  });
+
+  it('sendInvite skips a member whose invitation dialog asks for their email', async () => {
+    const { browser } = harness({ html: fixture('profile-priya.html'), counts: { email: 1 } });
+    await expect(browser.sendInvite('priya-example')).rejects.toMatchObject({
+      code: 'INVITE_UNAVAILABLE',
+      message: expect.stringContaining('email'),
+    });
   });
 
   it('sendMessage returns sent only after a delivered body appears', async () => {

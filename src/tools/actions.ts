@@ -204,7 +204,12 @@ async function sendConnectionRequestSerialized(deps: Deps, input: { approvalId: 
   try {
     outcome = await deps.browser.sendInvite(approval.payload.profileSlug, approval.payload.note);
   } catch (err) {
-    if (isKnownNotSent(err)) { deps.store.settleApproval(approval.id, 'not_sent'); throw err; }
+    if (isKnownNotSent(err)) {
+      deps.store.settleApproval(approval.id, 'not_sent');
+      // They only take invitations from people who know their email: park the target so batches skip it.
+      if (err instanceof AppError && err.details.reason === 'email_required') settleTarget(deps, approval.payload.campaignId, person.id, 'email_required');
+      throw err;
+    }
     recordUnconfirmedWrite(deps, { tool: 'send_connection_request', interaction: 'invite_sent', person, approval, err, ...(approval.payload.campaignId ? { campaignId: approval.payload.campaignId } : {}) });
     throw new AppError('AMBIGUOUS_WRITE', 'the connection request could not be confirmed', 'Check LinkedIn manually, then run check_accepted_connections. Do not retry this approval.', { personId: person.id, cause: err instanceof AppError ? err.code : 'unknown' });
   }

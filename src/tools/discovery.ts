@@ -99,7 +99,7 @@ export async function searchPeople(
   return { company, companyId, campaignId: campaign?.id, roleTitle, people: ranked, droppedByDegree };
 }
 
-export async function listTargets(deps: Deps, input: { campaignId: string; status?: 'new' | 'requested' | 'connected' | 'not_reached_out' | 'messaged' | 'replied' | 'skipped' | 'unknown'; minScore?: number; limit?: number }) {
+export async function listTargets(deps: Deps, input: { campaignId: string; status?: 'new' | 'requested' | 'connected' | 'not_reached_out' | 'messaged' | 'replied' | 'skipped' | 'unknown' | 'email_required'; minScore?: number; limit?: number }) {
   deps.store.getCampaign(input.campaignId);
   return deps.store.listTargets({
     campaignId: input.campaignId,
@@ -480,7 +480,7 @@ export async function refreshPeople(deps: Deps, input: { campaignId?: string; pe
   return { checked: unique.length, refreshed, failed };
 }
 
-export type UnknownOutcome = 'requested' | 'connected' | 'not_sent' | 'not_reached_out';
+export type UnknownOutcome = 'requested' | 'connected' | 'not_sent' | 'not_reached_out' | 'email_required';
 
 export async function resolveUnknown(deps: Deps, input: {
   personId: string; campaignId?: string; outcome: UnknownOutcome; note?: string;
@@ -686,7 +686,7 @@ export function registerDiscoveryTools(server: McpServer, deps: Deps): void {
     includeConnections: z.boolean().optional(), includeSecondDegree: z.boolean().optional(), includeThirdDegree: z.boolean().optional(), limit: z.number().int().min(1).max(100).optional(),
   }), searchPeople);
   registerTool(server, deps, 'list_targets', 'List ranked targets for a campaign.', z.object({
-    campaignId: z.string(), status: z.enum(['new', 'requested', 'connected', 'not_reached_out', 'messaged', 'replied', 'skipped', 'unknown']).optional(),
+    campaignId: z.string(), status: z.enum(['new', 'requested', 'connected', 'not_reached_out', 'messaged', 'replied', 'skipped', 'unknown', 'email_required']).optional(),
     minScore: z.number().optional(), limit: z.number().int().min(1).optional(),
   }), listTargets);
   registerTool(server, deps, 'list_connections', 'Run a live LinkedIn people search through the shared browser for your 1st-degree connections at a company, save the people it finds, and return them with when you last had contact. This is not a read of stored data (use list_targets or get_person for that); it takes a turn in the browser queue. Read-only on LinkedIn.', z.object({
@@ -711,7 +711,7 @@ export function registerDiscoveryTools(server: McpServer, deps: Deps): void {
   }), refreshPeople);
   registerTool(server, deps, 'resolve_unknown', 'Resolve a target left "unknown" by an unconfirmed send, after checking LinkedIn yourself.', z.object({
     personId: z.string(), campaignId: z.string().optional(),
-    outcome: z.enum(['requested', 'connected', 'not_sent', 'not_reached_out']),
+    outcome: z.enum(['requested', 'connected', 'not_sent', 'not_reached_out', 'email_required']),
     note: z.string().optional(),
   }), resolveUnknown);
   registerTool(server, deps, 'clear_accepted_connection', 'Omit personId to list everyone on the "Accepted, say hi" dashboard panel. Pass personId to clear one of them off it (moves their target to not_reached_out), for when you have decided not to message them.', z.object({
