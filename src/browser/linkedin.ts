@@ -34,7 +34,12 @@ export const SELECTORS = {
    * name, not a button. Matching `role=button` + `/connect/i` instead finds the
    * "People also viewed" rail, i.e. a stranger's button.
    */
-  connectControl: (slug: string) => `a[href*="custom-invite"][href*="vanityName=${slug}"]`,
+  connectControl: (slug: string) =>
+    `a[href*="custom-invite"][href*="vanityName=${slug}"], ` +
+    // Current markup: an anchor named "Invite NAME to connect" whose href is the profile itself.
+    `a[aria-label^="Invite "][aria-label$=" to connect" i][href*="/in/${slug}/"], ` +
+    `a[aria-label^="Invite "][aria-label$=" to connect" i][href*="/in/${slug}?"], ` +
+    `a[aria-label^="Invite "][aria-label$=" to connect" i][href$="/in/${slug}"]`,
   /**
    * The profile top card's action row, when LinkedIn still renders it with this
    * class. A profile that leads with Follow has no Connect anchor at all:

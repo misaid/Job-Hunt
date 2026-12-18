@@ -741,7 +741,8 @@ export class CdpExtensionBrowser implements Browser {
 
   /** Return the linked vanity only when the href names one, decoded and lowercased for exact comparison. */
   private inviteVanityFromHref(href: string): string | undefined {
-    const match = /(?:^|[?&])vanityName=([^&#]*)/i.exec(href);
+    // Old markup carried ?vanityName=; current markup links the profile itself (/in/<slug>/).
+    const match = /(?:^|[?&])vanityName=([^&#]*)/i.exec(href) ?? /\/in\/([^/?#]+)/i.exec(href);
     if (match === null) return undefined;
     const raw = match[1] ?? '';
     const value = (() => {
@@ -799,7 +800,9 @@ export class CdpExtensionBrowser implements Browser {
         if (!this.inviteHrefMatchesSlug(href, slug)) {
           // Headless tolerates a menuitem with no vanity. Accept it only inside the verified top card
           // when no sibling Connect item names somebody else; otherwise fail closed.
-          if (this.inviteVanityFromHref(href) !== undefined || !scoped || namesAnotherPerson) continue;
+          // New markup has no top-card actions row, so `scoped` is false there: a lone href-less Connect
+          // item in the menu this More click just opened is still accepted.
+          if (this.inviteVanityFromHref(href) !== undefined || namesAnotherPerson || (!scoped && candidates.length !== 1)) continue;
         }
         await this.page.clickFirstActionable({ ...item, index: itemIndex }).catch(() => undefined);
         if (await this.page.waitForSelector(SELECTORS.inviteDialog, 5_000)) return true;
