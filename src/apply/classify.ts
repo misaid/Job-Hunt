@@ -15,6 +15,11 @@ const NARRATIVE_INTENT =
 
 const ASKS_RE = /\b(describe|explain|tell us|why|how (many|much|often|did|do|would)|have you|do you|are you|did you|will you|would you|can you|could you|feel|comfortable|examples?|contributions?|intend|plan)\b/;
 
+/** True for a kind a textarea can only mention: knock-out questions and files keep their own handling. */
+function isEssayMention(kind: ApplyFieldKind): boolean {
+  return kind !== 'unknown' && kind !== 'cover_letter_text' && kind !== 'work_auth' && kind !== 'sponsorship' && !NON_NARRATIVE_KINDS.includes(kind);
+}
+
 /**
  * Decide whether a form field expects a written answer worth drafting.
  *
@@ -31,8 +36,8 @@ export function isNarrativeField(input: { label: string; type: string; maxLength
   // A work or education "Role Description" is filled from the resume's own bullets, so Claude Code never drafts it.
   if (/\brole description\b/.test(label)) return false;
   let kind = classifyField({ label: input.label, type }).kind;
-  // A question that merely mentions a link ("include your GitHub if you have one") is an essay, not a link box.
-  if ((kind === 'linkedin' || kind === 'github' || kind === 'portfolio') && type === 'textarea' && ASKS_RE.test(label)) kind = 'unknown';
+  // A question that merely mentions a profile detail ("include your GitHub", "describe your time at university") is an essay, not that box.
+  if (type === 'textarea' && isEssayMention(kind) && ASKS_RE.test(label)) kind = 'unknown';
   if (NON_NARRATIVE_KINDS.includes(kind)) return false;
   if (kind !== 'unknown' && kind !== 'cover_letter_text') return false;
   if (type === 'textarea') return true;

@@ -707,3 +707,49 @@ describe('salary from the posting', () => {
     expect(warnings.join(' ')).toContain('$120,000 - $150,000 CAD, the range the posting states');
   });
 });
+
+describe('review guards', () => {
+  it('leaves a work visa question alone and answers only a clear sponsorship one', () => {
+    const html = `<!doctype html><html><body><form>
+      <fieldset><legend>Do you hold a valid work visa?</legend><label><input type="radio" name="v" value="y"> Yes</label><label><input type="radio" name="v" value="n"> No</label></fieldset>
+      <fieldset><legend>Will you now or in the future require sponsorship?</legend><label><input type="radio" name="s" value="y"> Yes</label><label><input type="radio" name="s" value="n"> No</label></fieldset>
+    </form></body></html>`;
+    const { doc, api } = loadEngine(html);
+    api.fillDeterministic(doc, api.extractFields(doc), PROFILE);
+    const checked = (n: string) => Array.from(doc.querySelectorAll(`input[name="${n}"]`)).filter((e: any) => e.checked).map((e: any) => e.value);
+    expect(checked('v')).toEqual([]);
+    expect(checked('s')).toEqual(['n']);
+  });
+
+  it('answers nothing for a legal question the profile does not answer clearly', () => {
+    const html = `<!doctype html><html><body><form>
+      <fieldset><legend>Are you legally authorized to work in Canada?</legend><label><input type="radio" name="a" value="y"> Yes</label><label><input type="radio" name="a" value="n"> No</label></fieldset>
+      <fieldset><legend>Will you now or in the future require sponsorship?</legend><label><input type="radio" name="s" value="y"> Yes</label><label><input type="radio" name="s" value="n"> No</label></fieldset>
+    </form></body></html>`;
+    const { doc, api } = loadEngine(html);
+    api.fillDeterministic(doc, api.extractFields(doc), { ...PROFILE, workAuthorization: '', sponsorship: 'Maybe later' });
+    expect(Array.from(doc.querySelectorAll('input')).filter((e: any) => e.checked)).toEqual([]);
+  });
+
+  it('reads a sponsorship answer that says it will be needed as Yes', () => {
+    const html = `<!doctype html><html><body><form>
+      <fieldset><legend>Will you now or in the future require sponsorship?</legend><label><input type="radio" name="s" value="y"> Yes</label><label><input type="radio" name="s" value="n"> No</label></fieldset>
+    </form></body></html>`;
+    const { doc, api } = loadEngine(html);
+    api.fillDeterministic(doc, api.extractFields(doc), { ...PROFILE, sponsorship: 'Will need sponsorship next year' });
+    expect((doc.querySelector('input[value="y"]') as HTMLInputElement).checked).toBe(true);
+  });
+
+  it('treats an essay that mentions school or time zones as a written answer, not a profile box', () => {
+    const html = `<!doctype html><html><body><form>
+      <label for="e1">Describe a project you led during your university studies</label><textarea id="e1"></textarea>
+      <label for="e2">Describe your experience working across time zones</label><textarea id="e2"></textarea>
+    </form></body></html>`;
+    const { doc, api } = loadEngine(html);
+    const fields = api.extractFields(doc);
+    api.fillDeterministic(doc, fields, { ...PROFILE, school: 'University of Alberta', timezone: 'Mountain Time' });
+    expect((doc.getElementById('e1') as HTMLTextAreaElement).value).toBe('');
+    expect((doc.getElementById('e2') as HTMLTextAreaElement).value).toBe('');
+    expect(fields.every((f: any) => f.narrative === true && f.kind === 'unknown')).toBe(true);
+  });
+});

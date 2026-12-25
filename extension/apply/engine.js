@@ -27,7 +27,7 @@
     // too: "Country of citizenship" must never be read as a location field.
     { kind: 'status_screen', re: /\b(citizen\w*|nationality|u\.?s\.? person|u s person|itar|export control\w*|security clearance|permanent resident|permanent basis|green card holder)\b/ },
     // EEO sits right after status screens so a word like "state" or "name" in an EEO label cannot win first.
-    // It is classified so the caller can skip it; it is never auto-filled.
+    // It is filled only from answers saved in the profile.
     { kind: 'eeo', re: /\b(gender|race|ethnicity|veteran|protected veteran|disability|sexual orientation|demographic|pronouns?|transgender|lgbtq\w*)\b/ },
     // "Authorized to work ... without requiring sponsorship" asks if you may work, so the answer is yes, not the sponsorship answer.
     { kind: 'work_auth', re: /\b(work|employ\w*|authori[sz]ed|eligible)\b[^?]*\bwithout (requiring |needing |the need for |needing the )?(visa |employer |immigration )*sponsor/ },
@@ -118,6 +118,14 @@
   var NARRATIVE_INTENT =
     /\b(why|what interests you|tell us about|about yourself|cover letter|anything else|additional information|describe|motivation|accomplishment|challenge|project|role description|message to|strength|weakness|how would you|what makes you)\b/;
 
+  // A question about the applicant, not a request for one contact detail.
+  var ASKS_RE = /\b(describe|explain|tell us|why|how (many|much|often|did|do|would)|have you|do you|are you|did you|will you|would you|can you|could you|feel|comfortable|examples?|contributions?|intend|plan)\b/;
+
+  /** True for a kind a textarea can only mention: knock-out questions and files keep their own handling. */
+  function isEssayMention(kind) {
+    return kind !== 'unknown' && kind !== 'cover_letter_text' && kind !== 'work_auth' && kind !== 'sponsorship' && NON_NARRATIVE_KINDS.indexOf(kind) === -1;
+  }
+
   function isNarrative(input) {
     var type = String(input.type || '').toLowerCase();
     // A written answer lives in a text box. Choices, uploads, numbers and dates are never drafted.
@@ -126,6 +134,7 @@
     // A work or education "Role Description" is filled from the resume's own bullets, so Claude Code never drafts it.
     if (/\brole description\b/.test(label)) return false;
     var kind = classify({ label: input.label, type: type }).kind;
+    if (type === 'textarea' && isEssayMention(kind) && ASKS_RE.test(label)) kind = 'unknown';
     if (NON_NARRATIVE_KINDS.indexOf(kind) !== -1) return false;
     if (kind !== 'unknown' && kind !== 'cover_letter_text') return false;
     if (type === 'textarea') return true;
@@ -607,8 +616,6 @@
   // Someone else's details: "Referrer's email", "Emergency contact phone", "Your manager's name".
   var OTHER_PERSON_RE = /\b(referr\w*|referral|references?|managers?|supervisors?|emergency|recruiters?|spouse|next of kin)\b/;
   var OTHER_NAME_RE = /\b(previous|former|maiden|middle|other)\b.*\bname/;
-  // A question about the applicant, not a request for one contact detail.
-  var ASKS_RE = /\b(describe|explain|tell us|why|how (many|much|often|did|do|would)|have you|do you|are you|did you|will you|would you|can you|could you|feel|comfortable|examples?|contributions?|intend|plan)\b/;
   var CONSENT_RE = /\b(consent\w*|i agree|agree to|acknowledge\w*|i understand|i have read|i certify|certify that|i confirm|confirm that|terms (and|of|&)|privacy|gdpr|data processing|opt in|contact me about|future (job )?opportunities|sms|text messages|whatsapp)\b/;
 
   /** "Able to work from our office / weekends" asks about arrangements, not about papers. */
@@ -639,6 +646,8 @@
     if (f.kind === 'phone' && /\b(country code|dial(ling|ing)? code|country phone)\b/.test(label)) { become('location_country', 'exact', 'phone-country'); return; }
     if (f.kind === 'phone' && /\b(device type|phone type|type of phone)\b/.test(label)) { become('unknown', 'none', 'phone-type-not-mapped'); return; }
     if (f.kind === 'address' && /\bline (2|two)\b|\b(apt|apartment|suite|unit)\b/.test(label)) { become('unknown', 'none', 'address-line-2'); return; }
+
+    if (f.type === 'textarea' && isEssayMention(f.kind) && ASKS_RE.test(label)) { become('unknown', 'none', 'essay-mentions-' + f.kind); return; }
 
     if (CONTACT_KINDS.indexOf(f.kind) !== -1) {
       // "LinkedIn" among the ways you heard about a job, or a phone-messages consent, is not a request for the detail itself.
@@ -1099,7 +1108,7 @@
     if (kind === 'status_screen' || kind === 'eeo') return { outcome: 'flagged', reason: 'left blank for you' };
     if (f.consent) return { outcome: 'flagged', reason: 'consent is yours to give' };
     // The standing answer to "authorized to work" and "need sponsorship" is the profile's, even when the wording is loose.
-    var auth = (kind === 'work_auth' || kind === 'sponsorship') && (kind === 'work_auth' || /\bsponsor/.test(normalizeLabel(f.label)));
+    var auth = isAuthQuestion(f);
     if (f.confidence === 'ambiguous' && !auth) return { outcome: 'flagged', reason: 'ambiguous label' };
     if (f.narrative || kind === 'cover_letter_text') return { outcome: 'skipped', reason: 'drafted separately' };
     if (kind === 'resume_file' || kind === 'cover_letter_file') return { outcome: 'skipped', reason: 'use attach' };
@@ -1128,11 +1137,21 @@
     return { value: value };
   }
 
-  /** Yes or No for "authorized to work" and "need sponsorship": what the profile says, and Yes and No when it says nothing. */
+  /** Yes or No for "authorized to work" and "need sponsorship", read from the profile. '' when the profile does not say clearly. */
   function authAnswer(kind, p) {
     var raw = String(kind === 'work_auth' ? p.workAuthorization || '' : p.sponsorship || '').trim().toLowerCase();
-    if (kind === 'work_auth') return /^(no|not)\b/.test(raw) ? 'No' : 'Yes';
-    return /^(yes|require|need)/.test(raw) ? 'Yes' : 'No';
+    if (raw === '') return '';
+    var negative = /^(no|not|none|never|without|do not|don't|will not|won't|cannot|can't)\b/.test(raw);
+    if (kind === 'work_auth') return negative ? 'No' : 'Yes';
+    if (negative) return 'No';
+    return /\b(yes|require|requires|required|need|needs|will need|sponsorship)\b/.test(raw) ? 'Yes' : '';
+  }
+
+  /** True when the question is the plain "authorized to work" or "need sponsorship" one the profile answers outright. */
+  function isAuthQuestion(f) {
+    if (f.consent) return false;
+    if (f.kind === 'work_auth') return !(f.confidence === 'ambiguous' && /\b(visa|permit)\b/.test(normalizeLabel(f.label)));
+    return f.kind === 'sponsorship' && /\bsponsor/.test(normalizeLabel(f.label));
   }
 
   function fillAuthRadio(entry, answer) {
@@ -1179,8 +1198,9 @@
         else fillSensitive(el, f, p, id, kind, note);
         continue;
       }
-      if (f.type === 'radio' && (kind === 'work_auth' || kind === 'sponsorship') && !f.filled && !namesOtherCountry(f.label, p.country)) {
-        var why = fillAuthRadio(entry, authAnswer(kind, p));
+      if (f.type === 'radio' && isAuthQuestion(f) && !f.filled && !namesOtherCountry(f.label, p.country)) {
+        var answer = authAnswer(kind, p);
+        var why = answer === '' ? 'no clear profile answer' : fillAuthRadio(entry, answer);
         note(id, kind, why === '' ? 'filled' : 'flagged', why === '' ? 'knockout-check' : why);
         continue;
       }

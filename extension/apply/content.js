@@ -1698,7 +1698,7 @@
       try { chrome.storage.local.set({ jobhuntPanelMinimized: minimized }); } catch (e) { /* storage unavailable */ }
     }
   }
-  on(toggle, 'click', function (e) { setMinimized(true); });
+  on(toggle, 'click', function (e) { e.stopPropagation(); setMinimized(true); });
   on(panel, 'click', function () { if (minimized) setMinimized(false); });
   on(panel, 'keydown', function (e) {
     if (minimized && (e.key === 'Enter' || e.key === ' ')) setMinimized(false);
@@ -1743,6 +1743,7 @@
       if (count > 0 || HANDOFF_STAGES.indexOf(currentInfo().stage) !== -1) return true;
       // A confirmation page has no form, but the Apply Queue still needs to see it.
       var lib = window.__jobhuntQueue;
+      if (adapters && adapters.opensLater && adapters.opensLater(document)) return false;
       return !!lib && lib.looksSubmitted(document.body ? (document.body.innerText || document.body.textContent || '') : '', count);
     }
     // A subframe holds the real form (iCIMS, some Workday and Indeed embeds): mount only for that.
@@ -1788,7 +1789,8 @@
         if (apOn) ready.then(function () { apStart(true); });
       } else if (!open && wasOpen) {
         apStopped = true;
-        host.style.setProperty('display', 'none', 'important');
+        refreshQueue();
+        setTimeout(function () { if (qBox.hidden) host.style.setProperty('display', 'none', 'important'); }, 600);
       } else if (open && !host.isConnected) {
         // The site redrew the dialog and took the panel with it.
         adapters.mountPoint(document).appendChild(host);

@@ -34,7 +34,7 @@ const RULES: Array<{ kind: ApplyFieldKind; re: RegExp; confidence?: FieldMatch['
   // too: "Country of citizenship" must never be read as a location field.
   { kind: 'status_screen', re: /\b(citizen\w*|nationality|u\.?s\.? person|u s person|itar|export control\w*|security clearance|permanent resident|permanent basis|green card holder)\b/ },
   // EEO sits right after status screens so a word like "state" or "name" in an EEO label cannot win first.
-  // It is classified so the caller can skip it; it is never auto-filled.
+  // It is filled only from answers saved in the profile.
   { kind: 'eeo', re: /\b(gender|race|ethnicity|veteran|protected veteran|disability|sexual orientation|demographic|pronouns?|transgender|lgbtq\w*)\b/ },
   // "Authorized to work ... without requiring sponsorship" asks if you may work, so the answer is yes, not the sponsorship answer.
   { kind: 'work_auth', re: /\b(work|employ\w*|authori[sz]ed|eligible)\b[^?]*\bwithout (requiring |needing |the need for |needing the )?(visa |employer |immigration )*sponsor/ },
