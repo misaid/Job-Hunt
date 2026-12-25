@@ -7,6 +7,7 @@ describe('classifyField', () => {
     expect(classifyField({ label: 'Email address', type: 'email' }).kind).toBe('email');
     expect(classifyField({ label: 'LinkedIn Profile', type: 'url' }).kind).toBe('linkedin');
     expect(classifyField({ label: 'Will you now or in the future require sponsorship?', type: 'select' }).kind).toBe('sponsorship');
+    expect(classifyField({ label: 'Are you legally authorized to work in Canada without requiring sponsorship now or in the future?*', type: 'select' }).kind).toBe('work_auth');
   });
   it('flags status-screen questions as warn-only', () => {
     const r = classifyField({ label: 'Are you legally authorized to work in Canada on a permanent basis?', type: 'radio' });

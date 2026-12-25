@@ -8,6 +8,7 @@ const { api } = loadEngine();
 
 // Real ATS phrasings plus every rule kind and special case.
 const LABELS: string[] = [
+  'Are you legally authorized to work in Canada without requiring sponsorship now or in the future?*', 'Can you work in the US without visa sponsorship?',
   'First Name *', 'First name', 'Given name', 'Last Name *', 'Surname', 'Family Name', 'Full name', 'Legal name', 'Name', 'Your name',
   'Email', 'E-mail address *', 'Email Address:', 'Phone', 'Mobile number', 'Telephone', 'Phone (with country code)',
   'LinkedIn Profile', 'LinkedIn URL', 'GitHub', 'GitHub URL', 'Portfolio', 'Personal website', 'Website', 'Personal URL',
