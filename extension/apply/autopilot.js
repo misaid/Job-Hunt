@@ -139,8 +139,8 @@
 
   /** Why a person has to answer this field themselves, or '' when it is just an answer nobody has. */
   function reservedFor(f) {
-    if (f.kind === 'eeo') return 'eeo';
     if (f.consent === true) return 'consent';
+    if (f.kind === 'eeo') return 'eeo';
     if (f.kind === 'status_screen' || f.kind === 'work_auth' || f.kind === 'sponsorship') return 'workAuth';
     if (f.narrative === true || f.kind === 'cover_letter_text') return 'written';
     return '';

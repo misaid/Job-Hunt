@@ -1599,6 +1599,9 @@
       } else if (!open && wasOpen) {
         apStopped = true;
         host.style.setProperty('display', 'none', 'important');
+      } else if (open && !host.isConnected) {
+        // The site redrew the dialog and took the panel with it.
+        adapters.mountPoint(document).appendChild(host);
       }
       follow(open);
     }, FOLLOW_MS);
