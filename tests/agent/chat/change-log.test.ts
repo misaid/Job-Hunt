@@ -81,6 +81,17 @@ describe('appendChange', () => {
     ]);
   });
 
+  it('hides private answers inside a whole profile record that was created or deleted', () => {
+    const dir = tempDir();
+    appendChange(dir, entry({
+      phase: 'end', changes: [{ path: 'applyProfiles.default', before: undefined, after: { id: 'default', fullName: 'Ada', gender: 'Male', race: 'Black' } }],
+    }));
+    const text = fs.readFileSync(path.join(dir, 'chat-changes.log'), 'utf8');
+    expect(text).not.toContain('Male');
+    expect(text).not.toContain('Black');
+    expect(text).toContain('Ada');
+  });
+
   it('creates a missing data dir with mode 0700', () => {
     const dir = path.join(tempDir(), 'nested');
     appendChange(dir, entry());

@@ -155,6 +155,15 @@
     return Object.prototype.hasOwnProperty.call(COUNTRY_ALIASES, n) ? COUNTRY_ALIASES[n] : n;
   }
 
+  /** The one country a profile's citizenship names ("Canada", "Canadian citizen"), or '' when it names none or several. */
+  function homeCountry(value) {
+    var n = normalizeLabel(value || '');
+    if (n === '') return '';
+    var found = (n.match(new RegExp(SELF_ID_COUNTRIES.source.replace('|usa|', '|usa|us|'), 'g')) || []).map(canonCountry).filter(function (c, i, all) { return all.indexOf(c) === i; });
+    if (found.length === 1) return found[0];
+    return found.length === 0 && n.split(' ').length <= 3 ? canonCountry(n) : '';
+  }
+
   function namesOtherCountry(label, profileCountry) {
     var norm = normalizeLabel(label);
     var mine = canonCountry(profileCountry || '');
@@ -861,14 +870,14 @@
     var p = profile || {};
     if (/\bsecurity clearance\b|\bclearance\b/.test(l)) return { key: 'securityClearance', value: p.securityClearance, mode: 'status' };
     if (/\b(u s person|u s s person|itar|export control\w*)\b/.test(l)) {
-      var cz = canonCountry(p.citizenship || '');
+      var cz = homeCountry(p.citizenship);
       return { key: 'citizenship', value: cz === 'us' ? 'Yes' : '', mode: 'yesno' };
     }
     if (/\b(citizen\w*|nationality)\b/.test(l)) {
       var named = SELF_ID_COUNTRIES.exec(l);
       if (/\bpermanent\b|\bresident\b/.test(l)) {
         // "Citizen or permanent resident of X": a citizen of X satisfies it; anything else is the user's to answer.
-        var home = canonCountry(p.citizenship || '');
+        var home = homeCountry(p.citizenship);
         if (named && home !== '' && canonCountry(named[1]) === home) return { key: 'citizenship', value: 'Yes', mode: 'yesno' };
         return null;
       }
@@ -877,7 +886,7 @@
       if (named && (distinct.length > 1 || /\b(other than|besides|outside|not)\b/.test(l))) return { key: 'citizenship', value: '', mode: 'yesno' };
       if (named && /^(are you|do you|is your|have you|were you)\b/.test(l)) {
         // "Are you a citizen of Canada?" is a yes/no that follows from the profile's citizenship.
-        var mine = canonCountry(p.citizenship || '');
+        var mine = homeCountry(p.citizenship);
         if (mine === '') return { key: 'citizenship', value: '', mode: 'yesno' };
         return { key: 'citizenship', value: canonCountry(named[1]) === mine ? 'Yes' : 'No', mode: 'yesno' };
       }

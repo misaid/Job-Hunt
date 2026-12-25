@@ -845,6 +845,17 @@ describe('citizenship questions that name several countries', () => {
   it('answers a single-country question', () => {
     expect(ask('Are you a citizen of Canada?')).toBe('Yes');
   });
+  it('reads a profile value like "Canadian citizen" as Canada, and leaves a dual value blank', () => {
+    const html = `<!doctype html><html><body><form><div><label for="q">Are you a citizen of Canada?</label><select id="q"><option value="">Select...</option><option>Yes</option><option>No</option></select></div></form></body></html>`;
+    const run = (citizenship: string) => {
+      const { doc, api } = loadEngine(html);
+      api.fillDeterministic(doc, api.extractFields(doc), { ...PROFILE, citizenship });
+      return (doc.getElementById('q') as HTMLSelectElement).value;
+    };
+    expect(run('Canadian citizen')).toBe('Yes');
+    expect(run('Canada, US')).toBe('');
+    expect(run('Nigeria')).toBe('No');
+  });
   it('leaves a two-country or other-than question for the person', () => {
     expect(ask('Are you a citizen of the United States or Canada?')).toBe('');
     expect(ask('Are you a citizen of a country other than Canada?')).toBe('');

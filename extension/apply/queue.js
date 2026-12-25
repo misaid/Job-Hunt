@@ -15,17 +15,19 @@
     try { return new URL(String(url)).host; } catch (e) { return ''; }
   }
 
-  function firstSegment(url) {
-    try { return new URL(String(url)).pathname.split('/').filter(Boolean)[0] || ''; } catch (e) { return ''; }
+  function pathOf(url) {
+    try { return new URL(String(url)).pathname.replace(/\/+$/, ''); } catch (e) { return ''; }
   }
 
-  // A confirmation page often has a different address than the form, so a recent job remembered on the same host and company path stands in.
+  // A confirmation page often has a different address than the form, so a recent job remembered on the same host stands in when the page sits under the form's own path.
   function pickCurrent(serverCurrent, remembered, pageUrl, nowMs) {
     if (serverCurrent && typeof serverCurrent.jobId === 'string') return serverCurrent;
     if (!remembered || typeof remembered.jobId !== 'string' || typeof remembered.ts !== 'number') return null;
     if (nowMs - remembered.ts > 2 * 60 * 60 * 1000) return null;
     if (hostOf(remembered.url) === '' || hostOf(remembered.url) !== hostOf(pageUrl)) return null;
-    if (firstSegment(remembered.url) !== firstSegment(pageUrl)) return null;
+    var was = pathOf(remembered.url);
+    var now = pathOf(pageUrl);
+    if (was === '' || (now !== was && now.indexOf(was + '/') !== 0)) return null;
     return { jobId: remembered.jobId, company: String(remembered.company || ''), title: String(remembered.title || '') };
   }
 
