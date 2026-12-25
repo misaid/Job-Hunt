@@ -13,6 +13,8 @@ const NON_NARRATIVE_KINDS: ApplyFieldKind[] = [
 const NARRATIVE_INTENT =
   /\b(why|what interests you|tell us about|about yourself|cover letter|anything else|additional information|describe|motivation|accomplishment|challenge|project|role description|message to|strength|weakness|how would you|what makes you)\b/;
 
+const ASKS_RE = /\b(describe|explain|tell us|why|how (many|much|often|did|do|would)|have you|do you|are you|did you|will you|would you|can you|could you|feel|comfortable|examples?|contributions?|intend|plan)\b/;
+
 /**
  * Decide whether a form field expects a written answer worth drafting.
  *
@@ -28,7 +30,9 @@ export function isNarrativeField(input: { label: string; type: string; maxLength
   const label = normalizeLabel(input.label);
   // A work or education "Role Description" is filled from the resume's own bullets, so Claude Code never drafts it.
   if (/\brole description\b/.test(label)) return false;
-  const kind = classifyField({ label: input.label, type }).kind;
+  let kind = classifyField({ label: input.label, type }).kind;
+  // A question that merely mentions a link ("include your GitHub if you have one") is an essay, not a link box.
+  if ((kind === 'linkedin' || kind === 'github' || kind === 'portfolio') && type === 'textarea' && ASKS_RE.test(label)) kind = 'unknown';
   if (NON_NARRATIVE_KINDS.includes(kind)) return false;
   if (kind !== 'unknown' && kind !== 'cover_letter_text') return false;
   if (type === 'textarea') return true;

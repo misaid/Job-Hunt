@@ -57,6 +57,11 @@ describe('knockoutWarnings', () => {
     expect(warnings.join(' ')).toMatch(/Do not auto-answer/i);
   });
 
+  it('treats an essay that merely mentions GitHub as a narrative field', () => {
+    expect(isNarrativeField({ label: 'Tell us about a project you are proud of. Include your GitHub if you have one', type: 'textarea' })).toBe(true);
+    expect(isNarrativeField({ label: 'GitHub', type: 'text' })).toBe(false);
+  });
+
   it('does not warn for EEO or unrelated fields', () => {
     const warnings = knockoutWarnings({ sponsorship: 'Yes' } as any, [
       { label: 'Gender', type: 'select' } as any,
