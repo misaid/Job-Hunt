@@ -59,6 +59,14 @@ describe('apply profile tools', () => {
     });
     expect(saved).toMatchObject({ citizenship: 'Canada', gender: 'Male', pronouns: 'he/him' });
   });
+
+  it('keeps citizenship and self-identification answers out of get_apply_profile', async () => {
+    await upsertApplyProfile(deps, { fullName: 'Ada Lovelace', citizenship: 'Canada', gender: 'Male', race: 'Black', securityClearance: 'None' });
+    const read = (await getApplyProfile(deps)) as Record<string, unknown>;
+    expect(read.fullName).toBe('Ada Lovelace');
+    for (const key of ['citizenship', 'gender', 'race', 'securityClearance']) expect(read).not.toHaveProperty(key);
+    expect(deps.store.getApplyProfile()).toMatchObject({ citizenship: 'Canada', gender: 'Male' });
+  });
 });
 
 describe('resolve_apply_draft', () => {

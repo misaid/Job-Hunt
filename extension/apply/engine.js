@@ -33,7 +33,7 @@
     { kind: 'work_auth', re: /\b(legally authorized|authorized to work|work authorization|right to work)\b/ },
     // Profile facts forms ask for often. They sit ahead of the first-name rule so "preferred first name" is not a legal first name.
     { kind: 'preferred_name', re: /\b(preferred (first )?name|nickname|goes by|known as)\b/ },
-    { kind: 'school', re: /\b(school|university|college|institution)\b/ },
+    { kind: 'school', re: /^(?!.*\b(high school|diploma|degree|ged)\b).*\b(school|university|college|institution)\b/ },
     { kind: 'field_of_study', re: /\b(field of study|major|discipline|area of study)\b/ },
     { kind: 'graduation', re: /\bgraduat\w*\b/ },
     { kind: 'gpa', re: /\b(gpa|grade point)\b/ },
@@ -45,7 +45,7 @@
     { kind: 'relocate', re: /\brelocat\w*\b/ },
     { kind: 'travel', re: /\btravel\w*\b/ },
     { kind: 'timezone', re: /\btime ?zone\b/ },
-    { kind: 'language', re: /\b(english|language)\b.*\b(proficien\w*|fluen\w*|level|speak\w*)\b|\bfluen\w* in english\b/ },
+    { kind: 'language', re: /^(?!.*\b(programming|coding|code|software|technical|framework)\b).*(\b(english|language)\b.*\b(proficien\w*|fluen\w*|level|speak\w*)\b|\bfluen\w* in english\b)/ },
     { kind: 'drivers_license', re: /\b(driver s|drivers|driving) licen[cs]e\b/ },
     { kind: 'background_check', re: /\bbackground (check|screening|investigation)\b/ },
     { kind: 'first_name', re: /\b(first name|given name)\b/ },
@@ -861,8 +861,7 @@
     if (/\bsecurity clearance\b|\bclearance\b/.test(l)) return { key: 'securityClearance', value: p.securityClearance, mode: 'status' };
     if (/\b(u s person|u s s person|itar|export control\w*)\b/.test(l)) {
       var cz = canonCountry(p.citizenship || '');
-      if (cz === '') return { key: 'citizenship', value: '', mode: 'yesno' };
-      return { key: 'citizenship', value: cz === 'us' ? 'Yes' : 'No', mode: 'yesno' };
+      return { key: 'citizenship', value: cz === 'us' ? 'Yes' : '', mode: 'yesno' };
     }
     if (/\b(citizen\w*|nationality)\b/.test(l)) {
       var named = SELF_ID_COUNTRIES.exec(l);

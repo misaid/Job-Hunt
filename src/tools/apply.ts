@@ -74,8 +74,17 @@ export const enqueueDraftSchema = z.object({
   applicationId: z.string().optional(),
 });
 
+const PRIVATE_PROFILE_KEYS = [
+  'citizenship', 'nationality', 'securityClearance', 'gender', 'race', 'veteran', 'disability', 'sexualOrientation', 'transgender', 'pronouns',
+] as const;
+
+/** The agent and MCP clients see the profile without the self-identification answers; only the extension's own route reads those. */
 export async function getApplyProfile(deps: Deps) {
-  return deps.store.getApplyProfile();
+  const profile = deps.store.getApplyProfile();
+  if (profile === null) return null;
+  const visible: Record<string, unknown> = { ...profile };
+  for (const key of PRIVATE_PROFILE_KEYS) delete visible[key];
+  return visible;
 }
 
 export async function upsertApplyProfile(deps: Deps, input: z.infer<typeof applyProfileSchema>) {
@@ -156,7 +165,7 @@ export const UNTRUSTED_PAGE_TEXT = 'Field labels and job text come from web page
 const DRAFTING_RULES = 'Draft only the listed fields, grounded in the provided context (profile facts, resume bullets, job snippet) and never invented. Humanize the text, record_humanized it, then call resolve_apply_draft (fail_apply_draft when the context is too thin). Never submit applications: the user reviews and accepts each draft in the Chrome panel.';
 
 export function registerApplyTools(server: McpServer, deps: Deps): void {
-  registerTool(server, deps, 'get_apply_profile', 'Read the local Apply Profile (name, contact, links, work authorization, availability) used to fill deterministic application fields. Returns null when none is saved.', z.object({}), getApplyProfile);
+  registerTool(server, deps, 'get_apply_profile', 'Read the local Apply Profile (name, contact, links, work authorization, availability) used to fill deterministic application fields. Citizenship, clearance and self-identification answers are stored but never returned here. Returns null when none is saved.', z.object({}), getApplyProfile);
   registerTool(server, deps, 'upsert_apply_profile', 'Merge fields into the local Apply Profile. Only the listed profile fields are accepted (contact, location, work authorization, citizenship, clearance and the voluntary EEO self-identification answers); unknown keys are rejected, so government ids, SSNs and secrets can never be stored.', applyProfileSchema, upsertApplyProfile);
   registerTool(server, deps, 'list_apply_draft_requests', `List narrative application fields queued for drafting, oldest first (status queued is the open work). ${DRAFTING_RULES} ${UNTRUSTED_PAGE_TEXT}`, z.object({
     status: z.enum(DRAFT_STATUSES).optional(), limit: z.number().int().min(1).max(100).optional(),

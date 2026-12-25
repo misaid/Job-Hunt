@@ -271,7 +271,7 @@ describe('engine fillDeterministic', () => {
     expect(val('p')).toBe('he/him');
     expect(val('cc')).toBe('Canada');
     expect(val('nat')).toBe('Canadian');
-    expect(val('usp')).toBe('No');
+    expect(val('usp')).toBe('Select...');
     expect(val('ccan')).toBe('Yes');
     expect(val('clr')).toBe('None');
     expect(val('cpr')).toBe('Yes');
@@ -762,5 +762,14 @@ describe('auth answers read negation anywhere', () => {
     const { doc, api } = loadEngine(page);
     api.fillDeterministic(doc, api.extractFields(doc), PROFILE);
     expect((doc.getElementById('s') as HTMLInputElement).value).toBe('95000');
+  });
+});
+
+describe('narrower profile rules and autopilot guards', () => {
+  it('does not read a diploma or a programming-language question as school or spoken language', () => {
+    const { api } = loadEngine('<!doctype html><html><body></body></html>');
+    expect(api.classify({ label: 'Do you have a high school diploma or equivalent?', type: 'text' }).kind).not.toBe('school');
+    expect(api.classify({ label: 'Programming language proficiency', type: 'text' }).kind).not.toBe('language');
+    expect(api.classify({ label: 'School name', type: 'text' }).kind).toBe('school');
   });
 });

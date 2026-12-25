@@ -75,6 +75,11 @@
     return form.querySelector('input:not([type="hidden"]):not([type="submit"]):not([type="button"]), select, textarea') !== null;
   }
 
+  /** LinkedIn and Indeed are multi-step flows that say which page is the last, so their Continue buttons are safe to press. */
+  function knownWizard(doc) {
+    return typeof site().opensLater === 'function' && site().opensLater(doc) === true;
+  }
+
   function findApply(doc) {
     var list = controls(doc);
     for (var i = 0; i < list.length; i++) {
@@ -115,6 +120,7 @@
       var text = labelOf(el);
       if (text.length === 0 || text.length > 40 || !ADVANCE_RE.test(text)) continue;
       if (mentionsSubmit(el) || !usable(el)) continue;
+      if (submitsForm(el) && !knownWizard(el.ownerDocument)) continue;
       return { el: el, label: text };
     }
     return null;
@@ -179,7 +185,7 @@
   // Re-checks the control right before pressing: a page can turn its Next button into Submit between the search and the click.
   function press(el) {
     if (!el.isConnected || !usable(el) || namedSubmit(el)) return false;
-    if (submitsForm(el) && /\bapply\b/i.test(labelOf(el))) return false;
+    if (submitsForm(el) && (/\bapply\b/i.test(labelOf(el)) || !knownWizard(el.ownerDocument))) return false;
     if (!APPLY_RE.test(labelOf(el)) && !/\/apply(\?|#|$)/i.test(String(el.getAttribute('href') || '')) && mentionsSubmit(el)) return false;
     try { el.scrollIntoView({ block: 'center' }); } catch (e) { /* detached */ }
     el.click();

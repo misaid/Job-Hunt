@@ -27,6 +27,10 @@ describe('looksSubmitted', () => {
     expect(q.looksSubmitted('Thank you for applying! Please also fill in these 9 fields', 9)).toBe(false);
     expect(q.looksSubmitted('', 0)).toBe(false);
   });
+
+  it('does not treat thanks for interest as a submission', () => {
+    expect(q.looksSubmitted('Thank you for your interest in Acme. Browse our open roles.', 0)).toBe(false);
+  });
 });
 
 describe('pickCurrent', () => {
@@ -41,5 +45,8 @@ describe('pickCurrent', () => {
     expect(q.pickCurrent(null, job, confirm, job.ts + 3 * 60 * 60 * 1000)).toBeNull();
     expect(q.pickCurrent(null, job, 'https://other.example/x', job.ts + 1000)).toBeNull();
     expect(q.pickCurrent(null, null, confirm, job.ts)).toBeNull();
+  });
+  it('rejects a page on the same host under a different company path', () => {
+    expect(q.pickCurrent(null, job, 'https://boards.greenhouse.io/other/jobs/9/confirmation', job.ts + 1000)).toBeNull();
   });
 });

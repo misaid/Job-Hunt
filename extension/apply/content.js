@@ -1584,10 +1584,15 @@
     qBox.hidden = true;
   }
 
+  function queueUrl() {
+    var posting = adapters && adapters.postingUrl ? adapters.postingUrl(location) : '';
+    return posting || (location.href.length <= 700 ? location.href : location.origin + location.pathname);
+  }
+
   function qOpenNext() {
     if (qTimer) { clearTimeout(qTimer); qTimer = null; }
     qOpenBtn.disabled = true;
-    relay({ type: 'jobhunt:queue-open', url: location.href }).then(function (res) {
+    relay({ type: 'jobhunt:queue-open', url: queueUrl() }).then(function (res) {
       qOpenBtn.disabled = false;
       if (res && res.ok === true && res.opened === true) return;
       qLine.textContent = res && res.ok === true ? 'The queue is empty.' : 'Could not open the next job. Is the Jobhunt service running?';
@@ -1648,9 +1653,7 @@
   }
 
   function refreshQueue() {
-    var posting = adapters && adapters.postingUrl ? adapters.postingUrl(location) : '';
-    var where = posting || (location.href.length <= 700 ? location.href : location.origin + location.pathname);
-    return relay({ type: 'jobhunt:apply', op: 'queue', query: { url: where } }).then(function (res) {
+    return relay({ type: 'jobhunt:apply', op: 'queue', query: { url: queueUrl() } }).then(function (res) {
       var body = okBody(res);
       if (!body) return;
       qState = { count: body.count | 0, current: body.current || null, next: body.next || null };

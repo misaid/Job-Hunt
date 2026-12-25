@@ -53,6 +53,14 @@ describe('autopilot.findAdvance', () => {
     }
   });
 
+  it('skips a submit button inside a form that has fields, but takes a plain Continue button', () => {
+    const form = (btn: string) => `<body><form><input type="text" name="x">${btn}</form></body>`;
+    const a = load(form('<button type="submit">Continue</button>'));
+    expect(a.ap.findAdvance(a.doc)).toBeNull();
+    const b = load(form('<button type="button">Continue</button>'));
+    expect(label(b.ap.findAdvance(b.doc))).toBe('Continue');
+  });
+
   it('presses the control it found, and nothing else', () => {
     const { ap, doc, win } = load('<body><button id="a">Next</button><button id="b">Submit</button></body>');
     const hits: string[] = [];
