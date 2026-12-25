@@ -650,7 +650,7 @@
     if (f.kind === 'unknown' || f.kind === 'location_country') {
       if (/\b(eligible|permitted|entitled|allowed|able) to (legally )?work\b|\bwork (permit|visa|eligibility)\b/.test(label) && !(SCHEDULE_RE.test(label) && !/\b(eligible|permitted|entitled|legally|visa|permit)\b/.test(label))) { become('work_auth', 'ambiguous', 'work-eligibility'); f.narrative = false; return; }
     }
-    if (f.kind === 'unknown' && /\bsponsor(ed|s|ing)?\b|\bvisa\b|\bimmigration\b/.test(label)) { become('sponsorship', 'ambiguous', 'visa-question'); f.narrative = false; return; }
+    if (f.kind === 'unknown' && /\bsponsorship\b|\bsponsor(s|ing)? (me|you|your|my|a|an)\b|\bvisa (status|type|sponsorship|requirement\w*)\b|\b(need|require\w*) (a |an )?(work )?visa\b|\bimmigration (status|sponsorship|support|assistance)\b/.test(label)) { become('sponsorship', 'ambiguous', 'visa-question'); f.narrative = false; return; }
 
     // The profile has one number, for everything; it is not how long someone has used one tool.
     if (f.kind === 'yoe' && label.replace(GENERAL_YEARS_RE, '').trim() !== '') { become('yoe', 'ambiguous', 'years-of-one-thing'); return; }

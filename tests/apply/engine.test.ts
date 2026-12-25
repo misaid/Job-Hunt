@@ -720,6 +720,16 @@ describe('review guards', () => {
     expect(checked('s')).toEqual(['n']);
   });
 
+  it('does not read sponsored events or immigration law experience as the sponsorship question', () => {
+    const html = `<!doctype html><html><body><form>
+      <div class="f"><label for="a">Which sponsored events have you worked on?</label><input id="a" type="text"></div>
+      <div class="f"><label for="b">Immigration law experience</label><input id="b" type="text"></div>
+    </form></body></html>`;
+    const { doc, api } = loadEngine(html);
+    const fields = api.extractFields(doc);
+    expect(fields.map((f: any) => f.kind)).not.toContain('sponsorship');
+  });
+
   it('answers nothing for a legal question the profile does not answer clearly', () => {
     const html = `<!doctype html><html><body><form>
       <fieldset><legend>Are you legally authorized to work in Canada?</legend><label><input type="radio" name="a" value="y"> Yes</label><label><input type="radio" name="a" value="n"> No</label></fieldset>

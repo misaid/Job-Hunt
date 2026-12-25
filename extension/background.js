@@ -442,7 +442,7 @@ function applyCall(msg) {
   return new Promise((resolve) => { relayApply(msg, resolve); });
 }
 
-// The page never supplies the address: it comes from the service's Apply Queue, and only http(s) is opened.
+// The page never supplies the address: it comes from the service's Apply Queue, and only https is opened.
 async function openNextQueued(msg, tabId) {
   const query = typeof msg.url === 'string' && msg.url !== '' ? { url: msg.url.slice(0, 1500) } : undefined;
   const reply = await applyCall({ op: 'queue', ...(query ? { query } : {}) });
