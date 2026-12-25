@@ -4,7 +4,7 @@ import type { Deps } from '../deps.js';
 import { registerTool } from '../mcp/register.js';
 import { AppError } from '../errors.js';
 import { migrateState } from '../store/migrate.js';
-import { withoutPrivateKeys } from './apply.js';
+import { PRIVATE_PROFILE_KEYS, withoutPrivateKeys } from './apply.js';
 import { assertImportShape, sanitizeImport } from '../store/import.js';
 
 export async function exportData(deps: Deps, _input: Record<string, never>) {
@@ -32,6 +32,15 @@ export async function importData(deps: Deps, input: { data: unknown; mode: 'repl
     : bundle;
   assertImportShape(raw);
   const { state: next, dropped, normalized } = sanitizeImport(migrateState(raw), deps.now());
+  const kept = deps.store.getApplyProfile();
+  if (kept !== null) {
+    next.applyProfiles = next.applyProfiles.map((profile) => {
+      if (profile.id !== 'default') return profile;
+      const restored: Record<string, unknown> = { ...profile };
+      for (const key of PRIVATE_PROFILE_KEYS) if (restored[key] === undefined && kept[key] !== undefined) restored[key] = kept[key];
+      return restored as unknown as typeof profile;
+    });
+  }
   deps.store.replaceAll(next);
   return {
     imported: true,

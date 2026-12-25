@@ -811,3 +811,19 @@ describe('consent dropdowns and sponsorship wording', () => {
     expect((doc.querySelector('input[value="y"]') as HTMLInputElement).checked).toBe(false);
   });
 });
+
+describe('citizenship questions that name several countries', () => {
+  const ask = (label: string) => {
+    const html = `<!doctype html><html><body><form><div><label for="q">${label}</label><select id="q"><option value="">Select...</option><option>Yes</option><option>No</option></select></div></form></body></html>`;
+    const { doc, api } = loadEngine(html);
+    api.fillDeterministic(doc, api.extractFields(doc), { ...PROFILE, citizenship: 'Canada' });
+    return (doc.getElementById('q') as HTMLSelectElement).value;
+  };
+  it('answers a single-country question', () => {
+    expect(ask('Are you a citizen of Canada?')).toBe('Yes');
+  });
+  it('leaves a two-country or other-than question for the person', () => {
+    expect(ask('Are you a citizen of the United States or Canada?')).toBe('');
+    expect(ask('Are you a citizen of a country other than Canada?')).toBe('');
+  });
+});

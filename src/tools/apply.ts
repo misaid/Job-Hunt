@@ -74,7 +74,7 @@ export const enqueueDraftSchema = z.object({
   applicationId: z.string().optional(),
 });
 
-const PRIVATE_PROFILE_KEYS = [
+export const PRIVATE_PROFILE_KEYS = [
   'citizenship', 'nationality', 'securityClearance', 'gender', 'race', 'veteran', 'disability', 'sexualOrientation', 'transgender', 'pronouns',
 ] as const;
 

@@ -1451,7 +1451,7 @@
           try { chrome.storage.local.set({ jobhuntAutopilotRun: run }); } catch (e) { /* ignore */ }
           resolve(run.n <= AP_RUN_STEPS);
         });
-      } catch (e) { resolve(true); }
+      } catch (e) { resolve(false); }
     });
   }
 

@@ -302,7 +302,7 @@ export function registerJobTools(server: McpServer, deps: Deps): void {
     offset: z.number().int().min(0).optional(),
     detail: z.enum(['summary', 'full']).optional(),
   }), listJobs);
-  registerTool(server, deps, 'queue_for_apply', 'Push jobs the user wants to apply to into the Apply Queue. The Jobhunt Chrome extension opens the next queued job after the user submits the current application, so the user never has to ask for each one. Pass jobs in the order they should be opened. applyUrl is the application page when it differs from the stored job url (for example the Greenhouse or Lever link behind a LinkedIn listing); it must be http(s). Only jobs still new or campaign_started can be queued; a job already queued keeps its place. Never submits anything. Returns { queued, alreadyQueued, refused }.', z.object({
+  registerTool(server, deps, 'queue_for_apply', 'Push jobs the user wants to apply to into the Apply Queue. The Jobhunt Chrome extension opens the next queued job after the user submits the current application, so the user never has to ask for each one. Pass jobs in the order they should be opened. applyUrl is the application page when it differs from the stored job url (for example the Greenhouse or Lever link behind a LinkedIn listing); it must be https. Only jobs still new or campaign_started can be queued; a job already queued keeps its place. Never submits anything. Returns { queued, alreadyQueued, refused }.', z.object({
     jobs: z.array(z.object({ jobId: z.string(), applyUrl: z.string().max(2000).optional() })).min(1).max(100),
   }), queueForApply);
   registerTool(server, deps, 'list_apply_queue', 'List the Apply Queue, next job first: jobId, company, title, location, applyUrl, queuedAt.', z.object({}), listApplyQueue);

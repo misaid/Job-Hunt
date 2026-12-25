@@ -41,7 +41,7 @@ describe('Apply Queue', () => {
     expect(store.listApplyQueue().map((j) => j.id)).toEqual([a!.id, b!.id]);
   });
 
-  it('stores an application url and refuses unknown, moved-on and non-http jobs without dropping the rest', () => {
+  it('stores an application url and refuses unknown, moved-on and non-https jobs without dropping the rest', () => {
     const [a, b, c] = [job('1'), job('2'), job('3')];
     store.setJobStatus(b!.id, 'applied');
     const result = store.queueForApply([
@@ -55,7 +55,7 @@ describe('Apply Queue', () => {
     expect(result.refused).toEqual([
       { jobId: b!.id, reason: 'already applied' },
       { jobId: 'job_nope', reason: 'no such job' },
-      { jobId: c!.id, reason: 'no http(s) application url' },
+      { jobId: c!.id, reason: 'no https application url' },
     ]);
   });
 

@@ -1301,7 +1301,7 @@ export class Store {
           return;
         }
         const target = (item.applyUrl ?? job.applyUrl ?? job.url ?? '').trim();
-        if (!/^https?:\/\/\S+$/i.test(target)) { refused.push({ jobId: job.id, reason: 'no http(s) application url' }); return; }
+        if (!/^https:\/\/\S+$/i.test(target)) { refused.push({ jobId: job.id, reason: 'no https application url' }); return; }
         if (item.applyUrl !== undefined) job.applyUrl = target;
         if (job.applyQueuedAt !== undefined) { alreadyQueued.push(job); return; }
         // Milliseconds apart, so a batch keeps the order it was pushed in.

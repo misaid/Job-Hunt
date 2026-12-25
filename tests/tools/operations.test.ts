@@ -334,6 +334,8 @@ describe('export and import', () => {
     expect(bundle.state.applyProfiles[0]).toMatchObject({ fullName: 'Ada Lovelace' });
     for (const key of ['citizenship', 'gender', 'race']) expect(bundle.state.applyProfiles[0]).not.toHaveProperty(key);
     expect(deps.store.getApplyProfile()).toMatchObject({ citizenship: 'Canada' });
+    await importData(deps, { data: bundle, mode: 'replace' });
+    expect(deps.store.getApplyProfile()).toMatchObject({ fullName: 'Ada Lovelace', citizenship: 'Canada', gender: 'Male', race: 'Black' });
   });
 
   it('refuses a future schema without replacing current data', async () => {
