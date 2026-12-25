@@ -1,10 +1,8 @@
 import { memo, type ReactNode } from 'react';
 
 /**
- * A one-line chat-list preview. Only the inline emphasis a snippet can use is styled: strong, emphasis, strikethrough
- * and code. Everything else stays plain text, so a preview cannot nest a link (or a checkbox) inside the row's button,
- * fetch an image, or turn a table or code block into a second line. No HTML is interpreted and no URL is clickable.
- * Kept out of Markdown.tsx on purpose: that module is loaded lazily only on the Chat tab; the list is on every tab.
+ * Only inline emphasis is styled, so a preview cannot nest a link (or a checkbox) inside the row's button, fetch an image, or
+ * turn a table or code block into a second line. Kept out of Markdown.tsx on purpose: that module is lazy, the list is on every tab.
  */
 const INLINE = /(\*\*[^*\n]+\*\*|__[^_\n]+__|\*[^*\n]+\*|_[^_\n]+_|~~[^~\n]+~~|`[^`\n]+`)/g;
 

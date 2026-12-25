@@ -12,6 +12,7 @@ import {
   servicePaths,
   type ServiceSpec,
 } from './service-units.js';
+import { errorText } from '../util.js';
 
 type ServicePlatform = 'linux' | 'darwin';
 
@@ -88,7 +89,7 @@ export class ServiceManager {
       resolveDashboardPort({ ...this.io.env, ...env });
     } catch (err) {
       if (Object.keys(kept).length === 0) throw err;
-      const reason = err instanceof Error ? err.message : String(err);
+      const reason = errorText(err);
       throw new Error(
         `A setting kept from the existing unit is no longer valid (${reason}). Fix the unit, or run \`jobhunt service install --reset-env\` to forget the kept settings.`,
       );
@@ -187,7 +188,6 @@ export class ServiceManager {
     return { installed: true, running, pathMatches, detail: parts.join('; ') };
   }
 
-  /** The last `lines` lines of the service log, or '' when no log exists yet. */
   async logs(lines: number): Promise<string> {
     let text: string;
     try {
@@ -301,7 +301,7 @@ export class ServiceManager {
     try {
       result = await this.io.run(cmd, args);
     } catch (err) {
-      throw new Error(`could not run ${cmd}: ${err instanceof Error ? err.message : String(err)}. Is it installed and on PATH?`);
+      throw new Error(`could not run ${cmd}: ${errorText(err)}. Is it installed and on PATH?`);
     }
     if (result.code !== 0) {
       const why = (result.stderr || result.stdout).trim();

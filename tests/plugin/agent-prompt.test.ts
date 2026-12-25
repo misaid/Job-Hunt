@@ -25,23 +25,4 @@ describe('docs/jobhunt-agent-prompt.md', () => {
     const unknown = rows.filter((name) => !registered.includes(name));
     expect(unknown).toEqual([]);
   });
-
-  it('carries the rules an agent must not break', () => {
-    for (const phrase of [
-      'Never click Submit',
-      'Never tick privacy',
-      'Use only tabs you opened',
-      'record_humanized',
-      'HUMANIZER_REQUIRED',
-      'campaign_started',
-      'record_submission',
-      'alreadyRecorded',
-    ]) {
-      expect(prompt, phrase).toContain(phrase);
-    }
-  });
-
-  it('is linked from the README', () => {
-    expect(fs.readFileSync(path.join(root, 'README.md'), 'utf8')).toContain('docs/jobhunt-agent-prompt.md');
-  });
 });

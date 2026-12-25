@@ -4,6 +4,7 @@ import {
   isHumanized, linesOf, normalizeText, paragraphsOf, pieces, recordHumanized, registerSource, stripBullet,
 } from '../humanize/ledger.js';
 import type { CliIo } from './io.js';
+import { errorText } from '../util.js';
 
 // Import rule: this module is in the CLI import graph, so it may reach only src/humanize/ledger.ts,
 // src/config.ts and src/errors.ts. Never node:sqlite.
@@ -24,7 +25,7 @@ function readText(file: string, io: CliIo): string | undefined {
   try {
     return fs.readFileSync(file, 'utf8');
   } catch (err) {
-    io.err(`jobhunt: cannot read ${file}: ${err instanceof Error ? err.message : String(err)}`);
+    io.err(`jobhunt: cannot read ${file}: ${errorText(err)}`);
     return undefined;
   }
 }
@@ -38,7 +39,7 @@ function readText(file: string, io: CliIo): string | undefined {
  * bullet is checked with or without its `-`, `*` or `\item` marker). Trivial paragraphs and lines are
  * ignored. A text with no non-trivial paragraph must be recorded whole.
  */
-export function firstUnhumanized(dir: string, text: string): string | null {
+function firstUnhumanized(dir: string, text: string): string | null {
   if (isHumanized(dir, text)) return null;
   const paragraphs = paragraphsOf(text);
   if (paragraphs.length === 0) return text;

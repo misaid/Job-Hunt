@@ -2,8 +2,8 @@ import http from 'node:http';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { identifyClient } from './clients.js';
 import type { CdpChannel, CdpEvent, CdpRequest, CdpResponse } from '../browser/extension/transport.js';
+import { LOOPBACK_PEERS } from '../util.js';
 
-const LOOPBACK_PEERS = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 
 export interface ExtensionBridge extends CdpChannel {
   isConnected(): boolean;

@@ -37,10 +37,10 @@ export async function unsnoozePersonTool(deps: Deps, input: { personId: string }
 
 export function registerTodayTools(server: McpServer, deps: Deps): void {
   registerTool(server, deps, 'get_today', 'Read the dashboard Today list from stored data: who accepted, replied, has an unsent draft or is due a follow-up, plus snoozed people and the pending approval count. Opens no browser and sends nothing.', z.object({}), getToday);
-  registerTool(server, deps, 'clear_today_item', 'Clear one person off one Today rung without sending anything. personId is required (there is no clear-everything mode). accepted_not_messaged moves the target to not_reached_out; replied_awaiting marks the reply handled; followups_due skips this follow-up cycle; drafted_unsent dismisses the draft and cancels its pending approval so it can no longer be sent. Clearing a row that is not on the rung returns cleared: 0.', z.object({
+  registerTool(server, deps, 'clear_today_item', 'Clear one person off one Today rung without sending anything; personId is required. accepted_not_messaged moves the target to not_reached_out; replied_awaiting marks the reply handled; followups_due skips this follow-up cycle; drafted_unsent dismisses the draft and cancels its pending approval so it can no longer be sent. A person not on the rung returns cleared: 0. clear_accepted_connection and clear_follow_up cover their rung and can also list it.', z.object({
     rung: z.enum(CLEARABLE), personId: z.string().min(1), campaignId: z.string().optional(),
   }), clearTodayItem);
-  registerTool(server, deps, 'snooze_person', 'Hide a person from Today for 1 to 30 days ("not now"). Changes no target status and sends nothing; snoozing again replaces the date.', z.object({
+  registerTool(server, deps, 'snooze_person', 'Hide a person from Today for 1 to 30 days. Changes no target status and sends nothing; snoozing again replaces the date.', z.object({
     personId: z.string().min(1), days: z.number().int().min(1).max(30),
   }), snoozePersonTool);
   registerTool(server, deps, 'unsnooze_person', 'End a snooze early so the person returns to Today. Sends nothing.', z.object({ personId: z.string().min(1) }), unsnoozePersonTool);

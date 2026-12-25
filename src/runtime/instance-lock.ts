@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { AppError } from '../errors.js';
 import { processStartTime } from './process-identity.js';
+import { writeFileAtomic } from '../util.js';
 
 export interface LockHolder {
   pid: number;
@@ -88,13 +89,6 @@ function removeIfExists(file: string): void {
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
   }
-}
-
-/** Atomic-enough replace of a small JSON file: write a temp file, then rename. */
-function writeAtomic(file: string, holder: LockHolder): void {
-  const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(holder), { mode: 0o600 });
-  fs.renameSync(tmp, file);
 }
 
 /** An unparsable lock file younger than this is assumed to be mid-write by a live starter. */
@@ -197,7 +191,7 @@ function makeLock(file: string, state: LockHolder, now: () => Date): InstanceLoc
     // Never resurrect a lock another process has since acquired.
     const current = readRaw(file);
     if (current && current.pid !== process.pid) return;
-    writeAtomic(file, state);
+    writeFileAtomic(file, JSON.stringify(state), 0o600);
   };
   return {
     touch() { state.lastActivityAt = now().toISOString(); save(); },
@@ -208,15 +202,4 @@ function makeLock(file: string, state: LockHolder, now: () => Date): InstanceLoc
       if (current && current.pid === process.pid) removeIfExists(file);
     },
   };
-}
-
-export function assertNoRunningMcp(dataDir: string): void {
-  const holder = readLockHolder(dataDir);
-  if (!holder) return;
-  throw new AppError(
-    'MCP_RUNNING',
-    `The LinkedIn outreach MCP is already running (pid ${holder.pid}).`,
-    'Stop that process (or close the Claude session using it) and try again.',
-    { pid: holder.pid, dashboardUrl: holder.dashboardUrl },
-  );
 }

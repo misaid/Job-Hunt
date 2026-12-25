@@ -1,6 +1,5 @@
 import { TABS, type Tab } from './tabs.js';
 
-/** Where the dashboard is: enough to restore the same view from a URL, a reload or the Back button. */
 export interface Route {
   tab: Tab;
   campaignId: string | null;
@@ -10,7 +9,6 @@ export interface Route {
 const DEFAULT_TAB: Tab = 'board';
 const ID = /^[A-Za-z0-9_-]+$/;
 
-/** `#/campaigns/cmp_1` → the campaigns tab on that campaign. Anything unrecognised falls back to the board. */
 export function parseHash(hash: string): Route {
   const [, first = '', second = ''] = hash.replace(/^#/, '').split('/');
   const tab = TABS.find((candidate) => candidate.id === first)?.id ?? DEFAULT_TAB;

@@ -1,28 +1,20 @@
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { StateFile } from '../../src/store/state.js';
-import { Store } from '../../src/store/repository.js';
+import { beforeEach, describe, expect, it } from 'vitest';
 import type { Deps } from '../../src/deps.js';
 import { createCampaign, getCampaign, listCampaigns, updateCampaign } from '../../src/tools/campaigns.js';
+import { useTempStore } from '../helpers/temp.js';
+import { testDeps } from '../helpers/deps.js';
 
-let dir: string;
+const tmp = useTempStore(() => new Date('2026-10-19T12:00:00Z'));
 let deps: Deps;
 
 beforeEach(() => {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lmcp-'));
-  const store = new Store({ stateFile: new StateFile(path.join(dir, 'state.json')), now: () => new Date('2026-10-19T12:00:00Z') });
-  deps = {
+  const store = tmp.store;
+  deps = testDeps({
     store,
-    browser: { ensure: async () => ({ valid: true }) } as never,
-    config: {} as never,
+    browser: { ensure: async () => ({ valid: true }) },
     now: () => new Date('2026-10-19T12:00:00Z'),
-    sleep: async () => undefined,
-    random: () => 0.5,
-  };
+  });
 });
-afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 describe('campaign tools', () => {
   it('creates and retrieves a campaign with counts', async () => {

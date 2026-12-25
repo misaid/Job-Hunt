@@ -183,8 +183,6 @@
     return out;
   }
 
-  // ---------------------------------------------------------------- DOM reading
-
   // fieldId -> { els: Element[], field: object }. Module-private, never on window.
   var registry = new Map();
   // Optional per-ATS fallback label source, set by adapters.js through the content script.
@@ -496,8 +494,6 @@
     return fields;
   }
 
-  // ---------------------------------------------------------------- filling
-
   var PROFILE_KEY = {
     first_name: 'firstName', last_name: 'lastName', full_name: 'fullName', email: 'email', phone: 'phone',
     location_city: 'city', location_state: 'state', location_country: 'country', address: 'address', postal: 'postal',
@@ -644,8 +640,6 @@
     return result;
   }
 
-  // ---------------------------------------------------------------- file attach
-
   /** True when the box's own surroundings name a resume (and not a cover letter), for upload boxes whose label is not a word the classifier knows. */
   function mentionsResume(el) {
     var node = el;
@@ -718,8 +712,6 @@
     return { ok: true };
   }
 
-  // ---------------------------------------------------------------- written answers
-
   var MAX_NARRATIVE_CHARS = 20000;
   // element -> the last text this function put there, so a user-initiated re-insert after an edit works.
   var insertedText = new WeakMap();
@@ -752,8 +744,6 @@
     announce(el);
     return { ok: true };
   }
-
-  // ---------------------------------------------------------------- resume sections
 
   // Fills the repeating Work Experience / Education blocks, the skills box and the websites boxes from the
   // tailored resume. Only ever called from a user click in the panel. Never clicks "Add", never submits.
@@ -1312,9 +1302,10 @@
     var pa = pairs(a.toLowerCase());
     var pb = pairs(b.toLowerCase());
     if (pa.length === 0 || pb.length === 0) return 0;
+    var total = pa.length + pb.length;
     var hit = 0;
     pa.forEach(function (p) { var k = pb.indexOf(p); if (k !== -1) { hit += 1; pb.splice(k, 1); } });
-    return (2 * hit) / (pa.length + pb.length + hit * 0);
+    return (2 * hit) / total;
   }
 
   /**

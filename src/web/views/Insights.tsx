@@ -16,19 +16,16 @@ function Kpi({ id, label, icon: Icon, value, format, sub, hint, className = '' }
         <small className="text-xs font-bold text-ink-muted">{label}</small>
       </div>
       <b className={`mt-2 block text-2xl font-extrabold leading-tight tabular-nums max-md:mt-1 ${value === 0 ? 'text-ink-muted' : 'text-ink'}`}><NumberTicker value={value} format={format} /></b>
-      {/* Always one line tall, so every tile in the row has the same height whether or not it has something to add. */}
       <span className="mt-0.5 block min-h-4 text-xs tabular-nums text-ink-muted">{sub ?? '\u00a0'}</span>
     </div>
   );
 }
 
-/** "2 of 13 invited" when the funnel's count reproduces the rate, so the basis is exact; otherwise only what the rate counted. */
 function rateBasis(count: number, rate: number, denominator: number | undefined, word: string, fallback: string): string {
   if (denominator !== undefined && denominator > 0 && Math.round((count / denominator) * 100) === Math.round(rate)) return `${formatCount(count)} of ${formatCount(denominator)} ${word}`;
   return `${formatCount(count)} ${fallback}`;
 }
 
-/** Both Insights heatmaps share one grid and ramp: only the column labels and counted thing change. */
 function Heatmap({ columns, rows, max, unit, empty }: {
   columns: readonly string[];
   rows: readonly { day: string; counts: number[] }[];
@@ -87,7 +84,6 @@ function Heatmap({ columns, rows, max, unit, empty }: {
           })}
         </div>
       </div>
-      {/* The ramp is relative, so say what the ends mean instead of leaving five unlabelled shades. */}
       <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-line pt-2 text-[11px] text-ink-muted">
         <span>Quiet</span>
         <span className="flex items-center gap-1">
@@ -101,7 +97,6 @@ function Heatmap({ columns, rows, max, unit, empty }: {
   );
 }
 
-/** The one number that asks something of you. The sentence beside it says what it counts, and the card carries the breakdown, so there is one place to look. */
 function NeedYouKpi({ count, queued, rows }: { count: number; queued: number; rows: InsightsProps['payload']['attention'] }) {
   return (
     <div data-kpi="need-you" className="surface-card card-pad flex flex-col gap-4 rounded-2xl bg-surface max-md:col-span-2 md:col-span-5 md:flex-row md:items-center md:justify-between md:gap-8">
@@ -136,10 +131,8 @@ function NeedYouKpi({ count, queued, rows }: { count: number; queued: number; ro
 
 export type InsightsProps = PerformanceProps;
 
-/** Pipeline stages that are not applications yet; the Applications tile counts the rest. */
 const NOT_APPLICATIONS: ReadonlySet<string> = new Set(['campaign_started']);
 
-/** The headline numbers and the new panels, with the detailed charts underneath. */
 export default function Insights(props: InsightsProps) {
   const { payload } = props;
   const { totals } = payload.groups;
@@ -190,7 +183,6 @@ export default function Insights(props: InsightsProps) {
           <ul className="space-y-2">
             {payload.pipeline.map((row) => (
               <li key={row.stage} className="flex items-center gap-3 text-sm">
-                {/* One accent for every bar: the label names the stage and the number is the content, so colour has nothing to add. */}
                 <span className="w-28 text-ink-muted">{row.label}</span>
                 <span className="h-2 flex-1 overflow-hidden rounded-full bg-surface-2">
                   <span className="grow-x block h-full w-full rounded-full bg-accent-ink" style={{ transform: `scaleX(${row.count / maxPipeline})` }} />

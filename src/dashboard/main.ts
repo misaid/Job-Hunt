@@ -1,6 +1,7 @@
 // The Node check runs before anything that loads node:sqlite: older Node crashes with an unknown-builtin error.
 import { exitIfUnsupportedNode } from '../runtime/node-version.js';
 import { standaloneDecision } from './standalone.js';
+import { errorText } from '../util.js';
 
 export { standaloneDecision };
 
@@ -10,7 +11,7 @@ if (process.argv[1] && /dashboard[\\/]main\.[jt]s$/.test(process.argv[1])) {
   import('./run.js')
     .then(({ main }) => main())
     .catch((err) => {
-      console.error(err instanceof Error ? err.message : String(err));
+      console.error(errorText(err));
       process.exit(1);
     });
 }

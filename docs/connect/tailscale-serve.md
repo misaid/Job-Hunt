@@ -23,7 +23,7 @@ accepted, so requests that arrive through Tailscale get a 403.
 | `LINKEDIN_MCP_TAILSCALE_LOGINS` | empty | Comma-separated Tailscale logins. When set, a request must carry a matching `Tailscale-User-Login` header, which is expected to be added by Tailscale Serve (not verified here) |
 | `LINKEDIN_MCP_DATA_DIR` | `~/.local/share/linkedin-mcp` | State, tokens, audit log |
 
-`serve` must own the browser lock. If a stdio MCP or another `serve` holds it, `serve` prints
+`serve` must own the browser lock. If another `serve` holds it, `serve` prints
 who holds it and exits.
 
 ## 2. Publish it with Tailscale Serve
@@ -104,7 +104,7 @@ check tokens, Host handling, the optional `Tailscale-User-Login` header and the 
 synthetic requests. Tailscale's own header and `Host` behaviour was **not tested here**. Run this once
 on real devices:
 
-1. On the desktop: `tailscale status` shows it online. Stop any stdio `npm run mcp`.
+1. On the desktop: `tailscale status` shows it online.
 2. Desktop: `LINKEDIN_MCP_ALLOWED_HOSTS=<host>.<tailnet>.ts.net npm run serve`; the log prints the
    loopback endpoint and the `tailscale serve` command.
 3. Desktop: `tailscale serve --bg --https=443 http://127.0.0.1:8788`, then `tailscale serve status`.
@@ -130,6 +130,6 @@ on real devices:
   restart), or `LINKEDIN_MCP_TAILSCALE_LOGINS` is set and the `Tailscale-User-Login` header is missing or not listed.
 - **Connection refused or timeout**: the desktop is asleep or offline, `serve` is not running, or
   `tailscale serve status` shows nothing. Re-run the `tailscale serve` command.
-- **`serve` exits with "lock is held"**: a stdio MCP or another service owns the browser. Stop it and start
+- **`serve` exits with "lock is held"**: another service owns the browser. Stop it and start
   `serve` again. A server in standby refuses browser tools.
 - **Tools missing for Muse**: by design, see [muse.md](muse.md).

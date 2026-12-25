@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
-  extractJsonBlobs, looksLikeNoResultsPage, looksLikeSearchPage, normalizeWorkplaceType, parseConnectionsHtml, parseJobAge, parseJobsHtml, parseProfileHtml, parseSearchHtml,
+  looksLikeNoResultsPage, looksLikeSearchPage, normalizeWorkplaceType, parseConnectionsHtml, parseJobAge, parseJobsHtml, parseProfileHtml, parseSearchHtml,
   stripTagsToLines,
 } from '../../src/browser/parsers.js';
 
@@ -14,22 +14,6 @@ describe('stripTagsToLines', () => {
       'Soutien Technique TI (L2+)',
     ]);
     expect(stripTagsToLines('<span>A&#160;B</span>')).toEqual(['A B']);
-  });
-});
-
-describe('extractJsonBlobs', () => {
-  it('parses JSON from code and script tags and ignores non-JSON', () => {
-    const blobs = extractJsonBlobs('<code>{"a":1}</code><script>not json</script><script type="application/ld+json">{"b":2}</script>');
-    expect(blobs).toContainEqual({ a: 1 });
-    expect(blobs).toContainEqual({ b: 2 });
-  });
-
-  it('returns an empty array for a page with no JSON at all', () => {
-    expect(extractJsonBlobs('<html><body>No results found</body></html>')).toEqual([]);
-  });
-
-  it('does not throw on malformed JSON', () => {
-    expect(extractJsonBlobs('<code>{"a":</code>')).toEqual([]);
   });
 });
 
@@ -73,11 +57,6 @@ describe('parseSearchHtml', () => {
 
   it('returns an empty list for an empty result page', () => {
     expect(parseSearchHtml('<html><body><p>No results found</p></body></html>')).toEqual([]);
-  });
-
-  it('deduplicates the same slug appearing twice in embedded data', () => {
-    const html = '<code>{"a":{"publicIdentifier":"dana-reed","firstName":"Dana","lastName":"Reed","headline":"Staff Engineer at Acme","distance":{"distanceValue":2}}}</code>';
-    expect(parseSearchHtml(html)).toHaveLength(1);
   });
 
   it('reads cards from the rendered listitem DOM', () => {
@@ -263,32 +242,6 @@ describe('normalizeWorkplaceType', () => {
 describe('parseJobsHtml', () => {
   const now = new Date('2026-10-19T12:00:00.000Z');
 
-  it('reads embedded postings and card markup, collapsing a duplicate id', () => {
-    const jobs = parseJobsHtml(fixture('jobs.html'), now);
-    expect(jobs).toHaveLength(5);
-
-    const senior = jobs.find((job) => job.postingId === '4001001');
-    expect(senior).toMatchObject({
-      title: 'Senior Product Manager', company: 'Northwind', location: 'Denver, CO',
-      workplaceType: 'hybrid', postedText: '3 hours ago', postedAt: '2026-10-19T09:00:00.000Z',
-      url: 'https://www.linkedin.com/jobs/view/4001001/',
-    });
-
-    expect(jobs.find((job) => job.postingId === '4001002')?.workplaceType).toBe('on_site');
-    expect(jobs.find((job) => job.postingId === '4001003')?.workplaceType).toBe('remote');
-    expect(jobs.find((job) => job.postingId === '4001004')?.postedAt).toBe('2026-09-28T12:00:00.000Z');
-
-    const card = jobs.find((job) => job.postingId === '4001005');
-    expect(card).toMatchObject({
-      title: 'Staff Product Manager', company: 'Umbrella', workplaceType: 'unknown', postedAt: '2026-09-19T12:00:00.000Z',
-    });
-  });
-
-  it('ignores a posting that has no id or no title', () => {
-    const html = '<code>{"a":{"title":{"text":"No id here"},"companyName":{"text":"Acme"}}}</code>';
-    expect(parseJobsHtml(html, now)).toEqual([]);
-  });
-
   it('recognises a no-results page', () => {
     expect(looksLikeNoResultsPage('<p>No matching jobs found. Try a new search.</p>')).toBe(true);
     expect(looksLikeNoResultsPage('<p>Something else entirely</p>')).toBe(false);
@@ -300,6 +253,17 @@ describe('parseJobsHtml', () => {
     expect(ids).toEqual(['4001001', '4001002', '4001003', '4001004', '4001005']);
     expect(new Set(ids).size).toBe(ids.length);
     expect(jobs.find((job) => job.postingId === '4001001')?.title).toBe('Senior Product Manager');
+  });
+
+  it('reads company, location, workplace type and posted time from each card', () => {
+    const jobs = parseJobsHtml(fixture('jobs.html'), now);
+    expect(jobs.find((job) => job.postingId === '4001001')).toMatchObject({
+      title: 'Senior Product Manager', company: 'Northwind', location: 'Denver, CO',
+      workplaceType: 'hybrid', postedText: '3 hours ago', postedAt: '2026-10-19T09:00:00.000Z',
+      url: 'https://www.linkedin.com/jobs/view/4001001/',
+    });
+    expect(jobs.find((job) => job.postingId === '4001002')?.workplaceType).toBe('on_site');
+    expect(jobs.find((job) => job.postingId === '4001003')?.workplaceType).toBe('remote');
   });
 
   it('strips the "Verified job" badge so company and location stay aligned', () => {

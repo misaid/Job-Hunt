@@ -1,18 +1,18 @@
 import fs from 'node:fs';
 import http from 'node:http';
-import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import { buildStandbyDeps, type MutableDeps } from '../../src/deps.js';
+import { buildStandbyDeps, type Deps } from '../../src/deps.js';
 import { loadConfig } from '../../src/config.js';
 import { startMcpHttpServer } from '../../src/http/server.js';
 import { loadOrCreateClientTokens, revokeClient, clientsPath, type ClientName } from '../../src/http/clients.js';
 import { resetRuntimeForTests } from '../../src/runtime/runtime.js';
+import { useTempDir } from '../helpers/temp.js';
 
-let dir: string;
-let deps: MutableDeps;
+const tmp = useTempDir();
+let deps: Deps;
 let server: Awaited<ReturnType<typeof startMcpHttpServer>>;
 let tokens: Record<ClientName, string | null>;
 
@@ -22,14 +22,12 @@ async function start(extra: { allowedHosts?: string[]; allowedTailscaleLogins?: 
 
 beforeEach(async () => {
   resetRuntimeForTests();
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lmcp-http-'));
-  deps = buildStandbyDeps(loadConfig({ LINKEDIN_MCP_DATA_DIR: dir }));
-  tokens = loadOrCreateClientTokens(dir);
+  deps = buildStandbyDeps(loadConfig({ LINKEDIN_MCP_DATA_DIR: tmp.dir }));
+  tokens = loadOrCreateClientTokens(tmp.dir);
   await start();
 });
 afterEach(async () => {
   await server.close();
-  fs.rmSync(dir, { recursive: true, force: true });
 });
 
 async function connect(headers: Record<string, string>): Promise<Client> {
@@ -79,7 +77,7 @@ describe('streamable HTTP MCP server', () => {
 
   it('revoked token is 401', async () => {
     const old = tokens.codex;
-    revokeClient(dir, 'codex');
+    revokeClient(tmp.dir, 'codex');
     expect(await post({ Authorization: `Bearer ${old}` })).toBe(401);
     expect(await post(bearer('claude'))).toBe(200);
   });
@@ -135,7 +133,7 @@ describe('streamable HTTP MCP server', () => {
     const big = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'x', params: { pad: 'a'.repeat(1_100_000) } });
     expect(await post(bearer('codex'), server.url, big)).toBe(413);
     await new Promise((r) => setTimeout(r, 50));
-    const lines = fs.readFileSync(path.join(dir, 'audit.log'), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as Record<string, string>);
+    const lines = fs.readFileSync(path.join(tmp.dir, 'audit.log'), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as Record<string, string>);
     expect(lines).toHaveLength(1);
     expect(lines[0]).toMatchObject({ client: 'codex', method: 'invalid', outcome: 'error' });
   });
@@ -148,7 +146,7 @@ describe('streamable HTTP MCP server', () => {
     ]);
     await post(bearer('claude'), server.url, batch);
     await new Promise((r) => setTimeout(r, 50));
-    const lines = fs.readFileSync(path.join(dir, 'audit.log'), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as Record<string, string>);
+    const lines = fs.readFileSync(path.join(tmp.dir, 'audit.log'), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as Record<string, string>);
     expect(lines.map((l) => `${l.method}:${l.tool ?? ''}`)).toEqual(['tools/list:', 'tools/call:mcp_status', 'tools/call:auth_status']);
   });
 
@@ -163,7 +161,7 @@ describe('streamable HTTP MCP server', () => {
     }
     expect(rejected).toBe(true);
     await client.close();
-    const lines = fs.readFileSync(path.join(dir, 'audit.log'), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as Record<string, string>);
+    const lines = fs.readFileSync(path.join(tmp.dir, 'audit.log'), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as Record<string, string>);
     expect(lines.find((l) => l.tool === 'send_message')?.outcome).toBe('error');
   });
 
@@ -181,11 +179,11 @@ describe('streamable HTTP MCP server', () => {
     const client = await connect(bearer('codex'));
     await client.callTool({ name: 'mcp_status', arguments: {} });
     await client.close();
-    const lines = fs.readFileSync(path.join(dir, 'audit.log'), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as Record<string, string>);
+    const lines = fs.readFileSync(path.join(tmp.dir, 'audit.log'), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as Record<string, string>);
     const call = lines.find((l) => l.method === 'tools/call');
     expect(call).toMatchObject({ client: 'codex', tool: 'mcp_status', outcome: 'ok' });
     expect(typeof call?.at).toBe('string');
-    expect(fs.statSync(path.join(dir, 'audit.log')).mode & 0o777).toBe(0o600);
+    expect(fs.statSync(path.join(tmp.dir, 'audit.log')).mode & 0o777).toBe(0o600);
   });
 
   it('audit.log marks a failing tool result as error and never logs unauthenticated requests', async () => {
@@ -193,7 +191,7 @@ describe('streamable HTTP MCP server', () => {
     const client = await connect(bearer('claude'));
     await client.callTool({ name: 'set_person_note', arguments: { personId: 'nope', note: 'x' } });
     await client.close();
-    const lines = fs.readFileSync(path.join(dir, 'audit.log'), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as Record<string, string>);
+    const lines = fs.readFileSync(path.join(tmp.dir, 'audit.log'), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as Record<string, string>);
     expect(lines.every((l) => l.client === 'claude')).toBe(true);
     expect(lines.find((l) => l.tool === 'set_person_note')?.outcome).toBe('error');
   });
@@ -212,7 +210,7 @@ describe('streamable HTTP MCP server', () => {
 
   it('a corrupt clients.json is 401 and logs once to stderr', async () => {
     const t = tokens.claude as string;
-    fs.writeFileSync(clientsPath(dir), '{not json');
+    fs.writeFileSync(clientsPath(tmp.dir), '{not json');
     const seen: string[] = [];
     const orig = console.error;
     console.error = (...a: unknown[]) => { seen.push(a.join(' ')); };

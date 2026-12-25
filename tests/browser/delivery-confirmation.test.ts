@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { deliveredCount, normalizeMessageText } from '../../src/browser/adapter.js';
+import { deliveredCount, normalizeMessageText } from '../../src/browser/contract.js';
 
 describe('delivery confirmation helpers', () => {
   it('compares the whole text, with whitespace and composition normalized', () => {

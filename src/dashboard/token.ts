@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { TOKEN_PATTERN, writeFileAtomic } from '../util.js';
 
 /**
  * The dashboard token is a bearer secret for every route, so it lives in the
@@ -9,16 +10,14 @@ import path from 'node:path';
  * needs to be usable: a bookmark.
  */
 const TOKEN_BYTES = 24;
-const TOKEN_PATTERN = /^[a-f0-9]{48}$/;
 
 export function dashboardTokenPath(dataDir: string): string {
   return path.join(dataDir, 'dashboard-token');
 }
 
 /** Set this to start with a fresh token (the old bookmark and cookie stop working). */
-export const ROTATE_TOKEN_ENV = 'LINKEDIN_MCP_ROTATE_DASHBOARD_TOKEN';
+const ROTATE_TOKEN_ENV = 'LINKEDIN_MCP_ROTATE_DASHBOARD_TOKEN';
 
-/** True when the environment asks for a fresh token. */
 export function shouldRotateToken(env: NodeJS.ProcessEnv = process.env): boolean {
   const value = env[ROTATE_TOKEN_ENV]?.trim().toLowerCase();
   return value === '1' || value === 'true';
@@ -40,8 +39,6 @@ export function loadOrCreateDashboardToken(dataDir: string, rotate = false): str
   const token = crypto.randomBytes(TOKEN_BYTES).toString('hex');
   fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
   // Write beside the file and rename, so a crash never leaves a half-written credential.
-  const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, `${token}\n`, { mode: 0o600 });
-  fs.renameSync(tmp, file);
+  writeFileAtomic(file, `${token}\n`, 0o600);
   return token;
 }

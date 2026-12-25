@@ -1,39 +1,34 @@
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { StateFile } from '../../src/store/state.js';
-import { Store } from '../../src/store/repository.js';
+import { beforeEach, describe, expect, it } from 'vitest';
 import type { Deps } from '../../src/deps.js';
 import { prepareConnectionRequest, prepareMessage, sendConnectionRequest, sendMessage } from '../../src/tools/actions.js';
 import { actionLogPath, readActionLog } from '../../src/tools/log.js';
 import { AppError } from '../../src/errors.js';
+import { useTempStore } from '../helpers/temp.js';
+import { testDeps } from '../helpers/deps.js';
 
-let dir: string;
+const tmp = useTempStore(() => new Date('2026-10-19T12:00:00Z'));
 let deps: Deps;
 let inviteStatus: string;
 let messageStatus: string;
 let throwOnWrite: AppError | Error | null;
 
 beforeEach(() => {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lmcp-'));
   inviteStatus = 'sent';
   messageStatus = 'sent';
   throwOnWrite = null;
-  const store = new Store({ stateFile: new StateFile(path.join(dir, 'state.json')), now: () => new Date('2026-10-19T12:00:00Z') });
-  deps = {
+  const store = tmp.store;
+  deps = testDeps({
     store,
     browser: {
       sendInvite: async () => { if (throwOnWrite) throw throwOnWrite; return { status: inviteStatus }; },
       sendMessage: async () => { if (throwOnWrite) throw throwOnWrite; return { status: messageStatus }; },
-    } as never,
-    config: { dataDir: dir, requireHumanizer: false } as never,
+    },
+    config: { dataDir: tmp.dir, requireHumanizer: false },
     now: () => new Date('2026-10-19T12:00:00Z'),
-    sleep: async () => undefined,
-    random: () => 0.5,
-  };
+  });
 });
-afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 const breakdown = { functionRelevance: 1, persona: 1, personaKind: 'peer' as const, degreeBonus: 0, mutualBonus: 0, unknownTitlePenalty: 0, total: 2 };
 
@@ -150,7 +145,7 @@ describe('the action log is not part of the send', () => {
   it('a log write that fails after a recorded send does not turn it into an error', async () => {
     const { campaign, person } = seed();
     // `logs` is a file, so every log append throws.
-    fs.writeFileSync(path.join(dir, 'logs'), 'blocked');
+    fs.writeFileSync(path.join(tmp.dir, 'logs'), 'blocked');
     const prepared = await prepareConnectionRequest(deps, { personId: person.id, campaignId: campaign.id });
     const result = await sendConnectionRequest(deps, { approvalId: prepared.approvalId });
     expect(result.status).toBe('sent');
@@ -160,7 +155,7 @@ describe('the action log is not part of the send', () => {
 
   it('an ambiguous message still reports AMBIGUOUS_WRITE (not a log error) when the log cannot be written', async () => {
     const { campaign, person } = seed(true);
-    fs.writeFileSync(path.join(dir, 'logs'), 'blocked');
+    fs.writeFileSync(path.join(tmp.dir, 'logs'), 'blocked');
     const prepared = await prepareMessage(deps, { personId: person.id, campaignId: campaign.id, text: 'Hello there Dana, a note.' });
     messageStatus = 'ambiguous';
     await expect(sendMessage(deps, { approvalId: prepared.approvalId })).rejects.toMatchObject({ code: 'AMBIGUOUS_WRITE' });

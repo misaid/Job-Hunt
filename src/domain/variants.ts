@@ -25,19 +25,6 @@ export function nextVariantCode(variants: readonly { code?: string }[], stage: V
   return `${prefix}${max + 1}`;
 }
 
-/** Give each variant that has no code one, in array order per stage. Variants that have a code keep it. */
-export function withVariantCodes<T extends Omit<Variant, 'code'> & { code?: string }>(variants: readonly T[]): (T & { code: string })[] {
-  const out: (T & { code: string })[] = [];
-  const taken: { code?: string }[] = variants.filter((variant) => variant.code).map((variant) => ({ code: variant.code }));
-  for (const variant of variants) {
-    if (variant.code) { out.push({ ...variant, code: variant.code }); continue; }
-    const code = nextVariantCode(taken, variant.stage);
-    taken.push({ code });
-    out.push({ ...variant, code });
-  }
-  return out;
-}
-
 /** Turn a variant id or a case-insensitive code (M2, f1) into the variant's id. */
 export function resolveVariantId(store: { listVariants(): Variant[] }, ref: string): string {
   const wanted = ref.trim();

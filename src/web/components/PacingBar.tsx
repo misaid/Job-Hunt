@@ -15,14 +15,12 @@ export interface PacingBarProps {
   className?: string;
 }
 
-/** The primary accent with room to spare, amber approaching the cap, red at or past it. */
 function trackColor(pct: number): string {
   if (pct >= 100) return 'bg-coral';
   if (pct >= 75) return 'bg-sun';
   return 'bg-primary';
 }
 
-/** How close today is to the daily cap, with the week beside it. */
 export function PacingBar({ rows, className }: PacingBarProps) {
   if (rows.length === 0) {
     return <p className="empty text-xs text-muted-foreground">No pacing caps set.</p>;

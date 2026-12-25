@@ -4,17 +4,15 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { registerHealthTools } from '../../src/tools/health.js';
 import type { Deps } from '../../src/deps.js';
+import { testDeps } from '../helpers/deps.js';
 
 function depsWith(overlay: { closed: boolean; complete: boolean; remaining: number; recipients: string[]; drafts: string[] }): Deps {
-  return {
+  return testDeps({
     store: {} as never,
-    browser: { closeOverlay: async () => overlay } as never,
+    browser: { closeOverlay: async () => overlay },
     media: { capture: async () => undefined },
-    config: {} as never,
     now: () => new Date('2026-10-28T12:00:00Z'),
-    sleep: async () => undefined,
-    random: () => 0.5,
-  };
+  });
 }
 
 async function callCloseOverlay(deps: Deps) {

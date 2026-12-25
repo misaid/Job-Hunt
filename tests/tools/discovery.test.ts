@@ -1,14 +1,12 @@
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { StateFile } from '../../src/store/state.js';
-import { Store } from '../../src/store/repository.js';
+import { beforeEach, describe, expect, it } from 'vitest';
 import type { Deps } from '../../src/deps.js';
 import type { RawPerson, RawProfile } from '../../src/types.js';
 import { checkAcceptedConnections, getOutreachContext, listConnections, searchPeople, setPersonNote } from '../../src/tools/discovery.js';
+import { saveThread } from '../helpers/thread-fakes.js';
+import { useTempStore } from '../helpers/temp.js';
+import { testDeps } from '../helpers/deps.js';
 
-let dir: string;
+const tmp = useTempStore(() => new Date('2026-10-19T12:00:00Z'));
 let deps: Deps;
 let people: RawPerson[];
 let connections: RawPerson[];
@@ -20,15 +18,14 @@ const raw = (slug: string, headline: string, degree: 1 | 2 | 3): RawPerson => ({
 });
 
 beforeEach(() => {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lmcp-'));
   people = [raw('dana', 'Staff Engineer at Acme', 2), raw('sam', 'Technical Recruiter at Acme', 2)];
   connections = [];
   profiles = {
     dana: { profileSlug: 'dana', name: 'dana', headline: 'Staff Engineer at Acme', company: 'Acme', relationship: 'connected', degree: 1 },
     sam: { profileSlug: 'sam', name: 'sam', headline: 'Technical Recruiter at Acme', company: 'Acme', relationship: 'none', degree: 2 },
   };
-  const store = new Store({ stateFile: new StateFile(path.join(dir, 'state.json')), now: () => new Date('2026-10-19T12:00:00Z') });
-  deps = {
+  const store = tmp.store;
+  deps = testDeps({
     store,
     browser: {
       ensure: async () => ({ valid: true }),
@@ -38,14 +35,10 @@ beforeEach(() => {
       checkRelationship: async (slugs: string[]) => slugs.map((slug) => ({
         slug, relationship: profiles[slug]?.relationship ?? 'none', degree: profiles[slug]?.degree ?? null,
       })),
-    } as never,
-    config: {} as never,
+    },
     now: () => new Date('2026-10-19T12:00:00Z'),
-    sleep: async () => undefined,
-    random: () => 0.5,
-  };
+  });
 });
-afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 describe('listConnections lastContactAt', () => {
   it('ignores scheduler draft-skipped markers', async () => {
@@ -182,7 +175,7 @@ describe('checkAcceptedConnections', () => {
   it('re-checks a target left unknown by an ambiguous send', async () => {
     const campaign = deps.store.createCampaign({ company: 'Acme', roleTitle: 'Staff Engineer', jobDescription: 'Build.' });
     await searchPeople(deps, { campaignId: campaign.id, company: 'Acme' });
-    const sam = deps.store.getPersonBySlug('sam');
+    const sam = deps.store.listPeople().find((p) => p.profileSlug === 'sam');
     deps.store.updateTargetStatus(campaign.id, sam?.id ?? '', 'unknown');
     profiles.sam = { ...profiles.sam, relationship: 'connected', degree: 1 } as RawProfile;
 
@@ -225,7 +218,7 @@ describe('getOutreachContext', () => {
 
     it('carries the whole saved thread with its read time and overall sentiment', async () => {
       const p = person();
-      deps.store.saveThread(p.id, [{ direction: 'out', text: 'Hi Dana', atText: 'Oct 18' }, { direction: 'in', text: 'Hello', atText: '1:47 PM' }]);
+      saveThread(deps.store, p.id, [{ direction: 'out', text: 'Hi Dana', atText: 'Oct 18' }, { direction: 'in', text: 'Hello', atText: '1:47 PM' }]);
       deps.store.setThreadSentiment(p.id, 'neutral');
       const { conversation } = await getOutreachContext(deps, { personId: p.id });
       expect(conversation).toMatchObject({
@@ -237,7 +230,7 @@ describe('getOutreachContext', () => {
 
     it('adds a reply seen in the inbox list after the thread was read, as a preview', async () => {
       const p = person();
-      deps.store.saveThread(p.id, [{ direction: 'in', text: 'Hello' }]);
+      saveThread(deps.store, p.id, [{ direction: 'in', text: 'Hello' }]);
       deps.store.appendInteraction({ type: 'reply_detected', personId: p.id, text: 'Newer words', dateLabel: '3:00 PM', at: new Date(Date.now() + 60_000) });
       const { conversation } = await getOutreachContext(deps, { personId: p.id });
       expect(conversation?.newerPreview).toMatchObject({ text: 'Newer words', dateLabel: '3:00 PM' });

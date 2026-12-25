@@ -1,14 +1,14 @@
 import path from 'node:path';
 import type {
   Browser, JobSearchResult, OverlayState, ReadThreadOptions, SearchInput, SearchJobsInput, ThreadRead,
-} from '../adapter.js';
+} from '../contract.js';
 import type {
   Degree, EmploymentContext, InviteOutcome, MediaKind, MediaRecord, MediaSource, MessageOutcome, RecentPostContext,
   RawJob, RawPerson, RawProfile, Relationship, SessionInfo, ThreadMessage,
 } from '../../types.js';
 import { AppError, LOGIN_STEPS } from '../../errors.js';
 import { assertSendableText } from '../../domain/validation.js';
-import { deliveredCount } from '../adapter.js';
+import { deliveredCount } from '../contract.js';
 import { DEFAULT_POSTED_WITHIN_DAYS, isWantedJob, selectRecentJobs } from '../../domain/jobs.js';
 import { collectJobCards } from '../job-paging.js';
 import { companyMediaKey, personMediaKey } from '../../media/paths.js';
@@ -27,6 +27,7 @@ import {
 } from '../parsers.js';
 import { CdpPage, encodeSelectorSpec } from './page.js';
 import type { CdpTransport } from './transport.js';
+import { errorText, sleep } from '../../util.js';
 
 const PAGE_SIZE = 10;
 const MAX_AGE_MS = 5 * 60 * 1000;
@@ -36,7 +37,7 @@ const CONVERSATION_TIMEOUT_MS = 15_000;
 const MESSAGE_OPEN_ATTEMPT_MS = 1_500;
 const MESSAGE_OPEN_MAX_ATTEMPTS = 3;
 const ACTIVITY_FATAL = new Set(['SESSION_EXPIRED', 'RATE_LIMITED', 'MCP_STANDBY', 'BROWSER_BUSY', 'SHUTTING_DOWN']);
-/** Match the headless browser's exact link role/name so a sticky upsell link is never chosen. */
+/** Match the exact link role/name so a sticky upsell link is never chosen. */
 const MESSAGE_CONTROL = {
   role: 'link', nameRegex: SELECTORS.messageButton.source, nameFlags: SELECTORS.messageButton.flags,
 };
@@ -67,7 +68,7 @@ export interface CdpExtensionBrowserOptions {
   jobPagePause?: () => Promise<void>;
 }
 
-/** A `Browser` backed by the owned Chrome tab rather than a Playwright-launched browser. */
+/** A `Browser` backed by the owned Chrome tab. */
 export class CdpExtensionBrowser implements Browser {
   private readonly page: CdpPage;
   private readonly now: () => Date;
@@ -83,7 +84,7 @@ export class CdpExtensionBrowser implements Browser {
     this.now = opts.now ?? (() => new Date());
     this.artifactsDir = opts.artifactsDir ?? path.join(process.cwd(), 'artifacts');
     this.media = opts.media ?? { capture: async () => undefined };
-    this.jobPagePause = opts.jobPagePause ?? (async () => { await new Promise((resolve) => setTimeout(resolve, 1_500)); });
+    this.jobPagePause = opts.jobPagePause ?? (async () => { await sleep(1_500); });
   }
 
   private async checkSession(maxAgeMs: number): Promise<SessionInfo> {
@@ -158,7 +159,7 @@ export class CdpExtensionBrowser implements Browser {
   async searchPeople(input: SearchInput): Promise<RawPerson[]> {
     const limit = input.limit ?? 25;
     const maxPages = input.maxPages ?? 3;
-    const pace = input.pace ?? (async () => { await new Promise((resolve) => setTimeout(resolve, 2_000)); });
+    const pace = input.pace ?? (async () => { await sleep(2_000); });
     const seen = new Set<string>();
     const people: RawPerson[] = [];
     for (let page = 1; page <= maxPages && people.length < limit; page += 1) {
@@ -218,7 +219,6 @@ export class CdpExtensionBrowser implements Browser {
 
   async checkRelationship(slugs: string[]): Promise<Array<{ slug: string; relationship: Relationship; degree: Degree }>> {
     if (slugs.length === 0) return [];
-    // Parity with headless: one Connections page load, then bounded scrolling for lazy-loaded cards.
     await this.navigate(LINKEDIN.connections, 'connections');
     const rows = await collectConnections({
       content: () => this.page.content(),
@@ -413,14 +413,12 @@ export class CdpExtensionBrowser implements Browser {
     return encodeSelectorSpec(spec);
   }
 
-  /** Scope a selector to a raw bubble spec (by selector/index or by pin). */
   private scopedWithin(bubble: Record<string, unknown>, spec: SelectorSpec): Record<string, unknown> {
     const encoded = this.encodeSpec(spec);
     const inner = typeof encoded === 'string' ? { selector: encoded } : encoded;
     return { within: bubble, ...(inner as Record<string, unknown>) };
   }
 
-  /** Scope every read/write to the pinned bubble verified for this operation. */
   private scoped(scope: ConversationScope, spec: SelectorSpec): Record<string, unknown> {
     return this.scopedWithin({ pinned: scope.pin }, spec);
   }
@@ -436,7 +434,7 @@ export class CdpExtensionBrowser implements Browser {
   private async waitForConversation(ms: number, deadline?: number): Promise<void> {
     const wait = deadline === undefined ? ms : Math.min(ms, this.remaining(deadline) ?? 0);
     if (wait <= 0) return;
-    await new Promise((resolve) => setTimeout(resolve, wait));
+    await sleep(wait);
   }
 
   private async release(scope: ConversationScope): Promise<void> {
@@ -603,7 +601,6 @@ export class CdpExtensionBrowser implements Browser {
     }
   }
 
-  /** Match the headless browser's guard against a conversation left open for a different profile. */
   private async assertThreadProfile(slug: string): Promise<void> {
     const links = await this.page.resolve('a[href*="linkedin.com/in/"]').catch(() => []);
     const actual = links[0]?.href === undefined ? undefined : this.profileSlugFromUrl(links[0].href);
@@ -649,7 +646,7 @@ export class CdpExtensionBrowser implements Browser {
 
   async readThreadFull(slug: string, recipientName: string, opts?: ReadThreadOptions): Promise<ThreadRead> {
     let scope: ConversationScope | undefined;
-    // A caller's stopWhen error is not a LinkedIn page failure; preserve it exactly as headless does.
+    // A caller's stopWhen error is not a LinkedIn page failure; preserve it exactly.
     let stopError: { error: unknown } | undefined;
     const stopWhen = opts?.stopWhen;
     const guardedOpts: ReadThreadOptions | undefined = opts && stopWhen
@@ -671,7 +668,7 @@ export class CdpExtensionBrowser implements Browser {
         const maxMessages = opts.maxMessages ?? DEFAULT_MAX_MESSAGES;
         const maxSteps = opts.maxSteps ?? DEFAULT_MAX_STEPS;
         // Count the rendered items inside the verified bubble, not the parsed text. Measure it before the first
-        // parse, exactly like headless, so a batch that lands between the two is still seen as later growth.
+        // parse, so a batch that lands between the two is still seen as later growth.
         const count = (): Promise<number> => this.page.count(this.scoped(opened, SELECTORS.messageListItem)).catch(() => -1);
         let parsedCount = await count();
         let messages = await snapshot();
@@ -680,7 +677,7 @@ export class CdpExtensionBrowser implements Browser {
         let idle = 0;
         const scroller = this.scoped(opened, SELECTORS.messageListScroller);
         for (let step = 0; ; step += 1) {
-          // Check the caller's predicate before the caps, including after the final loaded batch, like headless.
+          // Check the caller's predicate before the caps, including after the final loaded batch.
           if (guardedOpts?.stopWhen?.(messages)) break;
           if (messages.length >= maxMessages || step >= maxSteps) break;
           // Nudge off the top first: a list already at 0 emits no scroll event when set to 0 again.
@@ -688,7 +685,7 @@ export class CdpExtensionBrowser implements Browser {
           await this.page.scrollTop(scroller, 0);
           let now = await count();
           for (let waited = 0; waited < OLDER_BATCH_WAIT_MS && now === parsedCount; waited += OLDER_BATCH_POLL_MS) {
-            await new Promise((resolve) => setTimeout(resolve, OLDER_BATCH_POLL_MS));
+            await sleep(OLDER_BATCH_POLL_MS);
             now = await count();
           }
           if (now < 0) break;
@@ -701,7 +698,7 @@ export class CdpExtensionBrowser implements Browser {
           parsedCount = now;
           messages = await snapshot();
         }
-        // The cap is checked between steps, so a loaded window may overshoot it just as it does in headless.
+        // The cap is checked between steps, so a loaded window may overshoot it.
         return { messages, reachedTop };
       }, { now: this.now });
     } catch (err) {
@@ -798,7 +795,7 @@ export class CdpExtensionBrowser implements Browser {
       for (let itemIndex = candidates.length - 1; itemIndex >= 0; itemIndex -= 1) {
         const href = candidates[itemIndex]?.href ?? '';
         if (!this.inviteHrefMatchesSlug(href, slug)) {
-          // Headless tolerates a menuitem with no vanity. Accept it only inside the verified top card
+          // A menuitem with no vanity is tolerated. Accept it only inside the verified top card
           // when no sibling Connect item names somebody else; otherwise fail closed.
           // New markup has no top-card actions row, so `scoped` is false there: a lone href-less Connect
           // item in the menu this More click just opened is still accepted.
@@ -830,7 +827,7 @@ export class CdpExtensionBrowser implements Browser {
       if (relationship === 'pending') return true;
       const left = this.remaining(deadline);
       if (left === undefined) return false;
-      await new Promise((resolve) => setTimeout(resolve, Math.min(250, left)));
+      await sleep(Math.min(250, left));
     }
   }
 
@@ -843,8 +840,11 @@ export class CdpExtensionBrowser implements Browser {
       flags: SELECTORS.inviteEmailGate.flags,
     };
     const emailInput: SelectorSpec = { within: inDialog, selector: 'input[type="email"], input[name="email"]' };
-    const gated = (await this.page.count(emailGate).catch(() => 0)) > 0
-      || (await this.page.count(emailInput).catch(() => 0)) > 0;
+    // Fail closed: if the dialog cannot be read, assume it wants an email rather than risk a Send.
+    let gated = true;
+    try {
+      gated = (await this.page.count(emailGate)) > 0 || (await this.page.count(emailInput)) > 0;
+    } catch { /* unreadable dialog stays gated */ }
     if (!gated) return;
     await this.page.clickFirstActionable({
       within: inDialog, role: 'button', nameRegex: '^dismiss$', nameFlags: 'i',
@@ -861,7 +861,7 @@ export class CdpExtensionBrowser implements Browser {
     if (relationship === 'pending') return { status: 'already_pending' };
     try {
       // LinkedIn renders the same Connect anchor more than once. The sticky-header copy can be
-      // covered, so try visible copies from last to first like headless before the More menu.
+      // covered, so try visible copies from last to first before the More menu.
       const connect: SelectorSpec = { selector: SELECTORS.connectControl(slug) };
       const connectCount = await this.page.count(connect).catch(() => 0);
       let opened = false;
@@ -885,7 +885,6 @@ export class CdpExtensionBrowser implements Browser {
         regex: 'send without a note|enter their email|add a note|verify this member',
         flags: 'i',
       }, 5_000).catch(() => undefined);
-      await new Promise((resolve) => setTimeout(resolve, 400));
       await this.refuseEmailGate();
       if (note !== undefined && note.trim() !== '') {
         // Scope the whole note path to the invitation dialog. A restored messaging composer also
@@ -1052,7 +1051,7 @@ export class CdpExtensionBrowser implements Browser {
         currentDraft = (await this.page.text(editor)).find((value) => value.trim() !== '');
       } catch (err) {
         throw new AppError('SELECTOR_FAILED', 'could not read the conversation editor before sending', 'Nothing was typed. Call close_overlay and retry.', {
-          step: 'message-precheck', cause: err instanceof Error ? err.message : String(err),
+          step: 'message-precheck', cause: errorText(err),
         });
       }
       // The draft may restore after the overlay inspection and before this read. Reuse it whenever it is
@@ -1085,7 +1084,7 @@ export class CdpExtensionBrowser implements Browser {
         before = deliveredCount(await this.page.text(this.scoped(scope, SELECTORS.sentMessageBody)), text);
       } catch (err) {
         throw new AppError('SELECTOR_FAILED', 'could not read the conversation before sending', 'Nothing was sent. Call close_overlay and retry.', {
-          step: 'message-precheck', cause: err instanceof Error ? err.message : String(err),
+          step: 'message-precheck', cause: errorText(err),
         });
       }
       // LinkedIn's confirmation overlay can cover Send even after Cancel. The shim finds an

@@ -1,27 +1,25 @@
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { buildStandbyDeps, type MutableDeps } from '../../src/deps.js';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { buildStandbyDeps, type Deps } from '../../src/deps.js';
 import { loadConfig } from '../../src/config.js';
 import { isHumanized } from '../../src/humanize/ledger.js';
 import { claudeDraftFn } from '../../src/scheduler/production-draft.js';
 import type { AppError } from '../../src/errors.js';
+import { useTempDir } from '../helpers/temp.js';
 
-let dir: string;
-let deps: MutableDeps;
+const tmp = useTempDir();
+let deps: Deps;
 let personId: string;
 
 beforeEach(() => {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'prod-draft-'));
-  deps = buildStandbyDeps(loadConfig({ LINKEDIN_MCP_DATA_DIR: dir, JOBHUNT_DIR: dir, JOBHUNT_REQUIRE_HUMANIZER: '1' }));
+  deps = buildStandbyDeps(loadConfig({ LINKEDIN_MCP_DATA_DIR: tmp.dir, JOBHUNT_DIR: tmp.dir, JOBHUNT_REQUIRE_HUMANIZER: '1' }));
   deps.store.saveProfile({ headline: 'Engineer', summary: 'Builds things', skills: [], targetRoles: [], proofPoints: [] });
   personId = deps.store.upsertPerson({
     profileSlug: 'dana', name: 'Dana Reed', headline: 'Engineer', company: 'Acme',
     profileUrl: 'https://www.linkedin.com/in/dana', degree: 1,
   }).id;
 });
-afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 describe('claudeDraftFn', () => {
   it('records a scheduled_draft usage event when the runner reports usage', async () => {
@@ -30,7 +28,7 @@ describe('claudeDraftFn', () => {
       return 'Hi Dana.';
     };
     await claudeDraftFn(deps, runner as never)(personId, 'first_message');
-    const lines = fs.readFileSync(path.join(dir, 'usage.log'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    const lines = fs.readFileSync(path.join(tmp.dir, 'usage.log'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
     expect(lines.map((l) => l.purpose)).toEqual(['scheduled_draft', 'humanize']);
     expect(lines[0]).toMatchObject({ kind: 'claude_cli', purpose: 'scheduled_draft', outcome: 'ok', attempt: 1, personId, inputTokens: 5, outputTokens: 6 });
     expect(JSON.stringify(lines[0])).not.toContain('Hi Dana');
@@ -50,7 +48,7 @@ describe('claudeDraftFn', () => {
     const draft = await claudeDraftFn(deps, runner)(personId, 'first_message');
     expect(runner).toHaveBeenCalledTimes(2);
     expect(draft).toBe('Hi Dana, saw your Acme work.');
-    expect(isHumanized(dir, draft)).toBe(true);
+    expect(isHumanized(tmp.dir, draft)).toBe(true);
   });
 
   it('returns the original, unrecorded, when the humanizer pass fails', async () => {
@@ -60,7 +58,7 @@ describe('claudeDraftFn', () => {
     });
     const draft = await claudeDraftFn(deps, runner)(personId, 'first_message');
     expect(draft).toBe('Hi Dana, great work at Acme.');
-    expect(isHumanized(dir, draft)).toBe(false);
+    expect(isHumanized(tmp.dir, draft)).toBe(false);
   });
 
   it('holds the rewrite to the connection note limit for a connection note', async () => {
@@ -68,7 +66,7 @@ describe('claudeDraftFn', () => {
     const runner = vi.fn(async (prompt: string) => (prompt.includes('Humanizer rules:') ? 'x'.repeat(25) : 'Hi Dana.'));
     const draft = await claudeDraftFn(deps, runner)(personId, 'connection_note');
     expect(draft).toBe('Hi Dana.');
-    expect(isHumanized(dir, 'x'.repeat(25))).toBe(false);
+    expect(isHumanized(tmp.dir, 'x'.repeat(25))).toBe(false);
   });
 
   it('throws DRAFT_UNAVAILABLE on empty output', async () => {

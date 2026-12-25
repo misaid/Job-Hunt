@@ -33,10 +33,6 @@ function SwatchPreview({ swatch, companion, variant }: { swatch: ThemeSwatch; co
   );
 }
 
-/**
- * Settings, Themes: one card per light/dark family. A radio group with one tab stop; arrows move and pick, Home and End jump.
- * Picking applies at once and is remembered here. The header's theme toggle reads and writes the same state.
- */
 export default function AppearanceCard() {
   const { preset, theme } = useAppearance();
   const filterOn = useProfanityFilter();
@@ -69,7 +65,6 @@ export default function AppearanceCard() {
             {PRESETS.map((p) => {
               const on = p.id === familyPreset(preset);
               const hasCompanion = p.companion !== undefined;
-              // Every paired family shows both halves and quietly names the active one; Slate and System have no companion.
               const variant = on && familyToggle(p.id) !== null
                 ? (resolvedTheme(preset) === 'dark' ? 'Dark' : 'Light')
                 : null;

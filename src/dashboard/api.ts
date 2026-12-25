@@ -1,7 +1,6 @@
 import {
   applicationHeatmap, attentionCounts, peopleNeedingAttention, campaignLeaderboard, campaignRollup, distinctPeopleWith, funnel, groupRates, jobOutreach, jobOutreachLookup, jobPipeline, pacingStatus, ratesOverTime, scoreDistribution, sendHeatmap, timeToAccept, timeToReply, todayRungs,
-  type AnalyticsInput, type CampaignRollup, type FunnelStep, type GroupBy, type PacingRow,
-  type RatePoint, type RungsPayload, type ScoreHistogram,
+  type AnalyticsInput, type GroupBy,
 } from '../domain/analytics.js';
 import { scoreJobFit } from '../domain/fit.js';
 import { browserQueueCounts, type BrowserQueueSnapshot } from '../runtime/browser-mutex.js';
@@ -17,7 +16,7 @@ function mediaKeyFor(media: MediaRecord[], kind: MediaRecord['kind'], key: strin
 }
 
 import type {
-  SummaryPayload, JobPayload, JobsPayload, PersonPayload, PeoplePayload,
+  SummaryPayload, JobPayload, JobsPayload, PeoplePayload,
   CampaignsPayload, CampaignTargetPayload, CampaignDetailPayload, PerfPayload,
   VariantsPayload, SettingsPayload, PersonDetailPayload, JobDetailPayload, NotificationsPayload,
   ScheduledPayload,
@@ -79,10 +78,9 @@ export function summaryPayload(
   const jobsNew = state.jobs.filter((job) => job.status === 'new').length;
   const paced = pacingStatus(input, now);
   // The top strip's accepted/replied/accept-rate come from the same distinct-people
-  // funnel the Funnel card renders, so the two can never disagree (that disagreement —
-  // "4 replied" up top against "Replied 2" in the funnel — was the bug). "sent" stays a
-  // raw count of send actions (an activity total, not a people count); the rates below
-  // are each divided by the people they actually apply to, not by that activity total.
+  // funnel the Funnel card renders, so the two can never disagree. "sent" stays a raw
+  // count of send actions (an activity total, not a people count); the rates below are
+  // each divided by the people they actually apply to, not by that activity total.
   const invited = byKey.get('invited') ?? 0;
   const accepted = byKey.get('accepted') ?? 0;
   const replied = byKey.get('replied') ?? 0;
@@ -139,7 +137,7 @@ const BOUNCE_STAGES: readonly string[] = ['rejected', 'skipped'];
  * When a job entered the stage it is in. A trip out through rejected or archived and straight back (A, B, A)
  * is an Undo, so it counts as never having left A. For Applied the application date wins when it is earlier.
  */
-export function stageEnteredAt(job: Job, appliedAt: string | undefined): string | null {
+function stageEnteredAt(job: Job, appliedAt: string | undefined): string | null {
   const history = job.history ?? [];
   let index = -1;
   for (let i = history.length - 1; i >= 0; i -= 1) if (history[i]?.status === job.status) { index = i; break; }

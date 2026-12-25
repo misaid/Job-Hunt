@@ -107,7 +107,6 @@ export interface ConfirmedSend {
   approvalId: string;
   personId: string;
   campaignId: string | undefined;
-  /** The person's stored name. */
   name: string;
 }
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BrowserMutex, runAsRoutine } from '../../src/runtime/browser-mutex.js';
 import { withBrowserMutex } from '../../src/browser/guarded.js';
-import type { Browser } from '../../src/browser/adapter.js';
+import type { Browser } from '../../src/browser/contract.js';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 

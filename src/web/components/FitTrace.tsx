@@ -11,7 +11,6 @@ const chip = 'inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs 
 
 export interface FitStep { key: 'title' | 'skills' | 'location'; name: string; score: number; max: number; text: string }
 
-/** What each part of the score means, in the words of the rules in domain/fit.ts. Nothing here is guessed: it is read off the stored breakdown. */
 export function fitSteps(fit: Fit): FitStep[] {
   const { title, skills, location } = fit.breakdown;
   const titleText = title >= 40 ? 'A role you are targeting is in the title.' : title >= 20 ? 'No target role in the title, but one of your skills is.' : title === 0 ? 'Neither a target role nor one of your skills is in the title.' : '';
@@ -24,10 +23,6 @@ export function fitSteps(fit: Fit): FitStep[] {
   return steps;
 }
 
-/**
- * A collapsed-by-default trace of how the fit number was reached, one step per scored part. The content mounts the first time it is
- * opened, so a closed trace adds no text to the panel. Renders nothing when there is no fit. `defaultOpen` is for tests and stories.
- */
 export function FitTrace({ fit, defaultOpen = false }: { fit: Fit | null; defaultOpen?: boolean }) {
   const id = useId();
   const [wanted, setWanted] = useState(defaultOpen);

@@ -6,18 +6,12 @@ export interface FunnelChartProps {
   steps: FunnelStep[];
 }
 
-/** A step's share of the step before it. Null on the first step and when the step before is empty (nothing to divide by). */
 function ofPrevious(steps: FunnelStep[], index: number): number | null {
   const previous = steps[index - 1];
   if (previous === undefined || previous.count === 0) return null;
   return ((steps[index]?.count ?? 0) / previous.count) * 100;
 }
 
-/**
- * One horizontal bar per stage, on one scale: the label, the exact count and the share of the stage before it sit on
- * the row, so nothing is read off an axis. Colour is the ordinal ramp (one hue, light to dark): these are stages in a
- * sequence, not unrelated categories.
- */
 export function FunnelChart({ steps }: FunnelChartProps) {
   const max = Math.max(1, ...steps.map((step) => step.count));
   const rows = steps.map((step, index) => ({ step, index, share: ofPrevious(steps, index) }));

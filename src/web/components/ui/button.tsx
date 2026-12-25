@@ -19,7 +19,6 @@ const buttonVariants = cva(
           "bg-secondary text-secondary-foreground hover:bg-secondary/80",
         ghost: "hover:bg-accent hover:text-accent-foreground",
         link: "text-primary underline-offset-4 hover:underline",
-        // The app's own pair: the primary call to action and the quiet button beside it.
         cta: "bg-primary font-bold text-primary-foreground hover:bg-accent-ink",
         soft: "bg-surface-2 font-bold text-ink hover:bg-line",
       },

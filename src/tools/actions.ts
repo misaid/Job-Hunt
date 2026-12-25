@@ -13,6 +13,7 @@ import { normaliseText } from '../domain/inbox.js';
 import { actionLogPath, appendActionLogSafe } from './log.js';
 import { personalizationSchema, recordDraftSnapshot, type Personalization } from '../domain/draft-context.js';
 import type { Approval, ContextFact, Person, TargetStatus } from '../types.js';
+import { HUMANIZER_REQUIREMENT } from './shared.js';
 
 /**
  * Some failures prove nothing was sent: the session is verified (and the profile
@@ -164,7 +165,7 @@ export async function prepareConnectionRequest(deps: Deps, input: { personId: st
       ...(input.note ? { note: input.note } : {}),
     },
     preview,
-  }, deps.now());
+  });
   deps.store.appendInteraction({ type: 'invite_prepared', personId: person.id, approvalId: approval.id, ...(input.campaignId ? { campaignId: input.campaignId } : {}) });
   snapshotFor(deps, person, input.campaignId, approval.id, input.personalization);
   return {
@@ -289,7 +290,7 @@ export async function prepareMessage(deps: Deps, input: { personId: string; camp
       ...(input.stage ? { stage: input.stage } : {}),
     },
     preview: `Message ${person.name} (${[...input.text].length} chars):\n\n${input.text}`,
-  }, deps.now());
+  });
   deps.store.appendInteraction({
     type: 'message_prepared', personId: person.id, approvalId: approval.id,
     ...(input.campaignId ? { campaignId: input.campaignId } : {}),
@@ -571,35 +572,35 @@ export async function setMessageDraft(deps: Deps, input: { personId: string; tex
 }
 
 export function registerActionTools(server: McpServer, deps: Deps): void {
-  registerTool(server, deps, 'prepare_connection_request', 'Validate and preview a connection request. Nothing is sent.', z.object({
+  registerTool(server, deps, 'prepare_connection_request', 'Validate and preview one connection request and return an approval id for send_connection_request. Nothing is sent. Refused when a send cap or quiet hours block it, or the person is already connected or pending.', z.object({
     personId: z.string(), campaignId: z.string().optional(), note: z.string().optional(), personalization: personalizationSchema.optional(),
   }), prepareConnectionRequest);
-  registerTool(server, deps, 'prepare_connection_requests', 'Prepare up to 25 connection requests, each with its own approval. Nothing is sent.', z.object({
+  registerTool(server, deps, 'prepare_connection_requests', 'Batch form of prepare_connection_request: up to 25 requests, each with its own approval. Nothing is sent.', z.object({
     requests: z.array(z.object({
       personId: z.string(), campaignId: z.string().optional(), note: z.string().optional(), personalization: personalizationSchema.optional(),
     })).min(1).max(25),
   }), prepareConnectionRequests);
-  registerTool(server, deps, 'send_connection_request', 'Send the prepared connection request. Requires its approval id.', z.object({
+  registerTool(server, deps, 'send_connection_request', 'Send the connection request prepared under this approval id. Send caps and quiet hours are checked again and an approval works once. After an AMBIGUOUS_WRITE error, check LinkedIn by hand and do not retry the approval.', z.object({
     approvalId: z.string(),
   }), sendConnectionRequest);
-  registerTool(server, deps, 'prepare_message', 'Validate and preview a message. Nothing is sent. If the person already has a pending message draft, that draft is returned with existing: true and nothing new is prepared (pass replaceExisting: true to cancel it and prepare this text). The exact text must already have been through the full humanizer skill and been recorded with record_humanized, or this fails with HUMANIZER_REQUIRED. When the same text was already sent to this person on LinkedIn outside the app, the result carries `warnings` (tell the user); it is still prepared.', z.object({
+  registerTool(server, deps, 'prepare_message', `Prepare a message to a connected person and return an approval id for send_message. Nothing is sent. ${HUMANIZER_REQUIREMENT} A pending draft for the person is returned with existing: true unless replaceExisting is set. If the same text was already sent to this person outside the app, warnings says so (tell the user) and the draft is still prepared.`, z.object({
     personId: z.string(), campaignId: z.string().optional(), text: z.string(), variantId: z.string().optional().describe('A variant code such as M1, F1 or N1, or its id.'), personalization: personalizationSchema.optional(),
-    replaceExisting: z.boolean().optional().describe('Cancel this person\'s pending draft and prepare this text instead. Without it, an existing pending draft is returned and nothing new is prepared.'),
+    replaceExisting: z.boolean().optional().describe('Cancel this person\'s pending draft and prepare this text instead.'),
   }), prepareMessageTool);
-  registerTool(server, deps, 'prepare_follow_up', 'Prepare a follow-up for a connected person whose window is due. Nothing is sent. If the person already has a pending follow-up draft, that draft is returned with existing: true and nothing new is prepared (pass replaceExisting: true to cancel it and prepare this text). The exact text must already have been through the full humanizer skill and been recorded with record_humanized, or this fails with HUMANIZER_REQUIRED.', z.object({
+  registerTool(server, deps, 'prepare_follow_up', `Prepare a follow-up for a connected person whose follow-up window is due, and return an approval id for send_message. Nothing is sent. ${HUMANIZER_REQUIREMENT} Same existing: true / replaceExisting behavior as prepare_message.`, z.object({
     personId: z.string(), campaignId: z.string().optional(), text: z.string(), variantId: z.string().optional().describe('A variant code such as M1, F1 or N1, or its id.'), personalization: personalizationSchema.optional(),
-    replaceExisting: z.boolean().optional().describe('Cancel this person\'s pending follow-up draft and prepare this text instead. Without it, an existing pending draft is returned and nothing new is prepared.'),
+    replaceExisting: z.boolean().optional().describe('Cancel this person\'s pending follow-up draft and prepare this text instead.'),
   }), prepareFollowUpTool);
-  registerTool(server, deps, 'send_message', 'Send the prepared message. Requires its approval id.', z.object({
+  registerTool(server, deps, 'send_message', 'Send the message prepared under this approval id. Send caps and quiet hours are checked again and an approval works once. After an AMBIGUOUS_WRITE error, check the LinkedIn thread by hand and do not retry the approval.', z.object({
     approvalId: z.string(),
   }), sendMessage);
   registerTool(server, deps, 'clear_message_draft', 'Clear an unsent draft from one person\'s verified LinkedIn conversation. Sends nothing and never touches other conversations.', z.object({
     personId: z.string(),
   }), clearMessageDraft);
-  registerTool(server, deps, 'set_message_draft', 'Put exact text into one person\'s verified LinkedIn conversation editor for repeatable draft-reuse testing. Sends nothing.', z.object({
+  registerTool(server, deps, 'set_message_draft', 'Put exact text into one person\'s verified LinkedIn conversation editor, for testing draft reuse. Sends nothing.', z.object({
     personId: z.string(), text: z.string().min(1),
   }), setMessageDraft);
-  registerTool(server, deps, 'list_approvals', 'List prepared approvals by status (pending, used, canceled). Each carries `context`: the facts the drafter could see when it was prepared (with observedAt), or null when none was recorded.', z.object({
+  registerTool(server, deps, 'list_approvals', 'List prepared approvals. Each carries `context`: what the drafter could see when it prepared the approval (with observedAt), or null when none was recorded.', z.object({
     status: z.enum(['pending', 'used', 'canceled']).optional(),
   }), listApprovals);
   registerTool(server, deps, 'cancel_approval', 'Cancel a pending approval. A canceled approval can never be sent.', z.object({

@@ -2,13 +2,12 @@ import { useSyncExternalStore } from 'react';
 import { applyTheme, readTheme, watchSystemTheme, type ThemePref } from './tabs.js';
 
 /**
- * Themes: one preset shared by Settings and the header toggle. The versioned /assets/theme-boot-v4.js
+ * Themes: one preset shared by Settings and the header toggle. The versioned /assets/theme-boot-v5.js
  * applies the same mapping before first paint, so there is no flash.
  */
 export type ThemePreset = 'system' | 'light' | 'dark' | 'dim' | 'sepia' | 'slate'
   | 'rose-pine' | 'nord' | 'catppuccin' | 'dracula' | 'gruvbox' | 'tokyo-night'
   | 'solarized-light' | 'solarized-dark'
-  /** Family companions are toggled to, never shown as separate picker cards. */
   | 'rose-pine-dawn' | 'nord-light' | 'catppuccin-latte' | 'dracula-light' | 'gruvbox-light' | 'tokyo-night-light';
 
 export interface ThemeSwatch {
@@ -22,9 +21,7 @@ export interface PresetInfo {
   id: ThemePreset;
   name: string;
   note: string;
-  /** Literal colours for the card preview; the same values as tokens.css and palettes.css. */
   swatch: ThemeSwatch;
-  /** A family's hidden light half, shown beside the dark half in one card. */
   companion?: ThemeSwatch;
 }
 
@@ -81,7 +78,6 @@ export const PRESETS: readonly PresetInfo[] = [
 ];
 
 const PRESET_KEY = 'jh-theme-preset';
-/** One entry per light/dark family: the key is the card's canonical dark preset. */
 const FAMILY_LIGHT = {
   'dark': 'light', 'dim': 'sepia',
   'rose-pine': 'rose-pine-dawn', 'nord': 'nord-light', 'catppuccin': 'catppuccin-latte',
@@ -92,17 +88,14 @@ const FAMILY_DARK: Partial<Record<ThemePreset, ThemePreset>> = Object.fromEntrie
   Object.entries(FAMILY_LIGHT).map(([dark, light]) => [light, dark]),
 );
 
-/** The picker card a preset belongs to: either half selects the family's dark card. */
 export function familyPreset(preset: ThemePreset): ThemePreset {
   return FAMILY_DARK[preset] ?? preset;
 }
 
-/** The other half of a themed family, or null when this preset has no companion. */
 export function familyToggle(preset: ThemePreset): ThemePreset | null {
   return FAMILY_LIGHT[preset as keyof typeof FAMILY_LIGHT] ?? FAMILY_DARK[preset] ?? null;
 }
 
-/** Toggles within a family; themes without a companion fall back to plain Light or Dark. */
 export function togglePreset(preset: ThemePreset): ThemePreset {
   return familyToggle(preset) ?? (DARK_PRESETS.has(preset) ? 'light' : 'dark');
 }
@@ -122,23 +115,13 @@ const DARK_PRESETS = new Set<ThemePreset>([
   'gruvbox', 'tokyo-night', 'solarized-dark',
 ]);
 
-/** New key wins; old jh-theme + jh-palette map onto the closest preset. Midnight in dark mode becomes Dim. */
 export function readPreset(): ThemePreset {
-  let stored: string | null = null;
-  let theme: string | null = null;
-  let palette: string | null = null;
   try {
-    stored = localStorage.getItem(PRESET_KEY);
-    theme = localStorage.getItem('jh-theme');
-    palette = localStorage.getItem('jh-palette');
+    const stored = localStorage.getItem(PRESET_KEY);
+    return stored !== null && isPreset(stored) ? stored : DEFAULT_PRESET;
   } catch {
     return DEFAULT_PRESET;
   }
-  // A new key that is present but unknown is ignored outright; it never falls back to the old keys.
-  if (stored !== null) return isPreset(stored) ? stored : DEFAULT_PRESET;
-  if (theme === 'dark' && palette === 'midnight') return 'dim';
-  if (theme === 'light' || theme === 'dark') return theme;
-  return DEFAULT_PRESET;
 }
 
 export function resolvedTheme(preset: ThemePreset): ThemePref {
@@ -146,26 +129,13 @@ export function resolvedTheme(preset: ThemePreset): ThemePref {
   return DARK_PRESETS.has(preset) ? 'dark' : 'light';
 }
 
-/** Paints the preset. `persist` is false while following the system or applying at boot. */
 export function applyPreset(preset: ThemePreset, persist = true): void {
-  applyTheme(resolvedTheme(preset), false);
+  applyTheme(resolvedTheme(preset));
   const tone = TONE_PRESETS.has(preset) ? preset : null;
   if (tone === null) document.documentElement.removeAttribute('data-tone');
   else document.documentElement.setAttribute('data-tone', tone);
   if (persist) {
     try { localStorage.setItem(PRESET_KEY, preset); } catch { /* still applied for this page */ }
-  }
-}
-
-/** Reads the old keys once into the new key, then forgets them so System never follows a stale pick. */
-export function migrateLegacy(): void {
-  try {
-    const preset = readPreset();
-    localStorage.setItem(PRESET_KEY, preset);
-    localStorage.removeItem('jh-theme');
-    localStorage.removeItem('jh-palette');
-  } catch {
-    // storage blocked: the current page is already painted
   }
 }
 

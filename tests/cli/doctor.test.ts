@@ -86,15 +86,14 @@ describe('runDoctor', () => {
   });
 });
 
-const NONE: DoctorDeps = { probe: async () => false, fileAgeMs: () => null, chromiumPath: async () => null };
-const ALL: DoctorDeps = { probe: async () => true, fileAgeMs: () => 3 * 86_400_000, chromiumPath: async () => '/fake/chrome' };
+const NONE: DoctorDeps = { probe: async () => false };
+const ALL: DoctorDeps = { probe: async () => true };
 const LISTING = 'jobhunt: http://127.0.0.1:8788/mcp (HTTP) - Connected\n';
 
 describe('runDoctor, no-browser health checks', () => {
-  it('passes every check when the service runs, answers, has a profile, Chromium and a registration', async () => {
+  it('passes every check when the service runs, answers and has a registration', async () => {
     const r = await runDoctor(fakeIo({ run: (cmd) => (cmd === 'claude' ? { code: 0, stdout: LISTING, stderr: '' } : OK) }), ALL);
-    for (const name of [/service running/i, /mcp endpoint/i, /session/i, /chromium/i, /registration/i]) expect(check(r, name).ok, String(name)).toBe(true);
-    expect(check(r, /session/i).detail).toContain('3 days ago');
+    for (const name of [/service running/i, /mcp endpoint/i, /registration/i]) expect(check(r, name).ok, String(name)).toBe(true);
   });
 
   it('warns with a next step for each missing piece, and none of them is required', async () => {
@@ -102,8 +101,6 @@ describe('runDoctor, no-browser health checks', () => {
     const r = await runDoctor(io, NONE);
     expect(check(r, /service running/i)).toMatchObject({ ok: false, required: false });
     expect(check(r, /mcp endpoint/i)).toMatchObject({ ok: false, required: false });
-    expect(check(r, /session/i).detail).toContain('jobhunt login');
-    expect(check(r, /chromium/i).detail).toContain('bootstrap');
     expect(check(r, /registration/i).detail).toContain('jobhunt register');
     expect(r.checks.filter((c) => c.required)).toHaveLength(1);
   });
@@ -125,7 +122,7 @@ describe('jobhunt doctor output', () => {
   it('prints one line per check and exits 0 with only warnings', async () => {
     const io = fakeIo({ run: () => MISSING });
     expect(await createDoctorCommand(NONE)([], io)).toBe(0);
-    expect(io.outLines).toHaveLength(8);
+    expect(io.outLines).toHaveLength(6);
     expect(io.outLines[0]).toMatch(/^ok\s+Node/);
     expect(io.outLines[1]).toMatch(/^warn\s+pdflatex/);
     expect(io.outLines[2]).toMatch(/^warn\s+/);

@@ -1,9 +1,8 @@
 import { MIN_NODE, assertSupportedNode } from '../runtime/node-version.js';
-import fs from 'node:fs';
-import path from 'node:path';
 import { loadConfig } from '../config.js';
 import type { CliIo } from './io.js';
 import { parseMcpList, probeMcpPort } from './register.js';
+import { errorText } from '../util.js';
 
 export interface DoctorCheck {
   name: string;
@@ -62,32 +61,10 @@ async function checkService(io: CliIo): Promise<DoctorCheck> {
   };
 }
 
-/** Seams for the checks that touch the network or the disk, so tests never do. */
+/** Seam for the check that touches the network, so tests never do. */
 export interface DoctorDeps {
   /** Whether our MCP server answers on the port (an unauthenticated probe; no browser is involved). */
   probe?: (port: number) => Promise<boolean>;
-  /** The age in ms of a file, or null when it does not exist. */
-  fileAgeMs?: (file: string) => number | null;
-  /** The Chromium binary Playwright would launch, or null when none is installed. */
-  chromiumPath?: () => Promise<string | null>;
-}
-
-function defaultFileAgeMs(file: string): number | null {
-  try {
-    return Date.now() - fs.statSync(file).mtimeMs;
-  } catch {
-    return null;
-  }
-}
-
-async function defaultChromiumPath(): Promise<string | null> {
-  try {
-    const { chromium } = await import('playwright');
-    const exe = chromium.executablePath();
-    return fs.existsSync(exe) ? exe : null;
-  } catch {
-    return null;
-  }
 }
 
 async function checkRunning(io: CliIo): Promise<DoctorCheck> {
@@ -105,17 +82,12 @@ async function checkRunning(io: CliIo): Promise<DoctorCheck> {
   return { name, ok: false, required: false, detail: `not supported on ${io.platform}` };
 }
 
-function days(ms: number): string {
-  const d = Math.floor(ms / 86_400_000);
-  return d <= 0 ? 'today' : `${d} day${d === 1 ? '' : 's'} ago`;
-}
-
 export async function runDoctor(io: CliIo, deps: DoctorDeps = {}): Promise<{ checks: DoctorCheck[] }> {
   const checks = [checkNode(io), await checkPdflatex(io), await checkService(io)];
   // The remaining checks never launch a browser. A bad LINKEDIN_MCP_* value must not hide the checks above.
   let config: ReturnType<typeof loadConfig> | null = null;
   try { config = loadConfig(io.env); } catch (err) {
-    checks.push({ name: 'Config', ok: false, required: false, detail: err instanceof Error ? err.message : String(err) });
+    checks.push({ name: 'Config', ok: false, required: false, detail: errorText(err) });
   }
   checks.push(await checkRunning(io));
   if (config === null) return { checks };
@@ -125,17 +97,6 @@ export async function runDoctor(io: CliIo, deps: DoctorDeps = {}): Promise<{ che
   checks.push({
     name: 'MCP endpoint', ok: reachable, required: false,
     detail: reachable ? `answering on 127.0.0.1:${port}/mcp` : `nothing answering on 127.0.0.1:${port}/mcp; start the service with \`jobhunt service start\``,
-  });
-
-  const cookiesAge = (deps.fileAgeMs ?? defaultFileAgeMs)(path.join(config.profileDir, 'Default', 'Cookies'));
-  checks.push(cookiesAge === null
-    ? { name: 'Session', ok: false, required: false, detail: 'no saved browser profile; run `jobhunt service stop`, `jobhunt login`, `jobhunt service start`' }
-    : { name: 'Session', ok: true, required: false, detail: `browser profile found, cookies last written ${days(cookiesAge)}; call auth_status to confirm LinkedIn still accepts it` });
-
-  const chromium = await (deps.chromiumPath ?? defaultChromiumPath)();
-  checks.push({
-    name: 'Chromium', ok: chromium !== null, required: false,
-    detail: chromium !== null ? 'installed' : 'not installed; run `jobhunt bootstrap` (or `npx playwright install chromium`)',
   });
 
   let listing: string | null = null;

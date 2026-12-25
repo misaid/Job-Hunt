@@ -2,18 +2,18 @@ import fs from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
-import type { MutableDeps } from '../deps.js';
+import type { Deps } from '../deps.js';
 import { buildServer } from '../mcp/build-server.js';
 import { appendAudit } from './audit.js';
 import { clientsPath, identifyClient } from './clients.js';
 import { attachExtensionRoute, createExtensionBridge, type ExtensionBridge } from './extension-route.js';
+import { LOOPBACK_PEERS, errorText } from '../util.js';
 
 const MAX_BODY_BYTES = 1024 * 1024;
-const LOOPBACK_PEERS = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 
 export interface McpHttpServerOptions {
-  deps: MutableDeps;
+  deps: Deps;
   port: number;
   allowedHosts: string[];
   allowedTailscaleLogins?: string[];
@@ -183,14 +183,14 @@ export async function startMcpHttpServer(opts: McpHttpServerOptions): Promise<{ 
       await mcp.connect(transport);
       await transport.handleRequest(req, res, parsed);
     } catch (err) {
-      console.error(`mcp request failed: ${err instanceof Error ? err.message : String(err)}`);
+      console.error(`mcp request failed: ${errorText(err)}`);
       reply(res, 500, 'Internal error');
     }
   };
 
   const server = http.createServer((req, res) => {
     handler(req, res).catch((err) => {
-      console.error(`mcp http handler failed: ${err instanceof Error ? err.message : String(err)}`);
+      console.error(`mcp http handler failed: ${errorText(err)}`);
       reply(res, 500, 'Internal error');
     });
   });

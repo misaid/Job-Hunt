@@ -4,10 +4,10 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { defaultState, migrateState } from '../../src/store/migrate.js';
 import { SqliteStateStore } from '../../src/store/sqlite-state.js';
-import { StateFile } from '../../src/store/state.js';
 import { Store } from '../../src/store/repository.js';
 import { AppError } from '../../src/errors.js';
 import type { ApplyApplication, ApplyDraftRequest, ApplyProfile } from '../../src/apply/types.js';
+import { settleDraft } from '../helpers/apply-draft.js';
 
 const profile: ApplyProfile = {
   id: 'default',
@@ -50,8 +50,8 @@ describe('apply state', () => {
     expect(s.applyDraftRequests).toEqual([]);
   });
 
-  it('migrates an older document without apply collections to empty ones', () => {
-    const doc = migrateState({ version: 1, campaigns: [] });
+  it('reads a document without apply collections as empty ones', () => {
+    const doc = migrateState({ version: 4, campaigns: [] });
     expect(doc.applyProfiles).toEqual([]);
     expect(doc.applyApplications).toEqual([]);
     expect(doc.applyDraftRequests).toEqual([]);
@@ -127,7 +127,7 @@ describe('Store apply methods', () => {
   beforeEach(() => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lmcp-apply-store-'));
     clock = new Date('2026-12-08T00:00:00.000Z');
-    store = new Store({ stateFile: new StateFile(path.join(dir, 'state.json')), now: () => clock });
+    store = new Store({ stateFile: new SqliteStateStore(path.join(dir, 'state.db')), now: () => clock });
   });
   afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
@@ -229,7 +229,7 @@ describe('Store apply methods', () => {
     it('does not duplicate while a request is drafting or waiting for review', () => {
       const req = store.enqueueApplyDraftRequest(draftInput({ applicationId: 'app_1' }));
       for (const status of ['drafting', 'needs_review'] as const) {
-        store.resolveApplyDraftRequest(req.id, { status });
+        settleDraft(store, req.id, { status });
         expect(store.enqueueApplyDraftRequest(draftInput({ applicationId: 'app_1' })).id).toBe(req.id);
       }
       expect(store.listApplyDraftRequests()).toHaveLength(1);
@@ -244,15 +244,15 @@ describe('Store apply methods', () => {
 
     it('queues a fresh request after the old one is accepted, cancelled or failed', () => {
       const req = store.enqueueApplyDraftRequest(draftInput({ applicationId: 'app_1' }));
-      store.resolveApplyDraftRequest(req.id, { status: 'cancelled' });
+      settleDraft(store, req.id, { status: 'cancelled' });
       const second = store.enqueueApplyDraftRequest(draftInput({ applicationId: 'app_1' }));
       expect(second.id).not.toBe(req.id);
       expect(second.status).toBe('queued');
 
-      store.resolveApplyDraftRequest(second.id, { status: 'failed', error: 'boom' });
+      settleDraft(store, second.id, { status: 'failed', error: 'boom' });
       const third = store.enqueueApplyDraftRequest(draftInput({ applicationId: 'app_1' }));
       expect(third.id).not.toBe(second.id);
-      store.resolveApplyDraftRequest(third.id, { status: 'accepted' });
+      settleDraft(store, third.id, { status: 'accepted' });
       const fourth = store.enqueueApplyDraftRequest(draftInput({ applicationId: 'app_1' }));
       expect(fourth.id).not.toBe(third.id);
       expect(store.listApplyDraftRequests({ applicationId: 'app_1' })).toHaveLength(4);
@@ -262,7 +262,7 @@ describe('Store apply methods', () => {
       const a = store.enqueueApplyDraftRequest(draftInput({ applicationId: 'app_1', fieldId: 'a' }));
       clock = new Date('2026-12-09T00:00:00.000Z');
       const b = store.enqueueApplyDraftRequest(draftInput({ applicationId: 'app_2', fieldId: 'b' }));
-      store.resolveApplyDraftRequest(a.id, { status: 'needs_review', draft: 'x' });
+      settleDraft(store, a.id, { status: 'needs_review', draft: 'x' });
 
       expect(store.listApplyDraftRequests().map((r) => r.id)).toEqual([a.id, b.id]);
       expect(store.listApplyDraftRequests({ status: 'queued' }).map((r) => r.id)).toEqual([b.id]);
@@ -273,7 +273,7 @@ describe('Store apply methods', () => {
     it('resolves to needs_review with a humanized draft body', () => {
       const req = store.enqueueApplyDraftRequest(draftInput());
       clock = new Date('2026-12-09T00:00:00.000Z');
-      const resolved = store.resolveApplyDraftRequest(req.id, {
+      const resolved = settleDraft(store, req.id, {
         status: 'needs_review', draft: 'I like building things.', humanized: true, needsReview: true, id: 'hijack', createdAt: 'x',
       } as never);
       expect(resolved).toMatchObject({
@@ -285,13 +285,13 @@ describe('Store apply methods', () => {
 
     it('throws NOT_FOUND for a missing draft request on get and resolve', () => {
       expectNotFound(() => store.getApplyDraftRequest('drf_missing'));
-      expectNotFound(() => store.resolveApplyDraftRequest('drf_missing', { status: 'cancelled' }));
+      expectNotFound(() => settleDraft(store, 'drf_missing', { status: 'cancelled' }));
       expectNotFound(() => store.resolveApplyDraftRequestIf('drf_missing', ['queued'], { status: 'cancelled' }));
     });
 
     it('resolveApplyDraftRequestIf checks the status inside the write and refuses without changing anything', () => {
       const req = store.enqueueApplyDraftRequest(draftInput());
-      store.resolveApplyDraftRequest(req.id, { status: 'cancelled' });
+      settleDraft(store, req.id, { status: 'cancelled' });
       const before = store.getApplyDraftRequest(req.id);
       let err: unknown;
       try {

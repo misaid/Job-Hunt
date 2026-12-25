@@ -9,7 +9,6 @@ export const PLAIN_NAME = 'Job Hunt';
 
 const FILTER_KEY = 'jh-profanity-filter';
 
-/** True while the filter is on. Anything other than a stored "off" keeps it on, including blocked storage. */
 export function readFilter(): boolean {
   try {
     return localStorage.getItem(FILTER_KEY) !== 'off';
@@ -22,7 +21,6 @@ export function brandName(filterOn: boolean): string {
   return filterOn ? CENSORED_NAME : PLAIN_NAME;
 }
 
-/** The name as it should read right now, for code outside React (the tab title). */
 export function currentBrand(): string {
   return brandName(readFilter());
 }
@@ -36,7 +34,6 @@ export function setFilter(on: boolean): void {
   emit();
 }
 
-// If storage is blocked the choice still holds for this page.
 let memory: boolean | null = null;
 const snapshot = (): boolean => {
   const stored = readFilter();
@@ -51,12 +48,10 @@ function subscribe(listener: () => void): () => void {
   return () => { listeners.delete(listener); window.removeEventListener('storage', onStorage); };
 }
 
-/** Whether the Profanity & Slur Filter is on. */
 export function useProfanityFilter(): boolean {
   return useSyncExternalStore(subscribe, snapshot, () => true);
 }
 
-/** The product name for the current filter setting. */
 export function useBrand(): string {
   return brandName(useProfanityFilter());
 }

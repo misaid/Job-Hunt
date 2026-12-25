@@ -1,15 +1,15 @@
-import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { startDashboardServer, type DashboardServer } from '../../src/dashboard/server.js';
+import { describe, expect, it } from 'vitest';
+import { type DashboardServer } from '../../src/dashboard/server.js';
 import { scheduledPayload, SCHEDULED_RECENT_RUNS } from '../../src/dashboard/api.js';
-import { DEFAULT_SETTINGS, loadConfig } from '../../src/config.js';
-import { StateFile, defaultState, type StateDoc } from '../../src/store/state.js';
+import { DEFAULT_SETTINGS } from '../../src/config.js';
+import { defaultState, type StateDoc } from '../../src/store/state.js';
+import { SqliteStateStore } from '../../src/store/sqlite-state.js';
 import { Store } from '../../src/store/repository.js';
 import type { ScheduledPayload } from '../../src/shared/api-contract.js';
+import { useTempDir } from '../helpers/temp.js';
+import { TOKEN, useDashboardServer } from '../helpers/dashboard.js';
 
-const TOKEN = 'tok';
 const NOW = new Date('2026-11-20T12:00:00.000Z');
 
 describe('scheduledPayload', () => {
@@ -74,22 +74,8 @@ describe('scheduledPayload', () => {
 });
 
 describe('GET /api/scheduled', () => {
-  let dir: string;
-  const running: DashboardServer[] = [];
-  beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sched-route-')); });
-  afterEach(async () => {
-    await Promise.all(running.splice(0).map((s) => s.close()));
-    fs.rmSync(dir, { recursive: true, force: true });
-  });
-
-  const start = async (): Promise<DashboardServer> => {
-    const s = await startDashboardServer({
-      config: { ...loadConfig({}), dataDir: dir, jobhuntDir: dir, profileDir: path.join(dir, 'profile'), requireHumanizer: false, statePath: path.join(dir, 'state.json'), dbPath: path.join(dir, 'state.db') },
-      token: TOKEN, port: 0, now: () => NOW,
-    });
-    running.push(s);
-    return s;
-  };
+  const tmp = useTempDir();
+  const start = useDashboardServer(tmp, { now: () => NOW });
   const get = (s: DashboardServer, token: string | null = TOKEN) =>
     fetch(`http://127.0.0.1:${s.port}/api/scheduled`, { headers: token === null ? {} : { 'x-dashboard-token': token } });
 
@@ -107,7 +93,7 @@ describe('GET /api/scheduled', () => {
   });
 
   it('returns stored tasks with their run state', async () => {
-    const seed = new Store({ stateFile: new StateFile(path.join(dir, 'state.json')), now: () => NOW });
+    const seed = new Store({ stateFile: new SqliteStateStore(path.join(tmp.dir, 'state.db')), now: () => NOW });
     const created = seed.createTask({ routine: 'daily_briefing', schedule: { kind: 'daily', hour: 8, minute: 30 }, createdBy: 'claude' });
     const started = seed.startRun({ taskId: created.id, idempotencyKey: 'k1' });
     seed.finishRun(started.id, { status: 'failed', error: 'No browser' });
@@ -121,7 +107,7 @@ describe('GET /api/scheduled', () => {
   });
 
   it('is read-only: every other method is refused and changes nothing', async () => {
-    const seed = new Store({ stateFile: new StateFile(path.join(dir, 'state.json')), now: () => NOW });
+    const seed = new Store({ stateFile: new SqliteStateStore(path.join(tmp.dir, 'state.db')), now: () => NOW });
     const created = seed.createTask({ routine: 'daily_briefing', schedule: { kind: 'daily', hour: 8, minute: 30 }, createdBy: 'claude' });
     const s = await start();
     const headers = { origin: `http://127.0.0.1:${s.port}`, 'x-dashboard-token': TOKEN, 'content-type': 'application/json' };

@@ -17,14 +17,7 @@ One-time onboarding that gets the data, the background service and the checks in
 
 Setup runs inline when `~/.jobhunt` (or `JOBHUNT_DIR`) does not exist: if the user's first request is "search for X jobs", do this first, then carry on with the request.
 
-## File Structure
-
-```
-scripts/
-  conduct-interview.md    # Work history interview guide
-```
-
-The profile template is at `skills/shared/templates/profile.md`.
+The interview guide is `scripts/conduct-interview.md` and the profile template is `skills/shared/templates/profile.md`.
 
 ## Data Directory
 
@@ -185,14 +178,11 @@ Check each source and keep a list of gaps with the fix for each. Do not stop for
 
 ### Step 7: Install the service
 
-The background service owns the one LinkedIn browser session and serves the dashboard. By default that is an owned tab in the user's regular Chrome; the service-owned headless Chromium is retained only as an explicitly selected fallback. Run, in this order, using the full CLI form:
+The background service owns the one LinkedIn browser session and serves the dashboard. That is an owned tab in the user's regular Chrome. Run, in this order, using the full CLI form:
 
-1. `jobhunt bootstrap` - installs dependencies and builds. It always installs Chromium for the deprecated fallback; running it again is safe and quick. For the default owned-tab bridge, first load `extension/` unpacked from `chrome://extensions`, copy the 32-character ID shown there, then run `JOBHUNT_BRIDGE_TOKEN=<client token> node "${CLAUDE_PLUGIN_ROOT}/dist/cli-main.js" bootstrap --extension-id <id>`. Use a registered client token from `jobhunt clients list` (that command prints the path, never the token); bootstrap pins the extension origin and stores the token in a `0600` file. Skip the extension setup only if the user explicitly wants the deprecated fallback.
-2. `jobhunt doctor` - checks Node, `pdflatex`, the service, the MCP endpoint, the browser profile, Chromium for the deprecated fallback, and the Claude Code registration. Read every line: a `FAIL` is a problem to fix first (Node too old); a `warn` is a gap to report (no `pdflatex`, service not installed).
-3. `jobhunt login` - fallback only. The default extension bridge uses the user's already-signed-in Chrome, so skip this when the owned-tab setup is active. If the legacy browser is being used instead, it opens a visible browser window on the user's screen (it needs a display) for them to sign in to LinkedIn once. It prints "Opening Chromium with profile ..." and waits up to five minutes; once the session is stored it prints "Session stored." and exits by itself. Skip it if the session is already valid (`auth_status` says so, when the tools are available). `login` refuses with `MCP_RUNNING` while a service holds the browser, so first run `jobhunt service status` and read what it prints:
-   - Fallback, not installed, and nothing answers on the dashboard port 8787 or the MCP port 8788 (the normal first run): run `jobhunt login` directly. That is why login comes before the service install below when the fallback is used.
-   - Fallback, installed and running (an earlier install, or a plugin update): use the stop, login, start sequence: `node "${CLAUDE_PLUGIN_ROOT}/dist/cli-main.js" service stop`, then `node "${CLAUDE_PLUGIN_ROOT}/dist/cli-main.js" login`, then `node "${CLAUDE_PLUGIN_ROOT}/dist/cli-main.js" service start`. If the login fails or times out, still run `service start` again before doing anything else.
-   - Fallback, a server the user started by hand answers (`npm run serve`) and no unit is installed: ask the user to stop it (Ctrl-C in its terminal), run `jobhunt login`, then start it again themselves.
+1. `jobhunt bootstrap` - installs dependencies and builds. Running it again is safe and quick. For the owned-tab bridge, first load `extension/` unpacked from `chrome://extensions`, copy the 32-character ID shown there, then run `JOBHUNT_BRIDGE_TOKEN=<client token> node "${CLAUDE_PLUGIN_ROOT}/dist/cli-main.js" bootstrap --extension-id <id>`. Use a registered client token from `jobhunt clients list` (that command prints the path, never the token); bootstrap pins the extension origin and stores the token in a `0600` file.
+2. `jobhunt doctor` - checks Node, `pdflatex`, the service, the MCP endpoint, and the Claude Code registration. Read every line: a `FAIL` is a problem to fix first (Node too old); a `warn` is a gap to report (no `pdflatex`, service not installed).
+3. Sign in to LinkedIn - there is no login command. The service drives the user's own Chrome, so ask them to sign in to linkedin.com in the Chrome profile that has the extension loaded. Step 8's `auth_status` confirms it.
 4. Decide about the service yourself, from `jobhunt service status` and the dashboard address, not from `reusedExisting` alone (what `jobhunt register` reports). Run `jobhunt service status`, then look at the dashboard address (`jobhunt open` prints it once the service has run). Note that `jobhunt service status` exits 1 when the service is not installed (and when it is installed but not running); that is an answer, not a failure of the command. Read the printed lines (`installed:`, `running:`, `path matches:`), not the exit code:
    - `installed: yes` and `running: yes` and `path matches: yes`: the service is fine. Do not install a second one.
    - `installed: yes` but `path matches: no` (a path mismatch): the unit points at an older copy of the plugin, or this shell sets one of the forwarded settings to a value the unit does not have. Rerun the build and `jobhunt service install`; a reinstall keeps the settings the unit already carries, so do not add `--reset-env` unless the user asks to forget them.
@@ -210,7 +200,7 @@ After a plugin update, `${CLAUDE_PLUGIN_ROOT}` points at a new directory and the
 These two steps use the jobhunt MCP tools, which appear in Claude Code once the service is registered. If they are not in this session yet, tell the user to restart Claude Code (or reconnect with `/mcp`) and run `/jobhunt:setup` again: it will skip everything done and finish here.
 
 1. Call `save_my_profile` from the resume, preferences and `profile.md`: `headline` (up to 200 characters), `summary` (up to 4000), `skills` (up to 30, each up to 60), `targetRoles` (up to 10, in the user's preference order), `proofPoints` (up to 20 achievements, each up to 300 characters, from the interview), `location` and `links`. Only facts from the user's own material; never invent. This is what `score_job_fit` and message drafting use.
-2. Call `auth_status`. If it reports the session is not valid, add "LinkedIn session is not valid" to the gaps and offer to fix it now. The service holds the browser, so `login` would refuse with `MCP_RUNNING`; use the stop, login, start sequence: `node "${CLAUDE_PLUGIN_ROOT}/dist/cli-main.js" service stop`, then `node "${CLAUDE_PLUGIN_ROOT}/dist/cli-main.js" login` (a visible window opens; the user signs in and it prints "Session stored."), then `node "${CLAUDE_PLUGIN_ROOT}/dist/cli-main.js" service start`. If the login fails, still start the service again.
+2. Call `auth_status`. If it reports the session is not valid, add "LinkedIn session is not valid" to the gaps and offer to fix it now. Ask the user to sign in to linkedin.com in the Chrome profile that has the jobhunt extension loaded, then call `auth_status` again. The service does not need to stop.
 
 ### Step 9: Summary
 
@@ -232,26 +222,6 @@ Try: "search for [your top role] jobs in [your city]"
 
 ---
 
-## Response Format
-
-1. **Setup Summary** - what was configured, with brief details
-2. **Gaps** - every gap found (Indeed connector, LinkedIn session, Claude in Chrome, `pdflatex`) with how to fix it
-3. **What's Next** - the skills available: `/jobhunt:search`, `/jobhunt:campaign`, `/jobhunt:apply`, `/jobhunt:submitted`, `/jobhunt:tailor-resume`, `/jobhunt:cover-letter`
-
 ---
 
-## Permissions Required
-
-Add to `~/.claude/settings.json`:
-
-```json
-{
-  "permissions": {
-    "allow": [
-      "Read(~/.jobhunt/**)",
-      "Write(~/.jobhunt/**)",
-      "Edit(~/.jobhunt/**)"
-    ]
-  }
-}
-```
+Permissions: `skills/shared/references/permissions.md`.

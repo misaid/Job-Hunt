@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { AppError } from '../errors.js';
+import { writeFileAtomic } from '../util.js';
 
 /**
  * The humanizer ledger: a record of which text has been through the full humanizer skill.
@@ -27,10 +28,10 @@ export interface Ledger {
   entries: Record<string, LedgerEntry>;
 }
 
-export const LEDGER_FILE = 'humanized.json';
+const LEDGER_FILE = 'humanized.json';
 
 /** Pieces shorter than this (after normalization) are "trivial": headings, `\end{itemize}`, "Dear team,". */
-export const MIN_PIECE_CHARS = 20;
+const MIN_PIECE_CHARS = 20;
 
 const LOCK_STALE_MS = 10_000;
 const LOCK_TIMEOUT_MS = 15_000;
@@ -184,18 +185,6 @@ function withLock<T>(dir: string, fn: () => T): T {
   }
 }
 
-function writeAtomic(dir: string, ledger: Ledger): void {
-  const file = ledgerPath(dir);
-  const tmp = `${file}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`;
-  try {
-    fs.writeFileSync(tmp, `${JSON.stringify(ledger, null, 2)}\n`);
-    fs.renameSync(tmp, file);
-  } catch (err) {
-    fs.rmSync(tmp, { force: true });
-    throw err;
-  }
-}
-
 /**
  * Read-modify-write under the lock, re-reading inside it. A corrupt file is kept as `.corrupt`, then replaced.
  * A file that cannot be read is left untouched and the write fails: it may be perfectly good.
@@ -214,7 +203,7 @@ function update(dir: string, change: (entries: Record<string, LedgerEntry>) => v
       try { fs.copyFileSync(ledgerPath(dir), `${ledgerPath(dir)}.corrupt`); } catch { /* best effort */ }
     }
     change(ledger.entries);
-    writeAtomic(dir, ledger);
+    writeFileAtomic(ledgerPath(dir), `${JSON.stringify(ledger, null, 2)}\n`);
   });
 }
 

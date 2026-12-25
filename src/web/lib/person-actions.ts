@@ -6,40 +6,26 @@ import { backLabel } from './outreach.js';
 import { useActionsAvailable } from './actions-available.js';
 import type { CheckAcceptedResult, CheckRepliesResult } from '../../shared/api-contract.js';
 
-/** What the person page can do. Given only by a host that wires the callbacks; without it the page is read-only display. */
 export interface PersonActions {
-  /** The checks are unavailable: the dashboard has no browser behind it. Snooze and notes are local writes and stay usable. */
   readonly: boolean;
-  /** The action in flight, if any. Every action button is disabled while one runs. */
   busy: 'replies' | 'accepted' | 'sync' | 'note' | null;
   onCheckReplies: () => void;
   onCheckAccepted: () => void;
-  /** Reads the conversation from LinkedIn into the saved one: the same server action as Check replies, worded by what changed. */
   onSyncConversation: () => void;
   onSnooze: (days: number) => void;
-  /** Rejects when the save fails, which keeps the editor open. */
   onSaveNote: (note: string) => Promise<void>;
 }
 
-/** What the person page's owner gives the hook: how to show a message, and what to refetch. */
 export interface PersonActionsHost {
-  /** The person payload changed: fetch it again. */
   reload: () => void;
-  /** The summary behind Outreach and the snooze list changed: fetch it again. */
   changed?: () => void;
   toast: (text: string, kind?: 'error') => void;
 }
 
 type Busy = NonNullable<PersonActions['busy']>;
 
-/**
- * The actions of one person's page. One action runs at a time: while it does, a second call is ignored
- * (the guard is a ref so two clicks in the same tick cannot both start). A refusal because the dashboard
- * has no browser behind it flips the page to read-only; any other failure is toasted.
- */
 export function usePersonActions(personId: string, host: PersonActionsHost): PersonActions {
   const [refusedReadonly, setReadonly] = useState(false);
-  // View-only up front when the server says it has no actions; a 503 answer still flips it as a fallback.
   const readonly = refusedReadonly || !useActionsAvailable();
   const [busy, setBusy] = useState<Busy | null>(null);
   const running = useRef(false);
@@ -47,7 +33,6 @@ export function usePersonActions(personId: string, host: PersonActionsHost): Per
   hostRef.current = host;
   const path = (suffix: string): string => `/api/person/${encodeURIComponent(personId)}/${suffix}`;
 
-  /** Runs `work` as the one action in flight. Rejects with whatever failed, after saying so, so a caller can react. `needsBrowser` marks the checks, the only actions a read-only answer turns off. */
   const run = async (kind: Busy | null, work: () => Promise<void>, needsBrowser = false): Promise<void> => {
     if (running.current) throw new Error('Another action is running');
     if (needsBrowser && readonly) throw new Error('This dashboard is view-only');
@@ -65,7 +50,6 @@ export function usePersonActions(personId: string, host: PersonActionsHost): Per
       setBusy(null);
     }
   };
-  /** The check and snooze buttons have nothing to keep open on failure: the toast is the whole answer. */
   const fire = (kind: Busy | null, work: () => Promise<void>, needsBrowser = false): void => { run(kind, work, needsBrowser).catch(() => {}); };
 
   return {

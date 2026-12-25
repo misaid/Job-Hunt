@@ -1,10 +1,11 @@
 import type { Deps } from '../deps.js';
-import type { Browser } from '../browser/adapter.js';
+import type { Browser } from '../browser/contract.js';
 import { AppError } from '../errors.js';
 import { runAsRoutine } from '../runtime/browser-mutex.js';
 import type { Store } from '../store/repository.js';
 import type { InteractionType, RoutineName, ScheduledTask, TaskRun } from '../types.js';
 import { computeNextRun } from './schedule.js';
+import { errorText } from '../util.js';
 
 export interface RoutineContext {
   /** Send-guarded: every send path rejects with SCHEDULER_CANNOT_SEND. */
@@ -95,10 +96,6 @@ export function sendGuardedDeps(deps: Deps): Deps {
     get: () => guardBrowser(deps.browser),
   });
   return guarded;
-}
-
-function errorText(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
 }
 
 function advance(deps: Deps, task: ScheduledTask, now: Date): void {

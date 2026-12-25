@@ -1,19 +1,17 @@
-import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { StateFile } from '../../src/store/state.js';
-import { Store } from '../../src/store/repository.js';
 import type { Deps } from '../../src/deps.js';
 import { BrowserMutex } from '../../src/runtime/browser-mutex.js';
 import { createDashboardActions, textHash } from '../../src/dashboard/actions-impl.js';
 import { startDashboardServer, type DashboardServer } from '../../src/dashboard/server.js';
 import { loadConfig } from '../../src/config.js';
 import { AppError } from '../../src/errors.js';
+import { useTempStore } from '../helpers/temp.js';
+import { testDeps } from '../helpers/deps.js';
 
 // Never a real browser: every send goes to this recorder.
 type Outcome = { status: 'sent' | 'ambiguous' } | Error;
-let dir: string;
+const tmp = useTempStore(() => clock);
 let deps: Deps;
 let clock: Date;
 let personId: string;
@@ -22,12 +20,11 @@ let next: Outcome | (() => Promise<{ status: 'sent' | 'ambiguous' }>);
 let busy: boolean[];
 
 beforeEach(() => {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lmcp-send-'));
   clock = new Date('2026-10-19T12:00:00Z');
   calls = [];
   busy = [];
   next = { status: 'sent' };
-  const store = new Store({ stateFile: new StateFile(path.join(dir, 'state.json')), now: () => clock });
+  const store = tmp.store;
   const browser = {
     sendMessage: async (slug: string, text: string, name: string) => {
       calls.push({ slug, text, name });
@@ -36,7 +33,7 @@ beforeEach(() => {
       return next;
     },
   };
-  deps = { store, browser: browser as never, config: { dataDir: dir, jobhuntDir: dir, requireHumanizer: false } as never, now: () => clock, sleep: async () => undefined, random: () => 0.5 };
+  deps = testDeps({ store, browser, config: { dataDir: tmp.dir, jobhuntDir: tmp.dir, requireHumanizer: false }, now: () => clock });
   const person = store.upsertPerson({
     profileSlug: 'dana', name: 'Dana Reed', headline: 'Engineer', company: 'Acme',
     profileUrl: 'https://www.linkedin.com/in/dana/', degree: 1,
@@ -44,7 +41,6 @@ beforeEach(() => {
   personId = person.id;
   store.setPersonRelationship(person.id, 'connected', 1);
 });
-afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 const make = (mutex = new BrowserMutex()) =>
   createDashboardActions(deps, { mutex, setBusy: (b) => { busy.push(b); } });
@@ -315,7 +311,7 @@ describe('POST /api/approval/:id/send', () => {
   let server: DashboardServer;
   const start = async () => {
     server = await startDashboardServer({
-      config: { ...loadConfig({}), dataDir: dir, jobhuntDir: dir, requireHumanizer: false, statePath: path.join(dir, 'state.json'), dbPath: path.join(dir, 'state.db') },
+      config: { ...loadConfig({}), dataDir: tmp.dir, jobhuntDir: tmp.dir, requireHumanizer: false, dbPath: path.join(tmp.dir, 'state.db') },
       token: TOKEN, port: 0, now: () => clock, actions: make(),
     });
   };

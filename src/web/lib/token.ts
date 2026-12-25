@@ -23,7 +23,6 @@ function getToken(): string | null {
   }
 }
 
-/** Headers that authenticate an API call. Empty when there is no token (the cookie may still do it). */
 export function authHeaders(): Record<string, string> {
   const token = getToken();
   return token === null ? {} : { 'x-dashboard-token': token };

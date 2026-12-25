@@ -1,7 +1,5 @@
+import { DAY_MS } from '../config.js';
 import type { ClearStore } from './today-clear.js';
-
-export const SNOOZE_DAYS = [1, 3, 7] as const;
-const DAY_MS = 86_400_000;
 
 export interface SnoozeResult {
   personId: string;

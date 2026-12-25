@@ -18,7 +18,6 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-/** `n` is the number behind `value` when there is one; a zero is muted. */
 function Row({ label, value, n }: { label: string; value: ReactNode; n?: number }) {
   return (
     <div className="flex items-baseline justify-between gap-3 py-1 text-sm">
@@ -33,7 +32,6 @@ const Chip = ({ children }: { children: ReactNode }) => (
   <span className="rounded-full bg-surface-2 px-2 py-0.5 text-xs font-bold text-ink">{children}</span>
 );
 
-/** Read-only: everything the app holds about its owner. Secrets are named, never shown. */
 export default function YourData({ payload }: { payload: MePayload }) {
   const { profile, stored, connections } = payload;
   return (

@@ -1,7 +1,6 @@
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { z } from 'zod';
@@ -14,6 +13,8 @@ import { loadConfig } from '../../src/config.js';
 import * as usageLog from '../../src/usage/log.js';
 import { estimateTokens, readUsage, type UsageEvent } from '../../src/usage/log.js';
 import { resetUsageSessionsForTests } from '../../src/usage/session.js';
+import { useTempDir } from '../helpers/temp.js';
+import { testDeps } from '../helpers/deps.js';
 
 vi.mock('../../src/usage/log.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../src/usage/log.js')>();
@@ -23,14 +24,10 @@ vi.mock('../../src/usage/log.js', async (importOriginal) => {
 type Handler = (input: unknown) => Promise<ToolContent>;
 const SINCE = '2000-01-01T00:00:00.000Z';
 
-let dir: string;
+const tmp = useTempDir();
 beforeEach(() => {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'usage-hook-'));
   resetUsageSessionsForTests();
   vi.mocked(usageLog.pruneUsage).mockClear();
-});
-afterEach(() => {
-  fs.rmSync(dir, { recursive: true, force: true });
 });
 
 function fakeServer(): { server: McpServer; handlers: Map<string, Handler> } {
@@ -45,25 +42,22 @@ function fakeServer(): { server: McpServer; handlers: Map<string, Handler> } {
 }
 
 function depsFor(dataDir: string): Deps {
-  return {
+  return testDeps({
     store: {} as never,
-    browser: {} as never,
-    config: { dataDir } as never,
+    config: { dataDir },
     now: () => new Date('2026-10-19T12:00:00Z'),
-    sleep: async () => undefined,
-    random: () => 0.5,
-  };
+  });
 }
 
 describe('registerTool usage hook', () => {
   it('a successful call records mcp_tool with sentTokensEst and returnedTokensEst computed from the sizes', async () => {
     const { server, handlers } = fakeServer();
-    registerTool(server, depsFor(dir), 'echo', 'Echo.', z.object({ value: z.string() }), async (_d, input) => ({ echoed: input.value }));
+    registerTool(server, depsFor(tmp.dir), 'echo', 'Echo.', z.object({ value: z.string() }), async (_d, input) => ({ echoed: input.value }));
     const input = { value: 'héllo wörld' };
     const result = await handlers.get('echo')!(input);
     const text = result.content[0]!.text;
 
-    const events = readUsage(dir, SINCE);
+    const events = readUsage(tmp.dir, SINCE);
     expect(events).toHaveLength(1);
     const event = events[0] as Extract<UsageEvent, { kind: 'mcp_tool' }>;
     const argJson = JSON.stringify(input);
@@ -84,31 +78,31 @@ describe('registerTool usage hook', () => {
 
   it('a failing tool records outcome error and errorCode', async () => {
     const { server, handlers } = fakeServer();
-    registerTool(server, depsFor(dir), 'boom', 'Boom.', z.object({}), async () => {
+    registerTool(server, depsFor(tmp.dir), 'boom', 'Boom.', z.object({}), async () => {
       throw new AppError('NOT_FOUND', 'no such person', 'pick another');
     });
     const result = await handlers.get('boom')!({});
     expect(result.isError).toBe(true);
-    const event = readUsage(dir, SINCE)[0] as Extract<UsageEvent, { kind: 'mcp_tool' }>;
+    const event = readUsage(tmp.dir, SINCE)[0] as Extract<UsageEvent, { kind: 'mcp_tool' }>;
     expect(event).toMatchObject({ kind: 'mcp_tool', outcome: 'error', errorCode: 'NOT_FOUND', tool: 'boom' });
   });
 
   it('a tool whose input and result contain the string SECRET-123 leaves the log without it', async () => {
     const { server, handlers } = fakeServer();
-    registerTool(server, depsFor(dir), 'leaky', 'Leaky.', z.object({ note: z.string() }), async (_d, input) => ({ seen: input.note, name: 'SECRET-123' }));
-    registerTool(server, depsFor(dir), 'leaky_fail', 'Leaky fail.', z.object({ note: z.string() }), async (_d, input) => {
+    registerTool(server, depsFor(tmp.dir), 'leaky', 'Leaky.', z.object({ note: z.string() }), async (_d, input) => ({ seen: input.note, name: 'SECRET-123' }));
+    registerTool(server, depsFor(tmp.dir), 'leaky_fail', 'Leaky fail.', z.object({ note: z.string() }), async (_d, input) => {
       throw new AppError('INVALID_INPUT', `bad ${input.note}`, 'SECRET-123 remedy');
     });
     await handlers.get('leaky')!({ note: 'SECRET-123' });
     await handlers.get('leaky_fail')!({ note: 'SECRET-123' });
-    const raw = fs.readFileSync(path.join(dir, 'usage.log'), 'utf8');
+    const raw = fs.readFileSync(path.join(tmp.dir, 'usage.log'), 'utf8');
     expect(raw.trim().split('\n')).toHaveLength(2);
     expect(raw).not.toContain('SECRET-123');
     expect(raw).not.toContain('SECRET');
   });
 
   it("a failing log write does not change the tool's result", async () => {
-    const asFile = path.join(dir, 'not-a-dir');
+    const asFile = path.join(tmp.dir, 'not-a-dir');
     fs.writeFileSync(asFile, 'x');
     const { server, handlers } = fakeServer();
     registerTool(server, depsFor(asFile), 'echo', 'Echo.', z.object({ value: z.string() }), async (_d, input) => ({ echoed: input.value }));
@@ -120,16 +114,16 @@ describe('registerTool usage hook', () => {
   it('a test double without .server still records mcp_tool events', async () => {
     const { server, handlers } = fakeServer();
     expect((server as { server?: unknown }).server).toBeUndefined();
-    registerTool(server, depsFor(dir), 'echo', 'Echo.', z.object({}), async () => ({}));
+    registerTool(server, depsFor(tmp.dir), 'echo', 'Echo.', z.object({}), async () => ({}));
     await handlers.get('echo')!({});
-    expect(readUsage(dir, SINCE)).toHaveLength(1);
+    expect(readUsage(tmp.dir, SINCE)).toHaveLength(1);
   });
 
   it('links a Proxy view and the real server through the public .server, without any private table', async () => {
     const real = { server: {}, registerTool: () => ({ enabled: true }) } as unknown as McpServer;
     const view = new Proxy(real, {}) as McpServer;
     noteUsageClient(real, 'muse', new Set(['hidden']));
-    const deps = depsFor(dir);
+    const deps = depsFor(tmp.dir);
     registerTool(view, deps, 'shown', 'Shown.', z.object({}), async () => ({}));
     registerTool(view, deps, 'hidden', 'Hidden.', z.object({}), async () => ({}));
     expect(registeredToolCount(real)).toBe(1);
@@ -139,12 +133,12 @@ describe('registerTool usage hook', () => {
     noteUsageClient(capture, 'muse');
     registerTool(capture, deps, 'shown', 'Shown.', z.object({}), async () => ({}));
     await handlers.get('shown')!({});
-    expect(readUsage(dir, SINCE)[0]).toMatchObject({ kind: 'mcp_tool', client: 'muse' });
+    expect(readUsage(tmp.dir, SINCE)[0]).toMatchObject({ kind: 'mcp_tool', client: 'muse' });
   });
 
   it('works when deps carry no config at all', async () => {
     const { server, handlers } = fakeServer();
-    const deps = { ...depsFor(dir), config: undefined } as unknown as Deps;
+    const deps = { ...depsFor(tmp.dir), config: undefined } as unknown as Deps;
     registerTool(server, deps, 'echo', 'Echo.', z.object({}), async () => ({ ok: 1 }));
     const result = await handlers.get('echo')!({});
     expect(JSON.parse(result.content[0]!.text)).toEqual({ ok: true, data: { ok: 1 } });
@@ -152,7 +146,7 @@ describe('registerTool usage hook', () => {
 
   it('definitionsTokensEst grows with each registered tool', () => {
     const { server } = fakeServer();
-    const deps = depsFor(dir);
+    const deps = depsFor(tmp.dir);
     expect(definitionsTokensEst(server)).toBe(0);
     registerTool(server, deps, 'one', 'The first tool.', z.object({ a: z.string() }), async () => ({}));
     const one = definitionsTokensEst(server);
@@ -164,10 +158,10 @@ describe('registerTool usage hook', () => {
 
 describe('buildServer usage recording', () => {
   function realDeps(): Deps {
-    return buildStandbyDeps(loadConfig({ LINKEDIN_MCP_DATA_DIR: dir } as NodeJS.ProcessEnv));
+    return buildStandbyDeps(loadConfig({ LINKEDIN_MCP_DATA_DIR: tmp.dir } as NodeJS.ProcessEnv));
   }
   const sessions = (): Extract<UsageEvent, { kind: 'session' }>[] =>
-    readUsage(dir, SINCE).filter((e): e is Extract<UsageEvent, { kind: 'session' }> => e.kind === 'session');
+    readUsage(tmp.dir, SINCE).filter((e): e is Extract<UsageEvent, { kind: 'session' }> => e.kind === 'session');
 
   it('records one session event with a positive definitions estimate for a real server', () => {
     const deps = realDeps();
@@ -231,7 +225,7 @@ describe('buildServer usage recording', () => {
     await mcp.callTool({ name: 'mcp_status', arguments: {} });
     await mcp.close();
     await server.close();
-    const calls = readUsage(dir, SINCE).filter((e) => e.kind === 'mcp_tool');
+    const calls = readUsage(tmp.dir, SINCE).filter((e) => e.kind === 'mcp_tool');
     expect(calls).toHaveLength(1);
     expect(calls[0]).toMatchObject({ tool: 'mcp_status', client: 'muse' });
     deps.store.close?.();

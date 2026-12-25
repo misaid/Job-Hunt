@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { BarChart3, Check, Columns3, Ellipsis, Megaphone, MessageCircle, Moon, RefreshCw, Search, Send, Settings, Sun, Users, type LucideIcon } from 'lucide-react';
+import { SheetFrame } from '@/components/BottomSheet';
 import { NumberTicker } from '@/components/NumberTicker';
 import { PixelLoader } from '@/components/PixelLoader';
 import { Tip, TooltipProvider } from '@/components/ui/tooltip';
@@ -17,24 +18,17 @@ import { useBrand } from '@/lib/brand';
 interface ShellProps {
   tab: Tab;
   onTab: (tab: Tab) => void;
-  /** Items waiting in Outreach; shown as a badge when above zero. */
   needCount: number;
   generatedAt: string | null;
   onRefresh: () => void;
-  /** True from a Refresh press until the data has reloaded. The button then shows the pixel loader and, after 1.2s, how long it has run. */
   refreshing?: boolean;
   theme: ThemePref;
   onTheme: (next: ThemePref) => void;
-  /** Today's progress; null until the summary has loaded. */
   goals: SummaryPayload['goals'] | null;
   nextInterview: SummaryPayload['nextInterview'];
-  /** Who holds the shared browser and how many requests wait; hidden while the browser is idle. */
   browserQueue?: SummaryPayload['browserQueue'];
-  /** The dashboard can no longer reach the MCP server (it stopped or crashed). */
   disconnected?: boolean;
-  /** Opens the search-and-jump palette; the button is the touch route to Ctrl/Cmd-K. */
   onPalette?: () => void;
-  /** The Chat tab owns the phone screen: its header chrome is reduced to the in-chat options menu. */
   immersive?: boolean;
   /** A send is in flight: the other sections stay put until it finishes, so its outcome is not lost to another view. */
   navLocked?: boolean;
@@ -43,7 +37,6 @@ interface ShellProps {
 
 const bannerShell = 'sticky top-0 z-30 mx-[calc(-1*var(--jh-gutter))] mb-4 border-b-2 border-coral-ink bg-coral-soft px-[var(--jh-gutter)] py-3 text-coral-ink';
 
-/** When the server stops every request fails; say so instead of leaving a dashboard that looks alive. */
 function DisconnectedBanner() {
   return (
     <div role="alert" data-disconnected className={bannerShell}>
@@ -67,9 +60,7 @@ const asCount = (n: number): string => String(Math.round(n));
 
 const RING_LABELS = [['applied', 'Applied'], ['invites', 'Invites'], ['messages', 'Messages']] as const;
 
-/** The icon over each label in the phone's bottom bar. From md up the bar is the text row and the icons are hidden. */
 const TAB_ICON: Record<Tab, LucideIcon> = { board: Columns3, outreach: Send, campaigns: Megaphone, people: Users, insights: BarChart3, chat: MessageCircle, settings: Settings };
-/** On a phone the four everyday sections stay in the bar; the rest open from More. From md up nothing is hidden. */
 const PHONE_TABS: readonly Tab[] = ['board', 'outreach', 'chat', 'insights'];
 const MORE_TABS: readonly Tab[] = ['campaigns', 'people', 'settings'];
 type NavKey = Tab | 'more';
@@ -77,7 +68,6 @@ type NavKey = Tab | 'more';
 function Ring({ id, label, value, goal }: { id: string; label: string; value: number; goal: number }) {
   const state = goalState(value, goal);
   const done = state === 'done';
-  // The arc is one accent, and mint once the goal is met. It is drawn at its value on first paint and eases only when the value changes.
   const calm = useReducedMotion();
   return (
     <div
@@ -109,10 +99,6 @@ function Ring({ id, label, value, goal }: { id: string; label: string; value: nu
   );
 }
 
-/**
- * Phone only: today's three goals as one 28px line instead of three 56px ring tiles, so the page starts higher. Same
- * labels, same numbers, same mint once a goal is met; the arc is a 16px static ring, and the words carry the state.
- */
 function PhoneGoals({ goals }: { goals: SummaryPayload['goals'] }) {
   const shown = RING_LABELS.filter(([id]) => goals[id].goal > 0);
   if (shown.length === 0) return null;
@@ -152,76 +138,45 @@ const sameBoxes = (a: Partial<Record<NavKey, Box>>, b: Partial<Record<NavKey, Bo
   return true;
 };
 
-/**
- * The phone's More sheet. One surface over a scrim, with the existing modal focus helper: focus lands on the first row,
- * Tab stays inside, Escape closes, the page stops scrolling, and focus goes back to More. The scrim fades while the sheet
- * rises in parallel; reduced motion keeps only the short fade.
- */
-function MoreSheet({ current, onPick, onClose, calm, locked }: { current: Tab; onPick: (tab: Tab) => void; onClose: () => void; calm: boolean; locked: boolean }) {
+function MoreSheet({ current, onPick, onClose, locked }: { current: Tab; onPick: (tab: Tab) => void; onClose: () => void; locked: boolean }) {
   const sheet = useRef<HTMLDivElement>(null);
   useModalFocus(sheet, { initialFocus: '[data-more-first]', onEscape: onClose });
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center">
-      <motion.div
-        data-more-scrim
-        aria-hidden="true"
-        className="absolute inset-0 bg-scrim"
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0, transition: { duration: calm ? 0.12 : 0.18 } }}
-        transition={{ duration: calm ? 0.12 : 0.2, ease: 'easeOut' }}
-        onPointerDown={onClose}
-      />
-      <motion.div
-        ref={sheet}
-        id="more-sections"
-        role="dialog"
-        aria-modal="true"
-        aria-label="More sections"
-        className="relative w-full rounded-t-2xl border-t border-line bg-surface px-3 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2 shadow-[0_-8px_24px_-18px_color-mix(in_srgb,var(--jh-scrim-ink)_30%,transparent)]"
-        initial={calm ? { opacity: 0 } : { y: '100%' }}
-        animate={calm ? { opacity: 1 } : { y: 0 }}
-        exit={calm ? { opacity: 0, transition: { duration: 0.12 } } : { y: '100%', transition: { duration: 0.18, ease: [0.4, 0, 1, 1] } }}
-        transition={{ duration: calm ? 0.12 : 0.26, ease: [0.32, 0.72, 0, 1] }}
-      >
-        <span aria-hidden="true" className="mx-auto mb-2 block h-1 w-10 rounded-full bg-line" />
-        <div className="space-y-1">
-          {MORE_TABS.map((id, index) => {
-            const Icon = TAB_ICON[id];
-            const active = id === current;
-            const disabled = locked && !active;
-            return (
-              <button
-                key={id}
-                type="button"
-                data-more-first={index === 0 ? 'true' : undefined}
-                aria-current={active ? 'page' : undefined}
-                aria-disabled={disabled ? true : undefined}
-                title={disabled ? 'Wait for the send to finish' : undefined}
-                onClick={() => { if (!disabled) onPick(id); }}
-                className={`flex min-h-14 w-full items-center gap-3 rounded-xl px-3 text-left font-bold outline-none focus-visible:ring-2 focus-visible:ring-ring ${active ? 'bg-primary text-primary-foreground' : disabled ? 'cursor-not-allowed text-ink-muted opacity-50' : 'text-ink hover:bg-surface-2'}`}
-              >
-                <Icon className="h-5 w-5 shrink-0" aria-hidden="true" />
-                {TABS.find((entry) => entry.id === id)?.label}
-              </button>
-            );
-          })}
-        </div>
-      </motion.div>
-    </div>
+    <SheetFrame sheet={sheet} onClose={onClose} scrimAttr="data-more-scrim" id="more-sections" label="More sections" className="px-3">
+      <div className="space-y-1">
+        {MORE_TABS.map((id, index) => {
+          const Icon = TAB_ICON[id];
+          const active = id === current;
+          const disabled = locked && !active;
+          return (
+            <button
+              key={id}
+              type="button"
+              data-more-first={index === 0 ? 'true' : undefined}
+              aria-current={active ? 'page' : undefined}
+              aria-disabled={disabled ? true : undefined}
+              title={disabled ? 'Wait for the send to finish' : undefined}
+              onClick={() => { if (!disabled) onPick(id); }}
+              className={`flex min-h-14 w-full items-center gap-3 rounded-xl px-3 text-left font-bold outline-none focus-visible:ring-2 focus-visible:ring-ring ${active ? 'bg-primary text-primary-foreground' : disabled ? 'cursor-not-allowed text-ink-muted opacity-50' : 'text-ink hover:bg-surface-2'}`}
+            >
+              <Icon className="h-5 w-5 shrink-0" aria-hidden="true" />
+              {TABS.find((entry) => entry.id === id)?.label}
+            </button>
+          );
+        })}
+      </div>
+    </SheetFrame>
   );
 }
 
 export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, refreshing = false, theme, onTheme, goals, nextInterview, browserQueue, disconnected = false, onPalette, immersive = false, navLocked = false, children }: ShellProps) {
   const nav = useRef<HTMLElement>(null);
   const brand = useBrand();
-  // The solid strip behind the section bar appears once the page has scrolled past where the bar sits.
   const sentinel = useRef<HTMLDivElement>(null);
   const [stuck, setStuck] = useState(false);
   const refreshElapsed = useSlowLoad(refreshing);
   const isPhone = useIsPhone();
   const [moreOpen, setMoreOpen] = useState(false);
-  const calm = useReducedMotion();
   const hiddenActive = MORE_TABS.includes(tab);
   const moreLabel = hiddenActive ? TABS.find(({ id }) => id === tab)?.label ?? 'More' : 'More';
   const buttons = useRef<Partial<Record<NavKey, HTMLButtonElement | null>>>({});
@@ -245,7 +200,6 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, r
     watch.observe(bar);
     return () => watch.disconnect();
   }, [tab, needCount, isPhone]);
-  // A navigation from elsewhere (the palette, a link, a view) closes the sheet too.
   useEffect(() => { setMoreOpen(false); }, [tab]);
   // The tab under the mouse, for the hover wash that slides between tabs. Mouse only: touch and pen never set it.
   // On leaving the bar the wash stays on its last tab and fades out there; `fresh` is true when it starts from nothing (it fades in instead of sliding).
@@ -259,12 +213,10 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, r
     watch.observe(el);
     return () => watch.disconnect();
   }, []);
-  // On a phone the tab row scrolls: keep the open tab in view after a link, a reload or a route change.
   useEffect(() => {
     nav.current?.querySelector<HTMLElement>('[aria-current="page"]')?.scrollIntoView?.({ inline: 'nearest', block: 'nearest' });
   }, [tab]);
   return (
-    // The app's one tooltip provider: every Tip below shares its delays.
     <TooltipProvider>
     <div data-immersive={immersive ? 'true' : undefined} className={`page-shell pb-[calc(var(--jh-nav-clear)+1.25rem+var(--jh-buddy-clear))] pt-[max(1rem,env(safe-area-inset-top))] md:pb-[calc(1.25rem+var(--jh-buddy-clear))] md:pt-5${immersive ? ' chat-immersive' : ''}`}>
       <a href="#main" onClick={(event) => { event.preventDefault(); document.getElementById('main')?.focus(); }} className="sr-only rounded-xl bg-primary px-3 py-2 text-sm font-bold text-primary-foreground focus:not-sr-only focus:absolute focus:left-4 focus:top-2 focus:z-50">Skip to content</a>
@@ -276,7 +228,6 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, r
           </span>
           <span className="text-2xl font-extrabold leading-8 tracking-tight text-ink md:text-[28px]">{brand}</span>
         </div>
-        {/* Phone: the goals are three equal columns under the brand. From sm up they sit in a row. */}
         <div className="order-3 grid w-full grid-cols-3 items-center gap-x-2 gap-y-2 sm:flex sm:flex-wrap sm:gap-x-3 md:order-2 md:w-auto">
           {goals === null ? null : isPhone ? <PhoneGoals goals={goals} /> : RING_LABELS.map(([id, label]) => (goals[id].goal > 0 ? <Ring key={id} id={id} label={label} value={goals[id].value} goal={goals[id].goal} /> : null))}
           {browserQueue === undefined || browserQueue.holding === null ? null : (
@@ -336,10 +287,8 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, r
         </div>
       </header>
         <div ref={sentinel} aria-hidden="true" className="-mb-px h-px" />
-        {/* From md up the bar is sticky, always the full column width, and a solid canvas strip fades in behind it once the page scrolls so nothing shows through or around it. It has no size of its own on a phone. */}
         <div className="md:sticky md:top-0 md:z-20 md:-mt-2 md:mb-3 md:py-2">
           <span aria-hidden="true" data-stuck={stuck} className="nav-glass absolute inset-y-0 left-[calc(50%-50vw)] right-[calc(50%-50vw)] max-md:hidden" />
-          {/* Phone: a floating bar at the bottom, where the thumb is, with an icon over each label. From md up it is the text row under the header. */}
           {/* Phone: a canvas-coloured fade under the floating bar, so cards scrolling past never show around or beneath it with a hard edge at the screen bottom. */}
           <span aria-hidden="true" className="nav-scrim md:hidden" />
           <nav
@@ -425,7 +374,6 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, r
           current={tab}
           onPick={(id) => { setMoreOpen(false); onTab(id); }}
           onClose={() => setMoreOpen(false)}
-          calm={calm === true}
           locked={navLocked}
         />
       ) : null}

@@ -17,7 +17,6 @@ function formatRange(bucket: DurationBucket): string {
   return `${round(bucket.min)}–<${round(bucket.max)}d`;
 }
 
-/** One bar per day-wide bucket; a single series, so no stacking or legend is needed. */
 export function DurationHistogram({ id, caption, buckets }: DurationHistogramProps) {
   const data = buckets.map((bucket) => ({ name: formatRange(bucket), count: bucket.count }));
   return (

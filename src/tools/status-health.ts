@@ -7,7 +7,7 @@ import { actionLogPath, readActionLog } from './log.js';
 const RECENT = 5;
 
 /** What an agent needs to decide "can I work, and what is broken", read from stored data only. Opens no browser and takes no queue slot. Carries no paths or message text. */
-export function healthView(deps: Deps & { session?: { lastCheck?: number; cachedInfo?: { valid?: boolean } } }) {
+export function healthView(deps: Deps) {
   const now = deps.now();
   const state = deps.store.raw();
   const live = state.approvals.filter((a) => a.usedAt === undefined && a.canceledAt === undefined);
@@ -15,7 +15,6 @@ export function healthView(deps: Deps & { session?: { lastCheck?: number; cached
   const left = (cap: number | null, used: number): number | null => (cap === null ? null : Math.max(0, cap - used));
   const invites = rows.find((r) => r.kind === 'invite');
   const messages = rows.find((r) => r.kind === 'message');
-  const lastCheck = deps.session?.lastCheck;
   const failedRuns = state.taskRuns
     .filter((run) => run.status === 'failed')
     .sort((a, b) => (a.startedAt < b.startedAt ? 1 : -1))
@@ -38,11 +37,6 @@ export function healthView(deps: Deps & { session?: { lastCheck?: number; cached
   return {
     stateVersion: state.version,
     dataDirWritable,
-    // The cached answer from the last session check; this never launches or touches the browser.
-    session: {
-      lastCheckedAt: lastCheck === undefined ? null : new Date(lastCheck).toISOString(),
-      lastValid: deps.session?.cachedInfo?.valid ?? null,
-    },
     pendingApprovals: live.length,
     pendingDrafts: todayRungs(state, now).groups.find((g) => g.rung === 'drafted_unsent')?.entries.length ?? 0,
     capsLeft: {

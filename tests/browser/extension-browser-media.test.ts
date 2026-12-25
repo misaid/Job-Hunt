@@ -1,18 +1,16 @@
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
-import { createCdpTransport, type CdpChannel, type CdpEvent, type CdpRequest, type CdpResponse } from '../../src/browser/extension/transport.js';
+import { describe, expect, it } from 'vitest';
+import { createCdpTransport, type CdpRequest } from '../../src/browser/extension/transport.js';
 import { CdpExtensionBrowser } from '../../src/browser/extension/browser.js';
 import type { MediaCaptureInput, MediaSink } from '../../src/media/sink.js';
 import type { MediaRecord } from '../../src/types.js';
+import { argumentAt, FakeCdpChannel } from '../helpers/cdp.js';
+import { useTempDir } from '../helpers/temp.js';
 
 const profileHtml = fs.readFileSync(path.join('tests', 'fixtures', 'profile.html'), 'utf8');
 const searchHtml = fs.readFileSync(path.join('tests', 'fixtures', 'search.html'), 'utf8');
-const dirs: string[] = [];
-afterEach(() => {
-  for (const dir of dirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
-});
+const tmp = useTempDir();
 
 interface Rect { x: number; y: number; width: number; height: number }
 interface Image { src: string; rect: Rect }
@@ -29,40 +27,10 @@ function trailingIndex(expression: string): number {
   return Number(/,\s*(\d+)\s*\)\s*$/.exec(expression)?.[1] ?? 0);
 }
 
-function argumentAt(expression: string, method: string): unknown {
-  const marker = `__jobhuntQuery.${method}(`;
-  const at = expression.indexOf(marker);
-  if (at < 0) throw new Error(`no ${method} call in ${expression}`);
-  const start = at + marker.length;
-  let quote: string | null = null;
-  let depth = 0;
-  for (let i = start; i < expression.length; i += 1) {
-    const char = expression[i] as string;
-    if (quote !== null) {
-      if (char === '\\') i += 1;
-      else if (char === quote) {
-        quote = null;
-        if (depth === 0 && (expression[i + 1] === ',' || expression[i + 1] === ')')) {
-          return JSON.parse(expression.slice(start, i + 1)) as unknown;
-        }
-      }
-    } else if (char === '"' || char === "'") quote = char;
-    else if (char === '{' || char === '[' || char === '(') depth += 1;
-    else if (char === '}' || char === ']' || char === ')') {
-      if (depth === 0) return JSON.parse(expression.slice(start, i)) as unknown;
-      depth -= 1;
-      if (depth === 0) return JSON.parse(expression.slice(start, i + 1)) as unknown;
-    }
-  }
-  throw new Error(`unterminated ${method} call`);
-}
-
-class MediaChannel implements CdpChannel {
+class MediaChannel extends FakeCdpChannel {
   readonly screenshots: Array<{ path: string; clip?: unknown; fullPage?: boolean }> = [];
   readonly scrolls: unknown[] = [];
   readonly scopes: string[] = [];
-  private handler: ((msg: CdpResponse) => void) | null = null;
-  private eventHandler: ((msg: CdpEvent) => void) | null = null;
   private url = 'https://www.linkedin.com/feed/';
   private readonly mainImages: Image[];
   private readonly cardImages: Record<string, Image[]>;
@@ -70,6 +38,7 @@ class MediaChannel implements CdpChannel {
   private readonly failScreenshot: boolean;
 
   constructor(opts: MediaOptions = {}) {
+    super();
     this.mainImages = opts.mainImages ?? [];
     this.cardImages = opts.cardImages ?? {};
     this.failNavigate = opts.failNavigate ?? false;
@@ -95,16 +64,6 @@ class MediaChannel implements CdpChannel {
     }
     const result = this.resultFor(msg);
     Promise.resolve().then(() => this.handler?.({ id: msg.id, result }));
-  }
-
-  onResponse(cb: (msg: CdpResponse) => void): () => void {
-    this.handler = cb;
-    return () => { this.handler = null; };
-  }
-
-  onEvent(cb: (msg: CdpEvent) => void): () => void {
-    this.eventHandler = cb;
-    return () => { this.eventHandler = null; };
   }
 
   private html(): string {
@@ -155,8 +114,7 @@ class MediaChannel implements CdpChannel {
 }
 
 function browserFor(opts: MediaOptions = {}): { browser: CdpExtensionBrowser; channel: MediaChannel; seen: MediaCaptureInput[]; dir: string } {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jobhunt-cdp-media-'));
-  dirs.push(dir);
+  const dir = tmp.dir;
   const channel = new MediaChannel(opts);
   const seen: MediaCaptureInput[] = [];
   const media: MediaSink = {

@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createLoginCommand, runBootstrap } from '../../src/cli/bootstrap.js';
+import { runBootstrap } from '../../src/cli/bootstrap.js';
 import { fakeIo } from './helpers.js';
 
 let root: string;
@@ -29,45 +29,40 @@ describe('runBootstrap', () => {
     expect(io.calls).toEqual([
       { cmd: 'npm', args: ['ci'], opts: { cwd: root } },
       { cmd: 'npm', args: ['run', 'build'], opts: { cwd: root } },
-      { cmd: 'npx', args: ['playwright', 'install', 'chromium'], opts: { cwd: root } },
     ]);
     expect(io.outLines).toEqual([
       'bootstrap: installing dependencies…',
       'bootstrap: building…',
-      'bootstrap: installing the Chromium browser…',
       'bootstrap: done',
     ]);
     expect(io.errLines).toEqual([]);
   });
 
-  it('runs all three steps in order with the plugin root as cwd when nothing exists', async () => {
+  it('runs both steps in order with the plugin root as cwd when nothing exists', async () => {
     const io = tokenIo();
     expect(await runBootstrap(io, root, bootstrapArgs)).toBe(0);
     expect(io.calls).toEqual([
       { cmd: 'npm', args: ['ci'], opts: { cwd: root } },
       { cmd: 'npm', args: ['run', 'build'], opts: { cwd: root } },
-      { cmd: 'npx', args: ['playwright', 'install', 'chromium'], opts: { cwd: root } },
     ]);
     expect(io.outLines).toEqual([
       'bootstrap: installing dependencies…',
       'bootstrap: building…',
-      'bootstrap: installing the Chromium browser…',
       manifestLine(),
       extensionLine(),
       'bootstrap: done',
     ]);
   });
 
-  it('skips npm ci and the build when their outputs exist, but still installs the browser', async () => {
+  it('skips npm ci and the build when their outputs exist', async () => {
     mkNodeModules();
     mkServe();
     const io = tokenIo();
     expect(await runBootstrap(io, root, bootstrapArgs)).toBe(0);
-    expect(io.calls).toEqual([{ cmd: 'npx', args: ['playwright', 'install', 'chromium'], opts: { cwd: root } }]);
+    expect(io.calls).toEqual([]);
     expect(io.outLines).toEqual([
       'bootstrap: dependencies skipped (already present)',
       'bootstrap: build skipped (already present)',
-      'bootstrap: installing the Chromium browser…',
       manifestLine(),
       extensionLine(),
       'bootstrap: done',
@@ -78,7 +73,7 @@ describe('runBootstrap', () => {
     mkNodeModules();
     const io = tokenIo();
     await runBootstrap(io, root, bootstrapArgs);
-    expect(io.calls.map((c) => c.args.join(' '))).toEqual(['run build', 'playwright install chromium']);
+    expect(io.calls.map((c) => c.args.join(' '))).toEqual(['run build']);
   });
 
   it('stops at the first failing step, prints the stderr tail on err and returns 1', async () => {
@@ -104,44 +99,5 @@ describe('runBootstrap', () => {
     expect(await runBootstrap(io, root, bootstrapArgs)).toBe(1);
     expect(io.errLines.join('\n')).toContain('spawn npm ENOENT');
     expect(io.calls).toHaveLength(1);
-  });
-});
-
-describe('jobhunt login', () => {
-  function sourceTree() {
-    fs.mkdirSync(path.join(root, 'src'), { recursive: true });
-    fs.writeFileSync(path.join(root, 'src', 'login.ts'), '');
-  }
-  function builtTree() {
-    fs.mkdirSync(path.join(root, 'dist'), { recursive: true });
-    fs.writeFileSync(path.join(root, 'dist', 'login.js'), '');
-  }
-
-  it('runs tsx src/login.ts from source, with the terminal inherited', async () => {
-    sourceTree();
-    const io = fakeIo();
-    expect(await createLoginCommand({ packageRoot: root })([], io)).toBe(0);
-    expect(io.calls).toEqual([{ cmd: 'npx', args: ['tsx', 'src/login.ts'], opts: { cwd: root, inherit: true } }]);
-  });
-
-  it('runs node dist/login.js when the build exists, even if src is also present', async () => {
-    sourceTree();
-    builtTree();
-    const io = fakeIo();
-    expect(await createLoginCommand({ packageRoot: root })([], io)).toBe(0);
-    expect(io.calls).toEqual([{ cmd: 'node', args: ['dist/login.js'], opts: { cwd: root, inherit: true } }]);
-  });
-
-  it('returns the exit code of the login script', async () => {
-    builtTree();
-    const io = fakeIo({ run: () => ({ code: 1, stdout: '', stderr: '' }) });
-    expect(await createLoginCommand({ packageRoot: root })([], io)).toBe(1);
-  });
-
-  it('says what to do when neither src/login.ts nor dist/login.js exists', async () => {
-    const io = fakeIo();
-    expect(await createLoginCommand({ packageRoot: root })([], io)).toBe(1);
-    expect(io.errLines.join('\n')).toContain('jobhunt bootstrap');
-    expect(io.calls).toEqual([]);
   });
 });

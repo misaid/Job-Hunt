@@ -1,30 +1,29 @@
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { StateFile } from '../../src/store/state.js';
-import { Store } from '../../src/store/repository.js';
+import { beforeEach, describe, expect, it } from 'vitest';
 import type { Deps } from '../../src/deps.js';
 import { prepareMessage, sendMessage } from '../../src/tools/actions.js';
 import { checkReplies, inboundMessageKey } from '../../src/tools/discovery.js';
 import { sendGuardedDeps } from '../../src/scheduler/runner.js';
 import type { Campaign, Interaction, Person, ThreadMessage } from '../../src/types.js';
+import { saveThread } from '../helpers/thread-fakes.js';
+import { useTempStore } from '../helpers/temp.js';
+import { testDeps } from '../helpers/deps.js';
 
 interface Read { messages: ThreadMessage[]; reachedTop: boolean }
 
-let dir: string;
+const tmp = useTempStore(() => clock);
 let deps: Deps;
 let clock: Date;
 let scrape: Read;
 let readOpts: Array<unknown>;
 
 beforeEach(() => {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lmcp-'));
   clock = new Date('2026-11-24T12:00:00Z');
   scrape = { messages: [], reachedTop: true };
   readOpts = [];
-  const store = new Store({ stateFile: new StateFile(path.join(dir, 'state.json')), now: () => clock });
-  deps = {
+  const store = tmp.store;
+  deps = testDeps({
     store,
     browser: {
       readThreadFull: async (_slug: string, _name: string, opts?: unknown) => {
@@ -32,14 +31,11 @@ beforeEach(() => {
         return { messages: scrape.messages.map((m) => ({ ...m })), reachedTop: scrape.reachedTop };
       },
       sendMessage: async () => ({ status: 'sent' }),
-    } as never,
-    config: { dataDir: dir, requireHumanizer: false } as never,
+    },
+    config: { dataDir: tmp.dir, requireHumanizer: false },
     now: () => clock,
-    sleep: async () => undefined,
-    random: () => 0.5,
-  };
+  });
 });
-afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 function seed() {
   const campaign = deps.store.createCampaign({ company: 'Acme', roleTitle: 'Staff Engineer', jobDescription: 'Build.' });
@@ -63,7 +59,7 @@ const syncOf = (result: Awaited<ReturnType<typeof checkReplies>>) => (result.thr
 /** Runs the real send path with a browser that cannot confirm the message landed, so the send ends unconfirmed. */
 async function unconfirmedSend(campaign: Campaign, person: Person, text: string, opts: { priorMirror?: boolean } = {}): Promise<string> {
   // A send can only be confirmed against a mirror that was read before it, so by default the conversation was synced just before sending.
-  if (opts.priorMirror !== false && deps.store.getPerson(person.id).thread === undefined) deps.store.saveThread(person.id, [{ direction: 'in', text: 'Earlier hello' }]);
+  if (opts.priorMirror !== false && deps.store.getPerson(person.id).thread === undefined) saveThread(deps.store, person.id, [{ direction: 'in', text: 'Earlier hello' }], clock);
   const prepared = await prepareMessage(deps, { personId: person.id, campaignId: campaign.id, text });
   const browser = deps.browser as unknown as { sendMessage: () => Promise<{ status: string }> };
   const original = browser.sendMessage;
@@ -109,11 +105,11 @@ describe('check_replies syncs the conversation', () => {
   it('keeps an outside message that sits before the stored anchor', async () => {
     const { campaign, person } = seed();
     deps.store.appendInteraction({ type: 'message_sent', personId: person.id, campaignId: campaign.id, text: 'Hi Dana' });
-    deps.store.saveThread(person.id, [
+    saveThread(deps.store, person.id, [
       { direction: 'in', text: 'Earlier hello' },
       { direction: 'out', text: 'Hi Dana' },
       { direction: 'in', text: 'Thanks' },
-    ]);
+    ], clock);
     scrape = {
       reachedTop: true,
       messages: [
@@ -193,7 +189,7 @@ describe('check_replies syncs the conversation', () => {
 
   it('an empty read keeps the saved mirror and its read time, so the next sync still knows when it was last read', async () => {
     const { person } = seed();
-    deps.store.saveThread(person.id, [{ direction: 'in', text: 'Earlier hello' }]);
+    saveThread(deps.store, person.id, [{ direction: 'in', text: 'Earlier hello' }], clock);
     const readAt = deps.store.getPerson(person.id).thread!.readAt;
     clock = new Date(clock.getTime() + 60 * 60_000);
     scrape = { reachedTop: true, messages: [] };
@@ -212,7 +208,7 @@ describe('check_replies syncs the conversation', () => {
 
   it('keeps the mirror and reports the gap when the cap was hit before the stored history', async () => {
     const { person } = seed();
-    deps.store.saveThread(person.id, [{ direction: 'in', text: 'old 1' }, { direction: 'out', text: 'old 2' }]);
+    saveThread(deps.store, person.id, [{ direction: 'in', text: 'old 1' }, { direction: 'out', text: 'old 2' }], clock);
     scrape = { reachedTop: false, messages: [{ direction: 'in', text: 'new 1' }, { direction: 'in', text: 'new 2' }] };
     const result = await checkReplies(deps, { personId: person.id });
     expect(deps.store.getPerson(person.id).thread!.messages.map((m) => m.text)).toEqual(['old 1', 'old 2', 'new 1', 'new 2']);
@@ -236,7 +232,7 @@ describe('check_replies syncs the conversation', () => {
       expect(syncOf(result)).toMatchObject({ confirmedSends: 1, externalSends: 0 });
       expect(deps.store.getPerson(person.id).thread!.messages[0]).toMatchObject({ source: 'app', interactionId: sends(person)[0]!.id });
       expect(externals(person)).toHaveLength(0);
-      expect(fs.readFileSync(path.join(dir, 'logs', 'actions.jsonl'), 'utf8')).toContain('confirmed unconfirmed send from the conversation');
+      expect(fs.readFileSync(path.join(tmp.dir, 'logs', 'actions.jsonl'), 'utf8')).toContain('confirmed unconfirmed send from the conversation');
       const notes = deps.store.listInteractions({ personId: person.id, type: 'note' });
       expect(notes.map((n) => n.text)).toEqual(['Confirmed from the conversation sync: the message is in the conversation.']);
     });
@@ -339,7 +335,7 @@ describe('check_replies syncs the conversation', () => {
     it('does not confirm when the stored mirror was read after the send', async () => {
       const { campaign, person } = seed();
       const approvalId = await unconfirmedSend(campaign, person, TEXT, { priorMirror: false });
-      deps.store.saveThread(person.id, [{ direction: 'in', text: 'Earlier hello' }]);
+      saveThread(deps.store, person.id, [{ direction: 'in', text: 'Earlier hello' }], clock);
       scrape = { reachedTop: true, messages: [{ direction: 'in', text: 'Earlier hello' }, { direction: 'out', text: TEXT }] };
       const result = await checkReplies(deps, { personId: person.id });
       expect(syncOf(result)).toMatchObject({ confirmedSends: 0 });
@@ -358,7 +354,7 @@ describe('check_replies syncs the conversation', () => {
 
     it('does not confirm when an identical message is already in the stored mirror', async () => {
       const { campaign, person } = seed();
-      deps.store.saveThread(person.id, [{ direction: 'in', text: 'Earlier hello' }, { direction: 'out', text: TEXT }]);
+      saveThread(deps.store, person.id, [{ direction: 'in', text: 'Earlier hello' }, { direction: 'out', text: TEXT }], clock);
       const approvalId = await unconfirmedSend(campaign, person, TEXT);
       scrape = { reachedTop: true, messages: [{ direction: 'in', text: 'Earlier hello' }, { direction: 'out', text: TEXT }] };
       const result = await checkReplies(deps, { personId: person.id });
@@ -473,7 +469,7 @@ describe('check_replies syncs the conversation', () => {
     it('leaves the stored thread untouched, so the reply the routine flagged stays visible, and notes that it checked', async () => {
       const { campaign, person } = seed();
       deps.store.appendInteraction({ type: 'message_sent', personId: person.id, campaignId: campaign.id, text: 'Hi Dana' });
-      deps.store.saveThread(person.id, [{ direction: 'out', text: 'Hi Dana' }]);
+      saveThread(deps.store, person.id, [{ direction: 'out', text: 'Hi Dana' }], clock);
       deps.store.setThreadSentiment(person.id, 'positive');
       clock = new Date(clock.getTime() + 60 * 60_000);
       deps.store.appendInteraction({ type: 'reply_detected', personId: person.id, campaignId: campaign.id, text: 'Happy to chat', dateLabel: 'Nov 24' });

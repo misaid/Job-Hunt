@@ -1,6 +1,6 @@
 import type { Degree, PersonaKind, ScoreBreakdown } from '../types.js';
 
-export const DEFAULT_ROLE_ALIASES: Record<string, string[]> = {
+const DEFAULT_ROLE_ALIASES: Record<string, string[]> = {
   engineer: ['engineer', 'developer', 'sre', 'programmer', 'software', 'backend', 'frontend', 'full stack', 'fullstack', 'platform'],
   designer: ['designer', 'design', 'ux', 'ui', 'product design'],
   product: ['product manager', 'product owner', 'product'],

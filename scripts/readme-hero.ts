@@ -24,7 +24,6 @@ const TOKEN = 'demo-token';
 const PHONE = { width: 390, height: 800 };
 const SCALE = 0.95;
 const DESKTOP = { width: 1300, height: 914 };
-// The window nearly fills the canvas and the phone overlaps its bottom-right corner, on a transparent background.
 const CANVAS = { width: 1720, height: 1176 };
 const WIN = { left: 38, top: 38, width: 1473, height: 1036 };
 
@@ -196,7 +195,6 @@ async function shootScreens(browser: Browser, base: string, dir: string): Promis
   }
 }
 
-/** Opens the saved chat from the drawer and waits for its answer, folded trace and table. */
 async function openSavedChat(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Chats' }).first().click();
   await page.locator('#chat-side button', { hasText: PROMPT.slice(0, 20) }).first().click();
@@ -210,7 +208,7 @@ async function main(): Promise<void> {
   const store = openStore(dataDir);
   seedDemo(store);
   seedChat(dataDir);
-  const config = { ...loadConfig({ LINKEDIN_MCP_DATA_DIR: dataDir }), dataDir, statePath: path.join(dataDir, 'state.json') };
+  const config = { ...loadConfig({ LINKEDIN_MCP_DATA_DIR: dataDir }), dataDir };
   // The chat routes only read the saved chat here, so the host needs the config and a clock, not a live agent.
   const chatHost = { deps: { config, now: () => new Date() } } as unknown as ChatHost;
   const server = await startDashboardServer({ config, token: TOKEN, port: 0, actions: makeActions(store), chat: chatHost });

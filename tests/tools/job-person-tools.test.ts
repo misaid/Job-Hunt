@@ -1,24 +1,19 @@
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { StateFile } from '../../src/store/state.js';
-import { Store } from '../../src/store/repository.js';
+import { beforeEach, describe, expect, it } from 'vitest';
 import type { Deps } from '../../src/deps.js';
 import { getJob, restoreJob, saveDiscoveredJob, setJobStatus } from '../../src/tools/jobs.js';
 import { getPerson } from '../../src/tools/discovery.js';
+import { useTempStore } from '../helpers/temp.js';
+import { testDeps } from '../helpers/deps.js';
 
-let dir: string;
+const tmp = useTempStore(() => new Date('2026-10-19T12:00:00Z'));
 let deps: Deps;
 
 beforeEach(() => {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lmcp-'));
-  const store = new Store({ stateFile: new StateFile(path.join(dir, 'state.json')), now: () => new Date('2026-10-19T12:00:00Z') });
+  const store = tmp.store;
   // Any browser access fails the test: these tools must read stored data only.
   const browser = new Proxy({}, { get: () => { throw new Error('the browser must not be used'); } });
-  deps = { store, browser: browser as never, config: { dataDir: dir } as never, now: () => new Date('2026-10-19T12:00:00Z'), sleep: async () => undefined, random: () => 0.5 };
+  deps = testDeps({ store, browser, config: { dataDir: tmp.dir }, now: () => new Date('2026-10-19T12:00:00Z') });
 });
-afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 const newJob = async () => (await saveDiscoveredJob(deps, { source: 'other', title: 'Platform Engineer', company: 'Acme', location: 'Denver, CO' })).job;
 

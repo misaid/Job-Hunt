@@ -18,9 +18,9 @@ describe('daily goals', () => {
     expect(() => applySettingsPatch(DEFAULT_SETTINGS, { dailyGoalInvites: 2.5 })).toThrow(/whole number/);
   });
 
-  it('are filled in for a state file saved before goals existed', () => {
+  it('are filled in for a state file written before goals existed', () => {
     const { dailyGoalApplied: _a, dailyGoalInvites: _i, dailyGoalMessages: _m, ...old } = DEFAULT_SETTINGS;
-    const migrated = migrateState({ version: 2, campaigns: [], settings: old });
+    const migrated = migrateState({ version: 4, campaigns: [], settings: old });
     expect(migrated.settings).toMatchObject({ dailyGoalApplied: 5, dailyGoalInvites: 15, dailyGoalMessages: 5 });
   });
 });

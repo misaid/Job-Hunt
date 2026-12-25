@@ -13,11 +13,11 @@ import { handleApplyRoute } from './apply-route.js';
 import { AppError } from '../errors.js';
 import type { DashboardActions } from './actions.js';
 import { resolveDashboardPort } from './port.js';
-import type { Config } from '../config.js';
+import { DAY_MS, type Config } from '../config.js';
 import { mediaAbsPath } from '../media/paths.js';
 import { createStateReader } from './state-reader.js';
 import { Store } from '../store/repository.js';
-import { StateFile, type StateStore } from '../store/state.js';
+import type { StateStore } from '../store/state.js';
 import { SqliteStateStore } from '../store/sqlite-state.js';
 import { clearRung } from '../domain/today-clear.js';
 import { snoozePerson, unsnoozePerson } from '../domain/snooze.js';
@@ -36,7 +36,7 @@ import {
 const BOARD_STATUSES = new Set(['campaign_started', 'applied', 'phone_screen', 'onsite', 'offer', 'rejected', 'skipped']);
 
 export { DEFAULT_DASHBOARD_PORT, resolveDashboardPort } from './port.js';
-export const DASHBOARD_TOKEN_COOKIE = 'lmcp_dashboard';
+const DASHBOARD_TOKEN_COOKIE = 'lmcp_dashboard';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(HERE, '..', '..');
@@ -80,7 +80,7 @@ export function hostAllowed(hostHeader: string | undefined, port: number, extraH
 }
 
 /** Sent on every response, including errors and static files. Nothing here is loaded from another origin. */
-export const SECURITY_HEADERS: Record<string, string> = {
+const SECURITY_HEADERS: Record<string, string> = {
   'content-security-policy': [
     "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", "img-src 'self' data:", "font-src 'self' data:",
     "connect-src 'self'", "object-src 'none'", "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'",
@@ -100,7 +100,7 @@ const CONFLICT_CODES = new Set<string>([
 ]);
 const UNAVAILABLE_CODES = new Set<string>(['DRAFT_UNAVAILABLE', 'MCP_STANDBY', 'DASHBOARD_READONLY', 'SHUTTING_DOWN']);
 
-/** The one place an action's AppError becomes an HTTP response. Later tasks only add codes here. */
+/** The one place an action's AppError becomes an HTTP response. */
 export function actionErrorResponse(err: unknown): { status: number; body: { error: string; code?: string; remedy?: string } } {
   if (!(err instanceof AppError)) return { status: 500, body: { error: err instanceof Error ? err.message : 'dashboard error' } };
   const status = VALIDATION_CODES.has(err.code) ? 400
@@ -133,7 +133,6 @@ const ID = '([A-Za-z0-9_-]+)';
 const ACTION_ROUTE = new RegExp(`^/api/(?:person/${ID}/(read-and-draft|draft-check|review|check-replies|check-accepted|variant-draft|personalize)|approval/${ID}/(send))$`);
 const MAX_NOTE_LENGTH = 2000;
 const NoteBody = z.object({ note: z.string().max(MAX_NOTE_LENGTH) });
-/** A person's note: a local write, deliberately separate from ACTION_ROUTE (which needs the live MCP). */
 /** The editable prompts: local writes to prompts.json, so they work with or without `opts.actions`. */
 const PROMPTS_ROUTE = /^\/api\/prompts(?:\/([^/]+))?$/;
 const PromptBody = z.object({ text: z.string() });
@@ -194,8 +193,7 @@ export async function startDashboardServer(opts: {
   /** Extra Host values (e.g. a Tailscale Serve name) accepted when a TLS proxy fronts the dashboard. Absent: loopback only. */
   extraHosts?: string[];
   /**
-   * The store the write routes use. The standalone dashboard passes `openStateStore(config)`. Absent:
-   * state.db, unless only a legacy state.json exists (then that file); this default never migrates.
+   * The store the write routes use. Absent: this server opens state.db itself and closes it on shutdown.
    */
   stateStore?: StateStore;
   /** Present only when the MCP embeds the dashboard: the chat agent's deps. Absent means every `/api/chat/*` route answers 503. */
@@ -204,13 +202,10 @@ export async function startDashboardServer(opts: {
   const host = '127.0.0.1';
   const port = opts.port ?? resolveDashboardPort();
   const now = opts.now ?? ((): Date => new Date());
-  const reader = createStateReader(opts.config.statePath, opts.config.dbPath);
+  const reader = createStateReader(opts.config.dbPath);
   // Writes go through the same locked store the MCP server uses; the reader
   // above stays the cheap path for the read-only routes.
-  const legacyOnly = !fs.existsSync(opts.config.dbPath) && fs.existsSync(opts.config.statePath);
-  const stateStore = opts.stateStore ?? (legacyOnly
-    ? new StateFile(opts.config.statePath)
-    : new SqliteStateStore(opts.config.dbPath, now));
+  const stateStore = opts.stateStore ?? new SqliteStateStore(opts.config.dbPath, now);
   const store = new Store({ stateFile: stateStore, now });
 
   // A write route marks its response here; `json` records the usage event once the answer is built.
@@ -311,10 +306,6 @@ export async function startDashboardServer(opts: {
   const shuttingDown = (): AppError => new AppError(
     'SHUTTING_DOWN', 'this MCP is shutting down', 'Nothing new was started. Open the dashboard of the running session.',
   );
-  const refuse = (res: http.ServerResponse, err: unknown): void => {
-    const { status, body } = actionErrorResponse(err);
-    json(res, status, body);
-  };
   const webDir = opts.webDir ?? path.join(REPO_ROOT, 'dist', 'web');
 
   const handle = async (req: http.IncomingMessage, res: http.ServerResponse): Promise<void> => {
@@ -656,7 +647,7 @@ export async function startDashboardServer(opts: {
         }
         const at = now();
         // Always the last 30 days, so the tool-definitions line is there whatever the range.
-        const events = readUsage(opts.config.dataDir, new Date(at.getTime() - 30 * 86_400_000).toISOString());
+        const events = readUsage(opts.config.dataDir, new Date(at.getTime() - 30 * DAY_MS).toISOString());
         json(res, 200, usageSummary(events, at, range as UsageRange, state.settings.timezone));
         return;
       }

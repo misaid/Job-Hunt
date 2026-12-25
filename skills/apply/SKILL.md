@@ -28,12 +28,7 @@ These are rules, not judgment calls. They hold for every job, every ATS and ever
 - `/jobhunt:apply last` - Apply using the most recent job folder
 - `/jobhunt:apply URL1 URL2 URL3` - Several jobs at once, in parallel (see the fixed rules)
 
-## File Structure
-
-```
-scripts/
-  fill-page.md              # Form-filling subagent prompt
-```
+The form-filling subagent prompt is `scripts/fill-page.md`.
 
 ## Data Directory
 
@@ -342,30 +337,6 @@ Match form field labels (case-insensitive, fuzzy) to application data:
 
 ---
 
-## Response Format
-
-Structure user-facing output with these sections:
-
-1. **Application Status** — what was filled, what was skipped, the boxes and uploads left for the user, parked jobs; never a claim that it was submitted
-2. **Files Saved** — paths to any saved application logs
-3. **Next Steps** — suggest cover letter if missing, or next job search
-
 ---
 
-## Permissions Required
-
-Add to `~/.claude/settings.json`:
-
-```json
-{
-  "permissions": {
-    "allow": [
-      "Read(~/.claude/skills/**)",
-      "Read(~/.jobhunt/**)",
-      "Write(~/.jobhunt/**)",
-      "Edit(~/.jobhunt/**)",
-      "mcp__claude-in-chrome__*"
-    ]
-  }
-}
-```
+Permissions: `skills/shared/references/permissions.md`.

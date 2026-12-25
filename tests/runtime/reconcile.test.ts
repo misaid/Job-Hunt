@@ -1,34 +1,28 @@
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { StateFile } from '../../src/store/state.js';
-import { Store } from '../../src/store/repository.js';
+import { beforeEach, describe, expect, it } from 'vitest';
 import type { Deps } from '../../src/deps.js';
 import { consumeApproval } from '../../src/domain/approvals.js';
 import { prepareConnectionRequest, prepareMessage, sendMessage } from '../../src/tools/actions.js';
 import { reconcileInterruptedSends } from '../../src/runtime/reconcile.js';
 import { actionLogPath, readActionLog } from '../../src/tools/log.js';
 import { AppError } from '../../src/errors.js';
+import { useTempStore } from '../helpers/temp.js';
+import { testDeps } from '../helpers/deps.js';
 
-let dir: string;
-let statePath: string;
+const tmp = useTempStore(() => clock);
 let clock: Date;
 let notSent: AppError | null;
 
 function open(): Deps {
-  const store = new Store({ stateFile: new StateFile(statePath), now: () => clock });
-  return {
+  const store = tmp.store;
+  return testDeps({
     store,
     browser: {
       sendInvite: async () => { if (notSent) throw notSent; return { status: 'sent' }; },
       sendMessage: async () => { if (notSent) throw notSent; return { status: 'sent' }; },
-    } as never,
-    config: { dataDir: dir, requireHumanizer: false } as never,
+    },
+    config: { dataDir: tmp.dir, requireHumanizer: false },
     now: () => clock,
-    sleep: async () => undefined,
-    random: () => 0.5,
-  } as Deps;
+  });
 }
 
 const breakdown = { functionRelevance: 1, persona: 1, personaKind: 'peer' as const, degreeBonus: 0, mutualBonus: 0, unknownTitlePenalty: 0, total: 2 };
@@ -42,12 +36,9 @@ function seed(deps: Deps, connected: boolean) {
 }
 
 beforeEach(() => {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lmcp-'));
-  statePath = path.join(dir, 'state.json');
   clock = new Date('2026-10-19T12:00:00Z');
   notSent = null;
 });
-afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 describe('consuming an approval is a durable send start', () => {
   it('writes sendStartedAt in the same update as usedAt, before the browser runs', async () => {

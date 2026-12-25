@@ -1,20 +1,18 @@
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { actionLogPath, appendActionLog, readActionLog } from '../../src/tools/log.js';
+import { useTempDir } from '../helpers/temp.js';
 
-let dir: string;
+const tmp = useTempDir();
 let file: string;
 beforeEach(() => {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lmcp-'));
-  file = path.join(dir, 'logs', 'actions.jsonl');
+  file = path.join(tmp.dir, 'logs', 'actions.jsonl');
 });
-afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 describe('action log', () => {
   it('derives the log path from the config data dir', () => {
-    expect(actionLogPath({ dataDir: dir } as never)).toBe(path.join(dir, 'logs', 'actions.jsonl'));
+    expect(actionLogPath({ dataDir: tmp.dir } as never)).toBe(path.join(tmp.dir, 'logs', 'actions.jsonl'));
   });
 
   it('creates the logs directory and appends one JSON object per line, private to the user', () => {
@@ -43,7 +41,7 @@ describe('action log resilience', () => {
 
   it('appendActionLogSafe reports failure instead of throwing', async () => {
     const { appendActionLogSafe } = await import('../../src/tools/log.js');
-    fs.writeFileSync(path.join(dir, 'logs'), 'a file where the logs directory should be');
+    fs.writeFileSync(path.join(tmp.dir, 'logs'), 'a file where the logs directory should be');
     expect(appendActionLogSafe(file, { at: 'x', tool: 'send_message', outcome: 'ok' })).toBe(false);
   });
 });

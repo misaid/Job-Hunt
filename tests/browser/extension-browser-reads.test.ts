@@ -1,9 +1,10 @@
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
-import { createCdpTransport, type CdpChannel, type CdpEvent, type CdpRequest, type CdpResponse } from '../../src/browser/extension/transport.js';
+import { describe, expect, it } from 'vitest';
+import { createCdpTransport, type CdpRequest } from '../../src/browser/extension/transport.js';
 import { CdpExtensionBrowser } from '../../src/browser/extension/browser.js';
+import { FakeCdpChannel } from '../helpers/cdp.js';
+import { useTempDir } from '../helpers/temp.js';
 
 const fixture = (name: string): string => fs.readFileSync(path.join('tests', 'fixtures', name), 'utf8');
 const profileHtml = fixture('profile.html');
@@ -12,10 +13,7 @@ const jobsHtml = fixture('jobs.html');
 const threadHtml = fixture('thread-overlay.html');
 const inboxHtml = fixture('inbox-list.html');
 
-const dirs: string[] = [];
-afterEach(() => {
-  for (const dir of dirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
-});
+const tmp = useTempDir();
 
 interface StubOptions {
   cookieValue?: string;
@@ -29,11 +27,9 @@ interface StubOptions {
   inboxCardsAppearWhenWaited?: boolean;
 }
 
-class StubChannel implements CdpChannel {
+class StubChannel extends FakeCdpChannel {
   readonly sent: CdpRequest[] = [];
   cookieReads = 0;
-  private handler: ((msg: CdpResponse) => void) | null = null;
-  private eventHandler: ((msg: CdpEvent) => void) | null = null;
   private url = 'https://www.linkedin.com/feed/';
   private readonly cookieValue: string;
   private readonly htmlOverride?: string;
@@ -47,6 +43,7 @@ class StubChannel implements CdpChannel {
   private mouseSpec: unknown = undefined;
 
   constructor(opts: StubOptions = {}) {
+    super();
     this.cookieValue = opts.cookieValue ?? 'x'.repeat(120);
     this.htmlOverride = opts.htmlOverride;
     this.headers = opts.headers ?? ['Dana Reed'];
@@ -65,16 +62,6 @@ class StubChannel implements CdpChannel {
     }
     const result = this.resultFor(msg);
     Promise.resolve().then(() => this.handler?.({ id: msg.id, result }));
-  }
-
-  onResponse(cb: (msg: CdpResponse) => void): () => void {
-    this.handler = cb;
-    return () => { this.handler = null; };
-  }
-
-  onEvent(cb: (msg: CdpEvent) => void): () => void {
-    this.eventHandler = cb;
-    return () => { this.eventHandler = null; };
   }
 
   navigations(): string[] {
@@ -153,8 +140,7 @@ class StubChannel implements CdpChannel {
 }
 
 function browserFor(opts: StubOptions = {}): { browser: CdpExtensionBrowser; channel: StubChannel } {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jobhunt-cdp-reads-'));
-  dirs.push(dir);
+  const dir = tmp.dir;
   const channel = new StubChannel(opts);
   const browser = new CdpExtensionBrowser(createCdpTransport(channel), { artifactsDir: dir, now: opts.now, jobPagePause: async () => undefined });
   return { browser, channel };

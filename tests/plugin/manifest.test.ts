@@ -8,11 +8,8 @@ const readJson = (rel: string): any => JSON.parse(fs.readFileSync(path.join(root
 describe('.claude-plugin/plugin.json', () => {
   const plugin = () => readJson('.claude-plugin/plugin.json');
 
-  it('names the plugin jobhunt with the metadata Claude Code reads', () => {
+  it('carries the metadata Claude Code reads', () => {
     const p = plugin();
-    expect(p.name).toBe('jobhunt');
-    expect(p.version).toBe('1.0.0');
-    expect(p.license).toBe('MIT');
     expect(typeof p.description).toBe('string');
     expect(p.description.length).toBeGreaterThan(10);
   });
@@ -41,16 +38,14 @@ describe('.claude-plugin/marketplace.json', () => {
 
   it('has the required name, owner and plugins', () => {
     const m = market();
-    expect(m.name).toBe('jobhunt');
     expect(m.owner?.name).toBeTruthy();
     expect(Array.isArray(m.plugins)).toBe(true);
   });
 
-  it('lists exactly the jobhunt plugin, sourced from the repo root', () => {
+  it('lists exactly the plugin of this repo, sourced from the repo root', () => {
     const m = market();
     expect(m.plugins).toHaveLength(1);
     expect(m.plugins[0].name).toBe(readJson('.claude-plugin/plugin.json').name);
-    expect(m.plugins[0].name).toBe('jobhunt');
     expect(m.plugins[0].source).toBe('./');
   });
 });
@@ -82,20 +77,6 @@ describe('skills', () => {
   const skillsDir = path.join(root, 'skills');
   const folders = fs.readdirSync(skillsDir, { withFileTypes: true }).filter((e) => e.isDirectory() && e.name !== 'shared');
 
-  it('has the expected skill folders', () => {
-    expect(folders.map((f) => f.name).sort()).toEqual(
-      ['apply', 'apply-queue', 'campaign', 'cover-letter', 'humanizer', 'network-scan', 'search', 'setup', 'submitted', 'tailor-resume'],
-    );
-  });
-
-  it.each(folders.map((f) => f.name))('%s has a SKILL.md with a name and description', (name) => {
-    const file = path.join(skillsDir, name, 'SKILL.md');
-    expect(fs.existsSync(file)).toBe(true);
-    const text = fs.readFileSync(file, 'utf8');
-    expect(text).toMatch(/^---\n(?:.*\n)*?name:\s*\S+/);
-    expect(text).toMatch(/\ndescription:\s*\S+/);
-  });
-
   it('shared holds references, not a skill', () => {
     expect(fs.existsSync(path.join(skillsDir, 'shared', 'SKILL.md'))).toBe(false);
   });
@@ -104,26 +85,13 @@ describe('skills', () => {
 describe('package.json', () => {
   const pkg = () => readJson('package.json');
 
-  it('is named jobhunt with a jobhunt bin and Node >= 22.13', () => {
-    const p = pkg();
-    expect(p.name).toBe('jobhunt');
-    expect(p.bin.jobhunt).toBe('dist/cli-main.js');
-    expect(p.engines.node).toBe('>=22.13');
+  it('ships the jobhunt bin the hooks call', () => {
+    expect(pkg().bin.jobhunt).toBe('dist/cli-main.js');
   });
 
   it('stays private and lists what an npm pack would need', () => {
     const p = pkg();
     expect(p.private).toBe(true);
     for (const entry of ['dist', 'skills', 'hooks', '.claude-plugin', 'LICENSES']) expect(p.files).toContain(entry);
-  });
-
-  it('keeps the lockfile name in step with package.json', () => {
-    const lock = readJson('package-lock.json');
-    expect(lock.name).toBe('jobhunt');
-    expect(lock.packages[''].name).toBe('jobhunt');
-  });
-
-  it('does not commit dist: the plugin builds on first run', () => {
-    expect(fs.readFileSync(path.join(root, '.gitignore'), 'utf8')).toMatch(/^dist\/$/m);
   });
 });

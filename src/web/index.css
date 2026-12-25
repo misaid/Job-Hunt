@@ -69,34 +69,6 @@
   --lmcp-chart-funnel-5: color-mix(in srgb, var(--jh-accent) 40%, var(--jh-surface));
 }
 
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --lmcp-chart-1: var(--jh-ink);
-    --lmcp-chart-2: color-mix(in srgb, var(--jh-ink) 74%, var(--jh-surface));
-    --lmcp-chart-3: color-mix(in srgb, var(--jh-ink) 54%, var(--jh-surface));
-    --lmcp-chart-4: color-mix(in srgb, var(--jh-ink) 38%, var(--jh-surface));
-    --lmcp-chart-5: color-mix(in srgb, var(--jh-ink) 24%, var(--jh-surface));
-    --lmcp-chart-funnel-1: color-mix(in srgb, var(--jh-accent) 100%, var(--jh-surface));
-    --lmcp-chart-funnel-2: color-mix(in srgb, var(--jh-accent) 82%, var(--jh-surface));
-    --lmcp-chart-funnel-3: color-mix(in srgb, var(--jh-accent) 66%, var(--jh-surface));
-    --lmcp-chart-funnel-4: color-mix(in srgb, var(--jh-accent) 52%, var(--jh-surface));
-    --lmcp-chart-funnel-5: color-mix(in srgb, var(--jh-accent) 40%, var(--jh-surface));
-  }
-}
-
-:root[data-theme="dark"] {
-  --lmcp-chart-1: var(--jh-ink);
-  --lmcp-chart-2: color-mix(in srgb, var(--jh-ink) 74%, var(--jh-surface));
-  --lmcp-chart-3: color-mix(in srgb, var(--jh-ink) 54%, var(--jh-surface));
-  --lmcp-chart-4: color-mix(in srgb, var(--jh-ink) 38%, var(--jh-surface));
-  --lmcp-chart-5: color-mix(in srgb, var(--jh-ink) 24%, var(--jh-surface));
-  --lmcp-chart-funnel-1: color-mix(in srgb, var(--jh-accent) 100%, var(--jh-surface));
-  --lmcp-chart-funnel-2: color-mix(in srgb, var(--jh-accent) 82%, var(--jh-surface));
-  --lmcp-chart-funnel-3: color-mix(in srgb, var(--jh-accent) 66%, var(--jh-surface));
-  --lmcp-chart-funnel-4: color-mix(in srgb, var(--jh-accent) 52%, var(--jh-surface));
-  --lmcp-chart-funnel-5: color-mix(in srgb, var(--jh-accent) 40%, var(--jh-surface));
-}
-
 @theme inline {
   --color-scrim: var(--jh-scrim);
   --color-background: var(--lmcp-background);
@@ -208,9 +180,7 @@ html { -webkit-tap-highlight-color: transparent; }
 }
 
 /*
- * One sizing scale for every page. Before this each view picked its own numbers (section gaps of 10, 12 or 16px, card
- * padding from 12 to 24px, toolbar buttons at 32px beside others at 36px, card headings at 14, 16 or 18px). Every page
- * now reads these:
+ * One sizing scale for every page:
  *  - one container for the whole app: 80rem (--jh-page, gutters included; 1232px of content at 1280 and above) with a
  *    16px gutter on a phone and 24px from sm up. The header, the tab bar and every page use it, so nothing changes width
  *    between tabs. It is wide enough for the Board's five columns, Outreach's queue and thread, and Chat's list and
@@ -254,7 +224,6 @@ html { -webkit-tap-highlight-color: transparent; }
  */
 .thread-window[data-more="true"] { mask-image: linear-gradient(to bottom, transparent, #000 1.5rem); }
 
-/* The "nothing here" line inside a panel: a quiet, bounded box instead of floating text. */
 .empty {
   border: 1px dashed var(--lmcp-border);
   border-radius: 0.75rem;
@@ -262,16 +231,11 @@ html { -webkit-tap-highlight-color: transparent; }
   text-align: center;
 }
 
-/*
- * Motion tokens. One set of curves for every CSS transition in the app; the
- * motion/react springs elsewhere stay as they are.
- */
 :root {
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
 }
 
-/* Panel settling is spatial motion; reduced motion keeps the cross-fade but removes the rise. */
 @media (prefers-reduced-motion: reduce) {
   [data-view-panel],
   [data-chat-panel] {
@@ -279,11 +243,6 @@ html { -webkit-tap-highlight-color: transparent; }
   }
 }
 
-/*
- * Press feedback: a button answers the click with a small, quick squeeze.
- * Subtle on purpose (0.97) because these are pressed many times a day. Drag
- * handles (touch-none) and disabled buttons are left alone.
- */
 @media (hover: hover) and (pointer: fine) {
   button:not(:disabled, .touch-none) {
     transition-property: transform, color, background-color, border-color, opacity;
@@ -296,7 +255,6 @@ html { -webkit-tap-highlight-color: transparent; }
   button:not(:disabled, .touch-none):active { transform: scale(0.97); transition: transform 160ms var(--ease-out); }
 }
 
-/* First-time and empty screens get a short settle instead of appearing flat. */
 @keyframes jh-settle {
   from { opacity: 0; transform: translateY(8px); }
   to { opacity: 1; transform: translateY(0); }
@@ -307,13 +265,8 @@ html { -webkit-tap-highlight-color: transparent; }
   button:not(:disabled):active { transform: none; }
 }
 @keyframes jh-fade { from { opacity: 0; } to { opacity: 1; } }
-/* A loading notice waits 250ms before it fades in, so a fast answer never flashes it. */
 .enter-late { animation: jh-fade 200ms var(--ease-out) 250ms both; }
 
-/*
- * Command palette: the scrim fades and the panel eases in from just under its final size, 140ms. Short on purpose,
- * it opens from a key press all day. Reduced motion keeps the fade only.
- */
 @keyframes jh-palette-in { from { opacity: 0; transform: scale(0.985) translateY(-4px); } to { opacity: 1; transform: none; } }
 .palette-scrim { animation: jh-fade 120ms var(--ease-out) both; }
 .palette-panel { animation: jh-palette-in 140ms var(--ease-out) both; }
@@ -322,8 +275,7 @@ html { -webkit-tap-highlight-color: transparent; }
 }
 
 /*
- * Tooltips: a quick fade and a small scale from the trigger. The old classes came from a plugin that
- * was never installed, so they did nothing. A tooltip that opens while another is showing
+ * Tooltips: a quick fade and a small scale from the trigger. A tooltip that opens while another is showing
  * (data-state="instant-open") skips the motion, so sweeping across a toolbar stays calm.
  */
 @keyframes jh-tooltip-in { from { opacity: 0; transform: scale(0.97); } to { opacity: 1; transform: scale(1); } }
@@ -374,14 +326,13 @@ button.say-hi-card:not(:disabled, .touch-none) {
 .chart-reveal[data-reveal="left"] { animation-name: jh-reveal-left; }
 .chart-reveal[data-reveal="up"] { animation-name: jh-reveal-up; }
 .chart-reveal[data-reveal="down"] { animation-name: jh-reveal-down; }
-/* Switching metric or order replays the wipe; that is a repeated action, so it is quicker. */
 .chart-reveal[data-replay="true"] { animation-duration: 260ms; }
 @media (prefers-reduced-motion: reduce) {
   .chart-reveal { animation: jh-fade 200ms var(--ease-out) backwards; }
 }
 
 /*
- * UI pass motion. Everything here answers how often it is seen:
+ * Everything here answers how often it is seen:
  *  - a pane or a group of tiles appearing: a short rise, once per visit (occasional);
  *  - a bar that holds a number grows from its left edge once (the number is the content, the bar only arrives);
  *  - a status line that changes text swaps with a touch of blur so the two strings never read as two objects.
@@ -410,7 +361,6 @@ button.say-hi-card:not(:disabled, .touch-none) {
   .grow-x { animation: none; }
 }
 
-/* The settings save bar: always in place; unsaved edits lift it and tint its edge. Colour and shadow only. */
 .settings-bar {
   box-shadow: 0 0 0 0 transparent;
   transition-property: border-color, background-color, box-shadow;
@@ -423,7 +373,6 @@ button.say-hi-card:not(:disabled, .touch-none) {
   box-shadow: 0 6px 16px -10px color-mix(in srgb, var(--jh-scrim-ink) 22%, transparent);
 }
 
-/* Say-hi card radio mark: a ring that fills with a dot. Scale starts at 0.6, never 0. */
 .say-hi-dot {
   position: relative; flex: none; width: 16px; height: 16px; border-radius: 999px;
   border: 1.5px solid var(--jh-ink-muted);
@@ -533,12 +482,6 @@ button.say-hi-card:not(:disabled, .touch-none) {
   .tab-rise { animation: none; }
 }
 
-/*
- * Loading skeletons. Bars sit still in a tint of the muted ink; one soft light sweeps across each card or row (a
- * translateX of a gradient layer, nothing else moves), each a beat after the last so it travels down the page.
- * Constant motion, so linear-ish easing and a slow 1.5s loop. Reduced motion keeps the still bars and hides the sweep.
- * The glint is a white wash in light and an ink wash in dark; both come from tokens.
- */
 .skeleton {
   --sk-base: color-mix(in srgb, var(--jh-ink-muted) 20%, transparent);
   --sk-glint: light-dark(color-mix(in srgb, var(--jh-surface) 80%, transparent), color-mix(in srgb, var(--jh-ink) 9%, transparent));
@@ -578,17 +521,7 @@ button.filter-chip:not(:disabled, .touch-none) {
   .scroll-row { padding-block: 0.5rem; margin-block: -0.5rem; }
 }
 
-/*
- * Restraint pass. The canvas is a flat sheet (no ambient wash behind the page), the logo tile and the goal check do not animate,
- * and a board lane heading is plain text on the column with a hairline under it. Colour on the board only ever means something:
- * a fit tone, a stale card, the lane a card is about to drop into.
- */
 
-/*
- * Cards that open something (campaigns): a 1px lift with the hairline darkened under a mouse, a 0.98 press anywhere.
- * The press ignores a press that lands on a button or link inside the card, so Archive does not squeeze the whole card.
- * 200ms ease-out, transform and shadow only; reduced motion keeps the shadow and drops the movement.
- */
 .lift-card { transition: transform 200ms var(--ease-out), box-shadow 150ms var(--ease-out); }
 @media (hover: hover) and (pointer: fine) {
   .lift-card:hover {
@@ -601,7 +534,6 @@ button.filter-chip:not(:disabled, .touch-none) {
   .lift-card:active:not(:has(button:active, a:active)) { transform: none; }
 }
 
-/* A list row you pick (Outreach queue): colour on hover, a hairline on the open one. Colour and shadow only. */
 .pick-row { transition: background-color 150ms ease, box-shadow 150ms var(--ease-out); }
 .pick-row[aria-current="true"] { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--jh-accent-ink) 35%, transparent); }
 
@@ -633,10 +565,8 @@ button.filter-chip:not(:disabled, .touch-none) {
 }
 
 /*
- * Round 4: one card surface.
- * Every card-sized panel wears the same edge: a 1px hairline from the line token plus one short, soft drop (offset and blur, no
- * halo, nothing stacked). Before this each view had its own recipe (none, shadow-sm only, a ring at 60%), so a card on Insights read flatter than
- * the same card on Campaigns. The hairline is what holds a surface on the canvas in the dark theme, where the fill alone is close
+ * One card surface. Every card-sized panel wears the same edge: a 1px hairline from the line token plus one short, soft drop (offset and blur, no
+ * halo, nothing stacked). The hairline is what holds a surface on the canvas in the dark theme, where the fill alone is close
  * to the page. A class that sets its own box-shadow on hover (.lift-card) is more specific and still wins.
  */
 .surface-card {
@@ -645,18 +575,12 @@ button.filter-chip:not(:disabled, .touch-none) {
     0 1px 1px color-mix(in srgb, var(--jh-scrim-ink) 4%, transparent);
 }
 
-/* The card headline face: panels that are not heading elements (the shadcn CardTitle) still use the display font. */
 .card-title { font-family: "Space Grotesk Variable", "DM Sans Variable", ui-sans-serif, system-ui, sans-serif; }
 
-/*
- * A small square that carries one icon (task row state, scheduled tasks heading). The icon colour does the work; the square is the
- * same surface as the row, with no inner hairline.
- */
 .tone-tile { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 1.75rem; height: 1.75rem; border-radius: 0.625rem; }
 .tone-tile > svg { width: 1rem; height: 1rem; }
 
 /*
- * Round 5: agentic patterns.
  * Pixel loader: a 4x4 grid of square cells. A ripple leaves the centre and moves out to the corners (each cell is delayed by its
  * distance from the centre, --d), opacity and a small scale only, on a calm 1.6s loop. The cells are currentColor, so the loader
  * takes the ink of whatever holds it. Under reduced motion it holds one still frame: bright in the middle, dimmer toward the
@@ -669,10 +593,6 @@ button.filter-chip:not(:disabled, .touch-none) {
   .px-cell { animation: jh-px 1.6s var(--ease-in-out) infinite backwards; animation-delay: calc(var(--d, 0) * 0.15s); }
 }
 
-/*
- * A disclosure that opens by growing a grid row from 0fr to 1fr (no height measuring) while it fades in. 200ms ease-out;
- * reduced motion opens it at once. The bars inside grow with .grow-x once the content is mounted.
- */
 .disclose { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows 200ms var(--ease-out), opacity 150ms var(--ease-out); }
 .disclose[data-open="true"] { grid-template-rows: 1fr; opacity: 1; }
 .disclose > * { min-height: 0; overflow: hidden; }
@@ -680,11 +600,6 @@ button.filter-chip:not(:disabled, .touch-none) {
   .disclose { transition: none; }
 }
 
-/*
- * Chat tab, set against the frontier chat pages. One centred reading column (46rem) for the thread and the composer; the
- * assistant's answer is unboxed prose, your message a quiet tinted block. Hover washes are for real pointers only. The
- * trace chevron turns a quarter when the step rail opens; from the keyboard (data-instant) nothing moves.
- */
 :root { --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1); }
 .chat-col { width: 100%; max-width: 46rem; margin-inline: auto; padding: 1.5rem 1rem 2rem; }
 .chat-col-compact { max-width: none; padding: 0.875rem 0.75rem 1rem; }
@@ -700,10 +615,8 @@ button.filter-chip:not(:disabled, .touch-none) {
 .chat-chev[data-open="true"] { transform: rotate(90deg); }
 .chat-trace-line[data-instant="true"] .chat-chev { transition: none; }
 .disclose[data-instant="true"] { transition: none; }
-/* The step rail: a hairline down the left, a row per tool call. */
 .chat-rail { position: relative; margin: 0.25rem 0 0 0.4375rem; padding: 0.125rem 0 0.125rem 1rem; }
 .chat-rail::before { content: ""; position: absolute; left: 0; top: 0.25rem; bottom: 0.25rem; width: 1px; background-color: var(--jh-line); }
-/* "Running tools": a soft light passes over the words while the run goes. Decorative; reduced motion holds it still. */
 @keyframes jh-shimmer { from { mask-position: 150% 0; } to { mask-position: -50% 0; } }
 @media (prefers-reduced-motion: no-preference) {
   .chat-shimmer {
@@ -712,7 +625,6 @@ button.filter-chip:not(:disabled, .touch-none) {
     animation: jh-shimmer 1.6s linear infinite;
   }
 }
-/* Scrolled up while a reply grows: a round button back to the latest, centred over the composer. */
 .chat-latest {
   position: absolute; left: 50%; bottom: 0.75rem; z-index: 2; translate: -50% 0;
   display: inline-flex; width: 2.25rem; height: 2.25rem; align-items: center; justify-content: center; border-radius: 999px;
@@ -721,7 +633,6 @@ button.filter-chip:not(:disabled, .touch-none) {
   animation: jh-fade 150ms var(--ease-out);
 }
 .chat-latest:focus-visible { outline: 2px solid var(--jh-accent-ink); outline-offset: 2px; }
-/* The composer: a large rounded field, the focus edge in the neutral accent. */
 .chat-composer {
   display: block; border-radius: 1.5rem; background-color: var(--jh-surface); padding: 0.625rem 0.625rem 0.5rem 0.75rem;
   box-shadow: 0 0 0 1px var(--jh-line);
@@ -734,7 +645,6 @@ button.filter-chip:not(:disabled, .touch-none) {
   box-shadow: 0 0 0 1px var(--jh-line);
 }
 .chat-starter:focus-visible { outline: 2px solid var(--jh-accent-ink); outline-offset: 2px; }
-/* The chat list (the Chat tab's side list and the buddy's menu): group labels and rows. */
 .chat-list-head { padding: 0 0.625rem 0.25rem; font-size: 0.75rem; font-weight: 700; color: var(--jh-ink-muted); font-family: inherit; }
 .chat-list-row { display: block; width: 100%; min-height: 2.75rem; padding: 0.4375rem 0.625rem; border-radius: 0.75rem; text-align: left; }
 .chat-list-pick { outline: none; transition: background-color 150ms var(--ease-out); }
@@ -764,7 +674,6 @@ button.filter-chip:not(:disabled, .touch-none) {
   .chat-soft:hover, .chat-icon-btn:not(:disabled):hover { background-color: var(--jh-surface-2); color: var(--jh-ink); }
   .chat-cta:not(:disabled):hover { background-color: var(--jh-accent-ink); }
 }
-/* The run details popover: grows from its (i) button, above the composer. From the keyboard it appears at once. */
 .run-pop {
   position: absolute; bottom: calc(100% + 0.5rem); left: -0.25rem; z-index: 30; width: min(18rem, calc(100vw - 2.5rem));
   padding: 0.75rem 0.875rem 0.875rem; border-radius: 1rem; background-color: var(--jh-surface); outline: none;
@@ -774,7 +683,6 @@ button.filter-chip:not(:disabled, .touch-none) {
   @starting-style { opacity: 0; transform: scale(0.95) translateY(4px); }
 }
 .run-pop[data-instant="true"] { transition: none; }
-/* The phone's chat options menu: same surface and depth as the run popover, but it grows from the top-right into the thread. */
 .chat-options-pop {
   position: absolute; top: calc(100% + 0.5rem); right: 0; z-index: 30; width: min(18rem, calc(100vw - 2.5rem));
   max-height: calc(100dvh - env(safe-area-inset-top) - var(--jh-nav-clear) - 4.5rem);
@@ -791,16 +699,9 @@ button.filter-chip:not(:disabled, .touch-none) {
   padding: 0.375rem 0.5rem; color: var(--jh-ink); font-size: 0.875rem; font-weight: 600; text-align: left; outline: none;
 }
 .chat-option-row:focus-visible { box-shadow: inset 0 0 0 2px var(--jh-accent-ink); }
-/*
- * The chat frame: the side list and the thread fill the screen under the page bar, like a chat page, with a floor for
- * short windows. On a phone the list is a drawer that slides in from the left over a scrim (iOS drawer curve, 260ms in,
- * 200ms out), opened from the thread header; from the keyboard it appears at once.
- */
 /* --chat-top is where the frame starts on the page (measured in Chat.tsx, since a busy-browser note or a wrapped header moves it). */
 .chat-frame { height: clamp(26rem, calc(100dvh - var(--chat-top, 13.5rem) - var(--jh-nav-clear) - 1.25rem), 64rem); }
 .chat-scrim { display: none; }
-/* Phone chat is the screen: no brand header, no page bar, no gutters, no card edge. The thread and composer fill the
-   space between the safe area and the floating section bar. The same page at md and up keeps every one of those things. */
 @media (max-width: 767px) {
   /* A column, so the disconnected notice (when present) takes its natural height and the thread takes the rest. */
   .page-shell.chat-immersive {
@@ -830,20 +731,14 @@ button.filter-chip:not(:disabled, .touch-none) {
 }
 @media (prefers-reduced-motion: reduce) {
   .chat-chev, .run-pop, .chat-trace-line { transition: none; }
-  /* Keep a short cross-fade for comprehension, but drop the popover's scale and lift. */
   .chat-options-pop { transform: none; transition: opacity 120ms ease; }
   .chat-latest { animation: none; }
 }
-/* Reduced motion, phone drawer only: it fades instead of sliding. From md up the list is a plain column and always shown. */
 @media (prefers-reduced-motion: reduce) and (max-width: 767px) {
   .chat-side { transition: opacity 200ms ease, visibility 0s linear 200ms !important; transform: none !important; opacity: 0; }
   .chat-side[data-open="true"] { opacity: 1; transition: opacity 200ms ease !important; }
 }
 
-/*
- * Markdown in chat answers (react-markdown, see Markdown.tsx), in the thread column's type: 15px on 1.7, headings
- * scaled for a message (not a page), code in a scrolling well with its own copy button, tables in a sideways scroller.
- */
 .md { font-size: 0.9375rem; line-height: 1.7; color: var(--jh-ink); overflow-wrap: anywhere; }
 .md-compact { font-size: 0.875rem; line-height: 1.6; }
 .md-inline { font-size: inherit; line-height: inherit; color: inherit; }
@@ -875,13 +770,6 @@ button.filter-chip:not(:disabled, .touch-none) {
 .md th { font-weight: 700; color: var(--jh-ink-muted); }
 .md del { color: var(--jh-ink-muted); }
 
-/*
- * Chat buddy: the brand tile fixed bottom-right (above the phone's section bar, inside the safe area), and the popover that
- * grows from its corner (scale .95 and opacity, 200ms in, 140ms out, origin bottom right; never from the centre or from
- * zero). Opened from the keyboard it skips the motion (data-instant). Moods animate transform and opacity only: the face
- * breathes and the spark turns while a run streams; under reduced motion the spark rests turned and a ring marks the run.
- * While the buddy is on screen, --jh-buddy-clear lifts the page's bottom padding and the settings save bar clear of it.
- */
 :root {
   --buddy-size: 3.25rem;
   --buddy-right: max(1rem, env(safe-area-inset-right));
@@ -917,7 +805,6 @@ button.filter-chip:not(:disabled, .touch-none) {
 [data-mood="working"] .buddy-spark { animation: buddy-spin 1.6s linear infinite; }
 @keyframes buddy-breathe { 50% { transform: scale(0.94); } }
 @keyframes buddy-spin { to { transform: rotate(360deg); } }
-/* A finished answer waiting unread: one small plain dot on the tile's corner (never a number). It fades in, no bounce. */
 .buddy-dot {
   position: absolute; top: -0.1875rem; right: -0.1875rem; width: 0.875rem; height: 0.875rem; border-radius: 999px;
   background: var(--jh-coral-ink); box-shadow: 0 0 0 2.5px var(--jh-canvas);
@@ -943,7 +830,6 @@ button.filter-chip:not(:disabled, .touch-none) {
 }
 .buddy-pop[data-open="true"] { opacity: 1; transform: none; pointer-events: auto; transition-duration: 200ms; }
 .buddy-pop[data-instant="true"] { transition: none; }
-/* Header: the mini tile, the open chat's title (it opens the recent chats), then new, expand and close. */
 .buddy-head { position: relative; display: flex; align-items: center; gap: 0.5rem; padding: 0.625rem 0.625rem 0.625rem 0.875rem; box-shadow: inset 0 -1px 0 var(--jh-line); }
 .buddy-switch {
   display: inline-flex; max-width: 100%; align-items: center; gap: 0.25rem; border-radius: 0.6rem; padding: 0.125rem 0.375rem;
@@ -975,11 +861,6 @@ button.filter-chip:not(:disabled, .touch-none) {
   [data-mood="working"].buddy { box-shadow: 0 0 0 2px var(--jh-canvas), 0 0 0 4px var(--jh-accent); }
 }
 
-/*
- * Settings, Appearance: the palette picker. Each option is a radio (a small picture of the palette, then its name and a
- * line about it). The picked one wears a 2px accent edge; families show both halves with the active one underlined and
- * named in muted type, so colour is never the only cue. Border and shadow only, 150ms; hover for real pointers.
- */
 .palette-option {
   display: flex; flex-direction: column; justify-content: flex-start; padding: 0.5rem; border-radius: 1rem; text-align: left; background-color: var(--jh-surface);
   box-shadow: 0 0 0 1px var(--jh-line);

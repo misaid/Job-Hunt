@@ -1,6 +1,7 @@
 import { loadConfig } from '../config.js';
 import { decideFormGate, type FormGateInput } from '../hook/form-gate.js';
 import type { CliIo } from './io.js';
+import { errorText } from '../util.js';
 
 // Import rule: this module is in the CLI import graph, so it may reach only src/hook/form-gate.ts,
 // src/humanize/ledger.ts, src/config.ts and src/errors.ts. Never node:sqlite.
@@ -45,7 +46,7 @@ export async function hookCommand(args: string[], io: CliIo): Promise<number> {
     io.err(decision.message);
     return 2;
   } catch (err) {
-    io.err(`jobhunt hook form-gate: ${err instanceof Error ? err.message : String(err)}; allowing.`);
+    io.err(`jobhunt hook form-gate: ${errorText(err)}; allowing.`);
     return 0;
   }
 }

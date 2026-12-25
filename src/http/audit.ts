@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { ClientName } from './clients.js';
+import { errorText } from '../util.js';
 
 export interface AuditEntry {
   at: string;
@@ -19,6 +20,6 @@ export function appendAudit(dataDir: string, entry: AuditEntry): void {
     fs.appendFileSync(file, `${JSON.stringify(entry)}\n`, { mode: 0o600 });
     fs.chmodSync(file, 0o600);
   } catch (err) {
-    console.error(`audit log write failed: ${err instanceof Error ? err.message : String(err)}`);
+    console.error(`audit log write failed: ${errorText(err)}`);
   }
 }

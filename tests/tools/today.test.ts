@@ -1,30 +1,23 @@
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { StateFile } from '../../src/store/state.js';
-import { Store } from '../../src/store/repository.js';
+import { beforeEach, describe, expect, it } from 'vitest';
 import type { Deps } from '../../src/deps.js';
 import { clearTodayItem, getToday, snoozePersonTool, unsnoozePersonTool } from '../../src/tools/today.js';
+import { useTempStore } from '../helpers/temp.js';
+import { testDeps } from '../helpers/deps.js';
 
 const NOW = new Date('2026-10-19T12:00:00Z');
-let dir: string;
-let store: Store;
+const tmp = useTempStore(() => NOW);
 let deps: Deps;
 
 beforeEach(() => {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lmcp-'));
-  store = new Store({ stateFile: new StateFile(path.join(dir, 'state.json')), now: () => NOW });
   const browser = new Proxy({}, { get: () => { throw new Error('the browser must not be used'); } });
-  deps = { store, browser: browser as never, config: { dataDir: dir } as never, now: () => NOW, sleep: async () => undefined, random: () => 0.5 };
+  deps = testDeps({ store: tmp.store, browser, config: { dataDir: tmp.dir }, now: () => NOW });
 });
-afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 function seedDraft() {
-  const campaign = store.createCampaign({ company: 'Acme', roleTitle: 'SWE', jobDescription: 'jd' });
-  const person = store.upsertPerson({ profileSlug: 'dana', name: 'Dana Reed', headline: 'Engineer', company: 'Acme', profileUrl: 'https://www.linkedin.com/in/dana', degree: 2 });
-  store.appendInteraction({ type: 'message_prepared', personId: person.id, campaignId: campaign.id });
-  const approval = store.createApproval({ kind: 'message', payload: { personId: person.id, profileSlug: 'dana', campaignId: campaign.id, text: 'Hi' }, preview: 'Hi' });
+  const campaign = tmp.store.createCampaign({ company: 'Acme', roleTitle: 'SWE', jobDescription: 'jd' });
+  const person = tmp.store.upsertPerson({ profileSlug: 'dana', name: 'Dana Reed', headline: 'Engineer', company: 'Acme', profileUrl: 'https://www.linkedin.com/in/dana', degree: 2 });
+  tmp.store.appendInteraction({ type: 'message_prepared', personId: person.id, campaignId: campaign.id });
+  const approval = tmp.store.createApproval({ kind: 'message', payload: { personId: person.id, profileSlug: 'dana', campaignId: campaign.id, text: 'Hi' }, preview: 'Hi' });
   return { campaign, person, approval };
 }
 
@@ -42,14 +35,14 @@ describe('clear_today_item', () => {
     const { person, approval } = seedDraft();
     const result = await clearTodayItem(deps, { rung: 'drafted_unsent', personId: person.id });
     expect(result).toMatchObject({ cleared: 1, canceledApprovals: [approval.id] });
-    expect(store.getApproval(approval.id).canceledAt).toBeDefined();
+    expect(tmp.store.getApproval(approval.id).canceledAt).toBeDefined();
     expect((await getToday(deps)).pendingApprovals).toBe(0);
   });
 
   it('returns cleared 0 for a person who is not on the rung, and rejects an unknown person', async () => {
     const { person, approval } = seedDraft();
     expect((await clearTodayItem(deps, { rung: 'followups_due', personId: person.id })).cleared).toBe(0);
-    expect(store.getApproval(approval.id).canceledAt).toBeUndefined();
+    expect(tmp.store.getApproval(approval.id).canceledAt).toBeUndefined();
     await expect(clearTodayItem(deps, { rung: 'drafted_unsent', personId: 'per_missing' })).rejects.toMatchObject({ code: 'NOT_FOUND' });
   });
 });

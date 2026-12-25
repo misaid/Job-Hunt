@@ -120,7 +120,6 @@ export function createDashboardActions(
     // Track the new approval first, so a failure below never leaves it pending and untracked.
     own(personId, prepared.approvalId);
     // Only now that the new approval exists: a failed prepare must never cancel a good earlier one.
-    const now = deps.now().getTime();
     for (const id of cancelable) {
       const a = deps.store.getApproval(id);
       if (!a.usedAt && !a.canceledAt) {

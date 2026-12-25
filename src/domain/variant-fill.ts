@@ -1,4 +1,5 @@
 import { unresolvedPlaceholders } from './validation.js';
+import { escapeRegExp } from '../util.js';
 
 /** What a saved first-message template is filled from. A null value is never invented. */
 export interface VariantFillContext {
@@ -19,10 +20,6 @@ const BRACKET_TOKEN =
 
 /** Any other bracketed word or phrase a template author left for the owner to write. */
 const ANY_BRACKET_TOKEN = /\[[^\][\n]+\]/g;
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
 
 function present(value: string | null): string | null {
   const trimmed = value?.trim();

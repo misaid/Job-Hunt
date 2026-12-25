@@ -2,7 +2,6 @@ import type { SettingsPayload } from '../../shared/api-contract.js';
 
 type Settings = SettingsPayload['settings'];
 
-/** The settings form while it is being edited: a number box may be empty (a cleared field), never silently 0. */
 export type SettingsForm = { [K in keyof Settings]: Settings[K] extends number ? Settings[K] | '' : Settings[K] };
 
 const LABELS: Partial<Record<keyof Settings, string>> = {
@@ -23,7 +22,6 @@ const LABELS: Partial<Record<keyof Settings, string>> = {
   followUpAfterDays: 'Follow-up after',
 };
 
-/** What to POST: every number filled in, or the labels of the fields still empty. */
 export function settingsRequest(form: SettingsForm): { ok: true; settings: Settings } | { ok: false; missing: string[] } {
   // Only the number fields can be "empty"; an empty timezone is valid (it means the host zone).
   const missing = (Object.keys(LABELS) as (keyof Settings)[])

@@ -6,11 +6,9 @@ export interface MediaCellProps {
   mediaKey: string | null;
   label: string;
   className?: string;
-  /** See Media: a ring colour around the avatar. */
   ring?: string | null;
 }
 
-/** A picture or a monogram, beside the name it belongs to. */
 export function MediaCell({ kind, mediaKey, label, className, ring }: MediaCellProps) {
   return (
     <span className={cn('with-media flex min-w-0 items-center gap-2', className)}>

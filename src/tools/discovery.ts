@@ -289,7 +289,7 @@ export async function checkReplies(deps: Deps, input: { personId: string; campai
     const now = deps.now();
     // Scroll back to the top within the existing caps. Stopping at the stored anchor hid messages sent outside the app that sat before it:
     // the merge never saw them, so they were never recorded. A store that cannot keep the sync (a scheduled routine's guarded store) still
-    // reads the visible window alone, as the old single-window read did, instead of scrolling to the caps and discarding the result.
+    // reads the visible window alone instead of scrolling to the caps and discarding the result.
     const read = deps.store.canSyncThread === false
       ? await deps.browser.readThreadFull(person.profileSlug, person.name)
       : await deps.browser.readThreadFull(person.profileSlug, person.name, {});
@@ -680,44 +680,44 @@ export async function clearFollowUp(deps: Deps, input: { personId?: string; camp
 }
 
 export function registerDiscoveryTools(server: McpServer, deps: Deps): void {
-  registerTool(server, deps, 'auth_status', 'Check whether the stored LinkedIn session is usable.', z.object({}), authStatus);
-  registerTool(server, deps, 'search_people', 'Search LinkedIn for people at a company and rank them. Read-only. 1st, 2nd and 3rd-degree people are kept by default; pass includeConnections, includeSecondDegree or includeThirdDegree as false to drop a degree. droppedByDegree counts who the filter removed.', z.object({
+  registerTool(server, deps, 'auth_status', 'Check whether the stored LinkedIn session is usable. For a check that never opens the browser, use mcp_status.', z.object({}), authStatus);
+  registerTool(server, deps, 'search_people', 'Find and rank LinkedIn people at a company, from campaignId or from company plus roleTitle. Read-only. All three degrees are kept unless the matching include flag is false; droppedByDegree counts who the flags removed.', z.object({
     campaignId: z.string().optional(), company: z.string().optional(), roleTitle: z.string().optional(),
     includeConnections: z.boolean().optional(), includeSecondDegree: z.boolean().optional(), includeThirdDegree: z.boolean().optional(), limit: z.number().int().min(1).max(100).optional(),
   }), searchPeople);
-  registerTool(server, deps, 'list_targets', 'List ranked targets for a campaign.', z.object({
+  registerTool(server, deps, 'list_targets', 'List a campaign\'s stored targets, ranked. Reads stored data only; search_people finds new people.', z.object({
     campaignId: z.string(), status: z.enum(['new', 'requested', 'connected', 'not_reached_out', 'messaged', 'replied', 'skipped', 'unknown', 'email_required']).optional(),
     minScore: z.number().optional(), limit: z.number().int().min(1).optional(),
   }), listTargets);
-  registerTool(server, deps, 'list_connections', 'Run a live LinkedIn people search through the shared browser for your 1st-degree connections at a company, save the people it finds, and return them with when you last had contact. This is not a read of stored data (use list_targets or get_person for that); it takes a turn in the browser queue. Read-only on LinkedIn.', z.object({
+  registerTool(server, deps, 'list_connections', 'Live LinkedIn search for your 1st-degree connections at a company: saves the people it finds and returns them with when you last had contact. Read-only on LinkedIn, but it takes a turn in the browser queue. For stored data use list_targets or get_person.', z.object({
     company: z.string(), campaignId: z.string().optional(),
   }), listConnections);
-  registerTool(server, deps, 'check_accepted_connections', 'Refresh pending invitations and report who accepted. Without limit, every pending target is checked in one browser hold. An optional limit caps the targets checked (least recently verified first) and notChecked says how many were left for later. since is an ISO date that keeps only invitations sent on or after it.', z.object({
+  registerTool(server, deps, 'check_accepted_connections', 'Refresh pending invitations and report who accepted. By default every pending target is checked in one browser hold; limit checks the least recently verified first and notChecked counts the rest. since (ISO date) keeps only invitations sent on or after it.', z.object({
     campaignId: z.string().optional(), since: z.string().optional(), limit: z.number().int().min(1).max(100).optional(),
   }), checkAcceptedConnections);
-  registerTool(server, deps, 'get_outreach_context', 'Everything needed to draft: person, campaign JD, profile, follow-up state, the conversation (whole saved thread, overall sentiment, any newer preview), your sent messages, variants, limits, and pacing.', z.object({
+  registerTool(server, deps, 'get_outreach_context', 'Everything needed to draft for one person: the person, campaign job description, profile, follow-up state, the saved conversation (whole thread, overall sentiment, any newer preview), your sent messages, variants, limits and pacing.', z.object({
     personId: z.string(), campaignId: z.string().optional(),
     refreshContext: z.enum(REFRESH_MODES).default('auto').describe("Default 'auto': may read the person's profile and recent activity from LinkedIn (read-only) when stored context is stale. 'force' always re-reads; 'never' uses stored data only."),
   }), (d, input) => getOutreachContext(d, { personId: input.personId, ...(input.campaignId ? { campaignId: input.campaignId } : {}), refresh: input.refreshContext }));
-  registerTool(server, deps, 'check_inbox', 'Look at the LinkedIn Messaging list (the Focused inbox only) for new replies from connected people you track (messaged, or a campaign target). Read-only and does NOT open any conversation, so nothing is marked as read. Returns who replied and the latest snippet only; it also repairs an earlier message send left unconfirmed when the list proves the message is there (the latest message in that one-to-one conversation is yours and matches the text), and reports it in confirmedSends, with stillUnconfirmed listing sends it could not prove, which it never marks as not sent; conversations that do not match a tracked person are discarded. Follow up with check_replies for ONE person when the user wants to read and answer.', z.object({}), checkInbox);
-  registerTool(server, deps, 'check_replies', 'Open ONE connected person\'s conversation, read it back to the start within the read caps, sync it to the shared history (messages sent outside the app are recorded as sent from outside), and return the inbound messages since your last message. Opening the thread marks it as read on LinkedIn, so personId is required and there is no bulk mode: only call this for a person the user wants to answer now. It sends nothing. It saves the merged conversation on that person so the dashboard shows the whole conversation, and it records the reply (reply_logged, once per inbound message, so re-reading does not double count; replyLogged says whether it just did), so you do not need log_reply for the same message. Rate the whole thread with rate_thread.', checkRepliesSchema, checkReplies);
-  registerTool(server, deps, 'get_person', 'Read one stored person by their internal id: profile, notes, the campaigns they are a target in, the interaction timeline and the saved conversation from the last check_replies. Reads stored data only and never opens LinkedIn (get_outreach_context is the drafting view and may browse).', z.object({ personId: z.string() }), getPerson);
+  registerTool(server, deps, 'check_inbox', 'Scan the LinkedIn Messaging list (Focused inbox only) for new replies from connected people you track. Read-only; no conversation is opened, so nothing is marked read. Returns who replied and the latest snippet. It also settles earlier unconfirmed sends when the list proves them (confirmedSends); stillUnconfirmed lists the rest, which are never marked as not sent. To read and answer one person, use check_replies.', z.object({}), checkInbox);
+  registerTool(server, deps, 'check_replies', 'Open ONE connected person\'s conversation, read it back to the start within the read caps, and sync it to the shared history (messages sent outside the app are recorded as sent from outside). Returns the inbound messages since your last message. Sends nothing, but opening the thread marks it read on LinkedIn, so personId is required and there is no bulk mode: use it only for a person the user wants to answer now. It saves the merged conversation for the dashboard and records each inbound reply once (replyLogged), so do not call log_reply for it. Follow with rate_thread.', checkRepliesSchema, checkReplies);
+  registerTool(server, deps, 'get_person', 'Read one stored person: profile, notes, their campaign targets, the interaction timeline and the conversation saved by the last check_replies. Stored data only; never opens LinkedIn. get_outreach_context is the drafting view and may browse.', z.object({ personId: z.string() }), getPerson);
   registerTool(server, deps, 'set_person_note', 'Store a personalization hook about a person.', z.object({
     personId: z.string(), note: z.string(),
   }), setPersonNote);
-  registerTool(server, deps, 'refresh_people', 'Re-read stored profiles and record job/company changes. Paced and read-only.', z.object({
+  registerTool(server, deps, 'refresh_people', 'Re-read stored profiles from LinkedIn and record job and company changes. Paced and read-only.', z.object({
     campaignId: z.string().optional(), personIds: z.array(z.string()).optional(),
     limit: z.number().int().min(1).max(50).optional(),
   }), refreshPeople);
-  registerTool(server, deps, 'resolve_unknown', 'Resolve a target left "unknown" by an unconfirmed send, after checking LinkedIn yourself.', z.object({
+  registerTool(server, deps, 'resolve_unknown', 'Set the outcome of a target left unknown by an unconfirmed send. Check LinkedIn yourself first.', z.object({
     personId: z.string(), campaignId: z.string().optional(),
     outcome: z.enum(['requested', 'connected', 'not_sent', 'not_reached_out', 'email_required']),
     note: z.string().optional(),
   }), resolveUnknown);
-  registerTool(server, deps, 'clear_accepted_connection', 'Omit personId to list everyone on the "Accepted, say hi" dashboard panel. Pass personId to clear one of them off it (moves their target to not_reached_out), for when you have decided not to message them.', z.object({
+  registerTool(server, deps, 'clear_accepted_connection', 'Omit personId to list the people on the dashboard\'s "Accepted, say hi" panel. With personId, clear that person off it by moving their target to not_reached_out (you decided not to message them). Nothing is sent.', z.object({
     personId: z.string().optional(), campaignId: z.string().optional(), note: z.string().optional(),
   }), clearAcceptedConnection);
-  registerTool(server, deps, 'clear_follow_up', 'Omit personId to list everyone currently due on the "Follow-ups due" dashboard panel. Pass personId to clear one of them off it for this due cycle, without sending anything.', z.object({
+  registerTool(server, deps, 'clear_follow_up', 'Omit personId to list the people due on the dashboard\'s "Follow-ups due" panel. With personId, skip that person\'s follow-up for this due cycle. Nothing is sent. Refused for someone who is not currently due.', z.object({
     personId: z.string().optional(), campaignId: z.string().optional(),
   }), clearFollowUp);
 }

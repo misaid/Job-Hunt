@@ -5,21 +5,13 @@ export type SortDirection = 'asc' | 'desc';
 
 export interface SortHeaderProps {
   label: string;
-  /** Whether this column is the one currently driving the sort. */
   active: boolean;
-  /** Ignored when `active` is false. */
   direction: SortDirection;
   onClick: () => void;
   className?: string;
   align?: 'left' | 'right';
 }
 
-/** A column header that sorts its own table — ascending first, then
- * descending on a second press on the same column. The label is a real button,
- * so the keyboard reaches it, and the header cell carries aria-sort. Always
- * shows an icon (a neutral ⇅ before it's the active column, then ↑/↓) so it
- * reads as sortable without having to press it first to find out. The icon always trails the label,
- * whatever the alignment: a right-aligned column pushes the whole button right, not the icon left. */
 export function SortHeader({ label, active, direction, onClick, className, align = 'left' }: SortHeaderProps) {
   const Icon = active ? (direction === 'asc' ? ArrowUp : ArrowDown) : ArrowUpDown;
   return (

@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { StateFile } from '../../src/store/state.js';
+import { SqliteStateStore } from '../../src/store/sqlite-state.js';
 import { Store } from '../../src/store/repository.js';
 
 /**
@@ -7,7 +7,7 @@ import { Store } from '../../src/store/repository.js';
  * data lives in a throwaway directory: nothing reads a real data dir or touches LinkedIn.
  */
 export function openStore(dataDir: string): Store {
-  return new Store({ stateFile: new StateFile(path.join(dataDir, 'state.json')), now: () => new Date() });
+  return new Store({ stateFile: new SqliteStateStore(path.join(dataDir, 'state.db')), now: () => new Date() });
 }
 
 const breakdown = (total: number) => ({

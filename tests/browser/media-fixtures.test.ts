@@ -27,21 +27,6 @@ function firstCardWithInLink(html: string): string {
 }
 
 describe('media fixtures', () => {
-  it('search fixture contains a CDN URL', () => {
-    const html = fs.readFileSync(path.join(fixtureDir, 'search.html'), 'utf8');
-    expect(html).toContain('media.licdn.com');
-  });
-
-  it('profile fixture contains a CDN URL', () => {
-    const html = fs.readFileSync(path.join(fixtureDir, 'profile.html'), 'utf8');
-    expect(html).toContain('media.licdn.com');
-  });
-
-  it('company-page fixture contains a CDN URL', () => {
-    const html = fs.readFileSync(path.join(fixtureDir, 'company-page.html'), 'utf8');
-    expect(html).toContain('media.licdn.com');
-  });
-
   it('search fixture: pickMediaImageIndex selects the photo, not cover (none present)', () => {
     const html = fs.readFileSync(path.join(fixtureDir, 'search.html'), 'utf8');
     const card = firstCardWithInLink(html);

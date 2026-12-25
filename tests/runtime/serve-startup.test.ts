@@ -1,19 +1,17 @@
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runServe, type ServeHooks } from '../../src/serve-main.js';
 import { loadConfig } from '../../src/config.js';
 import { resetRuntimeForTests, runtime } from '../../src/runtime/runtime.js';
+import { useTempDir } from '../helpers/temp.js';
 
-let dir: string;
+const tmp = useTempDir();
 beforeEach(() => {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lmcp-serve-'));
   resetRuntimeForTests();
 });
 afterEach(() => {
   resetRuntimeForTests();
-  fs.rmSync(dir, { recursive: true, force: true });
 });
 
 function hooks(overrides: Partial<ServeHooks> = {}) {
@@ -31,7 +29,7 @@ function hooks(overrides: Partial<ServeHooks> = {}) {
   };
   calls.startScheduler.mockImplementation(() => calls.stopScheduler);
   const h: ServeHooks = {
-    config: loadConfig({ LINKEDIN_MCP_DATA_DIR: dir }),
+    config: loadConfig({ LINKEDIN_MCP_DATA_DIR: tmp.dir }),
     installSignals: false,
     acquire: async () => ({ status: 'acquired', lock: { release, touch() {}, setBusy() {}, setDashboardUrl() {} } }),
     activate: calls.activate,
@@ -62,7 +60,7 @@ describe('serve startup failure cleanup', () => {
   });
 
   it('a corrupt clients.json before activate still releases the lock and exits 1', async () => {
-    fs.writeFileSync(path.join(dir, 'clients.json'), '{not json', { mode: 0o600 });
+    fs.writeFileSync(path.join(tmp.dir, 'clients.json'), '{not json', { mode: 0o600 });
     const { h, calls } = hooks();
     await runServe(h);
     expect(calls.activate).not.toHaveBeenCalled();

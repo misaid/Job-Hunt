@@ -198,7 +198,7 @@ export const QUERY_SHIM_SOURCE = `
       text: clean(el),
     };
   };
-  // Mirrors headless navigate()'s short render settle so SPA content is not read before React paints.
+  // A short render settle so SPA content is not read before React paints.
   window.__jobhuntRenderSettle = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   window.__jobhuntQuery = {
     resolve(spec, filter) {

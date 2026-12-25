@@ -1,24 +1,19 @@
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { StateFile } from '../../src/store/state.js';
-import { Store } from '../../src/store/repository.js';
+import { beforeEach, describe, expect, it } from 'vitest';
 import type { Deps } from '../../src/deps.js';
 import { getSettings, updateSettings, updateSettingsSchema } from '../../src/tools/stats.js';
 import { applySettingsPatch } from '../../src/domain/settings.js';
 import { DEFAULT_SETTINGS } from '../../src/config.js';
+import { useTempStore } from '../helpers/temp.js';
+import { testDeps } from '../helpers/deps.js';
 
-let dir: string;
+const tmp = useTempStore(() => NOW);
 let deps: Deps;
 const NOW = new Date('2026-10-19T12:00:00Z');
 
 beforeEach(() => {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lmcp-'));
-  const store = new Store({ stateFile: new StateFile(path.join(dir, 'state.json')), now: () => NOW });
-  deps = { store, browser: {} as never, config: {} as never, now: () => NOW, sleep: async () => undefined, random: () => 0.5 };
+  const store = tmp.store;
+  deps = testDeps({ store, now: () => NOW });
 });
-afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 describe('get_settings pacing', () => {
   it('reports what is left under the daily and weekly caps', async () => {

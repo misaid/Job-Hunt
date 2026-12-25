@@ -1,38 +1,26 @@
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { startDashboardServer, type DashboardServer } from '../../src/dashboard/server.js';
-import { loadConfig } from '../../src/config.js';
-import { StateFile } from '../../src/store/state.js';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { type DashboardServer } from '../../src/dashboard/server.js';
+import { SqliteStateStore } from '../../src/store/sqlite-state.js';
 import { Store } from '../../src/store/repository.js';
+import { settleDraft } from '../helpers/apply-draft.js';
+import { useTempDir } from '../helpers/temp.js';
+import { TOKEN, useDashboardServer } from '../helpers/dashboard.js';
 
-let dir: string;
+const tmp = useTempDir();
 let jobsDir: string;
-const running: DashboardServer[] = [];
-const TOKEN = 'tok';
 const PDF = Buffer.from('%PDF-1.4\n%fixture\n');
 
 beforeEach(() => {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'apply-route-'));
-  jobsDir = path.join(dir, 'jobs');
+  jobsDir = path.join(tmp.dir, 'jobs');
   fs.mkdirSync(jobsDir, { recursive: true });
 });
-afterEach(async () => {
-  await Promise.all(running.splice(0).map((s) => s.close()));
-  fs.rmSync(dir, { recursive: true, force: true });
-});
 
-const store = (): Store => new Store({ stateFile: new StateFile(path.join(dir, 'state.json')), now: () => new Date() });
+const store = (): Store => new Store({ stateFile: new SqliteStateStore(path.join(tmp.dir, 'state.db')), now: () => new Date() });
 
-const start = async (): Promise<DashboardServer> => {
-  const s = await startDashboardServer({
-    config: { ...loadConfig({}), dataDir: dir, jobhuntDir: dir, requireHumanizer: false, statePath: path.join(dir, 'state.json'), dbPath: path.join(dir, 'state.db') },
-    token: TOKEN, port: 0, stateStore: new StateFile(path.join(dir, 'state.json')),
-  });
-  running.push(s);
-  return s;
-};
+const startServer = useDashboardServer(tmp);
+const start = () => startServer({ stateStore: new SqliteStateStore(path.join(tmp.dir, 'state.db')) });
 const base = (s: DashboardServer): string => `http://127.0.0.1:${s.port}`;
 const get = (s: DashboardServer, p: string) => fetch(`${base(s)}${p}`, { headers: { 'x-dashboard-token': TOKEN } });
 const post = (s: DashboardServer, p: string, body: unknown = {}) => fetch(`${base(s)}${p}`, {
@@ -174,8 +162,8 @@ describe('GET /api/apply/artifact', () => {
 
   it('rejects traversal, symlinks, non-PDFs and missing files', async () => {
     makeJobDir('acme-2026-12-01', { 'ok_resume.pdf': PDF, 'notes.md': 'x' });
-    fs.writeFileSync(path.join(dir, 'secret.pdf'), PDF);
-    fs.symlinkSync(path.join(dir, 'secret.pdf'), path.join(jobsDir, 'acme-2026-12-01', 'link_resume.pdf'));
+    fs.writeFileSync(path.join(tmp.dir, 'secret.pdf'), PDF);
+    fs.symlinkSync(path.join(tmp.dir, 'secret.pdf'), path.join(jobsDir, 'acme-2026-12-01', 'link_resume.pdf'));
     const s = await start();
     expect((await get(s, `/api/apply/artifact?dir=acme-2026-12-01&file=${encodeURIComponent('../x.pdf')}`)).status).toBe(400);
     expect((await get(s, `/api/apply/artifact?dir=${encodeURIComponent('..')}&file=secret.pdf`)).status).toBe(400);
@@ -377,7 +365,7 @@ describe('drafts list, accept and reject', () => {
     const r = await post(s, '/api/apply/drafts/enqueue', { url: 'https://x.example/job', company: 'A', roleTitle: 'B', fields: [WHY] });
     return (await r.json()).queued[0].id as string;
   };
-  const review = (id: string, draft = 'I like the product.') => store().resolveApplyDraftRequest(id, { status: 'needs_review', draft, humanized: true, needsReview: true });
+  const review = (id: string, draft = 'I like the product.') => settleDraft(store(), id, { status: 'needs_review', draft, humanized: true, needsReview: true });
 
   it('lists without the job snippet or context', async () => {
     const s = await start();
@@ -433,7 +421,7 @@ describe('drafts list, accept and reject', () => {
     const id = await queue(s);
     review(id);
     // Someone else settles the request between the panel's read and its write.
-    store().resolveApplyDraftRequest(id, { status: 'cancelled' });
+    settleDraft(store(), id, { status: 'cancelled' });
     const before = store().getApplyDraftRequest(id);
     const r = await post(s, '/api/apply/drafts/accept', { id, text: 'Late answer.' });
     expect(r.status).toBe(409);

@@ -1,49 +1,32 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Archive, ArchiveRestore, Briefcase, Building2, ChevronRight, ExternalLink } from 'lucide-react';
 import { Chip, StatusPill } from '@/components/Chip';
 import { FilterBar, type FilterGroup } from '@/components/FilterBar';
 import { Media } from '@/components/Media';
 import { MediaCell } from '@/components/MediaCell';
-import { Toast, type ToastMessage } from '@/components/Toast';
+import { Toast, useToast } from '@/components/Toast';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { setCampaignArchived, setCampaignCompany } from '@/lib/api';
+import { errorMessage } from '@/lib/error-message';
 import { formatCount, phoneMeta } from '@/lib/format';
 import { useIsPhone } from '@/lib/media';
 import { statusLabel } from '@/lib/labels';
+import { countBy } from '@/lib/count-by';
+import { useToggle } from '@/lib/use-toggle';
 import type { CampaignDetailPayload } from '../../shared/api-contract';
 
 export interface CampaignDetailProps {
   payload: CampaignDetailPayload;
-  /** Goes back to where the campaign was opened from. */
   onBack: () => void;
-  /** Opens one target's person detail. */
   onOpenPerson?: (personId: string) => void;
-  /** Opens the job panel for one of this campaign's jobs. */
   onOpenJob?: (jobId: string) => void;
-  /** Called after an archive or restore so the page reloads. */
   onChanged?: () => void;
 }
 
-function useToggle(): [ReadonlySet<string>, (value: string) => void, () => void] {
-  const [active, setActive] = useState<Set<string>>(new Set());
-  const toggle = (value: string): void => {
-    setActive((prev) => {
-      const next = new Set(prev);
-      if (next.has(value)) next.delete(value);
-      else next.add(value);
-      return next;
-    });
-  };
-  const clear = (): void => setActive(new Set());
-  return [active, toggle, clear];
-}
-
-/** One style for links that lead somewhere: bold accent ink, underline on hover only. */
 const NAV_LINK = 'inline-flex items-center gap-1 rounded text-xs font-bold text-accent-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:min-h-11';
 
-/** View, set or clear the saved LinkedIn company id and page address. Saving writes only those two fields. */
 function CompanyIds({ campaignId, companyId, companyUrl, onChanged }: { campaignId: string; companyId: string | null; companyUrl: string | null; onChanged?: () => void }) {
   const [id, setId] = useState(companyId ?? '');
   const [url, setUrl] = useState(companyUrl ?? '');
@@ -61,7 +44,7 @@ function CompanyIds({ campaignId, companyId, companyUrl, onChanged }: { campaign
       setSaved(true);
       onChanged?.();
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(errorMessage(err));
     } finally {
       setBusy(false);
     }
@@ -94,29 +77,24 @@ function CompanyIds({ campaignId, companyId, companyUrl, onChanged }: { campaign
   );
 }
 
-/** One campaign and the people it targets, with their scores — targets filterable by status. */
 export default function CampaignDetail({ payload, onBack, onOpenPerson, onOpenJob, onChanged }: CampaignDetailProps) {
   const { campaign, targets, jobs } = payload;
   const [archivedNow, setArchivedNow] = useState<boolean | null>(null);
   const archived = archivedNow ?? campaign.archivedAt !== null;
   const [archiveError, setArchiveError] = useState<string | null>(null);
-  const [toast, setToast] = useState<ToastMessage | null>(null);
-  const toastId = useRef(0);
-  const dismiss = useCallback(() => setToast(null), []);
+  const { toast, show, dismiss } = useToast();
   const setArchived = async (next: boolean, undoable = true): Promise<void> => {
     setArchiveError(null);
     try {
       await setCampaignArchived(campaign.id, next);
       setArchivedNow(next);
       onChanged?.();
-      toastId.current += 1;
-      setToast({
-        id: toastId.current,
+      show({
         text: `${campaign.company} · ${campaign.roleTitle} ${next ? 'archived' : 'restored'}`,
         ...(undoable ? { undo: () => { void setArchived(!next, false); } } : {}),
       });
     } catch (err) {
-      setArchiveError(err instanceof Error ? err.message : String(err));
+      setArchiveError(errorMessage(err));
     }
   };
   const phone = useIsPhone();
@@ -126,14 +104,7 @@ export default function CampaignDetail({ payload, onBack, onOpenPerson, onOpenJo
   const [search, setSearch] = useState('');
   const [statusActive, toggleStatus, clearStatus] = useToggle();
 
-  const statusCounts = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const target of targets) {
-      if (target.status === null) continue;
-      counts.set(target.status, (counts.get(target.status) ?? 0) + 1);
-    }
-    return counts;
-  }, [targets]);
+  const statusCounts = useMemo(() => countBy(targets, (target) => target.status), [targets]);
 
   const filtered = useMemo(() => {
     const needle = search.trim().toLowerCase();
@@ -169,7 +140,6 @@ export default function CampaignDetail({ payload, onBack, onOpenPerson, onOpenJo
               {campaign.company} · {campaign.roleTitle}
             </h2>
             {phone ? (
-              // Phone: the stage as one chip, the numbers as one quiet line (six chips wrapped onto three).
               <>
                 <div className="chips mt-1.5 flex flex-wrap items-center gap-1">
                   <Chip label={statusLabel(campaign.status)} kind={`status-${campaign.status}`} />
@@ -321,7 +291,6 @@ export default function CampaignDetail({ payload, onBack, onOpenPerson, onOpenJo
                         </button>
                       )}
                       {phone ? (
-                        // Phone: status pill, then the headline on one line (the status column is gone).
                         target.status === null && phoneMeta(target.headline, target.company) === '' ? null : (
                           <span className="mt-0.5 flex min-w-0 items-center gap-2 pl-11 text-xs text-ink-muted">
                             {target.status === null ? null : <StatusPill status={target.status} className="shrink-0" />}
@@ -330,7 +299,6 @@ export default function CampaignDetail({ payload, onBack, onOpenPerson, onOpenJo
                         )
                       ) : (
                         <>
-                          {/* Below md the headline and company columns are hidden, so what they said sits under the name. */}
                           <span className="block truncate pl-11 text-xs text-ink-muted md:hidden">{target.headline}</span>
                           <span className="block truncate pl-11 text-[11px] text-muted-foreground md:hidden">
                             {[target.company, target.degree === null ? null : `${target.degree}${target.degree === 1 ? 'st' : target.degree === 2 ? 'nd' : 'rd'} degree`, target.relationship === 'none' ? null : statusLabel(target.relationship)].filter(Boolean).join(' · ')}

@@ -4,8 +4,9 @@ import { ChevronDown, Columns3, List, Plus, Search, X } from 'lucide-react';
 import { BottomSheet } from '@/components/BottomSheet';
 import { JobCard } from '@/components/JobCard';
 import { Segmented } from '@/components/Segmented';
-import { Toast, type ToastMessage } from '@/components/Toast';
+import { Toast, useToast } from '@/components/Toast';
 import { postJson } from '@/lib/api';
+import { errorMessage } from '@/lib/error-message';
 import {
   applyStageChange, clearedJobs, createWriteTracker, fitTone, groupByStage, isCleared, nextStage, rejectedJobs, STAGES, stageLabel, type BoardStage,
 } from '@/lib/board';
@@ -16,14 +17,12 @@ import type { JobPayload, JobsPayload } from '../../shared/api-contract';
 export interface BoardProps {
   payload: JobsPayload;
   onOpenJob: (id: string) => void;
-  /** Opens Outreach on someone at the job's company and returns true, or returns false when there is nobody to open. Nothing is drafted or sent. */
   onNudge?: (job: JobPayload) => boolean;
   now?: Date;
 }
 
 const FIT_TEXT = { mint: 'text-mint-ink', sun: 'text-sun-ink', coral: 'text-coral-ink', mute: 'text-ink-muted' } as const;
 
-/** The page-level view switch: quiet neutral track, one raised surface that travels between the two modes. */
 function ViewSwitch({ value, onChange }: { value: 'board' | 'list'; onChange: (next: 'board' | 'list') => void }) {
   const options = [
     { id: 'board', label: 'Board', Icon: Columns3 },
@@ -60,31 +59,20 @@ function ViewSwitch({ value, onChange }: { value: 'board' | 'list'; onChange: (n
   );
 }
 
-/** Applied jobs as a kanban or a list. Moves are optimistic; a refused write puts the card back and says why. */
 export default function Board({ payload, onOpenJob, onNudge, now }: BoardProps) {
   const [jobs, setJobs] = useState<JobPayload[]>(payload.jobs);
-  // A refresh (or a change made in the job drawer) delivers a new payload to this same, still-mounted board.
   useEffect(() => { setJobs(payload.jobs); }, [payload]);
   const phone = useIsPhone();
   const [mode, setMode] = useState<'board' | 'list'>('board');
   const [boardQuery, setBoardQuery] = useState('');
-  const [toast, setToast] = useState<ToastMessage | null>(null);
-  const toastId = useRef(0);
-  const say = useCallback((text: string, undo?: () => void): void => {
-    toastId.current += 1;
-    setToast({ id: toastId.current, text, ...(undo === undefined ? {} : { undo }) });
-  }, []);
-  const sayError = useCallback((err: unknown): void => {
-    toastId.current += 1;
-    setToast({ id: toastId.current, text: err instanceof Error ? err.message : String(err), kind: 'error' });
-  }, []);
-  const dismiss = useCallback(() => setToast(null), []);
+  const { toast, show, dismiss } = useToast();
+  const say = useCallback((text: string, undo?: () => void): void => show({ text, undo }), [show]);
+  const sayError = useCallback((err: unknown): void => show({ text: errorMessage(err), kind: 'error' }), [show]);
   const jobsRef = useRef(jobs);
   jobsRef.current = jobs;
 
   const tracker = useRef(createWriteTracker()).current;
 
-  // Where focus goes once the write has re-rendered the board: the first selector that exists, else the next.
   const pendingFocus = useRef<string[] | null>(null);
   useEffect(() => {
     const selectors = pendingFocus.current;
@@ -96,7 +84,6 @@ export default function Board({ payload, onOpenJob, onNudge, now }: BoardProps) 
     }
   }, [jobs]);
   const focusCard = (id: string): string => `[data-job-details="${CSS.escape(id)}"]`;
-  /** The card that takes a leaving card's place: the next one in its column, else the one above, else the column heading. */
   const focusAround = (id: string): void => {
     const leaving = jobsRef.current.find((job) => job.id === id);
     if (leaving === undefined) return;
@@ -175,7 +162,6 @@ export default function Board({ payload, onOpenJob, onNudge, now }: BoardProps) 
 
   const needle = boardQuery.trim().toLowerCase();
   const visible = needle === '' ? jobs : jobs.filter((job) => `${job.title} ${job.company}`.toLowerCase().includes(needle));
-  // The top-bar count is the live sum of the five columns, not the archive/rejected drawers.
   const openCount = visible.filter((job) => STAGES.some((stage) => stage.id === job.status)).length;
   const openLabel = openCount === 1 ? 'open application' : 'open applications';
   return (
@@ -248,7 +234,6 @@ function Columns({ jobs, onOpenJob, onClear, onAdvance, onDrop, onRestore, onRej
   const [showRejected, setShowRejected] = useState(false);
   // Phone: five columns would be a 6000px scroll, so one stage shows at a time and a bar of counts switches between them.
   const [mobileStage, setMobileStage] = useState<BoardStage>(() => STAGES.find((stage) => groups[stage.id].length > 0)?.id ?? 'applied');
-  // One clock keeps every card's "no reply" chip consistent with the current board.
   const clock = now ?? new Date();
   return (
     <div className="page-stack">
@@ -419,7 +404,6 @@ export function JobsList({ jobs, onOpenJob, onStage, initialFilter = 'all' }: { 
   );
 }
 
-/** One line of outreach counts for a job row, or nothing when no one has been contacted. Zeros stay quiet. */
 function OutreachCounts({ job, className = 'whitespace-nowrap', compact = false }: { job: JobPayload; className?: string; /** Phone: say only what has happened, so the line fits beside the stage. */ compact?: boolean }) {
   if (job.contacted === 0 && job.accepted === 0 && job.replied === 0) return null;
   const all: [number, string][] = [[job.contacted, 'contacted'], [job.accepted, 'accepted'], [job.replied, 'replied']];
@@ -460,11 +444,6 @@ function AddApplication({ onAdd }: { onAdd: (title: string, company: string) => 
   );
 }
 
-/**
- * Phone: the board's whole toolbar on one 44px row. The view switch and the open count on the left, search and Add as icon buttons on
- * the right. Search opens its field under the row (and stays open while it holds a query); Add opens a sheet. Before this the toolbar
- * was three stacked rows inside a card and the first job started 436px down the screen.
- */
 function PhoneBoardBar({ mode, onMode, openCount, openLabel, query, onQuery, onAdd }: {
   mode: 'board' | 'list'; onMode: (next: 'board' | 'list') => void; openCount: number; openLabel: string;
   query: string; onQuery: (value: string) => void; onAdd: (title: string, company: string) => Promise<boolean>;
@@ -509,7 +488,6 @@ function PhoneBoardBar({ mode, onMode, openCount, openLabel, query, onQuery, onA
   );
 }
 
-/** Add an application from a sheet: two fields and one clear action, instead of a form that grows inside the toolbar. */
 function AddSheet({ open, onClose, onAdd }: { open: boolean; onClose: () => void; onAdd: (title: string, company: string) => Promise<boolean> }) {
   const [title, setTitle] = useState('');
   const [company, setCompany] = useState('');
@@ -533,10 +511,6 @@ function AddSheet({ open, onClose, onAdd }: { open: boolean; onClose: () => void
   );
 }
 
-/**
- * Phone: the five stages as one scrolling row of tabs. Each shows its count as a badge, a stage with nothing in it is dimmed so the
- * work stands out, and the open stage scrolls into view when it changes, so Onsite and Offer are never stranded off the edge.
- */
 function StageTabs({ value, onChange, stages }: { value: BoardStage; onChange: (next: BoardStage) => void; stages: { id: BoardStage; name: string; count: number }[] }) {
   const row = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -563,7 +537,6 @@ function StageTabs({ value, onChange, stages }: { value: BoardStage; onChange: (
   );
 }
 
-/** Phone, List view: search, one scrolling row of stage filters and a single line with the count and the sort. About 140px instead of 230. */
 function PhoneListBar({ query, onQuery, filter, onFilter, sort, onSort, count }: {
   query: string; onQuery: (value: string) => void; filter: ListFilter; onFilter: (next: ListFilter) => void; sort: ListSort; onSort: (next: ListSort) => void; count: string;
 }) {
@@ -595,7 +568,6 @@ function PhoneListBar({ query, onQuery, filter, onFilter, sort, onSort, count }:
   );
 }
 
-/** Phone, List view: a job as two lines and a stage control, instead of five stacked cells. The title opens the job. */
 function PhoneJobRow({ job, onOpenJob, onStage }: { job: JobPayload; onOpenJob: (id: string) => void; onStage: (id: string, status: string) => void }) {
   return (
     <li className="flex items-start gap-3 px-4 py-3">

@@ -1,30 +1,16 @@
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { startDashboardServer, type DashboardServer } from '../../src/dashboard/server.js';
-import { loadConfig } from '../../src/config.js';
+import { describe, expect, it } from 'vitest';
+import { type DashboardServer } from '../../src/dashboard/server.js';
 import { MAX_PROMPT_CHARS, PROMPT_IDS, PROMPTS } from '../../src/prompts/defaults.js';
 import { loadPrompts } from '../../src/prompts/store.js';
 import type { PromptsPayload, PromptInfo } from '../../src/shared/api-contract.js';
+import { useTempDir } from '../helpers/temp.js';
+import { TOKEN, useDashboardServer } from '../helpers/dashboard.js';
 
-let dir: string;
-const running: DashboardServer[] = [];
-const TOKEN = 'tok';
-beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'prompts-route-')); });
-afterEach(async () => {
-  await Promise.all(running.splice(0).map((s) => s.close()));
-  fs.rmSync(dir, { recursive: true, force: true });
-});
+const tmp = useTempDir();
 
-const start = async (): Promise<DashboardServer> => {
-  const s = await startDashboardServer({
-    config: { ...loadConfig({}), dataDir: dir, jobhuntDir: dir, requireHumanizer: false, statePath: path.join(dir, 'state.json'), dbPath: path.join(dir, 'state.db') },
-    token: TOKEN, port: 0, actions: undefined,
-  });
-  running.push(s);
-  return s;
-};
+const start = useDashboardServer(tmp);
 const call = (s: DashboardServer, method: string, p: string, body?: unknown, headers: Record<string, string> = {}) =>
   fetch(`http://127.0.0.1:${s.port}${p}`, {
     method,
@@ -56,8 +42,8 @@ describe('prompts API', () => {
     const body = (await r.json()) as { prompt: PromptInfo };
     expect(body.prompt).toMatchObject({ id: 'style', text: 'Under 300 characters.', customized: true });
     expect(await one(s, 'style')).toMatchObject({ text: 'Under 300 characters.', customized: true, defaultText: PROMPTS.style.defaultText });
-    expect(fs.existsSync(path.join(dir, 'prompts.json'))).toBe(true);
-    expect(loadPrompts(dir).style).toBe('Under 300 characters.');
+    expect(fs.existsSync(path.join(tmp.dir, 'prompts.json'))).toBe(true);
+    expect(loadPrompts(tmp.dir).style).toBe('Under 300 characters.');
   });
 
   it('PUT rejects blank, over-long and non-string text with 400 and saves nothing', async () => {
@@ -68,7 +54,7 @@ describe('prompts API', () => {
       expect(((await r.json()) as { code: string }).code).toBe('INVALID_INPUT');
     }
     expect((await call(s, 'PUT', '/api/prompts/reply', 'plain')).status).toBe(400);
-    expect(fs.existsSync(path.join(dir, 'prompts.json'))).toBe(false);
+    expect(fs.existsSync(path.join(tmp.dir, 'prompts.json'))).toBe(false);
   });
 
   it('PUT of the default text is a reset: not customized, nothing stored', async () => {
@@ -107,6 +93,6 @@ describe('prompts API', () => {
     expect((await call(s, 'DELETE', '/api/prompts/style', undefined, { 'x-dashboard-token': 'wrong' })).status).toBe(401);
     expect((await call(s, 'POST', '/api/prompts/style', { text: 'a' })).status).toBe(405);
     expect((await call(s, 'PUT', '/api/prompts', { text: 'a' })).status).toBe(405);
-    expect(fs.existsSync(path.join(dir, 'prompts.json'))).toBe(false);
+    expect(fs.existsSync(path.join(tmp.dir, 'prompts.json'))).toBe(false);
   });
 });

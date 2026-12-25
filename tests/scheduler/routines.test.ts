@@ -1,18 +1,15 @@
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Deps } from '../../src/deps.js';
 import { buildRoutines, type DraftFn } from '../../src/scheduler/routines.js';
 import { tickOnce } from '../../src/scheduler/runner.js';
-import { Store } from '../../src/store/repository.js';
-import { StateFile } from '../../src/store/state.js';
 import type { InboxRow } from '../../src/browser/parsers.js';
 import type { RoutineName, ScheduledTask, ThreadMessage } from '../../src/types.js';
 import { recordHumanized } from '../../src/humanize/ledger.js';
 import { withFullThreadRead } from '../helpers/thread-fakes.js';
+import { useTempStore } from '../helpers/temp.js';
+import { testDeps } from '../helpers/deps.js';
 
-let dir: string;
+const tmp = useTempStore(() => clock);
 let clock: Date;
 let deps: Deps;
 let calls: string[];
@@ -52,15 +49,14 @@ async function runTask(routine: RoutineName, draft: DraftFn = async () => GOOD_T
 }
 
 beforeEach(() => {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lmcp-routines-'));
   calls = [];
   checkedBatches = [];
   relationships = {};
   inbox = [];
   threads = {};
   set('2026-11-05T08:00:00.000Z');
-  const store = new Store({ stateFile: new StateFile(path.join(dir, 'state.json')), now: () => clock });
-  deps = {
+  const store = tmp.store;
+  deps = testDeps({
     store,
     browser: withFullThreadRead({
       ensure: async () => ({ valid: true }),
@@ -73,19 +69,13 @@ beforeEach(() => {
       readThread: async (slug: string) => { calls.push(`readThread:${slug}`); return threads[slug] ?? []; },
       sendInvite: async () => { calls.push('sendInvite'); return { status: 'sent' }; },
       sendMessage: async () => { calls.push('sendMessage'); return { status: 'sent' }; },
-    }) as never,
-    media: {} as never,
-    config: { dataDir: dir, jobhuntDir: dir, requireHumanizer: false } as never,
+    }),
+    media: {},
+    config: { dataDir: tmp.dir, jobhuntDir: tmp.dir, requireHumanizer: false },
     now: () => clock,
-    sleep: async () => undefined,
-    random: () => 0.5,
-  };
+  });
   deps.store.updateSettings({ timezone: 'UTC' });
   campaignId = deps.store.createCampaign({ company: 'Acme', roleTitle: 'Engineer', jobDescription: 'Build.' }).id;
-});
-afterEach(() => {
-  vi.restoreAllMocks();
-  fs.rmSync(dir, { recursive: true, force: true });
 });
 
 describe('connection_review', () => {
@@ -325,7 +315,7 @@ describe('draft_generation', () => {
   });
 
   it('draft_generation skips a draft that is not in the humanizer ledger and creates no approval', async () => {
-    deps.config = { dataDir: dir, jobhuntDir: dir, requireHumanizer: true } as never;
+    deps.config = { dataDir: tmp.dir, jobhuntDir: tmp.dir, requireHumanizer: true } as never;
     addConnected('a1');
     const { run } = await runTask('draft_generation', async () => GOOD_TEXT);
     expect(run.draftIds ?? []).toHaveLength(0);
@@ -334,9 +324,9 @@ describe('draft_generation', () => {
   });
 
   it('draft_generation saves a draft that is in the humanizer ledger', async () => {
-    deps.config = { dataDir: dir, jobhuntDir: dir, requireHumanizer: true } as never;
+    deps.config = { dataDir: tmp.dir, jobhuntDir: tmp.dir, requireHumanizer: true } as never;
     addConnected('a1');
-    recordHumanized(dir, [GOOD_TEXT]);
+    recordHumanized(tmp.dir, [GOOD_TEXT]);
     const { run } = await runTask('draft_generation', async () => GOOD_TEXT);
     expect(run.draftIds).toHaveLength(1);
     expect(deps.store.listApprovals()).toHaveLength(1);
@@ -345,7 +335,7 @@ describe('draft_generation', () => {
   it('draft_generation skips a validation failure, counts it by code, and keeps going', async () => {
     addConnected('a1');
     addConnected('a2');
-    const draft: DraftFn = async (personId) => (personId === deps.store.getPersonBySlug('a1')!.id ? 'Hello [name], fun chat?' : GOOD_TEXT);
+    const draft: DraftFn = async (personId) => (personId === deps.store.listPeople().find((p) => p.profileSlug === 'a1')!.id ? 'Hello [name], fun chat?' : GOOD_TEXT);
     const { run } = await runTask('draft_generation', draft);
     expect(run.status).toBe('ok');
     expect(run.draftIds).toHaveLength(1);

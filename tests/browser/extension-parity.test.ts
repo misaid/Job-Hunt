@@ -3,12 +3,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { BROWSER_METHODS } from '../../src/browser/guarded.js';
 import { CdpExtensionBrowser } from '../../src/browser/extension/browser.js';
 import { QUERY_SHIM_SOURCE } from '../../src/browser/extension/query-shim.js';
 import { createCdpTransport, type CdpChannel, type CdpRequest, type CdpResponse } from '../../src/browser/extension/transport.js';
 import type { MediaCaptureInput } from '../../src/media/sink.js';
 import type { MediaRecord } from '../../src/types.js';
+import { argumentAt } from '../helpers/cdp.js';
 
 const fixture = (name: string): string => fs.readFileSync(path.join('tests', 'fixtures', name), 'utf8');
 const profileHtml = fixture('profile.html');
@@ -20,34 +20,6 @@ const threadHtml = fixture('thread-overlay.html');
 const inboxHtml = fixture('inbox-list.html');
 const experienceHtml = fixture('profile-experience.html');
 const activityHtml = fixture('profile-activity.html');
-
-function argumentAt(expression: string, method: string): unknown {
-  const marker = `__jobhuntQuery.${method}(`;
-  const at = expression.indexOf(marker);
-  if (at < 0) throw new Error(`no ${method} call in ${expression}`);
-  const start = at + marker.length;
-  let quote: string | null = null;
-  let depth = 0;
-  for (let i = start; i < expression.length; i += 1) {
-    const char = expression[i] as string;
-    if (quote !== null) {
-      if (char === '\\') i += 1;
-      else if (char === quote) {
-        quote = null;
-        if (depth === 0 && (expression[i + 1] === ',' || expression[i + 1] === ')')) {
-          return JSON.parse(expression.slice(start, i + 1)) as unknown;
-        }
-      }
-    } else if (char === '"' || char === "'") quote = char;
-    else if (char === '{' || char === '[' || char === '(') depth += 1;
-    else if (char === '}' || char === ']' || char === ')') {
-      if (depth === 0) return JSON.parse(expression.slice(start, i)) as unknown;
-      depth -= 1;
-      if (depth === 0) return JSON.parse(expression.slice(start, i + 1)) as unknown;
-    }
-  }
-  throw new Error(`unterminated ${method} call`);
-}
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -81,6 +53,8 @@ interface ParityOptions {
   geoStatus?: number;
   failWrite?: boolean;
   failRead?: boolean;
+  /** Make the invitation dialog's email-gate probe throw. */
+  failEmailCount?: boolean;
   now?: () => Date;
   onEvaluate?: (expression: string) => void;
 }
@@ -108,6 +82,7 @@ class ParityChannel implements CdpChannel {
   send(msg: CdpRequest): void {
     this.sent.push(msg);
     if (msg.method === 'Runtime.evaluate') this.options.onEvaluate?.(String(msg.params?.expression ?? ''));
+    if (this.options.failEmailCount && String(msg.params?.expression ?? '').includes('input[type=')) throw new Error('raw CDP count exploded');
     if (this.options.failWrite && msg.method === 'Input.insertText') throw new Error('raw CDP write exploded');
     if (msg.method === 'Input.insertText') this.pendingText = String(msg.params?.text ?? '');
     if (msg.method === 'Input.dispatchMouseEvent' && msg.params?.type === 'mouseReleased' && this.pendingText !== undefined) {
@@ -592,24 +567,6 @@ function twoMoreDropdownBody(): string {
 }
 
 describe('browser method parity', () => {
-  it('covers all 19 guarded methods, including readThreadFull and the draft helpers', () => {
-    expect([...BROWSER_METHODS].sort()).toEqual([
-      'info', 'ensure', 'searchPeople', 'resolveCompanyId', 'captureCompanyMedia', 'getProfile', 'checkRelationship',
-      'searchJobs', 'sendInvite', 'sendMessage', 'clearDraft', 'setDraft', 'readThread', 'readThreadFull', 'readInboxList', 'closeOverlay',
-      'getJobDescription', 'isReady', 'getProfileContext',
-    ].sort());
-  });
-
-  it('info returns the same valid session shape', async () => {
-    const { browser } = harness();
-    await expect(browser.info()).resolves.toEqual({ valid: true, capturedAt: expect.any(String) });
-  });
-
-  it('ensure returns the same valid session shape', async () => {
-    const { browser } = harness();
-    await expect(browser.ensure()).resolves.toEqual({ valid: true, capturedAt: expect.any(String) });
-  });
-
   it('searchPeople returns a person from the search fixture', async () => {
     const { browser } = harness();
     const people = await browser.searchPeople({ companyId: '1234', limit: 1, pace: async () => undefined });
@@ -634,13 +591,6 @@ describe('browser method parity', () => {
       },
     });
     await expect(browser.resolveCompanyId({ company: 'LawDepot' })).resolves.toBe('2711891');
-    expect(captures).toEqual([{ kind: 'company', key: 'lawdepot', source: 'company_page' }]);
-  });
-
-  it('captureCompanyMedia writes through the same media sink', async () => {
-    const captures: MediaCaptureInput[] = [];
-    const { browser } = harness({ captures });
-    await browser.captureCompanyMedia({ company: 'LawDepot', pageUrl: 'https://www.linkedin.com/company/lawdepot/' });
     expect(captures).toEqual([{ kind: 'company', key: 'lawdepot', source: 'company_page' }]);
   });
 
@@ -690,7 +640,7 @@ describe('browser method parity', () => {
     expect(result.jobs.length).toBeGreaterThan(0);
   });
 
-  it('searchJobs asks for the last 7 days and drops older postings, like the headless browser', async () => {
+  it('searchJobs asks for the last 7 days and drops older postings', async () => {
     const { browser, channel } = harness();
     const result = await browser.searchJobs({ keywords: 'product manager', location: 'Denver' });
     const urls = channel.sent.filter((msg) => msg.method === 'Page.navigate').map((msg) => String(msg.params?.url));
@@ -737,6 +687,13 @@ describe('browser method parity', () => {
     });
   });
 
+  it('sendInvite refuses to send when the email-gate probe cannot read the dialog', async () => {
+    const { browser, channel } = harness({ html: fixture('profile-priya.html'), failEmailCount: true });
+    await expect(browser.sendInvite('priya-example')).rejects.toMatchObject({ code: 'INVITE_UNAVAILABLE' });
+    expect(channel.sent.some((msg) => String(msg.params?.expression ?? '').includes('__jobhuntQuery.hitPoint(')
+      && String(msg.params?.expression ?? '').includes('"nameRegex":"^send"'))).toBe(false);
+  });
+
   it('sendMessage returns sent only after a delivered body appears', async () => {
     const { browser } = harness();
     await expect(browser.sendMessage('dana-reed', 'Hello Dana', 'Dana Reed')).resolves.toMatchObject({ status: 'sent' });
@@ -755,7 +712,7 @@ describe('browser method parity', () => {
       .resolves.toEqual({ messages: expect.any(Array), reachedTop: false });
   });
 
-  it('returns an overshooting loaded batch untruncated like headless', async () => {
+  it('returns an overshooting loaded batch untruncated', async () => {
     const body = threadBodyWithScroller(['message 2', 'message 1', 'message 0']);
     const { browser } = shimHarness({ body });
     const read = await browser.readThreadFull('dana-reed', 'Dana Reed', { maxMessages: 1, maxSteps: 1 });
@@ -784,7 +741,7 @@ describe('browser method parity', () => {
     expect(seen).toEqual([2, 3]);
   });
 
-  it('checks stopWhen on the final loaded batch like headless', async () => {
+  it('checks stopWhen on the final loaded batch', async () => {
     const body = threadBodyWithScroller(['message 2', 'message 1']);
     const { browser } = shimHarness({ body, scrollLoads: { delayMs: 300, texts: ['message 0'] } });
     const boom = new Error('found final batch');

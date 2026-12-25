@@ -1,8 +1,8 @@
+import { DAY_MS } from '../config.js';
 import { dayWindow } from '../domain/timezone.js';
 import type { UsagePayload, UsageRange } from '../shared/api-contract.js';
 import type { UsageEvent } from './log.js';
 
-const DAY_MS = 86_400_000;
 const TOP = 5;
 
 type Of<K extends UsageEvent['kind']> = Extract<UsageEvent, { kind: K }>;

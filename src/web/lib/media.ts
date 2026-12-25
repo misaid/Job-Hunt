@@ -19,7 +19,6 @@ const getSnapshot = (): boolean => query()?.matches ?? false;
 /** Server rendering paints the desktop chrome; the client takes over on hydration. */
 const getServerSnapshot = (): boolean => false;
 
-/** Tracks the phone breakpoint, including a rotation or a resized window. */
 export function useIsPhone(): boolean {
   return useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
 }

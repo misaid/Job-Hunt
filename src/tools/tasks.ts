@@ -9,8 +9,6 @@ import type { RoutineName, ScheduledTask, SideEffect } from '../types.js';
 const ROUTINES = ['connection_review', 'reply_review', 'follow_up_review', 'daily_briefing', 'draft_generation'] as const satisfies readonly RoutineName[];
 const SIDE_EFFECTS = ['marks_thread_read'] as const satisfies readonly SideEffect[];
 
-const SCOPE = 'Routines are read and draft only: they never send a message or connection request. The scheduler runs only in the central `serve` process; over stdio these tools are registered but nothing runs.';
-
 const taskView = (task: ScheduledTask) => ({
   ...task,
   ...(task.sideEffects.includes('marks_thread_read')
@@ -28,7 +26,7 @@ export function registerTaskTools(server: McpServer, deps: Deps, opts: { client?
 
   registerTool(
     server, deps, 'create_scheduled_task',
-    `Schedule a routine to run daily: ${ROUTINES.join(', ')}. ${SCOPE} The response echoes the task with its sideEffects and nextRunAt. reply_review needs acknowledgeSideEffects ["marks_thread_read"] because opening a thread can mark it read on LinkedIn. The task is recorded as created by the calling client.`,
+    `Schedule a routine to run daily: ${ROUTINES.join(', ')}. Routines only read and draft; they never send a message or connection request. The scheduler runs in the central \`serve\` process. reply_review needs acknowledgeSideEffects ["marks_thread_read"] because opening a thread can mark it read on LinkedIn. The response echoes the task with its sideEffects and nextRunAt.`,
     z.object({
       routine: z.enum(ROUTINES),
       schedule: z.object({
@@ -55,7 +53,7 @@ export function registerTaskTools(server: McpServer, deps: Deps, opts: { client?
 
   registerTool(
     server, deps, 'list_scheduled_tasks',
-    `List scheduled tasks, optionally with each task's latest 5 runs. ${SCOPE}`,
+    "List scheduled tasks, optionally with each task's latest 5 runs.",
     z.object({ includeRuns: z.boolean().optional() }),
     async (d, input) => {
       const tasks = d.store.listTasks();
@@ -73,14 +71,14 @@ export function registerTaskTools(server: McpServer, deps: Deps, opts: { client?
 
   registerTool(
     server, deps, 'cancel_scheduled_task',
-    `Disable a scheduled task so it no longer runs. Its run history is kept. ${SCOPE}`,
+    'Disable a scheduled task so it no longer runs. Its run history is kept.',
     z.object({ id: z.string().min(1) }),
     async (d, input) => ({ task: taskView(d.store.cancelTask(input.id)) }),
   );
 
   registerTool(
     server, deps, 'delete_scheduled_task',
-    `Delete a scheduled task and its run history for good. Use cancel_scheduled_task to keep the history. Refused while the task is running. ${SCOPE}`,
+    'Delete a scheduled task and its run history for good (cancel_scheduled_task keeps the history). Refused while the task is running.',
     z.object({ id: z.string().min(1) }),
     async (d, input) => ({ deleted: taskView(d.store.deleteTask(input.id)) }),
   );

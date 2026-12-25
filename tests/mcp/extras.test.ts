@@ -1,26 +1,21 @@
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { StateFile } from '../../src/store/state.js';
-import { Store } from '../../src/store/repository.js';
 import type { Deps } from '../../src/deps.js';
 import { registerExtras } from '../../src/mcp/extras.js';
 import { saveMyProfile } from '../../src/tools/profile.js';
+import { useTempStore } from '../helpers/temp.js';
+import { testDeps } from '../helpers/deps.js';
 
-let dir: string;
+const tmp = useTempStore(() => new Date('2026-10-19T12:00:00Z'));
 let deps: Deps;
 
 beforeEach(() => {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lmcp-'));
-  const store = new Store({ stateFile: new StateFile(path.join(dir, 'state.json')), now: () => new Date('2026-10-19T12:00:00Z') });
-  deps = {
-    store, browser: {} as never, config: { dataDir: dir } as never,
-    now: () => new Date('2026-10-19T12:00:00Z'), sleep: async () => undefined, random: () => 0.5,
-  };
+  const store = tmp.store;
+  deps = testDeps({
+    store, config: { dataDir: tmp.dir },
+    now: () => new Date('2026-10-19T12:00:00Z'),
+  });
 });
-afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 interface FakeServer {
   prompts: Map<string, { config: { argsSchema?: Record<string, unknown> }; cb: (args: Record<string, unknown>) => Promise<unknown> }>;

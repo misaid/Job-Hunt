@@ -81,7 +81,6 @@ beforeEach(() => {
 });
 afterEach(() => {
   delete window.__jobhuntQuery;
-  vi.restoreAllMocks();
 });
 
 describe('QUERY_SHIM_SOURCE', () => {

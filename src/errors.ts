@@ -1,8 +1,10 @@
+import { errorText } from './util.js';
+
 /**
- * How to sign in to LinkedIn again. `jobhunt login` refuses (MCP_RUNNING) while the service holds the browser,
- * so a running service must be stopped first. Every SESSION_EXPIRED remedy uses this one wording.
+ * How to sign in to LinkedIn again. The browser is the owned Chrome tab, which uses the Chrome profile the
+ * jobhunt extension is loaded in, so signing in is done there. Every SESSION_EXPIRED remedy uses this one wording.
  */
-export const LOGIN_STEPS = 'run `jobhunt service stop`, then `jobhunt login` and sign in in the window that opens (it prints "Session stored."), then `jobhunt service start`. If no service is installed, just run `jobhunt login`';
+export const LOGIN_STEPS = 'sign in to linkedin.com in the Chrome profile that has the jobhunt extension loaded';
 
 export type ErrorCode =
   | 'SESSION_EXPIRED' | 'RATE_LIMITED' | 'QUIET_HOURS' | 'APPROVAL_USED'
@@ -37,6 +39,10 @@ export class AppError extends Error {
   }
 }
 
+export function invalidInput(message: string, remedy: string): AppError {
+  return new AppError('INVALID_INPUT', message, remedy);
+}
+
 export function ok<T>(data: T): ToolResult<T> {
   return { ok: true, data };
 }
@@ -45,7 +51,7 @@ export function toToolResult(err: unknown): ToolResult<never> {
   if (err instanceof AppError) {
     return { ok: false, error: { code: err.code, message: err.message, remedy: err.remedy } };
   }
-  const message = err instanceof Error ? err.message : String(err);
+  const message = errorText(err);
   return {
     ok: false,
     error: {

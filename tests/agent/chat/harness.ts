@@ -2,13 +2,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { loadConfig } from '../../../src/config.js';
-import { buildStandbyDeps, type MutableDeps } from '../../../src/deps.js';
+import { buildStandbyDeps, type Deps } from '../../../src/deps.js';
 import type { ClaudeRunner } from '../../../src/agent/claude-draft.js';
 import type { ModelTurn } from '../../../src/agent/chat/openrouter.js';
 import type { TraceSink } from '../../../src/agent/chat/loop.js';
 
 /** A temp data dir and real standby deps with the humanizer gate on. `dirName` lets a test put text in the path. */
-export function tempDeps(dirName = 'chat-guards-'): { dir: string; deps: MutableDeps } {
+export function tempDeps(dirName = 'chat-guards-'): { dir: string; deps: Deps } {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), dirName));
   const config = loadConfig({
     LINKEDIN_MCP_DATA_DIR: path.join(dir, 'data'),
@@ -22,7 +22,7 @@ export function tempDeps(dirName = 'chat-guards-'): { dir: string; deps: Mutable
 const DAY_MS = 86_400_000;
 
 /** Two connected people messaged 10 days ago (so a follow-up is due), one campaign, one new job. */
-export function seedStore(deps: MutableDeps): { campaignId: string; people: Array<{ id: string; name: string }>; jobId: string } {
+export function seedStore(deps: Deps): { campaignId: string; people: Array<{ id: string; name: string }>; jobId: string } {
   const { store } = deps;
   const campaign = store.createCampaign({ company: 'Acme', roleTitle: 'Engineer', jobDescription: 'Build things.' });
   const tenDaysAgo = new Date(deps.now().getTime() - 10 * DAY_MS);

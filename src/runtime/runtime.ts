@@ -1,6 +1,7 @@
 import { AppError } from '../errors.js';
 import type { BrowserQueueSnapshot } from './browser-mutex.js';
 import type { InstanceLock, LockHolder } from './instance-lock.js';
+import { errorText } from '../util.js';
 
 const ALWAYS_ALLOWED = new Set(['mcp_status']);
 
@@ -64,7 +65,7 @@ export const runtime = {
   async ensureActive(): Promise<void> {
     if (state.mode !== 'standby' || shuttingDown || !reactivator) return;
     if (!reactivating) {
-      reactivating = reactivator().then(() => { lastReactivationError = null; }, (err: unknown) => { lastReactivationError = err instanceof Error ? err.message : String(err); }).finally(() => { reactivating = null; });
+      reactivating = reactivator().then(() => { lastReactivationError = null; }, (err: unknown) => { lastReactivationError = errorText(err); }).finally(() => { reactivating = null; });
     }
     await reactivating;
   },

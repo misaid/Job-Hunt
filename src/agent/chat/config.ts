@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { AppError } from '../../errors.js';
+import { invalidInput } from '../../errors.js';
+import { writeFileAtomic } from '../../util.js';
 
 /**
  * Connection storage for the dashboard chat agent (OpenRouter). The API key lives alone in
@@ -26,18 +27,12 @@ function configPath(dataDir: string): string {
   return path.join(dataDir, 'chat-config.json');
 }
 
-function invalid(message: string, remedy: string): AppError {
-  return new AppError('INVALID_INPUT', message, remedy);
-}
-
 /** Write beside the file and rename, so a crash never leaves a half-written file. */
 function writeFile(dataDir: string, file: string, content: string): void {
   // chmod only a directory we created; never loosen or tighten an existing one.
   const created = fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
   if (created) fs.chmodSync(dataDir, 0o700);
-  const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, content, { mode: 0o600 });
-  fs.renameSync(tmp, file);
+  writeFileAtomic(file, content, 0o600);
 }
 
 export function readChatKey(dataDir: string): string | null {
@@ -57,10 +52,10 @@ export function writeChatKey(dataDir: string, key: string): void {
     clean = clean.slice(1, -1).trim();
   }
   if (clean === '') {
-    throw invalid('The OpenRouter key is empty.', 'Paste the key from openrouter.ai/keys.');
+    throw invalidInput('The OpenRouter key is empty.', 'Paste the key from openrouter.ai/keys.');
   }
   if (/\s/.test(clean)) {
-    throw invalid('The OpenRouter key contains whitespace.', 'Paste the key again as a single token.');
+    throw invalidInput('The OpenRouter key contains whitespace.', 'Paste the key again as a single token.');
   }
   writeFile(dataDir, keyPath(dataDir), `${clean}\n`);
 }
@@ -95,14 +90,14 @@ export function writeChatConfig(dataDir: string, patch: Partial<ChatConfig>): Ch
   const next = readChatConfig(dataDir);
   if (patch.model !== undefined) {
     if (patch.model !== null && typeof patch.model !== 'string') {
-      throw invalid('The model must be a string or null.', 'Pick a model id such as anthropic/claude-sonnet-4.5.');
+      throw invalidInput('The model must be a string or null.', 'Pick a model id such as anthropic/claude-sonnet-4.5.');
     }
     next.model = patch.model === null || patch.model.trim() === '' ? null : patch.model.trim();
   }
   if (patch.maxSteps !== undefined) {
     const steps = patch.maxSteps;
     if (!Number.isInteger(steps) || steps < MAX_STEPS_RANGE.min || steps > MAX_STEPS_RANGE.max) {
-      throw invalid(
+      throw invalidInput(
         `maxSteps must be a whole number from ${MAX_STEPS_RANGE.min} to ${MAX_STEPS_RANGE.max}.`,
         `Use a value between ${MAX_STEPS_RANGE.min} and ${MAX_STEPS_RANGE.max}.`,
       );
@@ -112,7 +107,7 @@ export function writeChatConfig(dataDir: string, patch: Partial<ChatConfig>): Ch
   if (patch.maxSpendUsd !== undefined) {
     const spend = patch.maxSpendUsd;
     if (!Number.isFinite(spend) || spend < MAX_SPEND_RANGE.min || spend > MAX_SPEND_RANGE.max) {
-      throw invalid(
+      throw invalidInput(
         `maxSpendUsd must be from ${MAX_SPEND_RANGE.min} to ${MAX_SPEND_RANGE.max}.`,
         `Use a dollar amount between ${MAX_SPEND_RANGE.min} and ${MAX_SPEND_RANGE.max}.`,
       );

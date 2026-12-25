@@ -1,23 +1,17 @@
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { StateFile } from '../../src/store/state.js';
-import { Store } from '../../src/store/repository.js';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { createMediaSink } from '../../src/media/sink.js';
 import { loadConfig } from '../../src/config.js';
+import { useTempStore } from '../helpers/temp.js';
 
-let dir: string;
-let store: Store;
+const tmp = useTempStore(() => NOW);
 let sink: ReturnType<typeof createMediaSink>;
 const NOW = new Date('2026-10-20T12:00:00.000Z');
 
 beforeEach(() => {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lmcp-'));
-  store = new Store({ stateFile: new StateFile(path.join(dir, 'state.json')), now: () => NOW });
-  sink = createMediaSink(store, { ...loadConfig({}), dataDir: dir });
+  sink = createMediaSink(tmp.store, { ...loadConfig({}), dataDir: tmp.dir });
 });
-afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 describe('MediaSink.capture', () => {
   it('writes the png into the private media directory and records it', async () => {
@@ -26,11 +20,11 @@ describe('MediaSink.capture', () => {
     });
 
     expect(record).toMatchObject({ kind: 'person', key: 'dana-reed', file: 'media/people/dana-reed.png', source: 'search' });
-    const abs = path.join(dir, 'media', 'people', 'dana-reed.png');
+    const abs = path.join(tmp.dir, 'media', 'people', 'dana-reed.png');
     expect(fs.existsSync(abs)).toBe(true);
     expect(fs.statSync(abs).mode & 0o777).toBe(0o600);
-    expect(fs.statSync(path.join(dir, 'media', 'people')).mode & 0o777).toBe(0o700);
-    expect(store.getMedia('person', 'dana-reed')).toBeDefined();
+    expect(fs.statSync(path.join(tmp.dir, 'media', 'people')).mode & 0o777).toBe(0o700);
+    expect(tmp.store.getMedia('person', 'dana-reed')).toBeDefined();
   });
 
   it('records nothing and throws nothing when the screenshot fails', async () => {
@@ -39,7 +33,7 @@ describe('MediaSink.capture', () => {
     });
 
     expect(record).toBeUndefined();
-    expect(store.listMedia()).toEqual([]);
+    expect(tmp.store.raw().media).toEqual([]);
   });
 
   it('records nothing for a zero-byte image', async () => {
@@ -48,7 +42,7 @@ describe('MediaSink.capture', () => {
     });
 
     expect(record).toBeUndefined();
-    expect(store.listMedia()).toEqual([]);
+    expect(tmp.store.raw().media).toEqual([]);
   });
 
   it('replaces the bytes and keeps one record on recapture', async () => {
@@ -56,7 +50,7 @@ describe('MediaSink.capture', () => {
     await sink.capture({ kind: 'person', key: 'dana-reed', source: 'search' }, write('first'));
     await sink.capture({ kind: 'person', key: 'dana-reed', source: 'backfill' }, write('second-with-more-bytes'));
 
-    expect(store.listMedia()).toHaveLength(1);
-    expect(fs.readFileSync(path.join(dir, 'media', 'people', 'dana-reed.png'), 'utf8')).toBe('second-with-more-bytes');
+    expect(tmp.store.raw().media).toHaveLength(1);
+    expect(fs.readFileSync(path.join(tmp.dir, 'media', 'people', 'dana-reed.png'), 'utf8')).toBe('second-with-more-bytes');
   });
 });

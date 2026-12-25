@@ -24,7 +24,7 @@ Resolve the data directory using `skills/shared/references/data-directory.md`.
 
 - Connection requests go WITHOUT a note. Never pass `note`. They stay within the caps: 10 a day and 40 a week (the `invitesPerDay` and `invitesPerWeek` values from `get_settings`). Every send still needs its single-use approval id from the prepare call.
 - Messages and follow-ups are never sent on your own. You draft them, run the full humanizer, record them, prepare them, and then stop. They send only after the user approves them.
-- LinkedIn work (people search, connection requests, threads) runs through the service's one owned Chrome tab by default, queued behind other work. The service-owned headless Chromium is retained only as a deprecated fallback when explicitly selected. Reading the job posting for a non-LinkedIn job is the only Chrome step, and it uses your own tab.
+- LinkedIn work (people search, connection requests, threads) runs through the service's one owned Chrome tab, queued behind other work. Reading the job posting for a non-LinkedIn job is the only Chrome step, and it uses your own tab.
 
 ---
 
@@ -33,7 +33,7 @@ Resolve the data directory using `skills/shared/references/data-directory.md`.
 ### Step 0: Check Prerequisites
 
 1. Resolve the data directory. If it is missing, run the setup skill inline first.
-2. Call `auth_status`. If `valid` is not `true`, the service holds the browser, so `login` refuses while it runs. Tell the user to sign in again with this sequence: `node "${CLAUDE_PLUGIN_ROOT}/dist/cli-main.js" service stop`, then `node "${CLAUDE_PLUGIN_ROOT}/dist/cli-main.js" login` (a visible browser window opens on the user's screen, so it needs a display; the user signs in to LinkedIn and the command exits by itself, printing "Session stored."), then `node "${CLAUDE_PLUGIN_ROOT}/dist/cli-main.js" service start`. Then stop: a campaign needs the LinkedIn session. If the login fails, still start the service again.
+2. Call `auth_status`. If `valid` is not `true`, ask the user to sign in to linkedin.com in the Chrome profile that has the jobhunt extension loaded, then call `auth_status` again. If it is still not valid, stop: a campaign needs the LinkedIn session.
 3. Call `get_my_profile`. If `profile` is null, run the setup skill's profile step (`save_my_profile`) first: drafts and fit scores need it.
 
 ### Step 1: Identify the Job
@@ -62,12 +62,12 @@ Call `search_people` with `campaignId`. It returns `people`, each with a `person
 ### Step 5: Connection Requests, WITHOUT a Note
 
 1. Call `get_settings` to read the caps (`invitesPerDay` 10 and `invitesPerWeek` 40 by default) and what is left of them: `pacing.invites.remainingToday` and `remainingWeek`. Plan the batch to fit what is left. The prepare call refuses when a cap is hit, and that refusal is the real limit.
-2. Pick the best-ranked people who are not first-degree connections and have no request pending. By default take the top five for this job so one job does not use the whole day's cap. Tell the user the others are held back by the default of five per job and that they can ask for more; a later pass can send the rest.
+2. Pick the best-ranked people who are not first-degree connections and have no request pending. By default take the top five for this job so one job does not use the whole day's cap.
 3. Call `prepare_connection_requests` with `requests` of `{ personId, campaignId }` and no `note`. It returns `prepared` (each with an `approvalId`) and `failed` (each with a `code`).
 4. For each prepared request call `send_connection_request` with its `approvalId`, one at a time.
 5. When a call fails with `RATE_LIMITED`, stop sending. Report the cap that was hit and the `nextSlotAt` the error gives. `QUIET_HOURS` is the same: stop and say when sending resumes. Do not raise a cap with `update_settings` unless the user explicitly asks.
 
-Report: how many were sent, how many were held back by the default of five per job (and how many more a cap stopped, if a `RATE_LIMITED` stop happened), and who was skipped and why. Say the user can ask for more and that a later pass can send the rest.
+Report how many were sent, how many the default of five per job held back (the user can ask for more; a later pass sends the rest), how many a cap stopped, and who was skipped and why.
 
 ### Step 6: Messages (drafts only)
 
@@ -91,11 +91,3 @@ Tell the user:
 - Drafts waiting for approval, with the variant code of each.
 - Next: when they are ready to apply, `/jobhunt:apply [url]`; after they submit, say "submitted" and the job moves to Applied without a second round of requests.
 
----
-
-## Response Format
-
-1. **Campaign** - job, company, stage
-2. **People** - first-degree connections, requests sent and deferred
-3. **Drafts** - waiting for approval, with variant codes
-4. **Next** - apply, or check back for accepted connections

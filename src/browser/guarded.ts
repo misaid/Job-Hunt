@@ -1,4 +1,4 @@
-import type { Browser } from './adapter.js';
+import type { Browser } from './contract.js';
 import type { BrowserMutex } from '../runtime/browser-mutex.js';
 
 /** Every Browser method; `satisfies` fails the type check if a name is not a Browser key, and the Record below fails if one is missing. */
@@ -8,7 +8,6 @@ export const BROWSER_METHODS = [
 ] as const satisfies readonly (keyof Browser)[];
 
 type Covered = (typeof BROWSER_METHODS)[number];
-// Compile error here if the Browser interface gains a method that is not listed above.
 type AssertAllCovered = Exclude<keyof Browser, Covered> extends never ? true : never;
 const _allCovered: AssertAllCovered = true;
 void _allCovered;

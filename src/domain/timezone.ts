@@ -1,6 +1,6 @@
 import { AppError } from '../errors.js';
 
-/** An empty setting means "use the host process zone", which is what the old code did. */
+/** An empty setting means "use the host process zone". */
 export function assertTimeZone(timeZone: string): void {
   if (timeZone.trim() === '') return;
   try {

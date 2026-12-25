@@ -1,8 +1,10 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { buildServer } from '../../mcp/build-server.js';
-import type { MutableDeps } from '../../deps.js';
+import type { Deps } from '../../deps.js';
 import { ModelError, turnSpend, type ChatMessage, type ModelFn, type ModelTurn, type ToolCall, type ToolDef } from './openrouter.js';
+import { errorText } from '../../util.js';
+import { HUMANIZER_REQUIREMENT } from '../../tools/shared.js';
 
 /**
  * The dashboard chat agent's model-tool loop. One `runAgent` call handles one user message: it sends the
@@ -52,7 +54,6 @@ export interface TraceSink {
 
 const TRACE_TEXT_MAX = 4096;
 
-const SHARED_HUMANIZER_REQUIREMENT = 'The exact text must already have been through the full humanizer skill and been recorded with record_humanized, or this fails with HUMANIZER_REQUIRED.';
 const CHAT_HUMANIZER_GUIDANCE = 'The chat humanizes your text automatically. Pass your proposed text directly; no humanizer call or record step is needed. If the humanizer refuses, rewrite the draft in plain words and call this tool again.';
 
 /**
@@ -60,7 +61,7 @@ const CHAT_HUMANIZER_GUIDANCE = 'The chat humanizes your text automatically. Pas
  * humanizer tool to call; `humanizerGuard` runs the pass inside `prepare_*`, so the chat-facing description must say so.
  */
 function chatToolDescription(description: string): string {
-  return description.split(SHARED_HUMANIZER_REQUIREMENT).join(CHAT_HUMANIZER_GUIDANCE);
+  return description.split(HUMANIZER_REQUIREMENT).join(CHAT_HUMANIZER_GUIDANCE);
 }
 
 /** Cuts text to `max` characters for the trace, with a marker saying how much was left out. */
@@ -69,11 +70,6 @@ export function truncateForTrace(text: string, max = TRACE_TEXT_MAX): string {
   return `${text.slice(0, max)}\n[truncated ${text.length - max} of ${text.length} characters]`;
 }
 
-function errorText(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
-}
-
-/** Text content of an MCP tool result, joined. */
 function resultText(content: unknown): string {
   if (!Array.isArray(content)) return '';
   return content
@@ -83,7 +79,7 @@ function resultText(content: unknown): string {
 }
 
 /** Connects an in-process MCP client to a tool server built with the `agent` profile (no sends, no record_humanized). */
-export async function connectToolBridge(deps: MutableDeps): Promise<ToolBridge> {
+export async function connectToolBridge(deps: Deps): Promise<ToolBridge> {
   const server = buildServer(deps, { client: 'agent' });
   const client = new Client({ name: 'chat-agent', version: '0.0.0' });
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();

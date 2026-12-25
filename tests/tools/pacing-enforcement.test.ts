@@ -1,40 +1,34 @@
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { StateFile } from '../../src/store/state.js';
-import { Store } from '../../src/store/repository.js';
+import { beforeEach, describe, expect, it } from 'vitest';
 import type { Deps } from '../../src/deps.js';
 import { prepareConnectionRequest, prepareMessage, sendConnectionRequest, sendMessage } from '../../src/tools/actions.js';
 import { getOutreachContext } from '../../src/tools/discovery.js';
 import { AppError } from '../../src/errors.js';
+import { useTempStore } from '../helpers/temp.js';
+import { testDeps } from '../helpers/deps.js';
 
-let dir: string;
+const tmp = useTempStore(() => new Date('2026-10-19T12:00:00Z'));
 let deps: Deps;
 let invites: string[];
 let inviteStatus: string;
 let inviteThrows: Error | null;
 
 beforeEach(() => {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lmcp-'));
   invites = [];
   inviteStatus = 'sent';
   inviteThrows = null;
-  const store = new Store({ stateFile: new StateFile(path.join(dir, 'state.json')), now: () => new Date('2026-10-19T12:00:00Z') });
-  deps = {
+  const store = tmp.store;
+  deps = testDeps({
     store,
     browser: {
       sendInvite: async (slug: string) => { if (inviteThrows) throw inviteThrows; invites.push(slug); return { status: inviteStatus }; },
       sendMessage: async () => ({ status: 'sent' }),
-    } as never,
-    config: { dataDir: dir, requireHumanizer: false } as never,
+    },
+    config: { dataDir: tmp.dir, requireHumanizer: false },
     now: () => new Date('2026-10-19T12:00:00Z'),
     // A real await: lets a second concurrent send run its own pre-checks during the "delay".
     sleep: () => new Promise((resolve) => setTimeout(resolve, 5)),
-    random: () => 0.5,
-  };
+  });
 });
-afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 const breakdown = { functionRelevance: 1, persona: 1, personaKind: 'peer' as const, degreeBonus: 0, mutualBonus: 0, unknownTitlePenalty: 0, total: 2 };
 

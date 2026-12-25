@@ -2,15 +2,12 @@ import type { CSSProperties } from 'react';
 
 export type SkeletonVariant = 'board' | 'people' | 'generic';
 
-/** A bar or tile of the ghost layout. Colour comes from the .skeleton tokens in index.css, so both themes follow. */
 function Bar({ className = '' }: { className?: string }) {
   return <span className={`sk block ${className}`} />;
 }
 
-/** Each sweeping card or row starts a little after the one before it, so the light travels down the page. */
 const lag = (n: number): CSSProperties => ({ '--i': n } as CSSProperties);
 
-/** Ghost cards per lane: the board never has the same count twice, so this one does not look stamped. */
 const LANES = [3, 2, 3, 2, 1];
 const NAME_WIDTHS = ['w-32', 'w-24', 'w-36', 'w-28', 'w-20', 'w-32', 'w-24', 'w-28'];
 const CHIP_WIDTHS = ['w-20', 'w-16', 'w-24', 'w-14', 'w-20'];
@@ -24,7 +21,6 @@ function BoardSkeleton() {
         <Bar className="h-9 w-56 rounded-xl max-sm:hidden" />
         <Bar className="h-9 w-36 rounded-xl" />
       </div>
-      {/* Phone: one lane at a time under a stage switcher. */}
       <Bar className="h-9 w-full rounded-xl md:hidden" />
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-5">
         {LANES.map((cards, lane) => (
@@ -107,11 +103,6 @@ function GenericSkeleton() {
   );
 }
 
-/**
- * Ghost layout shown while a view loads: the same bones as the real thing (lanes and cards, a filter bar and rows,
- * plain cards), so the page does not jump when the content lands. Purely visual and hidden from assistive tech;
- * the panel around it carries the status text.
- */
 export function PanelSkeleton({ variant = 'generic' }: { variant?: SkeletonVariant }) {
   return (
     <div aria-hidden="true">

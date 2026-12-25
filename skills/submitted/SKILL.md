@@ -63,10 +63,10 @@ Update the job's entry in `DATA_DIR/job-history.md` with the status and date.
 
 **The job had no campaign:** `record_submission` does not create one. Start outreach only as an explicit, separate step:
 
-1. Call `auth_status`. If `valid` is not `true`, the job is still logged as applied, so say so. The service holds the browser, so `login` refuses while it runs; tell the user to sign in again with this sequence: `node "${CLAUDE_PLUGIN_ROOT}/dist/cli-main.js" service stop`, then `node "${CLAUDE_PLUGIN_ROOT}/dist/cli-main.js" login` (a visible browser window opens on the user's screen, so it needs a display; the user signs in to LinkedIn and the command exits by itself, printing "Session stored."), then `node "${CLAUDE_PLUGIN_ROOT}/dist/cli-main.js" service start`. If the login fails, still start the service again. Then stop here.
+1. Call `auth_status`. If `valid` is not `true`, the job is still logged as applied, so say so, ask the user to sign in to linkedin.com in the Chrome profile that has the jobhunt extension loaded, and call `auth_status` again. If it is still not valid, stop here.
 2. Create/link a campaign explicitly (do not rely on `record_submission`). Prefer `create_campaign_from_job` with `jobId` (it fetches/saves the description when needed). If the description is already saved and you need the lean path, `add_campaign_for_job` is fine. The campaign must carry the posting description.
 3. Call `search_people` with `campaignId`. Report the first-degree connections (the people whose `degree` is 1): name and headline.
-4. Send connection requests WITHOUT a note, within the caps of 10 a day and 40 a week by default (`get_settings` shows the real caps and what is left today and this week), exactly as the campaign skill does in its connection request step: `prepare_connection_requests` with `{ personId, campaignId }` for the best-ranked people who are not already connected (default top five per job; tell the user the rest are held back by that default and a later pass can send them), then `send_connection_request` with each `approvalId`, one at a time. Stop on `RATE_LIMITED` or `QUIET_HOURS` and report when sending resumes.
+4. Send connection requests exactly as Step 5 of the campaign skill does: no note, the default top five per job, within the caps of 10 a day and 40 a week by default (`get_settings` shows what is left), one `send_connection_request` at a time, and stop on `RATE_LIMITED` or `QUIET_HOURS`. Tell the user the rest are held back by that default and a later pass can send them.
 
 ### Step 5: Leave Drafts, Send Nothing
 
@@ -84,10 +84,3 @@ Logged [Role] at [Company] as applied.
 - Drafts waiting for your approval: [n], [variant codes]
 ```
 
----
-
-## Response Format
-
-1. **Logged** - the job, now Applied, or "already recorded, nothing was duplicated"
-2. **Outreach** - requests sent, first-degree connections
-3. **Drafts** - waiting for approval
