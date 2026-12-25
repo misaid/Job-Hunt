@@ -112,7 +112,10 @@ function badRequest(res: http.ServerResponse, json: ApplyRouteContext['json'], m
 
 /** The posting page and its apply form are one job: Lever, Workday and others add /apply (or /apply/applyManually) to the same URL. */
 function postingKey(raw: string): string {
-  return normalizeUrl(raw).replace(/\/(apply|application)(\/[^?]*)?(?=\?|$)/i, '');
+  // Greenhouse serves the same board from boards.greenhouse.io and job-boards.greenhouse.io, and redirects between them.
+  return normalizeUrl(raw)
+    .replace(/^job-boards\./i, 'boards.')
+    .replace(/\/(apply|application)(\/[^?]*)?(?=\?|$)/i, '');
 }
 
 function findJob(store: Store, jobId: string | undefined, url: string | undefined): Job | null {

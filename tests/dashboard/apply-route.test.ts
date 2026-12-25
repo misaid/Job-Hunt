@@ -96,6 +96,15 @@ describe('GET /api/apply/context', () => {
     expect(hit.job).toMatchObject({ id: job.id });
   });
 
+  it('treats the two Greenhouse board hosts as one posting for the context and the queue', async () => {
+    const job = seedJob({ description: '' });
+    store().queueForApply([{ jobId: job.id, applyUrl: 'https://boards.greenhouse.io/acme/jobs/9' }]);
+    const s = await start();
+    const page = encodeURIComponent('https://job-boards.greenhouse.io/acme/jobs/9');
+    expect((await (await get(s, `/api/apply/context?url=${page}`)).json()).job).toMatchObject({ id: job.id });
+    expect((await (await get(s, `/api/apply/queue?url=${page}`)).json()).current).toMatchObject({ jobId: job.id });
+  });
+
   it('never guesses a job by company alone', async () => {
     seedJob();
     const s = await start();
