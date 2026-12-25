@@ -1348,7 +1348,7 @@
     saveAfterFill(lastWarnings);
     renderFields();
     renderStatus('');
-    return fillLists(res).then(autoAttachResume);
+    return fillLists(res).then(null, function () { return undefined; }).then(autoAttachResume);
   }
 
   // Pick lists answer only once the page has drawn their options.

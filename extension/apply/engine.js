@@ -209,7 +209,7 @@
         var spec = sensitiveSpec(label, p);
         var answer = spec && typeof spec.value === 'string' ? spec.value.trim() : '';
         out.push(answer !== ''
-          ? WARN + ' STATUS-SCREEN WARNING: The form asks "' + label + '". Profile answer: "' + answer + '". Check it fits before you continue.'
+          ? WARN + ' STATUS-SCREEN WARNING: The form asks "' + label + '". It was answered from your saved profile. Check it fits before you continue.'
           : WARN + ' STATUS-SCREEN WARNING: The form asks "' + label + '". This may screen for immigration status rather than work authorization. Do not auto-answer; review carefully.');
       }
     }
