@@ -624,6 +624,7 @@
 
     if (facts.eeo === true) { become('eeo', 'exact', 'eeo-section'); f.narrative = false; return; }
     if (choice && (CONSENT_RE.test(label) || (f.options || []).some(function (o) { return CONSENT_RE.test(normalizeLabel(o)); }))) f.consent = true;
+    if ((f.type === 'select' || f.type === 'combobox') && CONSENT_RE.test(label)) f.consent = true;
     if (/\b(hispanic|latino|latina|latinx)\b/.test(label) && f.kind === 'unknown') { become('eeo', 'exact', 'eeo'); f.narrative = false; return; }
     // "Eligible to work", "work permit" and "visa" ask what work authorization asks.
     if (f.kind === 'unknown' || f.kind === 'location_country') {
@@ -1143,7 +1144,8 @@
   function isAuthQuestion(f) {
     if (f.consent) return false;
     if (f.kind === 'work_auth') return !(f.confidence === 'ambiguous' && /\b(visa|permit)\b/.test(normalizeLabel(f.label)));
-    return f.kind === 'sponsorship' && /\bsponsor/.test(normalizeLabel(f.label));
+    var label = normalizeLabel(f.label);
+    return f.kind === 'sponsorship' && /\b(require|requires|need|needs|needing)\b[^?]*\bsponsor|\bsponsor\w*[^?]*\b(require|need)\b/.test(label) && !/\b(been|ever|previously|history|describe|explain)\b/.test(label);
   }
 
   function fillAuthRadio(entry, answer) {

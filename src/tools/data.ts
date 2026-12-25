@@ -4,10 +4,12 @@ import type { Deps } from '../deps.js';
 import { registerTool } from '../mcp/register.js';
 import { AppError } from '../errors.js';
 import { migrateState } from '../store/migrate.js';
+import { withoutPrivateKeys } from './apply.js';
 import { assertImportShape, sanitizeImport } from '../store/import.js';
 
 export async function exportData(deps: Deps, _input: Record<string, never>) {
-  const state = deps.store.raw();
+  const raw = deps.store.raw();
+  const state = { ...raw, applyProfiles: raw.applyProfiles.map((p) => withoutPrivateKeys(p)) } as unknown as typeof raw;
   return {
     version: state.version,
     exportedAt: deps.now().toISOString(),
@@ -51,7 +53,7 @@ export async function importData(deps: Deps, input: { data: unknown; mode: 'repl
 }
 
 export function registerDataTools(server: McpServer, deps: Deps): void {
-  registerTool(server, deps, 'export_data', 'Export the full local state as JSON (campaigns, jobs, people, targets, interactions, approvals, scheduled tasks, runs, notifications).', z.object({}), exportData);
+  registerTool(server, deps, 'export_data', 'Export the full local state as JSON (campaigns, jobs, people, targets, interactions, approvals, scheduled tasks, runs, notifications). Citizenship, clearance and self-identification answers in the Apply Profile are left out.', z.object({}), exportData);
   registerTool(server, deps, 'import_data', 'Replace local state from export_data output after validating and migrating it. A backup is written first.', z.object({
     data: z.unknown(),
     mode: z.literal('replace'),

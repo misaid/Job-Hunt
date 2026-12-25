@@ -793,3 +793,21 @@ describe('work authorization answers only from a clear profile value', () => {
     expect(answer('Not authorized')).toEqual([false, true]);
   });
 });
+
+describe('consent dropdowns and sponsorship wording', () => {
+  it('does not answer a consent question rendered as a dropdown', () => {
+    const html = `<!doctype html><html><body><form><label for="c">Do you consent to a background check?</label><select id="c"><option value="">Select...</option><option>Yes</option><option>No</option></select></form></body></html>`;
+    const { doc, api } = loadEngine(html);
+    api.fillDeterministic(doc, api.extractFields(doc), { ...PROFILE, backgroundCheck: 'Yes' });
+    expect((doc.getElementById('c') as HTMLSelectElement).value).toBe('');
+  });
+  it('does not answer a question about past sponsorship from the sponsorship profile answer', () => {
+    const html = `<!doctype html><html><body><form>
+      <fieldset><legend>Have you ever been sponsored by Acme for a visa?</legend><label><input type="radio" name="s" value="y"> Yes</label><label><input type="radio" name="s" value="n"> No</label></fieldset>
+    </form></body></html>`;
+    const { doc, api } = loadEngine(html);
+    api.fillDeterministic(doc, api.extractFields(doc), { ...PROFILE, sponsorship: 'No' });
+    expect((doc.querySelector('input[value="n"]') as HTMLInputElement).checked).toBe(false);
+    expect((doc.querySelector('input[value="y"]') as HTMLInputElement).checked).toBe(false);
+  });
+});

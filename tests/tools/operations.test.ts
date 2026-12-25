@@ -326,6 +326,16 @@ describe('export and import', () => {
     expect(result.counts).toMatchObject({ applyProfiles: 1, applyApplications: 1, applyDraftRequests: 1 });
   });
 
+  it('leaves citizenship and self-identification answers out of the export', async () => {
+    deps.store.update((doc) => {
+      doc.applyProfiles.push({ id: 'default', fullName: 'Ada Lovelace', citizenship: 'Canada', gender: 'Male', race: 'Black', updatedAt: clock.toISOString() });
+    });
+    const bundle = await exportData(deps, {});
+    expect(bundle.state.applyProfiles[0]).toMatchObject({ fullName: 'Ada Lovelace' });
+    for (const key of ['citizenship', 'gender', 'race']) expect(bundle.state.applyProfiles[0]).not.toHaveProperty(key);
+    expect(deps.store.getApplyProfile()).toMatchObject({ citizenship: 'Canada' });
+  });
+
   it('refuses a future schema without replacing current data', async () => {
     seedPerson();
     await expect(importData(deps, { data: { version: 99, campaigns: [] }, mode: 'replace' }))

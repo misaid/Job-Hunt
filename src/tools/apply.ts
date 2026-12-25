@@ -79,7 +79,7 @@ const PRIVATE_PROFILE_KEYS = [
 ] as const;
 
 /** The agent and MCP clients see the profile without the self-identification answers; only the extension's own route reads those. */
-function withoutPrivateKeys(profile: object): Record<string, unknown> {
+export function withoutPrivateKeys(profile: object): Record<string, unknown> {
   const visible: Record<string, unknown> = { ...profile };
   for (const key of PRIVATE_PROFILE_KEYS) delete visible[key];
   return visible;
