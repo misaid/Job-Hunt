@@ -855,6 +855,7 @@ describe('citizenship questions that name several countries', () => {
     expect(run('Canadian citizen')).toBe('Yes');
     expect(run('Canada, US')).toBe('');
     expect(run('Nigeria')).toBe('No');
+    expect(run('Citizen')).toBe('');
   });
   it('leaves a two-country or other-than question for the person', () => {
     expect(ask('Are you a citizen of the United States or Canada?')).toBe('');

@@ -1457,7 +1457,7 @@
   }
 
   function pageSignature() {
-    return location.href + '|' + engine.extractFields(document).map(function (f) { return f.fieldId + ':' + f.label; }).join(',');
+    return location.href + '|' + engine.fieldSignature(document);
   }
 
   function waitForChange(sig, tries) {

@@ -161,7 +161,7 @@
     if (n === '') return '';
     var found = (n.match(new RegExp(SELF_ID_COUNTRIES.source.replace('|usa|', '|usa|us|'), 'g')) || []).map(canonCountry).filter(function (c, i, all) { return all.indexOf(c) === i; });
     if (found.length === 1) return found[0];
-    return found.length === 0 && n.split(' ').length <= 3 ? canonCountry(n) : '';
+    return found.length === 0 && n.split(' ').length <= 3 && !/\b(citizen\w*|resident|national\w*|permanent|dual|pending|applied|status|visa)\b/.test(n) ? canonCountry(n) : '';
   }
 
   function namesOtherCountry(label, profileCountry) {
@@ -596,6 +596,17 @@
 
   function countFields(doc) {
     return collectFields(doc).length;
+  }
+
+  /** What the page asks, as one string, read without touching the field registry. */
+  function fieldSignature(doc) {
+    var maps = new Map();
+    return collectFields(doc).map(function (r) {
+      var first = r.els[0];
+      var root = typeof first.getRootNode === 'function' ? first.getRootNode() : doc;
+      if (!maps.has(root)) maps.set(root, labelsForIndex(root));
+      return resolveLabel(first, maps.get(root));
+    }).join(',');
   }
 
   function siteFacts(el) {
@@ -2694,6 +2705,7 @@
     knockoutWarnings: knockoutWarnings,
     namesOtherCountry: namesOtherCountry,
     countFields: countFields,
+    fieldSignature: fieldSignature,
     fillPicklists: fillPicklists,
     setLabelHint: function (fn) { labelHint = typeof fn === 'function' ? fn : null; },
     setScope: function (fn) { scopeOf = typeof fn === 'function' ? fn : null; },

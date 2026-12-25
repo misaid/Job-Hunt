@@ -27,7 +27,7 @@
     if (hostOf(remembered.url) === '' || hostOf(remembered.url) !== hostOf(pageUrl)) return null;
     var was = pathOf(remembered.url);
     var now = pathOf(pageUrl);
-    if (was === '' || (now !== was && now.indexOf(was + '/') !== 0)) return null;
+    if (was === '' || now.indexOf(was + '/') !== 0) return null;
     return { jobId: remembered.jobId, company: String(remembered.company || ''), title: String(remembered.title || '') };
   }
 

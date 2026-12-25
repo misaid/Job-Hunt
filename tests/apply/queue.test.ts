@@ -49,7 +49,8 @@ describe('pickCurrent', () => {
   it('rejects another posting on the same site', () => {
     const li = { jobId: 'a', company: 'A', title: 'T', url: 'https://www.linkedin.com/jobs/view/123', ts: 1_000_000 };
     expect(q.pickCurrent(null, li, 'https://www.linkedin.com/jobs/view/456', li.ts + 1000)).toBeNull();
-    expect(q.pickCurrent(null, li, 'https://www.linkedin.com/jobs/view/123/', li.ts + 1000)).toMatchObject({ jobId: 'a' });
+    expect(q.pickCurrent(null, li, 'https://www.linkedin.com/jobs/view/123', li.ts + 1000)).toBeNull();
+    expect(q.pickCurrent(null, li, 'https://www.linkedin.com/jobs/view/123/applied', li.ts + 1000)).toMatchObject({ jobId: 'a' });
   });
   it('rejects a page on the same host under a different company path', () => {
     expect(q.pickCurrent(null, job, 'https://boards.greenhouse.io/other/jobs/9/confirmation', job.ts + 1000)).toBeNull();
