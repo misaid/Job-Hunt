@@ -1136,14 +1136,49 @@
     var shell = el.closest('.select-shell, [class*="-container"]');
     var near = shell ? shownOptions(shell) : [];
     if (near.length > 0) return near;
+    var inside = componentOptions(el);
+    if (inside.length > 0) return inside;
     // A list drawn elsewhere on the page counts only while this input says its own list is open.
     return el.getAttribute('aria-expanded') === 'true' ? shownOptions(root) : [];
   }
 
-  function shownOptions(scope) {
-    return Array.prototype.slice.call(scope.querySelectorAll('[role="option"], [class*="select__option"]')).filter(function (o) {
-      return o.getAttribute('aria-disabled') !== 'true' && o.closest('.iti') === null && isVisible(o) && normalizeLabel(o.textContent) !== '';
+  /** An option's words: its own text, or for a web component's option (SmartRecruiters) the text its shadow host was given. */
+  function optionText(o) {
+    var n = o;
+    for (var i = 0; i < 6 && n; i++) {
+      if (cleanText(n.textContent) !== '') return String(n.textContent);
+      var root = typeof n.getRootNode === 'function' ? n.getRootNode() : null;
+      n = root && root.host ? root.host : null;
+    }
+    return '';
+  }
+
+  function deepOptions(scope, acc, depth) {
+    Array.prototype.forEach.call(scope.querySelectorAll('*'), function (n) {
+      var role = n.getAttribute('role');
+      if (role === 'option' || /select__option/.test(String(n.getAttribute('class') || ''))) acc.push(n);
+      if (n.shadowRoot && depth < MAX_SHADOW_DEPTH) deepOptions(n.shadowRoot, acc, depth + 1);
     });
+    return acc;
+  }
+
+  function shownOptions(scope) {
+    return deepOptions(scope, [], 0).filter(function (o) {
+      return o.getAttribute('aria-disabled') !== 'true' && o.closest('.iti') === null && isVisible(o) && normalizeLabel(optionText(o)) !== '';
+    });
+  }
+
+  /** The options a web-component dropdown drew inside the custom element around the input, nearest first. */
+  function componentOptions(el) {
+    var seen = 0;
+    for (var n = parentOf(el); n && seen < 6; n = parentOf(n)) {
+      if (String(n.tagName).indexOf('-') === -1) continue;
+      seen += 1;
+      var hits = shownOptions(n);
+      if (hits.length === 0 && n.shadowRoot) hits = shownOptions(n.shadowRoot);
+      if (hits.length > 0) return hits;
+    }
+    return [];
   }
 
   /**
@@ -1159,7 +1194,7 @@
     var bestScore = 0;
     var bare = [];
     opts.forEach(function (o) {
-      var parts = String(o.textContent || '').split(/[,·|\n]+/).map(normalizeLabel).filter(Boolean);
+      var parts = String(optionText(o)).split(/[,·|\n]+/).map(normalizeLabel).filter(Boolean);
       if (parts[0] !== city) return;
       var rest = parts.slice(1);
       if (rest.length === 0) { bare.push(o); return; }
@@ -1178,7 +1213,7 @@
   /** The option that stands for a profile answer, or null. Every rule needs a real match; the nearest wrong one is never taken. */
   function findListOption(kind, opts, value, p) {
     function one(test) {
-      var hits = opts.filter(function (o) { return test(cleanText(o.textContent)); });
+      var hits = opts.filter(function (o) { return test(cleanText(optionText(o))); });
       return hits.length === 1 ? hits[0] : null;
     }
     var want = normalizeLabel(value);
@@ -1256,7 +1291,7 @@
         abandonList(el);
         return n > 0 ? 'none of the ' + n + ' options matches' : 'the page offered no options';
       }
-      var text = cleanText(hit.textContent);
+      var text = cleanText(optionText(hit));
       if (typeof hit.scrollIntoView === 'function') hit.scrollIntoView({ block: 'nearest' });
       pressControl(hit);
       return pollFor(win, 1500, function () {
@@ -1565,7 +1600,7 @@
     if (!group || !/^dateSection\w+-input$/.test(id)) return false;
     var shown = group.querySelector('[data-automation-id="' + id.replace(/-input$/, '-display') + '"]');
     if (!shown || shown.matches('button, [role="button"], a, input, select, textarea')) return false;
-    var init = { bubbles: true, cancelable: true, view: win };
+    var init = { bubbles: true, cancelable: true, composed: true, view: win };
     ['pointerdown', 'mousedown'].forEach(function (t) { shown.dispatchEvent(new win.MouseEvent(t, init)); });
     if (typeof shown.focus === 'function' && shown.hasAttribute('tabindex')) shown.focus();
     ['pointerup', 'mouseup', 'click'].forEach(function (t) { shown.dispatchEvent(new win.MouseEvent(t, init)); });
@@ -2183,10 +2218,10 @@
     if (el.disabled) return 'checkbox is disabled';
     if (el.checked === true) return '';
     var win = el.ownerDocument.defaultView;
-    var init = { bubbles: true, cancelable: true, view: win };
+    var init = { bubbles: true, cancelable: true, composed: true, view: win };
     ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'].forEach(function (t) {
       var Ctor = t.indexOf('pointer') === 0 && typeof win.PointerEvent === 'function' ? win.PointerEvent : win.MouseEvent;
-      el.dispatchEvent(new Ctor(t, t.indexOf('pointer') === 0 ? { bubbles: true, cancelable: true, view: win, button: 0, pointerId: 1, pointerType: 'mouse' } : init));
+      el.dispatchEvent(new Ctor(t, t.indexOf('pointer') === 0 ? { bubbles: true, cancelable: true, composed: true, view: win, button: 0, pointerId: 1, pointerType: 'mouse' } : init));
     });
     return el.checked === true ? '' : 'the page did not tick it; tick "I currently work here" yourself';
   }
@@ -2345,10 +2380,10 @@
   /** Presses a control with the same mouse events a click makes. */
   function pressControl(el) {
     var win = el.ownerDocument.defaultView;
-    var init = { bubbles: true, cancelable: true, view: win };
+    var init = { bubbles: true, cancelable: true, composed: true, view: win };
     ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'].forEach(function (t) {
       var Ctor = t.indexOf('pointer') === 0 && typeof win.PointerEvent === 'function' ? win.PointerEvent : win.MouseEvent;
-      el.dispatchEvent(new Ctor(t, t.indexOf('pointer') === 0 ? { bubbles: true, cancelable: true, view: win, button: 0, pointerId: 1, pointerType: 'mouse' } : init));
+      el.dispatchEvent(new Ctor(t, t.indexOf('pointer') === 0 ? { bubbles: true, cancelable: true, composed: true, view: win, button: 0, pointerId: 1, pointerType: 'mouse' } : init));
     });
   }
 

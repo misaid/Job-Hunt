@@ -213,6 +213,47 @@ describe('SmartRecruiters', () => {
   });
 });
 
+describe('SmartRecruiters, as the live page draws its lists', () => {
+  /** Options are web components: the role="option" box sits in its own shadow root and the words are slotted in from the light DOM. */
+  function liveList(doc: Document, id: string, label: string, names: string[]): void {
+    const host = doc.createElement('spl-autocomplete');
+    const root = host.attachShadow({ mode: 'open' });
+    const input = doc.createElement('input');
+    input.id = id;
+    input.setAttribute('role', 'combobox');
+    input.setAttribute('aria-autocomplete', 'list');
+    input.setAttribute('aria-label', label);
+    const box = doc.createElement('div');
+    root.append(input, box);
+    const draw = () => box.replaceChildren(...names.map((name) => {
+      const opt = doc.createElement('spl-select-option');
+      opt.textContent = name;
+      const inner = opt.attachShadow({ mode: 'open' });
+      const row = doc.createElement('div');
+      row.setAttribute('role', 'option');
+      row.append(doc.createElement('slot'));
+      inner.append(row);
+      opt.addEventListener('click', () => { input.value = name; box.replaceChildren(); });
+      return opt;
+    }));
+    input.addEventListener('input', draw);
+    input.addEventListener('focus', () => { if (id === 'phone-country') draw(); });
+    doc.body.append(host);
+  }
+
+  it('reads slotted option text, clicks through the shadow boundary and picks the city and the phone country', async () => {
+    const p = openFixture('smartrecruiters', 'https://jobs.smartrecruiters.com/oneclick-ui/company/Acme/publication/1', (doc) => {
+      doc.body.replaceChildren();
+      liveList(doc, 'city', 'City', ['Edmonton, Alberta, Canada', 'Edmonton, England, United Kingdom', 'Edmonton, KY, US']);
+      liveList(doc, 'phone-country', 'Search by country/region or code', ['Canada', 'Poland', 'United States']);
+    });
+    await fillPage(p);
+    const text = (id: string) => (p.doc.querySelector('spl-autocomplete')!.shadowRoot!.getElementById(id) ?? [...p.doc.querySelectorAll('spl-autocomplete')].map((h) => h.shadowRoot!.getElementById(id)).find(Boolean)) as HTMLInputElement;
+    expect(text('city').value).toBe('Edmonton, Alberta, Canada');
+    expect(text('phone-country').value).toBe('Canada');
+  }, 20_000);
+});
+
 describe('Workday', () => {
   it('fills names, address and phone on My Information, and leaves the second address line, the extension and the lists', async () => {
     const p = openFixture('workday-my-information', 'https://acme.wd5.myworkdayjobs.com/en-US/Careers/job/1/apply/applyManually');
