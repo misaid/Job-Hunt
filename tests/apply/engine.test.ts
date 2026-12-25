@@ -681,6 +681,11 @@ describe('salary from the posting', () => {
     expect(fillSalary(page('<p>Great role.</p>', '<label for="s">Expected salary (for example $80,000 - $100,000 salary)</label><input id="s" type="text">'))).toBe('95000');
   });
 
+  it('keeps the profile figure for a pick list, which cannot take a range text', () => {
+    const select = '<label for="s">Expected salary</label><select id="s"><option value="">Select</option><option value="95000">95000</option><option value="x">Other</option></select>';
+    expect(fillSalary(page('<p>Salary: $120,000 - $150,000 CAD</p>', select))).toBe('95000');
+  });
+
   it('puts the middle of the range into a numbers-only box', () => {
     expect(fillSalary(page('<p>Salary: $120,000 - $150,000</p>', '<label for="s">Expected salary</label><input id="s" type="number">'))).toBe('135000');
   });

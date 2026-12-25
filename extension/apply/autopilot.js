@@ -86,7 +86,7 @@
       var el = list[i];
       var text = labelOf(el);
       var hit = (text.length > 0 && text.length <= 40 && APPLY_RE.test(text))
-        || (el.tagName === 'A' && /\/apply(\?|#|$)/i.test(String(el.getAttribute('href') || '')));
+        || (el.tagName === 'A' && /\/apply(\?|#|$)/i.test(String(el.getAttribute('href') || '')) && (text === '' || /apply|interested|start/i.test(text)));
       if (hit && usable(el) && !submitsForm(el) && !namedSubmit(el)) return { el: el, label: text || 'Apply' };
     }
     return null;

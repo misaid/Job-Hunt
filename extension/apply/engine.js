@@ -472,7 +472,7 @@
 
   /** The visible box of a react-select, which holds the picked answer beside its own search input. */
   function reactSelectBox(el) {
-    return el.closest('.select__control, [class*="-control"]');
+    return el.closest('.select__control, [class*="css-"][class*="-control"]');
   }
 
   /** A text input answered from a list the page draws (react-select, location search, autocomplete). Workday's search prompts and skills boxes stay plain text: the resume functions fill them. */
@@ -1143,7 +1143,7 @@
     // A salary the posting states beats the standing figure; with none stated the profile's is used.
     if (kind === 'salary') {
       var posted = postedSalary(el.ownerDocument, numbersOnly(el), p.country);
-      if (posted !== '') value = posted;
+      if (posted !== '' && f.type !== 'select' && f.type !== 'combobox') value = posted;
     }
     // A yes/no list cannot take "Yes, Canadian citizen": it gets the yes or no the profile means.
     if (auth && (f.type === 'select' || f.type === 'combobox' || value === '')) value = authAnswer(kind, p);
@@ -1273,7 +1273,7 @@
     var field = el.closest('.application-field');
     var lever = field ? field.querySelector('.dropdown-results') : null;
     if (lever) return Array.prototype.slice.call(lever.children).filter(isVisible);
-    var shell = el.closest('.select-shell, [class*="-container"]');
+    var shell = el.closest('.select-shell, [class*="css-"][class*="-container"]');
     var near = shell ? shownOptions(shell) : [];
     if (near.length > 0) return near;
     var inside = componentOptions(el);
