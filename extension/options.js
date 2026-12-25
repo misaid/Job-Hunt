@@ -1,6 +1,5 @@
 const SWITCHES = [
   { id: 'autopilot', key: 'jobhuntAutopilot', fallback: false },
-  { id: 'queue-auto', key: 'jobhuntQueueAutoOpen', fallback: true },
 ];
 
 for (const { id, key, fallback } of SWITCHES) {

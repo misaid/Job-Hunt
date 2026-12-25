@@ -4,6 +4,7 @@ import { buildServer } from '../../mcp/build-server.js';
 import type { Deps } from '../../deps.js';
 import { ModelError, turnSpend, type ChatMessage, type ModelFn, type ModelTurn, type ToolCall, type ToolDef } from './openrouter.js';
 import { errorText } from '../../util.js';
+import { hideInJsonText, hideInRecord } from '../../apply/private-keys.js';
 import { HUMANIZER_REQUIREMENT } from '../../tools/shared.js';
 
 /**
@@ -170,8 +171,8 @@ export async function runAgent(opts: {
   const toolNames = new Set(bridge.tools.map((t) => t.function.name));
   const added: ChatMessage[] = [];
   const convo: ChatMessage[] = [{ role: 'system', content: opts.system }, ...opts.history];
-  const push = (m: ChatMessage): void => {
-    added.push(m);
+  const push = (m: ChatMessage, stored: ChatMessage = m): void => {
+    added.push(stored);
     convo.push(m);
   };
 
@@ -300,8 +301,11 @@ export async function runAgent(opts: {
     if (checked.length > 0) assistant.tool_calls = checked.map((c) => c.clean);
 
     // The response as the model sent it (with the cleaned call ids), so a trace replays as a fakeModel script.
-    safeTrace({ type: 'model_response', step: steps, model: turn.model, message: assistant, usage });
-    push(assistant);
+    const hidden: ChatMessage = assistant.tool_calls
+      ? { ...assistant, tool_calls: assistant.tool_calls.map((tc) => ({ ...tc, function: { ...tc.function, arguments: hideInJsonText(tc.function.arguments) } })) }
+      : assistant;
+    safeTrace({ type: 'model_response', step: steps, model: turn.model, message: hidden, usage });
+    push(assistant, hidden);
     if (content !== null && content !== '') emit({ type: 'text', text: content });
 
     if (checked.length === 0) return finish('done');
@@ -313,7 +317,7 @@ export async function runAgent(opts: {
     }
     for (let i = 0; i < calls.length; i++) {
       const c = calls[i]!;
-      const shownArgs = c.ok ? c.args : c.rawArgs;
+      const shownArgs = c.ok ? hideInRecord(c.args) : typeof c.rawArgs === 'string' ? hideInJsonText(c.rawArgs) : hideInRecord(c.rawArgs);
       emit({ type: 'tool_call', id: c.id, name: c.name, args: shownArgs });
       safeTrace({ type: 'tool_call', step: steps, id: c.id, name: c.name, args: shownArgs });
       const started = Date.now();

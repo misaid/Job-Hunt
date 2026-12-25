@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import { PRIVATE_PROFILE_KEYS } from '../../apply/private-keys.js';
+import { PRIVATE_PROFILE_KEYS, hideInRecord } from '../../apply/private-keys.js';
 import path from 'node:path';
 import type { StateDoc } from '../../store/state.js';
 import type { JobStatus } from '../../types.js';
@@ -44,16 +44,9 @@ function logPath(dataDir: string): string {
   return path.join(dataDir, LOG_NAME);
 }
 
-const PRIVATE_KEYS: readonly string[] = PRIVATE_PROFILE_KEYS;
 const PRIVATE_PATH = new RegExp(`^applyProfiles\\.[^.]+\\.(${PRIVATE_PROFILE_KEYS.join('|')})$`);
 
 const WHOLE_PROFILE_PATH = /^applyProfiles\.[^.]+$/;
-
-function hideInRecord(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(hideInRecord);
-  if (typeof value !== 'object' || value === null) return value;
-  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, PRIVATE_KEYS.includes(key) ? '[private]' : hideInRecord(item)]));
-}
 
 /** Identity and status answers saved in the Apply Profile never reach the log, as arguments or as before/after values. */
 function hidePrivateAnswers(entry: ChangeEntry): ChangeEntry {

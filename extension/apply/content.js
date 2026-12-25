@@ -530,13 +530,13 @@
   qBox.hidden = true;
   var qLine = el('p', 'jh-queue-line', '');
   var qActions = el('div', 'jh-queue-actions');
+  var qDoneBtn = el('button', 'jh-btn jh-small jh-primary', 'I submitted it. Open next');
   var qOpenBtn = el('button', 'jh-btn jh-small', 'Open next');
-  var qStayBtn = el('button', 'jh-btn jh-small jh-ghost', 'Stay here');
+  qDoneBtn.type = 'button';
   qOpenBtn.type = 'button';
-  qStayBtn.type = 'button';
-  qStayBtn.hidden = true;
+  qDoneBtn.hidden = true;
+  qActions.appendChild(qDoneBtn);
   qActions.appendChild(qOpenBtn);
-  qActions.appendChild(qStayBtn);
   qBox.appendChild(qLine);
   qBox.appendChild(qActions);
   body.appendChild(qBox);
@@ -1554,10 +1554,10 @@
 
   var queueLib = window.__jobhuntQueue || null;
   var Q_KEY = 'jobhuntQueueCurrent';
-  var Q_AUTO_KEY = 'jobhuntQueueAutoOpen';
-  var Q_COUNTDOWN_S = 8;
   var qState = { count: 0, current: null, next: null };
-  var qDoneSent = false;
+  var qJob = null;
+  var qLooksSubmitted = false;
+  var qMarking = false;
   var qTimer = null;
 
   function qLabel(item) {
@@ -1566,13 +1566,21 @@
 
   function qRender() {
     clear(qLine);
-    qStayBtn.hidden = true;
-    qOpenBtn.hidden = true;
+      qOpenBtn.hidden = true;
+    qDoneBtn.hidden = true;
     var n = qState.count;
-    if (qState.current) {
-      qLine.appendChild(document.createTextNode('In your queue: '));
-      qLine.appendChild(el('b', '', qLabel(qState.current)));
-      qLine.appendChild(document.createTextNode(n > 1 ? '. ' + (n - 1) + ' more after it.' : '. Nothing after it.'));
+    if (qJob) {
+      var after = n - (qState.current ? 1 : 0);
+      if (qLooksSubmitted) {
+        qLine.appendChild(document.createTextNode('This looks submitted: '));
+        qLine.appendChild(el('b', '', qLabel(qJob)));
+        qLine.appendChild(document.createTextNode('. Mark it done when you have sent it.'));
+      } else {
+        qLine.appendChild(document.createTextNode('In your queue: '));
+        qLine.appendChild(el('b', '', qLabel(qJob)));
+        qLine.appendChild(document.createTextNode(after > 0 ? '. ' + after + ' more after it.' : '. Nothing after it.'));
+      }
+      qDoneBtn.hidden = false;
       qBox.hidden = false;
       return;
     }
@@ -1594,63 +1602,43 @@
   function qOpenNext() {
     if (qTimer) { clearTimeout(qTimer); qTimer = null; }
     qOpenBtn.disabled = true;
-    relay({ type: 'jobhunt:queue-open', url: queueUrl() }).then(function (res) {
+    return relay({ type: 'jobhunt:queue-open', url: queueUrl() }).then(function (res) {
       qOpenBtn.disabled = false;
       if (res && res.ok === true && res.opened === true) return;
       qLine.textContent = res && res.ok === true ? 'The queue is empty.' : 'Could not open the next job. Is the Jobhunt service running?';
-      qStayBtn.hidden = true;
-    });
+      qDoneBtn.hidden = true;
+      qOpenBtn.hidden = true;
+        });
   }
 
-  function qCountdown(left) {
-    if (left <= 0) { qTimer = null; qOpenNext(); return; }
-    clear(qLine);
-    qLine.appendChild(document.createTextNode('Opening '));
-    qLine.appendChild(el('b', '', qLabel(qState.next)));
-    qLine.appendChild(document.createTextNode(' in ' + left + 's.'));
-    qOpenBtn.hidden = false;
-    qOpenBtn.textContent = 'Open now';
-    qStayBtn.hidden = false;
-    qTimer = setTimeout(function () { qCountdown(left - 1); }, 1000);
-  }
-
-  function qAfterDone() {
-    qRender();
-    if (minimized) setMinimized(false, false);
-    var done = qState.justDone;
-    if (!qState.next) {
-      qLine.textContent = (done ? qLabel(done) + ' is off the queue. ' : '') + 'Nothing else is queued.';
-      qBox.hidden = false;
-      return;
-    }
-    try {
-      chrome.storage.local.get(Q_AUTO_KEY, function (got) {
-        if (got && got[Q_AUTO_KEY] === false) {
-          qLine.textContent = (done ? qLabel(done) + ' is off the queue. ' : '') + 'Next: ' + qLabel(qState.next) + '.';
-          qOpenBtn.hidden = false;
-          qBox.hidden = false;
-          return;
-        }
-        qBox.hidden = false;
-        qCountdown(Q_COUNTDOWN_S);
-      });
-    } catch (e) { qCountdown(Q_COUNTDOWN_S); }
-  }
-
-  // The user pressed Submit; this only advances the queue.
-  function qCheckSubmitted(remembered) {
-    if (!queueLib || !isTop || qDoneSent) return;
-    var text = document.body ? (document.body.innerText || document.body.textContent || '') : '';
-    if (!queueLib.looksSubmitted(text, engine.countFields(document))) return;
-    var job = queueLib.pickCurrent(qState.current, remembered, location.href, Date.now());
-    if (!job) return;
-    qDoneSent = true;
+  // Only the person's click gets here; the page text never moves the queue.
+  function qMarkDone() {
+    if (qMarking || !qJob) return;
+    qMarking = true;
+    qDoneBtn.disabled = true;
+    var job = qJob;
     relay({ type: 'jobhunt:apply', op: 'queueDone', body: { jobId: job.jobId } }).then(function (res) {
+      qMarking = false;
+      qDoneBtn.disabled = false;
       var body = okBody(res);
-      if (!body) { qDoneSent = false; return; }
+      if (!body) {
+        qLine.textContent = 'Could not mark it done. Is the Jobhunt service running?';
+        return;
+      }
       try { chrome.storage.local.remove(Q_KEY); } catch (e) { /* storage unavailable */ }
-      qState = { count: body.count | 0, current: null, next: body.next || null, justDone: body.job || job };
-      qAfterDone();
+      qJob = null;
+      qLooksSubmitted = false;
+      qState = { count: body.count | 0, current: null, next: body.next || null };
+      qDoneBtn.hidden = true;
+      if (minimized) setMinimized(false, false);
+      qBox.hidden = false;
+      if (!qState.next) {
+        qLine.textContent = qLabel(body.job || job) + ' is off the queue. Nothing else is queued.';
+        qOpenBtn.hidden = true;
+        return;
+      }
+      qLine.textContent = qLabel(body.job || job) + ' is off the queue. Opening ' + qLabel(qState.next) + '.';
+      qOpenNext();
     });
   }
 
@@ -1662,24 +1650,20 @@
       if (qState.current) {
         try { chrome.storage.local.set({ jobhuntQueueCurrent: { jobId: qState.current.jobId, company: qState.current.company, title: qState.current.title, url: location.href, ts: Date.now() } }); } catch (e) { /* storage unavailable */ }
       }
-      var remembered = null;
+      var settle = function (remembered) {
+        qJob = queueLib ? queueLib.pickCurrent(qState.current, remembered, location.href, Date.now()) : qState.current;
+        var text = document.body ? (document.body.innerText || document.body.textContent || '') : '';
+        qLooksSubmitted = !!qJob && !!queueLib && queueLib.looksSubmitted(text, engine.countFields(document));
+        qRender();
+      };
       try {
-        chrome.storage.local.get(Q_KEY, function (got) {
-          remembered = got && got[Q_KEY] ? got[Q_KEY] : null;
-          qCheckSubmitted(remembered);
-          if (!qDoneSent) qRender();
-        });
-      } catch (e) { qRender(); }
+        chrome.storage.local.get(Q_KEY, function (got) { settle(got && got[Q_KEY] ? got[Q_KEY] : null); });
+      } catch (e) { settle(null); }
     });
   }
 
+  on(qDoneBtn, 'click', function () { qMarkDone(); });
   on(qOpenBtn, 'click', function () { qOpenNext(); });
-  on(qStayBtn, 'click', function () {
-    if (qTimer) { clearTimeout(qTimer); qTimer = null; }
-    qStayBtn.hidden = true;
-    qOpenBtn.textContent = 'Open next';
-    qLine.textContent = 'Staying here. Next in the queue: ' + qLabel(qState.next) + '.';
-  });
 
   var minimized = false;
   function setMinimized(next, persist) {
@@ -1830,7 +1814,6 @@
   }
 
   function startOver() {
-    qDoneSent = false;
     applicationId = null;
     applicationLocked = false;
     applicationSaved = false;
