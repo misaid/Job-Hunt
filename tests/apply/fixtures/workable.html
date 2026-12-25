@@ -1,0 +1,16 @@
+<!doctype html><html><head><title>Engineer - Acme - Application</title></head><body>
+<!-- Modelled on apply.workable.com/<company>/j/<id>/apply (December 2026). -->
+<form data-ui="application-form">
+  <div><label for="firstname"><span id="firstname_label">*First name</span></label><input id="firstname" type="text" aria-required="true" aria-labelledby="firstname_label"></div>
+  <div><label for="lastname"><span id="lastname_label">*Last name</span></label><input id="lastname" type="text" aria-required="true" aria-labelledby="lastname_label"></div>
+  <div><span id="email_label">*Email</span><input id="email" type="email" aria-required="true" aria-labelledby="email_label"></div>
+  <div data-ui="phone"><span id="phone_label">Phone</span><div class="iti"><div class="iti__country-container"><button type="button" class="iti__selected-country"></button><div class="iti__country-selector"><ul role="listbox"><li role="option">Canada (+1)</li></ul></div></div><input id="input_phone" type="tel" aria-labelledby="phone_label"></div></div>
+  <div><span id="av_label"><svg><text>SVGs not supported by this browser.</text></svg>Choose file</span><input data-ui="avatar" id="f_avatar" type="file" aria-labelledby="av_label" accept=".jpg,.jpeg,.gif,.png,image/jpeg,image/gif,image/png"></div>
+  <div><span id="rs_label"><svg><text>SVGs not supported by this browser.</text></svg>Choose file</span><input data-ui="resume" id="f_resume" type="file" required aria-labelledby="rs_label" accept=".pdf,.doc,.docx,application/pdf"></div>
+  <div><span id="gh_label">*Github profile</span><textarea id="CA_1" aria-required="true" aria-labelledby="gh_label"></textarea></div>
+  <div><span id="oss_label">*Share 2–3 of your open-source contributions with links (GitHub PRs, issues, or projects you maintain)</span><textarea id="QA_1" aria-required="true" aria-labelledby="oss_label"></textarea></div>
+  <div data-ui="CA_2" data-input-type="select"><label><span id="CA_2_label">When can you start?</span><input id="input_CA_2_input" role="combobox" aria-haspopup="listbox" aria-expanded="false" aria-controls="input_CA_2_listbox" aria-autocomplete="list" aria-labelledby="CA_2_label" type="text" readonly value=""></label><input name="CA_2" tabindex="-1" aria-hidden="true" value=""></div>
+  <fieldset role="radiogroup" aria-labelledby="q1_label"><span id="q1_label">Are you eligible to work in the country you are applying?</span><div role="radio" tabindex="0"><label><input type="radio" name="QA_2" value="true" tabindex="-1" aria-hidden="true"><span>YES</span></label></div><div role="radio"><label><input type="radio" name="QA_2" value="false" tabindex="-1" aria-hidden="true"><span>NO</span></label></div></fieldset>
+  <fieldset role="radiogroup" aria-labelledby="q2_label"><span id="q2_label">Do you feel comfortable driving a van to apartments in New York City?</span><div role="radio"><label><input type="radio" name="QA_3" value="true" required aria-required="true"><span>YES</span></label></div><div role="radio"><label><input type="radio" name="QA_3" value="false" required aria-required="true"><span>NO</span></label></div></fieldset>
+  <button type="submit" data-ui="apply-button">Submit application</button>
+</form></body></html>
