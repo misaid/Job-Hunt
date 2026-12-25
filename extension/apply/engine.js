@@ -456,7 +456,7 @@
   /** A first option like "Select an option" can carry its own text as its value (LinkedIn does this), and it answers nothing. */
   function isPlaceholderOption(sel) {
     if (sel.selectedIndex !== 0) return false;
-    return /^(select|choose|please (select|choose)|pick)\b|^-+/.test(normalizeLabel(sel.options[0].textContent)) || /^\W*$/.test(String(sel.options[0].textContent));
+    return /^(select|choose|please (select|choose)|pick)\b/.test(normalizeLabel(sel.options[0].textContent)) || /^\s*-+/.test(String(sel.options[0].textContent)) || /^\W*$/.test(String(sel.options[0].textContent));
   }
 
   var TEXTY = ['text', 'search', 'tel', 'email', 'url', 'number'];
@@ -1134,14 +1134,20 @@
   function authAnswer(kind, p) {
     var raw = String(kind === 'work_auth' ? p.workAuthorization || '' : p.sponsorship || '').trim().toLowerCase();
     if (raw === '') return '';
+    var plain = raw.replace(/\b(no|without|not|don't|do not|does not|will not|won't) (require|requiring|need|needing)?\s*(visa )?sponsorship( (is )?(required|needed))?\b/g, ' nosponsor ')
+      .replace(/\b(do not|does not|don't|doesn't|will not|won't|never) (require|need)\b/g, ' nosponsor ');
+    var noSponsor = /nosponsor/.test(plain);
+    plain = plain.replace(/nosponsor/g, ' ');
     if (kind === 'work_auth') {
-      if (/^(no|not|none|never)\b|\bnot (authori[sz]ed|eligible|permitted|entitled)\b|\bunauthori[sz]ed\b/.test(raw)) return 'No';
-      var plain = raw.replace(/\b(no|without|not|don't|do not) (require|requiring|need)?\s*(visa )?sponsorship( (required|needed))?\b/g, ' ');
+      if (/^(no|not|none|never)\b|\bnot (authori[sz]ed|eligible|permitted|entitled)\b|\bunauthori[sz]ed\b/.test(plain.trim())) return 'No';
       if (/\b(pending|requires?|required|needs?|sponsor\w*|visa|opt|h-?1b|student|applied)\b/.test(plain)) return '';
-      return /\b(yes|authori[sz]ed|citizen|permanent resident|eligible|unrestricted|work permit)\b/.test(plain) ? 'Yes' : '';
+      return /\b(yes|authori[sz]ed|citizen|permanent resident|eligible|unrestricted|work permit)\b/.test(plain) || (noSponsor && /\bcitizen|permanent resident\b/.test(raw)) ? 'Yes' : '';
     }
-    if (/\b(no|not|none|never|without|cannot|can't|won't|don't|doesn't)\b|n't\b/.test(raw)) return 'No';
-    return /\b(yes|require|requires|required|need|needs|sponsorship)\b/.test(raw) ? 'Yes' : '';
+    var negative = noSponsor || /^(no|none|never|not)\b/.test(plain.trim()) || /n't\b/.test(plain);
+    var positive = /\b(yes|require|requires|required|need|needs)\b/.test(plain);
+    if (negative && !positive) return 'No';
+    if (positive && !negative) return 'Yes';
+    return '';
   }
 
   function isAuthQuestion(f) {

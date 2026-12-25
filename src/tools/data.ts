@@ -4,7 +4,8 @@ import type { Deps } from '../deps.js';
 import { registerTool } from '../mcp/register.js';
 import { AppError } from '../errors.js';
 import { migrateState } from '../store/migrate.js';
-import { PRIVATE_PROFILE_KEYS, withoutPrivateKeys } from './apply.js';
+import { PRIVATE_PROFILE_KEYS } from '../apply/private-keys.js';
+import { withoutPrivateKeys } from './apply.js';
 import { assertImportShape, sanitizeImport } from '../store/import.js';
 
 export async function exportData(deps: Deps, _input: Record<string, never>) {

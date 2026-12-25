@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { PRIVATE_PROFILE_KEYS } from '../../apply/private-keys.js';
 import path from 'node:path';
 import type { StateDoc } from '../../store/state.js';
 import type { JobStatus } from '../../types.js';
@@ -43,6 +44,21 @@ function logPath(dataDir: string): string {
   return path.join(dataDir, LOG_NAME);
 }
 
+const PRIVATE_KEYS: readonly string[] = PRIVATE_PROFILE_KEYS;
+const PRIVATE_PATH = new RegExp(`^applyProfiles\\.[^.]+\\.(${PRIVATE_PROFILE_KEYS.join('|')})$`);
+
+/** Identity and status answers saved in the Apply Profile never reach the log, as arguments or as before/after values. */
+function hidePrivateAnswers(entry: ChangeEntry): ChangeEntry {
+  const out: ChangeEntry = { ...entry };
+  if (typeof entry.args === 'object' && entry.args !== null && !Array.isArray(entry.args)) {
+    out.args = Object.fromEntries(Object.entries(entry.args).map(([key, value]) => [key, PRIVATE_KEYS.includes(key) ? '[private]' : value]));
+  }
+  if (entry.changes) {
+    out.changes = entry.changes.map((c) => (PRIVATE_PATH.test(c.path) ? { ...c, before: c.before === undefined ? undefined : '[private]', after: c.after === undefined ? undefined : '[private]' } : c));
+  }
+  return out;
+}
+
 function scrub(value: unknown, secrets: readonly string[]): unknown {
   if (typeof value === 'string') return secrets.reduce((text, secret) => redact(text, secret), value);
   if (Array.isArray(value)) return value.map((item) => scrub(item, secrets));
@@ -61,7 +77,7 @@ function scrub(value: unknown, secrets: readonly string[]): unknown {
  */
 export function appendChange(dataDir: string, entry: ChangeEntry, secrets: string[] = []): void {
   // Round-trip through JSON first: it throws on circular or BigInt input and drops undefined.
-  const plain: unknown = JSON.parse(JSON.stringify(entry));
+  const plain: unknown = hidePrivateAnswers(JSON.parse(JSON.stringify(entry)) as ChangeEntry);
   const active = secrets.filter((secret) => secret !== '').sort((a, b) => b.length - a.length);
   const line = JSON.stringify(active.length > 0 ? scrub(plain, active) : plain);
 

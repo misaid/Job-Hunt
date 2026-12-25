@@ -765,6 +765,26 @@ describe('auth answers read negation anywhere', () => {
   });
 });
 
+describe('sponsorship answers with mixed wording', () => {
+  const html = `<!doctype html><html><body><form>
+    <fieldset><legend>Will you now or in the future require sponsorship?</legend><label><input type="radio" name="s" value="y"> Yes</label><label><input type="radio" name="s" value="n"> No</label></fieldset>
+  </form></body></html>`;
+  const pick = (text: string) => {
+    const { doc, api } = loadEngine(html);
+    api.fillDeterministic(doc, api.extractFields(doc), { ...PROFILE, sponsorship: text });
+    return ['y', 'n'].map((v) => (doc.querySelector(`input[value="${v}"]`) as HTMLInputElement).checked);
+  };
+  it('reads an unrelated no as nothing about sponsorship', () => {
+    expect(pick('Requires sponsorship, no relocation')).toEqual([true, false]);
+  });
+  it('leaves a value that says both for the person', () => {
+    expect(pick('Does not require sponsorship, requires a visa')).toEqual([false, false]);
+  });
+  it.each(['Requires sponsorship', 'Yes'])('answers Yes for "%s"', (text) => {
+    expect(pick(text)).toEqual([true, false]);
+  });
+});
+
 describe('narrower profile rules and autopilot guards', () => {
   it('does not read a diploma or a programming-language question as school or spoken language', () => {
     const { api } = loadEngine('<!doctype html><html><body></body></html>');
@@ -785,6 +805,9 @@ describe('work authorization answers only from a clear profile value', () => {
   };
   it.each(['Authorized to work in Canada (Canadian citizen)', 'Yes', 'Permanent resident, no sponsorship required'])('answers Yes for "%s"', (text) => {
     expect(answer(text)).toEqual([true, false]);
+  });
+  it('answers Yes when a no-sponsorship note leads a clearly authorized value', () => {
+    expect(answer('No sponsorship required, authorized to work')).toEqual([true, false]);
   });
   it.each(['Requires sponsorship', 'Pending', 'Student visa', 'OPT, need H1B', 'Maybe'])('leaves "%s" for the person', (text) => {
     expect(answer(text)).toEqual([false, false]);

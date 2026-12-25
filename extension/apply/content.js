@@ -1519,7 +1519,8 @@
   }
 
   function apStart(skipRescan) {
-    if (!apOn || apRunning || !autopilot) return;
+    if (!apOn || !autopilot) return;
+    if (apRunning) { apStopped = false; return; }
     apRunning = true;
     apStopped = false;
     apStopBtn.hidden = false;

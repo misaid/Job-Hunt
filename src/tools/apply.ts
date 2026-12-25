@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { PRIVATE_PROFILE_KEYS } from '../apply/private-keys.js';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { Deps } from '../deps.js';
 import type { Store } from '../store/repository.js';
@@ -73,10 +74,6 @@ export const enqueueDraftSchema = z.object({
   jobId: z.string().optional(),
   applicationId: z.string().optional(),
 });
-
-export const PRIVATE_PROFILE_KEYS = [
-  'citizenship', 'nationality', 'securityClearance', 'gender', 'race', 'veteran', 'disability', 'sexualOrientation', 'transgender', 'pronouns',
-] as const;
 
 /** The agent and MCP clients see the profile without the self-identification answers; only the extension's own route reads those. */
 export function withoutPrivateKeys(profile: object): Record<string, unknown> {

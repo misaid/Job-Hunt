@@ -61,6 +61,26 @@ describe('appendChange', () => {
     expect(fs.statSync(file).mode & 0o777).toBe(0o600);
   });
 
+  it('hides identity and status answers in args and in profile changes', () => {
+    const dir = tempDir();
+    appendChange(dir, entry({
+      tool: 'upsert_apply_profile', phase: 'end', args: { fullName: 'Ada', disability: 'No', race: 'Black' },
+      changes: [
+        { path: 'applyProfiles.default.disability', before: undefined, after: 'No' },
+        { path: 'applyProfiles.default.fullName', before: undefined, after: 'Ada' },
+      ],
+    }));
+    const text = fs.readFileSync(path.join(dir, 'chat-changes.log'), 'utf8');
+    expect(text).not.toContain('Black');
+    expect(text).toContain('Ada');
+    const [saved] = readChanges(dir);
+    expect(saved!.args).toEqual({ fullName: 'Ada', disability: '[private]', race: '[private]' });
+    expect(saved!.changes).toEqual([
+      { path: 'applyProfiles.default.disability', after: '[private]' },
+      { path: 'applyProfiles.default.fullName', after: 'Ada' },
+    ]);
+  });
+
   it('creates a missing data dir with mode 0700', () => {
     const dir = path.join(tempDir(), 'nested');
     appendChange(dir, entry());
