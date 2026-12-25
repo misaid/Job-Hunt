@@ -92,6 +92,14 @@ describe('appendChange', () => {
     expect(text).toContain('Ada');
   });
 
+  it('hides private answers nested in args', () => {
+    const dir = tempDir();
+    appendChange(dir, entry({ tool: 'import_data', args: { data: { state: { applyProfiles: [{ id: 'default', gender: 'female', fullName: 'Ada' }] } } } }));
+    const text = fs.readFileSync(path.join(dir, 'chat-changes.log'), 'utf8');
+    expect(text).not.toContain('female');
+    expect(text).toContain('Ada');
+  });
+
   it('creates a missing data dir with mode 0700', () => {
     const dir = path.join(tempDir(), 'nested');
     appendChange(dir, entry());

@@ -336,6 +336,10 @@ describe('export and import', () => {
     expect(deps.store.getApplyProfile()).toMatchObject({ citizenship: 'Canada' });
     await importData(deps, { data: bundle, mode: 'replace' });
     expect(deps.store.getApplyProfile()).toMatchObject({ fullName: 'Ada Lovelace', citizenship: 'Canada', gender: 'Male', race: 'Black' });
+    deps.store.replaceAll({ ...deps.store.raw(), applyProfiles: [] });
+    deps.store.update((doc) => { doc.applyProfiles.push({ id: 'default', citizenship: 'Canada', updatedAt: clock.toISOString() }); });
+    await importData(deps, { data: { ...bundle, state: { ...bundle.state, applyProfiles: [] } }, mode: 'replace' });
+    expect(deps.store.getApplyProfile()).toMatchObject({ citizenship: 'Canada' });
   });
 
   it('refuses a future schema without replacing current data', async () => {

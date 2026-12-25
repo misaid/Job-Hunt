@@ -50,16 +50,15 @@ const PRIVATE_PATH = new RegExp(`^applyProfiles\\.[^.]+\\.(${PRIVATE_PROFILE_KEY
 const WHOLE_PROFILE_PATH = /^applyProfiles\.[^.]+$/;
 
 function hideInRecord(value: unknown): unknown {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return value;
-  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, PRIVATE_KEYS.includes(key) ? '[private]' : item]));
+  if (Array.isArray(value)) return value.map(hideInRecord);
+  if (typeof value !== 'object' || value === null) return value;
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, PRIVATE_KEYS.includes(key) ? '[private]' : hideInRecord(item)]));
 }
 
 /** Identity and status answers saved in the Apply Profile never reach the log, as arguments or as before/after values. */
 function hidePrivateAnswers(entry: ChangeEntry): ChangeEntry {
   const out: ChangeEntry = { ...entry };
-  if (typeof entry.args === 'object' && entry.args !== null && !Array.isArray(entry.args)) {
-    out.args = Object.fromEntries(Object.entries(entry.args).map(([key, value]) => [key, PRIVATE_KEYS.includes(key) ? '[private]' : value]));
-  }
+  out.args = hideInRecord(entry.args);
   if (entry.changes) {
     out.changes = entry.changes.map((c) => {
       if (PRIVATE_PATH.test(c.path)) return { ...c, before: c.before === undefined ? undefined : '[private]', after: c.after === undefined ? undefined : '[private]' };

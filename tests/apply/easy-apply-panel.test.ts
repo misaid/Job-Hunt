@@ -19,6 +19,7 @@ function mount(opts: { on?: boolean; pages?: string[] } = {}) {
   const win = dom.window as any;
   const doc = win.document as Document;
   stubFileApis(win);
+  Object.defineProperty(doc, 'visibilityState', { value: 'visible', configurable: true });
   win.setTimeout = (fn: () => void, ms?: number) => globalThis.setTimeout(fn, ms);
   win.clearTimeout = (id: any) => globalThis.clearTimeout(id);
   const submitted = vi.fn();

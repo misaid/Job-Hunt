@@ -1770,7 +1770,16 @@
       try {
         chrome.storage.local.get(['jobhuntPanelMinimized', 'jobhuntAutopilot'], function (got) {
           if (got && got.jobhuntPanelMinimized === true) setMinimized(true, false);
-          if (got && got.jobhuntAutopilot === true) ready.then(function () { apSet(true, false, true); });
+          if (got && got.jobhuntAutopilot === true) {
+            ready.then(function () {
+              if (document.visibilityState === 'visible') { apSet(true, false, true); return; }
+              document.addEventListener('visibilitychange', function resume() {
+                if (document.visibilityState !== 'visible') return;
+                document.removeEventListener('visibilitychange', resume);
+                if (!apOn) apSet(true, false, true);
+              });
+            });
+          }
         });
         chrome.storage.onChanged.addListener(function (changes, area) {
           if (area !== 'local' || !changes.jobhuntAutopilot) return;
@@ -1821,6 +1830,7 @@
   }
 
   function startOver() {
+    qDoneSent = false;
     applicationId = null;
     applicationLocked = false;
     applicationSaved = false;

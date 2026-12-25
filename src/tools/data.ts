@@ -35,6 +35,11 @@ export async function importData(deps: Deps, input: { data: unknown; mode: 'repl
   const { state: next, dropped, normalized } = sanitizeImport(migrateState(raw), deps.now());
   const kept = deps.store.getApplyProfile();
   if (kept !== null) {
+    if (!next.applyProfiles.some((profile) => profile.id === 'default')) {
+      const privateOnly: Record<string, unknown> = { id: 'default', updatedAt: kept.updatedAt };
+      for (const key of PRIVATE_PROFILE_KEYS) if (kept[key] !== undefined) privateOnly[key] = kept[key];
+      if (Object.keys(privateOnly).length > 2) next.applyProfiles = [...next.applyProfiles, privateOnly as unknown as (typeof next.applyProfiles)[number]];
+    }
     next.applyProfiles = next.applyProfiles.map((profile) => {
       if (profile.id !== 'default') return profile;
       const restored: Record<string, unknown> = { ...profile };

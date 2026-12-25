@@ -159,7 +159,7 @@
   function homeCountry(value) {
     var n = normalizeLabel(value || '');
     if (n === '') return '';
-    var found = (n.match(new RegExp(SELF_ID_COUNTRIES.source.replace('|usa|', '|usa|us|'), 'g')) || []).map(canonCountry).filter(function (c, i, all) { return all.indexOf(c) === i; });
+    var found = (n.match(new RegExp(SELF_ID_COUNTRIES.source, 'g')) || []).map(canonCountry).filter(function (c, i, all) { return all.indexOf(c) === i; });
     if (found.length === 1) return found[0];
     return found.length === 0 && n.split(' ').length <= 3 && !/\b(citizen\w*|resident|national\w*|permanent|dual|pending|applied|status|visa)\b/.test(n) ? canonCountry(n) : '';
   }
@@ -859,7 +859,7 @@
   // Citizenship, clearance and the voluntary self-identification questions are answered from the Apply Profile
   // only, and only when the profile holds an answer. A box that cannot be matched to one option stays blank.
 
-  var SELF_ID_COUNTRIES = /\b(united states of america|united states|usa|u s a|u s|america|canada|canadian|american|british|united kingdom|uk|european union|eu|australia|germany|india|mexico|france|ireland|new zealand)\b/;
+  var SELF_ID_COUNTRIES = /\b(united states of america|united states|usa|us|u s a|u s|america|canada|canadian|american|british|united kingdom|uk|european union|eu|australia|germany|india|mexico|france|ireland|new zealand)\b/;
   var DECLINE_RE = /\b(wish|prefer|decline|choose not|rather not|disclose|specify|answer|not to (say|identify))\b/;
   var NEGATIVE_RE = /^(no\b|none\b|i am not\b|i m not\b|i do not\b|i don t\b|i dont\b|not a\b|not\b|n a\b|cisgender\b)/;
 
