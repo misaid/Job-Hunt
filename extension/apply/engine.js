@@ -189,6 +189,11 @@
   var registry = new Map();
   // Optional per-ATS fallback label source, set by adapters.js through the content script.
   var labelHint = null;
+  // Optional per-site scope, set by adapters.js: returns null for the whole page, or the elements that hold the
+  // application (LinkedIn's Easy Apply dialog, Indeed's own form). An empty list means the page holds no application.
+  var scopeOf = null;
+  // Optional per-site facts about one control, set by adapters.js: { required: true } or { eeo: true }.
+  var factsOf = null;
   var MAX_SHADOW_DEPTH = 8;
 
   var SKIP_INPUT_TYPES = ['submit', 'button', 'image', 'reset', 'password'];
@@ -202,9 +207,17 @@
   /** Text of a node without the text of any form controls nested in it. */
   function textWithoutControls(node) {
     var clone = node.cloneNode(true);
-    var inner = clone.querySelectorAll('input, select, textarea, option, button, script, style');
+    var inner = clone.querySelectorAll('input, select, textarea, option, button, script, style, svg, [role="listbox"], .dropdown-container');
     for (var i = 0; i < inner.length; i++) inner[i].remove();
-    return cleanText(clone.textContent);
+    return undouble(cleanText(clone.textContent));
+  }
+
+  /** LinkedIn says a label twice, once for the eye and once for a screen reader: "Email address Email address" -> "Email address". */
+  function undouble(text) {
+    if (text.length < 6) return text;
+    var half = Math.floor(text.length / 2);
+    var a = text.slice(0, half).trim();
+    return a.length > 2 && a === text.slice(half).trim() ? a : text;
   }
 
   /** Parent element, stepping out of an open shadow root onto its host. */
@@ -315,7 +328,9 @@
     }
     var wrap = el.closest('label');
     if (wrap) {
-      var wt = textWithoutControls(wrap);
+      // Lever wraps the whole question, help text and all, in one label; the question itself has its own element.
+      var named = wrap.querySelector('.application-label');
+      var wt = (named ? textWithoutControls(named) : '') || textWithoutControls(wrap);
       if (wt) return wt;
     }
     var aria = cleanText(el.getAttribute('aria-label'));
@@ -335,7 +350,23 @@
       var wt = textWithoutControls(wrap);
       if (wt) return wt;
     }
-    return cleanText(el.getAttribute('aria-label')) || cleanText(el.getAttribute('value'));
+    var role = el.parentElement ? el.parentElement.closest('[role="radio"], [role="checkbox"]') : null;
+    var rt = role ? textWithoutControls(role) || cleanText(role.getAttribute('aria-label')) : '';
+    return rt || cleanText(el.getAttribute('aria-label')) || cleanText(el.getAttribute('value'));
+  }
+
+  var GENERIC_UPLOAD_RE = /^(attach( (a )?file)?|choose (a )?file|upload( (a )?file)?|browse|select (a )?file|drop files? here.*)?$/i;
+
+  /** An upload box is often labelled only "Attach" or "Choose file"; the group around it, or its own id, says what it is for. */
+  function uploadLabel(el, label) {
+    if (!GENERIC_UPLOAD_RE.test(label.replace(/[*✱]/g, '').trim())) return label;
+    var group = el.closest('[role="group"][aria-labelledby], [role="group"][aria-label]');
+    var named = group ? labelledByText(group) || cleanText(group.getAttribute('aria-label')) : '';
+    if (named) return named;
+    var own = [el.id, el.getAttribute('name'), el.getAttribute('data-ui'), el.getAttribute('data-testid')].join(' ').toLowerCase();
+    if (/cover.?letter/.test(own)) return 'Cover letter';
+    if (/\b(resume|cv)\b/.test(own.replace(/[_-]+/g, ' '))) return 'Resume/CV';
+    return label;
   }
 
   function radioGroupLabel(group, forMap) {
@@ -359,14 +390,19 @@
       if (c.tagName === 'LABEL') {
         var f = c.getAttribute('for');
         if (f && ids.has(f)) return true;
-        if (c.querySelector('input[type=radio]')) return true;
+        if (c.querySelector('input[type=radio], input[type=checkbox]')) return true;
       }
       return false;
     });
     if (question) return question;
     var by = labelledByText(first);
     if (by) return by;
-    return hintedLabel(first) || cleanText(first.getAttribute('name'));
+    var hint = hintedLabel(first);
+    if (hint) return hint;
+    // Every option carrying the same aria-label means the label is the question's (LinkedIn's redesigned dialog).
+    var shared = cleanText(first.getAttribute('aria-label'));
+    if (shared && group.length > 1 && group.every(function (g) { return cleanText(g.getAttribute('aria-label')) === shared; })) return shared;
+    return cleanText(first.getAttribute('name'));
   }
 
   function selectOptions(sel) {
@@ -383,8 +419,64 @@
   function hasValue(el, type) {
     if (type === 'checkbox' || type === 'radio') return el.checked === true;
     if (type === 'file') return !!(el.files && el.files.length > 0);
-    if (el.tagName === 'SELECT') return String(el.value || '') !== '';
+    if (el.tagName === 'SELECT') return String(el.value || '') !== '' && !isPlaceholderOption(el);
+    if (type === 'combobox') return pickedText(el) !== '';
+    if (type === 'yesno') return el.checked === true || yesNoBox(el).querySelector('[aria-pressed="true"]') !== null;
     return String(el.value || '').trim() !== '';
+  }
+
+  /** A first option like "Select an option" can carry its own text as its value (LinkedIn does this), and it answers nothing. */
+  function isPlaceholderOption(sel) {
+    if (sel.selectedIndex !== 0) return false;
+    return /^(select|choose|please (select|choose)|pick)\b|^-+/.test(normalizeLabel(sel.options[0].textContent)) || /^\W*$/.test(String(sel.options[0].textContent));
+  }
+
+  // ---------------------------------------------------------------- pick lists (reading)
+
+  var TEXTY = ['text', 'search', 'tel', 'email', 'url', 'number'];
+
+  /** The visible box of a react-select, which holds the picked answer beside its own search input. */
+  function reactSelectBox(el) {
+    return el.closest('.select__control, [class*="-control"]');
+  }
+
+  /**
+   * True for a text input whose answer is picked from a list the page draws: a react-select, a location search, an autocomplete.
+   * Workday's own search prompts and skills boxes are filled by the resume functions, so they stay plain text here.
+   */
+  function isPickList(el, itype) {
+    if (el.tagName !== 'INPUT' || TEXTY.indexOf(itype) === -1) return false;
+    if (el.getAttribute('data-uxi-widget-type') === 'selectinput' || el.closest('[data-automation-id^="formField"]') !== null) return false;
+    if (el.closest('.application-field') !== null && el.closest('.application-field').querySelector('.dropdown-results') !== null) return true;
+    return el.getAttribute('role') === 'combobox' || /^(list|both)$/.test(String(el.getAttribute('aria-autocomplete') || ''));
+  }
+
+  /** What a pick list says is picked: the drawn value of a react-select, otherwise the input's own text. */
+  function pickedText(el) {
+    var box = reactSelectBox(el);
+    if (box !== null && box.querySelector('[class*="value-container"], [class*="ValueContainer"], [class*="placeholder"]') !== null) {
+      var picked = box.querySelector('[class*="single-value"], [class*="singleValue"], [class*="multi-value"], [class*="multiValue"]');
+      return picked ? cleanText(picked.textContent) : '';
+    }
+    // Lever keeps the picked place in a hidden box beside the search text; text alone was never picked.
+    var held = el.id === 'location-input' && el.parentElement ? el.parentElement.querySelector('input[type="hidden"]') : null;
+    if (held !== null && String(held.value || '') === '') return '';
+    return cleanText(el.value);
+  }
+
+  /** Ashby draws a yes/no question as two buttons over a hidden checkbox. */
+  function yesNoBox(el) {
+    return el.closest('[class*="yesno"], [class*="yes-no"]');
+  }
+
+  /**
+   * Inputs the page keeps for itself: the hidden box a select library adds for the browser's own "required" check, and the
+   * search box inside a phone field's country list. A person never sees or fills them.
+   */
+  function isHelperInput(el, itype) {
+    if (el.tagName !== 'INPUT' || itype === 'file' || itype === 'radio' || itype === 'checkbox') return false;
+    if (el.getAttribute('aria-hidden') === 'true' && el.getAttribute('tabindex') === '-1') return true;
+    return el.closest('.iti__dropdown-content, .iti__country-container, .iti__country-selector') !== null;
   }
 
   /** Every extractable control, in document order, descending into OPEN shadow roots. */
@@ -400,9 +492,48 @@
     return acc;
   }
 
-  /** Group controls into fields (radios by name) without reading any labels. */
+  /** The controls to read: the whole page, or only the part the site's adapter says holds the application. */
+  function scopedNodes(doc) {
+    var roots = null;
+    if (typeof scopeOf === 'function') {
+      try { roots = scopeOf(doc); } catch (e) { roots = null; }
+    }
+    if (!Array.isArray(roots)) return gather(doc, [], 0);
+    var out = [];
+    for (var i = 0; i < roots.length; i++) gather(roots[i], out, 0);
+    return out;
+  }
+
+  /** The box around one question's checkboxes, when it holds two or more and nothing else to answer. */
+  function checkboxBox(el) {
+    var box = el.closest('fieldset, [role="group"], [data-test-form-element]');
+    if (box === null) return null;
+    var all = box.querySelectorAll('input:not([type="hidden"]), select, textarea');
+    if (all.length < 2) return null;
+    for (var i = 0; i < all.length; i++) {
+      // Boxes that are each required on their own (two separate consents) are separate questions.
+      if (String(all[i].getAttribute('type') || '').toLowerCase() !== 'checkbox' || all[i].required) return null;
+    }
+    return box;
+  }
+
+  /** What makes checkboxes one question: a shared name in one form, or one box around them. Null for a checkbox on its own. */
+  function checkboxGroupKey(el, nodes) {
+    var name = el.getAttribute('name');
+    if (name) {
+      var home = el.form || el.getRootNode();
+      for (var i = 0; i < nodes.length; i++) {
+        var o = nodes[i];
+        if (o !== el && o.tagName === 'INPUT' && o.type === 'checkbox' && o.getAttribute('name') === name && (o.form || o.getRootNode()) === home) return { home: home, name: name };
+      }
+    }
+    var box = checkboxBox(el);
+    return box === null ? null : { home: box, name: '' };
+  }
+
+  /** Group controls into fields (radios and checkboxes by question) without reading any labels. */
   function collectFields(doc) {
-    var nodes = gather(doc, [], 0);
+    var nodes = scopedNodes(doc);
     var radioGroups = new Map(); // form or root -> name -> record
     var out = [];
     var index = 0;
@@ -413,22 +544,27 @@
       var itype = tag === 'input' ? String(el.getAttribute('type') || 'text').toLowerCase() : tag;
       if (tag === 'input' && (itype === 'hidden' || SKIP_INPUT_TYPES.indexOf(itype) !== -1)) continue;
       // Custom upload widgets usually hide the real file input, so file inputs skip the visibility test.
-      if (isInIgnored(el) || isCaptcha(el) || (itype !== 'file' && !isVisible(el))) continue;
+      var yesno = itype === 'checkbox' && yesNoBox(el) !== null;
+      if (isInIgnored(el) || isCaptcha(el) || isHelperInput(el, itype)) continue;
+      if (itype !== 'file' && !isVisible(yesno ? yesNoBox(el) : el)) continue;
 
-      if (itype === 'radio' && el.getAttribute('name')) {
-        var fkey = el.form || el.getRootNode();
+      var group = itype === 'radio' && el.getAttribute('name') ? { home: el.form || el.getRootNode(), name: 'r:' + el.getAttribute('name') }
+        : itype === 'checkbox' && !yesno ? checkboxGroupKey(el, nodes) : null;
+      if (group !== null) {
+        var fkey = group.home;
+        var gname = itype === 'checkbox' ? 'c:' + group.name : group.name;
         var byName = radioGroups.get(fkey);
         if (!byName) { byName = new Map(); radioGroups.set(fkey, byName); }
-        var existing = byName.get(el.getAttribute('name'));
+        var existing = byName.get(gname);
         if (existing) { existing.els.push(el); continue; }
         var rec = { els: [el], field: null, radio: true };
-        byName.set(el.getAttribute('name'), rec);
+        byName.set(gname, rec);
         rec.id = 'jh-' + index++;
         out.push(rec);
         continue;
       }
 
-      var one = { els: [el], field: null, radio: itype === 'radio', id: 'jh-' + index++ };
+      var one = { els: [el], field: null, radio: itype === 'radio', yesno: yesno, id: 'jh-' + index++ };
       out.push(one);
     }
     return out;
@@ -437,6 +573,68 @@
   /** How many fields extractFields would return; touches no state. */
   function countFields(doc) {
     return collectFields(doc).length;
+  }
+
+  function siteFacts(el) {
+    if (typeof factsOf !== 'function') return {};
+    try { return factsOf(el, el.ownerDocument) || {}; } catch (e) { return {}; }
+  }
+
+  /** Some pages mark a question as required only with a class on its label ("_required_", "is-required"). */
+  function markedRequired(el, forMap) {
+    var labels = el.id && forMap.has(el.id) ? forMap.get(el.id) : [];
+    var entry = el.closest('[class*="_fieldEntry"], [class*="field-entry"], [data-test-form-element]');
+    if (entry) labels = labels.concat(Array.prototype.slice.call(entry.querySelectorAll('label')).slice(0, 1));
+    return labels.some(function (l) { return /(^|[\s_-])required([\s_-]|$)/.test(typeof l.className === 'string' ? l.className : ''); });
+  }
+
+  var CONTACT_KINDS = ['first_name', 'last_name', 'full_name', 'email', 'phone', 'linkedin', 'github', 'portfolio',
+    'location_city', 'location_state', 'location_country', 'postal', 'address'];
+  var LINK_KINDS = ['linkedin', 'github', 'portfolio'];
+  // Someone else's details: "Referrer's email", "Emergency contact phone", "Your manager's name".
+  var OTHER_PERSON_RE = /\b(referr\w*|referral|references?|managers?|supervisors?|emergency|recruiters?|spouse|next of kin)\b/;
+  var OTHER_NAME_RE = /\b(previous|former|maiden|middle|other)\b.*\bname/;
+  // A question about the applicant, not a request for one contact detail.
+  var ASKS_RE = /\b(describe|explain|tell us|why|how (many|much|often|did|do|would)|have you|do you|are you|did you|will you|would you|can you|could you|feel|comfortable|examples?|contributions?|intend|plan)\b/;
+  var CONSENT_RE = /\b(consent\w*|i agree|agree to|acknowledge\w*|i understand|i have read|i certify|certify that|i confirm|confirm that|terms (and|of|&)|privacy|gdpr|data processing|opt in|contact me about|future (job )?opportunities|sms|text messages|whatsapp)\b/;
+
+  /**
+   * Second look at a field, with its type, its options and the page in view. classify() reads only the words of a label and must
+   * stay the same as the TypeScript side; this only ever makes a field safer (a detail is not filled into a question that merely
+   * mentions it) or names a control classify() cannot see.
+   */
+  function refine(f, el, facts) {
+    var label = normalizeLabel(f.label);
+    var choice = f.type === 'radio' || f.type === 'checkbox' || f.type === 'yesno';
+    function become(kind, confidence, reason) { f.kind = kind; f.confidence = confidence; f.reason = reason; }
+
+    if (facts.eeo === true) { become('eeo', 'exact', 'eeo-section'); f.narrative = false; return; }
+    if (choice && (CONSENT_RE.test(label) || (f.options || []).some(function (o) { return CONSENT_RE.test(normalizeLabel(o)); }))) f.consent = true;
+    if (/\b(hispanic|latino|latina|latinx)\b/.test(label) && f.kind === 'unknown') { become('eeo', 'exact', 'eeo'); f.narrative = false; return; }
+    // "Eligible to work", "work permit" and "visa" ask what work authorization asks. Shown to the person, never answered.
+    if (f.kind === 'unknown' || f.kind === 'location_country') {
+      if (/\b(eligible|permitted|entitled|allowed|able) to (legally )?work\b|\bwork (permit|visa|eligibility)\b/.test(label)) { become('work_auth', 'ambiguous', 'work-eligibility'); f.narrative = false; return; }
+    }
+    if (f.kind === 'unknown' && /\bsponsor(ed|s|ing)?\b|\bvisa\b|\bimmigration\b/.test(label)) { become('sponsorship', 'ambiguous', 'visa-question'); f.narrative = false; return; }
+
+    if (f.kind === 'phone' && /\b(country code|dial(ling|ing)? code|country phone)\b/.test(label)) { become('location_country', 'exact', 'phone-country'); return; }
+    if (f.kind === 'phone' && /\b(device type|phone type|type of phone)\b/.test(label)) { become('unknown', 'none', 'phone-type-not-mapped'); return; }
+    if (f.kind === 'address' && /\bline (2|two)\b|\b(apt|apartment|suite|unit)\b/.test(label)) { become('unknown', 'none', 'address-line-2'); return; }
+
+    if (CONTACT_KINDS.indexOf(f.kind) !== -1) {
+      // "LinkedIn" among the ways you heard about a job, or a phone-messages consent, is not a request for the detail itself.
+      if (choice) { if (f.options) become('unknown', 'none', 'choice-not-contact'); return; }
+      if (OTHER_PERSON_RE.test(label) || OTHER_NAME_RE.test(label)) { become('unknown', 'none', 'someone-else'); return; }
+      var isLink = LINK_KINDS.indexOf(f.kind) !== -1;
+      var linkAsked = isLink && /\b(url|link)\b/.test(label) && !/\b(examples?|contributions?)\b/.test(label);
+      var plainAsk = /^(what is|what s|whats|please (enter|provide|share)|enter) (your|the)\b/.test(label);
+      if (!linkAsked && !plainAsk && (ASKS_RE.test(label) || label.split(' ').length > 14) && f.type !== 'email') {
+        become('unknown', 'none', 'question-mentions-' + f.reason);
+        return;
+      }
+    }
+    // A place search shows full names ("Edmonton, Alberta, Canada"), so a bare "Location" is not a guess there.
+    if (f.type === 'combobox' && f.kind === 'location_city' && f.confidence === 'ambiguous') become('location_city', 'exact', 'place-search');
   }
 
   function extractFields(doc) {
@@ -456,15 +654,20 @@
       var first = r.els[0];
       var t = first.tagName.toLowerCase();
       var type = t === 'input' ? String(first.getAttribute('type') || 'text').toLowerCase() : t;
-      var label;
-      var options;
-      if (type === 'radio') {
+      // Declared here, but shared by every pass of the loop: they must be cleared for each field.
+      var label = '';
+      var options = undefined;
+      if (r.yesno) type = 'yesno';
+      else if (isPickList(first, type)) type = 'combobox';
+      if (type === 'radio' || type === 'yesno' || (type === 'checkbox' && r.els.length > 1)) {
         label = radioGroupLabel(r.els, forMapOf(first));
-        options = r.els.map(function (e) { return radioOptionLabel(e, forMapOf(e)); }).filter(Boolean);
+        options = type === 'yesno' ? ['Yes', 'No'] : r.els.map(function (e) { return radioOptionLabel(e, forMapOf(e)); }).filter(Boolean);
       } else {
         label = resolveLabel(first, forMapOf(first));
+        if (type === 'file') label = uploadLabel(first, label);
         if (t === 'select') options = selectOptions(first);
       }
+      var facts = siteFacts(first);
       var m = classify({
         label: label,
         type: type,
@@ -481,7 +684,8 @@
         name: first.getAttribute('name') || '',
         id: first.id || '',
         type: type,
-        required: r.els.some(function (e) { return e.required === true || e.getAttribute('aria-required') === 'true'; }) || /\*/.test(label),
+        required: r.els.some(function (e) { return e.required === true || e.getAttribute('aria-required') === 'true'; }) || /[*✱]/.test(label)
+          || facts.required === true || markedRequired(first, forMapOf(first)),
         kind: m.kind,
         confidence: m.confidence,
         reason: m.reason,
@@ -490,6 +694,7 @@
       };
       if (options !== undefined) field.options = options;
       if (maxLength !== undefined) field.maxLength = maxLength;
+      refine(field, first, facts);
       registry.set(r.id, { els: r.els, field: field });
       fields.push(field);
     }
@@ -562,14 +767,29 @@
     return rest === target || rest === code || rest === target + ' ' + code || rest === code + ' ' + target;
   }
 
-  function fillSelect(el, wanted, region) {
+  // Three-letter codes place searches print ("Edmonton, AB, CAN").
+  var COUNTRY_CODES = { can: 'canada', usa: 'us', gbr: 'uk', aus: 'australia', deu: 'germany', ind: 'india', fra: 'france', irl: 'ireland', nld: 'netherlands', nzl: 'new zealand' };
+
+  function sameCountry(text, country) {
+    var t = canonCountry(countryText(text));
+    var want = canonCountry(country);
+    return want !== '' && (t === want || COUNTRY_CODES[t] === want);
+  }
+
+  /** A country name without the dial code pages add to it: "Canada (+1)", "Canada +1", "+1 Canada" -> "Canada". */
+  function countryText(text) {
+    return String(text || '').replace(/\(?\+\s?\d[\d\s-]*\)?/g, ' ').replace(/\s+/g, ' ').trim();
+  }
+
+  function fillSelect(el, wanted, region, country) {
     var target = normalizeLabel(wanted);
     if (target === '') return 'no matching option';
     var hit = -1;
     for (var i = 0; i < el.options.length; i++) {
       var o = el.options[i];
       if (o.value === '' && cleanText(o.textContent) === '') continue;
-      var same = normalizeLabel(o.textContent) === target || (region === true && regionOptionMatches(o.textContent, target));
+      var same = normalizeLabel(o.textContent) === target || (region === true && regionOptionMatches(o.textContent, target))
+        || (country === true && sameCountry(o.textContent, wanted));
       if (!same) continue;
       if (hit !== -1) return 'ambiguous options';
       hit = i;
@@ -581,54 +801,98 @@
     return '';
   }
 
+  /** The profile value for a field, shaped the way the field asks for it. '' when the profile has none. */
+  function profileValue(f, p) {
+    var raw = p[PROFILE_KEY[f.kind]];
+    var value = typeof raw === 'string' ? raw.trim() : (typeof raw === 'number' ? String(raw) : '');
+    // Forms that ask for a phone number have their own country box, so the +1 is left out.
+    if (f.kind === 'phone') value = nationalPhone(value);
+    // "City, State" wants both, in one box.
+    if (f.kind === 'location_city' && f.type !== 'combobox' && value !== '' && /\b(state|province|region)\b/.test(normalizeLabel(f.label)) && typeof p.state === 'string' && p.state.trim() !== '') {
+      value += ', ' + p.state.trim();
+    }
+    return value;
+  }
+
+  /** LinkedIn marks boxes that take only a number in their id; others say so with the input's own type or mode. */
+  function numbersOnly(el) {
+    return el.type === 'number' || /^(numeric|decimal)$/.test(String(el.getAttribute('inputmode') || '')) || /-numeric$/.test(el.id || '');
+  }
+
+  /** One plain number out of a profile answer ("$65,000 CAD" -> 65000), or '' when it is a range or has none. */
+  function plainNumber(value) {
+    var found = value.replace(/(\d)[,\s](?=\d{3}\b)/g, '$1').match(/\d+(\.\d+)?/g) || [];
+    return found.length === 1 && !/\d\s*k\b/i.test(value) ? found[0] : '';
+  }
+
+  /**
+   * What to do with one field, decided from what the engine itself read. Every way of filling goes through this, so a rule about
+   * what is left alone holds for text boxes, dropdowns and pick lists alike. Returns { value } or { outcome, reason }.
+   */
+  function decide(f, el, p) {
+    var kind = f.kind;
+    if (kind === 'status_screen' || kind === 'eeo') return { outcome: 'flagged', reason: 'left blank for you' };
+    if (f.consent) return { outcome: 'flagged', reason: 'consent is yours to give' };
+    if (f.confidence === 'ambiguous') return { outcome: 'flagged', reason: 'ambiguous label' };
+    if (f.narrative || kind === 'cover_letter_text') return { outcome: 'skipped', reason: 'drafted separately' };
+    if (kind === 'resume_file' || kind === 'cover_letter_file') return { outcome: 'skipped', reason: 'use attach' };
+    if (f.confidence !== 'exact' || PROFILE_KEY[kind] === undefined) return { outcome: 'skipped', reason: 'no rule' };
+    // The profile's work authorization answer is about its own country, never another one.
+    if ((kind === 'work_auth' || kind === 'sponsorship') && namesOtherCountry(f.label, p.country)) {
+      return { outcome: 'flagged', reason: 'question names a different country than your profile' };
+    }
+    if (f.type === 'checkbox' || f.type === 'radio' || f.type === 'yesno') return { outcome: 'flagged', reason: 'checkbox or radio is never set automatically' };
+    // A pick list for these is a yes/no screen, and the profile's wording is not one of its options.
+    if (f.type === 'combobox' && (kind === 'work_auth' || kind === 'sponsorship')) return { outcome: 'flagged', reason: 'work authorization is yours to answer' };
+    if (f.filled) return { outcome: 'skipped', reason: 'already filled' };
+    if (!el.isConnected || isCaptcha(el) || isInIgnored(el)) return { outcome: 'skipped', reason: 'not fillable' };
+    // A pick list may be read-only to typing and still open on a press.
+    if (el.disabled || (el.readOnly && f.type !== 'combobox')) return { outcome: 'skipped', reason: 'disabled or read-only' };
+    if (f.type !== 'select' && f.type !== 'combobox' && TEXT_TYPES.indexOf(f.type) === -1) return { outcome: 'flagged', reason: 'unsupported field type' };
+    var value = profileValue(f, p);
+    if (value === '') return { outcome: 'flagged', reason: 'no profile value' };
+    return { value: value };
+  }
+
+  function tally() {
+    return { filled: 0, flagged: 0, skipped: 0, details: [] };
+  }
+
+  function record(result, fieldId, kind, outcome, reason) {
+    result[outcome] += 1;
+    var d = { fieldId: fieldId, kind: kind, outcome: outcome };
+    if (reason) d.reason = reason;
+    result.details.push(d);
+  }
+
   function fillDeterministic(doc, fields, profile) {
     var p = profile || {};
-    var result = { filled: 0, flagged: 0, skipped: 0, details: [] };
-    function note(fieldId, kind, outcome, reason) {
-      result[outcome] += 1;
-      var d = { fieldId: fieldId, kind: kind, outcome: outcome };
-      if (reason) d.reason = reason;
-      result.details.push(d);
-    }
+    var result = tally();
+    function note(fieldId, kind, outcome, reason) { record(result, fieldId, kind, outcome, reason); }
 
     for (var i = 0; i < fields.length; i++) {
       var id = fields[i] && fields[i].fieldId;
       var entry = registry.get(id);
       if (!entry) { note(String(id), 'unknown', 'skipped', 'unknown field'); continue; }
-      // Decide from what the engine itself read, never from caller-supplied kinds.
       var f = entry.field;
       var el = entry.els[0];
       var kind = f.kind;
-
-      if (kind === 'status_screen' || kind === 'eeo') { note(id, kind, 'flagged', 'left blank for you'); continue; }
-      if (f.confidence === 'ambiguous') { note(id, kind, 'flagged', 'ambiguous label'); continue; }
-      if (f.narrative || kind === 'cover_letter_text') { note(id, kind, 'skipped', 'drafted separately'); continue; }
-      if (kind === 'resume_file' || kind === 'cover_letter_file') { note(id, kind, 'skipped', 'use attach'); continue; }
-      var key = PROFILE_KEY[kind];
-      if (f.confidence !== 'exact' || key === undefined) { note(id, kind, 'skipped', 'no rule'); continue; }
-      // The profile's work authorization answer is about its own country, never another one.
-      if ((kind === 'work_auth' || kind === 'sponsorship') && namesOtherCountry(f.label, p.country)) {
-        note(id, kind, 'flagged', 'question names a different country than your profile');
-        continue;
-      }
-      if (f.type === 'checkbox' || f.type === 'radio') { note(id, kind, 'flagged', 'checkbox or radio is never set automatically'); continue; }
-      if (f.filled) { note(id, kind, 'skipped', 'already filled'); continue; }
-      if (!el.isConnected || isCaptcha(el) || isInIgnored(el)) { note(id, kind, 'skipped', 'not fillable'); continue; }
-      if (el.disabled || el.readOnly) { note(id, kind, 'skipped', 'disabled or read-only'); continue; }
-      if (f.type !== 'select' && TEXT_TYPES.indexOf(f.type) === -1) { note(id, kind, 'flagged', 'unsupported field type'); continue; }
-
-      var raw = p[key];
-      var value = typeof raw === 'string' ? raw.trim() : (typeof raw === 'number' ? String(raw) : '');
-      // Forms that ask for a phone number have their own country box, so the +1 is left out.
-      if (kind === 'phone') value = nationalPhone(value);
-      if (value === '') { note(id, kind, 'flagged', 'no profile value'); continue; }
+      var plan = decide(f, el, p);
+      if (plan.outcome) { note(id, kind, plan.outcome, plan.reason); continue; }
+      // Pick lists need the page to draw its options, so fillPicklists does them after this.
+      if (f.type === 'combobox') { note(id, kind, 'skipped', 'pick list'); continue; }
+      var value = plan.value;
 
       var knock = KNOCKOUT_KINDS.indexOf(kind) !== -1;
       if (f.type === 'select') {
-        var problem = fillSelect(el, value, kind === 'location_state');
+        var problem = fillSelect(el, value, kind === 'location_state', kind === 'location_country');
         if (problem) { note(id, kind, 'flagged', problem); continue; }
         note(id, kind, 'filled', knock ? 'knockout-check' : undefined);
         continue;
+      }
+      if ((kind === 'salary' || kind === 'yoe') && numbersOnly(el)) {
+        value = plainNumber(value);
+        if (value === '') { note(id, kind, 'flagged', 'wants one number; your profile has "' + plan.value + '"'); continue; }
       }
       if (el.maxLength > 0 && value.length > el.maxLength) { note(id, kind, 'flagged', 'longer than the field allows'); continue; }
       setNative(el, value);
@@ -642,6 +906,191 @@
       note(id, kind, 'filled', knock ? 'knockout-check' : undefined);
     }
     return result;
+  }
+
+  // ---------------------------------------------------------------- pick lists (filling)
+
+  var LIST_WAIT_MS = 5000;
+
+  /** The options the page has drawn for this pick list, and only this one: never another open list's. */
+  function listOptions(el) {
+    var doc = el.ownerDocument;
+    var root = typeof el.getRootNode === 'function' ? el.getRootNode() : doc;
+    var ids = ((el.getAttribute('aria-controls') || '') + ' ' + (el.getAttribute('aria-owns') || '')).split(/\s+/).filter(Boolean);
+    for (var i = 0; i < ids.length; i++) {
+      var list = (typeof root.getElementById === 'function' ? root.getElementById(ids[i]) : null) || doc.getElementById(ids[i]);
+      if (list) return shownOptions(list);
+    }
+    var field = el.closest('.application-field');
+    var lever = field ? field.querySelector('.dropdown-results') : null;
+    if (lever) return Array.prototype.slice.call(lever.children).filter(isVisible);
+    var shell = el.closest('.select-shell, [class*="-container"]');
+    var near = shell ? shownOptions(shell) : [];
+    if (near.length > 0) return near;
+    // A list drawn elsewhere on the page counts only while this input says its own list is open.
+    return el.getAttribute('aria-expanded') === 'true' ? shownOptions(root) : [];
+  }
+
+  function shownOptions(scope) {
+    return Array.prototype.slice.call(scope.querySelectorAll('[role="option"], [class*="select__option"]')).filter(function (o) {
+      return o.getAttribute('aria-disabled') !== 'true' && o.closest('.iti') === null && isVisible(o) && normalizeLabel(o.textContent) !== '';
+    });
+  }
+
+  /**
+   * The drawn place that is the profile's own: the first part must be the city, and the rest must name the state or the country, so
+   * "Edmonton, Kentucky" is never taken for Edmonton, Alberta. A bare city counts only when it is the one place offered.
+   */
+  function findPlace(opts, p) {
+    var city = normalizeLabel(p.city);
+    var state = normalizeLabel(p.state);
+    var country = String(p.country || '');
+    if (city === '') return null;
+    var best = null;
+    var bestScore = 0;
+    var bare = [];
+    opts.forEach(function (o) {
+      var parts = String(o.textContent || '').split(/[,·|\n]+/).map(normalizeLabel).filter(Boolean);
+      if (parts[0] !== city) return;
+      var rest = parts.slice(1);
+      if (rest.length === 0) { bare.push(o); return; }
+      var hasCountry = country !== '' && rest.some(function (x) { return sameCountry(x, country); });
+      var hasState = state !== '' && rest.some(function (x) { return regionOptionMatches(x, state); });
+      // A second part that is neither the state nor the country is some other place with the same name.
+      if (!hasState && !hasCountry) return;
+      // A full "city, state, country" has to agree on both.
+      if (rest.length > 1 && ((country !== '' && !hasCountry) || (state !== '' && !hasState))) return;
+      var score = (hasState ? 2 : 0) + (hasCountry ? 1 : 0);
+      if (score > bestScore) { best = o; bestScore = score; }
+    });
+    return best !== null ? best : bare.length === 1 && opts.length === 1 ? bare[0] : null;
+  }
+
+  /** The option that stands for a profile answer, or null. Every rule needs a real match; the nearest wrong one is never taken. */
+  function findListOption(kind, opts, value, p) {
+    function one(test) {
+      var hits = opts.filter(function (o) { return test(cleanText(o.textContent)); });
+      return hits.length === 1 ? hits[0] : null;
+    }
+    var want = normalizeLabel(value);
+    if (kind === 'location_city') return findPlace(opts, p);
+    if (kind === 'location_country') return one(function (t) { return sameCountry(t, value); });
+    if (kind === 'location_state') return one(function (t) { return regionOptionMatches(t.split(',')[0], want); });
+    var exact = one(function (t) { return normalizeLabel(t) === want; });
+    if (exact) return exact;
+    if (kind === 'degree') {
+      var level = degreeLevel(value);
+      return level === '' ? null : one(function (t) { return degreeLevel(t) === level; });
+    }
+    return null;
+  }
+
+  /** What to type to make a page search for a value: the short form first, since a search may not know the long one. */
+  function searchTexts(kind, value, p) {
+    if (kind === 'location_city') return [p.city, p.city + ', ' + (p.state || p.country || '')];
+    if (kind === 'degree') return [''];
+    return [value];
+  }
+
+  function pollFor(win, ms, look) {
+    var tries = Math.max(1, Math.ceil(ms / 100));
+    function again() {
+      var hit = look();
+      if (hit) return Promise.resolve(hit);
+      if (tries-- <= 0) return Promise.resolve(null);
+      return delay(win, 100).then(again);
+    }
+    return again();
+  }
+
+  /** Empties the search text and leaves the box, so a list that had no match closes and nothing half-typed stays. No keys are sent: Escape would close a dialog. */
+  function abandonList(el) {
+    if (!el.isConnected) return;
+    if (!el.readOnly && String(el.value) !== '') { setNative(el, ''); fire(el, 'input', true); }
+    fire(el, 'change', true);
+    if (el.ownerDocument.activeElement === el && typeof el.blur === 'function') el.blur();
+    else { fire(el, 'blur', false); fire(el, 'focusout', true); }
+  }
+
+  /**
+   * Picks an option from a pick list the way a person does: press the box, read what the page draws, type to search if it is not
+   * there yet, press the match, then check the page shows it. `find` gets the drawn options and returns the match or null.
+   * Resolves to '' or why not.
+   */
+  function pickListValue(el, texts, find, fixed) {
+    var win = el.ownerDocument.defaultView;
+    if (!el.isConnected || el.disabled || isCaptcha(el) || isInIgnored(el)) return Promise.resolve('not fillable');
+    var box = reactSelectBox(el);
+    var before = pickedText(el);
+    if (typeof el.focus === 'function') el.focus();
+    var drawn = listOptions(el).length > 0;
+    if (!drawn) pressControl(box || el);
+    function matched() { return find(listOptions(el)); }
+    function search(i) {
+      if (i >= texts.length || el.readOnly) return Promise.resolve(null);
+      if (!texts[i]) return search(i + 1);
+      // One key around the whole text: Lever's search starts on a keydown, others on the input event.
+      var key = { key: texts[i].slice(-1), bubbles: true, cancelable: true };
+      el.dispatchEvent(new win.KeyboardEvent('keydown', key));
+      setNative(el, texts[i]);
+      el.dispatchEvent(new win.InputEvent('input', { data: texts[i], inputType: 'insertText', bubbles: true }));
+      el.dispatchEvent(new win.KeyboardEvent('keyup', key));
+      return pollFor(win, LIST_WAIT_MS, matched).then(function (hit) { return hit || search(i + 1); });
+    }
+    // A fixed list is drawn on the press; a search draws nothing until something is typed.
+    return pollFor(win, 500, matched).then(function (hit) {
+      // A yes/no or a short list is all there: typing the answer into it would only hide the options.
+      return hit || (fixed === true && listOptions(el).length > 0 ? null : search(0));
+    }).then(function (hit) {
+      if (!hit) {
+        var n = listOptions(el).length;
+        abandonList(el);
+        return n > 0 ? 'none of the ' + n + ' options matches' : 'the page offered no options';
+      }
+      var text = cleanText(hit.textContent);
+      if (typeof hit.scrollIntoView === 'function') hit.scrollIntoView({ block: 'nearest' });
+      pressControl(hit);
+      return pollFor(win, 1500, function () {
+        // The page may have redrawn the box, so an input that is gone counts as taken only by the next scan.
+        var now = pickedText(el);
+        return !el.isConnected || (now !== '' && now !== before && listOptions(el).length === 0) ? true : null;
+      }).then(function (ok) {
+        if (ok || pickedText(el) === text) return '';
+        abandonList(el);
+        return 'the page did not take "' + text.slice(0, 60) + '"';
+      });
+    });
+  }
+
+  /** Fills the page's pick lists from the profile, one at a time, top to bottom. Resolves to the same shape fillDeterministic returns. */
+  function fillPicklists(doc, profile) {
+    var p = profile || {};
+    var result = tally();
+    var todo = [];
+    extractFields(doc);
+    var blocks = resumeBlocks();
+    registry.forEach(function (entry) {
+      var f = entry.field;
+      if (f.type !== 'combobox') return;
+      // School, degree and discipline of an education entry come from the resume, not from here.
+      if (f.kind === 'degree' && blocks.some(function (b) { return b.section === 'education' && b.roles.school !== undefined && b.roles.degree !== undefined && b.roles.degree.el === entry.els[0]; })) return;
+      var plan = decide(f, entry.els[0], p);
+      if (plan.outcome) { record(result, f.fieldId, f.kind, plan.outcome, plan.reason); return; }
+      todo.push({ el: entry.els[0], field: f, value: plan.value });
+    });
+    var chain = Promise.resolve();
+    todo.forEach(function (job) {
+      chain = chain.then(function () {
+        var kind = job.field.kind;
+        // Picking a country can redraw the fields after it; the same box is found again by its id.
+        var el = job.el.isConnected || !job.el.id ? job.el : doc.getElementById(job.el.id) || job.el;
+        return pickListValue(el, searchTexts(kind, job.value, p), function (opts) { return findListOption(kind, opts, job.value, p); }, kind.indexOf('location_') !== 0).then(function (why) {
+          if (why !== '') record(result, job.field.fieldId, kind, 'flagged', why);
+          else record(result, job.field.fieldId, kind, 'filled', KNOCKOUT_KINDS.indexOf(kind) !== -1 ? 'knockout-check' : undefined);
+        });
+      });
+    });
+    return chain.then(function () { extractFields(doc); return result; });
   }
 
   // ---------------------------------------------------------------- file attach
@@ -660,6 +1109,12 @@
     return false;
   }
 
+  /** True for a photo box: it accepts pictures and nothing a resume could be. */
+  function imagesOnly(el) {
+    var accept = String(el.getAttribute('accept') || '').toLowerCase().split(',').map(function (a) { return a.trim(); }).filter(Boolean);
+    return accept.length > 0 && accept.every(function (a) { return /^image\/|^\.(png|jpe?g|gif|webp|svg|bmp|heic)$/.test(a); });
+  }
+
   /**
    * The id of the empty upload box for a resume or cover letter: the one the classifier named, or for a resume an
    * unlabelled upload box whose surroundings name a resume. Null when the page has none.
@@ -669,7 +1124,7 @@
     var nearby = null;
     registry.forEach(function (entry) {
       var f = entry.field;
-      if (f.type !== 'file' || f.filled || !entry.els[0] || !entry.els[0].isConnected) return;
+      if (f.type !== 'file' || f.filled || !entry.els[0] || !entry.els[0].isConnected || imagesOnly(entry.els[0])) return;
       if (named === null && f.kind === kind) named = f.fieldId;
       if (nearby === null && kind === 'resume_file' && f.kind === 'unknown' && mentionsResume(entry.els[0])) nearby = f.fieldId;
     });
@@ -1273,6 +1728,22 @@
     });
   }
 
+  /** Queues a pick from an entry's own pick list (Greenhouse's school, degree and discipline). */
+  function queueListPick(later, el, role, value) {
+    later.jobs.push({
+      role: role,
+      detail: null,
+      run: function () {
+        return pickListValue(el, role === 'degree' ? [''] : [value], function (opts) {
+          if (role === 'degree') return findListOption('degree', opts, value, {});
+          var want = normalizeLabel(value);
+          var hits = opts.filter(function (o) { return normalizeLabel(o.textContent) === want; });
+          return hits[0] || null;
+        }).then(function (why) { return why === '' ? '' : 'pick "' + value + '" yourself (' + why + ')'; });
+      },
+    });
+  }
+
   /** The page's option for a value: an exact text match first, otherwise the shortest option that starts with it. */
   function findOption(doc, value) {
     var want = normalizeLabel(value);
@@ -1518,7 +1989,13 @@
     extractFields(doc);
     var blocks = resumeBlocks().filter(function (b) { return b.section === sec; });
     var anchor = sec === 'work' ? 'title' : 'school';
-    function anchorValue(b) { var r = b.roles[anchor]; return r ? normalizeLabel(String(r.el.value || '')) : ''; }
+    // A pick list's answer is drawn beside its box, and one waiting its turn in the queue already belongs to an entry.
+    function anchorValue(b) {
+      var r = b.roles[anchor];
+      if (!r) return '';
+      if (r.field.type !== 'combobox') return normalizeLabel(String(r.el.value || ''));
+      return (later && later.taken && later.taken.get(r.el)) || normalizeLabel(pickedText(r.el));
+    }
     function note(role, outcome, reason) { addNote(res, role, outcome, reason); }
 
     for (var i = 0; i < entries.length; i++) {
@@ -1556,6 +2033,12 @@
           // Workday's search picks the match once the typed text is entered with Enter, so it is typed and entered after the entry is in place.
           if (later) { queueMultiPick(later, blockLocator(doc, sec, anchor, key, target), role, v); return; }
           note(role, 'flagged', 'pick "' + v + '" from the dropdown yourself');
+          return;
+        }
+        if (slot.field.type === 'combobox') {
+          if (!later) { note(role, 'flagged', 'pick "' + v + '" from the list yourself'); return; }
+          if (role === anchor) { later.taken = later.taken || new Map(); later.taken.set(slot.el, key); }
+          queueListPick(later, slot.el, role, v);
           return;
         }
         var why = putValue(slot.el, slot.field, v);
@@ -1902,6 +2385,9 @@
     knockoutWarnings: knockoutWarnings,
     namesOtherCountry: namesOtherCountry,
     countFields: countFields,
+    fillPicklists: fillPicklists,
     setLabelHint: function (fn) { labelHint = typeof fn === 'function' ? fn : null; },
+    setScope: function (fn) { scopeOf = typeof fn === 'function' ? fn : null; },
+    setFieldFacts: function (fn) { factsOf = typeof fn === 'function' ? fn : null; },
   };
 })();
