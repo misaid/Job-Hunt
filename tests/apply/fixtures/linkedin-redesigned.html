@@ -1,0 +1,15 @@
+<!doctype html><html><head><title>Engineer | Acme | LinkedIn</title></head><body>
+<!-- LinkedIn's redesigned Easy Apply dialog. Not seen live: modelled on the measured notes in stickerdaniel/linkedin-mcp-server (docs/easy-apply-markup.md). -->
+<input id="nav-search" type="text" aria-label="Search"><input id="nav-city" type="text" aria-label="City, state, or zip code">
+<dialog open data-testid="dialog" aria-labelledby="dialog-header"><h2 id="dialog-header">Apply to Acme Robotics</h2>
+<div data-sdui-screen="com.linkedin.sdui.flagshipnav.jobs.easyapply.EasyApply">
+  <div><svg role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" id="bar"></svg><p>3/6 pages</p></div>
+  <div data-testid="lazy-column"><p>Additional Questions</p>
+    <div componentkey="easyApplyFieldFocus_ea.q::1::FIRST_NAME::x.validation"><label for="«r8»"><div>First name</div></label><input id="«r8»" type="text" required></div>
+    <div componentkey="easyApplyFieldFocus_ea.q::2::UNKNOWN::x.validation"><p>Location (city)</p><div><input id="«r9»" data-testid="typeahead-input" aria-autocomplete="list" autocomplete="off" type="text" placeholder="City"></div></div>
+    <div componentkey="easyApplyFieldFocus_ea_validation_p5_0_3"><p>What are your salary expectations?*</p><textarea id="«ra»"></textarea></div>
+    <div componentkey="easyApplyFieldFocus_ea_validation_p5_0_4"><p>Are you comfortable commuting to this job's location?*</p><fieldset role="radiogroup"><div role="radio" aria-label="Yes" aria-checked="false"><input type="radio" id="«rb»" name="c1"><label for="«rb»"></label>Yes</div><div role="radio" aria-label="No" aria-checked="false"><input type="radio" id="«rc»" name="c1"><label for="«rc»"></label>No</div></fieldset></div>
+    <div componentkey="easyApplyFieldFocus_ea_validation_p5_0_5"><p>Personal data consent*</p><fieldset><div role="checkbox" aria-checked="false"><input type="checkbox" id="«rd»" tabindex="-1"><label for="«rd»"></label>I consent to the processing of my personal data</div></fieldset></div>
+  </div>
+  <footer id="foot"><button type="button" componentkey="u1">Back</button><button type="button" componentkey="u2" id="next">Next</button></footer>
+</div></dialog></body></html>

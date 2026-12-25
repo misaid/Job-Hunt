@@ -1,0 +1,29 @@
+<!doctype html><html><head><title>Job Application for Engineer at Acme</title></head><body>
+<!-- Modelled on job-boards.greenhouse.io (December 2026): react-select shells with their hidden "requiredInput", intl-tel-input, S3 uploads. -->
+<form id="application-form">
+  <div class="text-input-wrapper"><label id="first_name-label" for="first_name" class="label">First Name<span aria-hidden="true">*</span></label><input id="first_name" type="text" aria-required="true"></div>
+  <div class="text-input-wrapper"><label for="last_name" class="label">Last Name<span aria-hidden="true">*</span></label><input id="last_name" type="text" aria-required="true"></div>
+  <div class="text-input-wrapper"><label for="email" class="label">Email<span aria-hidden="true">*</span></label><input id="email" type="text" aria-required="true"></div>
+  <fieldset class="phone-input"><legend class="visually-hidden">Phone</legend>
+    <div class="phone-input__country"><div class="select" data-select="country"></div></div>
+    <div class="phone-input__phone"><label id="phone-label" for="phone" class="label">Phone<span aria-hidden="true">*</span></label>
+      <div class="iti iti--allow-dropdown"><div class="iti__country-container"><button type="button" class="iti__selected-country" aria-label="Select country"></button>
+        <div id="iti-0__dropdown-content" class="iti__dropdown-content" role="dialog"><input id="iti-0__search-input" type="search" class="iti__search-input" role="combobox" placeholder="Search"><ul role="listbox"><li role="option" class="iti__country">Canada +1</li></ul></div></div>
+        <input id="phone" type="tel" aria-required="true"></div></div>
+  </fieldset>
+  <div class="field-wrapper"><div class="select" data-select="candidate-location"></div><button type="button">Locate me</button></div>
+  <div role="group" aria-labelledby="upload-label-resume" class="file-upload"><div id="upload-label-resume" class="label upload-label">Resume/CV</div><button type="button">Attach</button><label class="visually-hidden" for="resume">Attach</label><input id="resume" type="file" accept=".pdf,.doc,.docx,.txt,.rtf"></div>
+  <div role="group" aria-labelledby="upload-label-cover_letter" class="file-upload"><div id="upload-label-cover_letter" class="label upload-label">Cover Letter</div><button type="button">Attach</button><label class="visually-hidden" for="cover_letter">Attach</label><input id="cover_letter" type="file" accept=".pdf,.doc,.docx,.txt,.rtf"></div>
+  <div class="education--container"><p>Education</p><div class="select" data-select="school--0"></div><div class="select" data-select="degree--0"></div><div class="select" data-select="discipline--0"></div></div>
+  <div class="field-wrapper"><label for="q_why" class="label">Why do you want to work at Acme?<span aria-hidden="true">*</span></label><textarea id="q_why" aria-required="true"></textarea></div>
+  <div class="field-wrapper"><label for="q_li" class="label">LinkedIn Profile</label><input id="q_li" type="text"></div>
+  <div class="field-wrapper"><div class="select" data-select="q_auth"></div></div>
+  <div class="field-wrapper"><div class="select" data-select="q_us"></div></div>
+  <div class="field-wrapper"><div class="select" data-select="q_gender"></div></div>
+  <fieldset class="checkbox"><legend class="label">How did you hear about Acme?<span aria-hidden="true">*</span></legend>
+    <div><input type="checkbox" id="h1" name="q_hear[]"><label for="h1">Careers Website</label></div>
+    <div><input type="checkbox" id="h2" name="q_hear[]"><label for="h2">LinkedIn</label></div>
+    <div><input type="checkbox" id="h3" name="q_hear[]"><label for="h3">Other</label></div></fieldset>
+  <div class="field-wrapper"><input type="checkbox" id="gdpr" required><label for="gdpr">I consent to Acme storing and processing my responses to the demographic surveys.</label></div>
+  <button type="submit" id="submit">Submit application</button>
+</form></body></html>
