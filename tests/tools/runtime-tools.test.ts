@@ -113,7 +113,6 @@ describe('mcp_status health', () => {
       const { health } = (await call('mcp_status')).body.data;
       expect(health).toMatchObject({
         stateVersion: 4, dataDirWritable: true, pendingApprovals: 1, pendingDrafts: 1,
-        session: { lastCheckedAt: null, lastValid: null },
         scheduler: { enabledTasks: 0, lastRunErrors: [] },
         recentActionErrors: [{ at: '2026-10-27T09:00:00.000Z', tool: 'send_message', code: 'RATE_LIMITED' }],
       });

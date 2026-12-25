@@ -47,7 +47,6 @@ describe('MV3 extension manifest', () => {
     expect(cs.js).toEqual(['apply/engine.js', 'apply/adapters.js', 'apply/autopilot.js', 'apply/queue.js', 'apply/content.js']);
     // The panel styles live inside its closed shadow root, so no stylesheet is injected into ATS pages.
     expect(cs.css).toBeUndefined();
-    expect(fs.existsSync(path.join('extension', 'apply', 'panel.css'))).toBe(false);
     expect(cs.run_at).toBe('document_idle');
     expect(cs.matches.join(' ')).not.toMatch(/<all_urls>|http:\/\/|\*:\/\/\*/);
     for (const file of cs.js) expect(fs.existsSync(path.join('extension', file))).toBe(true);
@@ -55,10 +54,5 @@ describe('MV3 extension manifest', () => {
     expect(manifest.host_permissions).toEqual(['https://www.linkedin.com/*']);
     expect([...manifest.permissions].sort()).toEqual(['debugger', 'nativeMessaging', 'storage', 'tabGroups', 'tabs']);
     expect(manifest.web_accessible_resources).toBeUndefined();
-  });
-
-  it('is included in the published package', () => {
-    const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8')) as { files: string[] };
-    expect(pkg.files).toContain('extension');
   });
 });

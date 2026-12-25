@@ -23,7 +23,6 @@ export const logReplySchema = z.object({
 
 export const rateThreadSchema = z.object({ personId: z.string(), sentiment: z.enum(['positive', 'neutral', 'negative']) });
 
-/** Save the overall sentiment of the whole conversation that check_replies last read for this person. */
 export async function rateThread(deps: Deps, input: { personId: string; sentiment: 'positive' | 'neutral' | 'negative' }) {
   return deps.store.setThreadSentiment(input.personId, input.sentiment);
 }
@@ -120,17 +119,17 @@ export async function recordHumanizedTexts(deps: Deps, input: z.infer<typeof rec
 }
 
 export function registerStatsTools(server: McpServer, deps: Deps): void {
-  registerTool(server, deps, 'save_variant', 'Create or update a message variant for A/B testing. A new variant gets a short code: M<n> first message, F<n> follow-up, N<n> connection note. The code never changes; name is an optional label.', z.object({
+  registerTool(server, deps, 'save_variant', 'Create or update a message variant for A/B testing. A new variant gets a short code (M<n> first message, F<n> follow-up, N<n> connection note) that never changes.', z.object({
     id: z.string().optional(), name: z.string().min(1),
     stage: z.enum(['connection_note', 'first_message', 'follow_up']), template: z.string(),
   }), saveVariant);
-  registerTool(server, deps, 'list_variants', 'List saved message variants with their short codes (M1, F1, N1). Pass a code wherever a variantId is asked for.', z.object({}), listVariants);
-  registerTool(server, deps, 'log_reply', 'Manually record that a person replied, with an optional sentiment, for a reply you learned about outside check_replies. check_replies already records the reply it reads, so do not call this for the same message. No summary is kept: the dashboard shows the real messages from the saved thread.', logReplySchema, logReply);
-  registerTool(server, deps, 'rate_thread', 'Save your overall read (positive, neutral or negative) of the WHOLE conversation that check_replies last read for this person. Judge the full thread, not just the newest message. Shown at the top of the conversation in the dashboard.', rateThreadSchema, rateThread);
+  registerTool(server, deps, 'list_variants', 'List saved message variants with their codes (M1, F1, N1). A code works anywhere a variantId is asked for.', z.object({}), listVariants);
+  registerTool(server, deps, 'log_reply', 'Record a reply you learned about outside check_replies, with an optional sentiment. check_replies already records the replies it reads, so do not call this for the same message. No summary is kept; the dashboard shows the real messages from the saved thread.', logReplySchema, logReply);
+  registerTool(server, deps, 'rate_thread', 'Save your overall read (positive, neutral or negative) of the whole conversation that check_replies last read for this person. Judge the full thread, not the newest message. It shows at the top of the conversation in the dashboard.', rateThreadSchema, rateThread);
   registerTool(server, deps, 'get_outreach_stats', 'Accept and reply rates grouped by variant, company, or day.', z.object({
     campaignId: z.string().optional(), groupBy: z.enum(['variant', 'company', 'day']),
   }), getOutreachStats);
-  registerTool(server, deps, 'record_humanized', 'Record that text has been through the FULL humanizer skill (all 25 patterns), so prepare_message and prepare_follow_up will accept it. Pass the final text exactly as it will be used. Never call this for text you have not humanized; skippedByUser is only for when the user explicitly said to skip it.', recordHumanizedSchema, recordHumanizedTexts);
-  registerTool(server, deps, 'get_settings', 'Read the saved settings (send caps, delays, character limits, quiet hours, follow-up days, daily goals) plus `pacing`: how many connection requests and messages are already used and still left today and this week, and whether a send is allowed now. Read-only.', z.object({}), getSettings);
-  registerTool(server, deps, 'update_settings', 'Update settings: send caps (invitesPerDay up to 25, invitesPerWeek up to 100, messagesPerDay up to 50), min/max delay, note and message length limits, quiet hours (on/off, start and end hour, timezone), followUpAfterDays, per-campaign daily caps, and the daily goals shown in the dashboard header. A value above a ceiling is refused; values already saved above it are left alone.', updateSettingsSchema, updateSettings);
+  registerTool(server, deps, 'record_humanized', 'Record that text went through the FULL humanizer skill (all 25 patterns), so prepare_message, prepare_follow_up and resolve_apply_draft accept it. Pass the final text exactly as it will be used. Never call this for text you have not humanized; skippedByUser is only for when the user explicitly said to skip it.', recordHumanizedSchema, recordHumanizedTexts);
+  registerTool(server, deps, 'get_settings', 'Read the saved settings (send caps, delays, length limits, quiet hours, follow-up days, daily goals) plus `pacing`: connection requests and messages used and left today and this week, and whether a send is allowed now. Read-only.', z.object({}), getSettings);
+  registerTool(server, deps, 'update_settings', 'Update send caps, delays, length limits, quiet hours, follow-up days, per-campaign daily caps and dashboard goals. Ceilings: invitesPerDay 25, invitesPerWeek 100, messagesPerDay 50. A value above a ceiling is refused; saved values already above it are left alone.', updateSettingsSchema, updateSettings);
 }

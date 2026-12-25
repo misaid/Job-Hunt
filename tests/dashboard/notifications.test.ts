@@ -1,32 +1,29 @@
-import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { startDashboardServer, type DashboardServer } from '../../src/dashboard/server.js';
 import { loadConfig } from '../../src/config.js';
 import { Store } from '../../src/store/repository.js';
-import { StateFile } from '../../src/store/state.js';
+import { SqliteStateStore } from '../../src/store/sqlite-state.js';
+import { useTempDir } from '../helpers/temp.js';
 
 const TOKEN = 'tok';
-let dir: string;
+const tmp = useTempDir();
 let server: DashboardServer | undefined;
 let seed: Store;
 let tick = 0;
 
 beforeEach(() => {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dash-notif-'));
-  const statePath = path.join(dir, 'state.json');
-  seed = new Store({ stateFile: new StateFile(statePath), now: () => new Date(Date.UTC(2026, 10, 1, 0, 0, tick++)) });
+  const statePath = path.join(tmp.dir, 'state.db');
+  seed = new Store({ stateFile: new SqliteStateStore(statePath), now: () => new Date(Date.UTC(2026, 10, 1, 0, 0, tick++)) });
 });
 afterEach(async () => {
   await server?.close();
   server = undefined;
-  fs.rmSync(dir, { recursive: true, force: true });
 });
 
 const start = async (): Promise<DashboardServer> => {
   server = await startDashboardServer({
-    config: { ...loadConfig({}), dataDir: dir, jobhuntDir: dir, requireHumanizer: false, statePath: path.join(dir, 'state.json'), dbPath: path.join(dir, 'state.db') },
+    config: { ...loadConfig({}), dataDir: tmp.dir, jobhuntDir: tmp.dir, requireHumanizer: false, dbPath: path.join(tmp.dir, 'state.db') },
     token: TOKEN, port: 0,
   });
   return server;

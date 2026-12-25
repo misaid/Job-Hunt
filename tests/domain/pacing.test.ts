@@ -1,36 +1,28 @@
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { StateFile } from '../../src/store/state.js';
-import { Store } from '../../src/store/repository.js';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { assertPacing, assertQuietHours, delayFor, evaluatePacing, isQuietHours } from '../../src/domain/pacing.js';
 import { DEFAULT_SETTINGS } from '../../src/config.js';
+import { useTempStore } from '../helpers/temp.js';
 
-let dir: string;
-let store: Store;
+const tmp = useTempStore(() => clock);
 let clock: Date;
 const T0 = new Date('2026-10-19T12:00:00.000Z');
 
 beforeEach(() => {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lmcp-'));
   clock = new Date(T0);
-  store = new Store({ stateFile: new StateFile(path.join(dir, 'state.json')), now: () => clock });
-  store.updateSettings({ invitesPerDay: 2, invitesPerWeek: 3, messagesPerDay: 1 });
+  tmp.store.updateSettings({ invitesPerDay: 2, invitesPerWeek: 3, messagesPerDay: 1 });
 });
-afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
-const invite = (at?: Date) => store.appendInteraction({ type: 'invite_sent', personId: 'per_x', ...(at ? { at } : {}) });
+const invite = (at?: Date) => tmp.store.appendInteraction({ type: 'invite_sent', personId: 'per_x', ...(at ? { at } : {}) });
 
 describe('evaluatePacing', () => {
   it('allows actions under the caps', () => {
-    expect(evaluatePacing('invite', store, store.getSettings(), clock).allowed).toBe(true);
-    expect(evaluatePacing('message', store, store.getSettings(), clock).allowed).toBe(true);
+    expect(evaluatePacing('invite', tmp.store, tmp.store.getSettings(), clock).allowed).toBe(true);
+    expect(evaluatePacing('message', tmp.store, tmp.store.getSettings(), clock).allowed).toBe(true);
   });
 
   it('refuses at the daily cap and reports when a slot frees', () => {
     invite(); invite();
-    const decision = evaluatePacing('invite', store, store.getSettings(), clock);
+    const decision = evaluatePacing('invite', tmp.store, tmp.store.getSettings(), clock);
     expect(decision.allowed).toBe(false);
     expect(decision.reason).toMatch(/daily/i);
     expect(decision.nextSlotAt).toBe(new Date(T0.getTime() + 24 * 60 * 60 * 1000).toISOString());
@@ -39,55 +31,55 @@ describe('evaluatePacing', () => {
   it('does not double-count an action exactly on the boundary, and frees the slot just after', () => {
     invite(new Date(T0.getTime() - 24 * 60 * 60 * 1000));
     invite();
-    const atBoundary = evaluatePacing('invite', store, store.getSettings(), clock);
+    const atBoundary = evaluatePacing('invite', tmp.store, tmp.store.getSettings(), clock);
     expect(atBoundary.allowed).toBe(false);
     const justAfter = new Date(T0.getTime() + 1);
-    expect(evaluatePacing('invite', store, store.getSettings(), justAfter).allowed).toBe(true);
+    expect(evaluatePacing('invite', tmp.store, tmp.store.getSettings(), justAfter).allowed).toBe(true);
   });
 
   it('refuses at the weekly cap even when the daily cap is not reached', () => {
-    store.updateSettings({ invitesPerDay: 5, invitesPerWeek: 3 });
+    tmp.store.updateSettings({ invitesPerDay: 5, invitesPerWeek: 3 });
     invite(new Date(T0.getTime() - 2 * 24 * 60 * 60 * 1000));
     invite(new Date(T0.getTime() - 3 * 24 * 60 * 60 * 1000));
     invite(new Date(T0.getTime() - 4 * 24 * 60 * 60 * 1000));
-    const decision = evaluatePacing('invite', store, store.getSettings(), clock);
+    const decision = evaluatePacing('invite', tmp.store, tmp.store.getSettings(), clock);
     expect(decision.allowed).toBe(false);
     expect(decision.reason).toMatch(/weekly/i);
     expect(new Date(decision.nextSlotAt as string).getTime()).toBeGreaterThan(clock.getTime());
   });
 
   it('counts messages separately from invites', () => {
-    store.appendInteraction({ type: 'message_sent', personId: 'per_x' });
-    expect(evaluatePacing('message', store, store.getSettings(), clock).allowed).toBe(false);
-    expect(evaluatePacing('invite', store, store.getSettings(), clock).allowed).toBe(true);
+    tmp.store.appendInteraction({ type: 'message_sent', personId: 'per_x' });
+    expect(evaluatePacing('message', tmp.store, tmp.store.getSettings(), clock).allowed).toBe(false);
+    expect(evaluatePacing('invite', tmp.store, tmp.store.getSettings(), clock).allowed).toBe(true);
   });
 
   it('does not count a message sent outside the app against the caps', () => {
-    store.updateSettings({ messagesPerDay: 1, maxMessagesPerCampaignPerDay: 1 });
-    store.appendInteraction({ type: 'message_external', personId: 'per_x', campaignId: 'cmp_a', text: 'Sent from my phone' });
-    store.appendInteraction({ type: 'message_external', personId: 'per_y', text: 'Sent from my laptop' });
-    expect(evaluatePacing('message', store, store.getSettings(), clock).allowed).toBe(true);
-    expect(evaluatePacing('message', store, store.getSettings(), clock, { campaignId: 'cmp_a' }).allowed).toBe(true);
-    expect(store.countInteractions('message_sent', new Date(T0.getTime() - 1000))).toBe(0);
-    expect(evaluatePacing('invite', store, store.getSettings(), clock).allowed).toBe(true);
+    tmp.store.updateSettings({ messagesPerDay: 1, maxMessagesPerCampaignPerDay: 1 });
+    tmp.store.appendInteraction({ type: 'message_external', personId: 'per_x', campaignId: 'cmp_a', text: 'Sent from my phone' });
+    tmp.store.appendInteraction({ type: 'message_external', personId: 'per_y', text: 'Sent from my laptop' });
+    expect(evaluatePacing('message', tmp.store, tmp.store.getSettings(), clock).allowed).toBe(true);
+    expect(evaluatePacing('message', tmp.store, tmp.store.getSettings(), clock, { campaignId: 'cmp_a' }).allowed).toBe(true);
+    expect(tmp.store.countInteractions('message_sent', new Date(T0.getTime() - 1000))).toBe(0);
+    expect(evaluatePacing('invite', tmp.store, tmp.store.getSettings(), clock).allowed).toBe(true);
   });
 
   it('enforces a per-campaign cap without blocking other campaigns', () => {
-    store.updateSettings({ maxInvitesPerCampaignPerDay: 1 });
-    store.appendInteraction({ type: 'invite_sent', personId: 'per_x', campaignId: 'cmp_a' });
-    expect(evaluatePacing('invite', store, store.getSettings(), clock, { campaignId: 'cmp_a' }).allowed).toBe(false);
-    expect(evaluatePacing('invite', store, store.getSettings(), clock, { campaignId: 'cmp_b' }).allowed).toBe(true);
+    tmp.store.updateSettings({ maxInvitesPerCampaignPerDay: 1 });
+    tmp.store.appendInteraction({ type: 'invite_sent', personId: 'per_x', campaignId: 'cmp_a' });
+    expect(evaluatePacing('invite', tmp.store, tmp.store.getSettings(), clock, { campaignId: 'cmp_a' }).allowed).toBe(false);
+    expect(evaluatePacing('invite', tmp.store, tmp.store.getSettings(), clock, { campaignId: 'cmp_b' }).allowed).toBe(true);
   });
 
   it('treats a per-campaign cap of zero as unlimited', () => {
-    store.updateSettings({ maxInvitesPerCampaignPerDay: 0 });
-    store.appendInteraction({ type: 'invite_sent', personId: 'per_x', campaignId: 'cmp_a' });
-    expect(evaluatePacing('invite', store, store.getSettings(), clock, { campaignId: 'cmp_a' }).allowed).toBe(true);
+    tmp.store.updateSettings({ maxInvitesPerCampaignPerDay: 0 });
+    tmp.store.appendInteraction({ type: 'invite_sent', personId: 'per_x', campaignId: 'cmp_a' });
+    expect(evaluatePacing('invite', tmp.store, tmp.store.getSettings(), clock, { campaignId: 'cmp_a' }).allowed).toBe(true);
   });
 
   it('treats a cap of zero as refuse-always with a finite next slot', () => {
-    store.updateSettings({ invitesPerDay: 0 });
-    const decision = evaluatePacing('invite', store, store.getSettings(), clock);
+    tmp.store.updateSettings({ invitesPerDay: 0 });
+    const decision = evaluatePacing('invite', tmp.store, tmp.store.getSettings(), clock);
     expect(decision.allowed).toBe(false);
     expect(decision.nextSlotAt).toBeUndefined();
     expect(Number.isFinite(new Date(T0.toISOString()).getTime())).toBe(true);
@@ -98,7 +90,7 @@ describe('assertPacing', () => {
   it('throws RATE_LIMITED with the next slot in details', () => {
     invite(); invite();
     try {
-      assertPacing('invite', store, store.getSettings(), clock);
+      assertPacing('invite', tmp.store, tmp.store.getSettings(), clock);
       throw new Error('expected a throw');
     } catch (err) {
       expect((err as { code?: string }).code).toBe('RATE_LIMITED');

@@ -1,6 +1,6 @@
 # The background service
 
-One program owns the dashboard, the outreach MCP endpoint, the scheduler (empty by default) and the single owned Chrome tab used for LinkedIn. `jobhunt service install` registers it as a systemd user service on Linux or a launchd agent on macOS. It starts at login and restarts if it stops (`Restart=on-failure` after 5 seconds; launchd `KeepAlive`). The old service-owned headless Chromium is retained as a deprecated fallback.
+One program owns the dashboard, the outreach MCP endpoint, the scheduler (empty by default) and the single owned Chrome tab used for LinkedIn. `jobhunt service install` registers it as a systemd user service on Linux or a launchd agent on macOS. It starts at login and restarts if it stops (`Restart=on-failure` after 5 seconds; launchd `KeepAlive`).
 
 ```bash
 jobhunt service install     # write the unit, enable and start it
@@ -25,15 +25,7 @@ loginctl enable-linger $USER
 
 **After a plugin update.** The unit points at the versioned plugin cache folder (`.../jobhunt/jobhunt/<version>/dist/serve.js`), and an update creates a new folder. So after an update: run the build in the new plugin folder (`cd "${CLAUDE_PLUGIN_ROOT}" && npm ci && npm run build`), then `jobhunt service install`, then `jobhunt service status`. `service status` reports `path matches: no` when the unit still points at an older copy. Plugin updates only arrive when the version in `.claude-plugin/plugin.json` is bumped.
 
-**Signing in again.** `jobhunt login` opens a visible browser, so it needs a display, and it refuses with `MCP_RUNNING` while the service holds the browser profile. Stop the service first:
-
-```bash
-jobhunt service stop
-jobhunt login
-jobhunt service start
-```
-
-If login fails or times out (five minutes), still run `jobhunt service start`.
+**Signing in again.** The service uses your own Chrome, so sign in to linkedin.com in the Chrome profile that has the extension loaded. The service does not need to stop.
 
 **Not on Linux or macOS.** The service does not run on Windows. Use WSL, or start the server by hand with `npm run serve` in the plugin directory.
 
@@ -61,7 +53,7 @@ Only one owned Chrome tab may use the LinkedIn profile at a time, but several ag
 - **Requests queue first in, first out**, with interactive requests ahead of routine (scheduled) ones. A running action is never interrupted.
 - **Waiting is patient.** The default wait is 180 seconds, adjustable with `LINKEDIN_MCP_BROWSER_WAIT_MS` (in milliseconds). A waiting request says what it is queued behind, for example `browser busy: queued behind "reading a thread" (position 2)`. If the wait runs out the request fails with `BROWSER_BUSY` and nothing was started; ask again.
 - **The queue is visible.** `mcp_status` returns a `browserQueue` with what is running and how many are waiting, and the dashboard status strip shows the same.
-- **A second server never launches a second browser session.** A stdio MCP goes to standby; `npm run serve` started by hand while the service runs exits with an error (see [One MCP at a time](#one-mcp-at-a-time)).
+- **A second server never launches a second browser session.** `npm run serve` started by hand while the service runs exits with an error (see [One MCP at a time](#one-mcp-at-a-time)).
 
 Claude in Chrome is a different browser: your own Chrome, driven by the agent session itself, not by the service. It is used for hiring.cafe, the Indeed feed, postings outside LinkedIn and filling applications, each in a tab the session opened itself. The service's queue does not hold those calls.
 
@@ -78,4 +70,3 @@ a lock (`mcp.lock` in the data directory) and stays active. A second one starts 
   the owner is alive, browser tools answer `MCP_STANDBY`: use the owner's session, or stop it
   and retry.
 - If the owner's dashboard stops answering, it shows a "Disconnected" banner.
-- `jobhunt login`, `npm run login` and `npm run smoke` refuse to run while an MCP server is running.

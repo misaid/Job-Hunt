@@ -1,6 +1,7 @@
 import { pathToFileURL } from 'node:url';
 import { loadConfig } from '../config.js';
 import { CLIENT_NAMES, clientsPath, loadOrCreateClientTokens, revokeClient, rotateClientToken, type ClientName } from './clients.js';
+import { errorText } from '../util.js';
 
 export interface CliResult { code: number; lines: string[] }
 
@@ -41,7 +42,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     for (const line of result.lines) (result.code === 0 ? console.log : console.error)(line);
     process.exit(result.code);
   } catch (err) {
-    console.error(err instanceof Error ? err.message : String(err));
+    console.error(errorText(err));
     process.exit(1);
   }
 }

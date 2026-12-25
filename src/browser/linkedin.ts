@@ -24,7 +24,6 @@ export const LINKEDIN = {
   /** LinkedIn's own place lookup (the one behind the location box): a JSON list of { id, displayName }. */
   geoLookup: (query: string) =>
     `https://www.linkedin.com/jobs-guest/api/typeaheadHits?origin=jserp&typeaheadType=GEO&query=${encodeURIComponent(query)}`,
-  invitationManager: 'https://www.linkedin.com/mynetwork/invitation-manager/',
   connections: 'https://www.linkedin.com/mynetwork/invite-connect/connections/',
 } as const;
 
@@ -53,13 +52,9 @@ export const SELECTORS = {
    * match.
    */
   moreButton: /^more(\s+actions)?$/i,
-  /** The dropdown a More trigger opens. */
   dropdownMenu: '.artdeco-dropdown__content, [role="menu"]',
-  /** A clickable entry inside that dropdown. */
   dropdownItem: '[role="menuitem"], [role="button"], a, .artdeco-dropdown__item',
-  /** The Connect entry inside the More dropdown. */
   connectMenuItem: /^\s*(?:connect|invite\b.*\bto connect)\s*$/i,
-  /** The invitation dialog the Connect control opens. */
   inviteDialog: 'div.send-invite, div[aria-labelledby="send-invite-modal"], dialog[open][aria-labelledby="dialog-header"]',
   /** The dialog LinkedIn shows instead of "Add a note" when it wants the person's email to connect. */
   inviteEmailGate: /enter their email|verify this member knows you|email address needed/i,
@@ -88,15 +83,12 @@ export const SELECTORS = {
   /** A delivered message body. Drafts live in the editor, never here. */
   sentMessageBody: '.msg-s-event-listitem__body',
   /**
-   * The open conversation's message list inside the #interop-outlet shadow root (see tests/fixtures/thread-overlay.html),
-   * the scrollable wrapper that holds it, and one entry of it. Older messages load when the wrapper is scrolled to the top.
+   * The scrollable wrapper of the open conversation's message list (inside the #interop-outlet shadow root, see
+   * tests/fixtures/thread-overlay.html) and one entry of it. Older messages load when the wrapper is scrolled to the top.
    * Unverified against live LinkedIn: the wrapper class is assumed from the page's naming, the fixture has only the list.
    */
-  messageList: '.msg-s-message-list-content',
   messageListScroller: '.msg-s-message-list',
   messageListItem: '.msg-s-message-list__event',
   /** Recipient pills inside a brand-new compose (the header only says "New message"). */
   composeRecipients: '.msg-connections-typeahead__added-recipients button.artdeco-pill',
-  dialog: 'div[role="dialog"]',
-  toast: '[role="alert"], .artdeco-toast-item',
 } as const;

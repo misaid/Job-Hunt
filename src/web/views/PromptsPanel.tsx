@@ -6,11 +6,6 @@ import { sendJson } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import type { PromptInfo, PromptsPayload } from '../../shared/api-contract';
 
-/**
- * The stored purpose lines for the three draft prompts all open with "Scheduled routines and your assistant's draft_outreach,
- * for", which names tools and repeats three times. The list shows what each one is for in plain words, and nothing when
- * that is just the title again.
- */
 const PURPOSE: Readonly<Record<string, string>> = {
   first_message: 'First message after someone accepts',
   connection_note: 'Connection note',
@@ -30,7 +25,6 @@ function PromptsEditor({ initial }: { initial: PromptsPayload }) {
   const { maxChars } = initial;
   const [prompts, setPrompts] = useState<PromptInfo[]>(initial.prompts);
   const [selected, setSelected] = useState<string>(initial.prompts[0]?.id ?? '');
-  // Text typed but not saved, per prompt, so switching prompts loses nothing.
   const [drafts, setDrafts] = useState<Readonly<Record<string, string>>>({});
   const [status, setStatus] = useState<Status>(null);
   const [toast, setToast] = useState<ToastMessage | null>(null);
@@ -44,7 +38,6 @@ function PromptsEditor({ initial }: { initial: PromptsPayload }) {
   const dirty = trimmed !== current.text;
   const tooLong = trimmed.length > maxChars;
   const canSave = dirty && trimmed !== '' && !tooLong && !busy;
-  // Offered whenever the text is not the default: a saved edit, or one typed and not saved yet.
   const canReset = (current.customized || trimmed !== current.defaultText) && !busy;
 
   const settle = (prompt: PromptInfo): void => {
@@ -72,10 +65,8 @@ function PromptsEditor({ initial }: { initial: PromptsPayload }) {
   const reset = async (): Promise<void> => {
     setStatus(null);
     const { id, title } = current;
-    // What is in the box and not saved: Undo gives it back too, so a reset never costs typing.
     const typed = drafts[id];
     if (!current.customized) {
-      // Only typed, never saved: nothing on the server to undo.
       setDrafts((all) => { const { [id]: _gone, ...rest } = all; return rest; });
       if (typed !== undefined) setToast({ id: Date.now(), text: `Reset ${title} to default`, undo: () => setDraft(id, typed) });
       return;
@@ -165,7 +156,6 @@ function PromptsEditor({ initial }: { initial: PromptsPayload }) {
   );
 }
 
-/** The editable prompts: pick one, change its wording, save, or put the default back. */
 export default function PromptsPanel() {
   return (
     <AsyncPanel<PromptsPayload> path="/api/prompts" label="Prompts">

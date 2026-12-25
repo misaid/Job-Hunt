@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { assertSupportedNode, MIN_NODE } from '../../src/runtime/node-version.js';
+import { assertSupportedNode } from '../../src/runtime/node-version.js';
 
 describe('assertSupportedNode', () => {
   it('accepts 22.13 and anything newer', () => {
@@ -20,6 +20,5 @@ describe('assertSupportedNode', () => {
 
   it('checks the running Node by default (the suite itself runs on a supported Node)', () => {
     expect(() => assertSupportedNode()).not.toThrow();
-    expect(MIN_NODE).toEqual({ major: 22, minor: 13 });
   });
 });

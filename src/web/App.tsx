@@ -7,6 +7,7 @@ import JobPanel from '@/components/JobPanel';
 import Shell from '@/components/Shell';
 import { Toast, type ToastMessage } from '@/components/Toast';
 import { useEndpoint, postJson, useServerLiveness } from '@/lib/api';
+import { errorMessage } from '@/lib/error-message';
 import { ChatProvider, useChat, type DraftView } from '@/lib/chat';
 import { useBrand } from '@/lib/brand';
 import { usePersonActions } from '@/lib/person-actions';
@@ -18,7 +19,7 @@ import { globalShortcut, type PaletteTarget } from '@/lib/palette';
 import { formatHash, parseHash } from '@/lib/route';
 import { useVisiblePollTick } from '@/lib/visible-poll';
 import { TABS, type Tab, type ThemePref } from '@/lib/tabs';
-import { applyPreset, familyToggle, migrateLegacy, readPreset, resolvedTheme, setPreset, useAppearance, type ThemePreset } from '@/lib/appearance';
+import { applyPreset, familyToggle, readPreset, resolvedTheme, setPreset, useAppearance, type ThemePreset } from '@/lib/appearance';
 import CampaignDetail from '@/views/CampaignDetail';
 import Board from '@/views/Board';
 import Campaigns from '@/views/Campaigns';
@@ -46,9 +47,7 @@ import type {
   PeoplePayload,
   PerfPayload,
   PersonDetailPayload,
-  SettingsPayload,
   SummaryPayload,
-  VariantsPayload,
 } from '../shared/api-contract';
 
 const SUMMARY_POLL_MS = 3000;
@@ -62,7 +61,6 @@ function PaletteHost(props: ComponentProps<typeof PaletteType>) {
   const [View] = useState(() => paletteView.current());
   return <Suspense fallback={null}><View {...props} /></Suspense>;
 }
-/** Inside the provider: the palette's New chat entry clears the conversation, then opens the Chat tab. */
 function PaletteLayer({ onNavigate, onNewChat, ...props }: Omit<ComponentProps<typeof PaletteType>, 'onPick'> & {
   onNavigate: (target: PaletteTarget) => void;
   onNewChat: () => void;
@@ -84,7 +82,6 @@ function PersonDetailHost(props: ComponentProps<typeof PersonDetailType>) {
   return <Suspense fallback={null}><View {...props} /></Suspense>;
 }
 
-/** The person page with its check, snooze and note actions, and the toast they speak through. */
 function PersonPageHost({ personId, onReload, onChanged, ...detail }: Omit<ComponentProps<typeof PersonDetailType>, 'actions'> & { personId: string; onReload: () => void; onChanged: () => void }) {
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const dismiss = useCallback(() => setToast(null), []);
@@ -103,7 +100,6 @@ function PersonPageHost({ personId, onReload, onChanged, ...detail }: Omit<Compo
 
 export default function App() {
   const brand = useBrand();
-  // The URL hash carries the tab and the open campaign or person, so a reload, a bookmark and Back all work.
   const [initial] = useState(() => parseHash(window.location.hash));
   const [tab, setTab] = useState<Tab>(initial.tab);
   // A palette "New chat" remounts Chat even when the tab was already open, resetting its Changes view and thread key.
@@ -121,14 +117,12 @@ export default function App() {
   const [peopleFocus, setPeopleFocus] = useState<readonly string[] | null>(null);
   const [generated, setGenerated] = useState<string | null>(null);
   const [refresh, setRefresh] = useState(0);
-  // A check or a note changed the open person: refetch just that page, not every view.
   const [personTick, setPersonTick] = useState(0);
   // Archiving changes Today's counts but must not remount the view the reader is working in.
   const [summaryTick, setSummaryTick] = useState(0);
   // One preset shared with Settings, Themes; the header toggle targets Light or Dark and restores the exact preset it left.
   const { preset, theme } = useAppearance();
   const [jobId, setJobId] = useState<string | null>(null);
-  // A person's page can hand them to Outreach, which then opens on that person.
   const [outreachPerson, setOutreachPerson] = useState<string | null>(null);
   // Drafts and triage live here, above the views, so leaving Outreach (Open person, another tab) loses neither.
   const draftMemory = useRef<DraftMemory>(new Map());
@@ -136,9 +130,8 @@ export default function App() {
   const [chatReview, setChatReview] = useState<DraftView | null>(null);
   const [palette, setPalette] = useState<'search' | 'help' | null>(null);
 
-  // One-time: fold the old theme keys into the preset and paint it, so the pre-paint script and React agree.
+  // Paint the stored preset, so the pre-paint script and React agree.
   useEffect(() => {
-    migrateLegacy();
     applyPreset(readPreset(), false);
   }, []);
   // The header toggle only knows Light and Dark, so remember the preset it left and restore it when that target comes back.
@@ -171,7 +164,6 @@ export default function App() {
     toggledPreset.current = next;
     setPreset(next);
   };
-  // The browser tab names the section ("Board · J*b Hunt"); a campaign or person page keeps its section's name. Leaving restores what was there.
   useEffect(() => {
     const before = document.title;
     const label = TABS.find((entry) => entry.id === tab)?.label;
@@ -241,7 +233,6 @@ export default function App() {
     else if (refreshPhase === 'running' && !summary.loading) setRefreshPhase('idle');
   }, [refreshPhase, summary.loading]);
   const needCount = summary.data === null ? 0 : waitingReplyCount(summary.data.rungs);
-  // What holds the browser now, from the summary already polled: the checks wait for it, sends do not.
   const browserBusy = summary.data?.browserQueue?.holding ?? null;
 
   const onSummaryLoaded = useCallback((payload: SummaryPayload): void => setGenerated(payload.generatedAt), []);
@@ -278,7 +269,6 @@ export default function App() {
     setPeopleFocus(null);
   };
 
-  /** Palette choices only navigate. */
   const goTo = (target: PaletteTarget): void => {
     setPalette(null);
     if (target.kind === 'tab') changeTab(target.tab);
@@ -296,8 +286,6 @@ export default function App() {
 
   const closeCampaign = (): void => {
     setCampaignId(null);
-    // Opening a campaign from a person should return to that person, not dump
-    // the reader on the campaign list they never visited.
     if (campaignOrigin === 'person') setTab('people');
   };
 
@@ -441,23 +429,20 @@ interface JobPanelHostProps {
   onClose: () => void;
   onOpenCampaign: (campaignId: string) => void;
   onOpenOutreach: (jobId: string) => void;
-  /** Called after a clear or restore from the panel, so the board reloads. */
   onChanged: (close: boolean) => void;
 }
 
-/** Loads one job's detail and shows the drawer; stays out of the way until the payload is here. */
 function JobPanelHost({ jobId, refresh, onClose, onOpenCampaign, onOpenOutreach, onChanged }: JobPanelHostProps) {
   const { data, error } = useEndpoint<JobDetailPayload>(`/api/job/${encodeURIComponent(jobId)}`, refresh);
   const [writeError, setWriteError] = useState<string | null>(null);
   if (data === null) return error === null ? null : <p className="fixed bottom-[calc(var(--jh-nav-clear)+1rem)] right-4 z-50 rounded-xl bg-coral-soft px-3 py-2 text-sm text-coral-ink">{error}</p>;
   const write = async (route: string, body: unknown): Promise<void> => {
-    // A new attempt starts clean: an old failure must not outlive the retry that succeeded.
     setWriteError(null);
     try {
       await postJson(`/api/job/${encodeURIComponent(jobId)}/${route}`, body);
       onChanged(route !== 'interview' && route !== 'description');
     } catch (err) {
-      setWriteError(err instanceof Error ? err.message : String(err));
+      setWriteError(errorMessage(err));
     }
   };
   return (

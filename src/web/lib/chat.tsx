@@ -1,61 +1,42 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ApiError, errorMessageFrom, sendJson } from './api.js';
+import { errorMessageFrom, sendJson } from './api.js';
+import { errorMessage } from './error-message.js';
 import { authHeaders } from './token.js';
 import type {
   ChatActiveRunPayload, ChatAgentEvent, ChatChangeEntry, ChatChangesPayload, ChatConnectionPayload, ChatListItem, ChatListPayload,
   ChatMessageAcceptedPayload, ChatPayload, ChatRunPayload, ChatRunState, ChatRunSummary, ChatTurn,
 } from '../../shared/api-contract';
 
-/**
- * The dashboard chat's state, shared by the Chat tab and the corner buddy. It lives in one provider above both, so a run
- * keeps streaming while the reader switches tabs or closes the popover. The OpenRouter key never reaches the browser:
- * the connection payload carries only `connected` and the last four characters.
- */
+/** The OpenRouter key never reaches the browser: the connection payload carries only `connected` and the last four characters. */
 
 export type ChatSummary = ChatListItem;
 export type StoredChat = ChatPayload;
 export type AgentEvent = ChatAgentEvent;
 export type { ChatChangeEntry, ChatConnectionPayload, ChatRunSummary, ChatTurn };
 
-/** Why the last send failed, so the UI can offer the right way out. */
 export type ChatErrorKind = 'settings' | 'busy' | 'other';
 
 export interface ChatState {
-  /** Null until the first answer, and when the connection could not be read (see `connectionError`). */
   connection: ChatConnectionPayload | null;
   connectionError: string | null;
   chats: ChatSummary[];
-  /** The open chat as saved on the server. Null for a new, unsaved chat. */
   active: StoredChat | null;
   activeId: string | null;
   running: boolean;
-  /** The chat the current run belongs to (it may not be the open one). */
   runChatId: string | null;
-  /** The current run's events as they stream in; cleared once its saved turns arrive. */
   liveEvents: AgentEvent[];
-  /** The message the current run answers, shown until the saved turns replace it. */
   pendingText: string | null;
   error: { message: string; kind: ChatErrorKind } | null;
-  /** Pending message and follow-up approvals, from the summary the app already polls. */
   draftsWaiting: number;
-  /** The change log entries for the open chat, newest first. */
   changes: ChatChangeEntry[];
-  /** True when a key and a model are both set, so a message can be sent. */
   ready: boolean;
-  /**
-   * The chat whose run ended (answer saved, or failed) while nobody was looking at it, or null. The buddy shows a dot for
-   * it; whoever shows that chat (the Chat tab, the open buddy) calls markSeen. Not kept across reloads.
-   */
   unreadReplyChatId: string | null;
   markSeen(): void;
   send(text: string): Promise<void>;
   cancel(): void;
   select(id: string | null): void;
-  /** Starts a fresh conversation. The chat file is created with the first message, so empty chats never pile up. */
   newChat(): Promise<void>;
-  /** Renames a saved chat. Throws with the server's message when it is refused. */
   rename(id: string, title: string): Promise<void>;
-  /** Deletes a saved chat (its traces too; the change log keeps its entries). Throws when refused, e.g. while it runs. */
   remove(id: string): Promise<void>;
   reload(): void;
   dismissError(): void;
@@ -69,12 +50,10 @@ export function useChat(): ChatState {
   return value;
 }
 
-/** The chat state when a provider is above, else null. For Settings, which must also render on its own. */
 export function useOptionalChat(): ChatState | null {
   return useContext(ChatContext);
 }
 
-/** Reads an NDJSON body line by line: handles lines split across chunks and a last line with no newline. Bad lines are skipped. */
 export async function readNdjson<T>(body: ReadableStream<Uint8Array>, onLine: (line: T) => void): Promise<void> {
   const reader = body.getReader();
   const decoder = new TextDecoder();
@@ -145,7 +124,6 @@ export function ChatProvider({ draftsWaiting, children }: { draftsWaiting: numbe
 
   const activeIdRef = useRef<string | null>(null);
   const runningRef = useRef(false);
-  /** The server-owned run this view is following; it survives a reload or a change of tab. */
   const runRef = useRef<{ chatId: string; runId: string } | null>(null);
   const pollRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pollFailuresRef = useRef(0);
@@ -177,7 +155,7 @@ export function ChatProvider({ draftsWaiting, children }: { draftsWaiting: numbe
     } catch (err) {
       if (!mounted.current) return;
       setConnection(null);
-      setConnectionError(err instanceof Error ? err.message : String(err));
+      setConnectionError(errorMessage(err));
     }
   }, []);
 
@@ -206,7 +184,7 @@ export function ChatProvider({ draftsWaiting, children }: { draftsWaiting: numbe
       if (mounted.current && activeIdRef.current === id) setActive(payload);
     } catch (err) {
       if (!mounted.current || activeIdRef.current !== id) return;
-      setError({ message: err instanceof Error ? err.message : String(err), kind: 'other' });
+      setError({ message: errorMessage(err), kind: 'other' });
     }
     void loadChanges(id);
   }, [loadChanges]);
@@ -223,7 +201,6 @@ export function ChatProvider({ draftsWaiting, children }: { draftsWaiting: numbe
     setPendingText(null);
   }, [stopPolling]);
 
-  /** A terminal state is the end of the poll: read back what the server saved before dropping the live view. */
   const finishRun = useCallback(async (state: ChatRunState, chatId: string): Promise<void> => {
     stopPolling();
     if (!mounted.current) return;
@@ -269,14 +246,13 @@ export function ChatProvider({ draftsWaiting, children }: { draftsWaiting: numbe
       pollFailuresRef.current += 1;
       if (pollFailuresRef.current >= 3) {
         clearRun();
-        if (mounted.current) setError({ message: err instanceof Error ? err.message : String(err), kind: 'other' });
+        if (mounted.current) setError({ message: errorMessage(err), kind: 'other' });
         return;
       }
     }
     if (stillThisRun()) pollRef.current = setTimeout(() => { void pollRun(chatId, runId); }, RUN_POLL_MS);
   }, [clearRun, finishRun]);
 
-  /** Follow a run the server already owns: our own 202, a 409 naming another chat's run, or an active run on mount. */
   const attachRun = useCallback((chatId: string, runId: string, pendingText?: string): void => {
     stopPolling();
     pollFailuresRef.current = 0;
@@ -308,7 +284,7 @@ export function ChatProvider({ draftsWaiting, children }: { draftsWaiting: numbe
   /** Ask the server to stop a run. No local abort: a tab going away must never be what stops the run. */
   const requestCancel = useCallback((): void => {
     void sendJson('POST', '/api/chat/cancel').catch((err: unknown) => {
-      if (mounted.current) setError({ message: err instanceof Error ? err.message : String(err), kind: 'other' });
+      if (mounted.current) setError({ message: errorMessage(err), kind: 'other' });
     });
   }, []);
 
@@ -419,7 +395,7 @@ export function ChatProvider({ draftsWaiting, children }: { draftsWaiting: numbe
       if (stopRequestedRef.current) requestCancel();
     } catch (err) {
       if (!mounted.current) return;
-      setError({ message: err instanceof ApiError ? err.message : err instanceof Error ? err.message : String(err), kind: 'other' });
+      setError({ message: errorMessage(err), kind: 'other' });
     } finally {
       void loadList();
       // `attachRun` owns the state from here; only clear it when no run was actually started.
@@ -451,10 +427,7 @@ export function ChatProvider({ draftsWaiting, children }: { draftsWaiting: numbe
   return <ChatContext.Provider value={value}>{children}</ChatContext.Provider>;
 }
 
-// ---------------------------------------------------------------------------------------------------------
-// Reading a run's events for display. Pure helpers, shared by the tab and the buddy.
 
-/** "list_jobs" -> "List jobs". */
 export function toolLabel(name: string): string {
   const words = name.replace(/[_-]+/g, ' ').trim();
   return words === '' ? 'Tool' : words.charAt(0).toUpperCase() + words.slice(1);
@@ -464,16 +437,12 @@ export interface RunStep {
   id: string;
   name: string;
   label: string;
-  /** Null while the call is still running. */
   ok: boolean | null;
   ms: number | null;
-  /** The refusal or error text on a failed call. */
   reason: string | null;
-  /** What the call was asked, in a few words ("limit 5 · status applied"), for the trace row's quiet second line. */
   detail: string | null;
 }
 
-/** A tool call's arguments as one short line: the first few scalar values, keys in plain words. */
 export function argsLine(args: unknown, max = 60): string | null {
   if (!isRecord(args)) return null;
   const parts: string[] = [];
@@ -489,7 +458,6 @@ export function argsLine(args: unknown, max = 60): string | null {
   return line.length > max ? `${line.slice(0, max - 1)}…` : line;
 }
 
-/** Each tool call with its result, in call order. */
 export function runSteps(events: readonly AgentEvent[]): RunStep[] {
   const steps: RunStep[] = [];
   const byId = new Map<string, RunStep>();
@@ -547,7 +515,6 @@ export interface DraftView {
 const PREVIEW = /^Message (.+?) \(\d+ chars\):\n\n([\s\S]*)$/;
 const DRAFT_TOOLS = new Set(['prepare_message', 'prepare_follow_up']);
 
-/** The drafts a run saved: every successful prepare_message or prepare_follow_up. Nothing here was sent. */
 export function draftsFrom(events: readonly AgentEvent[]): DraftView[] {
   const args = new Map<string, unknown>();
   const out: DraftView[] = [];
@@ -599,7 +566,6 @@ function jobOf(value: unknown): JobView | null {
   };
 }
 
-/** The jobs from the run's last job lookup (list_jobs, search_jobs or get_job), for the rows under the answer. */
 export function jobsFrom(events: readonly AgentEvent[]): JobView[] {
   for (let i = events.length - 1; i >= 0; i -= 1) {
     const e = events[i]!;
@@ -612,7 +578,6 @@ export function jobsFrom(events: readonly AgentEvent[]): JobView[] {
   return [];
 }
 
-/** One plain line for a run that did not finish normally; null when it did. */
 export function stopNote(summary: ChatRunSummary | null | undefined, connection: ChatConnectionPayload | null): string | null {
   if (summary === null || summary === undefined) return null;
   switch (summary.stop) {
@@ -627,10 +592,6 @@ export function stopNote(summary: ChatRunSummary | null | undefined, connection:
 
 export type RecencyLabel = 'Today' | 'Yesterday' | 'Previous 7 days' | 'Older';
 
-/**
- * Chats grouped by their last update, in the reader's time zone, the way claude.ai and ChatGPT group theirs: Today,
- * Yesterday, Previous 7 days, Older. Shared by the Chat tab's list and the buddy's recent-chats menu. Empty groups are left out.
- */
 export function groupByRecency(chats: readonly ChatSummary[], now: Date): { label: RecencyLabel; chats: ChatSummary[] }[] {
   const startOf = (d: Date): number => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
   const today = startOf(now);
@@ -650,14 +611,12 @@ export function groupByRecency(chats: readonly ChatSummary[], now: Date): { labe
   return order.map((label) => ({ label, chats: chats.filter((c) => labelOf(c) === label) })).filter((group) => group.chats.length > 0);
 }
 
-/** The open chat's name for headers: its saved title, the list's while it loads, or "New chat" before the first message. */
 export function chatTitleOf(state: Pick<ChatState, 'activeId' | 'active' | 'chats'>): string {
   if (state.activeId === null) return 'New chat';
   if (state.active !== null && state.active.id === state.activeId) return state.active.title;
   return state.chats.find((c) => c.id === state.activeId)?.title ?? 'Loading chat';
 }
 
-/** "anthropic/claude-sonnet-5.5" -> "Claude Sonnet 5.5". */
 export function modelLabel(id: string | null): string {
   if (id === null || id === '') return 'No model';
   const last = id.split('/').pop() ?? id;

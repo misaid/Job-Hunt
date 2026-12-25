@@ -12,12 +12,6 @@ export interface DraftReviewProps {
   onSent: () => void;
 }
 
-/**
- * A chat draft reviewed and sent where it was made. The same review-and-send state machine and send transition as
- * Outreach, so a draft cannot be sent without a fresh review and an explicit confirmation. Confirming drops the
- * dialog and lets the "Sending…" toast take over; success confirms the send and a failure brings the dialog back with
- * the reason. The host stays mounted until that toast is done, so the outcome is not lost when the chat popover closes.
- */
 export default function DraftReview({ draft, onClose, onSent }: DraftReviewProps) {
   const [, rerender] = useReducer((n: number) => n + 1, 0);
   const [toast, setToast] = useState<ToastMessage | null>(null);
@@ -44,7 +38,7 @@ export default function DraftReview({ draft, onClose, onSent }: DraftReviewProps
     );
   }
   const flow = flowRef.current;
-  const { review, reviewing, sending, error } = flow?.state ?? { review: null, reviewing: false, sending: false, error: null };
+  const { review, sending, error } = flow?.state ?? { review: null, sending: false, error: null };
   if (review !== null) name.current = review.recipient.name;
   useEffect(() => {
     if (flow === null || started.current) return;

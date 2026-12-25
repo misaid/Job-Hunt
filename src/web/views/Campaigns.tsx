@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { ChevronRight, Megaphone } from 'lucide-react';
 import { Chip, StatusPill } from '@/components/Chip';
 import { EmptyState, FilterEmptyState } from '@/components/EmptyState';
@@ -6,60 +6,34 @@ import { ExportCsvButton } from '@/components/ExportCsvButton';
 import { FilterBar, type FilterGroup } from '@/components/FilterBar';
 import { MediaCell } from '@/components/MediaCell';
 import { Segmented } from '@/components/Segmented';
-import { Toast, type ToastMessage } from '@/components/Toast';
+import { Toast, useToast } from '@/components/Toast';
 import { Button } from '@/components/ui/button';
 import { setCampaignArchived } from '@/lib/api';
+import { errorMessage } from '@/lib/error-message';
 import { formatCount, formatDate } from '@/lib/format';
 import { statusLabel } from '@/lib/labels';
+import { countBy } from '@/lib/count-by';
+import { useToggle } from '@/lib/use-toggle';
 import type { CampaignsPayload } from '../../shared/api-contract';
 
 export interface CampaignsProps {
   payload: CampaignsPayload;
-  /** Opens the drill-down for one campaign. */
   onOpen: (campaignId: string) => void;
-  /** Called after an archive or restore so the list reloads. */
   onChanged?: () => void;
 }
 
-function useToggle(): [ReadonlySet<string>, (value: string) => void, () => void] {
-  const [active, setActive] = useState<Set<string>>(new Set());
-  const toggle = (value: string): void => {
-    setActive((prev) => {
-      const next = new Set(prev);
-      if (next.has(value)) next.delete(value);
-      else next.add(value);
-      return next;
-    });
-  };
-  const clear = (): void => setActive(new Set());
-  return [active, toggle, clear];
-}
-
-function countBy<T>(items: T[], pick: (item: T) => string): Map<string, number> {
-  const counts = new Map<string, number>();
-  for (const item of items) {
-    const key = pick(item);
-    counts.set(key, (counts.get(key) ?? 0) + 1);
-  }
-  return counts;
-}
-
-/** One row per campaign, with the rollup the old table carried — filterable by status. */
 export default function Campaigns({ payload, onOpen, onChanged }: CampaignsProps) {
   const [search, setSearch] = useState('');
   const [sortKey, setSortKey] = useState<'company' | 'created'>('created');
   const [statusActive, toggleStatus, clearStatus] = useToggle();
   const [showArchived, setShowArchived] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // What the reader has just archived or restored, applied on top of the payload so the list keeps its state.
   const [overrides, setOverrides] = useState<ReadonlyMap<string, boolean>>(new Map());
   const isArchived = (campaign: CampaignsPayload['campaigns'][number]): boolean => overrides.get(campaign.campaignId) ?? campaign.archivedAt !== null;
 
   const archivedCount = payload.campaigns.filter(isArchived).length;
 
-  const [toast, setToast] = useState<ToastMessage | null>(null);
-  const toastId = useRef(0);
-  const dismiss = useCallback(() => setToast(null), []);
+  const { toast, show, dismiss } = useToast();
 
   const toggleArchived = async (campaignId: string, archived: boolean, label: string, undoable = true): Promise<void> => {
     setError(null);
@@ -67,15 +41,12 @@ export default function Campaigns({ payload, onOpen, onChanged }: CampaignsProps
       await setCampaignArchived(campaignId, archived);
       setOverrides((prev) => new Map(prev).set(campaignId, archived));
       onChanged?.();
-      toastId.current += 1;
-      // Undo is the inverse call, and is itself final: undoing an undo is just a click on the card.
-      setToast({
-        id: toastId.current,
+      show({
         text: `${label} ${archived ? 'archived' : 'restored'}`,
         ...(undoable ? { undo: () => { void toggleArchived(campaignId, !archived, label, false); } } : {}),
       });
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(errorMessage(err));
     }
   };
 
@@ -114,7 +85,6 @@ export default function Campaigns({ payload, onOpen, onChanged }: CampaignsProps
     clearStatus();
   };
 
-  // One status value filters nothing, so the chips only show once there are two to choose between.
   const groups: FilterGroup[] = statusCounts.size < 2 ? [] : [
     {
       key: 'status',
@@ -124,7 +94,6 @@ export default function Campaigns({ payload, onOpen, onChanged }: CampaignsProps
       options: [...statusCounts.entries()].map(([value, count]) => ({ value, label: statusLabel(value), count, tone: `status-${value}` })),
     },
   ];
-  // When every card is active the pill says nothing.
   const showStatusPill = statusCounts.size > 1 || (statusCounts.size === 1 && !statusCounts.has('active'));
 
   return (
@@ -185,7 +154,6 @@ export default function Campaigns({ payload, onOpen, onChanged }: CampaignsProps
                     {showStatusPill ? <StatusPill status={campaign.status} label={statusLabel(campaign.status)} /> : null}
                   </div>
                 </div>
-                {/* Four counts in one tray, hairlines between them; a zero is quiet so the live numbers stand out. */}
                   <dl className="mt-3 grid grid-cols-4 divide-x divide-line rounded-xl bg-surface-2 py-2.5 text-center max-md:py-2">
                     {([['targets', campaign.targets], ['contacted', campaign.contacted], ['accepted', campaign.accepted], ['replied', campaign.replied]] as const).map(([label, value]) => (
                       <div key={label} className="min-w-0 px-1">

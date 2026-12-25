@@ -1,4 +1,3 @@
-/** A stable short date (e.g. "Oct 19, 2026"), for a column next to a relative age. */
 export function formatDate(at: string | null): string {
   if (at === null) return '';
   const date = new Date(at);
@@ -8,7 +7,6 @@ export function formatDate(at: string | null): string {
   return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 }
 
-/** A day bucket such as "2026-11-07" as "Nov 7". Anything else (a company, a variant) is returned as it is. */
 export function formatBucket(bucket: string): string {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(bucket)) return bucket;
   const date = new Date(`${bucket}T00:00:00Z`);
@@ -16,7 +14,6 @@ export function formatBucket(bucket: string): string {
   return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 }
 
-/** Never renders NaN or Infinity: a chart label is not worth a broken number. */
 export function formatCount(value: number): string {
   if (!Number.isFinite(value)) return '0';
   return Math.round(value).toLocaleString('en-US');
@@ -27,7 +24,6 @@ export function formatPercent(value: number): string {
   return `${Math.round(value)}%`;
 }
 
-/** 0-23 as a 12-hour clock label, e.g. 22 -> "10pm", 0 -> "12am". */
 export function formatHour(hour: number): string {
   const normalized = ((hour % 24) + 24) % 24;
   const period = normalized < 12 ? 'am' : 'pm';
@@ -57,7 +53,6 @@ export function formatAge(at: string, now: Date): string {
   return future ? `in ${phrase}` : `${phrase} ago`;
 }
 
-/** A token count in short form: 850, 1.2k, 12k. Below 1000 the plain integer; 1000 to 9999 one decimal; from 10000 whole k. */
 export function formatTokens(value: number): string {
   if (!Number.isFinite(value) || value <= 0) return '0';
   const n = Math.round(value);
@@ -70,13 +65,11 @@ export function formatTokens(value: number): string {
   return `${(Math.round(n / 100_000) / 10).toFixed(1)}M`;
 }
 
-/** Money with two decimals, always: "$0.31". */
 export function formatUsd(value: number): string {
   const safe = Number.isFinite(value) ? value : 0;
   return `$${safe.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
-/** A span of time held or waited: "420 ms", "4.2 s", "1 min 15 s", "1 h 31 min". */
 export function formatDuration(ms: number): string {
   const safe = Number.isFinite(ms) && ms > 0 ? ms : 0;
   if (safe < 1000) return `${Math.round(safe)} ms`;
@@ -86,10 +79,6 @@ export function formatDuration(ms: number): string {
   return `${Math.floor(seconds / 3600)} h ${Math.floor((seconds % 3600) / 60)} min`;
 }
 
-/**
- * The one line under a name on a phone: what they do, where. The headline is the most useful thing to know about a
- * person, so it leads; the company is added only when the headline does not already name it.
- */
 export function phoneMeta(headline: string, company: string): string {
   const line = headline.trim();
   if (line === '') return company;

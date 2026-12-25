@@ -21,10 +21,6 @@ export function summarizeInbox(r: CheckInboxResult): string {
 
 const count = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 
-/**
- * What a "Sync with LinkedIn" did, in words. A sync that did not happen (an older server without a summary, or one a scheduled
- * routine's store refused) says so rather than claiming success; one that changed nothing says it was already up to date.
- */
 export function summarizeSync(r: CheckRepliesResult): string {
   const sync = r.sync;
   if (sync === undefined || sync.refused === true) return 'Could not sync with LinkedIn';

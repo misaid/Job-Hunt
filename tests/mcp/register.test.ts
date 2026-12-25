@@ -6,6 +6,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { AppError } from '../../src/errors.js';
 import { registerTool, runTool } from '../../src/mcp/register.js';
 import type { Deps } from '../../src/deps.js';
+import { testDeps } from '../helpers/deps.js';
 
 describe('runTool', () => {
   it('wraps success as ok JSON text content', async () => {
@@ -37,14 +38,10 @@ describe('runTool', () => {
 });
 
 function stubDeps(): Deps {
-  return {
+  return testDeps({
     store: {} as never,
-    browser: {} as never,
-    config: {} as never,
     now: () => new Date('2026-10-19T12:00:00Z'),
-    sleep: async () => undefined,
-    random: () => 0.5,
-  };
+  });
 }
 
 describe('registerTool', () => {

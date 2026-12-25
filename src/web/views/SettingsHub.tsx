@@ -12,18 +12,15 @@ import YourData from '@/views/YourData';
 import AppearanceCard from '@/views/AppearanceCard';
 import type { MePayload, ScheduledPayload, SettingsPayload, VariantsPayload } from '../../shared/api-contract';
 
-/** What you tune comes first (caps, how drafts sound, the message templates, how the dashboard looks); the read-only numbers come last. */
 const PANES = [['limits', 'Limits'], ['prompts', 'Prompts'], ['variants', 'Variants'], ['appearance', 'Themes'], ['usage', 'Usage & tokens'], ['you', 'Your data']] as const;
 type Pane = (typeof PANES)[number][0];
 
 /**
- * Everything adjustable lives under Settings: the caps, the prompts, what the tools cost, and the message variants.
  * A pane mounts the first time it is opened and then stays, so a half-edited form survives a look at Usage.
  * Showing a pane replays its short entrance (display none to block restarts a CSS animation).
  */
 export default function SettingsHub({ reloadKey }: { reloadKey: number }) {
   const [pane, setPane] = useState<Pane>('limits');
-  // The scheduled tasks live in the Limits pane only; Your data keeps just their count.
   const scheduled = useEndpoint<ScheduledPayload>('/api/scheduled', reloadKey);
   const [opened, setOpened] = useState<ReadonlySet<Pane>>(new Set(['limits']));
   const show = (next: Pane): void => {

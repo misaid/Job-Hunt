@@ -751,6 +751,45 @@ describe('Workday degree dropdown with its own wording', () => {
   }, 20000);
 });
 
+describe('Workday degree dropdown text similarity', () => {
+  const pick = async (degree: string, names: string[]) => {
+    const html = `<!doctype html><html><body><main>
+      <h3>Education</h3>
+      <div data-automation-id="formField-schoolName"><label for="s1">School or University*</label><input id="s1" type="text"></div>
+      <div data-automation-id="formField-degree"><button type="button" aria-haspopup="listbox" id="dgb">Select One</button></div>
+      <label for="fs1">Field of Study</label><input id="fs1" type="text">
+      <button type="button" id="adde">Add Education</button>
+    </main></body></html>`;
+    const { doc, api } = loadEngine(html);
+    const btn = doc.getElementById('dgb') as HTMLElement;
+    btn.addEventListener('click', () => {
+      const list = doc.createElement('ul');
+      list.setAttribute('role', 'listbox');
+      names.forEach((name) => {
+        const li = doc.createElement('li');
+        li.setAttribute('role', 'option');
+        li.textContent = name;
+        li.addEventListener('click', () => { btn.textContent = name; list.remove(); });
+        list.appendChild(li);
+      });
+      doc.body.appendChild(list);
+    });
+    const res = await api.fillResumeSectionSlowly(doc, 'education', [{ school: 'NAIT', degree, field: 'CS', start: '2020-09', end: '2022-06', location: 'Edmonton' }]);
+    return { text: btn.textContent, details: res.details as Array<{ role: string; outcome: string }> };
+  };
+
+  it('picks a clearly similar option when no degree level applies', async () => {
+    const r = await pick('Computer Engineering', ['Select One', 'Computing Engineering Tech']);
+    expect(r.text).toBe('Computing Engineering Tech');
+  }, 20000);
+
+  it('leaves the dropdown for the user when the only option is a weak match', async () => {
+    const r = await pick('Computer Engineering', ['Select One', 'Computer Science']);
+    expect(r.text).toBe('Select One');
+    expect(r.details.some((d) => d.role === 'degree' && d.outcome === 'flagged')).toBe(true);
+  }, 20000);
+});
+
 describe('Workday search multi-select (Field of Study)', () => {
   it('types the field, presses Enter, and checks the page selected it', async () => {
     const html = `<!doctype html><html><body><main>

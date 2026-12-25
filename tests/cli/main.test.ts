@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { commands, runCli } from '../../src/cli/main.js';
 import { fakeIo } from './helpers.js';
 
-const NAMES = ['service', 'open', 'doctor', 'clients', 'bootstrap', 'login', 'register', 'humanize', 'hook', 'import-proficiently'];
+const NAMES = ['service', 'open', 'doctor', 'clients', 'bootstrap', 'register', 'humanize', 'hook', 'import-proficiently'];
 
 describe('runCli', () => {
   it('prints usage to err and returns 2 for an unknown subcommand', async () => {
@@ -49,8 +49,8 @@ describe('runCli', () => {
     }
   });
 
-  it('registers bootstrap, login and register', () => {
-    for (const name of ['bootstrap', 'login', 'register']) expect(commands[name]).toBeTypeOf('function');
+  it('registers bootstrap and register', () => {
+    for (const name of ['bootstrap', 'register']) expect(commands[name]).toBeTypeOf('function');
   });
 
   it('dispatches to the registered handler with the remaining args', async () => {

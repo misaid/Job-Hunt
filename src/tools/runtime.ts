@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import type { MutableDeps } from '../deps.js';
+import type { Deps } from '../deps.js';
 import { registerTool } from '../mcp/register.js';
 import { runtime } from '../runtime/runtime.js';
 import { browserQueueCounts } from '../runtime/browser-mutex.js';
@@ -24,7 +24,7 @@ export interface RuntimeToolHooks {
   client?: PolicyClient;
 }
 
-function safeHealth(deps: MutableDeps): ReturnType<typeof healthView> | { unavailable: string } {
+function safeHealth(deps: Deps): ReturnType<typeof healthView> | { unavailable: string } {
   try {
     return healthView(deps);
   } catch (err) {
@@ -33,7 +33,7 @@ function safeHealth(deps: MutableDeps): ReturnType<typeof healthView> | { unavai
 }
 
 /** Today's token estimate and the latest tool-definitions size from the usage log. Never throws, never touches the browser. */
-function safeUsage(deps: MutableDeps): { todayTokensEst: number; definitionsTokensEst: number | null } {
+function safeUsage(deps: Deps): { todayTokensEst: number; definitionsTokensEst: number | null } {
   try {
     const now = deps.now();
     let timeZone = '';
@@ -53,10 +53,10 @@ function safeUsage(deps: MutableDeps): { todayTokensEst: number; definitionsToke
   }
 }
 
-export function registerRuntimeTools(server: McpServer, deps: MutableDeps, hooks: RuntimeToolHooks = {}): void {
+export function registerRuntimeTools(server: McpServer, deps: Deps, hooks: RuntimeToolHooks = {}): void {
   const remote = hooks.client !== undefined;
   const shownUrl = (url: string | null): string | null => (remote ? withoutDashboardToken(url) : url);
-  registerTool(server, deps, 'mcp_status', 'Report whether this MCP is active or on standby, who holds the browser, and a no-browser health view (data version, pending drafts and approvals, caps left, scheduler errors, recent action errors; null on standby). Also reports the estimated token use today and the size of the tool definitions. Never opens LinkedIn or waits for the browser.', z.object({}), async () => {
+  registerTool(server, deps, 'mcp_status', 'Report whether this MCP is active or on standby, who holds the browser, and a no-browser health view (data version, pending drafts and approvals, caps left, scheduler errors, recent action errors; null on standby), plus estimated token use today and the size of the tool definitions. Never opens LinkedIn or waits for the browser.', z.object({}), async () => {
     const holder = runtime.holder();
     return {
       mode: runtime.mode(),

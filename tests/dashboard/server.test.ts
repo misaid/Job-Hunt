@@ -1,28 +1,25 @@
-import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { resolveDashboardPort, startDashboardServer, type DashboardServer } from '../../src/dashboard/server.js';
 import { loadConfig } from '../../src/config.js';
-import { StateFile } from '../../src/store/state.js';
+import { SqliteStateStore } from '../../src/store/sqlite-state.js';
 import { Store } from '../../src/store/repository.js';
+import { useTempDir } from '../helpers/temp.js';
 
-let dir: string;
+const tmp = useTempDir();
 let running: DashboardServer | undefined;
 const TOKEN = 'test-token';
 
-beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lmcp-')); });
 afterEach(async () => {
   await running?.close();
   running = undefined;
-  fs.rmSync(dir, { recursive: true, force: true });
 });
 
 /** What the SPA sends on a write: the token in a header (never in the URL) and the Origin a browser always adds to a POST. */
 const auth = (server: DashboardServer) => ({ 'x-dashboard-token': TOKEN, origin: `http://127.0.0.1:${server.port}` });
 
 const start = async (): Promise<DashboardServer> => {
-  running = await startDashboardServer({ config: { ...loadConfig({}), dataDir: dir, jobhuntDir: dir, requireHumanizer: false, statePath: path.join(dir, 'state.json'), dbPath: path.join(dir, 'state.db') }, token: TOKEN, port: 0 });
+  running = await startDashboardServer({ config: { ...loadConfig({}), dataDir: tmp.dir, jobhuntDir: tmp.dir, requireHumanizer: false, dbPath: path.join(tmp.dir, 'state.db') }, token: TOKEN, port: 0 });
   return running;
 };
 
@@ -57,7 +54,7 @@ describe('startDashboardServer', () => {
 
   it('puts the live browser queue in the summary when the MCP embeds the dashboard', async () => {
     running = await startDashboardServer({
-      config: { ...loadConfig({}), dataDir: dir, jobhuntDir: dir, requireHumanizer: false, statePath: path.join(dir, 'state.json'), dbPath: path.join(dir, 'state.db') },
+      config: { ...loadConfig({}), dataDir: tmp.dir, jobhuntDir: tmp.dir, requireHumanizer: false, dbPath: path.join(tmp.dir, 'state.db') },
       token: TOKEN,
       port: 0,
       browserQueue: () => ({ holding: 'send_message', waiting: [{ label: 'read_thread', priority: 'interactive' }] }),
@@ -92,15 +89,15 @@ describe('startDashboardServer', () => {
     expect(first.url).toContain('127.0.0.1');
     expect(first.url).toContain(`?t=${TOKEN}`);
     await expect(startDashboardServer({
-      config: { ...loadConfig({}), dataDir: dir, jobhuntDir: dir, requireHumanizer: false, statePath: path.join(dir, 'state.json'), dbPath: path.join(dir, 'state.db') },
+      config: { ...loadConfig({}), dataDir: tmp.dir, jobhuntDir: tmp.dir, requireHumanizer: false, dbPath: path.join(tmp.dir, 'state.db') },
       token: TOKEN,
       port: first.port,
     })).rejects.toThrow(/already in use/);
   });
 
   it('clears an accepted rung over POST with the token', async () => {
-    const statePath = path.join(dir, 'state.json');
-    const seed = new Store({ stateFile: new StateFile(statePath), now: () => new Date() });
+    const statePath = path.join(tmp.dir, 'state.db');
+    const seed = new Store({ stateFile: new SqliteStateStore(statePath), now: () => new Date() });
     const created = seed.createCampaign({ company: 'Acme', roleTitle: 'SWE', jobDescription: 'jd' });
     const person = seed.upsertPerson({
       profileSlug: 'dana', name: 'Dana', headline: 'Engineer', company: 'Acme',
@@ -142,7 +139,7 @@ describe('startDashboardServer', () => {
   });
 
   it('snoozes and un-snoozes a person over POST, validating the input', async () => {
-    const seed = new Store({ stateFile: new StateFile(path.join(dir, 'state.json')), now: () => new Date() });
+    const seed = new Store({ stateFile: new SqliteStateStore(path.join(tmp.dir, 'state.db')), now: () => new Date() });
     const person = seed.upsertPerson({
       profileSlug: 'dana', name: 'Dana', headline: 'Engineer', company: 'Acme',
       profileUrl: 'https://www.linkedin.com/in/dana', degree: 1,
@@ -165,8 +162,8 @@ describe('startDashboardServer', () => {
   });
 
   it('clears a due follow-up for one person, by rung and personId, over POST', async () => {
-    const statePath = path.join(dir, 'state.json');
-    const seed = new Store({ stateFile: new StateFile(statePath), now: () => new Date() });
+    const statePath = path.join(tmp.dir, 'state.db');
+    const seed = new Store({ stateFile: new SqliteStateStore(statePath), now: () => new Date() });
     const created = seed.createCampaign({ company: 'Acme', roleTitle: 'SWE', jobDescription: 'jd' });
     const person = seed.upsertPerson({
       profileSlug: 'dana', name: 'Dana', headline: 'Engineer', company: 'Acme',
@@ -251,8 +248,8 @@ describe('startDashboardServer', () => {
   });
 
   it('clears a stale draft without recording a send', async () => {
-    const statePath = path.join(dir, 'state.json');
-    const seed = new Store({ stateFile: new StateFile(statePath), now: () => new Date() });
+    const statePath = path.join(tmp.dir, 'state.db');
+    const seed = new Store({ stateFile: new SqliteStateStore(statePath), now: () => new Date() });
     const created = seed.createCampaign({ company: 'Acme', roleTitle: 'SWE', jobDescription: 'jd' });
     const person = seed.upsertPerson({
       profileSlug: 'dana', name: 'Dana', headline: 'Engineer', company: 'Acme',
@@ -277,7 +274,7 @@ describe('startDashboardServer', () => {
 
   describe('job routes', () => {
     const seedJob = () => {
-      const seed = new Store({ stateFile: new StateFile(path.join(dir, 'state.json')), now: () => new Date() });
+      const seed = new Store({ stateFile: new SqliteStateStore(path.join(tmp.dir, 'state.db')), now: () => new Date() });
       return { seed, job: seed.addAppliedJob({ company: 'Acme', title: 'Engineer' }) };
     };
     const post = (server: DashboardServer, route: string, body: unknown) => fetch(new URL(`${route}`, server.url), {

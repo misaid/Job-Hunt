@@ -11,8 +11,6 @@
   var MAX_LABEL = 200;
   var WARN = '⚠️';
 
-  // ---------------------------------------------------------------- rules (ports)
-
   function normalizeLabel(s) {
     return String(s || '')
       .toLowerCase()
@@ -211,8 +209,6 @@
     }
     return out;
   }
-
-  // ---------------------------------------------------------------- DOM reading
 
   // fieldId -> { els: Element[], field: object }. Module-private, never on window.
   var registry = new Map();
@@ -459,8 +455,6 @@
     if (sel.selectedIndex !== 0) return false;
     return /^(select|choose|please (select|choose)|pick)\b|^-+/.test(normalizeLabel(sel.options[0].textContent)) || /^\W*$/.test(String(sel.options[0].textContent));
   }
-
-  // ---------------------------------------------------------------- pick lists (reading)
 
   var TEXTY = ['text', 'search', 'tel', 'email', 'url', 'number'];
 
@@ -740,8 +734,6 @@
     return fields;
   }
 
-  // ---------------------------------------------------------------- filling
-
   var PROFILE_KEY = {
     first_name: 'firstName', last_name: 'lastName', full_name: 'fullName', email: 'email', phone: 'phone',
     location_city: 'city', location_state: 'state', location_country: 'country', address: 'address', postal: 'postal',
@@ -857,7 +849,6 @@
     return '';
   }
 
-  // ---------------------------------------------------------------- status and EEO answers
   // Citizenship, clearance and the voluntary self-identification questions are answered from the Apply Profile
   // only, and only when the profile holds an answer. A box that cannot be matched to one option stays blank.
 
@@ -1017,8 +1008,6 @@
     announce(el);
     note(id, kind, 'filled', kind === 'status_screen' ? 'knockout-check' : 'self-identification');
   }
-
-  // ---------------------------------------------------------------- posted salary
 
   var SAL_CUR = '(?:(?:CAD|CA|C|USD|US|AUD|AU|A)\\s?)?[$\u20ac\u00a3]';
   var SAL_AMT = '\\d{1,3}(?:,\\d{3})+(?:\\.\\d+)?|\\d+(?:\\.\\d+)?';
@@ -1250,8 +1239,6 @@
     return result;
   }
 
-  // ---------------------------------------------------------------- pick lists (filling)
-
   var LIST_WAIT_MS = 5000;
 
   /** The options the page has drawn for this pick list, and only this one: never another open list's. */
@@ -1471,8 +1458,6 @@
     return chain.then(function () { extractFields(doc); return result; });
   }
 
-  // ---------------------------------------------------------------- file attach
-
   /** True when the box's own surroundings name a resume (and not a cover letter), for upload boxes whose label is not a word the classifier knows. */
   function mentionsResume(el) {
     var node = el;
@@ -1551,8 +1536,6 @@
     return { ok: true };
   }
 
-  // ---------------------------------------------------------------- written answers
-
   var MAX_NARRATIVE_CHARS = 20000;
   // element -> the last text this function put there, so a user-initiated re-insert after an edit works.
   var insertedText = new WeakMap();
@@ -1585,8 +1568,6 @@
     announce(el);
     return { ok: true };
   }
-
-  // ---------------------------------------------------------------- resume sections
 
   // Fills the repeating Work Experience / Education blocks, the skills box and the websites boxes from the
   // tailored resume. Only ever called from a user click in the panel. Never clicks "Add", never submits.
@@ -2161,9 +2142,10 @@
     var pa = pairs(a.toLowerCase());
     var pb = pairs(b.toLowerCase());
     if (pa.length === 0 || pb.length === 0) return 0;
+    var total = pa.length + pb.length;
     var hit = 0;
     pa.forEach(function (p) { var k = pb.indexOf(p); if (k !== -1) { hit += 1; pb.splice(k, 1); } });
-    return (2 * hit) / (pa.length + pb.length + hit * 0);
+    return (2 * hit) / total;
   }
 
   /**

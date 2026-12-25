@@ -6,7 +6,7 @@ import type { ChatHost } from '../../src/dashboard/chat-api.js';
 import { writeChatConfig, writeChatKey } from '../../src/agent/chat/config.js';
 import { appendChange } from '../../src/agent/chat/change-log.js';
 import type { ChatMessage, ModelTurn, ToolDef } from '../../src/agent/chat/openrouter.js';
-import type { MutableDeps } from '../../src/deps.js';
+import type { Deps } from '../../src/deps.js';
 import type {
   ChatActiveRunPayload, ChatChangesPayload, ChatConnectionPayload, ChatListPayload, ChatModelsPayload, ChatMessageAcceptedPayload,
   ChatPayload, ChatRunPayload,
@@ -68,7 +68,7 @@ function gated(turn: ModelTurn): { step: Step; reached: Promise<void>; release: 
 
 interface Ctx {
   s: DashboardServer;
-  deps: MutableDeps;
+  deps: Deps;
   dataDir: string;
   modelKeys: string[];
 }
@@ -486,7 +486,7 @@ describe('without chat', () => {
 });
 
 /** Another dashboard on the same deps and data dir with a fresh model script (the run slot is module-level). */
-async function startWith(deps: MutableDeps, steps: Step[]):Promise<Ctx & { model: ReturnType<typeof scripted> }> {
+async function startWith(deps: Deps, steps: Step[]):Promise<Ctx & { model: ReturnType<typeof scripted> }> {
   const model = scripted(steps);
   const modelKeys: string[] = [];
   const s = await startDashboardServer({

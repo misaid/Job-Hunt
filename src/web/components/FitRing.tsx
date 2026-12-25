@@ -3,12 +3,6 @@ import { FIT_PILL, FIT_STROKE } from '@/components/JobCard';
 import { fitTone } from '@/lib/board';
 import { cn } from '@/lib/utils';
 
-/**
- * A person's fit as a ring around their avatar. The bands and colours are the Fit pill's (fitTone, FIT_PILL): mint from 60,
- * sun from 30, quiet below. With no score there is only the track and no badge. The arc runs clockwise from the top for the score out of 100 over a hairline track, and the
- * number sits on a small badge at the lower right, so the score never rests on colour alone. Screen readers hear "Fit 66".
- * Static on purpose: it is read many times a day.
- */
 export function FitRing({ fit, size, children, className }: { fit: number | null; size: number; children: ReactNode; className?: string }) {
   const tone = fitTone(fit);
   const stroke = size >= 44 ? 3 : 2.5;

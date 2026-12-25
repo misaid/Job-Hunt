@@ -1,30 +1,24 @@
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { StateFile } from '../../src/store/state.js';
-import { Store } from '../../src/store/repository.js';
+import { beforeEach, describe, expect, it } from 'vitest';
 import type { Deps } from '../../src/deps.js';
 import { prepareFollowUpTool, prepareMessageTool, sendMessage } from '../../src/tools/actions.js';
-import { buildServer } from '../../src/mcp/build-server.js';
+import { useTempStore } from '../helpers/temp.js';
+import { testDeps } from '../helpers/deps.js';
 
-let dir: string;
+const tmp = useTempStore(() => NOW);
 let deps: Deps;
 let sent: string[];
 const NOW = new Date('2026-10-19T12:00:00Z');
 
 beforeEach(() => {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lmcp-'));
   sent = [];
-  const store = new Store({ stateFile: new StateFile(path.join(dir, 'state.json')), now: () => NOW });
-  deps = {
+  const store = tmp.store;
+  deps = testDeps({
     store,
-    browser: { sendMessage: async (_slug: string, text: string) => { sent.push(text); return { status: 'sent' }; } } as never,
-    config: { dataDir: dir, requireHumanizer: false } as never,
-    now: () => NOW, sleep: async () => undefined, random: () => 0.5,
-  };
+    browser: { sendMessage: async (_slug: string, text: string) => { sent.push(text); return { status: 'sent' }; } },
+    config: { dataDir: tmp.dir, requireHumanizer: false },
+    now: () => NOW,
+  });
 });
-afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 function seed() {
   const campaign = deps.store.createCampaign({ company: 'Acme', roleTitle: 'Engineer', jobDescription: 'Build.' });
@@ -82,12 +76,5 @@ describe('prepare_message is idempotent per person', () => {
     expect((followUp as { approvalId: string }).approvalId).not.toBe(message.approvalId);
     const again = await prepareFollowUpTool(deps, { personId: person.id, campaignId: campaign.id, text: 'Yet another follow up wording.' });
     expect(again).toMatchObject({ existing: true, approvalId: (followUp as { approvalId: string }).approvalId });
-  });
-
-  it('is registered with the tools', () => {
-    const tools = (buildServer(deps) as unknown as { _registeredTools: Record<string, { inputSchema?: unknown }> })._registeredTools;
-    expect(tools.prepare_message).toBeDefined();
-    expect(JSON.stringify(tools.prepare_message)).toContain('replaceExisting');
-    expect(JSON.stringify(tools.prepare_follow_up)).toContain('replaceExisting');
   });
 });

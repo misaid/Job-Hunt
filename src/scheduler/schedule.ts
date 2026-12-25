@@ -1,8 +1,8 @@
+import { DAY_MS } from '../config.js';
 import type { ScheduledTask } from '../types.js';
 
 export type Schedule = ScheduledTask['schedule'];
 
-const DAY_MS = 24 * 60 * 60 * 1000;
 const formatters = new Map<string, Intl.DateTimeFormat>();
 
 /** An empty zone means the host zone, matching `Settings.timezone`. */

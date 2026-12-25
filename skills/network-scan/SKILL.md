@@ -10,31 +10,7 @@ argument-hint: "number of contacts (default 25) or 'all'"
 
 Proactively check whether companies where you know someone are hiring for roles that match you. First run builds a cache of company careers page URLs. Subsequent runs reuse the cache, making weekly checks fast.
 
-## Quick Start
-
-- `/jobhunt:network-scan` - Scan companies from your 25 most recent contacts
-- `/jobhunt:network-scan 50` - Check the 50 most recent contacts
-- `/jobhunt:network-scan all` - Check all contacts (can be slow with 1500+)
-
-## File Structure
-
-```
-scripts/
-  resolve-careers.md     # Subagent for resolving a batch of company careers URLs
-  evaluate-company.md    # Subagent for scanning a batch of companies' open roles
-```
-
-User data (stored at ~/.jobhunt/):
-```
-~/.jobhunt/
-  resume/                # Your resume PDF/DOCX
-  preferences.md         # Job matching rules
-  profile.md             # Work history from interview
-  linkedin-contacts.csv  # LinkedIn contacts export
-  company-careers.json   # Cached company careers URLs
-  network-scan-history.md # Running log of scan results
-  jobs/                  # Per-job application folders
-```
+Arguments: a contact count (default 25) or `all` (slow with 1500+ contacts). Subagent prompts are in `scripts/resolve-careers.md` and `scripts/evaluate-company.md`. The cache is `DATA_DIR/company-careers.json` and the running log is `DATA_DIR/network-scan-history.md`.
 
 ---
 
@@ -150,110 +126,20 @@ If a subagent fails or times out, log the companies it was processing and move o
 
 ### Step 4: Save Results
 
-**Update company-careers.json:**
-Update `last_checked` and `last_found_roles` for every company that was scanned.
-
-**Append to `~/.jobhunt/network-scan-history.md`:**
-
-If the file doesn't exist, create it with:
-```markdown
-# Network Scan History
-
-This file tracks all network scans run by the `/network-scan` skill.
-
----
-```
-
-Then append:
-```markdown
-## YYYY-MM-DD - Network Scan (N contacts, M companies)
-
-| Company | Contact | Role Found | Fit | URL |
-|---------|---------|------------|-----|-----|
-| Google | Jane Smith (PM Director) | Sr. Product Manager | High | https://... |
-| Stripe | John Doe (Eng Manager) | No matching roles | - | - |
-```
-
-Include all companies scanned (both matches and non-matches) in the table.
-
-**Save full postings for High-fit matches:**
-For each High-fit match, navigate to the job posting URL and save the full posting to `~/.jobhunt/jobs/[company-slug]-[YYYY-MM-DD]/posting.md` using the standard format:
-
-```markdown
-# [Job Title] - [Company Name]
-
-**Company**: [Company]
-**Location**: [Location]
-**Salary**: [Salary or N/A]
-**Type**: [Type]
-**Source**: network-scan
-**Date Found**: YYYY-MM-DD
-**Network Contact**: [Contact Name] ([Position]) - [LinkedIn URL]
-
-## About the Role
-[Description]
-
-## Key Requirements
-- [requirement]
-
-## Direct Careers Page
-- [URL]
-
-## Fit Assessment
-**Rating**: [High/Medium]
-**Why**: [explanation]
-```
+1. Update `last_checked` and `last_found_roles` in `company-careers.json` for every company scanned.
+2. Append one section to `DATA_DIR/network-scan-history.md` (create the file with a `# Network Scan History` heading if it is missing): `## YYYY-MM-DD - Network Scan (N contacts, M companies)` and a table with the columns Company, Contact, Role Found, Fit, URL. Include every company scanned; a company with no match gets "No matching roles" and `-`.
+3. For each High-fit match, put the job in the same pipeline the search skill uses:
+   - Call `save_discovered_job` with `source` `other`, `title`, `company`, `location`, `workplaceType`, `url` and `postedAt` when known. It is safe to call twice.
+   - Run the gate in `skills/shared/references/job-description-gate.md` with the returned `job.id` (it saves the description).
+   - Create `DATA_DIR/jobs/[company-slug]-[YYYY-MM-DD]/posting.md` with the employer URL at the top, the line `Store job id: [jobId]`, the posting text, and the network contact (`Name (Position) - LinkedIn URL`), so the apply, campaign and submitted skills find it later.
 
 ### Step 5: Present Results
 
-Show matches grouped by fit, with contact info for warm introductions:
+Show matches High first, then Medium, as a short numbered list. Each entry: title at company, fit, why it matches, location, your contact (name, position, LinkedIn link), and the apply URL. Then one line each for the companies checked with no match (with open-role counts) and the companies without a careers page.
 
-```markdown
-## Network Scan Results - YYYY-MM-DD
-Scanned N companies from M contacts.
+If nothing matched, say so, list the companies checked, and suggest a wider scan (`/jobhunt:network-scan 100`).
 
-### Matches Found
-
-#### 1. Senior Product Manager at Google
-- **Fit**: High
-- **Your contact**: Jane Smith (PM Director) - [LinkedIn](url)
-- **Location**: Mountain View, CA
-- **Apply**: https://careers.google.com/jobs/...
-- **Why**: [brief match reason]
-
-#### 2. Strategy Lead at Stripe
-- **Fit**: Medium
-- **Your contact**: John Doe (Eng Manager) - [LinkedIn](url)
-- **Location**: Remote
-- **Apply**: https://stripe.com/jobs/...
-- **Why**: [brief match reason]
-
-### Companies Checked (No Matches)
-Google (3 open roles, none matching), Stripe (0 open roles), ...
-
-### Companies Without Careers Pages
-Acme Corp, Small Startup LLC, ...
-```
-
-If no matches were found across all companies:
-```markdown
-## Network Scan Results - YYYY-MM-DD
-Scanned N companies from M contacts. No matching roles found this time.
-
-### Companies Checked
-[List with role counts]
-
-### Companies Without Careers Pages
-[List]
-
-Try again next week, or expand your search: `/jobhunt:network-scan 100`
-```
-
-End with:
-```
-To tailor a resume: /jobhunt:tailor-resume [job URL]
-To write a cover letter: /jobhunt:cover-letter [job URL]
-```
+Then ask per High-fit job, as the search skill does in its Step 7: apply now (`/jobhunt:apply [url]`), campaign first (`/jobhunt:campaign [jobId]`; the contact is a warm lead), or skip. A resume or cover letter can also be written first with `/jobhunt:tailor-resume [job URL]` and `/jobhunt:cover-letter [job URL]`. Do not tailor, apply or message anyone from this skill.
 
 ### Step 6: Learn from Feedback
 
@@ -265,30 +151,4 @@ If the user provides feedback after seeing results:
 
 ---
 
-## Response Format
-
-Structure user-facing output with these sections:
-
-1. **Network Matches** — list of High/Medium fits with company, role, fit rating, contact name, and apply URL
-2. **Companies Checked** — summary of companies with no matches and companies without careers pages
-3. **Next Steps** — suggest `/jobhunt:tailor-resume` and `/jobhunt:cover-letter` for top matches
-
----
-
-## Permissions Required
-
-Add to `~/.claude/settings.json`:
-
-```json
-{
-  "permissions": {
-    "allow": [
-      "Read(~/.claude/skills/**)",
-      "Read(~/.jobhunt/**)",
-      "Write(~/.jobhunt/**)",
-      "Edit(~/.jobhunt/**)",
-      "mcp__claude-in-chrome__*"
-    ]
-  }
-}
-```
+Permissions: `skills/shared/references/permissions.md`.

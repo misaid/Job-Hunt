@@ -15,7 +15,7 @@ export const FORM_GATE_MATCHER = 'mcp__claude-in-chrome__(form_input|computer)';
 /** A form value with at least this many whitespace-separated words counts as an open-ended answer. */
 export const LONG_TEXT_WORDS = 20;
 
-export const FORM_GATE_MESSAGE =
+const FORM_GATE_MESSAGE =
   `This answer is ${LONG_TEXT_WORDS}+ words and has not been through humanizer. Run the full humanizer skill on all open-ended answers for this job together, call \`record_humanized\` once, then fill it in. If the user told you to skip humanizer, call \`record_humanized\` with skippedByUser.`;
 
 export interface FormGateInput {
@@ -31,9 +31,9 @@ function wordCount(text: string): number {
 }
 
 /**
- * Every string a call will type. The form_input schema could not be read when this was written, so instead
- * of trusting one field name (the tool takes `ref`, `value` and `tabId`), every string value is checked: a
- * short ref cannot hide a long answer, and a long recorded string cannot hide a second unrecorded one.
+ * Every string a call will type. Rather than trust one field name (the tool takes `ref`, `value` and `tabId`),
+ * every string value is checked: a short ref cannot hide a long answer, and a long recorded string cannot hide
+ * a second unrecorded one.
  * Numbers, booleans and other non-strings are not checked.
  */
 function stringValues(toolInput: Record<string, unknown>): string[] {

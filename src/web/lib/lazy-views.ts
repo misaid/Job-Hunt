@@ -8,11 +8,8 @@ import { lazy, type ComponentType, type LazyExoticComponent } from 'react';
  * is the fallback, so a fast click still works.
  */
 export interface LazyView<P> {
-  /** Starts the download if it has not started. Safe to call many times. */
   preload: () => Promise<unknown>;
-  /** The resolved component when it is here, else the lazy stand-in. Read at render time. */
   current: () => ComponentType<P> | LazyExoticComponent<ComponentType<P>>;
-  /** True once the module has arrived (render without a Suspense boundary). */
   ready: () => boolean;
 }
 
@@ -30,7 +27,6 @@ export function lazyView<P>(load: () => Promise<{ default: ComponentType<P> }>):
   };
 }
 
-/** Runs `fn` once the browser is idle after first paint. */
 export function whenIdle(fn: () => void): () => void {
   const w = window as Window & { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number; cancelIdleCallback?: (id: number) => void };
   if (typeof w.requestIdleCallback === 'function') {
@@ -41,7 +37,6 @@ export function whenIdle(fn: () => void): () => void {
   return () => window.clearTimeout(id);
 }
 
-/** Runs `fn` a short while after the page's load event, so the preload never competes with the first paint. */
 export function afterLoad(fn: () => void, delayMs: number): () => void {
   let timer: number | undefined;
   const start = (): void => { timer = window.setTimeout(fn, delayMs); };

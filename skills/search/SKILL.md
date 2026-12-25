@@ -18,15 +18,6 @@ Turns a plain request into a ranked job list. It reads only: it never applies, n
 
 One request may name several job titles and several locations. Search every title / location pairing (for two titles and two locations that is four searches per source). If the request would be more than six pairings per source, say so and ask which to keep.
 
-## File Structure
-
-```
-scripts/
-  evaluate-jobs.md     # Subagent for parallel job evaluation
-assets/
-  templates/           # Format templates (committed)
-```
-
 ## Data Directory
 
 Resolve the data directory using `skills/shared/references/data-directory.md`. If it does not exist, run the setup skill inline first (`/jobhunt:setup`), then continue with this request.
@@ -42,7 +33,7 @@ Only the sources that are available run. Check each one before searching and nev
 | Indeed search | the Indeed connector: `mcp__claude_ai_Indeed__search_jobs` for results, `mcp__claude_ai_Indeed__get_job_details` for a description | none (a claude.ai connector) | those tools are not in this session: the connector is not enabled |
 | Indeed "Jobs for you" feed | Claude in Chrome: open Indeed's signed-in home page in your own tab and read the "Jobs for you" feed | the user's own Chrome; read-only browsing, in a tab you opened | Claude in Chrome is not connected, or Indeed is not signed in |
 | hiring.cafe | Claude in Chrome: search hiring.cafe in your own tab | the user's own Chrome; read-only browsing, in a tab you opened | Claude in Chrome is not connected |
-| LinkedIn | `search_jobs` (`keywords`, `location`, optional `limit`), run by the service | the service's owned Chrome tab, queued behind other LinkedIn work; the deprecated headless fallback is used only when explicitly selected | `auth_status` returns `valid: false`, the owned tab is not Ready, or the jobhunt service is not reachable |
+| LinkedIn | `search_jobs` (`keywords`, `location`, optional `limit`), run by the service | the service's owned Chrome tab, queued behind other LinkedIn work | `auth_status` returns `valid: false`, the owned tab is not Ready, or the jobhunt service is not reachable |
 
 Rules for the Chrome sources:
 - Start with the browser setup in `skills/shared/references/browser-setup.md`: look at the open tabs, then open a NEW tab and work only there. Never touch, reuse or close the user's other tabs. Close your own tabs when done.
@@ -53,7 +44,7 @@ Keep a list while you go: each skipped source with its reason. The final message
 
 > Skipped hiring.cafe: Claude in Chrome is not connected.
 > Skipped Indeed (connector): the Indeed connector is not enabled in this session. Turn it on in your claude.ai connector settings.
-> Skipped LinkedIn: the LinkedIn session is not valid. To sign in again run `node "${CLAUDE_PLUGIN_ROOT}/dist/cli-main.js" service stop`, then `node "${CLAUDE_PLUGIN_ROOT}/dist/cli-main.js" login` (a visible browser window opens on the user's screen, so it needs a display; the user signs in to LinkedIn and the command exits by itself, printing "Session stored."), then `node "${CLAUDE_PLUGIN_ROOT}/dist/cli-main.js" service start` (the service must be stopped while `login` runs).
+> Skipped LinkedIn: the LinkedIn session is not valid. Sign in to linkedin.com in the Chrome profile that has the jobhunt extension loaded, then search again.
 
 If every source is skipped, say so plainly with the reasons; there is nothing to rank.
 
@@ -136,7 +127,7 @@ Show how old each posting is (LinkedIn's own wording, such as "2 days ago", from
 
 Then the skipped-sources list from the Sources section, every skipped source with its reason (or "No sources were skipped").
 
-Append ALL the jobs you found, shown or not, to `DATA_DIR/job-history.md` using `assets/templates/job-entry.md`, putting the source in Notes.
+Append ALL the jobs you found, shown or not, to `DATA_DIR/job-history.md` using `assets/templates/job-entry.md`, putting the source in Notes. If the file does not exist, start it from `assets/templates/job-history-init.md`.
 
 ### Step 7: Ask Per Job
 
@@ -159,28 +150,6 @@ If the user gives feedback, update `DATA_DIR/preferences.md`:
 
 ---
 
-## Response Format
-
-1. **Results** - the ranked table with source and score on every row
-2. **Skipped sources** - every skipped source and why
-3. **Next** - the apply now / campaign first / skip question
-
 ---
 
-## Permissions Required
-
-Add to `~/.claude/settings.json`:
-
-```json
-{
-  "permissions": {
-    "allow": [
-      "Read(~/.claude/skills/**)",
-      "Read(~/.jobhunt/**)",
-      "Write(~/.jobhunt/**)",
-      "Edit(~/.jobhunt/**)",
-      "mcp__claude-in-chrome__*"
-    ]
-  }
-}
-```
+Permissions: `skills/shared/references/permissions.md`.

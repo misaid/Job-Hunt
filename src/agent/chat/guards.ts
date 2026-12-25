@@ -1,4 +1,4 @@
-import type { MutableDeps } from '../../deps.js';
+import type { Deps } from '../../deps.js';
 import type { StateDoc } from '../../store/state.js';
 import type { ClaudeRunner } from '../claude-draft.js';
 import { AppError } from '../../errors.js';
@@ -9,6 +9,7 @@ import { toolKind } from '../../http/agent-policy.js';
 import { appendChange, diffState, summarize, type ChangeEntry } from './change-log.js';
 import { redact } from './config.js';
 import type { ToolGuard } from './loop.js';
+import { errorText, isRecord } from '../../util.js';
 
 /**
  * Middleware around each chat tool call. Use them in this order: humanizerGuard, then changeLogGuard,
@@ -17,17 +18,6 @@ import type { ToolGuard } from './loop.js';
 
 type Call = { id: string; name: string; args: unknown };
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function errorText(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
-}
-
-// ---------------------------------------------------------------------------------------------------------
-// Humanizer guard
-
 /** What the chat model should do after a refusal; the gate's own hint names record_humanized, which it cannot call. */
 const CHAT_HUMANIZER_REMEDY = 'The humanizer pass could not rewrite this text and keep every fact. Rewrite the draft in plain words and try again.';
 
@@ -35,7 +25,7 @@ const CHAT_HUMANIZER_REMEDY = 'The humanizer pass could not rewrite this text an
  * The refusal the model sees: the gate's own HUMANIZER_REQUIRED code and message in the tool error shape.
  * Null when the gate would accept the text after all (it reached the ledger some other way).
  */
-function gateRefusal(deps: MutableDeps, text: string): string | null {
+function gateRefusal(deps: Deps, text: string): string | null {
   try {
     assertHumanized(deps, text);
     return null;
@@ -51,8 +41,7 @@ function gateRefusal(deps: MutableDeps, text: string): string | null {
  * A text that does not pass refuses the whole call with the gate's message, so no approval is made for it.
  * The chat model never records humanization itself: record_humanized is not in the agent profile.
  */
-export function humanizerGuard(deps: MutableDeps, runner: ClaudeRunner): ToolGuard {
-  /** The humanized text, or a refusal. */
+export function humanizerGuard(deps: Deps, runner: ClaudeRunner): ToolGuard {
   const pass = async (text: string, personId: unknown, max: number): Promise<{ text: string } | { refuse: string }> => {
     if (isHumanized(deps.config.jobhuntDir, text)) return { text };
     const out = await humanizeDraft(deps, text, { ...(typeof personId === 'string' ? { personId } : {}), max }, runner);
@@ -100,11 +89,8 @@ export function humanizerGuard(deps: MutableDeps, runner: ClaudeRunner): ToolGua
   };
 }
 
-// ---------------------------------------------------------------------------------------------------------
-// Change-log guard
-
 /** A single logged string longer than this (in UTF-8 bytes) is cut, so one call cannot grow the permanent log without bound. */
-export const MAX_LOGGED_STRING_BYTES = 2048;
+const MAX_LOGGED_STRING_BYTES = 2048;
 
 /** Cuts on code points, never inside a surrogate pair, so the kept head is always valid text. */
 function capString(text: string): string {
@@ -163,7 +149,7 @@ function loggedKind(name: string): LoggedKind | null {
  * refused read call gets nothing. Every error message is scrubbed of the secrets before it leaves.
  */
 export function changeLogGuard(
-  deps: MutableDeps,
+  deps: Deps,
   ctx: { chatId: string; runId: string; modelName: string; secrets: string[] },
 ): ToolGuard {
   const pending = new Map<string, { before: StateDoc; kind: LoggedKind; args: unknown }>();
@@ -232,9 +218,6 @@ export function changeLogGuard(
     },
   };
 }
-
-// ---------------------------------------------------------------------------------------------------------
-// System prompt
 
 /** The chat agent's standing instructions: what to trust, what it cannot do, and how to write. */
 export function agentSystemPrompt(): string {

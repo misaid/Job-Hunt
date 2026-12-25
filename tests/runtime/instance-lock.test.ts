@@ -3,10 +3,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AppError } from '../../src/errors.js';
 import {
   acquireInstanceLock,
-  assertNoRunningMcp,
   readLockHolder,
   type LockHolder,
 } from '../../src/runtime/instance-lock.js';
@@ -84,19 +82,6 @@ describe('instance lock', () => {
     writeLock({ pid: DEAD_PID });
     expect(readLockHolder(dir)).toBeNull();
     expect(fs.existsSync(lockFile())).toBe(false);
-  });
-
-  it('assertNoRunningMcp throws MCP_RUNNING naming the pid, passes when free', () => {
-    expect(() => assertNoRunningMcp(dir)).not.toThrow();
-    writeLock({});
-    try {
-      assertNoRunningMcp(dir);
-      throw new Error('should have thrown');
-    } catch (e) {
-      expect(e).toBeInstanceOf(AppError);
-      expect((e as AppError).code).toBe('MCP_RUNNING');
-      expect((e as AppError).message).toContain(String(process.pid));
-    }
   });
 });
 

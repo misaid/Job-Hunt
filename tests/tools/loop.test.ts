@@ -1,9 +1,6 @@
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { StateFile } from '../../src/store/state.js';
-import { Store } from '../../src/store/repository.js';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Deps } from '../../src/deps.js';
 import {
   cancelApproval, listApprovals, prepareConnectionRequests, prepareFollowUp, prepareMessage, sendMessage,
@@ -16,8 +13,10 @@ import { sendGuardedDeps } from '../../src/scheduler/runner.js';
 import type { Campaign, Person, ThreadMessage } from '../../src/types.js';
 import { messageId } from '../../src/domain/conversation.js';
 import { withFullThreadRead } from '../helpers/thread-fakes.js';
+import { useTempStore } from '../helpers/temp.js';
+import { testDeps } from '../helpers/deps.js';
 
-let dir: string;
+const tmp = useTempStore(() => clock);
 let deps: Deps;
 let clock: Date;
 let reads: string[];
@@ -25,13 +24,12 @@ let inboxRows: InboxRow[];
 let inboxReads: number;
 
 beforeEach(() => {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lmcp-'));
   clock = new Date('2026-10-19T12:00:00Z');
   reads = [];
   inboxRows = [];
   inboxReads = 0;
-  const store = new Store({ stateFile: new StateFile(path.join(dir, 'state.json')), now: () => clock });
-  deps = {
+  const store = tmp.store;
+  deps = testDeps({
     store,
     browser: withFullThreadRead({
       readThread: async (slug: string) => {
@@ -43,14 +41,11 @@ beforeEach(() => {
       },
       readInboxList: async () => { inboxReads += 1; return inboxRows; },
       sendMessage: async () => ({ status: 'sent' }),
-    }) as never,
-    config: { dataDir: dir, requireHumanizer: false } as never,
+    }),
+    config: { dataDir: tmp.dir, requireHumanizer: false },
     now: () => clock,
-    sleep: async () => undefined,
-    random: () => 0.5,
-  };
+  });
 });
-afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 function seed(opts: { connected?: boolean; slug?: string } = {}) {
   const campaign = deps.store.createCampaign({ company: 'Acme', roleTitle: 'Staff Engineer', jobDescription: 'Build.' });
@@ -277,7 +272,7 @@ describe('checkInbox', () => {
       expect(deps.store.getApproval(approvalId).settledAs).toBe('sent');
       expect(deps.store.getTarget(campaign.id, person.id)?.status).toBe('messaged');
       expect(reads).toEqual([]);
-      const log = fs.readFileSync(path.join(dir, 'logs', 'actions.jsonl'), 'utf8');
+      const log = fs.readFileSync(path.join(tmp.dir, 'logs', 'actions.jsonl'), 'utf8');
       expect(log).toContain('confirmed unconfirmed send from the inbox');
     });
 

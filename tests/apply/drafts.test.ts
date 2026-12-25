@@ -1,11 +1,9 @@
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { assertDraftReady, buildDraftRequestPayload, capText } from '../../src/apply/drafts.js';
 import { recordHumanized } from '../../src/humanize/ledger.js';
 import { AppError } from '../../src/errors.js';
 import type { Store } from '../../src/store/repository.js';
+import { useTempDir } from '../helpers/temp.js';
 
 const field = { id: 'q1', label: 'Why this company?', type: 'textarea', required: true, maxLength: 500 };
 const job = { title: 'PM', company: 'Acme', url: 'https://x', jd: 'A'.repeat(5000) };
@@ -82,15 +80,12 @@ describe('buildDraftRequestPayload', () => {
 });
 
 describe('assertDraftReady', () => {
-  let dir: string;
-  const deps = (requireHumanizer = true) => ({ config: { jobhuntDir: dir, requireHumanizer } });
+  const tmp = useTempDir();
+  const deps = (requireHumanizer = true) => ({ config: { jobhuntDir: tmp.dir, requireHumanizer } });
   const codeOf = (fn: () => unknown): string | undefined => {
     try { fn(); } catch (e) { return e instanceof AppError ? e.code : 'other'; }
     return undefined;
   };
-
-  beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'drafts-')); });
-  afterEach(() => { fs.rmSync(dir, { recursive: true, force: true }); });
 
   it('throws HUMANIZER_REQUIRED for text not in the ledger', () => {
     expect(codeOf(() => assertDraftReady(deps(), 'I like building reliable systems at scale.'))).toBe('HUMANIZER_REQUIRED');
@@ -98,7 +93,7 @@ describe('assertDraftReady', () => {
 
   it('passes humanized text and returns it trimmed', () => {
     const text = 'I like building reliable systems at scale.';
-    recordHumanized(dir, [text]);
+    recordHumanized(tmp.dir, [text]);
     expect(assertDraftReady(deps(), `  ${text}\n`)).toBe(text);
   });
 
@@ -113,14 +108,14 @@ describe('assertDraftReady', () => {
 
   it('rejects unresolved [placeholders] with INVALID_INPUT', () => {
     const text = 'I would love to join [Company] because of the mission.';
-    recordHumanized(dir, [text]);
+    recordHumanized(tmp.dir, [text]);
     expect(codeOf(() => assertDraftReady(deps(false), text))).toBe('INVALID_INPUT');
     expect(codeOf(() => assertDraftReady(deps(), text))).toBe('INVALID_INPUT');
   });
 
   it('rejects text over maxLength with INVALID_INPUT instead of truncating', () => {
     const text = 'x'.repeat(101);
-    recordHumanized(dir, [text]);
+    recordHumanized(tmp.dir, [text]);
     expect(codeOf(() => assertDraftReady(deps(), text, 100))).toBe('INVALID_INPUT');
     expect(assertDraftReady(deps(), text, 101)).toBe(text);
     expect(assertDraftReady(deps(), text)).toBe(text);

@@ -10,7 +10,8 @@ import {
   summarize,
   type ChangeEntry,
 } from '../../../src/agent/chat/change-log.js';
-import { StateFile, defaultState } from '../../../src/store/state.js';
+import { defaultState } from '../../../src/store/state.js';
+import { SqliteStateStore } from '../../../src/store/sqlite-state.js';
 import { Store } from '../../../src/store/repository.js';
 import type { Job } from '../../../src/types.js';
 
@@ -328,7 +329,7 @@ describe('summarize with real repository mutations', () => {
   function setup(): { store: Store; dir: string; id: string } {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'chat-changes-store-'));
     dirs.push(dir);
-    const store = new Store({ stateFile: new StateFile(path.join(dir, 'state.json')), now: () => new Date('2026-10-19T12:00:00Z') });
+    const store = new Store({ stateFile: new SqliteStateStore(path.join(dir, 'state.db')), now: () => new Date('2026-10-19T12:00:00Z') });
     const { job: created } = store.upsertJob({
       postingId: '1', title: 'Robotics Engineer', company: 'Acme Robotics', location: 'Remote',
       workplaceType: 'remote', url: 'https://example.com/1', postedText: '1d', postedAt: null,

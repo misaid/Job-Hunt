@@ -8,7 +8,6 @@ export interface ExportCsvButtonProps {
   rows: CsvCell[][];
 }
 
-/** Exports exactly the rows currently on screen — filtered, not the full table. */
 export function ExportCsvButton({ filename, headers, rows }: ExportCsvButtonProps) {
   return (
     <Button

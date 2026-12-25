@@ -1,9 +1,4 @@
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { StateFile } from '../../src/store/state.js';
-import { Store } from '../../src/store/repository.js';
+import { beforeEach, describe, expect, it } from 'vitest';
 import type { Deps } from '../../src/deps.js';
 import { AppError } from '../../src/errors.js';
 import { getOutreachContext } from '../../src/tools/discovery.js';
@@ -14,9 +9,11 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { buildServer } from '../../src/mcp/build-server.js';
 import type { EmploymentContext, RecentPostContext } from '../../src/types.js';
+import { useTempStore } from '../helpers/temp.js';
+import { testDeps } from '../helpers/deps.js';
 
 const NOW = new Date('2026-10-19T12:00:00Z');
-let dir: string;
+const tmp = useTempStore(() => NOW);
 let deps: Deps;
 let calls: number;
 let browserThrows: Error | null;
@@ -26,22 +23,18 @@ const post = (n: number, text = `post ${n}`): RecentPostContext => ({ postUrl: `
 const emp = (observedAt = NOW.toISOString()): EmploymentContext => ({ currentTitle: 'Staff Engineer', currentCompany: 'Acme', tenureText: '2 yrs 3 mos', observedAt });
 
 beforeEach(() => {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lmcp-'));
   calls = 0;
   browserThrows = null;
   browserCtx = { employment: emp(), posts: [post(1)] };
-  const store = new Store({ stateFile: new StateFile(path.join(dir, 'state.json')), now: () => NOW });
-  deps = {
+  const store = tmp.store;
+  deps = testDeps({
     store,
-    browser: { getProfileContext: async () => { calls++; if (browserThrows) throw browserThrows; return browserCtx; } } as never,
-    config: { dataDir: dir, requireHumanizer: false } as never,
+    browser: { getProfileContext: async () => { calls++; if (browserThrows) throw browserThrows; return browserCtx; } },
+    config: { dataDir: tmp.dir, requireHumanizer: false },
     now: () => NOW,
-    sleep: async () => undefined,
-    random: () => 0.5,
-  };
+  });
   store.saveProfile({ headline: 'Eng', summary: 's', skills: [], targetRoles: [], proofPoints: [] });
 });
-afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 function seed(connected = true) {
   const person = deps.store.upsertPerson({

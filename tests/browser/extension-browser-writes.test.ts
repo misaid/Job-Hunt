@@ -1,18 +1,16 @@
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createCdpTransport, type CdpChannel, type CdpEvent, type CdpRequest, type CdpResponse } from '../../src/browser/extension/transport.js';
+import { describe, expect, it, vi } from 'vitest';
+import { createCdpTransport, type CdpRequest } from '../../src/browser/extension/transport.js';
 import { CdpExtensionBrowser } from '../../src/browser/extension/browser.js';
 import type { MediaCaptureInput } from '../../src/media/sink.js';
 import type { MediaSink } from '../../src/media/sink.js';
 import type { MediaRecord } from '../../src/types.js';
+import { argumentAt, FakeCdpChannel } from '../helpers/cdp.js';
+import { useTempDir } from '../helpers/temp.js';
 
 const profileHtml = fs.readFileSync(path.join('tests', 'fixtures', 'profile.html'), 'utf8');
-const dirs: string[] = [];
-afterEach(() => {
-  for (const dir of dirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
-});
+const tmp = useTempDir();
 
 interface Bubble {
   recipient: string;
@@ -73,35 +71,7 @@ interface WriteStubOptions {
   reopenDialogAfterEditorRead?: boolean;
 }
 
-function argumentAt(expression: string, method: string): unknown {
-  const marker = `__jobhuntQuery.${method}(`;
-  const at = expression.indexOf(marker);
-  if (at < 0) throw new Error(`no ${method} call in ${expression}`);
-  const start = at + marker.length;
-  let quote: string | null = null;
-  let depth = 0;
-  for (let i = start; i < expression.length; i += 1) {
-    const char = expression[i] as string;
-    if (quote !== null) {
-      if (char === '\\') i += 1;
-      else if (char === quote) {
-        quote = null;
-        if (depth === 0 && (expression[i + 1] === ',' || expression[i + 1] === ')')) {
-          return JSON.parse(expression.slice(start, i + 1)) as unknown;
-        }
-      }
-    } else if (char === '"' || char === "'") quote = char;
-    else if (char === '{' || char === '[' || char === '(') depth += 1;
-    else if (char === '}' || char === ']' || char === ')') {
-      if (depth === 0) return JSON.parse(expression.slice(start, i)) as unknown;
-      depth -= 1;
-      if (depth === 0) return JSON.parse(expression.slice(start, i + 1)) as unknown;
-    }
-  }
-  throw new Error(`unterminated ${method} call`);
-}
-
-class WriteChannel implements CdpChannel {
+class WriteChannel extends FakeCdpChannel {
   readonly sent: CdpRequest[] = [];
   readonly expressions: string[] = [];
   readonly screenshots: Array<{ path?: string; clip?: unknown; fullPage?: boolean }> = [];
@@ -112,8 +82,6 @@ class WriteChannel implements CdpChannel {
   private lateDialogArmed: boolean;
   private discardDialogPending = false;
   private discardCancellationCount = 0;
-  private handler: ((msg: CdpResponse) => void) | null = null;
-  private eventHandler: ((msg: CdpEvent) => void) | null = null;
   private url: string;
   private bubbles: Bubble[];
   private readonly openRecipient: string | null;
@@ -147,6 +115,7 @@ class WriteChannel implements CdpChannel {
   private activeField: 'editor' | 'note' | 'restoredDraft' = 'editor';
 
   constructor(opts: WriteStubOptions = {}) {
+    super();
     this.url = opts.initialUrl ?? 'https://www.linkedin.com/feed/';
     this.bubbles = (opts.bubbles ?? []).map((bubble) => ({ ...bubble, editor: bubble.editor ?? '', bodies: bubble.bodies ?? [] }));
     this.openRecipient = opts.openRecipient === undefined ? 'Dana Reed' : opts.openRecipient;
@@ -224,16 +193,6 @@ class WriteChannel implements CdpChannel {
     }
     const result = this.resultFor(msg);
     Promise.resolve().then(() => this.handler?.({ id: msg.id, result }));
-  }
-
-  onResponse(cb: (msg: CdpResponse) => void): () => void {
-    this.handler = cb;
-    return () => { this.handler = null; };
-  }
-
-  onEvent(cb: (msg: CdpEvent) => void): () => void {
-    this.eventHandler = cb;
-    return () => { this.eventHandler = null; };
   }
 
   private note = '';
@@ -576,8 +535,7 @@ function queryExpressions(channel: WriteChannel): string[] {
 }
 
 function browserFor(opts: WriteStubOptions = {}, media?: MediaSink): { browser: CdpExtensionBrowser; channel: WriteChannel } {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jobhunt-cdp-writes-'));
-  dirs.push(dir);
+  const dir = tmp.dir;
   const channel = new WriteChannel(opts);
   const browser = new CdpExtensionBrowser(createCdpTransport(channel), { artifactsDir: dir, media, now: opts.now });
   return { browser, channel };

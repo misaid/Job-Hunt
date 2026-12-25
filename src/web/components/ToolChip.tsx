@@ -3,7 +3,6 @@ import { AlertCircle, Archive, Award, Building2, Check, Megaphone, MessageSquare
 import type { ActivityChip, ChipGlyph, ChipTone } from '@/lib/activity';
 import { cn } from '@/lib/utils';
 
-/** The app's soft/ink pairs, so each tone follows the theme without dark: variants. */
 const TONE: Record<ChipTone, string> = {
   mint: 'bg-mint-soft text-mint-ink',
   accent: 'bg-accent text-accent-foreground',
@@ -18,7 +17,6 @@ const GLYPH: Record<ChipGlyph, ReactNode> = {
   'user-plus': <UserPlus />, 'user-check': <UserCheck />, send: <Send />, edit: <FileEdit />, reply: <MessageSquareReply />, undo: <Undo2 />, note: <StickyNote />, moon: <Moon />, alert: <AlertCircle />,
 };
 
-/** One compact record of something that happened: a glyph and a short text such as "Applied, Oct 21". Render it inside a ToolChipRow. */
 export function ToolChip({ chip }: { chip: ActivityChip }) {
   return (
     <li
@@ -32,10 +30,6 @@ export function ToolChip({ chip }: { chip: ActivityChip }) {
   );
 }
 
-/**
- * A summary count line above a wrapping row of chips. `earlier` is how many older chips were left out. Nothing here is a button:
- * the chips are a read-out, and the fuller list stays where it was.
- */
 export function ToolChipRow({ label, summary, chips, earlier = 0, className }: { label: string; summary: string; chips: readonly ActivityChip[]; earlier?: number; className?: string }) {
   if (chips.length === 0) return null;
   return (

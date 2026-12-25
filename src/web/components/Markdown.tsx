@@ -5,12 +5,9 @@ import { CopyButton } from '@/components/CopyButton';
 import { cn } from '@/lib/utils';
 
 /**
- * Chat answers as Markdown (react-markdown with remark-gfm: tables, task lists, strikethrough, autolinks). Loaded lazily
- * (see ChatMarkdown in ChatThread), so only the Chat tab and the buddy pay for it.
- *
- * Safe by default: raw HTML in the text is dropped (no rehype-raw), only http, https and mailto links survive, links open
- * in a new tab without an opener, and images are never fetched: a picture becomes a link to it (or its alt text), so an
- * answer cannot make the dashboard call another host. No dangerouslySetInnerHTML anywhere.
+ * Safe by default: raw HTML is dropped (no rehype-raw), only http, https and mailto links survive, links open in a new tab
+ * without an opener, and images are never fetched (a picture becomes a link to it, or its alt text), so an answer cannot
+ * make the dashboard call another host. No dangerouslySetInnerHTML anywhere.
  */
 
 const SAFE_URL = /^(https?:|mailto:)/i;

@@ -11,23 +11,17 @@ export type TaskState = ScheduledTaskState;
 export interface TaskRowProps {
   state: TaskState;
   title: string;
-  /** A short muted tag after the title, such as the schedule. */
   meta?: string;
-  /** The step line: what the task is doing now, or how it last ended. */
   step: string;
-  /** The counter "done/total". Leave both out for "n/a". */
   done?: number;
   total?: number;
-  /** Said to screen readers and shown as a tooltip next to the counter. */
   counterLabel?: string;
-  /** A tighter row with no state pill, for lists inside another card. */
   compact?: boolean;
   id?: string;
 }
 
 const count = (n: number): string => String(Math.round(n));
 
-/** The state glyph sits in the same soft/ink tile the Insights tiles use, so each state keeps one hue in both themes. */
 const GLYPH_TONE: Record<TaskState, string> = {
   running: 'bg-accent text-accent-foreground',
   done: 'bg-mint-soft text-mint-ink',
@@ -43,10 +37,6 @@ function Glyph({ state }: { state: TaskState }) {
   );
 }
 
-/**
- * One live task: a glyph for its state, a title, a step line and a counter. Read-only on purpose, there is nothing to press.
- * Render it inside a list; it is the `li`. The state is also said in words (sr-only) so colour never carries it alone.
- */
 export function TaskRow({ state, title, meta, step, done, total, counterLabel, compact = false, id }: TaskRowProps) {
   const counted = done !== undefined && total !== undefined && total > 0 ? { done, total } : null;
   return (

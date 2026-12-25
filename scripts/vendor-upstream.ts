@@ -214,7 +214,6 @@ export function assertLayout(name: UpstreamName, mappedPaths: Iterable<string>):
   }
 }
 
-/** Directories under skills/ that a first-time vendoring creates. */
 export function targetDirs(): string[] {
   return [...Object.values(PROFICIENTLY_SKILLS), 'shared', 'humanizer'].map((d) => `skills/${d}`);
 }

@@ -10,7 +10,7 @@ You are working with **jobhunt**, a job-search and LinkedIn-outreach system that
 
 1. **One plugin, one namespace.** Skills are `/jobhunt:setup`, `/jobhunt:search`, `/jobhunt:campaign`, `/jobhunt:apply`, `/jobhunt:submitted`, `/jobhunt:tailor-resume`, `/jobhunt:cover-letter`, `/jobhunt:network-scan` and `/jobhunt:humanizer`. The MCP server is registered as `jobhunt`, so its tools appear as `mcp__jobhunt__<tool>`.
 2. **Data folder.** Job-search files (profile, preferences, resume variants, per-job folders, `job-history.md`, the humanizer ledger) live in `~/.jobhunt/` (or `$JOBHUNT_DIR`). It is the only place the skills look; the current directory is never searched. The MCP's own state (campaigns, people, approvals) lives in `~/.local/share/linkedin-mcp` by default.
-3. **Always-on service.** A systemd (Linux) or launchd (macOS) user service named `jobhunt` runs the MCP at `http://127.0.0.1:8788/mcp` and the dashboard at `http://127.0.0.1:8787/` (needs the token in the URL: run `jobhunt open`). It drives **one owned Chrome tab** through the extension bridge; the old service-owned headless Chromium is retained only as a deprecated fallback (`JOBHUNT_BROWSER=headless`). You do not start or stop it yourself.
+3. **Always-on service.** A systemd (Linux) or launchd (macOS) user service named `jobhunt` runs the MCP at `http://127.0.0.1:8788/mcp` and the dashboard at `http://127.0.0.1:8787/` (needs the token in the URL: run `jobhunt open`). It drives **one owned Chrome tab** through the extension bridge. You do not start or stop it yourself.
 4. **Job stages.** A job can be pursued by outreach before the user has applied (`campaign_started`, the Board column "Campaign started" before "Applied").
 5. **Two paths per job.** After a search, each job is either **apply now** or **campaign first**. Both end at the same place: once the user has submitted, call `record_submission`.
 6. **Automatic logging.** When the user says an application is submitted, the `submitted` skill calls `record_submission`, which marks the job applied and makes sure it has a campaign. Calling it twice changes nothing (`alreadyRecorded: true`).
@@ -33,9 +33,9 @@ You are working with **jobhunt**, a job-search and LinkedIn-outreach system that
 
 ## 3. The flows
 
-**First run: `/jobhunt:setup`.** Builds the plugin (`npm ci && npm run build`), runs `jobhunt bootstrap`, `jobhunt login` (the user signs in to LinkedIn in a visible browser), `jobhunt service install`, `jobhunt register`, then prints the dashboard address. It asks for the resume variants folder and the optional base cover letter (registered as trusted sources), runs the work-history interview, writes preferences, builds an answer bank, and calls `save_my_profile`. It reports missing pieces (Indeed connector, LinkedIn session, Claude in Chrome, `pdflatex`) without stopping. If `~/.proficiently` exists it offers to import it.
+**First run: `/jobhunt:setup`.** Builds the plugin (`npm ci && npm run build`), runs `jobhunt bootstrap`, `jobhunt service install`, `jobhunt register`, then prints the dashboard address. It asks for the resume variants folder and the optional base cover letter (registered as trusted sources), runs the work-history interview, writes preferences, builds an answer bank, and calls `save_my_profile`. It reports missing pieces (Indeed connector, LinkedIn session, Claude in Chrome, `pdflatex`) without stopping. If `~/.proficiently` exists it offers to import it.
 
-**Search: `/jobhunt:search`.** One request may name several titles and locations. It runs only the sources that are available: the Indeed connector; the Indeed "Jobs for you" feed and hiring.cafe through Claude in Chrome (the user's own Chrome, read-only, your own tab); LinkedIn through `search_jobs` (the service's owned Chrome tab; the deprecated headless fallback is used only when explicitly selected). The final message lists every skipped source with its reason; a missing source never blocks. Each result is saved with `save_discovered_job`, dropped if it is already in `job-history.md`, scored with `score_job_fit` (pass the description when you have it, and pass it to `save_discovered_job` too so the dashboard shows it), ranked by score and the user's preference order, and shown with its source and score. Then ask per job: **apply now**, **campaign first**, or **skip**.
+**Search: `/jobhunt:search`.** One request may name several titles and locations. It runs only the sources that are available: the Indeed connector; the Indeed "Jobs for you" feed and hiring.cafe through Claude in Chrome (the user's own Chrome, read-only, your own tab); LinkedIn through `search_jobs` (the service's owned Chrome tab). The final message lists every skipped source with its reason; a missing source never blocks. Each result is saved with `save_discovered_job`, dropped if it is already in `job-history.md`, scored with `score_job_fit` (pass the description when you have it, and pass it to `save_discovered_job` too so the dashboard shows it), ranked by score and the user's preference order, and shown with its source and score. Then ask per job: **apply now**, **campaign first**, or **skip**.
 
 **Apply now: `/jobhunt:apply`.** Fills the application in the user's Chrome through Claude in Chrome, in parallel, following the hard rules above. Tailor the resume with `/jobhunt:tailor-resume` (pick the closest LaTeX variant, edit prose, humanize, `jobhunt humanize record`, compile) and write the letter with `/jobhunt:cover-letter` (body in its own file, humanized once and recorded, then fill name/company/role into the base letter). Batch all of a job's open-ended answers into one humanizer pass and one `record_humanized` call **before** filling them, or the form hook will refuse them.
 
@@ -49,7 +49,7 @@ You are working with **jobhunt**, a job-search and LinkedIn-outreach system that
 
 `new` (found, nothing done) -> `campaign_started` (outreach begun, not applied) -> `applied` -> `phone_screen` -> `onsite` -> `offer`; or `rejected`; or `skipped` (cleared). `record_submission` moves a job to `applied` and refuses a `skipped` one until it is restored. `set_job_status` moves a job to any stage. A cleared or rejected job comes back to the stage it was in with `restore_job` (not by setting `new`, which forgets that stage).
 
-## 5. Tool catalog (77 tools)
+## 5. Tool catalog (80 tools)
 
 Parameters ending in `?` are optional. IDs: `jobId` is the internal `job_...` id (not LinkedIn's posting id), `personId`, `campaignId`, `approvalId`. Tools that touch LinkedIn go through the one shared browser and may wait in the queue.
 
@@ -60,7 +60,7 @@ Parameters ending in `?` are optional. IDs: `jobId` is the internal `job_...` id
 | `search_jobs(keywords, location, limit?)` | Search LinkedIn postings, most recent first, remote-only postings hidden. Read-only. The location is resolved to LinkedIn's own place and returned as `searchedLocation`; check it is the place meant. An unknown place is an error, never a silent fallback to another city. |
 | `save_discovered_job(source, title, company, location?, workplaceType?, url?, postedAt?, description?)` | Save a job found anywhere (`indeed`, `linkedin`, `hiringcafe`, `other`) as `new`. Pass `description` when you have read the posting. Idempotent: returns `{ job, created }`; an existing match keeps its status and only gains a description it lacked. |
 | `save_job_description(jobId, description?)` | Save posting text on a stored job (shown in the dashboard, used by `score_job_fit`). Omit `description` to fetch it from the job's LinkedIn URL. Replaces any saved text. |
-| `list_jobs(status?, company?, limit?)` | List stored jobs, newest first. |
+| `list_jobs(status?, company?, query?, workplaceType?, postedWithinDays?, postedAfter?, postedBefore?, addedWithinDays?, addedAfter?, addedBefore?, limit?, offset?, detail?)` | List stored jobs, newest posting first. Filter first: at most 50 summary rows come back by default, with `total` and `nextOffset` to page. `get_job` returns one job in full. |
 | `get_job(jobId)` | One stored job: status and stage history, fit, campaign description, linked campaign and top contacts. Stored data only; never opens LinkedIn. |
 | `score_job_fit(jobId, description?)` | Score a job against the saved profile (title, skills, location). |
 | `set_job_status(jobId, status, note?)` | Set a job's stage (`campaign_started`, `phone_screen`, `onsite`, `offer`, `rejected`, and so on). |
@@ -175,7 +175,7 @@ Parameters ending in `?` are optional. IDs: `jobId` is the internal `job_...` id
 
 | Tool | What it does |
 |---|---|
-| `auth_status()` | Is the stored LinkedIn session usable? If not, the user must re-login (see section 7). |
+| `auth_status()` | Is the stored LinkedIn session usable? If not, the user signs in to linkedin.com in the Chrome profile that has the extension (see section 7). |
 | `is_ready()` | Deprecated: use `auth_status`, or `mcp_status` for a check that never opens the browser. Same session answer as `auth_status`. |
 | `mcp_status()` | Active or standby, who holds the browser, the browser queue (`browserQueue: { holding, waiting }`) and a `health` view from stored data (null on standby): data version, pending drafts and approvals, caps left, scheduler errors, recent action errors, last cached session check. Never opens the browser. |
 | `capture_media(kinds?, campaignId?, limit?)` | Backfill profile photos and company logos. Paced; never automatic. |
@@ -187,7 +187,7 @@ Parameters ending in `?` are optional. IDs: `jobId` is the internal `job_...` id
 Run as `node "${CLAUDE_PLUGIN_ROOT}/dist/cli-main.js" <command>` if `jobhunt` is not on PATH.
 
 - `service install [--reset-env] | start | stop | restart | status | uninstall | logs [-n N]`. `install` copies a fixed list of environment variables into the unit and keeps the values the unit already had; `status` reports drift (`path matches: no`) and exits 1 when the service is not installed or not running, which is an answer, not a failure.
-- `open` prints the dashboard address with its token. `doctor` checks Node, `pdflatex` and the service. `bootstrap` installs dependencies, builds, installs the Chromium fallback, and with `--extension-id <id>` also registers the native host for the owned Chrome tab. `login` is a headed LinkedIn sign-in for that deprecated fallback. `register` adds the MCP to Claude Code with a bearer token (always masked in output).
+- `open` prints the dashboard address with its token. `doctor` checks Node, `pdflatex` and the service. `bootstrap` installs dependencies, builds, and with `--extension-id <id>` also registers the native host for the owned Chrome tab. `register` adds the MCP to Claude Code with a bearer token (always masked in output).
 - `humanize record <file> [--skipped-by-user <reason>] | check <file> | register-source <file...>`. `import-proficiently [--from <dir>] [--to <dir>]`.
 
 ## 7. Errors and what to do
@@ -196,8 +196,8 @@ Run as `node "${CLAUDE_PLUGIN_ROOT}/dist/cli-main.js" <command>` if `jobhunt` is
 |---|---|
 | `HUMANIZER_REQUIRED` | The exact text was not recorded. Humanize it with the full skill, call `record_humanized` with the final text, then retry. |
 | `BROWSER_BUSY` | Another agent held the browser for the whole wait. Tell the user; retry later. Do not loop. |
-| `MCP_RUNNING` | `jobhunt login` needs the service stopped. Do `service stop`, `login`, `service start` (a service started by hand must be stopped by the user). The `SESSION_EXPIRED` remedies give this same sequence. |
-| `SESSION_EXPIRED` | LinkedIn session ended. The user re-runs the login sequence above. |
+| `MCP_RUNNING` | Another jobhunt server holds the browser lock. A hand-started server must be stopped by the user. |
+| `SESSION_EXPIRED` | LinkedIn session ended. The user signs in to linkedin.com in the Chrome profile that has the jobhunt extension loaded. |
 | `RATE_LIMITED`, `QUIET_HOURS` | A cap or the quiet window applies. Stop and report when it clears. |
 | `APPROVAL_USED`, `APPROVAL_CANCELED` | Prepare again; never reuse an approval id. |
 | `ALREADY_PENDING`, `ALREADY_CONNECTED`, `NOT_CONNECTED`, `NOT_DUE`, `DUPLICATE_MESSAGE` | The action does not apply to this person right now. Read the remedy and move on. |

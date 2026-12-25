@@ -32,7 +32,6 @@ export function companyIdFromUrl(url: string): string | null {
   return ids.length === 1 ? (ids[0] as string) : null;
 }
 
-/** The universal-name slug of a company page URL, or null. */
 export function companySlugFromUrl(url: string): string | null {
   const m = url.match(/linkedin\.com\/company\/([A-Za-z0-9\-_%]+)/i);
   if (!m || /^\d+$/.test(m[1] as string)) return null;

@@ -2,21 +2,7 @@
 
 ## Connect other MCP clients
 
-Claude Code is connected for you by `jobhunt register` ([Connect Claude Code](https://github.com/misaid/linkedin-mcp/blob/main/docs/connect/claude.md)). For another stdio client from a source checkout (`npm install`, then `npx playwright install chromium` for the deprecated fallback), a config like this works, but a stdio server cannot run while the service holds the browser. stdio has no extension WebSocket route, so it always uses that legacy browser and refuses `JOBHUNT_BROWSER=extension`:
-
-```json
-{
-  "mcpServers": {
-    "linkedin-outreach": {
-      "command": "npx",
-      "args": ["tsx", "/absolute/path/to/linkedin-mcp/src/index.ts"],
-      "env": {}
-    }
-  }
-}
-```
-
-Or build once and point at `dist/index.js` with `node`. Clients on other devices use the service over Tailscale (below), with guides for [Claude Code](https://github.com/misaid/linkedin-mcp/blob/main/docs/connect/claude.md), [Codex](https://github.com/misaid/linkedin-mcp/blob/main/docs/connect/codex.md) and [Muse](https://github.com/misaid/linkedin-mcp/blob/main/docs/connect/muse.md).
+Claude Code is connected for you by `jobhunt register` ([Connect Claude Code](https://github.com/misaid/linkedin-mcp/blob/main/docs/connect/claude.md)). Every client connects to the one running service over Streamable HTTP with its own bearer token (`jobhunt clients list` prints the token file path, never the token); there is no stdio server. Guides: [Claude Code](https://github.com/misaid/linkedin-mcp/blob/main/docs/connect/claude.md), [Codex](https://github.com/misaid/linkedin-mcp/blob/main/docs/connect/codex.md) and [Muse](https://github.com/misaid/linkedin-mcp/blob/main/docs/connect/muse.md).
 
 ## Reach the service from other devices over Tailnet
 
@@ -61,8 +47,8 @@ desktop checklist), [Claude Code](https://github.com/misaid/linkedin-mcp/blob/ma
 - Scheduled tasks never send. Every send still needs a fresh approval and your explicit go-ahead.
 - Tailscale's own header and `Host` behaviour is covered by the manual checklist, not by automated tests.
 
-**SQLite state.** State lives in `state.db` (WAL). On first start an existing `state.json` is migrated
-and kept as `state.json.migrated`. Rotating backups (`.bak-N`) and snapshots are written beside it, and
+**SQLite state.** State lives in `state.db` (WAL). A leftover `state.json` with no `state.db` is
+not migrated: the server refuses to start until you run the previous release once. Rotating backups (`.bak-N`) and snapshots are written beside it, and
 JSON export/import still work. This needs Node >= 22.13.
 
 **Scheduled routines** (run only inside the service, under the browser lock; interactive work has priority).

@@ -1,31 +1,21 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { ChevronDown, Maximize2, Plus, X } from 'lucide-react';
-import { ChatComposer, ChatErrorNote, ChatSuggestions, ChatThread, ChatUnavailable, composerDisabledReason, lastRunOf, RunInfo } from '@/components/ChatThread';
+import { ChatComposer, ChatErrorNote, ChatSuggestions, ChatThread, ChatUnavailable, composerDisabledReason, lastRunOf, ChatRunInfo } from '@/components/ChatThread';
 import { ChatList } from '@/components/ChatList';
 import { BrandTile } from '@/components/BrandTile';
 import { CENSORED_NAME, useBrand } from '@/lib/brand';
 import DraftReview from '@/components/DraftReview';
-import { chatTitleOf, finishOf, modelLabel, useChat, type DraftView } from '@/lib/chat';
+import { chatTitleOf, modelLabel, useChat, type DraftView } from '@/lib/chat';
 import { isTypingTarget } from '@/lib/outreach';
 import type { Tab } from '@/lib/tabs';
 
-/**
- * The corner buddy: the header's brand tile, fixed bottom-right on every tab but Chat, and the small chat that opens
- * from it. Its mood says what chat is doing: ready, working (the tile breathes and the spark turns while a run streams)
- * and no key (faded and grey). A small dot means an answer finished while you were not looking at it. The popover grows out of the buddy's corner; opened from
- * the keyboard (the / key) it appears at once, since motion would only delay the answer. All chat state lives in the
- * provider, so closing the popover or changing tabs never stops a run. The header names the open chat; its title opens a
- * short list of recent chats to switch to, and the plus starts a new one.
- */
 
 export type BuddyMood = 'ready' | 'working' | 'nokey';
 
 const CLOSE_MS = 140;
-/** How many recent chats the header list offers; the rest are a click away in the Chat tab. */
 const RECENT = 6;
 type Phase = 'closed' | 'entering' | 'open' | 'leaving';
 
-/** The buddy's name, plus "new reply" while a finished answer waits unread (the dot says the same, visually). */
 export function buddyLabel(newReply: boolean, brand: string = CENSORED_NAME): string {
   return newReply ? `Ask ${brand}, new reply` : `Ask ${brand}`;
 }
@@ -35,7 +25,6 @@ export interface ChatBuddyProps {
   tab: Tab;
   onExpand: () => void;
   onOpenSettings: () => void;
-  /** Refetch the summary after a draft was sent from here. */
   onSent?: () => void;
   onOpenJob?: (jobId: string) => void;
 }
@@ -93,7 +82,6 @@ export default function ChatBuddy({ tab, onExpand, onOpenSettings, onSent, onOpe
     setPhase('open');
   }, [phase]);
 
-  // On open: fresh connection (Settings may have changed it) and focus in the composer, or on the way to connect.
   useEffect(() => {
     if (!visible) return;
     reload();
@@ -107,13 +95,11 @@ export default function ChatBuddy({ tab, onExpand, onOpenSettings, onSent, onOpe
     target.focus({ preventScroll: true });
   }, [expanded, chat.ready]);
   useEffect(() => { if (!visible) setMenu(false); }, [visible]);
-  // The list opens with focus on the open chat (or the first row), so arrows and Enter work at once.
   useEffect(() => {
     if (!menu) return;
     const list = menuRef.current;
     (list?.querySelector<HTMLElement>('[aria-current="true"]') ?? list?.querySelector<HTMLElement>('button'))?.focus({ preventScroll: true });
   }, [menu]);
-  // A press anywhere outside the list (or its title button, which toggles it) closes it.
   useEffect(() => {
     if (!menu) return undefined;
     const onDown = (event: PointerEvent): void => {
@@ -131,7 +117,6 @@ export default function ChatBuddy({ tab, onExpand, onOpenSettings, onSent, onOpe
     lastTab.current = tab;
   }, [tab, reload]);
 
-  // `/` outside a field opens the popover (or returns to its composer). Not over another dialog: stacked layers fight over focus.
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
       if (event.key === 'Escape') {
@@ -257,7 +242,6 @@ export default function ChatBuddy({ tab, onExpand, onOpenSettings, onSent, onOpe
             </div>
             {menu ? (
               <div ref={menuRef} id={menuId} role="group" aria-label="Recent chats" onKeyDown={onMenuKey} className="buddy-menu">
-                {/* The same list as the Chat tab's, cut to the most recent few: same groups, same rows. */}
                 <ChatList chats={chat.chats} activeId={chat.activeId} onSelect={pick} limit={RECENT} emptyText="No saved chats yet. This one is saved when you send the first message." />
                 <div className="mt-1 border-t border-line pt-1">
                   <button type="button" onClick={() => { setMenu(false); onExpand(); }} className="chat-list-row chat-list-pick text-sm font-bold text-accent-foreground">
@@ -294,17 +278,7 @@ export default function ChatBuddy({ tab, onExpand, onOpenSettings, onSent, onOpe
             placeholder="Ask anything"
             disabledReason={chat.connection === null ? composerDisabledReason(null) : 'Connect chat in Settings to start'}
             showDraftOnly={false}
-            info={(
-              <RunInfo
-                chatId={chat.activeId}
-                events={showLive ? chat.liveEvents : last?.events ?? []}
-                summary={showLive ? finishOf(chat.liveEvents) : last?.run ?? null}
-                live={showLive}
-                maxSteps={chat.connection?.maxSteps ?? null}
-                maxSpendUsd={chat.connection?.maxSpendUsd ?? null}
-                changes={chat.changes}
-              />
-            )}
+            info={<ChatRunInfo chat={chat} showLive={showLive} last={last} />}
           />
         </div>
       ) : null}

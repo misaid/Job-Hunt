@@ -52,11 +52,10 @@ function windowDecision(
   if (count < cap) return { allowed: true };
   const oldest = counter.oldestInteractionSince(type, since);
   const nextSlotAt = oldest ? new Date(new Date(oldest.at).getTime() + windowMs).toISOString() : undefined;
-  const window = label === 'daily' ? 'daily' : 'weekly';
   return {
     allowed: false,
     ...(nextSlotAt ? { nextSlotAt } : {}),
-    reason: `${window} cap of ${cap} reached`,
+    reason: `${label} cap of ${cap} reached`,
   };
 }
 

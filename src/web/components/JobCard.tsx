@@ -10,19 +10,15 @@ import type { JobPayload } from '../../shared/api-contract';
 
 type Tone = ReturnType<typeof fitTone>;
 
-/** One capsule shape for every tag on a card (the Fit pill and the stale-age chip): same height, type and radius. */
 const PILL = 'inline-flex min-h-6 max-w-full items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold leading-4 tabular-nums';
 
-/** The Fit pill: a soft tinted capsule. The tone is the one colour a card carries (mint from 60, sun from 30, quiet below that or when there is none). */
 export const FIT_PILL: Record<Tone, string> = {
   mint: 'bg-mint-soft text-mint-ink', sun: 'bg-sun-soft text-sun-ink', coral: 'bg-coral-soft text-coral-ink', mute: 'bg-surface-2 text-ink-muted',
 };
-/** The same bands as a stroke colour, for the fit ring around an avatar (the ink of each tone, so the arc holds 3:1 in both themes). */
 export const FIT_STROKE: Record<Tone, string> = {
   mint: 'var(--jh-mint-ink)', sun: 'var(--jh-sun-ink)', coral: 'var(--jh-coral-ink)', mute: 'var(--jh-ink-muted)',
 };
 
-/** The score as words: "Fit 40%" or "Fit n/a". Exported so other job rows (the chat's) wear the same pill. */
 export function FitPill({ fit, tone = fitTone(fit) }: { fit: number | null; tone?: Tone }) {
   return <span data-fit className={`${PILL} ${FIT_PILL[tone]}`}>{`Fit ${fit === null ? 'n/a' : `${fit}%`}`}</span>;
 }
@@ -39,13 +35,11 @@ export interface JobCardProps {
   onAdvance: (id: string) => void;
   onDrop: (id: string, stage: BoardStage) => void;
   onHover: (stage: BoardStage | null) => void;
-  /** Opens Outreach on someone at this job's company, or says there is nobody. Nothing is drafted or sent. Without it the nudge button is not shown. */
   onNudge?: (job: JobPayload) => void;
   onReject?: (id: string) => void;
   now?: Date;
 }
 
-/** One application. Dragging moves it between columns; only the (i) button opens the job panel. */
 export function JobCard({ job, onOpenJob, onClear, onAdvance, onDrop, onHover, onNudge, onReject, now }: JobCardProps) {
   const phone = useIsPhone();
   const age = stageAge(job, now ?? new Date());
@@ -53,13 +47,11 @@ export function JobCard({ job, onOpenJob, onClear, onAdvance, onDrop, onHover, o
   const nextName = STAGES.find((stage) => stage.id === next)?.name;
   const tone = fitTone(job.fit);
   const stop = { onPointerDown: (event: React.PointerEvent) => event.stopPropagation() };
-  // Only the grip starts a drag. The rest of the card is plain content, so a finger that lands on it
-  // scrolls the page instead of being captured (the whole card used to be touch-action: none).
+  // Only the grip starts a drag, so a finger that lands elsewhere on the card scrolls the page instead of being captured.
   const controls = useDragControls();
   // The grip's tooltip is held shut from the press until the drag ends, so it never rides along with the card.
   const [gripTip, setGripTip] = useState(false);
   const dragging = useRef(false);
-  // While the grip holds the card it lifts: one longer soft shadow (see data-lifting below).
   const [lifted, setLifted] = useState(false);
   return (
     <motion.div
@@ -174,7 +166,6 @@ export function JobCard({ job, onOpenJob, onClear, onAdvance, onDrop, onHover, o
         </div>
       )}
       {next === null ? null : (
-        // A quiet ghost button with a mouse (the arrow leans 2px toward the next lane on hover); on touch it becomes the full-width tinted button.
         <button
           type="button"
           className="group/move -ml-2 mt-1.5 inline-flex min-h-7 items-center gap-1 rounded-lg px-2 text-xs font-bold text-accent-foreground hover:bg-accent pointer-coarse:ml-0 pointer-coarse:mt-2 pointer-coarse:flex pointer-coarse:min-h-11 pointer-coarse:w-full pointer-coarse:items-center pointer-coarse:justify-center pointer-coarse:rounded-xl pointer-coarse:bg-accent pointer-coarse:text-[13px]"
@@ -193,11 +184,6 @@ export function JobCard({ job, onOpenJob, onClear, onAdvance, onDrop, onHover, o
 
 type Age = ReturnType<typeof stageAge>;
 
-/**
- * The phone card: the job and who it is with on two lines, one ⋯ for the actions that remove it from the column, and the move to
- * the next stage as a quiet link. About 120px tall instead of 190, so a column shows four or five jobs instead of one and a half.
- * Tapping the title opens the job. Reject and Archive sit behind the menu, away from Details, so a thumb cannot hit them by accident.
- */
 function PhoneJobFace({ job, tone, age, nextName, onOpenJob, onClear, onReject, onNudge, onAdvance }: {
   job: JobPayload; tone: Tone; age: Age; nextName: string | undefined;
   onOpenJob: (id: string) => void; onClear: (id: string) => void; onReject: ((id: string) => void) | undefined; onNudge: ((job: JobPayload) => void) | undefined; onAdvance: (id: string) => void;

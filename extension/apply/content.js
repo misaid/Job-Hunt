@@ -172,7 +172,6 @@
     '.jh-status:empty, .jh-note:empty, .jh-count:empty, .jh-error:empty, .jh-result:empty, .jh-warnings:empty,',
     '.jh-notes:empty, .jh-cards:empty, .jh-fields:empty, .jh-handoff:empty { display: none; }',
     '',
-    // header
     '.jh-head {',
     '  position: sticky;',
     '  top: 0;',
@@ -222,7 +221,6 @@
     '',
     '.jh-body { display: flex; flex-direction: column; gap: 12px; padding: 14px 14px 30px; animation: jh-fade 180ms var(--jh-ease) both; }',
     '',
-    // copy
     '.jh-note { color: var(--jh-muted); font-size: 12px; line-height: 1.5; text-wrap: pretty; }',
     '.jh-status { color: var(--jh-muted); font-size: 12px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }',
     '.jh-body > .jh-status { color: var(--jh-ink); font-size: 12.5px; font-weight: 500; }',
@@ -243,7 +241,6 @@
     '.jh-stage::before { content: \'\'; flex: none; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }',
     '.jh-stage.jh-blocked { background: var(--jh-sun-soft); color: var(--jh-sun-ink); }',
     '',
-    // callouts
     '.jh-handoff, .jh-warning {',
     '  padding: 9px 12px;',
     '  background: var(--jh-sun-soft);',
@@ -278,7 +275,6 @@
     '}',
     '.jh-gate { font-size: 11.5px; }',
     '',
-    // actions + buttons
     '.jh-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }',
     '.jh-actions > .jh-btn:not(.jh-small) { flex: 1 1 auto; }',
     '.jh-actions > .jh-primary { flex-grow: 2; }',
@@ -315,7 +311,6 @@
     '',
     '.jh-result { padding: 9px 12px; background: var(--jh-surface-2); border: 1px solid var(--jh-line); border-radius: 10px; font-size: 12.5px; font-weight: 600; font-variant-numeric: tabular-nums; }',
     '',
-    // artifact + written groups
     '.jh-artifacts, .jh-written { display: flex; flex-direction: column; gap: 8px; padding-top: 12px; border-top: 1px solid var(--jh-line); }',
     '.jh-select {',
     '  flex: 1 1 140px;',
@@ -331,7 +326,6 @@
     '.jh-section-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }',
     '.jh-subtitle { font-size: 13px; font-weight: 650; letter-spacing: -0.005em; }',
     '',
-    // draft cards
     '.jh-cards { display: flex; flex-direction: column; gap: 8px; }',
     '.jh-card { padding: 11px; background: var(--jh-surface-2); border: 1px solid var(--jh-line); border-radius: 12px; animation: jh-rise 220ms var(--jh-ease) both; }',
     '.jh-card-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 8px; }',
@@ -373,7 +367,6 @@
     '.jh-count { margin: 6px 0 8px; color: var(--jh-muted); font-size: 11px; font-variant-numeric: tabular-nums; text-align: right; }',
     '.jh-error { margin: 0 0 8px; color: var(--jh-coral-ink); font-size: 12px; }',
     '',
-    // field list
     '.jh-fieldbox { padding-top: 12px; border-top: 1px solid var(--jh-line); }',
     '.jh-fieldsummary {',
     '  display: flex;',
@@ -411,8 +404,6 @@
     '  .jh-btn:active:not(:disabled) { transform: none; }',
     '}',
   ].join('\n');
-
-  // ---------------------------------------------------------------- user events only
 
   // Set only by the test harness before this script is evaluated; never defined in the extension.
   var TEST_HOOK = typeof __JOBHUNT_TEST__ !== 'undefined' && __JOBHUNT_TEST__ === true;
@@ -725,8 +716,6 @@
   fieldBox.appendChild(list);
   body.appendChild(fieldBox);
 
-  // ---------------------------------------------------------------- messaging
-
   function failure(message) {
     return { ok: false, error: { message: message } };
   }
@@ -762,8 +751,6 @@
     if (/(myworkdayjobs\.com|icims\.com)$/.test(host)) return host.split('.')[0].slice(0, 100);
     return String(document.title || '').split(/\s[-|]\s/)[0].trim().slice(0, 100);
   }
-
-  // ---------------------------------------------------------------- rendering
 
   function clear(node) {
     while (node.firstChild) node.removeChild(node.firstChild);
@@ -943,8 +930,6 @@
     }).then(function () { btn.disabled = blocked; }, function () { btn.disabled = blocked; resumeResult.textContent = 'Not filled: the page rejected it.'; });
   }
 
-  // ---------------------------------------------------------------- actions
-
   function currentInfo() {
     if (adapters) {
       try { return adapters.detect(location, document); } catch (e) { /* fall through to the plain count */ }
@@ -1036,8 +1021,6 @@
     });
   }
 
-  // ---------------------------------------------------------------- application record and queue
-
   var savePromise = null;
 
   /** Creates or updates the application record. Status is only ever 'drafting' or 'ready_to_review'. */
@@ -1120,8 +1103,6 @@
     if (info.stage !== 'form' || scanned.length < 1) return Promise.resolve();
     return saveApplication(force === true).then(enqueueNarrative).then(refreshDrafts).then(null, function () { /* the panel keeps working */ });
   }
-
-  // ---------------------------------------------------------------- drafts
 
   function stopPolling() {
     if (pollTimer !== null) clearTimeout(pollTimer);
@@ -1451,8 +1432,6 @@
     }).then(function () { button.disabled = blocked; });
   }
 
-  // ---------------------------------------------------------------- autopilot
-
   var autopilot = window.__jobhuntAutopilot || null;
   var apOn = false;
   var apRunning = false;
@@ -1754,8 +1733,6 @@
   on(pickBtn, 'click', function () { useFolder(); });
   Object.keys(resumeBtns).forEach(function (key) { on(resumeBtns[key], 'click', function () { fillResume(key); }); });
   on(refreshBtn, 'click', function () { refreshDrafts(); });
-
-  // ---------------------------------------------------------------- mounting
 
   /** A same-origin top frame is readable; a cross-origin one is treated as having no form. */
   function topHasForm() {

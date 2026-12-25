@@ -22,11 +22,6 @@ function RetryButton({ onRetry }: { onRetry: () => void }) {
   );
 }
 
-/**
- * Fetches one endpoint and hands the payload to its view, or says why it could not. A new `reloadKey`
- * (or "Try again") refetches in place: the view stays mounted with its filters and scroll, and the
- * fresh payload replaces the old one when it arrives.
- */
 export function AsyncPanel<T>({
   path,
   reloadKey,
@@ -38,27 +33,18 @@ export function AsyncPanel<T>({
   remember,
 }: {
   path: string;
-  /** Changing it refetches the same path and keeps the current payload on screen meanwhile. */
   reloadKey?: number | string;
   children: (data: T) => ReactNode;
   onLoaded?: (data: T) => void;
-  /** Names the view in the loading and error messages. */
   label?: string;
-  /** Names the payload's shape. A changed `path` keeps a payload loaded under the same name on screen, dimmed and busy, until the new one arrives. */
   keepPrevious?: string;
-  /** The ghost layout shown while loading. Defaults to plain cards. */
   variant?: SkeletonVariant;
-  /** Show the last payload this path returned straight away on a return visit, and refresh it behind. For tabs. */
   remember?: boolean;
 }) {
   const result = useEndpoint<T>(path, reloadKey, keepPrevious, remember === true);
   return <ResolvedPanel<T> result={result} {...(onLoaded === undefined ? {} : { onLoaded })} label={label} {...(keepPrevious === undefined ? {} : { keepPrevious })} {...(variant === undefined ? {} : { variant })}>{children}</ResolvedPanel>;
 }
 
-/**
- * The same states for a result the owner already fetches (one request for the summary, not two).
- * `keepPrevious` here only dims the view while it refreshes.
- */
 export function ResolvedPanel<T>({
   result: { data, error, loading, reload },
   children,

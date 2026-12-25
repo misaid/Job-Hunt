@@ -13,20 +13,12 @@ export interface GroupBarsProps {
   groups: RateGroup[];
 }
 
-/**
- * Accept rate per variant, company or day, with the rollup under it. One
- * metric across nominal categories — not distinct identities being compared
- * — so every bar is the same hue; a different colour per bar would imply an
- * identity distinction (like a legend mapping colour to company) that isn't
- * there and isn't explained anywhere on the chart.
- */
 /** Data keys predate the UI copy; never show a bare, confusing "none". */
 function displayKey(group: RateGroup, groupBy: GroupBy): string {
   if (groupBy !== 'variant') return group.label ?? group.key;
   return variantLabel(group.label || (group.key === 'none' ? 'untagged' : group.key));
 }
 
-/** Names get room on the axis; the tooltip and the table below carry the full name. */
 function axisKey(group: RateGroup, groupBy: GroupBy): string {
   const label = displayKey(group, groupBy);
   return label.length > 24 ? `${label.slice(0, 23)}…` : label;
@@ -34,14 +26,12 @@ function axisKey(group: RateGroup, groupBy: GroupBy): string {
 
 /** Fewer sends than this and a rate is a hint, not a result (the same line as `confidence: 'low'`). */
 const LOW_SAMPLE = 5;
-/** A variant or company chart lists this many; the table below has everyone. */
 const MAX_BARS = 12;
 const ROW_HEIGHT = 30;
 
 /** A shadow on whichever edge has more to scroll to (the classic local/scroll background trick), so a table wider than a phone shows that it moves. */
 const SCROLL_EDGES = '[background:linear-gradient(to_right,var(--jh-surface)_30%,transparent)_left_center/2rem_100%_no-repeat_local,linear-gradient(to_left,var(--jh-surface)_30%,transparent)_right_center/2rem_100%_no-repeat_local,linear-gradient(to_right,var(--jh-line),transparent)_left_center/0.75rem_100%_no-repeat_scroll,linear-gradient(to_left,var(--jh-line),transparent)_right_center/0.75rem_100%_no-repeat_scroll]';
 
-/** A number cell; a zero is muted so the eye lands on the rows that have something. */
 const cellClass = (value: number): string => `px-2 py-1 text-right tabular-nums ${value === 0 ? 'text-ink-muted' : ''}`;
 
 type Metric = 'accept' | 'reply' | 'sent';
@@ -49,7 +39,6 @@ type Order = 'volume' | 'value';
 const METRICS = [['accept', 'Accept rate'], ['reply', 'Reply rate'], ['sent', 'Reached']] as const satisfies readonly (readonly [Metric, string])[];
 const ORDERS = [['volume', 'Most reached'], ['value', 'Highest first']] as const satisfies readonly (readonly [Order, string])[];
 
-/** What each metric plots, how it reads on the chart, and what the tooltip says about it. */
 const METRIC: Record<Metric, {
   title: string;
   pick: (group: RateGroup) => number;

@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { writeFileAtomic } from '../util.js';
 
 export function mediaAttemptsPath(dataDir: string): string {
   return path.join(dataDir, 'media-attempts.json');
@@ -30,7 +31,5 @@ export function loadMediaAttempts(dataDir: string): Record<string, string> {
 export function saveMediaAttempts(dataDir: string, attempts: Record<string, string>): void {
   fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
   const target = mediaAttemptsPath(dataDir);
-  const tmp = `${target}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(attempts), { mode: 0o600 });
-  fs.renameSync(tmp, target);
+  writeFileAtomic(target, JSON.stringify(attempts), 0o600);
 }

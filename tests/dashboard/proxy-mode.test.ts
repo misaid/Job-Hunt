@@ -1,28 +1,25 @@
-import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { hostAllowed, requireSameOrigin, startDashboardServer, type DashboardServer } from '../../src/dashboard/server.js';
 import { loadConfig } from '../../src/config.js';
+import { useTempDir } from '../helpers/temp.js';
 
-let dir: string;
+const tmp = useTempDir();
 let running: DashboardServer | undefined;
 const TOKEN = 'test-token';
 const TAILNET = 'box.tail1234.ts.net';
 
-beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lmcp-')); });
 afterEach(async () => {
   await running?.close();
   running = undefined;
-  fs.rmSync(dir, { recursive: true, force: true });
 });
 
 const reqWith = (headers: Record<string, string>): http.IncomingMessage => ({ headers }) as unknown as http.IncomingMessage;
 
 const start = async (extraHosts?: string[]): Promise<DashboardServer> => {
   running = await startDashboardServer({
-    config: { ...loadConfig({}), dataDir: dir, jobhuntDir: dir, requireHumanizer: false, statePath: path.join(dir, 'state.json'), dbPath: path.join(dir, 'state.db') },
+    config: { ...loadConfig({}), dataDir: tmp.dir, jobhuntDir: tmp.dir, requireHumanizer: false, dbPath: path.join(tmp.dir, 'state.db') },
     token: TOKEN,
     port: 0,
     extraHosts,

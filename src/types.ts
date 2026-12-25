@@ -1,6 +1,5 @@
 import type { ClientName } from './http/clients.js';
 
-export type StateVersion = 3;
 export type ReplySentiment = 'positive' | 'neutral' | 'negative';
 export type CampaignStatus = 'active' | 'paused' | 'closed';
 export type Relationship = 'none' | 'pending' | 'connected';

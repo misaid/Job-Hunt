@@ -1,36 +1,22 @@
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { startDashboardServer, type DashboardServer } from '../../src/dashboard/server.js';
-import { loadConfig } from '../../src/config.js';
+import { describe, expect, it } from 'vitest';
+import { type DashboardServer } from '../../src/dashboard/server.js';
 import { recordUsage } from '../../src/usage/log.js';
+import { useTempDir } from '../helpers/temp.js';
+import { TOKEN, useDashboardServer } from '../helpers/dashboard.js';
 
-let dir: string;
-const running: DashboardServer[] = [];
-const TOKEN = 'tok';
+const tmp = useTempDir();
 const NOW = new Date('2026-11-19T15:00:00.000Z');
-beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'usage-route-')); });
-afterEach(async () => {
-  await Promise.all(running.splice(0).map((s) => s.close()));
-  fs.rmSync(dir, { recursive: true, force: true });
-});
 
-const start = async (): Promise<DashboardServer> => {
-  const s = await startDashboardServer({
-    config: { ...loadConfig({}), dataDir: dir, jobhuntDir: dir, requireHumanizer: false, statePath: path.join(dir, 'state.json'), dbPath: path.join(dir, 'state.db') },
-    token: TOKEN, port: 0, now: () => NOW,
-  });
-  running.push(s);
-  return s;
-};
+const start = useDashboardServer(tmp, { now: () => NOW });
 const get = (s: DashboardServer, p: string, token: string | null = TOKEN) =>
   fetch(`http://127.0.0.1:${s.port}${p}`, { headers: token === null ? {} : { 'x-dashboard-token': token } });
 
 const seed = (): void => {
-  recordUsage(dir, { at: '2026-11-19T10:00:00.000Z', kind: 'mcp_tool', outcome: 'ok', tool: 'list_people', argBytes: 1, resultBytes: 1, sentTokensEst: 2, returnedTokensEst: 8, durationMs: 1 });
-  recordUsage(dir, { at: '2026-11-15T10:00:00.000Z', kind: 'mcp_tool', outcome: 'ok', tool: 'get_person', argBytes: 1, resultBytes: 1, sentTokensEst: 1, returnedTokensEst: 30, durationMs: 1 });
-  recordUsage(dir, { at: '2026-11-19T11:00:00.000Z', kind: 'claude_cli', outcome: 'ok', purpose: 'personalize', model: 'sonnet', inputTokens: 10, outputTokens: 5, cacheCreationTokens: 0, cacheReadTokens: 0, costUsd: 0.1, durationMs: 1, apiDurationMs: 1, attempt: 1 });
+  recordUsage(tmp.dir, { at: '2026-11-19T10:00:00.000Z', kind: 'mcp_tool', outcome: 'ok', tool: 'list_people', argBytes: 1, resultBytes: 1, sentTokensEst: 2, returnedTokensEst: 8, durationMs: 1 });
+  recordUsage(tmp.dir, { at: '2026-11-15T10:00:00.000Z', kind: 'mcp_tool', outcome: 'ok', tool: 'get_person', argBytes: 1, resultBytes: 1, sentTokensEst: 1, returnedTokensEst: 30, durationMs: 1 });
+  recordUsage(tmp.dir, { at: '2026-11-19T11:00:00.000Z', kind: 'claude_cli', outcome: 'ok', purpose: 'personalize', model: 'sonnet', inputTokens: 10, outputTokens: 5, cacheCreationTokens: 0, cacheReadTokens: 0, costUsd: 0.1, durationMs: 1, apiDurationMs: 1, attempt: 1 });
 };
 
 describe('GET /api/usage', () => {
@@ -83,7 +69,7 @@ describe('GET /api/summary usageToday', () => {
   });
 
   it('stays 200 with usageToday null when the log is unreadable', async () => {
-    fs.mkdirSync(path.join(dir, 'usage.log'));
+    fs.mkdirSync(path.join(tmp.dir, 'usage.log'));
     const s = await start();
     const r = await get(s, '/api/summary');
     expect(r.status).toBe(200);

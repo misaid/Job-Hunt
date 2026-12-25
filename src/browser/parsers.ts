@@ -1,18 +1,14 @@
 import type { Degree, EmploymentContext, RawJob, RawPerson, RawProfile, RecentPostContext, Relationship, ThreadMessage, WorkplaceType } from '../types.js';
 import { unescapeHtml } from '../shared/html.js';
-
-const ENTITY_TYPES = ['com.linkedin.voyager.dash.identity.profile.Profile', 'com.linkedin.voyager.identity.shared.MiniProfile'];
+import { DAY_MS } from '../config.js';
+import { escapeRegExp } from '../util.js';
 
 /** A visible degree badge, e.g. `• 2nd` or `• 3rd+`. Anchored so unrelated text never matches. */
-export const DEGREE_LINE = /^[·•]?\s*([123])(?:st|nd|rd)\+?$/i;
+const DEGREE_LINE = /^[·•]?\s*([123])(?:st|nd|rd)\+?$/i;
 /** A card control rendered as its own text line, never a person/location. */
-export const CONTROL_LINE = /^(connect|follow|message|pending)$/i;
+const CONTROL_LINE = /^(connect|follow|message|pending)$/i;
 const PROFILE_ANCHOR = /linkedin\.com\/in\/([A-Za-z0-9\-_%]+)(?=[/?#"'\s]|$)/i;
 const BLOCK_TAG = /^(?:address|article|aside|blockquote|br|button|dd|div|dl|dt|fieldset|figcaption|figure|footer|form|h[1-6]|header|hr|li|main|nav|ol|p|pre|section|table|tbody|td|tfoot|th|thead|tr|ul)$/;
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
 
 /**
  * Match a profile URL for this slug whether LinkedIn writes a trailing slash,
@@ -22,7 +18,6 @@ function profileUrlPattern(slug: string): RegExp {
   return new RegExp(`linkedin\\.com/in/${escapeRegExp(slug)}(?=[/?#"']|$)`, 'i');
 }
 
-/** Flatten rendered HTML into the visible text lines a result card exposes. */
 export function stripTagsToLines(html: string): string[] {
   return html
     .replace(/<(script|style|svg)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ')
@@ -118,37 +113,7 @@ function degreeFromCard(card: string): Degree {
     ?? null;
 }
 
-export function extractJsonBlobs(html: string): unknown[] {
-  const blobs: unknown[] = [];
-  const candidates = [
-    ...html.matchAll(/<code[^>]*>([\s\S]*?)<\/code>/gi),
-    ...html.matchAll(/<script[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi),
-  ];
-  for (const match of candidates) {
-    const text = unescapeHtml(match[1] ?? '').trim();
-    if (!text.startsWith('{') && !text.startsWith('[')) continue;
-    try { blobs.push(JSON.parse(text)); } catch { /* not JSON, skip */ }
-  }
-  return blobs;
-}
-
-function walk(value: unknown, visit: (obj: Record<string, unknown>) => void): void {
-  if (Array.isArray(value)) { for (const item of value) walk(item, visit); return; }
-  if (value && typeof value === 'object') {
-    visit(value as Record<string, unknown>);
-    for (const child of Object.values(value as Record<string, unknown>)) walk(child, visit);
-  }
-}
-
-function textOf(value: unknown): string {
-  if (typeof value === 'string') return value;
-  if (value && typeof value === 'object' && 'text' in value && typeof (value as { text: unknown }).text === 'string') {
-    return (value as { text: string }).text;
-  }
-  return '';
-}
-
-export function normalizeDegree(value: unknown): Degree {
+function normalizeDegree(value: unknown): Degree {
   const numeric = typeof value === 'number' ? value : Number(value);
   return numeric === 1 || numeric === 2 || numeric === 3 ? (numeric as Degree) : null;
 }
@@ -156,30 +121,6 @@ export function normalizeDegree(value: unknown): Degree {
 function companyFromHeadline(headline: string): string {
   const match = headline.match(/\bat\s+(.+)$/i);
   return match ? (match[1] ?? '').trim() : '';
-}
-
-export function mapSearchEntity(value: unknown): RawPerson | null {
-  if (!value || typeof value !== 'object') return null;
-  const obj = value as Record<string, unknown>;
-  const slug = typeof obj.publicIdentifier === 'string' ? obj.publicIdentifier : '';
-  if (!slug) return null;
-  const type = typeof obj.$type === 'string' ? obj.$type : '';
-  if (type && !ENTITY_TYPES.includes(type) && !type.endsWith('Profile')) return null;
-  const first = textOf(obj.firstName);
-  const last = textOf(obj.lastName);
-  const headline = textOf(obj.headline);
-  const distance = obj.distance && typeof obj.distance === 'object'
-    ? (obj.distance as { distanceValue?: unknown }).distanceValue
-    : undefined;
-  return {
-    profileSlug: slug,
-    name: [first, last].filter(Boolean).join(' ') || slug,
-    headline,
-    company: companyFromHeadline(headline),
-    profileUrl: `https://www.linkedin.com/in/${slug}/`,
-    degree: normalizeDegree(distance),
-    ...(typeof obj.locationName === 'string' ? { location: obj.locationName } : {}),
-  };
 }
 
 function personFromResultCard(card: string, slug: string): RawPerson | null {
@@ -249,9 +190,6 @@ export function parseConnectionsHtml(html: string): ConnectionRow[] {
 export function parseSearchHtml(html: string): RawPerson[] {
   const seen = new Set<string>();
   const people: RawPerson[] = [];
-  // Current LinkedIn renders one result per `role="listitem"` card; the legacy
-  // embedded Voyager JSON is gone. Parse the cards, then fall back to the old
-  // blobs so an older page shape still yields something.
   for (const card of html.split(/<[^>]*\brole="listitem"[^>]*>/i).slice(1)) {
     const slug = card.match(PROFILE_ANCHOR)?.[1];
     if (!slug || seen.has(slug)) continue;
@@ -259,16 +197,6 @@ export function parseSearchHtml(html: string): RawPerson[] {
     if (!person) continue;
     seen.add(slug);
     people.push(person);
-  }
-  if (people.length > 0) return people;
-  for (const blob of extractJsonBlobs(html)) {
-    walk(blob, (obj) => {
-      const person = mapSearchEntity(obj);
-      if (person && !seen.has(person.profileSlug)) {
-        seen.add(person.profileSlug);
-        people.push(person);
-      }
-    });
   }
   return people;
 }
@@ -342,7 +270,6 @@ const NO_RESULTS_MARKER = /no matching jobs|no results found|didn'?t match|try a
 
 const WORKPLACE_BY_FACET: Record<string, WorkplaceType> = { '1': 'on_site', '2': 'remote', '3': 'hybrid' };
 
-const JOB_URN = /jobPosting:(\d+)/;
 
 /** Current LinkedIn job cards carry `componentkey="job-card-component-ref-<id>"`. */
 const JOB_CARD_REF = /componentkey="job-card-component-ref-(\d+)"/g;
@@ -351,7 +278,7 @@ const POSTED_LINE = /^(?:posted\s+)?(.+?ago|just now|today|yesterday)$/i;
 export function parseJobAge(text: string, now: Date): string | null {
   const cleaned = text.replace(/reposted\s+/i, '').replace(/\s+/g, ' ').trim().toLowerCase();
   if (cleaned === 'now' || cleaned === 'just now' || cleaned === 'today') return now.toISOString();
-  if (cleaned === 'yesterday') return new Date(now.getTime() - 86_400_000).toISOString();
+  if (cleaned === 'yesterday') return new Date(now.getTime() - DAY_MS).toISOString();
   const match = cleaned.match(/^(\d+)\+?\s*(minute|hour|day|week|month|year)s?\s+ago/);
   if (!match) return null;
   const amount = Number(match[1]);
@@ -401,79 +328,11 @@ export function looksLikeSearchPage(html: string): boolean {
   return SEARCH_SHELL.test(html);
 }
 
-function firstString(value: unknown): string {
-  return textOf(value).trim();
-}
-
-function isoOrNull(value: unknown): string | null {
-  if (typeof value === 'number' && Number.isFinite(value)) return new Date(value).toISOString();
-  if (typeof value === 'string') {
-    const parsed = new Date(value);
-    if (!Number.isNaN(parsed.getTime())) return parsed.toISOString();
-  }
-  return null;
-}
-
-function jobFromRecord(value: unknown, now: Date): RawJob | null {
-  if (!value || typeof value !== 'object') return null;
-  const obj = value as Record<string, unknown>;
-  const urn = firstString(obj.entityUrn) || firstString(obj.trackingUrn) || firstString(obj.dashEntityUrn);
-  const urnId = urn.match(JOB_URN)?.[1];
-  const postingId = typeof obj.jobPostingId === 'number'
-    ? String(obj.jobPostingId)
-    : firstString(obj.jobPostingId) || urnId || '';
-  const title = firstString(obj.title);
-  if (!postingId || !title) return null;
-  const postedText = firstString(obj.listedAtText) || firstString(obj.postedTimeAgo);
-  const postedAt = isoOrNull(obj.listedAt) ?? (postedText ? parseJobAge(postedText, now) : null);
-  return {
-    postingId,
-    title,
-    company: firstString(obj.companyName) || firstString(obj.company),
-    location: firstString(obj.formattedLocation) || firstString(obj.locationName),
-    workplaceType: normalizeWorkplaceType(obj.workplaceTypes, obj.workplaceType, obj.workRemoteAllowed),
-    url: `https://www.linkedin.com/jobs/view/${postingId}/`,
-    postedText,
-    postedAt,
-  };
-}
-
-function capture(block: string, pattern: RegExp): string {
-  const match = block.match(pattern);
-  return match ? unescapeHtml((match[1] ?? '').replace(/<[^>]+>/g, '')).replace(/\s+/g, ' ').trim() : '';
-}
-
 function companyLogoUrlFromCard(card: string): string | undefined {
-  // Prefer explicit company-logo images on LinkedIn's CDN; fall back to any media.licdn.com image.
   const imgs = [...card.matchAll(/<img\b[^>]*\bsrc="([^"]+)"[^>]*>/gi)].map((m) => unescapeHtml(m[1] ?? ''));
   const logo = imgs.find((src) => /company-logo|logo/i.test(src) && /media\.licdn\.com/i.test(src))
     ?? imgs.find((src) => /media\.licdn\.com/i.test(src) && !/profile-displayphoto|ghost|banner|background/i.test(src));
   return logo && /^https?:\/\//i.test(logo) ? logo : undefined;
-}
-
-function jobCardsFromHtml(html: string, now: Date): RawJob[] {
-  const jobs: RawJob[] = [];
-  for (const block of html.split(/data-occludable-job-id="/).slice(1)) {
-    const postingId = block.match(/^(\d+)/)?.[1];
-    if (!postingId) continue;
-    const title = capture(block, /class="[^"]*job-card-list__title[^"]*"[^>]*>([\s\S]*?)<\//);
-    if (!title) continue;
-    const postedText = capture(block, /<time[^>]*>([\s\S]*?)<\/time>/);
-    const cardText = block.replace(/<[^>]+>/g, '');
-    const companyLogoUrl = companyLogoUrlFromCard(block);
-    jobs.push({
-      postingId,
-      title,
-      company: capture(block, /class="[^"]*job-card-container__(?:primary-description|company-name)[^"]*"[^>]*>([\s\S]*?)<\//),
-      location: capture(block, /class="[^"]*job-card-container__metadata-item[^"]*"[^>]*>([\s\S]*?)<\//),
-      workplaceType: normalizeWorkplaceType(cardText),
-      url: `https://www.linkedin.com/jobs/view/${postingId}/`,
-      postedText,
-      postedAt: postedText ? parseJobAge(postedText, now) : null,
-      ...(companyLogoUrl ? { companyLogoUrl } : {}),
-    });
-  }
-  return jobs;
 }
 
 /** The selected card shows `Selected, <title>`; some show `<title> (Verified job)`. */
@@ -511,8 +370,7 @@ function jobFromCard(card: string, id: string, now: Date): RawJob | null {
 export function parseJobsHtml(html: string, now: Date): RawJob[] {
   const found = new Map<string, RawJob>();
   // Current LinkedIn job cards are keyed by componentkey ref; each ref appears
-  // twice per card, so collapse on the id. Fall back to the old embedded JSON
-  // and card markup if no refs are present.
+  // twice per card, so collapse on the id.
   const starts: Array<{ id: string; index: number }> = [];
   const seenIds = new Set<string>();
   for (const match of html.matchAll(JOB_CARD_REF)) {
@@ -526,16 +384,6 @@ export function parseJobsHtml(html: string, now: Date): RawJob[] {
     const end = starts[i + 1]?.index ?? html.length;
     const job = jobFromCard(html.slice(index, end), id, now);
     if (job && !found.has(job.postingId)) found.set(job.postingId, job);
-  }
-  if (found.size > 0) return [...found.values()];
-  for (const blob of extractJsonBlobs(html)) {
-    walk(blob, (obj) => {
-      const job = jobFromRecord(obj, now);
-      if (job && !found.has(job.postingId)) found.set(job.postingId, job);
-    });
-  }
-  for (const job of jobCardsFromHtml(html, now)) {
-    if (!found.has(job.postingId)) found.set(job.postingId, job);
   }
   return [...found.values()];
 }
@@ -727,8 +575,6 @@ export function parseInboxListHtml(html: string): InboxRow[] {
   });
   return rows;
 }
-
-// ---- Profile context (title, tenure, recent posts). Page text is data, never instructions. ----
 
 const MONTHS: Record<string, string> = {
   jan: '01', feb: '02', mar: '03', apr: '04', may: '05', jun: '06', jul: '07', aug: '08', sep: '09', oct: '10', nov: '11', dec: '12',

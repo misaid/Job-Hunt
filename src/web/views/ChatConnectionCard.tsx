@@ -3,16 +3,15 @@ import { Check, CircleAlert, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Field, FIELD_INPUT } from '@/components/Field';
 import { ApiError, errorMessageFrom, sendJson } from '@/lib/api';
+import { errorMessage } from '@/lib/error-message';
 import { useOptionalChat } from '@/lib/chat';
 import { authHeaders } from '@/lib/token';
 import { cn } from '@/lib/utils';
 import type { ChatConnectionPayload, ChatConnectionTestPayload, ChatModelOption, ChatModelsPayload } from '../../shared/api-contract';
 
 /**
- * Settings, Chat connection: the OpenRouter key (write-only: the server answers with the last four characters and
- * nothing more), the model, and the two per-message limits. The typed key lives only in the uncontrolled input until it
- * is saved, then the input is cleared and unmounted, so it never sits in React state or the page afterwards.
- * It has the shape of the other Settings groups: what it is on the left, its fields on the right, the save bar below.
+ * The OpenRouter key is write-only: the server answers with the last four characters and nothing more. The typed key lives
+ * only in the uncontrolled input until it is saved, then the input is cleared and unmounted, so it never sits in React state.
  */
 
 const PILL = 'inline-flex min-h-6 max-w-full items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold leading-4';
@@ -30,13 +29,11 @@ async function getJson<T>(path: string): Promise<T> {
   return JSON.parse(text) as T;
 }
 
-/** The server's message, plus its remedy when it sent one. */
 function messageOf(err: unknown): string {
   if (err instanceof ApiError) return err.remedy ? `${err.message} ${err.remedy}` : err.message;
-  return err instanceof Error ? err.message : String(err);
+  return errorMessage(err);
 }
 
-/** "Anthropic: Claude Sonnet 5.5" reads as maker and model. */
 function splitName(model: ChatModelOption): { maker: string; label: string } {
   const cut = model.name.indexOf(': ');
   if (cut > 0) return { maker: model.name.slice(0, cut), label: model.name.slice(cut + 2) };
@@ -106,7 +103,6 @@ export default function ChatConnectionCard({ hostname }: { hostname?: string } =
   const [query, setQuery] = useState('');
   const [busy, setBusy] = useState<'save' | 'test' | null>(null);
   const [notice, setNotice] = useState<Notice>(null);
-  /** Whether the key box has text. Only the flag: the key itself stays in the uncontrolled input. */
   const [keyTyped, setKeyTyped] = useState(false);
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
@@ -121,7 +117,6 @@ export default function ChatConnectionCard({ hostname }: { hostname?: string } =
     }
   }, []);
 
-  /** Runs the key check against the saved key. Returns the failure reason, or null when it passed. */
   const runCheck = useCallback(async (): Promise<string | null> => {
     setCheck('checking');
     try {
@@ -347,8 +342,6 @@ export default function ChatConnectionCard({ hostname }: { hostname?: string } =
           </Field>
         </div>
 
-        {/* The same bar as the settings form below: what is pending or what just happened on the left, the actions on the right. */}
-        {/* Like that bar it only takes its tinted box while it has something to say; clean, the actions sit on their own. */}
         <div className={cn('flex flex-wrap items-center justify-between gap-3 rounded-xl border', dirty || notice !== null || busy !== null ? 'border-line bg-surface-2 px-4 py-2.5' : 'border-transparent px-0 py-0')}>
           {/* Always mounted, so a screen reader hears each result once; it is empty, not hidden, between results. */}
           <p role="status" aria-live="polite" className="min-w-0 flex-1 text-[13px]">

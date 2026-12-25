@@ -13,9 +13,9 @@ export function claimUsagePrune(dataDir: string): boolean {
   return true;
 }
 
-/** True the first time this process asks for this data dir and client (no client = stdio), false afterwards. */
+/** True the first time this process asks for this data dir and client (no client = a server built without a client policy), false afterwards. */
 export function claimUsageSession(dataDir: string, client: string | undefined): boolean {
-  const key = `${dataDir}\0${client ?? 'stdio'}`;
+  const key = `${dataDir}\0${client ?? ''}`;
   if (sessions.has(key)) return false;
   sessions.add(key);
   return true;

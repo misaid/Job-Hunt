@@ -15,10 +15,8 @@ export interface ReviewDialogProps {
   error: ActionError | null;
 }
 
-/** The last look before a send: exactly what goes out, to whom, and the one button that sends it. */
 export default function ReviewDialog({ review, onConfirm, onCancel, sending, error }: ReviewDialogProps) {
   const { recipient } = review;
-  // An unknown outcome or a stale review can never be confirmed again; the user starts a new review.
   const locked = error !== null && (error.kind === 'ambiguous' || error.kind === 'stale');
   const dialog = useRef<HTMLDivElement>(null);
   // A send in flight cannot be backed out of: Escape and the backdrop do nothing until it settles.

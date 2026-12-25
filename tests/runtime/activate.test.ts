@@ -3,17 +3,19 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { runtime, resetRuntimeForTests } from '../../src/runtime/runtime.js';
-import { activate, drainBrowser, releasePendingLock, stopDashboard } from '../../src/runtime/activate.js';
+import { activate, drainBrowser, stopDashboard } from '../../src/runtime/activate.js';
 import { buildStandbyDeps } from '../../src/deps.js';
 import { loadConfig } from '../../src/config.js';
 import { acquireInstanceLock } from '../../src/runtime/instance-lock.js';
+import type { ExtensionBridge } from '../../src/http/extension-route.js';
 import { getRunState, saveRunState } from '../../src/agent/chat/store.js';
 
 let dir: string;
 beforeEach(() => { resetRuntimeForTests(); dir = fs.mkdtempSync(path.join(os.tmpdir(), 'act-')); });
 afterEach(async () => { await stopDashboard(); runtime.releaseLock(); resetRuntimeForTests(); });
 
-const fakeSession = () => ({ close: vi.fn(async () => undefined), page: {}, context: {} }) as never;
+/** A bridge that never answers: activation builds the browser without sending anything. */
+const fakeBridge = (): ExtensionBridge => Object.assign({ onResponse: () => () => undefined, send: () => undefined }, { listen() {}, close() {} }) as never;
 
 /** A write the way the SPA makes it: the token in a header (not the URL) and the Origin a browser adds. */
 const writeUrl = (dashboardUrl: string, route: string): string => dashboardUrl.replace(/\/\?t=.*$/, route);
@@ -27,35 +29,17 @@ describe('activate', () => {
     const deps = buildStandbyDeps(loadConfig({ LINKEDIN_MCP_DATA_DIR: dir }));
     const before = deps.browser;
     runtime.setStandby({ pid: 1234, startedAt: '', lastActivityAt: '', busy: false, dashboardUrl: null });
-    const session = fakeSession();
-    const launch = vi.fn(async () => session);
-    await activate(deps, { launch });
-    expect(launch).toHaveBeenCalledTimes(1);
+    await activate(deps, { extensionBridge: fakeBridge() });
     expect(deps.browser).not.toBe(before);
-    expect((deps as { session?: unknown }).session).toBe(session);
     expect(runtime.mode()).toBe('active');
     expect(fs.existsSync(path.join(dir, 'mcp.lock'))).toBe(true);
-  });
-
-  it('releases a lock it acquired itself when shutdown arrives during launch', async () => {
-    const deps = buildStandbyDeps(loadConfig({ LINKEDIN_MCP_DATA_DIR: dir }));
-    let finish!: () => void;
-    const launch = () => new Promise<never>((resolve) => { finish = () => resolve(fakeSession()); });
-    const pending = activate(deps, { launch });
-    await vi.waitFor(() => expect(fs.existsSync(path.join(dir, 'mcp.lock'))).toBe(true));
-    runtime.beginShutdown();
-    releasePendingLock();
-    expect(fs.existsSync(path.join(dir, 'mcp.lock'))).toBe(false);
-    finish();
-    await expect(pending).rejects.toMatchObject({ code: 'SHUTTING_DOWN' });
-    expect(fs.existsSync(path.join(dir, 'mcp.lock'))).toBe(false);
   });
 
   it('accepts an already-acquired lock instead of acquiring again', async () => {
     const deps = buildStandbyDeps(loadConfig({ LINKEDIN_MCP_DATA_DIR: dir }));
     const res = acquireInstanceLock(dir);
     if (res.status !== 'acquired') throw new Error('lock');
-    await activate(deps, { lock: res.lock, launch: async () => fakeSession() });
+    await activate(deps, { lock: res.lock, extensionBridge: fakeBridge() });
     expect(runtime.mode()).toBe('active');
   });
 
@@ -65,25 +49,23 @@ describe('activate', () => {
     // a second acquire in this same process sees a live holder (our own pid)
     const deps = buildStandbyDeps(loadConfig({ LINKEDIN_MCP_DATA_DIR: dir }));
     runtime.setStandby({ pid: 1234, startedAt: '', lastActivityAt: '', busy: false, dashboardUrl: null });
-    const launch = vi.fn(async () => fakeSession());
-    await expect(activate(deps, { launch })).rejects.toMatchObject({ code: 'MCP_RUNNING' });
-    expect(launch).not.toHaveBeenCalled();
+    const before = deps.browser;
+    await expect(activate(deps, { extensionBridge: fakeBridge() })).rejects.toMatchObject({ code: 'MCP_RUNNING' });
+    expect(deps.browser).toBe(before);
     expect(runtime.mode()).toBe('standby');
     if (other.status === 'acquired') other.lock.release();
   });
 
-  it('releases the lock it took if the browser fails to launch', async () => {
+  it('refuses to activate without a bridge to the owned Chrome tab, before taking the lock', async () => {
     const deps = buildStandbyDeps(loadConfig({ LINKEDIN_MCP_DATA_DIR: dir }));
-    runtime.setStandby({ pid: 1234, startedAt: '', lastActivityAt: '', busy: false, dashboardUrl: null });
-    await expect(activate(deps, { launch: async () => { throw new Error('no browser'); } })).rejects.toThrow('no browser');
+    await expect(activate(deps, {})).rejects.toMatchObject({ code: 'INVALID_INPUT' });
     expect(fs.existsSync(path.join(dir, 'mcp.lock'))).toBe(false);
-    expect(runtime.mode()).toBe('standby');
   });
 
   it('starts the embedded dashboard, records its url in the lock and runtime, and stopDashboard ends it', async () => {
     const deps = buildStandbyDeps(loadConfig({ LINKEDIN_MCP_DATA_DIR: dir }));
     const createActions = vi.fn(() => ({ readAndDraft: async () => ({ draft: 'from-actions' }) }) as never);
-    await activate(deps, { launch: async () => fakeSession(), createActions, dashboardPort: 0 });
+    await activate(deps, { extensionBridge: fakeBridge(), createActions, dashboardPort: 0 });
     expect(createActions).toHaveBeenCalledTimes(1);
     const [calledDeps, ctx] = createActions.mock.calls[0] as unknown as [unknown, { mutex: unknown }];
     expect(calledDeps).toBe(deps);
@@ -100,7 +82,7 @@ describe('activate', () => {
   it('passes a setBusy that marks the lock busy and is not cleared by the mutex releasing', async () => {
     const deps = buildStandbyDeps(loadConfig({ LINKEDIN_MCP_DATA_DIR: dir }));
     const createActions = vi.fn(() => ({}) as never);
-    await activate(deps, { launch: async () => fakeSession(), createActions, dashboardPort: 0 });
+    await activate(deps, { extensionBridge: fakeBridge(), createActions, dashboardPort: 0 });
     const ctx = (createActions.mock.calls[0] as unknown as [unknown, { mutex: { run: (l: string, f: () => Promise<void>) => Promise<void> }; setBusy: (b: boolean) => void }])[1];
     const lockBusy = () => JSON.parse(fs.readFileSync(path.join(dir, 'mcp.lock'), 'utf8')).busy;
     expect(lockBusy()).toBe(false);
@@ -115,7 +97,7 @@ describe('activate', () => {
   it('builds the browser mutex with the configured wait and exposes its queue to mcp_status', async () => {
     const deps = buildStandbyDeps(loadConfig({ LINKEDIN_MCP_DATA_DIR: dir, LINKEDIN_MCP_BROWSER_WAIT_MS: '40' }));
     const createActions = vi.fn(() => ({}) as never);
-    await activate(deps, { launch: async () => fakeSession(), createActions, dashboardPort: 0 });
+    await activate(deps, { extensionBridge: fakeBridge(), createActions, dashboardPort: 0 });
     const ctx = (createActions.mock.calls[0] as unknown as [unknown, { mutex: { run: (l: string, f: () => Promise<unknown>) => Promise<unknown> } }])[1];
     expect(runtime.browserQueue()).toEqual({ holding: null, waiting: [] });
     let open!: () => void;
@@ -129,7 +111,7 @@ describe('activate', () => {
 
   it('without createActions the embedded dashboard is read-only', async () => {
     const deps = buildStandbyDeps(loadConfig({ LINKEDIN_MCP_DATA_DIR: dir }));
-    await activate(deps, { launch: async () => fakeSession(), dashboardPort: 0 });
+    await activate(deps, { extensionBridge: fakeBridge(), dashboardPort: 0 });
     const url = runtime.dashboardUrl()!;
     const res = await fetch(writeUrl(url, '/api/person/p1/review'), writeInit(url));
     expect(res.status).toBe(503);
@@ -138,7 +120,7 @@ describe('activate', () => {
   it('stays active without a dashboard if it cannot start', async () => {
     const deps = buildStandbyDeps(loadConfig({ LINKEDIN_MCP_DATA_DIR: dir }));
     const err = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    await activate(deps, { launch: async () => fakeSession(), startDashboard: async () => { throw new Error('ports gone'); } });
+    await activate(deps, { extensionBridge: fakeBridge(), startDashboard: async () => { throw new Error('ports gone'); } });
     expect(runtime.mode()).toBe('active');
     expect(runtime.dashboardUrl()).toBeNull();
     err.mockRestore();
@@ -152,7 +134,7 @@ describe('activate', () => {
       chatId, runId, status: 'running', startedAt: new Date().toISOString(), endedAt: null,
       pendingText: 'hi', events: [],
     });
-    await activate(deps, { launch: async () => fakeSession(), dashboardPort: 0 });
+    await activate(deps, { extensionBridge: fakeBridge(), dashboardPort: 0 });
     expect(getRunState(dir, chatId, runId)?.status).toBe('interrupted');
   });
 });
@@ -169,7 +151,7 @@ describe('activate and the shutdown drain', () => {
       return { server: {} as never, port: 0, url: 'http://127.0.0.1:0/?t=x', close: async () => undefined };
     });
     await activate(deps, {
-      launch: async () => fakeSession(),
+      extensionBridge: fakeBridge(),
       shutdown: vi.fn(),
       startDashboard: startDashboard as never,
       createActions: (_d, c) => { ctx = c; return {} as never; },
@@ -191,9 +173,7 @@ describe('activate and the shutdown drain', () => {
     const deps = buildStandbyDeps(loadConfig({ LINKEDIN_MCP_DATA_DIR: dir }));
     runtime.setStandby({ pid: 1234, startedAt: '', lastActivityAt: '', busy: false, dashboardUrl: null });
     runtime.beginShutdown();
-    const launch = vi.fn(async () => fakeSession());
-    await expect(activate(deps, { launch })).rejects.toMatchObject({ code: 'SHUTTING_DOWN' });
-    expect(launch).not.toHaveBeenCalled();
+    await expect(activate(deps, { extensionBridge: fakeBridge() })).rejects.toMatchObject({ code: 'SHUTTING_DOWN' });
     expect(fs.existsSync(path.join(dir, 'mcp.lock'))).toBe(false);
   });
 });

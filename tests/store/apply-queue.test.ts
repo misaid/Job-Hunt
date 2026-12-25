@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { StateFile } from '../../src/store/state.js';
+import { SqliteStateStore } from '../../src/store/sqlite-state.js';
 import { Store } from '../../src/store/repository.js';
 import type { RawJob } from '../../src/types.js';
 
@@ -20,7 +20,7 @@ const job = (id: string, overrides: Partial<RawJob> = {}) => store.upsertJob(raw
 beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'apply-queue-'));
   tick = 0;
-  store = new Store({ stateFile: new StateFile(path.join(dir, 'state.json')), now: () => new Date(Date.UTC(2026, 9, 19, 12, 0, tick++)) });
+  store = new Store({ stateFile: new SqliteStateStore(path.join(dir, 'state.db')), now: () => new Date(Date.UTC(2026, 9, 19, 12, 0, tick++)) });
 });
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
@@ -82,7 +82,7 @@ describe('Apply Queue', () => {
   it('survives an export and import round trip', () => {
     const a = job('1');
     store.queueForApply([{ jobId: a.id, applyUrl: 'https://jobs.lever.co/acme/1' }]);
-    const reloaded = new Store({ stateFile: new StateFile(path.join(dir, 'state.json')), now: () => new Date() });
+    const reloaded = new Store({ stateFile: new SqliteStateStore(path.join(dir, 'state.db')), now: () => new Date() });
     expect(reloaded.listApplyQueue()[0]).toMatchObject({ id: a.id, applyUrl: 'https://jobs.lever.co/acme/1' });
   });
 });

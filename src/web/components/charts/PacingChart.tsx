@@ -7,15 +7,10 @@ export interface PacingChartProps {
 
 const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 
-/** "3 / 10" with the used count in muted ink when it is zero, so an empty day reads as quiet rather than as a result. */
 function Used({ used, cap }: { used: number; cap: number }) {
   return <><b className={`tabular-nums ${used === 0 ? 'text-ink-muted' : 'text-ink'}`}>{formatCount(used)}</b> / {formatCount(cap)}</>;
 }
 
-/**
- * One line per kind: what it is, how full today is, and the exact numbers. The title above already says these are caps,
- * so the rows only carry used / limit. The Settings page has the same bars next to the fields that set them.
- */
 export function PacingChart({ rows }: PacingChartProps) {
   return (
     <ul data-chart="pacing" className="space-y-2.5">

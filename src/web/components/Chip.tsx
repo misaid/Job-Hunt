@@ -6,15 +6,12 @@ import { cn } from '@/lib/utils';
 
 export interface ChipProps {
   label: string;
-  /** `stat`, `stat muted`, `status-<status>` — the classes the old view used. */
   kind?: string;
   icon?: ReactNode;
   className?: string;
-  /** Native tooltip, e.g. the denominator behind a rate. */
   title?: string;
 }
 
-/** A small pill. Zero counts stay muted so the eye skips them; status chips carry a tone. */
 export function Chip({ label, kind = '', icon, className, title }: ChipProps) {
   const muted = kind.includes('muted');
   const tone = toneFor(kind);
@@ -35,10 +32,6 @@ export function Chip({ label, kind = '', icon, className, title }: ChipProps) {
   );
 }
 
-/**
- * A status as a pill with a leading dot, in the soft fill and ink of its tone: the one shape every status wears
- * (People rows, Campaign cards), so "connected" or "active" reads the same wherever it shows up.
- */
 export function StatusPill({ status, label, className }: { status: string; label?: string; className?: string }) {
   return (
     <Chip

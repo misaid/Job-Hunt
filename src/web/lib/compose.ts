@@ -1,7 +1,7 @@
 import { ApiError } from './api.js';
+import { errorMessage } from './error-message.js';
 import type { DraftCheck, ReadAndDraftResult, ReviewResult, SendResult, VariantDraftResult } from '../../shared/api-contract.js';
 
-/** The gate for "Review and send". The server stays the authority; this is a courtesy so the button says why it is off. */
 export function canReview(check: DraftCheck | null, busy: boolean): { enabled: boolean; reason: string | null } {
   if (busy) return { enabled: false, reason: 'Browser is busy' };
   if (check === null) return { enabled: false, reason: 'Checking…' };
@@ -12,12 +12,10 @@ export function canReview(check: DraftCheck | null, busy: boolean): { enabled: b
   return { enabled: false, reason: first.message };
 }
 
-/** Why a check is off while something else holds the browser. `label` is the holder from the polled browser queue. */
 export function browserBusyText(label: string): string {
   return `The browser is busy (${label}). Try again in a moment.`;
 }
 
-/** Shown when the dashboard was opened without the running assistant session behind it. */
 export const READONLY_TEXT = 'This dashboard is view-only. Open it from the link your assistant session gives you to read, draft and send.';
 
 export type ActionErrorKind = 'readonly' | 'ambiguous' | 'stale' | 'busy' | 'other';
@@ -38,9 +36,8 @@ function forDashboard(text: string): string {
   return swapped.charAt(0).toUpperCase() + swapped.slice(1);
 }
 
-/** Turn a failed action into what the screen should say and how it should behave. */
 export function describeActionError(err: unknown): ActionError {
-  if (!(err instanceof ApiError)) return { kind: 'other', text: err instanceof Error ? err.message : String(err) };
+  if (!(err instanceof ApiError)) return { kind: 'other', text: errorMessage(err) };
   // Only the send errors that name an assistant-only tool are reworded; every other message reaches the screen as the server wrote it.
   const reword = err.code !== undefined && SEND_ERROR_CODES.has(err.code) ? forDashboard : (text: string): string => text;
   const message = reword(err.message);
@@ -57,37 +54,25 @@ export function describeActionError(err: unknown): ActionError {
   return { kind: 'other', text: withRemedy };
 }
 
-/**
- * What a read-and-draft answer may do to the editor. It seeds the draft and its check only when the
- * owner has not edited since the request started (`editsAtStart` vs `editsNow`) and the text is not
- * locked; otherwise the owner's text wins and only the thread is shown.
- */
 export function draftSeed(result: ReadAndDraftResult, editsAtStart: number, editsNow: number, locked: boolean): { text: string; check: DraftCheck } | null {
   if (locked || editsAtStart !== editsNow) return null;
   return { text: result.draft, check: result.check };
 }
 
-/**
- * What a variant fill or a Personalize answer may do to the editor. Same rule as `draftSeed`: it seeds the text and its
- * check only when the owner has not edited since the request started and the text is not locked by a review in flight.
- */
 export function variantSeed(result: VariantDraftResult, editsAtStart: number, editsNow: number, locked: boolean): { text: string; check: DraftCheck } | null {
   if (locked || editsAtStart !== editsNow) return null;
   return { text: result.text, check: result.check };
 }
 
-/** Wait this long after the last keystroke before asking the server to check the draft. */
 export const CHECK_DEBOUNCE_MS = 300;
 
 export type Post = <T>(path: string, body: unknown) => Promise<T>;
 
 export interface ReviewFlowState {
   review: ReviewResult | null;
-  /** A /review request is in flight: the textarea must not change. */
   reviewing: boolean;
   sending: boolean;
   error: ActionError | null;
-  /** An unconfirmed send or stale review: this approval can never be confirmed again. */
   locked: boolean;
 }
 
@@ -117,7 +102,6 @@ export class ReviewFlow {
     this.onChange();
   }
 
-  /** Call on every change to the message text. */
   edit(): void {
     this.version += 1;
     this.set({ review: null, error: null, locked: false });

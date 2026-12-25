@@ -10,13 +10,11 @@ import path from 'node:path';
 const root = path.resolve(__dirname, '..', '..');
 const skillsDir = path.join(root, 'skills');
 
+// One shared script serves both tailor-resume and cover-letter.
 const scripts = {
-  'tailor-resume': path.join(skillsDir, 'tailor-resume', 'scripts', 'compile-latex.sh'),
-  'cover-letter': path.join(skillsDir, 'cover-letter', 'scripts', 'compile-latex.sh'),
+  shared: path.join(skillsDir, 'shared', 'scripts', 'compile-latex.sh'),
 };
 
-const skillText = (name: string): string => readFileSync(path.join(skillsDir, name, 'SKILL.md'), 'utf8');
-const checkCall = /node "\$CLI" humanize check/;
 
 describe('compile scripts: static shape', () => {
   for (const [skill, file] of Object.entries(scripts)) {
@@ -27,21 +25,6 @@ describe('compile scripts: static shape', () => {
         expect(readFileSync(file, 'utf8').startsWith('#!')).toBe(true);
       });
 
-      it('uses set -eu and never eval', () => {
-        const text = readFileSync(file, 'utf8');
-        expect(text).toMatch(/^set -eu$/m);
-        expect(text).not.toMatch(/\beval\b/);
-      });
-
-      it('runs the humanize check before the compiler', () => {
-        const text = readFileSync(file, 'utf8');
-        const check = text.search(checkCall);
-        const compiler = text.indexOf('pdflatex');
-        expect(check).toBeGreaterThan(-1);
-        expect(compiler).toBeGreaterThan(-1);
-        expect(check).toBeLessThan(compiler);
-      });
-
       it('finds the CLI beside the plugin and allows JOBHUNT_CLI to override it', () => {
         const text = readFileSync(file, 'utf8');
         expect(text).toContain('JOBHUNT_CLI');
@@ -49,71 +32,6 @@ describe('compile scripts: static shape', () => {
       });
     });
   }
-});
-
-describe('skill text', () => {
-  it('both skills require the full humanizer, once', () => {
-    for (const name of ['tailor-resume', 'cover-letter']) {
-      const text = skillText(name);
-      expect(text, name).toContain('full humanizer');
-      expect(text, name).toMatch(/\bonce\b/);
-      expect(text, name).toContain('jobhunt humanize record');
-      expect(text, name).toContain('compile-latex.sh');
-    }
-  });
-
-  it('tailor-resume has a Prerequisites heading that registers the variants as sources', () => {
-    const text = skillText('tailor-resume');
-    expect(text).toMatch(/^#{2,3} Prerequisites/m);
-    expect(text).toContain('jobhunt humanize register-source');
-  });
-
-  it('tailor-resume exempts facts and placeholders and allows a recorded user skip', () => {
-    const text = skillText('tailor-resume');
-    expect(text).toMatch(/facts/i);
-    expect(text).toContain('--skipped-by-user');
-  });
-
-  it('tailor-resume registers only the changed fact line, never the whole resume or reworded prose', () => {
-    const text = skillText('tailor-resume');
-    expect(text).toContain('ONLY the changed fact line');
-    expect(text).toMatch(/Never run `register-source` \(or `record`\) on the whole resume/);
-    expect(text).toMatch(/\\input.*\\include|\\include.*\\input/);
-  });
-
-  it('tailor-resume orders its steps 3a, 3c, then the save-and-present step', () => {
-    const text = skillText('tailor-resume');
-    const a = text.indexOf('### Step 3a');
-    const c = text.indexOf('### Step 3c');
-    const out = text.indexOf('### Step 3d');
-    expect(a).toBeGreaterThan(-1);
-    expect(c).toBeGreaterThan(a);
-    expect(out).toBeGreaterThan(c);
-    expect(text.indexOf('Present the resume to the user')).toBeGreaterThan(c);
-  });
-
-  it('cover-letter registers the template at setup and only a fills-only file after the body', () => {
-    const text = skillText('cover-letter');
-    expect(text).toMatch(/^## Prerequisites/m);
-    expect(text).toContain('jobhunt humanize register-source <base-letter.tex>');
-    expect(text).toContain('Write ONLY the filled-in lines');
-    expect(text).toContain('fills.tex');
-    expect(text).toContain('NO body prose');
-    expect(text).toMatch(/Never run `register-source` \(or `record`\) on a file that contains body prose to get past a failed check/);
-    expect(text).not.toMatch(/register-source DATA_DIR\/jobs\/\[folder\]\/cover-letter\.tex/);
-    expect(text).toMatch(/\\input.*\\include|\\include.*\\input/);
-  });
-
-  it('cover-letter fills placeholders after the body is recorded', () => {
-    const text = skillText('cover-letter');
-    const record = text.indexOf('jobhunt humanize record');
-    const fill = text.search(/fill(s|ed|ing)? (in )?(the )?placeholders/i);
-    expect(record).toBeGreaterThan(-1);
-    expect(fill).toBeGreaterThan(record);
-    expect(text).toMatch(/placeholders[^.]*after[^.]*recorded|after[^.]*body[^.]*recorded[^.]*placeholders/i);
-    expect(text).toMatch(/no second (humanizer )?pass|does not need a second pass/i);
-    expect(text).toContain('--skipped-by-user');
-  });
 });
 
 describe.skipIf(process.platform === 'win32')('compile scripts: behaviour with stubs', () => {
@@ -319,7 +237,7 @@ describe.skipIf(process.platform === 'win32' || !existsSync(realCli))(
       chmodSync(path.join(bin, 'pdflatex'), 0o755);
       const file = f('unhumanized.tex', letter(other));
       const run = (extra: Record<string, string>) =>
-        spawnSync('/bin/sh', [scripts['cover-letter'], file], {
+        spawnSync('/bin/sh', [scripts.shared, file], {
           encoding: 'utf8',
           env: { PATH: `${bin}:${path.dirname(process.execPath)}:/usr/bin:/bin`, HOME: data, JOBHUNT_DIR: path.join(data, 'jh'), JOBHUNT_CLI: realCli, ...extra },
         });

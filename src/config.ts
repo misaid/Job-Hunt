@@ -24,15 +24,12 @@ export const DEFAULT_SETTINGS: Settings = {
 
 export const DAY_MS = 24 * 60 * 60 * 1000;
 export const WEEK_MS = 7 * DAY_MS;
-export const DEFAULT_LOGIN_TIMEOUT_MS = 5 * 60 * 1000;
+const DEFAULT_LOGIN_TIMEOUT_MS = 5 * 60 * 1000;
 /** How long an interactive browser request queues behind the running one before BROWSER_BUSY. */
 export const DEFAULT_BROWSER_WAIT_MS = 180_000;
 
 export interface Config {
   dataDir: string;
-  /** Legacy JSON state: read once by the SQLite migration, then renamed to state.json.migrated. */
-  statePath: string;
-  /** The SQLite state database. */
   dbPath: string;
   artifactsDir: string;
   profileDir: string;
@@ -85,7 +82,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     : path.join(os.homedir(), '.local', 'share', 'linkedin-mcp');
   return {
     dataDir,
-    statePath: path.join(dataDir, 'state.json'),
     dbPath: path.join(dataDir, 'state.db'),
     artifactsDir: path.join(dataDir, 'screenshots'),
     profileDir: path.join(dataDir, 'profile'),

@@ -173,7 +173,6 @@ describe('background extension', () => {
   });
   afterEach(() => {
     vi.useRealTimers();
-    vi.unstubAllGlobals();
   });
 
   it('opens one LinkedIn tab, groups it as jobhunt, attaches the debugger and connects the native host', async () => {

@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import { Check, Copy } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
-/** Copies text to the clipboard; the icon turns to a check and the label to "Copied" for a moment. */
 export function CopyButton({ text, label = 'Copy', className, showText = false }: { text: string; label?: string; className?: string; showText?: boolean }) {
   const [copied, setCopied] = useState(false);
   const timer = useRef<number | null>(null);

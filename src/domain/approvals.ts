@@ -9,7 +9,7 @@ export interface PrepareApprovalInput {
   preview: string;
 }
 
-export function prepareApproval(store: Store, input: PrepareApprovalInput, now: Date): Approval {
+export function prepareApproval(store: Store, input: PrepareApprovalInput): Approval {
   if (!input.preview.trim()) {
     throw new AppError('INVALID_INPUT', 'approval preview is required', 'Provide the text the user must see before sending.');
   }

@@ -31,7 +31,6 @@ def mark(tile=True, mono=None, stops=VIOLET_STOPS, name=NAME):
     return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="{name}">{bg}\n  {tile_inner()}</svg>'
 
 def transparent():
-    # No tile: violet briefcase so it sits on any background
     return f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="64 40 400 400" role="img" aria-label="{NAME}">
   <path d="M192 196v-24a24 24 0 0 1 24-24h80a24 24 0 0 1 24 24v24" fill="none" stroke="{VIOLET}" stroke-width="28" stroke-linecap="round"/>
   <rect x="96" y="196" width="320" height="208" rx="36" fill="{VIOLET}"/>
@@ -94,7 +93,6 @@ for d, name, s in [
 ]:
     write(os.path.join(d, name), s)
 
-# README banner: the light lockup centred on a soft panel
 lk = lockup(INK).replace('<svg xmlns="http://www.w3.org/2000/svg" viewBox=', '<svg x="{X}" y="65" width="{W}" height="190" viewBox=', 1)
 vb_w = float(lockup(INK).split('viewBox="-20 0 ')[1].split(' ')[0]); bw = 190 * vb_w / 200
 lk = lk.replace('{X}', f'{(1280 - bw) / 2:.0f}').replace('{W}', f'{bw:.0f}')
@@ -103,7 +101,6 @@ write(os.path.join(ROOT, 'docs/images/banner.svg'), f'''<svg xmlns="http://www.w
 <rect width="1280" height="320" rx="24" fill="url(#bg)"/>
 {lk}</svg>''')
 
-# PNGs
 m = os.path.join(BRAND, 'mark.svg')
 png(m, os.path.join(BRAND, 'avatar-1024.png'), 1024)
 png(m, os.path.join(BRAND, 'icon-512.png'), 512)

@@ -13,7 +13,7 @@ export async function closeOverlay(deps: Deps) {
 }
 
 export function registerHealthTools(server: McpServer, deps: Deps): void {
-  registerTool(server, deps, 'is_ready', 'DEPRECATED: use auth_status (or mcp_status for a check that never opens the browser). Reports whether the stored LinkedIn session is valid, the same answer as auth_status, and loads LinkedIn in the shared browser when no recent check is cached. Kept for existing clients.', z.object({}), isReady);
+  registerTool(server, deps, 'is_ready', 'DEPRECATED alias of auth_status: call auth_status instead, or mcp_status when the browser must not be opened.', z.object({}), isReady);
   registerTool(
     server, deps, 'close_overlay',
     'Dismiss any LinkedIn messaging conversation left open in the browser. Sends nothing; a conversation holding an unsent draft is left open and reported.',

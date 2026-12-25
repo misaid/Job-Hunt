@@ -1,7 +1,6 @@
 import { useId } from 'react';
 import { LayoutGroup, motion } from 'motion/react';
 
-/** A raised surface that travels between options instead of blinking from one button to the next. */
 const PILL = 'pointer-events-none absolute inset-0 rounded-md bg-surface';
 const SPRING = { type: 'spring' as const, bounce: 0, duration: 0.32 };
 
@@ -10,7 +9,6 @@ export function Segmented<T extends string>({ value, options, onChange, label, s
   options: readonly (readonly [T, string])[];
   onChange: (next: T) => void;
   label: string;
-  /** Many options: keep them on one line and scroll sideways instead of wrapping into a block. */
   scroll?: boolean;
 }) {
   const uid = useId().replace(/:/g, '');

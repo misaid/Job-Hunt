@@ -29,61 +29,44 @@ const CHECK_FAILED_TEXT = 'Could not check the draft. Try again.';
 
 const TONE_FLAG = { mint: 'bg-mint-soft text-mint-ink', accent: 'bg-accent text-accent-foreground', sun: 'bg-sun-soft text-sun-ink' } as const;
 
-/** What the keyboard can ask of the open person; the pane keeps this current and Outreach calls it. */
 interface PaneCommands { read: () => void; review: () => void; snooze: () => void }
 
-/** What a person's pane keeps while you look at someone else, so typing and a generated draft are not lost. */
 export interface PaneMemory { text: string | null; read: ReadAndDraftResult | null; /** The say-hi variant picked for this person, so the send still counts toward it. */ variantId?: string | null }
-/** Drafts and thread reads per person. The app owns one so they outlive this view (Open person, other tabs). */
 export type DraftMemory = Map<string, PaneMemory>;
 
-/** One row of the snoozed list: who, and when they are due back. */
 interface SnoozedRow { personId: string; title: string; subtitle: string; until: string }
 
 export interface OutreachProps {
   payload: SummaryPayload;
   onOpenPerson?: (personId: string) => void;
-  /** A message was sent: the owner refetches the summary so the queue and the "need you" count move on. */
   onSent?: () => void;
-  /** The queue changed without a send (a snooze or its undo): refetch. Falls back to `onSent`. */
   onRefresh?: () => void;
-  /** Open with this person selected (from a person's page), when they are in the queue. */
   initialPersonId?: string | null;
-  /** Kept above this view so drafts survive leaving and coming back. Without it they last as long as the view. */
   memory?: DraftMemory;
-  /** Triage on or off, kept above this view for the same reason. Without it the view keeps its own. */
   triage?: boolean;
   onTriageChange?: (on: boolean) => void;
   /** What holds the browser right now (the polled browser queue), or null. The checks wait while it is set; a send does not. */
   browserBusy?: string | null;
-  /** A send is in flight (true) or over (false). Kept for hosts that show their own progress; navigation is never locked. */
   onSendingChange?: (sending: boolean) => void;
 }
 
-/** A focus inbox: the people who need you on the left, their conversation and draft in the middle, why them on the right. */
 export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, initialPersonId = null, memory: sharedMemory, triage: sharedTriage, onTriageChange, browserBusy = null, onSendingChange: reportSending }: OutreachProps) {
   // People snoozed from this screen, kept for the empty state and its Undo. The server hides them too; this hides them at once.
   const [snoozed, setSnoozed] = useState<ReadonlyMap<string, { name: string; until: string }>>(new Map());
-  // People woken from the snoozed list. The server list still has them until the refetch lands.
   const [woken, setWoken] = useState<ReadonlySet<string>>(new Set());
-  // Drafts and thread reads per person, so J then K does not throw away what you typed.
   const ownMemory = useRef<DraftMemory>(new Map());
   const memory = { current: sharedMemory ?? ownMemory.current };
   // After a send or a snooze the next person's heading takes focus, so a keyboard user does not start over from the header.
   const focusNext = useRef(false);
   // People sent to this session. They leave the list at once instead of waiting for the refetch; the set resets when the fresh summary arrives.
   const [done, setDone] = useState<ReadonlySet<string>>(new Set());
-  // People marked not reached out from this screen: they leave the list at once, before the refetch.
   const [passed, setPassed] = useState<ReadonlySet<string>>(new Set());
   const [sentTotal, setSentTotal] = useState(0);
   const [picked, setPicked] = useState<string | null>(initialPersonId);
-  // Phone: the queue is a list and a person opens full screen over it (and Back, or the arrow, returns to the list).
   const phone = useIsPhone();
   const [detailOpen, setDetailOpen] = useState(initialPersonId !== null);
-  // Whether this view put an entry on the history stack for the open person, so the system Back gesture closes it.
   const pushed = useRef(false);
   const [sending, setSending] = useState(false);
-  // Focused is the to-do queue; All is every tracked conversation in time order, with its own search and sort.
   const [mode, setMode] = useState<'focused' | 'all'>('focused');
   const [search, setSearch] = useState('');
   const [sort, setSort] = useState<DirectorySort>('recent');
@@ -97,7 +80,6 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
   const [lastGenerated, setLastGenerated] = useState(payload.generatedAt);
   if (lastGenerated !== payload.generatedAt) { setLastGenerated(payload.generatedAt); setDone(new Set()); setPassed(new Set()); setWoken(new Set()); }
   const commands = useRef<PaneCommands | null>(null);
-  // On a phone the All directory sits above the person pane. Keep the pane reachable when a row is picked.
   const paneRef = useRef<HTMLDivElement>(null);
   const revealPane = useRef(false);
   const dismiss = useCallback(() => setToast(null), []);
@@ -121,7 +103,6 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
     paneRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
   }, [picked, mode]);
   const hidden = new Set([...snoozed.keys(), ...done, ...passed]);
-  // The server list is the truth after a reload; what was just snoozed here shows at once, before the refetch.
   const snoozedRows: SnoozedRow[] = [
     ...(payload.rungs.snoozed ?? []).filter((entry: SnoozedEntry) => !woken.has(entry.personId)).map((entry): SnoozedRow => ({ personId: entry.personId, title: entry.title, subtitle: entry.subtitle, until: entry.until })),
   ];
@@ -161,7 +142,6 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
     setDetailOpen(false);
     if (pushed.current) { pushed.current = false; window.history.back(); }
   }, []);
-  // The system Back gesture (or the browser's Back) closes the open person instead of leaving Outreach.
   useEffect(() => {
     if (!phone) return undefined;
     const onPop = (): void => { if (pushed.current) { pushed.current = false; setDetailOpen(false); } };
@@ -186,7 +166,6 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
   // The two header checks. One runs at a time; the ref stops a second click in the same tick before the buttons are disabled.
   const [checking, setChecking] = useState<'inbox' | 'accepted' | null>(null);
   const [checksRefused, setChecksReadonly] = useState(false);
-  // Off up front on a view-only dashboard; a read-only answer to a click still turns them off as a fallback.
   const checksReadonly = checksRefused || !useActionsAvailable();
   const checkRunning = useRef(false);
   const runCheck = async (kind: 'inbox' | 'accepted'): Promise<void> => {
@@ -211,9 +190,6 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
       if (phone) setToast((shown) => (shown?.kind === 'loading' && shown.text.startsWith('Checking') ? null : shown));
     }
   };
-  // Skip: the person is accepted but you decided not to message them, so they become not_reached_out and leave the queue.
-  // From a draft row, an accepted person is cleared as accepted (which also retires the draft); anyone else just loses the draft.
-  // From a replied row, the reply is marked handled, so they leave the queue until they write again.
   const skip = async (personId: string, campaignId: string | undefined, rung: string): Promise<void> => {
     const name = all.find((entry) => entry.personId === personId)?.title ?? 'This person';
     const accepted = payload.rungs.groups.find((group) => group.rung === 'accepted_not_messaged')?.entries.find((entry) => entry.personId === personId);
@@ -260,7 +236,6 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
     refresh();
   };
 
-  // Triage keys act only on the open person and never send: R opens the same review dialog as the button.
   const onKey = useRef<(event: KeyboardEvent) => void>(() => undefined);
   onKey.current = (event) => {
     if (event.defaultPrevented || sending || isTypingTarget(event.target) || document.querySelector('[role="dialog"]') !== null) return;
@@ -282,7 +257,6 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
   const progress = triageProgress(sentTotal + snoozed.size, all.length);
   const position = current === null ? 0 : ids.indexOf(current.personId) + 1;
 
-  /** The open person's pane. On a phone it is the full-screen detail and gets its own header and docked actions. */
   const paneFor = (open: NonNullable<typeof current>, phonePane?: PhonePane): React.JSX.Element => (
     <PersonPane key={open.personId} personId={open.personId} mediaKey={open.mediaKey} snoozedAt={open.snoozedAt} title={open.title} subtitle={open.subtitle} score={open.score} rung={open.rung} readAlways={mode === 'all'} onSnooze={snooze} onSkip={open.rung === 'accepted_not_messaged' || open.rung === 'drafted_unsent' || open.rung === 'replied_awaiting' ? skip : undefined} campaignId={open.campaignId} memory={memory} focusNext={focusNext} onOpenPerson={onOpenPerson} locked={sending} onSendingChange={onPaneSending} onHoldChange={setHolding} onSent={sent} commands={commands} onToast={setToast} browserBusy={browserBusy} {...(phonePane === undefined ? {} : { phone: phonePane })} />
   );
@@ -394,7 +368,6 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
   );
 }
 
-/** Triage header: where you are, how much is done, and the keys. The keys only move around, read and open the review. */
 function TriageBar({ progress, sent, snoozedCount, position, count, disabled, onStep }: { progress: ReturnType<typeof triageProgress>; sent: number; snoozedCount: number; position: number; count: number; disabled: boolean; onStep: (delta: 1 | -1) => void }) {
   return (
     <div className="pane-swap surface-card space-y-2 rounded-2xl bg-surface px-4 py-3">
@@ -431,14 +404,9 @@ function SnoozedList({ rows, onWake, className = '' }: { rows: readonly SnoozedR
   );
 }
 
-/**
- * Every tracked conversation, newest first unless the reader asks otherwise. Same left column as the queue at desktop
- * widths; on a phone it is a plain vertical list, since swiping here would hide the search and sort controls.
- */
 function AllDirectory({ rows, currentId, search, onSearch, sort, onSort, onPick, phone = false }: {
   rows: readonly DirectoryEntry[]; currentId: string; search: string; onSearch: (value: string) => void;
   sort: DirectorySort; onSort: (value: DirectorySort) => void; onPick: (personId: string) => void;
-  /** Phone: search and sort share one row and each person is two lines, so the list is the page. */
   phone?: boolean;
 }) {
   const input = 'min-h-9 w-full rounded-lg border border-line bg-surface-2 px-2.5 text-sm text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11';
@@ -509,13 +477,8 @@ function AllDirectory({ rows, currentId, search, onSearch, sort, onSort, onPick,
   );
 }
 
-/**
- * The people who need you. From `lg` up it is the left column; below that it is one swipeable row, so the person you are
- * working on stays on the first screen instead of sitting under a list that scrolls inside the page.
- */
 function Queue({ groups, currentId, onPick, disabled, snoozed, onWake }: { groups: QueueGroup[]; currentId: string; onPick: (personId: string) => void; disabled: boolean; snoozed: readonly SnoozedRow[]; onWake: (personId: string) => void }) {
   const strip = useRef<HTMLDivElement>(null);
-  // The open person scrolls into view in the row; a no-op wherever the list is vertical.
   useEffect(() => {
     const node = strip.current;
     const open = node?.querySelector<HTMLElement>('[aria-current="true"]');
@@ -576,13 +539,8 @@ function Queue({ groups, currentId, onPick, disabled, snoozed, onWake }: { group
   );
 }
 
-/** What the phone's full-screen detail needs from the list around it. */
 interface PhonePane { onBack: () => void; position: number; count: number; onStep: (delta: 1 | -1) => void }
 
-/**
- * Phone: the page's controls on one 44px row. The Focused / All switch is all that stays on the page; checking the inbox and
- * accepted invites are occasional, so they sit behind ⋯ instead of taking three stacked rows of buttons.
- */
 function PhoneToolbar({ mode, onMode, count, checking, readonly, busyLabel, sending, onCheck }: {
   mode: 'focused' | 'all'; onMode: (next: 'focused' | 'all') => void; count: number;
   checking: 'inbox' | 'accepted' | null; readonly: boolean; busyLabel: string | null; sending: boolean; onCheck: (kind: 'inbox' | 'accepted') => void;
@@ -610,11 +568,6 @@ function PhoneToolbar({ mode, onMode, count, checking, readonly, busyLabel, send
   );
 }
 
-/**
- * Phone: the people who need you as one vertical list, a card per group with the people inside it as two-line rows. The
- * sideways row of 13rem cards hid every group but the first and clipped its headings; this shows what is waiting at a glance.
- * Tapping a person opens them full screen.
- */
 function PhoneQueue({ groups, onPick, snoozed, onWake }: { groups: QueueGroup[]; onPick: (personId: string) => void; snoozed: readonly SnoozedRow[]; onWake: (personId: string) => void }) {
   return (
     <div className="space-y-3">
@@ -653,10 +606,6 @@ function PhoneQueue({ groups, onPick, snoozed, onWake }: { groups: QueueGroup[];
   );
 }
 
-/**
- * Phone: a person opens as a full screen over the list, with its own header and the actions docked at the bottom. It sits above the
- * floating section bar (z-40) in the body, so nothing behind it competes for the thumb. Escape and the system Back close it.
- */
 function PhoneDetail({ onClose, children }: { onClose: () => void; children: React.ReactNode }) {
   const region = useRef<HTMLDivElement>(null);
   const close = useRef(onClose);
@@ -685,11 +634,8 @@ function PhoneDetail({ onClose, children }: { onClose: () => void; children: Rea
 }
 
 function PersonPane({ personId, mediaKey, title, subtitle, score, rung, readAlways, snoozedAt, onSnooze, onSkip, campaignId, memory, focusNext, onOpenPerson, locked, onSendingChange, onHoldChange, onSent, commands, onToast, browserBusy, phone }: {
-  /** Phone only: the pane is the full-screen detail, with its own compact header and the actions docked at the bottom. */
   phone?: PhonePane;
-  /** What holds the browser, or null: Read thread and draft waits for it. */
   browserBusy: string | null;
-  /** Speaks through Outreach's toast, which carries the Undo when a pick replaces the owner's text. */
   onToast: (toast: ToastMessage) => void;
   personId: string; mediaKey: string | null; snoozedAt: string | undefined; memory: { current: Map<string, PaneMemory> }; focusNext: { current: boolean }; title: string; subtitle: string; score: number | undefined; rung: QueueGroup['rung']; readAlways: boolean; locked: boolean; onSendingChange: (sending: boolean, name?: string) => void; onHoldChange: (holding: boolean) => void; onSent: (name: string, personId: string) => void; commands: { current: PaneCommands | null };
   onSnooze: (personId: string, days: number) => Promise<void>; onSkip: ((personId: string, campaignId: string | undefined, rung: string) => Promise<void>) | undefined; campaignId: string | undefined; onOpenPerson: ((personId: string) => void) | undefined;
@@ -702,18 +648,15 @@ function PersonPane({ personId, mediaKey, title, subtitle, score, rung, readAlwa
   const [text, setText] = useState<string | null>(kept?.text ?? null);
   const [cleared, setCleared] = useState(false);
   const [read, setRead] = useState<ReadAndDraftResult | null>(kept?.read ?? null);
-  /** The say-hi variant the draft came from. Kept while the text is edited, dropped by "Write my own", sent with the review. */
   const [variantId, setVariantId] = useState<string | null>(kept?.variantId ?? null);
   /** The variant whose answer last landed in the editor. The radio and the review always fall back to it, never to a pick that did not land. */
   const seededId = useRef<string | null>(kept?.variantId ?? null);
   /** The text that answer put in the editor. Editor text that differs from it is the owner's, and replacing it offers an Undo. */
   const seededText = useRef<string | null>(null);
-  /** Bumped when `seededId` changes, so the memory effect re-runs even when nothing else did. */
   const [seededTick, bumpSeeded] = useReducer((n: number) => n + 1, 0);
   const [filling, setFilling] = useState(false);
   const [personalizing, setPersonalizing] = useState(false);
   const [fillNote, setFillNote] = useState<string | null>(null);
-  /** The text of a Claude draft that failed the humanizer pass; the note shows only while the editor still holds exactly this. */
   const [unhumanizedText, setUnhumanizedText] = useState<string | null>(null);
   const [unfilled, setUnfilled] = useState<readonly string[]>([]);
   const [pickerReady, setPickerReady] = useState(false);
@@ -732,7 +675,6 @@ function PersonPane({ personId, mediaKey, title, subtitle, score, rung, readAlwa
   const [busy, setBusy] = useState(false);
   const [snoozing, setSnoozing] = useState(false);
   const [refusedReadonly, setReadonly] = useState(false);
-  // View-only up front when the server has no actions; a read-only answer still flips it as a fallback.
   const actionsAvailable = useActionsAvailable();
   const readonly = refusedReadonly || !actionsAvailable;
   const [actionError, setActionError] = useState<ActionError | null>(null);
@@ -759,11 +701,9 @@ function PersonPane({ personId, mediaKey, title, subtitle, score, rung, readAlwa
   }
   const flow = flowRef.current;
   const { review, reviewing, sending, error: reviewError } = flow.state;
-  // The name is the review's recipient, the same one "Sent to" will use.
   useEffect(() => { onSendingChange(sending, flow.state.review?.recipient.name); }, [sending, onSendingChange]); // eslint-disable-line react-hooks/exhaustive-deps
   // This pane can disappear mid-send (the queue moves on); never leave the queue locked behind it.
   useEffect(() => () => onSendingChange(false), [onSendingChange]);
-  // An unconfirmed or stale outcome keeps this person open (its dialog is up) until the owner closes it.
   const holding = sending || flow.state.locked;
   useEffect(() => { onHoldChange(holding); }, [holding, onHoldChange]);
   useEffect(() => () => onHoldChange(false), [onHoldChange]);
@@ -779,7 +719,6 @@ function PersonPane({ personId, mediaKey, title, subtitle, score, rung, readAlwa
     return described;
   };
 
-  // Courtesy checks while typing; the server decides again at review and at send.
   useEffect(() => {
     if (draft === null || !actionsAvailable) { setCheck(null); return undefined; }
     let live = true;
@@ -840,7 +779,6 @@ function PersonPane({ personId, mediaKey, title, subtitle, score, rung, readAlwa
     const editsAtStart = edits.current;
     try {
       const result = await postJson<ReadAndDraftResult>(`${base}/read-and-draft`, {});
-      // Show the thread that was just read either way.
       setRead(result);
       const seed = draftSeed(result, editsAtStart, edits.current, flow.state.reviewing || flow.sending);
       if (seed !== null) {
@@ -858,7 +796,6 @@ function PersonPane({ personId, mediaKey, title, subtitle, score, rung, readAlwa
     }
   };
 
-  /** Fill the picked variant (or have Claude personalize it) into the editor. Typing since the request started wins over the answer. */
   const fillFrom = async (path: 'variant-draft' | 'personalize', id: string): Promise<void> => {
     const seq = ++fillSeq.current;
     const editsAtStart = edits.current;
@@ -866,7 +803,6 @@ function PersonPane({ personId, mediaKey, title, subtitle, score, rung, readAlwa
     setFillNote(null);
     setFilling(path === 'variant-draft');
     setPersonalizing(path === 'personalize');
-    // What is on screen now, so an answer that replaces the owner's own text can be undone.
     const before = { text: draft, variantId: seededId.current, seededText: seededText.current, unfilled };
     // Personalize reworks what the owner has in the editor (hand-filled tokens included), not the bare template.
     const ownText = path === 'personalize' && draft !== null && draft.trim() !== '' ? { text: draft } : {};
@@ -875,7 +811,6 @@ function PersonPane({ personId, mediaKey, title, subtitle, score, rung, readAlwa
       if (seq !== fillSeq.current) return;
       const seed = variantSeed(result, editsAtStart, edits.current, flow.state.reviewing || flow.sending);
       if (seed === null) {
-        // The answer was dropped: the text is still whatever last landed (plus the owner's edits), so the radio goes back to that.
         setVariantId(seededId.current);
         setFillNote('Your edits were kept');
       } else {
@@ -897,14 +832,12 @@ function PersonPane({ personId, mediaKey, title, subtitle, score, rung, readAlwa
     } catch (err) {
       if (seq === fillSeq.current) {
         setActionError(fail(err));
-        // A pick that did not fill anything is not a pick.
         setVariantId(seededId.current);
       }
     } finally {
       if (seq === fillSeq.current) { setFilling(false); setPersonalizing(false); }
     }
   };
-  /** Undo of a replacement: the owner's text, and the variant it came from, come back. Anything still on its way is dropped. */
   const restore = (previous: { text: string | null; variantId: string | null; seededText: string | null; unfilled: readonly string[] }): void => {
     if (flow.state.reviewing || flow.sending) return;
     fillSeq.current += 1;
@@ -927,7 +860,6 @@ function PersonPane({ personId, mediaKey, title, subtitle, score, rung, readAlwa
     if (variantId === null || reviewing || sending || readonly) return;
     void fillFrom('personalize', variantId);
   };
-  /** "Write my own" / "Clear and start over": the text becomes the owner's, so the variant, any answer still on its way and the fill notes go too, and a saved draft is deleted. */
   const writeOwn = async (): Promise<void> => {
     if (reviewing || sending) return;
     // A saved draft is deleted, not just hidden: the server drops it and cancels any approval still waiting on it.
@@ -950,7 +882,6 @@ function PersonPane({ personId, mediaKey, title, subtitle, score, rung, readAlwa
   // The variant whose answer is in the editor, never a pick still on its way: the send must count toward the text it carries.
   const startReview = (): void => { if (draft !== null) void flow.start(draft, seededId.current ?? undefined); };
 
-  // Eligible for someone accepted who has nothing to say yet, or whose saved draft the owner has not touched (picking a variant then replaces it). Typing over a saved draft, or starting their own text, takes the picker away.
   const untouchedSaved = savedDraft !== null && variantId === null && (text === null || text === savedDraft.text);
   const pickerEligible = rung === 'accepted_not_messaged' && data !== null && !cleared && (untouchedSaved || draft === null || draft.trim() === '' || variantId !== null);
   const stillOpen = unfilled.filter((token) => draft !== null && draft.includes(token));
@@ -971,7 +902,6 @@ function PersonPane({ personId, mediaKey, title, subtitle, score, rung, readAlwa
 
   const phoneMessages = convo?.messages.length ?? 0;
   const isPhonePane = phone !== undefined;
-  // The detail opens on the newest message, like any messaging app: the thread flows in the page, so the page scrolls to its end.
   useEffect(() => {
     if (!isPhonePane) return;
     const scroller = headingRef.current?.closest<HTMLElement>('[data-phone-scroll]');
@@ -981,6 +911,48 @@ function PersonPane({ personId, mediaKey, title, subtitle, score, rung, readAlwa
   const headline = isPhonePane ? data?.person?.headline?.trim() ?? '' : '';
   const company = isPhonePane ? data?.person?.company?.trim() ?? '' : '';
   const role = headline !== '' ? headline : company !== '' ? company : subtitle;
+
+  const composeProps: ComposeViewProps = {
+    name: title,
+    waiting,
+    draft,
+    check,
+    busy: busy || reviewing,
+    filling: filling || personalizing,
+    editLocked: reviewing || sending,
+    readonly,
+    browserBusy,
+    error: actionError,
+    onRead: () => void readAndDraft(),
+    onChange: edit,
+    onWriteOwn: writeOwn,
+    onReview: startReview,
+    reviewRef: reviewButton,
+    pickerReady,
+    notHumanized: draft !== null && draft === unhumanizedText,
+    picker: pickerEligible ? (
+      <SayHiSlot
+        selected={variantId}
+        busy={reviewing || sending || personalizing}
+        readonly={readonly}
+        personalizing={personalizing}
+        onPick={pickVariant}
+        onPersonalize={personalize}
+        onReady={setPickerReady}
+      >
+        {filling ? <p>Filling…</p> : null}
+        {!filling && !personalizing && fillNote !== null ? <p>{fillNote}</p> : null}
+        {stillOpen.length === 0 ? null : <p className="font-bold text-coral-ink">Fill in {stillOpen.join(' and ')} before sending</p>}
+      </SayHiSlot>
+    ) : undefined,
+  };
+  const reviewDialog = (
+    <AnimatePresence>
+      {review === null || readonly || sending ? null : (
+        <ReviewDialog key="review" review={review} sending={sending} error={reviewError} onConfirm={() => void flow.confirm()} onCancel={() => { flow.cancel(); setTimeout(() => reviewButton.current?.focus(), 0); }} />
+      )}
+    </AnimatePresence>
+  );
 
   if (phone !== undefined) {
     const stepButton = 'inline-flex h-11 w-9 shrink-0 items-center justify-center rounded-full text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40 active:bg-surface-2';
@@ -1016,38 +988,7 @@ function PersonPane({ personId, mediaKey, title, subtitle, score, rung, readAlwa
             {data === null && error === null ? <p className="text-sm text-ink-muted">Loading…</p> : null}
             {convo === null ? null : <ThreadView name={title} conversation={convo} flow />}
             <ComposeView
-              name={title}
-              waiting={waiting}
-              draft={draft}
-              check={check}
-              busy={busy || reviewing}
-              filling={filling || personalizing}
-              editLocked={reviewing || sending}
-              readonly={readonly}
-              browserBusy={browserBusy}
-              error={actionError}
-              onRead={() => void readAndDraft()}
-              onChange={edit}
-              onWriteOwn={writeOwn}
-              onReview={startReview}
-              reviewRef={reviewButton}
-              pickerReady={pickerReady}
-              notHumanized={draft !== null && draft === unhumanizedText}
-              picker={pickerEligible ? (
-                <SayHiSlot
-                  selected={variantId}
-                  busy={reviewing || sending || personalizing}
-                  readonly={readonly}
-                  personalizing={personalizing}
-                  onPick={pickVariant}
-                  onPersonalize={personalize}
-                  onReady={setPickerReady}
-                >
-                  {filling ? <p>Filling…</p> : null}
-                  {!filling && !personalizing && fillNote !== null ? <p>{fillNote}</p> : null}
-                  {stillOpen.length === 0 ? null : <p className="font-bold text-coral-ink">Fill in {stillOpen.join(' and ')} before sending</p>}
-                </SayHiSlot>
-              ) : undefined}
+              {...composeProps}
               dock={{
                 menuTitle: 'Not now',
                 menu: (close) => {
@@ -1069,11 +1010,7 @@ function PersonPane({ personId, mediaKey, title, subtitle, score, rung, readAlwa
             />
           </div>
         </section>
-        <AnimatePresence>
-          {review === null || readonly || sending ? null : (
-            <ReviewDialog key="review" review={review} sending={sending} error={reviewError} onConfirm={() => void flow.confirm()} onCancel={() => { flow.cancel(); setTimeout(() => reviewButton.current?.focus(), 0); }} />
-          )}
-        </AnimatePresence>
+        {reviewDialog}
       </>
     );
   }
@@ -1086,107 +1023,53 @@ function PersonPane({ personId, mediaKey, title, subtitle, score, rung, readAlwa
           <div className="min-w-0 flex-1">
             <div className="flex min-w-0 items-start gap-3">
               <h2 ref={headingRef} tabIndex={-1} className="min-w-0 flex-1 break-words text-xl font-extrabold leading-tight text-ink outline-none">{title}</h2>
-              {/* Going to the person is navigation, so it sits with their name instead of among the actions on them. */}
               {onOpenPerson === undefined ? null : <button type="button" disabled={locked} className="-mr-1 inline-flex h-7 flex-none items-center rounded-md px-1 text-sm font-bold text-accent-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 [@media(hover:hover)_and_(pointer:fine)]:hover:underline pointer-coarse:h-11" onClick={() => onOpenPerson(personId)}>Open person →</button>}
             </div>
             <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
               <small className="min-w-0 break-words text-ink-muted">{subtitle}</small>
               {snoozedAt === undefined ? null : <span className="rounded-full bg-sun-soft px-2 py-0.5 text-xs font-bold text-sun-ink">{snoozedLabel(snoozedAt)}</span>}
             </div>
-            {/* The campaign this person came from: one quiet line, now that the side card is gone. */}
             {campaignLine === null ? null : <p data-campaign-line className="mt-0.5 truncate text-xs text-ink-muted">{campaignLine}</p>}
-            {/* Your own note on this person, the context you wrote down, kept in view while drafting (two lines, the rest on hover). */}
             {note === null ? null : <p data-person-note title={note} className="mt-1.5 line-clamp-2 rounded-lg bg-surface-2 px-2 py-1 text-xs text-ink-muted"><span className="font-bold text-ink">Your note</span> {note}</p>}
           </div>
         </div>
         {error === null ? null : <p className="text-sm text-coral-ink">{error}</p>}
         {data === null && error === null ? <p className="text-sm text-ink-muted">Loading…</p> : null}
         {convo === null ? null : <ThreadView name={title} conversation={convo} />}
-        <ComposeView
-          name={title}
-          waiting={waiting}
-          draft={draft}
-          check={check}
-          busy={busy || reviewing}
-          filling={filling || personalizing}
-          editLocked={reviewing || sending}
-          readonly={readonly}
-          browserBusy={browserBusy}
-          error={actionError}
-          onRead={() => void readAndDraft()}
-          onChange={edit}
-          onWriteOwn={writeOwn}
-          onReview={startReview}
-          reviewRef={reviewButton}
-          pickerReady={pickerReady}
-          notHumanized={draft !== null && draft === unhumanizedText}
-          picker={pickerEligible ? (
-            <SayHiSlot
-              selected={variantId}
-              busy={reviewing || sending || personalizing}
-              readonly={readonly}
-              personalizing={personalizing}
-              onPick={pickVariant}
-              onPersonalize={personalize}
-              onReady={setPickerReady}
-            >
-              {filling ? <p>Filling…</p> : null}
-              {!filling && !personalizing && fillNote !== null ? <p>{fillNote}</p> : null}
-              {stillOpen.length === 0 ? null : <p className="font-bold text-coral-ink">Fill in {stillOpen.join(' and ')} before sending</p>}
-            </SayHiSlot>
-          ) : undefined}
-        >
+        <ComposeView {...composeProps}>
           <SnoozeGroup disabled={locked || snoozing || reviewing || sending} onSnooze={(days) => void snoozeFor(days)} />
           {onSkip === undefined ? null : <button type="button" className={SECONDARY_BUTTON} disabled={locked || snoozing || reviewing || sending} onClick={() => void skipPerson()}>Skip</button>}
         </ComposeView>
       </section>
-      <AnimatePresence>
-        {/* A send in flight closes the dialog: the toast shows the progress, and a failure brings the dialog back with its error. */}
-        {review === null || readonly || sending ? null : (
-          <ReviewDialog key="review" review={review} sending={sending} error={reviewError} onConfirm={() => void flow.confirm()} onCancel={() => { flow.cancel(); setTimeout(() => reviewButton.current?.focus(), 0); }} />
-        )}
-      </AnimatePresence>
+      {reviewDialog}
     </>
   );
 }
 
 export interface ComposeViewProps {
   name: string;
-  /** A reply is waiting for this person. */
   waiting: boolean;
   draft: string | null;
   check: DraftCheck | null;
   checks?: readonly string[];
   busy: boolean;
-  /** The message must not change right now (review requested or send in flight). */
   editLocked?: boolean;
-  /** A pick or a Personalize is about to replace the text: Review waits for it. */
   filling?: boolean;
   readonly: boolean;
-  /** What holds the browser, or null. Read thread and draft needs the browser and waits; Review and send does not. */
   browserBusy?: string | null;
   error: ActionError | null;
   onRead: () => void;
   onChange: (text: string) => void;
   onWriteOwn: () => void;
   onReview: () => void;
-  /** Lets the owner put focus back on "Review and send" when the review closes. */
   reviewRef?: Ref<HTMLButtonElement>;
-  /** The say-hi variant picker, for an accepted person with nothing prepared. */
   picker?: React.ReactNode;
-  /** The picker has variants to show, so the empty-state hint points at them. */
   pickerReady?: boolean;
-  /** Claude's draft failed the humanizer pass: it is shown as it came, and sending it unchanged is refused. */
   notHumanized?: boolean;
   children?: React.ReactNode;
-  /**
-   * Phone: the actions leave the card and dock at the bottom of the screen, in thumb reach, as one primary action and a ⋯ for the rest.
-   * `menu` fills the sheet that ⋯ opens. Without it the draft area is the card it has always been.
-   */
   dock?: { menu: (close: () => void) => React.ReactNode; menuTitle: string };
 }
 
-/** The draft area: read the thread, edit, and start the review. Pure, so it renders from props. */
 export function ComposeView({ name, waiting, draft, check, checks, busy, editLocked = false, filling = false, readonly, browserBusy = null, error, onRead, onChange, onWriteOwn, onReview, reviewRef, picker, pickerReady = false, notHumanized = false, children, dock }: ComposeViewProps) {
   const gate = canReview(check, busy || filling || editLocked);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -1259,24 +1142,15 @@ export function ComposeView({ name, waiting, draft, check, checks, busy, editLoc
       {readonly ? <p role="status" className="mt-2 text-sm text-coral-ink">{READONLY_TEXT}</p> : null}
       {readonly || draft === null || draft.trim() === '' || gate.reason === null || check === null ? null : <p className="pane-swap mt-2 text-xs text-ink">{gate.reason}</p>}
       {error === null || readonly ? null : <p role="alert" className="pane-swap mt-2 text-sm text-coral-ink">{error.text}</p>}
-      {/* Only with a draft on screen: before there is one, nothing could be sent anyway. */}
       {draft === null ? null : <p className="mt-2 text-xs text-ink-muted">Nothing sends until you confirm {name} in the review.</p>}
     </div>
   );
 }
 
-/** The variants as last fetched, so a person's pane can draw the picker on its first render. */
 let lastVariants: VariantsPayload | null = null;
 
-/**
- * The picker and its status line. It lives in its own component so the variants are fetched only while the picker
- * can be shown: the hook cannot be called conditionally in the pane. The status region is always in the page, so a
- * screen reader hears what is added to it.
- */
 function SayHiSlot({ children, onReady, ...picker }: Omit<React.ComponentProps<typeof SayHiPicker>, 'variants'> & { children: React.ReactNode; onReady: (ready: boolean) => void }) {
   const { data } = useEndpoint<VariantsPayload>('/api/variants');
-  // The pane remounts for every person, and each mount used to wait for its own fetch before the picker could draw.
-  // The last answer is shown at once and the fetch only refreshes it.
   if (data !== null) lastVariants = data;
   const variants = orderFirstMessageVariants((data ?? lastVariants)?.variants ?? []);
   const ready = variants.length > 0;
@@ -1296,15 +1170,8 @@ function SayHiSlot({ children, onReady, ...picker }: Omit<React.ComponentProps<t
 
 const SENTIMENT_CHIP = { positive: 'bg-mint-soft text-mint-ink', neutral: 'bg-surface-2 text-ink-muted', negative: 'bg-coral-soft text-coral-ink' } as const;
 
-/**
- * The conversation so far. With a saved thread it is the whole conversation as read; otherwise it is your sends plus
- * any reply known only from the inbox preview, which is marked as such since reading the whole thread marks it seen.
- * Only real messages are shown, with the overall sentiment of the thread once it has been rated.
- */
 export function ThreadView({ name, conversation: convo, flow = false }: { name: string; conversation: Conversation; /** Phone: the bubbles flow in the page (the screen scrolls) instead of in a box of their own. */ flow?: boolean }) {
   const preview = convo.messages.some((bubble) => bubble.unopened);
-  // The bubbles sit in a window that grows with the screen (a floor and a ceiling), so the actions under it stay on the first
-  // screen; it opens on the newest. Once there is more above, the top edge fades instead of cutting a bubble mid-line.
   const windowRef = useRef<HTMLDivElement>(null);
   const [more, setMore] = useState(false);
   const count = convo.messages.length;
@@ -1368,7 +1235,6 @@ export function ThreadView({ name, conversation: convo, flow = false }: { name: 
   );
 }
 
-/** "Snoozed from Tue": the weekday keeps it short, and the tag stays for two weeks after the snooze ends. */
 function snoozedLabel(at: string): string {
   return `Snoozed from ${new Date(at).toLocaleDateString('en-US', { weekday: 'short' })}`;
 }

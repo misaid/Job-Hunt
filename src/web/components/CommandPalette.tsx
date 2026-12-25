@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Command } from 'cmdk';
 import { BarChart3, Briefcase, Columns3, CornerDownLeft, HelpCircle, Megaphone, Search, Send, Settings, User, Users, X, type LucideIcon } from 'lucide-react';
 import { useEndpoint } from '@/lib/api';
@@ -8,10 +8,8 @@ import { GROUP_ORDER, shortcuts, searchEntries, type PaletteData, type PaletteEn
 import type { CampaignsPayload, JobsPayload, PeoplePayload } from '../../shared/api-contract';
 
 interface Props {
-  /** 'help' opens straight on the shortcut sheet. */
   initial: 'search' | 'help';
   onClose: () => void;
-  /** Called after the sheet closes, with where to go. Navigation only. */
   onPick: (target: PaletteTarget) => void;
 }
 
@@ -19,15 +17,12 @@ const GROUP_ICON: Record<(typeof GROUP_ORDER)[number], LucideIcon> = { 'Go to': 
 const TAB_ICON: Record<string, LucideIcon> = { board: Columns3, outreach: Send, campaigns: Megaphone, people: Users, insights: BarChart3, settings: Settings };
 const kbdClass = 'rounded-md border border-line bg-surface-2 px-1.5 py-0.5 text-[11px] font-bold leading-none text-ink-muted';
 
-/** Search-and-jump palette plus the shortcut sheet. Lazy-loaded: it stays out of the first load. */
 export default function CommandPalette({ initial, onClose, onPick }: Props) {
   const brand = useBrand();
   const [mode, setMode] = useState<'search' | 'help'>(initial);
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
   const dialog = useRef<HTMLDivElement>(null);
-  const uid = useId();
-  // The records come from the endpoints the tabs already use; nothing new is asked of the server.
   const jobs = useEndpoint<JobsPayload>('/api/jobs');
   const people = useEndpoint<PeoplePayload>('/api/people');
   const campaigns = useEndpoint<CampaignsPayload>('/api/campaigns');
@@ -40,7 +35,6 @@ export default function CommandPalette({ initial, onClose, onPick }: Props) {
   const entries = useMemo(() => searchEntries(query, data), [query, data]);
 
   useModalFocus(dialog, { initialFocus: '[data-autofocus]', onEscape: onClose });
-  // Switching sheets moves focus to the new sheet's first control.
   useEffect(() => { dialog.current?.querySelector<HTMLElement>('[data-autofocus]')?.focus(); }, [mode]);
   useEffect(() => { setActive(0); }, [query]);
 

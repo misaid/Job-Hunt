@@ -9,13 +9,6 @@ export interface EmptyStateProps {
   className?: string;
 }
 
-/**
- * The whole-page empty state — a tab with no data at all, not a filtered-down
- * result. A bare line of muted text read as unfinished on a wide screen: one
- * sentence floating with nothing around it. This gives every such screen the
- * same quiet, deliberate shape (icon, heading, one line of help) instead of
- * leaving each view to invent its own.
- */
 export function EmptyState({ icon, title, description, className }: EmptyStateProps) {
   return (
     <div
@@ -35,10 +28,6 @@ export function EmptyState({ icon, title, description, className }: EmptyStatePr
   );
 }
 
-/**
- * The empty result of a search or filter, as opposed to a tab with no data at all. It says what happened in one line and
- * offers the way out (the same reset as the filter bar's "clear"), so a dead end is one click from a list again.
- */
 export function FilterEmptyState({ message, onClear, className }: { message: string; onClear: () => void; className?: string }) {
   return (
     <div

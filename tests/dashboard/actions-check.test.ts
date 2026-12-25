@@ -1,9 +1,4 @@
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { StateFile } from '../../src/store/state.js';
-import { Store } from '../../src/store/repository.js';
+import { beforeEach, describe, expect, it } from 'vitest';
 import type { Deps } from '../../src/deps.js';
 import { BrowserMutex } from '../../src/runtime/browser-mutex.js';
 import { createDashboardActions } from '../../src/dashboard/actions-impl.js';
@@ -14,8 +9,11 @@ import { prepareMessage, sendMessage } from '../../src/tools/actions.js';
 import { withFullThreadRead } from '../helpers/thread-fakes.js';
 import { summarizeSync } from '../../src/web/lib/checks.js';
 import { sendGuardedDeps } from '../../src/scheduler/runner.js';
+import { useTempStore } from '../helpers/temp.js';
+import { testDeps } from '../helpers/deps.js';
 
-let dir: string;
+let clock = new Date('2026-10-19T12:00:00Z');
+const tmp = useTempStore(() => clock);
 let deps: Deps;
 let mutex: BrowserMutex;
 let reads: string[];
@@ -29,8 +27,7 @@ let personId: string;
 let campaignId: string;
 
 beforeEach(() => {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lmcp-'));
-  const clock = new Date('2026-10-19T12:00:00Z');
+  clock = new Date('2026-10-19T12:00:00Z');
   reads = [];
   readError = null;
   hold = null;
@@ -39,8 +36,8 @@ beforeEach(() => {
   labelsSeen = [];
   thread = [{ direction: 'out', text: 'Hi Dana' }, { direction: 'in', text: 'Interested, tell me more' }];
   mutex = new BrowserMutex();
-  const store = new Store({ stateFile: new StateFile(path.join(dir, 'state.json')), now: () => clock });
-  deps = {
+  const store = tmp.store;
+  deps = testDeps({
     store,
     browser: withFullThreadRead({
       readThread: async (slug: string) => {
@@ -59,12 +56,10 @@ beforeEach(() => {
         labelsSeen.push(mutex.current());
         return inboxRows;
       },
-    }) as never,
-    config: { dataDir: dir, jobhuntDir: dir, requireHumanizer: false } as never,
+    }),
+    config: { dataDir: tmp.dir, jobhuntDir: tmp.dir, requireHumanizer: false },
     now: () => clock,
-    sleep: async () => undefined,
-    random: () => 0.5,
-  };
+  });
   const campaign = store.createCampaign({ company: 'Acme', roleTitle: 'Staff Engineer', jobDescription: 'Build.' });
   campaignId = campaign.id;
   const person = store.upsertPerson({
@@ -78,7 +73,6 @@ beforeEach(() => {
   });
   store.appendInteraction({ type: 'message_sent', personId: person.id, campaignId: campaign.id, text: 'Hi Dana' });
 });
-afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 const make = () => createDashboardActions(deps, { mutex });
 

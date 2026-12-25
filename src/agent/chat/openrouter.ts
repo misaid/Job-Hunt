@@ -1,18 +1,16 @@
 import type { ClaudeRunner, ClaudeUsage } from '../claude-draft.js';
 import { redact } from './config.js';
+import { errorText } from '../../util.js';
 
 /**
  * OpenRouter client for the dashboard chat agent. Plain `fetch`, non-streaming completions.
  *
- * API references (checked 2026-11-24):
- * - Chat completions + usage accounting: https://openrouter.ai/docs/guides/guides/usage-accounting
- *   (the response `usage` carries prompt_tokens, completion_tokens and `cost` in credits/USD; docs now say
- *   usage is always included and `usage: { include: true }` is deprecated, but it is still accepted and harmless)
- * - Key check: GET https://openrouter.ai/api/v1/key  https://openrouter.ai/docs/api-reference/limits
- *   (401 for a bad key; the docs do not spell out the invalid-key status, so any non-2xx counts as not ok)
- * - Models: GET https://openrouter.ai/api/v1/models  https://openrouter.ai/docs/api-reference/list-available-models
+ * - Usage accounting: https://openrouter.ai/docs/guides/guides/usage-accounting
+ *   (`usage` carries prompt_tokens, completion_tokens and `cost` in USD; `usage: { include: true }` is deprecated but still accepted)
+ * - Key check: GET https://openrouter.ai/api/v1/key (401 for a bad key; any non-2xx counts as not ok)
+ * - Models: GET https://openrouter.ai/api/v1/models
  *   (`pricing.prompt` / `pricing.completion` are USD-per-token strings, "-1" for dynamic routers;
- *   `supported_parameters` is a string array that includes "tools" for tool-calling models)
+ *   `supported_parameters` includes "tools" for tool-calling models)
  *
  * The key never leaves this module: every message built from a caught error, a response body or a status
  * goes through `redact(text, key)`, and a ModelError carries no `cause`.
@@ -117,7 +115,7 @@ async function send(fetchImpl: typeof fetch, key: string, path: string, init: Re
     });
   } catch (err) {
     if (signal?.aborted) throw aborted();
-    const text = redact(err instanceof Error ? err.message : String(err), key).slice(0, 200);
+    const text = redact(errorText(err), key).slice(0, 200);
     throw new ModelError(`Could not reach OpenRouter (${text}). Check the connection, then retry.`, 'network');
   }
   if (!res.ok) throw await httpError(res, key);
@@ -188,7 +186,6 @@ export interface ModelInfo {
   completionPerMillion: number;
 }
 
-/** USD per token string to USD per million tokens; null when the price is unknown (negative or not a number). */
 function perMillion(v: unknown): number | null {
   const n = typeof v === 'string' || typeof v === 'number' ? Number(v) : NaN;
   if (!Number.isFinite(n) || n < 0) return null;

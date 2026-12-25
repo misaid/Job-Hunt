@@ -25,8 +25,6 @@
   var CAPTCHA_SELECTOR = '.g-recaptcha, iframe[src*=recaptcha], iframe[src*=hcaptcha], [class*=captcha], iframe[src*="challenges.cloudflare"], [data-sitekey]';
   var HANDOFF_SKIP_TYPES = ['hidden', 'submit', 'button', 'image', 'reset', 'password'];
 
-  // ---------------------------------------------------------------- helpers
-
   function cleanText(s) {
     return String(s || '').replace(/\s+/g, ' ').trim().slice(0, MAX_LABEL);
   }
@@ -118,7 +116,6 @@
     return 'generic';
   }
 
-  // ---------------------------------------------------------------- LinkedIn Easy Apply
   //
   // LinkedIn opens one of two dialogs. The older one sits in an open shadow root (#interop-outlet) as role="dialog"; the redesigned one
   // is a native <dialog> holding an Easy Apply screen, with no attributes on its buttons. How each is told apart follows the measured
@@ -156,7 +153,6 @@
     return !footer || footer.querySelectorAll('button').length < 2;
   }
 
-  // ---------------------------------------------------------------- Indeed
   //
   // Indeed's own form runs on smartapply.indeed.com, one module per step. Its step names, question wrappers and field names follow the
   // public flow maps of juliannichollsc/gary (Apache-2.0), mk-knight23/mk-autoapply (MIT) and kacigaya/candibot (MIT).
@@ -259,8 +255,6 @@
     }
     return {};
   }
-
-  // ---------------------------------------------------------------- labelHint
 
   function hintWorkday(el) {
     var wrap = closestDeep(el, '[data-automation-id^="formField"]');
@@ -395,8 +389,6 @@
     }
     return cleanText(out);
   }
-
-  // ---------------------------------------------------------------- detect
 
   /** Visible page text (no scripts or styles, not our own panel), capped. */
   function pageText(doc) {

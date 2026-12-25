@@ -1,42 +1,32 @@
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { mergeConversation } from '../../src/domain/conversation.js';
-import { StateFile } from '../../src/store/state.js';
+import { SqliteStateStore } from '../../src/store/sqlite-state.js';
 import { Store } from '../../src/store/repository.js';
 import { sanitizeImport } from '../../src/store/import.js';
 import { todayRungs } from '../../src/domain/analytics.js';
 import { isDatedContact } from '../../src/domain/contact.js';
 import { followUpStatus } from '../../src/domain/followup.js';
 import type { Interaction, ThreadMessage } from '../../src/types.js';
+import { saveThread } from '../helpers/thread-fakes.js';
+import { useTempStore } from '../helpers/temp.js';
 
-let dir: string;
-let store: Store;
-let statePath: string;
+const tmp = useTempStore(() => new Date('2026-11-24T15:00:00Z'));
 
-beforeEach(() => {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lmcp-'));
-  statePath = path.join(dir, 'state.json');
-  store = new Store({ stateFile: new StateFile(statePath), now: () => new Date('2026-11-24T15:00:00Z') });
-});
-afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
-
-const person = () => store.upsertPerson({ profileSlug: 'dana', name: 'Dana Reed', headline: '', company: 'Acme', profileUrl: 'https://www.linkedin.com/in/dana/', degree: 1 });
-const sendsOf = (personId: string): Interaction[] => store.raw().interactions.filter((i) => i.personId === personId && i.type === 'message_sent');
-const externalsOf = (personId: string): Interaction[] => store.raw().interactions.filter((i) => i.personId === personId && i.type === 'message_external');
+const person = () => tmp.store.upsertPerson({ profileSlug: 'dana', name: 'Dana Reed', headline: '', company: 'Acme', profileUrl: 'https://www.linkedin.com/in/dana/', degree: 1 });
+const sendsOf = (personId: string): Interaction[] => tmp.store.raw().interactions.filter((i) => i.personId === personId && i.type === 'message_sent');
+const externalsOf = (personId: string): Interaction[] => tmp.store.raw().interactions.filter((i) => i.personId === personId && i.type === 'message_external');
 const sync = (personId: string, scraped: ThreadMessage[], reachedTop = true) => {
-  const p = store.getPerson(personId);
-  return store.applyConversationSync(personId, mergeConversation(p.thread?.messages ?? [], scraped, sendsOf(personId), { reachedTop }));
+  const p = tmp.store.getPerson(personId);
+  return tmp.store.applyConversationSync(personId, mergeConversation(p.thread?.messages ?? [], scraped, sendsOf(personId), { reachedTop }));
 };
 
 describe('applyConversationSync', () => {
   it('replaces the mirror with the merge and stamps readAt from the store clock', () => {
     const p = person();
-    store.saveThread(p.id, [{ direction: 'in', text: 'old' }]);
+    saveThread(tmp.store, p.id, [{ direction: 'in', text: 'old' }]);
     const result = sync(p.id, [{ direction: 'in', text: 'Hello' }, { direction: 'out', text: 'Hi Dana' }]);
     expect(result).toEqual({ recorded: 1 });
-    const thread = store.getPerson(p.id).thread!;
+    const thread = tmp.store.getPerson(p.id).thread!;
     expect(thread.readAt).toBe('2026-11-24T15:00:00.000Z');
     expect(thread.messages.map((m) => m.text)).toEqual(['Hello', 'Hi Dana']);
     expect(thread.messages.every((m) => m.id !== undefined)).toBe(true);
@@ -50,7 +40,7 @@ describe('applyConversationSync', () => {
     const externals = externalsOf(p.id);
     expect(externals).toHaveLength(1);
     expect(externals[0]).toMatchObject({ type: 'message_external', outcome: 'ok', text: 'Sent from my phone', personId: p.id });
-    expect(externals[0]!.threadKey).toBe(store.getPerson(p.id).thread!.messages[1]!.id);
+    expect(externals[0]!.threadKey).toBe(tmp.store.getPerson(p.id).thread!.messages[1]!.id);
     expect(externals[0]!.campaignId).toBeUndefined();
     expect(externals[0]!.approvalId).toBeUndefined();
   });
@@ -80,12 +70,12 @@ describe('applyConversationSync', () => {
 
   it('never creates or edits a message_sent, and links app sends without touching them', () => {
     const p = person();
-    const sent = store.appendInteraction({ type: 'message_sent', personId: p.id, text: 'Hi Dana', outcome: 'ok' });
+    const sent = tmp.store.appendInteraction({ type: 'message_sent', personId: p.id, text: 'Hi Dana', outcome: 'ok' });
     const before = JSON.stringify(sendsOf(p.id));
     sync(p.id, [{ direction: 'out', text: 'Hi Dana' }, { direction: 'out', text: 'Outside note' }]);
     expect(JSON.stringify(sendsOf(p.id))).toBe(before);
     expect(sendsOf(p.id)).toHaveLength(1);
-    const linked = store.getPerson(p.id).thread!.messages[0]!;
+    const linked = tmp.store.getPerson(p.id).thread!.messages[0]!;
     expect(linked).toMatchObject({ source: 'app', interactionId: sent.id });
     expect(externalsOf(p.id).map((i) => i.text)).toEqual(['Outside note']);
   });
@@ -93,28 +83,28 @@ describe('applyConversationSync', () => {
   it('skips a message whose id is already recorded as an external threadKey', () => {
     const p = person();
     sync(p.id, [{ direction: 'out', text: 'Sent from my phone' }]);
-    const id = store.getPerson(p.id).thread!.messages[0]!.id!;
+    const id = tmp.store.getPerson(p.id).thread!.messages[0]!.id!;
     // A fresh mirror (as after a manual wipe) still must not re-record the same message.
-    store.saveThread(p.id, []);
+    saveThread(tmp.store, p.id, []);
     expect(sync(p.id, [{ direction: 'out', text: 'Sent from my phone' }])).toEqual({ recorded: 0 });
     expect(externalsOf(p.id).map((i) => i.threadKey)).toEqual([id]);
   });
 
   it('skips a message with the same text as a recorded outside send when its id was already in the mirror (ids shifted)', () => {
     const p = person();
-    store.appendInteraction({ type: 'message_external', personId: p.id, text: 'Resume attached', threadKey: 'msg_shifted_away', outcome: 'ok' });
+    tmp.store.appendInteraction({ type: 'message_external', personId: p.id, text: 'Resume attached', threadKey: 'msg_shifted_away', outcome: 'ok' });
     const scraped: ThreadMessage[] = [{ direction: 'in', text: 'Hi' }, { direction: 'out', text: 'Resume attached' }];
     // The mirror already holds this message under its current id, but the recorded send carries an older key.
-    store.saveThread(p.id, mergeConversation([], scraped, [], { reachedTop: true }).messages);
-    const merge = mergeConversation(store.getPerson(p.id).thread!.messages, scraped, [], { reachedTop: true });
+    saveThread(tmp.store, p.id, mergeConversation([], scraped, [], { reachedTop: true }).messages);
+    const merge = mergeConversation(tmp.store.getPerson(p.id).thread!.messages, scraped, [], { reachedTop: true });
     expect(merge.external).toHaveLength(1);
-    expect(store.applyConversationSync(p.id, merge)).toEqual({ recorded: 0 });
+    expect(tmp.store.applyConversationSync(p.id, merge)).toEqual({ recorded: 0 });
     expect(externalsOf(p.id)).toHaveLength(1);
   });
 
   it('still records same-text outside messages when the id was not in the mirror (a real repeat)', () => {
     const p = person();
-    store.appendInteraction({ type: 'message_external', personId: p.id, text: 'Thanks!', threadKey: 'msg_old', outcome: 'ok' });
+    tmp.store.appendInteraction({ type: 'message_external', personId: p.id, text: 'Thanks!', threadKey: 'msg_old', outcome: 'ok' });
     expect(sync(p.id, [{ direction: 'out', text: 'Thanks!' }])).toEqual({ recorded: 1 });
     expect(externalsOf(p.id)).toHaveLength(2);
   });
@@ -123,21 +113,21 @@ describe('applyConversationSync', () => {
     const p = person();
     const scraped: ThreadMessage[] = [{ direction: 'in', text: 'Hello' }, { direction: 'out', text: 'Hi' }];
     sync(p.id, scraped);
-    store.setThreadSentiment(p.id, 'positive');
+    tmp.store.setThreadSentiment(p.id, 'positive');
     sync(p.id, scraped);
-    expect(store.getPerson(p.id).thread!.sentiment).toBe('positive');
+    expect(tmp.store.getPerson(p.id).thread!.sentiment).toBe('positive');
     sync(p.id, [...scraped, { direction: 'in', text: 'New reply' }]);
-    expect(store.getPerson(p.id).thread!.sentiment).toBeUndefined();
+    expect(tmp.store.getPerson(p.id).thread!.sentiment).toBeUndefined();
   });
 
   it('does not invent a sentiment, and drops it when the stored last message has no id', () => {
     const p = person();
     sync(p.id, [{ direction: 'in', text: 'Hello' }]);
-    expect(store.getPerson(p.id).thread!.sentiment).toBeUndefined();
-    store.saveThread(p.id, [{ direction: 'in', text: 'Hello' }]);
-    store.setThreadSentiment(p.id, 'positive');
+    expect(tmp.store.getPerson(p.id).thread!.sentiment).toBeUndefined();
+    saveThread(tmp.store, p.id, [{ direction: 'in', text: 'Hello' }]);
+    tmp.store.setThreadSentiment(p.id, 'positive');
     sync(p.id, [{ direction: 'in', text: 'Hello' }]);
-    expect(store.getPerson(p.id).thread!.sentiment).toBeUndefined();
+    expect(tmp.store.getPerson(p.id).thread!.sentiment).toBeUndefined();
   });
 
   it('records nothing for a message with no text and no attachments', () => {
@@ -149,18 +139,18 @@ describe('applyConversationSync', () => {
   it('refuses an unknown person without changing anything', () => {
     const p = person();
     const merge = mergeConversation([], [{ direction: 'out', text: 'x' }], [], { reachedTop: true });
-    expect(() => store.applyConversationSync('per_missing', merge)).toThrowError(/per_missing/);
-    expect(store.raw().interactions).toHaveLength(0);
-    expect(store.getPerson(p.id).thread).toBeUndefined();
+    expect(() => tmp.store.applyConversationSync('per_missing', merge)).toThrowError(/per_missing/);
+    expect(tmp.store.raw().interactions).toHaveLength(0);
+    expect(tmp.store.getPerson(p.id).thread).toBeUndefined();
   });
 
   it('loads and merges an old snapshot that has none of the new fields', () => {
     const p = person();
-    store.saveThread(p.id, [{ direction: 'in', text: 'Hello', atText: '1:47 PM' }, { direction: 'out', text: 'Hi Dana', atText: '1:50 PM' }]);
-    const reopened = new Store({ stateFile: new StateFile(statePath), now: () => new Date('2026-11-24T16:00:00Z') });
+    saveThread(tmp.store, p.id, [{ direction: 'in', text: 'Hello', atText: '1:47 PM' }, { direction: 'out', text: 'Hi Dana', atText: '1:50 PM' }]);
+    const reopened = new Store({ stateFile: new SqliteStateStore(tmp.statePath), now: () => new Date('2026-11-24T16:00:00Z') });
     const old = reopened.getPerson(p.id).thread!.messages;
     expect(old.every((m) => m.id === undefined && m.source === undefined)).toBe(true);
-    const sent = store.appendInteraction({ type: 'message_sent', personId: p.id, text: 'Hi Dana', outcome: 'ok' });
+    const sent = tmp.store.appendInteraction({ type: 'message_sent', personId: p.id, text: 'Hi Dana', outcome: 'ok' });
     const merge = mergeConversation(old, [{ direction: 'in', text: 'Hello' }, { direction: 'out', text: 'Hi Dana' }, { direction: 'in', text: 'Thanks' }], [sent], { reachedTop: false });
     expect(reopened.applyConversationSync(p.id, merge)).toEqual({ recorded: 0 });
     expect(reopened.getPerson(p.id).thread!.messages.map((m) => m.text)).toEqual(['Hello', 'Hi Dana', 'Thanks']);
@@ -171,12 +161,12 @@ describe('target status after an outside message', () => {
   const breakdown = { functionRelevance: 50, persona: 0, personaKind: 'other' as const, degreeBonus: 0, mutualBonus: 0, unknownTitlePenalty: 0, total: 50 };
   // Dated after the connection was accepted (below), so it counts as contact made since then.
   const outsideMessage: ThreadMessage[] = [{ direction: 'in', text: 'Hello' }, { direction: 'out', text: 'Sent from my phone', at: '2026-11-23T10:05:00.000Z' }];
-  const accepted = (personId: string, at = '2026-11-20T09:00:00.000Z') => store.appendInteraction({ type: 'accept_detected', personId, at: new Date(at) });
-  const statusIn = (campaignId: string, personId: string) => store.getTarget(campaignId, personId)!.status;
+  const accepted = (personId: string, at = '2026-11-20T09:00:00.000Z') => tmp.store.appendInteraction({ type: 'accept_detected', personId, at: new Date(at) });
+  const statusIn = (campaignId: string, personId: string) => tmp.store.getTarget(campaignId, personId)!.status;
   const targetFor = (personId: string, company: string, status: Parameters<Store['updateTargetStatus']>[2]) => {
-    const campaign = store.createCampaign({ company, roleTitle: 'SWE', jobDescription: 'a' });
-    store.upsertTarget(campaign.id, personId, 50, breakdown);
-    if (status !== 'new') store.updateTargetStatus(campaign.id, personId, status);
+    const campaign = tmp.store.createCampaign({ company, roleTitle: 'SWE', jobDescription: 'a' });
+    tmp.store.upsertTarget(campaign.id, personId, 50, breakdown);
+    if (status !== 'new') tmp.store.updateTargetStatus(campaign.id, personId, status);
     return campaign.id;
   };
 
@@ -188,7 +178,7 @@ describe('target status after an outside message', () => {
     sync(p.id, outsideMessage);
     expect(statusIn(a, p.id)).toBe('messaged');
     expect(statusIn(b, p.id)).toBe('messaged');
-    expect(store.getTarget(a, p.id)!.updatedAt).toBe('2026-11-24T15:00:00.000Z');
+    expect(tmp.store.getTarget(a, p.id)!.updatedAt).toBe('2026-11-24T15:00:00.000Z');
   });
 
   it('leaves an unknown target alone while its own message send is still unconfirmed', () => {
@@ -196,7 +186,7 @@ describe('target status after an outside message', () => {
     accepted(p.id);
     const pending = targetFor(p.id, 'Acme', 'unknown');
     const other = targetFor(p.id, 'Globex', 'unknown');
-    store.appendInteraction({ type: 'message_sent', personId: p.id, campaignId: pending, text: 'A different note', outcome: 'error', error: 'ambiguous' });
+    tmp.store.appendInteraction({ type: 'message_sent', personId: p.id, campaignId: pending, text: 'A different note', outcome: 'error', error: 'ambiguous' });
     sync(p.id, outsideMessage);
     expect(statusIn(pending, p.id)).toBe('unknown');
     expect(statusIn(other, p.id)).toBe('messaged');
@@ -204,20 +194,20 @@ describe('target status after an outside message', () => {
 
   it('does not move a target for a message from before the connection was accepted, and the person stays in the first-message queue', () => {
     const p = person();
-    store.setPersonRelationship(p.id, 'connected', 1);
+    tmp.store.setPersonRelationship(p.id, 'connected', 1);
     accepted(p.id);
     const a = targetFor(p.id, 'Acme', 'connected');
     sync(p.id, [{ direction: 'out', text: 'An old chat from 2024', at: '2024-03-01T10:00:00.000Z' }]);
     expect(externalsOf(p.id)).toHaveLength(1);
     expect(statusIn(a, p.id)).toBe('connected');
-    const rungs = todayRungs({ ...store.raw(), media: [] } as never, new Date('2026-11-24T16:00:00Z'));
+    const rungs = todayRungs({ ...tmp.store.raw(), media: [] } as never, new Date('2026-11-24T16:00:00Z'));
     expect(rungs.groups.find((g) => g.rung === 'accepted_not_messaged')?.entries.map((e) => e.personId)).toEqual([p.id]);
   });
 
   it('moves the target for a message dated at or after the accept, falling back to the target\'s own time when no accept was seen', () => {
     const p = person();
     const a = targetFor(p.id, 'Acme', 'connected');
-    const updatedAt = store.getTarget(a, p.id)!.updatedAt;
+    const updatedAt = tmp.store.getTarget(a, p.id)!.updatedAt;
     sync(p.id, [{ direction: 'out', text: 'Before the target existed', at: '2026-11-24T14:00:00.000Z' }]);
     expect(updatedAt).toBe('2026-11-24T15:00:00.000Z');
     expect(statusIn(a, p.id)).toBe('connected');
@@ -251,11 +241,11 @@ describe('target status after an outside message', () => {
 
   it('does not touch another person\'s targets, and writes no app send', () => {
     const p = person();
-    const other = store.upsertPerson({ profileSlug: 'sam', name: 'Sam Lee', headline: '', company: 'Acme', profileUrl: 'https://www.linkedin.com/in/sam/', degree: 1 });
+    const other = tmp.store.upsertPerson({ profileSlug: 'sam', name: 'Sam Lee', headline: '', company: 'Acme', profileUrl: 'https://www.linkedin.com/in/sam/', degree: 1 });
     accepted(p.id);
     const a = targetFor(p.id, 'Acme', 'connected');
-    store.upsertTarget(a, other.id, 40, breakdown);
-    store.updateTargetStatus(a, other.id, 'connected');
+    tmp.store.upsertTarget(a, other.id, 40, breakdown);
+    tmp.store.updateTargetStatus(a, other.id, 'connected');
     sync(p.id, outsideMessage);
     expect(statusIn(a, other.id)).toBe('connected');
     expect(sendsOf(p.id)).toEqual([]);
@@ -266,7 +256,7 @@ describe('target status after an outside message', () => {
     accepted(p.id);
     const a = targetFor(p.id, 'Acme', 'connected');
     sync(p.id, outsideMessage);
-    store.updateTargetStatus(a, p.id, 'not_reached_out');
+    tmp.store.updateTargetStatus(a, p.id, 'not_reached_out');
     expect(sync(p.id, outsideMessage)).toEqual({ recorded: 0 });
     expect(statusIn(a, p.id)).toBe('not_reached_out');
   });
@@ -277,15 +267,15 @@ describe('when an outside message counts as contact', () => {
   const breakdown = { functionRelevance: 50, persona: 0, personaKind: 'other' as const, degreeBonus: 0, mutualBonus: 0, unknownTitlePenalty: 0, total: 50 };
   const setup = () => {
     const p = person();
-    store.setPersonRelationship(p.id, 'connected', 1);
-    store.appendInteraction({ type: 'accept_detected', personId: p.id, at: new Date('2026-11-20T09:00:00.000Z') });
-    store.appendInteraction({ type: 'reply_logged', personId: p.id, at: new Date('2026-11-21T09:00:00.000Z'), text: 'Hi' });
-    const campaign = store.createCampaign({ company: 'Acme', roleTitle: 'SWE', jobDescription: 'a' });
-    store.upsertTarget(campaign.id, p.id, 50, breakdown);
-    store.updateTargetStatus(campaign.id, p.id, 'connected');
+    tmp.store.setPersonRelationship(p.id, 'connected', 1);
+    tmp.store.appendInteraction({ type: 'accept_detected', personId: p.id, at: new Date('2026-11-20T09:00:00.000Z') });
+    tmp.store.appendInteraction({ type: 'reply_logged', personId: p.id, at: new Date('2026-11-21T09:00:00.000Z'), text: 'Hi' });
+    const campaign = tmp.store.createCampaign({ company: 'Acme', roleTitle: 'SWE', jobDescription: 'a' });
+    tmp.store.upsertTarget(campaign.id, p.id, 50, breakdown);
+    tmp.store.updateTargetStatus(campaign.id, p.id, 'connected');
     return { p, campaign };
   };
-  const rung = (key: string) => todayRungs({ ...store.raw(), media: [] } as never, new Date('2026-11-24T16:00:00Z')).groups.find((g) => g.rung === key)?.entries ?? [];
+  const rung = (key: string) => todayRungs({ ...tmp.store.raw(), media: [] } as never, new Date('2026-11-24T16:00:00Z')).groups.find((g) => g.rung === key)?.entries ?? [];
 
   it('treats a first sync of old history as recorded but undated: no contact, no follow-up clock, no target move, no cleared reply', () => {
     const { p, campaign } = setup();
@@ -293,26 +283,26 @@ describe('when an outside message counts as contact', () => {
     const recorded = externalsOf(p.id);
     expect(recorded).toHaveLength(2);
     expect(recorded.every((i) => i.dateKnown === false && i.at === NOW)).toBe(true);
-    expect(store.getTarget(campaign.id, p.id)!.status).toBe('connected');
+    expect(tmp.store.getTarget(campaign.id, p.id)!.status).toBe('connected');
     expect(rung('accepted_not_messaged').map((e) => e.personId)).toEqual([p.id]);
     expect(rung('replied_awaiting').map((e) => e.personId)).toEqual([p.id]);
-    expect(followUpStatus({ person: store.getPerson(p.id), interactions: store.raw().interactions, settings: store.getSettings(), now: new Date('2026-12-30T00:00:00Z') }).reason).toBe('no_message');
+    expect(followUpStatus({ person: tmp.store.getPerson(p.id), interactions: tmp.store.raw().interactions, settings: tmp.store.getSettings(), now: new Date('2026-12-30T00:00:00Z') }).reason).toBe('no_message');
   });
 
   it('dates a message that is new relative to a mirror read before, so it is contact and moves the target', () => {
     const { p, campaign } = setup();
     sync(p.id, [{ direction: 'in', text: 'Hello' }, { direction: 'out', text: 'Hello from 2024' }]);
-    expect(store.getTarget(campaign.id, p.id)!.status).toBe('connected');
+    expect(tmp.store.getTarget(campaign.id, p.id)!.status).toBe('connected');
     sync(p.id, [{ direction: 'in', text: 'Hello' }, { direction: 'out', text: 'Hello from 2024' }, { direction: 'out', text: 'Just now, from my phone' }]);
     const fresh = externalsOf(p.id).find((i) => i.text === 'Just now, from my phone')!;
     expect(fresh).toMatchObject({ dateKnown: true, at: NOW });
     expect(externalsOf(p.id).find((i) => i.text === 'Hello from 2024')!.dateKnown).toBe(false);
-    expect(store.getTarget(campaign.id, p.id)!.status).toBe('messaged');
+    expect(tmp.store.getTarget(campaign.id, p.id)!.status).toBe('messaged');
     expect(rung('accepted_not_messaged')).toEqual([]);
   });
 
   describe('the time given to a message that is new since the last read', () => {
-    const at = (iso: string) => new Store({ stateFile: new StateFile(statePath), now: () => new Date(iso) });
+    const at = (iso: string) => new Store({ stateFile: new SqliteStateStore(tmp.statePath), now: () => new Date(iso) });
     const syncAt = (s: Store, personId: string, scraped: ThreadMessage[]) => {
       const mirror = s.getPerson(personId).thread?.messages ?? [];
       const sends = s.raw().interactions.filter((i) => i.personId === personId && i.type === 'message_sent');
@@ -376,19 +366,19 @@ describe('when an outside message counts as contact', () => {
 
   it('leaves a message undated when there was no anchor to the stored mirror: a gap, or a whole replacement', () => {
     const { p } = setup();
-    store.saveThread(p.id, [{ direction: 'in', text: 'Stored A' }, { direction: 'out', text: 'Stored B' }]);
+    saveThread(tmp.store, p.id, [{ direction: 'in', text: 'Stored A' }, { direction: 'out', text: 'Stored B' }]);
     sync(p.id, [{ direction: 'out', text: 'Window only' }], false);
     expect(externalsOf(p.id).map((i) => [i.text, i.dateKnown])).toEqual([['Window only', false]]);
 
-    const other = store.upsertPerson({ profileSlug: 'sam', name: 'Sam Lee', headline: '', company: 'Acme', profileUrl: 'https://www.linkedin.com/in/sam/', degree: 1 });
-    store.saveThread(other.id, [{ direction: 'in', text: 'Stored X' }]);
+    const other = tmp.store.upsertPerson({ profileSlug: 'sam', name: 'Sam Lee', headline: '', company: 'Acme', profileUrl: 'https://www.linkedin.com/in/sam/', degree: 1 });
+    saveThread(tmp.store, other.id, [{ direction: 'in', text: 'Stored X' }]);
     sync(other.id, [{ direction: 'in', text: 'Different' }, { direction: 'out', text: 'Replacement' }], true);
     expect(externalsOf(other.id).map((i) => [i.text, i.dateKnown])).toEqual([['Replacement', false]]);
   });
 
   it('dates a new message against an older mirror saved before messages had ids', () => {
     const { p } = setup();
-    store.saveThread(p.id, [{ direction: 'in', text: 'Hello' }, { direction: 'out', text: 'Old outside one' }]);
+    saveThread(tmp.store, p.id, [{ direction: 'in', text: 'Hello' }, { direction: 'out', text: 'Old outside one' }]);
     sync(p.id, [{ direction: 'in', text: 'Hello' }, { direction: 'out', text: 'Old outside one' }, { direction: 'out', text: 'Brand new' }], false);
     const byText = Object.fromEntries(externalsOf(p.id).map((i) => [i.text, i.dateKnown]));
     expect(byText['Brand new']).toBe(true);
@@ -399,7 +389,7 @@ describe('when an outside message counts as contact', () => {
     const { p } = setup();
     sync(p.id, [{ direction: 'out', text: 'Old' }]);
     sync(p.id, [{ direction: 'out', text: 'Old' }, { direction: 'out', text: 'New' }]);
-    const exported = JSON.parse(JSON.stringify(store.raw()));
+    const exported = JSON.parse(JSON.stringify(tmp.store.raw()));
     const imported = sanitizeImport(exported, new Date(NOW)).state.interactions.filter((i) => i.type === 'message_external');
     expect(imported.map((i) => [i.text, i.dateKnown])).toEqual([['Old', false], ['New', true]]);
     for (const i of exported.interactions) delete i.dateKnown;
@@ -418,30 +408,30 @@ describe('export and import round trip', () => {
       { direction: 'in', text: 'Please send your resume', dayLabel: 'Mon', at: '2026-11-23T10:00:00.000Z' },
       { direction: 'out', text: '', attachments: [{ name: 'resume.pdf' }], dayLabel: 'Mon', at: '2026-11-23T10:05:00.000Z' },
     ]);
-    const exported = JSON.parse(JSON.stringify(store.raw()));
+    const exported = JSON.parse(JSON.stringify(tmp.store.raw()));
     const { state, dropped } = sanitizeImport(exported, NOW);
     expect(dropped.interactions ?? 0).toBe(0);
     expect(state.interactions.filter((i) => i.type === 'message_external')).toEqual(externalsOf(p.id));
-    expect(state.people.find((x) => x.id === p.id)?.thread?.messages).toEqual(store.getPerson(p.id).thread!.messages);
+    expect(state.people.find((x) => x.id === p.id)?.thread?.messages).toEqual(tmp.store.getPerson(p.id).thread!.messages);
   });
 
   it('keeps source, interactionId and gapBefore on an imported thread', () => {
     const p = person();
-    const sent = store.appendInteraction({ type: 'message_sent', personId: p.id, text: 'Hi', outcome: 'ok' });
-    store.saveThread(p.id, [
+    const sent = tmp.store.appendInteraction({ type: 'message_sent', personId: p.id, text: 'Hi', outcome: 'ok' });
+    saveThread(tmp.store, p.id, [
       { direction: 'in', text: 'older', id: 'msg_a' },
       { direction: 'out', text: 'Hi', id: 'msg_b', source: 'app', interactionId: sent.id, gapBefore: true },
       { direction: 'out', text: 'phone', id: 'msg_c', source: 'linkedin' },
     ]);
-    const { state } = sanitizeImport(JSON.parse(JSON.stringify(store.raw())), NOW);
-    expect(state.people.find((x) => x.id === p.id)?.thread?.messages).toEqual(store.getPerson(p.id).thread!.messages);
+    const { state } = sanitizeImport(JSON.parse(JSON.stringify(tmp.store.raw())), NOW);
+    expect(state.people.find((x) => x.id === p.id)?.thread?.messages).toEqual(tmp.store.getPerson(p.id).thread!.messages);
   });
 
   it('still imports an old export that has none of the new values', () => {
     const p = person();
-    store.saveThread(p.id, [{ direction: 'in', text: 'Hello', atText: '1:47 PM' }]);
-    store.appendInteraction({ type: 'message_sent', personId: p.id, text: 'Hi', outcome: 'ok' });
-    const { state, dropped } = sanitizeImport(JSON.parse(JSON.stringify(store.raw())), NOW);
+    saveThread(tmp.store, p.id, [{ direction: 'in', text: 'Hello', atText: '1:47 PM' }]);
+    tmp.store.appendInteraction({ type: 'message_sent', personId: p.id, text: 'Hi', outcome: 'ok' });
+    const { state, dropped } = sanitizeImport(JSON.parse(JSON.stringify(tmp.store.raw())), NOW);
     expect(dropped.interactions ?? 0).toBe(0);
     expect(state.interactions).toHaveLength(1);
     expect(state.people.find((x) => x.id === p.id)?.thread?.messages).toEqual([{ direction: 'in', text: 'Hello', atText: '1:47 PM' }]);

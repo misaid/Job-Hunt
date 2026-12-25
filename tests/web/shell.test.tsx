@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import Shell from '@/components/Shell';
-import { TABS, fromLegacyTab } from '@/lib/tabs';
+import { TABS } from '@/lib/tabs';
 
 const goals = { applied: { value: 3, goal: 5 }, invites: { value: 12, goal: 15 }, messages: { value: 0, goal: 0 } };
 const interview = { jobId: 'j1', title: 'Data Engineer', company: 'Acme', at: '2026-10-29T20:00:00.000Z' };
@@ -53,15 +53,6 @@ describe('Shell', () => {
   it('badges Outreach only when something needs attention', () => {
     expect(render(3)).toContain('data-badge="3"');
     expect(render(0)).not.toContain('data-badge');
-  });
-
-  it('maps legacy tab names onto the new tabs', () => {
-    expect(fromLegacyTab('jobs')).toBe('board');
-    expect(fromLegacyTab('applied')).toBe('board');
-    expect(fromLegacyTab('performance')).toBe('insights');
-    expect(fromLegacyTab('variants')).toBe('settings');
-    expect(fromLegacyTab('today')).toBe('outreach');
-    expect(fromLegacyTab('people')).toBe('people');
   });
 
   it('shows goal rings with progress and hides a ring whose goal is zero', () => {

@@ -21,13 +21,10 @@ export interface JobPanelProps {
   onOpenOutreach: (jobId: string) => void;
   onClear: (jobId: string) => void;
   onRestore: (jobId: string) => void;
-  /** `at` is an ISO time, or null to clear. */
   onSetInterview: (jobId: string, at: string | null) => void;
-  /** Saves pasted posting text; an empty string removes it. */
   onSaveDescription: (jobId: string, description: string) => Promise<void>;
 }
 
-/** An ISO time as the `YYYY-MM-DDTHH:mm` a datetime-local input wants, in the browser's zone. */
 function toLocalInput(iso: string | null): string {
   if (iso === null) return '';
   const date = new Date(iso);
@@ -36,7 +33,6 @@ function toLocalInput(iso: string | null): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
-/** Right-hand drawer with everything known about one job. Esc and the scrim close it (Esc is handled by the app). */
 export default function JobPanel({ detail, onClose, onOpenCampaign, onOpenOutreach, onClear, onRestore, onSetInterview, onSaveDescription }: JobPanelProps) {
   const { job, fit, description, campaign, topContacts } = detail;
   const [more, setMore] = useState(false);
@@ -54,7 +50,6 @@ export default function JobPanel({ detail, onClose, onOpenCampaign, onOpenOutrea
   };
   const [interview, setInterview] = useState(toLocalInput(detail.job.interviewAt));
   const panel = useRef<HTMLElement>(null);
-  // Modal behaviour (focus in, Tab trapped, focus restored on close); Esc is handled by the app.
   useModalFocus(panel, { initialFocus: '[aria-label="Close"]' });
   const cleared = job.status === 'skipped';
   const total = fit?.total ?? job.fit;
@@ -191,7 +186,6 @@ export default function JobPanel({ detail, onClose, onOpenCampaign, onOpenOutrea
   );
 }
 
-/** Read-only: one segment per stage the job has been in, from the stored history. */
 function StageTimeline({ history }: { history: { status: string; at: string }[] }) {
   const segments = stageTimeline(history, new Date());
   if (segments.length === 0) return null;

@@ -1,31 +1,24 @@
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { StateFile } from '../../src/store/state.js';
-import { Store } from '../../src/store/repository.js';
+import { beforeEach, describe, expect, it } from 'vitest';
 import type { Deps } from '../../src/deps.js';
 import { BrowserMutex } from '../../src/runtime/browser-mutex.js';
 import { createDashboardActions } from '../../src/dashboard/actions-impl.js';
 import { AppError } from '../../src/errors.js';
+import { useTempStore } from '../helpers/temp.js';
+import { testDeps } from '../helpers/deps.js';
 
-let dir: string;
+const tmp = useTempStore(() => clock);
 let deps: Deps;
 let clock: Date;
 let personId: string;
 
 beforeEach(() => {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lmcp-'));
   clock = new Date('2026-10-19T12:00:00Z');
-  const store = new Store({ stateFile: new StateFile(path.join(dir, 'state.json')), now: () => clock });
-  deps = {
+  const store = tmp.store;
+  deps = testDeps({
     store,
-    browser: {} as never,
-    config: { dataDir: dir, jobhuntDir: dir, requireHumanizer: false } as never,
+    config: { dataDir: tmp.dir, jobhuntDir: tmp.dir, requireHumanizer: false },
     now: () => clock,
-    sleep: async () => undefined,
-    random: () => 0.5,
-  };
+  });
   const campaign = store.createCampaign({ company: 'Acme', roleTitle: 'Staff Engineer', jobDescription: 'Build.' });
   const person = store.upsertPerson({
     profileSlug: 'dana', name: 'Dana Reed', headline: 'Engineer', company: 'Old Co',
@@ -38,7 +31,6 @@ beforeEach(() => {
   });
   store.appendInteraction({ type: 'invite_sent', personId: person.id, campaignId: campaign.id });
 });
-afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 const make = () => createDashboardActions(deps, { runClaude: async () => '', mutex: new BrowserMutex() });
 const save = (template: string, stage: 'first_message' | 'follow_up' | 'connection_note' = 'first_message') =>

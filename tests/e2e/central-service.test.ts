@@ -1,10 +1,9 @@
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import { buildStandbyDeps, type MutableDeps } from '../../src/deps.js';
+import { buildStandbyDeps, type Deps } from '../../src/deps.js';
 import { loadConfig } from '../../src/config.js';
 import { recordHumanized } from '../../src/humanize/ledger.js';
 import { startMcpHttpServer } from '../../src/http/server.js';
@@ -12,18 +11,19 @@ import { loadOrCreateClientTokens, rotateClientToken, CLIENT_NAMES, type ClientN
 import { resetRuntimeForTests } from '../../src/runtime/runtime.js';
 import { buildRoutines, type DraftFn } from '../../src/scheduler/routines.js';
 import { tickOnce } from '../../src/scheduler/runner.js';
+import { useTempDir } from '../helpers/temp.js';
 
 const GOOD_TEXT = 'Hi there, I saw your work on the platform team and would love to hear how you approach reliability. Open to a short chat sometime?';
 const DAY = 86_400_000;
 
-let dir: string;
-let deps: MutableDeps;
+const tmp = useTempDir();
+let deps: Deps;
 let server: Awaited<ReturnType<typeof startMcpHttpServer>>;
 let tokens: Record<ClientName, string | null>;
 let open: Client[];
 
 async function boot(): Promise<void> {
-  deps = buildStandbyDeps(loadConfig({ LINKEDIN_MCP_DATA_DIR: dir, JOBHUNT_DIR: dir }));
+  deps = buildStandbyDeps(loadConfig({ LINKEDIN_MCP_DATA_DIR: tmp.dir, JOBHUNT_DIR: tmp.dir }));
   server = await startMcpHttpServer({ deps, port: 0, allowedHosts: [] });
 }
 
@@ -54,18 +54,16 @@ function addConnectedPerson(slug: string): string {
 beforeEach(async () => {
   resetRuntimeForTests();
   open = [];
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lmcp-e2e-'));
-  tokens = loadOrCreateClientTokens(dir);
+  tokens = loadOrCreateClientTokens(tmp.dir);
   await boot();
 });
 afterEach(async () => {
   await Promise.allSettled(open.map((c) => c.close()));
   await server.close();
-  fs.rmSync(dir, { recursive: true, force: true });
 });
 
 const auditLines = (): Array<Record<string, string>> =>
-  fs.readFileSync(path.join(dir, 'audit.log'), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as Record<string, string>);
+  fs.readFileSync(path.join(tmp.dir, 'audit.log'), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as Record<string, string>);
 
 describe('central service end to end', () => {
   it('all three clients reach the same endpoint; an unknown token cannot', async () => {
@@ -96,7 +94,7 @@ describe('central service end to end', () => {
 
     // The scheduler shares the server's deps and store; only the clock and the model are fake.
     // The real draft function records its humanized rewrite; this fake stands in for a draft that passed.
-    recordHumanized(dir, [GOOD_TEXT]);
+    recordHumanized(tmp.dir, [GOOD_TEXT]);
     const draft: DraftFn = async () => GOOD_TEXT;
     await tickOnce(deps, buildRoutines(deps, draft), {}, new Date(Date.now() + 2 * DAY));
 
@@ -136,7 +134,7 @@ describe('central service end to end', () => {
     addConnectedPerson('dana');
     const muse = await connect(tokens.muse);
     await json(muse, 'create_scheduled_task', { routine: 'draft_generation', schedule: { kind: 'daily', hour: 9, minute: 0 } });
-    recordHumanized(dir, [GOOD_TEXT]);
+    recordHumanized(tmp.dir, [GOOD_TEXT]);
     await tickOnce(deps, buildRoutines(deps, async () => GOOD_TEXT), {}, new Date(Date.now() + 2 * DAY));
 
     await Promise.allSettled(open.map((c) => c.close()));
@@ -158,7 +156,7 @@ describe('central service end to end', () => {
     const old = tokens.codex;
     const codex = await connect(old);
     await codex.callTool({ name: 'mcp_status', arguments: {} });
-    const fresh = rotateClientToken(dir, 'codex');
+    const fresh = rotateClientToken(tmp.dir, 'codex');
     await expect(connect(old)).rejects.toThrow();
     const again = await connect(fresh);
     expect((await again.callTool({ name: 'mcp_status', arguments: {} })).isError).not.toBe(true);
@@ -174,6 +172,6 @@ describe('central service end to end', () => {
     }
     const calls = auditLines().filter((l) => l.method === 'tools/call' && l.tool === 'mcp_status');
     expect(new Set(calls.map((l) => l.client))).toEqual(new Set(['claude', 'codex', 'muse']));
-    expect(fs.readFileSync(path.join(dir, 'audit.log'), 'utf8')).not.toContain(tokens.claude as string);
+    expect(fs.readFileSync(path.join(tmp.dir, 'audit.log'), 'utf8')).not.toContain(tokens.claude as string);
   });
 });

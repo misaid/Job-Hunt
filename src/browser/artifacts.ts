@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { AppError } from '../errors.js';
+import { errorText } from '../util.js';
 
 export interface PageLike {
   screenshot(options: { path: string; fullPage: boolean }): Promise<unknown>;
@@ -62,7 +63,7 @@ export async function withArtifacts<T>(
   } catch (err) {
     if (err instanceof AppError || (err && typeof err === 'object' && 'code' in err)) throw err;
     const artifactPath = await captureArtifacts(page, dir, step, opts);
-    const message = err instanceof Error ? err.message : String(err);
+    const message = errorText(err);
     throw new AppError(
       'SELECTOR_FAILED',
       `LinkedIn page did not behave as expected during ${step}: ${message}`,

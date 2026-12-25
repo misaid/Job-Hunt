@@ -15,7 +15,6 @@ export interface CaptureMediaResult {
   remaining: number;
   records: MediaRecord[];
   failedKeys: string[];
-  /** Why each failed visit failed, when the browser said. */
   failures: Array<{ key: string; reason: string }>;
   /** Set when the batch ended early because LinkedIn asked for a login or pushed back. */
   stoppedEarly?: string;
@@ -149,7 +148,7 @@ export async function captureMedia(
 }
 
 export function registerMediaTools(server: McpServer, deps: Deps): void {
-  registerTool(server, deps, 'capture_media', 'Backfill profile photos and company logos for stored people and companies, paced and bounded. Never runs automatically.', z.object({
+  registerTool(server, deps, 'capture_media', 'Backfill profile photos and company logos for stored people and companies. Paced and bounded; never runs automatically.', z.object({
     kinds: z.array(z.enum(['person', 'company'])).optional(),
     campaignId: z.string().optional(),
     limit: z.number().int().min(1).max(50).optional(),

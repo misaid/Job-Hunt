@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { QUERY_SHIM_SOURCE } from './query-shim.js';
 import type { CdpEvent, CdpTransport } from './transport.js';
+import { errorText, sleep } from '../../util.js';
 
 export interface ScreenshotClip {
   x: number;
@@ -42,7 +43,6 @@ export interface ResolvedElement {
   html: string;
 }
 
-/** Make a selector spec safe to send through JSON to the in-page shim. */
 export function encodeSelectorSpec(spec: unknown): unknown {
   if (spec instanceof RegExp) return { regex: spec.source, flags: spec.flags };
   if (Array.isArray(spec)) return spec.map(encodeSelectorSpec);
@@ -147,7 +147,7 @@ export class CdpPage {
     // Pre-navigation checks need the shim on the current document. A second install after
     // navigation covers the new document when the tab really has to move.
     await this.install();
-    const cancelled = await this.cancelDiscardDialog().catch(() => false);
+    await this.cancelDiscardDialog().catch(() => false);
     const currentUrl = await this.url().catch(() => '');
     if (currentUrl === url) {
       await this.wait('document.readyState !== "loading"', 30_000);
@@ -190,7 +190,6 @@ export class CdpPage {
     }
   }
 
-  /** Give LinkedIn's SPA a bounded moment to paint after DOM-ready, matching headless navigate(). */
   settle(ms = 2_000): Promise<void> {
     return this.eval<void>(`window.__jobhuntRenderSettle(${ms})`, ms + EVAL_SLACK_MS);
   }
@@ -201,7 +200,6 @@ export class CdpPage {
     return this.eval<string>(`window.__jobhuntQuery.html(${JSON.stringify(encodeSelectorSpec(spec))})`, timeoutMs);
   }
   content(): Promise<string> { return this.html(); }
-  /** Compact, structured page state written beside every artifact for fast triage. */
   diagnostics(): Promise<unknown> { return this.eval<unknown>('window.__jobhuntQuery.diagnostics()'); }
   url(): Promise<string> { return this.eval<string>('window.__jobhuntQuery.url()'); }
   title(): Promise<string> { return this.eval<string>('window.__jobhuntQuery.title()'); }
@@ -285,12 +283,12 @@ export class CdpPage {
       try {
         return await this.trustedClickPoint(spec, index, Math.max(1, deadline - Date.now()));
       } catch (err) {
-        lastError = err instanceof Error ? err.message : String(err);
+        lastError = errorText(err);
         if (!isCoverageError(lastError)) throw err;
       }
       const left = deadline - Date.now();
       if (left <= 0) break;
-      await new Promise((resolve) => setTimeout(resolve, Math.min(CLICK_POLL_MS, left)));
+      await sleep(Math.min(CLICK_POLL_MS, left));
     }
     throw new Error(lastError);
   }
@@ -313,7 +311,7 @@ export class CdpPage {
     for (;;) {
       const budget = Math.max(1, deadline - Date.now());
       const count = await this.count(spec, budget).catch((err: unknown) => {
-        lastError = err instanceof Error ? err.message : String(err);
+        lastError = errorText(err);
         return 0;
       });
       for (let index = 0; index < count; index += 1) {
@@ -323,13 +321,13 @@ export class CdpPage {
           await this.dispatchClick(hit.x, hit.y, Math.max(1, deadline - Date.now()));
           return;
         } catch (err) {
-          lastError = err instanceof Error ? err.message : String(err);
+          lastError = errorText(err);
           if (!isCoverageError(lastError)) throw err;
         }
       }
       const left = deadline - Date.now();
       if (left <= 0) break;
-      await new Promise((resolve) => setTimeout(resolve, Math.min(CLICK_POLL_MS, left)));
+      await sleep(Math.min(CLICK_POLL_MS, left));
     }
     throw new Error(`no actionable element for ${JSON.stringify(encoded)}: ${lastError}`);
   }

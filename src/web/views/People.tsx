@@ -12,30 +12,26 @@ import { useIsPhone } from '@/lib/media';
 import { ringColorFor } from '@/lib/status-tone';
 import { formatCount, formatDate, phoneMeta } from '@/lib/format';
 import { statusLabel } from '@/lib/labels';
+import { countBy } from '@/lib/count-by';
+import { useToggle } from '@/lib/use-toggle';
 import type { PeoplePayload } from '../../shared/api-contract';
 
 export interface PeopleProps {
   payload: PeoplePayload;
-  /** Opens the detail panel for one person. Optional so the view still renders standalone. */
   onOpen?: (personId: string) => void;
-  /** Opens the campaign a person is a target in. */
   onOpenCampaign?: (campaignId: string) => void;
-  /** Narrows the roster to these people — the high-score rung's own list. */
   focusIds?: readonly string[] | null;
-  /** Drops the focus scope and shows everyone again. */
   onClearFocus?: () => void;
 }
 
 /** Rows per page. A roster of hundreds as one table is thousands of nodes: switching to this tab froze the page. */
 const PAGE_SIZE = 60;
 
-/** The page controls read as one segmented tray: a hairline-edged well with the buttons inside it. */
 const PAGE_GROUP = 'inline-flex items-center gap-0.5 rounded-xl bg-surface-2 p-0.5 shadow-[inset_0_0_0_1px_var(--jh-line)]';
 const PAGE_BTN = 'h-7 rounded-lg px-2.5 font-bold text-ink hover:bg-surface disabled:opacity-40 disabled:hover:bg-transparent pointer-coarse:h-11 pointer-coarse:px-4';
 
 const SCORE_BAR = { mint: 'bg-mint', sun: 'bg-sun', coral: 'bg-coral', mute: 'bg-line' } as const;
 
-/** The page buttons to show: first, last, and the pages around the current one, with a gap marker between runs. */
 export function pageItems(current: number, count: number): (number | 'gap')[] {
   const wanted = new Set([0, count - 1, current - 1, current, current + 1]);
   const pages = [...wanted].filter((n) => n >= 0 && n < count).sort((a, b) => a - b);
@@ -48,31 +44,6 @@ export function pageItems(current: number, count: number): (number | 'gap')[] {
   return items;
 }
 
-function useToggle(): [ReadonlySet<string>, (value: string) => void, () => void] {
-  const [active, setActive] = useState<Set<string>>(new Set());
-  const toggle = (value: string): void => {
-    setActive((prev) => {
-      const next = new Set(prev);
-      if (next.has(value)) next.delete(value);
-      else next.add(value);
-      return next;
-    });
-  };
-  const clear = (): void => setActive(new Set());
-  return [active, toggle, clear];
-}
-
-function countBy<T>(items: T[], pick: (item: T) => string | null): Map<string, number> {
-  const counts = new Map<string, number>();
-  for (const item of items) {
-    const key = pick(item);
-    if (key === null) continue;
-    counts.set(key, (counts.get(key) ?? 0) + 1);
-  }
-  return counts;
-}
-
-/** Everyone the searches found, best score first — filterable by status and relationship. */
 export default function People({ payload, onOpen, onOpenCampaign, focusIds, onClearFocus }: PeopleProps) {
   const phone = useIsPhone();
   const [search, setSearch] = useState('');
@@ -89,8 +60,6 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
     [payload.people]
   );
 
-  // A focus scope is a different starting roster, not a filter chip: counts,
-  // search, and the export all see only these people until it is cleared.
   const focus = useMemo(
     () => (focusIds === null || focusIds === undefined ? null : new Set(focusIds)),
     [focusIds]
@@ -120,7 +89,6 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
     // A new page starts at its first row, not wherever the last one was scrolled to.
     tableTop.current?.scrollIntoView?.({ block: 'start' });
   };
-  // A new search, filter, sort or scope starts again from the first page.
   useEffect(() => { setPage(0); }, [search, statusActive, relationshipActive, sort, focus]);
 
   const sorted = useMemo(() => {
@@ -134,7 +102,6 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
     return arr;
   }, [filtered, sort]);
 
-  // Sorting, searching and filtering run over everyone first; only then is a page cut from the result.
   const paged = sorted.length > PAGE_SIZE;
   const pageCount = Math.max(1, Math.ceil(sorted.length / PAGE_SIZE));
   const current = Math.min(page, pageCount - 1);
@@ -208,7 +175,6 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
       )}
       <div ref={tableTop} className="scroll-mt-4" />
       {!paged ? null : (
-        // A page is long: the same controls up here save the scroll back to the top. Numbers and the live range stay in the bottom bar.
         <div aria-label="People pages, top" role="group" className="flex items-center justify-end text-xs">
           <div className={PAGE_GROUP}>
             <button type="button" data-top-prev disabled={current === 0} className={PAGE_BTN} onClick={() => goToPage(current - 1)}>Previous</button>
@@ -256,7 +222,6 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
           </TableHeader>
           <TableBody>
             {visible.map((person) => {
-              // The company under the name on a phone: the person's own, else the campaign's they were found for.
               const phoneCompany = person.company !== '' ? person.company : person.campaignCompany ?? '';
               return (
               <TableRow
@@ -277,9 +242,7 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
                       <MediaCell kind="person" mediaKey={person.mediaKey} label={person.name} ring={ringColorFor(person.status)} />
                     </button>
                   )}
-                  {/* On a phone the headline, company and status columns are hidden, so the status pill and the company sit under the name (the name gets the width the status column used). */}
                   {phone ? (
-                    // Phone: status pill, then the headline on one line. The relationship is said in words, not by the ring colour alone.
                     person.status === null && phoneMeta(person.headline, phoneCompany) === '' ? null : (
                       <span className="mt-0.5 flex min-w-0 items-center gap-2 pl-11 text-xs text-ink-muted">
                         {person.status === null ? null : <StatusPill status={person.status} className="shrink-0" />}

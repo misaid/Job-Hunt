@@ -24,18 +24,12 @@ export type { PersonActions };
 
 export interface PersonDetailProps {
   payload: PersonDetailPayload;
-  /** Goes back to the people list. */
   onBack: () => void;
-  /** Opens a campaign this person belongs to, in the Campaigns tab. */
   onOpenCampaign: (campaignId: string) => void;
-  /** Opens this person in Outreach. Given only when they are in the queue. */
   onReply?: () => void;
-  /** Set while a snooze hides this person from Outreach: when they come back (ISO), and a way to end it now. */
   snoozedUntil?: string;
   onWake?: () => void;
-  /** The check, snooze and note actions. Omitted, the page shows none of them. */
   actions?: PersonActions;
-  /** What holds the browser right now (the polled browser queue), or null. The check waits while it is set. */
   browserBusy?: string | null;
   now?: Date;
 }
@@ -68,7 +62,6 @@ interface ChainStep {
   sent?: PersonInteractionRow;
   event?: PersonInteractionRow;
   campaignId: string | null;
-  /** More than one draft prepared, none sent. */
   unsentCount?: number;
 }
 
@@ -138,8 +131,6 @@ function buildChain(interactions: PersonInteractionRow[]): ChainStep[] {
 
   steps.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
 
-  // Eight drafts can be prepared before one is sent. They are one action in
-  // the story, so consecutive unsent message drafts become a single step.
   const merged: ChainStep[] = [];
   for (const step of steps) {
     const previous = merged[merged.length - 1];
@@ -156,7 +147,6 @@ function buildChain(interactions: PersonInteractionRow[]): ChainStep[] {
   return merged;
 }
 
-/** The calendar day an event falls on in the reader's zone, so the heading and the age agree with every other date on the page. */
 function dayKey(at: string): string {
   const date = new Date(at);
   if (Number.isNaN(date.getTime())) return at.slice(0, 10);
@@ -177,7 +167,6 @@ function formatDay(day: string): string {
   });
 }
 
-/** A history this long gets a one-line tally; a short one is already readable at a glance. */
 const TALLY_FROM = 6;
 
 function stepTitle(step: ChainStep): string {
@@ -214,7 +203,6 @@ function stepText(step: ChainStep): string | null {
   return step.event?.text ?? null;
 }
 
-/** One person: the conversation chain, campaigns, notes, and the score behind the status. */
 export default function PersonDetail({ payload, onBack, onOpenCampaign, onReply, snoozedUntil, onWake, actions, browserBusy = null, now }: PersonDetailProps) {
   const { person, scoreBreakdown, notes, campaigns, interactions } = payload;
   const [editingNote, setEditingNote] = useState(false);
@@ -398,7 +386,6 @@ export default function PersonDetail({ payload, onBack, onOpenCampaign, onReply,
       </section>
 
       {!editingNote && !hasNotes ? (
-        // Nothing to show: one quiet line, not a card.
         <p className="empty flex items-center gap-2 px-1 text-xs text-muted-foreground">
           <StickyNote className="h-3.5 w-3.5" aria-hidden="true" />
           No notes yet.
@@ -499,7 +486,6 @@ export default function PersonDetail({ payload, onBack, onOpenCampaign, onReply,
 
 const DISABLED_WITH_REASON = 'disabled:pointer-events-auto disabled:cursor-not-allowed';
 
-/** The check for this person's stage (replies once connected, acceptance while a request is out or unknown), and the snooze choices. The check is also disabled while read-only or while something else holds the browser; every button is disabled while any action runs. */
 function ActionBar({ actions, relationship, status, browserBusy }: { actions: PersonActions; relationship: string; status: string | null; browserBusy: string | null }) {
   // Read-only and a busy browser turn off only the checks, which need the browser. Snooze is a local write and stays usable.
   const busy = actions.busy !== null;

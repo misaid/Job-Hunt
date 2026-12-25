@@ -6,6 +6,7 @@ import { AppError } from '../errors.js';
 import { forbiddenCharactersIn, unresolvedPlaceholders } from '../domain/validation.js';
 import { recordUsage } from '../usage/log.js';
 import type { CandidateProfile, ReplySentiment, ThreadMessage } from '../types.js';
+import { errorText } from '../util.js';
 
 /** What the claude CLI's JSON envelope reports about one call. No text, only counts, cost, model and timings. */
 export interface ClaudeUsage {
@@ -146,8 +147,7 @@ export function parseDraftOutput(raw: string): DraftOutput {
   return { draft: o.draft.trim(), sentiment: o.sentiment as ReplySentiment };
 }
 
-/** Parses a `{"draft": string}` answer. */
-export function parseVariantDraftOutput(raw: string): string {
+function parseVariantDraftOutput(raw: string): string {
   const o = parseJsonObject(raw) as { draft?: unknown } | null;
   if (!o || typeof o !== 'object' || typeof o.draft !== 'string' || !o.draft.trim()) {
     throw unavailable('Claude returned an empty or malformed draft');
@@ -196,7 +196,7 @@ async function ask(
     closed = true;
     if (usageTarget) recordClaudeCall(usageTarget, attempt, err instanceof TimedOut ? 'timeout' : 'error', null);
     if (err instanceof AppError) throw err;
-    throw unavailable(`Claude could not draft a reply: ${err instanceof Error ? err.message : String(err)}`);
+    throw unavailable(`Claude could not draft a reply: ${errorText(err)}`);
   }
 }
 
@@ -246,9 +246,7 @@ export interface PersonalizeInput {
   person: DraftInput['person'];
   campaign: DraftInput['campaign'];
   profile: DraftInput['profile'];
-  /** The saved first-message template, as the owner wrote it. */
   template: string;
-  /** The template with the person and campaign filled in: the starting point. */
   filled: string;
   limits: DraftInput['limits'];
   /** The owner's editable wording; absent means the defaults. */
@@ -287,7 +285,6 @@ export function buildPersonalizePrompt(input: PersonalizeInput): string {
   return lines.join('\n');
 }
 
-/** Personalizes a filled first-message template. Resolves to the new message text. */
 export async function personalizeVariant(
   input: PersonalizeInput,
   run: ClaudeRunner = runClaudeCli,
