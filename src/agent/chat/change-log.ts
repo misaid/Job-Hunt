@@ -44,9 +44,9 @@ function logPath(dataDir: string): string {
   return path.join(dataDir, LOG_NAME);
 }
 
-const PRIVATE_PATH = new RegExp(`^applyProfiles\\.[^.]+\\.(${PRIVATE_PROFILE_KEYS.join('|')})$`);
+const PROFILE_PATH = /^applyProfiles(\..*)?$/;
 
-const WHOLE_PROFILE_PATH = /^applyProfiles\.[^.]+$/;
+const PRIVATE_LEAF = new RegExp(`\\.(${PRIVATE_PROFILE_KEYS.join('|')})$`);
 
 /** Identity and status answers saved in the Apply Profile never reach the log, as arguments or as before/after values. */
 function hidePrivateAnswers(entry: ChangeEntry): ChangeEntry {
@@ -54,9 +54,9 @@ function hidePrivateAnswers(entry: ChangeEntry): ChangeEntry {
   out.args = hideInRecord(entry.args);
   if (entry.changes) {
     out.changes = entry.changes.map((c) => {
-      if (PRIVATE_PATH.test(c.path)) return { ...c, before: c.before === undefined ? undefined : '[private]', after: c.after === undefined ? undefined : '[private]' };
-      if (WHOLE_PROFILE_PATH.test(c.path)) return { ...c, before: hideInRecord(c.before), after: hideInRecord(c.after) };
-      return c;
+      if (!PROFILE_PATH.test(c.path)) return c;
+      if (PRIVATE_LEAF.test(c.path)) return { ...c, before: c.before === undefined ? undefined : '[private]', after: c.after === undefined ? undefined : '[private]' };
+      return { ...c, before: hideInRecord(c.before), after: hideInRecord(c.after) };
     });
   }
   return out;

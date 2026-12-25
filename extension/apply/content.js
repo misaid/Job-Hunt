@@ -1795,6 +1795,7 @@
         if (apOn) ready.then(function () { apStart(true); });
       } else if (!open && wasOpen) {
         apStopped = true;
+        if (document.body && host.parentNode !== document.body) document.body.appendChild(host);
         refreshQueue();
         setTimeout(function () { if (qBox.hidden) host.style.setProperty('display', 'none', 'important'); }, 600);
       } else if (open && !host.isConnected) {

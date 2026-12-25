@@ -92,6 +92,22 @@ describe('appendChange', () => {
     expect(text).toContain('Ada');
   });
 
+  it('hides private answers at the list path and under a profile id that contains a dot', () => {
+    const dir = tempDir();
+    appendChange(dir, entry({
+      phase: 'end',
+      changes: [
+        { path: 'applyProfiles', before: [], after: [{ id: 'a', fullName: 'Ada', race: 'Black' }] },
+        { path: 'applyProfiles.my.id.race', before: 'Black', after: 'Asian' },
+        { path: 'applyProfiles.my.id.fullName', before: 'Ada', after: 'Ada L' },
+      ],
+    }));
+    const text = fs.readFileSync(path.join(dir, 'chat-changes.log'), 'utf8');
+    expect(text).not.toContain('Black');
+    expect(text).not.toContain('Asian');
+    expect(text).toContain('Ada L');
+  });
+
   it('hides private answers nested in args', () => {
     const dir = tempDir();
     appendChange(dir, entry({ tool: 'import_data', args: { data: { state: { applyProfiles: [{ id: 'default', gender: 'female', fullName: 'Ada' }] } } } }));

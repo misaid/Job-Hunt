@@ -86,6 +86,17 @@ describe('the panel on LinkedIn', () => {
     expect(p.easyApply).not.toHaveBeenCalled();
   });
 
+  it('moves out of a dialog that closes but stays in the page, so the queue prompt is still drawn', async () => {
+    const p = mount();
+    const d = p.openDialog();
+    p.doc.body.click();
+    await pass(3_000);
+    expect(panel(p.doc)?.parentElement).toBe(d);
+    d.removeAttribute('open');
+    await pass(3_000);
+    expect(panel(p.doc)?.parentElement).toBe(p.doc.body);
+  });
+
   it('stops looking after ten tries and looks again when the person clicks', async () => {
     const p = mount();
     await pass(20_000);

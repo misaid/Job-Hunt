@@ -452,7 +452,7 @@ async function openNextQueued(msg, tabId) {
   if (next === null || typeof next !== 'object') return { ok: true, opened: false, count: reply.body?.count ?? 0 };
   let target;
   try { target = new URL(String(next.applyUrl)); } catch { return applyFailure('queued job has no valid address'); }
-  if (target.protocol !== 'https:' && target.protocol !== 'http:') return applyFailure('queued job has no valid address');
+  if (target.protocol !== 'https:') return applyFailure('queued job has no valid address');
   await chrome.tabs.update(tabId, { url: target.href });
   return { ok: true, opened: true, job: { company: String(next.company ?? ''), title: String(next.title ?? '') }, count: reply.body.count };
 }
