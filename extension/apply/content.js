@@ -1648,7 +1648,9 @@
   }
 
   function refreshQueue() {
-    return relay({ type: 'jobhunt:apply', op: 'queue', query: { url: location.href } }).then(function (res) {
+    var posting = adapters && adapters.postingUrl ? adapters.postingUrl(location) : '';
+    var where = posting || (location.href.length <= 700 ? location.href : location.origin + location.pathname);
+    return relay({ type: 'jobhunt:apply', op: 'queue', query: { url: where } }).then(function (res) {
       var body = okBody(res);
       if (!body) return;
       qState = { count: body.count | 0, current: body.current || null, next: body.next || null };
@@ -1766,7 +1768,7 @@
         chrome.storage.onChanged.addListener(function (changes, area) {
           if (area !== 'local' || !changes.jobhuntAutopilot) return;
           var next = changes.jobhuntAutopilot.newValue === true;
-          if (next !== apOn) apSet(next, false);
+          if (next !== apOn && (!next || document.visibilityState === 'visible')) apSet(next, false);
         });
       } catch (e) { /* storage unavailable */ }
       return;

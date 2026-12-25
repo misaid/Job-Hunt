@@ -88,6 +88,14 @@ describe('GET /api/apply/context', () => {
     expect(miss).toMatchObject({ profile: null, job: null, application: null, artifacts: { status: 'none' } });
   });
 
+  it('finds a queued job from its employer application url', async () => {
+    const job = seedJob({ description: '' });
+    store().queueForApply([{ jobId: job.id, applyUrl: 'https://boards.greenhouse.io/acme/jobs/9' }]);
+    const s = await start();
+    const hit = await (await get(s, `/api/apply/context?url=${encodeURIComponent('https://boards.greenhouse.io/acme/jobs/9/application')}`)).json();
+    expect(hit.job).toMatchObject({ id: job.id });
+  });
+
   it('never guesses a job by company alone', async () => {
     seedJob();
     const s = await start();

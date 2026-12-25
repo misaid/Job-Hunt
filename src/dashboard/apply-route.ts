@@ -123,7 +123,7 @@ function findJob(store: Store, jobId: string | undefined, url: string | undefine
   }
   const key = url ? postingKey(url) : '';
   if (key === '') return null;
-  const hits = jobs.filter((j) => postingKey(j.url) === key);
+  const hits = jobs.filter((j) => postingKey(j.url) === key || (j.applyUrl !== undefined && postingKey(j.applyUrl) === key));
   if (hits.length === 0) {
     // A saved application ties an ATS page (often not the url the job was found at) to its job.
     const linked = new Set(store.listApplyApplications().filter((a) => a.jobId !== undefined && postingKey(a.url) === key).map((a) => a.jobId));

@@ -997,7 +997,7 @@
   var SAL_CUR = '(?:(?:CAD|CA|C|USD|US|AUD|AU|A)\\s?)?[$\u20ac\u00a3]';
   var SAL_AMT = '\\d{1,3}(?:,\\d{3})+(?:\\.\\d+)?|\\d+(?:\\.\\d+)?';
   var SAL_CONTEXT = /\b(salary|compensation|pay|base|range|ote|annual|annually|per year|a year|yearly|yr)\b/i;
-  var SAL_SKIP_TAGS = { SCRIPT: 1, STYLE: 1, NOSCRIPT: 1, FORM: 1, LABEL: 1, LEGEND: 1, SELECT: 1, OPTION: 1, TEXTAREA: 1, TEMPLATE: 1 };
+  var SAL_SKIP_TAGS = { DIALOG: 1, SCRIPT: 1, STYLE: 1, NOSCRIPT: 1, FORM: 1, LABEL: 1, LEGEND: 1, SELECT: 1, OPTION: 1, TEXTAREA: 1, TEMPLATE: 1 };
   var SAL_REGION = { canada: /\b(canada|canadian|cad)\b|\bca\$|\bc\$/i, us: /\b(united states|usa|usd)\b|\bus\$/i, uk: /\b(united kingdom|uk|gbp)\b|\u00a3/i };
 
   /** The visible text of the posting: everything outside forms, dialogs and scripts, so the form's own hints never read as a range. */
@@ -1131,10 +1131,9 @@
   function authAnswer(kind, p) {
     var raw = String(kind === 'work_auth' ? p.workAuthorization || '' : p.sponsorship || '').trim().toLowerCase();
     if (raw === '') return '';
-    var negative = /^(no|not|none|never|without|do not|don't|will not|won't|cannot|can't)\b/.test(raw);
-    if (kind === 'work_auth') return negative ? 'No' : 'Yes';
-    if (negative) return 'No';
-    return /\b(yes|require|requires|required|need|needs|will need|sponsorship)\b/.test(raw) ? 'Yes' : '';
+    if (kind === 'work_auth') return /^(no|not|none|never)\b|\bnot (authori[sz]ed|eligible|permitted|entitled)\b|\bunauthori[sz]ed\b/.test(raw) ? 'No' : 'Yes';
+    if (/\b(no|not|none|never|without|cannot|can't|won't|don't|doesn't)\b|n't\b/.test(raw)) return 'No';
+    return /\b(yes|require|requires|required|need|needs|sponsorship)\b/.test(raw) ? 'Yes' : '';
   }
 
   function isAuthQuestion(f) {

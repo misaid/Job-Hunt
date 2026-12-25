@@ -747,3 +747,20 @@ describe('review guards', () => {
     expect(fields.every((f: any) => f.narrative === true && f.kind === 'unknown')).toBe(true);
   });
 });
+
+describe('auth answers read negation anywhere', () => {
+  const html = `<!doctype html><html><body><form>
+    <fieldset><legend>Will you now or in the future require sponsorship?</legend><label><input type="radio" name="s" value="y"> Yes</label><label><input type="radio" name="s" value="n"> No</label></fieldset>
+  </form></body></html>`;
+  it.each(['I do not need sponsorship', 'Does not require sponsorship', 'I will not require sponsorship', 'No'])('answers No for "%s"', (text) => {
+    const { doc, api } = loadEngine(html);
+    api.fillDeterministic(doc, api.extractFields(doc), { ...PROFILE, sponsorship: text });
+    expect((doc.querySelector('input[value="n"]') as HTMLInputElement).checked).toBe(true);
+  });
+  it('ignores a form helper range inside a dialog', () => {
+    const page = `<!doctype html><html><body><dialog open><p>Expected salary: $50,000 - $60,000 salary hint</p><label for="s">Expected salary</label><input id="s" type="text"></dialog></body></html>`;
+    const { doc, api } = loadEngine(page);
+    api.fillDeterministic(doc, api.extractFields(doc), PROFILE);
+    expect((doc.getElementById('s') as HTMLInputElement).value).toBe('95000');
+  });
+});
