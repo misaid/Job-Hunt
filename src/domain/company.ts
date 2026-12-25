@@ -11,12 +11,7 @@ function idsFrom(html: string, pattern: RegExp): string[] {
   return [...html.matchAll(pattern)].map((match) => match[1] as string);
 }
 
-/**
- * The page's own organization, as embedded under
- * `organizationDashCompaniesByUniversalName` — LinkedIn keys this block by the
- * page's universal name, so it identifies THIS company and cannot be confused
- * with the several similar companies a real page also links to.
- */
+/** The page's own organization, embedded under `organizationDashCompaniesByUniversalName`, which LinkedIn keys by this page's universal name. */
 function ownOrgFromUniversalName(html: string): string | null {
   return html.match(OWN_ORG)?.[1] ?? null;
 }
@@ -60,10 +55,8 @@ export function isCompanyPageUrl(url: string): boolean {
 }
 
 /**
- * The page's own organization id. A real company page links to several other
- * companies (each with its own employees facet and org urn), so the universal
- * name block is the reliable signal; the employees facet and a unique urn are
- * fallbacks for pages that lack it.
+ * The page's own organization id. A company page links to other companies too, so the universal-name block is
+ * the reliable signal; the employees facet and a unique urn are fallbacks.
  */
 export function parseCompanyIdFromHtml(html: string, slug?: string | null): string | null {
   const own = ownOrgFromUniversalName(html);

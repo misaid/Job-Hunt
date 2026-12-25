@@ -24,7 +24,6 @@ export const UPSTREAMS: Record<UpstreamName, { repo: string }> = {
   humanizer: { repo: 'https://github.com/blader/humanizer' },
 };
 
-/** Upstream skill directory -> vendored skill directory. */
 export const PROFICIENTLY_SKILLS: Record<string, string> = {
   'job-search': 'search',
   setup: 'setup',

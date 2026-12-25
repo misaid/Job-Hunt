@@ -145,7 +145,7 @@ export default function App() {
     // Read storage, not the render's snapshot: a tab switch can defer a view while the toggle is still live.
     // A family has its own dark and light presets, so the toggle stays inside it and needs no memory.
     const current = readPreset();
-    // A pending return outranks the pair: Slate goes through plain Light, which now has its own Dark half.
+    // A pending return outranks the pair: Slate goes through plain Light, which has its own Dark half.
     const back = returnPreset.current;
     if (back !== null && resolvedTheme(back) === next) {
       returnPreset.current = null;

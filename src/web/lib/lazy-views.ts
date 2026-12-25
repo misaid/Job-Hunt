@@ -1,11 +1,9 @@
 import { lazy, type ComponentType, type LazyExoticComponent } from 'react';
 
 /**
- * Views that stay out of the first load (they pull in the charting library). React holds back the reveal of a
- * Suspense boundary for up to 300 ms, even when a lazy module is already cached, so a plain `lazy()` made the
- * first visit to Insights feel slow. Each view is therefore loaded once when the browser is idle and kept here;
- * once it has arrived it is rendered directly, with nothing to suspend on. Before then the `lazy()` component
- * is the fallback, so a fast click still works.
+ * Views that stay out of the first load (they pull in the charting library). React holds back a Suspense reveal for
+ * up to 300 ms even when a lazy module is cached, so each view is loaded once when the browser is idle and rendered
+ * directly after that. Before it arrives the `lazy()` component is the fallback, so a fast click still works.
  */
 export interface LazyView<P> {
   preload: () => Promise<unknown>;

@@ -48,15 +48,8 @@ function emptyAccumulator(): RateAccumulator {
 }
 
 /**
- * Folds a bucket's accumulator into a reportable rate row. "sent" is the count of
- * distinct people reached in the bucket (not the count of send events), so a
- * person who got both an invite and a message in the same bucket is one person,
- * not two — counting per event was the bug that let "replied" read higher than
- * the number of people who had actually replied.
- *
- * Accept rate divides by people *invited*, not by everyone reached: acceptance is
- * a connection-request outcome, and a bucket with only message sends has no
- * invites to accept. Folding messages into the denominator understated the rate.
+ * Folds a bucket's accumulator into a rate row. "sent" counts distinct people reached, not send events.
+ * Accept rate divides by people invited: a bucket with only message sends has no invites to accept.
  */
 function finishRateRow(key: string, acc: RateAccumulator): RateGroup {
   const sent = acc.reached.size;
@@ -66,9 +59,7 @@ function finishRateRow(key: string, acc: RateAccumulator): RateGroup {
   return {
     key, sent, accepted, replied,
     acceptRate: acc.invited.size === 0 ? 0 : Math.round((accepted / acc.invited.size) * 100),
-    // Replies can only follow a message. Dividing by everyone reached (invites
-    // included) understated this whenever a campaign sent both an invite and a
-    // later message to the same person.
+    // Replies can only follow a message, so the rate divides by people messaged, not everyone reached.
     replyRate: acc.messaged.size === 0 ? 0 : Math.round((replied / acc.messaged.size) * 100),
     confidence: sent < 5 ? 'low' : sent < 20 ? 'medium' : 'good',
     positive: acc.positive,
@@ -89,7 +80,7 @@ function finishRateRow(key: string, acc: RateAccumulator): RateGroup {
 export function groupRates(state: AnalyticsInput, groupBy: GroupBy): { groupBy: GroupBy; groups: RateGroup[]; totals: RateTotals } {
   const interactions = state.interactions;
   const campaigns = new Map(state.campaigns.map((campaign) => [campaign.id, campaign]));
-  // A failed send never reached anyone; counting it inflated every rate row.
+  // A failed send never reached anyone.
   const sentEvents = interactions.filter((interaction) =>
     interaction.outcome === 'ok' && (interaction.type === 'invite_sent' || interaction.type === 'message_sent'));
   const buckets = new Map<string, RateAccumulator>();
@@ -110,9 +101,7 @@ export function groupRates(state: AnalyticsInput, groupBy: GroupBy): { groupBy: 
     const later = interactions.filter((candidate) =>
       candidate.personId === event.personId && candidate.at >= event.at && candidate.outcome === 'ok' &&
       (candidate.type === 'accept_detected' || candidate.type === 'reply_logged'));
-    // An accept is the outcome of an invite and a reply is the outcome of a message, and each
-    // rate divides by exactly those people. Crediting either outcome to the other kind of send
-    // put people in the numerator who were not in the denominator, so a day could read above 100%.
+    // An accept answers an invite and a reply answers a message; each rate divides by exactly those people.
     if (event.type === 'invite_sent' && later.some((candidate) => candidate.type === 'accept_detected')) bucket.accepted.add(event.personId);
     if (event.type === 'message_sent' && later.some((candidate) => candidate.type === 'reply_logged')) bucket.replied.add(event.personId);
     buckets.set(key, bucket);
@@ -183,12 +172,9 @@ export function distinctPeopleWith(state: AnalyticsInput, types: Interaction['ty
 }
 
 /**
- * Each stage's share of everyone discovered — not of the previous stage. A
- * later stage is not necessarily a subset of the one before it (someone can be
- * messaged without a logged accept, e.g. an InMail), so "percent converted from
- * the previous stage" could read over 100%. Share of discovered is always a
- * valid percentage, because every stage is itself a subset of the full people
- * list.
+ * Each stage's share of everyone discovered, not of the previous stage: a later stage need not be a subset of
+ * the one before it (someone can be messaged without a logged accept, e.g. an InMail), so a step-to-step
+ * percentage could pass 100%.
  */
 export function funnel(state: AnalyticsInput): { steps: FunnelStep[] } {
   const counts = FUNNEL.map((stage) => distinctPeopleWith(state, stage.types));
@@ -229,9 +215,7 @@ export function ratesOverTime(state: AnalyticsInput, input: { bucket: 'day' | 'w
     const later = state.interactions.filter((candidate) =>
       candidate.personId === event.personId && candidate.at >= event.at && candidate.outcome === 'ok' &&
       (candidate.type === 'accept_detected' || candidate.type === 'reply_logged'));
-    // An accept is the outcome of an invite and a reply is the outcome of a message, and each
-    // rate divides by exactly those people. Crediting either outcome to the other kind of send
-    // put people in the numerator who were not in the denominator, so a day could read above 100%.
+    // An accept answers an invite and a reply answers a message; each rate divides by exactly those people.
     if (event.type === 'invite_sent' && later.some((candidate) => candidate.type === 'accept_detected')) bucket.accepted.add(event.personId);
     if (event.type === 'message_sent' && later.some((candidate) => candidate.type === 'reply_logged')) bucket.replied.add(event.personId);
     buckets.set(key, bucket);
@@ -377,18 +361,15 @@ export interface JobOutreach {
 }
 
 /**
- * How much outreach has happened at a job's company, summed across every
- * campaign there. Jobs and campaigns have no foreign key between them — both
- * sides only carry a company name — so this joins the same way the company
- * logo already does: by the normalized company key, not by id.
+ * Outreach at a job's company, summed across every campaign there. Jobs and campaigns share no key, so the join
+ * is by normalized company name, as for the company logo.
  */
 export function jobOutreach(state: AnalyticsInput, company: string): JobOutreach {
   return jobOutreachLookup(state)(company);
 }
 
 /**
- * The same join as jobOutreach, with the campaign rollup built once. A page that shows every job (the Board)
- * asks for each company in turn, and rebuilding the rollup per job made that request scale with jobs x campaigns.
+ * The same join as jobOutreach with the campaign rollup built once, so a page listing every job does not rebuild it per job.
  */
 export function jobOutreachLookup(state: AnalyticsInput): (company: string) => JobOutreach {
   const byKey = new Map<string, JobOutreach>();
@@ -415,9 +396,7 @@ export function campaignRollup(state: AnalyticsInput): CampaignRollup[] {
   return state.campaigns.map((campaign) => {
     const targets = state.targets.filter((target) => target.campaignId === campaign.id);
     const scores = targets.map((target) => target.score);
-    // A reply is a historical fact. A follow-up message rewrites the target
-    // status back to `messaged`, so status alone under-reported every campaign
-    // that kept the conversation going after the reply.
+    // A reply is a historical fact; a follow-up rewrites target status to `messaged`, so status alone under-counts.
     const replied = targets.filter((target) =>
       target.status === 'replied' || repliedPeople.has(`${campaign.id}:${target.personId}`)).length;
     return {
@@ -465,12 +444,9 @@ function latest(interactions: Interaction[], types: Interaction['type'][]): Inte
 }
 
 /**
- * The person's current draft: the newest prepared invite or message that no successful send and no
- * `draft_cleared` has followed. A failed send is not a send, so the draft is still waiting. This is
- * the one rule for "an unsent, uncleared prepared draft"; it does not look at approval expiry, which
- * only decides whether the cockpit still lists it as live work. `history` is one person's interactions.
- * `kind: 'message'` looks only at prepared messages and message sends: an unsent invite note is not a
- * drafted first message, so it must not stop one being drafted.
+ * The person's current draft: the newest prepared invite or message that no successful send and no `draft_cleared`
+ * has followed. A failed send leaves the draft waiting. Approval expiry is not consulted. `history` is one person's
+ * interactions. `kind: 'message'` ignores invite notes: an unsent invite note is not a drafted first message.
  */
 export function unsentPreparedDraft(history: Interaction[], kind: 'any' | 'message' = 'any'): Interaction | undefined {
   const preparedTypes = kind === 'message' ? MESSAGE_PREPARED_TYPES : PREPARED_TYPES;
@@ -570,11 +546,8 @@ export function todayRungs(state: AnalyticsInput, now: Date): RungsPayload {
   const replied: RungEntry[] = [];
   const drafted: RungEntry[] = [];
 
-  // "Accepted, not messaged" is a relationship fact, not a target-status fact:
-  // the store has connected people whose target is still `new` or `requested`,
-  // and a status-only rule hid all of them. Target statuses that mean "already
-  // handled" (messaged, replied, skipped, cleared) still suppress the rung so
-  // the dashboard's own clear action stays effective.
+  // "Accepted, not messaged" is a relationship fact, not a target-status fact. Statuses meaning "already handled"
+  // (messaged, replied, skipped, cleared) still suppress the rung so the dashboard's clear action works.
   for (const person of state.people) {
     if (hiddenPeople.has(person.id)) continue;
     const history = byPerson.get(person.id) ?? [];
@@ -599,10 +572,7 @@ export function todayRungs(state: AnalyticsInput, now: Date): RungsPayload {
     const history = byPerson.get(person.id) ?? [];
     const reply = latest(history, ['reply_logged', 'reply_detected']);
     if (!reply) continue;
-    // A reply stops waiting once you answer it, or once the dashboard's clear
-    // action records `reply_cleared`. Target status is deliberately not the
-    // gate: a follow-up send rewrites it to `messaged`, and the reply would
-    // vanish from every view even though nobody had answered it.
+    // A reply stops waiting once answered or cleared (`reply_cleared`). Target status is no gate: a follow-up send rewrites it to `messaged`.
     const cleared = latest(history, ['reply_cleared']);
     if (cleared && cleared.at >= reply.at) continue;
     if (history.some((interaction) =>
@@ -626,10 +596,8 @@ export function todayRungs(state: AnalyticsInput, now: Date): RungsPayload {
   for (const person of state.people) {
     if (hiddenPeople.has(person.id)) continue;
     const history = byPerson.get(person.id) ?? [];
-    // A failed send is not a send, and a draft you dismissed is not still waiting on you. The clear
-    // marker is an interaction rather than an approval field, because a pruned approval may not
-    // exist any more while the prepared event still does. A pending connection invite is not a drafted
-    // message, so only message drafts count here.
+    // A failed send is not a send, and a dismissed draft is not waiting. The clear marker is an interaction because a pruned
+    // approval may be gone while the prepared event remains. Only message drafts count; a pending invite is not one.
     const prepared = unsentPreparedDraft(history, 'message');
     if (!prepared) continue;
     const approval = state.approvals
@@ -642,9 +610,7 @@ export function todayRungs(state: AnalyticsInput, now: Date): RungsPayload {
     }));
   }
 
-  // Follow-ups are derived from the interaction log: connected, messaged at
-  // least N days ago, no reply since. Nothing is scheduled and nothing is sent
-  // here; this only tells the cockpit whose turn it is.
+  // Follow-ups are derived from the interaction log: connected, messaged at least N days ago, no reply since.
   const followups: RungEntry[] = [];
   const repliedIds = new Set(replied.map((entry) => entry.personId));
   for (const person of state.people) {
@@ -668,8 +634,7 @@ export function todayRungs(state: AnalyticsInput, now: Date): RungsPayload {
   }
   followups.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
 
-  // A job's company usually has a campaign; carrying that id lets a Today card
-  // open the campaign instead of dead-ending on a static title.
+  // Carries the company's campaign id so a Today card can open it.
   const campaignByCompany = new Map<string, string>();
   for (const campaign of state.campaigns) {
     if (campaign.archivedAt !== undefined) continue;
@@ -705,8 +670,7 @@ export function todayRungs(state: AnalyticsInput, now: Date): RungsPayload {
     for (const target of campaignTargets) {
       const person = personById.get(target.personId);
       if (!person || target.score < threshold) continue;
-      // Connected people belong to the "accepted, not messaged" rung. Leaving
-      // them here too made one person appear twice with different next steps.
+      // Connected people belong to the "accepted, not messaged" rung only.
       const history = byPerson.get(person.id) ?? [];
       if (person.relationship === 'connected' || history.some((item) => item.type === 'accept_detected')) continue;
       highScore.push(personEntry(state, 'high_score_uncontacted', person, campaign.id, target.updatedAt, {

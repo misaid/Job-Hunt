@@ -189,7 +189,7 @@ html { -webkit-tap-highlight-color: transparent; }
  *  - sections stack 12px apart (.page-stack); cards pad 16px on a phone and 20px from sm up (.card-pad);
  *  - controls: 36px (Button default, search fields, selects, the Segmented bar), 32px for actions inside a card
  *    (Button sm); 44px under a coarse pointer;
- *  - two heading steps inside a page: .card-h (16px/800) for a card's title, .card-sub (14px/800) inside a card.
+ *  - two heading steps inside a page: .card-h (16px/700) for a card's title, .card-sub (14px/700) inside a card.
  * The tab bar names the page, so there is no visible page title anywhere (the h1 is for screen readers).
  */
 :root {
@@ -411,7 +411,7 @@ button.say-hi-card:not(:disabled, .touch-none) {
 /*
  * Board card actions. With a mouse (md and up, fine pointer) the grip, details and archive buttons leave the title row
  * and wait in the card's top-right corner until the card is hovered or holds focus, so the title gets the full card width.
- * Everywhere else (phones, touch tablets) the cluster is `display: contents` and the buttons sit in the row exactly as before,
+ * Everywhere else (phones, touch tablets) the cluster is `display: contents` and the buttons sit in the row,
  * because touch cannot hover. Opacity and transform only, 150ms ease-out; reduced motion keeps the fade and drops the movement.
  */
 .card-actions { display: contents; }
