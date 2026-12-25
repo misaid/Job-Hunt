@@ -1367,7 +1367,7 @@
     resultBox.textContent = 'Filled ' + res.filled + ', flagged ' + res.flagged + ', skipped ' + res.skipped + '.'
       + (blanked > 0 ? ' ' + blanked + ' EEO or status question(s) not in your profile, left for you.' : '');
     clear(warnBox);
-    var warnings = engine.knockoutWarnings(profile, scanned.map(function (f) { return { label: f.label, type: f.type, kind: f.kind }; }));
+    var warnings = engine.knockoutWarnings(profile, scanned.map(function (f) { return { label: f.label, type: f.type, kind: f.kind }; }), document);
     for (var w = 0; w < warnings.length; w++) warnBox.appendChild(renderFlag(warnings[w]));
     flagsCount.textContent = warnings.length === 0 ? '' : warnings.length + (warnings.length === 1 ? ' question' : ' questions');
     lastWarnings = warnings.slice(0, 50);

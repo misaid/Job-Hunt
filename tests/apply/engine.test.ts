@@ -657,3 +657,55 @@ describe('engine resume upload box', () => {
     expect((doc.getElementById('cup') as HTMLInputElement).files).toHaveLength(0);
   });
 });
+
+describe('salary from the posting', () => {
+  const page = (jd: string, field = '<label for="s">Expected salary</label><input id="s" type="text">') =>
+    `<!doctype html><html><body><main>${jd}</main><form>${field}</form></body></html>`;
+  const fillSalary = (html: string, profile: any = PROFILE) => {
+    const { doc, api } = loadEngine(html);
+    api.fillDeterministic(doc, api.extractFields(doc), profile);
+    return (doc.getElementById('s') as HTMLInputElement).value;
+  };
+
+  it('fills the range the posting states instead of the flat figure', () => {
+    expect(fillSalary(page('<p>The base salary range for this role is $120,000 - $150,000 CAD per year.</p>'))).toBe('$120,000 - $150,000 CAD');
+  });
+
+  it('reads k-suffixed and dashed ranges', () => {
+    expect(fillSalary(page('<p>Compensation: $60K – $80K annually</p>'))).toBe('$60,000 - $80,000');
+    expect(fillSalary(page('<p>Pay range: $90-110K</p>'))).toBe('$90,000 - $110,000');
+  });
+
+  it('falls back to the profile figure when the posting states no pay', () => {
+    expect(fillSalary(page('<p>We are building the future. Series B, $50 - $100 million raised.</p>'))).toBe('95000');
+    expect(fillSalary(page('<p>Hourly pay of $25 - $35 per hour.</p>'))).toBe('95000');
+  });
+
+  it('ignores a range with no pay words near it', () => {
+    expect(fillSalary(page('<p>Page 120,000 - 150,000 views, $120,000 - $150,000 prize pool</p>'))).toBe('95000');
+  });
+
+  it('ignores hints inside the form itself', () => {
+    expect(fillSalary(page('<p>Great role.</p>', '<label for="s">Expected salary (for example $80,000 - $100,000 salary)</label><input id="s" type="text">'))).toBe('95000');
+  });
+
+  it('puts the middle of the range into a numbers-only box', () => {
+    expect(fillSalary(page('<p>Salary: $120,000 - $150,000</p>', '<label for="s">Expected salary</label><input id="s" type="number">'))).toBe('135000');
+  });
+
+  it('prefers the range tagged with the profile country when several are posted', () => {
+    const jd = '<p>Salary range US: $150,000 - $180,000 USD. Salary range Canada: $130,000 - $160,000 CAD.</p>';
+    expect(fillSalary(page(jd))).toBe('$130,000 - $160,000 CAD');
+  });
+
+  it('uses the flat figure when several different ranges cannot be told apart', () => {
+    expect(fillSalary(page('<p>Salary Zone A $150,000 - $180,000. Salary Zone B $120,000 - $140,000.</p>'))).toBe('95000');
+  });
+
+  it('shows the posted range in the knock-out check', () => {
+    const { doc, api } = loadEngine(page('<p>Base salary: $120,000 - $150,000 CAD</p>'));
+    const fields = api.extractFields(doc);
+    const warnings = api.knockoutWarnings(PROFILE, fields.map((f: any) => ({ label: f.label, type: f.type, kind: f.kind })), doc);
+    expect(warnings.join(' ')).toContain('$120,000 - $150,000 CAD, the range the posting states');
+  });
+});

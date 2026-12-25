@@ -162,7 +162,7 @@
     return false;
   }
 
-  function knockoutWarnings(profile, fields) {
+  function knockoutWarnings(profile, fields, doc) {
     var out = [];
     var p = profile || {};
     for (var i = 0; i < fields.length; i++) {
@@ -190,7 +190,11 @@
         var value;
         if (kind === 'yoe') { noun = 'years of experience'; value = p.yoe; }
         else if (kind === 'degree') { noun = 'degree'; value = p.degree; }
-        else if (kind === 'salary') { noun = 'salary expectation'; value = p.desiredComp; }
+        else if (kind === 'salary') {
+          noun = 'salary expectation';
+          var posted = doc ? postedSalary(doc, false, p.country) : '';
+          value = posted !== '' ? posted + ', the range the posting states' : p.desiredComp;
+        }
         else if (kind === 'relocate') { noun = 'work mode or relocation'; value = p.willingToRelocate; }
         else { noun = 'work mode or relocation'; value = p.workMode; }
         out.push(value
@@ -1014,6 +1018,85 @@
     note(id, kind, 'filled', kind === 'status_screen' ? 'knockout-check' : 'self-identification');
   }
 
+  // ---------------------------------------------------------------- posted salary
+
+  var SAL_CUR = '(?:(?:CAD|CA|C|USD|US|AUD|AU|A)\\s?)?[$\u20ac\u00a3]';
+  var SAL_AMT = '\\d{1,3}(?:,\\d{3})+(?:\\.\\d+)?|\\d+(?:\\.\\d+)?';
+  var SAL_CONTEXT = /\b(salary|compensation|pay|base|range|ote|annual|annually|per year|a year|yearly|yr)\b/i;
+  var SAL_SKIP_TAGS = { SCRIPT: 1, STYLE: 1, NOSCRIPT: 1, FORM: 1, LABEL: 1, LEGEND: 1, SELECT: 1, OPTION: 1, TEXTAREA: 1, TEMPLATE: 1 };
+  var SAL_REGION = { canada: /\b(canada|canadian|cad)\b|\bca\$|\bc\$/i, us: /\b(united states|usa|usd)\b|\bus\$/i, uk: /\b(united kingdom|uk|gbp)\b|\u00a3/i };
+
+  /** The visible text of the posting: everything outside forms, dialogs and scripts, so the form's own hints never read as a range. */
+  function postingText(doc) {
+    if (!doc || !doc.body || typeof doc.createTreeWalker !== 'function') return '';
+    var out = [];
+    var size = 0;
+    var walker = doc.createTreeWalker(doc.body, 4 | 1, {
+      acceptNode: function (n) {
+        if (n.nodeType === 1) {
+          if (SAL_SKIP_TAGS[n.tagName] || n.getAttribute('role') === 'dialog' || n.getAttribute('aria-hidden') === 'true') return 2;
+          return 3;
+        }
+        return 1;
+      }
+    });
+    var node = walker.nextNode();
+    while (node && size < 400000) {
+      if (node.nodeType === 3) { out.push(node.nodeValue); size += node.nodeValue.length; }
+      node = walker.nextNode();
+    }
+    return out.join(' ').replace(/\s+/g, ' ');
+  }
+
+  function salaryNumber(digits, k) {
+    var n = parseFloat(digits.replace(/,/g, ''));
+    return k ? n * 1000 : n;
+  }
+
+  function money(n) {
+    return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  }
+
+  /**
+   * The yearly pay range the posting itself states ("$120,000 - $150,000", "$60K-$80K CAD"), shaped as "$120,000 - $150,000 CAD".
+   * Numbers-only boxes get the middle of the range. '' when the page states none, or states several that cannot be told apart.
+   */
+  function postedSalary(doc, numeric, country) {
+    var text = postingText(doc);
+    if (text === '') return '';
+    var re = new RegExp('(' + SAL_CUR + ')\\s?(' + SAL_AMT + ')\\s?([kK])?(?!\\w)\\s*(?:-|\u2013|\u2014|to)\\s*(?:' + SAL_CUR + ')?\\s?(' + SAL_AMT + ')\\s?([kK])?(?!\\w)', 'g');
+    var region = SAL_REGION[canonCountry(country || '')];
+    var found = [];
+    var prevEnd = 0;
+    var m;
+    while ((m = re.exec(text)) !== null) {
+      var before = prevEnd;
+      prevEnd = m.index + m[0].length;
+      var kHigh = m[5] !== undefined;
+      var lo = salaryNumber(m[2], m[3] !== undefined || (kHigh && parseFloat(m[2]) < 1000));
+      var hi = salaryNumber(m[4], kHigh);
+      if (!(lo >= 20000 && hi <= 2000000 && lo < hi && hi <= lo * 3)) continue;
+      var around = text.slice(Math.max(before, m.index - 140), m.index + m[0].length + 60);
+      if (!SAL_CONTEXT.test(around)) continue;
+      // Which country a range belongs to is said just before it or right after it, never in the next range's label.
+      var label = text.slice(Math.max(before, m.index - 60), m.index + m[0].length + 12);
+      var code = /\b(CAD|USD|EUR|GBP|AUD)\b/.exec(text.slice(Math.max(0, m.index - 12), m.index + m[0].length + 12));
+      var sym = (m[1].match(/[$\u20ac\u00a3]/) || ['$'])[0];
+      found.push({ lo: lo, hi: hi, sym: sym, code: code ? code[1] : '', tagged: region !== undefined && region.test(label) });
+    }
+    if (found.length === 0) return '';
+    var pick = null;
+    for (var i = 0; i < found.length && pick === null; i++) if (found[i].tagged) pick = found[i];
+    if (pick === null) {
+      var first = found[0];
+      var same = found.every(function (x) { return x.lo === first.lo && x.hi === first.hi; });
+      if (!same) return '';
+      pick = first;
+    }
+    if (numeric) return String(Math.round((pick.lo + pick.hi) / 2000) * 1000);
+    return pick.sym + money(pick.lo) + ' - ' + pick.sym + money(pick.hi) + (pick.code !== '' ? ' ' + pick.code : '');
+  }
+
   /** The profile value for a field, shaped the way the field asks for it. '' when the profile has none. */
   function profileValue(f, p) {
     var pkey = PROFILE_KEY[f.kind];
@@ -1067,6 +1150,11 @@
     // A GPA is typed only when the form insists on it.
     if (kind === 'gpa' && f.required !== true) return { outcome: 'skipped', reason: 'optional, left blank' };
     var value = profileValue(f, p);
+    // A salary the posting states beats the standing figure; with none stated the profile's is used.
+    if (kind === 'salary') {
+      var posted = postedSalary(el.ownerDocument, numbersOnly(el), p.country);
+      if (posted !== '') value = posted;
+    }
     // A yes/no list cannot take "Yes, Canadian citizen": it gets the yes or no the profile means.
     if (auth && (f.type === 'select' || f.type === 'combobox' || value === '')) value = authAnswer(kind, p);
     if (value === '') return { outcome: 'flagged', reason: 'no profile value' };
