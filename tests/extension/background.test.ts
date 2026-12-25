@@ -657,6 +657,15 @@ describe('background extension', () => {
         expect(state.updated).toEqual([]);
       });
 
+      it('reports a service error instead of an empty queue', async () => {
+        await load();
+        const call = ask();
+        await vi.waitFor(() => expect(applyFrames()).toHaveLength(1));
+        await messagePort(state, { type: 'jobhunt:apply-result', id: applyFrames()[0].id, status: 500, body: { error: 'down' } });
+        expect(await call.reply).toMatchObject({ ok: false });
+        expect(state.updated).toEqual([]);
+      });
+
       it('refuses a sender that is not a content script of this extension', async () => {
         await load();
         for (const sender of [{ id: 'jobhunt-extension-id' }, { id: 'other', tab: { id: 1 } }, {}]) {

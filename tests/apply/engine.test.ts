@@ -773,3 +773,23 @@ describe('narrower profile rules and autopilot guards', () => {
     expect(api.classify({ label: 'School name', type: 'text' }).kind).toBe('school');
   });
 });
+
+describe('work authorization answers only from a clear profile value', () => {
+  const html = `<!doctype html><html><body><form>
+    <fieldset><legend>Are you legally authorized to work in Canada?</legend><label><input type="radio" name="w" value="y"> Yes</label><label><input type="radio" name="w" value="n"> No</label></fieldset>
+  </form></body></html>`;
+  const answer = (text: string) => {
+    const { doc, api } = loadEngine(html);
+    api.fillDeterministic(doc, api.extractFields(doc), { ...PROFILE, workAuthorization: text });
+    return ['y', 'n'].map((v) => (doc.querySelector(`input[value="${v}"]`) as HTMLInputElement).checked);
+  };
+  it.each(['Authorized to work in Canada (Canadian citizen)', 'Yes', 'Permanent resident, no sponsorship required'])('answers Yes for "%s"', (text) => {
+    expect(answer(text)).toEqual([true, false]);
+  });
+  it.each(['Requires sponsorship', 'Pending', 'Student visa', 'OPT, need H1B', 'Maybe'])('leaves "%s" for the person', (text) => {
+    expect(answer(text)).toEqual([false, false]);
+  });
+  it('answers No for a clearly negative value', () => {
+    expect(answer('Not authorized')).toEqual([false, true]);
+  });
+});

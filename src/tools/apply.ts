@@ -79,16 +79,19 @@ const PRIVATE_PROFILE_KEYS = [
 ] as const;
 
 /** The agent and MCP clients see the profile without the self-identification answers; only the extension's own route reads those. */
-export async function getApplyProfile(deps: Deps) {
-  const profile = deps.store.getApplyProfile();
-  if (profile === null) return null;
+function withoutPrivateKeys(profile: object): Record<string, unknown> {
   const visible: Record<string, unknown> = { ...profile };
   for (const key of PRIVATE_PROFILE_KEYS) delete visible[key];
   return visible;
 }
 
+export async function getApplyProfile(deps: Deps) {
+  const profile = deps.store.getApplyProfile();
+  return profile === null ? null : withoutPrivateKeys(profile);
+}
+
 export async function upsertApplyProfile(deps: Deps, input: z.infer<typeof applyProfileSchema>) {
-  return upsertApplyProfileInStore(deps.store, input);
+  return withoutPrivateKeys(upsertApplyProfileInStore(deps.store, input));
 }
 
 /** Store-only form of `upsertApplyProfile`, for callers (the dashboard routes) that have no Deps. */
@@ -166,7 +169,7 @@ const DRAFTING_RULES = 'Draft only the listed fields, grounded in the provided c
 
 export function registerApplyTools(server: McpServer, deps: Deps): void {
   registerTool(server, deps, 'get_apply_profile', 'Read the local Apply Profile (name, contact, links, work authorization, availability) used to fill deterministic application fields. Citizenship, clearance and self-identification answers are stored but never returned here. Returns null when none is saved.', z.object({}), getApplyProfile);
-  registerTool(server, deps, 'upsert_apply_profile', 'Merge fields into the local Apply Profile. Only the listed profile fields are accepted (contact, location, work authorization, citizenship, clearance and the voluntary EEO self-identification answers); unknown keys are rejected, so government ids, SSNs and secrets can never be stored.', applyProfileSchema, upsertApplyProfile);
+  registerTool(server, deps, 'upsert_apply_profile', 'Merge fields into the local Apply Profile. Only the listed profile fields are accepted (contact, location, work authorization, citizenship, clearance and the voluntary EEO self-identification answers, which are stored but not echoed back); unknown keys are rejected, so government ids, SSNs and secrets can never be stored.', applyProfileSchema, upsertApplyProfile);
   registerTool(server, deps, 'list_apply_draft_requests', `List narrative application fields queued for drafting, oldest first (status queued is the open work). ${DRAFTING_RULES} ${UNTRUSTED_PAGE_TEXT}`, z.object({
     status: z.enum(DRAFT_STATUSES).optional(), limit: z.number().int().min(1).max(100).optional(),
   }), listApplyDraftRequests);

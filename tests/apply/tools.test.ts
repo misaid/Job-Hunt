@@ -57,7 +57,8 @@ describe('apply profile tools', () => {
       citizenship: 'Canada', nationality: 'Canadian', gender: 'Male', race: 'Black or African American',
       veteran: 'No', disability: 'No', sexualOrientation: 'Heterosexual', transgender: 'No', pronouns: 'he/him',
     });
-    expect(saved).toMatchObject({ citizenship: 'Canada', gender: 'Male', pronouns: 'he/him' });
+    expect(saved).not.toHaveProperty('citizenship');
+    expect(deps.store.getApplyProfile()).toMatchObject({ citizenship: 'Canada', gender: 'Male', pronouns: 'he/him' });
   });
 
   it('keeps citizenship and self-identification answers out of get_apply_profile', async () => {

@@ -447,6 +447,7 @@ async function openNextQueued(msg, tabId) {
   const query = typeof msg.url === 'string' && msg.url !== '' ? { url: msg.url.slice(0, 1500) } : undefined;
   const reply = await applyCall({ op: 'queue', ...(query ? { query } : {}) });
   if (!reply.ok) return reply;
+  if (reply.status !== 200) return applyFailure('the service could not read the queue');
   const next = reply.body?.next;
   if (next === null || typeof next !== 'object') return { ok: true, opened: false, count: reply.body?.count ?? 0 };
   let target;

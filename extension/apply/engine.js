@@ -1130,7 +1130,12 @@
   function authAnswer(kind, p) {
     var raw = String(kind === 'work_auth' ? p.workAuthorization || '' : p.sponsorship || '').trim().toLowerCase();
     if (raw === '') return '';
-    if (kind === 'work_auth') return /^(no|not|none|never)\b|\bnot (authori[sz]ed|eligible|permitted|entitled)\b|\bunauthori[sz]ed\b/.test(raw) ? 'No' : 'Yes';
+    if (kind === 'work_auth') {
+      if (/^(no|not|none|never)\b|\bnot (authori[sz]ed|eligible|permitted|entitled)\b|\bunauthori[sz]ed\b/.test(raw)) return 'No';
+      var plain = raw.replace(/\b(no|without|not|don't|do not) (require|requiring|need)?\s*(visa )?sponsorship( (required|needed))?\b/g, ' ');
+      if (/\b(pending|requires?|required|needs?|sponsor\w*|visa|opt|h-?1b|student|applied)\b/.test(plain)) return '';
+      return /\b(yes|authori[sz]ed|citizen|permanent resident|eligible|unrestricted|work permit)\b/.test(plain) ? 'Yes' : '';
+    }
     if (/\b(no|not|none|never|without|cannot|can't|won't|don't|doesn't)\b|n't\b/.test(raw)) return 'No';
     return /\b(yes|require|requires|required|need|needs|sponsorship)\b/.test(raw) ? 'Yes' : '';
   }
