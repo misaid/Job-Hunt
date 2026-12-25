@@ -1,16 +1,16 @@
-import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Deps } from '../../src/deps.js';
 import { AppError } from '../../src/errors.js';
 import { startScheduler, tickOnce, type Routine, type RoutineContext } from '../../src/scheduler/runner.js';
 import { Store } from '../../src/store/repository.js';
-import { StateFile } from '../../src/store/state.js';
+import { SqliteStateStore } from '../../src/store/sqlite-state.js';
 import { prepareConnectionRequest, prepareMessage, sendConnectionRequest, sendMessage } from '../../src/tools/actions.js';
 import type { RoutineName, ScheduledTask } from '../../src/types.js';
+import { useTempStore } from '../helpers/temp.js';
+import { testDeps } from '../helpers/deps.js';
 
-let dir: string;
+const tmp = useTempStore(() => clock);
 let clock: Date;
 let deps: Deps;
 let sent: string[];
@@ -28,29 +28,24 @@ const runsFor = (task: ScheduledTask) => deps.store.raw().taskRuns.filter((r) =>
 const taskById = (id: string) => deps.store.listTasks().find((t) => t.id === id)!;
 
 beforeEach(() => {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lmcp-sched-'));
   sent = [];
   set('2026-11-05T08:00:00.000Z');
-  const store = new Store({ stateFile: new StateFile(path.join(dir, 'state.json')), now: () => clock });
-  deps = {
+  const store = tmp.store;
+  deps = testDeps({
     store,
     browser: {
       ensure: async () => ({ valid: true }),
       sendInvite: async (slug: string) => { sent.push(`invite:${slug}`); return { status: 'sent' }; },
       sendMessage: async (slug: string) => { sent.push(`message:${slug}`); return { status: 'sent' }; },
-    } as never,
-    media: {} as never,
-    config: { dataDir: dir, requireHumanizer: false } as never,
+    },
+    media: {},
+    config: { dataDir: tmp.dir, requireHumanizer: false },
     now: () => clock,
-    sleep: async () => undefined,
-    random: () => 0.5,
-  };
+  });
   deps.store.updateSettings({ timezone: 'UTC' });
 });
 afterEach(() => {
   vi.useRealTimers();
-  vi.restoreAllMocks();
-  fs.rmSync(dir, { recursive: true, force: true });
 });
 
 const dailyAt9 = () => deps.store.createTask({ routine: 'daily_briefing', schedule: { kind: 'daily', hour: 9, minute: 0 }, createdBy: 'claude' });
@@ -157,7 +152,7 @@ describe('scheduler runner', () => {
     set('2026-11-05T09:00:00.000Z');
     await tickOnce(deps, routinesWith(routine));
     // A fresh Store over the same file stands in for a restarted process.
-    deps = { ...deps, store: new Store({ stateFile: new StateFile(path.join(dir, 'state.json')), now: () => clock }) };
+    deps = { ...deps, store: new Store({ stateFile: new SqliteStateStore(path.join(tmp.dir, 'state.db')), now: () => clock }) };
     set('2026-11-05T09:01:00.000Z');
     await tickOnce(deps, routinesWith(routine));
     expect(calls).toBe(2);
@@ -180,7 +175,7 @@ describe('scheduler runner', () => {
     expect(taskById(task.id).nextRunAt).toBe('2026-11-05T09:00:00.000Z');
 
     // Restarted process: a fresh Store over the same file retries straight away.
-    deps = { ...deps, store: new Store({ stateFile: new StateFile(path.join(dir, 'state.json')), now: () => clock }) };
+    deps = { ...deps, store: new Store({ stateFile: new SqliteStateStore(path.join(tmp.dir, 'state.db')), now: () => clock }) };
     set('2026-11-05T09:02:00.000Z');
     await tickOnce(deps, routinesWith(routine), opts);
     expect(calls).toBe(2);

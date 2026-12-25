@@ -1,20 +1,28 @@
-import { useEffect, useRef, type CSSProperties } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Toaster, toast as sonner } from 'sonner';
 
 export interface ToastMessage {
   id: number;
   text: string;
   undo?: () => void;
-  /** A failure: stays long enough to read, in the coral warning tones, with a close button. `loading` is work in flight: a spinner that stays until the view replaces or clears it. */
   kind?: 'error' | 'loading';
 }
 
-/** 2.2s, 6s when it carries an Undo, 8s for a failure. */
+export function useToast(): { toast: ToastMessage | null; show: (message: Omit<ToastMessage, 'id'>) => void; dismiss: () => void } {
+  const [toast, setToast] = useState<ToastMessage | null>(null);
+  const nextId = useRef(0);
+  const show = useCallback((message: Omit<ToastMessage, 'id'>): void => {
+    nextId.current += 1;
+    setToast({ id: nextId.current, ...message });
+  }, []);
+  const dismiss = useCallback(() => setToast(null), []);
+  return { toast, show, dismiss };
+}
+
 const SHORT_MS = 2200;
 const UNDO_MS = 6000;
 const ERROR_MS = 8000;
 
-/** Sonner reads these to paint the toast in the app's own surface and ink, in both themes (the shape and shadow are in index.css, `.jh-toast`). */
 const TOAST_VARS = {
   '--normal-bg': 'var(--jh-surface)',
   '--normal-text': 'var(--jh-ink)',
@@ -26,10 +34,6 @@ const TOAST_VARS = {
   fontFamily: 'inherit',
 } as CSSProperties;
 
-/**
- * Bottom toast, drawn by Sonner. The views keep their one-toast-at-a-time state; this mirrors it
- * into Sonner and reports back through `onDone` when the toast is gone for any reason.
- */
 export function Toast({ toast, onDone }: { toast: ToastMessage | null; onDone: () => void }) {
   const done = useRef(onDone);
   done.current = onDone;
@@ -40,7 +44,6 @@ export function Toast({ toast, onDone }: { toast: ToastMessage | null; onDone: (
       if (shown.current !== null) { sonner.dismiss(shown.current.key); shown.current = null; }
       return;
     }
-    // A newer toast replaces the one on screen instead of stacking under it.
     if (shown.current !== null) sonner.dismiss(shown.current.key);
     const id = toast.id;
     const gone = (): void => { if (shown.current?.id === id) { shown.current = null; done.current(); } };
@@ -58,7 +61,6 @@ export function Toast({ toast, onDone }: { toast: ToastMessage | null; onDone: (
     shown.current = { id, key };
   }, [toast]);
 
-  // Leaving the view takes its toast with it.
   useEffect(() => () => { sonner.dismiss(); shown.current = null; }, []);
 
   return <Toaster position="bottom-center" offset={24} mobileOffset={{ bottom: 'calc(var(--jh-nav-clear) + 0.75rem + var(--jh-buddy-clear))', left: 16, right: 16 }} visibleToasts={1} style={TOAST_VARS} toastOptions={{ className: 'jh-toast' }} />;

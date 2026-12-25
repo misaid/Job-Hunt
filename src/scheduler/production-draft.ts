@@ -4,6 +4,7 @@ import { recordClaudeCall, runClaudeCli, type ClaudeRunner, type ClaudeUsage } f
 import { humanizeDraft } from '../humanize/pass.js';
 import { draftOutreachPrompt } from '../mcp/extras.js';
 import type { DraftFn } from './routines.js';
+import { errorText } from '../util.js';
 
 const DRAFT_TIMEOUT_MS = 90_000;
 const REMEDY = 'Write the draft yourself in the dashboard, or let the next scheduled run try again. Nothing was sent.';
@@ -29,7 +30,7 @@ export function claudeDraftFn(deps: Deps, runClaude: ClaudeRunner = runClaudeCli
     } catch (err) {
       recordClaudeCall(target, 1, 'error', null);
       if (err instanceof AppError) throw err;
-      throw unavailable(`Claude could not draft: ${err instanceof Error ? err.message : String(err)}`);
+      throw unavailable(`Claude could not draft: ${errorText(err)}`);
     }
     const draft = raw.trim();
     if (draft === '') throw unavailable('Claude returned an empty draft');

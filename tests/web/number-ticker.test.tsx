@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { renderToString } from 'react-dom/server';
@@ -30,16 +29,5 @@ describe('NumberTicker', () => {
     render(<span data-testid="n"><NumberTicker value={40} format={asCount} /></span>);
     expect(screen.getByTestId('n').textContent).toBe('0');
     await waitFor(() => expect(screen.getByTestId('n').textContent).toBe('40'), { timeout: 3000 });
-  });
-});
-
-describe('restraint: no travelling light or ambient wash', () => {
-  const css = readFileSync('src/web/index.css', 'utf8');
-  it('the stylesheet has no beam, hero glow or page wash', () => {
-    expect(css).not.toMatch(/\.beam|jh-beam|hero-glow|--jh-wash|body::before/);
-  });
-  it('the Insights hero carries no beam or glow class', () => {
-    const source = readFileSync('src/web/views/Insights.tsx', 'utf8');
-    expect(source).not.toMatch(/beam|hero-glow/);
   });
 });

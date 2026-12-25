@@ -9,13 +9,9 @@ import {
   type AgentEvent, type ChatChangeEntry, type ChatRunSummary, type ChatConnectionPayload, type ChatState, type ChatTurn, type DraftView, type JobView, type RunStep,
 } from '@/lib/chat';
 import { formatAge, formatTokens, formatUsd } from '@/lib/format';
+import { errorMessage } from '@/lib/error-message';
 import { cn } from '@/lib/utils';
 
-/**
- * The pieces of a chat conversation, shared by the Chat tab and the corner buddy. Laid out like the frontier chat pages:
- * one centred reading column, the assistant's answer as unboxed prose (Markdown), your messages as a quiet tinted block,
- * the tool work folded into one line that opens onto its steps, and a large rounded composer pinned under the column.
- */
 
 const PILL = 'inline-flex min-h-6 max-w-full items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold leading-4 tabular-nums';
 const TONE_TEXT = { mint: 'text-mint-ink', coral: 'text-coral-ink', mute: 'text-ink-muted' } as const;
@@ -23,7 +19,6 @@ const TONE_TEXT = { mint: 'text-mint-ink', coral: 'text-coral-ink', mute: 'text-
 /** The Markdown renderer is its own chunk: the buddy is on every tab, and only an answer needs it. Plain text until it lands. */
 const Markdown = lazy(() => import('@/components/Markdown'));
 
-/** An answer's text as Markdown. The fallback keeps the same box and type, so the swap does not jump. */
 const ChatMarkdown = memo(function ChatMarkdown({ text, compact }: { text: string; compact: boolean }) {
   return (
     <Suspense fallback={<div className={cn('md whitespace-pre-wrap', compact && 'md-compact')}>{text}</div>}>
@@ -32,7 +27,6 @@ const ChatMarkdown = memo(function ChatMarkdown({ text, compact }: { text: strin
   );
 });
 
-/** One tool call on the rail: its name, then what it was asked (or why it was refused), and the time it took. */
 function StepRow({ step }: { step: RunStep }) {
   const tone = step.ok === null ? 'mute' : step.ok ? 'mint' : 'coral';
   const second = step.ok === false ? step.reason : step.detail;
@@ -57,13 +51,6 @@ function liveStepText(events: readonly AgentEvent[]): string {
   return step === 0 ? 'Thinking' : `Working · step ${step}`;
 }
 
-/**
- * The run's tool work as one header that opens onto a rail of steps. While the run goes the header shimmers ("Running
- * tools", the step and the seconds so far) and the rail is open; the saved answer settles to "Used 3 tools · 9.1s",
- * folded. A toggle by hand wins either way. It opens by growing a grid row (0fr to 1fr) with a fade, 200ms ease-out; from
- * the keyboard, or under reduced motion, it opens at once. Visual only while live: the thread's own status line is what a
- * screen reader hears, once per step.
- */
 function Trace({ steps, count, live, durationMs, startedAt }: { steps: readonly RunStep[]; count: number; live: boolean; durationMs: number | null; startedAt: number | null }) {
   const [manual, setManual] = useState<boolean | null>(null);
   const [instant, setInstant] = useState(false);
@@ -116,7 +103,6 @@ function Trace({ steps, count, live, durationMs, startedAt }: { steps: readonly 
   );
 }
 
-/** A finished run's trace, folded: "Used 3 tools · 9.1s". Nothing when the answer took one step and no tools. */
 export function StepTrace({ events, durationMs }: { events: readonly AgentEvent[]; durationMs: number | null }) {
   const steps = runSteps(events);
   const count = modelSteps(events);
@@ -124,7 +110,6 @@ export function StepTrace({ events, durationMs }: { events: readonly AgentEvent[
   return <Trace steps={steps} count={count} live={false} durationMs={durationMs} startedAt={null} />;
 }
 
-/** The run in progress: open, shimmering, with the step it is on and the seconds so far. */
 export function LiveTrace({ events, startedAt }: { events: readonly AgentEvent[]; startedAt: number }) {
   return <LiveTraceInner steps={runSteps(events)} step={modelSteps(events)} startedAt={startedAt} />;
 }
@@ -140,7 +125,6 @@ function initials(name: string): string {
 
 const MAX_JOB_ROWS = 5;
 
-/** Jobs the run looked at, as compact rows with the board's Fit pill. A row with an id opens the job panel. */
 export function JobRows({ jobs, onOpenJob }: { jobs: readonly JobView[]; onOpenJob?: (id: string) => void }) {
   if (jobs.length === 0) return null;
   const shown = jobs.slice(0, MAX_JOB_ROWS);
@@ -169,10 +153,6 @@ export function JobRows({ jobs, onOpenJob }: { jobs: readonly JobView[]; onOpenJ
   );
 }
 
-/**
- * The drafts a run saved, one at a time with a pager, set as the review surface they are: who it is for, the message as
- * it will read, and the way to review it. Nothing here sends: Review and send opens the confirmation dialog in place.
- */
 export function DraftCards({ drafts, onReview }: { drafts: readonly DraftView[]; onReview: (draft: DraftView) => void }) {
   const [index, setIndex] = useState(0);
   if (drafts.length === 0) return null;
@@ -242,26 +222,17 @@ function AssistantMessage({ at, trace, jobs, text, note, drafts, showDrafts, com
 
 export interface ChatThreadProps {
   turns: readonly ChatTurn[];
-  /** The run in progress for this chat, if any. */
   live: { text: string; events: readonly AgentEvent[]; startedAt: number } | null;
   connection: ChatConnectionPayload | null;
   onReview: (draft: DraftView) => void;
-  /** Show a run's saved drafts as review cards, in the Chat tab and the buddy. */
   showDrafts?: boolean;
   onOpenJob?: (id: string) => void;
-  /** Shown when there are no turns and no run. */
   empty?: ReactNode;
   label?: string;
-  /** The buddy's smaller type and tighter spacing. */
   compact?: boolean;
   className?: string;
 }
 
-/**
- * The conversation in its own scroll window (a log), opening on the newest turn, so it never pushes the page. It follows
- * the newest line only while the reader is at the bottom; scrolled up to read, nothing yanks them down, and a round
- * button offers the way back to the latest.
- */
 export function ChatThread({ turns, live, connection, onReview, showDrafts = false, onOpenJob, empty, label = 'Conversation', compact = false, className }: ChatThreadProps) {
   const windowRef = useRef<HTMLDivElement>(null);
   const liveCount = live?.events.length ?? -1;
@@ -364,22 +335,14 @@ export interface ChatComposerProps {
   onStop: () => void;
   onOpenSettings: () => void;
   placeholder?: string;
-  /** Why the composer is off, used as its placeholder. */
   disabledReason?: string;
   showDraftOnly?: boolean;
-  /** The run details button, beside the model chip. */
   info?: ReactNode;
   className?: string;
 }
 
-/** How tall the message box may grow before it scrolls. */
 const COMPOSER_MAX_PX = 200;
 
-/**
- * The message box: a textarea that grows with what you type (Enter sends, Shift+Enter is a new line, an IME composition
- * is never cut short), the model chip that opens Settings, the Draft only pill, and Send, which turns into Stop while a
- * run is going.
- */
 export function ChatComposer({ ready, running, model, onSend, onStop, onOpenSettings, placeholder = 'Ask about jobs, people or replies', disabledReason, showDraftOnly = true, info, className }: ChatComposerProps) {
   const [text, setText] = useState('');
   const inputId = useId();
@@ -443,13 +406,26 @@ export function ChatComposer({ ready, running, model, onSend, onStop, onOpenSett
   );
 }
 
-/** The last run of a chat, as the (i) popover reads it: its events (or the live run's) and its saved summary. */
 export function lastRunOf(turns: readonly ChatTurn[]): { events: AgentEvent[]; run: ChatRunSummary | null } | null {
   for (let i = turns.length - 1; i >= 0; i -= 1) {
     const turn = turns[i]!;
     if (turn.role === 'assistant') return { events: turn.events, run: turn.run ?? finishOf(turn.events) };
   }
   return null;
+}
+
+export function ChatRunInfo({ chat, showLive, last }: { chat: ChatState; showLive: boolean; last: ReturnType<typeof lastRunOf> }) {
+  return (
+    <RunInfo
+      chatId={chat.activeId}
+      events={showLive ? chat.liveEvents : last?.events ?? []}
+      summary={showLive ? finishOf(chat.liveEvents) : last?.run ?? null}
+      live={showLive}
+      maxSteps={chat.connection?.maxSteps ?? null}
+      maxSpendUsd={chat.connection?.maxSpendUsd ?? null}
+      changes={chat.changes}
+    />
+  );
 }
 
 export interface RunInfoProps {
@@ -459,15 +435,9 @@ export interface RunInfoProps {
   live: boolean;
   maxSteps: number | null;
   maxSpendUsd: number | null;
-  /** The open chat's change log entries (the provider reads them; an unreadable log lists none). */
   changes: readonly ChatChangeEntry[];
 }
 
-/**
- * The run's details behind an (i) button by the model chip: steps against the budget, spend and tokens, what the run
- * changed, and the trace download. A small popover that grows from the button (scale .95 and opacity, 160ms ease-out);
- * opened from the keyboard it appears at once. Escape or a press outside closes it and focus returns to the button.
- */
 export function RunInfo({ chatId, events, summary, live, maxSteps, maxSpendUsd, changes }: RunInfoProps) {
   const [open, setOpen] = useState(false);
   const [instant, setInstant] = useState(false);
@@ -498,7 +468,7 @@ export function RunInfo({ chatId, events, summary, live, maxSteps, maxSpendUsd, 
     try {
       await downloadFile(`/api/chat/chats/${encodeURIComponent(chatId)}/runs/${encodeURIComponent(summary.runId)}/trace`, `${summary.runId}.jsonl`);
     } catch (err) {
-      setNote(err instanceof Error ? err.message : String(err));
+      setNote(errorMessage(err));
     }
   };
   const row = (label: string, value: string): ReactNode => (
@@ -561,7 +531,6 @@ export function RunInfo({ chatId, events, summary, live, maxSteps, maxSpendUsd, 
   );
 }
 
-/** Why the composer is off, as its placeholder. */
 export function composerDisabledReason(connection: ChatConnectionPayload | null): string {
   return connection === null ? 'Chat is not available right now' : !connection.connected ? 'Add your OpenRouter key in Settings to start' : 'Pick a model in Settings to start';
 }
@@ -577,7 +546,6 @@ function EmptyCard({ icon, title, action, children, compact = false }: { icon: R
   );
 }
 
-/** What the thread shows with no conversation and no way to start one: why, and the way to fix it. Shared by the tab and the buddy. */
 export function ChatUnavailable({ chat, onOpenSettings, compact = false }: { chat: Pick<ChatState, 'connection' | 'connectionError'>; onOpenSettings: () => void; compact?: boolean }) {
   if (chat.connection === null) {
     return (
@@ -599,7 +567,6 @@ export function ChatUnavailable({ chat, onOpenSettings, compact = false }: { cha
   );
 }
 
-/** Starter questions for this app: what it can actually answer from your data. A click sends it, like typing it would. */
 export const STARTERS: readonly { text: string; icon: typeof Briefcase }[] = [
   { text: 'List my best-fit jobs', icon: Briefcase },
   { text: "Who replied that I haven't answered?", icon: MessageSquareReply },
@@ -607,7 +574,6 @@ export const STARTERS: readonly { text: string; icon: typeof Briefcase }[] = [
   { text: 'Which campaigns need attention?', icon: Megaphone },
 ];
 
-/** The ready thread before the first message: what chat can do, and a few questions to start with. */
 export function ChatSuggestions({ onPick, compact = false }: { onPick: (text: string) => void; compact?: boolean }) {
   const starters = compact ? STARTERS.slice(0, 3) : STARTERS;
   return (
@@ -628,7 +594,6 @@ export function ChatSuggestions({ onPick, compact = false }: { onPick: (text: st
   );
 }
 
-/** The last send's failure, with Go to Settings when a setting is the cause. */
 export function ChatErrorNote({ error, onOpenSettings, onDismiss, className }: { error: NonNullable<ChatState['error']>; onOpenSettings: () => void; onDismiss: () => void; className?: string }) {
   return (
     <div role="alert" className={cn('flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl bg-coral-soft px-3 py-2 text-sm text-coral-ink', className)}>

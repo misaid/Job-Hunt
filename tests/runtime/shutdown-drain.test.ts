@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { StateFile } from '../../src/store/state.js';
+import { SqliteStateStore } from '../../src/store/sqlite-state.js';
 import { Store } from '../../src/store/repository.js';
 import type { Deps } from '../../src/deps.js';
 import { BrowserMutex } from '../../src/runtime/browser-mutex.js';
@@ -11,6 +11,7 @@ import { createDashboardActions } from '../../src/dashboard/actions-impl.js';
 import { createShutdown, drainBrowserWork } from '../../src/runtime/shutdown.js';
 import { runtime, resetRuntimeForTests } from '../../src/runtime/runtime.js';
 import { prepareMessage, sendMessage } from '../../src/tools/actions.js';
+import { testDeps } from '../helpers/deps.js';
 
 // A fake browser whose sendMessage blocks until the test lets it go. Nothing here reaches LinkedIn.
 let dir: string;
@@ -32,15 +33,15 @@ beforeEach(() => {
   gate = new Promise<void>((r) => { openGate = r; });
   entered = new Promise<void>((r) => { markEntered = r; });
   const now = () => new Date('2026-10-19T12:00:00Z');
-  const store = new Store({ stateFile: new StateFile(path.join(dir, 'state.json')), now });
+  const store = new Store({ stateFile: new SqliteStateStore(path.join(dir, 'state.db')), now });
   mutex = new BrowserMutex();
   const raw = {
     sendMessage: async (slug: string, text: string) => { markEntered(); await gate; sent.push(`${slug}:${text}`); return { status: 'sent' }; },
   };
-  deps = {
-    store, browser: withBrowserMutex(raw as never, mutex), config: { dataDir: dir, requireHumanizer: false } as never,
-    now, sleep: async () => undefined, random: () => 0.5,
-  };
+  deps = testDeps({
+    store, browser: withBrowserMutex(raw as never, mutex), config: { dataDir: dir, requireHumanizer: false },
+    now,
+  });
   const person = store.upsertPerson({
     profileSlug: 'dana', name: 'Dana Reed', headline: 'Engineer', company: 'Acme',
     profileUrl: 'https://www.linkedin.com/in/dana/', degree: 1,
@@ -57,18 +58,17 @@ function makeShutdown(order: string[], drainOpts: Parameters<typeof drainBrowser
     beginDrain: () => { order.push('beginDrain'); runtime.beginShutdown(); },
     drain: async () => { await drainBrowserWork({ mutex, sends: () => sends }, { pollMs: 5, log: (m) => { order.push(`log:${m}`); }, ...drainOpts }); order.push('drained'); },
     stopDashboard: async () => { order.push('dashboard'); },
-    closeSession: async () => {
+    releaseLock: () => {
       const recorded = deps.store.listInteractions({ personId, type: 'message_sent' }).length;
-      order.push(`closeSession(recorded=${recorded})`);
+      order.push(`lock(recorded=${recorded})`);
     },
-    releaseLock: () => { order.push('lock'); },
     exit: (code) => { order.push(`exit${code}`); },
     log: (m) => { order.push(`log:${m}`); },
   });
 }
 
 describe('shutdown drains an in-flight send', () => {
-  it('a dashboard send that is mid-browser.sendMessage completes and records before closeSession', async () => {
+  it('a dashboard send that is mid-browser.sendMessage completes and records before the lock is released', async () => {
     const a = actions();
     const r = await a.review(personId, 'Thanks Dana, happy to talk.');
     const sending = a.send({ approvalId: r.approvalId, personId, textHash: r.textHash });
@@ -88,11 +88,11 @@ describe('shutdown drains an in-flight send', () => {
     await expect(sending).resolves.toMatchObject({ status: 'sent' });
     await first;
     expect(sent).toEqual(['dana:Thanks Dana, happy to talk.']);
-    expect(order).toEqual(['beginDrain', 'drained', 'dashboard', 'closeSession(recorded=1)', 'lock', 'exit0']);
+    expect(order).toEqual(['beginDrain', 'drained', 'dashboard', 'lock(recorded=1)', 'exit0']);
     expect(deps.store.listInteractions({ personId, type: 'message_sent' })).toMatchObject([{ approvalId: r.approvalId, outcome: 'ok' }]);
   });
 
-  it('an AI-client send_message mid-click also finishes and records before closeSession', async () => {
+  it('an AI-client send_message mid-click also finishes and records before the lock is released', async () => {
     const p = await prepareMessage(deps, { personId, text: 'Hello from the client' });
     const sending = sendMessage(deps, { approvalId: p.approvalId });
     await entered;
@@ -103,7 +103,7 @@ describe('shutdown drains an in-flight send', () => {
     openGate();
     await sending;
     await done;
-    expect(order).toEqual(['beginDrain', 'drained', 'dashboard', 'closeSession(recorded=1)', 'lock', 'exit0']);
+    expect(order).toEqual(['beginDrain', 'drained', 'dashboard', 'lock(recorded=1)', 'exit0']);
   });
 
   it('a send approval consumed before the browser call is refused as known-not-sent once draining', async () => {
@@ -127,7 +127,7 @@ describe('shutdown drains an in-flight send', () => {
     await makeShutdown(order, { timeoutMs: 40 })();
     expect(order[0]).toBe('beginDrain');
     expect(order[1]).toMatch(/^log:Shutdown: a browser action was still running/);
-    expect(order.slice(2)).toEqual(['drained', 'dashboard', 'closeSession(recorded=0)', 'lock', 'exit0']);
+    expect(order.slice(2)).toEqual(['drained', 'dashboard', 'lock(recorded=0)', 'exit0']);
     openGate();
   });
 
@@ -171,19 +171,18 @@ describe('shutdown drains an in-flight send', () => {
 });
 
 describe('createShutdown ordering with a drain', () => {
-  it('a failing drain still stops, closes, releases and exits', async () => {
+  it('a failing drain still stops, releases and exits', async () => {
     const log = vi.fn();
     const order: string[] = [];
     await createShutdown({
       beginDrain: () => { order.push('begin'); },
       drain: async () => { throw new Error('x'); },
       stopDashboard: async () => { order.push('dash'); },
-      closeSession: async () => { order.push('session'); },
       releaseLock: () => { order.push('lock'); },
       exit: () => { order.push('exit'); },
       log,
     })();
-    expect(order).toEqual(['begin', 'dash', 'session', 'lock', 'exit']);
+    expect(order).toEqual(['begin', 'dash', 'lock', 'exit']);
     expect(log).toHaveBeenCalledTimes(1);
   });
 });

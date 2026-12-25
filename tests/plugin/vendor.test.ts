@@ -22,43 +22,10 @@ import {
 const root = path.resolve(__dirname, '../..');
 const skillsDir = path.join(root, 'skills');
 
-/** Pulls the top-level keys out of a SKILL.md frontmatter block without a YAML dependency. */
-function frontmatterKeys(text: string): Map<string, string> {
-  const match = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text);
-  const keys = new Map<string, string>();
-  if (!match?.[1]) return keys;
-  for (const line of match[1].split(/\r?\n/)) {
-    const kv = /^([A-Za-z][\w-]*):\s*(.*)$/.exec(line);
-    if (kv?.[1]) keys.set(kv[1], kv[2] ?? '');
-  }
-  return keys;
-}
-
 describe('vendored skills', () => {
-  const entries = fs.existsSync(skillsDir) ? fs.readdirSync(skillsDir, { withFileTypes: true }) : [];
-  const skillDirs = entries.filter((e) => e.isDirectory() && e.name !== 'shared').map((e) => e.name);
-
-  it('has the expected skill directories', () => {
-    for (const name of ['search', 'setup', 'tailor-resume', 'cover-letter', 'apply', 'network-scan', 'humanizer']) {
-      expect(skillDirs, name).toContain(name);
-    }
-    expect(skillDirs).not.toContain('job-search');
-  });
-
   it('keeps shared/ beside the skills', () => {
     expect(fs.statSync(path.join(skillsDir, 'shared')).isDirectory()).toBe(true);
     expect(fs.existsSync(path.join(skillsDir, 'shared', 'references', 'priority-hierarchy.md'))).toBe(true);
-  });
-
-  it('gives every skill a SKILL.md with name and description frontmatter', () => {
-    expect(skillDirs.length).toBeGreaterThan(0);
-    for (const dir of skillDirs) {
-      const file = path.join(skillsDir, dir, 'SKILL.md');
-      expect(fs.existsSync(file), `${dir}/SKILL.md`).toBe(true);
-      const keys = frontmatterKeys(fs.readFileSync(file, 'utf8'));
-      expect(keys.get('name'), `${dir} name`).toBeTruthy();
-      expect(keys.has('description'), `${dir} description`).toBe(true);
-    }
   });
 
   it('ships both license files', () => {

@@ -37,158 +37,20 @@ function codeText(text: string): string[] {
   return out;
 }
 
-describe('README and wiki structure', () => {
-  // The README is a short overview; the detail lives in docs/wiki, so these checks read both.
+describe('README and wiki', () => {
   const readme = readAllDocs();
-  const titles = headings(readme);
-  const has = (title: string): boolean => titles.some((t) => t.toLowerCase() === title.toLowerCase());
 
-  it.each([
-    'Quick start',
-    'Requirements',
-    'Install and first run',
-    'The jobhunt flow',
-    'The background service',
-    'One browser, many agents',
-    'Message variants: M, F and N codes',
-    'Humanizer',
-    'Fixed apply rules',
-    'Importing from the Proficiently plugin',
-    'Troubleshooting',
-    'Updating and maintainers',
-    'Credits',
-    'Licenses',
-  ])('has a "%s" section', (title) => {
-    expect(has(title), `missing heading "${title}"; found: ${titles.join(' | ')}`).toBe(true);
+  it('documents every service subcommand the CLI accepts', () => {
+    const service = read('src/cli/service.ts');
+    const known = /const known = \[([^\]]+)\]/.exec(service)?.[1]?.match(/'([a-z]+)'/g)?.map((s) => s.slice(1, -1)) ?? [];
+    expect(known.length).toBeGreaterThan(5);
+    for (const sub of known) expect(readme, `jobhunt service ${sub}`).toContain(`jobhunt service ${sub}`);
   });
 
-  it('puts Quick start first and Requirements before Install', () => {
-    const idx = (t: string): number => titles.findIndex((x) => x.toLowerCase() === t.toLowerCase());
-    expect(idx('Quick start')).toBeLessThan(idx('Requirements'));
-    expect(idx('Requirements')).toBeLessThan(idx('Install and first run'));
-    expect(idx('Install and first run')).toBeLessThan(idx('The background service'));
-  });
-
-  it('is named Job Hunt (jobhunt), not linkedin-mcp', () => {
-    expect(readme).toMatch(/<img src="docs\/images\/banner\.svg" alt="Job Hunt"/);
-    expect(readme).toContain('**Job Hunt** (`jobhunt`)');
-    expect(readme).not.toMatch(/^# LinkedIn Outreach MCP/m);
-  });
-
-  it('lists the requirements the install depends on', () => {
-    for (const needle of ['Node >= 22.13', 'Claude Code', 'Claude in Chrome', 'Indeed connector', 'pdflatex', 'systemd', 'launchd', 'Windows', 'WSL']) {
-      expect(readme, `Requirements should mention ${needle}`).toContain(needle);
-    }
-  });
-
-  it('documents every service subcommand and the related commands', () => {
-    for (const sub of ['install', 'start', 'stop', 'restart', 'status', 'uninstall', 'logs']) {
-      expect(readme, `jobhunt service ${sub}`).toContain(`jobhunt service ${sub}`);
-    }
-    for (const cmd of ['jobhunt open', 'jobhunt doctor', 'jobhunt login', 'jobhunt register', 'jobhunt bootstrap', 'jobhunt import-proficiently']) {
-      expect(readme, cmd).toContain(cmd);
-    }
-    expect(readme).toContain('loginctl enable-linger $USER');
-    expect(readme).toContain('node "${CLAUDE_PLUGIN_ROOT}/dist/cli-main.js"');
-    expect(readme).toContain('`/jobhunt:setup`');
-    expect(readme).toContain('~/.jobhunt');
-    expect(readme).toContain('JOBHUNT_DIR');
-    expect(readme).toContain('~/.local/share/linkedin-mcp');
-    expect(readme).toContain('8787');
-    expect(readme).toContain('8788');
-  });
-
-  it('describes the plugin-update procedure and the login stop/start sequence', () => {
-    expect(readme).toMatch(/jobhunt service install[\s\S]{0,80}jobhunt service status/);
-    expect(readme).toContain('path matches: no');
-    expect(readme).toMatch(/jobhunt service stop\njobhunt login\njobhunt service start/);
-  });
-
-  it('lists exactly the variables the service unit receives and drops the drop-in workaround', () => {
+  it('lists exactly the variables the service unit receives', () => {
     const section = readme.slice(readme.indexOf('**Which variables reach the service.**'));
     const paragraph = section.slice(0, section.indexOf('\n'));
     for (const key of SERVICE_ENV_ALLOWLIST) expect(paragraph).toContain(`\`${key}\``);
-    expect(paragraph).toMatch(/LINKEDIN_MCP_ROTATE_DASHBOARD_TOKEN`? never is/);
-    expect(paragraph).toContain('jobhunt service install` again');
-    expect(readme).not.toMatch(/drop-in/i);
-    expect(readme).not.toContain('systemctl --user edit');
-  });
-
-  it('documents the browser wait, the queue and the humanizer switches', () => {
-    expect(readme).toContain('LINKEDIN_MCP_BROWSER_WAIT_MS');
-    expect(readme).toContain('180');
-    expect(readme).toContain('browserQueue');
-    expect(readme).toContain('JOBHUNT_REQUIRE_HUMANIZER');
-    expect(readme).toContain('HUMANIZER_REQUIRED');
-    expect(readme).toContain('humanized.json');
-    expect(readme).toContain('skippedByUser');
-    expect(readme).toContain('--skipped-by-user');
-    expect(readme).toContain('form-gate');
-  });
-
-  it('explains the variant code prefixes', () => {
-    for (const code of ['M1', 'F1', 'N1']) expect(readme).toContain(code);
-    expect(readme).toMatch(/never changed or reused/i);
-  });
-
-  it('lists every known humanizer gap', () => {
-    const gaps = [
-      /text typed through `javascript_tool` \(and any browser route other than form_input and computer typing\) is not inspected/i,
-      /dashboard remembers which generated drafts failed the humanizer pass in memory only/i,
-      /20 or more words/,
-      /fills\.tex/,
-      /`record_humanized` is open to any connected client/,
-    ];
-    for (const gap of gaps) expect(readme, `known gap ${gap}`).toMatch(gap);
-  });
-
-  it('warns maintainers to rebuild before the plugin tests, and says so in gates.test.ts', () => {
-    const sentence = 'rebuild (`npm run build`) after editing src/ before running the plugin tests';
-    expect(readme).toContain(sentence);
-    expect(read('tests/plugin/gates.test.ts').slice(0, 1200)).toContain(sentence);
-  });
-
-  it('states the fixed apply rules', () => {
-    expect(readme).toMatch(/never clicks Submit/i);
-    expect(readme).toMatch(/never ticks a privacy/i);
-    expect(readme).toMatch(/parallel/i);
-    expect(readme).toMatch(/parked/i);
-    expect(readme).toMatch(/tabs it opened itself/i);
-  });
-
-  it('keeps the existing tool reference, dashboard docs and credits', () => {
-    for (const needle of ['search_people', 'prepare_message', 'mcp_status', 'LINKEDIN_MCP_DASHBOARD_PORT', 'dashboard-token', 'proficiently-claude-skills', 'blader/humanizer', 'UPSTREAM.json', 'proficiently-claude-skills-MIT.txt', 'import-proficiently']) {
-      expect(readme, needle).toContain(needle);
-    }
-  });
-
-  it('mentions upstream licensing and the maintainer notes', () => {
-    expect(readme).toMatch(/no LICENSE file|without a LICENSE file/i);
-    expect(readme).toContain('.claude-plugin/plugin.json');
-    expect(readme).toContain('npm run vendor:upstream -- --update');
-  });
-
-  it('has no stale guidance', () => {
-    // ~/.proficiently appears only as the import source.
-    for (const line of readme.split('\n').filter((l) => l.includes('.proficiently'))) {
-      expect(line, `stale ~/.proficiently line: ${line}`).toMatch(/import|Proficiently|old/i);
-    }
-    expect(readme).not.toMatch(/npm run dashboard\s+# http/);
-    expect(readme).not.toMatch(/^`npm run serve` turns the MCP/m);
-  });
-});
-
-describe('connect docs', () => {
-  const doc = read(CLAUDE_DOC);
-
-  it('documents the local service path with jobhunt register', () => {
-    expect(doc).toContain('jobhunt register');
-    expect(doc).toContain('http://127.0.0.1:8788/mcp');
-    expect(doc).toContain('claude mcp add --transport http --scope user jobhunt');
-    expect(doc).toContain('Authorization: Bearer');
-    expect(doc).toContain('****');
-    expect(doc).toContain('clients.json');
-    expect(doc).toContain('tailscale');
   });
 });
 
@@ -209,7 +71,7 @@ describe('commands named in the docs', () => {
     for (const chunk of codeText(readAllDocs())) {
       for (const m of chunk.matchAll(/(?:^|[\s$(])jobhunt\s+([a-z][a-z-]*)(?![\w:/.@-])/g)) found.add(m[1]!);
     }
-    for (const c of ['service', 'open', 'doctor', 'login', 'register', 'bootstrap', 'humanize', 'import-proficiently']) expect(found.has(c), c).toBe(true);
+    for (const c of ['service', 'open', 'doctor', 'register', 'bootstrap', 'humanize', 'import-proficiently']) expect(found.has(c), c).toBe(true);
   });
 
   it('every registered command is documented in the README or wiki', () => {

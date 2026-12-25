@@ -1,7 +1,7 @@
 import { AppError } from '../errors.js';
 import { isHumanized } from './ledger.js';
 
-export const HUMANIZER_HINT = 'Run the full humanizer skill on this text, then call record_humanized with the final text.';
+const HUMANIZER_HINT = 'Run the full humanizer skill on this text, then call record_humanized with the final text.';
 
 /**
  * Throws HUMANIZER_REQUIRED unless `text` is in the humanizer ledger (a full pass, a user skip or a

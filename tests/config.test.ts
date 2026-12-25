@@ -5,7 +5,7 @@ describe('loadConfig', () => {
   it('defaults the data dir to ~/.local/share/linkedin-mcp', () => {
     const config = loadConfig({} as NodeJS.ProcessEnv);
     expect(config.dataDir.endsWith('/.local/share/linkedin-mcp')).toBe(true);
-    expect(config.statePath.endsWith('/state.json')).toBe(true);
+    expect(config.dbPath.endsWith('/state.db')).toBe(true);
     expect(config.artifactsDir.endsWith('/screenshots')).toBe(true);
   });
 

@@ -15,7 +15,6 @@ function sortedEntries(env: Record<string, string>): [string, string][] {
   return Object.entries(env).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
 }
 
-/** Escapes characters that are special inside a double-quoted systemd value. */
 function systemdEscape(value: string): string {
   return value
     .replace(/\\/g, '\\\\')

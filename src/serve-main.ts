@@ -1,5 +1,5 @@
 import { AppError } from './errors.js';
-import { buildStandbyDeps, type MutableDeps } from './deps.js';
+import { buildStandbyDeps, type Deps } from './deps.js';
 import { loadConfig, type Config } from './config.js';
 import { acquireInstanceLock, readLockHolder, type LockResult } from './runtime/instance-lock.js';
 import { activate as realActivate, drainBrowser as realDrainBrowser, productionActions, stopDashboard as realStopDashboard } from './runtime/activate.js';
@@ -12,6 +12,7 @@ import { startMcpHttpServer } from './http/server.js';
 import { startScheduler as realStartScheduler } from './scheduler/runner.js';
 import { buildRoutines } from './scheduler/routines.js';
 import { claudeDraftFn } from './scheduler/production-draft.js';
+import { sleep } from './util.js';
 
 const START_RETRIES = 5;
 const START_RETRY_MS = 500;
@@ -19,7 +20,7 @@ const START_RETRY_MS = 500;
 async function acquireWithRetry(dataDir: string): Promise<LockResult> {
   let result = acquireInstanceLock(dataDir);
   for (let i = 0; i < START_RETRIES && result.status === 'starting'; i++) {
-    await new Promise((resolve) => setTimeout(resolve, START_RETRY_MS));
+    await sleep(START_RETRY_MS);
     result = acquireInstanceLock(dataDir);
   }
   return result;
@@ -31,9 +32,9 @@ export interface ServeHooks {
   /** Install SIGINT/SIGTERM handlers (default true). */
   installSignals?: boolean;
   acquire?: (dataDir: string) => Promise<LockResult>;
-  activate?: (deps: MutableDeps, opts: Parameters<typeof realActivate>[1]) => Promise<void>;
+  activate?: (deps: Deps, opts: Parameters<typeof realActivate>[1]) => Promise<void>;
   startHttp?: typeof startMcpHttpServer;
-  startScheduler?: (deps: MutableDeps) => () => void;
+  startScheduler?: (deps: Deps) => () => void;
   drainBrowser?: typeof realDrainBrowser;
   stopDashboard?: typeof realStopDashboard;
   exit?: (code: number) => void;
@@ -59,7 +60,7 @@ export async function runServe(hooks: ServeHooks = {}): Promise<void> {
   const log = hooks.log ?? ((message: string): void => { console.error(message); });
   const exit = hooks.exit ?? ((code: number) => process.exit(code));
   let config: Config;
-  let deps: MutableDeps;
+  let deps: Deps;
   try {
     config = hooks.config ?? loadConfig();
     deps = buildStandbyDeps(config);
@@ -87,7 +88,6 @@ export async function runServe(hooks: ServeHooks = {}): Promise<void> {
       await drainBrowser({ log });
     },
     stopDashboard: hooks.stopDashboard ?? realStopDashboard,
-    closeSession: async () => { await deps.session?.close(); },
     releaseLock: releaseAll,
     exit,
     log,
@@ -140,8 +140,8 @@ export async function runServe(hooks: ServeHooks = {}): Promise<void> {
       extensionBridge,
     });
     http = server;
-    // Only the central service runs scheduled routines; the stdio entrypoint never does. Routines are read/draft only.
-    stopScheduler = (hooks.startScheduler ?? ((d: MutableDeps) => realStartScheduler(d, buildRoutines(d, claudeDraftFn(d)))))(deps);
+    // Routines are read/draft only.
+    stopScheduler = (hooks.startScheduler ?? ((d: Deps) => realStartScheduler(d, buildRoutines(d, claudeDraftFn(d)))))(deps);
     log(`jobhunt serve: MCP endpoint ${server.url} (loopback only)`);
     log(`Expose it on your tailnet with: tailscale serve --bg --https=443 http://127.0.0.1:${server.port}`);
     const dashboard = withoutDashboardToken(runtime.dashboardUrl());

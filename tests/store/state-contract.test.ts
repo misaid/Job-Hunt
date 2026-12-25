@@ -1,35 +1,24 @@
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { StateFile, defaultState, type StateStore } from '../../src/store/state.js';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { defaultState } from '../../src/store/state.js';
 import { SqliteStateStore } from '../../src/store/sqlite-state.js';
 import type { Interaction } from '../../src/types.js';
+import { useTempDir } from '../helpers/temp.js';
 
-interface Backend {
-  name: string;
-  file: string;
-  make: (filePath: string) => StateStore;
-}
-
-const backends: Backend[] = [
-  { name: 'StateFile', file: 'state.json', make: (filePath) => new StateFile(filePath) },
-  { name: 'SqliteStateStore', file: 'state.db', make: (filePath) => new SqliteStateStore(filePath) },
-];
+const make = (filePath: string): SqliteStateStore => new SqliteStateStore(filePath);
 
 const interaction = (id: string): Interaction => ({
   id, type: 'invite_sent', personId: `per_${id}`, at: '2026-11-04T00:00:00.000Z', outcome: 'ok',
 });
 
-describe.each(backends)('StateStore contract: $name', ({ file, make }) => {
-  let dir: string;
+describe('StateStore contract', () => {
+  const tmp = useTempDir();
   let filePath: string;
 
   beforeEach(() => {
-    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lmcp-contract-'));
-    filePath = path.join(dir, file);
+    filePath = path.join(tmp.dir, 'state.db');
   });
-  afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
   it('empty store returns defaultState', () => {
     expect(make(filePath).doc()).toEqual(defaultState());

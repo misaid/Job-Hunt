@@ -1,14 +1,12 @@
-import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { StateFile } from '../../src/store/state.js';
-import { Store } from '../../src/store/repository.js';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Deps } from '../../src/deps.js';
 import type { RawJob } from '../../src/types.js';
 import { saveDiscoveredJob, recordSubmission, addAppliedJob, addCampaignForJob, createCampaignFromJob, addJobForCampaign, listJobs, searchJobs, setJobStatus } from '../../src/tools/jobs.js';
+import { useTempStore } from '../helpers/temp.js';
+import { testDeps } from '../helpers/deps.js';
 
-let dir: string;
+const tmp = useTempStore(() => new Date('2026-10-19T12:00:00Z'));
 let deps: Deps;
 let searchJobsStub: ReturnType<typeof vi.fn>;
 
@@ -19,20 +17,16 @@ const raw = (postingId: string): RawJob => ({
 });
 
 beforeEach(() => {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lmcp-'));
   searchJobsStub = vi.fn(async () => ({ jobs: [raw('1'), raw('2')], hiddenRemote: 3, droppedStale: 4, undated: 1 }));
-  const store = new Store({ stateFile: new StateFile(path.join(dir, 'state.json')), now: () => new Date('2026-10-19T12:00:00Z') });
-  deps = {
+  const store = tmp.store;
+  deps = testDeps({
     store,
-    browser: { searchJobs: searchJobsStub } as never,
-    media: { capture: vi.fn(async (_input: any, writePng: any) => { await writePng(path.join(dir, 'logo.png')); return { id: 'm1', kind: 'company', key: 'acme', file: 'media/companies/acme.png', capturedAt: 'x', source: 'search' }; }) } as never,
-    config: { dataDir: dir } as never,
+    browser: { searchJobs: searchJobsStub },
+    media: { capture: vi.fn(async (_input: any, writePng: any) => { await writePng(path.join(tmp.dir, 'logo.png')); return { id: 'm1', kind: 'company', key: 'acme', file: 'media/companies/acme.png', capturedAt: 'x', source: 'search' }; }) },
+    config: { dataDir: tmp.dir },
     now: () => new Date('2026-10-19T12:00:00Z'),
-    sleep: async () => undefined,
-    random: () => 0.5,
-  };
+  });
 });
-afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 describe('search_jobs', () => {
   it('persists what it finds and reports discovered and hiddenRemote', async () => {
@@ -79,7 +73,7 @@ describe('search_jobs', () => {
   it('captures a company logo from the search card URL (no navigation)', async () => {
     searchJobsStub.mockResolvedValueOnce({ jobs: [{ ...raw('9'), company: 'LogoCo', companyLogoUrl: 'https://media.licdn.com/dms/image/v2/C4/logo.png' }], hiddenRemote: 0, droppedStale: 0, undated: 0 });
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(Buffer.from('png-bytes')));
-    const capture = vi.fn(async (_input: any, writePng: any) => { await writePng(path.join(dir, 'logo.png')); return { id: 'm1', kind: 'company', key: 'logoco', file: 'media/companies/logoco.png', capturedAt: 'x', source: 'search' }; });
+    const capture = vi.fn(async (_input: any, writePng: any) => { await writePng(path.join(tmp.dir, 'logo.png')); return { id: 'm1', kind: 'company', key: 'logoco', file: 'media/companies/logoco.png', capturedAt: 'x', source: 'search' }; });
     (deps.media as any).capture = capture;
     await searchJobs(deps, { keywords: 'pm', location: 'Denver, CO' });
     expect(fetchSpy).toHaveBeenCalled();
@@ -95,7 +89,7 @@ describe('list_jobs and set_job_status', () => {
     const updated = await setJobStatus(deps, { jobId: first?.id ?? '', status: 'applied', note: 'referred' });
     expect(updated.status).toBe('applied');
     expect(updated.notes).toBe('referred');
-    expect(await listJobs(deps, { status: 'applied' })).toHaveLength(1);
+    expect((await listJobs(deps, { status: 'applied' })).jobs).toHaveLength(1);
   });
 
   it('reports an unknown job id', async () => {
@@ -107,7 +101,76 @@ describe('list_jobs and set_job_status', () => {
     const [first] = deps.store.listJobs();
     const updated = await setJobStatus(deps, { jobId: first?.id ?? '', status: 'onsite' });
     expect(updated.status).toBe('onsite');
-    expect(await listJobs(deps, { status: 'onsite' })).toHaveLength(1);
+    expect((await listJobs(deps, { status: 'onsite' })).jobs).toHaveLength(1);
+  });
+});
+
+describe('list_jobs filters', () => {
+  const seed = (postingId: string, over: Partial<RawJob>) => deps.store.upsertJob({ ...raw(postingId), ...over });
+
+  it('matches company by exact name, case-insensitively; query does the partial match', async () => {
+    seed('a', { company: 'Meta' });
+    seed('b', { company: 'Metalab' });
+    const ids = async (input: Parameters<typeof listJobs>[1]) =>
+      (await listJobs(deps, input)).jobs.map((job) => job.postingId).sort();
+    expect(await ids({ company: 'meta' })).toEqual(['a']);
+    expect(await ids({ query: 'meta' })).toEqual(['a', 'b']);
+  });
+
+  it('filters by posting date, with the stored day standing in for an unreadable age', async () => {
+    seed('old', { postedAt: '2026-09-01T00:00:00.000Z' });
+    seed('recent', { postedAt: '2026-10-17T12:00:00.000Z' });
+    seed('undated', { postedAt: null });
+    const ids = async (input: Parameters<typeof listJobs>[1]) =>
+      (await listJobs(deps, input)).jobs.map((job) => job.postingId).sort();
+    expect(await ids({ postedWithinDays: 7 })).toEqual(['recent', 'undated']);
+    expect(await ids({ postedAfter: '2026-09-15' })).toEqual(['recent', 'undated']);
+    expect(await ids({ postedBefore: '2026-10-01' })).toEqual(['old']);
+    expect(await ids({ postedAfter: '2026-08-01', postedBefore: '2026-10-01' })).toEqual(['old']);
+  });
+
+  it('filters on the day a job was first stored', async () => {
+    seed('a', {});
+    expect((await listJobs(deps, { addedWithinDays: 1 })).total).toBe(1);
+    expect((await listJobs(deps, { addedBefore: '2026-10-01' })).total).toBe(0);
+  });
+
+  it('matches status lists, company and query case-insensitively, and workplace type', async () => {
+    seed('1', { title: 'Platform Engineer', company: 'Acme Corp', workplaceType: 'on_site' });
+    seed('2', { title: 'Designer', company: 'Globex', location: 'Calgary, AB' });
+    const [globex] = deps.store.listJobs({ company: 'globex' });
+    deps.store.setJobStatus(globex!.id, 'applied');
+    expect((await listJobs(deps, { company: 'acme corp' })).jobs.map((j) => j.postingId)).toEqual(['1']);
+    expect((await listJobs(deps, { query: 'calgary' })).jobs.map((j) => j.postingId)).toEqual(['2']);
+    expect((await listJobs(deps, { workplaceType: 'on_site' })).jobs.map((j) => j.postingId)).toEqual(['1']);
+    expect((await listJobs(deps, { status: ['new', 'applied'] })).total).toBe(2);
+  });
+
+  it('rejects a date it cannot read', async () => {
+    await expect(listJobs(deps, { postedAfter: 'last week' })).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+  });
+
+  it('pages with limit and offset and reports the total and next offset', async () => {
+    for (const id of ['1', '2', '3']) seed(id, { postedAt: `2026-10-0${id}T00:00:00.000Z` });
+    const first = await listJobs(deps, { limit: 2 });
+    expect(first).toMatchObject({ total: 3, returned: 2, offset: 0, nextOffset: 2 });
+    expect(first.jobs.map((j) => j.postingId)).toEqual(['3', '2']);
+    const last = await listJobs(deps, { limit: 2, offset: 2 });
+    expect(last.jobs.map((j) => j.postingId)).toEqual(['1']);
+    expect(last).not.toHaveProperty('nextOffset');
+  });
+
+  it('caps an unbounded call and returns summaries without the posting text', async () => {
+    for (let i = 0; i < 55; i += 1) seed(`bulk${i}`, { postedAt: null });
+    const job = deps.store.listJobs({ limit: 1 })[0]!;
+    deps.store.setJobDescription(job.id, 'Full posting text.');
+    const result = await listJobs(deps, {});
+    expect(result).toMatchObject({ total: 55, returned: 50, nextOffset: 50 });
+    const row = result.jobs.find((candidate) => candidate.id === job.id)! as Record<string, unknown>;
+    expect(row).toMatchObject({ hasDescription: true });
+    expect(row).not.toHaveProperty('description');
+    const full = (await listJobs(deps, { detail: 'full', limit: 100 })).jobs.find((candidate) => candidate.id === job.id)! as Record<string, unknown>;
+    expect(full['description']).toBe('Full posting text.');
   });
 });
 
@@ -123,7 +186,7 @@ describe('add_job_for_campaign', () => {
 
     const onsite = await setJobStatus(deps, { jobId: created.job.id, status: 'onsite' });
     expect(onsite.status).toBe('onsite');
-    expect(await listJobs(deps, { company: 'Michetti' })).toHaveLength(1);
+    expect((await listJobs(deps, { company: 'Michetti' })).jobs).toHaveLength(1);
   });
 
   it('reports an unknown campaign id', async () => {
@@ -136,7 +199,7 @@ describe('add_applied_job', () => {
     const job = await addAppliedJob(deps, { company: 'Michetti', title: 'Junior Developer' });
     expect(job.status).toBe('applied');
     expect(job.campaignId).toBeUndefined();
-    expect(await listJobs(deps, { company: 'Michetti' })).toHaveLength(1);
+    expect((await listJobs(deps, { company: 'Michetti' })).jobs).toHaveLength(1);
   });
 
   it('rejects a blank company', async () => {

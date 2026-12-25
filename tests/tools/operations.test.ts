@@ -1,9 +1,6 @@
 import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { StateFile, defaultState } from '../../src/store/state.js';
-import { Store } from '../../src/store/repository.js';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { defaultState } from '../../src/store/state.js';
 import type { Deps } from '../../src/deps.js';
 import type { RawProfile } from '../../src/types.js';
 import {
@@ -13,8 +10,10 @@ import { clearAcceptedConnection, clearFollowUp, refreshPeople, resolveUnknown }
 import { exportData, importData } from '../../src/tools/data.js';
 import { saveMyProfile } from '../../src/tools/profile.js';
 import { AppError } from '../../src/errors.js';
+import { useTempStore } from '../helpers/temp.js';
+import { testDeps } from '../helpers/deps.js';
 
-let dir: string;
+const tmp = useTempStore(() => clock);
 let deps: Deps;
 let clock: Date;
 let description: string;
@@ -27,12 +26,11 @@ const rawJob = {
 };
 
 beforeEach(() => {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lmcp-'));
   clock = new Date('2026-10-19T12:00:00Z');
   description = 'TypeScript, Kubernetes, Postgres.';
   profileReads = [];
-  const store = new Store({ stateFile: new StateFile(path.join(dir, 'state.json')), now: () => clock });
-  deps = {
+  const store = tmp.store;
+  deps = testDeps({
     store,
     browser: {
       getJobDescription: async () => ({ description }),
@@ -40,14 +38,11 @@ beforeEach(() => {
         profileSlug: 'dana', name: 'Dana Reed', headline: 'Engineer', company: 'Acme',
         profileUrl: 'https://www.linkedin.com/in/dana/', relationship: 'connected', degree: 1,
       },
-    } as never,
-    config: { dataDir: dir } as never,
+    },
+    config: { dataDir: tmp.dir },
     now: () => clock,
-    sleep: async () => undefined,
-    random: () => 0.5,
-  };
+  });
 });
-afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 function seedPerson(slug = 'dana', company = 'Acme') {
   return deps.store.upsertPerson({
@@ -109,7 +104,7 @@ describe('job fit', () => {
     const scored = await scoreJobFitTool(deps, { jobId: job.id, description });
     expect(scored.fit.total).toBe(100);
     const listed = await listJobs(deps, {});
-    expect(listed[0]).toMatchObject({ id: job.id, fit: { total: 50, partial: true } });
+    expect(listed.jobs[0]).toMatchObject({ id: job.id, fit: { total: 50, partial: true } });
   });
 });
 
@@ -294,7 +289,7 @@ describe('export and import', () => {
     expect(result.imported).toBe(true);
     expect(deps.store.listCampaigns()).toHaveLength(0);
     expect(deps.store.listPeople()).toHaveLength(1);
-    expect(fs.readdirSync(dir).some((name) => name.startsWith('state.json.bak-'))).toBe(true);
+    expect(fs.readdirSync(tmp.dir).some((name) => name.startsWith('state.db.bak-'))).toBe(true);
   });
 
   it('preserves apply collections through export and import', async () => {
@@ -341,7 +336,7 @@ describe('export and import', () => {
   describe('hostile bundles', () => {
     const ts = '2026-10-19T12:00:00.000Z';
     const hostile = (extra: Record<string, unknown>) => ({
-      version: 2, campaigns: [], ...extra,
+      version: 4, campaigns: [], ...extra,
     });
 
     it('drops media records that point outside the media folder or do not match their key', async () => {
@@ -403,7 +398,7 @@ describe('export and import', () => {
       const campaign = { id: 'cmp_1', company: 'Acme', roleTitle: 'SWE', jobDescription: '', status: 'active', createdAt: ts };
       const breakdown = { functionRelevance: 1, persona: 1, personaKind: 'peer', degreeBonus: 0, mutualBonus: 0, unknownTitlePenalty: 0, total: 2 };
       const result = await importData(deps, { mode: 'replace', data: {
-        version: 2, campaigns: [campaign, { id: 5 }], people: [person, { id: 'per_bad' }],
+        version: 4, campaigns: [campaign, { id: 5 }], people: [person, { id: 'per_bad' }],
         targets: [
           { campaignId: 'cmp_1', personId: 'per_1', score: 2, scoreBreakdown: breakdown, status: 'new', updatedAt: ts },
           { campaignId: 'cmp_gone', personId: 'per_1', score: 2, scoreBreakdown: breakdown, status: 'new', updatedAt: ts },

@@ -1,10 +1,11 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { AppError } from '../../errors.js';
+import { AppError, invalidInput } from '../../errors.js';
 import type { ChatRunState } from '../../shared/api-contract.js';
 import type { AgentEvent, RunSummary, TraceSink } from './loop.js';
 import type { ChatMessage } from './openrouter.js';
+import { writeFileAtomic } from '../../util.js';
 
 /**
  * Chat storage for the dashboard agent. One JSON file per chat at `<dataDir>/chats/<chatId>.json` and one
@@ -68,16 +69,12 @@ export function isRunId(id: unknown): id is string {
   return typeof id === 'string' && RUN_ID.test(id);
 }
 
-function invalid(message: string, remedy: string): AppError {
-  return new AppError('INVALID_INPUT', message, remedy);
-}
-
 function requireChatId(id: string): void {
-  if (!isChatId(id)) throw invalid('That is not a chat id.', 'Use an id the dashboard gave you.');
+  if (!isChatId(id)) throw invalidInput('That is not a chat id.', 'Use an id the dashboard gave you.');
 }
 
 function requireRunId(id: string): void {
-  if (!isRunId(id)) throw invalid('That is not a run id.', 'Use an id the dashboard gave you.');
+  if (!isRunId(id)) throw invalidInput('That is not a run id.', 'Use an id the dashboard gave you.');
 }
 
 function chatsDir(dataDir: string): string {
@@ -107,14 +104,7 @@ function ensureDir(dir: string): void {
 /** Write beside the file and rename, so a crash never leaves a half-written file. */
 function writeAtomic(file: string, content: string): void {
   ensureDir(path.dirname(file));
-  const tmp = `${file}.${process.pid}.tmp`;
-  try {
-    fs.writeFileSync(tmp, content, { mode: 0o600 });
-    fs.renameSync(tmp, file);
-  } catch (err) {
-    fs.rmSync(tmp, { force: true });
-    throw err;
-  }
+  writeFileAtomic(file, content, 0o600);
 }
 
 function saveChat(dataDir: string, chat: StoredChat): void {
@@ -286,7 +276,6 @@ export function traceFile(dataDir: string, chatId: string, runId: string): strin
   }
 }
 
-/** The atomic file holding a run's pollable state, beside its full trace. */
 export function runStatePath(dataDir: string, chatId: string, runId: string): string {
   requireChatId(chatId);
   requireRunId(runId);
@@ -324,7 +313,6 @@ export function getRunState(dataDir: string, chatId: string, runId: string): Cha
   }
 }
 
-/** Every valid running state on disk, across all chats. */
 export function listRunningRunStates(dataDir: string): ChatRunState[] {
   const out: ChatRunState[] = [];
   let chatDirs: string[];

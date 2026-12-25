@@ -6,7 +6,7 @@ import { agentSystemPrompt, changeLogGuard, humanizerGuard } from '../../../src/
 import { connectToolBridge, runAgent, type AgentEvent, type ToolBridge } from '../../../src/agent/chat/loop.js';
 import { readChanges } from '../../../src/agent/chat/change-log.js';
 import type { ModelTurn } from '../../../src/agent/chat/openrouter.js';
-import type { MutableDeps } from '../../../src/deps.js';
+import type { Deps } from '../../../src/deps.js';
 import { fakeModel, textTurn, toolTurn } from './fake-model.js';
 import { fakeHumanizer, jsonlTrace, readJsonl, scrubber, seedStore, tempDeps, traceToScript } from './harness.js';
 
@@ -49,7 +49,7 @@ function draftOf(first: string): string {
   return `Hi ${first}, I wanted to follow up on my note about the Acme engineer role. Happy to share more about my 5 years of backend work.`;
 }
 
-async function runWith(deps: MutableDeps, bridge: ToolBridge, script: ModelTurn[], traceFile: string, chatId = 'chat_replay') {
+async function runWith(deps: Deps, bridge: ToolBridge, script: ModelTurn[], traceFile: string, chatId = 'chat_replay') {
   const events: AgentEvent[] = [];
   const guards = [humanizerGuard(deps, fakeHumanizer), changeLogGuard(deps, { chatId, runId: RUN_ID, modelName: 'fake/model', secrets: [] })];
   const r = await runAgent({

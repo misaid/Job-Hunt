@@ -19,7 +19,6 @@ const stamp = (job: JobPayload): number => {
   return at === null ? 0 : Date.parse(at) || 0;
 };
 
-/** Board columns, newest application first. Campaign started holds jobs with a campaign but no application yet. New, rejected, and cleared jobs are not on the board. */
 export function groupByStage(jobs: readonly JobPayload[]): Record<BoardStage, JobPayload[]> {
   const groups: Record<BoardStage, JobPayload[]> = { campaign_started: [], applied: [], phone_screen: [], onsite: [], offer: [] };
   for (const job of jobs) {
@@ -29,10 +28,8 @@ export function groupByStage(jobs: readonly JobPayload[]): Record<BoardStage, Jo
   return groups;
 }
 
-/** Applications the person cleared. Postings skipped during search (never applied to) are not part of the board. */
 export const isCleared = (job: JobPayload): boolean => job.status === 'skipped' && isBoardStage(job.previousStatus ?? undefined);
 
-/** Applications marked rejected. They have their own pool on the Board, apart from Archive. */
 export const isRejected = (job: JobPayload): boolean => job.status === 'rejected';
 
 export const rejectedJobs = (jobs: readonly JobPayload[]): JobPayload[] => jobs.filter(isRejected);
@@ -44,7 +41,6 @@ export function nextStage(status: string): BoardStage | null {
   return index < 0 ? null : STAGES[index + 1]?.id ?? null;
 }
 
-/** The column under the pointer at drop time, or null when it is not a column or is the one the card is already in. */
 export function dropTarget(
   elements: readonly { dataset?: Record<string, string | undefined> }[],
   current: string,
@@ -53,7 +49,6 @@ export function dropTarget(
   return isBoardStage(stage) && stage !== current ? stage : null;
 }
 
-/** A copy of `jobs` with one job moved; clearing remembers where it came from. Used for optimistic updates and rollback. */
 export function applyStageChange(jobs: readonly JobPayload[], id: string, status: string): JobPayload[] {
   return jobs.map((job) => {
     if (job.id !== id) return job;
@@ -76,7 +71,6 @@ export const stageLabel = (status: string): string =>
 export interface TrackedWrite {
   /** False once a newer write for the same job has started, so a stale failure must not roll the card back. */
   isLatest: () => boolean;
-  /** Runs `task` after every earlier write for this job has settled, so the server sees them in click order. */
   run: <T>(task: () => Promise<T>) => Promise<T>;
 }
 
@@ -99,18 +93,14 @@ export function createWriteTracker(): { begin: (jobId: string) => TrackedWrite }
   };
 }
 
-/** Days an application can sit in Applied with no reply before the card turns sun-coloured. */
 export const STALE_APPLIED_DAYS = 10;
 
 export interface StageAge {
   days: number;
-  /** "Applied · 12 days, no reply" */
   text: string;
-  /** Applied for a while with nobody at the company answering. */
   stale: boolean;
 }
 
-/** How long a card has been in its stage. Null when the date is unknown or the stage is not worth ageing. */
 export function stageAge(job: JobPayload, now: Date): StageAge | null {
   if (job.status !== 'applied' && job.status !== 'phone_screen' && job.status !== 'onsite') return null;
   const at = job.stageAt ?? (job.status === 'applied' ? job.appliedAt : null);
@@ -128,13 +118,10 @@ export interface TimelineSegment {
   status: string;
   label: string;
   at: string;
-  /** Whole days spent in the stage; the last stage runs to `now`. */
   days: number;
-  /** Share of the bar, 0 to 1, with a floor so a same-day stage stays visible. */
   share: number;
 }
 
-/** The stored stage history as segments, oldest first, each lasting until the next entry (the last until now). */
 export function stageTimeline(history: readonly { status: string; at: string }[], now: Date): TimelineSegment[] {
   const entries = history
     .map((entry) => ({ ...entry, time: Date.parse(entry.at) }))
@@ -158,17 +145,12 @@ export function stageTimeline(history: readonly { status: string; at: string }[]
 }
 
 export interface BoardSummary {
-  /** Applications on the board: the sum of the five columns. */
   open: number;
-  /** In the first stage, Campaign started: a campaign exists, no application yet. */
   first: number;
-  /** Applied, Phone screen, Onsite or Offer. */
   later: number;
-  /** Cards that carry the "no reply" sun chip (see stageAge). */
   stale: number;
 }
 
-/** What the strip above the columns says. It counts exactly the jobs the columns show, with the same staleness rule the cards use. */
 export function boardSummary(jobs: readonly JobPayload[], now: Date): BoardSummary {
   const groups = groupByStage(jobs);
   const first = groups.campaign_started.length;

@@ -12,7 +12,7 @@ export function isContextStale(person: Person, now: Date, maxAgeMs: number = 7 *
 }
 
 /** After any attempt, 'auto' refreshes leave LinkedIn alone this long: each attempt is two visible page loads. */
-export const CONTEXT_ATTEMPT_THROTTLE_MS = 6 * 60 * 60 * 1000;
+const CONTEXT_ATTEMPT_THROTTLE_MS = 6 * 60 * 60 * 1000;
 
 function attemptedRecently(person: Person, now: Date): boolean {
   if (person.contextAttemptedAt === undefined) return false;

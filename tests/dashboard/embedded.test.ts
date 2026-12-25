@@ -1,23 +1,20 @@
-import fs from 'node:fs';
 import http from 'node:http';
-import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { startDashboardServer, startDashboardServerNear, requireSameOrigin, type DashboardServer } from '../../src/dashboard/server.js';
 import { loadConfig } from '../../src/config.js';
 import { AppError } from '../../src/errors.js';
 import type { DashboardActions } from '../../src/dashboard/actions.js';
+import { useTempDir } from '../helpers/temp.js';
 
-let dir: string;
+const tmp = useTempDir();
 const running: DashboardServer[] = [];
 const TOKEN = 'tok';
-beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'emb-')); });
 afterEach(async () => {
   await Promise.all(running.splice(0).map((s) => s.close()));
-  fs.rmSync(dir, { recursive: true, force: true });
 });
 
-const cfg = () => ({ ...loadConfig({}), dataDir: dir, jobhuntDir: dir, requireHumanizer: false, statePath: path.join(dir, 'state.json'), dbPath: path.join(dir, 'state.db') });
+const cfg = () => ({ ...loadConfig({}), dataDir: tmp.dir, jobhuntDir: tmp.dir, requireHumanizer: false, dbPath: path.join(tmp.dir, 'state.db') });
 const start = async (actions?: DashboardActions): Promise<DashboardServer> => {
   const s = await startDashboardServer({ config: cfg(), token: TOKEN, port: 0, actions });
   running.push(s);

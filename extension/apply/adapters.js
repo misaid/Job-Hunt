@@ -24,8 +24,6 @@
   var CAPTCHA_SELECTOR = '.g-recaptcha, iframe[src*=recaptcha], iframe[src*=hcaptcha], [class*=captcha], iframe[src*="challenges.cloudflare"], [data-sitekey]';
   var HANDOFF_SKIP_TYPES = ['hidden', 'submit', 'button', 'image', 'reset', 'password'];
 
-  // ---------------------------------------------------------------- helpers
-
   function cleanText(s) {
     return String(s || '').replace(/\s+/g, ' ').trim().slice(0, MAX_LABEL);
   }
@@ -116,8 +114,6 @@
     return 'generic';
   }
 
-  // ---------------------------------------------------------------- labelHint
-
   function hintWorkday(el) {
     var wrap = closestDeep(el, '[data-automation-id^="formField"]');
     if (wrap && atMostOneControl(wrap)) {
@@ -201,8 +197,6 @@
     }
     return cleanText(out);
   }
-
-  // ---------------------------------------------------------------- detect
 
   /** Visible page text (no scripts or styles, not our own panel), capped. */
   function pageText(doc) {

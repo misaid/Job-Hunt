@@ -10,8 +10,6 @@ export interface SettingsProps {
   payload: SettingsPayload;
 }
 
-/** A number box that can be empty while typing: clearing it must not snap to 0 under the cursor. */
-/** `scale` shows a stored value in a bigger unit (1000 turns milliseconds into seconds). */
 function NumField({ value, onChange, min, max, scale = 1, ...rest }: { value: number | ''; onChange: (value: number | '') => void; min: number; max?: number; scale?: number; id?: string; className?: string; 'aria-describedby'?: string }) {
   return (
     <input
@@ -27,7 +25,6 @@ function NumField({ value, onChange, min, max, scale = 1, ...rest }: { value: nu
   );
 }
 
-/** One group of settings: what it is on the left, its fields on the right. Groups are divided by a rule, not boxed. */
 function Section({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
   return (
     <section className="grid gap-4 py-6 first:pt-0 last:pb-0 md:grid-cols-[13rem_minmax(0,52rem)] md:gap-8">
@@ -43,7 +40,6 @@ function Section({ title, note, children }: { title: string; note?: string; chil
 export default function Settings({ payload }: SettingsProps) {
   const { settings, pacing } = payload;
   const [form, setForm] = useState<SettingsForm>({ ...settings });
-  // What is stored on the server, so "unsaved" means the form differs from it.
   const [stored, setStored] = useState<SettingsForm>({ ...settings });
   const dirty = JSON.stringify(form) !== JSON.stringify(stored);
   const [pacingNow, setPacingNow] = useState(pacing);

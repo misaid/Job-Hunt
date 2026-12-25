@@ -10,19 +10,6 @@ argument-hint: "job URL"
 
 Create compelling, tailored resumes that make it obvious you're the right candidate for a specific job.
 
-## Quick Start
-
-- `/jobhunt:tailor-resume` - Start the flow (will ask for a job URL)
-- `/jobhunt:tailor-resume https://...` - Tailor resume for a specific job posting
-
-## File Structure
-
-```
-scripts/
-  tailor-resume.md        # Resume tailoring subagent prompt
-  compile-latex.sh        # Humanizer check, then pdflatex (refuses if the check fails)
-```
-
 The profile template is at `skills/shared/templates/profile.md`.
 
 ## Data Directory
@@ -37,7 +24,7 @@ Resumes are a collection of LaTeX variants, one per kind of role. Setup register
 jobhunt humanize register-source <variant1.tex> <variant2.tex> ...
 ```
 
-(`jobhunt` here means `node "${CLAUDE_PLUGIN_ROOT}/dist/cli-main.js"` when the command is not on `PATH`.) If a variant is added or replaced later, register it the same way. `register-source` is for the user's own variants and templates only, never for text you wrote. A user without LaTeX who gave a plain resume file follows the same flow with that file; only the compile step is skipped.
+(`jobhunt` is defined in `skills/shared/references/humanizer-gate.md`.) If a variant is added or replaced later, register it the same way. `register-source` is for the user's own variants and templates only, never for text you wrote.
 
 ---
 
@@ -91,7 +78,7 @@ Before writing, map the candidate's experience to the job:
 
 ### Step 3: Generate Tailored Resume
 
-Create the tailored resume following these principles:
+Create the tailored resume following these principles. `scripts/tailor-resume.md` has section-by-section guidance (summary, bullet counts per role, level calibration).
 
 **Structure:**
 - **Header**: Name, contact info, LinkedIn (same as original)
@@ -114,7 +101,7 @@ Create the tailored resume following these principles:
 - For director roles: emphasize program ownership, team management, operational excellence, stakeholder management
 - For IC roles: emphasize hands-on execution, technical depth, individual contributions, collaboration
 
-**Writing rules (CRITICAL — target Flesch score above 90):**
+**Writing rules (CRITICAL):**
 - Write like a sharp executive, not a language model. Short sentences. Plain words.
 - Every sentence gets one idea. If a sentence has "and" connecting two unrelated clauses, split it.
 - Never use emdashes. Use commas, periods, colons, semicolons, or parentheses instead.
@@ -142,26 +129,6 @@ Create the tailored resume following these principles:
 - Don't remove roles (gaps look suspicious)
 - Don't assume anything about the candidate's business, scope, or responsibilities that isn't explicitly documented
 
-### Step 3b: Critique and Rewrite (MANDATORY — do this before presenting)
-
-Before showing the resume to the user, review every line and fix AI-sounding writing. Go sentence by sentence and ask:
-
-1. **Is this sentence doing too much?** If it has more than one comma-separated clause, split it into separate sentences or bullet points.
-2. **Would a real person say this?** Read it out loud. If it sounds like a LinkedIn post or a ChatGPT response, rewrite it.
-3. **Is there filler?** Cut any phrase that doesn't add information. "Demonstrating ability to identify and execute on AI-driven product opportunities from ideation through production" → "Built an AI product from idea to production."
-4. **Are there stacked buzzwords?** "Cross-functional, data-driven, customer-centric leadership" → pick the one that matters for this job and give a concrete example.
-5. **Is the summary under control?** Max 3 sentences. Each under 20 words. No sentence should list more than 2 things.
-
-**Common AI patterns to kill:**
-- "I combine X with Y, Z, and the W needed to..." → Split into separate statements
-- "...demonstrating [abstract quality]" → Delete or replace with the actual result
-- "...spanning [long list]" → Pick the most relevant 1-2 items
-- "Led [action], [action], and [action] across [scope]" → One action per bullet
-- Any bullet over 2 lines is probably trying to do too much — split it
-- Gerund clauses tacked onto the end: "...delivering X while maintaining Y" → Two sentences
-
-**Test:** After rewriting, re-read the summary and first 3 bullets. If any sentence takes more than one breath to read out loud, it's too long. Shorten it.
-
 ### Step 3a: Verify Assumptions (if no profile exists)
 
 If no work history profile was available, present the user with a list of every assumption made:
@@ -178,28 +145,13 @@ any that are wrong:
 
 Wait for the user to verify or correct before finalizing. Apply all corrections to the resume AND save them to `DATA_DIR/profile.md` so they persist.
 
-### Step 3c: Humanize, Record, Compile (MANDATORY gate)
+### Step 3b: Humanize, Record, Compile (MANDATORY gate)
 
-Pick the closest registered variant for the role (the files are in `DATA_DIR/resume/variants/`, and `DATA_DIR/resume/variants.md` says what each is for) and copy it to `DATA_DIR/jobs/[company-slug]-[date]/resume.tex`. Edit only the prose that needs tailoring: the summary, bullet wording, skill emphasis. Then:
+Pick the closest registered variant for the role (the files are in `DATA_DIR/resume/variants/`, and `DATA_DIR/resume/variants.md` says what each is for) and copy it to `DATA_DIR/jobs/[company-slug]-[date]/resume.tex`. Edit only the prose that needs tailoring: the summary, bullet wording, skill emphasis. Then follow `skills/shared/references/humanizer-gate.md` with `DATA_DIR/jobs/[folder]/resume.tex` and the output name `Firstname_Lastname_Resume.pdf`. Every resume PDF uses that name, never `resume.pdf` or a name with the company or a version in it.
 
-1. **Run the full humanizer skill once** over all the edited prose together (one pass for the whole resume, not one per bullet). It is the full humanizer, all 25 patterns, not a light pass and not the Step 3b self-critique alone. Step 3b is a drafting aid; it does not count.
-2. **Record it:** `jobhunt humanize record DATA_DIR/jobs/[folder]/resume.tex`, after the final wording is in the file. Any later wording change needs another pass and another record.
-3. **Compile:** `"${CLAUDE_PLUGIN_ROOT}/skills/tailor-resume/scripts/compile-latex.sh" DATA_DIR/jobs/[folder]/resume.tex Firstname_Lastname_Resume.pdf`, with the first and last name from the user's profile (no spaces, accents removed, for example `Jane_Doe_Resume.pdf`). Every resume PDF uses this name; never `resume.pdf` or a name with the company or a version in it. The script runs `jobhunt humanize check` first and exits 1 without compiling if the check fails. Do not work around a failure; humanize and record the failing text, then compile again.
+### Step 3c: Save and Present
 
-Exempt from the humanizer: facts (names, dates, employers, titles, degrees, contact details), placeholders, choosing a variant, and recompiling with no wording change. If only a fact changed (a date, a title, a contact detail) and no prose was touched, write ONLY the changed fact line into a tiny file (for example `fact.tex`) and run `jobhunt humanize register-source fact.tex`. Never run `register-source` (or `record`) on the whole resume, or on any file that contains reworded prose, to get past a failed check. A failed check means go back and humanize the failing text, or ask the user whether to skip.
-
-**Keep all prose in the named file.** Do not move bullets or summary text into `\input` or `\include` files: the check reads only the file it is given, so inline everything.
-
-**How the ledger reads LaTeX.** It works on the raw text of the file: the whole file, each blank-line paragraph, and each line with its `\item` marker stripped. Lines under 20 characters (`\begin{itemize}`, `\section{Skills}`) are ignored. Longer lines must match something recorded or registered, character for character apart from whitespace and curly quotes. So:
-- Put each `\item` on one line; do not hard-wrap bullets.
-- Humanize the words, never the markup. Keep commands, braces, `\&`, `\%` and macros as they were, and keep the file compiling.
-- Untouched lines come from the registered variant and pass. Edited lines pass because `record` stores every line of the final file.
-
-**If the user explicitly says to skip the humanizer**, record with `jobhunt humanize record <file> --skipped-by-user "<what the user said>"` and tell the user plainly that the humanizer was skipped for this resume. Never skip on your own judgment.
-
-### Step 3d: Save and Present
-
-Only after Step 3c has passed, present the tailored resume. It lives at `DATA_DIR/jobs/[company-slug]-[date]/resume.tex` (`resume.md` if the user has no LaTeX variants).
+Only after Step 3b has passed, present the tailored resume. It lives at `DATA_DIR/jobs/[company-slug]-[date]/resume.tex` (`resume.md` if the user has no LaTeX variants).
 
 Present the resume to the user with a brief explanation:
 
@@ -216,6 +168,8 @@ Here's your tailored resume for [Role] at [Company].
 The resume is saved to: DATA_DIR/jobs/[folder]/resume.tex
 ```
 
+Offer to adjust tone or emphasis, or to write a cover letter with `/jobhunt:cover-letter`.
+
 ### Step 4: Iterate
 
 Ask if the user wants to adjust anything:
@@ -224,7 +178,7 @@ Ask if the user wants to adjust anything:
 - Length (condense to 1 page, expand detail in certain areas)
 - Specific bullet points to rephrase
 
-Apply changes and re-save. Any change to wording goes back through Step 3c (full humanizer, record, compile); a change to a fact does not need a new humanizer pass.
+Apply changes and re-save. Any change to wording goes back through Step 3b; a change to a fact does not need a new humanizer pass.
 
 ### Step 5: Update Profile (ALWAYS)
 
@@ -238,30 +192,4 @@ This prevents the same mistakes on future resumes. If the profile is still a bla
 
 ---
 
-## Response Format
-
-Structure user-facing output with these sections:
-
-1. **Tailored Resume** — the full resume text
-2. **Tailoring Notes** — key changes made (reordered bullets, rewritten sections, added content from profile) and the narrative pitch
-3. **What's Next** — suggest iterating on tone/emphasis, or writing a cover letter with `/jobhunt:cover-letter`
-
----
-
-## Permissions Required
-
-Add to `~/.claude/settings.json`:
-
-```json
-{
-  "permissions": {
-    "allow": [
-      "Read(~/.claude/skills/**)",
-      "Read(~/.jobhunt/**)",
-      "Write(~/.jobhunt/**)",
-      "Edit(~/.jobhunt/**)",
-      "mcp__claude-in-chrome__*"
-    ]
-  }
-}
-```
+Permissions: `skills/shared/references/permissions.md`.

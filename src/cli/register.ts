@@ -1,6 +1,7 @@
 import { DEFAULT_SERVE_PORT, loadConfig } from '../config.js';
 import { clientsPath, loadOrCreateClientTokens } from '../http/clients.js';
 import type { CliIo } from './io.js';
+import { tail } from '../util.js';
 
 const SERVER_NAME = 'jobhunt';
 /** Names this server has been registered under, newest first. */
@@ -14,7 +15,6 @@ export interface RegisterOptions {
 }
 
 export interface RegisterResult {
-  /** True when this call ran `claude mcp add` successfully. */
   added: boolean;
   /**
    * True when something already serves the MCP port or Claude Code already has an entry for it.
@@ -61,10 +61,6 @@ export function parseMcpList(text: string, port: number): boolean {
 
 function mask(text: string, token: string): string {
   return text.split(token).join('****');
-}
-
-function tail(text: string, lines = 20): string {
-  return text.trimEnd().split('\n').slice(-lines).join('\n');
 }
 
 export async function registerWithClaudeCode(

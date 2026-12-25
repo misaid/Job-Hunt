@@ -56,7 +56,7 @@ export interface SaveContextSnapshotInput {
   facts: ContextFact[];
 }
 
-export const sideEffectsFor = (routine: RoutineName): SideEffect[] => (routine === 'reply_review' ? ['marks_thread_read'] : []);
+const sideEffectsFor = (routine: RoutineName): SideEffect[] => (routine === 'reply_review' ? ['marks_thread_read'] : []);
 
 function validateSchedule(schedule: TaskSchedule): void {
   const ok = schedule.kind === 'daily'

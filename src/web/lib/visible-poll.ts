@@ -1,10 +1,5 @@
 import { useEffect, useState } from 'react';
 
-/**
- * A counter that goes up every `intervalMs` while the tab is visible, and once more the moment a hidden
- * tab becomes visible again. Add it to a `useEndpoint` reload key to refresh a transient status in the
- * background: the endpoint keeps the previous payload on screen until the new one lands.
- */
 export function useVisiblePollTick(intervalMs: number): number {
   const [tick, setTick] = useState(0);
   useEffect(() => {

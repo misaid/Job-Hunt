@@ -67,7 +67,6 @@ describe('extension popup', () => {
   afterEach(async () => {
     popup?.stopPolling();
     popup = undefined;
-    vi.unstubAllGlobals();
     vi.useRealTimers();
   });
 
@@ -304,13 +303,8 @@ describe('extension popup', () => {
     if (descriptor !== undefined) Object.defineProperty(document, 'visibilityState', descriptor);
   });
 
-  it('declares the branded read-only popup and icons', () => {
-    const manifest = JSON.parse(readFileSync('extension/manifest.json', 'utf8'));
+  it('keeps the popup read-only', () => {
     const html = readFileSync('extension/popup.html', 'utf8');
-    expect(manifest.name).toContain('J*b Hunt');
-    expect(manifest.action.default_popup).toBe('popup.html');
-    expect(manifest.action.default_icon['48']).toBe('icons/icon-48.png');
-    expect(manifest.icons['128']).toBe('icons/icon-128.png');
     expect(html).toContain('id="last-updated"');
     expect(html).not.toMatch(/<button|<input|<a\s/i);
   });

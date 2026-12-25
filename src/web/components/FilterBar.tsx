@@ -11,7 +11,6 @@ export interface FilterOption {
   value: string;
   label: string;
   count: number;
-  /** A `status-<x>` key from status-tone.ts, so the chip matches its badge elsewhere. Defaults to the primary fill. */
   tone?: string;
 }
 
@@ -33,11 +32,9 @@ export interface FilterBarProps {
   noun: string;
   onClear: () => void;
   className?: string;
-  /** Trailing controls for this view's own table, e.g. an export button. */
   actions?: ReactNode;
 }
 
-/** A search box plus toggleable status/type chips, with a live match count. */
 export function FilterBar({
   search,
   onSearchChange,
@@ -101,7 +98,6 @@ export function FilterBar({
                 className={cn(
                   'filter-chip inline-flex min-h-7 items-center gap-1.5 rounded-full py-0.5 pl-2.5 pr-1 text-[11px] font-semibold pointer-coarse:min-h-11 pointer-coarse:pl-3.5 pointer-coarse:pr-1.5 pointer-coarse:text-xs',
                   active
-                    // Selected: the fill carries the tone (the accent by default). No halo or lift.
                     ? (tone ?? 'bg-primary text-primary-foreground')
                     : 'bg-surface-2 text-ink-muted shadow-[inset_0_0_0_1px_var(--jh-line)] hover:bg-accent hover:text-accent-foreground'
                 )}
@@ -117,11 +113,6 @@ export function FilterBar({
   );
 }
 
-/**
- * Phone: the search field and one Filter button on a single 44px row. The status and relationship chips (two rows that ran
- * off the screen edge) and the page's own actions live in a bottom sheet, so the list starts right under the search. A
- * line with the match count and Clear shows only while something narrows the list.
- */
 function PhoneFilterBar({ search, onSearchChange, groups, matched, total, noun, onClear, anyActive, actions, className }: Omit<FilterBarProps, 'groups' | 'searchPlaceholder'> & { groups: FilterGroup[]; anyActive: boolean }) {
   const [open, setOpen] = useState(false);
   const chosen = groups.reduce((sum, group) => sum + group.active.size, 0);

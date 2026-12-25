@@ -11,7 +11,6 @@ const RANGES = [['today', 'Today'], ['7d', '7 days'], ['30d', '30 days']] as con
 const isEmpty = (u: UsagePayload): boolean =>
   u.claude.calls === 0 && u.mcp.calls === 0 && u.browser.heldMs === 0 && u.browser.waitedMs === 0 && u.browser.slowest.length === 0 && u.dashboard.length === 0;
 
-/** The aggregate rows on screen, one table for all four blocks. The raw events stay in usage.log. */
 function csvRows(u: UsagePayload): CsvCell[][] {
   const claudeTokens = u.claude.inputTokens + u.claude.outputTokens + u.claude.cacheTokens;
   return [
@@ -42,7 +41,6 @@ function Block({ name, title, badge, children }: { name: string; title: string; 
   );
 }
 
-/** `n` is the number behind `value`; a zero is muted so a quiet block does not look like a loud one. */
 function Row({ label, value, n }: { label: string; value: ReactNode; n: number }) {
   return (
     <div className="flex items-baseline justify-between gap-3 py-1 text-sm">
@@ -131,7 +129,6 @@ function UsageBlocks({ usage }: { usage: UsagePayload }) {
   );
 }
 
-/** What the tools cost: claude drafting (exact), MCP traffic (estimated), browser time and dashboard actions. */
 export default function UsageCard() {
   const [range, setRange] = useState<UsageRange>('today');
   return (

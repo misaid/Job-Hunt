@@ -6,12 +6,6 @@ const SUN = 'bg-sun-soft text-sun-ink';
 const CORAL = 'bg-coral-soft text-coral-ink';
 const MUTED = 'bg-muted text-muted-foreground';
 
-/**
- * A status word mapped to a tone, not a literal status string: an
- * unrecognized campaign or target status falls back to neutral instead of
- * looking broken. Shared by the status Chip and the filter chips, so a
- * "connected" badge and a "connected" filter read as the same color.
- */
 export const STATUS_TONES: Record<string, string> = {
   'status-connected': MINT,
   'status-accepted': MINT,
@@ -34,7 +28,6 @@ export const STATUS_TONES: Record<string, string> = {
   'status-campaign_started': SKY,
   'status-new': SKY,
   'status-none': MUTED,
-  // The four task-row states (scheduled routines).
   'status-running': ACCENT,
   'status-done': MINT,
   'status-failed': CORAL,
@@ -49,11 +42,6 @@ export function toneFor(kind: string): string | undefined {
   return undefined;
 }
 
-/**
- * The colour of the ring around a person's avatar: the same hue as their status pill, so a row
- * reads as one thing. Brand new people (and statuses we do not know) get no ring at all, so the
- * ring itself says "something has happened here". "Not reached out" gets a quiet neutral one.
- */
 const RING_BY_TONE = new Map<string, string>([
   [MINT, 'var(--jh-mint)'],
   [SKY, 'var(--jh-sky)'],

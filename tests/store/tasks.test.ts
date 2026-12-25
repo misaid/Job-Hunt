@@ -1,50 +1,26 @@
-import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { AppError } from '../../src/errors.js';
-import { migrateState } from '../../src/store/migrate.js';
 import { Store } from '../../src/store/repository.js';
 import { SqliteStateStore } from '../../src/store/sqlite-state.js';
 import { sanitizeImport } from '../../src/store/import.js';
-import { StateFile, defaultState, type StateStore } from '../../src/store/state.js';
-
-const backends: { name: string; file: string; make: (p: string) => StateStore }[] = [
-  { name: 'StateFile', file: 'state.json', make: (p) => new StateFile(p) },
-  { name: 'SqliteStateStore', file: 'state.db', make: (p) => new SqliteStateStore(p) },
-];
+import { defaultState } from '../../src/store/state.js';
+import { useTempDir } from '../helpers/temp.js';
 
 const daily = { kind: 'daily' as const, hour: 9, minute: 30 };
 
-describe('v3 migration', () => {
-  it('v2 doc migrates to v3 with empty collections', () => {
-    const doc = migrateState({ version: 2, campaigns: [] });
-    expect(doc.version).toBe(4);
-    expect(doc.scheduledTasks).toEqual([]);
-    expect(doc.taskRuns).toEqual([]);
-    expect(doc.notifications).toEqual([]);
-    expect(doc.draftContexts).toEqual([]);
-  });
-
-  it('refuses a future version', () => {
-    expect(() => migrateState({ version: 5, campaigns: [] })).toThrow(/schema version 5/);
-  });
-});
-
-describe.each(backends)('tasks on $name', ({ file, make }) => {
-  let dir: string;
+describe('tasks', () => {
+  const tmp = useTempDir();
   let filePath: string;
   let clock: Date;
   let store: Store;
-  const open = () => new Store({ stateFile: make(filePath), now: () => clock });
+  const open = () => new Store({ stateFile: new SqliteStateStore(filePath), now: () => clock });
 
   beforeEach(() => {
-    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lmcp-tasks-'));
-    filePath = path.join(dir, file);
+    filePath = path.join(tmp.dir, 'state.db');
     clock = new Date('2026-11-05T08:00:00.000Z');
     store = open();
   });
-  afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
   it('creates, lists, updates and cancels a task, keeping runs', () => {
     const task = store.createTask({ routine: 'daily_briefing', schedule: daily, createdBy: 'claude' });

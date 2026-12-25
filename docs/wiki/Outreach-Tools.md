@@ -21,16 +21,16 @@ Nothing is sent without a prepared approval id. The installed service runs read-
 | Apply copilot | Local Apply Profile (no EEO, ids or secrets), narrative answers queued for Claude to draft and humanize (`needs_review` until you accept them in the Chrome panel), applications being prepared. Nothing is submitted for you | `get_apply_profile`, `upsert_apply_profile`, `enqueue_apply_draft_request`, `list_apply_draft_requests`, `resolve_apply_draft`, `fail_apply_draft`, `save_apply_application`, `list_apply_applications` |
 | Photos and logos | On-demand capture, paced, 10 per call | `capture_media` |
 | Stats, settings, data | Stats, pacing (`get_settings` also shows the sends left today and this week), quiet hours, daily goals, export and import. Caps have ceilings on write: 25 connection requests a day, 100 a week, 50 messages a day | `get_outreach_stats`, `get_settings`, `update_settings`, `export_data`, `import_data` |
-| Session and runtime | Sign-in, readiness, closing a stuck messaging overlay, who owns the browser, and a no-browser health view in `mcp_status` (data version, pending drafts, caps left, scheduler and action errors). `jobhunt serve` defaults to the owned Chrome tab; the service-owned Chromium is retained but deprecated and available with `JOBHUNT_BROWSER=headless`. stdio keeps that legacy fallback with a warning. | `auth_status`, `is_ready` (deprecated: use `auth_status`), `close_overlay`, `mcp_status` |
+| Session and runtime | Sign-in, readiness, closing a stuck messaging overlay, who owns the browser, and a no-browser health view in `mcp_status` (data version, pending drafts, caps left, scheduler and action errors). `jobhunt serve` drives the owned Chrome tab. | `auth_status`, `is_ready` (deprecated: use `auth_status`), `close_overlay`, `mcp_status` |
 | Scheduled tasks and notifications | Daily read/draft routines in the central service, review notifications | `create_scheduled_task`, `list_scheduled_tasks`, `cancel_scheduled_task`, `delete_scheduled_task`, `list_notifications`, `mark_notification` |
 
 **Dashboard (J\*b Hunt)**: Board (kanban and list of applied jobs, archive with undo, restore, job drawer with fit and best contacts), Outreach (who replied, accepted or is due a follow-up; read thread and draft; edit; review; "Yes, send to <name>"), Campaigns, Insights (KPIs, send-time heatmap, pipeline, leaderboard) and Settings (daily goals, variants). It runs inside the service.
 
-**Safety**: single-use approvals that stay valid until sent or canceled; `[ ] < > { }` and look-alikes refused on every send path; placeholder, recipient, duplicate, pacing and quiet-hours checks at send time; a canceled approval is never sent; one MCP, one owned browser session (or deprecated Chromium fallback) and one dashboard at a time; shutdown waits for a send in progress.
+**Safety**: single-use approvals that stay valid until sent or canceled; `[ ] < > { }` and look-alikes refused on every send path; placeholder, recipient, duplicate, pacing and quiet-hours checks at send time; a canceled approval is never sent; one MCP, one owned browser session and one dashboard at a time; shutdown waits for a send in progress.
 
 **Added in v2**: the J\*b Hunt dashboard redesign, inbox reading without opening threads (`check_inbox`, single-person `check_replies`, `rate_thread`), sending from the dashboard with review and confirm, the forbidden-character rule, stronger approval checks, and the one-MCP lock with standby and `mcp_status`.
 
-State file version is 4 in the current build (an upgrade writes a `state.json.v<N>.bak` for the older version once; unsupported versions are rejected with `STATE_VERSION`).
+State file version is 4 in the current build (any other version is rejected with `STATE_VERSION`).
 
 New error codes: `APPROVAL_CANCELED` (approval was canceled before send),
 `PROFILE_MISSING` (no saved profile for fit/draft), `NOT_DUE` (follow-up window
@@ -69,7 +69,7 @@ anything; retry without a note if you still want to connect.
 - `search_jobs` — search LinkedIn job postings by role and location. Sorted most recent
   first; fully-remote postings are hidden and hybrid and on-site are kept. Read-only
   on LinkedIn, and records what it finds.
-- `list_jobs` — list stored job records, newest first, optionally filtered by status or company.
+- `list_jobs` — list stored jobs, newest posting first. Filters: `status` (one or several), `company`, `query` (title, company or location), `workplaceType`, and dates (`postedWithinDays`, `postedAfter`, `postedBefore`, `addedWithinDays`, `addedAfter`, `addedBefore`). Returns at most 50 summary rows by default (`limit` up to 100), with `total` and `nextOffset` for paging; `detail: "full"` adds the posting text and history.
 - `set_job_status` — move a stored job through `new` → `campaign_started` → `applied` → `phone_screen` →
   `onsite` → `offer` / `rejected`, or `skipped`, with an optional note.
 - `add_job_for_campaign` — create a job record for a campaign that has none, so a

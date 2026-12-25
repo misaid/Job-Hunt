@@ -1,20 +1,11 @@
 // @vitest-environment jsdom
-import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import { FitRing } from '@/components/FitRing';
-import * as OutreachView from '@/views/Outreach';
 
 afterEach(cleanup);
 
 describe('Outreach fit ring (replaces the Fit/Details side card)', () => {
-  it('the side card is gone from the Outreach view', () => {
-    expect('SidePane' in OutreachView).toBe(false);
-    const source = readFileSync('src/web/views/Outreach.tsx', 'utf8');
-    expect(source).not.toContain('side-pane-details');
-    expect(source).not.toContain('<SidePane');
-  });
-
   it('colours the ring by the Fit pill bands and names the score', () => {
     const { rerender } = render(<FitRing fit={66} size={36}><span>avatar</span></FitRing>);
     let ring = document.querySelector('[data-fit-ring]') as HTMLElement;

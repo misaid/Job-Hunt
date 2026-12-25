@@ -1,3 +1,4 @@
+import { DAY_MS } from '../config.js';
 import type { RawJob } from '../types.js';
 
 /** The window a search covers unless the caller asks for another. */
@@ -28,7 +29,7 @@ interface Window { postedWithinDays?: number; now?: Date }
 export function isWantedJob(job: RawJob, window: Window = {}): boolean {
   if (job.workplaceType === 'remote') return false;
   if (window.postedWithinDays === undefined || window.now === undefined || job.postedAt === null) return true;
-  return Date.parse(job.postedAt) >= window.now.getTime() - window.postedWithinDays * 86_400_000;
+  return Date.parse(job.postedAt) >= window.now.getTime() - window.postedWithinDays * DAY_MS;
 }
 
 /**

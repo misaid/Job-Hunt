@@ -7,6 +7,7 @@ import { AppError } from '../errors.js';
 import { scoreJobFit } from '../domain/fit.js';
 import { jobDetailPayload } from '../dashboard/api.js';
 import { DEFAULT_POSTED_WITHIN_DAYS } from '../domain/jobs.js';
+import { DAY_MS } from '../config.js';
 import { companyMediaKey } from '../media/paths.js';
 
 async function captureCompanyLogoFromUrl(deps: Deps, company: string, url: string | undefined): Promise<import('../types.js').MediaRecord | undefined> {
@@ -69,18 +70,80 @@ export async function searchJobs(deps: Deps, input: { keywords: string; location
 const JOB_STATUSES = ['new', 'campaign_started', 'applied', 'phone_screen', 'onsite', 'offer', 'rejected', 'skipped'] as const;
 type JobStatusInput = (typeof JOB_STATUSES)[number];
 
-export async function listJobs(deps: Deps, input: { status?: JobStatusInput; company?: string; limit?: number }) {
-  const jobs = deps.store.listJobs({
+/** Default page size. Full job records run to tens of kilobytes each, so an unbounded list can overflow a context window. */
+export const LIST_JOBS_DEFAULT_LIMIT = 50;
+
+interface ListJobsInput {
+  status?: JobStatusInput | JobStatusInput[];
+  company?: string;
+  query?: string;
+  workplaceType?: (typeof WORKPLACE_TYPES)[number];
+  postedWithinDays?: number;
+  postedAfter?: string;
+  postedBefore?: string;
+  addedWithinDays?: number;
+  addedAfter?: string;
+  addedBefore?: string;
+  limit?: number;
+  offset?: number;
+  detail?: 'summary' | 'full';
+}
+
+function isoInstant(name: string, value: string | undefined): string | undefined {
+  if (value === undefined) return undefined;
+  const ms = Date.parse(value);
+  if (Number.isNaN(ms)) {
+    throw new AppError('INVALID_INPUT', `${name} is not a date: ${value}`, 'Pass an ISO date such as 2026-12-01 or 2026-12-01T09:00:00Z.');
+  }
+  return new Date(ms).toISOString();
+}
+
+/** The later of an explicit lower bound and "N days ago". */
+function lowerBound(name: string, after: string | undefined, withinDays: number | undefined, now: Date): string | undefined {
+  const explicit = isoInstant(name, after);
+  const rolling = withinDays === undefined ? undefined : new Date(now.getTime() - withinDays * DAY_MS).toISOString();
+  return explicit !== undefined && rolling !== undefined ? (explicit > rolling ? explicit : rolling) : explicit ?? rolling;
+}
+
+export async function listJobs(deps: Deps, input: ListJobsInput) {
+  const limit = input.limit ?? LIST_JOBS_DEFAULT_LIMIT;
+  const offset = input.offset ?? 0;
+  const now = deps.now();
+  const postedAfter = lowerBound('postedAfter', input.postedAfter, input.postedWithinDays, now);
+  const addedAfter = lowerBound('addedAfter', input.addedAfter, input.addedWithinDays, now);
+  const postedBefore = isoInstant('postedBefore', input.postedBefore);
+  const addedBefore = isoInstant('addedBefore', input.addedBefore);
+  const { jobs, total } = deps.store.queryJobs({
     ...(input.status ? { status: input.status } : {}),
     ...(input.company ? { company: input.company } : {}),
-    ...(input.limit !== undefined ? { limit: input.limit } : {}),
+    ...(input.query ? { query: input.query } : {}),
+    ...(input.workplaceType ? { workplaceType: input.workplaceType } : {}),
+    ...(postedAfter ? { postedAfter } : {}),
+    ...(postedBefore ? { postedBefore } : {}),
+    ...(addedAfter ? { addedAfter } : {}),
+    ...(addedBefore ? { addedBefore } : {}),
+    offset,
+    limit,
   });
   const profile = deps.store.getProfile();
-  if (!profile) return jobs;
-  return jobs.map((job) => {
-    const campaign = job.campaignId ? deps.store.listCampaigns().find((candidate) => candidate.id === job.campaignId) : undefined;
-    return { ...job, fit: scoreJobFit(profile, job, campaign?.jobDescription?.trim() ? campaign.jobDescription : job.description) };
+  const campaigns = profile ? new Map(deps.store.listCampaigns().map((campaign) => [campaign.id, campaign])) : undefined;
+  const full = input.detail === 'full';
+  const rows = jobs.map((job) => {
+    const campaign = job.campaignId ? campaigns?.get(job.campaignId) : undefined;
+    const fit = profile
+      ? { fit: scoreJobFit(profile, job, campaign?.jobDescription?.trim() ? campaign.jobDescription : job.description) }
+      : {};
+    if (full) return { ...job, ...fit };
+    const { description, history: _history, companyLogoUrl: _logo, ...rest } = job;
+    return { ...rest, hasDescription: (description ?? '').trim() !== '', ...fit };
   });
+  return {
+    jobs: rows,
+    total,
+    returned: rows.length,
+    offset,
+    ...(offset + rows.length < total ? { nextOffset: offset + rows.length } : {}),
+  };
 }
 
 export async function createCampaignFromJob(deps: Deps, input: {
@@ -203,44 +266,54 @@ export async function recordSubmission(deps: Deps, input: { jobId: string; appli
 }
 
 export function registerJobTools(server: McpServer, deps: Deps): void {
-  registerTool(server, deps, 'search_jobs', 'Search LinkedIn job postings by role and location. The location is resolved to LinkedIn\'s own place (e.g. "Edmonton, Alberta" becomes "Edmonton, Alberta, Canada") and the place actually searched is returned as searchedLocation; check it is the place meant, and retry with a fuller name if not. An unknown place is an error, never a silent fallback to another city. Only postings from the last postedWithinDays days (default 7) are returned, newest first; older ones are counted in droppedStale and postings whose age could not be read are kept and counted in undated. Fully-remote postings are hidden. Read-only on LinkedIn.', z.object({
+  registerTool(server, deps, 'search_jobs', 'Search LinkedIn job postings by role and location. Read-only. The location is resolved to LinkedIn\'s own place and returned as searchedLocation: check it is the place meant and retry with a fuller name if not (an unknown place is an error, never a silent fallback). Only postings from the last postedWithinDays days (default 7) are returned, newest first; droppedStale counts older ones and undated counts postings whose age could not be read (kept). Fully-remote postings are hidden.', z.object({
     keywords: z.string(), location: z.string(), limit: z.number().int().min(1).max(100).optional(),
     postedWithinDays: z.number().int().min(1).max(30).optional(),
   }), searchJobs);
-  registerTool(server, deps, 'list_jobs', 'List stored job records, newest first.', z.object({
-    status: z.enum(JOB_STATUSES).optional(),
+  registerTool(server, deps, 'list_jobs', 'List stored jobs, newest posting first. Stored data only; never opens LinkedIn. Narrow the list with filters instead of fetching everything: status (one or several), company (exact name, case-insensitive), query (case-insensitive substring of title, company or location), workplaceType, and dates. Date filters take ISO dates (2026-12-01) or a rolling window: postedWithinDays/postedAfter/postedBefore use the posting date (falling back to the day the job was first stored when LinkedIn gave no age), addedWithinDays/addedAfter/addedBefore use the day the job was first stored. At most 50 jobs come back unless you pass limit (max 100); the result reports total matches and a nextOffset to page on. Rows are summaries (hasDescription instead of the posting text, no history): call get_job for one job in full, or pass detail "full" for small lists.', z.object({
+    status: z.union([z.enum(JOB_STATUSES), z.array(z.enum(JOB_STATUSES)).min(1)]).optional(),
     company: z.string().optional(),
+    query: z.string().optional(),
+    workplaceType: z.enum(WORKPLACE_TYPES).optional(),
+    postedWithinDays: z.number().int().min(1).max(365).optional(),
+    postedAfter: z.string().optional(),
+    postedBefore: z.string().optional(),
+    addedWithinDays: z.number().int().min(1).max(365).optional(),
+    addedAfter: z.string().optional(),
+    addedBefore: z.string().optional(),
     limit: z.number().int().min(1).max(100).optional(),
+    offset: z.number().int().min(0).optional(),
+    detail: z.enum(['summary', 'full']).optional(),
   }), listJobs);
-  registerTool(server, deps, 'set_job_status', "Set a stored job record's status and optional note, including an interview-pipeline stage (campaign_started, phone_screen, onsite, offer, rejected). jobId is the internal job_... id from search_jobs or list_jobs, not LinkedIn's posting id.", z.object({
+  registerTool(server, deps, 'set_job_status', 'Set a stored job\'s status and optional note, including the interview-pipeline stages. jobId is the internal job_... id, not LinkedIn\'s posting id.', z.object({
     jobId: z.string(), status: z.enum(JOB_STATUSES), note: z.string().optional(),
   }), setJobStatus);
-  registerTool(server, deps, 'restore_job', 'Undo a clear or a rejection: put a skipped or rejected job back in the stage it was in (the dashboard\'s Restore). A job that is not cleared is returned unchanged with restored false. Prefer this to set_job_status back to new, which forgets the earlier stage. Returns { job, restored }.', z.object({ jobId: z.string() }), restoreJob);
-  registerTool(server, deps, 'get_job', 'Read one stored job by its internal job_... id: status, stage history, fit against your profile, the campaign description, linked campaign, and its top contacts. Reads stored data only and never opens LinkedIn.', z.object({ jobId: z.string() }), getJob);
-  registerTool(server, deps, 'add_job_for_campaign', 'Create a job record for a campaign that has none — e.g. one applied to directly, never found through search_jobs — so set_job_status and the dashboard work the same way for it as for any discovered posting. Fields default from the campaign (title from roleTitle, status "applied" if the campaign has appliedAt, else "campaign_started"); override any of them. Calling it again for the same campaign returns the existing job unchanged.', z.object({
+  registerTool(server, deps, 'restore_job', 'Undo a clear or a rejection: put a skipped or rejected job back in the stage it was in (the dashboard\'s Restore). A job that is not cleared is returned unchanged with restored false. Prefer this to set_job_status back to new, which forgets the earlier stage.', z.object({ jobId: z.string() }), restoreJob);
+  registerTool(server, deps, 'get_job', 'Read one stored job: status, stage history, fit against your profile, the campaign description, linked campaign and top contacts. Stored data only; never opens LinkedIn.', z.object({ jobId: z.string() }), getJob);
+  registerTool(server, deps, 'add_job_for_campaign', 'Create the job record for a campaign that has none (for example one applied to directly), so set_job_status and the dashboard treat it like any discovered posting. Fields default from the campaign (status applied if appliedAt is set, else campaign_started). Idempotent: the existing job is returned unchanged.', z.object({
     campaignId: z.string(), title: z.string().optional(), location: z.string().optional(),
     workplaceType: z.enum(WORKPLACE_TYPES).optional(), url: z.string().optional(), postedAt: z.string().optional(),
   }), addJobForCampaign);
-  registerTool(server, deps, 'add_applied_job', 'DEPRECATED: use save_discovered_job followed by record_submission, which are idempotent. Record a job you already applied to outside search_jobs — e.g. applied directly on a company\'s own site — as a stored job with status "applied", so it shows up in list_jobs, the Applied tab, and set_job_status like any discovered posting. It has no campaign yet; follow up with add_campaign_for_job or create_campaign_from_job to track outreach against it. Each call creates a new job record — there\'s no posting id to dedupe on, so don\'t call it twice for the same application.', z.object({
+  registerTool(server, deps, 'add_applied_job', 'DEPRECATED. Use save_discovered_job, then record_submission (both idempotent). This creates a new applied job record on every call with no dedupe, so a repeat call duplicates the application.', z.object({
     company: z.string(), title: z.string(), location: z.string().optional(),
     workplaceType: z.enum(WORKPLACE_TYPES).optional(), url: z.string().optional(), postedAt: z.string().optional(),
     note: z.string().optional(),
   }), addAppliedJob);
-  registerTool(server, deps, 'save_discovered_job', 'Save a job found outside search_jobs (on Indeed, hiring.cafe, or anywhere else) as a stored job with status "new", so score_job_fit and the other job tools can use its jobId. Safe to call repeatedly: a job already stored (matched on company, title, and city, or on the same url, including one from search_jobs) is returned with created false and its status is never changed. Pass description when you have read the posting, so it is saved with the job (it fills a job that has none, and never overwrites one). Returns { job, created }.', z.object({
+  registerTool(server, deps, 'save_discovered_job', 'Save a job found outside search_jobs (Indeed, hiring.cafe, anywhere) as a stored job with status new, so score_job_fit and the other job tools can use its jobId. Idempotent: a job already stored (same company, title and city, or same url, including search_jobs results) is returned with created false and its status untouched. Pass description if you have read the posting; it fills a job that has none and never overwrites one. Returns { job, created }.', z.object({
     source: z.enum(DISCOVERY_SOURCES), title: z.string(), company: z.string(), location: z.string().optional(),
     workplaceType: z.enum(WORKPLACE_TYPES).optional(), url: z.string().optional(), postedAt: z.string().optional(),
     description: z.string().optional(),
   }), saveDiscoveredJob);
-  registerTool(server, deps, 'save_job_description', 'Save the posting text on a stored job so the dashboard shows it and score_job_fit can read skills from it. Pass description with the text you read; omit it to fetch the posting from the job\'s LinkedIn URL (opens the page in the browser). Replaces any description already saved on the job. Returns { job, fetched }.', z.object({
+  registerTool(server, deps, 'save_job_description', 'Save the posting text on a stored job for the dashboard and score_job_fit. Pass description with the text you read, or omit it to fetch the posting from the job\'s LinkedIn URL (opens the page in the browser). Replaces any description already saved. Returns { job, fetched }.', z.object({
     jobId: z.string(), description: z.string().optional(),
   }), saveJobDescription);
-  registerTool(server, deps, 'record_submission', 'Record that the user submitted an application for a stored job (sets the job to "applied" and records appliedAt; defaults to now, pass appliedAt for another date). Gated: the job must already have a saved posting description. If it does not, navigate to the job posting (use the job URL / saved job data) and call save_job_description first, then retry. Does NOT create a campaign; start outreach explicitly with create_campaign_from_job or add_campaign_for_job. Safe to call twice: an already-recorded job is returned with alreadyRecorded true. A cleared (skipped) job is refused until it is restored. Returns { job, campaign, alreadyRecorded } (campaign is the existing linked campaign, or undefined).', z.object({
+  registerTool(server, deps, 'record_submission', 'Record that the user submitted an application for a stored job: sets it to applied and records appliedAt (default now). The job must already have a saved posting description; if not, call save_job_description first and retry. Creates no campaign: start outreach with create_campaign_from_job or add_campaign_for_job. Idempotent (alreadyRecorded true on a repeat). A cleared job is refused until restored. Returns { job, campaign, alreadyRecorded }.', z.object({
     jobId: z.string(), appliedAt: z.string().optional(),
   }), recordSubmission);
-  registerTool(server, deps, 'add_campaign_for_job', 'Create a campaign for a stored job that has none and link the two — the lean counterpart to create_campaign_from_job for a job with no description to fetch, such as one from add_applied_job. Unlike create_campaign_from_job, it never fetches the posting; company, roleTitle, and appliedAt default from the job and can be overridden. Calling it again for the same job returns the existing campaign unchanged.', z.object({
+  registerTool(server, deps, 'add_campaign_for_job', 'Create a campaign for a stored job that has none and link the two, without fetching the posting. company, roleTitle and appliedAt default from the job. Use it when there is no description to fetch; create_campaign_from_job fetches one. Idempotent: the existing campaign is returned unchanged.', z.object({
     jobId: z.string(), company: z.string().optional(), roleTitle: z.string().optional(), appliedAt: z.string().optional(),
   }), addCampaignForJob);
-  registerTool(server, deps, 'create_campaign_from_job', 'Create a campaign from a stored job and link the two. Fetches the posting description unless jobDescription is passed. Nothing is sent.', z.object({
+  registerTool(server, deps, 'create_campaign_from_job', 'Create a campaign from a stored job and link the two. Fetches the posting description unless jobDescription is passed. Nothing is sent. Use add_campaign_for_job when there is no description to fetch.', z.object({
     jobId: z.string(), fetchDescription: z.boolean().optional(), jobDescription: z.string().optional(),
   }), createCampaignFromJob);
   registerTool(server, deps, 'score_job_fit', 'Score a stored job against the saved candidate profile (title, skills, location).', z.object({

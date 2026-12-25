@@ -13,7 +13,6 @@ export function assertSupportedNode(version: string = process.versions.node): vo
   if (!ok) throw new Error(`jobhunt needs Node >= ${MIN_NODE.major}.${MIN_NODE.minor} (found ${version})`);
 }
 
-/** For entry points: print the message and exit 1 on an unsupported Node. */
 export function exitIfUnsupportedNode(): void {
   try {
     assertSupportedNode();

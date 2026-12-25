@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { AppError } from '../errors.js';
+import { TOKEN_PATTERN, writeFileAtomic } from '../util.js';
 
 /**
  * Per-client bearer tokens for the central MCP HTTP server. Each client gets
@@ -16,7 +17,6 @@ export const CLIENT_NAMES: readonly ClientName[] = ['claude', 'codex', 'muse'];
 export type ClientTokens = Record<ClientName, string | null>;
 
 const TOKEN_BYTES = 24;
-const TOKEN_PATTERN = /^[a-f0-9]{48}$/;
 
 export function clientsPath(dataDir: string): string {
   return path.join(dataDir, 'clients.json');
@@ -74,9 +74,7 @@ function write(dataDir: string, tokens: ClientTokens): void {
   const created = fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
   if (created) fs.chmodSync(dataDir, 0o700);
   // Write beside the file and rename, so a crash never leaves a half-written credential.
-  const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, `${JSON.stringify(tokens, null, 2)}\n`, { mode: 0o600 });
-  fs.renameSync(tmp, file);
+  writeFileAtomic(file, `${JSON.stringify(tokens, null, 2)}\n`, 0o600);
 }
 
 export function loadOrCreateClientTokens(dataDir: string): ClientTokens {

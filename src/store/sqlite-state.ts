@@ -4,7 +4,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { pathToFileURL } from 'node:url';
 import { AppError } from '../errors.js';
-import { CURRENT_STATE_VERSION, defaultState, migrateState } from './migrate.js';
+import { defaultState, migrateState } from './migrate.js';
 import type { StateDoc, StateStore } from './state.js';
 
 /** The StateDoc fields that are arrays of records, each stored as its own table. */
@@ -135,8 +135,7 @@ export interface SqliteStateStoreOptions {
  *
  * Each collection is a table of JSON rows ordered by an autoincrement `pos`, so array order
  * round-trips exactly. `update` runs inside `BEGIN IMMEDIATE`, which serialises writers across
- * connections and processes the same way StateFile's lock file does, and writes back only the
- * rows that changed.
+ * connections and processes, and writes back only the rows that changed.
  */
 export class SqliteStateStore implements StateStore {
   private db: DatabaseSync | null = null;
@@ -173,7 +172,6 @@ export class SqliteStateStore implements StateStore {
   update<T>(fn: (doc: StateDoc) => T): T {
     if (this.working) return fn(this.working);
     const db = this.open();
-    this.keepPreUpgradeCopy(db);
     const pre = this.preMutationBackup(db);
     try {
       this.guard(() => db.exec('BEGIN IMMEDIATE'));
@@ -254,6 +252,15 @@ export class SqliteStateStore implements StateStore {
   private open(): DatabaseSync {
     if (this.db) return this.db;
     fs.mkdirSync(path.dirname(this.dbPath), { recursive: true, mode: 0o700 });
+    const legacyJson = path.join(path.dirname(this.dbPath), 'state.json');
+    if (!fs.existsSync(this.dbPath) && fs.existsSync(legacyJson)) {
+      throw new AppError(
+        'STATE_VERSION',
+        `Found ${legacyJson} but no ${path.basename(this.dbPath)}. This version no longer migrates the old JSON state file.`,
+        'Start the previous release once so it migrates state.json into state.db, then upgrade. The file has been left untouched.',
+        { path: legacyJson },
+      );
+    }
     // Create the file ourselves so it is 0600 from the start; SQLite gives -wal/-shm the same mode.
     if (!fs.existsSync(this.dbPath)) fs.closeSync(fs.openSync(this.dbPath, 'a', 0o600));
     const db = new DatabaseSync(this.dbPath);
@@ -351,38 +358,13 @@ export class SqliteStateStore implements StateStore {
     }
   }
 
-  /**
-   * Like StateFile's `state.json.v<N>.bak`: before the first write to a database whose schema version is
-   * older than the current one, keep a copy of it as `<db>.v<N>.bak`, once. The rolling backups and hourly
-   * snapshots age out within days; this one is how a bad upgrade is undone later. Best effort: failing to
-   * write the copy never blocks the update.
-   */
-  private keepPreUpgradeCopy(db: DatabaseSync): void {
-    let tmp: string | null = null;
-    try {
-      const row = db.prepare("SELECT value FROM meta WHERE key = 'version'").get();
-      if (!row) return;
-      const version: unknown = JSON.parse(String(row.value));
-      if (typeof version !== 'number' || !Number.isInteger(version) || version < 1 || version >= CURRENT_STATE_VERSION) return;
-      const copy = `${this.dbPath}.v${version}.bak`;
-      if (fs.existsSync(copy)) return;
-      // Written under a private name and renamed, so a half-written copy never looks like the real one.
-      tmp = `${copy}.tmp-${process.pid}`;
-      this.vacuumInto(db, tmp);
-      fs.renameSync(tmp, copy);
-      tmp = null;
-    } catch {
-      if (tmp) { try { fs.rmSync(tmp, { force: true }); } catch { /* best effort */ } }
-    }
-  }
-
   private vacuumInto(db: DatabaseSync, target: string): void {
     fs.rmSync(target, { force: true });
     this.guard(() => db.prepare('VACUUM INTO ?').run(target));
     fs.chmodSync(target, 0o600);
   }
 
-  /** Same scheme as StateFile: the pre-mutation copy becomes .bak-1, older ones shift up to .bak-5. */
+  /** The pre-mutation copy becomes .bak-1, older ones shift up to .bak-5. */
   private rotateBackups(pre: string | null): void {
     if (!pre) return;
     try {

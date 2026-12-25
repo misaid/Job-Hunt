@@ -2,29 +2,20 @@ import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent }
 import { motion } from 'motion/react';
 import { Pencil, Trash2 } from 'lucide-react';
 import { groupByRecency, type ChatSummary } from '@/lib/chat';
+import { errorMessage } from '@/lib/error-message';
 import { formatAge } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { InlineMarkdown } from '@/components/InlineMarkdown';
 
-/**
- * The list of saved chats, one design for both places it appears: the Chat tab's side list (with rename and delete) and
- * the buddy's recent-chats menu (a short list, no row actions). Grouped Today, Yesterday, Previous 7 days, Older; the open
- * chat carries aria-current and the accent wash. Each row is the title over a quiet line: the last answer's opening, or
- * how long ago it was used.
- */
 
 export interface ChatListProps {
   chats: readonly ChatSummary[];
   activeId: string | null;
   onSelect: (id: string) => void;
-  /** Rename and delete on each row (the Chat tab). Absent in the buddy's menu. */
   onRename?: (id: string, title: string) => Promise<void>;
   onDelete?: (id: string) => Promise<void>;
-  /** At most this many rows (the buddy's menu); the rest are in the Chat tab. */
   limit?: number;
-  /** What to say when there is nothing to list. */
   emptyText: string;
-  /** Shared layout id for a selection surface that travels between rows. */
   selectionLayoutId?: string;
 }
 
@@ -100,9 +91,8 @@ function ChatRow({ chat, on, now, onSelect, onRename, onDelete, selectionLayoutI
       refocus.current = back;
       setMode('idle');
     } catch (err) {
-      // Refused: stay in the field so the name can be fixed or the rename cancelled.
       settled.current = false;
-      setError(err instanceof Error ? err.message : String(err));
+      setError(errorMessage(err));
     } finally {
       setBusy(false);
     }
@@ -116,7 +106,6 @@ function ChatRow({ chat, on, now, onSelect, onRename, onDelete, selectionLayoutI
   };
   const confirmDelete = async (): Promise<void> => {
     if (onDelete === undefined) return;
-    // Where focus goes once this row is gone: the row that takes its place, else the one before it.
     const list = row.current?.closest('[data-chat-list]') ?? null;
     const at = list === null || row.current === null ? -1 : [...list.querySelectorAll('li')].indexOf(row.current);
     setBusy(true);
@@ -129,7 +118,7 @@ function ChatRow({ chat, on, now, onSelect, onRename, onDelete, selectionLayoutI
         if (next !== undefined && next.isConnected) next.focus();
       }, 0);
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(errorMessage(err));
       setBusy(false);
     }
   };

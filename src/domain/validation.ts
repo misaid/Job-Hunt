@@ -80,7 +80,7 @@ const LOOK_ALIKE_BRACKETS = new Set([
  * appearance. Each character is NFKC-normalized so fullwidth look-alikes such as
  * "［" are caught as the ASCII bracket they stand in for; look-alikes NFKC leaves
  * alone (such as "〈" or "‹") are caught and reported as themselves. The whole
- * text is also checked after NFKC, so nothing the old whole-string check caught is lost.
+ * text is also checked after NFKC.
  */
 export function forbiddenCharactersIn(text: string): string[] {
   const found: string[] = [];
@@ -98,7 +98,7 @@ export function forbiddenCharactersIn(text: string): string[] {
   return found;
 }
 
-export function assertNoForbiddenCharacters(text: string, kind: 'message' | 'connection note'): void {
+function assertNoForbiddenCharacters(text: string, kind: 'message' | 'connection note'): void {
   const characters = forbiddenCharactersIn(text);
   if (characters.length === 0) return;
   throw new AppError(

@@ -1,26 +1,22 @@
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { StateFile } from '../../src/store/state.js';
-import { Store } from '../../src/store/repository.js';
+import { beforeEach, describe, expect, it } from 'vitest';
 import type { Deps } from '../../src/deps.js';
 import { getOutreachStats, logReply, logReplySchema, rateThread, rateThreadSchema, saveVariant, updateSettings, updateSettingsSchema } from '../../src/tools/stats.js';
+import { saveThread } from '../helpers/thread-fakes.js';
+import { useTempStore } from '../helpers/temp.js';
+import { testDeps } from '../helpers/deps.js';
 
-let dir: string;
+const tmp = useTempStore(() => clock);
 let deps: Deps;
 let clock: Date;
 
 beforeEach(() => {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lmcp-'));
   clock = new Date('2026-10-19T12:00:00Z');
-  const store = new Store({ stateFile: new StateFile(path.join(dir, 'state.json')), now: () => clock });
-  deps = {
-    store, browser: {} as never, config: {} as never,
-    now: () => clock, sleep: async () => undefined, random: () => 0.5,
-  };
+  const store = tmp.store;
+  deps = testDeps({
+    store,
+    now: () => clock,
+  });
 });
-afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 function seed() {
   const campaign = deps.store.createCampaign({ company: 'Acme', roleTitle: 'Staff Engineer', jobDescription: 'Build.' });
@@ -66,7 +62,7 @@ describe('rateThread', () => {
   it('records one overall sentiment for the conversation that was read', async () => {
     const { people } = seed();
     const person = people[0]!;
-    deps.store.saveThread(person.id, [{ direction: 'in', text: 'Sounds great, let us talk' }]);
+    saveThread(deps.store, person.id, [{ direction: 'in', text: 'Sounds great, let us talk' }]);
     const result = await rateThread(deps, { personId: person.id, sentiment: 'positive' });
     expect(result.thread?.sentiment).toBe('positive');
     expect(deps.store.getPerson(person.id).thread?.sentiment).toBe('positive');
@@ -76,7 +72,7 @@ describe('rateThread', () => {
   it('can be changed later and does not touch the messages', async () => {
     const { people } = seed();
     const person = people[0]!;
-    deps.store.saveThread(person.id, [{ direction: 'in', text: 'ok' }]);
+    saveThread(deps.store, person.id, [{ direction: 'in', text: 'ok' }]);
     await rateThread(deps, { personId: person.id, sentiment: 'neutral' });
     await rateThread(deps, { personId: person.id, sentiment: 'negative' });
     expect(deps.store.getPerson(person.id).thread).toMatchObject({ sentiment: 'negative', messages: [{ direction: 'in', text: 'ok' }] });
@@ -90,9 +86,9 @@ describe('rateThread', () => {
   it('a new read keeps the messages fresh and drops the old rating, since it described an older conversation', async () => {
     const { people } = seed();
     const person = people[0]!;
-    deps.store.saveThread(person.id, [{ direction: 'in', text: 'a' }]);
+    saveThread(deps.store, person.id, [{ direction: 'in', text: 'a' }]);
     await rateThread(deps, { personId: person.id, sentiment: 'positive' });
-    deps.store.saveThread(person.id, [{ direction: 'in', text: 'a' }, { direction: 'in', text: 'b' }]);
+    saveThread(deps.store, person.id, [{ direction: 'in', text: 'a' }, { direction: 'in', text: 'b' }]);
     expect(deps.store.getPerson(person.id).thread?.sentiment).toBeUndefined();
   });
 });

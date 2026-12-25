@@ -1,24 +1,21 @@
-import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { StateFile } from '../../src/store/state.js';
-import { Store } from '../../src/store/repository.js';
+import { beforeEach, describe, expect, it } from 'vitest';
 import type { Deps } from '../../src/deps.js';
 import { BrowserMutex } from '../../src/runtime/browser-mutex.js';
 import { createDashboardActions, textHash } from '../../src/dashboard/actions-impl.js';
 import { prepareMessage } from '../../src/tools/actions.js';
+import { useTempStore } from '../helpers/temp.js';
+import { testDeps } from '../helpers/deps.js';
 
-let dir: string;
+const tmp = useTempStore(() => clock);
 let deps: Deps;
 let clock: Date;
 let personId: string;
 
 beforeEach(() => {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lmcp-'));
   clock = new Date('2026-10-19T12:00:00Z');
-  const store = new Store({ stateFile: new StateFile(path.join(dir, 'state.json')), now: () => clock });
-  deps = { store, browser: {} as never, config: { dataDir: dir, requireHumanizer: false } as never, now: () => clock, sleep: async () => undefined, random: () => 0.5 };
+  const store = tmp.store;
+  deps = testDeps({ store, config: { dataDir: tmp.dir, requireHumanizer: false }, now: () => clock });
   const person = store.upsertPerson({
     profileSlug: 'dana', name: 'Dana Reed', headline: 'Engineer', company: 'Acme',
     profileUrl: 'https://www.linkedin.com/in/dana/', degree: 1,
@@ -27,7 +24,6 @@ beforeEach(() => {
   store.setPersonRelationship(person.id, 'connected', 1);
   store.appendInteraction({ type: 'message_sent', personId, text: 'Hi Dana, earlier note' });
 });
-afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 const make = () => createDashboardActions(deps, { mutex: new BrowserMutex() });
 const codes = (t: string) => make().checkDraft(personId, t).problems.map((p) => p.code);
@@ -67,7 +63,7 @@ describe('checkDraft', () => {
 
 describe('review', () => {
   it('does not apply the humanizer gate to text the owner typed', async () => {
-    deps.config = { dataDir: dir, jobhuntDir: path.join(dir, 'jh'), requireHumanizer: true } as never;
+    deps.config = { dataDir: tmp.dir, jobhuntDir: path.join(tmp.dir, 'jh'), requireHumanizer: true } as never;
     const res = await make().review(personId, 'Thanks Dana, happy to talk.');
     expect(res.approvalId).toBeTruthy();
   });

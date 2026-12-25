@@ -1,15 +1,13 @@
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { commands, runCli } from '../../src/cli/main.js';
 import { COMPUTER_TOOL, FORM_GATE_MATCHER, FORM_INPUT_TOOL, LONG_TEXT_WORDS, decideFormGate } from '../../src/hook/form-gate.js';
 import { recordHumanized } from '../../src/humanize/ledger.js';
 import { fakeIo } from '../cli/helpers.js';
+import { useTempDir } from '../helpers/temp.js';
 
-let dir: string;
-beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jh-hook-')); });
-afterEach(() => { fs.rmSync(dir, { recursive: true, force: true }); });
+const tmp = useTempDir();
 
 const words = (n: number) => Array.from({ length: n }, (_, i) => `word${i}`).join(' ');
 const formInput = (value: unknown, extra: Record<string, unknown> = {}) => ({
@@ -27,25 +25,25 @@ describe('decideFormGate', () => {
   });
 
   it('allows 19 words that are not recorded', () => {
-    expect(decideFormGate(formInput(words(19)), dir)).toEqual({ allow: true });
+    expect(decideFormGate(formInput(words(19)), tmp.dir)).toEqual({ allow: true });
   });
 
   it('blocks 20 unrecorded words with the exact message, and allows them once recorded', () => {
     const text = words(20);
-    expect(decideFormGate(formInput(text), dir)).toEqual({ allow: false, message: MESSAGE });
-    recordHumanized(dir, [text]);
-    expect(decideFormGate(formInput(text), dir)).toEqual({ allow: true });
+    expect(decideFormGate(formInput(text), tmp.dir)).toEqual({ allow: false, message: MESSAGE });
+    recordHumanized(tmp.dir, [text]);
+    expect(decideFormGate(formInput(text), tmp.dir)).toEqual({ allow: true });
   });
 
   it('counts whitespace-separated tokens, ignoring runs of whitespace and newlines', () => {
     const text = `  ${words(10)}\n\n${words(10)}  `;
-    expect(decideFormGate(formInput(text), dir).allow).toBe(false);
+    expect(decideFormGate(formInput(text), tmp.dir).allow).toBe(false);
   });
 
   it('allows an answer recorded as skipped by the user', () => {
     const text = words(30);
-    recordHumanized(dir, [text], { skippedByUser: { reason: 'user said skip' } });
-    expect(decideFormGate(formInput(text), dir)).toEqual({ allow: true });
+    recordHumanized(tmp.dir, [text], { skippedByUser: { reason: 'user said skip' } });
+    expect(decideFormGate(formInput(text), tmp.dir)).toEqual({ allow: true });
   });
 
   it('allows short values that look long: a name, an email and a street address', () => {
@@ -54,23 +52,23 @@ describe('decideFormGate', () => {
       'a.very.long.address+tag@some-subdomain.example-company.com',
       '1234 North Westheimer Parkway Suite 5600, Houston, TX 77042',
     ];
-    for (const v of values) expect(decideFormGate(formInput(v), dir)).toEqual({ allow: true });
+    for (const v of values) expect(decideFormGate(formInput(v), tmp.dir)).toEqual({ allow: true });
   });
 
   it('allows other tools, even with a long value', () => {
-    expect(decideFormGate({ tool_name: 'mcp__claude-in-chrome__javascript_tool', tool_input: { text: words(50) } }, dir)).toEqual({ allow: true });
-    expect(decideFormGate({ tool_name: 'mcp__claude-in-chrome__form_input_extra', tool_input: { value: words(50) } }, dir)).toEqual({ allow: true });
+    expect(decideFormGate({ tool_name: 'mcp__claude-in-chrome__javascript_tool', tool_input: { text: words(50) } }, tmp.dir)).toEqual({ allow: true });
+    expect(decideFormGate({ tool_name: 'mcp__claude-in-chrome__form_input_extra', tool_input: { value: words(50) } }, tmp.dir)).toEqual({ allow: true });
   });
 
   it('allows non-string values', () => {
     for (const v of [42, true, false, null, ['a b c d e f g h i j k l m n o p q r s t u']]) {
-      expect(decideFormGate(formInput(v), dir)).toEqual({ allow: true });
+      expect(decideFormGate(formInput(v), tmp.dir)).toEqual({ allow: true });
     }
   });
 
   it('allows a missing or empty tool_input', () => {
-    expect(decideFormGate({ tool_name: FORM_INPUT_TOOL, tool_input: {} }, dir)).toEqual({ allow: true });
-    expect(decideFormGate({ tool_name: FORM_INPUT_TOOL, tool_input: undefined as never }, dir)).toEqual({ allow: true });
+    expect(decideFormGate({ tool_name: FORM_INPUT_TOOL, tool_input: {} }, tmp.dir)).toEqual({ allow: true });
+    expect(decideFormGate({ tool_name: FORM_INPUT_TOOL, tool_input: undefined as never }, tmp.dir)).toEqual({ allow: true });
   });
 });
 
@@ -88,43 +86,43 @@ describe('decideFormGate on computer typing', () => {
 
   it('blocks a 25 word type action that is not recorded, and allows it once recorded', () => {
     const text = words(25);
-    expect(decideFormGate(computer({ action: 'type', text, tabId: 3 }), dir)).toEqual({ allow: false, message: MESSAGE });
-    recordHumanized(dir, [text]);
-    expect(decideFormGate(computer({ action: 'type', text, tabId: 3 }), dir)).toEqual({ allow: true });
+    expect(decideFormGate(computer({ action: 'type', text, tabId: 3 }), tmp.dir)).toEqual({ allow: false, message: MESSAGE });
+    recordHumanized(tmp.dir, [text]);
+    expect(decideFormGate(computer({ action: 'type', text, tabId: 3 }), tmp.dir)).toEqual({ allow: true });
   });
 
   it('allows a short type action', () => {
-    expect(decideFormGate(computer({ action: 'type', text: words(19) }), dir)).toEqual({ allow: true });
+    expect(decideFormGate(computer({ action: 'type', text: words(19) }), tmp.dir)).toEqual({ allow: true });
   });
 
   it('allows other computer actions even with long strings in them', () => {
     for (const action of ['left_click', 'screenshot', 'key', 'scroll']) {
-      expect(decideFormGate(computer({ action, text: words(40), coordinate: [1, 2] }), dir)).toEqual({ allow: true });
+      expect(decideFormGate(computer({ action, text: words(40), coordinate: [1, 2] }), tmp.dir)).toEqual({ allow: true });
     }
-    expect(decideFormGate(computer({ text: words(40) }), dir)).toEqual({ allow: true });
+    expect(decideFormGate(computer({ text: words(40) }), tmp.dir)).toEqual({ allow: true });
   });
 });
 
 describe('decideFormGate on every string value', () => {
   it('blocks a short ref plus a long answer under a differently named field', () => {
     const call = { tool_name: FORM_INPUT_TOOL, tool_input: { ref: 'ref_7', answer: words(30), tabId: 12 } };
-    expect(decideFormGate(call, dir)).toEqual({ allow: false, message: MESSAGE });
+    expect(decideFormGate(call, tmp.dir)).toEqual({ allow: false, message: MESSAGE });
   });
 
   it('blocks when only the shorter of two strings is long and unrecorded', () => {
     const recorded = words(60);
-    recordHumanized(dir, [recorded]);
+    recordHumanized(tmp.dir, [recorded]);
     const unrecorded = Array.from({ length: 22 }, (_, i) => `other${i}`).join(' ');
     const call = { tool_name: FORM_INPUT_TOOL, tool_input: { ref: 'ref_7', value: recorded, note: unrecorded } };
     expect(unrecorded.length).toBeLessThan(recorded.length);
-    expect(decideFormGate(call, dir)).toEqual({ allow: false, message: MESSAGE });
+    expect(decideFormGate(call, tmp.dir)).toEqual({ allow: false, message: MESSAGE });
   });
 
   it('allows when every long string is recorded', () => {
     const a = words(25);
     const b = Array.from({ length: 22 }, (_, i) => `other${i}`).join(' ');
-    recordHumanized(dir, [a, b]);
-    expect(decideFormGate({ tool_name: FORM_INPUT_TOOL, tool_input: { value: a, note: b } }, dir)).toEqual({ allow: true });
+    recordHumanized(tmp.dir, [a, b]);
+    expect(decideFormGate({ tool_name: FORM_INPUT_TOOL, tool_input: { value: a, note: b } }, tmp.dir)).toEqual({ allow: true });
   });
 });
 
@@ -145,7 +143,7 @@ describe('hooks/hooks.json', () => {
 
 describe('jobhunt hook form-gate', () => {
   const run = async (stdin: string, env: Record<string, string> = {}, args: string[] = ['hook', 'form-gate']) => {
-    const io = fakeIo({ env: { JOBHUNT_DIR: dir, ...env }, stdin });
+    const io = fakeIo({ env: { JOBHUNT_DIR: tmp.dir, ...env }, stdin });
     const code = await runCli(args, io);
     return { code, io };
   };
@@ -163,7 +161,7 @@ describe('jobhunt hook form-gate', () => {
 
   it('allows with exit 0 and no output once recorded', async () => {
     const text = words(25);
-    recordHumanized(dir, [text]);
+    recordHumanized(tmp.dir, [text]);
     const { code, io } = await run(JSON.stringify(formInput(text)));
     expect(code).toBe(0);
     expect(io.outLines).toEqual([]);
@@ -194,7 +192,7 @@ describe('jobhunt hook form-gate', () => {
   });
 
   it('allows with a warning when reading stdin fails', async () => {
-    const io = fakeIo({ env: { JOBHUNT_DIR: dir }, readStdin: async () => { throw new Error('EPIPE'); } });
+    const io = fakeIo({ env: { JOBHUNT_DIR: tmp.dir }, readStdin: async () => { throw new Error('EPIPE'); } });
     expect(await runCli(['hook', 'form-gate'], io)).toBe(0);
     expect(io.errLines).toHaveLength(1);
   });

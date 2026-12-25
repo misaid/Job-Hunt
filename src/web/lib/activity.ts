@@ -5,25 +5,20 @@ import type { PersonInteractionRow } from '../../shared/api-contract.js';
 export type ChipTone = 'mint' | 'accent' | 'sky' | 'sun' | 'coral' | 'mute';
 export type ChipGlyph = 'megaphone' | 'check' | 'phone' | 'building' | 'award' | 'x' | 'archive' | 'user-plus' | 'user-check' | 'send' | 'edit' | 'reply' | 'undo' | 'note' | 'moon' | 'alert';
 
-/** One compact record of something that happened: what, when, and how it went. `label` is the chip text, "Applied, Oct 21". */
 export interface ActivityChip {
   key: string;
-  /** What happened, without the date. */
   name: string;
   label: string;
   tone: ChipTone;
   glyph: ChipGlyph;
-  /** The full date and time, for the tooltip. */
   title: string;
 }
 
-/** "Oct 21", in the reader's zone, the same way the timeline writes its dates. A time that cannot be read says "n/a". */
 export function shortDay(iso: string): string {
   const date = new Date(iso);
   return Number.isNaN(date.getTime()) ? 'n/a' : date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 }
 
-/** Whether an outside message's `at` can be shown as when it was sent. A record that does not say (an older export) is not trusted, the same rule as contact. */
 export const isUndatedOutside = (row: Pick<PersonInteractionRow, 'type' | 'dateKnown'>): boolean => row.type === 'message_external' && row.dateKnown !== true;
 
 const fullTime = (iso: string): string => {
@@ -41,7 +36,6 @@ const STAGE_LOOK: Record<string, { tone: ChipTone; glyph: ChipGlyph }> = {
   skipped: { tone: 'mute', glyph: 'archive' },
 };
 
-/** The stage history as chips, oldest first. It reads the same cleaned history as the timeline below it (an Undo is not a stage). */
 export function stageChips(history: readonly { status: string; at: string }[], now: Date): ActivityChip[] {
   return stageTimeline(history, now).map((segment, i) => {
     const look = STAGE_LOOK[segment.status] ?? { tone: 'mute' as const, glyph: 'check' as const };
@@ -49,7 +43,6 @@ export function stageChips(history: readonly { status: string; at: string }[], n
   });
 }
 
-/** "3 stages, latest Applied". */
 export function stageSummary(chips: readonly ActivityChip[]): string {
   const last = chips[chips.length - 1];
   if (last === undefined) return '';
@@ -74,15 +67,10 @@ const INTERACTION_LOOK: Record<string, InteractionLook> = {
   note: { name: 'Note added', tone: 'sun', glyph: 'note' },
 };
 
-/** At most this many chips show; the rest are counted as "earlier". */
 export const MAX_INTERACTION_CHIPS = 12;
 
 export interface InteractionChips { chips: ActivityChip[]; earlier: number; summary: string }
 
-/**
- * A person's logged interactions as chips, oldest first, newest kept when there are many. Searches and the scheduler's skip marker are
- * bookkeeping and stay out. A draft that was sent is not listed twice: the send stands for both.
- */
 export function interactionChips(interactions: readonly PersonInteractionRow[]): InteractionChips {
   const sentApprovals = new Set(interactions.flatMap((row) => ((row.type === 'invite_sent' || row.type === 'message_sent') && row.approvalId !== null ? [row.approvalId] : [])));
   const rows = interactions

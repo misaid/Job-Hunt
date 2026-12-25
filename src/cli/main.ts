@@ -1,19 +1,19 @@
 import { clientsCommand } from './clients.js';
 import { openCommand } from './dashboard-url.js';
 import { doctorCommand } from './doctor.js';
-import { bootstrapCommand, loginCommand } from './bootstrap.js';
+import { bootstrapCommand } from './bootstrap.js';
 import { hookCommand } from './hook.js';
 import { humanizeCommand } from './humanize.js';
 import { importProficientlyCommand } from './import-proficiently.js';
 import { registerCommand } from './register.js';
 import { serviceCommand } from './service.js';
 import type { CliIo } from './io.js';
+import { errorText } from '../util.js';
 
 export type CommandHandler = (args: string[], io: CliIo) => Promise<number>;
 
 /**
- * Subcommand table. Later tasks register their handlers here (service, open, bootstrap, login,
- * register, humanize, hook, import-proficiently). Names without a handler print usage and exit 2.
+ * Subcommand table. Names without a handler print usage and exit 2.
  */
 export const commands: Record<string, CommandHandler> = {
   doctor: doctorCommand,
@@ -21,7 +21,6 @@ export const commands: Record<string, CommandHandler> = {
   service: serviceCommand,
   open: openCommand,
   bootstrap: bootstrapCommand,
-  login: loginCommand,
   register: registerCommand,
   humanize: humanizeCommand,
   hook: hookCommand,
@@ -34,10 +33,9 @@ const USAGE = [
   'Commands:',
   '  service              install, start, stop, restart, uninstall, status or logs for the background service',
   '  open                 open the dashboard in a browser',
-  '  doctor               check Node, pdflatex, the background service, the MCP endpoint, session, Chromium and registration',
+  '  doctor               check Node, pdflatex, the background service, the MCP endpoint and registration',
   '  clients              list, rotate or revoke the per-client MCP tokens (claude, codex, muse) and show the token path',
-  '  bootstrap            install dependencies, build, fetch the browser; add --extension-id <id> and JOBHUNT_BRIDGE_TOKEN to install the Chrome native host',
-  '  login                sign in to LinkedIn in a visible browser',
+  '  bootstrap            install dependencies and build; add --extension-id <id> and JOBHUNT_BRIDGE_TOKEN to install the Chrome native host',
   '  register             add jobhunt to Claude Code as an MCP server',
   '  humanize             record or check the humanizer pass on a message',
   '  hook                 Claude Code hook entry point',
@@ -59,7 +57,7 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
   try {
     return await handler(args, io);
   } catch (err) {
-    io.err(`jobhunt: ${err instanceof Error ? err.message : String(err)}`);
+    io.err(`jobhunt: ${errorText(err)}`);
     return 1;
   }
 }

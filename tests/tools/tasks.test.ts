@@ -1,25 +1,21 @@
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { buildServer } from '../../src/mcp/build-server.js';
-import { buildStandbyDeps, type MutableDeps } from '../../src/deps.js';
+import { buildStandbyDeps, type Deps } from '../../src/deps.js';
 import { loadConfig } from '../../src/config.js';
 import type { ClientName } from '../../src/http/clients.js';
+import { useTempDir } from '../helpers/temp.js';
 
-let dir: string;
-let deps: MutableDeps;
+const tmp = useTempDir();
+let deps: Deps;
 const closers: Array<() => Promise<void>> = [];
 
 beforeEach(() => {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tasks-tool-'));
-  deps = buildStandbyDeps(loadConfig({ LINKEDIN_MCP_DATA_DIR: dir }));
+  deps = buildStandbyDeps(loadConfig({ LINKEDIN_MCP_DATA_DIR: tmp.dir }));
 });
 afterEach(async () => {
   for (const close of closers.splice(0)) await close();
-  fs.rmSync(dir, { recursive: true, force: true });
 });
 
 async function connect(client?: ClientName): Promise<Client> {

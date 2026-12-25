@@ -14,13 +14,10 @@ export type PaletteTarget =
 export type PaletteGroup = 'Go to' | 'Jobs' | 'People' | 'Campaigns' | 'Help';
 
 export interface PaletteEntry {
-  /** Unique within one list; also the option's DOM id suffix. */
   key: string;
   group: PaletteGroup;
   label: string;
-  /** A second line: company, headline, status. Empty when the group heading already says it. */
   hint: string;
-  /** Lower-cased text the query is matched against. */
   haystack: string;
   target: PaletteTarget;
 }
@@ -36,7 +33,6 @@ export interface PaletteData {
 
 const join = (...parts: (string | null | undefined)[]): string => parts.filter((part): part is string => part !== null && part !== undefined && part.trim() !== '').join(' · ');
 
-/** The fixed entries: one per tab, plus the shortcut sheet. */
 export function staticEntries(): PaletteEntry[] {
   return [
     ...TABS.map(({ id, label }): PaletteEntry => ({ key: `tab-${id}`, group: 'Go to', label, hint: '', haystack: `${label} go to tab`.toLowerCase(), target: { kind: 'tab', tab: id } })),
@@ -45,7 +41,6 @@ export function staticEntries(): PaletteEntry[] {
   ];
 }
 
-/** Entries for the records the dashboard already serves. */
 export function dataEntries(data: PaletteData): PaletteEntry[] {
   return [
     ...data.jobs.map((job): PaletteEntry => {
@@ -64,7 +59,6 @@ export function dataEntries(data: PaletteData): PaletteEntry[] {
   ];
 }
 
-/** 0 = no match. Every word of the query must appear; a match at the start of the label or of a word ranks higher. */
 export function scoreEntry(entry: PaletteEntry, query: string): number {
   const words = query.toLowerCase().split(/\s+/).filter((word) => word !== '');
   if (words.length === 0) return 1;
@@ -79,10 +73,6 @@ export function scoreEntry(entry: PaletteEntry, query: string): number {
   return total;
 }
 
-/**
- * What the list shows for a query. With no query only the tabs and the help entry (records appear once there is
- * something to match); otherwise matching entries, best first, a handful per group, groups in a fixed order.
- */
 export function searchEntries(query: string, data: PaletteData | null): PaletteEntry[] {
   const trimmed = query.trim();
   const statics = staticEntries();
@@ -100,7 +90,6 @@ export function searchEntries(query: string, data: PaletteData | null): PaletteE
   return out;
 }
 
-/** Wraps an index around a list of `count`, so the arrows loop. */
 export function stepIndex(current: number, delta: 1 | -1, count: number): number {
   if (count <= 0) return -1;
   return (current + delta + count) % count;
@@ -118,7 +107,6 @@ export function globalShortcut(event: { key: string; ctrlKey: boolean; metaKey: 
   return null;
 }
 
-/** The shortcuts the help sheet lists. */
 export function shortcuts(brand: string = CENSORED_NAME): readonly { keys: readonly string[]; does: string; scope: string }[] {
   return [
   { keys: ['Ctrl/⌘', 'K'], does: 'Open search, jump or start a new chat', scope: 'Anywhere' },
@@ -133,5 +121,4 @@ export function shortcuts(brand: string = CENSORED_NAME): readonly { keys: reado
   ];
 }
 
-/** The sheet as written with the filter on; the palette itself asks for the current name. */
 export const SHORTCUTS = shortcuts();

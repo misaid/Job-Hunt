@@ -2,15 +2,8 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { LucideIcon } from 'lucide-react';
 
 /**
- * Chart series colours, as CSS custom properties defined in `index.css` for
- * both themes. A near-monochrome lightness ramp: series 1 is the strongest ink
- * and each later series steps lighter, so charts stay inside the neutral
- * system. Validated against this app's actual light/dark chart surfaces for
- * lightness separation and contrast — the previous ad hoc hex set did not
- * (adjacent hues collapsed under deuteranopia).
- *
- * Fixed order, never cycled past what a chart actually uses — a 6th
- * category does not get a generated colour, it folds into "Other".
+ * Chart series colours, as CSS custom properties defined in `index.css` for both themes: a near-monochrome lightness
+ * ramp, series 1 the strongest ink. Fixed order, never cycled past what a chart uses; a 6th category folds into "Other".
  */
 export const CHART_COLORS = [
   'var(--lmcp-chart-1)',
@@ -24,10 +17,8 @@ export function colorAt(index: number): string {
   return CHART_COLORS[index % CHART_COLORS.length] ?? CHART_COLORS[0];
 }
 
-/** Dash patterns pair with the lightness ramp so the near-monochrome series stay distinguishable in print and for colour-blind readers. */
 export const CHART_DASH: readonly (string | undefined)[] = [undefined, '6 4', '2 4', '10 5', '1 5'];
 
-/** One hue, light→dark, for a value that moves through an ordered sequence of stages rather than naming distinct categories — the funnel. */
 export const FUNNEL_COLORS = [
   'var(--lmcp-chart-funnel-1)',
   'var(--lmcp-chart-funnel-2)',
@@ -36,13 +27,11 @@ export const FUNNEL_COLORS = [
   'var(--lmcp-chart-funnel-5)',
 ] as const;
 
-/** The single series colour for a magnitude-by-category bar chart (one metric, many nominal categories — no identity to carry, so every bar is the same shade). */
 export const SERIES_COLOR = 'var(--lmcp-chart-1)';
 
 /** The card surface a chart sits on, used as the 2px gap/ring between touching marks — never a drawn border. */
 export const SURFACE_COLOR = 'var(--lmcp-card)';
 
-/** The parts a target score is made of, in the order the old histogram stacked them. */
 export const SCORE_PARTS = [
   { key: 'functionRelevance', name: 'Role fit', color: CHART_COLORS[0] },
   { key: 'persona', name: 'Persona', color: CHART_COLORS[1] },
@@ -52,15 +41,11 @@ export const SCORE_PARTS = [
 ] as const;
 
 export interface ChartFrameProps {
-  /** Names the chart in the markup, so a test can count the charts a view draws. */
   id: string;
   caption: string;
-  /** The numbers behind the chart, for anyone who cannot read the drawing. */
   summary?: string;
   height?: number;
-  /** How the chart wipes in when it is first drawn: `up` for bars on a baseline, `down` for the funnel, `left` for a line or gauge. */
   reveal?: 'left' | 'up' | 'down';
-  /** Changes when the chart shows something new (a different metric): the wipe plays again. */
   revealKey?: string;
   children: ReactNode;
 }
@@ -106,16 +91,10 @@ function enqueueMount(mount: () => void): () => void {
   };
 }
 
-/**
- * One chart. The frame is always in the markup, even when Recharts has not
- * drawn yet, so the shape of a view is legible without a browser. The chart
- * itself mounts just after the frame has painted, one chart per task.
- */
 export function ChartFrame({ id, caption, summary, height = 200, reveal = 'left', revealKey, children }: ChartFrameProps) {
   const [ready, setReady] = useState(false);
   const [near, setNear] = useState(() => typeof IntersectionObserver === 'undefined');
   const frame = useRef<HTMLElement>(null);
-  // The first wipe is the arrival; a change after it (another metric) is a repeated action and plays shorter.
   const revealed = useRef(false);
   useEffect(() => { if (ready) revealed.current = true; }, [ready, revealKey]);
   // A chart far below the fold is not drawn on arrival: nine charts at once is what made the tab switch stall. It waits until
@@ -136,18 +115,14 @@ export function ChartFrame({ id, caption, summary, height = 200, reveal = 'left'
   );
 }
 
-/** The axis text has to stay legible in both themes. */
 export const AXIS_TICK = { fontSize: 11, fill: 'var(--lmcp-muted-foreground)' } as const;
 
-/** Reference-line labels (such as the daily cap): same muted ink as the axes, at a size that stays readable. */
 export const REF_LABEL_STYLE = { fontSize: 11, fill: 'var(--lmcp-muted-foreground)' } as const;
 
-/** Legend text stays in the muted ink colour (the swatch carries the series colour), so it meets contrast in both themes. */
 export function legendLabel(value: string): ReactNode {
   return <span style={{ color: 'var(--lmcp-muted-foreground)' }}>{value}</span>;
 }
 
-/** The one card the Insights page uses, for the numbers and the charts alike: one surface, one padding, one heading style (icon, then title). */
 export function Panel({ title, icon: Icon, children, className = '' }: { title: string; icon: LucideIcon; children: ReactNode; className?: string }) {
   return (
     <section className={`surface-card card-pad min-w-0 rounded-2xl bg-surface ${className}`}>

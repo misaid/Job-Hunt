@@ -1,6 +1,5 @@
 import { useEffect, useRef, type RefObject } from 'react';
 
-/** Everything a keyboard user can land on: enabled controls, links, and explicit tab stops. */
 export const FOCUSABLE_SELECTOR = [
   'button:not([disabled])',
   '[href]',
@@ -10,10 +9,6 @@ export const FOCUSABLE_SELECTOR = [
   '[tabindex]:not([tabindex="-1"])',
 ].join(', ');
 
-/**
- * Where a Tab press should send focus so it never leaves a modal: the index to focus, or null to let
- * the browser move on by itself. `active` is the index of the focused control, -1 when focus is outside.
- */
 export function tabTarget(count: number, active: number, shift: boolean): number | null {
   if (count === 0) return null;
   if (active < 0) return shift ? count - 1 : 0;
@@ -23,15 +18,11 @@ export function tabTarget(count: number, active: number, shift: boolean): number
 }
 
 export interface ModalFocusOptions {
-  /** Selector for the control that gets focus first. Falls back to the first focusable control. */
   initialFocus?: string;
-  /** Called on Escape. Omit when the owner already handles it. */
   onEscape?: () => void;
-  /** The dialog is on its way out (an exit animation): it stops answering Escape and Tab. */
   paused?: boolean;
 }
 
-/** Open modals that hold the page still, and the body overflow found before the first of them. */
 let scrollLocks = 0;
 let overflowBefore = '';
 
@@ -54,11 +45,6 @@ export function lockBodyScroll(): () => void {
   };
 }
 
-/**
- * Modal behaviour for a dialog node: focus moves in when it opens, Tab and Shift+Tab cycle inside it,
- * Escape asks to close, the page behind stops scrolling, and focus goes back to whatever opened it
- * when it closes.
- */
 export function useModalFocus(node: RefObject<HTMLElement | null>, options: ModalFocusOptions = {}): void {
   const latest = useRef(options);
   latest.current = options;

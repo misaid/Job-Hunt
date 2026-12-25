@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { StateFile } from '../../src/store/state.js';
+import { SqliteStateStore } from '../../src/store/sqlite-state.js';
 import { Store } from '../../src/store/repository.js';
 import type { Deps } from '../../src/deps.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -13,6 +13,7 @@ import { registerStatsTools } from '../../src/tools/stats.js';
 import { recordHumanized } from '../../src/humanize/ledger.js';
 import { actionLogPath, readActionLog } from '../../src/tools/log.js';
 import { AppError } from '../../src/errors.js';
+import { testDeps } from '../helpers/deps.js';
 
 let dir: string;
 let deps: Deps;
@@ -23,8 +24,8 @@ beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lmcp-'));
   sent = [];
   draftCalls = [];
-  const store = new Store({ stateFile: new StateFile(path.join(dir, 'state.json')), now: () => new Date('2026-10-19T12:00:00Z') });
-  deps = {
+  const store = new Store({ stateFile: new SqliteStateStore(path.join(dir, 'state.db')), now: () => new Date('2026-10-19T12:00:00Z') });
+  deps = testDeps({
     store,
     browser: {
       ensure: async () => ({ valid: true }),
@@ -32,12 +33,10 @@ beforeEach(() => {
       sendMessage: async (slug: string, text: string, recipientName: string) => { sent.push(`message:${slug}:${recipientName}:${text}`); return { status: 'sent' }; },
       clearDraft: async (slug: string, recipientName: string) => { draftCalls.push(`clear:${slug}:${recipientName}`); return { cleared: true, text: 'old draft' }; },
       setDraft: async (slug: string, recipientName: string, text: string) => { draftCalls.push(`set:${slug}:${recipientName}:${text}`); return { ok: true, text }; },
-    } as never,
-    config: { dataDir: dir, requireHumanizer: false } as never,
+    },
+    config: { dataDir: dir, requireHumanizer: false },
     now: () => new Date('2026-10-19T12:00:00Z'),
-    sleep: async () => undefined,
-    random: () => 0.5,
-  };
+  });
 });
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 

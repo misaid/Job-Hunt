@@ -5,6 +5,8 @@ import { FilterBar, type FilterGroup } from '@/components/FilterBar';
 import { Card, CardContent } from '@/components/ui/card';
 import { formatCount, formatPercent } from '@/lib/format';
 import { variantLabel } from '@/lib/labels';
+import { countBy } from '@/lib/count-by';
+import { useToggle } from '@/lib/use-toggle';
 import type { VariantPayload, VariantsPayload } from '../../shared/api-contract';
 import type { VariantStage } from '../../types';
 
@@ -26,30 +28,11 @@ const STAGE_ICONS: Record<VariantStage, typeof UserPlus> = {
 
 const STAGE_ORDER: VariantStage[] = ['connection_note', 'first_message', 'follow_up'];
 
-function useToggle(): [ReadonlySet<string>, (value: string) => void, () => void] {
-  const [active, setActive] = useState<Set<string>>(new Set());
-  const toggle = (value: string): void => {
-    setActive((prev) => {
-      const next = new Set(prev);
-      if (next.has(value)) next.delete(value);
-      else next.add(value);
-      return next;
-    });
-  };
-  const clear = (): void => setActive(new Set());
-  return [active, toggle, clear];
-}
-
-/** Every saved message variant, grouped by stage, with the accept/reply rate it has earned — filterable by stage. */
 export default function Variants({ payload }: VariantsProps) {
   const [search, setSearch] = useState('');
   const [stageActive, toggleStage, clearStage] = useToggle();
 
-  const stageCounts = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const variant of payload.variants) counts.set(variant.stage, (counts.get(variant.stage) ?? 0) + 1);
-    return counts;
-  }, [payload.variants]);
+  const stageCounts = useMemo(() => countBy(payload.variants, (variant) => variant.stage), [payload.variants]);
 
   const filtered = useMemo(() => {
     const needle = search.trim().toLowerCase();

@@ -8,8 +8,8 @@ export interface ConnectionsPageReader {
 
 /**
  * LinkedIn's Connections page renders only the first batch and lazy-loads more on scroll.
- * Scrolling the document (rather than a hard-coded container) works in both headless Chrome
- * and the regular-Chrome extension bridge.
+ * Scrolling the document (rather than a hard-coded container) works in the
+ * regular-Chrome extension bridge.
  */
 export const SCROLL_TO_BOTTOM_EXPRESSION =
   '(() => { const el = document.scrollingElement || document.documentElement; el.scrollTop = el.scrollHeight; return el.scrollTop; })()';

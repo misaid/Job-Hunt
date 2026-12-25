@@ -5,9 +5,10 @@ import { Button } from '@/components/ui/button';
 import { PixelLoader } from '@/components/PixelLoader';
 import { Segmented } from '@/components/Segmented';
 import { ChatList } from '@/components/ChatList';
-import { ChatComposer, ChatErrorNote, ChatSuggestions, ChatThread, ChatUnavailable, composerDisabledReason, lastRunOf, RunInfo } from '@/components/ChatThread';
-import { chatTitleOf, downloadFile, finishOf, toolLabel, useChat, type ChatChangeEntry, type ChatState, type ChatSummary, type DraftView } from '@/lib/chat';
+import { ChatComposer, ChatErrorNote, ChatSuggestions, ChatThread, ChatUnavailable, composerDisabledReason, lastRunOf, ChatRunInfo } from '@/components/ChatThread';
+import { chatTitleOf, downloadFile, toolLabel, useChat, type ChatChangeEntry, type ChatState, type ChatSummary, type DraftView } from '@/lib/chat';
 import { errorMessageFrom } from '@/lib/api';
+import { errorMessage } from '@/lib/error-message';
 import { formatAge } from '@/lib/format';
 import type { ThemePref } from '@/lib/tabs';
 import { authHeaders } from '@/lib/token';
@@ -16,10 +17,8 @@ import type { ChatChangesPayload, SummaryPayload } from '../../shared/api-contra
 
 export interface ChatProps {
   onOpenSettings: () => void;
-  /** Reviews this draft in place, without leaving the Chat tab. */
   onReview: (draft: DraftView) => void;
   onOpenJob?: (jobId: string) => void;
-  /** Shell actions that move into the phone's chat options menu. */
   onRefresh: () => void;
   refreshing: boolean;
   onPalette: () => void;
@@ -28,12 +27,6 @@ export interface ChatProps {
   goals: SummaryPayload['goals'] | null;
 }
 
-/**
- * The Chat tab, laid out like the frontier chat pages: the conversation list on the left (New chat at the top, grouped by
- * recency, searchable, rename and delete on each row), the thread in one centred reading column, and the composer pinned
- * under it. The run's numbers, changes and trace sit behind the (i) by the model chip. On a phone the list is a drawer
- * opened from the thread header. 
- */
 export default function Chat({ onOpenSettings, onReview, onOpenJob, onRefresh, refreshing, onPalette, theme, onTheme, goals }: ChatProps) {
   const chat = useChat();
   const [view, setView] = useState<'chat' | 'changes'>('chat');
@@ -45,7 +38,6 @@ export default function Chat({ onOpenSettings, onReview, onOpenJob, onRefresh, r
   const side = useRef<HTMLElement>(null);
   const runStart = useRef<number>(Date.now());
 
-  // Settings may have changed the key or model since the tab was last open.
   const { reload } = chat;
   useEffect(() => { reload(); }, [reload]);
 
@@ -54,11 +46,9 @@ export default function Chat({ onOpenSettings, onReview, onOpenJob, onRefresh, r
   useEffect(() => { if (liveKey !== null) runStart.current = Date.now(); }, [liveKey]);
   const turns = chat.active?.turns ?? [];
   const last = lastRunOf(turns);
-  // The open chat is on screen here: a reply that finished in it is seen.
   const { markSeen, unreadReplyChatId, activeId } = chat;
   useEffect(() => { if (unreadReplyChatId !== null && unreadReplyChatId === activeId) markSeen(); }, [unreadReplyChatId, activeId, markSeen]);
 
-  // The drawer (phone): focus moves into it on open, Esc closes it, and focus returns to the button that opened it.
   useEffect(() => {
     if (!drawer) return undefined;
     side.current?.querySelector<HTMLElement>('button, input')?.focus({ preventScroll: true });
@@ -196,17 +186,7 @@ export default function Chat({ onOpenSettings, onReview, onOpenJob, onRefresh, r
                 onStop={chat.cancel}
                 onOpenSettings={onOpenSettings}
                 disabledReason={composerDisabledReason(chat.connection)}
-                info={(
-                  <RunInfo
-                    chatId={chat.activeId}
-                    events={showLive ? chat.liveEvents : last?.events ?? []}
-                    summary={showLive ? finishOf(chat.liveEvents) : last?.run ?? null}
-                    live={showLive}
-                    maxSteps={chat.connection?.maxSteps ?? null}
-                    maxSpendUsd={chat.connection?.maxSpendUsd ?? null}
-                    changes={chat.changes}
-                  />
-                )}
+                info={<ChatRunInfo chat={chat} showLive={showLive} last={last} />}
               />
             </div>
           </section>
@@ -220,10 +200,6 @@ export default function Chat({ onOpenSettings, onReview, onOpenJob, onRefresh, r
 const NEXT_THEME: Record<ThemePref, ThemePref> = { light: 'dark', dark: 'light' };
 const GOAL_ROWS = [['applied', 'Applied'], ['invites', 'Invites'], ['messages', 'Messages']] as const;
 
-/**
- * The phone's one place for chat chrome: the view switch and the Shell actions that would otherwise crowd the thread.
- * A plain popover, like RunInfo: Esc or a press outside closes it, focus returns, and keyboard opens skip the motion.
- */
 function ChatOptions({ view, onView, onRefresh, refreshing, onPalette, theme, onTheme, goals }: {
   view: 'chat' | 'changes';
   onView: (next: 'chat' | 'changes') => void;
@@ -331,14 +307,12 @@ function ChatOptions({ view, onView, onRefresh, refreshing, onPalette, theme, on
   );
 }
 
-/** Under the open chat's title: when it was last used, or that it is not saved until the first message. */
 function openMeta(activeId: string | null, chats: readonly ChatSummary[]): string {
   if (activeId === null) return 'Saved when you send the first message';
   const item = chats.find((c) => c.id === activeId);
   return item === undefined ? '' : `Updated ${formatAge(item.updatedAt, new Date())}`;
 }
 
-/** The conversation list: New chat, a search, then the chats by recency. A column from md up, a drawer on a phone. */
 function ChatSide({ ref, chat, open, instant, onSelect, onNew }: {
   ref: React.Ref<HTMLElement>; chat: ChatState; open: boolean; instant: boolean; onSelect: (id: string) => void; onNew: () => void;
 }) {
@@ -366,7 +340,6 @@ function ChatSide({ ref, chat, open, instant, onSelect, onNew }: {
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-2 pt-1">
         <LayoutGroup id="chat-side-selection">
-          {/* The unsaved new chat has a row of its own while it is open, so the list always marks where you are. */}
           {chat.activeId === null ? (
             <button type="button" aria-current="true" data-animated-selection="true" onClick={onNew} className="chat-list-row chat-list-pick relative isolate mb-2">
               <motion.span
@@ -401,7 +374,6 @@ const OUTCOME: Record<string, { label: string; className: string }> = {
   error: { label: 'Failed', className: 'bg-coral-soft text-coral-ink' },
 };
 
-/** The permanent change log: every draft and edit the chat made, and every call it was refused, newest first. */
 function ChangesView({ chats, options }: { chats: readonly ChatSummary[]; options?: ReactNode }) {
   const [chatId, setChatId] = useState<string>('');
   const [state, setState] = useState<{ changes: ChatChangeEntry[] | null; error: string | null }>({ changes: null, error: null });
@@ -418,7 +390,7 @@ function ChangesView({ chats, options }: { chats: readonly ChatSummary[]; option
       .then((payload) => setState({ changes: payload.changes, error: null }))
       .catch((err: unknown) => {
         if ((err as { name?: string }).name === 'AbortError') return;
-        setState({ changes: null, error: err instanceof Error ? err.message : String(err) });
+        setState({ changes: null, error: errorMessage(err) });
       });
     return () => controller.abort();
   }, [chatId]);
@@ -428,7 +400,7 @@ function ChangesView({ chats, options }: { chats: readonly ChatSummary[]; option
     try {
       await downloadFile('/api/chat/changes/download', 'chat-changes.log');
     } catch (err) {
-      setNote(err instanceof Error ? err.message : String(err));
+      setNote(errorMessage(err));
     }
   };
   return (

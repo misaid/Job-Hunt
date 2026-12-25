@@ -4,6 +4,7 @@ import type { StateDoc } from '../../store/state.js';
 import type { JobStatus } from '../../types.js';
 import type { ToolKind } from '../../http/agent-policy.js';
 import { redact } from './config.js';
+import { isRecord } from '../../util.js';
 
 /**
  * The permanent audit trail of everything the dashboard chat model does to stored data.
@@ -42,7 +43,6 @@ function logPath(dataDir: string): string {
   return path.join(dataDir, LOG_NAME);
 }
 
-/** Replace every secret in every string (and object key) of a plain JSON value. */
 function scrub(value: unknown, secrets: readonly string[]): unknown {
   if (typeof value === 'string') return secrets.reduce((text, secret) => redact(text, secret), value);
   if (Array.isArray(value)) return value.map((item) => scrub(item, secrets));
@@ -149,10 +149,6 @@ function isEqual(a: unknown, b: unknown): boolean {
   return keysA.every(
     (key) => Object.hasOwn(b, key) && isEqual((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key]),
   );
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 /**

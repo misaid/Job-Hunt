@@ -9,19 +9,9 @@ export interface ScoreHistogramProps {
 }
 
 /**
- * One bar per score bucket. Bar *height* is the count of targets in the
- * bucket — a true histogram, comparable across buckets at a glance — and the
- * stacked colours show that bucket's score composition as a share of its own
- * total, not as raw summed score points.
- *
- * The old chart stacked raw `scoreBreakdown` values directly, so a bucket's
- * bar height was "sum of score points across everyone in it" — a quantity
- * that depends on both headcount *and* score magnitude at once. A bucket
- * labelled "(40)" could render taller than one labelled "(76)" because the
- * 40 scored higher on average, which reads as "more people" at a glance when
- * it means the opposite. Rescaling each bucket's parts to sum to its own
- * count fixes the encoding without discarding the composition: the tooltip
- * below still reports each part's true share of that bucket's score.
+ * One bar per score bucket. Bar height is the count of targets in the bucket, and the stacked colours show its score
+ * composition as a share of that count. Stacking raw score points would make height depend on headcount and score
+ * magnitude at once, so a bucket of fewer, higher-scoring people would draw taller.
  */
 export function ScoreHistogram({ buckets }: ScoreHistogramProps) {
   const data = buckets.map((bucket) => {

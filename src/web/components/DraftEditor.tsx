@@ -5,14 +5,11 @@ export interface DraftEditorProps {
   draft: string;
   onChange: (text: string) => void;
   check: DraftCheck | null;
-  /** Passed checks to show as green lines (the review step supplies the full list). */
   checks?: readonly string[];
   onWriteOwn: () => void;
-  /** True while a review request is in flight. */
   readOnly?: boolean;
 }
 
-/** The draft as editable text, with the live count and one line per check. */
 export default function DraftEditor({ draft, onChange, check, checks = [], onWriteOwn, readOnly = false }: DraftEditorProps) {
   const ref = useRef<HTMLTextAreaElement>(null);
   const over = check !== null && check.charCount > check.limit;

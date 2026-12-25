@@ -3,7 +3,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parseEmployment, parseRecentPosts } from '../../src/browser/parsers.js';
-import { StateFile, type StateStore } from '../../src/store/state.js';
 import { SqliteStateStore } from '../../src/store/sqlite-state.js';
 import { sanitizeImport } from '../../src/store/import.js';
 import { defaultState } from '../../src/store/state.js';
@@ -104,15 +103,12 @@ describe('Person with employment and recentPosts', () => {
     employment: { currentTitle: 'Staff Engineer', currentCompany: 'Acme', startedAt: '2023-01', tenureText: '2 yrs', observedAt: NOW },
     recentPosts: [{ postUrl: 'https://www.linkedin.com/feed/update/urn:li:activity:1/', text: 'hi', observedAt: NOW }],
   };
-  it.each([
-    ['StateFile', 'state.json', (f: string): StateStore => new StateFile(f)],
-    ['SqliteStateStore', 'state.db', (f: string): StateStore => new SqliteStateStore(f)],
-  ])('survives %s', (_name, file, make) => {
+  it('survives the SQLite store', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lmcp-ctx-'));
     try {
-      const f = path.join(dir, file);
-      make(f).update((doc) => { doc.people.push(person); });
-      expect(make(f).doc().people[0]).toEqual(person);
+      const f = path.join(dir, 'state.db');
+      new SqliteStateStore(f).update((doc) => { doc.people.push(person); });
+      expect(new SqliteStateStore(f).doc().people[0]).toEqual(person);
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   });
 

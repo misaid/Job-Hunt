@@ -1,19 +1,8 @@
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { StateFile } from '../../src/store/state.js';
-import { Store } from '../../src/store/repository.js';
+import { describe, expect, it } from 'vitest';
 import { codePrefix, resolveVariantId } from '../../src/domain/variants.js';
+import { useTempStore } from '../helpers/temp.js';
 
-let dir: string;
-let store: Store;
-
-beforeEach(() => {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lmcp-'));
-  store = new Store({ stateFile: new StateFile(path.join(dir, 'state.json')), now: () => new Date() });
-});
-afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
+const tmp = useTempStore();
 
 describe('codePrefix', () => {
   it('maps each stage to its letter', () => {
@@ -25,15 +14,15 @@ describe('codePrefix', () => {
 
 describe('resolveVariantId', () => {
   it('accepts an id or a case-insensitive code', () => {
-    store.saveVariant({ name: 'one', stage: 'first_message', template: 'a' });
-    const second = store.saveVariant({ name: 'two', stage: 'first_message', template: 'b' });
-    expect(resolveVariantId(store, 'm2')).toBe(second.id);
-    expect(resolveVariantId(store, 'M2')).toBe(second.id);
-    expect(resolveVariantId(store, second.id)).toBe(second.id);
+    tmp.store.saveVariant({ name: 'one', stage: 'first_message', template: 'a' });
+    const second = tmp.store.saveVariant({ name: 'two', stage: 'first_message', template: 'b' });
+    expect(resolveVariantId(tmp.store, 'm2')).toBe(second.id);
+    expect(resolveVariantId(tmp.store, 'M2')).toBe(second.id);
+    expect(resolveVariantId(tmp.store, second.id)).toBe(second.id);
   });
 
   it('throws NOT_FOUND with a hint for an unknown reference', () => {
-    expect(() => resolveVariantId(store, 'M9')).toThrowError(expect.objectContaining({
+    expect(() => resolveVariantId(tmp.store, 'M9')).toThrowError(expect.objectContaining({
       code: 'NOT_FOUND',
       remedy: 'Call list_variants for valid codes.',
     }));

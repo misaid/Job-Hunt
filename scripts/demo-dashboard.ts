@@ -63,7 +63,7 @@ const actions: DashboardActions = {
   },
 };
 const server = await startDashboardServer({
-  config: { ...loadConfig({ LINKEDIN_MCP_DATA_DIR: dataDir }), dataDir, statePath: path.join(dataDir, 'state.json') },
+  config: { ...loadConfig({ LINKEDIN_MCP_DATA_DIR: dataDir }), dataDir },
   token: TOKEN, port, actions,
 });
 console.log(`Demo dashboard: http://127.0.0.1:${server.port}/?t=${TOKEN}`);

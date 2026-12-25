@@ -5,7 +5,6 @@ import { describeSchedule, routineTitle, taskCounter, taskStep } from '@/lib/sch
 import type { EndpointResult } from '@/lib/api';
 import type { ScheduledPayload, ScheduledTaskRow } from '../../shared/api-contract';
 
-/** The rows for a list of scheduled tasks, or the empty state. Read-only: no row has a button. `compact` is the tight version inside another card. */
 export function ScheduledTaskList({ tasks: all, now, compact = false }: { tasks: readonly ScheduledTaskRow[]; now: Date; compact?: boolean }) {
   // Paused tasks are leftovers: they never run, so the list only shows the ones that do.
   const tasks = all.filter((task) => task.enabled);
@@ -43,10 +42,6 @@ export function ScheduledTaskList({ tasks: all, now, compact = false }: { tasks:
   );
 }
 
-/**
- * The "Scheduled tasks" block under the Limits form, in the same two-column shape as the form's own groups. It takes the result
- * of one fetch the hub already made, so the Your data pane can show the same rows without asking again.
- */
 export function ScheduledTasksSection({ result, now }: { result: EndpointResult<ScheduledPayload>; now?: Date }) {
   const { data, error, loading, reload } = result;
   const at = now ?? new Date();

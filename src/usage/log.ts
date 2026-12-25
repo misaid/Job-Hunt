@@ -1,5 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { DAY_MS } from '../config.js';
+import { errorText, writeFileAtomic } from '../util.js';
 
 /**
  * Metadata-only usage log. Events carry sizes, counts, durations, outcomes and ids, never tool arguments,
@@ -39,7 +41,6 @@ export type UsageEvent =
   | (Base & { kind: 'session'; client?: string; toolCount: number; definitionsTokensEst: number });
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
-/** What callers pass: any event kind, with `at` optional (defaults to now). */
 export type UsageEventInput = DistributiveOmit<UsageEvent, 'at'> & { at?: string };
 
 const FILE = 'usage.log';
@@ -53,7 +54,6 @@ export function estimateTokens(chars: number): number {
 
 /** How many writes go by between size checks. Prune at start-up alone lets a long-running service grow the log without bound. */
 const PRUNE_CHECK_EVERY = 100;
-/** Writes this process made per data dir since its last size check. */
 const writesSinceCheck = new Map<string, number>();
 
 /**
@@ -77,7 +77,7 @@ export function recordUsage(dataDir: string, event: UsageEventInput, opts: { max
       if (fs.statSync(file).size > maxBytes) pruneUsage(dataDir, new Date(), { maxBytes });
     }
   } catch (err) {
-    console.error(`usage log write failed: ${err instanceof Error ? err.message : String(err)}`);
+    console.error(`usage log write failed: ${errorText(err)}`);
   }
 }
 
@@ -135,7 +135,7 @@ export function pruneUsage(dataDir: string, now: Date, opts: { maxAgeDays?: numb
   try {
     const file = path.join(dataDir, FILE);
     if (!fs.existsSync(file)) return;
-    const cutoff = now.getTime() - (opts.maxAgeDays ?? DEFAULT_MAX_AGE_DAYS) * 86_400_000;
+    const cutoff = now.getTime() - (opts.maxAgeDays ?? DEFAULT_MAX_AGE_DAYS) * DAY_MS;
     const maxBytes = opts.maxBytes ?? DEFAULT_MAX_BYTES;
     const kept: string[] = [];
     for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
@@ -151,11 +151,9 @@ export function pruneUsage(dataDir: string, now: Date, opts: { maxAgeDays?: numb
       start -= 1;
       total += Buffer.byteLength(kept[start]!);
     }
-    const tmp = `${file}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, kept.slice(start).join(''), { mode: 0o600 });
-    fs.renameSync(tmp, file);
+    writeFileAtomic(file, kept.slice(start).join(''), 0o600);
     fs.chmodSync(file, 0o600);
   } catch (err) {
-    console.error(`usage log prune failed: ${err instanceof Error ? err.message : String(err)}`);
+    console.error(`usage log prune failed: ${errorText(err)}`);
   }
 }

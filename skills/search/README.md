@@ -43,11 +43,6 @@ claude "/jobhunt:search AI infrastructure"
 claude "/jobhunt:search remote startup"
 ```
 
-### Run headless (for cron)
-```bash
-claude -p "/jobhunt:search"
-```
-
 ## File Structure
 
 **Plugin files:**
@@ -57,9 +52,8 @@ search/
 ├── README.md                     # This file
 ├── assets/
 │   └── templates/                # Format templates (committed)
-│       └── job-entry.md          # Format for history entries
-└── scripts/
-    └── evaluate-jobs.md          # Job evaluation subagent
+│       ├── job-entry.md          # Format for history entries
+│       └── job-history-init.md   # Header for a new job-history.md
 ```
 
 **User data (at `~/.jobhunt/`):**

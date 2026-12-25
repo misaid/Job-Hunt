@@ -2,12 +2,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { StateFile } from '../../src/store/state.js';
+import { SqliteStateStore } from '../../src/store/sqlite-state.js';
 import { Store } from '../../src/store/repository.js';
 import type { Deps } from '../../src/deps.js';
 import { prepareConnectionRequest, prepareMessage, sendConnectionRequest, sendMessage } from '../../src/tools/actions.js';
 import { BrowserMutex } from '../../src/runtime/browser-mutex.js';
 import { createDashboardActions } from '../../src/dashboard/actions-impl.js';
+import { testDeps } from '../helpers/deps.js';
 
 // A recording fake browser; nothing here can reach LinkedIn.
 let dir: string;
@@ -22,18 +23,17 @@ beforeEach(() => {
   onSleep = () => undefined;
   hold = null;
   const now = () => new Date('2026-10-19T12:00:00Z');
-  const store = new Store({ stateFile: new StateFile(path.join(dir, 'state.json')), now });
-  deps = {
+  const store = new Store({ stateFile: new SqliteStateStore(path.join(dir, 'state.db')), now });
+  deps = testDeps({
     store,
     browser: {
       sendInvite: async (slug: string) => { sent.push(`invite:${slug}`); return { status: 'sent' }; },
       sendMessage: async (slug: string, text: string) => { if (hold) await hold; sent.push(`message:${slug}:${text}`); return { status: 'sent' }; },
-    } as never,
-    config: { dataDir: dir, requireHumanizer: false } as never,
+    },
+    config: { dataDir: dir, requireHumanizer: false },
     now,
     sleep: async () => { onSleep(); },
-    random: () => 0.5,
-  };
+  });
 });
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 

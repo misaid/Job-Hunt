@@ -1,15 +1,15 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { AppError } from '../../src/errors.js';
 import { SqliteStateStore } from '../../src/store/sqlite-state.js';
 import type { Interaction, Target } from '../../src/types.js';
+import { useTempDir } from '../helpers/temp.js';
 
-let dir: string;
+const tmp = useTempDir();
 let dbPath: string;
 
 const interaction = (id: string): Interaction => ({
@@ -26,10 +26,8 @@ const target = (campaignId: string, personId: string, score = 1): Target => ({
 const ids = (store: SqliteStateStore): string[] => store.doc().interactions.map((i) => i.id);
 
 beforeEach(() => {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lmcp-sqlite-'));
-  dbPath = path.join(dir, 'state.db');
+  dbPath = path.join(tmp.dir, 'state.db');
 });
-afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 describe('SqliteStateStore', () => {
   it('creates the db file 0600 and sets WAL, synchronous FULL and busy_timeout', () => {
@@ -165,10 +163,10 @@ describe('SqliteStateStore', () => {
     expect(ids(new SqliteStateStore(`${dbPath}.bak-1`))).toEqual(['1']);
 
     for (let i = 3; i <= 9; i++) store.update((doc) => { doc.interactions.push(interaction(String(i))); });
-    const baks = fs.readdirSync(dir).filter((name) => /\.bak-\d+$/.test(name)).sort();
+    const baks = fs.readdirSync(tmp.dir).filter((name) => /\.bak-\d+$/.test(name)).sort();
     expect(baks).toEqual(['state.db.bak-1', 'state.db.bak-2', 'state.db.bak-3', 'state.db.bak-4', 'state.db.bak-5']);
     expect(ids(new SqliteStateStore(`${dbPath}.bak-1`))).toHaveLength(8);
-    expect(fs.readdirSync(dir).filter((name) => name.includes('bak-pre'))).toEqual([]);
+    expect(fs.readdirSync(tmp.dir).filter((name) => name.includes('bak-pre'))).toEqual([]);
   });
 
   it('takes an hourly snapshot and prunes to the newest 48', () => {
@@ -182,7 +180,7 @@ describe('SqliteStateStore', () => {
     const snap = `${dbPath}.snap-2026110513`;
     expect(fs.existsSync(snap)).toBe(true);
     expect(ids(new SqliteStateStore(snap))).toEqual(['1']);
-    const snaps = fs.readdirSync(dir).filter((name) => /\.snap-\d{10}$/.test(name)).sort();
+    const snaps = fs.readdirSync(tmp.dir).filter((name) => /\.snap-\d{10}$/.test(name)).sort();
     expect(snaps).toHaveLength(48);
     expect(snaps.at(-1)).toBe('state.db.snap-2026110513');
     expect(snaps[0]).toBe('state.db.snap-2026110103');
@@ -192,7 +190,7 @@ describe('SqliteStateStore', () => {
     const store = new SqliteStateStore(dbPath);
     store.doc();
     const modulePath = fileURLToPath(new URL('../../src/store/sqlite-state.ts', import.meta.url));
-    const script = path.join(dir, 'child.mts');
+    const script = path.join(tmp.dir, 'child.mts');
     fs.writeFileSync(script, `
       import { SqliteStateStore } from ${JSON.stringify(modulePath)};
       const store = new SqliteStateStore(process.argv[2]);
@@ -217,71 +215,30 @@ describe('SqliteStateStore', () => {
   }, 30_000);
 });
 
-describe('SqliteStateStore pre-upgrade copy', () => {
-  /** A database whose stored schema version is `version`, holding one interaction. */
-  function dbAtVersion(version: number): void {
+describe('SqliteStateStore schema version', () => {
+  it('refuses a database from another schema version and leaves it untouched', () => {
     const seed = new SqliteStateStore(dbPath);
     seed.update((doc) => { doc.interactions.push(interaction('old_1')); });
     seed.close();
-    const db = new DatabaseSync(dbPath);
-    db.prepare("UPDATE meta SET value = ? WHERE key = 'version'").run(String(version));
-    db.close();
-    for (const name of fs.readdirSync(dir)) if (name !== 'state.db') fs.rmSync(path.join(dir, name), { force: true });
-  }
-  const readBakVersion = (file: string): string => {
-    const db = new DatabaseSync(file, { readOnly: true });
-    try { return String(db.prepare("SELECT value FROM meta WHERE key = 'version'").get()?.value); } finally { db.close(); }
-  };
-
-  it('migrates a version 3 database to 4 and leaves a permanent .v3.bak holding the version 3 data', () => {
-    dbAtVersion(3);
-    const store = new SqliteStateStore(dbPath);
-    expect(store.doc().version).toBe(4);
-    store.update((doc) => { doc.interactions.push(interaction('new_1')); });
-    const bak = `${dbPath}.v3.bak`;
-    expect(fs.existsSync(bak)).toBe(true);
-    expect(fs.statSync(bak).mode & 0o777).toBe(0o600);
-    expect(readBakVersion(bak)).toBe('3');
-    expect(ids(new SqliteStateStore(bak))).toEqual(['old_1']);
-    expect(readBakVersion(dbPath)).toBe('4');
-    expect(ids(store)).toEqual(['old_1', 'new_1']);
+    for (const version of [3, 5]) {
+      const db = new DatabaseSync(dbPath);
+      db.prepare("UPDATE meta SET value = ? WHERE key = 'version'").run(String(version));
+      db.close();
+      const store = new SqliteStateStore(dbPath);
+      expect(() => store.doc()).toThrow(expect.objectContaining({ code: 'STATE_VERSION' }));
+      expect(() => store.update(() => undefined)).toThrow(expect.objectContaining({ code: 'STATE_VERSION' }));
+      store.close();
+      const check = new DatabaseSync(dbPath, { readOnly: true });
+      expect(check.prepare("SELECT value FROM meta WHERE key = 'version'").get()?.value).toBe(String(version));
+      check.close();
+    }
   });
 
-  it('still has the .v3.bak, unchanged, after ten more writes (the rolling backups have moved on)', () => {
-    dbAtVersion(3);
-    const store = new SqliteStateStore(dbPath);
-    store.update((doc) => { doc.interactions.push(interaction('first')); });
-    const bak = `${dbPath}.v3.bak`;
-    const before = fs.readFileSync(bak);
-    for (let i = 0; i < 10; i++) store.update((doc) => { doc.interactions.push(interaction(`more_${i}`)); });
-    expect(fs.readFileSync(bak).equals(before)).toBe(true);
-    expect(readBakVersion(bak)).toBe('3');
-    expect(ids(new SqliteStateStore(bak))).toEqual(['old_1']);
-    expect(fs.readdirSync(dir).filter((name) => /\.v\d+\.bak$/.test(name))).toEqual(['state.db.v3.bak']);
-  });
-
-  it('does not create a .v bak for a current-version database or a new one', () => {
-    const store = new SqliteStateStore(dbPath);
-    store.update((doc) => { doc.interactions.push(interaction('a')); });
-    store.update((doc) => { doc.interactions.push(interaction('b')); });
-    expect(fs.readdirSync(dir).filter((name) => /\.v\d+\.bak/.test(name))).toEqual([]);
-  });
-
-  it('does not overwrite an existing .v3.bak', () => {
-    dbAtVersion(3);
-    fs.writeFileSync(`${dbPath}.v3.bak`, 'earlier copy');
-    new SqliteStateStore(dbPath).update((doc) => { doc.interactions.push(interaction('x')); });
-    expect(fs.readFileSync(`${dbPath}.v3.bak`, 'utf8')).toBe('earlier copy');
-  });
-
-  it('a failure to write the copy does not block the update', () => {
-    dbAtVersion(3);
-    // A directory where the copy's temporary file would go makes writing the copy fail.
-    fs.mkdirSync(`${dbPath}.v3.bak.tmp-${process.pid}`);
-    const store = new SqliteStateStore(dbPath);
-    expect(() => store.update((doc) => { doc.interactions.push(interaction('x')); })).not.toThrow();
-    expect(ids(store)).toEqual(['old_1', 'x']);
-    expect(readBakVersion(dbPath)).toBe('4');
-    expect(fs.existsSync(`${dbPath}.v3.bak`)).toBe(false);
+  it('refuses to start an empty database next to a leftover state.json', () => {
+    const orphan = path.join(tmp.dir, 'orphan', 'state.db');
+    fs.mkdirSync(path.dirname(orphan), { recursive: true });
+    fs.writeFileSync(path.join(path.dirname(orphan), 'state.json'), '{}');
+    expect(() => new SqliteStateStore(orphan).doc()).toThrow(expect.objectContaining({ code: 'STATE_VERSION' }));
+    expect(fs.existsSync(orphan)).toBe(false);
   });
 });

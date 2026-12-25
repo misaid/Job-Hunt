@@ -14,7 +14,6 @@ const AXIS_LABEL = { fontSize: 11, fill: 'var(--lmcp-muted-foreground)' } as con
 
 const dayOf = (time: number): string => new Date(time).toISOString().slice(0, 10);
 
-/** Day ticks no closer than one per day and no more than about six, at midnight so each sits on its own date. */
 function timeTicks(min: number, max: number): number[] {
   const days = Math.round((max - min) / DAY);
   const step = Math.max(1, Math.ceil(days / 6));
@@ -23,11 +22,6 @@ function timeTicks(min: number, max: number): number[] {
   return ticks;
 }
 
-/**
- * Accept and reply rate over time. The x axis is real time (dates sit where they fall, so a quiet week is a gap, not a
- * squeeze) and the lines are straight, so they cannot overshoot the data. Days with fewer than 5 sends are drawn as
- * hollow, unjoined points: they are shown, but never part of the line. Two series, so a legend is always on.
- */
 export function RatesChart({ points }: RatesChartProps) {
   const dated = points
     .map((point) => ({ point, time: Date.parse(`${point.bucket}T00:00:00Z`) }))

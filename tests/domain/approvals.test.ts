@@ -1,38 +1,30 @@
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { StateFile } from '../../src/store/state.js';
-import { Store } from '../../src/store/repository.js';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { consumeApproval, prepareApproval, releaseMessageClaim } from '../../src/domain/approvals.js';
+import { useTempStore } from '../helpers/temp.js';
 
-let dir: string;
-let store: Store;
+const tmp = useTempStore(() => clock);
 let clock: Date;
 const T0 = new Date('2026-10-19T12:00:00.000Z');
 
 const payload = { personId: 'per_1', profileSlug: 'dana-reed', note: 'Hi Dana' };
 
 beforeEach(() => {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lmcp-'));
   clock = new Date(T0);
-  store = new Store({ stateFile: new StateFile(path.join(dir, 'state.json')), now: () => clock });
 });
-afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 describe('approvals', () => {
   it('creates a single-use approval with no expiry', () => {
-    const approval = prepareApproval(store, { kind: 'invite', payload, preview: 'Connect with Dana: "Hi Dana"' }, clock);
+    const approval = prepareApproval(tmp.store, { kind: 'invite', payload, preview: 'Connect with Dana: "Hi Dana"' });
     expect(approval.id.startsWith('apr_')).toBe(true);
     expect('expiresAt' in approval).toBe(false);
-    expect(store.listApprovals()).toHaveLength(1);
+    expect(tmp.store.listApprovals()).toHaveLength(1);
   });
 
   it('consumes once and refuses the second use with APPROVAL_USED', () => {
-    const approval = prepareApproval(store, { kind: 'invite', payload, preview: 'p' }, clock);
-    expect(consumeApproval(store, approval.id, clock).usedAt).toBe(T0.toISOString());
+    const approval = prepareApproval(tmp.store, { kind: 'invite', payload, preview: 'p' });
+    expect(consumeApproval(tmp.store, approval.id, clock).usedAt).toBe(T0.toISOString());
     try {
-      consumeApproval(store, approval.id, clock);
+      consumeApproval(tmp.store, approval.id, clock);
       throw new Error('expected a throw');
     } catch (err) {
       expect((err as { code?: string }).code).toBe('APPROVAL_USED');
@@ -40,42 +32,42 @@ describe('approvals', () => {
   });
 
   it('still consumes an approval a week after it was prepared', () => {
-    const approval = prepareApproval(store, { kind: 'message', payload, preview: 'p' }, clock);
+    const approval = prepareApproval(tmp.store, { kind: 'message', payload, preview: 'p' });
     clock = new Date(T0.getTime() + 7 * 24 * 60 * 60 * 1000);
-    expect(consumeApproval(store, approval.id, clock).usedAt).toBe(clock.toISOString());
+    expect(consumeApproval(tmp.store, approval.id, clock).usedAt).toBe(clock.toISOString());
   });
 
   it('refuses a canceled approval with APPROVAL_CANCELED and leaves it unused', () => {
-    const approval = prepareApproval(store, { kind: 'invite', payload, preview: 'p' }, clock);
-    store.cancelApproval(approval.id);
-    expect(() => consumeApproval(store, approval.id, clock)).toThrow(expect.objectContaining({ code: 'APPROVAL_CANCELED' }));
-    expect(store.getApproval(approval.id).usedAt).toBeUndefined();
+    const approval = prepareApproval(tmp.store, { kind: 'invite', payload, preview: 'p' });
+    tmp.store.cancelApproval(approval.id);
+    expect(() => consumeApproval(tmp.store, approval.id, clock)).toThrow(expect.objectContaining({ code: 'APPROVAL_CANCELED' }));
+    expect(tmp.store.getApproval(approval.id).usedAt).toBeUndefined();
   });
 
   it('refuses a message whose text matches one already sent to that person, leaving it unused', () => {
-    store.appendInteraction({ type: 'message_sent', personId: 'per_1', text: 'Hello  Dana' });
-    const approval = prepareApproval(store, { kind: 'message', payload: { personId: 'per_1', profileSlug: 'dana-reed', text: 'Hello Dana' }, preview: 'p' }, clock);
-    expect(() => consumeApproval(store, approval.id, clock)).toThrow(expect.objectContaining({ code: 'DUPLICATE_MESSAGE' }));
-    expect(store.getApproval(approval.id).usedAt).toBeUndefined();
+    tmp.store.appendInteraction({ type: 'message_sent', personId: 'per_1', text: 'Hello  Dana' });
+    const approval = prepareApproval(tmp.store, { kind: 'message', payload: { personId: 'per_1', profileSlug: 'dana-reed', text: 'Hello Dana' }, preview: 'p' });
+    expect(() => consumeApproval(tmp.store, approval.id, clock)).toThrow(expect.objectContaining({ code: 'DUPLICATE_MESSAGE' }));
+    expect(tmp.store.getApproval(approval.id).usedAt).toBeUndefined();
   });
 
   it('counts a consumed message still in flight as claimed until it is released', () => {
-    const msg = (text: string) => prepareApproval(store, { kind: 'message', payload: { personId: 'per_1', profileSlug: 'dana-reed', text }, preview: 'p' }, clock);
+    const msg = (text: string) => prepareApproval(tmp.store, { kind: 'message', payload: { personId: 'per_1', profileSlug: 'dana-reed', text }, preview: 'p' });
     const a = msg('Hello Dana');
     const b = msg('Hello Dana');
     const other = msg('Hello Dana');
-    consumeApproval(store, a.id, clock);
-    expect(() => consumeApproval(store, b.id, clock)).toThrow(expect.objectContaining({ code: 'DUPLICATE_MESSAGE' }));
-    expect(store.getApproval(b.id).usedAt).toBeUndefined();
+    consumeApproval(tmp.store, a.id, clock);
+    expect(() => consumeApproval(tmp.store, b.id, clock)).toThrow(expect.objectContaining({ code: 'DUPLICATE_MESSAGE' }));
+    expect(tmp.store.getApproval(b.id).usedAt).toBeUndefined();
     releaseMessageClaim(a.id);
     // Released without a recorded send (known not sent): the text is free again.
-    expect(consumeApproval(store, other.id, clock).usedAt).toBeTruthy();
+    expect(consumeApproval(tmp.store, other.id, clock).usedAt).toBeTruthy();
     releaseMessageClaim(other.id);
   });
 
   it('refuses an unknown approval with NOT_FOUND', () => {
     try {
-      consumeApproval(store, 'apr_nope', clock);
+      consumeApproval(tmp.store, 'apr_nope', clock);
       throw new Error('expected a throw');
     } catch (err) {
       expect((err as { code?: string }).code).toBe('NOT_FOUND');

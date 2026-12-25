@@ -1,10 +1,10 @@
+import { sleep } from '../util.js';
 export interface ShutdownSteps {
   /** Synchronous, first: refuse new tools, dashboard actions and browser work from here on. */
   beginDrain?: () => void;
   /** Wait (bounded) for a running browser action or dashboard send to finish and record its outcome. */
   drain?: () => Promise<void>;
   stopDashboard: () => Promise<void>;
-  closeSession: () => Promise<void>;
   releaseLock: () => void;
   exit: (code: number) => void;
   log?: (message: string) => void;
@@ -13,7 +13,7 @@ export interface ShutdownSteps {
 /**
  * Idempotent: signals, stdin end, and transport close can all fire; only the first one
  * acts, and every later call returns the same promise, so a second signal never skips the drain.
- * Order: refuse new work, drain, stop the dashboard, close the browser, release the lock, exit.
+ * Order: refuse new work, drain, stop the dashboard, release the lock, exit.
  * Listeners must call it as `() => shutdown()`: an event argument would be taken as the exit code.
  */
 export function createShutdown(steps: ShutdownSteps): (exitCode?: number) => Promise<void> {
@@ -30,7 +30,6 @@ export function createShutdown(steps: ShutdownSteps): (exitCode?: number) => Pro
       for (const [name, step] of [
         ['running browser work', steps.drain ?? (async () => undefined)],
         ['dashboard', steps.stopDashboard],
-        ['browser', steps.closeSession],
       ] as const) {
         try {
           await step();
@@ -48,7 +47,7 @@ export function createShutdown(steps: ShutdownSteps): (exitCode?: number) => Pro
   };
 }
 
-export const DRAIN_TIMEOUT_MS = 60_000;
+const DRAIN_TIMEOUT_MS = 60_000;
 
 export interface DrainTarget {
   /** The browser mutex: closed so nothing new starts, then watched until idle. */
@@ -78,7 +77,7 @@ export async function drainBrowserWork(target: DrainTarget, opts: { timeoutMs?: 
       log(`Shutdown: ${stuck.join(' and ') || 'work'} was still running after ${Math.ceil(timeoutMs / 1000)}s; closing anyway. Check LinkedIn for a message that may have been sent and run check_replies before sending again.`);
       return false;
     }
-    await new Promise((resolve) => setTimeout(resolve, pollMs));
+    await sleep(pollMs);
   }
   return true;
 }

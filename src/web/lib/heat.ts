@@ -1,4 +1,3 @@
-/** Five steps from quiet to busy. The names also label the legend under the grid. */
 export const HEAT_LEVELS = ['none', 'low', 'mid', 'high', 'peak'] as const;
 export type HeatLevel = typeof HEAT_LEVELS[number];
 
@@ -25,7 +24,6 @@ export const HEAT_CLASS: Record<HeatLevel, string> = {
   peak: 'bg-heat-5 text-heat-5-ink',
 };
 
-/** A reply count as a tone: any reply reads in mint text, none stays quiet so the eye goes to the campaigns that are working. Text colour only, no pill. */
 export type RateTone = 'good' | 'quiet';
 export const rateTone = (replied: number): RateTone => (replied > 0 ? 'good' : 'quiet');
 export const RATE_TONE_CLASS: Record<RateTone, string> = {

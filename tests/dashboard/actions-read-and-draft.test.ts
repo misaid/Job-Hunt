@@ -1,9 +1,4 @@
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { StateFile } from '../../src/store/state.js';
-import { Store } from '../../src/store/repository.js';
+import { beforeEach, describe, expect, it } from 'vitest';
 import type { Deps } from '../../src/deps.js';
 import { BrowserMutex } from '../../src/runtime/browser-mutex.js';
 import { createDashboardActions, textHash } from '../../src/dashboard/actions-impl.js';
@@ -12,8 +7,10 @@ import { withFullThreadRead } from '../helpers/thread-fakes.js';
 import type { ThreadMessage } from '../../src/types.js';
 import type { ClaudeRunner } from '../../src/agent/claude-draft.js';
 import { isHumanized } from '../../src/humanize/ledger.js';
+import { useTempStore } from '../helpers/temp.js';
+import { testDeps } from '../helpers/deps.js';
 
-let dir: string;
+const tmp = useTempStore(() => clock);
 let deps: Deps;
 let clock: Date;
 let reads: string[];
@@ -29,7 +26,6 @@ let hold: Promise<void> | null;
 const goodAnswer = JSON.stringify({ draft: 'Thanks Dana, happy to share more.', sentiment: 'neutral' });
 
 beforeEach(() => {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lmcp-'));
   clock = new Date('2026-10-19T12:00:00Z');
   reads = [];
   prompts = [];
@@ -37,8 +33,8 @@ beforeEach(() => {
   readError = null;
   hold = null;
   thread = [{ direction: 'out', text: 'Hi Dana' }, { direction: 'in', text: 'Interested, tell me more' }];
-  const store = new Store({ stateFile: new StateFile(path.join(dir, 'state.json')), now: () => clock });
-  deps = {
+  const store = tmp.store;
+  deps = testDeps({
     store,
     browser: withFullThreadRead({
       readThread: async (slug: string) => {
@@ -47,12 +43,10 @@ beforeEach(() => {
         if (readError) throw readError;
         return thread;
       },
-    }) as never,
-    config: { dataDir: dir, jobhuntDir: dir, requireHumanizer: false } as never,
+    }),
+    config: { dataDir: tmp.dir, jobhuntDir: tmp.dir, requireHumanizer: false },
     now: () => clock,
-    sleep: async () => undefined,
-    random: () => 0.5,
-  };
+  });
   runner = async (prompt) => {
     prompts.push(prompt);
     savedAtClaudeCall = deps.store.getPerson(personId).thread;
@@ -71,7 +65,6 @@ beforeEach(() => {
   });
   store.appendInteraction({ type: 'message_sent', personId: person.id, campaignId: campaign.id, text: 'Hi Dana' });
 });
-afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 const make = () => createDashboardActions(deps, { runClaude: (p, o) => runner(p, o), mutex: new BrowserMutex() });
 const approvals = () => deps.store.raw().approvals.length;
@@ -201,7 +194,7 @@ describe('readAndDraft humanizer pass', () => {
     if (pass === 'fail') throw new Error('claude exited');
     return REWRITE;
   };
-  const strict = () => { deps.config = { dataDir: dir, jobhuntDir: dir, requireHumanizer: true } as never; };
+  const strict = () => { deps.config = { dataDir: tmp.dir, jobhuntDir: tmp.dir, requireHumanizer: true } as never; };
 
   it('returns the humanized rewrite, checked and recorded in the ledger', async () => {
     strict();
@@ -210,7 +203,7 @@ describe('readAndDraft humanizer pass', () => {
     expect(res.draft).toBe(REWRITE);
     expect(res.humanized).toBe(true);
     expect(res.check).toMatchObject({ ok: true, charCount: REWRITE.length });
-    expect(isHumanized(dir, REWRITE)).toBe(true);
+    expect(isHumanized(tmp.dir, REWRITE)).toBe(true);
   });
 
   it('returns the original with humanized false when the pass fails, and review refuses it unchanged', async () => {

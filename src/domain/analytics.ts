@@ -20,7 +20,7 @@ import type { Counter, PacingDecision } from './pacing.js';
 import { isDatedContact } from './contact.js';
 import { previewShowsText } from './inbox.js';
 import { followUpStatus } from './followup.js';
-import type { Approval, Campaign, CampaignStatus, Interaction, Job, Person, ScoreBreakdown, Target } from '../types.js';
+import type { Interaction, Person, Target } from '../types.js';
 
 /** Everything analytics needs from the store, so it stays pure and testable. */
 export type AnalyticsInput = Pick<
@@ -79,8 +79,8 @@ function finishRateRow(key: string, acc: RateAccumulator): RateGroup {
 }
 
 /**
- * Accept and reply rates per variant, company, or day. Moved here unchanged from
- * the get_outreach_stats tool so the dashboard and the MCP tool cannot drift.
+ * Accept and reply rates per variant, company, or day. Shared by the dashboard and the
+ * get_outreach_stats tool so they cannot drift.
  *
  * A send counts as accepted (or replied) when any later interaction for the same
  * person is an accept_detected (or reply_logged) — the person's own later events,
@@ -359,12 +359,10 @@ function durationHistogram(durations: number[], bucketSizeDays = 1): DurationHis
   return { buckets, total: durations.length, min, max, unit: 'days' };
 }
 
-/** How long a sent connection request takes to be accepted, in day buckets. */
 export function timeToAccept(state: AnalyticsInput, opts: { bucketSizeDays?: number } = {}): DurationHistogram {
   return durationHistogram(durationsBetween(state.interactions, 'invite_sent', 'accept_detected'), opts.bucketSizeDays ?? 1);
 }
 
-/** How long a sent message takes to get a logged reply, in day buckets. */
 export function timeToReply(state: AnalyticsInput, opts: { bucketSizeDays?: number } = {}): DurationHistogram {
   return durationHistogram(durationsBetween(state.interactions, 'message_sent', 'reply_logged'), opts.bucketSizeDays ?? 1);
 }
@@ -735,7 +733,7 @@ export function todayRungs(state: AnalyticsInput, now: Date): RungsPayload {
         continue;
       }
       // Back from a snooze: say so, for two weeks after it ended.
-      const recent = now.getTime() - Date.parse(mark.until) < SNOOZE_TAG_DAYS * 86_400_000;
+      const recent = now.getTime() - Date.parse(mark.until) < SNOOZE_TAG_DAYS * DAY_MS;
       kept.push(mark.until <= nowIso && recent ? { ...entry, snoozedAt: mark.at } : entry);
     }
     return kept;

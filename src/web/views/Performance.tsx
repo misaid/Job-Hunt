@@ -18,11 +18,6 @@ export interface PerformanceProps {
   onGroupBy: (groupBy: GroupBy) => void;
 }
 
-/**
- * Every chart the old performance view had: the funnel, the rates over time,
- * the group-by bars, the score composition and the pacing against the caps.
- * An empty payload gets its own copy instead of a blank panel.
- */
 export default function Performance({ payload, groupBy, onGroupBy }: PerformanceProps) {
   const { funnel, overTime, groups, scores, pacing, timeToAccept, timeToReply } = payload;
   // The buttons show what was asked for (`groupBy`); everything drawn from the payload says what it actually holds,

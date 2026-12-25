@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import type http from 'node:http';
 import path from 'node:path';
-import type { MutableDeps } from '../deps.js';
+import type { Deps } from '../deps.js';
 import { AppError } from '../errors.js';
 import { readChanges } from '../agent/chat/change-log.js';
 import { chatConnection, readChatConfig, readChatKey, redact, writeChatConfig, writeChatKey, type ChatConfig } from '../agent/chat/config.js';
@@ -18,6 +18,7 @@ import {
   type ChatConnectionTestPayload, type ChatListPayload, type ChatMessageAcceptedPayload, type ChatModelOption, type ChatModelsPayload,
   type ChatPayload, type ChatRunPayload, type ChatRunState,
 } from '../shared/api-contract.js';
+import { isRecord } from '../util.js';
 
 /**
  * The dashboard chat API (`/api/chat/*`). It wires the agent harness (src/agent/chat) into the dashboard
@@ -29,7 +30,7 @@ import {
  * written to a response, a run-state file, a chat file or a trace (everything leaves through `redact`).
  */
 export interface ChatHost {
-  deps: MutableDeps;
+  deps: Deps;
   /** Test seam: builds the model from the key and model id. Production uses `openRouterModel`. */
   modelFor?: (key: string, model: string) => ModelFn;
   /** Test seam for the model list and the key check. Production uses the global fetch. */
@@ -44,16 +45,14 @@ export interface ChatRouteContext {
   chat: ChatHost | undefined;
   json(res: http.ServerResponse, status: number, body: unknown): void;
   readJsonBody(req: http.IncomingMessage): Promise<unknown>;
-  /** The write came from this dashboard's own page. */
   sameOrigin(req: http.IncomingMessage): boolean;
   /** The Host header is the loopback address of this server (not a proxy name). Key writes and tests need it. */
   isLoopback(req: http.IncomingMessage): boolean;
-  /** The MCP is shutting down: no new runs. */
   isShuttingDown?: () => boolean;
 }
 
 /** Streamed and stored events cut long tool results and arguments to this many characters. */
-export const STREAM_TEXT_MAX = 8192;
+const STREAM_TEXT_MAX = 8192;
 const MAX_MESSAGE_CHARS = 8000;
 const MODELS_TTL_MS = 10 * 60_000;
 
@@ -66,10 +65,9 @@ interface ChatRun {
   controller: AbortController;
 }
 
-/** The one active run, process-wide. */
 let active: ChatRun | null = null;
 
-export function activeChatRun(): { chatId: string; runId: string } | null {
+function activeChatRun(): { chatId: string; runId: string } | null {
   return active === null ? null : { chatId: active.chatId, runId: active.runId };
 }
 
@@ -94,11 +92,6 @@ const RUN_STATE = /^\/api\/chat\/chats\/([^/]+)\/runs\/([^/]+)$/;
 const TRACE = /^\/api\/chat\/chats\/([^/]+)\/runs\/([^/]+)\/trace$/;
 const CONNECTION_FIELDS = new Set(['key', 'model', 'maxSteps', 'maxSpendUsd']);
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-/** Replaces the key in every string and object key of a plain JSON value. */
 function redactDeep<T>(value: T, key: string | null): T {
   if (!key) return value;
   const walk = (v: unknown): unknown => {
@@ -111,7 +104,7 @@ function redactDeep<T>(value: T, key: string | null): T {
 }
 
 /** The event as the browser and the chat file see it: long tool results and arguments cut, the full text stays in the trace. */
-export function capEvent(e: AgentEvent): ChatAgentEvent {
+function capEvent(e: AgentEvent): ChatAgentEvent {
   if (e.type === 'tool_result' && e.text.length > STREAM_TEXT_MAX) {
     return { ...e, text: truncateForTrace(e.text, STREAM_TEXT_MAX), truncated: true };
   }

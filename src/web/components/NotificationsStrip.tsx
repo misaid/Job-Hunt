@@ -16,7 +16,6 @@ export interface NotificationsStripViewProps {
   now?: Date;
 }
 
-/** Presentational: hidden when there is nothing to review. */
 export function NotificationsStripView({ rows, onDismiss, busyId = null, error = null, now = new Date() }: NotificationsStripViewProps) {
   if (rows.length === 0) return null;
   return (
@@ -41,7 +40,6 @@ export function NotificationsStripView({ rows, onDismiss, busyId = null, error =
   );
 }
 
-/** Loads /api/notifications and dismisses through the same-origin, token-protected endpoint. */
 export default function NotificationsStrip() {
   const { data, reload } = useEndpoint<NotificationsPayload>('/api/notifications');
   const [busyId, setBusyId] = useState<string | null>(null);

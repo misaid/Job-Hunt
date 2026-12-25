@@ -389,11 +389,10 @@ export interface ScheduledPayload {
   tasks: ScheduledTaskRow[];
 }
 
-// ---------------------------------------------------------------------------------------------------------
 // Dashboard chat (`/api/chat/*`). Plain interfaces, so the web bundle never pulls in the node-only agent code;
 // they mirror src/agent/chat/{store,loop,change-log}.ts.
 
-/** Three tool-capable models shown first in Settings. Checked against OpenRouter's live model list on 2026-11-24. */
+/** Three tool-capable models shown first in Settings. */
 export const SUGGESTED_CHAT_MODELS: readonly string[] = [
   'anthropic/claude-sonnet-5.5',
   'openai/gpt-6-luna',

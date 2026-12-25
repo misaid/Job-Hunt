@@ -1,5 +1,5 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import type { MutableDeps } from '../deps.js';
+import type { Deps } from '../deps.js';
 import { deniedTools, type PolicyClient } from '../http/policy.js';
 import { registerRuntimeTools } from '../tools/runtime.js';
 import { registerCampaignTools } from '../tools/campaigns.js';
@@ -41,7 +41,7 @@ function withDenied(server: McpServer, denied: ReadonlySet<string>): McpServer {
 }
 
 /** Builds the MCP server. With `client` set, tools denied to that client are not registered at all. */
-export function buildServer(deps: MutableDeps, opts: { client?: PolicyClient } = {}): McpServer {
+export function buildServer(deps: Deps, opts: { client?: PolicyClient } = {}): McpServer {
   const server = new McpServer({ name: 'linkedin-outreach', version: '0.1.0' });
   const denied = opts.client ? deniedTools(opts.client) : undefined;
   const target = opts.client && denied ? withDenied(server, denied) : server;
@@ -65,7 +65,7 @@ export function buildServer(deps: MutableDeps, opts: { client?: PolicyClient } =
 }
 
 /** Prunes the usage log (once per process), then records one session event (once per client per process): how many tools this client is offered and what their definitions cost. */
-function recordSession(server: McpServer, deps: MutableDeps, client: PolicyClient | undefined): void {
+function recordSession(server: McpServer, deps: Deps, client: PolicyClient | undefined): void {
   try {
     const dataDir = (deps.config as { dataDir?: unknown } | undefined)?.dataDir;
     if (typeof dataDir !== 'string') return;

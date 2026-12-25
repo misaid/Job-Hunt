@@ -5,23 +5,18 @@ import { variantLabel } from '@/lib/labels';
 import { hasReplyRate, orderFirstMessageVariants } from '@/lib/outreach';
 import type { VariantPayload } from '../../shared/api-contract';
 
-/** More than this many variants and the list scrolls inside a fixed height instead of pushing the page down. */
 const MAX_UNSCROLLED = 6;
 
 export interface SayHiPickerProps {
   variants: VariantPayload[];
-  /** The picked variant's id, or null before a pick. */
   selected: string | null;
-  /** A review is in flight or Claude is working: picking and Personalize are off. */
   busy: boolean;
-  /** The dashboard is view-only: nothing here can run. */
   readonly: boolean;
   personalizing: boolean;
   onPick: (variantId: string) => void;
   onPersonalize: () => void;
 }
 
-/** The first-message variants as selectable cards, with Personalize once one is picked. Picking is a radio group: arrow keys move it. */
 export default function SayHiPicker({ variants, selected, busy, readonly, personalizing, onPick, onPersonalize }: SayHiPickerProps) {
   const ordered = orderFirstMessageVariants(variants);
   const refs = useRef<(HTMLButtonElement | null)[]>([]);

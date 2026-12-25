@@ -11,11 +11,9 @@ import type {
 } from '../apply/types.js';
 import * as tasks from './tasks.js';
 
-/** Fields a status change may set on a queued apply draft request. */
 export type ApplyDraftPatch = Partial<Omit<ApplyDraftRequest, 'id' | 'createdAt' | 'updatedAt'>>;
 import type {
   DraftContextSnapshot, Notification, ScheduledTask, TaskRun,
-  ThreadMessage,
   ReplySentiment,
   Approval,
   ApprovalPayload,
@@ -166,7 +164,18 @@ export interface ListTargetsFilter {
 
 export interface ListJobsFilter {
   status?: JobStatus | JobStatus[];
+  /** Case-insensitive substring of the company name. */
   company?: string;
+  /** Case-insensitive substring of the title, company or location. */
+  query?: string;
+  workplaceType?: WorkplaceType;
+  /** ISO instants. Posting date is `postedAt`, or `firstSeenAt` when LinkedIn gave no readable age. Inclusive. */
+  postedAfter?: string;
+  postedBefore?: string;
+  /** ISO instants on `firstSeenAt`, when the job was first stored. Inclusive. */
+  addedAfter?: string;
+  addedBefore?: string;
+  offset?: number;
   limit?: number;
 }
 
@@ -195,7 +204,7 @@ const APPROVAL_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
  * Drop approvals that were never used and are long dead, so the list (and the state file) do not grow
  * with every draft forever. Used approvals stay: they are the audit trail for what was sent.
  */
-export function pruneApprovals(doc: StateDoc, now: Date): void {
+function pruneApprovals(doc: StateDoc, now: Date): void {
   const cutoff = now.getTime() - APPROVAL_RETENTION_MS;
   doc.approvals = doc.approvals.filter((approval) => {
     if (approval.canceledAt === undefined) return true;
@@ -203,7 +212,6 @@ export function pruneApprovals(doc: StateDoc, now: Date): void {
     return Number.isNaN(deadAt) || deadAt > cutoff;
   });
 }
-
 /** Cap on a job's stage history (see setJobStatus). */
 const MAX_JOB_HISTORY = 200;
 
@@ -271,13 +279,10 @@ export class Store {
     });
   }
 
-  // Apply copilot: one local profile, applications being prepared, and narrative drafts queued for Claude.
-
   getApplyProfile(): ApplyProfile | null {
     return this.raw().applyProfiles.find((p) => p.id === 'default') ?? null;
   }
 
-  /** Merge a patch over the single default profile, creating it on first use. */
   upsertApplyProfile(patch: Partial<Omit<ApplyProfile, 'id' | 'updatedAt'>>): ApplyProfile {
     return this.update((doc) => {
       const current = doc.applyProfiles.find((p) => p.id === 'default');
@@ -367,15 +372,6 @@ export class Store {
     const found = this.raw().applyDraftRequests.find((r) => r.id === id);
     if (!found) throw new AppError('NOT_FOUND', `No apply draft request with id ${id}`, 'Call list_apply_draft_requests for valid ids.');
     return found;
-  }
-
-  resolveApplyDraftRequest(id: string, patch: ApplyDraftPatch): ApplyDraftRequest {
-    return this.update((doc) => {
-      const row = doc.applyDraftRequests.find((r) => r.id === id);
-      if (!row) throw new AppError('NOT_FOUND', `No apply draft request with id ${id}`, 'Call list_apply_draft_requests for valid ids.');
-      Object.assign(row, patch, { id: row.id, createdAt: row.createdAt, updatedAt: this.clock().toISOString() });
-      return row;
-    });
   }
 
   /**
@@ -747,10 +743,6 @@ export class Store {
     return found;
   }
 
-  getPersonBySlug(slug: string): Person | undefined {
-    return this.raw().people.find((p) => p.profileSlug === slug);
-  }
-
   setPersonRelationship(personId: string, relationship: Relationship, degree?: Degree): Person {
     return this.update(() => {
       const person = this.getPerson(personId);
@@ -765,15 +757,6 @@ export class Store {
     if (personIds.length === 0) return;
     this.update(() => {
       for (const id of personIds) this.getPerson(id).lastVerifiedAt = at.toISOString();
-    });
-  }
-
-  /** Keep the conversation that was just read for this one person, replacing any earlier snapshot. Writes no interaction. */
-  saveThread(personId: string, messages: ThreadMessage[]): Person {
-    return this.update(() => {
-      const person = this.getPerson(personId);
-      person.thread = { readAt: this.clock().toISOString(), messages: messages.map((message) => ({ ...message })) };
-      return person;
     });
   }
 
@@ -909,10 +892,6 @@ export class Store {
     });
   }
 
-  /**
-   * Store collected context. An empty read (no employment, no posts) changes nothing, so a failed or
-   * unrecognised page never erases good data. Employment is replaced when present; posts only when non-empty.
-   */
   /** Record that a context refresh tried LinkedIn for this person, whatever the outcome. */
   markContextAttempt(personId: string, at: Date): Person {
     return this.update(() => {
@@ -922,6 +901,10 @@ export class Store {
     });
   }
 
+  /**
+   * Store collected context. An empty read (no employment, no posts) changes nothing, so a failed or
+   * unrecognised page never erases good data. Employment is replaced when present; posts only when non-empty.
+   */
   setPersonContext(personId: string, ctx: { employment: EmploymentContext | null; posts: RecentPostContext[] }): Person {
     return this.update(() => {
       const person = this.getPerson(personId);
@@ -1015,13 +998,31 @@ export class Store {
     return found;
   }
 
+  /** Matching jobs, newest posting first, before `offset` and `limit` are applied; `total` is that full match count. */
   listJobs(filter: ListJobsFilter = {}): Job[] {
+    return this.queryJobs(filter).jobs;
+  }
+
+  queryJobs(filter: ListJobsFilter = {}): { jobs: Job[]; total: number } {
     const statuses = filter.status === undefined
       ? undefined
       : Array.isArray(filter.status) ? filter.status : [filter.status];
-    const rows = this.raw().jobs
-      .filter((job) => filter.company === undefined || job.company === filter.company)
+    const company = filter.company?.trim().toLowerCase();
+    const query = filter.query?.trim().toLowerCase();
+    const at = (value: string): number => {
+      const ms = Date.parse(value);
+      return Number.isNaN(ms) ? Number.NaN : ms;
+    };
+    const within = (value: string, after?: string, before?: string): boolean =>
+      (after === undefined || at(value) >= at(after)) && (before === undefined || at(value) <= at(before));
+    const posted = (job: Job): string => job.postedAt ?? job.firstSeenAt;
+    const matches = this.raw().jobs
+      .filter((job) => company === undefined || company === '' || job.company.toLowerCase() === company)
+      .filter((job) => query === undefined || query === '' || `${job.title}\n${job.company}\n${job.location}`.toLowerCase().includes(query))
       .filter((job) => statuses === undefined || statuses.includes(job.status))
+      .filter((job) => filter.workplaceType === undefined || job.workplaceType === filter.workplaceType)
+      .filter((job) => within(posted(job), filter.postedAfter, filter.postedBefore))
+      .filter((job) => within(job.firstSeenAt, filter.addedAfter, filter.addedBefore))
       .sort((a, b) => {
         if (a.postedAt && b.postedAt) {
           if (a.postedAt !== b.postedAt) return a.postedAt < b.postedAt ? 1 : -1;
@@ -1033,7 +1034,8 @@ export class Store {
         if (a.lastSeenAt === b.lastSeenAt) return 0;
         return a.lastSeenAt < b.lastSeenAt ? 1 : -1;
       });
-    return filter.limit === undefined ? rows : rows.slice(0, filter.limit);
+    const start = filter.offset ?? 0;
+    return { jobs: filter.limit === undefined ? matches.slice(start) : matches.slice(start, start + filter.limit), total: matches.length };
   }
 
   /**
@@ -1464,10 +1466,6 @@ export class Store {
 
   listPeople(): Person[] {
     return [...this.raw().people];
-  }
-
-  listMedia(): MediaRecord[] {
-    return [...this.raw().media];
   }
 
   getMedia(kind: MediaKind, key: string): MediaRecord | undefined {

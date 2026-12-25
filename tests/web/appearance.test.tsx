@@ -262,8 +262,8 @@ describe('theme families', () => {
     });
   });
 
-  it('the v4 boot script paints a family companion before React runs', () => {
-    const boot = readFileSync('src/web/public/assets/theme-boot-v4.js', 'utf8');
+  it('the boot script paints a family companion before React runs', () => {
+    const boot = readFileSync('src/web/public/assets/theme-boot-v5.js', 'utf8');
     localStorage.setItem('jh-theme-preset', 'catppuccin-latte');
     // eslint-disable-next-line no-new-func
     new Function(boot)();
