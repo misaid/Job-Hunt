@@ -198,7 +198,7 @@ export async function handleApplyRoute(ctx: ApplyRouteContext): Promise<boolean>
       }
 
       case 'queue': {
-        // The Apply Queue the job search fills. `current` is the queued job this page belongs to, if any.
+        // `current` is the queued job this page belongs to, if any.
         if (!need('GET')) return true;
         const queue = store.listApplyQueue();
         const current = queuedJobFor(store, undefined, q('url'));
@@ -213,8 +213,7 @@ export async function handleApplyRoute(ctx: ApplyRouteContext): Promise<boolean>
       }
 
       case 'queue/done': {
-        // The user submitted (or skipped) the queued application on this page: take it off the queue and
-        // report what comes next. This never marks anything submitted; record_submission does that in Claude Code.
+        // This never marks anything submitted; record_submission does that in Claude Code.
         if (!need('POST')) return true;
         const parsed = QueueDoneBody.safeParse(await readJsonBody(req));
         if (!parsed.success) { badRequest(res, json, `Invalid queue request: ${parsed.error.issues.map((i) => i.message).join('; ')}`); return true; }

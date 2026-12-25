@@ -442,10 +442,7 @@ function applyCall(msg) {
   return new Promise((resolve) => { relayApply(msg, resolve); });
 }
 
-/**
- * Open the next queued job in the tab that asked. The page never supplies the address: it comes from the
- * service's Apply Queue, and only an http(s) one is opened. Nothing is submitted by opening a page.
- */
+// The page never supplies the address: it comes from the service's Apply Queue, and only http(s) is opened.
 async function openNextQueued(msg, tabId) {
   const query = typeof msg.url === 'string' && msg.url !== '' ? { url: msg.url.slice(0, 1500) } : undefined;
   const reply = await applyCall({ op: 'queue', ...(query ? { query } : {}) });

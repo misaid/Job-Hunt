@@ -160,7 +160,6 @@ describe('Indeed', () => {
       .toEqual(['Adaline', 'Lovegrove', PROFILE.postal, 'Edmonton', PROFILE.linkedinUrl]);
     expect(named(p.doc, 'phone').replace(/\D/g, '')).toBe('5875550142');
     expect([named(p.doc, 'q_a2'), named(p.doc, 'q_a4')]).toEqual(['', '']);
-    // Only the work authorization answer is pressed.
     expect(p.doc.querySelectorAll('input:checked')).toHaveLength(1);
     const todo = p.autopilot.needsYou(fields);
     expect(todo.missing.map((f: any) => f.label)).toEqual(['How many years of React experience do you have?']);

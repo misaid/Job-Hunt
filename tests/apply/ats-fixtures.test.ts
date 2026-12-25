@@ -96,7 +96,6 @@ describe('Lever', () => {
     const p = open();
     const fields = await fillPage(p);
     expect(byLabel(fields, /Language Skill/)).toMatchObject({ type: 'checkbox', required: true, options: ['English (ENG)', 'French (FRA)'] });
-    // Only the work authorization "Yes" is pressed; no language or consent box is.
     expect(p.doc.querySelectorAll('input:checked')).toHaveLength(1);
     expect((p.doc.querySelector('input[name="cards[b][field0]"][value="Yes"]') as HTMLInputElement).checked).toBe(true);
     const todo = p.autopilot.needsYou(fields);
@@ -170,7 +169,6 @@ describe('Workable', () => {
     expect(byLabel(fields, /driving a van/).kind).toBe('unknown');
     expect(byLabel(fields, /eligible to work/).kind).toBe('work_auth');
     expect(byLabel(fields, /When can you start/).type).toBe('combobox');
-    // The "eligible to work" YES is the only box pressed; the van question is left alone.
     expect(ticked(p.doc)).toBe(1);
     expect((p.doc.querySelector('input[name="QA_2"][value="true"]') as HTMLInputElement).checked).toBe(true);
     expect((p.doc.querySelector('input[name="QA_3"][value="true"]') as HTMLInputElement).checked).toBe(false);

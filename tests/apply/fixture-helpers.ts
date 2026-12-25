@@ -6,7 +6,6 @@ import { ADAPTERS_SRC, ENGINE_SRC, stubFileApis } from './engine-helpers.js';
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export const AUTOPILOT_SRC = fs.readFileSync(path.join('extension', 'apply', 'autopilot.js'), 'utf8');
 
-/** A made-up person, in the shape the dashboard sends. */
 export const PROFILE = {
   id: 'default', fullName: 'Adaline Lovegrove', firstName: 'Adaline', lastName: 'Lovegrove', email: 'adaline.lovegrove@example.test',
   phone: '+1 587-555-0142', city: 'Edmonton', state: 'Alberta', country: 'Canada', address: '12 Quill Street NW', postal: 'T5J 0N3',

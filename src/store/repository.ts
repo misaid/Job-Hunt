@@ -1284,12 +1284,7 @@ export class Store {
     });
   }
 
-  /**
-   * Put jobs in the Apply Queue the Chrome extension works through. A job is queued once (queuing it again
-   * keeps its place), needs an http(s) page to open, and must not be applied, cleared or further along.
-   * Order follows the list passed in, after anything already queued. Unknown or ineligible jobs are reported,
-   * not thrown, so one bad id never drops the rest of a batch.
-   */
+  /** Queuing twice keeps a job's place. Unknown or ineligible jobs are reported, not thrown, so one bad id never drops the batch. */
   queueForApply(items: Array<{ jobId: string; applyUrl?: string }>): {
     queued: Job[]; alreadyQueued: Job[]; refused: Array<{ jobId: string; reason: string }>;
   } {
@@ -1317,7 +1312,6 @@ export class Store {
     });
   }
 
-  /** The Apply Queue, next job first. */
   listApplyQueue(): Job[] {
     return this.raw().jobs
       .filter((j) => j.applyQueuedAt !== undefined)

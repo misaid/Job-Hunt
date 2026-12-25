@@ -116,16 +116,13 @@
     return 'generic';
   }
 
-  //
-  // LinkedIn opens one of two dialogs. The older one sits in an open shadow root (#interop-outlet) as role="dialog"; the redesigned one
-  // is a native <dialog> holding an Easy Apply screen, with no attributes on its buttons. How each is told apart follows the measured
-  // notes in stickerdaniel/linkedin-mcp-server (Apache-2.0), docs/easy-apply-markup.md. The rest of a LinkedIn page is never read.
+  // LinkedIn has two Easy Apply dialogs: role="dialog" in the open #interop-outlet shadow root, and a native <dialog> with unmarked buttons.
+  // Detection follows stickerdaniel/linkedin-mcp-server docs/easy-apply-markup.md (Apache-2.0).
 
   var EASY_APPLY_SCREEN = '[data-sdui-screen$=".easyapply.EasyApply"]';
   var EASY_APPLY_MARK = '[data-easy-apply-next-button], [data-live-test-easy-apply-next-button], [data-live-test-easy-apply-review-button], '
     + '[data-live-test-easy-apply-submit-button], [id*="easyApplyFormElement"], .jobs-easy-apply-content, .jobs-easy-apply-form-element';
 
-  /** The open Easy Apply dialog, or null. */
   function easyApplyDialog(doc) {
     var native = doc.querySelectorAll('dialog[open]');
     for (var i = 0; i < native.length; i++) if (native[i].querySelector(EASY_APPLY_SCREEN)) return native[i];
@@ -153,9 +150,8 @@
     return !footer || footer.querySelectorAll('button').length < 2;
   }
 
-  //
-  // Indeed's own form runs on smartapply.indeed.com, one module per step. Its step names, question wrappers and field names follow the
-  // public flow maps of juliannichollsc/gary (Apache-2.0), mk-knight23/mk-autoapply (MIT) and kacigaya/candibot (MIT).
+  // Indeed step names, question wrappers and field names follow the flow maps of juliannichollsc/gary (Apache-2.0),
+  // mk-knight23/mk-autoapply (MIT) and kacigaya/candibot (MIT).
 
   var INDEED_FORM_HOST = /^(smartapply|apply|m5\.apply)\.indeed\.com$/;
   var INDEED_NAMES = [
@@ -173,10 +169,7 @@
     return m ? m[1] : '';
   }
 
-  /**
-   * Where the application is on a site that shows other things too: null for the whole page, otherwise the elements that hold it.
-   * An empty list means no application is open, so the page's own search boxes are never read as a form.
-   */
+  /** null scopes the whole page; an empty list means no application is open, so the page's own search boxes are never read as a form. */
   function scope(doc) {
     var ats = atsFor(hostnameOf(doc, null));
     if (ats === 'linkedin') {
@@ -187,7 +180,7 @@
     return null;
   }
 
-  /** True when moving forward from this page would send the application. Checked before autopilot looks for a Next button. */
+  /** True when moving forward from this page would send the application. */
   function lastStep(doc) {
     var ats = atsFor(hostnameOf(doc, null));
     if (ats === 'linkedin') {
@@ -199,32 +192,29 @@
     return ats === 'indeed' && /^review/.test(indeedStep(doc));
   }
 
-  /** True while the site shows an application, whether or not the current step has anything to fill. */
   function isOpen(doc) {
     var here = scope(doc);
     return here === null || here.length > 0;
   }
 
-  /** True where the application opens later, inside the page, so the panel has to keep looking for it. */
   function opensLater(doc) {
     var ats = atsFor(hostnameOf(doc, null));
     return ats === 'linkedin' || (ats === 'indeed' && onIndeedForm(doc));
   }
 
-  /** Where the panel goes: a native modal dialog makes the rest of the page unusable, so the panel has to sit inside it. */
+  // A native modal dialog makes the rest of the page inert, so the panel has to sit inside it.
   function mountPoint(doc) {
     var dialog = atsFor(hostnameOf(doc, null)) === 'linkedin' ? easyApplyDialog(doc) : null;
     return dialog && dialog.tagName === 'DIALOG' ? dialog : doc.body || doc.documentElement;
   }
 
-  /** The posting's own address when the page's is not it: LinkedIn keeps the open job in ?currentJobId. '' otherwise. */
+  /** LinkedIn keeps the open job in ?currentJobId; '' on other sites. */
   function postingUrl(loc) {
     if (atsFor(String(loc.hostname || '').toLowerCase()) !== 'linkedin') return '';
     var m = /\/jobs\/view\/(?:[^/?#]*-)?(\d{6,})/.exec(String(loc.pathname)) || /[?&]currentJobId=(\d{6,})/.exec(String(loc.search));
     return m ? 'https://www.linkedin.com/jobs/view/' + m[1] + '/' : '';
   }
 
-  /** The company the open application names, or ''. */
   function companyOf(doc) {
     var ats = atsFor(hostnameOf(doc, null));
     if (ats === 'linkedin') {
@@ -236,10 +226,7 @@
     return '';
   }
 
-  /**
-   * What the site says about a control beyond its label: that it is required, that it belongs to a self-identification step, or
-   * (screening) that its work authorization answers can reject an application on the spot, so they are always left to the person.
-   */
+  /** Site-known facts about a control: required, self-identification (eeo), or screening, whose work authorization answers are always left to the person. */
   function fieldFacts(el, doc) {
     var ats = atsFor(hostnameOf(doc, null));
     if (ats === 'indeed') {
@@ -249,7 +236,7 @@
     }
     if (ats === 'linkedin') {
       var block = questionBlock(el);
-      // The redesigned dialog marks some required questions only with the * ending their title.
+      // The redesigned dialog marks some required questions only with a trailing * in the title.
       var title = block ? titleBefore(block, el) : null;
       return { screening: true, required: title !== null && /\*\s*$/.test(String(title.textContent)) };
     }
@@ -311,7 +298,7 @@
     return '';
   }
 
-  /** The largest box around a control that holds no other question's control. */
+  /** The largest ancestor that holds no other question's control. */
   function questionBlock(el) {
     var type = String(el.getAttribute('type') || '').toLowerCase();
     var choice = type === 'radio' || type === 'checkbox';
@@ -330,7 +317,7 @@
     return block;
   }
 
-  /** The paragraph that titles a question: the first in its block, before the control and not part of an option. */
+  /** The first paragraph in the block before the control that is not part of an option. */
   function titleBefore(block, el) {
     var found = block.querySelectorAll('p, legend, h3, h4');
     for (var i = 0; i < found.length; i++) {
@@ -446,7 +433,7 @@
     var stage;
     var open = scope(doc);
     if (ats === 'linkedin' && passwords === 0) {
-      // The panel only ever works inside an Easy Apply dialog the person opened; a job page by itself is left alone.
+      // Only an Easy Apply dialog the person opened is read; the job page itself is left alone.
       return { ats: ats, stage: open.length > 0 ? 'form' : 'unknown', notes: notes };
     }
     if (ats === 'indeed' && open !== null && !/\/viewjob/.test(String(loc.pathname || ''))) applyLink = false;
@@ -455,7 +442,7 @@
     } else if (passwords > 0) {
       stage = passwords >= 2 || pageHas(CREATE_ACCOUNT_RE) ? 'account' : 'login';
     } else if (fieldCount >= 3 || (ats === 'indeed' && open === null && indeedStep(doc) !== '')) {
-      // A step of Indeed's form can hold one question, or none at all.
+      // An Indeed step can hold one question or none.
       stage = 'form';
     } else if (applyLink) {
       stage = 'posting';
@@ -470,7 +457,6 @@
     detect: detect, labelHint: labelHint, scope: scope, fieldFacts: fieldFacts, lastStep: lastStep,
     isOpen: isOpen, opensLater: opensLater, mountPoint: mountPoint, postingUrl: postingUrl, companyOf: companyOf,
   };
-  // The engine reads through these on every site; the label hint is wired by the panel.
   var engineNow = window.__jobhuntApply;
   if (engineNow && typeof engineNow.setScope === 'function') { engineNow.setScope(scope); engineNow.setFieldFacts(fieldFacts); }
 })();

@@ -214,10 +214,9 @@
   var registry = new Map();
   // Optional per-ATS fallback label source, set by adapters.js through the content script.
   var labelHint = null;
-  // Optional per-site scope, set by adapters.js: returns null for the whole page, or the elements that hold the
-  // application (LinkedIn's Easy Apply dialog, Indeed's own form). An empty list means the page holds no application.
+  // Set by adapters.js: null scopes the whole page, otherwise the elements holding the application; an empty list means none.
   var scopeOf = null;
-  // Optional per-site facts about one control, set by adapters.js: { required: true } or { eeo: true }.
+  // Set by adapters.js: { required: true } or { eeo: true } for one control.
   var factsOf = null;
   var MAX_SHADOW_DEPTH = 8;
 
@@ -463,10 +462,7 @@
     return el.closest('.select__control, [class*="-control"]');
   }
 
-  /**
-   * True for a text input whose answer is picked from a list the page draws: a react-select, a location search, an autocomplete.
-   * Workday's own search prompts and skills boxes are filled by the resume functions, so they stay plain text here.
-   */
+  /** A text input answered from a list the page draws (react-select, location search, autocomplete). Workday's search prompts and skills boxes stay plain text: the resume functions fill them. */
   function isPickList(el, itype) {
     if (el.tagName !== 'INPUT' || TEXTY.indexOf(itype) === -1) return false;
     if (el.getAttribute('data-uxi-widget-type') === 'selectinput' || el.closest('[data-automation-id^="formField"]') !== null) return false;
@@ -474,7 +470,6 @@
     return el.getAttribute('role') === 'combobox' || /^(list|both)$/.test(String(el.getAttribute('aria-autocomplete') || ''));
   }
 
-  /** What a pick list says is picked: the drawn value of a react-select, otherwise the input's own text. */
   function pickedText(el) {
     var box = reactSelectBox(el);
     if (box !== null && box.querySelector('[class*="value-container"], [class*="ValueContainer"], [class*="placeholder"]') !== null) {
@@ -492,10 +487,7 @@
     return el.closest('[class*="yesno"], [class*="yes-no"]');
   }
 
-  /**
-   * Inputs the page keeps for itself: the hidden box a select library adds for the browser's own "required" check, and the
-   * search box inside a phone field's country list. A person never sees or fills them.
-   */
+  /** Inputs the page keeps for itself: a select library's hidden "required" box and a phone field's country search. */
   function isHelperInput(el, itype) {
     if (el.tagName !== 'INPUT' || itype === 'file' || itype === 'radio' || itype === 'checkbox') return false;
     if (el.getAttribute('aria-hidden') === 'true' && el.getAttribute('tabindex') === '-1') return true;
@@ -515,7 +507,6 @@
     return acc;
   }
 
-  /** The controls to read: the whole page, or only the part the site's adapter says holds the application. */
   function scopedNodes(doc) {
     var roots = null;
     if (typeof scopeOf === 'function') {
@@ -527,7 +518,6 @@
     return out;
   }
 
-  /** The box around one question's checkboxes, when it holds two or more and nothing else to answer. */
   function checkboxBox(el) {
     var box = el.closest('fieldset, [role="group"], [data-test-form-element]');
     if (box === null) return null;
@@ -627,11 +617,7 @@
   /** Words that leave a question about years of experience a general one. Anything else ("React", "managing") names a part of it. */
   var GENERAL_YEARS_RE = /\b(how|many|much|total|overall|number|years?|yrs|yoe|of|professional|work|working|relevant|related|industry|employment|full|part|time|paid|experience|exp|do|did|does|you|your|have|had|has|in|the|a|an|this|similar|same|field|role|position|job|what|is|are|s|please|enter|select|specify|indicate|required|optional|and|or|with|for|to|date|so|far|currently|at|least)\b/g;
 
-  /**
-   * Second look at a field, with its type, its options and the page in view. classify() reads only the words of a label and must
-   * stay the same as the TypeScript side; this only ever makes a field safer (a detail is not filled into a question that merely
-   * mentions it) or names a control classify() cannot see.
-   */
+  /** classify() must match the TypeScript side, so this second look only ever makes a field safer or names a control classify() cannot see. */
   function refine(f, el, facts) {
     var label = normalizeLabel(f.label);
     var choice = f.type === 'radio' || f.type === 'checkbox' || f.type === 'yesno';
@@ -687,7 +673,6 @@
       var first = r.els[0];
       var t = first.tagName.toLowerCase();
       var type = t === 'input' ? String(first.getAttribute('type') || 'text').toLowerCase() : t;
-      // Declared here, but shared by every pass of the loop: they must be cleared for each field.
       var label = '';
       var options = undefined;
       if (r.yesno) type = 'yesno';
@@ -958,7 +943,7 @@
     return tests;
   }
 
-  /** Fill a select from the first of the wanted values that matches exactly one option. Returns '' or the reason. */
+  /** Returns '' or the reason. */
   function fillSensitiveSelect(el, spec, values) {
     var options = optionTexts(el);
     var reason = 'no matching option';
@@ -1046,10 +1031,7 @@
     return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
   }
 
-  /**
-   * The yearly pay range the posting itself states ("$120,000 - $150,000", "$60K-$80K CAD"), shaped as "$120,000 - $150,000 CAD".
-   * Numbers-only boxes get the middle of the range. '' when the page states none, or states several that cannot be told apart.
-   */
+  /** The yearly pay range the posting states ("$60K-$80K CAD" -> "$60,000 - $80,000 CAD"); numbers-only boxes get the middle. '' when none or ambiguous. */
   function postedSalary(doc, numeric, country) {
     var text = postingText(doc);
     if (text === '') return '';
@@ -1086,7 +1068,6 @@
     return pick.sym + money(pick.lo) + ' - ' + pick.sym + money(pick.hi) + (pick.code !== '' ? ' ' + pick.code : '');
   }
 
-  /** The profile value for a field, shaped the way the field asks for it. '' when the profile has none. */
   function profileValue(f, p) {
     var pkey = PROFILE_KEY[f.kind];
     if (f.kind === 'salary' && /\brange\b/.test(normalizeLabel(f.label)) && typeof p.salaryRange === 'string' && p.salaryRange.trim() !== '') pkey = 'salaryRange';
@@ -1112,10 +1093,7 @@
     return found.length === 1 && !/\d\s*k\b/i.test(value) ? found[0] : '';
   }
 
-  /**
-   * What to do with one field, decided from what the engine itself read. Every way of filling goes through this, so a rule about
-   * what is left alone holds for text boxes, dropdowns and pick lists alike. Returns { value } or { outcome, reason }.
-   */
+  /** Every way of filling goes through this, so a rule about what is left alone holds for all of them. Returns { value } or { outcome, reason }. */
   function decide(f, el, p) {
     var kind = f.kind;
     if (kind === 'status_screen' || kind === 'eeo') return { outcome: 'flagged', reason: 'left blank for you' };
@@ -1157,7 +1135,6 @@
     return /^(yes|require|need)/.test(raw) ? 'Yes' : 'No';
   }
 
-  /** Presses the Yes or No of a radio group. Returns '' or the reason it was left. */
   function fillAuthRadio(entry, answer) {
     var want = normalizeLabel(answer);
     var hit = -1;
@@ -1301,10 +1278,7 @@
     return [];
   }
 
-  /**
-   * The drawn place that is the profile's own: the first part must be the city, and the rest must name the state or the country, so
-   * "Edmonton, Kentucky" is never taken for Edmonton, Alberta. A bare city counts only when it is the one place offered.
-   */
+  /** The first part must be the city and the rest the state or country, so "Edmonton, Kentucky" is never taken for Edmonton, Alberta. A bare city counts only when it is the one place offered. */
   function findPlace(opts, p) {
     var city = normalizeLabel(p.city);
     var state = normalizeLabel(p.state);
@@ -1377,11 +1351,7 @@
     else { fire(el, 'blur', false); fire(el, 'focusout', true); }
   }
 
-  /**
-   * Picks an option from a pick list the way a person does: press the box, read what the page draws, type to search if it is not
-   * there yet, press the match, then check the page shows it. `find` gets the drawn options and returns the match or null.
-   * Resolves to '' or why not.
-   */
+  /** Presses the box, types to search when the options are not drawn, presses the match and checks the page shows it. `find` gets the drawn options and returns the match or null. Resolves to '' or why not. */
   function pickListValue(el, texts, find, fixed) {
     var win = el.ownerDocument.defaultView;
     if (!el.isConnected || el.disabled || isCaptcha(el) || isInIgnored(el)) return Promise.resolve('not fillable');
@@ -1427,7 +1397,7 @@
     });
   }
 
-  /** Fills the page's pick lists from the profile, one at a time, top to bottom. Resolves to the same shape fillDeterministic returns. */
+  /** Resolves to the same shape fillDeterministic returns. */
   function fillPicklists(doc, profile) {
     var p = profile || {};
     var result = tally();
@@ -1472,7 +1442,6 @@
     return false;
   }
 
-  /** True for a photo box: it accepts pictures and nothing a resume could be. */
   function imagesOnly(el) {
     var accept = String(el.getAttribute('accept') || '').toLowerCase().split(',').map(function (a) { return a.trim(); }).filter(Boolean);
     return accept.length > 0 && accept.every(function (a) { return /^image\/|^\.(png|jpe?g|gif|webp|svg|bmp|heic)$/.test(a); });

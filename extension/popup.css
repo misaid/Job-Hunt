@@ -357,7 +357,6 @@ footer {
   .pill::before { animation: none !important; }
 }
 
-/* This page: apply state of the active tab, next to the bridge status. */
 .page { padding: 12px 14px; display: flex; flex-direction: column; gap: 4px; }
 .page-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .page-head .section-title { margin: 0; }

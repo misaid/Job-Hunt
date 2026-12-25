@@ -1,20 +1,16 @@
-// Autopilot helpers for the apply panel: finds the page's own "Apply" and "Next" controls, and clicks one.
-// This is the only script allowed to click anything on the page. It never clicks a control that could submit the
-// application: anything whose text, label or id mentions submit, send, finish, confirm or apply is refused when
-// advancing, and the final Submit is always left to the person. Opt-in: the panel only calls it while the
-// Autopilot setting is on.
+// The only script allowed to click on the page, and only while the Autopilot setting is on. It never clicks a
+// control that could submit the application; the final Submit is always left to the person.
 (function () {
   'use strict';
 
   var APPLY_RE = /^((easy )?apply( now| for this job| for this position| to this job| for this role| online| manually| with indeed)?|i['’]m interested)$/i;
   var ADVANCE_RE = /^(next|next step|continue|save (and|&) continue|save (and|&) next|continue to (the )?(next step|application|review|next)|review( and continue| your application)?|continue applying)$/i;
-  // Anything that may send the application. Checked on text, aria-label, id and data-automation-id.
+  // Checked on text, aria-label, id and data-automation-id.
   var SUBMIT_RE = /submit|send( my)? application|finish|confirm|complete( application)?|\bapply\b|place|publish/i;
-  // Checked on every other attribute that can name a control's job (its name, title, test ids), whatever its text says.
+  // Checked on every other attribute that can name a control's job (name, title, test ids), whatever its text says.
   var SUBMIT_ATTR_RE = /submit|send-?application|finish|confirm/i;
   var MAX_SHADOW_DEPTH = 8;
 
-  /** Per-site knowledge from adapters.js, or an empty object without it. */
   function site() {
     return window.__jobhuntApplyAdapters || {};
   }
@@ -46,7 +42,6 @@
 
   function controls(doc) {
     var out = [];
-    // On a site that shows other things too, only the application's own part counts.
     var roots = typeof site().scope === 'function' ? site().scope(doc) : null;
     var all = [];
     if (Array.isArray(roots)) roots.forEach(function (r) { deepElements(r, all, 0); });
@@ -80,7 +75,6 @@
     return form.querySelector('input:not([type="hidden"]):not([type="submit"]):not([type="button"]), select, textarea') !== null;
   }
 
-  /** The job posting's own Apply control, or null. */
   function findApply(doc) {
     var list = controls(doc);
     for (var i = 0; i < list.length; i++) {
@@ -108,12 +102,11 @@
     return false;
   }
 
-  /** True when the site's own signs say that moving forward from this page would send the application. */
   function isLastPage(doc) {
     return typeof site().lastStep === 'function' && site().lastStep(doc) === true;
   }
 
-  /** A Next / Continue control that cannot submit the application, or null. */
+  /** A Next / Continue control that cannot submit, or null. */
   function findAdvance(doc) {
     if (isLastPage(doc)) return null;
     var list = controls(doc);
@@ -137,7 +130,7 @@
     return false;
   }
 
-  /** Why a person has to answer this field themselves, or '' when it is just an answer nobody has. */
+  /** Why the person must answer this field themselves, or '' when it is just an answer nobody has. */
   function reservedFor(f) {
     if (f.consent === true) return 'consent';
     if (f.kind === 'eeo') return 'eeo';
@@ -150,12 +143,11 @@
     return fields.filter(function (f) { return f.required && !f.filled && f.type !== 'file'; });
   }
 
-  /** Required fields still empty after filling that Jobhunt had no answer for. What it leaves to the person on purpose is not a failure. */
+  /** Required fields left empty because no answer exists; fields reserved for the person are not failures. */
   function missingRequired(fields) {
     return openRequired(fields).filter(function (f) { return reservedFor(f) === ''; });
   }
 
-  /** A label for a message: no required star, and short. */
   function shortLabel(f) {
     var text = String(f.label || '').replace(/[\s*✱]+$/, '').replace(/^[\s*✱]+/, '').trim();
     return text === '' ? '(no label)' : text.length > 60 ? text.slice(0, 57).trim() + '...' : text;
@@ -168,10 +160,7 @@
     ['consent', 'consent box', 'consent boxes'],
   ];
 
-  /**
-   * What stands between this page and the next: the fields nobody had an answer for, and the ones left to the person on purpose.
-   * text is '' when nothing required is open.
-   */
+  /** text is '' when nothing required is open. */
   function needsYou(fields) {
     var missing = missingRequired(fields);
     var yours = { workAuth: 0, eeo: 0, written: 0, consent: 0 };
@@ -187,10 +176,7 @@
     return { missing: missing, yours: yours, text: parts.join(' ') };
   }
 
-  /**
-   * The only click. Scrolls the control into view first, the way a person would. Looks once more at what it is about to press, since
-   * a page can turn its Next button into Submit between the search and the click. Returns false when it did not press.
-   */
+  // Re-checks the control right before pressing: a page can turn its Next button into Submit between the search and the click.
   function press(el) {
     if (!el.isConnected || !usable(el) || namedSubmit(el)) return false;
     if (submitsForm(el) && /\bapply\b/i.test(labelOf(el))) return false;

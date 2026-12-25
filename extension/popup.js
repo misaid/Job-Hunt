@@ -208,7 +208,6 @@ function renderPage(panel) {
   put('page-sub', panel.blocked ? 'You take over on this step.' : `${panel.fields} fields, ${panel.mapped} mapped${panel.minimized ? ' · panel minimized, click its pill to restore' : ''}`);
 }
 
-/** The apply panel lives in the page; ask it how it is doing so this popup shows one status. */
 async function refreshPage() {
   try {
     const tabId = await activeTabId();

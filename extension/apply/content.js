@@ -2,8 +2,7 @@
 // fields from the local Apply Profile and attaches the per-job PDFs.
 // It also keeps the application record, queues written answers for Claude Code and shows drafts for review.
 // It never submits, never marks an application submitted, never calls a model, never inserts a draft on its own and
-// never solves captchas. It clicks the page's own Apply / Next controls only in Autopilot mode (opt-in, see
-// autopilot.js), and never a control that could submit.
+// never solves captchas. It clicks Apply / Next only in opt-in Autopilot mode, and never a control that could submit.
 // ATS page text is untrusted: everything is built with createElement + textContent, inside a closed shadow
 // root, and every handler ignores events that a page script dispatched (isTrusted false).
 (function () {
@@ -129,7 +128,7 @@
     '}',
     '',
     '.jh-panel::-webkit-scrollbar { display: none; width: 0; height: 0; }',
-    // Sticky fade at the bottom edge: the only hint that the panel scrolls, in place of a scrollbar.
+    // The scrollbar is hidden, so this sticky fade is the only hint that the panel scrolls.
     '.jh-panel::after { content: \'\'; position: sticky; bottom: 0; display: block; height: 28px; margin-top: -28px; background: linear-gradient(to bottom, transparent, var(--jh-surface)); pointer-events: none; }',
     '',
     '@media (prefers-color-scheme: dark) {',
@@ -207,7 +206,6 @@
     '.jh-chip[data-state=\'ok\'] .jh-dot, .jh-dot[data-state=\'ok\'] { background: var(--jh-mint); }',
     '.jh-chip[data-state=\'warn\'] .jh-dot, .jh-dot[data-state=\'warn\'] { background: var(--jh-sun); }',
     '.jh-chip[data-state=\'error\'] .jh-dot, .jh-dot[data-state=\'error\'] { background: var(--jh-coral); }',
-    // Minimized: the panel becomes a small pill; the whole pill restores it.
     '.jh-min { width: fit-content; margin-left: auto; border-radius: 999px; overflow: hidden; max-height: none; cursor: pointer; }',
     '.jh-min::after { display: none; }',
     '.jh-min .jh-head { border-bottom: 0; padding: 7px 8px 7px 8px; gap: 8px; }',
@@ -253,7 +251,6 @@
     '}',
     '.jh-gate { background: var(--jh-coral-soft); color: var(--jh-coral-ink); border-color: color-mix(in srgb, var(--jh-coral) 38%, transparent); }',
     '.jh-notes { display: flex; flex-direction: column; gap: 6px; }',
-    // Review list: the knock-out and screening questions, one quiet row each.
     '.jh-flags { display: flex; flex-direction: column; gap: 4px; padding: 10px 0 0; border-top: 1px solid var(--jh-line); }',
     '.jh-flags:not(:has(.jh-flag)) { display: none; }',
     '.jh-flags-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 0 2px 4px; }',
@@ -495,7 +492,6 @@
   head.appendChild(brandMark());
   var title = el('strong', 'jh-title', 'Jobhunt');
   head.appendChild(title);
-  // One status for the whole extension: whether the Jobhunt bridge (LinkedIn tab and service) is reachable.
   var bridgeChip = el('span', 'jh-chip');
   bridgeChip.setAttribute('data-state', 'idle');
   bridgeChip.appendChild(el('i', 'jh-dot'));
@@ -529,7 +525,6 @@
   var apStatus = el('p', 'jh-auto-status', '');
   body.appendChild(apStatus);
 
-  // The Apply Queue: jobs the job search pushed for the user to apply to, opened one after another.
   var qBox = el('div', 'jh-queue');
   qBox.hidden = true;
   var qLine = el('p', 'jh-queue-line', '');
@@ -591,7 +586,6 @@
     [/\(degree\)/i, 'Degree'], [/salary/i, 'Salary'], [/work mode|relocation/i, 'Work mode'], [/different country/i, 'Country'],
   ];
 
-  /** Turns an engine warning sentence into a quiet review row: kind, question, one status tag, and the detail on click. */
   function renderFlag(text) {
     var raw = String(text || '').replace(/^[^A-Za-z"]+/, '');
     var m = /^(KNOCK-OUT WARNING|KNOCK-OUT CHECK|STATUS-SCREEN WARNING): The form asks "(.*?)"(?=[ ,.(]|$)(.*)$/.exec(raw);
@@ -1358,7 +1352,7 @@
     return fillLists(res).then(autoAttachResume);
   }
 
-  /** The page's pick lists, one after another: they answer only once the page has drawn their options. */
+  // Pick lists answer only once the page has drawn their options.
   function fillLists(res) {
     if (!scanned.some(function (f) { return f.type === 'combobox'; })) return Promise.resolve();
     return engine.fillPicklists(document, profile).then(function (lists) {
@@ -1446,7 +1440,7 @@
   }
   function wait(ms) { return new Promise(function (resolve) { setTimeout(resolve, ms); }); }
 
-  /** Counts clicks across page loads, so a loop that keeps navigating still ends. */
+  // Counts clicks across page loads so a loop that keeps navigating still ends.
   function apBudget() {
     return new Promise(function (resolve) {
       try {
@@ -1557,7 +1551,6 @@
   on(apSwitch, 'click', function () { apSet(!apOn); });
   on(apStopBtn, 'click', function () { apStopped = true; apSay('Autopilot stopped.', 'idle'); });
 
-  // ---- apply queue
   var queueLib = window.__jobhuntQueue || null;
   var Q_KEY = 'jobhuntQueueCurrent';
   var Q_AUTO_KEY = 'jobhuntQueueAutoOpen';
@@ -1638,7 +1631,7 @@
     } catch (e) { qCountdown(Q_COUNTDOWN_S); }
   }
 
-  /** On a confirmation page: the queued job it belongs to is done. The user pressed Submit; this only advances the queue. */
+  // The user pressed Submit; this only advances the queue.
   function qCheckSubmitted(remembered) {
     if (!queueLib || !isTop || qDoneSent) return;
     var text = document.body ? (document.body.innerText || document.body.textContent || '') : '';
@@ -1770,7 +1763,6 @@
           if (got && got.jobhuntPanelMinimized === true) setMinimized(true, false);
           if (got && got.jobhuntAutopilot === true) ready.then(function () { apSet(true, false, true); });
         });
-        // The Settings page flips the same switch.
         chrome.storage.onChanged.addListener(function (changes, area) {
           if (area !== 'local' || !changes.jobhuntAutopilot) return;
           var next = changes.jobhuntAutopilot.newValue === true;
@@ -1785,7 +1777,6 @@
     if (n < RETRY_DELAYS.length || later) setTimeout(function () { attempt(n + 1); }, later ? FOLLOW_MS : RETRY_DELAYS[n]);
   }
 
-  /** While mounted on such a site: hides the panel when the application closes, and starts over when another one opens. */
   function follow(wasOpen) {
     setTimeout(function () {
       var open = adapters.isOpen(document);
@@ -1806,7 +1797,6 @@
     }, FOLLOW_MS);
   }
 
-  /** Forgets the last application, so the next one gets its own record, folder and drafts. */
   function startOver() {
     applicationId = null;
     applicationLocked = false;
@@ -1821,8 +1811,7 @@
   }
   attempt(0);
 
-  // The toolbar popup asks the active tab how the apply panel is doing, so the popup shows one status
-  // for the bridge and for this page. Only a frame that actually mounted the panel answers.
+  // Only a frame that mounted the panel answers the popup.
   try {
     chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
       if (!mounted || !msg || sender.id !== chrome.runtime.id) return false;
