@@ -38,6 +38,7 @@
   var RETRY_DELAYS = [1500, 4000, 9000];
   var POLL_MS = 5000;
   var FOLLOW_MS = 1500;
+  var MAX_TRIES = 10;
   var MAX_POLLS = 120; // 120 x 5 s = 10 minutes per page load
   var MAX_CARDS = 40;
   var MAX_ENQUEUE = 20;
@@ -1756,12 +1757,14 @@
   }
 
   var mounted = false;
+  var attemptTimer = null;
   function attempt(n) {
+    attemptTimer = null;
     if (mounted) return;
     if (shouldMount()) {
       mounted = true;
       (adapters && adapters.mountPoint ? adapters.mountPoint(document) : document.body || document.documentElement).appendChild(host);
-      if (adapters && adapters.opensLater && adapters.opensLater(document)) follow(true);
+      if (adapters && adapters.opensLater && adapters.opensLater(document)) follow(true, 0);
       var ready = rescan();
       refreshBridge();
       try {
@@ -1778,14 +1781,19 @@
       return;
     }
     // Single-page apps render late and nothing here watches the DOM, so look again a few times.
-    // Easy Apply opens whenever the person presses it, so there it keeps looking.
+    // Easy Apply opens when the person presses it, so there it looks MAX_TRIES times and then waits for the next click.
     var later = isTop && adapters && adapters.opensLater && adapters.opensLater(document);
-    if (n < RETRY_DELAYS.length || later) setTimeout(function () { attempt(n + 1); }, later ? FOLLOW_MS : RETRY_DELAYS[n]);
+    if (later ? n < MAX_TRIES : n < RETRY_DELAYS.length) attemptTimer = setTimeout(function () { attempt(n + 1); }, later ? FOLLOW_MS : RETRY_DELAYS[n]);
   }
 
-  function follow(wasOpen) {
-    setTimeout(function () {
+  var followTimer = null;
+  var lastOpen = false;
+  function follow(wasOpen, idle) {
+    lastOpen = wasOpen;
+    followTimer = setTimeout(function () {
+      followTimer = null;
       var open = adapters.isOpen(document);
+      var changed = open !== wasOpen;
       if (open && !wasOpen) {
         adapters.mountPoint(document).appendChild(host);
         host.style.setProperty('display', 'block', 'important');
@@ -1800,8 +1808,16 @@
         // The site redrew the dialog and took the panel with it.
         adapters.mountPoint(document).appendChild(host);
       }
-      follow(open);
+      var quiet = changed ? 0 : idle + 1;
+      if (quiet < MAX_TRIES) follow(open, quiet);
+      else lastOpen = open;
     }, FOLLOW_MS);
+  }
+
+  function watchAgain() {
+    if (!mounted || !isTop || !adapters || !adapters.opensLater || !adapters.opensLater(document)) return;
+    if (followTimer !== null) clearTimeout(followTimer);
+    follow(lastOpen, 0);
   }
 
   function startOver() {
@@ -1817,6 +1833,14 @@
     renderDrafts([]);
   }
   attempt(0);
+  function lookAgain() {
+    if (!isTop || !adapters || !adapters.opensLater || !adapters.opensLater(document)) return;
+    if (mounted) { watchAgain(); return; }
+    if (attemptTimer !== null) clearTimeout(attemptTimer);
+    attempt(0);
+  }
+  document.addEventListener('click', lookAgain, true);
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') lookAgain(); }, true);
 
   // Only a frame that mounted the panel answers the popup.
   try {

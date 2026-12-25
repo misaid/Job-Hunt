@@ -71,6 +71,7 @@ describe('the panel on LinkedIn', () => {
     await pass(20_000);
     expect(panel(p.doc)).toBeNull();
     const d = p.openDialog();
+    p.doc.body.click();
     await pass(3_000);
     expect(panel(p.doc)?.parentElement).toBe(d);
     expect(p.text()).toContain('LinkedIn Easy Apply');
@@ -82,6 +83,33 @@ describe('the panel on LinkedIn', () => {
     expect(panel(p.doc)).not.toBeNull();
     expect(panel(p.doc)!.style.display).toBe('block');
     expect(p.easyApply).not.toHaveBeenCalled();
+  });
+
+  it('stops looking after ten tries and looks again when the person clicks', async () => {
+    const p = mount();
+    await pass(20_000);
+    p.openDialog();
+    await pass(30_000);
+    expect(panel(p.doc)).toBeNull();
+    p.doc.body.click();
+    await pass(3_000);
+    expect(panel(p.doc)).not.toBeNull();
+  });
+
+  it('stops watching for the dialog to close after ten quiet checks and watches again on the next click', async () => {
+    const p = mount();
+    const d = p.openDialog();
+    p.doc.body.click();
+    await pass(3_000);
+    const host = panel(p.doc)!;
+    expect(host).not.toBeNull();
+    await pass(30_000);
+    d.remove();
+    await pass(5_000);
+    expect(host.style.display).toBe('block');
+    p.doc.body.click();
+    await pass(5_000);
+    expect(host.style.display).toBe('none');
   });
 
   it('with Autopilot on, fills each page and goes on to the last one, and never submits or touches the follow box', async () => {
