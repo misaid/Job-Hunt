@@ -97,7 +97,7 @@ describe('the panel on LinkedIn', () => {
 
   it('with Autopilot on, waits on a page that needs an answer only the person can give', async () => {
     const p = mount({ on: true, pages: [
-      PAGES[0] + '<div componentkey="easyApplyFieldFocus_9"><p>Will you require visa sponsorship?*</p><fieldset role="radiogroup"><div role="radio" aria-label="Yes"><input type="radio" name="v" id="v1"></div><div role="radio" aria-label="No"><input type="radio" name="v" id="v2"></div></fieldset></div>',
+      PAGES[0] + '<div componentkey="easyApplyFieldFocus_9"><p>Are you legally authorized to work in the United States?*</p><fieldset role="radiogroup"><div role="radio" aria-label="Yes"><input type="radio" name="v" id="v1"></div><div role="radio" aria-label="No"><input type="radio" name="v" id="v2"></div></fieldset></div>',
       PAGES[2],
     ] });
     p.openDialog();

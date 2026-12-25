@@ -55,7 +55,7 @@ describe('LinkedIn Easy Apply, older dialog', () => {
     expect(p.autopilot.needsYou(fields).missing.map((f: any) => f.label)).toContain('How many years of work experience do you have with TypeScript?');
   });
 
-  it('leaves sponsorship and terms to the person, also when sponsorship is a dropdown', async () => {
+  it('answers sponsorship from the profile, also when it is a dropdown, and leaves terms to the person', async () => {
     const p = openFixture('linkedin-classic', JOB, (doc) => {
       const set = doc.querySelector('fieldset')!;
       const box = doc.createElement('div');
@@ -70,9 +70,9 @@ describe('LinkedIn Easy Apply, older dialog', () => {
       classic(doc);
     });
     const fields = await fillPage(p);
-    expect(inOutlet(p.doc, 'e-visa').value).toBe('Select an option');
+    expect(inOutlet(p.doc, 'e-visa').value).toBe('No');
     expect(inOutlet(p.doc, 'e-terms').checked).toBe(false);
-    expect(p.autopilot.needsYou(fields).yours).toEqual({ workAuth: 1, eeo: 0, written: 0, consent: 1 });
+    expect(p.autopilot.needsYou(fields).yours).toEqual({ workAuth: 0, eeo: 0, written: 0, consent: 1 });
   });
 
   it('goes forward with Next and Review, and never on the page that submits', () => {
@@ -160,10 +160,11 @@ describe('Indeed', () => {
       .toEqual(['Adaline', 'Lovegrove', PROFILE.postal, 'Edmonton', PROFILE.linkedinUrl]);
     expect(named(p.doc, 'phone').replace(/\D/g, '')).toBe('5875550142');
     expect([named(p.doc, 'q_a2'), named(p.doc, 'q_a4')]).toEqual(['', '']);
-    expect(p.doc.querySelectorAll('input:checked')).toHaveLength(0);
+    // Only the work authorization answer is pressed.
+    expect(p.doc.querySelectorAll('input:checked')).toHaveLength(1);
     const todo = p.autopilot.needsYou(fields);
     expect(todo.missing.map((f: any) => f.label)).toEqual(['How many years of React experience do you have?']);
-    expect(todo.yours.workAuth).toBe(1);
+    expect(todo.yours.workAuth).toBe(0);
   });
 
   it('presses the visible Continue, never the hidden decoys', () => {
