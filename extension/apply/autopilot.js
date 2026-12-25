@@ -40,9 +40,10 @@
     return acc;
   }
 
-  function controls(doc) {
+  function controls(doc, wide) {
     var out = [];
-    var roots = typeof site().scope === 'function' ? site().scope(doc) : null;
+    var pageWide = wide === true && typeof site().applyOnPage === 'function' && site().applyOnPage(doc) === true;
+    var roots = typeof site().scope === 'function' && !pageWide ? site().scope(doc) : null;
     var all = [];
     if (Array.isArray(roots)) roots.forEach(function (r) { deepElements(r, all, 0); });
     else deepElements(doc, all, 0);
@@ -81,7 +82,7 @@
   }
 
   function findApply(doc) {
-    var list = controls(doc);
+    var list = controls(doc, true);
     for (var i = 0; i < list.length; i++) {
       var el = list[i];
       var text = labelOf(el);

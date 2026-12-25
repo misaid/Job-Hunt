@@ -33,7 +33,7 @@
     { kind: 'work_auth', re: /\b(legally authorized|authorized to work|work authorization|right to work)\b/ },
     // Profile facts forms ask for often. They sit ahead of the first-name rule so "preferred first name" is not a legal first name.
     { kind: 'preferred_name', re: /\b(preferred (first )?name|nickname|goes by|known as)\b/ },
-    { kind: 'school', re: /^(?!.*\b(high school|diploma|degree|ged|hear|find out|found)\b).*\b(school|university|college|institution)\b/ },
+    { kind: 'school', re: /^(?!.*\b(high school|diploma|degree|ged|hear|find out|found|e ?mail|address|phone|zip|postal|district)\b).*\b(school|university|college|institution)\b/ },
     { kind: 'field_of_study', re: /\b(field of study|major|discipline|area of study)\b/ },
     { kind: 'graduation', re: /\bgraduat\w*\b/ },
     { kind: 'gpa', re: /\b(gpa|grade point)\b/ },
@@ -43,7 +43,7 @@
     { kind: 'legal_age', re: /\b(18 years|over 18|at least 18|18 or older|legal (working )?age|age of majority)\b/ },
     { kind: 'office_days', re: /\b(days?\b.*\b(in|at) (the |an )?office|in office days|(office|on ?site)\b.*\bdays per week|days per week\b.*\b(office|on ?site))\b/ },
     { kind: 'relocate', re: /\brelocat\w*\b/ },
-    { kind: 'travel', re: /\btravel\w*\b/ },
+    { kind: 'travel', re: /^(?!.*\b(industry|agency|software|experience)\b).*\btravel\w*\b/ },
     { kind: 'timezone', re: /\btime ?zone\b/ },
     { kind: 'language', re: /^(?!.*\b(programming|coding|code|software|technical|framework)\b).*(\b(english|language)\b.*\b(proficien\w*|fluen\w*|level|speak\w*)\b|\bfluen\w* in english\b)/ },
     { kind: 'drivers_license', re: /\b(driver s|drivers|driving) licen[cs]e\b/ },
@@ -159,7 +159,7 @@
   function homeCountry(value) {
     var n = normalizeLabel(value || '');
     if (n === '') return '';
-    var found = (n.match(new RegExp(SELF_ID_COUNTRIES.source, 'g')) || []).map(canonCountry).filter(function (c, i, all) { return all.indexOf(c) === i; });
+    var found = (n.match(new RegExp(SELF_ID_COUNTRIES.source.replace(LABEL_US, 'us'), 'g')) || []).map(canonCountry).filter(function (c, i, all) { return all.indexOf(c) === i; });
     if (found.length === 1) return found[0];
     return found.length === 0 && n.split(' ').length <= 3 && !/\b(citizen\w*|resident|national\w*|permanent|dual|pending|applied|status|visa)\b/.test(n) ? canonCountry(n) : '';
   }
@@ -859,7 +859,9 @@
   // Citizenship, clearance and the voluntary self-identification questions are answered from the Apply Profile
   // only, and only when the profile holds an answer. A box that cannot be matched to one option stays blank.
 
-  var SELF_ID_COUNTRIES = /\b(united states of america|united states|usa|us|u s a|u s|america|canada|canadian|american|british|united kingdom|uk|european union|eu|australia|germany|india|mexico|france|ireland|new zealand)\b/;
+  /** In a form label a bare "us" counts as the country only after a word like "of" or "a", so "let us know" is not a citizenship. */
+  var LABEL_US = '(?<=\\b(?:of|in|from|the|a|an) )us';
+  var SELF_ID_COUNTRIES = new RegExp('\\b(united states of america|united states|usa|' + LABEL_US + '|u s a|u s|america|canada|canadian|american|british|united kingdom|uk|european union|eu|australia|germany|india|mexico|france|ireland|new zealand)\\b');
   var DECLINE_RE = /\b(wish|prefer|decline|choose not|rather not|disclose|specify|answer|not to (say|identify))\b/;
   var NEGATIVE_RE = /^(no\b|none\b|i am not\b|i m not\b|i do not\b|i don t\b|i dont\b|not a\b|not\b|n a\b|cisgender\b)/;
 

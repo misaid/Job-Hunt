@@ -13,6 +13,16 @@ function load(html: string) {
   return { win, doc: win.document as Document, ap: win.__jobhuntAutopilot };
 }
 
+const ADAPTERS = fs.readFileSync(path.join('extension', 'apply', 'adapters.js'), 'utf8');
+
+function loadAt(html: string, url: string) {
+  const dom = new JSDOM(html, { runScripts: 'outside-only', url });
+  const win = dom.window as any;
+  win.eval(ADAPTERS);
+  win.eval(SRC);
+  return { doc: win.document as Document, ap: win.__jobhuntAutopilot };
+}
+
 const label = (r: any) => (r ? r.label : null);
 
 describe('autopilot.findApply', () => {
@@ -25,6 +35,18 @@ describe('autopilot.findApply', () => {
 
   it('ignores hidden and disabled controls and unrelated text', () => {
     const { ap, doc } = load('<body><button style="display:none">Apply</button><button disabled>Apply</button><button>Applications</button></body>');
+    expect(ap.findApply(doc)).toBeNull();
+  });
+});
+
+describe('autopilot.findApply on Indeed', () => {
+  const page = '<body><input name="q"><button>Apply now</button></body>';
+  it('finds the Apply button on a posting page', () => {
+    const { ap, doc } = loadAt(page, 'https://ca.indeed.com/viewjob?jk=1');
+    expect(label(ap.findApply(doc))).toBe('Apply now');
+  });
+  it('does not read the page outside a posting or form', () => {
+    const { ap, doc } = loadAt(page, 'https://ca.indeed.com/jobs?q=dev');
     expect(ap.findApply(doc)).toBeNull();
   });
 });

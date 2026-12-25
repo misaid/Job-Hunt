@@ -22,6 +22,15 @@ describe('classifyField', () => {
   });
 });
 
+describe('profile-fact rules stay off contact and unrelated fields', () => {
+  it('does not read a school email or a travel-industry question as school or travel', () => {
+    expect(classifyField({ label: 'University email address', type: 'email' }).kind).toBe('email');
+    expect(classifyField({ label: 'Do you have experience in the travel industry?', type: 'radio' }).kind).not.toBe('travel');
+    expect(classifyField({ label: 'School or university attended', type: 'text' }).kind).toBe('school');
+    expect(classifyField({ label: 'Are you willing to travel?', type: 'radio' }).kind).toBe('travel');
+  });
+});
+
 describe('classifyField safety guards', () => {
   it('classifies plain authorization questions as work_auth, not status_screen', () => {
     expect(classifyField({ label: 'Are you legally authorized to work in the US?', type: 'radio' }).kind).toBe('work_auth');

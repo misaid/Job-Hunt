@@ -42,7 +42,7 @@ const RULES: Array<{ kind: ApplyFieldKind; re: RegExp; confidence?: FieldMatch['
   { kind: 'work_auth', re: /\b(legally authorized|authorized to work|work authorization|right to work)\b/ },
   // Profile facts forms ask for often. They sit ahead of the first-name rule so "preferred first name" is not a legal first name.
   { kind: 'preferred_name', re: /\b(preferred (first )?name|nickname|goes by|known as)\b/ },
-  { kind: 'school', re: /^(?!.*\b(high school|diploma|degree|ged|hear|find out|found)\b).*\b(school|university|college|institution)\b/ },
+  { kind: 'school', re: /^(?!.*\b(high school|diploma|degree|ged|hear|find out|found|e ?mail|address|phone|zip|postal|district)\b).*\b(school|university|college|institution)\b/ },
   { kind: 'field_of_study', re: /\b(field of study|major|discipline|area of study)\b/ },
   { kind: 'graduation', re: /\bgraduat\w*\b/ },
   { kind: 'gpa', re: /\b(gpa|grade point)\b/ },
@@ -52,7 +52,7 @@ const RULES: Array<{ kind: ApplyFieldKind; re: RegExp; confidence?: FieldMatch['
   { kind: 'legal_age', re: /\b(18 years|over 18|at least 18|18 or older|legal (working )?age|age of majority)\b/ },
   { kind: 'office_days', re: /\b(days?\b.*\b(in|at) (the |an )?office|in office days|(office|on ?site)\b.*\bdays per week|days per week\b.*\b(office|on ?site))\b/ },
   { kind: 'relocate', re: /\brelocat\w*\b/ },
-  { kind: 'travel', re: /\btravel\w*\b/ },
+  { kind: 'travel', re: /^(?!.*\b(industry|agency|software|experience)\b).*\btravel\w*\b/ },
   { kind: 'timezone', re: /\btime ?zone\b/ },
   { kind: 'language', re: /^(?!.*\b(programming|coding|code|software|technical|framework)\b).*(\b(english|language)\b.*\b(proficien\w*|fluen\w*|level|speak\w*)\b|\bfluen\w* in english\b)/ },
   { kind: 'drivers_license', re: /\b(driver s|drivers|driving) licen[cs]e\b/ },

@@ -188,6 +188,11 @@
     return ats === 'indeed' && /^review/.test(indeedStep(doc));
   }
 
+  /** Indeed shows its Apply button on the posting itself, outside any form, so Autopilot may look for it page-wide there. */
+  function applyOnPage(doc) {
+    return atsFor(hostnameOf(doc, null)) === 'indeed' && /\/viewjob/.test(String(doc.location ? doc.location.pathname : ''));
+  }
+
   function isOpen(doc) {
     var here = scope(doc);
     return here === null || here.length > 0;
@@ -448,7 +453,7 @@
 
   window.__jobhuntApplyAdapters = {
     detect: detect, labelHint: labelHint, scope: scope, fieldFacts: fieldFacts, lastStep: lastStep,
-    isOpen: isOpen, opensLater: opensLater, mountPoint: mountPoint, postingUrl: postingUrl, companyOf: companyOf,
+    isOpen: isOpen, applyOnPage: applyOnPage, opensLater: opensLater, mountPoint: mountPoint, postingUrl: postingUrl, companyOf: companyOf,
   };
   var engineNow = window.__jobhuntApply;
   if (engineNow && typeof engineNow.setScope === 'function') { engineNow.setScope(scope); engineNow.setFieldFacts(fieldFacts); }

@@ -865,6 +865,9 @@ describe('citizenship questions that name several countries', () => {
   it('answers "Are you a US citizen?" as a yes/no from the profile', () => {
     expect(ask('Are you a US citizen?')).toBe('No');
   });
+  it('does not read the word "us" in ordinary text as the United States', () => {
+    expect(ask('Do you hold citizenship in the country where this role is based? Let us know.')).toBe('');
+  });
   it('leaves a two-country or other-than question for the person', () => {
     expect(ask('Are you a citizen of the United States or Canada?')).toBe('');
     expect(ask('Are you a citizen of a country other than Canada?')).toBe('');
