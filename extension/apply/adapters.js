@@ -240,19 +240,22 @@
     return '';
   }
 
-  /** What the site says about a control beyond its label: that it is required, or that it belongs to a self-identification step. */
+  /**
+   * What the site says about a control beyond its label: that it is required, that it belongs to a self-identification step, or
+   * (screening) that its work authorization answers can reject an application on the spot, so they are always left to the person.
+   */
   function fieldFacts(el, doc) {
     var ats = atsFor(hostnameOf(doc, null));
     if (ats === 'indeed') {
       if (/demographic/.test(indeedStep(doc))) return { eeo: true };
       var q = closestDeep(el, '[data-testid^="input-q_"]');
-      return { required: q !== null && q.querySelector('[data-testid$="-label-asterisk"]') !== null };
+      return { screening: true, required: q !== null && q.querySelector('[data-testid$="-label-asterisk"]') !== null };
     }
     if (ats === 'linkedin') {
       var block = questionBlock(el);
       // The redesigned dialog marks some required questions only with the * ending their title.
       var title = block ? titleBefore(block, el) : null;
-      return { required: title !== null && /\*\s*$/.test(String(title.textContent)) };
+      return { screening: true, required: title !== null && /\*\s*$/.test(String(title.textContent)) };
     }
     return {};
   }

@@ -598,6 +598,12 @@
   var ASKS_RE = /\b(describe|explain|tell us|why|how (many|much|often|did|do|would)|have you|do you|are you|did you|will you|would you|can you|could you|feel|comfortable|examples?|contributions?|intend|plan)\b/;
   var CONSENT_RE = /\b(consent\w*|i agree|agree to|acknowledge\w*|i understand|i have read|i certify|certify that|i confirm|confirm that|terms (and|of|&)|privacy|gdpr|data processing|opt in|contact me about|future (job )?opportunities|sms|text messages|whatsapp)\b/;
 
+  /** "Able to work from our office / weekends" asks about arrangements, not about papers. */
+  var SCHEDULE_RE = /\bable to work\b.*\b(office|on ?site|hybrid|remote|remotely|home|hours|shifts?|weekends?|days|evenings?|nights?|overtime)\b/;
+
+  /** Words that leave a question about years of experience a general one. Anything else ("React", "managing") names a part of it. */
+  var GENERAL_YEARS_RE = /\b(how|many|much|total|overall|number|years?|yrs|yoe|of|professional|work|working|relevant|related|industry|employment|full|part|time|paid|experience|exp|do|did|does|you|your|have|had|has|in|the|a|an|this|similar|same|field|role|position|job|what|is|are|s|please|enter|select|specify|indicate|required|optional|and|or|with|for|to|date|so|far|currently|at|least)\b/g;
+
   /**
    * Second look at a field, with its type, its options and the page in view. classify() reads only the words of a label and must
    * stay the same as the TypeScript side; this only ever makes a field safer (a detail is not filled into a question that merely
@@ -613,9 +619,13 @@
     if (/\b(hispanic|latino|latina|latinx)\b/.test(label) && f.kind === 'unknown') { become('eeo', 'exact', 'eeo'); f.narrative = false; return; }
     // "Eligible to work", "work permit" and "visa" ask what work authorization asks. Shown to the person, never answered.
     if (f.kind === 'unknown' || f.kind === 'location_country') {
-      if (/\b(eligible|permitted|entitled|allowed|able) to (legally )?work\b|\bwork (permit|visa|eligibility)\b/.test(label)) { become('work_auth', 'ambiguous', 'work-eligibility'); f.narrative = false; return; }
+      if (/\b(eligible|permitted|entitled|allowed|able) to (legally )?work\b|\bwork (permit|visa|eligibility)\b/.test(label) && !(SCHEDULE_RE.test(label) && !/\b(eligible|permitted|entitled|legally|visa|permit)\b/.test(label))) { become('work_auth', 'ambiguous', 'work-eligibility'); f.narrative = false; return; }
     }
     if (f.kind === 'unknown' && /\bsponsor(ed|s|ing)?\b|\bvisa\b|\bimmigration\b/.test(label)) { become('sponsorship', 'ambiguous', 'visa-question'); f.narrative = false; return; }
+
+    // The profile has one number, for everything; it is not how long someone has used one tool.
+    if (f.kind === 'yoe' && label.replace(GENERAL_YEARS_RE, '').trim() !== '') { become('yoe', 'ambiguous', 'years-of-one-thing'); return; }
+    if (facts.screening === true && (f.kind === 'work_auth' || f.kind === 'sponsorship')) { become(f.kind, 'ambiguous', 'screening-question'); return; }
 
     if (f.kind === 'phone' && /\b(country code|dial(ling|ing)? code|country phone)\b/.test(label)) { become('location_country', 'exact', 'phone-country'); return; }
     if (f.kind === 'phone' && /\b(device type|phone type|type of phone)\b/.test(label)) { become('unknown', 'none', 'phone-type-not-mapped'); return; }
