@@ -39,14 +39,14 @@ describe('Greenhouse', () => {
     for (const re of [/^Phone/, /^Country/, /^Location/]) expect(byLabel(fields, re).filled).toBe(true);
   });
 
-  it('leaves work authorization, self-identification, written answers and consent alone, and names them apart from what is missing', async () => {
+  it('answers work authorization and sponsorship from the profile, and leaves self-identification, written answers and consent alone', async () => {
     const p = open();
     const fields = await fillPage(p);
-    for (const id of ['q_auth', 'q_us', 'q_gender']) expect(picked(p.doc, id)).toBe('');
+    expect([picked(p.doc, 'q_auth'), picked(p.doc, 'q_us'), picked(p.doc, 'q_gender')]).toEqual(['Yes', 'No', '']);
     expect(ticked(p.doc)).toBe(0);
     expect(value(p.doc, 'q_why')).toBe('');
     const todo = p.autopilot.needsYou(fields);
-    expect(todo.text).toBe('1 required field needs you: How did you hear about Acme?. Left for you to answer: 2 work authorization or citizenship questions, 1 self-identification question, 1 written answer, 1 consent box.');
+    expect(todo.text).toBe('1 required field needs you: How did you hear about Acme?. Left for you to answer: 1 self-identification question, 1 written answer, 1 consent box.');
     expect(p.sent).toEqual([]);
   });
 
@@ -92,14 +92,16 @@ describe('Lever', () => {
     expect(byLabel(fields, /Resume/).kind).toBe('resume_file');
   });
 
-  it('reads a list of checkboxes as one question and leaves consent and work authorization to the person', async () => {
+  it('reads a list of checkboxes as one question, answers work authorization and leaves consent to the person', async () => {
     const p = open();
     const fields = await fillPage(p);
     expect(byLabel(fields, /Language Skill/)).toMatchObject({ type: 'checkbox', required: true, options: ['English (ENG)', 'French (FRA)'] });
-    expect(ticked(p.doc)).toBe(0);
+    // Only the work authorization "Yes" is pressed; no language or consent box is.
+    expect(p.doc.querySelectorAll('input:checked')).toHaveLength(1);
+    expect((p.doc.querySelector('input[name="cards[b][field0]"][value="Yes"]') as HTMLInputElement).checked).toBe(true);
     const todo = p.autopilot.needsYou(fields);
     expect(todo.missing).toHaveLength(1);
-    expect(todo.yours).toEqual({ workAuth: 1, eeo: 0, written: 0, consent: 1 });
+    expect(todo.yours).toEqual({ workAuth: 0, eeo: 0, written: 0, consent: 1 });
     expect(p.sent).toEqual([]);
   });
 });
@@ -168,7 +170,10 @@ describe('Workable', () => {
     expect(byLabel(fields, /driving a van/).kind).toBe('unknown');
     expect(byLabel(fields, /eligible to work/).kind).toBe('work_auth');
     expect(byLabel(fields, /When can you start/).type).toBe('combobox');
-    expect(ticked(p.doc)).toBe(0);
+    // The "eligible to work" YES is the only box pressed; the van question is left alone.
+    expect(ticked(p.doc)).toBe(1);
+    expect((p.doc.querySelector('input[name="QA_2"][value="true"]') as HTMLInputElement).checked).toBe(true);
+    expect((p.doc.querySelector('input[name="QA_3"][value="true"]') as HTMLInputElement).checked).toBe(false);
     expect(p.sent).toEqual([]);
   }, 20_000);
 });

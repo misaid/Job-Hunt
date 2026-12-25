@@ -432,13 +432,14 @@ describe('engine fillDeterministic', () => {
     const res = api.fillDeterministic(doc, fields, PROFILE);
     expect((doc.getElementById('consent') as HTMLInputElement).checked).toBe(false);
     expect((doc.getElementById('mail') as HTMLInputElement).checked).toBe(false);
-    for (const r of Array.from(doc.querySelectorAll('input[type=radio]')) as HTMLInputElement[]) expect(r.checked).toBe(false);
+    // Only the work authorization and sponsorship answers are pressed ("Yes" and "No"); every other radio stays as it was.
+    expect((Array.from(doc.querySelectorAll('input[type=radio]:checked')) as HTMLInputElement[]).map((r) => r.name + '=' + r.value)).toEqual(['auth=yes', 'sponsor=no']);
     expect((doc.getElementById('name') as HTMLInputElement).value).toBe('Adaline Lovegrove');
     const mail = byLabel(fields, 'Email me about similar roles');
     expect(mail.kind).toBe('email');
     expect(res.details.find((d: any) => d.fieldId === mail.fieldId)).toMatchObject({ outcome: 'flagged' });
     const radios = fields.filter((f: any) => f.type === 'radio');
-    for (const r of radios) expect(res.details.find((d: any) => d.fieldId === r.fieldId)).toMatchObject({ outcome: 'flagged' });
+    for (const r of radios.filter((x: any) => x.kind !== 'work_auth' && x.kind !== 'sponsorship')) expect(res.details.find((d: any) => d.fieldId === r.fieldId)).toMatchObject({ outcome: 'flagged' });
   });
 
   it('never clicks, submits or touches buttons', () => {
@@ -454,7 +455,9 @@ describe('engine fillDeterministic', () => {
     api.fillDeterministic(doc, fields, PROFILE);
     api.attachFile(doc, byLabel(fields, 'Resume/CV').fieldId, { fileName: 'r.pdf', mime: 'application/pdf', base64: 'JVBERi0xLjQ=' });
     expect(clickSpy).not.toHaveBeenCalled();
-    expect(clicks).not.toHaveBeenCalled();
+    // The only clicks are presses on the Yes/No radios of work authorization and sponsorship, never on a button.
+    for (const call of clicks.mock.calls) expect((call[0].target as HTMLElement).closest('button, input[type=submit]')).toBeNull();
+    expect(clicks.mock.calls.length).toBeLessThanOrEqual(2);
     expect(submits).not.toHaveBeenCalled();
     expect(submitBtn.outerHTML).toBe(before);
   });

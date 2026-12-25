@@ -839,6 +839,18 @@
   }
 
 
+  /** Picks the one option that starts with the answer ("Yes, I am authorized"), for yes/no lists worded longer than yes or no. */
+  function fillSelectStarting(el, wanted) {
+    var target = normalizeLabel(wanted);
+    var hits = [];
+    for (var i = 0; i < el.options.length; i++) if (normalizeLabel(el.options[i].textContent).indexOf(target + ' ') === 0) hits.push(i);
+    if (hits.length !== 1) return hits.length === 0 ? 'no matching option' : 'ambiguous options';
+    setNative(el, el.options[hits[0]].value);
+    if (el.selectedIndex !== hits[0]) el.selectedIndex = hits[0];
+    announce(el);
+    return '';
+  }
+
   // ---------------------------------------------------------------- status and EEO answers
   // Citizenship, clearance and the voluntary self-identification questions are answered from the Apply Profile
   // only, and only when the profile holds an answer. A box that cannot be matched to one option stays blank.
@@ -1034,17 +1046,17 @@
     var kind = f.kind;
     if (kind === 'status_screen' || kind === 'eeo') return { outcome: 'flagged', reason: 'left blank for you' };
     if (f.consent) return { outcome: 'flagged', reason: 'consent is yours to give' };
-    if (f.confidence === 'ambiguous') return { outcome: 'flagged', reason: 'ambiguous label' };
+    // The standing answer to "authorized to work" and "need sponsorship" is the profile's, even when the wording is loose.
+    var auth = (kind === 'work_auth' || kind === 'sponsorship') && (kind === 'work_auth' || /\bsponsor/.test(normalizeLabel(f.label)));
+    if (f.confidence === 'ambiguous' && !auth) return { outcome: 'flagged', reason: 'ambiguous label' };
     if (f.narrative || kind === 'cover_letter_text') return { outcome: 'skipped', reason: 'drafted separately' };
     if (kind === 'resume_file' || kind === 'cover_letter_file') return { outcome: 'skipped', reason: 'use attach' };
-    if (f.confidence !== 'exact' || PROFILE_KEY[kind] === undefined) return { outcome: 'skipped', reason: 'no rule' };
+    if ((f.confidence !== 'exact' && !auth) || PROFILE_KEY[kind] === undefined) return { outcome: 'skipped', reason: 'no rule' };
     // The profile's work authorization answer is about its own country, never another one.
     if ((kind === 'work_auth' || kind === 'sponsorship') && namesOtherCountry(f.label, p.country)) {
       return { outcome: 'flagged', reason: 'question names a different country than your profile' };
     }
     if (f.type === 'checkbox' || f.type === 'radio' || f.type === 'yesno') return { outcome: 'flagged', reason: 'checkbox or radio is never set automatically' };
-    // A pick list for these is a yes/no screen, and the profile's wording is not one of its options.
-    if (f.type === 'combobox' && (kind === 'work_auth' || kind === 'sponsorship')) return { outcome: 'flagged', reason: 'work authorization is yours to answer' };
     if (f.filled) return { outcome: 'skipped', reason: 'already filled' };
     if (!el.isConnected || isCaptcha(el) || isInIgnored(el)) return { outcome: 'skipped', reason: 'not fillable' };
     // A pick list may be read-only to typing and still open on a press.
@@ -1053,8 +1065,33 @@
     // A GPA is typed only when the form insists on it.
     if (kind === 'gpa' && f.required !== true) return { outcome: 'skipped', reason: 'optional, left blank' };
     var value = profileValue(f, p);
+    // A yes/no list cannot take "Yes, Canadian citizen": it gets the yes or no the profile means.
+    if (auth && (f.type === 'select' || f.type === 'combobox' || value === '')) value = authAnswer(kind, p);
     if (value === '') return { outcome: 'flagged', reason: 'no profile value' };
     return { value: value };
+  }
+
+  /** Yes or No for "authorized to work" and "need sponsorship": what the profile says, and Yes and No when it says nothing. */
+  function authAnswer(kind, p) {
+    var raw = String(kind === 'work_auth' ? p.workAuthorization || '' : p.sponsorship || '').trim().toLowerCase();
+    if (kind === 'work_auth') return /^(no|not)\b/.test(raw) ? 'No' : 'Yes';
+    return /^(yes|require|need)/.test(raw) ? 'Yes' : 'No';
+  }
+
+  /** Presses the Yes or No of a radio group. Returns '' or the reason it was left. */
+  function fillAuthRadio(entry, answer) {
+    var want = normalizeLabel(answer);
+    var hit = -1;
+    var count = 0;
+    for (var i = 0; i < entry.els.length; i++) {
+      var lab = normalizeLabel(radioOptionLabel(entry.els[i], labelsForIndex(entry.els[i].getRootNode())));
+      if (lab === want || lab.indexOf(want + ' ') === 0) { hit = i; count += 1; }
+    }
+    if (count !== 1) return 'no single ' + answer + ' option';
+    var box = entry.els[hit];
+    if (box.disabled || !box.isConnected) return 'not fillable';
+    pressControl(box);
+    return box.checked === true ? '' : 'the page did not take ' + answer;
   }
 
   function tally() {
@@ -1086,6 +1123,11 @@
         else fillSensitive(el, f, p, id, kind, note);
         continue;
       }
+      if (f.type === 'radio' && (kind === 'work_auth' || kind === 'sponsorship') && !f.filled && !namesOtherCountry(f.label, p.country)) {
+        var why = fillAuthRadio(entry, authAnswer(kind, p));
+        note(id, kind, why === '' ? 'filled' : 'flagged', why === '' ? 'knockout-check' : why);
+        continue;
+      }
       var plan = decide(f, el, p);
       if (plan.outcome) { note(id, kind, plan.outcome, plan.reason); continue; }
       // Pick lists need the page to draw its options, so fillPicklists does them after this.
@@ -1095,6 +1137,7 @@
       var knock = KNOCKOUT_KINDS.indexOf(kind) !== -1;
       if (f.type === 'select') {
         var problem = fillSelect(el, value, kind === 'location_state', kind === 'location_country');
+        if (problem && (kind === 'work_auth' || kind === 'sponsorship')) problem = fillSelectStarting(el, value);
         if (problem) { note(id, kind, 'flagged', problem); continue; }
         note(id, kind, 'filled', knock ? 'knockout-check' : undefined);
         continue;
@@ -1222,6 +1265,7 @@
     if (kind === 'location_state') return one(function (t) { return regionOptionMatches(t.split(',')[0], want); });
     var exact = one(function (t) { return normalizeLabel(t) === want; });
     if (exact) return exact;
+    if (kind === 'work_auth' || kind === 'sponsorship') return one(function (t) { return normalizeLabel(t).indexOf(want + ' ') === 0; });
     if (kind === 'degree') {
       var level = degreeLevel(value);
       return level === '' ? null : one(function (t) { return degreeLevel(t) === level; });
