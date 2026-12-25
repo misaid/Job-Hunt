@@ -165,6 +165,8 @@ const job = z.object({
   notes: text.optional(),
   description: text.optional(),
   campaignId: id.optional(),
+  applyQueuedAt: ts.optional(),
+  applyUrl: url.optional(),
 });
 
 const variant = z.object({

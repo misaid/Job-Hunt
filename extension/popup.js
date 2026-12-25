@@ -13,6 +13,16 @@ function put(id, value) {
   if (node !== null) node.textContent = value;
 }
 
+function setRow(id, state) {
+  document.querySelector(`[data-row="${id}"]`)?.setAttribute('data-state', state);
+}
+
+function setError(text) {
+  put('last-error', text);
+  const none = text === 'None' || text === '—';
+  document.getElementById('error-box')?.setAttribute('data-has-error', none ? 'false' : 'true');
+}
+
 function setState(state) {
   document.getElementById('overall')?.setAttribute('data-state', state);
 }
@@ -118,8 +128,8 @@ function isStaleContext(error) {
 function renderUnavailable({ title, detail, error, state }) {
   put('overall', title);
   put('status-detail', detail);
-  for (const id of ['native-bridge', 'owned-tab', 'debugger', 'tab-group']) put(id, '—');
-  put('last-error', error);
+  for (const id of ['native-bridge', 'owned-tab', 'debugger', 'tab-group']) { put(id, '—'); setRow(id, 'idle'); }
+  setError(error);
   put('last-updated', 'Last check failed');
   put('version', '—');
   renderSummary(null);
@@ -169,16 +179,52 @@ export function renderStatus(response, forcedError = undefined) {
   put('owned-tab', status.ownedTab === 'open' ? `Open · ${status.ownedTabId ?? ''}`.trim() : 'Not open');
   put('debugger', status.debugger === 'attached' ? 'Attached' : 'Detached');
   put('tab-group', status.tabGroup === 'jobhunt' ? 'jobhunt' : 'Missing');
-  put('last-error', status.lastError === null || status.lastError === undefined || status.lastError === '' ? 'None' : String(status.lastError));
+  setRow('native-bridge', status.nativeBridge === 'connected' ? 'ok' : 'warn');
+  setRow('owned-tab', status.ownedTab === 'open' ? 'ok' : 'error');
+  setRow('debugger', status.debugger === 'attached' ? 'ok' : 'error');
+  setRow('tab-group', status.tabGroup === 'jobhunt' ? 'ok' : 'error');
+  setError(status.lastError === null || status.lastError === undefined || status.lastError === '' ? 'None' : String(status.lastError));
   put('last-updated', 'Updated just now');
   put('version', status.version ? `v${status.version}` : '—');
   renderSummary(status.summary);
+}
+
+async function activeTabId() {
+  const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
+  return tabs?.[0]?.id;
+}
+
+function renderPage(panel) {
+  const card = document.getElementById('page-card');
+  if (card === null) return;
+  if (!panel) {
+    card.setAttribute('data-state', 'idle');
+    put('page-main', 'No application form on this tab');
+    put('page-sub', 'Open a job application to fill it.');
+    return;
+  }
+  card.setAttribute('data-state', panel.blocked ? 'warn' : 'ok');
+  put('page-main', `${panel.ats} · ${panel.stage}`);
+  put('page-sub', panel.blocked ? 'You take over on this step.' : `${panel.fields} fields, ${panel.mapped} mapped${panel.minimized ? ' · panel minimized, click its pill to restore' : ''}`);
+}
+
+/** The apply panel lives in the page; ask it how it is doing so this popup shows one status. */
+async function refreshPage() {
+  try {
+    const tabId = await activeTabId();
+    if (tabId === undefined) { renderPage(null); return; }
+    const reply = await chrome.tabs.sendMessage(tabId, { type: 'jobhunt:panel-state' });
+    renderPage(reply?.ok === true ? reply.panel : null);
+  } catch {
+    renderPage(null);
+  }
 }
 
 export function refreshStatus() {
   if (inFlight !== null) return inFlight;
   inFlight = (async () => {
     try {
+      if (typeof chrome.tabs?.query === 'function') void refreshPage();
       const response = await chrome.runtime.sendMessage({ type: 'jobhunt:status' });
       if (response === null || response === undefined) {
         renderStaleBackground();

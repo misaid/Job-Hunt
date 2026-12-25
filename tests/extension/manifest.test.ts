@@ -43,7 +43,7 @@ describe('MV3 extension manifest', () => {
       'https://*.indeed.com/*',
       'https://smartapply.indeed.com/*',
     ]);
-    expect(cs.js).toEqual(['apply/engine.js', 'apply/adapters.js', 'apply/content.js']);
+    expect(cs.js).toEqual(['apply/engine.js', 'apply/adapters.js', 'apply/autopilot.js', 'apply/content.js']);
     // The panel styles live inside its closed shadow root, so no stylesheet is injected into ATS pages.
     expect(cs.css).toBeUndefined();
     expect(fs.existsSync(path.join('extension', 'apply', 'panel.css'))).toBe(false);

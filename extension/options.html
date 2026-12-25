@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>J*b Hunt settings</title>
+  <link rel="stylesheet" href="popup.css">
+  <link rel="stylesheet" href="options.css">
+</head>
+<body class="options">
+  <main class="wrap">
+    <header class="header">
+      <img class="mark" src="icons/icon-48.png" alt="" width="34" height="34">
+      <div class="identity">
+        <h1>J*b Hunt settings</h1>
+        <p class="sub">Applying</p>
+      </div>
+    </header>
+
+    <section class="card setting">
+      <div class="setting-head">
+        <div>
+          <h2 class="setting-title">Autopilot</h2>
+          <p class="setting-desc">Minimal interaction mode. When a job page loads, J*b Hunt opens the application, fills everything it can, and moves through the steps on its own.</p>
+        </div>
+        <button type="button" id="autopilot" class="switch" role="switch" aria-checked="false" aria-label="Autopilot"><i class="knob"></i></button>
+      </div>
+      <ul class="rules">
+        <li>Clicks the page's own Apply and Next / Continue buttons.</li>
+        <li>Fills from your Apply Profile and attaches the matching resume.</li>
+        <li>Queues written answers for Claude Code to draft, which you review.</li>
+        <li>Stops and tells you when it needs you: sign-in, captcha, a required field it cannot answer, or an error.</li>
+        <li>Never presses Submit, ticks consent boxes, answers EEO questions, types passwords, or solves captchas.</li>
+      </ul>
+    </section>
+  </main>
+  <script src="options.js"></script>
+</body>
+</html>

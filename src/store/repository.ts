@@ -1222,6 +1222,8 @@ export class Store {
         delete job.previousStatus;
       }
       job.status = status;
+      // A job that has moved past "not yet applied" no longer belongs in the Apply Queue.
+      if (status !== 'new' && status !== 'campaign_started') { delete job.applyQueuedAt; delete job.applyUrl; }
       if (note !== undefined) job.notes = note;
       if (status === 'rejected') this.archiveCampaignForRejection(job);
       return job;
@@ -1277,6 +1279,58 @@ export class Store {
       // Do not create a campaign here; campaigns are started explicitly (create_campaign_from_job / add_campaign_for_job).
       const updated = this.setJobStatus(jobId, 'applied');
       return { job: updated, campaign, alreadyRecorded };
+    });
+  }
+
+  /**
+   * Put jobs in the Apply Queue the Chrome extension works through. A job is queued once (queuing it again
+   * keeps its place), needs an http(s) page to open, and must not be applied, cleared or further along.
+   * Order follows the list passed in, after anything already queued. Unknown or ineligible jobs are reported,
+   * not thrown, so one bad id never drops the rest of a batch.
+   */
+  queueForApply(items: Array<{ jobId: string; applyUrl?: string }>): {
+    queued: Job[]; alreadyQueued: Job[]; refused: Array<{ jobId: string; reason: string }>;
+  } {
+    return this.update((doc) => {
+      const base = this.clock().getTime();
+      const queued: Job[] = [];
+      const alreadyQueued: Job[] = [];
+      const refused: Array<{ jobId: string; reason: string }> = [];
+      items.forEach((item, index) => {
+        const job = doc.jobs.find((j) => j.id === item.jobId);
+        if (!job) { refused.push({ jobId: item.jobId, reason: 'no such job' }); return; }
+        if (job.status !== 'new' && job.status !== 'campaign_started') {
+          refused.push({ jobId: job.id, reason: `already ${job.status}` });
+          return;
+        }
+        const target = (item.applyUrl ?? job.applyUrl ?? job.url ?? '').trim();
+        if (!/^https?:\/\/\S+$/i.test(target)) { refused.push({ jobId: job.id, reason: 'no http(s) application url' }); return; }
+        if (item.applyUrl !== undefined) job.applyUrl = target;
+        if (job.applyQueuedAt !== undefined) { alreadyQueued.push(job); return; }
+        // Milliseconds apart, so a batch keeps the order it was pushed in.
+        job.applyQueuedAt = new Date(base + index).toISOString();
+        queued.push(job);
+      });
+      return { queued, alreadyQueued, refused };
+    });
+  }
+
+  /** The Apply Queue, next job first. */
+  listApplyQueue(): Job[] {
+    return this.raw().jobs
+      .filter((j) => j.applyQueuedAt !== undefined)
+      .sort((a, b) => (a.applyQueuedAt ?? '').localeCompare(b.applyQueuedAt ?? ''));
+  }
+
+  /** Take a job out of the Apply Queue (done, skipped or changed your mind). Not an error when it was not queued. */
+  dequeueApply(jobId: string): { job: Job; removed: boolean } {
+    return this.update((doc) => {
+      const job = doc.jobs.find((j) => j.id === jobId);
+      if (!job) throw new AppError('NOT_FOUND', `No job with id ${jobId}`, 'Call list_jobs for valid ids.');
+      const removed = job.applyQueuedAt !== undefined;
+      delete job.applyQueuedAt;
+      delete job.applyUrl;
+      return { job, removed };
     });
   }
 
