@@ -840,11 +840,14 @@ export class CdpExtensionBrowser implements Browser {
       flags: SELECTORS.inviteEmailGate.flags,
     };
     const emailInput: SelectorSpec = { within: inDialog, selector: 'input[type="email"], input[name="email"]' };
-    // Fail closed: if the dialog cannot be read, assume it wants an email rather than risk a Send.
-    let gated = true;
+    let gated: boolean;
     try {
       gated = (await this.page.count(emailGate)) > 0 || (await this.page.count(emailInput)) > 0;
-    } catch { /* unreadable dialog stays gated */ }
+    } catch {
+      // Fail closed without blaming the member: an unreadable dialog is retryable, not email_required.
+      await this.page.press('Escape').catch(() => undefined);
+      throw new AppError('INVITE_UNAVAILABLE', 'could not read the invitation dialog', 'Nothing was sent. Retry in a moment.', { step: 'invite-open' });
+    }
     if (!gated) return;
     await this.page.clickFirstActionable({
       within: inDialog, role: 'button', nameRegex: '^dismiss$', nameFlags: 'i',
@@ -885,6 +888,7 @@ export class CdpExtensionBrowser implements Browser {
         regex: 'send without a note|enter their email|add a note|verify this member',
         flags: 'i',
       }, 5_000).catch(() => undefined);
+      await sleep(400);
       await this.refuseEmailGate();
       if (note !== undefined && note.trim() !== '') {
         // Scope the whole note path to the invitation dialog. A restored messaging composer also

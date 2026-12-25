@@ -35,7 +35,7 @@ This is an outreach-only check. Run it once with a real account, in order; stop 
 9. `get_outreach_context` → includes the stored JD and prior note.
 11. Set `invitesPerDay` to 0 via `update_settings`, then `prepare_connection_request`
     → `RATE_LIMITED`; then set it back to `10`.
-12. Confirm `state.json` is mode `0600`, `logs/actions.jsonl` has one line for the send with
+12. Confirm `state.db` is mode `0600`, `logs/actions.jsonl` has one line for the send with
     `outcome: "ok"` (and one with `code: "AMBIGUOUS_WRITE"` if any step failed that way), and
     `screenshots/` only contains entries if a step actually failed.
 13. `search_jobs` for a real role and city → recent postings, none of them fully

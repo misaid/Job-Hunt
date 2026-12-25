@@ -30,7 +30,7 @@ Nothing is sent without a prepared approval id. The installed service runs read-
 
 **Added in v2**: the J\*b Hunt dashboard redesign, inbox reading without opening threads (`check_inbox`, single-person `check_replies`, `rate_thread`), sending from the dashboard with review and confirm, the forbidden-character rule, stronger approval checks, and the one-MCP lock with standby and `mcp_status`.
 
-State file version is 4 in the current build (an upgrade writes a `state.json.v<N>.bak` for the older version once; unsupported versions are rejected with `STATE_VERSION`).
+State file version is 4 in the current build (any other version is rejected with `STATE_VERSION`).
 
 New error codes: `APPROVAL_CANCELED` (approval was canceled before send),
 `PROFILE_MISSING` (no saved profile for fit/draft), `NOT_DUE` (follow-up window

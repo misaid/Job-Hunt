@@ -689,7 +689,8 @@ describe('browser method parity', () => {
 
   it('sendInvite refuses to send when the email-gate probe cannot read the dialog', async () => {
     const { browser, channel } = harness({ html: fixture('profile-priya.html'), failEmailCount: true });
-    await expect(browser.sendInvite('priya-example')).rejects.toMatchObject({ code: 'INVITE_UNAVAILABLE' });
+    await expect(browser.sendInvite('priya-example')).rejects.toMatchObject({ code: 'INVITE_UNAVAILABLE', details: { step: 'invite-open' } });
+    await expect(browser.sendInvite('priya-example')).rejects.not.toMatchObject({ details: { reason: 'email_required' } });
     expect(channel.sent.some((msg) => String(msg.params?.expression ?? '').includes('__jobhuntQuery.hitPoint(')
       && String(msg.params?.expression ?? '').includes('"nameRegex":"^send"'))).toBe(false);
   });

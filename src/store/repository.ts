@@ -1009,16 +1009,20 @@ export class Store {
       : Array.isArray(filter.status) ? filter.status : [filter.status];
     const company = filter.company?.trim().toLowerCase();
     const query = filter.query?.trim().toLowerCase();
+    const at = (value: string): number => {
+      const ms = Date.parse(value);
+      return Number.isNaN(ms) ? Number.NaN : ms;
+    };
+    const within = (value: string, after?: string, before?: string): boolean =>
+      (after === undefined || at(value) >= at(after)) && (before === undefined || at(value) <= at(before));
     const posted = (job: Job): string => job.postedAt ?? job.firstSeenAt;
     const matches = this.raw().jobs
-      .filter((job) => company === undefined || company === '' || job.company.toLowerCase().includes(company))
+      .filter((job) => company === undefined || company === '' || job.company.toLowerCase() === company)
       .filter((job) => query === undefined || query === '' || `${job.title}\n${job.company}\n${job.location}`.toLowerCase().includes(query))
       .filter((job) => statuses === undefined || statuses.includes(job.status))
       .filter((job) => filter.workplaceType === undefined || job.workplaceType === filter.workplaceType)
-      .filter((job) => filter.postedAfter === undefined || posted(job) >= filter.postedAfter)
-      .filter((job) => filter.postedBefore === undefined || posted(job) <= filter.postedBefore)
-      .filter((job) => filter.addedAfter === undefined || job.firstSeenAt >= filter.addedAfter)
-      .filter((job) => filter.addedBefore === undefined || job.firstSeenAt <= filter.addedBefore)
+      .filter((job) => within(posted(job), filter.postedAfter, filter.postedBefore))
+      .filter((job) => within(job.firstSeenAt, filter.addedAfter, filter.addedBefore))
       .sort((a, b) => {
         if (a.postedAt && b.postedAt) {
           if (a.postedAt !== b.postedAt) return a.postedAt < b.postedAt ? 1 : -1;

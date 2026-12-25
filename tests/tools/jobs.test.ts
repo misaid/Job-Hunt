@@ -108,6 +108,15 @@ describe('list_jobs and set_job_status', () => {
 describe('list_jobs filters', () => {
   const seed = (postingId: string, over: Partial<RawJob>) => deps.store.upsertJob({ ...raw(postingId), ...over });
 
+  it('matches company by exact name, case-insensitively; query does the partial match', async () => {
+    seed('a', { company: 'Meta' });
+    seed('b', { company: 'Metalab' });
+    const ids = async (input: Parameters<typeof listJobs>[1]) =>
+      (await listJobs(deps, input)).jobs.map((job) => job.postingId).sort();
+    expect(await ids({ company: 'meta' })).toEqual(['a']);
+    expect(await ids({ query: 'meta' })).toEqual(['a', 'b']);
+  });
+
   it('filters by posting date, with the stored day standing in for an unreadable age', async () => {
     seed('old', { postedAt: '2026-09-01T00:00:00.000Z' });
     seed('recent', { postedAt: '2026-10-17T12:00:00.000Z' });
@@ -131,7 +140,7 @@ describe('list_jobs filters', () => {
     seed('2', { title: 'Designer', company: 'Globex', location: 'Calgary, AB' });
     const [globex] = deps.store.listJobs({ company: 'globex' });
     deps.store.setJobStatus(globex!.id, 'applied');
-    expect((await listJobs(deps, { company: 'acme' })).jobs.map((j) => j.postingId)).toEqual(['1']);
+    expect((await listJobs(deps, { company: 'acme corp' })).jobs.map((j) => j.postingId)).toEqual(['1']);
     expect((await listJobs(deps, { query: 'calgary' })).jobs.map((j) => j.postingId)).toEqual(['2']);
     expect((await listJobs(deps, { workplaceType: 'on_site' })).jobs.map((j) => j.postingId)).toEqual(['1']);
     expect((await listJobs(deps, { status: ['new', 'applied'] })).total).toBe(2);

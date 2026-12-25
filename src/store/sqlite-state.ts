@@ -252,6 +252,15 @@ export class SqliteStateStore implements StateStore {
   private open(): DatabaseSync {
     if (this.db) return this.db;
     fs.mkdirSync(path.dirname(this.dbPath), { recursive: true, mode: 0o700 });
+    const legacyJson = path.join(path.dirname(this.dbPath), 'state.json');
+    if (!fs.existsSync(this.dbPath) && fs.existsSync(legacyJson)) {
+      throw new AppError(
+        'STATE_VERSION',
+        `Found ${legacyJson} but no ${path.basename(this.dbPath)}. This version no longer migrates the old JSON state file.`,
+        'Start the previous release once so it migrates state.json into state.db, then upgrade. The file has been left untouched.',
+        { path: legacyJson },
+      );
+    }
     // Create the file ourselves so it is 0600 from the start; SQLite gives -wal/-shm the same mode.
     if (!fs.existsSync(this.dbPath)) fs.closeSync(fs.openSync(this.dbPath, 'a', 0o600));
     const db = new DatabaseSync(this.dbPath);

@@ -23,7 +23,7 @@ Resolve the data directory using `skills/shared/references/data-directory.md`.
 In this order:
 1. The job the user named. Find its folder in `DATA_DIR/jobs/` (company slug) and read the `Store job id:` line in `posting.md`.
 2. If they said "it's submitted" with no name: the job folder you most recently applied to in this conversation, or else the most recently modified folder in `DATA_DIR/jobs/`. Confirm in one line ("Logging Acme, IT Support Analyst").
-3. No folder or no id: call `list_jobs` with `company`. If the job is still not stored (the user applied to something outside the search flow), call `save_discovered_job` with `source` `other`, `title`, `company` and `url`; it returns the existing job when there is one. Use `job.id`.
+3. No folder or no id: call `list_jobs` with `company` (exact name, case-insensitive; use `query` for a partial match) and read the matching entry in its `jobs` array. If the job is still not stored (the user applied to something outside the search flow), call `save_discovered_job` with `source` `other`, `title`, `company` and `url`; it returns the existing job when there is one. Use `job.id`.
 
 If the job's `status` is `skipped` (cleared), `record_submission` refuses it. Tell the user it was cleared and ask whether to reopen it (call `restore_job` with its `jobId`, or use Restore on the dashboard's Board; both put it back in the stage it was in; do not use `set_job_status`, which forgets that stage); only record the submission after they say yes. Then call `record_submission`.
 

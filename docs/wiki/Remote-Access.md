@@ -47,8 +47,8 @@ desktop checklist), [Claude Code](https://github.com/misaid/linkedin-mcp/blob/ma
 - Scheduled tasks never send. Every send still needs a fresh approval and your explicit go-ahead.
 - Tailscale's own header and `Host` behaviour is covered by the manual checklist, not by automated tests.
 
-**SQLite state.** State lives in `state.db` (WAL). On first start an existing `state.json` is migrated
-and kept as `state.json.migrated`. Rotating backups (`.bak-N`) and snapshots are written beside it, and
+**SQLite state.** State lives in `state.db` (WAL). A leftover `state.json` with no `state.db` is
+not migrated: the server refuses to start until you run the previous release once. Rotating backups (`.bak-N`) and snapshots are written beside it, and
 JSON export/import still work. This needs Node >= 22.13.
 
 **Scheduled routines** (run only inside the service, under the browser lock; interactive work has priority).

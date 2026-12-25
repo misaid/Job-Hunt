@@ -233,4 +233,12 @@ describe('SqliteStateStore schema version', () => {
       check.close();
     }
   });
+
+  it('refuses to start an empty database next to a leftover state.json', () => {
+    const orphan = path.join(tmp.dir, 'orphan', 'state.db');
+    fs.mkdirSync(path.dirname(orphan), { recursive: true });
+    fs.writeFileSync(path.join(path.dirname(orphan), 'state.json'), '{}');
+    expect(() => new SqliteStateStore(orphan).doc()).toThrow(expect.objectContaining({ code: 'STATE_VERSION' }));
+    expect(fs.existsSync(orphan)).toBe(false);
+  });
 });
