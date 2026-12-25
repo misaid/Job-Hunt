@@ -33,6 +33,23 @@
     { kind: 'eeo', re: /\b(gender|race|ethnicity|veteran|protected veteran|disability|sexual orientation|demographic|pronouns?|transgender|lgbtq\w*)\b/ },
     { kind: 'sponsorship', re: /\b(sponsorship|visa sponsorship|require (a )?visa|need (a )?visa)\b/ },
     { kind: 'work_auth', re: /\b(legally authorized|authorized to work|work authorization|right to work)\b/ },
+    // Profile facts forms ask for often. They sit ahead of the first-name rule so "preferred first name" is not a legal first name.
+    { kind: 'preferred_name', re: /\b(preferred (first )?name|nickname|goes by|known as)\b/ },
+    { kind: 'school', re: /\b(school|university|college|institution)\b/ },
+    { kind: 'field_of_study', re: /\b(field of study|major|discipline|area of study)\b/ },
+    { kind: 'graduation', re: /\bgraduat\w*\b/ },
+    { kind: 'gpa', re: /\b(gpa|grade point)\b/ },
+    { kind: 'current_employer', re: /\b(current|most recent|present|latest) (company|employer|organi[sz]ation)\b/ },
+    { kind: 'current_title', re: /\b(current|most recent|present|latest) (job )?(title|role|position)\b/ },
+    { kind: 'how_heard', re: /\b(how did you (hear|find|learn)|hear about (us|this|the)|where did you (hear|find|learn))\b/ },
+    { kind: 'legal_age', re: /\b(18 years|over 18|at least 18|18 or older|legal (working )?age|age of majority)\b/ },
+    { kind: 'office_days', re: /\b(days?\b.*\b(in|at) (the |an )?office|in office days|days per week)\b/ },
+    { kind: 'relocate', re: /\brelocat\w*\b/ },
+    { kind: 'travel', re: /\btravel\w*\b/ },
+    { kind: 'timezone', re: /\btime ?zone\b/ },
+    { kind: 'language', re: /\b(english|language)\b.*\b(proficien\w*|fluen\w*|level|speak\w*)\b|\bfluen\w* in english\b/ },
+    { kind: 'drivers_license', re: /\b(driver s|drivers|driving) licen[cs]e\b/ },
+    { kind: 'background_check', re: /\bbackground (check|screening|investigation)\b/ },
     { kind: 'first_name', re: /\b(first name|given name)\b/ },
     { kind: 'last_name', re: /\b(last name|surname|family name)\b/ },
     { kind: 'full_name', re: /\b(full name|legal name|^name$)\b/ },
@@ -123,6 +140,7 @@
     'united states of america': 'us', 'united states': 'us', usa: 'us', 'u s a': 'us', 'u s': 'us', us: 'us', america: 'us',
     'united kingdom': 'uk', uk: 'uk', 'great britain': 'uk', britain: 'uk', england: 'uk',
     'european union': 'eu', europe: 'eu', eu: 'eu',
+    canadian: 'canada', american: 'us', british: 'uk',
   };
 
   function canonCountry(s) {
@@ -165,19 +183,24 @@
         out.push(WARN + ' KNOCK-OUT WARNING: The form asks "' + label + '", which names a different country than your profile'
           + (p.country ? ' (' + p.country + ')' : '') + '. Left blank; answer it yourself.');
       }
-      if (kind === 'yoe' || kind === 'degree' || kind === 'salary' || kind === 'work_mode') {
+      if (kind === 'yoe' || kind === 'degree' || kind === 'salary' || kind === 'work_mode' || kind === 'relocate') {
         var noun;
         var value;
         if (kind === 'yoe') { noun = 'years of experience'; value = p.yoe; }
         else if (kind === 'degree') { noun = 'degree'; value = p.degree; }
         else if (kind === 'salary') { noun = 'salary expectation'; value = p.desiredComp; }
+        else if (kind === 'relocate') { noun = 'work mode or relocation'; value = p.willingToRelocate; }
         else { noun = 'work mode or relocation'; value = p.workMode; }
         out.push(value
           ? WARN + ' KNOCK-OUT CHECK: The form asks "' + label + '" (' + noun + '). Profile answer: "' + value + '". Confirm it fits the posting before continuing.'
           : WARN + ' KNOCK-OUT CHECK: The form asks "' + label + '" (' + noun + ') and the profile has no answer. Left blank; answer it yourself.');
       }
       if (kind === 'status_screen') {
-        out.push(WARN + ' STATUS-SCREEN WARNING: The form asks "' + label + '". This may screen for immigration status rather than work authorization. Do not auto-answer; review carefully.');
+        var spec = sensitiveSpec(label, p);
+        var answer = spec && typeof spec.value === 'string' ? spec.value.trim() : '';
+        out.push(answer !== ''
+          ? WARN + ' STATUS-SCREEN WARNING: The form asks "' + label + '". Profile answer: "' + answer + '". Check it fits before you continue.'
+          : WARN + ' STATUS-SCREEN WARNING: The form asks "' + label + '". This may screen for immigration status rather than work authorization. Do not auto-answer; review carefully.');
       }
     }
     return out;
@@ -504,13 +527,17 @@
     linkedin: 'linkedinUrl', github: 'githubUrl', portfolio: 'portfolioUrl', availability: 'availability',
     salary: 'desiredComp', yoe: 'yoe', degree: 'degree', work_mode: 'workMode',
     work_auth: 'workAuthorization', sponsorship: 'sponsorship',
+    preferred_name: 'preferredName', school: 'school', field_of_study: 'fieldOfStudy', graduation: 'graduationDate', gpa: 'gpa',
+    current_employer: 'currentEmployer', current_title: 'currentTitle', how_heard: 'howHeard', legal_age: 'legalAge',
+    office_days: 'officeDays', relocate: 'willingToRelocate', travel: 'willingToTravel', timezone: 'timezone',
+    language: 'englishLevel', drivers_license: 'driversLicense', background_check: 'backgroundCheck',
   };
 
   /** The profile's phone without a leading +1 country code, which is the only prefix stripped. */
   function nationalPhone(value) {
     return value.replace(/^\+1(?=[\s.\-(\d])[\s.\-]*/, '');
   }
-  var KNOCKOUT_KINDS = ['work_auth', 'sponsorship', 'yoe', 'degree', 'salary', 'work_mode'];
+  var KNOCKOUT_KINDS = ['work_auth', 'sponsorship', 'yoe', 'degree', 'salary', 'work_mode', 'relocate', 'background_check'];
   var TEXT_TYPES = ['text', 'email', 'tel', 'url', 'number', 'search', 'textarea'];
 
   function fire(el, type, bubbles) {
@@ -581,6 +608,168 @@
     return '';
   }
 
+
+  // ---------------------------------------------------------------- status and EEO answers
+  // Citizenship, clearance and the voluntary self-identification questions are answered from the Apply Profile
+  // only, and only when the profile holds an answer. A box that cannot be matched to one option stays blank.
+
+  var SELF_ID_COUNTRIES = /\b(united states of america|united states|usa|u s a|u s|america|canada|canadian|american|british|united kingdom|uk|european union|eu|australia|germany|india|mexico|france|ireland|new zealand)\b/;
+  var DECLINE_RE = /\b(wish|prefer|decline|choose not|rather not|disclose|specify|answer|not to (say|identify))\b/;
+  var NEGATIVE_RE = /^(no\b|none\b|i am not\b|i m not\b|i do not\b|i don t\b|i dont\b|not a\b|not\b|n a\b|cisgender\b)/;
+
+  function optionTexts(el) {
+    var out = [];
+    for (var i = 0; i < el.options.length; i++) {
+      var o = el.options[i];
+      if (o.value === '' && cleanText(o.textContent) === '') continue;
+      out.push({ index: i, text: normalizeLabel(o.textContent) });
+    }
+    return out;
+  }
+
+  function escapeRe(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+
+  /** Which profile answer a status-screen or EEO question wants, with whether the answer is a yes/no about a country. */
+  function sensitiveSpec(label, profile) {
+    var l = normalizeLabel(label);
+    var p = profile || {};
+    if (/\bsecurity clearance\b|\bclearance\b/.test(l)) return { key: 'securityClearance', value: p.securityClearance, mode: 'status' };
+    if (/\b(u s person|u s s person|itar|export control\w*)\b/.test(l)) {
+      var cz = canonCountry(p.citizenship || '');
+      if (cz === '') return { key: 'citizenship', value: '', mode: 'yesno' };
+      return { key: 'citizenship', value: cz === 'us' ? 'Yes' : 'No', mode: 'yesno' };
+    }
+    if (/\b(citizen\w*|nationality)\b/.test(l)) {
+      var named = SELF_ID_COUNTRIES.exec(l);
+      if (/\bpermanent\b|\bresident\b/.test(l)) {
+        // "Citizen or permanent resident of X": a citizen of X satisfies it; anything else is the user's to answer.
+        var home = canonCountry(p.citizenship || '');
+        if (named && home !== '' && canonCountry(named[1]) === home) return { key: 'citizenship', value: 'Yes', mode: 'yesno' };
+        return null;
+      }
+      if (named && /^(are you|do you|is your|have you|were you)\b/.test(l)) {
+        // "Are you a citizen of Canada?" is a yes/no that follows from the profile's citizenship.
+        var mine = canonCountry(p.citizenship || '');
+        if (mine === '') return { key: 'citizenship', value: '', mode: 'yesno' };
+        return { key: 'citizenship', value: canonCountry(named[1]) === mine ? 'Yes' : 'No', mode: 'yesno' };
+      }
+      if (/\bnationality\b/.test(l)) return { key: 'nationality', value: p.nationality || p.citizenship, alt: p.citizenship, mode: 'country' };
+      return { key: 'citizenship', value: p.citizenship, alt: p.nationality, mode: 'country' };
+    }
+    if (/\b(permanent resident|permanent basis|green card holder)\b/.test(l)) return null;
+    if (/\bsexual orientation\b/.test(l)) return { key: 'sexualOrientation', value: p.sexualOrientation, mode: 'orientation' };
+    if (/\btransgender\b|\btrans\b/.test(l)) return { key: 'transgender', value: p.transgender, mode: 'negative' };
+    if (/\blgbtq\w*\b/.test(l)) return { key: 'transgender', value: p.transgender, mode: 'negative' };
+    if (/\bveteran\b/.test(l)) return { key: 'veteran', value: p.veteran, mode: 'negative' };
+    if (/\bdisabilit\w*\b/.test(l)) return { key: 'disability', value: p.disability, mode: 'negative' };
+    if (/\bpronouns?\b/.test(l)) return { key: 'pronouns', value: p.pronouns, mode: 'pronouns' };
+    if (/\b(race|ethnic\w*)\b/.test(l)) return { key: 'race', value: p.race, mode: 'race' };
+    if (/\bgender\b|\bsex\b/.test(l)) return { key: 'gender', value: p.gender, mode: 'gender' };
+    return null;
+  }
+
+  /** Ordered tests an option's normalised text must pass for this spec; the first test with a hit wins. */
+  function sensitiveTests(spec, value) {
+    var v = normalizeLabel(value);
+    var exact = function (t) { return t === v; };
+    var tests = [];
+    var yes = /^(yes|true|y)\b/.test(v);
+    var no = /^(no|none|false|n|not|never|cisgender|negative)\b/.test(v);
+    if (spec.mode === 'yesno') {
+      tests.push(function (t) { return t === (yes ? 'yes' : 'no'); });
+      tests.push(function (t) { return yes ? /^yes\b/.test(t) : /^no\b/.test(t); });
+      return tests;
+    }
+    if (spec.mode === 'negative' || (spec.mode === 'status' && no)) {
+      if (yes) { tests.push(function (t) { return t === 'yes'; }); tests.push(function (t) { return /^yes\b/.test(t) && !DECLINE_RE.test(t); }); return tests; }
+      if (no) {
+        tests.push(function (t) { return t === 'no'; });
+        tests.push(function (t) { return t === 'none'; });
+        tests.push(function (t) { return NEGATIVE_RE.test(t) && !DECLINE_RE.test(t); });
+        tests.push(function (t) { return /\b(no|not|do not|don t)\b.*\b(veteran|disabilit\w*|transgender|clearance)\b/.test(t) && !DECLINE_RE.test(t); });
+        return tests;
+      }
+    }
+    if (spec.mode === 'gender') {
+      if (/^(male|man|m)$/.test(v)) { tests.push(function (t) { return t === 'male' || t === 'man'; }); tests.push(function (t) { return /^(male|man)\b/.test(t); }); return tests; }
+      if (/^(female|woman|f)$/.test(v)) { tests.push(function (t) { return t === 'female' || t === 'woman'; }); tests.push(function (t) { return /^(female|woman)\b/.test(t); }); return tests; }
+    }
+    if (spec.mode === 'race' && /\b(black|african)\b/.test(v)) {
+      tests.push(function (t) { return /\bafrican canadian\b/.test(t); });
+      tests.push(function (t) { return /\bblack\b/.test(t) && /\bafrican\b/.test(t); });
+      tests.push(function (t) { return /\bafrican american\b/.test(t); });
+      tests.push(function (t) { return /^black\b/.test(t); });
+      return tests;
+    }
+    if (spec.mode === 'orientation' && /\b(straight|heterosexual)\b/.test(v)) {
+      tests.push(function (t) { return /^(straight|heterosexual)\b/.test(t); });
+      tests.push(function (t) { return /\b(straight|heterosexual)\b/.test(t) && !/\b(not|non)\b/.test(t); });
+      return tests;
+    }
+    if (spec.mode === 'pronouns' && /\bhe\b/.test(v)) {
+      tests.push(function (t) { return /^he\b.*\bhim\b/.test(t) || t === 'he'; });
+      tests.push(function (t) { return /\bhe\b/.test(t) && /\bhim\b/.test(t); });
+      return tests;
+    }
+    tests.push(exact);
+    if (spec.mode === 'country' || spec.mode === 'status') {
+      var w = new RegExp('(^| )' + escapeRe(v) + '( |$)');
+      tests.push(function (t) { return w.test(t); });
+    }
+    return tests;
+  }
+
+  /** Fill a select from the first of the wanted values that matches exactly one option. Returns '' or the reason. */
+  function fillSensitiveSelect(el, spec, values) {
+    var options = optionTexts(el);
+    var reason = 'no matching option';
+    for (var vi = 0; vi < values.length; vi++) {
+      var tests = sensitiveTests(spec, values[vi]);
+      for (var ti = 0; ti < tests.length; ti++) {
+        var hits = options.filter(function (o) { return tests[ti](o.text); });
+        if (hits.length === 0) continue;
+        if (hits.length > 1) { reason = 'ambiguous options'; break; }
+        setNative(el, el.options[hits[0].index].value);
+        if (el.selectedIndex !== hits[0].index) el.selectedIndex = hits[0].index;
+        announce(el);
+        return '';
+      }
+    }
+    return reason;
+  }
+
+  function sensitiveText(spec, value) {
+    // Free-text boxes get the answer exactly as the profile holds it; yes/no answers are not typed into text.
+    return spec.mode === 'yesno' ? '' : String(value).trim();
+  }
+
+  /** One status-screen or EEO field: filled from the profile when it holds an answer, otherwise left for the user. */
+  function fillSensitive(el, f, p, id, kind, note) {
+    var spec = sensitiveSpec(f.label, p);
+    var value = spec && typeof spec.value === 'string' ? spec.value.trim() : '';
+    if (!spec || value === '') { note(id, kind, 'flagged', 'left blank for you'); return; }
+    if (f.type === 'checkbox' || f.type === 'radio') { note(id, kind, 'flagged', 'checkbox or radio is never set automatically'); return; }
+    if (f.filled) { note(id, kind, 'skipped', 'already filled'); return; }
+    if (!el.isConnected || isCaptcha(el) || isInIgnored(el)) { note(id, kind, 'skipped', 'not fillable'); return; }
+    if (el.disabled || el.readOnly) { note(id, kind, 'skipped', 'disabled or read-only'); return; }
+    if (f.type === 'select') {
+      var values = [value];
+      if (spec.alt && String(spec.alt).trim() !== '' && spec.alt !== value) values.push(String(spec.alt).trim());
+      var problem = fillSensitiveSelect(el, spec, values);
+      if (problem) { note(id, kind, 'flagged', problem); return; }
+      note(id, kind, 'filled', kind === 'status_screen' ? 'knockout-check' : 'self-identification');
+      return;
+    }
+    if (TEXT_TYPES.indexOf(f.type) === -1) { note(id, kind, 'flagged', 'unsupported field type'); return; }
+    var text = sensitiveText(spec, value);
+    if (text === '') { note(id, kind, 'flagged', 'left blank for you'); return; }
+    if (el.maxLength > 0 && text.length > el.maxLength) { note(id, kind, 'flagged', 'longer than the field allows'); return; }
+    setNative(el, text);
+    if (String(el.value) !== text) { setNative(el, ''); note(id, kind, 'flagged', 'field rejected the value'); return; }
+    announce(el);
+    note(id, kind, 'filled', kind === 'status_screen' ? 'knockout-check' : 'self-identification');
+  }
+
   function fillDeterministic(doc, fields, profile) {
     var p = profile || {};
     var result = { filled: 0, flagged: 0, skipped: 0, details: [] };
@@ -600,7 +789,7 @@
       var el = entry.els[0];
       var kind = f.kind;
 
-      if (kind === 'status_screen' || kind === 'eeo') { note(id, kind, 'flagged', 'left blank for you'); continue; }
+      if (kind === 'status_screen' || kind === 'eeo') { fillSensitive(el, f, p, id, kind, note); continue; }
       if (f.confidence === 'ambiguous') { note(id, kind, 'flagged', 'ambiguous label'); continue; }
       if (f.narrative || kind === 'cover_letter_text') { note(id, kind, 'skipped', 'drafted separately'); continue; }
       if (kind === 'resume_file' || kind === 'cover_letter_file') { note(id, kind, 'skipped', 'use attach'); continue; }
@@ -617,6 +806,9 @@
       if (el.disabled || el.readOnly) { note(id, kind, 'skipped', 'disabled or read-only'); continue; }
       if (f.type !== 'select' && TEXT_TYPES.indexOf(f.type) === -1) { note(id, kind, 'flagged', 'unsupported field type'); continue; }
 
+      // A GPA is typed only when the form insists on it.
+      if (kind === 'gpa' && f.required !== true) { note(id, kind, 'skipped', 'optional, left blank'); continue; }
+      if (kind === 'salary' && /\brange\b/.test(normalizeLabel(f.label)) && typeof p.salaryRange === 'string' && p.salaryRange.trim() !== '') key = 'salaryRange';
       var raw = p[key];
       var value = typeof raw === 'string' ? raw.trim() : (typeof raw === 'number' ? String(raw) : '');
       // Forms that ask for a phone number have their own country box, so the +1 is left out.

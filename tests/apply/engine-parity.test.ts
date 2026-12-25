@@ -33,6 +33,7 @@ const LABELS: string[] = [
   'Mobile development', 'Mobile', 'Cell phone', 'State/Province', 'State or province', 'What is your current state?', 'Home province',
   'Are you a protected veteran?', 'Do you identify as transgender?', 'LGBTQ+ identity', 'Race',
   'Are you authorized to work in the United States?', 'Will you require sponsorship to work in the UK?', 'Are you legally authorized to work in the U.S.?',
+  'Preferred first name', 'Nickname', 'School', 'University attended', 'Field of study', 'Major', 'Graduation date', 'GPA', 'Current company', 'Most recent employer', 'Current job title', 'How did you hear about this role?', 'Are you 18 years of age or older?', 'How many days per week can you be in the office?', 'Are you willing to relocate?', 'Willing to travel (percentage)?', 'Time zone', 'Are you fluent in English?', 'English proficiency', 'Do you have a valid driver\'s license?', 'Do you consent to a background check?',
   'Do you have the right to work in Europe?', 'Are you authorized to work in Australia or Germany?',
 ];
 

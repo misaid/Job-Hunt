@@ -18,7 +18,7 @@ import {
  * The dashboard apply API (`/api/apply/*`), reached by the Chrome extension through the native-messaging
  * bridge. The server passes its helpers in, so this file never imports server.ts. Token and same-origin
  * checks have already run. Nothing here submits an application, and the Apply Profile schema is strict, so
- * EEO answers and other unlisted fields cannot be stored.
+ * government ids, secrets and other unlisted fields cannot be stored.
  */
 export interface ApplyRouteContext {
   req: http.IncomingMessage;
@@ -56,8 +56,28 @@ const EnqueueBody = z.object({
     maxLength: z.number().int().min(1).max(100000).optional(),
   })).min(1).max(MAX_FIELDS),
 });
+const QueueDoneBody = z.object({
+  /** The page the user was on; matched to a queued job by posting url. */
+  url: z.string().max(MAX_URL).optional(),
+  jobId: z.string().min(1).optional(),
+}).refine((b) => b.url !== undefined || b.jobId !== undefined, { message: 'url or jobId is required' });
 const AcceptBody = z.object({ id: z.string().min(1), text: z.string().optional() });
 const RejectBody = z.object({ id: z.string().min(1) });
+
+/** What the panel sees of a queued job: enough to show and open it, no description. */
+export interface ApplyQueueItemView { jobId: string; company: string; title: string; location: string; applyUrl: string }
+
+function queueItemView(job: Job): ApplyQueueItemView {
+  return { jobId: job.id, company: job.company, title: job.title, location: job.location, applyUrl: job.applyUrl ?? job.url };
+}
+
+function queuedJobFor(store: Store, jobId: string | undefined, url: string | undefined): Job | null {
+  const queue = store.listApplyQueue();
+  if (jobId !== undefined) return queue.find((j) => j.id === jobId) ?? null;
+  const key = url ? postingKey(url) : '';
+  if (key === '') return null;
+  return queue.find((j) => postingKey(j.applyUrl ?? j.url) === key || postingKey(j.url) === key) ?? null;
+}
 
 /** What the panel sees of a draft request: no job description snippet and no profile or resume context. */
 export interface ApplyDraftView {
@@ -174,6 +194,39 @@ export async function handleApplyRoute(ctx: ApplyRouteContext): Promise<boolean>
           resumeData: artifacts.status === 'matched' && artifacts.confidence === 'exact' && artifacts.dir !== undefined
             ? readResumeData(jobsDir, artifacts.dir, artifacts.resumeFile)
             : null,
+        });
+        return true;
+      }
+
+      case 'queue': {
+        // The Apply Queue the job search fills. `current` is the queued job this page belongs to, if any.
+        if (!need('GET')) return true;
+        const queue = store.listApplyQueue();
+        const current = queuedJobFor(store, undefined, q('url'));
+        const rest = queue.filter((j) => j.id !== current?.id);
+        json(res, 200, {
+          count: queue.length,
+          current: current ? queueItemView(current) : null,
+          next: rest[0] ? queueItemView(rest[0]) : null,
+          items: rest.slice(0, 20).map(queueItemView),
+        });
+        return true;
+      }
+
+      case 'queue/done': {
+        // The user submitted (or skipped) the queued application on this page: take it off the queue and
+        // report what comes next. This never marks anything submitted; record_submission does that in Claude Code.
+        if (!need('POST')) return true;
+        const parsed = QueueDoneBody.safeParse(await readJsonBody(req));
+        if (!parsed.success) { badRequest(res, json, `Invalid queue request: ${parsed.error.issues.map((i) => i.message).join('; ')}`); return true; }
+        const hit = queuedJobFor(store, parsed.data.jobId, parsed.data.url);
+        const removed = hit ? store.dequeueApply(hit.id).removed : false;
+        const next = store.listApplyQueue()[0];
+        json(res, 200, {
+          removed,
+          job: hit ? queueItemView(hit) : null,
+          count: store.listApplyQueue().length,
+          next: next ? queueItemView(next) : null,
         });
         return true;
       }

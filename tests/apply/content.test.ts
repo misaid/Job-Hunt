@@ -105,9 +105,35 @@ describe('apply panel (content.js)', () => {
     expect((doc.getElementById('email') as HTMLInputElement).value).toBe('adaline@example.test');
     expect((doc.getElementById('gender') as HTMLSelectElement).value).toBe('');
     expect(panelText(doc)).toContain('Filled 2, flagged 1, skipped 1.');
-    expect(panelText(doc)).toContain('left blank for you');
+    expect(panelText(doc)).toContain('left for you');
     expect(clicks).not.toHaveBeenCalled();
     expect(submits).not.toHaveBeenCalled();
+  });
+
+  it('shows knock-out questions as quiet review rows with a status tag and a click-to-open reason', async () => {
+    const dom = new JSDOM(FORM.replace('<button type="submit"', '<div class="field"><label for="spons">Will you now or in the future require sponsorship?</label><input id="spons" type="text"></div><div class="field"><label for="nowhere">Are you legally authorized to work in Germany?</label><input id="nowhere" type="text"></div><button type="submit"'), { runScripts: 'outside-only', url: 'https://boards.greenhouse.io/acme/jobs/1' });
+    const win = dom.window as any;
+    stubFileApis(win);
+    win.chrome = { runtime: { id: 'ext-id', sendMessage: async (msg: any) => (msg.op === 'context' ? { ok: true, status: 200, body: CONTEXT } : { ok: false, error: { message: 'x' } }) } };
+    win.__JOBHUNT_TEST__ = true;
+    win.eval(ENGINE_SRC);
+    win.eval(CONTENT_SRC);
+    const doc = win.document as Document;
+    await flush();
+    press(win, button(doc, 'Fill mapped fields'));
+    await flush();
+    const rows = Array.from(rootOf(doc).querySelectorAll('.jh-flag'));
+    expect(rows.length).toBeGreaterThan(0);
+    const sponsorship = rows.find((r) => /sponsorship/i.test(r.textContent ?? ''))!;
+    expect(sponsorship.querySelector('.jh-flag-kind')!.textContent).toBe('Sponsorship');
+    expect(sponsorship.querySelector('.jh-flag-q')!.textContent).toBe('Will you now or in the future require sponsorship?');
+    expect(sponsorship.querySelector('.jh-flag-tag')!.textContent).toBe('Profile: No');
+    expect(rootOf(doc).textContent).not.toMatch(/KNOCK-OUT|⚠/);
+    const why = sponsorship.querySelector('.jh-flag-why') as HTMLElement;
+    expect(why.hidden).toBe(true);
+    press(win, sponsorship);
+    expect(why.hidden).toBe(false);
+    expect(sponsorship.getAttribute('aria-expanded')).toBe('true');
   });
 
   it('attaches the matched resume through the artifact op and nothing when the match is ambiguous', async () => {

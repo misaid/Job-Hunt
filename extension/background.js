@@ -244,6 +244,8 @@ const APPLY_OPS = {
   accept: { method: 'POST', path: '/api/apply/drafts/accept' },
   reject: { method: 'POST', path: '/api/apply/drafts/reject' },
   artifact: { method: 'GET', path: '/api/apply/artifact' },
+  queue: { method: 'GET', path: '/api/apply/queue' },
+  queueDone: { method: 'POST', path: '/api/apply/queue/done' },
 };
 const APPLY_TIMEOUT_MS = 20_000;
 const APPLY_MAX_BODY_BYTES = 200 * 1024;
@@ -436,7 +438,36 @@ function connectPort() {
   });
 }
 
+function applyCall(msg) {
+  return new Promise((resolve) => { relayApply(msg, resolve); });
+}
+
+/**
+ * Open the next queued job in the tab that asked. The page never supplies the address: it comes from the
+ * service's Apply Queue, and only an http(s) one is opened. Nothing is submitted by opening a page.
+ */
+async function openNextQueued(msg, tabId) {
+  const query = typeof msg.url === 'string' && msg.url !== '' ? { url: msg.url.slice(0, 1500) } : undefined;
+  const reply = await applyCall({ op: 'queue', ...(query ? { query } : {}) });
+  if (!reply.ok) return reply;
+  const next = reply.body?.next;
+  if (next === null || typeof next !== 'object') return { ok: true, opened: false, count: reply.body?.count ?? 0 };
+  let target;
+  try { target = new URL(String(next.applyUrl)); } catch { return applyFailure('queued job has no valid address'); }
+  if (target.protocol !== 'https:' && target.protocol !== 'http:') return applyFailure('queued job has no valid address');
+  await chrome.tabs.update(tabId, { url: target.href });
+  return { ok: true, opened: true, job: { company: String(next.company ?? ''), title: String(next.title ?? '') }, count: reply.body.count };
+}
+
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (msg?.type === 'jobhunt:queue-open') {
+    if (sender?.id !== chrome.runtime.id || typeof sender?.tab?.id !== 'number') {
+      sendResponse(applyFailure('forbidden'));
+      return false;
+    }
+    openNextQueued(msg, sender.tab.id).then(sendResponse, (err) => sendResponse(applyFailure(errorText(err))));
+    return true;
+  }
   if (msg?.type === 'jobhunt:apply') {
     // Only this extension's own content scripts (a sender with a tab) may use the relay.
     if (sender?.id !== chrome.runtime.id || sender?.tab === undefined || sender.tab === null) {

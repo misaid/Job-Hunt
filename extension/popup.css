@@ -317,6 +317,7 @@ h1 {
   overflow-wrap: anywhere;
 }
 
+.error[data-has-error="false"] { display: none; }
 .error[data-has-error="true"] { background: var(--coral-soft); color: var(--coral-ink); }
 .error[data-has-error="true"] .error-label { color: inherit; }
 

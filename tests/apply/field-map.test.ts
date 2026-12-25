@@ -49,8 +49,8 @@ describe('classifyField safety guards', () => {
     expect(classifyField({ label: 'Name', type: 'text' }).kind).toBe('full_name');
   });
 
-  it('maps relocation questions to work_mode', () => {
-    expect(classifyField({ label: 'Are you willing to relocate?', type: 'radio' }).kind).toBe('work_mode');
+  it('maps relocation questions to relocate', () => {
+    expect(classifyField({ label: 'Are you willing to relocate?', type: 'radio' }).kind).toBe('relocate');
   });
 
   it('returns unknown for empty labels', () => {

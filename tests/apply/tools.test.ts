@@ -57,6 +57,14 @@ describe('apply profile tools', () => {
     }
     expect(await getApplyProfile(deps)).toBeNull();
   });
+
+  it('stores citizenship and the voluntary self-identification answers', async () => {
+    const saved = await upsertApplyProfile(deps, {
+      citizenship: 'Canada', nationality: 'Canadian', gender: 'Male', race: 'Black or African American',
+      veteran: 'No', disability: 'No', sexualOrientation: 'Heterosexual', transgender: 'No', pronouns: 'he/him',
+    });
+    expect(saved).toMatchObject({ citizenship: 'Canada', gender: 'Male', pronouns: 'he/him' });
+  });
 });
 
 describe('resolve_apply_draft', () => {
@@ -182,5 +190,24 @@ describe('untrusted page text', () => {
 
   it('says the same in the apply-queue skill', () => {
     expect(fs.readFileSync(path.join('skills', 'apply-queue', 'SKILL.md'), 'utf8')).toContain(UNTRUSTED_PAGE_TEXT);
+  });
+});
+
+describe('apply queue tools', () => {
+  it('queues, lists and removes jobs without changing any status', async () => {
+    const { queueForApply, listApplyQueue, removeFromApplyQueue } = await import('../../src/tools/jobs.js');
+    const { job } = deps.store.upsertJob({
+      postingId: 'q1', title: 'Dev', company: 'Acme', location: 'Denver', workplaceType: 'remote',
+      url: 'https://www.linkedin.com/jobs/view/q1', postedText: 'today', postedAt: null,
+    });
+    const pushed = await queueForApply(deps, { jobs: [{ jobId: job.id, applyUrl: 'https://jobs.lever.co/acme/1' }, { jobId: 'job_nope' }] });
+    expect(pushed.queued.map((j) => j.id)).toEqual([job.id]);
+    expect(pushed.refused).toEqual([{ jobId: 'job_nope', reason: 'no such job' }]);
+    expect(await listApplyQueue(deps)).toEqual([
+      expect.objectContaining({ jobId: job.id, company: 'Acme', title: 'Dev', applyUrl: 'https://jobs.lever.co/acme/1' }),
+    ]);
+    expect(deps.store.getJob(job.id).status).toBe('new');
+    expect(await removeFromApplyQueue(deps, { jobId: job.id })).toEqual({ jobId: job.id, removed: true });
+    expect(await listApplyQueue(deps)).toEqual([]);
   });
 });

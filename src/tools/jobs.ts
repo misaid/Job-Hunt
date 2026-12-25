@@ -202,6 +202,23 @@ export async function recordSubmission(deps: Deps, input: { jobId: string; appli
   return deps.store.recordSubmission(input.jobId, input.appliedAt === undefined ? {} : { appliedAt: input.appliedAt });
 }
 
+/** Push jobs to the Apply Queue. The Chrome extension opens them one after another once the current application is submitted. */
+export async function queueForApply(deps: Deps, input: { jobs: Array<{ jobId: string; applyUrl?: string }> }) {
+  return deps.store.queueForApply(input.jobs);
+}
+
+export async function listApplyQueue(deps: Deps) {
+  return deps.store.listApplyQueue().map((job) => ({
+    jobId: job.id, company: job.company, title: job.title, location: job.location,
+    applyUrl: job.applyUrl ?? job.url, queuedAt: job.applyQueuedAt,
+  }));
+}
+
+export async function removeFromApplyQueue(deps: Deps, input: { jobId: string }) {
+  const { job, removed } = deps.store.dequeueApply(input.jobId);
+  return { jobId: job.id, removed };
+}
+
 export function registerJobTools(server: McpServer, deps: Deps): void {
   registerTool(server, deps, 'search_jobs', 'Search LinkedIn job postings by role and location. The location is resolved to LinkedIn\'s own place (e.g. "Edmonton, Alberta" becomes "Edmonton, Alberta, Canada") and the place actually searched is returned as searchedLocation; check it is the place meant, and retry with a fuller name if not. An unknown place is an error, never a silent fallback to another city. Only postings from the last postedWithinDays days (default 7) are returned, newest first; older ones are counted in droppedStale and postings whose age could not be read are kept and counted in undated. Fully-remote postings are hidden. Read-only on LinkedIn.', z.object({
     keywords: z.string(), location: z.string(), limit: z.number().int().min(1).max(100).optional(),
@@ -212,6 +229,11 @@ export function registerJobTools(server: McpServer, deps: Deps): void {
     company: z.string().optional(),
     limit: z.number().int().min(1).max(100).optional(),
   }), listJobs);
+  registerTool(server, deps, 'queue_for_apply', 'Push jobs the user wants to apply to into the Apply Queue. The Jobhunt Chrome extension opens the next queued job after the user submits the current application, so the user never has to ask for each one. Pass jobs in the order they should be opened. applyUrl is the application page when it differs from the stored job url (for example the Greenhouse or Lever link behind a LinkedIn listing); it must be http(s). Only jobs still new or campaign_started can be queued; a job already queued keeps its place. Never submits anything. Returns { queued, alreadyQueued, refused }.', z.object({
+    jobs: z.array(z.object({ jobId: z.string(), applyUrl: z.string().max(2000).optional() })).min(1).max(100),
+  }), queueForApply);
+  registerTool(server, deps, 'list_apply_queue', 'List the Apply Queue, next job first: jobId, company, title, location, applyUrl, queuedAt.', z.object({}), listApplyQueue);
+  registerTool(server, deps, 'remove_from_apply_queue', 'Take a job out of the Apply Queue (not a status change; the job record stays). Safe to call for a job that is not queued.', z.object({ jobId: z.string() }), removeFromApplyQueue);
   registerTool(server, deps, 'set_job_status', "Set a stored job record's status and optional note, including an interview-pipeline stage (campaign_started, phone_screen, onsite, offer, rejected). jobId is the internal job_... id from search_jobs or list_jobs, not LinkedIn's posting id.", z.object({
     jobId: z.string(), status: z.enum(JOB_STATUSES), note: z.string().optional(),
   }), setJobStatus);

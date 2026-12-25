@@ -91,11 +91,12 @@ export function knockoutWarnings(
     if ((kind === 'work_auth' || kind === 'sponsorship') && namesOtherCountry(label, profile.country)) {
       out.push(`⚠️ KNOCK-OUT WARNING: The form asks "${label}", which names a different country than your profile${profile.country ? ` (${profile.country})` : ''}. Left blank; answer it yourself.`);
     }
-    if (kind === 'yoe' || kind === 'degree' || kind === 'salary' || kind === 'work_mode') {
+    if (kind === 'yoe' || kind === 'degree' || kind === 'salary' || kind === 'work_mode' || kind === 'relocate') {
       const [noun, value] = kind === 'yoe' ? ['years of experience', profile.yoe]
         : kind === 'degree' ? ['degree', profile.degree]
           : kind === 'salary' ? ['salary expectation', profile.desiredComp]
-            : ['work mode or relocation', profile.workMode];
+            : kind === 'relocate' ? ['work mode or relocation', profile.willingToRelocate]
+              : ['work mode or relocation', profile.workMode];
       out.push(value
         ? `⚠️ KNOCK-OUT CHECK: The form asks "${label}" (${noun}). Profile answer: "${value}". Confirm it fits the posting before continuing.`
         : `⚠️ KNOCK-OUT CHECK: The form asks "${label}" (${noun}) and the profile has no answer. Left blank; answer it yourself.`);

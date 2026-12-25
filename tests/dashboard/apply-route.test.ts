@@ -500,3 +500,48 @@ describe('routing', () => {
     expect((await post(s, '/api/apply/artifact')).status).toBe(405);
   });
 });
+
+describe('apply queue routes', () => {
+  const queueTwo = () => {
+    const st = store();
+    const a = seedJob({ postingId: 'qa', url: 'https://boards.greenhouse.io/acme/jobs/1' });
+    const b = seedJob({ postingId: 'qb', url: 'https://jobs.lever.co/acme/2' });
+    st.queueForApply([{ jobId: a.id }, { jobId: b.id }]);
+    return { a, b };
+  };
+
+  it('requires the dashboard token', async () => {
+    const s = await start();
+    expect((await fetch(`${base(s)}/api/apply/queue`)).status).toBe(401);
+  });
+
+  it('is empty before anything is queued', async () => {
+    const s = await start();
+    const body = await (await get(s, '/api/apply/queue')).json();
+    expect(body).toEqual({ count: 0, current: null, next: null, items: [] });
+  });
+
+  it('names the queued job for the page and the next one after it', async () => {
+    const { a, b } = queueTwo();
+    const s = await start();
+    const body = await (await get(s, `/api/apply/queue?url=${encodeURIComponent('https://boards.greenhouse.io/acme/jobs/1/application')}`)).json();
+    expect(body.count).toBe(2);
+    expect(body.current).toMatchObject({ jobId: a.id });
+    expect(body.next).toMatchObject({ jobId: b.id, applyUrl: 'https://jobs.lever.co/acme/2' });
+  });
+
+  it('takes the finished job off the queue, reports the next, and never marks it submitted', async () => {
+    const { a, b } = queueTwo();
+    const s = await start();
+    const res = await post(s, '/api/apply/queue/done', { jobId: a.id });
+    const body = await res.json();
+    expect(body).toMatchObject({ removed: true, count: 1, job: { jobId: a.id }, next: { jobId: b.id } });
+    expect(store().getJob(a.id).status).toBe('new');
+    expect((await (await post(s, '/api/apply/queue/done', { jobId: a.id })).json()).removed).toBe(false);
+  });
+
+  it('refuses a done call that names neither a job nor a url', async () => {
+    const s = await start();
+    expect((await post(s, '/api/apply/queue/done', {})).status).toBe(400);
+  });
+});

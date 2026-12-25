@@ -30,7 +30,7 @@ The extension makes an outbound native-messaging connection to a local bridge an
 
 - Chrome only; the default path needs no separate headless Chromium instance, though the legacy browser is still installed for fallback.
 - The popup reports native bridge, owned tab, debugger attach, tab group, last error, and version.
-- The popup is read-only: no reconnect, reopen, copy, or other state-changing controls.
+- The popup is read-only: no reconnect, reopen, copy, or other state-changing controls. Autopilot and the Apply Queue switches live on the Settings page, and the in-page apply panel carries the working controls.
 - The popup must never show tokens, allowed origins, or page/DOM content.
 - The native-host token is a `0600` file beside the native-host manifest, never an argument or manifest field.
 - Bootstrap always installs the legacy Chromium fallback; `--extension-id` additionally registers the native host for the owned Chrome tab.

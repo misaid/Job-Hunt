@@ -198,6 +198,10 @@
     '.jh-auto-status[data-state=\'done\'] { color: var(--jh-mint-ink); }',
     '.jh-auto-status[data-state=\'error\'] { color: var(--jh-coral-ink); }',
     '.jh-auto-status:empty { display: none; }',
+    '.jh-queue { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: 10px; background: var(--jh-surface-2); }',
+    '.jh-queue-line { font-size: 12.5px; line-height: 1.4; overflow-wrap: anywhere; }',
+    '.jh-queue-line b { font-weight: 600; }',
+    '.jh-queue-actions { display: flex; gap: 8px; }',
     '.jh-chip { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 9px; border-radius: 999px; background: var(--jh-surface-2); color: var(--jh-muted); font-size: 11.5px; font-weight: 500; white-space: nowrap; }',
     '.jh-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--jh-muted); }',
     '.jh-chip[data-state=\'ok\'] .jh-dot, .jh-dot[data-state=\'ok\'] { background: var(--jh-mint); }',
@@ -251,9 +255,26 @@
     '}',
     '.jh-gate { background: var(--jh-coral-soft); color: var(--jh-coral-ink); border-color: color-mix(in srgb, var(--jh-coral) 38%, transparent); }',
     '.jh-notes { display: flex; flex-direction: column; gap: 6px; }',
-    '.jh-warnings { display: flex; flex-direction: column; gap: 6px; }',
-    '.jh-warning { cursor: pointer; font-size: 11.5px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }',
-    '.jh-warning.jh-open { display: block; -webkit-line-clamp: unset; }',
+    // Review list: the knock-out and screening questions, one quiet row each.
+    '.jh-flags { display: flex; flex-direction: column; gap: 4px; padding: 10px 0 0; border-top: 1px solid var(--jh-line); }',
+    '.jh-flags:not(:has(.jh-flag)) { display: none; }',
+    '.jh-flags-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 0 2px 4px; }',
+    '.jh-flags-title { font-size: 13px; font-weight: 650; letter-spacing: -0.005em; }',
+    '.jh-flags-count { font-size: 11.5px; color: var(--jh-muted); font-variant-numeric: tabular-nums; }',
+    '.jh-warnings { display: flex; flex-direction: column; gap: 2px; }',
+    '.jh-flag { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 10px; row-gap: 2px; align-items: baseline; padding: 8px 10px; border-radius: 10px; background: var(--jh-surface-2); cursor: pointer; transition: background-color 140ms ease; }',
+    '.jh-flag:focus-visible { outline: 2px solid var(--jh-accent); outline-offset: 2px; }',
+    '.jh-flag-kind { grid-column: 1; font-size: 11px; font-weight: 600; color: var(--jh-muted); }',
+    '.jh-flag-tag { grid-column: 2; grid-row: 1; justify-self: end; max-width: 150px; padding: 1px 8px; border-radius: 999px; background: var(--jh-surface); border: 1px solid var(--jh-line); font-size: 11px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }',
+    '.jh-flag-tag[data-tone=\'blank\'] { background: var(--jh-sun-soft); border-color: transparent; color: var(--jh-sun-ink); }',
+    '.jh-flag-tag[data-tone=\'hand\'] { background: var(--jh-coral-soft); border-color: transparent; color: var(--jh-coral-ink); }',
+    '.jh-flag-q { grid-column: 1 / -1; font-size: 12.5px; line-height: 1.4; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; text-wrap: pretty; }',
+    '.jh-flag-why { grid-column: 1 / -1; font-size: 12px; line-height: 1.5; color: var(--jh-muted); text-wrap: pretty; }',
+    '.jh-flag-why[hidden] { display: none; }',
+    '.jh-flag.jh-open .jh-flag-q { -webkit-line-clamp: unset; display: block; }',
+    '@media (hover: hover) and (pointer: fine) {',
+    '  .jh-flag:hover { background: var(--jh-accent-soft); }',
+    '}',
     '.jh-gate { font-size: 11.5px; }',
     '',
     // actions + buttons
@@ -516,6 +537,22 @@
   var apStatus = el('p', 'jh-auto-status', '');
   body.appendChild(apStatus);
 
+  // The Apply Queue: jobs the job search pushed for the user to apply to, opened one after another.
+  var qBox = el('div', 'jh-queue');
+  qBox.hidden = true;
+  var qLine = el('p', 'jh-queue-line', '');
+  var qActions = el('div', 'jh-queue-actions');
+  var qOpenBtn = el('button', 'jh-btn jh-small', 'Open next');
+  var qStayBtn = el('button', 'jh-btn jh-small jh-ghost', 'Stay here');
+  qOpenBtn.type = 'button';
+  qStayBtn.type = 'button';
+  qStayBtn.hidden = true;
+  qActions.appendChild(qOpenBtn);
+  qActions.appendChild(qStayBtn);
+  qBox.appendChild(qLine);
+  qBox.appendChild(qActions);
+  body.appendChild(qBox);
+
   body.appendChild(el('p', 'jh-note', 'Never auto-submits. Fills exact matches only, leaves everything else for you.'));
   var stageLine = el('p', 'jh-stage', '');
   body.appendChild(stageLine);
@@ -547,8 +584,65 @@
 
   var resultBox = el('div', 'jh-result');
   body.appendChild(resultBox);
+  var flagsBox = el('section', 'jh-flags');
+  var flagsHead = el('div', 'jh-flags-head');
+  flagsHead.appendChild(el('span', 'jh-flags-title', 'Check these answers'));
+  var flagsCount = el('span', 'jh-flags-count');
+  flagsHead.appendChild(flagsCount);
+  flagsBox.appendChild(flagsHead);
   var warnBox = el('ul', 'jh-warnings');
-  body.appendChild(warnBox);
+  flagsBox.appendChild(warnBox);
+  body.appendChild(flagsBox);
+
+  var FLAG_KINDS = [
+    [/sponsorship/i, 'Sponsorship'], [/work authorization/i, 'Work authorization'], [/years of experience/i, 'Experience'],
+    [/\(degree\)/i, 'Degree'], [/salary/i, 'Salary'], [/work mode|relocation/i, 'Work mode'], [/different country/i, 'Country'],
+  ];
+
+  /** Turns an engine warning sentence into a quiet review row: kind, question, one status tag, and the detail on click. */
+  function renderFlag(text) {
+    var raw = String(text || '').replace(/^[^A-Za-z"]+/, '');
+    var m = /^(KNOCK-OUT WARNING|KNOCK-OUT CHECK|STATUS-SCREEN WARNING): The form asks "(.*?)"(?=[ ,.(]|$)(.*)$/.exec(raw);
+    var question = m ? m[2] : raw;
+    var rest = m ? m[3] : '';
+    var kind = 'Screening question';
+    if (m && m[1] === 'STATUS-SCREEN WARNING') kind = 'Status screen';
+    else {
+      for (var k = 0; k < FLAG_KINDS.length; k++) {
+        if (FLAG_KINDS[k][0].test(raw)) { kind = FLAG_KINDS[k][1]; break; }
+      }
+    }
+    var tag = 'Check it fits';
+    var tone = 'ok';
+    var answer = /(?:Profile[^"]*?|answer): "([^"]*)"/.exec(rest);
+    if (m && m[1] === 'STATUS-SCREEN WARNING' && !(answer && answer[1] !== '')) { tag = 'Answer by hand'; tone = 'hand'; }
+    else if (/Left blank/i.test(rest)) { tag = 'Left blank'; tone = 'blank'; }
+    else if (answer && answer[1] !== '') { tag = 'Profile: ' + answer[1]; }
+    var why = rest.replace(/^[ ,.]+/, '').replace(/^\(.*?\)\.? ?/, '').replace(/^which names a different country than your profile( \([^)]*\))?\.? ?/, 'Names a different country than your profile. ')
+      .replace(/^(?:Profile[^"]*|answer)[^"]*"[^"]*"\.? ?/i, '').replace(/^and the profile has no [a-z ]+ answer\.? ?/, '').replace(/^and /, '');
+    why = why.charAt(0).toUpperCase() + why.slice(1);
+    var row = el('li', 'jh-flag');
+    row.tabIndex = 0;
+    row.setAttribute('role', 'button');
+    row.setAttribute('aria-expanded', 'false');
+    row.appendChild(el('span', 'jh-flag-kind', kind));
+    var pill = el('span', 'jh-flag-tag', tag);
+    pill.dataset.tone = tone;
+    pill.title = tag;
+    row.appendChild(pill);
+    row.appendChild(el('span', 'jh-flag-q', question));
+    var detail = el('span', 'jh-flag-why', why === '' ? 'Review this answer before you continue.' : why);
+    detail.hidden = true;
+    row.appendChild(detail);
+    function toggle() {
+      var open = row.classList.toggle('jh-open');
+      detail.hidden = !open;
+      row.setAttribute('aria-expanded', open ? 'true' : 'false');
+    }
+    on(row, 'click', toggle);
+    on(row, 'keydown', function (ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); toggle(); } });
+    return row;
+  }
 
   var artifactBox = el('div', 'jh-artifacts');
   var artifactText = el('p', 'jh-status');
@@ -862,6 +956,7 @@
   function scan() {
     outcomes = new Map();
     warnBox.textContent = '';
+    flagsCount.textContent = '';
     resultBox.textContent = '';
     scanned = engine.extractFields(document);
     info = currentInfo();
@@ -1248,6 +1343,7 @@
 
   function rescan() {
     refreshBridge();
+    if (typeof refreshQueue === 'function') refreshQueue();
     scan();
     return loadContext().then(function (ok) { return ok ? afterContext(false) : undefined; });
   }
@@ -1262,18 +1358,14 @@
     for (var i = 0; i < res.details.length; i++) {
       var d = res.details[i];
       outcomes.set(d.fieldId, d);
-      if (d.kind === 'eeo' || d.kind === 'status_screen') blanked += 1;
+      if ((d.kind === 'eeo' || d.kind === 'status_screen') && d.outcome !== 'filled') blanked += 1;
     }
     resultBox.textContent = 'Filled ' + res.filled + ', flagged ' + res.flagged + ', skipped ' + res.skipped + '.'
-      + (blanked > 0 ? ' ' + blanked + ' EEO or status-screen question(s) left blank for you.' : '');
+      + (blanked > 0 ? ' ' + blanked + ' EEO or status question(s) not in your profile, left for you.' : '');
     clear(warnBox);
     var warnings = engine.knockoutWarnings(profile, scanned.map(function (f) { return { label: f.label, type: f.type, kind: f.kind }; }));
-    for (var w = 0; w < warnings.length; w++) {
-      var warnItem = el('li', 'jh-warning', warnings[w]);
-      warnItem.title = 'Click to expand';
-      on(warnItem, 'click', (function (node) { return function () { node.classList.toggle('jh-open'); }; })(warnItem));
-      warnBox.appendChild(warnItem);
-    }
+    for (var w = 0; w < warnings.length; w++) warnBox.appendChild(renderFlag(warnings[w]));
+    flagsCount.textContent = warnings.length === 0 ? '' : warnings.length + (warnings.length === 1 ? ' question' : ' questions');
     lastWarnings = warnings.slice(0, 50);
     saveAfterFill(lastWarnings);
     renderFields();
@@ -1473,6 +1565,131 @@
   on(apSwitch, 'click', function () { apSet(!apOn); });
   on(apStopBtn, 'click', function () { apStopped = true; apSay('Autopilot stopped.', 'idle'); });
 
+  // ---- apply queue
+  var queueLib = window.__jobhuntQueue || null;
+  var Q_KEY = 'jobhuntQueueCurrent';
+  var Q_AUTO_KEY = 'jobhuntQueueAutoOpen';
+  var Q_COUNTDOWN_S = 8;
+  var qState = { count: 0, current: null, next: null };
+  var qDoneSent = false;
+  var qTimer = null;
+
+  function qLabel(item) {
+    return item ? (item.company || 'a job') + (item.title ? ', ' + item.title : '') : '';
+  }
+
+  function qRender() {
+    clear(qLine);
+    qStayBtn.hidden = true;
+    qOpenBtn.hidden = true;
+    var n = qState.count;
+    if (qState.current) {
+      qLine.appendChild(document.createTextNode('In your queue: '));
+      qLine.appendChild(el('b', '', qLabel(qState.current)));
+      qLine.appendChild(document.createTextNode(n > 1 ? '. ' + (n - 1) + ' more after it.' : '. Nothing after it.'));
+      qBox.hidden = false;
+      return;
+    }
+    if (n > 0 && qState.next) {
+      qLine.appendChild(document.createTextNode(n + ' waiting. Next: '));
+      qLine.appendChild(el('b', '', qLabel(qState.next)));
+      qOpenBtn.hidden = false;
+      qBox.hidden = false;
+      return;
+    }
+    qBox.hidden = true;
+  }
+
+  function qOpenNext() {
+    if (qTimer) { clearTimeout(qTimer); qTimer = null; }
+    qOpenBtn.disabled = true;
+    relay({ type: 'jobhunt:queue-open', url: location.href }).then(function (res) {
+      qOpenBtn.disabled = false;
+      if (res && res.ok === true && res.opened === true) return;
+      qLine.textContent = res && res.ok === true ? 'The queue is empty.' : 'Could not open the next job. Is the Jobhunt service running?';
+      qStayBtn.hidden = true;
+    });
+  }
+
+  function qCountdown(left) {
+    if (left <= 0) { qTimer = null; qOpenNext(); return; }
+    clear(qLine);
+    qLine.appendChild(document.createTextNode('Opening '));
+    qLine.appendChild(el('b', '', qLabel(qState.next)));
+    qLine.appendChild(document.createTextNode(' in ' + left + 's.'));
+    qOpenBtn.hidden = false;
+    qOpenBtn.textContent = 'Open now';
+    qStayBtn.hidden = false;
+    qTimer = setTimeout(function () { qCountdown(left - 1); }, 1000);
+  }
+
+  function qAfterDone() {
+    qRender();
+    if (minimized) setMinimized(false, false);
+    var done = qState.justDone;
+    if (!qState.next) {
+      qLine.textContent = (done ? qLabel(done) + ' is off the queue. ' : '') + 'Nothing else is queued.';
+      qBox.hidden = false;
+      return;
+    }
+    try {
+      chrome.storage.local.get(Q_AUTO_KEY, function (got) {
+        if (got && got[Q_AUTO_KEY] === false) {
+          qLine.textContent = (done ? qLabel(done) + ' is off the queue. ' : '') + 'Next: ' + qLabel(qState.next) + '.';
+          qOpenBtn.hidden = false;
+          qBox.hidden = false;
+          return;
+        }
+        qBox.hidden = false;
+        qCountdown(Q_COUNTDOWN_S);
+      });
+    } catch (e) { qCountdown(Q_COUNTDOWN_S); }
+  }
+
+  /** On a confirmation page: the queued job it belongs to is done. The user pressed Submit; this only advances the queue. */
+  function qCheckSubmitted(remembered) {
+    if (!queueLib || !isTop || qDoneSent) return;
+    var text = document.body ? (document.body.innerText || document.body.textContent || '') : '';
+    if (!queueLib.looksSubmitted(text, engine.countFields(document))) return;
+    var job = queueLib.pickCurrent(qState.current, remembered, location.href, Date.now());
+    if (!job) return;
+    qDoneSent = true;
+    relay({ type: 'jobhunt:apply', op: 'queueDone', body: { jobId: job.jobId } }).then(function (res) {
+      var body = okBody(res);
+      if (!body) { qDoneSent = false; return; }
+      try { chrome.storage.local.remove(Q_KEY); } catch (e) { /* storage unavailable */ }
+      qState = { count: body.count | 0, current: null, next: body.next || null, justDone: body.job || job };
+      qAfterDone();
+    });
+  }
+
+  function refreshQueue() {
+    return relay({ type: 'jobhunt:apply', op: 'queue', query: { url: location.href } }).then(function (res) {
+      var body = okBody(res);
+      if (!body) return;
+      qState = { count: body.count | 0, current: body.current || null, next: body.next || null };
+      if (qState.current) {
+        try { chrome.storage.local.set({ jobhuntQueueCurrent: { jobId: qState.current.jobId, company: qState.current.company, title: qState.current.title, url: location.href, ts: Date.now() } }); } catch (e) { /* storage unavailable */ }
+      }
+      var remembered = null;
+      try {
+        chrome.storage.local.get(Q_KEY, function (got) {
+          remembered = got && got[Q_KEY] ? got[Q_KEY] : null;
+          qCheckSubmitted(remembered);
+          if (!qDoneSent) qRender();
+        });
+      } catch (e) { qRender(); }
+    });
+  }
+
+  on(qOpenBtn, 'click', function () { qOpenNext(); });
+  on(qStayBtn, 'click', function () {
+    if (qTimer) { clearTimeout(qTimer); qTimer = null; }
+    qStayBtn.hidden = true;
+    qOpenBtn.textContent = 'Open next';
+    qLine.textContent = 'Staying here. Next in the queue: ' + qLabel(qState.next) + '.';
+  });
+
   var minimized = false;
   function setMinimized(next, persist) {
     minimized = next === true;
@@ -1539,7 +1756,12 @@
 
   function shouldMount() {
     var count = engine.countFields(document);
-    if (isTop) return count > 0 || HANDOFF_STAGES.indexOf(currentInfo().stage) !== -1;
+    if (isTop) {
+      if (count > 0 || HANDOFF_STAGES.indexOf(currentInfo().stage) !== -1) return true;
+      // A confirmation page has no form, but the Apply Queue still needs to see it.
+      var lib = window.__jobhuntQueue;
+      return !!lib && lib.looksSubmitted(document.body ? (document.body.innerText || document.body.textContent || '') : '', count);
+    }
     // A subframe holds the real form (iCIMS, some Workday and Indeed embeds): mount only for that.
     return count >= 3 && !topHasForm();
   }

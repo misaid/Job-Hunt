@@ -232,6 +232,134 @@ describe('engine fillDeterministic', () => {
     expect(fields.find((x: any) => x.id === 'gender').kind).toBe('eeo');
   });
 
+  const SELF_ID = {
+    ...PROFILE,
+    citizenship: 'Canada', nationality: 'Canadian', gender: 'Male', race: 'Black or African American',
+    veteran: 'No', disability: 'No', sexualOrientation: 'Heterosexual', transgender: 'No', pronouns: 'he/him',
+  };
+
+  const EEO_FORM = `<!doctype html><html><body><form>
+    <div><label for="g">Gender</label><select id="g"><option value="">Select...</option><option>Female</option><option>Male</option><option>Non-binary</option><option>Decline to self-identify</option></select></div>
+    <div><label for="r">Race</label><select id="r"><option value="">Select...</option><option>Asian</option><option>Black or African American</option><option>White</option><option>I don't wish to answer</option></select></div>
+    <div><label for="r2">Ethnicity</label><select id="r2"><option value="">Select...</option><option>Black (e.g. African, Afro-Caribbean, African Canadian)</option><option>East Asian</option></select></div>
+    <div><label for="v">Veteran status</label><select id="v"><option value="">Select...</option><option>I identify as one or more of the classifications of protected veteran</option><option>I am not a protected veteran</option><option>I don't wish to answer</option></select></div>
+    <div><label for="d">Disability status</label><select id="d"><option value="">Select...</option><option>Yes, I have a disability, or have had one in the past</option><option>No, I do not have a disability and have not had one in the past</option><option>I do not want to answer</option></select></div>
+    <div><label for="so">Sexual orientation</label><select id="so"><option value="">Select...</option><option>Heterosexual</option><option>Gay or lesbian</option><option>Bisexual</option></select></div>
+    <div><label for="t">Are you transgender?</label><select id="t"><option value="">Select...</option><option>Yes</option><option>No</option><option>Prefer not to say</option></select></div>
+    <div><label for="p">Pronouns</label><input id="p" type="text"></div>
+    <div><label for="cc">Country of citizenship</label><select id="cc"><option value="">Select...</option><option>Canada</option><option>United States</option></select></div>
+    <div><label for="nat">Nationality</label><input id="nat" type="text"></div>
+    <div><label for="usp">Are you a U.S. person?</label><select id="usp"><option value="">Select...</option><option>Yes</option><option>No</option></select></div>
+    <div><label for="ccan">Are you a Canadian citizen?</label><select id="ccan"><option value="">Select...</option><option>Yes</option><option>No</option></select></div>
+    <div><label for="cpr">Are you a Canadian citizen or permanent resident?</label><select id="cpr"><option value="">Select...</option><option>Yes</option><option>No</option></select></div>
+    <div><label for="clr">Security clearance</label><select id="clr"><option value="">Select...</option><option>None</option><option>Secret</option></select></div>
+  </form></body></html>`;
+
+  it('answers EEO and citizenship questions from the profile', () => {
+    const { doc, api } = loadEngine(EEO_FORM);
+    const fields = api.extractFields(doc);
+    const res = api.fillDeterministic(doc, fields, { ...SELF_ID, securityClearance: 'None' });
+    const val = (id: string) => {
+      const el = doc.getElementById(id) as HTMLSelectElement | HTMLInputElement;
+      return el.tagName === 'SELECT' ? (el as HTMLSelectElement).options[(el as HTMLSelectElement).selectedIndex]?.text : el.value;
+    };
+    expect(val('g')).toBe('Male');
+    expect(val('r')).toBe('Black or African American');
+    expect(val('r2')).toMatch(/African Canadian/);
+    expect(val('v')).toBe('I am not a protected veteran');
+    expect(val('d')).toMatch(/^No, I do not have a disability/);
+    expect(val('so')).toBe('Heterosexual');
+    expect(val('t')).toBe('No');
+    expect(val('p')).toBe('he/him');
+    expect(val('cc')).toBe('Canada');
+    expect(val('nat')).toBe('Canadian');
+    expect(val('usp')).toBe('No');
+    expect(val('ccan')).toBe('Yes');
+    expect(val('clr')).toBe('None');
+    // A Canadian citizen satisfies "citizen or permanent resident" of Canada.
+    expect(val('cpr')).toBe('Yes');
+    const g = fields.find((x: any) => x.id === 'g');
+    expect(res.details.find((d: any) => d.fieldId === g.fieldId)).toMatchObject({ kind: 'eeo', outcome: 'filled', reason: 'self-identification' });
+  });
+
+  it('leaves EEO and citizenship blank when the profile holds no answer', () => {
+    const { doc, api } = loadEngine(EEO_FORM);
+    const res = api.fillDeterministic(doc, api.extractFields(doc), PROFILE);
+    for (const id of ['g', 'r', 'v', 'd', 'so', 't', 'cc', 'clr']) {
+      expect((doc.getElementById(id) as HTMLSelectElement).value, id).toBe('');
+    }
+    expect((doc.getElementById('p') as HTMLInputElement).value).toBe('');
+    expect(res.details.filter((d: any) => d.kind === 'eeo' || d.kind === 'status_screen').every((d: any) => d.outcome !== 'filled')).toBe(true);
+  });
+
+  it('does not guess when the options are ambiguous or lack a match', () => {
+    const html = `<!doctype html><html><body><form>
+      <div><label for="r">Race</label><select id="r"><option value="">-</option><option>Black or African American (Not Hispanic)</option><option>Black or African American (Hispanic)</option></select></div>
+      <div><label for="g">Gender</label><select id="g"><option value="">-</option><option>Woman</option><option>Non-binary</option></select></div>
+    </form></body></html>`;
+    const { doc, api } = loadEngine(html);
+    const res = api.fillDeterministic(doc, api.extractFields(doc), SELF_ID);
+    expect((doc.getElementById('r') as HTMLSelectElement).value).toBe('');
+    expect((doc.getElementById('g') as HTMLSelectElement).value).toBe('');
+    expect(res.details.map((d: any) => d.outcome)).toEqual(['flagged', 'flagged']);
+  });
+
+  it('leaves a citizen-or-resident question about another country, and a bare residency question, to the user', () => {
+    const html = `<!doctype html><html><body><form>
+      <div><label for="a">Are you a US citizen or permanent resident?</label><select id="a"><option value="">-</option><option>Yes</option><option>No</option></select></div>
+      <div><label for="b">Are you a permanent resident?</label><select id="b"><option value="">-</option><option>Yes</option><option>No</option></select></div>
+    </form></body></html>`;
+    const { doc, api } = loadEngine(html);
+    const res = api.fillDeterministic(doc, api.extractFields(doc), SELF_ID);
+    expect((doc.getElementById('a') as HTMLSelectElement).value).toBe('');
+    expect((doc.getElementById('b') as HTMLSelectElement).value).toBe('');
+    expect(res.details.map((d: any) => d.outcome)).toEqual(['flagged', 'flagged']);
+  });
+
+  it('fills the commonly asked profile facts, and a GPA only when the form requires it', () => {
+    const html = `<!doctype html><html><body><form>
+      <div><label for="pn">Preferred first name</label><input id="pn" type="text"></div>
+      <div><label for="sc">School</label><input id="sc" type="text"></div>
+      <div><label for="fs">Field of study</label><input id="fs" type="text"></div>
+      <div><label for="gd">Graduation date</label><input id="gd" type="text"></div>
+      <div><label for="g1">GPA</label><input id="g1" type="text"></div>
+      <div><label for="g2">GPA *</label><input id="g2" type="text" required></div>
+      <div><label for="ce">Current company</label><input id="ce" type="text"></div>
+      <div><label for="hh">How did you hear about us?</label><select id="hh"><option value="">-</option><option>Referral</option><option>LinkedIn</option></select></div>
+      <div><label for="la">Are you 18 years of age or older?</label><select id="la"><option value="">-</option><option>Yes</option><option>No</option></select></div>
+      <div><label for="rl">Are you willing to relocate?</label><select id="rl"><option value="">-</option><option>Yes</option><option>No</option></select></div>
+      <div><label for="tz">Time zone</label><input id="tz" type="text"></div>
+      <div><label for="dl">Do you have a valid driver's license?</label><select id="dl"><option value="">-</option><option>Yes</option><option>No</option></select></div>
+      <div><label for="sr">Salary range</label><input id="sr" type="text"></div>
+      <div><label for="rf">Referred by</label><input id="rf" type="text"></div>
+    </form></body></html>`;
+    const { doc, api } = loadEngine(html);
+    api.fillDeterministic(doc, api.extractFields(doc), {
+      ...SELF_ID, preferredName: 'Mohamed', school: 'University of Alberta', fieldOfStudy: 'Computer Science',
+      graduationDate: 'June 2025', gpa: '2.954', currentEmployer: 'Freelance', howHeard: 'LinkedIn', legalAge: 'Yes',
+      willingToRelocate: 'Yes', timezone: 'Mountain Time (Edmonton)', driversLicense: 'Yes',
+      salaryRange: '$65,000 - $85,000 CAD', desiredComp: '$75,000 CAD',
+    });
+    const v = (id: string) => {
+      const el = doc.getElementById(id) as HTMLInputElement;
+      return el.tagName === 'SELECT' ? (el as unknown as HTMLSelectElement).options[(el as unknown as HTMLSelectElement).selectedIndex]?.text : el.value;
+    };
+    expect(v('pn')).toBe('Mohamed');
+    expect(v('sc')).toBe('University of Alberta');
+    expect(v('fs')).toBe('Computer Science');
+    expect(v('gd')).toBe('June 2025');
+    expect(v('g1')).toBe('');
+    expect(v('g2')).toBe('2.954');
+    expect(v('ce')).toBe('Freelance');
+    expect(v('hh')).toBe('LinkedIn');
+    expect(v('la')).toBe('Yes');
+    expect(v('rl')).toBe('Yes');
+    expect(v('tz')).toBe('Mountain Time (Edmonton)');
+    expect(v('dl')).toBe('Yes');
+    expect(v('sr')).toBe('$65,000 - $85,000 CAD');
+    expect(v('rf')).toBe('');
+  });
+
   it('leaves citizenship, nationality and clearance questions blank and flagged, never as a country field', () => {
     const html = `<!doctype html><html><body><form>
       <div class="field"><label for="coc">Country of citizenship</label><select id="coc"><option value="">Select...</option><option value="CA">Canada</option></select></div>
@@ -473,7 +601,7 @@ describe('extension/apply source hygiene', () => {
   const sources = fs.readdirSync(dir).filter((f) => f.endsWith('.js'));
 
   it('has the expected scripts', () => {
-    expect(sources.sort()).toEqual(['adapters.js', 'autopilot.js', 'content.js', 'engine.js']);
+    expect(sources.sort()).toEqual(['adapters.js', 'autopilot.js', 'content.js', 'engine.js', 'queue.js']);
   });
 
   for (const file of ['adapters.js', 'autopilot.js', 'content.js', 'engine.js']) {

@@ -21,7 +21,8 @@
         "https://*.indeed.com/*",
         "https://smartapply.indeed.com/*"
       ],
-      "js": ["apply/engine.js", "apply/adapters.js", "apply/autopilot.js", "apply/content.js"],
+      "js": ["apply/engine.js", "apply/adapters.js", "apply/autopilot.js",
+        "apply/queue.js", "apply/content.js"],
       "run_at": "document_idle",
       "all_frames": true
     }
