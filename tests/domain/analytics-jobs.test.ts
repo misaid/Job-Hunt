@@ -56,7 +56,6 @@ describe('jobOutreach', () => {
     });
     const lookup = jobOutreachLookup(input);
     for (const company of ['acme inc', 'Globex', 'Nowhere']) expect(lookup(company)).toEqual(jobOutreach(input, company));
-    // A caller may change what it gets back without touching the shared totals.
     Object.assign(lookup('Globex'), { contacted: 99 });
     expect(lookup('Globex').contacted).toBe(1);
   });

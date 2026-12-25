@@ -347,7 +347,6 @@ describe('runAgent', () => {
       message: { role: 'assistant', tool_calls: [{ id: 'call_7', function: { name: 'list_jobs', arguments: '{"status":"saved"}' } }] },
       usage: { promptTokens: 100, completionTokens: 10, costUsd: 0.001 },
     });
-    // Replaying the trace's responses as a script reproduces the run.
     const replay = fakeModel(responses.map((t) => ({ message: t.message, model: t.model, usage: t.usage }) as ModelTurn));
     const again = await run({ model: replay, bridge: fakeBridge({ list_jobs: '[]' }) });
     expect(again.summary.stop).toBe('done');

@@ -34,13 +34,11 @@ async function setup() {
   const bridge = await connectToolBridge(deps);
   bridges.push(bridge);
   const [a, b] = seed.people;
-  // Placeholder -> value in this store. Names and slugs are scrubbed too, so the fixture carries none.
   const vars: Record<string, string> = {
     '<person:1>': a!.id, '<person:2>': b!.id, '<campaign:1>': seed.campaignId, '<job:1>': seed.jobId,
     '<name:1>': 'Dana Rivera', '<name:2>': 'Sam Okafor', '<first:1>': 'Dana', '<first:2>': 'Sam',
     '<slug:1>': 'dana-rivera', '<slug:2>': 'sam-okafor',
   };
-  // Value -> placeholder, for scrubbing a trace written against this store.
   const tokens = Object.fromEntries(Object.entries(vars).map(([k, v]) => [v, k]));
   return { dir, deps, seed, bridge, vars, tokens };
 }

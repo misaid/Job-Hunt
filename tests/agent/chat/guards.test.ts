@@ -77,7 +77,6 @@ describe('humanizerGuard', () => {
     const approvals = deps.store.listApprovals();
     expect(approvals).toHaveLength(1);
     expect(approvals[0]!.payload.text).toBe(REWRITE);
-    // The change log records the humanized arguments.
     expect(readChanges(deps.config.dataDir)[0]!.args).toMatchObject({ text: REWRITE });
   });
 
@@ -310,7 +309,6 @@ describe('change log capping never leaks part of a secret', () => {
     const end = readChanges(deps.config.dataDir)[0]!;
     expect(end.summary).toMatch(/^Moved x+\[key\]y+… \[truncated, \d+ bytes\]$/);
     expectNoKeyFragment(logFile(deps));
-    // The same order for any summary-length text.
     const text = logText(`${'s'.repeat(2040)}${KEY}`, [KEY]);
     expectNoKeyFragment(text);
     expect(text).toContain('[key]');

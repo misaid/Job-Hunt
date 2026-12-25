@@ -1329,7 +1329,6 @@
 
   function fill() {
     if (!profile || blocked) return;
-    // Re-read the page so ids and "already filled" are current.
     scanned = engine.extractFields(document);
     var res = engine.fillDeterministic(document, scanned, profile);
     outcomes = new Map();

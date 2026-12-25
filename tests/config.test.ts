@@ -38,7 +38,6 @@ describe('loadConfig', () => {
     expect(loadConfig({} as NodeJS.ProcessEnv).jobhuntDir.endsWith('/.jobhunt')).toBe(true);
     expect(loadConfig({ JOBHUNT_DIR: '  ' } as NodeJS.ProcessEnv).jobhuntDir.endsWith('/.jobhunt')).toBe(true);
     expect(loadConfig({ JOBHUNT_DIR: '/tmp/jh' } as NodeJS.ProcessEnv).jobhuntDir).toBe('/tmp/jh');
-    // Distinct from the MCP data dir.
     expect(loadConfig({ LINKEDIN_MCP_DATA_DIR: '/tmp/x' } as NodeJS.ProcessEnv).jobhuntDir).not.toBe('/tmp/x');
   });
 

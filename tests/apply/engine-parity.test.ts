@@ -27,7 +27,6 @@ const LABELS: string[] = [
   'Why do you want to work here?', 'What interests you about this role?', 'Tell us about yourself', 'Anything else you would like to add?', 'Additional information',
   'Describe a challenge you overcame', 'Favourite colour', 'How did you hear about us?', 'Referred by', 'Preferred pronouns', 'Salary', 'Pronouns *:', '', '   ',
   'Número de teléfono', 'Prénom', 'E‑mail',
-  // Final-review cases: citizenship / clearance screens, EEO wording, and words that used to mis-match.
   'Country of citizenship', 'Nationality', 'Security clearance - country', 'Citizenship', 'Are you a U.S. person?', 'US person', 'ITAR status',
   'Export control classification', 'Do you hold an active security clearance?',
   'Veteran status (state)', 'What is your gender? (as on legal name documents)', 'State your salary expectations', 'Mobile app experience',

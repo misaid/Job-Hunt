@@ -129,7 +129,6 @@ describe('GET /api/apply/context', () => {
     expect(body.artifacts).toMatchObject({ status: 'ambiguous', reason: 'no folder is tied to this job; confirm the folder' });
     expect(body.artifacts.candidates.map((c: { dir: string }) => c.dir)).toEqual(['acme-2026-12-01']);
     expect(body.artifacts.resumeFile).toBeUndefined();
-    // With no job, the page guess is used.
     const guess = await (await get(s, '/api/apply/context?company=WrongCo')).json();
     expect(guess.artifacts).toMatchObject({ status: 'matched', confidence: 'company', dir: 'wrongco-2026-12-01' });
   });
@@ -270,7 +269,6 @@ describe('POST /api/apply/drafts/enqueue', () => {
     // A job is known but no folder declares it: the company folder is only a guess, so no context.
     const guessed = (await (await post(s, '/api/apply/drafts/enqueue', { jobId: job.id, url: job.url, company: 'Acme', roleTitle: 'Dev', fields: [field('a')] })).json()).queued[0];
     expect(guessed.context).toEqual({ profileFacts: [], resumeBullets: [] });
-    // The user confirmed the folder in the panel.
     const confirmed = (await (await post(s, '/api/apply/drafts/enqueue', { jobId: job.id, url: job.url, company: 'Acme', roleTitle: 'Dev', dir: 'acme-2026-12-01', fields: [field('b')] })).json()).queued[0];
     expect(confirmed.context).toMatchObject({ resumeBullets: ['- Built APIs'], coverLetterExcerpt: 'Dear Acme' });
     // No job at all: a company-only match is never trusted, and nothing is queued without a saved description.
@@ -311,7 +309,6 @@ describe('POST /api/apply/drafts/enqueue', () => {
     expect(blank.status).toBe(409);
     expect(await blank.json()).toMatchObject({ code: 'JOB_DESCRIPTION_MISSING', jobId: bare.id });
     expect(store().listApplyDraftRequests()).toHaveLength(0);
-    // Saving the description opens the gate.
     store().setJobDescription(bare.id, 'Build backend services.');
     const ok = await post(s, '/api/apply/drafts/enqueue', { jobId: bare.id, url: bare.url, company: 'Acme', roleTitle: 'Dev', fields: [WHY] });
     expect(ok.status).toBe(200);
@@ -408,7 +405,6 @@ describe('drafts list, accept and reject', () => {
     expect(await edited.json()).toMatchObject({ status: 'accepted', draft: 'My own words.', needsReview: false, humanized: false, edited: true });
     expect(store().getApplyDraftRequest(id2)).toMatchObject({ humanized: false, edited: true });
 
-    // The same text as the draft is not an edit.
     const id3 = (await (await post(s, '/api/apply/drafts/enqueue', { url: 'https://q.example', company: 'A', roleTitle: 'B', fields: [WHY] })).json()).queued[0].id as string;
     review(id3);
     const same = await (await post(s, '/api/apply/drafts/accept', { id: id3, text: ' I like the product. ' })).json();

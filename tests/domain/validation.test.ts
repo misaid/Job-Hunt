@@ -29,7 +29,6 @@ describe('assertNoteValid', () => {
   });
 
   it('refuses a note that still carries a template token', () => {
-    // Brackets are now rejected earlier as forbidden characters; the placeholder lock still holds on its own.
     expect(() => assertNoUnresolvedPlaceholders('Hi [name], would love to connect.', 'connection note'))
       .toThrowError(/unfilled placeholder/);
   });

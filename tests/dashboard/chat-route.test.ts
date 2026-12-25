@@ -291,7 +291,6 @@ describe('chat messages', () => {
     expect(traceLines.at(-1)!.type).toBe('finish');
     expect((await call(ctx.s, 'GET', `/api/chat/chats/${id}/runs/r_0000000000000000/trace`)).status).toBe(404);
 
-    // The second message carries the first exchange as history.
     const ctx3 = await startWith(deps, [now(textTurn('Yes.'))]);
     const second = await call(ctx3.s, 'POST', `/api/chat/chats/${id}/messages`, { text: 'Done?' });
     expect(second.status).toBe(202);

@@ -358,12 +358,10 @@ describe('mergeConversation keeps what the stored mirror already says about a me
     const unconfirmed = send('s1', 'Hi Sam', '2026-11-24T12:00:00.000Z', { outcome: 'error', error: 'unconfirmed' });
     const first = mergeConversation([], [i('Hey'), o('Hi Sam')], [], { reachedTop: true });
     expect(first.messages[1]).toMatchObject({ source: 'linkedin' });
-    // Anchored re-read: the outside message is inside the anchor run and is scraped again.
     const again = mergeConversation(first.messages, [i('Hey'), o('Hi Sam')], [unconfirmed], { reachedTop: true });
     expect(again.messages[1]).toMatchObject({ source: 'linkedin' });
     expect(again.messages[1]!.interactionId).toBeUndefined();
     expect(again.linked).toEqual([]);
-    // A whole replacement behaves the same.
     const replaced = mergeConversation(first.messages, [i('Hey'), i('New'), o('Hi Sam')], [unconfirmed], { reachedTop: true });
     expect(replaced.messages[2]).toMatchObject({ source: 'linkedin' });
     expect(replaced.linked).toEqual([]);

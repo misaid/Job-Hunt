@@ -379,7 +379,6 @@ describe('safety across every adapter', () => {
   });
 });
 
-// ------------------------------------------------------------------ panel (content.js)
 
 async function flush(): Promise<void> {
   for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
@@ -448,7 +447,6 @@ describe('apply panel with adapters', () => {
       expect(btn(doc, 'Fill mapped fields').disabled).toBe(true);
       expect(btn(doc, 'Attach resume').disabled).toBe(true);
       expect(btn(doc, 'Attach cover letter').disabled).toBe(true);
-      // Even a forced click does nothing, from the page or as a user action on the disabled button.
       btn(doc, 'Fill mapped fields').dispatchEvent(new win.MouseEvent('click', { bubbles: true }));
       userClick(doc, btn(doc, 'Fill mapped fields'));
       expect((doc.getElementById('e') as HTMLInputElement | null)?.value ?? '').toBe('');

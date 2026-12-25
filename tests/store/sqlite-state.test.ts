@@ -45,21 +45,18 @@ describe('SqliteStateStore', () => {
     store.update((doc) => { for (const id of ['a', 'b', 'c', 'd']) doc.interactions.push(interaction(id)); });
     expect(ids(new SqliteStateStore(dbPath))).toEqual(['a', 'b', 'c', 'd']);
 
-    // removal + append keeps relative order
     store.update((doc) => {
       doc.interactions.splice(1, 1);
       doc.interactions.push(interaction('e'));
     });
     expect(ids(new SqliteStateStore(dbPath))).toEqual(['a', 'c', 'd', 'e']);
 
-    // reorder and insert in the middle
     store.update((doc) => {
       doc.interactions.reverse();
       doc.interactions.splice(2, 0, interaction('x'));
     });
     expect(ids(new SqliteStateStore(dbPath))).toEqual(['e', 'd', 'x', 'c', 'a']);
 
-    // in-place edit keeps position
     store.update((doc) => { doc.interactions[1]!.text = 'edited'; });
     const reloaded = new SqliteStateStore(dbPath).doc().interactions;
     expect(reloaded.map((i) => i.id)).toEqual(['e', 'd', 'x', 'c', 'a']);

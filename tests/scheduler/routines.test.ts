@@ -131,7 +131,6 @@ describe('connection_review rotation', () => {
     expect(summaries[1]).toMatch(/5 not checked this run/);
     expect(deps.store.listPeople().every((p) => p.lastVerifiedAt !== undefined)).toBe(true);
 
-    // Once everyone has been checked, the oldest-verified come round again first.
     set('2026-11-08T09:00:00.000Z');
     await tickOnce(deps, routines);
     expect(checkedBatches[3]).toEqual(checkedBatches[0]);
@@ -248,7 +247,6 @@ describe('draft_generation', () => {
     expect(next.draftIds).toEqual([]);
     expect(next.notify).toBeUndefined();
 
-    // Clearing the draft makes the person eligible again.
     set('2026-11-06T09:05:00.000Z');
     deps.store.appendInteraction({ type: 'draft_cleared', personId: dana.id, campaignId });
     set('2026-11-06T09:10:00.000Z');

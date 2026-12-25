@@ -111,7 +111,6 @@ describe('person context', () => {
     clock = new Date(NOW.getTime() + 6 * 3_600_000 - 1);
     await refreshPersonContext(deps, personId);
     expect(reads).toHaveLength(1);
-    // force overrides the throttle.
     await refreshPersonContext(deps, personId, { force: true });
     expect(reads).toHaveLength(2);
     expect(tmp.store.getPerson(personId).contextAttemptedAt).toBe(clock.toISOString());

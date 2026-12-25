@@ -3,7 +3,6 @@ import path from 'node:path';
 
 const root = path.resolve(__dirname, '../..');
 
-/** Wiki pages in reading order. The detailed docs moved from the README into docs/wiki. */
 const WIKI_PAGES = [
   'Home', 'Getting-Started', 'The-Jobhunt-Flow', 'Dashboard', 'Humanizer-and-Variants', 'Background-Service',
   'Remote-Access', 'Troubleshooting', 'Outreach-Tools', 'Safety-Model', 'Development', 'Brand', 'Credits-and-Licenses',

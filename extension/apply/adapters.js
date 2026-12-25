@@ -29,7 +29,6 @@
     return String(s || '').replace(/\s+/g, ' ').trim().slice(0, MAX_LABEL);
   }
 
-  /** Text of a node without the text of any form controls nested in it. */
   function textWithoutControls(node) {
     if (!node) return '';
     var clone = node.cloneNode(true);
@@ -38,7 +37,6 @@
     return cleanText(clone.textContent);
   }
 
-  /** Parent element, stepping out of an open shadow root onto its host. */
   function parentOf(n) {
     if (n.parentElement) return n.parentElement;
     var root = typeof n.getRootNode === 'function' ? n.getRootNode() : null;
@@ -62,7 +60,6 @@
     return true;
   }
 
-  /** Every element under root, in document order, descending into OPEN shadow roots. */
   function deepElements(root, acc, depth) {
     var all = root.querySelectorAll('*');
     for (var i = 0; i < all.length; i++) {
@@ -87,7 +84,6 @@
     return true;
   }
 
-  /** Text of the first matching element in scope that does not contain `el`. */
   function firstText(scope, selector, el) {
     var found = scope.querySelectorAll(selector);
     for (var i = 0; i < found.length; i++) {
@@ -226,7 +222,7 @@
     return '';
   }
 
-  /** Site-known facts about a control: required, self-identification (eeo), or screening, whose work authorization answers are always left to the person. */
+  /** Site-known facts about a control: required, self-identification (eeo), or screening. */
   function fieldFacts(el, doc) {
     var ats = atsFor(hostnameOf(doc, null));
     if (ats === 'indeed') {
@@ -298,7 +294,6 @@
     return '';
   }
 
-  /** The largest ancestor that holds no other question's control. */
   function questionBlock(el) {
     var type = String(el.getAttribute('type') || '').toLowerCase();
     var choice = type === 'radio' || type === 'checkbox';
@@ -317,7 +312,6 @@
     return block;
   }
 
-  /** The first paragraph in the block before the control that is not part of an option. */
   function titleBefore(block, el) {
     var found = block.querySelectorAll('p, legend, h3, h4');
     for (var i = 0; i < found.length; i++) {
@@ -377,7 +371,6 @@
     return cleanText(out);
   }
 
-  /** Visible page text (no scripts or styles, not our own panel), capped. */
   function pageText(doc) {
     var body = doc.body;
     var out = String(doc.title || '');

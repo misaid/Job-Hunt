@@ -80,7 +80,6 @@ describe('shutdown drains an in-flight send', () => {
     expect(second).toBe(first);
     await new Promise((res) => setTimeout(res, 40));
     expect(order).toEqual(['beginDrain']);
-    // New work during the drain is refused before anything is consumed.
     const r2 = { approvalId: 'none', personId, textHash: 'x' };
     await expect(deps.browser.sendMessage('dana', 'other', 'Dana Reed')).rejects.toMatchObject({ code: 'SHUTTING_DOWN' });
     await expect(a.send(r2)).rejects.toBeTruthy();
@@ -114,7 +113,6 @@ describe('shutdown drains an in-flight send', () => {
     const p = await prepareMessage(deps, { personId, text: 'Late message' });
     await expect(sendMessage(deps, { approvalId: p.approvalId })).rejects.toMatchObject({ code: 'SHUTTING_DOWN' });
     expect(sent).toEqual([]);
-    // Not recorded as an ambiguous write: nothing reached the browser.
     expect(deps.store.listInteractions({ personId, type: 'message_sent' })).toEqual([]);
   });
 

@@ -47,18 +47,14 @@ describe('pickMediaImageIndex', () => {
     const companyCover = 'https://media.licdn.com/dms/image/v2/C4E1BAQHwyKHqkCLY3A/company-background_10000/0/1630610106623';
     const companyLogo = 'https://media.licdn.com/dms/image/v2/C560BAQGZvLCLYiM_Ag/company-logo_200_200/0/1630610106623';
 
-    // Cover should never win.
     expect(pickMediaImageIndex([coverProfile, avatar])).toBe(1);
     expect(pickMediaImageIndex([avatar, coverProfile])).toBe(0);
 
-    // Logo should win over cover.
     expect(pickMediaImageIndex([companyCover, companyLogo])).toBe(1);
     expect(pickMediaImageIndex([companyLogo, companyCover])).toBe(0);
 
-    // Profile photo should win over cover.
     expect(pickMediaImageIndex([coverProfile, avatar, 'about:blank'])).toBe(1);
 
-    // All rejected -> undefined.
     expect(pickMediaImageIndex([coverProfile, companyCover])).toBeUndefined();
   });
 
@@ -69,7 +65,6 @@ describe('pickMediaImageIndex', () => {
   it('prefers company-logo over profile photos when kind is company', () => {
     const profilePhoto = 'https://media.licdn.com/dms/image/v2/D5603AQGyVnTJ1wWd0A/profile-displayphoto-shrink_100_100/0/1749779253523';
     const companyLogo = 'https://media.licdn.com/dms/image/v2/C560BAQGZvLCLYiM_Ag/company-logo_200_200/0/1630610106623';
-    // Profile photo appears first, but company-logo should win for company kind.
     expect(pickMediaImageIndex([profilePhoto, companyLogo], 'company')).toBe(1);
     expect(pickMediaImageIndex([companyLogo, profilePhoto], 'company')).toBe(0);
   });

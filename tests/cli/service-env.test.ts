@@ -137,7 +137,6 @@ describe.each([
     expect(out).toContain('LINKEDIN_MCP_ALLOWED_HOSTS');
     expect(out).toContain('JOBHUNT_DIR');
     expect(out).toContain('--reset-env');
-    // Values are echoed by name only.
     expect(out).not.toContain('box.example.ts.net');
   });
 
@@ -192,7 +191,6 @@ describe.each([
     const broken = fs.readFileSync(file, 'utf8');
     await expect(make(makeIo(), { PATH: '/usr/bin' }).install()).rejects.toThrow(/--reset-env/);
     expect(fs.readFileSync(file, 'utf8')).toBe(broken);
-    // The escape hatch works.
     await make(makeIo(), { PATH: '/usr/bin' }).install({ resetEnv: true });
     expect(unitEnv(platform)).toEqual({ PATH: '/usr/bin' });
   });

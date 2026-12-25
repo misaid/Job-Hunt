@@ -25,7 +25,6 @@ describe('variants', () => {
     const moved = tmp.store.saveVariant({ id: created.id, name: 'a', stage: 'follow_up', template: '' });
     expect(moved.code).toBe('M1');
     expect(tmp.store.saveVariant({ name: 'b', stage: 'follow_up', template: '' }).code).toBe('F1');
-    // M1 is still held by the moved variant, so a new first message is M2.
     expect(tmp.store.saveVariant({ name: 'c', stage: 'first_message', template: '' }).code).toBe('M2');
   });
 

@@ -62,7 +62,6 @@ describe('apply panel (content.js)', () => {
     expect(button(doc, 'Fill mapped fields').disabled).toBe(false);
     win.eval(CONTENT_SRC);
     expect(doc.querySelectorAll('#jobhunt-apply-panel')).toHaveLength(1);
-    // Nothing the closure holds leaks onto window.
     expect(Object.keys(win).filter((k) => /profile|artifacts/i.test(k))).toEqual([]);
   });
 
@@ -164,7 +163,6 @@ describe('apply panel (content.js)', () => {
   });
 });
 
-// ---------------------------------------------------------------- application record, queue and review
 
 const APPLY_FORM = `<!doctype html><html><head><title>Senior Dev - Acme Corp</title><meta property="og:site_name" content="Acme Corp"></head><body>
 <form id="app">
@@ -301,7 +299,6 @@ describe('apply panel application record and draft queue', () => {
     await flush();
     const body = ops('application')[0].body;
     expect(body).toMatchObject({ id: 'app_9', jobId: 'job_7', company: 'Acme Inc', roleTitle: 'Platform Engineer' });
-    // An existing record keeps the status the person gave it.
     expect(body.status).toBeUndefined();
     expect(ops('enqueue')[0].body).toMatchObject({ applicationId: 'app_9', jobId: 'job_7', company: 'Acme Inc', roleTitle: 'Platform Engineer' });
   });
@@ -450,7 +447,6 @@ describe('apply panel draft polling and review', () => {
     press(win, button(doc, 'Insert into form'));
     await flush();
     expect(val(doc, 'why')).toBe('Because the mission fits me well.');
-    // The draft stays flagged until it is accepted.
     expect(card.textContent).toContain('REVIEW REQUIRED');
     expect(rootOf(doc).querySelector('.jh-fields')!.textContent).toContain('REVIEW REQUIRED');
     expect(pageClicks).toEqual([]);
@@ -562,7 +558,6 @@ describe('apply panel artifact override', () => {
     expect(panelText(doc)).toContain('Matched folder acme-2026-12-01 (exact)');
     expect(button(doc, 'Use this folder').parentElement!.hidden).toBe(true);
 
-    // The choice sticks through a rescan.
     press(win, button(doc, 'Rescan'));
     await flush();
     expect(ops('context')[2].query).toMatchObject({ dir: 'acme-2026-12-01' });
@@ -625,7 +620,6 @@ describe('apply panel isolation and user-only events', () => {
     const win = dom.window as any;
     stubFileApis(win);
     win.chrome = { runtime: { id: 'ext-id', sendMessage: vi.fn(async () => ({ ok: false, error: { message: 'x' } })) } };
-    // A page element named like the flag is not the flag.
     win.document.body.insertAdjacentHTML('beforeend', '<div id="__JOBHUNT_TEST__"></div>');
     win.eval(ENGINE_SRC);
     win.eval(CONTENT_SRC);
@@ -671,7 +665,6 @@ describe('apply panel isolation and user-only events', () => {
     expect(ops('context')).toHaveLength(1);
     expect(panelText(doc)).not.toContain('Filled');
 
-    // The same buttons work for a real user action.
     press(win, button(doc, 'Fill mapped fields'));
     await flush();
     expect(val(doc, 'first_name')).toBe('Adaline');
@@ -727,7 +720,6 @@ describe('apply panel folder confirmation', () => {
     await flush();
     expect(ops('enqueue')).toHaveLength(1);
     expect(ops('enqueue')[0].body.dir).toBeUndefined();
-    // A new written-answer box appears after the user confirmed the folder.
     press(win, button(doc, 'Use this folder'));
     await flush();
     doc.getElementById('app')!.insertAdjacentHTML('beforeend', '<div class="field"><label for="more">Anything else you would like to add?</label><textarea id="more"></textarea></div>');

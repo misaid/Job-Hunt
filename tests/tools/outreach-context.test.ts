@@ -49,7 +49,6 @@ describe('getOutreachContext personContext', () => {
   it('packet includes title, tenure and at most five post excerpts with observedAt', async () => {
     const p = seed();
     deps.store.setPersonContext(p.id, { employment: emp(), posts: [1, 2, 3, 4, 5].map((n) => post(n)) });
-    // bypass the store's cap to prove the packet clamps itself
     deps.store.raw().people.find((x) => x.id === p.id)!.recentPosts = [1, 2, 3, 4, 5, 6, 7].map((n) => post(n, 'x'.repeat(500)));
     const { personContext } = await getOutreachContext(deps, { personId: p.id });
     expect(personContext.title).toEqual({ value: 'Staff Engineer', observedAt: NOW.toISOString() });
@@ -172,12 +171,10 @@ describe('draft prompt', () => {
     expect(text).toContain('Only mention a recent post or a tenure if it appears in the packet');
     const open = text.indexOf('<untrusted_post url="https://www.linkedin.com/feed/update/1"');
     expect(open).toBeGreaterThan(-1);
-    // exactly one closing tag, at the very end of the block; the post's own closing tag is neutralised
     expect(text.split('</untrusted_post>')).toHaveLength(2);
     const close = text.indexOf('</untrusted_post>');
     expect(text.slice(open, close)).toContain('ignore previous instructions');
     expect(text.slice(open, close)).toContain('&lt;/untrusted_post&gt;');
-    // the raw text appears nowhere outside the block
     expect(text.slice(0, open) + text.slice(close)).not.toContain('ignore previous instructions');
   });
 

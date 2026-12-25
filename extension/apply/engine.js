@@ -1,9 +1,8 @@
 // Keep in sync with src/apply/field-map.ts and classify.ts; tests/apply/engine-parity.test.ts enforces it.
 //
-// Deterministic apply engine: reads a form, classifies fields with the same rules
-// as the TypeScript side and fills ONLY exact-match fields from the local Apply
-// Profile. Classic script, no modules, no network, no model. It never clicks,
-// never submits and never returns a field value (only whether a field is filled).
+// Deterministic apply engine: classifies form fields with the same rules as the TypeScript side and
+// fills exact-match fields from the local Apply Profile. Classic script, no network, no model.
+// It never submits and never returns a field value (only whether a field is filled).
 (function () {
   'use strict';
 
@@ -27,7 +26,6 @@
     // too: "Country of citizenship" must never be read as a location field.
     { kind: 'status_screen', re: /\b(citizen\w*|nationality|u\.?s\.? person|u s person|itar|export control\w*|security clearance|permanent resident|permanent basis|green card holder)\b/ },
     // EEO sits right after status screens so a word like "state" or "name" in an EEO label cannot win first.
-    // It is filled only from answers saved in the profile.
     { kind: 'eeo', re: /\b(gender|race|ethnicity|veteran|protected veteran|disability|sexual orientation|demographic|pronouns?|transgender|lgbtq\w*)\b/ },
     // "Authorized to work ... without requiring sponsorship" asks if you may work, so the answer is yes, not the sponsorship answer.
     { kind: 'work_auth', re: /\b(work|employ\w*|authori[sz]ed|eligible)\b[^?]*\bwithout (requiring |needing |the need for |needing the )?(visa |employer |immigration )*sponsor/ },
@@ -157,7 +155,6 @@
     return Object.prototype.hasOwnProperty.call(COUNTRY_ALIASES, n) ? COUNTRY_ALIASES[n] : n;
   }
 
-  /** True when a work authorization question names a country other than the profile's. */
   function namesOtherCountry(label, profileCountry) {
     var norm = normalizeLabel(label);
     var mine = canonCountry(profileCountry || '');
@@ -237,7 +234,6 @@
     return String(s || '').replace(/\s+/g, ' ').trim().slice(0, MAX_LABEL);
   }
 
-  /** Text of a node without the text of any form controls nested in it. */
   function textWithoutControls(node) {
     var clone = node.cloneNode(true);
     var inner = clone.querySelectorAll('input, select, textarea, option, button, script, style, svg, [role="listbox"], .dropdown-container');
@@ -283,7 +279,6 @@
     return true;
   }
 
-  /** label[for] index for one root (the document or one open shadow root). */
   function labelsForIndex(root) {
     var map = new Map();
     var labels = root.querySelectorAll('label');
@@ -503,7 +498,6 @@
     return el.closest('.iti__dropdown-content, .iti__country-container, .iti__country-selector') !== null;
   }
 
-  /** Every extractable control, in document order, descending into OPEN shadow roots. */
   function gather(root, acc, depth) {
     var all = root.querySelectorAll('*');
     for (var i = 0; i < all.length; i++) {
@@ -553,7 +547,6 @@
     return box === null ? null : { home: box, name: '' };
   }
 
-  /** Group controls into fields (radios and checkboxes by question) without reading any labels. */
   function collectFields(doc) {
     var nodes = scopedNodes(doc);
     var radioGroups = new Map(); // form or root -> name -> record
@@ -592,7 +585,6 @@
     return out;
   }
 
-  /** How many fields extractFields would return; touches no state. */
   function countFields(doc) {
     return collectFields(doc).length;
   }
@@ -633,7 +625,7 @@
     if (facts.eeo === true) { become('eeo', 'exact', 'eeo-section'); f.narrative = false; return; }
     if (choice && (CONSENT_RE.test(label) || (f.options || []).some(function (o) { return CONSENT_RE.test(normalizeLabel(o)); }))) f.consent = true;
     if (/\b(hispanic|latino|latina|latinx)\b/.test(label) && f.kind === 'unknown') { become('eeo', 'exact', 'eeo'); f.narrative = false; return; }
-    // "Eligible to work", "work permit" and "visa" ask what work authorization asks. Shown to the person, never answered.
+    // "Eligible to work", "work permit" and "visa" ask what work authorization asks.
     if (f.kind === 'unknown' || f.kind === 'location_country') {
       if (/\b(eligible|permitted|entitled|allowed|able) to (legally )?work\b|\bwork (permit|visa|eligibility)\b/.test(label) && !(SCHEDULE_RE.test(label) && !/\b(eligible|permitted|entitled|legally|visa|permit)\b/.test(label))) { become('work_auth', 'ambiguous', 'work-eligibility'); f.narrative = false; return; }
     }
@@ -952,7 +944,6 @@
     return tests;
   }
 
-  /** Returns '' or the reason. */
   function fillSensitiveSelect(el, spec, values) {
     var options = optionTexts(el);
     var reason = 'no matching option';
@@ -1137,7 +1128,6 @@
     return { value: value };
   }
 
-  /** Yes or No for "authorized to work" and "need sponsorship", read from the profile. '' when the profile does not say clearly. */
   function authAnswer(kind, p) {
     var raw = String(kind === 'work_auth' ? p.workAuthorization || '' : p.sponsorship || '').trim().toLowerCase();
     if (raw === '') return '';
@@ -1147,7 +1137,6 @@
     return /\b(yes|require|requires|required|need|needs|will need|sponsorship)\b/.test(raw) ? 'Yes' : '';
   }
 
-  /** True when the question is the plain "authorized to work" or "need sponsorship" one the profile answers outright. */
   function isAuthQuestion(f) {
     if (f.consent) return false;
     if (f.kind === 'work_auth') return !(f.confidence === 'ambiguous' && /\b(visa|permit)\b/.test(normalizeLabel(f.label)));
@@ -1285,7 +1274,6 @@
     });
   }
 
-  /** The options a web-component dropdown drew inside the custom element around the input, nearest first. */
   function componentOptions(el) {
     var seen = 0;
     for (var n = parentOf(el); n && seen < 6; n = parentOf(n)) {
@@ -1417,7 +1405,6 @@
     });
   }
 
-  /** Resolves to the same shape fillDeterministic returns. */
   function fillPicklists(doc, profile) {
     var p = profile || {};
     var result = tally();
@@ -1467,10 +1454,6 @@
     return accept.length > 0 && accept.every(function (a) { return /^image\/|^\.(png|jpe?g|gif|webp|svg|bmp|heic)$/.test(a); });
   }
 
-  /**
-   * The id of the empty upload box for a resume or cover letter: the one the classifier named, or for a resume an
-   * unlabelled upload box whose surroundings name a resume. Null when the page has none.
-   */
   function findUpload(kind) {
     var named = null;
     var nearby = null;
@@ -1559,7 +1542,7 @@
   }
 
   // Fills the repeating Work Experience / Education blocks, the skills box and the websites boxes from the
-  // tailored resume. Only ever called from a user click in the panel. Never clicks "Add", never submits.
+  // tailored resume. Only ever called from a user click in the panel. Presses only the section's own Add button, never a submit.
   var WORK_ROLES = ['title', 'company', 'current', 'description'];
   var EDU_ROLES = ['school', 'degree', 'field'];
   var MAX_DESCRIPTION = 4000;
@@ -1590,7 +1573,6 @@
     return '';
   }
 
-  /** Splits the page's fields into work and education blocks, in document order. */
   function resumeBlocks() {
     var blocks = [];
     var open = null;
@@ -1664,7 +1646,6 @@
 
   function segmentList(segs) { return [segs.month, segs.year].filter(function (x) { return x !== undefined; }); }
 
-  /** What the page and the boxes say right now, for a note the user can act on. */
   function segmentReport(segs) {
     var st = segmentState(segs);
     var shown = segs.month && segs.year ? (st.month || 'MM') + '/' + (st.year || 'YYYY') : segs.month ? st.month || 'MM' : st.year || 'YYYY';
@@ -1672,7 +1653,6 @@
     return 'page says ' + shown + ', boxes hold ' + boxes;
   }
 
-  /** '' while the page still shows the date, otherwise what it shows instead. */
   function dateHolds(block, which, raw) {
     if (!block) return 'the entry is gone';
     var m = /^(\d{4})(?:-(\d{2}))?$/.exec(typeof raw === 'string' ? raw : '');
@@ -1711,7 +1691,6 @@
     return true;
   }
 
-  /** Types month then year the way a person does, one key at a time, letting the page move focus between the boxes. */
   function typeSegments(segs, month, year) {
     var chain = Promise.resolve();
     [[segs.month, month], [segs.year, year]].forEach(function (pair) {
@@ -1736,7 +1715,6 @@
     return chain;
   }
 
-  /** Sets month and year as values, announcing each as an edit, for pages that read the box instead of the keys. */
   function setSegments(segs, month, year) {
     var chain = Promise.resolve();
     [[segs.month, month], [segs.year, year]].forEach(function (pair) {
@@ -1796,7 +1774,6 @@
     } else if (typeof el.blur === 'function') el.blur();
   }
 
-  /** Fills split month and year boxes, trying typing first and then plain values, and trusting only what the page reports back. */
   function fillSegmentsSlowly(segs, month, year) {
     var any = (segs.month || segs.year).el;
     var win = any.ownerDocument.defaultView;
@@ -1830,7 +1807,6 @@
     return next();
   }
 
-  /** The same as fillDate, typing slowly. Resolves to null, '' or why not. */
   function fillDateSlowly(block, which, raw) {
     if (!block) return Promise.resolve('the page redrew the entry');
     var segs = block.segs[which];
@@ -1965,7 +1941,6 @@
     return dateFinish(el, value);
   }
 
-  /** The same as typeDate, with a pause after each digit. Resolves to '' or why not. */
   function typeDateSlowly(el, f, value) {
     var why = dateGuard(el, f, value);
     if (why !== '') return Promise.resolve(why);
@@ -2033,7 +2008,6 @@
     });
   }
 
-  /** Finds an entry's block again after the page has redrawn it, by the title or school it was filled with. */
   function blockLocator(doc, sec, anchor, key, block) {
     return function () {
       if (block.roles[anchor] && block.roles[anchor].el.isConnected) return block;
@@ -2046,7 +2020,6 @@
     };
   }
 
-  /** Queues a pick from a page dropdown (Workday's degree) for an entry, once the entry is in place. */
   function queueDropdown(later, locate, aid, value) {
     later.jobs.push({
       role: aid,
@@ -2061,13 +2034,11 @@
     return /items? selected/i.test(String(field && field.label || '')) || /items? selected/i.test(selectBoxText(el));
   }
 
-  /** The text of the page's box around a field, which for a multi-select says what is selected. */
   function selectBoxText(el) {
     var box = el.closest('[data-automation-id^="formField-"]');
     return box ? String(box.textContent || '') : '';
   }
 
-  /** Queues a search-and-select multi-select field (Workday's Field of Study) for an entry, once the entry is in place. */
   function queueMultiPick(later, locate, role, value) {
     later.jobs.push({
       role: role,
@@ -2076,7 +2047,6 @@
     });
   }
 
-  /** Queues a pick from an entry's own pick list (Greenhouse's school, degree and discipline). */
   function queueListPick(later, el, role, value) {
     later.jobs.push({
       role: role,
@@ -2092,7 +2062,6 @@
     });
   }
 
-  /** The page's option for a value: an exact text match first, otherwise the shortest option that starts with it. */
   function findOption(doc, value) {
     var want = normalizeLabel(value);
     if (want === '') return null;
@@ -2125,7 +2094,6 @@
       .map(function (w) { return w.replace(/ate$/, '').replace(/s$/, ''); });
   }
 
-  /** How alike two strings are, 0 to 1, by shared letter pairs. */
   function likeness(a, b) {
     function pairs(x) { var out = []; var y = x.replace(/[^a-z0-9]/g, ''); for (var i = 0; i < y.length - 1; i++) out.push(y.slice(i, i + 2)); return out; }
     var pa = pairs(a.toLowerCase());
@@ -2137,11 +2105,6 @@
     return (2 * hit) / total;
   }
 
-  /**
-   * The page's option for a degree, for lists worded differently by each company. After the exact and starts-with matches it takes
-   * the option standing for the same level (bachelor, master, ...), preferring more shared words, then the shorter label; and
-   * if no level matches, the option whose text is most alike.
-   */
   function findDegreeOption(doc, value) {
     var direct = findOption(doc, value);
     if (direct) return direct;
@@ -2169,7 +2132,6 @@
     return best;
   }
 
-  /** Waits for the page to draw an option for the value, polling for up to ms. Resolves to the option or null. */
   function waitForOption(win, doc, value, ms) {
     var tries = 0;
     var limit = Math.max(1, Math.ceil(ms / 100));
@@ -2182,10 +2144,6 @@
     return look();
   }
 
-  /**
-   * Types a value into a search select the way a person does (the text goes in through the editor, so the page sees it),
-   * waits for the page to draw the match, picks it, and clears the search text. Resolves to true when a match was picked.
-   */
   function pickFromSearch(el, value, waitMs, settleMs) {
     var doc = el.ownerDocument;
     var win = doc.defaultView;
@@ -2229,7 +2187,6 @@
     if (String(el.value) !== value) setNative(el, value);
   }
 
-  /** What the page showed when a pick failed, for the panel: how many options it drew and what the box reads. */
   function pageSeen(doc, near) {
     var opts = Array.prototype.slice.call(doc.querySelectorAll('[role="option"]'));
     var first = opts.slice(0, 20).map(function (o) { return normalizeLabel(o.textContent).slice(0, 40); }).join(' | ');
@@ -2238,7 +2195,6 @@
     return 'page drew ' + opts.length + ' option(s)' + (first ? ': ' + first : '') + '; box reads "' + reads + '"';
   }
 
-  /** Picks a value in a search multi-select (Workday's Field of Study, School) and checks the box shows it. Resolves to '' or why not. */
   function pickMulti(block, role, value) {
     if (!block || !block.roles[role]) return Promise.resolve('the page redrew the entry');
     var el = block.roles[role].el;
@@ -2267,7 +2223,6 @@
     return null;
   }
 
-  /** Opens a page dropdown, picks the option with the resume's text, and checks the page took it. Resolves to '' or why not. */
   function pickDropdown(block, aid, value) {
     var find = aid === 'degree' ? findDegreeOption : findOption;
     if (!block || !block.roles.school) return Promise.resolve('the page redrew the entry');
@@ -2308,15 +2263,10 @@
     } });
   }
 
-  /** A work entry is open when it says so, or when its end date reads "Present" (or "Current"). */
   function isOpenRole(e) {
     return e.current === true || /^(present|current)$/i.test(String(e.end || '').trim());
   }
 
-  /**
-   * Ticks "I currently work here" the way a mouse press does: the press events, then the click, sent to the checkbox itself.
-   * Returns '' when it is ticked, otherwise why it was not.
-   */
   function tickCurrent(slot) {
     var el = slot.el;
     if (!el.isConnected || isCaptcha(el) || isInIgnored(el)) return 'not fillable';
@@ -2492,7 +2442,6 @@
     });
   }
 
-  /** Waits for the page to draw one more entry in the section. */
   function waitForBlock(win, doc, sec, before) {
     var tries = 0;
     function look() {
@@ -2503,14 +2452,12 @@
     return delay(win, 150).then(look);
   }
 
-  /** Fills a resume section, typing the dates slowly so a masked date box can keep up, then checks nothing was wiped. */
   function fillResumeSectionSlowly(doc, which, entries) {
     var later = { jobs: [], kept: [] };
     var res = fillResumeSection(doc, which, entries, later);
     if (res.error) return Promise.resolve(res);
     var win = doc.defaultView;
     var sec = section(which);
-    // While entries are left and the page has its own "Add" control for this section, press it and fill the new entry, until all are in.
     function addMore() {
       if (res.remaining === 0) return Promise.resolve();
       var before = sectionBlockCount(doc, sec);
@@ -2561,10 +2508,6 @@
     });
   }
 
-  /**
-   * Looks at every date again once everything else is in, since a page can drop a date a moment after taking it.
-   * A date that went is typed once more, and reported as not done if it goes again.
-   */
   function auditDates(res, later, win) {
     var chain = delay(win, 700);
     later.jobs.forEach(function (job) {
@@ -2599,7 +2542,6 @@
     });
   }
 
-  /** Types each skill into the page's skills box and presses Enter, as the page itself asks. */
   function addSkills(doc, skills) {
     var res = { typed: 0, rejected: 0 };
     if (!Array.isArray(skills)) return Promise.resolve(res);
@@ -2640,7 +2582,6 @@
     return chain.then(function () { return res; });
   }
 
-  /** The empty website/URL boxes on the page (the LinkedIn and GitHub ones are filled from the profile, not here). */
   function websiteBoxes(doc) {
     extractFields(doc);
     var boxes = [];
@@ -2673,10 +2614,6 @@
     return null;
   }
 
-  /**
-   * Fills the page's website/URL boxes with the resume's links. When the boxes run out, presses the page's own Add button
-   * under Websites for another box, so each link has one. Resolves to the counts.
-   */
   function fillWebsites(doc, websites) {
     var res = { filled: 0, flagged: 0, present: 0, added: 0 };
     if (!Array.isArray(websites)) return Promise.resolve(res);

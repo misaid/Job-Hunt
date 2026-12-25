@@ -114,7 +114,6 @@ describe('engine extractFields', () => {
     expect(fields.filter((f: any) => f.type === 'radio')).toHaveLength(2);
     expect(fields.filter((f: any) => f.type === 'checkbox')).toHaveLength(2);
     expect(byLabel(fields, 'Full name')).toMatchObject({ kind: 'full_name', type: 'text' });
-    // Buttons are never fields.
     expect(fields.some((f: any) => /Add link|Submit/.test(f.label))).toBe(false);
   });
 
@@ -210,7 +209,6 @@ describe('engine fillDeterministic', () => {
     expect(val('state')).toBe('Alberta');
     expect(val('auth')).toBe('y');
     expect(val('spons')).toBe('n');
-    // "Bachelor's" is not exactly "Bachelor's Degree": flagged, untouched.
     expect(val('degree')).toBe('');
     const d = (id: string) => res.details.find((x: any) => x.fieldId === fields.find((f: any) => f.id === id).fieldId);
     expect(d('degree')).toMatchObject({ outcome: 'flagged', reason: 'no matching option' });
@@ -276,7 +274,6 @@ describe('engine fillDeterministic', () => {
     expect(val('usp')).toBe('No');
     expect(val('ccan')).toBe('Yes');
     expect(val('clr')).toBe('None');
-    // A Canadian citizen satisfies "citizen or permanent resident" of Canada.
     expect(val('cpr')).toBe('Yes');
     const g = fields.find((x: any) => x.id === 'g');
     expect(res.details.find((d: any) => d.fieldId === g.fieldId)).toMatchObject({ kind: 'eeo', outcome: 'filled', reason: 'self-identification' });
@@ -416,7 +413,6 @@ describe('engine fillDeterministic', () => {
     expect(d('uk')).toMatchObject({ outcome: 'flagged', reason: 'question names a different country than your profile' });
     expect(v('ca')).toBe('Yes');
     expect(v('any')).toBe('Yes');
-    // US / USA / United States are one country.
     const us = loadEngine(html);
     const usFields = us.api.extractFields(us.doc);
     us.api.fillDeterministic(us.doc, usFields, { ...PROFILE, country: 'USA' });
@@ -497,7 +493,6 @@ describe('engine attachFile', () => {
     expect(files[0].name).toBe('resume.pdf');
     expect(files[0].type).toBe('application/pdf');
     expect(events).toEqual(['input', 'change']);
-    // A second attach never replaces what is already there.
     expect(api.attachFile(doc, byLabel(fields, 'Resume/CV').fieldId, pdf)).toMatchObject({ ok: false, reason: 'already has a file' });
   });
 
@@ -581,7 +576,6 @@ describe('engine setNarrativeText', () => {
     const cover = idOf(fields, 'cover_text');
     expect(api.setNarrativeText(doc, cover, 'first draft')).toEqual({ ok: true });
     expect(api.setNarrativeText(doc, cover, 'second draft')).toEqual({ ok: true });
-    // The person edits it: the engine must not overwrite their edit.
     (doc.getElementById('cover_text') as HTMLTextAreaElement).value = 'second draft, edited';
     fields = api.extractFields(doc);
     expect(api.setNarrativeText(doc, idOf(fields, 'cover_text'), 'third draft')).toMatchObject({ ok: false, reason: 'field already has text' });

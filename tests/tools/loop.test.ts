@@ -89,7 +89,6 @@ describe('checkReplies', () => {
       newReplies: [{ direction: 'in', text: 'Interested — tell me more' }],
     });
     expect(reads).toEqual(['dana']);
-    // The only new interaction is the reply it logged.
     expect(deps.store.raw().interactions.slice(before).map((i) => i.type)).toEqual(['reply_logged']);
   });
 
@@ -128,7 +127,6 @@ describe('checkReplies', () => {
     const other = seed({ connected: true, slug: 'bo' });
     const sent = deps.store.appendInteraction({ type: 'message_sent', personId: person.id, campaignId: campaign.id, text: 'Hi Dana' });
     await checkReplies(deps, { personId: person.id });
-    // The saved thread is the merged conversation mirror: the same messages, now with ids, and the app's send linked to its message.
     expect(deps.store.getPerson(person.id).thread).toEqual({
       readAt: '2026-10-19T12:00:00.000Z',
       messages: [

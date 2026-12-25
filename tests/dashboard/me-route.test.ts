@@ -51,7 +51,6 @@ describe('GET /api/me', () => {
     const byName = (n: string) => body.files.find((f: { name: string }) => f.name === n);
     expect(byName('profile.md').text).toContain('I like Rust.');
     expect(byName('application-data.md').text).toContain('Canadian citizen');
-    // The long history is listed, not dumped.
     expect(byName('job-history.md')).toMatchObject({ bytes: 25_000, text: null });
     expect(body.resumeFiles).toEqual(['cv.tex']);
     expect(body.stored).toMatchObject({ people: 0, campaigns: 0, jobs: 0, messagesSent: 0 });
