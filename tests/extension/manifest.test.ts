@@ -42,6 +42,7 @@ describe('MV3 extension manifest', () => {
       'https://jobs.smartrecruiters.com/*',
       'https://*.indeed.com/*',
       'https://smartapply.indeed.com/*',
+      'https://www.linkedin.com/jobs/*',
     ]);
     expect(cs.js).toEqual(['apply/engine.js', 'apply/adapters.js', 'apply/autopilot.js', 'apply/content.js']);
     // The panel styles live inside its closed shadow root, so no stylesheet is injected into ATS pages.

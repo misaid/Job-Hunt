@@ -19,7 +19,8 @@
         "https://*.icims.com/*",
         "https://jobs.smartrecruiters.com/*",
         "https://*.indeed.com/*",
-        "https://smartapply.indeed.com/*"
+        "https://smartapply.indeed.com/*",
+        "https://www.linkedin.com/jobs/*"
       ],
       "js": ["apply/engine.js", "apply/adapters.js", "apply/autopilot.js", "apply/content.js"],
       "run_at": "document_idle",

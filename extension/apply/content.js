@@ -20,7 +20,7 @@
 
   var ATS_NAMES = {
     greenhouse: 'Greenhouse', lever: 'Lever', ashby: 'Ashby', workable: 'Workable', workday: 'Workday',
-    icims: 'iCIMS', smartrecruiters: 'SmartRecruiters', indeed: 'Indeed', generic: 'Unrecognised site',
+    icims: 'iCIMS', smartrecruiters: 'SmartRecruiters', indeed: 'Indeed', linkedin: 'LinkedIn Easy Apply', generic: 'Unrecognised site',
   };
   var STAGE_NAMES = {
     form: 'application form', login: 'sign-in page', account: 'account creation', captcha: 'verification page',
@@ -38,6 +38,7 @@
   var HIDDEN_NOTES = ['apply-link-present'];
   var RETRY_DELAYS = [1500, 4000, 9000];
   var POLL_MS = 5000;
+  var FOLLOW_MS = 1500;
   var MAX_POLLS = 120; // 120 x 5 s = 10 minutes per page load
   var MAX_CARDS = 40;
   var MAX_ENQUEUE = 20;
@@ -656,6 +657,8 @@
   }
 
   function companyGuess() {
+    var named = adapters && adapters.companyOf ? adapters.companyOf(document) : '';
+    if (named) return named.slice(0, 100);
     var meta = document.querySelector('meta[property="og:site_name"]');
     var site = meta ? String(meta.getAttribute('content') || '').trim() : '';
     if (site) return site.slice(0, 100);
@@ -874,7 +877,8 @@
   }
 
   function pageUrl() {
-    return location.origin + location.pathname;
+    var posting = adapters && adapters.postingUrl ? adapters.postingUrl(location) : '';
+    return posting || location.origin + location.pathname;
   }
 
   function companyName() {
@@ -1278,7 +1282,20 @@
     saveAfterFill(lastWarnings);
     renderFields();
     renderStatus('');
-    autoAttachResume();
+    return fillLists(res).then(autoAttachResume);
+  }
+
+  /** The page's pick lists, one after another: they answer only once the page has drawn their options. */
+  function fillLists(res) {
+    if (!scanned.some(function (f) { return f.type === 'combobox'; })) return Promise.resolve();
+    return engine.fillPicklists(document, profile).then(function (lists) {
+      lists.details.forEach(function (d) { outcomes.set(d.fieldId, d); });
+      var flagged = res.flagged + lists.details.filter(function (d) { return d.outcome === 'flagged' && !res.details.some(function (r) { return r.fieldId === d.fieldId && r.outcome === 'flagged'; }); }).length;
+      resultBox.textContent = 'Filled ' + (res.filled + lists.filled) + ', left ' + flagged + ' for you.';
+      scanned = engine.extractFields(document);
+      renderFields();
+      renderStatus('');
+    });
   }
 
   /** Where a resume section starts on the page, so Fill all can work top to bottom. */
@@ -1295,11 +1312,10 @@
   function fillAll() {
     if (!profile || blocked) return Promise.resolve();
     fillAllBtn.disabled = true;
-    fill();
+    var chain = fill();
     var keys = ['work', 'education', 'skills', 'websites'].filter(function (k) { return resumeList(k).length > 0; });
     var order = keys.map(function (k, i) { return { k: k, top: sectionTop(k), i: i }; })
       .sort(function (a, b) { return a.top === b.top ? a.i - b.i : a.top - b.top; });
-    var chain = autoAttachResume();
     order.forEach(function (o) { chain = chain.then(function () { return fillResume(o.k); }); });
     return chain.then(function () { fillAllBtn.disabled = blocked || profile === null; }, function () { fillAllBtn.disabled = blocked || profile === null; });
   }
@@ -1399,7 +1415,7 @@
       return apBudget().then(function (ok) {
         if (!ok) return apPause('Autopilot hit its step limit. Take it from here.');
         apSay('Opening the application...', 'busy');
-        autopilot.press(apply.el);
+        if (autopilot.press(apply.el) === false) return apPause('The Apply button changed. Open the form yourself.');
         return wait(2500).then(function () { return rescan(); }).then(function () {
           if (info.stage === 'posting' && location.href === postingUrl) return apPause('The Apply button did not open a form. Open it yourself.');
           return apStep(n + 1);
@@ -1416,11 +1432,8 @@
       scanned = engine.extractFields(document);
       renderFields();
       renderStatus('');
-      var missing = autopilot.missingRequired(scanned);
-      if (missing.length > 0) {
-        var names = missing.slice(0, 3).map(function (f) { return f.label || '(no label)'; }).join(', ');
-        return apPause(missing.length + ' required ' + (missing.length === 1 ? 'field needs' : 'fields need') + ' you: ' + names + (missing.length > 3 ? ', ...' : '') + '. Finish them, then switch Autopilot off and on.');
-      }
+      var todo = autopilot.needsYou(scanned);
+      if (todo.text !== '') return apPause('Filled what it could. ' + todo.text + ' Finish these, then switch Autopilot off and on.');
       var next = autopilot.findAdvance(document);
       if (!next) {
         apSay(autopilot.hasSubmit(document)
@@ -1432,7 +1445,7 @@
       return apBudget().then(function (ok) {
         if (!ok) return apPause('Autopilot hit its step limit. Take it from here.');
         apSay('Continuing: ' + next.label + '...', 'busy');
-        autopilot.press(next.el);
+        if (autopilot.press(next.el) === false) return apPause('The "' + next.label + '" button changed. Take it from here.');
         return waitForChange(sig, 12).then(function (changed) {
           if (!changed) return apPause('The page did not move on after "' + next.label + '". It may be showing an error for you to fix.');
           return rescan().then(function () { return apStep(n + 1); });
@@ -1549,7 +1562,8 @@
     if (mounted) return;
     if (shouldMount()) {
       mounted = true;
-      (document.body || document.documentElement).appendChild(host);
+      (adapters && adapters.mountPoint ? adapters.mountPoint(document) : document.body || document.documentElement).appendChild(host);
+      if (adapters && adapters.opensLater && adapters.opensLater(document)) follow(true);
       var ready = rescan();
       refreshBridge();
       try {
@@ -1567,7 +1581,41 @@
       return;
     }
     // Single-page apps render late and nothing here watches the DOM, so look again a few times.
-    if (n < RETRY_DELAYS.length) setTimeout(function () { attempt(n + 1); }, RETRY_DELAYS[n]);
+    // Easy Apply opens whenever the person presses it, so there it keeps looking.
+    var later = isTop && adapters && adapters.opensLater && adapters.opensLater(document);
+    if (n < RETRY_DELAYS.length || later) setTimeout(function () { attempt(n + 1); }, later ? FOLLOW_MS : RETRY_DELAYS[n]);
+  }
+
+  /** While mounted on such a site: hides the panel when the application closes, and starts over when another one opens. */
+  function follow(wasOpen) {
+    setTimeout(function () {
+      var open = adapters.isOpen(document);
+      if (open && !wasOpen) {
+        adapters.mountPoint(document).appendChild(host);
+        host.style.setProperty('display', 'block', 'important');
+        startOver();
+        var ready = rescan();
+        if (apOn) ready.then(function () { apStart(true); });
+      } else if (!open && wasOpen) {
+        apStopped = true;
+        host.style.setProperty('display', 'none', 'important');
+      }
+      follow(open);
+    }, FOLLOW_MS);
+  }
+
+  /** Forgets the last application, so the next one gets its own record, folder and drafts. */
+  function startOver() {
+    applicationId = null;
+    applicationLocked = false;
+    applicationSaved = false;
+    savePromise = null;
+    chosenDir = '';
+    enqueued = new Set();
+    queuedCount = 0;
+    pasted = new Set();
+    renderQueueLine();
+    renderDrafts([]);
   }
   attempt(0);
 
