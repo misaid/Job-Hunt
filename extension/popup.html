@@ -9,81 +9,95 @@
 <body>
   <main class="panel">
     <header class="header">
-      <img class="mark" src="icons/icon-48.png" alt="" width="34" height="34">
+      <img class="mark" src="icons/icon-48.png" alt="" width="36" height="36">
       <div class="identity">
         <h1>J*b Hunt</h1>
-        <p class="sub">Bridge and apply</p>
       </div>
-      <span id="overall" class="pill" data-state="loading" role="status" aria-live="polite">Checking…</span>
+      <span id="overall" class="pill" data-state="loading" role="status">Checking…</span>
     </header>
 
-    <p id="status-detail" class="detail">Reading connection status…</p>
+    <p id="status-detail" class="detail" data-state="loading">Reading connection status…</p>
 
-    <section class="page card" aria-labelledby="page-title" id="page-card" data-state="idle">
-      <div class="page-head">
-        <h2 id="page-title" class="section-title">This page</h2>
+    <section class="page" id="page-card" data-state="idle" aria-label="This page">
+      <i class="page-dot" aria-hidden="true"></i>
+      <div class="page-copy">
+        <p id="page-main" class="page-main">No application form on this tab</p>
+        <p id="page-sub" class="page-sub"></p>
       </div>
-      <p id="page-main" class="page-main">No application form on this tab</p>
-      <p id="page-sub" class="page-sub"></p>
     </section>
 
-    <section class="today" aria-labelledby="today-title">
-      <h2 id="today-title" class="section-title">Today</h2>
+    <section class="attention" id="attention" aria-label="Needs you">
+      <div class="row" data-row="needs-attention"><span>Needs attention</span><strong id="needs-attention">—</strong></div>
+      <div class="row" data-row="replies-waiting"><span>Replies waiting</span><strong id="replies-waiting">—</strong></div>
+      <div class="row" data-row="browser-queue"><span>Browser queue</span><strong id="browser-queue">—</strong></div>
+    </section>
+
+    <section class="today" aria-label="Today">
       <div class="rings" id="rings">
         <div class="ring" data-ring="applied" data-goal="idle">
-          <svg class="ring-svg" viewBox="0 0 44 44" aria-hidden="true">
-            <circle class="ring-track" cx="22" cy="22" r="17" />
-            <circle class="ring-arc" cx="22" cy="22" r="17" style="stroke-dasharray: 106.81415022205297; stroke-dashoffset: 106.81415022205297" />
-          </svg>
-          <span class="ring-check" aria-hidden="true">
-            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.4l3 3 6-6.5" /></svg>
+          <span class="ring-dial">
+            <svg class="ring-svg" viewBox="0 0 44 44" aria-hidden="true">
+              <circle class="ring-track" cx="22" cy="22" r="17" />
+              <circle class="ring-arc" cx="22" cy="22" r="17" style="stroke-dasharray: 106.81415022205297; stroke-dashoffset: 106.81415022205297" />
+            </svg>
+            <span class="ring-check" aria-hidden="true">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.4l3 3 6-6.5" /></svg>
+            </span>
           </span>
           <span class="ring-copy"><small>Applied</small><b class="ring-value">— / —</b><span class="ring-note sr-only"></span></span>
         </div>
         <div class="ring" data-ring="invites" data-goal="idle">
-          <svg class="ring-svg" viewBox="0 0 44 44" aria-hidden="true">
-            <circle class="ring-track" cx="22" cy="22" r="17" />
-            <circle class="ring-arc" cx="22" cy="22" r="17" style="stroke-dasharray: 106.81415022205297; stroke-dashoffset: 106.81415022205297" />
-          </svg>
-          <span class="ring-check" aria-hidden="true">
-            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.4l3 3 6-6.5" /></svg>
+          <span class="ring-dial">
+            <svg class="ring-svg" viewBox="0 0 44 44" aria-hidden="true">
+              <circle class="ring-track" cx="22" cy="22" r="17" />
+              <circle class="ring-arc" cx="22" cy="22" r="17" style="stroke-dasharray: 106.81415022205297; stroke-dashoffset: 106.81415022205297" />
+            </svg>
+            <span class="ring-check" aria-hidden="true">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.4l3 3 6-6.5" /></svg>
+            </span>
           </span>
           <span class="ring-copy"><small>Invites</small><b class="ring-value">— / —</b><span class="ring-note sr-only"></span></span>
         </div>
         <div class="ring" data-ring="messages" data-goal="idle">
-          <svg class="ring-svg" viewBox="0 0 44 44" aria-hidden="true">
-            <circle class="ring-track" cx="22" cy="22" r="17" />
-            <circle class="ring-arc" cx="22" cy="22" r="17" style="stroke-dasharray: 106.81415022205297; stroke-dashoffset: 106.81415022205297" />
-          </svg>
-          <span class="ring-check" aria-hidden="true">
-            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.4l3 3 6-6.5" /></svg>
+          <span class="ring-dial">
+            <svg class="ring-svg" viewBox="0 0 44 44" aria-hidden="true">
+              <circle class="ring-track" cx="22" cy="22" r="17" />
+              <circle class="ring-arc" cx="22" cy="22" r="17" style="stroke-dasharray: 106.81415022205297; stroke-dashoffset: 106.81415022205297" />
+            </svg>
+            <span class="ring-check" aria-hidden="true">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.4l3 3 6-6.5" /></svg>
+            </span>
           </span>
           <span class="ring-copy"><small>Messages</small><b class="ring-value">— / —</b><span class="ring-note sr-only"></span></span>
         </div>
       </div>
-      <div class="today-rows card" aria-label="Today at a glance">
-        <div class="row"><span>Needs attention</span><strong id="needs-attention">—</strong></div>
-        <div class="row"><span>Replies waiting</span><strong id="replies-waiting">—</strong></div>
-        <div class="row"><span>Browser queue</span><strong id="browser-queue">—</strong></div>
+    </section>
+
+    <section class="details" id="details" data-open="false">
+      <button type="button" class="details-toggle" id="details-toggle" aria-expanded="false" aria-controls="details-panel">
+        <span class="details-label">Debug</span>
+        <span class="details-summary" id="details-summary">Checking…</span>
+        <svg class="chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6.2l4 4 4-4" /></svg>
+      </button>
+      <div class="details-panel" id="details-panel" role="region" aria-label="Debug details">
+        <div class="details-clip">
+          <div class="rows">
+            <div class="row"><span>Native bridge</span><strong id="native-bridge">—</strong></div>
+            <div class="row"><span>Owned tab</span><strong id="owned-tab">—</strong></div>
+            <div class="row"><span>Debugger</span><strong id="debugger">—</strong></div>
+            <div class="row"><span>Tab group</span><strong id="tab-group">—</strong></div>
+          </div>
+          <div class="error" aria-label="Last error">
+            <span class="error-label">Last error</span>
+            <span id="last-error">—</span>
+          </div>
+          <p class="updated" id="last-updated">—</p>
+        </div>
       </div>
     </section>
 
-    <section class="rows card" aria-label="Connection details">
-      <h2 class="section-title">Connection</h2>
-      <div class="row" data-row="native-bridge"><span class="row-label"><i class="dot" aria-hidden="true"></i>Native bridge</span><strong id="native-bridge">—</strong></div>
-      <div class="row" data-row="owned-tab"><span class="row-label"><i class="dot" aria-hidden="true"></i>Owned tab</span><strong id="owned-tab">—</strong></div>
-      <div class="row" data-row="debugger"><span class="row-label"><i class="dot" aria-hidden="true"></i>Debugger</span><strong id="debugger">—</strong></div>
-      <div class="row" data-row="tab-group"><span class="row-label"><i class="dot" aria-hidden="true"></i>Tab group</span><strong id="tab-group">—</strong></div>
-    </section>
-
-    <div class="error" id="error-box" data-has-error="false" aria-label="Last error">
-      <span class="error-label">Last error</span>
-      <span id="last-error">—</span>
-    </div>
-
     <footer>
       <span class="mode">Read-only</span>
-      <span id="last-updated">—</span>
       <span id="version">—</span>
     </footer>
   </main>

@@ -13,18 +13,20 @@ function put(id, value) {
   if (node !== null) node.textContent = value;
 }
 
-function setRow(id, state) {
-  document.querySelector(`[data-row="${id}"]`)?.setAttribute('data-state', state);
-}
-
-function setError(text) {
-  put('last-error', text);
-  const none = text === 'None' || text === '—';
-  document.getElementById('error-box')?.setAttribute('data-has-error', none ? 'false' : 'true');
-}
-
 function setState(state) {
   document.getElementById('overall')?.setAttribute('data-state', state);
+  document.getElementById('status-detail')?.setAttribute('data-state', state);
+}
+
+function setDetailsOpen(open) {
+  const details = document.getElementById('details');
+  if (details === null) return;
+  details.setAttribute('data-open', String(open));
+  document.getElementById('details-toggle')?.setAttribute('aria-expanded', String(open));
+}
+
+function markRow(id, ok) {
+  document.getElementById(id)?.closest('.row')?.setAttribute('data-ok', ok === null ? 'unknown' : String(ok));
 }
 
 function goalState(value, goal) {
@@ -91,8 +93,13 @@ function renderRing(key, entry) {
   }
 }
 
+function setAttentionRow(key, visible) {
+  document.querySelector(`[data-row="${key}"]`)?.toggleAttribute('hidden', !visible);
+}
+
 function renderSummary(summary) {
   const goals = summary?.goals;
+  document.body.setAttribute('data-summary', goals === undefined || goals === null ? 'none' : 'ready');
   for (const key of GOAL_KEYS) renderRing(key, goals?.[key]);
 
   const needs = count(summary?.needsAttention);
@@ -106,6 +113,13 @@ function renderSummary(summary) {
   put('browser-queue', typeof holding === 'string' && holding.length > 0 && waiting !== null
     ? `${holding} · ${waiting} waiting`
     : waiting !== null && waiting > 0 ? `${waiting} waiting` : waiting === 0 ? 'Idle' : '—');
+
+  const showNeeds = needs !== null && needs > 0;
+  const showReplies = replies !== null && replies > 0;
+  const showQueue = (waiting !== null && waiting > 0) || (typeof holding === 'string' && holding.length > 0);
+  setAttentionRow('needs-attention', showNeeds);
+  setAttentionRow('replies-waiting', showReplies);
+  setAttentionRow('browser-queue', showQueue);
 }
 
 function labelForOverall(status) {
@@ -118,7 +132,7 @@ function labelForOverall(status) {
     && status.tabGroup === 'jobhunt';
   return ready
     ? { text: 'Ready', state: 'ok', detail: '' }
-    : { text: 'Needs attention', state: 'error', detail: 'Check the row below' };
+    : { text: 'Needs attention', state: 'error', detail: 'Open Debug to see which check failed' };
 }
 
 function isStaleContext(error) {
@@ -128,10 +142,13 @@ function isStaleContext(error) {
 function renderUnavailable({ title, detail, error, state }) {
   put('overall', title);
   put('status-detail', detail);
-  for (const id of ['native-bridge', 'owned-tab', 'debugger', 'tab-group']) { put(id, '—'); setRow(id, 'idle'); }
-  setError(error);
+  for (const id of ['native-bridge', 'owned-tab', 'debugger', 'tab-group']) put(id, '—');
+  put('last-error', error);
   put('last-updated', 'Last check failed');
   put('version', '—');
+  put('details-summary', 'Status unavailable');
+  for (const id of ['native-bridge', 'owned-tab', 'debugger', 'tab-group']) markRow(id, null);
+  document.getElementById('details')?.setAttribute('data-error', 'true');
   renderSummary(null);
   setState(state);
 }
@@ -179,13 +196,24 @@ export function renderStatus(response, forcedError = undefined) {
   put('owned-tab', status.ownedTab === 'open' ? `Open · ${status.ownedTabId ?? ''}`.trim() : 'Not open');
   put('debugger', status.debugger === 'attached' ? 'Attached' : 'Detached');
   put('tab-group', status.tabGroup === 'jobhunt' ? 'jobhunt' : 'Missing');
-  setRow('native-bridge', status.nativeBridge === 'connected' ? 'ok' : 'warn');
-  setRow('owned-tab', status.ownedTab === 'open' ? 'ok' : 'error');
-  setRow('debugger', status.debugger === 'attached' ? 'ok' : 'error');
-  setRow('tab-group', status.tabGroup === 'jobhunt' ? 'ok' : 'error');
-  setError(status.lastError === null || status.lastError === undefined || status.lastError === '' ? 'None' : String(status.lastError));
+  const hasError = !(status.lastError === null || status.lastError === undefined || status.lastError === '');
+  put('last-error', hasError ? String(status.lastError) : 'None');
+  document.getElementById('details')?.setAttribute('data-error', String(hasError));
   put('last-updated', 'Updated just now');
   put('version', status.version ? `v${status.version}` : '—');
+
+  const checks = {
+    'native-bridge': status.nativeBridge === 'connected',
+    'owned-tab': status.ownedTab === 'open',
+    'debugger': status.debugger === 'attached',
+    'tab-group': status.tabGroup === 'jobhunt',
+  };
+  for (const [id, ok] of Object.entries(checks)) markRow(id, ok);
+  // A bridge that is still dialing is a wait, not a fault.
+  if (status.nativeBridge !== 'connected') markRow('native-bridge', 'warn');
+  const passing = Object.values(checks).filter(Boolean).length;
+  put('details-summary', passing === 4 ? 'All 4 checks passing' : `${4 - passing} of 4 need attention`);
+
   renderSummary(status.summary);
 }
 
@@ -253,6 +281,9 @@ export function stopPolling() {
 }
 
 if (document.getElementById('overall') !== null) {
+  document.getElementById('details-toggle')?.addEventListener('click', () => {
+    setDetailsOpen(document.getElementById('details')?.getAttribute('data-open') !== 'true');
+  });
   void refreshStatus();
   startPolling();
   visibilityHandler = () => {
