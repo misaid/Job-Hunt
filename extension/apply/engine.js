@@ -208,7 +208,7 @@
           var posted = doc ? postedSalary(doc, false, p.country) : '';
           value = posted !== '' ? posted + ', the range the posting states' : p.desiredComp;
         }
-        else if (kind === 'relocate') { noun = 'work mode or relocation'; value = p.willingToRelocate; }
+        else if (kind === 'relocate') { noun = 'work mode or relocation'; value = p.willingToRelocate || p.workMode; }
         else { noun = 'work mode or relocation'; value = p.workMode; }
         out.push(value
           ? WARN + ' KNOCK-OUT CHECK: The form asks "' + label + '" (' + noun + '). Profile answer: "' + value + '". Confirm it fits the posting before continuing.'
@@ -1097,6 +1097,7 @@
     var pkey = PROFILE_KEY[f.kind];
     if (f.kind === 'salary' && /\brange\b/.test(normalizeLabel(f.label)) && typeof p.salaryRange === 'string' && p.salaryRange.trim() !== '') pkey = 'salaryRange';
     var raw = p[pkey];
+    if (f.kind === 'relocate' && (typeof raw !== 'string' || raw.trim() === '')) raw = p.workMode;
     var value = typeof raw === 'string' ? raw.trim() : (typeof raw === 'number' ? String(raw) : '');
     // Forms that ask for a phone number have their own country box, so the +1 is left out.
     if (f.kind === 'phone') value = nationalPhone(value);

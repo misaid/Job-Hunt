@@ -707,6 +707,15 @@ describe('salary from the posting', () => {
   });
 });
 
+describe('relocation questions on a profile saved before willingToRelocate existed', () => {
+  it('fall back to the saved work mode', () => {
+    const html = `<!doctype html><html><body><form><div><label for="rl">Are you willing to relocate?</label><select id="rl"><option value="">-</option><option>Yes</option><option>No</option></select></div></form></body></html>`;
+    const { doc, api } = loadEngine(html);
+    api.fillDeterministic(doc, api.extractFields(doc), { ...PROFILE, workMode: 'Yes' });
+    expect((doc.getElementById('rl') as HTMLSelectElement).value).toBe('Yes');
+  });
+});
+
 describe('review guards', () => {
   it('leaves a work visa question alone and answers only a clear sponsorship one', () => {
     const html = `<!doctype html><html><body><form>

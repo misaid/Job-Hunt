@@ -104,7 +104,7 @@ export function knockoutWarnings(
       const [noun, value] = kind === 'yoe' ? ['years of experience', profile.yoe]
         : kind === 'degree' ? ['degree', profile.degree]
           : kind === 'salary' ? ['salary expectation', profile.desiredComp]
-            : kind === 'relocate' ? ['work mode or relocation', profile.willingToRelocate]
+            : kind === 'relocate' ? ['work mode or relocation', profile.willingToRelocate || profile.workMode]
               : ['work mode or relocation', profile.workMode];
       out.push(value
         ? `⚠️ KNOCK-OUT CHECK: The form asks "${label}" (${noun}). Profile answer: "${value}". Confirm it fits the posting before continuing.`
