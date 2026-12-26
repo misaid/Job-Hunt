@@ -7,6 +7,7 @@ describe('classifyField', () => {
     expect(classifyField({ label: 'Email address', type: 'email' }).kind).toBe('email');
     expect(classifyField({ label: 'LinkedIn Profile', type: 'url' }).kind).toBe('linkedin');
     expect(classifyField({ label: 'Will you now or in the future require sponsorship?', type: 'select' }).kind).toBe('sponsorship');
+    expect(classifyField({ label: 'Are you legally authorized to work in Canada without requiring sponsorship now or in the future?*', type: 'select' }).kind).toBe('work_auth');
   });
   it('flags status-screen questions as warn-only', () => {
     const r = classifyField({ label: 'Are you legally authorized to work in Canada on a permanent basis?', type: 'radio' });
@@ -18,6 +19,15 @@ describe('classifyField', () => {
   });
   it('returns unknown for unmapped questions', () => {
     expect(classifyField({ label: 'What is your favorite bug?', type: 'text' }).kind).toBe('unknown');
+  });
+});
+
+describe('profile-fact rules stay off contact and unrelated fields', () => {
+  it('does not read a school email or a travel-industry question as school or travel', () => {
+    expect(classifyField({ label: 'University email address', type: 'email' }).kind).toBe('email');
+    expect(classifyField({ label: 'Do you have experience in the travel industry?', type: 'radio' }).kind).not.toBe('travel');
+    expect(classifyField({ label: 'School or university attended', type: 'text' }).kind).toBe('school');
+    expect(classifyField({ label: 'Are you willing to travel?', type: 'radio' }).kind).toBe('travel');
   });
 });
 
@@ -49,8 +59,8 @@ describe('classifyField safety guards', () => {
     expect(classifyField({ label: 'Name', type: 'text' }).kind).toBe('full_name');
   });
 
-  it('maps relocation questions to work_mode', () => {
-    expect(classifyField({ label: 'Are you willing to relocate?', type: 'radio' }).kind).toBe('work_mode');
+  it('maps relocation questions to relocate', () => {
+    expect(classifyField({ label: 'Are you willing to relocate?', type: 'radio' }).kind).toBe('relocate');
   });
 
   it('returns unknown for empty labels', () => {
@@ -85,7 +95,6 @@ describe('classifyField safety guards', () => {
     expect(classifyField({ label: 'Mobile', type: 'tel' }).kind).toBe('phone');
     expect(classifyField({ label: 'Mobile phone', type: 'tel' }).kind).toBe('phone');
     expect(classifyField({ label: 'Cell', type: 'tel' }).kind).toBe('phone');
-    // A phone extension is a different number: it is never filled with the phone.
     expect(classifyField({ label: 'Phone Extension', type: 'text' }).kind).toBe('unknown');
     expect(classifyField({ label: 'Phone Ext.', type: 'text' }).kind).toBe('unknown');
   });

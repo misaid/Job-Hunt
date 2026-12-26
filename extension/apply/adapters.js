@@ -15,11 +15,12 @@
     workday: 'dropdowns and multi-step pages are manual in v1',
     indeed: 'multi-step; rescan on each step',
     icims: 'form lives in an iframe',
+    linkedin: 'Easy Apply: check the resume LinkedIn picked, and the "Follow company" box on the last step',
   };
 
   var INTERSTITIAL_RE = /verify you are human|just a moment|checking your browser|unusual traffic/i;
   var CREATE_ACCOUNT_RE = /create account/i;
-  var APPLY_TEXT_RE = /^(easy )?apply( now| for this job| for this position| to this job| for this role| online| manually)?$/i;
+  var APPLY_TEXT_RE = /^((easy )?apply( now| for this job| for this position| to this job| for this role| online| manually| with indeed)?|i['’]m interested)$/i;
   var APPLY_HREF_RE = /\/apply(\?|#|$)/i;
   var CAPTCHA_SELECTOR = '.g-recaptcha, iframe[src*=recaptcha], iframe[src*=hcaptcha], [class*=captcha], iframe[src*="challenges.cloudflare"], [data-sitekey]';
   var HANDOFF_SKIP_TYPES = ['hidden', 'submit', 'button', 'image', 'reset', 'password'];
@@ -28,7 +29,6 @@
     return String(s || '').replace(/\s+/g, ' ').trim().slice(0, MAX_LABEL);
   }
 
-  /** Text of a node without the text of any form controls nested in it. */
   function textWithoutControls(node) {
     if (!node) return '';
     var clone = node.cloneNode(true);
@@ -37,7 +37,6 @@
     return cleanText(clone.textContent);
   }
 
-  /** Parent element, stepping out of an open shadow root onto its host. */
   function parentOf(n) {
     if (n.parentElement) return n.parentElement;
     var root = typeof n.getRootNode === 'function' ? n.getRootNode() : null;
@@ -61,7 +60,6 @@
     return true;
   }
 
-  /** Every element under root, in document order, descending into OPEN shadow roots. */
   function deepElements(root, acc, depth) {
     var all = root.querySelectorAll('*');
     for (var i = 0; i < all.length; i++) {
@@ -86,7 +84,6 @@
     return true;
   }
 
-  /** Text of the first matching element in scope that does not contain `el`. */
   function firstText(scope, selector, el) {
     var found = scope.querySelectorAll(selector);
     for (var i = 0; i < found.length; i++) {
@@ -111,7 +108,140 @@
     if (/(^|\.)icims\.com$/.test(hostname)) return 'icims';
     if (/^jobs\.smartrecruiters\.com$/.test(hostname)) return 'smartrecruiters';
     if (/(^|\.)indeed\.com$/.test(hostname)) return 'indeed';
+    if (/^www\.linkedin\.com$/.test(hostname)) return 'linkedin';
     return 'generic';
+  }
+
+  // LinkedIn has two Easy Apply dialogs: role="dialog" in the open #interop-outlet shadow root, and a native <dialog> with unmarked buttons.
+  // Detection follows stickerdaniel/linkedin-mcp-server docs/easy-apply-markup.md (Apache-2.0).
+
+  var EASY_APPLY_SCREEN = '[data-sdui-screen$=".easyapply.EasyApply"]';
+  var EASY_APPLY_MARK = '[data-easy-apply-next-button], [data-live-test-easy-apply-next-button], [data-live-test-easy-apply-review-button], '
+    + '[data-live-test-easy-apply-submit-button], [id*="easyApplyFormElement"], .jobs-easy-apply-content, .jobs-easy-apply-form-element';
+
+  function easyApplyDialog(doc) {
+    var native = doc.querySelectorAll('dialog[open]');
+    for (var i = 0; i < native.length; i++) if (native[i].querySelector(EASY_APPLY_SCREEN)) return native[i];
+    var roots = [doc];
+    var outlet = doc.getElementById('interop-outlet') || doc.querySelector('[data-testid="interop-shadowdom"]');
+    if (outlet && outlet.shadowRoot) roots.push(outlet.shadowRoot);
+    for (var r = 0; r < roots.length; r++) {
+      var found = roots[r].querySelectorAll('[role="dialog"]');
+      for (var j = 0; j < found.length; j++) {
+        if ((found[j].matches('.jobs-easy-apply-modal') || found[j].querySelector(EASY_APPLY_MARK)) && isVisible(found[j])) return found[j];
+      }
+    }
+    return null;
+  }
+
+  /** True on the page of the redesigned dialog whose last button submits: progress at 100, or a one-page form (no progress, one button). */
+  function redesignedLastPage(dialog) {
+    var bar = dialog.querySelector('[role="progressbar"][aria-valuenow], progress');
+    if (bar) {
+      var now = Number(bar.getAttribute('aria-valuenow') || bar.getAttribute('value'));
+      var max = Number(bar.getAttribute('aria-valuemax') || bar.getAttribute('max') || 100);
+      return !(now < max);
+    }
+    var footer = dialog.querySelector('footer');
+    return !footer || footer.querySelectorAll('button').length < 2;
+  }
+
+  // Indeed step names, question wrappers and field names follow the flow maps of juliannichollsc/gary (Apache-2.0),
+  // mk-knight23/mk-autoapply (MIT) and kacigaya/candibot (MIT).
+
+  var INDEED_FORM_HOST = /^(smartapply|apply|m5\.apply)\.indeed\.com$/;
+  var INDEED_NAMES = [
+    [/^names-first-name$/, 'First name'], [/^names-last-name$/, 'Last name'], [/^phone$/, 'Phone'],
+    [/^location-(fields-)?postal-code(-input)?$/, 'Postal code'], [/^location-(fields-)?locality(-input)?$/, 'City'],
+    [/^location-(fields-)?address(-input)?$/, 'Street address'],
+  ];
+
+  function onIndeedForm(doc) {
+    return INDEED_FORM_HOST.test(hostnameOf(doc, null));
+  }
+
+  function indeedStep(doc) {
+    var m = /\/form\/([a-z-]+)/.exec(String(doc.location ? doc.location.pathname : ''));
+    return m ? m[1] : '';
+  }
+
+  /** null scopes the whole page; an empty list means no application is open, so the page's own search boxes are never read as a form. */
+  function scope(doc) {
+    var ats = atsFor(hostnameOf(doc, null));
+    if (ats === 'linkedin') {
+      var dialog = easyApplyDialog(doc);
+      return dialog ? [dialog] : [];
+    }
+    if (ats === 'indeed') return onIndeedForm(doc) ? null : [];
+    return null;
+  }
+
+  /** True when moving forward from this page would send the application. */
+  function lastStep(doc) {
+    var ats = atsFor(hostnameOf(doc, null));
+    if (ats === 'linkedin') {
+      var dialog = easyApplyDialog(doc);
+      if (!dialog) return false;
+      if (dialog.querySelector('[data-live-test-easy-apply-submit-button]')) return true;
+      return dialog.tagName === 'DIALOG' && redesignedLastPage(dialog);
+    }
+    return ats === 'indeed' && /^review/.test(indeedStep(doc));
+  }
+
+  /** Indeed shows its Apply button on the posting itself, outside any form, so Autopilot may look for it page-wide there. */
+  function applyOnPage(doc) {
+    return atsFor(hostnameOf(doc, null)) === 'indeed' && /\/viewjob/.test(String(doc.location ? doc.location.pathname : ''));
+  }
+
+  function isOpen(doc) {
+    var here = scope(doc);
+    return here === null || here.length > 0;
+  }
+
+  function opensLater(doc) {
+    var ats = atsFor(hostnameOf(doc, null));
+    return ats === 'linkedin' || (ats === 'indeed' && onIndeedForm(doc));
+  }
+
+  // A native modal dialog makes the rest of the page inert, so the panel has to sit inside it.
+  function mountPoint(doc) {
+    var dialog = atsFor(hostnameOf(doc, null)) === 'linkedin' ? easyApplyDialog(doc) : null;
+    return dialog && dialog.tagName === 'DIALOG' ? dialog : doc.body || doc.documentElement;
+  }
+
+  /** LinkedIn keeps the open job in ?currentJobId; '' on other sites. */
+  function postingUrl(loc) {
+    if (atsFor(String(loc.hostname || '').toLowerCase()) !== 'linkedin') return '';
+    var m = /\/jobs\/view\/(?:[^/?#]*-)?(\d{6,})/.exec(String(loc.pathname)) || /[?&]currentJobId=(\d{6,})/.exec(String(loc.search));
+    return m ? 'https://www.linkedin.com/jobs/view/' + m[1] + '/' : '';
+  }
+
+  function companyOf(doc) {
+    var ats = atsFor(hostnameOf(doc, null));
+    if (ats === 'linkedin') {
+      var dialog = easyApplyDialog(doc);
+      var head = dialog ? dialog.querySelector('h2') : null;
+      var m = head ? /^apply to (.+)$/i.exec(textWithoutControls(head)) : null;
+      return m ? m[1] : '';
+    }
+    return '';
+  }
+
+  /** Site-known facts about a control: required, self-identification (eeo), or screening. */
+  function fieldFacts(el, doc) {
+    var ats = atsFor(hostnameOf(doc, null));
+    if (ats === 'indeed') {
+      if (/demographic/.test(indeedStep(doc))) return { eeo: true };
+      var q = closestDeep(el, '[data-testid^="input-q_"]');
+      return { screening: true, required: q !== null && q.querySelector('[data-testid$="-label-asterisk"]') !== null };
+    }
+    if (ats === 'linkedin') {
+      var block = questionBlock(el);
+      // The redesigned dialog marks some required questions only with a trailing * in the title.
+      var title = block ? titleBefore(block, el) : null;
+      return { screening: true, required: title !== null && /\*\s*$/.test(String(title.textContent)) };
+    }
+    return {};
   }
 
   function hintWorkday(el) {
@@ -169,6 +299,52 @@
     return '';
   }
 
+  function questionBlock(el) {
+    var type = String(el.getAttribute('type') || '').toLowerCase();
+    var choice = type === 'radio' || type === 'checkbox';
+    var name = el.getAttribute('name');
+    var set = choice ? closestDeep(el, 'fieldset, [role="radiogroup"]') : null;
+    var stop = closestDeep(el, 'dialog, [role="dialog"], [data-testid="lazy-column"], form');
+    var block = null;
+    for (var n = set || el; n && n !== stop; n = parentOf(n)) {
+      var others = n.querySelectorAll('input:not([type="hidden"]), select, textarea');
+      for (var i = 0; i < others.length; i++) {
+        var o = others[i];
+        if (o !== el && !(set && set.contains(o)) && !(choice && name && o.getAttribute('name') === name)) return block;
+      }
+      block = n;
+    }
+    return block;
+  }
+
+  function titleBefore(block, el) {
+    var found = block.querySelectorAll('p, legend, h3, h4');
+    for (var i = 0; i < found.length; i++) {
+      if ((el.compareDocumentPosition(found[i]) & 2) === 0) continue;
+      if (found[i].closest('[role="radio"], [role="checkbox"], label, [aria-live]')) continue;
+      if (textWithoutControls(found[i])) return found[i];
+    }
+    return null;
+  }
+
+  function hintLinkedIn(el) {
+    var block = questionBlock(el);
+    var title = block ? titleBefore(block, el) : null;
+    return title ? textWithoutControls(title) : hintGeneric(el);
+  }
+
+  function hintIndeed(el) {
+    var q = closestDeep(el, '[data-testid^="input-q_"]');
+    var label = q ? firstText(q, '[data-testid$="-label"]', el) : '';
+    if (label) return label;
+    var own = [el.getAttribute('name'), el.getAttribute('data-testid')];
+    for (var i = 0; i < own.length; i++) {
+      for (var j = 0; j < INDEED_NAMES.length; j++) if (own[i] && INDEED_NAMES[j][0].test(own[i])) return INDEED_NAMES[j][1];
+    }
+    if (el.getAttribute('name') === 'resume-selection') return 'Which resume to send';
+    return hintGeneric(el);
+  }
+
   function hintGeneric(el) {
     var n = parentOf(el);
     for (var depth = 0; n && depth < 6; depth++, n = parentOf(n)) {
@@ -191,6 +367,8 @@
       else if (ats === 'ashby') out = hintAshby(el);
       else if (ats === 'workable') out = hintWorkable(el);
       else if (ats === 'smartrecruiters') out = hintSmartRecruiters(el);
+      else if (ats === 'linkedin') out = hintLinkedIn(el);
+      else if (ats === 'indeed') out = hintIndeed(el);
       else out = hintGeneric(el);
     } catch (e) {
       out = '';
@@ -198,7 +376,6 @@
     return cleanText(out);
   }
 
-  /** Visible page text (no scripts or styles, not our own panel), capped. */
   function pageText(doc) {
     var body = doc.body;
     var out = String(doc.title || '');
@@ -252,11 +429,18 @@
     }
 
     var stage;
+    var open = scope(doc);
+    if (ats === 'linkedin' && passwords === 0) {
+      // Only an Easy Apply dialog the person opened is read; the job page itself is left alone.
+      return { ats: ats, stage: open.length > 0 ? 'form' : 'unknown', notes: notes };
+    }
+    if (ats === 'indeed' && open !== null && !/\/viewjob/.test(String(loc.pathname || ''))) applyLink = false;
     if (fieldCount < 3 && (pageHas(INTERSTITIAL_RE) || (captcha && fieldCount === 0 && passwords === 0))) {
       stage = 'captcha';
     } else if (passwords > 0) {
       stage = passwords >= 2 || pageHas(CREATE_ACCOUNT_RE) ? 'account' : 'login';
-    } else if (fieldCount >= 3) {
+    } else if (fieldCount >= 3 || (ats === 'indeed' && open === null && indeedStep(doc) !== '')) {
+      // An Indeed step can hold one question or none.
       stage = 'form';
     } else if (applyLink) {
       stage = 'posting';
@@ -267,5 +451,10 @@
     return { ats: ats, stage: stage, notes: notes };
   }
 
-  window.__jobhuntApplyAdapters = { detect: detect, labelHint: labelHint };
+  window.__jobhuntApplyAdapters = {
+    detect: detect, labelHint: labelHint, scope: scope, fieldFacts: fieldFacts, lastStep: lastStep,
+    isOpen: isOpen, applyOnPage: applyOnPage, opensLater: opensLater, mountPoint: mountPoint, postingUrl: postingUrl, companyOf: companyOf,
+  };
+  var engineNow = window.__jobhuntApply;
+  if (engineNow && typeof engineNow.setScope === 'function') { engineNow.setScope(scope); engineNow.setFieldFacts(fieldFacts); }
 })();

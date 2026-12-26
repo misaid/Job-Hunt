@@ -9,11 +9,7 @@ export function charCount(text: string): number {
   return [...text].length;
 }
 
-/**
- * Tokens a variant template uses for personalization. They are meant to be
- * replaced before a draft is prepared — this guard is the lock that keeps a
- * raw one from ever reaching the recipient.
- */
+/** Personalization tokens a variant template uses; they must be replaced before a draft is prepared. */
 const TOKEN_NAMES = 'first[\\s_-]?name|last[\\s_-]?name|full[\\s_-]?name|name|role|title|job[\\s_-]?title|company|company[\\s_-]?name|position';
 
 /**

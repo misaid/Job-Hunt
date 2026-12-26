@@ -118,7 +118,6 @@ describe('send', () => {
     const codes = results.map((x) => (x.status === 'rejected' ? (x.reason as AppError).code : x.value.status));
     expect(codes).toContain('sent');
     expect(codes.filter((c) => c === 'IN_FLIGHT' || c === 'APPROVAL_USED')).toHaveLength(1);
-    // A later retry is refused by the single-use approval.
     await expect(a.send(input)).rejects.toMatchObject({ code: 'APPROVAL_USED' });
     expect(calls).toHaveLength(1);
   });
@@ -214,7 +213,6 @@ describe('send', () => {
     expect(calls).toEqual([]);
     unblock();
     await holding;
-    // Nothing was consumed, so the same approval still sends once the browser is free.
     await expect(a.send({ approvalId: r.approvalId, personId, textHash: r.textHash })).resolves.toMatchObject({ status: 'sent' });
     expect(calls).toHaveLength(1);
   });

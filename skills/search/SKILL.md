@@ -133,7 +133,7 @@ Append ALL the jobs you found, shown or not, to `DATA_DIR/job-history.md` using 
 
 Ask per job (or per batch). For example: "apply now to 1 to 3, campaign first on 4, skip the rest". The options are:
 
-- **Apply now**: run the apply skill, `/jobhunt:apply [url]`.
+- **Apply now**: run the apply skill, `/jobhunt:apply [url]`. When the user picks several, apply to the first and push the rest, in the order chosen, with `queue_for_apply` (`jobs: [{ jobId, applyUrl? }]`; pass `applyUrl` when the employer's application page differs from the stored job url). When the user has submitted the current one, they press "I submitted it. Open next" in the extension panel and it opens the next queued job in the same tab, so they do not have to ask for each. The queue never submits anything; the user still presses Submit and records it with `/jobhunt:submitted`. `list_apply_queue` shows what is waiting and `remove_from_apply_queue` takes a job out.
 - **Campaign first**: run the campaign skill, `/jobhunt:campaign [jobId]`. This looks for a referral before applying.
 - **Skip**: call `set_job_status` with `jobId` and `status` `skipped`.
 

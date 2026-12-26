@@ -87,7 +87,6 @@ describe('personalize', () => {
     await expect(actions.personalize(personId, v.id)).rejects.toMatchObject({ code: 'IN_FLIGHT' });
     release();
     await first;
-    // The key is released afterwards, and a different person is never blocked by this one.
     await expect(actions.personalize(personId, v.id)).resolves.toBeDefined();
   });
 
@@ -136,7 +135,6 @@ describe('personalize from the owner\'s text', () => {
     expect(prompts).toHaveLength(1);
     expect(prompts[0]).toContain(`Filled-in message:\n${typed}`);
     expect(prompts[0]).toContain(MUTUAL);
-    // The owner filled every token, so nothing is reported unfilled.
     expect(res.unfilled).toEqual([]);
     expect(res.variantId).toBe(v.id);
   });

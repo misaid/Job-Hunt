@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "J*b Hunt LinkedIn bridge",
-  "short_name": "J*b Hunt bridge",
-  "description": "Read-only connection status for the local J*b Hunt MCP bridge driving one owned LinkedIn tab.",
+  "name": "J*b Hunt",
+  "short_name": "J*b Hunt",
+  "description": "Fills job applications and shows the status of the local J*b Hunt MCP bridge driving one owned LinkedIn tab.",
   "version": "1.0.0",
   "permissions": ["debugger", "tabs", "tabGroups", "nativeMessaging", "storage"],
   "host_permissions": ["https://www.linkedin.com/*"],
@@ -19,17 +19,20 @@
         "https://*.icims.com/*",
         "https://jobs.smartrecruiters.com/*",
         "https://*.indeed.com/*",
-        "https://smartapply.indeed.com/*"
+        "https://smartapply.indeed.com/*",
+        "https://www.linkedin.com/jobs/*"
       ],
-      "js": ["apply/engine.js", "apply/adapters.js", "apply/content.js"],
+      "js": ["apply/engine.js", "apply/adapters.js", "apply/autopilot.js",
+        "apply/queue.js", "apply/content.js"],
       "run_at": "document_idle",
       "all_frames": true
     }
   ],
+  "options_ui": { "page": "options.html", "open_in_tab": true },
   "background": { "service_worker": "background.js", "type": "module" },
   "action": {
     "default_popup": "popup.html",
-    "default_title": "J*b Hunt bridge status",
+    "default_title": "J*b Hunt",
     "default_icon": {
       "16": "icons/icon-16.png",
       "32": "icons/icon-32.png",

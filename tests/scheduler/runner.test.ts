@@ -101,7 +101,6 @@ describe('scheduler runner', () => {
     await tickOnce(deps, routinesWith(routine));
     expect(routine).not.toHaveBeenCalled();
     expect(runsFor(task)).toHaveLength(1);
-    // The finished occurrence is not retried forever: the task moves to its next slot.
     expect(taskById(task.id).nextRunAt).toBe('2026-11-06T09:00:00.000Z');
   });
 
@@ -151,7 +150,6 @@ describe('scheduler runner', () => {
     };
     set('2026-11-05T09:00:00.000Z');
     await tickOnce(deps, routinesWith(routine));
-    // A fresh Store over the same file stands in for a restarted process.
     deps = { ...deps, store: new Store({ stateFile: new SqliteStateStore(path.join(tmp.dir, 'state.db')), now: () => clock }) };
     set('2026-11-05T09:01:00.000Z');
     await tickOnce(deps, routinesWith(routine));
@@ -174,7 +172,6 @@ describe('scheduler runner', () => {
     expect(runsFor(task)).toEqual([expect.objectContaining({ status: 'delayed', attempt: 1, retryAt: '2026-11-05T09:00:00.000Z' })]);
     expect(taskById(task.id).nextRunAt).toBe('2026-11-05T09:00:00.000Z');
 
-    // Restarted process: a fresh Store over the same file retries straight away.
     deps = { ...deps, store: new Store({ stateFile: new SqliteStateStore(path.join(tmp.dir, 'state.db')), now: () => clock }) };
     set('2026-11-05T09:02:00.000Z');
     await tickOnce(deps, routinesWith(routine), opts);

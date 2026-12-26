@@ -295,7 +295,6 @@ describe('historyFor', () => {
     expect(kept[0]!.tool_calls).toHaveLength(1);
     const small = historyFor(chat, 2);
     expect(small.map((m) => m.content)).toEqual(['next', 'ok']);
-    // Every tool message follows an assistant message that has its tool call.
     const open = new Set<string>();
     for (const m of kept) {
       for (const c of m.tool_calls ?? []) open.add(c.id);
@@ -380,7 +379,6 @@ describe('traces', () => {
     pruneTraces(dir, 2);
     const alive = made.filter((m) => fs.existsSync(m.p)).map((m) => m.t);
     expect(alive).toEqual([3, 4]);
-    // chat1 and chat2 each still hold one trace, so both dirs remain
     expect(fs.existsSync(path.join(dir, 'chats', 'traces', chat1))).toBe(true);
     pruneTraces(dir, 1);
     expect(fs.existsSync(path.join(dir, 'chats', 'traces', chat1))).toBe(false);

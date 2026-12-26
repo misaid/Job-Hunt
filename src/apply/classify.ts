@@ -13,6 +13,13 @@ const NON_NARRATIVE_KINDS: ApplyFieldKind[] = [
 const NARRATIVE_INTENT =
   /\b(why|what interests you|tell us about|about yourself|cover letter|anything else|additional information|describe|motivation|accomplishment|challenge|project|role description|message to|strength|weakness|how would you|what makes you)\b/;
 
+const ASKS_RE = /\b(describe|explain|tell us|why|how (many|much|often|did|do|would)|have you|do you|are you|did you|will you|would you|can you|could you|feel|comfortable|examples?|contributions?|intend|plan)\b/;
+
+/** True for a kind a textarea can only mention: knock-out questions and files keep their own handling. */
+function isEssayMention(kind: ApplyFieldKind): boolean {
+  return kind !== 'unknown' && kind !== 'cover_letter_text' && kind !== 'work_auth' && kind !== 'sponsorship' && !NON_NARRATIVE_KINDS.includes(kind);
+}
+
 /**
  * Decide whether a form field expects a written answer worth drafting.
  *
@@ -28,7 +35,9 @@ export function isNarrativeField(input: { label: string; type: string; maxLength
   const label = normalizeLabel(input.label);
   // A work or education "Role Description" is filled from the resume's own bullets, so Claude Code never drafts it.
   if (/\brole description\b/.test(label)) return false;
-  const kind = classifyField({ label: input.label, type }).kind;
+  let kind = classifyField({ label: input.label, type }).kind;
+  // A question that merely mentions a profile detail ("include your GitHub", "describe your time at university") is an essay, not that box.
+  if (type === 'textarea' && isEssayMention(kind) && ASKS_RE.test(label)) kind = 'unknown';
   if (NON_NARRATIVE_KINDS.includes(kind)) return false;
   if (kind !== 'unknown' && kind !== 'cover_letter_text') return false;
   if (type === 'textarea') return true;
@@ -91,11 +100,12 @@ export function knockoutWarnings(
     if ((kind === 'work_auth' || kind === 'sponsorship') && namesOtherCountry(label, profile.country)) {
       out.push(`⚠️ KNOCK-OUT WARNING: The form asks "${label}", which names a different country than your profile${profile.country ? ` (${profile.country})` : ''}. Left blank; answer it yourself.`);
     }
-    if (kind === 'yoe' || kind === 'degree' || kind === 'salary' || kind === 'work_mode') {
+    if (kind === 'yoe' || kind === 'degree' || kind === 'salary' || kind === 'work_mode' || kind === 'relocate') {
       const [noun, value] = kind === 'yoe' ? ['years of experience', profile.yoe]
         : kind === 'degree' ? ['degree', profile.degree]
           : kind === 'salary' ? ['salary expectation', profile.desiredComp]
-            : ['work mode or relocation', profile.workMode];
+            : kind === 'relocate' ? ['work mode or relocation', profile.willingToRelocate || profile.workMode]
+              : ['work mode or relocation', profile.workMode];
       out.push(value
         ? `⚠️ KNOCK-OUT CHECK: The form asks "${label}" (${noun}). Profile answer: "${value}". Confirm it fits the posting before continuing.`
         : `⚠️ KNOCK-OUT CHECK: The form asks "${label}" (${noun}) and the profile has no answer. Left blank; answer it yourself.`);

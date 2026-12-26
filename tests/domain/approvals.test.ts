@@ -60,7 +60,6 @@ describe('approvals', () => {
     expect(() => consumeApproval(tmp.store, b.id, clock)).toThrow(expect.objectContaining({ code: 'DUPLICATE_MESSAGE' }));
     expect(tmp.store.getApproval(b.id).usedAt).toBeUndefined();
     releaseMessageClaim(a.id);
-    // Released without a recorded send (known not sent): the text is free again.
     expect(consumeApproval(tmp.store, other.id, clock).usedAt).toBeTruthy();
     releaseMessageClaim(other.id);
   });

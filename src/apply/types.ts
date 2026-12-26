@@ -4,6 +4,8 @@ export type ApplyFieldKind =
   | 'location_city' | 'location_state' | 'location_country' | 'address' | 'postal'
   | 'linkedin' | 'github' | 'portfolio'
   | 'work_auth' | 'sponsorship' | 'availability' | 'salary' | 'yoe' | 'degree' | 'work_mode'
+  | 'preferred_name' | 'school' | 'field_of_study' | 'graduation' | 'gpa' | 'current_employer' | 'current_title' | 'how_heard'
+  | 'legal_age' | 'office_days' | 'relocate' | 'travel' | 'timezone' | 'language' | 'drivers_license' | 'background_check'
   | 'resume_file' | 'cover_letter_file' | 'cover_letter_text'
   | 'eeo' | 'status_screen' | 'unknown';
 
@@ -16,6 +18,15 @@ export interface ApplyProfile {
   linkedinUrl?: string; githubUrl?: string; portfolioUrl?: string;
   workAuthorization?: string; sponsorship?: string;
   availability?: string; desiredComp?: string; yoe?: string; degree?: string; workMode?: string;
+  /** Status answers (citizenship, nationality, clearance) the form's status-screen questions are filled from. */
+  preferredName?: string; school?: string; fieldOfStudy?: string; graduationDate?: string; gpa?: string;
+  currentEmployer?: string; currentTitle?: string; howHeard?: string; legalAge?: string;
+  willingToRelocate?: string; willingToTravel?: string; officeDays?: string; salaryRange?: string;
+  timezone?: string; englishLevel?: string; driversLicense?: string; backgroundCheck?: string;
+  citizenship?: string; nationality?: string; securityClearance?: string;
+  /** Voluntary self-identification answers the user chose to keep locally; the EEO questions are filled from them. */
+  gender?: string; race?: string; veteran?: string; disability?: string;
+  sexualOrientation?: string; transgender?: string; pronouns?: string;
   updatedAt: string;
 }
 

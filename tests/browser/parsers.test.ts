@@ -193,8 +193,7 @@ describe('parseProfileHtml', () => {
 
   it("ignores a neighbour's verified label that links back to the target", () => {
     // Real page shape: the hero says 1st, then a "more profiles" card contains
-    // another link to this slug followed by a different person's verified
-    // label. That label used to win and report the neighbour's name and degree.
+    // another link to this slug followed by a different person's verified label.
     const html = '<html><body>'
       + '<a href="https://www.linkedin.com/in/kaevon/">'
       + '<h1>Kaevon Khoozani</h1><p>He/Him</p><p>· 1st</p>'

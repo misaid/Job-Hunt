@@ -119,6 +119,25 @@ describe('connectToolBridge', () => {
 });
 
 describe('runAgent', () => {
+  it('keeps private profile answers out of events, trace and stored messages but still passes them to the tool', async () => {
+    const bridge = fakeBridge({ upsert_apply_profile: 'saved' });
+    const args = JSON.stringify({ profile: { fullName: 'Pat', race: 'Black', veteran: 'No', nested: { gender: 'Male' } } });
+    const model = fakeModel([toolTurn('call_1', 'upsert_apply_profile', args), textTurn('Saved.')]);
+    const r = await run({ model, bridge });
+    expect(bridge.calls[0]!.args).toMatchObject({ profile: { race: 'Black', veteran: 'No' } });
+    const seen = JSON.stringify([r.events, r.trace, r.messages]);
+    expect(seen).not.toMatch(/Black|Male|"veteran":"No"/);
+    expect(seen).toContain('[private]');
+    expect(seen).toContain('Pat');
+  });
+
+  it('hides private answers in malformed argument text too', async () => {
+    const bridge = fakeBridge({ upsert_apply_profile: 'saved' });
+    const model = fakeModel([toolTurn('call_1', 'upsert_apply_profile', '{"race": "Black", oops'), textTurn('Sorry.')]);
+    const r = await run({ model, bridge });
+    expect(JSON.stringify([r.events, r.trace, r.messages])).not.toContain('Black');
+  });
+
   it('runs one list_jobs call then text, emitting events in order and stopping done', async () => {
     const bridge = await realBridge();
     const model = fakeModel([toolTurn('call_1', 'list_jobs', '{}'), textTurn('You have no jobs yet.')]);
@@ -347,7 +366,6 @@ describe('runAgent', () => {
       message: { role: 'assistant', tool_calls: [{ id: 'call_7', function: { name: 'list_jobs', arguments: '{"status":"saved"}' } }] },
       usage: { promptTokens: 100, completionTokens: 10, costUsd: 0.001 },
     });
-    // Replaying the trace's responses as a script reproduces the run.
     const replay = fakeModel(responses.map((t) => ({ message: t.message, model: t.model, usage: t.usage }) as ModelTurn));
     const again = await run({ model: replay, bridge: fakeBridge({ list_jobs: '[]' }) });
     expect(again.summary.stop).toBe('done');

@@ -1,8 +1,8 @@
 // In-page apply panel. Reads the form, fills only deterministic exact-match
 // fields from the local Apply Profile and attaches the per-job PDFs.
 // It also keeps the application record, queues written answers for Claude Code and shows drafts for review.
-// It never submits, never marks an application submitted, never clicks anything on the page, never calls a
-// model, never inserts a draft on its own and never solves captchas.
+// It never submits, never marks an application submitted, never calls a model, never inserts a draft on its own and
+// never solves captchas. It clicks Apply / Next only in opt-in Autopilot mode, and never a control that could submit.
 // ATS page text is untrusted: everything is built with createElement + textContent, inside a closed shadow
 // root, and every handler ignores events that a page script dispatched (isTrusted false).
 (function () {
@@ -19,7 +19,7 @@
 
   var ATS_NAMES = {
     greenhouse: 'Greenhouse', lever: 'Lever', ashby: 'Ashby', workable: 'Workable', workday: 'Workday',
-    icims: 'iCIMS', smartrecruiters: 'SmartRecruiters', indeed: 'Indeed', generic: 'Unrecognised site',
+    icims: 'iCIMS', smartrecruiters: 'SmartRecruiters', indeed: 'Indeed', linkedin: 'LinkedIn Easy Apply', generic: 'Unrecognised site',
   };
   var STAGE_NAMES = {
     form: 'application form', login: 'sign-in page', account: 'account creation', captcha: 'verification page',
@@ -30,13 +30,15 @@
     login: 'Sign in / create the account yourself. Jobhunt never types passwords.',
     account: 'Sign in / create the account yourself. Jobhunt never types passwords.',
     captcha: 'Complete the captcha yourself. Jobhunt never solves captchas.',
-    posting: 'Open the application form yourself, then rescan. Jobhunt never clicks Apply for you.',
+    posting: 'Open the application form yourself and rescan, or turn on Autopilot to have Jobhunt open it.',
     unknown: 'Open the application form, then rescan.',
   };
   var NOTE_TEXT = { 'captcha-present': 'A captcha is on this page. Complete it yourself.' };
   var HIDDEN_NOTES = ['apply-link-present'];
   var RETRY_DELAYS = [1500, 4000, 9000];
   var POLL_MS = 5000;
+  var FOLLOW_MS = 1500;
+  var MAX_TRIES = 10;
   var MAX_POLLS = 120; // 120 x 5 s = 10 minutes per page load
   var MAX_CARDS = 40;
   var MAX_ENQUEUE = 20;
@@ -114,17 +116,21 @@
     '  background-color: var(--jh-surface);',
     '  color: var(--jh-ink);',
     '  border: 1px solid var(--jh-line);',
-    '  border-radius: 16px;',
+    '  border-radius: 18px;',
     '  box-shadow: var(--jh-shadow);',
     '  font: 13px/1.45 -apple-system, BlinkMacSystemFont, \'Segoe UI\', system-ui, Roboto, sans-serif;',
     '  letter-spacing: normal;',
     '  text-align: left;',
     '  -webkit-font-smoothing: antialiased;',
-    '  scrollbar-width: thin;',
-    '  scrollbar-color: var(--jh-line) transparent;',
+    '  scrollbar-width: none;',
+    '  -ms-overflow-style: none;',
     '  transform-origin: top right;',
     '  animation: jh-in 260ms var(--jh-ease) both;',
     '}',
+    '',
+    '.jh-panel::-webkit-scrollbar { display: none; width: 0; height: 0; }',
+    // The scrollbar is hidden, so this sticky fade is the only hint that the panel scrolls.
+    '.jh-panel::after { content: \'\'; position: sticky; bottom: 0; display: block; height: 28px; margin-top: -28px; background: linear-gradient(to bottom, transparent, var(--jh-surface)); pointer-events: none; }',
     '',
     '@media (prefers-color-scheme: dark) {',
     '  :host {',
@@ -178,11 +184,41 @@
     '  border-bottom: 1px solid var(--jh-line);',
     '}',
     '.jh-collapsed .jh-head { border-bottom-color: transparent; }',
+    '.jh-title { white-space: nowrap; }',
+    '.jh-auto { display: flex; align-items: center; gap: 10px; }',
+    '.jh-auto-label { flex: 1; font-size: 12.5px; font-weight: 600; }',
+    '.jh-switch { position: relative; flex: none; width: 34px; height: 20px; padding: 0; border: 0; border-radius: 999px; background: var(--jh-line); cursor: pointer; transition: background-color 160ms var(--jh-ease); }',
+    '.jh-switch[aria-checked=\'true\'] { background: var(--jh-mint); }',
+    '.jh-switch:focus-visible { outline: 2px solid var(--jh-accent); outline-offset: 2px; }',
+    '.jh-knob { position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,0.3); transition: transform 160ms var(--jh-ease); }',
+    '.jh-switch[aria-checked=\'true\'] .jh-knob { transform: translateX(14px); }',
+    '.jh-auto-status { font-size: 12px; color: var(--jh-muted); overflow-wrap: anywhere; }',
+    '.jh-auto-status[data-state=\'busy\'] { color: var(--jh-ink); }',
+    '.jh-auto-status[data-state=\'pause\'] { color: var(--jh-sun-ink); }',
+    '.jh-auto-status[data-state=\'done\'] { color: var(--jh-mint-ink); }',
+    '.jh-auto-status[data-state=\'error\'] { color: var(--jh-coral-ink); }',
+    '.jh-auto-status:empty { display: none; }',
+    '.jh-queue { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: 10px; background: var(--jh-surface-2); }',
+    '.jh-queue-line { font-size: 12.5px; line-height: 1.4; overflow-wrap: anywhere; }',
+    '.jh-queue-line b { font-weight: 600; }',
+    '.jh-queue-actions { display: flex; gap: 8px; }',
+    '.jh-chip { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 9px; border-radius: 999px; background: var(--jh-surface-2); color: var(--jh-muted); font-size: 11.5px; font-weight: 500; white-space: nowrap; }',
+    '.jh-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--jh-muted); }',
+    '.jh-chip[data-state=\'ok\'] .jh-dot, .jh-dot[data-state=\'ok\'] { background: var(--jh-mint); }',
+    '.jh-chip[data-state=\'warn\'] .jh-dot, .jh-dot[data-state=\'warn\'] { background: var(--jh-sun); }',
+    '.jh-chip[data-state=\'error\'] .jh-dot, .jh-dot[data-state=\'error\'] { background: var(--jh-coral); }',
+    '.jh-min { width: fit-content; margin-left: auto; border-radius: 999px; overflow: hidden; max-height: none; cursor: pointer; }',
+    '.jh-min::after { display: none; }',
+    '.jh-min .jh-head { border-bottom: 0; padding: 7px 8px 7px 8px; gap: 8px; }',
+    '.jh-min .jh-mark { width: 22px; height: 22px; }',
+    '.jh-min .jh-title { flex: none; font-size: 13px; }',
+    '.jh-min .jh-title span, .jh-min .jh-chip-text { display: none; }',
+    '.jh-min .jh-chip { padding: 0 7px; background: transparent; }',
     '.jh-mark { flex: none; width: 26px; height: 26px; display: block; }',
     '.jh-title { flex: 1; min-width: 0; font-size: 14px; font-weight: 650; letter-spacing: -0.01em; }',
     '.jh-title span { color: var(--jh-muted); font-weight: 500; }',
     '',
-    '.jh-body { display: flex; flex-direction: column; gap: 12px; padding: 14px; animation: jh-fade 180ms var(--jh-ease) both; }',
+    '.jh-body { display: flex; flex-direction: column; gap: 12px; padding: 14px 14px 30px; animation: jh-fade 180ms var(--jh-ease) both; }',
     '',
     '.jh-note { color: var(--jh-muted); font-size: 12px; line-height: 1.5; text-wrap: pretty; }',
     '.jh-status { color: var(--jh-muted); font-size: 12px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }',
@@ -216,10 +252,30 @@
     '}',
     '.jh-gate { background: var(--jh-coral-soft); color: var(--jh-coral-ink); border-color: color-mix(in srgb, var(--jh-coral) 38%, transparent); }',
     '.jh-notes { display: flex; flex-direction: column; gap: 6px; }',
-    '.jh-warnings { display: flex; flex-direction: column; gap: 6px; }',
+    '.jh-flags { display: flex; flex-direction: column; gap: 4px; padding: 10px 0 0; border-top: 1px solid var(--jh-line); }',
+    '.jh-flags:not(:has(.jh-flag)) { display: none; }',
+    '.jh-flags-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 0 2px 4px; }',
+    '.jh-flags-title { font-size: 13px; font-weight: 650; letter-spacing: -0.005em; }',
+    '.jh-flags-count { font-size: 11.5px; color: var(--jh-muted); font-variant-numeric: tabular-nums; }',
+    '.jh-warnings { display: flex; flex-direction: column; gap: 2px; }',
+    '.jh-flag { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 10px; row-gap: 2px; align-items: baseline; padding: 8px 10px; border-radius: 10px; background: var(--jh-surface-2); cursor: pointer; transition: background-color 140ms ease; }',
+    '.jh-flag:focus-visible { outline: 2px solid var(--jh-accent); outline-offset: 2px; }',
+    '.jh-flag-kind { grid-column: 1; font-size: 11px; font-weight: 600; color: var(--jh-muted); }',
+    '.jh-flag-tag { grid-column: 2; grid-row: 1; justify-self: end; max-width: 150px; padding: 1px 8px; border-radius: 999px; background: var(--jh-surface); border: 1px solid var(--jh-line); font-size: 11px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }',
+    '.jh-flag-tag[data-tone=\'blank\'] { background: var(--jh-sun-soft); border-color: transparent; color: var(--jh-sun-ink); }',
+    '.jh-flag-tag[data-tone=\'hand\'] { background: var(--jh-coral-soft); border-color: transparent; color: var(--jh-coral-ink); }',
+    '.jh-flag-q { grid-column: 1 / -1; font-size: 12.5px; line-height: 1.4; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; text-wrap: pretty; }',
+    '.jh-flag-why { grid-column: 1 / -1; font-size: 12px; line-height: 1.5; color: var(--jh-muted); text-wrap: pretty; }',
+    '.jh-flag-why[hidden] { display: none; }',
+    '.jh-flag.jh-open .jh-flag-q { -webkit-line-clamp: unset; display: block; }',
+    '@media (hover: hover) and (pointer: fine) {',
+    '  .jh-flag:hover { background: var(--jh-accent-soft); }',
+    '}',
+    '.jh-gate { font-size: 11.5px; }',
     '',
     '.jh-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }',
     '.jh-actions > .jh-btn:not(.jh-small) { flex: 1 1 auto; }',
+    '.jh-actions > .jh-primary { flex-grow: 2; }',
     '.jh-btn {',
     '  appearance: none;',
     '  display: inline-flex;',
@@ -435,16 +491,55 @@
 
   var head = el('div', 'jh-head');
   head.appendChild(brandMark());
-  var title = el('strong', 'jh-title', 'Jobhunt ');
-  title.appendChild(el('span', '', 'apply'));
+  var title = el('strong', 'jh-title', 'Jobhunt');
   head.appendChild(title);
-  var toggle = el('button', 'jh-btn jh-small jh-ghost', 'Hide');
+  var bridgeChip = el('span', 'jh-chip');
+  bridgeChip.setAttribute('data-state', 'idle');
+  bridgeChip.appendChild(el('i', 'jh-dot'));
+  var bridgeText = el('span', 'jh-chip-text', 'Checking');
+  bridgeChip.appendChild(bridgeText);
+  head.appendChild(bridgeChip);
+  var toggle = el('button', 'jh-btn jh-small jh-ghost', 'Minimize');
   toggle.type = 'button';
+  toggle.setAttribute('aria-label', 'Minimize the Jobhunt panel');
   head.appendChild(toggle);
   panel.appendChild(head);
 
   var body = el('div', 'jh-body');
   panel.appendChild(body);
+
+  var apRow = el('div', 'jh-auto');
+  var apSwitch = el('button', 'jh-switch');
+  apSwitch.type = 'button';
+  apSwitch.setAttribute('role', 'switch');
+  apSwitch.setAttribute('aria-checked', 'false');
+  apSwitch.setAttribute('aria-label', 'Autopilot');
+  apSwitch.appendChild(el('i', 'jh-knob'));
+  var apLabel = el('span', 'jh-auto-label', 'Autopilot');
+  var apStopBtn = el('button', 'jh-btn jh-small', 'Stop');
+  apStopBtn.type = 'button';
+  apStopBtn.hidden = true;
+  apRow.appendChild(apLabel);
+  apRow.appendChild(apStopBtn);
+  apRow.appendChild(apSwitch);
+  body.appendChild(apRow);
+  var apStatus = el('p', 'jh-auto-status', '');
+  body.appendChild(apStatus);
+
+  var qBox = el('div', 'jh-queue');
+  qBox.hidden = true;
+  var qLine = el('p', 'jh-queue-line', '');
+  var qActions = el('div', 'jh-queue-actions');
+  var qDoneBtn = el('button', 'jh-btn jh-small jh-primary', 'I submitted it. Open next');
+  var qOpenBtn = el('button', 'jh-btn jh-small', 'Open next');
+  qDoneBtn.type = 'button';
+  qOpenBtn.type = 'button';
+  qDoneBtn.hidden = true;
+  qActions.appendChild(qDoneBtn);
+  qActions.appendChild(qOpenBtn);
+  qBox.appendChild(qLine);
+  qBox.appendChild(qActions);
+  body.appendChild(qBox);
 
   body.appendChild(el('p', 'jh-note', 'Never auto-submits. Fills exact matches only, leaves everything else for you.'));
   var stageLine = el('p', 'jh-stage', '');
@@ -463,7 +558,7 @@
 
   var actions = el('div', 'jh-actions');
   var rescanBtn = el('button', 'jh-btn', 'Rescan');
-  var fillBtn = el('button', 'jh-btn jh-primary', 'Fill mapped fields');
+  var fillBtn = el('button', 'jh-btn', 'Fill mapped fields');
   rescanBtn.type = 'button';
   fillBtn.type = 'button';
   fillBtn.disabled = true;
@@ -477,8 +572,64 @@
 
   var resultBox = el('div', 'jh-result');
   body.appendChild(resultBox);
+  var flagsBox = el('section', 'jh-flags');
+  var flagsHead = el('div', 'jh-flags-head');
+  flagsHead.appendChild(el('span', 'jh-flags-title', 'Check these answers'));
+  var flagsCount = el('span', 'jh-flags-count');
+  flagsHead.appendChild(flagsCount);
+  flagsBox.appendChild(flagsHead);
   var warnBox = el('ul', 'jh-warnings');
-  body.appendChild(warnBox);
+  flagsBox.appendChild(warnBox);
+  body.appendChild(flagsBox);
+
+  var FLAG_KINDS = [
+    [/sponsorship/i, 'Sponsorship'], [/work authorization/i, 'Work authorization'], [/years of experience/i, 'Experience'],
+    [/\(degree\)/i, 'Degree'], [/salary/i, 'Salary'], [/work mode|relocation/i, 'Work mode'], [/different country/i, 'Country'],
+  ];
+
+  function renderFlag(text) {
+    var raw = String(text || '').replace(/^[^A-Za-z"]+/, '');
+    var m = /^(KNOCK-OUT WARNING|KNOCK-OUT CHECK|STATUS-SCREEN WARNING): The form asks "(.*?)"(?=[ ,.(]|$)(.*)$/.exec(raw);
+    var question = m ? m[2] : raw;
+    var rest = m ? m[3] : '';
+    var kind = 'Screening question';
+    if (m && m[1] === 'STATUS-SCREEN WARNING') kind = 'Status screen';
+    else {
+      for (var k = 0; k < FLAG_KINDS.length; k++) {
+        if (FLAG_KINDS[k][0].test(raw)) { kind = FLAG_KINDS[k][1]; break; }
+      }
+    }
+    var tag = 'Check it fits';
+    var tone = 'ok';
+    var answer = /(?:Profile[^"]*?|answer): "([^"]*)"/.exec(rest);
+    if (m && m[1] === 'STATUS-SCREEN WARNING' && !(answer && answer[1] !== '')) { tag = 'Answer by hand'; tone = 'hand'; }
+    else if (/Left blank/i.test(rest)) { tag = 'Left blank'; tone = 'blank'; }
+    else if (answer && answer[1] !== '') { tag = 'Profile: ' + answer[1]; }
+    var why = rest.replace(/^[ ,.]+/, '').replace(/^\(.*?\)\.? ?/, '').replace(/^which names a different country than your profile( \([^)]*\))?\.? ?/, 'Names a different country than your profile. ')
+      .replace(/^(?:Profile[^"]*|answer)[^"]*"[^"]*"\.? ?/i, '').replace(/^and the profile has no [a-z ]+ answer\.? ?/, '').replace(/^and /, '');
+    why = why.charAt(0).toUpperCase() + why.slice(1);
+    var row = el('li', 'jh-flag');
+    row.tabIndex = 0;
+    row.setAttribute('role', 'button');
+    row.setAttribute('aria-expanded', 'false');
+    row.appendChild(el('span', 'jh-flag-kind', kind));
+    var pill = el('span', 'jh-flag-tag', tag);
+    pill.dataset.tone = tone;
+    pill.title = tag;
+    row.appendChild(pill);
+    row.appendChild(el('span', 'jh-flag-q', question));
+    var detail = el('span', 'jh-flag-why', why === '' ? 'Review this answer before you continue.' : why);
+    detail.hidden = true;
+    row.appendChild(detail);
+    function toggle() {
+      var open = row.classList.toggle('jh-open');
+      detail.hidden = !open;
+      row.setAttribute('aria-expanded', open ? 'true' : 'false');
+    }
+    on(row, 'click', toggle);
+    on(row, 'keydown', function (ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); toggle(); } });
+    return row;
+  }
 
   var artifactBox = el('div', 'jh-artifacts');
   var artifactText = el('p', 'jh-status');
@@ -584,6 +735,8 @@
   }
 
   function companyGuess() {
+    var named = adapters && adapters.companyOf ? adapters.companyOf(document) : '';
+    if (named) return named.slice(0, 100);
     var meta = document.querySelector('meta[property="og:site_name"]');
     var site = meta ? String(meta.getAttribute('content') || '').trim() : '';
     if (site) return site.slice(0, 100);
@@ -786,6 +939,7 @@
   function scan() {
     outcomes = new Map();
     warnBox.textContent = '';
+    flagsCount.textContent = '';
     resultBox.textContent = '';
     scanned = engine.extractFields(document);
     info = currentInfo();
@@ -798,7 +952,8 @@
   }
 
   function pageUrl() {
-    return location.origin + location.pathname;
+    var posting = adapters && adapters.postingUrl ? adapters.postingUrl(location) : '';
+    return posting || location.origin + location.pathname;
   }
 
   function companyName() {
@@ -1167,13 +1322,14 @@
   }
 
   function rescan() {
+    refreshBridge();
+    if (typeof refreshQueue === 'function') refreshQueue();
     scan();
     return loadContext().then(function (ok) { return ok ? afterContext(false) : undefined; });
   }
 
   function fill() {
     if (!profile || blocked) return;
-    // Re-read the page so ids and "already filled" are current.
     scanned = engine.extractFields(document);
     var res = engine.fillDeterministic(document, scanned, profile);
     outcomes = new Map();
@@ -1181,18 +1337,32 @@
     for (var i = 0; i < res.details.length; i++) {
       var d = res.details[i];
       outcomes.set(d.fieldId, d);
-      if (d.kind === 'eeo' || d.kind === 'status_screen') blanked += 1;
+      if ((d.kind === 'eeo' || d.kind === 'status_screen') && d.outcome !== 'filled') blanked += 1;
     }
     resultBox.textContent = 'Filled ' + res.filled + ', flagged ' + res.flagged + ', skipped ' + res.skipped + '.'
-      + (blanked > 0 ? ' ' + blanked + ' EEO or status-screen question(s) left blank for you.' : '');
+      + (blanked > 0 ? ' ' + blanked + ' EEO or status question(s) not in your profile, left for you.' : '');
     clear(warnBox);
-    var warnings = engine.knockoutWarnings(profile, scanned.map(function (f) { return { label: f.label, type: f.type, kind: f.kind }; }));
-    for (var w = 0; w < warnings.length; w++) warnBox.appendChild(el('li', 'jh-warning', warnings[w]));
+    var warnings = engine.knockoutWarnings(profile, scanned.map(function (f) { return { label: f.label, type: f.type, kind: f.kind }; }), document);
+    for (var w = 0; w < warnings.length; w++) warnBox.appendChild(renderFlag(warnings[w]));
+    flagsCount.textContent = warnings.length === 0 ? '' : warnings.length + (warnings.length === 1 ? ' question' : ' questions');
     lastWarnings = warnings.slice(0, 50);
     saveAfterFill(lastWarnings);
     renderFields();
     renderStatus('');
-    autoAttachResume();
+    return fillLists(res).then(null, function () { return undefined; }).then(autoAttachResume);
+  }
+
+  // Pick lists answer only once the page has drawn their options.
+  function fillLists(res) {
+    if (!scanned.some(function (f) { return f.type === 'combobox'; })) return Promise.resolve();
+    return engine.fillPicklists(document, profile).then(function (lists) {
+      lists.details.forEach(function (d) { outcomes.set(d.fieldId, d); });
+      var flagged = res.flagged + lists.details.filter(function (d) { return d.outcome === 'flagged' && !res.details.some(function (r) { return r.fieldId === d.fieldId && r.outcome === 'flagged'; }); }).length;
+      resultBox.textContent = 'Filled ' + (res.filled + lists.filled) + ', left ' + flagged + ' for you.';
+      scanned = engine.extractFields(document);
+      renderFields();
+      renderStatus('');
+    });
   }
 
   /** Where a resume section starts on the page, so Fill all can work top to bottom. */
@@ -1207,15 +1377,14 @@
 
   /** Fills every applicable box top to bottom: the mapped fields, the resume upload, then each resume section in page order. */
   function fillAll() {
-    if (!profile || blocked) return;
+    if (!profile || blocked) return Promise.resolve();
     fillAllBtn.disabled = true;
-    fill();
+    var chain = fill();
     var keys = ['work', 'education', 'skills', 'websites'].filter(function (k) { return resumeList(k).length > 0; });
     var order = keys.map(function (k, i) { return { k: k, top: sectionTop(k), i: i }; })
       .sort(function (a, b) { return a.top === b.top ? a.i - b.i : a.top - b.top; });
-    var chain = autoAttachResume();
     order.forEach(function (o) { chain = chain.then(function () { return fillResume(o.k); }); });
-    chain.then(function () { fillAllBtn.disabled = blocked || profile === null; }, function () { fillAllBtn.disabled = blocked || profile === null; });
+    return chain.then(function () { fillAllBtn.disabled = blocked || profile === null; }, function () { fillAllBtn.disabled = blocked || profile === null; });
   }
 
   /** Puts the matched folder's resume in the page's empty resume box without a separate click. Says nothing when there is no such box. */
@@ -1257,11 +1426,287 @@
     }).then(function () { button.disabled = blocked; });
   }
 
-  on(toggle, 'click', function () {
-    body.hidden = !body.hidden;
-    panel.className = body.hidden ? 'jh-panel jh-collapsed' : 'jh-panel';
-    toggle.textContent = body.hidden ? 'Show' : 'Hide';
+  var autopilot = window.__jobhuntAutopilot || null;
+  var apOn = false;
+  var apRunning = false;
+  var apStopped = false;
+  var AP_PAGE_STEPS = 12;
+  var AP_RUN_STEPS = 30;
+  var AP_RUN_WINDOW_MS = 20 * 60 * 1000;
+
+  function apSay(text, state) {
+    apStatus.textContent = text;
+    apStatus.setAttribute('data-state', state || 'idle');
+  }
+  function wait(ms) { return new Promise(function (resolve) { setTimeout(resolve, ms); }); }
+
+  // Counts clicks across page loads so a loop that keeps navigating still ends.
+  function apBudget() {
+    return new Promise(function (resolve) {
+      try {
+        chrome.storage.local.get('jobhuntAutopilotRun', function (got) {
+          var run = got && got.jobhuntAutopilotRun;
+          var now = Date.now();
+          if (!run || typeof run.ts !== 'number' || now - run.ts > AP_RUN_WINDOW_MS) run = { n: 0, ts: now };
+          run.n += 1;
+          try { chrome.storage.local.set({ jobhuntAutopilotRun: run }); } catch (e) { /* ignore */ }
+          resolve(run.n <= AP_RUN_STEPS);
+        });
+      } catch (e) { resolve(false); }
+    });
+  }
+
+  function pageSignature() {
+    return location.href + '|' + engine.fieldSignature(document);
+  }
+
+  function waitForChange(sig, tries) {
+    if (tries <= 0) return Promise.resolve(false);
+    return wait(700).then(function () {
+      return pageSignature() !== sig ? true : waitForChange(sig, tries - 1);
+    });
+  }
+
+  function apPause(text) { apSay(text, 'pause'); return undefined; }
+
+  function apStep(n) {
+    if (apStopped || !apOn) return apSay('Autopilot stopped.', 'idle');
+    if (n >= AP_PAGE_STEPS) return apPause('Autopilot stopped after ' + AP_PAGE_STEPS + ' steps on this page. Take it from here.');
+
+    if (info.stage === 'posting') {
+      var apply = autopilot.findApply(document);
+      if (!apply) return apPause('Could not find the Apply button. Open the form yourself.');
+      var postingUrl = location.href;
+      return apBudget().then(function (ok) {
+        if (!ok) return apPause('Autopilot hit its step limit. Take it from here.');
+        apSay('Opening the application...', 'busy');
+        if (autopilot.press(apply.el) === false) return apPause('The Apply button changed. Open the form yourself.');
+        return wait(2500).then(function () { return rescan(); }).then(function () {
+          if (info.stage === 'posting' && location.href === postingUrl) return apPause('The Apply button did not open a form. Open it yourself.');
+          return apStep(n + 1);
+        });
+      });
+    }
+
+    if (blocked) return apPause(HANDOFF_TEXT[info.stage] || HANDOFF_TEXT.unknown);
+    if (!profile) return apPause('Could not reach the Jobhunt service, so nothing was filled. Check the bridge.');
+
+    apSay('Filling this page...', 'busy');
+    return fillAll().then(function () { return wait(900); }).then(function () {
+      if (apStopped || !apOn) return apSay('Autopilot stopped.', 'idle');
+      scanned = engine.extractFields(document);
+      renderFields();
+      renderStatus('');
+      var todo = autopilot.needsYou(scanned);
+      if (todo.text !== '') return apPause('Filled what it could. ' + todo.text + ' Finish these, then switch Autopilot off and on.');
+      var next = autopilot.findAdvance(document);
+      if (!next) {
+        apSay(autopilot.hasSubmit(document)
+          ? 'Everything it can fill is filled. Review the page and press Submit yourself.'
+          : 'Everything it can fill is filled. Review the page.', 'done');
+        return undefined;
+      }
+      var sig = pageSignature();
+      return apBudget().then(function (ok) {
+        if (!ok) return apPause('Autopilot hit its step limit. Take it from here.');
+        apSay('Continuing: ' + next.label + '...', 'busy');
+        if (autopilot.press(next.el) === false) return apPause('The "' + next.label + '" button changed. Take it from here.');
+        return waitForChange(sig, 12).then(function (changed) {
+          if (!changed) return apPause('The page did not move on after "' + next.label + '". It may be showing an error for you to fix.');
+          return rescan().then(function () { return apStep(n + 1); });
+        });
+      });
+    });
+  }
+
+  function apStart(skipRescan) {
+    if (!apOn || !autopilot) return;
+    if (apRunning) { apStopped = false; return; }
+    apRunning = true;
+    apStopped = false;
+    apStopBtn.hidden = false;
+    var first = skipRescan === true ? Promise.resolve() : rescan();
+    first.then(function () { return apStep(0); }).then(null, function () {
+      apSay('Autopilot stopped on an error.', 'error');
+    }).then(function () {
+      apRunning = false;
+      apStopBtn.hidden = true;
+    });
+  }
+
+  function apSet(on, persist, skipRescan) {
+    apOn = on === true;
+    apSwitch.setAttribute('aria-checked', apOn ? 'true' : 'false');
+    if (persist !== false) {
+      try { chrome.storage.local.set({ jobhuntAutopilot: apOn }); } catch (e) { /* storage unavailable */ }
+    }
+    if (apOn) {
+      apSay('', 'idle');
+      apStart(skipRescan);
+    } else {
+      apStopped = true;
+      apSay('', 'idle');
+    }
+  }
+
+  on(apSwitch, 'click', function () { apSet(!apOn); });
+  on(apStopBtn, 'click', function () { apStopped = true; apSay('Autopilot stopped.', 'idle'); });
+
+  var queueLib = window.__jobhuntQueue || null;
+  var Q_KEY = 'jobhuntQueueCurrent';
+  var qState = { count: 0, current: null, next: null };
+  var qJob = null;
+  var qLooksSubmitted = false;
+  var qMarking = false;
+  var qTimer = null;
+
+  function qLabel(item) {
+    return item ? (item.company || 'a job') + (item.title ? ', ' + item.title : '') : '';
+  }
+
+  function qRender() {
+    clear(qLine);
+      qOpenBtn.hidden = true;
+    qDoneBtn.hidden = true;
+    var n = qState.count;
+    if (qJob) {
+      var after = n - (qState.current ? 1 : 0);
+      if (qLooksSubmitted) {
+        qLine.appendChild(document.createTextNode('This looks submitted: '));
+        qLine.appendChild(el('b', '', qLabel(qJob)));
+        qLine.appendChild(document.createTextNode('. Mark it done when you have sent it.'));
+      } else {
+        qLine.appendChild(document.createTextNode('In your queue: '));
+        qLine.appendChild(el('b', '', qLabel(qJob)));
+        qLine.appendChild(document.createTextNode(after > 0 ? '. ' + after + ' more after it.' : '. Nothing after it.'));
+      }
+      qDoneBtn.hidden = false;
+      qBox.hidden = false;
+      return;
+    }
+    if (n > 0 && qState.next) {
+      qLine.appendChild(document.createTextNode(n + ' waiting. Next: '));
+      qLine.appendChild(el('b', '', qLabel(qState.next)));
+      qOpenBtn.hidden = false;
+      qBox.hidden = false;
+      return;
+    }
+    qBox.hidden = true;
+  }
+
+  function queueUrl() {
+    var posting = adapters && adapters.postingUrl ? adapters.postingUrl(location) : '';
+    return posting || (location.href.length <= 700 ? location.href : location.origin + location.pathname);
+  }
+
+  function qOpenNext() {
+    if (qTimer) { clearTimeout(qTimer); qTimer = null; }
+    qOpenBtn.disabled = true;
+    return relay({ type: 'jobhunt:queue-open', url: queueUrl() }).then(function (res) {
+      qOpenBtn.disabled = false;
+      if (res && res.ok === true && res.opened === true) return;
+      qLine.textContent = res && res.ok === true ? 'The queue is empty.' : 'Could not open the next job. Is the Jobhunt service running?';
+      qDoneBtn.hidden = true;
+      qOpenBtn.hidden = true;
+        });
+  }
+
+  // Only the person's click gets here; the page text never moves the queue.
+  function qMarkDone() {
+    if (qMarking || !qJob) return;
+    qMarking = true;
+    qDoneBtn.disabled = true;
+    var job = qJob;
+    relay({ type: 'jobhunt:apply', op: 'queueDone', body: { jobId: job.jobId } }).then(function (res) {
+      qMarking = false;
+      qDoneBtn.disabled = false;
+      var body = okBody(res);
+      if (!body) {
+        qLine.textContent = 'Could not mark it done. Is the Jobhunt service running?';
+        return;
+      }
+      try { chrome.storage.local.remove(Q_KEY); } catch (e) { /* storage unavailable */ }
+      qJob = null;
+      qLooksSubmitted = false;
+      qState = { count: body.count | 0, current: null, next: body.next || null };
+      qDoneBtn.hidden = true;
+      if (minimized) setMinimized(false, false);
+      qBox.hidden = false;
+      if (!qState.next) {
+        qLine.textContent = qLabel(body.job || job) + ' is off the queue. Nothing else is queued.';
+        qOpenBtn.hidden = true;
+        return;
+      }
+      qLine.textContent = qLabel(body.job || job) + ' is off the queue. Opening ' + qLabel(qState.next) + '.';
+      qOpenNext();
+    });
+  }
+
+  function refreshQueue() {
+    return relay({ type: 'jobhunt:apply', op: 'queue', query: { url: queueUrl() } }).then(function (res) {
+      var body = okBody(res);
+      if (!body) return;
+      qState = { count: body.count | 0, current: body.current || null, next: body.next || null };
+      if (qState.current) {
+        try { chrome.storage.local.set({ jobhuntQueueCurrent: { jobId: qState.current.jobId, company: qState.current.company, title: qState.current.title, url: location.href, ts: Date.now() } }); } catch (e) { /* storage unavailable */ }
+      }
+      var settle = function (remembered) {
+        qJob = queueLib ? queueLib.pickCurrent(qState.current, remembered, location.href, Date.now()) : qState.current;
+        var text = document.body ? (document.body.innerText || document.body.textContent || '') : '';
+        qLooksSubmitted = !!qJob && !!queueLib && queueLib.looksSubmitted(text, engine.countFields(document));
+        qRender();
+      };
+      try {
+        chrome.storage.local.get(Q_KEY, function (got) { settle(got && got[Q_KEY] ? got[Q_KEY] : null); });
+      } catch (e) { settle(null); }
+    });
+  }
+
+  on(qDoneBtn, 'click', function () { qMarkDone(); });
+  on(qOpenBtn, 'click', function () { qOpenNext(); });
+
+  var minimized = false;
+  function setMinimized(next, persist) {
+    minimized = next === true;
+    body.hidden = minimized;
+    panel.className = minimized ? 'jh-panel jh-min' : 'jh-panel';
+    toggle.hidden = minimized;
+    toggle.textContent = 'Minimize';
+    if (minimized) {
+      panel.setAttribute('role', 'button');
+      panel.setAttribute('tabindex', '0');
+      panel.setAttribute('aria-label', 'Restore the Jobhunt panel');
+      host.style.setProperty('width', 'auto', 'important');
+    } else {
+      panel.removeAttribute('role');
+      panel.removeAttribute('tabindex');
+      panel.removeAttribute('aria-label');
+      host.style.setProperty('width', 'min(344px, calc(100vw - 32px))', 'important');
+      refreshBridge();
+    }
+    if (persist !== false) {
+      try { chrome.storage.local.set({ jobhuntPanelMinimized: minimized }); } catch (e) { /* storage unavailable */ }
+    }
+  }
+  on(toggle, 'click', function (e) { e.stopPropagation(); setMinimized(true); });
+  on(panel, 'click', function () { if (minimized) setMinimized(false); });
+  on(panel, 'keydown', function (e) {
+    if (minimized && (e.key === 'Enter' || e.key === ' ')) setMinimized(false);
   });
+
+  function renderBridge(state, text) {
+    bridgeChip.setAttribute('data-state', state);
+    bridgeText.textContent = text;
+    bridgeChip.title = 'Jobhunt bridge: ' + text;
+  }
+  function refreshBridge() {
+    return relay({ type: 'jobhunt:status' }).then(function (res) {
+      var s = res && res.ok === true && res.status && typeof res.status === 'object' ? res.status : null;
+      if (!s) { renderBridge('error', 'Bridge offline'); return; }
+      if (s.nativeBridge === 'connected') renderBridge('ok', 'Bridge connected');
+      else renderBridge('warn', 'Bridge connecting');
+    });
+  }
   on(rescanBtn, 'click', function () { rescan(); });
   on(fillBtn, 'click', function () { fill(); });
   on(fillAllBtn, 'click', function () { fillAll(); });
@@ -1284,22 +1729,133 @@
 
   function shouldMount() {
     var count = engine.countFields(document);
-    if (isTop) return count > 0 || HANDOFF_STAGES.indexOf(currentInfo().stage) !== -1;
+    if (isTop) {
+      if (count > 0 || HANDOFF_STAGES.indexOf(currentInfo().stage) !== -1) return true;
+      // A confirmation page has no form, but the Apply Queue still needs to see it.
+      var lib = window.__jobhuntQueue;
+      if (adapters && adapters.opensLater && adapters.opensLater(document)) return false;
+      return !!lib && lib.looksSubmitted(document.body ? (document.body.innerText || document.body.textContent || '') : '', count);
+    }
     // A subframe holds the real form (iCIMS, some Workday and Indeed embeds): mount only for that.
     return count >= 3 && !topHasForm();
   }
 
   var mounted = false;
+  var attemptTimer = null;
   function attempt(n) {
+    attemptTimer = null;
     if (mounted) return;
     if (shouldMount()) {
       mounted = true;
-      (document.body || document.documentElement).appendChild(host);
-      rescan();
+      (adapters && adapters.mountPoint ? adapters.mountPoint(document) : document.body || document.documentElement).appendChild(host);
+      if (adapters && adapters.opensLater && adapters.opensLater(document)) follow(true, 0);
+      var ready = rescan();
+      refreshBridge();
+      try {
+        chrome.storage.local.get(['jobhuntPanelMinimized', 'jobhuntAutopilot'], function (got) {
+          if (got && got.jobhuntPanelMinimized === true) setMinimized(true, false);
+          if (got && got.jobhuntAutopilot === true) {
+            ready.then(function () {
+              if (document.visibilityState === 'visible') { apSet(true, false, true); return; }
+              document.addEventListener('visibilitychange', function resume() {
+                if (document.visibilityState !== 'visible') return;
+                document.removeEventListener('visibilitychange', resume);
+                if (!apOn) apSet(true, false, true);
+              });
+            });
+          }
+        });
+        chrome.storage.onChanged.addListener(function (changes, area) {
+          if (area !== 'local' || !changes.jobhuntAutopilot) return;
+          var next = changes.jobhuntAutopilot.newValue === true;
+          if (next !== apOn && (!next || document.visibilityState === 'visible')) apSet(next, false);
+        });
+      } catch (e) { /* storage unavailable */ }
       return;
     }
     // Single-page apps render late and nothing here watches the DOM, so look again a few times.
-    if (n < RETRY_DELAYS.length) setTimeout(function () { attempt(n + 1); }, RETRY_DELAYS[n]);
+    // Easy Apply opens when the person presses it, so there it looks MAX_TRIES times and then waits for the next click.
+    var later = isTop && adapters && adapters.opensLater && adapters.opensLater(document);
+    if (later ? n < MAX_TRIES : n < RETRY_DELAYS.length) attemptTimer = setTimeout(function () { attempt(n + 1); }, later ? FOLLOW_MS : RETRY_DELAYS[n]);
+  }
+
+  var followTimer = null;
+  var lastOpen = false;
+  function follow(wasOpen, idle) {
+    lastOpen = wasOpen;
+    followTimer = setTimeout(function () {
+      followTimer = null;
+      var open = adapters.isOpen(document);
+      var changed = open !== wasOpen;
+      if (open && !wasOpen) {
+        adapters.mountPoint(document).appendChild(host);
+        host.style.setProperty('display', 'block', 'important');
+        startOver();
+        var ready = rescan();
+        if (apOn) ready.then(function () { apStart(true); });
+      } else if (!open && wasOpen) {
+        apStopped = true;
+        if (document.body && host.parentNode !== document.body) document.body.appendChild(host);
+        refreshQueue();
+        setTimeout(function () { if (qBox.hidden) host.style.setProperty('display', 'none', 'important'); }, 600);
+      } else if (open && !host.isConnected) {
+        // The site redrew the dialog and took the panel with it.
+        adapters.mountPoint(document).appendChild(host);
+      }
+      var quiet = changed ? 0 : idle + 1;
+      if (quiet < MAX_TRIES) follow(open, quiet);
+      else lastOpen = open;
+    }, FOLLOW_MS);
+  }
+
+  function watchAgain() {
+    if (!mounted || !isTop || !adapters || !adapters.opensLater || !adapters.opensLater(document)) return;
+    if (followTimer !== null) clearTimeout(followTimer);
+    follow(lastOpen, 0);
+  }
+
+  function startOver() {
+    applicationId = null;
+    applicationLocked = false;
+    applicationSaved = false;
+    savePromise = null;
+    chosenDir = '';
+    enqueued = new Set();
+    queuedCount = 0;
+    pasted = new Set();
+    renderQueueLine();
+    renderDrafts([]);
   }
   attempt(0);
+  function lookAgain() {
+    if (!isTop || !adapters || !adapters.opensLater || !adapters.opensLater(document)) return;
+    if (mounted) { watchAgain(); return; }
+    if (attemptTimer !== null) clearTimeout(attemptTimer);
+    attempt(0);
+  }
+  document.addEventListener('click', lookAgain, true);
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') lookAgain(); }, true);
+
+  // Only a frame that mounted the panel answers the popup.
+  try {
+    chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
+      if (!mounted || !msg || sender.id !== chrome.runtime.id) return false;
+      if (msg.type === 'jobhunt:panel-state') {
+        var mapped = scanned.filter(function (f) { return f.confidence === 'exact' && f.kind !== 'unknown' && f.kind !== 'eeo' && f.kind !== 'status_screen'; }).length;
+        sendResponse({
+          ok: true,
+          panel: {
+            ats: ATS_NAMES[info.ats] || ATS_NAMES.generic,
+            stage: STAGE_NAMES[info.stage] || STAGE_NAMES.unknown,
+            blocked: blocked,
+            fields: scanned.length,
+            mapped: mapped,
+            minimized: minimized,
+          },
+        });
+        return false;
+      }
+      return false;
+    });
+  } catch (e) { /* no extension context */ }
 })();

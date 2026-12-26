@@ -36,10 +36,10 @@ describe('state dropdown matching', () => {
     expect(r.text).toBe('');
   });
 
-  it('does not loosen matching for other kinds (a sponsorship Yes never matches a longer sentence)', () => {
+  it('takes a sponsorship answer that starts the one longer option, and loosens nothing else', () => {
     const { doc, api } = loadEngine(page('Will you require sponsorship?', ['Yes, I will require sponsorship', 'No, I will not']));
     const fields = api.extractFields(doc);
     api.fillDeterministic(doc, fields, { sponsorship: 'No' });
-    expect((doc.getElementById('s') as HTMLSelectElement).selectedIndex).toBe(0);
+    expect((doc.getElementById('s') as HTMLSelectElement).selectedIndex).toBe(2);
   });
 });

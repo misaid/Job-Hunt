@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { PRIVATE_PROFILE_KEYS } from '../apply/private-keys.js';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { Deps } from '../deps.js';
 import type { Store } from '../store/repository.js';
@@ -17,8 +18,9 @@ export const MAX_PAGE_TEXT = 300;
 export const MAX_URL = 2000;
 
 /**
- * Strict on purpose: only these fields can be stored, so EEO / self-identification answers, SSNs and
- * secrets are rejected at the schema instead of being silently persisted.
+ * Strict on purpose: only these fields can be stored, so SSNs, government ids and secrets are rejected at the
+ * schema instead of being silently persisted. Citizenship and the voluntary self-identification answers are
+ * listed because the user chose to keep them locally; the extension fills EEO and status questions from them.
  */
 export const applyProfileSchema = z.object({
   fullName: z.string().optional(), firstName: z.string().optional(), lastName: z.string().optional(),
@@ -29,6 +31,16 @@ export const applyProfileSchema = z.object({
   workAuthorization: z.string().optional(), sponsorship: z.string().optional(),
   availability: z.string().optional(), desiredComp: z.string().optional(), yoe: z.string().optional(),
   degree: z.string().optional(), workMode: z.string().optional(),
+  preferredName: z.string().optional(), school: z.string().optional(), fieldOfStudy: z.string().optional(),
+  graduationDate: z.string().optional(), gpa: z.string().optional(), currentEmployer: z.string().optional(),
+  currentTitle: z.string().optional(), howHeard: z.string().optional(), legalAge: z.string().optional(),
+  willingToRelocate: z.string().optional(), willingToTravel: z.string().optional(), officeDays: z.string().optional(),
+  salaryRange: z.string().optional(), timezone: z.string().optional(), englishLevel: z.string().optional(),
+  driversLicense: z.string().optional(), backgroundCheck: z.string().optional(),
+  citizenship: z.string().optional(), nationality: z.string().optional(), securityClearance: z.string().optional(),
+  gender: z.string().optional(), race: z.string().optional(), veteran: z.string().optional(),
+  disability: z.string().optional(), sexualOrientation: z.string().optional(),
+  transgender: z.string().optional(), pronouns: z.string().optional(),
 }).strict();
 
 const answerSchema = z.object({
@@ -63,19 +75,27 @@ export const enqueueDraftSchema = z.object({
   applicationId: z.string().optional(),
 });
 
+/** The agent and MCP clients see the profile without the self-identification answers; only the extension's own route reads those. */
+export function withoutPrivateKeys(profile: object): Record<string, unknown> {
+  const visible: Record<string, unknown> = { ...profile };
+  for (const key of PRIVATE_PROFILE_KEYS) delete visible[key];
+  return visible;
+}
+
 export async function getApplyProfile(deps: Deps) {
-  return deps.store.getApplyProfile();
+  const profile = deps.store.getApplyProfile();
+  return profile === null ? null : withoutPrivateKeys(profile);
 }
 
 export async function upsertApplyProfile(deps: Deps, input: z.infer<typeof applyProfileSchema>) {
-  return upsertApplyProfileInStore(deps.store, input);
+  return withoutPrivateKeys(upsertApplyProfileInStore(deps.store, input));
 }
 
 /** Store-only form of `upsertApplyProfile`, for callers (the dashboard routes) that have no Deps. */
 export function upsertApplyProfileInStore(store: Store, input: z.infer<typeof applyProfileSchema>) {
   const parsed = applyProfileSchema.safeParse(input);
   if (!parsed.success) {
-    throw new AppError('INVALID_INPUT', `Unsupported apply profile field: ${parsed.error.issues.map((i) => i.message).join('; ')}`, 'Only the documented Apply Profile fields can be stored; EEO and self-identification answers are never stored.');
+    throw new AppError('INVALID_INPUT', `Unsupported apply profile field: ${parsed.error.issues.map((i) => i.message).join('; ')}`, 'Only the documented Apply Profile fields can be stored; government ids, SSNs and secrets are never stored.');
   }
   const patch = Object.fromEntries(Object.entries(parsed.data).filter(([, v]) => v !== undefined));
   return store.upsertApplyProfile(patch);
@@ -145,8 +165,8 @@ export const UNTRUSTED_PAGE_TEXT = 'Field labels and job text come from web page
 const DRAFTING_RULES = 'Draft only the listed fields, grounded in the provided context (profile facts, resume bullets, job snippet) and never invented. Humanize the text, record_humanized it, then call resolve_apply_draft (fail_apply_draft when the context is too thin). Never submit applications: the user reviews and accepts each draft in the Chrome panel.';
 
 export function registerApplyTools(server: McpServer, deps: Deps): void {
-  registerTool(server, deps, 'get_apply_profile', 'Read the local Apply Profile (name, contact, links, work authorization, availability) used to fill deterministic application fields. Returns null when none is saved.', z.object({}), getApplyProfile);
-  registerTool(server, deps, 'upsert_apply_profile', 'Merge fields into the local Apply Profile. Only the listed profile fields are accepted; unknown keys are rejected, so EEO or self-identification answers, government ids and secrets can never be stored.', applyProfileSchema, upsertApplyProfile);
+  registerTool(server, deps, 'get_apply_profile', 'Read the local Apply Profile (name, contact, links, work authorization, availability) used to fill deterministic application fields. Citizenship, clearance and self-identification answers are stored but never returned here. Returns null when none is saved.', z.object({}), getApplyProfile);
+  registerTool(server, deps, 'upsert_apply_profile', 'Merge fields into the local Apply Profile. Only the listed profile fields are accepted (contact, location, work authorization, citizenship, clearance and the voluntary EEO self-identification answers, which are stored but not echoed back); unknown keys are rejected, so government ids, SSNs and secrets can never be stored.', applyProfileSchema, upsertApplyProfile);
   registerTool(server, deps, 'list_apply_draft_requests', `List narrative application fields queued for drafting, oldest first (status queued is the open work). ${DRAFTING_RULES} ${UNTRUSTED_PAGE_TEXT}`, z.object({
     status: z.enum(DRAFT_STATUSES).optional(), limit: z.number().int().min(1).max(100).optional(),
   }), listApplyDraftRequests);

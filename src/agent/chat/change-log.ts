@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { PRIVATE_PROFILE_KEYS, hideInRecord } from '../../apply/private-keys.js';
 import path from 'node:path';
 import type { StateDoc } from '../../store/state.js';
 import type { JobStatus } from '../../types.js';
@@ -43,6 +44,24 @@ function logPath(dataDir: string): string {
   return path.join(dataDir, LOG_NAME);
 }
 
+const PROFILE_PATH = /^applyProfiles(\..*)?$/;
+
+const PRIVATE_LEAF = new RegExp(`\\.(${PRIVATE_PROFILE_KEYS.join('|')})$`);
+
+/** Identity and status answers saved in the Apply Profile never reach the log, as arguments or as before/after values. */
+function hidePrivateAnswers(entry: ChangeEntry): ChangeEntry {
+  const out: ChangeEntry = { ...entry };
+  out.args = hideInRecord(entry.args);
+  if (entry.changes) {
+    out.changes = entry.changes.map((c) => {
+      if (!PROFILE_PATH.test(c.path)) return c;
+      if (PRIVATE_LEAF.test(c.path)) return { ...c, before: c.before === undefined ? undefined : '[private]', after: c.after === undefined ? undefined : '[private]' };
+      return { ...c, before: hideInRecord(c.before), after: hideInRecord(c.after) };
+    });
+  }
+  return out;
+}
+
 function scrub(value: unknown, secrets: readonly string[]): unknown {
   if (typeof value === 'string') return secrets.reduce((text, secret) => redact(text, secret), value);
   if (Array.isArray(value)) return value.map((item) => scrub(item, secrets));
@@ -61,7 +80,7 @@ function scrub(value: unknown, secrets: readonly string[]): unknown {
  */
 export function appendChange(dataDir: string, entry: ChangeEntry, secrets: string[] = []): void {
   // Round-trip through JSON first: it throws on circular or BigInt input and drops undefined.
-  const plain: unknown = JSON.parse(JSON.stringify(entry));
+  const plain: unknown = hidePrivateAnswers(JSON.parse(JSON.stringify(entry)) as ChangeEntry);
   const active = secrets.filter((secret) => secret !== '').sort((a, b) => b.length - a.length);
   const line = JSON.stringify(active.length > 0 ? scrub(plain, active) : plain);
 

@@ -84,7 +84,6 @@ describe('applyConversationSync', () => {
     const p = person();
     sync(p.id, [{ direction: 'out', text: 'Sent from my phone' }]);
     const id = tmp.store.getPerson(p.id).thread!.messages[0]!.id!;
-    // A fresh mirror (as after a manual wipe) still must not re-record the same message.
     saveThread(tmp.store, p.id, []);
     expect(sync(p.id, [{ direction: 'out', text: 'Sent from my phone' }])).toEqual({ recorded: 0 });
     expect(externalsOf(p.id).map((i) => i.threadKey)).toEqual([id]);

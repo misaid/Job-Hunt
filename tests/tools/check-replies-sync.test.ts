@@ -97,7 +97,6 @@ describe('check_replies syncs the conversation', () => {
     expect(externals(person).every((i) => i.outcome === 'ok')).toBe(true);
     expect(JSON.stringify(sends(person))).toBe(sendsBefore);
     expect(syncOf(result)).toEqual({ anchored: false, gap: false, newMessages: 4, externalSends: 2, confirmedSends: 0, removed: 0 });
-    // The existing fields are unchanged, and the result carries the merged messages.
     expect((result.threads[0] as { messages: ThreadMessage[] }).messages.map((m) => m.text)).toEqual(['Hi Dana', 'Send me your resume', 'Here it is, from my phone', '']);
     expect(result.threads[0]).toMatchObject({ personId: person.id, needsReply: false, newReplies: [], replyLogged: false });
   });

@@ -34,10 +34,29 @@ const RULES: Array<{ kind: ApplyFieldKind; re: RegExp; confidence?: FieldMatch['
   // too: "Country of citizenship" must never be read as a location field.
   { kind: 'status_screen', re: /\b(citizen\w*|nationality|u\.?s\.? person|u s person|itar|export control\w*|security clearance|permanent resident|permanent basis|green card holder)\b/ },
   // EEO sits right after status screens so a word like "state" or "name" in an EEO label cannot win first.
-  // It is classified so the caller can skip it; it is never auto-filled.
+  // It is filled only from answers saved in the profile.
   { kind: 'eeo', re: /\b(gender|race|ethnicity|veteran|protected veteran|disability|sexual orientation|demographic|pronouns?|transgender|lgbtq\w*)\b/ },
+  // "Authorized to work ... without requiring sponsorship" asks if you may work, so the answer is yes, not the sponsorship answer.
+  { kind: 'work_auth', re: /\b(work|employ\w*|authori[sz]ed|eligible)\b[^?]*\bwithout (requiring |needing |the need for |needing the )?(visa |employer |immigration )*sponsor/ },
   { kind: 'sponsorship', re: /\b(sponsorship|visa sponsorship|require (a )?visa|need (a )?visa)\b/ },
   { kind: 'work_auth', re: /\b(legally authorized|authorized to work|work authorization|right to work)\b/ },
+  // Profile facts forms ask for often. They sit ahead of the first-name rule so "preferred first name" is not a legal first name.
+  { kind: 'preferred_name', re: /\b(preferred (first )?name|nickname|goes by|known as)\b/ },
+  { kind: 'school', re: /^(?!.*\b(high school|diploma|degree|ged|hear|find out|found|e ?mail|address|phone|zip|postal|district)\b).*\b(school|university|college|institution)\b/ },
+  { kind: 'field_of_study', re: /\b(field of study|major|discipline|area of study)\b/ },
+  { kind: 'graduation', re: /\bgraduat\w*\b/ },
+  { kind: 'gpa', re: /\b(gpa|grade point)\b/ },
+  { kind: 'current_employer', re: /\b(current|most recent|present|latest) (company|employer|organi[sz]ation)\b/ },
+  { kind: 'current_title', re: /\b(current|most recent|present|latest) (job )?(title|role|position)\b/ },
+  { kind: 'how_heard', re: /\b(how did you (hear|find|learn)|hear about (us|this|the)|where did you (hear|find|learn))\b/ },
+  { kind: 'legal_age', re: /\b(18 years|over 18|at least 18|18 or older|legal (working )?age|age of majority)\b/ },
+  { kind: 'office_days', re: /\b(days?\b.*\b(in|at) (the |an )?office|in office days|(office|on ?site)\b.*\bdays per week|days per week\b.*\b(office|on ?site))\b/ },
+  { kind: 'relocate', re: /\brelocat\w*\b/ },
+  { kind: 'travel', re: /^(?!.*\b(industry|agency|software|experience)\b).*\btravel\w*\b/ },
+  { kind: 'timezone', re: /\btime ?zone\b/ },
+  { kind: 'language', re: /^(?!.*\b(programming|coding|code|software|technical|framework)\b).*(\b(english|language)\b.*\b(proficien\w*|fluen\w*|level|speak\w*)\b|\bfluen\w* in english\b)/ },
+  { kind: 'drivers_license', re: /\b(driver s|drivers|driving) licen[cs]e\b/ },
+  { kind: 'background_check', re: /\bbackground (check|screening|investigation)\b/ },
   { kind: 'first_name', re: /\b(first name|given name)\b/ },
   { kind: 'last_name', re: /\b(last name|surname|family name)\b/ },
   { kind: 'full_name', re: /\b(full name|legal name|^name$)\b/ },

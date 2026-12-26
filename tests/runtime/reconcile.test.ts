@@ -47,7 +47,6 @@ describe('consuming an approval is a durable send start', () => {
     const prepared = await prepareConnectionRequest(deps, { personId: person.id, campaignId: campaign.id });
     const consumed = consumeApproval(deps.store, prepared.approvalId, clock);
     expect(consumed.sendStartedAt).toBe(consumed.usedAt);
-    // Re-read from disk: it is persisted, not only cached.
     expect(open().store.getApproval(prepared.approvalId)).toMatchObject({ sendStartedAt: clock.toISOString() });
   });
 
@@ -73,7 +72,6 @@ describe('crash recovery', () => {
     // The crash: consumed, the browser may have clicked, nothing was recorded.
     consumeApproval(first.store, prepared.approvalId, clock);
 
-    // A new process opens the same state file.
     clock = new Date('2026-10-19T12:05:00Z');
     const restarted = open();
     expect(restarted.store.listInteractions({ type: 'invite_sent' })).toHaveLength(0);

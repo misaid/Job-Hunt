@@ -49,7 +49,6 @@ describe('Store campaigns', () => {
   it('stores a company id only when it is a non-empty string', () => {
     const campaign = tmp.store.createCampaign({ company: 'Acme', roleTitle: 'Staff Engineer', jobDescription: 'Build.' });
     expect(tmp.store.updateCampaign(campaign.id, { companyId: ' 6035587 ' }).companyId).toBe('6035587');
-    // Blank or null clears so the next search resolves the company again.
     expect(tmp.store.updateCampaign(campaign.id, { companyId: '   ' }).companyId).toBeUndefined();
     tmp.store.updateCampaign(campaign.id, { companyId: '6035587' });
     expect(tmp.store.updateCampaign(campaign.id, { companyId: null }).companyId).toBeUndefined();

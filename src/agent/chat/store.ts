@@ -259,7 +259,7 @@ export function traceSink(dataDir: string, chatId: string, runId: string): Trace
         ensureDir(dir);
         fs.appendFileSync(file, `${JSON.stringify(event)}\n`, { mode: 0o600 });
       } catch {
-        // Dropped on purpose.
+        // A trace write never fails a run.
       }
     },
   };

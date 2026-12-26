@@ -301,6 +301,10 @@ export interface Job extends RawJob {
   description?: string;
   /** Set when this job was created for a campaign (add_job_for_campaign) rather than found by search_jobs. */
   campaignId?: string;
+  /** Set while the job waits in the Apply Queue the Chrome extension opens from. Cleared when it is done or removed. */
+  applyQueuedAt?: string;
+  /** The application page to open from the queue, when it differs from `url` (the LinkedIn or Indeed listing). */
+  applyUrl?: string;
 }
 
 export type MediaKind = 'person' | 'company';

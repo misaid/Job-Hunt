@@ -88,6 +88,23 @@ describe('GET /api/apply/context', () => {
     expect(miss).toMatchObject({ profile: null, job: null, application: null, artifacts: { status: 'none' } });
   });
 
+  it('finds a queued job from its employer application url', async () => {
+    const job = seedJob({ description: '' });
+    store().queueForApply([{ jobId: job.id, applyUrl: 'https://boards.greenhouse.io/acme/jobs/9' }]);
+    const s = await start();
+    const hit = await (await get(s, `/api/apply/context?url=${encodeURIComponent('https://boards.greenhouse.io/acme/jobs/9/application')}`)).json();
+    expect(hit.job).toMatchObject({ id: job.id });
+  });
+
+  it('treats the two Greenhouse board hosts as one posting for the context and the queue', async () => {
+    const job = seedJob({ description: '' });
+    store().queueForApply([{ jobId: job.id, applyUrl: 'https://boards.greenhouse.io/acme/jobs/9' }]);
+    const s = await start();
+    const page = encodeURIComponent('https://job-boards.greenhouse.io/acme/jobs/9');
+    expect((await (await get(s, `/api/apply/context?url=${page}`)).json()).job).toMatchObject({ id: job.id });
+    expect((await (await get(s, `/api/apply/queue?url=${page}`)).json()).current).toMatchObject({ jobId: job.id });
+  });
+
   it('never guesses a job by company alone', async () => {
     seedJob();
     const s = await start();
@@ -129,7 +146,6 @@ describe('GET /api/apply/context', () => {
     expect(body.artifacts).toMatchObject({ status: 'ambiguous', reason: 'no folder is tied to this job; confirm the folder' });
     expect(body.artifacts.candidates.map((c: { dir: string }) => c.dir)).toEqual(['acme-2026-12-01']);
     expect(body.artifacts.resumeFile).toBeUndefined();
-    // With no job, the page guess is used.
     const guess = await (await get(s, '/api/apply/context?company=WrongCo')).json();
     expect(guess.artifacts).toMatchObject({ status: 'matched', confidence: 'company', dir: 'wrongco-2026-12-01' });
   });
@@ -270,7 +286,6 @@ describe('POST /api/apply/drafts/enqueue', () => {
     // A job is known but no folder declares it: the company folder is only a guess, so no context.
     const guessed = (await (await post(s, '/api/apply/drafts/enqueue', { jobId: job.id, url: job.url, company: 'Acme', roleTitle: 'Dev', fields: [field('a')] })).json()).queued[0];
     expect(guessed.context).toEqual({ profileFacts: [], resumeBullets: [] });
-    // The user confirmed the folder in the panel.
     const confirmed = (await (await post(s, '/api/apply/drafts/enqueue', { jobId: job.id, url: job.url, company: 'Acme', roleTitle: 'Dev', dir: 'acme-2026-12-01', fields: [field('b')] })).json()).queued[0];
     expect(confirmed.context).toMatchObject({ resumeBullets: ['- Built APIs'], coverLetterExcerpt: 'Dear Acme' });
     // No job at all: a company-only match is never trusted, and nothing is queued without a saved description.
@@ -311,7 +326,6 @@ describe('POST /api/apply/drafts/enqueue', () => {
     expect(blank.status).toBe(409);
     expect(await blank.json()).toMatchObject({ code: 'JOB_DESCRIPTION_MISSING', jobId: bare.id });
     expect(store().listApplyDraftRequests()).toHaveLength(0);
-    // Saving the description opens the gate.
     store().setJobDescription(bare.id, 'Build backend services.');
     const ok = await post(s, '/api/apply/drafts/enqueue', { jobId: bare.id, url: bare.url, company: 'Acme', roleTitle: 'Dev', fields: [WHY] });
     expect(ok.status).toBe(200);
@@ -408,7 +422,6 @@ describe('drafts list, accept and reject', () => {
     expect(await edited.json()).toMatchObject({ status: 'accepted', draft: 'My own words.', needsReview: false, humanized: false, edited: true });
     expect(store().getApplyDraftRequest(id2)).toMatchObject({ humanized: false, edited: true });
 
-    // The same text as the draft is not an edit.
     const id3 = (await (await post(s, '/api/apply/drafts/enqueue', { url: 'https://q.example', company: 'A', roleTitle: 'B', fields: [WHY] })).json()).queued[0].id as string;
     review(id3);
     const same = await (await post(s, '/api/apply/drafts/accept', { id: id3, text: ' I like the product. ' })).json();
@@ -486,5 +499,50 @@ describe('routing', () => {
     expect((await get(s, '/api/apply/drafts/enqueue')).status).toBe(405);
     expect((await post(s, '/api/apply/drafts')).status).toBe(405);
     expect((await post(s, '/api/apply/artifact')).status).toBe(405);
+  });
+});
+
+describe('apply queue routes', () => {
+  const queueTwo = () => {
+    const st = store();
+    const a = seedJob({ postingId: 'qa', url: 'https://boards.greenhouse.io/acme/jobs/1' });
+    const b = seedJob({ postingId: 'qb', url: 'https://jobs.lever.co/acme/2' });
+    st.queueForApply([{ jobId: a.id }, { jobId: b.id }]);
+    return { a, b };
+  };
+
+  it('requires the dashboard token', async () => {
+    const s = await start();
+    expect((await fetch(`${base(s)}/api/apply/queue`)).status).toBe(401);
+  });
+
+  it('is empty before anything is queued', async () => {
+    const s = await start();
+    const body = await (await get(s, '/api/apply/queue')).json();
+    expect(body).toEqual({ count: 0, current: null, next: null, items: [] });
+  });
+
+  it('names the queued job for the page and the next one after it', async () => {
+    const { a, b } = queueTwo();
+    const s = await start();
+    const body = await (await get(s, `/api/apply/queue?url=${encodeURIComponent('https://boards.greenhouse.io/acme/jobs/1/application')}`)).json();
+    expect(body.count).toBe(2);
+    expect(body.current).toMatchObject({ jobId: a.id });
+    expect(body.next).toMatchObject({ jobId: b.id, applyUrl: 'https://jobs.lever.co/acme/2' });
+  });
+
+  it('takes the finished job off the queue, reports the next, and never marks it submitted', async () => {
+    const { a, b } = queueTwo();
+    const s = await start();
+    const res = await post(s, '/api/apply/queue/done', { jobId: a.id });
+    const body = await res.json();
+    expect(body).toMatchObject({ removed: true, count: 1, job: { jobId: a.id }, next: { jobId: b.id } });
+    expect(store().getJob(a.id).status).toBe('new');
+    expect((await (await post(s, '/api/apply/queue/done', { jobId: a.id })).json()).removed).toBe(false);
+  });
+
+  it('refuses a done call that names neither a job nor a url', async () => {
+    const s = await start();
+    expect((await post(s, '/api/apply/queue/done', {})).status).toBe(400);
   });
 });

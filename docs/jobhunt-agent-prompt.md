@@ -49,7 +49,7 @@ You are working with **jobhunt**, a job-search and LinkedIn-outreach system that
 
 `new` (found, nothing done) -> `campaign_started` (outreach begun, not applied) -> `applied` -> `phone_screen` -> `onsite` -> `offer`; or `rejected`; or `skipped` (cleared). `record_submission` moves a job to `applied` and refuses a `skipped` one until it is restored. `set_job_status` moves a job to any stage. A cleared or rejected job comes back to the stage it was in with `restore_job` (not by setting `new`, which forgets that stage).
 
-## 5. Tool catalog (77 tools)
+## 5. Tool catalog (80 tools)
 
 Parameters ending in `?` are optional. IDs: `jobId` is the internal `job_...` id (not LinkedIn's posting id), `personId`, `campaignId`, `approvalId`. Tools that touch LinkedIn go through the one shared browser and may wait in the queue.
 
@@ -140,13 +140,16 @@ Parameters ending in `?` are optional. IDs: `jobId` is the internal `job_...` id
 | Tool | What it does |
 |---|---|
 | `get_apply_profile()` | The local Apply Profile used to fill deterministic application fields, or null. |
-| `upsert_apply_profile(fullName?, email?, phone?, city?, ...)` | Merge fields into the Apply Profile. Unknown keys are rejected; EEO answers, ids and secrets are never stored. |
+| `upsert_apply_profile(fullName?, email?, phone?, city?, ...)` | Merge fields into the Apply Profile. Unknown keys are rejected; citizenship, clearance and the voluntary EEO answers (gender, race, veteran, disability, sexualOrientation, transgender, pronouns) are stored so the extension can answer those questions; government ids and secrets never are. |
 | `enqueue_apply_draft_request(field, job, profileFacts, resumeBullets, coverLetterExcerpt?, jobId?, applicationId?)` | Queue a narrative field for drafting. A live request for the same field is returned instead of a second one. |
 | `list_apply_draft_requests(status?, limit?)` | Queued fields, oldest first. Draft only these, factual and grounded in the context, then run the humanizer and `record_humanized`. |
 | `resolve_apply_draft(requestId, text)` | Store the humanized answer. The request moves to `needs_review`; only the user accepts it in the Chrome panel. Never submit an application. |
 | `fail_apply_draft(requestId, error)` | Mark a request failed with a short reason instead of inventing an answer. |
 | `save_apply_application(id?, company, roleTitle, url, status?, ...)` | Create or update an application being prepared. Status is `drafting`, `ready_to_review`, `submitted_manual` or `skipped`. |
 | `list_apply_applications(status?, jobId?, limit?)` | Applications being prepared, newest first. |
+| `queue_for_apply(jobs: [{jobId, applyUrl?}])` | Push jobs the user chose to apply to into the Apply Queue, in order. The Chrome extension opens the next one after the user submits the current one. Never submits. Returns `{queued, alreadyQueued, refused}`. |
+| `list_apply_queue()` | The Apply Queue, next job first. |
+| `remove_from_apply_queue(jobId)` | Take a job out of the Apply Queue; the job record stays. |
 
 ### Profile and settings
 

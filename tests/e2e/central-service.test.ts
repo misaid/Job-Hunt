@@ -160,7 +160,6 @@ describe('central service end to end', () => {
     await expect(connect(old)).rejects.toThrow();
     const again = await connect(fresh);
     expect((await again.callTool({ name: 'mcp_status', arguments: {} })).isError).not.toBe(true);
-    // The other clients are untouched.
     const claude = await connect(tokens.claude);
     expect((await claude.callTool({ name: 'mcp_status', arguments: {} })).isError).not.toBe(true);
   });

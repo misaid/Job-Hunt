@@ -95,7 +95,6 @@ describe('tasks', () => {
     store.createTask({ routine: 'follow_up_review', schedule: daily, createdBy: 'muse' });
     // Re-enabling the disabled duplicate is rejected while the first is enabled.
     expect(() => store.updateTask(off.id, { enabled: true })).toThrow(/enabled daily_briefing task already exists/);
-    // Editing the enabled task itself is fine.
     expect(store.updateTask(first.id, { schedule: { kind: 'daily', hour: 6, minute: 0 } }).enabled).toBe(true);
     store.cancelTask(first.id);
     expect(store.updateTask(off.id, { enabled: true }).enabled).toBe(true);

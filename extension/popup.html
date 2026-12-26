@@ -11,13 +11,21 @@
     <header class="header">
       <img class="mark" src="icons/icon-48.png" alt="" width="34" height="34">
       <div class="identity">
-        <p class="eyebrow">J*B HUNT</p>
-        <h1>LinkedIn bridge</h1>
+        <h1>J*b Hunt</h1>
+        <p class="sub">Bridge and apply</p>
       </div>
-      <span id="overall" class="pill" data-state="loading" role="status">Checking…</span>
+      <span id="overall" class="pill" data-state="loading" role="status" aria-live="polite">Checking…</span>
     </header>
 
     <p id="status-detail" class="detail">Reading connection status…</p>
+
+    <section class="page card" aria-labelledby="page-title" id="page-card" data-state="idle">
+      <div class="page-head">
+        <h2 id="page-title" class="section-title">This page</h2>
+      </div>
+      <p id="page-main" class="page-main">No application form on this tab</p>
+      <p id="page-sub" class="page-sub"></p>
+    </section>
 
     <section class="today" aria-labelledby="today-title">
       <h2 id="today-title" class="section-title">Today</h2>
@@ -53,21 +61,22 @@
           <span class="ring-copy"><small>Messages</small><b class="ring-value">— / —</b><span class="ring-note sr-only"></span></span>
         </div>
       </div>
-      <div class="today-rows" aria-label="Today at a glance">
+      <div class="today-rows card" aria-label="Today at a glance">
         <div class="row"><span>Needs attention</span><strong id="needs-attention">—</strong></div>
         <div class="row"><span>Replies waiting</span><strong id="replies-waiting">—</strong></div>
         <div class="row"><span>Browser queue</span><strong id="browser-queue">—</strong></div>
       </div>
     </section>
 
-    <section class="rows" aria-label="Connection details">
-      <div class="row"><span>Native bridge</span><strong id="native-bridge">—</strong></div>
-      <div class="row"><span>Owned tab</span><strong id="owned-tab">—</strong></div>
-      <div class="row"><span>Debugger</span><strong id="debugger">—</strong></div>
-      <div class="row"><span>Tab group</span><strong id="tab-group">—</strong></div>
+    <section class="rows card" aria-label="Connection details">
+      <h2 class="section-title">Connection</h2>
+      <div class="row" data-row="native-bridge"><span class="row-label"><i class="dot" aria-hidden="true"></i>Native bridge</span><strong id="native-bridge">—</strong></div>
+      <div class="row" data-row="owned-tab"><span class="row-label"><i class="dot" aria-hidden="true"></i>Owned tab</span><strong id="owned-tab">—</strong></div>
+      <div class="row" data-row="debugger"><span class="row-label"><i class="dot" aria-hidden="true"></i>Debugger</span><strong id="debugger">—</strong></div>
+      <div class="row" data-row="tab-group"><span class="row-label"><i class="dot" aria-hidden="true"></i>Tab group</span><strong id="tab-group">—</strong></div>
     </section>
 
-    <div class="error" aria-label="Last error">
+    <div class="error" id="error-box" data-has-error="false" aria-label="Last error">
       <span class="error-label">Last error</span>
       <span id="last-error">—</span>
     </div>

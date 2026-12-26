@@ -31,7 +31,6 @@ describe('applied-today goal', () => {
 
   it('counts an application once, and a restore or move-back later the same day does not count it again', () => {
     const old = tmp.store.addAppliedJob({ company: 'Old Co', title: 'Dev' });
-    // It was applied to two weeks ago.
     tmp.store.update((doc) => { doc.jobs.find((j) => j.id === old.id)!.history = [{ status: 'applied', at: '2026-10-12T12:00:00.000Z' }]; });
     expect(applied()).toBe(0);
     tmp.store.setJobStatus(old.id, 'skipped');
@@ -87,7 +86,6 @@ describe('stage age across Mark rejected and Undo', () => {
     tmp.store.setJobStatus(job.id, 'skipped');
     tmp.store.restoreJob(job.id);
     expect(jobsPayload(tmp.store.raw()).jobs.find((j) => j.id === job.id)!.stageAt).toBe('2026-10-20T12:00:00.000Z');
-    // A genuine move on and back is a new stay.
     tmp.store.setJobStatus(job.id, 'phone_screen');
     tmp.store.setJobStatus(job.id, 'applied');
     expect(jobsPayload(tmp.store.raw()).jobs.find((j) => j.id === job.id)!.stageAt).not.toBe('2026-10-20T12:00:00.000Z');

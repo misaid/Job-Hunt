@@ -8,6 +8,7 @@ const { api } = loadEngine();
 
 // Real ATS phrasings plus every rule kind and special case.
 const LABELS: string[] = [
+  'Are you legally authorized to work in Canada without requiring sponsorship now or in the future?*', 'Can you work in the US without visa sponsorship?',
   'First Name *', 'First name', 'Given name', 'Last Name *', 'Surname', 'Family Name', 'Full name', 'Legal name', 'Name', 'Your name',
   'Email', 'E-mail address *', 'Email Address:', 'Phone', 'Mobile number', 'Telephone', 'Phone (with country code)',
   'LinkedIn Profile', 'LinkedIn URL', 'GitHub', 'GitHub URL', 'Portfolio', 'Personal website', 'Website', 'Personal URL',
@@ -26,13 +27,13 @@ const LABELS: string[] = [
   'Why do you want to work here?', 'What interests you about this role?', 'Tell us about yourself', 'Anything else you would like to add?', 'Additional information',
   'Describe a challenge you overcame', 'Favourite colour', 'How did you hear about us?', 'Referred by', 'Preferred pronouns', 'Salary', 'Pronouns *:', '', '   ',
   'Número de teléfono', 'Prénom', 'E‑mail',
-  // Final-review cases: citizenship / clearance screens, EEO wording, and words that used to mis-match.
   'Country of citizenship', 'Nationality', 'Security clearance - country', 'Citizenship', 'Are you a U.S. person?', 'US person', 'ITAR status',
   'Export control classification', 'Do you hold an active security clearance?',
   'Veteran status (state)', 'What is your gender? (as on legal name documents)', 'State your salary expectations', 'Mobile app experience',
   'Mobile development', 'Mobile', 'Cell phone', 'State/Province', 'State or province', 'What is your current state?', 'Home province',
   'Are you a protected veteran?', 'Do you identify as transgender?', 'LGBTQ+ identity', 'Race',
   'Are you authorized to work in the United States?', 'Will you require sponsorship to work in the UK?', 'Are you legally authorized to work in the U.S.?',
+  'Preferred first name', 'Nickname', 'School', 'University attended', 'Field of study', 'Major', 'Graduation date', 'GPA', 'Current company', 'Most recent employer', 'Current job title', 'How did you hear about this role?', 'Are you 18 years of age or older?', 'How many days per week can you be in the office?', 'Are you willing to relocate?', 'Willing to travel (percentage)?', 'Time zone', 'Are you fluent in English?', 'English proficiency', 'Do you have a valid driver\'s license?', 'Do you consent to a background check?',
   'Do you have the right to work in Europe?', 'Are you authorized to work in Australia or Germany?',
 ];
 

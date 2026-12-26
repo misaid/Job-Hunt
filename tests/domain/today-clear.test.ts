@@ -116,7 +116,6 @@ describe('clearRung', () => {
     expect(result).toEqual({ cleared: 1, skipped: 0 });
     expect(tmp.store.listInteractions({ personId, type: 'draft_cleared' })).toHaveLength(1);
     expect(todayRungs(tmp.store.raw(), NOW).groups[2]?.entries).toEqual([]);
-    // Clearing a draft is not a send.
     expect(tmp.store.listInteractions({ personId, type: 'invite_sent' })).toEqual([]);
   });
 

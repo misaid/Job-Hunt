@@ -46,7 +46,6 @@ describe('activate', () => {
   it('throws and stays standby when the lock is still held', async () => {
     const other = acquireInstanceLock(dir);
     expect(other.status).toBe('acquired');
-    // a second acquire in this same process sees a live holder (our own pid)
     const deps = buildStandbyDeps(loadConfig({ LINKEDIN_MCP_DATA_DIR: dir }));
     runtime.setStandby({ pid: 1234, startedAt: '', lastActivityAt: '', busy: false, dashboardUrl: null });
     const before = deps.browser;

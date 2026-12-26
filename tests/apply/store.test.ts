@@ -303,7 +303,6 @@ describe('Store apply methods', () => {
       const live = store.enqueueApplyDraftRequest(draftInput({ fieldId: 'q9' }));
       const out = store.resolveApplyDraftRequestIf(live.id, ['queued'], (row) => ({ status: 'needs_review', draft: `for ${row.fieldId}` }));
       expect(out).toMatchObject({ status: 'needs_review', draft: 'for q9' });
-      // A patch function that throws leaves the row as it was.
       expect(() => store.resolveApplyDraftRequestIf(live.id, ['needs_review'], () => { throw new Error('nope'); })).toThrow('nope');
       expect(store.getApplyDraftRequest(live.id)).toMatchObject({ status: 'needs_review', draft: 'for q9' });
     });

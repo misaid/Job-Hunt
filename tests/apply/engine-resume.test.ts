@@ -304,7 +304,6 @@ describe('degree names', () => {
   it('uses the degree level a dropdown lists, not the full resume line', () => {
     const html = '<div><label for="s">School*</label><input id="s" type="text"><label for="dg">Degree*</label><select id="dg"><option value="">Select One</option><option>Bachelor of Arts</option><option>Bachelor of Science</option><option>Master of Science</option></select></div>';
     const { doc, api } = loadEngine(page(html));
-    // A native select is filled with the matching option.
     api.fillResumeSection(doc, 'education', [{ school: 'University of Alberta', degree: 'Bachelor of Science in Computer Science', field: 'Computer Science', location: '', start: '2022-09', end: '2025-06' }]);
     expect((doc.getElementById('dg') as HTMLSelectElement).value).toBe('Bachelor of Science');
   });
@@ -564,7 +563,6 @@ describe('Add Another and Add Education', () => {
     const res = await api.fillResumeSectionSlowly(doc, 'work', JOBS);
     expect(clicks).toBe(1);
     expect(val(doc, 't2')).toBe('Analyst');
-    // The added entry's dates go in too, not just its text.
     expect(val(doc, 'f2')).toBe('09/2024');
     expect(val(doc, 'e2')).toBe('12/2024');
     expect(res.remaining).toBe(0);

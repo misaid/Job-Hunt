@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { describe, expect, it, vi } from 'vitest';
 import { JSDOM } from 'jsdom';
-import { CONTENT_SRC, ENGINE_SRC, stubFileApis } from './engine-helpers.js';
+import { CONTENT_SRC, ENGINE_SRC, QUEUE_SRC, stubFileApis } from './engine-helpers.js';
 
 const FORM = `<!doctype html><html><head><title>Senior Dev - Acme Corp</title><meta property="og:site_name" content="Acme Corp"></head><body>
 <form id="app">
@@ -62,7 +62,6 @@ describe('apply panel (content.js)', () => {
     expect(button(doc, 'Fill mapped fields').disabled).toBe(false);
     win.eval(CONTENT_SRC);
     expect(doc.querySelectorAll('#jobhunt-apply-panel')).toHaveLength(1);
-    // Nothing the closure holds leaks onto window.
     expect(Object.keys(win).filter((k) => /profile|artifacts/i.test(k))).toEqual([]);
   });
 
@@ -105,9 +104,35 @@ describe('apply panel (content.js)', () => {
     expect((doc.getElementById('email') as HTMLInputElement).value).toBe('adaline@example.test');
     expect((doc.getElementById('gender') as HTMLSelectElement).value).toBe('');
     expect(panelText(doc)).toContain('Filled 2, flagged 1, skipped 1.');
-    expect(panelText(doc)).toContain('left blank for you');
+    expect(panelText(doc)).toContain('left for you');
     expect(clicks).not.toHaveBeenCalled();
     expect(submits).not.toHaveBeenCalled();
+  });
+
+  it('shows knock-out questions as quiet review rows with a status tag and a click-to-open reason', async () => {
+    const dom = new JSDOM(FORM.replace('<button type="submit"', '<div class="field"><label for="spons">Will you now or in the future require sponsorship?</label><input id="spons" type="text"></div><div class="field"><label for="nowhere">Are you legally authorized to work in Germany?</label><input id="nowhere" type="text"></div><button type="submit"'), { runScripts: 'outside-only', url: 'https://boards.greenhouse.io/acme/jobs/1' });
+    const win = dom.window as any;
+    stubFileApis(win);
+    win.chrome = { runtime: { id: 'ext-id', sendMessage: async (msg: any) => (msg.op === 'context' ? { ok: true, status: 200, body: CONTEXT } : { ok: false, error: { message: 'x' } }) } };
+    win.__JOBHUNT_TEST__ = true;
+    win.eval(ENGINE_SRC);
+    win.eval(CONTENT_SRC);
+    const doc = win.document as Document;
+    await flush();
+    press(win, button(doc, 'Fill mapped fields'));
+    await flush();
+    const rows = Array.from(rootOf(doc).querySelectorAll('.jh-flag'));
+    expect(rows.length).toBeGreaterThan(0);
+    const sponsorship = rows.find((r) => /sponsorship/i.test(r.textContent ?? ''))!;
+    expect(sponsorship.querySelector('.jh-flag-kind')!.textContent).toBe('Sponsorship');
+    expect(sponsorship.querySelector('.jh-flag-q')!.textContent).toBe('Will you now or in the future require sponsorship?');
+    expect(sponsorship.querySelector('.jh-flag-tag')!.textContent).toBe('Profile: No');
+    expect(rootOf(doc).textContent).not.toMatch(/KNOCK-OUT|⚠/);
+    const why = sponsorship.querySelector('.jh-flag-why') as HTMLElement;
+    expect(why.hidden).toBe(true);
+    press(win, sponsorship);
+    expect(why.hidden).toBe(false);
+    expect(sponsorship.getAttribute('aria-expanded')).toBe('true');
   });
 
   it('attaches the matched resume through the artifact op and nothing when the match is ambiguous', async () => {
@@ -138,7 +163,6 @@ describe('apply panel (content.js)', () => {
   });
 });
 
-// ---------------------------------------------------------------- application record, queue and review
 
 const APPLY_FORM = `<!doctype html><html><head><title>Senior Dev - Acme Corp</title><meta property="og:site_name" content="Acme Corp"></head><body>
 <form id="app">
@@ -167,6 +191,11 @@ interface Script {
   prefill?: Record<string, string>;
   resumeData?: any;
   extraHtml?: string;
+  queue?: (msg: any) => any;
+  queueDone?: (msg: any) => any;
+  queueOpen?: (msg: any) => any;
+  storage?: Record<string, any>;
+  html?: string;
 }
 
 function matchedArtifacts(extra: Record<string, unknown> = {}) {
@@ -174,7 +203,7 @@ function matchedArtifacts(extra: Record<string, unknown> = {}) {
 }
 
 function mountApply(script: Script = {}) {
-  const dom = new JSDOM(script.extraHtml ? APPLY_FORM.replace('</form>', `${script.extraHtml}</form>`) : APPLY_FORM, { runScripts: 'outside-only', url: `${URL_NO_QUERY}?gh_src=abc` });
+  const dom = new JSDOM(script.html ?? (script.extraHtml ? APPLY_FORM.replace('</form>', `${script.extraHtml}</form>`) : APPLY_FORM), { runScripts: 'outside-only', url: `${URL_NO_QUERY}?gh_src=abc` });
   const win = dom.window as any;
   stubFileApis(win);
   // Route the page timers through the test's clock.
@@ -184,7 +213,10 @@ function mountApply(script: Script = {}) {
   const reply = (body: unknown, status = 200) => ({ ok: true, status, body });
   const send = vi.fn(async (msg: any) => {
     sent.push(JSON.parse(JSON.stringify(msg)));
+    if (msg.type === 'jobhunt:queue-open') return script.queueOpen ? script.queueOpen(msg) : { ok: true, opened: true, job: { company: 'Next', title: 'Role' }, count: 1 };
     switch (msg.op) {
+      case 'queue': return script.queue ? script.queue(msg) : reply({ count: 0, current: null, next: null });
+      case 'queueDone': return script.queueDone ? script.queueDone(msg) : reply({ count: 0, next: null, job: null });
       case 'context':
         return script.contextFor ? script.contextFor(msg) : reply({
           profile: CONTEXT.profile,
@@ -202,7 +234,13 @@ function mountApply(script: Script = {}) {
       default: return { ok: false, error: { message: 'unexpected' } };
     }
   });
-  win.chrome = { runtime: { id: 'ext-id', sendMessage: send } };
+  const store: Record<string, any> = { ...(script.storage ?? {}) };
+  const storage = {
+    get: (key: string, cb: (got: any) => void) => cb(key in store ? { [key]: store[key] } : {}),
+    set: (items: Record<string, any>) => { Object.assign(store, items); },
+    remove: (key: string) => { delete store[key]; },
+  };
+  win.chrome = { runtime: { id: 'ext-id', sendMessage: send }, storage: { local: storage } };
   win.__JOBHUNT_TEST__ = true;
   const doc = win.document as Document;
   // Anything that reaches a page element other than through the panel is a violation.
@@ -214,9 +252,10 @@ function mountApply(script: Script = {}) {
   win.HTMLElement.prototype.click = nativeClick;
   for (const [id, value] of Object.entries(script.prefill ?? {})) (doc.getElementById(id) as HTMLTextAreaElement).value = value;
   win.eval(ENGINE_SRC);
+  win.eval(QUEUE_SRC);
   win.eval(CONTENT_SRC);
   const ops = (op: string) => sent.filter((m) => m.op === op);
-  return { win, doc, send, sent, ops, pageClicks, nativeClick };
+  return { win, doc, send, sent, ops, pageClicks, nativeClick, store };
 }
 
 const val = (doc: Document, id: string) => (doc.getElementById(id) as HTMLTextAreaElement).value;
@@ -275,7 +314,6 @@ describe('apply panel application record and draft queue', () => {
     await flush();
     const body = ops('application')[0].body;
     expect(body).toMatchObject({ id: 'app_9', jobId: 'job_7', company: 'Acme Inc', roleTitle: 'Platform Engineer' });
-    // An existing record keeps the status the person gave it.
     expect(body.status).toBeUndefined();
     expect(ops('enqueue')[0].body).toMatchObject({ applicationId: 'app_9', jobId: 'job_7', company: 'Acme Inc', roleTitle: 'Platform Engineer' });
   });
@@ -424,7 +462,6 @@ describe('apply panel draft polling and review', () => {
     press(win, button(doc, 'Insert into form'));
     await flush();
     expect(val(doc, 'why')).toBe('Because the mission fits me well.');
-    // The draft stays flagged until it is accepted.
     expect(card.textContent).toContain('REVIEW REQUIRED');
     expect(rootOf(doc).querySelector('.jh-fields')!.textContent).toContain('REVIEW REQUIRED');
     expect(pageClicks).toEqual([]);
@@ -536,7 +573,6 @@ describe('apply panel artifact override', () => {
     expect(panelText(doc)).toContain('Matched folder acme-2026-12-01 (exact)');
     expect(button(doc, 'Use this folder').parentElement!.hidden).toBe(true);
 
-    // The choice sticks through a rescan.
     press(win, button(doc, 'Rescan'));
     await flush();
     expect(ops('context')[2].query).toMatchObject({ dir: 'acme-2026-12-01' });
@@ -599,7 +635,6 @@ describe('apply panel isolation and user-only events', () => {
     const win = dom.window as any;
     stubFileApis(win);
     win.chrome = { runtime: { id: 'ext-id', sendMessage: vi.fn(async () => ({ ok: false, error: { message: 'x' } })) } };
-    // A page element named like the flag is not the flag.
     win.document.body.insertAdjacentHTML('beforeend', '<div id="__JOBHUNT_TEST__"></div>');
     win.eval(ENGINE_SRC);
     win.eval(CONTENT_SRC);
@@ -645,7 +680,6 @@ describe('apply panel isolation and user-only events', () => {
     expect(ops('context')).toHaveLength(1);
     expect(panelText(doc)).not.toContain('Filled');
 
-    // The same buttons work for a real user action.
     press(win, button(doc, 'Fill mapped fields'));
     await flush();
     expect(val(doc, 'first_name')).toBe('Adaline');
@@ -701,7 +735,6 @@ describe('apply panel folder confirmation', () => {
     await flush();
     expect(ops('enqueue')).toHaveLength(1);
     expect(ops('enqueue')[0].body.dir).toBeUndefined();
-    // A new written-answer box appears after the user confirmed the folder.
     press(win, button(doc, 'Use this folder'));
     await flush();
     doc.getElementById('app')!.insertAdjacentHTML('beforeend', '<div class="field"><label for="more">Anything else you would like to add?</label><textarea id="more"></textarea></div>');
@@ -771,5 +804,101 @@ describe('apply panel resume sections', () => {
     forge(win, button(doc, 'Work experience (2)'));
     await flush();
     expect(val(doc, 'jt')).toBe('');
+  });
+});
+
+describe('apply panel queue', () => {
+  const JOB = { jobId: 'job_7', company: 'Acme Inc', title: 'Platform Engineer' };
+  const NEXT = { jobId: 'job_8', company: 'Beta', title: 'SRE', applyUrl: 'https://boards.greenhouse.io/beta/jobs/2' };
+  const THANKS = '<!doctype html><html><body><h1>Thank you for applying</h1> <p>Your application has been received.</p></body></html>';
+  const queueText = (doc: Document) => (rootOf(doc).querySelector('.jh-queue') as HTMLElement).textContent ?? '';
+  const doneButton = (doc: Document) => [...rootOf(doc).querySelectorAll('.jh-queue button')].find((b) => /submitted it/i.test(b.textContent ?? '')) as HTMLButtonElement;
+
+  it('shows the queued job on its own page with a button, and marks nothing done on its own', async () => {
+    const { doc, ops } = mountApply({ queue: () => ({ ok: true, status: 200, body: { count: 2, current: JOB, next: NEXT } }) });
+    await flush();
+    expect(queueText(doc)).toContain('Acme Inc, Platform Engineer');
+    expect(queueText(doc)).toContain('1 more after it');
+    expect(doneButton(doc).hidden).toBe(false);
+    await flush();
+    expect(ops('queueDone')).toHaveLength(0);
+  });
+
+  it('only suggests marking done when a confirmation page looks submitted', async () => {
+    const { doc, ops, sent } = mountApply({
+      html: THANKS,
+      storage: { jobhuntQueueCurrent: { ...JOB, url: URL_NO_QUERY.replace('/jobs/1', ''), ts: Date.now() } },
+      queue: () => ({ ok: true, status: 200, body: { count: 1, current: JOB, next: null } }),
+    });
+    await flush();
+    expect(queueText(doc)).toContain('This looks submitted');
+    expect(ops('queueDone')).toHaveLength(0);
+    expect(sent.some((m) => m.type === 'jobhunt:queue-open')).toBe(false);
+  });
+
+  it('marks the job done on the button and opens the next one', async () => {
+    const { win, doc, ops, sent, store } = mountApply({
+      storage: { jobhuntQueueCurrent: { ...JOB, url: URL_NO_QUERY, ts: Date.now() } },
+      queue: () => ({ ok: true, status: 200, body: { count: 2, current: JOB, next: NEXT } }),
+      queueDone: () => ({ ok: true, status: 200, body: { count: 1, next: NEXT, job: JOB } }),
+    });
+    await flush();
+    press(win, doneButton(doc));
+    await flush();
+    expect(ops('queueDone')).toHaveLength(1);
+    expect(ops('queueDone')[0].body).toEqual({ jobId: 'job_7' });
+    expect(sent.filter((m) => m.type === 'jobhunt:queue-open')).toHaveLength(1);
+    expect(store.jobhuntQueueCurrent).toBeUndefined();
+    expect(queueText(doc)).toContain('Acme Inc, Platform Engineer is off the queue');
+  });
+
+  it('says so when nothing else is queued and opens nothing', async () => {
+    const { win, doc, sent } = mountApply({
+      queue: () => ({ ok: true, status: 200, body: { count: 1, current: JOB, next: null } }),
+      queueDone: () => ({ ok: true, status: 200, body: { count: 0, next: null, job: JOB } }),
+    });
+    await flush();
+    press(win, doneButton(doc));
+    await flush();
+    expect(queueText(doc)).toContain('Nothing else is queued');
+    expect(sent.some((m) => m.type === 'jobhunt:queue-open')).toBe(false);
+  });
+
+  it('keeps the job and the button when the service cannot mark it', async () => {
+    const { win, doc, ops, sent } = mountApply({
+      queue: () => ({ ok: true, status: 200, body: { count: 1, current: JOB, next: NEXT } }),
+      queueDone: () => ({ ok: false, error: { message: 'native bridge not connected' } }),
+    });
+    await flush();
+    press(win, doneButton(doc));
+    await flush();
+    expect(ops('queueDone')).toHaveLength(1);
+    expect(queueText(doc)).toContain('Could not mark it done');
+    expect(sent.some((m) => m.type === 'jobhunt:queue-open')).toBe(false);
+    expect(doneButton(doc).hidden).toBe(false);
+    expect(doneButton(doc).disabled).toBe(false);
+  });
+
+  it('a double click marks the job once', async () => {
+    const { win, doc, ops } = mountApply({
+      queue: () => ({ ok: true, status: 200, body: { count: 1, current: JOB, next: null } }),
+      queueDone: () => ({ ok: true, status: 200, body: { count: 0, next: null, job: JOB } }),
+    });
+    await flush();
+    const b = doneButton(doc);
+    press(win, b);
+    press(win, b);
+    await flush();
+    expect(ops('queueDone')).toHaveLength(1);
+  });
+
+  it('offers Open next when jobs wait but this page is not one of them', async () => {
+    const { win, doc, sent } = mountApply({ queue: () => ({ ok: true, status: 200, body: { count: 2, current: null, next: NEXT } }) });
+    await flush();
+    expect(doneButton(doc).hidden).toBe(true);
+    const open = [...rootOf(doc).querySelectorAll('.jh-queue button')].find((b) => b.textContent === 'Open next') as HTMLButtonElement;
+    press(win, open);
+    await flush();
+    expect(sent.filter((m) => m.type === 'jobhunt:queue-open')).toHaveLength(1);
   });
 });

@@ -61,6 +61,61 @@ describe('appendChange', () => {
     expect(fs.statSync(file).mode & 0o777).toBe(0o600);
   });
 
+  it('hides identity and status answers in args and in profile changes', () => {
+    const dir = tempDir();
+    appendChange(dir, entry({
+      tool: 'upsert_apply_profile', phase: 'end', args: { fullName: 'Ada', disability: 'No', race: 'Black' },
+      changes: [
+        { path: 'applyProfiles.default.disability', before: undefined, after: 'No' },
+        { path: 'applyProfiles.default.fullName', before: undefined, after: 'Ada' },
+      ],
+    }));
+    const text = fs.readFileSync(path.join(dir, 'chat-changes.log'), 'utf8');
+    expect(text).not.toContain('Black');
+    expect(text).toContain('Ada');
+    const [saved] = readChanges(dir);
+    expect(saved!.args).toEqual({ fullName: 'Ada', disability: '[private]', race: '[private]' });
+    expect(saved!.changes).toEqual([
+      { path: 'applyProfiles.default.disability', after: '[private]' },
+      { path: 'applyProfiles.default.fullName', after: 'Ada' },
+    ]);
+  });
+
+  it('hides private answers inside a whole profile record that was created or deleted', () => {
+    const dir = tempDir();
+    appendChange(dir, entry({
+      phase: 'end', changes: [{ path: 'applyProfiles.default', before: undefined, after: { id: 'default', fullName: 'Ada', gender: 'Male', race: 'Black' } }],
+    }));
+    const text = fs.readFileSync(path.join(dir, 'chat-changes.log'), 'utf8');
+    expect(text).not.toContain('Male');
+    expect(text).not.toContain('Black');
+    expect(text).toContain('Ada');
+  });
+
+  it('hides private answers at the list path and under a profile id that contains a dot', () => {
+    const dir = tempDir();
+    appendChange(dir, entry({
+      phase: 'end',
+      changes: [
+        { path: 'applyProfiles', before: [], after: [{ id: 'a', fullName: 'Ada', race: 'Black' }] },
+        { path: 'applyProfiles.my.id.race', before: 'Black', after: 'Asian' },
+        { path: 'applyProfiles.my.id.fullName', before: 'Ada', after: 'Ada L' },
+      ],
+    }));
+    const text = fs.readFileSync(path.join(dir, 'chat-changes.log'), 'utf8');
+    expect(text).not.toContain('Black');
+    expect(text).not.toContain('Asian');
+    expect(text).toContain('Ada L');
+  });
+
+  it('hides private answers nested in args', () => {
+    const dir = tempDir();
+    appendChange(dir, entry({ tool: 'import_data', args: { data: { state: { applyProfiles: [{ id: 'default', gender: 'female', fullName: 'Ada' }] } } } }));
+    const text = fs.readFileSync(path.join(dir, 'chat-changes.log'), 'utf8');
+    expect(text).not.toContain('female');
+    expect(text).toContain('Ada');
+  });
+
   it('creates a missing data dir with mode 0700', () => {
     const dir = path.join(tempDir(), 'nested');
     appendChange(dir, entry());

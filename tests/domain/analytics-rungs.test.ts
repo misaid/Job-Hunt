@@ -162,7 +162,6 @@ describe('todayRungs', () => {
     });
     expect(todayRungs(cleared, NOW).groups[2]?.entries).toEqual([]);
 
-    // A clear from before the draft was prepared cannot hide the new draft.
     const staleClear = state({
       people: [person(1)],
       interactions: [
@@ -353,7 +352,6 @@ describe('detected replies in the replied_awaiting rung', () => {
     });
     const mine = [{ direction: 'in' as const, text: 'Can you forward your resume?' }, { direction: 'out' as const, text: 'Resume attached' }];
     expect(todayRungs(answered(mine), NOW).groups.find((g) => g.rung === 'replied_awaiting')?.entries ?? []).toHaveLength(0);
-    // Their message is the last one, or the thread was read before the reply arrived: still your turn.
     expect(todayRungs(answered([...mine, { direction: 'in', text: 'Thanks' }]), NOW).groups.find((g) => g.rung === 'replied_awaiting')?.entries ?? []).toHaveLength(1);
     expect(todayRungs(answered(mine, '2026-10-18T12:00:00.000Z'), NOW).groups.find((g) => g.rung === 'replied_awaiting')?.entries ?? []).toHaveLength(1);
   });
@@ -380,7 +378,6 @@ describe('archived campaigns', () => {
     preview: 'hi', createdAt: '2026-10-20T11:50:00.000Z', expiresAt: '2026-10-20T12:30:00.000Z',
   };
 
-  // One person waiting on every rung at once.
   const waiting = (campaigns = [campaign('cmp_1')], targets = [target('per_1', 90, 'new')]): AnalyticsInput => state({
     campaigns,
     people: [{ ...person(1), relationship: 'connected' }],

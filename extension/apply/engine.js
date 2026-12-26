@@ -1,17 +1,14 @@
 // Keep in sync with src/apply/field-map.ts and classify.ts; tests/apply/engine-parity.test.ts enforces it.
 //
-// Deterministic apply engine: reads a form, classifies fields with the same rules
-// as the TypeScript side and fills ONLY exact-match fields from the local Apply
-// Profile. Classic script, no modules, no network, no model. It never clicks,
-// never submits and never returns a field value (only whether a field is filled).
+// Deterministic apply engine: classifies form fields with the same rules as the TypeScript side and
+// fills exact-match fields from the local Apply Profile. Classic script, no network, no model.
+// It never submits and never returns a field value (only whether a field is filled).
 (function () {
   'use strict';
 
   var MAX_FILE_BYTES = 10 * 1024 * 1024;
   var MAX_LABEL = 200;
   var WARN = '⚠️';
-
-  // ---------------------------------------------------------------- rules (ports)
 
   function normalizeLabel(s) {
     return String(s || '')
@@ -29,10 +26,28 @@
     // too: "Country of citizenship" must never be read as a location field.
     { kind: 'status_screen', re: /\b(citizen\w*|nationality|u\.?s\.? person|u s person|itar|export control\w*|security clearance|permanent resident|permanent basis|green card holder)\b/ },
     // EEO sits right after status screens so a word like "state" or "name" in an EEO label cannot win first.
-    // It is classified so the caller can skip it; it is never auto-filled.
     { kind: 'eeo', re: /\b(gender|race|ethnicity|veteran|protected veteran|disability|sexual orientation|demographic|pronouns?|transgender|lgbtq\w*)\b/ },
+    // "Authorized to work ... without requiring sponsorship" asks if you may work, so the answer is yes, not the sponsorship answer.
+    { kind: 'work_auth', re: /\b(work|employ\w*|authori[sz]ed|eligible)\b[^?]*\bwithout (requiring |needing |the need for |needing the )?(visa |employer |immigration )*sponsor/ },
     { kind: 'sponsorship', re: /\b(sponsorship|visa sponsorship|require (a )?visa|need (a )?visa)\b/ },
     { kind: 'work_auth', re: /\b(legally authorized|authorized to work|work authorization|right to work)\b/ },
+    // Profile facts forms ask for often. They sit ahead of the first-name rule so "preferred first name" is not a legal first name.
+    { kind: 'preferred_name', re: /\b(preferred (first )?name|nickname|goes by|known as)\b/ },
+    { kind: 'school', re: /^(?!.*\b(high school|diploma|degree|ged|hear|find out|found|e ?mail|address|phone|zip|postal|district)\b).*\b(school|university|college|institution)\b/ },
+    { kind: 'field_of_study', re: /\b(field of study|major|discipline|area of study)\b/ },
+    { kind: 'graduation', re: /\bgraduat\w*\b/ },
+    { kind: 'gpa', re: /\b(gpa|grade point)\b/ },
+    { kind: 'current_employer', re: /\b(current|most recent|present|latest) (company|employer|organi[sz]ation)\b/ },
+    { kind: 'current_title', re: /\b(current|most recent|present|latest) (job )?(title|role|position)\b/ },
+    { kind: 'how_heard', re: /\b(how did you (hear|find|learn)|hear about (us|this|the)|where did you (hear|find|learn))\b/ },
+    { kind: 'legal_age', re: /\b(18 years|over 18|at least 18|18 or older|legal (working )?age|age of majority)\b/ },
+    { kind: 'office_days', re: /\b(days?\b.*\b(in|at) (the |an )?office|in office days|(office|on ?site)\b.*\bdays per week|days per week\b.*\b(office|on ?site))\b/ },
+    { kind: 'relocate', re: /\brelocat\w*\b/ },
+    { kind: 'travel', re: /^(?!.*\b(industry|agency|software|experience)\b).*\btravel\w*\b/ },
+    { kind: 'timezone', re: /\btime ?zone\b/ },
+    { kind: 'language', re: /^(?!.*\b(programming|coding|code|software|technical|framework)\b).*(\b(english|language)\b.*\b(proficien\w*|fluen\w*|level|speak\w*)\b|\bfluen\w* in english\b)/ },
+    { kind: 'drivers_license', re: /\b(driver s|drivers|driving) licen[cs]e\b/ },
+    { kind: 'background_check', re: /\bbackground (check|screening|investigation)\b/ },
     { kind: 'first_name', re: /\b(first name|given name)\b/ },
     { kind: 'last_name', re: /\b(last name|surname|family name)\b/ },
     { kind: 'full_name', re: /\b(full name|legal name|^name$)\b/ },
@@ -101,6 +116,14 @@
   var NARRATIVE_INTENT =
     /\b(why|what interests you|tell us about|about yourself|cover letter|anything else|additional information|describe|motivation|accomplishment|challenge|project|role description|message to|strength|weakness|how would you|what makes you)\b/;
 
+  // A question about the applicant, not a request for one contact detail.
+  var ASKS_RE = /\b(describe|explain|tell us|why|how (many|much|often|did|do|would)|have you|do you|are you|did you|will you|would you|can you|could you|feel|comfortable|examples?|contributions?|intend|plan)\b/;
+
+  /** True for a kind a textarea can only mention: knock-out questions and files keep their own handling. */
+  function isEssayMention(kind) {
+    return kind !== 'unknown' && kind !== 'cover_letter_text' && kind !== 'work_auth' && kind !== 'sponsorship' && NON_NARRATIVE_KINDS.indexOf(kind) === -1;
+  }
+
   function isNarrative(input) {
     var type = String(input.type || '').toLowerCase();
     // A written answer lives in a text box. Choices, uploads, numbers and dates are never drafted.
@@ -109,6 +132,7 @@
     // A work or education "Role Description" is filled from the resume's own bullets, so Claude Code never drafts it.
     if (/\brole description\b/.test(label)) return false;
     var kind = classify({ label: input.label, type: type }).kind;
+    if (type === 'textarea' && isEssayMention(kind) && ASKS_RE.test(label)) kind = 'unknown';
     if (NON_NARRATIVE_KINDS.indexOf(kind) !== -1) return false;
     if (kind !== 'unknown' && kind !== 'cover_letter_text') return false;
     if (type === 'textarea') return true;
@@ -123,6 +147,7 @@
     'united states of america': 'us', 'united states': 'us', usa: 'us', 'u s a': 'us', 'u s': 'us', us: 'us', america: 'us',
     'united kingdom': 'uk', uk: 'uk', 'great britain': 'uk', britain: 'uk', england: 'uk',
     'european union': 'eu', europe: 'eu', eu: 'eu',
+    canadian: 'canada', american: 'us', british: 'uk',
   };
 
   function canonCountry(s) {
@@ -130,7 +155,15 @@
     return Object.prototype.hasOwnProperty.call(COUNTRY_ALIASES, n) ? COUNTRY_ALIASES[n] : n;
   }
 
-  /** True when a work authorization question names a country other than the profile's. */
+  /** The one country a profile's citizenship names ("Canada", "Canadian citizen"), or '' when it names none or several. */
+  function homeCountry(value) {
+    var n = normalizeLabel(value || '');
+    if (n === '') return '';
+    var found = (n.match(new RegExp(SELF_ID_COUNTRIES.source.replace(LABEL_US, 'us'), 'g')) || []).map(canonCountry).filter(function (c, i, all) { return all.indexOf(c) === i; });
+    if (found.length === 1) return found[0];
+    return found.length === 0 && n.split(' ').length <= 3 && !/\b(citizen\w*|resident|national\w*|permanent|dual|pending|applied|status|visa)\b/.test(n) ? canonCountry(n) : '';
+  }
+
   function namesOtherCountry(label, profileCountry) {
     var norm = normalizeLabel(label);
     var mine = canonCountry(profileCountry || '');
@@ -142,7 +175,7 @@
     return false;
   }
 
-  function knockoutWarnings(profile, fields) {
+  function knockoutWarnings(profile, fields, doc) {
     var out = [];
     var p = profile || {};
     for (var i = 0; i < fields.length; i++) {
@@ -165,19 +198,28 @@
         out.push(WARN + ' KNOCK-OUT WARNING: The form asks "' + label + '", which names a different country than your profile'
           + (p.country ? ' (' + p.country + ')' : '') + '. Left blank; answer it yourself.');
       }
-      if (kind === 'yoe' || kind === 'degree' || kind === 'salary' || kind === 'work_mode') {
+      if (kind === 'yoe' || kind === 'degree' || kind === 'salary' || kind === 'work_mode' || kind === 'relocate') {
         var noun;
         var value;
         if (kind === 'yoe') { noun = 'years of experience'; value = p.yoe; }
         else if (kind === 'degree') { noun = 'degree'; value = p.degree; }
-        else if (kind === 'salary') { noun = 'salary expectation'; value = p.desiredComp; }
+        else if (kind === 'salary') {
+          noun = 'salary expectation';
+          var posted = doc ? postedSalary(doc, false, p.country) : '';
+          value = posted !== '' ? posted + ', the range the posting states' : p.desiredComp;
+        }
+        else if (kind === 'relocate') { noun = 'work mode or relocation'; value = p.willingToRelocate || p.workMode; }
         else { noun = 'work mode or relocation'; value = p.workMode; }
         out.push(value
           ? WARN + ' KNOCK-OUT CHECK: The form asks "' + label + '" (' + noun + '). Profile answer: "' + value + '". Confirm it fits the posting before continuing.'
           : WARN + ' KNOCK-OUT CHECK: The form asks "' + label + '" (' + noun + ') and the profile has no answer. Left blank; answer it yourself.');
       }
       if (kind === 'status_screen') {
-        out.push(WARN + ' STATUS-SCREEN WARNING: The form asks "' + label + '". This may screen for immigration status rather than work authorization. Do not auto-answer; review carefully.');
+        var spec = sensitiveSpec(label, p);
+        var answer = spec && typeof spec.value === 'string' ? spec.value.trim() : '';
+        out.push(answer !== ''
+          ? WARN + ' STATUS-SCREEN WARNING: The form asks "' + label + '". It was answered from your saved profile. Check it fits before you continue.'
+          : WARN + ' STATUS-SCREEN WARNING: The form asks "' + label + '". This may screen for immigration status rather than work authorization. Do not auto-answer; review carefully.');
       }
     }
     return out;
@@ -187,6 +229,10 @@
   var registry = new Map();
   // Optional per-ATS fallback label source, set by adapters.js through the content script.
   var labelHint = null;
+  // Set by adapters.js: null scopes the whole page, otherwise the elements holding the application; an empty list means none.
+  var scopeOf = null;
+  // Set by adapters.js: { required: true } or { eeo: true } for one control.
+  var factsOf = null;
   var MAX_SHADOW_DEPTH = 8;
 
   var SKIP_INPUT_TYPES = ['submit', 'button', 'image', 'reset', 'password'];
@@ -197,12 +243,19 @@
     return String(s || '').replace(/\s+/g, ' ').trim().slice(0, MAX_LABEL);
   }
 
-  /** Text of a node without the text of any form controls nested in it. */
   function textWithoutControls(node) {
     var clone = node.cloneNode(true);
-    var inner = clone.querySelectorAll('input, select, textarea, option, button, script, style');
+    var inner = clone.querySelectorAll('input, select, textarea, option, button, script, style, svg, [role="listbox"], .dropdown-container');
     for (var i = 0; i < inner.length; i++) inner[i].remove();
-    return cleanText(clone.textContent);
+    return undouble(cleanText(clone.textContent));
+  }
+
+  /** LinkedIn says a label twice, once for the eye and once for a screen reader: "Email address Email address" -> "Email address". */
+  function undouble(text) {
+    if (text.length < 6) return text;
+    var half = Math.floor(text.length / 2);
+    var a = text.slice(0, half).trim();
+    return a.length > 2 && a === text.slice(half).trim() ? a : text;
   }
 
   /** Parent element, stepping out of an open shadow root onto its host. */
@@ -235,7 +288,6 @@
     return true;
   }
 
-  /** label[for] index for one root (the document or one open shadow root). */
   function labelsForIndex(root) {
     var map = new Map();
     var labels = root.querySelectorAll('label');
@@ -313,7 +365,9 @@
     }
     var wrap = el.closest('label');
     if (wrap) {
-      var wt = textWithoutControls(wrap);
+      // Lever wraps the whole question, help text and all, in one label; the question itself has its own element.
+      var named = wrap.querySelector('.application-label');
+      var wt = (named ? textWithoutControls(named) : '') || textWithoutControls(wrap);
       if (wt) return wt;
     }
     var aria = cleanText(el.getAttribute('aria-label'));
@@ -333,7 +387,23 @@
       var wt = textWithoutControls(wrap);
       if (wt) return wt;
     }
-    return cleanText(el.getAttribute('aria-label')) || cleanText(el.getAttribute('value'));
+    var role = el.parentElement ? el.parentElement.closest('[role="radio"], [role="checkbox"]') : null;
+    var rt = role ? textWithoutControls(role) || cleanText(role.getAttribute('aria-label')) : '';
+    return rt || cleanText(el.getAttribute('aria-label')) || cleanText(el.getAttribute('value'));
+  }
+
+  var GENERIC_UPLOAD_RE = /^(attach( (a )?file)?|choose (a )?file|upload( (a )?file)?|browse|select (a )?file|drop files? here.*)?$/i;
+
+  /** An upload box is often labelled only "Attach" or "Choose file"; the group around it, or its own id, says what it is for. */
+  function uploadLabel(el, label) {
+    if (!GENERIC_UPLOAD_RE.test(label.replace(/[*✱]/g, '').trim())) return label;
+    var group = el.closest('[role="group"][aria-labelledby], [role="group"][aria-label]');
+    var named = group ? labelledByText(group) || cleanText(group.getAttribute('aria-label')) : '';
+    if (named) return named;
+    var own = [el.id, el.getAttribute('name'), el.getAttribute('data-ui'), el.getAttribute('data-testid')].join(' ').toLowerCase();
+    if (/cover.?letter/.test(own)) return 'Cover letter';
+    if (/\b(resume|cv)\b/.test(own.replace(/[_-]+/g, ' '))) return 'Resume/CV';
+    return label;
   }
 
   function radioGroupLabel(group, forMap) {
@@ -357,14 +427,19 @@
       if (c.tagName === 'LABEL') {
         var f = c.getAttribute('for');
         if (f && ids.has(f)) return true;
-        if (c.querySelector('input[type=radio]')) return true;
+        if (c.querySelector('input[type=radio], input[type=checkbox]')) return true;
       }
       return false;
     });
     if (question) return question;
     var by = labelledByText(first);
     if (by) return by;
-    return hintedLabel(first) || cleanText(first.getAttribute('name'));
+    var hint = hintedLabel(first);
+    if (hint) return hint;
+    // Every option carrying the same aria-label means the label is the question's (LinkedIn's redesigned dialog).
+    var shared = cleanText(first.getAttribute('aria-label'));
+    if (shared && group.length > 1 && group.every(function (g) { return cleanText(g.getAttribute('aria-label')) === shared; })) return shared;
+    return cleanText(first.getAttribute('name'));
   }
 
   function selectOptions(sel) {
@@ -381,11 +456,57 @@
   function hasValue(el, type) {
     if (type === 'checkbox' || type === 'radio') return el.checked === true;
     if (type === 'file') return !!(el.files && el.files.length > 0);
-    if (el.tagName === 'SELECT') return String(el.value || '') !== '';
+    if (el.tagName === 'SELECT') return String(el.value || '') !== '' && !isPlaceholderOption(el);
+    if (type === 'combobox') return pickedText(el) !== '';
+    if (type === 'yesno') return el.checked === true || yesNoBox(el).querySelector('[aria-pressed="true"]') !== null;
     return String(el.value || '').trim() !== '';
   }
 
-  /** Every extractable control, in document order, descending into OPEN shadow roots. */
+  /** A first option like "Select an option" can carry its own text as its value (LinkedIn does this), and it answers nothing. */
+  function isPlaceholderOption(sel) {
+    if (sel.selectedIndex !== 0) return false;
+    return /^(select|choose|please (select|choose)|pick)\b/.test(normalizeLabel(sel.options[0].textContent)) || /^\s*-+/.test(String(sel.options[0].textContent)) || /^\W*$/.test(String(sel.options[0].textContent));
+  }
+
+  var TEXTY = ['text', 'search', 'tel', 'email', 'url', 'number'];
+
+  /** The visible box of a react-select, which holds the picked answer beside its own search input. */
+  function reactSelectBox(el) {
+    return el.closest('.select__control, [class*="css-"][class*="-control"]');
+  }
+
+  /** A text input answered from a list the page draws (react-select, location search, autocomplete). Workday's search prompts and skills boxes stay plain text: the resume functions fill them. */
+  function isPickList(el, itype) {
+    if (el.tagName !== 'INPUT' || TEXTY.indexOf(itype) === -1) return false;
+    if (el.getAttribute('data-uxi-widget-type') === 'selectinput' || el.closest('[data-automation-id^="formField"]') !== null) return false;
+    if (el.closest('.application-field') !== null && el.closest('.application-field').querySelector('.dropdown-results') !== null) return true;
+    return el.getAttribute('role') === 'combobox' || /^(list|both)$/.test(String(el.getAttribute('aria-autocomplete') || ''));
+  }
+
+  function pickedText(el) {
+    var box = reactSelectBox(el);
+    if (box !== null && box.querySelector('[class*="value-container"], [class*="ValueContainer"], [class*="placeholder"]') !== null) {
+      var picked = box.querySelector('[class*="single-value"], [class*="singleValue"], [class*="multi-value"], [class*="multiValue"]');
+      return picked ? cleanText(picked.textContent) : '';
+    }
+    // Lever keeps the picked place in a hidden box beside the search text; text alone was never picked.
+    var held = el.id === 'location-input' && el.parentElement ? el.parentElement.querySelector('input[type="hidden"]') : null;
+    if (held !== null && String(held.value || '') === '') return '';
+    return cleanText(el.value);
+  }
+
+  /** Ashby draws a yes/no question as two buttons over a hidden checkbox. */
+  function yesNoBox(el) {
+    return el.closest('[class*="yesno"], [class*="yes-no"]');
+  }
+
+  /** Inputs the page keeps for itself: a select library's hidden "required" box and a phone field's country search. */
+  function isHelperInput(el, itype) {
+    if (el.tagName !== 'INPUT' || itype === 'file' || itype === 'radio' || itype === 'checkbox') return false;
+    if (el.getAttribute('aria-hidden') === 'true' && el.getAttribute('tabindex') === '-1') return true;
+    return el.closest('.iti__dropdown-content, .iti__country-container, .iti__country-selector') !== null;
+  }
+
   function gather(root, acc, depth) {
     var all = root.querySelectorAll('*');
     for (var i = 0; i < all.length; i++) {
@@ -398,9 +519,45 @@
     return acc;
   }
 
-  /** Group controls into fields (radios by name) without reading any labels. */
+  function scopedNodes(doc) {
+    var roots = null;
+    if (typeof scopeOf === 'function') {
+      try { roots = scopeOf(doc); } catch (e) { roots = null; }
+    }
+    if (!Array.isArray(roots)) return gather(doc, [], 0);
+    var out = [];
+    for (var i = 0; i < roots.length; i++) gather(roots[i], out, 0);
+    return out;
+  }
+
+  function checkboxBox(el) {
+    var box = el.closest('fieldset, [role="group"], [data-test-form-element]');
+    if (box === null) return null;
+    var all = box.querySelectorAll('input:not([type="hidden"]), select, textarea');
+    if (all.length < 2) return null;
+    for (var i = 0; i < all.length; i++) {
+      // Boxes that are each required on their own (two separate consents) are separate questions.
+      if (String(all[i].getAttribute('type') || '').toLowerCase() !== 'checkbox' || all[i].required) return null;
+    }
+    return box;
+  }
+
+  /** What makes checkboxes one question: a shared name in one form, or one box around them. Null for a checkbox on its own. */
+  function checkboxGroupKey(el, nodes) {
+    var name = el.getAttribute('name');
+    if (name) {
+      var home = el.form || el.getRootNode();
+      for (var i = 0; i < nodes.length; i++) {
+        var o = nodes[i];
+        if (o !== el && o.tagName === 'INPUT' && o.type === 'checkbox' && o.getAttribute('name') === name && (o.form || o.getRootNode()) === home) return { home: home, name: name };
+      }
+    }
+    var box = checkboxBox(el);
+    return box === null ? null : { home: box, name: '' };
+  }
+
   function collectFields(doc) {
-    var nodes = gather(doc, [], 0);
+    var nodes = scopedNodes(doc);
     var radioGroups = new Map(); // form or root -> name -> record
     var out = [];
     var index = 0;
@@ -411,30 +568,114 @@
       var itype = tag === 'input' ? String(el.getAttribute('type') || 'text').toLowerCase() : tag;
       if (tag === 'input' && (itype === 'hidden' || SKIP_INPUT_TYPES.indexOf(itype) !== -1)) continue;
       // Custom upload widgets usually hide the real file input, so file inputs skip the visibility test.
-      if (isInIgnored(el) || isCaptcha(el) || (itype !== 'file' && !isVisible(el))) continue;
+      var yesno = itype === 'checkbox' && yesNoBox(el) !== null;
+      if (isInIgnored(el) || isCaptcha(el) || isHelperInput(el, itype)) continue;
+      if (itype !== 'file' && !isVisible(yesno ? yesNoBox(el) : el)) continue;
 
-      if (itype === 'radio' && el.getAttribute('name')) {
-        var fkey = el.form || el.getRootNode();
+      var group = itype === 'radio' && el.getAttribute('name') ? { home: el.form || el.getRootNode(), name: 'r:' + el.getAttribute('name') }
+        : itype === 'checkbox' && !yesno ? checkboxGroupKey(el, nodes) : null;
+      if (group !== null) {
+        var fkey = group.home;
+        var gname = itype === 'checkbox' ? 'c:' + group.name : group.name;
         var byName = radioGroups.get(fkey);
         if (!byName) { byName = new Map(); radioGroups.set(fkey, byName); }
-        var existing = byName.get(el.getAttribute('name'));
+        var existing = byName.get(gname);
         if (existing) { existing.els.push(el); continue; }
         var rec = { els: [el], field: null, radio: true };
-        byName.set(el.getAttribute('name'), rec);
+        byName.set(gname, rec);
         rec.id = 'jh-' + index++;
         out.push(rec);
         continue;
       }
 
-      var one = { els: [el], field: null, radio: itype === 'radio', id: 'jh-' + index++ };
+      var one = { els: [el], field: null, radio: itype === 'radio', yesno: yesno, id: 'jh-' + index++ };
       out.push(one);
     }
     return out;
   }
 
-  /** How many fields extractFields would return; touches no state. */
   function countFields(doc) {
     return collectFields(doc).length;
+  }
+
+  /** What the page asks, as one string, read without touching the field registry. */
+  function fieldSignature(doc) {
+    var maps = new Map();
+    return collectFields(doc).map(function (r) {
+      var first = r.els[0];
+      var root = typeof first.getRootNode === 'function' ? first.getRootNode() : doc;
+      if (!maps.has(root)) maps.set(root, labelsForIndex(root));
+      return resolveLabel(first, maps.get(root));
+    }).join(',');
+  }
+
+  function siteFacts(el) {
+    if (typeof factsOf !== 'function') return {};
+    try { return factsOf(el, el.ownerDocument) || {}; } catch (e) { return {}; }
+  }
+
+  /** Some pages mark a question as required only with a class on its label ("_required_", "is-required"). */
+  function markedRequired(el, forMap) {
+    var labels = el.id && forMap.has(el.id) ? forMap.get(el.id) : [];
+    var entry = el.closest('[class*="_fieldEntry"], [class*="field-entry"], [data-test-form-element]');
+    if (entry) labels = labels.concat(Array.prototype.slice.call(entry.querySelectorAll('label')).slice(0, 1));
+    return labels.some(function (l) { return /(^|[\s_-])required([\s_-]|$)/.test(typeof l.className === 'string' ? l.className : ''); });
+  }
+
+  var CONTACT_KINDS = ['first_name', 'last_name', 'full_name', 'email', 'phone', 'linkedin', 'github', 'portfolio',
+    'location_city', 'location_state', 'location_country', 'postal', 'address'];
+  var LINK_KINDS = ['linkedin', 'github', 'portfolio'];
+  // Someone else's details: "Referrer's email", "Emergency contact phone", "Your manager's name".
+  var OTHER_PERSON_RE = /\b(referr\w*|referral|references?|managers?|supervisors?|emergency|recruiters?|spouse|next of kin)\b/;
+  var OTHER_NAME_RE = /\b(previous|former|maiden|middle|other)\b.*\bname/;
+  var CONSENT_RE = /\b(consent\w*|i agree|agree to|acknowledge\w*|i understand|i have read|i certify|certify that|i confirm|confirm that|terms (and|of|&)|privacy|gdpr|data processing|opt in|contact me about|future (job )?opportunities|sms|text messages|whatsapp)\b/;
+
+  /** "Able to work from our office / weekends" asks about arrangements, not about papers. */
+  var SCHEDULE_RE = /\bable to work\b.*\b(office|on ?site|hybrid|remote|remotely|home|hours|shifts?|weekends?|days|evenings?|nights?|overtime)\b/;
+
+  /** Words that leave a question about years of experience a general one. Anything else ("React", "managing") names a part of it. */
+  var GENERAL_YEARS_RE = /\b(how|many|much|total|overall|number|years?|yrs|yoe|of|professional|work|working|relevant|related|industry|employment|full|part|time|paid|experience|exp|do|did|does|you|your|have|had|has|in|the|a|an|this|similar|same|field|role|position|job|what|is|are|s|please|enter|select|specify|indicate|required|optional|and|or|with|for|to|date|so|far|currently|at|least)\b/g;
+
+  /** classify() must match the TypeScript side, so this second look only ever makes a field safer or names a control classify() cannot see. */
+  function refine(f, el, facts) {
+    var label = normalizeLabel(f.label);
+    var choice = f.type === 'radio' || f.type === 'checkbox' || f.type === 'yesno';
+    function become(kind, confidence, reason) { f.kind = kind; f.confidence = confidence; f.reason = reason; }
+
+    if (facts.eeo === true) { become('eeo', 'exact', 'eeo-section'); f.narrative = false; return; }
+    if (choice && (CONSENT_RE.test(label) || (f.options || []).some(function (o) { return CONSENT_RE.test(normalizeLabel(o)); }))) f.consent = true;
+    if ((f.type === 'select' || f.type === 'combobox') && CONSENT_RE.test(label)) f.consent = true;
+    if (/\b(hispanic|latino|latina|latinx)\b/.test(label) && f.kind === 'unknown') { become('eeo', 'exact', 'eeo'); f.narrative = false; return; }
+    // "Eligible to work", "work permit" and "visa" ask what work authorization asks.
+    if (f.kind === 'unknown' || f.kind === 'location_country') {
+      if (/\b(eligible|permitted|entitled|allowed|able) to (legally )?work\b|\bwork (permit|visa|eligibility)\b/.test(label) && !(SCHEDULE_RE.test(label) && !/\b(eligible|permitted|entitled|legally|visa|permit)\b/.test(label))) { become('work_auth', 'ambiguous', 'work-eligibility'); f.narrative = false; return; }
+    }
+    if (f.kind === 'unknown' && /\bsponsorship\b|\bsponsor(s|ing)? (me|you|your|my|a|an)\b|\bvisa (status|type|sponsorship|requirement\w*)\b|\b(need|require\w*) (a |an )?(work )?visa\b|\bimmigration (status|sponsorship|support|assistance)\b/.test(label)) { become('sponsorship', 'ambiguous', 'visa-question'); f.narrative = false; return; }
+
+    // The profile has one number, for everything; it is not how long someone has used one tool.
+    if (f.kind === 'yoe' && label.replace(GENERAL_YEARS_RE, '').trim() !== '') { become('yoe', 'ambiguous', 'years-of-one-thing'); return; }
+    if (facts.screening === true && (f.kind === 'work_auth' || f.kind === 'sponsorship')) { become(f.kind, 'ambiguous', 'screening-question'); return; }
+
+    if (f.kind === 'phone' && /\b(country code|dial(ling|ing)? code|country phone)\b/.test(label)) { become('location_country', 'exact', 'phone-country'); return; }
+    if (f.kind === 'phone' && /\b(device type|phone type|type of phone)\b/.test(label)) { become('unknown', 'none', 'phone-type-not-mapped'); return; }
+    if (f.kind === 'address' && /\bline (2|two)\b|\b(apt|apartment|suite|unit)\b/.test(label)) { become('unknown', 'none', 'address-line-2'); return; }
+
+    if (f.type === 'textarea' && isEssayMention(f.kind) && ASKS_RE.test(label)) { become('unknown', 'none', 'essay-mentions-' + f.kind); return; }
+
+    if (CONTACT_KINDS.indexOf(f.kind) !== -1) {
+      // "LinkedIn" among the ways you heard about a job, or a phone-messages consent, is not a request for the detail itself.
+      if (choice) { if (f.options) become('unknown', 'none', 'choice-not-contact'); return; }
+      if (OTHER_PERSON_RE.test(label) || OTHER_NAME_RE.test(label)) { become('unknown', 'none', 'someone-else'); return; }
+      var isLink = LINK_KINDS.indexOf(f.kind) !== -1;
+      var linkAsked = isLink && /\b(url|link)\b/.test(label) && !/\b(examples?|contributions?)\b/.test(label);
+      var plainAsk = /^(what is|what s|whats|please (enter|provide|share)|enter) (your|the)\b/.test(label);
+      if (!linkAsked && !plainAsk && (ASKS_RE.test(label) || label.split(' ').length > 14) && f.type !== 'email') {
+        become('unknown', 'none', 'question-mentions-' + f.reason);
+        return;
+      }
+    }
+    // A place search shows full names ("Edmonton, Alberta, Canada"), so a bare "Location" is not a guess there.
+    if (f.type === 'combobox' && f.kind === 'location_city' && f.confidence === 'ambiguous') become('location_city', 'exact', 'place-search');
   }
 
   function extractFields(doc) {
@@ -454,15 +695,19 @@
       var first = r.els[0];
       var t = first.tagName.toLowerCase();
       var type = t === 'input' ? String(first.getAttribute('type') || 'text').toLowerCase() : t;
-      var label;
-      var options;
-      if (type === 'radio') {
+      var label = '';
+      var options = undefined;
+      if (r.yesno) type = 'yesno';
+      else if (isPickList(first, type)) type = 'combobox';
+      if (type === 'radio' || type === 'yesno' || (type === 'checkbox' && r.els.length > 1)) {
         label = radioGroupLabel(r.els, forMapOf(first));
-        options = r.els.map(function (e) { return radioOptionLabel(e, forMapOf(e)); }).filter(Boolean);
+        options = type === 'yesno' ? ['Yes', 'No'] : r.els.map(function (e) { return radioOptionLabel(e, forMapOf(e)); }).filter(Boolean);
       } else {
         label = resolveLabel(first, forMapOf(first));
+        if (type === 'file') label = uploadLabel(first, label);
         if (t === 'select') options = selectOptions(first);
       }
+      var facts = siteFacts(first);
       var m = classify({
         label: label,
         type: type,
@@ -479,7 +724,8 @@
         name: first.getAttribute('name') || '',
         id: first.id || '',
         type: type,
-        required: r.els.some(function (e) { return e.required === true || e.getAttribute('aria-required') === 'true'; }) || /\*/.test(label),
+        required: r.els.some(function (e) { return e.required === true || e.getAttribute('aria-required') === 'true'; }) || /[*✱]/.test(label)
+          || facts.required === true || markedRequired(first, forMapOf(first)),
         kind: m.kind,
         confidence: m.confidence,
         reason: m.reason,
@@ -488,6 +734,7 @@
       };
       if (options !== undefined) field.options = options;
       if (maxLength !== undefined) field.maxLength = maxLength;
+      refine(field, first, facts);
       registry.set(r.id, { els: r.els, field: field });
       fields.push(field);
     }
@@ -500,13 +747,17 @@
     linkedin: 'linkedinUrl', github: 'githubUrl', portfolio: 'portfolioUrl', availability: 'availability',
     salary: 'desiredComp', yoe: 'yoe', degree: 'degree', work_mode: 'workMode',
     work_auth: 'workAuthorization', sponsorship: 'sponsorship',
+    preferred_name: 'preferredName', school: 'school', field_of_study: 'fieldOfStudy', graduation: 'graduationDate', gpa: 'gpa',
+    current_employer: 'currentEmployer', current_title: 'currentTitle', how_heard: 'howHeard', legal_age: 'legalAge',
+    office_days: 'officeDays', relocate: 'willingToRelocate', travel: 'willingToTravel', timezone: 'timezone',
+    language: 'englishLevel', drivers_license: 'driversLicense', background_check: 'backgroundCheck',
   };
 
   /** The profile's phone without a leading +1 country code, which is the only prefix stripped. */
   function nationalPhone(value) {
     return value.replace(/^\+1(?=[\s.\-(\d])[\s.\-]*/, '');
   }
-  var KNOCKOUT_KINDS = ['work_auth', 'sponsorship', 'yoe', 'degree', 'salary', 'work_mode'];
+  var KNOCKOUT_KINDS = ['work_auth', 'sponsorship', 'yoe', 'degree', 'salary', 'work_mode', 'relocate', 'background_check'];
   var TEXT_TYPES = ['text', 'email', 'tel', 'url', 'number', 'search', 'textarea'];
 
   function fire(el, type, bubbles) {
@@ -558,14 +809,29 @@
     return rest === target || rest === code || rest === target + ' ' + code || rest === code + ' ' + target;
   }
 
-  function fillSelect(el, wanted, region) {
+  // Three-letter codes place searches print ("Edmonton, AB, CAN").
+  var COUNTRY_CODES = { can: 'canada', usa: 'us', gbr: 'uk', aus: 'australia', deu: 'germany', ind: 'india', fra: 'france', irl: 'ireland', nld: 'netherlands', nzl: 'new zealand' };
+
+  function sameCountry(text, country) {
+    var t = canonCountry(countryText(text));
+    var want = canonCountry(country);
+    return want !== '' && (t === want || COUNTRY_CODES[t] === want);
+  }
+
+  /** A country name without the dial code pages add to it: "Canada (+1)", "Canada +1", "+1 Canada" -> "Canada". */
+  function countryText(text) {
+    return String(text || '').replace(/\(?\+\s?\d[\d\s-]*\)?/g, ' ').replace(/\s+/g, ' ').trim();
+  }
+
+  function fillSelect(el, wanted, region, country) {
     var target = normalizeLabel(wanted);
     if (target === '') return 'no matching option';
     var hit = -1;
     for (var i = 0; i < el.options.length; i++) {
       var o = el.options[i];
       if (o.value === '' && cleanText(o.textContent) === '') continue;
-      var same = normalizeLabel(o.textContent) === target || (region === true && regionOptionMatches(o.textContent, target));
+      var same = normalizeLabel(o.textContent) === target || (region === true && regionOptionMatches(o.textContent, target))
+        || (country === true && sameCountry(o.textContent, wanted));
       if (!same) continue;
       if (hit !== -1) return 'ambiguous options';
       hit = i;
@@ -577,54 +843,410 @@
     return '';
   }
 
+
+  /** Picks the one option that starts with the answer ("Yes, I am authorized"), for yes/no lists worded longer than yes or no. */
+  function fillSelectStarting(el, wanted) {
+    var target = normalizeLabel(wanted);
+    var hits = [];
+    for (var i = 0; i < el.options.length; i++) if (normalizeLabel(el.options[i].textContent).indexOf(target + ' ') === 0) hits.push(i);
+    if (hits.length !== 1) return hits.length === 0 ? 'no matching option' : 'ambiguous options';
+    setNative(el, el.options[hits[0]].value);
+    if (el.selectedIndex !== hits[0]) el.selectedIndex = hits[0];
+    announce(el);
+    return '';
+  }
+
+  // Citizenship, clearance and the voluntary self-identification questions are answered from the Apply Profile
+  // only, and only when the profile holds an answer. A box that cannot be matched to one option stays blank.
+
+  /** In a form label a bare "us" counts as the country only after a word like "of" or "a", so "let us know" is not a citizenship. */
+  var LABEL_US = '(?<=\\b(?:of|in|from|the|a|an) )us';
+  var SELF_ID_COUNTRIES = new RegExp('\\b(united states of america|united states|usa|' + LABEL_US + '|u s a|u s|america|canada|canadian|american|british|united kingdom|uk|european union|eu|australia|germany|india|mexico|france|ireland|new zealand)\\b');
+  var DECLINE_RE = /\b(wish|prefer|decline|choose not|rather not|disclose|specify|answer|not to (say|identify))\b/;
+  var NEGATIVE_RE = /^(no\b|none\b|i am not\b|i m not\b|i do not\b|i don t\b|i dont\b|not a\b|not\b|n a\b|cisgender\b)/;
+
+  function optionTexts(el) {
+    var out = [];
+    for (var i = 0; i < el.options.length; i++) {
+      var o = el.options[i];
+      if (o.value === '' && cleanText(o.textContent) === '') continue;
+      out.push({ index: i, text: normalizeLabel(o.textContent) });
+    }
+    return out;
+  }
+
+  function escapeRe(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+
+  /** Which profile answer a status-screen or EEO question wants, with whether the answer is a yes/no about a country. */
+  function sensitiveSpec(label, profile) {
+    var l = normalizeLabel(label);
+    var p = profile || {};
+    if (/\bsecurity clearance\b|\bclearance\b/.test(l)) return { key: 'securityClearance', value: p.securityClearance, mode: 'status' };
+    if (/\b(u s person|u s s person|itar|export control\w*)\b/.test(l)) {
+      var cz = homeCountry(p.citizenship);
+      return { key: 'citizenship', value: cz === 'us' ? 'Yes' : '', mode: 'yesno' };
+    }
+    if (/\b(citizen\w*|nationality)\b/.test(l)) {
+      var named = SELF_ID_COUNTRIES.exec(l);
+      if (/\bpermanent\b|\bresident\b/.test(l)) {
+        // "Citizen or permanent resident of X": a citizen of X satisfies it; anything else is the user's to answer.
+        var home = homeCountry(p.citizenship);
+        if (named && home !== '' && canonCountry(named[1]) === home) return { key: 'citizenship', value: 'Yes', mode: 'yesno' };
+        return null;
+      }
+      var everyCountry = l.match(new RegExp(SELF_ID_COUNTRIES.source, 'g')) || [];
+      var distinct = everyCountry.map(canonCountry).filter(function (c, i, all) { return c !== '' && all.indexOf(c) === i; });
+      if (named && (distinct.length > 1 || /\b(other than|besides|outside|not)\b/.test(l))) return { key: 'citizenship', value: '', mode: 'yesno' };
+      if (named && /^(are you|do you|is your|have you|were you)\b/.test(l)) {
+        // "Are you a citizen of Canada?" is a yes/no that follows from the profile's citizenship.
+        var mine = homeCountry(p.citizenship);
+        if (mine === '') return { key: 'citizenship', value: '', mode: 'yesno' };
+        return { key: 'citizenship', value: canonCountry(named[1]) === mine ? 'Yes' : 'No', mode: 'yesno' };
+      }
+      if (/\bnationality\b/.test(l)) return { key: 'nationality', value: p.nationality || p.citizenship, alt: p.citizenship, mode: 'country' };
+      return { key: 'citizenship', value: p.citizenship, alt: p.nationality, mode: 'country' };
+    }
+    if (/\b(permanent resident|permanent basis|green card holder)\b/.test(l)) return null;
+    if (/\bsexual orientation\b/.test(l)) return { key: 'sexualOrientation', value: p.sexualOrientation, mode: 'orientation' };
+    if (/\btransgender\b|\btrans\b/.test(l)) return { key: 'transgender', value: p.transgender, mode: 'negative' };
+    if (/\blgbtq\w*\b/.test(l)) return { key: 'transgender', value: p.transgender, mode: 'negative' };
+    if (/\bveteran\b/.test(l)) return { key: 'veteran', value: p.veteran, mode: 'negative' };
+    if (/\bdisabilit\w*\b/.test(l)) return { key: 'disability', value: p.disability, mode: 'negative' };
+    if (/\bpronouns?\b/.test(l)) return { key: 'pronouns', value: p.pronouns, mode: 'pronouns' };
+    if (/\b(race|ethnic\w*)\b/.test(l)) return { key: 'race', value: p.race, mode: 'race' };
+    if (/\bgender\b|\bsex\b/.test(l)) return { key: 'gender', value: p.gender, mode: 'gender' };
+    return null;
+  }
+
+  /** Ordered tests an option's normalised text must pass for this spec; the first test with a hit wins. */
+  function sensitiveTests(spec, value) {
+    var v = normalizeLabel(value);
+    var exact = function (t) { return t === v; };
+    var tests = [];
+    var yes = /^(yes|true|y)\b/.test(v);
+    var no = /^(no|none|false|n|not|never|cisgender|negative)\b/.test(v);
+    if (spec.mode === 'yesno') {
+      tests.push(function (t) { return t === (yes ? 'yes' : 'no'); });
+      tests.push(function (t) { return yes ? /^yes\b/.test(t) : /^no\b/.test(t); });
+      return tests;
+    }
+    if (spec.mode === 'negative' || (spec.mode === 'status' && no)) {
+      if (yes) { tests.push(function (t) { return t === 'yes'; }); tests.push(function (t) { return /^yes\b/.test(t) && !DECLINE_RE.test(t); }); return tests; }
+      if (no) {
+        tests.push(function (t) { return t === 'no'; });
+        tests.push(function (t) { return t === 'none'; });
+        tests.push(function (t) { return NEGATIVE_RE.test(t) && !DECLINE_RE.test(t); });
+        tests.push(function (t) { return /\b(no|not|do not|don t)\b.*\b(veteran|disabilit\w*|transgender|clearance)\b/.test(t) && !DECLINE_RE.test(t); });
+        return tests;
+      }
+    }
+    if (spec.mode === 'gender') {
+      if (/^(male|man|m)$/.test(v)) { tests.push(function (t) { return t === 'male' || t === 'man'; }); tests.push(function (t) { return /^(male|man)\b/.test(t); }); return tests; }
+      if (/^(female|woman|f)$/.test(v)) { tests.push(function (t) { return t === 'female' || t === 'woman'; }); tests.push(function (t) { return /^(female|woman)\b/.test(t); }); return tests; }
+    }
+    if (spec.mode === 'race' && /\b(black|african)\b/.test(v)) {
+      tests.push(function (t) { return /\bafrican canadian\b/.test(t); });
+      tests.push(function (t) { return /\bblack\b/.test(t) && /\bafrican\b/.test(t); });
+      tests.push(function (t) { return /\bafrican american\b/.test(t); });
+      tests.push(function (t) { return /^black\b/.test(t); });
+      return tests;
+    }
+    if (spec.mode === 'orientation' && /\b(straight|heterosexual)\b/.test(v)) {
+      tests.push(function (t) { return /^(straight|heterosexual)\b/.test(t); });
+      tests.push(function (t) { return /\b(straight|heterosexual)\b/.test(t) && !/\b(not|non)\b/.test(t); });
+      return tests;
+    }
+    if (spec.mode === 'pronouns' && /\bhe\b/.test(v)) {
+      tests.push(function (t) { return /^he\b.*\bhim\b/.test(t) || t === 'he'; });
+      tests.push(function (t) { return /\bhe\b/.test(t) && /\bhim\b/.test(t); });
+      return tests;
+    }
+    tests.push(exact);
+    if (spec.mode === 'country' || spec.mode === 'status') {
+      var w = new RegExp('(^| )' + escapeRe(v) + '( |$)');
+      tests.push(function (t) { return w.test(t); });
+    }
+    return tests;
+  }
+
+  function fillSensitiveSelect(el, spec, values) {
+    var options = optionTexts(el);
+    var reason = 'no matching option';
+    for (var vi = 0; vi < values.length; vi++) {
+      var tests = sensitiveTests(spec, values[vi]);
+      for (var ti = 0; ti < tests.length; ti++) {
+        var hits = options.filter(function (o) { return tests[ti](o.text); });
+        if (hits.length === 0) continue;
+        if (hits.length > 1) { reason = 'ambiguous options'; break; }
+        setNative(el, el.options[hits[0].index].value);
+        if (el.selectedIndex !== hits[0].index) el.selectedIndex = hits[0].index;
+        announce(el);
+        return '';
+      }
+    }
+    return reason;
+  }
+
+  function sensitiveText(spec, value) {
+    // Free-text boxes get the answer exactly as the profile holds it; yes/no answers are not typed into text.
+    return spec.mode === 'yesno' ? '' : String(value).trim();
+  }
+
+  /** One status-screen or EEO field: filled from the profile when it holds an answer, otherwise left for the user. */
+  function fillSensitive(el, f, p, id, kind, note) {
+    var spec = sensitiveSpec(f.label, p);
+    var value = spec && typeof spec.value === 'string' ? spec.value.trim() : '';
+    if (!spec || value === '') { note(id, kind, 'flagged', 'left blank for you'); return; }
+    if (f.type === 'checkbox' || f.type === 'radio') { note(id, kind, 'flagged', 'checkbox or radio is never set automatically'); return; }
+    if (f.filled) { note(id, kind, 'skipped', 'already filled'); return; }
+    if (!el.isConnected || isCaptcha(el) || isInIgnored(el)) { note(id, kind, 'skipped', 'not fillable'); return; }
+    if (el.disabled || el.readOnly) { note(id, kind, 'skipped', 'disabled or read-only'); return; }
+    if (f.type === 'select') {
+      var values = [value];
+      if (spec.alt && String(spec.alt).trim() !== '' && spec.alt !== value) values.push(String(spec.alt).trim());
+      var problem = fillSensitiveSelect(el, spec, values);
+      if (problem) { note(id, kind, 'flagged', problem); return; }
+      note(id, kind, 'filled', kind === 'status_screen' ? 'knockout-check' : 'self-identification');
+      return;
+    }
+    if (TEXT_TYPES.indexOf(f.type) === -1) { note(id, kind, 'flagged', 'unsupported field type'); return; }
+    var text = sensitiveText(spec, value);
+    if (text === '') { note(id, kind, 'flagged', 'left blank for you'); return; }
+    if (el.maxLength > 0 && text.length > el.maxLength) { note(id, kind, 'flagged', 'longer than the field allows'); return; }
+    setNative(el, text);
+    if (String(el.value) !== text) { setNative(el, ''); note(id, kind, 'flagged', 'field rejected the value'); return; }
+    announce(el);
+    note(id, kind, 'filled', kind === 'status_screen' ? 'knockout-check' : 'self-identification');
+  }
+
+  var SAL_CUR = '(?:(?:CAD|CA|C|USD|US|AUD|AU|A)\\s?)?[$\u20ac\u00a3]';
+  var SAL_AMT = '\\d{1,3}(?:,\\d{3})+(?:\\.\\d+)?|\\d+(?:\\.\\d+)?';
+  var SAL_CONTEXT = /\b(salary|compensation|pay|base|range|ote|annual|annually|per year|a year|yearly|yr)\b/i;
+  var SAL_SKIP_TAGS = { DIALOG: 1, SCRIPT: 1, STYLE: 1, NOSCRIPT: 1, FORM: 1, LABEL: 1, LEGEND: 1, SELECT: 1, OPTION: 1, TEXTAREA: 1, TEMPLATE: 1 };
+  var SAL_REGION = { canada: /\b(canada|canadian|cad)\b|\bca\$|\bc\$/i, us: /\b(united states|usa|usd)\b|\bus\$/i, uk: /\b(united kingdom|uk|gbp)\b|\u00a3/i };
+
+  /** The visible text of the posting: everything outside forms, dialogs and scripts, so the form's own hints never read as a range. */
+  function postingText(doc) {
+    if (!doc || !doc.body || typeof doc.createTreeWalker !== 'function') return '';
+    var out = [];
+    var size = 0;
+    var walker = doc.createTreeWalker(doc.body, 4 | 1, {
+      acceptNode: function (n) {
+        if (n.nodeType === 1) {
+          if (SAL_SKIP_TAGS[n.tagName] || n.getAttribute('role') === 'dialog' || n.getAttribute('aria-hidden') === 'true') return 2;
+          return 3;
+        }
+        return 1;
+      }
+    });
+    var node = walker.nextNode();
+    while (node && size < 400000) {
+      if (node.nodeType === 3) { out.push(node.nodeValue); size += node.nodeValue.length; }
+      node = walker.nextNode();
+    }
+    return out.join(' ').replace(/\s+/g, ' ');
+  }
+
+  function salaryNumber(digits, k) {
+    var n = parseFloat(digits.replace(/,/g, ''));
+    return k ? n * 1000 : n;
+  }
+
+  function money(n) {
+    return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  }
+
+  /** The yearly pay range the posting states ("$60K-$80K CAD" -> "$60,000 - $80,000 CAD"); numbers-only boxes get the middle. '' when none or ambiguous. */
+  function postedSalary(doc, numeric, country) {
+    var text = postingText(doc);
+    if (text === '') return '';
+    var re = new RegExp('(' + SAL_CUR + ')\\s?(' + SAL_AMT + ')\\s?([kK])?(?!\\w)\\s*(?:-|\u2013|\u2014|to)\\s*(?:' + SAL_CUR + ')?\\s?(' + SAL_AMT + ')\\s?([kK])?(?!\\w)', 'g');
+    var region = SAL_REGION[canonCountry(country || '')];
+    var found = [];
+    var prevEnd = 0;
+    var m;
+    while ((m = re.exec(text)) !== null) {
+      var before = prevEnd;
+      prevEnd = m.index + m[0].length;
+      var kHigh = m[5] !== undefined;
+      var lo = salaryNumber(m[2], m[3] !== undefined || (kHigh && parseFloat(m[2]) < 1000));
+      var hi = salaryNumber(m[4], kHigh);
+      if (!(lo >= 20000 && hi <= 2000000 && lo < hi && hi <= lo * 3)) continue;
+      var around = text.slice(Math.max(before, m.index - 140), m.index + m[0].length + 60);
+      if (!SAL_CONTEXT.test(around)) continue;
+      // Which country a range belongs to is said just before it or right after it, never in the next range's label.
+      var label = text.slice(Math.max(before, m.index - 60), m.index + m[0].length + 12);
+      var code = /\b(CAD|USD|EUR|GBP|AUD)\b/.exec(text.slice(Math.max(0, m.index - 12), m.index + m[0].length + 12));
+      var sym = (m[1].match(/[$\u20ac\u00a3]/) || ['$'])[0];
+      found.push({ lo: lo, hi: hi, sym: sym, code: code ? code[1] : '', tagged: region !== undefined && region.test(label) });
+    }
+    if (found.length === 0) return '';
+    var pick = null;
+    for (var i = 0; i < found.length && pick === null; i++) if (found[i].tagged) pick = found[i];
+    if (pick === null) {
+      var first = found[0];
+      var same = found.every(function (x) { return x.lo === first.lo && x.hi === first.hi; });
+      if (!same) return '';
+      pick = first;
+    }
+    if (numeric) return String(Math.round((pick.lo + pick.hi) / 2000) * 1000);
+    return pick.sym + money(pick.lo) + ' - ' + pick.sym + money(pick.hi) + (pick.code !== '' ? ' ' + pick.code : '');
+  }
+
+  function profileValue(f, p) {
+    var pkey = PROFILE_KEY[f.kind];
+    if (f.kind === 'salary' && /\brange\b/.test(normalizeLabel(f.label)) && typeof p.salaryRange === 'string' && p.salaryRange.trim() !== '') pkey = 'salaryRange';
+    var raw = p[pkey];
+    if (f.kind === 'relocate' && (typeof raw !== 'string' || raw.trim() === '')) raw = p.workMode;
+    var value = typeof raw === 'string' ? raw.trim() : (typeof raw === 'number' ? String(raw) : '');
+    // Forms that ask for a phone number have their own country box, so the +1 is left out.
+    if (f.kind === 'phone') value = nationalPhone(value);
+    // "City, State" wants both, in one box.
+    if (f.kind === 'location_city' && f.type !== 'combobox' && value !== '' && /\b(state|province|region)\b/.test(normalizeLabel(f.label)) && typeof p.state === 'string' && p.state.trim() !== '') {
+      value += ', ' + p.state.trim();
+    }
+    return value;
+  }
+
+  /** LinkedIn marks boxes that take only a number in their id; others say so with the input's own type or mode. */
+  function numbersOnly(el) {
+    return el.type === 'number' || /^(numeric|decimal)$/.test(String(el.getAttribute('inputmode') || '')) || /-numeric$/.test(el.id || '');
+  }
+
+  /** One plain number out of a profile answer ("$65,000 CAD" -> 65000), or '' when it is a range or has none. */
+  function plainNumber(value) {
+    var found = value.replace(/(\d)[,\s](?=\d{3}\b)/g, '$1').match(/\d+(\.\d+)?/g) || [];
+    return found.length === 1 && !/\d\s*k\b/i.test(value) ? found[0] : '';
+  }
+
+  /** Every way of filling goes through this, so a rule about what is left alone holds for all of them. Returns { value } or { outcome, reason }. */
+  function decide(f, el, p) {
+    var kind = f.kind;
+    if (kind === 'status_screen' || kind === 'eeo') return { outcome: 'flagged', reason: 'left blank for you' };
+    if (f.consent) return { outcome: 'flagged', reason: 'consent is yours to give' };
+    // The standing answer to "authorized to work" and "need sponsorship" is the profile's, even when the wording is loose.
+    var auth = isAuthQuestion(f);
+    if (f.confidence === 'ambiguous' && !auth) return { outcome: 'flagged', reason: 'ambiguous label' };
+    if (f.narrative || kind === 'cover_letter_text') return { outcome: 'skipped', reason: 'drafted separately' };
+    if (kind === 'resume_file' || kind === 'cover_letter_file') return { outcome: 'skipped', reason: 'use attach' };
+    if ((f.confidence !== 'exact' && !auth) || PROFILE_KEY[kind] === undefined) return { outcome: 'skipped', reason: 'no rule' };
+    // The profile's work authorization answer is about its own country, never another one.
+    if ((kind === 'work_auth' || kind === 'sponsorship') && namesOtherCountry(f.label, p.country)) {
+      return { outcome: 'flagged', reason: 'question names a different country than your profile' };
+    }
+    if (f.type === 'checkbox' || f.type === 'radio' || f.type === 'yesno') return { outcome: 'flagged', reason: 'checkbox or radio is never set automatically' };
+    if (f.filled) return { outcome: 'skipped', reason: 'already filled' };
+    if (!el.isConnected || isCaptcha(el) || isInIgnored(el)) return { outcome: 'skipped', reason: 'not fillable' };
+    // A pick list may be read-only to typing and still open on a press.
+    if (el.disabled || (el.readOnly && f.type !== 'combobox')) return { outcome: 'skipped', reason: 'disabled or read-only' };
+    if (f.type !== 'select' && f.type !== 'combobox' && TEXT_TYPES.indexOf(f.type) === -1) return { outcome: 'flagged', reason: 'unsupported field type' };
+    // A GPA is typed only when the form insists on it.
+    if (kind === 'gpa' && f.required !== true) return { outcome: 'skipped', reason: 'optional, left blank' };
+    var value = profileValue(f, p);
+    // A salary the posting states beats the standing figure; with none stated the profile's is used.
+    if (kind === 'salary') {
+      var posted = postedSalary(el.ownerDocument, numbersOnly(el), p.country);
+      if (posted !== '' && f.type !== 'select' && f.type !== 'combobox') value = posted;
+    }
+    // A yes/no list cannot take "Yes, Canadian citizen": it gets the yes or no the profile means.
+    if (auth && (f.type === 'select' || f.type === 'combobox' || value === '')) value = authAnswer(kind, p);
+    if (value === '') return { outcome: 'flagged', reason: 'no profile value' };
+    return { value: value };
+  }
+
+  function authAnswer(kind, p) {
+    var raw = String(kind === 'work_auth' ? p.workAuthorization || '' : p.sponsorship || '').trim().toLowerCase();
+    if (raw === '') return '';
+    var plain = raw.replace(/\b(no|without|not|don't|do not|does not|will not|won't) (require|requiring|need|needing)?\s*(visa )?sponsorship( (is )?(required|needed))?\b/g, ' nosponsor ')
+      .replace(/\b(do not|does not|don't|doesn't|will not|won't|never) (require|need)\b/g, ' nosponsor ');
+    var noSponsor = /nosponsor/.test(plain);
+    plain = plain.replace(/nosponsor/g, ' ');
+    if (kind === 'work_auth') {
+      if (/^(no|not|none|never)\b|\bnot (authori[sz]ed|eligible|permitted|entitled)\b|\bunauthori[sz]ed\b/.test(plain.trim())) return 'No';
+      if (/\b(pending|requires?|required|needs?|sponsor\w*|visa|opt|h-?1b|student|applied)\b/.test(plain)) return '';
+      return /\b(yes|authori[sz]ed|citizen|permanent resident|eligible|unrestricted|work permit)\b/.test(plain) || (noSponsor && /\bcitizen|permanent resident\b/.test(raw)) ? 'Yes' : '';
+    }
+    var negative = noSponsor || /^(no|none|never|not)\b/.test(plain.trim()) || /n't\b/.test(plain);
+    var positive = /\b(yes|require|requires|required|need|needs)\b/.test(plain);
+    if (negative && !positive) return 'No';
+    if (positive && !negative) return 'Yes';
+    return '';
+  }
+
+  function isAuthQuestion(f) {
+    if (f.consent) return false;
+    if (f.kind === 'work_auth') return !(f.confidence === 'ambiguous' && /\b(visa|permit)\b/.test(normalizeLabel(f.label)));
+    var label = normalizeLabel(f.label);
+    return f.kind === 'sponsorship' && /\b(require|requires|need|needs|needing)\b[^?]*\bsponsor|\bsponsor\w*[^?]*\b(require|need)\b/.test(label) && !/\b(been|ever|previously|history|describe|explain)\b/.test(label);
+  }
+
+  function fillAuthRadio(entry, answer) {
+    var want = normalizeLabel(answer);
+    var hit = -1;
+    var count = 0;
+    for (var i = 0; i < entry.els.length; i++) {
+      var lab = normalizeLabel(radioOptionLabel(entry.els[i], labelsForIndex(entry.els[i].getRootNode())));
+      if (lab === want || lab.indexOf(want + ' ') === 0) { hit = i; count += 1; }
+    }
+    if (count !== 1) return 'no single ' + answer + ' option';
+    var box = entry.els[hit];
+    if (box.disabled || !box.isConnected) return 'not fillable';
+    pressControl(box);
+    return box.checked === true ? '' : 'the page did not take ' + answer;
+  }
+
+  function tally() {
+    return { filled: 0, flagged: 0, skipped: 0, details: [] };
+  }
+
+  function record(result, fieldId, kind, outcome, reason) {
+    result[outcome] += 1;
+    var d = { fieldId: fieldId, kind: kind, outcome: outcome };
+    if (reason) d.reason = reason;
+    result.details.push(d);
+  }
+
   function fillDeterministic(doc, fields, profile) {
     var p = profile || {};
-    var result = { filled: 0, flagged: 0, skipped: 0, details: [] };
-    function note(fieldId, kind, outcome, reason) {
-      result[outcome] += 1;
-      var d = { fieldId: fieldId, kind: kind, outcome: outcome };
-      if (reason) d.reason = reason;
-      result.details.push(d);
-    }
+    var result = tally();
+    function note(fieldId, kind, outcome, reason) { record(result, fieldId, kind, outcome, reason); }
 
     for (var i = 0; i < fields.length; i++) {
       var id = fields[i] && fields[i].fieldId;
       var entry = registry.get(id);
       if (!entry) { note(String(id), 'unknown', 'skipped', 'unknown field'); continue; }
-      // Decide from what the engine itself read, never from caller-supplied kinds.
       var f = entry.field;
       var el = entry.els[0];
       var kind = f.kind;
-
-      if (kind === 'status_screen' || kind === 'eeo') { note(id, kind, 'flagged', 'left blank for you'); continue; }
-      if (f.confidence === 'ambiguous') { note(id, kind, 'flagged', 'ambiguous label'); continue; }
-      if (f.narrative || kind === 'cover_letter_text') { note(id, kind, 'skipped', 'drafted separately'); continue; }
-      if (kind === 'resume_file' || kind === 'cover_letter_file') { note(id, kind, 'skipped', 'use attach'); continue; }
-      var key = PROFILE_KEY[kind];
-      if (f.confidence !== 'exact' || key === undefined) { note(id, kind, 'skipped', 'no rule'); continue; }
-      // The profile's work authorization answer is about its own country, never another one.
-      if ((kind === 'work_auth' || kind === 'sponsorship') && namesOtherCountry(f.label, p.country)) {
-        note(id, kind, 'flagged', 'question names a different country than your profile');
+      // Status screens and EEO come from the profile; a pick list for them is left to the user.
+      if (kind === 'status_screen' || kind === 'eeo') {
+        if (f.type === 'combobox') note(id, kind, 'flagged', 'left blank for you');
+        else fillSensitive(el, f, p, id, kind, note);
         continue;
       }
-      if (f.type === 'checkbox' || f.type === 'radio') { note(id, kind, 'flagged', 'checkbox or radio is never set automatically'); continue; }
-      if (f.filled) { note(id, kind, 'skipped', 'already filled'); continue; }
-      if (!el.isConnected || isCaptcha(el) || isInIgnored(el)) { note(id, kind, 'skipped', 'not fillable'); continue; }
-      if (el.disabled || el.readOnly) { note(id, kind, 'skipped', 'disabled or read-only'); continue; }
-      if (f.type !== 'select' && TEXT_TYPES.indexOf(f.type) === -1) { note(id, kind, 'flagged', 'unsupported field type'); continue; }
-
-      var raw = p[key];
-      var value = typeof raw === 'string' ? raw.trim() : (typeof raw === 'number' ? String(raw) : '');
-      // Forms that ask for a phone number have their own country box, so the +1 is left out.
-      if (kind === 'phone') value = nationalPhone(value);
-      if (value === '') { note(id, kind, 'flagged', 'no profile value'); continue; }
+      if (f.type === 'radio' && isAuthQuestion(f) && !f.filled && !namesOtherCountry(f.label, p.country)) {
+        var answer = authAnswer(kind, p);
+        var why = answer === '' ? 'no clear profile answer' : fillAuthRadio(entry, answer);
+        note(id, kind, why === '' ? 'filled' : 'flagged', why === '' ? 'knockout-check' : why);
+        continue;
+      }
+      var plan = decide(f, el, p);
+      if (plan.outcome) { note(id, kind, plan.outcome, plan.reason); continue; }
+      // Pick lists need the page to draw its options, so fillPicklists does them after this.
+      if (f.type === 'combobox') { note(id, kind, 'skipped', 'pick list'); continue; }
+      var value = plan.value;
 
       var knock = KNOCKOUT_KINDS.indexOf(kind) !== -1;
       if (f.type === 'select') {
-        var problem = fillSelect(el, value, kind === 'location_state');
+        var problem = fillSelect(el, value, kind === 'location_state', kind === 'location_country');
+        if (problem && (kind === 'work_auth' || kind === 'sponsorship')) problem = fillSelectStarting(el, value);
         if (problem) { note(id, kind, 'flagged', problem); continue; }
         note(id, kind, 'filled', knock ? 'knockout-check' : undefined);
         continue;
+      }
+      if ((kind === 'salary' || kind === 'yoe') && numbersOnly(el)) {
+        value = plainNumber(value);
+        if (value === '') { note(id, kind, 'flagged', 'wants one number; your profile has "' + plan.value + '"'); continue; }
       }
       if (el.maxLength > 0 && value.length > el.maxLength) { note(id, kind, 'flagged', 'longer than the field allows'); continue; }
       setNative(el, value);
@@ -638,6 +1260,216 @@
       note(id, kind, 'filled', knock ? 'knockout-check' : undefined);
     }
     return result;
+  }
+
+  var LIST_WAIT_MS = 5000;
+
+  /** The options the page has drawn for this pick list, and only this one: never another open list's. */
+  function listOptions(el) {
+    var doc = el.ownerDocument;
+    var root = typeof el.getRootNode === 'function' ? el.getRootNode() : doc;
+    var ids = ((el.getAttribute('aria-controls') || '') + ' ' + (el.getAttribute('aria-owns') || '')).split(/\s+/).filter(Boolean);
+    for (var i = 0; i < ids.length; i++) {
+      var list = (typeof root.getElementById === 'function' ? root.getElementById(ids[i]) : null) || doc.getElementById(ids[i]);
+      if (list) return shownOptions(list);
+    }
+    var field = el.closest('.application-field');
+    var lever = field ? field.querySelector('.dropdown-results') : null;
+    if (lever) return Array.prototype.slice.call(lever.children).filter(isVisible);
+    var shell = el.closest('.select-shell, [class*="css-"][class*="-container"]');
+    var near = shell ? shownOptions(shell) : [];
+    if (near.length > 0) return near;
+    var inside = componentOptions(el);
+    if (inside.length > 0) return inside;
+    // A list drawn elsewhere on the page counts only while this input says its own list is open.
+    return el.getAttribute('aria-expanded') === 'true' ? shownOptions(root) : [];
+  }
+
+  /** An option's words: its own text, or for a web component's option (SmartRecruiters) the text its shadow host was given. */
+  function optionText(o) {
+    var n = o;
+    for (var i = 0; i < 6 && n; i++) {
+      if (cleanText(n.textContent) !== '') return String(n.textContent);
+      var root = typeof n.getRootNode === 'function' ? n.getRootNode() : null;
+      n = root && root.host ? root.host : null;
+    }
+    return '';
+  }
+
+  function deepOptions(scope, acc, depth) {
+    Array.prototype.forEach.call(scope.querySelectorAll('*'), function (n) {
+      var role = n.getAttribute('role');
+      if (role === 'option' || /select__option/.test(String(n.getAttribute('class') || ''))) acc.push(n);
+      if (n.shadowRoot && depth < MAX_SHADOW_DEPTH) deepOptions(n.shadowRoot, acc, depth + 1);
+    });
+    return acc;
+  }
+
+  function shownOptions(scope) {
+    return deepOptions(scope, [], 0).filter(function (o) {
+      return o.getAttribute('aria-disabled') !== 'true' && o.closest('.iti') === null && isVisible(o) && normalizeLabel(optionText(o)) !== '';
+    });
+  }
+
+  function componentOptions(el) {
+    var seen = 0;
+    for (var n = parentOf(el); n && seen < 6; n = parentOf(n)) {
+      if (String(n.tagName).indexOf('-') === -1) continue;
+      seen += 1;
+      var hits = shownOptions(n);
+      if (hits.length === 0 && n.shadowRoot) hits = shownOptions(n.shadowRoot);
+      if (hits.length > 0) return hits;
+    }
+    return [];
+  }
+
+  /** The first part must be the city and the rest the state or country, so "Edmonton, Kentucky" is never taken for Edmonton, Alberta. A bare city counts only when it is the one place offered. */
+  function findPlace(opts, p) {
+    var city = normalizeLabel(p.city);
+    var state = normalizeLabel(p.state);
+    var country = String(p.country || '');
+    if (city === '') return null;
+    var best = null;
+    var bestScore = 0;
+    var bare = [];
+    opts.forEach(function (o) {
+      var parts = String(optionText(o)).split(/[,·|\n]+/).map(normalizeLabel).filter(Boolean);
+      if (parts[0] !== city) return;
+      var rest = parts.slice(1);
+      if (rest.length === 0) { bare.push(o); return; }
+      var hasCountry = country !== '' && rest.some(function (x) { return sameCountry(x, country); });
+      var hasState = state !== '' && rest.some(function (x) { return regionOptionMatches(x, state); });
+      // A second part that is neither the state nor the country is some other place with the same name.
+      if (!hasState && !hasCountry) return;
+      // A full "city, state, country" has to agree on both.
+      if (rest.length > 1 && ((country !== '' && !hasCountry) || (state !== '' && !hasState))) return;
+      var score = (hasState ? 2 : 0) + (hasCountry ? 1 : 0);
+      if (score > bestScore) { best = o; bestScore = score; }
+    });
+    return best !== null ? best : bare.length === 1 && opts.length === 1 ? bare[0] : null;
+  }
+
+  /** The option that stands for a profile answer, or null. Every rule needs a real match; the nearest wrong one is never taken. */
+  function findListOption(kind, opts, value, p) {
+    function one(test) {
+      var hits = opts.filter(function (o) { return test(cleanText(optionText(o))); });
+      return hits.length === 1 ? hits[0] : null;
+    }
+    var want = normalizeLabel(value);
+    if (kind === 'location_city') return findPlace(opts, p);
+    if (kind === 'location_country') return one(function (t) { return sameCountry(t, value); });
+    if (kind === 'location_state') return one(function (t) { return regionOptionMatches(t.split(',')[0], want); });
+    var exact = one(function (t) { return normalizeLabel(t) === want; });
+    if (exact) return exact;
+    if (kind === 'work_auth' || kind === 'sponsorship') return one(function (t) { return normalizeLabel(t).indexOf(want + ' ') === 0; });
+    if (kind === 'degree') {
+      var level = degreeLevel(value);
+      return level === '' ? null : one(function (t) { return degreeLevel(t) === level; });
+    }
+    return null;
+  }
+
+  /** What to type to make a page search for a value: the short form first, since a search may not know the long one. */
+  function searchTexts(kind, value, p) {
+    if (kind === 'location_city') return [p.city, p.city + ', ' + (p.state || p.country || '')];
+    if (kind === 'degree') return [''];
+    return [value];
+  }
+
+  function pollFor(win, ms, look) {
+    var tries = Math.max(1, Math.ceil(ms / 100));
+    function again() {
+      var hit = look();
+      if (hit) return Promise.resolve(hit);
+      if (tries-- <= 0) return Promise.resolve(null);
+      return delay(win, 100).then(again);
+    }
+    return again();
+  }
+
+  /** Empties the search text and leaves the box, so a list that had no match closes and nothing half-typed stays. No keys are sent: Escape would close a dialog. */
+  function abandonList(el) {
+    if (!el.isConnected) return;
+    if (!el.readOnly && String(el.value) !== '') { setNative(el, ''); fire(el, 'input', true); }
+    fire(el, 'change', true);
+    if (el.ownerDocument.activeElement === el && typeof el.blur === 'function') el.blur();
+    else { fire(el, 'blur', false); fire(el, 'focusout', true); }
+  }
+
+  /** Presses the box, types to search when the options are not drawn, presses the match and checks the page shows it. `find` gets the drawn options and returns the match or null. Resolves to '' or why not. */
+  function pickListValue(el, texts, find, fixed) {
+    var win = el.ownerDocument.defaultView;
+    if (!el.isConnected || el.disabled || isCaptcha(el) || isInIgnored(el)) return Promise.resolve('not fillable');
+    var box = reactSelectBox(el);
+    var before = pickedText(el);
+    if (typeof el.focus === 'function') el.focus();
+    var drawn = listOptions(el).length > 0;
+    if (!drawn) pressControl(box || el);
+    function matched() { return find(listOptions(el)); }
+    function search(i) {
+      if (i >= texts.length || el.readOnly) return Promise.resolve(null);
+      if (!texts[i]) return search(i + 1);
+      // One key around the whole text: Lever's search starts on a keydown, others on the input event.
+      var key = { key: texts[i].slice(-1), bubbles: true, cancelable: true };
+      el.dispatchEvent(new win.KeyboardEvent('keydown', key));
+      setNative(el, texts[i]);
+      el.dispatchEvent(new win.InputEvent('input', { data: texts[i], inputType: 'insertText', bubbles: true }));
+      el.dispatchEvent(new win.KeyboardEvent('keyup', key));
+      return pollFor(win, LIST_WAIT_MS, matched).then(function (hit) { return hit || search(i + 1); });
+    }
+    // A fixed list is drawn on the press; a search draws nothing until something is typed.
+    return pollFor(win, 500, matched).then(function (hit) {
+      // A yes/no or a short list is all there: typing the answer into it would only hide the options.
+      return hit || (fixed === true && listOptions(el).length > 0 ? null : search(0));
+    }).then(function (hit) {
+      if (!hit) {
+        var n = listOptions(el).length;
+        abandonList(el);
+        return n > 0 ? 'none of the ' + n + ' options matches' : 'the page offered no options';
+      }
+      var text = cleanText(optionText(hit));
+      if (typeof hit.scrollIntoView === 'function') hit.scrollIntoView({ block: 'nearest' });
+      pressControl(hit);
+      return pollFor(win, 1500, function () {
+        // The page may have redrawn the box, so an input that is gone counts as taken only by the next scan.
+        var now = pickedText(el);
+        return !el.isConnected || (now !== '' && now !== before && listOptions(el).length === 0) ? true : null;
+      }).then(function (ok) {
+        if (ok || pickedText(el) === text) return '';
+        abandonList(el);
+        return 'the page did not take "' + text.slice(0, 60) + '"';
+      });
+    });
+  }
+
+  function fillPicklists(doc, profile) {
+    var p = profile || {};
+    var result = tally();
+    var todo = [];
+    extractFields(doc);
+    var blocks = resumeBlocks();
+    registry.forEach(function (entry) {
+      var f = entry.field;
+      if (f.type !== 'combobox') return;
+      // School, degree and discipline of an education entry come from the resume, not from here.
+      if (f.kind === 'degree' && blocks.some(function (b) { return b.section === 'education' && b.roles.school !== undefined && b.roles.degree !== undefined && b.roles.degree.el === entry.els[0]; })) return;
+      var plan = decide(f, entry.els[0], p);
+      if (plan.outcome) { record(result, f.fieldId, f.kind, plan.outcome, plan.reason); return; }
+      todo.push({ el: entry.els[0], field: f, value: plan.value });
+    });
+    var chain = Promise.resolve();
+    todo.forEach(function (job) {
+      chain = chain.then(function () {
+        var kind = job.field.kind;
+        // Picking a country can redraw the fields after it; the same box is found again by its id.
+        var el = job.el.isConnected || !job.el.id ? job.el : doc.getElementById(job.el.id) || job.el;
+        return pickListValue(el, searchTexts(kind, job.value, p), function (opts) { return findListOption(kind, opts, job.value, p); }, kind.indexOf('location_') !== 0).then(function (why) {
+          if (why !== '') record(result, job.field.fieldId, kind, 'flagged', why);
+          else record(result, job.field.fieldId, kind, 'filled', KNOCKOUT_KINDS.indexOf(kind) !== -1 ? 'knockout-check' : undefined);
+        });
+      });
+    });
+    return chain.then(function () { extractFields(doc); return result; });
   }
 
   /** True when the box's own surroundings name a resume (and not a cover letter), for upload boxes whose label is not a word the classifier knows. */
@@ -654,16 +1486,17 @@
     return false;
   }
 
-  /**
-   * The id of the empty upload box for a resume or cover letter: the one the classifier named, or for a resume an
-   * unlabelled upload box whose surroundings name a resume. Null when the page has none.
-   */
+  function imagesOnly(el) {
+    var accept = String(el.getAttribute('accept') || '').toLowerCase().split(',').map(function (a) { return a.trim(); }).filter(Boolean);
+    return accept.length > 0 && accept.every(function (a) { return /^image\/|^\.(png|jpe?g|gif|webp|svg|bmp|heic)$/.test(a); });
+  }
+
   function findUpload(kind) {
     var named = null;
     var nearby = null;
     registry.forEach(function (entry) {
       var f = entry.field;
-      if (f.type !== 'file' || f.filled || !entry.els[0] || !entry.els[0].isConnected) return;
+      if (f.type !== 'file' || f.filled || !entry.els[0] || !entry.els[0].isConnected || imagesOnly(entry.els[0])) return;
       if (named === null && f.kind === kind) named = f.fieldId;
       if (nearby === null && kind === 'resume_file' && f.kind === 'unknown' && mentionsResume(entry.els[0])) nearby = f.fieldId;
     });
@@ -746,7 +1579,7 @@
   }
 
   // Fills the repeating Work Experience / Education blocks, the skills box and the websites boxes from the
-  // tailored resume. Only ever called from a user click in the panel. Never clicks "Add", never submits.
+  // tailored resume. Only ever called from a user click in the panel. Presses only the section's own Add button, never a submit.
   var WORK_ROLES = ['title', 'company', 'current', 'description'];
   var EDU_ROLES = ['school', 'degree', 'field'];
   var MAX_DESCRIPTION = 4000;
@@ -777,7 +1610,6 @@
     return '';
   }
 
-  /** Splits the page's fields into work and education blocks, in document order. */
   function resumeBlocks() {
     var blocks = [];
     var open = null;
@@ -851,7 +1683,6 @@
 
   function segmentList(segs) { return [segs.month, segs.year].filter(function (x) { return x !== undefined; }); }
 
-  /** What the page and the boxes say right now, for a note the user can act on. */
   function segmentReport(segs) {
     var st = segmentState(segs);
     var shown = segs.month && segs.year ? (st.month || 'MM') + '/' + (st.year || 'YYYY') : segs.month ? st.month || 'MM' : st.year || 'YYYY';
@@ -859,7 +1690,6 @@
     return 'page says ' + shown + ', boxes hold ' + boxes;
   }
 
-  /** '' while the page still shows the date, otherwise what it shows instead. */
   function dateHolds(block, which, raw) {
     if (!block) return 'the entry is gone';
     var m = /^(\d{4})(?:-(\d{2}))?$/.exec(typeof raw === 'string' ? raw : '');
@@ -891,14 +1721,13 @@
     if (!group || !/^dateSection\w+-input$/.test(id)) return false;
     var shown = group.querySelector('[data-automation-id="' + id.replace(/-input$/, '-display') + '"]');
     if (!shown || shown.matches('button, [role="button"], a, input, select, textarea')) return false;
-    var init = { bubbles: true, cancelable: true, view: win };
+    var init = { bubbles: true, cancelable: true, composed: true, view: win };
     ['pointerdown', 'mousedown'].forEach(function (t) { shown.dispatchEvent(new win.MouseEvent(t, init)); });
     if (typeof shown.focus === 'function' && shown.hasAttribute('tabindex')) shown.focus();
     ['pointerup', 'mouseup', 'click'].forEach(function (t) { shown.dispatchEvent(new win.MouseEvent(t, init)); });
     return true;
   }
 
-  /** Types month then year the way a person does, one key at a time, letting the page move focus between the boxes. */
   function typeSegments(segs, month, year) {
     var chain = Promise.resolve();
     [[segs.month, month], [segs.year, year]].forEach(function (pair) {
@@ -923,7 +1752,6 @@
     return chain;
   }
 
-  /** Sets month and year as values, announcing each as an edit, for pages that read the box instead of the keys. */
   function setSegments(segs, month, year) {
     var chain = Promise.resolve();
     [[segs.month, month], [segs.year, year]].forEach(function (pair) {
@@ -983,7 +1811,6 @@
     } else if (typeof el.blur === 'function') el.blur();
   }
 
-  /** Fills split month and year boxes, trying typing first and then plain values, and trusting only what the page reports back. */
   function fillSegmentsSlowly(segs, month, year) {
     var any = (segs.month || segs.year).el;
     var win = any.ownerDocument.defaultView;
@@ -1017,7 +1844,6 @@
     return next();
   }
 
-  /** The same as fillDate, typing slowly. Resolves to null, '' or why not. */
   function fillDateSlowly(block, which, raw) {
     if (!block) return Promise.resolve('the page redrew the entry');
     var segs = block.segs[which];
@@ -1152,7 +1978,6 @@
     return dateFinish(el, value);
   }
 
-  /** The same as typeDate, with a pause after each digit. Resolves to '' or why not. */
   function typeDateSlowly(el, f, value) {
     var why = dateGuard(el, f, value);
     if (why !== '') return Promise.resolve(why);
@@ -1220,7 +2045,6 @@
     });
   }
 
-  /** Finds an entry's block again after the page has redrawn it, by the title or school it was filled with. */
   function blockLocator(doc, sec, anchor, key, block) {
     return function () {
       if (block.roles[anchor] && block.roles[anchor].el.isConnected) return block;
@@ -1233,7 +2057,6 @@
     };
   }
 
-  /** Queues a pick from a page dropdown (Workday's degree) for an entry, once the entry is in place. */
   function queueDropdown(later, locate, aid, value) {
     later.jobs.push({
       role: aid,
@@ -1248,13 +2071,11 @@
     return /items? selected/i.test(String(field && field.label || '')) || /items? selected/i.test(selectBoxText(el));
   }
 
-  /** The text of the page's box around a field, which for a multi-select says what is selected. */
   function selectBoxText(el) {
     var box = el.closest('[data-automation-id^="formField-"]');
     return box ? String(box.textContent || '') : '';
   }
 
-  /** Queues a search-and-select multi-select field (Workday's Field of Study) for an entry, once the entry is in place. */
   function queueMultiPick(later, locate, role, value) {
     later.jobs.push({
       role: role,
@@ -1263,7 +2084,21 @@
     });
   }
 
-  /** The page's option for a value: an exact text match first, otherwise the shortest option that starts with it. */
+  function queueListPick(later, el, role, value) {
+    later.jobs.push({
+      role: role,
+      detail: null,
+      run: function () {
+        return pickListValue(el, role === 'degree' ? [''] : [value], function (opts) {
+          if (role === 'degree') return findListOption('degree', opts, value, {});
+          var want = normalizeLabel(value);
+          var hits = opts.filter(function (o) { return normalizeLabel(o.textContent) === want; });
+          return hits[0] || null;
+        }).then(function (why) { return why === '' ? '' : 'pick "' + value + '" yourself (' + why + ')'; });
+      },
+    });
+  }
+
   function findOption(doc, value) {
     var want = normalizeLabel(value);
     if (want === '') return null;
@@ -1296,7 +2131,6 @@
       .map(function (w) { return w.replace(/ate$/, '').replace(/s$/, ''); });
   }
 
-  /** How alike two strings are, 0 to 1, by shared letter pairs. */
   function likeness(a, b) {
     function pairs(x) { var out = []; var y = x.replace(/[^a-z0-9]/g, ''); for (var i = 0; i < y.length - 1; i++) out.push(y.slice(i, i + 2)); return out; }
     var pa = pairs(a.toLowerCase());
@@ -1308,11 +2142,6 @@
     return (2 * hit) / total;
   }
 
-  /**
-   * The page's option for a degree, for lists worded differently by each company. After the exact and starts-with matches it takes
-   * the option standing for the same level (bachelor, master, ...), preferring more shared words, then the shorter label; and
-   * if no level matches, the option whose text is most alike.
-   */
   function findDegreeOption(doc, value) {
     var direct = findOption(doc, value);
     if (direct) return direct;
@@ -1340,7 +2169,6 @@
     return best;
   }
 
-  /** Waits for the page to draw an option for the value, polling for up to ms. Resolves to the option or null. */
   function waitForOption(win, doc, value, ms) {
     var tries = 0;
     var limit = Math.max(1, Math.ceil(ms / 100));
@@ -1353,10 +2181,6 @@
     return look();
   }
 
-  /**
-   * Types a value into a search select the way a person does (the text goes in through the editor, so the page sees it),
-   * waits for the page to draw the match, picks it, and clears the search text. Resolves to true when a match was picked.
-   */
   function pickFromSearch(el, value, waitMs, settleMs) {
     var doc = el.ownerDocument;
     var win = doc.defaultView;
@@ -1400,7 +2224,6 @@
     if (String(el.value) !== value) setNative(el, value);
   }
 
-  /** What the page showed when a pick failed, for the panel: how many options it drew and what the box reads. */
   function pageSeen(doc, near) {
     var opts = Array.prototype.slice.call(doc.querySelectorAll('[role="option"]'));
     var first = opts.slice(0, 20).map(function (o) { return normalizeLabel(o.textContent).slice(0, 40); }).join(' | ');
@@ -1409,7 +2232,6 @@
     return 'page drew ' + opts.length + ' option(s)' + (first ? ': ' + first : '') + '; box reads "' + reads + '"';
   }
 
-  /** Picks a value in a search multi-select (Workday's Field of Study, School) and checks the box shows it. Resolves to '' or why not. */
   function pickMulti(block, role, value) {
     if (!block || !block.roles[role]) return Promise.resolve('the page redrew the entry');
     var el = block.roles[role].el;
@@ -1438,7 +2260,6 @@
     return null;
   }
 
-  /** Opens a page dropdown, picks the option with the resume's text, and checks the page took it. Resolves to '' or why not. */
   function pickDropdown(block, aid, value) {
     var find = aid === 'degree' ? findDegreeOption : findOption;
     if (!block || !block.roles.school) return Promise.resolve('the page redrew the entry');
@@ -1479,25 +2300,20 @@
     } });
   }
 
-  /** A work entry is open when it says so, or when its end date reads "Present" (or "Current"). */
   function isOpenRole(e) {
     return e.current === true || /^(present|current)$/i.test(String(e.end || '').trim());
   }
 
-  /**
-   * Ticks "I currently work here" the way a mouse press does: the press events, then the click, sent to the checkbox itself.
-   * Returns '' when it is ticked, otherwise why it was not.
-   */
   function tickCurrent(slot) {
     var el = slot.el;
     if (!el.isConnected || isCaptcha(el) || isInIgnored(el)) return 'not fillable';
     if (el.disabled) return 'checkbox is disabled';
     if (el.checked === true) return '';
     var win = el.ownerDocument.defaultView;
-    var init = { bubbles: true, cancelable: true, view: win };
+    var init = { bubbles: true, cancelable: true, composed: true, view: win };
     ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'].forEach(function (t) {
       var Ctor = t.indexOf('pointer') === 0 && typeof win.PointerEvent === 'function' ? win.PointerEvent : win.MouseEvent;
-      el.dispatchEvent(new Ctor(t, t.indexOf('pointer') === 0 ? { bubbles: true, cancelable: true, view: win, button: 0, pointerId: 1, pointerType: 'mouse' } : init));
+      el.dispatchEvent(new Ctor(t, t.indexOf('pointer') === 0 ? { bubbles: true, cancelable: true, composed: true, view: win, button: 0, pointerId: 1, pointerType: 'mouse' } : init));
     });
     return el.checked === true ? '' : 'the page did not tick it; tick "I currently work here" yourself';
   }
@@ -1509,7 +2325,13 @@
     extractFields(doc);
     var blocks = resumeBlocks().filter(function (b) { return b.section === sec; });
     var anchor = sec === 'work' ? 'title' : 'school';
-    function anchorValue(b) { var r = b.roles[anchor]; return r ? normalizeLabel(String(r.el.value || '')) : ''; }
+    // A pick list's answer is drawn beside its box, and one waiting its turn in the queue already belongs to an entry.
+    function anchorValue(b) {
+      var r = b.roles[anchor];
+      if (!r) return '';
+      if (r.field.type !== 'combobox') return normalizeLabel(String(r.el.value || ''));
+      return (later && later.taken && later.taken.get(r.el)) || normalizeLabel(pickedText(r.el));
+    }
     function note(role, outcome, reason) { addNote(res, role, outcome, reason); }
 
     for (var i = 0; i < entries.length; i++) {
@@ -1547,6 +2369,12 @@
           // Workday's search picks the match once the typed text is entered with Enter, so it is typed and entered after the entry is in place.
           if (later) { queueMultiPick(later, blockLocator(doc, sec, anchor, key, target), role, v); return; }
           note(role, 'flagged', 'pick "' + v + '" from the dropdown yourself');
+          return;
+        }
+        if (slot.field.type === 'combobox') {
+          if (!later) { note(role, 'flagged', 'pick "' + v + '" from the list yourself'); return; }
+          if (role === anchor) { later.taken = later.taken || new Map(); later.taken.set(slot.el, key); }
+          queueListPick(later, slot.el, role, v);
           return;
         }
         var why = putValue(slot.el, slot.field, v);
@@ -1644,14 +2472,13 @@
   /** Presses a control with the same mouse events a click makes. */
   function pressControl(el) {
     var win = el.ownerDocument.defaultView;
-    var init = { bubbles: true, cancelable: true, view: win };
+    var init = { bubbles: true, cancelable: true, composed: true, view: win };
     ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'].forEach(function (t) {
       var Ctor = t.indexOf('pointer') === 0 && typeof win.PointerEvent === 'function' ? win.PointerEvent : win.MouseEvent;
-      el.dispatchEvent(new Ctor(t, t.indexOf('pointer') === 0 ? { bubbles: true, cancelable: true, view: win, button: 0, pointerId: 1, pointerType: 'mouse' } : init));
+      el.dispatchEvent(new Ctor(t, t.indexOf('pointer') === 0 ? { bubbles: true, cancelable: true, composed: true, view: win, button: 0, pointerId: 1, pointerType: 'mouse' } : init));
     });
   }
 
-  /** Waits for the page to draw one more entry in the section. */
   function waitForBlock(win, doc, sec, before) {
     var tries = 0;
     function look() {
@@ -1662,14 +2489,12 @@
     return delay(win, 150).then(look);
   }
 
-  /** Fills a resume section, typing the dates slowly so a masked date box can keep up, then checks nothing was wiped. */
   function fillResumeSectionSlowly(doc, which, entries) {
     var later = { jobs: [], kept: [] };
     var res = fillResumeSection(doc, which, entries, later);
     if (res.error) return Promise.resolve(res);
     var win = doc.defaultView;
     var sec = section(which);
-    // While entries are left and the page has its own "Add" control for this section, press it and fill the new entry, until all are in.
     function addMore() {
       if (res.remaining === 0) return Promise.resolve();
       var before = sectionBlockCount(doc, sec);
@@ -1720,10 +2545,6 @@
     });
   }
 
-  /**
-   * Looks at every date again once everything else is in, since a page can drop a date a moment after taking it.
-   * A date that went is typed once more, and reported as not done if it goes again.
-   */
   function auditDates(res, later, win) {
     var chain = delay(win, 700);
     later.jobs.forEach(function (job) {
@@ -1758,7 +2579,6 @@
     });
   }
 
-  /** Types each skill into the page's skills box and presses Enter, as the page itself asks. */
   function addSkills(doc, skills) {
     var res = { typed: 0, rejected: 0 };
     if (!Array.isArray(skills)) return Promise.resolve(res);
@@ -1799,7 +2619,6 @@
     return chain.then(function () { return res; });
   }
 
-  /** The empty website/URL boxes on the page (the LinkedIn and GitHub ones are filled from the profile, not here). */
   function websiteBoxes(doc) {
     extractFields(doc);
     var boxes = [];
@@ -1832,10 +2651,6 @@
     return null;
   }
 
-  /**
-   * Fills the page's website/URL boxes with the resume's links. When the boxes run out, presses the page's own Add button
-   * under Websites for another box, so each link has one. Resolves to the counts.
-   */
   function fillWebsites(doc, websites) {
     var res = { filled: 0, flagged: 0, present: 0, added: 0 };
     if (!Array.isArray(websites)) return Promise.resolve(res);
@@ -1893,6 +2708,10 @@
     knockoutWarnings: knockoutWarnings,
     namesOtherCountry: namesOtherCountry,
     countFields: countFields,
+    fieldSignature: fieldSignature,
+    fillPicklists: fillPicklists,
     setLabelHint: function (fn) { labelHint = typeof fn === 'function' ? fn : null; },
+    setScope: function (fn) { scopeOf = typeof fn === 'function' ? fn : null; },
+    setFieldFacts: function (fn) { factsOf = typeof fn === 'function' ? fn : null; },
   };
 })();

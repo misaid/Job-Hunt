@@ -51,7 +51,6 @@ describe('media fixtures', () => {
     const chosen = srcs[index!];
     expect(chosen).toContain('profile-displayphoto');
     expect(chosen).not.toContain('profile-displaybackgroundimage');
-    // The cover (rejected segment) should come first, photo after it.
     const photoIndex = srcs.findIndex((s) => s.includes('profile-displayphoto'));
     const coverIndex = srcs.findIndex((s) => s.includes('profile-displaybackgroundimage'));
     expect(photoIndex).toBeGreaterThan(-1);

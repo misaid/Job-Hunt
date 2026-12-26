@@ -31,7 +31,7 @@ class FakePort {
 
 function freshState(): State {
   return {
-    session: {}, tabs: [], created: [], removed: [], nextTabId: 100, nextGroupId: 1,
+    session: {}, tabs: [], created: [], removed: [], updated: [], nextTabId: 100, nextGroupId: 1,
     posts: [], nativeNames: [], groupCalls: [], groupUpdates: [], groups: [],
     attachCalls: [], sendCalls: [], ports: [],
   };
@@ -97,6 +97,12 @@ function fakeChrome(state: State) {
         const id = state.nextGroupId++;
         state.groups.push({ id, windowId: 7, tabIds: opts.tabIds ?? [] });
         return id;
+      },
+      update: async (id: number, info: { url?: string }) => {
+        const tab = state.tabs.find((candidate) => candidate.id === id);
+        state.updated.push({ id, ...info });
+        if (tab !== undefined && info.url !== undefined) tab.url = info.url;
+        return tab;
       },
       onRemoved: { addListener: (fn: Listener) => removedListeners.add(fn) },
     },
@@ -509,6 +515,8 @@ describe('background extension', () => {
       ['reject', 'POST', '/api/apply/drafts/reject'],
       ['artifact', 'GET', '/api/apply/artifact'],
       ['context', 'GET', '/api/apply/context'],
+      ['queue', 'GET', '/api/apply/queue'],
+      ['queueDone', 'POST', '/api/apply/queue/done'],
     ])('relays op %s as %s %s', async (op, method, apiPath) => {
       await load();
       const body = method === 'POST' ? { id: 'x' } : undefined;
@@ -613,6 +621,60 @@ describe('background extension', () => {
       await vi.advanceTimersByTimeAsync(20_000);
       expect(await call.reply).toEqual({ ok: false, error: { message: 'timeout' } });
       await messagePort(state, { type: 'jobhunt:apply-result', id, status: 200, body: {} });
+    });
+
+    describe('queue-open', () => {
+      const ask = (sender: unknown = contentSender, message: unknown = { type: 'jobhunt:queue-open', url: 'https://boards.greenhouse.io/a/jobs/1/confirmation' }) => {
+        let resolveReply!: (value: any) => void;
+        const reply = new Promise<any>((resolve) => { resolveReply = resolve; });
+        const returned = Promise.all([...fake.messageListeners].map((fn) => fn(message, sender, resolveReply)));
+        return { reply, returned };
+      };
+      const answerQueue = async (body: unknown) => {
+        await vi.waitFor(() => expect(applyFrames()).toHaveLength(1));
+        await messagePort(state, { type: 'jobhunt:apply-result', id: applyFrames()[0].id, status: 200, body });
+      };
+
+      it('opens the queue head the service names in the asking tab and never takes an address from the page', async () => {
+        await load();
+        const call = ask();
+        await answerQueue({ count: 2, next: { company: 'Acme', title: 'Dev', applyUrl: 'https://jobs.lever.co/acme/1' } });
+        expect(await call.reply).toMatchObject({ ok: true, opened: true, job: { company: 'Acme', title: 'Dev' } });
+        expect(state.updated).toEqual([{ id: 5, url: 'https://jobs.lever.co/acme/1' }]);
+        expect(applyFrames()[0].path).toBe('/api/apply/queue?url=https%3A%2F%2Fboards.greenhouse.io%2Fa%2Fjobs%2F1%2Fconfirmation');
+        expect(applyFrames()[0].method).toBe('GET');
+      });
+
+      it('opens nothing for an empty queue or a non-http address', async () => {
+        await load();
+        const empty = ask();
+        await answerQueue({ count: 0, next: null });
+        expect(await empty.reply).toMatchObject({ ok: true, opened: false });
+        const bad = ask();
+        await vi.waitFor(() => expect(applyFrames()).toHaveLength(2));
+        await messagePort(state, { type: 'jobhunt:apply-result', id: applyFrames()[1].id, status: 200, body: { count: 1, next: { company: 'X', title: 'Y', applyUrl: 'javascript:alert(1)' } } });
+        expect(await bad.reply).toMatchObject({ ok: false });
+        expect(state.updated).toEqual([]);
+      });
+
+      it('reports a service error instead of an empty queue', async () => {
+        await load();
+        const call = ask();
+        await vi.waitFor(() => expect(applyFrames()).toHaveLength(1));
+        await messagePort(state, { type: 'jobhunt:apply-result', id: applyFrames()[0].id, status: 500, body: { error: 'down' } });
+        expect(await call.reply).toMatchObject({ ok: false });
+        expect(state.updated).toEqual([]);
+      });
+
+      it('refuses a sender that is not a content script of this extension', async () => {
+        await load();
+        for (const sender of [{ id: 'jobhunt-extension-id' }, { id: 'other', tab: { id: 1 } }, {}]) {
+          const call = ask(sender);
+          expect(await call.reply).toEqual({ ok: false, error: { message: 'forbidden' } });
+        }
+        expect(applyFrames()).toEqual([]);
+        expect(state.updated).toEqual([]);
+      });
     });
 
     it('keeps jobhunt:status working beside the relay', async () => {

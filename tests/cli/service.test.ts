@@ -161,7 +161,6 @@ describe('ServiceManager on linux', () => {
     expect(status.pathMatches).toBe(true);
     const noPath = await linux(io, makeSpec({ env: { JOBHUNT_DIR: '/a' } })).status();
     expect(noPath.pathMatches).toBe(true);
-    // Any other variable still counts.
     expect((await linux(io, makeSpec({ env: { PATH: '/usr/bin', JOBHUNT_DIR: '/b' } })).status()).pathMatches).toBe(false);
   });
 

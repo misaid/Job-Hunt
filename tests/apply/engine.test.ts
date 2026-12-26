@@ -114,7 +114,6 @@ describe('engine extractFields', () => {
     expect(fields.filter((f: any) => f.type === 'radio')).toHaveLength(2);
     expect(fields.filter((f: any) => f.type === 'checkbox')).toHaveLength(2);
     expect(byLabel(fields, 'Full name')).toMatchObject({ kind: 'full_name', type: 'text' });
-    // Buttons are never fields.
     expect(fields.some((f: any) => /Add link|Submit/.test(f.label))).toBe(false);
   });
 
@@ -210,7 +209,6 @@ describe('engine fillDeterministic', () => {
     expect(val('state')).toBe('Alberta');
     expect(val('auth')).toBe('y');
     expect(val('spons')).toBe('n');
-    // "Bachelor's" is not exactly "Bachelor's Degree": flagged, untouched.
     expect(val('degree')).toBe('');
     const d = (id: string) => res.details.find((x: any) => x.fieldId === fields.find((f: any) => f.id === id).fieldId);
     expect(d('degree')).toMatchObject({ outcome: 'flagged', reason: 'no matching option' });
@@ -230,6 +228,133 @@ describe('engine fillDeterministic', () => {
     }
     expect(fields.find((x: any) => x.id === 'cit').kind).toBe('status_screen');
     expect(fields.find((x: any) => x.id === 'gender').kind).toBe('eeo');
+  });
+
+  const SELF_ID = {
+    ...PROFILE,
+    citizenship: 'Canada', nationality: 'Canadian', gender: 'Male', race: 'Black or African American',
+    veteran: 'No', disability: 'No', sexualOrientation: 'Heterosexual', transgender: 'No', pronouns: 'he/him',
+  };
+
+  const EEO_FORM = `<!doctype html><html><body><form>
+    <div><label for="g">Gender</label><select id="g"><option value="">Select...</option><option>Female</option><option>Male</option><option>Non-binary</option><option>Decline to self-identify</option></select></div>
+    <div><label for="r">Race</label><select id="r"><option value="">Select...</option><option>Asian</option><option>Black or African American</option><option>White</option><option>I don't wish to answer</option></select></div>
+    <div><label for="r2">Ethnicity</label><select id="r2"><option value="">Select...</option><option>Black (e.g. African, Afro-Caribbean, African Canadian)</option><option>East Asian</option></select></div>
+    <div><label for="v">Veteran status</label><select id="v"><option value="">Select...</option><option>I identify as one or more of the classifications of protected veteran</option><option>I am not a protected veteran</option><option>I don't wish to answer</option></select></div>
+    <div><label for="d">Disability status</label><select id="d"><option value="">Select...</option><option>Yes, I have a disability, or have had one in the past</option><option>No, I do not have a disability and have not had one in the past</option><option>I do not want to answer</option></select></div>
+    <div><label for="so">Sexual orientation</label><select id="so"><option value="">Select...</option><option>Heterosexual</option><option>Gay or lesbian</option><option>Bisexual</option></select></div>
+    <div><label for="t">Are you transgender?</label><select id="t"><option value="">Select...</option><option>Yes</option><option>No</option><option>Prefer not to say</option></select></div>
+    <div><label for="p">Pronouns</label><input id="p" type="text"></div>
+    <div><label for="cc">Country of citizenship</label><select id="cc"><option value="">Select...</option><option>Canada</option><option>United States</option></select></div>
+    <div><label for="nat">Nationality</label><input id="nat" type="text"></div>
+    <div><label for="usp">Are you a U.S. person?</label><select id="usp"><option value="">Select...</option><option>Yes</option><option>No</option></select></div>
+    <div><label for="ccan">Are you a Canadian citizen?</label><select id="ccan"><option value="">Select...</option><option>Yes</option><option>No</option></select></div>
+    <div><label for="cpr">Are you a Canadian citizen or permanent resident?</label><select id="cpr"><option value="">Select...</option><option>Yes</option><option>No</option></select></div>
+    <div><label for="clr">Security clearance</label><select id="clr"><option value="">Select...</option><option>None</option><option>Secret</option></select></div>
+  </form></body></html>`;
+
+  it('answers EEO and citizenship questions from the profile', () => {
+    const { doc, api } = loadEngine(EEO_FORM);
+    const fields = api.extractFields(doc);
+    const res = api.fillDeterministic(doc, fields, { ...SELF_ID, securityClearance: 'None' });
+    const val = (id: string) => {
+      const el = doc.getElementById(id) as HTMLSelectElement | HTMLInputElement;
+      return el.tagName === 'SELECT' ? (el as HTMLSelectElement).options[(el as HTMLSelectElement).selectedIndex]?.text : el.value;
+    };
+    expect(val('g')).toBe('Male');
+    expect(val('r')).toBe('Black or African American');
+    expect(val('r2')).toMatch(/African Canadian/);
+    expect(val('v')).toBe('I am not a protected veteran');
+    expect(val('d')).toMatch(/^No, I do not have a disability/);
+    expect(val('so')).toBe('Heterosexual');
+    expect(val('t')).toBe('No');
+    expect(val('p')).toBe('he/him');
+    expect(val('cc')).toBe('Canada');
+    expect(val('nat')).toBe('Canadian');
+    expect(val('usp')).toBe('Select...');
+    expect(val('ccan')).toBe('Yes');
+    expect(val('clr')).toBe('None');
+    expect(val('cpr')).toBe('Yes');
+    const g = fields.find((x: any) => x.id === 'g');
+    expect(res.details.find((d: any) => d.fieldId === g.fieldId)).toMatchObject({ kind: 'eeo', outcome: 'filled', reason: 'self-identification' });
+  });
+
+  it('leaves EEO and citizenship blank when the profile holds no answer', () => {
+    const { doc, api } = loadEngine(EEO_FORM);
+    const res = api.fillDeterministic(doc, api.extractFields(doc), PROFILE);
+    for (const id of ['g', 'r', 'v', 'd', 'so', 't', 'cc', 'clr']) {
+      expect((doc.getElementById(id) as HTMLSelectElement).value, id).toBe('');
+    }
+    expect((doc.getElementById('p') as HTMLInputElement).value).toBe('');
+    expect(res.details.filter((d: any) => d.kind === 'eeo' || d.kind === 'status_screen').every((d: any) => d.outcome !== 'filled')).toBe(true);
+  });
+
+  it('does not guess when the options are ambiguous or lack a match', () => {
+    const html = `<!doctype html><html><body><form>
+      <div><label for="r">Race</label><select id="r"><option value="">-</option><option>Black or African American (Not Hispanic)</option><option>Black or African American (Hispanic)</option></select></div>
+      <div><label for="g">Gender</label><select id="g"><option value="">-</option><option>Woman</option><option>Non-binary</option></select></div>
+    </form></body></html>`;
+    const { doc, api } = loadEngine(html);
+    const res = api.fillDeterministic(doc, api.extractFields(doc), SELF_ID);
+    expect((doc.getElementById('r') as HTMLSelectElement).value).toBe('');
+    expect((doc.getElementById('g') as HTMLSelectElement).value).toBe('');
+    expect(res.details.map((d: any) => d.outcome)).toEqual(['flagged', 'flagged']);
+  });
+
+  it('leaves a citizen-or-resident question about another country, and a bare residency question, to the user', () => {
+    const html = `<!doctype html><html><body><form>
+      <div><label for="a">Are you a US citizen or permanent resident?</label><select id="a"><option value="">-</option><option>Yes</option><option>No</option></select></div>
+      <div><label for="b">Are you a permanent resident?</label><select id="b"><option value="">-</option><option>Yes</option><option>No</option></select></div>
+    </form></body></html>`;
+    const { doc, api } = loadEngine(html);
+    const res = api.fillDeterministic(doc, api.extractFields(doc), SELF_ID);
+    expect((doc.getElementById('a') as HTMLSelectElement).value).toBe('');
+    expect((doc.getElementById('b') as HTMLSelectElement).value).toBe('');
+    expect(res.details.map((d: any) => d.outcome)).toEqual(['flagged', 'flagged']);
+  });
+
+  it('fills the commonly asked profile facts, and a GPA only when the form requires it', () => {
+    const html = `<!doctype html><html><body><form>
+      <div><label for="pn">Preferred first name</label><input id="pn" type="text"></div>
+      <div><label for="sc">School</label><input id="sc" type="text"></div>
+      <div><label for="fs">Field of study</label><input id="fs" type="text"></div>
+      <div><label for="gd">Graduation date</label><input id="gd" type="text"></div>
+      <div><label for="g1">GPA</label><input id="g1" type="text"></div>
+      <div><label for="g2">GPA *</label><input id="g2" type="text" required></div>
+      <div><label for="ce">Current company</label><input id="ce" type="text"></div>
+      <div><label for="hh">How did you hear about us?</label><select id="hh"><option value="">-</option><option>Referral</option><option>LinkedIn</option></select></div>
+      <div><label for="la">Are you 18 years of age or older?</label><select id="la"><option value="">-</option><option>Yes</option><option>No</option></select></div>
+      <div><label for="rl">Are you willing to relocate?</label><select id="rl"><option value="">-</option><option>Yes</option><option>No</option></select></div>
+      <div><label for="tz">Time zone</label><input id="tz" type="text"></div>
+      <div><label for="dl">Do you have a valid driver's license?</label><select id="dl"><option value="">-</option><option>Yes</option><option>No</option></select></div>
+      <div><label for="sr">Salary range</label><input id="sr" type="text"></div>
+      <div><label for="rf">Referred by</label><input id="rf" type="text"></div>
+    </form></body></html>`;
+    const { doc, api } = loadEngine(html);
+    api.fillDeterministic(doc, api.extractFields(doc), {
+      ...SELF_ID, preferredName: 'Mohamed', school: 'University of Alberta', fieldOfStudy: 'Computer Science',
+      graduationDate: 'June 2025', gpa: '2.954', currentEmployer: 'Freelance', howHeard: 'LinkedIn', legalAge: 'Yes',
+      willingToRelocate: 'Yes', timezone: 'Mountain Time (Edmonton)', driversLicense: 'Yes',
+      salaryRange: '$65,000 - $85,000 CAD', desiredComp: '$75,000 CAD',
+    });
+    const v = (id: string) => {
+      const el = doc.getElementById(id) as HTMLInputElement;
+      return el.tagName === 'SELECT' ? (el as unknown as HTMLSelectElement).options[(el as unknown as HTMLSelectElement).selectedIndex]?.text : el.value;
+    };
+    expect(v('pn')).toBe('Mohamed');
+    expect(v('sc')).toBe('University of Alberta');
+    expect(v('fs')).toBe('Computer Science');
+    expect(v('gd')).toBe('June 2025');
+    expect(v('g1')).toBe('');
+    expect(v('g2')).toBe('2.954');
+    expect(v('ce')).toBe('Freelance');
+    expect(v('hh')).toBe('LinkedIn');
+    expect(v('la')).toBe('Yes');
+    expect(v('rl')).toBe('Yes');
+    expect(v('tz')).toBe('Mountain Time (Edmonton)');
+    expect(v('dl')).toBe('Yes');
+    expect(v('sr')).toBe('$65,000 - $85,000 CAD');
+    expect(v('rf')).toBe('');
   });
 
   it('leaves citizenship, nationality and clearance questions blank and flagged, never as a country field', () => {
@@ -288,7 +413,6 @@ describe('engine fillDeterministic', () => {
     expect(d('uk')).toMatchObject({ outcome: 'flagged', reason: 'question names a different country than your profile' });
     expect(v('ca')).toBe('Yes');
     expect(v('any')).toBe('Yes');
-    // US / USA / United States are one country.
     const us = loadEngine(html);
     const usFields = us.api.extractFields(us.doc);
     us.api.fillDeterministic(us.doc, usFields, { ...PROFILE, country: 'USA' });
@@ -304,13 +428,13 @@ describe('engine fillDeterministic', () => {
     const res = api.fillDeterministic(doc, fields, PROFILE);
     expect((doc.getElementById('consent') as HTMLInputElement).checked).toBe(false);
     expect((doc.getElementById('mail') as HTMLInputElement).checked).toBe(false);
-    for (const r of Array.from(doc.querySelectorAll('input[type=radio]')) as HTMLInputElement[]) expect(r.checked).toBe(false);
+    expect((Array.from(doc.querySelectorAll('input[type=radio]:checked')) as HTMLInputElement[]).map((r) => r.name + '=' + r.value)).toEqual(['auth=yes', 'sponsor=no']);
     expect((doc.getElementById('name') as HTMLInputElement).value).toBe('Adaline Lovegrove');
     const mail = byLabel(fields, 'Email me about similar roles');
     expect(mail.kind).toBe('email');
     expect(res.details.find((d: any) => d.fieldId === mail.fieldId)).toMatchObject({ outcome: 'flagged' });
     const radios = fields.filter((f: any) => f.type === 'radio');
-    for (const r of radios) expect(res.details.find((d: any) => d.fieldId === r.fieldId)).toMatchObject({ outcome: 'flagged' });
+    for (const r of radios.filter((x: any) => x.kind !== 'work_auth' && x.kind !== 'sponsorship')) expect(res.details.find((d: any) => d.fieldId === r.fieldId)).toMatchObject({ outcome: 'flagged' });
   });
 
   it('never clicks, submits or touches buttons', () => {
@@ -326,7 +450,8 @@ describe('engine fillDeterministic', () => {
     api.fillDeterministic(doc, fields, PROFILE);
     api.attachFile(doc, byLabel(fields, 'Resume/CV').fieldId, { fileName: 'r.pdf', mime: 'application/pdf', base64: 'JVBERi0xLjQ=' });
     expect(clickSpy).not.toHaveBeenCalled();
-    expect(clicks).not.toHaveBeenCalled();
+    for (const call of clicks.mock.calls) expect((call[0].target as HTMLElement).closest('button, input[type=submit]')).toBeNull();
+    expect(clicks.mock.calls.length).toBeLessThanOrEqual(2);
     expect(submits).not.toHaveBeenCalled();
     expect(submitBtn.outerHTML).toBe(before);
   });
@@ -368,7 +493,6 @@ describe('engine attachFile', () => {
     expect(files[0].name).toBe('resume.pdf');
     expect(files[0].type).toBe('application/pdf');
     expect(events).toEqual(['input', 'change']);
-    // A second attach never replaces what is already there.
     expect(api.attachFile(doc, byLabel(fields, 'Resume/CV').fieldId, pdf)).toMatchObject({ ok: false, reason: 'already has a file' });
   });
 
@@ -452,7 +576,6 @@ describe('engine setNarrativeText', () => {
     const cover = idOf(fields, 'cover_text');
     expect(api.setNarrativeText(doc, cover, 'first draft')).toEqual({ ok: true });
     expect(api.setNarrativeText(doc, cover, 'second draft')).toEqual({ ok: true });
-    // The person edits it: the engine must not overwrite their edit.
     (doc.getElementById('cover_text') as HTMLTextAreaElement).value = 'second draft, edited';
     fields = api.extractFields(doc);
     expect(api.setNarrativeText(doc, idOf(fields, 'cover_text'), 'third draft')).toMatchObject({ ok: false, reason: 'field already has text' });
@@ -473,14 +596,15 @@ describe('extension/apply source hygiene', () => {
   const sources = fs.readdirSync(dir).filter((f) => f.endsWith('.js'));
 
   it('has the expected scripts', () => {
-    expect(sources.sort()).toEqual(['adapters.js', 'content.js', 'engine.js']);
+    expect(sources.sort()).toEqual(['adapters.js', 'autopilot.js', 'content.js', 'engine.js', 'queue.js']);
   });
 
-  for (const file of ['adapters.js', 'content.js', 'engine.js']) {
+  for (const file of ['adapters.js', 'autopilot.js', 'content.js', 'engine.js']) {
     it(`${file} has no innerHTML, click calls, dynamic code, or network`, () => {
       const src = fs.readFileSync(path.join(dir, file), 'utf8');
       expect(src).not.toMatch(/innerHTML|outerHTML|insertAdjacentHTML|document\.write/);
-      expect(src).not.toMatch(/\.click\s*\(/);
+      // Autopilot's press() is the single place the extension clicks the page, and it never targets a submit control.
+      if (file !== 'autopilot.js') expect(src).not.toMatch(/\.click\s*\(/);
       expect(src).not.toMatch(/\beval\s*\(|new Function|setTimeout\s*\(\s*['"`]/);
       expect(src).not.toMatch(/\bfetch\s*\(|XMLHttpRequest|sendBeacon|WebSocket|EventSource/);
       expect(src).not.toMatch(/\.submit\s*\(|requestSubmit|console\./);
@@ -523,5 +647,248 @@ describe('engine resume upload box', () => {
     expect(api.attachFile(doc, id, pdf)).toEqual({ ok: true });
     expect((doc.getElementById('rup') as HTMLInputElement).files).toHaveLength(1);
     expect((doc.getElementById('cup') as HTMLInputElement).files).toHaveLength(0);
+  });
+});
+
+describe('salary from the posting', () => {
+  const page = (jd: string, field = '<label for="s">Expected salary</label><input id="s" type="text">') =>
+    `<!doctype html><html><body><main>${jd}</main><form>${field}</form></body></html>`;
+  const fillSalary = (html: string, profile: any = PROFILE) => {
+    const { doc, api } = loadEngine(html);
+    api.fillDeterministic(doc, api.extractFields(doc), profile);
+    return (doc.getElementById('s') as HTMLInputElement).value;
+  };
+
+  it('fills the range the posting states instead of the flat figure', () => {
+    expect(fillSalary(page('<p>The base salary range for this role is $120,000 - $150,000 CAD per year.</p>'))).toBe('$120,000 - $150,000 CAD');
+  });
+
+  it('reads k-suffixed and dashed ranges', () => {
+    expect(fillSalary(page('<p>Compensation: $60K – $80K annually</p>'))).toBe('$60,000 - $80,000');
+    expect(fillSalary(page('<p>Pay range: $90-110K</p>'))).toBe('$90,000 - $110,000');
+  });
+
+  it('falls back to the profile figure when the posting states no pay', () => {
+    expect(fillSalary(page('<p>We are building the future. Series B, $50 - $100 million raised.</p>'))).toBe('95000');
+    expect(fillSalary(page('<p>Hourly pay of $25 - $35 per hour.</p>'))).toBe('95000');
+  });
+
+  it('ignores a range with no pay words near it', () => {
+    expect(fillSalary(page('<p>Page 120,000 - 150,000 views, $120,000 - $150,000 prize pool</p>'))).toBe('95000');
+  });
+
+  it('ignores hints inside the form itself', () => {
+    expect(fillSalary(page('<p>Great role.</p>', '<label for="s">Expected salary (for example $80,000 - $100,000 salary)</label><input id="s" type="text">'))).toBe('95000');
+  });
+
+  it('keeps the profile figure for a pick list, which cannot take a range text', () => {
+    const select = '<label for="s">Expected salary</label><select id="s"><option value="">Select</option><option value="95000">95000</option><option value="x">Other</option></select>';
+    expect(fillSalary(page('<p>Salary: $120,000 - $150,000 CAD</p>', select))).toBe('95000');
+  });
+
+  it('puts the middle of the range into a numbers-only box', () => {
+    expect(fillSalary(page('<p>Salary: $120,000 - $150,000</p>', '<label for="s">Expected salary</label><input id="s" type="number">'))).toBe('135000');
+  });
+
+  it('prefers the range tagged with the profile country when several are posted', () => {
+    const jd = '<p>Salary range US: $150,000 - $180,000 USD. Salary range Canada: $130,000 - $160,000 CAD.</p>';
+    expect(fillSalary(page(jd))).toBe('$130,000 - $160,000 CAD');
+  });
+
+  it('uses the flat figure when several different ranges cannot be told apart', () => {
+    expect(fillSalary(page('<p>Salary Zone A $150,000 - $180,000. Salary Zone B $120,000 - $140,000.</p>'))).toBe('95000');
+  });
+
+  it('shows the posted range in the knock-out check', () => {
+    const { doc, api } = loadEngine(page('<p>Base salary: $120,000 - $150,000 CAD</p>'));
+    const fields = api.extractFields(doc);
+    const warnings = api.knockoutWarnings(PROFILE, fields.map((f: any) => ({ label: f.label, type: f.type, kind: f.kind })), doc);
+    expect(warnings.join(' ')).toContain('$120,000 - $150,000 CAD, the range the posting states');
+  });
+});
+
+describe('relocation questions on a profile saved before willingToRelocate existed', () => {
+  it('fall back to the saved work mode', () => {
+    const html = `<!doctype html><html><body><form><div><label for="rl">Are you willing to relocate?</label><select id="rl"><option value="">-</option><option>Yes</option><option>No</option></select></div></form></body></html>`;
+    const { doc, api } = loadEngine(html);
+    api.fillDeterministic(doc, api.extractFields(doc), { ...PROFILE, workMode: 'Yes' });
+    expect((doc.getElementById('rl') as HTMLSelectElement).value).toBe('Yes');
+  });
+});
+
+describe('review guards', () => {
+  it('leaves a work visa question alone and answers only a clear sponsorship one', () => {
+    const html = `<!doctype html><html><body><form>
+      <fieldset><legend>Do you hold a valid work visa?</legend><label><input type="radio" name="v" value="y"> Yes</label><label><input type="radio" name="v" value="n"> No</label></fieldset>
+      <fieldset><legend>Will you now or in the future require sponsorship?</legend><label><input type="radio" name="s" value="y"> Yes</label><label><input type="radio" name="s" value="n"> No</label></fieldset>
+    </form></body></html>`;
+    const { doc, api } = loadEngine(html);
+    api.fillDeterministic(doc, api.extractFields(doc), PROFILE);
+    const checked = (n: string) => Array.from(doc.querySelectorAll(`input[name="${n}"]`)).filter((e: any) => e.checked).map((e: any) => e.value);
+    expect(checked('v')).toEqual([]);
+    expect(checked('s')).toEqual(['n']);
+  });
+
+  it('does not read sponsored events or immigration law experience as the sponsorship question', () => {
+    const html = `<!doctype html><html><body><form>
+      <div class="f"><label for="a">Which sponsored events have you worked on?</label><input id="a" type="text"></div>
+      <div class="f"><label for="b">Immigration law experience</label><input id="b" type="text"></div>
+    </form></body></html>`;
+    const { doc, api } = loadEngine(html);
+    const fields = api.extractFields(doc);
+    expect(fields.map((f: any) => f.kind)).not.toContain('sponsorship');
+  });
+
+  it('answers nothing for a legal question the profile does not answer clearly', () => {
+    const html = `<!doctype html><html><body><form>
+      <fieldset><legend>Are you legally authorized to work in Canada?</legend><label><input type="radio" name="a" value="y"> Yes</label><label><input type="radio" name="a" value="n"> No</label></fieldset>
+      <fieldset><legend>Will you now or in the future require sponsorship?</legend><label><input type="radio" name="s" value="y"> Yes</label><label><input type="radio" name="s" value="n"> No</label></fieldset>
+    </form></body></html>`;
+    const { doc, api } = loadEngine(html);
+    api.fillDeterministic(doc, api.extractFields(doc), { ...PROFILE, workAuthorization: '', sponsorship: 'Maybe later' });
+    expect(Array.from(doc.querySelectorAll('input')).filter((e: any) => e.checked)).toEqual([]);
+  });
+
+  it('reads a sponsorship answer that says it will be needed as Yes', () => {
+    const html = `<!doctype html><html><body><form>
+      <fieldset><legend>Will you now or in the future require sponsorship?</legend><label><input type="radio" name="s" value="y"> Yes</label><label><input type="radio" name="s" value="n"> No</label></fieldset>
+    </form></body></html>`;
+    const { doc, api } = loadEngine(html);
+    api.fillDeterministic(doc, api.extractFields(doc), { ...PROFILE, sponsorship: 'Will need sponsorship next year' });
+    expect((doc.querySelector('input[value="y"]') as HTMLInputElement).checked).toBe(true);
+  });
+
+  it('treats an essay that mentions school or time zones as a written answer, not a profile box', () => {
+    const html = `<!doctype html><html><body><form>
+      <label for="e1">Describe a project you led during your university studies</label><textarea id="e1"></textarea>
+      <label for="e2">Describe your experience working across time zones</label><textarea id="e2"></textarea>
+    </form></body></html>`;
+    const { doc, api } = loadEngine(html);
+    const fields = api.extractFields(doc);
+    api.fillDeterministic(doc, fields, { ...PROFILE, school: 'University of Alberta', timezone: 'Mountain Time' });
+    expect((doc.getElementById('e1') as HTMLTextAreaElement).value).toBe('');
+    expect((doc.getElementById('e2') as HTMLTextAreaElement).value).toBe('');
+    expect(fields.every((f: any) => f.narrative === true && f.kind === 'unknown')).toBe(true);
+  });
+});
+
+describe('auth answers read negation anywhere', () => {
+  const html = `<!doctype html><html><body><form>
+    <fieldset><legend>Will you now or in the future require sponsorship?</legend><label><input type="radio" name="s" value="y"> Yes</label><label><input type="radio" name="s" value="n"> No</label></fieldset>
+  </form></body></html>`;
+  it.each(['I do not need sponsorship', 'Does not require sponsorship', 'I will not require sponsorship', 'No'])('answers No for "%s"', (text) => {
+    const { doc, api } = loadEngine(html);
+    api.fillDeterministic(doc, api.extractFields(doc), { ...PROFILE, sponsorship: text });
+    expect((doc.querySelector('input[value="n"]') as HTMLInputElement).checked).toBe(true);
+  });
+  it('ignores a form helper range inside a dialog', () => {
+    const page = `<!doctype html><html><body><dialog open><p>Expected salary: $50,000 - $60,000 salary hint</p><label for="s">Expected salary</label><input id="s" type="text"></dialog></body></html>`;
+    const { doc, api } = loadEngine(page);
+    api.fillDeterministic(doc, api.extractFields(doc), PROFILE);
+    expect((doc.getElementById('s') as HTMLInputElement).value).toBe('95000');
+  });
+});
+
+describe('sponsorship answers with mixed wording', () => {
+  const html = `<!doctype html><html><body><form>
+    <fieldset><legend>Will you now or in the future require sponsorship?</legend><label><input type="radio" name="s" value="y"> Yes</label><label><input type="radio" name="s" value="n"> No</label></fieldset>
+  </form></body></html>`;
+  const pick = (text: string) => {
+    const { doc, api } = loadEngine(html);
+    api.fillDeterministic(doc, api.extractFields(doc), { ...PROFILE, sponsorship: text });
+    return ['y', 'n'].map((v) => (doc.querySelector(`input[value="${v}"]`) as HTMLInputElement).checked);
+  };
+  it('reads an unrelated no as nothing about sponsorship', () => {
+    expect(pick('Requires sponsorship, no relocation')).toEqual([true, false]);
+  });
+  it('leaves a value that says both for the person', () => {
+    expect(pick('Does not require sponsorship, requires a visa')).toEqual([false, false]);
+  });
+  it.each(['Requires sponsorship', 'Yes'])('answers Yes for "%s"', (text) => {
+    expect(pick(text)).toEqual([true, false]);
+  });
+});
+
+describe('narrower profile rules and autopilot guards', () => {
+  it('does not read a diploma or a programming-language question as school or spoken language', () => {
+    const { api } = loadEngine('<!doctype html><html><body></body></html>');
+    expect(api.classify({ label: 'Do you have a high school diploma or equivalent?', type: 'text' }).kind).not.toBe('school');
+    expect(api.classify({ label: 'Programming language proficiency', type: 'text' }).kind).not.toBe('language');
+    expect(api.classify({ label: 'School name', type: 'text' }).kind).toBe('school');
+  });
+});
+
+describe('work authorization answers only from a clear profile value', () => {
+  const html = `<!doctype html><html><body><form>
+    <fieldset><legend>Are you legally authorized to work in Canada?</legend><label><input type="radio" name="w" value="y"> Yes</label><label><input type="radio" name="w" value="n"> No</label></fieldset>
+  </form></body></html>`;
+  const answer = (text: string) => {
+    const { doc, api } = loadEngine(html);
+    api.fillDeterministic(doc, api.extractFields(doc), { ...PROFILE, workAuthorization: text });
+    return ['y', 'n'].map((v) => (doc.querySelector(`input[value="${v}"]`) as HTMLInputElement).checked);
+  };
+  it.each(['Authorized to work in Canada (Canadian citizen)', 'Yes', 'Permanent resident, no sponsorship required'])('answers Yes for "%s"', (text) => {
+    expect(answer(text)).toEqual([true, false]);
+  });
+  it('answers Yes when a no-sponsorship note leads a clearly authorized value', () => {
+    expect(answer('No sponsorship required, authorized to work')).toEqual([true, false]);
+  });
+  it.each(['Requires sponsorship', 'Pending', 'Student visa', 'OPT, need H1B', 'Maybe'])('leaves "%s" for the person', (text) => {
+    expect(answer(text)).toEqual([false, false]);
+  });
+  it('answers No for a clearly negative value', () => {
+    expect(answer('Not authorized')).toEqual([false, true]);
+  });
+});
+
+describe('consent dropdowns and sponsorship wording', () => {
+  it('does not answer a consent question rendered as a dropdown', () => {
+    const html = `<!doctype html><html><body><form><label for="c">Do you consent to a background check?</label><select id="c"><option value="">Select...</option><option>Yes</option><option>No</option></select></form></body></html>`;
+    const { doc, api } = loadEngine(html);
+    api.fillDeterministic(doc, api.extractFields(doc), { ...PROFILE, backgroundCheck: 'Yes' });
+    expect((doc.getElementById('c') as HTMLSelectElement).value).toBe('');
+  });
+  it('does not answer a question about past sponsorship from the sponsorship profile answer', () => {
+    const html = `<!doctype html><html><body><form>
+      <fieldset><legend>Have you ever been sponsored by Acme for a visa?</legend><label><input type="radio" name="s" value="y"> Yes</label><label><input type="radio" name="s" value="n"> No</label></fieldset>
+    </form></body></html>`;
+    const { doc, api } = loadEngine(html);
+    api.fillDeterministic(doc, api.extractFields(doc), { ...PROFILE, sponsorship: 'No' });
+    expect((doc.querySelector('input[value="n"]') as HTMLInputElement).checked).toBe(false);
+    expect((doc.querySelector('input[value="y"]') as HTMLInputElement).checked).toBe(false);
+  });
+});
+
+describe('citizenship questions that name several countries', () => {
+  const ask = (label: string) => {
+    const html = `<!doctype html><html><body><form><div><label for="q">${label}</label><select id="q"><option value="">Select...</option><option>Yes</option><option>No</option></select></div></form></body></html>`;
+    const { doc, api } = loadEngine(html);
+    api.fillDeterministic(doc, api.extractFields(doc), { ...PROFILE, citizenship: 'Canada' });
+    return (doc.getElementById('q') as HTMLSelectElement).value;
+  };
+  it('answers a single-country question', () => {
+    expect(ask('Are you a citizen of Canada?')).toBe('Yes');
+  });
+  it('reads a profile value like "Canadian citizen" as Canada, and leaves a dual value blank', () => {
+    const html = `<!doctype html><html><body><form><div><label for="q">Are you a citizen of Canada?</label><select id="q"><option value="">Select...</option><option>Yes</option><option>No</option></select></div></form></body></html>`;
+    const run = (citizenship: string) => {
+      const { doc, api } = loadEngine(html);
+      api.fillDeterministic(doc, api.extractFields(doc), { ...PROFILE, citizenship });
+      return (doc.getElementById('q') as HTMLSelectElement).value;
+    };
+    expect(run('Canadian citizen')).toBe('Yes');
+    expect(run('Canada, US')).toBe('');
+    expect(run('Nigeria')).toBe('No');
+    expect(run('Citizen')).toBe('');
+  });
+  it('answers "Are you a US citizen?" as a yes/no from the profile', () => {
+    expect(ask('Are you a US citizen?')).toBe('No');
+  });
+  it('does not read the word "us" in ordinary text as the United States', () => {
+    expect(ask('Do you hold citizenship in the country where this role is based? Let us know.')).toBe('');
+  });
+  it('leaves a two-country or other-than question for the person', () => {
+    expect(ask('Are you a citizen of the United States or Canada?')).toBe('');
+    expect(ask('Are you a citizen of a country other than Canada?')).toBe('');
   });
 });

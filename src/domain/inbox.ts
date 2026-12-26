@@ -70,10 +70,8 @@ export function matchInboxReplies(
       .map((i) => `${i.personId}|${i.text ?? ''}|${i.dateLabel ?? ''}`),
   );
 
-  // LinkedIn shows a message's age as a time of day ("9:21 PM") or a weekday ("Mon") and later relabels the very
-  // same message as a date ("Nov 24"). A reply recorded under one of those short-lived labels is still the
-  // same reply when only the label changed, provided you have not messaged them since. Without this, every
-  // inbox check after the relabel recorded it again and put a person you had already cleared back in Replied.
+  // LinkedIn relabels a time of day ("9:21 PM") or weekday ("Mon") as a date ("Nov 24") later. A reply recorded under
+  // the old label is still the same reply when only the label changed and you have not messaged them since.
   const agedReplies = new Map<string, Interaction[]>();
   for (const i of interactions) {
     if (i.type !== 'reply_detected' || i.personId === undefined || !isRelativeLabel(i.dateLabel)) continue;

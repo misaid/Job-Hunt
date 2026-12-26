@@ -77,10 +77,7 @@ describe('funnel', () => {
 
 describe('groupRates', () => {
   it('counts a person once even when they were both invited and messaged in the same group', () => {
-    // per_1 gets an invite and a message, both tagged variant "none", before
-    // replying once. The old implementation counted "replied" once per send
-    // event, so this person alone produced replied: 2 — a dashboard showing
-    // "2 replied" when only one person ever had.
+    // per_1 gets an invite and a message, both tagged variant "none", then replies once: replied is 1, not one per send.
     const input = state([
       event('invite_sent', 'per_1', '2026-10-01T00:00:00.000Z'),
       event('message_sent', 'per_1', '2026-10-01T01:00:00.000Z'),
@@ -131,8 +128,7 @@ describe('groupRates', () => {
 
 describe('rates never exceed 100%', () => {
   // Day 1: three people are only invited. Day 2: one of them is messaged and replies.
-  // Replies used to be credited to the invite day too, so day 1 read "3 replied" against
-  // zero messages, and a day with one message and several earlier invites read above 100%.
+  // A reply counts on the day of its message, not the invite day, so no day reads above 100%.
   const input = state([
     event('invite_sent', 'per_1', '2026-10-01T00:00:00.000Z'),
     event('invite_sent', 'per_2', '2026-10-01T00:00:00.000Z'),
