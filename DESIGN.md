@@ -96,9 +96,10 @@ The read-only popup is a narrow expression of the same system, not a new identit
 
 **Key Characteristics:**
 - Charcoal brand tile with cream bag, coral asterisk, and sun spark.
-- Neutral sheets with hairline dividers and no decorative shadows.
+- Neutral sheets with hairline rings; only the Today card is elevated.
 - Literal status text; color is reinforcement, never the only signal.
 - Compact rows with one value aligned to the right.
+- Secondary detail folds behind one disclosure.
 - No state-changing controls in status surfaces.
 
 ## Colors
@@ -146,15 +147,23 @@ The palette uses brand colors sparingly and semantic tints only for state.
 
 ## Layout
 
-The popup is a fixed 360px panel with 16px padding. A header holds the brand mark, product title, and overall pill; a one-line detail sits above four status rows; an error panel and a three-part footer close the view. Everything fits without scrolling at the shipped width. Rows use `space-between` with 12px minimum gap, seven pixels of vertical padding, and a single hairline divider.
+The popup is a fixed 360px column on the canvas tone with 14px side padding and 8px between blocks. Top to bottom: header (brand mark, "J*b Hunt", status pill), a callout only when the state needs a sentence, a page card that appears only on a job application, an attention list that shows only rows with something to act on, the Today card (three rings in one elevated surface), one Debug disclosure, and a two-part footer. The healthy view off an application is about 360px tall and never scrolls. On an application with Debug closed it is about 425px. Debug opened on an application page with a failing bridge reaches about 686px, which passes Chrome's 600px popup cap and scrolls.
+
+## Progressive Disclosure
+
+Connection rows, the last error, and the updated time live behind one disclosure labeled Debug. It is always folded on open; its summary line reports how many checks pass, and a failing bridge adds a callout that points to it. Attention rows with a zero value never render, and a calm line replaces them when all are quiet. The Today card hides when the background sends no summary.
 
 ## Elevation & Depth
 
-The system is flat. Depth comes from tonal layering (`surface` versus `surface-2`) and hairline borders, never shadows. The brand mark uses its own gradient, but interface surfaces stay flat.
+One surface is elevated: the Today card, with a hairline ring plus a soft two-layer shadow. Everything else is flat: hairline-ringed sheets on the canvas tone. Dark mode swaps the drop shadow for an inset top highlight.
+
+## Motion
+
+Motion answers an action or marks a live state, nothing else. Rings fill over 520ms (ease-out, 60ms stagger) when values change. The disclosure expands over 220ms with a custom ease-out and the chevron rotates with it. Pressable rows scale to 0.985 on press. The ready dot has one slow halo to show the popup is polling. Reduced motion removes the halo, ring and chevron movement. There is no open animation, since the popup opens many times a day.
 
 ## Shapes
 
-Corners are restrained: 9px on the brand mark tile, 8px on panels, and a full pill radius on status chips. Dividers are one-pixel lines. No offset shadows, cut corners, or decorative clipping.
+Corners: 12px on the brand mark tile, 24px on the Today card, 20px on the other sheets and the Debug toggle, 16px on the callout, 14px on the error panel, and a full pill radius on status chips. Dividers are one-pixel lines. No offset shadows, cut corners, or decorative clipping.
 
 ## Components
 
@@ -184,12 +193,12 @@ Corners are restrained: 9px on the brand mark tile, 8px on panels, and a full pi
 
 ### Do:
 - **Do** keep status states literal and readable without color.
-- **Do** keep the popup at 360px with all four rows visible.
+- **Do** keep the popup at 360px and under 600px tall in every state.
 - **Do** use the system font stack and the 11px functional-text floor.
 - **Do** derive extension icons from the source SVG with transparency preserved.
 
 ### Don't:
-- **Don't** add buttons, links, or other state-changing controls to the status popup.
+- **Don't** add links or state-changing controls to the status popup. The Debug disclosure is the only button and it changes visibility only.
 - **Don't** show tokens, allowed origins, or page/DOM content.
-- **Don't** use decorative shadows or introduce a display typeface.
+- **Don't** add shadows beyond the Today card or introduce a display typeface.
 - **Don't** rasterize the brand mark onto an opaque background.

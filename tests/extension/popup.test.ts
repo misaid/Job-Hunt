@@ -306,6 +306,130 @@ describe('extension popup', () => {
   it('keeps the popup read-only', () => {
     const html = readFileSync('extension/popup.html', 'utf8');
     expect(html).toContain('id="last-updated"');
-    expect(html).not.toMatch(/<button|<input|<a\s/i);
+    expect(html).not.toMatch(/<input|<a\s/i);
+    expect(html.match(/<button/gi)).toHaveLength(1);
+    expect(html).toMatch(/<button type="button" class="details-toggle" id="details-toggle" aria-expanded="false"/);
+  });
+
+  describe('this page card', () => {
+    const card = () => document.getElementById('page-card');
+
+    function stubTabs(reply: unknown): void {
+      vi.stubGlobal('chrome', {
+        runtime: { sendMessage: vi.fn().mockResolvedValue({ ok: true, status: ready }) },
+        tabs: { query: vi.fn().mockResolvedValue([{ id: 7 }]), sendMessage: vi.fn().mockResolvedValue(reply) },
+      });
+    }
+
+    beforeEach(() => {
+      document.body.insertAdjacentHTML('beforeend', '<section id="page-card" data-state="idle"><p id="page-main"></p><p id="page-sub"></p></section>');
+    });
+
+    it('stays idle off a job application so CSS can hide it', async () => {
+      stubTabs({ ok: false });
+      popup = await import('../../extension/popup.js');
+      await flush();
+
+      expect(card()?.getAttribute('data-state')).toBe('idle');
+      expect(document.getElementById('page-main')?.textContent).toBe('No application form on this tab');
+    });
+
+    it('shows the ATS, stage and field counts on a job application', async () => {
+      stubTabs({ ok: true, panel: { ats: 'Greenhouse', stage: 'Application form', fields: 14, mapped: 11, blocked: false, minimized: false } });
+      popup = await import('../../extension/popup.js');
+      await flush();
+
+      expect(card()?.getAttribute('data-state')).toBe('ok');
+      expect(document.getElementById('page-main')?.textContent).toBe('Greenhouse · Application form');
+      expect(document.getElementById('page-sub')?.textContent).toBe('14 fields, 11 mapped');
+    });
+
+    it('flags a step the user has to take over', async () => {
+      stubTabs({ ok: true, panel: { ats: 'Workday', stage: 'Review', fields: 0, mapped: 0, blocked: true, minimized: false } });
+      popup = await import('../../extension/popup.js');
+      await flush();
+
+      expect(card()?.getAttribute('data-state')).toBe('warn');
+      expect(document.getElementById('page-sub')?.textContent).toBe('You take over on this step.');
+    });
+
+    it('hides the card in the stylesheet while idle', () => {
+      expect(readFileSync('extension/popup.css', 'utf8')).toMatch(/\.page\[data-state="idle"\]\s*\{\s*display:\s*none/);
+    });
+  });
+
+  describe('progressive disclosure', () => {
+    function renderDisclosure(): void {
+      document.body.insertAdjacentHTML('beforeend', `
+        <section id="details" data-open="false">
+          <button type="button" id="details-toggle" aria-expanded="false"></button>
+          <span id="details-summary"></span>
+        </section>
+        <div class="row"><strong id="native-bridge"></strong></div>
+        <div data-row="needs-attention"></div>
+        <div data-row="replies-waiting"></div>
+        <div data-row="browser-queue"></div>
+      `);
+    }
+    const open = () => document.getElementById('details')?.getAttribute('data-open');
+
+    it('keeps the debug rows folded in every state and says what is wrong in the summary', async () => {
+      renderDisclosure();
+      const sendMessage = vi.fn().mockResolvedValue({ ok: true, status: ready });
+      stubChrome(sendMessage);
+      popup = await import('../../extension/popup.js');
+      await flush();
+
+      expect(open()).toBe('false');
+      expect(document.querySelector('#details-summary')?.textContent).toBe('All 4 checks passing');
+
+      sendMessage.mockResolvedValue({ ok: true, status: { ...ready, debugger: 'detached', lastError: 'boom' } });
+      await popup.refreshStatus();
+      expect(open()).toBe('false');
+      expect(document.querySelector('#details-summary')?.textContent).toBe('1 of 4 need attention');
+      expect(document.querySelector('#details')?.getAttribute('data-error')).toBe('true');
+      expect(document.querySelector('#status-detail')?.textContent).toBe('Open Debug to see which check failed');
+    });
+
+    it('toggles open and closed and keeps aria-expanded in step', async () => {
+      renderDisclosure();
+      stubChrome(vi.fn().mockResolvedValue({ ok: true, status: ready }));
+      popup = await import('../../extension/popup.js');
+      await flush();
+
+      const toggle = document.getElementById('details-toggle') as HTMLButtonElement;
+      toggle.click();
+      expect(open()).toBe('true');
+      expect(toggle.getAttribute('aria-expanded')).toBe('true');
+      await popup.refreshStatus();
+      expect(open()).toBe('true');
+      toggle.click();
+      expect(open()).toBe('false');
+      expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    });
+
+    it('hides every attention row when nothing needs the user', async () => {
+      renderDisclosure();
+      const status = { ...ready, summary: { ...todaySummary, needsAttention: 0, repliesWaiting: 0, browserQueue: { holding: null, waiting: 0 } } };
+      stubChrome(vi.fn().mockResolvedValue({ ok: true, status }));
+      popup = await import('../../extension/popup.js');
+      await flush();
+
+      for (const key of ['needs-attention', 'replies-waiting', 'browser-queue']) {
+        expect(document.querySelector(`[data-row="${key}"]`)?.hasAttribute('hidden')).toBe(true);
+      }
+      expect(document.body.getAttribute('data-summary')).toBe('ready');
+    });
+
+    it('shows only the attention rows that have something to act on', async () => {
+      renderDisclosure();
+      stubChrome(vi.fn().mockResolvedValue({ ok: true, status: { ...ready, summary: { ...todaySummary, repliesWaiting: 0 } } }));
+      popup = await import('../../extension/popup.js');
+      await flush();
+
+      expect(document.querySelector('[data-row="needs-attention"]')?.hasAttribute('hidden')).toBe(false);
+      expect(document.querySelector('[data-row="replies-waiting"]')?.hasAttribute('hidden')).toBe(true);
+      expect(document.querySelector('[data-row="browser-queue"]')?.hasAttribute('hidden')).toBe(false);
+    });
   });
 });
