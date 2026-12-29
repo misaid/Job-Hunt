@@ -24,9 +24,12 @@ const tokenPath = process.env.JOBHUNT_BRIDGE_TOKEN_PATH ?? defaultTokenPath;
 // The popup needs a few dashboard numbers, but it must never see the dashboard
 // token. This process already lives on the desktop with both credentials, so it
 // reads the dashboard token itself and forwards only the reduced result.
-const dataDir = process.env.LINKEDIN_MCP_DATA_DIR?.trim() || path.join(home, '.local', 'share', 'linkedin-mcp');
+const share = path.join(home, '.local', 'share');
+const legacyDataDir = path.join(share, 'linkedin-mcp');
+const defaultDataDir = !fs.existsSync(path.join(share, 'job-hunt')) && fs.existsSync(legacyDataDir) ? legacyDataDir : path.join(share, 'job-hunt');
+const dataDir = (process.env.JOBHUNT_DATA_DIR ?? process.env.LINKEDIN_MCP_DATA_DIR)?.trim() || defaultDataDir;
 const dashboardTokenPath = process.env.JOBHUNT_BRIDGE_DASHBOARD_TOKEN_PATH ?? path.join(dataDir, 'dashboard-token');
-const dashboardPortRaw = process.env.LINKEDIN_MCP_DASHBOARD_PORT?.trim();
+const dashboardPortRaw = (process.env.JOBHUNT_DASHBOARD_PORT ?? process.env.LINKEDIN_MCP_DASHBOARD_PORT)?.trim();
 const dashboardPort = dashboardPortRaw === undefined || dashboardPortRaw === ''
   ? 8787
   : Number(dashboardPortRaw);

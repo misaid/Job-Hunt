@@ -2,7 +2,7 @@
 
 ## Connect other MCP clients
 
-Claude Code is connected for you by `jobhunt register` ([Connect Claude Code](https://github.com/misaid/linkedin-mcp/blob/main/docs/connect/claude.md)). Every client connects to the one running service over Streamable HTTP with its own bearer token (`jobhunt clients list` prints the token file path, never the token); there is no stdio server. Guides: [Claude Code](https://github.com/misaid/linkedin-mcp/blob/main/docs/connect/claude.md), [Codex](https://github.com/misaid/linkedin-mcp/blob/main/docs/connect/codex.md) and [Muse](https://github.com/misaid/linkedin-mcp/blob/main/docs/connect/muse.md).
+Claude Code is connected for you by `jobhunt register` ([Connect Claude Code](https://github.com/misaid/Job-Hunt/blob/main/docs/connect/claude.md)). Every client connects to the one running service over Streamable HTTP with its own bearer token (`jobhunt clients list` prints the token file path, never the token); there is no stdio server. Guides: [Claude Code](https://github.com/misaid/Job-Hunt/blob/main/docs/connect/claude.md), [Codex](https://github.com/misaid/Job-Hunt/blob/main/docs/connect/codex.md) and [Muse](https://github.com/misaid/Job-Hunt/blob/main/docs/connect/muse.md).
 
 ## Reach the service from other devices over Tailnet
 
@@ -20,17 +20,17 @@ Muse personal app ────────┼─ Tailnet-only HTTPS ─┐
                                                     `- one guarded browser profile
 ```
 
-`jobhunt service install` copies `LINKEDIN_MCP_ALLOWED_HOSTS` and `LINKEDIN_MCP_TAILSCALE_LOGINS` into the unit (see [Environment variables](Background-Service#environment-variables)), so export them in your shell, run `jobhunt service install` again, then publish the port:
+`jobhunt service install` copies `JOBHUNT_ALLOWED_HOSTS` and `JOBHUNT_TAILSCALE_LOGINS` into the unit (see [Environment variables](Background-Service#environment-variables)), so export them in your shell, run `jobhunt service install` again, then publish the port:
 
 ```bash
-export LINKEDIN_MCP_ALLOWED_HOSTS=<host>.<tailnet>.ts.net
+export JOBHUNT_ALLOWED_HOSTS=<host>.<tailnet>.ts.net
 jobhunt service install
 tailscale serve --bg --https=443 http://127.0.0.1:8788
 ```
 
-Guides: [Tailscale Serve and tokens](https://github.com/misaid/linkedin-mcp/blob/main/docs/connect/tailscale-serve.md) (includes a manual laptop to
-desktop checklist), [Claude Code](https://github.com/misaid/linkedin-mcp/blob/main/docs/connect/claude.md), [Codex](https://github.com/misaid/linkedin-mcp/blob/main/docs/connect/codex.md),
-[Muse](https://github.com/misaid/linkedin-mcp/blob/main/docs/connect/muse.md).
+Guides: [Tailscale Serve and tokens](https://github.com/misaid/Job-Hunt/blob/main/docs/connect/tailscale-serve.md) (includes a manual laptop to
+desktop checklist), [Claude Code](https://github.com/misaid/Job-Hunt/blob/main/docs/connect/claude.md), [Codex](https://github.com/misaid/Job-Hunt/blob/main/docs/connect/codex.md),
+[Muse](https://github.com/misaid/Job-Hunt/blob/main/docs/connect/muse.md).
 
 **Security model**
 
@@ -38,8 +38,8 @@ desktop checklist), [Claude Code](https://github.com/misaid/linkedin-mcp/blob/ma
 - Every request needs a per-client bearer token (`claude`, `codex`, `muse`) from `clients.json` (mode 0600).
   Tokens are read on each request, so `npm run clients -- rotate|revoke <name>` applies immediately.
   `list` never prints a token.
-- The `Host` header is checked against loopback plus `LINKEDIN_MCP_ALLOWED_HOSTS`, and optionally the
-  Tailscale login against `LINKEDIN_MCP_TAILSCALE_LOGINS`.
+- The `Host` header is checked against loopback plus `JOBHUNT_ALLOWED_HOSTS`, and optionally the
+  Tailscale login against `JOBHUNT_TAILSCALE_LOGINS`.
 - Every authenticated request is appended to `audit.log` with the client name, method and tool (never the token). Refused requests (401/403/404) are not logged.
 - Muse cannot see or call `send_message`, `send_connection_request`, `auth_status`, `close_overlay`,
   `capture_media`, `export_data`, `import_data` or `update_settings` (it can still read them with

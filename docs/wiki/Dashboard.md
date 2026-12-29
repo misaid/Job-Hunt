@@ -1,10 +1,10 @@
 # Dashboard
 
-The installed service serves it. Run `jobhunt open` to print the address with its token and open it; it is `http://127.0.0.1:8787/` and `LINKEDIN_MCP_DASHBOARD_PORT` moves it. You do not start it by hand.
+The installed service serves it. Run `jobhunt open` to print the address with its token and open it; it is `http://127.0.0.1:8787/` and `JOBHUNT_DASHBOARD_PORT` moves it. You do not start it by hand.
 
-`npm run dashboard` is a standalone variant over the same state file for a checkout with no service. It never opens a browser and uses the same port, so it cannot run while the service is up unless you set `LINKEDIN_MCP_DASHBOARD_PORT` to a free port.
+`npm run dashboard` is a standalone variant over the same state file for a checkout with no service. It never opens a browser and uses the same port, so it cannot run while the service is up unless you set `JOBHUNT_DASHBOARD_PORT` to a free port.
 
-![Board tab: applied jobs as a kanban](https://raw.githubusercontent.com/misaid/linkedin-mcp/main/docs/images/board.png)
+![Board tab: applied jobs as a kanban](https://raw.githubusercontent.com/misaid/Job-Hunt/main/docs/images/board.png)
 
 Tabs (each has its own URL hash, so a reload or the Back button returns you to it,
 including an open campaign or person): **Board** (applied jobs as a kanban or list,
@@ -33,7 +33,7 @@ screen, not the whole table.
 Everything is computed server-side from the store; the page only renders. Access
 requires the token in the URL it prints. The token is stored in `dashboard-token` in the
 data directory, so the URL is stable across restarts and can be bookmarked; set
-`LINKEDIN_MCP_ROTATE_DASHBOARD_TOKEN=1` for one start to issue a new one. The page keeps
+`JOBHUNT_ROTATE_DASHBOARD_TOKEN=1` for one start to issue a new one. The page keeps
 the token for its tab, sends it as a header (never in an API URL, and `?t=` is accepted
 only on reads) and removes it from the address bar. The server also checks the `Host`
 header (loopback and its own port only), requires a matching `Origin` on every write,
@@ -44,19 +44,19 @@ it is not a defence against another program running as you.
 ## Tabs at a glance
 
 ### Outreach
-![Outreach tab](https://raw.githubusercontent.com/misaid/linkedin-mcp/main/docs/images/outreach.png)
+![Outreach tab](https://raw.githubusercontent.com/misaid/Job-Hunt/main/docs/images/outreach.png)
 
 ### Campaigns
-![Campaigns tab](https://raw.githubusercontent.com/misaid/linkedin-mcp/main/docs/images/campaigns.png)
+![Campaigns tab](https://raw.githubusercontent.com/misaid/Job-Hunt/main/docs/images/campaigns.png)
 
 ### People
-![People tab](https://raw.githubusercontent.com/misaid/linkedin-mcp/main/docs/images/people.png)
+![People tab](https://raw.githubusercontent.com/misaid/Job-Hunt/main/docs/images/people.png)
 
 ### Insights
-![Insights tab](https://raw.githubusercontent.com/misaid/linkedin-mcp/main/docs/images/insights.png)
+![Insights tab](https://raw.githubusercontent.com/misaid/Job-Hunt/main/docs/images/insights.png)
 
 ### Settings
-![Settings tab](https://raw.githubusercontent.com/misaid/linkedin-mcp/main/docs/images/settings.png)
+![Settings tab](https://raw.githubusercontent.com/misaid/Job-Hunt/main/docs/images/settings.png)
 
 Settings has four sections: **Limits** (caps, goals, delays, quiet hours), **Prompts** (below), **Variants**, and **Usage & tokens**. What you tune comes first and the read-only numbers last.
 
@@ -69,9 +69,9 @@ The theme follows your system and can be switched from the header. The layout ad
 - Campaign cards stack in one column, and People and the campaign target list show the company under each name.
 - Buttons and filters are at least 40px tall, and form fields are 16px so the phone does not zoom in when you tap one.
 
-![Board tab in dark mode](https://raw.githubusercontent.com/misaid/linkedin-mcp/main/docs/images/board-dark.png)
+![Board tab in dark mode](https://raw.githubusercontent.com/misaid/Job-Hunt/main/docs/images/board-dark.png)
 
-![Outreach tab at phone width](https://raw.githubusercontent.com/misaid/linkedin-mcp/main/docs/images/outreach-phone.png)
+![Outreach tab at phone width](https://raw.githubusercontent.com/misaid/Job-Hunt/main/docs/images/outreach-phone.png)
 
 ## Dashboard actions
 
@@ -176,7 +176,7 @@ The dashboard keeps a small log of what the tools cost, so you can see where tok
 
 **What is never recorded.** Tool arguments and results, message or draft text, people's names, profile data, and the dashboard token. An event says that `search_people` returned about 3,000 tokens, never what it returned.
 
-**Where it lives.** `usage.log` in the data folder (`~/.local/share/linkedin-mcp` unless you set `LINKEDIN_MCP_DATA_DIR`): one JSON line per event, readable only by you. It is trimmed when the server starts. Entries older than 90 days are dropped, and if the file is still over 5 MB only the newest lines are kept. Deleting the file resets the numbers. `mcp_status` reports today's totals too.
+**Where it lives.** `usage.log` in the data folder (`~/.local/share/job-hunt` unless you set `JOBHUNT_DATA_DIR`): one JSON line per event, readable only by you. It is trimmed when the server starts. Entries older than 90 days are dropped, and if the file is still over 5 MB only the newest lines are kept. Deleting the file resets the numbers. `mcp_status` reports today's totals too.
 
 **The Usage pane.** Settings has three sections: Limits, Usage & tokens and Variants. Usage & tokens opens with one sentence (tool-traffic tokens, Claude tokens and cost), then has a Today, 7 days and 30 days switch (the old numbers stay on screen while the new range loads) and four blocks: Claude drafting (calls, input, output and cache tokens, cost, split by purpose, and how many calls reported no usage), MCP tool traffic (tokens sent and returned, the top tools by returned tokens, the tool-definitions size), Browser time (held, waited, slowest actions) and Dashboard actions (count and errors per action). **Export CSV** saves the aggregate rows on screen, not the raw events; those stay in `usage.log`.
 

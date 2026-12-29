@@ -158,7 +158,7 @@ describe('registerTool usage hook', () => {
 
 describe('buildServer usage recording', () => {
   function realDeps(): Deps {
-    return buildStandbyDeps(loadConfig({ LINKEDIN_MCP_DATA_DIR: tmp.dir } as NodeJS.ProcessEnv));
+    return buildStandbyDeps(loadConfig({ JOBHUNT_DATA_DIR: tmp.dir } as NodeJS.ProcessEnv));
   }
   const sessions = (): Extract<UsageEvent, { kind: 'session' }>[] =>
     readUsage(tmp.dir, SINCE).filter((e): e is Extract<UsageEvent, { kind: 'session' }> => e.kind === 'session');

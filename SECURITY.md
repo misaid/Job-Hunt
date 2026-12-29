@@ -1,6 +1,6 @@
 # Security
 
-jobhunt runs on your own machine and drives a LinkedIn session. Treat its data folders as sensitive: `~/.local/share/linkedin-mcp` (or `LINKEDIN_MCP_DATA_DIR`) holds your browser profile, the dashboard token and your outreach history, and `~/.jobhunt` holds your resumes and preferences.
+jobhunt runs on your own machine and drives a LinkedIn session. Treat its data folders as sensitive: `~/.local/share/job-hunt` (or `JOBHUNT_DATA_DIR`) holds your browser profile, the dashboard token and your outreach history, and `~/.jobhunt` holds your resumes and preferences.
 
 - The dashboard and MCP server bind to localhost. The dashboard API needs the `?t=` token printed at startup; do not share that URL.
 - Remote access (Tailscale serve) uses per-client bearer tokens. See `docs/connect/tailscale-serve.md`.

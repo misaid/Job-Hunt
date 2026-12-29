@@ -9,19 +9,19 @@ Client guides: [Claude Code](claude.md), [Codex](codex.md), [Muse](muse.md).
 ## 1. Start the service on the desktop
 
 ```bash
-LINKEDIN_MCP_ALLOWED_HOSTS=<host>.<tailnet>.ts.net npm run serve
+JOBHUNT_ALLOWED_HOSTS=<host>.<tailnet>.ts.net npm run serve
 ```
 
 `<host>.<tailnet>.ts.net` is the desktop's MagicDNS name (shown by `tailscale status` or the
-Tailscale admin console). Without `LINKEDIN_MCP_ALLOWED_HOSTS` only loopback `Host` headers are
+Tailscale admin console). Without `JOBHUNT_ALLOWED_HOSTS` only loopback `Host` headers are
 accepted, so requests that arrive through Tailscale get a 403.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `LINKEDIN_MCP_HTTP_PORT` | `8788` | Loopback port of the MCP endpoint |
-| `LINKEDIN_MCP_ALLOWED_HOSTS` | empty | Comma-separated extra `Host` names to accept, e.g. `<host>.<tailnet>.ts.net` |
-| `LINKEDIN_MCP_TAILSCALE_LOGINS` | empty | Comma-separated Tailscale logins. When set, a request must carry a matching `Tailscale-User-Login` header, which is expected to be added by Tailscale Serve (not verified here) |
-| `LINKEDIN_MCP_DATA_DIR` | `~/.local/share/linkedin-mcp` | State, tokens, audit log |
+| `JOBHUNT_HTTP_PORT` | `8788` | Loopback port of the MCP endpoint |
+| `JOBHUNT_ALLOWED_HOSTS` | empty | Comma-separated extra `Host` names to accept, e.g. `<host>.<tailnet>.ts.net` |
+| `JOBHUNT_TAILSCALE_LOGINS` | empty | Comma-separated Tailscale logins. When set, a request must carry a matching `Tailscale-User-Login` header, which is expected to be added by Tailscale Serve (not verified here) |
+| `JOBHUNT_DATA_DIR` | `~/.local/share/job-hunt` | State, tokens, audit log |
 
 `serve` must own the browser lock. If another `serve` holds it, `serve` prints
 who holds it and exits.
@@ -37,7 +37,7 @@ tailscale serve status
 `http://127.0.0.1:8788`. To stop publishing: `tailscale serve reset`. Do not use `tailscale funnel`;
 that exposes the service to the public internet.
 
-If you changed `LINKEDIN_MCP_HTTP_PORT`, use the same port in the command. HTTPS must be enabled for
+If you changed `JOBHUNT_HTTP_PORT`, use the same port in the command. HTTPS must be enabled for
 your Tailnet (Tailscale admin console, DNS page).
 
 The MCP URL is `https://<host>.<tailnet>.ts.net/mcp`.
@@ -45,7 +45,7 @@ The MCP URL is `https://<host>.<tailnet>.ts.net/mcp`.
 ### The dashboard is not published by default
 
 The command above publishes only the MCP port. The dashboard keeps listening on loopback and is not
-reachable from other devices. Its port is the first free one starting at `LINKEDIN_MCP_DASHBOARD_PORT`
+reachable from other devices. Its port is the first free one starting at `JOBHUNT_DASHBOARD_PORT`
 (default 8787); `serve` prints it at startup (`jobhunt serve: dashboard on http://127.0.0.1:<port>/`).
 
 To reach the dashboard from the laptop too, one layout is a path split on the same HTTPS name, with the
@@ -58,7 +58,7 @@ tailscale serve --bg --https=443 --set-path /mcp http://127.0.0.1:8788/mcp
 tailscale serve --bg --https=443 http://127.0.0.1:<dashboard port>
 ```
 
-The dashboard checks the `Host` header against `LINKEDIN_MCP_ALLOWED_HOSTS`, and those extra hosts must
+The dashboard checks the `Host` header against `JOBHUNT_ALLOWED_HOSTS`, and those extra hosts must
 match `Host` exactly, with no port. So the dashboard only works through the default HTTPS port: with
 `--https=8443` the browser sends `Host: <host>.<tailnet>.ts.net:8443`, which matches no extra host, and the
 dashboard answers 403. (The MCP endpoint ignores the port in `Host`, so it is not affected.)
@@ -67,7 +67,7 @@ Open the dashboard with `?t=<token>`, reading the token from `<dataDir>/dashboar
 ## 3. Client tokens
 
 Each client (`claude`, `codex`, `muse`) has its own token in `clients.json` in the data directory
-(by default `~/.local/share/linkedin-mcp/clients.json`, mode 0600 inside a 0700 directory). It is
+(by default `~/.local/share/job-hunt/clients.json`, mode 0600 inside a 0700 directory). It is
 created on first `serve`. The server re-reads it on every request, so changes take effect at once
 without a restart.
 
@@ -105,7 +105,7 @@ synthetic requests. Tailscale's own header and `Host` behaviour was **not tested
 on real devices:
 
 1. On the desktop: `tailscale status` shows it online.
-2. Desktop: `LINKEDIN_MCP_ALLOWED_HOSTS=<host>.<tailnet>.ts.net npm run serve`; the log prints the
+2. Desktop: `JOBHUNT_ALLOWED_HOSTS=<host>.<tailnet>.ts.net npm run serve`; the log prints the
    loopback endpoint and the `tailscale serve` command.
 3. Desktop: `tailscale serve --bg --https=443 http://127.0.0.1:8788`, then `tailscale serve status`.
 4. Laptop (on the Tailnet): `curl -i https://<host>.<tailnet>.ts.net/mcp` returns 401.
@@ -113,7 +113,7 @@ on real devices:
    `list_scheduled_tasks`.
 6. Laptop: with a wrong token, the client is refused (401). From a device that is not on the Tailnet,
    the URL does not resolve or connect.
-7. Optional: set `LINKEDIN_MCP_TAILSCALE_LOGINS=<you@example.com>`, restart `serve`, and confirm the
+7. Optional: set `JOBHUNT_TAILSCALE_LOGINS=<you@example.com>`, restart `serve`, and confirm the
    client still works. If it gets 403, Tailscale is not sending the header you expect; unset the
    variable and rely on the Tailnet ACL plus tokens.
 8. Laptop: set a note on a person with `set_person_note`, then read it from Codex or Muse.
@@ -126,8 +126,8 @@ on real devices:
 
 - **401**: missing, wrong, revoked or rotated token, or the header is not exactly `Authorization: Bearer <token>`.
   Also returned if `clients.json` is unreadable; the server logs that once.
-- **403**: the `Host` is not allowed (set `LINKEDIN_MCP_ALLOWED_HOSTS` to the exact MagicDNS name and
-  restart), or `LINKEDIN_MCP_TAILSCALE_LOGINS` is set and the `Tailscale-User-Login` header is missing or not listed.
+- **403**: the `Host` is not allowed (set `JOBHUNT_ALLOWED_HOSTS` to the exact MagicDNS name and
+  restart), or `JOBHUNT_TAILSCALE_LOGINS` is set and the `Tailscale-User-Login` header is missing or not listed.
 - **Connection refused or timeout**: the desktop is asleep or offline, `serve` is not running, or
   `tailscale serve status` shows nothing. Re-run the `tailscale serve` command.
 - **`serve` exits with "lock is held"**: another service owns the browser. Stop it and start

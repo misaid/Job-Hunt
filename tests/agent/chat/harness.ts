@@ -11,7 +11,7 @@ import type { TraceSink } from '../../../src/agent/chat/loop.js';
 export function tempDeps(dirName = 'chat-guards-'): { dir: string; deps: Deps } {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), dirName));
   const config = loadConfig({
-    LINKEDIN_MCP_DATA_DIR: path.join(dir, 'data'),
+    JOBHUNT_DATA_DIR: path.join(dir, 'data'),
     JOBHUNT_DIR: path.join(dir, 'jobhunt'),
     JOBHUNT_REQUIRE_HUMANIZER: '1',
   });

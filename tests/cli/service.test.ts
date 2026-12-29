@@ -146,7 +146,7 @@ describe('ServiceManager on linux', () => {
     const io = fakeIo({ home, env: { USER: 'ada' } });
     await linux(io, makeSpec({ env: { PATH: '/usr/bin', JOBHUNT_DIR: '/a' } })).install();
     expect(await linux(io, makeSpec({ env: { PATH: '/usr/bin', JOBHUNT_DIR: '/a' } })).status()).toMatchObject({ pathMatches: true });
-    for (const env of [{ PATH: '/usr/bin', JOBHUNT_DIR: '/b' }, { PATH: '/usr/bin', JOBHUNT_DIR: '/a', LINKEDIN_MCP_HTTP_PORT: '1' }]) {
+    for (const env of [{ PATH: '/usr/bin', JOBHUNT_DIR: '/b' }, { PATH: '/usr/bin', JOBHUNT_DIR: '/a', JOBHUNT_HTTP_PORT: '1' }]) {
       const status = await linux(io, makeSpec({ env })).status();
       expect(status.pathMatches).toBe(false);
       expect(status.detail).toContain("the installed unit's program path or environment differs from the current settings");
@@ -263,7 +263,7 @@ describe('ServiceManager on macOS: environment drift', () => {
     const base = { PATH: '/usr/bin', JOBHUNT_DIR: '/a' };
     await mac(io, makeSpec({ env: base })).install();
     expect(await mac(io, makeSpec({ env: base })).status()).toMatchObject({ pathMatches: true });
-    for (const env of [{ PATH: '/usr/bin', JOBHUNT_DIR: '/b' }, { ...base, LINKEDIN_MCP_HTTP_PORT: '1' }]) {
+    for (const env of [{ PATH: '/usr/bin', JOBHUNT_DIR: '/b' }, { ...base, JOBHUNT_HTTP_PORT: '1' }]) {
       const status = await mac(io, makeSpec({ env })).status();
       expect(status.pathMatches).toBe(false);
       expect(status.detail).toContain("the installed unit's program path or environment differs from the current settings");
@@ -304,7 +304,7 @@ describe('install without a build', () => {
   });
 
   it('jobhunt service install surfaces it as an error and runs nothing', async () => {
-    const io = fakeIo({ home, env: { USER: 'ada', LINKEDIN_MCP_DATA_DIR: path.join(home, 'data') } });
+    const io = fakeIo({ home, env: { USER: 'ada', JOBHUNT_DATA_DIR: path.join(home, 'data') } });
     await expect(createServiceCommand({ entryExists: () => false })(['install'], io)).rejects.toThrow(/npm run build/);
     expect(io.calls).toEqual([]);
   });
@@ -334,29 +334,29 @@ describe('buildServiceSpec', () => {
     const root = path.join(home, 'pkg');
     fs.mkdirSync(path.join(root, dir, 'cli'), { recursive: true });
     fs.writeFileSync(path.join(root, 'package.json'), '{}');
-    const spec = buildServiceSpec(fakeIo({ home, env: { LINKEDIN_MCP_DATA_DIR: '/d' } }), '/usr/bin/node', path.join(root, dir, 'cli', file));
+    const spec = buildServiceSpec(fakeIo({ home, env: { JOBHUNT_DATA_DIR: '/d' } }), '/usr/bin/node', path.join(root, dir, 'cli', file));
     expect(spec.workingDir).toBe(root);
     expect(spec.entry).toBe(path.join(root, 'dist', 'serve.js'));
   });
 
   it('resolves dist/serve.js beside the CLI and keeps only the env the service needs', () => {
-    const io = fakeIo({ home, env: { LINKEDIN_MCP_DATA_DIR: '/data/x', PATH: '/bin', SECRET: 'no', LINKEDIN_MCP_DASHBOARD_PORT: '9000' } });
+    const io = fakeIo({ home, env: { JOBHUNT_DATA_DIR: '/data/x', PATH: '/bin', SECRET: 'no', JOBHUNT_DASHBOARD_PORT: '9000' } });
     const spec = buildServiceSpec(io);
     expect(spec.nodePath).toBe(process.execPath);
     expect(spec.entry).toBe(path.join(spec.workingDir, 'dist', 'serve.js'));
     expect(fs.existsSync(path.join(spec.workingDir, 'package.json'))).toBe(true);
-    expect(spec.env).toEqual({ LINKEDIN_MCP_DATA_DIR: '/data/x', LINKEDIN_MCP_DASHBOARD_PORT: '9000', PATH: '/bin' });
+    expect(spec.env).toEqual({ JOBHUNT_DATA_DIR: '/data/x', JOBHUNT_DASHBOARD_PORT: '9000', PATH: '/bin' });
     expect(spec.logPath).toBe(path.join('/data/x', 'logs', 'service.log'));
   });
 
   const FORWARDED = {
     PATH: '/bin',
-    LINKEDIN_MCP_DATA_DIR: '/data/x',
-    LINKEDIN_MCP_DASHBOARD_PORT: '9000',
-    LINKEDIN_MCP_HTTP_PORT: '9001',
-    LINKEDIN_MCP_BROWSER_WAIT_MS: '5000',
-    LINKEDIN_MCP_ALLOWED_HOSTS: 'box.tail1234.ts.net',
-    LINKEDIN_MCP_TAILSCALE_LOGINS: 'ada@example.com',
+    JOBHUNT_DATA_DIR: '/data/x',
+    JOBHUNT_DASHBOARD_PORT: '9000',
+    JOBHUNT_HTTP_PORT: '9001',
+    JOBHUNT_BROWSER_WAIT_MS: '5000',
+    JOBHUNT_ALLOWED_HOSTS: 'box.tail1234.ts.net',
+    JOBHUNT_TAILSCALE_LOGINS: 'ada@example.com',
     JOBHUNT_DIR: '/jh',
     JOBHUNT_REQUIRE_HUMANIZER: '0',
   };
@@ -366,7 +366,7 @@ describe('buildServiceSpec', () => {
   });
 
   it('never forwards the token rotation switch or an unrelated variable', () => {
-    const env = { ...FORWARDED, LINKEDIN_MCP_ROTATE_DASHBOARD_TOKEN: '1', AWS_SECRET_ACCESS_KEY: 'x', LINKEDIN_MCP_OTHER: 'y' };
+    const env = { ...FORWARDED, JOBHUNT_ROTATE_DASHBOARD_TOKEN: '1', AWS_SECRET_ACCESS_KEY: 'x', JOBHUNT_OTHER: 'y' };
     const spec = buildServiceSpec(fakeIo({ home, env }));
     expect(spec.env).toEqual(FORWARDED);
     for (const unit of [renderSystemdUnit(spec), renderLaunchdPlist(spec)]) {
@@ -382,17 +382,17 @@ describe('buildServiceSpec', () => {
   });
 
   it('skips allowlisted variables that are empty', () => {
-    const spec = buildServiceSpec(fakeIo({ home, env: { LINKEDIN_MCP_DATA_DIR: '/d', JOBHUNT_DIR: '', LINKEDIN_MCP_HTTP_PORT: '' } }));
-    expect(spec.env).toEqual({ LINKEDIN_MCP_DATA_DIR: '/d' });
+    const spec = buildServiceSpec(fakeIo({ home, env: { JOBHUNT_DATA_DIR: '/d', JOBHUNT_DIR: '', JOBHUNT_HTTP_PORT: '' } }));
+    expect(spec.env).toEqual({ JOBHUNT_DATA_DIR: '/d' });
   });
 
   it.each([
     ['JOBHUNT_REQUIRE_HUMANIZER', 'maybe', /JOBHUNT_REQUIRE_HUMANIZER/],
-    ['LINKEDIN_MCP_HTTP_PORT', 'abc', /LINKEDIN_MCP_HTTP_PORT/],
-    ['LINKEDIN_MCP_BROWSER_WAIT_MS', '-3', /LINKEDIN_MCP_BROWSER_WAIT_MS/],
-    ['LINKEDIN_MCP_DASHBOARD_PORT', '99999', /LINKEDIN_MCP_DASHBOARD_PORT/],
+    ['JOBHUNT_HTTP_PORT', 'abc', /JOBHUNT_HTTP_PORT/],
+    ['JOBHUNT_BROWSER_WAIT_MS', '-3', /JOBHUNT_BROWSER_WAIT_MS/],
+    ['JOBHUNT_DASHBOARD_PORT', '99999', /JOBHUNT_DASHBOARD_PORT/],
   ])('install throws on a bad %s before writing a file or running a command', async (key, bad, message) => {
-    const io = fakeIo({ home, env: { USER: 'ada', LINKEDIN_MCP_DATA_DIR: path.join(home, 'data'), [key]: bad } });
+    const io = fakeIo({ home, env: { USER: 'ada', JOBHUNT_DATA_DIR: path.join(home, 'data'), [key]: bad } });
     await expect(createServiceCommand({ entryExists: () => true })(['install'], io)).rejects.toThrow(message);
     expect(io.calls).toEqual([]);
     expect(fs.existsSync(servicePaths('linux', home).unitPath)).toBe(false);
@@ -400,8 +400,8 @@ describe('buildServiceSpec', () => {
   });
 
   it('omits unset variables', () => {
-    const spec = buildServiceSpec(fakeIo({ home, env: { LINKEDIN_MCP_DATA_DIR: '/d' } }));
-    expect(spec.env).toEqual({ LINKEDIN_MCP_DATA_DIR: '/d' });
+    const spec = buildServiceSpec(fakeIo({ home, env: { JOBHUNT_DATA_DIR: '/d' } }));
+    expect(spec.env).toEqual({ JOBHUNT_DATA_DIR: '/d' });
   });
 });
 
@@ -418,7 +418,7 @@ describe('jobhunt service command', () => {
   });
 
   it('install runs through the manager', async () => {
-    const io = fakeIo({ home, env: { USER: 'ada', LINKEDIN_MCP_DATA_DIR: path.join(home, 'data') } });
+    const io = fakeIo({ home, env: { USER: 'ada', JOBHUNT_DATA_DIR: path.join(home, 'data') } });
     expect(await createServiceCommand({ entryExists: () => true })(['install'], io)).toBe(0);
     expect(fs.existsSync(servicePaths('linux', home).unitPath)).toBe(true);
     expect(cmdLines(io)[0]).toBe('systemctl --user daemon-reload');
@@ -428,7 +428,7 @@ describe('jobhunt service command', () => {
     const data = path.join(home, 'data');
     fs.mkdirSync(path.join(data, 'logs'), { recursive: true });
     fs.writeFileSync(path.join(data, 'logs', 'service.log'), 'a\nb\nc\nd\n');
-    const io = fakeIo({ home, env: { LINKEDIN_MCP_DATA_DIR: data } });
+    const io = fakeIo({ home, env: { JOBHUNT_DATA_DIR: data } });
     expect(await runCli(['service', 'logs', '-n', '2'], io)).toBe(0);
     expect(io.outLines).toEqual(['c', 'd']);
   });
@@ -439,7 +439,7 @@ describe('jobhunt service command', () => {
   });
 
   it('status prints installed, running and the unit path', async () => {
-    const io = fakeIo({ home, env: { USER: 'ada', LINKEDIN_MCP_DATA_DIR: path.join(home, 'data') }, run: (_c, args) => (args.includes('is-active') ? { code: 0, stdout: 'active\n', stderr: '' } : ok) });
+    const io = fakeIo({ home, env: { USER: 'ada', JOBHUNT_DATA_DIR: path.join(home, 'data') }, run: (_c, args) => (args.includes('is-active') ? { code: 0, stdout: 'active\n', stderr: '' } : ok) });
     await createServiceCommand({ entryExists: () => true })(['install'], io);
     io.outLines.length = 0;
     expect(await runCli(['service', 'status'], io)).toBe(0);

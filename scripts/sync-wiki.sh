@@ -4,7 +4,7 @@
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 dir="${1:-$(mktemp -d)/wiki}"
-[ -d "$dir/.git" ] || git clone "https://github.com/misaid/linkedin-mcp.wiki.git" "$dir"
+[ -d "$dir/.git" ] || git clone "https://github.com/misaid/Job-Hunt.wiki.git" "$dir"
 find "$dir" -maxdepth 1 -name '*.md' -delete
 cp "$root"/docs/wiki/*.md "$dir"/
 rm "$dir/README.md"

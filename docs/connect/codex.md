@@ -6,9 +6,9 @@ have the `codex` token from `clients.json`.
 Codex reads the bearer token from an environment variable, so the token is not written to its config.
 
 ```bash
-export LINKEDIN_MCP_CODEX_TOKEN=<token>      # put this in your shell profile
+export JOBHUNT_CODEX_TOKEN=<token>      # put this in your shell profile
 codex mcp add linkedin-outreach --url https://<host>.<tailnet>.ts.net/mcp \
-  --bearer-token-env-var LINKEDIN_MCP_CODEX_TOKEN
+  --bearer-token-env-var JOBHUNT_CODEX_TOKEN
 ```
 
 This writes an entry like this to `~/.codex/config.toml`:
@@ -16,7 +16,7 @@ This writes an entry like this to `~/.codex/config.toml`:
 ```toml
 [mcp_servers.linkedin-outreach]
 url = "https://<host>.<tailnet>.ts.net/mcp"
-bearer_token_env_var = "LINKEDIN_MCP_CODEX_TOKEN"
+bearer_token_env_var = "JOBHUNT_CODEX_TOKEN"
 ```
 
 Verification status: the `codex mcp add --url ... --bearer-token-env-var ...` options were confirmed
@@ -35,7 +35,7 @@ also run `codex mcp list` first. A note saved through Claude Code (`set_person_n
 ## Troubleshooting
 
 - **401**: the variable is unset in Codex's environment, or the token was rotated or revoked.
-- **403**: set `LINKEDIN_MCP_ALLOWED_HOSTS=<host>.<tailnet>.ts.net` on the desktop and restart `serve`; or the
+- **403**: set `JOBHUNT_ALLOWED_HOSTS=<host>.<tailnet>.ts.net` on the desktop and restart `serve`; or the
   Tailscale login allowlist excludes you.
 - **Cannot connect**: desktop asleep or offline, `serve` not running, or Tailscale Serve not running.
 - **Standby or lock errors on browser tools**: another MCP holds the browser lock.

@@ -13,17 +13,17 @@ import { loadOrCreateDashboardToken } from '../../src/dashboard/token.js';
 import { runtime, resetRuntimeForTests } from '../../src/runtime/runtime.js';
 
 const dirs: string[] = [];
-const prev = process.env.LINKEDIN_MCP_DATA_DIR;
+const prev = process.env.JOBHUNT_DATA_DIR;
 afterEach(() => {
-  if (prev === undefined) delete process.env.LINKEDIN_MCP_DATA_DIR;
-  else process.env.LINKEDIN_MCP_DATA_DIR = prev;
+  if (prev === undefined) delete process.env.JOBHUNT_DATA_DIR;
+  else process.env.JOBHUNT_DATA_DIR = prev;
   for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true, force: true });
 });
 
 async function listTools(client?: ClientName): Promise<string[]> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'policy-'));
   dirs.push(dir);
-  process.env.LINKEDIN_MCP_DATA_DIR = dir;
+  process.env.JOBHUNT_DATA_DIR = dir;
   const server = buildServer(buildStandbyDeps(loadConfig()), { client });
   const mcp = new Client({ name: 'test-client', version: '0.0.0' });
   const [a, b] = InMemoryTransport.createLinkedPair();
@@ -39,7 +39,7 @@ async function listTools(client?: ClientName): Promise<string[]> {
 async function statusText(client?: ClientName): Promise<{ text: string; token: string }> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'policy-status-'));
   dirs.push(dir);
-  process.env.LINKEDIN_MCP_DATA_DIR = dir;
+  process.env.JOBHUNT_DATA_DIR = dir;
   const token = loadOrCreateDashboardToken(dir);
   expect(fs.readFileSync(path.join(dir, 'dashboard-token'), 'utf8').trim()).toBe(token);
   resetRuntimeForTests();

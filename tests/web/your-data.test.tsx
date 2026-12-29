@@ -17,7 +17,7 @@ const ME: MePayload = {
   connections: { mcpClients: ['claude', 'codex'], dashboardToken: true, linkedinBrowserProfile: true },
   logs: [{ name: 'usage.log', bytes: 2048 }],
   backups: { count: 40, bytes: 5_000_000 },
-  locations: { data: '/home/me/.local/share/linkedin-mcp', jobhunt: '/home/me/.jobhunt' },
+  locations: { data: '/home/me/.local/share/job-hunt', jobhunt: '/home/me/.jobhunt' },
 };
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });

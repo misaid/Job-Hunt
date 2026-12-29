@@ -29,7 +29,7 @@ function hooks(overrides: Partial<ServeHooks> = {}) {
   };
   calls.startScheduler.mockImplementation(() => calls.stopScheduler);
   const h: ServeHooks = {
-    config: loadConfig({ LINKEDIN_MCP_DATA_DIR: tmp.dir }),
+    config: loadConfig({ JOBHUNT_DATA_DIR: tmp.dir }),
     installSignals: false,
     acquire: async () => ({ status: 'acquired', lock: { release, touch() {}, setBusy() {}, setDashboardUrl() {} } }),
     activate: calls.activate,

@@ -29,9 +29,9 @@ describe('resolveDashboardPort', () => {
   });
 
   it('accepts an override and rejects nonsense', () => {
-    expect(resolveDashboardPort({ LINKEDIN_MCP_DASHBOARD_PORT: '9001' })).toBe(9001);
-    expect(() => resolveDashboardPort({ LINKEDIN_MCP_DASHBOARD_PORT: 'seven' })).toThrow(/port number/);
-    expect(() => resolveDashboardPort({ LINKEDIN_MCP_DASHBOARD_PORT: '70000' })).toThrow(/between 1 and 65535/);
+    expect(resolveDashboardPort({ JOBHUNT_DASHBOARD_PORT: '9001' })).toBe(9001);
+    expect(() => resolveDashboardPort({ JOBHUNT_DASHBOARD_PORT: 'seven' })).toThrow(/port number/);
+    expect(() => resolveDashboardPort({ JOBHUNT_DASHBOARD_PORT: '70000' })).toThrow(/between 1 and 65535/);
   });
 });
 

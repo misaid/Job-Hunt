@@ -73,16 +73,16 @@ describe('resources', () => {
   it('serves today, approvals, and profile as JSON', async () => {
     const { person } = seed();
     const { resources } = fakeServer();
-    const today = await resources.get('today')!.cb(new URL('linkedin-mcp://today'));
+    const today = await resources.get('today')!.cb(new URL('jobhunt://today'));
     expect(JSON.parse(today.contents[0]!.text).groups).toHaveLength(6);
 
-    const approvals = await resources.get('approvals')!.cb(new URL('linkedin-mcp://approvals'));
+    const approvals = await resources.get('approvals')!.cb(new URL('jobhunt://approvals'));
     expect(JSON.parse(approvals.contents[0]!.text)).toEqual({ approvals: [] });
 
     await saveMyProfile(deps, {
       headline: 'Engineer', summary: 'Builds.', skills: [], targetRoles: [], proofPoints: [],
     });
-    const profile = await resources.get('profile')!.cb(new URL('linkedin-mcp://profile'));
+    const profile = await resources.get('profile')!.cb(new URL('jobhunt://profile'));
     expect(JSON.parse(profile.contents[0]!.text).profile.headline).toBe('Engineer');
     expect(deps.store.getPerson(person.id).name).toBe('Dana Reed');
   });

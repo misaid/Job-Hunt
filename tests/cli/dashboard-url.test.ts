@@ -36,7 +36,7 @@ describe('jobhunt open', () => {
 
   it('prints the URL and launches xdg-open on linux', async () => {
     fs.writeFileSync(path.join(tmp.dir, 'dashboard-token'), 'tok\n');
-    const io = fakeIo({ platform: 'linux', env: { LINKEDIN_MCP_DATA_DIR: tmp.dir } });
+    const io = fakeIo({ platform: 'linux', env: { JOBHUNT_DATA_DIR: tmp.dir } });
     expect(await runCli(['open'], io)).toBe(0);
     expect(io.outLines.join('\n')).toContain('http://127.0.0.1:8787/?t=tok');
     expect(io.calls).toEqual([{ cmd: 'xdg-open', args: ['http://127.0.0.1:8787/?t=tok'] }]);
@@ -44,20 +44,20 @@ describe('jobhunt open', () => {
 
   it('launches open on macOS and uses the configured dashboard port', async () => {
     fs.writeFileSync(path.join(tmp.dir, 'dashboard-token'), 'tok\n');
-    const io = fakeIo({ platform: 'darwin', env: { LINKEDIN_MCP_DATA_DIR: tmp.dir, LINKEDIN_MCP_DASHBOARD_PORT: '9001' } });
+    const io = fakeIo({ platform: 'darwin', env: { JOBHUNT_DATA_DIR: tmp.dir, JOBHUNT_DASHBOARD_PORT: '9001' } });
     expect(await runCli(['open'], io)).toBe(0);
     expect(io.calls).toEqual([{ cmd: 'open', args: ['http://127.0.0.1:9001/?t=tok'] }]);
   });
 
   it('still succeeds when the opener cannot be started', async () => {
     fs.writeFileSync(path.join(tmp.dir, 'dashboard-token'), 'tok\n');
-    const io = fakeIo({ env: { LINKEDIN_MCP_DATA_DIR: tmp.dir }, run: () => { throw new Error('ENOENT'); } });
+    const io = fakeIo({ env: { JOBHUNT_DATA_DIR: tmp.dir }, run: () => { throw new Error('ENOENT'); } });
     expect(await runCli(['open'], io)).toBe(0);
     expect(io.outLines.join('\n')).toContain('?t=tok');
   });
 
   it('prints a hint and exits 1 when there is no token yet', async () => {
-    const io = fakeIo({ env: { LINKEDIN_MCP_DATA_DIR: tmp.dir } });
+    const io = fakeIo({ env: { JOBHUNT_DATA_DIR: tmp.dir } });
     expect(await runCli(['open'], io)).toBe(1);
     expect(io.errLines.join('\n')).toContain('jobhunt service start');
     expect(io.calls).toEqual([]);
@@ -65,7 +65,7 @@ describe('jobhunt open', () => {
 
   it('does not launch a browser on platforms without an opener', async () => {
     fs.writeFileSync(path.join(tmp.dir, 'dashboard-token'), 'tok\n');
-    const io = fakeIo({ platform: 'win32', env: { LINKEDIN_MCP_DATA_DIR: tmp.dir } });
+    const io = fakeIo({ platform: 'win32', env: { JOBHUNT_DATA_DIR: tmp.dir } });
     expect(await runCli(['open'], io)).toBe(0);
     expect(io.calls).toEqual([]);
   });
@@ -74,7 +74,7 @@ describe('jobhunt open', () => {
     vi.useFakeTimers();
     try {
       fs.writeFileSync(path.join(tmp.dir, 'dashboard-token'), 'tok\n');
-      const io = fakeIo({ env: { LINKEDIN_MCP_DATA_DIR: tmp.dir }, run: () => new Promise(() => {}) });
+      const io = fakeIo({ env: { JOBHUNT_DATA_DIR: tmp.dir }, run: () => new Promise(() => {}) });
       let done = false;
       const result = openCommand([], io).then((code) => { done = true; return code; });
       await vi.advanceTimersByTimeAsync(1000);
@@ -90,7 +90,7 @@ describe('jobhunt open', () => {
 
   it('returns 0 when the opener rejects', async () => {
     fs.writeFileSync(path.join(tmp.dir, 'dashboard-token'), 'tok\n');
-    const io = fakeIo({ env: { LINKEDIN_MCP_DATA_DIR: tmp.dir }, run: () => Promise.reject(new Error('spawn xdg-open ENOENT')) });
+    const io = fakeIo({ env: { JOBHUNT_DATA_DIR: tmp.dir }, run: () => Promise.reject(new Error('spawn xdg-open ENOENT')) });
     expect(await openCommand([], io)).toBe(0);
   });
 });

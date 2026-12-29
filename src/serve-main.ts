@@ -147,7 +147,7 @@ export async function runServe(hooks: ServeHooks = {}): Promise<void> {
     const dashboard = withoutDashboardToken(runtime.dashboardUrl());
     if (dashboard) log(`jobhunt serve: dashboard on ${dashboard} (loopback; open it with ?t=<token> from ${config.dataDir}/dashboard-token)`);
     log(`Per-client bearer tokens are in ${clientsPath(config.dataDir)} (mode 0600). Token values are never printed; read or rotate them there.`);
-    if (config.serve.allowedHosts.length === 0) log('LINKEDIN_MCP_ALLOWED_HOSTS is not set: only loopback Host headers are accepted. Set it to your tailnet name before using Tailscale Serve.');
+    if (config.serve.allowedHosts.length === 0) log('JOBHUNT_ALLOWED_HOSTS is not set: only loopback Host headers are accepted. Set it to your tailnet name before using Tailscale Serve.');
   } catch (err) {
     log(`jobhunt serve: startup failed: ${safeMessage(err)}`);
     await shutdown(1);

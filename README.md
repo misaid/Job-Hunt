@@ -8,7 +8,7 @@
   <a href="#quick-start"><b>Quick start</b></a> ·
   <a href="#screenshots">Screenshots</a> ·
   <a href="#example-prompts">Example prompts</a> ·
-  <a href="https://github.com/misaid/linkedin-mcp/wiki">Docs</a> ·
+  <a href="https://github.com/misaid/Job-Hunt/wiki">Docs</a> ·
   <a href="#credits">Credits</a>
 </p>
 
@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/misaid/linkedin-mcp/actions"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/misaid/linkedin-mcp/ci.yml?branch=main&label=CI"></a>
+  <a href="https://github.com/misaid/Job-Hunt/actions"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/misaid/Job-Hunt/ci.yml?branch=main&label=CI"></a>
   <img alt="License" src="https://img.shields.io/badge/license-MIT-blue">
   <img alt="Platforms" src="https://img.shields.io/badge/service-Linux%20%C2%B7%20macOS-lightgrey">
   <img alt="Built with" src="https://img.shields.io/badge/built%20with-TypeScript%20%C2%B7%20MCP%20%C2%B7%20React-orange">
@@ -39,7 +39,7 @@ handles LinkedIn outreach. You approve every message and press Submit yourself.
   text, and refuses to send if the text changed. An outcome that is unknown is
   never retried; you check LinkedIn yourself.
 - **Local first.** Jobs, people, campaigns and drafts live in a SQLite file in the
-  data directory (`~/.local/share/linkedin-mcp` by default). The dashboard reads from
+  data directory (`~/.local/share/job-hunt` by default). The dashboard reads from
   it. Nothing leaves your machine except the requests you approve and, if you turn on
   chat, the conversation and the tool results the chat sends to OpenRouter.
 - **Low volume by design.** Hard caps of 10 connection requests a day and 40 a
@@ -150,7 +150,7 @@ The dashboard has a Chat tab and a corner buddy on the other tabs. They talk to 
 - **Replay test.** `tests/agent/chat/replay.test.ts` replays `tests/agent/chat/fixtures/draft-followups.trace.jsonl` through the loop and both guards against a seeded store, with no network. It checks the drafts, the change log and the trace. A second test in the same file scripts a `send_message` call and checks that it is refused and nothing is sent. The `max_steps` and `max_spend` stops are tested in `tests/agent/chat/loop.test.ts`. The fixture came from a hand-written model script, not a live model. Re-record it with `UPDATE_CHAT_FIXTURE=1 npx vitest run tests/agent/chat/replay.test.ts`.
 - **Connecting.** In Settings, Chat connection (`src/web/views/ChatConnectionCard.tsx`), paste an OpenRouter key and pick a model. The key is written to `<data dir>/openrouter-key` with mode 0600. The API (`src/dashboard/chat-api.ts`) returns only whether a key exists and its last four characters, and it accepts or tests a key only on a `localhost` or `127.0.0.1` address, not through Tailscale or another host name.
 
-The data dir is `~/.local/share/linkedin-mcp`, or `LINKEDIN_MCP_DATA_DIR` if set.
+The data dir is `~/.local/share/job-hunt`, or `JOBHUNT_DATA_DIR` if set.
 
 ## Quick start
 
@@ -159,7 +159,7 @@ You need Node 22.13 or newer and [Claude Code](https://claude.com/claude-code). 
 1. In Claude Code, add the plugin:
 
    ```
-   /plugin marketplace add misaid/linkedin-mcp
+   /plugin marketplace add misaid/Job-Hunt
    /plugin install jobhunt@jobhunt
    ```
 
@@ -173,7 +173,7 @@ You need Node 22.13 or newer and [Claude Code](https://claude.com/claude-code). 
 
    The extension pins the LinkedIn tab it drives and reuses it after a restart. It treats any pinned LinkedIn tab as its own, so leave your own LinkedIn tabs unpinned. If you used an earlier version, reload the extension, close the old `jobhunt` tab group and delete any saved `jobhunt` groups.
 
-3. Check it worked: `node "${CLAUDE_PLUGIN_ROOT}/dist/cli-main.js" doctor` (or `jobhunt doctor` if the command is on your PATH) should report no errors, and the dashboard address from setup should open. If not, see [Troubleshooting](https://github.com/misaid/linkedin-mcp/wiki/Troubleshooting).
+3. Check it worked: `node "${CLAUDE_PLUGIN_ROOT}/dist/cli-main.js" doctor` (or `jobhunt doctor` if the command is on your PATH) should report no errors, and the dashboard address from setup should open. If not, see [Troubleshooting](https://github.com/misaid/Job-Hunt/wiki/Troubleshooting).
 4. Ask for something: **"find product manager jobs in Austin and remote"**.
 
 Setup is safe to run again: it checks what exists and does only what is missing. To brief another agent on jobhunt and its tools, give it the [agent briefing prompt](docs/jobhunt-agent-prompt.md).
@@ -183,7 +183,7 @@ Setup is safe to run again: it checks what exists and does only what is missing.
 This runs the dashboard on fake data. It never touches LinkedIn or your files.
 
 ```bash
-git clone https://github.com/misaid/linkedin-mcp && cd linkedin-mcp
+git clone https://github.com/misaid/Job-Hunt && cd Job-Hunt
 npm ci && npx vite build
 npx tsx scripts/demo-dashboard.ts 8899
 ```
@@ -204,20 +204,20 @@ Missing optional pieces never stop setup. `/jobhunt:setup` reports each one with
 
 ## Documentation
 
-The full documentation is in the [wiki](https://github.com/misaid/linkedin-mcp/wiki).
+The full documentation is in the [wiki](https://github.com/misaid/Job-Hunt/wiki).
 
 | Topic | Page |
 |---|---|
-| Install, requirements, where your data lives | [Getting started](https://github.com/misaid/linkedin-mcp/wiki/Getting-Started) |
-| Search, campaign, apply, submitted | [The jobhunt flow](https://github.com/misaid/linkedin-mcp/wiki/The-Jobhunt-Flow) |
-| Using the dashboard | [Dashboard](https://github.com/misaid/linkedin-mcp/wiki/Dashboard) |
-| The always-on service, environment variables, the one browser | [Background service](https://github.com/misaid/linkedin-mcp/wiki/Background-Service) |
-| MCP tools, session examples, error codes | [Outreach tools](https://github.com/misaid/linkedin-mcp/wiki/Outreach-Tools) |
-| Message variants and the humanizer | [Humanizer and variants](https://github.com/misaid/linkedin-mcp/wiki/Humanizer-and-Variants) |
-| Other devices and other AI clients (Tailscale) | [Remote access](https://github.com/misaid/linkedin-mcp/wiki/Remote-Access) |
-| Safety rules and caps | [Safety model](https://github.com/misaid/linkedin-mcp/wiki/Safety-Model) |
-| Something is wrong | [Troubleshooting](https://github.com/misaid/linkedin-mcp/wiki/Troubleshooting) |
-| Tests, maintainers, upstream skills | [Development](https://github.com/misaid/linkedin-mcp/wiki/Development) |
+| Install, requirements, where your data lives | [Getting started](https://github.com/misaid/Job-Hunt/wiki/Getting-Started) |
+| Search, campaign, apply, submitted | [The jobhunt flow](https://github.com/misaid/Job-Hunt/wiki/The-Jobhunt-Flow) |
+| Using the dashboard | [Dashboard](https://github.com/misaid/Job-Hunt/wiki/Dashboard) |
+| The always-on service, environment variables, the one browser | [Background service](https://github.com/misaid/Job-Hunt/wiki/Background-Service) |
+| MCP tools, session examples, error codes | [Outreach tools](https://github.com/misaid/Job-Hunt/wiki/Outreach-Tools) |
+| Message variants and the humanizer | [Humanizer and variants](https://github.com/misaid/Job-Hunt/wiki/Humanizer-and-Variants) |
+| Other devices and other AI clients (Tailscale) | [Remote access](https://github.com/misaid/Job-Hunt/wiki/Remote-Access) |
+| Safety rules and caps | [Safety model](https://github.com/misaid/Job-Hunt/wiki/Safety-Model) |
+| Something is wrong | [Troubleshooting](https://github.com/misaid/Job-Hunt/wiki/Troubleshooting) |
+| Tests, maintainers, upstream skills | [Development](https://github.com/misaid/Job-Hunt/wiki/Development) |
 
 ## Credits
 

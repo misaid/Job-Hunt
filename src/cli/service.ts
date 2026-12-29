@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { loadConfig } from '../config.js';
+import { loadConfig, adoptLegacyEnv } from '../config.js';
 import { resolveDashboardPort } from '../dashboard/port.js';
 import type { CliIo } from './io.js';
 import {
@@ -24,16 +24,16 @@ const DRIFT_DETAIL = `the installed unit's program path or environment differs f
 
 /**
  * The environment variables copied from the shell that runs `jobhunt service install` into the unit.
- * LINKEDIN_MCP_ROTATE_DASHBOARD_TOKEN is deliberately absent: forwarded, it would rotate the token on every restart.
+ * JOBHUNT_ROTATE_DASHBOARD_TOKEN is deliberately absent: forwarded, it would rotate the token on every restart.
  */
 export const SERVICE_ENV_ALLOWLIST = [
   'PATH',
-  'LINKEDIN_MCP_DATA_DIR',
-  'LINKEDIN_MCP_DASHBOARD_PORT',
-  'LINKEDIN_MCP_HTTP_PORT',
-  'LINKEDIN_MCP_BROWSER_WAIT_MS',
-  'LINKEDIN_MCP_ALLOWED_HOSTS',
-  'LINKEDIN_MCP_TAILSCALE_LOGINS',
+  'JOBHUNT_DATA_DIR',
+  'JOBHUNT_DASHBOARD_PORT',
+  'JOBHUNT_HTTP_PORT',
+  'JOBHUNT_BROWSER_WAIT_MS',
+  'JOBHUNT_ALLOWED_HOSTS',
+  'JOBHUNT_TAILSCALE_LOGINS',
   'JOBHUNT_DIR',
   'JOBHUNT_REQUIRE_HUMANIZER',
 ] as const;
@@ -95,7 +95,7 @@ export class ServiceManager {
       );
     }
     // A kept data folder moves the log with it, so the log the unit writes is the one `service logs` reads.
-    const logPath = 'LINKEDIN_MCP_DATA_DIR' in kept ? path.join(dataDir, 'logs', 'service.log') : this.spec.logPath;
+    const logPath = 'JOBHUNT_DATA_DIR' in kept ? path.join(dataDir, 'logs', 'service.log') : this.spec.logPath;
     const spec: ServiceSpec = { ...this.spec, env, logPath };
     const next = this.render(spec);
     fs.mkdirSync(path.dirname(this.unitPath), { recursive: true });
@@ -207,7 +207,7 @@ export class ServiceManager {
   /** The log the installed service writes: it follows the unit's own data folder when this shell does not set one. */
   private effectiveLogPath(): string {
     const unit = this.readUnit();
-    const dataDir = unit === null || 'LINKEDIN_MCP_DATA_DIR' in this.spec.env ? undefined : this.installedEnv(unit).LINKEDIN_MCP_DATA_DIR;
+    const dataDir = unit === null || 'JOBHUNT_DATA_DIR' in this.spec.env ? undefined : this.installedEnv(unit).JOBHUNT_DATA_DIR;
     return dataDir === undefined ? this.spec.logPath : path.join(dataDir, 'logs', 'service.log');
   }
 
@@ -216,7 +216,9 @@ export class ServiceManager {
   }
 
   private installedEnv(unit: string): Record<string, string> {
-    return this.platform === 'linux' ? parseSystemdEnv(unit) : parseLaunchdEnv(unit);
+    const env = this.platform === 'linux' ? parseSystemdEnv(unit) : parseLaunchdEnv(unit);
+    adoptLegacyEnv(env);
+    return env;
   }
 
   /** Allowlisted values the installed unit has that this shell does not set. PATH is always taken from the shell. */

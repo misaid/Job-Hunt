@@ -1,15 +1,15 @@
 # Brand
 
-![Job Hunt lockup on light](https://raw.githubusercontent.com/misaid/linkedin-mcp/main/brand/lockup-light.png)
+![Job Hunt lockup on light](https://raw.githubusercontent.com/misaid/Job-Hunt/main/brand/lockup-light.png)
 
-![Job Hunt lockup on dark](https://raw.githubusercontent.com/misaid/linkedin-mcp/main/brand/lockup-dark.png)
+![Job Hunt lockup on dark](https://raw.githubusercontent.com/misaid/Job-Hunt/main/brand/lockup-dark.png)
 
 
 A violet squircle holds a cream briefcase. The clasp is an asterisk, and a four-point sun spark sits off the top-right corner.
 
 In the dashboard the name reads J\*b Hunt until you switch off the Profanity & Slur Filter under Settings, Themes. The docs and the art here always use the full name.
 
-Files live in [`brand/`](https://github.com/misaid/linkedin-mcp/tree/main/brand) in the repository.
+Files live in [`brand/`](https://github.com/misaid/Job-Hunt/tree/main/brand) in the repository.
 
 | File | Use |
 | --- | --- |

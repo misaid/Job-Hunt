@@ -22,7 +22,7 @@ async function start(extra: { allowedHosts?: string[]; allowedTailscaleLogins?: 
 
 beforeEach(async () => {
   resetRuntimeForTests();
-  deps = buildStandbyDeps(loadConfig({ LINKEDIN_MCP_DATA_DIR: tmp.dir }));
+  deps = buildStandbyDeps(loadConfig({ JOBHUNT_DATA_DIR: tmp.dir }));
   tokens = loadOrCreateClientTokens(tmp.dir);
   await start();
 });

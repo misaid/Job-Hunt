@@ -65,7 +65,7 @@ Ask Muse to call `mcp_status` and `list_scheduled_tasks`. Then ask for the tool 
 ## Troubleshooting
 
 - **401**: wrong, rotated or revoked `muse` token.
-- **403**: `Host` not allowed (set `LINKEDIN_MCP_ALLOWED_HOSTS`), or the Tailscale login allowlist excludes the device's user.
+- **403**: `Host` not allowed (set `JOBHUNT_ALLOWED_HOSTS`), or the Tailscale login allowlist excludes the device's user.
 - **Cannot connect**: desktop asleep or offline, `serve` not running, or Tailscale Serve not running.
 - **A tool "does not exist"**: it is on the Muse deny list; use Claude Code or the dashboard.
 - **Tasks never run**: the desktop is asleep, or `serve` has stopped (it exits with a message if another process holds the browser lock, so check that it is still running). Tasks only run inside `npm run serve`.

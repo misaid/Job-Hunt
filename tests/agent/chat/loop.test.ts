@@ -18,19 +18,19 @@ import { fakeModel, textTurn, toolTurn } from './fake-model.js';
 const KEY = 'sk-or-v1-abcdefabcdefabcdefabcdefabcdefabcdef';
 const dirs: string[] = [];
 const bridges: ToolBridge[] = [];
-const prev = process.env.LINKEDIN_MCP_DATA_DIR;
+const prev = process.env.JOBHUNT_DATA_DIR;
 
 afterEach(async () => {
   for (const b of bridges.splice(0)) await b.close();
-  if (prev === undefined) delete process.env.LINKEDIN_MCP_DATA_DIR;
-  else process.env.LINKEDIN_MCP_DATA_DIR = prev;
+  if (prev === undefined) delete process.env.JOBHUNT_DATA_DIR;
+  else process.env.JOBHUNT_DATA_DIR = prev;
   for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true, force: true });
 });
 
 async function realBridge(): Promise<ToolBridge> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'chat-loop-'));
   dirs.push(dir);
-  process.env.LINKEDIN_MCP_DATA_DIR = dir;
+  process.env.JOBHUNT_DATA_DIR = dir;
   const bridge = await connectToolBridge(buildStandbyDeps(loadConfig()));
   bridges.push(bridge);
   return bridge;

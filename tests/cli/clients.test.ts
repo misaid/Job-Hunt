@@ -7,7 +7,7 @@ const tmp = useTempDir();
 
 describe('jobhunt clients', () => {
   it('lists, rotates and revokes through the same code as npm run clients, never printing tokens on list', async () => {
-    const env = { LINKEDIN_MCP_DATA_DIR: tmp.dir };
+    const env = { JOBHUNT_DATA_DIR: tmp.dir };
     const list = fakeIo({ env });
     expect(await runCli(['clients', 'list'], list)).toBe(0);
     expect(list.outLines.join('\n')).toMatch(/claude\s+active/);
@@ -29,7 +29,7 @@ describe('jobhunt clients', () => {
   });
 
   it('prints usage to err and exits 2 for a bad subcommand', async () => {
-    const io = fakeIo({ env: { LINKEDIN_MCP_DATA_DIR: tmp.dir } });
+    const io = fakeIo({ env: { JOBHUNT_DATA_DIR: tmp.dir } });
     expect(await runCli(['clients', 'rotate', 'nobody'], io)).toBe(2);
     expect(io.errLines.join('\n')).toContain('Usage');
   });

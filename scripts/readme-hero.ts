@@ -208,7 +208,7 @@ async function main(): Promise<void> {
   const store = openStore(dataDir);
   seedDemo(store);
   seedChat(dataDir);
-  const config = { ...loadConfig({ LINKEDIN_MCP_DATA_DIR: dataDir }), dataDir };
+  const config = { ...loadConfig({ JOBHUNT_DATA_DIR: dataDir }), dataDir };
   // The chat routes only read the saved chat here, so the host needs the config and a clock, not a live agent.
   const chatHost = { deps: { config, now: () => new Date() } } as unknown as ChatHost;
   const server = await startDashboardServer({ config, token: TOKEN, port: 0, actions: makeActions(store), chat: chatHost });

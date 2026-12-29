@@ -6,7 +6,7 @@
   "description": "Claude Code plugin for a local job search: LinkedIn outreach, applications and a dashboard.",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/misaid/linkedin-mcp.git"
+    "url": "git+https://github.com/misaid/Job-Hunt.git"
   },
   "type": "module",
   "engines": {

@@ -67,8 +67,8 @@ describe('dashboard token rotation', () => {
   it('rotates only when the environment says so', async () => {
     const { shouldRotateToken } = await import('../../src/dashboard/token.js');
     expect(shouldRotateToken({})).toBe(false);
-    expect(shouldRotateToken({ LINKEDIN_MCP_ROTATE_DASHBOARD_TOKEN: '1' })).toBe(true);
-    expect(shouldRotateToken({ LINKEDIN_MCP_ROTATE_DASHBOARD_TOKEN: 'true' })).toBe(true);
-    expect(shouldRotateToken({ LINKEDIN_MCP_ROTATE_DASHBOARD_TOKEN: '0' })).toBe(false);
+    expect(shouldRotateToken({ JOBHUNT_ROTATE_DASHBOARD_TOKEN: '1' })).toBe(true);
+    expect(shouldRotateToken({ JOBHUNT_ROTATE_DASHBOARD_TOKEN: 'true' })).toBe(true);
+    expect(shouldRotateToken({ JOBHUNT_ROTATE_DASHBOARD_TOKEN: '0' })).toBe(false);
   });
 });

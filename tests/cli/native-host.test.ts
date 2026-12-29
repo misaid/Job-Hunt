@@ -346,7 +346,7 @@ describe('jobhunt-bridge', () => {
         JOBHUNT_MCP_WS_URL: `ws://127.0.0.1:${port}/extension`,
         JOBHUNT_BRIDGE_DASHBOARD_URL: `http://127.0.0.1:${dashboardPort}/api/summary`,
         JOBHUNT_BRIDGE_SUMMARY_MS: '20',
-        LINKEDIN_MCP_DATA_DIR: root,
+        JOBHUNT_DATA_DIR: root,
       },
       stdio: ['pipe', 'pipe', 'pipe'],
     });
@@ -400,7 +400,7 @@ describe('jobhunt-bridge', () => {
         JOBHUNT_BRIDGE_DASHBOARD_URL: `http://127.0.0.1:${dashboardPort}/api/summary`,
         JOBHUNT_BRIDGE_SUMMARY_MS: '40',
         JOBHUNT_BRIDGE_SUMMARY_TIMEOUT_MS: '20',
-        LINKEDIN_MCP_DATA_DIR: root,
+        JOBHUNT_DATA_DIR: root,
       },
       stdio: ['pipe', 'pipe', 'pipe'],
     });
@@ -444,7 +444,7 @@ describe('jobhunt-bridge', () => {
       fs.writeFileSync(path.join(root, 'dashboard-token'), dashboardToken);
       child = spawn(process.execPath, [bridgeScript, origin], {
         env: {
-          ...process.env, HOME: root, LINKEDIN_MCP_DATA_DIR: root,
+          ...process.env, HOME: root, JOBHUNT_DATA_DIR: root,
           JOBHUNT_MCP_WS_URL: `ws://127.0.0.1:${port}/extension`,
           JOBHUNT_BRIDGE_DASHBOARD_URL: `http://127.0.0.1:${dashboardPort}/api/summary`,
           JOBHUNT_BRIDGE_SUMMARY_MS: '600000',

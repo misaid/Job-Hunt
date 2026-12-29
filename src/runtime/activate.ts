@@ -24,7 +24,7 @@ export interface ActivateOptions {
   lock?: InstanceLock;
   /** Builds the dashboard's send-flow actions. Absent means the embedded dashboard stays read-only. */
   createActions?: (deps: Deps, ctx: { mutex: BrowserMutex; setBusy: (busy: boolean) => void }) => DashboardActions;
-  /** Preferred dashboard port; defaults to LINKEDIN_MCP_DASHBOARD_PORT or 8787. */
+  /** Preferred dashboard port; defaults to JOBHUNT_DASHBOARD_PORT or 8787. */
   dashboardPort?: number;
   /** Extra Host names the dashboard accepts behind a TLS proxy (serve mode). */
   dashboardExtraHosts?: string[];
