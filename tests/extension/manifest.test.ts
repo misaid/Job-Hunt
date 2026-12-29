@@ -14,7 +14,7 @@ describe('MV3 extension manifest', () => {
     expect(manifest.manifest_version).toBe(3);
     expect(manifest.background).toMatchObject({ service_worker: 'background.js', type: 'module' });
     expect(manifest.permissions).toEqual(expect.arrayContaining([
-      'debugger', 'tabs', 'tabGroups', 'nativeMessaging', 'storage',
+      'debugger', 'tabs', 'nativeMessaging', 'storage',
     ]));
     expect(manifest.permissions).not.toContain('cookies');
     expect(manifest.host_permissions).toEqual(['https://www.linkedin.com/*']);
@@ -52,7 +52,7 @@ describe('MV3 extension manifest', () => {
     for (const file of cs.js) expect(fs.existsSync(path.join('extension', file))).toBe(true);
     // The ATS sites are content-script matches only: no extra host or API permissions.
     expect(manifest.host_permissions).toEqual(['https://www.linkedin.com/*']);
-    expect([...manifest.permissions].sort()).toEqual(['debugger', 'nativeMessaging', 'storage', 'tabGroups', 'tabs']);
+    expect([...manifest.permissions].sort()).toEqual(['debugger', 'nativeMessaging', 'storage', 'tabs']);
     expect(manifest.web_accessible_resources).toBeUndefined();
   });
 });

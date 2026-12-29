@@ -2,19 +2,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 type Listener = (...args: any[]) => void | Promise<void>;
 
-interface Tab { id: number; windowId: number; url: string; active: boolean }
+interface Tab { id: number; windowId: number; url: string; active: boolean; pinned?: boolean }
 interface State {
   session: Record<string, unknown>;
   tabs: Tab[];
   created: Tab[];
   removed: number[];
   nextTabId: number;
-  nextGroupId: number;
   posts: unknown[];
   nativeNames: string[];
-  groupCalls: unknown[];
-  groupUpdates: unknown[];
-  groups: Array<{ id: number; windowId: number; title?: string; tabIds: number[] }>;
   attachCalls: unknown[];
   sendCalls: unknown[];
   ports: FakePort[];
@@ -31,8 +27,8 @@ class FakePort {
 
 function freshState(): State {
   return {
-    session: {}, tabs: [], created: [], removed: [], updated: [], nextTabId: 100, nextGroupId: 1,
-    posts: [], nativeNames: [], groupCalls: [], groupUpdates: [], groups: [],
+    session: {}, tabs: [], created: [], removed: [], updated: [], nextTabId: 100,
+    posts: [], nativeNames: [],
     attachCalls: [], sendCalls: [], ports: [],
   };
 }
@@ -44,7 +40,6 @@ function fakeChrome(state: State) {
   const detached = new Set<Listener>();
   const debuggerEvents = new Set<Listener>();
   const messageListeners = new Set<Listener>();
-  const groupQueries: unknown[] = [];
 
   const chrome = {
     runtime: {
@@ -75,9 +70,11 @@ function fakeChrome(state: State) {
       },
     },
     tabs: {
-      query: async () => state.tabs.filter((tab) => tab.active).slice(0, 1),
-      create: async (opts: { url: string; active: boolean }) => {
-        const tab = { id: state.nextTabId++, windowId: 7, url: opts.url, active: opts.active };
+      query: async (query: { pinned?: boolean; url?: string }) => state.tabs.filter((tab) =>
+        (query.pinned === undefined || (tab.pinned ?? false) === query.pinned)
+        && (query.url === undefined || tab.url.startsWith(query.url.replace(/\*$/, '')))),
+      create: async (opts: { url: string; active: boolean; pinned?: boolean }) => {
+        const tab = { id: state.nextTabId++, windowId: 7, url: opts.url, active: opts.active, pinned: opts.pinned };
         state.tabs.push(tab);
         state.created.push(tab);
         return tab;
@@ -92,12 +89,6 @@ function fakeChrome(state: State) {
         state.tabs = state.tabs.filter((tab) => tab.id !== id);
         await fire(removedListeners, id);
       },
-      group: async (opts: { tabIds?: number[] }) => {
-        state.groupCalls.push(opts);
-        const id = state.nextGroupId++;
-        state.groups.push({ id, windowId: 7, tabIds: opts.tabIds ?? [] });
-        return id;
-      },
       update: async (id: number, info: { url?: string }) => {
         const tab = state.tabs.find((candidate) => candidate.id === id);
         state.updated.push({ id, ...info });
@@ -105,17 +96,6 @@ function fakeChrome(state: State) {
         return tab;
       },
       onRemoved: { addListener: (fn: Listener) => removedListeners.add(fn) },
-    },
-    tabGroups: {
-      query: async (opts: { windowId: number }) => {
-        groupQueries.push(opts);
-        return state.groups.filter((group) => group.windowId === opts.windowId);
-      },
-      update: async (id: number, info: { title?: string; color?: string }) => {
-        const group = state.groups.find((candidate) => candidate.id === id);
-        if (group !== undefined && info.title !== undefined) group.title = info.title;
-        state.groupUpdates.push({ id, info });
-      },
     },
     debugger: {
       attach: async (target: unknown, version: string) => {
@@ -132,7 +112,7 @@ function fakeChrome(state: State) {
     },
   };
 
-  return { chrome, startup, installed, detached, debuggerEvents, messageListeners, groupQueries };
+  return { chrome, startup, installed, detached, debuggerEvents, messageListeners };
 }
 
 async function fire(listeners: Set<Listener>, ...args: unknown[]): Promise<void> {
@@ -175,18 +155,38 @@ describe('background extension', () => {
     vi.useRealTimers();
   });
 
-  it('opens one LinkedIn tab, groups it as jobhunt, attaches the debugger and connects the native host', async () => {
+  it('opens one LinkedIn tab, pins it, attaches the debugger and connects the native host', async () => {
     await load();
     await fire(fake.startup);
     const tab = state.created[0]!;
     expect(state.created).toHaveLength(1);
     expect(tab.url).toBe('https://www.linkedin.com/feed/');
-    expect(state.groupCalls).toEqual([{ tabIds: [tab.id] }]);
-    expect(state.groupUpdates).toEqual([{ id: 1, info: { title: 'jobhunt', color: 'grey' } }]);
-    expect(fake.groupQueries).toEqual([{ windowId: tab.windowId }]);
+    expect(tab.pinned).toBe(true);
     expect(state.attachCalls).toEqual([{ target: { tabId: tab.id }, version: '1.3' }]);
     expect(state.nativeNames).toEqual(['com.jobhunt.bridge']);
     expect(state.session['jobhunt.ownedTabId']).toBe(tab.id);
+  });
+
+  it('adopts a pinned LinkedIn tab left from before instead of opening another', async () => {
+    state.tabs.push({ id: 5, windowId: 3, url: 'https://www.linkedin.com/jobs/', active: false, pinned: true });
+    await load();
+    await fire(fake.startup);
+
+    expect(state.created).toEqual([]);
+    expect(state.attachCalls).toEqual([{ target: { tabId: 5 }, version: '1.3' }]);
+    expect(state.session['jobhunt.ownedTabId']).toBe(5);
+  });
+
+  it('leaves unpinned LinkedIn tabs and other pinned tabs alone', async () => {
+    state.tabs.push(
+      { id: 5, windowId: 7, url: 'https://www.linkedin.com/feed/', active: true, pinned: false },
+      { id: 6, windowId: 7, url: 'https://example.com/', active: false, pinned: true },
+    );
+    await load();
+    await fire(fake.startup);
+
+    expect(state.created).toHaveLength(1);
+    expect(state.session['jobhunt.ownedTabId']).toBe(state.created[0]!.id);
   });
 
   it('reports a ready status snapshot without secrets or state changes', async () => {
@@ -202,7 +202,6 @@ describe('background extension', () => {
         ownedTab: 'open',
         ownedTabId: state.created[0]!.id,
         debugger: 'attached',
-        tabGroup: 'jobhunt',
         lastError: null,
         version: '1.0.0',
         summary: null,
@@ -225,7 +224,6 @@ describe('background extension', () => {
         ownedTab: 'missing',
         ownedTabId: null,
         debugger: 'detached',
-        tabGroup: 'missing',
         lastError: 'session storage unavailable',
         version: '1.0.0',
         summary: null,

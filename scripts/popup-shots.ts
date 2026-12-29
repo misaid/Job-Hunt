@@ -10,7 +10,7 @@ const OUT = process.argv[2] ?? join(process.cwd(), 'screenshots', 'popup');
 const TYPES: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png' };
 
 const ready = {
-  nativeBridge: 'connected', ownedTab: 'open', ownedTabId: 100, debugger: 'attached', tabGroup: 'jobhunt',
+  nativeBridge: 'connected', ownedTab: 'open', ownedTabId: 100, debugger: 'attached',
   lastError: null, version: '1.0.0',
 };
 const summary = {

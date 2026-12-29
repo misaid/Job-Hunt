@@ -12,7 +12,6 @@ function renderSkeleton(): void {
       <span id="native-bridge">—</span>
       <span id="owned-tab">—</span>
       <span id="debugger">—</span>
-      <span id="tab-group">—</span>
       <span id="needs-attention">—</span>
       <span id="replies-waiting">—</span>
       <span id="browser-queue">—</span>
@@ -39,7 +38,6 @@ const ready = {
   ownedTab: 'open',
   ownedTabId: 100,
   debugger: 'attached',
-  tabGroup: 'jobhunt',
   lastError: null,
   extensionId: 'ponkpcmonngadhomogdfhmggohoegimg',
   version: '1.0.0',
@@ -84,7 +82,6 @@ describe('extension popup', () => {
     expect(document.querySelector('#native-bridge')?.textContent).toBe('Connected');
     expect(document.querySelector('#owned-tab')?.textContent).toBe('Open · 100');
     expect(document.querySelector('#debugger')?.textContent).toBe('Attached');
-    expect(document.querySelector('#tab-group')?.textContent).toBe('jobhunt');
     expect(document.querySelector('#last-error')?.textContent).toBe('None');
     expect(document.querySelector('#last-updated')?.textContent).toBe('Updated just now');
     expect(document.querySelector('#version')?.textContent).toBe('v1.0.0');
@@ -381,12 +378,12 @@ describe('extension popup', () => {
       await flush();
 
       expect(open()).toBe('false');
-      expect(document.querySelector('#details-summary')?.textContent).toBe('All 4 checks passing');
+      expect(document.querySelector('#details-summary')?.textContent).toBe('All 3 checks passing');
 
       sendMessage.mockResolvedValue({ ok: true, status: { ...ready, debugger: 'detached', lastError: 'boom' } });
       await popup.refreshStatus();
       expect(open()).toBe('false');
-      expect(document.querySelector('#details-summary')?.textContent).toBe('1 of 4 need attention');
+      expect(document.querySelector('#details-summary')?.textContent).toBe('1 of 3 need attention');
       expect(document.querySelector('#details')?.getAttribute('data-error')).toBe('true');
       expect(document.querySelector('#status-detail')?.textContent).toBe('Open Debug to see which check failed');
     });
